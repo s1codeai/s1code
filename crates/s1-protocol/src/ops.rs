@@ -20,8 +20,8 @@ use crate::project_clone::{
     ProjectCloneStartParams, ProjectCloneStartResult,
 };
 use crate::pull_request::panel::{
-    PullRequestPanel, PullRequestPanelActionRequest, PullRequestPanelActionResult,
-    PullRequestPanelRequest, PullRequestPanelStack, PullRequestPanelTarget,
+    PanelStackTarget, PullRequestPanel, PullRequestPanelActionRequest,
+    PullRequestPanelActionResult, PullRequestPanelRequest, PullRequestPanelStack,
     PullRequestStackRebaseRequest,
 };
 use crate::pull_request::{
@@ -568,6 +568,7 @@ op_table! {
     ForgePullRequestFilesViewed = "sourceControl.pullRequest.filesViewed": crate::forge_list::ForgeListTarget => crate::review::FilesViewed;
     ForgePullRequestReviewGuide = "sourceControl.pullRequest.reviewGuide": crate::forge_list::ForgeListTarget => crate::review_guide::ReviewGuideResult;
     ForgePullRequestGenerateReviewGuide = "sourceControl.pullRequest.generateReviewGuide": crate::forge_list::ForgeListTarget => crate::review_guide::ReviewGuideResult;
+    ForgePullRequestCheckLogs = "sourceControl.pullRequest.checkLogs": crate::review::CheckLogsInput => crate::review::CheckLogs;
     ForgePullRequestActivity = "sourceControl.pullRequest.activity": crate::review::ActivityInput => crate::review::PullRequestActivity;
     ForgePullRequestDiff = "sourceControl.pullRequest.diff": crate::review::DiffInput => crate::review::PullRequestDiff;
     ForgePullRequestLinkedThreads = "sourceControl.pullRequest.linkedThreads": crate::forge_list::ForgeListTarget => crate::review::ForgeLinkedThreads;
@@ -667,7 +668,7 @@ op_table! {
     ThreadUnlinkPullRequest = "thread.pull_request.unlink": ThreadUnlinkPullRequestParams => Empty;
     PullRequestPanelGet = "pull_request.panel": PullRequestPanelRequest => Box<PullRequestPanel>;
     PullRequestPanelAct = "pull_request.act": PullRequestPanelActionRequest => PullRequestPanelActionResult;
-    PullRequestPanelStackGet = "pull_request.panel_stack": PullRequestPanelTarget => Option<PullRequestPanelStack>;
+    PullRequestPanelStackGet = "pull_request.panel_stack": PanelStackTarget => Option<PullRequestPanelStack>;
     PullRequestStackRebase = "pull_request.stack_rebase": PullRequestStackRebaseRequest => u32;
     ThreadLinkIssue = "thread.issue.link": crate::issue::LinkThreadIssueParams => Empty;
     ThreadUnlinkIssue = "thread.issue.unlink": crate::issue::ThreadIssueRef => Empty;

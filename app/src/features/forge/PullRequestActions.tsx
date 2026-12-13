@@ -4,7 +4,7 @@ import { noteInput } from "../../lib/input";
 import { persisted } from "../../lib/persisted";
 import { task, watch } from "../../lib/reactive";
 import { reportAsync } from "../../shared/feedback";
-import { draftOf, requestDraftFocus, setDraft } from "../../shared/drafts";
+import { addToComposer, repairPullRequest } from "./handoff";
 import { openPullRequest } from "../../shared/panes";
 import { openThread } from "../../store/selection";
 import { canManageLinks, canWriteSourceControl, environmentOf, isOnline } from "../../store/session";
@@ -107,12 +107,6 @@ function usePullRequestAction(props: Target & { onChanged?: () => void }, refres
   return { state, blocked, writable, run, verified };
 }
 
-export function addToComposer(thread: ThreadView, message: string) {
-  const current = draftOf(thread).trimEnd();
-  setDraft(thread, current ? `${current}\n\n${message}` : message);
-  requestDraftFocus(thread);
-}
-
 export function PullRequestWatchItem(props: Target & { closed: boolean }) {
   const available = () => environmentOf(props.thread.envId)?.watchPullRequests === true
     && (props.pr.watching || (!props.closed && props.thread.canWatchPullRequests));
@@ -210,7 +204,7 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
       openThread(props.thread.threadId, props.thread.envId);
       openPullRequest(props.thread, props.pr);
     }
-    addToComposer(props.thread, message);
+    addToComposer(props.thread, props.pr.url, props.pr.number, message);
   };
   const unlink = task(async () => {
     if (linked() && canManageLinks(props.thread)) await reportAsync(unlinkPullRequest(props.thread, props.pr));
@@ -218,6 +212,8 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
 
   return {
     refresh,
+    stackMerge: () => !!stack() && validStack(),
+    blockMerge: () => stackData.loading() || !validStack() || !!stack(),
     onMenuClose: () => { if (armed("menu")) confirm.clear(); },
     get handoff() { return props.thread.archived ? undefined : useThread; },
     primary: () => (
@@ -226,11 +222,14 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
           <>
             <If when={panel()?.focus === "conflicts"}>
               <Button label={t("pr.resolveConflicts")} variant="outline" testID="pr-fix"
-                disabled={props.thread.archived || refreshing()}
-                onPress={() => useThread(t("pr.resolvePrompt", { url: props.pr.url }))} />
+                disabled={props.thread.archived || refreshing() || detail.headChanged()}
+                onPress={() => {
+                  const value = panel();
+                  if (value && !detail.headChanged()) repairPullRequest(methodTarget(), props.pr.url, value, "resolve");
+                }} />
             </If>
             <If when={canReady()}>
-              <Button label={t("pr.readyForReview")} variant="solid" testID="pr-mark-ready" disabled={!enabled()} onPress={ready} />
+              <Button label={action.run.busy() ? t("review.markingReady") : t("pr.readyForReview")} icon="check" busy={action.run.busy()} variant="solid" testID="pr-mark-ready" disabled={!enabled()} onPress={ready} />
             </If>
             <If when={canMerge()}>
               <View class="flex-row items-center gap-0.5">
@@ -239,7 +238,7 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
                   noteInput();
                   event.stopPropagation();
                 }}>
-                  <Button variant="solid" label={mergeText()}
+                  <Button variant="solid" icon="branch" label={action.run.busy() ? t("review.merging") : mergeText()}
                     testID="pr-merge" busy={action.run.busy()} disabled={!mergeTarget() || action.run.busy()}
                     onPress={() => merge("primary")} />
                 </View>
@@ -298,11 +297,16 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
       </If>
     ),
     stack: () => (
+      <>
+      <If when={!stackData.loading() && (stackData.error() || stackData()?.error || stack()?.fresh === false)}>
+        <Button label={t("review.retryStack")} icon="refresh" size="small" onPress={() => stackData.refetch()} />
+      </If>
       <If when={stack()}>
         {(value) => <PullRequestStack thread={props.thread} pr={props.pr} stack={value()}
           writable={enabled() && panel()?.state === "open" && !!panel()?.version && !panel()?.inMergeQueue}
           refresh={refresh} onBusy={rebasing.set} />}
       </If>
+      </>
     ),
   };
 }

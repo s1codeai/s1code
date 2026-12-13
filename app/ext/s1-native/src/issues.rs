@@ -162,6 +162,7 @@ impl From<Result<Empty, rpc::Failure>> for IssueActionResult {
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct IssueLoad {
+    pub retry_at: Option<f64>,
     pub detail: Option<IssueDetailView>,
     pub error: Option<IssueFailure>,
 }
@@ -169,10 +170,12 @@ pub struct IssueLoad {
 pub async fn load(env_id: &str, thread_id: String, key: IssueKeyView) -> IssueLoad {
     match rpc::call::<ThreadIssueGet>(env_id, &key.target(thread_id)).await {
         Ok(detail) => IssueLoad {
+            retry_at: None,
             detail: Some((*detail).into()),
             error: None,
         },
         Err(error) => IssueLoad {
+            retry_at: error.retry_at(),
             detail: None,
             error: Some(error.into()),
         },

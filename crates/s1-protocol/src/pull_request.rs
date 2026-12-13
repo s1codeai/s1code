@@ -501,12 +501,25 @@ pub struct GitResolvedPullRequest {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitPullRequestLocation {
+    pub project_id: crate::ProjectId,
+    pub branch: String,
+    pub head_sha: String,
+    pub worktree_path: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GitResolvePullRequestResult {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checkout: Option<GitPullRequestLocation>,
+    pub head_sha: Option<String>,
     pub pull_request: GitResolvedPullRequest,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GitPreparePullRequestThreadResult {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub head_sha: Option<String>,
     pub pull_request: GitResolvedPullRequest,
     pub branch: String,
     pub worktree_path: Option<String>,

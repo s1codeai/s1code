@@ -111,6 +111,8 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
         } : null;
         const run = guideWritten ? null : { target, head_sha: head, status: "failed", started_at: 1, failure: "generation" };
         route.send(JSON.stringify({ id, ok: true, result: { guide, run, current_head_sha: head, can_generate: true } }));
+      } else if (op === "pull_request.panel_stack") {
+        route.send(JSON.stringify({ id, ok: true, result: null }));
       } else if (op === "sourceControl.pullRequest.activity") {
         const threads = params.target.number === 1 ? [1, 2, 3, 4, 4211].map((line) => ({
           id: `thread-${line}`, path: "large.txt", line, side: "right", resolved: false, outdated: false, truncated: false,
@@ -120,8 +122,8 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
         const history = params.target.number === 2 ? {
           commits: [{ sha: reviewHead, title: "Update boundary test", committed_at: "2026-07-01T00:03:00Z" }],
           check_runs: [
-            { id: "retry", suite_id: "suite", name: "CI", status: "success", started_at: "2026-07-01T00:04:00Z", completed_at: "2026-07-01T00:05:00Z" },
-            { id: "failed", suite_id: "suite", name: "CI", status: "failure", completed_at: "2026-07-01T00:02:00Z" },
+            { id: "retry", suite_id: "suite", head_sha: reviewHead, url: "https://github.com/example/repo/actions/runs/12/job/3", name: "CI", status: "success", started_at: "2026-07-01T00:04:00Z", completed_at: "2026-07-01T00:05:00Z" },
+            { id: "failed", suite_id: "suite", head_sha: reviewHead, url: "https://github.com/example/repo/actions/runs/11/job/2", name: "CI", status: "failure", completed_at: "2026-07-01T00:02:00Z" },
           ],
           review_requests: [
             { id: "ask", actor: "viewer", reviewer: "org/team", requested: true, created_at: "2026-07-01T00:01:00Z" },
@@ -214,6 +216,7 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
     /viewer removed the review request for org\/team.*CI failed, then passed on rerun.*CI started.*Update boundary test.*CI failed.*viewer requested review from org\/team/s,
   );
   await expect(detail.getByText("Check 1", { exact: true })).toHaveCount(0);
+  await expect(detail.getByTestId("pr-check-run").first()).toContainText(/aaaaaaaa.*12.*CI failed, then passed on rerun.*CI started/s);
   await detail.getByTestId("pr-tab-code").click();
   await expect(detail.getByTestId("pr-changes")).toContainText("large change 1");
   await detail.getByTestId("pr-code-files").click();
@@ -350,6 +353,7 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   await page.getByTestId("pr-action-deleteBranch").click();
   const confirmation = page.getByTestId("confirm-dialog");
   await expect(confirmation).toContainText("Delete this branch from example/repo?");
+  await expect(confirmation).toContainText("Your local branch and worktrees will be left untouched.");
   await confirmation.getByTestId("confirm-cancel").click();
   await expect(confirmation).toHaveCount(0);
 });

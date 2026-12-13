@@ -57,7 +57,7 @@ import { LinkedItemsPanel } from "./LinkedItemsPanel";
 import { IssuePanel } from "./IssuePanel";
 import { PanelBar } from "../../ui/PanelBar";
 import { cancelReviewConfirmation } from "../forge/confirmation";
-import { addToComposer } from "../forge/PullRequestActions";
+import { addToComposer } from "../forge/handoff";
 import { PullRequestDetail } from "../forge/PullRequestDetail";
 import { pullRequestTarget, reviewEntryKey } from "../forge/targets";
 import { openForgePage } from "../shell/navigation";
@@ -116,7 +116,7 @@ function ForgePanel(props: { thread: ThreadView; pane: ForgePane }) {
         <If when={pr()} else={
           <If when={issueTarget()} else={<Unlinked text={t("pr.noLink")} />}>
             {(target) => <PullRequestDetail target={target()} allowWrite={!props.thread.archived}
-              handoff={props.thread.archived ? undefined : (message) => addToComposer(props.thread, message)}
+              handoff={props.thread.archived ? undefined : (message) => addToComposer(props.thread, pane.url, pane.number, message)}
               url={pane.url} scopeKey={reviewEntryKey({ kind: "pullRequests", target: target(), url: pane.url })}
               readKey={() => JSON.stringify(target())} read={(section, cursor) => loadForgePullRequest(target(), section, cursor)}
               onBack={() => openWorkbench("linked")} onCollapse={hideWorkbench} slots={{ closingMenu: () =>

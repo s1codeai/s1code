@@ -98,6 +98,7 @@ fn repository_view(env_id: String, repository: ForgeListRepository) -> ForgeRepo
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ForgeListErrorView {
+    pub retry_at: Option<f64>,
     pub repository: ForgeRepositoryView,
     pub reason: ForgeListFailureReason,
 }
@@ -106,6 +107,7 @@ fn failure_view(env_id: String, failure: ForgeListFailure) -> ForgeListErrorView
     ForgeListErrorView {
         repository: repository_view(env_id, failure.repository),
         reason: failure.reason.bridge(),
+        retry_at: failure.retry_at.bridge(),
     }
 }
 
@@ -145,6 +147,7 @@ pub struct ForgeEntryView {
     pub group: Option<crate::codes::PullRequestGroup>,
     pub head_sha: Option<String>,
     pub stack_number: Option<u32>,
+    pub stack_member: bool,
     pub head_branch: Option<String>,
     pub base_branch: Option<String>,
     pub review_decision: Option<crate::codes::PullRequestReviewDecision>,
@@ -159,6 +162,7 @@ fn row(
     entry: ForgeListEntry,
     viewers: Option<&std::collections::BTreeMap<String, String>>,
     filters: &ForgeListFilters,
+    members: &std::collections::HashSet<String>,
 ) -> ForgeEntryView {
     let group = pull_request_group(&entry, viewers, filters).bridge();
     let viewer = viewers.and_then(|v| v.get(&entry.repository.host)).cloned();
@@ -178,6 +182,7 @@ fn row(
     match entry.item {
         ForgeListItem::PullRequest(pr) => ForgeEntryView {
             target: target(pr.identity.key.number.get()),
+            stack_member: members.contains(&pr.identity.url),
             url: pr.identity.url,
             title: pr.snapshot.title,
             author: pr.snapshot.author.map(|author| author.login),
@@ -213,6 +218,7 @@ fn row(
             group,
             viewer_review_requested: false,
             stack_number: None,
+            stack_member: false,
             head_sha: None,
             head_branch: None,
             base_branch: None,
@@ -309,7 +315,7 @@ pub async fn list(options: ForgeListOptions, more: bool) -> ForgeListView {
             .into_iter()
             .map(|(env_id, entry)| {
                 let viewers = merged.viewers.get(&env_id);
-                row(env_id, entry, viewers, &order)
+                row(env_id, entry, viewers, &order, &merged.stack_members)
             })
             .collect(),
         viewers: merged
@@ -372,10 +378,7 @@ pub async fn pull_request(
 ) -> PullRequestPanelLoad {
     let env_id = target.env_id.clone();
     let Some(target) = target.target() else {
-        return PullRequestPanelLoad {
-            panel: None,
-            error: Some(FailureCode::InvalidParams),
-        };
+        return PullRequestPanelLoad::result(Err(FailureCode::InvalidParams.into()));
     };
     let result = rpc::call::<ForgePullRequestGet>(
         &env_id,
@@ -386,16 +389,7 @@ pub async fn pull_request(
         },
     )
     .await;
-    match result {
-        Ok(panel) => PullRequestPanelLoad {
-            panel: Some((*panel).into()),
-            error: None,
-        },
-        Err(error) => PullRequestPanelLoad {
-            panel: None,
-            error: Some(error.code),
-        },
-    }
+    PullRequestPanelLoad::result(result)
 }
 
 pub async fn issue_comments(
@@ -422,16 +416,19 @@ pub async fn issue(target: ForgeTargetView) -> IssueLoad {
     let env_id = target.env_id.clone();
     let Some(target) = target.target() else {
         return IssueLoad {
+            retry_at: None,
             detail: None,
             error: Some(crate::issues::IssueFailure::Reference),
         };
     };
     match rpc::call::<ForgeIssueGet>(&env_id, &target).await {
         Ok(detail) => IssueLoad {
+            retry_at: None,
             detail: Some((*detail).into()),
             error: None,
         },
         Err(error) => IssueLoad {
+            retry_at: error.retry_at(),
             detail: None,
             error: Some(error.into()),
         },

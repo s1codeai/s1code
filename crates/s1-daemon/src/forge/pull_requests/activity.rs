@@ -65,7 +65,7 @@ impl Events {
             }));
     }
 
-    pub(super) fn checks(&mut self, suites: Connection<Suite>) {
+    pub(super) fn checks(&mut self, head: &str, suites: Connection<Suite>) {
         self.truncated |= suites.has_previous();
         for suite in suites.nodes() {
             let Some(runs) = suite.check_runs else {
@@ -74,6 +74,7 @@ impl Events {
             self.truncated |= runs.has_previous();
             self.checks.extend(runs.nodes().map(|run| ReviewCheckRun {
                 id: run.id,
+                head_sha: Some(head.to_owned()),
                 suite_id: suite.id.clone(),
                 name: run.name,
                 status: run.conclusion.unwrap_or(run.status).into(),

@@ -14,7 +14,7 @@ type Target = { thread: ThreadView; pr: PullRequestView };
 
 function readKey(props: Target) {
   const { pr } = props;
-  return JSON.stringify([pullRequestKey(props.thread, pr), pr.state, pr.isDraft, pr.watching, pr.checksState, pr.reviewDecision, pr.syncedAt]);
+  return JSON.stringify([pullRequestKey(props.thread, pr), pr.state, pr.isDraft, pr.watching, pr.watchedHeadSha, pr.checksState, pr.reviewDecision, pr.syncedAt]);
 }
 
 export function loadPanel(props: Target, tab: () => PullRequestPanelTab, cursor: () => string | null) {
@@ -29,7 +29,7 @@ export function PullRequestPanel(props: Target) {
   });
   const linked = useLinkedForgeThreads(() => "pullRequests", target);
   return (
-    <PullRequestDetail target={target()} allowWrite={!props.thread.archived} stackMerge={Boolean(props.pr.stackKind)}
+    <PullRequestDetail watchedHead={props.pr.watchedHeadSha} target={target()} allowWrite={!props.thread.archived} stackMerge={Boolean(props.pr.stackKind)}
       url={props.pr.url} title={props.pr.title ?? undefined} scopeKey={pullRequestKey(props.thread, props.pr)}
       readKey={() => readKey(props)} read={(section, cursor) => loadPullRequestPanel(props.thread, props.pr, section, cursor ?? null)}
       slots={{ actions: () => <LinkedThreadsButton count={linked().length} url={props.pr.url} /> }}

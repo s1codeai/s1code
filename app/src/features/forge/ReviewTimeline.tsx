@@ -8,6 +8,7 @@ import { IconButton } from "../../ui/IconButton";
 import { Markdown } from "../../ui/Markdown";
 import { Txt } from "../../ui/Txt";
 import { openWebLink } from "../thread/open";
+import { discussionContext } from "./handoff";
 import { ageOf, reviewStatus } from "./PullRequestContent";
 import type { PullRequestReview } from "./PullRequestReview";
 import { ReviewInput, ReviewReactions } from "./ReviewFields";
@@ -32,12 +33,6 @@ export function ReviewThread(props: { thread: ReviewThreadView; review: PullRequ
   });
   const resolve = task(() => props.review.write((target, head) => pullRequestSetThreadResolution(target, head,
     { threadId: props.thread.id, resolved: !props.thread.resolved })));
-  const handoff = (fix: boolean) => {
-    const where = props.thread.line ? `${props.thread.path}:${props.thread.line}` : props.thread.path;
-    const text = props.thread.comments.map((comment) => comment.body).filter(Boolean).join("\n\n");
-    const prompt = fix ? t("review.fixThreadPrompt", { where, text }) : `${where}\n\n${text}`;
-    props.review.handoff?.(`${props.review.url()}\n\n${prompt}`);
-  };
   return <View class="gap-2 rounded-lg border border-line-1 bg-raised p-2" testID="pr-review-thread">
     <Txt size="small" tone="3">{[props.thread.path, props.thread.line, props.thread.outdated ? t("review.outdated") : null,
       props.thread.resolved ? t("review.resolved") : null].filter(Boolean).join(" · ")}</Txt>
@@ -51,8 +46,8 @@ export function ReviewThread(props: { thread: ReviewThreadView; review: PullRequ
           disabled={!props.review.writable() || resolve.busy()} onPress={() => void resolve()} /></If>
       </If>
       <If when={props.review.handoff}>
-        <Button size="small" label={t("review.fixInThread")} onPress={() => handoff(true)} />
-        <Button size="small" label={t("review.addToChat")} onPress={() => handoff(false)} />
+        <Button size="small" label={t("review.fixInThread")} disabled={!props.review.canRepair()} onPress={() => props.review.repair({ thread: props.thread })} />
+        <Button size="small" label={t("review.addToChat")} onPress={() => props.review.handoff?.(discussionContext(props.thread))} />
       </If>
     </View>
     <If when={reply() !== null}>
@@ -77,15 +72,34 @@ const checkLabels: Record<PullRequestCheckStatus, (name: string) => string> = {
   cancelled: (name) => t("review.checkCancelled", { name }),
 };
 
-function CheckEvent(props: { item: ReviewCheckEventView }) {
-  const label = () => props.item.recovered ? t("review.checkRecovered", { name: props.item.name })
-    : checkLabels[props.item.status](props.item.name);
-  return <View class="min-w-0 flex-row items-center gap-2">
-    <Txt size="small" grow shrink tone={props.item.status === "failure" ? "destructive" : "2"}>{label()}</Txt>
-    <Txt size="small" tone="3">{ageOf(props.item.at)}</Txt>
-    <If when={props.item.url}>
-      {(url) => <IconButton icon="external" label={t("pr.openOnGitHub")} onPress={() => openWebLink(url())} />}
-    </If>
+function checkGroups(events: ReviewCheckEventView[]) {
+  const groups = new Map<string, { id: string; time: string; run: string; events: ReviewCheckEventView[] }>();
+  const ordered = events.slice().sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  for (const event of ordered) {
+    const run = event.url?.match(/\/runs\/(\d+)/)?.[1] ?? event.id;
+    const id = JSON.stringify([event.headSha, event.suiteId, run]);
+    const group = groups.get(id);
+    if (group) group.events.push(event);
+    else groups.set(id, { id, time: event.at, run, events: [event] });
+  }
+  return [...groups.values()];
+}
+
+function CheckGroup(props: { group: ReturnType<typeof checkGroups>[number] }) {
+  const source = () => [props.group.events[0]?.headSha?.slice(0, 8), props.group.run.slice(-10)].filter(Boolean).join(" · ");
+  return <View class="min-w-0 gap-1" testID="pr-check-run">
+    <Txt size="small" tone="3">{source()}</Txt>
+    <Each of={props.group.events} key={(event) => event.id + event.status}>
+      {(item) => <View class="min-w-0 flex-row items-center gap-2">
+        <Txt size="small" grow shrink tone={item().status === "failure" ? "destructive" : "2"}>
+          {item().recovered ? t("review.checkRecovered", { name: item().name }) : checkLabels[item().status](item().name)}
+        </Txt>
+        <Txt size="small" tone="3">{ageOf(item().at)}</Txt>
+        <If when={item().url}>
+          {(url) => <IconButton icon="external" label={t("pr.openOnGitHub")} onPress={() => openWebLink(url())} />}
+        </If>
+      </View>}
+    </Each>
   </View>;
 }
 
@@ -111,7 +125,7 @@ export function ReviewTimeline(props: { review: PullRequestReview; canResolve?: 
       ...(timeline?.threads ?? []).map((item) => ({ kind: "thread" as const, time: item.comments[0]?.createdAt ?? "",
         id: `t-${item.id}`, item })),
       ...(timeline?.reviewRequests ?? []).map((item) => ({ kind: "request" as const, time: item.createdAt, id: `r-${item.id}`, item })),
-      ...(timeline?.checkEvents ?? []).map((item) => ({ kind: "check" as const, time: item.at, id: `k-${item.id}-${item.status}`, item })),
+      ...checkGroups(timeline?.checkEvents ?? []).map((item) => ({ kind: "check" as const, time: item.time, id: `k-${item.id}`, item })),
     ].sort((a, b) => (Date.parse(b.time) || 0) - (Date.parse(a.time) || 0));
   });
   return <View class="gap-2" testID="pr-review-activity">
@@ -123,10 +137,10 @@ export function ReviewTimeline(props: { review: PullRequestReview; canResolve?: 
     <Each of={rows()} key={(row) => row.id}>
       {(row) => {
         const content = {
-          check: () => { const value = row(); return value.kind === "check" ? <CheckEvent item={value.item} /> : <></>; },
+          check: () => { const value = row(); return value.kind === "check" ? <CheckGroup group={value.item} /> : <></>; },
           request: () => { const value = row(); return value.kind === "request" ? <RequestEvent item={value.item} /> : <></>; },
-          comment: () => { const value = row(); return value.kind === "comment" ? <ReviewComment item={value.item} review={props.review} /> : <></>; },
-          thread: () => { const value = row(); return value.kind === "thread" ? <ReviewThread thread={value.item} review={props.review}
+          comment: () => { const value = row(); return value.kind === "comment" ? <ReviewComment item={props.review.activityValue()?.comments.find((item) => item.id === value.item.id) ?? value.item} review={props.review} /> : <></>; },
+          thread: () => { const value = row(); return value.kind === "thread" ? <ReviewThread thread={props.review.activityValue()?.threads.find((item) => item.id === value.item.id) ?? value.item} review={props.review}
             canResolve={props.canResolve === true} /> : <></>; },
           commit: () => {
             const value = row();

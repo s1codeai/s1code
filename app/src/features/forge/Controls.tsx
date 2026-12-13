@@ -214,7 +214,7 @@ export function ForgeFilters(props: {
                 onChange={(value) => props.onChange({ labels: value.split(",").slice(0, labelLimit).map(boundFilterText) })} />
             }>
               <FilterField label={t("issue.assignees")}>
-                <ReviewPicker label={t("issue.assignees")} values={props.options.assignee ? [props.options.assignee] : []}
+                <ReviewPicker people label={t("issue.assignees")} values={props.options.assignee ? [props.options.assignee] : []}
                   allowed testID="forge-assignee" filter single load={(query) => issueFilterCandidates(issueRepositories(), query, "people")}
                   save={async ([assignee]) => { props.onChange({ assignee }); return true; }} />
               </FilterField>

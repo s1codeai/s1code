@@ -1,9 +1,9 @@
 use crate::review::{
-    self, FilesViewedLoad, ForgeCandidatesLoad, ForgeLinkedThreadsLoad, IssueCommentInputView,
-    IssueSetStateView, IssueTimelineLoad, IssueUpdateView, PullRequestActivityLoad,
-    PullRequestCommentView, PullRequestDiffLoad, PullRequestUpdateView, RequestReviewersView,
-    ReviewWriteResult, RunActionView, SetFilesViewedView, SetLabelsView, SetReactionView,
-    SubmitReviewView, ThreadReplyView, ThreadResolutionView,
+    self, CheckLogsLoad, FilesViewedLoad, ForgeCandidatesLoad, ForgeLinkedThreadsLoad,
+    IssueCommentInputView, IssueSetStateView, IssueTimelineLoad, IssueUpdateView,
+    PullRequestActivityLoad, PullRequestCommentView, PullRequestDiffLoad, PullRequestUpdateView,
+    RequestReviewersView, ReviewWriteResult, RunActionView, SetFilesViewedView, SetLabelsView,
+    SetReactionView, SubmitReviewView, ThreadReplyView, ThreadResolutionView,
 };
 use crate::review_guide::{self, GuideRunsView, ReviewGuideLoad};
 use s1_protocol::{ops, review as r};
@@ -1148,8 +1148,8 @@ impl Client {
         actions::created(sent)
     }
 
-    pub fn new_thread_draft_key(env_id: String) -> String {
-        drafts::new_thread_key(&env_id)
+    pub fn new_thread_draft_key(env_id: String, checkout: Option<String>) -> String {
+        drafts::new_thread_key(&env_id, checkout.as_deref())
     }
 
     pub fn draft_attachments(key: String) -> Vec<AttachmentView> {
@@ -1189,8 +1189,11 @@ impl Client {
         thread_id: String,
         text: String,
         title_seed: String,
+        checkout: Option<String>,
     ) -> ActionResult {
-        actions::created(actions::send_initial_message(&env_id, thread_id, text, title_seed).await)
+        actions::created(
+            actions::send_initial_message(&env_id, thread_id, text, title_seed, checkout).await,
+        )
     }
 
     pub async fn cancel_run(env_id: String, thread_id: String) -> ActionResult {
@@ -1611,6 +1614,21 @@ impl Client {
         topics::listen(|s| &mut s.review_guides, env_id, listener)
     }
 
+    pub async fn forge_pull_request_check_logs(
+        target: ForgeTargetView,
+        expected_head_sha: String,
+        name: Option<String>,
+        url: Option<String>,
+    ) -> CheckLogsLoad {
+        review::read::<ops::ForgePullRequestCheckLogs, _>(target, |target| r::CheckLogsInput {
+            target,
+            expected_head_sha,
+            name,
+            url,
+        })
+        .await
+    }
+
     pub async fn forge_pull_request_activity(
         target: ForgeTargetView,
         cursor: Option<String>,
@@ -1784,6 +1802,29 @@ impl Client {
             }
         };
         pr_panel::act(&env_id, thread_id, key, action, version).await
+    }
+
+    pub async fn forge_pull_request_stack(
+        target: ForgeTargetView,
+        base_branch: String,
+        head_branch: String,
+    ) -> PullRequestStackLoad {
+        let env_id = target.env_id.clone();
+        let Some(target) = target.target() else {
+            return PullRequestStackLoad {
+                stack: None,
+                error: Some(FailureCode::InvalidParams),
+            };
+        };
+        pr_panel::read_stack(
+            &env_id,
+            s1_protocol::pull_request::panel::PanelStackTarget::Project {
+                target,
+                base_branch,
+                head_branch,
+            },
+        )
+        .await
     }
 
     pub async fn pull_request_stack(
@@ -2266,6 +2307,7 @@ mod tests {
             id(),
             "".into(),
             "".into(),
+            None,
         ));
         assert_eq!(initial.code, Some(FailureCode::EmptyMessage));
     }

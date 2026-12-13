@@ -308,12 +308,10 @@ impl Forge {
             {
                 events.requests(requests);
             }
-            for suites in commits
-                .nodes
-                .iter_mut()
-                .filter_map(|n| n.commit.check_suites.take())
-            {
-                events.checks(suites);
+            for node in &mut commits.nodes {
+                if let Some(suites) = node.commit.check_suites.take() {
+                    events.checks(&node.commit.oid, suites);
+                }
             }
         }
         let next = commits.cursor();

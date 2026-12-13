@@ -94,6 +94,7 @@ impl Engine {
                     page.failures.push(ForgeListFailure {
                         repository,
                         reason: error.reason(),
+                        retry_at: error.retry_at(),
                     });
                     if let Some(cursor) = cursor {
                         page.next_cursors.insert(key, cursor);

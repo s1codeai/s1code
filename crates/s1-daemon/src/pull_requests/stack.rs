@@ -61,6 +61,40 @@ impl Engine {
             .map_err(pull_request_error)
     }
 
+    pub(crate) async fn panel_stack(
+        &self,
+        input: s1_protocol::pull_request::panel::PanelStackTarget,
+    ) -> Result<Option<PullRequestPanelStack>, RpcError> {
+        use s1_protocol::pull_request::panel::PanelStackTarget;
+        match input {
+            PanelStackTarget::Thread(target) => self.pull_request_panel_stack(target).await,
+            PanelStackTarget::Project {
+                target,
+                base_branch,
+                head_branch,
+            } => {
+                let repo = self.forge_list_repository(&target).await?;
+                if let Some(stack) = self
+                    .forge()
+                    .native_stack(&repo, target.number)
+                    .await
+                    .map_err(pull_request_error)?
+                {
+                    return Ok(Some(native_view(stack, true)));
+                }
+                let links = self
+                    .forge()
+                    .stack_neighbors(&repo, target.number, &base_branch, &head_branch)
+                    .await
+                    .map_err(pull_request_error)?;
+                Ok(derived::derived_stack(
+                    &links,
+                    &repo.identity(target.number).key,
+                ))
+            }
+        }
+    }
+
     pub(crate) async fn pull_request_panel_stack(
         &self,
         target: PullRequestPanelTarget,

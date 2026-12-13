@@ -11,8 +11,12 @@ thread_local! {
 
 const NEW_THREAD: &str = "new-thread";
 
-pub fn new_thread_key(env_id: &str) -> String {
-    key(env_id, NEW_THREAD)
+pub fn new_thread_key(env_id: &str, checkout: Option<&str>) -> String {
+    let key = key(env_id, NEW_THREAD);
+    match checkout {
+        Some(url) => format!("{key}/{}", url.to_ascii_lowercase()),
+        None => key,
+    }
 }
 
 pub fn key(env_id: &str, thread_id: &str) -> String {

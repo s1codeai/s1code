@@ -19,6 +19,7 @@ pub struct ForgeListing {
     revision: u64,
     filters: Option<ForgeListFilters>,
     page: Option<ForgeListPage>,
+    cached: Option<ForgeListPage>,
 }
 
 pub struct ForgeListRead {
@@ -45,11 +46,36 @@ impl ForgeListing {
         }
     }
 
-    pub fn finish(&mut self, read: ForgeListRead, page: ForgeListPage) -> ForgeListPage {
+    pub fn finish(&mut self, read: ForgeListRead, mut page: ForgeListPage) -> ForgeListPage {
+        if read.previous.is_none()
+            && !page.failures.is_empty()
+            && self.filters.as_ref() == Some(&read.input.filters)
+            && let Some(old) = self.page.as_ref().or(self.cached.as_ref())
+        {
+            let affected = |entry: &&ForgeListEntry| {
+                page.failures
+                    .iter()
+                    .any(|failure| failure.repository == entry.repository)
+            };
+            page.entries
+                .extend(old.entries.iter().filter(affected).cloned());
+            for (host, viewer) in &old.viewers {
+                if page
+                    .failures
+                    .iter()
+                    .any(|failure| &failure.repository.host == host)
+                {
+                    page.viewers
+                        .entry(host.clone())
+                        .or_insert_with(|| viewer.clone());
+                }
+            }
+        }
         let page = merge_pages(read.previous, page, &read.input.filters);
         if self.revision == read.revision {
             self.filters = Some(read.input.filters);
             self.page = Some(page.clone());
+            self.cached = None;
         }
         page
     }
@@ -69,7 +95,9 @@ impl EnvironmentListings {
     pub fn invalidate(&mut self) {
         for listing in self.listings.values_mut() {
             listing.revision = listing.revision.wrapping_add(1);
-            listing.page = None;
+            if let Some(page) = listing.page.take() {
+                listing.cached = Some(page);
+            }
         }
     }
 
@@ -125,6 +153,7 @@ pub struct MergedForgeList {
     pub entries: Vec<(String, ForgeListEntry)>,
     pub failures: Vec<(String, ForgeListFailure)>,
     pub has_more: bool,
+    pub stack_members: HashSet<String>,
 }
 
 pub fn merge_environments(
@@ -166,7 +195,46 @@ pub fn merge_environments(
         merged.entries.truncate(PULL_REQUEST_LIMIT);
         merged.has_more = false;
     }
+    merged.stack_members = listed_stack_members(&merged.entries);
     merged
+}
+
+fn listed_stack_members(entries: &[(String, ForgeListEntry)]) -> HashSet<String> {
+    use s1_protocol::pull_request::{
+        ThreadPullRequestLink, ThreadPullRequestLinkSource, derived_parents,
+    };
+    let links: Vec<_> = entries
+        .iter()
+        .filter_map(|(_, entry)| {
+            let ForgeListItem::PullRequest(pr) = &entry.item else {
+                return None;
+            };
+            if pr.snapshot.state != PullRequestState::Open || pr.cross_repository {
+                return None;
+            }
+            Some(ThreadPullRequestLink {
+                identity: pr.identity.clone(),
+                repository_web_url: None,
+                source: ThreadPullRequestLinkSource::Stack,
+                linked_at: pr.created_at.clone(),
+                snapshot: Some(pr.snapshot.clone()),
+                watch: None,
+                ended_watch: None,
+                stack: None,
+            })
+        })
+        .collect();
+    let mut members = HashSet::new();
+    for (index, parent) in derived_parents(&links.iter().collect::<Vec<_>>())
+        .into_iter()
+        .enumerate()
+    {
+        if let Some(parent) = parent {
+            members.insert(links[index].identity.url.clone());
+            members.insert(links[parent].identity.url.clone());
+        }
+    }
+    members
 }
 
 fn entry_url(entry: &ForgeListEntry) -> &str {
@@ -263,6 +331,13 @@ fn merge_pages(
     let mut seen = HashSet::new();
     page.entries
         .retain(|entry| seen.insert(entry_url(entry).to_ascii_lowercase()));
+    let mut failed = HashSet::new();
+    page.failures.retain(|failure| {
+        failed.insert((
+            failure.repository.host.clone(),
+            failure.repository.name.to_ascii_lowercase(),
+        ))
+    });
     page.entries.sort_by(|a, b| {
         let group = |entry| pull_request_group(entry, Some(&page.viewers), filters);
         group(a)
@@ -372,6 +447,35 @@ fn compare(
     }
 }
 
+pub fn checkout_threads<'a>(
+    threads: impl Iterator<Item = &'a ThreadSummary>,
+    resolved: &s1_protocol::pull_request::GitResolvePullRequestResult,
+) -> Vec<&'a ThreadSummary> {
+    let Some(checkout) = &resolved.checkout else {
+        return Vec::new();
+    };
+    if resolved.head_sha.as_ref() != Some(&checkout.head_sha) || checkout.head_sha.is_empty() {
+        return Vec::new();
+    }
+    let mut matches: Vec<_> = threads
+        .filter(|thread| {
+            !thread.archived
+                && !thread.worktree_removed
+                && thread.parent_thread_id.is_none()
+                && thread.project_id == checkout.project_id
+                && thread.worktree_path == checkout.worktree_path
+                && thread
+                    .git_status
+                    .as_ref()
+                    .and_then(|status| status.branch.as_ref())
+                    .or(thread.branch.as_ref())
+                    .is_none_or(|branch| branch == &checkout.branch)
+        })
+        .collect();
+    matches.sort_by_key(|thread| Reverse(thread.updated_at));
+    matches
+}
+
 pub fn linked_threads<'a>(
     threads: impl Iterator<Item = &'a ThreadSummary>,
     target: ForgeListTarget,
@@ -424,6 +528,74 @@ pub fn all_linked_threads<'a>(
 mod tests {
     use super::*;
     use s1_protocol::forge_list::{ForgeListInvolvement, ForgeListState};
+
+    #[test]
+    fn checkout_reuse_requires_the_verified_head_path_and_project() {
+        let mut thread: ThreadSummary = serde_json::from_value(serde_json::json!({
+            "thread_id":"t", "project_id":"p", "title":"test", "agent_id":"codex",
+            "permission_mode":"approval-required", "status":"idle", "last_seq":0,
+            "branch":"main", "created_at":0,"updated_at":0
+        }))
+        .unwrap();
+        let mut resolved = serde_json::from_value(serde_json::json!({
+            "head_sha":"new", "checkout":{"project_id":"p","branch":"feature","worktree_path":"/pr","head_sha":"new"},
+            "pull_request":{"number":1,"url":"https://github.com/a/b/pull/1","title":"PR","base_branch":"main","head_branch":"feature","state":"open"}
+        })).unwrap();
+        let matches =
+            |t: &ThreadSummary, r: &s1_protocol::pull_request::GitResolvePullRequestResult| {
+                !checkout_threads(std::iter::once(t), r).is_empty()
+            };
+        assert!(!matches(&thread, &resolved));
+        thread.branch = Some("feature".into());
+        assert!(!matches(&thread, &resolved));
+        thread.worktree_path = Some("/pr".into());
+        assert!(matches(&thread, &resolved));
+        thread.archived = true;
+        assert!(!matches(&thread, &resolved));
+        thread.archived = false;
+        resolved.head_sha = Some("moved".into());
+        assert!(!matches(&thread, &resolved));
+    }
+
+    #[test]
+    fn a_partial_refresh_keeps_only_the_failed_repository_for_the_same_query() {
+        let mut listing = ForgeListing::default();
+        let read = listing.begin(filters("same"), false);
+        let cached = issue("a", 1, "now");
+        listing.finish(
+            read,
+            page(vec![cached.clone(), issue("b", 2, "now")], false),
+        );
+        let mut partial = page(vec![issue("b", 3, "now")], false);
+        partial.failures.push(ForgeListFailure {
+            repository: cached.repository.clone(),
+            reason: s1_protocol::source_control::SourceControlFailureReason::RateLimited,
+            retry_at: Some(123),
+        });
+        let read = listing.begin(filters("same"), false);
+        let refreshed = listing.finish(read, partial.clone());
+        assert!(refreshed.entries.contains(&cached));
+        assert!(!refreshed.entries.contains(&issue("b", 2, "now")));
+        let read = listing.begin(filters("other"), false);
+        assert!(!listing.finish(read, partial).entries.contains(&cached));
+    }
+
+    #[test]
+    fn branch_dependencies_disable_speed_merge_on_both_members() {
+        let mut child = pull(10, "alice", false, false);
+        let ForgeListItem::PullRequest(pr) = &mut child.item else {
+            unreachable!()
+        };
+        pr.snapshot.base_branch = "feature".into();
+        pr.snapshot.head_branch = "child".into();
+        let entries = vec![
+            ("local".into(), pull(7, "alice", false, false)),
+            ("local".into(), child),
+        ];
+        let members = listed_stack_members(&entries);
+        assert!(members.contains("https://github.com/a/b/pull/7"));
+        assert!(members.contains("https://github.com/a/b/pull/10"));
+    }
 
     fn filters(query: &str) -> ForgeListFilters {
         ForgeListFilters {

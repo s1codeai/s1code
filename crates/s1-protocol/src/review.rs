@@ -121,6 +121,19 @@ pub struct CandidatesInput {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckLogsInput {
+    pub target: ForgeListTarget,
+    pub expected_head_sha: String,
+    pub name: Option<String>,
+    pub url: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckLogs {
+    pub checks: Vec<crate::pull_request::tools::CheckLog>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActivityInput {
     pub target: ForgeListTarget,
     pub cursor: Option<String>,
@@ -211,6 +224,8 @@ pub struct ReviewCommit {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReviewCheckRun {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub head_sha: Option<String>,
     pub id: String,
     pub suite_id: String,
     pub name: String,

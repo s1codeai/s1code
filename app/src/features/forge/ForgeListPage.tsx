@@ -28,15 +28,7 @@ import { useForgeLiveRefresh } from "./liveRefresh";
 import { PullRequestSpeedActions, usePullRequestSpeedActions } from "./PullRequestSpeedActions";
 import { boundFilterText, machineLabel, preferences, repositoryKey, viewKey } from "./preferences";
 
-const failedLabels: Record<ForgeListFailureReason, () => string> = {
-  missingTool: () => t("prThread.missingTool"),
-  unauthenticated: () => t("forge.signInDetail"),
-  forbidden: () => t("forge.forbidden"),
-  notFound: () => t("forge.notFound"),
-  rateLimited: () => t("issue.rateLimited"),
-  unreachable: () => t("forge.unreachable"),
-  invalid: () => t("forge.invalidResponse"),
-};
+import { listFailure } from "./failures";
 
 function rowGlyph(kind: ForgeListKind) {
   return kind === "pullRequests" ? "pull-request" : "info";
@@ -93,7 +85,7 @@ function EmptyList(props: {
   kind: ForgeListKind;
   state: EmptyKind;
   query: string;
-  failure?: ForgeListFailureReason;
+  failure?: ForgeListView["failures"][number];
   refresh: () => void;
   clearSearch: () => void;
   showProjects: () => void;
@@ -104,7 +96,7 @@ function EmptyList(props: {
         <Icon name={props.state === "error" || props.state === "offline" ? "alert-circle" : rowGlyph(props.kind)} size={18} tone="3" />
       </View>
       <Txt size="heading" weight="semibold" shrink>{emptyTitle[props.state](props.kind)}</Txt>
-      <If when={props.state === "error" && props.failure ? failedLabels[props.failure]() : emptyDetail[props.state](props.kind, props.query)}>
+      <If when={props.state === "error" && props.failure ? listFailure(props.failure) : emptyDetail[props.state](props.kind, props.query)}>
         {(detail) => <View class="max-w-[300px] items-center text-center"><Txt tone="3" lines={3} shrink>{detail()}</Txt></View>}
       </If>
       <View class="flex-row flex-wrap justify-center gap-1 pt-2">
@@ -358,7 +350,7 @@ export function ForgeListPage(props: {
         {refreshControl()}
       </View>
       <If when={pendingList()} else={
-        <If when={showList()} else={<EmptyList kind={props.kind} state={state()} query={settled().query} failure={data()?.failures[0]?.reason}
+        <If when={showList()} else={<EmptyList kind={props.kind} state={state()} query={settled().query} failure={data()?.failures[0]}
           refresh={manualRefresh} clearSearch={() => update({ query: "" })} showProjects={() => update({ excludedProjects: [] })} />}>
           <Scroll class="min-h-0 flex-1" contentClass="gap-0 px-4 pb-4" testID="forge-scroll"
             onMouseUp={(event) => void speed.finish(event)} onMouseLeave={speed.leave}
@@ -368,7 +360,7 @@ export function ForgeListPage(props: {
               <View class="mx-1 my-2 gap-1 rounded-lg border border-line-1 bg-raised p-2.5" testID="forge-partial-error">
                 <Txt tone="warning" size="small">{t("forge.partialError")}</Txt>
                 <Each of={data()?.failures ?? []} key={(failure) => repositoryKey(failure.repository)}>
-                  {(failure) => <Txt tone="3" size="small">{t("forge.repositoryFailure", { repository: failure().repository.name, reason: failedLabels[failure().reason]() })}</Txt>}
+                  {(failure) => <Txt tone="3" size="small">{t("forge.repositoryFailure", { repository: failure().repository.name, reason: listFailure(failure()) })}</Txt>}
                 </Each>
                 <View class="flex-row gap-1">
                   <Button label={t("forge.retry")} testID="forge-retry" onPress={manualRefresh} />

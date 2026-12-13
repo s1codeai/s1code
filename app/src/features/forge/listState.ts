@@ -4,6 +4,7 @@ import type { ForgeEntryView, RunActionView } from "../../store/types";
 type RowState = Pick<ForgeEntryView, "pullRequestState" | "draft">;
 type Override = Partial<RowState> & { until: number };
 const optimistic: Partial<Record<RunActionView["action"], Partial<RowState>>> = {
+  merge: { pullRequestState: "merged" },
   close: { pullRequestState: "closed" },
   reopen: { pullRequestState: "open" },
   ready: { draft: false },

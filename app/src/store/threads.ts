@@ -14,7 +14,7 @@ export const composerDrafts = {
   addContext: (threadId: string, record: object) => Client.draftAddContext(threadId, JSON.stringify(record)),
   referenceOffsets: (threadId: string, text: string) => Client.draftReferenceOffsets(threadId, text),
   context: (threadId: string, text: string) => Client.draftContext(threadId, text),
-  newThreadKey: (envId: string) => Client.newThreadDraftKey(envId),
+  newThreadKey: (envId: string, checkout?: string) => Client.newThreadDraftKey(envId, checkout),
   attachments: (key: string) => Client.draftAttachments(key),
   removeAttachment: (key: string, attachmentId: string) => Client.draftRemoveAttachment(key, attachmentId),
   attachImages: (envId: string, key: string, images: ImageInput[]) => Client.draftAttachImages(envId, key, images),
@@ -191,7 +191,7 @@ type ThreadChoice = {
 };
 
 export async function createThreadFromDraft(choice: ThreadChoice, text: string): Promise<ActionResult> {
-  const attachments = composerDrafts.attachments(composerDrafts.newThreadKey(choice.envId));
+  const attachments = composerDrafts.attachments(composerDrafts.newThreadKey(choice.envId, choice.workspace?.pullRequestCheckout?.pullRequest.url));
   if (!text.trim() && !attachments.length) return { ok: false, code: "emptyMessage" };
   const created = await Client.createThreadWithOptions(choice.envId, choice.projectId, choice.agentId, {
     permissionMode: choice.mode,
@@ -207,8 +207,8 @@ export async function createThreadFromDraft(choice: ThreadChoice, text: string):
   return created;
 }
 
-export async function sendInitialMessage(envId: string, threadId: string, text: string): Promise<ActionResult> {
-  const sent = await Client.sendInitialMessage(envId, threadId, text, titleFrom(text, envId));
+export async function sendInitialMessage(envId: string, threadId: string, text: string, checkout?: string): Promise<ActionResult> {
+  const sent = await Client.sendInitialMessage(envId, threadId, text, titleFrom(text, envId), checkout);
   if (sent.ok) openThread(threadId, envId);
   return sent;
 }

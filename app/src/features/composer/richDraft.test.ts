@@ -56,3 +56,11 @@ test("selection chips are atomic and round-trip without changing their links", (
   expect(docToDraft(doc)).toBe(draft);
   expect(messageSegments(`${chip} ${chip}`, new Set([chip.length + 1]))[0]).toEqual({ kind: "text", text: `${chip} ` });
 });
+
+test("a PR handoff is a removable mention carrying the exact GitHub link", () => {
+  const token = "[#9](https://github.com/example/repo/pull/9)";
+  const doc = draftToDoc(token, label);
+  expect(doc.content?.[0]?.content?.[0]).toEqual({ type: "mention", attrs: { id: token, label: "#9" } });
+  expect(docToDraft(doc)).toBe(token);
+  expect(docToDraft(draftToDoc("ordinary [docs](https://example.org)", label))).toBe("ordinary [docs](https://example.org)");
+});

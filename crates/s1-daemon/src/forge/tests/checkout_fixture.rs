@@ -209,6 +209,14 @@ async fn opens_pr_heads_with_the_checkout_guard_and_preserves_a_dirty_reused_wor
         .unwrap();
     let path = PathBuf::from(prepared.worktree_path.as_deref().unwrap());
     assert!(prepared.is_on_pull_request_head);
+    assert_eq!(serde_json::to_value(&prepared).unwrap()["head_sha"], first);
+    let resolved = engine.resolve_pull_request(input().target).await.unwrap();
+    let resolved = serde_json::to_value(resolved).unwrap();
+    assert_eq!(
+        resolved["checkout"]["worktree_path"],
+        path.to_str().unwrap()
+    );
+    assert_eq!(resolved["checkout"]["head_sha"], first);
     assert_eq!(git(&path, &["rev-parse", "HEAD"]).await, first);
     draft_thread(&engine, &project, prepared).await;
 

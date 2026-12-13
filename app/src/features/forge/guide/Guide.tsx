@@ -175,7 +175,7 @@ const marker = (index: number) => index < 26 ? String.fromCharCode(65 + index) :
 type StopProps = TourProps & { stop: GuideStopView };
 
 function Stop(props: StopProps) {
-  const ask = (question: string) => props.onAsk?.(t("guide.askPrompt", { title: stopTitle(props.stop), url: props.url, question }));
+  const ask = (question: string) => props.onAsk?.(t("guide.askPrompt", { title: stopTitle(props.stop), question }));
   return (
     <View class="min-w-0 gap-3" testID="pr-guide-stop">
       <Txt size="heading" weight="semibold">{stopTitle(props.stop)}</Txt>

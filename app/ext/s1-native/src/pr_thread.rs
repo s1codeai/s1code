@@ -95,6 +95,8 @@ impl PullRequestThreadFailure {
 
 #[derive(Debug, Clone, JsObject)]
 pub struct PullRequestResolutionView {
+    pub checkout_threads: Vec<String>,
+    pub head_sha: Option<String>,
     pub pull_request: Option<ResolvedPullRequestView>,
     pub error: Option<FailureCode>,
     pub reason: Option<PullRequestThreadFailure>,
@@ -102,6 +104,7 @@ pub struct PullRequestResolutionView {
 
 #[derive(Debug, Clone, JsObject)]
 pub struct PullRequestPreparationView {
+    pub head_sha: Option<String>,
     pub checkout: Option<PullRequestCheckoutView>,
     pub error: Option<FailureCode>,
     pub reason: Option<PullRequestThreadFailure>,
@@ -112,11 +115,21 @@ pub async fn resolve(env_id: &str, cwd: String, reference: String) -> PullReques
         .await
     {
         Ok(resolved) => PullRequestResolutionView {
+            checkout_threads: crate::state::with_store(env_id, |store| {
+                s1_client_core::forge_list::checkout_threads(store.env().threads(), &resolved)
+                    .into_iter()
+                    .map(|thread| thread.thread_id.to_string())
+                    .collect()
+            })
+            .unwrap_or_default(),
+            head_sha: resolved.head_sha,
             pull_request: Some(resolved.pull_request.into()),
             error: None,
             reason: None,
         },
         Err(failure) => PullRequestResolutionView {
+            checkout_threads: Vec::new(),
+            head_sha: None,
             pull_request: None,
             error: Some(failure.code),
             reason: PullRequestThreadFailure::of(&failure),
@@ -141,6 +154,7 @@ pub async fn prepare(
     };
     match rpc::call::<GitPreparePullRequestThread>(env_id, &params).await {
         Ok(result) => PullRequestPreparationView {
+            head_sha: result.head_sha,
             checkout: Some(PullRequestCheckoutView {
                 pull_request: result.pull_request.into(),
                 branch: result.branch,
@@ -151,6 +165,7 @@ pub async fn prepare(
             reason: None,
         },
         Err(failure) => PullRequestPreparationView {
+            head_sha: None,
             checkout: None,
             error: Some(failure.code),
             reason: PullRequestThreadFailure::of(&failure),

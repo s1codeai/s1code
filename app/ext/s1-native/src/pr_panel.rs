@@ -147,8 +147,32 @@ impl From<PullRequestPanel> for PullRequestPanelView {
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct PullRequestPanelLoad {
+    pub reason: Option<crate::codes::ForgeListFailureReason>,
+    pub retry_at: Option<f64>,
     pub panel: Option<PullRequestPanelView>,
     pub error: Option<FailureCode>,
+}
+
+impl PullRequestPanelLoad {
+    pub fn result(result: Result<Box<PullRequestPanel>, rpc::Failure>) -> Self {
+        match result {
+            Ok(panel) => Self {
+                panel: Some((*panel).into()),
+                error: None,
+                reason: None,
+                retry_at: None,
+            },
+            Err(error) => Self {
+                panel: None,
+                error: Some(error.code),
+                retry_at: error.retry_at(),
+                reason: error
+                    .text("reason")
+                    .and_then(s1_protocol::source_control::SourceControlFailureReason::parse)
+                    .bridge(),
+            },
+        }
+    }
 }
 
 pub async fn load(
@@ -159,12 +183,9 @@ pub async fn load(
     cursor: Option<String>,
 ) -> PullRequestPanelLoad {
     let Some(target) = key.target(thread_id) else {
-        return PullRequestPanelLoad {
-            panel: None,
-            error: Some(FailureCode::InvalidParams),
-        };
+        return PullRequestPanelLoad::result(Err(FailureCode::InvalidParams.into()));
     };
-    match rpc::call::<PullRequestPanelGet>(
+    let result = rpc::call::<PullRequestPanelGet>(
         env_id,
         &PullRequestPanelRequest {
             target,
@@ -172,17 +193,8 @@ pub async fn load(
             cursor,
         },
     )
-    .await
-    {
-        Ok(panel) => PullRequestPanelLoad {
-            panel: Some((*panel).into()),
-            error: None,
-        },
-        Err(error) => PullRequestPanelLoad {
-            panel: None,
-            error: Some(error.code),
-        },
-    }
+    .await;
+    PullRequestPanelLoad::result(result)
 }
 
 pub async fn watch(
@@ -316,6 +328,18 @@ pub async fn load_stack(
     let Some(target) = key.target(thread_id) else {
         return PullRequestStackLoad::failed(FailureCode::InvalidParams.into());
     };
+    read_stack(
+        env_id,
+        s1_protocol::pull_request::panel::PanelStackTarget::Thread(target),
+    )
+    .await
+}
+
+pub async fn read_stack(
+    env_id: &str,
+    target: s1_protocol::pull_request::panel::PanelStackTarget,
+) -> PullRequestStackLoad {
+    use rpc::Fallible;
     match rpc::call::<PullRequestPanelStackGet>(env_id, &target).await {
         Ok(stack) => PullRequestStackLoad {
             stack: stack.map(Into::into),
