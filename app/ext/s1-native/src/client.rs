@@ -5,6 +5,7 @@ use crate::review::{
     ReviewWriteResult, RunActionView, SetFilesViewedView, SetLabelsView, SetReactionView,
     SubmitReviewView, ThreadReplyView, ThreadResolutionView,
 };
+use crate::review_guide::{self, GuideRunsView, ReviewGuideLoad};
 use s1_protocol::{ops, review as r};
 use std::num::NonZeroU32;
 
@@ -1587,6 +1588,27 @@ impl Client {
 
     pub async fn forge_pull_request_files_viewed(target: ForgeTargetView) -> FilesViewedLoad {
         review::read::<ops::ForgePullRequestFilesViewed, _>(target, |target| target).await
+    }
+
+    pub async fn forge_pull_request_review_guide(target: ForgeTargetView) -> ReviewGuideLoad {
+        review_guide::load::<ops::ForgePullRequestReviewGuide>(target).await
+    }
+
+    pub async fn forge_pull_request_generate_review_guide(
+        target: ForgeTargetView,
+    ) -> ReviewGuideLoad {
+        review_guide::load::<ops::ForgePullRequestGenerateReviewGuide>(target).await
+    }
+
+    pub fn review_guide_runs(env_id: String) -> GuideRunsView {
+        review_guide::runs(&env_id, &[])
+    }
+
+    pub fn on_review_guide_runs(
+        env_id: String,
+        #[args(runs)] listener: Callback<GuideRunsView>,
+    ) -> Stop {
+        topics::listen(|s| &mut s.review_guides, env_id, listener)
     }
 
     pub async fn forge_pull_request_activity(

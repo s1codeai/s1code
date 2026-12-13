@@ -6,6 +6,7 @@ use s1_protocol::model::{AgentInfo, PendingPermission, ProjectSummary, ThreadSum
 use s1_protocol::ops::EnvSnapshot;
 use s1_protocol::project_clone::ProjectCloneSnapshot;
 use s1_protocol::pull_request::PullRequestMergeMethod;
+use s1_protocol::review_guide::{GuideRun, GuideStatus};
 use s1_protocol::settings::Settings;
 use s1_protocol::update::DaemonUpdateState;
 use s1_protocol::workbench::GitPullResult;
@@ -23,6 +24,8 @@ pub struct EnvChange {
     pub settings: bool,
     pub worktrees: bool,
     pub disk_pressure: bool,
+    pub review_guides: bool,
+    pub finished_guides: Vec<GuideRun>,
     pub daemon_update: bool,
     pub auto_pulls: Vec<(ProjectId, GitPullResult)>,
 }
@@ -38,6 +41,8 @@ impl EnvChange {
             settings: true,
             worktrees: true,
             disk_pressure: true,
+            review_guides: true,
+            finished_guides: Vec::new(),
             daemon_update: true,
             auto_pulls: Vec::new(),
         }
@@ -51,6 +56,8 @@ impl EnvChange {
         self.settings |= other.settings;
         self.worktrees |= other.worktrees;
         self.disk_pressure |= other.disk_pressure;
+        self.review_guides |= other.review_guides;
+        self.finished_guides.extend(other.finished_guides);
         self.daemon_update |= other.daemon_update;
         self.auto_pulls.extend(other.auto_pulls);
         for id in other.threads {
@@ -71,6 +78,7 @@ pub struct EnvState {
     settings: Settings,
     worktree_cleanup: Option<WorktreeCleanupReport>,
     disk_pressure: Option<WorktreeDiskPressure>,
+    review_guide_runs: Vec<GuideRun>,
     daemon_update: Option<DaemonUpdateState>,
 }
 
@@ -99,6 +107,7 @@ impl EnvState {
             settings: snapshot.settings,
             worktree_cleanup: snapshot.worktree_cleanup.map(|report| *report),
             disk_pressure: snapshot.worktree_disk_pressure.map(|pressure| *pressure),
+            review_guide_runs: snapshot.review_guide_runs,
             daemon_update: snapshot.daemon_update,
         }
     }
@@ -189,6 +198,20 @@ impl EnvState {
         self.disk_pressure.as_ref()
     }
 
+    pub(crate) fn completed_guide(&self, next: &GuideRun) -> bool {
+        next.status != GuideStatus::Running
+            && self.review_guide_runs.iter().any(|run| {
+                run.matches(&next.target)
+                    && run.started_at == next.started_at
+                    && run.head_sha == next.head_sha
+                    && run.status == GuideStatus::Running
+            })
+    }
+
+    pub fn review_guide_runs(&self) -> &[GuideRun] {
+        &self.review_guide_runs
+    }
+
     pub fn daemon_update(&self) -> Option<&DaemonUpdateState> {
         self.daemon_update.as_ref()
     }
@@ -252,6 +275,15 @@ impl EnvState {
             EnvEvent::GitAutoPulled { project_id, result } => {
                 change.auto_pulls.push((project_id, result));
             }
+            EnvEvent::ReviewGuideChanged { run } => {
+                if self.completed_guide(&run) {
+                    change.finished_guides.push(run.clone());
+                }
+                self.review_guide_runs
+                    .retain(|prev| !prev.matches(&run.target));
+                self.review_guide_runs.push(run);
+                change.review_guides = true;
+            }
             EnvEvent::DaemonUpdateChanged { update } => {
                 change.daemon_update = self.daemon_update != update;
                 self.daemon_update = update;
@@ -273,6 +305,57 @@ mod tests {
     use s1_protocol::model::ThreadStatus;
     use s1_protocol::permission::PermissionMode;
     use s1_protocol::project_clone::{ProjectClonePhase, ProjectCloneStage};
+
+    #[test]
+    fn guide_snapshot_and_completion_follow_environment_sequence() {
+        let mut run: GuideRun = serde_json::from_value(serde_json::json!({
+            "target":{"host":"github.com","project_id":"prj_demo","repository":"owner/repo","number":7},
+            "head_sha":"sha", "started_at":10, "status":"running"
+        })).unwrap();
+        let mut env = EnvState::from_snapshot(serde_json::from_value(serde_json::json!({
+            "env_seq":3, "projects":[], "threads":[], "permissions":[], "agents":[], "review_guide_runs":[run]
+        })).unwrap());
+        assert_eq!(env.review_guide_runs(), std::slice::from_ref(&run));
+        run.status = GuideStatus::Ready;
+        let change = env.apply(4, EnvEvent::ReviewGuideChanged { run: run.clone() });
+        assert!(change.review_guides);
+        assert_eq!(change.finished_guides, std::slice::from_ref(&run));
+        assert!(
+            !env.apply(4, EnvEvent::ReviewGuideChanged { run: run.clone() })
+                .review_guides
+        );
+        assert_eq!(env.review_guide_runs(), &[run]);
+    }
+
+    #[test]
+    fn reconnect_announces_only_an_observed_run_once() {
+        let snapshot = |status: &str| {
+            serde_json::from_value(serde_json::json!({
+            "env_seq":5,"projects":[],"threads":[],"permissions":[],"agents":[],
+            "review_guide_runs":[{
+                "target":{"host":"github.com","project_id":"prj_demo","repository":"owner/repo","number":7},
+                "head_sha":"sha","started_at":10,"status":status
+            }]
+        })).unwrap()
+        };
+        let mut store = crate::ClientStore::default();
+        assert!(
+            store
+                .reset_env(snapshot("running"))
+                .env
+                .finished_guides
+                .is_empty()
+        );
+        let done = store.reset_env(snapshot("ready"));
+        assert_eq!(done.env.finished_guides[0].status, GuideStatus::Ready);
+        assert!(
+            store
+                .reset_env(snapshot("ready"))
+                .env
+                .finished_guides
+                .is_empty()
+        );
+    }
 
     #[test]
     fn clone_snapshots_load_and_are_replaced_in_environment_sequence_order() {
@@ -301,6 +384,7 @@ mod tests {
             project_clones: vec![snapshot.clone()],
             worktree_cleanup: None,
             worktree_disk_pressure: None,
+            review_guide_runs: vec![],
             daemon_update: None,
         });
         assert_eq!(env.project_clone(&id), Some(&snapshot));
@@ -677,6 +761,7 @@ mod tests {
             project_clones: vec![],
             worktree_cleanup: None,
             worktree_disk_pressure: None,
+            review_guide_runs: vec![],
             daemon_update: None,
         };
         let mut env = EnvState::from_snapshot(snapshot(settings.clone()));
@@ -752,6 +837,7 @@ mod tests {
             agents: vec![],
             worktree_cleanup: None,
             worktree_disk_pressure: None,
+            review_guide_runs: vec![],
             daemon_update: None,
         });
         assert_eq!(

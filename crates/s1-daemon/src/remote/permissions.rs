@@ -127,6 +127,7 @@ fn source_control_access(op: &str) -> Option<Access> {
         | ForgePullRequestReviewerCandidates::NAME
         | ForgePullRequestLabelCandidates::NAME
         | ForgePullRequestFilesViewed::NAME
+        | ForgePullRequestReviewGuide::NAME
         | ForgePullRequestActivity::NAME
         | ForgePullRequestDiff::NAME
         | ForgePullRequestLinkedThreads::NAME
@@ -141,6 +142,7 @@ fn source_control_access(op: &str) -> Option<Access> {
         | SourceControlLookupRepository::NAME
         | SourceControlPublishPreviewGet::NAME => Access::Scope(Read),
         ProjectCreateNew::NAME
+        | ForgePullRequestGenerateReviewGuide::NAME
         | ThreadLinkPullRequest::NAME
         | ThreadUnlinkPullRequest::NAME
         | ThreadWatchPullRequest::NAME
@@ -242,6 +244,8 @@ mod tests {
         for (op, expected) in [
             (GitSummaryGet::NAME, Scope::Read),
             (IssueCommentsGet::NAME, Scope::Read),
+            (ForgePullRequestReviewGuide::NAME, Scope::Read),
+            (ForgePullRequestGenerateReviewGuide::NAME, Scope::Operate),
             (ThreadWatchPullRequest::NAME, Scope::Operate),
             (AgentUpdate::NAME, Scope::Providers),
             (DaemonReleaseGet::NAME, Scope::Diagnostics),

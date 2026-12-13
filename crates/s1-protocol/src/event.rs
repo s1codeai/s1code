@@ -226,6 +226,9 @@ pub enum EnvEvent {
         project_id: ProjectId,
         result: crate::workbench::GitPullResult,
     },
+    ReviewGuideChanged {
+        run: crate::review_guide::GuideRun,
+    },
     DaemonUpdateChanged {
         update: Option<crate::update::DaemonUpdateState>,
     },

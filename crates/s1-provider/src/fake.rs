@@ -123,6 +123,16 @@ impl Provider for FakeProvider {
     }
 
     fn generate(&self, request: TextRequest) -> BoxFuture<Result<serde_json::Value, TextError>> {
+        if request.schema["properties"]["stops"].is_object() {
+            return Box::pin(async move {
+                Ok(serde_json::json!({"stops":[{
+                    "title":"Follow the parser", "summary":"Check how delimiters are parsed.",
+                    "attention":{"kind":"contract","note":"Check the empty input case."},
+                    "excerpts":[{"path":"src/parser.rs","side":"new","start":1,"end":9,"caption":"Parser change"}],
+                    "files":[], "notes":[], "questions":["How is empty input handled?"]
+                }]}))
+            });
+        }
         if request.schema["properties"]["branch"].is_object() {
             let branch = if request.prompt.contains("Use a semantic prefix and slash") {
                 "fix/parser"

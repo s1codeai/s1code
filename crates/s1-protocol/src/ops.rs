@@ -109,6 +109,8 @@ pub struct EnvSnapshot {
     pub settings: Settings,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub project_clones: Vec<ProjectCloneSnapshot>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub review_guide_runs: Vec<crate::review_guide::GuideRun>,
     #[serde(default)]
     pub worktree_cleanup: Option<Box<crate::worktree::WorktreeCleanupReport>>,
     #[serde(default)]
@@ -564,6 +566,8 @@ op_table! {
     ForgePullRequestReviewerCandidates = "sourceControl.pullRequest.reviewerCandidates": crate::review::CandidatesInput => crate::review::ForgeCandidates;
     ForgePullRequestLabelCandidates = "sourceControl.pullRequest.labelCandidates": crate::review::CandidatesInput => crate::review::ForgeCandidates;
     ForgePullRequestFilesViewed = "sourceControl.pullRequest.filesViewed": crate::forge_list::ForgeListTarget => crate::review::FilesViewed;
+    ForgePullRequestReviewGuide = "sourceControl.pullRequest.reviewGuide": crate::forge_list::ForgeListTarget => crate::review_guide::ReviewGuideResult;
+    ForgePullRequestGenerateReviewGuide = "sourceControl.pullRequest.generateReviewGuide": crate::forge_list::ForgeListTarget => crate::review_guide::ReviewGuideResult;
     ForgePullRequestActivity = "sourceControl.pullRequest.activity": crate::review::ActivityInput => crate::review::PullRequestActivity;
     ForgePullRequestDiff = "sourceControl.pullRequest.diff": crate::review::DiffInput => crate::review::PullRequestDiff;
     ForgePullRequestLinkedThreads = "sourceControl.pullRequest.linkedThreads": crate::forge_list::ForgeListTarget => crate::review::ForgeLinkedThreads;
