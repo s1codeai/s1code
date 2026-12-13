@@ -592,7 +592,6 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn serve_uses_only_an_available_root_on_the_fake_cli() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let program = dir.path().join("tailscale");
         let log = dir.path().join("calls");
@@ -611,8 +610,7 @@ esac
             log.display(),
             config.display()
         );
-        std::fs::write(&program, script).unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        s1_provider::testing::install_script(dir.path(), "tailscale", &script);
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
             .await
             .unwrap();

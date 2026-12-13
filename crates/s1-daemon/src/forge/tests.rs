@@ -1,6 +1,5 @@
 use std::fs;
 use std::io::{self, Write};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
@@ -369,7 +368,6 @@ fn override_viewer(state: &Path, route: Option<Value>) {
 fn fake_path(base: &Path) -> Env {
     let bin = base.join("bin");
     fs::create_dir(&bin).unwrap();
-    let gh = bin.join("gh");
     let fixture = scripts()
         .join("fixtures/fake-github/bin/gh")
         .canonicalize()
@@ -381,8 +379,7 @@ if [ "$1 $2" = "auth token" ]; then
 fi
 exec "FIXTURE" "$@"
 "#.replace("FIXTURE", fixture.to_str().unwrap());
-    fs::write(&gh, wrapper).unwrap();
-    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+    s1_provider::testing::install_script(&bin, "gh", &wrapper);
     [
         ("HOME".into(), base.display().to_string()),
         ("PATH".into(), format!("{}:/usr/bin:/bin", bin.display())),

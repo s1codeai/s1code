@@ -2,7 +2,6 @@
 
 mod common;
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
@@ -203,8 +202,11 @@ async fn clone_retries_each_transport_and_cleans_owned_partial_checkouts() {
     assert!(real_git.status.success());
     let real_git = String::from_utf8(real_git.stdout).unwrap();
     let real_git = real_git.trim();
-    let fixture = bin.join("git");
-    std::fs::write(&fixture, format!(r#"#!/bin/sh
+    s1_provider::testing::install_script(
+        &bin,
+        "git",
+        &format!(
+            r#"#!/bin/sh
 if [ "$1" != clone ]; then
   exec "{real_git}" "$@"
 fi
@@ -232,8 +234,9 @@ if [ "$5" = partial ]; then
   printf "fatal: clone failed for 'https://dummy:private-fixture-value@github.com/org/repo.git?token=private-fixture-query'\n" >&2
   exit 1
 fi
-"#)).unwrap();
-    std::fs::set_permissions(&fixture, std::fs::Permissions::from_mode(0o700)).unwrap();
+"#
+        ),
+    );
     let mut env = Env::new();
     let paths = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(
         &std::env::var_os("PATH").unwrap_or_default(),

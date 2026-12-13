@@ -1,5 +1,5 @@
 use std::future::{Future, poll_fn};
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
@@ -21,9 +21,10 @@ use crate::agent::launcher::Launcher;
 use crate::settings::SettingsStore;
 
 fn file(path: &Path, content: &str) {
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, content).unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let dir = path.parent().unwrap();
+    std::fs::create_dir_all(dir).unwrap();
+    let name = path.file_name().unwrap().to_str().unwrap();
+    s1_provider::testing::install_script(dir, name, content);
 }
 
 fn script(path: &Path, body: &str) {

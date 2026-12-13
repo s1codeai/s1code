@@ -67,11 +67,23 @@ pub fn install_script(dir: &Path, name: &str, contents: &str) -> PathBuf {
     if current.as_deref() == Some(contents) && executable {
         return path;
     }
-    let staging = dir.join(format!("{name}.{}", std::process::id()));
-    std::fs::write(&staging, contents).expect("staging script is writable");
-    std::fs::set_permissions(&staging, std::fs::Permissions::from_mode(0o755))
-        .expect("staging script can be made executable");
-    std::fs::rename(&staging, &path).expect("staging script can replace the target script");
+    let mut writer = std::process::Command::new("/bin/sh")
+        .args([
+            "-c",
+            r#"cat > "$1.$$" && chmod 755 "$1.$$" && mv -f "$1.$$" "$1""#,
+            "install-script",
+        ])
+        .arg(&path)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .expect("script writer starts");
+    std::io::Write::write_all(
+        &mut writer.stdin.take().expect("script writer reads stdin"),
+        contents.as_bytes(),
+    )
+    .expect("script writer accepts the script");
+    let status = writer.wait().expect("script writer finishes");
+    assert!(status.success(), "script writer installs {name}: {status}");
     path
 }
 

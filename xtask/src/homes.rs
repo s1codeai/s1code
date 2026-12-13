@@ -437,6 +437,15 @@ const HOMES: &[Home] = &[
         fix: "wait for the event, channel, or paused-clock advance the test depends on instead of sleeping",
     },
     Home {
+        name: "test-executable-script",
+        pattern: r"\bfs::write\(\s*[^;]*?#!/|\bfs::write\(\s*&?([\w.]+)\s*,[^;]*;\s*(?:#\[cfg\([^\]]*\)\]\s*)?(?:std::)?fs::set_permissions\(\s*&?\1\s*,[^;]*?from_mode\(0o[0-7]*[1357][0-7]*\)",
+        scan: &["crates", "app/ext/s1-native/src"],
+        extensions: RUST,
+        code: Code::Tests,
+        homes: &["crates/s1-provider/src/testing.rs"],
+        fix: "install executable test scripts with s1_provider::testing::install_script, which writes them outside this process so parallel spawns cannot hit ETXTBSY",
+    },
+    Home {
         name: "compaction-tool",
         pattern: r#""context_compaction""#,
         scan: DRIVERS,
@@ -761,6 +770,38 @@ mod tests {
         assert!(found(Code::Tests, "src/a.rs", "fn a() { sleep(1); }\n").is_empty());
         let gated_item = "#[cfg(test)]\nconst A: u8 = 1;\nfn a() { sleep(1); }\n";
         assert!(found(Code::Tests, "src/a.rs", gated_item).is_empty());
+    }
+
+    #[test]
+    fn executable_test_scripts_go_through_the_shared_installer() {
+        let home = HOMES
+            .iter()
+            .find(|home| home.name == "test-executable-script")
+            .unwrap();
+        let pattern = Regex::new(home.pattern).unwrap();
+        let count = |text: &str| violations(home, &pattern, "crates/x/tests/a.rs", text).len();
+        assert_eq!(
+            count("fs::write(&hook, \"#!/bin/sh\\nexit 1\\n\").unwrap();"),
+            1
+        );
+        assert_eq!(
+            count(
+                "std::fs::write(&tool, script).unwrap();\n    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o700)).unwrap();"
+            ),
+            1
+        );
+        assert_eq!(
+            count(
+                "std::fs::write(dir.join(\"a\"), \"x\").unwrap();\n    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();"
+            ),
+            0
+        );
+        assert_eq!(
+            count(
+                "fs::write(&file, \"data\").unwrap();\n    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();"
+            ),
+            0
+        );
     }
 
     #[test]
