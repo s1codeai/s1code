@@ -15,7 +15,7 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   const longTitle = `Long checks list: ${"verification across the detail panel ".repeat(4)}`.slice(0, 120);
   const issueUrl = "https://github.com/example/repo/issues/3";
   const issue = { display_key: "#3", title: "Review a linked pull request", state: { category: "open", name: "Open" },
-    author: "reporter", assignees: ["maintainer"], labels: ["bug"], updated_at: timestamp, comment_count: 1 };
+    author: "reporter", assignees: ["maintainer"], labels: ["bug"], label_colors: { bug: "cc0000" }, updated_at: timestamp, comment_count: 1 };
   const changes = [
     "diff --git a/first.txt b/first.txt",
     "--- /dev/null",
@@ -275,6 +275,11 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   await expect(detail.getByTestId("pr-tab-code")).toBeVisible();
   await page.getByTestId("review-issues").click();
   await expect(page.getByTestId("forge-page-issues").getByTestId("forge-host")).toBeVisible();
+  const issueRow = page.getByTestId("forge-row").filter({ hasText: issue.title });
+  await expect(issueRow.getByTestId("forge-label-color")).toHaveCSS("background-color", "rgb(204, 0, 0)");
+  await expect(issueRow.getByTestId("forge-comment-count")).toHaveText("1");
+  await issueRow.getByTestId("forge-assignees").hover();
+  await expect(page.getByTestId("hint-text")).toContainText("maintainer");
   await page.getByRole("button", { name: issue.title, exact: true }).click();
   await expect(detail.getByTestId("issue-description")).toHaveText("An issue to review.");
   await expect(detail.getByText("One observation", { exact: true })).toBeVisible();
@@ -437,4 +442,53 @@ test("linked items belong to the current chat and survive reload", async ({ page
   await row.click();
   await expect(id("diff-panel")).toBeVisible();
   await expect(id("tab-linked")).toHaveCount(1);
+});
+
+test("PR filters include hosted authors and colored labels beyond the loaded rows", async ({ page }) => {
+  const id = (name: string) => page.getByTestId(name);
+  const repository = { project_id: "one", project_name: "one", host: "github.com", name: "example/repo" };
+  const other = { ...repository, project_id: "two", project_name: "two", name: "example/other" };
+  const duplicate = { ...repository, project_id: "three", name: "example/REPO" };
+  const requests: string[] = [];
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    route.onMessage((message) => {
+      const { id, op, params } = JSON.parse(String(message));
+      const send = (result: unknown) => route.send(JSON.stringify({ id, ok: true, result }));
+      if (op === "sourceControl.list") {
+        const value = {
+          identity: { host: repository.host, repository: repository.name, number: 2, url: "https://github.com/example/repo/pull/2" },
+          snapshot: { title: "First PR", state: "open", is_draft: false, base_branch: "main", head_branch: "feature",
+            synced_at: "now", author: { login: "local" } },
+          requested_viewer: false, created_at: "now", labels: ["bug"], label_colors: { bug: "0075ca" },
+        };
+        send({ project_count: 3, repositories: [repository, other, duplicate],
+          entries: [{ repository, item: { kind: "pull_request", value } }], failures: [], next_cursors: {} });
+      } else if (op === "sourceControl.filterCandidates") {
+        requests.push([params.repository, params.kind, params.query].join("/"));
+        if (params.repository === repository.name) {
+          route.send(JSON.stringify({ id, ok: false, error: { code: "not_found" } }));
+        } else {
+          send({ truncated: false,
+            people: params.kind === "authors" ? [{ login: "outside", team: false, requested: false }] : [],
+            labels: params.kind === "labels" ? [{ name: "triage", color: "cc0000", applied: false }] : [] });
+        }
+      } else server.send(message);
+    });
+  });
+  await page.goto("/");
+  await id("nav-review").click();
+  await expect(id("forge-row").getByTestId("forge-label-color")).toHaveCSS("background-color", "rgb(0, 117, 202)");
+  await id("forge-filters").click();
+  await id("forge-author").hover();
+  await expect(page.getByRole("menuitemradio", { name: "outside", exact: true })).toBeVisible();
+  await expect(page.getByRole("menuitemradio", { name: "local", exact: true })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Retry", exact: true })).toBeVisible();
+  await id("forge-label").hover();
+  const hosted = page.getByRole("menuitemcheckbox", { name: "triage", exact: true });
+  await expect(hosted).toBeVisible();
+  await expect(hosted.getByTestId("forge-label-color")).toHaveCSS("background-color", "rgb(204, 0, 0)");
+  await expect(page.getByRole("menu").filter({ has: hosted })).toContainText("Loaded from 1 row");
+  expect(requests.filter((key) => key.endsWith("/authors/")).sort()).toEqual(["example/other/authors/", "example/repo/authors/"]);
+  expect(requests).toContain("example/other/labels/");
 });

@@ -14,10 +14,10 @@ async function fixture(page: Page, baseURL: string, mode: "ready" | "draft" | "c
   const identity = { host: repository.host, repository: repository.name, number: 9, url };
   const snapshot = { title, state: "open", is_draft: mode === "draft" || mode === "slow", base_branch: "main", head_branch: "lab/failing",
     mergeability: mode === "conflict" ? "conflicting" : "mergeable", updated_at: timestamp, synced_at: timestamp,
-    checks_state: "failing", author: { login: "viewer" } };
+    checks_state: "failing", comment_count: 4, author: { login: "viewer" } };
   const checks = [{ name: "test", status: "success" }, { name: "marker", status: "failure", url: job },
     { name: "lint", status: "failure" }];
-  const state = { reacted: false, sent: 0, prepared: 0, failed: false, resolved: false, reply: "", stackFailure: mode === "stack", readCount: 0 };
+  const state = { logs: [] as { name?: string; url?: string }[], reacted: false, sent: 0, prepared: 0, failed: false, resolved: false, reply: "", stackFailure: mode === "stack", readCount: 0 };
   if (mode === "skip") {
     snapshot.checks_state = "passing";
     checks[1]!.status = "success";
@@ -121,8 +121,10 @@ async function fixture(page: Page, baseURL: string, mode: "ready" | "draft" | "c
           { number: 7, depth: 0, head_branch: "parent", state: "open", head_sha: "b".repeat(40) },
           { number: 9, depth: 1, head_branch: "lab/failing", state: "open", head_sha: sha },
         ] } : null);
-      } else if (op === "sourceControl.pullRequest.checkLogs") send({ checks: [{ name: "marker", url: job, log: "no marker found", truncated: false }] });
-      else if (op === "git.resolvePullRequest" || op === "git.preparePullRequestThread") {
+      } else if (op === "sourceControl.pullRequest.checkLogs") {
+        state.logs.push(params);
+        send({ checks: [{ name: "marker", url: job, log: "no marker found", truncated: false }] });
+      } else if (op === "git.resolvePullRequest" || op === "git.preparePullRequestThread") {
         const pull_request = { ...snapshot, number: 9, url };
         if (op === "git.resolvePullRequest") send({ pull_request, head_sha: sha, checkout: mode === "reuse" ? {
           project_id: project.project_id, branch: snapshot.head_branch, worktree_path: "/tmp/review-9", head_sha: sha,
@@ -276,6 +278,7 @@ test("job repair only includes the selected failure", async ({ page, baseURL }) 
   await id("pr-fix-check").first().click();
   await expect(id("new-input")).toContainText("no marker found");
   await expect(id("new-input")).not.toContainText("lint");
+  expect(state.logs).toMatchObject([{ name: "marker", url: job, expected_head_sha: sha }]);
   await expect(id("new-input")).not.toContainText("Check the boundary");
   expect(state.sent).toBe(0);
 });
@@ -289,7 +292,14 @@ test("the list checks card repairs just the selected job", async ({ page, baseUR
   await card.getByTestId("pr-fix-check").first().click();
   await expect(id("new-input")).toContainText("no marker found");
   await expect(id("new-input")).not.toContainText("lint");
+  expect(state.logs).toMatchObject([{ name: "marker", url: job, expected_head_sha: sha }]);
   expect(state.sent).toBe(0);
+});
+
+test("the sidebar PR card shows the comment count from the snapshot", async ({ page, baseURL }) => {
+  const { id } = await fixture(page, baseURL!, "watch");
+  await id("sidebar").locator('[data-testid^="thread-pull-requests-"]').first().hover();
+  await expect(page.getByText(/example\/repo.*4 comments/)).toBeVisible();
 });
 
 test("the thread summary repairs all failures and unresolved discussions on the PR checkout", async ({ page, baseURL }) => {
@@ -300,6 +310,7 @@ test("the thread summary repairs all failures and unresolved discussions on the 
   await id("details-pr-status").click();
   await expect(id("pr-thread-draft")).toContainText("lab/failing");
   await expect(id("new-input")).toContainText(/marker.*no marker found.*lint.*Check the boundary/s);
+  expect(state.logs[0]?.name).toBeNull();
   expect(state.sent).toBe(0);
 });
 

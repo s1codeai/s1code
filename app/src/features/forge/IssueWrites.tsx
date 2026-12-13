@@ -9,7 +9,7 @@ import { Txt } from "../../ui/Txt";
 import { Spinner } from "../../ui/motion";
 import { forgeWritable, reviewWrite } from "./writes";
 import { issueDraft, setIssueDraft } from "./reviewDrafts";
-import { ReviewInput } from "./ReviewFields";
+import { labelCandidate, ReviewInput } from "./ReviewFields";
 
 export function useIssueWrites(target: () => ForgeTargetView | undefined, readKey: () => string | null, allow: () => boolean, refresh: () => void) {
   const timeline = resource(() => {
@@ -38,7 +38,7 @@ export function useIssueWrites(target: () => ForgeTargetView | undefined, readKe
       const value = target();
       if (!value) return { values: [] };
       const reply = await loadIssueCandidates(value, query);
-      return { error: reply.error, values: reply.value?.labels.map((label) => ({ value: label.name, detail: label.description ?? undefined })) ?? [] };
+      return { error: reply.error, values: reply.value?.labels.map(labelCandidate) ?? [] };
     },
     people: async (query: string) => {
       const value = target();

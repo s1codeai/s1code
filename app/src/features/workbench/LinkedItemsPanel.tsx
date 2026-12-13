@@ -20,6 +20,7 @@ import { issueError, showIssues } from "../thread/Issues";
 import { prState, pullRequestIcon, pullRequestTone, showPullRequests } from "../thread/PullRequests";
 import { loadPanel, pullRequestStatus } from "./PullRequestPanel";
 import { PullRequestWatchItem } from "../forge/PullRequestActions";
+import { failureMessage, pausedUntil } from "../forge/failures";
 import { issueStatus } from "../forge/IssueStatus";
 import { ageOf } from "../forge/PullRequestContent";
 import { issueStateName } from "./IssuePanel";
@@ -119,7 +120,8 @@ function IssueRow(props: { thread: ThreadView; issue: ThreadIssueView; data?: Is
     const state = detail()?.state;
     const error = props.data?.error;
     const reference = `${props.issue.key.scope} ${props.issue.displayKey}`;
-    if (error) return t("issue.reference", { reference, state: issueError(error) });
+    const retryAt = props.data?.retryAt;
+    if (error) return t("issue.reference", { reference, state: retryAt ? pausedUntil(retryAt, props.issue.key.host) : issueError(error) });
     return state ? t("issue.reference", { reference, state: issueStateName(state) }) : reference;
   }
   return <LinkRow thread={props.thread} link={props.issue} title={detail()?.title ?? props.issue.title}
@@ -132,7 +134,9 @@ function PullRow(props: { thread: ThreadView; pr: PullRequestView }) {
   const current = () => data()?.panel ?? props.pr;
   function status() {
     if (current().state === "merged" || current().state === "closed") return undefined;
-    if (data()?.error) return t("pr.loadFailed");
+    const failure = data.failure();
+    if (failure) return failureMessage(failure, props.pr);
+    if (data.error()) return t("pr.loadFailed");
     if (data.loading() && !props.pr.checksState && !props.pr.reviewDecision) return t("pr.loading");
     const kind = props.pr.stackKind;
     const summary = pullRequestStatus(current());

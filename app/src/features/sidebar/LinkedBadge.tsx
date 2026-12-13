@@ -60,7 +60,7 @@ function IssuePreview(props: PreviewProps & { issue: ThreadIssueView }) {
   const state = () => detail()?.state;
   return <Preview icon={issueStatus(state()).icon} tone={issueStatus(state()).tone} number={props.issue.displayKey}
     title={detail()?.title ?? props.issue.title} first={props.first} onOpen={props.onOpen}
-    meta={joinParts([detail()?.author, props.issue.key.scope, issueLabel(state()),
+    meta={joinParts([detail()?.author, props.issue.key.scope, issueLabel(state()), ageOf(detail()?.updatedAt),
       detail() ? tn("issue.commentCount", detail()?.commentCount ?? 0) : undefined].filter((part): part is string => Boolean(part)))} />;
 }
 
@@ -68,9 +68,11 @@ function PullPreview(props: PreviewProps & { pr: PullRequestView }) {
   const read = loadPanel(props, () => "description", () => null);
   const panel = () => read()?.panel;
   const live = () => panel() ?? props.pr;
+  const comments = () => panel()?.commentCount ?? props.pr.commentCount;
   return <Preview icon={pullRequestIcon(live())} tone={pullRequestTone(live())} number={t("pr.number", { number: props.pr.number })}
     title={live().title ?? props.pr.repository} first={props.first} onOpen={props.onOpen}
-    meta={joinParts([panel()?.author, props.pr.repository, prState(live()), ageOf(panel()?.updatedAt ?? props.pr.syncedAt)].filter((part): part is string => Boolean(part)))} />;
+    meta={joinParts([panel()?.author, props.pr.repository, prState(live()), ageOf(panel()?.updatedAt ?? props.pr.updatedAt),
+      comments() != null ? tn("issue.commentCount", comments() ?? 0) : undefined].filter((part): part is string => Boolean(part)))} />;
 }
 
 function Preview(props: {
@@ -85,7 +87,7 @@ function Preview(props: {
           <Txt size="code" tone="3">{props.number}</Txt>
           <Txt lines={1} shrink>{props.title}</Txt>
         </View>
-        <Txt size="small" tone="3" lines={1}>{props.meta}</Txt>
+        <Txt size="small" tone="3" lines={2}>{props.meta}</Txt>
       </View>
     </View>
   </Pressable>;

@@ -9881,7 +9881,11 @@ forge.loadingFilters:
   en: "Loading options…"
   zh-CN: "正在载入选项…"
 
-forge.loadedFromRows:
+forge.loadedFromRows.one:
+  en: "Loaded from %{count} row"
+  zh-CN: "来自已载入的 %{count} 行"
+
+forge.loadedFromRows.other:
   en: "Loaded from %{count} rows"
   zh-CN: "来自已载入的 %{count} 行"
 

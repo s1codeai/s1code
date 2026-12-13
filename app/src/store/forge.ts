@@ -1,6 +1,6 @@
 import { Client } from "s1-native";
 import type {
-  PanelCheckView, ForgeListKind, ForgeListOptions, ForgeTargetView, PullRequestPanelTab,
+  ForgeFilterKind, ForgeRepositoryView, PanelCheckView, ForgeListKind, ForgeListOptions, ForgeTargetView, PullRequestPanelTab,
   IssueCommentInputView,
   IssueSetStateView,
   IssueUpdateView,
@@ -16,6 +16,8 @@ import type {
   ThreadResolutionView,
 } from "./types";
 
+export const loadFilterCandidates = (repositories: ForgeRepositoryView[], kind: ForgeFilterKind, query: string) =>
+  Client.forgeFilterCandidates(repositories, kind, query);
 export const browseForge = (options: ForgeListOptions, more = false) => Client.forgeList(options, more);
 export const refreshForge = (options: ForgeListOptions) => {
   Client.invalidateForge(options.kind);

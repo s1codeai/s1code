@@ -2,7 +2,7 @@ import { resource, Scroll, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { task } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
-import type { FailureCode, ForgeReactionView, SetReactionView } from "../../store/types";
+import type { FailureCode, ForgeLabelView, ForgeReactionView, LabelColorView, SetReactionView } from "../../store/types";
 import { Pressable } from "../../ui/Pressable";
 import { Tip } from "../../ui/Tip";
 import { Icon } from "../../ui/Icon";
@@ -62,7 +62,16 @@ export function ReviewEdit(props: {
   </If>;
 }
 
-export type Candidate = { value: string; detail?: string };
+export function LabelDot(props: { color?: string | null }) {
+  return <If when={props.color && /^[0-9a-f]{6}$/i.test(props.color)}>
+    <View class="size-2 shrink-0 rounded-full border border-line-1" style={{ backgroundColor: `#${props.color}` }} testID="forge-label-color" />
+  </If>;
+}
+
+export type Candidate = { value: string; detail?: string; labelColor?: string | null; count?: number };
+export const labelCandidate = (label: ForgeLabelView): Candidate => ({
+  value: label.name, labelColor: label.color, detail: label.description ?? undefined,
+});
 type CandidateLoad = { values: Candidate[]; error?: FailureCode | null };
 export type LoadCandidates = (query: string) => Promise<CandidateLoad>;
 
@@ -105,6 +114,7 @@ function CandidateChoices(props: {
               else props.onChange(chosen() ? props.picked.filter((value) => value !== item) : [...props.picked, item]);
             }}>
             <View class="min-w-0 min-h-7 flex-row items-center gap-1 px-1.5">
+              <LabelDot color={row().labelColor} />
               <View class="min-w-0 flex-1 gap-0.5">
                 <Txt size="small" lines={1}>{row().value}</Txt>
                 <If when={row().detail}><Txt size="kbd" tone="3" lines={1}>{row().detail}</Txt></If>
@@ -126,7 +136,7 @@ function CandidateChoices(props: {
 
 export function ReviewPicker(props: {
   label: string; values: string[]; allowed: boolean; testID: string; load: LoadCandidates; limit?: number;
-  single?: boolean; filter?: boolean; icon?: IconName; empty?: string; loading?: string;
+  single?: boolean; filter?: boolean; colors?: LabelColorView[]; icon?: IconName; empty?: string; loading?: string;
   save: (values: string[], baseline: string[]) => Promise<boolean>;
 }) {
   const open = signal(false);
@@ -166,7 +176,10 @@ export function ReviewPicker(props: {
       <If when={props.icon}>{(icon) => <Icon name={icon()} size={14} tone="3" />}</If>
       <Txt size="small" tone="3">{props.label}</Txt>
       <Each of={shown()} key={(value) => value}>
-        {(value) => <View class="rounded-full bg-surface-2 px-2 py-0.5"><Txt tone="2" size="small">{value()}</Txt></View>}
+        {(value) => <View class="min-w-0 shrink flex-row items-center gap-1 rounded-full bg-surface-2 px-2 py-0.5">
+          <LabelDot color={props.colors?.find((item) => item.name === value())?.color} />
+          <Txt tone="2" size="small" lines={1} shrink>{value()}</Txt>
+        </View>}
       </Each>
       <If when={props.allowed} else={<If when={!shown().length}><Txt size="small" tone="3">{t("forge.noPickerPermission")}</Txt></If>}>{picker()}</If>
     </View>

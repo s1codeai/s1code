@@ -21,7 +21,7 @@ export function listFailure(failure: ForgeListView["failures"][number]) {
   return failedLabels[failure.reason]();
 }
 
-export function failureMessage(failure: PullRequestPanelLoad, target: ForgeTargetView) {
+export function failureMessage(failure: PullRequestPanelLoad, target: Pick<ForgeTargetView, "host" | "repository" | "number">) {
   if (failure.retryAt) return pausedUntil(failure.retryAt, target.host);
   if (failure.reason === "notFound" || failure.error === "notFound") {
     return t("review.notFound", { number: target.number, repository: target.repository });

@@ -112,12 +112,20 @@ test("linked issues recover the source from the new snapshot even when the URL i
   await page.addInitScript(() => localStorage.setItem("nsh:dev.s1code.app:locale", "zh-CN"));
   let socket: WebSocketRoute | undefined;
   let relinked = false;
+  const updated = new Date(Date.now() - 3 * 3600000).toISOString();
   await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
     socket = route;
     const server = route.connectToServer();
     route.onMessage((message) => {
       const request = JSON.parse(String(message));
-      if (request.op === "thread.issue.get") {
+      if (request.op === "thread.issue.get" && !relinked) {
+        route.send(JSON.stringify({ id: request.id, ok: true, result: {
+          display_key: "#3", title: "Parser regression", state: { category: "open", name: "Open" },
+          author: "reporter", assignees: [], labels: [], updated_at: updated, comment_count: 7,
+          states: [], can_set_state: false, created_at: updated, body: "", comments: [], comments_truncated: false,
+          linked_pull_requests: [],
+        } }));
+      } else if (request.op === "thread.issue.get") {
         route.send(JSON.stringify({ id: request.id, ok: false, error: { code: "not_found" } }));
       } else server.send(message);
     });
@@ -135,6 +143,8 @@ test("linked issues recover the source from the new snapshot even when the URL i
     });
   });
   await page.goto("/");
+  await page.getByTestId("sidebar").locator('[data-testid^="thread-issues-"]').first().hover();
+  await expect(page.getByText(/example\/repo.*3 小时.*7 条评论/)).toBeVisible();
   await page.getByTestId("thread-issue-chip").click();
   const links = page.getByTestId("linked-items");
   await expect(links).toContainText("由你关联");

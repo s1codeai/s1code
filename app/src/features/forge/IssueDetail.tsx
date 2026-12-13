@@ -95,7 +95,7 @@ function IssueBody(props: { detail: IssueDetailView; writes: IssueWrites; loadOl
           save={(content, reacted) => props.writes.react({ content, reacted })} />}
       </If>
       <If when={props.detail.labels.length || remote()?.canLabel}>
-        <ReviewPicker label={t("issue.labels")} values={props.detail.labels} testID="issue-labels" icon="pin"
+        <ReviewPicker label={t("issue.labels")} values={props.detail.labels} colors={props.detail.labelColors} testID="issue-labels" icon="pin"
           allowed={props.writes.allowed() && remote()?.canLabel === true} load={props.writes.labels}
           save={(labels) => props.writes.update({ labels })} />
       </If>
@@ -314,7 +314,7 @@ export function IssueDetail(props: {
           allowed={writes.allowed() && writes.timeline()?.value?.canEdit === true} save={(title) => writes.update({ title: title.trim() })}>
           <Txt size="heading" weight="semibold" lines={1} grow shrink testID="issue-title">{detail()?.title ?? props.title ?? props.reference}</Txt>
         </ReviewEdit>
-        <If when={[detail()?.author, ageOf(props.updatedAt)].filter(Boolean).join(" · ")}>
+        <If when={[detail()?.author, ageOf(detail()?.updatedAt ?? props.updatedAt)].filter(Boolean).join(" · ")}>
           {(meta) => <Txt tone="3" size="small">{meta()}</Txt>}
         </If>
       </View>

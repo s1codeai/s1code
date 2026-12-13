@@ -21,7 +21,7 @@ import { Txt } from "../../ui/Txt";
 import { reviewConfirmation } from "./confirmation";
 import type { PullRequestDetailState } from "./PullRequestDetail";
 import { chooseReviewMergeMethod, mergeLabel, reviewMergeMethod } from "./PullRequestActions";
-import { ReviewInput, ReviewPicker } from "./ReviewFields";
+import { labelCandidate, ReviewInput, ReviewPicker } from "./ReviewFields";
 import { setRowOverride } from "./listState";
 import { reviewDraft, updateReviewDraft } from "./reviewDrafts";
 import { forgeWritable, reviewWrite } from "./writes";
@@ -392,10 +392,10 @@ export function usePullRequestReview(options: {
             return { error: reply.error, values: reply.value?.people.map((person) => ({ value: person.login })) ?? [] };
           }} save={(values, before) => changes(values, before, (target, head, reviewers, requested) =>
             pullRequestRequestReviewers(target, head, { reviewers, requested }))} />
-        <ReviewPicker label={t("issue.labels")} values={value().labels} icon="pin" testID="pr-labels"
+        <ReviewPicker label={t("issue.labels")} values={value().labels} colors={value().labelColors} icon="pin" testID="pr-labels"
           allowed={writable() && value().canLabel} load={async (query) => {
             const reply = await loadPullRequestLabelCandidates(options.target(), query);
-            return { error: reply.error, values: reply.value?.labels.map((label) => ({ value: label.name })) ?? [] };
+            return { error: reply.error, values: reply.value?.labels.map(labelCandidate) ?? [] };
           }} save={(values, before) => changes(values, before, (target, head, labels, applied) =>
             pullRequestSetLabels(target, head, { labels, applied }))} />
       </>}

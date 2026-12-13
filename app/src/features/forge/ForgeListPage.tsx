@@ -15,13 +15,14 @@ import { isNarrow } from "../../ui/layout";
 import { Pressable } from "../../ui/Pressable";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
-import { formatAge } from "../../i18n/format";
+import { formatAge, tn } from "../../i18n/format";
 import { openAddProject } from "../newthread/actions";
 import { openSourceControlSettings } from "../settings/SettingsView";
 import { pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 import { reviewDecisionLabels } from "../workbench/pullRequestStatus";
 import { issueStateName } from "../workbench/IssuePanel";
 import { ForgeFilters, ForgeHost, ForgeSort, ForgeViews } from "./Controls";
+import { LabelDot } from "./ReviewFields";
 import { ForgeChecks } from "./ForgeChecks";
 import { issueStatus } from "./IssueStatus";
 import type { IconName } from "../../ui/icons";
@@ -162,6 +163,20 @@ function Row(props: { row: ForgeEntryView; kind: ForgeListKind; selected: boolea
               <Txt weight="medium" lines={1} shrink>{props.row.title}</Txt>
               <If when={props.row.checks}>{(status) => <ForgeChecks row={props.row} status={status()} />}</If>
               <View class="min-w-0 flex-1" />
+              <If when={!isPR() && props.row.assignees.length}>
+                <View class="shrink-0 flex-row items-center gap-0.5" testID="forge-assignees"
+                  tooltip={<Tip label={t("issue.assignees")} detail={props.row.assignees.join(", ")} />}>
+                  <Icon name="agent" size={14} tone="3" />
+                  <Txt size="small" tone="3" tabular>{props.row.assignees.length}</Txt>
+                </View>
+              </If>
+              <If when={!isPR() && props.row.commentCount != null}>
+                <View class="shrink-0 flex-row items-center gap-0.5" testID="forge-comment-count"
+                  tooltip={<Tip label={tn("issue.commentCount", props.row.commentCount ?? 0)} />}>
+                  <Icon name="chat" size={14} tone="3" />
+                  <Txt size="small" tone="3" tabular>{props.row.commentCount}</Txt>
+                </View>
+              </If>
               <If when={isPR() && typeof props.row.additions === "number" && typeof props.row.deletions === "number"}>
                 <DiffCounts added={props.row.additions ?? 0} removed={props.row.deletions ?? 0} />
               </If>
@@ -170,8 +185,11 @@ function Row(props: { row: ForgeEntryView; kind: ForgeListKind; selected: boolea
               <Txt tone="3" size="small" lines={1} shrink>{metadata()}</Txt>
               <View class="min-w-0 shrink flex-row items-center gap-1">
                 <Each of={props.row.labels.slice(0, 2)} key={(label) => label}>
-                  {(label) => <View class="max-w-[78px] min-w-0 shrink flex-row rounded bg-surface-2 px-1"
-                    tooltip={<Tip label={label()} />}><Txt tone="2" size="kbd" lines={1} shrink>{label()}</Txt></View>}
+                  {(label) => <View class="max-w-[78px] min-w-0 shrink flex-row items-center gap-1 rounded bg-surface-2 px-1"
+                    tooltip={<Tip label={label()} />}>
+                    <LabelDot color={props.row.labelColors.find((item) => item.name === label())?.color} />
+                    <Txt tone="2" size="kbd" lines={1} shrink>{label()}</Txt>
+                  </View>}
                 </Each>
                 <If when={props.row.labels.length > 2}><Txt size="kbd" tone="3">{t("sidebar.git.more", { count: props.row.labels.length - 2 })}</Txt></If>
               </View>

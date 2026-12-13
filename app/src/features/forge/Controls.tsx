@@ -1,13 +1,14 @@
 import { resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { loadIssueCandidates } from "../../store/forge";
-import type { ForgeEntryView, ForgeListKind, ForgeListOptions, ForgeListSort, ForgeRepositoryView } from "../../store/types";
+import { tn } from "../../i18n/format";
+import { loadFilterCandidates } from "../../store/forge";
+import type { ForgeEntryView, ForgeFilterKind, ForgeListKind, ForgeListOptions, ForgeListSort, ForgeRepositoryView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Txt } from "../../ui/Txt";
 import { Input } from "../../ui/Input";
 import { TextField } from "../../ui/TextField";
-import { type Candidate } from "./ReviewFields";
+import { labelCandidate, LabelDot, type Candidate } from "./ReviewFields";
 import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger, SubMenu } from "../../ui/Menu";
 import type { IconName } from "../../ui/icons";
 import { pending } from "../../lib/timers";
@@ -86,17 +87,22 @@ function FilterSelect<T extends string>(props: {
 
 function SearchFilter(props: {
   label: string; picked: string[]; choose: (values: string[]) => void; single?: boolean; limit?: number;
-  candidates: Candidate[]; load?: (query: string) => Promise<{ values: Candidate[]; error?: unknown }>;
+  candidates: Candidate[]; load: (query: string) => Promise<{ values: Candidate[]; error?: unknown }>;
   loaded?: number; loadingLabel?: string; freeInput?: boolean; anyLabel?: string;
 }) {
   const text = signal("");
   const query = signal("");
   const timer = pending();
-  const remote = resource(() => props.load ? query() : null, (key) => props.load?.(key));
+  const remote = resource(query, (key) => props.load(key));
   const rows = () => {
     const needle = text().trim().toLowerCase();
-    const available = remote()?.values ?? props.candidates;
-    const merged = new Map([...props.picked.map((value): Candidate => ({ value })), ...available].map((candidate) => [candidate.value, candidate]));
+    const hosted = !remote.loading() && query().toLowerCase() === needle ? remote()?.values ?? [] : [];
+    const merged = new Map<string, Candidate>(props.picked.map((value) => [value.toLowerCase(), { value }]));
+    for (const candidate of [...props.candidates, ...hosted]) {
+      const key = candidate.value.toLowerCase();
+      const prior = merged.get(key);
+      merged.set(key, { ...candidate, ...prior, labelColor: prior?.labelColor ?? candidate.labelColor });
+    }
     return [...merged.values()].filter(({ value, detail }) => value.toLowerCase().includes(needle) || detail?.toLowerCase().includes(needle));
   };
   const choose = (value: string) => {
@@ -117,6 +123,8 @@ function SearchFilter(props: {
       checkable closeOnSelect={props.single} onSelect={() => props.choose([])} />
     <Each of={rows().slice(0, 12)} key={(candidate) => candidate.value}>
       {(candidate) => <MenuItem compact label={candidate().value} description={candidate().detail}
+        leading={candidate().labelColor ? <LabelDot color={candidate().labelColor} /> : undefined}
+        trailing={candidate().count ? <MenuCount count={candidate().count ?? 0} /> : undefined}
         checkable={props.single ? true : "multiple"} checked={props.picked.includes(candidate().value)}
         closeOnSelect={props.single} onSelect={() => choose(candidate().value)} />}
     </Each>
@@ -127,7 +135,7 @@ function SearchFilter(props: {
     <If when={remote.error() || remote()?.error}>
       <MenuItem compact label={t("forge.retry")} closeOnSelect={false} onSelect={() => remote.refetch()} />
     </If>
-    <If when={props.loaded !== undefined}><MenuNote text={t("forge.loadedFromRows", { count: props.loaded ?? 0 })} /></If>
+    <If when={props.loaded !== undefined}><MenuNote text={tn("forge.loadedFromRows", props.loaded ?? 0)} /></If>
   </>;
 }
 
@@ -145,20 +153,27 @@ const checkLabels: Record<string, () => string> = {
   failure: () => t("pr.failing"),
 };
 
-async function issueFilterCandidates(
-  repositories: ForgeRepositoryView[], query: string, field: "people" | "labels",
-) {
-  const replies = await Promise.all(repositories.map((repo) => loadIssueCandidates({
-    envId: repo.envId, projectId: repo.projectId, host: repo.host, repository: repo.name, number: 1,
-  }, query)));
-  const values = new Map<string, Candidate>();
-  for (const reply of replies) {
-    const choices = field === "labels"
-      ? reply.value?.labels.map((label) => ({ value: label.name, detail: label.description ?? undefined }))
-      : reply.value?.people.map((person) => ({ value: person.login, detail: person.name ?? undefined }));
-    for (const choice of choices ?? []) values.set(choice.value.toLowerCase(), choice);
+async function filterCandidates(repositories: ForgeRepositoryView[], kind: ForgeFilterKind, query: string) {
+  const reply = await loadFilterCandidates(repositories, kind, query);
+  const values = kind === "labels"
+    ? reply.value?.labels.map(labelCandidate)
+    : reply.value?.people.map((person) => ({ value: person.login, detail: person.name ?? undefined }));
+  return { values: values ?? [], error: reply.error };
+}
+
+function loadedCandidates(rows: ForgeEntryView[], field: "labels" | "authors") {
+  const candidates = new Map<string, Candidate>();
+  for (const row of rows) {
+    const values = field === "labels" ? row.labels : [row.author];
+    for (const value of values) {
+      if (!value) continue;
+      const key = value.toLowerCase();
+      const found = candidates.get(key);
+      const color = field === "labels" ? row.labelColors.find((label) => label.name === value)?.color : undefined;
+      candidates.set(key, { value: found?.value ?? value, labelColor: found?.labelColor ?? color, count: (found?.count ?? 0) + 1 });
+    }
   }
-  return { values: [...values.values()].sort((a, b) => a.value.localeCompare(b.value)), error: replies.find((reply) => reply.error)?.error };
+  return [...candidates.values()].sort((a, b) => (b.count ?? 0) - (a.count ?? 0) || a.value.localeCompare(b.value));
 }
 
 function MenuCount(props: { count: number }) {
@@ -180,7 +195,8 @@ export function ForgeFilters(props: {
       options.review, options.checks, options.author, options.assignee, options.labels.some(Boolean)].filter(Boolean).length;
   };
   const groups = () => props.repositories.filter((repo) =>
-    !props.options.excludedProjects.includes(repositoryKey(repo)) && (!props.options.host || repo.host === props.options.host));
+    (!props.options.projectId || props.options.projectId === repositoryKey(repo))
+    && !props.options.excludedProjects.includes(repositoryKey(repo)) && (!props.options.host || repo.host === props.options.host));
   const projectOptions = () => props.repositories.map((repo) => ({ value: repositoryKey(repo), detail: repositoryLabel(repo) }));
   const projectValue = () => {
     const project = projectOptions().find(({ value }) => value === props.options.projectId);
@@ -192,8 +208,8 @@ export function ForgeFilters(props: {
     if (props.options.draft == null) return "";
     return props.options.draft ? "only" : "hide";
   };
-  const labels = () => [...new Set(props.rows.flatMap((row) => row.labels))].sort().map((value) => ({ value }));
-  const authors = () => [...new Set(props.rows.flatMap((row) => row.author ? [row.author] : []))].sort().map((value) => ({ value }));
+  const labels = () => loadedCandidates(props.rows, "labels");
+  const authors = () => loadedCandidates(props.rows, "authors");
   const clear = () => props.onChange({
     ...defaults(props.kind), query: props.options.query, sort: props.options.sort, projectId: undefined,
     host: undefined, draft: undefined, review: undefined, checks: undefined, author: undefined, assignee: undefined,
@@ -210,20 +226,21 @@ export function ForgeFilters(props: {
     <If when={isPR()} else={
       <SubMenu compact label={t("issue.assignees")} icon="agent" value={props.options.assignee ?? t("forge.any")} testID="forge-assignee">
         <SearchFilter label={t("issue.assignees")} picked={props.options.assignee ? [props.options.assignee] : []}
-          single candidates={[]} load={(query) => issueFilterCandidates(groups(), query, "people")}
+          single candidates={[]} load={(query) => filterCandidates(groups(), "assignees", query)}
           loadingLabel={t("forge.loadingPeople")} choose={([assignee]) => props.onChange({ assignee })} />
       </SubMenu>
     }>
       <SubMenu compact label={t("forge.author")} icon="rename" value={props.options.author ?? t("forge.everyone")} testID="forge-author">
         <SearchFilter label={t("forge.author")} picked={props.options.author ? [props.options.author] : []}
           single freeInput anyLabel={t("forge.everyone")} candidates={authors()} loaded={props.rows.length}
+          loadingLabel={t("forge.loadingPeople")} load={(query) => filterCandidates(groups(), "authors", query)}
           choose={([author]) => props.onChange({ author })} />
       </SubMenu>
     </If>
     <SubMenu compact label={t("issue.labels")} icon="pin" value={props.options.labels.join(", ") || t("forge.any")} testID="forge-label">
       <SearchFilter label={t("issue.labels")} picked={props.options.labels} limit={isPR() ? labelLimit : 20}
         candidates={labels()} freeInput={isPR()} loaded={props.rows.length}
-        load={isPR() ? undefined : (query) => issueFilterCandidates(groups(), query, "labels")}
+        loadingLabel={t("review.loadingLabels")} load={(query) => filterCandidates(groups(), "labels", query)}
         choose={(labels) => props.onChange({ labels })} />
     </SubMenu>
     <If when={isPR()}>

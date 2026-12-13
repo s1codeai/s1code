@@ -14,6 +14,7 @@ import { issueError } from "../thread/Issues";
 import { issueStateName, useIssueDetail } from "./IssuePanel";
 import { loadPanel, openPullRequestAt, pullRequestFocus } from "./PullRequestPanel";
 import { repairPullRequest } from "../forge/handoff";
+import { failureMessage, pausedUntil } from "../forge/failures";
 import { issueStatus } from "../forge/IssueStatus";
 import { refreshGitState } from "./git";
 import { SummaryBody, SummaryFooter, SummaryItem, SummaryLine } from "./DetailsParts";
@@ -75,6 +76,8 @@ function PullWithAction(props: { thread: ThreadView; pr: PullRequestView; featur
     } else openPullRequestAt(thread, pr, failing() ? "checks" : focus().tab);
   };
   const status = () => {
+    const failure = data.failure();
+    if (failure) return failureMessage(failure, props.pr);
     if (data.error()) return t("pr.loadFailed");
     return repairable() ? t("forge.fixFailedChecks") : focus().label;
   };
@@ -94,13 +97,19 @@ function PullWithAction(props: { thread: ThreadView; pr: PullRequestView; featur
 function IssueRow(props: { thread: ThreadView; issue: ThreadIssueView }) {
   const data = useIssueDetail(props);
   const state = () => data.detail()?.state;
+  const failure = () => {
+    const reason = data.failure();
+    const retryAt = data.retryAt();
+    if (retryAt) return pausedUntil(retryAt, props.issue.key.host);
+    return reason && issueError(reason);
+  };
   return (
     <SummaryItem label={t("issue.open")} testID="details-issue-row" onPress={() => openIssue(props.thread, props.issue)}>
       <Icon name={issueStatus(state()).icon} size={14} tone={issueStatus(state()).tone} />
       <Txt size="small" tone="3" tabular>{props.issue.displayKey}</Txt>
       <Txt grow lines={1}>{data.detail()?.title ?? props.issue.title}</Txt>
-      <If when={data.failure()} else={<If when={state()}>{(value) => <Txt size="small" tone="3">{issueStateName(value())}</Txt>}</If>}>
-        {(error) => <Txt size="small" tone="warning" lines={1} shrink>{issueError(error())}</Txt>}
+      <If when={failure()} else={<If when={state()}>{(value) => <Txt size="small" tone="3">{issueStateName(value())}</Txt>}</If>}>
+        {(error) => <Txt size="small" tone="warning" lines={1} shrink>{error()}</Txt>}
       </If>
     </SummaryItem>
   );
