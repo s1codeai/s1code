@@ -24,15 +24,16 @@ export function TerminalPanel(props: { envId: string; threadId: string; terminal
   const actionSelection = signal<SelectionRecord | null>(null);
   const contextSelection = signal<SelectionRecord | null>(null);
   const web = platform.os === "web";
+  const webMenuOpen = signal(false);
   const webMenuPoint = signal<Point | null>(null);
   const changeContextMenu = (open: boolean) => {
     contextSelection.set(open ? selection() : null);
-    if (!open) webMenuPoint.set(null);
+    if (web) webMenuOpen.set(open);
   };
   const openContextAt = (point: Point) => {
-    if (webMenuPoint()) return;
-    changeContextMenu(true);
+    if (webMenuOpen()) return;
     webMenuPoint.set(point);
+    changeContextMenu(true);
   };
   const selectionLabel = () => t("context.selectionActions");
   const selectionTurn = latest();
@@ -172,7 +173,7 @@ export function TerminalPanel(props: { envId: string; threadId: string; terminal
     <View testID="terminal-panel" class="min-h-0 min-w-0 flex-1 flex-col bg-background" classList={{ relative: web }}>
       {web ? terminal() : undefined}
       <ContextMenu
-        open={web ? webMenuPoint() !== null : undefined}
+        open={web ? webMenuOpen() : undefined}
         anchorPoint={web ? webMenuPoint() : undefined}
         onOpenChange={changeContextMenu}
         trigger={web ? undefined : terminal()}
