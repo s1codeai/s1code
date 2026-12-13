@@ -49,7 +49,7 @@ for (const scenario of [
     await app.waitFor("id:forge-open-row");
     await app.press("id:forge-open-row");
     await app.waitFor("id:forge-detail >> id:pr-description");
-    await app.press("id:forge-detail-close");
+    await app.press("id:forge-toggle-detail");
     await app.waitFor("id:forge-detail", { state: "gone" });
 
     await app.keyboard.press("mod+k");
@@ -64,8 +64,6 @@ for (const scenario of [
     await app.screenshot(`${shots}-filters-${scenario.locale}.png`);
     await app.press("id:forge-state");
     await app.press(`text:${scenario.state}`);
-    if (scenario.width < 600) await app.press("id:forge-close-filters");
-    else await app.keyboard.press("escape");
     await app.waitFor("id:forge-state", { state: "gone" });
     await app.waitFor("id:forge-empty-filtered");
     await app.screenshot(`${shots}-filtered-${scenario.locale}.png`);
@@ -110,7 +108,7 @@ test("save a view and retry a failed GitHub search", async () => {
   await app.type("id:search-command", "Issues");
   await app.press("id:search-dialog >> text:Issues");
   await app.waitFor(`id:forge-row >> text:${issue}`);
-  await app.press("id:forge-detail-close");
+  await app.press("id:forge-toggle-detail");
   await app.press("id:forge-open-row");
   await app.waitFor("id:forge-detail >> id:issue-description");
   await app.press("id:issue-load-older");

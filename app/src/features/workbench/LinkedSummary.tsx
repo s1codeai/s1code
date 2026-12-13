@@ -13,7 +13,7 @@ import { pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 import { issueError } from "../thread/Issues";
 import { issueStateName, useIssueDetail } from "./IssuePanel";
 import { loadPanel, openPullRequestAt, pullRequestFocus } from "./PullRequestPanel";
-import { reviewDecisionLabels } from "./pullRequestStatus";
+import { issueStatus } from "../forge/IssueStatus";
 import { refreshGitState } from "./git";
 import { SummaryBody, SummaryFooter, SummaryItem, SummaryLine } from "./DetailsParts";
 
@@ -64,18 +64,17 @@ function FeaturedPull(props: { thread: ThreadView; pr: PullRequestView }) {
   const current = () => data()?.panel ?? props.pr;
   const focus = () => pullRequestFocus(current());
   const closed = () => current().state === "closed" || current().state === "merged";
-  const status = () => data()?.error ? t("pr.loadFailed") : focus().label;
+  const status = () => {
+    if (data()?.error) return t("pr.loadFailed");
+    return current().checksState === "failing" ? t("forge.reviewFailedChecks") : focus().label;
+  };
   return (
     <View>
       <PullRow thread={props.thread} pr={props.pr} shown={current()} testID="details-pr-open" />
       <If when={!closed()}>
         <View class="flex-row flex-wrap gap-1 pb-1.5 pl-[30px] pr-2">
-          <Chip label={status()} tone={focus().tone} testID="details-pr-status"
-            onPress={() => openPullRequestAt(props.thread, props.pr, focus().tab)} />
-          <If when={focus().tab !== "reviews" ? current().reviewDecision : undefined}>
-            {(review) => <Chip label={reviewDecisionLabels[review()]()} tone="3" testID="details-pr-reviews"
-              onPress={() => openPullRequestAt(props.thread, props.pr, "reviews")} />}
-          </If>
+          <Chip label={status()} tone={current().checksState === "failing" ? "destructive" : focus().tone} testID="details-pr-status"
+            onPress={() => openPullRequestAt(props.thread, props.pr, current().checksState === "failing" ? "checks" : focus().tab)} />
         </View>
       </If>
     </View>
@@ -87,6 +86,7 @@ function IssueRow(props: { thread: ThreadView; issue: ThreadIssueView }) {
   const state = () => data.detail()?.state;
   return (
     <SummaryItem label={t("issue.open")} testID="details-issue-row" onPress={() => openIssue(props.thread, props.issue)}>
+      <Icon name={issueStatus(state()).icon} size={14} tone={issueStatus(state()).tone} />
       <Txt size="small" tone="3" tabular>{props.issue.displayKey}</Txt>
       <Txt grow lines={1}>{data.detail()?.title ?? props.issue.title}</Txt>
       <If when={data.failure()} else={<If when={state()}>{(value) => <Txt size="small" tone="3">{issueStateName(value())}</Txt>}</If>}>

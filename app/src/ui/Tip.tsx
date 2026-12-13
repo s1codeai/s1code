@@ -13,6 +13,7 @@ export type TipProps = {
   suppressed?: boolean;
   shown?: string[];
   clipped?: boolean;
+  maxWidth?: number;
   shortcut?: string;
   placement?: "top" | "bottom" | "left" | "right";
   onOpenChange?: (open: boolean) => void;
@@ -42,7 +43,7 @@ export function Tip(props: TipProps) {
       offset={6}
       delay={props.detailRow ? 600 : 450}
       class={`flex-row items-center gap-3 rounded-lg ${hintSurface} duration-100`}
-      style={{ maxWidth: hoverWidth() }}
+      style={{ maxWidth: hoverWidth(props.maxWidth) }}
       classList={{
         hidden: suppressed(),
         "pl-[9px] pr-[7px]": props.shortcut !== undefined,

@@ -12,7 +12,7 @@ import { markPullRequestReady, mergePullRequest, preferredMergeMethod, unlinkPul
 import type { ForgeTargetView, PullRequestActionOutcome, PullRequestMergeMethod, PullRequestPanelView, PullRequestView, StackPinView, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
-import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
+import { MenuItem, MenuSeparator } from "../../ui/Menu";
 import { Txt } from "../../ui/Txt";
 import { openForgePage } from "../shell/navigation";
 import { prState, pullRequestIcon, pullRequestTone, showPullRequests } from "../thread/PullRequests";
@@ -243,10 +243,6 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
                     testID="pr-merge" busy={action.run.busy()} disabled={!mergeTarget() || action.run.busy()}
                     onPress={() => merge("primary")} />
                 </View>
-                <Menu label={t("pr.mergeMethod")} align="end" width="narrow"
-                  trigger={<MenuIconTrigger icon="chevron-down" label={t("pr.mergeMethod")} size={26} testID="pr-merge-method" />}>
-                  {methodsMenu()}
-                </Menu>
               </View>
             </If>
           </>

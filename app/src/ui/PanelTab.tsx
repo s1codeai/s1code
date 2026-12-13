@@ -1,4 +1,4 @@
-import { signal, View } from "nsh";
+import { signal, View, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
@@ -11,24 +11,29 @@ import { focusRing } from "./styles";
 export type PanelTabProps = {
   label: string;
   icon: IconName;
-  iconTone?: "3" | "success" | "destructive" | "warning" | "merged";
+  iconTone?: "2" | "3" | "success" | "destructive" | "warning" | "merged";
   closeLabel: string;
   selected: boolean;
   preview?: boolean;
   badge?: "attention" | "busy" | null;
   tooltip?: string;
   testID?: string;
+  buttonRef?: (view: ViewRef) => void;
   onPress: () => void;
   onClose: () => void;
 };
 
 export function PanelTab(props: PanelTabProps) {
   const hovered = signal(false);
+  const focused = signal(false);
   const closeHovered = signal(false);
-  const showClose = () => hovered() || isNarrow();
+  const showClose = () => hovered() || focused() || isNarrow();
   return (
     <BaseButton
       testID={props.testID}
+      ref={props.buttonRef}
+      onFocusIn={() => focused.set(true)}
+      onFocusOut={() => focused.set(false)}
       selected={props.selected}
       accessibilityLabel={props.label}
       tooltip={props.tooltip ? <Tip label={props.tooltip} suppressed={closeHovered() || menuTriggerOpen()} /> : undefined}

@@ -13,6 +13,7 @@ import { IconButton } from "../../ui/IconButton";
 import { Markdown } from "../../ui/Markdown";
 import { Menu, MenuIconTrigger, MenuItem, MenuTrigger } from "../../ui/Menu";
 import { Pressable } from "../../ui/Pressable";
+import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { errorStatus, StatusLine } from "../../ui/Status";
 import { issueError } from "../thread/Issues";
@@ -21,6 +22,7 @@ import { ageOf } from "./PullRequestContent";
 import { IssueComposer, useIssueWrites, type IssueWrites } from "./IssueWrites";
 import { ReviewEdit, ReviewPicker, ReviewReactions } from "./ReviewFields";
 import { reviewWrite } from "./writes";
+import { issueStatus } from "./IssueStatus";
 import { reviewEntryKey } from "./targets";
 
 const stateLabels: Partial<Record<string, () => string>> = {
@@ -92,12 +94,12 @@ function IssueBody(props: { detail: IssueDetailView; writes: IssueWrites; loadOl
           save={(content, reacted) => props.writes.react({ content, reacted })} />}
       </If>
       <If when={props.detail.labels.length || remote()?.canLabel}>
-        <ReviewPicker label={t("issue.labels")} values={props.detail.labels} testID="issue-labels"
+        <ReviewPicker label={t("issue.labels")} values={props.detail.labels} testID="issue-labels" icon="pin"
           allowed={props.writes.allowed() && remote()?.canLabel === true} load={props.writes.labels}
           save={(labels) => props.writes.update({ labels })} />
       </If>
       <If when={props.detail.assignees.length || remote()?.canAssign}>
-        <ReviewPicker label={t("issue.assignees")} values={props.detail.assignees} testID="issue-assignees"
+        <ReviewPicker label={t("issue.assignees")} values={props.detail.assignees} testID="issue-assignees" icon="agent" loading={t("forge.loadingPeople")}
           allowed={props.writes.allowed() && remote()?.canAssign === true} load={props.writes.people}
           save={(assignees) => props.writes.update({ assignees })} />
       </If>
@@ -105,7 +107,7 @@ function IssueBody(props: { detail: IssueDetailView; writes: IssueWrites; loadOl
         <View class="gap-1 border-t border-line-1 pt-3">
           <Txt weight="medium" size="small">{t("issue.linkedPullRequests")}</Txt>
           <Each of={props.detail.linkedPullRequests} key={(pr) => pr.url}>
-            {(pr) => <Pressable shape="row" label={pr().title} onPress={() => props.onPullRequest(pr())}>
+            {(pr) => <View class="min-w-0 flex-row items-center gap-1"><Pressable shape="fill" label={pr().title} onPress={() => props.onPullRequest(pr())}>
               <View class="min-w-0 flex-row items-center gap-2 py-1">
                 <Icon name={pullRequestIcon(pr())} size={14} tone={pullRequestTone({ state: pr().state, isDraft: false })} />
                 <View class="min-w-0 flex-1 gap-0.5">
@@ -114,12 +116,17 @@ function IssueBody(props: { detail: IssueDetailView; writes: IssueWrites; loadOl
                     pr().closesIssue ? t("issue.closing") : t("issue.mentioned")].join(" · ")}</Txt>
                 </View>
               </View>
-            </Pressable>}
+            </Pressable>
+              <IconButton size={24} icon="external" label={t("pr.openOnGitHub")} onPress={() => openWeb(pr().url)} />
+            </View>}
           </Each>
         </View>
       </If>
       <View class="gap-2 border-t border-line-1 pt-3">
-          <Txt weight="medium" size="small">{[t("issue.activity"), entries().length].join(" · ")}</Txt>
+          <View class="min-w-0 flex-row flex-wrap items-center justify-between gap-1">
+            <Txt weight="medium" size="small">{t("issue.activity")}</Txt>
+            <Txt size="small" tone="3">{t("forge.issueActivityCount", { comments: props.detail.commentCount, events: remote()?.events.length ?? 0 })}</Txt>
+          </View>
           <If when={cursor()}>
             <Button label={t("issue.loadOlder")} busy={load.busy()} disabled={props.refreshing || load.busy()}
               testID="issue-load-older" onPress={() => void load()} />
@@ -246,41 +253,41 @@ export function IssueDetail(props: {
   return (
     <View class="min-h-0 min-w-0 flex-1" testID="issue-panel">
       <View class="shrink-0 gap-2 border-b border-line-1 px-4 py-2">
-        <View class="min-w-0 flex-row flex-wrap items-center gap-1">
-          <If when={props.onBack}>
+        <If when={props.onBack}>
+          <View class="flex-row items-center justify-between">
             <Button label={t("workbench.linked")} icon="arrow-left" size="small" testID="issue-back-linked" onPress={props.onBack} />
-          </If>
-          <Txt size="small" tone="3" grow shrink lines={1}>{props.reference}</Txt>
-          <IconButton icon="external" label={t("pr.openOnGitHub")} tip onPress={() => openWeb(props.url)} />
-          <If when={props.onCollapse}>
-            <IconButton icon="workbench" label={t("workbench.hide")} testID="issue-collapse" onPress={props.onCollapse} tip />
-          </If>
-        </View>
-        <ReviewEdit label={t("review.editTitle")} testID="issue-title-input" value={detail()?.title ?? ""}
-          allowed={writes.allowed() && writes.timeline()?.value?.canEdit === true} save={(title) => writes.update({ title: title.trim() })}>
-          <Txt size="heading" weight="semibold" lines={3} testID="issue-title">{detail()?.title ?? props.title ?? props.reference}</Txt>
-        </ReviewEdit>
-        <If when={[detail()?.author, ageOf(props.updatedAt)].filter(Boolean).join(" · ")}>
-          {(meta) => <Txt tone="3" size="small">{meta()}</Txt>}
+            <If when={props.onCollapse}>
+              <IconButton icon="workbench" label={t("workbench.hide")} testID="issue-collapse" onPress={props.onCollapse} tip />
+            </If>
+          </View>
         </If>
         <View class="min-w-0 flex-row flex-wrap items-center gap-1">
+          <Pressable shape="link" label={t("pr.openOnGitHub")} onPress={() => openWeb(props.url)}
+            tooltip={<Tip label={props.reference} detail={t("pr.openOnGitHub")} />}>
+            <View class="min-w-0 shrink flex-row items-center gap-1">
+              <Txt size="small" tone="2" lines={1} shrink>{props.reference}</Txt>
+              <Icon name="external" size={14} tone="3" />
+            </View>
+          </Pressable>
+          <View class="min-w-0 flex-1" />
           <If when={detail()}>
             {(live) => <View class="flex-row items-center gap-1" testID="issue-current-state">
               <If when={canSetState()} else={
-                <Txt tone={live().state.category === "open" ? "success" : "3"} size="small">
-                  {issueStateName(live().state)}
-                </Txt>
+                <>
+                  <Icon name={issueStatus(live().state).icon} tone={issueStatus(live().state).tone} size={14} />
+                  <Txt tone={issueStatus(live().state).tone} size="small">{issueStateName(live().state)}</Txt>
+                </>
               }>
                 <If when={refreshing()} else={
                   <Menu label={t("issue.changeState")} width="narrow"
-                    trigger={<MenuTrigger variant="control" icon="info" label={issueStateName(live().state)} testID="issue-state-menu" />}>
+                    trigger={<MenuTrigger variant="control" icon={issueStatus(live().state).icon} iconTone={issueStatus(live().state).tone} label={issueStateName(live().state)} testID="issue-state-menu" />}>
                     <Each of={otherStates()} key={(option) => option.name}>
-                      {(option) => <MenuItem icon={option().category === "open" ? "info" : "check-circle"}
+                      {(option) => <MenuItem icon={issueStatus(option()).icon}
                         label={issueStateName(option())} disabled={refreshing()} onSelect={() => void changeState(option())} />}
                     </Each>
                   </Menu>
                 }>
-                  <Button variant="outline" disabled label={issueStateName(live().state)} icon="info" testID="issue-state-menu" />
+                  <Button variant="outline" disabled label={issueStateName(live().state)} icon={issueStatus(live().state).icon} testID="issue-state-menu" />
                 </If>
               </If>
             </View>}
@@ -294,6 +301,13 @@ export function IssueDetail(props: {
             {props.slots?.menu?.(state)}
           </Menu>
         </View>
+        <ReviewEdit label={t("review.editTitle")} testID="issue-title-input" value={detail()?.title ?? props.title ?? props.reference}
+          allowed={writes.allowed() && writes.timeline()?.value?.canEdit === true} save={(title) => writes.update({ title: title.trim() })}>
+          <Txt size="heading" weight="semibold" lines={1} grow shrink testID="issue-title">{detail()?.title ?? props.title ?? props.reference}</Txt>
+        </ReviewEdit>
+        <If when={[detail()?.author, ageOf(props.updatedAt)].filter(Boolean).join(" · ")}>
+          {(meta) => <Txt tone="3" size="small">{meta()}</Txt>}
+        </If>
       </View>
       <If when={detail() && data.failure()}>{(reason) => <IssueRefreshFailure reason={reason()} />}</If>
       <If when={detail()} else={

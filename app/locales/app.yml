@@ -9530,7 +9530,7 @@ review.removeDraft:
   zh-CN: "移除"
 
 review.closeWithComment:
-  en: "Close with comment"
+  en: "Comment and close"
   zh-CN: "评论并关闭"
 
 review.reopenWithComment:
@@ -9692,3 +9692,199 @@ review.authored:
 review.toggleFile:
   en: "Toggle %{path}"
   zh-CN: "展开或折叠 %{path}"
+
+forge.scrollTabsLeft:
+  en: "Scroll tabs left"
+  zh-CN: "向左滚动标签"
+
+forge.scrollTabsRight:
+  en: "Scroll tabs right"
+  zh-CN: "向右滚动标签"
+
+forge.resizeDetail:
+  en: "Resize review panels"
+  zh-CN: "调整审阅栏宽度"
+
+forge.resizeFileTree:
+  en: "Resize file tree"
+  zh-CN: "调整文件树宽度"
+
+forge.checksPassed:
+  en: "All checks passed"
+  zh-CN: "所有检查均已通过"
+
+forge.checksFailed:
+  en: "Checks failed"
+  zh-CN: "检查失败"
+
+forge.checksPending:
+  en: "Checks are running"
+  zh-CN: "正在运行检查"
+
+forge.loadingChecks:
+  en: "Loading checks…"
+  zh-CN: "正在载入检查…"
+
+forge.checksFailedCount:
+  en: "%{count} of %{total} failed"
+  zh-CN: "%{total} 项中 %{count} 项失败"
+
+forge.checksPendingCount:
+  en: "%{count} of %{total} running"
+  zh-CN: "%{total} 项中 %{count} 项运行中"
+
+forge.checksPassedCount:
+  en: "%{count} of %{total} passed"
+  zh-CN: "%{total} 项中 %{count} 项通过"
+
+forge.checksWithSkipped:
+  en: "%{summary} · %{count} skipped"
+  zh-CN: "%{summary} · 已跳过 %{count} 项"
+
+forge.fixCheck:
+  en: "Fix"
+  zh-CN: "修复"
+
+forge.checkDetails:
+  en: "Details"
+  zh-CN: "详情"
+
+forge.useFilter:
+  en: "Use %{value}"
+  zh-CN: "使用 %{value}"
+
+forge.loadingPeople:
+  en: "Loading people…"
+  zh-CN: "正在载入人员…"
+
+forge.loadingFilters:
+  en: "Loading options…"
+  zh-CN: "正在载入选项…"
+
+forge.loadedFromRows:
+  en: "Loaded from %{count} rows"
+  zh-CN: "来自已载入的 %{count} 行"
+
+forge.projectCount:
+  en: "%{count} selected"
+  zh-CN: "已选 %{count} 项"
+
+forge.noPickerPermission:
+  en: "No permission"
+  zh-CN: "无权限"
+
+forge.noReviewers:
+  en: "No one else has access to this repository"
+  zh-CN: "没有其他人可以访问此仓库"
+
+forge.copyPrNumber:
+  en: "Copy PR number"
+  zh-CN: "复制 PR 编号"
+
+forge.copyCheckout:
+  en: "Copy checkout command"
+  zh-CN: "复制检出命令"
+
+forge.copyHead:
+  en: "Copy head branch"
+  zh-CN: "复制来源分支"
+
+forge.askInThread:
+  en: "Adds this pull request to this thread’s composer."
+  zh-CN: "将此拉取请求加入当前会话的输入框。"
+
+forge.askInNewThread:
+  en: "Opens a thread that knows which pull request you mean."
+  zh-CN: "打开一个带此拉取请求引用的会话。"
+
+forge.explainInThread:
+  en: "Adds a request for an explanation to the composer."
+  zh-CN: "将讲解请求加入会话的输入框。"
+
+forge.fixInThreadDetail:
+  en: "Adds a task to investigate findings to the composer."
+  zh-CN: "将排查任务加入会话的输入框。"
+
+forge.checkoutWorktree:
+  en: "In a separate worktree"
+  zh-CN: "在独立工作树中"
+
+forge.checkoutWorktreeDetail:
+  en: "Creates a new folder and thread"
+  zh-CN: "创建新目录和会话"
+
+forge.checkoutLocal:
+  en: "In this repository"
+  zh-CN: "在此仓库中"
+
+forge.checkoutLocalDetail:
+  en: "Switches the current branch"
+  zh-CN: "切换当前分支"
+
+forge.posting:
+  en: "Posting…"
+  zh-CN: "正在发布…"
+
+forge.postingIssue:
+  en: "Posting comment…"
+  zh-CN: "正在发布评论…"
+
+forge.submittingReview:
+  en: "Submitting…"
+  zh-CN: "正在提交…"
+
+forge.resolvedAt:
+  en: "Resolved · %{path}"
+  zh-CN: "已解决 · %{path}"
+
+forge.unresolvedCount:
+  en: "%{count} unresolved"
+  zh-CN: "%{count} 条未解决"
+
+forge.commentsCount:
+  en: "Comments (%{count})"
+  zh-CN: "评论（%{count}）"
+
+forge.filterComments:
+  en: "Filter"
+  zh-CN: "筛选"
+
+forge.commentsOnly:
+  en: "Comments"
+  zh-CN: "评论"
+
+forge.unresolvedOnly:
+  en: "Unresolved threads"
+  zh-CN: "未解决讨论"
+
+forge.oldestFirst:
+  en: "Oldest"
+  zh-CN: "最早"
+
+forge.issueActivityCount:
+  en: "%{comments} comments · %{events} events"
+  zh-CN: "%{comments} 条评论 · %{events} 项事件"
+
+forge.linkedPendingCount:
+  en: "— open · %{count} linked"
+  zh-CN: "开放数待同步 · 已关联 %{count} 项"
+
+forge.linkedOverflow:
+  en: "+%{count} more in Linked items"
+  zh-CN: "在关联项中查看其余 %{count} 项"
+
+forge.reviewFailedChecks:
+  en: "Review failed checks"
+  zh-CN: "查看失败检查"
+
+forge.checkoutLocalStatus:
+  en: "Switches from %{branch} · %{status}"
+  zh-CN: "从 %{branch} 切换 · %{status}"
+
+forge.checkoutClean:
+  en: "No local changes"
+  zh-CN: "无本地改动"
+
+forge.checkoutDirty:
+  en: "Uncommitted changes"
+  zh-CN: "有未提交改动"

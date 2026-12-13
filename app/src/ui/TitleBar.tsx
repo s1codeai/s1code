@@ -12,6 +12,7 @@ type TitleBarProps = {
   sidebar?: boolean;
   left: boolean;
   right: boolean;
+  height?: number;
 };
 
 export function TitleBar(props: TitleBarProps) {
@@ -25,7 +26,7 @@ export function TitleBar(props: TitleBarProps) {
       class="shrink-0 flex-row items-center"
       classList={{ "h-10": !isNarrow(), "h-11": isNarrow() }}
       style={{
-        minHeight: titleBar().height,
+        minHeight: Math.max(titleBar().height, props.height ?? 0),
         paddingLeft: clearance(titleBar().left, props.left),
         paddingRight: clearance(titleBar().right, props.right),
       }}

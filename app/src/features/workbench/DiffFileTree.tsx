@@ -13,14 +13,15 @@ const fileMarks: Record<DiffFile["status"], { letter: string; tone: Tone }> = {
 };
 
 export function DiffFileTree(props: {
-  files: DiffFile[]; onPick: (path: string) => void; narrow?: boolean; leading?: boolean; accessory?: (file: DiffFile) => JSX.Element;
+  files: DiffFile[]; onPick: (path: string) => void; narrow?: boolean; leading?: boolean; fill?: boolean; accessory?: (file: DiffFile) => JSX.Element;
 }) {
   return (
     <Scroll testID="diff-tree" class="shrink-0" classList={{
-      "h-full w-[180px] border-l border-line-1": !props.narrow && !props.leading,
+      "h-full w-[180px] border-l border-line-1": !props.narrow && !props.leading && !props.fill,
       "max-h-36 border-b border-line-1 @[480px]:h-full @[480px]:max-h-none @[480px]:w-[180px] @[480px]:border-b-0 @[480px]:border-r": props.leading === true,
       "max-h-36 border-b border-line-1": props.narrow === true && !props.leading,
-    }} contentClass="p-1.5">
+      "min-h-0 min-w-0 flex-1": props.fill === true,
+    }} contentClass="gap-0.5 p-1.5">
       <Each of={props.files} key={(file) => file.path}>
         {(file) => (
           <View class="min-w-0 flex-row items-center">

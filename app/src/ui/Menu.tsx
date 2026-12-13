@@ -19,9 +19,9 @@ import { Txt } from "./Txt";
 import { noteInput } from "../lib/input";
 import { watch } from "../lib/reactive";
 
-export type MenuWidth = "default" | "wide" | "narrow" | "details";
+export type MenuWidth = "default" | "wide" | "narrow" | "details" | "compact" | "action" | "scope";
 
-const menuWidths: Record<MenuWidth, number> = { default: 286, wide: 330, narrow: 220, details: 272 };
+const menuWidths: Record<MenuWidth, number> = { default: 286, wide: 330, narrow: 220, details: 272, compact: 150, action: 300, scope: 417 };
 const popupInset = 6;
 const submenuOffset = 4;
 const ruleMargin = 5;
@@ -252,6 +252,8 @@ export type MenuTriggerProps = {
   detailIcon?: IconName;
   testID?: string;
   truncate?: boolean;
+  compactLabel?: string;
+  iconTone?: "2" | "success" | "merged";
 };
 
 const triggerLooks: Record<MenuTriggerVariant, { frame: string; clipped: boolean; quiet: boolean }> = {
@@ -286,19 +288,19 @@ export function MenuTrigger(props: MenuTriggerProps) {
       class={`group flex-row items-center ${look().frame}`}
       classList={{ "min-w-0 max-w-full shrink": props.truncate === true }}
     >
-      <If when={props.icon}>{(name) => <Icon name={name()} size={14} tone="3" hoverTone="1" />}</If>
+      <If when={props.icon}>{(name) => <Icon name={name()} size={14} tone={props.iconTone ?? "3"} hoverTone="1" />}</If>
       {props.leading}
       <If when={props.label}>
-        <Txt
-          size={look().quiet ? "small" : "ui"}
-          tone={look().quiet ? "3" : "2"}
-          weight={picker() && props.detail ? "medium" : "normal"}
-          lines={clipped() ? 1 : undefined}
-          shrink={clipped()}
-          hoverTone={look().clipped ? undefined : "1"}
-        >
-          {props.label}
-        </Txt>
+        <View class="min-w-0 shrink" classList={{ "hidden @[450px]:flex": props.compactLabel !== undefined }}>
+          <Txt size={look().quiet ? "small" : "ui"} tone={look().quiet ? "3" : "2"}
+            weight={picker() && props.detail ? "medium" : "normal"} lines={clipped() ? 1 : undefined}
+            shrink={clipped()} hoverTone={look().clipped ? undefined : "1"}>
+            {props.label}
+          </Txt>
+        </View>
+      </If>
+      <If when={props.compactLabel}>
+        {(label) => <View class="shrink-0 @[450px]:hidden"><Txt size="small" tone="2">{label()}</Txt></View>}
       </If>
       {props.trailing}
       <If when={props.detail}>
@@ -383,6 +385,7 @@ export type MenuItemProps = {
   disabled?: boolean;
   testID?: string;
   onSelect?: () => void;
+  compact?: boolean;
 };
 
 function useIconSlot(marked: () => boolean): () => boolean {
@@ -465,7 +468,9 @@ export function MenuItem(props: MenuItemProps) {
       accessibilityDescription={props.description}
       indicatorClass="hidden"
       class={rowLook}
-      classList={rowStates(level.sheet, hidden, "start")}
+      classList={{ ...rowStates(level.sheet, hidden, "start"),
+        "min-h-7 py-1": props.compact === true && !level.sheet(),
+        "min-h-11": props.description !== undefined }}
     >
       <Lead {...props} />
       <ItemBody {...props} />
@@ -509,6 +514,7 @@ export type SubMenuProps = {
   label: string;
   icon?: IconName;
   value?: string;
+  width?: MenuWidth;
   dot?: boolean;
   testID?: string;
   children: JSX.Element;
@@ -575,10 +581,10 @@ function SubBack(props: { label: string; sheet: boolean }) {
 
 let nextSubMenu = 0;
 
-function fitsBeside(level: Level): boolean {
+function fitsBeside(level: Level, width: MenuWidth): boolean {
   const span = level.span();
   if (!span) return true;
-  const need = menuWidths.narrow + 2 * popupInset + submenuOffset;
+  const need = menuWidths[width] + 2 * popupInset + submenuOffset;
   const margin = popupMargin();
   return windowSize().width - margin - (span.x + span.width) >= need || span.x - margin >= need;
 }
@@ -649,7 +655,7 @@ function CascadeSubMenu(props: SubMenuProps) {
       }}
     >
       <LevelContext.Provider value={inner}>
-        <LevelBox level={inner} width={level.sheet() ? undefined : "narrow"} measure={!level.sheet()}>{props.children}</LevelBox>
+        <LevelBox level={inner} width={level.sheet() ? undefined : props.width ?? "narrow"} measure={!level.sheet()}>{props.children}</LevelBox>
       </LevelContext.Provider>
     </BaseSubmenu>
   );
@@ -658,7 +664,7 @@ function CascadeSubMenu(props: SubMenuProps) {
 export function SubMenu(props: SubMenuProps) {
   const level = LevelContext();
   const id = ++nextSubMenu;
-  const inPlace = () => !level.sheet() && !fitsBeside(level);
+  const inPlace = () => !level.sheet() && !fitsBeside(level, props.width ?? "narrow");
   return (
     <If when={inPlace()} else={<CascadeSubMenu {...props} />}>
       <InPlaceSubMenu {...props} id={id} />

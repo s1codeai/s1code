@@ -3,15 +3,21 @@ import { t } from "nsh/i18n";
 import { task } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import type { FailureCode, ForgeReactionView, SetReactionView } from "../../store/types";
+import { Pressable } from "../../ui/Pressable";
+import { Tip } from "../../ui/Tip";
+import { Icon } from "../../ui/Icon";
+import { Popover } from "../../ui/Popover";
+import type { IconName } from "../../ui/icons";
 import { Button } from "../../ui/Button";
 import { Input } from "../../ui/Input";
 import { TextField } from "../../ui/TextField";
-import { Menu, MenuItem, MenuTrigger } from "../../ui/Menu";
+
 import { Txt } from "../../ui/Txt";
 import { ForgePopup } from "./ForgePopup";
+import { ReviewSection } from "./ReviewSection";
 
 export function ReviewEdit(props: {
-  label: string; value: string; allowed: boolean; testID: string; multiline?: boolean; children: JSX.Element;
+  label: string; value: string; allowed: boolean; testID: string; multiline?: boolean; section?: { open: boolean; toggle: () => void }; children: JSX.Element;
   save: (value: string) => Promise<boolean>;
 }) {
   const draft = signal<string | null>(null);
@@ -20,19 +26,28 @@ export function ReviewEdit(props: {
     if (!props.allowed || value === null || (!props.multiline && !value.trim())) return;
     if (value === props.value || await props.save(value)) draft.set(null);
   });
+  const edit = () => <If when={props.allowed}>
+    <Button size="small" icon="rename" label="" accessibilityLabel={props.label}
+      testID={`${props.testID}-edit`} onPress={() => draft.set(props.value)} />
+  </If>;
   return <If when={draft() !== null} else={
-    <View class={props.multiline ? "gap-1" : "min-w-0 flex-row items-center gap-1"}>
-      <If when={props.multiline}>
-        <View class="flex-row items-center gap-1">
-          <Txt size="small" tone="3" weight="medium">{props.label}</Txt>
-          <If when={props.allowed}><Button size="small" icon="rename" label="" accessibilityLabel={props.label}
-            testID={`${props.testID}-edit`} onPress={() => draft.set(props.value)} /></If>
-        </View>
-      </If>
-      {props.children}
-      <If when={!props.multiline && props.allowed}><Button size="small" icon="rename" label="" accessibilityLabel={props.label}
-        testID={`${props.testID}-edit`} onPress={() => draft.set(props.value)} /></If>
-    </View>
+    <If when={props.section} else={
+      <View class={props.multiline ? "gap-1" : "min-w-0 flex-row items-center gap-1"}>
+        <If when={props.multiline}>
+          <View class="flex-row items-center gap-1">
+            <Txt size="small" tone="3" weight="medium">{props.label}</Txt>
+            {edit()}
+          </View>
+        </If>
+        <View class={props.multiline ? "min-w-0" : "min-w-0 flex-1 flex-row"}
+          tooltip={!props.multiline && props.value ? <Tip label={props.value} maxWidth={440} /> : undefined}>{props.children}</View>
+        <If when={!props.multiline}>{edit()}</If>
+      </View>
+    }>
+      {(section) => <ReviewSection label={props.label} open={section().open} toggle={section().toggle} actions={edit()}>
+        {props.children}
+      </ReviewSection>}
+    </If>
   }>
     <View class="gap-1">
       <TextField label={props.label} placeholder={props.label} value={draft() ?? ""} width="full" multiline={props.multiline}
@@ -52,7 +67,7 @@ type CandidateLoad = { values: Candidate[]; error?: FailureCode | null };
 export type LoadCandidates = (query: string) => Promise<CandidateLoad>;
 
 function CandidateChoices(props: {
-  label: string; load: LoadCandidates; picked: string[]; busy?: boolean; limit?: number; single?: boolean;
+  label: string; load: LoadCandidates; picked: string[]; busy?: boolean; limit?: number; single?: boolean; empty?: string; loading?: string;
   onChange: (value: string[]) => void;
 }) {
   const text = signal("");
@@ -66,6 +81,11 @@ function CandidateChoices(props: {
     const selected = props.picked.filter((value) => !found.has(value) && value.toLowerCase().includes(query().toLowerCase()));
     return [...selected.map((value): Candidate => ({ value })), ...rows];
   };
+  const emptyLabel = () => {
+    if (choices.loading()) return props.loading ?? t("forge.loadingFilters");
+    if (query()) return t("review.noCandidates");
+    return props.empty ?? t("review.noCandidates");
+  };
   return <View class="w-[240px] gap-1 p-2">
     <Input value={text()} placeholder={t("review.findCandidates", { label: props.label })} onChange={(value) => {
       text.set(value);
@@ -77,20 +97,28 @@ function CandidateChoices(props: {
       <Each of={options()} key={(row) => row.value}>
         {(row) => {
           const chosen = () => props.picked.includes(row().value);
-          return <Button size="small" label={row().value} selected={chosen()} icon={chosen() ? "check" : undefined}
-            disabled={props.busy || (!chosen() && !props.single && props.picked.length >= (props.limit ?? Infinity))}
+          return <Pressable shape="row" label={[row().value, row().detail].filter(Boolean).join(" · ")}
+            selected={chosen()} disabled={props.busy || (!chosen() && !props.single && props.picked.length >= (props.limit ?? Infinity))}
             onPress={() => {
               const item = row().value;
               if (props.single) props.onChange([item]);
               else props.onChange(chosen() ? props.picked.filter((value) => value !== item) : [...props.picked, item]);
-            }} />;
+            }}>
+            <View class="min-w-0 min-h-7 flex-row items-center gap-1 px-1.5">
+              <View class="min-w-0 flex-1 gap-0.5">
+                <Txt size="small" lines={1}>{row().value}</Txt>
+                <If when={row().detail}><Txt size="kbd" tone="3" lines={1}>{row().detail}</Txt></If>
+              </View>
+              <If when={chosen()}><Icon name="check" size={12} tone="2" /></If>
+            </View>
+          </Pressable>;
         }}
       </Each>
       <If when={choices.error() || choices()?.error}>
         <Button size="small" label={t("forge.retry")} onPress={() => choices.refetch()} />
       </If>
       <If when={choices.loading() || (!choices.error() && !choices()?.error && !options().length)}>
-        <Txt tone="3" size="small">{choices.loading() ? t("pr.loading") : t("review.noCandidates")}</Txt>
+        <Txt tone="3" size="small">{emptyLabel()}</Txt>
       </If>
     </Scroll>
   </View>;
@@ -98,7 +126,7 @@ function CandidateChoices(props: {
 
 export function ReviewPicker(props: {
   label: string; values: string[]; allowed: boolean; testID: string; load: LoadCandidates; limit?: number;
-  single?: boolean; filter?: boolean;
+  single?: boolean; filter?: boolean; icon?: IconName; empty?: string; loading?: string;
   save: (values: string[], baseline: string[]) => Promise<boolean>;
 }) {
   const open = signal(false);
@@ -125,7 +153,7 @@ export function ReviewPicker(props: {
   const picker = () => <ForgePopup label={props.filter ? shown().join(", ") || t("forge.any") : props.label}
     icon="plus" iconOnly={!props.filter} testID={props.testID} open={open()} onOpenChange={setOpen}>
     <If when={open()}>
-      <CandidateChoices label={props.label} load={props.load} picked={shown()} limit={props.limit} single={props.single}
+      <CandidateChoices label={props.label} load={props.load} picked={shown()} limit={props.limit} single={props.single} empty={props.empty} loading={props.loading}
         onChange={(values) => {
           const next = working();
           if (next) working.set({ ...next, values });
@@ -135,11 +163,12 @@ export function ReviewPicker(props: {
   </ForgePopup>;
   return <If when={!props.filter} else={picker()}>
     <View class="min-w-0 flex-row flex-wrap items-center gap-1">
+      <If when={props.icon}>{(icon) => <Icon name={icon()} size={14} tone="3" />}</If>
       <Txt size="small" tone="3">{props.label}</Txt>
       <Each of={shown()} key={(value) => value}>
         {(value) => <View class="rounded-full bg-surface-2 px-2 py-0.5"><Txt tone="2" size="small">{value()}</Txt></View>}
       </Each>
-      <If when={props.allowed}>{picker()}</If>
+      <If when={props.allowed} else={<If when={!shown().length}><Txt size="small" tone="3">{t("forge.noPickerPermission")}</Txt></If>}>{picker()}</If>
     </View>
   </If>;
 }
@@ -159,6 +188,7 @@ const reactionKinds = Object.keys(reactions) as (keyof typeof reactions)[];
 export function ReviewReactions(props: {
   values: ForgeReactionView[]; allowed: boolean; save: (content: SetReactionView["content"], reacted: boolean) => Promise<boolean>;
 }) {
+  const open = signal(false);
   const change = task(async (content: SetReactionView["content"]) => {
     if (props.allowed) await props.save(content, !props.values.find((reaction) => reaction.content === content)?.viewerHasReacted);
   });
@@ -169,22 +199,26 @@ export function ReviewReactions(props: {
         accessibilityLabel={reactions[reaction().content].label()} onPress={() => void change(reaction().content)} />}
     </Each>
     <If when={props.allowed}>
-      <Menu label={t("review.addReaction")} trigger={<MenuTrigger variant="inline" icon="plus" label={t("review.addReaction")} />}
-        width="narrow" align="end">
-        <Each of={reactionKinds} key={(value) => value}>
-          {(value) => <MenuItem label={`${reactions[value()].icon} ${reactions[value()].label()}`} checkable
-            checked={props.values.some((reaction) => reaction.content === value() && reaction.viewerHasReacted)}
-            disabled={change.busy()} onSelect={() => void change(value())} />}
-        </Each>
-      </Menu>
+      <Popover open={open()} onOpenChange={open.set} align="end" placement="top"
+        trigger={<Button size="small" label="" accessibilityLabel={t("review.addReaction")} icon="plus" />}>
+        <View class="flex-row items-center gap-0.5 p-1" testID="review-reaction-picker">
+          <Each of={reactionKinds} key={(value) => value}>
+            {(value) => <Pressable shape="emote" label={reactions[value()].label()} tooltip={<Tip label={reactions[value()].label()} />}
+              selected={props.values.some((reaction) => reaction.content === value() && reaction.viewerHasReacted)}
+              disabled={change.busy()} onPress={() => { open.set(false); void change(value()); }}>
+              <Txt>{reactions[value()].icon}</Txt>
+            </Pressable>}
+          </Each>
+        </View>
+      </Popover>
     </If>
   </View>;
 }
 
 export function ReviewInput(props: {
-  value: string; label: string; testID: string; disabled?: boolean; onEdit: (value: string) => void; submit?: () => void;
+  value: string; label: string; testID: string; disabled?: boolean; bare?: boolean; onEdit: (value: string) => void; submit?: () => void;
 }) {
-  return <View class="min-w-0 rounded-lg border border-line-2 bg-raised px-2 py-1">
+  return <View class="min-w-0" classList={{ "rounded-lg border border-line-2 bg-raised px-2 py-1": !props.bare }}>
     <Input value={props.value} placeholder={props.label} disabled={props.disabled} variant="box" testID={props.testID}
       onChange={props.onEdit} onShortcutSubmit={props.submit} />
   </View>;

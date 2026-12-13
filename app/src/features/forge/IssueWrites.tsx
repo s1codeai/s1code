@@ -3,7 +3,10 @@ import { t } from "nsh/i18n";
 import { task } from "../../lib/reactive";
 import { issueComment, issueSetReaction, issueUpdate, loadIssueCandidates, loadIssueTimeline } from "../../store/forge";
 import type { ForgeTargetView, IssueUpdateView } from "../../store/types";
-import { Button } from "../../ui/Button";
+import { Kbd } from "../../ui/Kbd";
+import { IconButton } from "../../ui/IconButton";
+import { Txt } from "../../ui/Txt";
+import { Spinner } from "../../ui/motion";
 import { forgeWritable, reviewWrite } from "./writes";
 import { issueDraft, setIssueDraft } from "./reviewDrafts";
 import { ReviewInput } from "./ReviewFields";
@@ -35,13 +38,13 @@ export function useIssueWrites(target: () => ForgeTargetView | undefined, readKe
       const value = target();
       if (!value) return { values: [] };
       const reply = await loadIssueCandidates(value, query);
-      return { error: reply.error, values: reply.value?.labels.map((label) => ({ value: label.name })) ?? [] };
+      return { error: reply.error, values: reply.value?.labels.map((label) => ({ value: label.name, detail: label.description ?? undefined })) ?? [] };
     },
     people: async (query: string) => {
       const value = target();
       if (!value) return { values: [] };
       const reply = await loadIssueCandidates(value, query);
-      return { error: reply.error, values: reply.value?.people.map((person) => ({ value: person.login })) ?? [] };
+      return { error: reply.error, values: reply.value?.people.map((person) => ({ value: person.login, detail: person.name ?? undefined })) ?? [] };
     },
   };
 }
@@ -56,12 +59,17 @@ export function IssueComposer(props: { scope: string; writes: IssueWrites }) {
     if (!original.trim() || !await props.writes.comment(original.trim())) return;
     if (issueDraft(key) === original) setIssueDraft(key, "");
   });
-  return <View class="shrink-0 flex-row items-end gap-2 px-4 pb-3 pt-1" testID="issue-comment-composer">
-    <View class="min-w-0 flex-1">
-      <ReviewInput label={t("review.leaveComment")} value={body()} testID="issue-comment-input"
+  return <View class="shrink-0 px-4 pb-3 pt-1" testID="issue-comment-composer">
+    <View class="min-w-0 gap-1 rounded-lg border border-line-2 bg-raised p-1.5">
+      <ReviewInput label={t("review.leaveComment")} value={body()} testID="issue-comment-input" bare
         disabled={submit.busy()} onEdit={(text) => setIssueDraft(props.scope, text)} submit={() => void submit()} />
+      <View class="flex-row items-center justify-end gap-1">
+        <If when={submit.busy()} else={<Kbd keys="mod+enter" />}>
+          <Spinner /><Txt size="small" tone="3">{t("forge.postingIssue")}</Txt>
+        </If>
+        <IconButton variant="solid" size={24} icon="arrow-up" label={submit.busy() ? t("forge.postingIssue") : t("review.postComment")}
+          disabled={submit.busy() || !body().trim()} testID="issue-comment-submit" onPress={() => void submit()} />
+      </View>
     </View>
-    <Button size="small" variant="solid" label={t("review.postComment")} keys="mod+enter" busy={submit.busy()}
-      disabled={submit.busy() || !body().trim()} testID="issue-comment-submit" onPress={() => void submit()} />
   </View>;
 }

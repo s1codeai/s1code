@@ -75,7 +75,7 @@ for (const [kind, command, field] of [
   ["issues", "Issues", "forge-assignee"],
   ["pullRequests", "Pull requests", "forge-author"],
 ] as const) {
-  test(`the ${kind} filters align their inputs and stack them in a narrow sheet`, async () => {
+  test(`the ${kind} filters reveal a searchable submenu on wide and narrow screens`, async () => {
     const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "web", storage: { locale: "en" } });
     await app.waitFor("id:nav-search", { timeout: 10000 });
     await app.press("id:nav-search");
@@ -86,28 +86,32 @@ for (const [kind, command, field] of [
     await app.waitFor(`id:forge-page-${kind}`);
     await app.press("id:forge-filters");
     await app.waitFor(`id:${field}`);
-    expect(app.layout(`id:${field}`)?.x).toBe(app.layout("id:forge-label")?.x);
+    await app.press(`id:${field}`);
+    await app.waitFor("id:forge-filter-query");
     await app.press("id:forge-filters");
-    await app.waitFor(`id:${field}`, { state: "gone" });
+    await app.waitFor("id:forge-state", { state: "gone" });
     await app.setViewport(270, 820);
     await app.press("id:forge-filters");
     await app.waitFor("id:forge-state");
     if (app.layout(`id:${field}`)?.clipped) await app.scroll("id:forge-state", 350);
     await app.waitFor(`id:${field}`);
-    expect(app.layout(`id:${field}`)!.y).toBeGreaterThan(app.layout(`text:${kind === "issues" ? "Assignees" : "Author"}`)!.y + 12);
+    await app.press(`id:${field}`);
+    await app.waitFor("id:forge-filter-query");
   });
 }
 
-test("the Review header fits both segments on a narrow screen", async () => {
-  const app = await open("./App.tsx", { ...wide, reducedMotion: true, platform: "web", storage: { locale: "en" } });
-  await app.waitFor("id:nav-review", { timeout: 10000 });
-  await app.press("id:nav-review");
-  await app.setViewport(270, 820);
-  await app.waitFor("id:review-issues");
-  expect(app.layout("id:review-issues")?.clipped).toBe(false);
-  await app.press("id:review-issues");
-  await app.waitFor("id:forge-page-issues");
-});
+for (const [locale, colorScheme] of [["en", "light"], ["zh-CN", "dark"]] as const) {
+  test(`the Review header fits both tabs on a narrow ${locale} screen in ${colorScheme} mode`, async () => {
+    const app = await open("./App.tsx", { ...wide, reducedMotion: true, platform: "web", colorScheme, storage: { locale } });
+    await app.waitFor("id:nav-review", { timeout: 10000 });
+    await app.press("id:nav-review");
+    await app.setViewport(270, 820);
+    await app.waitFor("id:review-issues");
+    expect(app.layout("id:review-issues")?.clipped).toBe(false);
+    await app.press("id:review-issues");
+    await app.waitFor("id:forge-page-issues");
+  });
+}
 
 test("the commit card grows downward and omits a subject-only message", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "web", storage: { locale: "en" } });
