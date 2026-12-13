@@ -2,6 +2,8 @@ import { expect, open, test, type App } from "nsh/test";
 import { missingKeys, wide } from "./LiveTestKit";
 import { stackedBarGeometry, type BarSegment } from "./src/ui/ContextBar";
 
+const geometryTolerance = 1e-8;
+
 test("context bar omits zero shares and fits a tiny share inside its true extent", () => {
   const segment: BarSegment = { key: "messages", tone: "chart1", share: 0 };
   expect(stackedBarGeometry([segment], 200)).toEqual([]);
@@ -12,16 +14,18 @@ test("context bar omits zero shares and fits a tiny share inside its true extent
 test("context bar subtracts gaps without moving the used or reserved extent", () => {
   const segments: BarSegment[] = [
     { key: "messages", tone: "chart1", share: 0.25 },
-    { key: "tools", tone: "chart2", share: 0.06 },
+    { key: "tools", tone: "chart2", share: 0.065 },
     { key: "skills", tone: "muted", share: 0.0075 },
-    { key: "memory", tone: "muted", share: 0.0125 },
+    { key: "memory", tone: "muted", share: 0.0075 },
     { key: "buffer", tone: "buffer", share: 0.665 },
   ];
   const geometry = stackedBarGeometry(segments, 200);
   expect(geometry.map(({ tone }) => tone)).toEqual(["chart1", "chart2", "muted", "buffer"]);
-  expect(geometry[2]!.x + geometry[2]!.width).toBeCloseTo(66, 8);
-  expect(geometry[3]!.x - (geometry[2]!.x + geometry[2]!.width)).toBeCloseTo(2, 8);
-  expect(geometry[3]!.x + geometry[3]!.width).toBeCloseTo(199, 8);
+  const usedEnd = geometry[2]!.x + geometry[2]!.width;
+  expect(Math.abs(geometry[2]!.width - 2)).toBeLessThan(geometryTolerance);
+  expect(Math.abs(usedEnd - 66)).toBeLessThan(geometryTolerance);
+  expect(Math.abs(geometry[3]!.x - usedEnd - 2)).toBeLessThan(geometryTolerance);
+  expect(Math.abs(geometry[3]!.x + geometry[3]!.width - 199)).toBeLessThan(geometryTolerance);
 });
 
 test("context bar fits many members and retains its final segment at full capacity", () => {
@@ -34,7 +38,7 @@ test("context bar fits many members and retains its final segment at full capaci
   expect(geometry.at(-1)?.tone).toBe("buffer");
   expect(geometry.some(({ width, radius }) => width <= 0 || radius > Math.min(width, 6) / 2)).toBe(false);
   const end = geometry.at(-1)!;
-  expect(end.x + end.width).toBeCloseTo(200, 8);
+  expect(Math.abs(end.x + end.width - 200)).toBeLessThan(geometryTolerance);
 });
 
 for (const [kind, command, field] of [

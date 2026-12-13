@@ -11,17 +11,17 @@ type Span = { key: string; tone: BarTone; start: number; end: number };
 const barHeight = 6;
 const segmentGap = 2;
 const minSegmentWidth = 2;
-const isShort = (span: Span) => span.end - span.start < segmentGap + minSegmentWidth;
+const spanWidth = (span: Span) => span.end - span.start;
 
 function mergeShortSpans(spans: Span[]): Span[] {
   const merged: Span[] = [];
   let pending: Span | undefined;
   for (const span of spans) {
-    if (isShort(span)) {
+    if (spanWidth(span) < segmentGap + minSegmentWidth) {
       pending = pending ? { ...pending, tone: "muted", end: span.end } : span;
       continue;
     }
-    if (pending && isShort(pending)) {
+    if (pending && spanWidth(pending) < minSegmentWidth) {
       merged.push({ ...span, start: pending.start });
     } else {
       if (pending) merged.push(pending);
@@ -31,7 +31,7 @@ function mergeShortSpans(spans: Span[]): Span[] {
   }
   if (pending) {
     const previous = merged.at(-1);
-    if (previous && isShort(pending)) merged[merged.length - 1] = { ...previous, end: pending.end };
+    if (previous && spanWidth(pending) < minSegmentWidth) merged[merged.length - 1] = { ...previous, end: pending.end };
     else merged.push(pending);
   }
   return merged;
@@ -50,7 +50,7 @@ export function stackedBarGeometry(segments: BarSegment[], width: number) {
     band.push({ key, tone, start, end });
   }
   return [...mergeShortSpans(used), ...mergeShortSpans(reserved)].map((span, index) => {
-    const gap = index === 0 ? 0 : clamp(span.end - span.start - minSegmentWidth, 0, segmentGap);
+    const gap = index === 0 ? 0 : clamp(spanWidth(span) - minSegmentWidth, 0, segmentGap);
     const x = span.start + gap;
     const width = span.end - x;
     return { key: span.key, tone: span.tone, x, width, radius: Math.min(barHeight, width) / 2 };
@@ -82,7 +82,7 @@ export function StackedBar(props: { segments: BarSegment[]; testID?: string }) {
       <Each of={stackedBarGeometry(props.segments, width())} key={(segment) => segment.key}>
         {(segment) => (
           <View
-            class="absolute h-full"
+            class="absolute top-0 h-full"
             classList={toneClass(segment().tone)}
             style={{ left: segment().x, width: segment().width, borderRadius: segment().radius }}
           />
