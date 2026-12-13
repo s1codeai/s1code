@@ -113,7 +113,7 @@ function SearchFilter(props: {
           timer.after(250, () => query.set(value.trim()));
         }} onSubmit={() => { if (props.freeInput && typed()) choose(typed()); }} />
     </View>
-    <MenuItem compact label={props.anyLabel ?? t("forge.any")} checked={!props.picked.length}
+    <MenuItem compact label={props.anyLabel ?? t("forge.any")} testID="forge-filter-any" checked={!props.picked.length}
       checkable closeOnSelect={props.single} onSelect={() => props.choose([])} />
     <Each of={rows().slice(0, 12)} key={(candidate) => candidate.value}>
       {(candidate) => <MenuItem compact label={candidate().value} description={candidate().detail}

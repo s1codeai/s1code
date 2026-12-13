@@ -286,7 +286,7 @@ export function PullRequestDetail(props: DetailProps) {
     checkScroll.frame(() => { if (section) scrollTo(section); });
   };
   keymap.bind("mod+shift+c", () => copyText(props.url));
-  keymap.bind("mod+shift+k", () => copyText(String(props.target.number)));
+  keymap.bind("mod+shift+k", () => copyText(number()));
   return (
     <View class="@container min-h-0 min-w-0 flex-1" testID="pr-panel">
       <View class="shrink-0 gap-1 px-4 pb-2 pt-2">
@@ -334,7 +334,7 @@ export function PullRequestDetail(props: DetailProps) {
             <MenuItem label={t("pr.copyLink")} icon="copy" testID="pr-copy-link" trailing={<Kbd keys="mod+shift+c" />}
               onSelect={() => copyText(props.url)} />
             <MenuItem label={t("forge.copyPrNumber")} icon="copy" testID="pr-copy-number" trailing={<Kbd keys="mod+shift+k" />}
-              onSelect={() => copyText(String(props.target.number))} />
+              onSelect={() => copyText(number())} />
             {review.closingMenu()}
             {props.slots.closingMenu?.(detailState)}
             {actions?.closingMenu?.(detailState)}

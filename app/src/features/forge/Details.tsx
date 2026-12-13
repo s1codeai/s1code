@@ -12,7 +12,7 @@ import { Button } from "../../ui/Button";
 import { Menu, MenuItem, MenuTrigger, SubMenu } from "../../ui/Menu";
 import { canOpenPullRequestThread, openPullRequestThread } from "../newthread/PullRequestThreadDialog";
 import { IssueDetail } from "./IssueDetail";
-import { IssueLinkButton, LinkedThreadsButton, useLinkedForgeThreads } from "./LinkedThreads";
+import { IssueLinkButton, IssueLinkMenu, LinkedThreadsButton, useLinkedForgeThreads } from "./LinkedThreads";
 import { addToComposer, useThreadPullRequestActions } from "./PullRequestActions";
 import { PullRequestDetail } from "./PullRequestDetail";
 import { reviewEntryKey, type ReviewEntry } from "./targets";
@@ -130,7 +130,10 @@ export function ForgeDetail(props: {
           slots={{ actions: () =>
             <>
               {threadCount()}
-              <If when={itemThread()}>{(thread) => <IssueLinkButton thread={thread()} url={props.entry.url} />}</If>
+              <If when={itemThread()} else={<IssueLinkMenu url={props.entry.url}
+                candidates={allThreads().filter((thread) => sameRepository(thread, props.entry.target) && canManageLinks(thread))} />}>
+                {(thread) => <IssueLinkButton thread={thread()} url={props.entry.url} />}
+              </If>
               <If when={canOpenPullRequestThread(project())}>
                 <Button label={t("forge.startThread")} icon="new-chat" size="small" testID="forge-start-thread" onPress={() => {
                   const target = project();

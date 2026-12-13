@@ -88,7 +88,7 @@ for (const [kind, command, field] of [
     await app.waitFor(`id:${field}`);
     await app.press(`id:${field}`);
     await app.waitFor("id:forge-filter-query");
-    await app.press("id:forge-filters");
+    await app.press("id:forge-filter-any");
     await app.waitFor("id:forge-state", { state: "gone" });
     await app.setViewport(270, 820);
     await app.press("id:forge-filters");

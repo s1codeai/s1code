@@ -29,54 +29,54 @@ export function PanelTab(props: PanelTabProps) {
   const closeHovered = signal(false);
   const showClose = () => hovered() || focused() || isNarrow();
   return (
-    <BaseButton
-      testID={props.testID}
-      ref={props.buttonRef}
-      onFocusIn={() => focused.set(true)}
-      onFocusOut={() => focused.set(false)}
-      selected={props.selected}
-      accessibilityLabel={props.label}
-      tooltip={props.tooltip ? <Tip label={props.tooltip} suppressed={closeHovered() || menuTriggerOpen()} /> : undefined}
-      onPress={props.onPress}
-      onMouseEnter={() => hovered.set(true)}
-      onMouseLeave={() => hovered.set(false)}
-      class={`group h-[26px] min-w-0 max-w-[160px] shrink-0 flex-row items-center gap-1.5 rounded-[7px] pl-1.5 pr-2.5 transition-colors duration-100 hover:bg-surface-2 selected:bg-surface-3 ${focusRing}`}
-    >
-      <View class="relative size-4 shrink-0 items-center justify-center">
-        <If
-          when={showClose()}
-          else={
-            <>
-              <Icon name={props.icon} size={14} tone={props.iconTone ?? (props.selected ? "1" : "3")}
-                testID={props.iconTone === "merged" && props.testID ? `${props.testID}-merged` : undefined}
-                hoverTone={props.iconTone ? undefined : "1"} />
-              <If when={props.badge}>
-                {(badge) => (
-                  <View
-                    class="absolute -right-0.5 -top-0.5 size-1.5 rounded-full"
-                    classList={{ "bg-focus": badge() === "attention", "bg-fg-3": badge() === "busy" }}
-                  />
-                )}
-              </If>
-            </>
-          }
-        >
-          <BaseButton
-            testID={props.testID ? `${props.testID}-close` : undefined}
-            accessibilityLabel={props.closeLabel}
-            tooltip={props.closeLabel ? <Tip label={props.closeLabel} /> : undefined}
-            onMouseEnter={() => closeHovered.set(true)}
-            onMouseLeave={() => closeHovered.set(false)}
-            onPress={props.onClose}
-            class="size-4 items-center justify-center rounded-[4px] hover:bg-surface-3"
+    <View class="min-w-0 shrink-0" onFocusIn={() => focused.set(true)} onFocusOut={() => focused.set(false)}>
+      <BaseButton
+        testID={props.testID}
+        ref={props.buttonRef}
+        selected={props.selected}
+        accessibilityLabel={props.label}
+        tooltip={props.tooltip ? <Tip label={props.tooltip} suppressed={closeHovered() || menuTriggerOpen()} /> : undefined}
+        onPress={props.onPress}
+        onMouseEnter={() => hovered.set(true)}
+        onMouseLeave={() => hovered.set(false)}
+        class={`group h-[26px] min-w-0 max-w-[160px] shrink-0 flex-row items-center gap-1.5 rounded-[7px] pl-1.5 pr-2.5 transition-colors duration-100 hover:bg-surface-2 selected:bg-surface-3 ${focusRing}`}
+      >
+        <View class="relative size-4 shrink-0 items-center justify-center">
+          <If
+            when={showClose()}
+            else={
+              <>
+                <Icon name={props.icon} size={14} tone={props.iconTone ?? (props.selected ? "1" : "3")}
+                  testID={props.iconTone === "merged" && props.testID ? `${props.testID}-merged` : undefined}
+                  hoverTone={props.iconTone ? undefined : "1"} />
+                <If when={props.badge}>
+                  {(badge) => (
+                    <View
+                      class="absolute -right-0.5 -top-0.5 size-1.5 rounded-full"
+                      classList={{ "bg-focus": badge() === "attention", "bg-fg-3": badge() === "busy" }}
+                    />
+                  )}
+                </If>
+              </>
+            }
           >
-            <Icon name="close" size={12} tone="2" />
-          </BaseButton>
-        </If>
-      </View>
-      <Txt size="small" tone={props.selected ? "1" : "3"} hoverTone="1" lines={1} shrink italic={props.preview === true}>
-        {props.label}
-      </Txt>
-    </BaseButton>
+            <BaseButton
+              testID={props.testID ? `${props.testID}-close` : undefined}
+              accessibilityLabel={props.closeLabel}
+              tooltip={props.closeLabel ? <Tip label={props.closeLabel} /> : undefined}
+              onMouseEnter={() => closeHovered.set(true)}
+              onMouseLeave={() => closeHovered.set(false)}
+              onPress={props.onClose}
+              class="size-4 items-center justify-center rounded-[4px] hover:bg-surface-3"
+            >
+              <Icon name="close" size={12} tone="2" />
+            </BaseButton>
+          </If>
+        </View>
+        <Txt size="small" tone={props.selected ? "1" : "3"} hoverTone="1" lines={1} shrink italic={props.preview === true}>
+          {props.label}
+        </Txt>
+      </BaseButton>
+    </View>
   );
 }

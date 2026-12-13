@@ -172,47 +172,50 @@ export function ReviewPage(props: { kind: ForgeListKind }) {
     label={visible() ? t("workbench.hide") : t("workbench.show")} checked={!!visible()}
     tip={{ shortcut: shortcuts.workbench }} onPress={toggle} />;
   const headerHeight = 52;
+  const detailControls = () => <>
+    <TabStrip selected={tabs().selected}>{(tabRef) =>
+      <Each of={tabs().entries} key={reviewEntryKey}>
+        {(entry) => {
+          const id = () => reviewEntryKey(entry());
+          const tabId = id();
+          cleanup(() => tabRef(tabId));
+          const index = () => tabs().entries.findIndex((item) => reviewEntryKey(item) === id());
+          const row = () => {
+            const live = entry().row;
+            return live ? overlayRow(live, Date.now()) : live;
+          };
+          const state = () => row()?.pullRequestState;
+          const isPR = () => entry().kind === "pullRequests";
+          const issue = () => issueStatus(row()?.issueState);
+          return (
+            <ContextMenu trigger={<PanelTab testID={`review-tab-${entry().kind}-${entry().target.number}`}
+              label={t("pr.number", { number: entry().target.number })}
+              buttonRef={(view) => tabRef(id(), view)}
+              icon={isPR() ? pullRequestIcon({ state: state() }) : issue().icon}
+              iconTone={isPR() ? pullRequestTone({ state: state(), isDraft: row()?.draft ?? false }) : issue().tone}
+              selected={id() === tabs().selected} closeLabel={t("common.close")} tooltip={entry().url}
+              onPress={() => pick(entry())} onClose={() => close(id(), "one")} />}>
+              <MenuItem label={t("workbench.close")} onSelect={() => close(id(), "one")} />
+              <MenuItem label={t("workbench.closeOthers")} disabled={tabs().entries.length < 2} onSelect={() => close(id(), "others")} />
+              <MenuItem label={t("workbench.closeRight")} disabled={index() === tabs().entries.length - 1} onSelect={() => close(id(), "right")} />
+              <MenuItem label={t("workbench.closeAll")} onSelect={() => { tabs.set(emptyTabs); maximized.set(false); }} />
+              <MenuItem label={t("forge.moveTabLeft")} disabled={index() === 0} onSelect={() => move(id(), -1)} />
+              <MenuItem label={t("forge.moveTabRight")} disabled={index() === tabs().entries.length - 1} onSelect={() => move(id(), 1)} />
+            </ContextMenu>
+          );
+        }}
+      </Each>}
+    </TabStrip>
+    <IconButton icon={maximized() ? "minimize" : "maximize"} testID="forge-detail-maximize"
+      label={maximized() ? t("workbench.restore") : t("workbench.maximize")}
+      checked={expanded()} tip={{ shortcut: shortcuts.maximize }} onPress={maximize} />
+    {panelToggle()}
+  </>;
   const detail = (sheet = false) => (
     <View class="min-h-0 min-w-0 flex-1">
-      <TitleBar height={headerHeight} left={false} right={!sheet}>
-        <TabStrip selected={tabs().selected}>{(tabRef) =>
-          <Each of={tabs().entries} key={reviewEntryKey}>
-            {(entry) => {
-              const id = () => reviewEntryKey(entry());
-              const tabId = id();
-              cleanup(() => tabRef(tabId));
-              const index = () => tabs().entries.findIndex((item) => reviewEntryKey(item) === id());
-              const row = () => {
-                const live = entry().row;
-                return live ? overlayRow(live, Date.now()) : live;
-              };
-              const state = () => row()?.pullRequestState;
-              const isPR = () => entry().kind === "pullRequests";
-              const issue = () => issueStatus(row()?.issueState);
-              return (
-                <ContextMenu trigger={<PanelTab testID={`review-tab-${entry().kind}-${entry().target.number}`}
-                  label={t("pr.number", { number: entry().target.number })}
-                  buttonRef={(view) => tabRef(id(), view)}
-                  icon={isPR() ? pullRequestIcon({ state: state() }) : issue().icon}
-                  iconTone={isPR() ? pullRequestTone({ state: state(), isDraft: row()?.draft ?? false }) : issue().tone}
-                  selected={id() === tabs().selected} closeLabel={t("common.close")} tooltip={entry().url}
-                  onPress={() => pick(entry())} onClose={() => close(id(), "one")} />}>
-                  <MenuItem label={t("workbench.close")} onSelect={() => close(id(), "one")} />
-                  <MenuItem label={t("workbench.closeOthers")} disabled={tabs().entries.length < 2} onSelect={() => close(id(), "others")} />
-                  <MenuItem label={t("workbench.closeRight")} disabled={index() === tabs().entries.length - 1} onSelect={() => close(id(), "right")} />
-                  <MenuItem label={t("workbench.closeAll")} onSelect={() => { tabs.set(emptyTabs); maximized.set(false); }} />
-                  <MenuItem label={t("forge.moveTabLeft")} disabled={index() === 0} onSelect={() => move(id(), -1)} />
-                  <MenuItem label={t("forge.moveTabRight")} disabled={index() === tabs().entries.length - 1} onSelect={() => move(id(), 1)} />
-                </ContextMenu>
-              );
-            }}
-          </Each>}
-        </TabStrip>
-        <IconButton icon={maximized() ? "minimize" : "maximize"} testID="forge-detail-maximize"
-          label={maximized() ? t("workbench.restore") : t("workbench.maximize")}
-          checked={expanded()} tip={{ shortcut: shortcuts.maximize }} onPress={maximize} />
-        {panelToggle()}
-      </TitleBar>
+      <If when={expanded()} else={<TitleBar height={headerHeight} left={false} right={!sheet}>{detailControls()}</TitleBar>}>
+        <MainTitleBar height={headerHeight} right>{detailControls()}</MainTitleBar>
+      </If>
       <Each of={visibleEntries()} key={reviewEntryKey}>
         {(entry) => <ForgeDetail entry={entry()} revision={detailRevision()} onMaximize={() => maximized.set(true)} onPullRequestLink={follow} onChanged={() => listRevision.update((value) => value + 1)} />}
       </Each>
