@@ -8,6 +8,12 @@ use crate::task::InteractionMode;
 
 pub type Timestamp = i64;
 
+pub fn parse_timestamp(value: &str) -> Option<Timestamp> {
+    let at =
+        time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339).ok()?;
+    i64::try_from(at.unix_timestamp_nanos() / 1_000_000).ok()
+}
+
 pub fn now_ms() -> Timestamp {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -572,12 +578,15 @@ string_enum! {
     pub enum LimitWindowKind {
         FiveHour => "five_hour",
         Weekly => "weekly",
+        Monthly => "monthly",
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LimitWindow {
     pub kind: LimitWindowKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
     pub used_percent: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resets_at: Option<Timestamp>,
@@ -596,8 +605,11 @@ impl LimitWindow {
     pub fn new(kind: LimitWindowKind, used_percent: f64, reset_epoch: Option<i64>) -> Self {
         Self {
             kind,
+            scope: None,
             used_percent: used_percent.round().clamp(0.0, 100.0) as u8,
-            resets_at: reset_epoch.map(|at| if at < 100_000_000_000 { at * 1000 } else { at }),
+            resets_at: reset_epoch
+                .filter(|at| *at > 0)
+                .map(|at| if at < 100_000_000_000 { at * 1000 } else { at }),
         }
     }
 }
@@ -619,7 +631,11 @@ impl UsageLimits {
 
     pub fn merge(&mut self, incoming: UsageLimits) {
         for window in incoming.windows {
-            match self.windows.iter_mut().find(|w| w.kind == window.kind) {
+            match self
+                .windows
+                .iter_mut()
+                .find(|w| w.kind == window.kind && w.scope == window.scope)
+            {
                 Some(existing) => *existing = window,
                 None => self.windows.push(window),
             }
@@ -798,11 +814,13 @@ mod tests {
             windows: vec![
                 LimitWindow {
                     kind: LimitWindowKind::Weekly,
+                    scope: None,
                     used_percent: 40,
                     resets_at: Some(9),
                 },
                 LimitWindow {
                     kind: LimitWindowKind::FiveHour,
+                    scope: None,
                     used_percent: 10,
                     resets_at: None,
                 },
@@ -813,6 +831,7 @@ mod tests {
             plan: None,
             windows: vec![LimitWindow {
                 kind: LimitWindowKind::Weekly,
+                scope: None,
                 used_percent: 93,
                 resets_at: Some(10),
             }],

@@ -420,11 +420,12 @@ pub struct ProviderHealthView {
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct LimitWindowView {
     pub kind: LimitWindowKind,
+    pub scope: Option<String>,
     pub used_percent: f64,
     pub resets_at: Option<f64>,
 }
 
-view_from!(LimitWindow => LimitWindowView { kind, used_percent, resets_at });
+view_from!(LimitWindow => LimitWindowView { kind, scope, used_percent, resets_at });
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct LimitsView {

@@ -35,10 +35,10 @@ export function UsageDot(props: UsagePaint) {
   return <View class="size-2 shrink-0 rounded-full" style={{ backgroundColor: token(agentColors[props.hue]), opacity: opacity(props.tint) }} />;
 }
 
-export function UsageShare(props: UsagePaint & { share: number; model?: boolean }) {
+export function UsageShare(props: UsagePaint & { share: number; model?: boolean; limit?: boolean }) {
   const fill = glide(() => props.share, undefined, "smooth");
   return (
-    <View class="w-full overflow-hidden rounded-full bg-line-1" classList={{ "h-0.5": props.model, "h-1": !props.model }}>
+    <View class="w-full overflow-hidden rounded-full bg-line-1" classList={{ "h-0.5": props.model, "h-1": !props.model && !props.limit, "h-2": props.limit }}>
       <View ref={fill} class="h-full rounded-full" style={{ width: `${props.share * 100}%`, backgroundColor: token(agentColors[props.hue]), opacity: opacity(props.tint) }} />
     </View>
   );

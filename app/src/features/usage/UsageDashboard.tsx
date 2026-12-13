@@ -1,6 +1,10 @@
-import { computed, effect, signal, View, type JSX, type ViewRef } from "nsh";
+import { computed, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
-import { nextFrame } from "../../lib/timers";
+import { IconButton } from "../../ui/IconButton";
+import { Chevron, disclosure, Reveal, Spinner, Swap } from "../../ui/motion";
+import { Pressable } from "../../ui/Pressable";
+import { tn } from "../../i18n/format";
+import { checkedLabel, providerPlan } from "../settings/providers/status";
 import { environmentName } from "../../shared/names";
 import { agentsIn } from "../../store/session";
 import type { AgentView, EnvironmentView, UsageSummaryView, UsageView } from "../../store/types";
@@ -12,11 +16,10 @@ import { Select } from "../../ui/Select";
 import { SettingBlock, SettingGroup, SettingRow, SettingsHeader } from "../../ui/Setting";
 import { Txt } from "../../ui/Txt";
 import { StackedBar, UsageDot, UsageShare } from "../../ui/UsageCharts";
-import { usageSettingsFocus } from "../../shared/dialogs";
 import { settingText, Target } from "../settings/rows";
 import { LimitMeters } from "./UsageCard";
 import { usageStatusLabel } from "./UsageMachineFilter";
-import { UsageCalendar, UsageMetricSwitch, UsageTrend } from "./UsagePlots";
+import { UsageCalendar, UsageTrend } from "./UsagePlots";
 import { UsagePrices } from "./UsagePrices";
 import {
   cacheHitRate,
@@ -33,6 +36,7 @@ import {
   type UsageBreakdown,
   type UsageMetric,
   type UsageTotals,
+  type UsageRow,
 } from "./usage";
 
 export const usageGroups = {
@@ -45,6 +49,7 @@ export const usageGroups = {
   limits: settingText("usage.group.limits"),
 };
 
+export type UsageTab = UsageMetric | "limits";
 export type Period = "1" | "7" | "30" | "90";
 
 const periodLabels: Record<Period, () => string> = {
@@ -67,7 +72,16 @@ function Cell(props: { width: keyof typeof cellWidths; children: JSX.Element }) 
 }
 
 function LimitsCard(props: { agent: AgentView; machine?: EnvironmentView; now: number }) {
-  const plan = () => props.agent.limits?.plan;
+  const plan = () => providerPlan(props.agent);
+  const updated = () => props.agent.limits?.updatedAt;
+  const available = () => Boolean(props.agent.limits?.windows.length);
+  const status = () => {
+    const agent = props.agent;
+    if (agent.probePending) return t("usage.loading");
+    if (agent.health?.authStatus === "unauthenticated") return t("settings.provider.unauthenticated");
+    if (["apiKey", "bedrock", "amazonBedrock", "gcp", "vertex", "foundry", "customEndpoint", "gemini-api-key", "agent-platform"].includes(agent.health?.authType ?? "")) return t("usage.limits.unsupported");
+    return t("usage.limits.unavailable");
+  };
   const id = () => props.machine ? `${props.machine.envId}-${props.agent.agentId}` : props.agent.agentId;
   return (
     <SettingBlock testID={`usage-limits-${id()}`}>
@@ -75,18 +89,24 @@ function LimitsCard(props: { agent: AgentView; machine?: EnvironmentView; now: n
         <View class="flex-row items-center gap-2">
           <AgentLogo kind={props.agent.kind} size={14} mono="3" />
           <View class="min-w-0 flex-1">
-            <Txt lines={1} weight="medium">{props.agent.name}</Txt>
+            <View classList={{ "flex-row items-center gap-2": !isNarrow() }}>
+              <Txt lines={1} weight="medium">{props.agent.name}</Txt>
+              <If when={plan()}>{(name) => <Txt shrink size="small" tone="3" lines={1}>{name()}</Txt>}</If>
+            </View>
             <If when={props.machine}>
               {(env) => <Txt size="small" tone="3" lines={1}>{environmentName(env())}</Txt>}
             </If>
           </View>
-          <If when={plan()}>
-            {(name) => <Txt size="small" tone="3">{t("usage.planName", { plan: name().charAt(0).toUpperCase() + name().slice(1) })}</Txt>}
+          <If when={updated()}>
+            {(at) => <Txt size="small" tone="3" lines={1}>{checkedLabel(at(), props.now)}</Txt>}
           </If>
         </View>
-        <View class="gap-2.5">
-          <LimitMeters limits={props.agent.limits} now={props.now} testID={`usage-limit-${id()}`} />
-        </View>
+        <If when={available()} else={<Txt size="small" tone="3">{status()}</Txt>}>
+          <If when={(props.agent.checkedAt ?? 0) - (updated() ?? 0) > 30_000}>
+            <Txt size="small" tone="warning">{t("usage.limits.cached")}</Txt>
+          </If>
+          <LimitMeters agent={props.agent} now={props.now} testID={`usage-limit-${id()}`} />
+        </If>
       </View>
     </SettingBlock>
   );
@@ -117,7 +137,7 @@ function timedLabel(count: number): string {
   return count === 1 ? t("usage.timedReply.one") : t("usage.timedReply.other", { count: wholeNumber(count) });
 }
 
-function UsageOverview(props: { total: UsageTotals; sessions: number }) {
+function UsageOverview(props: { total: UsageTotals; sessions: number; metric: UsageMetric }) {
   const total = () => props.total;
   const hit = () => cacheHitRate(total());
   const unpriced = () => total().turns - total().pricedTurns;
@@ -131,31 +151,35 @@ function UsageOverview(props: { total: UsageTotals; sessions: number }) {
   return (
     <SettingBlock testID="usage-total">
       <View class="gap-4 py-1">
-        <View class="gap-1">
-          <Txt size="small" tone="3">{t("usage.processedTokens")}</Txt>
-          <Txt size="display" weight="semibold" tabular testID="usage-total-tokens">{compactNumber(totalTokens(total()))}</Txt>
-          <Txt size="small" tone="3" tabular>{sessionLabel(props.sessions)}</Txt>
-        </View>
-        <If when={total().turns > 0} else={<Txt size="small" tone="3" testID="usage-empty">{t("usage.empty")}</Txt>}>
-          <StackedBar label={t("usage.tokenTypes")} segments={parts()} />
-        </If>
-        <View class="gap-3.5 border-t border-line-1 pt-3.5">
-          <View class="flex-row flex-wrap gap-x-6 gap-y-3.5">
-            <Metric label={t("usage.costLabel")} value={formatCost(total().cost, unpriced() > 0)} testID="usage-total-cost"
-              detail={unpricedLabel(unpriced())} />
+        <View class="flex-row flex-wrap items-center gap-x-6 gap-y-2">
+          <View class="gap-1" classList={{ "w-full": isNarrow(), "min-w-[220px] flex-1": !isNarrow() }}>
+            <If when={props.metric === "cost"} else={
+              <>
+                <Txt size="small" tone="3">{t("usage.processedTokens")}</Txt>
+                <Txt size="display" weight="semibold" tabular testID="usage-total-tokens">{compactNumber(totalTokens(total()))}</Txt>
+              </>
+            }>
+              <Txt size="small" tone="3">{t("usage.costLabel")}</Txt>
+              <Txt size="display" weight="semibold" tabular testID="usage-total-cost">{formatCost(total().cost, unpriced() > 0)}</Txt>
+            </If>
+            <Txt size="small" tone="3" tabular>{sessionLabel(props.sessions)}</Txt>
+          </View>
+          <If when={props.metric === "tokens"} else={
+            <Metric label={t("usage.cacheSavings")} value={formatCost(total().turns > 0 && total().cacheRead === 0 ? 0 : total().savings, total().unratedCacheReads > 0)}
+              detail={t("usage.cacheSavingsBasis")} />
+          }>
             <Metric label={t("usage.cacheHit")} value={hit() === null ? "—" : percent(hit() ?? 0)} detail={t("usage.cacheHitBasis")}>
               <If when={hit() !== null}><View class="w-full pt-1.5"><LevelBar share={hit() ?? 0} /></View></If>
             </Metric>
-          </View>
-          <View class="flex-row flex-wrap gap-x-6 gap-y-3.5">
-            <Metric label={t("usage.cacheSavings")} value={formatCost(total().turns > 0 && total().cacheRead === 0 ? 0 : total().savings, total().unratedCacheReads > 0)}
-              detail={t("usage.cacheSavingsBasis")} />
-            <Metric label={t("usage.averageSpeed")} value={formatSpeed(total().speed)}
-              detail={timedLabel(total().timedTurns)} />
-          </View>
+            <Metric label={t("usage.averageSpeed")} value={formatSpeed(total().speed)} detail={timedLabel(total().timedTurns)} />
+          </If>
         </View>
-        <If when={total().cost !== null || hasPartial()}>
-          <Txt size="small" tone="3">{hasPartial() ? t("usage.costPartialHint") : t("usage.costHint")}</Txt>
+        <If when={total().turns > 0} else={<Txt size="small" tone="3" testID="usage-empty">{t("usage.empty")}</Txt>}>
+          <If when={props.metric === "tokens"} else={
+            <Txt size="small" tone="3">{[unpricedLabel(unpriced()), hasPartial() ? t("usage.costPartialHint") : t("usage.costHint")].join(" · ")}</Txt>
+          }>
+            <StackedBar label={t("usage.tokenTypes")} segments={parts()} />
+          </If>
         </If>
       </View>
     </SettingBlock>
@@ -175,7 +199,54 @@ function TokenCost(props: { usage: UsageTotals }) {
   );
 }
 
+function AgentBreakdown(props: { row: UsageRow; detail: string; amount: (usage: UsageTotals) => number }) {
+  const state = disclosure();
+  const usage = () => props.row.usage;
+  const models = () => usage().models.filter((model) => model.turns > 0);
+  const name = () => props.row.info?.name ?? usage().agentId;
+  const count = () => tn("picker.modelCount", models().length);
+  return (
+    <SettingBlock testID={`usage-agent-${usage().agentId}`}>
+      <Pressable shape="row" label={[name(), count()].join(" · ")} expanded={state.open()} onPress={state.toggle}
+        testID={`usage-expand-${usage().agentId}`}>
+        <View class="flex-row items-center gap-3">
+          <View class="min-w-0 flex-1 flex-row items-center gap-2">
+            <UsageDot hue={props.row.hue} />
+            <Txt shrink lines={1} weight="medium">{name()}</Txt>
+            <If when={!isNarrow()}><Txt size="small" tone="3">{count()}</Txt></If>
+            <Chevron open={state.open()} small />
+          </View>
+          <TokenCost usage={usage()} />
+        </View>
+        <View class="gap-1.5 pl-4 pt-1">
+          <Txt size="small" tone="3" tabular>{props.detail}</Txt>
+          <UsageShare hue={props.row.hue} share={props.row.share} />
+        </View>
+      </Pressable>
+      <Reveal open={state.open()} animate={state.animate()} content={
+        <View class="gap-2.5 pl-4 pt-3" testID={`usage-models-${usage().agentId}`}>
+          <Each of={models()} key={(model) => model.modelId ?? ""}>
+            {(model, index) => (
+              <View class="gap-1.5">
+                <View class="flex-row items-baseline gap-3">
+                  <Txt size="small" tone="2" grow lines={1}>{model().modelId ?? t("usage.unknownModel")}</Txt>
+                  <TokenCost usage={model()} />
+                </View>
+                <UsageShare model hue={props.row.hue} tint={index()} share={shareOf(props.amount(model()), props.amount(usage()))} />
+              </View>
+            )}
+          </Each>
+        </View>
+      } />
+    </SettingBlock>
+  );
+}
+
 export function UsageDashboard(props: {
+  tab: UsageTab;
+  onTab: (tab: UsageTab) => void;
+  checking: boolean;
+  onRefresh: () => void;
   machines: EnvironmentView[];
   filter?: JSX.Element;
   view: UsageView | null;
@@ -187,7 +258,13 @@ export function UsageDashboard(props: {
 }) {
   const agents = computed(() => props.machines.flatMap((env) => agentsIn(env.envId).map((agent) => ({ env, agent }))));
   const catalog = computed(() => agents().map((row) => row.agent));
-  const limited = () => agents().filter(({ agent }) => agent.enabled && agent.kind !== "fake" && (agent.limits?.windows.length ?? 0) > 0);
+  const limited = () => agents().filter(({ env, agent }) => env.connection === "online" && agent.enabled && agent.kind !== "fake"
+    && (agent.limits?.windows.length || (agent.health?.installed && ["claude", "codex", "agy"].includes(agent.kind))));
+  const offline = () => props.machines.filter((env) => env.connection !== "online");
+  const limitsStatus = () => {
+    if (!props.machines.length) return t("usage.machine.select");
+    return props.checking ? t("usage.loading") : t("usage.limits.empty");
+  };
   const summary = () => props.shown?.summary;
   const retained = () => Boolean(props.shown) && !props.view?.summary;
   const pending = () => !props.failed && (!props.view || props.view.machines.some((row) => row.status === "loading"));
@@ -202,8 +279,8 @@ export function UsageDashboard(props: {
   });
   const totals = computed(() => summarize(buckets()));
   const total = () => totals().total;
-  const trendMetric = signal<UsageMetric>("tokens");
-  const calendarMetric = signal<UsageMetric>("tokens");
+  const metric = (): UsageMetric => props.tab === "cost" ? "cost" : "tokens";
+  const refreshing = () => props.tab === "limits" ? props.checking : props.machines.length > 0 && pending();
   const breakdown = signal<UsageBreakdown>("agent");
   const series = signal("");
   const sessions = computed(() => new Map((summary()?.sessions ?? []).map((row) => [row.agentId, row.count])));
@@ -211,7 +288,8 @@ export function UsageDashboard(props: {
   const modelSpeeds = computed(() => totals().agents.flatMap((agent) =>
     agent.models.filter((model) => model.speed !== null).map((model) => ({ ...model, agentId: agent.agentId })),
   ).sort((a, b) => (b.speed ?? 0) - (a.speed ?? 0)));
-  const rows = computed(() => usageRows(totals(), catalog()));
+  const amount = (usage: UsageTotals) => metric() === "cost" ? usage.cost ?? 0 : totalTokens(usage);
+  const rows = computed(() => usageRows(totals(), catalog(), amount));
   const agentName = (id: string) => catalog().find((agent) => agent.agentId === id)?.name ?? id;
   const allSeries = computed(() => chartSeries(buckets(), rows(), breakdown(), agentName));
   const allSeriesLabel = () => breakdown() === "model" ? t("usage.allModels") : t("usage.allAgents");
@@ -222,62 +300,52 @@ export function UsageDashboard(props: {
   const activeSeries = () => seriesOptions().some((option) => option.value === series()) ? series() : "";
   const shownSeries = () => activeSeries() ? allSeries().filter((item) => item.id === activeSeries()) : allSeries();
   const trendBuckets = computed(() => shownSeries().flatMap((item) => item.buckets));
-  let limitAnchor: ViewRef | undefined;
-  let tokenAnchor: ViewRef | undefined;
-  effect(() => {
-    const section = usageSettingsFocus();
-    const ready = section === "limits" ? limited().length > 0 : Boolean(summary()) || !pending();
-    if (!section || !ready) return;
-    nextFrame(() => {
-      const anchor = section === "limits" ? limitAnchor : tokenAnchor;
-      anchor?.reveal({ animated: false });
-    });
-  });
-  return (
-    <View class="w-full" testID="usage-page">
-      <SettingsHeader title={isNarrow() ? undefined : t("settings.page.usage")} description={t("usage.pageHint")} titleTrailing={props.filter} />
-      <View ref={(ref) => { tokenAnchor = ref; }}>
-        <Target entry={usageGroups.tokens}>
-          <SettingGroup
-            label={t("usage.group.tokens")}
-            testID="usage-tokens"
-            trailing={<Segmented
-              testID="usage-period"
-              label={t("usage.period.label")}
-              value={props.period}
-              options={PERIODS.map((value) => ({ value, label: periodLabels[value](), testID: `usage-period-${value}` }))}
-              onChange={props.onPeriod}
-            />}
+  const agentDetails = (id: string, fraction: number) => {
+    const sessionsLabel = sessionLabel(sessions().get(id) ?? 0);
+    if (metric() === "tokens") return t("usage.agentDetails", { sessions: sessionsLabel, share: percent(fraction) });
+    return amount(total()) ? t("usage.agentCosts", { sessions: sessionsLabel, share: percent(fraction) }) : sessionsLabel;
+  };
+  const history = () => (
+    <>
+      <Target entry={usageGroups.tokens}>
+        <SettingGroup
+          label={t("usage.group.tokens")}
+          testID="usage-tokens"
+          trailing={<Segmented
+            testID="usage-period"
+            label={t("usage.period.label")}
+            value={props.period}
+            options={PERIODS.map((value) => ({ value, label: periodLabels[value](), testID: `usage-period-${value}` }))}
+            onChange={props.onPeriod}
+          />}
+        >
+          <If
+            when={summary()}
+            else={<SettingRow title={statusTitle()} />}
           >
-            <If
-              when={summary()}
-              else={<SettingRow title={statusTitle()} />}
-            >
-              <UsageOverview total={total()} sessions={sessionCount()} />
-            </If>
-            <If when={retained()}>
-              <SettingBlock><Txt size="small" tone="3">{t("usage.machine.previousTotals")}</Txt></SettingBlock>
-            </If>
-            <If when={issues().length > 0}>
-              <If when={props.view?.summary}><SettingBlock><Txt size="small" tone="warning">{t("usage.machine.partialTotals")}</Txt></SettingBlock></If>
-              <Each of={issues()} key={(row) => row.envId}>
-                {(row) => (
-                  <SettingRow
-                    dense
-                    title={environmentName(props.machines.find((env) => env.envId === row().envId))}
-                    description={usageStatusLabel[row().status]()}
-                  />
-                )}
-              </Each>
-            </If>
-          </SettingGroup>
-        </Target>
-      </View>
+            <UsageOverview total={total()} sessions={sessionCount()} metric={metric()} />
+          </If>
+          <If when={retained()}>
+            <SettingBlock><Txt size="small" tone="3">{t("usage.machine.previousTotals")}</Txt></SettingBlock>
+          </If>
+          <If when={issues().length > 0}>
+            <If when={props.view?.summary}><SettingBlock><Txt size="small" tone="warning">{t("usage.machine.partialTotals")}</Txt></SettingBlock></If>
+            <Each of={issues()} key={(row) => row.envId}>
+              {(row) => (
+                <SettingRow
+                  dense
+                  title={environmentName(props.machines.find((env) => env.envId === row().envId))}
+                  description={usageStatusLabel[row().status]()}
+                />
+              )}
+            </Each>
+          </If>
+        </SettingGroup>
+      </Target>
       <If when={rows().length > 0}>
         <Target entry={usageGroups.trend}>
           <SettingGroup
             label={t("usage.trend")}
-            trailing={<UsageMetricSwitch id="usage-trend-metric" value={trendMetric()} onChange={(value) => trendMetric.set(value)} />}
             testID="usage-trend"
           >
             <SettingBlock>
@@ -298,7 +366,7 @@ export function UsageDashboard(props: {
                   />
                   <Select testID="usage-trend-series" value={activeSeries()} label={t("usage.series")} options={seriesOptions()} onChange={(value) => series.set(value)} />
                 </View>
-                <UsageTrend series={shownSeries()} buckets={trendBuckets()} now={props.shown?.now ?? props.now} days={props.shown?.days ?? Number(props.period)} metric={trendMetric()} label={seriesOptions().find((option) => option.value === activeSeries())?.label ?? allSeriesLabel()} />
+                <UsageTrend series={shownSeries()} buckets={trendBuckets()} now={props.shown?.now ?? props.now} days={props.shown?.days ?? Number(props.period)} metric={metric()} label={seriesOptions().find((option) => option.value === activeSeries())?.label ?? allSeriesLabel()} />
               </View>
             </SettingBlock>
           </SettingGroup>
@@ -315,42 +383,12 @@ export function UsageDashboard(props: {
               </View>
             </SettingBlock>
             <Each of={rows()} key={(row) => row.usage.agentId}>
-              {(row) => (
-                <SettingBlock testID={`usage-agent-${row().usage.agentId}`}>
-                  <View class="gap-2.5">
-                    <View class="flex-row items-center gap-3">
-                      <View class="min-w-0 flex-1 flex-row items-center gap-2">
-                        <UsageDot hue={row().hue} />
-                        <Txt grow lines={1} weight="medium">{row().info?.name ?? row().usage.agentId}</Txt>
-                      </View>
-                      <TokenCost usage={row().usage} />
-                    </View>
-                    <View class="gap-1.5 pl-4">
-                      <Txt size="small" tone="3" tabular>{t("usage.agentDetails", {
-                        sessions: sessionLabel(sessions().get(row().usage.agentId) ?? 0),
-                        share: percent(row().share),
-                      })}</Txt>
-                      <UsageShare hue={row().hue} share={row().share} />
-                    </View>
-                    <Each of={row().usage.models.filter((model) => model.turns > 0)} key={(model) => model.modelId ?? ""}>
-                      {(model, index) => (
-                        <View class="gap-1.5 pl-4">
-                          <View class="flex-row items-baseline gap-3">
-                            <Txt size="small" tone="2" grow lines={1}>{model().modelId ?? t("usage.unknownModel")}</Txt>
-                            <TokenCost usage={model()} />
-                          </View>
-                          <UsageShare model hue={row().hue} tint={index()} share={shareOf(totalTokens(model()), totalTokens(row().usage))} />
-                        </View>
-                      )}
-                    </Each>
-                  </View>
-                </SettingBlock>
-              )}
+              {(row) => <AgentBreakdown row={row()} detail={agentDetails(row().usage.agentId, row().share)} amount={amount} />}
             </Each>
           </SettingGroup>
         </Target>
       </If>
-      <If when={modelSpeeds().length > 0}>
+      <If when={metric() === "tokens" && modelSpeeds().length > 0}>
         <Target entry={usageGroups.speed}>
           <SettingGroup label={t("usage.modelSpeed")} testID="usage-model-speed">
             <SettingBlock>
@@ -381,30 +419,65 @@ export function UsageDashboard(props: {
         <Target entry={usageGroups.calendar}>
           <SettingGroup
             label={t("usage.calendar")}
-            trailing={<UsageMetricSwitch id="usage-calendar-metric" value={calendarMetric()} onChange={(value) => calendarMetric.set(value)} />}
             testID="usage-calendar"
           >
             <SettingBlock>
               <View class="gap-2">
                 <Txt size="small" tone="3">{t("usage.calendarScope")}</Txt>
-                <UsageCalendar history={summary()?.history ?? []} now={props.shown?.now ?? props.now} metric={calendarMetric()} />
+                <UsageCalendar history={summary()?.history ?? []} now={props.shown?.now ?? props.now} metric={metric()} />
               </View>
             </SettingBlock>
           </SettingGroup>
         </Target>
       </If>
-      <Target entry={usageGroups.prices}><UsagePrices machines={props.machines} /></Target>
-      <If when={limited().length > 0}>
-        <View ref={(ref) => { limitAnchor = ref; }}>
+      <If when={metric() === "cost"}>
+        <Target entry={usageGroups.prices}><UsagePrices machines={props.machines} /></Target>
+      </If>
+      <View class="pt-4"><Txt size="small" tone="3">{t("usage.pageHint")}</Txt></View>
+    </>
+  );
+  return (
+    <View class="w-full" testID="usage-page">
+      <SettingsHeader title={isNarrow() ? undefined : t("settings.page.usage")} titleTrailing={props.filter}
+        trailing={
+          <>
+            <Segmented
+              testID="usage-tabs"
+              label={t("usage.metric")}
+              value={props.tab}
+              options={[
+                { value: "cost", label: t("usage.costShort"), testID: "usage-tab-cost" },
+                { value: "tokens", label: t("usage.tokensLabel"), testID: "usage-tab-tokens" },
+                { value: "limits", label: t("usage.tab.limits"), testID: "usage-tab-limits" },
+              ]}
+              onChange={props.onTab}
+            />
+            <If when={refreshing()} else={
+              <IconButton icon="refresh" label={t("usage.refresh")} disabled={!props.machines.some((env) => env.connection === "online")}
+                onPress={props.onRefresh} testID="usage-refresh" />
+            }>
+              <View class="size-7 items-center justify-center"><Spinner label={t("usage.loading")} testID="usage-refreshing" /></View>
+            </If>
+          </>
+        }
+      />
+      <Swap value={props.tab} kind="fade">
+        <If when={props.tab === "limits"} else={history()}>
           <Target entry={usageGroups.limits}>
             <SettingGroup label={t("usage.group.limits")} testID="usage-limits">
+              <Each of={offline()} key={(env) => env.envId}>
+                {(env) => <SettingRow dense title={environmentName(env())} description={usageStatusLabel.offline()} />}
+              </Each>
+              <If when={!limited().length && !offline().length}>
+                <SettingRow title={limitsStatus()} />
+              </If>
               <Each of={limited()} key={({ env, agent }) => JSON.stringify([env.envId, agent.agentId])}>
                 {(row) => <LimitsCard agent={row().agent} machine={props.machines.length > 1 ? row().env : undefined} now={props.now} />}
               </Each>
             </SettingGroup>
           </Target>
-        </View>
-      </If>
+        </If>
+      </Swap>
     </View>
   );
 }

@@ -1,25 +1,9 @@
 import { computed, locale, View } from "nsh";
 import { t } from "nsh/i18n";
 import type { UsageBucketView, UsageDayView } from "../../store/types";
-import { Segmented } from "../../ui/Segmented";
 import { Txt } from "../../ui/Txt";
 import { AreaTrend, CalendarGrid, type CalendarTick } from "../../ui/UsageCharts";
 import { axisCost, compactNumber, formatCost, heatLevel, heatQuartiles, HISTORY_WEEKS, historyDays, trendSince, trendStarts, trendTotals, type DayTotal, type UsageMetric, type UsageSeries } from "./usage";
-
-export function UsageMetricSwitch(props: { id: string; value: UsageMetric; onChange: (value: UsageMetric) => void }) {
-  return (
-    <Segmented
-      testID={props.id}
-      label={t("usage.metric")}
-      value={props.value}
-      options={[
-        { value: "tokens", label: t("usage.tokensLabel"), testID: `${props.id}-tokens` },
-        { value: "cost", label: t("usage.costShort"), testID: `${props.id}-cost` },
-      ]}
-      onChange={props.onChange}
-    />
-  );
-}
 
 function reading(day: DayTotal, metric: UsageMetric): string {
   if (metric === "tokens") return t("usage.tokenCount", { count: compactNumber(day.tokens) });

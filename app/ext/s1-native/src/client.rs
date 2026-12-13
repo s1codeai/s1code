@@ -4,9 +4,9 @@ use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
 use s1_protocol::ids::{ProjectId, RequestId, ThreadId};
 use s1_protocol::ops::{
-    AgentRefresh, Empty, PermissionResolve, PermissionResolveParams, ProjectCloneCancel,
-    ProjectCloneRetry, ProjectCloneStart, ProjectEnsureScratch, ProjectRemove, ProjectUpdate,
-    ProjectUpdateParams, ProviderRefresh, ProviderRefreshParams, QuestionAnswer,
+    AgentRefresh, AgentRefreshParams, Empty, PermissionResolve, PermissionResolveParams,
+    ProjectCloneCancel, ProjectCloneRetry, ProjectCloneStart, ProjectEnsureScratch, ProjectRemove,
+    ProjectUpdate, ProjectUpdateParams, ProviderRefresh, ProviderRefreshParams, QuestionAnswer,
     QuestionAnswerParams, RunCancel, SettingsUpdate, ThreadLinkPullRequest, ThreadMoveToWorktree,
     ThreadUnlinkPullRequest, ThreadUpdate, ThreadUpdateParams, WorktreeRestore,
     WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
@@ -835,7 +835,18 @@ impl Client {
     }
 
     pub async fn refresh_agents(env_id: String) -> ActionResult {
-        actions::perform::<AgentRefresh>(&env_id, &Empty {}).await
+        actions::perform::<AgentRefresh>(&env_id, &AgentRefreshParams::default()).await
+    }
+
+    pub async fn refresh_usage_limits(env_id: String, fresh: bool) -> ActionResult {
+        actions::perform::<AgentRefresh>(
+            &env_id,
+            &AgentRefreshParams {
+                limits_only: true,
+                fresh,
+            },
+        )
+        .await
     }
 
     pub async fn refresh_provider(env_id: String, instance_id: String) -> ActionResult {

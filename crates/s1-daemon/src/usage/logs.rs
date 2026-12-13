@@ -7,6 +7,7 @@ use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use s1_protocol::event::Usage;
+use s1_protocol::model::parse_timestamp;
 use s1_protocol::model::{AgentKind, Timestamp};
 use s1_protocol::ops::{
     UsageBucket, UsageDay, UsageSource, UsageSourceStatus, UsageSources, UsageSummary,
@@ -17,8 +18,6 @@ use s1_provider::shell_env::expand_home;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 
 use crate::agent::launcher::Launcher;
 use crate::store::{Store, StoreError};
@@ -118,9 +117,9 @@ impl Source {
 
 pub(crate) fn roots(launcher: &Launcher) -> Vec<(Source, PathBuf)> {
     let settings = launcher.settings().get();
+    let mut seen = HashSet::new();
     launcher
-        .registry()
-        .specs()
+        .specs(&settings)
         .iter()
         .filter_map(|spec| {
             let source = Source::for_kind(&spec.kind)?;
@@ -133,6 +132,7 @@ pub(crate) fn roots(launcher: &Launcher) -> Vec<(Source, PathBuf)> {
             )
         })
         .flatten()
+        .filter(|entry| seen.insert(entry.clone()))
         .collect()
 }
 
@@ -171,13 +171,21 @@ impl SummaryRequest {
         if params.bucket_starts.len() <= 100 && params.history_starts.len() <= 371 {
             summary = summary.with_boundaries(params.bucket_starts, params.history_starts);
         }
+        let kinds: HashMap<_, _> = launcher
+            .specs(&launcher.settings().get())
+            .into_iter()
+            .map(|spec| (spec.id, spec.kind))
+            .collect();
         store.add_usage(summary.scan_since(), |at, agent, model, session, usage| {
-            let kind = launcher.registry().get(&agent).map(|spec| &spec.kind);
+            let kind = kinds.get(&agent);
             if kind == Some(&AgentKind::Fake) || agent == AgentKind::Fake.as_str() {
                 return;
             }
-            let local =
-                kind.and_then(Source::for_kind).is_some() || Source::for_agent_id(&agent).is_some();
+            let source = kind
+                .and_then(Source::for_kind)
+                .or_else(|| Source::for_agent_id(&agent));
+            let local = source.is_some();
+            let agent = source.map_or(agent, |source| source.agent().to_owned());
             let estimate = if local {
                 Estimate::default()
             } else {
@@ -493,11 +501,6 @@ fn timestamp(row: &Value) -> Option<Timestamp> {
     parse_timestamp(row["timestamp"].as_str()?)
 }
 
-pub(crate) fn parse_timestamp(value: &str) -> Option<Timestamp> {
-    let at = OffsetDateTime::parse(value, &Rfc3339).ok()?;
-    i64::try_from(at.unix_timestamp_nanos() / 1_000_000).ok()
-}
-
 fn tokens(row: &Value, key: &str) -> u64 {
     row[key].as_u64().unwrap_or_default()
 }
@@ -507,6 +510,28 @@ mod tests {
     use super::scan::{FileCache, SCAN_CACHE, cache_file};
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn usage_includes_separate_provider_homes_once() {
+        use crate::settings::SettingsStore;
+        use s1_protocol::settings::{ProviderInstance, Settings};
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("other");
+        let mut settings = Settings::default();
+        let mut claude = ProviderInstance::new(AgentKind::Claude);
+        claude.config.home_path = Some(home.display().to_string());
+        for name in ["one", "two"] {
+            settings
+                .provider_instances
+                .insert(name.into(), claude.clone());
+        }
+        let launcher = Launcher::new(s1_provider::AgentRegistry::empty(), s1_provider::Env::new())
+            .with_settings(Arc::new(SettingsStore::in_memory(settings)));
+        assert_eq!(
+            roots(&launcher),
+            vec![(Source::Claude, home.join("projects"))]
+        );
+    }
 
     fn fixture() -> (tempfile::TempDir, Vec<(Source, PathBuf)>) {
         let temp = tempfile::tempdir().unwrap();

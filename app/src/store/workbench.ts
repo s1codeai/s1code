@@ -48,5 +48,6 @@ export const forkThread = (parent: ThreadRef, title?: string) => Client.forkThre
 export const rollbackCheckpoint = (thread: ThreadRef, turnId: string, restoreFiles: boolean) =>
   Client.rollbackCheckpoint(thread.envId, thread.threadId, turnId, restoreFiles);
 export const threadContext = (thread: ThreadRef) => Client.threadContext(thread.envId, thread.threadId);
+export const refreshUsageLimits = (envId: string, fresh: boolean) => Client.refreshUsageLimits(envId, fresh);
 export const usageSummary = (envIds: string[], since: number, bucketStarts: number[], historyStarts: number[], progress: (view: UsageView) => void) =>
   Client.usageSummary(envIds, since, historyStarts[0] ?? null, bucketStarts, historyStarts, progress);

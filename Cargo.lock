@@ -2689,6 +2689,7 @@ dependencies = [
  "hyper",
  "s1-protocol",
  "s1-provider",
+ "semver",
  "serde",
  "serde_json",
  "tempfile",
@@ -2751,6 +2752,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "url",
 ]
 
 [[package]]

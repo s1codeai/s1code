@@ -897,6 +897,30 @@ async fn probe_reads_version_and_account() {
         json!({ "experimentalApi": true })
     );
     assert_eq!(fake.received("account/read")[0]["params"], json!({}));
+    assert_eq!(
+        status.account.label.as_deref(),
+        Some("ChatGPT Pro 200 Subscription")
+    );
+    assert_eq!(status.limits.unwrap().windows[0].used_percent, 17);
+    let mut env = fake.env();
+    env.insert(
+        "FAKE_CONFIG".into(),
+        json!({
+            "model_provider": "custom",
+            "model_providers": {"custom": {"base_url":"https://gateway.example.invalid/v1"}}
+        })
+        .to_string(),
+    );
+    let custom = provider
+        .probe(LaunchCommand {
+            program: fake.program.clone(),
+            args: vec![],
+            env,
+        })
+        .await;
+    assert_eq!(custom.account.kind.as_deref(), Some("customEndpoint"));
+    assert!(custom.limits.is_none());
+    assert_eq!(fake.received("account/rateLimits/read").len(), 1);
 
     let missing = provider
         .probe(LaunchCommand {

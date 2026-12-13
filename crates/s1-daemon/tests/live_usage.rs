@@ -134,7 +134,9 @@ async fn live_turns_record_speed_and_plan_limits() {
     );
     let codex = limits("codex").expect("codex ChatGPT plan reports limits");
     assert!(!codex.windows.is_empty());
-    assert!(limits("agy").is_none());
+    if let Some(agy) = limits("agy") {
+        assert!(agy.windows.iter().any(|w| w.scope.is_some()));
+    }
     let buckets = engine.store().usage_buckets(0).unwrap();
     assert_eq!(buckets.iter().map(|b| b.turns).sum::<u64>(), 3);
 }

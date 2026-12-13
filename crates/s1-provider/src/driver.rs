@@ -357,6 +357,25 @@ pub struct ProviderAccount {
     pub email: Option<String>,
 }
 
+impl ProviderAccount {
+    pub fn external_billing(&self) -> bool {
+        matches!(
+            self.kind.as_deref(),
+            Some(
+                "apiKey"
+                    | "customEndpoint"
+                    | "bedrock"
+                    | "amazonBedrock"
+                    | "vertex"
+                    | "foundry"
+                    | "gcp"
+                    | "gemini-api-key"
+                    | "agent-platform"
+            )
+        )
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LaunchCommand {
     pub program: String,

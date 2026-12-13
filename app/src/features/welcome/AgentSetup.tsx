@@ -1,5 +1,6 @@
 import { cleanup, openUrl, platform, signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { providerSummary } from "../settings/providers/status";
 import { failureText } from "../../shared/failures";
 import { reportAsync } from "../../shared/feedback";
 import {
@@ -131,6 +132,12 @@ export function AgentSetupRow(props: { agent: AgentView; primary: boolean }) {
   const auth = signal<AuthView | null>(null);
   const terminal = signal<string | null>(null);
   const failure = signal<string | null>(null);
+  const agentHint = () => {
+    const phase = install()?.phase;
+    if (phase) return installPhases[phase]();
+    if (props.agent.status === "ready" && props.agent.health) return providerSummary(props.agent, false);
+    return statusTexts[props.agent.status]();
+  };
   const statusGlyph = () => {
     if (props.agent.status === "ready") return <Glyph kind="success" />;
     return props.agent.status === "checking" ? <Glyph kind="spin" /> : undefined;
@@ -219,7 +226,7 @@ export function AgentSetupRow(props: { agent: AgentView; primary: boolean }) {
           <StatusLine
             status={errorStatus(failure())}
             leading={failure() ? undefined : statusGlyph()}
-            hint={install()?.phase ? installPhases[install()?.phase ?? "idle"]() : statusTexts[props.agent.status]()}
+            hint={agentHint()}
             testID={`welcome-agent-status-${props.agent.agentId}`}
           />
         </View>

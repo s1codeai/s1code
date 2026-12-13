@@ -944,7 +944,7 @@ fn refresh_providers() {
     changed();
     background_update(async move {
         let results = join_all(ids.iter().map(|id| async move {
-            request::<AgentRefresh>(id, &Empty {})
+            request::<AgentRefresh>(id, &Default::default())
                 .await
                 .map_err(|error| {
                     eprintln!("agent update check failed for {id}: {}", error.code);

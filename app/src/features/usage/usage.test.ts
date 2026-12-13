@@ -28,16 +28,27 @@ test("speed uses the last measured turn and the weighted session average", () =>
   expect(speed.average).toBe(900 / 12);
 });
 
-test("an expired limit window reads as fresh", () => {
+test("an expired limit stays unknown until the next snapshot", () => {
   const rows = limitRows({ plan: "max", updatedAt: 0, windows: [
-    { kind: "fiveHour", usedPercent: 80, resetsAt: 50 },
-    { kind: "weekly", usedPercent: 93, resetsAt: 500 },
+    { kind: "fiveHour", scope: null, usedPercent: 80, resetsAt: 50 },
+    { kind: "weekly", scope: "Fable", usedPercent: 93, resetsAt: 500 },
   ] }, 100);
   expect(rows).toEqual([
-    { kind: "fiveHour", used: 0, resetsAt: null },
-    { kind: "weekly", used: 93, resetsAt: 500 },
+    { kind: "fiveHour", scope: null, used: null, resetsAt: null },
+    { kind: "weekly", scope: "Fable", used: 93, resetsAt: 500 },
   ]);
   expect(limitRows(null, 100)).toEqual([]);
+});
+
+test("each model group keeps its own session and weekly limits", () => {
+  const rows = limitRows({ updatedAt: 10, windows: [
+    { kind: "fiveHour", scope: "Gemini", usedPercent: 0 },
+    { kind: "fiveHour", scope: "Claude and GPT", usedPercent: 5 },
+    { kind: "weekly", scope: "Gemini", usedPercent: 20 },
+    { kind: "weekly", scope: "Claude and GPT", usedPercent: 30 },
+  ] }, 10);
+  expect(rows.map((row) => row.used)).toEqual([0, 20, 5, 30]);
+  expect(resetsIn(27 * 3_600_000, 0)).toBe("Resets in 1d 3h");
 });
 
 test("buckets sum per agent and per local day", () => {

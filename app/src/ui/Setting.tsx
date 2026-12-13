@@ -11,7 +11,7 @@ export function TitleSeparator() {
 export function SettingsHeader(props: { title?: string; description?: string; titleTrailing?: JSX.Element; trailing?: JSX.Element }) {
   return (
     <View class="flex-row flex-wrap items-start gap-x-3 gap-y-2">
-      <View class="min-w-[180px] flex-1">
+      <View class="flex-1" classList={{ "min-w-[180px]": !!(props.title || props.titleTrailing || props.description) }}>
         <If when={props.title || props.titleTrailing}>
           <View class="h-7 min-w-0 flex-row items-center gap-2">
             <If when={props.title}>

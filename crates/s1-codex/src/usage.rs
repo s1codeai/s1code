@@ -150,8 +150,9 @@ impl TurnUsage {
 fn limit_window(window: &Value, fallback: LimitWindowKind) -> Option<LimitWindow> {
     let used = window.get("usedPercent")?.as_f64()?;
     let kind = match window.get("windowDurationMins").and_then(Value::as_u64) {
-        Some(minutes) if minutes <= 24 * 60 => LimitWindowKind::FiveHour,
-        Some(_) => LimitWindowKind::Weekly,
+        Some(minutes) if minutes >= 30 * 24 * 60 => LimitWindowKind::Monthly,
+        Some(minutes) if minutes >= 7 * 24 * 60 => LimitWindowKind::Weekly,
+        Some(_) => LimitWindowKind::FiveHour,
         None => fallback,
     };
     let reset = window.get("resetsAt").and_then(Value::as_i64);
@@ -159,13 +160,32 @@ fn limit_window(window: &Value, fallback: LimitWindowKind) -> Option<LimitWindow
 }
 
 pub fn usage_limits(snapshot: &Value, now: Timestamp) -> Option<UsageLimits> {
-    let windows: Vec<LimitWindow> = [
-        ("primary", LimitWindowKind::FiveHour),
-        ("secondary", LimitWindowKind::Weekly),
-    ]
-    .into_iter()
-    .filter_map(|(field, fallback)| limit_window(snapshot.get(field)?, fallback))
-    .collect();
+    if snapshot["limitId"]
+        .as_str()
+        .is_some_and(|id| !id.is_empty() && id != "codex")
+    {
+        return None;
+    }
+    let primary = if matches!(snapshot["planType"].as_str(), Some("free" | "go")) {
+        LimitWindowKind::Monthly
+    } else {
+        LimitWindowKind::FiveHour
+    };
+    let mut windows: Vec<LimitWindow> =
+        [("primary", primary), ("secondary", LimitWindowKind::Weekly)]
+            .into_iter()
+            .filter_map(|(field, fallback)| limit_window(snapshot.get(field)?, fallback))
+            .collect();
+    let individual = &snapshot["individualLimit"];
+    if let Some(remaining) = individual["remainingPercent"].as_f64() {
+        let mut credit = LimitWindow::new(
+            LimitWindowKind::Monthly,
+            100.0 - remaining,
+            individual["resetsAt"].as_i64(),
+        );
+        credit.scope = Some("credits".into());
+        windows.push(credit);
+    }
     let plan = snapshot
         .get("planType")
         .and_then(Value::as_str)
@@ -180,6 +200,16 @@ pub fn usage_limits(snapshot: &Value, now: Timestamp) -> Option<UsageLimits> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn provider_account_ignores_model_ticks_and_keeps_the_monthly_allowance() {
+        let mut snapshot =
+            json!({"limitId":"codex_other","planType":"free","primary":{"usedPercent":22}});
+        assert!(usage_limits(&snapshot, 10).is_none());
+        snapshot["limitId"] = json!("codex");
+        let limits = usage_limits(&snapshot, 10).unwrap();
+        assert_eq!(limits.windows[0].kind.as_str(), "monthly");
+    }
 
     #[test]
     fn context_report_uses_the_last_request_and_the_window() {
@@ -272,11 +302,13 @@ mod tests {
             vec![
                 LimitWindow {
                     kind: LimitWindowKind::FiveHour,
+                    scope: None,
                     used_percent: 12,
                     resets_at: Some(1_796_490_000_000)
                 },
                 LimitWindow {
                     kind: LimitWindowKind::Weekly,
+                    scope: None,
                     used_percent: 41,
                     resets_at: None
                 },

@@ -5260,6 +5260,10 @@ usage.session.other:
   en: "%{count} sessions"
   zh-CN: "%{count} 个会话"
 
+usage.agentCosts:
+  en: "%{sessions} · %{share} of estimated cost"
+  zh-CN: "%{sessions} · 占估算费用的 %{share}"
+
 usage.agentDetails:
   en: "%{sessions} · %{share} of tokens"
   zh-CN: "%{sessions} · 占总 Token 的 %{share}"
@@ -5329,8 +5333,8 @@ usage.trend:
   zh-CN: "用量趋势"
 
 usage.metric:
-  en: "Chart metric"
-  zh-CN: "图表指标"
+  en: "Usage view"
+  zh-CN: "用量视图"
 
 usage.breakdownLabel:
   en: "Group by"
@@ -5493,8 +5497,8 @@ settings.provider.available:
   zh-CN: "可用"
 
 settings.provider.signInUnchecked:
-  en: "Installed · Sign-in not checked"
-  zh-CN: "已安装 · 未检查登录"
+  en: "Installed · Could not verify sign-in"
+  zh-CN: "已安装 · 无法确认登录状态"
 
 settings.provider.versionUnsupported:
   en: "Unsupported version · Update to the latest"
@@ -9123,3 +9127,79 @@ failure.stopUnsupported:
 failure.unsupported:
   en: "Not available here"
   zh-CN: "当前不支持此操作"
+
+settings.provider.apiBilling:
+  en: "API billing · %{provider}"
+  zh-CN: "API 计费 · %{provider}"
+
+settings.provider.subscription:
+  en: "%{plan} subscription"
+  zh-CN: "%{plan} 订阅"
+
+settings.provider.claudeAccount:
+  en: "Claude.ai account"
+  zh-CN: "Claude.ai 账号"
+
+settings.provider.unreported:
+  en: "Billing method unavailable"
+  zh-CN: "未提供计费方式"
+
+settings.provider.googlePlatform:
+  en: "Google Cloud Agent Platform"
+  zh-CN: "Google Cloud Agent Platform"
+
+usage.tab.limits:
+  en: "Limits"
+  zh-CN: "限额"
+
+usage.refresh:
+  en: "Refresh usage"
+  zh-CN: "刷新用量"
+
+usage.remaining:
+  en: "%{value}% left"
+  zh-CN: "剩余 %{value}%"
+
+usage.resetsDaysHours:
+  en: "Resets in %{d}d %{h}h"
+  zh-CN: "%{d} 天 %{h} 小时后重置"
+
+usage.window.monthly:
+  en: "Monthly"
+  zh-CN: "每月"
+
+usage.window.credit:
+  en: "Monthly credits"
+  zh-CN: "每月点数"
+
+usage.window.week:
+  en: "Weekly"
+  zh-CN: "每周"
+
+usage.window.spend:
+  en: "Monthly spend"
+  zh-CN: "每月消费"
+
+usage.limits.expired:
+  en: "Awaiting update"
+  zh-CN: "等待更新"
+
+usage.limits.empty:
+  en: "No active providers report plan limits."
+  zh-CN: "当前没有可显示套餐额度的提供方。"
+
+usage.limits.unsupported:
+  en: "This billing method has no subscription limits to display."
+  zh-CN: "此计费方式没有可显示的订阅额度。"
+
+usage.limits.unavailable:
+  en: "No limits reported. Refresh or check the provider’s sign-in status."
+  zh-CN: "未获取到限额。请刷新或检查提供方的登录状态。"
+
+usage.limits.cached:
+  en: "Last known limits"
+  zh-CN: "上次获取的额度"
+
+usage.limits.more:
+  en: "+%{count} more"
+  zh-CN: "另有 %{count} 项"

@@ -6,7 +6,7 @@ import type { TrendSeries, UsageHue } from "../../ui/UsageCharts";
 
 export type Speed = { last: number; average: number; tokens: number; seconds: number };
 
-export type LimitRow = { kind: LimitWindowKind; used: number; resetsAt: number | null };
+export type LimitRow = { kind: LimitWindowKind; scope: string | null; used: number | null; resetsAt: number | null };
 
 export type UsageTotals = {
   turns: number;
@@ -131,14 +131,24 @@ export function speedOf(turns: TurnView[]): Speed | null {
 }
 
 export function limitRows(limits: LimitsView | null | undefined, now: number): LimitRow[] {
-  return (limits?.windows ?? []).map((window) => {
+  const rows = (limits?.windows ?? []).map((window) => {
     const expired = window.resetsAt != null && window.resetsAt <= now;
-    return { kind: window.kind, used: expired ? 0 : window.usedPercent, resetsAt: expired ? null : window.resetsAt ?? null };
+    return { kind: window.kind, scope: window.scope ?? null, used: expired ? null : window.usedPercent, resetsAt: expired ? null : window.resetsAt ?? null };
   });
+  return [...groupBy(rows, (row) => row.scope).values()].flat();
 }
 
-export function windowLabel(kind: LimitWindowKind): string {
-  return kind === "fiveHour" ? t("usage.window.fiveHour") : t("usage.window.weekly");
+const windowLabels: Record<LimitWindowKind, () => string> = {
+  fiveHour: () => t("usage.window.fiveHour"),
+  weekly: () => t("usage.window.week"),
+  monthly: () => t("usage.window.monthly"),
+};
+
+export function windowLabel(row: LimitRow, compact = false): string {
+  if (compact && row.kind === "fiveHour") return t("usage.window.shortFiveHour");
+  if (compact && row.kind === "weekly") return t("usage.window.weekly");
+  if (row.kind === "monthly" && row.scope === "credits") return t("usage.window.credit");
+  return [row.scope, windowLabels[row.kind]()].filter(Boolean).join(" · ");
 }
 
 export function resetsIn(at: number, now: number): string {
@@ -149,7 +159,8 @@ export function resetsIn(at: number, now: number): string {
     const rest = minutes % 60;
     return rest === 0 ? t("usage.resetsHoursOnly", { h: hours }) : t("usage.resetsHours", { h: hours, m: rest });
   }
-  return tn("usage.resetsDays", Math.round(hours / 24));
+  const days = Math.floor(hours / 24);
+  return hours % 24 === 0 ? tn("usage.resetsDays", days) : t("usage.resetsDaysHours", { d: days, h: hours % 24 });
 }
 
 function totalsOf(buckets: UsageBucketView[]): UsageTotals {
@@ -182,8 +193,8 @@ function totalsOf(buckets: UsageBucketView[]): UsageTotals {
   return { turns, input, output, cacheRead, cacheWrite, savings, unratedCacheReads, timedTurns, cost: pricedTurns > 0 ? cost : null, pricedTurns, speed: ms >= MIN_STREAM_MS && streamed > 0 ? streamed / (ms / 1000) : null };
 }
 
-function groupBy<K>(buckets: UsageBucketView[], key: (bucket: UsageBucketView) => K): Map<K, UsageBucketView[]> {
-  const groups = new Map<K, UsageBucketView[]>();
+function groupBy<T, K>(buckets: T[], key: (bucket: T) => K): Map<K, T[]> {
+  const groups = new Map<K, T[]>();
   for (const bucket of buckets) {
     const id = key(bucket);
     const rows = groups.get(id);
@@ -325,15 +336,15 @@ export type UsageSeries = TrendSeries & { buckets: UsageBucketView[] };
 export type UsageBreakdown = "agent" | "model";
 export type UsageRow = { usage: AgentTotals; info: AgentView | undefined; hue: UsageHue; share: number };
 
-function usageHue(id: string, kind?: string): UsageHue {
+export function usageHue(id: string, kind?: string): UsageHue {
   const key = kind ?? id;
   return key === "claude" || key === "codex" || key === "agy" ? key : "other";
 }
 
-export function usageRows(totals: { total: UsageTotals; agents: AgentTotals[] }, catalog: AgentView[]): UsageRow[] {
+export function usageRows(totals: { total: UsageTotals; agents: AgentTotals[] }, catalog: AgentView[], amount: (usage: UsageTotals) => number): UsageRow[] {
   return totals.agents.filter((row) => row.turns > 0).map((usage) => {
     const info = catalog.find((agent) => agent.agentId === usage.agentId);
-    return { usage, info, hue: usageHue(usage.agentId, info?.kind), share: shareOf(totalTokens(usage), totalTokens(totals.total)) };
+    return { usage, info, hue: usageHue(usage.agentId, info?.kind), share: shareOf(amount(usage), amount(totals.total)) };
   });
 }
 

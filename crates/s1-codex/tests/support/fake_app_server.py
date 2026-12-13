@@ -267,7 +267,12 @@ def handle(message):
         reply({"data": [{"model": "o9-mini", "isDefault": False}, {"model": "gpt-6-luna", "isDefault": True}],
                "nextCursor": None})
     elif method == "config/read":
-        reply({"config": {}, "origins": {}})
+        config = json.loads(os.environ.get("FAKE_CONFIG", "{}"))
+        reply({"config": config, "origins": {}})
+    elif method == "account/rateLimits/read":
+        reply({"rateLimits": {"limitId": "other", "primary": {"usedPercent": 95}},
+               "rateLimitsByLimitId": {"codex": {"limitId": "codex", "planType": "pro",
+                                                  "primary": {"usedPercent": 17, "windowDurationMins": 300}}}})
     elif method == "thread/start":
         reply({"thread": thread_obj(next_id("thr")), "model": params.get("model")})
     elif method == "thread/resume":
