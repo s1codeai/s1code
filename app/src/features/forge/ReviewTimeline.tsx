@@ -15,8 +15,12 @@ import type { PullRequestReview } from "./PullRequestReview";
 import { ReviewSection } from "./ReviewSection";
 import { ReviewInput, ReviewReactions } from "./ReviewFields";
 
+function meaningful(item: ReviewCommentView) {
+  return Boolean(item.body.trim() || item.reactions.length || (item.reviewState && item.reviewState !== "COMMENTED"));
+}
+
 function ReviewComment(props: { item: ReviewCommentView; review: PullRequestReview }) {
-  return <View class="gap-1 rounded-lg border border-line-1 bg-raised p-2" testID="pr-review-comment">
+  return <View class="group relative gap-1 rounded-lg border border-line-1 bg-raised p-2" testID="pr-review-comment">
     <Txt size="small" tone="3">
       {[props.item.author ?? t("pr.unknownAuthor"), props.item.reviewState ? reviewStatus(props.item.reviewState) : null,
         ageOf(props.item.createdAt)].filter(Boolean).join(" · ")}
@@ -37,7 +41,7 @@ export function ReviewThread(props: { thread: ReviewThreadView; review: PullRequ
   });
   const resolve = task(() => props.review.write((target, head) => pullRequestSetThreadResolution(target, head,
     { threadId: props.thread.id, resolved: !props.thread.resolved })));
-  return <View class="gap-2 rounded-lg border border-line-1 bg-raised p-2" testID="pr-review-thread">
+  return <View class="group relative gap-2 rounded-lg border border-line-1 bg-raised p-2" testID="pr-review-thread">
     <If when={!props.thread.resolved || expanded()} else={
       <Button label={t("forge.resolvedAt", { path: location() })} icon="chevron-right" size="small" wrap
         onPress={() => expanded.set(true)} />
@@ -133,13 +137,13 @@ export function ReviewTimeline(props: {
   const filter = signal<"all" | "comments" | "unresolved">("all");
   const expanded = signal(true);
   const unresolved = () => props.review.activityValue()?.threads.filter((thread) => !thread.resolved).length ?? 0;
-  const commentCount = () => (props.review.activityValue()?.comments.length ?? 0) + (props.review.activityValue()?.threads.length ?? 0);
+  const commentCount = () => (props.review.activityValue()?.comments.filter(meaningful).length ?? 0) + (props.review.activityValue()?.threads.length ?? 0);
   const rows = computed(() => {
     const value = props.review.activityValue();
     const timeline = props.summary ? undefined : value;
     return [
       ...(timeline?.commits ?? []).map((item) => ({ kind: "commit" as const, time: item.committedAt, id: `s-${item.sha}`, item })),
-      ...(value?.comments ?? []).map((item) => ({ kind: "comment" as const, time: item.createdAt, id: `c-${item.id}`, item })),
+      ...(value?.comments ?? []).filter(meaningful).map((item) => ({ kind: "comment" as const, time: item.createdAt, id: `c-${item.id}`, item })),
       ...(value?.threads ?? []).map((item) => ({ kind: "thread" as const, time: item.comments[0]?.createdAt ?? "",
         id: `t-${item.id}`, item })),
       ...(timeline?.reviewRequests ?? []).map((item) => ({ kind: "request" as const, time: item.createdAt, id: `r-${item.id}`, item })),
@@ -148,7 +152,7 @@ export function ReviewTimeline(props: {
       (filter() === "comments" ? row.kind === "comment" : row.kind === "thread" && !row.item.resolved))
       .sort((a, b) => ((Date.parse(b.time) || 0) - (Date.parse(a.time) || 0)) * (order() === "newest" ? 1 : -1));
   });
-  const contents = () => <View class="gap-2">
+  const contents = () => <View class="group relative gap-2">
     <If when={props.summary && unresolved()}><Txt size="small" tone="warning">{t("forge.unresolvedCount", { count: unresolved() })}</Txt></If>
     <If when={props.summary ? props.review.activityValue() : null}>
       {(value) => <ReviewReactions values={value().reactions} allowed={props.review.writable()}

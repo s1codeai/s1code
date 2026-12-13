@@ -91,8 +91,10 @@ function IssueBody(props: { detail: IssueDetailView; writes: IssueWrites; loadOl
         </If>
       </ReviewEdit>
       <If when={remote()}>
-        {(timeline) => <ReviewReactions values={timeline().reactions} allowed={props.writes.allowed() && timeline().canComment}
-          save={(content, reacted) => props.writes.react({ content, reacted })} />}
+        {(timeline) => <View class="group relative min-h-6">
+          <ReviewReactions values={timeline().reactions} allowed={props.writes.allowed() && timeline().canComment}
+            save={(content, reacted) => props.writes.react({ content, reacted })} />
+        </View>}
       </If>
       <If when={props.detail.labels.length || remote()?.canLabel}>
         <ReviewPicker label={t("issue.labels")} values={props.detail.labels} colors={props.detail.labelColors} testID="issue-labels" icon="pin"
@@ -151,7 +153,7 @@ function IssueBody(props: { detail: IssueDetailView; writes: IssueWrites; loadOl
                     onPress={() => openWebLink(url())} />}</If>
                 </View>}</If>
               }>
-                {(value) => <View class="gap-1.5 border-b border-line-1 pb-2">
+                {(value) => <View class="group relative gap-1.5 border-b border-line-1 pb-2">
                   <Txt tone="2" size="small" weight="medium">{[value().author ?? t("pr.unknownAuthor"), ageOf(value().createdAt)].filter(Boolean).join(" · ")}</Txt>
                   <Markdown text={value().body} size="small" onLinkPress={openWebLink} />
                   <ReviewReactions values={value().reactions} allowed={props.writes.allowed() && remote()?.canComment === true}

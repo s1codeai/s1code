@@ -205,7 +205,8 @@ export function ReviewReactions(props: {
   const change = task(async (content: SetReactionView["content"]) => {
     if (props.allowed) await props.save(content, !props.values.find((reaction) => reaction.content === content)?.viewerHasReacted);
   });
-  return <View class="flex-row flex-wrap items-center gap-1">
+  return <View class="flex-row flex-wrap items-center gap-1"
+    classList={{ "absolute right-2 top-1.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100": !props.values.length }}>
     <Each of={props.values} key={(reaction) => reaction.content}>
       {(reaction) => <Button size="small" variant="outline" selected={reaction().viewerHasReacted} disabled={!props.allowed || change.busy()}
         label={`${reactions[reaction().content].icon} ${reaction().count}`}
