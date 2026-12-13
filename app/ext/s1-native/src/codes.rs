@@ -206,6 +206,7 @@ mirror!(
     }
 );
 
+mirror!(IssueLinkSource = issue::ThreadIssueLinkSource { Manual, Agent });
 mirror!(IssueStateCategory = issue::IssueStateCategory { Open, Closed });
 
 mirror!(

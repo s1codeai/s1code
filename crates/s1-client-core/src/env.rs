@@ -535,11 +535,14 @@ mod tests {
         );
         first.pull_requests[0].source = ThreadPullRequestLinkSource::StackDismissed;
         first.pull_requests[0].watch = None;
+        first.issues[1].source = s1_protocol::issue::ThreadIssueLinkSource::Agent;
         second.archived = true;
         store.reset_env(snapshot(12, &first, &second));
         store.apply_frame(&stale);
         assert!(find(&store, "org/repo", prs).is_empty());
-        let rows = crate::pull_requests::for_thread(store.env().thread(&first.thread_id).unwrap());
+        let restored = store.env().thread(&first.thread_id).unwrap();
+        assert_eq!(restored.issues, first.issues);
+        let rows = crate::pull_requests::for_thread(restored);
         assert_eq!(rows[0].link, two);
         assert!(rows[0].link.watch.is_some());
         second.archived = false;

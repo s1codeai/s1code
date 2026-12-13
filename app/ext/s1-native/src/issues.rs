@@ -11,7 +11,7 @@ use s1_protocol::ops::{
 use s1_protocol::source_control::SourceControlProviderKind;
 
 use crate::bridge::{Bridge, view_from};
-use crate::codes::{FailureCode, IssueStateCategory};
+use crate::codes::{FailureCode, IssueLinkSource, IssueStateCategory};
 use crate::rpc;
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -40,12 +40,13 @@ view_from!(ThreadIssueKey => IssueKeyView { host, scope, key });
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ThreadIssueView {
     pub key: IssueKeyView,
+    pub source: IssueLinkSource,
     pub url: String,
     pub display_key: String,
     pub title: String,
 }
 
-view_from!(ThreadIssueLink => ThreadIssueView { key, url, display_key, title });
+view_from!(ThreadIssueLink => ThreadIssueView { key, source, url, display_key, title });
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct IssueStateView {

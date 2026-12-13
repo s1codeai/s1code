@@ -248,9 +248,16 @@ fn checkout_and_issue_use_client_wire_shapes() {
     .unwrap();
     assert!(result.is_on_pull_request_head);
 
-    round_trip::<ThreadIssueLink>(json!({
+    let mut link = json!({
         "tracker": "github", "host": "github.com", "scope": "acme/core", "key": "5",
         "project_id": "prj_a", "url": "https://github.com/acme/core/issues/5",
-        "source": "manual", "linked_at": "2026-12-07T01:00:00Z", "display_key": "#5", "title": "Parser bug"
-    }));
+        "linked_at": "2026-12-07T01:00:00Z", "display_key": "#5", "title": "Parser bug"
+    });
+    let legacy: ThreadIssueLink = serde_json::from_value(link.clone()).unwrap();
+    link["source"] = json!("manual");
+    assert_eq!(legacy, round_trip::<ThreadIssueLink>(link.clone()));
+    link["source"] = json!("agent");
+    round_trip::<ThreadIssueLink>(link.clone());
+    link["source"] = json!("created");
+    assert!(serde_json::from_value::<ThreadIssueLink>(link).is_err());
 }
