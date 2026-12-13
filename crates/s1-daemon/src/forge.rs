@@ -177,6 +177,14 @@ impl Error {
         }
     }
 
+    pub(crate) fn retry_at(self) -> Option<Timestamp> {
+        if let Self::RateLimited { retry_at } = self {
+            Some(retry_at)
+        } else {
+            None
+        }
+    }
+
     pub(crate) fn rpc(self, operation: &'static str) -> s1_protocol::RpcError {
         use s1_protocol::ErrorCode;
         let code = match self {
@@ -189,9 +197,14 @@ impl Error {
             | Self::RateLimited { .. }
             | Self::Unreachable => ErrorCode::Internal,
         };
-        s1_protocol::RpcError::new(code)
+        let error = s1_protocol::RpcError::new(code)
             .with("reason", self.reason().as_str())
-            .with("operation", operation)
+            .with("operation", operation);
+        if let Some(retry_at) = self.retry_at() {
+            error.with("retry_at", retry_at)
+        } else {
+            error
+        }
     }
 }
 

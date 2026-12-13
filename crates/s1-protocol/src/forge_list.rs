@@ -81,10 +81,14 @@ pub struct ForgeListRepository {
 pub struct ForgeListFailure {
     pub repository: ForgeListRepository,
     pub reason: SourceControlFailureReason,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retry_at: Option<crate::model::Timestamp>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ListedPullRequest {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cross_repository: bool,
     pub identity: PullRequestIdentity,
     pub snapshot: ThreadPullRequestSnapshot,
     #[serde(default)]
@@ -153,6 +157,7 @@ mod tests {
     fn viewer_logins_round_trip_and_older_pages_still_decode() {
         let mut old = json!({"project_count": 0, "repositories": [], "entries": [], "failures": [], "next_cursors": {}});
         serde_json::from_value::<ForgeListPage>(old.clone()).unwrap();
+        old["failures"] = json!([{"repository":{"project_id":"p","project_name":"repo","host":"github.com","name":"a/b"},"reason":"rate-limited","retry_at":1900000000000_i64}]);
         old["viewers"] = json!({"github.com":"me"});
         let page: ForgeListPage = serde_json::from_value(old.clone()).unwrap();
         assert_eq!(serde_json::to_value(page).unwrap(), old);

@@ -149,6 +149,7 @@ pub struct PullRequestView {
     pub state: Option<PullRequestState>,
     pub is_draft: bool,
     pub watching: bool,
+    pub watched_head_sha: Option<String>,
     pub focus: Option<crate::codes::PullRequestFocus>,
     pub synced_at: Option<String>,
     pub checks_state: Option<PullRequestChecksState>,
@@ -171,6 +172,11 @@ impl From<ThreadPullRequestLink> for PullRequestView {
                 .as_ref()
                 .is_some_and(|snapshot| snapshot.is_draft),
             watching: link.watch.is_some(),
+            watched_head_sha: link
+                .watch
+                .as_ref()
+                .or(link.ended_watch.as_ref())
+                .and_then(|watch| watch.head_sha.clone()),
             focus: link
                 .snapshot
                 .as_ref()

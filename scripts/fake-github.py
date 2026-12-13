@@ -236,6 +236,11 @@ class Repository:
                 "headRefOid": pull["headRefOid"],
                 "viewerMergeBodyText": self.values.get("merge_message", pull["body"]),
             }}}
+        if operation == "PullRequestNeighbors":
+            related = self.values.get("related_pulls", [])
+            return {"repository": {"current": pull,
+                "parents": connection([p for p in related if p["headRefName"] == variables["base"]]),
+                "children": connection([p for p in related if p["baseRefName"] == variables["head"]])}}
         if operation == "PullRequestBranchAccess":
             stacks = self.stacks_for(variables["number"])
             access = {"headRepository": {"nameWithOwner": REPO, "viewerPermission": "WRITE"},

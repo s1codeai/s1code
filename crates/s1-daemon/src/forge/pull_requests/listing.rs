@@ -12,7 +12,7 @@ use crate::forge::issues::Connection;
 use crate::forge::listing::search_query;
 
 const ROW_FIELDS: &str = "
-  number title url headRefOid state isDraft baseRefName headRefName createdAt updatedAt closedAt mergedAt
+  number title url headRefOid state isDraft isCrossRepository baseRefName headRefName createdAt updatedAt closedAt mergedAt
   author { login }
   additions deletions mergeable reviewDecision
   labels(first: 20) { nodes { name } }
@@ -126,6 +126,7 @@ impl SearchPull {
     ) -> ForgeListItem {
         let identity = repo.identity(self.node.number);
         let head_sha = self.node.head_ref_oid.clone();
+        let cross_repository = self.node.is_cross_repository == Some(true);
         let mut snapshot = self.node.detail(repo, observed_at, Vec::new()).snapshot;
         snapshot.checks_state = self.list_commits.nodes().last().and_then(|commit| {
             commit
@@ -149,6 +150,7 @@ impl SearchPull {
             identity,
             snapshot,
             head_sha,
+            cross_repository,
             stack_number: self.stack.map(|s| s.number),
             requested_viewer,
             created_at: self.created_at,
@@ -254,6 +256,7 @@ impl Forge {
                             ForgeListFailure {
                                 repository: repository.clone(),
                                 reason: error.reason(),
+                                retry_at: error.retry_at(),
                             }
                         }));
                         for role in roles {

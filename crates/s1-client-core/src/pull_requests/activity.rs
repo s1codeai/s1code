@@ -1,10 +1,12 @@
 use s1_protocol::pull_request::PullRequestCheckStatus as Status;
 use s1_protocol::review::ReviewCheckRun;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub struct CheckEvent {
     pub id: String,
     pub name: String,
+    pub head_sha: Option<String>,
+    pub suite_id: String,
     pub status: Status,
     pub at: String,
     pub url: Option<String>,
@@ -15,10 +17,18 @@ pub fn check_events(mut runs: Vec<ReviewCheckRun>) -> Vec<CheckEvent> {
     runs.sort_by(|a, b| a.completed_at.cmp(&b.completed_at));
     let mut previous = HashMap::new();
     let mut events = Vec::new();
-    for run in &runs {
+    let mut seen = HashSet::new();
+    let unique: Vec<_> = runs
+        .iter()
+        .rev()
+        .filter(|run| seen.insert((&run.head_sha, &run.id)))
+        .collect();
+    for run in unique.into_iter().rev() {
         let event = |at: &str, status, recovered| CheckEvent {
             id: run.id.clone(),
             name: run.name.clone(),
+            head_sha: run.head_sha.clone(),
+            suite_id: run.suite_id.clone(),
             status,
             at: at.to_owned(),
             url: run.url.clone(),
@@ -33,7 +43,11 @@ pub fn check_events(mut runs: Vec<ReviewCheckRun>) -> Vec<CheckEvent> {
             && run.status != Status::Pending
         {
             let last = previous.insert(
-                (run.suite_id.as_str(), run.name.as_str()),
+                (
+                    run.head_sha.as_deref(),
+                    run.suite_id.as_str(),
+                    run.name.as_str(),
+                ),
                 (run.status, end.as_str()),
             );
             let recovered = run.status == Status::Success
@@ -51,6 +65,24 @@ pub fn check_events(mut runs: Vec<ReviewCheckRun>) -> Vec<CheckEvent> {
 mod tests {
     use s1_protocol::pull_request::PullRequestCheckStatus as Status;
     use serde_json::json;
+
+    #[test]
+    fn a_new_head_is_not_a_rerun_and_repeated_run_ids_are_folded() {
+        let runs = serde_json::from_value(json!([
+            {"id":"a","suite_id":"one","head_sha":"old","name":"lint","status":"failure","completed_at":"1"},
+            {"id":"b","suite_id":"one","head_sha":"new","name":"lint","status":"success","started_at":"2","completed_at":"3"},
+            {"id":"b","suite_id":"one","head_sha":"new","name":"lint","status":"success","started_at":"2","completed_at":"3"}
+        ])).unwrap();
+        let events = super::check_events(runs);
+        assert!(events.iter().all(|event| !event.recovered));
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| event.id == "b" && event.status == Status::Success)
+                .count(),
+            1
+        );
+    }
 
     #[test]
     fn check_events_keep_timestamps_and_only_recognize_reruns_in_the_same_suite() {

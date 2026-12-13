@@ -106,6 +106,8 @@ view_from!(r::ReviewCommit => ReviewCommitView { sha, title, author, committed_a
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ReviewCheckEventView {
+    pub head_sha: Option<String>,
+    pub suite_id: String,
     pub id: String,
     pub name: String,
     pub status: PullRequestCheckStatus,
@@ -114,7 +116,7 @@ pub struct ReviewCheckEventView {
     pub recovered: bool,
 }
 
-view_from!(CheckEvent => ReviewCheckEventView { id, name, status, at, url, recovered });
+view_from!(CheckEvent => ReviewCheckEventView { id, name, head_sha, suite_id, status, at, url, recovered });
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ReviewRequestEventView {
@@ -575,6 +577,22 @@ macro_rules! review_load {
     };
 }
 
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct CheckLogView {
+    pub name: String,
+    pub url: Option<String>,
+    pub log: Option<String>,
+}
+
+view_from!(s1_protocol::pull_request::tools::CheckLog => CheckLogView { name, url, log });
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct CheckLogsView {
+    pub checks: Vec<CheckLogView>,
+}
+
+view_from!(r::CheckLogs => CheckLogsView { checks });
+review_load!(CheckLogsLoad, CheckLogs, CheckLogsView);
 review_load!(FilesViewedLoad, FilesViewed, FilesViewedView);
 review_load!(ForgeCandidatesLoad, ForgeCandidates, ForgeCandidatesView);
 review_load!(

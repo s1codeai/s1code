@@ -128,6 +128,7 @@ fn source_control_access(op: &str) -> Option<Access> {
         | ForgePullRequestLabelCandidates::NAME
         | ForgePullRequestFilesViewed::NAME
         | ForgePullRequestReviewGuide::NAME
+        | ForgePullRequestCheckLogs::NAME
         | ForgePullRequestActivity::NAME
         | ForgePullRequestDiff::NAME
         | ForgePullRequestLinkedThreads::NAME

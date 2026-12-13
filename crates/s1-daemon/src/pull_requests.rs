@@ -491,17 +491,7 @@ impl Engine {
 }
 
 fn pull_request_error(error: Error) -> RpcError {
-    let code = match error {
-        Error::Invalid | Error::IssueStatusesUnavailable => ErrorCode::InvalidParams,
-        Error::NotFound => ErrorCode::NotFound,
-        Error::CliMissing
-        | Error::CliUnauthenticated
-        | Error::Authentication
-        | Error::Forbidden
-        | Error::RateLimited { .. }
-        | Error::Unreachable => ErrorCode::Internal,
-    };
-    RpcError::new(code).with("reason", error.reason().as_str())
+    error.rpc("pull_request")
 }
 
 fn dismiss(summary: &mut s1_protocol::model::ThreadSummary, mut link: ThreadPullRequestLink) {

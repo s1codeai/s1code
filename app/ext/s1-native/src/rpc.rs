@@ -17,6 +17,10 @@ impl Failure {
         self.params.get(key).and_then(Value::as_str)
     }
 
+    pub fn retry_at(&self) -> Option<f64> {
+        self.params.get("retry_at")?.as_f64()
+    }
+
     pub fn number(&self, key: &str) -> Option<u32> {
         u32::try_from(self.params.get(key)?.as_u64()?).ok()
     }

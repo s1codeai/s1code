@@ -597,6 +597,7 @@ async fn activity_keeps_check_attempts_and_only_returns_history_on_the_first_pag
     let runs = &activity["check_runs"];
     assert_eq!(runs[0]["status"], "failure");
     assert_eq!(runs[1]["status"], "success");
+    assert_eq!(runs[1]["head_sha"], activity["commits"][0]["sha"]);
     assert_eq!(runs[1]["suite_id"], "CS_1");
     assert_eq!(runs[1]["completed_at"], "2026-12-07T01:04:00Z");
     assert_eq!(runs[2]["status"], "pending");
@@ -613,4 +614,63 @@ async fn activity_keeps_check_attempts_and_only_returns_history_on_the_first_pag
         .unwrap();
     assert!(next.get("check_runs").is_none());
     assert!(next.get("review_requests").is_none());
+}
+
+#[test]
+fn rate_limited_reads_preserve_the_reset_time() {
+    let error = Error::RateLimited {
+        retry_at: 1_900_000_000_000,
+    }
+    .rpc("get");
+    assert_eq!(error.params["retry_at"], 1_900_000_000_000_i64);
+}
+
+#[tokio::test]
+async fn check_logs_require_a_matching_repository_and_reviewed_head() {
+    let fixture = ReviewFixture::new().await;
+    let mut params = fixture.write(json!({}));
+    let logs = fixture
+        .call("pullRequest.checkLogs", params.clone())
+        .await
+        .unwrap();
+    assert!(logs["checks"].is_array());
+    params["expected_head_sha"] = json!("b".repeat(40));
+    let stale = fixture
+        .call("pullRequest.checkLogs", params.clone())
+        .await
+        .unwrap_err();
+    assert_eq!(stale.params["reason"], "head_changed");
+    params["target"]["repository"] = json!("different/project");
+    assert!(fixture.call("pullRequest.checkLogs", params).await.is_err());
+}
+
+#[tokio::test]
+async fn global_stack_finds_branch_neighbors_without_a_linked_thread() {
+    let fixture = ReviewFixture::new().await;
+    let mut state: Value = serde_json::from_slice(&fs::read(&fixture.state).unwrap()).unwrap();
+    state["values"]["pull"]["base"]["ref"] = json!("lab/clean");
+    state["values"]["related_pulls"] = json!([
+        {"number":7,"title":"Parent","url":"https://github.com/s1-test/demo/pull/7",
+         "state":"OPEN","isDraft":false,"baseRefName":"main","headRefName":"lab/clean"},
+        {"number":10,"title":"Child","url":"https://github.com/s1-test/demo/pull/10",
+         "state":"OPEN","isDraft":false,"baseRefName":"fix/parser","headRefName":"lab/child"}
+    ]);
+    fs::write(&fixture.state, serde_json::to_vec(&state).unwrap()).unwrap();
+    let mut target = fixture.target(1);
+    target["head_branch"] = json!("fix/parser");
+    target["base_branch"] = json!("lab/clean");
+    let result = crate::rpc::dispatch::handle(
+        &fixture.engine,
+        &Request {
+            id: "neighbors".into(),
+            op: "pull_request.panel_stack".into(),
+            params: target,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(result["kind"], "derived");
+    assert_eq!(result["base"], "main");
+    assert_eq!(result["layers"][0]["number"], 7);
+    assert_eq!(result["layers"][2]["number"], 10);
 }

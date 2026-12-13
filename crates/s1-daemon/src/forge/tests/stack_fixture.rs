@@ -107,6 +107,13 @@ async fn seeded_stack(
     let project = store
         .create_project(checkout.root.to_str().unwrap(), "Stack", None, 1)
         .unwrap();
+    let global = crate::rpc::dispatch::handle(&engine, &Request {
+        id: "global-stack".into(), op: "pull_request.panel_stack".into(),
+        params: json!({"project_id":project.project_id,"host":"github.com","repository":"s1-test/demo",
+            "number":1,"base_branch":"fix/parser-base","head_branch":"fix/parser"}),
+    }).await.unwrap();
+    assert_eq!(global["layers"][0]["number"], 2);
+    assert_eq!(global["layers"][1]["number"], 1);
     let thread = store
         .create_thread(new_thread(&project, "Stack"), 2)
         .unwrap();
