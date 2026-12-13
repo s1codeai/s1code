@@ -64,6 +64,23 @@ for (const [kind, command, field] of [
   });
 }
 
+test("the commit card grows downward and omits a subject-only message", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "web", storage: { locale: "en" } });
+  await app.waitFor("id:toggle-workbench", { timeout: 10000 });
+  await app.press("id:toggle-workbench");
+  await app.waitFor("id:launch-history");
+  await app.press("id:launch-history");
+  const row = "id:history-scroll >> label:Commit details for Initialize fake sandbox";
+  await app.waitFor(row, { timeout: 10000 });
+  await app.hover(row);
+  await app.waitFor("id:history-copy-sha");
+  const copy = app.layout("id:history-copy-sha")!;
+  await app.press("id:history-reveal-message");
+  await app.waitFor("id:history-message");
+  expect(app.layout("id:history-copy-sha")?.y).toBe(copy.y);
+  expect(app.shows("id:history-message >> text:Initialize fake sandbox")).toBe(false);
+});
+
 test("the narrow layout moves the sidebar into a drawer", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 420, height: 820, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });

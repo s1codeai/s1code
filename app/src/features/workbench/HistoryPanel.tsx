@@ -128,6 +128,11 @@ function Badges(props: { item: GitHistoryCommitView; inline?: boolean }) {
 function CommitCard(props: { item: GitHistoryCommitView; subject: string; close: () => void; first: (button: ViewRef) => void }) {
   const expanded = signal(false);
   const info = () => props.item.commit;
+  const body = () => {
+    const message = props.item.message.trimStart();
+    const separator = /\r?\n(?:[ \t]*\r?\n)+/.exec(message);
+    return separator ? message.slice(separator.index + separator[0].length).trimEnd() : "";
+  };
   return (
     <View class="gap-2 p-1.5" style={{ width: hoverWidth() }}>
       <View class="flex-row items-center gap-1">
@@ -145,7 +150,7 @@ function CommitCard(props: { item: GitHistoryCommitView; subject: string; close:
       </View>
       <If when={expanded()}>
         <View class="gap-2 border-t border-line-1 px-1.5 pb-1.5 pt-2" testID="history-message">
-          <Txt>{props.item.message.trimEnd() || props.subject}</Txt>
+          <If when={body()}>{(text) => <Txt>{text()}</Txt>}</If>
           <Txt size="small" tone="3">
             {t("history.authorDate", {
               author: info().author,
@@ -172,6 +177,7 @@ function CommitRow(props: { item: GitHistoryCommitView; step: number; columns: n
         cardID="history-commit-card"
         delay={320}
         placement="left"
+        align="start"
         hover={!props.expanded}
         triggerClass="min-w-0 rounded-sm ring-inset"
         onPointerPress={props.toggle}

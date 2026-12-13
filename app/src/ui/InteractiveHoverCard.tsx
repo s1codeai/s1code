@@ -11,6 +11,7 @@ export function InteractiveHoverCard(props: {
   trigger: JSX.Element;
   triggerClass?: string;
   placement?: "top" | "left";
+  align?: "start" | "end";
   offset?: number;
   hover?: boolean;
   onPointerPress?: () => void;
@@ -51,7 +52,7 @@ export function InteractiveHoverCard(props: {
         openDelay={props.hover === false ? Infinity : props.delay ?? 0}
         closeDelay={160}
         placement={props.placement ?? "top"}
-        align="end"
+        align={props.align ?? "end"}
         offset={props.offset ?? 5}
         margin={hoverMargin()}
         popupClass={`rounded-xl ${floating} shadow-lg`}
