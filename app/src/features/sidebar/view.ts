@@ -9,7 +9,6 @@ import { draftOf } from "../../shared/drafts";
 
 export type Grouping = "workspace" | "none";
 export type Ordering = "updated" | "created";
-export type ShowCount = "five" | "ten" | "all";
 export type RowState = "attention" | "error" | "unread" | "working" | "waiting" | "draft" | "done";
 
 export const rowStates: RowState[] = ["attention", "error", "unread", "working", "waiting", "draft", "done"];
@@ -17,7 +16,6 @@ export const rowStates: RowState[] = ["attention", "error", "unread", "working",
 type SidebarView = {
   grouping: Grouping;
   ordering: Ordering;
-  show: ShowCount;
   hidden: RowState[];
   archived: boolean;
 };
@@ -29,7 +27,7 @@ const seenKey = "sidebar.seen";
 export const SIDEBAR_MIN_WIDTH = 240;
 export const SIDEBAR_MAX_WIDTH = 480;
 
-const defaultView: SidebarView = { grouping: "workspace", ordering: "updated", show: "five", hidden: [], archived: false };
+const defaultView: SidebarView = { grouping: "workspace", ordering: "updated", hidden: [], archived: false };
 
 const clampWidth = (width: number) => Math.round(clamp(width, SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH));
 
@@ -44,7 +42,6 @@ function viewFrom(data: unknown): SidebarView {
   return {
     grouping: saved.grouping === "none" ? "none" : "workspace",
     ordering: saved.ordering === "created" ? "created" : "updated",
-    show: saved.show === "ten" || saved.show === "all" ? saved.show : "five",
     hidden: hidden.filter((entry): entry is RowState => rowStates.some((state) => state === entry)),
     archived: saved.archived === true,
   };
@@ -100,9 +97,20 @@ export function toggleHidden(state: RowState) {
   setSidebarView({ hidden: hidden.includes(state) ? hidden.filter((entry) => entry !== state) : [...hidden, state] });
 }
 
-const limits: Record<ShowCount, number> = { five: 5, ten: 10, all: Number.POSITIVE_INFINITY };
+export const PROJECT_PREVIEW_COUNT = 7;
 
-export const visibleLimit = () => limits[viewState().show];
+export type ThreadPreview = { shown: ThreadView[]; hidden: number; canShowLess: boolean };
+
+export function previewThreads(roots: ThreadView[], showAll: boolean, isCurrent: (thread: ThreadView) => boolean): ThreadPreview {
+  const tail = roots.slice(PROJECT_PREVIEW_COUNT);
+  const hidden = tail.filter((thread) => !isCurrent(thread));
+  const listsAll = showAll || hidden.length === 0;
+  return {
+    shown: listsAll ? roots : [...roots.slice(0, PROJECT_PREVIEW_COUNT), ...tail.filter(isCurrent)],
+    hidden: listsAll ? 0 : hidden.length,
+    canShowLess: showAll && hidden.length > 0,
+  };
+}
 
 function parseSeen(raw: string | null): Seen {
   const fresh = { since: Date.now(), threads: {} };

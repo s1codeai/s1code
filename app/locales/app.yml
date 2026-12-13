@@ -72,6 +72,10 @@ sidebar.less:
   en: "Show less"
   zh-CN: "收起"
 
+sidebar.showMore:
+  en: "Show %{count} more"
+  zh-CN: "展示更多 (%{count})"
+
 search.placeholder:
   en: "Search chats, workspaces and actions…"
   zh-CN: "搜索对话、工作区和操作…"
@@ -2279,18 +2283,6 @@ sidebar.ordering.updated:
 sidebar.ordering.created:
   en: "Created"
   zh-CN: "创建时间"
-
-sidebar.show:
-  en: "Show"
-  zh-CN: "显示"
-
-sidebar.show.five:
-  en: "5 per workspace"
-  zh-CN: "每个工作区 5 条"
-
-sidebar.show.ten:
-  en: "10 per workspace"
-  zh-CN: "每个工作区 10 条"
 
 sidebar.show.all:
   en: "All"
