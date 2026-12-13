@@ -222,6 +222,7 @@ mod tests {
     #[test]
     fn request_shape_matches_architecture() {
         let params = MessageSendParams {
+            follow_up: None,
             title_seed: None,
             thread_id: ThreadId::from_raw("thr_1"),
             client_msg_id: "cm_1".into(),
@@ -236,6 +237,18 @@ mod tests {
         assert_eq!(value["op"], "message.send");
         assert_eq!(value["params"]["thread_id"], "thr_1");
         assert_eq!(req.params::<MessageSend>().unwrap(), params);
+        assert!(req.params.get("follow_up").is_none());
+        let mut req = req;
+        req.params["follow_up"] = json!("steer");
+        assert_eq!(
+            req.params::<MessageSend>().unwrap().follow_up,
+            Some(crate::settings::FollowUp::Steer)
+        );
+        req.params["follow_up"] = json!("unknown");
+        assert_eq!(
+            req.params::<MessageSend>().unwrap_err().code,
+            ErrorCode::InvalidParams
+        );
     }
 
     #[test]

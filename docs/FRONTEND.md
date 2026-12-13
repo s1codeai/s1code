@@ -205,7 +205,7 @@ Git 工作区的新对话页显示运行位置和基准 ref。未发送的草稿
 | 状态 | 左栏行首 | 对话里 | 输入框 |
 | :--- | :--- | :--- | :--- |
 | `idle`、已读的 `completed` | 灰点 | — | `Send a follow-up` |
-| `running` | 留空，行尾时间换成呼吸的蓝色 `Working` | 顶部 `Working · 12s` 计时，当前活动行首三点依次亮起 | 运行中占位文字随「Messages while working」设置变为排队或插话，发送键变停止键 |
+| `running` | 留空，行尾时间换成呼吸的蓝色 `Working` | 顶部 `Working · 12s` 计时，当前活动行首三点依次亮起 | 空草稿显示停止键。输入文字或添加附件后，列表加号表示排队，尾部带短弧的上箭头表示插话。待发消息和数量显示在输入框上方，送达后移入对话 |
 | `waiting_approval` | 琥珀色圆点 | 一行 `Waiting for your approval to run …`，动词为琥珀色 | 上方出现审批块 |
 | 未读的 `completed` | 蓝色圆点 | — | — |
 | `failed` / `interrupted` | 红色圆点 | 委派行尾注 `not finished` 或 `stopped` | — |

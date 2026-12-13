@@ -67,6 +67,15 @@ const HOMES: &[Home] = &[
         fix: "show the shared UsageRing from ui/ContextBar",
     },
     Home {
+        name: "shortcut-modifier",
+        pattern: r"\b(?:const ShortcutModifier|function trackShortcutModifier)\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/keys.ts"],
+        fix: "use ShortcutModifier and trackShortcutModifier from app/src/ui/keys.ts",
+    },
+    Home {
         name: "keyboard-list-navigation",
         pattern: r"\bfunction (?:revealAndFocus|moveInList)\b",
         scan: APP,

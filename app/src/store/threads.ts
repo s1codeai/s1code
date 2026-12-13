@@ -3,7 +3,7 @@ import { Picker } from "nsh";
 import { currentEnvId, currentThreadId, openThread, preferredProject, setNewThreadTarget, setPreferredProject, startNewThread } from "./selection";
 import { modelFamilyName, modelOf } from "./models";
 import { agentOf, LOCAL, NO_WORKSPACE, settings } from "./session";
-import type { ActionResult, AgentView, AnswerView, ApprovalView, Decision, ModelSelectionView, PermissionMode, ProjectView, PullRequestCheckoutMode, PullRequestMergeMethod, PullRequestPanelTab, PullRequestView, StackPinView, ThreadIssueView, ThreadRef, ThreadView, WorkspaceRequest } from "./types";
+import type { ActionResult, AgentView, AnswerView, ApprovalView, Decision, MessageOptions, ModelSelectionView, PermissionMode, ProjectView, PullRequestCheckoutMode, PullRequestMergeMethod, PullRequestPanelTab, PullRequestView, StackPinView, ThreadIssueView, ThreadRef, ThreadView, WorkspaceRequest } from "./types";
 
 export const composerDrafts = {
   key: (envId: string, threadId: string) => Client.draftKey(envId, threadId),
@@ -98,11 +98,10 @@ export function sendMessage(
   envId: string,
   threadId: string,
   text: string,
-  freshContext = false,
-  context = composerDrafts.context(composerDrafts.key(envId, threadId), text),
-  withAttachments = false,
+  options: Partial<Omit<MessageOptions, "titleSeed">> = {},
 ): Promise<ActionResult> {
-  return Client.sendMessage(envId, threadId, text, freshContext, context, withAttachments, titleFrom(text, envId));
+  const { draftContext = composerDrafts.context(composerDrafts.key(envId, threadId), text), withAttachments = false, freshContext = false, followUp } = options;
+  return Client.sendMessage(envId, threadId, text, { freshContext, draftContext, withAttachments, titleSeed: titleFrom(text, envId), followUp });
 }
 
 export function switchAgent(thread: ThreadView, agent: AgentView, mode: PermissionMode, choice: ModelSelectionView) {
@@ -115,7 +114,7 @@ export async function implementPlan(thread: ThreadView, text: string): Promise<A
     const result = await Client.setInteractionMode(thread.envId, thread.threadId, "default");
     if (!result.ok) return result;
   }
-  return Client.sendMessage(thread.envId, thread.threadId, text, false);
+  return Client.sendMessage(thread.envId, thread.threadId, text, { freshContext: false, withAttachments: false });
 }
 
 export async function archiveThread(thread: ThreadView): Promise<ActionResult> {

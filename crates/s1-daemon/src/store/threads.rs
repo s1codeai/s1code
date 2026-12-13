@@ -59,13 +59,14 @@ impl Store {
         insert_thread(&tx, &thread, branch_name, strategy)?;
         if let Some(text) = initial.filter(|text| !text.trim().is_empty()) {
             let key = s1_protocol::ids::ClientMsgId::initial(&thread.thread_id);
-            if let Enqueued::New(entry) =
-                Self::enqueue_in(&tx, &thread.thread_id, &key, NewMessage::text(text), at)?
+            let message = NewMessage {
+                show_pending: true,
+                ..NewMessage::text(text)
+            };
+            if let Enqueued::New(_, Some(seq)) =
+                Self::enqueue_in(&tx, &thread.thread_id, &key, message, at)?
             {
-                let event = ThreadEvent::UserMsg {
-                    item: entry.pending_item(),
-                };
-                thread.last_seq = append_in(&tx, &thread.thread_id, &event, None, at)?;
+                thread.last_seq = seq;
             }
         }
         tx.commit()?;

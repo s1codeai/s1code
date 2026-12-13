@@ -1,6 +1,6 @@
 import { UpdateDialogHost } from "../updates/dialog";
 import { UpdateResults, visibleUpdateRun } from "../updates/SidebarUpdate";
-import { keymap, signal, View, type Point } from "nsh";
+import { keymap, lifecycle, signal, View, type MouseEvent, type Point } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { trackSettling } from "./settling";
@@ -62,6 +62,8 @@ import { trackDiffDefaults } from "../workbench/diff";
 import { trackProactivePanels } from "../workbench/proactivePanels";
 import { WaitingBanner } from "../workbench/WaitingBanner";
 import { BackgroundWorkLine } from "../thread/BackgroundWork";
+import { mainFeed, sideFeed } from "../../store/feed";
+import { ShortcutModifier, trackShortcutModifier } from "../../ui/keys";
 import { ownInput } from "../../lib/input";
 import { HoverPointer } from "../../ui/InteractiveHoverCard";
 
@@ -223,19 +225,31 @@ function WideContent(props: { width: number }) {
 function Workspace() {
   const picker = createPickerPanel();
   const pointer = signal<((point: Point) => void) | null>(null);
+  const modifier = signal(false);
   watch(currentThreadId, () => picker.set(null));
   watch(forgePage, () => picker.set(null));
   return <MainPickerPanel.Provider value={picker}>
-    <HoverPointer.Provider value={pointer}><WorkspaceLayout /></HoverPointer.Provider>
+    <HoverPointer.Provider value={pointer}>
+      <ShortcutModifier.Provider value={modifier}><WorkspaceLayout /></ShortcutModifier.Provider>
+    </HoverPointer.Provider>
   </MainPickerPanel.Provider>;
 }
 
 function WorkspaceLayout() {
   const pointer = HoverPointer();
-  const move = ({ pagePosition }: { pagePosition: Point }) => pointer?.()?.(pagePosition);
+  const modifier = ShortcutModifier();
+  const tracking = () => pointer?.() || mainFeed.thread()?.busy || sideFeed.thread()?.busy;
+  const reset = () => modifier.set(false);
+  watch(lifecycle, reset);
+  const move = (event: MouseEvent) => {
+    trackShortcutModifier(modifier, event);
+    pointer?.()?.(event.pagePosition);
+  };
   return (
     <View testID="shell" class="flex-1 flex-row bg-background" {...ownInput}
-      onMouseMove={pointer?.() ? move : undefined} onMouseLeave={pointer?.() ? move : undefined}>
+      onMouseMove={tracking() ? move : undefined}
+      onMouseLeave={(event) => { reset(); pointer?.()?.(event.pagePosition); }}
+      onFocusOut={reset}>
       <If when={!isNarrow()} else={<WorkspaceContent />}>
         <LeadingSplit
           testID="sidebar-split"

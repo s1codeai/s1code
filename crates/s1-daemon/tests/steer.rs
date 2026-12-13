@@ -13,7 +13,7 @@ use s1_protocol::model::AgentKind;
 use s1_protocol::ops::{
     MessageSend, MessageSendParams, ProjectCreate, ProjectCreateParams, RunCancel, SettingsUpdate,
     ThreadCreate, ThreadCreateParams, ThreadRef, ThreadSubscribe, ThreadSubscribeParams,
-    ThreadUpdate, ThreadUpdateParams,
+    ThreadSubscription, ThreadUpdate, ThreadUpdateParams,
 };
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::rpc::EventFrame;
@@ -169,8 +169,13 @@ async fn harness(steer: bool) -> Harness {
 
 impl Harness {
     async fn send(&self, text: &str) {
+        self.send_with(text, None).await;
+    }
+
+    async fn send_with(&self, text: &str, follow_up: Option<FollowUp>) {
         self.client
             .request::<MessageSend>(&MessageSendParams {
+                follow_up,
                 title_seed: None,
                 thread_id: self.thread.clone(),
                 client_msg_id: ClientMsgId::new(),
@@ -230,7 +235,7 @@ impl Harness {
         match self
             .event(move |e| {
                 matches!(e, ThreadEvent::UserMsg { item }
-                    if matches!(&item.body, ItemBody::UserMsg { text, .. } if *text == wanted))
+                    if item.status == s1_protocol::item::ItemStatus::Completed && matches!(&item.body, ItemBody::UserMsg { text, .. } if *text == wanted))
             })
             .await
         {
@@ -265,6 +270,23 @@ async fn message_typed_after_stop_waits_for_the_next_turn() {
     h.send("second").await;
     h.fence(PermissionMode::AutoAcceptEdits).await;
     assert_eq!(driver.until_set_mode().await, Vec::new());
+    let snapshot = h
+        .client
+        .request::<ThreadSubscribe>(&ThreadSubscribeParams {
+            thread_id: h.thread.clone(),
+            after_seq: None,
+        })
+        .await
+        .unwrap();
+    let ThreadSubscription::Snapshot { items, .. } = snapshot else {
+        panic!("expected a full snapshot")
+    };
+    assert!(
+        items
+            .iter()
+            .any(|item| item.status == s1_protocol::item::ItemStatus::Pending
+                && matches!(&item.body, ItemBody::UserMsg { text, .. } if text == "second"))
+    );
     driver.end_turn(StopReason::Cancelled);
     assert_eq!(driver.next().await, prompt("second"));
     let second = h.user_msg_turn("second").await;
@@ -315,4 +337,22 @@ async fn unsupported_steering_preserves_follow_up_as_a_separate_turn() {
     driver.end_turn(StopReason::EndTurn);
     assert_eq!(driver.next().await, prompt("second"));
     assert_ne!(h.user_msg_turn("second").await, first);
+}
+
+#[tokio::test]
+async fn a_single_steer_passes_a_queued_message_without_changing_its_destination() {
+    let mut h = harness(true).await;
+    h.send("first").await;
+    let mut driver = h.driver().await;
+    assert_eq!(driver.next().await, prompt("first"));
+    let first = h.turn_started().await;
+    h.send_with("later", Some(FollowUp::Queue)).await;
+    h.fence(PermissionMode::AutoAcceptEdits).await;
+    assert!(driver.until_set_mode().await.is_empty());
+    h.send_with("now", Some(FollowUp::Steer)).await;
+    assert_eq!(driver.next().await, prompt("now"));
+    assert_eq!(h.user_msg_turn("now").await, first);
+    driver.end_turn(StopReason::EndTurn);
+    assert_eq!(driver.next().await, prompt("later"));
+    assert_ne!(h.user_msg_turn("later").await, first);
 }

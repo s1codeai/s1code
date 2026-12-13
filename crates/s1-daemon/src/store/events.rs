@@ -173,12 +173,10 @@ impl Store {
              ORDER BY first_seq DESC LIMIT ?2",
             params![thread.as_str(), limit + 1],
         )?;
-        if let Some(pending) = queue::pending_initial(&conn, thread)? {
-            items.insert(0, pending);
-        }
         let has_more = items.len() > limit as usize;
         items.truncate(limit as usize);
         items.reverse();
+        items.extend(queue::pending_messages(&conn, thread)?);
         Ok((last_seq, items, has_more))
     }
 
@@ -198,8 +196,9 @@ impl Store {
             .optional()?;
         let anchor = match anchor {
             Some(seq) => seq,
-            None if queue::pending_initial(&conn, thread)?
-                .is_some_and(|item| &item.item_id == before_item) =>
+            None if queue::pending_messages(&conn, thread)?
+                .iter()
+                .any(|item| &item.item_id == before_item) =>
             {
                 i64::MAX
             }

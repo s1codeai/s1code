@@ -4,7 +4,7 @@ use s1_protocol::checkpoint::{Checkpoint, CheckpointFile, CheckpointStatus};
 use s1_protocol::event::{
     DeltaChannel, PermissionOutcome, StopReason, ThreadEvent, TurnTrigger, Usage,
 };
-use s1_protocol::ids::{ItemId, ThreadId, TurnId};
+use s1_protocol::ids::{ClientMsgId, ItemId, ThreadId, TurnId};
 use s1_protocol::item::{Item, ItemBody, ItemStatus};
 use s1_protocol::model::{PendingPermission, ThreadStatus, Timestamp};
 use s1_protocol::ops::{ThreadSubscription, TurnSummary};
@@ -46,6 +46,7 @@ impl From<TurnSummary> for TurnState {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ThreadChange {
     pub list_changed: bool,
+    pub queue_changed: bool,
     pub items: Vec<ItemId>,
     pub turns_changed: bool,
     pub permissions_changed: bool,
@@ -55,6 +56,7 @@ pub struct ThreadChange {
 impl ThreadChange {
     pub fn is_empty(&self) -> bool {
         !self.list_changed
+            && !self.queue_changed
             && self.items.is_empty()
             && !self.turns_changed
             && !self.permissions_changed
@@ -63,6 +65,7 @@ impl ThreadChange {
 
     pub fn merge(&mut self, other: ThreadChange) {
         self.list_changed |= other.list_changed;
+        self.queue_changed |= other.queue_changed;
         self.turns_changed |= other.turns_changed;
         self.permissions_changed |= other.permissions_changed;
         self.git_progress_changed |= other.git_progress_changed;
@@ -74,6 +77,7 @@ impl ThreadChange {
     pub fn all(items: Vec<ItemId>) -> Self {
         Self {
             list_changed: true,
+            queue_changed: true,
             items,
             turns_changed: true,
             permissions_changed: false,
@@ -96,6 +100,7 @@ pub struct ThreadState {
     pub last_seq: u64,
     pub has_more_before: bool,
     order: Vec<ItemId>,
+    queued: Vec<Item>,
     items: HashMap<ItemId, Item>,
     turns: Vec<TurnState>,
     permissions: Vec<PendingPermission>,
@@ -108,6 +113,17 @@ impl ThreadState {
             thread_id: Some(thread_id),
             ..Self::default()
         }
+    }
+
+    pub fn queued_messages(&self) -> &[Item] {
+        &self.queued
+    }
+
+    fn is_queued(&self, item: &Item) -> bool {
+        item.status == ItemStatus::Pending
+            && matches!(&item.body,
+            ItemBody::UserMsg { client_msg_id: Some(id), .. }
+                if self.thread_id.as_ref().is_none_or(|thread| *id != ClientMsgId::initial(thread)))
     }
 
     pub fn item_ids(&self) -> &[ItemId] {
@@ -169,6 +185,9 @@ impl ThreadState {
                 has_more,
                 git_action_progress,
             } => {
+                let (queued, items): (Vec<_>, Vec<_>) =
+                    items.into_iter().partition(|item| self.is_queued(item));
+                self.queued = queued;
                 self.order = items.iter().map(|i| i.item_id.clone()).collect();
                 self.items = items.into_iter().map(|i| (i.item_id.clone(), i)).collect();
                 self.turns = turns.into_iter().map(TurnState::from).collect();
@@ -321,12 +340,14 @@ impl ThreadState {
     }
 
     fn remove_queued_message(&mut self, item_id: &ItemId) -> ThreadChange {
+        let queue_changed = self.dequeue(item_id);
         let removed = self.items.remove(item_id).is_some();
         if removed {
             self.order.retain(|id| id != item_id);
         }
         ThreadChange {
             list_changed: removed,
+            queue_changed,
             ..ThreadChange::default()
         }
     }
@@ -361,13 +382,35 @@ impl ThreadState {
         }
     }
 
+    fn dequeue(&mut self, id: &ItemId) -> bool {
+        let len = self.queued.len();
+        self.queued.retain(|item| &item.item_id != id);
+        len != self.queued.len()
+    }
+
     fn upsert(&mut self, item: Item) -> ThreadChange {
+        if self.is_queued(&item) {
+            if let Some(current) = self.queued.iter_mut().find(|i| i.item_id == item.item_id) {
+                *current = item;
+            } else {
+                self.queued.push(item);
+            }
+            return ThreadChange {
+                queue_changed: true,
+                ..ThreadChange::default()
+            };
+        }
+        let queue_changed =
+            matches!(item.body, ItemBody::UserMsg { .. }) && self.dequeue(&item.item_id);
         let id = item.item_id.clone();
         let added = self.items.insert(id.clone(), item).is_none();
         if added {
             self.order.push(id.clone());
         }
-        ThreadChange::item(&id, added)
+        ThreadChange {
+            queue_changed,
+            ..ThreadChange::item(&id, added)
+        }
     }
 
     fn append_delta(

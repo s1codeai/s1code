@@ -54,7 +54,7 @@ use crate::view::env::{
     SettingsView,
 };
 use crate::view::item::{AnswerView, AttachmentView, ItemUpdate, ItemView};
-use crate::view::thread::{ApprovalView, ThreadOptions, ThreadView, TurnView};
+use crate::view::thread::{ApprovalView, MessageOptions, ThreadOptions, ThreadView, TurnView};
 use crate::workbench::{
     self, ContextReportView, EditorsView, GitActionInfoView, GitActionProgressView, GitActionView,
     GitAutoPullView, GitCommitsView, GitDiffOptions, GitDiffView, GitRefsView,
@@ -911,6 +911,18 @@ impl Client {
         topics::listen(|s| &mut s.item, (env_id, item_id), listener)
     }
 
+    pub fn queued_messages(env_id: String, thread_id: String) -> Vec<ItemView> {
+        topics::queued_messages(&env_id, &thread_id)
+    }
+
+    pub fn on_queued_messages(
+        env_id: String,
+        thread_id: String,
+        #[args(messages)] listener: Callback<Vec<ItemView>>,
+    ) -> Stop {
+        topics::listen(|s| &mut s.queued, (env_id, thread_id), listener)
+    }
+
     pub fn turns(env_id: String, thread_id: String) -> Vec<TurnView> {
         topics::turn_list(&env_id, &thread_id)
     }
@@ -1121,21 +1133,9 @@ impl Client {
         env_id: String,
         thread_id: String,
         text: String,
-        fresh_context: bool,
-        draft_context: Option<String>,
-        with_attachments: Option<bool>,
-        title_seed: Option<String>,
+        options: MessageOptions,
     ) -> ActionResult {
-        let sent = actions::send_message(
-            &env_id,
-            thread_id,
-            text,
-            fresh_context,
-            draft_context,
-            with_attachments == Some(true),
-            title_seed,
-        )
-        .await;
+        let sent = actions::send_message(&env_id, thread_id, text, options).await;
         actions::created(sent)
     }
 
@@ -1973,10 +1973,13 @@ mod tests {
                 env.into(),
                 id(),
                 text.into(),
-                false,
-                context,
-                None,
-                None,
+                MessageOptions {
+                    fresh_context: false,
+                    draft_context: context,
+                    with_attachments: false,
+                    title_seed: None,
+                    follow_up: None,
+                },
             ))
             .code
         };

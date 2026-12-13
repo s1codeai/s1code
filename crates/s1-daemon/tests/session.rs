@@ -271,6 +271,7 @@ impl Client {
     async fn send(&self, thread: &ThreadId, text: &str) -> s1_protocol::ops::MessageAccepted {
         self.handle
             .request::<MessageSend>(&MessageSendParams {
+                follow_up: None,
                 title_seed: None,
                 thread_id: thread.clone(),
                 client_msg_id: ClientMsgId::new(),
@@ -323,6 +324,7 @@ async fn session_reconnects_and_catches_up_after_a_daemon_crash() {
         .until("thread listed", |c| c.store.env().thread(&id).is_some())
         .await;
     let initial = MessageSendParams {
+        follow_up: None,
         title_seed: Some(thread.title.clone()),
         thread_id: id.clone(),
         client_msg_id: ClientMsgId::initial(&id),
@@ -415,6 +417,16 @@ async fn session_reconnects_and_catches_up_after_a_daemon_crash() {
         .await;
     let queued = client.send(&id, "then add a test").await;
     assert!(queued.queued);
+    client
+        .until("queued follow-up before restart", |c| {
+            c.store.thread(&id).is_some_and(|t| {
+                t.queued_messages()
+                    .iter()
+                    .any(|item| item.item_id == queued.item_id)
+                    && t.item(&queued.item_id).is_none()
+            })
+        })
+        .await;
 
     drop(daemon);
     client
@@ -454,9 +466,9 @@ async fn session_reconnects_and_catches_up_after_a_daemon_crash() {
         .await;
     client
         .until("queued message delivered", |c| {
-            c.store
-                .thread(&id)
-                .is_some_and(|t| t.item(&queued.item_id).is_some())
+            c.store.thread(&id).is_some_and(|t| {
+                t.item(&queued.item_id).is_some() && t.queued_messages().is_empty()
+            })
         })
         .await;
     let history = client.store.thread(&id).unwrap();

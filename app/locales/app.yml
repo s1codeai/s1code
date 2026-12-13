@@ -774,6 +774,26 @@ composer.steer:
   en: "Steer without interrupting"
   zh-CN: "追加指令，不打断当前运行"
 
+composer.queueMessage:
+  en: "Queue message"
+  zh-CN: "排队发送"
+
+composer.steerMessage:
+  en: "Steer message"
+  zh-CN: "插话"
+
+composer.alternateQueue:
+  en: "%{key}-click to queue instead"
+  zh-CN: "按住 %{key} 点击可改为排队"
+
+composer.alternateSteer:
+  en: "%{key}-click to steer instead"
+  zh-CN: "按住 %{key} 点击可改为插话"
+
+composer.queued:
+  en: "%{count} queued"
+  zh-CN: "已排队 %{count} 条"
+
 composer.send:
   en: "Send"
   zh-CN: "发送"

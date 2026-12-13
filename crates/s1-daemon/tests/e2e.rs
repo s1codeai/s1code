@@ -152,6 +152,7 @@ async fn approval_flow_runs_end_to_end() {
     let sent = h
         .client
         .request::<MessageSend>(&MessageSendParams {
+            follow_up: None,
             title_seed: None,
             thread_id: thread.thread_id.clone(),
             client_msg_id: ClientMsgId::from_raw("cm_1"),
@@ -320,6 +321,7 @@ async fn approval_flow_runs_end_to_end() {
     let dup = h
         .client
         .request::<MessageSend>(&MessageSendParams {
+            follow_up: None,
             title_seed: None,
             thread_id: thread.thread_id.clone(),
             client_msg_id: ClientMsgId::from_raw("cm_1"),
@@ -454,6 +456,7 @@ async fn an_uploaded_image_is_claimed_by_the_message_that_sends_it() {
     );
     h.client
         .request::<MessageSend>(&MessageSendParams {
+            follow_up: None,
             title_seed: None,
             thread_id: thread.thread_id.clone(),
             client_msg_id: ClientMsgId::from_raw("cm_image"),

@@ -154,6 +154,7 @@ async fn start_thread(
         .map_err(rpc)?;
     client
         .request::<MessageSend>(&MessageSendParams {
+            follow_up: None,
             title_seed: Some(thread.title.clone()),
             thread_id: thread.thread_id.clone(),
             client_msg_id: ClientMsgId::new(),

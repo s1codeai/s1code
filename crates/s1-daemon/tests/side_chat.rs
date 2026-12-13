@@ -169,6 +169,7 @@ impl Harness {
     async fn send(&self, thread_id: &ThreadId, text: &str) {
         self.client
             .request::<MessageSend>(&MessageSendParams {
+                follow_up: None,
                 title_seed: Some(text.into()),
                 thread_id: thread_id.clone(),
                 client_msg_id: ClientMsgId::new(),
@@ -424,6 +425,7 @@ async fn side_chat_delivers_selection_to_fake_provider_and_replays_original_cont
     ]);
     h.client
         .request::<MessageSend>(&MessageSendParams {
+            follow_up: None,
             title_seed: None,
             thread_id: side.thread_id.clone(),
             client_msg_id: ClientMsgId::new(),

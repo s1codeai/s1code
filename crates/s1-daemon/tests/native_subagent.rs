@@ -365,6 +365,7 @@ impl Harness {
     async fn send(&self, thread: &ThreadId, text: &str) {
         self.client
             .request::<MessageSend>(&MessageSendParams {
+                follow_up: None,
                 title_seed: None,
                 thread_id: thread.clone(),
                 client_msg_id: ClientMsgId::new(),

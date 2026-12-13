@@ -7,6 +7,7 @@ use s1_protocol::ops::{
     QuestionAnswerParams, WorkspaceImageContent,
 };
 use s1_protocol::permission::Decision;
+use s1_protocol::settings::FollowUp;
 use s1_protocol::{ErrorCode, RpcError};
 
 use super::Engine;
@@ -24,7 +25,7 @@ impl Engine {
         mutation: crate::store::QueueMutation<'_>,
     ) -> crate::store::StoreResult<usize> {
         let (count, update) = self.store().mutate_queue(thread, mutation)?;
-        if let Some((seq, event)) = update {
+        for (seq, event) in update {
             self.hub().publish_thread(thread, seq, &event);
         }
         Ok(count)
@@ -87,7 +88,7 @@ impl Engine {
         &self,
         thread_id: &ThreadId,
         client_msg_id: &ClientMsgId,
-        message: NewMessage,
+        mut message: NewMessage,
         guard: Option<tokio::sync::OwnedMutexGuard<()>>,
     ) -> Result<(MessageAccepted, Option<Box<crate::store::QueuedMessage>>), RpcError> {
         let thread = self.store().thread(thread_id)?;
@@ -98,18 +99,25 @@ impl Engine {
             || thread.worktree_setup.is_some()
             || thread.status.is_busy()
             || self.store().queue_len(thread_id)? > 0;
+        message.show_pending &= busy;
         let accepted = match self
             .store()
             .enqueue(thread_id, client_msg_id, message, now_ms())?
         {
-            Enqueued::New(entry) => (
-                MessageAccepted {
-                    item_id: entry.item_id.clone(),
-                    queued: busy,
-                    duplicate: false,
-                },
-                Some(entry),
-            ),
+            Enqueued::New(entry, seq) => {
+                if let Some(seq) = seq {
+                    self.hub()
+                        .publish_thread(thread_id, seq, &entry.pending_event());
+                }
+                (
+                    MessageAccepted {
+                        item_id: entry.item_id.clone(),
+                        queued: busy,
+                        duplicate: false,
+                    },
+                    Some(entry),
+                )
+            }
             Enqueued::Duplicate(item_id) => (
                 MessageAccepted {
                     item_id,
@@ -164,8 +172,28 @@ impl Engine {
             return Err(RpcError::new(ErrorCode::ContextTransferPending)
                 .with("thread_id", params.thread_id.to_string()));
         }
+        let thread = self.store().thread(&params.thread_id)?;
+        let mode = params
+            .follow_up
+            .unwrap_or_else(|| self.settings().project_follow_up(&thread.project_id));
+        let target = if !params.fresh_context
+            && mode == FollowUp::Steer
+            && self
+                .launcher()
+                .capabilities(&thread.agent_id)
+                .is_some_and(|caps| caps.steer)
+        {
+            self.store()
+                .open_turn(&params.thread_id)?
+                .filter(|turn| !turn.stop_requested)
+                .map(|turn| turn.id)
+        } else {
+            None
+        };
         let attachments = self.claim_attachments(&params.thread_id, &params.attachments)?;
         let message = NewMessage {
+            own_turn: true,
+            show_pending: target.is_none(),
             fresh_context: params.fresh_context,
             context: params.context,
             attachments: attachments.clone(),
@@ -175,6 +203,9 @@ impl Engine {
             .enqueue_for_delivery(&params.thread_id, &params.client_msg_id, message)
             .await;
         let (accepted, entry) = accepted.inspect_err(|_| self.forget_claimed(&attachments))?;
+        if let (Some(entry), Some(target)) = (&entry, target) {
+            self.steer_queued(&params.thread_id, &entry.turn_id, &target);
+        }
         if let (Some(entry), Some(seed)) = (entry, params.title_seed) {
             self.start_initial_title(
                 &params.thread_id,

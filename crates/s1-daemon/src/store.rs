@@ -850,7 +850,7 @@ mod tests {
         let (store, thread) = setup();
         let id = &thread.thread_id;
         let cm = ClientMsgId::from_raw("cm_1");
-        let Enqueued::New(entry) = store.enqueue_message(id, &cm, "hi", 5).unwrap() else {
+        let Enqueued::New(entry, _) = store.enqueue_message(id, &cm, "hi", 5).unwrap() else {
             panic!("expected new");
         };
         assert_eq!(

@@ -253,10 +253,12 @@ fn reorder_queued(
             "Queued messages cannot be reordered ahead of automatic completion delivery.",
         ));
     }
-    cx.store().move_queued(
+    cx.engine.mutate_queue(
         &queued.thread.thread_id,
-        &entry.queue_id,
-        before_entry.map(|candidate| candidate.queue_id.as_str()),
+        crate::store::QueueMutation::Move(
+            &entry.queue_id,
+            before_entry.map(|candidate| candidate.queue_id.as_str()),
+        ),
     )?;
     written(cx, &queued.thread.thread_id)
 }
@@ -295,7 +297,8 @@ fn promote_queued(
             "The current turn is not running yet. Try again once it is.",
         ));
     }
-    cx.engine.steer_queued(&thread.thread_id, &entry.turn_id);
+    cx.engine
+        .steer_queued(&thread.thread_id, &entry.turn_id, &target_run);
     written(cx, &thread.thread_id)
 }
 

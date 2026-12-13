@@ -1,5 +1,10 @@
 use super::*;
 
+pub(crate) struct OpenTurn {
+    pub id: TurnId,
+    pub stop_requested: bool,
+}
+
 impl Store {
     pub fn reconcile(&self, at: Timestamp) -> StoreResult<RecoveryReport> {
         self.release_background_on_restart(at)?;
@@ -14,7 +19,7 @@ impl Store {
         };
         for thread in &threads {
             self.set_status(thread, ThreadStatus::Interrupted, at)?;
-            let open_turn = self.open_turn(thread)?;
+            let open_turn = self.open_turn(thread)?.map(|turn| turn.id);
             let turn = open_turn.clone().unwrap_or_default();
             for mut item in self.unfinished_items(thread, &turn)? {
                 item.status = ItemStatus::Cancelled;
@@ -87,15 +92,15 @@ impl Store {
         )
     }
 
-    pub(crate) fn open_turn(&self, thread: &ThreadId) -> StoreResult<Option<TurnId>> {
+    pub(crate) fn open_turn(&self, thread: &ThreadId) -> StoreResult<Option<OpenTurn>> {
         Ok(self
             .conn
             .locked()
             .query_row(
-                "SELECT turn_id FROM turns WHERE thread_id = ?1 AND ended_at IS NULL
+                "SELECT turn_id, stop_requested FROM turns WHERE thread_id = ?1 AND ended_at IS NULL
                  ORDER BY started_at DESC LIMIT 1",
                 [thread.as_str()],
-                |r| r.id(0),
+                |r| Ok(OpenTurn { id: r.id(0)?, stop_requested: r.get(1)? }),
             )
             .optional()?)
     }
