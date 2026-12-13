@@ -533,8 +533,13 @@ impl Git {
                 (range, None, false)
             }
         };
+        let mode = if params.stat_only {
+            Patches::Skip
+        } else {
+            Patches::Include
+        };
         let mut untracked = if include_untracked {
-            self.untracked(Patches::Include).await?
+            self.untracked(mode).await?
         } else {
             Vec::new()
         };
@@ -553,7 +558,7 @@ impl Git {
             .tracked(
                 &range,
                 params.ignore_whitespace,
-                Patches::Include,
+                mode,
                 params.path.as_deref(),
                 index.as_ref(),
             )

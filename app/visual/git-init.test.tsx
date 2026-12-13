@@ -1,7 +1,8 @@
 import { expect, open, test } from "nsh/test";
+import { showGitActions } from "./GitTestKit";
 
 for (const locale of ["en", "zh-CN"]) {
-  test(`initializes Git from details, the command palette, and new chat in ${locale}`, async () => {
+  test(`initializes Git from the changes panel, the command palette, and new chat in ${locale}`, async () => {
     const zh = locale === "zh-CN";
     const label = zh ? "初始化 Git" : "Initialize Git";
     const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1280, height: 820, storage: { locale, "details-card": "1" } });
@@ -16,22 +17,24 @@ for (const locale of ["en", "zh-CN"]) {
 
     await app.waitFor(`id:sidebar >> text:Plain details ${locale}`, { timeout: 20000 });
     await app.press(`id:sidebar >> text:Plain details ${locale}`);
-    await app.waitFor("id:git-action-initialize");
-    expect(app.shows(`id:git-action-initialize >> text:${label}`)).toBe(true);
+    await showGitActions(app);
+    await app.waitFor("id:changes-git-action-initialize");
+    expect(app.shows(`id:changes-git-action-initialize >> text:${label}`)).toBe(true);
     await shot("details-before");
-    await app.press("id:git-action-initialize");
-    await app.waitUntil(() => app.enabled("id:git-action-menu"));
-    await app.waitFor("id:git-action-initialize", { state: "gone" });
+    await app.press("id:changes-git-action-initialize");
+    await app.waitUntil(() => app.enabled("id:changes-git-action-menu"));
+    await app.waitFor("id:changes-git-action-initialize", { state: "gone" });
     await shot("details-after");
 
     await app.press(`id:sidebar >> text:Plain search ${locale}`);
-    await app.waitFor("id:git-action-initialize");
+    await showGitActions(app);
+    await app.waitFor("id:changes-git-action-initialize");
     await search(label);
     await app.waitFor(`id:search-dialog >> text:${label}`);
     await shot("search-before");
     await app.press(`id:search-dialog >> text:${label}`);
     await app.waitFor("id:search-dialog", { state: "gone" });
-    await app.waitUntil(() => app.enabled("id:git-action-menu"));
+    await app.waitUntil(() => app.enabled("id:changes-git-action-menu"));
     await search(label);
     await app.waitFor(`id:search-dialog >> text:${zh ? "没有结果" : "No results"}`);
     await shot("search-after");

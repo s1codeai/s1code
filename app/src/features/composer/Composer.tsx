@@ -2,7 +2,7 @@ import { ComposerUpdateStatus } from "../updates/SettingsUpdates";
 import { Button } from "../../ui/Button";
 import { restoreWorktree } from "../../store/worktrees";
 import { threadModel } from "../../store/models";
-import type { ActionResult, ModelSelectionView, WorktreeRecovery } from "../../store/types";
+import type { ActionResult, ModelSelectionView } from "../../store/types";
 import { Notice, NoticeSlot } from "../../ui/Notice";
 import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
@@ -15,8 +15,10 @@ import { resolveApproval, setThreadPlan, switchAgent } from "../../store/threads
 import { pendingQuestion } from "./questions";
 import { QuestionDock } from "./QuestionDock";
 import { report, reportAsync } from "../../shared/feedback";
+import { hideWorkbench } from "../../shared/panes";
 import { draftAttachments, draftOf, draftsChanged, setDraft, threadDraftKey } from "../../shared/drafts";
 import { mainScope, scopedTestId, ThreadScopeContext } from "../thread/scope";
+import { worktreeMessages } from "../thread/WorktreeSetup";
 import { launcherBlocked, newSideChat, sideQuestion } from "../workbench/actions";
 import { ApprovalDock } from "./ApprovalDock";
 import { ContextRing } from "./ContextRing";
@@ -36,17 +38,19 @@ function pendingQuestionOf(scope: ReturnType<typeof ThreadScopeContext>) {
 }
 
 function freshAvailable(scope: ReturnType<typeof ThreadScopeContext>): boolean {
-  return scope.itemIds().length > 0 && approvalsFor(scope.threadId()).length === 0 && pendingQuestionOf(scope) === undefined;
+  return scope.itemIds().length > 0 && approvalsFor(scope.threadId(), scope.envId()).length === 0 && pendingQuestionOf(scope) === undefined;
 }
 
 function Dock() {
   const scope = ThreadScopeContext();
-  const approvals = computed(() => approvalsFor(scope.threadId()).slice(0, 1));
+  const approvals = computed(() => approvalsFor(scope.threadId(), scope.envId()).slice(0, 1));
+  const mainApproval = () => scope.role === "main" ? approvals()[0] : undefined;
+  const sideApproval = () => scope.role === "side" ? approvals()[0] : undefined;
   const questions = computed(() => {
     const question = approvals().length === 0 && pendingQuestionOf(scope);
     return question ? [question] : [];
   });
-  const currentId = computed(() => approvals()[0]?.requestId ?? questions()[0]?.requestId);
+  const currentId = computed(() => mainApproval()?.requestId ?? questions()[0]?.requestId);
   const readyId = signal<string>();
   const activation = pending();
   watch(currentId, (id) => {
@@ -58,13 +62,21 @@ function Dock() {
     activation.after(REQUEST_SWAP_DELAY_MS, () => readyId.set(id));
   });
   const decision = task((run: () => Promise<ActionResult>) => reportAsync(run()));
-  const locked = (id: string) => currentId() !== id || readyId() !== id || decision.busy();
+  const locked = (id: string) => {
+    const current = scope.thread();
+    if (!current || current.archived || !isOnline(current.envId)) return true;
+    if (questions()[0] && current.pendingRequestId !== id) return true;
+    return currentId() !== id || readyId() !== id || decision.busy();
+  };
   const submit = (id: string, run: () => Promise<ActionResult>) => {
     if (!locked(id)) void decision(run);
   };
   return (
     <>
-      <NoticeSlot when={approvals()[0]} identity={scope.threadId()} swap={approvals()[0]?.requestId}>
+      <NoticeSlot when={sideApproval()} identity={scope.threadId()}>
+        {() => <Notice glyph="warning" title={t("crew.showApprovals")} onPress={hideWorkbench} testID="side-review-in-main" />}
+      </NoticeSlot>
+      <NoticeSlot when={mainApproval()} identity={scope.threadId()} swap={mainApproval()?.requestId}>
         {(approval) => (
           <Each of={[approval()]} key={(entry) => entry.requestId}>
             {(entry) => <ApprovalDock
@@ -135,14 +147,6 @@ function ThreadPicker(props: { panel: PickerPanel; lift: () => number }) {
     />
   );
 }
-
-const worktreeMessages: Record<WorktreeRecovery, () => string> = {
-  missing: () => t("thread.worktreeUnavailable"),
-  restoring: () => t("thread.worktreeRestoring"),
-  restorable: () => t("thread.worktreeRestorable"),
-  branchInUse: () => t("thread.worktreeBranchInUse"),
-  failed: () => t("thread.worktreeRestoreFailed"),
-};
 
 export function Composer() {
   const scope = ThreadScopeContext();
@@ -251,6 +255,7 @@ export function Composer() {
             },
           } : undefined}
           sideCommand={scope === mainScope && launcherBlocked("side") === null}
+          delegate={scope === mainScope && !scope.thread()?.parentThreadId && !scope.thread()?.archived && !setup() && !recovery() && reachable()}
           onClear={freshAvailable(scope) ? () => {
             const threadId = scope.threadId();
             if (threadId) armFresh(threadId);
@@ -272,8 +277,8 @@ export function Composer() {
           picker={(panel, lift) => <ThreadPicker panel={panel} lift={lift} />}
           accessory={(lift) => <ContextRing lift={lift} />}
           statusLeading={
-            <If when={scope.thread()?.branchPickerAvailable ? scope.thread() : null}>
-              {(thread) => <BranchStatus thread={thread()} testID={id("composer-branch-picker")} />}
+            <If when={scope.thread()}>
+              {(thread) => <BranchStatus thread={thread()} main={scope === mainScope} testID={id("composer-branch-picker")} />}
             </If>
           }
           controlsBelow

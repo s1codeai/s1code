@@ -25,6 +25,7 @@ use crate::git::Git;
 use crate::sync::LockExt;
 
 mod stack;
+pub(crate) use stack::StackMergeSource;
 pub(crate) use stack::derived::derived_stack;
 pub(crate) mod watch;
 mod watch_state;
@@ -102,6 +103,18 @@ impl Engine {
         &self,
         request: PullRequestPanelActionRequest,
     ) -> Result<PullRequestPanelActionResult, RpcError> {
+        let version = request
+            .expected_version
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| RpcError::new(ErrorCode::InvalidParams))?;
+        let _write = self
+            .reserve_request(&format!(
+                "pull_request/{}/{}/{}",
+                request.target.key.host.to_ascii_lowercase(),
+                request.target.key.repository.to_ascii_lowercase(),
+                request.target.key.number
+            ))
+            .await;
         let repo = self.panel_repository(&request.target, true).await?;
         let number = request.target.key.number;
         let result = match request.action {
@@ -112,6 +125,7 @@ impl Engine {
                 let thread = self.store().thread(&request.target.thread_id)?;
                 let options = MergeOptions {
                     method: Some(method),
+                    expected_version: Some(version),
                     remove_agent_credits: self
                         .settings()
                         .git
@@ -123,14 +137,21 @@ impl Engine {
                     .await
             }
             PullRequestPanelAction::Ready => {
-                self.forge().mark_pull_request_ready(&repo, number).await
+                self.forge()
+                    .mark_pull_request_ready(&repo, number, Some(&version))
+                    .await
             }
             PullRequestPanelAction::MergeStack {
                 method,
                 expected_head_sha,
                 stack_number,
                 expected_stack_heads,
+                expected_stack_base,
             } => {
+                let base = expected_stack_base
+                    .as_deref()
+                    .filter(|base| !base.is_empty())
+                    .ok_or_else(|| RpcError::new(ErrorCode::InvalidParams))?;
                 if !expected_stack_heads
                     .iter()
                     .any(|head| head.number == number && head.head_sha == expected_head_sha)
@@ -146,7 +167,11 @@ impl Engine {
                         stack_number,
                         &expected_stack_heads,
                         method,
-                        None,
+                        StackMergeSource::Panel {
+                            target: &request.target,
+                            version: &version,
+                            base,
+                        },
                     )
                     .await
                     .map_err(stack::stack_error);
@@ -359,7 +384,7 @@ impl Engine {
                                     && link.linked_at == linked_at
                                     && link.source != ThreadPullRequestLinkSource::StackDismissed
                             }) {
-                                link.snapshot = Some(pull.snapshot);
+                                link.snapshot = Some(pull.linked_snapshot());
                             }
                         });
                         match updated {

@@ -1,254 +1,80 @@
-import { floating } from "../../ui/styles";
-import { Scroll, View } from "nsh";
+import { batch, computed, Overlay, Scroll, signal, View, windowSize, type JSX, type Signal, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
-import { desktopText } from "../../i18n/locale";
-import { threadKey, environmentOf, isOnline, LOCAL, projectOf, rootOf } from "../../store/session";
-import { currentThread } from "../../store/selection";
+import { watch } from "../../lib/reactive";
+import {
+  detailsRowVisible, dismissTools, resetDetailsRows, setDetailsRowVisible, temporaryExpanded, temporaryTools, toolPanel, toolsExpanded,
+  type DetailsRow, type ToolPanel,
+} from "../../shared/layout";
+import { workspaceName } from "../../shared/names";
+import { openWorkbench, workbenchOpen } from "../../shared/panes";
+import { shortcuts } from "../../shared/shortcuts";
+import { isOnline, LOCAL, localOnline, projectOf } from "../../store/session";
 import type { ThreadView } from "../../store/types";
-import { canOpenEditor, editorChoicesFor, editorLabel, loadEditors, openInEditor, opensLocally, preferredEditorFor } from "./editors";
-import { Icon } from "../../ui/Icon";
-import { ContextMenu, Menu, MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
-import { Txt } from "../../ui/Txt";
+import { UsageRing } from "../../ui/ContextBar";
 import { DiffCounts } from "../../shared/DiffCounts";
-import { activeRoute, connectionDetail, connectionState, networkNames } from "../../shared/connection";
-import { openSettings } from "../../shared/dialogs";
-import { retry } from "../environments/actions";
-import { EnvIndicator } from "../../shared/EnvIndicator";
-import { copyText, reveal } from "../../shared/feedback";
-import { environmentName, shortPath, shortRef, workspaceName } from "../../shared/names";
-import { detailsRowVisible, resetDetailsRows, setDetailsRowVisible, type DetailsRow } from "../../shared/layout";
-import { persisted, strings } from "../../lib/persisted";
-import { openWorkbench } from "../../shared/panes";
-import { summaryOf } from "./git";
-import { requestDiffScope } from "./diff";
-import { Crew, SideChats } from "./AgentCrew";
-import { ContextRow } from "./ContextRow";
-import { GitActions } from "./GitActions";
-import { PullRequestDetailsRow } from "./PullRequestPanel";
-import { IssueDetailsRow } from "../thread/Issues";
-import { DetailRow, Divider, MenuRow, SplitRow } from "./DetailsParts";
-import { canMoveToWorktree, moveThreadToWorktree } from "../sidebar/worktree";
-import { BranchPopover, canOpenBranchPicker } from "./BranchPicker";
+import { Icon } from "../../ui/Icon";
+import type { IconName } from "../../ui/icons";
+import { IconButton } from "../../ui/IconButton";
+import { columnWidth, isNarrow } from "../../ui/layout";
+import { ContextMenu, MenuItem, MenuSeparator } from "../../ui/Menu";
+import { Sheet } from "../../ui/Sheet";
+import { focusRing, raised, type Tone } from "../../ui/styles";
+import { Tip } from "../../ui/Tip";
+import { Chevron, Float, linger, Reveal } from "../../ui/motion";
+import { Txt } from "../../ui/Txt";
+import { canOpenSideChat, launcherBlocked, openRecentSideChat, openRecentTerminal } from "./actions";
+import { CrewSummary, crewStatus } from "./AgentCrew";
+import { ChangesSummary, changeLines, changesNote } from "./ChangesSummary";
+import { contextPercent, contextUsage } from "./context";
+import { contextNote, ContextSummary, percentText } from "./ContextRow";
+import { attentionNote, SummaryPlacement, type AttentionBadge } from "./DetailsParts";
+import { tn } from "../../i18n/format";
+import { editorLabel, loadEditors, preferredEditorFor } from "./editors";
+import { linkedNote, LinkedSummary, linkAttention } from "./LinkedSummary";
+import { branchOf, environmentLabel, OpenInSummary, opensInEditor } from "./OpenInSummary";
+import {
+  collapseTools, detailsOpen, expandable, expandSummary, expandTools, linksVisible, railPinned, toggleDetails, toggleThreadWorkbench,
+} from "./tools";
 
-function EnvironmentRow(props: { thread: ThreadView }) {
-  const env = () => environmentOf(props.thread.envId);
-  const local = () => props.thread.envId === LOCAL;
-  const label = () => (local() ? desktopText("details.thisMac") : environmentName(env(), props.thread.envId));
-  const online = () => isOnline(props.thread.envId);
-  const route = () => {
-    const current = env();
-    return current ? activeRoute(current) : undefined;
+type Direct = "files" | "terminal" | "side";
+type Tool = ToolPanel | Direct;
+type Badge = AttentionBadge;
+
+const PANEL_WIDTH = 300;
+const EDGE = 8;
+const quiet: Badge = { waiting: 0, failed: false, running: false };
+
+const isDirect = (kind: Tool): kind is Direct => kind === "files" || kind === "terminal" || kind === "side";
+
+function toolLabel(kind: Tool, thread: ThreadView): string {
+  const labels: Record<Tool, () => string> = {
+    changes: () => t("details.changes"),
+    links: () => t("tools.links"),
+    crew: () => t("tools.crew"),
+    files: () => t("workbench.files"),
+    terminal: () => t("workbench.terminal"),
+    side: () => t("workbench.sideChat"),
+    context: () => t("details.context"),
+    location: () => opensInEditor(thread) ? t("tools.openIn") : t("details.row.location"),
   };
-  const status = () => {
-    if (!online()) return connectionState(env());
-    const current = route();
-    return current ? networkNames[current.network]() : undefined;
-  };
-  const retryable = () => {
-    const connection = env()?.connection;
-    return !local() && connection !== undefined && connection !== "online" && connection !== "connecting";
-  };
-  const trigger = (
-    <MenuRow testID="details-location">
-      <EnvIndicator envId={props.thread.envId} size={16} />
-      <Txt tone="1" lines={1} grow>
-        {label()}
-      </Txt>
-      <If when={status()}>
-        {(text) => (
-          <Txt testID="connection-detail" size="small" tone={online() ? "3" : "warning"} lines={1}>
-            {text()}
-          </Txt>
-        )}
-      </If>
-    </MenuRow>
-  );
-  return (
-    <Menu label={t("envbar.runOn")} align="end" width="details" trigger={trigger}>
-      <MenuNote text={t("details.runsOn", { name: label() })} />
-      <If when={!online()}>
-        <MenuNote text={connectionDetail(env())} />
-      </If>
-      <If when={route()}>
-        {(current) => <MenuNote text={current().origin} />}
-      </If>
-      <If when={retryable() ? env() : undefined}>
-        {(current) => <MenuItem icon="refresh" label={t("remote.retry")} testID="details-location-retry" onSelect={() => retry(current())} />}
-      </If>
-      <MenuItem icon="settings" label={t("details.environmentSettings")} testID="details-location-settings" onSelect={() => openSettings("environment")} />
-    </Menu>
-  );
+  return labels[kind]();
 }
 
-function EditorRow(props: { thread: ThreadView }) {
-  void loadEditors();
-  const current = () => preferredEditorFor(props.thread);
-  return (
-    <If when={current()}>
-      {(editor) => (
-        <SplitRow
-          icon="code"
-          label={t("details.openIn", { editor: editorLabel(editor().kind) })}
-          testID="details-editor"
-          menuLabel={t("details.chooseEditor")}
-          onPress={() => openInEditor(props.thread, editor().kind)}
-        >
-          <Each of={editorChoicesFor(props.thread)} key={(candidate) => candidate.kind}>
-            {(candidate) => (
-              <MenuItem
-                label={editorLabel(candidate().kind)}
-                checkable
-                checked={candidate().kind === editor().kind}
-                onSelect={() => openInEditor(props.thread, candidate().kind, undefined, true)}
-              />
-            )}
-          </Each>
-        </SplitRow>
-      )}
-    </If>
-  );
-}
-
-function CheckoutRow(props: { thread: ThreadView }) {
-  const root = () => rootOf(props.thread);
-  const status = () => props.thread.gitStatus;
-  const checkedOut = () => status() ? status()?.branch : props.thread.branch ?? summaryOf(props.thread)?.branch;
-  const branch = () => checkedOut() ?? (status() ? t("envbar.detached") : undefined);
-  const inWorktree = () => props.thread.worktreePath != null;
-  const place = () => (inWorktree() ? t("details.checkout.worktree") : t("details.checkout.local"));
-  const isRepo = () => branch() !== undefined;
-  const placeLabel = () => <Txt testID="details-checkout-place" size="small" tone="3" lines={1}>{place()}</Txt>;
-  const trigger = (
-    <MenuRow testID="details-checkout">
-      <Icon name={isRepo() ? "branch" : "folder"} size={16} tone="3" hoverTone="1" />
-      <If
-        when={branch()}
-        else={
-          <Txt tone="1" lines={1} grow>
-            {workspaceName(projectOf(props.thread))}
-          </Txt>
-        }
-      >
-        {(name) => (
-          <Txt testID="details-branch" tone="1" lines={1} grow>
-            {name()}
-          </Txt>
-        )}
-      </If>
-      <If when={isRepo()}>
-        {placeLabel()}
-      </If>
-    </MenuRow>
-  );
-  const menuItems = (path: () => string) => (
-    <>
-          <MenuNote text={shortPath(path())} />
-          <If when={isRepo()}>
-            <MenuItem
-              testID="details-checkout-local"
-              checkable
-              checked={!inWorktree()}
-              disabled={inWorktree()}
-              label={t("details.checkout.local")}
-            />
-            <MenuItem
-              testID="details-checkout-worktree"
-              checkable
-              checked={inWorktree()}
-              disabled={!inWorktree() && !canMoveToWorktree(props.thread)}
-              label={inWorktree() ? t("details.checkout.worktree") : t("worktree.move")}
-              onSelect={() => { if (!inWorktree()) void moveThreadToWorktree(props.thread); }}
-            />
-            <MenuSeparator />
-          </If>
-          <If when={opensLocally(props.thread)}>
-            <MenuItem icon="external" label={desktopText("settings.workspace.reveal")} testID="details-location-reveal" onSelect={() => reveal(path())} />
-          </If>
-          <MenuItem icon="copy" label={t("workspace.copyPath")} testID="details-location-copy" onSelect={() => copyText(path())} />
-          <If when={summaryOf(props.thread)?.repo || props.thread.gitStatus}>
-            <MenuItem icon="commit" label={t("workbench.history")} testID="details-open-history" onSelect={() => openWorkbench("history")} />
-          </If>
-          <If when={checkedOut()}>
-            {(name) => <MenuItem icon="branch" label={t("details.copyBranch")} testID="details-copy-branch" onSelect={() => copyText(name())} />}
-          </If>
-    </>
-  );
-  return (
-    <If when={root()}>
-      {(path) => (
-        <If when={props.thread.branchPickerAvailable} else={
-          <Menu label={t("details.checkout.menu")} align="end" width="details" trigger={trigger}>
-            {menuItems(path)}
-          </Menu>
-        }>
-          <View testID="details-checkout">
-            <SplitRow
-              icon="branch"
-              middle
-              label={branch() ?? t("envbar.detached")}
-              accessibilityLabel={t("branchPicker.switch")}
-              detail={placeLabel()}
-              disabled={!canOpenBranchPicker(props.thread)}
-              menuLabel={t("details.checkout.menu")}
-              triggerTestID="details-checkout-options"
-              renderControl={(body) => (
-                <BranchPopover thread={props.thread} placement="bottom" trigger={
-                  <View testID="details-branch-picker" accessibilityLabel={t("branchPicker.switch")}
-                    class="min-w-0 flex-1 rounded-l-lg transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 aria-expanded:bg-surface-2 focus-visible:ring-2 focus-visible:ring-focus ring-inset ring-offset-1"
-                    classList={{ "opacity-65": !canOpenBranchPicker(props.thread) }}>
-                    {body}
-                  </View>
-                } />
-              )}
-            >
-              {menuItems(path)}
-            </SplitRow>
-          </View>
-        </If>
-      )}
-    </If>
-  );
-}
-
-function ChangesRow(props: { thread: ThreadView }) {
-  const summary = () => summaryOf(props.thread);
-  const totals = () => {
-    const status = props.thread.gitStatus;
-    const fallback = summary();
-    if (!status) {
-      return { baseRef: fallback?.baseRef, insertions: fallback?.againstBase.additions ?? 0, deletions: fallback?.againstBase.deletions ?? 0 };
-    }
-    const branch = status.branchChanges ? { baseRef: status.branchChanges.baseRef, ...status.branchChanges.lines } : undefined;
-    const tree = status.workingTree ? { baseRef: undefined, ...status.workingTree } : undefined;
-    const changed = (lines: { insertions: number; deletions: number } | undefined) => Boolean(lines && lines.insertions + lines.deletions > 0);
-    const selected = [branch, tree].find(changed) ?? branch ?? tree;
-    return { baseRef: selected?.baseRef, insertions: selected?.insertions ?? 0, deletions: selected?.deletions ?? 0 };
+function toolIcon(kind: Tool, thread: ThreadView): IconName {
+  const icons: Record<Tool, () => IconName> = {
+    changes: () => "diff",
+    links: () => "pull-request",
+    crew: () => "subagents",
+    files: () => "folder",
+    terminal: () => "terminal",
+    side: () => "chat",
+    context: () => "usage",
+    location: () => {
+      if (opensInEditor(thread)) return "code";
+      return thread.envId === LOCAL ? "laptop" : "cloud";
+    },
   };
-  const base = () => {
-    const ref = totals().baseRef;
-    const name = ref ? shortRef(ref) : undefined;
-    return name && name !== props.thread.gitStatus?.branch ? name : undefined;
-  };
-  const note = () => {
-    const against = base();
-    return against ? t("details.against", { base: against }) : t("details.uncommitted");
-  };
-  return (
-    <If when={summary()?.repo || props.thread.gitStatus}>
-      <DetailRow
-        icon="diff"
-        label={t("details.changes")}
-        note={note()}
-        tooltip={note()}
-        testID="details-changes"
-        detail={<DiffCounts added={totals().insertions} removed={totals().deletions} showZero />}
-        onPress={() => {
-          requestDiffScope(base() ? "base" : "uncommitted");
-          openWorkbench("changes");
-        }}
-      />
-    </If>
-  );
+  return icons[kind]();
 }
 
 const rowLabels: Record<DetailsRow, () => string> = {
@@ -257,110 +83,476 @@ const rowLabels: Record<DetailsRow, () => string> = {
   branch: () => t("details.row.branch"),
   pr: () => t("workbench.pr"),
   issues: () => t("issue.issues"),
-  changes: () => t("details.row.changes"),
+  changes: () => t("details.changes"),
   git: () => t("git.action.label"),
-  subagents: () => t("details.row.subagents"),
-  context: () => t("details.row.context"),
+  subagents: () => t("tools.crew"),
+  context: () => t("details.context"),
 };
-
-const ROWS: DetailsRow[] = ["location", "editor", "branch", "pr", "issues", "git", "changes", "subagents", "context"];
 
 function RowsMenu() {
   return (
     <>
-      <Each of={ROWS}>
-        {(row) => (
-          <MenuItem
-            label={rowLabels[row()]()}
-            checkable
-            checked={detailsRowVisible(row())}
-            closeOnSelect={false}
-            onSelect={() => setDetailsRowVisible(row(), !detailsRowVisible(row()))}
-          />
-        )}
+      <Each of={(Object.keys(rowLabels) as DetailsRow[]).filter((row) => row !== "git")}>
+        {(row) => <MenuItem label={rowLabels[row()]()} checkable checked={detailsRowVisible(row())} closeOnSelect={false}
+          onSelect={() => { toolPanel.set(null); setDetailsRowVisible(row(), !detailsRowVisible(row())); }} />}
       </Each>
       <MenuSeparator />
       <MenuItem label={t("details.resetRows")} onSelect={resetDetailsRows} />
+      <MenuItem label={t("details.hide")} testID="details-hide" onSelect={toggleDetails} />
     </>
   );
 }
 
-const expandedLinks = persisted<string[]>("details-expanded-links", [], strings);
+const badgeText = (badge?: Badge) => badge ? attentionNote(badge)?.text : undefined;
 
-function LinkRows(props: { thread: ThreadView; kind: "pr" | "issues" }) {
-  const key = () => `${threadKey(props.thread)}/${props.kind}`;
-  const expanded = () => expandedLinks().includes(key());
-  const count = () => props.kind === "pr" ? props.thread.pullRequests.length : props.thread.issues.length;
-  const limit = () => expanded() ? count() : 1;
-  function toggle() {
-    const id = key();
-    expandedLinks.update((ids) => ids.includes(id) ? ids.filter((value) => value !== id) : [...ids.slice(-99), id]);
-  }
+function Marker(props: { badge?: Badge; testID: string }) {
   return (
-    <>
-      <If when={props.kind === "pr"} else={
-        <Each of={props.thread.issues.slice(0, limit())} key={(link) => link.url}>
-          {(link) => <IssueDetailsRow thread={props.thread} issue={link()} />}
-        </Each>
-      }>
-        <Each of={props.thread.pullRequests.slice(0, limit())} key={(link) => `${key()}/${link.url}`}>
-          {(link) => <PullRequestDetailsRow thread={props.thread} pr={link()} />}
-        </Each>
-      </If>
-      <If when={count() > 1}>
-        <DetailRow icon={expanded() ? "chevron-down" : "chevron-right"} testID={`details-more-${props.kind}`}
-          label={expanded() ? t("sidebar.less") : t("details.showMoreLinks", { count: count() - 1 })} onPress={toggle} />
-      </If>
-    </>
-  );
-}
-
-export function DetailsCard(props: { maxHeight: number }) {
-  return (
-    <If when={currentThread()}>
-      {(thread) => (
-        <ContextMenu
-          trigger={
-            <View testID="details-card" class={`w-[296px] overflow-hidden rounded-(--radius-dock) shadow-lg ${floating}`} style={{ maxHeight: Math.max(120, props.maxHeight) }}>
-              <Scroll testID="details-scroll" class="min-h-0 shrink" contentClass="p-1.5">
-                <If when={detailsRowVisible("location")}>
-                  <EnvironmentRow thread={thread()} />
-                </If>
-                <If when={detailsRowVisible("editor") && canOpenEditor(thread())}>
-                  <EditorRow thread={thread()} />
-                </If>
-                <If when={detailsRowVisible("branch") || detailsRowVisible("git") || detailsRowVisible("changes")}>
-                  <Divider />
-                </If>
-                <If when={detailsRowVisible("branch")}>
-                  <CheckoutRow thread={thread()} />
-                </If>
-                <If when={detailsRowVisible("pr")}>
-                  <LinkRows thread={thread()} kind="pr" />
-                </If>
-                <If when={detailsRowVisible("issues")}>
-                  <LinkRows thread={thread()} kind="issues" />
-                </If>
-                <If when={detailsRowVisible("git")}>
-                  <GitActions thread={thread()} />
-                </If>
-                <If when={detailsRowVisible("changes")}>
-                  <ChangesRow thread={thread()} />
-                </If>
-                <If when={detailsRowVisible("subagents")}>
-                  <Crew thread={thread()} />
-                  <SideChats thread={thread()} />
-                </If>
-                <If when={detailsRowVisible("context")}>
-                  <ContextRow thread={thread()} />
-                </If>
-              </Scroll>
-            </View>
-          }
-        >
-          <RowsMenu />
-        </ContextMenu>
+    <If when={props.badge}>
+      {(status) => (
+        <If when={status().waiting} else={
+          <If when={status().failed || status().running}>
+            <View testID={props.testID} class="absolute right-0.5 top-0.5 size-2 rounded-full border border-raised"
+              classList={{ "bg-destructive": status().failed, "bg-focus": !status().failed }} />
+          </If>
+        }>
+          <View testID={props.testID} class="absolute -right-1 -top-1 h-4 min-w-4 items-center justify-center rounded-full border border-raised bg-warning px-0.5">
+            <Txt size="kbd" tone="on-ink" weight="medium" tabular>{status().waiting > 9 ? "9+" : String(status().waiting)}</Txt>
+          </View>
+        </If>
       )}
     </If>
+  );
+}
+
+function Glyph(props: { kind: Tool; thread: ThreadView; tone: Tone; hover: boolean }) {
+  return (
+    <If when={props.kind === "context" && contextUsage()?.max} else={
+      <Icon name={toolIcon(props.kind, props.thread)} size={16} tone={props.tone} hoverTone={props.hover ? "1" : undefined} />
+    }>
+      <UsageRing percent={contextPercent(contextUsage())} identity={props.thread.threadId} toolbar />
+    </If>
+  );
+}
+
+function SummaryContent(props: { thread: ThreadView; kind: ToolPanel }) {
+  return (
+    <>
+      <If when={!isOnline(props.thread.envId) && props.kind !== "location"}>
+        <View class="px-3 pb-1.5"><Txt tone="warning" size="small">{t("tools.cached")}</Txt></View>
+      </If>
+      <If when={props.kind === "changes"}><ChangesSummary thread={props.thread} /></If>
+      <If when={props.kind === "links"}><LinkedSummary thread={props.thread} /></If>
+      <If when={props.kind === "crew"}><CrewSummary thread={props.thread} /></If>
+      <If when={props.kind === "context"}><ContextSummary thread={props.thread} /></If>
+      <If when={props.kind === "location"}><OpenInSummary thread={props.thread} /></If>
+    </>
+  );
+}
+
+function cardNote(kind: ToolPanel, thread: ThreadView, crew: Badge & { count: number }) {
+  const notes: Record<ToolPanel, () => string | undefined> = {
+    changes: () => {
+      const dirty = thread.gitStatus?.dirtyFiles ?? 0;
+      const scope = changesNote(thread);
+      return scope === t("details.uncommitted") && dirty > 0 ? [scope, tn("tools.files", dirty)].join(" · ") : scope;
+    },
+    links: () => linkedNote(thread),
+    crew: () => attentionNote(crew, crew.count === 1 ? t("tools.task") : t("tools.tasks", { count: crew.count }))?.text,
+    context: () => contextNote(thread),
+    location: () => environmentLabel(thread),
+  };
+  return notes[kind]();
+}
+
+function Card(props: { thread: ThreadView; kind: ToolPanel; crew: Badge & { count: number }; maxHeight: number; onSize: (height: number) => void }) {
+  return (
+    <View testID="details-panel" class="min-h-0 overflow-hidden"
+      classList={{ [`w-[276px] rounded-xl shadow-lg ${raised}`]: !isNarrow() }}
+      style={{ maxHeight: props.maxHeight }} onLayout={({ bounds }) => props.onSize(bounds.size.height)}>
+      <View class="h-[38px] shrink-0 flex-row items-center gap-1.5 pl-3 pr-1.5">
+        <Txt weight="semibold" lines={1}>{toolLabel(props.kind, props.thread)}</Txt>
+        <View class="min-w-0 flex-1">
+          <Txt testID={props.kind === "changes" ? "details-changes-scope" : undefined} size="small" tone="3" lines={1}>
+            {cardNote(props.kind, props.thread, props.crew)}
+          </Txt>
+        </View>
+        <If when={expandable(props.kind) ? props.kind : undefined}>
+          {(kind) => <IconButton icon="maximize" size={24} iconSize={14} label={t("tools.open")} testID="details-expand"
+            onPress={() => expandSummary(kind())} />}
+        </If>
+      </View>
+      <Scroll class="min-h-0 shrink" contentClass="min-w-0">
+        <SummaryContent thread={props.thread} kind={props.kind} />
+      </Scroll>
+    </View>
+  );
+}
+
+type ToolsState = {
+  thread: ThreadView;
+  crew: () => Badge & { count: number };
+  links: () => Badge;
+  register: (kind: Tool | "expand", view: ViewRef) => void;
+  swapped: Signal<boolean>;
+};
+
+function blockedReason(kind: Tool, thread: ThreadView) {
+  if (kind === "side" && !canOpenSideChat(thread)) return launcherBlocked("side");
+  return kind === "terminal" ? launcherBlocked("terminal") : null;
+}
+
+function openDirect(kind: Direct, thread: ThreadView) {
+  const open: Record<Direct, () => void> = {
+    files: () => openWorkbench("files"),
+    terminal: () => void openRecentTerminal(thread),
+    side: () => void openRecentSideChat(thread),
+  };
+  open[kind]();
+}
+
+function press(kind: Tool, thread: ThreadView) {
+  if (blockedReason(kind, thread)) return;
+  if (isDirect(kind)) openDirect(kind, thread);
+  else toolPanel.set(toolPanel() === kind ? null : kind);
+}
+
+function toolBadge(kind: Tool, state: ToolsState): Badge | undefined {
+  if (kind === "crew") return state.crew();
+  return kind === "links" ? state.links() : undefined;
+}
+
+function Separator() {
+  return <View class="my-[3px] h-px w-4 shrink-0 self-center bg-line-1" />;
+}
+
+function RailButton(props: {
+  testID: string; label: string; hint?: string; active: boolean; disabled?: boolean; expanded?: boolean;
+  tip: boolean; register: (view: ViewRef) => void; onPress: () => void; onLayout?: (y: number) => void; onLeave?: () => void;
+  children: JSX.Element;
+}) {
+  return (
+    <View role="button" ref={props.register} testID={props.testID}
+      accessibilityLabel={props.label} accessibilityHint={props.hint}
+      accessibilityState={{ disabled: props.disabled === true, expanded: props.expanded }}
+      tooltip={props.tip ? <Tip label={props.label} placement="left" /> : undefined}
+      class={`group relative shrink-0 items-center justify-center rounded-[7px] transition-colors duration-100 ${focusRing}`}
+      classList={{ "size-7": !isNarrow(), "size-11": isNarrow(), "bg-surface-3": props.active,
+        "hover:bg-surface-2 active:bg-surface-3": !props.active, "opacity-40": props.disabled === true, "cursor-pointer": props.disabled !== true }}
+      onLayout={({ bounds }) => props.onLayout?.(bounds.origin.y)}
+      onMouseLeave={props.onLeave}
+      onPress={props.onPress}>
+      {props.children}
+    </View>
+  );
+}
+
+function ToolRail(props: {
+  state: ToolsState; maxHeight: number; expand: () => void; close: () => void; place: (kind: Tool, y: number) => void;
+}) {
+  const thread = () => props.state.thread;
+  const holding = signal<boolean | null>(null);
+  const overflow = signal({ content: 0, view: 0, offset: 0 });
+  const more = () => overflow().content - overflow().view - overflow().offset > 2;
+  const crewVisible = () => detailsRowVisible("subagents") && props.state.crew().count > 0;
+  const showCrew = () => holding() ?? crewVisible();
+  const top = () => detailsRowVisible("changes") || linksVisible() || showCrew();
+  const button = (kind: Tool) => {
+    const active = () => !isDirect(kind) && toolPanel() === kind;
+    const blocked = () => blockedReason(kind, thread());
+    const tone = (): Tone => {
+      if (active()) return "1";
+      return kind === "location" && !isOnline(thread().envId) ? "warning" : "3";
+    };
+    const label = () => toolLabel(kind, thread());
+    return (
+      <RailButton testID={`details-${kind}`} label={[label(), badgeText(toolBadge(kind, props.state))].filter(Boolean).join(" · ")}
+        hint={blocked() ?? undefined} active={active()} disabled={!!blocked()} expanded={isDirect(kind) ? undefined : toolPanel() === kind}
+        tip={toolPanel() === null} register={(view) => props.state.register(kind, view)}
+        onLayout={(y) => props.place(kind, y)}
+        onPress={() => { if (kind !== "crew" || crewVisible() || toolPanel() === "crew") press(kind, thread()); }}>
+        <Glyph kind={kind} thread={thread()} tone={tone()} hover={!active()} />
+        <Marker badge={toolBadge(kind, props.state)} testID={`details-${kind}-badge`} />
+      </RailButton>
+    );
+  };
+  return (
+    <ContextMenu trigger={
+      <View testID="details-card" class={`overflow-hidden rounded-[11px] shadow-md ${raised}`}
+        classList={{ "w-9": !isNarrow(), "w-[52px]": isNarrow() }}
+        onTouchStartCapture={() => holding.set(crewVisible())} onTouchEnd={() => holding.set(null)} onTouchCancel={() => holding.set(null)}
+        style={{ maxHeight: props.maxHeight }}>
+        <Scroll testID="details-scroll" scrollbar={false} class="min-h-0 shrink"
+          style={more() ? { maskImage: "linear-gradient(to bottom, black 86%, transparent)" } : undefined}
+          onLayout={({ bounds }) => overflow.update((value) => ({ ...value, view: bounds.size.height }))}
+          onScroll={({ offset, contentSize, size }) => overflow.set({ content: contentSize.height, view: size.height, offset: offset.y })}>
+          <View class="items-center gap-0.5 py-1" onLayout={({ bounds }) => overflow.update((value) => ({ ...value, content: bounds.size.height }))}>
+          <If when={!isNarrow()}>
+            <RailButton testID="tools-expand" label={t("tools.expand")} active={false} tip={toolPanel() === null && !props.state.swapped()}
+              register={(view) => props.state.register("expand", view)} onPress={props.expand} onLeave={() => props.state.swapped.set(false)}>
+              <Icon name="rail-expand" size={16} tone="3" hoverTone="1" />
+            </RailButton>
+            <Separator />
+          </If>
+          <If when={detailsRowVisible("changes")}>{button("changes")}</If>
+          <If when={linksVisible()}>{button("links")}</If>
+          <If when={showCrew()}>{button("crew")}</If>
+          <If when={top()}><Separator /></If>
+          {button("files")}
+          {button("terminal")}
+          {button("side")}
+          <If when={detailsRowVisible("context") || detailsRowVisible("location")}><Separator /></If>
+          <If when={detailsRowVisible("context")}>{button("context")}</If>
+          <If when={detailsRowVisible("location")}>{button("location")}</If>
+          </View>
+        </Scroll>
+      </View>
+    } onOpenChange={(open) => { if (open) props.close(); }}>
+      <RowsMenu />
+    </ContextMenu>
+  );
+}
+
+function rowNote(kind: Tool, state: ToolsState): JSX.Element {
+  const thread = state.thread;
+  const status = (badge: Badge, fallback?: string) => {
+    const note = attentionNote(badge, fallback);
+    return note ? <Txt size="small" tone={note.tone} lines={1} shrink>{note.text}</Txt> : undefined;
+  };
+  const notes: Record<Tool, () => JSX.Element> = {
+    changes: () => {
+      const lines = changeLines(thread);
+      return lines && lines.insertions + lines.deletions > 0 ? <DiffCounts added={lines.insertions} removed={lines.deletions} /> : undefined;
+    },
+    links: () => status(state.links(), linkedNote(thread)),
+    crew: () => status(state.crew(), state.crew().count === 1 ? t("tools.task") : t("tools.tasks", { count: state.crew().count })),
+    files: () => undefined,
+    terminal: () => undefined,
+    side: () => undefined,
+    context: () => {
+      const percent = contextPercent(contextUsage());
+      return percent === null ? undefined : <Txt size="small" tone="3" tabular>{percentText(percent / 100)}</Txt>;
+    },
+    location: () => {
+      const editor = opensInEditor(thread) ? preferredEditorFor(thread) : undefined;
+      return <Txt size="small" tone={isOnline(thread.envId) ? "3" : "warning"} lines={1} shrink>
+        {editor ? editorLabel(editor.kind) : environmentLabel(thread)}
+      </Txt>;
+    },
+  };
+  return notes[kind]();
+}
+
+function PanelRow(props: { kind: Tool; state: ToolsState }) {
+  const thread = () => props.state.thread;
+  const open = () => !isDirect(props.kind) && toolPanel() === props.kind;
+  const blocked = () => blockedReason(props.kind, thread());
+  return (
+    <View role="button" ref={(view) => props.state.register(props.kind, view)} testID={`tools-row-${props.kind}`}
+      accessibilityLabel={toolLabel(props.kind, thread())} accessibilityHint={blocked() ?? undefined}
+      accessibilityState={{ disabled: !!blocked(), expanded: isDirect(props.kind) ? undefined : open() }}
+      class={`group h-[30px] shrink-0 flex-row items-center gap-[9px] rounded-[7px] px-2 transition-colors duration-100 ${focusRing}`}
+      classList={{ "hover:bg-surface-2": !open(), "opacity-40": !!blocked(), "cursor-pointer": !blocked() }}
+      onPress={() => press(props.kind, thread())}>
+      <Glyph kind={props.kind} thread={thread()} tone="3" hover={false} />
+      <Txt grow lines={1}>{toolLabel(props.kind, thread())}</Txt>
+      {() => rowNote(props.kind, props.state)}
+      <View class="w-3.5 shrink-0 items-center">
+        <If when={!isDirect(props.kind)}>
+          <Chevron open={open()} tone="4" />
+        </If>
+      </View>
+    </View>
+  );
+}
+
+function PanelItem(props: { kind: Tool; state: ToolsState }) {
+  const summary = () => isDirect(props.kind) ? undefined : props.kind;
+  const open = () => summary() !== undefined && toolPanel() === props.kind;
+  return (
+    <View class="shrink-0 rounded-[9px] transition-colors duration-150" classList={{ "bg-surface-1": open() }}>
+      <PanelRow kind={props.kind} state={props.state} />
+      <If when={summary()}>
+        {(kind) => (
+          <Reveal open={open()} animate content={
+            <View testID={`tools-open-${kind()}`}>
+              <SummaryPlacement.Provider value="inline">
+                <SummaryContent thread={props.state.thread} kind={kind()} />
+              </SummaryPlacement.Provider>
+            </View>
+          } />
+        )}
+      </If>
+    </View>
+  );
+}
+
+function PanelDivider() {
+  return <View class="mx-2 my-1 h-px shrink-0 bg-line-1" />;
+}
+
+function ToolsPanel(props: { state: ToolsState; maxHeight: number; collapse: () => void }) {
+  const thread = () => props.state.thread;
+  const crewVisible = () => detailsRowVisible("subagents") && props.state.crew().count > 0;
+  const top = () => detailsRowVisible("changes") || linksVisible() || crewVisible();
+  const heading = () => {
+    const branch = branchOf(thread());
+    return branch ? t("tools.onBranch", { branch }) : workspaceName(projectOf(thread()));
+  };
+  return (
+    <ContextMenu trigger={
+      <View testID="tools-panel" class={`overflow-hidden rounded-[11px] shadow-md ${raised}`}
+        style={{ width: PANEL_WIDTH, maxHeight: props.maxHeight }}>
+        <View class="h-[37px] shrink-0 flex-row items-center gap-2 pb-[5px] pl-3 pr-[3px] pt-1">
+          <Icon name="branch" size={14} tone="3" />
+          <View class="min-w-0 flex-1"><Txt size="small" tone="3" lines={1} middle>{heading()}</Txt></View>
+          <RailButton testID="tools-collapse" label={t("tools.collapse")} active={false} tip={!props.state.swapped()}
+            register={(view) => props.state.register("expand", view)} onPress={props.collapse} onLeave={() => props.state.swapped.set(false)}>
+            <Icon name="rail-collapse" size={16} tone="3" hoverTone="1" />
+          </RailButton>
+        </View>
+        <Scroll testID="tools-scroll" class="min-h-0 shrink" contentClass="px-1 pb-1">
+          <If when={detailsRowVisible("changes")}><PanelItem kind="changes" state={props.state} /></If>
+          <If when={linksVisible()}><PanelItem kind="links" state={props.state} /></If>
+          <If when={crewVisible()}><PanelItem kind="crew" state={props.state} /></If>
+          <If when={top()}><PanelDivider /></If>
+          <PanelItem kind="files" state={props.state} />
+          <PanelItem kind="terminal" state={props.state} />
+          <PanelItem kind="side" state={props.state} />
+          <If when={detailsRowVisible("context") || detailsRowVisible("location")}><PanelDivider /></If>
+          <If when={detailsRowVisible("context")}><PanelItem kind="context" state={props.state} /></If>
+          <If when={detailsRowVisible("location")}><PanelItem kind="location" state={props.state} /></If>
+        </Scroll>
+      </View>
+    }>
+      <RowsMenu />
+    </ContextMenu>
+  );
+}
+
+export function ThreadTools(props: { thread: ThreadView; width: number; availableHeight?: number }) {
+  watch(localOnline, (online) => { if (online) void loadEditors(); });
+  const crew = computed(() => crewStatus(props.thread));
+  const links = computed(() => linkAttention(props.thread));
+  const online = () => isOnline(props.thread.envId);
+  const combined = () => ({ waiting: crew().waiting + links().waiting, failed: crew().failed || links().failed, running: false });
+  const alert = () => !detailsOpen() && online() ? combined() : undefined;
+  const height = () => Math.max(96, Math.min(windowSize().height - 70, (props.availableHeight ?? windowSize().height) - 66));
+  const fits = () => (props.width - columnWidth) / 2 >= PANEL_WIDTH + EDGE * 2;
+  const expanded = () => !isNarrow() && (temporaryExpanded() || (toolsExpanded() && fits()));
+  const offsets = signal<Partial<Record<Tool, number>>>({});
+  const cardHeight = signal(0);
+  const refs = new Map<Tool | "expand", ViewRef>();
+  let anchor: ViewRef | undefined;
+  let summon: ViewRef | undefined;
+  const state: ToolsState = {
+    get thread() { return props.thread; },
+    crew: () => online() ? crew() : { ...crew(), ...quiet },
+    links: () => online() ? links() : quiet,
+    register: (kind, view) => refs.set(kind, view),
+    swapped: signal(false),
+  };
+  let arriving: "rail" | "panel" | null = null;
+  const arrives = (kind: "rail" | "panel") => {
+    const hit = arriving === kind;
+    if (hit) arriving = null;
+    return hit;
+  };
+  const attention = (): ToolPanel | null => {
+    if (detailsRowVisible("subagents") && (state.crew().waiting || state.crew().failed)) return "crew";
+    if (linksVisible() && (state.links().waiting || state.links().failed)) return "links";
+    return null;
+  };
+  const expand = () => {
+    arriving = "panel";
+    batch(() => {
+      state.swapped.set(true);
+      expandTools(fits() && !temporaryTools(), attention());
+    });
+  };
+  const collapse = () => {
+    arriving = "rail";
+    batch(() => {
+      state.swapped.set(true);
+      collapseTools();
+    });
+    refs.get("expand")?.focus();
+  };
+  const summonRail = () => {
+    if (!detailsOpen()) arriving = "rail";
+    toggleDetails();
+  };
+  const card = () => expanded() ? null : toolPanel();
+  const dismissible = () => temporaryTools() || temporaryExpanded() || card() !== null;
+  const cancel = () => {
+    const kind = toolPanel();
+    if (kind && !expanded()) {
+      toolPanel.set(null);
+      refs.get(kind)?.focus();
+    } else if (temporaryTools() || temporaryExpanded()) {
+      dismissTools();
+      summon?.focus();
+    } else toolPanel.set(null);
+  };
+  const shownCard = linger(card);
+  const overlay = linger(() => detailsOpen() ? true : null);
+  const cardTop = () => {
+    const kind = shownCard.shown();
+    const y = kind ? offsets()[kind] : undefined;
+    if (y === undefined) return 0;
+    return Math.max(0, Math.min(y - 4, height() - cardHeight()));
+  };
+  const place = (kind: Tool, y: number) => {
+    if (offsets()[kind] !== y) offsets.update((all) => ({ ...all, [kind]: y }));
+  };
+  const panel = (kind: ToolPanel) => (
+    <Card thread={props.thread} kind={kind} crew={state.crew()} maxHeight={isNarrow() ? windowSize().height * 0.68 : height()}
+      onSize={(size) => cardHeight.set(size)} />
+  );
+  return (
+    <View ref={(view) => { anchor = view; }} class="-mr-1 shrink-0 flex-row items-center gap-1 pr-1">
+      <If when={!railPinned()}>
+        <View class="relative">
+          <IconButton icon="details" label={detailsOpen() ? t("details.hide") : t("details.show")} buttonRef={(view) => { summon = view; }}
+            tip={{ shortcut: shortcuts.details }} selected={detailsOpen()} onPress={summonRail} testID="toggle-details" />
+          <Marker badge={alert()} testID="details-alert" />
+        </View>
+      </If>
+      <IconButton icon={workbenchOpen() ? "workbench-on" : "workbench"}
+        label={workbenchOpen() ? t("workbench.hide") : t("workbench.show")} tip={{ shortcut: shortcuts.workbench }}
+        onPress={toggleThreadWorkbench} testID={workbenchOpen() ? "close-workbench" : "toggle-workbench"} />
+      <If when={overlay.shown()}>
+        <Overlay anchor={anchor} placement="bottom" align="end" offset={14} margin={EDGE}
+          class="flex-row items-start gap-2"
+          onPressOutside={dismissible() ? dismissTools : undefined}
+          onCancel={dismissible() || toolPanel() ? cancel : undefined}>
+          <If when={expanded()} else={
+            <>
+              <Each of={shownCard.shown() ? [shownCard.shown()] : []} key={(kind) => String(kind)}>
+                {(kind) => (
+                  <If when={kind()}>
+                    {(current) => (
+                      <If when={!isNarrow()} else={
+                        <Sheet open label={toolLabel(current(), props.thread)} onOpenChange={(open) => { if (!open) toolPanel.set(null); }}>{panel(current())}</Sheet>
+                      }>
+                        <View style={{ marginTop: cardTop() }}>
+                          <Float enter leaving={shownCard.leaving() || overlay.leaving()}>{panel(current())}</Float>
+                        </View>
+                      </If>
+                    )}
+                  </If>
+                )}
+              </Each>
+              <Float enter={arrives("rail")} leaving={overlay.leaving()}>
+                <ToolRail state={state} maxHeight={height()} expand={expand} close={() => toolPanel.set(null)} place={place} />
+              </Float>
+            </>
+          }>
+            <Float enter={arrives("panel")} leaving={overlay.leaving()}>
+              <ToolsPanel state={state} maxHeight={height()} collapse={collapse} />
+            </Float>
+          </If>
+        </Overlay>
+      </If>
+    </View>
   );
 }

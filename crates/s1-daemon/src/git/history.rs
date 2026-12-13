@@ -40,7 +40,7 @@ impl Git {
         thread: &ThreadSummary,
         members: &[ThreadSummary],
     ) -> Result<GitHistory, RpcError> {
-        if !self.is_repo().await {
+        if !self.is_repo().await? {
             return Ok(GitHistory::default());
         }
         let (status, default, refs, upstream, remotes, prefix) = tokio::join!(

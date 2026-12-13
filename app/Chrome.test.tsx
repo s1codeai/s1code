@@ -105,12 +105,12 @@ test("title bars clear the Windows caption buttons only where they meet the righ
     if (!box) throw new Error(`Missing ${id}`);
     return box.x + box.width;
   };
-  const clear = end("shell") - 138 - 8;
+  const clear = end("shell") - 138 - 12;
   expect(end("toggle-workbench")).toBe(clear);
   await app.press("id:toggle-workbench");
   await app.waitFor("id:workbench");
-  expect(end("close-workbench")).toBe(clear);
-  expect(end("toggle-details")).toBe(end("main") - 8);
+  expect(end("maximize-workbench")).toBe(clear);
+  expect(end("close-workbench")).toBe(end("main") - 12);
 });
 
 test("the title opens the thread menu on right click and the topbar shows icon-only pane toggles", async () => {
@@ -125,7 +125,8 @@ test("the title opens the thread menu on right click and the topbar shows icon-o
   await app.keyboard.press("escape");
   await app.waitFor("id:thread-menu-rename", { state: "gone" });
   expect(app.shows("id:toggle-workbench")).toBe(true);
-  expect(app.shows("id:toggle-details")).toBe(true);
+  expect(app.shows("id:details-card")).toBe(true);
+  expect(app.shows("id:toggle-details")).toBe(false);
 });
 
 test("the narrow drawer keeps every thread action on its row menu", async () => {
@@ -140,24 +141,23 @@ test("the narrow drawer keeps every thread action on its row menu", async () => 
   }
 });
 
-test("the title shows a static environment icon and the details card opens the environment menu", async () => {
+test("the title shows a static environment icon and thread tools show a read-only environment summary", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { "details-card": "0" } });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   expect(app.shows("id:thread-env")).toBe(true);
   expect(app.texts()).not.toContain("This Mac");
   expect(app.accessibility("id:thread-env")?.role).toBe("image");
   await app.press("id:toggle-details");
-  await app.waitFor("id:details-location >> text:This Mac");
-  expect(app.shows("id:details-location >> text:sandbox")).toBe(false);
+  await app.waitFor("id:details-card");
+  expect(app.shows("id:toggle-details")).toBe(false);
   await app.press("id:details-location");
-  await app.waitFor("text:Runs on This Mac");
-  expect(app.shows("id:details-location-settings")).toBe(true);
-  expect(app.shows("id:details-location-retry")).toBe(false);
-  expect(app.shows("id:details-location-reveal")).toBe(false);
-  await app.press("id:details-location");
-  await app.press("id:details-checkout");
-  await app.waitFor("id:details-location-reveal");
-  expect(app.shows("id:details-location-copy")).toBe(true);
+  await app.waitFor("id:details-panel >> text:This Mac");
+  expect(app.shows("id:environment-summary")).toBe(true);
+  expect(app.shows("id:workbench")).toBe(false);
+  await app.press("id:thread-title");
+  await app.waitFor("id:environment-summary", { state: "gone" });
+  await app.press("id:details-checkout-options");
+  await app.waitFor("id:details-location-copy");
 });
 
 test("the window chrome is translated", async () => {

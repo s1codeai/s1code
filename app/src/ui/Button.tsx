@@ -9,10 +9,12 @@ import { classes, focusRing } from "./styles";
 import { Txt } from "./Txt";
 
 export type ButtonVariant = "solid" | "ghost" | "outline" | "danger";
+export type ButtonSize = "regular" | "small";
 
 export type ButtonProps = {
   label: string;
   variant?: ButtonVariant;
+  size?: ButtonSize;
   icon?: IconName;
   trailing?: JSX.Element;
   keys?: string;
@@ -28,10 +30,17 @@ export type ButtonProps = {
 };
 
 const looks: Record<ButtonVariant, string> = {
-  solid: "bg-ink px-3.5 hover:opacity-90 active:opacity-75",
-  danger: "bg-destructive-fill/90 px-3.5 hover:bg-destructive-fill/95 active:bg-destructive-fill",
-  ghost: "px-2.5 hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3",
-  outline: "border border-line-2 bg-raised px-3 hover:bg-surface-1 active:bg-surface-2 selected:bg-surface-2",
+  solid: "bg-ink hover:opacity-90 active:opacity-75",
+  danger: "bg-destructive-fill/90 hover:bg-destructive-fill/95 active:bg-destructive-fill",
+  ghost: "hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3",
+  outline: "border border-line-2 bg-raised hover:bg-surface-1 active:bg-surface-2 selected:bg-surface-2",
+};
+
+const pads: Record<ButtonVariant, string> = { solid: "px-3.5", danger: "px-3.5", ghost: "px-2.5", outline: "px-3" };
+
+const sizes: Record<ButtonSize, (variant: ButtonVariant) => string> = {
+  regular: (variant) => `rounded-full ${pads[variant]}`,
+  small: () => "rounded-md px-2",
 };
 
 export function Button(props: ButtonProps) {
@@ -48,10 +57,11 @@ export function Button(props: ButtonProps) {
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       hitSlop={isNarrow() ? 8 : 0}
       onPress={props.onPress}
-      class={classes("group flex-row items-center justify-center gap-1.5 rounded-full transition-colors duration-100 disabled:opacity-40", focusRing, looks[variant()])}
+      class={classes("group flex-row items-center justify-center gap-1.5 transition-colors duration-100 disabled:opacity-40", focusRing, looks[variant()], sizes[props.size ?? "regular"](variant()))}
       classList={{
         "cursor-pointer": props.disabled !== true,
-        "h-7 shrink-0": !props.wrap,
+        "h-7 shrink-0": !props.wrap && props.size !== "small",
+        "h-6 shrink-0": !props.wrap && props.size === "small",
         "min-h-7 min-w-0 max-w-full shrink py-1 text-center": props.wrap === true,
       }}
     >
@@ -68,7 +78,8 @@ export function Button(props: ButtonProps) {
       </If>
       <View class="relative items-center justify-center" classList={{ "min-w-0 shrink": props.wrap === true }}>
         <View class="transition-opacity duration-100" classList={{ "opacity-0": overlaid(), "min-w-0 shrink": props.wrap === true }}>
-          <Txt shrink={props.wrap} weight={filled() ? "medium" : "normal"} tone={filled() ? "on-ink" : "2"} hoverTone={filled() ? undefined : "1"}>
+          <Txt shrink={props.wrap} size={props.size === "small" ? "small" : "ui"} weight={filled() ? "medium" : "normal"}
+            tone={filled() ? "on-ink" : "2"} hoverTone={filled() ? undefined : "1"}>
             {props.label}
           </Txt>
         </View>

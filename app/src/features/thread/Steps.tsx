@@ -371,7 +371,7 @@ export function WorkingStep(props: { startedAt: number }) {
   const scope = ThreadScopeContext();
   const now = signal(Date.now());
   pending().every(1000, () => now.set(Date.now()));
-  const waiting = () => approvalsFor(scope.threadId()).length > 0;
+  const waiting = () => approvalsFor(scope.threadId(), scope.envId()).length > 0;
   return (
     <View class={turnHeader}>
       <View testID={scopedTestId(scope, "working")} class="flex-row items-center gap-1 py-px">

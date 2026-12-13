@@ -62,6 +62,8 @@ pub struct GitDiffParams {
     pub turn_id: Option<TurnId>,
     #[serde(default)]
     pub ignore_whitespace: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stat_only: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
 }
@@ -520,6 +522,8 @@ pub struct GitActionInfo {
     pub can_generate: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub can_create_pr: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub branch_pr_absent: bool,
     pub merging: bool,
     #[serde(default)]
     pub unresolved_conflicts: bool,

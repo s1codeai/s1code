@@ -193,10 +193,13 @@ pub async fn search(
     if query.is_empty() && kind == WorkspaceSearchKind::Paths {
         return Ok(WorkspaceSearch::default());
     }
-    let listed = if git.is_repo().await {
-        git.listed_files().await
-    } else {
-        None
+    let listed = match git.is_repo().await {
+        Ok(true) => git.listed_files().await,
+        Ok(false) => None,
+        Err(error) => {
+            tracing::debug!(%error, "Git status unavailable during file search");
+            None
+        }
     };
     let (candidates, capped) = match listed {
         Some(files) => with_dirs(files),

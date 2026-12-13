@@ -1,13 +1,13 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import type { ActionResult, ThreadView, WorktreeSetup as SetupStage } from "../../store/types";
+import type { ActionResult, ThreadView, WorktreeRecovery, WorktreeSetup as SetupStage } from "../../store/types";
 import { cancelSetup, retrySetup, useLocalCheckout } from "../../store/worktrees";
 import { Button } from "../../ui/Button";
 import { Txt } from "../../ui/Txt";
 import { reportAsync } from "../../shared/feedback";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 
-const stageTexts: Record<SetupStage, () => string> = {
+export const stageTexts: Record<SetupStage, () => string> = {
   fetchingBase: () => t("worktree.setup.fetching"),
   creating: () => t("new.worktree.creating"),
   submodules: () => t("worktree.setup.submodules"),
@@ -16,6 +16,14 @@ const stageTexts: Record<SetupStage, () => string> = {
   cancelled: () => t("worktree.setup.cancelled"),
   failed: () => t("worktree.setup.failed"),
   sparsePatternsUnavailable: () => t("worktree.setup.sparsePatternsUnavailable"),
+};
+
+export const worktreeMessages: Record<WorktreeRecovery, () => string> = {
+  missing: () => t("thread.worktreeUnavailable"),
+  restoring: () => t("thread.worktreeRestoring"),
+  restorable: () => t("thread.worktreeRestorable"),
+  branchInUse: () => t("thread.worktreeBranchInUse"),
+  failed: () => t("thread.worktreeRestoreFailed"),
 };
 
 export function WorktreeSetup() {

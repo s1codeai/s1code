@@ -1,4 +1,5 @@
 import { open, test } from "nsh/test";
+import { showGitActions } from "./GitTestKit";
 
 for (const locale of ["en", "zh-CN"]) {
   test(`pull request actions in ${locale}`, async () => {
@@ -9,8 +10,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.setColorScheme("light");
     await app.waitFor(`text:PR ${locale}`, { timeout: 15000 });
     await app.press(`text:PR ${locale} >> nth=0`);
-    await app.waitFor("id:details-changes");
-    await app.press("id:details-changes");
+    await showGitActions(app);
     await app.waitFor("id:changes-git-action-primary");
     if (locale === "en") {
       await app.waitUntil(() => app.enabled("id:changes-git-action-primary"));

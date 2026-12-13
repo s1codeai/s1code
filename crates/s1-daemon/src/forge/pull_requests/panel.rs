@@ -5,9 +5,12 @@ use s1_protocol::pull_request::panel::{
     PullRequestPanel, PullRequestPanelCommit, PullRequestPanelReview, PullRequestPanelTab,
 };
 use s1_protocol::pull_request::tools::{PullRequestReadSection, ReadPullRequestInput};
-use s1_protocol::pull_request::{PullRequestCheck, PullRequestChecksState};
+use s1_protocol::pull_request::{
+    PullRequestCheck, PullRequestChecksState, ThreadPullRequestSnapshot,
+};
 use serde::Deserialize;
 use serde_json::json;
+use sha2::{Digest, Sha256};
 
 use super::{
     ActivityCursor, Error, Forge, GraphQlRequest, Nodes, Priority, Repository, check_counts,
@@ -67,6 +70,66 @@ struct CommitUser {
 }
 
 impl Forge {
+    pub(super) async fn panel_header(
+        &self,
+        repo: &Repository,
+        detail: &mut super::PullRequest,
+    ) -> Result<PullRequestPanel, Error> {
+        let number = detail.status.number;
+        let head = detail.node.head_ref_oid.clone();
+        let matches_head = detail
+            .node
+            .commits
+            .as_ref()
+            .and_then(|c| c.nodes.last())
+            .is_some_and(|entry| entry.commit.oid.is_some() && entry.commit.oid == head);
+        let (checks, incomplete) = if matches_head {
+            self.watch_checks(repo, number, &mut detail.node, Priority::Interactive)
+                .await
+        } else {
+            (Vec::new(), true)
+        };
+        let complete = !incomplete;
+        let can_mark_ready = matches_head && detail.can_mark_ready();
+        let platform_allows_merge = detail
+            .node
+            .merge_state_status
+            .as_deref()
+            .map(|value| matches!(value, "CLEAN" | "UNSTABLE"));
+        let mut snapshot = detail.snapshot.clone();
+        summarize_checks(&mut snapshot, &checks, !complete);
+        let facts = serde_json::to_vec(&(
+            &detail.status,
+            &head,
+            &detail.node.merge_state_status,
+            detail.node.is_in_merge_queue,
+            can_mark_ready,
+            &detail.merge_methods,
+            &checks,
+            complete,
+            snapshot.review_decision,
+            snapshot.mergeability,
+            &detail.viewer,
+        ))
+        .map_err(|_| Error::Invalid)?;
+        Ok(PullRequestPanel {
+            snapshot,
+            body: None,
+            head_sha: head,
+            merge_methods: detail.merge_methods.clone(),
+            can_mark_ready,
+            checks,
+            checks_complete: Some(complete),
+            platform_allows_merge,
+            in_merge_queue: detail.node.is_in_merge_queue,
+            version: Some(format!("{:x}", Sha256::digest(facts))),
+            patch: None,
+            commits: Vec::new(),
+            reviews: Vec::new(),
+            next_cursor: None,
+        })
+    }
+
     pub(crate) async fn pull_request_panel(
         &self,
         repo: &Repository,
@@ -94,21 +157,7 @@ impl Forge {
                 },
             )
             .await?;
-        let can_mark_ready = detail.can_mark_ready();
-        let (checks, incomplete) = detail.node.checks();
-        detail.snapshot.checks_state = checks_state(&checks, incomplete);
-        let mut panel = PullRequestPanel {
-            snapshot: detail.snapshot,
-            body: None,
-            head_sha: detail.node.head_ref_oid.take(),
-            merge_methods: detail.merge_methods,
-            can_mark_ready,
-            checks,
-            patch: None,
-            commits: Vec::new(),
-            reviews: Vec::new(),
-            next_cursor: None,
-        };
+        let mut panel = self.panel_header(repo, &mut detail).await?;
         match tab {
             PullRequestPanelTab::Description => panel.body = detail.node.body,
             PullRequestPanelTab::Changes => {
@@ -204,10 +253,22 @@ impl Forge {
     }
 }
 
-pub(super) fn checks_state(
+pub(super) fn summarize_checks(
+    snapshot: &mut ThreadPullRequestSnapshot,
     checks: &[PullRequestCheck],
     incomplete: bool,
-) -> Option<PullRequestChecksState> {
+) {
+    let mut statuses = Vec::new();
+    for check in checks {
+        if !statuses.contains(&check.status) {
+            statuses.push(check.status);
+        }
+    }
+    snapshot.check_statuses = Some(statuses);
+    snapshot.checks_state = checks_state(checks, incomplete);
+}
+
+fn checks_state(checks: &[PullRequestCheck], incomplete: bool) -> Option<PullRequestChecksState> {
     let counts = check_counts(checks, incomplete);
     if !counts.failed.is_empty() {
         Some(PullRequestChecksState::Failing)

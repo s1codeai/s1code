@@ -89,6 +89,7 @@ pub(crate) struct MergeOptions {
     pub method: Option<PullRequestMergeMethod>,
     pub default_method: Option<PullRequestMergeMethod>,
     pub remove_agent_credits: bool,
+    pub expected_version: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -129,6 +130,24 @@ impl Forge {
         .await
     }
 
+    pub(super) async fn validate_merge(
+        &self,
+        repo: &Repository,
+        pull: &mut PullRequest,
+        expected_version: Option<&str>,
+        method: PullRequestMergeMethod,
+    ) -> Result<(), Error> {
+        use s1_client_core::pull_requests::{PullRequestFocus, panel_reasons};
+        let current = self.panel_header(repo, pull).await?;
+        if expected_version.is_some_and(|version| current.version.as_deref() != Some(version))
+            || !current.merge_methods.contains(&method)
+            || panel_reasons(&current) != [PullRequestFocus::Ready]
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(())
+    }
+
     pub(crate) async fn merge_pull_request(
         &self,
         repo: &Repository,
@@ -139,7 +158,7 @@ impl Forge {
         if self.native_stack(repo, number).await?.is_some() {
             return Err(Error::Invalid);
         }
-        let pull = self.action_detail(repo, number).await?;
+        let mut pull = self.action_detail(repo, number).await?;
         if pull.status.state == PullRequestState::Merged {
             return Ok(PullRequestPanelActionResult {
                 state: PullRequestState::Merged,
@@ -161,6 +180,10 @@ impl Forge {
             .ok_or(Error::Forbidden)?;
         if !pull.merge_methods.contains(&method) {
             return Err(Error::Forbidden);
+        }
+        if options.expected_version.is_some() {
+            self.validate_merge(repo, &mut pull, options.expected_version.as_deref(), method)
+                .await?;
         }
         let merge_method = match method {
             PullRequestMergeMethod::Merge => "MERGE",
@@ -227,13 +250,19 @@ impl Forge {
         &self,
         repo: &Repository,
         number: NonZeroU32,
+        expected_version: Option<&str>,
     ) -> Result<PullRequestPanelActionResult, Error> {
-        let pull = self.action_detail(repo, number).await?;
+        let mut pull = self.action_detail(repo, number).await?;
         if pull.status.state == PullRequestState::Open && !pull.snapshot.is_draft {
             return Ok(PullRequestPanelActionResult {
                 state: PullRequestState::Open,
                 is_draft: false,
             });
+        }
+        if let Some(version) = expected_version
+            && self.panel_header(repo, &mut pull).await?.version.as_deref() != Some(version)
+        {
+            return Err(Error::Invalid);
         }
         if !pull.can_mark_ready() {
             return Err(Error::Forbidden);

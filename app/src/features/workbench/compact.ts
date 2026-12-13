@@ -1,4 +1,4 @@
-import { agentOf, isLive } from "../../store/session";
+import { agentOf, isOnline } from "../../store/session";
 import { sendMessage } from "../../store/threads";
 import type { ActionResult, ThreadView } from "../../store/types";
 
@@ -9,7 +9,7 @@ export function compactSupported(thread: ThreadView): boolean {
 }
 
 export function compactReady(thread: ThreadView): boolean {
-  return compactSupported(thread) && isLive() && !thread.busy && !thread.archived;
+  return compactSupported(thread) && isOnline(thread.envId) && !thread.busy && !thread.archived;
 }
 
 export function compactThread(thread: ThreadView): Promise<ActionResult> {

@@ -37,6 +37,7 @@ const BRANCH_QUERY: &str =
     "query PullRequestsByHead($owner: String!, $name: String!, $head: String!) {
   repository(owner: $owner, name: $name) {
     pullRequests(first: 20, headRefName: $head, orderBy: {field: UPDATED_AT, direction: DESC}) {
+      pageInfo { hasNextPage }
       nodes { number title url state isDraft isCrossRepository baseRefName headRefName updatedAt }
     }
   }
@@ -53,7 +54,7 @@ const CORE_QUERY: &str = "query PullRequestCore($owner: String!, $name: String!,
       viewerCanUpdate viewerDidAuthor
       isCrossRepository headRepositoryOwner { login }
       author { login avatarUrl ... on User { name } }
-      additions deletions changedFiles mergeable reviewDecision autoMergeRequest { mergeMethod }
+      additions deletions changedFiles mergeable mergeStateStatus isInMergeQueue reviewDecision autoMergeRequest { mergeMethod }
       baseRef { compare(headRef: $headRef) { behindBy } }
       reviewThreads(first: 100, after: $afterThreads) {
         pageInfo { hasNextPage endCursor }
@@ -74,11 +75,11 @@ const CORE_QUERY: &str = "query PullRequestCore($owner: String!, $name: String!,
         nodes { id body submittedAt lastEditedAt state author { login } }
       }
       commits(last: 1) {
-        nodes { commit { statusCheckRollup { contexts(first: 100) {
-          pageInfo { hasNextPage }
+        nodes { commit { oid statusCheckRollup { contexts(first: 100) {
+          pageInfo { hasNextPage endCursor }
           nodes { __typename
-            ... on CheckRun { name status conclusion detailsUrl isRequired(pullRequestNumber: $number) }
-            ... on StatusContext { context state targetUrl description isRequired(pullRequestNumber: $number) }
+            ... on CheckRun { id name status conclusion detailsUrl isRequired(pullRequestNumber: $number) }
+            ... on StatusContext { id context state targetUrl description isRequired(pullRequestNumber: $number) }
           }
         } } } }
       }
@@ -233,6 +234,8 @@ struct Node {
     author: Option<Actor>,
     head_ref_oid: Option<String>,
     mergeable: Option<String>,
+    merge_state_status: Option<String>,
+    is_in_merge_queue: Option<bool>,
     review_decision: Option<String>,
     additions: Option<u32>,
     deletions: Option<u32>,
@@ -375,6 +378,7 @@ struct Commit {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CommitChecks {
+    oid: Option<String>,
     status_check_rollup: Option<Rollup>,
 }
 #[derive(Deserialize)]
@@ -386,6 +390,7 @@ struct Rollup {
 #[serde(tag = "__typename", rename_all_fields = "camelCase")]
 enum Check {
     CheckRun {
+        id: Option<String>,
         name: String,
         status: String,
         conclusion: Option<String>,
@@ -393,6 +398,7 @@ enum Check {
         is_required: Option<bool>,
     },
     StatusContext {
+        id: Option<String>,
         context: String,
         state: String,
         target_url: Option<String>,
@@ -403,14 +409,16 @@ enum Check {
 
 impl From<Check> for PullRequestCheck {
     fn from(value: Check) -> Self {
-        let (name, status, url, description, required) = match value {
+        let (run_id, name, status, url, description, required) = match value {
             Check::CheckRun {
+                id,
                 name,
                 status,
                 conclusion,
                 details_url,
                 is_required,
             } => (
+                id,
                 name,
                 conclusion.unwrap_or(status),
                 details_url,
@@ -418,13 +426,15 @@ impl From<Check> for PullRequestCheck {
                 is_required,
             ),
             Check::StatusContext {
+                id,
                 context,
                 state,
                 target_url,
                 description,
                 is_required,
-            } => (context, state, target_url, description, is_required),
+            } => (id, context, state, target_url, description, is_required),
         };
+        let placeholder = (status == "EXPECTED").then_some(true);
         let status = match status.as_str() {
             "SUCCESS" => PullRequestCheckStatus::Success,
             "FAILURE" | "ERROR" | "TIMED_OUT" | "STARTUP_FAILURE" | "STALE" => {
@@ -442,7 +452,8 @@ impl From<Check> for PullRequestCheck {
             url,
             description,
             required,
-            placeholder: None,
+            placeholder,
+            run_id,
         }
     }
 }
@@ -547,6 +558,13 @@ impl PullRequest {
             },
         })
     }
+
+    pub(crate) fn linked_snapshot(mut self) -> ThreadPullRequestSnapshot {
+        let (checks, incomplete) = self.node.checks();
+        panel::summarize_checks(&mut self.snapshot, &checks, incomplete);
+        self.snapshot
+    }
+
     fn can_mark_ready(&self) -> bool {
         self.status.state == PullRequestState::Open
             && self.snapshot.is_draft
@@ -640,6 +658,7 @@ impl Node {
                 _ => None,
             },
             checks_state: None::<PullRequestChecksState>,
+            check_statuses: None,
             mergeability: self.mergeability(),
             rebase_required: None,
         };
@@ -681,13 +700,16 @@ impl Forge {
                 },
             )
             .await?;
-        let Some(repository) = answer.repository else {
-            return Ok(None);
-        };
-        let mut nodes =
-            repository.pull_requests.nodes.into_iter().filter(|node| {
-                node.head_ref_name == branch && node.is_cross_repository == Some(false)
-            });
+        let pulls = answer.repository.ok_or(Error::NotFound)?.pull_requests;
+        let incomplete = pulls.has_more()
+            || pulls
+                .nodes
+                .iter()
+                .any(|node| node.head_ref_name == branch && node.is_cross_repository.is_none());
+        let mut nodes = pulls
+            .nodes
+            .into_iter()
+            .filter(|node| node.head_ref_name == branch && node.is_cross_repository == Some(false));
         let first = nodes.next();
         let selected = match first {
             Some(node) if matches!(node.state, State::Open) => Some(node),
@@ -695,6 +717,13 @@ impl Forge {
                 .find(|node| matches!(node.state, State::Open))
                 .or(node),
         };
+        if incomplete
+            && !selected
+                .as_ref()
+                .is_some_and(|node| matches!(node.state, State::Open))
+        {
+            return Err(Error::Invalid);
+        }
         Ok(selected.map(|node| node.status(repo)))
     }
 
@@ -732,7 +761,11 @@ impl Forge {
         let query = if repo.host.cloud() {
             Cow::Borrowed(CORE_QUERY)
         } else {
-            Cow::Owned(CORE_QUERY.replace("isRequired(pullRequestNumber: $number)", ""))
+            Cow::Owned(
+                CORE_QUERY
+                    .replace("isRequired(pullRequestNumber: $number)", "")
+                    .replace("isInMergeQueue", ""),
+            )
         };
         let answer: DetailAnswer = self.graphql(&repo.host, priority, &GraphQlRequest {
             query: &query, operation_name: "PullRequestCore",

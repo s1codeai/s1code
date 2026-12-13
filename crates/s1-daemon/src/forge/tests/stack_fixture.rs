@@ -132,6 +132,7 @@ async fn seeded_stack(
     assert_eq!(stack.layers.len(), 2);
     let request = PullRequestStackRebaseRequest {
         stack_number: stack.number.unwrap(),
+        expected_stack_base: Some(stack.base),
         expected_stack_heads: stack
             .layers
             .into_iter()
@@ -149,6 +150,20 @@ async fn seeded_stack(
 async fn native_stack_pins_remote_heads_and_rebases_lower_then_upper() {
     let temp = tempfile::tempdir().unwrap();
     let (_server, engine, checkout, request) = seeded_stack(false, temp.path()).await;
+    let mut retargeted = request.clone();
+    retargeted.expected_stack_base = Some("other".into());
+    let rejected = engine
+        .rebase_pull_request_stack(retargeted)
+        .await
+        .unwrap_err();
+    assert_eq!(rejected.params["reason"], "stack_changed");
+    let mut reordered = request.clone();
+    reordered.expected_stack_heads.reverse();
+    let rejected = engine
+        .rebase_pull_request_stack(reordered)
+        .await
+        .unwrap_err();
+    assert_eq!(rejected.params["reason"], "stack_changed");
     let mut outdated = request.clone();
     outdated.expected_stack_heads[0].head_sha = "a".repeat(40);
     let rejected = engine

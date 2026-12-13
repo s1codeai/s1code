@@ -1,4 +1,4 @@
-import { View, type JSX } from "nsh";
+import { View, type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
@@ -23,6 +23,7 @@ export type IconButtonProps = {
   tooltip?: JSX.Element;
   tip?: boolean | Omit<TipProps, "label">;
   testID?: string;
+  buttonRef?: (button: ViewRef) => void;
   onPress?: () => void;
   onPressDown?: () => void;
 };
@@ -51,6 +52,7 @@ export function IconButton(props: IconButtonProps) {
   return (
     <BaseButton
       testID={props.testID}
+      ref={(button) => props.buttonRef?.(button)}
       disabled={props.disabled}
       selected={props.selected}
       accessibilityLabel={props.label}

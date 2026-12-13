@@ -52,6 +52,8 @@ import preferences from "../../assets/icons/preferences.svg";
 import pull from "../../assets/icons/pull.svg";
 import pullRequest from "../../assets/icons/pull-request.svg";
 import push from "../../assets/icons/push.svg";
+import railCollapse from "../../assets/icons/rail-collapse.svg";
+import railExpand from "../../assets/icons/rail-expand.svg";
 import refresh from "../../assets/icons/refresh.svg";
 import rename from "../../assets/icons/rename.svg";
 import reply from "../../assets/icons/reply.svg";
@@ -136,6 +138,8 @@ export const icons = {
   pull,
   "pull-request": pullRequest,
   push,
+  "rail-collapse": railCollapse,
+  "rail-expand": railExpand,
   refresh,
   rename,
   reply,

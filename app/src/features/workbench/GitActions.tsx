@@ -2,14 +2,16 @@ import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import type { ThreadView } from "../../store/types";
-import { isOnline, rootOf } from "../../store/session";
+import { canWriteSourceControl, isOnline, rootOf } from "../../store/session";
 import { Dialog } from "../../ui/Dialog";
+import { Button } from "../../ui/Button";
 import { MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
 import { Txt } from "../../ui/Txt";
 import { CommandOutput, CommitDialog, GitProgress, phaseLabels } from "./CommitDialog";
-import { DetailRow, SplitRow } from "./DetailsParts";
+import { SplitRow } from "./DetailsParts";
 import { initializeGit, refreshGitState, threadGitInitTarget } from "./git";
-import { createGitActions, quickActions, type GitActionsState } from "./gitFlow";
+import { clearCommitRequest, commitRequest, createGitActions, quickActions, type GitActionsState } from "./gitFlow";
+import { threadKey } from "../../store/session";
 import { PublishRepositoryDialog } from "./PublishRepositoryDialog";
 
 function PushOutputDialog(props: { git: GitActionsState; open: boolean; onOpenChange: (open: boolean) => void }) {
@@ -35,43 +37,52 @@ function PushOutputDialog(props: { git: GitActionsState; open: boolean; onOpenCh
   );
 }
 
-export function GitActions(props: { thread: ThreadView; changes?: boolean }) {
+export function GitActions(props: { thread: ThreadView }) {
   const git = createGitActions(() => props.thread);
+  const writable = () => canWriteSourceControl(props.thread);
   const pushOutputOpen = signal(false);
   const publishTarget = signal<{ key: string; thread: ThreadView; envId: string; cwd: string } | null>(null);
   const activePublish = () => {
     const target = publishTarget();
-    return target?.key === git.checkoutKey() && isOnline(props.thread.envId) ? target : null;
+    return target?.key === git.checkoutKey() && writable() ? target : null;
   };
-  watch(() => [git.checkoutKey(), isOnline(props.thread.envId)] as const, () => {
+  watch(() => [git.checkoutKey(), writable()] as const, () => {
     if (!activePublish()) publishTarget.set(null);
     pushOutputOpen.set(false);
   });
   const openPublish = () => {
     const thread = props.thread;
     const cwd = rootOf(thread);
-    if (cwd && !git.busy() && git.info()?.canPublish) publishTarget.set({ key: git.checkoutKey(), thread, envId: thread.envId, cwd });
+    if (cwd && writable() && !git.busy() && git.info()?.canPublish) publishTarget.set({ key: git.checkoutKey(), thread, envId: thread.envId, cwd });
   };
+  watch(() => [commitRequest(), git.info()] as const, ([request, info]) => {
+    if (request !== threadKey(props.thread) || !info) return;
+    clearCommitRequest();
+    if (info.canCommit && !git.busy()) void git.commitOnly();
+  });
   const quick = () => quickActions[git.choice()];
   const running = () => git.runningAction();
-  const phase = () => git.progress().find((action) => action.running)?.label;
+  const pending = () => Boolean(running() || git.activeProgress());
   const title = () => {
+    const step = git.activeProgress()?.label;
+    if (step) return phaseLabels[step]();
     const action = running();
     if (action) {
-      const step = phase();
-      if (step) return phaseLabels[step]();
       return action === "pull" ? t("git.progress.pulling") : quickActions[action].label();
     }
     return git.success()?.title() ?? (git.loading() ? t("git.action.loading") : quick().label());
   };
   const result = () => running() ? undefined : git.success()?.description?.() || undefined;
-  const id = (name: string) => props.changes ? `changes-git-${name}` : `git-${name}`;
+  const id = (name: string) => `changes-git-${name}`;
   const hint = () => {
-    if (running()) return undefined;
+    if (pending()) return undefined;
     if (git.busy()) return t("git.action.busy");
     if (git.success()) return result();
     if (git.loading()) return undefined;
+    if (!isOnline(props.thread.envId)) return t("failure.disconnected");
+    if (!writable() && !git.canPrimary()) return t("sharing.access.readOnly");
     if (git.info()?.unresolvedConflicts) return t("git.action.error.unresolvedConflicts");
+    if (git.info()?.merging) return t("git.action.mergeFullIndex");
     if (git.info()?.canCommit && !git.info()?.canGenerate) return t("git.action.reviewMessage");
     return quick().hint?.() ?? quick().tip?.();
   };
@@ -85,7 +96,7 @@ export function GitActions(props: { thread: ThreadView; changes?: boolean }) {
   };
   const hasMenuContent = () => {
     const info = git.info();
-    if (!info) return false;
+    if (!info || !writable()) return false;
     return info.canCommit || (offersPush() && info.canPush) || (offersPr() && info.canCreatePr) || offersPublish()
       || notice() !== undefined || git.output() != null;
   };
@@ -98,12 +109,13 @@ export function GitActions(props: { thread: ThreadView; changes?: boolean }) {
   const initTarget = () => git.choice() === "initialize" ? threadGitInitTarget(props.thread) : undefined;
   const repositoryActions = (
     <If when={git.info()?.repo || (git.checkoutKey() && !git.info())}>
-      <View class="min-w-0" classList={{ "w-full": !props.changes }} testID={props.changes ? "changes-git-actions" : "details-git-actions"}>
+      <View class="min-w-0 shrink flex-row items-center gap-2" testID="changes-git-actions">
+        <If when={result()}>
+          {(text) => <Txt testID="changes-git-result" size="small" tone="3" lines={1} shrink middle>{text()}</Txt>}
+        </If>
         <SplitRow
-          compact={props.changes}
           icon={git.success() ? "check" : quick().icon}
           label={title()}
-          note={result()}
           detail={<If when={running() && git.elapsed() > 0}>
             <Txt size="small" tone="3" tabular>{t("git.action.elapsed", { seconds: git.elapsed() })}</Txt>
           </If>}
@@ -113,10 +125,10 @@ export function GitActions(props: { thread: ThreadView; changes?: boolean }) {
           menuLabel={menuLabel()}
           menuTooltip={menuLabel()}
           menuDisabled={git.busy() || !hasMenuContent()}
-          menuHidden={Boolean(running()) && !props.changes}
+          menuHidden={pending()}
           onMenuOpen={refresh}
           triggerTestID={id("action-menu")}
-          busy={Boolean(running())}
+          busy={pending()}
           success={Boolean(git.success())}
           steady={git.settling()}
           onPress={() => git.choice() === "noRemote" ? openPublish() : void git.primary()}
@@ -155,7 +167,8 @@ export function GitActions(props: { thread: ThreadView; changes?: boolean }) {
   return (
     <>
       <If when={initTarget()}>
-        <DetailRow icon={quick().icon} testID={id("action-initialize")}
+        <Button icon={quick().icon} variant="outline" testID={id("action-initialize")}
+          disabled={initializeGit.busy()}
           label={initializeGit.busy() ? t("git.action.initializing") : quick().label()}
           onPress={initializeGit.busy() ? undefined : () => {
             const current = initTarget();

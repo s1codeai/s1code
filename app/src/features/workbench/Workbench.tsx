@@ -1,6 +1,7 @@
 import { keymap, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { absolutePath, LOCAL, threadKey } from "../../store/session";
+import { watch } from "../../lib/reactive";
+import { absolutePath, isOnline, LOCAL, threadKey } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { currentThread, openThread } from "../../store/selection";
 import { Button } from "../../ui/Button";
@@ -8,7 +9,7 @@ import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { Kbd } from "../../ui/Kbd";
 import { columnWidth, composerGutter, isNarrow, readingPane } from "../../ui/layout";
-import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
+import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuSeparator, MenuTrigger } from "../../ui/Menu";
 import { PanelTab } from "../../ui/PanelTab";
 import { Pressable } from "../../ui/Pressable";
 import { Tip } from "../../ui/Tip";
@@ -20,9 +21,12 @@ import {
   activeWorkbenchPane,
   canReopenPane,
   closeAllPanes,
+  closeWorkbenchPane,
+  forgetPane,
   closeOtherPanes,
   closePanesRightOf,
   hideWorkbench,
+  openSideChat,
   openWorkbench,
   pinPane,
   replaceTerminalPane,
@@ -31,13 +35,14 @@ import {
   toggleWorkbenchMaximized,
   workbenchActiveId,
   workbenchIsMaximized,
+  workbenchOwner,
   workbenchPanes,
   type WorkbenchPane,
 } from "../../shared/panes";
 import { sidebarCollapsed } from "../sidebar/view";
 import { Conversation } from "../thread/Conversation";
 import { sideScope, ThreadScopeContext } from "../thread/scope";
-import { closePane, isSideChat, launch, launcherBlocked, launcherEntries, bringToMainChat, paneThread, sideChatAnswer, type LauncherKind } from "./actions";
+import { closePane, isSideChat, launch, launcherBlocked, launcherEntries, launcherKeys, bringToMainChat, paneThread, sideChatAnswer, sideChats, type LauncherKind } from "./actions";
 import { describePane, paneBadge, terminalNumber, type ChatPane, type TerminalPane } from "./tabs";
 import { DiffPanel } from "./DiffPanel";
 import { HistoryPanel } from "./HistoryPanel";
@@ -45,6 +50,8 @@ import { FilesPanel } from "./FilesPanel";
 import { TerminalPanel } from "./TerminalPanel";
 import { pullRequestTone } from "../thread/PullRequests";
 import { PullRequestPanel } from "./PullRequestPanel";
+import { ThreadTools } from "./DetailsCard";
+import { CrewPanel } from "./AgentCrew";
 import { LinkedItemsPanel } from "./LinkedItemsPanel";
 import { IssuePanel } from "./IssuePanel";
 import { PanelBar } from "../../ui/PanelBar";
@@ -157,7 +164,7 @@ function TabMenu(props: { pane: WorkbenchPane }) {
 function LaunchItems(props: { testPrefix: string }) {
   return (
     <>
-      <Each of={launcherEntries} key={(entry) => entry.kind}>
+      <Each of={launcherEntries()} key={(entry) => entry.kind}>
         {(entry) => (
           <MenuItem
             label={entry().label()}
@@ -176,7 +183,7 @@ function LaunchItems(props: { testPrefix: string }) {
   );
 }
 
-function Strip() {
+function Strip(props: { overlay: boolean }) {
   return (
     <View class="shrink-0 border-b border-line-1">
       <TitleBar left={isNarrow() || (workbenchIsMaximized() && sidebarCollapsed())} right>
@@ -219,13 +226,9 @@ function Strip() {
           onPress={toggleWorkbenchMaximized}
           testID="maximize-workbench"
         />
-        <IconButton
-          icon="workbench-on"
-          label={t("workbench.hide")}
-          tip={{ shortcut: shortcuts.workbench }}
-          onPress={hideWorkbench}
-          testID="close-workbench"
-        />
+        <If when={props.overlay || workbenchIsMaximized() ? currentThread() : undefined}>
+          {(thread) => <ThreadTools thread={thread()} width={0} />}
+        </If>
       </TitleBar>
     </View>
   );
@@ -233,7 +236,7 @@ function Strip() {
 
 function Launcher() {
   keymap.bind(
-    Object.fromEntries(launcherEntries.map((entry) => [entry.key, () => launch(entry.kind)])),
+    launcherKeys(),
     { when: "notEditing" },
   );
   return (
@@ -242,7 +245,7 @@ function Launcher() {
         <View class="items-center pb-2">
           <Txt weight="medium">{t("workbench.openPanel")}</Txt>
         </View>
-        <Each of={launcherEntries} key={(entry) => entry.kind}>
+        <Each of={launcherEntries()} key={(entry) => entry.kind}>
           {(entry) => (
             <Pressable
               shape="option"
@@ -267,6 +270,8 @@ function Launcher() {
 
 function SideChat(props: { pane: ChatPane }) {
   const thread = () => paneThread(props.pane);
+  const siblings = () => isSideChat(thread()) ? sideChats(currentThread()) : [];
+  const title = () => describePane(props.pane).label;
   return (
     <ThreadScopeContext.Provider value={sideScope}>
       <View
@@ -274,9 +279,20 @@ function SideChat(props: { pane: ChatPane }) {
         class={`h-full min-h-0 min-w-0 flex-1 flex-col bg-background ${readingPane}`}
       >
         <PanelBar>
-          <Txt size="small" tone="2" lines={1} grow testID="side-chat-title">
-            {describePane(props.pane).label}
-          </Txt>
+          <If when={siblings().length > 1} else={<Txt size="small" tone="2" lines={1} grow testID="side-chat-title">{title()}</Txt>}>
+            <View class="min-w-0 flex-1 items-start">
+              <Menu label={t("workbench.sideChat")} trigger={<MenuTrigger variant="toolbar" label={title()} testID="side-chat-title" />}>
+                <Scroll class="max-h-[260px]">
+                  <Each of={siblings()} key={threadKey}>
+                    {(chat) => (
+                      <MenuItem label={chat().title || t("sideChat.untitled")} checkable checked={chat().threadId === props.pane.threadId}
+                        testID={`side-chat-choice-${chat().threadId}`} onSelect={() => openSideChat(chat().threadId, chat().envId)} />
+                    )}
+                  </Each>
+                </Scroll>
+              </Menu>
+            </View>
+          </If>
           <If when={isSideChat(thread())}>
             <IconButton
               icon="reply"
@@ -284,7 +300,7 @@ function SideChat(props: { pane: ChatPane }) {
               label={t("sideChat.bringBack")}
               tip={{ detail: t("sideChat.bringBackDetail") }}
               disabled={sideChatAnswer().length === 0}
-              onPress={() => bringToMainChat(describePane(props.pane).label)}
+              onPress={() => bringToMainChat(title())}
               testID="side-chat-bring-back"
             />
           </If>
@@ -317,11 +333,33 @@ function SideChat(props: { pane: ChatPane }) {
   );
 }
 
-export function Workbench() {
+function trackLinkedTargets() {
+  watch(() => {
+    const thread = currentThread();
+    const pane = activeWorkbenchPane();
+    if (!thread || !pane || !isOnline(thread.envId) || threadKey(thread) !== workbenchOwner()) return null;
+    if (pane.kind === "issue" && !thread.issues.some((issue) => issue.url === pane.url)) return pane.id;
+    if (pane.kind === "pr" && !thread.gitStatus?.prLookupFailed &&
+      !thread.pullRequests.some((pr) => pr.url === pane.url || pr.url === pane.stackAnchor)) return pane.id;
+    return null;
+  }, (id) => {
+    if (!id) return;
+    openWorkbench("linked");
+    closeWorkbenchPane(id);
+    forgetPane(id);
+  });
+}
+
+export function Workbench(props: { overlay?: boolean }) {
+  trackLinkedTargets();
+  keymap.bind(shortcuts.close, () => {
+    if (workbenchIsMaximized()) toggleWorkbenchMaximized();
+    else hideWorkbench();
+  }, { when: "notEditing" });
   const width = signal(540);
   return (
     <View testID="workbench" class="h-full w-full flex-col bg-background" onLayout={({ bounds }) => width.set(bounds.size.width)}>
-      <Strip />
+      <Strip overlay={props.overlay === true} />
       <If when={activeWorkbenchPane()} else={<Launcher />}>
         {(pane) => (
           <>
@@ -336,9 +374,12 @@ export function Workbench() {
             </If>
             <If when={currentThread()}>
               {(thread) => (
-                <Each of={activeForgePanes(pane())} key={(entry) => `${threadKey(thread())}/${entry.id}`}>
-                  {(entry) => <ForgePanel thread={thread()} pane={entry()} />}
-                </Each>
+                <>
+                  <If when={pane().kind === "crew"}><CrewPanel thread={thread()} /></If>
+                  <Each of={activeForgePanes(pane())} key={(entry) => `${threadKey(thread())}/${entry.id}`}>
+                    {(entry) => <ForgePanel thread={thread()} pane={entry()} />}
+                  </Each>
+                </>
               )}
             </If>
             <Each of={workbenchPanes().filter(isTerminalPane)} key={(candidate) => candidate.id}>

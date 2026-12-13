@@ -1260,6 +1260,7 @@ async fn turn_and_thread_diffs_read_the_checkpoint_refs() {
                 base: None,
                 commit: None,
                 ignore_whitespace: false,
+                stat_only: false,
                 path: None,
                 turn_id,
             },

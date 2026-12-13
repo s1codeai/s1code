@@ -64,6 +64,8 @@ pub struct PullRequestCheck {
     pub required: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub placeholder: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
 }
 
 crate::string_enum! {
@@ -143,6 +145,8 @@ pub struct ThreadPullRequestSnapshot {
     pub changed_files: Option<u32>,
     pub review_decision: Option<PullRequestReviewDecision>,
     pub checks_state: Option<PullRequestChecksState>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub check_statuses: Option<Vec<PullRequestCheckStatus>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mergeability: Option<PullRequestMergeability>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -242,6 +246,7 @@ impl GitStatusPullRequest {
                 changed_files: None,
                 review_decision: None,
                 checks_state: None,
+                check_statuses: None,
                 mergeability: None,
                 rebase_required: None,
             }),

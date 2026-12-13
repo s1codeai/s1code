@@ -2,8 +2,8 @@ import { open, test } from "nsh/test";
 
 test("a Git workspace shows status and can launch from a ref or reuse a worktree", async () => {
   const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1280, height: 820, storage: { locale: "en", "details-card": "1" } });
-  await app.waitFor("id:details-checkout >> text:main", { timeout: 20000 });
-  await app.waitFor("id:details-branch-picker");
+  await app.waitFor("id:composer-branch-picker >> text:main", { timeout: 20000 });
+  await app.waitFor("id:details-checkout-options");
   await app.screenshot("app/shots/worktree-toolbar.png");
   await app.press("id:nav-new");
   await app.waitFor("id:new-project-menu");
@@ -20,7 +20,7 @@ test("a Git workspace shows status and can launch from a ref or reuse a worktree
   await app.waitFor("id:composer-input", { timeout: 20000 });
   await app.waitFor("id:approval-once", { timeout: 20000 });
   await app.press("id:approval-once");
-  await app.waitFor("id:details-checkout >> text:s1code/fix-parser", { timeout: 20000 });
+  await app.waitFor("id:composer-branch-picker >> text:s1code/fix-parser", { timeout: 20000 });
   await app.screenshot("app/shots/worktree-sidebar-en.png");
   await app.rightClick("id:thread-title");
   await app.press("id:thread-menu-new-on-branch");

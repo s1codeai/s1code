@@ -3,10 +3,10 @@ import { updateBusy, updates } from "../../store/updates";
 import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
-import { detailsOpen, toggleDetails } from "../../shared/layout";
+import { detailsOpen, toggleDetails, toggleThreadWorkbench } from "../workbench/tools";
 import { openWorktreeSettings } from "../environments/target";
 import { openUsageSettings, searchOpen, setSearchOpen, setSettingsOpen } from "../../shared/dialogs";
-import { openWorkbench, toggleWorkbench, toggleWorkbenchMaximized, workbenchOpen } from "../../shared/panes";
+import { openWorkbench, toggleWorkbenchMaximized, workbenchOpen } from "../../shared/panes";
 import { shortcuts } from "../../shared/shortcuts";
 import { currentThread, currentThreadId, isComposingNew, newThreadProject, preferredGroupProject, startNewThread, startNewThreadHere } from "../../store/selection";
 import { LOCAL, agentsIn, environmentOf, environments, isLive, projectGroups, projectOf, source, threadKey, threads } from "../../store/session";
@@ -193,11 +193,11 @@ function workbenchCommands(active: ThreadView | undefined): PaletteCommand[] {
     },
   };
   return [
-    { id: "action:workbench", label: workbenchOpen() ? t("workbench.hide") : t("workbench.show"), group, shortcut: shortcuts.workbench, icon: workbenchOpen() ? "workbench-on" : "workbench", run: toggleWorkbench },
+    { id: "action:workbench", label: workbenchOpen() ? t("workbench.hide") : t("workbench.show"), group, shortcut: shortcuts.workbench, icon: workbenchOpen() ? "workbench-on" : "workbench", run: toggleThreadWorkbench },
     { id: "action:details", label: detailsOpen() ? t("details.hide") : t("details.show"), group, shortcut: shortcuts.details, icon: "details", run: toggleDetails },
     { id: "action:maximize", label: t("workbench.maximize"), group, shortcut: shortcuts.maximize, icon: "maximize", run: toggleWorkbenchMaximized },
     ...(active && compactSupported(active) ? [compact] : []),
-    ...launcherEntries.map((entry): PaletteCommand => ({
+    ...launcherEntries().map((entry): PaletteCommand => ({
       id: `action:launch-${entry.kind}`,
       label: entry.label(),
       group,
