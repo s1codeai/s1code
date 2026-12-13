@@ -322,6 +322,20 @@ test("terminal text opens the app context menu and the floating trigger keeps th
   await expect(page.getByTestId("terminal-copy")).toBeVisible();
   await expect(page.getByTestId("terminal-add-to-chat")).toBeDisabled();
   await page.keyboard.press("Escape");
+  await expect(page.getByTestId("terminal-copy")).toBeHidden();
+
+  const box = await terminal.boundingBox();
+  if (!box) throw new Error("Missing terminal bounds");
+  for (const y of [Math.round(box.height / 2), Math.round(box.height - 8)]) {
+    await terminal.click({ button: "right", position: { x: 32, y } });
+    const copy = page.getByTestId("terminal-copy");
+    await expect(copy).toBeVisible();
+    await expect(page.getByTestId("terminal-clear")).toBeInViewport({ ratio: 1 });
+    const copyBox = await copy.boundingBox();
+    expect(Math.abs(copyBox!.y - (box.y + y))).toBeLessThan(160);
+    await page.keyboard.press("Escape");
+    await expect(copy).toBeHidden();
+  }
 
   await selectTerminalOutput(output);
   const actions = page.getByRole("button", { name: "Selection actions", exact: true });

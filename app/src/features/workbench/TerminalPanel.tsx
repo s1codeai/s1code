@@ -1,4 +1,4 @@
-import { Clipboard, effect, platform, signal, View } from "nsh";
+import { Clipboard, effect, platform, signal, View, type Point } from "nsh";
 import { t } from "nsh/i18n";
 import type { MenuItem as NativeMenuItem } from "nsh/desktop";
 import { latest, task } from "../../lib/reactive";
@@ -24,10 +24,15 @@ export function TerminalPanel(props: { envId: string; threadId: string; terminal
   const actionSelection = signal<SelectionRecord | null>(null);
   const contextSelection = signal<SelectionRecord | null>(null);
   const web = platform.os === "web";
-  const webMenuOpen = signal(false);
+  const webMenuPoint = signal<Point | null>(null);
   const changeContextMenu = (open: boolean) => {
     contextSelection.set(open ? selection() : null);
-    if (web) webMenuOpen.set(open);
+    if (!open) webMenuPoint.set(null);
+  };
+  const openContextAt = (point: Point) => {
+    if (webMenuPoint()) return;
+    changeContextMenu(true);
+    webMenuPoint.set(point);
   };
   const selectionLabel = () => t("context.selectionActions");
   const selectionTurn = latest();
@@ -148,24 +153,29 @@ export function TerminalPanel(props: { envId: string; threadId: string; terminal
     props.onReopen?.(opened);
   });
 
+  const terminal = () => (
+    <View
+      class="min-h-0 min-w-0 flex-1 flex-col"
+      selectable
+      selectionMenu={web ? undefined : nativeSelectionMenu()}
+      onMouseUp={web ? ({ button, position }) => {
+        if (button === "right") openContextAt(position);
+      } : undefined}
+      onContextMenu={web ? ({ position }) => openContextAt(position) : undefined}
+      onSelectionChange={({ text, start }) => select(text, start)}
+    >
+      <Terminal label={t("terminal.label")} testID="terminal-view" terminalRef={feed.ref} onData={send} onResize={resize} />
+    </View>
+  );
+
   return (
-    <View testID="terminal-panel" class="min-h-0 min-w-0 flex-1 flex-col bg-background">
+    <View testID="terminal-panel" class="min-h-0 min-w-0 flex-1 flex-col bg-background" classList={{ relative: web }}>
+      {web ? terminal() : undefined}
       <ContextMenu
-        open={web ? webMenuOpen() : undefined}
+        open={web ? webMenuPoint() !== null : undefined}
+        anchorPoint={web ? webMenuPoint() : undefined}
         onOpenChange={changeContextMenu}
-        trigger={
-          <View
-            class="min-h-0 min-w-0 flex-1 flex-col"
-            selectable
-            selectionMenu={web ? undefined : nativeSelectionMenu()}
-            onMouseUp={web ? ({ button }) => {
-              if (button === "right" && !webMenuOpen()) changeContextMenu(true);
-            } : undefined}
-            onSelectionChange={({ text, start }) => select(text, start)}
-          >
-            <Terminal label={t("terminal.label")} testID="terminal-view" terminalRef={feed.ref} onData={send} onResize={resize} />
-          </View>
-        }
+        trigger={web ? undefined : terminal()}
       >
         <SelectionMenu record={contextSelection} testID="terminal" />
         <MenuSeparator />

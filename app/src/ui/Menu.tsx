@@ -1,4 +1,4 @@
-import { context, signal, View, type JSX, type Signal } from "nsh";
+import { context, signal, View, type JSX, type Point, type Signal } from "nsh";
 import {
   Button as BaseButton,
   ContextMenu as BaseContextMenu,
@@ -87,7 +87,8 @@ export function Menu(props: MenuProps) {
 }
 
 export type ContextMenuProps = {
-  trigger: JSX.Element;
+  trigger?: JSX.Element;
+  anchorPoint?: Point | null;
   open?: boolean;
   children: JSX.Element;
   onOpenChange?: (open: boolean) => void;
@@ -99,9 +100,10 @@ export function ContextMenu(props: ContextMenuProps) {
     <TriggerContext.Provider value={{ open: () => props.open ?? open() }}>
       <BaseContextMenu
         open={props.open}
+        class={props.trigger === undefined ? "absolute left-0 top-0" : undefined}
         offset={2}
         margin={popupMargin()}
-        trigger={props.trigger}
+        trigger={props.trigger ?? <View class="absolute size-0" style={{ left: props.anchorPoint?.x, top: props.anchorPoint?.y, pointerEvents: "none" }} />}
         onOpenChange={(event) => {
           open.set(event.open);
           props.onOpenChange?.(event.open);
