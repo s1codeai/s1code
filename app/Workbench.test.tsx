@@ -105,6 +105,7 @@ for (const [locale, colorScheme] of [["en", "light"], ["zh-CN", "dark"]] as cons
     const app = await open("./App.tsx", { ...wide, reducedMotion: true, platform: "web", colorScheme, storage: { locale } });
     await app.waitFor("id:nav-review", { timeout: 10000 });
     await app.press("id:nav-review");
+    await app.waitFor("id:forge-page-pullRequests");
     await app.setViewport(270, 820);
     await app.waitFor("id:review-issues");
     expect(app.layout("id:review-issues")?.clipped).toBe(false);

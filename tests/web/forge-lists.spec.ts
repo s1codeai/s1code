@@ -212,19 +212,20 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   await detail.getByText("pull request", { exact: true }).click();
   await expect(page.getByTestId("review-tab-pullRequests-1")).toBeVisible();
   await expect(page.getByTestId("review-tab-pullRequests-2")).toBeVisible();
-  await expect(detail.getByTestId("pr-title")).toHaveText(longTitle);
+  await expect(detail.getByTestId("pr-title")).toHaveAttribute("aria-label", longTitle);
+  await expect(detail.getByTestId("pr-title")).toHaveText(/…$/);
   const edit = detail.getByTestId("pr-title-input-edit");
   await expect(edit).toBeVisible();
   const [detailBounds, editBounds] = await Promise.all([detail.boundingBox(), edit.boundingBox()]);
   expect(detailBounds!.width).toBeCloseTo(565, -2);
   expect(editBounds!.x + editBounds!.width).toBeLessThan(detailBounds!.x + detailBounds!.width);
   await expect(detail.getByText("Check 1", { exact: true })).toHaveCount(0);
-  await detail.getByRole("button", { name: "Checks", exact: true }).first().click();
+  await detail.getByTestId("pr-open-checks").click();
   await expect(detail.getByText("Check 1", { exact: true })).toBeVisible();
   await page.getByTestId("forge-toggle-detail").click();
   await expect(detail).toHaveCount(0);
   await page.getByTestId("forge-toggle-detail").click();
-  await expect(detail.getByTestId("pr-title")).toHaveText(longTitle);
+  await expect(detail.getByTestId("pr-title")).toHaveAttribute("aria-label", longTitle);
   await detail.getByTestId("pr-tab-timeline").click();
   await expect(detail.getByTestId("pr-review-activity")).toContainText(
     /viewer removed the review request for org\/team.*CI failed, then passed on rerun.*CI started.*Update boundary test.*CI failed.*viewer requested review from org\/team/s,

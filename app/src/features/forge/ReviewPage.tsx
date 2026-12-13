@@ -251,8 +251,8 @@ export function ReviewPage(props: { kind: ForgeListKind }) {
       </>
     }>
       <ResizeSplit label={t("forge.resizeDetail")}
-        first={{ body: list(), size: visible() ? listWidth() : undefined, min: 235, visible: !expanded(), onResize: listWidth.set }}
-        second={{ body: <If when={visible()}>{detail()}</If>, min: 315, visible: !!visible() }} />
+        first={{ body: list, size: () => visible() ? listWidth() : undefined, min: 235, visible: () => !expanded(), onResize: listWidth.set }}
+        second={{ body: () => <If when={visible()}>{detail()}</If>, min: 315, visible: () => !!visible() }} />
     </If>
   </View>;
 }

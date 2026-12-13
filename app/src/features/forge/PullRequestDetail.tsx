@@ -259,7 +259,7 @@ export function PullRequestDetail(props: DetailProps) {
   const descriptionOpen = signal(true);
   const checksOverride = signal<boolean | null>(null);
   const failing = () => panel()?.checks.some(({ status }) => status === "failure" || status === "actionRequired") === true;
-  const checksOpen = () => checksOverride() ?? failing();
+  const checksOpen = () => checksOverride() ?? (failing() || sectionOf(props.scopeKey) === "checks");
   const checkScroll = pending();
   let section: ViewRef | undefined;
   let scroller: ScrollRef | undefined;
@@ -385,7 +385,7 @@ export function PullRequestDetail(props: DetailProps) {
           options={tabs().map((choice) => ({ value: choice, label: tabLabel[choice](), testID: `pr-tab-${choice}` }))} />
         <If when={panel()}>
           {(value) => <View class="min-w-0 shrink flex-row" tooltip={<Tip label={pullRequestStatus(value())} />}>
-            <Pressable shape="chip" label={t("pr.checks")} onPress={revealChecks}>
+            <Pressable shape="chip" label={t("pr.checks")} testID="pr-open-checks" onPress={revealChecks}>
               <View class="min-w-0 shrink flex-row items-center gap-1">
                 <Icon name={checkStyle().icon} size={14} tone={checkStyle().tone} />
                 <Txt size="small" tone="2" shrink lines={1} testID="pr-status-summary">{checksSummary(value().checks)}</Txt>

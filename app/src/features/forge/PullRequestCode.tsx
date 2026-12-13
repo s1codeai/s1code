@@ -306,7 +306,7 @@ export function PullRequestCode(props: CodeProps) {
       </View>}
     </If>
     <ResizeSplit label={t("forge.resizeFileTree")}
-      first={{ min: 145, body: <If when={patch().startsWith("diff --git ")} else={
+      first={{ min: 145, body: () => <If when={patch().startsWith("diff --git ")} else={
         <Scroll class="min-h-0 flex-1" contentClass="px-4 py-3">
           <If when={scoped.error()} else={<Txt tone="3" size={patch() ? "code" : "small"}>
             {scoped.loading() ? t("pr.loading") : patch() || t("pr.noChanges")}
@@ -329,7 +329,7 @@ export function PullRequestCode(props: CodeProps) {
             <DiffCounts added={file.added} removed={file.deleted} />
           </View>} />
       </If> }}
-      second={{ min: 110, size: treeWidth(), visible: showFiles(), onResize: treeWidth.set,
-        body: <DiffFileTree files={list()} fill onPick={viewed.reveal} accessory={(file) => checkbox(file.path)} /> }} />
+      second={{ min: 110, size: treeWidth, visible: showFiles, onResize: treeWidth.set,
+        body: () => <DiffFileTree files={list()} fill onPick={viewed.reveal} accessory={(file) => checkbox(file.path)} /> }} />
   </View>;
 }
