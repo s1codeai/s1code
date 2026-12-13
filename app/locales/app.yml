@@ -7761,8 +7761,8 @@ pr.mergeMethod:
   zh-CN: "合并方式"
 
 pr.mergeCommit:
-  en: "Create a merge commit"
-  zh-CN: "创建合并提交"
+  en: "Merge"
+  zh-CN: "合并"
 
 pr.squash:
   en: "Squash and merge"
