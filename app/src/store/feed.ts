@@ -13,6 +13,7 @@ function threadFeed() {
   const revision = signal(0);
   const itemIds = signal<string[]>([]);
   const turns = signal<TurnView[]>([]);
+  const queued = signal<ItemView[]>([]);
   const items = new Map<string, ItemEntry>();
 
   const bump = () => revision.update((value) => value + 1);
@@ -58,9 +59,11 @@ function threadFeed() {
     const { envId, threadId } = selected;
     sync(envId, Client.threadItems(envId, threadId));
     turns.set(Client.turns(envId, threadId));
+    queued.set(Client.queuedMessages(envId, threadId));
     const stops = [
       Client.onThreadItems(envId, threadId, (ids) => sync(envId, ids)),
       Client.onTurns(envId, threadId, (next) => turns.set(next)),
+      Client.onQueuedMessages(envId, threadId, (next) => queued.set(next)),
     ];
     return () => {
       for (const stop of stops) stop();
@@ -80,6 +83,7 @@ function threadFeed() {
       selection.set(null);
       itemIds.set([]);
       turns.set([]);
+      queued.set([]);
     });
   }
 
@@ -95,6 +99,7 @@ function threadFeed() {
     },
     itemIds: () => itemIds(),
     turns: () => turns(),
+    queued: () => queued(),
     item,
     itemForRowLayout(id: string) {
       revision();

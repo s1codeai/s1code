@@ -2,7 +2,7 @@ import { context } from "nsh";
 import { report } from "../../shared/feedback";
 import { mainFeed, sideFeed, type ThreadFeed } from "../../store/feed";
 import { answerQuestion, cancelRun, implementPlan, sendMessage, updateModel, updatePermission } from "../../store/threads";
-import type { ActionResult, AnswerView, ItemView, ModelSelectionView, PermissionMode, ThreadRef, ThreadView, TurnView } from "../../store/types";
+import type { ActionResult, AnswerView, FollowUp, ItemView, ModelSelectionView, PermissionMode, ThreadRef, ThreadView, TurnView } from "../../store/types";
 
 export type ThreadScope = {
   role: "main" | "side";
@@ -11,9 +11,10 @@ export type ThreadScope = {
   thread: () => ThreadView | undefined;
   itemIds: () => string[];
   turns: () => TurnView[];
+  queued: () => ItemView[];
   item: (id: string) => ItemView | undefined;
   itemForRowLayout: (id: string) => ItemView | undefined;
-  sendMessage: (text: string, freshContext?: boolean) => Promise<ActionResult>;
+  sendMessage: (text: string, freshContext?: boolean, followUp?: FollowUp) => Promise<ActionResult>;
   cancelRun: () => Promise<ActionResult>;
   updateModel: (choice: ModelSelectionView) => Promise<ActionResult>;
   updatePermission: (mode: PermissionMode) => Promise<ActionResult>;
@@ -36,9 +37,11 @@ function scopeOf(role: ThreadScope["role"], feed: ThreadFeed): ThreadScope {
     thread: feed.thread,
     itemIds: feed.itemIds,
     turns: feed.turns,
+    queued: feed.queued,
     item: feed.item,
     itemForRowLayout: feed.itemForRowLayout,
-    sendMessage: withThread(({ envId, threadId }, text: string, freshContext?: boolean) => sendMessage(envId, threadId, text, freshContext, undefined, true)),
+    sendMessage: withThread(({ envId, threadId }, text: string, freshContext?: boolean, followUp?: FollowUp) =>
+      sendMessage(envId, threadId, text, { freshContext, followUp, withAttachments: true })),
     cancelRun: withThread(({ envId, threadId }) => cancelRun(envId, threadId)),
     updateModel: withThread(({ envId, threadId }, choice: ModelSelectionView) => updateModel(envId, threadId, choice)),
     updatePermission: withThread(({ envId, threadId }, mode: PermissionMode) => updatePermission(envId, threadId, mode)),

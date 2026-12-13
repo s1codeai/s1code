@@ -32,7 +32,7 @@ type ComposerEditor = {
   load: (draft: string) => void;
   choose: (entry: Suggestion) => void;
   closeList: () => void;
-  setSendKey: (key: "enter" | "mod-enter") => void;
+  setSendKey: (key: "enter" | "mod-enter", alternate: boolean) => void;
 };
 
 export type EditorOptions = {
@@ -40,7 +40,7 @@ export type EditorOptions = {
   modelLabel: (instanceId: string, model: string) => string;
   contextOffsets: (text: string) => ReadonlySet<number>;
   onChange: (text: string) => void;
-  onSend: () => void;
+  onSend: (alternate: boolean) => void;
 };
 
 const triggers = ["mention", "slash"] as const;
@@ -62,8 +62,9 @@ function mentionNode(envId: () => string) {
 }
 
 export function createComposerEditor(options: EditorOptions): ComposerEditor {
-  const enter = new RichEditorPlugin("send-enter").captureKeys(["Enter"], () => options.onSend());
-  const modEnter = new RichEditorPlugin("send-mod-enter").captureKeys(["Mod-Enter"], () => options.onSend());
+  const enter = new RichEditorPlugin("send-enter").captureKeys(["Enter"], () => options.onSend(false));
+  const modEnter = new RichEditorPlugin("send-mod-enter").captureKeys(["Mod-Enter"], () => options.onSend(enter.capturing));
+  const modShiftEnter = new RichEditorPlugin("send-mod-shift-enter").captureKeys(["Mod-Shift-Enter"], () => options.onSend(true));
   const markdown = new RichEditorPlugin("markdown-preview");
   const keys = defineExtension({
     name: "composerKeys",
@@ -72,6 +73,7 @@ export function createComposerEditor(options: EditorOptions): ComposerEditor {
       ...triggers.map((key) => suggestion({ key, char: key === "mention" ? "@" : "/", captureKeys: ["ArrowUp", "ArrowDown", "Enter", "Tab"] })),
       enter,
       modEnter,
+      modShiftEnter,
       markdown,
     ],
   });
@@ -136,9 +138,10 @@ export function createComposerEditor(options: EditorOptions): ComposerEditor {
       const active = mention();
       if (active?.open) session.run(setSuggestionOpen(false, active.key));
     },
-    setSendKey: (key) => {
+    setSendKey: (key, alternate) => {
       enter.capturing = key === "enter";
-      modEnter.capturing = key === "mod-enter";
+      modEnter.capturing = key === "mod-enter" || alternate;
+      modShiftEnter.capturing = key === "mod-enter" && alternate;
     },
   };
 }

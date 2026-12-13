@@ -799,6 +799,7 @@ async fn send_and_read_system_code(h: &mut Harness, thread_id: s1_protocol::Thre
         .unwrap();
     h.client
         .request::<MessageSend>(&MessageSendParams {
+            follow_up: None,
             title_seed: None,
             thread_id: thread_id.clone(),
             client_msg_id: ClientMsgId::new(),
@@ -949,6 +950,7 @@ async fn daemon_stop_cancels_a_running_turn_before_exit() {
     h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
     h.client
         .request::<MessageSend>(&MessageSendParams {
+            follow_up: None,
             title_seed: None,
             thread_id: thread.thread_id.clone(),
             client_msg_id: ClientMsgId::new(),
@@ -1020,6 +1022,7 @@ async fn second_message_turn(follow_up: FollowUp, project: Option<FollowUp>) -> 
         .await
         .unwrap();
     let send = |text: &str| MessageSendParams {
+        follow_up: None,
         title_seed: None,
         thread_id: t.thread_id.clone(),
         client_msg_id: ClientMsgId::new(),
@@ -1045,7 +1048,7 @@ async fn second_message_turn(follow_up: FollowUp, project: Option<FollowUp>) -> 
         .await
         .unwrap();
     let ThreadEvent::UserMsg { item } = thread_event(&mut h.events, |e| {
-        matches!(e, ThreadEvent::UserMsg { item } if matches!(&item.body, ItemBody::UserMsg { text, .. } if text == "second"))
+        matches!(e, ThreadEvent::UserMsg { item } if item.status == s1_protocol::item::ItemStatus::Completed && matches!(&item.body, ItemBody::UserMsg { text, .. } if text == "second"))
     })
     .await
     else {

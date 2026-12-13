@@ -52,6 +52,7 @@ import preferences from "../../assets/icons/preferences.svg";
 import pull from "../../assets/icons/pull.svg";
 import pullRequest from "../../assets/icons/pull-request.svg";
 import push from "../../assets/icons/push.svg";
+import queue from "../../assets/icons/queue.svg";
 import railCollapse from "../../assets/icons/rail-collapse.svg";
 import railExpand from "../../assets/icons/rail-expand.svg";
 import refresh from "../../assets/icons/refresh.svg";
@@ -62,6 +63,7 @@ import settings from "../../assets/icons/settings.svg";
 import shield from "../../assets/icons/shield.svg";
 import sidebar from "../../assets/icons/sidebar.svg";
 import sidebarOn from "../../assets/icons/sidebar-on.svg";
+import steer from "../../assets/icons/steer.svg";
 import stop from "../../assets/icons/stop.svg";
 import subagents from "../../assets/icons/subagents.svg";
 import terminal from "../../assets/icons/terminal.svg";
@@ -138,6 +140,7 @@ export const icons = {
   pull,
   "pull-request": pullRequest,
   push,
+  queue,
   "rail-collapse": railCollapse,
   "rail-expand": railExpand,
   refresh,
@@ -148,6 +151,7 @@ export const icons = {
   shield,
   sidebar,
   "sidebar-on": sidebarOn,
+  steer,
   stop,
   subagents,
   terminal,

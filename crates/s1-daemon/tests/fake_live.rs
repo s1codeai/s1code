@@ -3483,6 +3483,7 @@ async fn moving_to_a_worktree_checks_shared_checkout_activity_and_leaves_local_e
     let (client, _events) = DaemonClient::over(Connection::new(client_io));
     client.hello("before-worktree-reconnect").await.unwrap();
     let params = MessageSendParams {
+        follow_up: None,
         title_seed: None,
         thread_id: h.thread.clone(),
         client_msg_id: ClientMsgId::new(),
@@ -3827,6 +3828,7 @@ async fn git_commit_push_survives_disconnect_and_does_not_delay_sends() {
         for thread in [&h.thread, &other] {
             client
                 .request::<MessageSend>(&MessageSendParams {
+                    follow_up: None,
                     title_seed: None,
                     thread_id: thread.clone(),
                     client_msg_id: ClientMsgId::new(),

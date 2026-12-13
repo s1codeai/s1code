@@ -33,11 +33,18 @@ pub struct QueuedMessage {
 pub(crate) enum QueueMutation<'a> {
     Edit(&'a QueuedMessage, &'a str),
     Remove(&'a str),
+    Move(&'a str, Option<&'a str>),
     Clear,
 }
 
 impl QueuedMessage {
-    pub(super) fn pending_item(&self) -> Item {
+    pub(crate) fn pending_event(&self) -> ThreadEvent {
+        ThreadEvent::UserMsg {
+            item: self.pending_item(),
+        }
+    }
+
+    fn pending_item(&self) -> Item {
         self.user_item(&self.turn_id, ItemStatus::Pending, self.created_at)
     }
 
@@ -65,20 +72,21 @@ impl QueuedMessage {
     }
 }
 
-pub(super) fn pending_initial(
+pub(super) fn pending_messages(
     conn: &rusqlite::Connection,
     thread: &ThreadId,
-) -> StoreResult<Option<Item>> {
-    let row = conn
-        .query_row(
-            &format!("SELECT {COLUMNS} FROM thread_queue WHERE thread_id=?1 AND client_msg_id=?2"),
-            params![thread.as_str(), ClientMsgId::initial(thread).as_str()],
-            QueueRow::read,
-        )
-        .optional()?;
-    row.map(QueueRow::into_entry)
-        .transpose()
-        .map(|entry| entry.map(|entry| entry.pending_item()))
+) -> StoreResult<Vec<Item>> {
+    let rows = row::list(
+        conn,
+        &format!(
+            "SELECT {COLUMNS} FROM thread_queue WHERE thread_id=?1 AND (kind='follow_up' OR client_msg_id=?2) ORDER BY position, rowid"
+        ),
+        params![thread.as_str(), ClientMsgId::initial(thread).as_str()],
+        QueueRow::read,
+    )?;
+    rows.into_iter()
+        .map(|row| Ok(row.into_entry()?.pending_item()))
+        .collect()
 }
 
 #[derive(Serialize, Deserialize)]
@@ -103,7 +111,7 @@ struct QueuePayload {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Enqueued {
-    New(Box<QueuedMessage>),
+    New(Box<QueuedMessage>, Option<u64>),
     Duplicate(ItemId),
 }
 
@@ -116,6 +124,7 @@ pub enum Placement {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NewMessage {
+    pub show_pending: bool,
     pub text: String,
     pub delegated_from: Option<DelegatedFrom>,
     pub fresh_context: bool,
@@ -220,6 +229,35 @@ fn accepted_item(
         return Ok(Some(payload.item_id));
     }
     Ok(None)
+}
+
+fn move_in(
+    tx: &rusqlite::Transaction<'_>,
+    thread: &ThreadId,
+    queue_id: &str,
+    before: Option<&str>,
+) -> StoreResult<usize> {
+    let mut order: Vec<String> = row::list(
+        tx,
+        "SELECT queue_id FROM thread_queue WHERE thread_id=?1 ORDER BY position, rowid",
+        [thread.as_str()],
+        |row| row.get(0),
+    )?;
+    let Some(old) = order.iter().position(|id| id == queue_id) else {
+        return Ok(0);
+    };
+    let moved = order.remove(old);
+    let index = before
+        .and_then(|before| order.iter().position(|id| id == before))
+        .unwrap_or(order.len());
+    order.insert(index, moved);
+    for (position, id) in order.iter().enumerate() {
+        tx.execute(
+            "UPDATE thread_queue SET position = ?2 WHERE queue_id = ?1",
+            params![id, position as i64 + 1],
+        )?;
+    }
+    Ok(1)
 }
 
 impl Store {
@@ -338,17 +376,26 @@ impl Store {
         tx.execute(
             "INSERT INTO thread_queue (queue_id, thread_id, kind, client_msg_id, payload_json,
                  created_at, position)
-             VALUES (?1, ?2, 'user_msg', ?3, ?4, ?5, ?6)",
+             VALUES (?1, ?2, ?7, ?3, ?4, ?5, ?6)",
             params![
                 entry.queue_id,
                 thread.as_str(),
                 client_msg_id.as_str(),
                 serde_json::to_string(&payload_of(&entry))?,
                 at,
-                position
+                position,
+                if message.show_pending {
+                    "follow_up"
+                } else {
+                    "user_msg"
+                },
             ],
         )?;
-        Ok(Enqueued::New(Box::new(entry)))
+        let seq = message
+            .show_pending
+            .then(|| append_in(tx, thread, &entry.pending_event(), None, at))
+            .transpose()?;
+        Ok(Enqueued::New(Box::new(entry), seq))
     }
 
     pub fn queued(&self, thread: &ThreadId) -> StoreResult<Vec<QueuedMessage>> {
@@ -382,10 +429,11 @@ impl Store {
         &self,
         thread: &ThreadId,
         mutation: QueueMutation<'_>,
-    ) -> StoreResult<(usize, Option<(u64, ThreadEvent)>)> {
+    ) -> StoreResult<(usize, Vec<(u64, ThreadEvent)>)> {
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
-        let before = pending_initial(&tx, thread)?;
+        let before = pending_messages(&tx, thread)?;
+        let reorder = matches!(mutation, QueueMutation::Move(..));
         let count = match mutation {
             QueueMutation::Edit(entry, text) => {
                 let mut payload = payload_of(entry);
@@ -403,29 +451,37 @@ impl Store {
                 "DELETE FROM thread_queue WHERE thread_id=?1 AND queue_id=?2",
                 params![thread.as_str(), id],
             )?,
+            QueueMutation::Move(id, before) => move_in(&tx, thread, id, before)?,
             QueueMutation::Clear => tx.execute(
                 "DELETE FROM thread_queue WHERE thread_id=?1",
                 [thread.as_str()],
             )?,
         };
-        let mut update = None;
-        if count != 0
-            && let Some(before) = before
-        {
-            let after = pending_initial(&tx, thread)?;
-            if after.as_ref() != Some(&before) {
-                let event = match after {
-                    Some(item) => ThreadEvent::UserMsg { item },
-                    None => ThreadEvent::QueuedMessageRemoved {
-                        item_id: before.item_id,
-                    },
-                };
-                let seq = append_in(&tx, thread, &event, None, s1_protocol::model::now_ms())?;
-                update = Some((seq, event));
+        let mut updates = Vec::new();
+        if count != 0 && !before.is_empty() {
+            let after = pending_messages(&tx, thread)?;
+            let at = s1_protocol::model::now_ms();
+            let mut publish = |event| -> StoreResult<()> {
+                let seq = append_in(&tx, thread, &event, None, at)?;
+                updates.push((seq, event));
+                Ok(())
+            };
+            let reordered = reorder && before != after;
+            for item in &before {
+                if reordered || !after.iter().any(|next| next.item_id == item.item_id) {
+                    publish(ThreadEvent::QueuedMessageRemoved {
+                        item_id: item.item_id.clone(),
+                    })?;
+                }
+            }
+            for item in after {
+                if reordered || !before.contains(&item) {
+                    publish(ThreadEvent::UserMsg { item })?;
+                }
             }
         }
         tx.commit()?;
-        Ok((count, update))
+        Ok((count, updates))
     }
 
     pub fn edit_queued(&self, entry: &QueuedMessage, text: &str) -> StoreResult<()> {
@@ -458,25 +514,7 @@ impl Store {
         queue_id: &str,
         before: Option<&str>,
     ) -> StoreResult<()> {
-        let mut order: Vec<String> = self
-            .queued(thread)?
-            .into_iter()
-            .map(|entry| entry.queue_id)
-            .filter(|id| id != queue_id)
-            .collect();
-        let index = before
-            .and_then(|before| order.iter().position(|id| id == before))
-            .unwrap_or(order.len());
-        order.insert(index, queue_id.to_owned());
-        let mut conn = self.conn.locked();
-        let tx = conn.transaction()?;
-        for (position, id) in order.iter().enumerate() {
-            tx.execute(
-                "UPDATE thread_queue SET position = ?2 WHERE queue_id = ?1",
-                params![id, position as i64 + 1],
-            )?;
-        }
-        tx.commit()?;
+        self.mutate_queue(thread, QueueMutation::Move(queue_id, before))?;
         Ok(())
     }
 
@@ -576,7 +614,7 @@ mod tests {
             .enqueue(thread, &ClientMsgId::from_raw(text), message, 1)
             .unwrap()
         {
-            Enqueued::New(entry) => *entry,
+            Enqueued::New(entry, _) => *entry,
             Enqueued::Duplicate(_) => panic!("duplicate"),
         }
     }
@@ -627,7 +665,7 @@ mod tests {
 
         let store = Store::open_in_memory().unwrap();
         let id = thread(&store);
-        let Enqueued::New(first) = store
+        let Enqueued::New(first, _) = store
             .enqueue_message(&id, &ClientMsgId::initial(&id), "Original prompt", 1)
             .unwrap()
         else {
@@ -649,7 +687,7 @@ mod tests {
         let (_, update) = store
             .mutate_queue(&id, QueueMutation::Edit(&first, "Edited prompt"))
             .unwrap();
-        let (seq, event) = update.unwrap();
+        let (seq, event) = update.into_iter().next().unwrap();
         assert!(!view.apply(seq, event).list_changed);
         assert_eq!(
             view.items().cloned().collect::<Vec<_>>(),
@@ -658,11 +696,85 @@ mod tests {
         let (_, update) = store
             .mutate_queue(&id, QueueMutation::Remove(&first.queue_id))
             .unwrap();
-        let (seq, event) = update.unwrap();
+        let (seq, event) = update.into_iter().next().unwrap();
         assert!(view.apply(seq, event).list_changed);
         assert_eq!(view.items().count(), 0);
         assert!(store.snapshot(&id, 100).unwrap().1.is_empty());
         assert_eq!(store.queue_len(&id).unwrap(), 1);
+    }
+
+    #[test]
+    fn queued_follow_ups_replay_in_order_outside_history_until_delivery() {
+        use s1_client_core::thread::ThreadState;
+        use s1_protocol::ops::ThreadSubscription;
+
+        let store = Store::open_in_memory().unwrap();
+        let id = thread(&store);
+        let first = push(&store, &id, "first", Placement::Back);
+        store.deliver_queued(&first, &first.turn_id, 1).unwrap();
+        let add = |text: &str| {
+            let message = NewMessage {
+                show_pending: true,
+                own_turn: true,
+                ..NewMessage::text(text)
+            };
+            let key = ClientMsgId::new();
+            let Enqueued::New(entry, Some(_)) =
+                store.enqueue(&id, &key, message.clone(), 2).unwrap()
+            else {
+                panic!("missing pending event");
+            };
+            assert_eq!(
+                store.enqueue(&id, &key, message, 2).unwrap(),
+                Enqueued::Duplicate(entry.item_id.clone())
+            );
+            entry
+        };
+        let a = add("a");
+        let b = add("b");
+        let mut live = ThreadState::new(id.clone());
+        let replay = |live: &mut ThreadState| {
+            for (seq, event) in store.events_after(&id, live.last_seq, 50).unwrap() {
+                live.apply(seq, event);
+            }
+            let (snapshot_seq, items, has_more) = store.snapshot(&id, 1).unwrap();
+            let mut fresh = ThreadState::new(id.clone());
+            fresh.apply_subscription(ThreadSubscription::Snapshot {
+                snapshot_seq,
+                items,
+                turns: Vec::new(),
+                has_more,
+                git_action_progress: vec![],
+            });
+            assert_eq!(fresh.queued_messages(), live.queued_messages());
+            assert_eq!(fresh.item_ids().last(), live.item_ids().last());
+        };
+        replay(&mut live);
+        assert_eq!(live.item_ids(), &[first.item_id]);
+        assert_eq!(
+            live.queued_messages(),
+            &[a.pending_item(), b.pending_item()]
+        );
+        store
+            .move_queued(&id, &b.queue_id, Some(&a.queue_id))
+            .unwrap();
+        store.edit_queued(&b, "edited").unwrap();
+        replay(&mut live);
+        assert!(
+            matches!(&live.queued_messages()[0].body, ItemBody::UserMsg { text, .. } if text == "edited")
+        );
+        store.remove_queued(&b.queue_id).unwrap();
+        replay(&mut live);
+        assert_eq!(live.queued_messages(), &[a.pending_item()]);
+        store.deliver_queued(&a, &a.turn_id, 4).unwrap();
+        replay(&mut live);
+        assert!(live.queued_messages().is_empty());
+        assert_eq!(live.item_ids().last(), Some(&a.item_id));
+        add("c");
+        add("d");
+        store.clear_queue(&id).unwrap();
+        replay(&mut live);
+        assert!(live.queued_messages().is_empty());
     }
 
     #[test]

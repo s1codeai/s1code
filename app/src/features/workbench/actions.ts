@@ -152,7 +152,7 @@ export async function newSideChat(question?: string): Promise<boolean> {
   if (!threadId) return false;
   openSideChat(threadId, thread.envId, thread.threadId);
   if (text) {
-    const sent = await sendMessage(thread.envId, threadId, text, false, context);
+    const sent = await sendMessage(thread.envId, threadId, text, { draftContext: context });
     if (!sent.ok) {
       report(sent);
       return false;

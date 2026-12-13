@@ -113,7 +113,7 @@ Daemon 从 [LiteLLM](https://github.com/BerriAI/litellm/blob/main/model_prices_a
 | New chats run in、Start new worktrees from remote by default | 下拉 | Daemon | 新对话页预选运行位置及从远端分支起步的选项 |
 | Send with | 分段：Enter / ⌘ Enter | 客户端 | 输入框提交键；Enter 模式下 `⇧Enter` 换行，`⌘ Enter` 模式下 `Enter` 换行 |
 | Continue chats after restarts | 下拉 | Daemon | 默认开启。重启导致后台工作中断时，自动继续仍在等待结果的对话。关闭后在下一轮向智能体说明丢失的工作 |
-| Messages while working | 下拉：排队 / 插话 | Daemon | 排队：等这一轮结束再作为新一轮发送；插话：立即作为同一轮的追加输入交给驱动（Claude 写入 stream-json，Codex `turn/steer`）。输入框占位文字随之变化 |
+| `Messages while working` | 下拉：排队 / 插话 | `Daemon` | 排队会等当前轮结束再开新一轮。插话会追加到当前轮。不支持插话的 `Agent` 和需要新会话的消息只能排队 |
 
 项目可独立覆盖默认提供方、默认权限、放置位置、是否从远端创建 Worktree、重启后继续对话和跟进模式。每行显示机器默认值，选择「继承机器默认」后随机器设置更新。项目权限和放置位置用于新对话，跟进模式对该项目已有对话的后续消息也生效。发送键和机器的跟进模式可恢复预设值。
 
@@ -215,6 +215,8 @@ PR 面板和 MCP 合并工具都使用此处的默认合并方式。选择「上
 「添加项目」支持新建项目和克隆。新建项目放在 Daemon 数据目录的 `projects/` 下，首个提交失败时保留该项目和已创建的文件。克隆支持 Git URL 或 GitHub 的 `owner/repo` 简写，应用工作区设置中的克隆目录和 ghq 布局。没有远端的仓库可在 Git 操作中发布到 GitHub。
 
 ## 4. 输入框里的变化
+
+主对话和侧聊运行中，按住 `⌘`（其他平台为 `Ctrl`）再点击发送，可为这一条消息临时切换排队与插话。平时用 `Enter` 发送时，临时切换用 `⌘Enter`。平时用 `⌘Enter` 发送时，临时切换用 `⇧⌘Enter`。已排队的消息和项目设置保持不变。
 
 - 每个对话保存自己的模型、推理强度和速度档。选择器始终保留推理强度、速度与权限入口，缺少能力的选项禁用并解释原因。只浏览其他 Agent 不会改动对话。
 - 选择模型或调整模型选项时，Daemon 记住最后使用的 Agent、各 Agent 的最后模型，以及各 Agent 和模型组合的选项。回选时按目标模型的能力校验选项。

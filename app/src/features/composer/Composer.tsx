@@ -2,7 +2,7 @@ import { ComposerUpdateStatus } from "../updates/SettingsUpdates";
 import { Button } from "../../ui/Button";
 import { restoreWorktree } from "../../store/worktrees";
 import { threadModel } from "../../store/models";
-import type { ActionResult, ModelSelectionView } from "../../store/types";
+import type { ActionResult, FollowUp, ModelSelectionView } from "../../store/types";
 import { Notice, NoticeSlot } from "../../ui/Notice";
 import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
@@ -13,6 +13,7 @@ import { agentsIn, approvalsFor, isOnline, projectOf, threads, agentOf } from ".
 import { EnvironmentNotice } from "../../shared/EnvironmentNotice";
 import { resolveApproval, setThreadPlan, switchAgent } from "../../store/threads";
 import { pendingQuestion } from "./questions";
+import { QueuedMessages } from "./QueuedMessages";
 import { QuestionDock } from "./QuestionDock";
 import { report, reportAsync } from "../../shared/feedback";
 import { hideWorkbench } from "../../shared/panes";
@@ -178,7 +179,7 @@ export function Composer() {
   const attachments = () => agent()?.capabilities.attachments === true;
   const hasImages = () => draftAttachments(threadDraftKey(draftTarget())).length > 0;
   const sendable = (text: string) => text.trim().length > 0 || hasImages();
-  const deliver = task(async (text: string) => {
+  const deliver = task(async (text: string, followUp?: FollowUp) => {
     const threadId = scope.threadId();
     const target = draftTarget();
     const side = scope === mainScope ? sideQuestion(text) : null;
@@ -195,7 +196,7 @@ export function Composer() {
         return;
       }
       const arm = freshArm(threadId);
-      const result = await scope.sendMessage(text, arm !== undefined);
+      const result = await scope.sendMessage(text, arm !== undefined, followUp);
       if (result.ok) {
         if (draftOf(target) === text) setDraft(target, "");
         else draftsChanged();
@@ -205,18 +206,25 @@ export function Composer() {
       report({ ok: false });
     }
   });
-  const send = (text: string) => {
-    if (!setup() && !blocked() && reachable() && sendable(text)) void deliver(text);
+  const send = (text: string, followUp?: FollowUp) => {
+    if (!setup() && !blocked() && reachable() && sendable(text)) void deliver(text, followUp);
   };
-  const placeholder = () => {
-    if (!busy()) return t("composer.followUp");
+  const followUp = computed(() => {
     const thread = scope.thread();
-    return thread && agent()?.capabilities.steer && projectFollowUp(thread) === "steer"
-      ? t("composer.steer") : t("composer.queue");
+    if (!thread?.busy || isClearCommand(draft()) || (scope === mainScope && sideQuestion(draft()) !== null)) return undefined;
+    const canSteer = agent()?.capabilities.steer === true && freshArm(thread.threadId) === undefined;
+    const mode: FollowUp = canSteer ? projectFollowUp(thread) : "queue";
+    return { mode, canSteer };
+  });
+  const placeholder = () => {
+    const action = followUp();
+    if (!action) return t("composer.followUp");
+    return action.mode === "steer" ? t("composer.steer") : t("composer.queue");
   };
   const id = (name: string) => scopedTestId(scope, name);
   return (
     <View testID={id("composer")} class="w-full self-center">
+      <QueuedMessages />
       <Dock />
       <ComposerUpdateStatus envId={scope.thread()?.envId} identity={scope.threadId()} testID={id("composer-update-status")} />
       <EnvironmentNotice envId={scope.thread()?.envId} identity={scope.threadId()} testID={id("env-notice")} />
@@ -271,7 +279,8 @@ export function Composer() {
           draft={draft()}
           onChange={(value) => setDraft(draftTarget(), value)}
           placeholder={placeholder()}
-          busy={busy()}
+          followUp={followUp()}
+          showStop={busy() && !sendable(draft())}
           disabled={!sendable(draft()) || deliver.busy() || !!setup() || blocked() || !reachable()}
           onSend={send}
           onStop={() => reportAsync(scope.cancelRun())}

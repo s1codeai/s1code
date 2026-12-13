@@ -196,7 +196,10 @@ pub enum Command {
     },
     ModeChanged(PermissionMode),
     InteractionModeChanged(InteractionMode),
-    Steer(TurnId),
+    Steer {
+        queued: TurnId,
+        target: TurnId,
+    },
     AnswerQuestion {
         request_id: RequestId,
         answers: BTreeMap<String, Vec<String>>,
@@ -570,7 +573,11 @@ impl Runtime {
             Command::InteractionModeChanged(mode) => {
                 self.driver(DriverCommand::SetInteractionMode(mode));
             }
-            Command::Steer(turn) => self.steer_queued(&turn),
+            Command::Steer { queued, target } => {
+                if !self.interrupting && self.turn.as_ref() == Some(&target) {
+                    self.steer_queued(&queued);
+                }
+            }
             Command::Mirror {
                 parent,
                 proxy,

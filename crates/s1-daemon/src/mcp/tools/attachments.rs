@@ -392,7 +392,7 @@ pub async fn send_attachments(cx: &Context<'_>, args: SendArgs) -> ToolResult<Se
     let (run_id, status) = match steerable {
         Some(run) => {
             if let Some(queued) = &queued {
-                cx.engine.steer_queued(&target.thread_id, queued);
+                cx.engine.steer_queued(&target.thread_id, queued, &run);
             }
             (run, Status::Running)
         }
