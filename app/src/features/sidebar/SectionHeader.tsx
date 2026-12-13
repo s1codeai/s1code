@@ -1,4 +1,5 @@
 import { signal, View, type JSX } from "nsh";
+import { IconGroup } from "../../ui/IconGroup";
 import { Chevron } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
@@ -7,7 +8,7 @@ export function SectionHeader(props: { label: string; open: boolean; testID: str
   const hovered = signal(false);
   return (
     <View
-      class="min-h-8 flex-row items-center pl-2 pr-1"
+      class="min-h-8 flex-row items-center pl-2 pr-2"
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
     >
@@ -19,7 +20,9 @@ export function SectionHeader(props: { label: string; open: boolean; testID: str
           <Chevron open={props.open} small tone="4" hoverTone="2" />
         </If>
       </Pressable>
-      {props.trailing}
+      <If when={props.trailing}>
+        <IconGroup>{props.trailing}</IconGroup>
+      </If>
     </View>
   );
 }

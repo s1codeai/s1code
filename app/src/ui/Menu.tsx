@@ -11,6 +11,7 @@ import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { isNarrow, popupMargin } from "./layout";
 import { boxSize, classes, focusRing, floating } from "./styles";
+import { iconSlot } from "./IconGroup";
 import { ease } from "./motion";
 import { Tip } from "./Tip";
 import { DialogToasts } from "./Toast";
@@ -221,6 +222,7 @@ export function MenuIconTrigger(props: MenuIconTriggerProps) {
   const variant = () => props.variant ?? "plain";
   const menu = TriggerContext();
   const label = () => props.label ?? menu.label;
+  const slot = iconSlot();
   const tip = () => {
     const text = label();
     if (menu.open()) return undefined;
@@ -232,8 +234,8 @@ export function MenuIconTrigger(props: MenuIconTriggerProps) {
       accessibilityLabel={label()}
       tooltip={tip()}
       accessibilityDescription={props.description}
-      hitSlop={props.hitSlop}
-      class={classes("group shrink-0 items-center justify-center", boxSize[props.size ?? 28], iconTriggerLooks[variant()])}
+      hitSlop={slot.hitSlop(props.hitSlop ?? 0)}
+      class={classes("group shrink-0 items-center justify-center", boxSize[props.size ?? slot.size ?? 28], iconTriggerLooks[variant()])}
       classList={{ "bg-surface-2": variant() === "plain" && props.active === true }}
     >
       <Icon

@@ -1,6 +1,7 @@
 import { View, type JSX } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon } from "./Icon";
+import { iconSlot } from "./IconGroup";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
 import { ease, Pop, Swap } from "./motion";
@@ -34,7 +35,8 @@ const looks: Record<IconButtonVariant, string> = {
 
 export function IconButton(props: IconButtonProps) {
   const solid = () => props.variant === "solid";
-  const size = () => props.size ?? 28;
+  const slot = iconSlot();
+  const size = () => props.size ?? slot.size ?? 28;
   const restTone = () => props.tone ?? (props.selected ? "1" : "3");
   const icon = () => (
     <Swap value={props.icon}>
@@ -55,7 +57,7 @@ export function IconButton(props: IconButtonProps) {
       selected={props.selected}
       accessibilityLabel={props.label}
       tooltip={tooltip()}
-      hitSlop={isNarrow() ? (44 - size()) / 2 : 0}
+      hitSlop={slot.hitSlop(isNarrow() ? (44 - size()) / 2 : 0)}
       onPress={props.onPress}
       onPressDown={props.onPressDown}
       class={classes("group shrink-0 items-center justify-center transition-colors duration-100 disabled:opacity-40", focusRing, boxSize[size()], looks[props.variant ?? "plain"])}

@@ -224,7 +224,6 @@ function GroupNewChat(props: { group: ProjectGroupView; id: string; onOpenChange
     <If when={props.group.targets.length > 1} else={
       <IconButton
         icon="plus"
-        size={24}
         label={label()}
         tooltip={tip()}
         disabled={source() === "pending"}
@@ -232,7 +231,7 @@ function GroupNewChat(props: { group: ProjectGroupView; id: string; onOpenChange
         testID={`workspace-new-${props.id}`}
       />
     }>
-      <Menu label={label()} align="start" onOpenChange={props.onOpenChange} trigger={<MenuIconTrigger icon="plus" size={24} variant="row" tooltip={tip()} testID={`workspace-new-${props.id}`} />}>
+      <Menu label={label()} align="start" onOpenChange={props.onOpenChange} trigger={<MenuIconTrigger icon="plus" variant="row" tooltip={tip()} testID={`workspace-new-${props.id}`} />}>
         <MenuNote text={label()} />
         <Each of={choices()} key={(project) => project.envId}>
           {(project) => (
@@ -298,7 +297,7 @@ function Workspace(props: { group: ProjectGroupView }) {
             align="start"
             width="narrow"
             onOpenChange={(open) => menuOpen.set(open)}
-            trigger={<MenuIconTrigger icon="more" size={24} variant="row" testID={`workspace-more-menu-${id()}`} />}
+            trigger={<MenuIconTrigger icon="more" variant="row" testID={`workspace-more-menu-${id()}`} />}
           >
             <GroupMenu group={props.group} />
           </Menu>
@@ -344,7 +343,6 @@ export function ChatsSection() {
           trailing={workspaces().length > 0 ? (
             <IconButton
               icon="plus"
-              size={24}
               label={t("nav.newChat")}
               tooltip={<Tip label={t("nav.newChat")} placement="top" />}
               disabled={source() === "pending"}
@@ -393,19 +391,18 @@ export function WorkspaceSection() {
         testID="workspaces-toggle"
         onToggle={() => sectionOpen.set(!sectionOpen())}
         trailing={
-          <View class="flex-row items-center gap-1">
+          <>
             <OptionsMenu />
             <If when={isLive()}>
               <IconButton
                 icon="workspace-add"
-                size={24}
                 label={t("new.addProject")}
                 tooltip={<Tip label={t("new.addProject")} placement="top" />}
                 onPress={openAddProject}
                 testID="nav-add-project"
               />
             </If>
-          </View>
+          </>
         }
       />
       <Reveal open={sectionOpen()} animate class="-mx-1" content={<View class="w-full gap-1 px-1 pt-1">
