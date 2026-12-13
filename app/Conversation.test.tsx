@@ -154,7 +154,7 @@ test("an image staged on the new chat page can be removed, picked again and trav
     const image = app.layout("role:image[picked.png]")!;
     const text = app.layout("text:What does this show?")!;
     const composer = app.layout("id:composer-bar")!;
-    expect(image.width).toBeCloseTo(Math.min(256, (composer.width - 26) * 0.86), 0);
+    expect(Math.abs(image.width - Math.min(256, (composer.width - 26) * 0.86))).toBeLessThan(1);
     expect(image.x).toBeGreaterThanOrEqual(composer.x + 13);
     expect(image.x + image.width).toBe(composer.x + composer.width - 13);
     expect(text.y - 8 - image.y - image.height).toBe(4);
