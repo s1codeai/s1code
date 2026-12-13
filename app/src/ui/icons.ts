@@ -78,7 +78,6 @@ import workbenchOn from "../../assets/icons/workbench-on.svg";
 import workspaceAdd from "../../assets/icons/workspace-add.svg";
 import wrapLines from "../../assets/icons/wrap-lines.svg";
 import zap from "../../assets/icons/zap.svg";
-import microArrowRight from "../../assets/icons/micro/arrow-right.svg";
 import microCheck from "../../assets/icons/micro/check.svg";
 import microChevronDown from "../../assets/icons/micro/chevron-down.svg";
 import microChevronLeft from "../../assets/icons/micro/chevron-left.svg";
@@ -169,7 +168,6 @@ export const icons = {
 };
 
 export const microIcons = {
-  "arrow-right": microArrowRight,
   check: microCheck,
   "chevron-down": microChevronDown,
   "chevron-left": microChevronLeft,

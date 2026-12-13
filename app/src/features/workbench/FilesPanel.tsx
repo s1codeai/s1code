@@ -82,7 +82,7 @@ function EntryRow(props: { thread: ThreadView; entry: WorkspaceEntryView; depth:
         >
           <View class="h-[26px] w-full flex-row items-center gap-1.5 pr-2" classList={{ "opacity-45": props.entry.ignored }} style={{ paddingLeft: indent() }}>
             <If when={isDir()} else={<View class="w-3" />}>
-              <Chevron open={props.open} small tone="4" />
+              <Chevron open={props.open} size={12} tone="4" />
             </If>
             <Icon name={entryIcon()} size={14} tone="3" />
             <Txt size="small" tone="2" hoverTone="1" lines={1} grow>
@@ -342,6 +342,7 @@ export function FilesPanel(props: { path: string | null; width: number }) {
           <PanelBar testID="files-bar">
             <IconButton
               icon="chevron-left"
+              size={24}
               iconSize={14}
               label={t("chrome.back")}
               tip
@@ -351,6 +352,7 @@ export function FilesPanel(props: { path: string | null; width: number }) {
             />
             <IconButton
               icon="chevron-right"
+              size={24}
               iconSize={14}
               label={t("chrome.forward")}
               tip
@@ -370,6 +372,7 @@ export function FilesPanel(props: { path: string | null; width: number }) {
             </If>
             <IconButton
               icon="search"
+              size={24}
               iconSize={14}
               selected={treeSearchOpen() && fileTreeOpen()}
               label={t("files.search")}
@@ -379,6 +382,7 @@ export function FilesPanel(props: { path: string | null; width: number }) {
             />
             <IconButton
               icon="file-tree"
+              size={24}
               iconSize={14}
               selected={fileTreeOpen()}
               label={fileTreeOpen() ? t("files.hideTree") : t("files.showTree")}

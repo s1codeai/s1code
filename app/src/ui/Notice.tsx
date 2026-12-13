@@ -58,7 +58,7 @@ function Body(props: NoticeProps) {
       <If when={props.trailing}>{(text) => <Txt size="small" tone="2" hoverTone="1">{text()}</Txt>}</If>
       <If when={props.actions}><View class="shrink-0 flex-row items-center gap-0.5">{props.actions}</View></If>
       <If when={props.dismiss}>
-        {(dismiss) => <IconButton icon="close" size={24} label={dismiss().label} onPress={dismiss().onPress} />}
+        {(dismiss) => <IconButton icon="close" size={24} iconSize={14} label={dismiss().label} onPress={dismiss().onPress} />}
       </If>
     </>
   );

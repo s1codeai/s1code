@@ -208,7 +208,7 @@ export function IssuePanel(props: { thread: ThreadView; issue: ThreadIssueView }
               </Txt>
               <If when={live().canSetState && !data.failure() && canWriteSourceControl(props.thread)}>
                 <Menu label={t("issue.changeState")} width="narrow"
-                  trigger={<MenuIconTrigger icon="chevron-down" size={24} testID="issue-state-menu" />}>
+                  trigger={<MenuIconTrigger icon="chevron-down" size={24} iconSize={12} testID="issue-state-menu" />}>
                   <Each of={live().states} key={(state) => state.name}>
                     {(state) => <MenuItem label={issueStateName(state())} checkable checked={state().name === live().state.name}
                       disabled={changeState.busy() || data.loading()} onSelect={() => void changeState(state())} />}

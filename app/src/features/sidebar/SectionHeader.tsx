@@ -17,7 +17,7 @@ export function SectionHeader(props: { label: string; open: boolean; testID: str
           {props.label}
         </Txt>
         <If when={hovered() || !props.open}>
-          <Chevron open={props.open} small tone="4" hoverTone="2" />
+          <Chevron open={props.open} size={16} tone="4" hoverTone="2" />
         </If>
       </Pressable>
       <If when={props.trailing}>

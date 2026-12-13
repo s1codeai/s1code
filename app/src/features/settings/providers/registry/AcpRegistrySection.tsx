@@ -173,7 +173,7 @@ function RegistryRow(props: { agent: RegistryAgentView; preparing: string | null
           : agent().description}</Txt>
       </View>
       <If when={agent().aboutUrl}>{(url) => (
-        <IconButton icon="external" size={24} label={t("settings.registry.about", { name: agent().name })}
+        <IconButton icon="external" size={24} iconSize={14} label={t("settings.registry.about", { name: agent().name })}
           onPress={() => void openUrl(url())} />
       )}</If>
       <Button

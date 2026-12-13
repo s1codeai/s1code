@@ -100,7 +100,7 @@ function Line(props: StepLineProps) {
         </If>
         <If when={props.onToggle}>
           <View class="mt-[5px] shrink-0">
-            <Chevron open={open()} small tone="4" />
+            <Chevron open={open()} size={12} tone="4" />
           </View>
         </If>
       </View>

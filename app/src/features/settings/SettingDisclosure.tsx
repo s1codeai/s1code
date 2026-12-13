@@ -29,7 +29,7 @@ export function SettingDisclosure(props: {
           description={props.detail && (!state.open() || props.showDetailWhenOpen) ? <Txt size="small" tone="4" lines={1}>{props.detail}</Txt> : undefined}
           trailing={<>
             {props.status}
-            <Chevron open={state.open()} />
+            <Chevron open={state.open()} size={14} />
           </>}
           selected={state.open()}
           onPress={state.toggle}

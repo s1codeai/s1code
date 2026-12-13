@@ -224,7 +224,7 @@ function Detail(props: { agent: AgentView; action?: ProviderAction }) {
             onChange={(enabled) => persist(patch({ enabled }))}
           />
           <If when={props.agent.removable}>
-            <Menu label={t("settings.provider.actions")} align="end" trigger={<MenuIconTrigger icon="more" label={t("settings.provider.actions")} testID="provider-menu" />}>
+            <Menu label={t("settings.provider.actions")} align="end" trigger={<MenuIconTrigger icon="more" size={26} iconSize={14} label={t("settings.provider.actions")} testID="provider-menu" />}>
               <MenuItem icon="trash" label={t("settings.provider.remove")} disabled={!isOnline(env())} onSelect={() => void remove()} testID="provider-remove" />
             </Menu>
           </If>

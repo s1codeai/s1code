@@ -88,7 +88,7 @@ function Leading(props: { leading?: JSX.Element; disclosure?: Disclosure; rowHov
               onPress={disclosure().onToggle}
               class={`size-4 shrink-0 items-center justify-center rounded-[4px] ${focusRing}`}
             >
-              <Chevron open={disclosure().open} tone="3" hoverTone="1" />
+              <Chevron open={disclosure().open} size={16} tone="3" hoverTone="1" />
             </BaseButton>
           )}
         </If>

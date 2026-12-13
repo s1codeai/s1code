@@ -477,7 +477,7 @@ function ModelCatalog(props: ModelCatalogProps) {
             <View class="mt-1 border-t border-line-1 pt-1">
               <Pressable testID="picker-more-models" label={t("picker.moreModels")} shape="option"
                 selected={moreOpen()} onPress={() => { layoutNext(); change({ more: !moreOpen() }); }}>
-                <Chevron open={moreOpen()} small tone="3" />
+                <Chevron open={moreOpen()} size={12} tone="3" />
                 <Txt grow tone="3">{t("picker.moreModels")}</Txt>
                 <Txt size="small" tone="4">{String(more().length)}</Txt>
               </Pressable>

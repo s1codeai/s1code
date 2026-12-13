@@ -163,7 +163,7 @@ const layoutKeys: Record<DiffLayout, string> = {
 
 function DiffIconControl(props: { item: DiffCommand; icon: IconName }) {
   return (
-    <IconButton icon={props.icon} size={26} iconSize={14} label={props.item.label()} disabled={props.item.disabled?.()}
+    <IconButton icon={props.icon} size={24} iconSize={14} label={props.item.label()} disabled={props.item.disabled?.()}
       selected={props.item.selected?.()} tip={{ shortcut: props.item.shortcut }} onPress={props.item.run} testID={props.item.id} />
   );
 }
@@ -204,7 +204,7 @@ function DiffControls(props: { narrow: boolean; layout: DiffCommand[]; buttons: 
       </View>
     }>
       <Menu label={t("diff.options")} align="end"
-        trigger={<MenuIconTrigger icon="more" size={26} iconSize={14} label={t("diff.options")} testID="diff-options-trigger" />}>
+        trigger={<MenuIconTrigger icon="more" size={24} iconSize={14} label={t("diff.options")} testID="diff-options-trigger" />}>
         <MenuNote text={t("diff.layout")} />
         <DiffMenuItems items={props.layout} />
         <MenuSeparator />

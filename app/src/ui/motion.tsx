@@ -128,10 +128,10 @@ export function Reveal(props: { open: boolean; animate?: boolean; content: JSX.E
   );
 }
 
-export function Chevron(props: { open: boolean; tone?: Tone; hoverTone?: "1" | "2"; small?: boolean; testID?: string }) {
+export function Chevron(props: { open: boolean; size: 12 | 14 | 16; tone?: Tone; hoverTone?: "1" | "2"; testID?: string }) {
   return (
     <View testID={props.testID} class={`shrink-0 items-center justify-center transition-transform ${ease.snap}`} classList={{ "rotate-90": props.open }}>
-      <If when={props.small} else={<Icon name="chevron-right" size={14} tone={props.tone ?? "3"} hoverTone={props.hoverTone} />}>
+      <If when={props.size === 12} else={<Icon name="chevron-right" size={props.size === 16 ? 16 : 14} tone={props.tone ?? "3"} hoverTone={props.hoverTone} />}>
         <Icon name="chevron-right" size={12} tone={props.tone ?? "3"} hoverTone={props.hoverTone} />
       </If>
     </View>

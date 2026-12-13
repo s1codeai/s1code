@@ -133,7 +133,7 @@ function OtherEndpoints(props: { endpoints: PairingEndpointView[]; code: string 
       <Pressable shape="chip" label={t("sharing.otherAddresses")} expanded={open()} onPress={() => { layoutNext(); open.update((value) => !value); }} testID="sharing-other-addresses">
         <View class="flex-row items-center gap-1">
           <Txt size="small" tone="3">{t("sharing.otherAddresses")}</Txt>
-          <Chevron open={open()} small tone="3" />
+          <Chevron open={open()} size={12} tone="3" />
         </View>
       </Pressable>
       <If when={open()}>

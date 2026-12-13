@@ -68,7 +68,7 @@ function RouteLine(props: { env: EnvironmentView; route: RouteView; index: numbe
         </If>
       </View>
       <Menu label={t("remote.route.menu")} align="end" width="narrow"
-        trigger={<MenuIconTrigger icon="more" size={24} label={t("remote.route.menu")} testID={`env-route-menu-${props.route.id}`} />}>
+        trigger={<MenuIconTrigger icon="more" size={24} iconSize={14} label={t("remote.route.menu")} testID={`env-route-menu-${props.route.id}`} />}>
         <MenuItem label={t("remote.route.moveUp")} disabled={props.index === 0} onSelect={() => moveRoute(props.env, props.route, -1)} />
         <MenuItem label={t("remote.route.moveDown")} disabled={props.index === props.env.routes.length - 1} onSelect={() => moveRoute(props.env, props.route, 1)} />
         <MenuItem label={t("remote.route.copy")} icon="copy" onSelect={() => copyText(props.route.origin)} testID={`env-route-copy-${props.route.id}`} />
@@ -132,7 +132,7 @@ export function RemoteBody(props: { env: EnvironmentView }) {
         <Pressable shape="chip" label={t("remote.advanced")} expanded={advanced()} onPress={() => { layoutNext(); advanced.update((open) => !open); }} testID={`env-advanced-${props.env.envId}`}>
           <View class="flex-row items-center gap-1">
             <Txt size="small" tone="3">{t("remote.advanced")}</Txt>
-            <Chevron open={advanced()} small tone="3" />
+            <Chevron open={advanced()} size={12} tone="3" />
           </View>
         </Pressable>
         <If when={advanced()}>
@@ -181,7 +181,7 @@ export function RemoteActions(props: { env: EnvironmentView; children?: JSX.Elem
       />
       {props.children}
       <Menu label={t("remote.more")} align="end" width="narrow"
-        trigger={<MenuIconTrigger icon="more" size={26} iconSize={16} label={t("remote.more")} testID={`env-remote-menu-${props.env.envId}`} />}>
+        trigger={<MenuIconTrigger icon="more" size={26} iconSize={14} label={t("remote.more")} testID={`env-remote-menu-${props.env.envId}`} />}>
         <MachineMenuItems env={props.env} />
         <MenuItem icon="plus" label={t("remote.route.add")} onSelect={() => openAddRoute(props.env)} />
         <MenuItem icon="copy" label={t("remote.copyDiagnostics")} onSelect={() => copyDiagnostics(props.env)} />

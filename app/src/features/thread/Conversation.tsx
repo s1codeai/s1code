@@ -217,7 +217,6 @@ export function Conversation() {
           <Pop>
           <FloatingIconButton
             icon="arrow-down"
-            iconSize={16}
             label={t("thread.scrollToBottom")}
             tooltip={<Tip label={t("thread.scrollToBottom")} placement="top" />}
             onPress={() => {

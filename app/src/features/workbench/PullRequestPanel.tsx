@@ -205,7 +205,7 @@ function MergeButton(props: {
       <Button variant="solid" label={label()}
         testID="pr-merge" busy={props.busy} disabled={!props.enabled || props.busy || !selection()} onPress={merge} />
       <Menu label={t("pr.mergeMethod")} align="end" placement="top" width="narrow"
-        trigger={<MenuIconTrigger icon="chevron-down" size={26} testID="pr-merge-method" />}>
+        trigger={<MenuIconTrigger icon="chevron-down" size={26} iconSize={12} testID="pr-merge-method" />}>
         <Each of={methods()}>
           {(entry) => (
             <MenuItem label={mergeLabel[entry()]()} checked={selection() === entry()} checkable
@@ -426,9 +426,9 @@ export function PullRequestPanel(props: Target) {
       </If>
       <If when={pages().length > 1 || loaded()?.nextCursor}>
         <View class="flex-row items-center justify-end gap-0.5 border-t border-line-1 px-2 py-1">
-          <IconButton icon="chevron-left" iconSize={14} label={t("pr.previousPage")} tip testID="pr-previous-page"
+          <IconButton icon="chevron-left" size={24} iconSize={14} label={t("pr.previousPage")} tip testID="pr-previous-page"
             disabled={pages().length < 2 || data.loading()} onPress={() => pages.update((current) => current.slice(0, -1))} />
-          <IconButton icon="chevron-right" iconSize={14} label={t("pr.nextPage")} tip testID="pr-next-page"
+          <IconButton icon="chevron-right" size={24} iconSize={14} label={t("pr.nextPage")} tip testID="pr-next-page"
             disabled={!loaded()?.nextCursor || data.loading()} onPress={nextPage} />
         </View>
       </If>

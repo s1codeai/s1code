@@ -15,7 +15,7 @@ function RowChevron(props: { open?: boolean }) {
   return (
     <View class="h-[26px] w-7 shrink-0 items-center justify-center">
       <View class={`transition-transform ${ease.snap}`} classList={{ "rotate-180": props.open === true }}>
-        <Icon name="chevron-down" size={14} tone="3" />
+        <Icon name="chevron-down" size={12} tone="3" />
       </View>
     </View>
   );
