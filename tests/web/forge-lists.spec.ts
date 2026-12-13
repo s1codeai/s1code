@@ -12,6 +12,7 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
     synced_at: timestamp, checks_state: "passing", head_sha: "a".repeat(40),
     author: { login: index === 0 ? "viewer" : "contributor" },
   }));
+  const longTitle = `Long checks list: ${"verification across the detail panel ".repeat(4)}`.slice(0, 120);
   const issueUrl = "https://github.com/example/repo/issues/3";
   const issue = { display_key: "#3", title: "Review a linked pull request", state: { category: "open", name: "Open" },
     author: "reporter", assignees: ["maintainer"], labels: ["bug"], updated_at: timestamp, comment_count: 1 };
@@ -158,11 +159,12 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
         if (params.tab === "changes") requestedCursors.push(params.cursor ?? undefined);
         const snapshot = {
           ...snapshots[number - 1],
+          ...(number === 2 ? { title: longTitle } : {}),
           ...(afterReconnect ? { title: "Reloaded pull request" } : {}),
           ...(closedPullRequests.has(number) ? { state: "closed" } : {}),
         };
         const result = { snapshot, checks, merge_methods: [], can_mark_ready: false, commits: [], reviews: [],
-          head_sha: reviewHead, permissions: { viewer: "viewer", can_approve: number !== 1, can_edit: false,
+          head_sha: reviewHead, permissions: { viewer: "viewer", can_approve: number !== 1, can_edit: number === 2,
             can_edit_maintainers: false, can_request_reviewers: false, can_label: false, can_resolve: true,
             can_delete_branch: closedPullRequests.has(number), can_enable_auto_merge: false, auto_merge_enabled: false, labels: [], reviewers: [] }, body: "A related [pull request](https://github.com/example/repo/pull/2).", ...patch };
         route.send(JSON.stringify({ id, ok: true, result }));
@@ -187,14 +189,17 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   await expect(page.getByTestId("review-tab-pullRequests-1")).toBeVisible();
   await expect(search).toHaveValue("");
   const popover = page.getByTestId("forge-checks-popover");
-  const openChecks = (title: string) => page.getByTestId("forge-row")
-    .filter({ has: page.getByRole("button", { name: title, exact: true }) }).getByTestId("forge-row-checks").click();
-  await openChecks("Short checks list");
+  const checkTrigger = (title: string) => page.getByTestId("forge-row")
+    .filter({ has: page.getByRole("button", { name: title, exact: true }) }).getByTestId("forge-row-checks");
+  await checkTrigger("Short checks list").hover();
   await expect(popover.getByText("Check 1", { exact: true })).toBeVisible();
   expect((await popover.boundingBox())!.height).toBeLessThan(190);
+  expect((await popover.boundingBox())!.width).toBeCloseTo(320, 0);
+  await popover.hover();
+  await expect(popover).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(popover).toHaveCount(0);
-  await openChecks("Long checks list");
+  await checkTrigger("Long checks list").click();
   const last = popover.getByText("Check 8", { exact: true });
   await expect(last).toBeAttached();
   expect((await popover.boundingBox())!.height).toBeCloseTo(190, 0);
@@ -209,8 +214,20 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   await detail.getByText("pull request", { exact: true }).click();
   await expect(page.getByTestId("review-tab-pullRequests-1")).toBeVisible();
   await expect(page.getByTestId("review-tab-pullRequests-2")).toBeVisible();
-  await expect(detail.getByTestId("pr-title")).toHaveText("Long checks list");
+  await expect(detail.getByTestId("pr-title")).toHaveAttribute("aria-label", longTitle);
+  await expect(detail.getByTestId("pr-title")).toHaveText(/…$/);
+  const edit = detail.getByTestId("pr-title-input-edit");
+  await expect(edit).toBeVisible();
+  const [detailBounds, editBounds] = await Promise.all([detail.boundingBox(), edit.boundingBox()]);
+  expect(detailBounds!.width).toBeCloseTo(565, -2);
+  expect(editBounds!.x + editBounds!.width).toBeLessThan(detailBounds!.x + detailBounds!.width);
+  await expect(detail.getByText("Check 1", { exact: true })).toHaveCount(0);
+  await detail.getByTestId("pr-open-checks").click();
   await expect(detail.getByText("Check 1", { exact: true })).toBeVisible();
+  await page.getByTestId("forge-toggle-detail").click();
+  await expect(detail).toHaveCount(0);
+  await page.getByTestId("forge-toggle-detail").click();
+  await expect(detail.getByTestId("pr-title")).toHaveAttribute("aria-label", longTitle);
   await detail.getByTestId("pr-tab-timeline").click();
   await expect(detail.getByTestId("pr-review-activity")).toContainText(
     /viewer removed the review request for org\/team.*CI failed, then passed on rerun.*CI started.*Update boundary test.*CI failed.*viewer requested review from org\/team/s,

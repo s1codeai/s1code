@@ -95,7 +95,8 @@ test("Review switches lists and returns to the chat from either segment", async 
   await app.waitFor("id:forge-search");
   await app.press("id:review-issues");
   await app.waitFor("id:forge-page-issues");
-  await app.press("id:forge-back");
+  expect(app.shows("id:forge-back")).toBe(false);
+  await app.keyboard.press("escape");
   await app.waitFor("id:thread-title");
   await app.press("id:nav-settings");
   await app.press("id:setting-navigation-entries");

@@ -20,6 +20,7 @@ import { issueError, showIssues } from "../thread/Issues";
 import { prState, pullRequestIcon, pullRequestTone, showPullRequests } from "../thread/PullRequests";
 import { loadPanel, pullRequestStatus } from "./PullRequestPanel";
 import { PullRequestWatchItem } from "../forge/PullRequestActions";
+import { issueStatus } from "../forge/IssueStatus";
 import { ageOf } from "../forge/PullRequestContent";
 import { issueStateName } from "./IssuePanel";
 
@@ -123,7 +124,7 @@ function IssueRow(props: { thread: ThreadView; issue: ThreadIssueView; data?: Is
   }
   return <LinkRow thread={props.thread} link={props.issue} title={detail()?.title ?? props.issue.title}
     status={detail() ? [...(detail()?.assignees ?? []), tn("issue.commentCount", detail()?.commentCount ?? 0)].join(" · ") : undefined}
-    subtitle={subtitle()} icon="info" tone={detail()?.state.category === "open" ? "success" : "3"} />;
+    subtitle={subtitle()} icon={issueStatus(detail()?.state).icon} tone={issueStatus(detail()?.state).tone} />;
 }
 
 function PullRow(props: { thread: ThreadView; pr: PullRequestView }) {
@@ -212,7 +213,8 @@ export function LinkedItemsPanel(props: { thread: ThreadView }) {
     const syncedAt = prs.map((pr) => pr.syncedAt ?? "").concat(states.some(Boolean) ? loaded?.syncedAt ?? "" : "").sort().at(-1);
     const time = ageOf(syncedAt);
     const sync = time === t("time.justNow") ? t("pr.syncedJustNow") : t("pr.syncedAt", { time });
-    return [t("pr.linkedSummary", { open, count }), time ? sync : ""].filter(Boolean).join(" · ");
+    const ready = prs.every((pr) => !!pr.state) && states.every(Boolean);
+    return [ready ? t("pr.linkedSummary", { open, count }) : t("forge.linkedPendingCount", { count }), time ? sync : ""].filter(Boolean).join(" · ");
   };
   return (
     <View class="min-h-0 min-w-0 flex-1" testID="linked-items">

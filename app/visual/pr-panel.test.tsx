@@ -36,7 +36,7 @@ test("mark ready immediately and merge after confirmation", async () => {
   await app.waitUntil(() => app.enabled("id:pr-mark-ready"));
   await app.press("id:pr-mark-ready");
   await app.waitUntil(() => app.enabled("id:pr-merge"));
-  await app.press("id:pr-merge-method");
+  await app.press("id:pr-panel-options");
   await app.press("text:Rebase and merge");
   await app.press("id:pr-merge");
   await app.waitFor("text:Confirm merge");

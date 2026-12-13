@@ -13,6 +13,7 @@ import { IconButton } from "../../ui/IconButton";
 import { Input } from "../../ui/Input";
 import { isNarrow } from "../../ui/layout";
 import { Pressable } from "../../ui/Pressable";
+import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { formatAge } from "../../i18n/format";
 import { openAddProject } from "../newthread/actions";
@@ -21,7 +22,9 @@ import { pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 import { reviewDecisionLabels } from "../workbench/pullRequestStatus";
 import { issueStateName } from "../workbench/IssuePanel";
 import { ForgeFilters, ForgeHost, ForgeSort, ForgeViews } from "./Controls";
-import { ForgeChecks } from "./Details";
+import { ForgeChecks } from "./ForgeChecks";
+import { issueStatus } from "./IssueStatus";
+import type { IconName } from "../../ui/icons";
 import { pullRequestFromUrl, reviewEntryKey, type ReviewEntry } from "./targets";
 import { listGroups } from "./listGroups";
 import { useForgeLiveRefresh } from "./liveRefresh";
@@ -38,7 +41,7 @@ function Skeleton() {
   return (
     <View class="gap-2 px-1 py-1" testID="forge-loading">
       <Each of={[0, 1, 2, 3, 4]}>
-        {() => <View class="h-11 flex-row items-center gap-3 border-b border-line-1 px-2">
+        {() => <View class="h-11 flex-row items-center gap-3 px-2">
           <View class="size-4 rounded-md bg-surface-3" />
           <View class="min-w-0 flex-1 gap-2">
             <View class="h-2 w-[42%] rounded-full bg-surface-3" />
@@ -123,53 +126,67 @@ function EmptyList(props: {
 
 function Row(props: { row: ForgeEntryView; kind: ForgeListKind; selected: boolean; onSelect: () => void;
   group: string; speed: ReturnType<typeof usePullRequestSpeedActions> }) {
-  const glyphTone = () => {
-    if (props.row.issueState) return props.row.issueState.category === "open" ? "success" : "3";
-    const state = props.row.pullRequestState;
-    return state ? pullRequestTone({ state, isDraft: props.row.draft }) : "3";
-  };
-  const prMetadata = () => {
-    if (props.row.pullRequestState === "closed") return t("pr.closed");
-    if (props.row.pullRequestState === "merged") return t("pr.merged");
-    if (props.row.mergeability === "conflicting") return t("pr.conflicts");
-    if (props.row.draft) return t("pr.draft");
-    return props.row.headBranch ?? props.row.author;
+  const isPR = () => props.kind === "pullRequests";
+  const state = () => props.row.pullRequestState;
+  const glyph = () => {
+    const status = state();
+    if (!status) return issueStatus(props.row.issueState);
+    if (props.row.mergeability === "conflicting" && status === "open") return { icon: "alert-circle", tone: "destructive" } as const;
+    return { icon: pullRequestIcon({ state: status }), tone: pullRequestTone({ state: status, isDraft: props.row.draft }) };
   };
   const metadata = () => [
+    props.row.author,
     props.row.target.repository,
     machineLabel(props.row.target.envId),
-    prMetadata(),
     props.row.issueState ? issueStateName(props.row.issueState) : null,
+    state() === "closed" ? t("pr.closed") : null,
+    state() === "merged" ? t("pr.merged") : null,
+    props.row.mergeability === "conflicting" ? t("pr.conflicts") : null,
+    props.row.draft ? t("pr.draft") : props.row.headBranch,
     props.row.reviewDecision ? reviewDecisionLabels[props.row.reviewDecision]() : null,
-    props.row.labels.slice(0, 3).join(", "),
-    props.row.labels.length > 3 ? `+${props.row.labels.length - 3}` : null,
   ].filter(Boolean).join(" · ");
   const age = () => {
     const date = Date.parse(props.row.updatedAt ?? "");
     return Number.isFinite(date) ? formatAge(date, Date.now()) : "";
   };
   return (
-    <View class="min-w-0 flex-row items-center border-b border-line-1 hover:bg-surface-1 active:bg-surface-2"
+    <View class="min-w-0 flex-row items-center rounded-lg hover:bg-surface-1 active:bg-surface-2"
       classList={{ "bg-surface-2": props.selected }} testID="forge-row"
       onMouseMove={(event) => props.speed.move(props.row, event)}>
       <Pressable shape="fill" selected={props.selected} label={props.row.title} testID="forge-open-row" onPress={props.onSelect}>
-        <View class="min-w-0 flex-1 flex-row items-center gap-2.5 px-2.5 py-2">
-          <Icon name={props.row.pullRequestState ? pullRequestIcon({ state: props.row.pullRequestState }) : rowGlyph(props.kind)} size={16} tone={glyphTone()} />
+        <View class="min-w-0 min-h-12 flex-1 flex-row items-start gap-2 px-2.5 py-2">
+          <View class="pt-0.5"><Icon name={glyph().icon} size={16} tone={glyph().tone} /></View>
           <View class="min-w-0 flex-1 gap-0.5">
-            <Txt weight="medium" lines={1}>{t("pr.number", { number: props.row.target.number })} {props.row.title}</Txt>
-            <Txt tone="3" size="small" lines={1}>{metadata()}</Txt>
+            <View class="min-w-0 flex-row items-center gap-1.5">
+              <Txt size="code" tone="3">{t("pr.number", { number: props.row.target.number })}</Txt>
+              <Txt weight="medium" lines={1} shrink>{props.row.title}</Txt>
+              <If when={props.row.checks}>{(status) => <ForgeChecks row={props.row} status={status()} />}</If>
+              <View class="min-w-0 flex-1" />
+              <If when={isPR() && typeof props.row.additions === "number" && typeof props.row.deletions === "number"}>
+                <DiffCounts added={props.row.additions ?? 0} removed={props.row.deletions ?? 0} />
+              </If>
+            </View>
+            <View class="min-w-0 flex-row items-center gap-1.5">
+              <Txt tone="3" size="small" lines={1} shrink>{metadata()}</Txt>
+              <View class="min-w-0 shrink flex-row items-center gap-1">
+                <Each of={props.row.labels.slice(0, 2)} key={(label) => label}>
+                  {(label) => <View class="max-w-[78px] min-w-0 shrink flex-row rounded bg-surface-2 px-1"
+                    tooltip={<Tip label={label()} />}><Txt tone="2" size="kbd" lines={1} shrink>{label()}</Txt></View>}
+                </Each>
+                <If when={props.row.labels.length > 2}><Txt size="kbd" tone="3">{t("sidebar.git.more", { count: props.row.labels.length - 2 })}</Txt></If>
+              </View>
+              <View class="min-w-0 flex-1" />
+              <Txt size="small" tone="3" tabular>{age()}</Txt>
+            </View>
           </View>
-          <If when={!isNarrow() && typeof props.row.additions === "number" && typeof props.row.deletions === "number"}>
-            <DiffCounts added={props.row.additions ?? 0} removed={props.row.deletions ?? 0} />
-          </If>
-          <If when={!isNarrow()}><Txt size="small" tone="3" tabular>{age()}</Txt></If>
         </View>
       </Pressable>
-      <If when={props.kind === "pullRequests"}><PullRequestSpeedActions row={props.row} group={props.group} speed={props.speed} /></If>
-      <If when={props.row.checks}>{(status) => <ForgeChecks row={props.row} status={status()} />}</If>
+      <If when={isPR()}><PullRequestSpeedActions row={props.row} group={props.group} speed={props.speed} /></If>
     </View>
   );
 }
+
+const groupIcons: Partial<Record<string, IconName>> = { authored: "rename", reviewRequested: "chat", others: "pull-request" };
 
 const needsSignIn = (reason: ForgeListFailureReason) => reason === "missingTool" || reason === "unauthenticated";
 const onlineIds = () => environments().filter((env) => env.connection === "online").map((env) => env.envId);
@@ -326,13 +343,11 @@ export function ForgeListPage(props: {
   const refreshControl = () => <IconButton icon="refresh" label={t("forge.refresh")} testID="forge-refresh" tip
     disabled={!anyOnline() || result.loading()} onPress={manualRefresh} />;
   return (
-    <View class="min-h-0 min-w-0 flex-1" testID={`forge-page-${props.kind}`}
+    <View class="@container min-h-0 min-w-0 flex-1" testID={`forge-page-${props.kind}`}
       onKeyDown={(event) => { live.interacted(); speed.onModifiers(event); }} onKeyUp={speed.onModifiers}
       onTouchStart={live.interacted} onMouseMove={live.interacted} onWheel={live.interacted}>
-      <View class="min-w-0 flex-row flex-wrap items-center gap-1.5 px-4 pb-2 pt-4"
-        classList={{ "px-7": !isNarrow() }}>
-        <View class="min-w-[176px] flex-1 flex-row items-center rounded-lg border border-line-2 bg-raised px-2 py-1 focus-within:border-focus"
-          classList={{ "w-full flex-auto": isNarrow() }}>
+      <View class="min-w-0 gap-1.5 px-3 pb-2 pt-2">
+        <View class="min-w-0 flex-row items-center rounded-lg border border-line-2 bg-raised px-2 py-1 focus-within:border-focus">
           <Icon name="search" size={14} tone="3" />
           <Input value={options().query} onChange={(query) => update({ query: boundFilterText(query) })}
             placeholder={props.kind === "pullRequests" ? t("forge.searchPullRequests") : t("forge.searchIssues")}
@@ -341,13 +356,15 @@ export function ForgeListPage(props: {
             <IconButton icon="close" label={t("forge.clearSearch")} onPress={() => update({ query: "" })} size={24} />
           </If>
         </View>
-        <ForgeSort kind={props.kind} value={options().sort} onSelect={(sort) => update({ sort })} />
-        <ForgeFilters kind={props.kind} options={options()} repositories={data()?.repositories ?? []} onChange={update} />
+        <View class="min-w-0 flex-row flex-wrap items-center gap-1.5">
+          <ForgeSort kind={props.kind} value={options().sort} onSelect={(sort) => update({ sort })} />
+          <ForgeFilters kind={props.kind} options={options()} rows={data()?.rows ?? []} repositories={data()?.repositories ?? []} onChange={update} />
         <ForgeViews kind={props.kind} options={options()} onApply={(value) => preferences[props.kind].options.set(value)} />
-        <If when={props.kind === "pullRequests" || hosts().length > 1 || options().host}>
+        <If when={hosts().length > 1}>
           <ForgeHost host={options().host ?? undefined} hosts={hosts()} onSelect={(host) => update({ host })} />
         </If>
-        {refreshControl()}
+          {refreshControl()}
+        </View>
       </View>
       <If when={pendingList()} else={
         <If when={showList()} else={<EmptyList kind={props.kind} state={state()} query={settled().query} failure={data()?.failures[0]}
@@ -374,6 +391,7 @@ export function ForgeListPage(props: {
               {(group) => <View testID={`forge-group-${group().key}`}>
                 <If when={group().label}>
                   <View class="flex-row items-center gap-2 px-2.5 pb-1 pt-3">
+                    <Icon name={groupIcons[group().key] ?? "branch"} size={14} tone="3" />
                     <Txt tone="3" weight="medium" size="small">{group().label}</Txt>
                     <If when={props.kind === "pullRequests"}><Txt tone="3" size="small" tabular>{group().rows.length}</Txt></If>
                     <View class="h-px flex-1 bg-line-1" />

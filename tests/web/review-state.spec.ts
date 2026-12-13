@@ -74,7 +74,7 @@ async function fixture(page: Page, baseURL: string, mode: "ready" | "draft" | "c
         const value = { identity, snapshot, head_sha: sha, stack_number: mode === "stack" ? 1 : undefined, requested_viewer: false, created_at: timestamp, labels: [] };
         send({ project_count: 1, repositories: [repository], entries: state.failed ? [] : [{ repository, item: { kind: "pull_request", value } }],
           failures: state.failed ? [{ repository, reason: "rate-limited", retry_at: Date.now() + 60000 }] : [], next_cursors: {} });
-      } else if (op === "sourceControl.pullRequest.get") {
+      } else if (op === "sourceControl.pullRequest.get" || op === "pull_request.panel") {
         if (mode === "missing") return fail("not-found");
         if (mode === "slow" && actions.length && params.tab === "description") {
           checkoutStarted.resolve();
@@ -217,7 +217,7 @@ test("inline replies and resolution refresh in place on the code tab", async ({ 
   await thread.getByText("Unresolve", { exact: true }).click();
   await expect(thread.getByText("Resolve", { exact: true })).toBeEnabled();
   await thread.getByRole("button", { name: "Add reaction" }).first().click();
-  await page.getByText(/👍 Thumbs up/).click();
+  await id("review-reaction-picker").getByRole("button", { name: "Thumbs up" }).click();
   await expect(thread).toContainText("👍 1");
   await thread.getByRole("button", { name: "Thumbs up" }).click();
   await expect(thread).not.toContainText("👍 1");
@@ -277,6 +277,29 @@ test("job repair only includes the selected failure", async ({ page, baseURL }) 
   await expect(id("new-input")).toContainText("no marker found");
   await expect(id("new-input")).not.toContainText("lint");
   await expect(id("new-input")).not.toContainText("Check the boundary");
+  expect(state.sent).toBe(0);
+});
+
+test("the list checks card repairs just the selected job", async ({ page, baseURL }) => {
+  const { id, state } = await fixture(page, baseURL!);
+  await id("nav-review").click();
+  await id("forge-row-checks").hover();
+  const card = id("forge-checks-popover");
+  await expect(card).toContainText("2 of 3 failed");
+  await card.getByTestId("pr-fix-check").first().click();
+  await expect(id("new-input")).toContainText("no marker found");
+  await expect(id("new-input")).not.toContainText("lint");
+  expect(state.sent).toBe(0);
+});
+
+test("the thread summary repairs all failures and unresolved discussions on the PR checkout", async ({ page, baseURL }) => {
+  const { id, state } = await fixture(page, baseURL!, "watch");
+  await id("sidebar").getByRole("button", { name: "Fix the workspace sidebar hover and context menu", exact: true }).click();
+  await id("details-links").click();
+  await expect(id("details-pr-status")).toHaveText("Fix checks");
+  await id("details-pr-status").click();
+  await expect(id("pr-thread-draft")).toContainText("lab/failing");
+  await expect(id("new-input")).toContainText(/marker.*no marker found.*lint.*Check the boundary/s);
   expect(state.sent).toBe(0);
 });
 

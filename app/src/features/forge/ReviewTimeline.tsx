@@ -1,20 +1,22 @@
-import { computed, View, signal } from "nsh";
+import { computed, View, signal, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { task } from "../../lib/reactive";
 import { pullRequestReplyToThread, pullRequestSetThreadResolution } from "../../store/forge";
 import type { PullRequestCheckStatus, ReviewCheckEventView, ReviewCommentView, ReviewRequestEventView, ReviewThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { IconButton } from "../../ui/IconButton";
+import { Menu, MenuItem, MenuTrigger } from "../../ui/Menu";
 import { Markdown } from "../../ui/Markdown";
 import { Txt } from "../../ui/Txt";
 import { openWebLink } from "../thread/open";
 import { discussionContext } from "./handoff";
 import { ageOf, reviewStatus } from "./PullRequestContent";
 import type { PullRequestReview } from "./PullRequestReview";
+import { ReviewSection } from "./ReviewSection";
 import { ReviewInput, ReviewReactions } from "./ReviewFields";
 
 function ReviewComment(props: { item: ReviewCommentView; review: PullRequestReview }) {
-  return <View class="gap-1">
+  return <View class="gap-1 rounded-lg border border-line-1 bg-raised p-2" testID="pr-review-comment">
     <Txt size="small" tone="3">
       {[props.item.author ?? t("pr.unknownAuthor"), props.item.reviewState ? reviewStatus(props.item.reviewState) : null,
         ageOf(props.item.createdAt)].filter(Boolean).join(" · ")}
@@ -26,6 +28,8 @@ function ReviewComment(props: { item: ReviewCommentView; review: PullRequestRevi
 }
 
 export function ReviewThread(props: { thread: ReviewThreadView; review: PullRequestReview; canResolve: boolean }) {
+  const expanded = signal(false);
+  const location = () => props.thread.line ? `${props.thread.path}:${props.thread.line}` : props.thread.path;
   const reply = signal<string | null>(null);
   const send = task(async () => {
     const body = reply()?.trim();
@@ -34,18 +38,24 @@ export function ReviewThread(props: { thread: ReviewThreadView; review: PullRequ
   const resolve = task(() => props.review.write((target, head) => pullRequestSetThreadResolution(target, head,
     { threadId: props.thread.id, resolved: !props.thread.resolved })));
   return <View class="gap-2 rounded-lg border border-line-1 bg-raised p-2" testID="pr-review-thread">
-    <Txt size="small" tone="3">{[props.thread.path, props.thread.line, props.thread.outdated ? t("review.outdated") : null,
-      props.thread.resolved ? t("review.resolved") : null].filter(Boolean).join(" · ")}</Txt>
-    <Each of={props.thread.comments} key={(item) => item.id}>
-      {(item) => <ReviewComment item={item()} review={props.review} />}
-    </Each>
+    <If when={!props.thread.resolved || expanded()} else={
+      <Button label={t("forge.resolvedAt", { path: location() })} icon="chevron-right" size="small" wrap
+        onPress={() => expanded.set(true)} />
+    }>
+      <Txt size="code" lines={1} shrink tone="3">{location()}</Txt>
+      <If when={props.thread.resolved}><Button label={t("review.resolved")} icon="chevron-down" size="small" onPress={() => expanded.set(false)} /></If>
+      <If when={props.thread.outdated}><Txt size="small" tone="warning">{t("review.outdated")}</Txt></If>
+      <Each of={props.thread.comments} key={(item) => item.id}>
+        {(item) => <ReviewComment item={item()} review={props.review} />}
+      </Each>
+    </If>
     <View class="flex-row flex-wrap gap-1">
       <If when={props.review.permission()}>
-        <Button size="small" label={t("review.reply")} disabled={!props.review.writable()} onPress={() => reply.set("")} />
+        <If when={!props.thread.resolved || expanded()}><Button size="small" label={t("review.reply")} disabled={!props.review.writable()} onPress={() => reply.set("")} /></If>
         <If when={props.canResolve}><Button size="small" label={props.thread.resolved ? t("review.unresolve") : t("review.resolve")}
           disabled={!props.review.writable() || resolve.busy()} onPress={() => void resolve()} /></If>
       </If>
-      <If when={props.review.handoff}>
+      <If when={props.review.handoff && (!props.thread.resolved || expanded())}>
         <Button size="small" label={t("review.fixInThread")} disabled={!props.review.canRepair()} onPress={() => props.review.repair({ thread: props.thread })} />
         <Button size="small" label={t("review.addToChat")} onPress={() => props.review.handoff?.(discussionContext(props.thread))} />
       </If>
@@ -115,21 +125,31 @@ function RequestEvent(props: { item: ReviewRequestEventView }) {
   </View>;
 }
 
-export function ReviewTimeline(props: { review: PullRequestReview; canResolve?: boolean; summary?: boolean }) {
+export function ReviewTimeline(props: {
+  review: PullRequestReview; canResolve?: boolean; summary?: boolean;
+  postedId?: string; revealPosted?: (row: ViewRef) => void;
+}) {
+  const order = signal<"newest" | "oldest">("newest");
+  const filter = signal<"all" | "comments" | "unresolved">("all");
+  const expanded = signal(true);
+  const unresolved = () => props.review.activityValue()?.threads.filter((thread) => !thread.resolved).length ?? 0;
+  const commentCount = () => (props.review.activityValue()?.comments.length ?? 0) + (props.review.activityValue()?.threads.length ?? 0);
   const rows = computed(() => {
     const value = props.review.activityValue();
     const timeline = props.summary ? undefined : value;
     return [
       ...(timeline?.commits ?? []).map((item) => ({ kind: "commit" as const, time: item.committedAt, id: `s-${item.sha}`, item })),
       ...(value?.comments ?? []).map((item) => ({ kind: "comment" as const, time: item.createdAt, id: `c-${item.id}`, item })),
-      ...(timeline?.threads ?? []).map((item) => ({ kind: "thread" as const, time: item.comments[0]?.createdAt ?? "",
+      ...(value?.threads ?? []).map((item) => ({ kind: "thread" as const, time: item.comments[0]?.createdAt ?? "",
         id: `t-${item.id}`, item })),
       ...(timeline?.reviewRequests ?? []).map((item) => ({ kind: "request" as const, time: item.createdAt, id: `r-${item.id}`, item })),
       ...checkGroups(timeline?.checkEvents ?? []).map((item) => ({ kind: "check" as const, time: item.time, id: `k-${item.id}`, item })),
-    ].sort((a, b) => (Date.parse(b.time) || 0) - (Date.parse(a.time) || 0));
+    ].filter((row) => !props.summary || filter() === "all" ||
+      (filter() === "comments" ? row.kind === "comment" : row.kind === "thread" && !row.item.resolved))
+      .sort((a, b) => ((Date.parse(b.time) || 0) - (Date.parse(a.time) || 0)) * (order() === "newest" ? 1 : -1));
   });
-  return <View class="gap-2" testID="pr-review-activity">
-    <Txt size="small" weight="medium">{props.summary ? t("pr.reviews") : t("issue.activity")}</Txt>
+  const contents = () => <View class="gap-2">
+    <If when={props.summary && unresolved()}><Txt size="small" tone="warning">{t("forge.unresolvedCount", { count: unresolved() })}</Txt></If>
     <If when={props.summary ? props.review.activityValue() : null}>
       {(value) => <ReviewReactions values={value().reactions} allowed={props.review.writable()}
         save={(content, reacted) => props.review.react({ content, reacted })} />}
@@ -150,11 +170,34 @@ export function ReviewTimeline(props: { review: PullRequestReview; canResolve?: 
             </View> : <></>;
           },
         };
-        return <View class="gap-1 border-b border-line-1 pb-2">{content[row().kind]()}</View>;
+        let view: ViewRef | undefined;
+        return <View class="gap-1" ref={(ref) => { view = ref; }} onLayout={() => {
+          if (view && row().kind === "comment" && row().id === `c-${props.postedId}`) props.revealPosted?.(view);
+        }}>{content[row().kind]()}</View>;
       }}
     </Each>
     <If when={!props.summary && props.review.activityValue()?.eventsTruncated}>
       <Txt tone="3" size="small">{t("review.eventsTruncated")}</Txt>
     </If>
   </View>;
+  const filterLabels = {
+    all: () => t("forge.all"), comments: () => t("forge.commentsOnly"), unresolved: () => t("forge.unresolvedOnly"),
+  };
+  const filters = ["all", "comments", "unresolved"] as const;
+  return <ReviewSection label={props.summary ? t("forge.commentsCount", { count: commentCount() }) : t("issue.activity")}
+    testID="pr-review-activity" open={expanded()} toggle={() => expanded.update((value) => !value)}
+    actions={<View class="flex-row items-center gap-1">
+      <If when={props.summary}>
+        <Menu label={t("forge.filterComments")} width="compact" align="end"
+          trigger={<MenuTrigger variant="control" icon="filter" label={t("forge.filterComments")} />}>
+          <Each of={filters} key={(value) => value}>{(value) => <MenuItem compact label={filterLabels[value()]()}
+            checkable checked={filter() === value()} onSelect={() => filter.set(value())} />}</Each>
+        </Menu>
+      </If>
+      <Button size="small" icon={order() === "newest" ? "arrow-down" : "arrow-up"}
+        label={order() === "newest" ? t("forge.newest") : t("forge.oldestFirst")}
+        onPress={() => order.set(order() === "newest" ? "oldest" : "newest")} />
+    </View>}>
+    {contents()}
+  </ReviewSection>;
 }

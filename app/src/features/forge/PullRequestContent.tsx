@@ -1,12 +1,12 @@
 import { openUrl, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
-import type { PanelCheckView, PullRequestCheckStatus, PullRequestPanelView } from "../../store/types";
+import type { PullRequestCheckStatus, PullRequestPanelView } from "../../store/types";
 import { failingCheck } from "./handoff";
 import { Button } from "../../ui/Button";
-import { IconButton } from "../../ui/IconButton";
+import { Icon } from "../../ui/Icon";
 import { Markdown } from "../../ui/Markdown";
-import { Swap } from "../../ui/motion";
+import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { openWebLink } from "../thread/open";
 
@@ -38,7 +38,50 @@ function requirementLabel(required: boolean | null | undefined) {
   return required ? t("pr.requiredCheck") : t("pr.optionalCheck");
 }
 
-export function PullRequestRows(props: { panel: PullRequestPanelView; section: "commits" | "checks" | "reviews"; onFix?: (check: PanelCheckView) => void }) {
+type Check = PullRequestPanelView["checks"][number];
+
+const checkAppearance = {
+  pending: { icon: "pending", tone: "warning", order: 2 },
+  actionRequired: { icon: "alert-circle", tone: "warning", order: 1 },
+  success: { icon: "check-circle", tone: "success", order: 3 },
+  failure: { icon: "alert-circle", tone: "destructive", order: 0 },
+  skipped: { icon: "stop", tone: "3", order: 5 },
+  neutral: { icon: "info", tone: "3", order: 6 },
+  cancelled: { icon: "stop", tone: "warning", order: 4 },
+} as const;
+
+export function checksSummary(checks: Check[]) {
+  if (!checks.length) return t("pr.noChecks");
+  const failed = checks.filter(failingCheck).length;
+  const pending = checks.filter(({ status }) => status === "pending").length;
+  const passed = checks.filter(({ status }) => status === "success").length;
+  const skipped = checks.filter(({ status }) => status === "skipped").length;
+  const total = checks.length;
+  if (failed) return withSkipped(t("forge.checksFailedCount", { count: failed, total }), skipped);
+  if (pending) return withSkipped(t("forge.checksPendingCount", { count: pending, total }), skipped);
+  return withSkipped(t("forge.checksPassedCount", { count: passed, total }), skipped);
+}
+
+function withSkipped(summary: string, skipped: number) {
+  return skipped ? t("forge.checksWithSkipped", { summary, count: skipped }) : summary;
+}
+
+function CheckRow(props: { check: Check; onFix?: (check: Check) => void }) {
+  const appearance = () => checkAppearance[props.check.status];
+  const state = () => props.check.placeholder ? t("pr.placeholderCheck") : checkLabel[props.check.status]();
+  const detail = () => [props.check.description, requirementLabel(props.check.required)].filter(Boolean).join(" · ");
+  return <View class="min-h-6 min-w-0 flex-row items-center gap-1.5" tooltip={detail() ? <Tip label={props.check.name} detail={detail()} /> : undefined}>
+    <Icon name={appearance().icon} size={14} tone={appearance().tone} />
+    <Txt size="small" grow shrink lines={1}>{props.check.name}</Txt>
+    <Txt size="small" tone={appearance().tone}>{state()}</Txt>
+    <If when={failingCheck(props.check) && props.onFix}>
+      <Button size="small" icon="tool" testID="pr-fix-check" label={t("forge.fixCheck")} onPress={() => props.onFix?.(props.check)} />
+    </If>
+    <If when={props.check.url}>{(url) => <Button size="small" label={t("forge.checkDetails")} onPress={() => openWeb(url())} />}</If>
+  </View>;
+}
+
+export function PullRequestRows(props: { panel: PullRequestPanelView; section: "commits" | "checks" | "reviews"; onFixCheck?: (check: Check) => void }) {
   const content: Record<typeof props.section, () => JSX.Element> = {
     commits: () => <If when={props.panel.commits.length} else={<PanelEmpty text={t("diff.scope.noCommits")} />}>
       <Each of={props.panel.commits} key={(commit) => commit.sha}>
@@ -53,25 +96,9 @@ export function PullRequestRows(props: { panel: PullRequestPanelView; section: "
     checks: () => <>
       <If when={props.panel.checksComplete !== true}><Txt tone="warning" size="small">{t("pr.checksIncomplete")}</Txt></If>
       <If when={props.panel.checksComplete && !props.panel.checks.length}><PanelEmpty text={t("pr.noChecks")} /></If>
-      <Each of={props.panel.checks.slice().sort((a, b) => Number(failingCheck(b)) - Number(failingCheck(a)))} key={(check) => check.runId ?? JSON.stringify([check.name, check.url])}>
-        {(check) => (
-          <View class="min-w-0 flex-row items-center gap-2 border-b border-line-1 py-2">
-            <View class="min-w-0 flex-1 gap-0.5">
-              <Txt weight="medium">{check().name}</Txt>
-              <Swap value={check().status} kind="fade" class="self-start">
-                <Txt size="small" tone={check().status === "failure" ? "destructive" : "3"}>
-                  {[check().placeholder ? t("pr.placeholderCheck") : checkLabel[check().status](),
-                    requirementLabel(check().required)].filter(Boolean).join(" · ")}
-                </Txt>
-              </Swap>
-              <If when={check().description}>{(description) => <Txt size="small" tone="3">{description()}</Txt>}</If>
-            </View>
-            <If when={props.onFix && failingCheck(check())}>
-              <Button size="small" icon="tool" label={t("review.fixJob")} testID="pr-fix-check" onPress={() => props.onFix?.(check())} />
-            </If>
-            <If when={check().url}>{(url) => <IconButton icon="external" label={t("pr.openOnGitHub")} onPress={() => openWeb(url())} />}</If>
-          </View>
-        )}
+      <Each of={[...props.panel.checks].sort((a, b) => Number(failingCheck(b)) - Number(failingCheck(a)) || checkAppearance[a.status].order - checkAppearance[b.status].order)}
+        key={(check) => check.runId ?? JSON.stringify([check.name, check.url])}>
+        {(check) => <CheckRow check={check()} onFix={props.onFixCheck} />}
       </Each>
     </>,
     reviews: () => <If when={props.panel.reviews.length} else={<PanelEmpty text={t("pr.noReviews")} />}>

@@ -6,6 +6,9 @@ import { loadPullRequestDiff, loadPullRequestFilesViewed, pullRequestSetFilesVie
 import { settingsIn } from "../../store/session";
 import type { FileViewedState, PullRequestFileView } from "../../store/types";
 import { DiffCounts } from "../../shared/DiffCounts";
+import { Checkbox } from "../../ui/Checkbox";
+import { IconButton } from "../../ui/IconButton";
+import { ResizeSplit } from "../../ui/ResizeSplit";
 import { Button } from "../../ui/Button";
 import { Markdown } from "../../ui/Markdown";
 import { Menu, MenuItem, MenuTrigger } from "../../ui/Menu";
@@ -108,6 +111,9 @@ export function PullRequestCode(props: CodeProps) {
   const whitespace = signal(false);
   const hideTests = signal(false);
   const showFiles = signal(false);
+  const treeWidth = signal(156);
+  const wrap = signal(false);
+  const folded = signal(false);
   const scope = signal<string | null>(null);
   const commits = computed(() => (props.review.activityValue()?.commits ?? []).slice()
     .sort((a, b) => b.committedAt.localeCompare(a.committedAt)));
@@ -244,29 +250,43 @@ export function PullRequestCode(props: CodeProps) {
   const checkbox = (path: string) => <If when={viewed.data()?.value}>
     <View onMouseMove={(event) => shift.set(event.modifiers.shift)}
       onTouchStart={(event) => { if (event.modifiers) shift.set(event.modifiers.shift); }}>
-      <Button size="small" icon={viewed.state(path) === "viewed" ? "check" : undefined}
+      <Checkbox checked={viewed.state(path) === "viewed"} disabled={viewed.change.busy() || !props.review.writable()}
         label={viewed.state(path) === "dismissed" ? t("review.fileChanged") : t("review.viewed")}
-        selected={viewed.state(path) === "viewed"} disabled={viewed.change.busy() || !props.review.writable()}
-        testID="pr-file-viewed" onPress={() => toggleViewed(path)} />
+        testID="pr-file-viewed" onChange={() => toggleViewed(path)} />
+
     </View>
   </If>;
   return <View class="@container min-h-0 min-w-0 flex-1" onKeyDown={modifiers} onKeyUp={modifiers}>
     <View class="shrink-0 flex-row flex-wrap items-center gap-1 border-b border-line-1 px-3 py-1">
       <If when={commits().length}>
-        <Menu label={t("review.commitScope")} trigger={<MenuTrigger variant="control"
+        <Menu label={t("review.commitScope")} width="scope" trigger={<MenuTrigger variant="control"
           label={scope()?.slice(0, 7) ?? t("review.allCommits")} testID="pr-commit-scope" />}>
           <MenuItem label={t("review.allCommits")} checkable checked={!scope()} onSelect={() => scope.set(null)} />
           <Each of={commits()} key={(commit) => commit.sha}>
-            {(commit) => <MenuItem label={`${commit().sha.slice(0, 7)} ${commit().title}`} checkable checked={scope() === commit().sha}
+            {(commit) => <MenuItem label={commit().title} trailing={<Txt size="code" tone="3">{commit().sha.slice(0, 7)}</Txt>} checkable checked={scope() === commit().sha}
               onSelect={() => scope.set(commit().sha)} />}
           </Each>
         </Menu>
       </If>
-      <Button size="small" label={t("workbench.files")} icon="file-tree" selected={showFiles()}
+      <View class="min-w-0 flex-1" />
+      <IconButton size={24} icon="ignore-whitespace" label={t("diff.ignoreWhitespace")}
+        checked={whitespace()} onPress={() => whitespace.update((value) => !value)} />
+      <IconButton size={24} icon={split() ? "diff-split" : "diff-stacked"} label={split() ? t("diff.stacked") : t("diff.split")}
+        checked={split()} onPress={() => split.update((value) => !value)} />
+      <IconButton size={24} icon="wrap-lines" label={t("diff.wrap")} checked={wrap()} onPress={() => wrap.update((value) => !value)} />
+      <IconButton size={24} icon={folded() ? "expand-all" : "collapse-all"} label={folded() ? t("diff.expandAll") : t("diff.collapseAll")}
+        onPress={() => {
+          const collapse = !folded();
+          folded.set(collapse);
+          for (const { path } of list()) {
+            if (collapse) view()?.collapseFile(path);
+            else view()?.expandFile(path);
+          }
+        }} />
+      <IconButton size={24} icon="filter" label={t("review.hideTests")}
+        checked={hideTests()} onPress={() => hideTests.update((value) => !value)} />
+      <IconButton size={24} icon="file-tree" label={t("workbench.files")} checked={showFiles()}
         testID="pr-code-files" onPress={() => showFiles.update((value) => !value)} />
-      <Button size="small" label={t("diff.split")} icon="diff-split" selected={split()} onPress={() => split.update((value) => !value)} />
-      <Button size="small" label={t("diff.ignoreWhitespace")} selected={whitespace()} onPress={() => whitespace.update((value) => !value)} />
-      <Button size="small" label={t("review.hideTests")} selected={hideTests()} onPress={() => hideTests.update((value) => !value)} />
       <If when={viewed.data()?.value}>
         <Txt tone="3" size="small" tabular>{t("review.viewedCount", {
           count: list().filter(({ path }) => viewed.state(path) === "viewed").length, total: list().length,
@@ -286,12 +306,8 @@ export function PullRequestCode(props: CodeProps) {
         </Txt>
       </View>}
     </If>
-    <View class="min-h-0 min-w-0 flex-1 @[480px]:flex-row">
-      <If when={showFiles()}>
-        <DiffFileTree files={list()} leading onPick={viewed.reveal}
-          accessory={(file) => checkbox(file.path)} />
-      </If>
-      <If when={patch().startsWith("diff --git ")} else={
+    <ResizeSplit label={t("forge.resizeFileTree")}
+      first={{ min: 145, body: () => <If when={patch().startsWith("diff --git ")} else={
         <Scroll class="min-h-0 flex-1" contentClass="px-4 py-3">
           <If when={scoped.error()} else={<Txt tone="3" size={patch() ? "code" : "small"}>
             {scoped.loading() ? t("pr.loading") : patch() || t("pr.noChanges")}
@@ -301,19 +317,20 @@ export function PullRequestCode(props: CodeProps) {
         </Scroll>
       }>
         <PatchView patch={patch()} layout={split() ? "split" : "unified"} colorScheme={settingsIn(props.envId).diff.colorScheme}
-          softWrap={false} ignoreWhitespace={whitespace()} viewRef={view.set} testID="pr-changes"
+          softWrap={wrap()} ignoreWhitespace={whitespace()} viewRef={view.set} testID="pr-changes"
           onSelectionChange={(range) => { if (range && (props.review.permission() || props.review.handoff)) select(range); }}
           renderAddAnnotation={props.review.permission() || props.review.handoff ? (range) =>
             <Button size="small" icon="plus" label="" accessibilityLabel={t("review.pendingComment")} onPress={() => { view()?.setSelectedLines(range); select(range); }} /> : undefined}
           annotations={annotations()} renderAnnotation={(annotation) => notes().find((row) => row.annotation.id === annotation.id)?.content() ?? <></>}
           renderFileHeader={(file) => <View class="min-w-0 flex-row items-center gap-1 px-2">
             {checkbox(file.path)}
-            <Pressable shape="row" label={t("review.toggleFile", { path: file.path })} onPress={() => view()?.toggleFile(file.path)}>
-              <Txt size="small" lines={1}>{file.path}</Txt>
+            <Pressable shape="fill" label={t("review.toggleFile", { path: file.path })} onPress={() => view()?.toggleFile(file.path)}>
+              <Txt size="code" lines={1} grow shrink middle>{file.path}</Txt>
             </Pressable>
             <DiffCounts added={file.added} removed={file.deleted} />
           </View>} />
-      </If>
-    </View>
+      </If> }}
+      second={{ min: 110, size: treeWidth, visible: showFiles, onResize: treeWidth.set,
+        body: () => <DiffFileTree files={list()} fill onPick={viewed.reveal} accessory={(file) => checkbox(file.path)} /> }} />
   </View>;
 }

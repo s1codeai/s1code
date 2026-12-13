@@ -11,7 +11,8 @@ import { loadPullRequestActivity, loadPullRequestLabelCandidates, loadPullReques
 import type { ForgeTargetView, PullRequestMergeMethod, PullRequestPanelView, ReviewWriteResult,
   RunActionView, SubmitReviewView } from "../../store/types";
 import { Button } from "../../ui/Button";
-import { Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
+import { IconButton } from "../../ui/IconButton";
+import { MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
 import { Popover } from "../../ui/Popover";
 import { Segmented } from "../../ui/Segmented";
 import { Sheet } from "../../ui/Sheet";
@@ -73,6 +74,7 @@ export function usePullRequestReview(options: {
   target: () => ForgeTargetView; detail: PullRequestDetailState; scope: () => string;
   activityKey: () => string | null; url: () => string; allow: () => boolean;
   handoff?: Handoff; onChanged?: () => void; useStackMerge?: () => boolean;
+  onCommentPosted?: (body: string, previous: ReadonlySet<string>) => void;
 }) {
   const { detail } = options;
   const panel = detail.panel;
@@ -242,9 +244,11 @@ export function usePullRequestReview(options: {
     const key = options.scope();
     const body = reviewDraft(key).comment;
     if (!body.trim() || (state && !canChangeState())) return;
+    const previous = new Set(activityValue()?.comments.map(({ id }) => id));
     if (await write((target, head) => pullRequestComment(target, head, { body: body.trim(), state }))) {
       updateReviewDraft(key, (draft) => draft.comment === body ? { ...draft, comment: "" } : draft);
       open.set(false);
+      if (key === options.scope()) options.onCommentPosted?.(body.trim(), previous);
     }
   });
   const busy = () => Boolean(actionPending()) || writing() || mutate.busy() || sendReview.busy() || sendComment.busy();
@@ -272,10 +276,6 @@ export function usePullRequestReview(options: {
       {confirmPress(action, () => void mutate(action, action === "ready" ? undefined : method() ?? undefined), (press) =>
         <Button variant="solid" icon={action === "ready" ? "check" : "merged"} label={label()} disabled={!writable() || busy()} busy={actionPending() === action}
           testID={primaryTestIDs[action]} onPress={press} />)}
-      <If when={action !== "ready"}><Menu label={t("pr.mergeMethod")} align="end" width="narrow"
-        trigger={<MenuIconTrigger icon="chevron-down" label={t("pr.mergeMethod")} size={26} testID="pr-merge-method" />}>
-        {menuMethods()}
-      </Menu></If>
       <If when={armed("merge", "primary")}>
         <Txt size="small" tone="2" lines={2} shrink testID="pr-merge-target">
           {t("pr.confirmTarget", { method: method() ? mergeLabel[method() ?? "merge"]() : t("pr.merge"), sha: detail.expectedHeadSha()?.slice(0, 8) ?? "", base: panel()?.baseBranch ?? "" })}
@@ -380,19 +380,19 @@ export function usePullRequestReview(options: {
       <If when={canChangeState() && panel()?.state === "open"}>{actionItem("close", true)}</If>
       <If when={canChangeState() && panel()?.state === "closed"}>{actionItem("reopen")}</If>
       <If when={permissions()?.canDeleteBranch}>
-        <MenuItem label={t("review.deleteBranch")} destructive disabled={!writable() || busy()} testID="pr-action-deleteBranch"
+        <MenuItem compact label={t("review.deleteBranch")} description={panel()?.headBranch} icon="trash" destructive disabled={!writable() || busy()} testID="pr-action-deleteBranch"
           onSelect={() => void deleteBranch()} />
       </If>
     </If>,
     metadata: () => <If when={permissions()}>
       {(value) => <>
-        <ReviewPicker people label={t("review.reviewers")} values={value().reviewers} testID="pr-reviewers"
+        <ReviewPicker label={t("review.reviewers")} values={value().reviewers} icon="agent" empty={t("forge.noReviewers")} loading={t("forge.loadingPeople")} testID="pr-reviewers"
           allowed={writable() && value().canRequestReviewers} load={async (query) => {
             const reply = await loadPullRequestReviewerCandidates(options.target(), query);
             return { error: reply.error, values: reply.value?.people.map((person) => ({ value: person.login })) ?? [] };
           }} save={(values, before) => changes(values, before, (target, head, reviewers, requested) =>
             pullRequestRequestReviewers(target, head, { reviewers, requested }))} />
-        <ReviewPicker label={t("issue.labels")} values={value().labels} testID="pr-labels"
+        <ReviewPicker label={t("issue.labels")} values={value().labels} icon="pin" testID="pr-labels"
           allowed={writable() && value().canLabel} load={async (query) => {
             const reply = await loadPullRequestLabelCandidates(options.target(), query);
             return { error: reply.error, values: reply.value?.labels.map((label) => ({ value: label.name })) ?? [] };
@@ -424,16 +424,24 @@ function ReviewComposer(props: {
     : stale() || (props.verdict !== "comment" && !props.canReview)
       || (props.verdict !== "approve" && !draft().summary.trim() && !draft().lines.length));
   const submit = () => { if (!blocked()) props.submit(); };
+  const submitLabel = () => {
+    if (props.mode === "comment") return props.busy ? t("forge.posting") : t("review.comment");
+    return props.busy ? t("forge.submittingReview") : t("review.submitReview");
+  };
   const trigger = (onPress?: () => void) =>
-    <Button label={t("review.modeReview")} accessibilityLabel={t("review.button", { count: draft().lines.length })}
+    <Button label={t("review.modeReview")} accessibilityLabel={draft().lines.length ? t("review.button", { count: draft().lines.length }) : t("review.modeReview")}
       icon="chat" variant="solid" testID="pr-review-compose" onPress={onPress} trailing={
-        <View class="rounded-full border border-line-2 px-1.5"><Txt tabular size="small" tone="on-ink">{draft().lines.length}</Txt></View>
+        <If when={draft().lines.length}><Txt tabular size="small" tone="on-ink">{draft().lines.length}</Txt></If>
       } />;
   const content = () =>
     <If when={props.open}>
       <View class="max-w-full gap-2 p-3" classList={{ "w-[290px]": !isNarrow() }} testID="pr-review-popover">
+        <View class="flex-row items-center justify-between gap-1">
         <Segmented<Mode> label={t("review.mode")} value={props.mode} onChange={props.onMode}
           options={[{ value: "comment", label: t("review.comment") }, { value: "review", label: t("review.modeReview"), testID: "pr-review-mode" }]} />
+          <IconButton size={24} icon="close" label={t("common.close")} disabled={props.busy}
+            testID="pr-close-composer" onPress={() => props.onOpen(false)} />
+        </View>
         <ReviewInput label={props.mode === "comment" ? t("review.leaveComment") : t("review.summary")}
           value={props.mode === "comment" ? draft().comment : draft().summary} testID="pr-review-input"
           disabled={props.busy} submit={submit} onEdit={(body) => {
@@ -456,7 +464,8 @@ function ReviewComposer(props: {
             {(state) => <Button size="small" label={state() === "closed" ? t("review.closeWithComment") : t("review.reopenWithComment")}
               disabled={blocked()} onPress={() => props.submitState(state())} />}
           </If>
-          <Button size="small" variant="solid" label={props.mode === "comment" ? t("review.postComment") : t("review.submitReview")}
+          <Button size="small" variant="solid" label={submitLabel()}
+            icon={props.busy ? "chat" : undefined}
             keys="mod+enter" testID="pr-review-submit" busy={props.busy} disabled={blocked()} onPress={submit} />
         </View>
       </View>
@@ -475,11 +484,11 @@ function ReviewComposer(props: {
   </View>;
 }
 
-export function ReviewHandoff(props: { handoff?: Handoff; canRepair: boolean; onRepair: () => void }) {
+export function ReviewHandoff(props: { handoff?: Handoff; inThread?: boolean; canRepair: boolean; onRepair: () => void }) {
   return <>
     <MenuSeparator />
-    <MenuItem label={t("pr.askQuestion")} icon="chat" testID="pr-add-to-chat" disabled={!props.handoff} onSelect={() => props.handoff?.("")} />
-    <MenuItem label={t("pr.explain")} icon="chat" disabled={!props.handoff} onSelect={() => props.handoff?.(t("pr.explainPrompt"))} />
-    <MenuItem label={t("pr.fixFindings")} icon="alert-circle" testID="pr-fix-findings" disabled={!props.canRepair} onSelect={props.onRepair} />
+    <MenuItem compact label={t("pr.askQuestion")} description={props.inThread ? t("forge.askInThread") : t("forge.askInNewThread")} icon="chat" testID="pr-add-to-chat" disabled={!props.handoff} onSelect={() => props.handoff?.("")} />
+    <MenuItem compact label={t("pr.explain")} description={t("forge.explainInThread")} icon="chat" disabled={!props.handoff} onSelect={() => props.handoff?.(t("pr.explainPrompt"))} />
+    <MenuItem compact label={t("pr.fixFindings")} description={t("forge.fixInThreadDetail")} icon="tool" testID="pr-fix-findings" disabled={!props.canRepair} onSelect={props.onRepair} />
   </>;
 }

@@ -13,7 +13,8 @@ import { pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 import { issueError } from "../thread/Issues";
 import { issueStateName, useIssueDetail } from "./IssuePanel";
 import { loadPanel, openPullRequestAt, pullRequestFocus } from "./PullRequestPanel";
-import { reviewDecisionLabels } from "./pullRequestStatus";
+import { repairPullRequest } from "../forge/handoff";
+import { issueStatus } from "../forge/IssueStatus";
 import { refreshGitState } from "./git";
 import { SummaryBody, SummaryFooter, SummaryItem, SummaryLine } from "./DetailsParts";
 
@@ -35,7 +36,7 @@ export function linkAttention(thread: ThreadView) {
   return { waiting: needsAction.length, failed: failed.length > 0, running: pending.length > 0, candidate };
 }
 
-function Chip(props: { label: string; tone: "destructive" | "warning" | "3"; testID: string; onPress: () => void }) {
+function Chip(props: { label: string; tone: "destructive" | "warning" | "3"; testID?: string; onPress: () => void }) {
   return (
     <Pressable shape="inline" label={props.label} testID={props.testID} onPress={props.onPress}>
       <View class="h-5 max-w-full flex-row items-center rounded-[5px] bg-surface-2 px-1.5 group-hover:bg-surface-3">
@@ -59,23 +60,31 @@ function PullRow(props: { thread: ThreadView; pr: PullRequestView; shown?: Shown
   );
 }
 
-function FeaturedPull(props: { thread: ThreadView; pr: PullRequestView }) {
+function PullWithAction(props: { thread: ThreadView; pr: PullRequestView; featured: boolean }) {
   const data = loadPanel(props, () => "checks", () => null);
   const current = () => data()?.panel ?? props.pr;
   const focus = () => pullRequestFocus(current());
   const closed = () => current().state === "closed" || current().state === "merged";
-  const status = () => data()?.error ? t("pr.loadFailed") : focus().label;
+  const failing = () => current().checksState === "failing" || (focus().tab === "checks" && focus().tone === "destructive");
+  const repairable = () => failing() && !props.thread.archived && data()?.panel?.headSha && !data.loading() && !data.error();
+  const act = () => {
+    const { pr, thread } = props;
+    const panel = data()?.panel;
+    if (panel && repairable()) {
+      repairPullRequest({ ...pr, envId: thread.envId, projectId: thread.projectId }, pr.url, panel, "findings");
+    } else openPullRequestAt(thread, pr, failing() ? "checks" : focus().tab);
+  };
+  const status = () => {
+    if (data.error()) return t("pr.loadFailed");
+    return repairable() ? t("forge.fixFailedChecks") : focus().label;
+  };
   return (
     <View>
-      <PullRow thread={props.thread} pr={props.pr} shown={current()} testID="details-pr-open" />
+      <PullRow thread={props.thread} pr={props.pr} shown={current()} testID={props.featured ? "details-pr-open" : undefined} />
       <If when={!closed()}>
         <View class="flex-row flex-wrap gap-1 pb-1.5 pl-[30px] pr-2">
-          <Chip label={status()} tone={focus().tone} testID="details-pr-status"
-            onPress={() => openPullRequestAt(props.thread, props.pr, focus().tab)} />
-          <If when={focus().tab !== "reviews" ? current().reviewDecision : undefined}>
-            {(review) => <Chip label={reviewDecisionLabels[review()]()} tone="3" testID="details-pr-reviews"
-              onPress={() => openPullRequestAt(props.thread, props.pr, "reviews")} />}
-          </If>
+          <Chip label={status()} tone={failing() ? "destructive" : focus().tone} testID={props.featured ? "details-pr-status" : undefined}
+            onPress={act} />
         </View>
       </If>
     </View>
@@ -87,6 +96,7 @@ function IssueRow(props: { thread: ThreadView; issue: ThreadIssueView }) {
   const state = () => data.detail()?.state;
   return (
     <SummaryItem label={t("issue.open")} testID="details-issue-row" onPress={() => openIssue(props.thread, props.issue)}>
+      <Icon name={issueStatus(state()).icon} size={14} tone={issueStatus(state()).tone} />
       <Txt size="small" tone="3" tabular>{props.issue.displayKey}</Txt>
       <Txt grow lines={1}>{data.detail()?.title ?? props.issue.title}</Txt>
       <If when={data.failure()} else={<If when={state()}>{(value) => <Txt size="small" tone="3">{issueStateName(value())}</Txt>}</If>}>
@@ -102,7 +112,7 @@ export function LinkedSummary(props: { thread: ThreadView }) {
   const prs = () => detailsRowVisible("pr") ? props.thread.pullRequests.slice(0, SHOWN_LINKS) : [];
   const issues = () => detailsRowVisible("issues") ? props.thread.issues.slice(0, SHOWN_LINKS) : [];
   const count = () => props.thread.pullRequests.length + props.thread.issues.length;
-  const featured = () => props.thread.pullRequests.length === 1 ? props.thread.pullRequests[0] : linkAttention(props.thread).candidate;
+  const featured = () => linkAttention(props.thread).candidate ?? props.thread.pullRequests[0];
   const all = () => count() ? t("tools.allLinks") : t("tools.addLinks");
   return (
     <>
@@ -118,9 +128,7 @@ export function LinkedSummary(props: { thread: ThreadView }) {
           <SummaryLine><Txt size="small" tone="3" lines={2}>{t("workbench.linkedEmpty")}</Txt></SummaryLine>
         </If>
         <Each of={prs()} key={(pr) => pr.url}>
-          {(pr) => <If when={pr().url === featured()?.url} else={<PullRow thread={props.thread} pr={pr()} />}>
-            <FeaturedPull thread={props.thread} pr={pr()} />
-          </If>}
+          {(pr) => <PullWithAction thread={props.thread} pr={pr()} featured={pr().url === featured()?.url} />}
         </Each>
         <Each of={issues()} key={(issue) => issue.url}>
           {(issue) => <IssueRow thread={props.thread} issue={issue()} />}

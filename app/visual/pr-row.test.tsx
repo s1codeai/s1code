@@ -1,8 +1,8 @@
 import { expect, open, test } from "nsh/test";
 
 const copy = {
-  en: { status: "Checks · Failed", prompt: "Investigate and fix the failing checks" },
-  "zh-CN": { status: "检查 · 未通过", prompt: "排查并修复" },
+  en: { status: "Review failed checks", prompt: "Investigate and fix the failing checks" },
+  "zh-CN": { status: "查看失败检查", prompt: "排查并修复" },
 };
 
 for (const locale of ["en", "zh-CN"] as const) {

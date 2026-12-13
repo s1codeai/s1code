@@ -1,67 +1,22 @@
-import { computed, resource, Scroll, signal, View } from "nsh";
+import { computed, View } from "nsh";
 import { t } from "nsh/i18n";
 import { loadForgeIssue, loadForgeIssueComments, loadForgePullRequest } from "../../store/forge";
 import { currentThread, openThread, startNewThreadFromIssue } from "../../store/selection";
-import { allThreads, canManageLinks, isOnline, threadOf, workspacesIn } from "../../store/session";
+import { allThreads, canManageLinks, threadOf, workspacesIn } from "../../store/session";
 import { linkPullRequest } from "../../store/threads";
-import type { ForgeEntryView, ForgeTargetView, PullRequestChecksState, PullRequestCheckoutMode } from "../../store/types";
+import type { ForgeTargetView, PullRequestCheckoutMode } from "../../store/types";
 import { task } from "../../lib/reactive";
-import { addToComposer, openReviewDraft, repairPullRequest } from "./handoff";
+import { addToComposer, openReviewDraft } from "./handoff";
 import { reportAsync } from "../../shared/feedback";
 import { Button } from "../../ui/Button";
 import { Menu, MenuItem, MenuTrigger, SubMenu } from "../../ui/Menu";
-import { Txt } from "../../ui/Txt";
 import { canOpenPullRequestThread, openPullRequestThread } from "../newthread/PullRequestThreadDialog";
-import { checksStateLabel } from "../workbench/pullRequestStatus";
-import { ForgePopup } from "./ForgePopup";
 import { IssueDetail } from "./IssueDetail";
-import { IssueLinkButton, LinkedThreadsButton, useLinkedForgeThreads } from "./LinkedThreads";
+import { IssueLinkButton, IssueLinkMenu, LinkedThreadsButton, useLinkedForgeThreads } from "./LinkedThreads";
 import { useThreadPullRequestActions } from "./PullRequestActions";
-import { PullRequestRows } from "./PullRequestContent";
 import { PullRequestDetail } from "./PullRequestDetail";
 import { reviewEntryKey, type ReviewEntry } from "./targets";
 import { forgeWritable } from "./writes";
-
-const checkIcons = { passing: "check-circle", failing: "alert-circle", pending: "pending" } as const;
-
-export function ForgeChecks(props: { row: ForgeEntryView; status: PullRequestChecksState }) {
-  const open = signal(false);
-  return (
-    <ForgePopup label={t("forge.checkSummary", { state: checksStateLabel[props.status]() })}
-      icon={checkIcons[props.status]} iconOnly testID="forge-row-checks" open={open()} onOpenChange={open.set}>
-      <If when={open()}>
-        <Checks row={props.row} status={props.status} />
-      </If>
-    </ForgePopup>
-  );
-}
-
-function pullReadMessage(envId: string, loading: boolean) {
-  if (!isOnline(envId)) return t("pr.offline");
-  return loading ? t("pr.loading") : t("pr.loadFailed");
-}
-
-function Checks(props: { row: ForgeEntryView; status: PullRequestChecksState }) {
-  const online = () => isOnline(props.row.target.envId);
-  const data = resource(() => online() ? props.row.target : null,
-    (target) => loadForgePullRequest(target, "checks"));
-  return (
-    <View class="max-h-[190px] min-h-0 min-w-[250px] flex-col py-2" testID="forge-checks-popover">
-      <View class="shrink-0 px-4 pt-1"><Txt weight="medium">{t("forge.checkSummary", { state: checksStateLabel[props.status]() })}</Txt></View>
-      <If when={data()?.panel} else={
-        <View class="min-h-0 items-start gap-2 px-4 py-3">
-          <Txt tone="3" size="small">{pullReadMessage(props.row.target.envId, data.loading())}</Txt>
-          <If when={!data.loading() && online()}><Button label={t("forge.retry")} onPress={() => data.refetch()} /></If>
-        </View>
-      }>
-        {(panel) => <Scroll class="min-h-0 shrink" contentClass="gap-2 px-4 py-3">
-          <PullRequestRows section="checks" panel={panel()}
-            onFix={(check) => repairPullRequest(props.row.target, props.row.url, panel(), { check })} />
-        </Scroll>}
-      </If>
-    </View>
-  );
-}
 
 function sameRepository(thread: NonNullable<ReturnType<typeof currentThread>>, target: ForgeTargetView) {
   return thread.envId === target.envId && thread.projectId === target.projectId;
@@ -104,12 +59,20 @@ export function ForgeDetail(props: {
   };
 
   const threadCount = () => <LinkedThreadsButton count={linked().length} url={props.entry.url} />;
+  const localCheckout = () => {
+    const thread = currentThread();
+    const status = thread && sameRepository(thread, props.entry.target) && !thread.worktreePath ? thread.gitStatus : undefined;
+    return status ? t("forge.checkoutLocalStatus", {
+      branch: status.branch ?? t("envbar.detached"),
+      status: status.dirtyFiles ? t("forge.checkoutDirty") : t("forge.checkoutClean"),
+    }) : t("forge.checkoutLocalDetail");
+  };
   const checkout = () => (
     <If when={canOpenPullRequestThread(project())}>
-      <Menu label={t("forge.checkout")} align="end"
+      <Menu label={t("forge.checkout")} align="end" width="action"
         trigger={<MenuTrigger variant="control" icon="branch" label={t("forge.checkout")} testID="forge-start-thread" />}>
-        <MenuItem label={t("prThread.worktree")} icon="branch" testID="forge-checkout-worktree" onSelect={() => openCheckout("worktree")} />
-        <MenuItem label={t("prThread.local")} icon="folder" testID="forge-checkout-local" onSelect={() => openCheckout("local")} />
+        <MenuItem compact label={t("forge.checkoutWorktree")} description={t("forge.checkoutWorktreeDetail")} icon="branch" testID="forge-checkout-worktree" onSelect={() => openCheckout("worktree")} />
+        <MenuItem compact label={t("forge.checkoutLocal")} description={localCheckout()} icon="folder" testID="forge-checkout-local" onSelect={() => openCheckout("local")} />
       </Menu>
     </If>
   );
@@ -160,7 +123,10 @@ export function ForgeDetail(props: {
           slots={{ actions: () =>
             <>
               {threadCount()}
-              <If when={itemThread()}>{(thread) => <IssueLinkButton thread={thread()} url={props.entry.url} />}</If>
+              <If when={itemThread()} else={<IssueLinkMenu url={props.entry.url}
+                candidates={allThreads().filter((thread) => sameRepository(thread, props.entry.target) && canManageLinks(thread))} />}>
+                {(thread) => <IssueLinkButton thread={thread()} url={props.entry.url} />}
+              </If>
               <If when={canOpenPullRequestThread(project())}>
                 <Button label={t("forge.startThread")} icon="new-chat" size="small" testID="forge-start-thread" onPress={() => {
                   const target = project();
