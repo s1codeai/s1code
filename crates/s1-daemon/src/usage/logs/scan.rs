@@ -1,3 +1,5 @@
+use s1_protocol::platform::canonicalize;
+
 use super::claude::{ClaudeRow, claude};
 use super::codex::Codex;
 use super::*;
@@ -436,7 +438,7 @@ impl ScanRoot {
         Self {
             source,
             path: path.to_owned(),
-            resolved: separate.then(|| fs::canonicalize(path).ok()).flatten(),
+            resolved: separate.then(|| canonicalize(path).ok()).flatten(),
             read: false,
             errored: false,
         }

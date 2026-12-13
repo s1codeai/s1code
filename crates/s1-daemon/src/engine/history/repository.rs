@@ -1,5 +1,6 @@
 use super::small_text;
 use s1_protocol::onboarding::ProjectGit;
+use s1_protocol::platform::canonicalize;
 use std::path::{Path, PathBuf};
 
 fn remote(value: &str) -> Option<(String, String)> {
@@ -92,7 +93,7 @@ pub(super) fn checkout(cwd: &Path) -> Checkout {
     }
     let project_git = if git.is_dir() {
         let common =
-            small_text(&git.join("commondir")).and_then(|s| git.join(s.trim()).canonicalize().ok());
+            small_text(&git.join("commondir")).and_then(|s| canonicalize(git.join(s.trim())).ok());
         let (bare, info) = config(common.as_deref().unwrap_or(&git));
         if !bare
             && let Some(common) = common.filter(|p| {

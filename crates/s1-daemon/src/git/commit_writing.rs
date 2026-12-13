@@ -1,3 +1,5 @@
+use s1_provider::canonicalize_async;
+
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -93,8 +95,8 @@ impl Git {
 }
 
 async fn repository_instructions(root: &Path, file: &str) -> Option<String> {
-    let root = tokio::fs::canonicalize(root).await.ok()?;
-    let path = tokio::fs::canonicalize(root.join(file)).await.ok()?;
+    let root = canonicalize_async(root).await.ok()?;
+    let path = canonicalize_async(root.join(file)).await.ok()?;
     if path == root || !path.starts_with(&root) {
         return None;
     }

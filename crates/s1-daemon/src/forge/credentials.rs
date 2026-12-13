@@ -150,9 +150,7 @@ impl Credentials {
     }
 
     pub(super) fn gh(&self, env: &Env) -> GitCommand {
-        let cwd = env
-            .get("HOME")
-            .or_else(|| env.get("USERPROFILE"))
+        let cwd = s1_provider::shell_env::home_from_env(env)
             .map(Path::new)
             .filter(|p| p.is_dir())
             .unwrap_or(Path::new(if cfg!(windows) { "." } else { "/" }));

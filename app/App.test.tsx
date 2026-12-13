@@ -8,6 +8,7 @@ async function newChatInSandbox(app: App, zh: boolean) {
   await app.type("id:search-command", "sandbox");
   await app.press(`id:search-dialog >> text:${command}`);
   await app.waitFor("id:search-dialog", { state: "gone" });
+  await app.waitFor("id:new-git-initialize", { timeout: 10000 });
 }
 
 test("a completed fake turn ends with a collapsed turn and the answer, without a file card", async () => {
@@ -354,7 +355,6 @@ for (const locale of ["en", "zh-CN"]) {
       : "Plan a weekend trip by train somewhere with a park and a museum for rainy days";
     await newChatInSandbox(app, zh);
     await app.waitFor("id:new-starters");
-    await app.waitFor("id:new-git-initialize");
     await app.press("id:new-project-menu");
     await app.press("id:new-no-workspace-local");
     await app.waitFor(`id:new-status-line >> text:${none}`);

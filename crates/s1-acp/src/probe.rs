@@ -4,6 +4,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use s1_protocol::model::ModelInfo;
+use s1_protocol::platform::canonicalize;
 use s1_provider::process::{agent_command, kill_child};
 use s1_provider::{LaunchCommand, ProviderAccount, ProviderStatus, cli_version, spawn_piped};
 use serde_json::{Value, json};
@@ -197,7 +198,7 @@ where
         VersionSource::Handshake => info["version"].as_str().map(str::to_owned).or(version),
         VersionSource::Executable => version,
     };
-    let cwd = work.canonicalize().unwrap_or_else(|_| work.to_owned());
+    let cwd = canonicalize(work).unwrap_or_else(|_| work.to_owned());
     let session = peer
         .exchange("session/new", json!({"cwd": cwd, "mcpServers": []}))
         .await;

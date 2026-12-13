@@ -437,10 +437,8 @@ fn override_viewer(state: &Path, route: Option<Value>) {
 fn fake_path(base: &Path) -> Env {
     let bin = base.join("bin");
     fs::create_dir(&bin).unwrap();
-    let fixture = scripts()
-        .join("fixtures/fake-github/bin/gh")
-        .canonicalize()
-        .unwrap();
+    let fixture =
+        s1_protocol::platform::canonicalize(scripts().join("fixtures/fake-github/bin/gh")).unwrap();
     let wrapper = r#"#!/bin/sh
 if [ "$1 $2" = "auth token" ]; then
     [ -z "${GH_DEBUG:-}${GH_TOKEN:-}${GITHUB_TOKEN:-}${GH_ENTERPRISE_TOKEN:-}${GITHUB_ENTERPRISE_TOKEN:-}" ] || exit 2

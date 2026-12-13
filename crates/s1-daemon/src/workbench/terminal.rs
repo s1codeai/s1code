@@ -245,9 +245,10 @@ fn process_name(pid: i32) -> Option<String> {
 fn default_shell_command(env: &Env) -> CommandBuilder {
     #[cfg(windows)]
     {
-        let path_env = env.get("PATH").map(String::as_str);
-        if let Some(pwsh) = crate::agent::path::find_executable("pwsh.exe", path_env)
-            .or_else(|| crate::agent::path::find_executable("powershell.exe", path_env))
+        use s1_provider::shell_env::resolve_executable;
+
+        if let Some(pwsh) = resolve_executable("pwsh.exe", env)
+            .or_else(|| resolve_executable("powershell.exe", env))
         {
             return CommandBuilder::new(pwsh);
         }
