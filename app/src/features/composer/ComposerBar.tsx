@@ -1,7 +1,7 @@
-import { computed, effect, resource, signal, View, type JSX, type ViewRef } from "nsh";
+import { computed, effect, resource, signal, View, windowSize, type Bounds, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { Swap } from "../../ui/motion";
-import { watch } from "../../lib/reactive";
+import { latest, watch } from "../../lib/reactive";
 import { nextFrame, wait } from "../../lib/timers";
 import { agentsIn, projectOf, threads, agentOf } from "../../store/session";
 import { composerDrafts } from "../../store/threads";
@@ -11,7 +11,7 @@ import { Chip } from "../../ui/Chip";
 import { Frame } from "./Frame";
 import { IconButton } from "../../ui/IconButton";
 import { Menu, MenuIconTrigger, MenuItem } from "../../ui/Menu";
-import { Popover } from "../../ui/Popover";
+import { Popover, type PopoverAnchor } from "../../ui/Popover";
 import { RichEditor, focus, insertContent, type PastedFiles } from "../../ui/RichEditor";
 import { composerInset, isNarrow } from "../../ui/layout";
 import { Tip } from "../../ui/Tip";
@@ -110,7 +110,7 @@ export function ComposerBar(props: {
   disabled: boolean;
   autoFocus?: boolean;
   accessory?: (lift: () => number) => JSX.Element;
-  statusLeading?: JSX.Element;
+  statusLeading?: (anchor: () => PopoverAnchor) => JSX.Element;
   controlsBelow?: boolean;
   controlsID?: string;
   roomy?: boolean;
@@ -118,16 +118,25 @@ export function ComposerBar(props: {
   onChange: (text: string) => void;
   onSend: (text: string) => void;
   onStop?: () => void;
-  picker: (panel: PickerPanel, lift: () => number) => JSX.Element;
+  picker: (panel: PickerPanel, anchor: () => PopoverAnchor) => JSX.Element;
 }) {
   const draftTarget = () => (props.threadId && props.envId ? { envId: props.envId, threadId: props.threadId } : null);
   const stacked = signal(false);
   const highlighted = signal(0);
   const bar = signal<ViewRef | null>(null);
-  const width = signal(0);
-  const height = signal(0);
-  const lift = () => (props.controlsBelow ? Math.max(8, height() - 16) : 8);
+  const barBounds = signal<Bounds | null>(null);
+  const width = () => barBounds()?.size.width ?? 0;
+  const lift = () => (props.controlsBelow ? Math.max(8, (barBounds()?.size.height ?? 0) - 16) : 8);
   const picker = (ThreadScopeContext() === mainScope ? MainPickerPanel() : null) ?? createPickerPanel();
+  const top = signal<number | null>(null);
+  const popupAnchor = () => ({ view: bar(), top: top() });
+  const measure = latest();
+  watch(() => [bar(), barBounds(), windowSize(), picker() !== null] as const, ([view]) => {
+    const fresh = measure();
+    void view?.measure().then((found) => {
+      if (fresh()) top.set(found?.pagePosition.y ?? null);
+    });
+  });
   const attachKey = () => (props.attachments ? props.attachKey ?? null : null);
   const hasAttachments = () => draftAttachments(props.attachKey).length > 0;
   const dragging = signal(false);
@@ -295,7 +304,7 @@ export function ComposerBar(props: {
       ref={(view) => bar.set(view)}
       class="relative w-full rounded-[21px]"
       classList={{ "ring-2 ring-focus/50": dragging() && attachKey() !== null }}
-      onLayout={({ bounds }) => { width.set(bounds.size.width); height.set(bounds.size.height); }}
+      onLayout={({ bounds }) => barBounds.set(bounds)}
       onFileDragEnter={() => dragging.set(attachKey() !== null)}
       onFileDragLeave={() => dragging.set(false)}
       onFileDrop={dropFiles}
@@ -364,7 +373,7 @@ export function ComposerBar(props: {
           <If when={!props.controlsBelow}>
             {props.accessory?.(lift)}
             <View class="min-w-0 shrink">
-              {props.picker(picker, lift)}
+              {props.picker(picker, popupAnchor)}
             </View>
           </If>
           <SendButton
@@ -381,10 +390,10 @@ export function ComposerBar(props: {
       <If when={props.controlsBelow}>
         <View testID={props.controlsID} class="mt-1 h-6 w-full flex-row items-center justify-end gap-1" style={{ paddingHorizontal: composerInset }}>
           <View class="min-w-0 flex-1 flex-row">
-            {props.statusLeading}
+            {props.statusLeading?.(popupAnchor)}
           </View>
           <View class="min-w-0 shrink">
-            {props.picker(picker, lift)}
+            {props.picker(picker, popupAnchor)}
           </View>
           {props.accessory?.(lift)}
         </View>

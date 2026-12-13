@@ -15,7 +15,7 @@ import { isNarrow, popupMargin } from "../../ui/layout";
 import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
 import { PickerHeader, PickerNote, PickerRow, RailTile } from "./PickerParts";
 import { Pressable } from "../../ui/Pressable";
-import { Popover } from "../../ui/Popover";
+import { Popover, popupHeightAbove, type PopoverAnchor } from "../../ui/Popover";
 import { Segmented } from "../../ui/Segmented";
 import { SearchField } from "../../ui/TextField";
 import { Tip } from "../../ui/Tip";
@@ -33,7 +33,7 @@ export const MainPickerPanel = context<PickerPanel | null>(null);
 
 export type ModelPickerProps = {
   panel?: PickerPanel;
-  offset?: number;
+  composerAnchor?: PopoverAnchor;
   envId: string;
   catalog: AgentView[];
   selection?: ModelSelectionView;
@@ -553,7 +553,7 @@ function PickerBody(props: OpenPickerProps) {
     const wide = namedRail(catalog()) ? 716 : 612;
     return {
       width: Math.min(isNarrow() ? 420 : wide, width - inset * 2),
-      height: Math.min(isNarrow() ? 536 : 372, height - inset * 2),
+      height: Math.min(isNarrow() ? 536 : 372, height - inset * 2, popupHeightAbove(props.composerAnchor, pickerMargin()) ?? Infinity),
     };
   };
   const narrowHeight = () => {
@@ -626,10 +626,10 @@ export function ModelPicker(props: ModelPickerProps) {
     <Popover
       open={open()}
       onOpenChange={(next) => panel.set(next ? {} : null)}
-      placement={props.onPermission ? "top" : "bottom"}
+      placement={props.composerAnchor || props.onPermission ? "top" : "bottom"}
+      anchor={props.composerAnchor?.view}
       align="end"
       margin={pickerMargin()}
-      offset={props.offset}
       trigger={
         <MenuTrigger
           variant="picker"
