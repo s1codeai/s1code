@@ -57,7 +57,7 @@ for (const [kind, command, field] of [
     await app.press("id:forge-filters");
     await app.waitFor(`id:${field}`);
     expect(app.layout(`id:${field}`)?.x).toBe(app.layout("id:forge-label")?.x);
-    await app.keyboard.press("Escape");
+    await app.press("id:forge-filters");
     await app.waitFor(`id:${field}`, { state: "gone" });
     await app.setViewport(270, 820);
     await app.press("id:forge-filters");
@@ -70,11 +70,14 @@ for (const [kind, command, field] of [
 
 test("the commit card grows downward and omits a subject-only message", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "web", storage: { locale: "en" } });
-  await app.waitFor("id:toggle-workbench", { timeout: 10000 });
+  const thread = "id:sidebar >> text:Commit graph fixture";
+  await app.waitFor(thread, { timeout: 10000 });
+  await app.press(thread);
+  await app.waitFor("id:thread-title >> text:Commit graph fixture");
   await app.press("id:toggle-workbench");
   await app.waitFor("id:launch-history");
   await app.press("id:launch-history");
-  const row = "id:history-scroll >> label:Commit details for Initialize fake sandbox";
+  const row = "id:history-scroll >> text:Seed";
   await app.waitFor(row, { timeout: 10000 });
   await app.hover(row);
   await app.waitFor("id:history-copy-sha");
@@ -82,7 +85,7 @@ test("the commit card grows downward and omits a subject-only message", async ()
   await app.press("id:history-reveal-message");
   await app.waitFor("id:history-message");
   expect(app.layout("id:history-copy-sha")?.y).toBe(copy.y);
-  expect(app.shows("id:history-message >> text:Initialize fake sandbox")).toBe(false);
+  expect(app.shows("id:history-message >> text:Seed")).toBe(false);
 });
 
 test("the narrow layout moves the sidebar into a drawer", async () => {

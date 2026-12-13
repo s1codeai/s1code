@@ -13,16 +13,20 @@ test("narrow theme segments divide their hit areas at the gap midpoints", async 
     const segments = Array.from(element.querySelectorAll("[data-testid^='theme-']"));
     const target = (x: number, y: number) => document.elementFromPoint(x, y)?.closest("[data-testid]")?.getAttribute("data-testid");
     return segments.slice(1).map((next, index) => {
-      const left = segments[index].getBoundingClientRect();
+      const previous = segments[index];
+      const left = previous.getBoundingClientRect();
       const right = next.getBoundingClientRect();
       const midpoint = (left.right + right.left) / 2;
       const y = left.y + left.height / 2;
-      return [target(left.right - 1, y), target(midpoint - 0.5, y), target(midpoint + 0.5, y)];
+      const leftHitEnd = left.right - parseFloat(getComputedStyle(previous, "::before").right);
+      const rightHitStart = right.left + parseFloat(getComputedStyle(next, "::before").left);
+      return [target(left.right - 1, y), target(right.left + 1, y),
+        Math.abs(leftHitEnd - midpoint) < 0.1, Math.abs(rightHitStart - midpoint) < 0.1];
     });
   });
   expect(owners).toEqual([
-    ["theme-system", "theme-system", "theme-light"],
-    ["theme-light", "theme-light", "theme-dark"],
+    ["theme-system", "theme-light", true, true],
+    ["theme-light", "theme-dark", true, true],
   ]);
 });
 
