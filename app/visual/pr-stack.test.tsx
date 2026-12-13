@@ -64,9 +64,11 @@ test("one chat can navigate and unlink individual PRs and issues", async () => {
   await app.press("id:search-dialog >> text:fix parser");
   await app.waitFor("id:search-dialog", { state: "gone" });
   const watch = async (number: number, action: "watch" | "unwatch") => {
+    const item = `id:pr-${action}-s1-test/demo-${number}`;
     await app.press(`id:linked-options-pr-s1-test/demo-${number}`);
-    await app.press(`id:pr-${action}-s1-test/demo-${number}`);
-    await app.waitFor(`id:pr-${action}-s1-test/demo-${number}`, { state: "gone" });
+    await app.waitFor(item);
+    await app.press(item);
+    await app.waitFor(item, { state: "gone" });
   };
   await watch(2, "watch");
   await app.waitFor("id:linked-watching");
@@ -88,6 +90,8 @@ test("one chat can navigate and unlink individual PRs and issues", async () => {
   await app.waitFor("id:pr-unwatch-s1-test/demo-2", { state: "gone" });
   await app.press("id:pr-panel-options");
   await app.waitFor("id:pr-watch-s1-test/demo-2");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:pr-watch-s1-test/demo-2", { state: "gone" });
   await app.press("id:tab-linked");
   await app.waitFor("id:linked-items");
   await app.waitFor("id:linked-items >> text:Reject empty keys", { state: "gone" });

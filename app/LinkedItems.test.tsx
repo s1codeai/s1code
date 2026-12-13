@@ -9,6 +9,15 @@ test("one PR goes to detail, a mixed pair goes to the filterable list and retain
   expect(app.shows("id:pr-merge")).toBe(false);
   await app.press("id:details-expand");
   await app.waitFor("id:pr-description");
+  await app.waitUntil(() => app.enabled("id:pr-merge"));
+  await app.press("id:pr-merge");
+  await app.waitFor("id:pr-merge-target");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:pr-merge-target", { state: "gone" });
+  await app.press("id:pr-merge");
+  await app.waitFor("id:pr-merge-target");
+  await app.press("id:pr-tab-summary");
+  await app.waitFor("id:pr-merge-target", { state: "gone" });
   await app.setViewport(270, 820);
   await app.waitFor("id:pr-tab-code");
   const last = app.layout("id:pr-tab-code")!;
@@ -52,5 +61,12 @@ test("one PR goes to detail, a mixed pair goes to the filterable list and retain
   await app.press("id:linked-items >> text:Reject empty keys");
   await app.waitFor("id:issue-panel >> text:Reject empty keys");
   expect(app.shows("id:tab-pr")).toBe(true);
+  await app.waitFor("id:issue-state-menu");
+  await app.press("id:issue-state-menu");
+  await app.press("text:Completed");
+  await app.waitFor("id:issue-current-state >> text:Completed");
+  await app.press("id:issue-state-menu");
+  await app.press("text:Open");
+  await app.waitFor("id:issue-current-state >> text:Open");
   expect(missingKeys(app.texts())).toEqual([]);
 }, 45000);
