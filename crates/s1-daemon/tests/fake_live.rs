@@ -394,12 +394,13 @@ async fn project_summary_identifies_the_checkout_remote() {
 async fn new_project_keeps_the_scaffold_when_git_rejects_the_initial_commit() {
     use s1_protocol::Request;
     use s1_protocol::ops::{ProjectCreateNew, ProjectCreateNewParams, ProjectCreateNewResult};
-    use std::os::unix::fs::PermissionsExt;
 
     let (temp, repo) = sandbox();
-    let tool = temp.path().join("git");
-    std::fs::write(&tool, "#!/bin/sh\nif [ \"$3\" = commit ]; then\n  printf 'Author identity unknown\\n' >&2\n  exit 128\nfi\nPATH=\"${PATH#*:}\" exec git \"$@\"\n").unwrap();
-    std::fs::set_permissions(tool, std::fs::Permissions::from_mode(0o700)).unwrap();
+    s1_provider::testing::install_script(
+        temp.path(),
+        "git",
+        "#!/bin/sh\nif [ \"$3\" = commit ]; then\n  printf 'Author identity unknown\\n' >&2\n  exit 128\nfi\nPATH=\"${PATH#*:}\" exec git \"$@\"\n",
+    );
     let path = format!(
         "{}:{}",
         temp.path().display(),
@@ -524,19 +525,21 @@ async fn mcp_project_clone_resolves_github_and_registers_only_a_successful_clone
     use s1_protocol::ids::{ProjectId, TurnId};
     use s1_protocol::ops::ThreadUpdateParams;
     use serde_json::{Value, json};
-    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::os::unix::fs::symlink;
 
     let (temp, repo) = sandbox();
     let (_server, _, forge) = github_fixture(temp.path()).await;
     let remote = git(&repo, &["remote", "get-url", "origin"]);
     symlink(remote.trim(), temp.path().join("clone-origin.git")).unwrap();
-    let wrapper = temp.path().join("git");
-    std::fs::write(&wrapper, concat!(
-        "#!/bin/sh\n",
-        "wrapper=$(dirname \"$0\")\n",
-        "PATH=\"${PATH#*:}\" exec git -c \"url.file://$wrapper/clone-origin.git.insteadOf=https://github.com/s1-test/demo\" \"$@\"\n",
-    )).unwrap();
-    std::fs::set_permissions(wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
+    s1_provider::testing::install_script(
+        temp.path(),
+        "git",
+        concat!(
+            "#!/bin/sh\n",
+            "wrapper=$(dirname \"$0\")\n",
+            "PATH=\"${PATH#*:}\" exec git -c \"url.file://$wrapper/clone-origin.git.insteadOf=https://github.com/s1-test/demo\" \"$@\"\n",
+        ),
+    );
     let path = format!(
         "{}:{}",
         temp.path().display(),
@@ -650,7 +653,6 @@ async fn mcp_pull_request_push_requires_approval_when_hooks_are_present() {
     use s1_protocol::event::TurnTrigger;
     use s1_protocol::ids::TurnId;
     use serde_json::{Value, json};
-    use std::os::unix::fs::PermissionsExt;
 
     let (temp, repo) = sandbox();
     let (_server, state, origin) = github_fixture(temp.path()).await;
@@ -681,10 +683,13 @@ async fn mcp_pull_request_push_requires_approval_when_hooks_are_present() {
         ],
     );
     git(&repo, &["config", "core.hooksPath", ".git/hooks"]);
-    let hook = repo.join(".git/hooks/pre-push");
-    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
-    std::fs::write(&hook, "#!/bin/sh\nprintf 'ran\\n' >> .git/push-hook-ran\n").unwrap();
-    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let hooks = repo.join(".git/hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    s1_provider::testing::install_script(
+        &hooks,
+        "pre-push",
+        "#!/bin/sh\nprintf 'ran\\n' >> .git/push-hook-ran\n",
+    );
     let ran = repo.join(".git/push-hook-ran");
     let launcher = common::fake_launcher_with_env(
         Duration::ZERO,
@@ -3016,15 +3021,13 @@ async fn git_commit_only_selected_files_preserves_the_other_staged_entries() {
     let index = repo.join(".git/index");
     let before = std::fs::read(index).unwrap();
     git(&repo, &["config", "core.hooksPath", ".git/hooks"]);
-    let hook = repo.join(".git/hooks/pre-commit");
-    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
-    std::fs::write(
-        &hook,
+    let hooks = repo.join(".git/hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    let hook = s1_provider::testing::install_script(
+        &hooks,
+        "pre-commit",
         "#!/bin/sh\nprintf 'hook rejected the commit\\n' >&2\nexit 1\n",
-    )
-    .unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let head = git(&repo, &["rev-parse", "HEAD"]);
     let error = h.engine.handle(&request).await.unwrap_err();
     assert_eq!(error.code.as_str(), "git_commit_hook_failed");
@@ -3130,11 +3133,13 @@ async fn git_push_publishes_its_own_branch_and_preserves_hook_output() {
         &repo,
         &["commit", "--allow-empty", "-m", "Publish the chosen branch"],
     );
-    let hook = repo.join(".git/hooks/pre-push");
-    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
-    std::fs::write(&hook, "#!/bin/sh\nprintf 'local pre-push output\\n' >&2\n").unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let hooks = repo.join(".git/hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    s1_provider::testing::install_script(
+        &hooks,
+        "pre-push",
+        "#!/bin/sh\nprintf 'local pre-push output\\n' >&2\n",
+    );
     let request = Request {
         id: "push".into(),
         op: "git.runStackedAction".into(),
@@ -3177,14 +3182,13 @@ async fn git_push_publishes_its_own_branch_and_preserves_hook_output() {
         "pushed"
     );
 
-    let hook = origin.join("hooks/pre-receive");
-    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
-    std::fs::write(
-        &hook,
+    let hooks = origin.join("hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    s1_provider::testing::install_script(
+        &hooks,
+        "pre-receive",
         "#!/bin/sh\nprintf 'hook says non-fast-forward\\n' >&2\nexit 1\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     std::fs::write(repo.join("remote-reject.txt"), "selected\n").unwrap();
     let mut combined = request.clone();
     combined.params["actionId"] = "rejected-combined".into();
@@ -3677,7 +3681,7 @@ async fn git_pull_fast_forwards_to_the_configured_upstream() {
 async fn git_commit_push_survives_disconnect_and_does_not_delay_sends() {
     use std::fs::OpenOptions;
     use std::io::Write;
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    use std::os::unix::fs::OpenOptionsExt;
 
     use s1_client_core::net::DaemonClient;
     use s1_protocol::git_action::{
@@ -3718,14 +3722,13 @@ async fn git_commit_push_survives_disconnect_and_does_not_delay_sends() {
     };
     let mut ready = BufReader::new(Receiver::from_file(pipe(&ready)).unwrap()).lines();
     let mut release = pipe(&release);
-    let hook = repo.join(".git/hooks/pre-push");
-    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
-    std::fs::write(
-        &hook,
+    let hooks = repo.join(".git/hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    s1_provider::testing::install_script(
+        &hooks,
+        "pre-push",
         "#!/bin/sh\nprintf 'Checking https://user:fake-secret@example.invalid/repo\\n' >&2\nprintf 'ready\\n' > .git/hook-ready\nread -r release < .git/hook-release\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let other = h.engine.handle(&Request {
         id: "other".into(),
         op: "thread.create".into(),

@@ -2,7 +2,7 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::Write;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
@@ -513,10 +513,12 @@ async fn interrupted_checkout_is_reported_after_the_daemon_restarts() {
             .unwrap()
             .success()
     );
-    let hook = hooks.join("post-checkout");
-    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
-    std::fs::write(&hook, "#!/bin/sh\nprintf 'claimed\\n' > \"$S1_TEST_CHECKOUT_SIGNAL\"\nread -r resume < \"$S1_TEST_CHECKOUT_RELEASE\"\n").unwrap();
-    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::create_dir_all(&hooks).unwrap();
+    let hook = s1_provider::testing::install_script(
+        &hooks,
+        "post-checkout",
+        "#!/bin/sh\nprintf 'claimed\\n' > \"$S1_TEST_CHECKOUT_SIGNAL\"\nread -r resume < \"$S1_TEST_CHECKOUT_RELEASE\"\n",
+    );
 
     let mut child = daemon(&home, &socket, &signal, &release).await;
     let (client, _events) = DaemonClient::connect(&socket).await.unwrap();

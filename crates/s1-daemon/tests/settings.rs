@@ -1306,7 +1306,7 @@ async fn forced_cleanup_keeps_tracked_edits_made_during_the_base_fetch() {
     let upload_pack = h._dir.path().join("upload-pack");
     let fetched = h._dir.path().join("fetched");
     std::fs::write(&upload_pack, format!(
-        "#!/bin/sh\nif test -e {fetched}; then printf edited > {tracked}; else touch {fetched}; fi\nexec git-upload-pack \"$@\"\n",
+        "if test -e {fetched}; then printf edited > {tracked}; else touch {fetched}; fi\nexec git-upload-pack \"$@\"\n",
         fetched = shell_path(&fetched),
         tracked = shell_path(&path.join("tracked")),
     )).unwrap();
@@ -1347,7 +1347,7 @@ async fn forced_cleanup_keeps_tracked_edits_made_during_the_base_fetch() {
     assert!(merge.status.success());
     let merge = std::path::PathBuf::from(String::from_utf8(merge.stdout).unwrap().trim());
     std::fs::write(&upload_pack, format!(
-        "#!/bin/sh\nif test -e {}; then git -C {} rev-parse HEAD > {}; else touch {}; fi\nexec git-upload-pack \"$@\"\n",
+        "if test -e {}; then git -C {} rev-parse HEAD > {}; else touch {}; fi\nexec git-upload-pack \"$@\"\n",
         shell_path(&fetched), shell_path(&path), shell_path(&merge), shell_path(&fetched),
     )).unwrap();
     let report = h
