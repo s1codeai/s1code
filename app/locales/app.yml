@@ -4744,6 +4744,18 @@ sidebar.git.count.closed:
 sidebar.git.more:
   en: "+%{count}"
   zh-CN: "+%{count}"
+sidebar.subagentsWaiting.one:
+  en: "%{count} subagent waiting for approval"
+  zh-CN: "%{count} 个子任务等待审批"
+sidebar.subagentsWaiting.other:
+  en: "%{count} subagents waiting for approval"
+  zh-CN: "%{count} 个子任务等待审批"
+sidebar.subagentsFailed.one:
+  en: "%{count} subagent failed"
+  zh-CN: "%{count} 个子任务失败"
+sidebar.subagentsFailed.other:
+  en: "%{count} subagents failed"
+  zh-CN: "%{count} 个子任务失败"
 sidebar.subagentsRunning.one:
   en: "%{count} subagent running"
   zh-CN: "%{count} 个子任务运行中"

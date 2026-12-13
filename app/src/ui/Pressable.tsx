@@ -3,7 +3,7 @@ import { Button as BaseButton } from "nsh/base";
 import { classes, focusRing } from "./styles";
 import { ease } from "./motion";
 
-type PressableShape = "line" | "row" | "inline" | "fill" | "option" | "tile" | "chip" | "mark" | "detail" | "detailPrimary" | "detailArrow" | "pillPrimary" | "pillArrow";
+type PressableShape = "line" | "row" | "glyph" | "inline" | "fill" | "option" | "tile" | "chip" | "mark" | "detail" | "detailPrimary" | "detailArrow" | "pillPrimary" | "pillArrow";
 
 export type PressableProps = {
   label: string;
@@ -18,11 +18,14 @@ export type PressableProps = {
   testID?: string;
   buttonRef?: (button: ViewRef) => void;
   onPress: () => void;
+  onPressDown?: () => void;
+  onHoverChange?: (hovered: boolean) => void;
 };
 
 const shapes: Record<PressableShape, string> = {
   line: "self-start max-w-full rounded-sm",
   inline: "rounded-sm",
+  glyph: "size-3.5 shrink-0 items-center justify-center rounded-[4px]",
   fill: "h-full min-w-0 flex-1 flex-row items-center gap-1 rounded-sm",
   row: "w-full rounded-md transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3",
   option: "h-8 w-full shrink-0 flex-row items-center gap-2 rounded-(--radius-row) px-2.5 hover:bg-surface-2",
@@ -50,6 +53,9 @@ export function Pressable(props: PressableProps) {
       disabled={props.disabled}
       tooltip={props.tooltip}
       onPress={props.onPress}
+      onPressDown={props.onPressDown}
+      onMouseEnter={props.onHoverChange && (() => props.onHoverChange?.(true))}
+      onMouseLeave={props.onHoverChange && (() => props.onHoverChange?.(false))}
       class={classes("group", disabledOpacity(), focusRing, detail() && "ring-inset ring-offset-1", shapes[props.shape ?? "line"])}
       classList={{
         "cursor-pointer": props.disabled !== true,

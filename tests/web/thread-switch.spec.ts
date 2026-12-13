@@ -60,10 +60,10 @@ test("a sidebar preview fits the title and metadata in two lines and yields to r
   await expect(text).toContainText("…");
   expect((await text.boundingBox())!.height).toBeLessThanOrEqual(38);
   await page.screenshot({ path: testInfo.outputPath("sidebar.png") });
-  await row.getByTestId(/^thread-pin-/).hover();
-  await expect(page.getByText("Pin", { exact: true })).toBeVisible();
+  await row.getByTestId(/^thread-archive-/).hover();
+  await expect(page.getByText("Archive", { exact: true })).toBeVisible();
   await expect(preview).toBeHidden();
-  await page.screenshot({ path: testInfo.outputPath("pin.png") });
+  await page.screenshot({ path: testInfo.outputPath("archive.png") });
   await row.hover();
   await expect(preview).toBeVisible();
   await row.click({ button: "right" });
