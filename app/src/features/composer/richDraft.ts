@@ -73,9 +73,22 @@ export function messageSegments(text: string, contextOffsets?: ReadonlySet<numbe
   return out;
 }
 
+function textNodes(text: string): RichNodeJSON[] {
+  const nodes: RichNodeJSON[] = [];
+  let cursor = 0;
+  for (const match of text.matchAll(/\[#([1-9]\d*)\]\(https?:\/\/[\w.-]+\/[\w.-]+\/[\w.-]+\/pull\/\1\)/g)) {
+    if (match.index > cursor) nodes.push({ type: "text", text: text.slice(cursor, match.index) });
+    nodes.push({ type: "mention", attrs: { id: match[0], label: `#${match[1]}` } });
+    cursor = match.index + match[0].length;
+  }
+  if (cursor < text.length) nodes.push({ type: "text", text: text.slice(cursor) });
+  return nodes;
+}
+
 function lineNodes(segments: MessageSegment[], modelLabel: (instanceId: string, model: string) => string): RichNodeJSON[] {
-  return segments.map((segment): RichNodeJSON => {
-    if (segment.kind === "text" || segment.kind === "file") return { type: "text", text: segment.text };
+  return segments.flatMap((segment): RichNodeJSON | RichNodeJSON[] => {
+    if (segment.kind === "text") return textNodes(segment.text);
+    if (segment.kind === "file") return { type: "text", text: segment.text };
     if (segment.kind === "context") return { type: "mention", attrs: { id: segment.text, label: segment.label } };
     const attrs: MentionAttrs =
       segment.kind === "model"

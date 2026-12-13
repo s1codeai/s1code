@@ -21,7 +21,7 @@ import {
   type ProjectTarget,
 } from "../../store/selection";
 import { composerDrafts, ensureScratchProject, createThreadFromDraft, linkIssue, sendInitialMessage } from "../../store/threads";
-import { draftAttachments, draftsChanged } from "../../shared/drafts";
+import { draftAttachments, draftOf, setDraft } from "../../shared/drafts";
 import type { AgentView, EnvironmentView, ModelSelectionView, PermissionMode, WorkspaceRequest, WorktreeOptionsView } from "../../store/types";
 import type { IconName } from "../../ui/icons";
 import { Icon } from "../../ui/Icon";
@@ -46,11 +46,20 @@ import { initializeGit } from "../workbench/git";
 import { CloneProgress, pendingClone } from "./CloneProgress";
 import { createNewThreadGitOptions } from "./git";
 
-const draft = signal("");
+const checkoutUrl = () => {
+  const seed = draftWorkspaceSeed();
+  return seed && seed.projectId === chosenProject()?.projectId ? seed.request.pullRequestCheckout?.pullRequest.url : undefined;
+};
+const draftKey = () => composerDrafts.newThreadKey(newThreadEnv(), checkoutUrl());
+const draft = () => draftOf(draftKey());
 const modeChoice = signal<{ target: string; mode: PermissionMode } | null>(null);
 const modelChoice = signal<{ target: string; revision: number; selection: ModelSelectionView } | null>(null);
 const planChoice = signal(false);
-const pendingInitialMessage = signal<{ envId: string; threadId: string; text: string; issueUrl?: string } | null>(null);
+const pendingSend = signal<{ envId: string; threadId: string; text: string; checkout?: string; issueUrl?: string } | null>(null);
+const pendingInitialMessage = () => {
+  const pending = pendingSend();
+  return pending?.envId === newThreadEnv() && pending.checkout === checkoutUrl() ? pending : null;
+};
 const workspaceChoice = signal<{ target: string; request: WorkspaceRequest } | null>(null);
 
 const starters: { id: string; icon: IconName; label: () => string; prompt: () => string }[] = [
@@ -284,7 +293,7 @@ function Compose() {
   };
   const baseChosen = () => workspace().mode !== "worktree" || workspace().baseRef != null;
   const attachments = () => chosenAgent()?.capabilities.attachments === true;
-  const attachKey = () => composerDrafts.newThreadKey(chosenEnv());
+  const attachKey = draftKey;
   const hasImages = () => draftAttachments(attachKey()).length > 0;
   const draftReady = () => !optionsLoading() && !pendingClone(chosenProject()) && baseChosen() && (draft().trim().length > 0 || hasImages()) && (noWorkspace() || chosenProject() !== undefined) && chosenAgent() !== undefined;
   const ready = () => isLive() && envOnline() && !sending() && (pendingInitialMessage() !== null || draftReady());
@@ -327,8 +336,8 @@ function Compose() {
           return;
         }
         const issue = draftIssue();
-        pending = { envId, threadId: result.id, text, issueUrl: issue?.projectId === projectId ? issue.url : undefined };
-        pendingInitialMessage.set(pending);
+        pending = { envId, threadId: result.id, text, checkout: chosenWorkspace.pullRequestCheckout?.pullRequest.url, issueUrl: issue?.projectId === projectId ? issue.url : undefined };
+        pendingSend.set(pending);
       }
       stage.set("sending");
       if (pending.issueUrl) {
@@ -337,13 +346,13 @@ function Compose() {
           error.set({ text: issueError(linked.error) });
           return;
         }
-        pendingInitialMessage.set({ envId: pending.envId, threadId: pending.threadId, text: pending.text });
+        pendingSend.set({ ...pending, issueUrl: undefined });
       }
-      const result = await sendInitialMessage(pending.envId, pending.threadId, pending.text);
+      const result = await sendInitialMessage(pending.envId, pending.threadId, pending.text, pending.checkout);
       if (result.ok) {
-        pendingInitialMessage.set(null);
-        draft.set("");
-        draftsChanged();
+        pendingSend.set(null);
+        const key = composerDrafts.newThreadKey(pending.envId, pending.checkout);
+        if (draftOf(key) === pending.text) setDraft(key, "");
         modelChoice.set(null);
         modeChoice.set(null);
         planChoice.set(false);
@@ -393,7 +402,7 @@ function Compose() {
             onPress={() => {
               clearDraftIssue();
               const pending = pendingInitialMessage();
-              if (pending?.issueUrl) pendingInitialMessage.set({ envId: pending.envId, threadId: pending.threadId, text: pending.text });
+              if (pending?.issueUrl) pendingSend.set({ ...pending, issueUrl: undefined });
             }} testID="forge-draft-issue" />
         </View>}
       </If>
@@ -416,7 +425,7 @@ function Compose() {
         roomy
         insertion={insertion()}
         disabled={!ready()}
-        onChange={(value) => { if (!pendingInitialMessage()) draft.set(value); }}
+        onChange={(value) => { if (!pendingInitialMessage()) setDraft(draftKey(), value); }}
         onSend={() => void submit()}
         picker={(panel, anchor) => (
           <ModelPicker
