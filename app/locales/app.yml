@@ -3397,6 +3397,10 @@ files.search:
   en: "Search files"
   zh-CN: "搜索文件"
 
+files.clearSearch:
+  en: "Clear search"
+  zh-CN: "清除搜索"
+
 files.searching:
   en: "Searching…"
   zh-CN: "搜索中…"
