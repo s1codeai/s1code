@@ -254,6 +254,7 @@ test("a subagent group keeps its header in place and opens each child thread", a
   const second = convo.getByRole("link", { name: "Sandbox worktree B, completed" });
   const update = convo.getByText("Received the delegated task update.", { exact: true }).first();
   await expect(update).toBeVisible({ timeout: 20000 });
+  await expect(convo.getByTestId("working")).toHaveCount(0);
   await expandWorked(convo.getByTestId("worked").first());
   await Promise.all([first, second].map(child => expect(child).toBeVisible({ timeout: 15000 })));
   await group.scrollIntoViewIfNeeded();
