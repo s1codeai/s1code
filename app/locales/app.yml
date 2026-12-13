@@ -2388,9 +2388,33 @@ usage.tokensPerSecond:
   en: "%{rate} tok/s"
   zh-CN: "%{rate} tok/s"
 
+usage.window.session:
+  en: "Session"
+  zh-CN: "会话"
+
+usage.window.minutes:
+  en: "%{n} min"
+  zh-CN: "%{n} 分钟"
+
+usage.window.hours:
+  en: "%{n}h"
+  zh-CN: "%{n} 小时"
+
+usage.window.days:
+  en: "%{n}d"
+  zh-CN: "%{n} 天"
+
 usage.window.shortFiveHour:
   en: "5h"
   zh-CN: "5 小时"
+
+usage.scope.gemini:
+  en: "Gemini models"
+  zh-CN: "Gemini 模型"
+
+usage.scope.claudeGpt:
+  en: "Claude / GPT"
+  zh-CN: "Claude / GPT"
 
 usage.window.fiveHour:
   en: "5-hour window"
@@ -5252,6 +5276,10 @@ usage.tokenCount:
   en: "%{count} tokens"
   zh-CN: "%{count} Token"
 
+usage.sessions:
+  en: "Sessions"
+  zh-CN: "会话数"
+
 usage.session.one:
   en: "1 session"
   zh-CN: "1 个会话"
@@ -5259,6 +5287,10 @@ usage.session.one:
 usage.session.other:
   en: "%{count} sessions"
   zh-CN: "%{count} 个会话"
+
+usage.agentCosts:
+  en: "%{sessions} · %{share} of estimated cost"
+  zh-CN: "%{sessions} · 占估算费用的 %{share}"
 
 usage.agentDetails:
   en: "%{sessions} · %{share} of tokens"
@@ -5329,8 +5361,8 @@ usage.trend:
   zh-CN: "用量趋势"
 
 usage.metric:
-  en: "Chart metric"
-  zh-CN: "图表指标"
+  en: "Usage view"
+  zh-CN: "用量视图"
 
 usage.breakdownLabel:
   en: "Group by"
@@ -5353,12 +5385,8 @@ usage.series:
   zh-CN: "图表序列"
 
 usage.calendar:
-  en: "Activity heatmap"
+  en: "Usage heatmap"
   zh-CN: "用量热力图"
-
-usage.calendarScope:
-  en: "Daily totals in local time"
-  zh-CN: "每日用量（本地时间）"
 
 usage.less:
   en: "Less"
@@ -5377,8 +5405,8 @@ usage.trendTotal:
   zh-CN: "合计"
 
 usage.calendarReading:
-  en: "%{tokens} · %{cost}"
-  zh-CN: "%{tokens} · %{cost}"
+  en: "%{tokens} · %{requests} · %{cost}"
+  zh-CN: "%{tokens} · %{requests} · %{cost}"
 
 settings.page.providers:
   en: "Providers"
@@ -5493,8 +5521,8 @@ settings.provider.available:
   zh-CN: "可用"
 
 settings.provider.signInUnchecked:
-  en: "Installed · Sign-in not checked"
-  zh-CN: "已安装 · 未检查登录"
+  en: "Installed · Could not verify sign-in"
+  zh-CN: "已安装 · 无法确认登录状态"
 
 settings.provider.versionUnsupported:
   en: "Unsupported version · Update to the latest"
@@ -9123,3 +9151,159 @@ failure.stopUnsupported:
 failure.unsupported:
   en: "Not available here"
   zh-CN: "当前不支持此操作"
+
+settings.provider.apiBilling:
+  en: "API billing · %{provider}"
+  zh-CN: "API 计费 · %{provider}"
+
+settings.provider.subscription:
+  en: "%{plan} subscription"
+  zh-CN: "%{plan} 订阅"
+
+settings.provider.claudeAccount:
+  en: "Claude.ai account"
+  zh-CN: "Claude.ai 账号"
+
+settings.provider.unreported:
+  en: "Billing method unavailable"
+  zh-CN: "未提供计费方式"
+
+settings.provider.googlePlatform:
+  en: "Google Cloud Agent Platform"
+  zh-CN: "Google Cloud Agent Platform"
+
+usage.tab.limits:
+  en: "Limits"
+  zh-CN: "限额"
+
+usage.refresh:
+  en: "Refresh usage"
+  zh-CN: "刷新用量"
+
+usage.remaining:
+  en: "%{value}% left"
+  zh-CN: "剩余 %{value}%"
+
+usage.resetsDaysHours:
+  en: "Resets in %{d}d %{h}h"
+  zh-CN: "%{d} 天 %{h} 小时后重置"
+
+usage.window.monthly:
+  en: "Monthly"
+  zh-CN: "每月"
+
+usage.window.credit:
+  en: "Monthly credits"
+  zh-CN: "每月点数"
+
+usage.window.week:
+  en: "Weekly"
+  zh-CN: "每周"
+
+usage.window.spend:
+  en: "Monthly spend"
+  zh-CN: "每月消费"
+
+usage.limits.expired:
+  en: "Awaiting update"
+  zh-CN: "等待更新"
+
+usage.limits.empty:
+  en: "No active providers report plan limits."
+  zh-CN: "当前没有可显示套餐额度的提供方。"
+
+usage.limits.cached:
+  en: "Last known limits"
+  zh-CN: "上次获取的额度"
+
+usage.limits.more:
+  en: "+%{count} more"
+  zh-CN: "另有 %{count} 项"
+
+usage.tab.summary:
+  en: "Summary"
+  zh-CN: "总览"
+
+usage.summary.today:
+  en: "Today"
+  zh-CN: "今天"
+
+usage.summary.week:
+  en: "Last 7 days"
+  zh-CN: "近 7 天"
+
+usage.summary.month:
+  en: "Last 30 days"
+  zh-CN: "近 30 天"
+
+usage.summary.basis:
+  en: "Local calendar days, including today. Costs are estimates at API rates."
+  zh-CN: "按本地自然日统计，含今天。费用按 API 单价估算。"
+
+usage.summary.partial:
+  en: "Local days include today. API estimates marked + exclude unpriced records."
+  zh-CN: "按本地自然日统计，含今天。估算费用中的 + 表示有记录未计价。"
+
+usage.summary.percent:
+  en: "%{value}%"
+  zh-CN: "%{value}%"
+
+usage.summary.limits:
+  en: "Remaining limits"
+  zh-CN: "剩余额度"
+
+usage.summary.allLimits:
+  en: "View limits"
+  zh-CN: "查看限额"
+
+usage.summary.requests:
+  en: "Requests"
+  zh-CN: "请求"
+
+usage.summary.count:
+  en: "%{n} requests"
+  zh-CN: "%{n} 次请求"
+
+usage.summary.single:
+  en: "1 request"
+  zh-CN: "1 次请求"
+
+usage.summary.requestBasis:
+  en: "Counts distinct usage records. Some agents report one per turn."
+  zh-CN: "每条去重用量记录计一次，部分智能体按轮次上报。"
+
+usage.summary.calendar:
+  en: "Daily usage · Last 53 weeks"
+  zh-CN: "最近 53 周的每日用量"
+
+usage.summary.history:
+  en: "53 weeks · %{usage}"
+  zh-CN: "53 周合计 · %{usage}"
+
+usage.budget.title:
+  en: "Console budget"
+  zh-CN: "Console 预算"
+
+usage.budget.shared:
+  en: "Shared"
+  zh-CN: "共享"
+
+usage.budget.individual:
+  en: "Personal"
+  zh-CN: "个人"
+
+usage.budget.mostUsed:
+  en: "Most used model"
+  zh-CN: "用量最高的模型"
+
+usage.budget.all:
+  en: "All spend"
+  zh-CN: "全部支出"
+
+usage.openCode.go:
+  en: "OpenCode Go"
+  zh-CN: "OpenCode Go"
+
+usage.openCode.console:
+  en: "OpenCode Console"
+  zh-CN: "OpenCode Console"

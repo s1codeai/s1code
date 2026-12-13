@@ -71,7 +71,7 @@ function PriceRows(props: { envId: string; edit?: (price: Price) => void; disabl
 export function UsagePrices(props: { machines: EnvironmentView[] }) {
   return (
     <If when={props.machines.length === 1} else={
-      <SettingGroup label={t("usage.group.prices")} testID="usage-prices">
+      <SettingGroup raised label={t("usage.group.prices")} testID="usage-prices">
         <SettingBlock><Txt size="small" tone="3">{t("usage.price.pickMachine")}</Txt></SettingBlock>
         <Each of={props.machines.filter((env) => settingsIn(env.envId).usagePriceOverrides.length > 0)} key={(env) => env.envId}>
           {(env) => (
@@ -115,6 +115,7 @@ function UsagePriceEditor(props: { machine: EnvironmentView }) {
   }
   return (
     <SettingGroup
+      raised
       label={t("usage.group.prices")}
       testID="usage-prices"
       trailing={<Button label={t("usage.price.add")} icon="plus" testID="usage-price-add" disabled={draft() !== null || busy()} onPress={() => edit()} />}

@@ -69,7 +69,7 @@ fn message(row: &Value, source: Source, fallback: Timestamp) -> Option<Message> 
     }
     let at = row["timestamp"]
         .as_str()
-        .and_then(crate::usage::logs::parse_timestamp)
+        .and_then(s1_protocol::model::parse_timestamp)
         .unwrap_or(fallback);
     Some(Message {
         user: role == "user",

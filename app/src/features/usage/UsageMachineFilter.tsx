@@ -22,6 +22,7 @@ export function UsageMachineFilter(props: {
   selected: EnvironmentView[];
   allSelected: boolean;
   view: UsageView | null;
+  limits?: boolean;
   onChange: (selection: UsageSelection) => void;
 }) {
   const selectedIds = () => props.selected.map((env) => env.envId);
@@ -37,7 +38,7 @@ export function UsageMachineFilter(props: {
     const status = props.view?.machines.find((machine) => machine.envId === env.envId)?.status;
     if (status) return usageStatusLabel[status]();
     if (env.connection !== "online") return usageStatusLabel.offline();
-    if (!props.view && selectedIds().includes(env.envId)) return usageStatusLabel.loading();
+    if (!props.limits && !props.view && selectedIds().includes(env.envId)) return usageStatusLabel.loading();
     return undefined;
   }
   return (

@@ -61,6 +61,14 @@ use crate::worktree::{
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Empty {}
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentRefreshParams {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub limits_only: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fresh: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HelloParams {
     pub version: ProtocolVersion,
@@ -561,7 +569,7 @@ op_table! {
     UsageSummaryGet = "usage.summary": UsageSummaryParams => UsageSummary;
 
     AgentList = "agent.list": Empty => Vec<AgentInfo>;
-    AgentRefresh = "agent.refresh": Empty => Vec<AgentInfo>;
+    AgentRefresh = "agent.refresh": AgentRefreshParams => Vec<AgentInfo>;
     AgentCatalog = "agent.workspaceCatalog": welcome::CatalogQuery => welcome::CatalogResult;
     AgentSessionImport = "agent.sessionImport": welcome::ImportParams => welcome::ImportResult;
     ProviderInstallStart = "provider.install.start": ProviderRefreshParams => welcome::InstallState;

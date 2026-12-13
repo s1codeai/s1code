@@ -1,9 +1,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::time::Duration;
 
-use s1_protocol::model::ModelInfo;
 use s1_protocol::platform::canonicalize;
 use s1_provider::process::{agent_command, kill_child};
 use s1_provider::{LaunchCommand, ProviderAccount, ProviderStatus, cli_version, spawn_piped};
@@ -16,7 +14,6 @@ use crate::profile::{AcpProfile, ProbeHistory, ProbeStrategy, VersionSource};
 use crate::protocol::{error_message, initialize, is_v2, parse_session_meta, session_capability};
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
-const MODELS_TIMEOUT: Duration = Duration::from_secs(10);
 const DELETE_TIMEOUT: Duration = Duration::from_secs(2);
 #[cfg(unix)]
 const DSH_EXECUTABLES: &[&str] = &["dsh", "dsh.cmd", "dsh.exe"];
@@ -35,53 +32,10 @@ const AUTH_WORDS: [&str; 8] = [
 
 pub async fn probe(profile: &AcpProfile, command: LaunchCommand) -> ProviderStatus {
     match &profile.probe {
-        ProbeStrategy::ModelsCommand { args } => probe_models_command(command, args).await,
+        ProbeStrategy::ModelsCommand { args } => crate::agy::probe::check(command, args).await,
         ProbeStrategy::AcpHandshake { history, version } => {
             probe_acp_handshake(profile, command, *history, *version, false).await
         }
-    }
-}
-
-async fn probe_models_command(command: LaunchCommand, args: &[String]) -> ProviderStatus {
-    let version = cli_version(&command).await;
-    let has_env = |key| {
-        command
-            .env
-            .get(key)
-            .is_some_and(|value| !value.trim().is_empty())
-    };
-    let (kind, label) = if has_env("GOOGLE_API_KEY") || has_env("GOOGLE_CLOUD_PROJECT") {
-        ("agent-platform", "Agent Platform")
-    } else if has_env("GEMINI_API_KEY") {
-        ("gemini-api-key", "Gemini API key")
-    } else {
-        ("oauth-personal", "Google account")
-    };
-    let output = agent_command(&command.program, &command.env)
-        .args(args)
-        .args(&command.args)
-        .env_clear()
-        .envs(&command.env)
-        .stdin(Stdio::null())
-        .kill_on_drop(true)
-        .output();
-    match tokio::time::timeout(MODELS_TIMEOUT, output).await {
-        Ok(Ok(output)) => ProviderStatus {
-            account: ProviderAccount {
-                kind: Some(kind.into()),
-                label: Some(label.into()),
-                email: None,
-            },
-            models: String::from_utf8_lossy(&output.stdout)
-                .lines()
-                .filter_map(|line| {
-                    let (id, name) = line.split_once('\t')?;
-                    Some(ModelInfo::new(id, name))
-                })
-                .collect(),
-            ..ProviderStatus::installed(version)
-        },
-        _ => ProviderStatus::default(),
     }
 }
 
@@ -347,6 +301,58 @@ mod tests {
                     .write_all(format!("{frame}\n").as_bytes())
                     .await
                     .unwrap();
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn provider_account_uses_login_status_independently_of_models_and_quota() {
+        let dir = tempfile::tempdir().unwrap();
+        let program = s1_provider::testing::install_script(
+            dir.path(),
+            "agy",
+            include_str!("../tests/fixtures/agy-account.sh"),
+        );
+        for (state, expected) in [
+            ("", Some(true)),
+            ("out", Some(false)),
+            ("old", None),
+            ("quota", Some(true)),
+            ("offline", Some(true)),
+        ] {
+            let status = probe(
+                &AcpProfile::agy(),
+                LaunchCommand {
+                    program: program.display().to_string(),
+                    args: vec![],
+                    env: [("STATE".into(), state.into())].into(),
+                },
+            )
+            .await;
+            assert!(status.installed);
+            assert_eq!(status.authenticated, expected, "{state}");
+            if state.is_empty() || state == "quota" {
+                assert_eq!(
+                    status.account.email.as_deref(),
+                    state.is_empty().then_some("test@example.invalid")
+                );
+                let limits = status.limits.unwrap();
+                assert_eq!(limits.windows.len(), 4);
+                assert!(
+                    limits
+                        .windows
+                        .iter()
+                        .any(|w| w.used_percent == 20 && w.resets_at.is_some())
+                );
+                assert!(
+                    limits
+                        .windows
+                        .iter()
+                        .any(|w| w.used_percent == 0 && w.resets_at.is_none())
+                );
+            } else {
+                assert!(status.limits.is_none());
             }
         }
     }

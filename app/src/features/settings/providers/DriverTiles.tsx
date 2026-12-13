@@ -9,7 +9,7 @@ import { IconButton } from "../../../ui/IconButton";
 import { ListItem } from "../../../ui/ListItem";
 import { Txt } from "../../../ui/Txt";
 import { driverName, drivers } from "./runtime";
-import { providerChecking, providerPlan, providerVersion } from "./status";
+import { providerChecking, providerSummary, providerVersion } from "./status";
 
 export type BuiltIn = typeof drivers[number];
 
@@ -34,12 +34,9 @@ export function driverMissing(agent: AgentView | undefined): boolean {
 function tileCaption(kind: BuiltIn, current: AgentView | undefined): string {
   if (!current) return "";
   if (providerChecking(current)) return t("settings.provider.checkingInstall");
-  if (current.health?.authStatus === "authenticated") {
-    return providerPlan(current)
-      ? t("settings.provider.statusWithLabel", { account: t("settings.provider.authenticated"), label: providerPlan(current) })
-      : t("settings.provider.authenticated");
+  if (current.health?.authStatus === "authenticated" || current.health?.authStatus === "unauthenticated" || kind === "agy" && current.health?.installed) {
+    return providerSummary(current, false);
   }
-  if (kind === "agy" && current.health?.installed) return providerPlan(current) || t("settings.provider.googleAccount");
   if (current.health?.installed) return current.version
     ? t("settings.provider.installedVersion", { version: providerVersion(current.version) })
     : t("settings.provider.installed");

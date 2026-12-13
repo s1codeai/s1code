@@ -29,22 +29,25 @@ pub(crate) fn unsupported(version: &str) -> StartError {
     ))
 }
 
-pub(crate) async fn server_status(server: &ManagedServer) -> ProviderStatus {
+pub async fn server_status(server: &ManagedServer, env: &s1_provider::Env) -> ProviderStatus {
     let result = load_models(&server.client).await;
     let authenticated = match &result {
         Ok(models) if !models.is_empty() => Some(true),
         Err(StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) => Some(false),
         _ => None,
     };
-    ProviderStatus {
+    let mut status = ProviderStatus {
         authenticated,
         models: result.unwrap_or_default(),
         ..ProviderStatus::installed(Some(server.version.clone()))
+    };
+    if authenticated != Some(false)
+        && let Some((account, limits)) = crate::limits::read(&server.client, env).await
+    {
+        status.account = account;
+        status.limits = Some(limits);
     }
-}
-
-pub async fn fetch_models(client: &Client) -> Vec<ModelInfo> {
-    load_models(client).await.unwrap_or_default()
+    status
 }
 
 async fn load_models(client: &Client) -> Result<Vec<ModelInfo>, StatusCode> {

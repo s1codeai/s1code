@@ -563,7 +563,10 @@ async fn off_suspends_periodic_health_checks_until_reenabled() {
     assert_eq!(settings.maintenance.health_check_minutes(), 0);
     assert_eq!(h.engine.hub().env_seq(), seq);
 
-    h.client.request::<AgentRefresh>(&Empty {}).await.unwrap();
+    h.client
+        .request::<AgentRefresh>(&Default::default())
+        .await
+        .unwrap();
     env_event(&mut h.events, agents_changed).await;
 
     update(&h, interval(1)).await;
@@ -629,7 +632,10 @@ async fn provider_model_tiers_and_health_survive_resubscribe() {
     use s1_protocol::settings::{AgentModelPatch, ModelTier};
 
     let h = harness(Duration::ZERO).await;
-    h.client.request::<AgentRefresh>(&Empty {}).await.unwrap();
+    h.client
+        .request::<AgentRefresh>(&Default::default())
+        .await
+        .unwrap();
     for (model, tier) in [("older", ModelTier::More), ("hidden", ModelTier::Off)] {
         update(
             &h,
@@ -695,7 +701,11 @@ async fn disabled_agent_is_reported_and_refused() {
         },
     )
     .await;
-    let agents = h.client.request::<AgentRefresh>(&Empty {}).await.unwrap();
+    let agents = h
+        .client
+        .request::<AgentRefresh>(&Default::default())
+        .await
+        .unwrap();
     assert_eq!(agents[0].status, AgentStatus::Disabled);
     assert!(!agents[0].enabled);
     let refused = h

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use s1_protocol::model::{
     ModelInfo, ProviderCatalog, ProviderSkill, ServiceTier, SkillScope, SlashCommand,
-    SlashCommandInput,
+    SlashCommandInput, UsageLimits, now_ms,
 };
 use s1_provider::json::{owned_text_of, str_of, text_of};
 #[cfg(unix)]
@@ -27,7 +27,9 @@ use crate::launch::{apply_sdk_environment, claude_environment};
 use crate::process::CLOSE_TERM_DELAY;
 #[cfg(unix)]
 use crate::process::{schedule_close_escalation, signal_process};
-use crate::wire::{control_request_id, probe_initialize_frame};
+use crate::wire::{
+    control_request_id, probe_initialize_frame, probe_settings_frame, probe_usage_frame,
+};
 
 pub const VERSION_TIMEOUT: Duration = Duration::from_secs(20);
 pub const CAPABILITIES_TIMEOUT: Duration = Duration::from_secs(25);
@@ -258,7 +260,9 @@ pub fn model_catalog(models: &Value) -> Vec<ModelInfo> {
 }
 
 struct Initialized {
-    account: Option<Value>,
+    account: ProviderAccount,
+    authenticated: Option<bool>,
+    limits: Option<UsageLimits>,
     models: Vec<ModelInfo>,
     catalog: ProviderCatalog,
 }
@@ -325,10 +329,78 @@ pub fn command_catalog(commands: &Value) -> ProviderCatalog {
     catalog
 }
 
-enum AccountOutcome {
-    Account(Initialized),
-    TimedOut,
-    Failed,
+async fn control_response(
+    stdin: &mut (impl tokio::io::AsyncWrite + Unpin),
+    lines: &mut tokio::io::Lines<impl tokio::io::AsyncBufRead + Unpin>,
+    request: fn(&str) -> String,
+) -> Option<Value> {
+    let id = control_request_id();
+    stdin.write_all(request(&id).as_bytes()).await.ok()?;
+    while let Ok(Some(line)) = lines.next_line().await {
+        let Ok(mut frame) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        if frame["type"] == "control_response" && frame["response"]["request_id"] == id {
+            let response = &mut frame["response"];
+            return (response["subtype"] == "success" && response["response"].is_object())
+                .then(|| response["response"].take());
+        }
+    }
+    None
+}
+
+async fn billing(
+    stdin: &mut (impl tokio::io::AsyncWrite + Unpin),
+    lines: &mut tokio::io::Lines<impl tokio::io::AsyncBufRead + Unpin>,
+    account: Option<&Value>,
+    env: &Env,
+) -> (ProviderAccount, Option<bool>, Option<UsageLimits>) {
+    let settings = tokio::time::timeout(
+        Duration::from_secs(3),
+        control_response(stdin, lines, probe_settings_frame),
+    )
+    .await
+    .ok()
+    .flatten();
+    let url = settings
+        .as_ref()
+        .and_then(|s| str_of(&s["effective"]["env"], "ANTHROPIC_BASE_URL"))
+        .or_else(|| env.get("ANTHROPIC_BASE_URL").map(String::as_str));
+    let custom = custom_endpoint_host(url).is_some();
+    let mut metadata = account_metadata(account, custom);
+    if !custom && !account_authenticated(account) {
+        return (metadata, Some(false), None);
+    }
+    if metadata.external_billing() {
+        return (metadata, Some(true), None);
+    }
+    let now = now_ms();
+    let usage = tokio::time::timeout(
+        Duration::from_secs(8),
+        control_response(stdin, lines, probe_usage_frame),
+    )
+    .await
+    .ok()
+    .flatten();
+    let limits = usage
+        .as_ref()
+        .and_then(|data| crate::limits::probe_limits(data, now));
+    if metadata.label.is_none()
+        && let Some(plan) = usage
+            .as_ref()
+            .and_then(|value| text_of(value, "subscription_type"))
+    {
+        metadata.kind = Some(plan.into());
+        metadata.label = Some(subscription_label(plan));
+    }
+    let verified = limits.is_some()
+        || metadata.kind.is_some()
+        || account.is_some_and(|a| {
+            ["apiProvider", "tokenSource"]
+                .iter()
+                .any(|key| text_of(a, key).is_some_and(|v| v != "none" && v != "firstParty"))
+        });
+    (metadata, verified.then_some(true), limits)
 }
 
 async fn probe_account(
@@ -336,7 +408,7 @@ async fn probe_account(
     base: &Env,
     launch_args: &[String],
     cwd: Option<&Path>,
-) -> AccountOutcome {
+) -> Option<Initialized> {
     let managed = Path::new(MANAGED_MCP_CONFIG);
     let managed = managed.exists().then_some(managed);
     let env = capabilities_environment(base);
@@ -352,7 +424,7 @@ async fn probe_account(
         command.current_dir(cwd);
     }
     let Ok(mut child) = spawn_agent(&mut command) else {
-        return AccountOutcome::Failed;
+        return None;
     };
     #[cfg(unix)]
     let pid = child.id().map(|p| p as i32).unwrap_or_default();
@@ -365,56 +437,31 @@ async fn probe_account(
     }) = take_pipes(&mut child)
     else {
         let _ = child.start_kill();
-        return AccountOutcome::Failed;
+        return None;
     };
     tokio::spawn(async move {
         let mut sink = Vec::new();
         let _ = stderr.read_to_end(&mut sink).await;
     });
-    let request_id = control_request_id();
-    let exchange = async {
-        if stdin
-            .write_all(probe_initialize_frame(&request_id).as_bytes())
-            .await
-            .is_err()
-        {
-            return AccountOutcome::Failed;
-        }
-        let mut lines = BufReader::new(stdout).lines();
-        while let Ok(Some(line)) = lines.next_line().await {
-            let Ok(frame) = serde_json::from_str::<Value>(&line) else {
-                continue;
+    let mut lines = BufReader::new(stdout).lines();
+    let initialized = control_response(&mut stdin, &mut lines, probe_initialize_frame);
+    let outcome = match tokio::time::timeout(CAPABILITIES_TIMEOUT, initialized).await {
+        Ok(Some(body)) => {
+            let (account, authenticated, limits) = if cwd.is_none() {
+                billing(&mut stdin, &mut lines, body.get("account"), &env).await
+            } else {
+                (ProviderAccount::default(), None, None)
             };
-            if frame.get("type").and_then(Value::as_str) != Some("control_response") {
-                continue;
-            }
-            let Some(response) = frame.get("response") else {
-                continue;
-            };
-            if response.get("request_id").and_then(Value::as_str) != Some(request_id.as_str()) {
-                continue;
-            }
-            if response.get("subtype").and_then(Value::as_str) != Some("success") {
-                return AccountOutcome::Failed;
-            }
-            let body = response.get("response");
-            return AccountOutcome::Account(Initialized {
-                account: body.and_then(|r| r.get("account")).cloned(),
-                models: body
-                    .and_then(|r| r.get("models"))
-                    .map(model_catalog)
-                    .unwrap_or_default(),
-                catalog: body
-                    .and_then(|r| r.get("commands"))
-                    .map(command_catalog)
-                    .unwrap_or_default(),
-            });
+            Some(Initialized {
+                account,
+                authenticated,
+                models: model_catalog(&body["models"]),
+                catalog: command_catalog(&body["commands"]),
+                limits,
+            })
         }
-        AccountOutcome::Failed
+        Ok(None) | Err(_) => None,
     };
-    let outcome = tokio::time::timeout(CAPABILITIES_TIMEOUT, exchange)
-        .await
-        .unwrap_or(AccountOutcome::TimedOut);
     drop(stdin);
     #[cfg(unix)]
     {
@@ -461,18 +508,50 @@ pub fn account_authenticated(account: Option<&Value>) -> bool {
 
 fn account_metadata(account: Option<&Value>, custom_endpoint: bool) -> ProviderAccount {
     let account = account.unwrap_or(&Value::Null);
-    let email = non_empty(account, "email");
-    let (kind, label) = if custom_endpoint {
-        (Some("customEndpoint".into()), None)
-    } else if account["apiProvider"] == "bedrock" {
-        (Some("bedrock".into()), Some("Amazon Bedrock".into()))
-    } else if non_empty(account, "apiKeySource").is_some_and(|source| source != "none") {
-        (Some("apiKey".into()), Some("Claude API Key".into()))
-    } else if let Some(plan) = non_empty(account, "subscriptionType") {
-        (Some(plan.clone()), Some(subscription_label(&plan)))
-    } else {
-        (None, None)
+    let source = text_of(account, "tokenSource").map(compact);
+    let api_key = text_of(account, "apiKeySource").is_some_and(|source| source != "none")
+        || matches!(
+            source.as_deref(),
+            Some("apikey" | "anthropicapikey" | "anthropicauthtoken")
+        );
+    let external = match text_of(account, "apiProvider") {
+        Some("bedrock") => Some(("bedrock", "Amazon Bedrock")),
+        Some("vertex") => Some(("vertex", "Google Cloud Vertex AI")),
+        Some("foundry") => Some(("foundry", "Microsoft Foundry")),
+        _ => None,
     };
+    if let Some((kind, label)) = external {
+        return ProviderAccount {
+            kind: Some(kind.into()),
+            label: Some(label.into()),
+            email: None,
+        };
+    }
+    if custom_endpoint || api_key {
+        return ProviderAccount {
+            kind: Some(
+                if custom_endpoint {
+                    "customEndpoint"
+                } else {
+                    "apiKey"
+                }
+                .into(),
+            ),
+            label: (!custom_endpoint).then(|| "Claude API Key".into()),
+            email: None,
+        };
+    }
+    let email = owned_text_of(account, "email");
+    let plan = owned_text_of(account, "subscriptionType");
+    let label = plan.as_deref().map(subscription_label);
+    let kind = plan.or_else(|| {
+        (email.is_some()
+            || matches!(
+                source.as_deref(),
+                Some("claude.ai" | "claudeai" | "oauth" | "claudecodeoauthtoken")
+            ))
+        .then(|| "claudeAi".into())
+    });
     ProviderAccount { kind, label, email }
 }
 
@@ -542,10 +621,11 @@ pub fn custom_endpoint_host(base_url: Option<&str>) -> Option<String> {
 pub async fn workspace_catalog(launch: &LaunchCommand, cwd: &Path) -> Option<ProviderCatalog> {
     let env = probe_environment(&launch.env);
     let program = expand_home(&launch.program, &env);
-    match probe_account(&program, &env, &launch.args, Some(cwd)).await {
-        AccountOutcome::Account(initialized) => Some(initialized.catalog),
-        AccountOutcome::TimedOut | AccountOutcome::Failed => None,
-    }
+    Some(
+        probe_account(&program, &env, &launch.args, Some(cwd))
+            .await?
+            .catalog,
+    )
 }
 
 pub async fn check_status(launch: &LaunchCommand) -> ProviderStatus {
@@ -569,43 +649,19 @@ pub async fn check_status(launch: &LaunchCommand) -> ProviderStatus {
         return installed;
     }
     let version = parse_version(&format!("{stdout}\n{stderr}"));
-    let Initialized {
-        account, models, ..
-    } = match probe_account(&program, &env, &launch.args, None).await {
-        AccountOutcome::Account(initialized) => initialized,
-        AccountOutcome::TimedOut | AccountOutcome::Failed => {
-            return ProviderStatus {
-                account: Default::default(),
-                version,
-                ..installed
-            };
-        }
-    };
-    let custom_endpoint =
-        custom_endpoint_host(env.get("ANTHROPIC_BASE_URL").map(String::as_str)).is_some();
-    let authenticated = custom_endpoint || account_authenticated(account.as_ref());
-    ProviderStatus {
-        account: account_metadata(account.as_ref(), custom_endpoint),
-        version,
-        authenticated: if authenticated
-            && !custom_endpoint
-            && account.as_ref().is_none_or(|account| {
-                [
-                    "apiProvider",
-                    "email",
-                    "subscriptionType",
-                    "apiKeySource",
-                    "tokenSource",
-                ]
-                .iter()
-                .all(|key| non_empty(account, key).is_none_or(|v| v == "none" || v == "firstParty"))
-            }) {
-            None
-        } else {
-            Some(authenticated)
+    match probe_account(&program, &env, &launch.args, None).await {
+        Some(initialized) => ProviderStatus {
+            account: initialized.account,
+            authenticated: initialized.authenticated,
+            models: initialized.models,
+            limits: initialized.limits,
+            version,
+            ..installed
         },
-        models,
-        ..installed
+        None => ProviderStatus {
+            version,
+            ..installed
+        },
     }
 }
 
@@ -613,6 +669,46 @@ pub async fn check_status(launch: &LaunchCommand) -> ProviderStatus {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn provider_account_reads_weekly_and_scoped_usage_without_a_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let program = s1_provider::testing::install_script(
+            dir.path(),
+            "claude",
+            include_str!("../tests/fixtures/probe-usage.sh"),
+        );
+        let mut command = LaunchCommand {
+            program: program.display().to_string(),
+            args: vec![],
+            env: Env::new(),
+        };
+        let result = check_status(&command).await;
+        command.env.insert("CUSTOM".into(), "yes".into());
+        let custom = check_status(&command).await;
+        assert_eq!(custom.account.kind.as_deref(), Some("customEndpoint"));
+        assert!(custom.limits.is_none());
+        assert_eq!(result.authenticated, Some(true));
+        assert_eq!(result.models[0].model_id, "opus");
+        let windows = result.limits.unwrap().windows;
+        assert_eq!(windows.len(), 2);
+        assert_eq!(windows[0].used_percent, 5);
+        assert_eq!(windows[1].used_percent, 0);
+        assert_eq!(
+            windows[0].resets_at.unwrap() + 74,
+            windows[1].resets_at.unwrap()
+        );
+    }
+
+    #[test]
+    fn provider_account_distinguishes_api_tokens_from_stored_subscriptions() {
+        let account = json!({"tokenSource":"ANTHROPIC_AUTH_TOKEN","subscriptionType":"Claude Max"});
+        assert_eq!(
+            account_metadata(Some(&account), false).kind.as_deref(),
+            Some("apiKey")
+        );
+    }
 
     #[test]
     fn parses_cli_versions_like_t3() {

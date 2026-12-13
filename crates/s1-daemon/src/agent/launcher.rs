@@ -297,7 +297,13 @@ impl Launcher {
         let args: &[&str] = match spec.kind {
             AgentKind::Claude => &["auth", "login"],
             AgentKind::Codex => &["login"],
-            AgentKind::Agy => &[],
+            AgentKind::Agy => s1_acp::agy_setup::login_args(
+                self.statuses
+                    .locked()
+                    .results
+                    .get(id)
+                    .and_then(|p| p.status.version.as_deref()),
+            ),
             AgentKind::Pi => &[],
             AgentKind::Opencode => &["auth", "login"],
             AgentKind::Acp | AgentKind::Dsh | AgentKind::Fake => {
@@ -438,10 +444,17 @@ impl Launcher {
                 .insert(agent_id.to_owned(), probe.status.models);
         }
         statuses.pending.remove(agent_id);
+        self.limits.locked().remove(agent_id);
         self.catalogs.locked().retain(|(id, _), _| id != agent_id);
     }
 
     pub fn record_limits(&self, agent_id: &str, fresh: UsageLimits) -> bool {
+        let statuses = self.statuses.locked();
+        if statuses.results.get(agent_id).is_some_and(|probe| {
+            probe.status.authenticated == Some(false) || probe.status.account.external_billing()
+        }) {
+            return false;
+        }
         merge_limits(&self.limits, agent_id, fresh)
     }
 
@@ -632,6 +645,21 @@ mod tests {
     }
 
     #[test]
+    fn provider_account_login_and_reconfiguration_clear_old_limits() {
+        let launcher = Launcher::new(
+            AgentRegistry::empty().with(AgentSpec::new("agy", "Gemini", AgentKind::Agy, "agy")),
+            Env::new(),
+        );
+        assert_eq!(launcher.login("agy").unwrap().args, ["login"]);
+        launcher.record_limits(
+            "agy",
+            UsageLimits::from_windows(Some("old".into()), vec![], 7),
+        );
+        launcher.forget("agy");
+        assert!(launcher.agents()[0].limits.is_none());
+    }
+
+    #[test]
     fn health_separates_installation_authentication_and_runtime_errors() {
         let account = s1_provider::ProviderAccount {
             kind: Some("chatgpt".into()),
@@ -701,6 +729,23 @@ mod tests {
             health.message,
             Some(ProviderStatusMessage::VersionUnsupported)
         );
+    }
+
+    #[tokio::test]
+    async fn limit_refresh_skips_unrelated_drivers_and_shares_recent_checks() {
+        let calls = Calls::default();
+        let launcher = Launcher::new(AgentRegistry::builtin(), env())
+            .with_provider(AgentKind::Codex, status("1", true, &calls))
+            .with_provider(AgentKind::Opencode, status("2", true, &calls))
+            .with_provider(AgentKind::Pi, status("1", true, &calls));
+        let first = launcher.refresh_limits(false);
+        launcher.refresh_limits(true).await;
+        first.await;
+        launcher.refresh_limits(false).await;
+        launcher.refresh_limits(true).await;
+        let mut programs: Vec<_> = calls.locked().iter().map(|call| call.0.clone()).collect();
+        programs.sort();
+        assert_eq!(programs, ["codex", "codex", "opencode", "opencode"]);
     }
 
     #[tokio::test]

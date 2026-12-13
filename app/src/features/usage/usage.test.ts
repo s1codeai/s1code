@@ -1,7 +1,7 @@
 import { expect, test } from "nsh/test";
 import type { TurnView, UsageBucketView } from "../../store/types";
 import { selectedMachines, toggleUsageMachine } from "./machines";
-import { axisCost, cacheHitRate, compactNumber, formatCost, formatSpeed, heatLevel, heatQuartiles, historyDays, historyStart, limitRows, percent, resetsIn, shareOf, speedOf, summarize, totalTokens, trendStarts, trendTotals } from "./usage";
+import { axisCost, cacheHitRate, chartSeries, compactNumber, formatCost, formatSpeed, heatLevel, heatQuartiles, historyDays, historyStart, limitGroups, limitRows, percent, periodTotal, resetsIn, shareOf, speedOf, summarize, totalTokens, trendStarts, trendTotals, usageRows, windowLabel } from "./usage";
 
 const turn = (outputTokens: number | null, streamMs: number | null): TurnView =>
   ({ turnId: "t", startedAt: 0, endedAt: 1, contextTokens: null, contextWindow: null, outputTokens, streamMs, checkpointFiles: null }) as TurnView;
@@ -28,16 +28,56 @@ test("speed uses the last measured turn and the weighted session average", () =>
   expect(speed.average).toBe(900 / 12);
 });
 
-test("an expired limit window reads as fresh", () => {
+test("an expired limit stays unknown until the next snapshot", () => {
   const rows = limitRows({ plan: "max", updatedAt: 0, windows: [
-    { kind: "fiveHour", usedPercent: 80, resetsAt: 50 },
-    { kind: "weekly", usedPercent: 93, resetsAt: 500 },
+    { kind: "fiveHour", scope: null, usedPercent: 80, resetsAt: 50 },
+    { kind: "weekly", scope: "Fable", usedPercent: 93, resetsAt: 500 },
   ] }, 100);
   expect(rows).toEqual([
-    { kind: "fiveHour", used: 0, resetsAt: null },
-    { kind: "weekly", used: 93, resetsAt: 500 },
+    { kind: "fiveHour", scope: null, used: null, resetsAt: null },
+    { kind: "weekly", scope: "Fable", used: 93, resetsAt: 500 },
   ]);
   expect(limitRows(null, 100)).toEqual([]);
+});
+
+test("each model group keeps its own session and weekly limits", () => {
+  const rows = limitRows({ updatedAt: 10, windows: [
+    { kind: "fiveHour", scope: "Gemini", usedPercent: 0 },
+    { kind: "fiveHour", scope: "Claude and GPT", usedPercent: 5 },
+    { kind: "weekly", scope: "Gemini", usedPercent: 20 },
+    { kind: "weekly", scope: "Claude and GPT", usedPercent: 30 },
+  ] }, 10);
+  expect(rows.map((row) => row.used)).toEqual([0, 20, 5, 30]);
+  expect(resetsIn(27 * 3_600_000, 0)).toBe("Resets in 1d 3h");
+});
+
+test("quota labels use the reported durations and do not infer model entitlements", () => {
+  const groups = limitGroups({ updatedAt: 20, windows: [
+    { kind: "session", durationMinutes: 15, usedPercent: 10 },
+    { kind: "session", durationMinutes: 60, usedPercent: 15 },
+    { kind: "session", durationMinutes: 1440, usedPercent: 32 },
+    { kind: "session", usedPercent: 45 },
+    { kind: "monthly", usedPercent: 0 },
+    { kind: "monthly", scope: "credits", usedPercent: 80 },
+  ] }, 20);
+  expect(groups.map((group) => group.scope)).toEqual([null, "credits"]);
+  expect(groups.flatMap((group) => group.windows.map((row) => windowLabel(row))))
+    .toEqual(["15 min", "1h", "1d", "Session", "Monthly", "Monthly credits"]);
+  expect(limitGroups({ updatedAt: 20, plan: "plus", windows: [] }, 20)).toEqual([]);
+});
+
+test("Go windows and Console budgets keep their own scope and exhaustion state", () => {
+  const rows = limitRows({ updatedAt: 20, windows: [
+    { kind: "fiveHour", usedPercent: 15, scope: "Go" },
+    { kind: "weekly", usedPercent: 100, scope: "Go" },
+    { kind: "monthly", usedPercent: 12, scope: "Go" },
+    { kind: "budget", usedPercent: 100, budget: { id: "all", shared: true, mostUsed: false } },
+    { kind: "budget", scope: "Model A", usedPercent: 35, budget: { id: "a", shared: false, mostUsed: false } },
+  ] }, 20);
+  expect(rows.map((row) => windowLabel(row))).toEqual([
+    "Go · 5h", "Go · Weekly", "Go · Monthly", "Console budget · Shared · All spend", "Console budget · Personal · Model A",
+  ]);
+  expect(rows.map((row) => row.used)).toEqual([15, 100, 12, 100, 35]);
 });
 
 test("buckets sum per agent and per local day", () => {
@@ -65,6 +105,14 @@ test("buckets sum per agent and per local day", () => {
   expect(agents[1]?.models.map((model) => model.cost)).toEqual([0.05, null]);
   expect(agents.map((a) => a.agentId)).toEqual(["codex", "claude"]);
   expect(agents[0]!.speed).toBeNull();
+  const tokens = usageRows({ total, agents }, [], totalTokens);
+  const costs = usageRows({ total, agents }, [], (row) => row.cost ?? 0);
+  expect(chartSeries(buckets, tokens, "agent", (id) => id).map((row) => row.id)).toEqual(["codex", "claude"]);
+  expect(costs.map((row) => row.usage.agentId)).toEqual(["claude", "codex"]);
+  const models = chartSeries(buckets, costs, "model", (id) => id);
+  expect(models[0]?.label).toBe("claude-sonnet-4-6");
+  expect(models[0]?.buckets).toEqual([buckets[0]]);
+  expect(models[1]?.label).toBe("model-without-pricing");
   const since = new Date(2026, 11, 4, 12).getTime();
   const days = trendTotals(buckets, trendStarts(since, new Date(2026, 11, 6, 23).getTime(), false), since, false);
   expect(days.map((d) => d.tokens)).toEqual([0, 6400, 20]);
@@ -80,10 +128,22 @@ test("the local heatmap aligns Monday to row one and omits future cells", () => 
   ], now);
   expect(new Date(first).getDay()).toBe(1);
   expect(result.length).toBe(52 * 7 + 3);
-  expect(result[0]).toEqual({ day: first, week: 0, weekday: 0, tokens: 21, cost: 0.02, partial: false });
+  expect(result[0]).toEqual({ day: first, week: 0, weekday: 0, tokens: 21, requests: 1, cost: 0.02, partial: false });
   expect(result[1]?.tokens).toBe(0);
   expect(result[1]?.partial).toBe(false);
-  expect(result.at(-1)).toEqual({ day: new Date(2026, 11, 2).getTime(), week: 52, weekday: 2, tokens: 24, cost: null, partial: true });
+  expect(result.at(-1)).toEqual({ day: new Date(2026, 11, 2).getTime(), week: 52, weekday: 2, tokens: 24, requests: 2, cost: null, partial: true });
+});
+
+test("summary slices local dates including today and keeps missing prices distinct from zero", () => {
+  const now = new Date(2026, 10, 2, 0, 1).getTime();
+  const row = (back: number, tokens: number, costUsd: number | null) => ({
+    day: 0, start: new Date(2026, 10, 2 - back).getTime(), turns: 1, tokens, costUsd, pricedTurns: costUsd === null ? 0 : 1,
+  });
+  const days = historyDays([row(0, 8, null), row(6, 4, 0.04), row(7, 2, 0.01), row(29, 1, 1), row(30, 16, 2)], now);
+  expect(periodTotal(days, 1)).toEqual({ tokens: 8, requests: 1, cost: null, partial: true });
+  expect(periodTotal(days, 7)).toEqual({ tokens: 12, requests: 2, cost: 0.04, partial: true });
+  expect(periodTotal(days, 30)).toEqual({ tokens: 15, requests: 4, cost: 1.05, partial: true });
+  expect(periodTotal(historyDays([], now), 1)).toEqual({ tokens: 0, requests: 0, cost: 0, partial: false });
 });
 
 test("heatmap includes the current local date at midnight", () => {

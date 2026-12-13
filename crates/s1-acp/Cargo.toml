@@ -11,6 +11,7 @@ http-body-util.workspace = true
 hyper = { workspace = true, features = ["client"] }
 s1-protocol.workspace = true
 s1-provider.workspace = true
+semver = "1"
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true

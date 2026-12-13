@@ -195,6 +195,16 @@ test("Usage follows Providers and saves and removes a price override", async () 
   await app.type("id:search-command", "Open usage");
   await app.keyboard.press("enter");
   await app.waitFor("id:usage-page");
+  await app.press("id:usage-tab-summary");
+  await app.waitFor("id:usage-summary-today", { timeout: 10000 });
+  await app.waitFor("id:usage-summary-week");
+  await app.waitFor("id:usage-summary-month");
+  await app.waitFor("id:usage-summary-limits");
+  await app.press("id:usage-heat-requests");
+  await app.waitFor("id:usage-calendar-grid");
+  await app.press("id:usage-view-limits");
+  await app.waitFor("id:usage-limits");
+  expect(app.shows("id:usage-summary-today")).toBe(false);
 });
 
 test("keyboard activation closes the usage card", async () => {
@@ -345,4 +355,33 @@ test("the registry confirms installation and opens an installed ACP provider", a
   await app.press("id:provider-remove");
   await app.press("id:confirm-accept");
   await app.waitFor("id:provider-row-acp_cline", { state: "gone" });
+});
+
+test("summary and limits remove empty subscriptions and restore reported windows", async () => {
+  const app = await open("./visual/UsageLimitsFixture.tsx", { width: 390, height: 640, reducedMotion: true, platform: "web" });
+  await app.waitFor("id:usage-limits-sample");
+  await app.waitFor("text:Fable");
+  expect(app.texts()).not.toContain("OpenCode");
+  expect(app.texts()).toContain("98%");
+  await app.press("id:change-allowance");
+  await app.waitFor("text:5h");
+  expect(app.texts()).toContain("0%");
+  expect(app.texts()).toContain("65%");
+  expect(app.texts()).not.toContain("Fable");
+  await app.press("id:change-allowance");
+  await app.waitFor("text:85%");
+  expect(app.texts()).not.toContain("5h");
+  await app.press("id:change-allowance");
+  await app.waitFor("text:—");
+  expect(app.texts()).not.toContain("0%");
+  await app.press("id:change-allowance");
+  await app.waitFor("id:usage-limits-sample", { state: "gone" });
+  await app.waitFor("text:No active providers report plan limits.");
+  expect(app.shows("id:usage-summary-limits-sample")).toBe(false);
+  expect(app.texts()).not.toContain("Claude Code");
+  expect(app.texts()).not.toContain("Weekly");
+  await app.press("id:change-allowance");
+  await app.waitFor("id:usage-limits-sample");
+  await app.waitFor("text:Fable");
+  expect(missingKeys(app.texts())).toEqual([]);
 });

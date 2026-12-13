@@ -57,11 +57,28 @@ impl StatusCache {
         if !self.clear_pending(&id, generation) {
             return false;
         }
-        let limits_changed = probe
-            .status
-            .limits
-            .take()
-            .is_some_and(|fresh| merge_limits(limits, &id, fresh));
+        let account_changed = self.results.get(&id).is_some_and(|old| {
+            probe.status.authenticated == Some(true) && old.status.account != probe.status.account
+        });
+        let limits_changed = {
+            let mut map = limits.locked();
+            if !probe.status.installed || probe.status.authenticated == Some(false) {
+                map.remove(&id).is_some()
+            } else if let Some(fresh) = probe.status.limits.take() {
+                if account_changed
+                    || map
+                        .get(&id)
+                        .is_none_or(|old| old.updated_at <= fresh.updated_at)
+                {
+                    map.insert(id.clone(), fresh);
+                    true
+                } else {
+                    false
+                }
+            } else {
+                account_changed && map.remove(&id).is_some()
+            }
+        };
         let changed = self.results.get(&id).is_none_or(|old| {
             old.status != probe.status || old.shadow_home_invalid != probe.shadow_home_invalid
         });
@@ -134,6 +151,14 @@ impl Launcher {
     }
 
     pub fn refresh_only(&self, only: Option<Vec<String>>) -> BoxFuture<bool> {
+        self.run_checks(only, None)
+    }
+
+    pub(crate) fn refresh_limits(&self, fresh: bool) -> BoxFuture<bool> {
+        self.run_checks(None, Some(fresh))
+    }
+
+    fn run_checks(&self, only: Option<Vec<String>>, limits_only: Option<bool>) -> BoxFuture<bool> {
         let mut cache = self.statuses.locked();
         let settings = self.settings.get();
         cache.generation += 1;
@@ -145,6 +170,17 @@ impl Launcher {
             .filter(|spec| only.as_ref().is_none_or(|ids| ids.contains(&spec.id)))
             .filter(|spec| settings.agent_or_default(&spec.id).enabled)
             .filter_map(|spec| {
+                let previous = cache.results.get(&spec.id);
+                if let Some(fresh) = limits_only
+                    && (!matches!(
+                        spec.kind,
+                        AgentKind::Claude | AgentKind::Codex | AgentKind::Agy | AgentKind::Opencode
+                    ) || cache.pending.contains_key(&spec.id)
+                        || (!fresh && previous.is_some_and(|p| now_ms() - p.checked_at < 60_000)))
+                {
+                    return None;
+                }
+                let inspection = previous.and_then(|p| p.inspection.clone());
                 let provider = self.provider(&spec)?;
                 let command = self.command(&spec, &settings);
                 let shadow_home = settings
@@ -163,7 +199,9 @@ impl Launcher {
                             let _work = maintenance.work(&agent_id, Some(&command)).await;
                             let location = ProbeLocation::read(kind, &command);
                             let status = provider.probe(command.clone()).await;
-                            let inspection = if status.installed {
+                            let inspection = if limits_only.is_some() {
+                                inspection
+                            } else if status.installed {
                                 Some(
                                     maintenance
                                         .inspect(
@@ -219,5 +257,47 @@ impl Launcher {
             }
             changed
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use s1_protocol::model::{LimitWindow, LimitWindowKind};
+
+    use super::*;
+
+    #[test]
+    fn full_probes_replace_windows_but_a_failed_read_cannot_leak_between_accounts() {
+        let limits = Limits::default();
+        let mut cache = StatusCache::default();
+        let weekly = LimitWindow::new(LimitWindowKind::Weekly, 20.0, None);
+        let session = LimitWindow::new(LimitWindowKind::FiveHour, 30.0, None);
+        let mut settle = |email: &str, authenticated, windows| {
+            cache.pending.insert("test".into(), 1);
+            let mut status = ProviderStatus::installed(None);
+            status.authenticated = Some(authenticated);
+            status.account.email = Some(email.into());
+            status.limits = windows;
+            let probe = Probe {
+                status,
+                checked_at: 10,
+                shadow_home_invalid: false,
+                location: ProbeLocation::default(),
+                inspection: None,
+            };
+            cache.settle("test".into(), 1, probe, &limits);
+        };
+        let both = UsageLimits::from_windows(None, vec![session, weekly.clone()], 1);
+        let one = UsageLimits::from_windows(None, vec![weekly.clone()], 2);
+        settle("first", true, Some(both.clone()));
+        settle("first", true, Some(one.clone()));
+        settle("first", true, Some(both));
+        settle("first", true, None);
+        assert_eq!(limits.locked()["test"].windows, [weekly]);
+        settle("second", true, None);
+        assert!(limits.locked().is_empty());
+        settle("second", true, Some(one));
+        settle("second", false, None);
+        assert!(limits.locked().is_empty());
     }
 }

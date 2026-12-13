@@ -40,6 +40,15 @@ const PLATFORM_RUST: &[&str] = &["crates", "app/ext/s1-native/src"];
 
 const HOMES: &[Home] = &[
     Home {
+        name: "timestamp-parser",
+        pattern: r"\bfn parse_timestamp\(",
+        scan: PLATFORM_RUST,
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-protocol/src/model.rs"],
+        fix: "use s1_protocol::model::parse_timestamp for RFC 3339 timestamps",
+    },
+    Home {
         name: "composer-model-picker",
         pattern: r"\b(?:const (?:createPickerPanel|MainPickerPanel)|function ModelPicker)\b",
         scan: APP,

@@ -124,6 +124,17 @@ struct ProbeInitialize {
     system_prompt: [&'static str; 1],
 }
 
+pub fn probe_settings_frame(request_id: &str) -> String {
+    control_request(request_id, serde_json::json!({"subtype":"get_settings"}))
+}
+
+pub fn probe_usage_frame(request_id: &str) -> String {
+    control_request(
+        request_id,
+        serde_json::json!({"subtype":"get_usage","skip_behaviors":true}),
+    )
+}
+
 pub fn probe_initialize_frame(request_id: &str) -> String {
     control_request(
         request_id,

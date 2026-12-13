@@ -1,5 +1,6 @@
 mod background;
 pub mod http;
+mod limits;
 pub mod normalize;
 mod permissions;
 mod policy;
@@ -100,7 +101,7 @@ impl Provider for OpencodeProvider {
                 };
             }
             match provider.ensure_server(&command, Some(&version)).await {
-                Ok((server, _lease)) => probe::server_status(&server).await,
+                Ok((server, _lease)) => probe::server_status(&server, &command.env).await,
                 Err(_) => ProviderStatus::installed(Some(version)),
             }
         })

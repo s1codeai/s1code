@@ -11,6 +11,7 @@ getrandom.workspace = true
 http.workspace = true
 http-body-util.workspace = true
 hyper = { workspace = true, features = ["client", "http1"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 s1-protocol.workspace = true
 s1-provider.workspace = true
 serde_json.workspace = true

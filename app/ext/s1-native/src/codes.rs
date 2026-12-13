@@ -526,7 +526,15 @@ mirror!(
     }
 );
 
-mirror!(LimitWindowKind = model::LimitWindowKind { FiveHour, Weekly });
+mirror!(
+    LimitWindowKind = model::LimitWindowKind {
+        Session,
+        FiveHour,
+        Weekly,
+        Monthly,
+        Budget
+    }
+);
 
 mirror!(
     ProviderState = model::ProviderState {
