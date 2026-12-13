@@ -380,12 +380,15 @@ class Repository:
 
     def search_catalog(self, variables, rows):
         terms = shlex.split(variables["q"])
-        scope = next((term[5:] for term in terms if term.startswith("repo:")), REPO)
-        mode = self.values.get("catalog_failures", {}).get(scope)
-        if mode:
-            raise FixtureError(mode, "Fixture repository cannot be read")
-        if scope.lower() != REPO:
-            rows = self.values.get("catalog_rows", {}).get(scope, [])
+        scopes = [term[5:] for term in terms if term.startswith("repo:")] or [REPO]
+        catalog = []
+        for scope in scopes:
+            mode = self.values.get("catalog_failures", {}).get(scope)
+            if mode:
+                raise FixtureError(mode, "Fixture repository cannot be read")
+            values = rows if scope.lower() == REPO else self.values.get("catalog_rows", {}).get(scope, [])
+            catalog.extend({**value, "repository": {"nameWithOwner": scope}} for value in values)
+        rows = catalog
         state = next((term[3:].upper() for term in terms[2:] if term in {"is:open", "is:closed", "is:merged"}), None)
         draft = next((term[6:] == "true" for term in terms if term.startswith("draft:")), None)
         qualifiers = dict(term.split(":", 1) for term in terms[2:] if ":" in term)
@@ -403,6 +406,10 @@ class Repository:
                 return False
             if "author" in qualifiers and (value.get("author") or {}).get("login") != qualifiers["author"].replace("@me", LOGIN):
                 return False
+            if "review-requested" in qualifiers and not value.get("teamRequested"):
+                reviewers = value.get("reviewRequests", connection())["nodes"]
+                if not any((r.get("requestedReviewer") or {}).get("login") == LOGIN for r in reviewers):
+                    return False
             if "label" in qualifiers and qualifiers["label"] not in [label["name"] for label in value.get("labels", connection())["nodes"]]:
                 return False
             if "assignee" in qualifiers and qualifiers["assignee"].replace("@me", LOGIN) not in [actor["login"] for actor in value.get("assignees", connection())["nodes"]]:

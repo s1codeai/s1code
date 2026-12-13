@@ -4,7 +4,7 @@ use std::num::NonZeroU32;
 use futures::future::join_all;
 use nsh_core::prelude::*;
 use s1_client_core::forge_list::{
-    EnvironmentListings, ForgeListStep, linked_threads, merge_environments,
+    EnvironmentListings, ForgeListStep, linked_threads, merge_environments, pull_request_group,
 };
 use s1_protocol::ProjectId;
 use s1_protocol::forge_list::{
@@ -119,7 +119,7 @@ pub struct ForgeTargetView {
 }
 
 impl ForgeTargetView {
-    fn target(self) -> Option<ForgeListTarget> {
+    pub(crate) fn target(self) -> Option<ForgeListTarget> {
         Some(ForgeListTarget {
             project_id: ProjectId::from_raw(self.project_id),
             host: self.host,
@@ -140,12 +140,27 @@ pub struct ForgeEntryView {
     pub issue_state: Option<IssueStateView>,
     pub pull_request_state: Option<PullRequestState>,
     pub draft: bool,
+    pub viewer: Option<String>,
+    pub viewer_review_requested: bool,
+    pub group: Option<crate::codes::PullRequestGroup>,
+    pub head_sha: Option<String>,
+    pub head_branch: Option<String>,
+    pub base_branch: Option<String>,
+    pub review_decision: Option<crate::codes::PullRequestReviewDecision>,
+    pub mergeability: Option<crate::codes::PullRequestMergeability>,
     pub checks: Option<PullRequestChecksState>,
     pub additions: Option<u32>,
     pub deletions: Option<u32>,
 }
 
-fn row(env_id: String, entry: ForgeListEntry) -> ForgeEntryView {
+fn row(
+    env_id: String,
+    entry: ForgeListEntry,
+    viewers: Option<&std::collections::BTreeMap<String, String>>,
+    filters: &ForgeListFilters,
+) -> ForgeEntryView {
+    let group = pull_request_group(&entry, viewers, filters).bridge();
+    let viewer = viewers.and_then(|v| v.get(&entry.repository.host)).cloned();
     let ForgeListRepository {
         project_id,
         host,
@@ -170,6 +185,14 @@ fn row(env_id: String, entry: ForgeListEntry) -> ForgeEntryView {
             issue_state: None,
             pull_request_state: Some(pr.snapshot.state.into()),
             draft: pr.snapshot.is_draft,
+            viewer,
+            group,
+            viewer_review_requested: pr.requested_viewer,
+            head_sha: pr.head_sha,
+            head_branch: Some(pr.snapshot.head_branch),
+            base_branch: Some(pr.snapshot.base_branch),
+            review_decision: pr.snapshot.review_decision.bridge(),
+            mergeability: pr.snapshot.mergeability.bridge(),
             checks: pr.snapshot.checks_state.bridge(),
             additions: pr.snapshot.additions,
             deletions: pr.snapshot.deletions,
@@ -184,6 +207,14 @@ fn row(env_id: String, entry: ForgeListEntry) -> ForgeEntryView {
             issue_state: Some(issue.summary.state.into()),
             pull_request_state: None,
             draft: false,
+            viewer,
+            group,
+            viewer_review_requested: false,
+            head_sha: None,
+            head_branch: None,
+            base_branch: None,
+            review_decision: None,
+            mergeability: None,
             checks: None,
             additions: None,
             deletions: None,
@@ -212,6 +243,10 @@ fn list_slot(kind: ForgeListKind) -> usize {
         ForgeListKind::PullRequests => 0,
         ForgeListKind::Issues => 1,
     }
+}
+
+pub fn invalidate(kind: ForgeListKind) {
+    LISTS.with_borrow_mut(|lists| lists[list_slot(kind)].invalidate());
 }
 
 pub async fn list(options: ForgeListOptions, more: bool) -> ForgeListView {
@@ -261,7 +296,10 @@ pub async fn list(options: ForgeListOptions, more: bool) -> ForgeListView {
         rows: merged
             .entries
             .into_iter()
-            .map(|(env_id, entry)| row(env_id, entry))
+            .map(|(env_id, entry)| {
+                let viewers = merged.viewers.get(&env_id);
+                row(env_id, entry, viewers, &order)
+            })
             .collect(),
         failures: merged
             .failures

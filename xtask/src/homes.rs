@@ -92,6 +92,15 @@ const HOMES: &[Home] = &[
         fix: "register reported effort levels with ModelInfo::add_effort",
     },
     Home {
+        name: "pull-request-grouping",
+        pattern: r"\bfn (?:pull_request_group|blocked_on_author)\b",
+        scan: &["crates", "app/ext/s1-native/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-client-core/src/forge_list.rs"],
+        fix: "group and sort review rows in client-core forge_list",
+    },
+    Home {
         name: "pull-request-readiness",
         pattern: r"\bfn (?:panel_reasons|snapshot_focus)\b",
         scan: &["crates", "app/ext/s1-native/src"],

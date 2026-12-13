@@ -1403,6 +1403,10 @@ impl Client {
         forge_list::list(options, more).await
     }
 
+    pub fn invalidate_forge(kind: ForgeListKind) {
+        forge_list::invalidate(kind);
+    }
+
     pub fn forge_threads(kind: ForgeListKind, target: ForgeTargetView) -> Vec<ForgeThreadView> {
         forge_list::threads(kind, target)
     }

@@ -1,17 +1,18 @@
 use std::num::NonZeroU32;
 
-use s1_protocol::forge_list::{ForgeListItem, ListedPullRequest};
+use s1_protocol::forge_list::*;
 use serde::Deserialize;
 use serde_json::json;
+use std::collections::BTreeMap;
 
 use super::{
     Error, Forge, GraphQlRequest, Node, Priority, PullRequestChecksState, Repository, timestamp,
 };
 use crate::forge::issues::Connection;
-use crate::forge::listing::ListRows;
+use crate::forge::listing::search_query;
 
 const ROW_FIELDS: &str = "
-  number title url state isDraft baseRefName headRefName createdAt updatedAt closedAt mergedAt
+  number title url headRefOid state isDraft baseRefName headRefName createdAt updatedAt closedAt mergedAt
   author { login }
   additions deletions mergeable reviewDecision
   labels(first: 20) { nodes { name } }
@@ -33,7 +34,7 @@ struct NumberRepository {
 #[derive(Deserialize)]
 struct Search {
     search: Connection<SearchNode>,
-    viewer: Option<Viewer>,
+    viewer: Viewer,
 }
 
 #[derive(Deserialize)]
@@ -44,7 +45,11 @@ struct Viewer {
 #[derive(Deserialize)]
 #[serde(tag = "__typename")]
 enum SearchNode {
-    PullRequest(Box<SearchPull>),
+    PullRequest {
+        repository: SearchRepository,
+        #[serde(flatten)]
+        pull: Box<SearchPull>,
+    },
 }
 
 #[derive(Deserialize)]
@@ -56,6 +61,12 @@ struct SearchPull {
     labels: Connection<Label>,
     review_requests: Connection<ReviewRequest>,
     list_commits: Connection<SearchCommit>,
+}
+
+#[derive(Deserialize)]
+struct SearchRepository {
+    #[serde(rename = "nameWithOwner")]
+    name: String,
 }
 
 #[derive(Deserialize)]
@@ -115,9 +126,11 @@ impl SearchPull {
         self,
         repo: &Repository,
         viewer: Option<&Viewer>,
+        reviewing: bool,
         observed_at: String,
     ) -> ForgeListItem {
         let identity = repo.identity(self.node.number);
+        let head_sha = self.node.head_ref_oid.clone();
         let mut snapshot = self.node.detail(repo, observed_at, Vec::new()).snapshot;
         snapshot.checks_state = self.list_commits.nodes().last().and_then(|commit| {
             commit
@@ -126,16 +139,22 @@ impl SearchPull {
                 .map(|rollup| rollup.state.into())
         });
         let requested_viewer = viewer.is_some_and(|viewer| {
-            self.review_requests.nodes().any(|review| {
-                review
-                    .requested_reviewer
-                    .and_then(|reviewer| reviewer.login)
-                    .is_some_and(|login| login.eq_ignore_ascii_case(&viewer.login))
-            })
+            !snapshot
+                .author
+                .as_ref()
+                .is_some_and(|actor| actor.login.eq_ignore_ascii_case(&viewer.login))
+                && (reviewing
+                    || self.review_requests.nodes().any(|review| {
+                        review
+                            .requested_reviewer
+                            .and_then(|reviewer| reviewer.login)
+                            .is_some_and(|login| login.eq_ignore_ascii_case(&viewer.login))
+                    }))
         });
         ForgeListItem::PullRequest(Box::new(ListedPullRequest {
             identity,
             snapshot,
+            head_sha,
             requested_viewer,
             created_at: self.created_at,
             labels: self.labels.nodes().map(|label| label.name).collect(),
@@ -171,22 +190,108 @@ impl Forge {
         Ok(answer
             .repository
             .and_then(|repository| repository.pull_request)
-            .map(|row| row.listed(repo, answer.viewer.as_ref(), timestamp(self.clock.now_ms()))))
+            .map(|row| {
+                row.listed(
+                    repo,
+                    answer.viewer.as_ref(),
+                    false,
+                    timestamp(self.clock.now_ms()),
+                )
+            }))
     }
 
-    pub(crate) async fn list_pull_requests(
+    pub(crate) async fn search_pulls(
         &self,
-        repo: &Repository,
-        query: &str,
-        rows: u32,
-        cursor: Option<&str>,
-    ) -> Result<ListRows, Error> {
+        selected: BTreeMap<String, (ForgeListRepository, Repository)>,
+        filters: &ForgeListFilters,
+        cursors: Option<&ForgeListCursors>,
+        page: &mut ForgeListPage,
+    ) {
+        let mut hosts = BTreeMap::<String, Repositories>::new();
+        for (view, repo) in selected.into_values() {
+            hosts
+                .entry(view.host.clone())
+                .or_default()
+                .insert(view.name.to_ascii_lowercase(), (view, repo));
+        }
+        for (host, repos) in hosts {
+            let mut roles = vec![filters.involvement];
+            if filters.grouped() {
+                roles.extend([
+                    ForgeListInvolvement::Authored,
+                    ForgeListInvolvement::Reviewing,
+                ]);
+            }
+            let mut items = BTreeMap::new();
+            for involvement in roles {
+                let key = format!("{host} {involvement}");
+                let cursor = cursors.and_then(|c| c.get(&key));
+                if cursors.is_some() && cursor.is_none() {
+                    continue;
+                }
+                let scoped = ForgeListFilters {
+                    involvement,
+                    ..filters.clone()
+                };
+                match self
+                    .search_slice(&repos, &scoped, cursor.map(String::as_str))
+                    .await
+                {
+                    Ok((viewer, entries, next)) => {
+                        page.viewers.insert(host.clone(), viewer);
+                        for entry in entries {
+                            if let ForgeListItem::PullRequest(pr) = &entry.item {
+                                items.insert(pr.identity.url.clone(), entry);
+                            }
+                        }
+                        if let Some(next) = next {
+                            page.next_cursors.insert(key, next);
+                        }
+                    }
+                    Err(error) => {
+                        if let Some(cursor) = cursor {
+                            page.next_cursors.insert(key, cursor.clone());
+                        }
+                        page.failures.extend(repos.values().map(|(repository, _)| {
+                            ForgeListFailure {
+                                repository: repository.clone(),
+                                reason: error.reason(),
+                            }
+                        }));
+                        break;
+                    }
+                }
+            }
+            page.entries.extend(items.into_values());
+        }
+    }
+
+    async fn search_slice(
+        &self,
+        repos: &Repositories,
+        filters: &ForgeListFilters,
+        continuation: Option<&str>,
+    ) -> Result<(String, Vec<ForgeListEntry>, Option<String>), Error> {
+        let (_, repo) = repos.values().next().ok_or(Error::Invalid)?;
+        let (offset, cursor) = match continuation {
+            None => (0, None),
+            Some(raw) => {
+                let (offset, cursor) = raw.split_once(':').ok_or(Error::Invalid)?;
+                let offset = offset.parse::<usize>().map_err(|_| Error::Invalid)?;
+                if offset >= PULL_REQUEST_LIMIT || cursor.is_empty() || cursor.len() > 4096 {
+                    return Err(Error::Invalid);
+                }
+                (offset, Some(cursor))
+            }
+        };
+        let rows = (PULL_REQUEST_LIMIT - offset).min(99);
+        let query = search_query(repos.values().map(|(_, repo)| repo), filters);
         let document = format!(
             "query PullRequestSearch($q: String!, $rows: Int!, $cursor: String) {{
               viewer {{ login }}
               search(type: ISSUE, query: $q, first: $rows, after: $cursor) {{
                 pageInfo {{ hasNextPage endCursor }}
-                nodes {{ __typename ... on PullRequest {{ {ROW_FIELDS} }} }}
+                nodes {{ __typename ... on PullRequest {{ repository {{ nameWithOwner }} {ROW_FIELDS} }} }}
               }}
             }}"
         );
@@ -197,19 +302,35 @@ impl Forge {
                 &GraphQlRequest {
                     query: &document,
                     operation_name: "PullRequestSearch",
-                    variables: json!({"q": query, "rows": rows, "cursor": cursor}),
+                    variables: json!({"q":query,"rows":rows,"cursor":cursor}),
                 },
             )
             .await?;
         let next = answer.search.next()?;
         let observed_at = timestamp(self.clock.now_ms());
-        let items = answer
-            .search
-            .nodes()
-            .map(|SearchNode::PullRequest(pull)| {
-                pull.listed(repo, answer.viewer.as_ref(), observed_at.clone())
-            })
-            .collect();
-        Ok((items, next))
+        let reviewing = filters.involvement == ForgeListInvolvement::Reviewing;
+        let mut entries = Vec::new();
+        let mut count = 0;
+        for SearchNode::PullRequest { repository, pull } in answer.search.nodes().take(rows) {
+            count += 1;
+            let (view, repo) = repos
+                .get(&repository.name.to_ascii_lowercase())
+                .ok_or(Error::Invalid)?;
+            let item = pull.listed(repo, Some(&answer.viewer), reviewing, observed_at.clone());
+            if reviewing && matches!(&item,ForgeListItem::PullRequest(pr) if !pr.requested_viewer) {
+                continue;
+            }
+            entries.push(ForgeListEntry {
+                repository: view.clone(),
+                item,
+            });
+        }
+        let delivered = offset + count;
+        let next = next
+            .filter(|c| count > 0 && delivered < PULL_REQUEST_LIMIT && Some(c.as_str()) != cursor)
+            .map(|c| format!("{delivered}:{c}"));
+        Ok((answer.viewer.login, entries, next))
     }
 }
+
+type Repositories = BTreeMap<String, (ForgeListRepository, Repository)>;

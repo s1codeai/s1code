@@ -49,6 +49,15 @@ macro_rules! mirror {
     };
 }
 
+use s1_client_core::forge_list as listing;
+mirror!(
+    PullRequestGroup = listing::PullRequestGroup {
+        Authored,
+        ReviewRequested,
+        Others
+    }
+);
+
 mirror!(
     ForgeListKind = forge_list::ForgeListKind {
         PullRequests,

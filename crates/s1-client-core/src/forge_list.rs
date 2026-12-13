@@ -2,9 +2,9 @@ use std::cmp::{Ordering, Reverse};
 use std::collections::{BTreeMap, HashSet};
 
 use s1_protocol::forge_list::{
-    ForgeListEntry, ForgeListFailure, ForgeListFilters, ForgeListInput, ForgeListItem,
-    ForgeListKind, ForgeListPage, ForgeListRepository, ForgeListSort, ForgeListTarget,
-    ListedPullRequest,
+    ForgeListEntry, ForgeListFailure, ForgeListFilters, ForgeListInput, ForgeListInvolvement,
+    ForgeListItem, ForgeListKind, ForgeListPage, ForgeListRepository, ForgeListSort,
+    ForgeListTarget, ListedPullRequest, PULL_REQUEST_LIMIT,
 };
 use s1_protocol::issue::ThreadIssueKey;
 use s1_protocol::model::ThreadSummary;
@@ -66,6 +66,13 @@ pub struct EnvironmentListings {
 }
 
 impl EnvironmentListings {
+    pub fn invalidate(&mut self) {
+        for listing in self.listings.values_mut() {
+            listing.revision = listing.revision.wrapping_add(1);
+            listing.page = None;
+        }
+    }
+
     pub fn begin(
         &mut self,
         environments: Vec<(String, ForgeListFilters)>,
@@ -112,6 +119,7 @@ impl ForgeListing {
 
 #[derive(Debug, Default, PartialEq)]
 pub struct MergedForgeList {
+    pub viewers: BTreeMap<String, BTreeMap<String, String>>,
     pub project_count: u32,
     pub repositories: Vec<(String, ForgeListRepository)>,
     pub entries: Vec<(String, ForgeListEntry)>,
@@ -126,6 +134,7 @@ pub fn merge_environments(
     let mut merged = MergedForgeList::default();
     let mut seen = HashSet::new();
     for (env_id, page) in pages {
+        merged.viewers.insert(env_id.clone(), page.viewers);
         merged.project_count = merged.project_count.saturating_add(page.project_count);
         merged.has_more |= !page.next_cursors.is_empty();
         merged.repositories.extend(
@@ -145,9 +154,18 @@ pub fn merge_environments(
                 .map(|entry| (env_id.clone(), entry)),
         );
     }
-    merged
-        .entries
-        .sort_by(|(_, a), (_, b)| order(a, b, filters));
+    merged.entries.sort_by(|(env_a, a), (env_b, b)| {
+        let group = |env: &str, entry: &ForgeListEntry| {
+            pull_request_group(entry, merged.viewers.get(env), filters)
+        };
+        let left = group(env_a, a);
+        left.cmp(&group(env_b, b))
+            .then_with(|| order(a, b, filters, left))
+    });
+    if filters.kind == ForgeListKind::PullRequests && merged.entries.len() >= PULL_REQUEST_LIMIT {
+        merged.entries.truncate(PULL_REQUEST_LIMIT);
+        merged.has_more = false;
+    }
     merged
 }
 
@@ -158,8 +176,47 @@ fn entry_url(entry: &ForgeListEntry) -> &str {
     }
 }
 
-fn order(a: &ForgeListEntry, b: &ForgeListEntry, filters: &ForgeListFilters) -> Ordering {
-    compare(a, b, filters)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PullRequestGroup {
+    Authored,
+    ReviewRequested,
+    Others,
+}
+
+pub fn pull_request_group(
+    entry: &ForgeListEntry,
+    viewers: Option<&BTreeMap<String, String>>,
+    filters: &ForgeListFilters,
+) -> Option<PullRequestGroup> {
+    let ForgeListItem::PullRequest(pr) = &entry.item else {
+        return None;
+    };
+    if !filters.grouped() {
+        return None;
+    }
+    let login = viewers.and_then(|v| v.get(&entry.repository.host));
+    if pr
+        .snapshot
+        .author
+        .as_ref()
+        .zip(login)
+        .is_some_and(|(author, login)| author.login.eq_ignore_ascii_case(login))
+    {
+        Some(PullRequestGroup::Authored)
+    } else if pr.requested_viewer {
+        Some(PullRequestGroup::ReviewRequested)
+    } else {
+        Some(PullRequestGroup::Others)
+    }
+}
+
+fn order(
+    a: &ForgeListEntry,
+    b: &ForgeListEntry,
+    filters: &ForgeListFilters,
+    group: Option<PullRequestGroup>,
+) -> Ordering {
+    compare(a, b, filters, group)
         .then_with(|| b.repository.host.cmp(&a.repository.host))
         .then_with(|| a.repository.name.cmp(&b.repository.name))
 }
@@ -170,6 +227,22 @@ fn merge_pages(
     filters: &ForgeListFilters,
 ) -> ForgeListPage {
     if let Some(previous) = previous {
+        for (host, viewer) in previous.viewers {
+            page.viewers.entry(host).or_insert(viewer);
+        }
+        let requests: HashSet<_> = previous
+            .entries
+            .iter()
+            .filter_map(|e| match &e.item {
+                ForgeListItem::PullRequest(p) if p.requested_viewer => Some(&p.identity.url),
+                ForgeListItem::PullRequest(_) | ForgeListItem::Issue(_) => None,
+            })
+            .collect();
+        for entry in &mut page.entries {
+            if let ForgeListItem::PullRequest(pr) = &mut entry.item {
+                pr.requested_viewer |= requests.contains(&pr.identity.url);
+            }
+        }
         page.entries.extend(previous.entries);
         page.failures
             .extend(previous.failures.into_iter().filter(|failure| {
@@ -180,12 +253,22 @@ fn merge_pages(
                     repository.name.to_ascii_lowercase()
                 );
                 !previous.next_cursors.contains_key(&key)
+                    && !previous.next_cursors.keys().any(|k| {
+                        k.split_once(' ').is_some_and(|(host, _)| {
+                            filters.kind == ForgeListKind::PullRequests && host == repository.host
+                        })
+                    })
             }));
     }
     let mut seen = HashSet::new();
     page.entries
         .retain(|entry| seen.insert(entry_url(entry).to_ascii_lowercase()));
-    page.entries.sort_by(|a, b| order(a, b, filters));
+    page.entries.sort_by(|a, b| {
+        let group = |entry| pull_request_group(entry, Some(&page.viewers), filters);
+        group(a)
+            .cmp(&group(b))
+            .then_with(|| order(a, b, filters, group(a)))
+    });
     page
 }
 
@@ -232,7 +315,12 @@ fn blocked_on_author(pr: &ListedPullRequest) -> u8 {
     4
 }
 
-fn compare(a: &ForgeListEntry, b: &ForgeListEntry, filters: &ForgeListFilters) -> Ordering {
+fn compare(
+    a: &ForgeListEntry,
+    b: &ForgeListEntry,
+    filters: &ForgeListFilters,
+    group: Option<PullRequestGroup>,
+) -> Ordering {
     match (&a.item, &b.item) {
         (ForgeListItem::PullRequest(a), ForgeListItem::PullRequest(b)) => {
             let smallest = || (size(a).is_none(), size(a)).cmp(&(size(b).is_none(), size(b)));
@@ -241,12 +329,17 @@ fn compare(a: &ForgeListEntry, b: &ForgeListEntry, filters: &ForgeListFilters) -
                     .cmp(&merge_readiness(b))
                     .then_with(smallest),
                 ForgeListSort::Blocked if filters.query.trim().is_empty() => {
-                    if filters.involvement
-                        == s1_protocol::forge_list::ForgeListInvolvement::Authored
+                    if group == Some(PullRequestGroup::Authored)
+                        || filters.involvement == ForgeListInvolvement::Authored
                     {
                         blocked_on_author(a).cmp(&blocked_on_author(b))
+                    } else if group == Some(PullRequestGroup::ReviewRequested)
+                        || filters.involvement == ForgeListInvolvement::Reviewing
+                    {
+                        (a.snapshot.state != PullRequestState::Open)
+                            .cmp(&(b.snapshot.state != PullRequestState::Open))
                     } else {
-                        b.requested_viewer.cmp(&a.requested_viewer)
+                        Ordering::Equal
                     }
                 }
                 ForgeListSort::Updated | ForgeListSort::Ready | ForgeListSort::Blocked => {
@@ -459,5 +552,59 @@ mod tests {
         );
         let changed = listing.begin(filters("another search"), true);
         assert!(changed.input.cursors.is_none());
+    }
+
+    fn pull(number: u32, author: &str, requested: bool, conflict: bool) -> ForgeListEntry {
+        serde_json::from_value(serde_json::json!({
+            "repository": {"project_id":"p","project_name":"demo","host":"github.com","name":"a/b"},
+            "item":{"kind":"pull_request","value":{
+                "identity":{"host":"github.com","repository":"a/b","number":number,"url":format!("https://github.com/a/b/pull/{number}")},
+                "snapshot":{"title":"PR","state":"open","is_draft":false,"base_branch":"main","head_branch":"feature",
+                    "synced_at":"now","updated_at":format!("2026-05-{number:02}"),"author":{"login":author},
+                    "mergeability": if conflict {"conflicting"} else {"mergeable"}},
+                "created_at":"now","labels":[],"requested_viewer":requested
+            }}
+        })).unwrap()
+    }
+
+    #[test]
+    fn pins_each_accounts_own_rows_then_review_requests_and_sorts_within_groups() {
+        let mut filters = filters("");
+        filters.kind = ForgeListKind::PullRequests;
+        filters.sort = ForgeListSort::Blocked;
+        let viewed = |login: &str, entries| {
+            let mut p = serde_json::to_value(page(entries, false)).unwrap();
+            p["viewers"] = serde_json::json!({"github.com":login});
+            serde_json::from_value(p).unwrap()
+        };
+        let pages = vec![
+            (
+                "here".into(),
+                viewed(
+                    "me",
+                    vec![pull(4, "someone", false, false), pull(1, "ME", false, true)],
+                ),
+            ),
+            (
+                "there".into(),
+                viewed(
+                    "you",
+                    vec![pull(2, "you", false, false), pull(3, "me", true, false)],
+                ),
+            ),
+        ];
+        let numbers = |f: &ForgeListFilters| {
+            merge_environments(pages.clone(), f)
+                .entries
+                .into_iter()
+                .map(|(_, e)| match e.item {
+                    ForgeListItem::PullRequest(pr) => pr.identity.key.number.get(),
+                    ForgeListItem::Issue(_) => unreachable!(),
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(numbers(&filters), [1, 2, 3, 4]);
+        filters.query = "some".into();
+        assert_eq!(numbers(&filters), [4, 3, 2, 1]);
     }
 }
