@@ -13,12 +13,25 @@ const dots: Record<Exclude<GlyphKind, "spin">, string> = {
   success: "size-1.5 rounded-full bg-success",
 };
 
+const halos: Record<Exclude<GlyphKind, "spin">, string> = {
+  idle: "bg-dot/25",
+  warning: "bg-warning/25",
+  ring: "bg-fg-4/25",
+  focus: "bg-focus/25",
+  destructive: "bg-destructive/25",
+  success: "bg-success/25",
+};
+
 export function Glyph(props: { kind: GlyphKind; pulse?: boolean; label?: string; testID?: string }) {
   return (
     <If when={props.kind !== "spin" ? props.kind : undefined} else={<Spinner label={props.label} testID={props.testID} />}>
       {(kind) => (
         <View testID={props.testID} accessibilityLabel={props.label} class="size-3.5 shrink-0 items-center justify-center">
-          <View class={dots[kind()]} style={props.pulse === true && !reduceMotion() ? breath : undefined} />
+          <If when={props.pulse === true} else={<View class={dots[kind()]} />}>
+            <View class={`size-3 items-center justify-center rounded-full ${halos[kind()]}`} style={reduceMotion() ? undefined : breath}>
+              <View class={dots[kind()]} />
+            </View>
+          </If>
         </View>
       )}
     </If>
