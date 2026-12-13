@@ -25,7 +25,9 @@ export type UsageTotals = {
 export type AgentTotals = UsageTotals & { agentId: string; models: (UsageTotals & { modelId: string | null })[] };
 
 export type DayTotal = { day: number; tokens: number; cost: number | null; partial: boolean };
-export type HeatDay = DayTotal & { week: number; weekday: number };
+export type PeriodTotal = { tokens: number; requests: number; cost: number | null; partial: boolean };
+export type HeatDay = DayTotal & { week: number; weekday: number; requests: number };
+export type HeatMetric = UsageMetric | "requests";
 export type UsageMetric = "tokens" | "cost";
 
 const MIN_STREAM_MS = 1000;
@@ -90,6 +92,10 @@ export function wholeNumber(value: number, tag?: string): string {
   return new Intl.NumberFormat(resolved, { maximumFractionDigits: 0 }).format(value);
 }
 
+export function requestCount(count: number): string {
+  return count === 1 ? t("usage.summary.single") : t("usage.summary.count", { n: wholeNumber(count) });
+}
+
 export function formatCost(cost: number | null, partial: boolean, tag?: string): string {
   if (cost === null) return "—";
   const resolved = typeof tag === "string" ? tag : locale();
@@ -148,7 +154,11 @@ export function windowLabel(row: LimitRow, compact = false): string {
   if (compact && row.kind === "fiveHour") return t("usage.window.shortFiveHour");
   if (compact && row.kind === "weekly") return t("usage.window.weekly");
   if (row.kind === "monthly" && row.scope === "credits") return t("usage.window.credit");
-  return [row.scope, windowLabels[row.kind]()].filter(Boolean).join(" · ");
+  const label = row.scope && row.kind === "fiveHour" ? t("usage.window.shortFiveHour") : windowLabels[row.kind]();
+  let scope = row.scope;
+  if (scope === "Gemini Models") scope = t("usage.scope.gemini");
+  if (scope === "Claude and GPT models") scope = t("usage.scope.claudeGpt");
+  return [scope, label].filter(Boolean).join(" · ");
 }
 
 export function resetsIn(at: number, now: number): string {
@@ -317,10 +327,25 @@ export function historyDays(history: UsageDayView[], now: number): HeatDay[] {
       week: Math.floor(index / 7),
       weekday: index % 7,
       tokens: row?.tokens ?? 0,
+      requests: row?.turns ?? 0,
       cost: row?.costUsd ?? null,
       partial: row != null && row.pricedTurns < row.turns,
     };
   });
+}
+
+export function periodTotal(days: HeatDay[], count: number): PeriodTotal {
+  let tokens = 0;
+  let requests = 0;
+  let cost: number | null = null;
+  let partial = false;
+  for (const day of days.slice(-count)) {
+    tokens += day.tokens;
+    requests += day.requests;
+    if (day.cost !== null) cost = (cost ?? 0) + day.cost;
+    partial ||= day.partial;
+  }
+  return { tokens, requests, cost: partial ? cost : cost ?? 0, partial };
 }
 
 export function heatQuartiles(values: number[]): number[] {
@@ -342,34 +367,27 @@ export function usageHue(id: string, kind?: string): UsageHue {
 }
 
 export function usageRows(totals: { total: UsageTotals; agents: AgentTotals[] }, catalog: AgentView[], amount: (usage: UsageTotals) => number): UsageRow[] {
-  return totals.agents.filter((row) => row.turns > 0).map((usage) => {
-    const info = catalog.find((agent) => agent.agentId === usage.agentId);
-    return { usage, info, hue: usageHue(usage.agentId, info?.kind), share: shareOf(amount(usage), amount(totals.total)) };
+  const rank = (left: UsageTotals, right: UsageTotals) => amount(right) - amount(left);
+  return totals.agents.filter((row) => row.turns > 0).sort(rank).map((agent) => {
+    const info = catalog.find((entry) => entry.agentId === agent.agentId);
+    const usage = { ...agent, models: agent.models.filter((model) => model.turns > 0).sort(rank) };
+    return { usage, info, hue: usageHue(agent.agentId, info?.kind), share: shareOf(amount(agent), amount(totals.total)) };
   });
 }
 
 export function chartSeries(buckets: UsageBucketView[], rows: UsageRow[], breakdown: UsageBreakdown, agentName: (id: string) => string): UsageSeries[] {
-  const groups = new Map<string, UsageSeries>();
-  for (const bucket of buckets) {
-    const row = rows.find(({ usage }) => usage.agentId === bucket.agentId);
-    if (!row) continue;
-    const models = row.usage.models.filter((model) => model.turns > 0);
-    const modelId = bucket.modelId ?? null;
-    const modelIndex = models.findIndex((model) => model.modelId === modelId);
-    if (breakdown === "model" && modelIndex < 0) continue;
-    const id = breakdown === "agent" ? bucket.agentId : JSON.stringify([bucket.agentId, modelId]);
-    const group = groups.get(id);
-    if (group) {
-      group.buckets.push(bucket);
-    } else {
-      groups.set(id, {
-        id,
-        label: breakdown === "agent" ? agentName(bucket.agentId) : modelId ?? t("usage.unknownModel"),
-        hue: usageHue(bucket.agentId, row.info?.kind),
-        tint: breakdown === "model" ? modelIndex : undefined,
-        buckets: [bucket],
-      });
-    }
-  }
-  return [...groups.values()];
+  const byAgent = groupBy(buckets, (bucket) => bucket.agentId);
+  return rows.flatMap<UsageSeries>(({ usage, hue }) => {
+    const agent = usage.agentId;
+    const records = byAgent.get(agent) ?? [];
+    if (breakdown === "agent") return [{ id: agent, label: agentName(agent), hue, buckets: records }];
+    const byModel = groupBy(records, (bucket) => bucket.modelId ?? null);
+    return usage.models.map(({ modelId }, tint) => ({
+      id: JSON.stringify([agent, modelId]),
+      label: modelId ?? t("usage.unknownModel"),
+      hue,
+      tint,
+      buckets: byModel.get(modelId) ?? [],
+    }));
+  });
 }

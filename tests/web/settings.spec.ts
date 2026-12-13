@@ -505,6 +505,25 @@ test("usage switches metrics, refreshes limits and keeps the selected period", a
   await page.goto("/");
   await id("nav-settings").click();
   await id("settings-nav-usage").click();
+  await expect(id("usage-tab-summary")).toHaveAttribute("aria-selected", "true");
+  await expect(id("usage-summary-limits")).toBeVisible();
+  await expect(id("usage-period")).toBeHidden();
+  const overview = id("usage-summary");
+  await expect(overview.getByTestId("usage-summary-today")).toBeVisible({ timeout: 25_000 });
+  await expect(overview.getByTestId("usage-calendar")).toBeVisible();
+  await expect(overview.getByTestId("usage-summary-limits")).toHaveCount(0);
+  const heatmap = await id("usage-calendar").boundingBox();
+  const limits = await id("usage-summary-limits").boundingBox();
+  if (!heatmap || !limits) throw new Error("Missing usage section bounds");
+  expect(heatmap.y + heatmap.height).toBeLessThanOrEqual(limits.y);
+  for (const metric of ["requests", "cost", "tokens"]) {
+    await id(`usage-heat-${metric}`).click();
+    await expect(id(`usage-heat-${metric}`)).toHaveAttribute("aria-selected", "true");
+    await expect(id("usage-calendar-grid")).toBeVisible();
+  }
+  await id("usage-view-limits").click();
+  await expect(id("usage-limits")).toBeVisible();
+  await id("usage-tab-tokens").click();
   await expect(id("usage-tab-tokens")).toHaveAttribute("aria-selected", "true");
   await id("usage-period-30").click();
   await expect(id("usage-period-30")).toHaveAttribute("aria-selected", "true");

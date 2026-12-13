@@ -70,11 +70,11 @@
       "usage-agent-codex": "#202126",
       "usage-agent-gemini": "#4d67bd",
       "usage-agent-other": "#347a75",
-      "usage-heat-0": "#dde2e7",
-      "usage-heat-1": "#9be9a8",
-      "usage-heat-2": "#40c463",
-      "usage-heat-3": "#30a14e",
-      "usage-heat-4": "#216e39"
+      "usage-heat-0": "#edeef3",
+      "usage-heat-1": "#d8dcf6",
+      "usage-heat-2": "#b2bbee",
+      "usage-heat-3": "#8493df",
+      "usage-heat-4": "#5268c4"
     },
     "dark": {
       "ink": "rgb(238 238 240)",
@@ -135,11 +135,11 @@
       "usage-agent-codex": "#f3f5f8",
       "usage-agent-gemini": "#90a8ff",
       "usage-agent-other": "#65c2b6",
-      "usage-heat-0": "#161b22",
-      "usage-heat-1": "#0e4429",
-      "usage-heat-2": "#006d32",
-      "usage-heat-3": "#26a641",
-      "usage-heat-4": "#39d353"
+      "usage-heat-0": "#2b2b30",
+      "usage-heat-1": "#444961",
+      "usage-heat-2": "#626b92",
+      "usage-heat-3": "#828ec0",
+      "usage-heat-4": "#a6b3ff"
     }
   }
 }

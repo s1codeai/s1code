@@ -3,8 +3,9 @@ import { t } from "nsh/i18n";
 import type { AgentView } from "../../store/types";
 import { UsageShare } from "../../ui/UsageCharts";
 import { Icon } from "../../ui/Icon";
-import { hoverWidth, isNarrow } from "../../ui/layout";
+import { hoverWidth, isWide } from "../../ui/layout";
 import { Pressable } from "../../ui/Pressable";
+import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { compactNumber, formatSpeed, limitRows, resetsIn, usageHue, windowLabel, type LimitRow, type Speed } from "./usage";
 
@@ -18,34 +19,47 @@ function limitKey(row: LimitRow) {
   return row.scope ? `${row.kind}-${row.scope}` : row.kind;
 }
 
-export function LimitMeters(props: { agent: AgentView; now: number; testID: string }) {
-  const hue = () => usageHue(props.agent.agentId, props.agent.kind);
+export function LimitMeters(props: { compact?: boolean; agent: AgentView; now: number; testID: string }) {
+  const label = (row: LimitRow) => row.kind === "monthly" && props.agent.kind === "claude"
+    ? t("usage.window.spend") : windowLabel(row);
+  const reset = (row: LimitRow) => row.resetsAt === null ? undefined : resetsIn(row.resetsAt, props.now);
+  const bar = (row: LimitRow) => (
+    <UsageShare hue={usageHue(props.agent.agentId, props.agent.kind)} share={1 - (row.used ?? 0) / 100} limit={!props.compact} />
+  );
+  const value = (row: LimitRow) => (
+    <If when={row.used !== null} else={<Txt size="small" tone="warning">{t("usage.limits.expired")}</Txt>}>
+      <Txt size={props.compact ? "small" : "heading"} weight="semibold" tone={limitTone(row.used ?? 0) ?? "1"} tabular lines={1}>
+        {props.compact ? t("usage.summary.percent", { value: 100 - (row.used ?? 0) }) : t("usage.remaining", { value: 100 - (row.used ?? 0) })}
+      </Txt>
+    </If>
+  );
   return (
-    <Each of={limitRows(props.agent.limits, props.now)} key={limitKey}>
-      {(row) => (
-        <View class="gap-1.5" testID={`${props.testID}-${limitKey(row())}`}>
-          <View class="flex-row items-baseline gap-2">
-            <Txt size="small" tone="2" grow lines={isNarrow() ? 2 : 1}>
-              {row().kind === "monthly" && props.agent.kind === "claude" ? t("usage.window.spend") : windowLabel(row())}
-            </Txt>
-            <If when={!isNarrow() && row().resetsAt !== null}>
-              <Txt size="small" tone="3" tabular>{resetsIn(row().resetsAt ?? 0, props.now)}</Txt>
+    <View class="gap-3" classList={{ "flex-row flex-wrap gap-x-5": props.compact }}>
+      <Each of={limitRows(props.agent.limits, props.now)} key={limitKey}>
+        {(row) => (
+          <View class="gap-1.5" classList={{ "min-w-[180px] flex-1 justify-end": props.compact }}
+            testID={`${props.testID}-${limitKey(row())}`}
+            tooltip={props.compact ? <Tip label={label(row())} detail={reset(row())} /> : undefined}>
+            <If when={props.compact} else={
+              <View class="min-h-9 flex-row items-center gap-3">
+                <View classList={{ "w-[212px] shrink-0": isWide(), "min-w-0 flex-1": !isWide() }}>
+                  <Txt weight="medium">{label(row())}</Txt>
+                  <If when={reset(row())}>{(text) => <Txt size="small" tone="3" tabular>{text()}</Txt>}</If>
+                </View>
+                <If when={isWide()}><View class="min-w-0 flex-1"><If when={row().used !== null}>{bar(row())}</If></View></If>
+                <View class="min-w-[88px] items-end">{value(row())}</View>
+              </View>
+            }>
+              <View class="flex-row items-baseline gap-2">
+                <Txt size="small" tone="2" grow>{label(row())}</Txt>
+                {value(row())}
+              </View>
             </If>
-            <If when={row().used !== null} else={<Txt size="small" tone="warning">{t("usage.limits.expired")}</Txt>}>
-              <Txt size="title" weight="semibold" tone={limitTone(row().used ?? 0) ?? "1"} tabular>
-                {t("usage.remaining", { value: 100 - (row().used ?? 0) })}
-              </Txt>
-            </If>
+            <If when={(props.compact || !isWide()) && row().used !== null}>{bar(row())}</If>
           </View>
-          <If when={row().used !== null}>
-            <UsageShare hue={hue()} share={1 - (row().used ?? 0) / 100} limit />
-          </If>
-          <If when={isNarrow() && row().resetsAt !== null}>
-            <Txt size="small" tone="3" tabular>{resetsIn(row().resetsAt ?? 0, props.now)}</Txt>
-          </If>
-        </View>
-      )}
-    </Each>
+        )}
+      </Each>
+    </View>
   );
 }
 

@@ -5,7 +5,7 @@ export function providerChecking(agent: AgentView): boolean {
   return agent.enabled && (agent.status === "checking" || agent.probePending);
 }
 
-export function providerPlan(agent: AgentView): string {
+export function providerPlan(agent: AgentView, compact = false): string {
   const health = agent.health;
   const type = health?.authType;
   if (type === "customEndpoint") return t("settings.provider.customEndpoint");
@@ -16,7 +16,10 @@ export function providerPlan(agent: AgentView): string {
   if (type === "claudeAi") return t("settings.provider.claudeAccount");
   const label = health?.authLabel;
   const suffix = " Subscription";
-  if (label?.endsWith(suffix)) return t("settings.provider.subscription", { plan: label.slice(0, -suffix.length) });
+  if (label?.endsWith(suffix)) {
+    const plan = label.slice(0, -suffix.length);
+    return compact ? plan : t("settings.provider.subscription", { plan });
+  }
   if (label) return label;
   if (agent.limits?.plan && agent.kind !== "fake") return t("usage.planName", { plan: agent.limits.plan });
   if (health?.authStatus === "authenticated" && agent.kind !== "fake") return t("settings.provider.unreported");

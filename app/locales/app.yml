@@ -2392,6 +2392,14 @@ usage.window.shortFiveHour:
   en: "5h"
   zh-CN: "5 小时"
 
+usage.scope.gemini:
+  en: "Gemini models"
+  zh-CN: "Gemini 模型"
+
+usage.scope.claudeGpt:
+  en: "Claude / GPT"
+  zh-CN: "Claude / GPT"
+
 usage.window.fiveHour:
   en: "5-hour window"
   zh-CN: "5 小时窗口"
@@ -5252,6 +5260,10 @@ usage.tokenCount:
   en: "%{count} tokens"
   zh-CN: "%{count} Token"
 
+usage.sessions:
+  en: "Sessions"
+  zh-CN: "会话数"
+
 usage.session.one:
   en: "1 session"
   zh-CN: "1 个会话"
@@ -5357,12 +5369,8 @@ usage.series:
   zh-CN: "图表序列"
 
 usage.calendar:
-  en: "Activity heatmap"
+  en: "Usage heatmap"
   zh-CN: "用量热力图"
-
-usage.calendarScope:
-  en: "Daily totals in local time"
-  zh-CN: "每日用量（本地时间）"
 
 usage.less:
   en: "Less"
@@ -5381,8 +5389,8 @@ usage.trendTotal:
   zh-CN: "合计"
 
 usage.calendarReading:
-  en: "%{tokens} · %{cost}"
-  zh-CN: "%{tokens} · %{cost}"
+  en: "%{tokens} · %{requests} · %{cost}"
+  zh-CN: "%{tokens} · %{requests} · %{cost}"
 
 settings.page.providers:
   en: "Providers"
@@ -9203,3 +9211,63 @@ usage.limits.cached:
 usage.limits.more:
   en: "+%{count} more"
   zh-CN: "另有 %{count} 项"
+
+usage.tab.summary:
+  en: "Summary"
+  zh-CN: "总览"
+
+usage.summary.today:
+  en: "Today"
+  zh-CN: "今天"
+
+usage.summary.week:
+  en: "Last 7 days"
+  zh-CN: "近 7 天"
+
+usage.summary.month:
+  en: "Last 30 days"
+  zh-CN: "近 30 天"
+
+usage.summary.basis:
+  en: "Local calendar days, including today. Costs are estimates at API rates."
+  zh-CN: "按本地自然日统计，含今天。费用按 API 单价估算。"
+
+usage.summary.partial:
+  en: "Local days include today. API estimates marked + exclude unpriced records."
+  zh-CN: "按本地自然日统计，含今天。估算费用中的 + 表示有记录未计价。"
+
+usage.summary.percent:
+  en: "%{value}%"
+  zh-CN: "%{value}%"
+
+usage.summary.limits:
+  en: "Remaining limits"
+  zh-CN: "剩余额度"
+
+usage.summary.allLimits:
+  en: "View limits"
+  zh-CN: "查看限额"
+
+usage.summary.requests:
+  en: "Requests"
+  zh-CN: "请求"
+
+usage.summary.count:
+  en: "%{n} requests"
+  zh-CN: "%{n} 次请求"
+
+usage.summary.single:
+  en: "1 request"
+  zh-CN: "1 次请求"
+
+usage.summary.requestBasis:
+  en: "Counts distinct usage records. Some agents report one per turn."
+  zh-CN: "每条去重用量记录计一次，部分智能体按轮次上报。"
+
+usage.summary.calendar:
+  en: "Daily usage · Last 53 weeks"
+  zh-CN: "最近 53 周的每日用量"
+
+usage.summary.history:
+  en: "53 weeks · %{usage}"
+  zh-CN: "53 周合计 · %{usage}"

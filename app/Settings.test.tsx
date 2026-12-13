@@ -195,6 +195,16 @@ test("Usage follows Providers and saves and removes a price override", async () 
   await app.type("id:search-command", "Open usage");
   await app.keyboard.press("enter");
   await app.waitFor("id:usage-page");
+  await app.press("id:usage-tab-summary");
+  await app.waitFor("id:usage-summary-today", { timeout: 10000 });
+  await app.waitFor("id:usage-summary-week");
+  await app.waitFor("id:usage-summary-month");
+  await app.waitFor("id:usage-summary-limits");
+  await app.press("id:usage-heat-requests");
+  await app.waitFor("id:usage-calendar-grid");
+  await app.press("id:usage-view-limits");
+  await app.waitFor("id:usage-limits");
+  expect(app.shows("id:usage-summary-today")).toBe(false);
 });
 
 test("keyboard activation closes the usage card", async () => {

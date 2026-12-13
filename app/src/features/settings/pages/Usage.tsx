@@ -13,8 +13,8 @@ import { UsageMachineFilter } from "../../usage/UsageMachineFilter";
 import { selectedMachines, type UsageSelection } from "../../usage/machines";
 import { historyStarts, trendSince, trendStarts } from "../../usage/usage";
 
-const lastTab = persisted<UsageTab>("usage.tab", "tokens", {
-  parse: (raw) => raw === "cost" || raw === "tokens" || raw === "limits" ? raw : undefined,
+const lastTab = persisted<UsageTab>("usage.tab", "summary", {
+  parse: (raw) => raw === "summary" || raw === "cost" || raw === "tokens" || raw === "limits" ? raw : undefined,
   format: String,
 });
 
@@ -24,7 +24,8 @@ type ShownUsage = { key: string; now: number; days: number; summary: UsageSummar
 
 export function UsagePage() {
   const tab = signal(lastTab());
-  const limits = computed(() => tab() === "limits");
+  const limitsOnly = computed(() => tab() === "limits");
+  const showLimits = computed(() => limitsOnly() || tab() === "summary");
   const refreshAt = signal(0);
   const checking = signal(false);
   const period = signal<Period>("7");
@@ -35,6 +36,7 @@ export function UsagePage() {
   const selection = signal<UsageSelection>(null);
   watch(() => ({ request: usageSettingsRequest(), row: targetRow() }), ({ request, row }) => {
     if (request) tab.set(request.section);
+    else if (row === usageGroups.summary.id || row === usageGroups.calendar.id) tab.set("summary");
     else if (row === usageGroups.limits.id) tab.set("limits");
     else if (row === usageGroups.prices.id) tab.set("cost");
     else tab.set(row ? "tokens" : lastTab());
@@ -47,7 +49,7 @@ export function UsagePage() {
     env.envId, env.connection, settingsIn(env.envId).usagePriceOverrides,
   ])));
   const connected = computed(() => selected().filter((env) => env.connection === "online").map((env) => env.envId).sort());
-  const activeMachines = computed(() => limits() ? JSON.stringify(connected()) : "");
+  const activeMachines = computed(() => showLimits() ? JSON.stringify(connected()) : "");
   const tick = pending();
   const reload = latest();
   const readLimits = (fresh: boolean) => {
@@ -67,6 +69,9 @@ export function UsagePage() {
     readLimits(false);
     tick.every(60_000, () => {
       if (!checking()) readLimits(false);
+      if (tab() === "summary" && !view()?.machines.some((row) => row.status === "loading")) {
+        refreshAt.set(Date.now());
+      }
     });
     return () => {
       tick.cancel();
@@ -76,7 +81,7 @@ export function UsagePage() {
   });
   const requested = signal("");
   const load = latest();
-  watch(() => limits() ? "" : JSON.stringify([period(), machineInputs(), refreshAt()]), (key) => {
+  watch(() => limitsOnly() ? "" : JSON.stringify([period(), machineInputs(), refreshAt()]), (key) => {
     if (key) requested.set(key);
   });
   watch(requested, (request) => {
@@ -122,15 +127,18 @@ export function UsagePage() {
         tab.set(next);
       }}
       checking={checking()}
-      onRefresh={() => limits() ? readLimits(true) : refreshAt.set(Date.now())}
+      onRefresh={() => {
+        if (showLimits()) readLimits(true);
+        if (!limitsOnly()) refreshAt.set(Date.now());
+      }}
       machines={selected()}
       filter={environments().length > 1 ? (
         <UsageMachineFilter
           machines={environments()}
           selected={selected()}
           allSelected={selection() === null}
-          view={limits() ? null : view()}
-          limits={limits()}
+          view={limitsOnly() ? null : view()}
+          limits={limitsOnly()}
           onChange={(next) => selection.set(next)}
         />
       ) : undefined}
