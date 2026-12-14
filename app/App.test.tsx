@@ -572,9 +572,10 @@ test("a question pages through numbered options and submits every answer", async
   await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
   await askQuestion(app, "Review parser cases");
   const first = app.texts();
-  for (const expected of ["Question", "Cases", "1/2", "Which parser cases should we investigate?", "Unicode", "Non-ASCII fields", "Whitespace", "Padded fields", "Next question"]) {
+  for (const expected of ["Cases", "Which parser cases should we investigate?", "Choose any that apply", "Unicode", "Non-ASCII fields", "Whitespace", "Padded fields", "Next question"]) {
     expect(first).toContain(expected);
   }
+  expect(app.accessibility("id:question-progress")?.label).toBe("1/2");
   expect(first).not.toContain("What else should the tests cover?");
   expect(app.shows("id:question-back")).toBe(false);
   expect(app.enabled("id:question-submit")).toBe(false);
@@ -587,7 +588,7 @@ test("a question pages through numbered options and submits every answer", async
   await app.waitUntil(() => app.accessibility("id:question-option >> nth=1")?.selected !== true);
   await app.press("id:question-submit");
   await app.waitFor("id:question-dock >> text:What else should the tests cover?");
-  expect(app.texts()).toContain("2/2");
+  expect(app.accessibility("id:question-progress")?.label).toBe("2/2");
   expect(app.texts()).toContain("Submit answers");
   expect(app.enabled("id:question-submit")).toBe(false);
   await app.press("id:question-back");

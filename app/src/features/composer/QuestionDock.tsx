@@ -6,7 +6,6 @@ import { Button } from "../../ui/Button";
 import { Glyph } from "../../ui/Glyph";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
-import { Kbd } from "../../ui/Kbd";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import { scopedTestId, ThreadScopeContext } from "../thread/scope";
@@ -24,11 +23,11 @@ export type QuestionDockProps = {
 
 function OptionMark(props: { multi: boolean; selected: boolean }) {
   return (
-    <View class="h-[18px] w-4 shrink-0 items-center justify-center">
+    <View class="h-5 w-4 shrink-0 items-center justify-center">
       <If when={props.multi} else={<If when={props.selected}><Icon name="check" size={14} tone="1" /></If>}>
         <View
           class="size-3.5 items-center justify-center rounded-[4px] border"
-          classList={{ "border-ink bg-ink": props.selected, "border-line-2 bg-raised": !props.selected }}
+          classList={{ "border-ink bg-ink": props.selected, "border-line-2": !props.selected }}
         >
           <If when={props.selected}><Icon name="check" size={12} tone="on-ink" /></If>
         </View>
@@ -45,21 +44,43 @@ function OptionRow(props: { question: QuestionView; option: QuestionOptionView; 
       shape="row"
       label={props.option.label}
       selected={selected()}
+      highlightSelected={false}
       disabled={props.disabled}
       onPress={() => props.onChoose(props.option.label)}
       testID="question-option"
     >
-      <View class="w-full flex-row items-start gap-2.5 px-2.5 py-2">
-        <View class="h-[18px] min-w-5 shrink-0 items-center justify-center">
-          <If when={props.index < SHORTCUT_LIMIT}><Kbd keys={String(props.index + 1)} /></If>
+      <View class="w-full flex-row items-start gap-3 px-2 py-1.5">
+        <View class="h-5 w-3 shrink-0 items-end justify-center">
+          <If when={props.index < SHORTCUT_LIMIT}>
+            <Txt size="small" tone={selected() ? "1" : "4"} tabular>{String(props.index + 1)}</Txt>
+          </If>
         </View>
-        <View class="min-w-0 flex-1 gap-0.5">
-          <Txt weight="medium" tone={selected() ? "1" : "2"} hoverTone="1">{props.option.label}</Txt>
+        <View class="min-w-0 flex-1">
+          <Txt size="title" tone={selected() ? "1" : "2"} hoverTone="1">{props.option.label}</Txt>
           <If when={description()}>{(text) => <Txt size="small" tone="3">{text()}</Txt>}</If>
         </View>
         <OptionMark multi={props.question.multiSelect} selected={selected()} />
       </View>
     </Pressable>
+  );
+}
+
+function Progress(props: { index: number; count: number }) {
+  return (
+    <View
+      testID="question-progress"
+      class="flex-row items-center gap-1"
+      accessibilityLabel={t("question.progress", { current: props.index + 1, total: props.count })}
+    >
+      <Each of={Array.from({ length: props.count }, (_, step) => step)}>
+        {(step) => (
+          <View
+            class="h-[3px] w-3 rounded-full"
+            classList={{ "bg-ink": step() <= props.index, "opacity-35": step() < props.index, "bg-line-2": step() > props.index }}
+          />
+        )}
+      </Each>
+    </View>
   );
 }
 
@@ -95,8 +116,7 @@ export function QuestionDock(props: QuestionDockProps) {
   const summary = () => {
     const question = shown();
     if (!question) return "";
-    if (collapsed()) return question.question;
-    return questionTopic(question.header) || t("question.asking", { agent: props.agent });
+    return collapsed() ? question.question : questionTopic(question.header);
   };
   return (
     <If when={shown()}>
@@ -113,20 +133,21 @@ export function QuestionDock(props: QuestionDockProps) {
             >
               <View class="min-h-9 w-full flex-row items-center gap-2 pl-3 pr-2.5">
                 <Glyph kind="focus" />
-                <Txt weight="medium">{t("question.title")}</Txt>
+                <Txt weight="medium" lines={1}>{t("question.asking", { agent: props.agent })}</Txt>
                 <Txt tone="3" lines={1} grow testID="question-summary">{summary()}</Txt>
                 <If when={page().count > 1}>
-                  <Txt size="small" tone="3" tabular testID="question-progress">{t("question.progress", { current: page().index + 1, total: page().count })}</Txt>
+                  <Progress index={page().index} count={page().count} />
                 </If>
                 <Icon name={collapsed() ? "chevron-right" : "chevron-down"} size={14} tone="3" hoverTone="1" />
               </View>
             </Pressable>
           </View>
           <If when={!collapsed()}>
-            <Scroll class="max-h-[320px]" contentClass="pb-3 pl-[34px] pr-3">
-              <Txt testID="question-text">{question().question}</Txt>
+            <Scroll class="max-h-[360px]" contentClass="pb-2.5 pl-[34px] pr-2.5">
+              <Txt size="nav" weight="medium" tone="1" testID="question-text">{question().question}</Txt>
               <If when={question().options.length > 0}>
-                <View class="mt-2 rounded-(--radius-box) border border-line-1 bg-background p-1">
+                <Txt size="small" tone="4" testID="question-hint">{question().multiSelect ? t("question.pickMany") : t("question.pickOne")}</Txt>
+                <View class="-ml-[32px] mt-2 gap-px">
                   <Each of={question().options} key={(option) => option.label}>
                     {(option, index) => (
                       <OptionRow

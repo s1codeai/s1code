@@ -272,10 +272,6 @@ question.asking:
   en: "%{agent} needs an answer"
   zh-CN: "%{agent} 需要你的回答"
 
-question.title:
-  en: "Question"
-  zh-CN: "提问"
-
 question.progress:
   en: "%{current}/%{total}"
   zh-CN: "%{current}/%{total}"
@@ -289,8 +285,16 @@ question.expand:
   zh-CN: "展开问题和选项"
 
 question.other:
-  en: "Type your own answer, or leave this blank to use the selected option"
-  zh-CN: "输入你自己的回答，或留空以使用所选选项"
+  en: "Or write your own answer"
+  zh-CN: "或写下你自己的回答"
+
+question.pickOne:
+  en: "Choose one"
+  zh-CN: "选择一项"
+
+question.pickMany:
+  en: "Choose any that apply"
+  zh-CN: "可多选"
 
 question.answer:
   en: "Type your answer"
