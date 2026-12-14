@@ -11,7 +11,7 @@ export function PageTabs<V extends string>(props: Pick<SegmentedProps<V>, "value
       {(option) => {
         const active = () => option().value === props.value;
         return <BaseButton role="tab" testID={option().testID} selected={active()} accessibilityLabel={option().label}
-          class={`relative h-8 min-w-0 flex-row items-center gap-1 rounded-md px-1.5 hover:bg-surface-2 ${focusRing}`}
+          class={`relative h-8 min-w-0 flex-row items-center gap-1 rounded-(--radius-row) px-1.5 hover:bg-surface-2 ${focusRing}`}
           onPress={() => props.onChange(option().value)}>
           <If when={option().icon}>{(icon) => <Icon name={icon()} size={14} tone={active() ? "1" : "2"} />}</If>
           <Txt size="small" lines={1} shrink tone={active() ? "1" : "2"} weight={active() ? "medium" : "normal"}>{option().label}</Txt>

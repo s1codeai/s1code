@@ -79,7 +79,7 @@ export function Notice(props: NoticeProps) {
           testID={props.testID}
           accessibilityLabel={props.label ?? props.title}
           onPress={press()}
-          class={`group cursor-pointer transition-colors duration-100 hover:bg-surface-1 ${focusRing} ${layout()}`}
+          class={`group cursor-pointer transition-colors duration-100 hover:bg-surface-2 ${focusRing} ${layout()}`}
           classList={spacing()}
         >
           <Body {...props} />

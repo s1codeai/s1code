@@ -5,7 +5,7 @@ import { iconSlot } from "./IconGroup";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
 import { ease, Pop, Swap } from "./motion";
-import { boxSize, classes, focusRing, floating, type IconFit, type Tone } from "./styles";
+import { boxRadius, boxSize, classes, focusRing, floating, type IconFit, type Tone } from "./styles";
 import { Tip, type TipProps } from "./Tip";
 
 type IconButtonVariant = "plain" | "solid";
@@ -31,7 +31,7 @@ type IconButtonLook = {
 export type IconButtonProps = IconButtonLook & IconFit;
 
 const looks: Record<IconButtonVariant, string> = {
-  plain: "rounded-(--radius-row) hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3",
+  plain: "hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3",
   solid: "rounded-full bg-ink hover:opacity-85 active:opacity-75",
 };
 
@@ -53,7 +53,7 @@ export function IconButton(props: IconButtonProps) {
     return tip === undefined || tip === true ? <Tip label={props.label} /> : <Tip label={props.label} {...tip} />;
   };
   const frame = () => classes("group shrink-0 items-center justify-center transition-colors duration-100 disabled:opacity-40",
-    focusRing, boxSize[size()], looks[props.variant ?? "plain"]);
+    focusRing, boxSize[size()], solid() ? "" : boxRadius[size()], looks[props.variant ?? "plain"]);
   const hitSlop = () => slot.hitSlop(isNarrow() ? (44 - size()) / 2 : 0);
   const content = () => <If when={props.badge} else={icon()}>
     <View class="relative">

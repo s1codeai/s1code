@@ -17,6 +17,9 @@ use crate::source::{LineIndex, files, relative};
 const THEME: &str = "app/theme.json";
 const MARKDOWN: &str = "app/src/ui/Markdown.tsx";
 const COLOR_PREFIXES: [&str; 4] = ["text-", "tint-", "caret-", "placeholder-"];
+const RADIUS_SIDES: [&str; 14] = [
+    "t", "b", "l", "r", "s", "e", "tl", "tr", "bl", "br", "ss", "se", "es", "ee",
+];
 
 static HEX: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(?<![\w&#])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])")
@@ -35,6 +38,7 @@ pub enum Rule {
     ProseOutsideMarkdown,
     KeycapOutsideKbd,
     UsagePaletteOutsideCharts,
+    RadiusLiteral,
 }
 
 impl Rule {
@@ -46,6 +50,7 @@ impl Rule {
             Self::FeatureTextColor => "feature-text-color",
             Self::FeatureStyleColor => "feature-style-color",
             Self::ProseOutsideMarkdown => "prose-class",
+            Self::RadiusLiteral => "radius-token",
         }
     }
 
@@ -68,6 +73,9 @@ impl Rule {
             }
             Self::ProseOutsideMarkdown => {
                 "The `prose` color is reserved for agent answer prose rendered by app/src/ui/Markdown.tsx. Use a Txt tone for any other text"
+            }
+            Self::RadiusLiteral => {
+                "Corner radius comes only from the `radius-*` tokens in app/theme.json: write `rounded-(--radius-<token>)`, `rounded-full` or `rounded-none` (sides allowed), and pick the token by the rules in docs/FRONTEND.md §7"
             }
         }
     }
@@ -153,6 +161,13 @@ impl Scanner<'_> {
         }
         for (at, word) in words(text) {
             let at = start + at;
+            let class = utility(word);
+            if class == "rounded" || class.starts_with("rounded-") {
+                if !radius_allowed(class, self.tokens) {
+                    self.push(at, Rule::RadiusLiteral, word);
+                }
+                continue;
+            }
             let name = if self.tokens.contains(word) {
                 word
             } else {
@@ -243,6 +258,23 @@ fn utility(word: &str) -> &str {
     word[cut..].trim_start_matches('!')
 }
 
+fn radius_allowed(class: &str, tokens: &BTreeSet<String>) -> bool {
+    let Some(value) = class.strip_prefix("rounded-") else {
+        return false;
+    };
+    let value = match value.split_once('-') {
+        Some((side, rest)) if RADIUS_SIDES.contains(&side) => rest,
+        _ => value,
+    };
+    if value == "full" || value == "none" {
+        return true;
+    }
+    value
+        .strip_prefix("(--")
+        .and_then(|rest| rest.strip_suffix(')'))
+        .is_some_and(|name| name.starts_with("radius-") && tokens.contains(name))
+}
+
 fn color_of(word: &str) -> Option<ColorClass<'_>> {
     let utility = utility(word);
     let (prefix, rest) = utility.split_once('-')?;
@@ -284,9 +316,19 @@ pub fn theme_keys(text: &str) -> Result<(BTreeSet<String>, Vec<String>)> {
     Ok((light.union(&dark).cloned().collect(), problems))
 }
 
+pub fn theme_vars(text: &str) -> Result<BTreeSet<String>> {
+    let theme: Value = serde_json::from_str(text).context("parsing app/theme.json")?;
+    Ok(theme
+        .pointer("/cssVars/theme")
+        .and_then(Value::as_object)
+        .map(|vars| vars.keys().cloned().collect())
+        .unwrap_or_default())
+}
+
 pub fn check(root: &Path) -> Result<Vec<String>> {
     let theme = fs::read_to_string(root.join(THEME)).with_context(|| format!("reading {THEME}"))?;
-    let (tokens, mut problems) = theme_keys(&theme)?;
+    let (mut tokens, mut problems) = theme_keys(&theme)?;
+    tokens.extend(theme_vars(&theme)?);
     let src = root.join("app/src");
     for path in files(&src, &[]) {
         let shown = relative(root, &path);
@@ -326,7 +368,7 @@ mod tests {
 
     use oxc_span::SourceType;
 
-    use super::{Rule, Scope, scan, theme_keys};
+    use super::{Rule, Scope, scan, theme_keys, theme_vars};
 
     const FEATURE: Scope = Scope {
         feature: true,
@@ -357,6 +399,7 @@ mod tests {
             "ink",
             "usage-agent-claude",
             "usage-heat-1",
+            "radius-row",
         ]
         .into_iter()
         .map(str::to_owned)
@@ -530,6 +573,45 @@ mod tests {
             )
             .is_empty()
         );
+    }
+
+    #[test]
+    fn radius_comes_only_from_tokens() {
+        for (source, class) in [
+            (r#"<View class="rounded-[7px] px-2" />;"#, "rounded-[7px]"),
+            (r#"<View class="rounded-lg" />;"#, "rounded-lg"),
+            (r#"<View class="rounded" />;"#, "rounded"),
+            (r#"<View class="rounded-l-[7px]" />;"#, "rounded-l-[7px]"),
+            (r#"<View class="hover:rounded-md" />;"#, "hover:rounded-md"),
+            (
+                r#"<View class="rounded-(--radius-menu)" />;"#,
+                "rounded-(--radius-menu)",
+            ),
+            (
+                r#"<View classList={{ "rounded-xl": open }} />;"#,
+                "rounded-xl",
+            ),
+        ] {
+            assert_eq!(
+                rules(source, FEATURE),
+                vec![(Rule::RadiusLiteral, class.to_owned())],
+                "{source}"
+            );
+        }
+        for source in [
+            r#"<View class="rounded-full rounded-none rounded-(--radius-row)" />;"#,
+            r#"<View class="rounded-l-(--radius-row) rounded-t-full focus:rounded-(--radius-row)" />;"#,
+            r#"const rounded = 3; f(rounded);"#,
+        ] {
+            assert_eq!(rules(source, UI), vec![], "{source}");
+        }
+    }
+
+    #[test]
+    fn theme_vars_are_the_theme_section() {
+        let vars = theme_vars(r#"{"cssVars":{"theme":{"radius-row":"8px"},"light":{"ink":"x"}}}"#)
+            .unwrap();
+        assert!(vars.contains("radius-row") && !vars.contains("ink"));
     }
 
     #[test]

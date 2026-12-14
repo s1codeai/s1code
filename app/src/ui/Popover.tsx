@@ -35,7 +35,7 @@ export function Popover(props: PopoverProps) {
       margin={props.margin ?? popupMargin()}
       trigger={props.trigger}
       anchor={props.anchor}
-      popupClass={`overflow-hidden rounded-(--radius-menu) ${floating} shadow-lg transition ${ease.snap}`}
+      popupClass={`overflow-hidden rounded-(--radius-card) ${floating} shadow-lg transition ${ease.snap}`}
       popupStartingClass="opacity-0 scale-[0.97]"
       popupEndingClass="opacity-0 scale-[0.99]"
     >

@@ -93,7 +93,7 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
   return (
     <View
       testID={`subagent-${props.value?.itemId ?? threadId()}`}
-      class="min-h-11 w-full flex-row items-start gap-2 rounded-md py-1 pr-2"
+      class="min-h-11 w-full flex-row items-start gap-2 rounded-(--radius-row) py-1 pr-2"
       classList={{ [`cursor-pointer ${focusRing}`]: interactive() }}
       role={role()}
       focusable={interactive()}
@@ -153,7 +153,7 @@ export function SubagentGroup(props: { rowKey: string; itemIds: string[]; open: 
       focusable
       accessibilityLabel={props.open ? title() : joinParts([title(), progress()])}
       accessibilityState={{ expanded: props.open }}
-      class={`min-h-11 w-full cursor-pointer flex-row items-center gap-2 rounded-md py-1 pr-2 ${focusRing}`}
+      class={`min-h-11 w-full cursor-pointer flex-row items-center gap-2 rounded-(--radius-row) py-1 pr-2 ${focusRing}`}
       onPress={() => toggleExpanded(scope.threadId(), props.rowKey)}
     >
       <View class="relative size-6 shrink-0 items-center justify-center">

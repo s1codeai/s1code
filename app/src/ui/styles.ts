@@ -1,4 +1,7 @@
+import { context } from "nsh";
 import { isCompact } from "./layout";
+
+export const CapsuleControls = context(false);
 
 export type Tone = "1" | "2" | "3" | "4" | "on-ink" | "warning" | "success" | "destructive" | "focus" | "link" | "merged" | "diff-blue" | "diff-orange";
 
@@ -52,6 +55,17 @@ export type IconFit =
   | { size?: 28; iconSize?: 16 }
   | { size: 24 | 26; iconSize?: 14 | 16 }
   | { size: 20; iconSize: 14 };
+
+export const boxRadius: Record<20 | 24 | 26 | 28, string> = {
+  20: "rounded-(--radius-compact)",
+  24: "rounded-(--radius-compact)",
+  26: "rounded-(--radius-compact)",
+  28: "rounded-(--radius-row)",
+};
+
+export function controlRadius(height: 24 | 28, capsule: boolean): string {
+  return capsule ? "rounded-full" : boxRadius[height];
+}
 
 export const boxSize: Record<20 | 24 | 26 | 28, string> = {
   20: "size-5",

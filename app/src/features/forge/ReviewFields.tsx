@@ -232,7 +232,7 @@ export function ReviewReactions(props: {
 export function ReviewInput(props: {
   value: string; label: string; testID: string; disabled?: boolean; bare?: boolean; onEdit: (value: string) => void; submit?: () => void;
 }) {
-  return <View class="min-w-0" classList={{ "rounded-lg border border-line-2 bg-raised px-2 py-1": !props.bare }}>
+  return <View class="min-w-0" classList={{ "rounded-(--radius-box) border border-line-2 bg-raised px-2 py-1": !props.bare }}>
     <Input value={props.value} placeholder={props.label} disabled={props.disabled} variant="box" testID={props.testID}
       onChange={props.onEdit} onShortcutSubmit={props.submit} />
   </View>;

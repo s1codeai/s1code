@@ -187,7 +187,7 @@ export function TerminalPanel(props: { envId: string; threadId: string; terminal
       </ContextMenu>
       <If when={!!actionSelection()}>
         <View
-          class="absolute right-2 top-2 bg-raised rounded-md"
+          class="absolute right-2 top-2 bg-raised rounded-(--radius-row)"
           onTouchStart={startActionPress}
           onTouchEnd={endActionPress}
           onTouchCancel={endActionPress}

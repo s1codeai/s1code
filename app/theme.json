@@ -2,14 +2,15 @@
   "cssVars": {
     "theme": {
       "radius": "8px",
+      "radius-cell": "2px",
+      "radius-glyph": "4px",
+      "radius-compact": "6px",
       "radius-row": "8px",
       "radius-box": "10px",
-      "radius-menu": "12px",
-      "radius-dock": "16px",
-      "radius-input": "20px",
       "radius-card": "12px",
+      "radius-dock": "16px",
       "radius-bubble": "20px",
-      "radius-kbd": "3px"
+      "radius-composer": "21px"
     },
     "light": {
       "ink": "rgb(28 28 30)",

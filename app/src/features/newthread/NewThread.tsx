@@ -27,7 +27,8 @@ import type { IconName } from "../../ui/icons";
 import { Icon } from "../../ui/Icon";
 import { ListItem } from "../../ui/ListItem";
 import { composerInset, readingGutter } from "../../ui/layout";
-import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
+import { contextTriggerFrame, Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
+import { CapsuleControls } from "../../ui/styles";
 import { Button } from "../../ui/Button";
 import { failureText } from "../../shared/failures";
 import { Txt } from "../../ui/Txt";
@@ -199,11 +200,10 @@ const modeIcons: Record<WorkspaceRequest["mode"], IconName> = {
   existingWorktree: "worktree",
 };
 
-const contextFrame = "h-6 min-w-0 shrink flex-row items-center gap-1.5 rounded-md px-1.5";
-
 function ContextLabel(props: { icon: IconName; label: string; loading?: boolean; testID?: string }) {
+  const capsule = CapsuleControls();
   return (
-    <View testID={props.testID} class={contextFrame}>
+    <View testID={props.testID} class={contextTriggerFrame(capsule)}>
       <Icon name={props.icon} size={14} tone="3" />
       <Shimmer active={props.loading === true} value={props.label} class="min-w-0 shrink">
         <Txt size="small" tone="3" lines={1} shrink middle>{props.label}</Txt>
@@ -245,6 +245,7 @@ function BranchMenu(props: {
   onSwitched: () => void;
 }) {
   const open = signal(false);
+  const capsule = CapsuleControls();
   const base = () => props.workspace.mode === "worktree" ? props.workspace : undefined;
   const label = () => {
     const request = base();
@@ -267,7 +268,7 @@ function BranchMenu(props: {
   const offersOrigin = () => base() !== undefined && props.options.hasRemote;
   return (
     <Popover open={open()} placement="bottom" align="end" onOpenChange={(value) => open.set(value)} trigger={
-      <View testID="new-branch-menu" accessibilityLabel={t("branchPicker.switch")} class={`${contextFrame} hover:bg-surface-2 aria-expanded:bg-surface-3`}>
+      <View testID="new-branch-menu" accessibilityLabel={t("branchPicker.switch")} class={`${contextTriggerFrame(capsule)} hover:bg-surface-2 aria-expanded:bg-surface-3`}>
         <Icon name="branch" size={14} tone="3" />
         <Txt size="small" tone="3" lines={1} shrink middle>{label()}</Txt>
       </View>
@@ -508,24 +509,26 @@ function Compose() {
           />
         )}
       />
-      <View testID="new-status-line" class="h-6 flex-row items-center gap-1" style={{ paddingHorizontal: composerInset - 6 }}>
-        <WorkspaceMenu />
-        <If when={options()?.repository ? options() : undefined} else={
-          <If when={optionsExpected() && options() === undefined}>
-            <View class="mx-0.5 h-3.5 w-px shrink-0 bg-line-2" />
-            <ContextLabel testID="new-worktree-loading" icon={modeIcons[workspace().mode]} label={modeLabels[workspace().mode]()} loading />
-          </If>
-        }>
-          {(available) => (
-            <If when={chosenProject()}>
-              {(project) => <>
-                <View class="mx-0.5 h-3.5 w-px shrink-0 bg-line-2" />
-                <WorkspaceControls project={project()} options={available()} workspace={workspace()} onChange={chooseWorkspace} onSwitched={refetch} />
-              </>}
+      <CapsuleControls.Provider value={true}>
+        <View testID="new-status-line" class="h-6 flex-row items-center gap-1" style={{ paddingHorizontal: composerInset - 6 }}>
+          <WorkspaceMenu />
+          <If when={options()?.repository ? options() : undefined} else={
+            <If when={optionsExpected() && options() === undefined}>
+              <View class="mx-0.5 h-3.5 w-px shrink-0 bg-line-2" />
+              <ContextLabel testID="new-worktree-loading" icon={modeIcons[workspace().mode]} label={modeLabels[workspace().mode]()} loading />
             </If>
-          )}
-        </If>
-      </View>
+          }>
+            {(available) => (
+              <If when={chosenProject()}>
+                {(project) => <>
+                  <View class="mx-0.5 h-3.5 w-px shrink-0 bg-line-2" />
+                  <WorkspaceControls project={project()} options={available()} workspace={workspace()} onChange={chooseWorkspace} onSwitched={refetch} />
+                </>}
+              </If>
+            )}
+          </If>
+        </View>
+      </CapsuleControls.Provider>
       <View class="absolute left-0 right-0 top-full gap-2 pt-2">
         <If when={optionsExpected() && options() === null}>
           <View class="flex-row flex-wrap items-center gap-2 px-[15px]">

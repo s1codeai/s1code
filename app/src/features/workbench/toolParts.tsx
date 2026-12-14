@@ -277,7 +277,7 @@ export function RailButton(props: {
       accessibilityLabel={props.label} accessibilityHint={props.hint}
       accessibilityState={{ disabled: props.disabled === true, expanded: props.expanded }}
       tooltip={props.tip ? <Tip label={props.label} placement="left" /> : undefined}
-      class={`group relative shrink-0 items-center justify-center rounded-[7px] transition-colors duration-100 ${focusRing}`}
+      class={`group relative shrink-0 items-center justify-center rounded-(--radius-row) transition-colors duration-100 ${focusRing}`}
       classList={{ "size-7": !isNarrow(), "size-11": isNarrow(), "bg-surface-3": props.active,
         "hover:bg-surface-2 active:bg-surface-3": !props.active, "opacity-40": props.disabled === true, "cursor-pointer": props.disabled !== true }}
       onLayout={({ bounds }) => props.onLayout?.(bounds.origin.y)}

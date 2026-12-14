@@ -43,7 +43,7 @@ function Skeleton() {
     <View class="gap-2 px-1 py-1" testID="forge-loading">
       <Each of={[0, 1, 2, 3, 4]}>
         {() => <View class="h-11 flex-row items-center gap-3 px-2">
-          <View class="size-4 rounded-md bg-surface-3" />
+          <View class="size-4 rounded-(--radius-glyph) bg-surface-3" />
           <View class="min-w-0 flex-1 gap-2">
             <View class="h-2 w-[42%] rounded-full bg-surface-3" />
             <View class="h-2 w-[26%] rounded-full bg-surface-2" />
@@ -96,7 +96,7 @@ function EmptyList(props: {
 }) {
   return (
     <View class="min-h-0 flex-1 items-center justify-center gap-2 px-4" testID={`forge-empty-${props.state}`}>
-      <View class="mb-2 size-10 items-center justify-center rounded-xl border border-line-1 bg-raised">
+      <View class="mb-2 size-10 items-center justify-center rounded-(--radius-box) border border-line-1 bg-raised">
         <Icon name={props.state === "error" || props.state === "offline" ? "alert-circle" : rowGlyph(props.kind)} size={18} tone="3" />
       </View>
       <Txt size="heading" weight="semibold" shrink>{emptyTitle[props.state](props.kind)}</Txt>
@@ -151,7 +151,7 @@ function Row(props: { row: ForgeEntryView; kind: ForgeListKind; selected: boolea
     return Number.isFinite(date) ? formatAge(date, Date.now()) : "";
   };
   return (
-    <View class="min-w-0 flex-row items-center rounded-lg hover:bg-surface-1 active:bg-surface-2"
+    <View class="min-w-0 flex-row items-center rounded-(--radius-row) hover:bg-surface-2 active:bg-surface-3"
       classList={{ "bg-surface-2": props.selected }} testID="forge-row"
       onMouseMove={(event) => props.speed.move(props.row, event)}>
       <Pressable shape="fill" selected={props.selected} label={props.row.title} testID="forge-open-row" onPress={props.onSelect}>
@@ -185,7 +185,7 @@ function Row(props: { row: ForgeEntryView; kind: ForgeListKind; selected: boolea
               <Txt tone="3" size="small" lines={1} shrink>{metadata()}</Txt>
               <View class="min-w-0 shrink flex-row items-center gap-1">
                 <Each of={props.row.labels.slice(0, 1)} key={(label) => label}>
-                  {(label) => <View class="max-w-[78px] min-w-0 shrink-0 flex-row items-center gap-1 rounded bg-surface-2 px-1"
+                  {(label) => <View class="max-w-[78px] min-w-0 shrink-0 flex-row items-center gap-1 rounded-(--radius-glyph) bg-surface-2 px-1"
                     tooltip={<Tip label={label()} />}>
                     <LabelDot color={props.row.labelColors.find((item) => item.name === label())?.color} />
                     <Txt tone="2" size="kbd" lines={1} shrink>{label()}</Txt>
@@ -365,7 +365,7 @@ export function ForgeListPage(props: {
       onKeyDown={(event) => { live.interacted(); speed.onModifiers(event); }} onKeyUp={speed.onModifiers}
       onTouchStart={live.interacted} onMouseMove={live.interacted} onWheel={live.interacted}>
       <View class="min-w-0 gap-1.5 px-3 pb-2 pt-2">
-        <View class="min-w-0 flex-row items-center rounded-lg border border-line-2 bg-raised px-2 py-1 focus-within:border-focus">
+        <View class="min-w-0 flex-row items-center rounded-(--radius-row) border border-line-2 bg-raised px-2 py-1 focus-within:border-focus">
           <Icon name="search" size={14} tone="3" />
           <Input value={options().query} onChange={(query) => update({ query: boundFilterText(query) })}
             placeholder={props.kind === "pullRequests" ? t("forge.searchPullRequests") : t("forge.searchIssues")}
@@ -392,7 +392,7 @@ export function ForgeListPage(props: {
             contentOffset={{ y: position(settled()).offset }}
             onScroll={(event) => { position(settled()).offset = Math.max(0, event.offset.y); }}>
             <If when={!retryMore() && (data()?.failures.length || data()?.error)}>
-              <View class="mx-1 my-2 gap-1 rounded-lg border border-line-1 bg-raised p-2.5" testID="forge-partial-error">
+              <View class="mx-1 my-2 gap-1 rounded-(--radius-box) border border-line-1 bg-raised p-2.5" testID="forge-partial-error">
                 <Txt tone="warning" size="small">{t("forge.partialError")}</Txt>
                 <Each of={data()?.failures ?? []} key={(failure) => repositoryKey(failure.repository)}>
                   {(failure) => <Txt tone="3" size="small">{t("forge.repositoryFailure", { repository: failure().repository.name, reason: listFailure(failure()) })}</Txt>}

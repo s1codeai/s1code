@@ -32,11 +32,9 @@ type Stage = "choose" | "account" | "check";
 
 function AccountOption(props: { label: string; detail: string; selected: boolean; onPress: () => void; testID: string }) {
   return (
-    <View class="rounded-(--radius-card) border p-1" classList={{ "border-ink bg-surface-1": props.selected, "border-line-1": !props.selected }}>
-      <ListItem testID={props.testID} label={props.label}
-        trailing={props.selected ? <Icon name="check" size={12} tone="1" /> : undefined}
-        description={props.detail ? <Txt size="small" tone="3" lines={1}>{props.detail}</Txt> : undefined} onPress={props.onPress} />
-    </View>
+    <ListItem card selected={props.selected} testID={props.testID} label={props.label}
+      trailing={props.selected ? <Icon name="check" size={12} tone="1" /> : undefined}
+      description={props.detail ? <Txt size="small" tone="3" lines={1}>{props.detail}</Txt> : undefined} onPress={props.onPress} />
   );
 }
 

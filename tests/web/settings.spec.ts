@@ -30,6 +30,23 @@ test("narrow theme segments divide their hit areas at the gap midpoints", async 
   ]);
 });
 
+test("provider rows highlight the whole row, including the switch", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("nav-settings").click();
+  await page.getByTestId("settings-nav-providers").click();
+  const row = page.getByTestId("provider-row-fake");
+  const toggle = page.getByTestId("provider-toggle-fake");
+  await expect(toggle).toBeVisible();
+  const [box, inner] = await Promise.all([row.boundingBox(), toggle.boundingBox()]);
+  if (!box || !inner) throw new Error("missing provider row geometry");
+  expect(inner.x).toBeGreaterThanOrEqual(box.x);
+  expect(inner.x + inner.width).toBeLessThanOrEqual(box.x + box.width);
+  expect(inner.y).toBeGreaterThanOrEqual(box.y);
+  expect(inner.y + inner.height).toBeLessThanOrEqual(box.y + box.height);
+  await toggle.hover();
+  await expect(row).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+});
+
 test("Project sparse checkout settings persist and can be cleared", async ({ page, baseURL }) => {
   const origin = baseURL ?? "";
   const snapshot = await call<{ projects: { project_id: string; name: string }[] }>(origin, "env.subscribe");

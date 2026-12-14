@@ -43,7 +43,7 @@ export function linkAttention(thread: ThreadView) {
 function Chip(props: { label: string; tone: "destructive" | "warning" | "3"; testID?: string; onPress: () => void }) {
   return (
     <Pressable shape="inline" label={props.label} testID={props.testID} onPress={props.onPress}>
-      <View class="h-5 max-w-full flex-row items-center rounded-[5px] bg-surface-2 px-1.5 group-hover:bg-surface-3">
+      <View class="h-5 max-w-full flex-row items-center rounded-(--radius-compact) bg-surface-2 px-1.5 group-hover:bg-surface-3">
         <Txt size="small" tone={props.tone === "3" ? "2" : props.tone} lines={1} shrink>{props.label}</Txt>
       </View>
     </Pressable>

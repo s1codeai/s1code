@@ -33,14 +33,14 @@ const looks: Record<ButtonVariant, string> = {
   solid: "bg-ink hover:opacity-90 active:opacity-75",
   danger: "bg-destructive-fill/90 hover:bg-destructive-fill/95 active:bg-destructive-fill",
   ghost: "hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3",
-  outline: "border border-line-2 bg-raised hover:bg-surface-1 active:bg-surface-2 selected:bg-surface-2",
+  outline: "border border-line-2 bg-raised hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3",
 };
 
 const pads: Record<ButtonVariant, string> = { solid: "px-3.5", danger: "px-3.5", ghost: "px-2.5", outline: "px-3" };
 
 const sizes: Record<ButtonSize, (variant: ButtonVariant) => string> = {
-  regular: (variant) => `rounded-full ${pads[variant]}`,
-  small: () => "rounded-md px-2",
+  regular: (variant) => `rounded-(--radius-row) ${pads[variant]}`,
+  small: () => "rounded-(--radius-compact) px-2",
 };
 
 export function Button(props: ButtonProps) {

@@ -70,7 +70,7 @@ function toneClass(tone: BarTone): Record<string, boolean> {
 }
 
 export function Swatch(props: { tone: BarTone }) {
-  return <View class="size-2.5 shrink-0 rounded-[3px]" classList={toneClass(props.tone)} />;
+  return <View class="size-2.5 shrink-0 rounded-(--radius-glyph)" classList={toneClass(props.tone)} />;
 }
 
 export function StackedBar(props: { segments: BarSegment[]; testID?: string }) {

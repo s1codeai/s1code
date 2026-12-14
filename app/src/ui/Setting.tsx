@@ -1,4 +1,5 @@
 import { View, type JSX, type ViewRef } from "nsh";
+import { Button as BaseButton } from "nsh/base";
 import { t } from "nsh/i18n";
 import { isNarrow } from "./layout";
 import { StatusLine, type Status } from "./Status";
@@ -68,18 +69,14 @@ export type SettingRowProps = {
   rowRef?: (view: ViewRef) => void;
   focusable?: boolean;
   testID?: string;
+  disabled?: boolean;
+  onPress?: () => void;
   children?: JSX.Element;
 };
 
 export function SettingRow(props: SettingRowProps) {
-  return (
-    <View
-      testID={props.testID}
-      ref={props.rowRef}
-      focusable={props.focusable}
-      accessibilityLabel={props.focusable ? props.title : undefined}
-      class="mx-3 border-t border-line-1 transition-colors duration-200 focus:rounded-(--radius-row) focus:bg-surface-2 focus:ring-2 focus:ring-focus"
-    >
+  const content = () => (
+    <>
       <View
         class="flex-row gap-4"
         classList={{
@@ -105,7 +102,34 @@ export function SettingRow(props: SettingRowProps) {
       <If when={props.body}>
         <View class="pb-2.5">{props.body}</View>
       </If>
-    </View>
+    </>
+  );
+  return (
+    <If when={props.onPress} else={
+      <View
+        testID={props.testID}
+        ref={props.rowRef}
+        focusable={props.focusable}
+        accessibilityLabel={props.focusable ? props.title : undefined}
+        class="mx-3 border-t border-line-1 transition-colors duration-200 focus:rounded-(--radius-row) focus:bg-surface-2 focus:ring-2 focus:ring-focus"
+      >
+        {content()}
+      </View>
+    }>
+      {(press) => (
+        <BaseButton
+          testID={props.testID}
+          ref={props.rowRef}
+          disabled={props.disabled}
+          accessibilityLabel={props.title}
+          onPress={press()}
+          class="group w-full transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus disabled:opacity-40"
+          classList={{ "cursor-pointer": props.disabled !== true }}
+        >
+          <View class="mx-3 border-t border-line-1">{content()}</View>
+        </BaseButton>
+      )}
+    </If>
   );
 }
 

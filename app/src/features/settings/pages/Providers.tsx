@@ -19,7 +19,6 @@ import type { AgentSettingsView, AgentView } from "../../../store/types";
 import { AgentLogo } from "../../../ui/AgentLogo";
 import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
-import { ListItem } from "../../../ui/ListItem";
 import { Menu, MenuIconTrigger, MenuItem } from "../../../ui/Menu";
 import { SettingBlock, SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
 import { Switch } from "../../../ui/Switch";
@@ -115,20 +114,16 @@ function ProviderRow(props: { agent: AgentView }) {
     if (props.agent.status === "notInstalled" && !props.agent.health?.installed) return "locate";
   };
   return (
-    <View class="mx-2 flex-row items-center gap-2 border-t border-line-1 py-1 pr-1">
-      <View class="min-w-0 flex-1">
-        <ListItem
-          testID={`provider-row-${id()}`}
-          label={props.agent.name}
-          leading={<AgentLogo kind={props.agent.kind} size={18} />}
-          description={props.agent.enabled ? <ProviderStatus agent={props.agent} /> : undefined}
-          trailing={providerGroup(props.agent) === "ready" ? (
-            <View class="max-w-[192px]"><Txt size="small" tone="3" lines={1}>{defaultLabel(props.agent)}</Txt></View>
-          ) :
-            undefined}
-          onPress={() => selectProvider(id())}
-        />
-      </View>
+    <SettingRow
+      testID={`provider-row-${id()}`}
+      title={props.agent.name}
+      leading={<AgentLogo kind={props.agent.kind} size={18} />}
+      detail={props.agent.enabled ? <ProviderStatus agent={props.agent} /> : undefined}
+      onPress={() => selectProvider(id())}
+    >
+      <If when={providerGroup(props.agent) === "ready"}>
+        <View class="mr-1.5 max-w-[192px]"><Txt size="small" tone="3" lines={1}>{defaultLabel(props.agent)}</Txt></View>
+      </If>
       <If when={action()}>
         {(fix) => <Button label={fix() === "signIn" ? t("settings.provider.signIn") : t("settings.provider.locate")} variant="outline"
           disabled={!isOnline(env())} onPress={() => {
@@ -147,7 +142,7 @@ function ProviderRow(props: { agent: AgentView }) {
         disabled={!isOnline(env())}
         onChange={(enabled) => persist(saveProvider("patch", id(), props.agent.kind, { enabled }, env()))}
       />
-    </View>
+    </SettingRow>
   );
 }
 

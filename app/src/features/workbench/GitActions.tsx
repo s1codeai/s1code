@@ -89,7 +89,7 @@ function PushOutputDialog(props: { git: GitActionsState; open: boolean; onOpenCh
   );
 }
 
-export function GitActionButton(props: { controls: GitControls; scope: "changes" | "tools"; layout?: "pill" | "row"; tight?: boolean }) {
+export function GitActionButton(props: { controls: GitControls; scope: "changes" | "tools"; layout?: "button" | "row"; tight?: boolean }) {
   const git = props.controls.git;
   const thread = () => props.controls.thread();
   const writable = () => canWriteSourceControl(thread());

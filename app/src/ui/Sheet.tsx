@@ -33,7 +33,7 @@ export function Sheet(props: SheetProps) {
       } : undefined}
       popupClass={
         side() === "bottom"
-          ? "max-h-[80%] rounded-t-[18px] border-t border-line-1 bg-raised pb-4 shadow-xl"
+          ? "max-h-[80%] rounded-t-(--radius-dock) border-t border-line-1 bg-raised pb-4 shadow-xl"
           : "h-full w-[84%] max-w-[300px] bg-sidebar shadow-xl"
       }
     >
