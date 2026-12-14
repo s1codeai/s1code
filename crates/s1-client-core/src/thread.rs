@@ -23,6 +23,7 @@ pub struct TurnState {
     pub context_window: Option<u64>,
     pub output_tokens: Option<u64>,
     pub stream_ms: Option<u64>,
+    pub model_id: Option<String>,
     pub checkpoint_files: Option<Vec<CheckpointFile>>,
 }
 
@@ -38,6 +39,7 @@ impl From<TurnSummary> for TurnState {
             context_window: t.context_window,
             output_tokens: t.output_tokens,
             stream_ms: t.stream_ms,
+            model_id: t.model_id,
             checkpoint_files: t.checkpoint_files,
         }
     }
@@ -293,6 +295,7 @@ impl ThreadState {
                 context_window: None,
                 output_tokens: None,
                 stream_ms: None,
+                model_id: None,
                 checkpoint_files: None,
             });
         }
@@ -316,6 +319,7 @@ impl ThreadState {
             turn.context_window = usage.context_window;
             turn.output_tokens = usage.output_tokens;
             turn.stream_ms = usage.stream_ms;
+            turn.model_id.clone_from(&usage.model_id);
         }
         ThreadChange {
             turns_changed: true,
@@ -709,6 +713,7 @@ mod tests {
             checkpoint_files: None,
             output_tokens: None,
             stream_ms: None,
+            model_id: None,
         };
         state.apply_subscription(ThreadSubscription::Snapshot {
             snapshot_seq: 10,
@@ -749,6 +754,7 @@ mod tests {
                 checkpoint_files: None,
                 output_tokens: None,
                 stream_ms: None,
+                model_id: None,
             }],
             has_more: false,
             git_action_progress: vec![],
@@ -774,12 +780,17 @@ mod tests {
                 usage: s1_protocol::event::Usage {
                     context_tokens: Some(15_500),
                     context_window: Some(200_000),
+                    model_id: Some("claude-opus-5-5".into()),
                     ..Default::default()
                 },
             },
         );
         assert_eq!(state.turns()[1].context_tokens, Some(15_500));
         assert_eq!(state.turns()[1].context_window, Some(200_000));
+        assert_eq!(
+            state.turns()[1].model_id.as_deref(),
+            Some("claude-opus-5-5")
+        );
     }
 
     #[test]
@@ -862,6 +873,7 @@ mod tests {
                     checkpoint_files: None,
                     output_tokens: None,
                     stream_ms: None,
+                    model_id: None,
                 })
                 .collect(),
             has_more: false,

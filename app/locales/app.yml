@@ -3114,14 +3114,6 @@ tools.noTasks:
   en: "The agent hasn’t shared a plan in this chat yet."
   zh-CN: "Agent 在这段对话里还没有列出计划。"
 
-tools.limits:
-  en: "Usage limits"
-  zh-CN: "用量限额"
-
-tools.noLimits:
-  en: "This agent doesn’t report plan limits."
-  zh-CN: "当前 Agent 不提供套餐额度。"
-
 tools.markReady:
   en: "Ready"
   zh-CN: "标为就绪"
@@ -3185,6 +3177,38 @@ tools.compact:
 tools.autoCompactsAt:
   en: "Auto-compacts at %{percent}"
   zh-CN: "用到 %{percent} 时自动压缩"
+
+tools.meter:
+  en: "Context & usage"
+  zh-CN: "上下文与用量"
+
+tools.used:
+  en: "used"
+  zh-CN: "已用"
+
+tools.left:
+  en: "left"
+  zh-CN: "剩余"
+
+tools.tokPerSecond:
+  en: "tok/s"
+  zh-CN: "tok/s"
+
+tools.contextUsed:
+  en: "%{percent} context"
+  zh-CN: "上下文 %{percent}"
+
+tools.lastSpeed:
+  en: "Last reply · %{rate}"
+  zh-CN: "最近一次回复 · %{rate}"
+
+tools.averageSpeed:
+  en: "Average in this chat · %{rate}"
+  zh-CN: "本对话平均 · %{rate}"
+
+tools.noSpeed:
+  en: "No timed replies from this model yet"
+  zh-CN: "该模型还没有可计时的回复"
 
 tools.answer:
   en: "Answer"

@@ -28,7 +28,7 @@ const DIVIDER = 9;
 const CHROME = 41;
 const DIRECT: Direct[] = ["files", "terminal", "side"];
 const TOP: ToolPanel[] = ["changes", "links", "crew", "tasks"];
-const INFO: ToolPanel[] = ["context", "usage", "location"];
+const INFO: ToolPanel[] = ["context", "location"];
 
 function rowClass(open: boolean, blocked: boolean) {
   return { "hover:bg-surface-2": !open, "opacity-40": blocked, "cursor-pointer": !blocked };
@@ -190,7 +190,6 @@ export function ToolsPanel(props: { state: ToolsState; maxHeight: number; collap
             </If>
             <If when={infoRows(density()).length > 0}><PanelDivider /></If>
             {item("context")}
-            {item("usage")}
             <If when={infoRows(density()).includes("location")}><PanelItem kind="location" state={props.state} /></If>
           </View>
         </Scroll>

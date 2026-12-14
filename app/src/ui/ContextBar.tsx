@@ -1,6 +1,6 @@
 import { Canvas, signal, token, View } from "nsh";
 import { clamp } from "../lib/collections";
-import { animatedValue, glide } from "./motion";
+import { glide } from "./motion";
 
 export type BarTone = "chart1" | "chart2" | "chart3" | "chart4" | "muted" | "buffer" | "free";
 
@@ -75,9 +75,8 @@ export function Swatch(props: { tone: BarTone }) {
 
 export function StackedBar(props: { segments: BarSegment[]; testID?: string }) {
   const width = signal(0);
-  const bar = glide(() => props.segments.map((segment) => `${segment.key}:${segment.share}`).join(" "), undefined, "smooth");
   return (
-    <View ref={bar} testID={props.testID} class="relative w-full overflow-hidden rounded-full bg-surface-3"
+    <View testID={props.testID} class="relative w-full overflow-hidden rounded-full bg-surface-3"
       style={{ height: barHeight }} onLayout={(event) => width.set(event.bounds.size.width)}>
       <Each of={stackedBarGeometry(props.segments, width())} key={(segment) => segment.key}>
         {(segment) => (
@@ -88,21 +87,6 @@ export function StackedBar(props: { segments: BarSegment[]; testID?: string }) {
           />
         )}
       </Each>
-    </View>
-  );
-}
-
-export function MeterBar(props: { share: number; testID?: string }) {
-  const share = () => clamp(props.share, 0, 1);
-  const fill = glide(share, undefined, "smooth");
-  return (
-    <View testID={props.testID} class="h-1.5 w-12 shrink-0 overflow-hidden rounded-full bg-surface-3">
-      <View
-        ref={fill}
-        class="h-full rounded-full"
-        classList={{ "bg-focus": share() < 0.8, "bg-warning": share() >= 0.8 && share() < 0.9, "bg-destructive": share() >= 0.9 }}
-        style={{ width: `${Math.max(4, share() * 100)}%` }}
-      />
     </View>
   );
 }
@@ -126,49 +110,59 @@ export function LevelBar(props: { share: number; status?: boolean; testID?: stri
   );
 }
 
-const top = -Math.PI / 2;
+const gaugeStart = Math.PI * 0.75;
+const gaugeSweep = Math.PI * 1.5;
 
-function endAngle(value: number | null): number {
-  return value === null || value <= 0 ? top : top + (Math.PI * 2 * Math.max(value, 6)) / 100;
+export type GaugeLevel = "base" | "warning" | "destructive";
+
+export function fillLevel(share: number | null): GaugeLevel {
+  if (share === null || share <= 0.8) return "base";
+  return share > 0.9 ? "destructive" : "warning";
 }
 
-export function UsageRing(props: { percent: number | null; identity: unknown; toolbar?: boolean }) {
-  const share = () => props.percent;
-  const end = animatedValue(() => props.toolbar ? top + Math.PI * 2 * (share() ?? 0) / 100 : endAngle(share()), () => props.identity);
-  const fill = () => {
-    const value = share() ?? 0;
-    if (value > 90) return token("destructive");
-    if (value > 80) return token("warning");
-    return props.toolbar ? token("focus") : token("fg-2");
-  };
+export function drainLevel(share: number | null): GaugeLevel {
+  if (share === null || share >= 0.2) return "base";
+  return share < 0.1 ? "destructive" : "warning";
+}
+
+export type GaugeBase = "fg-1" | "fg-2" | "fg-3";
+
+function levelColor(level: GaugeLevel, base: GaugeBase) {
+  return level === "base" ? token(base) : token(level);
+}
+
+export function GaugeArc(props: { share: number | null; level: GaugeLevel; base: GaugeBase; thickness: number; inset?: number }) {
+  const end = () => gaugeStart + gaugeSweep * clamp(props.share ?? 0, 0, 1);
   return (
     <Canvas
-      class={props.toolbar ? "size-[18px]" : "size-3.5"}
+      class="pointer-events-none absolute inset-0"
       draw={(cx, size) => {
-        const center = size.width / 2;
-        const radius = center - (props.toolbar ? 1.75 : 0.75);
-        if (radius <= 2) return;
-        cx.lineWidth = props.toolbar ? 3 : 1.25;
-        cx.strokeStyle = props.toolbar ? token("surface-4") : token("fg-4");
+        const center = Math.min(size.width, size.height) / 2;
+        const radius = center - (props.inset ?? 0) - props.thickness / 2;
+        if (radius <= 1) return;
+        cx.lineWidth = props.thickness;
+        cx.lineCap = "round";
+        cx.strokeStyle = token("surface-4");
         cx.beginPath();
-        cx.arc(center, center, radius, 0, Math.PI * 2);
+        cx.arc(size.width / 2, size.height / 2, radius, gaugeStart, gaugeStart + gaugeSweep);
         cx.stroke();
-        const value = share();
-        if (value === null || value <= 0) return;
-        if (props.toolbar) {
-          cx.strokeStyle = fill();
-          cx.beginPath();
-          cx.arc(center, center, radius, top, end);
-          cx.stroke();
-          return;
-        }
-        cx.fillStyle = fill();
+        if (props.share === null || props.share <= 0) return;
+        cx.strokeStyle = levelColor(props.level, props.base);
         cx.beginPath();
-        cx.moveTo(center, center);
-        cx.arc(center, center, radius - 2, top, end);
-        cx.closePath();
-        cx.fill();
+        cx.arc(size.width / 2, size.height / 2, radius, gaugeStart, end());
+        cx.stroke();
       }}
     />
+  );
+}
+
+export function MeterGlyph(props: { used: number | null; left: number | null; base: GaugeBase }) {
+  return (
+    <View class="relative size-[18px]">
+      <GaugeArc share={props.used} level={fillLevel(props.used)} base={props.base} thickness={2} />
+      <If when={props.left !== null}>
+        <GaugeArc share={props.left} level={drainLevel(props.left)} base={props.base} thickness={1.75} inset={4} />
+      </If>
+    </View>
   );
 }

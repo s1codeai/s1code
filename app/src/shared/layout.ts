@@ -2,11 +2,11 @@ import { signal, windowSize } from "nsh";
 import { clamp } from "../lib/collections";
 import { flag, json, number, persisted } from "../lib/persisted";
 
-export type DetailsRow = "location" | "editor" | "branch" | "pr" | "issues" | "changes" | "git" | "subagents" | "tasks" | "context" | "usage";
+export type DetailsRow = "location" | "editor" | "branch" | "pr" | "issues" | "changes" | "git" | "subagents" | "tasks" | "context";
 
 const rowDefaults: Record<DetailsRow, boolean> = {
   location: true, editor: true, branch: true, pr: true, issues: true, changes: true, git: true, subagents: true,
-  tasks: false, context: true, usage: false,
+  tasks: false, context: true,
 };
 
 type RowOverrides = Partial<Record<DetailsRow, boolean>>;
@@ -22,7 +22,7 @@ export const toolsExpanded = persisted("tools-expanded", false, flag);
 const rowOverrides = persisted<RowOverrides>("details-card-rows", {}, json<RowOverrides>(overridesFrom, {}));
 
 export type SummaryKind = "changes" | "links" | "crew";
-export type ToolPanel = SummaryKind | "tasks" | "context" | "usage" | "location";
+export type ToolPanel = SummaryKind | "tasks" | "context" | "location";
 
 export const temporaryTools = signal(false);
 export const temporaryExpanded = signal(false);

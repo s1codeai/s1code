@@ -332,6 +332,7 @@ pub struct TurnView {
     pub context_window: Option<f64>,
     pub output_tokens: Option<f64>,
     pub stream_ms: Option<f64>,
+    pub model_id: Option<String>,
     pub checkpoint_files: Option<Vec<CheckpointFileView>>,
 }
 
@@ -343,6 +344,7 @@ view_from!(TurnState => TurnView {
     context_window,
     output_tokens,
     stream_ms,
+    model_id,
     checkpoint_files,
 });
 

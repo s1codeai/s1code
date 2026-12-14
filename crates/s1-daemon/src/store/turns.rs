@@ -127,7 +127,7 @@ impl Store {
         stop: StopReason,
         usage: Usage,
         at: Timestamp,
-    ) -> StoreResult<()> {
+    ) -> StoreResult<Option<String>> {
         let conn = self.conn.locked();
         let selected_model = conn
             .query_row(
@@ -137,7 +137,7 @@ impl Store {
             )
             .optional()?
             .flatten();
-        let model = usage.model_id.as_deref().or(selected_model.as_deref());
+        let model = usage.model_id.or(selected_model);
         let cost = usage.reported_cost_nanos;
         conn.execute(
             "UPDATE turns SET stop_reason = ?2, input_tokens = ?3, output_tokens = ?4, ended_at = ?5,
@@ -154,14 +154,14 @@ impl Store {
                 usage.context_tokens.map(|v| v as i64),
                 usage.context_window.map(|v| v as i64),
                 usage.stream_ms.map(|v| v as i64),
-                model,
+                model.as_deref(),
                 usage.cache_read_tokens.map(|v| v as i64),
                 usage.cache_write_tokens.map(|v| v as i64),
                 usage.cache_write_1h_tokens.map(|v| v as i64),
                 cost.and_then(|v| i64::try_from(v).ok()),
             ],
         )?;
-        Ok(())
+        Ok(model)
     }
 
     pub fn last_run(&self, thread: &ThreadId) -> StoreResult<Option<TurnId>> {
@@ -196,7 +196,7 @@ impl Store {
         let conn = self.conn.locked();
         let mut stmt = conn.prepare(
             "SELECT t.turn_id, t.trigger, t.started_at, t.ended_at, t.context_tokens, t.context_window,
-                t.output_tokens, t.stream_ms,
+                t.output_tokens, t.stream_ms, t.model_id,
                 (SELECT c.files_json FROM checkpoints c
                  WHERE c.thread_id = t.thread_id AND c.turn_id = t.turn_id AND c.status = 'ready')
              FROM turns t
@@ -231,7 +231,8 @@ fn turn_summary_from_row(r: &Row<'_>) -> rusqlite::Result<(TurnSummary, Option<S
         context_window: count(5)?,
         output_tokens: count(6)?,
         stream_ms: count(7)?,
+        model_id: r.get(8)?,
         checkpoint_files: None,
     };
-    Ok((summary, r.get(8)?))
+    Ok((summary, r.get(9)?))
 }

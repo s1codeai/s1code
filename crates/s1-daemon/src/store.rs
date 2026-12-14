@@ -591,6 +591,7 @@ mod tests {
         assert_eq!(turns.len(), 1);
         assert_eq!(turns[0].output_tokens, Some(400));
         assert_eq!(turns[0].stream_ms, Some(8_000));
+        assert_eq!(turns[0].model_id.as_deref(), Some("gpt-5.4"));
         let buckets = store.usage_buckets(0).unwrap();
         assert_eq!(buckets.len(), 1);
         assert_eq!(
@@ -626,7 +627,7 @@ mod tests {
             .unwrap();
         update.model_id = Some("claude-sonnet-5-5".into());
         store.update_thread(&update, 4).unwrap();
-        store
+        let resolved = store
             .end_turn(
                 &turn,
                 StopReason::EndTurn,
@@ -641,6 +642,7 @@ mod tests {
                 5,
             )
             .unwrap();
+        assert_eq!(resolved.as_deref(), Some("claude-opus-5-5"));
         let bucket = &store.usage_buckets(0).unwrap()[0];
         assert_eq!(bucket.model_id.as_deref(), Some("claude-opus-5-5"));
         assert_eq!(bucket.cost_nanos, Some(15_000_000));
