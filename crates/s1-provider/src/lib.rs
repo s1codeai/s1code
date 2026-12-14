@@ -3,9 +3,11 @@ pub mod delegation;
 pub mod diff;
 pub mod driver;
 pub mod events;
+pub mod exposure;
 #[cfg(any(test, feature = "fake-agent"))]
 pub mod fake;
 pub mod http;
+pub mod instructions;
 pub mod json;
 pub mod output;
 pub mod process;
@@ -25,9 +27,11 @@ pub use attachment::SavedAttachment;
 pub use driver::{
     ApprovalRequest, BackgroundTask, BoxFuture, DriverCommand, DriverEvent, DriverHandle,
     Instruction, LaunchCommand, McpServerConfig, Provider, ProviderAccount, ProviderStatus,
-    SessionConfig, StartError, SubagentUpdate, TurnOptions, wrap_instructions,
+    SessionConfig, StartError, SubagentUpdate, TurnOptions,
 };
 pub use events::EventSink;
+pub use exposure::{DEFERRED_DIRECT_TOOLS, TOOL_EXPOSURE_HEADER, ToolExposure};
+pub use instructions::{AcpInstructionState, acp_prompt_with_instructions};
 pub use output::HeadTail;
 pub use registry::{AgentRegistry, AgentSpec};
 pub use runtime_info::{RUNTIME_KEY, RuntimeInfo};

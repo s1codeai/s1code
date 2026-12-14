@@ -2,7 +2,7 @@
 
 > **状态**：v4 已于 2026-12-01 确认。M2 本机编排已落地（`crates/s1-daemon/src/mcp/`，测试 `crates/s1-daemon/tests/mcp.rs`）；尚未对齐项见 §13.1，延后范围见 §2 与 §4.3。
 > **方针**：契约与行为完全对照 T3 Code，T3 有现成做法的地方一律照搬，不自己设计；代码按 Rust 的惯常写法实现（§13）。只替换品牌名；不属于编排、s1code 也还没有的产品功能（PR、浏览器预览、设备等）暂不挂载，上线时同样照搬。
-> **工具定义**：65 个工具的完整定义见 [orchestration-tools.json](./orchestration-tools.json)，对齐 T3 `cbbafdc5`。GitHub 工作区挂载 15 个 PR 与 CI 工具和 8 个 Issue 工具。Issue 工具支持按 URL 或仓库内编号读取，评论和状态变更限于项目绑定的仓库。
+> **工具定义**：67 个工具（含只给不能自己延迟加载工具的 Agent 用的 `tool_search` 与 `tool_call`）的完整定义见 [orchestration-tools.json](./orchestration-tools.json)，对齐 T3 `cbbafdc5`。GitHub 工作区挂载 15 个 PR 与 CI 工具和 8 个 Issue 工具。Issue 工具支持按 URL 或仓库内编号读取，评论和状态变更限于项目绑定的仓库。
 
 ---
 
@@ -12,7 +12,7 @@
 2. **传输照搬。** Daemon 在本机 HTTP 监听上提供 `/mcp`，每个 Agent 会话发一枚 Bearer token（T3 `McpSessionRegistry`）；附件上传走同一监听下的上传地址。Claude 与 Codex 都以 HTTP 方式接入，Codex 另有一个 direct 注册。
 3. **多环境照搬。** 一台 Daemon 以 OAuth MCP 客户端身份登录另一台的 `/mcp`（T3 peer link，延后到 M3）；所有工具带 `environmentId`，`delegate_task` 可以把子任务派到云端 Daemon。
 4. **规则照搬。** 权限四档（含 `auto`）、`async` 与 `wait`、逐个唤醒同批合并、16 KB 内联结果、权限不越级、子线程照常挂工具、不设并发与深度上限、默认对所有线程挂载且不提供关闭开关（T3 #41893）。
-5. **prompt 照搬。** 编排规则原文，只去掉未挂载工具的说明（这也是 T3 自己的规则）。唯一事实来源在 `crates/s1-daemon/src/mcp/instructions.rs`，精确字节预算由 `crates/s1-daemon/src/mcp/budget.rs` 强制校验。
+5. **prompt 照搬。** 编排规则原文，只去掉未挂载工具的说明（这也是 T3 自己的规则）。唯一事实来源在 `crates/s1-daemon/src/mcp/instructions.rs`，ACP 专用的交互模式块与 `deferred-proxy` 句子在 `crates/s1-provider/src/instructions.rs`；精确字节预算由 `crates/s1-daemon/src/mcp/budget.rs` 强制校验。
 6. **状态照搬。** T3 的任务状态、`workState`、交付状态、唤醒批次、线程整理状态与谱系全部进 Daemon 和界面。
 7. **前端照搬。** 输入框用 NSH 的 RichEditor（对应 T3 的 Tiptap 编辑器），`@` 菜单按线程、机器、模型、文件排列，消息里序列化为纯文本 token；子任务的打开方式、审批冒泡、停止与归档规则照 T3。
 8. **移植评测用例与 Rust 执行器。** 移植 T3 的 83 条 `evals/mcp-tool-use` 用例（MIT）并配 Rust 执行器（`cargo xtask mcp-tool-use`，仅支持 Claude 模型；外部付费 CI 工作流与 Codex 代码模式执行器未移植——见 [evals/mcp-tool-use/README.md](../evals/mcp-tool-use/README.md)）。
@@ -118,6 +118,8 @@ flowchart LR
 | Claude Workflow | `s1_workflow_stop` | `t3_workflow_stop` | 总是 | M2 |
 | 与用户交互 | `send_to_user` | 同名 | 线程内 | M20.3 |
 | | `request_secret` | 同名 | 线程内 | M20.4 |
+| 工具发现 | `tool_search` | 同名 | 线程内；只列给带 `s1code-tool-exposure` 头的会话 | M20.2 |
+| | `tool_call` | 同名 | 线程内；只列给 `deferred-proxy` 会话 | M20.2 |
 | 多环境 | `s1_environment_links` | `t3_environment_links` | 关联环境开启 | M3 |
 | | `s1_environment_link` | `t3_environment_link` | 关联环境开启 | M3 |
 | | `s1_environment_unlink` | `t3_environment_unlink` | 关联环境开启 | M3 |
@@ -126,6 +128,7 @@ flowchart LR
 - **线程内**：T3 的 `hiddenFromOutsideClients`，外部 MCP 客户端看不到。
 - **项目与环境的写操作**：照 T3 `writesEnvironment`，调用时要求调用线程有进行中的一轮（否则 `parent_not_active`），且为 Full access 与默认交互模式（否则 `capability_denied`）。`s1_project_clone` 只克隆，登记交给 `s1_project_create`。工具与界面走同一组 Daemon 函数：项目增删改用 `project.create` / `projects.createNew` / `project.update` / `project.remove` 背后的函数，`autoPull`、`defaultThreadEnvMode` 与环境偏好用 `settings.update`，评审导览用 `sourceControl.pullRequest.reviewGuide` / `generateReviewGuide`。
 - **项目与环境字段**：只暴露 s1code 有对应功能的字段。项目没有脚本、附加目录、图标、置顶、归档与改目录，`defaultModelSelection` 只有 `instanceId`；环境没有 `backgroundActivity` 与 `machine`，`environmentId` 固定为 `local`。
+- **工具发现**：照 T3 `McpToolExposure` 与 `registerToolCall`。`deferred` 会话直接列出 `orchestrator_capabilities`、`delegate_task`、`task_status`、`tool_search`，加上本会话搜到过的工具，搜到新工具后先发 `notifications/tools/list_changed` 再返回结果；`deferred-proxy` 会话固定列出这四个加 `tool_call`，搜索结果带 `inputSchema`，整份结果不超过 8,000 字节，放不下的只给名字与描述。搜索按 T3 计分（名字完全相同 100、名字包含 3、描述包含 1），最多 10 个，只在本会话能看到的工具里找；`tool_call` 走与直接调用相同的可见性与参数校验。没列出的工具照 T3 仍可直接调用。没有这个头的会话照旧列出全部可见工具，只是不列这两个；字节预算同样不计它们。头的取值未知时报错（T3 静默忽略）。搜到的工具记在会话凭证上，凭证吊销时一并清除，所以不需要 T3 的 256 会话上限。
 - **关联环境开启**：T3 的 `hiddenWhileLinksOff`。`environmentId` 参数在所有工具上一直都在，与 T3 一致。
 - **`t3_thread_import`** 是 `linkedCallersOnly`，只允许关联的 Daemon 调用，属于 Daemon 之间的协议（§9），不列入 Agent 的工具。
 
@@ -263,6 +266,9 @@ stateDiagram-v2
 | `<runtime_info>` | 由各驱动注入：Claude 追加到系统提示开头（`Claude Code`，不带模型）；Codex 作为单独的 `s1code_runtime` 条目，每轮按当前模型与 effort 重建；OpenCode 存为 `s1code_runtime` 指令条目，模型变化时重写；ACP 系 Agent（通用 ACP 为 `acp`、agy 为 `Antigravity`、dsh 为 `DeepSeek Harness`）作为提示里的单独文本块，内容变化或压缩后才重发；pi 不注入（同 T3）。只承诺可点击的文件链接与图片嵌入，s1code 不渲染视频和音频，所以去掉了这两项 |
 | Claude：Background work you wait on | 原样 |
 | Claude：`send_to_user`（Text the user must read mid-turn） | 原样 |
+| ACP：交互模式块（Default、Plan） | 原样 |
+| ACP：`deferred-proxy` 句子 | 原样，只去掉未挂载工具的名字（`preview_*`、`device_*`、`html_*`、`schedule_task`）；`tool_search` 描述同样处理 |
+| ACP：终端兜底 `acp-mcp-call` | 不移植（§7.4） |
 
 ### 6.2 唤醒消息、停止说明、子线程
 
@@ -300,9 +306,18 @@ stateDiagram-v2
 | 压缩 | 照 T3 处理 0.171 前后差异（`:2262`） |
 | 权限与模式 | §5.4 的映射；每轮带 `collaborationMode` |
 
-### 7.4 以后接入的 Agent
+### 7.4 其他 Agent
 
-照 T3：没有系统提示词字段的 Agent 把规则包成 `<s1code_instructions>` 前置到首条消息（`orchestrationInstructions.ts:87`）；不能自己延迟加载工具的客户端用 `s1code-tool-exposure` 头选择 `deferred` 或 `deferred-proxy`（`McpToolExposure.ts`）。
+| Agent | 工具暴露（照 T3） | 直接列出 | 规则 |
+| :--- | :--- | :--- | :--- |
+| agy、DeepSeek Harness、通用 ACP | `deferred-proxy`，由 `AcpProfile.mcp_exposure` 决定（T3 的 `deferMcpTools: "proxy"`）。HTTP 接入带 `s1code-tool-exposure` 头；stdio 桥用 `S1_ACP_MCP_TOOL_EXPOSURE` 转发，MCP-over-ACP 桥同样转发，两者只转发 `deferred-proxy` | 3 个核心工具、`tool_search`、`tool_call` | 照 `t3AcpPromptWithInstructions` 包成 `<s1code_instructions>` 前置、用户原文放进 `<user_request>`：交互模式块（Default 或 Plan）、编排规则、`deferred-proxy` 句子。交互模式、是否挂载 `/mcp` 或暴露方式变化后，压缩完成后，以及上一轮没有正常结束（取消、拒绝、失败）时再发一次；以 `/` 开头的原生命令前不加 |
+| pi | 不带头；扩展自己按 pi 的内置 `tool_search` 延迟加载，照 T3 扩展把 `tool_search` 设为激活 | `orchestrator_capabilities`、`delegate_task`、`task_status`（`S1_PI_MCP_DIRECT`） | `--append-system-prompt`，压缩后仍在 |
+| OpenCode | 不带头，列出全部可见工具（T3 同样） | 全部 | 会话级 `instructions` 条目 |
+
+- **通用 ACP**：T3 只给注册表里的 Claude 不延迟（它有 ToolSearch），给 Copilot 用 `deferred`。s1code 的通用 ACP 是任意命令，一律用 `deferred-proxy`；所以目前没有 Agent 用 `deferred`，Daemon 仍按 T3 实现并测试它。
+- **交互模式**：ACP Agent 的能力声明没有 `plan`，界面与 `delegate_task` 不会让它进入 Plan，Plan 块要等能力打开后才会用到。
+- **T3 只给 Cursor 用的 `t3OrchestrationPrompt`**（规则随提示词前置、压缩后重发）在 s1code 没有对应的驱动：ACP 走上面的路径，pi 与 OpenCode 的规则在系统提示词或会话条目里，压缩不会丢。
+- **不移植 ACP 终端兜底（`acp-mcp-call`）**：它是给接受了 MCP 服务器却不暴露工具的 Agent 用的；`crates/s1-acp/tests/fixtures` 里的 agy（stdio）与 `dsh`（HTTP）录制都正常挂载，没有这个问题。
 
 ---
 

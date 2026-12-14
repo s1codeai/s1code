@@ -99,6 +99,7 @@ s1_protocol::string_enum! {
         ReadPullRequestGuide => "read_pull_request_guide",
         SendToUser => "send_to_user",
         RequestSecret => "request_secret",
+        ToolSearch => "tool_search",
     }
 }
 
@@ -142,6 +143,7 @@ impl ToolName {
 pub struct Context<'a> {
     pub engine: &'a Arc<Engine>,
     pub scope: &'a Scope,
+    pub exposure: Option<s1_provider::ToolExposure>,
     pub(super) push_approval: super::push_approval::ClientInput<'a>,
 }
 
@@ -258,6 +260,7 @@ impl<'a> Context<'a> {
         Self {
             engine,
             scope,
+            exposure: None,
             push_approval: Default::default(),
         }
     }
@@ -393,6 +396,7 @@ pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         ToolName::ReadPullRequestGuide => encode(guides::read(cx, decode(args)?).await),
         ToolName::SendToUser => encode(user::send_to_user(cx, decode(args)?).await),
         ToolName::RequestSecret => encode(user::request_secret(cx, decode(args)?).await),
+        ToolName::ToolSearch => encode(super::exposure::search(cx, decode(args)?)),
     }
 }
 

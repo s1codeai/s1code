@@ -1,5 +1,6 @@
 use s1_protocol::model::{AgentKind, Capabilities};
 use s1_protocol::permission::PermissionMode;
+use s1_provider::ToolExposure;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProbeStrategy {
@@ -40,6 +41,7 @@ pub struct AcpProfile {
     pub subagent_mirror: bool,
     pub client_policy: ClientPolicy,
     pub mode_env: Option<ModeEnv>,
+    pub mcp_exposure: Option<ToolExposure>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,6 +64,7 @@ impl AcpProfile {
             subagent_mirror: false,
             client_policy: ClientPolicy::AllModes,
             mode_env: None,
+            mcp_exposure: Some(ToolExposure::DeferredProxy),
         }
     }
 
@@ -82,6 +85,7 @@ impl AcpProfile {
             subagent_mirror: true,
             client_policy: ClientPolicy::FullAccessOnly,
             mode_env: None,
+            mcp_exposure: Some(ToolExposure::DeferredProxy),
         }
     }
 
@@ -106,6 +110,7 @@ impl AcpProfile {
                     (PermissionMode::FullAccess, "danger-full-access"),
                 ],
             }),
+            mcp_exposure: Some(ToolExposure::DeferredProxy),
         }
     }
 

@@ -128,8 +128,22 @@ async fn drives_a_fake_cli_through_text_approval_interrupt_and_mode_change() {
     let stdin = harness.raw_log("stdin.jsonl");
     let init: Value = serde_json::from_str(&stdin[0]).unwrap();
     assert_eq!(init["type"], "control_request");
+    let mut request = init["request"].clone();
+    let append = request
+        .as_object_mut()
+        .unwrap()
+        .remove("appendSystemPrompt")
+        .unwrap();
     assert_eq!(
-        init["request"],
+        append,
+        s1_provider::RuntimeInfo {
+            harness: "Claude Code",
+            ..Default::default()
+        }
+        .text()
+    );
+    assert_eq!(
+        request,
         serde_json::json!({"subtype": "initialize", "title": "Fake thread", "promptSuggestions": false, "hooks":{"Stop":[{"hookCallbackIds":["s1-stop"]}]}})
     );
 

@@ -4,6 +4,7 @@ pub mod catalog;
 pub mod context_transfer;
 pub mod delegation;
 pub mod error;
+pub mod exposure;
 pub mod handler;
 pub mod instructions;
 pub mod notices;

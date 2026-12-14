@@ -242,11 +242,14 @@ export default async function (pi) {
       deferred = hasSearch;
       registerTools();
     }
-    if (ctx.model?.api !== "openai-completions") return;
     const registered = new Set(pi.getAllTools().map((tool) => tool.name));
-    const active = new Set(pi.getActiveTools());
-    const missing = catalog.map((tool) => prefix + tool.name)
-      .filter((name) => registered.has(name) && !active.has(name));
+    const eager = ctx.model?.api === "openai-completions";
+    const required = [
+      ...(hasSearch ? ["tool_search"] : []),
+      ...(eager ? catalog.map((tool) => prefix + tool.name).filter((name) => registered.has(name)) : []),
+    ];
+    const active = pi.getActiveTools();
+    const missing = required.filter((name) => !active.includes(name));
     if (missing.length) pi.setActiveTools([...active, ...missing]);
   }
 

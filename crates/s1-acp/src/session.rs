@@ -6,14 +6,15 @@ use std::time::Duration;
 use s1_protocol::event::{StopReason, Usage};
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::shell::is_compact_command;
-use s1_protocol::task::BackgroundKind;
+use s1_protocol::task::{BackgroundKind, InteractionMode};
 use s1_provider::BackgroundTask;
 use s1_provider::json::non_blank;
 use s1_provider::process::AgentChild;
 use s1_provider::process::agent_command;
 use s1_provider::{
-    DriverCommand, DriverEvent, DriverHandle, EventSink, JsonLines, SessionConfig, StartError,
-    spawn_piped, start_error, wrap_instructions,
+    AcpInstructionState, DriverCommand, DriverEvent, DriverHandle, EventSink, JsonLines,
+    SessionConfig, StartError, ToolExposure, acp_prompt_with_instructions, spawn_piped,
+    start_error,
 };
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufRead, AsyncWrite};
@@ -78,9 +79,12 @@ where
 {
     let mut peer = Peer::new(io, child, Framing::Strict);
     let (handle, events, commands) = DriverHandle::channel();
-    let opened = tokio::time::timeout(HANDSHAKE_TIMEOUT, open(&mut peer, &config, &events))
-        .await
-        .map_err(|_| StartError::Failed("ACP handshake timed out".into()))??;
+    let opened = tokio::time::timeout(
+        HANDSHAKE_TIMEOUT,
+        open(&mut peer, &config, profile.mcp_exposure, &events),
+    )
+    .await
+    .map_err(|_| StartError::Failed("ACP handshake timed out".into()))??;
     events.ready(opened.session_id.clone());
     tokio::spawn(async move {
         let mut session = Session::new(&mut peer, &events, profile, opened, config);
@@ -127,6 +131,7 @@ impl Opened {
 async fn open<W, R>(
     peer: &mut Peer<W, R>,
     config: &SessionConfig,
+    exposure: Option<ToolExposure>,
     events: &EventSink,
 ) -> io::Result<Opened>
 where
@@ -148,9 +153,9 @@ where
 
     let mut servers = Vec::new();
     if let Some(server) = &config.mcp {
-        let (wire, bridge) = session_server(&hello, server)?;
+        let (wire, bridge) = session_server(&hello, server, exposure)?;
         if bridge {
-            peer.mount_bridge(AcpBridge::new(server)?);
+            peer.mount_bridge(AcpBridge::new(server, exposure)?);
         }
         if !wire.is_null() {
             servers.push(wire);
@@ -277,6 +282,7 @@ struct Turn {
     request: u64,
     model: Option<String>,
     compacting: bool,
+    instructions: Option<AcpInstructionState>,
     acknowledged: bool,
     completion: Option<Value>,
     mode_requests: HashSet<u64>,
@@ -300,8 +306,9 @@ struct Session<'a, W, R> {
     mode: PermissionMode,
     model: Option<String>,
     effort: Option<String>,
-    instructed: bool,
     runtime: Option<String>,
+    interaction_mode: InteractionMode,
+    delivered: Option<AcpInstructionState>,
     turn: Option<Turn>,
     approvals: HashMap<String, PendingApproval>,
     tools: ToolCalls,
@@ -333,8 +340,9 @@ where
             mode: config.mode,
             model: config.model.take(),
             effort: config.effort.take(),
-            instructed: false,
             runtime: None,
+            interaction_mode: config.interaction_mode,
+            delivered: None,
             turn: None,
             approvals: HashMap::new(),
             tools: HashMap::new(),
@@ -400,6 +408,7 @@ where
             }) if self.turn.is_some() => self.events.steer_rejected(text, attachments),
             Some(DriverCommand::Prompt { text, .. }) => self.begin_turn(text).await?,
             Some(DriverCommand::SetMode(next)) => self.set_mode(next).await?,
+            Some(DriverCommand::SetInteractionMode(mode)) => self.interaction_mode = mode,
             Some(DriverCommand::Configure(options)) => {
                 self.model = options.model;
                 self.effort = options.effort;
@@ -469,11 +478,19 @@ where
             .model
             .clone()
             .or_else(|| self.opened.meta.current_model.clone());
-        let content = if !compacting && !self.instructed && !self.config.instructions.is_empty() {
-            self.instructed = true;
-            wrap_instructions(&self.config.instructions, &text)
-        } else {
-            text
+        let state = AcpInstructionState {
+            interaction_mode: self.interaction_mode,
+            has_mcp: self.config.mcp.is_some(),
+            exposure: self.profile.mcp_exposure,
+        };
+        let (content, instructions) = match acp_prompt_with_instructions(
+            &text,
+            state,
+            self.delivered,
+            &self.config.instructions,
+        ) {
+            Some(content) => (content, Some(state)),
+            None => (text, None),
         };
         let mut prompt = vec![json!({"type": "text", "text": content})];
         if compacting {
@@ -504,6 +521,7 @@ where
             request,
             model,
             compacting,
+            instructions,
             acknowledged: false,
             completion: None,
             mode_requests: HashSet::new(),
@@ -752,8 +770,16 @@ where
             self.events.emit(DriverEvent::Context(report));
         }
         if turn.compacting && stop == StopReason::EndTurn {
+            self.delivered = None;
             self.events
                 .emit(compaction_row(&self.opened.session_id, turn.request));
+        } else {
+            match stop {
+                StopReason::EndTurn | StopReason::MaxTokens | StopReason::MaxTurnRequests => {
+                    self.delivered = turn.instructions.or(self.delivered);
+                }
+                StopReason::Refusal | StopReason::Cancelled | StopReason::Failed => {}
+            }
         }
         let mut tasks: Vec<_> = self
             .tools

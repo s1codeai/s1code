@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 use fancy_regex::{Captures, Regex};
 use flate2::read::GzDecoder;
 use rmcp::model::Tool;
+use s1_daemon::mcp::exposure::META_TOOLS;
 use s1_daemon::mcp::{self, Capability, Scope, catalog, instructions};
 use s1_protocol::ids::ThreadId;
 use s1_provider::AgentKind;
@@ -138,7 +139,11 @@ pub fn s1_tools(harness: Harness, links: bool) -> Vec<ApiTool> {
 }
 
 pub fn all_s1_tools() -> Vec<ApiTool> {
-    catalog::definitions().iter().map(api_tool).collect()
+    catalog::definitions()
+        .iter()
+        .filter(|tool| !META_TOOLS.contains(&tool.name.as_ref()))
+        .map(api_tool)
+        .collect()
 }
 
 #[derive(Deserialize)]

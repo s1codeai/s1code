@@ -3,6 +3,7 @@ use std::sync::LazyLock;
 use rmcp::model::{JsonObject, Tool};
 use serde_json::Value;
 
+use super::exposure::META_TOOLS;
 use super::registry::{Capability, Scope};
 use super::tools::ToolName;
 
@@ -114,6 +115,7 @@ pub fn normalize_arguments(tool: &Tool, mut args: JsonObject) -> Result<JsonObje
 pub fn visible(scope: &Scope) -> Vec<Tool> {
     definitions()
         .iter()
+        .filter(|tool| !META_TOOLS.contains(&tool.name.as_ref()))
         .filter(|tool| resolve(&tool.name, scope).is_some())
         .cloned()
         .collect()
@@ -122,6 +124,7 @@ pub fn visible(scope: &Scope) -> Vec<Tool> {
 pub fn advertised_bytes() -> usize {
     definitions()
         .iter()
+        .filter(|tool| !META_TOOLS.contains(&tool.name.as_ref()))
         .map(|tool| {
             let entry = serde_json::json!({
                 "name": tool.name,
@@ -161,7 +164,7 @@ mod tests {
             .map(|tool| tool.name.as_ref())
             .collect();
         assert_eq!(names.len(), definitions().len());
-        assert_eq!(definitions().len(), 67);
+        assert_eq!(definitions().len(), 69);
     }
 
     #[test]
@@ -334,6 +337,8 @@ mod tests {
         let plain = visible(&scope(&[Capability::Orchestration]));
         assert!(plain.iter().any(|t| t.name == "orchestrator_capabilities"));
         assert!(!plain.iter().any(|t| t.name == "s1_environment_links"));
+        assert!(!plain.iter().any(|t| META_TOOLS.contains(&t.name.as_ref())));
+        assert!(resolve("tool_search", &scope(&[])).is_some());
         assert_eq!(resolve("s1_background_wait", &scope(&[])), None);
     }
 

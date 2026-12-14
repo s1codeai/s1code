@@ -93,8 +93,10 @@ try {
     assert.equal(lookup.exposure, supportsExposure ? "direct" : undefined);
     assert.equal(change.exposure, supportsExposure ? "deferred" : undefined);
     if (supportsExposure) {
+      await events.get("before_agent_start")({}, { model: { api: "anthropic-messages" } });
+      assert.deepEqual(active, ["tool_search"]);
       await events.get("session_start")({}, { model: { api: "openai-completions" } });
-      assert.deepEqual(active, [lookup.name, change.name]);
+      assert.deepEqual(active, ["tool_search", lookup.name, change.name]);
     }
 
     const call = (toolName, input) => events.get("tool_call")(
