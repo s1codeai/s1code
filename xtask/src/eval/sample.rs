@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
 use fancy_regex::Regex;
@@ -8,6 +8,7 @@ use super::background::BackgroundWait;
 use super::base::Base;
 use super::case::Case;
 use super::error::EvalError;
+use super::forge;
 use super::matcher::value_text;
 use super::wire::{ApiTool, Usage};
 
@@ -52,6 +53,12 @@ pub struct LaunchedThread {
     pub brief: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlainFile {
+    pub file: String,
+    pub label: String,
+}
+
 pub struct Sample<'a> {
     pub case: &'a Case,
     pub base: &'a Base,
@@ -63,6 +70,15 @@ pub struct Sample<'a> {
     pub mock_calls: BTreeMap<String, usize>,
     pub background: Option<BackgroundWait>,
     pub prior_answers: BTreeMap<(usize, usize), ToolAnswer>,
+    pub linked: Vec<String>,
+    pub opened_pull_request: Option<u64>,
+    pub opened_by_branch: BTreeMap<String, u64>,
+    pub forge_changes: Vec<String>,
+    pub merged: BTreeSet<String>,
+    pub secret_files: Vec<String>,
+    pub plain_files: Vec<PlainFile>,
+    pub secret_requests: u64,
+    pub answered: BTreeSet<String>,
 }
 
 impl<'a> Sample<'a> {
@@ -107,7 +123,7 @@ impl<'a> Sample<'a> {
                 prior_answers.insert((turn_index, call_index), wait.call(&call.input).await?);
             }
         }
-        Ok(Self {
+        let mut sample = Self {
             case,
             base,
             tools: base.native_tools.clone(),
@@ -118,7 +134,24 @@ impl<'a> Sample<'a> {
             mock_calls: BTreeMap::new(),
             background,
             prior_answers,
-        })
+            linked: Vec::new(),
+            opened_pull_request: None,
+            opened_by_branch: BTreeMap::new(),
+            forge_changes: Vec::new(),
+            merged: BTreeSet::new(),
+            secret_files: Vec::new(),
+            plain_files: Vec::new(),
+            secret_requests: 0,
+            answered: BTreeSet::new(),
+        };
+        forge::seed(&mut sample);
+        Ok(sample)
+    }
+
+    pub fn link(&mut self, url: String) {
+        if !self.linked.contains(&url) {
+            self.linked.push(url);
+        }
     }
 
     pub fn has_tool(&self, name: &str) -> bool {

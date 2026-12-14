@@ -7,6 +7,7 @@ publish = false
 
 [dependencies]
 anyhow = "1.0.105"
+base64.workspace = true
 clap.workspace = true
 fancy-regex = "0.20"
 flate2 = "1.1"
@@ -30,6 +31,7 @@ s1-provider.workspace = true
 saphyr = "0.4.1"
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

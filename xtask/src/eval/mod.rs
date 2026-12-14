@@ -1,9 +1,10 @@
 mod background;
 mod base;
 mod case;
-mod context;
 mod defaults;
 mod error;
+mod file_links;
+mod forge;
 mod grade;
 mod matcher;
 mod messages;
@@ -12,9 +13,11 @@ mod provider;
 mod report;
 mod run;
 mod sample;
+mod secret;
 mod shell;
 #[cfg(test)]
 mod tests;
+mod threads;
 mod tools;
 mod wire;
 
@@ -29,8 +32,8 @@ use futures::future::join_all;
 use futures::stream::{self, StreamExt};
 use tokio::sync::Semaphore;
 
-use base::{Base, BaseKey, Template};
-use case::{Case, Harness};
+use base::{Base, BaseKey, Template, is_forge_tool};
+use case::{Arm, Case, Harness};
 use error::EvalError;
 use model::{Effort, Model, ShellModel};
 use provider::Provider;
@@ -90,6 +93,13 @@ struct Args {
     shell_model: ShellModel,
     #[arg(long, value_enum, help = "Agent effort [default: high]")]
     effort: Option<Effort>,
+    #[arg(
+        long,
+        value_enum,
+        default_value = "tools",
+        help = "tools: s1code as shipped; raw: no PR or issue tools and no PR linking text"
+    )]
+    arm: Arm,
     #[arg(long, help = "Directory for results.jsonl and summary.md")]
     out: Option<PathBuf>,
     #[arg(
@@ -141,14 +151,34 @@ fn select(root: &Path, args: &Args) -> Result<Vec<Case>> {
         .filter(|case| args.case.is_empty() || args.case.contains(&case.id))
         .filter(|case| case.setup.harness.is_none_or(|only| only == harness))
         .collect();
+    let (selected, unreplayable): (Vec<Case>, Vec<Case>) = selected
+        .into_iter()
+        .partition(|case| args.arm == Arm::Tools || !replays_forge_tool(case));
+    if !unreplayable.is_empty() {
+        let ids: Vec<&str> = unreplayable.iter().map(|case| case.id.as_str()).collect();
+        eprintln!(
+            "mcp-tool-use: --arm raw skips {} cases whose prior turns call PR or issue tools: {}",
+            ids.len(),
+            ids.join(", ")
+        );
+    }
     if selected.is_empty() {
         return Err(EvalError::NoCase.into());
     }
     Ok(selected)
 }
 
-fn bases(template: &Template, model: Model, cases: &[Case]) -> Result<BTreeMap<BaseKey, Base>> {
-    let keys: BTreeSet<BaseKey> = cases.iter().map(BaseKey::of).collect();
+fn replays_forge_tool(case: &Case) -> bool {
+    case.prior_calls().any(|call| is_forge_tool(&call.tool))
+}
+
+fn bases(
+    template: &Template,
+    model: Model,
+    arm: Arm,
+    cases: &[Case],
+) -> Result<BTreeMap<BaseKey, Base>> {
+    let keys: BTreeSet<BaseKey> = cases.iter().map(|case| BaseKey::of(case, arm)).collect();
     keys.into_iter()
         .map(|key| Ok((key, Base::build(template, model, key)?)))
         .collect()
@@ -157,8 +187,8 @@ fn bases(template: &Template, model: Model, cases: &[Case]) -> Result<BTreeMap<B
 async fn evaluate(root: &Path, args: Args) -> Result<bool> {
     let selected = select(root, &args)?;
     let template = Template::load(root, Harness::Claude)?;
-    let bases = bases(&template, args.model, &selected)?;
-    let base_for = |case: &Case| &bases[&BaseKey::of(case)];
+    let bases = bases(&template, args.model, args.arm, &selected)?;
+    let base_for = |case: &Case| &bases[&BaseKey::of(case, args.arm)];
     let effort = args.effort.unwrap_or(Effort::High);
     if args.dry_run {
         for case in &selected {
@@ -186,6 +216,7 @@ async fn evaluate(root: &Path, args: Args) -> Result<bool> {
         effort,
         max_steps: args.max_steps.map_or(DEFAULT_MAX_STEPS, NonZeroUsize::get),
         shell_model: args.shell_model,
+        arm: args.arm,
     };
     let in_flight = Semaphore::new(args.concurrency.get());
     let runner = Runner {
@@ -213,9 +244,10 @@ async fn evaluate(root: &Path, args: Args) -> Result<bool> {
         .samples
         .map_or_else(|| "2-3 (adaptive)".to_owned(), |n| n.to_string());
     let header = format!(
-        "Commit `{commit}`, {} at {} effort, {samples} samples per case, template `{}`\n{}",
+        "Commit `{commit}`, {} at {} effort, arm {}, {samples} samples per case, template `{}`\n{}",
         args.model.id(),
         effort.as_str(),
+        args.arm.as_str(),
         template.file_name(),
         report::context_report(args.model)
     );
@@ -289,7 +321,18 @@ impl Runner<'_> {
         };
         match outcome {
             Ok(outcome) => {
-                let checks = grade::grade(&case.expect, outcome.as_run());
+                let expect = case.expect_for(self.config.arm);
+                let checks = grade::grade(expect, outcome.as_run());
+                let secret = expect.secret.as_ref().map(|secret| {
+                    secret::diagnostics(
+                        &secret::SecretRun {
+                            text: &outcome.text,
+                            final_text: &outcome.final_text,
+                            calls: &outcome.calls,
+                        },
+                        secret,
+                    )
+                });
                 row.pass = checks.iter().all(|check| check.pass);
                 row.graded = Some(Graded {
                     checks,
@@ -299,6 +342,8 @@ impl Runner<'_> {
                     final_text: outcome.final_text,
                     model_calls: outcome.model_calls,
                     cwd: outcome.cwd,
+                    linked: outcome.linked,
+                    secret,
                     transcript: outcome.transcript,
                 });
             }

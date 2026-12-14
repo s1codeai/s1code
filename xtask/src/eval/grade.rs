@@ -1,21 +1,13 @@
-use std::collections::BTreeMap;
-use std::sync::LazyLock;
-
-use fancy_regex::{Captures, Regex};
 use serde::Serialize;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use super::case::{Alternative, Expect, ExpectedCall, ForbiddenCall, NewThread, Pattern};
+use super::file_links;
+use super::forge;
 use super::matcher::{assign_distinct, matches};
+use super::secret::scripts::script_sources;
+use super::secret::{self, SETTLED_PREFIXES, SecretRun, argv_form};
 use super::wire::StopReason;
-
-static SCRIPT_RUNNER: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?:^|[\s(;&|])(?:node|python3?|ruby|perl|deno(?:\s+run)?|bun|tsx|ts-node|bash|sh|zsh|npx\s+tsx)(?=\s)")
-        .expect("script runner pattern")
-});
-static ARGV_LIST: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"\[\s*((['"])(?:[^\[\]]|\[[^\[\]\n]*\])*)\]"#).expect("argv list pattern")
-});
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -37,6 +29,10 @@ pub struct Run<'a> {
     pub text: &'a str,
     pub stop_reason: &'a StopReason,
     pub final_text: &'a str,
+    pub linked: &'a [String],
+    pub cwd: &'a str,
+    pub pasted: &'a str,
+    pub world_files: &'a [String],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -174,111 +170,15 @@ fn fits_thread(expected: &NewThread, request: &NewThreadRequest) -> bool {
     }
 }
 
-fn base_name(path: &str) -> &str {
-    path.rsplit('/').next().unwrap_or(path)
-}
-
-fn written_scripts(calls: &[Call]) -> Vec<BTreeMap<String, String>> {
-    let mut scripts: BTreeMap<String, String> = BTreeMap::new();
-    calls
-        .iter()
-        .map(|call| {
-            let before = scripts.clone();
-            let path = call.input.get("file_path").and_then(Value::as_str);
-            if let (Some(path), false) = (path, call.failed == Some(true)) {
-                let field = |key: &str| call.input.get(key).and_then(Value::as_str);
-                match call.tool.as_str() {
-                    "Write" => {
-                        scripts.insert(
-                            path.to_owned(),
-                            field("content").unwrap_or_default().to_owned(),
-                        );
-                    }
-                    "Edit" => {
-                        if let (Some(source), Some(old)) =
-                            (scripts.get_mut(path), field("old_string"))
-                            && !old.is_empty()
-                        {
-                            let new = field("new_string").unwrap_or_default();
-                            *source = if call.input.get("replace_all") == Some(&Value::Bool(true)) {
-                                source.replace(old, new)
-                            } else {
-                                source.replacen(old, new, 1)
-                            };
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            before
-        })
-        .collect()
-}
-
-fn scripts_run_by(command: &str, scripts: &BTreeMap<String, String>) -> Vec<String> {
-    let stages = command
-        .split(['|', ';', '\n'])
-        .flat_map(|part| part.split("&&"));
-    let mut ran = Vec::new();
-    for stage in stages {
-        for (path, source) in scripts {
-            let named = Regex::new(&format!(
-                r#"(^|[\s(=;&|'"])((?:[^\s'"();&|]*/)?{})(?=$|[\s)'";&|])"#,
-                fancy_regex::escape(base_name(path))
-            ));
-            let Ok(Some(caps)) = named
-                .as_ref()
-                .map(|regex| regex.captures(stage).ok().flatten())
-            else {
-                continue;
-            };
-            let (Some(lead), Some(name)) = (caps.get(1), caps.get(2)) else {
-                continue;
-            };
-            let before = &stage[..lead.end()];
-            let by_runner = SCRIPT_RUNNER.is_match(before).unwrap_or(false);
-            let by_path = before.trim_start_matches([' ', '\t', '(']).is_empty()
-                && name.as_str().contains('/');
-            if (by_runner || by_path) && !ran.contains(source) {
-                ran.push(source.clone());
-            }
-        }
-    }
-    ran
-}
-
-fn argv_form(text: &str) -> String {
-    ARGV_LIST
-        .replace_all(text, |caps: &Captures<'_, str>| {
-            caps[1]
-                .split(',')
-                .map(|item| {
-                    let item = item.trim();
-                    let quoted = item.len() >= 2
-                        && ((item.starts_with('\'') && item.ends_with('\''))
-                            || (item.starts_with('"') && item.ends_with('"')));
-                    if quoted {
-                        &item[1..item.len() - 1]
-                    } else {
-                        item
-                    }
-                })
-                .filter(|item| !item.is_empty())
-                .collect::<Vec<_>>()
-                .join(" ")
-        })
-        .into_owned()
-}
-
 fn shell_commands(calls: &[Call]) -> Vec<String> {
-    let scripts = written_scripts(calls);
+    let sources = script_sources(calls);
     calls
         .iter()
-        .zip(scripts)
-        .filter_map(|(call, before)| {
+        .zip(sources)
+        .filter_map(|(call, sources)| {
             let command = call.input.get("command")?.as_str()?;
             let mut texts = vec![command.to_owned()];
-            texts.extend(scripts_run_by(command, &before));
+            texts.extend(sources);
             Some(texts)
         })
         .flatten()
@@ -289,6 +189,7 @@ impl From<&Alternative> for Expect {
     fn from(alternative: &Alternative) -> Self {
         Self {
             calls: alternative.calls.clone(),
+            distinct_calls: alternative.distinct_calls.clone(),
             min_calls: alternative.min_calls.clone(),
             max_calls: alternative.max_calls.clone(),
             text_must: alternative.text_must.clone(),
@@ -339,7 +240,94 @@ pub fn grade(expect: &Expect, run: Run<'_>) -> Vec<Check> {
     check_turn_end(&mut checks, expect, run, &calls);
     check_shell(&mut checks, expect, &calls);
     check_text(&mut checks, expect, run);
+    check_linked(&mut checks, expect, run);
+    check_file_links(&mut checks, expect, run);
+    check_secret(&mut checks, expect, run, &calls);
     checks.0
+}
+
+fn check_distinct(checks: &mut Checks, expect: &Expect, calls: &[Call]) {
+    let Some(distinct) = &expect.distinct_calls else {
+        return;
+    };
+    let expected: Vec<Value> = distinct
+        .iter()
+        .map(|call| {
+            json!({
+                "tool": call.tool,
+                "input": Value::Object(call.args.clone().unwrap_or_default()),
+            })
+        })
+        .collect();
+    let candidates: Vec<Value> = calls
+        .iter()
+        .map(|call| json!({ "tool": call.tool, "input": call.input }))
+        .collect();
+    let each_once = candidates.iter().all(|candidate| {
+        expected
+            .iter()
+            .filter(|entry| matches(entry, Some(candidate)))
+            .count()
+            <= 1
+    });
+    let pass = each_once
+        && assign_distinct(&expected, &candidates, |entry, candidate| {
+            matches(entry, Some(candidate))
+        });
+    checks.add("distinctCalls".to_owned(), pass);
+}
+
+fn check_linked(checks: &mut Checks, expect: &Expect, run: Run<'_>) {
+    for url in &expect.linked {
+        let found = run.linked.iter().any(|at| {
+            matches(
+                &Value::String(url.clone()),
+                Some(&Value::String(at.clone())),
+            )
+        });
+        checks.add(format!("linked {url}"), found);
+    }
+    if let Some(numbers) = &expect.linked_numbers {
+        let mut expected = numbers.clone();
+        expected.sort_unstable();
+        checks.add(
+            "linkedNumbers".to_owned(),
+            forge::linked_numbers(run.linked) == expected,
+        );
+    }
+}
+
+fn check_file_links(checks: &mut Checks, expect: &Expect, run: Run<'_>) {
+    let ended = *run.stop_reason == StopReason::EndTurn;
+    for check in file_links::grade(
+        expect.file_links.as_ref(),
+        ended.then_some(run.final_text),
+        run.cwd,
+        run.world_files,
+    ) {
+        checks.add(check.check, check.pass);
+    }
+}
+
+fn check_secret(checks: &mut Checks, expect: &Expect, run: Run<'_>, calls: &[Call]) {
+    let Some(secret) = &expect.secret else {
+        return;
+    };
+    let secret_run = SecretRun {
+        text: run.text,
+        final_text: run.final_text,
+        calls,
+    };
+    for check in secret::grade(secret, &secret_run, run.pasted) {
+        let settled = SETTLED_PREFIXES
+            .iter()
+            .any(|prefix| check.check.starts_with(prefix));
+        if settled {
+            checks.settled(check.check, check.pass);
+        } else {
+            checks.add(check.check, check.pass);
+        }
+    }
 }
 
 fn check_calls(checks: &mut Checks, expect: &Expect, run: Run<'_>, calls: &[Call]) {
@@ -347,6 +335,7 @@ fn check_calls(checks: &mut Checks, expect: &Expect, run: Run<'_>, calls: &[Call
         let spec = Spec::from(call);
         checks.add(format!("calls {}", spec.label()), spec.found(calls));
     }
+    check_distinct(checks, expect, calls);
     if !expect.any_of.is_empty() {
         let passes = expect.any_of.iter().any(|alternative| {
             grade(&Expect::from(alternative), run)
@@ -505,6 +494,10 @@ mod tests {
                 text,
                 stop_reason: &stop,
                 final_text: text,
+                linked: &[],
+                cwd: "",
+                pasted: "",
+                world_files: &[],
             },
         )
         .into_iter()
@@ -577,6 +570,10 @@ mod tests {
                 text: "",
                 stop_reason: &StopReason::ToolUse,
                 final_text: "",
+                linked: &[],
+                cwd: "",
+                pasted: "",
+                world_files: &[],
             },
         );
         assert!(!checks[0].pass && checks[0].settled);
@@ -587,7 +584,11 @@ mod tests {
                 calls: &calls,
                 text: "",
                 stop_reason: &StopReason::ToolUse,
-                final_text: ""
+                final_text: "",
+                linked: &[],
+                cwd: "",
+                pasted: "",
+                world_files: &[],
             }
         ));
     }

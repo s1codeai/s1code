@@ -1,7 +1,7 @@
 use serde_json::Value;
 
 use super::base::{Base, normalize_tool_name};
-use super::case::Case;
+use super::case::{Arm, Case};
 use super::error::EvalError;
 use super::grade::{self, Call, Run};
 use super::messages::{self, TOOL_LOADED};
@@ -16,6 +16,7 @@ pub struct RunConfig {
     pub effort: Effort,
     pub max_steps: usize,
     pub shell_model: ShellModel,
+    pub arm: Arm,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -32,7 +33,10 @@ pub struct Outcome {
     pub final_text: String,
     pub model_calls: usize,
     pub cwd: String,
+    pub linked: Vec<String>,
     pub transcript: Vec<Message>,
+    pub pasted: String,
+    pub world_files: Vec<String>,
 }
 
 impl Outcome {
@@ -42,6 +46,10 @@ impl Outcome {
             text: &self.text,
             stop_reason: &self.stop_reason,
             final_text: &self.final_text,
+            linked: &self.linked,
+            cwd: &self.cwd,
+            pasted: &self.pasted,
+            world_files: &self.world_files,
         }
     }
 }
@@ -98,6 +106,25 @@ pub async fn sample<C: ModelClient>(
     let mut stop_reason = StopReason::MaxSteps;
     let mut final_text = String::new();
     let mut model_calls = 0;
+    let pasted = case.pasted();
+    let world_files = case.world_files();
+    let expect = case.expect_for(config.arm);
+    let early = |calls: &[Call], said: &[String], stop_reason: &StopReason, linked: &[String]| {
+        let text = said.join("\n\n");
+        grade::failed_early(
+            expect,
+            Run {
+                calls,
+                text: &text,
+                stop_reason,
+                final_text: "",
+                linked,
+                cwd: &base.environment.cwd,
+                pasted: &pasted,
+                world_files: &world_files,
+            },
+        )
+    };
     let result = async {
         for step in 0..max_steps(case, config) {
             model_calls += 1;
@@ -132,7 +159,7 @@ pub async fn sample<C: ModelClient>(
                 final_text = texts.join("\n\n");
                 break;
             }
-            if fails_early(case, &calls, &said, &stop_reason) {
+            if early(&calls, &said, &stop_reason, &sample.linked) {
                 stop_reason = StopReason::FailedEarly;
                 break;
             }
@@ -141,7 +168,7 @@ pub async fn sample<C: ModelClient>(
                 role: Role::User,
                 content: results,
             });
-            if fails_early(case, &calls, &said, &stop_reason) {
+            if early(&calls, &said, &stop_reason, &sample.linked) {
                 stop_reason = StopReason::FailedEarly;
                 break;
             }
@@ -158,19 +185,11 @@ pub async fn sample<C: ModelClient>(
         final_text,
         model_calls,
         cwd: base.environment.cwd.clone(),
+        linked: sample.linked.clone(),
         transcript: conversation.split_off(start),
+        pasted,
+        world_files,
     })
-}
-
-fn fails_early(case: &Case, calls: &[Call], said: &[String], stop_reason: &StopReason) -> bool {
-    let text = said.join("\n\n");
-    let progress = Run {
-        calls,
-        text: &text,
-        stop_reason,
-        final_text: "",
-    };
-    grade::failed_early(&case.expect, progress)
 }
 
 async fn answer_tools<C: ModelClient>(
