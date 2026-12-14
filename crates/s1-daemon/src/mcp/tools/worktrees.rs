@@ -3,12 +3,10 @@ use std::path::{Path, PathBuf};
 
 use s1_protocol::ids::{ClientMsgId, ThreadId};
 use s1_protocol::model::ThreadSummary;
-use s1_protocol::permission::PermissionMode;
 use s1_protocol::platform::canonicalize;
 use serde::{Deserialize, Serialize};
 
 use super::{Context, delegated_from};
-use crate::git::process::{REPOSITORY_HOOKS, RepositoryHooks};
 use crate::git::repo;
 use crate::mcp::args::{Name, Prompt, StrictLimit, page};
 use crate::mcp::error::{FailureCode, ToolError, ToolResult, ensure_local};
@@ -497,23 +495,16 @@ pub async fn handoff(cx: &Context<'_>, args: HandoffArgs) -> ToolResult<HandoffR
     let start_from_origin = args
         .start_from_origin
         .unwrap_or_else(|| cx.engine.worktree_start_from_origin());
-    let hooks = if caller.permission_mode == PermissionMode::FullAccess {
-        RepositoryHooks::All
-    } else {
-        RepositoryHooks::None
-    };
-    let moved = REPOSITORY_HOOKS
-        .scope(
-            hooks,
-            cx.engine.move_to_worktree(
-                s1_protocol::worktree::ThreadMoveToWorktreeParams {
-                    thread_id: id.clone(),
-                    branch: Some(branch),
-                    base_ref: Some(base_ref),
-                    start_from_origin: Some(start_from_origin),
-                },
-                crate::worktree::MoveOrigin::Agent,
-            ),
+    let moved = cx
+        .engine
+        .move_to_worktree(
+            s1_protocol::worktree::ThreadMoveToWorktreeParams {
+                thread_id: id.clone(),
+                branch: Some(branch),
+                base_ref: Some(base_ref),
+                start_from_origin: Some(start_from_origin),
+            },
+            crate::worktree::MoveOrigin::Agent,
         )
         .await
         .map_err(|error| operation_failed(format!("Unable to create the worktree: {error}")))?;
