@@ -132,7 +132,7 @@ export const SummaryPlacement = context<SummaryPlace>("card");
 
 export function SummaryBody(props: { testID?: string; ref?: (view: ViewRef) => void; children: JSX.Element }) {
   return (
-    <View ref={props.ref} testID={props.testID} class="min-w-0" classList={{ "px-1 pb-1": SummaryPlacement() === "card", "pb-0.5": SummaryPlacement() === "inline" }}>
+    <View ref={props.ref} testID={props.testID} class="min-w-0 overflow-hidden" classList={{ "px-1 pb-1": SummaryPlacement() === "card", "pb-0.5": SummaryPlacement() === "inline" }}>
       {props.children}
     </View>
   );

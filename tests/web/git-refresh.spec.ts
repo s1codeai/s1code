@@ -1,17 +1,8 @@
-import { execFileSync } from "node:child_process";
 import { mkdtemp, rmdir, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { activeCheckout, type Snapshot } from "./checkout";
+import { activeCheckout, git, type Snapshot } from "./checkout";
 import { call } from "./daemon";
-
-function git(root: string, ...args: string[]) {
-  return execFileSync("git", ["-c", "user.name=S1 Web Spec", "-c", "user.email=web-spec@example.invalid", "-C", root, ...args], {
-    env: { PATH: process.env.PATH ?? "", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "ignore"],
-  }).trim();
-}
 
 test("Refresh in the Diff panel picks up a commit made outside the app", async ({ page, baseURL }) => {
   await page.goto("/");

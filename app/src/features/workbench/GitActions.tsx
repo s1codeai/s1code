@@ -153,7 +153,7 @@ export function GitActionButton(props: { controls: GitControls; scope: "changes"
           }} />
       </If>
       <If when={git.info()?.repo || (git.checkoutKey() && !git.info())}>
-        <View class="min-w-0 shrink flex-row items-center gap-2" classList={{ "w-full": row() }} testID={id("actions")}>
+        <View class="min-w-0 shrink flex-row items-center gap-2" classList={{ "w-full": row(), "max-w-[66%]": props.tight, "shrink-0": props.tight }} testID={id("actions")}>
           <If when={!row() && !props.tight && result()}>
             {(text) => <Txt testID={id("result")} size="small" tone="3" lines={1} shrink middle>{text()}</Txt>}
           </If>

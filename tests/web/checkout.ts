@@ -1,5 +1,14 @@
+import { execFileSync } from "node:child_process";
 import type { Page } from "@playwright/test";
 import { call } from "./daemon";
+
+export function git(root: string, ...args: string[]) {
+  return execFileSync("git", ["-c", "user.name=S1 Web Spec", "-c", "user.email=web-spec@example.invalid", "-C", root, ...args], {
+    env: { PATH: process.env.PATH ?? "", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
+}
 
 export type Snapshot = {
   projects: { project_id: string; workspace_root: string }[];

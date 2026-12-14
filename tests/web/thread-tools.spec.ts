@@ -80,7 +80,7 @@ test("an open changes summary keeps its files while Git refreshes", async ({ pag
   const origin = baseURL ?? "";
   let hold = false;
   const held: (() => void)[] = [];
-  const requested = Promise.withResolvers<void>();
+  let requested = Promise.withResolvers<void>();
   await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
     const server = route.connectToServer();
     route.onMessage((message) => {
@@ -96,6 +96,10 @@ test("an open changes summary keeps its files while Git refreshes", async ({ pag
   const { threadId, root } = await activeThread(page, origin);
   const fixture = await mkdtemp(join(root, "s1-tools-refresh-"));
   const refresh = async () => expect((await call(origin, "git.status.refresh", { thread_id: threadId })).ok).toBe(true);
+  const settings = await call<{ diff?: { ignore_whitespace?: boolean } }>(origin, "settings.get");
+  const ignoring = settings.result?.diff?.ignore_whitespace ?? true;
+  const whitespace = async (ignore_whitespace: boolean) =>
+    expect((await call(origin, "settings.update", { diff: { ignore_whitespace } })).ok).toBe(true);
   try {
     await writeFile(join(fixture, "first.txt"), "first\n", { flag: "wx" });
     await refresh();
@@ -111,7 +115,17 @@ test("an open changes summary keeps its files while Git refreshes", async ({ pag
     hold = false;
     for (const send of held.splice(0)) send();
     await expect(summary).toContainText("second.txt");
+    requested = Promise.withResolvers<void>();
+    hold = true;
+    await whitespace(!ignoring);
+    await requested.promise;
+    await expect(summary).toContainText("second.txt");
+    await expect(summary).not.toContainText("Loading diff");
+    hold = false;
+    for (const send of held.splice(0)) send();
+    await expect(summary).toContainText("second.txt");
   } finally {
+    await whitespace(ignoring);
     await rm(fixture, { recursive: true, force: true });
   }
 });
