@@ -1,4 +1,5 @@
 import { expect, test, type WebSocketRoute } from "@playwright/test";
+import { openSeededThread, seededThread, selectSeededThread } from "./checkout";
 import { call } from "./daemon";
 
 test("Review shows checks, opens peer tabs, and renders a paged PR diff", async ({ page, baseURL }) => {
@@ -403,10 +404,7 @@ test("GitHub pages read daemon workspaces in the browser", async ({ page }) => {
 
 test("linked items belong to the current chat and survive reload", async ({ page }) => {
   const id = (name: string) => page.getByTestId(name);
-  const row = id("sidebar").getByRole("button", { name: "Fix the workspace sidebar hover and context menu", exact: true });
-  await page.goto("/");
-  await row.click();
-  await expect(id("thread-title")).toContainText("Fix the workspace sidebar");
+  const row = await openSeededThread(page);
   await id("nav-search").click();
   const palette = id("search-dialog");
   await palette.getByPlaceholder("Search chats, workspaces and actions…").fill("Linked items");
@@ -417,6 +415,7 @@ test("linked items belong to the current chat and survive reload", async ({ page
   await id("dialog-close").click();
   await expect(id("thread-issue-dialog")).toHaveCount(0);
   await page.reload();
+  await selectSeededThread(page);
   await expect(id("linked-items-empty")).toBeVisible();
   await id("linked-add-pr").click();
   await expect(id("thread-pr-dialog")).toBeVisible();
@@ -427,7 +426,7 @@ test("linked items belong to the current chat and survive reload", async ({ page
   await expect(id("linked-items")).toHaveCount(0);
   await row.click({ button: "right" });
   await id("thread-menu-linked").click();
-  await expect(id("thread-title")).toContainText("Fix the workspace sidebar");
+  await expect(id("thread-title")).toHaveAccessibleName(seededThread);
   await expect(id("linked-items-empty")).toBeVisible();
   await expect(id("tab-linked")).toHaveCount(1);
   await id("workbench-add-trigger").click();

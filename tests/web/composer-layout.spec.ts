@@ -1,5 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { archiveThread, startScenario } from "./scenarios";
+import { openSeededThread } from "./checkout";
+import { archiveThread, openSegments, startScenario, topmostWorked } from "./scenarios";
 
 async function horizontalBounds(element: Locator) {
   const box = await element.boundingBox();
@@ -8,8 +9,7 @@ async function horizontalBounds(element: Locator) {
 }
 
 test("the reading inset and composer overhang stay aligned across the wide breakpoint", async ({ page }) => {
-  await page.goto("/");
-  await page.getByTestId("sidebar").getByRole("button", { name: "Fix the workspace sidebar hover and context menu", exact: true }).click();
+  await openSeededThread(page);
   const main = page.getByTestId("main");
   const composer = page.getByTestId("composer-bar");
   const conversation = page.getByTestId("conversation");
@@ -30,22 +30,34 @@ test("the reading inset and composer overhang stay aligned across the wide break
 });
 
 test("the navigation preview aligns with the hovered message tick", async ({ page }) => {
-  await startScenario(page, "tools", "Open a thread for message navigation");
-  await expect(page.getByTestId("worked")).toBeVisible();
-  const prompt = "Check message navigation";
-  await page.getByTestId("composer-input").locator("textarea").fill(prompt);
-  await page.getByTestId("send").click();
-  await expect(page.getByTestId("conversation").getByTestId("worked")).toHaveCount(2);
-  const tick = page.getByTestId("nav-rail").getByRole("button", { name: `Jump to “${prompt}”` });
-  await tick.hover();
-  const preview = page.getByTestId("nav-preview").filter({ hasText: prompt });
-  await expect(preview).toBeVisible();
-  const [box, bar] = await Promise.all([preview.boundingBox(), tick.boundingBox()]);
-  if (!box || !bar) throw new Error("Missing navigation preview bounds");
-  const bottom = page.viewportSize()!.height - 8;
-  expect(Math.round(box.y)).toBe(Math.round(Math.min(bottom - box.height, Math.max(8, bar.y))));
-  await page.mouse.move(4, 4);
-  await archiveThread(page, "Open a thread for message navigation");
+  const title = "Open a thread for message navigation";
+  await startScenario(page, "tools", title);
+  try {
+    const transcript = page.getByTestId("conversation");
+    await expect(transcript.getByTestId("worked")).toBeVisible();
+    const prompt = "Check message navigation";
+    await page.getByTestId("composer-input").locator("textarea").fill(prompt);
+    await page.getByTestId("send").click();
+    await expect(transcript.getByTestId("worked")).toHaveCount(2);
+    await expect(transcript.getByTestId("working")).toHaveCount(0);
+    const tick = page.getByTestId("nav-rail").getByRole("button", { name: `Jump to “${prompt}”` });
+    const marker = await tick.getAttribute("data-testid");
+    await tick.hover();
+    const bounds = await page.waitForFunction(({ marker, prompt }) => {
+      const bar = document.querySelector(`[data-testid="${marker}"]`);
+      const preview = document.querySelector('[data-testid="nav-preview"]');
+      if (!bar || !preview?.textContent?.includes(prompt) || !preview.checkVisibility({ opacityProperty: true })) return null;
+      const box = preview.getBoundingClientRect();
+      return { y: box.y, height: box.height, top: bar.getBoundingClientRect().y };
+    }, { marker, prompt }, { timeout: 5000 });
+    const box = await bounds.jsonValue();
+    if (!box) throw new Error("Missing navigation preview bounds");
+    const bottom = page.viewportSize()!.height - 8;
+    expect(Math.round(box.y)).toBe(Math.round(Math.min(bottom - box.height, Math.max(8, box.top))));
+  } finally {
+    await page.mouse.move(4, 4);
+    await archiveThread(page, title);
+  }
 });
 
 for (const width of [1180, 420]) {
@@ -54,14 +66,13 @@ for (const width of [1180, 420]) {
     page.on("console", (message) => {
       if (message.text().includes("IndexSizeError")) warnings.push(message.text());
     });
-    await page.goto("/");
-    await page.getByTestId("sidebar").getByRole("button", { name: "Fix the workspace sidebar hover and context menu", exact: true }).click();
+    await openSeededThread(page);
     await page.setViewportSize({ width, height: 980 });
     const transcript = page.getByTestId("conversation");
-    await transcript.getByTestId("worked").first().click();
-    const folded = transcript.locator('[data-testid="trace-segment"][aria-expanded="false"]').filter({ visible: true });
-    await expect(folded.first()).toBeVisible();
-    for (let left = await folded.count(); left > 0; left = await folded.count()) await folded.first().click();
+    await expect(page.getByTestId(width < 600 ? "open-drawer" : "sidebar")).toBeVisible();
+    const worked = await topmostWorked(transcript);
+    await worked.click();
+    await openSegments(transcript);
     const editor = page.getByTestId("composer-input");
     const placeholder = await horizontalBounds(editor.getByText("Send a follow-up", { exact: false }).filter({ visible: true }).last());
     const draft = "Check the reading axes";
@@ -115,8 +126,7 @@ for (const width of [1180, 420]) {
 }
 
 test("composer suggestions overlay the transcript and find workspace files before the first message", async ({ page }) => {
-  await page.goto("/");
-  await page.getByTestId("sidebar").getByRole("button", { name: "Fix the workspace sidebar hover and context menu", exact: true }).click();
+  await openSeededThread(page);
   const transcript = page.getByTestId("conversation");
   await expect(transcript).toBeVisible();
   const bounds = await transcript.boundingBox();

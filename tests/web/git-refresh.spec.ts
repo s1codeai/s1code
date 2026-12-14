@@ -1,7 +1,7 @@
 import { mkdtemp, rmdir, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { activeCheckout, git, type Snapshot } from "./checkout";
+import { activeCheckout, activeThread, git, openSeededThread } from "./checkout";
 import { call } from "./daemon";
 
 test("Refresh in the Diff panel picks up a commit made outside the app", async ({ page, baseURL }) => {
@@ -142,13 +142,9 @@ test("Pull reports an update and a branch that is already synchronized", async (
 });
 
 test("Restoring local branch drift and switching intentionally through the picker", async ({ page, baseURL }) => {
-  await page.goto("/");
-  const title = (await page.getByTestId("thread-title").innerText()).trim();
-  const snapshot = await call<Snapshot>(baseURL ?? "", "env.subscribe");
-  const thread = snapshot.result?.threads.find((candidate) => candidate.title === title && !candidate.archived);
-  const project = snapshot.result?.projects.find((candidate) => candidate.project_id === thread?.project_id);
-  const root = project?.workspace_root;
-  if (!root || thread?.worktree_path) throw new Error(`no local checkout for ${title}`);
+  await openSeededThread(page);
+  const { root, worktree } = await activeThread(page, baseURL ?? "");
+  expect(worktree).toBeFalsy();
   const trigger = page.getByTestId("composer-branch-picker");
   await expect(trigger).toContainText("main");
   git(root, "switch", "-c", "web-picker-branch");
@@ -185,10 +181,8 @@ test("Restoring local branch drift and switching intentionally through the picke
 
 test("Automatic pull respects the project override and reports the fast-forward", async ({ page, baseURL }) => {
   const origin = baseURL ?? "";
-  await page.goto("/");
-  const root = await activeCheckout(page, origin);
-  const snapshot = await call<Snapshot>(origin, "env.subscribe");
-  const project = snapshot.result?.projects.find(({ workspace_root }) => workspace_root === root);
+  await openSeededThread(page);
+  const { root, project } = await activeThread(page, origin);
   if (!project) throw new Error("missing workspace project");
   git(root, "add", "--", ".");
   git(root, "commit", "--quiet", "--allow-empty", "-m", "Prepare automatic pull fixture");
