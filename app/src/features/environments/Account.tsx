@@ -7,7 +7,7 @@ import { reportAsync } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
 import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
-import { approveConnectHostRequest, listConnectEnvironments, listConnectHostRequests, rejectConnectHostRequest, unlinkDiscoveredEnvironment } from "../../store/connect";
+import { openConnectBrowser, approveConnectHostRequest, listConnectEnvironments, listConnectHostRequests, rejectConnectHostRequest, unlinkDiscoveredEnvironment } from "../../store/connect";
 import type { ActionResult, ConnectEnvironmentView, ConnectHostRequestView, ConnectListView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
@@ -128,7 +128,7 @@ export function SignInDialog() {
                 variant={browser() ? "outline" : "solid"}
                 icon="external"
                 label={browser() ? t("connect.openAgain") : t("connect.openSignIn")}
-                onPress={() => void openUrl(url())}
+                onPress={() => void (browser() ? openConnectBrowser(url()) : openUrl(url()))}
                 testID="connect-open"
               />
             )}

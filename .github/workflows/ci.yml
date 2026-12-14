@@ -45,7 +45,7 @@ jobs:
           APP_PATHS: ^(app/|crates/(s1-client-core|s1-daemon|s1-protocol|s1-provider|s1-transport|s1-wire)/|crates/s1-acp/tests/fixtures/|xtask/src/(main|check_app|live_tests|test_ids|source)\.rs$|scripts/(shots\.sh|clippy-production\.sh|lib/daemon\.sh)$|Cargo\.(toml|lock)$|\.cargo/config\.toml$)
           BROWSER_PATHS: ^(tests/web/|scripts/(web\.sh|web-daemon\.mjs|seed-development\.sh|lib/)|app/|crates/(s1-client-core|s1-daemon|s1-protocol|s1-provider|s1-transport|s1-wire)/|crates/s1-acp/tests/fixtures/|Cargo\.(toml|lock)$|\.cargo/config\.toml$)
           SCRIPTS_PATHS: ^(scripts/|tests/connect/|crates/|Cargo\.(toml|lock)$|\.cargo/config\.toml$)
-          WINDOWS_PATHS: ^(crates/|Cargo\.(toml|lock)$|\.cargo/config\.toml$|app/ext/s1-native/|scripts/package-windows\.ps1$|xtask/)
+          WINDOWS_PATHS: ^(crates/|Cargo\.(toml|lock)$|\.cargo/config\.toml$|app/ext/s1-native/|scripts/.*windows.*\.(ps1|iss)$|xtask/)
         run: |
           files=""
           known=false
@@ -361,6 +361,19 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v5
+      - name: Check browser discovery in Windows PowerShell
+        shell: powershell
+        run: '& ./app/ext/s1-native/src/connect/browser.ps1'
+      - name: Exercise the Windows installer with a fixture bundle
+        shell: pwsh
+        run: |
+          $bundle = Join-Path $env:RUNNER_TEMP "fixture\s1code"
+          New-Item -ItemType Directory -Path "$bundle\nsh\assets" -Force | Out-Null
+          foreach ($file in "s1code.exe", "s1-daemon.exe", "nsh\app.json", "nsh\assets\nsh-updater.json", "nsh\bundle.nshc") {
+            Set-Content "$bundle\$file" -Value $file
+          }
+          & scripts/windows-setup.ps1 -Bundle $bundle -Version "1.2.3"
+          & scripts/test-windows-setup.ps1 -Setup "$env:RUNNER_TEMP\fixture\s1code-windows-x64-setup.exe" -Archive "$env:RUNNER_TEMP\fixture\s1code-1.2.3-windows-x86_64.zip"
       - id: toolchain
         uses: dtolnay/rust-toolchain@stable
         with:

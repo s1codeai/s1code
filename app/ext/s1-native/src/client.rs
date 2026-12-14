@@ -283,6 +283,15 @@ impl Client {
         live::configure(sys);
         connect::begin(relay, clerk, client_id).await
     }
+    pub async fn open_connect_browser(url: String) -> bool {
+        #[cfg(any(target_os = "macos", windows))]
+        return connect::browser::open(url).await;
+        #[cfg(not(any(target_os = "macos", windows)))]
+        {
+            let _ = url;
+            false
+        }
+    }
     pub async fn finish_connect_sign_in(attempt_id: u32) -> ActionResult {
         connect::finish(attempt_id).await
     }

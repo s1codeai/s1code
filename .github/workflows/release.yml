@@ -215,16 +215,7 @@ jobs:
           security find-identity -v -p codesigning "$keychain" | grep -Fq "$IDENTITY"
           echo "S1_MACOS_SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
       - name: Configure app version and updater
-        run: |
-          jq --arg version "$VERSION" --argjson build "$S1_APP_BUILD" \
-            --arg repository "$GITHUB_REPOSITORY" --arg key "$S1_UPDATER_PUBLIC_KEY" \
-            --arg root "$S1_NSHPKG_ROOT_PUBLIC_KEY" '
-              .version = $version | .build = $build |
-              .updater //= ({github: $repository, source: "runtime", publicKey: $key} +
-                (if $root == "" then {} else {packages: {source: "runtime", roots: [$root]}} end)) |
-              if .updater.publicKey == $key then . else error("Updater public key differs from S1_UPDATER_PUBLIC_KEY") end
-            ' app/nsh.json > "$RUNNER_TEMP/nsh.json"
-          mv "$RUNNER_TEMP/nsh.json" app/nsh.json
+        run: bash scripts/configure-app-updater.sh
       - name: Package and notarize
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -312,10 +303,17 @@ jobs:
           }
       - shell: pwsh
         run: '"$env:LOCALAPPDATA\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append'
+      - name: Configure app version and updater
+        run: bash scripts/configure-app-updater.sh
       - name: Package Windows app and daemon
         shell: pwsh
         run: |
-          & scripts/package-windows.ps1 -Format setup
+          & scripts/package-windows.ps1 -Format bundle
+          $config = Get-Content -Raw "target\windows\s1code\nsh\assets\nsh-updater.json" | ConvertFrom-Json
+          if ($config.version -ne $env:VERSION -or $config.build -ne $env:S1_APP_BUILD -or
+              $config.publicKey -cne $env:S1_UPDATER_PUBLIC_KEY -or $config.source -ne 'runtime') {
+            throw "Windows updater metadata differs from the release"
+          }
           $daemon = "target\windows\s1code\s1-daemon.exe"
           python scripts/check-release-endpoints.py $daemon "target\windows\s1code\s1code.exe"
           if ($LASTEXITCODE -ne 0) { throw "development endpoint found in Windows package" }
@@ -323,25 +321,45 @@ jobs:
           if ($reported -ne "s1-daemon $env:S1_DAEMON_VERSION") {
             throw "unexpected daemon version: $reported"
           }
+      - name: Sign Windows binaries and build the installer and updater archive
+        shell: pwsh
+        env:
+          SIGNING_PFX: ${{ secrets.S1_WINDOWS_SIGNING_PFX }}
+          SIGNING_PASSWORD: ${{ secrets.S1_WINDOWS_SIGNING_PASSWORD }}
+          REQUIRE_SIGNATURE: ${{ vars.S1_WINDOWS_REQUIRE_SIGNATURE }}
+        run: |
+          $thumbprint = ""
+          if ($env:SIGNING_PFX -or $env:SIGNING_PASSWORD -or $env:REQUIRE_SIGNATURE -eq "true") {
+            if (!$env:SIGNING_PFX -or !$env:SIGNING_PASSWORD) { throw "Missing Windows signing credentials" }
+            $pfx = Join-Path $env:RUNNER_TEMP "signing.pfx"
+            try {
+              [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SIGNING_PFX))
+              $password = ConvertTo-SecureString $env:SIGNING_PASSWORD -AsPlainText -Force
+              $certs = @(Import-PfxCertificate -FilePath $pfx -Password $password -CertStoreLocation Cert:\CurrentUser\My |
+                Where-Object HasPrivateKey)
+              if ($certs.Count -ne 1) { throw "Expected one signing certificate with a private key in the PFX" }
+              $thumbprint = $certs[0].Thumbprint
+            } finally {
+              Remove-Item $pfx -ErrorAction SilentlyContinue
+              Remove-Item Env:SIGNING_PFX, Env:SIGNING_PASSWORD
+            }
+          } else {
+            Write-Output "::warning::No Windows certificate configured. Publishing without Authenticode."
+          }
+          $bundle = (Resolve-Path "target\windows\s1code").Path
+          try {
+            & scripts/windows-setup.ps1 -Bundle $bundle -Version $env:VERSION -SigningThumbprint $thumbprint
+          } finally {
+            if ($thumbprint) { Remove-Item "Cert:\CurrentUser\My\$thumbprint" -DeleteKey }
+          }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Move-Item -Path "target\windows\s1code-windows-x64-setup.exe" -Destination "dist\s1code-windows-x64-setup.exe" -Force
-          Compress-Archive -Path $daemon -DestinationPath "dist\s1-daemon-windows-x64.zip" -Force
+          Move-Item "target\windows\s1code-windows-x64-setup.exe" dist
+          Move-Item "target\windows\s1code-$env:VERSION-windows-x86_64.zip" dist
+          Compress-Archive -Path "$bundle\s1-daemon.exe" -DestinationPath "dist\s1-daemon-windows-x64.zip" -Force
       - name: Verify Windows installation and removal
         shell: pwsh
         run: |
-          $install = Join-Path $env:RUNNER_TEMP "s1code install"
-          $silent = @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART")
-          $setup = Start-Process "dist\s1code-windows-x64-setup.exe" -ArgumentList ($silent + ('/DIR="' + $install + '"')) -Wait -PassThru
-          if ($setup.ExitCode -ne 0) { throw "Installation failed: $($setup.ExitCode)" }
-          foreach ($file in "s1code.exe", "s1-daemon.exe") {
-            if ((Get-FileHash "$install\$file").Hash -ne (Get-FileHash "target\windows\s1code\$file").Hash) {
-              throw "Installed $file differs from the packaged binary"
-            }
-          }
-          $remove = Start-Process "$install\unins000.exe" -ArgumentList $silent -Wait -PassThru
-          if ($remove.ExitCode -ne 0 -or (Test-Path "$install\s1code.exe") -or (Test-Path "$install\s1-daemon.exe")) {
-            throw "Uninstall failed: $($remove.ExitCode)"
-          }
+          & scripts/test-windows-setup.ps1 -Setup "dist\s1code-windows-x64-setup.exe" -Archive "dist\s1code-$env:VERSION-windows-x86_64.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: release-windows
@@ -372,16 +390,7 @@ jobs:
         run: curl -fsSL --retry 3 https://nsh.dev/install.sh | NSH_VERSION="v$NSH_VERSION" sh
       - run: echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
       - name: Configure app version and updater
-        run: |
-          jq --arg version "$VERSION" --argjson build "$GITHUB_RUN_NUMBER" \
-            --arg repository "$GITHUB_REPOSITORY" --arg key "$S1_UPDATER_PUBLIC_KEY" \
-            --arg root "$S1_NSHPKG_ROOT_PUBLIC_KEY" '
-              .version = $version | .build = $build |
-              .updater //= ({github: $repository, source: "runtime", publicKey: $key} +
-                (if $root == "" then {} else {packages: {source: "runtime", roots: [$root]}} end)) |
-              if .updater.publicKey == $key then . else error("Updater public key differs from S1_UPDATER_PUBLIC_KEY") end
-            ' app/nsh.json > "$RUNNER_TEMP/nsh.json"
-          mv "$RUNNER_TEMP/nsh.json" app/nsh.json
+        run: bash scripts/configure-app-updater.sh
       - uses: actions/download-artifact@v4
         with:
           pattern: release-*
@@ -426,7 +435,7 @@ jobs:
             echo "| Linux desktop | Coming soon |"
             echo
             echo "macOS: open the disk image and drag **s1code** onto **Applications**."
-            echo "Windows users can run the installer and open **s1code** from the Start menu. The installer is unsigned, so SmartScreen may show a warning."
+            echo "Windows users can run the installer and open **s1code** from the Start menu. Check the installer’s digital signature in Properties. SmartScreen may warn for unsigned or unfamiliar releases."
             echo
             echo "<details><summary>Other files</summary>"
             echo
@@ -452,7 +461,7 @@ jobs:
           for archive in previous/*.tar.gz; do
             previous_args+=(--previous "$archive")
           done
-          nsh update-manifest "dist/s1code-$VERSION-macos-aarch64.tar.gz" "dist/s1code-$VERSION-macos-x86_64.tar.gz" \
+          nsh update-manifest "dist/s1code-$VERSION-macos-aarch64.tar.gz" "dist/s1code-$VERSION-macos-x86_64.tar.gz" "dist/s1code-$VERSION-windows-x86_64.zip" \
             --entry app --key "$key" "${previous_args[@]}" --notes "$RUNNER_TEMP/changes.md" \
             --base-url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION" -o dist
       - name: Sign SHA256SUMS
@@ -469,7 +478,7 @@ jobs:
           [[ "$spki" == "302a300506032b6570032100$PUBLIC_KEY" ]]
           files=(s1code-macos-arm64.dmg s1code-macos-x64.dmg s1code-windows-x64-setup.exe s1-daemon-linux-x64.tar.gz s1-daemon-linux-arm64.tar.gz s1-daemon-macos-arm64.tar.gz s1-daemon-macos-x64.tar.gz s1-daemon-windows-x64.zip)
           shopt -s nullglob
-          files+=("s1code-$VERSION-macos-aarch64.tar.gz" "s1code-$VERSION-macos-x86_64.tar.gz" *.patch latest.json latest.json.sig)
+          files+=("s1code-$VERSION-macos-aarch64.tar.gz" "s1code-$VERSION-macos-x86_64.tar.gz" "s1code-$VERSION-windows-x86_64.zip" *.patch latest.json latest.json.sig)
           sha256sum "${files[@]}" > SHA256SUMS
           openssl pkeyutl -sign -rawin -inkey "$key" -in SHA256SUMS -out SHA256SUMS.sig
           (( $(wc -c < SHA256SUMS.sig) == 64 ))
@@ -482,7 +491,7 @@ jobs:
           fi
           shopt -s nullglob
           gh release create "v$VERSION" s1code-macos-*.dmg s1code-windows-x64-setup.exe s1-daemon-*.tar.gz s1-daemon-*.zip \
-            s1code-*-macos-*.tar.gz *.patch latest.json latest.json.sig SHA256SUMS SHA256SUMS.sig \
+            s1code-*-macos-*.tar.gz "s1code-$VERSION-windows-x86_64.zip" *.patch latest.json latest.json.sig SHA256SUMS SHA256SUMS.sig \
             --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md" "${args[@]}"
       - name: Prune old nightlies
         if: needs.version.outputs.nightly == 'true'

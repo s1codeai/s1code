@@ -163,7 +163,13 @@ test("fleet update entry points install an outdated Fake CLI and recheck the pla
   expect(app.enabled("id:updates-confirm")).toBe(false);
 }, 45000);
 
-test("about page switches update channels, shows localized release notes, and supports deferring app restart", async () => {
+for (const platform of ["macos", "windows"] as const) {
+  test(`about switches channels, shows release notes and defers app restart on ${platform}`, async () => {
+    await deferNightlyRestart(platform);
+  }, 45000);
+}
+
+async function deferNightlyRestart(platform: "macos" | "windows") {
   const fixture = JSON.stringify({
     canSwitchChannel: true,
     stable: null,
@@ -177,7 +183,7 @@ test("about page switches update channels, shows localized release notes, and su
     },
     downloadPercent: 60,
   });
-  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos",
+  const app = await open("./App.tsx", { reducedMotion: true, platform,
     ...size,
     storage: { locale: "en", "app-updater-fixture": fixture },
   });
@@ -205,7 +211,7 @@ test("about page switches update channels, shows localized release notes, and su
   await app.press("id:updates-later");
   await app.waitFor("text:Restart postponed. You can resume from Updates.");
   await app.waitFor("id:updates-capsule", { state: "gone" });
-}, 45000);
+}
 
 test("about keeps one status line when the nightly check fails", async () => {
   const fixture = JSON.stringify({ canSwitchChannel: true, stable: null, nightly: null, checkFailure: { nightly: "releaseNotFound" } });

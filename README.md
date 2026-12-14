@@ -42,7 +42,7 @@ It is [inspired by T3 Code](#inspired-by-t3-code) and follows its contracts and 
 | Windows 10 and 11 on x64, preview | [s1code-windows-x64-setup.exe](https://github.com/s1codeai/s1code/releases/latest/download/s1code-windows-x64-setup.exe) |
 | Linux desktop | In progress ([roadmap M17](docs/ROADMAP.md)) |
 
-On macOS, open the disk image and drag **s1code** onto **Applications**. On Windows, run the installer and open **s1code** from the Start menu. The installer is unsigned, so SmartScreen may show a warning.
+On macOS, open the disk image and drag **s1code** onto **Applications**. On Windows, run the installer and open **s1code** from the Start menu. Windows may warn about unsigned or unfamiliar releases. Once installed, open `s1code://` to bring the app to the front. Install the first updater-enabled build manually to receive subsequent in-app updates.
 
 The [releases page](https://github.com/s1codeai/s1code/releases/latest) also has the headless daemon for Linux, macOS and Windows, and a signed `SHA256SUMS`.
 

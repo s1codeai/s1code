@@ -397,7 +397,7 @@ fn plan(state: &State, fleet: &Fleet) -> Plan {
                     remote.is_some()
                         || data.update.installation == Some(DaemonInstallation::AppBundled)
                 }),
-                bundled_here: id == LOCAL && cfg!(target_os = "macos"),
+                bundled_here: id == LOCAL && cfg!(any(target_os = "macos", windows)),
                 agent_updates: handshake
                     .is_some_and(|h| h.update.agent_update && !h.update.agent_update_denied),
                 daemon_updates: handshake.is_some_and(|h| !h.update.daemon_update_denied),
@@ -870,7 +870,7 @@ fn dispatch_app_check(
 }
 
 pub fn maybe_auto_restart_bundled() {
-    if !cfg!(target_os = "macos") {
+    if !cfg!(any(target_os = "macos", windows)) {
         return;
     }
     let key = STATE.with_borrow(|state| {

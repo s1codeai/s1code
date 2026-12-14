@@ -1840,6 +1840,8 @@ mod tests {
         assert_eq!(parse(&web).unwrap(), parse(link.as_str()).unwrap());
         assert_eq!(clean.as_deref(), Some("https://host.invalid/"));
         assert!(incoming_pairing("https://host.invalid/").is_none());
+        assert!(incoming_pairing("s1code://").is_none());
+        assert!(incoming_pairing("s1code://open").is_none());
     }
 
     #[tokio::test(start_paused = true)]

@@ -1,3 +1,5 @@
+#[cfg(any(target_os = "macos", windows))]
+pub mod browser;
 pub mod host_requests;
 
 use crate::{
@@ -227,7 +229,11 @@ pub async fn finish(id: u32) -> ActionResult {
     let (abort, registration) = AbortHandle::new_pair();
     POLL.set(Some(abort));
     let result = perform(async move {
-        Abortable::new(login.finish(), registration)
+        #[cfg(not(target_arch = "wasm32"))]
+        let finish = login.finish_for_app();
+        #[cfg(target_arch = "wasm32")]
+        let finish = login.finish();
+        Abortable::new(finish, registration)
             .await
             .map_err(|_| Failure::Authentication)?
     })
@@ -243,9 +249,14 @@ pub async fn finish(id: u32) -> ActionResult {
         Err(e) => return ActionResult::failed(code(e)),
     };
     match perform(async move {
-        Storage::local()?
+        #[cfg(not(target_arch = "wasm32"))]
+        let (account, reply) = account;
+        let saved = Storage::local()?
             .replace(previous.as_ref(), Some(&account))
-            .await
+            .await;
+        #[cfg(not(target_arch = "wasm32"))]
+        reply.complete(saved.is_ok()).await;
+        saved
     })
     .await
     {

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>S1 Connect</title>
+<style>body { font: 1rem system-ui, sans-serif; max-width: 34rem; margin: 12vh auto; padding: 1rem; } a { font-weight: 600; }</style>
+<h1>Signed in to S1 Connect</h1>
+<a href="s1code://open">Open s1code</a>
+<script>
+const link = document.querySelector("a");
+if (navigator.language.toLowerCase().startsWith("zh")) {
+  document.documentElement.lang = "zh-CN";
+  document.querySelector("h1").textContent = "已登录 S1 Connect";
+  link.textContent = "打开 s1code";
+}
+history.replaceState(null, "", "/");
+location.replace(link.href);
+</script>
+</html>

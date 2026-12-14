@@ -26,7 +26,12 @@ watchGuideNotifications(() => windowOpen.set(true), isAvailable);
 
 if (isAvailable) {
   Application.setQuitMode("explicit");
-  Application.on("reopen", () => windowOpen.set(true));
+  Application.on("reopen", () => {
+    windowOpen.set(true);
+    const main = Window.get("main");
+    main?.show();
+    main?.focus();
+  });
   watchApprovals(() => windowOpen.set(true));
   watchFinished(() => windowOpen.set(true));
 }
