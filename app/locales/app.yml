@@ -4940,12 +4940,87 @@ worktree.alsoRemoveHint:
 worktree.keptAfterDelete:
   en: "Worktree kept."
   zh-CN: "已保留 Worktree。"
-sidebar.lowDisk:
-  en: "Low disk space · %{free} free"
-  zh-CN: "磁盘空间不足 · 可用 %{free}"
-sidebar.lowDiskOn:
-  en: "Low disk space on %{env} · %{free} free"
-  zh-CN: "%{env} 磁盘空间不足 · 可用 %{free}"
+host.memory:
+  en: "Low on memory"
+  zh-CN: "内存不足"
+host.disk:
+  en: "Almost out of disk space"
+  zh-CN: "磁盘空间快满了"
+host.overload:
+  en: "Machine overloaded"
+  zh-CN: "机器负载过高"
+host.memoryOn:
+  en: "%{env} is low on memory"
+  zh-CN: "%{env} 内存不足"
+host.diskOn:
+  en: "%{env} is almost out of disk space"
+  zh-CN: "%{env} 磁盘空间快满了"
+host.overloadOn:
+  en: "%{env} is overloaded"
+  zh-CN: "%{env} 负载过高"
+host.problemsOn:
+  en: "%{env}: %{problems}"
+  zh-CN: "%{env}：%{problems}"
+host.machinesMemory:
+  en: "%{count} machines are low on memory"
+  zh-CN: "%{count} 台机器内存不足"
+host.machinesDisk:
+  en: "%{count} machines are almost out of disk space"
+  zh-CN: "%{count} 台机器磁盘空间快满了"
+host.machinesOverload:
+  en: "%{count} machines are overloaded"
+  zh-CN: "%{count} 台机器负载过高"
+host.machinesMixed:
+  en: "%{count} machines need attention"
+  zh-CN: "%{count} 台机器需要处理"
+host.more:
+  en: "+%{count}"
+  zh-CN: "+%{count}"
+host.memoryBrief:
+  en: "Agents may stop responding"
+  zh-CN: "Agent 可能停止响应"
+host.agentBytes:
+  en: "Agents and their tools use about %{size}"
+  zh-CN: "Agent 及其工具约占 %{size}"
+host.diskBrief:
+  en: "%{free} free"
+  zh-CN: "可用 %{free}"
+host.diskFull:
+  en: "Agents fail once the disk is full"
+  zh-CN: "磁盘写满后 Agent 会失败"
+host.cpuBrief:
+  en: "Work is waiting for a CPU"
+  zh-CN: "任务在排队等待 CPU"
+host.ioBrief:
+  en: "Work is waiting on the disk"
+  zh-CN: "任务在等待磁盘读写"
+host.memoryExplain:
+  en: "Agents may stop responding while the system frees up memory."
+  zh-CN: "系统回收内存期间，Agent 可能停止响应。"
+host.agentBytesExplain:
+  en: "Agents and their tools use about %{size}. They may stop responding."
+  zh-CN: "Agent 及其工具约占 %{size}，可能停止响应。"
+host.diskExplain:
+  en: "%{free} left where s1code keeps its data and worktrees. Agents fail once it is full."
+  zh-CN: "s1code 的数据和 worktree 所在磁盘只剩 %{free}，写满后 Agent 会失败。"
+host.cpuExplain:
+  en: "Work waits for a free CPU, so agents and builds run slowly."
+  zh-CN: "任务在排队等待 CPU，Agent 和构建都会变慢。"
+host.ioExplain:
+  en: "Work waits on disk reads and writes, so agents run slowly."
+  zh-CN: "任务在等待磁盘读写，Agent 会变慢。"
+host.hide:
+  en: "Hide"
+  zh-CN: "隐藏"
+host.hideUntilClear:
+  en: "Until it clears"
+  zh-CN: "问题解决前"
+host.hideHour:
+  en: "For 1 hour"
+  zh-CN: "1 小时"
+host.hideTomorrow:
+  en: "Until tomorrow"
+  zh-CN: "到明天"
 sidebar.checkoutLocation:
   en: "%{checkout} · %{path}"
   zh-CN: "%{checkout} · %{path}"

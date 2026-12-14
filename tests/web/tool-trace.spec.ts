@@ -194,6 +194,11 @@ async function expandWorked(worked: Locator) {
   await worked.click();
 }
 
+async function topmost(rows: Locator) {
+  const tops = await rows.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().top));
+  return rows.nth(tops.indexOf(Math.min(...tops)));
+}
+
 test("short delegated results are readable without a disclosure", async ({ page }) => {
   await startScenario(page, "tools", "Review parser cases");
   const convo = page.getByTestId("conversation");
@@ -252,10 +257,9 @@ test("a subagent group keeps its header in place and opens each child thread", a
   const group = convo.getByTestId("subagent-group");
   const first = convo.getByRole("link", { name: "Sandbox worktree A, completed" });
   const second = convo.getByRole("link", { name: "Sandbox worktree B, completed" });
-  const update = convo.getByText("Received the delegated task update.", { exact: true }).first();
-  await expect(update).toBeVisible({ timeout: 20000 });
+  await expect(convo.getByText("Received the delegated task update.", { exact: true }).filter({ visible: true })).toHaveCount(2, { timeout: 20000 });
   await expect(convo.getByTestId("working")).toHaveCount(0);
-  await expandWorked(convo.getByTestId("worked").first());
+  await expandWorked(await topmost(convo.getByTestId("worked").filter({ visible: true })));
   await Promise.all([first, second].map(child => expect(child).toBeVisible({ timeout: 15000 })));
   await group.scrollIntoViewIfNeeded();
   await expect(group).toHaveAttribute("aria-expanded", "true");

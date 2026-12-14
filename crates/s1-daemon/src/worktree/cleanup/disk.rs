@@ -750,10 +750,6 @@ pub(super) fn erase_worktree(path: &Path, expected: DirectoryIdentity) -> std::i
 }
 
 #[cfg(unix)]
-pub(super) fn allocated_blocks(blocks: impl Into<u64>, size: impl Into<u64>) -> u64 {
-    blocks.into().saturating_mul(size.into())
-}
-
 #[cfg(all(test, windows))]
 mod windows_tests {
     use super::*;

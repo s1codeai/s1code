@@ -219,8 +219,8 @@ pub enum EnvEvent {
     WorktreeCleanupUpdated {
         report: crate::worktree::WorktreeCleanupReport,
     },
-    WorktreeDiskPressureChanged {
-        pressure: Option<crate::worktree::WorktreeDiskPressure>,
+    HostPressureChanged {
+        pressure: Box<crate::host::HostPressure>,
     },
     GitAutoPulled {
         project_id: ProjectId,

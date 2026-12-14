@@ -2,7 +2,7 @@ use nsh_core::prelude::*;
 use s1_client_core::{git_actions, git_history as history_layout, pull_requests};
 use s1_protocol::git_history;
 use s1_protocol::{
-    acp_registry, attachment, checkpoint, context, git_action, item, model, permission,
+    acp_registry, attachment, checkpoint, context, git_action, host, item, model, permission,
     project_clone, pull_request, settings, source_control, task, workbench, worktree,
 };
 use s1_protocol::{forge_list, issue, pull_request::panel};
@@ -215,6 +215,14 @@ mirror!(
 
 mirror!(IssueLinkSource = issue::ThreadIssueLinkSource { Manual, Agent });
 mirror!(IssueStateCategory = issue::IssueStateCategory { Open, Closed });
+mirror!(
+    HostPressureKind = host::HostPressureKind {
+        Memory,
+        Disk,
+        Cpu,
+        Io
+    }
+);
 
 mirror!(
     DefaultPullRequestMergeMethod = settings::DefaultPullRequestMergeMethod {

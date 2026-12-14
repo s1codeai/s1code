@@ -78,7 +78,7 @@ use crate::workbench::{
 use crate::workspace::{self, FileTextView};
 use crate::worktree::{
     self, WorktreeBulkEntryView, WorktreeCacheReportView, WorktreeCleanupReportView,
-    WorktreeCleanupRulesView, WorktreeDiskPressureView, WorktreeListView, WorktreeRemovalView,
+    WorktreeCleanupRulesView, WorktreeListView, WorktreeRemovalView,
 };
 use crate::{drafts, live, topics, updates};
 
@@ -2046,11 +2046,11 @@ impl Client {
         workbench::project_worktree_options(&env_id, project_id).await
     }
 
-    pub fn on_worktree_disk_pressure(
+    pub fn on_host_pressure(
         env_id: String,
-        #[args(pressure)] listener: Callback<Option<WorktreeDiskPressureView>>,
+        #[args(pressure)] listener: Callback<Option<crate::host::HostPressureView>>,
     ) -> Stop {
-        topics::listen(|s| &mut s.disk_pressure, env_id, listener)
+        topics::listen(|s| &mut s.host_pressure, env_id, listener)
     }
 
     pub fn on_worktree_cleanup(
