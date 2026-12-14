@@ -1145,11 +1145,11 @@ impl Client {
         actions::perform::<QuestionAnswer>(&env_id, &params).await
     }
 
-    pub fn drafts_restore(saved: String) {
-        drafts::restore(&saved);
+    pub fn drafts_restore(saved: String) -> drafts::DraftRestore {
+        drafts::restore(&saved)
     }
 
-    pub fn drafts_snapshot() -> String {
+    pub fn drafts_snapshot() -> Option<String> {
         drafts::snapshot()
     }
 

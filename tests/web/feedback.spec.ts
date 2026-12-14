@@ -1,5 +1,71 @@
 import { expect, test } from "@playwright/test";
 
+const draftsKey = "nsh:dev.s1code.app:composer-drafts";
+
+test("a rejected write warns and the next edit saves the full draft", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("nav-new").click();
+  const input = page.getByTestId("new-input");
+  await input.click();
+  await page.evaluate((key) => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (name, value) {
+      if (name === key) {
+        Storage.prototype.setItem = write;
+        throw new DOMException("Storage full", "QuotaExceededError");
+      }
+      return write.call(this, name, value);
+    };
+  }, draftsKey);
+  await page.keyboard.insertText("Keep this");
+  await expect(page.getByTestId("toast-icon-error")).toBeVisible();
+  await expect(input).toContainText("Keep this");
+  await page.keyboard.insertText(" too");
+  await page.waitForFunction((key) => JSON.parse(localStorage.getItem(key) ?? "{}")["new-thread"]?.text === "Keep this too", draftsKey);
+  await page.reload();
+  await page.getByTestId("nav-new").click();
+  await expect(input).toContainText("Keep this too");
+});
+
+test("one unreadable draft survives editing and reloading another", async ({ page }) => {
+  const unreadable = { text: 17 };
+  await page.addInitScript(({ key, entry }) => {
+    if (localStorage.getItem(key) === null) {
+      localStorage.setItem(key, JSON.stringify({ "new-thread": { text: "Readable" }, "remote/other": entry }));
+    }
+  }, { key: draftsKey, entry: unreadable });
+  await page.goto("/");
+  await expect(page.getByTestId("toast-icon-error")).toBeVisible();
+  await page.getByTestId("nav-new").click();
+  const input = page.getByTestId("new-input");
+  await expect(input).toContainText("Readable");
+  await input.click();
+  await page.keyboard.press("End");
+  await page.keyboard.insertText(" again");
+  await expect(input).toContainText("Readable again");
+  await page.waitForFunction((key) => JSON.parse(localStorage.getItem(key) ?? "{}")["new-thread"]?.text === "Readable again", draftsKey);
+  const saved = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "{}"), draftsKey);
+  expect(saved["remote/other"]).toEqual(unreadable);
+  await page.reload();
+  await page.getByTestId("nav-new").click();
+  await expect(input).toContainText("Readable again");
+});
+
+test("editing after a truncated draft snapshot leaves the original storage intact", async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 800 });
+  await page.addInitScript((key) => localStorage.setItem(key, "{"), draftsKey);
+  await page.goto("/");
+  await expect(page.getByTestId("toast-icon-error")).toBeVisible();
+  await expect(page.getByTestId("toast")).toBeInViewport({ ratio: 1 });
+  await page.getByTestId("open-drawer").click();
+  await page.getByTestId("nav-new").click();
+  const input = page.getByTestId("new-input");
+  await input.click();
+  await page.keyboard.insertText("Session only");
+  await expect(input).toContainText("Session only");
+  expect(await page.evaluate((key) => localStorage.getItem(key), draftsKey)).toBe("{");
+});
+
 test("About copies diagnostics in place without a runtime error", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));

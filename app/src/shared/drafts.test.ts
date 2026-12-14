@@ -10,7 +10,7 @@ test("drafts of identically named threads on two machines stay apart under the k
   setDraft(remote, "restored remote prompt");
   expect(draftOf(local)).toBe("local prompt");
   expect(draftOf(remote)).toBe("restored remote prompt");
-  expect(Object.keys(JSON.parse(composerDrafts.snapshot())).sort()).toEqual(["machine-b/same", "same"]);
+  expect(Object.keys(JSON.parse(composerDrafts.snapshot()!)).sort()).toEqual(["machine-b/same", "same"]);
   setDraft(local, "");
   setDraft(remote, "");
 });

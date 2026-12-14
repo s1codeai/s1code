@@ -1,12 +1,12 @@
 use std::cell::RefCell;
-use std::collections::BTreeMap;
 
-use s1_client_core::draft::Draft;
+use nsh_core::prelude::*;
+use s1_client_core::draft::{Draft, DraftStore};
 use s1_protocol::attachment::{Attachment, AttachmentRejection};
 use s1_protocol::context::MessageContext;
 
 thread_local! {
-    static DRAFTS: RefCell<BTreeMap<String, Draft>> = const { RefCell::new(BTreeMap::new()) };
+    static DRAFTS: RefCell<DraftStore> = RefCell::default();
 }
 
 const NEW_THREAD: &str = "new-thread";
@@ -29,26 +29,32 @@ pub fn key(env_id: &str, thread_id: &str) -> String {
 
 pub fn forget(env_id: &str) {
     let prefix = format!("{env_id}/");
-    DRAFTS.with_borrow_mut(|drafts| drafts.retain(|id, _| !id.starts_with(&prefix)));
+    DRAFTS.with_borrow_mut(|drafts| drafts.forget_prefix(&prefix));
 }
 
 pub fn replace_from_message(thread_id: String, text: String, context: Option<MessageContext>) {
-    let draft = Draft::from_message(text, context);
-    DRAFTS.with_borrow_mut(|drafts| {
-        if draft.is_empty() {
-            drafts.remove(&thread_id);
-        } else {
-            drafts.insert(thread_id, draft);
-        }
+    edit(thread_id, |draft| {
+        *draft = Draft::from_message(text, context)
     });
 }
 
-pub fn restore(saved: &str) {
-    DRAFTS.with_borrow_mut(|drafts| *drafts = serde_json::from_str(saved).unwrap_or_default());
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PropEnum)]
+pub enum DraftRestore {
+    Complete,
+    Partial,
+    Failed,
 }
 
-pub fn snapshot() -> String {
-    DRAFTS.with_borrow(|drafts| serde_json::to_string(drafts).unwrap_or_default())
+pub fn restore(saved: &str) -> DraftRestore {
+    match DRAFTS.with_borrow_mut(|drafts| drafts.restore(saved)) {
+        Ok(true) => DraftRestore::Complete,
+        Ok(false) => DraftRestore::Partial,
+        Err(_) => DraftRestore::Failed,
+    }
+}
+
+pub fn snapshot() -> Option<String> {
+    DRAFTS.with_borrow(|drafts| serde_json::to_string(drafts).ok())
 }
 
 pub fn text(thread_id: &str) -> String {
@@ -66,14 +72,7 @@ pub fn set_text(thread_id: String, text: String) {
 }
 
 fn edit<T>(key: String, change: impl FnOnce(&mut Draft) -> T) -> T {
-    DRAFTS.with_borrow_mut(|drafts| {
-        let draft = drafts.entry(key.clone()).or_default();
-        let result = change(draft);
-        if draft.is_empty() {
-            drafts.remove(&key);
-        }
-        result
-    })
+    DRAFTS.with_borrow_mut(|drafts| drafts.edit(key, change))
 }
 
 pub fn attachments(key: &str) -> Vec<Attachment> {
@@ -104,7 +103,7 @@ pub fn remove_attachments(key: String, ids: &[String]) {
 
 pub fn add_context(thread_id: String, json: &str) -> Option<String> {
     let record = serde_json::from_str(json).ok()?;
-    DRAFTS.with_borrow_mut(|drafts| drafts.entry(thread_id).or_default().add_context(record))
+    edit(thread_id, |draft| draft.add_context(record))
 }
 
 pub fn reference_offsets(thread_id: &str, text: &str) -> Vec<u32> {
@@ -118,4 +117,30 @@ pub fn reference_offsets(thread_id: &str, text: &str) -> Vec<u32> {
 pub fn context(thread_id: &str, text: &str) -> Option<String> {
     let context = DRAFTS.with_borrow(|drafts| drafts.get(thread_id)?.context_for(text))?;
     serde_json::to_string(&context).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unreadable_entries_do_not_erase_other_drafts_on_the_next_edit() {
+        let saved = r#"{"same":{"text":"local"},"remote/same":{"text":42}}"#;
+        assert_eq!(restore(saved), DraftRestore::Partial);
+        assert_eq!(text("same"), "local");
+        assert_eq!(text("remote/same"), "");
+        set_text("same".into(), "edited".into());
+        let next: serde_json::Value = serde_json::from_str(&snapshot().unwrap()).unwrap();
+        assert_eq!(next["same"]["text"], "edited");
+        assert_eq!(next["remote/same"]["text"], 42);
+        forget("remote");
+        assert!(!snapshot().unwrap().contains("remote/same"));
+    }
+
+    #[test]
+    fn a_truncated_snapshot_cannot_clear_an_in_memory_draft() {
+        set_text("same".into(), "keep this".into());
+        assert_eq!(restore("{"), DraftRestore::Failed);
+        assert_eq!(text("same"), "keep this");
+    }
 }

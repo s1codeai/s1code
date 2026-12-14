@@ -764,6 +764,24 @@ approval.afterReconnect:
   en: "Available after reconnect"
   zh-CN: "重连后可用"
 
+composer.draftsPartial:
+  en: "Couldn’t load some drafts"
+  zh-CN: "部分草稿无法读取"
+composer.draftsKept:
+  en: "Other drafts still save normally. New content in an affected draft replaces its original record."
+  zh-CN: "其他草稿仍正常保存。在受影响的草稿处写入新内容会替换原始记录。"
+composer.draftsUnavailable:
+  en: "Couldn’t load drafts"
+  zh-CN: "无法读取草稿"
+composer.draftsPaused:
+  en: "Saving is paused to protect existing drafts. Copy your text before closing the app."
+  zh-CN: "为保护原有草稿，已暂停保存。关闭应用前请复制输入的内容。"
+composer.draftSaveFailed:
+  en: "Couldn’t save drafts"
+  zh-CN: "草稿保存失败"
+composer.draftSaveRetry:
+  en: "Your next edit will retry saving. Copy your text before closing the app."
+  zh-CN: "下次编辑时会重试保存。关闭应用前请复制输入的内容。"
 composer.mentionFiles:
   en: "Files"
   zh-CN: "文件"

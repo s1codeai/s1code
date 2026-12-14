@@ -1,10 +1,60 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use s1_protocol::attachment::{Attachment, AttachmentRejection, limit_error};
 use s1_protocol::context::{
     CONTEXT_RECORD_LIMIT, ContextRecord, MessageContext, references, sanitize_label,
 };
 use serde::{Deserialize, Serialize};
+
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum StoredDraft {
+    Known(Draft),
+    Unreadable(serde_json::Value),
+}
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(transparent)]
+pub struct DraftStore(BTreeMap<String, StoredDraft>);
+
+impl DraftStore {
+    pub fn restore(&mut self, saved: &str) -> serde_json::Result<bool> {
+        let parsed: Self = serde_json::from_str(saved)?;
+        let complete = parsed
+            .0
+            .values()
+            .all(|entry| matches!(entry, StoredDraft::Known(_)));
+        *self = parsed;
+        Ok(complete)
+    }
+
+    pub fn get(&self, key: &str) -> Option<&Draft> {
+        match self.0.get(key)? {
+            StoredDraft::Known(draft) => Some(draft),
+            StoredDraft::Unreadable(_) => None,
+        }
+    }
+
+    pub fn forget_prefix(&mut self, prefix: &str) {
+        self.0.retain(|key, _| !key.starts_with(prefix));
+    }
+
+    pub fn edit<T>(&mut self, key: String, change: impl FnOnce(&mut Draft) -> T) -> T {
+        if let Some(StoredDraft::Known(draft)) = self.0.get_mut(&key) {
+            let result = change(draft);
+            if draft.is_empty() {
+                self.0.remove(&key);
+            }
+            return result;
+        }
+        let mut draft = Draft::default();
+        let result = change(&mut draft);
+        if !draft.is_empty() {
+            self.0.insert(key, StoredDraft::Known(draft));
+        }
+        result
+    }
+}
 
 #[derive(Default, Deserialize, Serialize)]
 pub struct Draft {
@@ -169,6 +219,24 @@ mod tests {
             label: "parser.rs".into(),
             path: "src/parser.rs".into(),
         }
+    }
+
+    #[test]
+    fn recovering_drafts_keeps_the_original_keys_and_opaque_records_until_edited() {
+        let mut store = DraftStore::default();
+        let saved = r#"{"new-thread":{"text":"keep"},"remote/a":{"text":"note","attachments":[{"kind":"future"}]}}"#;
+        assert!(!store.restore(saved).unwrap());
+        assert_eq!(store.get("new-thread").unwrap().text(), "keep");
+        assert!(store.get("remote/a").is_none());
+        store.edit("remote/a".into(), |draft| draft.remove_attachments(&[]));
+        let next = serde_json::to_value(&store).unwrap();
+        assert_eq!(next["remote/a"]["attachments"][0]["kind"], "future");
+        store.edit("remote/a".into(), |draft| draft.set_text("edited".into()));
+        store.edit("new-thread".into(), |draft| draft.set_text(String::new()));
+        let snapshot = serde_json::to_string(&store).unwrap();
+        assert!(store.restore(&snapshot).unwrap());
+        assert_eq!(store.get("remote/a").unwrap().text(), "edited");
+        assert!(store.get("new-thread").is_none());
     }
 
     fn image(id: &str, size_bytes: u64) -> Attachment {

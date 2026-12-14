@@ -1,6 +1,24 @@
 import { expect, open, test } from "nsh/test";
 import { wide } from "./LiveTestKit";
 
+for (const locale of ["en", "zh-CN"]) {
+  test(`an unreadable draft warns without hiding the other drafts in ${locale}`, async () => {
+    const saved = { "new-thread": { text: "Recovered prompt" }, "remote/other": { text: 17 } };
+    const app = await open("./App.tsx", {
+      ...wide, platform: "macos", reducedMotion: true,
+      storage: { locale, "composer-drafts": JSON.stringify(saved) },
+    });
+    await app.waitFor("id:toast-icon-error");
+    expect(app.texts().some((text) => text.includes(locale === "en" ? "drafts" : "草稿"))).toBe(true);
+    await app.waitFor("id:thread-title", { timeout: 10000 });
+    await app.press("id:nav-new");
+    await app.waitUntil(() => app.value("id:new-input") === "Recovered prompt");
+    await app.type("id:new-input", "!");
+    await app.waitUntil(() => app.storage()["composer-drafts"]?.includes("!") === true);
+    expect(JSON.parse(app.storage()["composer-drafts"]!)["remote/other"]).toEqual(saved["remote/other"]);
+  });
+}
+
 test("copy buttons confirm in place and repeated copies replace one toast", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
@@ -80,21 +98,25 @@ test("the About page copies diagnostics in place", async () => {
   expect(app.shows("id:toast")).toBe(false);
 });
 
-test("a toast dismissed while hovered does not pause the next one", async () => {
-  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
-  await app.waitFor("text:Worked for", { timeout: 10000 });
-  await app.rightClick("id:sidebar >> text:fix parser");
-  await app.press("id:thread-menu-copy");
+test("a toast pauses on hover or lost focus and a new one resumes after dismissal", async () => {
+  const app = await open("./ToastHarness.tsx", { reducedMotion: true, ...wide, platform: "macos", clock: {} });
+  await app.waitFor("id:show-toast");
+  await app.press("id:show-toast");
   await app.waitFor("id:toast");
   await app.hover("id:toast");
+  await app.clock!.runFor(3500);
+  expect(app.shows("id:toast")).toBe(true);
   await app.keyboard.press("escape");
   await app.waitFor("id:toast", { state: "gone" });
-  await app.hover("id:sidebar >> text:sandbox");
-  await app.rightClick("id:sidebar >> text:fix parser");
-  await app.press("id:thread-menu-copy");
+  await app.press("id:blur-window");
+  await app.press("id:show-toast");
   await app.waitFor("id:toast");
-  await app.hover("id:sidebar >> text:sandbox");
-  await app.waitFor("id:toast", { state: "gone", timeout: 6000 });
+  await app.hover("id:focus-window");
+  await app.clock!.runFor(3500);
+  expect(app.shows("id:toast")).toBe(true);
+  await app.press("id:focus-window");
+  await app.clock!.runFor(3500);
+  await app.waitFor("id:toast", { state: "gone" });
 });
 
 test("a workbench tab hides its tooltip while its close button or context menu is in use", async () => {

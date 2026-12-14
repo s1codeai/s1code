@@ -3,6 +3,7 @@ import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
 import { task, watch } from "../../lib/reactive";
 import { failureText } from "../../shared/failures";
+import { persist } from "../../shared/feedback";
 import {
   agentSessionImport,
   agentSessionScan,
@@ -35,8 +36,8 @@ export const openWelcome = () => {
 export const welcomeVisible = () => !dismissed() && (reopened() || firstRunDecision().decision === "wizard");
 
 export function trackFirstRun() {
-  watch(() => firstRunDecision().persistCompletion, (persist) => {
-    if (persist) void completeOnboarding();
+  watch(() => firstRunDecision().persistCompletion, (shouldPersist) => {
+    if (shouldPersist) persist(completeOnboarding());
   });
 }
 
@@ -67,7 +68,14 @@ function Projects(props: { selection: () => Set<string>; setSelection: (next: Se
       failure.set(failureText(result.error));
       return;
     }
-    const saved = await readImportSelection(LOCAL).catch(() => null);
+    const saved = await readImportSelection(LOCAL).catch((error: unknown) => {
+      console.error("Could not read import selection", error);
+      return undefined;
+    });
+    if (saved === undefined) {
+      failure.set(failureText(null));
+      return;
+    }
     const fresh = result.candidates.filter((candidate) => !candidate.alreadyImported);
     const remembered = (candidate: ProjectCandidateView) =>
       !saved || saved.keys.includes(candidate.path) || !saved.knownKeys.includes(candidate.path);
@@ -81,7 +89,7 @@ function Projects(props: { selection: () => Set<string>; setSelection: (next: Se
     if (checked) next.add(candidate.path);
     else next.delete(candidate.path);
     props.setSelection(next);
-    void saveImportSelection(LOCAL, { keys: [...next], knownKeys: candidates().map((item) => item.path), optedOut: next.size === 0 });
+    persist(saveImportSelection(LOCAL, { keys: [...next], knownKeys: candidates().map((item) => item.path), optedOut: next.size === 0 }));
   };
   return (
     <If when={props.scan()} else={
@@ -143,7 +151,7 @@ export function WelcomePage() {
       failure.set(t("welcome.finishFailed"));
       return;
     }
-    await saveImportSelection(LOCAL, null).catch(() => {});
+    await saveImportSelection(LOCAL, null).catch((error: unknown) => console.error("Could not clear import selection", error));
     dismissed.set(true);
     reopened.set(false);
     if (imported > 0) showToast(() => tn("welcome.imported", imported), { tone: "success" });
