@@ -1,4 +1,4 @@
-import { cleanup, resource, signal, View, type JSX } from "nsh";
+import { cleanup, resource, signal, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
 import { copyText } from "../../shared/feedback";
@@ -11,8 +11,7 @@ import { Notice, NoticeSlot } from "../../ui/Notice";
 import { CommandPalette, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
-import { Popover, popupHeightAbove, type PopoverAnchor } from "../../ui/Popover";
-import { popupMargin } from "../../ui/layout";
+import { Popover, popoverMargin, popoverRoom, type PopoverSide } from "../../ui/Popover";
 import { ContextMenu, contextTriggerFrame, MenuItem } from "../../ui/Menu";
 import { CapsuleControls } from "../../ui/styles";
 import { showToast } from "../../ui/Toast";
@@ -243,7 +242,7 @@ export function BranchPickerHost() {
   </If>;
 }
 
-export function BranchPopover(props: { thread: ThreadView; trigger: JSX.Element; placement: "top" | "bottom"; fromContext?: boolean; composerAnchor?: PopoverAnchor }) {
+export function BranchPopover(props: { thread: ThreadView; trigger: (ref: (view: ViewRef) => void) => JSX.Element; placement: PopoverSide; fromContext?: boolean }) {
   const anchor = Symbol();
   const active = () => {
     const current = target();
@@ -257,6 +256,8 @@ export function BranchPopover(props: { thread: ThreadView; trigger: JSX.Element;
       target.set({ envId: props.thread.envId, threadId: props.thread.threadId, anchor });
     }
   };
+  const room = popoverRoom(() => active() !== null);
+  const fit = () => room.fit(props.placement);
   cleanup(close);
   watch(() => [props.thread.envId, props.thread.threadId, contextTarget()] as const, ([envId, threadId, requested]) => {
     if (target()?.anchor === anchor && !active()) close();
@@ -266,20 +267,20 @@ export function BranchPopover(props: { thread: ThreadView; trigger: JSX.Element;
     }
   });
   return (
-    <Popover open={active() !== null} placement={props.placement} anchor={props.composerAnchor?.view} onOpenChange={open} trigger={props.trigger}>
+    <Popover open={active() !== null} placement={fit().placement} margin={popoverMargin()} onOpenChange={open} trigger={props.trigger(room.ref)}>
       <If when={active()}>
-        {(checkout) => <Picker checkout={checkout()} anchored maxHeight={popupHeightAbove(props.composerAnchor, popupMargin())} close={close} />}
+        {(checkout) => <Picker checkout={checkout()} anchored maxHeight={fit().height} close={close} />}
       </If>
     </Popover>
   );
 }
 
-export function BranchStatus(props: { thread: ThreadView; testID: string; composerAnchor?: PopoverAnchor }) {
+export function BranchStatus(props: { thread: ThreadView; testID: string }) {
   const capsule = CapsuleControls();
   return (
     <If when={props.thread.branchPickerAvailable}>
-      <BranchPopover thread={props.thread} placement="top" composerAnchor={props.composerAnchor} fromContext trigger={
-        <View testID={props.testID} accessibilityLabel={t("branchPicker.switch")}
+      <BranchPopover thread={props.thread} placement="top" fromContext trigger={(ref) =>
+        <View ref={ref} testID={props.testID} accessibilityLabel={t("branchPicker.switch")}
           class={`${contextTriggerFrame(capsule)} hover:bg-surface-2`}
           classList={{ "opacity-40": !canOpenBranchPicker(props.thread) }}>
           <Icon name="branch" size={14} tone="3" />
