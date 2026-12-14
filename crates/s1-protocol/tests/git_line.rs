@@ -128,7 +128,7 @@ fn clone_operations_and_env_clone_snapshots_round_trip() {
     let mut env = json!({
         "env_seq": 5, "projects": [], "threads": [], "permissions": [], "agents": [],
         "settings": {"defaults": {}, "maintenance": {}},
-        "worktree_cleanup": null, "worktree_disk_pressure": null
+        "worktree_cleanup": null, "host_pressure": {"memory": "none", "cpu": "none", "io": "none", "disk": "none"}
     });
     assert!(
         round_trip::<EnvSnapshot>(env.clone())

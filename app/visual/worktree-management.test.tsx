@@ -2,8 +2,7 @@ import { expect, open, test } from "nsh/test";
 
 test("Worktrees lists linked checkouts and reports why cleanup keeps them", async () => {
   const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1280, height: 920, storage: { locale: "en", "details-card": "1" } });
-  await app.waitFor("id:sidebar-low-disk", { timeout: 20000 });
-  await app.screenshot("app/shots/worktree-low-disk-en.png");
+  await app.waitFor("id:nav-new", { timeout: 20000 });
   await app.press("id:nav-new");
   await app.waitFor("text:Current checkout");
   await app.press("id:new-worktree-mode");
@@ -63,9 +62,10 @@ test("Worktrees lists linked checkouts and reports why cleanup keeps them", asyn
 
 test("the Worktrees storage overview and workspace preview in zh-CN", async () => {
   const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1280, height: 920, storage: { locale: "zh-CN" } });
-  await app.waitFor("id:sidebar-low-disk", { timeout: 20000 });
-  await app.screenshot("app/shots/worktree-low-disk-zh-CN.png");
-  await app.press("id:sidebar-low-disk");
+  await app.waitUntil(() => app.enabled("id:nav-search"), { timeout: 20000 });
+  await app.keyboard.press("mod+k");
+  await app.type("id:search-command", "Worktree");
+  await app.press("id:search-dialog >> text:Worktree");
   await app.waitFor("id:worktree-storage-overview", { timeout: 20000 });
   await app.waitFor("text:Worktree 磁盘占用");
   const checkout = app.texts().find((text) => text.includes("/worktrees/sandbox/"));

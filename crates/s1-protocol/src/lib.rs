@@ -8,6 +8,7 @@ pub mod event;
 pub mod forge_list;
 pub mod git_action;
 pub mod git_history;
+pub mod host;
 pub mod ids;
 pub mod issue;
 pub mod item;

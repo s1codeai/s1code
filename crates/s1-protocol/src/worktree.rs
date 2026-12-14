@@ -3,12 +3,6 @@ use serde::{Deserialize, Serialize};
 use crate::ids::{ProjectId, ThreadId};
 use crate::model::Timestamp;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WorktreeDiskPressure {
-    pub path: String,
-    pub free_bytes: u64,
-}
-
 crate::string_enum! {
     pub enum WorktreeSetup {
         FetchingBase => "fetching_base",

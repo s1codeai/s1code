@@ -1,6 +1,6 @@
 import { computed, signal } from "nsh";
 import { t } from "nsh/i18n";
-import { formatDuration, joinParts, tn } from "../../i18n/format";
+import { formatDuration, joinDots, joinParts, tn } from "../../i18n/format";
 import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { updates } from "../../store/updates";
@@ -42,8 +42,7 @@ export function updateSummary(): string {
   const providers = agents.length > 2
     ? [tn("updates.resultAgents", agents.length)]
     : agents.map((agent) => `${agent.name} ${agent.latest ?? ""}`.trim());
-  return [...app, ...(machines ? [tn("updates.summaryMachines", machines)] : []), ...providers]
-    .join(` ${t("list.dot")} `);
+  return joinDots([...app, ...(machines ? [tn("updates.summaryMachines", machines)] : []), ...providers]);
 }
 
 export function activeMachines(run: UpdateRunView): RunMachine[] {

@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use s1_protocol::event::EnvEvent;
+use s1_protocol::host::HostPressure;
 use s1_protocol::ids::{ProjectId, RequestId, ThreadId};
 use s1_protocol::model::{AgentInfo, PendingPermission, ProjectSummary, ThreadSummary};
 use s1_protocol::ops::EnvSnapshot;
@@ -11,7 +12,7 @@ use s1_protocol::review_guide::{GuideRun, GuideStatus};
 use s1_protocol::settings::Settings;
 use s1_protocol::update::{DaemonUpdateState, DesktopUpdateStatus};
 use s1_protocol::workbench::GitPullResult;
-use s1_protocol::worktree::{WorktreeCleanupReport, WorktreeDiskPressure};
+use s1_protocol::worktree::WorktreeCleanupReport;
 
 use crate::change::{advance, merge_unique};
 
@@ -24,7 +25,7 @@ pub struct EnvChange {
     pub agents: bool,
     pub settings: bool,
     pub worktrees: bool,
-    pub disk_pressure: bool,
+    pub host_pressure: bool,
     pub review_guides: bool,
     pub finished_guides: Vec<GuideRun>,
     pub daemon_update: bool,
@@ -41,7 +42,7 @@ impl EnvChange {
             agents: true,
             settings: true,
             worktrees: true,
-            disk_pressure: true,
+            host_pressure: true,
             review_guides: true,
             finished_guides: Vec::new(),
             daemon_update: true,
@@ -56,7 +57,7 @@ impl EnvChange {
         self.agents |= other.agents;
         self.settings |= other.settings;
         self.worktrees |= other.worktrees;
-        self.disk_pressure |= other.disk_pressure;
+        self.host_pressure |= other.host_pressure;
         self.review_guides |= other.review_guides;
         self.finished_guides.extend(other.finished_guides);
         self.daemon_update |= other.daemon_update;
@@ -77,7 +78,7 @@ pub struct EnvState {
     agents: Vec<AgentInfo>,
     settings: Settings,
     worktree_cleanup: Option<WorktreeCleanupReport>,
-    disk_pressure: Option<WorktreeDiskPressure>,
+    host_pressure: HostPressure,
     review_guide_runs: Vec<GuideRun>,
     daemon_update: Option<DaemonUpdateState>,
     desktop_update: DesktopUpdateStatus,
@@ -108,7 +109,7 @@ impl EnvState {
             agents: snapshot.agents,
             settings: snapshot.settings,
             worktree_cleanup: snapshot.worktree_cleanup.map(|report| *report),
-            disk_pressure: snapshot.worktree_disk_pressure.map(|pressure| *pressure),
+            host_pressure: *snapshot.host_pressure,
             review_guide_runs: snapshot.review_guide_runs,
             daemon_update: snapshot.daemon_update,
             desktop_update: snapshot.desktop_update.unwrap_or_default(),
@@ -199,8 +200,8 @@ impl EnvState {
         self.worktree_cleanup.as_ref()
     }
 
-    pub fn disk_pressure(&self) -> Option<&WorktreeDiskPressure> {
-        self.disk_pressure.as_ref()
+    pub fn host_pressure(&self) -> &HostPressure {
+        &self.host_pressure
     }
 
     pub(crate) fn completed_guide(&self, next: &GuideRun) -> bool {
@@ -277,9 +278,9 @@ impl EnvState {
                 self.agents = agents;
                 change.agents = true;
             }
-            EnvEvent::WorktreeDiskPressureChanged { pressure } => {
-                change.disk_pressure = self.disk_pressure != pressure;
-                self.disk_pressure = pressure;
+            EnvEvent::HostPressureChanged { pressure } => {
+                change.host_pressure = self.host_pressure != *pressure;
+                self.host_pressure = *pressure;
             }
             EnvEvent::WorktreeCleanupUpdated { report } => {
                 self.worktree_cleanup = Some(report);
@@ -447,7 +448,7 @@ mod tests {
             settings: Settings::default(),
             project_clones: vec![snapshot.clone()],
             worktree_cleanup: None,
-            worktree_disk_pressure: None,
+            host_pressure: Box::default(),
             review_guide_runs: vec![],
             daemon_update: None,
             desktop_update: None,
@@ -877,7 +878,7 @@ mod tests {
             settings,
             project_clones: vec![],
             worktree_cleanup: None,
-            worktree_disk_pressure: None,
+            host_pressure: Box::default(),
             review_guide_runs: vec![],
             daemon_update: None,
             desktop_update: None,
@@ -954,7 +955,7 @@ mod tests {
             permissions: vec![],
             agents: vec![],
             worktree_cleanup: None,
-            worktree_disk_pressure: None,
+            host_pressure: Box::default(),
             review_guide_runs: vec![],
             daemon_update: None,
             desktop_update: None,
@@ -984,6 +985,45 @@ mod tests {
             .settings
         );
         assert!(env.settings().provider_instances.is_empty());
+    }
+
+    #[test]
+    fn host_pressure_restores_from_snapshots_and_flags_only_real_changes() {
+        use s1_protocol::host::{HostPressure, HostPressureKind, HostPressureLevel};
+
+        let severe = HostPressure {
+            disk: HostPressureLevel::Severe,
+            disk_free_bytes: Some(3),
+            ..HostPressure::default()
+        };
+        let mut env = EnvState::from_snapshot(
+            serde_json::from_value(serde_json::json!({
+                "env_seq": 1, "projects": [], "threads": [], "permissions": [], "agents": [],
+                "host_pressure": severe
+            }))
+            .unwrap_or_else(|error| panic!("snapshot: {error}")),
+        );
+        assert_eq!(env.host_pressure().warnings(), [HostPressureKind::Disk]);
+        let same = env.apply(
+            2,
+            EnvEvent::HostPressureChanged {
+                pressure: Box::new(severe.clone()),
+            },
+        );
+        assert!(!same.host_pressure);
+        let calm = env.apply(
+            3,
+            EnvEvent::HostPressureChanged {
+                pressure: Box::default(),
+            },
+        );
+        assert!(calm.host_pressure);
+        assert!(env.host_pressure().warnings().is_empty());
+        let older: EnvSnapshot = serde_json::from_value(serde_json::json!({
+            "env_seq": 1, "projects": [], "threads": [], "permissions": [], "agents": []
+        }))
+        .unwrap_or_else(|error| panic!("older snapshot: {error}"));
+        assert_eq!(*older.host_pressure, HostPressure::default());
     }
 
     #[test]
