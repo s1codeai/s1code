@@ -378,7 +378,7 @@ async fn serve(
     .await
 }
 
-async fn claim_home(home: &Path, supervised: bool, service: bool) -> anyhow::Result<impl Drop> {
+async fn claim_home(home: &Path, supervised: bool, service: bool) -> anyhow::Result<impl Sized> {
     let deadline = tokio::time::Instant::now() + HANDOFF_WAIT;
     loop {
         match update::serve_lock(home, service) {
