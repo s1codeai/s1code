@@ -1,7 +1,8 @@
 revision = 14
 title = "v0.1 发布、远程与桌面进展、同一会话管理多个 PR 和 Issue"
 date = "2026-12-12"
-state = "draft"
+state = "adopted"
+seal = "fnv1a64:1d1c2810732c5a54"
 parent = 13
 summary = "按主线截至 #113 的进展校准 v0.1 发布、S1 Connect 正式环境、重启续跑和 Windows 桌面。在 M7 的 GitHub 基础上新增 M18，同一会话可管理多个 PR 和 Issue，逐项监听、查看状态并在全局列表与详情之间往返。"
 window_start = "2026-12-01"

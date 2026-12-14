@@ -78,7 +78,7 @@
 
 ## 里程碑与进度
 
-> 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r14「v0.1 发布、远程与桌面进展、同一会话管理多个 PR 和 Issue」**（草案，待开发者采纳，2026-12-12）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
+> 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r14「v0.1 发布、远程与桌面进展、同一会话管理多个 PR 和 Issue」**（已采纳，2026-12-12）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
 
 **窗口内总进度**：🔄 进行中 · 已完成 149/182，进行中 4。
 
@@ -825,7 +825,7 @@ flowchart LR
 
 每次调整计划都从上一版分叉出新修订；已采纳的修订带封印，不可再改。
 
-#### r14「v0.1 发布、远程与桌面进展、同一会话管理多个 PR 和 Issue」（2026-12-12，草案，自 r13 分叉）
+#### r14「v0.1 发布、远程与桌面进展、同一会话管理多个 PR 和 Issue」（2026-12-12，已采纳，自 r13 分叉）
 
 按主线截至 #113 的进展校准 v0.1 发布、S1 Connect 正式环境、重启续跑和 Windows 桌面。在 M7 的 GitHub 基础上新增 M18，同一会话可管理多个 PR 和 Issue，逐项监听、查看状态并在全局列表与详情之间往返。
 
