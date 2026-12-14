@@ -136,7 +136,15 @@ impl Engine {
         params: &WorkspaceFileParams,
     ) -> Result<WorkspaceFileContent, RpcError> {
         let root = self.thread_workspace(&params.thread_id)?;
-        crate::workbench::files::read(&root, &params.path)
+        let private = self.home();
+        crate::workbench::files::read(&root, &params.path, &self.host_access(&private))
+    }
+
+    fn host_access<'a>(&'a self, private: &'a Path) -> crate::workbench::files::HostAccess<'a> {
+        crate::workbench::files::HostAccess {
+            home: s1_provider::shell_env::home_from_env(self.shared.launcher.env()).map(Path::new),
+            private: crate::engine::configured_home(private),
+        }
     }
 
     pub(crate) fn read_workspace_image(
@@ -160,11 +168,13 @@ impl Engine {
 
     pub(crate) fn open_editor(&self, params: &EditorOpenParams) -> Result<(), RpcError> {
         let root = self.thread_workspace(&params.thread_id)?;
+        let private = self.home();
+        let access = self.host_access(&private);
         let file = params
             .path
             .as_deref()
             .filter(|path| !path.is_empty())
-            .map(|path| crate::workbench::files::resolve(&root, path))
+            .map(|path| crate::workbench::files::resolve_readable(&root, path, &access))
             .transpose()?;
         let locator = crate::workbench::editors::Locator::system(self.path_env());
         let launch = crate::workbench::editors::launch_for(

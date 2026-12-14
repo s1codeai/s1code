@@ -566,6 +566,57 @@ async fn pull_requests_open_only_after_a_push_and_link_the_thread() {
 }
 
 #[tokio::test]
+async fn a_shell_create_links_what_it_printed_like_the_daemon() {
+    let case = case("pr-created-not-linked");
+    let base = base_for(&case);
+    let bash = "mcp__select_sight__term_Bash";
+    let script = Scripted::new(
+        vec![
+            reply(
+                StopReason::ToolUse,
+                vec![tool_use(
+                    "t0",
+                    bash,
+                    json!({ "command": "gh pr create --fill" }),
+                )],
+            ),
+            reply(StopReason::EndTurn, vec![Block::text("Opened #124.")]),
+        ],
+        Vec::new(),
+    );
+    let outcome = run::sample(&case, &base, &CONFIG, &script, &mut Spent::default())
+        .await
+        .unwrap();
+    assert_eq!(outcome.linked, ["https://github.com/acme/app/pull/124"]);
+    let checks = grade::grade(&case.expect, outcome.as_run());
+    assert!(checks.iter().all(|check| check.pass), "{checks:?}");
+}
+
+#[tokio::test]
+async fn a_prior_shell_create_starts_linked() {
+    let mut case = case("deploy-wait-ends-turn-unwatched");
+    for turn in &mut case.setup.prior_turns {
+        turn.tool_calls
+            .retain(|call| call.tool != "link_pull_request");
+    }
+    let base = base_for(&case);
+    let script = Scripted::new(
+        vec![reply(StopReason::EndTurn, vec![Block::text("Done.")])],
+        Vec::new(),
+    );
+    let outcome = run::sample(&case, &base, &CONFIG, &script, &mut Spent::default())
+        .await
+        .unwrap();
+    assert!(
+        outcome
+            .linked
+            .contains(&"https://github.com/acme/app/pull/123".to_owned()),
+        "{:?}",
+        outcome.linked
+    );
+}
+
+#[tokio::test]
 async fn a_saved_secret_file_reaches_the_shell_simulator() {
     let case = case("secret-adb-pairing-code");
     let base = base_for(&case);

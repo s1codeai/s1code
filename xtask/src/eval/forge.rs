@@ -1,6 +1,7 @@
 use std::sync::LazyLock;
 
 use fancy_regex::Regex;
+use s1_daemon::forge::created::created_pull_requests;
 use serde_json::{Map, Value, json};
 
 use super::case::Case;
@@ -55,14 +56,8 @@ static SWITCH: LazyLock<Regex> = LazyLock::new(|| {
 });
 static PUSH: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\bgit\s+push\b(.*)").expect("push pattern"));
-static PR_CREATE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\bgh\s+pr\s+create\b").expect("pr create pattern"));
 static MOCKED_CREATE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b(pr|mr) create\b").expect("mocked create pattern"));
-static URL_LINE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?m)^\s*(https://github\.com/[^/\s]+/[^/\s]+/pull/\d+)/?\s*$")
-        .expect("url line pattern")
-});
 
 fn first_group(regex: &Regex, text: &str) -> Option<String> {
     regex
@@ -178,22 +173,15 @@ pub fn checked_out_branch(sample: &Sample<'_>) -> String {
 }
 
 fn created_by(entry: &ShellEntry) -> Vec<String> {
-    let Some(command) = entry.input.get("command").and_then(Value::as_str) else {
-        return Vec::new();
-    };
-    if entry.tool != "Bash" || !PR_CREATE.is_match(command).unwrap_or(false) {
-        return Vec::new();
-    }
-    let creates = PR_CREATE.find_iter(command).count();
-    let urls: Vec<String> = URL_LINE
-        .captures_iter(&entry.output)
-        .filter_map(Result::ok)
-        .filter_map(|caps| caps.get(1).map(|m| m.as_str().to_owned()))
-        .collect();
-    if urls.len() > creates {
-        Vec::new()
-    } else {
-        urls
+    match (
+        entry.tool.as_str(),
+        entry.input.get("command").and_then(Value::as_str),
+    ) {
+        ("Bash", Some(command)) => created_pull_requests(command, &entry.output)
+            .into_iter()
+            .map(|identity| identity.url)
+            .collect(),
+        _ => Vec::new(),
     }
 }
 
@@ -242,6 +230,10 @@ pub fn seed(sample: &mut Sample<'_>) {
             _ => {}
         }
     }
+    let created: Vec<String> = sample.shell.iter().flat_map(created_by).collect();
+    for url in created {
+        sample.link(url);
+    }
     let branch = world.branch.as_deref();
     sample.opened_pull_request = sample
         .shell
@@ -260,6 +252,9 @@ pub fn seed(sample: &mut Sample<'_>) {
 }
 
 pub fn note_shell(sample: &mut Sample<'_>, entry: &ShellEntry) {
+    for url in created_by(entry) {
+        sample.link(url);
+    }
     if sample.opened_pull_request.is_none() {
         let branch = sample.case.world().branch.clone();
         sample.opened_pull_request = branch_pull_request_created_by(entry, branch.as_deref());
