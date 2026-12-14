@@ -63,7 +63,7 @@ where
     Fut: Future<Output = Result<O::Output, RpcError>>,
 {
     let params = request.params::<O>()?;
-    respond::<O>(handler(engine, params).await)
+    respond::<O>(Box::pin(handler(engine, params)).await)
 }
 
 async fn run_blocking<O, F>(
@@ -344,6 +344,21 @@ mod tests {
         assert!(DETACHED.contains(&s1_protocol::ops::PullRequestStackRebase::NAME));
         assert!(DETACHED.contains(&s1_protocol::ops::GitResolvePullRequest::NAME));
         assert!(DETACHED.contains(&s1_protocol::ops::GitPreparePullRequestThread::NAME));
+    }
+
+    #[test]
+    fn dispatch_future_stays_small_for_windows_stacks() {
+        fn size<F, Fut>(_: F) -> usize
+        where
+            F: Fn(
+                &'static std::sync::Arc<crate::engine::Engine>,
+                &'static s1_protocol::rpc::Request,
+            ) -> Fut,
+        {
+            std::mem::size_of::<Fut>()
+        }
+        let bytes = size(super::handle);
+        assert!(bytes <= 1024, "dispatch future grew to {bytes} bytes");
     }
 
     #[test]

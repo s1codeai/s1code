@@ -477,6 +477,7 @@ test("PR filters include hosted authors and colored labels beyond the loaded row
     });
   });
   await page.goto("/");
+  await expect(id("thread-title")).toBeVisible();
   await id("nav-review").click();
   await expect(id("forge-row").getByTestId("forge-label-color")).toHaveCSS("background-color", "rgb(0, 117, 202)");
   await id("forge-filters").click();
