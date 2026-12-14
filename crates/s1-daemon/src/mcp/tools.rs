@@ -96,6 +96,7 @@ s1_protocol::string_enum! {
         EnvironmentPreferencesUpdate => "s1_environment_preferences_update",
         WritePullRequestGuides => "write_pull_request_guides",
         ReadPullRequestGuide => "read_pull_request_guide",
+        ToolSearch => "tool_search",
     }
 }
 
@@ -139,6 +140,7 @@ impl ToolName {
 pub struct Context<'a> {
     pub engine: &'a Arc<Engine>,
     pub scope: &'a Scope,
+    pub exposure: Option<s1_provider::ToolExposure>,
     pub(super) push_approval: super::push_approval::ClientInput<'a>,
 }
 
@@ -255,6 +257,7 @@ impl<'a> Context<'a> {
         Self {
             engine,
             scope,
+            exposure: None,
             push_approval: Default::default(),
         }
     }
@@ -388,6 +391,7 @@ pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         }
         ToolName::WritePullRequestGuides => encode(guides::write(cx, decode(args)?).await),
         ToolName::ReadPullRequestGuide => encode(guides::read(cx, decode(args)?).await),
+        ToolName::ToolSearch => encode(super::exposure::search(cx, decode(args)?)),
     }
 }
 

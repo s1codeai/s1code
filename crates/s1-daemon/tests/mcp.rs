@@ -82,6 +82,15 @@ fn token(h: &Harness) -> String {
 }
 
 async fn post(endpoint: &str, token: Option<&str>, body: &Value) -> (u16, String) {
+    post_with(endpoint, token, "", body).await
+}
+
+async fn post_with(
+    endpoint: &str,
+    token: Option<&str>,
+    headers: &str,
+    body: &Value,
+) -> (u16, String) {
     let url = endpoint.strip_prefix("http://").unwrap();
     let (authority, path) = url.split_once('/').unwrap();
     let mut stream = TcpStream::connect(authority).await.unwrap();
@@ -90,7 +99,7 @@ async fn post(endpoint: &str, token: Option<&str>, body: &Value) -> (u16, String
         .map(|t| format!("Authorization: Bearer {t}\r\n"))
         .unwrap_or_default();
     let request = format!(
-        "POST /{path} HTTP/1.1\r\nHost: {authority}\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nMCP-Protocol-Version: 2025-06-18\r\n{auth}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "POST /{path} HTTP/1.1\r\nHost: {authority}\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nMCP-Protocol-Version: 2025-06-18\r\n{auth}{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     stream.write_all(request.as_bytes()).await.unwrap();
@@ -2578,4 +2587,292 @@ async fn review_guide_tools_report_each_pull_request_like_t3() {
         unresolved["message"], "Pass a pull request URL or its repository and number.",
         "{unresolved}"
     );
+}
+
+struct Exposed<'a> {
+    h: &'a Harness,
+    token: String,
+    header: &'static str,
+}
+
+impl Exposed<'_> {
+    async fn raw(&self, method: &str, params: Value) -> (u16, String) {
+        post_with(
+            &self.h.endpoint,
+            Some(&self.token),
+            self.header,
+            &json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }),
+        )
+        .await
+    }
+
+    async fn messages(&self, method: &str, params: Value) -> Vec<Value> {
+        let (status, body) = self.raw(method, params).await;
+        assert_eq!(status, 200, "{body}");
+        let frames: Vec<Value> = body
+            .lines()
+            .filter_map(|line| line.strip_prefix("data:"))
+            .filter(|data| !data.trim().is_empty())
+            .map(|data| serde_json::from_str(data.trim()).unwrap())
+            .collect();
+        if frames.is_empty() {
+            vec![json_body(&body)]
+        } else {
+            frames
+        }
+    }
+
+    async fn call(&self, name: &str, arguments: Value) -> Value {
+        let messages = self
+            .messages(
+                "tools/call",
+                json!({ "name": name, "arguments": arguments }),
+            )
+            .await;
+        messages
+            .into_iter()
+            .find(|message| message["id"] == 1)
+            .unwrap()
+    }
+
+    async fn listed(&self) -> Vec<String> {
+        let list = self.messages("tools/list", json!({})).await;
+        list[0]["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap().to_owned())
+            .collect()
+    }
+}
+
+fn exposed<'a>(h: &'a Harness, header: &'static str) -> Exposed<'a> {
+    Exposed {
+        h,
+        token: token(h),
+        header,
+    }
+}
+
+fn found(result: &Value) -> Vec<&str> {
+    result["result"]["structuredContent"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect()
+}
+
+const CORE: [&str; 4] = [
+    "orchestrator_capabilities",
+    "delegate_task",
+    "task_status",
+    "tool_search",
+];
+
+#[tokio::test]
+async fn sessions_without_an_exposure_header_list_everything_but_tool_search_and_tool_call() {
+    let h = harness().await;
+    let listed = exposed(&h, "").listed().await;
+    assert!(listed.contains(&"s1_thread_read".to_owned()));
+    assert!(!listed.contains(&"tool_search".to_owned()));
+    assert!(!listed.contains(&"tool_call".to_owned()));
+    let unknown = exposed(&h, "s1code-tool-exposure: proxy\r\n")
+        .raw("tools/list", json!({}))
+        .await;
+    assert!(
+        unknown
+            .1
+            .contains("Unknown s1code-tool-exposure value: proxy"),
+        "{unknown:?}"
+    );
+}
+
+#[tokio::test]
+async fn deferred_exposure_lists_core_tools_and_loads_what_a_search_finds() {
+    let h = harness().await;
+    let session = exposed(&h, "s1code-tool-exposure: deferred\r\n");
+    assert_eq!(session.listed().await, CORE);
+
+    let messages = session
+        .messages(
+            "tools/call",
+            json!({ "name": "tool_search", "arguments": { "query": "worktree status" } }),
+        )
+        .await;
+    assert_eq!(messages[0]["method"], "notifications/tools/list_changed");
+    let result = messages.iter().find(|message| message["id"] == 1).unwrap();
+    let names = found(result);
+    assert_eq!(names[0], "s1_worktree_status");
+    assert!(names.contains(&"s1_worktree_list"));
+    let first = &result["result"]["structuredContent"]["tools"][0];
+    assert!(first["description"].as_str().unwrap().len() > 10);
+    assert!(first.get("inputSchema").is_none());
+
+    let listed = session.listed().await;
+    assert!(listed.contains(&"s1_worktree_status".to_owned()));
+    assert!(!listed.contains(&"s1_thread_send".to_owned()));
+    assert!(!listed.contains(&"tool_call".to_owned()));
+
+    let unlisted = session.call("s1_thread_list", json!({})).await;
+    assert_eq!(
+        unlisted["result"]["structuredContent"]["threads"][0]["threadId"],
+        h.thread.thread_id.as_str()
+    );
+
+    let none = session
+        .messages(
+            "tools/call",
+            json!({ "name": "tool_search", "arguments": { "query": "zzzz" } }),
+        )
+        .await;
+    assert_eq!(none.len(), 1);
+    assert_eq!(found(&none[0]), Vec::<&str>::new());
+
+    assert_eq!(
+        exposed(&h, "s1code-tool-exposure: deferred\r\n")
+            .listed()
+            .await,
+        CORE
+    );
+}
+
+#[tokio::test]
+async fn tool_search_ranks_exact_names_then_name_matches_then_descriptions() {
+    let h = harness().await;
+    let session = exposed(&h, "s1code-tool-exposure: deferred\r\n");
+    let result = session
+        .call("tool_search", json!({ "query": "task_status cancel" }))
+        .await;
+    let names = found(&result);
+    assert_eq!(&names[..2], ["task_status", "task_cancel"]);
+    assert!(names.len() <= 10);
+    let many = session.call("tool_search", json!({ "query": "s1" })).await;
+    assert_eq!(found(&many).len(), 10);
+    assert!(found(&many).iter().all(|name| *name != "tool_search"));
+    let long = session
+        .call("tool_search", json!({ "query": "x".repeat(501) }))
+        .await;
+    assert_eq!(long["result"]["isError"], true);
+}
+
+#[tokio::test]
+async fn deferred_proxy_keeps_a_fixed_list_and_runs_tools_through_tool_call() {
+    let h = harness().await;
+    let session = exposed(&h, "s1code-tool-exposure: deferred-proxy\r\n");
+    let fixed = [
+        "orchestrator_capabilities",
+        "delegate_task",
+        "task_status",
+        "tool_search",
+        "tool_call",
+    ];
+    assert_eq!(session.listed().await, fixed);
+
+    let messages = session
+        .messages(
+            "tools/call",
+            json!({ "name": "tool_search", "arguments": { "query": "s1_thread_list" } }),
+        )
+        .await;
+    assert_eq!(messages.len(), 1);
+    let first = &messages[0]["result"]["structuredContent"]["tools"][0];
+    assert_eq!(first["name"], "s1_thread_list");
+    assert_eq!(first["inputSchema"]["type"], "object");
+    assert_eq!(session.listed().await, fixed);
+
+    let listed = session
+        .call(
+            "tool_call",
+            json!({ "name": "s1_thread_list", "arguments": {} }),
+        )
+        .await;
+    assert_eq!(
+        listed["result"]["structuredContent"]["threads"][0]["threadId"],
+        h.thread.thread_id.as_str()
+    );
+    let core = session
+        .call(
+            "tool_call",
+            json!({ "name": "task_status", "arguments": { "taskId": "missing" } }),
+        )
+        .await;
+    assert_eq!(core["result"]["isError"], true);
+
+    let bad = session
+        .call(
+            "tool_call",
+            json!({ "name": "task_status", "arguments": { "verbose": true } }),
+        )
+        .await;
+    let text = bad["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("\nExpected inputSchema: {"), "{text}");
+
+    for (arguments, message) in [
+        (
+            json!({ "name": "tool_call" }),
+            "Cannot invoke 'tool_call' via tool_call.",
+        ),
+        (
+            json!({ "name": "tool_search" }),
+            "Cannot invoke 'tool_search' via tool_call.",
+        ),
+        (json!({ "name": " " }), "name is required."),
+        (
+            json!({ "name": "s1_thread_list", "arguments": [] }),
+            "arguments must be a JSON object.",
+        ),
+    ] {
+        let refused = session.call("tool_call", arguments).await;
+        assert_eq!(refused["error"]["message"], message);
+    }
+}
+
+#[tokio::test]
+async fn invisible_tools_stay_unreachable_through_tool_search_and_tool_call() {
+    let h = harness().await;
+    for header in [
+        "s1code-tool-exposure: deferred\r\n",
+        "s1code-tool-exposure: deferred-proxy\r\n",
+    ] {
+        let session = exposed(&h, header);
+        for (query, hidden) in [
+            ("s1_background_wait background", "s1_background_wait"),
+            ("pull_request_merge merge", "pull_request_merge"),
+            ("s1_environment_links environment", "s1_environment_links"),
+        ] {
+            let result = session.call("tool_search", json!({ "query": query })).await;
+            assert!(!found(&result).contains(&hidden), "{query} found {hidden}");
+            let called = session
+                .call("tool_call", json!({ "name": hidden, "arguments": {} }))
+                .await;
+            assert_eq!(
+                called["error"]["message"],
+                format!("Unknown tool: {hidden}")
+            );
+        }
+        assert!(
+            !session
+                .listed()
+                .await
+                .contains(&"s1_background_wait".to_owned())
+        );
+    }
+}
+
+#[tokio::test]
+async fn proxy_search_results_fit_the_response_budget() {
+    let h = harness().await;
+    let session = exposed(&h, "s1code-tool-exposure: deferred-proxy\r\n");
+    let query = "s1_thread_launch create_threads delegate_task s1_thread_send s1_thread_configure s1_queue s1_project_update s1_thread_update s1_thread_transfer s1_project_create";
+    let result = session.call("tool_search", json!({ "query": query })).await;
+    let payload = &result["result"]["structuredContent"];
+    assert!(
+        payload.to_string().len() <= 8_000,
+        "{}",
+        payload.to_string().len()
+    );
+    let tools = payload["tools"].as_array().unwrap();
+    assert!(!tools.is_empty() && tools.len() < 10, "{}", tools.len());
+    assert!(tools[0].get("inputSchema").is_some());
 }
