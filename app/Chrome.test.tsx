@@ -136,6 +136,23 @@ test("title bars clear the Windows caption buttons only where they meet the righ
   expect(end("close-workbench")).toBe(end("main") - 12);
 });
 
+test("thread tools hug the window edge past the Windows caption buttons", async () => {
+  const modules = { "nsh/desktop": { titleBar: { height: 40, left: 0, right: 138 } } };
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "windows", storage: {}, modules });
+  await app.waitFor("id:details-card", { timeout: 10000 });
+  const end = (id: string) => {
+    const box = app.layout(`id:${id}`);
+    if (!box) throw new Error(`Missing ${id}`);
+    return box.x + box.width;
+  };
+  expect(end("details-card")).toBe(end("shell") - 8);
+  await app.press("id:toggle-workbench");
+  await app.waitFor("id:workbench");
+  await app.press("id:toggle-details");
+  await app.waitFor("id:details-card");
+  expect(end("details-card")).toBe(end("main") - 8);
+});
+
 test("the title opens the thread menu on right click and the topbar shows icon-only pane toggles", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });

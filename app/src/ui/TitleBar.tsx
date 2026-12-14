@@ -1,4 +1,4 @@
-import { View, type JSX } from "nsh";
+import { context, View, type JSX } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { InlineInput } from "./InlineInput";
 import { isNarrow } from "./layout";
@@ -6,6 +6,8 @@ import { glide } from "./motion";
 import { Txt } from "./Txt";
 
 const SIDEBAR_GUTTER = 8;
+
+export const TitleBarClearance = context<{ right: () => number }>({ right: () => 0 });
 
 type TitleBarProps = {
   children?: JSX.Element;
@@ -18,6 +20,7 @@ type TitleBarProps = {
 export function TitleBar(props: TitleBarProps) {
   const gutter = () => (props.sidebar ? SIDEBAR_GUTTER : 0);
   const clearance = (controls: number, meets: boolean) => (meets ? Math.max(controls - gutter(), 0) : 0);
+  const right = () => clearance(titleBar().right, props.right);
   const room = glide(() => `${titleBar().left}:${titleBar().right}`, () => titleBar().height, "snap");
   return (
     <View
@@ -28,14 +31,14 @@ export function TitleBar(props: TitleBarProps) {
       style={{
         minHeight: Math.max(titleBar().height, props.height ?? 0),
         paddingLeft: clearance(titleBar().left, props.left),
-        paddingRight: clearance(titleBar().right, props.right),
+        paddingRight: right(),
       }}
     >
       <View
         class="h-full w-full flex-1 flex-row items-center gap-1"
         classList={{ "pl-2 pr-3": !props.sidebar, "pl-2 pr-0.5": props.sidebar === true }}
       >
-        {props.children}
+        <TitleBarClearance.Provider value={{ right }}>{props.children}</TitleBarClearance.Provider>
       </View>
     </View>
   );
