@@ -1,4 +1,4 @@
-import { resource, signal, View, WebView, type JSX } from "nsh";
+import { computed, resource, signal, View, WebView, type JSX } from "nsh";
 import { watch } from "../lib/reactive";
 import { clampHeight, readHeight } from "./renderPage";
 
@@ -18,7 +18,8 @@ export function RenderFrame(props: RenderFrameProps) {
   const engine = resource(() => WebView.available());
   const missing = signal(false);
   const measured = signal<number | null>(null);
-  watch(() => props.document, () => measured.set(null));
+  const document = computed(() => props.document);
+  watch(document, () => measured.set(null));
   const accept = (data: string) => {
     const height = readHeight(data);
     if (height === null) return;
@@ -33,7 +34,7 @@ export function RenderFrame(props: RenderFrameProps) {
     <If when={shown()} else={<If when={missing() || engine() === false}>{props.fallback}</If>}>
       <View testID={props.testID} class="w-full overflow-hidden" style={{ height: measured() ?? clampHeight(props.height) }}>
         <WebView
-          html={props.document}
+          html={document()}
           accessibilityLabel={props.label}
           javaScriptEnabled
           incognito

@@ -16,6 +16,17 @@ if (window.nsh) { window.nsh.postMessage(JSON.stringify({ open: "{probe}/page-br
 document.documentElement.dataset.done = "1";
 </script></body></html>"#;
 
+const SAMPLE_PAGE: &str = r#"<!doctype html><html><head><style>
+h1{font-size:16px;margin:0 0 4px}p{margin:0 0 12px;color:var(--muted-foreground)}
+.row{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:13px}
+.row span{width:72px}.row b{font-weight:500;color:var(--muted-foreground)}
+.bar{height:8px;border-radius:4px;background:var(--chart-1)}
+</style></head><body><h1>Parser report</h1><p>Three checks passed.</p>
+<div class="row"><span>Tokens</span><div class="bar" style="width:62%"></div><b>62 ms</b></div>
+<div class="row"><span>Pairs</span><div class="bar" style="width:38%;background:var(--chart-3)"></div><b>38 ms</b></div>
+<div class="row"><span>Errors</span><div class="bar" style="width:12%;background:var(--chart-2)"></div><b>12 ms</b></div>
+</body></html>"#;
+
 const HOSTILE_DIAGRAM: &str = "```mermaid\nflowchart LR\n  A[\"<img src='{probe}/diagram-image.png'>Input\"] --> B[Parser]\n  click A href \"{probe}/diagram-click\"\n```";
 
 #[derive(Clone, Copy)]
@@ -137,24 +148,32 @@ impl Turn<'_> {
         }
     }
 
-    fn probe(&self) -> String {
+    fn probe_origin(&self) -> Option<&str> {
         self.prompt
             .split_whitespace()
             .find_map(|word| word.strip_prefix("probe="))
             .filter(|origin| origin.starts_with("http://127.0.0.1:"))
+            .map(|origin| origin.trim_end_matches('/'))
+    }
+
+    fn probe(&self) -> String {
+        self.probe_origin()
             .unwrap_or("https://example.invalid")
-            .trim_end_matches('/')
             .to_owned()
     }
 
     async fn render_sample(&mut self) -> Result<(), Stop> {
         let probe = self.probe();
+        let page = match self.probe_origin() {
+            Some(origin) => HOSTILE_PAGE.replace("{probe}", origin),
+            None => SAMPLE_PAGE.to_owned(),
+        };
         self.mcp_call(
             "html_render",
             json!({
                 "title": "Parser report",
                 "height": 240,
-                "html": HOSTILE_PAGE.replace("{probe}", &probe),
+                "html": page,
             }),
         )
         .await?;

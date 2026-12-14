@@ -96,7 +96,7 @@ const BASE_CSS =
 const HEIGHT_SCRIPT =
   "(function(){var h=-1;function p(v){var b=window.nsh;if(b&&b.postMessage)b.postMessage(JSON.stringify({height:v}));}function s(){var r=document.documentElement,v=Math.ceil(r.scrollHeight>r.clientHeight?r.scrollHeight:r.getBoundingClientRect().height);if(v===h)return;h=v;p(v);}" +
   "window.s1Report=p;" +
-  "window.s1Watch=function(){if(window.ResizeObserver){var o=new ResizeObserver(s);o.observe(document.documentElement);if(document.body)o.observe(document.body);else document.addEventListener(\"DOMContentLoaded\",function(){if(document.body)o.observe(document.body);});}document.addEventListener(\"DOMContentLoaded\",s);window.addEventListener(\"load\",s);s();};})();";
+  "window.s1Watch=function(){if(window.ResizeObserver){var o=new ResizeObserver(s);o.observe(document.documentElement);if(document.body)o.observe(document.body);else document.addEventListener(\"DOMContentLoaded\",function(){if(document.body)o.observe(document.body);});}document.addEventListener(\"DOMContentLoaded\",s);window.addEventListener(\"load\",s);if(document.body)s();};})();";
 
 const DOCTYPE = /^\s*<!doctype[^>]*>/i;
 
@@ -121,9 +121,9 @@ export function renderDocument(body: string, appearance: Appearance, options: { 
 const mermaidCss = (appearance: Appearance) => {
   const well = palettes[appearance]["surface-1"];
   if (well === undefined) throw new Error("theme token surface-1 is missing");
-  return `html{padding:12px 14px;background:linear-gradient(${well},${well}) var(--background)}body{display:flex;justify-content:center}svg{max-width:100%;height:auto}`;
+  return `html{padding:12px 14px;background:linear-gradient(${well},${well}) var(--background)}#d{width:100%}svg{display:block;margin:0 auto;height:auto}`;
 };
-const MERMAID_FILL_CSS = "svg{max-width:none;width:100%}";
+const MERMAID_FILL_CSS = "svg{max-width:none!important;width:100%}";
 
 export function mermaidDocument(code: string, library: string, appearance: Appearance, fill: boolean): string {
   const config = {
