@@ -81,7 +81,8 @@ export function SecretDock(props: SecretDockProps) {
   const entries = computed(() => props.card.inputs.map((input) => ({ key: input.key, value: values()[input.key] ?? "" })));
   const ready = computed(() => {
     const envId = scope.envId();
-    return !!envId && secretReady(envId, props.item.itemId, entries());
+    const threadId = scope.threadId();
+    return !!envId && !!threadId && secretReady(envId, threadId, props.item.itemId, entries());
   });
   const answer = task(async (action: () => Promise<ActionResult>) => {
     error.set(undefined);

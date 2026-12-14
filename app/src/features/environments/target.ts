@@ -1,4 +1,4 @@
-import { signal } from "nsh";
+import { computed, signal } from "nsh";
 import { focusWorktreeSettings } from "../../shared/dialogs";
 import { defaultEnvId, environmentOf, isLive, isOnline, LOCAL, settingsIn, workspacesIn } from "../../store/session";
 
@@ -6,7 +6,7 @@ const chosen = signal<{ envId: string; projectId: string | null }>({ envId: LOCA
 
 export const settingsTarget = () => (environmentOf(chosen().envId) ? chosen().envId : defaultEnvId());
 export const settingsProjectId = () => chosen().projectId;
-export const settingsProjects = () => workspacesIn(settingsTarget());
+export const settingsProjects = computed(() => workspacesIn(settingsTarget()));
 export const settingsProject = () => settingsProjects().find((project) => project.projectId === settingsProjectId());
 export const scopedSettings = () => settingsIn(settingsTarget());
 export const settingsOnline = () => isLive() && isOnline(settingsTarget());

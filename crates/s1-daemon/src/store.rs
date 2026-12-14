@@ -41,6 +41,7 @@ mod transfers;
 mod turns;
 pub(crate) mod worktree;
 
+pub(crate) use events::TimelinePage;
 pub(crate) use queue::QueueMutation;
 pub use queue::{Enqueued, NewMessage, Placement, QueuedMessage};
 pub use tasks::{DelegatedTask, TaskUpdate};
@@ -326,11 +327,8 @@ pub(super) fn append_in(
 
 pub(super) fn next_seq(tx: &rusqlite::Transaction<'_>, thread: &ThreadId) -> StoreResult<u64> {
     let last = tx
-        .query_row(
-            "SELECT last_seq FROM threads WHERE thread_id = ?1",
-            [thread.as_str()],
-            |r| r.unsigned(0),
-        )
+        .prepare_cached("SELECT last_seq FROM threads WHERE thread_id = ?1")?
+        .query_row([thread.as_str()], |r| r.unsigned(0))
         .optional()?
         .ok_or(StoreError::NotFound("thread"))?;
     Ok(last + 1)
@@ -343,18 +341,18 @@ pub(super) fn insert_event(
     event: &ThreadEvent,
     at: Timestamp,
 ) -> StoreResult<()> {
-    tx.execute(
+    tx.prepare_cached(
         "INSERT INTO thread_events (thread_id, seq, event_type, item_id, payload_json, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![
-            thread.as_str(),
-            row::to_db(seq),
-            event.event_type(),
-            event.item_id().map(|i| i.as_str()),
-            serde_json::to_string(tool_images::project_event(event).as_ref())?,
-            at
-        ],
-    )?;
+    )?
+    .execute(params![
+        thread.as_str(),
+        row::to_db(seq),
+        event.event_type(),
+        event.item_id().map(|i| i.as_str()),
+        serde_json::to_string(tool_images::project_event(event).as_ref())?,
+        at
+    ])?;
     Ok(())
 }
 
@@ -364,20 +362,20 @@ pub(super) fn upsert_item(
     item: &Item,
     seq: u64,
 ) -> StoreResult<()> {
-    tx.execute(
+    tx.prepare_cached(
         "INSERT INTO thread_items (thread_id, item_id, turn_id, kind, payload_json, first_seq, last_seq)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)
          ON CONFLICT(thread_id, item_id) DO UPDATE SET
             kind = excluded.kind, payload_json = excluded.payload_json, last_seq = excluded.last_seq",
-        params![
-            thread.as_str(),
-            item.item_id.as_str(),
-            item.turn_id.as_str(),
-            item.kind(),
-            serde_json::to_string(item)?,
-            row::to_db(seq)
-        ],
-    )?;
+    )?
+    .execute(params![
+        thread.as_str(),
+        item.item_id.as_str(),
+        item.turn_id.as_str(),
+        item.kind(),
+        serde_json::to_string(item)?,
+        row::to_db(seq)
+    ])?;
     Ok(())
 }
 
@@ -387,10 +385,8 @@ pub(super) fn bump_thread(
     seq: u64,
     at: Timestamp,
 ) -> StoreResult<()> {
-    tx.execute(
-        "UPDATE threads SET last_seq = ?2, updated_at = ?3 WHERE thread_id = ?1",
-        params![thread.as_str(), row::to_db(seq), at],
-    )?;
+    tx.prepare_cached("UPDATE threads SET last_seq = ?2, updated_at = ?3 WHERE thread_id = ?1")?
+        .execute(params![thread.as_str(), row::to_db(seq), at])?;
     Ok(())
 }
 
@@ -616,6 +612,81 @@ mod tests {
     }
 
     #[test]
+    fn batched_turns_match_point_lookups_and_decode_only_the_first_ready_checkpoint() {
+        use s1_protocol::checkpoint::{Checkpoint, CheckpointFile, CheckpointStatus};
+        let (store, thread) = setup();
+        let mut update = patch(&thread);
+        update.model_id = Some("model-for-batch".into());
+        store.update_thread(&update, 0).unwrap();
+        let id = &thread.thread_id;
+        let mut items = Vec::new();
+        for n in (0..12).rev() {
+            let turn = TurnId::from_raw(format!("turn-{n:02}"));
+            store
+                .start_turn(id, &turn, TurnTrigger::User, n / 4)
+                .unwrap();
+            items.push(agent_item(&turn, "reply", ItemStatus::Completed));
+        }
+        let first = &items[0].turn_id;
+        for (ordinal, status) in [
+            (1, CheckpointStatus::Missing),
+            (2, CheckpointStatus::Ready),
+            (3, CheckpointStatus::Ready),
+            (4, CheckpointStatus::Ready),
+        ] {
+            store
+                .record_checkpoint(&Checkpoint {
+                    thread_id: id.clone(),
+                    ordinal,
+                    turn_id: Some(if ordinal == 4 {
+                        TurnId::new()
+                    } else {
+                        first.clone()
+                    }),
+                    status,
+                    files: vec![CheckpointFile {
+                        path: format!("file-{ordinal}"),
+                        additions: 1,
+                        deletions: 0,
+                    }],
+                    captured_at: 5,
+                })
+                .unwrap();
+        }
+        store
+            .conn
+            .locked()
+            .execute(
+                "UPDATE checkpoints SET files_json = 'invalid' WHERE ordinal >= 3",
+                [],
+            )
+            .unwrap();
+        let mut expected = items
+            .iter()
+            .flat_map(|item| store.turns_for(id, std::slice::from_ref(item)).unwrap())
+            .collect::<Vec<_>>();
+        expected.reverse();
+        assert_eq!(expected[0].model_id.as_deref(), Some("model-for-batch"));
+        assert_eq!(expected[0].checkpoint_files, None);
+        assert_eq!(
+            expected[11].checkpoint_files.as_ref().unwrap()[0].path,
+            "file-2"
+        );
+        items.push(items[0].clone());
+        items.push(agent_item(&TurnId::new(), "unmatched", ItemStatus::Pending));
+        assert_eq!(store.turns_for(id, &items).unwrap(), expected);
+        store
+            .conn
+            .locked()
+            .execute(
+                "UPDATE checkpoints SET files_json = 'invalid' WHERE ordinal = 2",
+                [],
+            )
+            .unwrap();
+        assert!(store.turns_for(id, &items).is_err());
+    }
+
+    #[test]
     fn usage_keeps_reported_cost_and_the_identity_at_turn_start() {
         let (store, thread) = setup();
         let mut update = patch(&thread);
@@ -681,6 +752,50 @@ mod tests {
             store.delete_thread(&thread.thread_id),
             Err(StoreError::NotFound("thread"))
         ));
+    }
+
+    #[test]
+    fn listing_filters_projects_children_and_archives_before_loading_summaries() {
+        let (store, root) = setup();
+        let project = &root.project_id;
+        let other = store.create_project("/other", "other", None, 2).unwrap();
+        let peer = store
+            .create_thread(fixtures::new_thread(other.project_id), 3)
+            .unwrap();
+        let child = store
+            .create_thread(
+                NewThread {
+                    parent_thread_id: Some(root.thread_id.clone()),
+                    ..fixtures::new_thread(project.clone())
+                },
+                4,
+            )
+            .unwrap();
+        let archived = store
+            .create_thread(fixtures::new_thread(project.clone()), 5)
+            .unwrap();
+        let mut update = patch(&archived);
+        update.archived = Some(true);
+        let archived = store.update_thread(&update, 6).unwrap();
+        assert_eq!(
+            store
+                .listed_threads(Some(project), false)
+                .unwrap()
+                .as_slice(),
+            std::slice::from_ref(&root)
+        );
+        assert_eq!(
+            store.listed_threads(None, false).unwrap(),
+            [root.clone(), peer]
+        );
+        assert_eq!(
+            store.listed_threads(Some(project), true).unwrap(),
+            [root.clone(), child.clone()]
+        );
+        assert_eq!(
+            store.project_threads(project).unwrap(),
+            [root, child, archived]
+        );
     }
 
     #[test]
@@ -808,6 +923,8 @@ mod tests {
             seqs.push(store.append_with_item(id, &event, Some(&item), 3).unwrap());
         }
         assert_eq!(seqs, vec![1, 2, 3]);
+        assert_eq!(store.item_count(id).unwrap(), 1);
+        assert_eq!(store.message_items(id).unwrap(), [item.clone()]);
         let (snap_seq, items, _) = store.snapshot(id, 10).unwrap();
         assert_eq!(snap_seq, 3);
         assert!(matches!(&items[0].body, ItemBody::AgentMsg { text } if text == "Hello world"));
@@ -818,6 +935,11 @@ mod tests {
         assert_eq!(types, vec![(4, "agent_msg".to_string())]);
         assert_eq!(store.thread(id).unwrap().last_seq, 4);
         assert_eq!(store.events_after(id, 0, 100).unwrap().len(), 1);
+        assert!(store.can_catch_up(id, 0, 1).unwrap());
+        assert!(!store.can_catch_up(id, 0, 0).unwrap());
+        assert!(store.can_catch_up(id, final_seq, 0).unwrap());
+        assert!(!store.can_catch_up(id, final_seq + 1, 1).unwrap());
+        assert!(!store.can_catch_up(id, u64::MAX, 1).unwrap());
     }
 
     #[test]
@@ -849,6 +971,185 @@ mod tests {
     }
 
     #[test]
+    fn timeline_page_decodes_only_returned_items_but_counts_all_requests() {
+        let (store, thread) = setup();
+        let id = &thread.thread_id;
+        let turn = TurnId::new();
+        let older = agent_item(&turn, "older", ItemStatus::Completed);
+        let question = Item::new(
+            turn.clone(),
+            ItemStatus::Running,
+            ItemBody::Question {
+                request_id: RequestId::new(),
+                questions: Vec::new(),
+                answers: None,
+            },
+            3,
+        );
+        let newer = agent_item(&turn, "newer", ItemStatus::Completed);
+        for item in [older, question, newer.clone()] {
+            store.append(id, &ThreadEvent::for_item(item), 4).unwrap();
+        }
+        store
+            .insert_permission(&fixtures::permission(id.clone()), None)
+            .unwrap();
+        store
+            .conn
+            .locked()
+            .execute(
+                "UPDATE thread_items SET payload_json = '{}' WHERE first_seq = 1",
+                [],
+            )
+            .unwrap();
+        let page = store.timeline_page(id, None, false, None, None, 1).unwrap();
+        assert_eq!(page.item_count, 3);
+        assert_eq!(page.pending_requests, 2);
+        assert_eq!(page.items, [(2, newer)]);
+        assert!(page.has_earlier);
+        assert!(
+            store
+                .timeline_page(id, None, false, None, Some(2), 1)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn latest_runs_resolve_ties_and_ignore_rolled_back_turns() {
+        let (store, thread) = setup();
+        let id = &thread.thread_id;
+        let completed = TurnId::new();
+        let active = TurnId::new();
+        for run in [&completed, &active] {
+            store.start_turn(id, run, TurnTrigger::User, 4).unwrap();
+        }
+        store
+            .end_turn(&completed, StopReason::EndTurn, Usage::default(), 5)
+            .unwrap();
+        let runs = store.runs(id).unwrap();
+        assert_eq!(store.latest_run(id, false).unwrap().as_ref(), runs.last());
+        assert_eq!(store.latest_run(id, true).unwrap().as_ref(), runs.first());
+        assert_eq!(store.last_run(id).unwrap(), Some(active));
+        store.roll_back(id, 1, None, 6).unwrap();
+        assert_eq!(store.last_run(id).unwrap(), Some(completed));
+        store.roll_back(id, 0, None, 7).unwrap();
+        assert_eq!(store.latest_run(id, true).unwrap(), None);
+    }
+
+    #[test]
+    fn rollback_keeps_other_threads_and_recovers_only_the_latest_live_turn() {
+        use s1_protocol::checkpoint::{Checkpoint, CheckpointStatus};
+        let (store, thread) = setup();
+        let id = &thread.thread_id;
+        let sibling = store
+            .create_thread(fixtures::new_thread(thread.project_id), 2)
+            .unwrap()
+            .thread_id;
+        let [first, second, third] = std::array::from_fn(|_| TurnId::new());
+        let reply =
+            |turn: &TurnId| ThreadEvent::for_item(agent_item(turn, "hi", ItemStatus::Completed));
+        for target in [id, &sibling] {
+            store
+                .record_checkpoint(&Checkpoint {
+                    thread_id: target.clone(),
+                    ordinal: 0,
+                    turn_id: None,
+                    status: CheckpointStatus::Ready,
+                    files: Vec::new(),
+                    captured_at: 1,
+                })
+                .unwrap();
+        }
+        for turn in [&first, &second, &third] {
+            store.start_turn(id, turn, TurnTrigger::User, 3).unwrap();
+            store.append(id, &reply(turn), 4).unwrap();
+            store.append(&sibling, &reply(turn), 4).unwrap();
+            assert!(store.turns_missing_checkpoints().unwrap().is_empty());
+            store
+                .end_turn(turn, StopReason::EndTurn, Usage::default(), 5)
+                .unwrap();
+        }
+        assert_eq!(
+            store.turns_missing_checkpoints().unwrap(),
+            std::slice::from_ref(&third)
+        );
+        let (removed, seq, event) = store.roll_back(id, 1, Some("cursor"), 6).unwrap();
+        assert_eq!(removed, [second, third]);
+        assert_eq!(event, ThreadEvent::RolledBack { turn_ids: removed });
+        assert_eq!(seq, 4);
+        assert_eq!(store.timeline(id).unwrap()[0].turn_id, first);
+        assert_eq!(store.item_count(id).unwrap(), 1);
+        assert_eq!(store.item_count(&sibling).unwrap(), 3);
+        assert_eq!(store.turns_missing_checkpoints().unwrap(), [first]);
+        assert!(store.roll_back(id, 1, None, 7).unwrap().0.is_empty());
+        assert_eq!(store.item_count(id).unwrap(), 1);
+        assert_eq!(
+            store
+                .conn
+                .locked()
+                .query_row(
+                    "SELECT count(*) FROM turns WHERE rolled_back_at = 6",
+                    [],
+                    |r| r.get::<_, i64>(0)
+                )
+                .unwrap(),
+            2
+        );
+        store.roll_back(id, 0, None, 8).unwrap();
+        assert!(store.turns_missing_checkpoints().unwrap().is_empty());
+    }
+
+    #[test]
+    fn side_chat_reads_only_the_budgeted_tail_through_the_fork() {
+        use s1_protocol::task::TransferKind;
+        let (store, thread) = setup();
+        let id = &thread.thread_id;
+        let side = store
+            .create_thread(fixtures::new_thread(thread.project_id), 2)
+            .unwrap();
+        let fork = TurnId::new();
+        let later = TurnId::new();
+        for run in [&fork, &later] {
+            store.start_turn(id, run, TurnTrigger::User, 3).unwrap();
+        }
+        let long = "文".repeat(9_000);
+        for (turn, text) in [
+            (&fork, "omitted"),
+            (&fork, long.as_str()),
+            (&fork, "in scope"),
+            (&later, "too new"),
+        ] {
+            let item = agent_item(turn, text, ItemStatus::Completed);
+            store.append(id, &ThreadEvent::for_item(item), 4).unwrap();
+        }
+        store
+            .conn
+            .locked()
+            .execute(
+                "UPDATE thread_items SET payload_json = '{}' WHERE first_seq = 1",
+                [],
+            )
+            .unwrap();
+        store
+            .insert_transfer(&ContextTransfer::pending(
+                TransferKind::SideChat,
+                id,
+                &side.thread_id,
+                Some(fork),
+                Actor::User,
+                4,
+            ))
+            .unwrap();
+        let context = crate::mcp::context_transfer::transferred_context(&store, &side.thread_id)
+            .unwrap()
+            .unwrap();
+        assert!(context.text.chars().count() <= 8_000);
+        assert!(context.text.contains("Assistant: …文"));
+        assert!(context.text.contains("Assistant: in scope"));
+        assert!(!context.text.contains("too new"));
+        assert!(store.timeline(id).is_err());
+    }
+
+    #[test]
     fn queue_dedupes_by_client_msg_id_before_and_after_delivery() {
         let (store, thread) = setup();
         let id = &thread.thread_id;
@@ -862,9 +1163,11 @@ mod tests {
         );
         let next = store.next_queued(id).unwrap().unwrap();
         assert_eq!(next.item_id, entry.item_id);
+        assert_eq!(store.item_count(id).unwrap(), 0);
         let turn = TurnId::new();
         store.deliver_queued(&next, &turn, 7).unwrap();
         assert_eq!(store.queue_len(id).unwrap(), 0);
+        assert_eq!(store.item_count(id).unwrap(), 1);
         assert_eq!(
             store.enqueue_message(id, &cm, "hi", 8).unwrap(),
             Enqueued::Duplicate(entry.item_id)

@@ -37,27 +37,15 @@ export { permissionHint, permissionLabel, permissionModes } from "./permission";
 
 const REQUEST_SWAP_DELAY_MS = 500;
 
-function pendingQuestionOf(scope: ReturnType<typeof ThreadScopeContext>) {
-  return pendingQuestion(scope.itemIds().map((id) => scope.item(id)));
-}
-
-function pendingSecretOf(scope: ReturnType<typeof ThreadScopeContext>) {
-  return pendingSecret(scope.itemIds().map((id) => scope.item(id)));
-}
-
-function freshAvailable(scope: ReturnType<typeof ThreadScopeContext>): boolean {
-  return scope.itemIds().length > 0 && approvalsFor(scope.threadId(), scope.envId()).length === 0 && pendingQuestionOf(scope) === undefined &&
-    pendingSecretOf(scope) === undefined;
-}
-
 type Scope = ReturnType<typeof ThreadScopeContext>;
 
 function createRequests(scope: Scope) {
   const approvals = computed(() => approvalsFor(scope.threadId(), scope.envId()).slice(0, 1));
   const mainApproval = () => scope.role === "main" ? approvals()[0] : undefined;
   const sideApproval = () => scope.role === "side" ? approvals()[0] : undefined;
-  const question = computed(() => (approvals().length === 0 ? pendingQuestionOf(scope) : undefined));
-  const secret = computed(() => (approvals().length === 0 && !question() ? pendingSecretOf(scope) : undefined));
+  const question = computed(() => approvals().length === 0 ? pendingQuestion(scope.itemIds().map(scope.itemForRowLayout)) : undefined);
+  const secret = computed(() => (approvals().length === 0 && !question() ? pendingSecret(scope.itemIds().map(scope.itemForRowLayout)) : undefined));
+  const freshAvailable = computed(() => scope.itemIds().length > 0 && approvals().length === 0 && question() === undefined && secret() === undefined);
   const currentId = computed(() => mainApproval()?.requestId ?? question()?.requestId ?? secret()?.itemId);
   const readyId = signal<string>();
   const activation = pending();
@@ -110,7 +98,7 @@ function createRequests(scope: Scope) {
       if (target) setDraft(target, carryIntoDraft(draftOf(target), text));
     },
   });
-  return { mainApproval, sideApproval, question, secret, currentId, locked, submit, flow, questionLocked };
+  return { mainApproval, sideApproval, question, secret, currentId, locked, submit, flow, questionLocked, freshAvailable };
 }
 
 type Requests = ReturnType<typeof createRequests>;
@@ -255,7 +243,7 @@ export function Composer() {
         return;
       }
       if (threadId && isClearCommand(text)) {
-        if (freshAvailable(scope)) {
+        if (requests.freshAvailable()) {
           armFresh(threadId);
           setDraft(target, "");
         }
@@ -331,7 +319,7 @@ export function Composer() {
           } : undefined}
           sideCommand={scope === mainScope && launcherBlocked("side") === null}
           delegate={scope === mainScope && !scope.thread()?.parentThreadId && !scope.thread()?.archived && !setup() && !recovery() && reachable()}
-          onClear={freshAvailable(scope) ? () => {
+          onClear={requests.freshAvailable() ? () => {
             const threadId = scope.threadId();
             if (threadId) armFresh(threadId);
           } : undefined}

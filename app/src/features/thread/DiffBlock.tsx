@@ -3,6 +3,7 @@ import { t } from "nsh/i18n";
 import type { HunkView } from "../../store/types";
 import { DiffLine } from "./DiffLine";
 import { Txt } from "../../ui/Txt";
+import { VirtualRows } from "../../ui/VirtualRows";
 
 type DiffRow = { kind: "hunk" | "add" | "del" | "same"; number: string; marker: string; text: string };
 
@@ -39,7 +40,7 @@ function diffRows(hunks: HunkView[]): DiffRow[] {
 export function DiffBlock(props: { hunks: HunkView[]; testID?: string }) {
   return (
     <View testID={props.testID} class="w-full">
-      <Each of={diffRows(props.hunks)} key="index">
+      <VirtualRows each={diffRows(props.hunks)} keyExtractor="index" estimatedItemSize={19}>
         {(row) => (
           <If when={row().kind === "hunk"}
             else={
@@ -57,7 +58,7 @@ export function DiffBlock(props: { hunks: HunkView[]; testID?: string }) {
             <View class="py-1"><Txt size="code" tone="3">{row().text}</Txt></View>
           </If>
         )}
-      </Each>
+      </VirtualRows>
     </View>
   );
 }

@@ -309,11 +309,7 @@ export function ComposerBar(props: {
       });
     }
     return [
-      ...threadSuggestions(
-        threads().filter((thread) => thread.envId === props.envId).map((thread) => ({ threadId: thread.threadId, title: thread.title, workspace: projectOf(thread)?.name })),
-        active.query,
-        props.threadId ?? undefined,
-      ),
+      ...threadSuggestions(threads(), props.envId, active.query, (thread) => projectOf(thread)?.name, props.threadId ?? undefined),
       ...modelSuggestions(agentsIn(props.envId), active.query),
       ...(searchedPaths() ?? []),
     ];

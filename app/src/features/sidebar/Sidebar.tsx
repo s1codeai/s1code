@@ -4,10 +4,13 @@ import { t } from "nsh/i18n";
 import { allThreads, environmentOf, isOnline, LOCAL, source, threadKey } from "../../store/session";
 import { currentThread, currentThreadId, forgePage } from "../../store/selection";
 import { storageSize } from "../../i18n/format";
+import { noteInput } from "../../lib/input";
 import { worktreeDiskPressures } from "../../store/worktrees";
 import { environmentName } from "../../shared/names";
 import { IconButton } from "../../ui/IconButton";
 import { Kbd } from "../../ui/Kbd";
+import { isNarrow } from "../../ui/layout";
+import { VirtualRows } from "../../ui/VirtualRows";
 import { ListItem, NavRows } from "../../ui/ListItem";
 import { Tip } from "../../ui/Tip";
 import { openSearch } from "../search/SearchPalette";
@@ -18,7 +21,7 @@ import { setDrawerOpen, setSettingsOpen } from "../../shared/dialogs";
 import { newChat } from "./actions";
 import { SectionBody, SectionHeader } from "./SectionHeader";
 import { ThreadRow } from "./ThreadRow";
-import { hiddenNavigationEntries, markSeen, passesFilter } from "./view";
+import { hiddenNavigationEntries, keepOrderWhileRenaming, markSeen, passesFilter } from "./view";
 import { rowsMayMove, setListOrigin } from "./shiftGuard";
 import { glide, retain } from "../../ui/motion";
 import { ChatsSection, WorkspaceSection } from "./WorkspaceSection";
@@ -31,16 +34,16 @@ function Pinned() {
     allThreads()
       .filter((thread) => thread.pinned && passesFilter(thread))
       .sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0));
-  const kept = retain(pinned, threadKey);
+  const kept = retain(keepOrderWhileRenaming(pinned), threadKey);
   const flow = glide(() => kept().map((entry) => threadKey(entry.item)).join("\n"), undefined, "snap");
   return (
     <If when={kept().length > 0}>
       <View onLayout={rowsMayMove}>
         <SectionHeader label={t("sidebar.pinned")} open={pinnedOpen()} testID="pinned-toggle" onToggle={() => pinnedOpen.set(!pinnedOpen())} />
         <SectionBody open={pinnedOpen()} flow={flow}>
-          <Each of={kept()} key={(entry) => threadKey(entry.item)}>
+          <VirtualRows each={kept()} keyExtractor={(entry) => threadKey(entry.item)} estimatedItemSize={isNarrow() ? 44 : 28} contentClass="gap-0.5">
             {(entry) => <ThreadRow thread={entry().item} leaving={entry().leaving} arriving={entry().arriving} />}
-          </Each>
+          </VirtualRows>
         </SectionBody>
       </View>
     </If>
@@ -92,7 +95,7 @@ export function Sidebar() {
               openWorktreeSettings(entry().envId);
             }} />}
         </Each>
-        <Scroll class="min-h-0 flex-1" contentClass="pt-4 pb-2">
+        <Scroll class="min-h-0 flex-1" contentClass="pt-4 pb-2" onWheel={noteInput} onScrollDragStart={noteInput} onScrollDragEnd={noteInput}>
           <View ref={setListOrigin} class="w-full gap-4">
             <Pinned />
             <WorkspaceSection />

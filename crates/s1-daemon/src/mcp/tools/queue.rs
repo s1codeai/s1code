@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::text::{cut_graphemes, output_request_problem};
-use super::{Context, active_run, is_open_question};
+use super::{Context, active_run};
 use crate::mcp::args::{Limit, nullable, page};
 use crate::mcp::error::{ToolError, ToolResult, ensure_local};
 use crate::mcp::wake::{WAKE_CLIENT_PREFIX, is_wake};
@@ -393,7 +393,7 @@ struct Asked {
 fn questions_in(cx: &Context<'_>, thread: &ThreadId) -> ToolResult<Vec<(RequestId, Asked)>> {
     Ok(cx
         .store()
-        .timeline(thread)?
+        .question_items(thread)?
         .into_iter()
         .filter_map(|item| {
             let ItemBody::Question {
@@ -490,12 +490,6 @@ fn answer_values(value: &Value) -> Option<Vec<String>> {
         Value::Object(map) => map.get("answers").and_then(answer_values),
         _ => None,
     }
-}
-
-pub fn has_pending_question(cx: &crate::engine::Engine, thread: &ThreadId) -> bool {
-    cx.store()
-        .timeline(thread)
-        .is_ok_and(|items| items.iter().any(is_open_question))
 }
 
 pub async fn pending_request(cx: &Context<'_>, args: PendingArgs) -> ToolResult<PendingResult> {

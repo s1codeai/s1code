@@ -1,11 +1,12 @@
-import { signal } from "nsh";
+import { computed, signal } from "nsh";
 import { clamp } from "../../lib/collections";
 import { flag, json, persisted, readStored, strings, writeStored, type Codec } from "../../lib/persisted";
 import { isCompact } from "../../ui/layout";
-import { approvalsFor, LOCAL, threadKey } from "../../store/session";
+import { approvalsFor, indexThreads, LOCAL, threadKey } from "../../store/session";
 import { currentEnvId, currentThreadId } from "../../store/selection";
 import type { ThreadStatus, ThreadView } from "../../store/types";
 import { draftOf } from "../../shared/drafts";
+import { renamingId } from "../../shared/rename";
 
 export type Grouping = "workspace" | "none";
 export type Ordering = "updated" | "created";
@@ -102,15 +103,18 @@ export const PROJECT_PREVIEW_COUNT = 7;
 
 export type ThreadPreview = { shown: ThreadView[]; hidden: number; canShowLess: boolean };
 
-export function previewThreads(roots: ThreadView[], showAll: boolean, isCurrent: (thread: ThreadView) => boolean): ThreadPreview {
-  const tail = roots.slice(PROJECT_PREVIEW_COUNT);
-  const hidden = tail.filter((thread) => !isCurrent(thread));
-  const listsAll = showAll || hidden.length === 0;
-  return {
-    shown: listsAll ? roots : [...roots.slice(0, PROJECT_PREVIEW_COUNT), ...tail.filter(isCurrent)],
-    hidden: listsAll ? 0 : hidden.length,
-    canShowLess: showAll && hidden.length > 0,
-  };
+export function previewThreads(roots: ThreadView[], showAll: boolean, getCurrent: () => ThreadView | undefined): ThreadPreview {
+  const excess = roots.length - PROJECT_PREVIEW_COUNT;
+  if (excess <= 0) return { shown: roots, hidden: 0, canShowLess: false };
+  const current = getCurrent();
+  const rootId = current?.parentThreadId ?? current?.threadId;
+  const extra = current && roots.find((thread, index) =>
+    index >= PROJECT_PREVIEW_COUNT && thread.envId === current.envId && thread.threadId === rootId);
+  const hidden = excess - (extra ? 1 : 0);
+  if (showAll || hidden === 0) return { shown: roots, hidden: 0, canShowLess: hidden > 0 };
+  const shown = roots.slice(0, PROJECT_PREVIEW_COUNT);
+  if (extra) shown.push(extra);
+  return { shown, hidden, canShowLess: false };
 }
 
 function parseSeen(raw: string | null): Seen {
@@ -178,8 +182,16 @@ export function rowState(thread: ThreadView): RowState {
   return "done";
 }
 
-export function childrenOf(root: ThreadView, all: ThreadView[]): ThreadView[] {
-  return all.filter((thread) => thread.parentThreadId === root.threadId && thread.envId === root.envId && thread.creationSource !== "sideChat");
+export function childrenByParent(all: ThreadView[]): Map<string, ThreadView[]> {
+  const groups = new Map<string, ThreadView[]>();
+  for (const thread of all) {
+    if (!thread.parentThreadId || thread.creationSource === "sideChat") continue;
+    const parent = threadKey({ envId: thread.envId, threadId: thread.parentThreadId });
+    const children = groups.get(parent);
+    if (children) children.push(thread);
+    else groups.set(parent, [thread]);
+  }
+  return groups;
 }
 
 export function hiddenUrgency(children: ThreadView[]): RowState | null {
@@ -194,9 +206,26 @@ export function sortThreads(list: ThreadView[]): ThreadView[] {
   return [...list].sort((a, b) => b[key] - a[key]);
 }
 
+export function keepOrderWhileRenaming(rows: () => ThreadView[], family?: () => ThreadView[]) {
+  return computed<ThreadView[]>((previous) => {
+    const next = rows();
+    const id = renamingId("row");
+    if (!id || !previous || !(family?.() ?? next).some((thread) => threadKey(thread) === id)) return next;
+    const remaining = indexThreads(next);
+    const ordered: ThreadView[] = [];
+    for (const thread of previous) {
+      const key = threadKey(thread);
+      const current = remaining.get(key);
+      if (current && remaining.delete(key)) ordered.push(current);
+    }
+    return ordered.concat([...remaining.values()]);
+  });
+}
+
 export function passesFilter(thread: ThreadView): boolean {
-  if (thread.archived && !viewState().archived) return false;
-  return !viewState().hidden.includes(rowState(thread));
+  const view = viewState();
+  if (thread.archived && !view.archived) return false;
+  return view.hidden.length === 0 || !view.hidden.includes(rowState(thread));
 }
 
 export const listed = (threads: ThreadView[]) => threads.filter((thread) => !thread.pinned && passesFilter(thread));

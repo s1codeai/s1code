@@ -1,4 +1,4 @@
-import { Scroll, View } from "nsh";
+import { computed, Scroll, View } from "nsh";
 import { t } from "nsh/i18n";
 import type { GitActionProgressLabel, GitActionProgressView, GitActionView } from "../../store/types";
 import { Button } from "../../ui/Button";
@@ -9,6 +9,8 @@ import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
 import { tn } from "../../i18n/format";
 import { shortPath } from "../../shared/names";
+import { VirtualRows } from "../../ui/VirtualRows";
+import { fileTotals } from "./diff";
 import { DiffCounts } from "../../shared/DiffCounts";
 import { errorText, type GitActionsState } from "./gitFlow";
 
@@ -74,11 +76,9 @@ function confirmLabel(git: GitActionsState): string {
 
 export function CommitDialog(props: { git: GitActionsState }) {
   const git = props.git;
-  const isSelected = (path: string) => git.selected().includes(path);
-  const totals = () => git.files().filter((file) => isSelected(file.path)).reduce(
-    (sum, file) => ({ additions: sum.additions + file.additions, deletions: sum.deletions + file.deletions }),
-    { additions: 0, deletions: 0 },
-  );
+  const selected = computed(() => new Set(git.selected()));
+  const isSelected = (path: string) => selected().has(path);
+  const totals = computed(() => fileTotals(git.files(), selected()));
   const hookFailureShown = (failure: GitActionView) => failure.code === "gitCommitHookFailed"
     && git.progress().some((action) => action.hooks.some((hook) =>
       hook.name === failure.hookName && hook.exitCode != null && hook.exitCode !== 0));
@@ -149,12 +149,12 @@ export function CommitDialog(props: { git: GitActionsState }) {
                 {(root) => <Txt size="small" tone="4" grow testID="git-commit-folder" lines={1} middle>{shortPath(root())}</Txt>}
               </If>
               <If when={git.files().length > 0}>
-                <DiffCounts added={totals().additions} removed={totals().deletions} showZero />
+                <DiffCounts added={totals().added} removed={totals().removed} showZero />
               </If>
             </View>
             <If when={git.files().length > 0}>
-              <Scroll class="max-h-[196px]" contentClass="gap-px">
-                <Each of={git.files()} key={(file) => file.path}>
+              <Scroll class="max-h-[196px]">
+                <VirtualRows each={git.files()} keyExtractor={(file) => file.path} estimatedItemSize={28} contentClass="gap-px">
                   {(file) => (
                     <View class="min-h-7 min-w-0 flex-row items-center gap-2 rounded-(--radius-row) px-2 hover:bg-surface-2">
                       <If when={fileEditable()}>
@@ -172,7 +172,7 @@ export function CommitDialog(props: { git: GitActionsState }) {
                       </If>
                     </View>
                   )}
-                </Each>
+                </VirtualRows>
               </Scroll>
             </If>
           </View>

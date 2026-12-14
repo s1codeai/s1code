@@ -29,7 +29,7 @@ export const composerDrafts = {
 export const attachmentImageRead = (envId: string, threadId: string | null, attachmentId: string) =>
   Client.attachmentImageRead(envId, threadId, attachmentId);
 
-export const plainContextText = (text: string) => Client.plainContextText(text);
+export const plainContextText = (text: string) => text.includes("s1-context:") ? Client.plainContextText(text) : text;
 export const revealPath = (path: string) => Client.revealPath(path);
 
 export const renameProject = (project: ProjectView, name: string) => Client.renameProject(project.envId, project.projectId, name);
@@ -86,7 +86,7 @@ export const updatePermission = (envId: string, threadId: string, mode: Permissi
 export const cancelRun = (envId: string, threadId: string) => Client.cancelRun(envId, threadId);
 export const answerQuestion = (envId: string, threadId: string, requestId: string, answers: AnswerView[]) =>
   Client.answerQuestion(envId, threadId, requestId, answers);
-export const secretReady = (envId: string, itemId: string, values: SecretValueView[]) => Client.secretReady(envId, itemId, values);
+export const secretReady = (envId: string, threadId: string, itemId: string, values: SecretValueView[]) => Client.secretReady(envId, threadId, itemId, values);
 export const answerSecret = (envId: string, threadId: string, itemId: string, values: SecretValueView[]) =>
   Client.answerSecret(envId, threadId, itemId, values);
 export const declineSecret = (envId: string, threadId: string, itemId: string) => Client.declineSecret(envId, threadId, itemId);

@@ -44,6 +44,7 @@ import { initializeGit, summaryOf, threadGitInitTarget, type GitInitTarget } fro
 type PaletteCommand = CommandItem & { icon: IconName; thread?: ThreadView; run: () => void };
 
 const query = signal("");
+const hasQuery = computed(() => Boolean(query().trim()));
 
 export function openSearch(initial = "") {
   query.set(initial);
@@ -173,7 +174,7 @@ function appCommands(): PaletteCommand[] {
 
 function diffSettings(): PaletteCommand[] {
   const group = t("settings.page.diffs");
-  return (query().trim() ? [diffSettingsPage, ...diffSettingsRows()] : []).map((entry) => ({
+  return (hasQuery() ? [diffSettingsPage, ...diffSettingsRows()] : []).map((entry) => ({
     id: `setting:${entry.id}`, label: entry.label(), group, icon: "diff",
     keywords: (["en", "zh-CN"] as const).flatMap(entry.terms),
     run: () => {
@@ -244,7 +245,7 @@ function gitSettings(): PaletteCommand[] {
   });
   return [
     { id: "action:source-control", label: t("settings.page.sourceControl"), group, icon: "branch", run: openSourceControlSettings },
-    ...(query().trim() ? [
+    ...(hasQuery() ? [
       ...sourceControlRows().map((entry) => setting("source-control", entry)),
       setting("workspaces", branchNamingEntry),
       setting("workspaces", submodulesEntry),
@@ -280,11 +281,11 @@ function gitCommands(active: ThreadView | undefined, draft: GitInitTarget | unde
   return [...actions, ...worktreeCommands(active), ...initializeCommand(active, draft)];
 }
 
-function paletteCommands(draft: GitInitTarget | undefined): PaletteCommand[] {
+function paletteCommands(draft: GitInitTarget | undefined, chats: PaletteCommand[]): PaletteCommand[] {
   const active = currentThread();
   return [
     ...appCommands(), ...gitSettings(), ...gitCommands(active, draft), ...diffSettings(),
-    ...chatCommands(), ...workspaceCommands(), ...workbenchCommands(active), ...providerCommands(),
+    ...chats, ...workspaceCommands(), ...workbenchCommands(active), ...providerCommands(),
   ];
 }
 
@@ -309,8 +310,9 @@ function Row(props: { command: PaletteCommand }) {
 
 export function SearchPalette() {
   const draft = createNewThreadGitOptions(() => searchOpen() && isComposingNew());
-  const commands = computed(() => paletteCommands(draft.initTarget()));
-  const find = (id: string) => commands().find((command) => command.id === id);
+  const chats = computed(() => searchOpen() ? chatCommands() : []);
+  const commands = computed(() => searchOpen() ? paletteCommands(draft.initTarget(), chats()) : []);
+  const byId = computed(() => new Map(commands().map((command) => [command.id, command])));
   return (
     <CommandPalette
       testID="search-dialog"
@@ -321,12 +323,13 @@ export function SearchPalette() {
       placeholder={t("search.placeholder")}
       accessibilityLabel={t("nav.search")}
       empty={<Txt tone="3">{t("search.empty")}</Txt>}
-      renderItem={(entry) => <If when={find(entry.id)}>{(command) => <Row command={command()} />}</If>}
+      renderItem={(entry) => <If when={byId().get(entry.id)}>{(command) => <Row command={command()} />}</If>}
       onOpenChange={setSearchOpen}
       onQueryChange={(value) => query.set(value)}
       onSelect={(id) => {
+        const command = byId().get(id);
         setSearchOpen(false);
-        find(id)?.run();
+        command?.run();
       }}
     />
   );

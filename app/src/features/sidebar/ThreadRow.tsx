@@ -1,4 +1,4 @@
-import { cleanup, createMotion, signal, View } from "nsh";
+import { cleanup, computed, createMotion, signal, View } from "nsh";
 import { arrival, departure } from "../../ui/motion";
 import { t } from "nsh/i18n";
 import { formatAge, tn } from "../../i18n/format";
@@ -114,7 +114,7 @@ function markTone(state: RowState): LogoTone {
 }
 
 function ChildMark(props: { thread: ThreadView }) {
-  const state = () => rowState(props.thread);
+  const state = computed(() => rowState(props.thread));
   const kind = () => agentKind(props.thread.agentId, props.thread.envId);
   return (
     <If when={state() !== "attention"} else={<StatusGlyph state="attention" testID={`glyph-${props.thread.threadId}`} />}>
@@ -166,15 +166,17 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
     return (currentThreadId() === threadId && currentEnvId() === envId) || (side?.threadId === threadId && side.envId === envId);
   };
   const machineName = () => environmentName(environmentOf(props.thread.envId), props.thread.envId);
-  const state = () => leadingState(rowState(props.thread), folded() ? hiddenUrgency(props.subthreads ?? []) : null);
+  const ownState = computed(() => rowState(props.thread));
+  const editing = computed(() => isRenaming(threadKey(props.thread), "row"));
+  const state = computed(() => leadingState(ownState(), folded() ? hiddenUrgency(props.subthreads ?? []) : null));
   const menuOpen = signal(false);
   const cardOpen = signal(false);
-  const plan = () => props.thread.status === "completed" && props.thread.interactionMode === "plan" && rowState(props.thread) !== "attention";
+  const plan = () => props.thread.status === "completed" && props.thread.interactionMode === "plan" && ownState() !== "attention";
   const remote = () => !props.grouped && props.thread.envId !== LOCAL && !child();
   const pullRequests = () => (child() ? null : pullRequestMark(props.thread));
   const issue = () => (child() ? undefined : props.thread.issues[0]);
   const hasMarks = () => props.thread.pinned || remote() || pullRequests() !== null || issue() !== undefined || props.thread.runningSubagents > 0;
-  const shownPlan = () => plan() && state() === rowState(props.thread);
+  const shownPlan = () => plan() && state() === ownState();
   const actions = () => {
     if (isNarrow()) return <NarrowActions thread={props.thread} foldable={foldable()} />;
     return isLive() ? <HoverActions thread={props.thread} gate={gate} /> : undefined;
@@ -186,7 +188,7 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
       indent={props.nested === true}
       dense
       editor={
-        isRenaming(threadKey(props.thread), "row") ? (
+        editing() ? (
           <InlineInput
             testID={`thread-rename-${props.thread.threadId}`}
             value={props.thread.title}

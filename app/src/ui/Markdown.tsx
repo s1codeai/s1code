@@ -1,4 +1,4 @@
-import { effect, Image, resource, signal, untracked, View, type JSX } from "nsh";
+import { computed, effect, Image, resource, signal, untracked, View, type JSX } from "nsh";
 import { pending } from "../lib/timers";
 import { TextView, type TextViewClasses, type TextViewCustomNode, type TextViewImage } from "nsh/base";
 import { t } from "nsh/i18n";
@@ -11,6 +11,7 @@ export type MarkdownImageResolver = (src: string) => string | Promise<string | n
 
 export type MarkdownProps = {
   text: string;
+  transformText?: (text: string) => string;
   streaming?: boolean;
   size?: "body" | "small";
   testID?: string;
@@ -105,6 +106,7 @@ const parts: TextViewClasses = {
 };
 
 const smallParts: TextViewClasses = {
+  ...parts,
   root: "text-fg-2",
   heading1: "text-[14px] leading-5",
   heading2: "text-[13px] leading-5",
@@ -120,9 +122,18 @@ const smallParts: TextViewClasses = {
 
 export function Markdown(props: MarkdownProps) {
   const small = () => props.size === "small";
+  const streaming = computed(() => props.streaming === true);
+  const options = computed(() => ({ streaming: streaming() }));
+  const extensions = computed(() => (props.tags ?? []).map((tag) => ({ name: tag, tag })));
+  const actions = computed(() => [{ id: "copy", label: t("thread.copy") }]);
+  const renderImage = computed(() => {
+    const resolve = props.resolveImage;
+    return resolve ? (image: TextViewImage) => <MarkdownImage image={image} resolve={resolve} /> : undefined;
+  });
   let latest = untracked(() => props.text);
   let shown = latest;
   const visible = signal(latest);
+  const markdown = computed(() => props.transformText ? props.transformText(visible()) : visible());
   const frame = pending();
   const show = () => {
     shown = latest;
@@ -130,7 +141,7 @@ export function Markdown(props: MarkdownProps) {
   };
   effect(() => {
     latest = props.text;
-    if (!props.streaming) {
+    if (!streaming()) {
       frame.cancel();
       show();
     } else if (!frame.waiting() && latest !== shown) {
@@ -141,17 +152,17 @@ export function Markdown(props: MarkdownProps) {
     <TextView
       testID={props.testID}
       selectable
-      markdown={visible()}
-      options={{ streaming: props.streaming === true }}
-      extensions={(props.tags ?? []).map((tag) => ({ name: tag, tag }))}
+      markdown={markdown()}
+      options={options()}
+      extensions={extensions()}
       renderCustom={props.renderTag}
-      renderImage={props.resolveImage ? (image) => <MarkdownImage image={image} resolve={props.resolveImage ?? (() => null)} /> : undefined}
+      renderImage={renderImage()}
       onLinkPress={({ url }) => props.onLinkPress?.(url)}
       class={`text-prose ${small() ? "text-[12px] leading-[18px]" : bodyText()}`}
-      codeBlockActions={[{ id: "copy", label: t("thread.copy") }]}
-      classes={small() ? { ...parts, ...smallParts } : parts}
+      codeBlockActions={actions()}
+      classes={small() ? smallParts : parts}
       streamingCaret={
-        props.streaming ? <View class="ml-0.5 h-[12px] w-[2px] rounded-full bg-fg-3" /> : undefined
+        streaming() ? <View class="ml-0.5 h-[12px] w-[2px] rounded-full bg-fg-3" /> : undefined
       }
     />
   );

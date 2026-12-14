@@ -13,7 +13,7 @@ import { reviewMergeMethod } from "./PullRequestActions";
 import { forgeWritable, reviewWrite } from "./writes";
 
 type Action = Extract<RunActionView["action"], "close" | "merge" | "ready" | "reopen">;
-type Sweep = { origin: string; group: string; point: Point; keys: string[]; active: boolean };
+type Sweep = { origin: string; group: string; point: Point; keys: Set<string>; active: boolean };
 const labels: Record<Action, () => string> = {
   close: () => t("review.close"),
   merge: () => t("pr.merge"),
@@ -93,7 +93,7 @@ export function usePullRequestSpeedActions(
   watch(() => Boolean(sweep()), (active) => active ? keymap.bind("escape", cancel, { when: "always", overFocused: true }) : undefined);
   const onModifiers = ({ modifiers }: KeyEvent | MouseEvent) =>
     shift.set(modifiers.shift && !modifiers.alt && !modifiers.control && !modifiers.platform);
-  const visible = (rows: ForgeEntryView[]) => rows.flatMap((row) => {
+  const visible = (rows: ForgeEntryView[]) => !rowOverrides().size ? rows : rows.flatMap((row) => {
     const displayed = overlayRow(row, now());
     if (displayed === row) return [row];
     const filter = options();
@@ -102,29 +102,35 @@ export function usePullRequestSpeedActions(
     return [displayed];
   });
   const reconcile = (rows: ForgeEntryView[]) => {
+    if (!rowOverrides().size) return;
     for (const row of rows) {
-      const patch = rowOverrides().get(keyOf(row));
-      if (!working().has(keyOf(row)) && patch && (!patch.pullRequestState || row.pullRequestState === patch.pullRequestState)
-        && (patch.draft === undefined || row.draft === patch.draft)) dropRowOverride(keyOf(row));
+      const key = keyOf(row);
+      const patch = rowOverrides().get(key);
+      if (patch && !working().has(key) && (!patch.pullRequestState || row.pullRequestState === patch.pullRequestState)
+        && (patch.draft === undefined || row.draft === patch.draft)) dropRowOverride(key);
     }
   };
+  const range = computed(() => {
+    const rows = groups().flatMap((group) => group.rows.map((row) => ({ group: group.key, row })));
+    return { rows, positions: new Map(rows.map(({ row }, index) => [keyOf(row), index])) };
+  });
   const move = (row: ForgeEntryView, event: MouseEvent) => {
     onModifiers(event);
     const current = sweep();
     if (!current) return;
     if (event.pressedButton !== "left") { cancel(); return; }
     if (!current.active && Math.hypot(event.pagePosition.x - current.point.x, event.pagePosition.y - current.point.y) < 6) return;
-    const rows = groups().flatMap((group) => group.rows.map((row) => ({ group: group.key, row })));
-    const from = rows.findIndex(({ row }) => keyOf(row) === current.origin);
-    const to = rows.findIndex((item) => keyOf(item.row) === keyOf(row));
-    if (from < 0 || to < 0) return cancel();
+    const { rows, positions } = range();
+    const from = positions.get(current.origin);
+    const to = positions.get(keyOf(row));
+    if (from === undefined || to === undefined) return cancel();
     const keys = rows.slice(Math.min(from, to), Math.max(from, to) + 1)
       .filter(({ group, row }) => group === current.group && canClose(row)).map(({ row }) => keyOf(row));
-    sweep.set({ ...current, active: true, keys });
+    sweep.set({ ...current, active: true, keys: new Set(keys) });
   };
   const leave = () => {
     const current = sweep();
-    if (current) sweep.set({ ...current, keys: [], active: true });
+    if (current) sweep.set({ ...current, keys: new Set(), active: true });
   };
   const single = async (row: ForgeEntryView, action: Action) => {
     if (sweep()?.active) return;
@@ -136,7 +142,7 @@ export function usePullRequestSpeedActions(
     const current = sweep();
     if (!current?.active) return;
     const rows = groups().find((group) => group.key === current.group)?.rows ?? [];
-    const batch = rows.filter((row) => current.keys.includes(keyOf(row)) && canClose(row));
+    const batch = rows.filter((row) => current.keys.has(keyOf(row)) && canClose(row));
     const results = await Promise.all(batch.map((row) => perform(row, "close")));
     cancel();
     if (batch.length) {
@@ -152,17 +158,17 @@ type Speed = ReturnType<typeof usePullRequestSpeedActions>;
 export function PullRequestSpeedActions(props: { row: ForgeEntryView; speed: Speed; group: string }) {
   const key = () => keyOf(props.row);
   const busy = computed(() => working().has(key()));
-  return <If when={props.speed.shift() || busy() || props.speed.sweep()?.keys.length}>
+  return <If when={props.speed.shift() || busy() || props.speed.sweep()?.keys.size}>
     <Each of={speedActions(props.row)} key={(action) => action}>
       {(action) => <View tooltip={action() === "merge" && mergeBlocker(props.row) ? <Tip label={mergeBlocker(props.row) ?? ""} /> : undefined} onTouchStart={(event) => {
         if (action() !== "close" || !canClose(props.row)) return;
         const touch = event.changedTouches[0];
         if (touch && touch.pointerType !== "touch") props.speed.sweep.set({
-          origin: key(), group: props.group, point: { x: touch.pageX, y: touch.pageY }, keys: [key()], active: false,
+          origin: key(), group: props.group, point: { x: touch.pageX, y: touch.pageY }, keys: new Set([key()]), active: false,
         });
       }}>
         <Button variant="outline" size="small" label={labels[action()]()} testID={`forge-speed-${action()}`}
-          selected={action() === "close" && props.speed.sweep()?.keys.includes(key())}
+          selected={action() === "close" && props.speed.sweep()?.keys.has(key())}
           busy={busy()} disabled={busy() || !forgeWritable(props.row.target.envId) || (action() === "merge" && Boolean(mergeBlocker(props.row)))}
           onPress={() => void props.speed.single(props.row, action())} />
       </View>}

@@ -59,6 +59,11 @@ export function closeSettings() {
   setSettingsOpen(false);
 }
 
+export function initialFocusIndex<T>(items: T[], target: string | null, id: (item: T) => string) {
+  const index = target ? items.findIndex((item) => id(item) === target) : -1;
+  return index < 0 ? undefined : index;
+}
+
 export function focusOnRequest(id: () => string, request: () => string | null) {
   const view = signal<ViewRef | undefined>(undefined);
   let handled: ViewRef | undefined;

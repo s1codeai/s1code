@@ -1,3 +1,4 @@
+import { groupBy } from "../../lib/collections";
 import { locale } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
@@ -282,17 +283,6 @@ function totalsOf(buckets: UsageBucketView[]): UsageTotals {
     pricedTurns += bucket.pricedTurns ?? 0;
   }
   return { turns, input, output, cacheRead, cacheWrite, savings, unratedCacheReads, timedTurns, cost: pricedTurns > 0 ? cost : null, pricedTurns, speed: ms >= MIN_STREAM_MS && streamed > 0 ? streamed / (ms / 1000) : null };
-}
-
-function groupBy<T, K>(buckets: T[], key: (bucket: T) => K): Map<K, T[]> {
-  const groups = new Map<K, T[]>();
-  for (const bucket of buckets) {
-    const id = key(bucket);
-    const rows = groups.get(id);
-    if (rows) rows.push(bucket);
-    else groups.set(id, [bucket]);
-  }
-  return groups;
 }
 
 export function totalTokens(usage: UsageTotals): number {

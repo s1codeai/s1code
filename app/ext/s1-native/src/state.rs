@@ -128,7 +128,7 @@ mod tests {
     fn the_primary_is_deduplicated_by_hello_identity() {
         let local = "fae55131-29bc-4927-b737-fff6dd256c77";
         let peer = "a0c56c0f-bb0b-455c-8587-bd448b2f6afa";
-        for id in [local, peer] {
+        for (id, link) in [(local, Link::Online), (peer, Link::Connecting)] {
             replace(
                 id,
                 Live {
@@ -136,7 +136,7 @@ mod tests {
                     session: None,
                     remote: None,
                     generation: 0,
-                    link: Link::Online,
+                    link,
                 },
             );
         }
@@ -154,6 +154,7 @@ mod tests {
         });
         assert_eq!(primary_id().unwrap().as_deref(), Some(local));
         assert!(!known(local) && known(peer));
+        assert!(online_ids().is_empty());
         STATE.with_borrow_mut(|s| *s = Default::default());
     }
     #[test]

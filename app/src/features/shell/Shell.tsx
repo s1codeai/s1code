@@ -40,6 +40,7 @@ import { trackFirstRun, WelcomePage, welcomeVisible } from "../welcome/Welcome";
 import { DeviceApprovalHost } from "../environments/DeviceApprovals";
 import { refreshAccount } from "../environments/accountState";
 import { ProjectPromptHost } from "../newthread/ProjectPrompt";
+import { MainTitleBar } from "./Chrome";
 import { goBack, goForward, toggleSidebar, trackPlace } from "./navigation";
 import {
   activeSideChat,
@@ -71,6 +72,7 @@ import { HoverPointer } from "../../ui/InteractiveHoverCard";
 const computerOff = () => !localEnvironmentEnabled() && catalogReady() && environments().length === 0;
 
 function Main(props: { covered?: boolean }) {
+  const hasThread = () => currentThreadId() !== null;
   const width = signal(0);
   const height = signal(0);
   const composerHeight = signal(0);
@@ -81,27 +83,33 @@ function Main(props: { covered?: boolean }) {
   };
   return (
     <View
-      testID={currentThreadId() === null ? "new-thread" : "main"}
+      testID={hasThread() ? "main" : "new-thread"}
       class={`relative h-full min-w-0 flex-1 flex-col bg-background ${readingPane}`}
       onLayout={({ bounds }) => {
         width.set(bounds.size.width);
         height.set(bounds.size.height);
       }}
     >
-      <If when={currentThreadId() !== null} else={<If when={computerOff()} else={<NewThread />}><ComputerOff /></If>}>
-        <Topbar width={width()} availableHeight={height() - composerHeight()} covered={props.covered === true} />
-        <View class="min-h-0 flex-1 flex-col" style={{ paddingRight: clearance() }}>
-          <Conversation />
-          <View
-            class={`w-full shrink-0 self-center pb-3 ${composerGutter}`}
-            onLayout={({ bounds }) => composerHeight.set(bounds.size.height)}
-            style={{ maxWidth: columnWidth }}
-          >
-            <WaitingBanner />
-            <BackgroundWorkLine />
-            <Composer />
+      <If when={hasThread() || !computerOff()} else={<ComputerOff />}>
+        <MainTitleBar besideWorkbench>
+          <If when={hasThread()}>
+            <Topbar width={width()} availableHeight={height() - composerHeight()} covered={props.covered === true} />
+          </If>
+        </MainTitleBar>
+        <If when={hasThread()} else={<NewThread />}>
+          <View class="min-h-0 flex-1 flex-col" style={{ paddingRight: clearance() }}>
+            <Conversation />
+            <View
+              class={`w-full shrink-0 self-center pb-3 ${composerGutter}`}
+              onLayout={({ bounds }) => composerHeight.set(bounds.size.height)}
+              style={{ maxWidth: columnWidth }}
+            >
+              <WaitingBanner />
+              <BackgroundWorkLine />
+              <Composer />
+            </View>
           </View>
-        </View>
+        </If>
       </If>
     </View>
   );

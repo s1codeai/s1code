@@ -4,7 +4,8 @@ use crate::checkpoint::snapshot::TempIndex;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Patches {
     Skip,
-    Include,
+    Preview,
+    Expand,
 }
 
 pub(super) struct Untracked {
@@ -54,8 +55,13 @@ fn assemble(
     out
 }
 
+fn line_count(bytes: &[u8]) -> u32 {
+    memchr::memchr_iter(b'\n', bytes).count() as u32
+        + u32::from(!bytes.is_empty() && !bytes.ends_with(b"\n"))
+}
+
 fn untracked_file(root: &Path, path: String, patches: Patches) -> Option<Untracked> {
-    let with_patch = patches == Patches::Include;
+    let with_patch = patches != Patches::Skip;
     let full = root.join(&path);
     let meta = std::fs::symlink_metadata(&full).ok()?;
     if meta.is_dir() {
@@ -79,7 +85,11 @@ fn untracked_file(root: &Path, path: String, patches: Patches) -> Option<Untrack
         return Some(Untracked { file, patch });
     }
     let readable = size <= MAX_COUNTED_BYTES;
-    let mut bytes = Vec::new();
+    let mut bytes = Vec::with_capacity(if readable {
+        size as usize
+    } else {
+        BINARY_SNIFF_BYTES
+    });
     let mut handle = std::fs::File::open(&full).ok()?;
     if readable {
         handle.read_to_end(&mut bytes).ok()?;
@@ -89,7 +99,7 @@ fn untracked_file(root: &Path, path: String, patches: Patches) -> Option<Untrack
             .read_to_end(&mut bytes)
             .ok()?;
     }
-    file.binary = bytes.iter().take(BINARY_SNIFF_BYTES).any(|byte| *byte == 0);
+    file.binary = bytes[..bytes.len().min(BINARY_SNIFF_BYTES)].contains(&0);
     if file.binary {
         let patch = with_patch.then(|| binary_patch(&file.path));
         return Some(Untracked { file, patch });
@@ -97,10 +107,17 @@ fn untracked_file(root: &Path, path: String, patches: Patches) -> Option<Untrack
     if !readable {
         return Some(Untracked { file, patch: None });
     }
-    let text = String::from_utf8_lossy(&bytes);
-    file.additions = text.lines().count() as u32;
+    file.additions = line_count(&bytes);
     file.too_large = file.too_large || file.additions > TOO_LARGE_LINES;
-    let patch = with_patch.then(|| new_file_patch(&file.path, mode(&meta), &text));
+    let patch = match patches {
+        Patches::Skip => None,
+        Patches::Preview if file.too_large => None,
+        Patches::Preview | Patches::Expand => Some(new_file_patch(
+            &file.path,
+            mode(&meta),
+            &String::from_utf8_lossy(&bytes),
+        )),
+    };
     Some(Untracked { file, patch })
 }
 
@@ -128,17 +145,18 @@ fn new_file_patch(path: &str, mode: &str, text: &str) -> String {
     if text.is_empty() {
         return out;
     }
-    let lines: Vec<&str> = text.lines().collect();
+    let lines = line_count(text.as_bytes());
     out.push_str(&format!(
         "--- /dev/null\n+++ {}\n@@ -0,0 +1{} @@\n",
         quote_path("b/", path),
-        if lines.len() == 1 {
+        if lines == 1 {
             String::new()
         } else {
-            format!(",{}", lines.len())
+            format!(",{lines}")
         }
     ));
-    for line in &lines {
+    out.reserve(text.len() + lines as usize);
+    for line in text.lines() {
         out.push('+');
         out.push_str(line);
         out.push('\n');
@@ -324,31 +342,38 @@ impl Git {
             args.push("--");
             args
         };
-        let numstat_args = with(&["--numstat", "-z"]);
-        let numstat = self
-            .run_listing(&numstat_args, 0, self.review_command(&numstat_args, index))
-            .await?;
         let status_args = with(&["--name-status", "-z"]);
         let statuses = self
             .run_listing(&status_args, 0, self.review_command(&status_args, index))
             .await?;
-        let mut files = merge_stats(&parse_name_status(&statuses), &parse_numstat(&numstat));
+        let mut statuses = parse_name_status(&statuses);
+        let mut scoped = Vec::new();
+        if let Some(path) = only {
+            statuses.retain(|file| file.path == path || file.old_path.as_deref() == Some(path));
+            if statuses.is_empty() {
+                return Ok((Vec::new(), HashMap::new(), false));
+            }
+            scoped = statuses
+                .iter()
+                .flat_map(|file| std::iter::once(&file.path).chain(&file.old_path))
+                .map(|path| format!(":(literal){path}"))
+                .collect();
+        }
+        let mut numstat_args = with(&["--numstat", "-z"]);
+        if !scoped
+            .iter()
+            .any(|path| path.contains(char::REPLACEMENT_CHARACTER))
+        {
+            numstat_args.extend(scoped.iter().map(String::as_str));
+        }
+        let numstat = self
+            .run_listing(&numstat_args, 0, self.review_command(&numstat_args, index))
+            .await?;
+        let mut files = merge_stats(&statuses, &parse_numstat(&numstat));
         if patches == Patches::Skip {
             return Ok((files, HashMap::new(), false));
         }
         let mut patch_args = with(&[]);
-        let scoped: Vec<String> = match only {
-            Some(only) => files
-                .iter()
-                .filter(|file| file.path == only || file.old_path.as_deref() == Some(only))
-                .flat_map(|file| std::iter::once(&file.path).chain(&file.old_path))
-                .map(|path| format!(":(literal){path}"))
-                .collect(),
-            None => Vec::new(),
-        };
-        if only.is_some() && scoped.is_empty() {
-            return Ok((files, HashMap::new(), false));
-        }
         patch_args.extend(scoped.iter().map(String::as_str));
         let (text, truncated) = self
             .patch(&patch_args, self.review_command(&patch_args, index))
@@ -367,24 +392,56 @@ impl Git {
         Ok((files, patches, truncated))
     }
 
-    fn untracked_paths(&self, listed: &[u8]) -> Vec<String> {
+    fn untracked_files(
+        &self,
+        listed: &[u8],
+        patches: Patches,
+        include: impl Fn(&str) -> bool,
+    ) -> Vec<Untracked> {
         listed
             .split(|byte| *byte == 0)
             .filter(|part| !part.is_empty())
-            .map(lossy)
             .take(MAX_UNTRACKED)
+            .map(String::from_utf8_lossy)
+            .filter(|path| include(path))
+            .filter_map(|path| untracked_file(&self.root, path.into_owned(), patches))
             .collect()
     }
 
+    async fn list_untracked(&self) -> Result<Vec<u8>, RpcError> {
+        self.listing(&["ls-files", "--others", "--exclude-standard", "-z"], 0)
+            .await
+    }
+
     pub(super) async fn untracked(&self, patches: Patches) -> Result<Vec<Untracked>, RpcError> {
-        let listed = self
-            .listing(&["ls-files", "--others", "--exclude-standard", "-z"], 0)
-            .await?;
-        Ok(self
-            .untracked_paths(&listed)
-            .into_iter()
-            .filter_map(|path| untracked_file(&self.root, path, patches))
-            .collect())
+        self.untracked_matching(patches, |_| true).await
+    }
+
+    pub(super) async fn untracked_matching(
+        &self,
+        patches: Patches,
+        include: impl Fn(&str) -> bool,
+    ) -> Result<Vec<Untracked>, RpcError> {
+        Ok(self.untracked_files(&self.list_untracked().await?, patches, include))
+    }
+
+    async fn review_untracked(
+        &self,
+        patches: Patches,
+        only: Option<&str>,
+    ) -> Result<(Vec<Untracked>, Option<TempIndex>), RpcError> {
+        let (listed, sparse) = tokio::join!(
+            self.list_untracked(),
+            self.line(&["config", "--bool", "core.sparseCheckout"]),
+        );
+        let listed = listed?;
+        if sparse.as_deref() != Some("true") {
+            let include = |path: &str| only.is_none_or(|wanted| path == wanted);
+            return Ok((self.untracked_files(&listed, patches, include), None));
+        }
+        let mut untracked = self.untracked_files(&listed, patches, |_| true);
+        let index = self.sparse_review_index(&mut untracked).await?;
+        Ok((untracked, Some(index)))
     }
 
     async fn sparse_review_index(
@@ -535,24 +592,15 @@ impl Git {
         };
         let mode = if params.stat_only {
             Patches::Skip
+        } else if params.path.is_some() {
+            Patches::Expand
         } else {
-            Patches::Include
+            Patches::Preview
         };
-        let mut untracked = if include_untracked {
-            self.untracked(mode).await?
+        let (mut untracked, index) = if include_untracked {
+            self.review_untracked(mode, params.path.as_deref()).await?
         } else {
-            Vec::new()
-        };
-        let index = if include_untracked
-            && self
-                .line(&["config", "--bool", "core.sparseCheckout"])
-                .await
-                .as_deref()
-                == Some("true")
-        {
-            Some(self.sparse_review_index(&mut untracked).await?)
-        } else {
-            None
+            (Vec::new(), None)
         };
         let (mut files, mut patches, truncated) = self
             .tracked(
@@ -570,7 +618,9 @@ impl Git {
             if let Some(patch) = item.patch {
                 patches.insert(header_for(&item.file), patch);
             }
-            item.file.too_large = false;
+            if mode == Patches::Skip || item.file.additions == 0 {
+                item.file.too_large = false;
+            }
             files.push(item.file);
         }
         let mut diff = assemble(base_ref, files, &patches, params.path.as_deref());
@@ -654,5 +704,150 @@ mod tests {
         assert!(patch.contains("@@ -0,0 +1,2 @@\n+one\n+two\n\\ No newline at end of file\n"));
         let single = new_file_patch("b.txt", "100644", "x\n");
         assert!(single.contains("@@ -0,0 +1 @@\n+x\n"));
+    }
+
+    #[test]
+    fn untracked_previews_omit_oversized_bodies_before_assembly() {
+        let root = tempfile::tempdir().unwrap();
+        let path = "long.txt";
+        let bytes = b"line\r\n".repeat(TOO_LARGE_LINES as usize);
+        std::fs::write(root.path().join(path), [bytes.as_slice(), b"last"].concat()).unwrap();
+        let preview = untracked_file(root.path(), path.into(), Patches::Preview).unwrap();
+        assert_eq!(preview.file.additions, TOO_LARGE_LINES + 1);
+        assert!(preview.file.too_large);
+        assert!(preview.patch.is_none());
+        let expanded = untracked_file(root.path(), path.into(), Patches::Expand).unwrap();
+        assert_eq!(expanded.file, preview.file);
+        assert!(
+            expanded
+                .patch
+                .unwrap()
+                .ends_with("+last\n\\ No newline at end of file\n")
+        );
+        std::fs::write(
+            root.path().join(path),
+            vec![b'x'; TOO_LARGE_PATCH_BYTES + 1],
+        )
+        .unwrap();
+        let wide = untracked_file(root.path(), path.into(), Patches::Preview).unwrap();
+        assert_eq!(wide.file.additions, 1);
+        assert!(wide.file.too_large);
+        assert!(wide.patch.is_none());
+    }
+
+    #[test]
+    fn untracked_selection_is_literal_and_respects_the_listing_cap() {
+        let dir = tempfile::tempdir().unwrap();
+        let git = Git::new(dir.path(), None);
+        let path = "file[1].txt";
+        std::fs::write(dir.path().join(path), b"first\r\n\xff\nlast").unwrap();
+        std::fs::write(dir.path().join("other.txt"), b"other").unwrap();
+        let listed = b"other.txt\0file[1].txt\0";
+        let selected = git.untracked_files(listed, Patches::Skip, |name| name == path);
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].file.path, path);
+        assert_eq!(selected[0].file.additions, 3);
+        assert!(selected[0].patch.is_none());
+        let mut capped = b"other.txt\0".repeat(MAX_UNTRACKED - 1);
+        capped.extend_from_slice(listed);
+        assert!(
+            git.untracked_files(&capped, Patches::Expand, |name| name == path)
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn path_diff_preserves_renames_and_sparse_untracked_files() {
+        use crate::checkpoint::snapshot::tests::{git, repository};
+        let dir = repository(true).await;
+        let root = dir.path();
+        let repo = Git::new(root, None);
+        git(root, &["mv", "kept.txt", "new[1].txt"]).await;
+        std::fs::write(root.join("new[1].txt"), "kept\nadd\n").unwrap();
+        std::fs::write(root.join("new1.txt"), "other\n").unwrap();
+        let mut params = GitDiffParams {
+            thread_id: "thr_test".into(),
+            scope: DiffScope::Uncommitted,
+            base: None,
+            commit: None,
+            turn_id: None,
+            ignore_whitespace: false,
+            stat_only: false,
+            path: Some("kept.txt".into()),
+        };
+        let old = repo.diff(&params, None).await.unwrap();
+        assert_eq!(old.files.len(), 1);
+        assert_eq!(old.files[0].old_path.as_deref(), Some("kept.txt"));
+        assert_eq!(old.files[0].additions, 1);
+        assert!(old.patch.contains("+add"));
+        params.path = Some("new[1].txt".into());
+        assert_eq!(repo.diff(&params, None).await.unwrap(), old);
+        params.path = Some("new1.txt".into());
+        let ordinary = repo.diff(&params, None).await.unwrap();
+        assert_eq!(ordinary.files.len(), 1);
+        assert_eq!(ordinary.files[0].status, GitFileStatus::Untracked);
+        assert!(ordinary.patch.contains("+other"));
+        git(root, &["sparse-checkout", "init", "--cone"]).await;
+        let sparse = repo.diff(&params, None).await.unwrap();
+        assert_eq!(sparse.files, ordinary.files);
+        assert!(sparse.patch.contains("+other"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn path_stats_preserve_non_utf8_names_and_rename_sources() {
+        use crate::checkpoint::snapshot::tests::{git, repository};
+        use std::os::unix::ffi::OsStrExt;
+        let dir = repository(true).await;
+        let root = dir.path();
+        let repo = Git::new(root, None);
+        for (path, bytes) in [
+            (b"old\xff.txt".as_slice(), b"first\nsecond\n".as_slice()),
+            (b"image\xfe.bin", b"x\0y"),
+        ] {
+            let blob = repo
+                .command(&["hash-object", "-w", "--stdin"])
+                .stdin(bytes.to_vec())
+                .run()
+                .await
+                .unwrap();
+            repo.command(&[
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                "100644",
+                lossy(&blob.stdout).trim(),
+            ])
+            .arg(std::ffi::OsStr::from_bytes(path))
+            .run()
+            .await
+            .unwrap();
+        }
+        let tree = git(root, &["write-tree"]).await.trim().to_owned();
+        let range = ["HEAD".into(), tree.clone()];
+        for name in ["old\u{fffd}.txt", "image\u{fffd}.bin"] {
+            let (files, ..) = repo
+                .tracked(&range, false, Patches::Skip, Some(name), None)
+                .await
+                .unwrap();
+            assert_eq!(files[0].binary, name.ends_with(".bin"));
+            assert_eq!(files[0].additions, if files[0].binary { 0 } else { 2 });
+        }
+        git(root, &["read-tree", "HEAD"]).await;
+        std::fs::write(root.join("new.txt"), "first\nsecond\n").unwrap();
+        git(root, &["add", "-f", "new.txt"]).await;
+        let renamed = git(root, &["write-tree"]).await.trim().to_owned();
+        let (files, ..) = repo
+            .tracked(
+                &[tree, renamed],
+                false,
+                Patches::Skip,
+                Some("new.txt"),
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(files[0].status, GitFileStatus::Renamed);
+        assert_eq!(files[0].additions, 0);
     }
 }

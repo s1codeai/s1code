@@ -1,4 +1,4 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque, hash_map::Entry};
 
 use s1_protocol::checkpoint::{Checkpoint, CheckpointFile, CheckpointStatus};
 use s1_protocol::event::{
@@ -9,7 +9,7 @@ use s1_protocol::item::{Item, ItemBody, ItemStatus};
 use s1_protocol::model::{PendingPermission, ThreadStatus, Timestamp};
 use s1_protocol::ops::{ThreadSubscription, TurnSummary};
 
-use crate::change::{advance, push_unique};
+use crate::change::{ItemDelta, advance, merge_unique};
 use crate::git_progress::GitActionProgressState;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -50,6 +50,7 @@ pub struct ThreadChange {
     pub list_changed: bool,
     pub queue_changed: bool,
     pub items: Vec<ItemId>,
+    pub deltas: Vec<ItemDelta>,
     pub turns_changed: bool,
     pub permissions_changed: bool,
     pub git_progress_changed: bool,
@@ -65,15 +66,33 @@ impl ThreadChange {
             && !self.git_progress_changed
     }
 
+    pub fn delta(&self, id: &ItemId) -> Option<&str> {
+        self.deltas
+            .iter()
+            .find(|d| &d.item_id == id)
+            .map(|d| d.text.as_str())
+    }
+
     pub fn merge(&mut self, other: ThreadChange) {
+        self.deltas.retain_mut(|delta| {
+            if let Some(text) = other.delta(&delta.item_id) {
+                delta.text.push_str(text);
+                true
+            } else {
+                !other.items.contains(&delta.item_id)
+            }
+        });
+        for delta in other.deltas {
+            if !self.items.contains(&delta.item_id) {
+                self.deltas.push(delta);
+            }
+        }
         self.list_changed |= other.list_changed;
         self.queue_changed |= other.queue_changed;
         self.turns_changed |= other.turns_changed;
         self.permissions_changed |= other.permissions_changed;
         self.git_progress_changed |= other.git_progress_changed;
-        for id in other.items {
-            push_unique(&mut self.items, id);
-        }
+        merge_unique(&mut self.items, other.items);
     }
 
     pub fn all(items: Vec<ItemId>) -> Self {
@@ -81,6 +100,7 @@ impl ThreadChange {
             list_changed: true,
             queue_changed: true,
             items,
+            deltas: Vec::new(),
             turns_changed: true,
             permissions_changed: false,
             git_progress_changed: true,
@@ -207,32 +227,38 @@ impl ThreadState {
     pub fn prepend_history(
         &mut self,
         items: Vec<Item>,
-        turns: Vec<TurnSummary>,
+        mut turns: Vec<TurnSummary>,
         has_more: bool,
     ) -> ThreadChange {
         self.has_more_before = has_more;
-        let mut earlier: Vec<TurnState> = turns
-            .into_iter()
-            .filter(|turn| !self.turns.iter().any(|t| t.turn_id == turn.turn_id))
-            .map(TurnState::from)
-            .collect();
-        let turns_changed = !earlier.is_empty();
-        earlier.sort_by_key(|turn| turn.started_at);
-        earlier.append(&mut self.turns);
-        self.turns = earlier;
-        let mut older = Vec::new();
+        if turns.len() > 1 {
+            let mut missing: HashSet<_> = turns.iter().map(|turn| turn.turn_id.clone()).collect();
+            for current in &self.turns {
+                missing.remove(&current.turn_id);
+                if missing.is_empty() {
+                    break;
+                }
+            }
+            turns.retain(|turn| missing.contains(&turn.turn_id));
+        } else {
+            turns.retain(|turn| !self.turns.iter().any(|t| t.turn_id == turn.turn_id));
+        }
+        let added_turns = turns.len();
+        turns.sort_by_key(|turn| turn.started_at);
+        self.turns.extend(turns.into_iter().map(TurnState::from));
+        self.turns.rotate_right(added_turns);
+        let previous_len = self.order.len();
         for item in items {
-            if !self.items.contains_key(&item.item_id) {
-                older.push(item.item_id.clone());
-                self.items.insert(item.item_id.clone(), item);
+            if let Entry::Vacant(entry) = self.items.entry(item.item_id.clone()) {
+                self.order.push(entry.key().clone());
+                entry.insert(item);
             }
         }
-        let changed = !older.is_empty();
-        older.append(&mut self.order);
-        self.order = older;
+        let added_items = self.order.len() - previous_len;
+        self.order.rotate_right(added_items);
         ThreadChange {
-            list_changed: changed,
-            turns_changed,
+            list_changed: added_items > 0,
+            turns_changed: added_turns > 0,
             ..ThreadChange::default()
         }
     }
@@ -258,7 +284,7 @@ impl ThreadState {
                 turn_id,
                 channel,
                 text,
-            } => self.append_delta(item_id, turn_id, channel, &text),
+            } => self.append_delta(item_id, turn_id, channel, text),
             ThreadEvent::Permission {
                 permission,
                 outcome,
@@ -358,11 +384,15 @@ impl ThreadState {
 
     fn roll_back(&mut self, turn_ids: &[TurnId]) -> ThreadChange {
         let before = (self.order.len(), self.turns.len());
-        self.items
-            .retain(|_, item| !turn_ids.contains(&item.turn_id));
+        let many = (turn_ids.len() > 1).then(|| turn_ids.iter().collect::<HashSet<_>>());
+        let keep = |id: &TurnId| match &many {
+            Some(dropped) => !dropped.contains(id),
+            None => !turn_ids.contains(id),
+        };
+        self.items.retain(|_, item| keep(&item.turn_id));
         let items = &self.items;
         self.order.retain(|id| items.contains_key(id));
-        self.turns.retain(|turn| !turn_ids.contains(&turn.turn_id));
+        self.turns.retain(|turn| keep(&turn.turn_id));
         ThreadChange {
             list_changed: before.0 != self.order.len(),
             turns_changed: before.1 != self.turns.len(),
@@ -422,20 +452,25 @@ impl ThreadState {
         item_id: ItemId,
         turn_id: TurnId,
         channel: DeltaChannel,
-        text: &str,
+        text: String,
     ) -> ThreadChange {
         if let Some(item) = self.items.get_mut(&item_id) {
             if let ItemBody::AgentMsg { text: acc } | ItemBody::Thought { text: acc, .. } =
                 &mut item.body
             {
-                acc.push_str(text);
+                acc.push_str(&text);
+                return ThreadChange {
+                    items: vec![item_id.clone()],
+                    deltas: vec![ItemDelta { item_id, text }],
+                    ..ThreadChange::default()
+                };
             }
             return ThreadChange::item(&item_id, false);
         }
         let body = match channel {
-            DeltaChannel::Message => ItemBody::AgentMsg { text: text.into() },
+            DeltaChannel::Message => ItemBody::AgentMsg { text },
             DeltaChannel::Thought => ItemBody::Thought {
-                text: text.into(),
+                text,
                 duration_ms: None,
             },
         };
@@ -732,9 +767,49 @@ mod tests {
         let turns: Vec<&str> = state.turns().iter().map(|t| t.turn_id.as_str()).collect();
         assert_eq!(turns, vec!["trn_1", "trn_2"]);
         assert_eq!(state.turns()[0].ended_at, Some(150));
-        let again = state.prepend_history(vec![], vec![summary(&old, 100)], false);
-        assert!(!again.turns_changed);
+        let again = state.prepend_history(
+            vec![msg("itm_c", &new, "stale")],
+            vec![summary(&old, 100), summary(&new, 200)],
+            false,
+        );
+        assert!(again.is_empty());
         assert_eq!(state.turns().len(), 2);
+        assert_eq!(state.item_ids().len(), 3);
+        assert_eq!(
+            state.item(&ItemId::from_raw("itm_c")),
+            Some(&msg("itm_c", &new, "c"))
+        );
+        let older = TurnId::from_raw("trn_0");
+        let oldest = TurnId::from_raw("trn_first");
+        state.prepend_history(
+            vec![
+                msg("itm_first", &oldest, "first"),
+                msg("itm_0", &older, "0"),
+            ],
+            vec![summary(&older, 40), summary(&oldest, 10), summary(&old, 99)],
+            false,
+        );
+        assert_eq!(
+            state
+                .turns()
+                .iter()
+                .map(|turn| turn.started_at)
+                .collect::<Vec<_>>(),
+            [10, 40, 100, 200]
+        );
+        let change = state.apply(
+            11,
+            ThreadEvent::RolledBack {
+                turn_ids: vec![old, new],
+            },
+        );
+        assert!(change.list_changed && change.turns_changed);
+        assert_eq!(
+            state.item_ids(),
+            [ItemId::from_raw("itm_first"), ItemId::from_raw("itm_0")]
+        );
+        assert_eq!(state.turns().len(), 2);
+        assert!(state.item(&ItemId::from_raw("itm_b")).is_none());
     }
 
     #[test]

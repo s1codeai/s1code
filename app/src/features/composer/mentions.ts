@@ -9,7 +9,7 @@ export type MentionAgent = {
   models: { modelId: string; name: string; hidden: boolean; more?: boolean; efforts?: string[]; isDefault?: boolean }[];
 };
 
-export type MentionThread = { threadId: string; title: string; workspace?: string };
+type MentionThread = { threadId: string; title: string; envId: string };
 
 export type Suggestion =
   | { kind: "model"; key: string; label: string; detail: string; agentKind: string; token: string }
@@ -66,18 +66,23 @@ function contextLabel(title: string): string {
     .trim();
 }
 
-export function threadSuggestions(threads: MentionThread[], query: string, current?: string): Suggestion[] {
+export function threadSuggestions<T extends MentionThread>(
+  threads: T[], envId: string, query: string, workspace: (thread: T) => string | undefined, current?: string,
+): Suggestion[] {
   const needle = query.trim().toLowerCase();
-  return threads
-    .filter((thread) => thread.threadId !== current && thread.title.toLowerCase().includes(needle))
-    .slice(0, THREAD_LIMIT)
-    .map((thread) => ({
-      kind: "thread" as const,
+  const out: Suggestion[] = [];
+  for (const thread of threads) {
+    if (thread.envId !== envId || thread.threadId === current || (needle && !thread.title.toLowerCase().includes(needle))) continue;
+    out.push({
+      kind: "thread",
       key: `thread:${thread.threadId}`,
       label: thread.title,
-      detail: thread.workspace ?? "",
+      detail: workspace(thread) ?? "",
       token: threadToken(contextLabel(thread.title), thread.threadId),
-    }));
+    });
+    if (out.length >= THREAD_LIMIT) break;
+  }
+  return out;
 }
 
 export function pathSuggestion(path: string): Suggestion {

@@ -66,7 +66,9 @@ use crate::view::env::{
     SettingsView,
 };
 use crate::view::item::{AnswerView, AttachmentView, ItemUpdate, ItemView, SecretValueView};
-use crate::view::thread::{ApprovalView, MessageOptions, ThreadOptions, ThreadView, TurnView};
+use crate::view::thread::{
+    ApprovalView, MessageOptions, ThreadListUpdate, ThreadOptions, ThreadView, TurnView,
+};
 use crate::workbench::{
     self, ContextReportView, EditorsView, GitActionInfoView, GitActionProgressView, GitActionView,
     GitAutoPullView, GitCommitsView, GitDiffOptions, GitDiffView, GitRefsView,
@@ -573,7 +575,7 @@ impl Client {
 
     pub fn on_threads(
         env_id: String,
-        #[args(threads)] listener: Callback<Vec<ThreadView>>,
+        #[args(update)] listener: Callback<ThreadListUpdate>,
     ) -> Stop {
         topics::listen(|s| &mut s.threads, env_id, listener)
     }
@@ -941,16 +943,21 @@ impl Client {
         live::has_more(&env_id, &thread_id)
     }
 
-    pub fn item(env_id: String, item_id: String) -> Option<ItemView> {
-        topics::item_view(&env_id, &item_id)
+    pub fn item(env_id: String, thread_id: String, item_id: String) -> Option<ItemView> {
+        topics::item_view(
+            &env_id,
+            &ThreadId::from_raw(thread_id),
+            &ItemId::from_raw(item_id),
+        )
     }
 
     pub fn on_item(
         env_id: String,
+        thread_id: String,
         item_id: String,
         #[args(update)] listener: Callback<ItemUpdate>,
     ) -> Stop {
-        topics::listen(|s| &mut s.item, (env_id, item_id), listener)
+        topics::listen(|s| &mut s.item, (env_id, thread_id, item_id), listener)
     }
 
     pub fn queued_messages(env_id: String, thread_id: String) -> Vec<ItemView> {
@@ -1139,8 +1146,13 @@ impl Client {
         actions::perform::<QuestionAnswer>(&env_id, &params).await
     }
 
-    pub fn secret_ready(env_id: String, item_id: String, values: Vec<SecretValueView>) -> bool {
-        secret_reply(&env_id, &item_id, values).is_some()
+    pub fn secret_ready(
+        env_id: String,
+        thread_id: String,
+        item_id: String,
+        values: Vec<SecretValueView>,
+    ) -> bool {
+        secret_reply(&env_id, &thread_id, &item_id, values).is_some()
     }
 
     pub async fn answer_secret(
@@ -1149,7 +1161,7 @@ impl Client {
         item_id: String,
         values: Vec<SecretValueView>,
     ) -> ActionResult {
-        let Some(answer) = secret_reply(&env_id, &item_id, values) else {
+        let Some(answer) = secret_reply(&env_id, &thread_id, &item_id, values) else {
             return ActionResult::failed(FailureCode::InvalidParams);
         };
         let params = SecretAnswerParams {
@@ -2319,8 +2331,17 @@ impl Client {
     }
 }
 
-fn secret_reply(env_id: &str, item_id: &str, values: Vec<SecretValueView>) -> Option<SecretReply> {
-    let fields = topics::secret_fields(env_id, item_id)?;
+fn secret_reply(
+    env_id: &str,
+    thread_id: &str,
+    item_id: &str,
+    values: Vec<SecretValueView>,
+) -> Option<SecretReply> {
+    let fields = topics::secret_fields(
+        env_id,
+        &ThreadId::from_raw(thread_id),
+        &ItemId::from_raw(item_id),
+    )?;
     let values = values
         .into_iter()
         .map(|entry| (entry.key, entry.value))

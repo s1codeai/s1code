@@ -6,7 +6,6 @@ import type { ThreadView } from "../../store/types";
 import { isNarrow } from "../../ui/layout";
 import { ContextMenu } from "../../ui/Menu";
 import { TitleLabel } from "../../ui/TitleBar";
-import { MainTitleBar } from "../shell/Chrome";
 import { EnvIndicator } from "../../shared/EnvIndicator";
 import { isRenaming, startRename } from "../../shared/rename";
 import { finishThreadRename } from "../sidebar/actions";
@@ -47,23 +46,21 @@ function ThreadTitle(props: { thread: ThreadView }) {
 
 export function Topbar(props: { width: number; availableHeight: number; covered: boolean }) {
   return (
-    <MainTitleBar besideWorkbench>
-      <If when={currentThread()} else={<TitleLabel testID="thread-title" text={titleText()} />}>
-        {(thread) => (
-          <>
-            <ThreadTitle thread={thread()} />
-            <EnvIndicator testID="thread-env" envId={thread().envId} labeled={props.width > 760} />
-            <If when={props.width > 400}>
-              <PullRequestChip thread={thread()} />
-              <IssueChip thread={thread()} />
-            </If>
-            <View class="flex-1" />
-            <If when={!props.covered}>
-              <ThreadTools thread={thread()} width={props.width} availableHeight={props.availableHeight} />
-            </If>
-          </>
-        )}
-      </If>
-    </MainTitleBar>
+    <If when={currentThread()} else={<TitleLabel testID="thread-title" text={titleText()} />}>
+      {(thread) => (
+        <>
+          <ThreadTitle thread={thread()} />
+          <EnvIndicator testID="thread-env" envId={thread().envId} labeled={props.width > 760} />
+          <If when={props.width > 400}>
+            <PullRequestChip thread={thread()} />
+            <IssueChip thread={thread()} />
+          </If>
+          <View class="flex-1" />
+          <If when={!props.covered}>
+            <ThreadTools thread={thread()} width={props.width} availableHeight={props.availableHeight} />
+          </If>
+        </>
+      )}
+    </If>
   );
 }

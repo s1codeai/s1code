@@ -106,9 +106,10 @@ function tagLinks(text: string, root: string | undefined): string {
   });
 }
 
-export function tagInternalLinks(markdown: string, root: string | undefined): string {
-  let fence: string | null = null;
-  return markdown
+const mayHaveLink = (text: string) => text.includes("](") || text.includes("http");
+
+function tagLines(markdown: string, root: string | undefined, fence: string | null) {
+  const text = markdown
     .split("\n")
     .map((line) => {
       const marker = FENCE.exec(line)?.[1];
@@ -117,11 +118,29 @@ export function tagInternalLinks(markdown: string, root: string | undefined): st
         else if (marker[0] === fence[0] && marker.length >= fence.length) fence = null;
         return line;
       }
-      if (fence !== null) return line;
+      if (fence !== null || !mayHaveLink(line)) return line;
       return line
         .split(/(`+[^`]*`+)/)
         .map((part, index) => (index % 2 === 1 ? part : tagLinks(part, root)))
         .join("");
     })
     .join("\n");
+  return { text, fence };
+}
+
+export function createLinkTagger() {
+  let prefix: { source: string; root: string | undefined; text: string; fence: string | null } | undefined;
+  return (markdown: string, root: string | undefined, streaming = false) => {
+    if (!streaming || (prefix && (prefix.root !== root || !markdown.startsWith(prefix.source)))) prefix = undefined;
+    if (!mayHaveLink(markdown)) return markdown;
+    if (!streaming) return tagLines(markdown, root, null).text;
+    const start = prefix?.source.length ?? 0;
+    const end = markdown.lastIndexOf("\n") + 1;
+    if (end > start) {
+      const block = tagLines(markdown.slice(start, end), root, prefix?.fence ?? null);
+      prefix = { source: markdown.slice(0, end), root, text: (prefix?.text ?? "") + block.text, fence: block.fence };
+    }
+    const tail = markdown.slice(end);
+    return (prefix?.text ?? "") + (mayHaveLink(tail) ? tagLines(tail, root, prefix?.fence ?? null).text : tail);
+  };
 }

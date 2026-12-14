@@ -1,5 +1,6 @@
 import { t } from "nsh/i18n";
-import { approvalsFor, descendantsOf, hasApproval, isOnline } from "../../store/session";
+import { computed } from "nsh";
+import { allThreads, approvalsFor, descendantsOf, hasApproval, isOnline } from "../../store/session";
 import { currentThread } from "../../store/selection";
 import type { ThreadView } from "../../store/types";
 import { Notice, NoticeSlot } from "../../ui/Notice";
@@ -16,18 +17,18 @@ function waitingLabel(waiting: Waiting): string {
 }
 
 export function WaitingBanner() {
-  const waiting = (): Waiting | undefined => {
+  const waiting = computed((): Waiting | undefined => {
     const thread = currentThread();
     if (!thread || thread.archived || thread.pendingRequest || !isOnline(thread.envId)) return undefined;
     const open = activeSideChat()?.threadId;
     const docked = approvalsFor(thread.threadId, thread.envId)[0]?.threadId;
-    for (const child of descendantsOf(thread.threadId, thread.envId)) {
+    for (const child of descendantsOf(thread, allThreads())) {
       if (child.archived || child.threadId === open || child.threadId === docked) continue;
       if (hasApproval(child)) return { thread: child, question: false };
       if (child.pendingRequest === "question") return { thread: child, question: true };
     }
     return undefined;
-  };
+  });
   const thread = () => currentThread();
   return (
     <NoticeSlot when={waiting()} identity={thread()?.threadId}>

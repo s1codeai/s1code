@@ -441,6 +441,38 @@ async fn delegated_task_runs_in_a_child_thread_and_wakes_the_parent_like_t3() {
     assert_eq!(status["workState"], "result_available");
     assert!(status["summary"].is_string());
     assert!(status.get("next").is_none());
+
+    let answer = store
+        .timeline(&child.thread_id)
+        .unwrap()
+        .into_iter()
+        .rev()
+        .find(|item| matches!(item.body, ItemBody::AgentMsg { .. }))
+        .unwrap();
+    store
+        .update_task(
+            &task_key,
+            s1_daemon::store::TaskUpdate::delivery(CompletionDelivery::Acknowledged),
+            now_ms(),
+        )
+        .unwrap();
+    for (offset, delivery) in [
+        (100_000, CompletionDelivery::Acknowledged),
+        (0, CompletionDelivery::Delivered),
+    ] {
+        let read = call(
+            &h,
+            &token,
+            "s1_thread_read",
+            json!({"threadId":child_id,"itemId":answer.item_id,"textOffset":offset}),
+        )
+        .await;
+        assert_eq!(read["items"][0]["itemId"], answer.item_id.as_str());
+        assert_eq!(
+            store.task(&task_key).unwrap().unwrap().completion_delivery,
+            Some(delivery)
+        );
+    }
 }
 
 #[tokio::test]
@@ -579,6 +611,8 @@ async fn delegated_questions_wake_the_parent_and_answer_through_pending_request(
     .await;
     let row = store.task(&task_key).unwrap().unwrap();
     assert_eq!(row.summary.as_deref(), Some("Answer: SQLite"));
+    let status = call(&h, &token, "task_status", json!({ "taskId": task_id })).await;
+    assert_eq!(status["hasPendingQuestion"], false);
     let answers = store
         .timeline(&child)
         .unwrap()
@@ -1323,6 +1357,160 @@ async fn thread_search_snippets_index_context_labels_instead_of_links() {
     )
     .await;
     assert_eq!(hidden["matches"], json!([]));
+}
+
+#[tokio::test]
+async fn thread_list_counts_distinct_items_but_search_only_matches_messages() {
+    let h = harness().await;
+    let token = token(&h);
+    let now = now_ms();
+    let mut reply = Item::new(
+        TurnId::new(),
+        ItemStatus::Running,
+        ItemBody::AgentMsg { text: "OK".into() },
+        now,
+    );
+    let store = h.engine.store();
+    let id = &h.thread.thread_id;
+    store
+        .append(id, &ThreadEvent::for_item(reply.clone()), now)
+        .unwrap();
+    reply.status = ItemStatus::Completed;
+    store.finish_message(id, &reply, now).unwrap();
+    let thought = Item::new(
+        reply.turn_id,
+        ItemStatus::Completed,
+        ItemBody::Thought {
+            text: "internalonly".into(),
+            duration_ms: None,
+        },
+        now,
+    );
+    store
+        .append(id, &ThreadEvent::for_item(thought), now)
+        .unwrap();
+    let list = call(&h, &token, "s1_thread_list", json!({})).await;
+    assert_eq!(list["threads"][0]["itemCount"], 2);
+    let exact = call(&h, &token, "s1_thread_search", json!({"query":"\"OK\""})).await;
+    assert_eq!(exact["matches"][0]["source"], "assistant");
+    for query in ["OK", "internalonly"] {
+        let result = call(&h, &token, "s1_thread_search", json!({"query":query})).await;
+        assert_eq!(result["matches"], json!([]));
+    }
+}
+
+#[tokio::test]
+async fn thread_read_pages_by_unfiltered_position_and_looks_up_hidden_items() {
+    let h = harness().await;
+    let token = token(&h);
+    let id = &h.thread.thread_id;
+    let turn = TurnId::new();
+    let mut ids = Vec::new();
+    for index in 0..7 {
+        let body = if index % 2 == 0 {
+            ItemBody::Thought {
+                text: "a🍐bc".into(),
+                duration_ms: None,
+            }
+        } else {
+            ItemBody::AgentMsg {
+                text: format!("message {index}"),
+            }
+        };
+        let item = Item::new(turn.clone(), ItemStatus::Completed, body, now_ms());
+        ids.push(item.item_id.clone());
+        h.engine
+            .store()
+            .append(id, &ThreadEvent::for_item(item), now_ms())
+            .unwrap();
+    }
+    for (mut args, positions, earlier, more) in [
+        (json!({"limit":2}), vec![3, 5], Some(3), false),
+        (json!({"beforePosition":3}), vec![1], None, true),
+        (
+            json!({"afterPosition":-1,"limit":2}),
+            vec![1, 3],
+            None,
+            true,
+        ),
+        (
+            json!({"afterPosition":1,"beforePosition":5}),
+            vec![3],
+            Some(3),
+            true,
+        ),
+        (json!({"afterPosition":3}), vec![5], Some(5), false),
+        (json!({"afterPosition":5}), vec![], None, false),
+        (json!({"beforePosition":1}), vec![], None, true),
+        (
+            json!({"view":"activity","afterPosition":1,"limit":2}),
+            vec![2, 3],
+            Some(2),
+            true,
+        ),
+    ] {
+        args["threadId"] = json!(id);
+        let result = call(&h, &token, "s1_thread_read", args.clone()).await;
+        assert_eq!(result["thread"]["itemCount"], 7, "{args}");
+        let actual: Vec<_> = result["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| &item["position"])
+            .collect();
+        assert_eq!(json!(actual), json!(positions), "{args}");
+        assert_eq!(result["nextPosition"], json!(positions.last()), "{args}");
+        assert_eq!(result["earlierPosition"], json!(earlier), "{args}");
+        assert_eq!(result["hasMore"], more, "{args}");
+    }
+    let result = call(&h, &token, "s1_thread_read", json!({
+        "threadId": id, "itemId": ids[4], "beforePosition": 0, "textOffset": 1, "maxCharsPerItem": 1,
+    })).await;
+    assert_eq!(result["items"][0]["text"], "🍐");
+    assert_eq!(result["items"][0]["nextTextOffset"], 2);
+    assert_eq!(result["nextPosition"], 4);
+    assert_eq!(result["hasMore"], false);
+    assert_eq!(result["earlierPosition"], Value::Null);
+    let missing = call(
+        &h,
+        &token,
+        "s1_thread_read",
+        json!({"threadId":id,"itemId":"missing"}),
+    )
+    .await;
+    assert_eq!(missing["message"], "Item missing not found.");
+}
+
+#[tokio::test]
+async fn thread_read_keeps_cursors_when_the_byte_budget_cuts_a_page_short() {
+    let h = harness().await;
+    let token = token(&h);
+    for _ in 0..2 {
+        let item = Item::new(
+            TurnId::new(),
+            ItemStatus::Completed,
+            ItemBody::AgentMsg {
+                text: "x".repeat(18_000),
+            },
+            now_ms(),
+        );
+        h.engine
+            .store()
+            .append(&h.thread.thread_id, &ThreadEvent::for_item(item), now_ms())
+            .unwrap();
+    }
+    for (mut args, position, earlier, more) in [
+        (json!({}), 1, Some(1), false),
+        (json!({"afterPosition":-1}), 0, None, true),
+    ] {
+        args["threadId"] = json!(h.thread.thread_id);
+        args["maxCharsPerItem"] = json!(20_000);
+        let result = call(&h, &token, "s1_thread_read", args).await;
+        assert_eq!(result["items"].as_array().unwrap().len(), 1);
+        assert_eq!(result["nextPosition"], position);
+        assert_eq!(result["earlierPosition"], json!(earlier));
+        assert_eq!(result["hasMore"], more);
+    }
 }
 
 #[tokio::test]

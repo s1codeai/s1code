@@ -1,4 +1,4 @@
-import { Scroll, View, type InputRef } from "nsh";
+import { computed, Scroll, View, type InputRef } from "nsh";
 import { t } from "nsh/i18n";
 import { Chevron, layoutNext } from "../../ui/motion";
 import { desktopText } from "../../i18n/locale";
@@ -16,6 +16,7 @@ import { Pressable } from "../../ui/Pressable";
 import type { Tone } from "../../ui/styles";
 import { SearchField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
+import { VirtualRows } from "../../ui/VirtualRows";
 import { copyText } from "../../shared/feedback";
 import { fileTreeOpen, setFileTreeOpen, workbenchMinWidth } from "../../shared/layout";
 import { canFileBack, canFileForward, fileGoBack, fileGoForward, openFileInWorkbench, recentFiles } from "../../shared/panes";
@@ -111,15 +112,16 @@ function EntryRow(props: { thread: ThreadView; entry: WorkspaceEntryView; depth:
 }
 
 function Tree(props: { thread: ThreadView; active: string | null }) {
-  const rows = () => flattenTree(dirs(), openSet(props.thread));
+  const expanded = computed(() => openSet(props.thread));
+  const rows = computed(() => flattenTree(dirs(), expanded()));
   const root = () => dirs().get("");
   return (
     <If when={!root()?.error} else={<PanelNote text={t("files.unavailable")} testID="files-error" />}>
       <If when={root()?.entries} else={<PanelNote text={t("files.loading")} />}>
         <If when={rows().length > 0} else={<PanelNote text={t("files.empty")} testID="files-empty" />}>
-          <Each of={rows()} key={(row) => row.entry.path}>
+          <VirtualRows each={rows()} keyExtractor={(row) => row.entry.path} estimatedItemSize={26}>
             {(row) => <EntryRow thread={props.thread} entry={row().entry} depth={row().depth} open={row().open} active={props.active} />}
-          </Each>
+          </VirtualRows>
           <If when={root()?.truncated}>
             <View class="px-2 py-1.5">
               <Txt size="small" tone="4">
@@ -137,7 +139,7 @@ function FileHits(props: { thread: ThreadView; search: Search }) {
   return (
     <If when={props.search.hits() !== null && !props.search.searching()} else={<PanelNote text={t("files.searching")} />}>
       <If when={(props.search.hits() ?? []).length > 0} else={<PanelNote text={t("files.noMatch")} testID="files-no-match" />}>
-        <Each of={props.search.hits() ?? []} key={(hit) => hit.path}>
+        <VirtualRows each={props.search.hits() ?? []} keyExtractor={(hit) => hit.path} estimatedItemSize={26}>
           {(hit) => (
             <ContextMenu
               trigger={
@@ -171,7 +173,7 @@ function FileHits(props: { thread: ThreadView; search: Search }) {
               <FileMenu thread={props.thread} path={hit().path} dir={hit().kind === "dir"} />
             </ContextMenu>
           )}
-        </Each>
+        </VirtualRows>
       </If>
     </If>
   );

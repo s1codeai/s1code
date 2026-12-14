@@ -66,7 +66,8 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
   const status = () => visibleStatus(props.value, child());
   const label = () => delegationStatus(status());
   const localOpen = signal(false);
-  const expanded = () => !threadId() && truncated() && (props.rowKey ? isExpanded(scope.threadId(), props.rowKey) : localOpen());
+  const expandable = () => !threadId() && truncated();
+  const expanded = () => expandable() && (props.rowKey ? isExpanded(scope.threadId(), props.rowKey) : localOpen());
   const interactive = () => !!threadId() || truncated();
   const navigate = () => {
     const id = threadId();
@@ -109,7 +110,7 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
           {(summary) => (
             <If
               when={expanded()}
-              else={<Txt testID="subagent-result" size="small" tone="3" lines={interactive() ? 1 : undefined}>{summary()}</Txt>}
+              else={<Txt testID="subagent-result" size="small" tone="3" opticalCenter={!expandable()} lines={interactive() ? 1 : undefined}>{summary()}</Txt>}
             >
               <Markdown testID="subagent-result" size="small" text={result()} resolveImage={threadImageResolver(envId(), threadId() ?? scope.threadId())} />
             </If>

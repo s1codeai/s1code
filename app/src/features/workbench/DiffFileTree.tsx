@@ -2,6 +2,7 @@ import { Scroll, View, type JSX } from "nsh";
 import type { DiffFile } from "../../ui/PatchView";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
+import { VirtualRows } from "../../ui/VirtualRows";
 import type { Tone } from "../../ui/styles";
 
 const fileMarks: Record<DiffFile["status"], { letter: string; tone: Tone }> = {
@@ -21,8 +22,8 @@ export function DiffFileTree(props: {
       "max-h-36 border-b border-line-1 @[480px]:h-full @[480px]:max-h-none @[480px]:w-[180px] @[480px]:border-b-0 @[480px]:border-r": props.leading === true,
       "max-h-36 border-b border-line-1": props.narrow === true && !props.leading,
       "min-h-0 min-w-0 flex-1": props.fill === true,
-    }} contentClass="gap-0.5 p-1.5">
-      <Each of={props.files} key={(file) => file.path}>
+    }} contentClass="p-1.5">
+      <VirtualRows each={props.files} keyExtractor={(file) => file.path} estimatedItemSize={28} contentClass="gap-0.5">
         {(file) => (
           <View class="min-w-0 flex-row items-center">
             <Pressable shape={props.accessory ? "fill" : "row"} label={file().path}
@@ -39,7 +40,7 @@ export function DiffFileTree(props: {
             {props.accessory?.(file())}
           </View>
         )}
-      </Each>
+      </VirtualRows>
     </Scroll>
   );
 }

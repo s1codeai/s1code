@@ -1,5 +1,5 @@
 use s1_protocol::ids::{ClientMsgId, ItemId, RequestId, TaskId, ThreadId, TurnId};
-use s1_protocol::item::{DelegationStatus, ItemBody};
+use s1_protocol::item::DelegationStatus;
 use s1_protocol::model::{CreationSource, ThreadStatus, ThreadSummary, now_ms};
 use s1_protocol::task::{CompletionDelivery, CompletionWake, DelegationMode, Isolation};
 use serde::{Deserialize, Serialize};
@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 use super::status::Status;
 use super::tasks::RUNNING_TASK_NEXT;
 use super::text::{output_request_problem, subagent_title};
-use super::{Context, active_run, delegated_from, is_open_question};
+use super::{Context, active_run, delegated_from};
 use crate::engine::Engine;
 use crate::mcp::args::{Prompt, RequestKey, thread_wait_timeout};
 use crate::mcp::error::{FailureCode, ToolError, ToolResult, ensure_local};
@@ -218,17 +218,7 @@ pub fn live_question_ids(store: &Store, thread: &ThreadId) -> ToolResult<Vec<Req
     let Some(run) = active_run(store, thread)? else {
         return Ok(Vec::new());
     };
-    Ok(store
-        .timeline(thread)?
-        .into_iter()
-        .filter(|item| item.turn_id == run.turn_id && is_open_question(item))
-        .filter_map(|item| {
-            let ItemBody::Question { request_id, .. } = item.body else {
-                return None;
-            };
-            Some(request_id)
-        })
-        .collect())
+    Ok(store.open_question_ids(thread, &run.turn_id)?)
 }
 
 fn question_blocks_send(thread: &ThreadId, requests: &[RequestId]) -> ToolError {

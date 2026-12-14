@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::Read;
@@ -68,20 +69,21 @@ pub async fn entries(root: &Path, dir: &str, git: &Git) -> Result<WorkspaceEntri
         return Err(not_found(dir));
     }
     let mut entries = read_entries(&path, dir);
-    entries.sort_by(|a, b| {
-        (a.kind == EntryKind::File)
-            .cmp(&(b.kind == EntryKind::File))
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-            .then_with(|| a.name.cmp(&b.name))
+    entries.sort_by_cached_key(|entry| {
+        (
+            entry.kind == EntryKind::File,
+            entry.name.to_lowercase(),
+            entry.name.clone(),
+        )
     });
     let truncated = entries.len() > MAX_ENTRIES;
     entries.truncate(MAX_ENTRIES);
-    if let Some(status) = git.status().await {
-        let mut queried: Vec<String> = entries.iter().map(|e| e.path.clone()).collect();
-        if !dir.is_empty() {
-            queried.push(dir.to_owned());
-        }
-        let ignored = git.ignored(&queried).await;
+    let mut queried: Vec<String> = entries.iter().map(|e| e.path.clone()).collect();
+    if !dir.is_empty() {
+        queried.push(dir.to_owned());
+    }
+    let (status, ignored) = tokio::join!(git.status(), git.ignored(&queried));
+    if let Some(status) = status {
         let inside_ignored = !dir.is_empty() && ignored.contains(dir);
         for entry in &mut entries {
             entry.ignored = inside_ignored || ignored.contains(&entry.path);
@@ -190,7 +192,7 @@ pub async fn search(
             .await
             .map_err(RpcError::internal);
     }
-    let query: Vec<char> = query.trim().to_lowercase().chars().collect();
+    let query = query.trim().to_lowercase();
     if query.is_empty() && kind == WorkspaceSearchKind::Paths {
         return Ok(WorkspaceSearch::default());
     }
@@ -203,7 +205,7 @@ pub async fn search(
         }
     };
     let (candidates, capped) = match listed {
-        Some(files) => with_dirs(files),
+        Some(files) => listed_candidates(files, kind == WorkspaceSearchKind::Paths),
         None => {
             let root = root.to_path_buf();
             tokio::task::spawn_blocking(move || walk_paths(&root))
@@ -211,38 +213,45 @@ pub async fn search(
                 .map_err(RpcError::internal)?
         }
     };
-    let mut hits: Vec<(i64, &Candidate)> = candidates
+    let mut hits: Vec<_> = candidates
         .iter()
-        .filter(|(_, entry)| kind != WorkspaceSearchKind::Files || *entry == EntryKind::File)
-        .filter_map(|candidate| fuzzy_score(&query, &candidate.0).map(|score| (score, candidate)))
+        .enumerate()
+        .filter(|(_, (_, entry))| kind != WorkspaceSearchKind::Files || *entry == EntryKind::File)
+        .filter_map(|(index, (path, _))| {
+            fuzzy_score(&query, path)
+                .map(|score| (Reverse(score), path.len(), path.as_str(), index))
+        })
         .collect();
-    hits.sort_by(|a, b| {
-        b.0.cmp(&a.0)
-            .then_with(|| a.1.0.len().cmp(&b.1.0.len()))
-            .then_with(|| a.1.0.cmp(&b.1.0))
-    });
     let truncated = capped || hits.len() > limit;
+    if hits.len() > limit {
+        hits.select_nth_unstable(limit);
+        hits.truncate(limit);
+    }
+    hits.sort_unstable();
     Ok(WorkspaceSearch {
         entries: hits
             .into_iter()
-            .take(limit)
-            .map(|(_, (path, kind))| WorkspaceSearchHit {
-                path: path.clone(),
-                kind: *kind,
+            .map(|(_, _, path, index)| WorkspaceSearchHit {
+                path: path.to_owned(),
+                kind: candidates[index].1,
             })
             .collect(),
         truncated,
     })
 }
 
-fn with_dirs(files: Vec<String>) -> (Vec<Candidate>, bool) {
+fn listed_candidates(files: Vec<String>, include_dirs: bool) -> (Vec<Candidate>, bool) {
     let capped = files.len() > MAX_SEARCH_PATHS;
     let mut dirs = BTreeSet::new();
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(files.len().min(MAX_SEARCH_PATHS));
     for file in files.into_iter().take(MAX_SEARCH_PATHS) {
-        for (index, ch) in file.char_indices() {
-            if ch == '/' {
-                dirs.insert(file[..index].to_owned());
+        if include_dirs {
+            let mut path = file.as_str();
+            while let Some((dir, _)) = path.rsplit_once('/') {
+                if !dirs.insert(dir.to_owned()) {
+                    break;
+                }
+                path = dir;
             }
         }
         out.push((file, EntryKind::File));
@@ -287,64 +296,49 @@ fn walk_paths(root: &Path) -> (Vec<Candidate>, bool) {
     (out, false)
 }
 
-fn subsequence(query: &[char], text: &[char]) -> Option<i64> {
+fn subsequence(query: &str, text: &str) -> Option<i64> {
+    let mut query = query.chars();
+    let mut next = query.next()?;
     let mut score = 0;
-    let mut next = 0;
-    let mut previous: Option<usize> = None;
-    for (index, ch) in text.iter().enumerate() {
-        if next == query.len() {
-            break;
+    let mut adjacent = false;
+    let mut boundary = true;
+    for ch in text.chars() {
+        let matched = ch == next;
+        if matched {
+            score += 1 + i64::from(adjacent) * 5 + i64::from(boundary) * 3;
+            let Some(wanted) = query.next() else {
+                return Some(score);
+            };
+            next = wanted;
         }
-        if *ch != query[next] {
-            continue;
-        }
-        score += 1;
-        if previous.is_some_and(|p| p + 1 == index) {
-            score += 5;
-        }
-        if index == 0 || matches!(text[index - 1], '/' | '_' | '-' | '.' | ' ') {
-            score += 3;
-        }
-        previous = Some(index);
-        next += 1;
+        adjacent = matched;
+        boundary = matches!(ch, '/' | '_' | '-' | '.' | ' ');
     }
-    (next == query.len()).then_some(score)
+    None
 }
 
-fn fuzzy_score(query: &[char], path: &str) -> Option<i64> {
+fn fuzzy_score(query: &str, path: &str) -> Option<i64> {
     if query.is_empty() {
         return Some(0);
     }
-    let lower: Vec<char> = path.to_lowercase().chars().collect();
+    let lower = path.to_lowercase();
     let mut score = subsequence(query, &lower)?;
-    let name_start = lower
-        .iter()
-        .rposition(|c| *c == '/')
-        .map_or(0, |index| index + 1);
-    let name = &lower[name_start..];
-    let needle: String = query.iter().collect();
-    match subsequence(query, name) {
-        Some(name_score) => {
-            score += 1_000 + name_score;
-            let name: String = name.iter().collect();
-            if name.contains(&needle) {
-                score += 500;
-            }
-            if name.starts_with(&needle) {
-                score += 300;
-            }
-            if name == needle || name.split('.').next() == Some(needle.as_str()) {
-                score += 200;
-            }
+    let name = lower.rsplit('/').next()?;
+    if let Some(name_score) = subsequence(query, name) {
+        score += 1_000 + name_score;
+        if name.contains(query) {
+            score += 500;
         }
-        None => {
-            let text: String = lower.iter().collect();
-            if text.contains(&needle) {
-                score += 200;
-            }
+        if name.starts_with(query) {
+            score += 300;
         }
+        if name == query || name.split('.').next() == Some(query) {
+            score += 200;
+        }
+    } else if lower.contains(query) {
+        score += 200;
     }
-    Some(score * 4 - lower.len() as i64)
+    Some(score * 4 - lower.chars().count() as i64)
 }
 
 pub fn read(root: &Path, requested: &str) -> Result<WorkspaceFileContent, RpcError> {
@@ -505,22 +499,46 @@ mod tests {
 
     #[test]
     fn fuzzy_prefers_basename_contiguous_and_shorter_paths() {
-        let query: Vec<char> = "main".chars().collect();
-        let name = fuzzy_score(&query, "src/main.rs").unwrap();
-        let deeper = fuzzy_score(&query, "crates/app/src/main.rs").unwrap();
-        let scattered = fuzzy_score(&query, "src/my_app_in.rs").unwrap();
-        let in_dir = fuzzy_score(&query, "main/lib.rs").unwrap();
+        let query = "main";
+        let name = fuzzy_score(query, "src/main.rs").unwrap();
+        let deeper = fuzzy_score(query, "crates/app/src/main.rs").unwrap();
+        let scattered = fuzzy_score(query, "src/my_app_in.rs").unwrap();
+        let in_dir = fuzzy_score(query, "main/lib.rs").unwrap();
         assert!(name > deeper);
         assert!(deeper > scattered);
         assert!(name > in_dir);
-        assert!(fuzzy_score(&query, "src/lib.rs").is_none());
-        let (files, _) = with_dirs(vec!["a/b/c.rs".into()]);
+        assert!(fuzzy_score(query, "src/lib.rs").is_none());
+        let (files, _) = listed_candidates(vec!["a/b/c.rs".into()], true);
         let dirs: Vec<&str> = files
             .iter()
             .filter(|(_, kind)| *kind == EntryKind::Dir)
             .map(|(path, _)| path.as_str())
             .collect();
         assert_eq!(dirs, vec!["a", "a/b"]);
+    }
+
+    #[tokio::test]
+    async fn file_search_keeps_the_highest_ranked_unicode_matches_and_truncation() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let git = Git::new(root, None);
+        std::fs::create_dir(root.join("中文")).unwrap();
+        for path in ["中文/b.md", "中文/a.md", "中文.txt", "中-文.txt"] {
+            std::fs::write(root.join(path), "").unwrap();
+        }
+        let files = search(root, "中文", 3, &git, WorkspaceSearchKind::Files)
+            .await
+            .unwrap();
+        assert!(files.truncated);
+        let paths: Vec<_> = files.entries.iter().map(|hit| hit.path.as_str()).collect();
+        assert_eq!(paths, ["中文.txt", "中-文.txt", "中文/a.md"]);
+        let paths = search(root, "中文", 5, &git, WorkspaceSearchKind::Paths)
+            .await
+            .unwrap();
+        assert!(!paths.truncated);
+        assert_eq!(paths.entries[0].path, "中文");
+        assert_eq!(paths.entries[0].kind, EntryKind::Dir);
+        assert_eq!(paths.entries[4].path, "中文/b.md");
     }
 
     #[test]

@@ -166,7 +166,7 @@ impl Engine {
         if project.is_scratch() {
             return Err(scratch_refused());
         }
-        let threads = self.project_threads(project_id, force)?;
+        let threads = self.threads_to_delete(project_id, force)?;
         if threads.iter().any(|thread| thread.worktree_setup.is_some()) {
             return Err(ErrorCode::ThreadBusy.into());
         }
@@ -175,7 +175,7 @@ impl Engine {
             self.terminals.close_thread(&thread.thread_id);
         }
         self.discard_project_clone(project_id).await;
-        self.project_threads(project_id, force)?;
+        self.threads_to_delete(project_id, force)?;
         self.store().remove_project(project_id)?;
         self.clean_up_checkpoints();
         self.hub().publish_env(&EnvEvent::ProjectRemoved {
@@ -184,17 +184,12 @@ impl Engine {
         Ok(project)
     }
 
-    fn project_threads(
+    fn threads_to_delete(
         &self,
         project_id: &ProjectId,
         force: bool,
     ) -> Result<Vec<ThreadSummary>, RpcError> {
-        let threads: Vec<ThreadSummary> = self
-            .store()
-            .threads()?
-            .into_iter()
-            .filter(|thread| thread.project_id == *project_id)
-            .collect();
+        let threads = self.store().project_threads(project_id)?;
         if !force && !threads.is_empty() {
             return Err(RpcError::new(ErrorCode::InvalidParams).with("reason", "project_not_empty"));
         }
@@ -213,12 +208,7 @@ impl Engine {
                 .project_worktree_refs()
                 .await?
         };
-        for thread in self
-            .store()
-            .threads()?
-            .into_iter()
-            .filter(|thread| thread.project_id == project.project_id)
-        {
+        for thread in self.store().project_threads(&project.project_id)? {
             if let Some(path) = thread.worktree_path
                 && let Ok(real) = canonicalize(Path::new(&path))
                 && let Some(real) = real.to_str()

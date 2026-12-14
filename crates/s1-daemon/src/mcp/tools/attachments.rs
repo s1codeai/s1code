@@ -271,7 +271,7 @@ pub struct Sent {
 fn stored_attachments(cx: &Context<'_>, thread: &ThreadId) -> ToolResult<Vec<Attachment>> {
     Ok(cx
         .store()
-        .timeline(thread)?
+        .attachment_items(thread)?
         .into_iter()
         .filter_map(|item| {
             let ItemBody::UserMsg { attachments, .. } = item.body else {
@@ -288,7 +288,14 @@ fn resolve(
     target: &ThreadSummary,
     requested: &[Attachment],
 ) -> ToolResult<(Vec<Attachment>, Vec<usize>)> {
-    let stored = stored_attachments(cx, &target.thread_id)?;
+    let stored = if requested
+        .iter()
+        .all(|attachment| is_pending(&attachment.id))
+    {
+        Vec::new()
+    } else {
+        stored_attachments(cx, &target.thread_id)?
+    };
     let mut resolved = Vec::with_capacity(requested.len());
     let mut pending = Vec::new();
     for (index, attachment) in requested.iter().enumerate() {

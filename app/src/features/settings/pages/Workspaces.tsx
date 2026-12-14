@@ -1,6 +1,6 @@
 import { showWorktreeSettingsFirst } from "../../../shared/dialogs";
 import { isRenaming, startRename } from "../../../shared/rename";
-import { platform, View } from "nsh";
+import { computed, platform, View } from "nsh";
 import { t } from "nsh/i18n";
 import { desktopText } from "../../../i18n/locale";
 import { Row, SelectRow, settingText, SwitchRow, Target } from "../rows";
@@ -13,6 +13,7 @@ import { Icon } from "../../../ui/Icon";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../../ui/Menu";
 import { Select } from "../../../ui/Select";
 import { SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
+import { VirtualRows } from "../../../ui/VirtualRows";
 import { TextField } from "../../../ui/TextField";
 import { addProjectIn } from "../../newthread/actions";
 import { persist, reveal } from "../../../shared/feedback";
@@ -203,11 +204,11 @@ function CloneLocation() {
 }
 
 export function WorkspacesPage() {
-  const projects = () => {
+  const projects = computed(() => {
     if (settingsProjectId() === null) return settingsProjects();
     const selected = settingsProject();
     return selected ? [selected] : [];
-  };
+  });
   return (
     <View testID="settings-page-workspaces">
       <SettingsHeader
@@ -223,7 +224,7 @@ export function WorkspacesPage() {
       <If when={showWorktreeSettingsFirst() && settingsProjectId() === null}><WorktreeManagement /></If>
       <SettingGroup>
         <If when={projects().length > 0} else={<SettingRow title={t("settings.workspace.none")} description={t("settings.workspace.noneHint")} />}>
-          <Each of={projects()} key={projectKey}>
+          <VirtualRows each={projects()} keyExtractor={projectKey} estimatedItemSize={61}>
             {(project) => (
               <>
                 <WorkspaceRow project={project()} />
@@ -232,7 +233,7 @@ export function WorkspacesPage() {
                 </If>
               </>
             )}
-          </Each>
+          </VirtualRows>
         </If>
       </SettingGroup>
       <If when={settingsProjectId() === null}>

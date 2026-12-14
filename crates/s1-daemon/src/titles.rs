@@ -710,7 +710,10 @@ async fn generate(engine: &Engine, thread_id: &ThreadId, kind: &Kind) -> Outcome
     let context = match kind {
         Kind::Initial(context) => context.clone(),
         Kind::Regenerate { .. } => {
-            let items = engine.store().timeline(thread_id).unwrap_or_default();
+            let items = match engine.store().message_items(thread_id) {
+                Ok(items) => items,
+                Err(error) => return Outcome::Failed(error.to_string()),
+            };
             format_context(&messages(&items))
         }
     };

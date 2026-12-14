@@ -4,10 +4,12 @@ export type RenamePlace = "title" | "row" | "settings";
 
 const renameTarget = signal<{ id: string; place: RenamePlace } | null>(null);
 
-export function isRenaming(id: string, place: RenamePlace): boolean {
+export function renamingId(place: RenamePlace): string | undefined {
   const target = renameTarget();
-  return target !== null && target.id === id && target.place === place;
+  return target?.place === place ? target.id : undefined;
 }
+
+export const isRenaming = (id: string, place: RenamePlace) => renamingId(place) === id;
 
 export const startRename = (id: string, place: RenamePlace) => renameTarget.set({ id, place });
 export const endRename = () => renameTarget.set(null);

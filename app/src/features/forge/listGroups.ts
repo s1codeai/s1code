@@ -25,9 +25,16 @@ export function listGroups(options: ForgeListOptions, rows: ForgeEntryView[], re
     if (group) group.push(row);
     else groups.set(key, [row]);
   }
+  const counts = new Map<string, number>();
+  const excluded = new Set(options.excludedProjects);
+  for (const repo of repositories) {
+    if (excluded.has(repositoryKey(repo))) continue;
+    const key = byTracker(repo);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
   return Array.from(groups, ([key, entries]) => {
     const host = entries[0]?.target.host ?? "";
-    const count = repositories.filter((repo) => byTracker(repo) === key && !options.excludedProjects.includes(repositoryKey(repo))).length;
+    const count = counts.get(key) ?? 0;
     return { key, rows: entries, label: tn("review.trackerGroup", count, { host }) };
   });
 }

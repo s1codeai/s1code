@@ -1,4 +1,4 @@
-import { signal, View } from "nsh";
+import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { item } from "../../store/selection";
 import { plainContextText } from "../../store/threads";
@@ -27,12 +27,16 @@ export function anchorsOf(rows: Row[]): Anchor[] {
 }
 
 export function activeAnchor(anchors: Anchor[], firstVisible: number, lastVisible: number): number {
-  let active = -1;
-  for (const [position, { index }] of anchors.entries()) {
-    if (index >= firstVisible && index <= lastVisible) return position;
-    if (index < firstVisible) active = position;
+  let start = 0;
+  let end = anchors.length;
+  while (start < end) {
+    const middle = Math.floor((start + end) / 2);
+    const anchor = anchors[middle];
+    if (anchor && anchor.index < firstVisible) start = middle + 1;
+    else end = middle;
   }
-  return Math.max(active, 0);
+  const next = anchors[start];
+  return next && next.index <= lastVisible ? start : Math.max(0, start - 1);
 }
 
 function plain(text: string, limit: number): string {
@@ -47,7 +51,7 @@ function plain(text: string, limit: number): string {
 
 function Bar(props: { anchor: Anchor; active: boolean; distance: number; onJump: (anchor: Anchor) => void }) {
   const open = signal(false);
-  const user = () => plainContextText(item(props.anchor.itemId)?.text ?? "");
+  const user = computed(() => plainContextText(item(props.anchor.itemId)?.text ?? ""));
   const reply = () => props.anchor.replyId ? plain(item(props.anchor.replyId)?.text ?? "", 120) : "";
   return (
     <Pressable
@@ -66,18 +70,14 @@ function Bar(props: { anchor: Anchor; active: boolean; distance: number; onJump:
 }
 
 export function NavRail(props: { anchors: Anchor[]; active: number; onJump: (anchor: Anchor) => void }) {
-  const window = () => {
-    const total = props.anchors.length;
-    if (total <= maxBars) return { start: 0, list: props.anchors };
-    const start = Math.min(Math.max(0, props.active - Math.floor(maxBars / 2)), total - maxBars);
-    return { start, list: props.anchors.slice(start, start + maxBars) };
-  };
+  const start = computed(() => Math.max(0, Math.min(props.active - Math.floor(maxBars / 2), props.anchors.length - maxBars)));
+  const visible = computed(() => props.anchors.length <= maxBars ? props.anchors : props.anchors.slice(start(), start() + maxBars));
   return (
     <If when={props.anchors.length >= 2}>
       <View testID="nav-rail" class={`absolute bottom-0 left-2 top-0 justify-center ${readingRail}`} style={{ pointerEvents: "box-none" }}>
-        <Each of={window().list} key={(anchor) => anchor.itemId}>
-          {(anchor) => {
-            const position = () => window().start + window().list.indexOf(anchor());
+        <Each of={visible()} key={(anchor) => anchor.itemId}>
+          {(anchor, index) => {
+            const position = () => start() + index();
             return (
               <Bar
                 anchor={anchor()}
