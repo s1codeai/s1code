@@ -480,10 +480,10 @@ flowchart LR
 | 🔄 进行中 | `M17.3` | **进程树与信号**：进程组、`killpg` 与信号换成跨平台的「启动并整树终止」，Windows 用 Job Object；覆盖 Agent、git、终端与 Daemon 自身的监管<br>[PR](https://github.com/s1codeai/s1code/pull/95)<br>备注：Windows Agent 会话已由 Job Object 管理，Git、终端和 Daemon 的整树终止仍待逐项验收。 | M | D |
 | 🔄 进行中 | `M17.4` | **文件系统与 shell**：权限位、原子替换、符号链接与路径大小写的平台实现；终端走 ConPTY，默认 shell 与登录环境探测支持 PowerShell<br>[PR](https://github.com/s1codeai/s1code/pull/95)<br>备注：已适配 ConPTY、路径和文件身份，仍需核对 PowerShell、符号链接与文件替换。 | M | D |
 | 🔄 进行中 | `M17.5` | **Agent 在 Windows 上的探测与升级**：七个驱动逐个核对：可执行文件解析（`.cmd`、`.ps1`、`PATHEXT`）、启动参数、权限与 CLI 升级方式<br>[PR](https://github.com/s1codeai/s1code/pull/94)<br>备注：已支持 Windows 命令解析和启动参数，仍需按驱动验证权限和升级。 | M | D |
-| 🔄 进行中 | `M17.6` | **Windows 常驻服务与自更新**：照 launchd 与 systemd 的契约加 Windows 计划任务；launcher 支持 `.exe` 与 zip 归档，使用现有发布资产 `s1-daemon-windows-x64.zip`<br>[PR](https://github.com/s1codeai/s1code/pull/85)<br>备注：已发布 Windows Daemon 的 zip 归档，尚缺计划任务和自更新。 | M | D、CI |
-| 🔄 进行中 | `M17.7` | **Windows 与 Linux 安装包**：`nsh package --target windows` 加安装器、`--target linux --format appimage`；接入 `release.yml` 与发布说明<br>[PR](https://github.com/s1codeai/s1code/pull/85)<br>备注：已有 Windows 桌面 zip，安装器与 Linux AppImage 尚未交付。 | M | CI、scripts |
+| 🔄 进行中 | `M17.6` | **Windows 常驻服务与自更新**：照 launchd 与 systemd 的契约加 Windows 计划任务；launcher 支持 `.exe` 与 zip 归档，使用现有发布资产 `s1-daemon-windows-x64.zip`<br>[PR](https://github.com/s1codeai/s1code/pull/133)<br>备注：PR 133 加入 Windows 应用内更新，签名清单含 Windows 目标并在 OTA 发布间保留；Daemon 的计划任务常驻仍缺。 | M | D、CI |
+| 🔄 进行中 | `M17.7` | **Windows 与 Linux 安装包**：`nsh package --target windows` 加安装器、`--target linux --format appimage`；接入 `release.yml` 与发布说明<br>[PR](https://github.com/s1codeai/s1code/pull/133)<br>备注：PR 133 交付 Windows x64 EXE 安装器、s1code:// 注册与安装卸载校验，Authenticode 正式签名待 SignPath 批准；Linux AppImage 尚未交付。 | M | CI、scripts |
 
-**现状（2026-12-12）。** Windows 已有桌面和 Daemon 的 `zip` 发布包、命名管道、终端和首轮驱动适配，后续按各项备注补验。Windows 常驻服务、安装器与 Linux 桌面安装包仍待完成，Linux 的 Daemon 归档单独交付。剩余工作仍按窗口之后安排。
+**现状（2026-12-14）。** Windows 已有 EXE 安装器（#133）、应用内更新、`s1code://` 深链、Daemon 的 `zip` 发布包、命名管道、终端和首轮驱动适配，后续按各项备注补验。Windows 常驻服务与 Linux 桌面安装包仍待完成，Linux 的 Daemon 归档单独交付。剩余工作仍按窗口之后安排。
 
 **Agent。** Claude Code、Codex、agy、DeepSeek Harness、pi、OpenCode、通用 ACP 在 Windows 上逐个给出结论：探测（`.cmd` 与 `.ps1` 垫片、`PATHEXT`、npm 全局目录）、启动、权限与升级。
 

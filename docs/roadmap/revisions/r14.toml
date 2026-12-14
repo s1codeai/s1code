@@ -1497,7 +1497,7 @@ depends = ["M3a"]
 goal = "Windows 与 Linux 桌面拥有与 macOS 相同的全部能力：本机 Daemon、Agent、终端、Git、常驻服务、远程与一键更新，每个平台都能一键安装。"
 result = "Release 页面同时提供 macOS DMG、Windows 安装包与 Linux AppImage；三个平台的 CI 都跑全量测试。"
 notes = """
-**现状（2026-12-12）。** Windows 已有桌面和 Daemon 的 `zip` 发布包、命名管道、终端和首轮驱动适配，后续按各项备注补验。Windows 常驻服务、安装器与 Linux 桌面安装包仍待完成，Linux 的 Daemon 归档单独交付。剩余工作仍按窗口之后安排。
+**现状（2026-12-14）。** Windows 已有 EXE 安装器（#133）、应用内更新、`s1code://` 深链、Daemon 的 `zip` 发布包、命名管道、终端和首轮驱动适配，后续按各项备注补验。Windows 常驻服务与 Linux 桌面安装包仍待完成，Linux 的 Daemon 归档单独交付。剩余工作仍按窗口之后安排。
 
 **Agent。** Claude Code、Codex、agy、DeepSeek Harness、pi、OpenCode、通用 ACP 在 Windows 上逐个给出结论：探测（`.cmd` 与 `.ps1` 垫片、`PATHEXT`、npm 全局目录）、启动、权限与升级。
 """
