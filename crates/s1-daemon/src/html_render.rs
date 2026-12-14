@@ -142,13 +142,14 @@ pub fn read_page_file(path: &str, internal: &[PathBuf]) -> Result<String, Render
     if !Path::new(path).is_absolute() || is_network_path(path) {
         return Err(unreadable());
     }
-    let real = std::fs::canonicalize(path).map_err(|_| unreadable())?;
+    let real = s1_protocol::platform::canonicalize(path).map_err(|_| unreadable())?;
     let html_extension = real
         .extension()
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| matches!(extension.to_ascii_lowercase().as_str(), "html" | "htm"));
     let inside = internal.iter().any(|dir| {
-        std::fs::canonicalize(dir).is_ok_and(|dir| real.starts_with(dir)) || real.starts_with(dir)
+        s1_protocol::platform::canonicalize(dir).is_ok_and(|dir| real.starts_with(dir))
+            || real.starts_with(dir)
     });
     if !html_extension || inside {
         return Err(unreadable());
