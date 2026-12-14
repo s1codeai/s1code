@@ -109,6 +109,26 @@ impl Git {
     }
 }
 
+impl crate::engine::Engine {
+    pub(crate) async fn checked_out_branch(
+        &self,
+        worktree: &Path,
+        recorded: Option<&str>,
+    ) -> Option<String> {
+        let branch = repo::current_branch(worktree).await?;
+        if recorded != Some(branch.as_str())
+            && let Some(root) = repo::toplevel(worktree).await
+        {
+            let _checkout = self.checkout_lock(&root).lock_owned().await;
+            let git = self.git_at(&root);
+            if let Err(error) = publish_checkout_branch(self.runtime_shared(), &root, &git).await {
+                tracing::warn!(path = %root.display(), %error, "could not publish the checked-out branch");
+            }
+        }
+        Some(branch)
+    }
+}
+
 pub(super) async fn publish_checkout_branch(
     shared: &Shared,
     root: &Path,

@@ -119,6 +119,7 @@ fn missing_folder_is_not_a_repository(err: GitProcessError) -> CheckpointError {
         | GitProcessError::Read(_)
         | GitProcessError::Timeout(_)
         | GitProcessError::MissingExitCode
+        | GitProcessError::HooksUnreadable
         | GitProcessError::Exit { .. }) => other.into(),
     }
 }

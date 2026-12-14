@@ -36,7 +36,8 @@ pub(crate) async fn git_with_deadline(
             | GitProcessError::Stdin(_)
             | GitProcessError::Read(_)
             | GitProcessError::Timeout(_)
-            | GitProcessError::MissingExitCode) => GitError::Process(other),
+            | GitProcessError::MissingExitCode
+            | GitProcessError::HooksUnreadable) => GitError::Process(other),
         })?;
     if output.stdout_truncated {
         return Err(GitError::Failed("Git output was truncated".into()));

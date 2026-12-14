@@ -1545,6 +1545,14 @@ async fn worktree_tools_follow_t3() {
     .await;
     assert_eq!(taken["_tag"], "WorktreeMcpFailure");
     assert_eq!(taken["code"], "invalid_request");
+    let hooked = home.path().join("hook-ran");
+    for name in ["post-checkout", "reference-transaction"] {
+        s1_provider::testing::install_script(
+            &root.join(".git/hooks"),
+            name,
+            &format!("#!/bin/sh\necho {name} >> '{}'\n", hooked.display()),
+        );
+    }
     let mut frames = h.engine.hub().subscribe_thread(&h.thread.thread_id);
     let moved = call(
         &h,
@@ -1576,6 +1584,24 @@ async fn worktree_tools_follow_t3() {
     );
     let thread = h.engine.store().thread(&h.thread.thread_id).unwrap();
     assert_eq!(thread.branch.as_deref(), Some("feature/y"));
+    assert!(
+        !hooked.exists(),
+        "repository hooks ran during a handoff below Full access"
+    );
+    let worktree = std::path::PathBuf::from(thread.worktree_path.clone().unwrap());
+    git(&worktree, &["checkout", "-q", "-b", "feature/shell"]).await;
+    let switched = call(&h, &token, "s1_worktree_status", json!({})).await;
+    assert_eq!(switched["attached"], true);
+    assert_eq!(switched["branch"], "feature/shell", "{switched}");
+    assert_eq!(
+        h.engine
+            .store()
+            .thread(&h.thread.thread_id)
+            .unwrap()
+            .branch
+            .as_deref(),
+        Some("feature/shell")
+    );
     let again = call(
         &h,
         &token,
