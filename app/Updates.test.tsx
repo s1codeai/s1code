@@ -29,7 +29,7 @@ test("fleet updates start from the sidebar and about without a dialog for this i
 
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-about");
-  await app.waitFor("id:about-app >> text:Updates available: Provider CLIs");
+  await app.waitFor("id:about-app >> text:Updates available: Fake Agent 1.1.0");
   expect(app.shows("id:about-app-update-available")).toBe(true);
   await app.waitFor("id:about-check-updates >> text:Update all");
   expect(app.texts()).toContain("Channel switching is available in the installed desktop app.");
@@ -180,6 +180,26 @@ async function deferNightlyRestart(platform: "macos" | "windows") {
   await app.waitFor("text:Restart postponed. You can resume from Updates.");
   await app.waitFor("id:updates-capsule", { state: "gone" });
 }
+
+test("about shows download progress as a ring beside the percent on the same line", async () => {
+  const fixture = JSON.stringify({ stable: { version: "9.1.0" }, downloadPercent: 42, holdDownload: true });
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage: {
+    locale: "en", "app-updater-fixture": fixture,
+  } });
+  await app.press("id:nav-settings");
+  await app.press("id:settings-nav-about");
+  await app.waitFor("id:about-app-update-available");
+  const row = app.layout("id:about-app")!;
+  await app.press("id:about-check-updates");
+  await app.waitFor("id:about-app >> id:status-progress-ring");
+  expect(app.texts()).toContain("Downloading… · 42%");
+  expect(app.enabled("id:about-check-updates")).toBe(false);
+  expect(app.layout("id:about-app")!.height).toBe(row.height);
+  const text = app.layout("id:about-app >> text:Downloading… · 42%")!;
+  const ring = app.layout("id:about-app >> id:status-progress-ring")!;
+  expect(ring.x).toBeGreaterThanOrEqual(text.x + text.width);
+  expect(Math.abs(ring.y + ring.height / 2 - (text.y + text.height / 2))).toBeLessThanOrEqual(2);
+}, 45000);
 
 test("about keeps one status line when the nightly check fails", async () => {
   const fixture = JSON.stringify({ canSwitchChannel: true, stable: null, nightly: null, checkFailure: { nightly: "releaseNotFound" } });

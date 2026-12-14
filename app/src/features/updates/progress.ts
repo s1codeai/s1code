@@ -1,6 +1,6 @@
 import { computed, signal } from "nsh";
 import { t } from "nsh/i18n";
-import { formatDuration } from "../../i18n/format";
+import { formatDuration, joinParts, tn } from "../../i18n/format";
 import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { updates } from "../../store/updates";
@@ -8,6 +8,7 @@ import type { UpdateRunView } from "../../store/types";
 import type { Status } from "../../ui/Status";
 import { versionMismatch } from "./notice";
 import { appUpdateLabel, progressText, updateMachineName } from "./presentation";
+import { runFailures } from "./results";
 
 export type RunMachine = UpdateRunView["machines"][number];
 
@@ -27,6 +28,22 @@ export function noticeTargets(): string[] {
     view.hasDaemons || versionMismatch() ? t("updates.system") : "",
     view.hasAgents ? t("updates.providers") : "",
   ].filter(Boolean);
+}
+
+export function updateSummary(): string {
+  const view = updates();
+  const app = view.appTarget && (view.appCanInstall || view.appUrl)
+    ? [view.appKind === "package" || view.appShell
+      ? t("updates.noticeVersion", { item: appUpdateLabel(view), version: view.appTarget })
+      : t("updates.summaryApp", { version: view.appTarget })]
+    : [];
+  const machines = view.machines.filter((machine) => machine.action || machine === versionMismatch()).length;
+  const agents = view.machines.flatMap((machine) => machine.agents.filter((agent) => agent.oneClick));
+  const providers = agents.length > 2
+    ? [tn("updates.resultAgents", agents.length)]
+    : agents.map((agent) => `${agent.name} ${agent.latest ?? ""}`.trim());
+  return [...app, ...(machines ? [tn("updates.summaryMachines", machines)] : []), ...providers]
+    .join(` ${t("list.dot")} `);
 }
 
 export function activeMachines(run: UpdateRunView): RunMachine[] {
@@ -88,7 +105,9 @@ export function runText(run: UpdateRunView, now: number, slow?: RunMachine): str
 
 export function runStatus(run: UpdateRunView, now: number): Status {
   const slow = slowMachine(run, now);
-  if (run.phase === "finished") return { tone: "error", text: runLabel(run, now), testID: "updates-run-line" };
+  if (run.phase === "finished") {
+    return { tone: "error", text: joinParts(runFailures(run)) || runLabel(run, now), testID: "updates-run-line" };
+  }
   if (slow) {
     return {
       tone: "warning",

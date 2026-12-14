@@ -59,6 +59,7 @@ type UpdaterFixture = {
   downloadFailure?: UpdateFailureKind;
   installFailure?: UpdateFailureKind;
   downloadPercent?: number;
+  holdDownload?: boolean;
 };
 
 let activeFixture: UpdaterFixture | null = null;
@@ -172,6 +173,7 @@ async function runDownload(op: AppUpdateOp) {
     if (activeFixture.downloadPercent != null) {
       Client.reportAppProgress(activeFixture.downloadPercent);
     }
+    if (activeFixture.holdDownload) return;
     if (activeFixture.downloadFailure) {
       Client.finishAppUpdateOp(op.id, false, activeFixture.downloadFailure);
     } else {

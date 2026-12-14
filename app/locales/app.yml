@@ -8629,6 +8629,18 @@ updates.updating:
   en: "Updating…"
   zh-CN: "更新中…"
 
+updates.summaryApp:
+  en: "s1code %{version}"
+  zh-CN: "s1code %{version}"
+
+updates.summaryMachines.one:
+  en: "%{count} machine"
+  zh-CN: "%{count} 台机器"
+
+updates.summaryMachines.other:
+  en: "%{count} machines"
+  zh-CN: "%{count} 台机器"
+
 updates.availableItems:
   en: "Updates available: %{items}"
   zh-CN: "可更新：%{items}"

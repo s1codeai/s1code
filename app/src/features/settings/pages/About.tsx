@@ -19,9 +19,9 @@ import { currentDaemonInfo } from "../daemon";
 import { closeSettings } from "../navigation";
 import { reportAsync, reveal } from "../../../shared/feedback";
 import { requestUpdates } from "../../updates/dialog";
-import { checkingUpdates, noticeTargets, runClock, runStatus, visibleUpdateRun } from "../../updates/progress";
+import { checkingUpdates, noticeTargets, runClock, runStatus, updateSummary, visibleUpdateRun } from "../../updates/progress";
 import { appUpdateLabel, appVersions, updateChannel, updateFailure } from "../../updates/presentation";
-import { formatAge, joinParts } from "../../../i18n/format";
+import { formatAge } from "../../../i18n/format";
 import { openWelcome } from "../../welcome/Welcome";
 import { CopyButton } from "../../../shared/CopyButton";
 
@@ -87,7 +87,7 @@ function offerStatus(): Status | null {
       ? available
       : t("updates.appManual", { version: view.appTarget }), { testID: "about-app-update-available" });
   }
-  return targets.length ? warningStatus(t("updates.availableItems", { items: joinParts(targets) }), { testID: "about-app-update-available" }) : null;
+  return targets.length ? warningStatus(t("updates.availableItems", { items: updateSummary() }), { testID: "about-app-update-available" }) : null;
 }
 
 function appStatus(now: number): Status | null {
@@ -99,14 +99,14 @@ function appStatus(now: number): Status | null {
   return offerStatus();
 }
 
-type AppAction = { label: string; icon?: IconName; busy?: boolean; press?: () => void };
+type AppAction = { label: string; icon?: IconName; press?: () => void };
 
 function appAction(): AppAction {
   const run = visibleUpdateRun();
   if (run?.phase === "countdown") return { label: t("updates.later"), press: laterUpdates };
   if (run?.phase === "finished") return { label: t("updates.retry"), icon: "refresh", press: () => requestUpdates("failed") };
-  if (run) return { label: t("updates.updating"), busy: true };
-  if (checkingUpdates()) return { label: t("updates.checkingShort"), busy: true };
+  if (run) return { label: t("updates.updating") };
+  if (checkingUpdates()) return { label: t("updates.checkingShort") };
   if (noticeTargets().length) return { label: t("updates.updateAll"), icon: "arrow-down", press: () => requestUpdates() };
   return { label: t("updates.check"), icon: "refresh", press: () => checkUpdates("everything", true) };
 }
@@ -137,7 +137,6 @@ function AppRow() {
         icon={action().icon}
         label={action().label}
         disabled={!action().press}
-        busy={action().busy}
         onPress={() => action().press?.()}
         testID="about-check-updates"
       />
