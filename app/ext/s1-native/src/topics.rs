@@ -10,7 +10,7 @@ use s1_protocol::ids::{ItemId, ThreadId};
 use s1_protocol::settings::Settings;
 
 use crate::bridge::Bridge;
-use crate::codes::ItemUpdateKind;
+use crate::codes::{FailureCode, ItemUpdateKind};
 use crate::host::HostPressureView;
 use crate::live;
 use crate::state::{LOCAL, STATE, with_store};
@@ -92,6 +92,7 @@ pub struct Subscribers {
     pub host_pressure: Keyed<String, Option<HostPressureView>>,
     pub approvals: Keyed<(), Vec<ApprovalView>>,
     pub items: Keyed<ThreadKey, Vec<String>>,
+    pub thread_errors: Keyed<ThreadKey, FailureCode>,
     pub turns: Keyed<ThreadKey, Vec<TurnView>>,
     pub queued: Keyed<ThreadKey, Vec<ItemView>>,
     pub git_progress: Keyed<ThreadKey, Vec<GitActionProgressView>>,
@@ -390,6 +391,13 @@ pub fn post_environments() {
 
 pub fn post_updates() {
     post(|s| &s.updates, &(), updates::view);
+}
+
+pub fn post_thread_error(env_id: &str, thread_id: &ThreadId, error: &s1_protocol::RpcError) {
+    if !error.allows_retry() {
+        let key = (env_id.to_owned(), thread_id.to_string());
+        post(|s| &s.thread_errors, &key, || error.code.into());
+    }
 }
 
 fn post_thread(

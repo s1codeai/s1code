@@ -36,7 +36,11 @@ async fn harness() -> Harness {
 }
 
 async fn harness_with(pace: Duration) -> Harness {
-    let store = Arc::new(Store::open_in_memory().unwrap());
+    harness_with_store(pace, Store::open_in_memory().unwrap()).await
+}
+
+async fn harness_with_store(pace: Duration, store: Store) -> Harness {
+    let store = Arc::new(store);
     let launcher = common::fake_launcher(pace);
     let engine = Engine::new(store.clone(), launcher, "test");
     let (client_io, server_io) = tokio::io::duplex(1 << 20);
@@ -63,6 +67,71 @@ async fn harness_with(pace: Duration) -> Harness {
         project,
         _dir: dir,
     }
+}
+
+#[tokio::test]
+async fn unreadable_turns_are_reported_on_both_page_reads_and_recover_after_repair() {
+    use s1_protocol::event::TurnTrigger;
+    use s1_protocol::ids::TurnId;
+    use s1_protocol::item::Item;
+    use s1_protocol::ops::{ThreadHistory, ThreadHistoryParams};
+
+    let dir = tempfile::tempdir().unwrap();
+    let db = Store::path(dir.path());
+    let h = harness_with_store(Duration::ZERO, Store::open(&db).unwrap()).await;
+    let thread_id = new_thread(&h).await.thread_id;
+    let turn = TurnId::new();
+    h.store
+        .start_turn(&thread_id, &turn, TurnTrigger::User, 1)
+        .unwrap();
+    let message = |text: &str| {
+        Item::new(
+            turn.clone(),
+            ItemStatus::Completed,
+            ItemBody::AgentMsg { text: text.into() },
+            2,
+        )
+    };
+    let last = message("second");
+    for item in [message("first"), last.clone()] {
+        h.store
+            .append(&thread_id, &ThreadEvent::for_item(item), 2)
+            .unwrap();
+    }
+    let subscription = ThreadSubscribeParams {
+        thread_id: thread_id.clone(),
+        after_seq: None,
+    };
+    let history = ThreadHistoryParams {
+        thread_id,
+        before_item: last.item_id,
+        limit: 1,
+    };
+    let connection = rusqlite::Connection::open(db).unwrap();
+    connection
+        .execute("UPDATE turns SET trigger = 'unknown'", [])
+        .unwrap();
+    let page = h.client.request::<ThreadHistory>(&history).await;
+    let snapshot = h.client.request::<ThreadSubscribe>(&subscription).await;
+    for error in [page.unwrap_err(), snapshot.unwrap_err()] {
+        assert_eq!(error.code, ErrorCode::Internal);
+        assert!(!error.allows_retry());
+    }
+    connection
+        .execute(
+            "UPDATE turns SET trigger = ?1",
+            [TurnTrigger::User.as_str()],
+        )
+        .unwrap();
+    let page = h.client.request::<ThreadHistory>(&history).await.unwrap();
+    assert_eq!(page.turns[0].turn_id, turn);
+    let snapshot = h
+        .client
+        .request::<ThreadSubscribe>(&subscription)
+        .await
+        .unwrap();
+    assert!(matches!(snapshot, ThreadSubscription::Snapshot { turns, .. } if turns == page.turns));
+    h.engine.shutdown().await;
 }
 
 async fn new_thread(h: &Harness) -> ThreadSummary {

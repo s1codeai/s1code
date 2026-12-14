@@ -65,6 +65,20 @@ pub enum StoreError {
     AlreadyResolved,
 }
 
+impl StoreError {
+    pub(crate) fn is_invalid_data(&self) -> bool {
+        matches!(
+            self,
+            Self::Json(_)
+                | Self::Sql(
+                    rusqlite::Error::FromSqlConversionFailure(..)
+                        | rusqlite::Error::InvalidColumnType(..)
+                        | rusqlite::Error::IntegralValueOutOfRange(..)
+                )
+        )
+    }
+}
+
 impl From<StoreError> for RpcError {
     fn from(err: StoreError) -> Self {
         match err {

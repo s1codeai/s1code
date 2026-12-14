@@ -622,7 +622,10 @@ pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::Receiver<Upd
                         crate::terminal::on_frame(&id, &frame);
                         live.store.apply_frame(&frame)
                     }
-                    Update::SubscribeFailed(..) => continue,
+                    Update::SubscribeFailed(thread, error) => {
+                        topics::post_thread_error(&id, &thread, &error);
+                        continue;
+                    }
                 };
                 change.merge(next);
             }

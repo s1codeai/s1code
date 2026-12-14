@@ -938,6 +938,14 @@ impl Client {
         topics::listen_items((env_id, thread_id), listener)
     }
 
+    pub fn on_thread_load_error(
+        env_id: String,
+        thread_id: String,
+        #[args(code)] listener: Callback<FailureCode>,
+    ) -> Stop {
+        topics::listen(|s| &mut s.thread_errors, (env_id, thread_id), listener)
+    }
+
     pub fn has_older(env_id: String, thread_id: String) -> bool {
         live::has_more(&env_id, &thread_id)
     }

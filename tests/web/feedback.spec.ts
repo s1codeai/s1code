@@ -1,6 +1,31 @@
 import { expect, test } from "@playwright/test";
+import { selectSeededThread } from "./checkout";
 
 const draftsKey = "nsh:dev.s1code.app:composer-drafts";
+
+test("an unreadable thread reports the failure and can be opened again on the same connection", async ({ page }) => {
+  let reject = true;
+  let connections = 0;
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    connections++;
+    const server = route.connectToServer();
+    route.onMessage((data) => {
+      const request = JSON.parse(String(data));
+      if (request.op === "thread.subscribe" && reject) {
+        reject = false;
+        route.send(JSON.stringify({ id: request.id, ok: false, error: { code: "internal", params: { retryable: false } } }));
+      } else server.send(data);
+    });
+  });
+  await page.goto("/");
+  await expect(page.getByTestId("thread-load-error")).toBeVisible();
+  await page.getByTestId("nav-new").click();
+  await expect(page.getByTestId("new-input")).toBeVisible();
+  await selectSeededThread(page);
+  await expect(page.getByTestId("conversation")).toContainText("The context menu owns");
+  await expect(page.getByTestId("thread-load-error")).toHaveCount(0);
+  expect(connections).toBe(1);
+});
 
 test("a rejected write warns and the next edit saves the full draft", async ({ page }) => {
   await page.goto("/");

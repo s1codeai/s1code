@@ -6,8 +6,14 @@ export const seededThread = "Fix the workspace sidebar hover and context menu";
 
 export async function openSeededThread(page: Page) {
   await page.goto("/");
-  await page.getByTestId("sidebar").getByRole("button", { name: seededThread, exact: true }).click();
-  await expect(page.getByTestId("thread-title")).toHaveText(seededThread);
+  return selectSeededThread(page);
+}
+
+export async function selectSeededThread(page: Page) {
+  const row = page.getByTestId("sidebar").getByRole("button", { name: seededThread, exact: true });
+  await row.click();
+  await expect(page.getByTestId("thread-title")).toHaveAccessibleName(seededThread);
+  return row;
 }
 
 export function git(root: string, ...args: string[]) {
@@ -24,13 +30,14 @@ export type Snapshot = {
 };
 
 export async function activeThread(page: Page, origin: string) {
-  const title = (await page.getByTestId("thread-title").innerText()).trim();
+  const selected = page.getByTestId("sidebar").locator('[data-testid^="thread-thr_"][aria-selected="true"]');
+  const threadId = (await selected.getAttribute("data-testid"))?.slice("thread-".length);
   const snapshot = await call<Snapshot>(origin, "env.subscribe");
-  const thread = snapshot.result?.threads.find((candidate) => candidate.title === title && !candidate.archived);
+  const thread = snapshot.result?.threads.find((candidate) => candidate.thread_id === threadId && !candidate.archived);
   const project = snapshot.result?.projects.find((candidate) => candidate.project_id === thread?.project_id);
   const root = thread?.worktree_path ?? project?.workspace_root;
-  if (!thread || !root) throw new Error(`no checkout for ${title}`);
-  return { threadId: thread.thread_id, root };
+  if (!thread || !root) throw new Error(`no checkout for ${threadId}`);
+  return { threadId: thread.thread_id, root, worktree: thread.worktree_path, project };
 }
 
 export async function activeCheckout(page: Page, origin: string) {

@@ -1024,6 +1024,10 @@ failure.emptyMessage:
   en: "Type a message first"
   zh-CN: "先输入一条消息"
 
+thread.loadFailed:
+  en: "Couldn't load this chat. You can reopen it to try again."
+  zh-CN: "无法加载这个对话。重新打开可重试。"
+
 failure.unknownThread:
   en: "This chat is no longer available"
   zh-CN: "这个对话已不可用"
