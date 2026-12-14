@@ -1744,11 +1744,11 @@ async fn worktree_tools_follow_t3() {
     assert_eq!(taken["code"], "invalid_request");
     let hooked = home.path().join("hook-ran");
     for name in ["post-checkout", "reference-transaction"] {
-        s1_provider::testing::install_script(
-            &root.join(".git/hooks"),
-            name,
-            &format!("#!/bin/sh\necho {name} >> '{}'\n", hooked.display()),
-        );
+        let hook = format!("#!/bin/sh\necho {name} >> '{}'\n", hooked.display());
+        #[cfg(unix)]
+        s1_provider::testing::install_script(&root.join(".git/hooks"), name, &hook);
+        #[cfg(windows)]
+        std::fs::write(root.join(".git/hooks").join(name), hook).unwrap();
     }
     let mut frames = h.engine.hub().subscribe_thread(&h.thread.thread_id);
     let moved = call(
