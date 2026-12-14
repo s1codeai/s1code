@@ -12,21 +12,46 @@ use serde::Deserialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
+use super::activity::{Events, Request, Suite};
 use super::{
     ActivityCursor, Error, Forge, GraphQlRequest, Nodes, Priority, Repository, check_counts,
     conversation,
 };
+use crate::forge::issues::Connection;
 
 const COMMITS: &str =
-    "query PullRequestCommits($owner: String!, $name: String!, $number: Int!, $cursor: String) {
+    "query PullRequestCommits($owner: String!, $name: String!, $number: Int!, $cursor: String,
+      $withChecks: Boolean!, $withRequests: Boolean!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
+      timelineItems(last: 100, itemTypes: [REVIEW_REQUESTED_EVENT, REVIEW_REQUEST_REMOVED_EVENT]) @include(if: $withRequests) {
+        pageInfo { hasPreviousPage }
+        nodes { __typename
+          ... on ReviewRequestedEvent { id createdAt actor { login } requestedReviewer { ...Reviewer } }
+          ... on ReviewRequestRemovedEvent { id createdAt actor { login } requestedReviewer { ...Reviewer } }
+        }
+      }
       commits(first: 50, after: $cursor) {
         pageInfo { endCursor hasNextPage }
-        nodes { commit { oid messageHeadline author { name user { login } } } }
+        nodes { commit {
+          oid messageHeadline committedDate author { name user { login } }
+          checkSuites(last: 10) @include(if: $withChecks) {
+            pageInfo { hasPreviousPage }
+            nodes { id checkRuns(last: 100, filterBy: {checkType: ALL}) {
+              pageInfo { hasPreviousPage }
+              nodes { id name status conclusion startedAt completedAt detailsUrl }
+            } }
+          }
+        } }
       }
     }
   }
+}
+fragment Reviewer on RequestedReviewer {
+  ... on User { login }
+  ... on Bot { login }
+  ... on Team { combinedSlug }
+  ... on Mannequin { login }
 }";
 
 #[derive(Deserialize)]
@@ -42,6 +67,8 @@ struct CommitRepository {
 
 #[derive(Deserialize)]
 struct CommitList {
+    #[serde(rename = "timelineItems")]
+    requests: Option<Connection<Request>>,
     commits: Nodes<CommitNode>,
 }
 
@@ -55,7 +82,9 @@ struct CommitNode {
 struct CommitDetail {
     oid: String,
     message_headline: String,
+    committed_date: String,
     author: Option<CommitAuthor>,
+    check_suites: Option<Connection<Suite>>,
 }
 
 #[derive(Deserialize)]
@@ -113,6 +142,7 @@ impl Forge {
         ))
         .map_err(|_| Error::Invalid)?;
         Ok(PullRequestPanel {
+            permissions: Some(detail.permissions()?),
             snapshot,
             body: None,
             head_sha: head,
@@ -166,8 +196,18 @@ impl Forge {
                 panel.next_cursor = diff.next_cursor;
             }
             PullRequestPanelTab::Commits => {
-                (panel.commits, panel.next_cursor) =
-                    self.pull_request_commits(repo, number, cursor).await?;
+                let (commits, next) = self
+                    .pull_request_commits(repo, number, cursor, None)
+                    .await?;
+                panel.commits = commits
+                    .into_iter()
+                    .map(|c| PullRequestPanelCommit {
+                        sha: c.sha,
+                        title: c.title,
+                        author: c.author,
+                    })
+                    .collect();
+                panel.next_cursor = next;
             }
             PullRequestPanelTab::Checks => {}
             PullRequestPanelTab::Reviews => {
@@ -221,26 +261,65 @@ impl Forge {
         Ok(panel)
     }
 
+    pub(in crate::forge) async fn review_commits(
+        &self,
+        repo: &Repository,
+        number: NonZeroU32,
+        mut events: Option<&mut Events>,
+    ) -> Result<Vec<s1_protocol::review::ReviewCommit>, Error> {
+        let mut all = Vec::new();
+        let mut after = None;
+        for _ in 0..50 {
+            let (page, next) = self
+                .pull_request_commits(repo, number, after.as_deref(), events.as_deref_mut())
+                .await?;
+            all.extend(page);
+            if next.is_none() {
+                return Ok(all);
+            }
+            if next == after {
+                return Err(Error::Invalid);
+            }
+            after = next;
+        }
+        Err(Error::Invalid)
+    }
+
     async fn pull_request_commits(
         &self,
         repo: &Repository,
         number: NonZeroU32,
         cursor: Option<&str>,
-    ) -> Result<(Vec<PullRequestPanelCommit>, Option<String>), Error> {
+        events: Option<&mut Events>,
+    ) -> Result<(Vec<s1_protocol::review::ReviewCommit>, Option<String>), Error> {
         let answer: CommitsAnswer = self.graphql(&repo.host, Priority::Interactive, &GraphQlRequest {
             query: COMMITS, operation_name: "PullRequestCommits",
-            variables: json!({"owner": repo.owner, "name": repo.name, "number": number, "cursor": cursor}),
+            variables: json!({"owner": repo.owner, "name": repo.name, "number": number, "cursor": cursor,
+                "withChecks":events.is_some(), "withRequests":events.is_some() && cursor.is_none()}),
         }).await?;
-        let commits = answer
+        let pull = answer
             .repository
             .and_then(|repository| repository.pull_request)
-            .ok_or(Error::NotFound)?
-            .commits;
+            .ok_or(Error::NotFound)?;
+        let mut commits = pull.commits;
+        if let Some(events) = events {
+            if cursor.is_none()
+                && let Some(requests) = pull.requests
+            {
+                events.requests(requests);
+            }
+            for node in &mut commits.nodes {
+                if let Some(suites) = node.commit.check_suites.take() {
+                    events.checks(&node.commit.oid, suites);
+                }
+            }
+        }
         let next = commits.cursor();
         let commits = commits
             .nodes
             .into_iter()
-            .map(|node| PullRequestPanelCommit {
+            .map(|node| s1_protocol::review::ReviewCommit {
+                committed_at: node.commit.committed_date,
                 sha: node.commit.oid,
                 title: node.commit.message_headline,
                 author: node

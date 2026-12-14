@@ -2,9 +2,11 @@ use std::cell::RefCell;
 use std::num::NonZeroU32;
 
 use futures::future::join_all;
+use futures::{StreamExt, stream};
 use nsh_core::prelude::*;
 use s1_client_core::forge_list::{
     EnvironmentListings, ForgeListStep, linked_threads, merge_environments,
+    merge_filter_candidates, pull_request_group,
 };
 use s1_protocol::ProjectId;
 use s1_protocol::forge_list::{
@@ -98,6 +100,7 @@ fn repository_view(env_id: String, repository: ForgeListRepository) -> ForgeRepo
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ForgeListErrorView {
+    pub retry_at: Option<f64>,
     pub repository: ForgeRepositoryView,
     pub reason: ForgeListFailureReason,
 }
@@ -106,6 +109,7 @@ fn failure_view(env_id: String, failure: ForgeListFailure) -> ForgeListErrorView
     ForgeListErrorView {
         repository: repository_view(env_id, failure.repository),
         reason: failure.reason.bridge(),
+        retry_at: failure.retry_at.bridge(),
     }
 }
 
@@ -119,7 +123,7 @@ pub struct ForgeTargetView {
 }
 
 impl ForgeTargetView {
-    fn target(self) -> Option<ForgeListTarget> {
+    pub(crate) fn target(self) -> Option<ForgeListTarget> {
         Some(ForgeListTarget {
             project_id: ProjectId::from_raw(self.project_id),
             host: self.host,
@@ -136,16 +140,37 @@ pub struct ForgeEntryView {
     pub title: String,
     pub author: Option<String>,
     pub labels: Vec<String>,
+    pub label_colors: Vec<crate::review::LabelColorView>,
+    pub assignees: Vec<String>,
+    pub comment_count: Option<u32>,
     pub updated_at: Option<String>,
     pub issue_state: Option<IssueStateView>,
     pub pull_request_state: Option<PullRequestState>,
     pub draft: bool,
+    pub viewer: Option<String>,
+    pub viewer_review_requested: bool,
+    pub group: Option<crate::codes::PullRequestGroup>,
+    pub head_sha: Option<String>,
+    pub stack_number: Option<u32>,
+    pub stack_member: bool,
+    pub head_branch: Option<String>,
+    pub base_branch: Option<String>,
+    pub review_decision: Option<crate::codes::PullRequestReviewDecision>,
+    pub mergeability: Option<crate::codes::PullRequestMergeability>,
     pub checks: Option<PullRequestChecksState>,
     pub additions: Option<u32>,
     pub deletions: Option<u32>,
 }
 
-fn row(env_id: String, entry: ForgeListEntry) -> ForgeEntryView {
+fn row(
+    env_id: String,
+    entry: ForgeListEntry,
+    viewers: Option<&std::collections::BTreeMap<String, String>>,
+    filters: &ForgeListFilters,
+    members: &std::collections::HashSet<String>,
+) -> ForgeEntryView {
+    let group = pull_request_group(&entry, viewers, filters).bridge();
+    let viewer = viewers.and_then(|v| v.get(&entry.repository.host)).cloned();
     let ForgeListRepository {
         project_id,
         host,
@@ -162,14 +187,27 @@ fn row(env_id: String, entry: ForgeListEntry) -> ForgeEntryView {
     match entry.item {
         ForgeListItem::PullRequest(pr) => ForgeEntryView {
             target: target(pr.identity.key.number.get()),
+            stack_member: members.contains(&pr.identity.url),
             url: pr.identity.url,
             title: pr.snapshot.title,
             author: pr.snapshot.author.map(|author| author.login),
             labels: pr.labels,
+            label_colors: pr.label_colors.bridge(),
+            assignees: Vec::new(),
+            comment_count: pr.snapshot.comment_count,
             updated_at: pr.snapshot.updated_at,
             issue_state: None,
             pull_request_state: Some(pr.snapshot.state.into()),
             draft: pr.snapshot.is_draft,
+            viewer,
+            group,
+            viewer_review_requested: pr.requested_viewer,
+            stack_number: pr.stack_number.map(NonZeroU32::get),
+            head_sha: pr.head_sha,
+            head_branch: Some(pr.snapshot.head_branch),
+            base_branch: Some(pr.snapshot.base_branch),
+            review_decision: pr.snapshot.review_decision.bridge(),
+            mergeability: pr.snapshot.mergeability.bridge(),
             checks: pr.snapshot.checks_state.bridge(),
             additions: pr.snapshot.additions,
             deletions: pr.snapshot.deletions,
@@ -180,10 +218,23 @@ fn row(env_id: String, entry: ForgeListEntry) -> ForgeEntryView {
             title: issue.summary.title,
             author: issue.summary.author,
             labels: issue.summary.labels,
+            label_colors: issue.summary.label_colors.bridge(),
+            assignees: issue.summary.assignees,
+            comment_count: Some(issue.summary.comment_count),
             updated_at: Some(issue.summary.updated_at),
             issue_state: Some(issue.summary.state.into()),
             pull_request_state: None,
             draft: false,
+            viewer,
+            group,
+            viewer_review_requested: false,
+            stack_number: None,
+            stack_member: false,
+            head_sha: None,
+            head_branch: None,
+            base_branch: None,
+            review_decision: None,
+            mergeability: None,
             checks: None,
             additions: None,
             deletions: None,
@@ -191,8 +242,16 @@ fn row(env_id: String, entry: ForgeListEntry) -> ForgeEntryView {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ForgeViewerView {
+    pub env_id: String,
+    pub host: String,
+    pub login: String,
+}
+
 #[derive(Debug, Default, Clone, PartialEq, JsObject)]
 pub struct ForgeListView {
+    pub viewers: Vec<ForgeViewerView>,
     pub project_count: u32,
     pub repositories: Vec<ForgeRepositoryView>,
     pub rows: Vec<ForgeEntryView>,
@@ -211,6 +270,55 @@ fn list_slot(kind: ForgeListKind) -> usize {
     match kind {
         ForgeListKind::PullRequests => 0,
         ForgeListKind::Issues => 1,
+    }
+}
+
+pub fn invalidate(kind: ForgeListKind) {
+    LISTS.with_borrow_mut(|lists| lists[list_slot(kind)].invalidate());
+}
+
+pub async fn filter_candidates(
+    repositories: Vec<ForgeRepositoryView>,
+    kind: crate::codes::ForgeFilterKind,
+    query: String,
+) -> crate::review::ForgeCandidatesLoad {
+    use s1_protocol::forge_list::ForgeFilterInput;
+    use s1_protocol::ops::ForgeFilterCandidates;
+
+    let mut seen = std::collections::HashSet::new();
+    let requests = repositories
+        .into_iter()
+        .filter(|repo| {
+            seen.insert((
+                repo.env_id.clone(),
+                repo.host.to_ascii_lowercase(),
+                repo.name.to_ascii_lowercase(),
+            ))
+        })
+        .map(|repo| {
+            let input = ForgeFilterInput {
+                project_id: ProjectId::from_raw(repo.project_id),
+                host: repo.host,
+                repository: repo.name,
+                kind: kind.into(),
+                query: query.clone(),
+            };
+            async move { rpc::call::<ForgeFilterCandidates>(&repo.env_id, &input).await }
+        });
+    let mut answers = stream::iter(requests).buffered(6);
+    let mut pages = Vec::new();
+    let mut error = None;
+    while let Some(answer) = answers.next().await {
+        match answer {
+            Ok(page) => pages.push(page),
+            Err(failure) => {
+                error.get_or_insert(failure.code);
+            }
+        }
+    }
+    crate::review::ForgeCandidatesLoad {
+        value: Some(merge_filter_candidates(pages).into()),
+        error,
     }
 }
 
@@ -261,7 +369,23 @@ pub async fn list(options: ForgeListOptions, more: bool) -> ForgeListView {
         rows: merged
             .entries
             .into_iter()
-            .map(|(env_id, entry)| row(env_id, entry))
+            .map(|(env_id, entry)| {
+                let viewers = merged.viewers.get(&env_id);
+                row(env_id, entry, viewers, &order, &merged.stack_members)
+            })
+            .collect(),
+        viewers: merged
+            .viewers
+            .into_iter()
+            .flat_map(|(env_id, logins)| {
+                logins
+                    .into_iter()
+                    .map(move |(host, login)| ForgeViewerView {
+                        env_id: env_id.clone(),
+                        host,
+                        login,
+                    })
+            })
             .collect(),
         failures: merged
             .failures
@@ -310,10 +434,7 @@ pub async fn pull_request(
 ) -> PullRequestPanelLoad {
     let env_id = target.env_id.clone();
     let Some(target) = target.target() else {
-        return PullRequestPanelLoad {
-            panel: None,
-            error: Some(FailureCode::InvalidParams),
-        };
+        return PullRequestPanelLoad::result(Err(FailureCode::InvalidParams.into()));
     };
     let result = rpc::call::<ForgePullRequestGet>(
         &env_id,
@@ -324,16 +445,7 @@ pub async fn pull_request(
         },
     )
     .await;
-    match result {
-        Ok(panel) => PullRequestPanelLoad {
-            panel: Some((*panel).into()),
-            error: None,
-        },
-        Err(error) => PullRequestPanelLoad {
-            panel: None,
-            error: Some(error.code),
-        },
-    }
+    PullRequestPanelLoad::result(result)
 }
 
 pub async fn issue_comments(
@@ -360,16 +472,19 @@ pub async fn issue(target: ForgeTargetView) -> IssueLoad {
     let env_id = target.env_id.clone();
     let Some(target) = target.target() else {
         return IssueLoad {
+            retry_at: None,
             detail: None,
             error: Some(crate::issues::IssueFailure::Reference),
         };
     };
     match rpc::call::<ForgeIssueGet>(&env_id, &target).await {
         Ok(detail) => IssueLoad {
+            retry_at: None,
             detail: Some((*detail).into()),
             error: None,
         },
         Err(error) => IssueLoad {
+            retry_at: error.retry_at(),
             detail: None,
             error: Some(error.into()),
         },

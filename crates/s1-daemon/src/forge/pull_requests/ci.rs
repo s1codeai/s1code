@@ -25,6 +25,47 @@ struct JobPage {
     jobs: Vec<Job>,
 }
 
+impl crate::engine::Engine {
+    pub(crate) async fn pull_request_check_logs(
+        &self,
+        input: s1_protocol::review::CheckLogsInput,
+    ) -> Result<s1_protocol::review::CheckLogs, s1_protocol::RpcError> {
+        let repo = self.forge_list_repository(&input.target).await?;
+        let number = input.target.number;
+        let forge = self.forge();
+        let failure = |error: Error| error.rpc("check_logs");
+        let mut pull = forge.action_detail(&repo, number).await.map_err(failure)?;
+        if pull.head_sha() != Some(&input.expected_head_sha) {
+            return Err(
+                s1_protocol::RpcError::new(s1_protocol::ErrorCode::InvalidParams)
+                    .with("reason", "head_changed"),
+            );
+        }
+        let (checks, _) = forge
+            .watch_checks(&repo, number, &mut pull.node, Priority::Interactive)
+            .await;
+        let selected = checks
+            .into_iter()
+            .filter(|check| {
+                matches!(
+                    check.status,
+                    PullRequestCheckStatus::Failure
+                        | PullRequestCheckStatus::Cancelled
+                        | PullRequestCheckStatus::ActionRequired
+                ) && input
+                    .name
+                    .as_ref()
+                    .is_none_or(|name| name == &check.name && input.url == check.url)
+            })
+            .collect();
+        let checks = forge
+            .check_logs(&repo, selected, 12)
+            .await
+            .map_err(failure)?;
+        Ok(s1_protocol::review::CheckLogs { checks })
+    }
+}
+
 impl Forge {
     pub(crate) async fn selected_checks(
         &self,

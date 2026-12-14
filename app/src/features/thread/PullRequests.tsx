@@ -56,8 +56,9 @@ export function prState(pr: Pick<PullRequestView, "state" | "isDraft">) {
   return pr.state ? stateLabels[pr.state]() : t("pr.unknown");
 }
 
-export function pullRequestIcon(pr: Pick<PullRequestView, "state">): Extract<IconName, "pull-request" | "merged"> {
-  return pr.state === "merged" ? "merged" : "pull-request";
+export function pullRequestIcon(pr: Pick<PullRequestView, "state">): Extract<IconName, "pull-request" | "merged" | "stop"> {
+  if (pr.state === "merged") return "merged";
+  return pr.state === "closed" ? "stop" : "pull-request";
 }
 
 export function pullRequestTone(pr: Pick<PullRequestView, "state" | "isDraft">): "success" | "destructive" | "merged" | "3" {

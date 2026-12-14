@@ -1,3 +1,12 @@
+use crate::review::{
+    self, CheckLogsLoad, FilesViewedLoad, ForgeCandidatesLoad, ForgeLinkedThreadsLoad,
+    IssueCommentInputView, IssueSetStateView, IssueTimelineLoad, IssueUpdateView,
+    PullRequestActivityLoad, PullRequestCommentView, PullRequestDiffLoad, PullRequestUpdateView,
+    RequestReviewersView, ReviewWriteResult, RunActionView, SetFilesViewedView, SetLabelsView,
+    SetReactionView, SubmitReviewView, ThreadReplyView, ThreadResolutionView,
+};
+use crate::review_guide::{self, GuideRunsView, ReviewGuideLoad};
+use s1_protocol::{ops, review as r};
 use std::num::NonZeroU32;
 
 use nsh_core::file_dialog::OpenDialog;
@@ -25,14 +34,16 @@ use crate::actions::{self, thread_patch};
 use crate::attachments::{self, AttachOutcome, ImageInput};
 use crate::branches::{self, BranchActionView, BranchPickerView};
 use crate::bridge::ActionResult;
-use crate::codes::ForgeListKind;
 use crate::codes::{
     Decision, EditorKind, FailureCode, FollowUp, InteractionMode, PermissionMode,
     RegistryDistribution, RegistryFailure,
 };
+use crate::codes::{ForgeFilterKind, ForgeListKind};
 use crate::codes::{PullRequestMergeMethod, PullRequestPanelTab};
 use crate::codes::{UpdateChannel, UpdateSelection};
-use crate::forge_list::{self, ForgeListOptions, ForgeListView, ForgeTargetView, ForgeThreadView};
+use crate::forge_list::{
+    self, ForgeListOptions, ForgeListView, ForgeRepositoryView, ForgeTargetView, ForgeThreadView,
+};
 use crate::git_history::{self, GitHistoryView, HistoryLanesView};
 use crate::issues::{self, IssueActionResult, IssueCommentsLoad, IssueKeyView, IssueLoad};
 use crate::live::browser_host::BrowserRequest;
@@ -1150,8 +1161,8 @@ impl Client {
         actions::created(sent)
     }
 
-    pub fn new_thread_draft_key(env_id: String) -> String {
-        drafts::new_thread_key(&env_id)
+    pub fn new_thread_draft_key(env_id: String, checkout: Option<String>) -> String {
+        drafts::new_thread_key(&env_id, checkout.as_deref())
     }
 
     pub fn draft_attachments(key: String) -> Vec<AttachmentView> {
@@ -1191,8 +1202,11 @@ impl Client {
         thread_id: String,
         text: String,
         title_seed: String,
+        checkout: Option<String>,
     ) -> ActionResult {
-        actions::created(actions::send_initial_message(&env_id, thread_id, text, title_seed).await)
+        actions::created(
+            actions::send_initial_message(&env_id, thread_id, text, title_seed, checkout).await,
+        )
     }
 
     pub async fn cancel_run(env_id: String, thread_id: String) -> ActionResult {
@@ -1410,8 +1424,289 @@ impl Client {
         issues::unlink(&env_id, thread_id, key).await
     }
 
+    pub async fn forge_pull_request_run_action(
+        target: ForgeTargetView,
+        expected_head_sha: String,
+        change: RunActionView,
+    ) -> ReviewWriteResult {
+        review::write_pull::<ops::ForgePullRequestRunAction, _>(
+            target,
+            expected_head_sha,
+            Ok(change.into()),
+        )
+        .await
+    }
+
+    pub async fn forge_pull_request_update(
+        target: ForgeTargetView,
+        expected_head_sha: String,
+        change: PullRequestUpdateView,
+    ) -> ReviewWriteResult {
+        review::write_pull::<ops::ForgePullRequestUpdate, _>(
+            target,
+            expected_head_sha,
+            Ok(change.into()),
+        )
+        .await
+    }
+
+    pub async fn forge_pull_request_comment(
+        target: ForgeTargetView,
+        expected_head_sha: String,
+        change: PullRequestCommentView,
+    ) -> ReviewWriteResult {
+        review::write_pull::<ops::ForgePullRequestComment, _>(
+            target,
+            expected_head_sha,
+            Ok(change.into()),
+        )
+        .await
+    }
+
+    pub async fn forge_pull_request_submit_review(
+        target: ForgeTargetView,
+        expected_head_sha: String,
+        change: SubmitReviewView,
+    ) -> ReviewWriteResult {
+        review::write_pull::<ops::ForgePullRequestSubmitReview, _>(
+            target,
+            expected_head_sha,
+            change.try_into(),
+        )
+        .await
+    }
+
+    pub async fn forge_pull_request_reply_to_thread(
+        target: ForgeTargetView,
+        expected_head_sha: String,
+        change: ThreadReplyView,
+    ) -> ReviewWriteResult {
+        review::write_pull::<ops::ForgePullRequestReplyToThread, _>(
+            target,
+            expected_head_sha,
+            Ok(change.into()),
+        )
+        .await
+    }
+
+    pub async fn forge_pull_request_set_thread_resolution(
+        target: ForgeTargetView,
+        expected_head_sha: String,
+        change: ThreadResolutionView,
+    ) -> ReviewWriteResult {
+        review::write_pull::<ops::ForgePullRequestSetThreadResolution, _>(
+            target,
+            expected_head_sha,
+            Ok(change.into()),
+        )
+        .await
+    }
+
+    pub async fn forge_pull_request_set_reaction(
+        target: ForgeTargetView,
+        expected_head_sha: String,
+        change: SetReactionView,
+    ) -> ReviewWriteResult {
+        review::write_pull::<ops::ForgePullRequestSetReaction, _>(
+            target,
+            expected_head_sha,
+            Ok(change.into()),
+        )
+        .await
+    }
+
+    pub async fn forge_pull_request_request_reviewers(
+        target: ForgeTargetView,
+        expected_head_sha: String,
+        change: RequestReviewersView,
+    ) -> ReviewWriteResult {
+        review::write_pull::<ops::ForgePullRequestRequestReviewers, _>(
+            target,
+            expected_head_sha,
+            Ok(change.into()),
+        )
+        .await
+    }
+
+    pub async fn forge_pull_request_set_labels(
+        target: ForgeTargetView,
+        expected_head_sha: String,
+        change: SetLabelsView,
+    ) -> ReviewWriteResult {
+        review::write_pull::<ops::ForgePullRequestSetLabels, _>(
+            target,
+            expected_head_sha,
+            Ok(change.into()),
+        )
+        .await
+    }
+
+    pub async fn forge_pull_request_set_files_viewed(
+        target: ForgeTargetView,
+        expected_head_sha: String,
+        change: SetFilesViewedView,
+    ) -> ReviewWriteResult {
+        review::write_pull::<ops::ForgePullRequestSetFilesViewed, _>(
+            target,
+            expected_head_sha,
+            Ok(change.into()),
+        )
+        .await
+    }
+
+    pub async fn forge_issue_comment(
+        target: ForgeTargetView,
+        change: IssueCommentInputView,
+    ) -> ReviewWriteResult {
+        review::write_issue::<ops::ForgeIssueComment, _>(target, change.into()).await
+    }
+
+    pub async fn forge_issue_update(
+        target: ForgeTargetView,
+        change: IssueUpdateView,
+    ) -> ReviewWriteResult {
+        review::write_issue::<ops::ForgeIssueUpdate, _>(target, change.into()).await
+    }
+
+    pub async fn forge_issue_set_state(
+        target: ForgeTargetView,
+        change: IssueSetStateView,
+    ) -> ReviewWriteResult {
+        review::write_issue::<ops::ForgeIssueSetState, _>(target, change.into()).await
+    }
+
+    pub async fn forge_issue_set_reaction(
+        target: ForgeTargetView,
+        change: SetReactionView,
+    ) -> ReviewWriteResult {
+        review::write_issue::<ops::ForgeIssueSetReaction, _>(target, change.into()).await
+    }
+
+    pub async fn forge_pull_request_reviewer_candidates(
+        target: ForgeTargetView,
+        query: Option<String>,
+    ) -> ForgeCandidatesLoad {
+        review::read::<ops::ForgePullRequestReviewerCandidates, _>(target, |target| {
+            r::CandidatesInput { target, query }
+        })
+        .await
+    }
+
+    pub async fn forge_pull_request_label_candidates(
+        target: ForgeTargetView,
+        query: Option<String>,
+    ) -> ForgeCandidatesLoad {
+        review::read::<ops::ForgePullRequestLabelCandidates, _>(target, |target| {
+            r::CandidatesInput { target, query }
+        })
+        .await
+    }
+
+    pub async fn forge_pull_request_files_viewed(target: ForgeTargetView) -> FilesViewedLoad {
+        review::read::<ops::ForgePullRequestFilesViewed, _>(target, |target| target).await
+    }
+
+    pub async fn forge_pull_request_review_guide(target: ForgeTargetView) -> ReviewGuideLoad {
+        review_guide::load::<ops::ForgePullRequestReviewGuide>(target).await
+    }
+
+    pub async fn forge_pull_request_generate_review_guide(
+        target: ForgeTargetView,
+    ) -> ReviewGuideLoad {
+        review_guide::load::<ops::ForgePullRequestGenerateReviewGuide>(target).await
+    }
+
+    pub fn review_guide_runs(env_id: String) -> GuideRunsView {
+        review_guide::runs(&env_id, &[])
+    }
+
+    pub fn on_review_guide_runs(
+        env_id: String,
+        #[args(runs)] listener: Callback<GuideRunsView>,
+    ) -> Stop {
+        topics::listen(|s| &mut s.review_guides, env_id, listener)
+    }
+
+    pub async fn forge_pull_request_check_logs(
+        target: ForgeTargetView,
+        expected_head_sha: String,
+        name: Option<String>,
+        url: Option<String>,
+    ) -> CheckLogsLoad {
+        review::read::<ops::ForgePullRequestCheckLogs, _>(target, |target| r::CheckLogsInput {
+            target,
+            expected_head_sha,
+            name,
+            url,
+        })
+        .await
+    }
+
+    pub async fn forge_pull_request_activity(
+        target: ForgeTargetView,
+        cursor: Option<String>,
+    ) -> PullRequestActivityLoad {
+        review::read::<ops::ForgePullRequestActivity, _>(target, |target| r::ActivityInput {
+            target,
+            cursor,
+        })
+        .await
+    }
+
+    pub async fn forge_pull_request_diff(
+        target: ForgeTargetView,
+        commit: Option<String>,
+        cursor: Option<String>,
+        path: Option<String>,
+    ) -> PullRequestDiffLoad {
+        review::read::<ops::ForgePullRequestDiff, _>(target, |target| r::DiffInput {
+            target,
+            commit,
+            cursor,
+            path,
+        })
+        .await
+    }
+
+    pub async fn forge_pull_request_linked_threads(
+        target: ForgeTargetView,
+    ) -> ForgeLinkedThreadsLoad {
+        review::read::<ops::ForgePullRequestLinkedThreads, _>(target, |target| target).await
+    }
+
+    pub async fn forge_issue_candidates(
+        target: ForgeTargetView,
+        query: Option<String>,
+    ) -> ForgeCandidatesLoad {
+        review::read::<ops::ForgeIssueCandidates, _>(target, |target| r::CandidatesInput {
+            target,
+            query,
+        })
+        .await
+    }
+
+    pub async fn forge_issue_linked_threads(target: ForgeTargetView) -> ForgeLinkedThreadsLoad {
+        review::read::<ops::ForgeIssueLinkedThreads, _>(target, |target| target).await
+    }
+
+    pub async fn forge_issue_timeline(target: ForgeTargetView) -> IssueTimelineLoad {
+        review::read::<ops::ForgeIssueTimeline, _>(target, |target| target).await
+    }
+
+    pub async fn forge_filter_candidates(
+        repositories: Vec<ForgeRepositoryView>,
+        kind: ForgeFilterKind,
+        query: String,
+    ) -> ForgeCandidatesLoad {
+        forge_list::filter_candidates(repositories, kind, query).await
+    }
+
     pub async fn forge_list(options: ForgeListOptions, more: bool) -> ForgeListView {
         forge_list::list(options, more).await
+    }
+
+    pub fn invalidate_forge(kind: ForgeListKind) {
+        forge_list::invalidate(kind);
     }
 
     pub fn forge_threads(kind: ForgeListKind, target: ForgeTargetView) -> Vec<ForgeThreadView> {
@@ -1528,6 +1823,29 @@ impl Client {
             }
         };
         pr_panel::act(&env_id, thread_id, key, action, version).await
+    }
+
+    pub async fn forge_pull_request_stack(
+        target: ForgeTargetView,
+        base_branch: String,
+        head_branch: String,
+    ) -> PullRequestStackLoad {
+        let env_id = target.env_id.clone();
+        let Some(target) = target.target() else {
+            return PullRequestStackLoad {
+                stack: None,
+                error: Some(FailureCode::InvalidParams),
+            };
+        };
+        pr_panel::read_stack(
+            &env_id,
+            s1_protocol::pull_request::panel::PanelStackTarget::Project {
+                target,
+                base_branch,
+                head_branch,
+            },
+        )
+        .await
     }
 
     pub async fn pull_request_stack(
@@ -2013,6 +2331,7 @@ mod tests {
             id(),
             "".into(),
             "".into(),
+            None,
         ));
         assert_eq!(initial.code, Some(FailureCode::EmptyMessage));
     }

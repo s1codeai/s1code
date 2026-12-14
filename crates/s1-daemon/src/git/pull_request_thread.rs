@@ -6,8 +6,8 @@ use s1_protocol::ops::WorkspaceStrategy;
 use s1_protocol::platform::canonicalize;
 use s1_protocol::pull_request::{
     GitPreparePullRequestThreadInput, GitPreparePullRequestThreadMode,
-    GitPreparePullRequestThreadResult, GitPullRequestRefInput, GitResolvePullRequestResult,
-    ThreadPullRequestKey, checkout_reference,
+    GitPreparePullRequestThreadResult, GitPullRequestLocation, GitPullRequestRefInput,
+    GitResolvePullRequestResult, ThreadPullRequestKey, checkout_reference,
 };
 use s1_protocol::workbench::WorkspaceSearchRoot;
 use s1_protocol::{ErrorCode, RpcError};
@@ -39,7 +39,34 @@ impl Engine {
     ) -> Result<GitResolvePullRequestResult, RpcError> {
         let target = self.pull_request_target(input).await?;
         Ok(GitResolvePullRequestResult {
+            checkout: self.locate_pull_request(&target).await,
+            head_sha: Some(target.detail.head_sha),
             pull_request: target.detail.pull_request,
+        })
+    }
+
+    async fn locate_pull_request(&self, target: &Target) -> Option<GitPullRequestLocation> {
+        target.remote.as_ref()?;
+        let root = Path::new(&target.project.workspace_root);
+        let git = self.git_at(root);
+        let branch = git.pr_branch(target, true).await.ok()?;
+        let local = git.ref_worktree_root().await.ok()??;
+        let reference = format!("refs/heads/{branch}");
+        let tree = registration::registered(root)
+            .await
+            .ok()?
+            .into_iter()
+            .find(|entry| !entry.prunable && entry.branch.as_deref() == Some(&reference))?;
+        let path = s1_provider::canonicalize_async(tree.path).await.ok()?;
+        let _checkout = self.checkout_lock(&path).lock_owned().await;
+        if repo::current_branch(&path).await.as_deref() != Some(&branch) {
+            return None;
+        }
+        Some(GitPullRequestLocation {
+            project_id: target.project.project_id.clone(),
+            branch,
+            head_sha: repo::resolve_commit(&path, "HEAD").await.ok()?,
+            worktree_path: (path != local).then(|| path.to_string_lossy().into_owned()),
         })
     }
 
@@ -60,7 +87,15 @@ impl Engine {
                 self.prepare_worktree_pr(&target, remote).await?
             }
         };
+        let checkout = path
+            .as_deref()
+            .unwrap_or(Path::new(&target.project.workspace_root));
+        let _checkout = self.checkout_lock(checkout).lock_owned().await;
+        let head_sha = repo::resolve_commit(checkout, "HEAD").await.ok();
+        let is_on_pull_request_head = is_on_pull_request_head
+            && repo::current_branch(checkout).await.as_deref() == Some(&branch);
         Ok(GitPreparePullRequestThreadResult {
+            head_sha,
             pull_request: target.detail.pull_request,
             branch,
             worktree_path: path.map(|path| path.to_string_lossy().into_owned()),

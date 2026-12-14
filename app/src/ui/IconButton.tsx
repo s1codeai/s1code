@@ -1,5 +1,5 @@
 import { View, type JSX, type ViewRef } from "nsh";
-import { Button as BaseButton } from "nsh/base";
+import { Button as BaseButton, Checkbox as BaseCheckbox } from "nsh/base";
 import { Icon } from "./Icon";
 import { iconSlot } from "./IconGroup";
 import type { IconName } from "./icons";
@@ -19,6 +19,7 @@ export type IconButtonProps = {
   tone?: Tone;
   disabled?: boolean;
   selected?: boolean;
+  checked?: boolean;
   badge?: boolean;
   turned?: boolean;
   tooltip?: JSX.Element;
@@ -38,7 +39,7 @@ export function IconButton(props: IconButtonProps) {
   const solid = () => props.variant === "solid";
   const slot = iconSlot();
   const size = () => props.size ?? slot.size ?? 28;
-  const restTone = () => props.tone ?? (props.selected ? "1" : "3");
+  const restTone = () => props.tone ?? (props.selected || props.checked ? "1" : "3");
   const icon = () => (
     <Swap value={props.icon}>
       <View class={`transition-transform ${ease.snap}`} classList={{ "rotate-90": props.turned === true }}>
@@ -51,27 +52,29 @@ export function IconButton(props: IconButtonProps) {
     if (props.tooltip !== undefined || tip === false) return props.tooltip;
     return tip === undefined || tip === true ? <Tip label={props.label} /> : <Tip label={props.label} {...tip} />;
   };
-  return (
-    <BaseButton
-      testID={props.testID}
-      ref={(button) => props.buttonRef?.(button)}
-      disabled={props.disabled}
-      selected={props.selected}
-      accessibilityLabel={props.label}
-      tooltip={tooltip()}
-      hitSlop={slot.hitSlop(isNarrow() ? (44 - size()) / 2 : 0)}
-      onPress={props.onPress}
-      onPressDown={props.onPressDown}
-      class={classes("group shrink-0 items-center justify-center transition-colors duration-100 disabled:opacity-40", focusRing, boxSize[size()], looks[props.variant ?? "plain"])}
-    >
-      <If when={props.badge} else={icon()}>
-        <View class="relative">
-          {icon()}
-          <Pop testID={props.testID ? `${props.testID}-badge` : undefined} class="absolute -right-0.5 -top-0.5 size-1.5 rounded-full bg-focus" />
-        </View>
-      </If>
+  const frame = () => classes("group shrink-0 items-center justify-center transition-colors duration-100 disabled:opacity-40",
+    focusRing, boxSize[size()], looks[props.variant ?? "plain"]);
+  const hitSlop = () => slot.hitSlop(isNarrow() ? (44 - size()) / 2 : 0);
+  const content = () => <If when={props.badge} else={icon()}>
+    <View class="relative">
+      {icon()}
+      <Pop testID={props.testID ? `${props.testID}-badge` : undefined} class="absolute -right-0.5 -top-0.5 size-1.5 rounded-full bg-focus" />
+    </View>
+  </If>;
+  return <If when={props.checked !== undefined} else={
+    <BaseButton testID={props.testID} ref={(button) => props.buttonRef?.(button)}
+      disabled={props.disabled} selected={props.selected} accessibilityLabel={props.label} tooltip={tooltip()}
+      hitSlop={hitSlop()} onPress={props.onPress} onPressDown={props.onPressDown} class={frame()}>
+      {content()}
     </BaseButton>
-  );
+  }>
+    <BaseCheckbox testID={props.testID} ref={(button) => props.buttonRef?.(button)}
+      checked={props.checked} disabled={props.disabled} accessibilityLabel={props.label} tooltip={tooltip()}
+      hitSlop={hitSlop()} onChange={props.onPress} class={`${frame()} checked:bg-surface-3`}
+      indicatorClass="hidden">
+      {content()}
+    </BaseCheckbox>
+  </If>;
 }
 
 export function FloatingIconButton(props: Omit<IconButtonProps, "variant" | "size">) {

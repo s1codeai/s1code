@@ -2,7 +2,7 @@ import { cleanup, createMotion, signal, View } from "nsh";
 import { arrival, departure } from "../../ui/motion";
 import { t } from "nsh/i18n";
 import { formatAge, tn } from "../../i18n/format";
-import { currentEnvId, currentThreadId } from "../../store/selection";
+import { currentEnvId, currentThreadId, forgePage } from "../../store/selection";
 import { environmentOf, isLive, isOnline, isScratchThread, LOCAL, threadKey } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { AgentLogo, type LogoTone } from "../../ui/AgentLogo";
@@ -24,6 +24,7 @@ import { isRenaming } from "../../shared/rename";
 import { setDrawerOpen } from "../../shared/dialogs";
 import { archiveAction, finishThreadRename, pinAction } from "./actions";
 import { checkoutMismatch, gitHintKind, gitHintLabel, pullRequestMark, pullRequestsLabel, threadPullRequests } from "./gitHint";
+import { LinkedBadge } from "./LinkedBadge";
 import { PullRequestMark } from "./PullRequestMark";
 import { StatusGlyph } from "./StatusGlyph";
 import { ThreadMenu } from "./ThreadMenu";
@@ -160,6 +161,7 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
   const foldable = () => !child() && (props.subthreads?.length ?? 0) > 0;
   const folded = () => foldable() && isFolded(props.thread);
   const selected = () => {
+    if (forgePage()) return false;
     const { envId, threadId } = props.thread;
     const side = activeSideChat();
     return (currentThreadId() === threadId && currentEnvId() === envId) || (side?.threadId === threadId && side.envId === envId);
@@ -170,7 +172,7 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
   const cardOpen = signal(false);
   const plan = () => props.thread.status === "completed" && props.thread.interactionMode === "plan" && rowState(props.thread) !== "attention";
   const remote = () => !props.showMachine && props.thread.envId !== LOCAL && !child();
-  const hasMarks = () => props.thread.pinned || remote() || pullRequestMark(props.thread) !== null || props.thread.runningSubagents > 0;
+  const hasMarks = () => props.thread.pinned || remote() || pullRequestMark(props.thread) !== null || props.thread.issues.length > 0 || props.thread.runningSubagents > 0;
   const shownPlan = () => plan() && state() === rowState(props.thread);
   const actions = () => {
     if (isNarrow()) return <NarrowActions thread={props.thread} foldable={foldable()} />;
@@ -230,13 +232,19 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
           </If>
           <If when={pullRequestMark(props.thread)}>
             {(mark) => (
-              <PullRequestMark
-                state={mark()}
+              <LinkedBadge thread={props.thread} links={threadPullRequests(props.thread)}
                 label={pullRequestsLabel(threadPullRequests(props.thread))}
-                identity={threadKey(props.thread)}
-                testID={`thread-pull-requests-${props.thread.threadId}`}
-              />
+                trigger={<PullRequestMark state={mark()} label={pullRequestsLabel(threadPullRequests(props.thread))}
+                  identity={threadKey(props.thread)} testID={`thread-pull-requests-${props.thread.threadId}`} />} />
             )}
+          </If>
+          <If when={props.thread.issues[0]}>
+            {(issue) => <LinkedBadge thread={props.thread} links={props.thread.issues}
+              label={t("issue.count", { count: props.thread.issues.length })}
+              trigger={<View class="flex-row items-center gap-0.5" testID={`thread-issues-${props.thread.threadId}`}>
+                <Icon name="info" size={14} tone="2" />
+                <Txt size="small" tone="2" tabular>{props.thread.issues.length === 1 ? issue().displayKey : `+${props.thread.issues.length}`}</Txt>
+              </View>} />}
           </If>
           <If when={props.thread.runningSubagents > 0}>
             <View

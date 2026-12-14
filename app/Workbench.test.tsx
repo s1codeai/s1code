@@ -1,6 +1,36 @@
 import { expect, open, test, type App } from "nsh/test";
 import { missingKeys, wide } from "./LiveTestKit";
 import { stackedBarGeometry, type BarSegment } from "./src/ui/ContextBar";
+import { diffLines, patchChunks } from "./src/features/forge/diffLines";
+import { reviewPrimary } from "./src/features/forge/PullRequestReview";
+import type { PullRequestPanelView, ReviewPermissionsView } from "./src/store/types";
+
+test("PR line comments preserve source coordinates across hunks, sides, and files", () => {
+  const patch = ["diff --git a/one b/one", "@@ -20,2 +18,3 @@", " context", "-before", "+after", "+extra",
+    "@@ -80 +82 @@", "-old", "+new", "diff --git a/two b/two", "@@ -3 +4 @@", "-before", "+after", ""].join("\n");
+  const lines = diffLines(patchChunks(patch));
+  expect(lines.range({ side: "new", start: 1, end: 2 })).toEqual({ file: 0, line: 20, startLine: 19 });
+  expect(lines.range({ side: "new", start: 2, end: 3 })).toBe(undefined);
+  expect(lines.index(1, "old", 3)).toBe(3);
+  expect(lines.range({ side: "old", start: 3, end: 3 })).toEqual({ file: 1, line: 3, startLine: undefined });
+});
+
+test("the PR primary control prioritizes closed state, conflicts, drafts, and auto-merge", () => {
+  const base: PullRequestPanelView = {
+    title: "Changes", state: "open", isDraft: false, headBranch: "topic", baseBranch: "main", canMarkReady: true,
+    checks: [], mergeMethods: ["squash"], commits: [], reviews: [], reasons: [],
+  };
+  const permissions: ReviewPermissionsView = {
+    canEdit: true, canEditMaintainers: false, canRequestReviewers: false, canLabel: false, canResolve: false,
+    canApprove: false, canDeleteBranch: false, canEnableAutoMerge: true, autoMergeEnabled: false, labels: [], labelColors: [], reviewers: [],
+  };
+  expect(reviewPrimary({ ...base, state: "merged", isDraft: true }, true)).toBe("merged");
+  expect(reviewPrimary({ ...base, mergeability: "conflicting", isDraft: true }, true)).toBe("resolve");
+  expect(reviewPrimary({ ...base, isDraft: true, permissions }, true)).toBe("ready");
+  expect(reviewPrimary({ ...base, permissions: { ...permissions, autoMergeEnabled: true } }, true)).toBe("auto");
+  expect(reviewPrimary({ ...base, checksState: "pending", permissions }, true)).toBe("enableAutoMerge");
+  expect(reviewPrimary({ ...base, checksState: "passing", permissions }, true)).toBe("merge");
+});
 
 const geometryTolerance = 1e-8;
 
@@ -45,7 +75,7 @@ for (const [kind, command, field] of [
   ["issues", "Issues", "forge-assignee"],
   ["pullRequests", "Pull requests", "forge-author"],
 ] as const) {
-  test(`the ${kind} filters align their inputs and stack them in a narrow sheet`, async () => {
+  test(`the ${kind} filters reveal a searchable submenu on wide and narrow screens`, async () => {
     const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "web", storage: { locale: "en" } });
     await app.waitFor("id:nav-search", { timeout: 10000 });
     await app.press("id:nav-search");
@@ -56,15 +86,31 @@ for (const [kind, command, field] of [
     await app.waitFor(`id:forge-page-${kind}`);
     await app.press("id:forge-filters");
     await app.waitFor(`id:${field}`);
-    expect(app.layout(`id:${field}`)?.x).toBe(app.layout("id:forge-label")?.x);
-    await app.press("id:forge-filters");
-    await app.waitFor(`id:${field}`, { state: "gone" });
+    await app.press(`id:${field}`);
+    await app.waitFor("id:forge-filter-query");
+    await app.press("id:forge-filter-any");
+    await app.waitFor("id:forge-state", { state: "gone" });
     await app.setViewport(270, 820);
     await app.press("id:forge-filters");
     await app.waitFor("id:forge-state");
-    await app.scroll("id:forge-state", 350);
+    if (app.layout(`id:${field}`)?.clipped) await app.scroll("id:forge-state", 350);
     await app.waitFor(`id:${field}`);
-    expect(app.layout(`id:${field}`)!.y).toBeGreaterThan(app.layout(`text:${kind === "issues" ? "Assignees" : "Author"}`)!.y + 12);
+    await app.press(`id:${field}`);
+    await app.waitFor("id:forge-filter-query");
+  });
+}
+
+for (const [locale, colorScheme] of [["en", "light"], ["zh-CN", "dark"]] as const) {
+  test(`the Review header fits both tabs on a narrow ${locale} screen in ${colorScheme} mode`, async () => {
+    const app = await open("./App.tsx", { ...wide, reducedMotion: true, platform: "web", colorScheme, storage: { locale } });
+    await app.waitFor("id:nav-review", { timeout: 10000 });
+    await app.press("id:nav-review");
+    await app.waitFor("id:forge-page-pullRequests");
+    await app.setViewport(270, 820);
+    await app.waitFor("id:review-issues");
+    expect(app.layout("id:review-issues")?.clipped).toBe(false);
+    await app.press("id:review-issues");
+    await app.waitFor("id:forge-page-issues");
   });
 }
 

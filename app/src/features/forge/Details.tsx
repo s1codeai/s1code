@@ -1,183 +1,144 @@
-import { computed, openUrl, resource, Scroll, signal, View } from "nsh";
+import { computed, View } from "nsh";
 import { t } from "nsh/i18n";
-import { linkedForgeThreads, loadForgeIssue, loadForgeIssueComments, loadForgePullRequest } from "../../store/forge";
-import { openIssue, openPullRequest } from "../../shared/panes";
-import { openThread, startNewThreadFromIssue } from "../../store/selection";
-import { allThreads, environments, isOnline, threadOf, workspacesIn } from "../../store/session";
-import type { ForgeEntryView, ForgeListKind, ForgeThreadView, PullRequestChecksState, PullRequestPanelTab } from "../../store/types";
+import { loadForgeIssue, loadForgeIssueComments, loadForgePullRequest } from "../../store/forge";
+import { currentThread, openThread, startNewThreadFromIssue } from "../../store/selection";
+import { allThreads, canManageLinks, threadOf, workspacesIn } from "../../store/session";
+import { linkPullRequest } from "../../store/threads";
+import type { ForgeTargetView, PullRequestCheckoutMode } from "../../store/types";
+import { task } from "../../lib/reactive";
+import { addToComposer, openReviewDraft } from "./handoff";
+import { reportAsync } from "../../shared/feedback";
 import { Button } from "../../ui/Button";
-import { IconButton } from "../../ui/IconButton";
-import { Txt } from "../../ui/Txt";
+import { Menu, MenuItem, MenuTrigger, SubMenu } from "../../ui/Menu";
 import { canOpenPullRequestThread, openPullRequestThread } from "../newthread/PullRequestThreadDialog";
-import { issueError } from "../thread/Issues";
-import { IssueBody, IssueRefreshFailure, issueStateName, useIssueRead } from "../workbench/IssuePanel";
-import { checksStateLabel, PullRequestPanelContent, pullRequestPanelTabLabel, pullRequestPanelTabs } from "../workbench/PullRequestPanel";
-import { machineLabel } from "./preferences";
-import { ForgePopup } from "./Controls";
+import { IssueDetail } from "./IssueDetail";
+import { IssueLinkButton, IssueLinkMenu, LinkedThreadsButton, useLinkedForgeThreads } from "./LinkedThreads";
+import { useThreadPullRequestActions } from "./PullRequestActions";
+import { PullRequestDetail } from "./PullRequestDetail";
+import { reviewEntryKey, type ReviewEntry } from "./targets";
+import { forgeWritable } from "./writes";
 
-const checkIcons = { passing: "check-circle", failing: "alert-circle", pending: "pending" } as const;
-
-export function ForgeChecks(props: { row: ForgeEntryView; status: PullRequestChecksState }) {
-  const open = signal(false);
-  return (
-    <ForgePopup label={t("forge.checkSummary", { state: checksStateLabel[props.status]() })}
-      icon={checkIcons[props.status]} iconOnly testID="forge-row-checks" open={open()} onOpenChange={open.set}>
-      <If when={open()}>
-        <Checks row={props.row} status={props.status} />
-      </If>
-    </ForgePopup>
-  );
+function sameRepository(thread: NonNullable<ReturnType<typeof currentThread>>, target: ForgeTargetView) {
+  return thread.envId === target.envId && thread.projectId === target.projectId;
 }
 
-function pullReadMessage(envId: string, loading: boolean) {
-  if (!isOnline(envId)) return t("pr.offline");
-  return loading ? t("pr.loading") : t("pr.loadFailed");
-}
-
-function Checks(props: { row: ForgeEntryView; status: PullRequestChecksState }) {
-  const online = () => isOnline(props.row.target.envId);
-  const data = resource(() => online() ? props.row.target : null,
-    (target) => loadForgePullRequest(target, "checks"));
-  return (
-    <View class="max-h-[190px] min-h-0 min-w-[250px] flex-col py-2" testID="forge-checks-popover">
-      <View class="shrink-0 px-4 pt-1"><Txt weight="medium">{t("forge.checkSummary", { state: checksStateLabel[props.status]() })}</Txt></View>
-      <If when={data()?.panel} else={
-        <View class="min-h-0 items-start gap-2 px-4 py-3">
-          <Txt tone="3" size="small">{pullReadMessage(props.row.target.envId, data.loading())}</Txt>
-          <If when={!data.loading() && online()}><Button label={t("forge.retry")} onPress={() => data.refetch()} /></If>
-        </View>
-      }>
-        {(panel) => <PullRequestPanelContent tab="checks" panel={panel()} fitContent />}
-      </If>
-    </View>
-  );
-}
-
-function DetailActions(props: { row: ForgeEntryView; kind: ForgeListKind }) {
-  const project = () => workspacesIn(props.row.target.envId).find((project) => project.projectId === props.row.target.projectId);
-  const linked = computed(() => {
-    allThreads();
-    environments();
-    return linkedForgeThreads(props.kind, props.row.target);
+export function ForgeDetail(props: {
+  entry: ReviewEntry;
+  onMaximize: () => void;
+  revision: number;
+  onPullRequestLink: (url: string, title: string, context: ForgeTargetView) => void;
+  onChanged: () => void;
+}) {
+  const project = () => workspacesIn(props.entry.target.envId).find((project) => project.projectId === props.entry.target.projectId);
+  const linked = useLinkedForgeThreads(() => props.entry.kind, () => props.entry.target);
+  const counterpart = computed(() => {
+    const threads = linked().map((link) => ({ link, thread: threadOf(link.id, link.envId) }));
+    const current = currentThread();
+    return threads.find(({ thread }) => thread && !thread.archived && current && thread.threadId === current.threadId && thread.envId === current.envId)
+      ?? threads.find(({ thread }) => thread && !thread.archived && sameRepository(thread, props.entry.target));
   });
-  function openLinked(link: ForgeThreadView) {
-    const thread = threadOf(link.id, link.envId);
-    if (!thread || thread.archived) return;
-    if (props.kind === "pullRequests") {
-      const pr = thread.pullRequests.find((item) => item.url === link.url);
-      if (!pr) return;
-      openThread(link.id, link.envId);
-      openPullRequest(thread, pr);
-    } else {
-      const issue = thread.issues.find((item) => item.url === link.url);
-      if (!issue) return;
-      openThread(link.id, link.envId);
-      openIssue(thread, issue);
-    }
-  }
-  function start() {
+  const editablePR = () => {
+    const match = counterpart();
+    const thread = match?.thread;
+    const pr = thread?.pullRequests.find((item) => item.url === match?.link.url);
+    return thread && pr ? { thread, pr } : undefined;
+  };
+  const linkTarget = () => {
+    const thread = currentThread();
+    return thread && sameRepository(thread, props.entry.target) && canManageLinks(thread) && !editablePR() ? thread : undefined;
+  };
+  const linkable = () => allThreads().filter((thread) => sameRepository(thread, props.entry.target) && canManageLinks(thread)
+    && !thread.pullRequests.some((pr) => pr.url.toLowerCase() === props.entry.url.toLowerCase()));
+  const itemThread = () => counterpart()?.thread ?? linkTarget();
+  const link = task(async (thread: NonNullable<ReturnType<typeof currentThread>>) => {
+    if (canManageLinks(thread)) await reportAsync(linkPullRequest(thread, props.entry.url));
+  });
+  const openCheckout = (mode: PullRequestCheckoutMode) => {
     const workspace = project();
-    if (!workspace) return;
-    if (props.kind === "pullRequests") openPullRequestThread(workspace, props.row.url);
-    else startNewThreadFromIssue(workspace, props.row.url);
-  }
-  return (
-    <View class="flex-row flex-wrap gap-1">
-      <Each of={linked()} key={(thread) => `${thread.envId}/${thread.id}`}>
-        {(thread) => <Button label={t("forge.openThread", { title: [thread().title, machineLabel(thread().envId)].filter(Boolean).join(" · ") })} icon="chat" wrap
-          testID="forge-open-thread" variant="outline" onPress={() => openLinked(thread())} />}
-      </Each>
-      <Button label={t("forge.startThread")} icon="new-chat" variant="outline" testID="forge-start-thread"
-        disabled={!canOpenPullRequestThread(project())} onPress={start} />
-      <Button label={t("pr.openOnGitHub")} icon="external" onPress={() => void openUrl(props.row.url)} />
-    </View>
-  );
-}
-
-function PullDetail(props: { row: ForgeEntryView }) {
-  const tab = signal<PullRequestPanelTab>("description");
-  const pages = signal<(string | undefined)[]>([undefined]);
-  const online = () => isOnline(props.row.target.envId);
-  const key = computed(() => online() ? { target: props.row.target, tab: tab(), cursor: pages().at(-1) } : null);
-  const data = resource(key, ({ target, tab, cursor }) => loadForgePullRequest(target, tab, cursor));
-  const next = () => data()?.panel?.nextCursor;
-  const choose = (value: PullRequestPanelTab) => {
-    if (value === tab()) return;
-    pages.set([undefined]);
-    tab.set(value);
+    if (workspace) openPullRequestThread(workspace, props.entry.url, mode);
   };
-  return (
-    <>
-      <Scroll horizontal scrollbar={false} class="shrink-0 border-b border-line-1" contentClass="flex-row gap-0.5 px-2 py-1">
-        <Each of={pullRequestPanelTabs}>
-          {(choice) => <Button label={pullRequestPanelTabLabel[choice()]()} selected={tab() === choice()}
-            onPress={() => choose(choice())} />}
-        </Each>
-      </Scroll>
-      <If when={data.loading() ? null : data()?.panel} else={
-        <View class="min-h-0 items-start gap-2 px-4 py-3">
-          <Txt tone="3" size="small">{pullReadMessage(props.row.target.envId, data.loading())}</Txt>
-          <If when={!data.loading() && online()}><Button label={t("forge.retry")} onPress={() => data.refetch()} /></If>
-        </View>
-      }>
-        {(panel) => <PullRequestPanelContent tab={tab()} panel={panel()} />}
-      </If>
-      <If when={pages().length > 1 || next()}>
-        <View class="flex-row justify-end gap-1 border-t border-line-1 px-2 py-1">
-          <Button label={t("pr.previousPage")} disabled={data.loading() || pages().length < 2}
-            onPress={() => pages.update((values) => values.slice(0, -1))} />
-          <Button label={t("pr.nextPage")} disabled={data.loading() || !next()}
-            onPress={() => { const cursor = next(); if (cursor) pages.update((values) => [...values, cursor]); }} />
-        </View>
-      </If>
-    </>
-  );
-}
 
-function IssueDetail(props: { row: ForgeEntryView }) {
-  const online = () => isOnline(props.row.target.envId);
-  const key = computed(() => online() ? JSON.stringify(props.row.target) : null);
-  const data = useIssueRead(key, () => loadForgeIssue(props.row.target));
-  const unavailable = () => {
-    if (!online()) return t("issue.offline");
-    const error = data.failure();
-    return error ? issueError(error) : t("issue.loading");
+  const threadCount = () => <LinkedThreadsButton count={linked().length} url={props.entry.url} />;
+  const localCheckout = () => {
+    const thread = currentThread();
+    const status = thread && sameRepository(thread, props.entry.target) && !thread.worktreePath ? thread.gitStatus : undefined;
+    return status ? t("forge.checkoutLocalStatus", {
+      branch: status.branch ?? t("envbar.detached"),
+      status: status.dirtyFiles ? t("forge.checkoutDirty") : t("forge.checkoutClean"),
+    }) : t("forge.checkoutLocalDetail");
   };
-  return (
-    <If when={data.detail()} else={
-      <View class="min-h-0 items-start gap-2 px-4 py-3">
-        <Txt tone="3" size="small">{unavailable()}</Txt>
-        <If when={!data.loading() && online()}><Button label={t("forge.retry")} onPress={() => data.refetch()} /></If>
-      </View>
-    }>
-      {(detail) => (
-        <>
-          <View class="min-w-0 flex-row items-center gap-2 px-4 pt-2">
-            <Txt grow shrink lines={1} size="small" tone="3">{issueStateName(detail().state)}</Txt>
-            <IconButton icon="refresh" label={t("issue.refresh")} testID="forge-issue-refresh"
-              disabled={!online() || data.loading()} onPress={() => data.refetch()} />
-          </View>
-          <If when={data.failure()}>{(reason) => <IssueRefreshFailure reason={reason()} />}</If>
-          <IssueBody detail={detail()} refreshing={data.loading()} loadOlder={(cursor) => loadForgeIssueComments(props.row.target, cursor)} />
-        </>
-      )}
+  const checkout = () => (
+    <If when={canOpenPullRequestThread(project())}>
+      <Menu label={t("forge.checkout")} align="end" width="action"
+        trigger={<MenuTrigger variant="control" icon="branch" label={t("forge.checkout")} testID="forge-start-thread" />}>
+        <MenuItem compact label={t("forge.checkoutWorktree")} description={t("forge.checkoutWorktreeDetail")} icon="branch" testID="forge-checkout-worktree" onSelect={() => openCheckout("worktree")} />
+        <MenuItem compact label={t("forge.checkoutLocal")} description={localCheckout()} icon="folder" testID="forge-checkout-local" onSelect={() => openCheckout("local")} />
+      </Menu>
     </If>
   );
-}
 
-export function ForgeDetail(props: { row: ForgeEntryView; kind: ForgeListKind; onClose: () => void }) {
+  const handoff = (message: string) => {
+    const thread = currentThread();
+    const { url, target } = props.entry;
+    if (thread && !thread.archived && sameRepository(thread, target)) {
+      openThread(thread.threadId, thread.envId);
+      addToComposer(thread, url, target.number, message);
+    } else openReviewDraft(target, url, message);
+  };
+  const pullRequest = (target?: ReturnType<typeof editablePR>) => (
+    <PullRequestDetail onOpenLayer={props.onPullRequestLink} watchedHead={editablePR()?.pr.watchedHeadSha} target={props.entry.target} onMaximize={props.onMaximize} allowWrite handoff={handoff} onChanged={props.onChanged}
+      stackMerge={Boolean(target?.pr.stackKind || props.entry.row?.stackNumber)}
+      url={props.entry.url} title={props.entry.title} author={props.entry.row?.author ?? undefined}
+      updatedAt={props.entry.row?.updatedAt ?? undefined} additions={props.entry.row?.additions ?? undefined}
+      deletions={props.entry.row?.deletions ?? undefined} labels={props.entry.row?.labels} scopeKey={reviewEntryKey(props.entry)}
+      readKey={() => JSON.stringify([props.entry.target, props.revision, props.entry.row?.headSha, props.entry.row?.pullRequestState, editablePR()?.pr.syncedAt, editablePR()?.pr.state, editablePR()?.pr.isDraft, editablePR()?.pr.watchedHeadSha])}
+      read={(section, cursor) => loadForgePullRequest(props.entry.target, section, cursor)}
+      useActions={target && ((state) => useThreadPullRequestActions({
+        get thread() { return editablePR()?.thread ?? target.thread; },
+        get pr() { return editablePR()?.pr ?? target.pr; },
+        context: "page",
+        onChanged: props.onChanged,
+      }, state))}
+      slots={{
+        actions: threadCount, afterPrimary: checkout,
+        linkMenu: () => <If when={!editablePR() && linkable().length}>
+          <SubMenu label={t("review.linkToThread")} icon="pull-request" testID="pr-link-thread">
+            <Each of={linkable()} key={(thread) => thread.threadId}>
+              {(thread) => <MenuItem label={thread().title} disabled={link.busy()} onSelect={() => void link(thread())} />}
+            </Each>
+          </SubMenu>
+        </If>,
+      }} />
+  );
+
   return (
     <View class="min-h-0 min-w-0 flex-1" testID="forge-detail">
-      <View class="gap-2 border-b border-line-1 px-4 pb-3 pt-3">
-        <View class="min-w-0 flex-row items-center gap-2">
-          <Txt grow shrink lines={1} tone="3" size="small">{props.row.target.repository} {t("pr.number", { number: props.row.target.number })}</Txt>
-          <IconButton icon="close" label={t("common.close")} testID="forge-detail-close" onPress={props.onClose} />
-        </View>
-        <Txt weight="medium" lines={3}>{props.row.title}</Txt>
-        <DetailActions row={props.row} kind={props.kind} />
-      </View>
-      <If when={props.kind === "pullRequests"} else={<IssueDetail row={props.row} />}>
-        <PullDetail row={props.row} />
+      <If when={props.entry.kind === "pullRequests"} else={
+        <IssueDetail target={props.entry.target} envId={props.entry.target.envId} reference={t("forge.crumb", { repository: props.entry.target.repository, key: t("pr.number", { number: props.entry.target.number }) })}
+          title={props.entry.title} url={props.entry.url} updatedAt={props.entry.row?.updatedAt ?? undefined}
+          readKey={() => reviewEntryKey(props.entry)} read={() => loadForgeIssue(props.entry.target)}
+          loadOlder={(cursor) => loadForgeIssueComments(props.entry.target, cursor)} writable={forgeWritable(props.entry.target.envId)}
+          onStateChanged={props.onChanged}
+          onPullRequest={(pr) => props.onPullRequestLink(pr.url, pr.title, props.entry.target)}
+          slots={{ actions: () =>
+            <>
+              {threadCount()}
+              <If when={itemThread()} else={<IssueLinkMenu url={props.entry.url}
+                candidates={allThreads().filter((thread) => sameRepository(thread, props.entry.target) && canManageLinks(thread))} />}>
+                {(thread) => <IssueLinkButton thread={thread()} url={props.entry.url} />}
+              </If>
+              <If when={canOpenPullRequestThread(project())}>
+                <Button label={t("forge.startThread")} icon="new-chat" size="small" testID="forge-start-thread" onPress={() => {
+                  const target = project();
+                  if (target) startNewThreadFromIssue(target, props.entry.url);
+                }} />
+              </If>
+            </>,
+          }} />
+      }>
+        <If when={editablePR()} else={pullRequest()}>
+          {(target) => pullRequest(target())}
+        </If>
       </If>
     </View>
   );

@@ -96,12 +96,18 @@ for (const locale of ["en", "zh-CN"]) {
       await app.waitFor("id:forge-partial-error", { state: "gone" });
       await app.waitFor("id:forge-open-thread");
       await app.press("id:forge-open-thread");
+      await app.waitFor("id:search-dialog >> text:fix parser");
+      await app.press("id:search-dialog >> text:fix parser");
       await app.waitFor("id:issue-description");
       await openList();
+      await app.waitUntil(() => app.layout(target)?.clipped === false);
+      await app.press(target);
       await app.waitFor("id:forge-detail >> id:issue-description");
       await app.screenshot("app/shots/issue-links-return.png");
       await app.waitUntil(() => app.layout(target)?.clipped === false);
       await app.press("id:forge-open-thread");
+      await app.waitFor("id:search-dialog >> text:fix parser");
+      await app.press("id:search-dialog >> text:fix parser");
       await app.waitFor("id:issue-state-menu");
     }
     const completed = locale === "en" ? "Completed" : "已完成";
@@ -112,7 +118,8 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor(alternateState, { state: "gone" });
     await app.waitUntil(() => app.texts().includes(completed));
     await app.press("id:tab-linked");
-    await app.waitFor(`id:linked-items >> text:s1-test/demo #2 · ${completed}`);
+    const source = locale === "en" ? ", Linked by you" : "，由你关联";
+    await app.waitFor(`id:linked-items >> text:s1-test/demo #2 · ${completed}${source}`);
     await app.press(`id:linked-items >> text:${title}`);
     await app.waitFor("id:issue-state-menu");
     await app.press("id:issue-state-menu");

@@ -297,6 +297,7 @@ impl ReadIssueResult {
                          author,
                          body,
                          created_at,
+                         ..
                      }| IssueToolComment {
                         id,
                         author,

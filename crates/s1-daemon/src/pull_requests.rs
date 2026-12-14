@@ -99,6 +99,20 @@ impl Engine {
             .map_err(pull_request_error)
     }
 
+    pub(crate) async fn reserve_pull_request(
+        &self,
+        host: &str,
+        repository: &str,
+        number: std::num::NonZeroU32,
+    ) -> tokio::sync::OwnedMutexGuard<()> {
+        self.reserve_request(&format!(
+            "pull_request/{}/{}/{number}",
+            host.to_ascii_lowercase(),
+            repository.to_ascii_lowercase()
+        ))
+        .await
+    }
+
     pub(crate) async fn act_on_pull_request(
         &self,
         request: PullRequestPanelActionRequest,
@@ -107,13 +121,9 @@ impl Engine {
             .expected_version
             .filter(|value| !value.is_empty())
             .ok_or_else(|| RpcError::new(ErrorCode::InvalidParams))?;
+        let key = &request.target.key;
         let _write = self
-            .reserve_request(&format!(
-                "pull_request/{}/{}/{}",
-                request.target.key.host.to_ascii_lowercase(),
-                request.target.key.repository.to_ascii_lowercase(),
-                request.target.key.number
-            ))
+            .reserve_pull_request(&key.host, &key.repository, key.number)
             .await;
         let repo = self.panel_repository(&request.target, true).await?;
         let number = request.target.key.number;
@@ -481,17 +491,7 @@ impl Engine {
 }
 
 fn pull_request_error(error: Error) -> RpcError {
-    let code = match error {
-        Error::Invalid | Error::IssueStatusesUnavailable => ErrorCode::InvalidParams,
-        Error::NotFound => ErrorCode::NotFound,
-        Error::CliMissing
-        | Error::CliUnauthenticated
-        | Error::Authentication
-        | Error::Forbidden
-        | Error::RateLimited { .. }
-        | Error::Unreachable => ErrorCode::Internal,
-    };
-    RpcError::new(code).with("reason", error.reason().as_str())
+    error.rpc("pull_request")
 }
 
 fn dismiss(summary: &mut s1_protocol::model::ThreadSummary, mut link: ThreadPullRequestLink) {

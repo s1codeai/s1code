@@ -73,7 +73,7 @@ export function terminalRecord(terminalId: string, terminalNumber: number, text:
 type DiffRow = { text: string; old: number | null; new: number | null };
 type DiffRange = { side: "old" | "new"; start: number; end: number };
 
-function diffRows(patch: string): DiffRow[] {
+export function diffRows(patch: string): DiffRow[] {
   const rows: DiffRow[] = [];
   let old = 0;
   let next = 0;

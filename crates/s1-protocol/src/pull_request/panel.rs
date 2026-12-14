@@ -22,6 +22,18 @@ pub struct PullRequestPanelTarget {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum PanelStackTarget {
+    Thread(PullRequestPanelTarget),
+    Project {
+        #[serde(flatten)]
+        target: crate::forge_list::ForgeListTarget,
+        base_branch: String,
+        head_branch: String,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PullRequestPanelRequest {
     #[serde(flatten)]
     pub target: PullRequestPanelTarget,
@@ -49,6 +61,8 @@ pub struct PullRequestPanelReview {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PullRequestPanel {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<crate::review::ReviewPermissions>,
     pub snapshot: ThreadPullRequestSnapshot,
     pub body: Option<String>,
     pub head_sha: Option<String>,

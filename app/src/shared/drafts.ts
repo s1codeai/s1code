@@ -28,9 +28,9 @@ export function draftsChanged() {
   savingDrafts = savingDrafts.then(() => writeStored(draftsKey, snapshot)).catch(() => {});
 }
 
-export function draftOf(target: DraftTarget): string {
+export function draftOf(target: DraftTarget | string): string {
   draftRevision();
-  const key = keyOf(target);
+  const key = typeof target === "string" ? target : keyOf(target);
   return key ? composerDrafts.text(key) : "";
 }
 
@@ -43,8 +43,8 @@ export function draftContext(target: ThreadRef, text: string) {
   return composerDrafts.context(composerDrafts.key(target.envId, target.threadId), text);
 }
 
-export function setDraft(target: DraftTarget, text: string) {
-  const key = keyOf(target);
+export function setDraft(target: DraftTarget | string, text: string) {
+  const key = typeof target === "string" ? target : keyOf(target);
   if (!key) return;
   composerDrafts.setText(key, text);
   draftsChanged();

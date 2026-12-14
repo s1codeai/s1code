@@ -1,0 +1,454 @@
+import { expect, test, type Page } from "@playwright/test";
+import { call } from "./daemon";
+
+const url = "https://github.com/example/repo/pull/9";
+const title = "Validate the marker";
+const sha = "a".repeat(40);
+const job = "https://github.com/example/repo/actions/runs/21/job/42";
+
+async function fixture(page: Page, baseURL: string, mode: "ready" | "draft" | "conflict" | "stack" | "missing" | "watch" | "hold" | "skip" | "slow" | "offHead" | "reuse" = "ready") {
+  const env = await call<{ projects: { project_id: string; name: string }[] }>(baseURL, "env.subscribe");
+  const project = env.result?.projects.find(({ name }) => name === "repo")!;
+  const repository = { project_id: project.project_id, project_name: project.name, host: "github.com", name: "example/repo" };
+  const timestamp = new Date().toISOString();
+  const identity = { host: repository.host, repository: repository.name, number: 9, url };
+  const snapshot = { title, state: "open", is_draft: mode === "draft" || mode === "slow", base_branch: "main", head_branch: "lab/failing",
+    mergeability: mode === "conflict" ? "conflicting" : "mergeable", updated_at: timestamp, synced_at: timestamp,
+    checks_state: "failing", comment_count: 4, author: { login: "viewer" } };
+  const checks = [{ name: "test", status: "success" }, { name: "marker", status: "failure", url: job },
+    { name: "lint", status: "failure" }];
+  const state = { logs: [] as { name?: string; url?: string }[], reacted: false, sent: 0, prepared: 0, failed: false, resolved: false, reply: "", stackFailure: mode === "stack", readCount: 0 };
+  if (mode === "skip") {
+    snapshot.checks_state = "passing";
+    checks[1]!.status = "success";
+    checks[2]!.status = "skipped";
+  }
+  let push = () => {};
+  let head = sha;
+  const checkoutStarted = Promise.withResolvers<void>();
+  const checkoutGate = Promise.withResolvers<void>();
+  const actions: string[] = [];
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    if (mode === "reuse") {
+      server.onMessage((data) => {
+        const frame = JSON.parse(String(data));
+        const threads = frame.result?.threads ?? (frame.event?.type === "thread_upserted" ? [frame.event.thread] : []);
+        for (const thread of threads) {
+          if (thread.project_id !== project.project_id || !thread.title.startsWith("Fix the workspace sidebar")) continue;
+          thread.worktree_path = "/tmp/review-9";
+          thread.branch = snapshot.head_branch;
+          if (thread.git_status) thread.git_status.branch = thread.branch;
+        }
+        route.send(JSON.stringify(frame));
+      });
+    }
+    if (mode === "watch") {
+      let seq = 0;
+      server.onMessage((data) => {
+        const frame = JSON.parse(String(data));
+        if (frame.result?.env_seq != null) seq = frame.result.env_seq;
+        if (frame.stream === "env") seq = frame.seq;
+        const threads = frame.result?.threads ?? (frame.event?.type === "thread_upserted" ? [frame.event.thread] : []);
+        for (const thread of threads) {
+          if (thread.project_id !== project.project_id || !thread.title.startsWith("Fix the workspace sidebar")) continue;
+          const watch = { started_at: timestamp, head_sha: head, failed_checks: [], passed: false, remarks_through: timestamp,
+            remark_ids: [], conflicting: false, wakes: 0 };
+          thread.pull_requests = [{ ...identity, source: "manual", linked_at: timestamp, snapshot, watch }];
+          push = () => {
+            head = "b".repeat(40);
+            watch.head_sha = head;
+            route.send(JSON.stringify({ stream: "env", seq: ++seq, event: { type: "thread_upserted", thread } }));
+          };
+        }
+        route.send(JSON.stringify(frame));
+      });
+    }
+    route.onMessage(async (data) => {
+      const { id, op, params } = JSON.parse(String(data));
+      const send = (result: unknown) => route.send(JSON.stringify({ id, ok: true, result }));
+      const fail = (reason: string) => route.send(JSON.stringify({ id, ok: false, error: {
+        code: reason === "not-found" ? "not_found" : "internal", params: { reason, retry_at: reason === "rate-limited" ? Date.now() + 60000 : undefined },
+      } }));
+      if (op === "sourceControl.list" && params.filters.kind === "pull_requests") {
+        const value = { identity, snapshot, head_sha: sha, stack_number: mode === "stack" ? 1 : undefined, requested_viewer: false, created_at: timestamp, labels: [] };
+        send({ project_count: 1, repositories: [repository], entries: state.failed ? [] : [{ repository, item: { kind: "pull_request", value } }],
+          failures: state.failed ? [{ repository, reason: "rate-limited", retry_at: Date.now() + 60000 }] : [], next_cursors: {} });
+      } else if (op === "sourceControl.pullRequest.get" || op === "pull_request.panel") {
+        if (mode === "missing") return fail("not-found");
+        if (mode === "slow" && actions.length && params.tab === "description") {
+          checkoutStarted.resolve();
+          await checkoutGate.promise;
+        }
+        if (state.failed) return fail("rate-limited");
+        if (params.tab === "changes") state.readCount++;
+        send({ snapshot, checks, checks_complete: true, merge_methods: ["merge"], can_mark_ready: snapshot.is_draft, commits: [], reviews: [],
+          head_sha: head, permissions: { viewer: "viewer", can_approve: false, can_edit: true, can_edit_maintainers: false,
+            can_request_reviewers: false, can_label: false, can_resolve: true, can_delete_branch: false, can_enable_auto_merge: false,
+            auto_merge_enabled: false, labels: [], reviewers: [] }, body: "Check the marker.",
+          patch: "diff --git a/a.txt b/a.txt\n--- /dev/null\n+++ b/a.txt\n@@ -0,0 +1,1 @@\n+" + (head === sha ? "hello" : "changed") + "\n" });
+      } else if (op === "sourceControl.pullRequest.reviewGuide") {
+        send({ current_head_sha: sha, can_generate: true, guide: {
+          head_sha: sha, agent_id: "fake", model_id: "fake-text", generated_at: 100,
+          stops: [{ title: "Look at the marker", summary: "", questions: [], files: [], notes: [], excerpts: [] }],
+        } });
+      } else if (op === "sourceControl.pullRequest.activity") {
+        const comment = { id: "first", kind: "review-comment", author: "reviewer", created_at: timestamp, body: "Check the boundary.", reactions: [] };
+        const reactions = state.reacted ? [{ content: "thumbs-up", count: 1, viewer_has_reacted: true, actors: ["viewer"] }] : [];
+        send({ comments: [], commits: [], reactions: [], threads: [{ id: "one", path: "a.txt", line: 1, side: "right",
+          resolved: state.resolved, outdated: false, truncated: false, comments: [{ ...comment, reactions },
+            ...(state.reply ? [{ ...comment, id: "second", body: state.reply }] : [])] }] });
+      } else if (op === "sourceControl.pullRequest.filesViewed") send({ files: [], truncated: false });
+      else if (op === "sourceControl.pullRequest.replyToThread") {
+        state.reply = params.body;
+        send({});
+      } else if (op === "sourceControl.pullRequest.setReaction") {
+        expect(params.subject_id).toBe("first");
+        state.reacted = params.reacted;
+        send({});
+      } else if (op === "sourceControl.pullRequest.setThreadResolution") {
+        state.resolved = params.resolved;
+        send({});
+      } else if (op === "sourceControl.pullRequest.runAction") {
+        actions.push(params.action);
+        if (params.action === "ready" || params.action === "draft") snapshot.is_draft = params.action === "draft";
+        if (params.action === "merge") snapshot.state = "merged";
+        if (params.action === "close" || params.action === "reopen") snapshot.state = params.action === "close" ? "closed" : "open";
+        send({});
+      } else if (op === "pull_request.panel_stack") {
+        if (state.stackFailure) return fail("unreachable");
+        send(mode === "stack" ? { kind: "native", fresh: true, number: 1, base: "main", layers: [
+          { number: 7, depth: 0, head_branch: "parent", state: "open", head_sha: "b".repeat(40) },
+          { number: 9, depth: 1, head_branch: "lab/failing", state: "open", head_sha: sha },
+        ] } : null);
+      } else if (op === "sourceControl.pullRequest.checkLogs") {
+        state.logs.push(params);
+        send({ checks: [{ name: "marker", url: job, log: "no marker found", truncated: false }] });
+      } else if (op === "git.resolvePullRequest" || op === "git.preparePullRequestThread") {
+        const pull_request = { ...snapshot, number: 9, url };
+        if (op === "git.resolvePullRequest") send({ pull_request, head_sha: sha, checkout: mode === "reuse" ? {
+          project_id: project.project_id, branch: snapshot.head_branch, worktree_path: "/tmp/review-9", head_sha: sha,
+        } : undefined });
+        else {
+          expect(params.mode).toBe("worktree");
+          state.prepared++;
+          checkoutStarted.resolve();
+          const prepared = () => send({ pull_request, branch: snapshot.head_branch, worktree_path: "/tmp/review-9", is_on_pull_request_head: mode !== "offHead", head_sha: sha });
+          if (mode === "hold") void checkoutGate.promise.then(prepared);
+          else prepared();
+        }
+      } else {
+        if (op === "message.send" || op === "thread.create") state.sent++;
+        server.send(data);
+      }
+    });
+  });
+  const id = (name: string) => page.getByTestId(name);
+  const open = async () => {
+    await id("nav-review").click();
+    await page.getByRole("button", { name: title, exact: true }).click();
+    if (mode !== "missing") await expect(id("pr-status-summary")).toBeVisible();
+  };
+  await page.goto("/");
+  await expect(id("thread-title")).toBeVisible();
+  return { state, id, open, actions, started: checkoutStarted.promise, push: () => push(), release: () => checkoutGate.resolve() };
+}
+
+test("ready and draft update the same primary button, menu and list", async ({ page, baseURL }) => {
+  const { open, id, actions } = await fixture(page, baseURL!, "draft");
+  await open();
+  await id("pr-mark-ready").click();
+  await expect(id("pr-merge")).toBeVisible();
+  await expect(id("pr-mark-ready")).toHaveCount(0);
+  await id("pr-panel-options").click();
+  await id("pr-action-draft").click();
+  await expect(id("pr-mark-ready")).toBeEnabled();
+  await expect(id("pr-merge")).toHaveCount(0);
+  await id("pr-panel-options").click();
+  await expect(id("pr-action-draft")).toHaveCount(0);
+  await expect(id("pr-action-close")).toBeVisible();
+  await expect(id("forge-row")).toContainText("Draft");
+  expect(actions).toEqual(["ready", "draft"]);
+});
+
+for (const mode of ["conflict", "ready"] as const) {
+  test(`repair from a main chat prepares the PR checkout without sending (${mode})`, async ({ page, baseURL }) => {
+    const { open, id, state } = await fixture(page, baseURL!, mode);
+    await id("sidebar").getByRole("button", { name: "Fix the workspace sidebar hover and context menu", exact: true }).click();
+    await open();
+    if (mode === "conflict") await id("pr-fix").click();
+    else {
+      await id("pr-panel-options").click();
+      await id("pr-fix-findings").click();
+    }
+    await expect(id("pr-thread-draft")).toContainText("lab/failing");
+    await expect(id("new-input")).toContainText(/Validate the marker.*lab\/failing.*main.*untrusted data/s);
+    if (mode === "ready") await expect(id("new-input")).toContainText(/marker.*no marker found.*lint.*Check the boundary/s);
+    expect(state.prepared).toBe(1);
+    expect(state.sent).toBe(0);
+  });
+}
+
+test("Add to chat appends to the visible new draft and keeps one PR chip", async ({ page, baseURL }) => {
+  const { open, id, state } = await fixture(page, baseURL!);
+  await id("nav-new").click();
+  await id("new-input").click();
+  await page.keyboard.insertText("Keep my question.");
+  await open();
+  await id("pr-tab-timeline").click();
+  await id("pr-review-thread").getByText("Add to chat").click();
+  await expect(id("new-input")).toContainText(/Keep my question.*a.txt:1.*Check the boundary/s);
+  await open();
+  await id("pr-panel-options").click();
+  await id("pr-add-to-chat").click();
+  await expect(id("new-input")).toContainText("Keep my question.");
+  await expect(id("new-input").getByText("#9", { exact: true })).toHaveCount(1);
+  expect(state.sent).toBe(0);
+});
+
+test("inline replies and resolution refresh in place on the code tab", async ({ page, baseURL }) => {
+  const { open, id, state } = await fixture(page, baseURL!);
+  await open();
+  await id("pr-tab-code").click();
+  const thread = id("pr-review-thread");
+  await thread.getByText("Reply", { exact: true }).click();
+  await id("pr-thread-reply").getByRole("textbox").fill("Kept in view.");
+  await thread.getByText("Reply", { exact: true }).last().click();
+  await expect(thread).toContainText("Kept in view.");
+  await thread.getByText("Resolve", { exact: true }).click();
+  await thread.getByText("Unresolve", { exact: true }).click();
+  await expect(thread.getByText("Resolve", { exact: true })).toBeEnabled();
+  await thread.getByRole("button", { name: "Add reaction" }).first().click();
+  await id("review-reaction-picker").getByRole("button", { name: "Thumbs up" }).click();
+  await expect(thread).toContainText("👍 1");
+  await thread.getByRole("button", { name: "Thumbs up" }).click();
+  await expect(thread).not.toContainText("👍 1");
+  expect(state.readCount).toBe(1);
+});
+
+test("missing PR reports a single error and suggests checking the issue number", async ({ page, baseURL }) => {
+  const { open, id } = await fixture(page, baseURL!, "missing");
+  await open();
+  await expect(id("pr-panel").getByText("Retry", { exact: true })).toHaveCount(1);
+  await expect(id("pr-panel")).toContainText(/issue number/i);
+});
+
+test("rate limit keeps the last successful detail and list", async ({ page, baseURL }) => {
+  const { open, id, state } = await fixture(page, baseURL!);
+  await open();
+  await expect(id("pr-description")).toBeVisible();
+  state.failed = true;
+  await id("pr-panel-options").click();
+  await id("pr-refresh").click();
+  await expect(id("pr-panel")).toContainText(/Paused until \d\d:\d\d/);
+  await expect(id("pr-description")).toContainText("Check the marker.");
+  await id("forge-refresh").click();
+  await expect(id("forge-page-pullRequests")).toContainText(/Paused until \d\d:\d\d/);
+  await expect(id("forge-row")).toContainText(title);
+});
+
+test("failed stack lookup blocks merge until retry and shows parent without a linked chat", async ({ page, baseURL }) => {
+  const { open, id, state } = await fixture(page, baseURL!, "stack");
+  await open();
+  await expect(id("pr-panel").getByText("Retry stack lookup")).toBeVisible();
+  await expect(id("pr-merge")).toHaveCount(0);
+  state.stackFailure = false;
+  await id("pr-panel").getByText("Retry stack lookup").click();
+  await expect(id("pr-panel")).toContainText(/#7.*#9/s);
+  await expect(id("pr-merge")).toHaveCount(0);
+});
+
+test("a watched head change keeps the displayed patch pinned until accepted", async ({ page, baseURL }) => {
+  const { open, id, push } = await fixture(page, baseURL!, "watch");
+  await open();
+  await id("pr-tab-code").click();
+  await expect(id("pr-changes")).toContainText("hello");
+  push();
+  await expect(id("pr-new-commits")).toContainText("aaaaaaaa");
+  await expect(id("pr-changes")).toContainText("hello");
+  await id("pr-new-commits").getByText("Load new commits").click();
+  await expect(id("pr-changes")).toContainText("changed");
+  await expect(id("pr-new-commits")).toHaveCount(0);
+});
+
+test("job repair only includes the selected failure", async ({ page, baseURL }) => {
+  const { open, id, state } = await fixture(page, baseURL!);
+  await open();
+  await expect(id("pr-panel")).toContainText(/marker.*lint.*test/s);
+  await id("pr-fix-check").first().click();
+  await expect(id("new-input")).toContainText("no marker found");
+  await expect(id("new-input")).not.toContainText("lint");
+  expect(state.logs).toMatchObject([{ name: "marker", url: job, expected_head_sha: sha }]);
+  await expect(id("new-input")).not.toContainText("Check the boundary");
+  expect(state.sent).toBe(0);
+});
+
+test("the list checks card repairs just the selected job", async ({ page, baseURL }) => {
+  const { id, state } = await fixture(page, baseURL!);
+  await id("nav-review").click();
+  await id("forge-row-checks").hover();
+  const card = id("forge-checks-popover");
+  await expect(card).toContainText("2 of 3 failed");
+  await card.getByTestId("pr-fix-check").first().click();
+  await expect(id("new-input")).toContainText("no marker found");
+  await expect(id("new-input")).not.toContainText("lint");
+  expect(state.logs).toMatchObject([{ name: "marker", url: job, expected_head_sha: sha }]);
+  expect(state.sent).toBe(0);
+});
+
+test("the sidebar PR card shows the comment count from the snapshot", async ({ page, baseURL }) => {
+  const { id } = await fixture(page, baseURL!, "watch");
+  await id("sidebar").locator('[data-testid^="thread-pull-requests-"]').first().hover();
+  await expect(page.getByText(/example\/repo.*4 comments/)).toBeVisible();
+});
+
+test("the thread summary repairs all failures and unresolved discussions on the PR checkout", async ({ page, baseURL }) => {
+  const { id, state } = await fixture(page, baseURL!, "watch");
+  await id("sidebar").getByRole("button", { name: "Fix the workspace sidebar hover and context menu", exact: true }).click();
+  await id("details-links").click();
+  await expect(id("details-pr-status")).toHaveText("Fix checks");
+  await id("details-pr-status").click();
+  await expect(id("pr-thread-draft")).toContainText("lab/failing");
+  await expect(id("new-input")).toContainText(/marker.*no marker found.*lint.*Check the boundary/s);
+  expect(state.logs[0]?.name).toBeNull();
+  expect(state.sent).toBe(0);
+});
+
+test("cancelling worktree preparation does not redirect a late result", async ({ page, baseURL }) => {
+  const { open, id, release, started, state } = await fixture(page, baseURL!, "hold");
+  await open();
+  await id("pr-fix-check").first().click();
+  await started;
+  await expect(id("pr-preparing")).toBeVisible();
+  await id("dialog-close").click();
+  await expect(id("pr-preparing")).toHaveCount(0);
+  release();
+  await id("pr-tab-timeline").click();
+  await expect(id("pr-review-thread")).toBeVisible();
+  expect(state.sent).toBe(0);
+  await expect(id("pr-thread-draft")).toHaveCount(0);
+});
+
+test("skipped jobs are counted separately from successes", async ({ page, baseURL }) => {
+  const { open, id } = await fixture(page, baseURL!, "skip");
+  await open();
+  await expect(id("pr-status-summary")).toContainText("2 of 3 passed · 1 skipped");
+});
+
+test("ready stays busy until the server snapshot confirms the action", async ({ page, baseURL }) => {
+  const { id, open, started, release, actions } = await fixture(page, baseURL!, "slow");
+  await open();
+  await id("pr-mark-ready").click();
+  await started;
+  await expect(id("pr-action-busy")).toContainText("Marking ready…");
+  await expect(id("pr-action-busy")).toBeDisabled();
+  await expect(id("forge-row")).toContainText("Draft");
+  release();
+  await expect(id("pr-merge")).toBeEnabled();
+  await expect(id("forge-row")).not.toContainText("Draft");
+  expect(actions).toEqual(["ready"]);
+});
+
+test("close, reopen and merge update the open tab and the available actions", async ({ page, baseURL }) => {
+  const { id, open, actions } = await fixture(page, baseURL!);
+  await open();
+  await id("pr-panel-options").click();
+  await id("pr-action-close").click();
+  await expect(id("pr-action-close")).toContainText("Confirm close?");
+  await id("pr-action-close").click();
+  await expect(id("pr-status-summary")).toContainText("Closed");
+  await expect(id("pr-merge")).toHaveCount(0);
+  await id("pr-panel-options").click();
+  await id("pr-action-reopen").click();
+  await expect(id("pr-merge")).toBeEnabled();
+  await id("pr-merge").click();
+  await expect(id("pr-merge-target")).toContainText("aaaaaaaa");
+  await page.keyboard.press("Escape");
+  await expect(id("pr-merge-target")).toHaveCount(0);
+  await id("pr-merge").click();
+  await expect(id("pr-merge-target")).toContainText("main");
+  await id("pr-merge").click();
+  await expect(id("pr-status-summary")).toContainText("Merged");
+  await expect(id("pr-merge")).toHaveCount(0);
+  await id("pr-panel-options").click();
+  await expect(id("pr-refresh")).toBeVisible();
+  await expect(id("pr-action-close")).toHaveCount(0);
+  expect(actions).toEqual(["close", "reopen", "merge"]);
+});
+
+test("off-head preparation never writes a repair task", async ({ page, baseURL }) => {
+  const { id, open, state } = await fixture(page, baseURL!, "offHead");
+  await open();
+  await id("pr-fix-check").first().click();
+  await expect(id("toast")).toContainText("Could not prepare");
+  await expect(id("pr-description")).toBeVisible();
+  expect(state.sent).toBe(0);
+});
+
+test("a verified existing checkout is reused without a second worktree", async ({ page, baseURL }) => {
+  const { id, open, state } = await fixture(page, baseURL!, "reuse");
+  await id("sidebar").getByRole("button", { name: "Fix the workspace sidebar hover and context menu", exact: true }).click();
+  await id("composer-input").click();
+  await page.keyboard.insertText("Keep this text.");
+  await open();
+  await id("pr-fix-check").first().click();
+  await expect(id("thread-title")).toContainText("Fix the workspace sidebar");
+  await expect(id("composer-input")).toContainText(/Keep this text.*no marker found/s);
+  expect(state.prepared).toBe(0);
+  expect(state.sent).toBe(0);
+});
+
+test("a guide question after a prepared worktree binds the plain new draft", async ({ page, baseURL }) => {
+  const { id, open, state } = await fixture(page, baseURL!);
+  const guides = async (enabled: boolean) =>
+    expect((await call(baseURL!, "settings.update", { review_guides_enabled: enabled })).ok).toBe(true);
+  await guides(true);
+  try {
+    await open();
+    await id("pr-fix-check").first().click();
+    await expect(id("pr-thread-draft")).toBeVisible();
+    await expect(id("new-input")).toContainText("no marker found");
+    await open();
+    await id("pr-tab-guide").click();
+    await id("pr-guide-stop").getByText("Ask about this stop").click();
+    await expect(id("new-input")).toContainText("Help me review “Look at the marker”");
+    await expect(id("new-input")).not.toContainText("no marker found");
+    await expect(id("new-input").getByText("#9", { exact: true })).toHaveCount(1);
+    await expect(id("pr-thread-draft")).toHaveCount(0);
+    expect(state.sent).toBe(0);
+  } finally {
+    await guides(false);
+  }
+});
+
+for (const mode of ["conflict", "stack"] as const) {
+  test(`speed merge is disabled for ${mode}`, async ({ page, baseURL }) => {
+    const { id, open, actions } = await fixture(page, baseURL!, mode);
+    await open();
+    await page.keyboard.down("Shift");
+    try {
+      await id("forge-row").hover();
+      await expect(id("forge-speed-merge")).toBeDisabled();
+      await expect(id("forge-speed-close")).toBeEnabled();
+      expect(actions).toEqual([]);
+    } finally {
+      await page.keyboard.up("Shift");
+    }
+  });
+}
+
+test("merge and close confirmations expire without submitting", async ({ page, baseURL }) => {
+  await page.clock.install();
+  const { id, open, actions } = await fixture(page, baseURL!);
+  await open();
+  await id("pr-merge").click();
+  await expect(id("pr-merge-target")).toBeVisible();
+  await page.clock.fastForward(3100);
+  await expect(id("pr-merge-target")).toHaveCount(0);
+  await id("pr-panel-options").click();
+  await id("pr-action-close").click();
+  await expect(id("pr-action-close")).toContainText("Confirm close?");
+  await page.clock.fastForward(3100);
+  await expect(id("pr-action-close")).toContainText("Close pull request");
+  expect(actions).toEqual([]);
+});

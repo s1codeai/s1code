@@ -23,7 +23,9 @@ impl ThreadIssueKey {
 }
 
 crate::string_enum! {
+    #[derive(Default)]
     pub enum ThreadIssueLinkSource {
+        #[default]
         Manual => "manual",
         Agent => "agent",
     }
@@ -35,6 +37,7 @@ pub struct ThreadIssueLink {
     pub key: ThreadIssueKey,
     pub project_id: ProjectId,
     pub url: String,
+    #[serde(default)]
     pub source: ThreadIssueLinkSource,
     pub linked_at: String,
     pub display_key: String,
@@ -75,6 +78,8 @@ pub struct IssueState {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IssueComment {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reactions: Vec<crate::review::ForgeReaction>,
     pub id: String,
     pub author: Option<String>,
     pub body: String,
@@ -96,6 +101,8 @@ pub struct IssueSummary {
     pub state: IssueState,
     pub author: Option<String>,
     pub assignees: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub label_colors: std::collections::BTreeMap<String, String>,
     pub labels: Vec<String>,
     pub updated_at: String,
     pub comment_count: u32,

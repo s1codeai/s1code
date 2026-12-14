@@ -402,7 +402,7 @@ pub async fn update(
     let forge = cx.engine.forge();
     if title.is_some() || body.is_some() {
         forge
-            .edit_pull_request(&repo, number, title, body, None)
+            .edit_pull_request(&repo, number, title, body, None, None)
             .await
             .map_err(failure)?;
     }
@@ -420,7 +420,7 @@ pub async fn update(
     }
     if !reviewers.is_empty() {
         forge
-            .request_pull_request_reviewers(&repo, number, reviewers)
+            .request_pull_request_reviewers(&repo, number, reviewers, true)
             .await
             .map_err(failure)?;
     }
@@ -442,7 +442,7 @@ pub async fn update(
     }
     if let Some(state) = input.state {
         forge
-            .edit_pull_request(&repo, number, None, None, Some(state))
+            .edit_pull_request(&repo, number, None, None, Some(state), None)
             .await
             .map_err(failure)?;
     }
@@ -453,7 +453,7 @@ pub async fn merge(
     cx: &Context<'_>,
     input: MergePullRequestInput,
 ) -> ToolResult<MergePullRequestResult> {
-    if input.auto == Some(true) {
+    if input.auto == Some(true) && input.stack == Some(true) {
         return Err(ToolError::invalid("Use an explicit pull request merge."));
     }
     let thread = mutation_caller(cx, input.target.environment_id.as_deref())?;
@@ -477,6 +477,7 @@ pub async fn merge(
         });
     }
     let options = MergeOptions {
+        auto: input.auto.unwrap_or(false),
         method: input.method,
         default_method,
         remove_agent_credits: git.project_removes_agent_credits(&thread.project_id),

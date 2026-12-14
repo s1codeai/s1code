@@ -124,6 +124,18 @@ fn source_control_access(op: &str) -> Option<Access> {
         | PullRequestPanelStackGet::NAME
         | ThreadIssueGet::NAME
         | IssueCommentsGet::NAME
+        | ForgePullRequestReviewerCandidates::NAME
+        | ForgePullRequestLabelCandidates::NAME
+        | ForgePullRequestFilesViewed::NAME
+        | ForgePullRequestReviewGuide::NAME
+        | ForgePullRequestCheckLogs::NAME
+        | ForgePullRequestActivity::NAME
+        | ForgePullRequestDiff::NAME
+        | ForgePullRequestLinkedThreads::NAME
+        | ForgeIssueCandidates::NAME
+        | ForgeIssueLinkedThreads::NAME
+        | ForgeIssueTimeline::NAME
+        | ForgeFilterCandidates::NAME
         | ForgeList::NAME
         | ForgePullRequestGet::NAME
         | ForgeIssueGet::NAME
@@ -132,6 +144,7 @@ fn source_control_access(op: &str) -> Option<Access> {
         | SourceControlLookupRepository::NAME
         | SourceControlPublishPreviewGet::NAME => Access::Scope(Read),
         ProjectCreateNew::NAME
+        | ForgePullRequestGenerateReviewGuide::NAME
         | ThreadLinkPullRequest::NAME
         | ThreadUnlinkPullRequest::NAME
         | ThreadWatchPullRequest::NAME
@@ -151,6 +164,20 @@ fn source_control_access(op: &str) -> Option<Access> {
         | ProjectCloneCancel::NAME
         | ProjectCloneRetry::NAME
         | SourceControlPublishRepository::NAME
+        | ForgePullRequestRunAction::NAME
+        | ForgePullRequestUpdate::NAME
+        | ForgePullRequestComment::NAME
+        | ForgePullRequestSubmitReview::NAME
+        | ForgePullRequestReplyToThread::NAME
+        | ForgePullRequestSetThreadResolution::NAME
+        | ForgePullRequestSetReaction::NAME
+        | ForgePullRequestRequestReviewers::NAME
+        | ForgePullRequestSetLabels::NAME
+        | ForgePullRequestSetFilesViewed::NAME
+        | ForgeIssueComment::NAME
+        | ForgeIssueUpdate::NAME
+        | ForgeIssueSetState::NAME
+        | ForgeIssueSetReaction::NAME
         | PullRequestPanelAct::NAME
         | PullRequestStackRebase::NAME
         | ThreadIssueSetState::NAME => Access::Scope(SourceControl),
@@ -219,6 +246,8 @@ mod tests {
         for (op, expected) in [
             (GitSummaryGet::NAME, Scope::Read),
             (IssueCommentsGet::NAME, Scope::Read),
+            (ForgePullRequestReviewGuide::NAME, Scope::Read),
+            (ForgePullRequestGenerateReviewGuide::NAME, Scope::Operate),
             (ThreadWatchPullRequest::NAME, Scope::Operate),
             (AgentUpdate::NAME, Scope::Providers),
             (DaemonReleaseGet::NAME, Scope::Diagnostics),

@@ -68,6 +68,12 @@ impl ClientStore {
     }
 
     pub fn reset_env(&mut self, snapshot: EnvSnapshot) -> FrameChange {
+        let finished_guides = snapshot
+            .review_guide_runs
+            .iter()
+            .filter(|run| self.env.completed_guide(run))
+            .cloned()
+            .collect();
         self.env = EnvState::from_snapshot(snapshot);
         let gone: Vec<ThreadId> = self
             .threads
@@ -81,7 +87,10 @@ impl ClientStore {
             .collect();
         FrameChange {
             threads,
-            env: EnvChange::all(self.env.threads().map(|t| t.thread_id.clone()).collect()),
+            env: EnvChange {
+                finished_guides,
+                ..EnvChange::all(self.env.threads().map(|t| t.thread_id.clone()).collect())
+            },
             ..FrameChange::default()
         }
     }
@@ -374,6 +383,7 @@ mod tests {
             project_clones: vec![],
             worktree_cleanup: None,
             worktree_disk_pressure: None,
+            review_guide_runs: vec![],
             daemon_update: None,
         });
         let pruned = reset.thread(&gone).unwrap();

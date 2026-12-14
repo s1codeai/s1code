@@ -56,7 +56,11 @@ export function pullRequestStatus(pr: PullRequestView | PullRequestPanelView) {
   const statuses = "reasons" in pr ? pr.reasons : snapshot;
   const checkStatus = statuses.find((status) => labels[status]().tab === "checks");
   const state = pr.checksState ? checks(checksStateLabel[pr.checksState]()) : t("pr.noChecks");
-  const summary = checkStatus ? pullRequestFocus({ focus: checkStatus, checksState: pr.checksState }).label : state;
+  const skipped = "checks" in pr ? pr.checks.filter((check) => check.status === "skipped").length : 0;
+  const status = checkStatus ? pullRequestFocus({ focus: checkStatus, checksState: pr.checksState }).label : state;
+  const summary = skipped && "checks" in pr ? t("review.skippedCount", {
+    passed: pr.checks.filter((check) => check.status === "success").length, total: pr.checks.length, skipped,
+  }) : status;
   const review = pr.reviewDecision ? reviewDecisionLabels[pr.reviewDecision]() : t("pr.noReviewDecision");
   return [summary, review].join(" · ");
 }
@@ -65,11 +69,12 @@ export function pullRequestReasons(panel: PullRequestPanelView) {
   return panel.reasons.map((reason) => labels[reason]().label).join(" · ");
 }
 
-const sections = signal(new Map<string, PullRequestPanelTab>());
+type Section = PullRequestPanelTab | "guide";
+const sections = signal(new Map<string, Section>());
 export const pullRequestKey = (thread: ThreadRef, pr: PullRequestView) => JSON.stringify([threadKey(thread), pr.url]);
 export const sectionOf = (key: string) => sections().get(key) ?? "description";
 
-export function selectSection(key: string, tab: PullRequestPanelTab) {
+export function selectSection(key: string, tab: Section) {
   sections.update((saved) => {
     const next = new Map(saved);
     next.delete(key);
