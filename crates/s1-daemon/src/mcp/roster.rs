@@ -83,6 +83,14 @@ impl crate::engine::Engine {
     }
 }
 
+pub fn offers_background_wait(kind: s1_protocol::AgentKind) -> bool {
+    use s1_protocol::AgentKind::{Acp, Agy, Claude, Codex, Dsh, Fake, Opencode, Pi};
+    match kind {
+        Claude | Fake => true,
+        Acp | Agy | Codex | Dsh | Opencode | Pi => false,
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
     Waiting { needs_user_action: bool },
@@ -417,5 +425,118 @@ mod tests {
                 .background
                 .is_empty()
         );
+    }
+
+    #[tokio::test]
+    async fn a_wait_on_the_user_reaches_the_snapshot_and_clears_like_t3() {
+        use crate::agent::launcher::Launcher;
+        use crate::engine::Engine;
+        use crate::mcp::{Capability, tools};
+        use crate::store::background::LossCause;
+        use s1_protocol::model::AgentKind;
+        use s1_provider::{AgentRegistry, AgentSpec, Env};
+        use serde_json::{Value, json};
+        use std::sync::Arc;
+
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let project = store.create_project("/tmp/repo", "repo", None, 0).unwrap();
+        let thread = store
+            .create_thread(
+                crate::store::NewThread {
+                    agent_id: "fake".into(),
+                    ..crate::store::fixtures::new_thread(project.project_id)
+                },
+                1,
+            )
+            .unwrap()
+            .thread_id;
+        let registry =
+            AgentRegistry::empty().with(AgentSpec::new("fake", "Fake", AgentKind::Fake, "fake"));
+        let engine = Engine::new(
+            store.clone(),
+            Arc::new(Launcher::new(registry, Env::new())),
+            "user-wait",
+        );
+        let (scope, _) = engine.mcp().registry.issue(
+            &thread,
+            "fake",
+            false,
+            [Capability::BackgroundWait, Capability::Orchestration].into(),
+        );
+        let cx = tools::Context::new(&engine, &scope);
+        let rosters = &engine.mcp().rosters;
+        rosters.open(&thread);
+        rosters.replace(&thread, vec![task("login", false), task("server", false)]);
+        let wait = |args: Value| {
+            let cx = &cx;
+            async move {
+                tools::call(
+                    cx,
+                    tools::ToolName::BackgroundWait,
+                    args.as_object().unwrap().clone(),
+                )
+                .await
+                .unwrap()
+            }
+        };
+        let needing = || -> Vec<String> {
+            store
+                .thread(&thread)
+                .unwrap()
+                .background
+                .into_iter()
+                .filter(|work| work.needs_user_action)
+                .map(|work| work.task_id)
+                .collect()
+        };
+        let mut events = engine.hub().subscribe_env();
+        wait(json!({"taskIds":["login"],"needsUserAction":true})).await;
+        assert_eq!(needing(), ["login"]);
+        let upserted = crate::rpc::hub::next_thread_upsert(&mut events, &thread);
+        assert!(
+            upserted
+                .background
+                .iter()
+                .any(|work| work.needs_user_action)
+        );
+        let snapshot = engine.env_snapshot(1).await.unwrap();
+        let restored = snapshot
+            .threads
+            .iter()
+            .find(|summary| summary.thread_id == thread)
+            .unwrap();
+        assert!(
+            restored
+                .background
+                .iter()
+                .any(|work| work.needs_user_action)
+        );
+        let listed = tools::call(&cx, tools::ToolName::ThreadList, serde_json::Map::new())
+            .await
+            .unwrap();
+        let row = &listed["threads"][0];
+        assert_eq!(row["waitingForInput"], false);
+        assert_eq!(row["status"], "waiting");
+        assert_eq!(
+            row["pendingBackgroundTasks"][0],
+            json!({"taskId":"login","kind":"command","awaited":true})
+        );
+
+        wait(json!({"taskIds":["login"]})).await;
+        assert!(needing().is_empty());
+        wait(json!({"taskIds":["login"],"needsUserAction":true})).await;
+        wait(json!({"taskIds":["login"],"waiting":false,"needsUserAction":true})).await;
+        assert!(needing().is_empty());
+        wait(json!({"taskIds":["login"],"needsUserAction":true})).await;
+        rosters.replace(&thread, vec![task("server", false)]);
+        engine.publish_background(&thread);
+        assert!(needing().is_empty());
+        rosters.replace(&thread, vec![task("login", false)]);
+        wait(json!({"taskIds":["login"],"needsUserAction":true})).await;
+        assert_eq!(needing(), ["login"]);
+        rosters
+            .release(&store, engine.hub(), &thread, LossCause::Exit)
+            .unwrap();
+        assert!(needing().is_empty());
     }
 }

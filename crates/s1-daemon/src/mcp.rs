@@ -73,7 +73,7 @@ impl Mcp {
         let url = self.endpoint()?.to_owned();
         let mut capabilities: BTreeSet<Capability> =
             [Capability::Orchestration, Capability::Worktree].into();
-        if kind == AgentKind::Claude {
+        if roster::offers_background_wait(kind) {
             capabilities.insert(Capability::BackgroundWait);
         }
         let (_, token) = self.registry.issue(

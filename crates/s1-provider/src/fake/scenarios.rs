@@ -13,6 +13,8 @@ use serde_json::json;
 use Step::*;
 
 pub(super) const SERVER_COMMAND: &str = "npm run dev";
+const LOGIN_COMMAND: &str = "gh auth login --web";
+const LOGIN_PROMPT: &str = "! First copy your one-time code: 4F2A-9C1D\nOpen this URL to continue in your web browser: https://github.com/login/device\n";
 const PARSER_BEFORE: &str = "pub fn parse_line(line: &str) -> Option<(&str, &str)> {\n    let (k, v) = line.split_once('=')?;\n    Some((k, v))\n}\n";
 const PARSER_AFTER: &str = "pub fn parse_line(line: &str) -> Option<(&str, &str)> {\n    let (k, v) = line.split_once('=')?;\n    Some((k.trim(), v.trim()))\n}\n";
 const TEST_OUTPUT: &str = "running 3 tests\ntest parses_plain_pair ... ok\ntest trims_key_and_value ... ok\ntest rejects_missing_equals ... ok\n\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n";
@@ -43,6 +45,7 @@ enum Step {
     Background,
     BackgroundServer,
     BackgroundSubagent,
+    BackgroundLogin,
     Stress,
     Steer,
     Withdraw,
@@ -315,6 +318,11 @@ pub(super) const SCENARIOS: &[Scenario] = &[
         &[BackgroundSubagent],
     ),
     scenario(
+        "background-login",
+        "Wait on a GitHub sign-in only the user can finish",
+        &[BackgroundLogin],
+    ),
+    scenario(
         "stress",
         "Scroll through 120 steps near the context limit",
         &[Stress],
@@ -572,6 +580,7 @@ impl Turn<'_> {
             Background => self.background().await,
             BackgroundServer => self.background_server().await,
             BackgroundSubagent => self.background_subagent().await,
+            BackgroundLogin => self.background_login().await,
             Stress => self.stress().await,
             Withdraw => self.withdraw().await,
             Reset => {
@@ -1113,6 +1122,54 @@ impl Turn<'_> {
             "The parser reviewer is running in the background. I'll report back when it finishes.",
         )
         .await
+    }
+
+    async fn background_login(&mut self) -> Result<(), Stop> {
+        let login = self.key("login");
+        self.emit(DriverEvent::tool(
+            &login,
+            ItemStatus::Running,
+            self.exec(LOGIN_COMMAND, None, crate::output::from_text(LOGIN_PROMPT)),
+        ));
+        self.emit(DriverEvent::BackgroundTasks(vec![BackgroundTask {
+            task_id: login.clone(),
+            tool_key: Some(login.clone()),
+            kind: BackgroundKind::Command,
+            description: Some("GitHub sign-in".into()),
+            command: Some(LOGIN_COMMAND.into()),
+            auto_awaited: false,
+            scheduled_at: None,
+        }]));
+        let read_key = self.key("read");
+        let read = ItemBody::ReadSearch {
+            viewed_image_path: None,
+            action: ActionCode::Read,
+            target: "GitHub sign-in output".into(),
+            locations: Vec::new(),
+            lines: Some(2),
+            matches: None,
+            files: None,
+            preview: Some(LOGIN_PROMPT.into()),
+        };
+        if !self
+            .gate(
+                &read_key,
+                ActionCode::Read,
+                "GitHub sign-in output",
+                read.clone(),
+                Consent::ByPolicy,
+            )
+            .await?
+        {
+            return self.message("I could not read the sign-in code.").await;
+        }
+        self.tool(&read_key, ItemStatus::Completed, read);
+        self.mcp_call(
+            "s1_background_wait",
+            json!({ "taskIds": [login], "needsUserAction": true }),
+        )
+        .await?;
+        self.message("Open https://github.com/login/device and enter the code 4F2A-9C1D. I'll continue as soon as the sign-in finishes.").await
     }
 
     async fn stream(&mut self) -> Result<(), Stop> {
