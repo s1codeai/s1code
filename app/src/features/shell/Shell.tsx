@@ -1,5 +1,5 @@
 import { UpdateDialogHost } from "../updates/dialog";
-import { UpdateResults, visibleUpdateRun } from "../updates/SidebarUpdate";
+import { FloatingUpdate, visibleUpdateRun } from "../updates/SidebarUpdate";
 import { keymap, lifecycle, signal, View, type MouseEvent, type Point } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
@@ -177,7 +177,7 @@ export function Shell() {
       </If>
       <SearchPalette />
       <UpdateDialogHost />
-      <UpdateResults floating={floatingUpdates()} />
+      <FloatingUpdate shown={floatingUpdates()} />
       <BranchPickerHost />
       <PullRequestThreadHost />
       <PullRequestDialogHost />

@@ -391,17 +391,18 @@ async fn maintenance_skips_a_shared_installation_already_relinked_by_an_update()
 }
 
 #[tokio::test]
-async fn maintenance_reprobes_after_success_and_reports_still_outdated() {
+async fn maintenance_reprobes_after_success_and_reports_still_outdated_as_unchanged() {
     let fixture = Fixture::new(r#"printf '2.0.0\n' > "$HOME/version""#, true);
     let request = fixture.request().await;
     assert_eq!(fixture.run(request).await, Ok(AgentUpdateStatus::Succeeded));
 
     let fixture = Fixture::new("exit 0", true);
     let request = fixture.request().await;
-    assert_eq!(
-        fixture.run(request).await,
-        Err(AgentUpdateFailure::StillOutdated)
-    );
+    assert_eq!(fixture.run(request).await, Ok(AgentUpdateStatus::Unchanged));
+
+    let fixture = Fixture::new(r#"rm -f "$HOME/version""#, true);
+    let request = fixture.request().await;
+    assert_eq!(fixture.run(request).await, Ok(AgentUpdateStatus::Unchanged));
 }
 
 #[tokio::test]

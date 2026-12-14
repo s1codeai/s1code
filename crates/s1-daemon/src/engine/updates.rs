@@ -93,8 +93,8 @@ impl Engine {
         }
         let paths = self.paths.locked().clone();
         let target = params.target_version;
-        let phase = |phase| self.publish_update(&target, phase, None);
-        phase(Phase::Downloading);
+        let report = |phase, percent| self.publish_update(&target, phase, percent, None);
+        report(Phase::Downloading, None);
         let updated = async {
             update::stage(
                 &self.updates.github,
@@ -102,13 +102,13 @@ impl Engine {
                 &paths.database,
                 &target,
                 child.protocol(),
-                phase,
+                report,
             )
             .await?;
-            phase(Phase::Staged);
+            report(Phase::Staged, None);
             accept_staged(target.clone(), params.stage_only, |version| async {
                 let id = child.request_update(version).await?;
-                phase(Phase::Restarting);
+                report(Phase::Restarting, None);
                 Ok(id)
             })
             .await
@@ -117,17 +117,23 @@ impl Engine {
         match updated {
             Ok(accepted) => Ok(accepted),
             Err(failure) => {
-                self.publish_update(&target, Phase::Failed, Some(failure.clone()));
+                self.publish_update(&target, Phase::Failed, None, Some(failure.clone()));
                 Err(rpc_error(failure))
             }
         }
     }
 
-    fn publish_update(&self, version: &str, phase: Phase, failure: Option<Failure>) {
+    fn publish_update(
+        &self,
+        version: &str,
+        phase: Phase,
+        progress_percent: Option<u8>,
+        failure: Option<Failure>,
+    ) {
         let update = DaemonUpdateState {
             target_version: version.to_string(),
             phase,
-            progress_percent: None,
+            progress_percent,
             failure,
         };
         *self.updates.state.locked() = Some(update.clone());

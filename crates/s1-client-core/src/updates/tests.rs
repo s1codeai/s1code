@@ -154,6 +154,55 @@ fn updates_keys_name_each_offered_target_and_skip_manual_ones() {
 }
 
 #[test]
+fn updates_confirm_only_runs_that_reach_past_this_idle_app() {
+    let current = hello("1.2.0");
+    let outdated = [agent("Fake", "install", true)];
+    let mut local = machine("local", &current);
+    local.agents = &outdated;
+    local.running = 0;
+    let quiet = plan(
+        "1.2.0",
+        ReleaseChannel::Stable,
+        None,
+        None,
+        std::slice::from_ref(&local),
+    );
+    assert!(!quiet.needs_confirmation("local"));
+    assert!(
+        !quiet
+            .select(Selection::Agents, Some("local"), None, None)
+            .needs_confirmation("local")
+    );
+
+    let old = hello("1.0.0");
+    let remote = machine("remote", &old);
+    let fleet = plan(
+        "1.2.0",
+        ReleaseChannel::Stable,
+        None,
+        None,
+        &[local, remote],
+    );
+    assert!(fleet.needs_confirmation("local"));
+    assert!(
+        !fleet
+            .select(Selection::Agents, Some("local"), None, None)
+            .needs_confirmation("local")
+    );
+
+    let mut busy = machine("local", &old);
+    busy.running = 1;
+    let interrupting = plan("1.2.0", ReleaseChannel::Stable, None, None, &[busy]);
+    assert!(interrupting.interrupted() > 0);
+    assert!(interrupting.needs_confirmation("local"));
+
+    let mut download = AppUpdate::app("1.4.0");
+    download.can_install = false;
+    let manual = plan("1.2.0", ReleaseChannel::Stable, Some(download), None, &[]);
+    assert!(manual.needs_confirmation("local"));
+}
+
+#[test]
 fn updates_plan_skips_in_availability_order() {
     let old = hello("1.0.0");
     let busy = DaemonUpdateState {

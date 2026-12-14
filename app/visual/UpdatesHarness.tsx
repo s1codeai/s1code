@@ -3,7 +3,8 @@ import { t } from "nsh/i18n";
 import { Window } from "nsh/desktop";
 import { webOpened, webReceived, webClosed } from "../src/store/web";
 import { UpdateDialogHost, UpdatePlan } from "../src/features/updates/dialog";
-import { SidebarUpdate, UpdateResults } from "../src/features/updates/SidebarUpdate";
+import { SidebarUpdate } from "../src/features/updates/SidebarUpdate";
+import { watchUpdateResults } from "../src/features/updates/results";
 import { AgentUpdateRow, ComposerUpdateStatus, MachineUpdateButton, UpdateSubtitle } from "../src/features/updates/SettingsUpdates";
 import { restoreLocale } from "../src/i18n/locale";
 import { readStored } from "../src/lib/persisted";
@@ -15,6 +16,7 @@ import { SettingGroup } from "../src/ui/Setting";
 import { ToastHost } from "../src/ui/Toast";
 
 restoreLocale();
+watchUpdateResults();
 const visualFixture = signal<string | null>(null);
 void readStored("updatesVisualFixture").then(visualFixture.set);
 
@@ -156,7 +158,6 @@ function WebFixture() {
       <MachineUpdateButton envId={LOCAL} />
       <ComposerUpdateStatus envId={LOCAL} testID="web-composer-update" />
       <UpdateDialogHost />
-      <UpdateResults />
       <ToastHost />
     </View>
   );

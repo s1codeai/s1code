@@ -9,7 +9,7 @@ import { Notice, NoticeSlot } from "../../ui/Notice";
 import { Txt } from "../../ui/Txt";
 import { SettingBlock, SettingGroup } from "../../ui/Setting";
 import { busyStatus, errorStatus, StatusLine, warningStatus, type Status } from "../../ui/Status";
-import { openUpdates } from "./dialog";
+import { requestUpdates } from "./dialog";
 import { agentStatusText, progressText, skipText, updateFailure, updateMachineName } from "./presentation";
 import { CopyButton } from "../../shared/CopyButton";
 
@@ -21,13 +21,14 @@ export function FleetUpdateButton(props: { providerEnv?: string }) {
     <If when={available()}>
       <Button testID={props.providerEnv ? "agents-update-all" : "environments-update-all"}
         label={props.providerEnv ? t("updates.updateAll") : t("updates.updateDaemons")} icon="arrow-down"
-        variant="outline" disabled={updateBusy()} onPress={() => openUpdates(props.providerEnv ? "agents" : "daemons", props.providerEnv)} />
+        variant="outline" disabled={updateBusy()} onPress={() => requestUpdates(props.providerEnv ? "agents" : "daemons", props.providerEnv)} />
     </If>
   );
 }
 
 export function machineUpdateStatus(machine: UpdateMachineView): Status | null {
-  if (machine.progress === "downloading" || machine.progress === "restarting") return busyStatus(progressText(machine.progress));
+  if (machine.progress === "downloading") return { ...busyStatus(progressText(machine.progress)), percent: machine.percent };
+  if (machine.progress === "restarting") return busyStatus(progressText(machine.progress));
   if (machine.failure) return errorStatus(updateFailure(machine.failure), { testID: `update-failure-${machine.envId}` });
   if (machine.action === "restartBundled") return warningStatus(t("updates.restartBundled", { target: machine.target ?? "—" }));
   if (!machine.updateAvailable) return null;
@@ -62,7 +63,7 @@ export function MachineUpdateButton(props: { envId: string }) {
         <If when={machine().retry} else={
           <If when={machine().action}>
             <Button variant="outline" icon="arrow-down" label={machine().action === "restartBundled" ? t("updates.restart") : t("updates.confirm")}
-              disabled={updateBusy()} onPress={() => openUpdates("machine", props.envId)} testID={`update-machine-${props.envId}`} />
+              disabled={updateBusy()} onPress={() => requestUpdates("machine", props.envId)} testID={`update-machine-${props.envId}`} />
           </If>
         }>
           <Button variant="outline" label={t("updates.retry")} onPress={() => reportAsync(retryUpdates(props.envId))} testID={`retry-update-${props.envId}`} />
@@ -102,7 +103,7 @@ export function AgentUpdateRow(props: { machine: UpdateMachineView; agent: Agent
             </If>
           }>
             <Button variant="outline" label={props.agent.status === "failed" ? t("updates.retry") : t("updates.confirm")} disabled={updateBusy()}
-              onPress={() => openUpdates("agent", props.machine.envId, props.agent.agentId)} testID={`update-agent-start-${props.agent.agentId}`} />
+              onPress={() => requestUpdates("agent", props.machine.envId, props.agent.agentId)} testID={`update-agent-start-${props.agent.agentId}`} />
           </If>
         </View>
         <If when={props.agent.output}>

@@ -1,4 +1,4 @@
-import { locale, signal } from "nsh";
+import { locale } from "nsh";
 import {
   checkForPackage,
   checkForUpdate,
@@ -16,20 +16,28 @@ import {
   type AppUpdateOp,
   type UpdateChannel,
   type UpdateFailureKind,
+  type UpdateRunView,
 } from "s1-native";
 import { json, readStored, writeStored } from "../lib/persisted";
 
 const REPOSITORY = "s1codeai/s1code";
 const UPGRADE_MARKER_KEY = "app-upgrade-target";
-type Upgrade = { version: string; build?: number; partial: boolean };
+const UPGRADE_NOTICE_AGE = 10 * 60_000;
+type Upgrade = { version: string; build?: number; at?: number; failed: boolean; failures: string[] };
+export type AppUpgrade = { version: string; verified: boolean; failed: boolean; failures: string[] };
+export type UpgradeHooks = { upgraded: (upgrade: AppUpgrade) => void; failures: (run: UpdateRunView) => string[] };
 const upgradeMarker = json<Upgrade>((value) => {
-  if (!value || typeof value !== "object" || !("version" in value) || typeof value.version !== "string"
-    || !("partial" in value) || typeof value.partial !== "boolean") return undefined;
+  if (!value || typeof value !== "object" || !("version" in value) || typeof value.version !== "string") return undefined;
   const build = "build" in value ? value.build : undefined;
   if (build !== undefined && typeof build !== "number") return undefined;
-  return { version: value.version, build, partial: value.partial };
+  const at = "at" in value ? value.at : undefined;
+  if (at !== undefined && typeof at !== "number") return undefined;
+  const failures = "failures" in value ? value.failures : [];
+  if (!Array.isArray(failures) || !failures.every((line): line is string => typeof line === "string")) return undefined;
+  const partial = "partial" in value && value.partial === true;
+  return { version: value.version, build, at, failed: partial || failures.length > 0, failures };
 });
-export const appUpgrade = signal<(Upgrade & { verified: boolean }) | null>(null);
+let hooks: UpgradeHooks | null = null;
 const FIXTURE_KEY = "app-updater-fixture";
 
 type FixtureOffer = {
@@ -51,6 +59,7 @@ type UpdaterFixture = {
   downloadFailure?: UpdateFailureKind;
   installFailure?: UpdateFailureKind;
   downloadPercent?: number;
+  holdDownload?: boolean;
 };
 
 let activeFixture: UpdaterFixture | null = null;
@@ -66,7 +75,15 @@ function parseFixture(raw: string | null): UpdaterFixture | null {
   }
 }
 
-function classifyError(error: unknown): UpdateFailureKind {
+type UpdateStage = "check" | "download" | "install";
+
+const stageFailures: Record<UpdateStage, UpdateFailureKind> = {
+  check: "checkFailed",
+  download: "downloadFailed",
+  install: "installFailed",
+};
+
+function classifyError(error: unknown, stage: UpdateStage): UpdateFailureKind {
   const message = error instanceof Error ? error.message : String(error ?? "");
   const lower = message.toLowerCase();
   if (lower.includes("signature") || lower.includes("not signed") || lower.includes("not trusted")) {
@@ -81,7 +98,10 @@ function classifyError(error: unknown): UpdateFailureKind {
   if (lower.includes("404") || lower.includes("not found")) {
     return "releaseNotFound";
   }
-  return "downloadFailed";
+  if (lower.includes("timed out") || lower.includes("timeout")) {
+    return "timeout";
+  }
+  return stageFailures[stage];
 }
 
 function manifestUrlForVersion(version: string): string {
@@ -116,7 +136,7 @@ function resolveFixtureOffer(fixture: UpdaterFixture, channel: UpdateChannel): A
 async function runCheck(op: AppUpdateOp) {
   if (activeFixture) {
     const failure = activeFixture.checkFailure?.[op.channel];
-    Client.reportAppUpdate(failure ? undefined : resolveFixtureOffer(activeFixture, op.channel), failure);
+    Client.reportAppUpdate(op.id, failure ? undefined : resolveFixtureOffer(activeFixture, op.channel), failure);
     return;
   }
   try {
@@ -124,7 +144,7 @@ async function runCheck(op: AppUpdateOp) {
     if (op.channel === "nightly") {
       const target = op.releaseVersion ?? (await latestNightlyFromAtom());
       if (!target || !Client.newerThanApp(target)) {
-        Client.reportAppUpdate(undefined, undefined);
+        Client.reportAppUpdate(op.id, undefined, undefined);
         return;
       }
       url = manifestUrlForVersion(target);
@@ -132,20 +152,31 @@ async function runCheck(op: AppUpdateOp) {
     const options = { url, locale: locale() || "en" };
     const found = await checkForUpdate(options);
     if (found) {
-      Client.reportAppUpdate({
+      Client.reportAppUpdate(op.id, {
         version: found.version, kind: "app", notes: found.notes ?? undefined,
         url: found.url, canInstall: found.canInstall, shell: found.shell,
       }, undefined);
       return;
     }
     const pkg = await checkForPackage(options);
-    Client.reportAppUpdate(pkg ? {
+    Client.reportAppUpdate(op.id, pkg ? {
       version: pkg.version, build: pkg.build, kind: "package", notes: pkg.notes ?? undefined,
       url: "", canInstall: true, shell: false,
     } : undefined, undefined);
   } catch (error) {
-    Client.reportAppUpdate(undefined, classifyError(error));
+    Client.reportAppUpdate(op.id, undefined, classifyError(error, "check"));
   }
+}
+
+async function recheckTarget(op: AppUpdateOp): Promise<UpdateFailureKind | undefined> {
+  const version = op.releaseVersion;
+  if (!version) return "invalidReply";
+  const options = {
+    url: op.channel === "nightly" ? manifestUrlForVersion(version) : undefined,
+    locale: locale() || "en",
+  };
+  const found = op.kind === "package" ? await checkForPackage(options) : await checkForUpdate(options);
+  return found?.version === version ? undefined : "releaseNotFound";
 }
 
 async function runDownload(op: AppUpdateOp) {
@@ -153,12 +184,18 @@ async function runDownload(op: AppUpdateOp) {
     if (activeFixture.downloadPercent != null) {
       Client.reportAppProgress(activeFixture.downloadPercent);
     }
+    if (activeFixture.holdDownload) return;
     if (activeFixture.downloadFailure) {
       Client.finishAppUpdateOp(op.id, false, activeFixture.downloadFailure);
     } else {
       Client.reportAppProgress(100);
       Client.finishAppUpdateOp(op.id, true, undefined);
     }
+    return;
+  }
+  const mismatch = await recheckTarget(op).catch((error: unknown) => classifyError(error, "check"));
+  if (mismatch) {
+    Client.finishAppUpdateOp(op.id, false, mismatch);
     return;
   }
   const onProgress = (progress: UpdateProgress) => {
@@ -174,7 +211,7 @@ async function runDownload(op: AppUpdateOp) {
     Client.reportAppProgress(100);
     Client.finishAppUpdateOp(op.id, true, undefined);
   } catch (error) {
-    Client.finishAppUpdateOp(op.id, false, classifyError(error));
+    Client.finishAppUpdateOp(op.id, false, classifyError(error, "download"));
   }
 }
 
@@ -194,8 +231,10 @@ async function runInstall(op: AppUpdateOp) {
     return;
   }
   try {
+    const failures = view.run && hooks ? hooks.failures(view.run) : [];
     await writeStored(UPGRADE_MARKER_KEY, upgradeMarker.format({
-      version: op.releaseVersion, build: build ?? undefined, partial: view.run?.failed ?? false,
+      version: op.releaseVersion, build: build ?? undefined, at: Date.now(),
+      failed: (view.run?.failed ?? false) || failures.length > 0, failures,
     }));
     if (op.kind === "package") {
       await restartToPackage();
@@ -205,7 +244,7 @@ async function runInstall(op: AppUpdateOp) {
     Client.finishAppUpdateOp(op.id, true, undefined);
   } catch (error) {
     void writeStored(UPGRADE_MARKER_KEY, "");
-    Client.finishAppUpdateOp(op.id, false, classifyError(error));
+    Client.finishAppUpdateOp(op.id, false, classifyError(error, "install"));
   }
 }
 
@@ -223,22 +262,26 @@ function handleOp(op: AppUpdateOp) {
   }
 }
 
-export async function initAppUpdater(savedChannel: UpdateChannel | null) {
+export async function initAppUpdater(savedChannel: UpdateChannel | null, upgradeHooks: UpgradeHooks) {
   if (installed) return;
   installed = true;
+  hooks = upgradeHooks;
   const [marker, fixtureRaw] = await Promise.all([readStored(UPGRADE_MARKER_KEY), readStored(FIXTURE_KEY)]);
   let upgradedTo: string | null = null;
   if (marker?.trim()) {
     const upgrade: Upgrade | undefined = marker.startsWith("{")
       ? upgradeMarker.parse(marker)
-      : { version: marker.trim(), partial: false };
+      : { version: marker.trim(), failed: false, failures: [] };
     const pkg = runningPackage();
     const verified = upgrade?.build == null
       ? upgrade?.version === Client.appVersion()
       : pkg?.build === upgrade.build && pkg.version === upgrade.version;
-    if (upgrade && verified && upgrade.build == null) upgradedTo = upgrade.version;
-    appUpgrade.set({ version: upgrade?.version ?? "", partial: upgrade?.partial ?? false, verified });
+    const fresh = !upgrade?.at || Date.now() - upgrade.at <= UPGRADE_NOTICE_AGE;
+    if (fresh && upgrade && verified && upgrade.build == null) upgradedTo = upgrade.version;
     void writeStored(UPGRADE_MARKER_KEY, "");
+    if (fresh) {
+      upgradeHooks.upgraded({ version: upgrade?.version ?? "", verified, failed: upgrade?.failed ?? false, failures: upgrade?.failures ?? [] });
+    }
   }
   activeFixture = parseFixture(fixtureRaw);
   const canSwitchChannel = activeFixture

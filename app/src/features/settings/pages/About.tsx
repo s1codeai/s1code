@@ -3,20 +3,25 @@ import { t } from "nsh/i18n";
 import { Row, SelectRow, settingText } from "../rows";
 import { setPref } from "../prefs";
 import { agentsIn, environments, localEnvironment } from "../../../store/session";
-import { appBuildInfo, displayAppVersion, setUpdateChannel, updateBusy, updateMachine, updates } from "../../../store/updates";
+import {
+  appBuildInfo, checkUpdates, displayAppVersion, laterUpdates, setUpdateChannel, updateBusy, updateMachine, updates,
+} from "../../../store/updates";
 import type { UpdateChannel } from "../../../store/types";
 import { desktopText } from "../../../i18n/locale";
 import { AppMark } from "../../../ui/AppMark";
 import { Button } from "../../../ui/Button";
 import { SettingGroup, SettingHeroRow, SettingsHeader } from "../../../ui/Setting";
 import { busyStatus, errorStatus, warningStatus, type Status } from "../../../ui/Status";
+import type { IconName } from "../../../ui/icons";
 import { Txt } from "../../../ui/Txt";
 import { environmentName } from "../../../shared/names";
 import { currentDaemonInfo } from "../daemon";
 import { closeSettings } from "../navigation";
 import { reportAsync, reveal } from "../../../shared/feedback";
-import { openUpdates } from "../../updates/dialog";
+import { requestUpdates } from "../../updates/dialog";
+import { checkingUpdates, noticeTargets, runClock, runStatus, updateSummary, visibleUpdateRun } from "../../updates/progress";
 import { appUpdateLabel, appVersions, updateChannel, updateFailure } from "../../updates/presentation";
+import { formatAge } from "../../../i18n/format";
 import { openWelcome } from "../../welcome/Welcome";
 import { CopyButton } from "../../../shared/CopyButton";
 
@@ -62,11 +67,19 @@ export const aboutRows = () => [
   ...(localLog() ? [logs] : []),
 ];
 
-function appStatus(): Status | null {
+function checkFailures(): string[] {
   const view = updates();
-  if (view.loadingApp) return busyStatus(t("updates.checking"), { testID: "about-app-checking" });
-  if (view.appFailure) return errorStatus(t("updates.appCheckFailed", { reason: updateFailure(view.appFailure) }), { testID: "about-app-update-failure" });
-  if (view.appTarget) {
+  return [
+    view.appFailure && t("updates.appCheckFailed", { reason: updateFailure(view.appFailure) }),
+    view.releaseFailure && t("updates.checkFailed", { reason: updateFailure(view.releaseFailure) }),
+    view.agentFailure && t("updates.providerCheckFailed", { reason: updateFailure(view.agentFailure) }),
+  ].filter((text): text is string => Boolean(text));
+}
+
+function offerStatus(): Status | null {
+  const view = updates();
+  const targets = noticeTargets();
+  if (view.appTarget && targets.length <= 1) {
     const available = view.appKind === "package" || view.appShell
       ? t("updates.appOffer", { item: appUpdateLabel(view), versions: appVersions(view) })
       : t("updates.available", { current: view.shellVersion, target: view.appTarget });
@@ -74,27 +87,57 @@ function appStatus(): Status | null {
       ? available
       : t("updates.appManual", { version: view.appTarget }), { testID: "about-app-update-available" });
   }
-  return null;
+  return targets.length ? warningStatus(t("updates.availableItems", { items: updateSummary() }), { testID: "about-app-update-available" }) : null;
+}
+
+function appStatus(now: number): Status | null {
+  const run = visibleUpdateRun();
+  if (run) return runStatus(run, now);
+  if (checkingUpdates()) return busyStatus(t("updates.checking"), { testID: "about-app-checking" });
+  const failures = checkFailures();
+  if (failures.length) return errorStatus(failures.join(" "), { testID: "about-app-update-failure" });
+  return offerStatus();
+}
+
+type AppAction = { label: string; icon?: IconName; press?: () => void };
+
+function appAction(): AppAction {
+  const run = visibleUpdateRun();
+  if (run?.phase === "countdown") return { label: t("updates.later"), press: laterUpdates };
+  if (run?.phase === "finished") return { label: t("updates.retry"), icon: "refresh", press: () => requestUpdates("failed") };
+  if (run) return { label: t("updates.updating") };
+  if (checkingUpdates()) return { label: t("updates.checkingShort") };
+  if (noticeTargets().length) return { label: t("updates.updateAll"), icon: "arrow-down", press: () => requestUpdates() };
+  return { label: t("updates.check"), icon: "refresh", press: () => checkUpdates("everything", true) };
 }
 
 function AppRow() {
-  const available = () => Boolean(updates().appTarget);
+  const now = runClock();
+  const description = () => {
+    const view = updates();
+    if (!view.canSwitchChannel) return t("settings.about.version");
+    const checked = view.checkedAt;
+    if (checked == null) return t("settings.about.upToDate");
+    return now() - checked < 60_000
+      ? t("settings.about.checkedNow")
+      : t("settings.about.checkedAgo", { time: formatAge(checked, now()) });
+  };
+  const action = () => appAction();
   return (
     <SettingHeroRow
       testID="about-app"
       leading={<AppMark />}
       title={t("settings.about.product")}
       titleTrailing={<Txt size="code" tone="3" lines={1} testID="about-version">{displayAppVersion()}</Txt>}
-      description={updates().canSwitchChannel ? t("settings.about.upToDate") : t("settings.about.version")}
-      status={appStatus()}
+      description={description()}
+      status={appStatus(now())}
     >
       <Button
         variant="outline"
-        icon={available() ? "arrow-down" : "refresh"}
-        label={available() ? t("updates.updateApp") : t("updates.check")}
-        disabled={updateBusy() || updates().loadingApp}
-        busy={updates().loadingApp}
-        onPress={() => openUpdates(updates().canSwitchChannel ? "app" : "everything")}
+        icon={action().icon}
+        label={action().label}
+        disabled={!action().press}
+        onPress={() => action().press?.()}
         testID="about-check-updates"
       />
     </SettingHeroRow>
@@ -104,13 +147,7 @@ function AppRow() {
 export function AboutPage() {
   return (
     <View testID="settings-page-about">
-      <SettingsHeader title={t("settings.page.about")} trailing={
-        <If when={updates().canSwitchChannel}>
-          <Button testID="about-update-all" icon={updates().hasUpdates ? "arrow-down" : "refresh"}
-            disabled={updateBusy()} variant="outline" label={updates().hasUpdates ? t("updates.everything") : t("updates.checkAll")}
-            onPress={() => openUpdates()} />
-        </If>
-      } />
+      <SettingsHeader title={t("settings.page.about")} />
       <SettingGroup>
         <AppRow />
         <SelectRow

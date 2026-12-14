@@ -28,6 +28,8 @@ pub enum Problem {
     InvalidReply,
     WrongVersion,
     Timeout,
+    CheckFailed,
+    InstallFailed,
 }
 
 impl From<s1_protocol::RpcError> for Problem {

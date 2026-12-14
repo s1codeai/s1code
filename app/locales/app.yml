@@ -1504,6 +1504,14 @@ settings.about.upToDate:
   en: "You're on the latest version"
   zh-CN: "已是最新版本"
 
+settings.about.checkedNow:
+  en: "You're on the latest version · checked just now"
+  zh-CN: "已是最新版本 · 刚刚检查"
+
+settings.about.checkedAgo:
+  en: "You're on the latest version · checked %{time} ago"
+  zh-CN: "已是最新版本 · %{time}前检查"
+
 settings.about.version:
   en: "Current version"
   zh-CN: "当前版本"
@@ -8605,9 +8613,41 @@ updates.updateAll:
   en: "Update all"
   zh-CN: "全部更新"
 
-updates.checkAll:
-  en: "Check all updates"
-  zh-CN: "检查全部更新"
+updates.nothingInstalled:
+  en: "No new versions were installed."
+  zh-CN: "没有安装新版本。"
+
+updates.detach:
+  en: "Continue in background"
+  zh-CN: "转入后台"
+
+updates.detached:
+  en: "Provider updates continue in the background."
+  zh-CN: "提供方更新将在后台继续。"
+
+updates.checkingShort:
+  en: "Checking…"
+  zh-CN: "检查中…"
+
+updates.updating:
+  en: "Updating…"
+  zh-CN: "更新中…"
+
+updates.summaryApp:
+  en: "s1code %{version}"
+  zh-CN: "s1code %{version}"
+
+updates.summaryMachines.one:
+  en: "%{count} machine"
+  zh-CN: "%{count} 台机器"
+
+updates.summaryMachines.other:
+  en: "%{count} machines"
+  zh-CN: "%{count} 台机器"
+
+updates.availableItems:
+  en: "Updates available: %{items}"
+  zh-CN: "可更新：%{items}"
 
 updates.updateApp:
   en: "Update s1code"
@@ -9017,9 +9057,17 @@ updates.failure.wrongVersion:
   en: "The daemon reconnected on an unexpected version."
   zh-CN: "Daemon 重连后运行的版本与目标版本不符。"
 
+updates.failure.checkFailed:
+  en: "Could not reach the update server."
+  zh-CN: "无法连接更新服务器。"
+
+updates.failure.installFailed:
+  en: "The update could not be installed."
+  zh-CN: "无法安装更新。"
+
 updates.failure.timeout:
-  en: "The daemon did not confirm the update within 32 minutes."
-  zh-CN: "Daemon 在 32 分钟内未确认更新。"
+  en: "Timed out waiting for a response."
+  zh-CN: "等待响应超时。"
 
 updates.failure.detail:
   en: "%{message} %{detail}"

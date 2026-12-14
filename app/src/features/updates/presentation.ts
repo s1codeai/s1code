@@ -79,6 +79,8 @@ const failures: Record<UpdateFailureKind, () => string> = {
   invalidReply: () => t("updates.failure.invalidReply"),
   wrongVersion: () => t("updates.failure.wrongVersion"),
   timeout: () => t("updates.failure.timeout"),
+  checkFailed: () => t("updates.failure.checkFailed"),
+  installFailed: () => t("updates.failure.installFailed"),
 };
 
 const rollbacks: Record<UpdateRollbackKind, () => string> = {

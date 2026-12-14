@@ -29,10 +29,15 @@ impl ReleaseSource for FakeRelease {
         name: &str,
         limit: u64,
         output: &mut File,
+        progress: impl Fn(u8),
     ) -> Result<[u8; 32], Failure> {
         assert_eq!(version, TARGET);
         let file = self.files.get(name).ok_or(Failure::ReleaseNotFound)?;
         assert!(file.len() as u64 <= limit);
+        let mut meter = Meter::new(Some(file.len() as u64), progress);
+        for chunk in file.chunks(file.len().div_ceil(4).max(1)) {
+            meter.add(chunk.len());
+        }
         output.write_all(file).unwrap();
         Ok(Sha256::digest(file).into())
     }
@@ -93,7 +98,7 @@ async fn staging_preflights_and_publishes_without_changing_service_selection() {
         TARGET,
         ARCHIVE,
         key.public_key().as_ref(),
-        |phase| phases.borrow_mut().push(phase),
+        |phase, percent| phases.borrow_mut().push((phase, percent)),
         |candidate| async move {
             assert_eq!(fs::read_to_string(candidate).unwrap(), "executable");
             assert!(executable(dir, TARGET).is_err());
@@ -102,9 +107,17 @@ async fn staging_preflights_and_publishes_without_changing_service_selection() {
     )
     .await
     .unwrap();
+    let phases = phases.into_inner();
+    let downloads: Vec<_> = phases
+        .iter()
+        .filter(|(phase, _)| *phase == Phase::Downloading)
+        .filter_map(|(_, percent)| *percent)
+        .collect();
+    assert!(downloads.windows(2).all(|pair| pair[0] < pair[1]));
+    assert_eq!(downloads.last(), Some(&100));
     assert_eq!(
-        phases.into_inner(),
-        vec![Phase::Verifying, Phase::Preflight]
+        phases[downloads.len()..],
+        [(Phase::Verifying, None), (Phase::Preflight, None)]
     );
     assert_eq!(fs::read(&active).unwrap(), b"old child remains selected");
     let candidate = executable(dir, TARGET).unwrap();
@@ -120,7 +133,7 @@ async fn staging_preflights_and_publishes_without_changing_service_selection() {
         TARGET,
         ARCHIVE,
         key.public_key().as_ref(),
-        |phase| assert_eq!(phase, Phase::Preflight),
+        |phase, percent| assert_eq!((phase, percent), (Phase::Preflight, None)),
         |existing| async move {
             assert_eq!(existing, candidate);
             Ok(())
@@ -149,7 +162,7 @@ async fn staging_rejects_tampering_and_does_not_publish_before_preflight() {
                 TARGET,
                 ARCHIVE,
                 key.public_key().as_ref(),
-                |_| (),
+                |_, _| (),
                 |_| async { panic!("tampered release reached preflight") },
             )
             .await,
@@ -165,7 +178,7 @@ async fn staging_rejects_tampering_and_does_not_publish_before_preflight() {
             TARGET,
             ARCHIVE,
             key.public_key().as_ref(),
-            |_| (),
+            |_, _| (),
             |_| async { Err(Failure::DatabaseAhead) },
         )
         .await,
@@ -192,7 +205,7 @@ async fn staging_rejects_signed_archives_that_carry_more_than_the_daemon() {
                 TARGET,
                 ARCHIVE,
                 key.public_key().as_ref(),
-                |_| (),
+                |_, _| (),
                 |_| async { panic!("invalid archive reached preflight") },
             )
             .await,
@@ -267,4 +280,20 @@ fn release_archives_use_readable_platform_names() {
     );
     assert_eq!(asset_for("windows", "x86_64"), None);
     assert_eq!(asset_for("linux", "riscv64"), None);
+}
+
+#[test]
+fn download_meter_reports_each_tenth_once() {
+    let reported = RefCell::new(Vec::new());
+    let report = |percent| reported.borrow_mut().push(percent);
+    let mut meter = Meter::new(Some(1000), report);
+    for bytes in [50, 60, 0, 300, 589, 1, 500] {
+        meter.add(bytes);
+    }
+    assert_eq!(reported.into_inner(), vec![0, 10, 40, 90, 100]);
+    let silent = |_| panic!("unknown sizes report no percent");
+    let mut unknown = Meter::new(None, silent);
+    unknown.add(10);
+    let mut empty = Meter::new(Some(0), &silent);
+    empty.add(10);
 }
