@@ -80,7 +80,7 @@
 
 > 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r14「v0.1 发布、远程与桌面进展、同一会话管理多个 PR 和 Issue」**（已采纳，2026-12-12）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
 
-**窗口内总进度**：🔄 进行中 · 已完成 149/182，进行中 4。
+**窗口内总进度**：🔄 进行中 · 已完成 158/182，进行中 4。
 
 ### 执行顺序
 
@@ -99,10 +99,10 @@
 | [M12：右侧工作台：详情卡、五类面板与工具视图](#m12右侧工作台详情卡五类面板与工具视图) | 界面轨道 | 第 1 周（12-01 → 12-07） | M2、M11 | ✅ 已完成 · 已完成 10/10 |
 | [M18：同一会话管理多个 PR 和 Issue](#m18同一会话管理多个-pr-和-issue) | 关键路径 | 第 2–5 周（12-08 → 01-04） | M7、M12 | ✅ 已完成 · 已完成 6/6 |
 | [M19：审阅页与 PR、Issue 操作对齐 T3](#m19审阅页与-prissue-操作对齐-t3) | 关键路径 | 第 3–6 周（12-15 → 01-11） | M7、M12、M18 | ✅ 已完成 · 已完成 8/8 |
-| [M20：编排工具与注入文本对齐 T3 `cbbafdc5`](#m20编排工具与注入文本对齐-t3-cbbafdc5) | 关键路径 | 第 3–5 周（12-15 → 01-04） | M2、M7、M19 | ⬜ 未开始 · 已完成 0/8 |
+| [M20：编排工具与注入文本对齐 T3 `cbbafdc5`](#m20编排工具与注入文本对齐-t3-cbbafdc5) | 关键路径 | 第 3–5 周（12-15 → 01-04） | M2、M7、M19 | ✅ 已完成 · 已完成 8/8 |
 | [M8：Provider 广度：能力声明、ACP、agy、DeepSeek Harness、pi、opencode](#m8provider-广度能力声明acpagydeepseek-harnesspiopencode) | 接入轨道 | 第 1–6 周（12-01 → 01-11） | M11 | 🔄 进行中 · 已完成 13/15，进行中 1 |
 | [M13：用量监控](#m13用量监控) | 接入轨道 | 第 5–7 周（12-29 → 01-18） | M8 | 🔄 进行中 · 已完成 4/6，进行中 2 |
-| [M9：日常使用顺手度（含行内渲染）](#m9日常使用顺手度含行内渲染) | 界面轨道 | 第 2–6 周（12-08 → 01-11） | M12 | 🔄 进行中 · 已完成 4/11，进行中 1 |
+| [M9：日常使用顺手度（含行内渲染）](#m9日常使用顺手度含行内渲染) | 界面轨道 | 第 2–6 周（12-08 → 01-11） | M12 | 🔄 进行中 · 已完成 5/11，进行中 1 |
 | [M10：定时任务](#m10定时任务) | 自动化轨道 | 第 6–7 周（01-05 → 01-18） | M7 | ⬜ 未开始 · 已完成 0/3 |
 | [M14：项目管家：主动巡检与提议](#m14项目管家主动巡检与提议) | 自动化轨道 | 第 7–9 周（01-12 → 02-01） | M6、M7、M10、M16 | ⬜ 未开始 · 已完成 0/6 |
 | [M15：管家渠道：GitHub 提及与 IM](#m15管家渠道github-提及与-im) | 自动化轨道 | 第 10–12 周（02-02 → 02-22） | M14、M4a | ⬜ 未开始 · 已完成 0/3 |
@@ -126,16 +126,14 @@
 
 | 状态 | 条目 | 任务 | 块 |
 | :--- | :--- | :--- | :--- |
-| ⬜ 未开始 | `M20.1` | 共有工具追平 `b1f4a74` → `cbbafdc5` | `B22` |
-| ⬜ 未开始 | `M20.2` | 工具延迟暴露与按 Agent 注入 | `B23` |
-| ⬜ 未开始 | `M20.5` | 项目与环境工具 | `B24` |
-| ⬜ 未开始 | `M20.6` | 评审导览工具 | `B24` |
-| ⬜ 未开始 | `M20.3` | `<runtime_info>` 与 `send_to_user` | `B25` |
-| ⬜ 未开始 | `M20.4` | `request_secret` | `B25` |
-| ⬜ 未开始 | `M20.8` | 评测用例追平 | `B27` |
-| ⬜ 未开始 | `M20.7` | `html_render` | `B26` |
 | ⬜ 未开始 | `M4b.3` | Keychain 存储私钥 | `B17` |
 | ⬜ 未开始 | `M4b.11` | 远端一行安装与首次启动 | `B17` |
+| 🔄 进行中 | `M9.2` | 用户附件 | `B12` |
+| 🔄 进行中 | `M8.1` | `Capabilities` 与按能力门控 | `B13` |
+| 🔄 进行中 | `M13.3` | 用量页、摘要与额度提示 | `B13` |
+| ⬜ 未开始 | `M8.8` | 编排指令包装 | `B13` |
+| 🔄 进行中 | `M13.H1` | Fake `/usage` 场景 | `B13` |
+| ⬜ 未开始 | `M10.1` | 定时存储与调度器 | — |
 
 ### 并行开发块
 
@@ -144,13 +142,7 @@
 | 块 | 进度 | 前置 | 条目 | 范围 |
 | :--- | :--- | :--- | :--- | :--- |
 | `B17` 桌面与远端安装收尾 | ⬜ 未开始 · 已完成 0/2 | `M4b.1`、`M4b.10` | `M4b.3` `M4b.11` | 补齐设备私钥存储，以及远端一行安装与手动更新。 |
-| `B22` 共有工具追平 T3 | ⬜ 未开始 · 已完成 0/1 | — | `M20.1` | 先把现有 58 个工具的描述、参数、返回字段、可见条件与行为修到 T3 `cbbafdc5`，并更新注入文本。后面各块都改 `docs/orchestration-tools.json` 与 `catalog.rs`，所以这块先合入。 |
-| `B23` 工具延迟暴露与按 Agent 注入 | ⬜ 未开始 · 已完成 0/1 | `M20.1` | `M20.2` | 给不会自己延迟加载工具的 Agent 加 `tool_search` 与 `tool_call`，注入文本按 Agent 能力与实际挂载的工具选择。 |
-| `B24` 只动 Daemon 的新工具 | ⬜ 未开始 · 已完成 0/2 | `M20.1` | `M20.5` `M20.6` | 项目增删改、环境读取与偏好、评审导览读写。界面已有对应功能，只补 `/mcp` 入口。 |
-| `B25` 需要界面的新工具 | ⬜ 未开始 · 已完成 0/2 | `M20.1` | `M20.3` `M20.4` | `send_to_user` 的消息条目、`request_secret` 的私密卡片与 `<runtime_info>`，走完整分层并覆盖原生与 Web。 |
-| `B26` `html_render` | ⬜ 未开始 · 已完成 0/1 | `M9.1`、`M20.1` | `M20.7` | 在 `M9.1` 的渲染沙盒上实现 `html_render`，不做 `html_preview`，不放开网络。 |
-| `B27` 评测追平 | ⬜ 未开始 · 已完成 0/1 | `M20.2`、`M20.3`、`M20.4`、`M20.5`、`M20.6` | `M20.8` | 移植 T3 对应工具的评测用例，离线校验进 CI。 |
-| `B12` 日常顺手度 | 🔄 进行中 · 已完成 0/7，进行中 1 | — | `M9.1` `M9.2` `M9.4` `M9.5` `M9.7` `M9.8` `M9.9` | M9 剩余各项互不依赖，可按条目再拆给多个 Agent。 |
+| `B12` 日常顺手度 | 🔄 进行中 · 已完成 1/7，进行中 1 | — | ~~`M9.1`~~ `M9.2` `M9.4` `M9.5` `M9.7` `M9.8` `M9.9` | M9 剩余各项互不依赖，可按条目再拆给多个 Agent。 |
 | `B13` Provider 与用量收尾 | 🔄 进行中 · 已完成 1/5，进行中 3 | — | `M8.1` `M8.8` `M13.H1` `M13.3` ~~`M13.4`~~ | 能力声明剩余字段、编排指令包装、`/usage` 场景与阈值提示。 |
 
 ### 依赖图
@@ -566,32 +558,24 @@ flowchart LR
 
 ### M20：编排工具与注入文本对齐 T3 `cbbafdc5`
 
-**轨道**：关键路径 · **周次**：第 3–5 周（12-15 → 01-04） · **依赖**：M2、M7、M19 · **进度**：⬜ 未开始 · 已完成 0/8
+**轨道**：关键路径 · **周次**：第 3–5 周（12-15 → 01-04） · **进度**：✅ 已完成 · 已完成 8/8
 
 **目标。** Agent 在 s1code 里拿到的 `/mcp` 工具与注入文本，和 T3 `cbbafdc5` 在已有产品功能范围内一致。
 
-**用户可见结果。** 现有工具的描述、参数、返回与行为追平 T3；不会自己延迟加载工具的 Agent 只直接看到核心工具并用 `tool_search` 取其余工具；新增 `send_to_user`、`request_secret`、项目增删改、环境读取与偏好、评审导览读写和 `html_render`；评测用例同步移植。
+<details><summary>已交付的 8 项与 PR</summary>
 
-| 状态 | 条目 | 范围项 | 工作量 | 分层 |
-| :--- | :--- | :--- | :--- | :--- |
-| ⬜ 未开始 | `M20.1` | **共有工具追平 `b1f4a74` → `cbbafdc5`**：`s1_background_wait` 的 `needsUserAction`、`s1_thread_send` 拒绝等待提问的线程与只读子 Agent 并返回 `read`、线程列表与读取的 `readOnly`、`waitingForInput`、`pendingQuestionRequestIds`、`s1_thread_launch` 的 `notifyOnCompletion`、`modelSelection` 的公布形状、`orchestrator_capabilities` 的 `refresh`、PR 工具的 `snoozedUntil`、`editedAt` 与本机失败码；PR 与 Issue 工具按 `advertisedJsonSchema` 压缩；`watch_pull_request` 与 `unwatch_pull_request` 对子线程隐藏；注入文本的措辞同步 | L | D |
-| ⬜ 未开始 | `M20.2` | **工具延迟暴露与按 Agent 注入**：照 T3 `McpToolExposure`：`s1code-tool-exposure` 头选择 `deferred` 或 `deferred-proxy`，只直接列出核心工具，`tool_search` 取其余工具，`tool_call` 代调。ACP 类 Agent 按各自能力选择模式。注入文本按是否有原生子 Agent、是否 `deferred-proxy` 与 ACP 交互模式选择变体 | L | D、s1-acp、s1-pi、s1-opencode |
-| ⬜ 未开始 | `M20.3` | **`<runtime_info>` 与 `send_to_user`**：注入 `<runtime_info>`（harness、模型、文件链接与媒体嵌入格式）。`send_to_user` 把一段 Markdown 原样显示在线程里，Claude 带 `anthropic/alwaysLoad` 与对应说明 | M | P、D、C、N、A |
-| ⬜ 未开始 | `M20.4` | **`request_secret`**：私密卡片收集登录、token、配对码或 sudo 密码，返回一次性 `secretRef` 或只在命令里读取的文件；支持多字段、`optional` 与登录链接。密钥不进对话记录与日志。注入 T3 对应的一行规则 | L | P、D、C、N、A |
-| ⬜ 未开始 | `M20.5` | **项目与环境工具**：`s1_project_create`、`s1_project_update`、`s1_project_delete`，`s1_project_clone` 改回 T3 的「克隆后用 `s1_project_create` 登记」；`s1_environment_read` 与 `s1_environment_preferences_update` | M | P、D |
-| ⬜ 未开始 | `M20.6` | **评审导览工具**：`write_pull_request_guides` 与 `read_pull_request_guide`，复用 `M19.8` 的导览实现 | S | D |
-| ⬜ 未开始 | `M20.7` | **`html_render`**：在 `M9.1` 的渲染沙盒里显示 Agent 给出的完整 HTML 页面，位于最终回答上方。不做 `html_preview`，不放开网络，本地图片内联 | L | P、D、C、N、A |
-| ⬜ 未开始 | `M20.8` | **评测用例追平**：移植 T3 `evals/mcp-tool-use/cases/` 里与已挂载工具对应的用例：`orchestration` 的增量、`pull-requests`、`pr-tools-vs-cli`、`issues`、`projects`、`secrets`、`mid-turn-messages`、`file-links`、`background-wait`、`side-chats`，以及 `visual-preview` 中只涉及 `html_render` 的部分。执行器补上对应的评分逻辑 | L | evals、xtask、测试 |
+| 状态 | 条目 | 范围项 | 证据 |
+| :--- | :--- | :--- | :--- |
+| ✅ 已完成 | `M20.1` | 共有工具追平 `b1f4a74` → `cbbafdc5` | [PR](https://github.com/s1codeai/s1code/pull/150) |
+| ✅ 已完成 | `M20.2` | 工具延迟暴露与按 Agent 注入 | [PR](https://github.com/s1codeai/s1code/pull/150) |
+| ✅ 已完成 | `M20.3` | `<runtime_info>` 与 `send_to_user` | [PR](https://github.com/s1codeai/s1code/pull/150) |
+| ✅ 已完成 | `M20.4` | `request_secret` | [PR](https://github.com/s1codeai/s1code/pull/150) |
+| ✅ 已完成 | `M20.5` | 项目与环境工具 | [PR](https://github.com/s1codeai/s1code/pull/150) |
+| ✅ 已完成 | `M20.6` | 评审导览工具 | [PR](https://github.com/s1codeai/s1code/pull/150) |
+| ✅ 已完成 | `M20.7` | `html_render` | [PR](https://github.com/s1codeai/s1code/pull/150) |
+| ✅ 已完成 | `M20.8` | 评测用例追平 | [PR](https://github.com/s1codeai/s1code/pull/150) |
 
-**对照。** 以 T3 `cbbafdc5` 的 `apps/server/src/mcp/toolkits/*/tools.ts` 与 `handlers.ts`、`packages/contracts/src/orchestratorMcp.ts`、`apps/server/src/mcp/McpToolExposure.ts`、`advertisedJsonSchema.ts`、`McpInvocationContext.ts`、`packages/provider-core/src/server/orchestrationInstructions.ts`、`runtimeInstructions.ts` 与 `evals/mcp-tool-use/cases/` 为准。只替换品牌名。
-
-**不移植。** `preview_*`、`s1_preview_list`、`s1_preview_close`、`device_*`、`html_preview`、主题、反馈、`t3_workflow`、`t3_thread_group`、`t3_thread_force_stop`。定时任务 4 个工具随 M10，关联环境 4 个工具与 `thread_import` 随 M3b，MCP 服务器管理 2 个工具随 `M9.9`。对应的注入句子同样不加。
-
-**Agent 覆盖。** Claude Code、Codex、agy、DeepSeek Harness、pi、OpenCode、通用 ACP 每个都要给出挂载方式、直接可见的工具与注入文本的结论。
-
-**验收。** `crates/s1-daemon/tests/mcp.rs` 覆盖每个新工具与每条行为修复；`agent-context-budget.json` 按实测更新；需要界面的工具在原生与 Web、`en` 与 `zh-CN` 下各有截图；`crates/s1-daemon/tests/eval_cases.rs` 校验移植的用例。
-
-**精简。** 非 GitHub 线程是否注入 PR 关联段、未挂载工具的规则是否保留等偏差，在本里程碑完成后与开发者另行讨论，这里不做。
+</details>
 
 ### M8：Provider 广度：能力声明、ACP、agy、DeepSeek Harness、pi、opencode
 
@@ -682,7 +666,7 @@ flowchart LR
 
 ### M9：日常使用顺手度（含行内渲染）
 
-**轨道**：界面轨道 · **周次**：第 2–6 周（12-08 → 01-11） · **依赖**：M12 · **进度**：🔄 进行中 · 已完成 4/11，进行中 1
+**轨道**：界面轨道 · **周次**：第 2–6 周（12-08 → 01-11） · **依赖**：M12 · **进度**：🔄 进行中 · 已完成 5/11，进行中 1
 
 **目标。** 消掉会把开发者推回 T3 的日常小摩擦，并交付行内渲染。
 
@@ -690,7 +674,7 @@ flowchart LR
 
 | 状态 | 条目 | 范围项 | 工作量 | 分层 |
 | :--- | :--- | :--- | :--- | :--- |
-| ⬜ 未开始 | `M9.1` | **行内渲染**：**行内渲染（决策 4，r4 收窄为照 T3）。** 只渲染围栏 `mermaid`：流式中只显示代码，完成后显示图，「Show code / Show diagram」切换，渲染失败回落为代码块，点击放大，均照 T3 `MarkdownMermaidCodeBlock`；围栏 `html` 不是 T3 能力，移入 `LATER.8`。渲染容器是沙盒：不带同源权限、内容安全策略禁止一切网络请求，mermaid 运行库内联而不走 CDN；NSH 总会注入 `window.nsh.postMessage`，验收为桥只接受高度消息、没有任何能力；高度夹在 T3 的 80 到 2000 之间。Web 目标用沙盒化 `iframe`，原生端先做 spike 找出在 NSH 下嵌入受限 WebView 的做法，确认不可行时才回退并向开发者报告原因。同步改写 `ARCHITECTURE.md` §3 第 1 条关于不用 WebView 的表述（分层：A，可能含 N） | M | A、N |
+| ✅ 已完成 | `M9.1` | **行内渲染**：**行内渲染（决策 4，r4 收窄为照 T3）。** 只渲染围栏 `mermaid`：流式中只显示代码，完成后显示图，「Show code / Show diagram」切换，渲染失败回落为代码块，点击放大，均照 T3 `MarkdownMermaidCodeBlock`；围栏 `html` 不是 T3 能力，移入 `LATER.8`。渲染容器是沙盒：不带同源权限、内容安全策略禁止一切网络请求，mermaid 运行库内联而不走 CDN；NSH 总会注入 `window.nsh.postMessage`，验收为桥只接受高度消息、没有任何能力；高度夹在 T3 的 80 到 2000 之间。Web 目标用沙盒化 `iframe`，原生端先做 spike 找出在 NSH 下嵌入受限 WebView 的做法，确认不可行时才回退并向开发者报告原因。同步改写 `ARCHITECTURE.md` §3 第 1 条关于不用 WebView 的表述（分层：A，可能含 N）<br>[PR](https://github.com/s1codeai/s1code/pull/150) | M | A、N |
 | 🔄 进行中 | `M9.2` | **用户附件**：用户附件：粘贴、拖拽与选择；带预览的 chip；按能力门控<br>[PR](https://github.com/s1codeai/s1code/pull/102)<br>备注：已支持粘贴、拖拽和选择图片及缩略图预览，普通文件附件仍待补齐。 | M | P、D、C、N、A |
 | ✅ 已完成 | `M9.3` | **输入框文件提及**：输入框文件提及，由 Daemon 在已跟踪文件上做搜索<br>[PR](https://github.com/s1codeai/s1code/pull/22)<br>提交 `f04f506`<br>备注：输入框 @ 菜单的文件组走 Daemon `workspace.search`，插入相对路径链接。 | M | P、D、C、N、A |
 | ⬜ 未开始 | `M9.4` | **线程内查找**：线程内 `⌘F` 查找，覆盖已加载与更早历史条目 | M | P、D、C、N、A |
