@@ -797,6 +797,12 @@ async fn agy_full_access_auto_approves_and_switches_modes_without_restarting() {
 
         let prompt1 = agent.read().await;
         assert_eq!(prompt1["method"], "session/prompt");
+        assert!(
+            prompt1["params"]["prompt"][1]["text"]
+                .as_str()
+                .unwrap()
+                .starts_with("<runtime_info>In case you're asked: you are running in s1code through the Antigravity harness")
+        );
         agent
             .write(&json!({
                 "id": 21,
@@ -821,6 +827,7 @@ async fn agy_full_access_auto_approves_and_switches_modes_without_restarting() {
 
         let prompt2 = agent.read().await;
         assert_eq!(prompt2["method"], "session/prompt");
+        assert_eq!(prompt2["params"]["prompt"].as_array().unwrap().len(), 1);
         agent
             .write(&json!({
                 "id": 22,

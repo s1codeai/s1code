@@ -112,6 +112,19 @@ impl LaunchTask {
             Err(RpcError::Unresponsive(_)) => return Launch::Lost,
             Err(_) => "auto",
         };
+        let runtime = s1_provider::RuntimeInfo {
+            harness: "Codex",
+            model: self.model.as_deref(),
+            model_name: None,
+            effort: self.effort.as_deref(),
+        };
+        let instructions: Vec<_> = self
+            .config
+            .instructions
+            .iter()
+            .cloned()
+            .chain([runtime.instruction()])
+            .collect();
         let params = wire::turn_start_params(wire::TurnStart {
             thread_id: &thread_id,
             input: self.input.clone(),
@@ -122,7 +135,7 @@ impl LaunchTask {
             summary,
             mode: self.policy.mode,
             interaction_mode: self.policy.interaction,
-            additional_context: wire::additional_context(&self.config.instructions),
+            additional_context: wire::additional_context(&instructions),
         });
         let started = server.request_deadline("turn/start", params, None).await;
         launch_outcome(started, Launch::Started)

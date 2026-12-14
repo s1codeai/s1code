@@ -11,6 +11,7 @@ pub mod output;
 pub mod process;
 pub mod question;
 pub mod registry;
+pub mod runtime_info;
 pub mod setup;
 pub mod shell_env;
 pub mod stdio;
@@ -29,6 +30,7 @@ pub use driver::{
 pub use events::EventSink;
 pub use output::HeadTail;
 pub use registry::{AgentRegistry, AgentSpec};
+pub use runtime_info::{RUNTIME_KEY, RuntimeInfo};
 pub use s1_protocol::model::AgentKind;
 pub use shell_env::{Env, expand_home, expand_home_in};
 pub use stdio::{ChildLines, JsonLines, spawn_piped, start_error};

@@ -301,6 +301,7 @@ struct Session<'a, W, R> {
     model: Option<String>,
     effort: Option<String>,
     instructed: bool,
+    runtime: Option<String>,
     turn: Option<Turn>,
     approvals: HashMap<String, PendingApproval>,
     tools: ToolCalls,
@@ -333,6 +334,7 @@ where
             model: config.model.take(),
             effort: config.effort.take(),
             instructed: false,
+            runtime: None,
             turn: None,
             approvals: HashMap::new(),
             tools: HashMap::new(),
@@ -473,13 +475,28 @@ where
         } else {
             text
         };
+        let mut prompt = vec![json!({"type": "text", "text": content})];
+        if compacting {
+            self.runtime = None;
+        } else {
+            let runtime = s1_provider::RuntimeInfo {
+                harness: self.profile.harness,
+                model: model.as_deref(),
+                ..Default::default()
+            }
+            .text();
+            if self.runtime.as_ref() != Some(&runtime) {
+                prompt.push(json!({"type": "text", "text": runtime}));
+                self.runtime = Some(runtime);
+            }
+        }
         let request = self
             .peer
             .request(
                 "session/prompt",
                 json!({
                     "sessionId": self.opened.session_id,
-                    "prompt": [{"type": "text", "text": content}]
+                    "prompt": prompt
                 }),
             )
             .await?;

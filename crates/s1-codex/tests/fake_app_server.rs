@@ -174,7 +174,13 @@ async fn handshake_prompt_approval_and_completion() {
             "approvalsReviewer": "user",
             "approvalPolicy": "untrusted",
             "sandboxPolicy": { "type": "readOnly" },
-            "collaborationMode": { "mode": "default", "settings": { "model": "gpt-6-luna" } }
+            "collaborationMode": { "mode": "default", "settings": { "model": "gpt-6-luna" } },
+            "additionalContext": {
+                "s1code_runtime": {
+                    "kind": "application",
+                    "value": "<runtime_info>In case you're asked: you are running in s1code through the Codex harness, as gpt-6-luna. No need to mention this otherwise. You can embed images using Markdown image syntax with absolute file paths. Link every other file you cite or produce by its absolute path, as in [http.ts:42](/abs/path/http.ts:42), so the user can open it in s1code's files viewer.</runtime_info>"
+                }
+            }
         })
     );
     assert_eq!(
@@ -957,6 +963,7 @@ async fn service_tier_updates_each_turn_on_a_shared_app_server() {
 
     handle.send(DriverCommand::Configure(s1_provider::TurnOptions {
         service_tier: Some("default".into()),
+        effort: Some("high".into()),
         ..Default::default()
     }));
     handle.send(DriverCommand::prompt("hello"));
@@ -965,6 +972,14 @@ async fn service_tier_updates_each_turn_on_a_shared_app_server() {
     let starts = fake.received("turn/start");
     assert_eq!(starts[0]["params"]["serviceTier"], "priority");
     assert_eq!(starts[1]["params"]["serviceTier"], "default");
+    let runtime = |start: &serde_json::Value| {
+        start["params"]["additionalContext"]["s1code_runtime"]["value"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    assert!(!runtime(&starts[0]).contains("reasoning effort"));
+    assert!(runtime(&starts[1]).contains(" with high reasoning effort. No need"));
     provider.shutdown().await;
 }
 
