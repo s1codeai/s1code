@@ -34,6 +34,7 @@ export type ListItemProps = {
   hint?: JSX.Element;
   disclosure?: Disclosure;
   indent?: boolean;
+  dense?: boolean;
   selected?: boolean;
   disabled?: boolean;
   testID?: string;
@@ -47,11 +48,14 @@ export const NavRows = context(false);
 
 const rowIconSize = (nav: boolean) => (nav ? 18 : 16);
 
-function rowLook(nav: boolean, indent: boolean) {
+function rowLook(nav: boolean, indent: boolean, dense: boolean) {
+  const narrow = isNarrow();
   return {
-    "h-7 gap-2": !isNarrow() && !nav,
-    "h-8 gap-2.5": !isNarrow() && nav,
-    "h-11 gap-2": isNarrow(),
+    "h-11": narrow,
+    "h-8": !narrow && nav && !dense,
+    "h-7": !narrow && (!nav || dense),
+    "gap-2": narrow || !nav,
+    "gap-2.5": !narrow && nav,
     "pl-8": indent && !nav,
     "pl-9": indent && nav,
   };
@@ -62,7 +66,7 @@ function EditingRow(props: ListItemProps & { editor: JSX.Element }) {
     <View
       testID={props.testID}
       class="w-full flex-row items-center rounded-(--radius-row) bg-surface-3 pl-2 pr-2"
-      classList={rowLook(NavRows(), props.indent === true)}
+      classList={rowLook(NavRows(), props.indent === true, props.dense === true)}
     >
       <If when={props.icon}>{(name) => <Icon name={name()} size={rowIconSize(NavRows())} tone="3" />}</If>
       {props.leading}
@@ -129,7 +133,7 @@ function ListButton(props: ListItemProps) {
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
       class={`group w-full flex-row items-center rounded-(--radius-row) pl-2 pr-2 transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3 ${focusRing} disabled:opacity-40`}
-      classList={props.description ? { "min-h-11 gap-2 py-1.5": true, "pl-8": props.indent === true } : rowLook(nav, props.indent === true)}
+      classList={props.description ? { "min-h-11 gap-2 py-1.5": true, "pl-8": props.indent === true } : rowLook(nav, props.indent === true, props.dense === true)}
     >
       <If when={props.icon}>
         {(name) => <Icon name={hovered() && props.hoverIcon ? props.hoverIcon : name()} size={rowIconSize(nav)} tone="3" hoverTone="1" />}

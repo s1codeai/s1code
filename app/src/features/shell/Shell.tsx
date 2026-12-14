@@ -159,7 +159,7 @@ export function Shell() {
       void closePane(pane);
     },
     [shortcuts.reopenPane]: inThread(reopenClosedPane),
-  });
+  }, { overFocused: true });
   return (
     <View
       class="flex-1 flex-row bg-background antialiased"

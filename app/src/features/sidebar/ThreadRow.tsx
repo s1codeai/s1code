@@ -3,7 +3,7 @@ import { arrival, departure } from "../../ui/motion";
 import { t } from "nsh/i18n";
 import { formatAge, tn } from "../../i18n/format";
 import { currentEnvId, currentThreadId, forgePage } from "../../store/selection";
-import { environmentOf, isLive, isOnline, isScratchThread, LOCAL, threadKey } from "../../store/session";
+import { environmentOf, isInterrupted, isLive, isScratchThread, LOCAL, threadKey } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { AgentLogo, type LogoTone } from "../../ui/AgentLogo";
 import { Icon } from "../../ui/Icon";
@@ -17,7 +17,6 @@ import { HoverCard, Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { agentKind, threadModelLabel } from "../../shared/models";
 import { environmentName, threadTitle } from "../../shared/names";
-import { EnvIndicator } from "../../shared/EnvIndicator";
 import { revealThread } from "../shell/navigation";
 import { activeSideChat } from "../../shared/panes";
 import { isRenaming } from "../../shared/rename";
@@ -50,8 +49,7 @@ function ownHint(thread: ThreadView, plan: boolean): string {
   if (kind === "problem") return checkoutLabel(thread);
   if (plan) return t("sidebar.planReady");
   if (kind) return gitHintLabel(thread, kind, checkoutLabel(thread));
-  const env = thread.envId !== LOCAL ? environmentName(environmentOf(thread.envId), thread.envId) : undefined;
-  return [threadModelLabel(thread), env, isScratchThread(thread) && t("new.noWorkspace")].filter(Boolean).join(" · ");
+  return [threadModelLabel(thread), isScratchThread(thread) && t("new.noWorkspace")].filter(Boolean).join(" · ");
 }
 
 function childrenHint(children: ThreadView[]): string[] {
@@ -63,7 +61,8 @@ function childrenHint(children: ThreadView[]): string[] {
 }
 
 function threadHint(thread: ThreadView, plan: boolean, children: ThreadView[]): string {
-  return [...childrenHint(children), ownHint(thread, plan)].join(" · ");
+  const machine = thread.envId !== LOCAL ? environmentName(environmentOf(thread.envId), thread.envId) : undefined;
+  return [...childrenHint(children), ownHint(thread, plan), machine].filter(Boolean).join(" · ");
 }
 
 function HoverActions(props: { thread: ThreadView; gate: PressGate }) {
@@ -150,7 +149,7 @@ function NarrowActions(props: { thread: ThreadView; foldable: boolean }) {
   );
 }
 
-export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthreads?: ThreadView[]; showMachine?: boolean; arriving?: boolean; leaving?: boolean }) {
+export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthreads?: ThreadView[]; grouped?: boolean; arriving?: boolean; leaving?: boolean }) {
   const motion = createMotion({ enter: arrival(props.arriving) });
   const leaving = () => props.leaving === true;
   departure(motion, leaving);
@@ -171,8 +170,10 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
   const menuOpen = signal(false);
   const cardOpen = signal(false);
   const plan = () => props.thread.status === "completed" && props.thread.interactionMode === "plan" && rowState(props.thread) !== "attention";
-  const remote = () => !props.showMachine && props.thread.envId !== LOCAL && !child();
-  const hasMarks = () => props.thread.pinned || remote() || pullRequestMark(props.thread) !== null || props.thread.issues.length > 0 || props.thread.runningSubagents > 0;
+  const remote = () => !props.grouped && props.thread.envId !== LOCAL && !child();
+  const pullRequests = () => (child() ? null : pullRequestMark(props.thread));
+  const issue = () => (child() ? undefined : props.thread.issues[0]);
+  const hasMarks = () => props.thread.pinned || remote() || pullRequests() !== null || issue() !== undefined || props.thread.runningSubagents > 0;
   const shownPlan = () => plan() && state() === rowState(props.thread);
   const actions = () => {
     if (isNarrow()) return <NarrowActions thread={props.thread} foldable={foldable()} />;
@@ -183,6 +184,7 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
       testID={`thread-${props.thread.threadId}`}
       label={threadTitle(props.thread)}
       indent={props.nested === true}
+      dense
       editor={
         isRenaming(threadKey(props.thread), "row") ? (
           <InlineInput
@@ -215,11 +217,6 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
       }
       actions={actions()}
       actionsOverlay
-      accessory={props.showMachine ? (
-        <View class="shrink-0" tooltip={<Tip label={machineName()} />}>
-          <EnvIndicator envId={props.thread.envId} testID={`thread-env-${props.thread.threadId}`} />
-        </View>
-      ) : undefined}
       trailing={hasMarks() ? (
         <View class="flex-row items-center gap-1.5">
           <If when={props.thread.pinned}>
@@ -227,10 +224,10 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
           </If>
           <If when={remote()}>
             <View testID={`thread-env-${props.thread.threadId}`} accessibilityLabel={t("top.environment", { name: machineName() })}>
-              <Icon name="cloud" size={14} tone={isOnline(props.thread.envId) ? "4" : "warning"} />
+              <Icon name="cloud" size={14} tone={isInterrupted(props.thread.envId) ? "warning" : "4"} />
             </View>
           </If>
-          <If when={pullRequestMark(props.thread)}>
+          <If when={pullRequests()}>
             {(mark) => (
               <LinkedBadge thread={props.thread} links={threadPullRequests(props.thread)}
                 label={pullRequestsLabel(threadPullRequests(props.thread))}
@@ -238,7 +235,7 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
                   identity={threadKey(props.thread)} testID={`thread-pull-requests-${props.thread.threadId}`} />} />
             )}
           </If>
-          <If when={props.thread.issues[0]}>
+          <If when={issue()}>
             {(issue) => <LinkedBadge thread={props.thread} links={props.thread.issues}
               label={t("issue.count", { count: props.thread.issues.length })}
               trigger={<View class="flex-row items-center gap-0.5" testID={`thread-issues-${props.thread.threadId}`}>

@@ -7,7 +7,7 @@ import { gitSummary, refreshGitStatus, vcsInit } from "../../store/workbench";
 import { canWriteSourceControl, isOnline, isScratchThread, rootOf, threadKey } from "../../store/session";
 import { windowFocused } from "../../lib/windowFocus";
 
-const summaries = signal<Map<string, { key: string; view: GitSummaryView }>>(new Map());
+const summaries = signal<Map<string, { checkout: string; view: GitSummaryView }>>(new Map());
 const revisions = signal(0);
 const infoRevisions = signal(0);
 const summaryTurn = latest();
@@ -17,16 +17,18 @@ export function availableCheckout(thread: ThreadView | undefined) {
   return rootOf(thread);
 }
 
+const checkoutKey = (thread: ThreadView) => JSON.stringify([threadKey(thread), availableCheckout(thread)]);
+
 function summaryKey(thread: ThreadView) {
   const status = thread.gitStatus;
-  return JSON.stringify([threadKey(thread), availableCheckout(thread),
+  return JSON.stringify([checkoutKey(thread),
     status?.headSha, status?.branch, status?.dirtyFiles, status?.workingTree, status?.branchChanges]);
 }
 
 export function summaryOf(thread: ThreadView | undefined) {
   if (!thread) return undefined;
   const current = summaries().get(threadKey(thread));
-  return current?.key === summaryKey(thread) ? current.view : undefined;
+  return current?.checkout === checkoutKey(thread) ? current.view : undefined;
 }
 export const gitRevision = () => revisions();
 export const gitInfoRevision = () => infoRevisions();
@@ -54,11 +56,11 @@ export function refreshGit(thread: ThreadView | undefined = currentThread()) {
   if (!thread || !active || threadKey(active) !== threadKey(thread) || rootOf(thread) !== rootOf(active)) return;
   if (!isOnline(active.envId) || !availableCheckout(active)) return;
   const fresh = summaryTurn();
-  const key = summaryKey(active);
+  const checkout = checkoutKey(active);
   gitSummary(active)
     .then((view) => {
       if (!fresh()) return;
-      summaries.update((current) => new Map(current).set(threadKey(thread), { key, view }));
+      summaries.update((current) => new Map(current).set(threadKey(thread), { checkout, view }));
       revisions.update((value) => value + 1);
     })
     .catch((error: unknown) => console.error("Failed to refresh Git summary", threadKey(thread), error));

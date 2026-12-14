@@ -34,6 +34,29 @@ test("the window controls collapse the sidebar into the top bar and remember it"
   await app.waitUntil(() => app.storage()["sidebar.collapsed"] === "0");
 });
 
+test("app shortcuts reach the shell while a composer has the keyboard focus", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {} });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  await app.type("id:composer-input", "draft");
+  await app.keyboard.press("mod+b");
+  await app.waitFor("id:sidebar", { state: "gone" });
+  await app.keyboard.press("mod+b");
+  await app.waitFor("id:sidebar");
+  await app.keyboard.press("mod+n");
+  await app.waitFor("id:new-input");
+  await app.keyboard.press("mod+[");
+  await app.waitFor("id:composer-input");
+  expect(app.value("id:composer-input")).toBe("draft");
+  await app.keyboard.press("mod+]");
+  await app.waitFor("id:new-input");
+  await app.keyboard.press("mod+k");
+  await app.waitFor("id:search-dialog");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:search-dialog", { state: "gone" });
+  await app.keyboard.press("mod+,");
+  await app.waitFor("id:settings-nav-environment");
+});
+
 test("a sidebar at its minimum width keeps the full wordmark beside the window controls", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: { "sidebar.width": "120" } });
   await app.waitFor("id:toggle-sidebar");
@@ -150,6 +173,14 @@ test("adjacent narrow drawer icons leave a gap and keep the sidebar icon column"
   const plus = app.layout("label:New chat in sandbox")!;
   expect(plus.x - (more.x + more.width)).toBe(4);
   expect(plus.x + plus.width / 2).toBe(app.layout("id:sidebar >> label:fix parser >> label:Chat actions")!.x + more.width / 2);
+});
+
+test("sidebar chat rows are a tighter tier than the navigation entries above them", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {} });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  expect(app.layout("id:nav-new")!.height).toBe(32);
+  expect(app.layout("id:sidebar >> label:sandbox")!.height).toBe(32);
+  expect(app.layout("id:sidebar >> label:fix parser")!.height).toBe(28);
 });
 
 test("the title shows a static environment icon and thread tools show a read-only environment summary", async () => {

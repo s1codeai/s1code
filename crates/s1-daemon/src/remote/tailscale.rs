@@ -13,6 +13,7 @@ use tokio::{net::TcpStream, sync::Mutex, time::Instant};
 
 const STATUS_TIMEOUT: Duration = Duration::from_millis(3500);
 const PROBE_TIMEOUT: Duration = Duration::from_millis(2500);
+const UNVERIFY_AFTER_MISSES: u8 = 3;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
@@ -434,6 +435,7 @@ pub(super) struct Serve {
     verified: RwLock<Option<String>>,
     operation: Mutex<()>,
     next_check: std::sync::Mutex<Instant>,
+    misses: std::sync::Mutex<u8>,
 }
 impl Serve {
     pub(super) fn load(home: &Path) -> io::Result<Self> {
@@ -449,6 +451,7 @@ impl Serve {
             verified: RwLock::default(),
             operation: Mutex::new(()),
             next_check: std::sync::Mutex::new(Instant::now()),
+            misses: std::sync::Mutex::new(0),
         })
     }
     pub(super) async fn enable(
@@ -535,15 +538,38 @@ impl Serve {
         let Some(config) = self.config.read_locked().clone() else {
             return;
         };
-        let verified = match origin(Path::new(process::TAILSCALE), config.port.get()).await {
-            Ok(url) if probe(&url, id).await == Probe::Ours => Some(url),
-            Ok(_) => None,
+        let checked = match origin(Path::new(process::TAILSCALE), config.port.get()).await {
+            Ok(url) => match probe(&url, id).await {
+                Probe::Ours => Ok(url),
+                Probe::Other => Err(true),
+                Probe::Missing => Err(false),
+            },
             Err(error) => {
                 tracing::debug!(reason=%error,"tailnet route unavailable");
-                None
+                Err(false)
             }
         };
-        *self.verified.write_locked() = verified;
+        let mut misses = crate::sync::LockExt::locked(&self.misses);
+        match checked {
+            Ok(url) => {
+                *misses = 0;
+                *self.verified.write_locked() = Some(url);
+            }
+            Err(taken) => {
+                *misses = misses.saturating_add(1);
+                if taken || *misses >= UNVERIFY_AFTER_MISSES {
+                    *self.verified.write_locked() = None;
+                }
+            }
+        }
+    }
+    pub(super) fn claimed(&self) -> Option<String> {
+        self.config
+            .read_locked()
+            .as_ref()?
+            .origin
+            .clone()
+            .or_else(|| self.verified.read_locked().clone())
     }
     pub(super) fn pending(&self) -> Option<String> {
         let origin = self.config.read_locked().as_ref()?.origin.clone()?;

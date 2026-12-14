@@ -225,8 +225,47 @@ impl Store {
         Ok(session)
     }
 
-    pub(crate) fn live_until(&self, id: &str, now: i64) -> Result<Option<i64>, AuthError> {
-        Ok(self.conn.locked().query_row("SELECT s.expires_at FROM auth_sessions s JOIN client_devices d ON s.device_id=d.device_id WHERE s.id=?1 AND s.expires_at>?2 AND s.revoked_at IS NULL AND d.revoked_at IS NULL",params![id,now],|r|r.get(0)).optional()?)
+    pub(crate) fn live_until(
+        &self,
+        id: &str,
+        held: &Grants,
+        now: i64,
+    ) -> Result<Option<(String, i64)>, AuthError> {
+        let conn = self.conn.locked();
+        let Some((expires, device)) = conn
+            .query_row(
+                "SELECT s.expires_at,s.device_id FROM auth_sessions s JOIN client_devices d ON s.device_id=d.device_id
+                 WHERE s.id=?1 AND s.revoked_at IS NULL AND d.revoked_at IS NULL",
+                [id],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+            )
+            .optional()?
+        else {
+            return Ok(None);
+        };
+        if expires > now {
+            return Ok(Some((id.to_owned(), expires)));
+        }
+        let mut renewals = conn.prepare(
+            "SELECT s.id,s.expires_at,s.scopes FROM auth_sessions s JOIN client_devices d ON s.device_id=d.device_id
+             WHERE s.device_id=?1 AND d.proof_key IS NOT NULL AND s.expires_at>?2 AND s.revoked_at IS NULL
+             ORDER BY s.expires_at DESC,s.id",
+        )?;
+        let rows = renewals.query_map(params![device, now], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        for row in rows {
+            let (successor, expires, scopes) = row?;
+            let granted = stored(scopes)?;
+            if held.scopes().iter().all(|scope| granted.contains(*scope)) {
+                return Ok(Some((successor, expires)));
+            }
+        }
+        Ok(None)
     }
 
     pub(crate) fn access_snapshot(
@@ -396,6 +435,71 @@ mod tests {
         assert_eq!(snapshot.clients[0].last_seen_at, 20);
         assert_eq!(snapshot.clients[1].name, "Desktop");
         assert_eq!(snapshot.clients[1].last_seen_at, 10);
+    }
+    #[test]
+    fn a_socket_outlives_its_session_only_through_a_renewal_on_the_same_key() {
+        let store = Store::open_in_memory().unwrap();
+        let full = Grants::standard();
+        let narrow = Grants::read_only();
+        let pair = |code: &str, key: &str, grants: &Grants, now: i64| {
+            store
+                .grant(
+                    code,
+                    None,
+                    grants,
+                    now,
+                    now + 300_000,
+                    Some((code, key, false)),
+                )
+                .unwrap();
+            let proof = Proof {
+                key: key.into(),
+                jti: code.into(),
+                expires: now + 300_000,
+            };
+            store
+                .exchange(Issue {
+                    code,
+                    label: "Laptop",
+                    digest: code,
+                    proof: Some(&proof),
+                    requested: None,
+                    now,
+                    expires: now + 2_592_000_000,
+                })
+                .unwrap();
+            let step = |name: &str| Proof {
+                key: key.into(),
+                jti: format!("{code}-{name}"),
+                expires: now + 300_000,
+            };
+            store
+                .ticket(code, code, Some(&step("ticket")), now, now + 300_000, false)
+                .unwrap();
+            store
+                .admit(code, Some(&step("socket")), now, false)
+                .unwrap()
+                .id
+        };
+        let hour = 3_600_000;
+        let first = pair("first", "laptop", &full, 0);
+        assert_eq!(
+            store.live_until(&first, &full, hour - 1).unwrap(),
+            Some((first.clone(), hour))
+        );
+        assert_eq!(store.live_until(&first, &full, hour).unwrap(), None);
+
+        pair("stranger", "other-device", &full, hour - 60_000);
+        pair("narrow", "laptop", &narrow, hour - 60_000);
+        assert_eq!(store.live_until(&first, &full, hour).unwrap(), None);
+
+        let renewed = pair("renewed", "laptop", &full, hour - 30_000);
+        assert_eq!(
+            store.live_until(&first, &full, hour).unwrap(),
+            Some((renewed.clone(), 2 * hour - 30_000))
+        );
+        store.revoke_sessions(None, Some(&renewed), hour).unwrap();
+        assert_eq!(store.live_until(&renewed, &full, hour + 1).unwrap(), None);
     }
     #[test]
     fn expired_grants_and_expired_sessions_cannot_admit_a_socket() {

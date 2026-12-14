@@ -18,7 +18,7 @@ use crate::source::{LineIndex, files, relative};
 
 const APP: &str = "app";
 const SKIPPED: [&str; 3] = ["app/ext", "app/.nsh", "app/shots"];
-const OUTSIDE_TESTS: [&str; 2] = ["scripts/live-e2e.steps.js", "tests/web"];
+const OUTSIDE_TESTS: [&str; 1] = ["tests/web"];
 const JOINTS: [char; 3] = ['-', ':', '.'];
 
 static SELECTOR: LazyLock<Regex> =
@@ -28,10 +28,7 @@ static BY_TEST_ID: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 pub fn is_test(path: &str) -> bool {
-    path.ends_with(".test.ts")
-        || path.ends_with(".test.tsx")
-        || path.ends_with(".spec.ts")
-        || path.ends_with(".steps.js")
+    path.ends_with(".test.ts") || path.ends_with(".test.tsx") || path.ends_with(".spec.ts")
 }
 
 fn is_script(path: &str) -> bool {

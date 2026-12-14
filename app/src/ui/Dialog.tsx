@@ -1,4 +1,4 @@
-import { keymap, Scroll, View, type JSX, type ViewRef } from "nsh";
+import { keymap, Scroll, signal, View, type JSX, type ViewRef } from "nsh";
 import { Dialog as BaseDialog } from "nsh/base";
 import { watch } from "../lib/reactive";
 import { Button } from "./Button";
@@ -90,6 +90,10 @@ export function DialogNotice(props: { tone: "error" | "neutral"; title?: string;
   );
 }
 
+const shownDialogs = signal(0);
+
+export const dialogShown = () => shownDialogs() > 0;
+
 export function Dialog(props: DialogProps) {
   let opened = false;
   watch(() => props.open, (open) => {
@@ -97,10 +101,15 @@ export function Dialog(props: DialogProps) {
       opened = false;
       return;
     }
-    return keymap.bind({
+    shownDialogs.update((count) => count + 1);
+    const unbind = keymap.bind({
       "mod+enter": () => props.onSubmit?.(),
       "mod+shift+enter": () => props.onAlternate?.(),
     }, { when: "always" });
+    return () => {
+      unbind();
+      shownDialogs.update((count) => count - 1);
+    };
   });
   const onOpen = () => {
     if (opened) return;

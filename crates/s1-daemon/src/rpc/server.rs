@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::sync::LockExt;
+
 use s1_protocol::ids::ThreadId;
 use s1_protocol::ops::{
     DaemonInfoGet, DaemonReleaseGet, DaemonRestart, DaemonStop, DaemonUpdate, Empty, EnvSubscribe,
@@ -21,6 +23,7 @@ const SNAPSHOT_ITEMS: u32 = 50;
 const REPLY_FLUSH_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
 static DETACHED: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(128);
 const CATCHUP_LIMIT: u64 = 2000;
+const CLIENT_BACKLOG: usize = 256;
 
 #[cfg(test)]
 pub(crate) const SESSION_OPS: &[&str] = &[
@@ -68,8 +71,51 @@ pub enum Principal {
     DebugWeb,
     PairedClient {
         grants: s1_protocol::remote::Grants,
-        session: String,
+        session: SessionRef,
     },
+}
+
+#[derive(Clone)]
+pub struct SessionRef(Arc<std::sync::Mutex<String>>);
+
+impl SessionRef {
+    pub fn new(id: String) -> Self {
+        Self(Arc::new(std::sync::Mutex::new(id)))
+    }
+
+    pub fn current(&self) -> String {
+        self.0.locked().clone()
+    }
+
+    pub fn follow(&self, id: String) {
+        *self.0.locked() = id;
+    }
+}
+
+impl PartialEq for SessionRef {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for SessionRef {}
+
+impl Principal {
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::LocalOwner => "local",
+            Self::DebugWeb => "debug-web",
+            Self::PairedClient { .. } => "paired",
+        }
+    }
+}
+
+enum Ended {
+    Session,
+    Lagged,
+    Daemon,
+    Peer,
+    Transport,
 }
 
 pub async fn handle_connection(engine: Arc<Engine>, conn: Connection) {
@@ -128,6 +174,7 @@ pub(crate) async fn handle(
         out,
         handoffs,
         operations: Arc::new(tokio::sync::Semaphore::new(16)),
+        backlog: Arc::new(tokio::sync::Semaphore::new(CLIENT_BACKLOG)),
         greeted: false,
         incompatible: false,
         maintenance,
@@ -135,31 +182,45 @@ pub(crate) async fn handle(
         subscriptions: HashMap::new(),
         lagged: lagged.clone(),
     };
-    loop {
+    let ended = loop {
         let received = tokio::select! {
             biased;
-            _ = &mut invalid => break,
-            _ = lagged.notified() => {
-                tracing::warn!("closing connection whose env subscription lagged");
-                break;
-            }
-            Ok(_) = closing.wait_for(|closed| *closed) => break,
+            _ = &mut invalid => break Ended::Session,
+            _ = lagged.notified() => break Ended::Lagged,
+            Ok(_) = closing.wait_for(|closed| *closed) => break Ended::Daemon,
             received = reader.recv_json::<Request>() => received,
         };
         match received {
             Ok(Some(request)) => {
-                tokio::select! { biased; _ = &mut invalid => break, () = client.on_request(request) => () }
+                tokio::select! {
+                    biased;
+                    _ = &mut invalid => break Ended::Session,
+                    _ = lagged.notified() => break Ended::Lagged,
+                    () = client.on_request(request) => (),
+                }
             }
-            Ok(None) => break,
+            Ok(None) => break Ended::Peer,
             Err(TransportError::Json(err)) => {
                 tracing::debug!("malformed request: {err}");
                 continue;
             }
             Err(err) => {
                 tracing::debug!("connection error: {err}");
-                break;
+                break Ended::Transport;
             }
         }
+    };
+    let peer = client.principal.kind();
+    match ended {
+        Ended::Lagged => {
+            tracing::warn!(
+                client = peer,
+                "closing connection whose env subscription lagged"
+            )
+        }
+        Ended::Session => tracing::info!(client = peer, "connection closed: session ended"),
+        Ended::Transport => tracing::info!(client = peer, "connection closed: transport error"),
+        Ended::Daemon | Ended::Peer => tracing::debug!(client = peer, "connection closed"),
     }
     for (_, task) in client.subscriptions.drain() {
         task.abort();
@@ -184,6 +245,7 @@ struct Client {
     engine: Arc<Engine>,
     out: mpsc::Sender<ServerMessage>,
     operations: Arc<tokio::sync::Semaphore>,
+    backlog: Arc<tokio::sync::Semaphore>,
     handoffs: mpsc::Sender<(ServerMessage, AfterWrite)>,
     greeted: bool,
     incompatible: bool,
@@ -223,10 +285,8 @@ impl Client {
         }
     }
 
-    fn reply(&self, id: &str, result: Result<serde_json::Value, RpcError>) {
-        if self.out.try_send(response(id, result)).is_err() {
-            self.lagged.notify_one();
-        }
+    async fn reply(&self, id: &str, result: Result<serde_json::Value, RpcError>) {
+        let _ = self.out.send(response(id, result)).await;
     }
 
     fn permits_op(&self, op: &str) -> bool {
@@ -251,21 +311,22 @@ impl Client {
             self.reply(
                 &request.id,
                 Err(RpcError::new(ErrorCode::HandshakeRequired)),
-            );
+            )
+            .await;
             return;
         }
         let redact = match &self.principal {
             Principal::LocalOwner | Principal::DebugWeb => false,
             Principal::PairedClient { grants, .. } => {
                 if let Err(error) = crate::remote::permissions::authorize(grants, &request) {
-                    self.reply(&request.id, Err(error));
+                    self.reply(&request.id, Err(error)).await;
                     return;
                 }
                 !grants.contains(s1_protocol::remote::Scope::Providers)
             }
         };
         match request.op.as_str() {
-            s1_protocol::ops::ConnectWait::NAME => self.wait_connect(request),
+            s1_protocol::ops::ConnectWait::NAME => self.wait_connect(request).await,
             s1_protocol::ops::ConnectProof::NAME
             | s1_protocol::ops::ConnectInstall::NAME
             | s1_protocol::ops::ConnectHost::NAME
@@ -283,11 +344,12 @@ impl Client {
                         crate::remote::admin(&self.engine, &request, None).await
                     }
                     Principal::PairedClient { session, grants } => {
-                        crate::remote::admin(&self.engine, &request, Some((session, grants))).await
+                        let session = session.current();
+                        crate::remote::admin(&self.engine, &request, Some((&session, grants))).await
                     }
                     Principal::DebugWeb => Err(RpcError::new(ErrorCode::LocalOwnerRequired)),
                 };
-                self.reply(&request.id, result);
+                self.reply(&request.id, result).await;
             }
             s1_protocol::ops::EnvironmentDescribe::NAME => {
                 let result = request
@@ -301,10 +363,10 @@ impl Client {
                         )
                         .map_err(RpcError::internal)
                     });
-                self.reply(&request.id, result);
+                self.reply(&request.id, result).await;
             }
-            DaemonStop::NAME => self.stop(&request),
-            Hello::NAME => self.hello(&request),
+            DaemonStop::NAME => self.stop(&request).await,
+            Hello::NAME => self.hello(&request).await,
             EnvSubscribe::NAME => self.subscribe_env(&request, redact).await,
             s1_protocol::ops::SettingsGet::NAME | s1_protocol::ops::SettingsUpdate::NAME
                 if redact =>
@@ -314,34 +376,34 @@ impl Client {
                     crate::remote::permissions::redact(&mut settings);
                     serde_json::to_value(settings).map_err(RpcError::internal)
                 });
-                self.reply(&request.id, settings);
+                self.reply(&request.id, settings).await;
             }
-            ThreadSubscribe::NAME => self.subscribe_thread(&request),
+            ThreadSubscribe::NAME => self.subscribe_thread(&request).await,
             ThreadUnsubscribe::NAME => {
                 let result = request.params::<ThreadUnsubscribe>().map(|p| {
                     self.untrack(&StreamId::Thread(p.thread_id));
                     serde_json::json!(Empty {})
                 });
-                self.reply(&request.id, result);
+                self.reply(&request.id, result).await;
             }
-            TerminalAttach::NAME => self.terminal_attach(&request),
+            TerminalAttach::NAME => self.terminal_attach(&request).await,
             TerminalDetach::NAME => {
                 let result = request.params::<TerminalDetach>().map(|p| {
                     self.untrack(&StreamId::Terminal(p.terminal_id));
                     serde_json::json!(Empty {})
                 });
-                self.reply(&request.id, result);
+                self.reply(&request.id, result).await;
             }
-            ThreadHistory::NAME => self.thread_history(&request),
-            op if crate::rpc::dispatch::is_detached(op) => self.detach(request),
+            ThreadHistory::NAME => self.thread_history(&request).await,
+            op if crate::rpc::dispatch::is_detached(op) => self.detach(request).await,
             _ => {
                 let result = self.engine.handle(&request).await;
-                self.reply(&request.id, result);
+                self.reply(&request.id, result).await;
             }
         }
     }
 
-    fn stop(&self, request: &Request) {
+    async fn stop(&self, request: &Request) {
         let allowed = request.params::<DaemonStop>().and_then(|_| {
             if self.principal != Principal::LocalOwner {
                 return Err(ErrorCode::LocalOwnerRequired.into());
@@ -351,7 +413,7 @@ impl Client {
                 .map_or(Ok(()), |code| Err(code.into()))
         });
         if let Err(error) = allowed {
-            self.reply(&request.id, Err(error));
+            self.reply(&request.id, Err(error)).await;
             return;
         }
         let reply = response(&request.id, Ok(serde_json::json!(Empty {})));
@@ -360,7 +422,7 @@ impl Client {
         }
     }
 
-    fn terminal_attach(&mut self, request: &Request) {
+    async fn terminal_attach(&mut self, request: &Request) {
         let attached = request.params::<TerminalAttach>().and_then(|p| {
             let (attachment, forward) =
                 self.engine
@@ -371,14 +433,14 @@ impl Client {
         });
         match attached {
             Ok((value, stream, forward)) => {
-                self.reply(&request.id, Ok(value));
+                self.reply(&request.id, Ok(value)).await;
                 self.track(stream, tokio::spawn(forward));
             }
-            Err(err) => self.reply(&request.id, Err(err)),
+            Err(err) => self.reply(&request.id, Err(err)).await,
         }
     }
 
-    fn thread_history(&self, request: &Request) {
+    async fn thread_history(&self, request: &Request) {
         let result = request.params::<ThreadHistory>().and_then(|p| {
             let (items, has_more) =
                 self.engine
@@ -396,18 +458,20 @@ impl Client {
             })
             .map_err(RpcError::internal)
         });
-        self.reply(&request.id, result);
+        self.reply(&request.id, result).await;
     }
 
-    fn wait_connect(&self, request: Request) {
+    async fn wait_connect(&self, request: Request) {
         if self.principal == Principal::DebugWeb {
-            self.reply(&request.id, Err(ErrorCode::LocalOwnerRequired.into()));
+            self.reply(&request.id, Err(ErrorCode::LocalOwnerRequired.into()))
+                .await;
             return;
         }
         let out = self.out.clone();
         let engine = self.engine.clone();
         let Some(permits) = admit_operation(self.operations.clone(), &DETACHED) else {
-            self.reply(&request.id, Err(ErrorCode::Disconnected.into()));
+            self.reply(&request.id, Err(ErrorCode::Disconnected.into()))
+                .await;
             return;
         };
         tokio::spawn(async move {
@@ -422,21 +486,30 @@ impl Client {
         });
     }
 
-    fn detach(&self, request: Request) {
+    async fn detach(&self, request: Request) {
         let owner = match &self.principal {
-            Principal::PairedClient { session, .. } => format!("paired/{session}"),
+            Principal::PairedClient { session, .. } => format!("paired/{}", session.current()),
             Principal::LocalOwner => "local".to_owned(),
             Principal::DebugWeb => "debug-web".to_owned(),
         };
-        let Some(permits) = admit_operation(self.operations.clone(), &DETACHED) else {
-            self.lagged.notify_one();
+        let Ok(queued) = self.backlog.clone().try_acquire_owned() else {
+            tracing::warn!(op = %request.op, "refusing a request beyond the client backlog");
+            self.reply(&request.id, Err(ErrorCode::Disconnected.into()))
+                .await;
             return;
         };
         let engine = self.engine.clone();
         let out = self.out.downgrade();
         let handoffs = self.handoffs.downgrade();
+        let operations = self.operations.clone();
         tokio::spawn(async move {
-            let _permits = permits;
+            let _queued = queued;
+            let Ok(_client) = operations.acquire_owned().await else {
+                return;
+            };
+            let Ok(_daemon) = DETACHED.acquire().await else {
+                return;
+            };
             if out.strong_count() == 0 {
                 return;
             }
@@ -462,7 +535,7 @@ impl Client {
         });
     }
 
-    fn hello(&mut self, request: &Request) {
+    async fn hello(&mut self, request: &Request) {
         use s1_protocol::{PROTOCOL_VERSION, remote::Scope, update::ProtocolMismatchData};
         let restrict = |update: &mut s1_protocol::update::UpdateCapabilities| {
             if let Principal::PairedClient { grants, .. } = &self.principal {
@@ -502,7 +575,7 @@ impl Client {
         self.incompatible = result
             .as_ref()
             .is_err_and(|error| error.code == ErrorCode::ProtocolMismatch);
-        self.reply(&request.id, result);
+        self.reply(&request.id, result).await;
     }
 
     async fn subscribe_env(&mut self, request: &Request, redact: bool) {
@@ -510,7 +583,7 @@ impl Client {
         let env_seq = self.engine.hub().env_seq();
         let mut snapshot = match self.engine.env_snapshot(env_seq).await {
             Ok(snapshot) => snapshot,
-            Err(err) => return self.reply(&request.id, Err(err)),
+            Err(err) => return self.reply(&request.id, Err(err)).await,
         };
         if redact {
             crate::remote::permissions::redact(&mut snapshot.settings);
@@ -518,7 +591,8 @@ impl Client {
         self.reply(
             &request.id,
             serde_json::to_value(snapshot).map_err(RpcError::internal),
-        );
+        )
+        .await;
         let out = self.out.clone();
         let lagged = self.lagged.clone();
         let task = tokio::spawn(async move {
@@ -555,15 +629,15 @@ impl Client {
         self.track(StreamId::Env, task);
     }
 
-    fn subscribe_thread(&mut self, request: &Request) {
+    async fn subscribe_thread(&mut self, request: &Request) {
         let params = match request.params::<ThreadSubscribe>() {
             Ok(p) => p,
-            Err(err) => return self.reply(&request.id, Err(err)),
+            Err(err) => return self.reply(&request.id, Err(err)).await,
         };
         let store = self.engine.store().clone();
         let thread = match store.thread(&params.thread_id) {
             Ok(t) => t,
-            Err(err) => return self.reply(&request.id, Err(err.into())),
+            Err(err) => return self.reply(&request.id, Err(err.into())).await,
         };
         let live = self.engine.hub().subscribe_thread(&thread.thread_id);
         let last_seq = store
@@ -607,7 +681,8 @@ impl Client {
         self.reply(
             &request.id,
             result.and_then(|r| serde_json::to_value(r).map_err(RpcError::internal)),
-        );
+        )
+        .await;
         if !ok {
             return;
         }

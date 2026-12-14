@@ -1,9 +1,9 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
 use std::sync::{
     Arc,
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicI64, AtomicU64, Ordering},
 };
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Duration;
@@ -24,7 +24,7 @@ use s1_protocol::version::PROTOCOL_VERSION;
 use s1_protocol::{ErrorCode, RpcError};
 #[cfg(not(target_arch = "wasm32"))]
 use s1_transport::connect_local;
-use s1_transport::{Connection, ConnectionWriter, TransportError};
+use s1_transport::{Connection, TransportError};
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 #[cfg(not(target_arch = "wasm32"))]
@@ -79,17 +79,52 @@ pub(super) struct MaintenanceCall {
     pub(super) reply: oneshot::Sender<Result<Value, RpcError>>,
 }
 
+const RESEND_LIMIT: u32 = 2;
+const RESEND_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
+
+#[derive(Default)]
+pub(super) struct Presence {
+    online: std::sync::atomic::AtomicBool,
+    changed: tokio::sync::Notify,
+}
+
+impl Presence {
+    fn set(&self, online: bool) {
+        self.online.store(online, Ordering::Release);
+        self.changed.notify_waiters();
+    }
+
+    async fn returned(&self, limit: std::time::Duration) -> bool {
+        let expired = super::remote::delay(limit);
+        tokio::pin!(expired);
+        loop {
+            let changed = self.changed.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
+            if self.online.load(Ordering::Acquire) {
+                return true;
+            }
+            tokio::select! {
+                () = &mut changed => (),
+                () = &mut expired => return false,
+            }
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct SessionHandle {
     namespace: Arc<std::sync::Mutex<String>>,
     serial: Arc<AtomicU64>,
     generation: Option<Arc<AtomicU64>>,
+    presence: Arc<Presence>,
     tx: mpsc::UnboundedSender<Command>,
 }
 
 pub struct SessionInbox {
     namespace: Arc<std::sync::Mutex<String>>,
     pub(super) generation: Option<Arc<AtomicU64>>,
+    presence: Arc<Presence>,
     rx: mpsc::UnboundedReceiver<Command>,
     client: mpsc::WeakUnboundedSender<Command>,
 }
@@ -104,17 +139,20 @@ fn make_channel(generation: Option<Arc<AtomicU64>>) -> (SessionHandle, SessionIn
     let (tx, rx) = mpsc::unbounded_channel();
     let client = tx.downgrade();
     let namespace: Arc<std::sync::Mutex<String>> = Arc::default();
+    let presence: Arc<Presence> = Arc::default();
     (
         SessionHandle {
             namespace: namespace.clone(),
             serial: Arc::default(),
             tx,
             generation: generation.clone(),
+            presence: presence.clone(),
         },
         SessionInbox {
             client,
             rx,
             generation,
+            presence,
             namespace,
         },
     )
@@ -161,6 +199,25 @@ impl SessionHandle {
         serde_json::from_value(value).map_err(RpcError::internal)
     }
 
+    pub async fn request_resilient<O: Op>(
+        &self,
+        params: &O::Params,
+    ) -> Result<O::Output, RpcError> {
+        let mut resends = 0;
+        loop {
+            let lost = match self.request::<O>(params).await {
+                Err(error) if error.code == ErrorCode::Disconnected && resends < RESEND_LIMIT => {
+                    error
+                }
+                settled => return settled,
+            };
+            resends += 1;
+            if !self.presence.returned(RESEND_WAIT).await {
+                return Err(lost);
+            }
+        }
+    }
+
     async fn maintenance<O: Op>(&self, params: &O::Params) -> Result<O::Output, RpcError> {
         let request = Request::new::<O>("maintenance", params).map_err(RpcError::internal)?;
         let (reply, receive) = oneshot::channel();
@@ -199,7 +256,12 @@ impl SessionInbox {
             serial: Arc::default(),
             namespace: self.namespace.clone(),
             generation: self.generation.clone(),
+            presence: self.presence.clone(),
         })
+    }
+    pub(super) fn attach(&self, wire: &mut Wire) {
+        wire.generation = self.generation.clone();
+        wire.presence = Some(self.presence.clone());
     }
     pub(super) fn set_namespace(&self, value: String) {
         *self.namespace.lock().unwrap_or_else(|e| e.into_inner()) = value;
@@ -295,6 +357,7 @@ pub async fn run_until(
             Outcome::Closed => return,
             Outcome::Failed(reason) => reason,
         };
+        super::remote::journal::note("local", format_args!("lost reason={reason:?}"));
         failures = failures.saturating_add(1);
         tokio::select! {
             biased;
@@ -332,6 +395,7 @@ async fn run_local(
                 return Outcome::Closed;
             }
             let mut wire = Wire::new(conn);
+            inbox.attach(&mut wire);
             let result = wire.serve(inbox, updates, watched).await;
             if wire.reached_online {
                 *failures = 0;
@@ -518,16 +582,21 @@ pub(super) async fn exchange(
     Ok(reply)
 }
 
+const OUTBOUND_QUEUE: usize = 256;
+
 pub(super) struct Wire {
-    writer: ConnectionWriter,
+    outbound: mpsc::Sender<Request>,
+    queued: VecDeque<Request>,
     inbound: mpsc::Receiver<ServerMessage>,
-    reader: futures::future::AbortHandle,
+    tasks: [futures::future::AbortHandle; 2],
     pending: HashMap<String, Pending>,
     next: u64,
+    pub(super) last_inbound: Arc<AtomicI64>,
     pub(super) initial: Option<EnvSnapshot>,
     pub(super) reached_online: bool,
     pub(super) online_since: Option<i64>,
-    pub(super) generation: Option<Arc<AtomicU64>>,
+    generation: Option<Arc<AtomicU64>>,
+    presence: Option<Arc<Presence>>,
     pub(super) descriptor_changed: Arc<tokio::sync::Notify>,
     pub(super) remote_status: Option<super::remote::Status>,
 }
@@ -539,83 +608,107 @@ impl Drop for Wire {
         {
             g.fetch_add(1, Ordering::AcqRel);
         }
-        self.reader.abort();
+        if let Some(presence) = &self.presence {
+            presence.set(false);
+        }
+        for task in &self.tasks {
+            task.abort();
+        }
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn background(task: impl Future<Output = ()> + Send + 'static) -> futures::future::AbortHandle {
+    let (handle, cancel) = futures::future::AbortHandle::new_pair();
+    tokio::spawn(async move {
+        let _ = futures::future::Abortable::new(task, cancel).await;
+    });
+    handle
+}
+
+#[cfg(target_arch = "wasm32")]
+fn background(task: impl Future<Output = ()> + 'static) -> futures::future::AbortHandle {
+    let (handle, cancel) = futures::future::AbortHandle::new_pair();
+    super::remote::web::spawn(Box::pin(async move {
+        let _ = futures::future::Abortable::new(task, cancel).await;
+    }));
+    handle
 }
 
 impl Wire {
     pub(super) fn new(conn: Connection) -> Self {
-        let (writer, mut reader) = conn.split();
+        let (mut writer, mut reader) = conn.split();
         let (tx, inbound) = mpsc::channel(128);
-        let (abort_reader, cancel) = futures::future::AbortHandle::new_pair();
-        let task = async move {
-            let _ = futures::future::Abortable::new(
-                async move {
-                    loop {
-                        match reader.recv_json::<ServerMessage>().await {
-                            Ok(Some(message)) => {
-                                if tx.send(message).await.is_err() {
-                                    break;
-                                }
-                            }
-                            Ok(None) => break,
-                            Err(TransportError::Json(_)) => continue,
-                            Err(_) => break,
+        let last_inbound = Arc::new(AtomicI64::new(super::remote::now()));
+        let seen = last_inbound.clone();
+        let reading = background(async move {
+            loop {
+                match reader.recv_json::<ServerMessage>().await {
+                    Ok(Some(message)) => {
+                        seen.store(super::remote::now(), Ordering::Release);
+                        if tx.send(message).await.is_err() {
+                            break;
                         }
                     }
-                },
-                cancel,
-            )
-            .await;
-        };
-        #[cfg(not(target_arch = "wasm32"))]
-        tokio::spawn(task);
-        #[cfg(target_arch = "wasm32")]
-        super::remote::web::spawn(Box::pin(task));
+                    Ok(None) => break,
+                    Err(TransportError::Json(_)) => continue,
+                    Err(_) => break,
+                }
+            }
+        });
+        let (outbound, mut requests) = mpsc::channel::<Request>(16);
+        let writing = background(async move {
+            while let Some(request) = requests.recv().await {
+                if writer.send_json(&request).await.is_err() {
+                    break;
+                }
+            }
+        });
         Self {
-            writer,
+            outbound,
+            queued: VecDeque::new(),
             inbound,
-            reader: abort_reader,
+            tasks: [reading, writing],
             pending: HashMap::new(),
             next: 1,
+            last_inbound,
             initial: None,
             reached_online: false,
             online_since: None,
             descriptor_changed: Default::default(),
             remote_status: None,
             generation: None,
+            presence: None,
         }
     }
 
-    async fn send(&mut self, op: &str, params: Value, pending: Pending) -> bool {
+    fn send(&mut self, op: &str, params: Value, pending: Pending) {
         let id = format!("c_{}", self.next);
         self.next += 1;
-        let request = Request {
+        self.queued.push_back(Request {
             id: id.clone(),
             op: op.to_owned(),
             params,
-        };
-        if self.writer.send_json(&request).await.is_err() {
-            return false;
-        }
+        });
         self.pending.insert(id, pending);
-        true
     }
 
-    async fn send_op<O: Op>(&mut self, params: &O::Params, pending: Pending) -> bool {
+    fn send_op<O: Op>(&mut self, params: &O::Params, pending: Pending) -> bool {
         match serde_json::to_value(params) {
-            Ok(value) => self.send(O::NAME, value, pending).await,
+            Ok(value) => {
+                self.send(O::NAME, value, pending);
+                true
+            }
             Err(_) => false,
         }
     }
 
-    async fn subscribe(&mut self, thread: ThreadId, after_seq: Option<u64>) -> bool {
+    fn subscribe(&mut self, thread: ThreadId, after_seq: Option<u64>) -> bool {
         let params = ThreadSubscribeParams {
             thread_id: thread.clone(),
             after_seq,
         };
         self.send_op::<ThreadSubscribe>(&params, Pending::Subscribe(thread))
-            .await
     }
 
     pub(super) async fn serve(
@@ -625,28 +718,34 @@ impl Wire {
         watched: &mut Watched,
     ) -> Outcome {
         if let Some(snapshot) = self.initial.take() {
-            match self.synchronized(snapshot, updates) {
-                Ok(true) => (),
-                Ok(false) => return Outcome::Closed,
-                Err(e) => return Outcome::Failed(e),
+            if !self.synchronized(snapshot, updates).await {
+                return Outcome::Closed;
             }
-        } else if !self.send_op::<EnvSubscribe>(&Empty {}, Pending::Env).await {
+        } else if !self.send_op::<EnvSubscribe>(&Empty {}, Pending::Env) {
             return Outcome::Failed(OfflineReason::Disconnected);
         }
         let resume: Vec<(ThreadId, Option<u64>)> =
             watched.iter().map(|(t, s)| (t.clone(), *s)).collect();
         for (thread, after) in resume {
-            if !self.subscribe(thread, after).await {
+            if !self.subscribe(thread, after) {
                 return Outcome::Failed(OfflineReason::Disconnected);
             }
         }
         loop {
             tokio::select! {
-                command = inbox.rx.recv() => {
+                permit = self.outbound.clone().reserve_owned(), if !self.queued.is_empty() => {
+                    let Ok(permit) = permit else {
+                        return Outcome::Failed(OfflineReason::Disconnected);
+                    };
+                    if let Some(request) = self.queued.pop_front() {
+                        permit.send(request);
+                    }
+                }
+                command = inbox.rx.recv(), if self.queued.len() < OUTBOUND_QUEUE => {
                     let Some(command) = command else {
                         return Outcome::Closed;
                     };
-                    if !self.on_command(command, watched).await {
+                    if !self.on_command(command, watched) {
                         return Outcome::Failed(OfflineReason::Disconnected);
                     }
                 }
@@ -654,7 +753,7 @@ impl Wire {
                     let Some(message) = message else {
                         return Outcome::Failed(OfflineReason::Disconnected);
                     };
-                    match self.on_message(message, updates, watched) {
+                    match self.on_message(message, updates, watched).await {
                         Ok(true) => {}
                         Ok(false) => return Outcome::Closed,
                         Err(reason) => {
@@ -667,7 +766,7 @@ impl Wire {
         }
     }
 
-    async fn on_command(&mut self, command: Command, watched: &mut Watched) -> bool {
+    fn on_command(&mut self, command: Command, watched: &mut Watched) -> bool {
         match command {
             Command::Maintenance(MaintenanceCall { reply, .. }) => {
                 let _ = reply.send(Err(ErrorCode::Disconnected.into()));
@@ -678,14 +777,13 @@ impl Wire {
                     return true;
                 }
                 watched.insert(thread.clone(), after);
-                self.subscribe(thread, after).await
+                self.subscribe(thread, after)
             }
             Command::Unwatch(thread) => {
                 if watched.remove(&thread).is_none() {
                     return true;
                 }
                 self.send_op::<ThreadUnsubscribe>(&ThreadRef { thread_id: thread }, Pending::Ignore)
-                    .await
             }
             Command::Call {
                 generation,
@@ -701,12 +799,13 @@ impl Wire {
                     let _ = reply.send(Err(ErrorCode::Disconnected.into()));
                     return true;
                 }
-                self.send(op, params, Pending::Reply(reply)).await
+                self.send(op, params, Pending::Reply(reply));
+                true
             }
         }
     }
 
-    fn on_message(
+    async fn on_message(
         &mut self,
         message: ServerMessage,
         updates: &mpsc::Sender<Update>,
@@ -717,7 +816,7 @@ impl Wire {
                 let Some(pending) = self.pending.remove(&response.id) else {
                     return Ok(true);
                 };
-                self.on_response(pending, response, updates, watched)
+                self.on_response(pending, response, updates, watched).await
             }
             ServerMessage::Event(frame) => {
                 if self.remote_status.is_some()
@@ -731,18 +830,18 @@ impl Wire {
                 {
                     *slot = Some(slot.map_or(frame.seq, |s| s.max(frame.seq)));
                 }
-                deliver(updates, Update::Event(frame))
+                Ok(deliver(updates, Update::Event(frame)).await)
             }
         }
     }
 
-    fn synchronized(
+    async fn synchronized(
         &mut self,
         snapshot: EnvSnapshot,
         updates: &mpsc::Sender<Update>,
-    ) -> Result<bool, OfflineReason> {
-        if !deliver(updates, Update::Snapshot(Box::new(snapshot)))? {
-            return Ok(false);
+    ) -> bool {
+        if !deliver(updates, Update::Snapshot(Box::new(snapshot))).await {
+            return false;
         }
         if !self.reached_online {
             if let Some(g) = &self.generation {
@@ -750,15 +849,18 @@ impl Wire {
             }
             self.online_since = Some(super::remote::now());
             self.reached_online = true;
+            if let Some(presence) = &self.presence {
+                presence.set(true);
+            }
             let update = match self.remote_status.clone() {
                 Some(status) => Update::Remote(status),
                 None => Update::Link(Link::Online),
             };
-            return deliver(updates, update);
+            return deliver(updates, update).await;
         }
-        Ok(true)
+        true
     }
-    fn on_response(
+    async fn on_response(
         &mut self,
         pending: Pending,
         response: Response,
@@ -770,7 +872,7 @@ impl Wire {
                 let snapshot = response
                     .decode::<EnvSubscribe>()
                     .map_err(|e| OfflineReason::Rejected(e.code))?;
-                self.synchronized(snapshot, updates)
+                Ok(self.synchronized(snapshot, updates).await)
             }
             Pending::Subscribe(thread) => match response.decode::<ThreadSubscribe>() {
                 Ok(subscription) => {
@@ -781,7 +883,7 @@ impl Wire {
                         };
                         *slot = Some(slot.map_or(seq, |s| s.max(seq)));
                     }
-                    deliver(updates, Update::Subscribed(thread, subscription))
+                    Ok(deliver(updates, Update::Subscribed(thread, subscription)).await)
                 }
                 Err(error) => {
                     let retryable =
@@ -789,7 +891,7 @@ impl Wire {
                     if !retryable {
                         watched.remove(&thread);
                     }
-                    let delivered = deliver(updates, Update::SubscribeFailed(thread, error))?;
+                    let delivered = deliver(updates, Update::SubscribeFailed(thread, error)).await;
                     if retryable {
                         return Err(OfflineReason::Disconnected);
                     }
@@ -805,12 +907,8 @@ impl Wire {
     }
 }
 
-fn deliver(tx: &mpsc::Sender<Update>, update: Update) -> Result<bool, OfflineReason> {
-    match tx.try_send(update) {
-        Ok(()) => Ok(true),
-        Err(mpsc::error::TrySendError::Closed(_)) => Ok(false),
-        Err(mpsc::error::TrySendError::Full(_)) => Err(OfflineReason::Disconnected),
-    }
+async fn deliver(tx: &mpsc::Sender<Update>, update: Update) -> bool {
+    tx.send(update).await.is_ok()
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -910,6 +1008,91 @@ mod tests {
             };
             let ((), result) = tokio::join!(serve, stop_local_daemon(&socket));
             assert_eq!(result.map_err(|e| e.code), expected);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_request_lost_with_its_socket_is_sent_again_once_the_session_returns() {
+        let (handle, mut inbox) = channel();
+        let thread = ThreadRef {
+            thread_id: ThreadId::from_raw("thr_a"),
+        };
+        let peer = async {
+            for answered in [false, true] {
+                let Some(Command::Call { reply, .. }) = inbox.rx.recv().await else {
+                    panic!("expected a call");
+                };
+                if answered {
+                    reply.send(Ok(serde_json::json!({}))).unwrap();
+                } else {
+                    drop(reply);
+                    inbox.presence.set(true);
+                }
+            }
+        };
+        let (sent, ()) = tokio::join!(handle.request_resilient::<ThreadUnsubscribe>(&thread), peer);
+        sent.unwrap();
+
+        inbox.presence.set(false);
+        let gone = async {
+            let Some(Command::Call { reply, .. }) = inbox.rx.recv().await else {
+                panic!("expected a call");
+            };
+            drop(reply);
+        };
+        let (sent, ()) = tokio::join!(handle.request_resilient::<ThreadUnsubscribe>(&thread), gone);
+        assert_eq!(sent.unwrap_err().code, ErrorCode::Disconnected);
+    }
+
+    #[tokio::test]
+    async fn a_slow_consumer_delays_the_stream_and_keeps_the_session() {
+        const EVENTS: u64 = 600;
+        let (client, server) = tokio::io::duplex(4096);
+        let mut server = Connection::new(server);
+        let (handle, mut inbox) = channel();
+        let (updates, mut observed) = mpsc::channel(1);
+        let mut wire = Wire::new(Connection::new(client));
+        let mut watched = Watched::new();
+        let serving = wire.serve(&mut inbox, &updates, &mut watched);
+        let peer = async {
+            for seq in 1..=EVENTS {
+                let frame = EventFrame {
+                    stream: StreamId::Env,
+                    seq,
+                    event: serde_json::json!({ "type": "noise" }),
+                };
+                server
+                    .send_json(&ServerMessage::Event(frame))
+                    .await
+                    .unwrap();
+            }
+            let mut asked = Vec::new();
+            while asked.len() < 3 {
+                asked.push(server.recv_json::<Request>().await.unwrap().unwrap().op);
+            }
+            asked
+        };
+        let consumer = async {
+            for thread in ["thr_a", "thr_b"] {
+                handle.watch(ThreadId::from_raw(thread), None);
+            }
+            let mut seen = 0;
+            while seen < EVENTS {
+                tokio::task::yield_now().await;
+                match observed.recv().await {
+                    Some(Update::Event(frame)) => {
+                        seen += 1;
+                        assert_eq!(frame.seq, seen);
+                    }
+                    other => panic!("unexpected update: {other:?}"),
+                }
+            }
+        };
+        tokio::select! {
+            outcome = serving => panic!("session ended: {}", matches!(outcome, Outcome::Closed)),
+            (asked, ()) = async { tokio::join!(peer, consumer) } => {
+                assert_eq!(asked, [EnvSubscribe::NAME, ThreadSubscribe::NAME, ThreadSubscribe::NAME]);
+            }
         }
     }
 

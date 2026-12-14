@@ -1,8 +1,15 @@
 import { signal, windowSize } from "nsh";
-import { clamp, toggled } from "../lib/collections";
+import { clamp } from "../lib/collections";
 import { flag, json, number, persisted } from "../lib/persisted";
 
-export type DetailsRow = "location" | "editor" | "branch" | "pr" | "issues" | "changes" | "git" | "subagents" | "context";
+export type DetailsRow = "location" | "editor" | "branch" | "pr" | "issues" | "changes" | "git" | "subagents" | "tasks" | "context" | "usage";
+
+const rowDefaults: Record<DetailsRow, boolean> = {
+  location: true, editor: true, branch: true, pr: true, issues: true, changes: true, git: true, subagents: true,
+  tasks: false, context: true, usage: false,
+};
+
+type RowOverrides = Partial<Record<DetailsRow, boolean>>;
 
 const DEFAULT_WORKBENCH_WIDTH = 540;
 const MIN_WORKBENCH_WIDTH = 360;
@@ -12,13 +19,10 @@ const fileTree = persisted("files-tree-open", true, flag);
 export const toolsPreference = persisted("details-card", true, flag);
 export const toolsExpanded = persisted("tools-expanded", false, flag);
 
-const hiddenRows = persisted<ReadonlySet<DetailsRow>>("details-card-rows", new Set(), {
-  parse: json<ReadonlySet<DetailsRow>>(hiddenRowsFrom, new Set()).parse,
-  format: (rows) => JSON.stringify([...rows]),
-});
+const rowOverrides = persisted<RowOverrides>("details-card-rows", {}, json<RowOverrides>(overridesFrom, {}));
 
 export type SummaryKind = "changes" | "links" | "crew";
-export type ToolPanel = SummaryKind | "context" | "location";
+export type ToolPanel = SummaryKind | "tasks" | "context" | "usage" | "location";
 
 export const temporaryTools = signal(false);
 export const temporaryExpanded = signal(false);
@@ -38,15 +42,27 @@ export const workbenchMaxWidth = () =>
 
 export const fileTreeOpen = () => fileTree();
 export const setFileTreeOpen = (open: boolean) => fileTree.set(open);
-export const detailsRowVisible = (row: DetailsRow) => !hiddenRows().has(row);
+export const detailsRowVisible = (row: DetailsRow) => rowOverrides()[row] ?? rowDefaults[row];
 
-function hiddenRowsFrom(data: unknown): ReadonlySet<DetailsRow> | undefined {
-  return Array.isArray(data) ? new Set(data.filter((row): row is DetailsRow => typeof row === "string")) : undefined;
+const isDetailsRow = (row: unknown): row is DetailsRow => typeof row === "string" && Object.hasOwn(rowDefaults, row);
+
+function overridesFrom(data: unknown): RowOverrides | undefined {
+  if (Array.isArray(data)) return Object.fromEntries(data.filter(isDetailsRow).map((row) => [row, false]));
+  if (!data || typeof data !== "object") return undefined;
+  return Object.fromEntries(Object.entries(data).filter(([row, shown]) => isDetailsRow(row) && typeof shown === "boolean"));
 }
 
 export function setWorkbenchWidth(width: number) {
   workbenchWidth.set(Math.round(clamp(width, MIN_WORKBENCH_WIDTH, workbenchMaxWidth())));
 }
 
-export const setDetailsRowVisible = (row: DetailsRow, visible: boolean) => hiddenRows.set(toggled(hiddenRows(), row, !visible));
-export const resetDetailsRows = () => hiddenRows.reset();
+export function setDetailsRowVisible(row: DetailsRow, visible: boolean) {
+  rowOverrides.update((overrides) => {
+    const next = { ...overrides };
+    if (visible === rowDefaults[row]) delete next[row];
+    else next[row] = visible;
+    return next;
+  });
+}
+
+export const resetDetailsRows = () => rowOverrides.reset();

@@ -1,6 +1,8 @@
 import { batch, signal } from "nsh";
 import { Client } from "s1-native";
 import type { AgentView, ApprovalView, Connection, EnvironmentView, ProjectView, SettingsView, ThreadRef, ThreadView } from "./types";
+import { later } from "../lib/timers";
+import { recoveryTracker } from "./recovery";
 import { connectWeb } from "./web";
 
 export const LOCAL = "local";
@@ -75,7 +77,10 @@ export const settings = () => settingsIn(LOCAL);
 const receiveSettings = (envId: string, next: SettingsView) => settingsByEnv.set({ ...settingsByEnv(), [envId]: next });
 export const approvals = () => approvalsSignal();
 
+const recovery = recoveryTracker(later);
+
 export const environmentOf = (envId: string) => environmentsSignal().find((env) => env.envId === envId);
+export const isInterrupted = (envId: string) => recovery.interrupted(envId, environmentOf(envId)?.connection);
 export const localEnvironment = () => environmentOf(LOCAL);
 export const isOnline = (envId: string) => environmentOf(envId)?.connection === "online";
 export const canManageLinks = (thread: ThreadRef & { archived: boolean }) =>
@@ -243,9 +248,13 @@ Client.onEnvironments((next) => {
   const before = new Map(environmentsSignal().map((env) => [env.envId, env.connection]));
   environmentsSignal.set(next);
   syncSubscriptions(next);
+  const present = new Set(next.map((env) => env.envId));
+  for (const env of next) recovery.track(env.envId, env.connection);
+  for (const envId of before.keys()) if (!present.has(envId)) recovery.track(envId, undefined);
   for (const env of next) if (env.connection !== before.get(env.envId)) connectionChanged.emit(env.envId, env.connection);
 });
 syncSubscriptions(environmentsSignal());
+for (const env of environmentsSignal()) recovery.track(env.envId, env.connection);
 Client.onProjects(LOCAL, (next) => projectsByEnv.set(LOCAL, next));
 Client.onThreads(LOCAL, (next) => receiveThreads(LOCAL, next));
 Client.onAgents(LOCAL, (next) => agentsByEnv.set(LOCAL, next));

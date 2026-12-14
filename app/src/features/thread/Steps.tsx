@@ -61,7 +61,7 @@ function approvalFor(value: ItemView) {
   return approvals().find((approval) => approval.itemId === value.itemId);
 }
 
-function PlanList(props: { value: ItemView }) {
+export function PlanList(props: { value: ItemView }) {
   return (
     <View class="gap-1">
       <Each of={props.value.entries} key="index">
@@ -72,7 +72,7 @@ function PlanList(props: { value: ItemView }) {
               size={14}
               tone={entry().status === "pending" ? "4" : "2"}
             />
-            <Txt size="step" tone={entry().status === "inProgress" ? "1" : "3"}>
+            <Txt size="step" tone={entry().status === "inProgress" ? "1" : "3"} shrink>
               {entry().content}
             </Txt>
           </View>

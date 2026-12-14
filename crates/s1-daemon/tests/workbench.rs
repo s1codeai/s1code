@@ -41,10 +41,10 @@ struct Harness {
     dir: tempfile::TempDir,
 }
 
-fn git(dir: &Path, args: &[&str]) {
+fn git(dir: &Path, args: &[&str]) -> String {
     let null_path = if cfg!(windows) { "NUL" } else { "/dev/null" };
     let hooks_path = format!("core.hooksPath={null_path}");
-    let status = Command::new("git")
+    let output = Command::new("git")
         .args([
             "-c",
             "user.name=Tester",
@@ -61,11 +61,10 @@ fn git(dir: &Path, args: &[&str]) {
         .current_dir(dir)
         .env("GIT_CONFIG_GLOBAL", null_path)
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
+        .output()
         .unwrap();
-    assert!(status.success(), "git {args:?} failed");
+    assert!(output.status.success(), "git {args:?} failed");
+    String::from_utf8(output.stdout).unwrap()
 }
 
 fn write(dir: &Path, path: &str, text: &str) {
@@ -635,6 +634,66 @@ async fn a_running_thread_blocks_ref_changes_on_its_checkout_but_not_commits() {
         .await
         .unwrap();
     assert!(matches!(committed.commit, GitCommitStep::Created { .. }));
+}
+
+#[tokio::test]
+async fn commit_includes_deletions_that_are_already_staged() {
+    let h = setup(repo).await;
+    let root = h.dir.path();
+    let commit = |id: &str, file_paths: Option<Vec<String>>| GitRunStackedActionParams {
+        action_id: id.into(),
+        cwd: root.display().to_string(),
+        action: GitStackedAction::Commit,
+        commit_message: Some(format!("Commit {id}")),
+        feature_branch: None,
+        expected_branch: Some("feat".into()),
+        confirm_default: true,
+        confirm_destination: None,
+        file_paths,
+        thread_id: Some(h.thread.clone()),
+        project_id: None,
+    };
+    git(root, &["config", "user.name", "Tester"]);
+    git(root, &["config", "user.email", "t@example.com"]);
+    git(root, &["rm", "-q", "README.md"]);
+    let selected = h
+        .client
+        .request::<GitRunStackedAction>(&commit("selected", Some(vec!["README.md".into()])))
+        .await
+        .unwrap();
+    assert!(matches!(selected.commit, GitCommitStep::Created { .. }));
+    assert_eq!(
+        git(root, &["show", "--name-status", "--format=", "HEAD"]),
+        "D\tREADME.md\n"
+    );
+    assert_eq!(
+        git(root, &["status", "--porcelain"]),
+        " M src/b.txt\n?? notes/\n"
+    );
+    git(root, &["rm", "-q", "src/a.txt"]);
+    let all = h
+        .client
+        .request::<GitRunStackedAction>(&commit("all", None))
+        .await
+        .unwrap();
+    assert!(matches!(all.commit, GitCommitStep::Created { .. }));
+    assert_eq!(
+        git(root, &["show", "--name-status", "--format=", "HEAD"]),
+        "A\tnotes/c.txt\nD\tsrc/a.txt\nM\tsrc/b.txt\n"
+    );
+    assert_eq!(git(root, &["status", "--porcelain"]), "");
+    git(root, &["mv", "notes/c.txt", "notes/d.txt"]);
+    let renamed = h
+        .client
+        .request::<GitRunStackedAction>(&commit("renamed", Some(vec!["notes/d.txt".into()])))
+        .await
+        .unwrap();
+    assert!(matches!(renamed.commit, GitCommitStep::Created { .. }));
+    assert_eq!(
+        git(root, &["show", "--name-status", "--format=", "-M", "HEAD"]),
+        "R100\tnotes/c.txt\tnotes/d.txt\n"
+    );
+    assert_eq!(git(root, &["status", "--porcelain"]), "");
 }
 
 #[tokio::test]
