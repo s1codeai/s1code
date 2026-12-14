@@ -9,6 +9,11 @@ window_weeks = 12
 next = ["M19.2", "M19.3", "M19.1", "M19.4", "M19.7", "M19.5", "M19.6", "M19.8", "M18.2", "M18.3", "M18.4", "M18.5", "M18.6", "M4b.3", "M4b.11", "M9.2", "M8.1", "M13.3", "M8.8", "M13.H1", "M13.4", "M10.1"]
 
 [[changes]]
+kind = "added"
+target = "M4b.13"
+why = "开发者 2026-12-14 决定让连在一起的客户端一起更新：随应用打包的远端机器此前只能去那台机器手动更新"
+
+[[changes]]
 kind = "rescoped"
 target = "M4b"
 why = "开发者 2026-12-09 要求正式发布 v0.1：Developer ID 已到位，Apple 芯片与 Intel 两个 DMG 经签名、Apple 公证与装订后发布；Web 只是开发环境，不再进入任何发布产物"
@@ -1481,6 +1486,14 @@ title = "远端一行安装与首次启动"
 detail = "远端机器一行安装脚本（结尾给出配对链接）、正式的手动更新命令、应用不在「应用程序」里运行时的提示；依赖 M4b.1 的 Developer ID"
 effort = "M"
 layers = ["scripts", "N", "A"]
+
+[[milestones.items]]
+id = "M4b.13"
+title = "远端桌面应用一键更新"
+detail = """
+照 T3 `DesktopAppUpdate`、`remoteUpdateFlow`：随桌面应用打包的远端 Daemon 由本机应用登记为更新宿主，发起端分「准备」与「提交」两步让那台机器的应用自更新并重启，确认框计入它的运行中对话；其他客户端发现某台 Daemon 比自己新时立即检查应用"""
+effort = "L"
+layers = ["P", "D", "C", "N", "A"]
 
 [[milestones.items]]
 id = "M4b.12"

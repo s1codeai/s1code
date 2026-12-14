@@ -1,3 +1,5 @@
+mod desktop;
+
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
@@ -23,7 +25,8 @@ use s1_protocol::{
     update::{
         AgentUpdateFailure, AgentUpdateParams, AgentUpdateResult, DaemonInstallation,
         DaemonRelease, DaemonReleaseQuery, DaemonUpdateAccepted, DaemonUpdateFailure,
-        DaemonUpdateParams, ProtocolMismatchData, ReleaseChannel, RollbackReason,
+        DaemonUpdateParams, DesktopUpdateFailure, DesktopUpdateId, DesktopUpdateState,
+        DesktopUpdateTarget, ProtocolMismatchData, ReleaseChannel, RollbackReason,
     },
 };
 use tokio::sync::watch;
@@ -61,6 +64,10 @@ pub enum UpdateFailureKind {
     CommandFailed,
     StillOutdated,
     Interrupted,
+    DesktopInterrupted,
+    DesktopWrongVersion,
+    DesktopNotApplied,
+    DesktopUpdatesDisabled,
     NotSupported,
     NotNewer,
     ReleaseNotFound,
@@ -133,6 +140,23 @@ impl From<Problem> for UpdateFailureView {
                 DaemonUpdateFailure::InsufficientDisk => Kind::InsufficientDisk,
                 DaemonUpdateFailure::AlreadyUpdating => Kind::AlreadyUpdating,
                 DaemonUpdateFailure::LauncherRejected => Kind::LauncherRejected,
+            },
+            Problem::Desktop(failure) => match failure {
+                DesktopUpdateFailure::NotSupported => Kind::DesktopUpdatesDisabled,
+                DesktopUpdateFailure::NotNewer => Kind::NotNewer,
+                DesktopUpdateFailure::AlreadyUpdating => Kind::AlreadyUpdating,
+                DesktopUpdateFailure::ReleaseNotFound => Kind::ReleaseNotFound,
+                DesktopUpdateFailure::WrongVersion => Kind::DesktopWrongVersion,
+                DesktopUpdateFailure::NotApplied => Kind::DesktopNotApplied,
+                DesktopUpdateFailure::CheckFailed => Kind::CheckFailed,
+                DesktopUpdateFailure::DownloadFailed => Kind::DownloadFailed,
+                DesktopUpdateFailure::InstallFailed => Kind::InstallFailed,
+                DesktopUpdateFailure::SignatureInvalid => Kind::SignatureInvalid,
+                DesktopUpdateFailure::ChecksumMismatch => Kind::ChecksumMismatch,
+                DesktopUpdateFailure::Interrupted => Kind::DesktopInterrupted,
+                DesktopUpdateFailure::Timeout | DesktopUpdateFailure::PreparationExpired => {
+                    Kind::Timeout
+                }
             },
             Problem::RolledBack(ref reason) | Problem::OutcomeFailed(ref reason) => {
                 rollback = reason.as_ref().map(|reason| match reason {
@@ -211,6 +235,7 @@ pub enum AppUpdateOpKind {
     Check,
     Download,
     Install,
+    CancelDownload,
 }
 
 #[derive(Clone, Debug, PartialEq, JsObject)]
@@ -231,6 +256,7 @@ pub struct AppUpdateOp {
     pub channel: UpdateChannel,
     pub kind: Option<AppUpdateKind>,
     pub release_version: Option<String>,
+    pub desktop: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, JsObject)]
@@ -245,6 +271,7 @@ pub struct UpdateRunView {
     pub done: u32,
     pub agents_updated: u32,
     pub daemons_updated: u32,
+    pub desktops_updated: u32,
     pub app_target: Option<String>,
     pub app_percent: Option<u32>,
     pub app_error: Option<UpdateFailureView>,
@@ -303,7 +330,11 @@ struct Fleet {
     auto_restarted: Option<String>,
     app_driver: Option<Callback<AppUpdateOp>>,
     app_op_id: u32,
-    pending_app_ops: HashMap<u32, oneshot::Sender<Result<(), Problem>>>,
+    pending_app_ops: HashMap<u32, PendingAppOp>,
+    desktop_job: bool,
+    desktop_check: Option<desktop::PendingCheck>,
+    desktop_installable: bool,
+    desktop_not_applied: Option<String>,
     run: Option<Run>,
     run_app_target: Option<String>,
     run_id: u32,
@@ -335,6 +366,10 @@ impl Default for Fleet {
             app_driver: None,
             app_op_id: 0,
             pending_app_ops: HashMap::new(),
+            desktop_job: false,
+            desktop_check: None,
+            desktop_installable: true,
+            desktop_not_applied: None,
             run: None,
             run_app_target: None,
             run_id: 0,
@@ -430,6 +465,7 @@ fn plan(state: &State, fleet: &Fleet) -> Plan {
                     .is_some_and(|h| h.update.agent_update && !h.update.agent_update_denied),
                 daemon_updates: handshake.is_some_and(|h| !h.update.daemon_update_denied),
                 daemon_update: store.env().daemon_update(),
+                desktop_update: Some(store.env().desktop_update()),
                 agents: store.env().agents(),
                 running: if connection == Connection::DaemonUpdateRequired {
                     0
@@ -490,6 +526,55 @@ fn live_daemon_update(live: &Live) -> Option<&s1_protocol::update::DaemonUpdateS
         .filter(|_| live.link == Link::Online)
 }
 
+fn live_desktop_update(live: &Live) -> Option<&DesktopUpdateState> {
+    live.store
+        .env()
+        .desktop_update()
+        .update
+        .as_ref()
+        .filter(|_| live.link == Link::Online)
+}
+
+fn update_percent(
+    daemon: Option<&s1_protocol::update::DaemonUpdateState>,
+    desktop: Option<&DesktopUpdateState>,
+) -> Option<u32> {
+    daemon
+        .and_then(|update| update.progress_percent)
+        .or_else(|| desktop.and_then(|update| update.progress_percent))
+        .map(u32::from)
+}
+
+fn machine_update_result(
+    row: Option<&core::MachineRun>,
+    daemon: Option<&s1_protocol::update::DaemonUpdateState>,
+    desktop: Option<&DesktopUpdateState>,
+) -> (Option<Progress>, Option<Problem>) {
+    let desktop_progress = desktop
+        .map(core::observed_desktop_progress)
+        .filter(|progress| progress.active() || row.is_none_or(|row| !row.progress.active()));
+    let progress = row
+        .and_then(|row| row.daemon_progress(daemon))
+        .or(desktop_progress)
+        .or_else(|| core::observed_daemon_progress(daemon));
+    let failure = (progress == Some(Progress::Failed))
+        .then(|| {
+            row.and_then(|row| row.daemon_failure.clone())
+                .or_else(|| {
+                    desktop
+                        .and_then(|update| update.failure)
+                        .map(Problem::Desktop)
+                })
+                .or_else(|| {
+                    daemon
+                        .and_then(|update| update.failure.clone())
+                        .map(Problem::Daemon)
+                })
+        })
+        .flatten();
+    (progress, failure)
+}
+
 fn machine_view(
     machine: core::MachinePlan,
     target: &str,
@@ -498,26 +583,20 @@ fn machine_view(
 ) -> UpdateMachineView {
     let env = live.map(|live| live.store.env());
     let observed = live.and_then(live_daemon_update);
+    let desktop = live.and_then(live_desktop_update);
     let row = run.and_then(|run| {
         run.machines
             .iter()
             .find(|row| row.id == machine.id && row.target.is_some() && !row.superseded(observed))
     });
-    let progress = row.map_or_else(
-        || core::observed_daemon_progress(observed),
-        |row| row.daemon_progress(observed),
-    );
-    let failure = if progress == Some(Progress::Failed) {
-        row.and_then(|row| row.daemon_failure.clone()).or_else(|| {
-            observed
-                .and_then(|update| update.failure.clone())
-                .map(Problem::Daemon)
-        })
-    } else {
-        None
-    };
+    let (progress, failure) = machine_update_result(row, observed, desktop);
     let retry = run.is_some_and(|run| run.phase == RunPhase::Finished)
-        && row.is_some_and(core::MachineRun::retryable);
+        && row.is_some_and(|row| {
+            row.retryable()
+                && row.target.as_ref().is_some_and(|target| {
+                    target.action != core::DaemonAction::UpdateDesktop || machine.daemon.is_some()
+                })
+        });
     let agents = env
         .into_iter()
         .flat_map(s1_client_core::EnvState::agents)
@@ -557,6 +636,7 @@ fn machine_view(
         target: machine
             .daemon
             .map(|target| target.version)
+            .or_else(|| desktop.map(|update| update.target.target_version.clone()))
             .or_else(|| machine.update_available.then(|| target.to_owned())),
         skip: machine.skip.map(Into::into),
         connection_error: live.and_then(connection_error),
@@ -566,13 +646,23 @@ fn machine_view(
         mismatch: machine.mismatch,
         update_available: machine.update_available,
         progress: progress.map(Into::into),
-        percent: observed
-            .and_then(|update| update.progress_percent)
-            .map(u32::from),
+        percent: update_percent(observed, desktop),
         started_at: row.map(|row| row.started_at as f64),
         failure: failure.map(Into::into),
         retry,
     }
+}
+
+fn updated_machines(run: &Run, desktop: bool) -> u32 {
+    run.machines
+        .iter()
+        .filter(|row| {
+            row.daemon_updated
+                && row.target.as_ref().is_some_and(|target| {
+                    (target.action == core::DaemonAction::UpdateDesktop) == desktop
+                })
+        })
+        .count() as u32
 }
 
 fn run_view(state: &State, fleet: &Fleet, run: &Run) -> UpdateRunView {
@@ -583,15 +673,28 @@ fn run_view(state: &State, fleet: &Fleet, run: &Run) -> UpdateRunView {
             .machines
             .iter()
             .map(|row| {
-                let observed = state.slots.get(&row.id).and_then(live_daemon_update);
+                let live = state.slots.get(&row.id);
+                let observed = live.and_then(live_daemon_update);
+                let desktop = live.and_then(live_desktop_update).filter(|update| {
+                    row.target.as_ref().is_some_and(|target| {
+                        target.action == core::DaemonAction::UpdateDesktop
+                            && target.version == update.target.target_version
+                    })
+                });
+                let progress = if row.progress == Progress::Waiting {
+                    desktop
+                        .map(core::observed_desktop_progress)
+                        .filter(|progress| progress.active())
+                        .unwrap_or_else(|| row.progress(observed))
+                } else {
+                    row.progress(observed)
+                };
                 UpdateRunMachineView {
                     env_id: row.id.clone(),
                     label: row.label.clone(),
-                    progress: row.progress(observed).into(),
+                    progress: progress.into(),
                     started_at: row.started_at as f64,
-                    percent: observed
-                        .and_then(|update| update.progress_percent)
-                        .map(u32::from),
+                    percent: update_percent(observed, desktop),
                     daemon_error: row.daemon_failure.clone().map(Into::into),
                     agent_error: row
                         .agent_failures
@@ -606,7 +709,8 @@ fn run_view(state: &State, fleet: &Fleet, run: &Run) -> UpdateRunView {
         failed: run.failed(),
         postponed: run.postponed,
         agents_updated: run.machines.iter().map(|row| row.agents_updated).sum(),
-        daemons_updated: run.machines.iter().filter(|row| row.daemon_updated).count() as u32,
+        daemons_updated: updated_machines(run, false),
+        desktops_updated: updated_machines(run, true),
         app_target: fleet.run_app_target.clone(),
         app_percent: run.app_percent.map(u32::from),
         app_error: run.app_failure.clone().map(Into::into),
@@ -786,6 +890,16 @@ fn problem_from_kind(kind: UpdateFailureKind) -> Problem {
         }
         UpdateFailureKind::StillOutdated => Problem::Agent(AgentUpdateFailure::StillOutdated),
         UpdateFailureKind::Interrupted => Problem::Agent(AgentUpdateFailure::Interrupted),
+        UpdateFailureKind::DesktopInterrupted => {
+            Problem::Desktop(DesktopUpdateFailure::Interrupted)
+        }
+        UpdateFailureKind::DesktopWrongVersion => {
+            Problem::Desktop(DesktopUpdateFailure::WrongVersion)
+        }
+        UpdateFailureKind::DesktopNotApplied => Problem::Desktop(DesktopUpdateFailure::NotApplied),
+        UpdateFailureKind::DesktopUpdatesDisabled => {
+            Problem::Desktop(DesktopUpdateFailure::NotSupported)
+        }
         UpdateFailureKind::NotSupported => Problem::Daemon(DaemonUpdateFailure::NotSupported {
             installation: DaemonInstallation::AppBundled,
         }),
@@ -820,16 +934,19 @@ fn problem_from_kind(kind: UpdateFailureKind) -> Problem {
 pub fn install_app_updater(
     can_switch_channel: bool,
     upgraded_to: Option<String>,
+    desktop_not_applied: Option<String>,
     driver: Callback<AppUpdateOp>,
 ) {
     FLEET.with_borrow_mut(|fleet| {
         fleet.can_switch_channel = can_switch_channel;
         fleet.upgraded_to = upgraded_to.filter(|value| !value.is_empty());
         fleet.app_driver = Some(driver);
+        fleet.desktop_not_applied = desktop_not_applied;
     });
     changed();
     maybe_auto_restart_bundled();
     schedule_checks();
+    desktop::serve();
 }
 
 fn schedule_checks() {
@@ -953,8 +1070,12 @@ pub fn report_app_check(
     offer: Option<AppUpdateOffer>,
     failure: Option<UpdateFailureKind>,
 ) {
+    let (offer, failure) = match desktop::report_check(id, offer, failure) {
+        Some(result) => result,
+        None => return,
+    };
     let current = FLEET.with_borrow_mut(|fleet| {
-        if fleet.app_check != id {
+        if fleet.app_check != id || !fleet.loading_app {
             return false;
         }
         fleet.loading_app = false;
@@ -963,6 +1084,9 @@ pub fn report_app_check(
                 fleet.app_failure = Some(problem_from_kind(kind));
             }
             (Some(offer), None) => {
+                if offer.kind == AppUpdateKind::App {
+                    fleet.desktop_installable = offer.can_install;
+                }
                 fleet.app = Some(core::AppUpdate {
                     version: offer.version,
                     build: offer.build.map(|build| build as u64),
@@ -987,19 +1111,35 @@ pub fn report_app_check(
     }
 }
 
-pub fn report_app_progress(percent: Option<u32>) {
+pub fn report_app_progress(id: u32, percent: Option<u32>) {
     let clamped = percent.map(|value| value.min(100) as u8);
-    FLEET.with_borrow_mut(|fleet| {
+    let local = FLEET.with_borrow_mut(|fleet| {
+        let Some(op) = fleet.pending_app_ops.get(&id) else {
+            return false;
+        };
+        if let Some(progress) = &op.progress {
+            progress.send_if_modified(|current| {
+                if *current == clamped {
+                    return false;
+                }
+                *current = clamped;
+                true
+            });
+            return false;
+        }
         if let Some(run) = &mut fleet.run {
             run.apply(Event::AppProgress(clamped), now());
         }
+        true
     });
-    changed();
+    if local {
+        changed();
+    }
 }
 
 pub fn finish_app_op(id: u32, ok: bool, failure: Option<UpdateFailureKind>) {
     let waiter = FLEET.with_borrow_mut(|fleet| fleet.pending_app_ops.remove(&id));
-    if let Some(sender) = waiter {
+    if let Some(op) = waiter {
         let result = if ok {
             Ok(())
         } else {
@@ -1007,7 +1147,7 @@ pub fn finish_app_op(id: u32, ok: bool, failure: Option<UpdateFailureKind>) {
                 failure.unwrap_or(UpdateFailureKind::DownloadFailed),
             ))
         };
-        let _ = sender.send(result);
+        let _ = op.finish.send(result);
     }
 }
 
@@ -1026,6 +1166,7 @@ fn dispatch_app_check(channel: s1_protocol::update::ReleaseChannel) {
             channel: channel.into(),
             kind: None,
             release_version: None,
+            desktop: false,
         });
         background_update(async move {
             nsh_core::element::timer(CHECK_TIMEOUT).await;
@@ -1241,10 +1382,11 @@ fn check_daemons(active_channel: ReleaseChannel) {
 }
 
 fn busy(fleet: &Fleet) -> bool {
-    fleet
-        .run
-        .as_ref()
-        .is_some_and(|run| run.phase != RunPhase::Finished)
+    fleet.desktop_job
+        || fleet
+            .run
+            .as_ref()
+            .is_some_and(|run| run.phase != RunPhase::Finished)
 }
 
 pub fn start(
@@ -1298,7 +1440,20 @@ pub fn start(
 
 pub fn retry(env: Option<String>) -> ActionResult {
     let targets = FLEET.with_borrow_mut(|fleet| {
+        if busy(fleet) {
+            return None;
+        }
         let run = fleet.run.as_mut()?;
+        if run.machines.iter().any(|row| {
+            row.retryable()
+                && env.as_deref().is_none_or(|id| id == row.id)
+                && row
+                    .target
+                    .as_ref()
+                    .is_some_and(|target| target.action == core::DaemonAction::UpdateDesktop)
+        }) {
+            return None;
+        }
         let targets = run.retry(now(), env.as_deref());
         if targets.is_empty() {
             return None;
@@ -1450,6 +1605,23 @@ impl core::UpdateHost for Host {
         .map_err(Problem::from)
     }
 
+    async fn prepare_desktop(
+        &self,
+        env: &str,
+        target: DesktopUpdateTarget,
+    ) -> Result<DesktopUpdateId, Problem> {
+        desktop::prepare(env, target).await
+    }
+
+    async fn commit_desktop(
+        &self,
+        env: &str,
+        update: DesktopUpdateId,
+        target: &str,
+    ) -> Result<(), Problem> {
+        desktop::commit(env, update, target).await
+    }
+
     async fn restart(&self, env: &str) -> Result<(), ErrorCode> {
         if recovery_required(env) {
             maintenance_session(env)
@@ -1518,26 +1690,49 @@ impl core::UpdateHost for Host {
     }
 }
 
+struct PendingAppOp {
+    finish: oneshot::Sender<Result<(), Problem>>,
+    progress: Option<watch::Sender<Option<u8>>>,
+}
+
 async fn run_app_op(op: AppUpdateOpKind, app: &core::AppUpdate) -> Result<(), Problem> {
-    let (send, receive) = oneshot::channel();
-    let dispatched = FLEET.with_borrow_mut(|fleet| {
-        let driver = fleet.app_driver.clone()?;
+    let channel = FLEET.with_borrow(|fleet| fleet.channel);
+    let (_, reply) = dispatch_app_op(op, &app.version, app.kind.into(), channel, false, None)?;
+    reply.await.unwrap_or(Err(Problem::InvalidReply))
+}
+
+type AppOpReply = oneshot::Receiver<Result<(), Problem>>;
+
+fn dispatch_app_op(
+    op: AppUpdateOpKind,
+    version: &str,
+    kind: AppUpdateKind,
+    channel: ReleaseChannel,
+    desktop: bool,
+    progress: Option<watch::Sender<Option<u8>>>,
+) -> Result<(u32, AppOpReply), Problem> {
+    let (finish, receive) = oneshot::channel();
+    let (driver, id) = FLEET.with_borrow_mut(|fleet| {
+        let driver = fleet
+            .app_driver
+            .clone()
+            .ok_or(Problem::Rpc(ErrorCode::UpdateUnsupported))?;
         fleet.app_op_id = fleet.app_op_id.wrapping_add(1);
         let id = fleet.app_op_id;
-        fleet.pending_app_ops.insert(id, send);
-        Some((driver, id, fleet.channel))
-    });
-    let Some((driver, id, channel)) = dispatched else {
-        return Err(Problem::Rpc(ErrorCode::UpdateUnsupported));
-    };
+        fleet
+            .pending_app_ops
+            .insert(id, PendingAppOp { finish, progress });
+        Ok::<_, Problem>((driver, id))
+    })?;
     driver.post(AppUpdateOp {
         id,
         op,
         channel: channel.into(),
-        kind: Some(app.kind.into()),
-        release_version: Some(app.version.clone()),
+        kind: Some(kind),
+        release_version: Some(version.to_owned()),
+        desktop,
     });
-    receive.await.unwrap_or(Err(Problem::InvalidReply))
+    Ok((id, receive))
 }
 
 #[cfg(test)]

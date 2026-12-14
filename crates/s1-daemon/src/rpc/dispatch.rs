@@ -316,16 +316,20 @@ mod tests {
     use s1_protocol::rpc::Op;
 
     use super::{BLOCKING, DETACHED, ROUTED};
-    use crate::rpc::server::SESSION_OPS;
+    use crate::rpc::server::{DESKTOP_OPS, SESSION_OPS};
 
     #[test]
     fn every_declared_op_is_routed_exactly_once() {
         for name in s1_protocol::ops::NAMES {
-            let routes = ROUTED.iter().chain(SESSION_OPS).filter(|op| *op == name);
+            let routes = ROUTED
+                .iter()
+                .chain(SESSION_OPS)
+                .chain(DESKTOP_OPS)
+                .filter(|op| *op == name);
             assert_eq!(routes.count(), 1, "{name} must be routed exactly once");
         }
         assert_eq!(
-            ROUTED.len() + SESSION_OPS.len(),
+            ROUTED.len() + SESSION_OPS.len() + DESKTOP_OPS.len(),
             s1_protocol::ops::NAMES.len()
         );
     }

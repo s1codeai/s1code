@@ -19,7 +19,7 @@ import {
   activeMachines, checkingUpdates, noticeTargets, runClock, runLabel, runPercent, runText, slowMachine,
   visibleUpdateRun, type RunMachine,
 } from "./progress";
-import { appUpdateLabel, appVersions, progressText, updateFailure, updateMachineName } from "./presentation";
+import { appUpdateLabel, appVersions, progressText, updateFailure, updateMachineName, updateTargetName } from "./presentation";
 import { failureToast } from "./results";
 
 export { visibleUpdateRun } from "./progress";
@@ -51,9 +51,8 @@ function NoticeDetails(props: { close: () => void }) {
     const current = view();
     const app = current.appTarget ? [{ key: "app", name: t("settings.about.product"), versions: appVersions(current) }] : [];
     const machines = current.machines.flatMap((machine) => {
-      const name = updateMachineName(machine.envId, machine.label);
       const daemon = machine.action
-        ? [{ key: `daemon:${machine.envId}`, name, versions: t("updates.versions", { current: machine.current ?? "—", target: machine.target ?? "—" }) }]
+        ? [{ key: `daemon:${machine.envId}`, name: updateTargetName(machine), versions: t("updates.versions", { current: machine.current ?? "—", target: machine.target ?? "—" }) }]
         : [];
       const agents = machine.agents.filter((agent) => agent.oneClick).map((agent) => ({
         key: `agent:${machine.envId}:${agent.agentId}`,

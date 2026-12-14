@@ -231,6 +231,8 @@ pub enum EnvEvent {
     },
     DaemonUpdateChanged {
         update: Option<crate::update::DaemonUpdateState>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        desktop: Option<crate::update::DesktopUpdateStatus>,
     },
 }
 

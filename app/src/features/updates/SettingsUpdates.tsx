@@ -28,7 +28,7 @@ export function FleetUpdateButton(props: { providerEnv?: string }) {
 
 export function machineUpdateStatus(machine: UpdateMachineView): Status | null {
   if (machine.progress === "downloading") return { ...busyStatus(progressText(machine.progress)), percent: machine.percent };
-  if (machine.progress === "restarting") return busyStatus(progressText(machine.progress));
+  if (machine.progress === "restarting" || machine.progress === "waiting") return busyStatus(progressText(machine.progress));
   if (machine.failure) return errorStatus(updateFailure(machine.failure), { testID: `update-failure-${machine.envId}` });
   if (machine.action === "restartBundled") return warningStatus(t("updates.restartBundled", { target: machine.target ?? "—" }));
   if (!machine.updateAvailable) return null;
@@ -56,6 +56,11 @@ export function UpdateSubtitle(props: { envId: string; version?: boolean }) {
   );
 }
 
+function retryMachine(machine: UpdateMachineView) {
+  if (machine.action === "updateDesktop") requestUpdates("machine", machine.envId);
+  else reportAsync(retryUpdates(machine.envId));
+}
+
 export function MachineUpdateButton(props: { envId: string }) {
   return (
     <If when={updateMachine(props.envId)}>
@@ -66,7 +71,7 @@ export function MachineUpdateButton(props: { envId: string }) {
               disabled={updateBusy()} onPress={() => requestUpdates("machine", props.envId)} testID={`update-machine-${props.envId}`} />
           </If>
         }>
-          <Button variant="outline" label={t("updates.retry")} onPress={() => reportAsync(retryUpdates(props.envId))} testID={`retry-update-${props.envId}`} />
+          <Button variant="outline" label={t("updates.retry")} onPress={() => retryMachine(machine())} testID={`retry-update-${props.envId}`} />
         </If>
       )}
     </If>
@@ -157,7 +162,7 @@ export function ComposerUpdateStatus(props: { envId?: string; identity?: unknown
           detail={failureText(row().machine.failure)}
           testID={props.testID}
           actions={row().machine.retry && props.envId ? (
-            <Button label={t("updates.retry")} onPress={() => reportAsync(retryUpdates(props.envId ?? ""))} />
+            <Button label={t("updates.retry")} onPress={() => retryMachine(row().machine)} />
           ) : undefined}
         />
       )}

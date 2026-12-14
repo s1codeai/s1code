@@ -28,7 +28,9 @@ fn access(op: &str) -> Option<Access> {
         | ServeConfigure::NAME
         | DeviceRevoke::NAME
         | DaemonRestart::NAME
-        | DaemonStop::NAME => Access::Owner,
+        | DaemonStop::NAME
+        | DesktopUpdateRegister::NAME
+        | DesktopUpdateReport::NAME => Access::Owner,
         EnvSubscribe::NAME
         | AgentList::NAME
         | AgentWorkspaceCatalog::NAME
@@ -60,9 +62,6 @@ fn access(op: &str) -> Option<Access> {
         | RunCancel::NAME
         | PermissionResolve::NAME
         | QuestionAnswer::NAME => Access::Scope(Operate),
-        DaemonInfoGet::NAME | DaemonReleaseGet::NAME | UsageSummaryGet::NAME => {
-            Access::Scope(Diagnostics)
-        }
         AgentUpdate::NAME
         | AgentRefresh::NAME
         | ProviderInstallStart::NAME
@@ -98,9 +97,6 @@ fn access(op: &str) -> Option<Access> {
         | WorktreeRemove::NAME
         | WorktreeRestore::NAME
         | WorktreeBulkRemove::NAME => Access::Scope(SourceControl),
-        DaemonUpdate::NAME | WorktreeClearCaches::NAME | WorktreeCleanup::NAME => {
-            Access::Scope(Maintain)
-        }
         ProviderSetupTerminal::NAME
         | TerminalOpen::NAME
         | TerminalWrite::NAME
@@ -109,7 +105,22 @@ fn access(op: &str) -> Option<Access> {
         TerminalList::NAME | TerminalAttach::NAME | TerminalDetach::NAME => {
             Access::Scope(TerminalRead)
         }
-        _unknown => return source_control_access(op),
+        _unknown => return maintenance_access(op).or_else(|| source_control_access(op)),
+    })
+}
+
+fn maintenance_access(op: &str) -> Option<Access> {
+    use Scope::*;
+    Some(match op {
+        DaemonInfoGet::NAME | DaemonReleaseGet::NAME | UsageSummaryGet::NAME => {
+            Access::Scope(Diagnostics)
+        }
+        DaemonUpdate::NAME
+        | DesktopUpdatePrepare::NAME
+        | DesktopUpdateCommit::NAME
+        | WorktreeClearCaches::NAME
+        | WorktreeCleanup::NAME => Access::Scope(Maintain),
+        _unknown => return None,
     })
 }
 
@@ -241,6 +252,16 @@ pub(crate) fn redact(settings: &mut Settings) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn desktop_update_authority_separates_the_host_from_the_initiator() {
+        for op in [DesktopUpdateRegister::NAME, DesktopUpdateReport::NAME] {
+            assert!(matches!(access(op), Some(Access::Owner)));
+        }
+        for op in [DesktopUpdatePrepare::NAME, DesktopUpdateCommit::NAME] {
+            assert!(matches!(access(op), Some(Access::Scope(Scope::Maintain))));
+        }
+    }
+
     #[test]
     fn shell_reads_file_reads_terminal_observation_and_mutations_have_distinct_authority() {
         for (op, expected) in [

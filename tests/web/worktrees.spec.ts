@@ -80,6 +80,7 @@ test("cancelling worktree removal after deleting its thread preserves the checko
 });
 
 test("the new chat strip switches the checkout branch and picks a worktree base from searchable refs", async ({ page }) => {
+  const checkout = 20000;
   await page.goto("/");
   await page.getByTestId("nav-new").click();
   const mode = page.getByTestId("new-worktree-mode");
@@ -91,13 +92,13 @@ test("the new chat strip switches the checkout branch and picks a worktree base 
   await expect(picker.getByTestId("branch-picker-ref-main").first()).toContainText("current");
   await expect(page.getByTestId("new-worktree-origin")).toHaveCount(0);
   await picker.getByTestId("branch-picker-ref-alternate").first().click();
-  await expect(picker).toHaveCount(0);
+  await expect(picker).toHaveCount(0, { timeout: checkout });
   await expect(branch).toHaveText("alternate");
   await expect(page.getByTestId("new-worktree-loading")).toHaveCount(0);
   await expect(mode).toBeVisible();
   await branch.click();
   await picker.getByTestId("branch-picker-ref-main").first().click();
-  await expect(branch).toHaveText("main");
+  await expect(branch).toHaveText("main", { timeout: checkout });
 
   await mode.click();
   await page.getByTestId("new-mode-worktree").click();

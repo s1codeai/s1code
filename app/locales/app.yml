@@ -8805,6 +8805,10 @@ updates.restart:
   en: "Restart"
   zh-CN: "重启"
 
+updates.desktopOnMachine:
+  en: "s1code on %{machine}"
+  zh-CN: "%{machine}上的 s1code"
+
 updates.restartBundled:
   en: "Restart the local daemon to use %{target}."
   zh-CN: "重启本机 Daemon 以使用 %{target}。"
@@ -8836,6 +8840,14 @@ updates.resultDaemons.one:
 updates.resultDaemons.other:
   en: "%{count} daemons"
   zh-CN: "%{count} 个系统服务"
+
+updates.resultDesktops.one:
+  en: "%{count} s1code desktop app"
+  zh-CN: "%{count} 个 s1code 桌面应用"
+
+updates.resultDesktops.other:
+  en: "%{count} s1code desktop apps"
+  zh-CN: "%{count} 个 s1code 桌面应用"
 
 updates.resultUpdated:
   en: "Updated %{targets}."
@@ -8977,6 +8989,10 @@ updates.skip.updateOnThatMachine:
   en: "Update s1code on that machine"
   zh-CN: "请在该机器上更新 s1code"
 
+updates.skip.desktopUpdatesDisabled:
+  en: "Desktop updates are unavailable on that machine"
+  zh-CN: "该机器无法自动更新桌面应用"
+
 updates.skip.otherChannel:
   en: "On the %{channel} channel"
   zh-CN: "正在使用%{channel}通道"
@@ -9004,6 +9020,18 @@ updates.failure.commandExit:
 updates.failure.stillOutdated:
   en: "The agent is still behind the latest version."
   zh-CN: "智能体仍落后于最新版本。"
+
+updates.failure.desktopInterrupted:
+  en: "The desktop app stopped responding during the update."
+  zh-CN: "桌面应用在更新期间停止响应。"
+
+updates.failure.desktopWrongVersion:
+  en: "The desktop app found a different update version."
+  zh-CN: "桌面应用找到的更新版本与目标版本不符。"
+
+updates.failure.desktopNotApplied:
+  en: "The update did not apply. Retry it in the desktop app on that machine."
+  zh-CN: "更新未生效。请在该机器的桌面应用上重试。"
 
 updates.failure.interrupted:
   en: "The agent update was interrupted."

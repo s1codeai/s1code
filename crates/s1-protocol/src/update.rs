@@ -176,6 +176,100 @@ pub struct DaemonUpdateState {
     pub failure: Option<DaemonUpdateFailure>,
 }
 
+pub const DESKTOP_PREPARE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20 * 60);
+pub const DESKTOP_READY_TTL: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+pub const DESKTOP_INSTALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2 * 60);
+
+crate::string_enum! {
+    pub enum DesktopUpdateCapability {
+        Available => "available",
+        Disabled => "disabled",
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DesktopUpdateRegistration {
+    pub capability: DesktopUpdateCapability,
+    pub version: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DesktopUpdateTarget {
+    pub target_version: String,
+    pub channel: ReleaseChannel,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DesktopUpdateId {
+    pub update_id: String,
+}
+
+crate::string_enum! {
+    pub enum DesktopUpdateFailure {
+        NotSupported => "not_supported",
+        NotNewer => "not_newer",
+        AlreadyUpdating => "already_updating",
+        ReleaseNotFound => "release_not_found",
+        WrongVersion => "wrong_version",
+        NotApplied => "not_applied",
+        CheckFailed => "check_failed",
+        DownloadFailed => "download_failed",
+        InstallFailed => "install_failed",
+        SignatureInvalid => "signature_invalid",
+        ChecksumMismatch => "checksum_mismatch",
+        Interrupted => "interrupted",
+        Timeout => "timeout",
+        PreparationExpired => "preparation_expired",
+    }
+}
+
+crate::string_enum! {
+    pub enum DesktopUpdatePhase {
+        Checking => "checking",
+        Downloading => "downloading",
+        Ready => "ready",
+        Installing => "installing",
+        Relaunching => "relaunching",
+        Failed => "failed",
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DesktopUpdateState {
+    pub update_id: String,
+    #[serde(flatten)]
+    pub target: DesktopUpdateTarget,
+    pub phase: DesktopUpdatePhase,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress_percent: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<DesktopUpdateFailure>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DesktopUpdateStatus {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capability: Option<DesktopUpdateCapability>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update: Option<DesktopUpdateState>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "phase", rename_all = "snake_case")]
+pub enum DesktopUpdateReportPhase {
+    Downloading { progress_percent: Option<u8> },
+    Ready,
+    Relaunching,
+    Failed { failure: DesktopUpdateFailure },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DesktopUpdateReport {
+    pub update_id: String,
+    #[serde(flatten)]
+    pub state: DesktopUpdateReportPhase,
+}
+
 crate::string_enum! {
     pub enum UpdateOutcomeStatus {
         Committed => "committed",
@@ -211,6 +305,8 @@ pub struct UpdateOutcome {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UpdateCapabilities {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desktop_update: Option<DesktopUpdateCapability>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub installation: Option<DaemonInstallation>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -380,6 +476,29 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&reason).unwrap(),
             serde_json::json!({"code": "prepared_timeout"})
+        );
+    }
+
+    #[test]
+    fn desktop_update_status_round_trips_without_changing_the_legacy_event() {
+        let update = json!({
+            "type": "daemon_update_changed",
+            "update": null,
+            "desktop": {
+                "capability": "available",
+                "update": {
+                    "update_id": "attempt",
+                    "target_version": "2.0.0",
+                    "channel": "stable",
+                    "phase": "downloading",
+                    "progress_percent": 42
+                }
+            }
+        });
+        round_trip::<crate::EnvEvent>(update);
+        round_trip::<crate::EnvEvent>(json!({"type":"daemon_update_changed","update":null}));
+        round_trip::<DesktopUpdateReport>(
+            json!({"update_id":"attempt","phase":"failed","failure":"interrupted"}),
         );
     }
 

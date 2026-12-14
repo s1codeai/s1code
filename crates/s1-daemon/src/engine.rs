@@ -454,6 +454,7 @@ impl Engine {
             worktree_cleanup: self.store().last_worktree_cleanup()?.map(Box::new),
             worktree_disk_pressure: self.disk_pressure.locked().clone().map(Box::new),
             daemon_update: self.updates.state.locked().clone(),
+            desktop_update: Some(self.desktop_update_status()),
         })
     }
 

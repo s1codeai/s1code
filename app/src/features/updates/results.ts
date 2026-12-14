@@ -21,9 +21,17 @@ export function runFailures(run: UpdateRunView): string[] {
 }
 
 function runResult(run: UpdateRunView): string {
-  if (run.failed) return run.agentsUpdated || run.daemonsUpdated ? t("updates.partial") : t("updates.progress.failed");
+  if (run.failed) return run.agentsUpdated || run.daemonsUpdated || run.desktopsUpdated ? t("updates.partial") : t("updates.progress.failed");
   if (run.postponed) return t("updates.postponed");
   if (run.appTarget) return t("updates.appInstalled", { version: run.appTarget });
+  if (run.desktopsUpdated) {
+    const targets = joinParts([
+      tn("updates.resultDesktops", run.desktopsUpdated),
+      ...(run.agentsUpdated ? [tn("updates.resultAgents", run.agentsUpdated)] : []),
+      ...(run.daemonsUpdated ? [tn("updates.resultDaemons", run.daemonsUpdated)] : []),
+    ]);
+    return t("updates.resultUpdated", { targets });
+  }
   if (run.agentsUpdated && run.daemonsUpdated) {
     return t("updates.resultMixed", {
       agents: tn("updates.resultAgents", run.agentsUpdated),

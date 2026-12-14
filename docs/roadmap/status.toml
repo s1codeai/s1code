@@ -594,6 +594,12 @@ pr = "https://github.com/s1codeai/s1code/pull/83"
 note = "t3/prepare-v0-1-release"
 date = "2026-12-09"
 
+[items."M4b.13"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/143"
+note = "t3/remote-desktop-app-update"
+date = "2026-12-14"
+
 [items."M4b.2"]
 status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/93"

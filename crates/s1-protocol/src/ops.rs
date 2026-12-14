@@ -125,6 +125,8 @@ pub struct EnvSnapshot {
     pub worktree_disk_pressure: Option<Box<crate::worktree::WorktreeDiskPressure>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub daemon_update: Option<crate::update::DaemonUpdateState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desktop_update: Option<crate::update::DesktopUpdateStatus>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -557,6 +559,10 @@ op_table! {
     DaemonRestart = "daemon.restart": Empty => Empty;
     DaemonReleaseGet = "daemon.release": crate::update::DaemonReleaseQuery => Option<crate::update::DaemonRelease>;
     DaemonUpdate = "daemon.update": crate::update::DaemonUpdateParams => crate::update::DaemonUpdateAccepted;
+    DesktopUpdateRegister = "desktopUpdate.register": crate::update::DesktopUpdateRegistration => Empty;
+    DesktopUpdateReport = "desktopUpdate.report": crate::update::DesktopUpdateReport => Empty;
+    DesktopUpdatePrepare = "desktopUpdate.prepare": crate::update::DesktopUpdateTarget => crate::update::DesktopUpdateId;
+    DesktopUpdateCommit = "desktopUpdate.commit": crate::update::DesktopUpdateId => Empty;
     EnvSubscribe = "env.subscribe": Empty => EnvSnapshot;
 
     SettingsGet = "settings.get": Empty => Settings;

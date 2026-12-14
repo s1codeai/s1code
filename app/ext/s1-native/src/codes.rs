@@ -992,6 +992,7 @@ mirror!(
         AlreadyUpdating,
         ManualUpdate,
         UpdateOnThatMachine,
+        DesktopUpdatesDisabled,
         OtherChannel,
         ClientUpdateRequired
     }
@@ -1017,7 +1018,8 @@ mirror!(
 mirror!(
     UpdateDaemonAction = updates::DaemonAction {
         Update,
-        RestartBundled
+        RestartBundled,
+        UpdateDesktop
     }
 );
 mirror!(UpdateChannel = update::ReleaseChannel { Stable, Nightly });

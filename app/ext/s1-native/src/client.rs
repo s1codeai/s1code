@@ -754,10 +754,11 @@ impl Client {
     pub fn install_app_updater(
         can_switch_channel: bool,
         upgraded_to: Option<String>,
+        desktop_not_applied: Option<String>,
         driver: Callback<AppUpdateOp>,
         _cx: &mut ModuleCx,
     ) {
-        updates::install_app_updater(can_switch_channel, upgraded_to, driver);
+        updates::install_app_updater(can_switch_channel, upgraded_to, desktop_not_applied, driver);
     }
 
     pub fn set_update_channel(channel: UpdateChannel, _cx: &mut ModuleCx) -> ActionResult {
@@ -773,8 +774,8 @@ impl Client {
         updates::report_app_check(id, offer, failure);
     }
 
-    pub fn report_app_progress(percent: Option<u32>, _cx: &mut ModuleCx) {
-        updates::report_app_progress(percent);
+    pub fn report_app_progress(id: u32, percent: Option<u32>, _cx: &mut ModuleCx) {
+        updates::report_app_progress(id, percent);
     }
 
     pub fn finish_app_update_op(
