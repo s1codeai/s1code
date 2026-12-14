@@ -400,6 +400,7 @@ struct Tool {
     created_at: i64,
     status: ItemStatus,
     body: ItemBody,
+    settled: bool,
 }
 
 struct Stream {

@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use s1_protocol::item::{CommandOutput, ItemBody};
 use s1_protocol::pull_request::panel::{
     PullRequestPanel, PullRequestPanelAction, PullRequestPanelActionRequest,
     PullRequestPanelActionResult, PullRequestPanelRequest, PullRequestPanelTarget,
@@ -19,6 +20,7 @@ use tokio::time::Instant;
 use crate::engine::Engine;
 use crate::forge::{
     Error,
+    created::created_pull_requests,
     pull_requests::{MergeOptions, Repository, parse_identity, timestamp},
 };
 use crate::git::Git;
@@ -368,6 +370,24 @@ impl Engine {
         Ok(results)
     }
 
+    pub(crate) fn link_created_pull_requests(self: &Arc<Self>, thread: &ThreadId, body: &ItemBody) {
+        let ItemBody::ExecCommand {
+            command, output, ..
+        } = body
+        else {
+            return;
+        };
+        let created = created_pull_requests(command, &complete_lines(output));
+        if created.is_empty() {
+            return;
+        }
+        if let Err(error) =
+            self.link_pull_requests(thread, &created, ThreadPullRequestLinkSource::Created)
+        {
+            tracing::warn!(thread_id = %thread, %error, "could not link a pull request a command created");
+        }
+    }
+
     fn refresh_linked_pull_requests(
         self: &Arc<Self>,
         thread: ThreadId,
@@ -488,6 +508,18 @@ impl Engine {
         }
         Ok(result)
     }
+}
+
+fn complete_lines(output: &CommandOutput) -> String {
+    if !output.is_truncated() {
+        return format!("{}{}", output.head, output.tail);
+    }
+    let head = output
+        .head
+        .rfind('\n')
+        .map_or("", |end| &output.head[..end]);
+    let tail = output.tail.split_once('\n').map_or("", |(_, rest)| rest);
+    format!("{head}\n{tail}")
 }
 
 fn pull_request_error(error: Error) -> RpcError {
