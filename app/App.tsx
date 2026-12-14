@@ -4,6 +4,7 @@ import { t } from "nsh/i18n";
 import { Head } from "nsh/web";
 import { prefs, restorePrefs } from "./src/features/settings/prefs";
 import { initAppUpdater } from "./src/store/updates";
+import { announceUpgrade, runFailures, watchUpdateResults } from "./src/features/updates/results";
 import { restoreSeen } from "./src/features/sidebar/view";
 import { watchApprovals, watchFinished, watchGuideNotifications } from "./src/features/shell/notify";
 import { setWindowFocused } from "./src/lib/windowFocus";
@@ -18,7 +19,8 @@ const windowOpen = signal(true);
 
 restoreLocale();
 restoreTheme();
-void restorePrefs().then(() => initAppUpdater(prefs().updateChannel));
+watchUpdateResults();
+void restorePrefs().then(() => initAppUpdater(prefs().updateChannel, { upgraded: announceUpgrade, failures: runFailures }));
 void restoreSeen();
 void Promise.all([restorePersisted(), restoreDrafts()]).then(boot);
 

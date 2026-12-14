@@ -131,7 +131,7 @@ mod portable {
         _database: &Path,
         _version: &str,
         _protocol: u32,
-        _phase: impl Fn(DaemonUpdatePhase),
+        _report: impl Fn(DaemonUpdatePhase, Option<u8>),
     ) -> Result<(), DaemonUpdateFailure> {
         Err(DaemonUpdateFailure::NotSupported {
             installation: DaemonInstallation::AppBundled,

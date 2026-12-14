@@ -5,17 +5,15 @@ for (const locale of ["en", "zh-CN"]) {
     const offer = JSON.stringify({ stable: { kind: "package", version: "0.2.0", build: 42 } });
     const mixed = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 820,
       storage: { locale, "app-updater-fixture": offer } });
-    await mixed.waitFor("id:sidebar-updates");
+    await mixed.waitFor("id:sidebar-updates-badge", { timeout: 20000 });
     await mixed.press("id:sidebar-updates");
-    await mixed.waitFor("id:updates-app-plan");
-    await mixed.waitFor("id:update-plan-providers", { timeout: 20000 });
-    await mixed.waitUntil(() => mixed.enabled("id:updates-confirm"));
+    await mixed.waitFor("id:updates-notice-popover >> text:Fake Agent");
+    expect(mixed.texts().some((text) => text.includes("0.2.0"))).toBe(true);
+    expect(mixed.shows("id:updates-dialog")).toBe(false);
     await mixed.setColorScheme("light");
     await mixed.screenshot(`app/shots/updates-after-app-providers-${locale}.png`);
-    await mixed.setViewport(400, 820);
-    await mixed.waitUntil(() => (mixed.layout("id:updates-dialog")?.width ?? 1000) <= 400);
     await mixed.setColorScheme("dark");
-    await mixed.screenshot(`app/shots/updates-after-app-providers-narrow-dark-${locale}.png`);
+    await mixed.screenshot(`app/shots/updates-after-app-providers-dark-${locale}.png`);
   }, 30000);
 
   test(`fleet update surfaces and retained failure in ${locale}`, async () => {
@@ -43,21 +41,11 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:new-send");
     await app.waitFor("id:approval-dock", { timeout: 15000 });
     await app.press("id:sidebar-updates");
-    await app.waitFor("id:update-plan-local");
-    expect(app.texts()).toContain(locale === "en" ? "Update everything" : "一键更新");
-    expect(app.shows("id:update-plan-running-local")).toBe(false);
-    await app.waitFor("id:update-plan-providers >> text:1.0.0 → 1.1.0");
-    expect(app.shows("id:updates-interruption")).toBe(false);
-    await app.waitFor("id:updates-checking", { state: "gone" });
-    await shot("dialog");
-    await app.setViewport(400, 820);
-    await app.waitUntil(() => (app.layout("id:updates-dialog")?.width ?? 1000) <= 400);
-    await app.waitFor("id:update-plan-providers >> text:1.0.0 → 1.1.0");
-    await shot("dialog-narrow");
-    await app.setViewport(options.width, options.height);
-    await app.waitUntil(() => (app.layout("id:updates-dialog")?.width ?? 0) > 400);
-    await app.press("id:updates-confirm");
-    await app.waitFor("id:updates-dialog", { state: "gone" });
+    await app.waitFor("id:updates-notice-popover >> text:1.0.0 → 1.1.0");
+    expect(app.texts()).toContain(locale === "en" ? "Update providers" : "更新提供方");
+    await shot("notice");
+    await app.press("id:updates-notice-start");
+    expect(app.shows("id:updates-dialog")).toBe(false);
     await app.waitFor("id:updates-button-progress");
     await shot("provider-updating");
     await app.press("id:sidebar-updates");

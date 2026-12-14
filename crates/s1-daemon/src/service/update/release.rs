@@ -28,6 +28,7 @@ const CHECKSUM_LIMIT: u64 = 64 * 1024;
 const RELEASE_LIMIT: u64 = 20 * 1024 * 1024;
 const CACHE_TTL: Duration = Duration::from_secs(60);
 const PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(180);
+const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 pub(super) const SENTINEL: &str = ".complete";
 pub(super) const VERSIONS_DIR: &str = "versions";
 
@@ -129,7 +130,39 @@ trait ReleaseSource {
         name: &str,
         limit: u64,
         output: &mut File,
+        progress: impl Fn(u8),
     ) -> Result<[u8; 32], Failure>;
+}
+
+struct Meter<R> {
+    total: Option<u64>,
+    received: u64,
+    reported: Option<u8>,
+    report: R,
+}
+
+impl<R: Fn(u8)> Meter<R> {
+    fn new(total: Option<u64>, report: R) -> Self {
+        Self {
+            total: total.filter(|size| *size > 0),
+            received: 0,
+            reported: None,
+            report,
+        }
+    }
+
+    fn add(&mut self, bytes: usize) {
+        let Some(total) = self.total else {
+            return;
+        };
+        self.received = self.received.saturating_add(bytes as u64);
+        let tenth = self.received.min(total) * 10 / total;
+        let percent = u8::try_from(tenth * 10).unwrap_or(100);
+        if self.reported != Some(percent) {
+            self.reported = Some(percent);
+            (self.report)(percent);
+        }
+    }
 }
 
 #[derive(Default)]
@@ -145,7 +178,7 @@ impl GitHub {
         let client = http::https()
             .user_agent(concat!("s1-daemon/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(15))
-            .timeout(Duration::from_secs(180))
+            .read_timeout(IDLE_TIMEOUT)
             .build()
             .map_err(|_| Failure::DownloadFailed)?;
         Ok(self.client.get_or_init(|| client))
@@ -266,12 +299,15 @@ impl ReleaseSource for GitHub {
         name: &str,
         limit: u64,
         output: &mut File,
+        progress: impl Fn(u8),
     ) -> Result<[u8; 32], Failure> {
         let url = format!("https://github.com/{REPOSITORY}/releases/download/v{version}/{name}");
         let response =
             release_status(self.response(&url).await?)?.ok_or(Failure::ReleaseNotFound)?;
+        let mut meter = Meter::new(response.content_length(), progress);
         let mut digest = Sha256::new();
         bounded(response, limit, |chunk| {
+            meter.add(chunk.len());
             digest.update(chunk);
             output.write_all(chunk)
         })
@@ -402,7 +438,7 @@ pub(crate) async fn stage(
     database: &Path,
     target: &str,
     protocol: u32,
-    phase: impl Fn(Phase),
+    report: impl Fn(Phase, Option<u8>),
 ) -> Result<(), Failure> {
     let key = signing_key().ok_or(Failure::SignatureInvalid)?;
     let archive = asset().ok_or(Failure::ReleaseNotFound)?;
@@ -422,7 +458,7 @@ pub(crate) async fn stage(
         target,
         &archive,
         &key,
-        phase,
+        report,
         |program| async move { run_preflight(&program, database, target, protocol).await },
     )
     .await
@@ -434,7 +470,7 @@ async fn stage_with<F, Fut>(
     version: &str,
     archive: &str,
     key: &[u8],
-    phase: impl Fn(Phase),
+    report: impl Fn(Phase, Option<u8>),
     preflight: F,
 ) -> Result<(), Failure>
 where
@@ -442,23 +478,31 @@ where
     Fut: Future<Output = Result<(), Failure>>,
 {
     if let Ok(program) = executable(root, version) {
-        phase(Phase::Preflight);
+        report(Phase::Preflight, None);
         return preflight(program).await;
     }
     fs::create_dir_all(versions(root)).map_err(stage_io)?;
     let mut checksums = tempfile::tempfile_in(root).map_err(stage_io)?;
     let mut signature = tempfile::tempfile_in(root).map_err(stage_io)?;
     source
-        .download(version, "SHA256SUMS", CHECKSUM_LIMIT, &mut checksums)
+        .download(
+            version,
+            "SHA256SUMS",
+            CHECKSUM_LIMIT,
+            &mut checksums,
+            |_| (),
+        )
         .await?;
     source
-        .download(version, "SHA256SUMS.sig", 64, &mut signature)
+        .download(version, "SHA256SUMS.sig", 64, &mut signature, |_| ())
         .await?;
     let mut file = tempfile::tempfile_in(root).map_err(stage_io)?;
     let digest = source
-        .download(version, archive, ARCHIVE_LIMIT, &mut file)
+        .download(version, archive, ARCHIVE_LIMIT, &mut file, |percent| {
+            report(Phase::Downloading, Some(percent));
+        })
         .await?;
-    phase(Phase::Verifying);
+    report(Phase::Verifying, None);
     let checksums = contents(checksums).map_err(stage_io)?;
     let signature = contents(signature).map_err(stage_io)?;
     ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, key)
@@ -485,7 +529,7 @@ where
         tracing::warn!(%error, "daemon release archive rejected");
         Failure::PreflightFailed
     })?;
-    phase(Phase::Preflight);
+    report(Phase::Preflight, None);
     preflight(staging.path().join("s1-daemon")).await?;
     match publish(staging.path(), root, version) {
         Ok(()) => Ok(()),

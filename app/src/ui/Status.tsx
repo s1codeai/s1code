@@ -1,12 +1,13 @@
 import { View, type JSX } from "nsh";
 import { Glyph } from "./Glyph";
+import { ProgressRing } from "./motion";
 import { Tip } from "./Tip";
 import { Txt } from "./Txt";
 import type { Tone } from "./styles";
 
 export type StatusTone = "neutral" | "busy" | "warning" | "error";
 
-export type Status = { tone: StatusTone; text: string; testID?: string };
+export type Status = { tone: StatusTone; text: string; testID?: string; percent?: number | null };
 
 const tones: Record<StatusTone, Tone> = {
   neutral: "3",
@@ -50,10 +51,15 @@ export function StatusLine(props: {
         <If when={shown()}>
           {(line) => (
             <>
-              <If when={line().tone === "busy"}><View class="h-[18px] justify-center"><Glyph kind="spin" /></View></If>
+              <If when={line().tone === "busy" && line().percent == null}><View class="h-[18px] justify-center"><Glyph kind="spin" /></View></If>
               <Txt size="small" tone={tones[line().tone]} lines={clamped() ? 1 : undefined} shrink testID={line().testID}>
                 {line().text}
               </Txt>
+              <If when={line().percent != null}>
+                <View class="relative h-3.5 w-3.5 shrink-0 self-center" testID="status-progress-ring">
+                  <ProgressRing percent={line().percent} thickness={2} />
+                </View>
+              </If>
             </>
           )}
         </If>

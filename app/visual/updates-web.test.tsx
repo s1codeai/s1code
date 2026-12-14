@@ -10,6 +10,8 @@ test("Web shows only fleet offers and confirms daemon completion after a fresh h
   expect(app.enabled("id:update-machine-local")).toBe(true);
   expect(app.shows("id:web-composer-update")).toBe(false);
   await app.press("id:sidebar-updates");
+  await app.waitFor("id:updates-notice-popover");
+  await app.press("id:updates-notice-start");
   await app.waitFor("id:updates-version-skew");
   await app.waitFor("id:update-plan-local >> text:0.0.9 → 0.2.0");
   await app.waitFor("id:update-plan-local >> text:1 running thread");

@@ -282,6 +282,16 @@ impl Plan {
         !self.update_keys().is_empty()
     }
 
+    pub fn needs_confirmation(&self, local: &str) -> bool {
+        self.interrupted() > 0
+            || !self.has_updates()
+            || self.app.as_ref().is_some_and(|app| !app.can_install)
+            || self.machines.iter().any(|machine| {
+                machine.id != local
+                    && (machine.actionable() || machine.skip.is_some() && machine.update_available)
+            })
+    }
+
     pub fn interrupted(&self) -> u32 {
         self.machines
             .iter()

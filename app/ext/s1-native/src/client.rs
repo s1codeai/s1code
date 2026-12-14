@@ -460,6 +460,7 @@ impl Client {
         live::remote::wake_system(online, resumed);
         if online {
             connect::refresh_discovery();
+            updates::woke();
         }
     }
     pub fn refresh_connect_discovery(_cx: &mut ModuleCx) {
@@ -746,6 +747,10 @@ impl Client {
         updates::later();
     }
 
+    pub fn detach_updates(_cx: &mut ModuleCx) {
+        updates::detach();
+    }
+
     pub fn install_app_updater(
         can_switch_channel: bool,
         upgraded_to: Option<String>,
@@ -760,11 +765,12 @@ impl Client {
     }
 
     pub fn report_app_update(
+        id: u32,
         offer: Option<AppUpdateOffer>,
         failure: Option<UpdateFailureKind>,
         _cx: &mut ModuleCx,
     ) {
-        updates::report_app_check(offer, failure);
+        updates::report_app_check(id, offer, failure);
     }
 
     pub fn report_app_progress(percent: Option<u32>, _cx: &mut ModuleCx) {

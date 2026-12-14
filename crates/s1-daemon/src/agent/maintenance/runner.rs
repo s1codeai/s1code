@@ -168,7 +168,7 @@ impl Maintenance {
         launcher: &Launcher,
         publish: impl Fn(),
     ) -> Result<AgentUpdateStatus, AgentUpdateFailure> {
-        use AgentUpdateFailure::{CommandFailed, InstallationChanged, NotUpdatable, StillOutdated};
+        use AgentUpdateFailure::{CommandFailed, InstallationChanged, NotUpdatable};
 
         let original = request.previous.action.as_ref().ok_or(NotUpdatable)?;
         let _coordinator = self.coordinate(request.kind, &original.lock).await?;
@@ -249,11 +249,11 @@ impl Maintenance {
         if selected.kind == AgentKind::Fake {
             self.fake_updated.locked().insert(id.into());
         }
-        let after = self
-            .installed_version(id, &selected)
-            .await
-            .ok_or(StillOutdated)?;
-        verified_status(before.as_ref(), &after, found.as_ref())
+        let Some(after) = self.installed_version(id, &selected).await else {
+            tracing::warn!(agent_id = id, "could not verify the updated agent version");
+            return Ok(AgentUpdateStatus::Unchanged);
+        };
+        Ok(verified_status(before.as_ref(), &after, found.as_ref()))
     }
 }
 
@@ -277,19 +277,13 @@ fn verified_status(
     before: Option<&Version>,
     after: &Version,
     latest: Option<&Version>,
-) -> Result<AgentUpdateStatus, AgentUpdateFailure> {
-    use AgentUpdateFailure::StillOutdated;
-    if latest.is_some_and(|latest| after.cmp_precedence(latest).is_lt()) {
-        return Err(StillOutdated);
-    }
-    if let Some(before) = before {
-        match after.cmp_precedence(before) {
-            std::cmp::Ordering::Less => Err(StillOutdated),
-            std::cmp::Ordering::Equal => Ok(AgentUpdateStatus::Unchanged),
-            std::cmp::Ordering::Greater => Ok(AgentUpdateStatus::Succeeded),
-        }
+) -> AgentUpdateStatus {
+    let outdated = latest.is_some_and(|latest| after.cmp_precedence(latest).is_lt());
+    let advanced = before.is_none_or(|before| after.cmp_precedence(before).is_gt());
+    if outdated || !advanced {
+        AgentUpdateStatus::Unchanged
     } else {
-        Ok(AgentUpdateStatus::Succeeded)
+        AgentUpdateStatus::Succeeded
     }
 }
 

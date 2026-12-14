@@ -1,7 +1,7 @@
 import { computed, openUrl, Scroll, signal, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { layoutNext, Swap } from "../../ui/motion";
-import { task, watch } from "../../lib/reactive";
+import { task } from "../../lib/reactive";
 import { tn } from "../../i18n/format";
 import { checkUpdates, startUpdates, updateBusy, updatePlan, updates } from "../../store/updates";
 import { report } from "../../shared/feedback";
@@ -20,10 +20,17 @@ type Request = { selection: UpdateSelection; envId?: string; agentId?: string };
 
 const request = signal<Request | null>(null);
 
-export function openUpdates(selection: UpdateSelection = "everything", envId?: string, agentId?: string) {
+export function requestUpdates(selection: UpdateSelection = "everything", envId?: string, agentId?: string) {
   if (updateBusy()) return;
-  checkUpdates(selection, selection === "everything");
-  request.set({ selection, envId, agentId });
+  const plan = updatePlan(selection, envId, agentId);
+  if (plan.needsConfirm || plan.loadingRelease || plan.loadingApp || plan.loadingAgents) {
+    checkUpdates(selection, selection === "everything");
+    request.set({ selection, envId, agentId });
+    return;
+  }
+  void startUpdates(selection, envId ?? null, agentId ?? null, plan.updateKeys, plan.interrupted).then((result) => {
+    if (!result.ok) report(result);
+  });
 }
 
 const titles: Record<UpdateSelection, () => string> = {
@@ -61,6 +68,21 @@ function PlanRow(props: { name: string; machine?: string; versions: string; test
         <Txt size="code" tone="2" tabular shrink>{props.versions}</Txt>
       </View>
       {props.children}
+    </View>
+  );
+}
+
+export function ReleaseNotes(props: { notes: string }) {
+  const open = signal(false);
+  return (
+    <View class="items-start gap-1">
+      <Button testID="updates-release-notes-toggle" icon="chevron-right" turned={open()} label={t("updates.releaseNotes")}
+        onPress={() => { layoutNext(); open.set(!open()); }} />
+      <If when={open()}>
+        <Scroll class="max-h-[180px] w-full rounded-(--radius-box) border border-line-1 bg-surface-1" contentClass="p-2.5" testID="updates-release-notes">
+          <Markdown text={props.notes} size="small" />
+        </Scroll>
+      </If>
     </View>
   );
 }
@@ -103,11 +125,6 @@ export function UpdatePlan(props: { rows: UpdateMachineView[] }) {
 
 export function UpdateDialogHost() {
   const expanded = signal(false);
-  const notesExpanded = signal(false);
-  const connected = computed(() => updates().connected);
-  watch(connected, (online) => {
-    if (online) checkUpdates("daemons", false);
-  });
   let cancel: ViewRef | undefined;
   const plan = computed(() => {
     const spec = request();
@@ -134,7 +151,6 @@ export function UpdateDialogHost() {
   const close = () => {
     request.set(null);
     expanded.set(false);
-    notesExpanded.set(false);
   };
   const submit = task(async () => {
     const spec = request();
@@ -191,24 +207,7 @@ export function UpdateDialogHost() {
                 {(url) => <View class="items-start"><Button testID="updates-download-manual" variant="outline"
                   icon="external" label={t("updates.openDownload")} onPress={() => void openUrl(url())} /></View>}
               </If>
-              <If when={plan().appNotes}>
-                {(notes) => (
-                  <View class="items-start gap-1">
-                    <Button
-                      testID="updates-release-notes-toggle"
-                      icon="chevron-right"
-                      turned={notesExpanded()}
-                      label={t("updates.releaseNotes")}
-                      onPress={() => { layoutNext(); notesExpanded.set(!notesExpanded()); }}
-                    />
-                    <If when={notesExpanded()}>
-                      <Scroll class="max-h-[180px] w-full rounded-(--radius-box) border border-line-1 bg-surface-1" contentClass="p-2.5" testID="updates-release-notes">
-                        <Markdown text={notes()} size="small" />
-                      </Scroll>
-                    </If>
-                  </View>
-                )}
-              </If>
+              <If when={plan().appNotes}>{(notes) => <ReleaseNotes notes={notes()} />}</If>
             </PlanRow>
           </PlanGroup>
         )}

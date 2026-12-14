@@ -1,8 +1,21 @@
 import { signal } from "nsh";
-import { Client, type UpdateSelection } from "s1-native";
+import { Client, type UpdateRunView, type UpdateSelection } from "s1-native";
 
 const fleet = signal(Client.updates());
-Client.onUpdates((view) => fleet.set(view));
+const finished = new Set<(run: UpdateRunView) => void>();
+let announced = 0;
+Client.onUpdates((view) => {
+  fleet.set(view);
+  const run = view.run;
+  if (run?.phase !== "finished" || run.id === announced) return;
+  announced = run.id;
+  for (const listener of finished) listener(run);
+});
+
+export function onUpdateRunFinished(listener: (run: UpdateRunView) => void): () => void {
+  finished.add(listener);
+  return () => finished.delete(listener);
+}
 
 export const updates = () => fleet();
 export function updateBusy(): boolean {
@@ -19,5 +32,6 @@ export const startUpdates = Client.startUpdates;
 export const retryUpdates = Client.retryUpdates;
 export const dismissUpdates = Client.dismissUpdates;
 export const laterUpdates = Client.laterUpdates;
+export const detachUpdates = Client.detachUpdates;
 export const setUpdateChannel = Client.setUpdateChannel;
-export { appUpgrade, appBuildInfo, displayAppVersion, initAppUpdater } from "./appUpdater";
+export { appBuildInfo, displayAppVersion, initAppUpdater, type AppUpgrade } from "./appUpdater";
