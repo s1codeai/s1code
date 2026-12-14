@@ -1,4 +1,5 @@
-import { reduceMotion, Text, token, type JSX } from "nsh";
+import { pixelRatio, reduceMotion, signal, Text, token, type JSX } from "nsh";
+import { capDrop, capLift, type LaidLine } from "./capLift";
 import { classes, textTone, type Tone } from "./styles";
 
 export type TxtSize = "ui" | "nav" | "small" | "kbd" | "step" | "code" | "title" | "heading" | "hero" | "stat" | "display";
@@ -54,17 +55,36 @@ const lineClamps: Record<1 | 2 | 3, string> = {
   3: "line-clamp-3",
 };
 
+const firstDrops: Partial<Record<TxtSize, number>> = {};
+
 export function Txt(props: TxtProps) {
-  const style = () => {
+  const size = () => props.size ?? "ui";
+  const drop = signal(firstDrops[size()] ?? 0);
+  const measuredSize = signal<TxtSize>();
+  const measure = (event: { lines: LaidLine[] }) => {
+    const line = event.lines[0];
+    if (line) {
+      const measured = capDrop(line);
+      firstDrops[size()] ??= measured;
+      drop.set(measured);
+      measuredSize.set(size());
+    }
+    props.onTextLayout?.(event);
+  };
+  const look = () => {
     if (props.fade) return { maskImage: `linear-gradient(to right, ${token("ink")} 82%, transparent)` };
     if (props.middle) return { textOverflow: "ellipsis-middle" as const };
     return props.pulse === true && !reduceMotion() ? breath : undefined;
+  };
+  const style = () => {
+    const translate = capLift(drop(), pixelRatio());
+    return translate ? { ...look(), translate } : look();
   };
   return (
     <Text
       testID={props.testID}
       style={style()}
-      onTextLayout={props.onTextLayout}
+      onTextLayout={measuredSize() === size() ? props.onTextLayout : measure}
       class={classes(
         sizes[props.size ?? "ui"],
         textTone[props.tone ?? "1"],
