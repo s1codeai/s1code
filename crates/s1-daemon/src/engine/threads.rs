@@ -5,7 +5,6 @@ use s1_protocol::checkpoint::{CheckpointRollbackParams, CheckpointRollbackResult
 use s1_protocol::context::ThreadContext;
 use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::{ClientMsgId, ThreadId};
-use s1_protocol::item::ItemBody;
 use s1_protocol::model::{Actor, CreationSource, ProjectSummary, ThreadSummary, now_ms};
 use s1_protocol::model_selection::{ModelMemoryUpdate, ModelSelection};
 use s1_protocol::ops::{
@@ -48,18 +47,6 @@ impl Engine {
         }
     }
 
-    fn side_chats(&self, parent: &ThreadId) -> Result<Vec<ThreadSummary>, RpcError> {
-        Ok(self
-            .store()
-            .threads()?
-            .into_iter()
-            .filter(|t| {
-                t.parent_thread_id.as_ref() == Some(parent)
-                    && t.creation_source == CreationSource::SideChat
-            })
-            .collect())
-    }
-
     pub(crate) async fn delete_thread(
         &self,
         thread_id: &ThreadId,
@@ -68,7 +55,7 @@ impl Engine {
         if crate::store::setup_in_progress(&thread) {
             return Err(ErrorCode::ThreadBusy.into());
         }
-        for side in self.side_chats(thread_id)? {
+        for side in self.store().side_chats(thread_id)? {
             self.stop_runtime(&side.thread_id).await;
             self.terminals.close_thread(&side.thread_id);
             self.titles().cancel(&side.thread_id);
@@ -112,12 +99,7 @@ impl Engine {
         if parent.creation_source == CreationSource::SideChat {
             return Err(RpcError::new(ErrorCode::InvalidParams).with("reason", "side_chat_parent"));
         }
-        let asked = self
-            .store()
-            .timeline(&parent.thread_id)?
-            .iter()
-            .any(|item| matches!(item.body, ItemBody::UserMsg { .. }));
-        if !asked {
+        if !self.store().has_user_message(&parent.thread_id)? {
             return Err(RpcError::new(ErrorCode::InvalidParams).with("reason", "no_user_message"));
         }
         if !self.launcher().is_enabled(&parent.agent_id) {
@@ -331,7 +313,7 @@ impl Engine {
     }
 
     fn cascade_archive(&self, parent: &ThreadId, archived: bool) -> Result<(), RpcError> {
-        for side in self.side_chats(parent)? {
+        for side in self.store().side_chats(parent)? {
             if side.archived == archived
                 || (archived && self.running_children(&side.thread_id)? > 0)
             {

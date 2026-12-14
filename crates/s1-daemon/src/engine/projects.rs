@@ -196,12 +196,7 @@ impl Engine {
                 .project_worktree_refs()
                 .await?
         };
-        for thread in self
-            .store()
-            .threads()?
-            .into_iter()
-            .filter(|thread| thread.project_id == project.project_id)
-        {
+        for thread in self.store().project_threads(&project.project_id)? {
             if let Some(path) = thread.worktree_path
                 && let Ok(real) = canonicalize(Path::new(&path))
                 && let Some(real) = real.to_str()

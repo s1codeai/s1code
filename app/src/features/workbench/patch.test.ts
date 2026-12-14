@@ -20,10 +20,12 @@ test("all turns merge hunks per file in first-seen order", () => {
   expect(patch.indexOf("a/src/a.ts")).toBeLessThan(patch.indexOf("a/src/b.ts"));
   expect(patch.match(/diff --git/g)?.length).toBe(2);
   expect(turnPatch([], null)).toBe("");
+  expect(turnPatch(edits, null, "/repo")).toBe(patch);
+  expect(edits[0]?.hunks.length).toBe(1);
 });
 
 test("helpers", () => {
   expect(relativePath("/repo/x", "/repo/")).toBe("x");
   expect(relativePath("/other/x", "/repo")).toBe("/other/x");
-  expect(turnsWithEdits(edits)).toEqual(["t1", "t2"]);
+  expect([...turnsWithEdits(edits)]).toEqual(["t1", "t2"]);
 });

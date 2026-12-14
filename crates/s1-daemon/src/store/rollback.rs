@@ -151,14 +151,17 @@ impl Store {
              ORDER BY rowid LIMIT -1 OFFSET ?2",
             params![thread.as_str(), keep],
         )?;
-        for turn in &dropped {
+        if !dropped.is_empty() {
+            let ids = serde_json::to_string(&dropped)?;
             tx.execute(
-                "UPDATE turns SET rolled_back_at = ?2 WHERE turn_id = ?1",
-                params![turn.as_str(), at],
+                "UPDATE turns SET rolled_back_at = ?2
+                 WHERE turn_id IN (SELECT value FROM json_each(?1))",
+                params![ids, at],
             )?;
             tx.execute(
-                "DELETE FROM thread_items WHERE thread_id = ?1 AND turn_id = ?2",
-                params![thread.as_str(), turn.as_str()],
+                "DELETE FROM thread_items WHERE thread_id = ?1
+                   AND turn_id IN (SELECT value FROM json_each(?2))",
+                params![thread.as_str(), ids],
             )?;
         }
         tx.execute(

@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use rmcp::model::JsonObject;
 use s1_protocol::ids::ThreadId;
-use s1_protocol::item::{DelegatedFrom, Item, ItemBody, ItemStatus};
+use s1_protocol::item::DelegatedFrom;
 use s1_protocol::model::{AgentInfo, PendingPermission, ThreadSummary, now_ms};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -247,15 +247,11 @@ pub fn delegated_from(sender: &ThreadSummary) -> DelegatedFrom {
 }
 
 pub fn active_run(store: &Store, thread: &ThreadId) -> StoreResult<Option<RunRow>> {
-    Ok(store.runs(thread)?.pop().filter(RunRow::is_active))
+    Ok(store.latest_run(thread, false)?.filter(RunRow::is_active))
 }
 
 pub fn last_finished_run(store: &Store, thread: &ThreadId) -> StoreResult<Option<RunRow>> {
-    Ok(store
-        .runs(thread)?
-        .into_iter()
-        .rev()
-        .find(|run| !run.is_active()))
+    store.latest_run(thread, true)
 }
 
 pub fn pending_permissions_for(
@@ -267,11 +263,6 @@ pub fn pending_permissions_for(
         .into_iter()
         .filter(|permission| permission.thread_id == *thread)
         .collect())
-}
-
-pub fn is_open_question(item: &Item) -> bool {
-    matches!(item.body, ItemBody::Question { .. })
-        && matches!(item.status, ItemStatus::Pending | ItemStatus::Running)
 }
 
 pub fn parse_thread_link(text: &str) -> Option<ThreadId> {

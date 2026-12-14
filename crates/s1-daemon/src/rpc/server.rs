@@ -664,16 +664,14 @@ impl Client {
             Err(err) => return self.reply(&request.id, Err(err.into())).await,
         };
         let live = self.engine.hub().subscribe_thread(&thread.thread_id);
-        let last_seq = store
-            .thread(&thread.thread_id)
-            .map(|t| t.last_seq)
-            .unwrap_or(0);
         let catchup = params.after_seq.filter(|after| {
             thread.worktree_setup.is_none()
-                && *after <= last_seq
                 && store
-                    .event_count_after(&thread.thread_id, *after)
-                    .is_ok_and(|n| n <= CATCHUP_LIMIT)
+                    .can_catch_up(&thread.thread_id, *after, CATCHUP_LIMIT)
+                    .unwrap_or_else(|error| {
+                        tracing::warn!(thread = %thread.thread_id, %error, "checking replay size failed");
+                        false
+                    })
         });
         let (result, cursor, replay) = match catchup {
             Some(after) => (

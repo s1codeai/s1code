@@ -1,36 +1,48 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Bound;
+
 use super::*;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StatusMap {
-    pub(super) files: HashMap<String, GitFileStatus>,
-    pub(super) untracked_dirs: Vec<String>,
+    pub(super) files: BTreeMap<String, GitFileStatus>,
+    untracked_dirs: BTreeSet<String>,
 }
 
 impl StatusMap {
     pub fn file(&self, path: &str) -> Option<GitFileStatus> {
         self.files.get(path).copied().or_else(|| {
-            self.untracked_dirs
-                .iter()
-                .any(|dir| path.starts_with(dir.as_str()))
+            self.untracked_parent(path)
                 .then_some(GitFileStatus::Untracked)
         })
     }
 
     pub fn dir(&self, path: &str) -> Option<GitFileStatus> {
-        let slashed = format!("{path}/");
-        self.untracked_dirs
-            .iter()
-            .any(|dir| slashed.starts_with(dir.as_str()))
+        self.untracked_parent(&format!("{path}/"))
             .then_some(GitFileStatus::Untracked)
+    }
+
+    fn untracked_parent(&self, path: &str) -> bool {
+        !self.untracked_dirs.is_empty()
+            && path
+                .match_indices('/')
+                .any(|(index, _)| self.untracked_dirs.contains(&path[..=index]))
     }
 
     pub fn changed_inside(&self, path: &str) -> bool {
         let slashed = format!("{path}/");
-        self.files.keys().any(|file| file.starts_with(&slashed))
+        let range = (Bound::Included(slashed.as_str()), Bound::Unbounded);
+        self.untracked_parent(&slashed)
+            || self
+                .files
+                .range::<str, _>(range)
+                .next()
+                .is_some_and(|(file, _)| file.starts_with(&slashed))
             || self
                 .untracked_dirs
-                .iter()
-                .any(|dir| dir.starts_with(&slashed) || slashed.starts_with(dir.as_str()))
+                .range::<str, _>(range)
+                .next()
+                .is_some_and(|dir| dir.starts_with(&slashed))
     }
 }
 
@@ -110,7 +122,7 @@ pub(super) fn parse_status(out: &[u8], prefix: &str) -> StatusMap {
             continue;
         }
         if status == GitFileStatus::Untracked && relative.ends_with('/') {
-            map.untracked_dirs.push(relative.to_owned());
+            map.untracked_dirs.insert(relative.to_owned());
         } else {
             map.files.insert(relative.to_owned(), status);
         }
@@ -248,7 +260,26 @@ mod tests {
         assert_eq!(map.file("other.txt"), None);
         assert!(map.changed_inside("udir"));
         assert_eq!(map.dir("udir/deep"), Some(GitFileStatus::Untracked));
+        assert!(map.changed_inside("udir/deep"));
+        assert!(!map.changed_inside("u"));
+        assert!(!map.changed_inside("udir2"));
         assert!(!map.changed_inside("src"));
+    }
+
+    #[test]
+    fn status_matches_directory_boundaries_in_sorted_paths() {
+        let map = parse_status(
+            b"? lib2/x\0? lib-new/\0? root/dir/\0? src-1/a\0? src/nested/a\0? tools/\0",
+            "",
+        );
+        assert!(map.changed_inside("src"));
+        assert!(map.changed_inside("src/nested"));
+        assert!(map.changed_inside("root"));
+        assert_eq!(map.dir("root"), None);
+        assert_eq!(map.dir("root/dir"), Some(GitFileStatus::Untracked));
+        assert!(!map.changed_inside("lib"));
+        assert!(!map.changed_inside("tool"));
+        assert_eq!(map.file("root/dir2/a"), None);
     }
 
     #[test]

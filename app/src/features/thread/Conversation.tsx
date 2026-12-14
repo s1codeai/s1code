@@ -73,6 +73,7 @@ function RowView(props: { scope: ThreadScope; row: () => Row; fresh: (key: strin
 
 export function Conversation() {
   const scope = ThreadScopeContext();
+  const hasSetup = computed(() => Boolean(scope.thread()?.worktreeSetup));
   const rows = computed(() => {
     const turns = scope.turns();
     const timeline = buildRows({
@@ -82,7 +83,7 @@ export function Conversation() {
       isToggled: (key) => isExpanded(scope.threadId(), key),
       delegationActive: subagentActive,
     });
-    if (scope.thread()?.worktreeSetup) {
+    if (hasSetup()) {
       const bubble = timeline.findIndex((row) => row.kind === "bubble");
       timeline.splice(bubble < 0 ? timeline.length : bubble + 1, 0, {
         kind: "worktreeSetup", key: "worktree-setup", gap: bubble < 0 ? 0 : 12,
@@ -102,6 +103,7 @@ export function Conversation() {
     return key === bubbleKeys().at(-1);
   };
   const visible = signal<{ first: number; last: number }>({ first: 0, last: 0 });
+  const active = computed(() => activeAnchor(anchors(), visible().first, visible().last));
   const away = signal(false);
   const above = signal(false);
   const below = signal(false);
@@ -170,8 +172,9 @@ export function Conversation() {
         each={rows()}
         keyExtractor={(row) => row.key}
         scrollbar={!menuSheetShown()}
+        initialScrollAtEnd
         maintainVisibleContentPosition={follow() ? { autoscrollToBottomThreshold: pinSlack } : undefined}
-        estimatedItemSize={32}
+        estimatedItemSize={80}
         onLoadMoreAtStart={() => void scope.loadOlder()}
         onViewableItemsChange={({ viewableItems }) => {
           if (viewableItems.length === 0) return;
@@ -206,7 +209,7 @@ export function Conversation() {
       <EdgeFade edge="top" visible={above()} testID={scopedTestId(scope, "fade-top")} />
       <EdgeFade edge="bottom" visible={below()} testID={scopedTestId(scope, "fade-bottom")} />
       <If when={scope.role === "main" && !isNarrow()}>
-        <NavRail anchors={anchors()} active={activeAnchor(anchors(), visible().first, visible().last)} onJump={jump} />
+        <NavRail anchors={anchors()} active={active()} onJump={jump} />
       </If>
       <If when={away()}>
         <View class="absolute inset-x-0 bottom-2 z-20 items-center" style={{ pointerEvents: "box-none" }}>

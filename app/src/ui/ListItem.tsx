@@ -1,4 +1,4 @@
-import { context, signal, View, type JSX, type ViewRef } from "nsh";
+import { computed, context, signal, View, type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon } from "./Icon";
 import { IconGroup } from "./IconGroup";
@@ -123,7 +123,7 @@ function ListButton(props: ListItemProps) {
   const hovered = signal(false);
   const nav = NavRows();
   const labelSize = nav ? "nav" : "ui";
-  const showActions = () => props.actions !== undefined && (hovered() || isNarrow() || props.actionsPinned === true);
+  const showActions = computed(() => (hovered() || isNarrow() || props.actionsPinned === true) && props.actions !== undefined);
   const overlaid = () => props.actionsOverlay === true && !isNarrow();
   const hasTrailing = () => props.trailing !== undefined || props.trailingLabel !== undefined;
   return (
@@ -175,7 +175,7 @@ function ListButton(props: ListItemProps) {
       <If when={showActions() && overlaid()}>
         <IconGroup overlay>{props.actions}</IconGroup>
       </If>
-      <If when={props.hint && hovered() && !isNarrow()}>
+      <If when={hovered() && !isNarrow() && props.hint}>
         <View class="shrink-0 flex-row items-center">{props.hint}</View>
       </If>
     </BaseButton>

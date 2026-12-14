@@ -9,6 +9,7 @@ export type TxtProps = {
   tone?: Tone;
   hoverTone?: "1" | "2";
   size?: TxtSize;
+  opticalCenter?: boolean;
   weight?: "normal" | "medium" | "semibold";
   lines?: 1 | 2 | 3;
   fade?: boolean;
@@ -77,6 +78,7 @@ export function Txt(props: TxtProps) {
     return props.pulse === true && !reduceMotion() ? breath : undefined;
   };
   const style = () => {
+    if (props.opticalCenter === false) return look();
     const translate = capLift(drop(), pixelRatio());
     return translate ? { ...look(), translate } : look();
   };
@@ -84,7 +86,7 @@ export function Txt(props: TxtProps) {
     <Text
       testID={props.testID}
       style={style()}
-      onTextLayout={measuredSize() === size() ? props.onTextLayout : measure}
+      onTextLayout={props.opticalCenter === false || measuredSize() === size() ? props.onTextLayout : measure}
       class={classes(
         sizes[props.size ?? "ui"],
         textTone[props.tone ?? "1"],

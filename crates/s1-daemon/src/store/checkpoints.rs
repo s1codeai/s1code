@@ -201,14 +201,15 @@ impl Store {
     pub fn turns_missing_checkpoints(&self) -> StoreResult<Vec<TurnId>> {
         row::ids(
             &self.conn.locked(),
-            "SELECT t.turn_id FROM turns t
+            "SELECT t.turn_id FROM (SELECT DISTINCT thread_id FROM checkpoints) th
+             JOIN turns t ON t.rowid = (
+                 SELECT rowid FROM turns
+                 WHERE thread_id = th.thread_id AND rolled_back_at IS NULL
+                 ORDER BY rowid DESC LIMIT 1)
              WHERE t.ended_at IS NOT NULL
-               AND t.rolled_back_at IS NULL
-               AND t.rowid = (SELECT MAX(rowid) FROM turns
-                              WHERE thread_id = t.thread_id AND rolled_back_at IS NULL)
-               AND EXISTS (SELECT 1 FROM checkpoints c WHERE c.thread_id = t.thread_id)
                AND NOT EXISTS (SELECT 1 FROM checkpoints c
-                               WHERE c.thread_id = t.thread_id AND c.turn_id = t.turn_id)",
+                               WHERE c.thread_id = th.thread_id AND c.turn_id = t.turn_id)
+             ORDER BY t.rowid",
             [],
         )
     }

@@ -1,6 +1,28 @@
 import { expect, test } from "nsh/test";
-import { fileTarget, tagInternalLinks, threadTarget } from "./links";
+import { createLinkTagger, fileTarget, threadTarget } from "./links";
 import { splitStructured, stripAnsi } from "./ToolDetail";
+
+const tagInternalLinks = createLinkTagger();
+
+test("streaming link markup matches full rendering across fences, rewrites and workspace changes", () => {
+  const stream = createLinkTagger();
+  const lines = [
+    "Review [parser](/repo/src/parser.rs).",
+    "~~~md",
+    "[do not tag](./hidden.md)",
+    "~~~~",
+    "See `[literal](./literal)` and https://github.com/a/b/pull/3",
+    "测试 [notes](./docs/notes.md)",
+  ].join("\n");
+  for (let end = 0; end <= lines.length; end++) {
+    const text = lines.slice(0, end);
+    expect(stream(text, "/repo", true)).toBe(tagInternalLinks(text, "/repo"));
+  }
+  expect(stream(lines, "/other", true)).toBe(tagInternalLinks(lines, "/other"));
+  const edited = lines.replace("~~~md", "Changed");
+  expect(stream(edited, "/other", true)).toBe(tagInternalLinks(edited, "/other"));
+  expect(stream(edited, "/other", false)).toBe(tagInternalLinks(edited, "/other"));
+});
 
 test("thread links open their thread", () => {
   expect(threadTarget("s1-thread://v2/local/thr_A", "env_B")).toEqual({ envId: "local", threadId: "thr_A" });

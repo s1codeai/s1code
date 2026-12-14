@@ -59,21 +59,27 @@ impl Hub {
     }
 
     pub fn publish_thread(&self, thread: &ThreadId, seq: u64, event: &ThreadEvent) {
-        let sender = self.thread_sender(thread);
+        let sender = {
+            let mut threads = self.threads.locked();
+            let Some(sender) = threads.get(thread) else {
+                return;
+            };
+            if sender.receiver_count() == 0 {
+                threads.remove(thread);
+                return;
+            }
+            sender.clone()
+        };
         let event = crate::workbench::tool_images::project_event(event);
         let _ = sender.send(EventFrame::thread(thread.clone(), seq, &event));
     }
 
     pub fn subscribe_thread(&self, thread: &ThreadId) -> broadcast::Receiver<EventFrame> {
-        self.thread_sender(thread).subscribe()
-    }
-
-    fn thread_sender(&self, thread: &ThreadId) -> broadcast::Sender<EventFrame> {
         self.threads
             .locked()
             .entry(thread.clone())
             .or_insert_with(|| broadcast::channel(THREAD_CAPACITY).0)
-            .clone()
+            .subscribe()
     }
 }
 
@@ -109,6 +115,33 @@ mod tests {
         let frame = rx.recv().await.unwrap();
         assert_eq!(frame.seq, 1);
         assert!(frame.env_event().is_some());
+    }
+
+    #[test]
+    fn only_live_subscribers_need_a_thread_channel() {
+        let hub = Hub::new();
+        let id = ThreadId::new();
+        let event = ThreadEvent::TurnStarted {
+            turn_id: TurnId::new(),
+            trigger: TurnTrigger::User,
+            at: 1,
+        };
+        hub.publish_thread(&id, 1, &event);
+        assert!(!hub.threads.locked().contains_key(&id));
+        let mut first = hub.subscribe_thread(&id);
+        let mut second = hub.subscribe_thread(&id);
+        hub.publish_thread(&id, 2, &event);
+        assert_eq!(first.try_recv().unwrap().seq, 2);
+        assert_eq!(second.try_recv().unwrap().seq, 2);
+        drop(first);
+        hub.publish_thread(&id, 3, &event);
+        assert_eq!(second.try_recv().unwrap().seq, 3);
+        drop(second);
+        hub.publish_thread(&id, 4, &event);
+        assert!(!hub.threads.locked().contains_key(&id));
+        let mut resumed = hub.subscribe_thread(&id);
+        hub.publish_thread(&id, 5, &event);
+        assert_eq!(resumed.try_recv().unwrap().seq, 5);
     }
 
     #[tokio::test]

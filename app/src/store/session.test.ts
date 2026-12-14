@@ -1,0 +1,62 @@
+import { expect, test } from "nsh/test";
+import { descendantsOf, groupApprovals, indexThreads, mergeThreadRows, threadKey, threadOf } from "./session";
+import type { ApprovalView, ThreadView } from "./types";
+
+const thread = (threadId: string, parentThreadId?: string, archived = false) =>
+  ({ envId: "local", threadId, parentThreadId, archived }) as ThreadView;
+const approval = (threadId: string, envId = "local") => ({ envId, threadId }) as ApprovalView;
+
+test("a thread link to an unknown environment has no match", () => {
+  expect(threadOf("missing", "constructor")).toBe(undefined);
+});
+
+test("approvals reach ancestors in request order and stay in their environment", () => {
+  const root = thread("root");
+  const remote = { ...root, envId: "remote" };
+  const nested = approval("child");
+  const own = approval("root");
+  const other = approval("root", "remote");
+  const grouped = groupApprovals(
+    indexThreads([root, remote, thread("middle", "root", true), thread("child", "middle")]),
+    [nested, other, approval("middle"), own, approval("missing")],
+  );
+  expect(grouped.get(threadKey(root))).toEqual([nested, own]);
+  expect(grouped.get(threadKey(remote))).toEqual([other]);
+  expect(grouped.get(threadKey(nested))).toEqual([nested]);
+  expect(grouped.has(threadKey(approval("middle")))).toBe(false);
+  expect(grouped.has(threadKey(approval("missing")))).toBe(false);
+});
+
+test("a cycle cannot repeat an approval", () => {
+  const pending = approval("a");
+  const grouped = groupApprovals(indexThreads([thread("a", "b"), thread("b", "a")]), [pending]);
+  expect(grouped.get(threadKey(pending))).toEqual([pending]);
+});
+
+test("descendants stay in their environment and in breadth-first order across archives and cycles", () => {
+  const root = thread("root", "child");
+  const first = thread("first", "root", true);
+  const side = { ...thread("side", "root"), creationSource: "sideChat" as const };
+  const child = thread("child", "first");
+  const other = { ...first, envId: "remote" };
+  expect(descendantsOf(root, [child, root, other, first, side])).toEqual([first, side, child]);
+});
+
+test("a partial thread update merges sorted rows without modifying the last snapshot", () => {
+  const row = (id: string, updatedAt: number) => ({ ...thread(id), updatedAt });
+  const a = row("a", 4);
+  const b = row("b", 3);
+  const c = row("c", 3);
+  const d = row("d", 2);
+  const previous = [a, b, c, d];
+  const earlier = row("d", 3);
+  const later = row("a", 3);
+  const reordered = mergeThreadRows(previous, [later, earlier]);
+  expect(reordered).toEqual([later, b, c, earlier]);
+  expect(reordered[1]).toBe(b);
+  expect(reordered[2]).toBe(c);
+  expect(previous).toEqual([a, b, c, d]);
+  const first = row("d", 8);
+  const last = row("b", 1);
+  expect(mergeThreadRows(reordered, [first, last])).toEqual([first, later, c, last]);
+});

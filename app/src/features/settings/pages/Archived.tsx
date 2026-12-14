@@ -1,10 +1,12 @@
-import { View } from "nsh";
+import { computed, View } from "nsh";
 import { t } from "nsh/i18n";
 import { Row, settingText } from "../rows";
 import { formatStamp } from "../../../i18n/format";
-import { archivedThreads, environmentOf, environments, projectOf, isOnline } from "../../../store/session";
+import { archivedThreads, environmentOf, environments, projectOf, isOnline, threadKey } from "../../../store/session";
 import { restoreThread } from "../../../store/threads";
 import type { ThreadView } from "../../../store/types";
+import { VirtualRows } from "../../../ui/VirtualRows";
+import { initialFocusIndex, targetRow } from "../navigation";
 import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
 import { SettingGroup, SettingsHeader } from "../../../ui/Setting";
@@ -14,7 +16,7 @@ import { deleteWithConfirm } from "../../sidebar/actions";
 import { prefs } from "../prefs";
 
 const archivedEntry = (thread: ThreadView) => settingText("settings.archived.restore", {
-  scope: thread.threadId,
+  scope: threadKey(thread),
   context: thread.title,
   aliases: ["settings.archived.delete"],
   keywords: [thread.title],
@@ -22,7 +24,10 @@ const archivedEntry = (thread: ThreadView) => settingText("settings.archived.res
 
 const noArchived = settingText("settings.archived.none", { aliases: ["settings.archived.restore", "settings.archived.delete"] });
 
-export const archivedRows = () => archivedThreads().length ? archivedThreads().map(archivedEntry) : [noArchived];
+export function archivedRows() {
+  const threads = archivedThreads();
+  return threads.length ? threads.map(archivedEntry) : [noArchived];
+}
 
 function ArchivedRow(props: { thread: ThreadView }) {
   const meta = () => {
@@ -55,15 +60,16 @@ function ArchivedRow(props: { thread: ThreadView }) {
 }
 
 export function ArchivedPage() {
-  const list = () => [...archivedThreads()].sort((a, b) => b.updatedAt - a.updatedAt);
+  const list = computed(() => [...archivedThreads()].sort((a, b) => b.updatedAt - a.updatedAt));
+  const initial = () => initialFocusIndex(list(), targetRow(), (thread) => archivedEntry(thread).id);
   return (
     <View testID="settings-page-archived">
       <SettingsHeader title={t("settings.page.archived")} description={t("settings.archivedHint")} />
       <SettingGroup>
         <If when={list().length > 0} else={<Row entry={noArchived} description={t("settings.archived.noneHint")} />}>
-          <Each of={list()} key={(thread) => thread.threadId}>
+          <VirtualRows each={list()} keyExtractor={threadKey} estimatedItemSize={61} initialScrollIndex={initial()}>
             {(thread) => <ArchivedRow thread={thread()} />}
-          </Each>
+          </VirtualRows>
         </If>
       </SettingGroup>
     </View>

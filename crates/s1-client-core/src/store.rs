@@ -1,13 +1,13 @@
 use std::collections::BTreeMap;
 
-use s1_protocol::event::{EnvEvent, ThreadEvent};
-use s1_protocol::ids::{ItemId, ThreadId};
+use s1_protocol::event::EnvEvent;
+use s1_protocol::ids::ThreadId;
 use s1_protocol::item::Item;
 use s1_protocol::model::{ThreadStatus, ThreadSummary};
 use s1_protocol::ops::{EnvSnapshot, ThreadSubscription, TurnSummary};
 use s1_protocol::rpc::EventFrame;
 
-use crate::change::{FrameChange, ItemDelta, push_unique};
+use crate::change::{FrameChange, push_unique};
 use crate::env::{EnvChange, EnvState};
 use crate::thread::{ThreadChange, ThreadState};
 
@@ -28,12 +28,6 @@ impl ClientStore {
 
     pub fn thread_ids(&self) -> impl Iterator<Item = &ThreadId> {
         self.threads.keys()
-    }
-
-    pub fn find_item(&self, id: &ItemId) -> Option<(&ThreadId, &Item)> {
-        self.threads
-            .iter()
-            .find_map(|(thread, state)| state.item(id).map(|item| (thread, item)))
     }
 
     pub fn status(&self, summary: &ThreadSummary) -> ThreadStatus {
@@ -91,7 +85,6 @@ impl ClientStore {
                 finished_guides,
                 ..EnvChange::all(self.env.threads().map(|t| t.thread_id.clone()).collect())
             },
-            ..FrameChange::default()
         }
     }
 
@@ -121,15 +114,6 @@ impl ClientStore {
         } else if let Some((thread_id, thread_event)) = frame.thread_event() {
             let before = self.status_of(&thread_id);
             let state = self.state_mut(&thread_id);
-            if let ThreadEvent::AgentDelta { item_id, text, .. } = &thread_event
-                && frame.seq > state.last_seq
-                && state.item(item_id).is_some()
-            {
-                change.deltas.push(ItemDelta {
-                    item_id: item_id.clone(),
-                    text: text.clone(),
-                });
-            }
             let thread_change = state.apply(frame.seq, thread_event);
             self.note_status(&mut change, &thread_id, before);
             change.threads.push((thread_id, thread_change));
@@ -170,8 +154,8 @@ impl ClientStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use s1_protocol::event::{DeltaChannel, EnvEvent, StopReason, TurnTrigger};
-    use s1_protocol::ids::{ProjectId, TurnId};
+    use s1_protocol::event::{DeltaChannel, EnvEvent, StopReason, ThreadEvent, TurnTrigger};
+    use s1_protocol::ids::{ItemId, ProjectId, TurnId};
     use s1_protocol::item::{ItemBody, ItemStatus};
     use s1_protocol::permission::PermissionMode;
 
@@ -193,13 +177,23 @@ mod tests {
         let mut store = ClientStore::default();
         let thread = ThreadId::from_raw("thr_1");
         let first = store.apply_frame(&delta(&thread, 1, "Hel"));
-        assert!(first.deltas.is_empty());
+        assert!(first.thread(&thread).unwrap().deltas.is_empty());
         assert!(first.thread(&thread).unwrap().list_changed);
         let second = store.apply_frame(&delta(&thread, 2, "lo"));
-        assert_eq!(second.delta(&ItemId::from_raw("itm_a")), Some("lo"));
+        assert_eq!(
+            second
+                .thread(&thread)
+                .unwrap()
+                .delta(&ItemId::from_raw("itm_a")),
+            Some("lo")
+        );
         let stale = store.apply_frame(&delta(&thread, 2, "lo"));
-        assert!(stale.deltas.is_empty());
-        let (_, item) = store.find_item(&ItemId::from_raw("itm_a")).unwrap();
+        assert!(stale.thread(&thread).unwrap().deltas.is_empty());
+        let item = store
+            .thread(&thread)
+            .unwrap()
+            .item(&ItemId::from_raw("itm_a"))
+            .unwrap();
         assert!(matches!(&item.body, ItemBody::AgentMsg { text } if text == "Hello"));
 
         let replaced = store.apply_subscription(

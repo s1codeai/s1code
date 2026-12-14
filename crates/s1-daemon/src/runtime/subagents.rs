@@ -158,12 +158,13 @@ impl Runtime {
         else {
             return;
         };
-        let Some(mut item) = self.store().timeline(&parent).ok().and_then(|items| {
-            items.into_iter().rev().find(|item| {
-                matches!(&item.body, ItemBody::Delegation { child_thread_id: Some(child), .. } if *child == self.thread_id)
-            })
-        }) else {
-            return;
+        let mut item = match self.store().latest_delegation(&parent, &self.thread_id) {
+            Ok(Some(item)) => item,
+            Ok(None) => return,
+            Err(error) => {
+                tracing::error!(thread = %parent, %error, "subagent delegation lookup failed");
+                return;
+            }
         };
         let (status, settled) = match stop {
             StopReason::Failed => (ItemStatus::Failed, DelegationStatus::Failed),

@@ -305,12 +305,13 @@ export type Kept<T> = { item: T; leaving: boolean; arriving: boolean };
 
 type Gone<T> = { item: T; index: number; after: string | null };
 
-export function retain<T>(items: () => T[], key: (item: T) => string, ms = 160): () => Kept<T>[] {
+export function retain<T>(items: () => T[], key: (item: T) => string, identity?: () => unknown): () => Kept<T>[] {
   const expired = signal(0);
   const timers = new Map<string, () => void>();
   const gone = new Map<string, Gone<T>>();
   const seen = new Set<string>();
   let previous: T[] = [];
+  let previousIdentity: unknown = unset;
   cleanup(() => timers.forEach((stop) => stop()));
   const drop = (id: string) => {
     timers.get(id)?.();
@@ -322,7 +323,9 @@ export function retain<T>(items: () => T[], key: (item: T) => string, ms = 160):
     const next = items();
     const present = new Set(next.map(key));
     for (const id of gone.keys()) if (present.has(id)) drop(id);
-    const animate = untracked(moving);
+    const currentIdentity = identity?.();
+    const animate = currentIdentity === previousIdentity && untracked(moving);
+    previousIdentity = currentIdentity;
     previous.forEach((item, index) => {
       const id = key(item);
       if (present.has(id) || gone.has(id)) return;
@@ -332,7 +335,7 @@ export function retain<T>(items: () => T[], key: (item: T) => string, ms = 160):
       }
       const earlier = previous[index - 1];
       gone.set(id, { item, index, after: earlier === undefined ? null : key(earlier) });
-      timers.set(id, later(ms, () => {
+      timers.set(id, later(160, () => {
         drop(id);
         seen.delete(id);
         expired.set(untracked(expired) + 1);
@@ -340,7 +343,7 @@ export function retain<T>(items: () => T[], key: (item: T) => string, ms = 160):
     });
     previous = next;
     const filled = seen.size > 0;
-    const list: Kept<T>[] = next.map((item) => ({ item, leaving: false, arriving: filled && !seen.has(key(item)) }));
+    const list: Kept<T>[] = next.map((item) => ({ item, leaving: false, arriving: animate && filled && !seen.has(key(item)) }));
     for (const id of present) seen.add(id);
     for (const entry of gone.values()) {
       const anchor = entry.after === null ? 0 : list.findIndex((kept) => key(kept.item) === entry.after) + 1;

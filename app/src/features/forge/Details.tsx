@@ -2,7 +2,7 @@ import { computed, View } from "nsh";
 import { t } from "nsh/i18n";
 import { loadForgeIssue, loadForgeIssueComments, loadForgePullRequest } from "../../store/forge";
 import { currentThread, openThread, startNewThreadFromIssue } from "../../store/selection";
-import { allThreads, canManageLinks, threadOf, workspacesIn } from "../../store/session";
+import { allThreadsOf, canManageLinks, threadOf, workspacesIn } from "../../store/session";
 import { linkPullRequest } from "../../store/threads";
 import type { ForgeTargetView, PullRequestCheckoutMode } from "../../store/types";
 import { task } from "../../lib/reactive";
@@ -47,8 +47,11 @@ export function ForgeDetail(props: {
     const thread = currentThread();
     return thread && sameRepository(thread, props.entry.target) && canManageLinks(thread) && !editablePR() ? thread : undefined;
   };
-  const linkable = () => allThreads().filter((thread) => sameRepository(thread, props.entry.target) && canManageLinks(thread)
-    && !thread.pullRequests.some((pr) => pr.url.toLowerCase() === props.entry.url.toLowerCase()));
+  const candidates = computed(() => allThreadsOf(props.entry.target).filter(canManageLinks));
+  const linkable = computed(() => {
+    const url = props.entry.url.toLowerCase();
+    return candidates().filter((thread) => !thread.pullRequests.some((pr) => pr.url.toLowerCase() === url));
+  });
   const itemThread = () => counterpart()?.thread ?? linkTarget();
   const link = task(async (thread: NonNullable<ReturnType<typeof currentThread>>) => {
     if (canManageLinks(thread)) await reportAsync(linkPullRequest(thread, props.entry.url));
@@ -124,7 +127,7 @@ export function ForgeDetail(props: {
             <>
               {threadCount()}
               <If when={itemThread()} else={<IssueLinkMenu url={props.entry.url}
-                candidates={allThreads().filter((thread) => sameRepository(thread, props.entry.target) && canManageLinks(thread))} />}>
+                candidates={candidates()} />}>
                 {(thread) => <IssueLinkButton thread={thread()} url={props.entry.url} />}
               </If>
               <If when={canOpenPullRequestThread(project())}>

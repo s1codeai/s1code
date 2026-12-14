@@ -9,6 +9,7 @@ import { Icon } from "../../ui/Icon";
 import { PanelNote } from "../../ui/PanelBar";
 import { Pressable } from "../../ui/Pressable";
 import { Button } from "../../ui/Button";
+import { VirtualRows } from "../../ui/VirtualRows";
 import { Txt } from "../../ui/Txt";
 import { agentKind, threadModelLabel } from "../../shared/models";
 import { agentName } from "../../shared/names";
@@ -195,7 +196,7 @@ export function CrewSummary(props: { thread: ThreadView }) {
   const graph = () => showCrewGraph(members());
   const label = () => members().length === 1 ? t("crew.open") : t("crew.all");
   const note = () => {
-    const status = crewStatus(props.thread);
+    const status = crewSummary(members());
     const fallback = status.count === 1 ? t("tools.task") : t("tools.tasks", { count: status.count });
     return attentionNote(status, fallback) ?? { text: fallback, tone: "3" as const };
   };
@@ -252,9 +253,9 @@ export function CrewPanel(props: { thread: ThreadView }) {
           </View>
           <View class="px-2 py-2"><Txt size="small" tone="3" weight="medium">{t("crew.recent")}</Txt></View>
         </If>
-        <Each of={rows()} key={(member) => threadKey(member.thread)}>
+        <VirtualRows each={rows()} keyExtractor={(member) => threadKey(member.thread)} estimatedItemSize={80}>
           {(member) => <ProgressRow member={member()} nested={!graph()} />}
-        </Each>
+        </VirtualRows>
       </If>
     </Scroll>
   );

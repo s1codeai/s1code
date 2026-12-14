@@ -85,7 +85,7 @@ impl Engine {
     ) -> Result<s1_protocol::git_history::GitHistory, RpcError> {
         let git = self.thread_git(&params.thread_id)?;
         let thread = self.store().thread(&params.thread_id)?;
-        let members = self.store().threads()?;
+        let members = self.store().project_threads(&thread.project_id)?;
         git.history(params, &thread, &members).await
     }
 

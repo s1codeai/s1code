@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
 use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::{ProjectId, RequestId, ThreadId};
@@ -12,7 +13,7 @@ use s1_protocol::update::{DaemonUpdateState, DesktopUpdateStatus};
 use s1_protocol::workbench::GitPullResult;
 use s1_protocol::worktree::{WorktreeCleanupReport, WorktreeDiskPressure};
 
-use crate::change::{advance, push_unique};
+use crate::change::{advance, merge_unique};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EnvChange {
@@ -60,9 +61,7 @@ impl EnvChange {
         self.finished_guides.extend(other.finished_guides);
         self.daemon_update |= other.daemon_update;
         self.auto_pulls.extend(other.auto_pulls);
-        for id in other.threads {
-            push_unique(&mut self.threads, id);
-        }
+        merge_unique(&mut self.threads, other.threads);
     }
 }
 
@@ -73,6 +72,7 @@ pub struct EnvState {
     projects: BTreeMap<ProjectId, ProjectSummary>,
     project_clones: BTreeMap<ProjectId, ProjectCloneSnapshot>,
     threads: BTreeMap<ThreadId, ThreadSummary>,
+    worktree_members: OnceLock<BTreeMap<String, u32>>,
     permissions: BTreeMap<RequestId, PendingPermission>,
     agents: Vec<AgentInfo>,
     settings: Settings,
@@ -99,6 +99,7 @@ impl EnvState {
                 .into_iter()
                 .map(|t| (t.thread_id.clone(), t))
                 .collect(),
+            worktree_members: OnceLock::new(),
             permissions: snapshot
                 .permissions
                 .into_iter()
@@ -137,18 +138,20 @@ impl EnvState {
         self.threads.values()
     }
 
-    pub fn worktree_member_counts(&self) -> BTreeMap<&str, u32> {
-        let mut counts = BTreeMap::new();
-        for thread in self
-            .threads
-            .values()
-            .filter(|thread| !thread.worktree_removed)
-        {
-            if let Some(path) = thread.worktree_path.as_deref() {
-                *counts.entry(path).or_default() += 1;
+    pub fn worktree_member_counts(&self) -> &BTreeMap<String, u32> {
+        self.worktree_members.get_or_init(|| {
+            let mut counts = BTreeMap::new();
+            for thread in self
+                .threads
+                .values()
+                .filter(|thread| !thread.worktree_removed)
+            {
+                if let Some(path) = &thread.worktree_path {
+                    *counts.entry(path.clone()).or_default() += 1;
+                }
             }
-        }
-        counts
+            counts
+        })
     }
 
     pub fn threads_in(&self, project: &ProjectId) -> Vec<&ThreadSummary> {
@@ -249,7 +252,11 @@ impl EnvState {
             }
             EnvEvent::ThreadUpserted { thread } => {
                 let id = thread.thread_id.clone();
-                change.thread_list = self.threads.insert(id.clone(), *thread).is_none();
+                change.thread_list = self.threads.get(&id).is_none_or(|previous| {
+                    previous.worktree_path != thread.worktree_path
+                        || previous.worktree_removed != thread.worktree_removed
+                });
+                self.threads.insert(id.clone(), *thread);
                 change.threads.push(id);
             }
             EnvEvent::ThreadRemoved { thread_id } => {
@@ -302,6 +309,9 @@ impl EnvState {
                 change.settings = self.settings != *settings;
                 self.settings = *settings;
             }
+        }
+        if change.thread_list {
+            self.worktree_members.take();
         }
         change
     }
@@ -722,6 +732,55 @@ mod tests {
             scope: None,
             created_at: 0,
         }
+    }
+
+    #[test]
+    fn membership_changes_refresh_every_thread_sharing_the_worktree() {
+        let mut env = EnvState::default();
+        let mut first = thread("thr_a", None, 1);
+        first.worktree_path = Some("/tree".to_owned());
+        let mut second = thread("thr_b", None, 2);
+        second.worktree_path = first.worktree_path.clone();
+        let update = |env: &mut EnvState, seq, summary: &ThreadSummary| {
+            env.apply(
+                seq,
+                EnvEvent::ThreadUpserted {
+                    thread: Box::new(summary.clone()),
+                },
+            )
+        };
+        assert!(update(&mut env, 1, &first).thread_list);
+        assert!(update(&mut env, 2, &second).thread_list);
+        assert_eq!(env.worktree_member_counts()["/tree"], 2);
+        second.archived = true;
+        assert!(!update(&mut env, 3, &second).thread_list);
+        assert_eq!(env.worktree_member_counts()["/tree"], 2);
+        second.worktree_removed = true;
+        assert!(update(&mut env, 4, &second).thread_list);
+        assert_eq!(env.worktree_member_counts()["/tree"], 1);
+        second.worktree_removed = false;
+        assert!(!update(&mut env, 4, &second).thread_list);
+        assert_eq!(env.worktree_member_counts()["/tree"], 1);
+        assert!(update(&mut env, 5, &second).thread_list);
+        assert_eq!(env.worktree_member_counts()["/tree"], 2);
+        second.worktree_path = Some("/another".to_owned());
+        assert!(update(&mut env, 6, &second).thread_list);
+        assert_eq!(env.worktree_member_counts()["/tree"], 1);
+        assert_eq!(env.worktree_member_counts()["/another"], 1);
+        env.apply(
+            7,
+            EnvEvent::ThreadRemoved {
+                thread_id: second.thread_id,
+            },
+        );
+        assert!(!env.worktree_member_counts().contains_key("/another"));
+        env.apply(
+            8,
+            EnvEvent::ProjectRemoved {
+                project_id: first.project_id,
+            },
+        );
+        assert!(env.worktree_member_counts().is_empty());
     }
 
     #[test]

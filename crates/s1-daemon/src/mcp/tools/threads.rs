@@ -8,15 +8,13 @@ use s1_protocol::task::{BackgroundKind, BackgroundWork, CompletionDelivery, Inte
 use serde::{Deserialize, Serialize};
 
 use super::status::Status;
-use super::{
-    Context, effective_model, is_open_question, last_finished_run, pending_permissions_for,
-};
+use super::{Context, effective_model, last_finished_run};
 use crate::engine::Engine;
 use crate::mcp::args::{Limit, Text, page};
 use crate::mcp::error::{FailureCode, ToolError, ToolResult, ensure_local};
 use crate::mcp::thread_link;
 use crate::mcp::time::IsoTime;
-use crate::store::{RunRow, TaskUpdate};
+use crate::store::{RunRow, TaskUpdate, TimelinePage};
 
 const DEFAULT_LIST_LIMIT: usize = 10;
 const DEFAULT_READ_LIMIT: usize = 10;
@@ -73,7 +71,7 @@ pub struct ListItem {
     pending_background_tasks: Vec<PendingBackgroundTask>,
     parent_thread_id: Option<ThreadId>,
     relationship_to_parent: Option<Relationship>,
-    item_count: usize,
+    item_count: u64,
     created_at: IsoTime,
     updated_at: IsoTime,
 }
@@ -90,7 +88,7 @@ pub struct ThreadList {
 
 struct ThreadFacts {
     runs: Vec<RunRow>,
-    item_count: usize,
+    item_count: u64,
     model: String,
 }
 
@@ -98,7 +96,7 @@ impl ThreadFacts {
     fn load(engine: &Engine, thread: &ThreadSummary) -> ToolResult<Self> {
         Ok(Self {
             runs: engine.store().runs(&thread.thread_id)?,
-            item_count: engine.store().timeline(&thread.thread_id)?.len(),
+            item_count: engine.store().item_count(&thread.thread_id)?,
             model: effective_model(engine, thread).unwrap_or_default(),
         })
     }
@@ -181,9 +179,8 @@ pub fn list(cx: &Context<'_>, args: ListArgs) -> ToolResult<ThreadList> {
     let now = cx.engine.clock().now_ms();
     let mut threads: Vec<ThreadSummary> = cx
         .store()
-        .threads()?
+        .listed_threads(project.as_ref(), args.include_subagents)?
         .into_iter()
-        .filter(|t| !t.archived)
         .filter(|t| {
             args.settled
                 .is_none_or(|settled| t.organization.settled() == settled)
@@ -192,8 +189,6 @@ pub fn list(cx: &Context<'_>, args: ListArgs) -> ToolResult<ThreadList> {
             args.snoozed
                 .is_none_or(|snoozed| t.organization.snoozed(now) == snoozed)
         })
-        .filter(|t| project.as_ref().is_none_or(|p| *p == t.project_id))
-        .filter(|t| args.include_subagents || t.parent_thread_id.is_none())
         .filter(|t| {
             title
                 .as_ref()
@@ -390,10 +385,6 @@ fn item_text(body: &ItemBody) -> Option<String> {
     }
 }
 
-fn is_message(body: &ItemBody) -> bool {
-    matches!(body, ItemBody::UserMsg { .. } | ItemBody::AgentMsg { .. })
-}
-
 struct Slice {
     text: String,
     truncated: bool,
@@ -502,17 +493,24 @@ pub fn read(cx: &Context<'_>, args: ReadArgs) -> ToolResult<ThreadRead> {
             format!("Thread {} not found.", args.thread_id),
         )
     })?;
-    let timeline = cx.store().timeline(&thread.thread_id)?;
+    let timeline = cx.store().timeline_page(
+        &thread.thread_id,
+        args.item_id.as_ref(),
+        args.view == View::Activity,
+        args.after_position,
+        args.before_position,
+        Limit::or(args.limit, DEFAULT_READ_LIMIT),
+    )?;
+    if let Some(id) = &args.item_id
+        && timeline.items.is_empty()
+    {
+        return Err(ToolError::invalid(format!("Item {id} not found.")));
+    }
     let facts = ThreadFacts {
         runs: cx.store().runs(&thread.thread_id)?,
-        item_count: timeline.len(),
+        item_count: timeline.item_count,
         model: effective_model(cx.engine, &thread).unwrap_or_default(),
     };
-    let pending_requests = pending_permissions_for(cx.store(), &thread.thread_id)?.len()
-        + timeline
-            .iter()
-            .filter(|item| is_open_question(item))
-            .count();
     let run_limit = Limit::or(args.run_limit, DEFAULT_RUN_LIMIT);
     let recent_runs: Vec<Run> = facts
         .runs
@@ -525,7 +523,7 @@ pub fn read(cx: &Context<'_>, args: ReadArgs) -> ToolResult<ThreadRead> {
     let mut thread_detail = detail(
         &thread,
         &facts,
-        pending_requests,
+        timeline.pending_requests,
         cx.engine.clock().now_ms(),
     );
     thread_detail.title_regeneration = cx.engine.titles().current(&thread.thread_id);
@@ -546,33 +544,8 @@ pub fn read(cx: &Context<'_>, args: ReadArgs) -> ToolResult<ThreadRead> {
         max_chars: Limit::or(args.max_chars_per_item, DEFAULT_ITEM_MAX_CHARS),
         budget,
     };
-    let page = match &args.item_id {
-        Some(item_id) => {
-            let (position, item) = timeline
-                .iter()
-                .enumerate()
-                .find(|(_, item)| item.item_id == *item_id)
-                .ok_or_else(|| ToolError::invalid(format!("Item {item_id} not found.")))?;
-            Page {
-                items: vec![renderer.within_budget(position, item, args.text_offset.unwrap_or(0))],
-                has_more: false,
-                earlier_position: None,
-            }
-        }
-        None => {
-            let candidates: Vec<(usize, &Item)> = timeline
-                .iter()
-                .enumerate()
-                .filter(|(_, item)| args.view == View::Activity || is_message(&item.body))
-                .collect();
-            Window {
-                after: args.after_position,
-                before: args.before_position,
-                limit: Limit::or(args.limit, DEFAULT_READ_LIMIT),
-            }
-            .select(&candidates, &renderer)
-        }
-    };
+    let offset = args.item_id.and(args.text_offset).unwrap_or(0);
+    let page = renderer.page(&timeline, offset);
     acknowledge_child_result(cx, &thread, &timeline, &page)?;
     result.next_position = page.items.last().map(|item| item.position);
     result.has_more = page.has_more;
@@ -584,7 +557,7 @@ pub fn read(cx: &Context<'_>, args: ReadArgs) -> ToolResult<ThreadRead> {
 fn acknowledge_child_result(
     cx: &Context<'_>,
     thread: &ThreadSummary,
-    timeline: &[Item],
+    timeline: &TimelinePage,
     page: &Page,
 ) -> ToolResult<()> {
     let Some(task) = cx.store().task_for_child(&thread.thread_id)? else {
@@ -600,16 +573,16 @@ fn acknowledge_child_result(
         .items
         .iter()
         .any(|item| item.text.as_deref().is_some_and(|t| !t.is_empty()));
-    let Some(result_turn) =
-        last_finished_run(cx.store(), &thread.thread_id)?.map(|run| run.turn_id)
-    else {
+    let Some(result_turn) = last_finished_run(cx.store(), &thread.thread_id)? else {
         return Ok(());
     };
-    let shows_result = page.items.iter().any(|entry| {
-        timeline.get(entry.position).is_some_and(|item| {
-            item.turn_id == result_turn && matches!(item.body, ItemBody::AgentMsg { .. })
-        })
-    });
+    let shows_result = timeline
+        .items
+        .iter()
+        .take(page.items.len())
+        .any(|(_, item)| {
+            item.turn_id == result_turn.turn_id && matches!(item.body, ItemBody::AgentMsg { .. })
+        });
     if shows_text && shows_result {
         cx.store().update_task(
             &task.task_id,
@@ -658,79 +631,29 @@ impl Renderer<'_> {
             max_chars = (max_chars * self.budget / bytes).clamp(1, max_chars - 1);
         }
     }
-}
 
-struct Window {
-    after: Option<i64>,
-    before: Option<usize>,
-    limit: usize,
-}
-
-impl Window {
-    fn select(&self, candidates: &[(usize, &Item)], renderer: &Renderer<'_>) -> Page {
-        let newest_first = self.before.is_some() || self.after.is_none();
-        let after = self.after.unwrap_or(-1);
-        let past_after = |position: usize| i64::try_from(position).is_ok_and(|p| p > after);
-        let has_earlier_rows = candidates
-            .iter()
-            .any(|(position, _)| !past_after(*position));
-        let (window, timeline_has_more, has_earlier): (Vec<(usize, &Item)>, bool, bool) =
-            if newest_first {
-                let end = self.before.unwrap_or(usize::MAX);
-                let before: Vec<_> = candidates
-                    .iter()
-                    .copied()
-                    .filter(|(position, _)| past_after(*position) && *position < end)
-                    .collect();
-                let start = before.len().saturating_sub(self.limit);
-                (
-                    before[start..].to_vec(),
-                    candidates.iter().any(|(position, _)| *position >= end),
-                    has_earlier_rows || start > 0,
-                )
-            } else {
-                let rest: Vec<_> = candidates
-                    .iter()
-                    .copied()
-                    .filter(|(position, _)| past_after(*position))
-                    .collect();
-                let more = rest.len() > self.limit;
-                (
-                    rest.into_iter().take(self.limit).collect(),
-                    more,
-                    has_earlier_rows,
-                )
-            };
-        let ordered: Vec<&(usize, &Item)> = if newest_first {
-            window.iter().rev().collect()
-        } else {
-            window.iter().collect()
-        };
+    fn page(&self, timeline: &TimelinePage, offset: usize) -> Page {
         let mut items = Vec::new();
         let mut bytes = 0;
-        for (position, item) in ordered {
-            let entry = renderer.render(*position, item, 0, renderer.max_chars);
+        for (position, item) in &timeline.items {
+            let entry = self.render(*position, item, offset, self.max_chars);
             bytes += encoded_len(&entry) + usize::from(!items.is_empty());
-            if bytes <= renderer.budget {
+            if bytes <= self.budget {
                 items.push(entry);
                 continue;
             }
             if items.is_empty() {
-                items.push(renderer.within_budget(*position, item, 0));
+                items.push(self.within_budget(*position, item, offset));
             }
             break;
         }
-        if newest_first {
+        let truncated = items.len() < timeline.items.len();
+        if timeline.newest_first {
             items.reverse();
         }
-        let start = if newest_first {
-            window.len() - items.len()
-        } else {
-            0
-        };
         Page {
-            has_more: timeline_has_more || (!newest_first && items.len() < window.len()),
-            earlier_position: if has_earlier || start > 0 {
+            has_more: timeline.has_more || (!timeline.newest_first && truncated),
+            earlier_position: if timeline.has_earlier || (timeline.newest_first && truncated) {
                 items.first().map(|item| item.position)
             } else {
                 None

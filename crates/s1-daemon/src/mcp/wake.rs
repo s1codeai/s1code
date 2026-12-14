@@ -64,14 +64,12 @@ fn final_message(engine: &Engine, child: &ThreadId) -> StoreResult<Option<String
     };
     Ok(engine
         .store()
-        .timeline(child)?
-        .into_iter()
-        .rev()
-        .find_map(|item| {
+        .latest_agent_message(child, &turn)?
+        .and_then(|item| {
             let ItemBody::AgentMsg { text } = item.body else {
                 return None;
             };
-            (item.turn_id == turn).then_some(text)
+            Some(text)
         }))
 }
 

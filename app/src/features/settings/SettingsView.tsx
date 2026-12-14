@@ -10,6 +10,7 @@ import { ListItem, NavRows } from "../../ui/ListItem";
 import { SearchField } from "../../ui/TextField";
 import { SettingCard, SettingRow, SettingsHeader } from "../../ui/Setting";
 import { TitleBar } from "../../ui/TitleBar";
+import { VirtualRows } from "../../ui/VirtualRows";
 import { Txt } from "../../ui/Txt";
 import { localOnline } from "../../store/session";
 import { settingsTarget, setSettingsTarget } from "../environments/target";
@@ -33,6 +34,7 @@ import {
   backToSettingsNav,
   closeSettings,
   focusOnRequest,
+  initialFocusIndex,
   narrowNav,
   openSetting,
   openSettingEntry,
@@ -106,18 +108,17 @@ function rankOf(titles: string[], needle: string): number {
   return titles.some((title) => title.includes(needle)) ? 2 : 3;
 }
 
-function matches() {
-  const needle = normalize(query());
-  const words = needle.split(/\s+/);
-  return sections.flatMap((section) =>
-    section.rows().flatMap((row) => {
-      const titles = (["en", "zh-CN"] as const).map((locale) => normalize(row.label(locale)));
-      const terms = (["en", "zh-CN"] as const).flatMap((locale) => [section.label(locale), ...row.terms(locale)]);
-      const fields = [...titles, ...terms.map(normalize), normalize(row.context ?? ""), normalize(row.id)];
-      if (!words.every((word) => fields.some((field) => field.includes(word)))) return [];
-      return [{ section, row, rank: rankOf(titles, needle) }];
-    }),
-  ).sort((a, b) => a.rank - b.rank);
+function searchEntries() {
+  return sections.flatMap((section) => {
+    const locales = ["en", "zh-CN"] as const;
+    const labels = locales.map((locale) => normalize(section.label(locale)));
+    return section.rows().map((row) => {
+      const titles = locales.map((locale) => normalize(row.label(locale)));
+      const terms = locales.flatMap((locale) => row.terms(locale)).map(normalize);
+      const fields = [...titles, ...labels, ...terms, normalize(row.context ?? ""), normalize(row.id)];
+      return { section, row, titles, fields };
+    });
+  });
 }
 
 function Search() {
@@ -196,14 +197,23 @@ function Nav(props: { compact?: boolean }) {
 }
 
 function SettingResults(props: { compact?: boolean }) {
-  const results = computed(matches);
+  const entries = computed(searchEntries);
+  const results = computed(() => {
+    const needle = normalize(query());
+    const words = needle.split(/\s+/);
+    return entries().filter(({ fields }) => words.every((word) => fields.some((field) => field.includes(word))))
+      .map(({ section, row, titles }) => ({ section, row, rank: rankOf(titles, needle) }))
+      .sort((a, b) => a.rank - b.rank);
+  });
+  const initial = () => initialFocusIndex(results(), returnFocus(), ({ row }) => resultID(row));
   return (
     <View testID="settings-results">
       <SettingsHeader title={t("settings.results")} />
       <View classList={{ "pt-2": props.compact === true, "pt-5": props.compact !== true }}>
         <SettingCard>
           <If when={results().length > 0} else={<SettingRow title={t("settings.noResults")} />}>
-            <Each of={results()} key={({ section, row }) => `${section.page}:${row.id}`}>
+            <VirtualRows each={results()} keyExtractor={({ section, row }) => `${section.page}:${row.id}`}
+              estimatedItemSize={isNarrow() ? 44 : 28} initialScrollIndex={initial()}>
               {(match) => {
                 const ref = focusOnRequest(() => resultID(match().row), returnFocus);
                 return <ListItem
@@ -220,7 +230,7 @@ function SettingResults(props: { compact?: boolean }) {
                   }}
                 />;
               }}
-            </Each>
+            </VirtualRows>
           </If>
         </SettingCard>
       </View>

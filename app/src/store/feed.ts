@@ -1,4 +1,4 @@
-import { batch, signal, untracked, type Signal } from "nsh";
+import { batch, computed, signal, untracked, type Signal } from "nsh";
 import { Client } from "s1-native";
 import { task, watch as follow } from "../lib/reactive";
 import { threadOf } from "./session";
@@ -6,7 +6,11 @@ import type { ActionResult, ItemUpdate, ItemView, ThreadRef, TurnView } from "./
 
 export type ThreadFeed = ReturnType<typeof threadFeed>;
 
-type ItemEntry = { value: Signal<ItemView | undefined>; stop: () => void };
+type ItemEntry = {
+  item: ItemView | undefined;
+  observed?: Signal<ItemView | undefined>;
+  stop: () => void;
+};
 
 function threadFeed() {
   const selection = signal<ThreadRef | null>(null);
@@ -18,20 +22,19 @@ function threadFeed() {
 
   const bump = () => revision.update((value) => value + 1);
 
-  function apply(value: Signal<ItemView | undefined>, update: ItemUpdate) {
-    if (update.kind === "append") {
-      value.update((current) => (current ? { ...current, text: current.text + update.text } : current));
-      return;
-    }
-    const snapshot = update.item;
-    if (!snapshot) return;
+  function apply(entry: ItemEntry, update: ItemUpdate) {
+    const next = update.kind === "append"
+      ? entry.item && { ...entry.item, text: entry.item.text + update.text }
+      : update.item;
+    if (!next) return;
     batch(() => {
-      value.set(snapshot);
-      bump();
+      entry.item = next;
+      entry.observed?.set(next);
+      if (update.kind === "full") bump();
     });
   }
 
-  function sync(envId: string, ids: string[]) {
+  function sync(envId: string, threadId: string, ids: string[]) {
     const keep = new Set(ids);
     for (const [id, entry] of items) {
       if (keep.has(id)) continue;
@@ -41,8 +44,13 @@ function threadFeed() {
     batch(() => {
       for (const id of ids) {
         if (items.has(id)) continue;
-        const value = signal<ItemView | undefined>(Client.item(envId, id) ?? undefined);
-        items.set(id, { value, stop: Client.onItem(envId, id, (update) => apply(value, update)) });
+        const entry: ItemEntry = {
+          item: Client.item(envId, threadId, id) ?? undefined,
+          stop: Client.onItem(envId, threadId, id, (update) => {
+            if (items.get(id) === entry) apply(entry, update);
+          }),
+        };
+        items.set(id, entry);
       }
       itemIds.set(ids);
       bump();
@@ -57,13 +65,14 @@ function threadFeed() {
   follow(selection, (selected) => {
     if (!selected) return;
     const { envId, threadId } = selected;
-    sync(envId, Client.threadItems(envId, threadId));
+    const current = () => untracked(selection) === selected;
+    sync(envId, threadId, Client.threadItems(envId, threadId));
     turns.set(Client.turns(envId, threadId));
     queued.set(Client.queuedMessages(envId, threadId));
     const stops = [
-      Client.onThreadItems(envId, threadId, (ids) => sync(envId, ids)),
-      Client.onTurns(envId, threadId, (next) => turns.set(next)),
-      Client.onQueuedMessages(envId, threadId, (next) => queued.set(next)),
+      Client.onThreadItems(envId, threadId, (ids) => { if (current()) sync(envId, threadId, ids); }),
+      Client.onTurns(envId, threadId, (next) => { if (current()) turns.set(next); }),
+      Client.onQueuedMessages(envId, threadId, (next) => { if (current()) queued.set(next); }),
     ];
     return () => {
       for (const stop of stops) stop();
@@ -87,23 +96,28 @@ function threadFeed() {
     });
   }
 
-  const item = (id: string) => items.get(id)?.value();
+  function item(id: string) {
+    const entry = items.get(id);
+    if (!entry) return undefined;
+    entry.observed ??= signal(entry.item);
+    return entry.observed();
+  }
 
   return {
     selection: () => selection(),
     threadId: () => selection()?.threadId ?? null,
     envId: () => selection()?.envId ?? null,
-    thread() {
+    thread: computed(() => {
       const selected = selection();
       return selected ? threadOf(selected.threadId, selected.envId) : undefined;
-    },
+    }),
     itemIds: () => itemIds(),
     turns: () => turns(),
     queued: () => queued(),
     item,
     itemForRowLayout(id: string) {
       revision();
-      return untracked(() => item(id));
+      return items.get(id)?.item;
     },
     watch,
     close,

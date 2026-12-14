@@ -52,10 +52,21 @@ test("codex skills are listed without the dollar sigil but keep it in the token"
 });
 
 test("thread suggestions carry a clean context link", async () => {
-  const [thread] = threadSuggestions([{ threadId: "thr_A", title: "Auth [fix]", workspace: "repo" }], "auth");
+  const [thread] = threadSuggestions([{ threadId: "thr_A", title: "Auth [fix]", envId: "local" }], "local", "auth", () => "repo");
   expect(thread?.token).toBe("[Auth fix](s1-context://v1/thread/thr_A)");
   expect(thread?.detail).toBe("repo");
-  expect(threadSuggestions([{ threadId: "thr_B", title: "Loose" }], "")[0]?.detail).toBe("");
+  expect(threadSuggestions([{ threadId: "thr_B", title: "Loose", envId: "local" }], "local", "", () => undefined)[0]?.detail).toBe("");
+});
+
+test("mentions resolve workspaces only for the first five matches in the active environment", () => {
+  const rows = Array.from({ length: 10 }, (_, i) => ({ envId: i === 0 ? "remote" : "local", threadId: String(i), title: i === 1 ? "Other" : "Parser" }));
+  const resolved: string[] = [];
+  const matches = threadSuggestions(rows, "local", " PARSE ", (thread) => {
+    resolved.push(thread.threadId);
+    return thread.threadId;
+  }, "2");
+  expect(resolved).toEqual(["3", "4", "5", "6", "7"]);
+  expect(matches.map((item) => item.detail)).toEqual(resolved);
 });
 
 test("file choices preserve spaces and delimiters in workspace paths", async () => {

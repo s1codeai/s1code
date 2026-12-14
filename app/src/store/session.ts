@@ -1,6 +1,7 @@
-import { batch, signal } from "nsh";
+import { groupBy } from "../lib/collections";
+import { batch, computed, signal } from "nsh";
 import { Client } from "s1-native";
-import type { AgentView, ApprovalView, Connection, EnvironmentView, ProjectView, SettingsView, ThreadRef, ThreadView } from "./types";
+import type { AgentView, ApprovalView, Connection, EnvironmentView, ProjectView, SettingsView, ThreadListUpdate, ThreadRef, ThreadView } from "./types";
 import { later } from "../lib/timers";
 import { recoveryTracker } from "./recovery";
 import { connectWeb } from "./web";
@@ -26,8 +27,14 @@ function listeners<A extends unknown[]>() {
 function perEnv<T>(initial: T[]) {
   const store = signal<Record<string, T[]>>({ [LOCAL]: initial });
   return {
-    of: (envId: string): T[] => store()[envId] ?? [],
-    all: (): T[] => Object.values(store()).flat(),
+    of(envId: string): T[] {
+      const entries = store()[envId];
+      return Array.isArray(entries) ? entries : [];
+    },
+    all: computed(() => {
+      const environments = Object.values(store());
+      return environments.length === 1 ? environments[0] ?? [] : environments.flat();
+    }),
     set: (envId: string, next: T[]) => store.set({ ...store(), [envId]: next }),
     drop: (envId: string) => store.set(Object.fromEntries(Object.entries(store()).filter(([key]) => key !== envId))),
   };
@@ -103,28 +110,34 @@ export function agentOf(agentId: string | null | undefined, envId: string) {
 }
 
 export const isScratch = (project: ProjectView | undefined) => project?.kind === "scratch";
-export const projectKey = (project: ProjectView) => `${project.envId}/${project.projectId}`;
+export const projectKey = (project: Pick<ProjectView, "envId" | "projectId">) => `${project.envId}/${project.projectId}`;
+const projectsByKey = computed(() => new Map(projectsSignal().map((project) => [projectKey(project), project])));
 export const workspaces = () => projectsSignal().filter((project) => !isScratch(project));
-export function projectGroups() {
+export const projectGroups = computed(() => {
   projectsSignal();
   return Client.projectGroups();
-}
+});
 export const workspacesIn = (envId: string) => projectsByEnv.of(envId).filter((project) => !isScratch(project));
 export const scratchProjectIn = (envId: string) => projectsByEnv.of(envId).find((project) => isScratch(project));
 export const scratchProject = () => scratchProjectIn(LOCAL);
 export const scratchProjects = () => projectsSignal().filter((project) => isScratch(project));
 
-export const allThreads = () => threadsSignal();
-export const threads = () => threadsSignal().filter((thread) => !thread.archived);
+export const threadKey = (thread: ThreadRef) => `${thread.envId}/${thread.threadId}`;
+export const indexThreads = (list: ThreadView[]) => new Map(list.map((thread) => [threadKey(thread), thread]));
+const threadsByKey = computed(() => indexThreads(threadsSignal()));
+const threadsByProject = computed(() => groupBy(threadsSignal(), projectKey));
+export const allThreads = threadsSignal;
+export const threads = computed(() => threadsSignal().filter((thread) => !thread.archived));
 export const archivedThreads = () => threadsSignal().filter((thread) => thread.archived);
 
 export function threadOf(threadId: string, envId?: string): ThreadView | undefined {
-  return threadsSignal().find((thread) => thread.threadId === threadId && (envId === undefined || thread.envId === envId));
+  if (envId === undefined) return threadsSignal().find((thread) => thread.threadId === threadId);
+  return threadsByKey().get(threadKey({ envId, threadId }));
 }
 
 export function projectOf(thread: ThreadView | undefined): ProjectView | undefined {
   if (!thread) return undefined;
-  return projectsSignal().find((project) => project.projectId === thread.projectId && project.envId === thread.envId);
+  return projectsByKey().get(projectKey(thread));
 }
 
 export function rootOf(thread: ThreadView | undefined): string | undefined {
@@ -136,8 +149,6 @@ export function absolutePath(thread: ThreadView | undefined, path: string): stri
   return root ? `${root}/${path}` : path;
 }
 
-export const threadKey = (thread: ThreadRef) => `${thread.envId}/${thread.threadId}`;
-
 export const hasApproval = (thread: ThreadRef) =>
   approvalsSignal().some((approval) => approval.threadId === thread.threadId && approval.envId === thread.envId);
 
@@ -145,37 +156,79 @@ export function isScratchThread(thread: ThreadView | undefined): boolean {
   return isScratch(projectOf(thread));
 }
 
-export function allThreadsOf(project: ProjectView): ThreadView[] {
-  return threadsSignal().filter((thread) => thread.projectId === project.projectId && thread.envId === project.envId);
+export function allThreadsOf(project: Pick<ProjectView, "envId" | "projectId">): ThreadView[] {
+  return threadsByProject().get(projectKey(project)) ?? [];
 }
 
-export function descendantsOf(threadId: string, envId?: string): ThreadView[] {
-  const all = threadsSignal();
-  const found: ThreadView[] = [];
-  const queue = [threadId];
-  const seen = new Set(queue);
-  while (queue.length > 0) {
-    const parent = queue.shift();
-    for (const thread of all) {
-      if (thread.parentThreadId !== parent || seen.has(thread.threadId)) continue;
-      if (envId !== undefined && thread.envId !== envId) continue;
+export function descendantsOf(root: ThreadRef, all: ThreadView[]): ThreadView[] {
+  const children = groupBy(all.filter((thread) => thread.envId === root.envId && thread.parentThreadId), (thread) => thread.parentThreadId);
+  const seen = new Set([root.threadId]);
+  const descendants: ThreadView[] = [];
+  function append(parentId: string) {
+    for (const thread of children.get(parentId) ?? []) {
+      if (seen.has(thread.threadId)) continue;
       seen.add(thread.threadId);
-      found.push(thread);
-      queue.push(thread.threadId);
+      descendants.push(thread);
     }
   }
-  return found;
+  append(root.threadId);
+  for (const thread of descendants) append(thread.threadId);
+  return descendants;
 }
 
-export function approvalsFor(threadId: string | null, envId?: string | null): ApprovalView[] {
+export function groupApprovals(byKey: ReadonlyMap<string, ThreadView>, pending: ApprovalView[]) {
+  const grouped = new Map<string, ApprovalView[]>();
+  for (const approval of pending) {
+    let thread = byKey.get(threadKey(approval));
+    if (!thread || thread.archived) continue;
+    const seen = new Set<ThreadView>();
+    while (thread && !seen.has(thread)) {
+      seen.add(thread);
+      if (!thread.archived) {
+        const key = threadKey(thread);
+        const family = grouped.get(key);
+        if (family) family.push(approval);
+        else grouped.set(key, [approval]);
+      }
+      thread = thread.parentThreadId ? byKey.get(threadKey({ envId: thread.envId, threadId: thread.parentThreadId })) : undefined;
+    }
+  }
+  return grouped;
+}
+
+const approvalsByThread = computed(() => {
+  const pending = approvalsSignal();
+  return pending.length === 0 ? undefined : groupApprovals(threadsByKey(), pending);
+});
+
+export function approvalsFor(threadId: string | null, envId?: string | null): readonly ApprovalView[] {
   if (!threadId) return [];
-  const own = threadOf(threadId, envId ?? undefined);
-  if (!own || own.archived) return [];
-  const family = new Set([threadId, ...descendantsOf(threadId, own.envId).filter((thread) => !thread.archived).map((thread) => thread.threadId)]);
-  return approvalsSignal().filter((approval) => approval.envId === own.envId && family.has(approval.threadId));
+  const grouped = approvalsByThread();
+  if (!grouped) return [];
+  const env = envId ?? threadOf(threadId)?.envId;
+  return env === undefined ? [] : grouped.get(threadKey({ envId: env, threadId })) ?? [];
 }
 
-function receiveThreads(envId: string, next: ThreadView[]) {
+export function mergeThreadRows(previous: ThreadView[], changes: ThreadView[]): ThreadView[] {
+  const replacing = new Set(changes.map((row) => row.threadId));
+  const next: ThreadView[] = [];
+  let index = 0;
+  for (const row of previous) {
+    if (replacing.has(row.threadId)) continue;
+    while (index < changes.length) {
+      const update = changes[index];
+      if (!update || row.updatedAt > update.updatedAt || (row.updatedAt === update.updatedAt && row.threadId < update.threadId)) break;
+      next.push(update);
+      index++;
+    }
+    next.push(row);
+  }
+  for (const row of changes.slice(index)) next.push(row);
+  return next;
+}
+
+function receiveThreads(envId: string, { reset, threads }: ThreadListUpdate) {
+  const next = reset ? threads : mergeThreadRows(threadsByEnv.of(envId), threads);
   const previous = threadsSignal();
   threadsByEnv.set(envId, next);
   threadsArrived.emit();
@@ -209,19 +262,21 @@ export function eachEnvironment(start: (envId: string) => () => void): () => voi
 }
 
 function subscribe(envId: string) {
+  function stop() {
+    for (const unsubscribe of stops) unsubscribe();
+  }
+  const current = () => subscriptions.get(envId) === stop;
   const stops = [
-    Client.onProjects(envId, (next) => projectsByEnv.set(envId, next)),
-    Client.onThreads(envId, (next) => receiveThreads(envId, next)),
-    Client.onAgents(envId, (next) => agentsByEnv.set(envId, next)),
-    Client.onSettings(envId, (next) => receiveSettings(envId, next)),
+    Client.onProjects(envId, (next) => { if (current()) projectsByEnv.set(envId, next); }),
+    Client.onThreads(envId, (next) => { if (current()) receiveThreads(envId, next); }),
+    Client.onAgents(envId, (next) => { if (current()) agentsByEnv.set(envId, next); }),
+    Client.onSettings(envId, (next) => { if (current()) receiveSettings(envId, next); }),
   ];
+  subscriptions.set(envId, stop);
   receiveSettings(envId, Client.settings(envId));
   projectsByEnv.set(envId, Client.projects(envId));
   agentsByEnv.set(envId, Client.agents(envId));
-  receiveThreads(envId, Client.threads(envId));
-  subscriptions.set(envId, () => {
-    for (const stop of stops) stop();
-  });
+  receiveThreads(envId, { reset: true, threads: Client.threads(envId) });
   startHooks(envId);
 }
 
