@@ -343,6 +343,7 @@ type MenuIconGlyph = ({ icon: IconName } & IconFit) | { icon: MicroIconName; ico
 export type MenuIconTriggerProps = MenuIconGlyph & {
   variant?: MenuIconTriggerVariant;
   active?: boolean;
+  tone?: "warning";
   label?: string;
   description?: string;
   tooltip?: JSX.Element;
@@ -361,6 +362,11 @@ export function MenuIconTrigger(props: MenuIconTriggerProps) {
   const menu = TriggerContext();
   const label = () => props.label ?? menu.label;
   const slot = iconSlot();
+  const tone = () => props.tone ?? (props.active === true ? "1" : "3");
+  const hoverTone = () => {
+    if (props.tone) return undefined;
+    return variant() === "round" ? "2" : "1";
+  };
   const tip = () => {
     const text = label();
     if (menu.open()) return undefined;
@@ -377,9 +383,9 @@ export function MenuIconTrigger(props: MenuIconTriggerProps) {
       classList={{ "bg-surface-2": variant() === "plain" && props.active === true }}
     >
       <If when={props.iconSize === 12 ? props.icon : undefined} else={
-        <Icon name={props.icon} size={props.iconSize === 14 ? 14 : 16} tone={props.active === true ? "1" : "3"} hoverTone={variant() === "round" ? "2" : "1"} />
+        <Icon name={props.icon} size={props.iconSize === 14 ? 14 : 16} tone={tone()} hoverTone={hoverTone()} />
       }>
-        {(micro) => <Icon name={micro()} size={12} tone={props.active === true ? "1" : "3"} hoverTone={variant() === "round" ? "2" : "1"} />}
+        {(micro) => <Icon name={micro()} size={12} tone={tone()} hoverTone={hoverTone()} />}
       </If>
     </View>
   );

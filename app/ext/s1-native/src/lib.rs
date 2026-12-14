@@ -10,6 +10,7 @@ mod connect;
 mod drafts;
 mod forge_list;
 mod git_history;
+mod host;
 mod issues;
 mod live;
 mod onboarding;

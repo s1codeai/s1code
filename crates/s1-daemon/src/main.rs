@@ -452,6 +452,7 @@ async fn serve_until_shutdown(
     engine.spawn_agent_refresh();
     engine.start_project_auto_pull();
     engine.start_worktree_cleanup();
+    engine.start_host_pressure();
     s1_daemon::awake::spawn(engine.clone());
     let restart = tokio::select! {
         _ = server::serve(engine.clone(), listener) => false,

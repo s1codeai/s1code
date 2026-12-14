@@ -251,6 +251,19 @@ function stopHooks(envId: string) {
   }
 }
 
+export function perEnvironment<T>() {
+  const store = signal<Record<string, T>>({});
+  return {
+    all: () => store(),
+    put(envId: string, value: T | null | undefined) {
+      const next = { ...store() };
+      if (value) next[envId] = value;
+      else delete next[envId];
+      store.set(next);
+    },
+  };
+}
+
 export function eachEnvironment(start: (envId: string) => () => void): () => void {
   const hook: EnvironmentHook = { start, stops: new Map() };
   environmentHooks.add(hook);

@@ -74,7 +74,7 @@ pub struct Engine {
     pub(crate) worktree_cleanup_requested: Arc<tokio::sync::Notify>,
     pub(crate) manual_worktree_cleanup:
         Mutex<Option<tokio::sync::mpsc::Sender<crate::worktree::cleanup::CleanupRequest>>>,
-    pub(crate) disk_pressure: Mutex<Option<s1_protocol::worktree::WorktreeDiskPressure>>,
+    pub(crate) host_pressure: Mutex<s1_protocol::host::HostPressure>,
     pub(crate) worktree_sizes: Arc<crate::worktree::cleanup::WorktreeSizes>,
     pub(crate) worktree_setups:
         Mutex<std::collections::HashMap<ThreadId, tokio::sync::watch::Sender<bool>>>,
@@ -154,7 +154,7 @@ impl Engine {
             worktree_cleanup_requested,
             manual_worktree_cleanup: Mutex::default(),
             worktree_sizes,
-            disk_pressure: Mutex::default(),
+            host_pressure: Mutex::default(),
             worktree_setups: Mutex::default(),
             worktree_sweep: tokio::sync::Mutex::default(),
         })
@@ -452,7 +452,7 @@ impl Engine {
             project_clones: self.project_clones.snapshots(),
             review_guide_runs: self.review_guides.locked().clone(),
             worktree_cleanup: self.store().last_worktree_cleanup()?.map(Box::new),
-            worktree_disk_pressure: self.disk_pressure.locked().clone().map(Box::new),
+            host_pressure: Box::new(self.host_pressure.locked().clone()),
             daemon_update: self.updates.state.locked().clone(),
             desktop_update: Some(self.desktop_update_status()),
         })

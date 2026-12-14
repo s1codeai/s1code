@@ -122,7 +122,7 @@ pub struct EnvSnapshot {
     #[serde(default)]
     pub worktree_cleanup: Option<Box<crate::worktree::WorktreeCleanupReport>>,
     #[serde(default)]
-    pub worktree_disk_pressure: Option<Box<crate::worktree::WorktreeDiskPressure>>,
+    pub host_pressure: Box<crate::host::HostPressure>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub daemon_update: Option<crate::update::DaemonUpdateState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -43,6 +43,10 @@ export function joinParts(parts: string[]): string {
   return parts.join(t("list.separator"));
 }
 
+export function joinDots(parts: string[]): string {
+  return parts.join(` ${t("list.dot")} `);
+}
+
 export function formatClock(atMs: number, mode: "12h" | "24h", nowMs: number = Date.now()): string {
   const at = new Date(atMs);
   const now = new Date(nowMs);

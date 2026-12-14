@@ -24,8 +24,8 @@ export S1_TEST_RELEASE_VERSION=""
 if [ "$file" = "app/visual/updates.test.tsx" ]; then
   export S1_FAKE_AGENT_UPDATE_EXIT_CODE=7
 fi
-if [ "$file" = "app/visual/worktree-management.test.tsx" ]; then
-  export S1_FAKE_DISK_PRESSURE=1
+if [ "$file" = "app/HostPressure.test.tsx" ]; then
+  export S1_FAKE_HOST_PRESSURE=memory,disk
 fi
 if [[ "$file" == app/LinkedItems.test.tsx || "$file" =~ ^app/visual/(pr-(links|panel|row|thread|stack)|issue-links|forge-lists|git-pr|git-states|project-repository|github-app-sign-in)\.test\.tsx$ ]]; then
   cp "$root/scripts/fixtures/fake-github/state.json" "$work/github.json"

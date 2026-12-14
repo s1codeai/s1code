@@ -376,7 +376,7 @@ mod tests {
             settings: Default::default(),
             project_clones: vec![],
             worktree_cleanup: None,
-            worktree_disk_pressure: None,
+            host_pressure: Box::default(),
             review_guide_runs: vec![],
             daemon_update: None,
             desktop_update: None,
