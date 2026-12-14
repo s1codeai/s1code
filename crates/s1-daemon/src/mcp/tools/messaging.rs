@@ -1,6 +1,6 @@
-use s1_protocol::ids::{ClientMsgId, ItemId, TaskId, ThreadId, TurnId};
-use s1_protocol::item::DelegationStatus;
-use s1_protocol::model::{ThreadStatus, ThreadSummary, now_ms};
+use s1_protocol::ids::{ClientMsgId, ItemId, RequestId, TaskId, ThreadId, TurnId};
+use s1_protocol::item::{DelegationStatus, ItemBody};
+use s1_protocol::model::{CreationSource, ThreadStatus, ThreadSummary, now_ms};
 use s1_protocol::task::{CompletionDelivery, CompletionWake, DelegationMode, Isolation};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -8,12 +8,13 @@ use serde_json::{Map, Value};
 use super::status::Status;
 use super::tasks::RUNNING_TASK_NEXT;
 use super::text::{output_request_problem, subagent_title};
-use super::{Context, active_run, delegated_from};
+use super::{Context, active_run, delegated_from, is_open_question};
 use crate::engine::Engine;
-use crate::mcp::args::{Prompt, RequestKey, wait_budget};
+use crate::mcp::args::{Prompt, RequestKey, thread_wait_timeout};
 use crate::mcp::error::{FailureCode, ToolError, ToolResult, ensure_local};
 use crate::mcp::thread_link;
-use crate::store::{DelegatedTask, NewMessage, Placement, QueuedMessage, RunRow};
+use crate::mcp::wake::WAKE_CLIENT_PREFIX;
+use crate::store::{DelegatedTask, NewMessage, Placement, QueuedMessage, RunRow, Store};
 
 const REJECTION_MAX_CHARS: usize = 2_000;
 
@@ -97,6 +98,8 @@ pub struct SendResult {
     task_id: Option<TaskId>,
     status: Status,
     delivery: Delivery,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    read: Option<bool>,
 }
 
 enum Dispatch {
@@ -118,6 +121,7 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
         &args.thread_id,
         &format!("Thread {} was not found.", args.thread_id),
     )?;
+    ensure_sendable(&caller, &target)?;
     let command = command_id(cx, "thread-send", args.client_request_id.as_ref());
     let _request = cx.engine.reserve_request(&command).await;
     if let Some(stored) = cx.replay(&command)? {
@@ -178,10 +182,64 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
         run_id,
         task_id,
         status,
+        read: (delivery == Delivery::Steered).then_some(false),
         delivery,
     };
     cx.remember(&command, &result)?;
     Ok(result)
+}
+
+pub fn is_provider_subagent(thread: &ThreadSummary) -> bool {
+    thread.parent_thread_id.is_some() && thread.creation_source == CreationSource::Provider
+}
+
+pub fn ensure_sendable(caller: &ThreadSummary, target: &ThreadSummary) -> ToolResult<()> {
+    if !is_provider_subagent(target) {
+        return Ok(());
+    }
+    let next = match &target.parent_thread_id {
+        Some(parent) if *parent == caller.thread_id => {
+            " It is your own subagent: use your provider's subagent tool if it can still reach it."
+                .to_owned()
+        }
+        Some(parent) => format!(" To change its work, message its parent thread {parent}."),
+        None => String::new(),
+    };
+    Err(ToolError::new(
+        FailureCode::ThreadNotSendable,
+        format!(
+            "Nothing was sent: thread {} is a subagent its provider runs, so it is read-only. Do not send to it again. s1_thread_read shows its work.{next}",
+            target.thread_id
+        ),
+    ))
+}
+
+pub fn live_question_ids(store: &Store, thread: &ThreadId) -> ToolResult<Vec<RequestId>> {
+    let Some(run) = active_run(store, thread)? else {
+        return Ok(Vec::new());
+    };
+    Ok(store
+        .timeline(thread)?
+        .into_iter()
+        .filter(|item| item.turn_id == run.turn_id && is_open_question(item))
+        .filter_map(|item| {
+            let ItemBody::Question { request_id, .. } = item.body else {
+                return None;
+            };
+            Some(request_id)
+        })
+        .collect())
+}
+
+fn question_blocks_send(thread: &ThreadId, requests: &[RequestId]) -> ToolError {
+    let ids: Vec<&str> = requests.iter().map(RequestId::as_str).collect();
+    ToolError::new(
+        FailureCode::ThreadNotSendable,
+        format!(
+            "Nothing was sent: thread {thread} is waiting on a question, and a message cannot reach it. Read the question with s1_pending_request action read, threadId {thread}, and requestId {}. Answer it with action respond only when the answer follows from the user's instructions; otherwise ask the user. Never guess an answer.",
+            ids.join(" or ")
+        ),
+    )
 }
 
 fn check_sendable(
@@ -252,6 +310,11 @@ fn plan_dispatch(
             .is_some_and(|from| from.parent_thread_id == caller.thread_id)
     });
     let auto_steers = plan.supports_steer && !plan.carries_request && !sender_queued;
+    let questions = live_question_ids(cx.store(), &target.thread_id)?;
+    if !questions.is_empty() && (mode == SendMode::Steer || (mode == SendMode::Auto && auto_steers))
+    {
+        return Err(question_blocks_send(&target.thread_id, &questions));
+    }
     Ok(match (mode, steerable) {
         (SendMode::Steer, Some(run)) => Dispatch::Steer(run),
         (SendMode::Restart, Some(_)) => Dispatch::Restart,
@@ -474,6 +537,73 @@ fn observe(
     })
 }
 
+const LAUNCH_NOTICE_WAIT: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
+pub fn notify_when_launch_ends(
+    engine: std::sync::Arc<Engine>,
+    caller: ThreadId,
+    launched: ThreadSummary,
+    run: TurnId,
+) {
+    tokio::spawn(async move {
+        if let Err(error) = launch_notice(&engine, &caller, &launched, &run).await {
+            tracing::warn!(thread = %caller, launched = %launched.thread_id, %error, "launch completion notice failed");
+        }
+    });
+}
+
+async fn launch_notice(
+    engine: &Engine,
+    caller: &ThreadId,
+    launched: &ThreadSummary,
+    run: &TurnId,
+) -> ToolResult<()> {
+    let args = WaitArgs {
+        environment_id: None,
+        thread_id: launched.thread_id.clone(),
+        run_id: Some(run.clone()),
+        timeout_ms: None,
+        until_delegated_work_settled: true,
+        until_output: false,
+    };
+    let deadline = tokio::time::Instant::now() + LAUNCH_NOTICE_WAIT;
+    let Some(observed) = engine
+        .notices()
+        .settle(deadline, || {
+            let observed = observe(engine, &launched.thread_id, Some(run), &args)?;
+            Ok::<_, ToolError>(observed.settled.then_some(observed))
+        })
+        .await?
+    else {
+        return Ok(());
+    };
+    let status = observed
+        .result_run
+        .map_or(observed.status, |result| result.status);
+    let (_, _reservation) = engine.reserve_thread(caller).await?;
+    let thread = engine.store().thread(caller)?;
+    if thread.archived || thread.worktree_removed {
+        return Ok(());
+    }
+    let text = format!(
+        "The thread you launched, {}, ended: {status}. Read it with s1_thread_read threadId {}.",
+        thread_link(&launched.thread_id, Some(&launched.title)),
+        launched.thread_id
+    );
+    engine.store().enqueue_message(
+        caller,
+        &ClientMsgId::from_raw(format!(
+            "{WAKE_CLIENT_PREFIX}launch:{}:{run}",
+            launched.thread_id
+        )),
+        &text,
+        now_ms(),
+    )?;
+    engine.wake(caller);
+    engine.notices().status_changed();
+    Ok(())
+}
+
 fn wakes_caller(cx: &Context<'_>, target: &ThreadId) -> ToolResult<bool> {
     Ok(cx.store().task_for_child(target)?.is_some_and(|task| {
         task.parent_thread_id == cx.scope.thread_id
@@ -488,7 +618,7 @@ pub async fn wait(cx: &Context<'_>, args: WaitArgs) -> ToolResult<WaitResult> {
         &args.thread_id,
         &format!("Thread {} was not found.", args.thread_id),
     )?;
-    let timeout = wait_budget(args.timeout_ms);
+    let timeout = thread_wait_timeout(args.timeout_ms).map_err(ToolError::invalid)?;
     let deadline = tokio::time::Instant::now() + timeout;
     let mut selected: Option<Option<TurnId>> = None;
     let settled = cx

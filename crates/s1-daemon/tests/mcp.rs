@@ -1849,3 +1849,237 @@ async fn thread_tools_agree_on_stored_background_work() {
     assert!(settle["sequence"].is_number(), "{settle}");
     assert!(store.thread(&id).unwrap().organization.settled());
 }
+
+#[tokio::test]
+async fn sends_refuse_question_blocked_and_provider_run_threads_like_t3() {
+    let h = paced_harness(Duration::from_millis(400), PermissionMode::FullAccess).await;
+    start_parent_turn(&h).await;
+    let token = token(&h);
+    let mut changes = h.engine.notices().subscribe();
+    let started = call(
+        &h,
+        &token,
+        "delegate_task",
+        json!({ "task": "Pick storage", "target": {"model": "inbox-question"} }),
+    )
+    .await;
+    let child_id = started["childThreadId"].as_str().unwrap().to_owned();
+    let child = s1_protocol::ids::ThreadId::from_raw(child_id.clone());
+    let store = h.engine.store().clone();
+    until_noticed(&mut changes, || {
+        store.thread(&child).unwrap().pending_request.is_some()
+    })
+    .await;
+
+    let read = call(
+        &h,
+        &token,
+        "s1_thread_read",
+        json!({ "threadId": child_id }),
+    )
+    .await;
+    let request_id = read["thread"]["pendingQuestionRequestIds"][0]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(read["thread"].get("readOnly").is_none());
+    assert!(read["thread"].get("pinned").is_none());
+    assert!(read.get("earlierPosition").is_none());
+    assert_eq!(read["recentRuns"].as_array().unwrap().len(), 1);
+    let listed = call(
+        &h,
+        &token,
+        "s1_thread_list",
+        json!({ "includeSubagents": true }),
+    )
+    .await;
+    let row = listed["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["threadId"] == child_id.as_str())
+        .unwrap()
+        .clone();
+    assert_eq!(row["waitingForInput"], true);
+
+    let blocked = call(
+        &h,
+        &token,
+        "s1_thread_send",
+        json!({ "threadId": child_id, "message": "Use SQLite" }),
+    )
+    .await;
+    assert_eq!(blocked["code"], "thread_not_sendable", "{blocked}");
+    assert_eq!(
+        blocked["message"],
+        format!(
+            "Nothing was sent: thread {child_id} is waiting on a question, and a message cannot reach it. Read the question with s1_pending_request action read, threadId {child_id}, and requestId {request_id}. Answer it with action respond only when the answer follows from the user's instructions; otherwise ask the user. Never guess an answer."
+        )
+    );
+    assert!(store.queued(&child).unwrap().is_empty());
+
+    let unknown = call(
+        &h,
+        &token,
+        "s1_pending_request",
+        json!({ "action": "respond", "threadId": child_id, "requestId": request_id, "answers": { "storage": "SQLite" } }),
+    )
+    .await;
+    assert_eq!(
+        unknown["message"],
+        "No question has the id \"storage\". Key each answer by a question id."
+    );
+    let quoted = call(
+        &h,
+        &token,
+        "s1_pending_request",
+        json!({
+            "action": "respond",
+            "threadId": child_id,
+            "requestId": request_id,
+            "answers": { "\"Which sandbox change should we review?\"": "SQLite" }
+        }),
+    )
+    .await;
+    assert!(quoted["sequence"].is_u64(), "{quoted}");
+
+    let native = store
+        .create_thread(
+            NewThread {
+                project_id: h.thread.project_id.clone(),
+                parent_thread_id: Some(h.thread.thread_id.clone()),
+                title: "Explore".into(),
+                agent_id: "fake".into(),
+                model_id: None,
+                effort: None,
+                service_tier: None,
+                permission_mode: PermissionMode::FullAccess,
+                interaction_mode: Default::default(),
+                created_by: s1_protocol::model::Actor::Agent,
+                creation_source: s1_protocol::model::CreationSource::Provider,
+            },
+            now_ms(),
+        )
+        .unwrap();
+    let own = call(
+        &h,
+        &token,
+        "s1_thread_send",
+        json!({ "threadId": native.thread_id, "message": "Stop" }),
+    )
+    .await;
+    assert_eq!(own["code"], "thread_not_sendable");
+    assert_eq!(
+        own["message"],
+        format!(
+            "Nothing was sent: thread {} is a subagent its provider runs, so it is read-only. Do not send to it again. s1_thread_read shows its work. It is your own subagent: use your provider's subagent tool if it can still reach it.",
+            native.thread_id
+        )
+    );
+    let other = sibling(&h);
+    let mut other_frames = h.engine.hub().subscribe_thread(&other.thread_id);
+    h.engine
+        .store()
+        .enqueue_message(
+            &other.thread_id,
+            &s1_protocol::ids::ClientMsgId::from_raw("sibling"),
+            "Work",
+            now_ms(),
+        )
+        .unwrap();
+    h.engine.wake(&other.thread_id);
+    until_active_run(&h, &mut other_frames, &other.thread_id).await;
+    let theirs = call(
+        &h,
+        &token_for(&h, &other),
+        "s1_thread_send",
+        json!({ "threadId": native.thread_id, "message": "Stop" }),
+    )
+    .await;
+    assert!(
+        theirs["message"].as_str().unwrap().ends_with(&format!(
+            " To change its work, message its parent thread {}.",
+            h.thread.thread_id
+        )),
+        "{theirs}"
+    );
+    assert!(store.queued(&native.thread_id).unwrap().is_empty());
+    let read = call(
+        &h,
+        &token,
+        "s1_thread_read",
+        json!({ "threadId": native.thread_id }),
+    )
+    .await;
+    assert_eq!(read["thread"]["readOnly"], true);
+    assert!(read["recentRuns"].as_array().unwrap().is_empty());
+    let waited = call(
+        &h,
+        &token,
+        "s1_thread_wait",
+        json!({ "threadId": native.thread_id, "timeoutMs": 50000 }),
+    )
+    .await;
+    assert_eq!(waited["code"], "invalid_request");
+    assert_eq!(
+        waited["message"],
+        "timeoutMs (50000) exceeds the 45000 ms maximum for s1_thread_wait. Pass timeoutMs <= 45000 (default 30000) and call again on timeout."
+    );
+}
+
+#[tokio::test]
+async fn launched_threads_wake_their_caller_once_when_asked_like_t3() {
+    let h = paced_harness(Duration::from_millis(200), PermissionMode::FullAccess).await;
+    start_parent_turn(&h).await;
+    let token = token(&h);
+    let mut changes = h.engine.notices().subscribe();
+    let launched = call(
+        &h,
+        &token,
+        "s1_thread_launch",
+        json!({ "title": "Check docs", "message": "Read the docs", "notifyOnCompletion": true }),
+    )
+    .await;
+    let thread_id = launched["threadId"].as_str().unwrap().to_owned();
+    let link = launched["link"].as_str().unwrap().to_owned();
+    let expected = format!(
+        "The thread you launched, {link}, ended: completed. Read it with s1_thread_read threadId {thread_id}."
+    );
+    let store = h.engine.store().clone();
+    let parent = h.thread.thread_id.clone();
+    let noticed = |store: &Store| -> usize {
+        let queued = store
+            .queued(&parent)
+            .unwrap()
+            .into_iter()
+            .filter(|entry| entry.text == expected)
+            .count();
+        let delivered = store
+            .timeline(&parent)
+            .unwrap()
+            .into_iter()
+            .filter(
+                |item| matches!(&item.body, ItemBody::UserMsg { text, .. } if *text == expected),
+            )
+            .count();
+        queued + delivered
+    };
+    until_noticed(&mut changes, || noticed(&store) == 1).await;
+    let quiet = call(
+        &h,
+        &token,
+        "s1_thread_launch",
+        json!({ "title": "Quiet", "message": "Read the docs" }),
+    )
+    .await;
+    let quiet_id = s1_protocol::ids::ThreadId::from_raw(quiet["threadId"].as_str().unwrap());
+    until_run_ended(&h, &quiet_id).await;
+    assert_eq!(noticed(&store), 1);
+    assert!(
+        !store
+            .queued(&parent)
+            .unwrap()
+            .iter()
+            .any(|entry| entry.text.contains("Quiet"))
+    );
+}

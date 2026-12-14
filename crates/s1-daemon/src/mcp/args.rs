@@ -10,6 +10,21 @@ use s1_protocol::task::ProviderOption;
 const DEFAULT_WAIT: Duration = Duration::from_secs(30);
 const MAX_WAIT: Duration = Duration::from_secs(45);
 
+pub fn thread_wait_timeout(timeout_ms: Option<f64>) -> Result<Duration, String> {
+    let max = MAX_WAIT.as_millis();
+    let default = DEFAULT_WAIT.as_millis();
+    match timeout_ms {
+        None => Ok(DEFAULT_WAIT),
+        Some(ms) if !ms.is_finite() || ms < 1.0 => Err(format!(
+            "timeoutMs ({ms}) must be between 1 and {max} ms for s1_thread_wait (default {default})."
+        )),
+        Some(ms) if ms > max as f64 => Err(format!(
+            "timeoutMs ({ms}) exceeds the {max} ms maximum for s1_thread_wait. Pass timeoutMs <= {max} (default {default}) and call again on timeout."
+        )),
+        Some(ms) => Ok(Duration::from_millis(ms as u64)),
+    }
+}
+
 pub fn wait_budget(timeout_ms: Option<f64>) -> Duration {
     timeout_ms
         .filter(|ms| ms.is_finite())
@@ -170,6 +185,23 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn thread_wait_refuses_timeouts_outside_its_range_like_t3() {
+        assert_eq!(thread_wait_timeout(None), Ok(Duration::from_secs(30)));
+        assert_eq!(
+            thread_wait_timeout(Some(45_000.0)),
+            Ok(Duration::from_secs(45))
+        );
+        assert_eq!(
+            thread_wait_timeout(Some(50_000.0)).unwrap_err(),
+            "timeoutMs (50000) exceeds the 45000 ms maximum for s1_thread_wait. Pass timeoutMs <= 45000 (default 30000) and call again on timeout."
+        );
+        assert_eq!(
+            thread_wait_timeout(Some(0.0)).unwrap_err(),
+            "timeoutMs (0) must be between 1 and 45000 ms for s1_thread_wait (default 30000)."
+        );
+    }
 
     #[derive(Debug, Deserialize)]
     struct Probe {

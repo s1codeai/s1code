@@ -823,8 +823,12 @@ mod tests {
                 task["awaited"] = json!(true);
             }
             let tasks: Vec<_> = awaited.map(|_| task).into_iter().collect();
+            assert_eq!(listed["pendingBackgroundTasks"], json!(tasks));
+            assert_eq!(
+                read["thread"].get("pendingBackgroundTasks"),
+                (!tasks.is_empty()).then(|| json!(tasks)).as_ref()
+            );
             for view in [listed, &read["thread"]] {
-                assert_eq!(view["pendingBackgroundTasks"], json!(tasks));
                 assert_eq!(view["status"], status);
             }
         };

@@ -46,6 +46,8 @@ pub struct LaunchArgs {
     attachments: AttachmentList,
     output_schema: Option<Map<String, Value>>,
     client_request_id: Option<RequestKey>,
+    #[serde(default)]
+    notify_on_completion: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -289,6 +291,14 @@ pub async fn launch(cx: &Context<'_>, mut args: LaunchArgs) -> ToolResult<Launch
     };
     if let Some(command) = &command {
         cx.remember(command, &result)?;
+    }
+    if let (true, Some(run)) = (args.notify_on_completion, &result.run_id) {
+        super::messaging::notify_when_launch_ends(
+            cx.engine.clone(),
+            caller.thread_id.clone(),
+            thread,
+            run.clone(),
+        );
     }
     Ok(result)
 }
