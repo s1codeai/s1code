@@ -20,6 +20,8 @@ pub struct GuideRun {
     pub started_at: Timestamp,
     pub status: GuideStatus,
     pub failure: Option<GuideFailure>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished_at: Option<Timestamp>,
 }
 
 impl GuideRun {
