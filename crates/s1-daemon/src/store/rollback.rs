@@ -122,7 +122,8 @@ impl Store {
             | ItemBody::Delegation { .. }
             | ItemBody::Generic { .. }
             | ItemBody::ContextReset { .. }
-            | ItemBody::System { .. } => CheckpointRollbackResult::default(),
+            | ItemBody::System { .. }
+            | ItemBody::SecretRequest { .. } => CheckpointRollbackResult::default(),
         })
     }
 

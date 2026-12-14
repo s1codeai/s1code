@@ -24,6 +24,7 @@ import { mainScope, scopedTestId, ThreadScopeContext } from "../thread/scope";
 import { worktreeMessages } from "../thread/WorktreeSetup";
 import { launcherBlocked, newSideChat, sideQuestion } from "../workbench/actions";
 import { ApprovalDock } from "./ApprovalDock";
+import { pendingSecret, SecretDock } from "./SecretDock";
 import { supportedMode } from "./permission";
 import { ComposerBar } from "./ComposerBar";
 import type { PopoverAnchor } from "../../ui/Popover";
@@ -40,8 +41,13 @@ function pendingQuestionOf(scope: ReturnType<typeof ThreadScopeContext>) {
   return pendingQuestion(scope.itemIds().map((id) => scope.item(id)));
 }
 
+function pendingSecretOf(scope: ReturnType<typeof ThreadScopeContext>) {
+  return pendingSecret(scope.itemIds().map((id) => scope.item(id)));
+}
+
 function freshAvailable(scope: ReturnType<typeof ThreadScopeContext>): boolean {
-  return scope.itemIds().length > 0 && approvalsFor(scope.threadId(), scope.envId()).length === 0 && pendingQuestionOf(scope) === undefined;
+  return scope.itemIds().length > 0 && approvalsFor(scope.threadId(), scope.envId()).length === 0 && pendingQuestionOf(scope) === undefined &&
+    pendingSecretOf(scope) === undefined;
 }
 
 type Scope = ReturnType<typeof ThreadScopeContext>;
@@ -51,7 +57,8 @@ function createRequests(scope: Scope) {
   const mainApproval = () => scope.role === "main" ? approvals()[0] : undefined;
   const sideApproval = () => scope.role === "side" ? approvals()[0] : undefined;
   const question = computed(() => (approvals().length === 0 ? pendingQuestionOf(scope) : undefined));
-  const currentId = computed(() => mainApproval()?.requestId ?? question()?.requestId);
+  const secret = computed(() => (approvals().length === 0 && !question() ? pendingSecretOf(scope) : undefined));
+  const currentId = computed(() => mainApproval()?.requestId ?? question()?.requestId ?? secret()?.itemId);
   const readyId = signal<string>();
   const activation = pending();
   watch(currentId, (id) => {
@@ -103,7 +110,7 @@ function createRequests(scope: Scope) {
       if (target) setDraft(target, carryIntoDraft(draftOf(target), text));
     },
   });
-  return { mainApproval, sideApproval, question, currentId, locked, submit, flow, questionLocked };
+  return { mainApproval, sideApproval, question, secret, currentId, locked, submit, flow, questionLocked };
 }
 
 type Requests = ReturnType<typeof createRequests>;
@@ -135,6 +142,25 @@ function Dock(props: { requests: Requests }) {
         {(question) => (
           <Each of={[question()]} key={(entry) => entry.requestId}>
             {() => <QuestionDock flow={requests.flow} agent={agent()} disabled={requests.questionLocked()} />}
+          </Each>
+        )}
+      </NoticeSlot>
+      <NoticeSlot when={requests.secret()} identity={scope.threadId()} swap={requests.secret()?.itemId}>
+        {(secret) => (
+          <Each of={[secret()]} key={(entry) => entry.itemId}>
+            {(entry) => (
+              <If when={entry().secret}>
+                {(card) => (
+                  <SecretDock
+                    item={entry()}
+                    card={card()}
+                    disabled={requests.locked(entry().itemId)}
+                    onSave={(values) => scope.answerSecret(entry().itemId, values)}
+                    onDecline={() => scope.declineSecret(entry().itemId)}
+                  />
+                )}
+              </If>
+            )}
           </Each>
         )}
       </NoticeSlot>

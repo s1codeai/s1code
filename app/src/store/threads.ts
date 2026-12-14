@@ -3,7 +3,7 @@ import { Picker } from "nsh";
 import { currentEnvId, currentThreadId, openThread, preferredProject, setNewThreadTarget, setPreferredProject, startNewThread } from "./selection";
 import { modelFamilyName, modelOf } from "./models";
 import { agentOf, LOCAL, NO_WORKSPACE, settings } from "./session";
-import type { ActionResult, AgentView, AnswerView, ApprovalView, Decision, MessageOptions, ModelSelectionView, PermissionMode, ProjectView, PullRequestCheckoutMode, PullRequestMergeMethod, PullRequestPanelTab, PullRequestView, StackPinView, ThreadIssueView, ThreadRef, ThreadView, WorkspaceRequest } from "./types";
+import type { ActionResult, AgentView, AnswerView, ApprovalView, Decision, MessageOptions, ModelSelectionView, PermissionMode, ProjectView, PullRequestCheckoutMode, PullRequestMergeMethod, PullRequestPanelTab, PullRequestView, SecretValueView, StackPinView, ThreadIssueView, ThreadRef, ThreadView, WorkspaceRequest } from "./types";
 
 export const composerDrafts = {
   key: (envId: string, threadId: string) => Client.draftKey(envId, threadId),
@@ -86,6 +86,10 @@ export const updatePermission = (envId: string, threadId: string, mode: Permissi
 export const cancelRun = (envId: string, threadId: string) => Client.cancelRun(envId, threadId);
 export const answerQuestion = (envId: string, threadId: string, requestId: string, answers: AnswerView[]) =>
   Client.answerQuestion(envId, threadId, requestId, answers);
+export const secretReady = (envId: string, itemId: string, values: SecretValueView[]) => Client.secretReady(envId, itemId, values);
+export const answerSecret = (envId: string, threadId: string, itemId: string, values: SecretValueView[]) =>
+  Client.answerSecret(envId, threadId, itemId, values);
+export const declineSecret = (envId: string, threadId: string, itemId: string) => Client.declineSecret(envId, threadId, itemId);
 export const resolveApproval = (approval: ApprovalView, decision: Decision) =>
   Client.resolvePermission(approval.envId, approval.requestId, decision);
 

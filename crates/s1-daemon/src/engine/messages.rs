@@ -4,7 +4,7 @@ use s1_protocol::ids::{ClientMsgId, RequestId, ThreadId};
 use s1_protocol::model::now_ms;
 use s1_protocol::ops::{
     AttachmentImageParams, AttachmentUploadParams, MessageAccepted, MessageSendParams,
-    QuestionAnswerParams, WorkspaceImageContent,
+    QuestionAnswerParams, SecretAnswerParams, WorkspaceImageContent,
 };
 use s1_protocol::permission::Decision;
 use s1_protocol::settings::FollowUp;
@@ -306,6 +306,13 @@ impl Engine {
     ) -> Result<(), RpcError> {
         self.store().thread(&params.thread_id)?;
         self.answer_question(&params.thread_id, params.request_id, params.answers)
+            .await
+    }
+
+    pub async fn answer_secret(&self, params: SecretAnswerParams) -> Result<(), RpcError> {
+        self.store().thread(&params.thread_id)?;
+        self.runtime(&params.thread_id)
+            .answer_secret(params.item_id, params.answer)
             .await
     }
 }

@@ -17,6 +17,7 @@ pub mod tasks;
 pub mod text;
 pub mod threads;
 pub mod transfer;
+pub mod user;
 pub mod worktrees;
 
 use std::sync::Arc;
@@ -96,6 +97,8 @@ s1_protocol::string_enum! {
         EnvironmentPreferencesUpdate => "s1_environment_preferences_update",
         WritePullRequestGuides => "write_pull_request_guides",
         ReadPullRequestGuide => "read_pull_request_guide",
+        SendToUser => "send_to_user",
+        RequestSecret => "request_secret",
     }
 }
 
@@ -388,6 +391,8 @@ pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         }
         ToolName::WritePullRequestGuides => encode(guides::write(cx, decode(args)?).await),
         ToolName::ReadPullRequestGuide => encode(guides::read(cx, decode(args)?).await),
+        ToolName::SendToUser => encode(user::send_to_user(cx, decode(args)?).await),
+        ToolName::RequestSecret => encode(user::request_secret(cx, decode(args)?).await),
     }
 }
 

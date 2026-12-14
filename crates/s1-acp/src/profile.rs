@@ -32,6 +32,7 @@ pub enum ClientPolicy {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AcpProfile {
+    pub harness: &'static str,
     pub subcommand: Vec<String>,
     pub capabilities: Capabilities,
     pub mode_map: Vec<(PermissionMode, String)>,
@@ -50,6 +51,7 @@ pub struct ModeEnv {
 impl AcpProfile {
     pub fn generic() -> Self {
         Self {
+            harness: "acp",
             subcommand: Vec::new(),
             capabilities: Capabilities::of(AgentKind::Acp),
             mode_map: Vec::new(),
@@ -65,6 +67,7 @@ impl AcpProfile {
 
     pub fn agy() -> Self {
         Self {
+            harness: "Antigravity",
             subcommand: vec!["acp".into()],
             capabilities: Capabilities::of(AgentKind::Agy),
             mode_map: vec![
@@ -84,6 +87,7 @@ impl AcpProfile {
 
     pub fn dsh() -> Self {
         Self {
+            harness: "DeepSeek Harness",
             subcommand: vec!["--profile".into(), "acp".into()],
             capabilities: Capabilities::of(AgentKind::Dsh),
             mode_map: Vec::new(),

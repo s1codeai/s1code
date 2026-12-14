@@ -17,6 +17,7 @@ pub mod remote;
 pub mod rpc;
 pub mod runtime;
 pub mod scratch;
+pub mod secrets;
 pub mod service;
 pub mod settings;
 pub mod store;

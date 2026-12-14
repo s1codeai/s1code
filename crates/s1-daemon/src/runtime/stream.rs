@@ -396,7 +396,7 @@ impl Runtime {
         self.publish_message(item);
     }
 
-    fn publish_message(&mut self, item: Item) {
+    pub(super) fn publish_message(&mut self, item: Item) {
         if let ItemBody::AgentMsg { text } = &item.body
             && self.mirroring
             && !text.trim().is_empty()

@@ -372,11 +372,17 @@ impl Session {
             &self.config.cwd,
             &self.config.env,
         );
-        let append_system_prompt = self
-            .config
-            .instructions
-            .iter()
-            .map(|instruction| instruction.text.clone())
+        let runtime = s1_provider::RuntimeInfo {
+            harness: "Claude Code",
+            ..Default::default()
+        };
+        let append_system_prompt = std::iter::once(runtime.text())
+            .chain(
+                self.config
+                    .instructions
+                    .iter()
+                    .map(|instruction| instruction.text.clone()),
+            )
             .chain(launch.append_system_prompt)
             .collect::<Vec<_>>()
             .join("\n\n");

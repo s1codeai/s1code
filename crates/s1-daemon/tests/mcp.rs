@@ -2579,3 +2579,443 @@ async fn review_guide_tools_report_each_pull_request_like_t3() {
         "{unresolved}"
     );
 }
+
+struct SecretHarness {
+    h: Harness,
+    token: String,
+    data: tempfile::TempDir,
+}
+
+async fn secret_harness() -> SecretHarness {
+    let data = tempfile::tempdir().unwrap();
+    let store = Arc::new(Store::open(&data.path().join("db").join("s1.db")).unwrap());
+    let engine = Engine::new(store.clone(), common::fake_launcher(Duration::ZERO), "test");
+    engine.refresh_agents().await;
+    engine.set_paths(DaemonPaths {
+        home: data.path().join("home"),
+        ..Default::default()
+    });
+    let endpoint = engine.start_mcp().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let project = store
+        .create_project(&dir.path().display().to_string(), "repo", None, now_ms())
+        .unwrap();
+    let thread = store
+        .create_thread(
+            NewThread {
+                project_id: project.project_id,
+                parent_thread_id: None,
+                title: "Secrets".into(),
+                agent_id: "fake".into(),
+                model_id: Some("steer".into()),
+                effort: None,
+                service_tier: None,
+                permission_mode: PermissionMode::FullAccess,
+                interaction_mode: Default::default(),
+                created_by: Default::default(),
+                creation_source: Default::default(),
+            },
+            now_ms(),
+        )
+        .unwrap();
+    let h = Harness {
+        engine,
+        endpoint,
+        thread,
+        _dir: dir,
+    };
+    start_parent_turn(&h).await;
+    let token = token(&h);
+    SecretHarness { h, token, data }
+}
+
+impl SecretHarness {
+    fn call(&self, name: &'static str, arguments: Value) -> tokio::task::JoinHandle<Value> {
+        let endpoint = self.h.endpoint.clone();
+        let token = self.token.clone();
+        tokio::spawn(async move {
+            let (status, body) = post(
+                &endpoint,
+                Some(&token),
+                &json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": arguments } }),
+            )
+            .await;
+            assert_eq!(status, 200, "{body}");
+            tool_output(&json_body(&body)["result"])
+        })
+    }
+
+    fn card(&self, status: ItemStatus) -> Option<Item> {
+        self.h
+            .engine
+            .store()
+            .timeline(&self.h.thread.thread_id)
+            .unwrap()
+            .into_iter()
+            .filter(|item| matches!(item.body, ItemBody::SecretRequest { .. }))
+            .find(|item| item.status == status)
+    }
+
+    async fn pending_card(
+        &self,
+        frames: &mut broadcast::Receiver<s1_protocol::rpc::EventFrame>,
+    ) -> Item {
+        until_published(frames, || self.card(ItemStatus::Pending).is_some()).await;
+        self.card(ItemStatus::Pending).unwrap()
+    }
+
+    async fn answer(&self, card: &Item, answer: Value) -> Result<(), s1_protocol::RpcError> {
+        self.h
+            .engine
+            .answer_secret(
+                serde_json::from_value(json!({
+                    "thread_id": self.h.thread.thread_id,
+                    "item_id": card.item_id,
+                    "answer": answer,
+                }))
+                .unwrap(),
+            )
+            .await
+    }
+
+    fn stored_bytes(&self) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        for entry in std::fs::read_dir(self.data.path().join("db")).unwrap() {
+            bytes.extend(std::fs::read(entry.unwrap().path()).unwrap());
+        }
+        bytes
+    }
+}
+
+fn contains(haystack: &[u8], needle: &str) -> bool {
+    haystack
+        .windows(needle.len())
+        .any(|window| window == needle.as_bytes())
+}
+
+#[tokio::test]
+async fn send_to_user_shows_markdown_verbatim_as_an_agent_message_like_t3() {
+    let s = secret_harness().await;
+    let message = "## Draft\n\n```rust\nfn main() {}\n```";
+    let sent = s
+        .call("send_to_user", json!({ "message": message }))
+        .await
+        .unwrap();
+    assert_eq!(
+        sent,
+        json!({ "sentMessage": message, "message": "Shown to the user. Don't repeat it." })
+    );
+    let shown =
+        s.h.engine
+            .store()
+            .timeline(&s.h.thread.thread_id)
+            .unwrap()
+            .into_iter()
+            .filter(|item| item.status == ItemStatus::Completed)
+            .any(|item| matches!(&item.body, ItemBody::AgentMsg { text } if text == message));
+    assert!(shown);
+
+    let empty = s
+        .call("send_to_user", json!({ "message": "" }))
+        .await
+        .unwrap();
+    assert_eq!(empty["code"], "invalid_request");
+    let long = s
+        .call("send_to_user", json!({ "message": "é".repeat(4_001) }))
+        .await
+        .unwrap();
+    assert_eq!(long["code"], "invalid_request");
+    let tools = rpc(&s.h, &s.token, "tools/list", json!({})).await;
+    let listed: Vec<&Value> = tools["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|tool| tool["name"] == "send_to_user" || tool["name"] == "request_secret")
+        .collect();
+    assert_eq!(listed.len(), 2);
+    for tool in listed {
+        assert_eq!(tool["_meta"]["anthropic/alwaysLoad"], true);
+    }
+}
+
+#[tokio::test]
+async fn request_secret_saves_fields_to_owner_only_files_and_never_records_the_values() {
+    let s = secret_harness().await;
+    let mut frames = s.h.engine.hub().subscribe_thread(&s.h.thread.thread_id);
+    let mut env = s.h.engine.hub().subscribe_env();
+    let args = json!({
+        "label": "Staging login",
+        "reason": "Sign in to staging for the checkout test.",
+        "url": "https://staging.example.com/sign-in",
+        "fields": [
+            { "name": "email", "label": "Email", "secret": false },
+            { "name": "password", "label": "Password" },
+            { "name": "otp", "label": "One-time code", "optional": true }
+        ],
+        "clientRequestId": "staging-login"
+    });
+    let call = s.call("request_secret", args.clone());
+    let card = s.pending_card(&mut frames).await;
+    let ItemBody::SecretRequest {
+        label,
+        url,
+        delivery,
+        fields,
+        secret_status,
+        ..
+    } = &card.body
+    else {
+        unreachable!();
+    };
+    assert_eq!(label, "Staging login");
+    assert_eq!(url.as_deref(), Some("https://staging.example.com/sign-in"));
+    assert_eq!(*delivery, Some(s1_protocol::item::SecretDelivery::File));
+    assert_eq!(fields.as_ref().unwrap()[0].secret, Some(false));
+    assert_eq!(*secret_status, s1_protocol::item::SecretStatus::Pending);
+    assert_eq!(
+        s.h.engine
+            .store()
+            .thread(&s.h.thread.thread_id)
+            .unwrap()
+            .status,
+        s1_protocol::model::ThreadStatus::WaitingApproval
+    );
+
+    let mismatch = s
+        .answer(
+            &card,
+            json!({ "type": "save", "values": { "email": "qa@example.com" } }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(mismatch.code, s1_protocol::ErrorCode::InvalidParams);
+    const PASSWORD: &str = "correct-horse-battery-staple-91";
+    s.answer(
+        &card,
+        json!({ "type": "save", "values": { "email": "qa@example.com", "password": PASSWORD } }),
+    )
+    .await
+    .unwrap();
+    let again = s
+        .answer(&card, json!({ "type": "decline" }))
+        .await
+        .unwrap_err();
+    assert_eq!(again.code, s1_protocol::ErrorCode::AlreadyResolved);
+
+    let result = call.await.unwrap();
+    assert_eq!(result["status"], "saved", "{result}");
+    let files = result["files"].as_object().unwrap();
+    assert_eq!(files.keys().collect::<Vec<_>>(), ["email", "password"]);
+    let password = std::path::PathBuf::from(files["password"].as_str().unwrap());
+    assert_eq!(std::fs::read_to_string(&password).unwrap(), PASSWORD);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = std::fs::metadata(&password).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    let saved = s.card(ItemStatus::Completed).unwrap();
+    assert!(matches!(
+        saved.body,
+        ItemBody::SecretRequest {
+            secret_status: s1_protocol::item::SecretStatus::Saved,
+            ..
+        }
+    ));
+
+    let retried = s.call("request_secret", args).await.unwrap();
+    assert_eq!(retried, result);
+
+    let mut published = Vec::new();
+    while let Ok(frame) = frames.try_recv() {
+        published.push(serde_json::to_string(&frame).unwrap());
+    }
+    while let Ok(frame) = env.try_recv() {
+        published.push(serde_json::to_string(&frame).unwrap());
+    }
+    assert!(!published.is_empty());
+    for frame in &published {
+        assert!(!frame.contains(PASSWORD), "{frame}");
+        assert!(!frame.contains("qa@example.com"), "{frame}");
+    }
+    let stored = s.stored_bytes();
+    assert!(contains(&stored, "Staging login"));
+    assert!(!contains(&stored, PASSWORD));
+    assert!(!contains(&stored, "qa@example.com"));
+}
+
+#[tokio::test]
+async fn request_secret_returns_a_one_use_ref_or_the_users_decline_like_t3() {
+    let s = secret_harness().await;
+    let mut frames = s.h.engine.hub().subscribe_thread(&s.h.thread.thread_id);
+    let call = s.call(
+        "request_secret",
+        json!({ "label": "GITHUB_TOKEN", "reason": "Push the release tag." }),
+    );
+    let card = s.pending_card(&mut frames).await;
+    assert!(matches!(
+        card.body,
+        ItemBody::SecretRequest {
+            delivery: None,
+            fields: None,
+            ..
+        }
+    ));
+    s.answer(
+        &card,
+        json!({ "type": "save", "secret": "ghp_example_value" }),
+    )
+    .await
+    .unwrap();
+    let saved = call.await.unwrap();
+    assert_eq!(saved["status"], "saved");
+    let reference = saved["secretRef"].as_str().unwrap();
+    assert!(reference.starts_with("secret-ref:"));
+    assert_eq!(reference.len(), "secret-ref:".len() + 32);
+    assert!(!saved.to_string().contains("ghp_example_value"));
+
+    let call = s.call(
+        "request_secret",
+        json!({ "label": "Deploy key", "reason": "For the deploy.", "delivery": "file" }),
+    );
+    until_published(&mut frames, || {
+        s.card(ItemStatus::Pending)
+            .is_some_and(|item| item.item_id != card.item_id)
+    })
+    .await;
+    let second = s.card(ItemStatus::Pending).unwrap();
+    s.answer(&second, json!({ "type": "decline" }))
+        .await
+        .unwrap();
+    assert_eq!(
+        call.await.unwrap(),
+        json!({
+            "status": "declined",
+            "note": "The user declined. Don't ask for it in chat or another way; say what's blocked and go on without it."
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_steer_or_a_stop_closes_the_secret_card_as_cancelled() {
+    let s = secret_harness().await;
+    let thread = s.h.thread.thread_id.clone();
+    let mut frames = s.h.engine.hub().subscribe_thread(&thread);
+    let call = s.call(
+        "request_secret",
+        json!({ "label": "PIN", "reason": "Pair the phone." }),
+    );
+    let card = s.pending_card(&mut frames).await;
+    let active =
+        s.h.engine
+            .store()
+            .runs(&thread)
+            .unwrap()
+            .pop()
+            .unwrap()
+            .turn_id;
+    let s1_daemon::store::Enqueued::New(queued, _) =
+        s.h.engine
+            .store()
+            .enqueue_message(
+                &thread,
+                &s1_protocol::ids::ClientMsgId::from_raw("steer"),
+                "Use the other phone",
+                now_ms(),
+            )
+            .unwrap()
+    else {
+        unreachable!();
+    };
+    s.h.engine.steer_queued(&thread, &queued.turn_id, &active);
+    let cancelled = call.await.unwrap();
+    assert_eq!(cancelled["status"], "cancelled");
+    assert_eq!(
+        cancelled["note"],
+        "The card closed with the run. Ask again with a new clientRequestId only if the secret is still needed."
+    );
+    let closed = s.card(ItemStatus::Cancelled).unwrap();
+    assert_eq!(closed.item_id, card.item_id);
+    let late = s
+        .answer(&card, json!({ "type": "decline" }))
+        .await
+        .unwrap_err();
+    assert_eq!(late.code, s1_protocol::ErrorCode::AgentStopped);
+    until_run_ended(&s.h, &thread).await;
+
+    start_parent_turn_as(&s.h, "second").await;
+    let call = s.call(
+        "request_secret",
+        json!({ "label": "Sudo password", "reason": "Install the driver.", "delivery": "file" }),
+    );
+    until_published(&mut frames, || s.card(ItemStatus::Pending).is_some()).await;
+    s.h.engine.interrupt(&thread);
+    assert_eq!(call.await.unwrap()["status"], "cancelled");
+    assert!(s.card(ItemStatus::Pending).is_none());
+}
+
+#[tokio::test]
+async fn an_unanswered_secret_card_times_out_and_closes() {
+    let s = secret_harness().await;
+    let mut frames = s.h.engine.hub().subscribe_thread(&s.h.thread.thread_id);
+    let call = s.call(
+        "request_secret",
+        json!({ "label": "API key", "reason": "Call the API.", "timeoutMs": 1000 }),
+    );
+    let card = s.pending_card(&mut frames).await;
+    assert_eq!(
+        call.await.unwrap(),
+        json!({
+            "status": "timed_out",
+            "note": "No answer in time. Don't ask in chat; ask again with a new clientRequestId only if it is still needed."
+        })
+    );
+    let closed = s.card(ItemStatus::Cancelled).unwrap();
+    assert_eq!(closed.item_id, card.item_id);
+}
+
+#[tokio::test]
+async fn a_pasted_secret_goes_straight_to_a_file_and_bad_requests_are_refused() {
+    let s = secret_harness().await;
+    let pasted = s
+        .call(
+            "request_secret",
+            json!({ "label": "Token", "reason": "From chat.", "value": " spaced token ", "clientRequestId": "p" }),
+        )
+        .await
+        .unwrap();
+    let file = pasted["file"].as_str().unwrap();
+    assert_eq!(std::fs::read_to_string(file).unwrap(), " spaced token ");
+    let again = s
+        .call(
+            "request_secret",
+            json!({ "label": "Token", "reason": "From chat.", "value": "other", "clientRequestId": "p" }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(again["file"], file);
+    assert!(s.card(ItemStatus::Pending).is_none());
+
+    for (args, message) in [
+        (
+            json!({ "label": "T", "reason": "R", "value": "v", "delivery": "secretRef" }),
+            "A pasted `value` is saved as a file. Leave out `delivery: \"secretRef\"`.",
+        ),
+        (
+            json!({ "label": "T", "reason": "R", "delivery": "secretRef", "fields": [{ "name": "a", "label": "A" }] }),
+            "`fields` values are saved as files. Leave out `value` and `delivery: \"secretRef\"`.",
+        ),
+        (
+            json!({ "label": "T", "reason": "R", "fields": [{ "name": "a", "label": "A" }, { "name": "a", "label": "B" }] }),
+            "Field names must be unique.",
+        ),
+        (
+            json!({ "label": "T", "reason": "R", "url": "javascript:alert(1)" }),
+            "url must be an http(s) URL.",
+        ),
+    ] {
+        let refused = s.call("request_secret", args).await.unwrap();
+        assert_eq!(refused["code"], "invalid_request");
+        assert_eq!(refused["message"], message);
+    }
+}

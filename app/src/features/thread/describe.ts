@@ -3,7 +3,7 @@ import { formatDuration, joinParts, slot, splitAtSlot, tn } from "../../i18n/for
 import { currentThread } from "../../store/selection";
 import { rootOf, threadOf } from "../../store/session";
 import { plainContextText } from "../../store/threads";
-import type { ActionCode, ApprovalView, DelegationStatus, ItemView, SystemCode, ThreadView } from "../../store/types";
+import type { ActionCode, ApprovalView, DelegationStatus, ItemView, SecretStatus, SystemCode, ThreadView } from "../../store/types";
 import { agentName } from "../../shared/names";
 import { canKeepLive, failedItem, isLive } from "./rows";
 import { baseName, relativePath } from "./paths";
@@ -281,6 +281,17 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
         expandable: item.answers.length > 0,
       };
     }
+    case "secretRequest": {
+      const status = item.secret?.status ?? "pending";
+      return {
+        verb: live ? t("step.secretAsking") : t("step.secretAsked"),
+        object: item.secret?.label,
+        trailer: secretTrailers[status](),
+        trailerTone: "4",
+        live,
+        expandable: false,
+      };
+    }
     case "userMsg": {
       const text = plainContextText(item.text);
       return { verb: t("step.delegationResult"), object: expanded ? text : firstLine(text), live: false, expandable: text.length > 0 };
@@ -304,7 +315,14 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
   }
 }
 
-type Category = Exclude<ActionCode, "create" | "move" | "delete"> | "web" | "thought" | "plan" | "question" | "system" | "userMsg";
+const secretTrailers: Record<SecretStatus, () => string | undefined> = {
+  pending: () => undefined,
+  saved: () => t("secret.saved"),
+  declined: () => t("secret.declined"),
+  cancelled: () => t("secret.ended"),
+};
+
+type Category = Exclude<ActionCode, "create" | "move" | "delete"> | "web" | "thought" | "plan" | "question" | "secret" | "system" | "userMsg";
 
 const categories: Record<Category, { priority: number; label: (count: number) => string }> = {
   edit: { priority: 0, label: count => tn("explore.edits", count) },
@@ -319,6 +337,7 @@ const categories: Record<Category, { priority: number; label: (count: number) =>
   thought: { priority: 2, label: count => tn("explore.thoughts", count) },
   plan: { priority: 2, label: count => tn("explore.plans", count) },
   question: { priority: 2, label: count => tn("explore.questions", count) },
+  secret: { priority: 2, label: count => tn("explore.secrets", count) },
   system: { priority: 2, label: count => tn("explore.events", count) },
   userMsg: { priority: 2, label: count => tn("explore.messages", count) },
 };
@@ -326,6 +345,7 @@ const categories: Record<Category, { priority: number; label: (count: number) =>
 function category(item: ItemView): Category {
   switch (item.kind) {
     case "thought": case "plan": case "question": case "system": case "userMsg": return item.kind;
+    case "secretRequest": return "secret";
     case "delegation": return "delegate";
     case "execCommand": return "execute";
     case "editDiff": return "edit";

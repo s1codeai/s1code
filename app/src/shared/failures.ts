@@ -42,6 +42,7 @@ const texts: Record<FailureCode, (detail?: string | null) => string> = {
   },
   hasRunningChildren: () => t("failure.hasRunningChildren"),
   childStopFailed: () => t("failure.childStopFailed"),
+  agentStopped: () => t("failure.agentStopped"),
   invalidParams: generic,
   handshakeRequired: generic,
   unknownOp: generic,
