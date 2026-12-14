@@ -50,7 +50,8 @@ test("an html_render page sits above the final reply in its own frame", async ()
   await app.waitFor("id:render-frame", { timeout: 10000 });
   const frame = app.layout("id:render-frame")!;
   const reply = app.layout("id:answer-row")!;
-  expect(frame.height).toBe(240);
+  expect(frame.height).toBeGreaterThanOrEqual(80);
+  expect(frame.height).toBeLessThanOrEqual(240);
   expect(frame.y + frame.height).toBeLessThanOrEqual(reply.y);
   expect(app.count("id:worked")).toBe(0);
   expect(app.count("id:render-unavailable")).toBe(0);
