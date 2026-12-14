@@ -4,27 +4,35 @@ use std::path::PathBuf;
 use s1_daemon::mcp::catalog;
 use serde_json::Value;
 
-const NOT_MOUNTED: &[&str] = &[
-    "s1_environment_link",
-    "s1_environment_links",
-    "s1_environment_unlink",
-    "s1_thread_handoff",
-    "link_pull_request",
-    "watch_pull_request",
-];
-
 const NATIVE: &[&str] = &[
     "Agent",
-    "Task",
+    "AskUserQuestion",
     "Bash",
-    "Read",
-    "Write",
     "Edit",
-    "Grep",
     "Glob",
-    "spawn_agent",
-    "shell",
+    "Grep",
+    "Read",
+    "Task",
     "ToolSearch",
+    "WebFetch",
+    "WebSearch",
+    "Write",
+    "shell",
+    "spawn_agent",
+];
+
+const UNSUPPORTED_WORLD: &[&str] = &[
+    "cwd",
+    "devices",
+    "deviceHosts",
+    "agentDeviceSessions",
+    "deviceDiscoveryFailures",
+    "deviceAgentAccess",
+    "deviceInvalidCapture",
+    "deviceOwners",
+    "browserAgentAccess",
+    "agentFeedback",
+    "linkedEnvironments",
 ];
 
 fn cases() -> Vec<(String, Value)> {
@@ -49,41 +57,99 @@ fn cases() -> Vec<(String, Value)> {
     out
 }
 
-fn tools(value: &Value, out: &mut BTreeSet<String>) {
-    match value {
-        Value::Object(map) => {
-            if let Some(Value::String(tool)) = map.get("tool") {
-                out.extend(tool.split('|').map(str::to_owned));
-            }
-            map.values().for_each(|child| tools(child, out));
-        }
-        Value::Array(items) => items.iter().for_each(|child| tools(child, out)),
-        _ => {}
+fn named(value: Option<&Value>, out: &mut BTreeSet<String>) {
+    if let Some(Value::String(tool)) = value {
+        out.extend(tool.split('|').map(str::to_owned));
     }
+}
+
+fn each<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
+    value
+        .get(key)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+}
+
+fn expected(expect: &Value, out: &mut BTreeSet<String>) {
+    for call in each(expect, "calls").chain(each(expect, "distinctCalls")) {
+        named(call.get("tool"), out);
+    }
+    for alternative in each(expect, "anyOf") {
+        expected(alternative, out);
+    }
+    for tool in each(expect, "order") {
+        named(Some(tool), out);
+    }
+    named(expect.get("endsTurnAfter"), out);
+    if let Some(Value::Object(min)) = expect.get("minCalls") {
+        out.extend(min.keys().cloned());
+    }
+}
+
+fn required(case: &Value) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for key in ["expect", "expectRaw"] {
+        if let Some(expect) = case.get(key) {
+            expected(expect, &mut out);
+        }
+    }
+    let setup = &case["setup"];
+    if let Some(Value::Object(mocks)) = setup.get("mocks") {
+        out.extend(mocks.keys().cloned());
+    }
+    for turn in each(setup, "priorTurns") {
+        for call in each(turn, "toolCalls") {
+            named(call.get("tool"), &mut out);
+        }
+    }
+    out
 }
 
 #[test]
 fn ported_cases_name_only_known_tools() {
     let cases = cases();
-    assert_eq!(cases.len(), 84);
+    let ids: BTreeSet<&str> = cases
+        .iter()
+        .map(|(_, case)| case["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids.len(), cases.len(), "case ids must be unique");
+    for id in [
+        "cli-ci-failure-why",
+        "secret-cli-deploy-token",
+        "file-links-package-relative",
+        "side-chat-reads-live-main-thread",
+        "clone-then-register-project",
+    ] {
+        assert!(ids.contains(id), "missing case {id}");
+    }
     let defined: BTreeSet<String> = catalog::definitions()
         .iter()
         .map(|tool| tool.name.to_string())
         .collect();
     for (file, case) in &cases {
         let id = case["id"].as_str().unwrap_or_default();
-        assert!(
-            !case.to_string().contains("\"t3_"),
-            "{file} {id} still names a t3_ tool"
-        );
-        let mut named = BTreeSet::new();
-        tools(case, &mut named);
-        for tool in named {
-            let known = defined.contains(&tool)
-                || NOT_MOUNTED.contains(&tool.as_str())
-                || NATIVE.contains(&tool.as_str())
-                || tool.starts_with("mcp__");
-            assert!(known, "{file} {id} names unknown tool {tool}");
+        let text = case.to_string();
+        for brand in [
+            "\"t3_",
+            "mcp__t3",
+            "t3-thread://",
+            "t3-context://",
+            "T3 Code",
+        ] {
+            assert!(!text.contains(brand), "{file} {id} still names {brand}");
+        }
+        for tool in required(case) {
+            let known = defined.contains(&tool) || NATIVE.contains(&tool.as_str());
+            assert!(known, "{file} {id} needs unknown tool {tool}");
+        }
+        if let Some(Value::Object(world)) = case["setup"].get("world") {
+            for key in UNSUPPORTED_WORLD {
+                assert!(
+                    !world.contains_key(*key),
+                    "{file} {id} sets unsupported world.{key}"
+                );
+            }
         }
     }
 }
