@@ -83,6 +83,13 @@ pub struct SecretRequestView {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct HtmlRenderView {
+    pub attachment_id: String,
+    pub title: String,
+    pub height: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct SecretValueView {
     pub key: String,
     pub value: String,
@@ -221,6 +228,7 @@ pub struct ItemView {
     pub system_detail: Option<String>,
     pub reset_reason: Option<ContextResetReason>,
     pub secret: Option<SecretRequestView>,
+    pub html_render: Option<HtmlRenderView>,
     pub created_at: f64,
     pub updated_at: f64,
 }
@@ -321,6 +329,17 @@ pub fn item(i: &Item) -> ItemView {
             view.system_detail = system_detail(params);
         }
         ItemBody::SecretRequest { .. } => view.secret = secret_request(&i.body),
+        ItemBody::HtmlRender {
+            attachment_id,
+            title,
+            height,
+        } => {
+            view.html_render = Some(HtmlRenderView {
+                attachment_id: attachment_id.clone(),
+                title: title.clone(),
+                height: *height,
+            });
+        }
     }
     view
 }

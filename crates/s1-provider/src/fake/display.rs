@@ -157,6 +157,13 @@ impl Turn<'_> {
             }),
         )
         .await?;
+        if self
+            .prompt
+            .split_whitespace()
+            .any(|word| word == "page-only")
+        {
+            return self.message("The parser report is above.").await;
+        }
         let image = self
             .sample_image()
             .map(|path| format!("![Parser flow](<{}>)\n\n", path.display()))

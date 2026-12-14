@@ -40,6 +40,15 @@ const PLATFORM_RUST: &[&str] = &["crates", "app/ext/s1-native/src"];
 
 const HOMES: &[Home] = &[
     Home {
+        name: "render-frame",
+        pattern: r"<WebView\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/RenderFrame.tsx"],
+        fix: "embed web content only through RenderFrame from app/src/ui/RenderFrame.tsx, which sandboxes it",
+    },
+    Home {
         name: "review-guide-writer",
         pattern: r"\bfunction (?:useGuideWriter|guideKey)\b",
         scan: APP,

@@ -2268,6 +2268,14 @@ impl Client {
         workspace::read_tool_image(&env_id, thread_id, item_id, index).await
     }
 
+    pub async fn html_render_read(
+        env_id: String,
+        thread_id: String,
+        attachment_id: String,
+    ) -> Option<String> {
+        workspace::read_html_render(&env_id, thread_id, attachment_id).await
+    }
+
     pub async fn terminal_open(
         env_id: String,
         thread_id: String,

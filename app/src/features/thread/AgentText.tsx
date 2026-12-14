@@ -56,6 +56,7 @@ export function AgentText(props: { itemId: string; footer?: TurnFooter }) {
           streaming={value()?.status === "running"}
           onLinkPress={openLink}
           tags={[LINK_TAG]}
+          diagrams
           resolveImage={threadImageResolver(scope.envId(), scope.threadId())}
           renderTag={(node) => <LinkReference node={node} root={root()} envId={scope.thread()?.envId ?? LOCAL} />}
         />

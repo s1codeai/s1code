@@ -291,3 +291,23 @@ test("an opened turn keeps the segments it showed while running, and a turn that
   expect(mixed(["turn:turn", "explore:3"])).toEqual(["worked", "explored", "text", "explored", "3", "4", "5", "text"]);
   expect(rowsOf(["thought", "readSearch", "execCommand", "agentMsg"])(["turn:turn"])).toEqual(["worked", "0", "1", "2", "text"]);
 });
+
+test("a rendered page stays out of the folded work and sits above the final reply", () => {
+  const items = [
+    { itemId: "read", turnId: "turn", kind: "readSearch", status: "completed" },
+    { itemId: "page", turnId: "turn", kind: "htmlRender", status: "completed" },
+    { itemId: "run", turnId: "turn", kind: "execCommand", status: "completed" },
+    { itemId: "answer", turnId: "turn", kind: "agentMsg", status: "completed" },
+  ] as ItemView[];
+  const input = (endedAt: number | null) => ({
+    ids: items.map((item) => item.itemId),
+    item: (id: string) => items.find((item) => item.itemId === id),
+    turns: [{ turnId: "turn", startedAt: 0, endedAt } as TurnView],
+    isToggled: () => false,
+  });
+  expect(buildRows(input(100)).map((row) => [row.kind, "itemId" in row ? row.itemId : null])).toEqual([
+    ["worked", null], ["render", "page"], ["text", "answer"],
+  ]);
+  const live = buildRows(input(null)).map((row) => row.kind);
+  expect(live.slice(0, 3)).toEqual(["working", "step", "render"]);
+});
