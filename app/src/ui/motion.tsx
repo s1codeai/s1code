@@ -124,9 +124,9 @@ function sequenced(open: () => boolean, animate: () => boolean): { open: () => b
 }
 
 export function Reveal(props: { open: boolean; animate?: boolean; content: JSX.Element; children?: JSX.Element; class?: string }) {
-  let opened = false;
-  const ever = computed(() => (opened = opened || props.open));
   const state = sequenced(() => props.open, () => props.animate === true && moving());
+  let opened = false;
+  const ever = computed(() => (opened = opened || state.open()));
   return (
     <Collapsible
       revealSpring={state.spring()}
