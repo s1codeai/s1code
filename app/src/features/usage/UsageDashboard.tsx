@@ -272,7 +272,7 @@ function AgentBreakdown(props: { row: UsageRow; metric: UsageMetric; detail: str
               <AgentLogo kind={props.row.info?.kind ?? usage().agentId} size={16} />
               <Txt shrink lines={1} weight="medium">{name()}</Txt>
               <If when={isWide()}><Txt size="small" tone="3">{count()}</Txt></If>
-              <Chevron open={state.open()} small />
+              <Chevron open={state.open()} size={12} />
             </View>
             <If when={isWide()}>
               <View class="pl-6"><Txt size="small" tone="3" tabular>{props.detail}</Txt></View>
