@@ -280,12 +280,12 @@ function EditResult(props: { value: ItemView }) {
   );
 }
 
-function CommandResult(props: { value: ItemView }) {
+function CommandResult(props: { value: ItemView; command: boolean }) {
   const hasOutput = () => !!(props.value.outputHead || props.value.outputTail || props.value.omittedBytes);
   const running = () => props.value.status === "pending" || props.value.status === "running";
   return (
     <>
-      <ShellCommand command={props.value.command} />
+      <If when={props.command}><ShellCommand command={props.value.command} /></If>
       <If when={hasOutput()} else={<If when={!running()}><Txt size="code" tone="4" italic>{t("detail.noOutput")}</Txt></If>}>
         <CommandOutput head={props.value.outputHead} tail={props.value.outputTail} omitted={props.value.omittedBytes} />
       </If>
@@ -293,7 +293,7 @@ function CommandResult(props: { value: ItemView }) {
   );
 }
 
-export function StepDetail(props: { value: ItemView }) {
+export function StepDetail(props: { value: ItemView; withCommand?: boolean }) {
   const scope = ThreadScopeContext();
   const kind = () => props.value.kind;
   return (
@@ -312,7 +312,7 @@ export function StepDetail(props: { value: ItemView }) {
         </If>
         <If when={kind() === "generic"}><GenericDetail value={props.value} /></If>
         <If when={kind() === "editDiff"}><EditResult value={props.value} /></If>
-        <If when={kind() === "execCommand"}><CommandResult value={props.value} /></If>
+        <If when={kind() === "execCommand"}><CommandResult value={props.value} command={props.withCommand !== false} /></If>
         <If when={kind() === "question"}><Txt size="small" tone="3">{answerSummary(props.value)}</Txt></If>
       </ToolDetail>
     </If>
