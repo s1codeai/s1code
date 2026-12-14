@@ -2553,6 +2553,7 @@ async fn fake_render_preserves_fences_including_large_and_untrusted_markdown() {
             _ => None,
         })
         .unwrap();
+    assert!(text.contains("parser-flow.svg>)\n\n![Missing preview](missing-preview.png)"));
     assert!(text.contains("```mermaid\nflowchart LR\n  Input --> Parser --> Output\n```"));
     assert!(text.contains("```html\n<article><h1>Parser report</h1></article>\n```"));
     assert!(

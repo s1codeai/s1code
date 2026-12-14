@@ -248,6 +248,10 @@ step.running:
   en: "Running"
   zh-CN: "正在运行"
 
+step.commandProgram:
+  en: "command"
+  zh-CN: "命令"
+
 step.stopped:
   en: "Stopped"
   zh-CN: "已停止"
@@ -268,17 +272,53 @@ question.asking:
   en: "%{agent} needs an answer"
   zh-CN: "%{agent} 需要你的回答"
 
+question.title:
+  en: "Question"
+  zh-CN: "提问"
+
+question.progress:
+  en: "%{current}/%{total}"
+  zh-CN: "%{current}/%{total}"
+
+question.collapse:
+  en: "Hide the question and its options"
+  zh-CN: "收起问题和选项"
+
+question.expand:
+  en: "Show the question and its options"
+  zh-CN: "展开问题和选项"
+
 question.other:
-  en: "Other answer"
-  zh-CN: "其他回答"
+  en: "Type your own answer, or leave this blank to use the selected option"
+  zh-CN: "输入你自己的回答，或留空以使用所选选项"
 
 question.answer:
-  en: "Your answer"
-  zh-CN: "你的回答"
+  en: "Type your answer"
+  zh-CN: "输入你的回答"
+
+question.previous:
+  en: "Previous"
+  zh-CN: "上一题"
+
+question.next:
+  en: "Next question"
+  zh-CN: "下一题"
 
 question.submit:
-  en: "Submit"
-  zh-CN: "提交"
+  en: "Submit answer"
+  zh-CN: "提交回答"
+
+question.submitAll:
+  en: "Submit answers"
+  zh-CN: "提交全部回答"
+
+question.submitting:
+  en: "Submitting…"
+  zh-CN: "正在提交…"
+
+question.noneSelected:
+  en: "None selected"
+  zh-CN: "未选择"
 
 question.dismissed:
   en: "Dismissed"
@@ -627,6 +667,10 @@ system.unknown:
 detail.noOutput:
   en: "No output"
   zh-CN: "无输出"
+
+detail.openFile:
+  en: "Open %{path}"
+  zh-CN: "打开 %{path}"
 
 detail.omitted:
   en: "%{bytes} bytes omitted"

@@ -171,6 +171,7 @@ pub struct ItemView {
     pub removed: u32,
     pub hunks: Vec<HunkView>,
     pub command: String,
+    pub program: Option<String>,
     pub cwd: Option<String>,
     pub exit_code: Option<i32>,
     pub duration_ms: Option<f64>,
@@ -393,6 +394,7 @@ fn edit_diff(
 
 fn command_output(view: &mut ItemView, command: &str, output: &CommandOutput) {
     view.command = command.to_owned();
+    view.program = s1_protocol::shell::command_program(command);
     view.target = command.to_owned();
     view.output_head = output.head.clone();
     view.output_tail = output.tail.clone();

@@ -12,10 +12,12 @@ import { projectFollowUp } from "../../store/settings";
 import { agentsIn, approvalsFor, isOnline, projectOf, threads, agentOf } from "../../store/session";
 import { EnvironmentNotice } from "../../shared/EnvironmentNotice";
 import { resolveApproval, setThreadPlan, switchAgent } from "../../store/threads";
-import { pendingQuestion } from "./questions";
+import { carryIntoDraft, dropFlow, flowKey, pendingQuestion } from "./questions";
+import { createQuestionFlow } from "./questionFlow";
 import { QueuedMessages } from "./QueuedMessages";
-import { QuestionDock } from "./QuestionDock";
+import { QuestionActions, QuestionDock } from "./QuestionDock";
 import { report, reportAsync } from "../../shared/feedback";
+import { agentName } from "../../shared/names";
 import { hideWorkbench } from "../../shared/panes";
 import { draftAttachments, draftOf, draftsChanged, setDraft, threadDraftKey } from "../../shared/drafts";
 import { mainScope, scopedTestId, ThreadScopeContext } from "../thread/scope";
@@ -43,16 +45,14 @@ function freshAvailable(scope: ReturnType<typeof ThreadScopeContext>): boolean {
   return scope.itemIds().length > 0 && approvalsFor(scope.threadId(), scope.envId()).length === 0 && pendingQuestionOf(scope) === undefined;
 }
 
-function Dock() {
-  const scope = ThreadScopeContext();
+type Scope = ReturnType<typeof ThreadScopeContext>;
+
+function createRequests(scope: Scope) {
   const approvals = computed(() => approvalsFor(scope.threadId(), scope.envId()).slice(0, 1));
   const mainApproval = () => scope.role === "main" ? approvals()[0] : undefined;
   const sideApproval = () => scope.role === "side" ? approvals()[0] : undefined;
-  const questions = computed(() => {
-    const question = approvals().length === 0 && pendingQuestionOf(scope);
-    return question ? [question] : [];
-  });
-  const currentId = computed(() => mainApproval()?.requestId ?? questions()[0]?.requestId);
+  const question = computed(() => (approvals().length === 0 ? pendingQuestionOf(scope) : undefined));
+  const currentId = computed(() => mainApproval()?.requestId ?? question()?.requestId);
   const readyId = signal<string>();
   const activation = pending();
   watch(currentId, (id) => {
@@ -67,40 +67,79 @@ function Dock() {
   const locked = (id: string) => {
     const current = scope.thread();
     if (!current || current.archived || !isOnline(current.envId)) return true;
-    if (questions()[0] && current.pendingRequestId !== id) return true;
+    if (question() && current.pendingRequestId !== id) return true;
     return currentId() !== id || readyId() !== id || decision.busy();
   };
   const submit = (id: string, run: () => Promise<ActionResult>) => {
     if (!locked(id)) void decision(run);
   };
+  const questionKey = computed(() => {
+    const entry = question();
+    const envId = scope.envId();
+    const threadId = scope.threadId();
+    return entry && envId && threadId ? flowKey(envId, threadId, entry.requestId) : undefined;
+  });
+  const questionLocked = () => {
+    const entry = question();
+    return !entry || locked(entry.requestId);
+  };
+  const flow = createQuestionFlow({
+    item: question,
+    key: questionKey,
+    locked: questionLocked,
+    busy: decision.busy,
+    onSubmit: (key, answers) => {
+      const entry = question();
+      if (!entry) return;
+      submit(entry.requestId, async () => {
+        const result = await scope.answerQuestion(entry.requestId, answers);
+        if (result.ok) dropFlow(key);
+        return result;
+      });
+    },
+    onDisplace: (text) => {
+      const envId = scope.envId();
+      const threadId = scope.threadId();
+      const target = envId && threadId ? { envId, threadId } : null;
+      if (target) setDraft(target, carryIntoDraft(draftOf(target), text));
+    },
+  });
+  return { mainApproval, sideApproval, question, currentId, locked, submit, flow, questionLocked };
+}
+
+type Requests = ReturnType<typeof createRequests>;
+
+function Dock(props: { requests: Requests }) {
+  const scope = ThreadScopeContext();
+  const requests = props.requests;
+  const agent = () => {
+    const thread = scope.thread();
+    return thread ? agentName(thread.agentId, thread.envId) : "";
+  };
   return (
     <>
-      <NoticeSlot when={sideApproval()} identity={scope.threadId()}>
+      <NoticeSlot when={requests.sideApproval()} identity={scope.threadId()}>
         {() => <Notice glyph="warning" title={t("crew.showApprovals")} onPress={hideWorkbench} testID="side-review-in-main" />}
       </NoticeSlot>
-      <NoticeSlot when={mainApproval()} identity={scope.threadId()} swap={mainApproval()?.requestId}>
+      <NoticeSlot when={requests.mainApproval()} identity={scope.threadId()} swap={requests.mainApproval()?.requestId}>
         {(approval) => (
           <Each of={[approval()]} key={(entry) => entry.requestId}>
             {(entry) => <ApprovalDock
               approval={entry()}
-              disabled={locked(entry().requestId)}
-              onDecide={(choice) => submit(entry().requestId, () => resolveApproval(entry(), choice))}
+              disabled={requests.locked(entry().requestId)}
+              onDecide={(choice) => requests.submit(entry().requestId, () => resolveApproval(entry(), choice))}
             />}
           </Each>
         )}
       </NoticeSlot>
-      <NoticeSlot when={questions()[0]} identity={scope.threadId()} swap={questions()[0]?.requestId}>
+      <NoticeSlot when={requests.question()} identity={scope.threadId()} swap={requests.question()?.requestId}>
         {(question) => (
           <Each of={[question()]} key={(entry) => entry.requestId}>
-            {(entry) => <QuestionDock
-              question={entry()}
-              disabled={locked(entry().requestId)}
-              onSubmit={(answers) => submit(entry().requestId, () => scope.answerQuestion(entry().requestId, answers))}
-            />}
+            {() => <QuestionDock flow={requests.flow} agent={agent()} disabled={requests.questionLocked()} />}
           </Each>
         )}
       </NoticeSlot>
-      <NoticeSlot when={!currentId() && freshArm(scope.threadId()) !== undefined} identity={scope.threadId()}>
+      <NoticeSlot when={!requests.currentId() && freshArm(scope.threadId()) !== undefined} identity={scope.threadId()}>
         {() => <FreshSessionBanner />}
       </NoticeSlot>
     </>
@@ -152,6 +191,8 @@ function ThreadPicker(props: { panel: PickerPanel; anchor: () => PopoverAnchor }
 
 export function Composer() {
   const scope = ThreadScopeContext();
+  const requests = createRequests(scope);
+  const answering = () => requests.flow.active() !== undefined;
   const agent = () => {
     const thread = scope.thread();
     return thread && agentOf(thread.agentId, thread.envId);
@@ -225,7 +266,7 @@ export function Composer() {
   return (
     <View testID={id("composer")} class="w-full self-center">
       <QueuedMessages />
-      <Dock />
+      <Dock requests={requests} />
       <ComposerUpdateStatus envId={scope.thread()?.envId} identity={scope.threadId()} testID={id("composer-update-status")} />
       <EnvironmentNotice envId={scope.thread()?.envId} identity={scope.threadId()} testID={id("env-notice")} />
       <NoticeSlot when={setup() ? undefined : recovery()} identity={scope.threadId()}>
@@ -274,15 +315,22 @@ export function Composer() {
           plusID={id("plus-menu")}
           sendID={id("send")}
           stopID={id("stop")}
-          attachments={attachments()}
-          attachKey={threadDraftKey(draftTarget())}
-          draft={draft()}
-          onChange={(value) => setDraft(draftTarget(), value)}
-          placeholder={placeholder()}
-          followUp={followUp()}
+          attachments={attachments() && !answering()}
+          attachKey={answering() ? null : threadDraftKey(draftTarget())}
+          draft={answering() ? requests.flow.draft().custom : draft()}
+          onChange={(value) => (answering() ? requests.flow.type(value) : setDraft(draftTarget(), value))}
+          placeholder={answering() ? requests.flow.placeholder() : placeholder()}
+          followUp={answering() ? undefined : followUp()}
           showStop={busy() && !sendable(draft())}
-          disabled={!sendable(draft()) || deliver.busy() || !!setup() || blocked() || !reachable()}
-          onSend={send}
+          disabled={answering() ? requests.questionLocked() : !sendable(draft()) || deliver.busy() || !!setup() || blocked() || !reachable()}
+          onSend={(text, mode) => (answering() ? requests.flow.advance() : send(text, mode))}
+          actions={answering() ? () => (
+            <QuestionActions
+              flow={requests.flow}
+              disabled={requests.questionLocked()}
+              stop={busy() ? { testID: id("stop"), onPress: () => reportAsync(scope.cancelRun()) } : undefined}
+            />
+          ) : undefined}
           onStop={() => reportAsync(scope.cancelRun())}
           picker={(panel, anchor) => <ThreadPicker panel={panel} anchor={anchor} />}
           accessory={(lift) => <ContextRing lift={lift} />}

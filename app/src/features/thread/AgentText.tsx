@@ -4,6 +4,7 @@ import { Markdown, type MarkdownTag } from "../../ui/Markdown";
 import { Mention } from "../../ui/Mention";
 import { fileTarget, LINK_TAG, tagInternalLinks, threadTarget } from "./links";
 import { Footer, turnHover } from "./Footer";
+import { threadImageResolver } from "./images";
 import { openLink } from "./open";
 import { safeDecode } from "./paths";
 import { fileHint, threadHint } from "./references";
@@ -46,6 +47,7 @@ export function AgentText(props: { itemId: string; footer?: TurnFooter }) {
           streaming={value()?.status === "running"}
           onLinkPress={openLink}
           tags={[LINK_TAG]}
+          resolveImage={threadImageResolver(scope.envId(), scope.threadId())}
           renderTag={(node) => <LinkReference node={node} root={root()} envId={scope.thread()?.envId ?? LOCAL} />}
         />
       </View>

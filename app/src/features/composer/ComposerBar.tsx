@@ -144,6 +144,7 @@ export function ComposerBar(props: {
   controlsBelow?: boolean;
   controlsID?: string;
   roomy?: boolean;
+  actions?: () => JSX.Element;
   insertion?: { id: number; text: string };
   onChange: (text: string) => void;
   onSend: (text: string, followUp?: FollowUp) => void;
@@ -178,7 +179,7 @@ export function ComposerBar(props: {
     return action && swap && action.canSteer ? alternateMode[action.mode] : action?.mode;
   };
   const dragging = signal(false);
-  const tall = () => props.roomy === true || stacked() || hasAttachments();
+  const tall = () => props.roomy === true || props.actions !== undefined || stacked() || hasAttachments();
   const intake = (attach: (envId: string, key: string) => Promise<AttachOutcome>) => {
     const key = attachKey();
     if (key) void attachToDraft(() => attach(props.envId, key));
@@ -432,18 +433,22 @@ export function ComposerBar(props: {
               {props.picker(picker, popupAnchor)}
             </View>
           </If>
-          <SendButton
-            identity={props.threadId}
-            stop={props.showStop === true}
-            mode={mode(alternate())}
-            canSteer={canSteer()}
-            alternate={alternate()}
-            disabled={props.disabled}
-            testID={props.sendID}
-            stopTestID={props.stopID}
-            onSend={() => submit(alternate())}
-            onStop={props.onStop}
-          />
+          <If when={props.actions} else={
+            <SendButton
+              identity={props.threadId}
+              stop={props.showStop === true}
+              mode={mode(alternate())}
+              canSteer={canSteer()}
+              alternate={alternate()}
+              disabled={props.disabled}
+              testID={props.sendID}
+              stopTestID={props.stopID}
+              onSend={() => submit(alternate())}
+              onStop={props.onStop}
+            />
+          }>
+            {(actions) => actions()()}
+          </If>
         </View>
       </Frame>
       <If when={props.controlsBelow}>

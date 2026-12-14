@@ -1,21 +1,87 @@
-import type { ItemView } from "../../store/types";
+import { signal } from "nsh";
+import { t } from "nsh/i18n";
+import type { AnswerView, ItemView, QuestionView } from "../../store/types";
 
 export type Draft = { selected: string[]; custom: string };
+export type Flow = { index: number; drafts: Record<string, Draft> };
+
+const emptyDraft: Draft = { selected: [], custom: "" };
+const emptyFlow: Flow = { index: 0, drafts: {} };
+const flows = signal<Record<string, Flow>>({});
+
+export const flowKey = (envId: string, threadId: string, requestId: string) => [envId, threadId, requestId].join("\n");
+
+export function flowOf(key: string): Flow {
+  return flows()[key] ?? emptyFlow;
+}
+
+export function setFlow(key: string, flow: Flow) {
+  flows.set({ ...flows(), [key]: flow });
+}
+
+export function dropFlow(key: string) {
+  const next = { ...flows() };
+  delete next[key];
+  flows.set(next);
+}
+
+export function draftFor(flow: Flow, question: QuestionView | undefined): Draft {
+  return (question && flow.drafts[question.id]) || emptyDraft;
+}
 
 export function answerValues(draft: Draft): string[] {
   const custom = draft.custom.trim();
-  return custom.length > 0 ? [...draft.selected, custom] : draft.selected;
+  return custom.length > 0 ? [custom] : draft.selected;
+}
+
+export function isSelected(draft: Draft, label: string): boolean {
+  return draft.custom.trim().length === 0 && draft.selected.includes(label);
+}
+
+export function toggleOption(question: QuestionView, draft: Draft, label: string): Draft {
+  if (!question.options.some((option) => option.label === label)) return draft;
+  if (!question.multiSelect) return { selected: [label], custom: "" };
+  const selected = draft.selected.includes(label) ? draft.selected.filter((value) => value !== label) : [...draft.selected, label];
+  return { selected, custom: "" };
+}
+
+export function typeAnswer(draft: Draft, custom: string): Draft {
+  return { selected: custom.trim().length > 0 ? [] : draft.selected, custom };
+}
+
+export function answered(questions: QuestionView[], flow: Flow): boolean {
+  return questions.every((question) => answerValues(draftFor(flow, question)).length > 0);
+}
+
+export function collectAnswers(questions: QuestionView[], flow: Flow): AnswerView[] {
+  return questions.map((question) => ({ questionId: question.id, values: answerValues(draftFor(flow, question)) }));
+}
+
+export function carryIntoDraft(prompt: string, displaced: string): string {
+  const text = displaced.trim();
+  if (text.length === 0) return prompt;
+  return prompt.trim().length === 0 ? text : `${prompt.trimEnd()}\n\n${text}`;
+}
+
+export function questionTopic(header: string): string {
+  const topic = header.trim();
+  return /^question(\s+\d+)?$/i.test(topic) ? "" : topic;
 }
 
 export function pendingQuestion(items: (ItemView | undefined)[]): ItemView | undefined {
   return items.find((value) => value?.kind === "question" && (value.status === "pending" || value.status === "running"));
 }
 
+function answerText(question: QuestionView, values: string[]): string {
+  return question.multiSelect && values.length === 0 ? t("question.noneSelected") : values.join(", ");
+}
+
 export function answerSummary(item: ItemView): string {
-  return item.questions
-    .map((question) => {
-      const values = item.answers.find((answer) => answer.questionId === question.id)?.values ?? [];
-      return values.length > 0 ? `${question.question}\n→ ${values.join(", ")}` : question.question;
+  return item.answers
+    .map((answer) => {
+      const question = item.questions.find((candidate) => candidate.id === answer.questionId);
+      const text = question ? answerText(question, answer.values) : answer.values.join(", ");
+      return `${question?.question ?? answer.questionId}\n→ ${text}`;
     })
     .join("\n\n");
 }

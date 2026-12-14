@@ -48,16 +48,20 @@ impl Turn<'_> {
             .await
     }
 
-    fn show_sample_image(&mut self) {
-        let image = "parser-flow.svg";
+    fn sample_image(&self) -> Option<std::path::PathBuf> {
         let image_bytes = r##"<svg xmlns="http://www.w3.org/2000/svg" width="360" height="160" viewBox="0 0 360 160"><rect width="360" height="160" rx="16" fill="#e8eefb"/><rect x="22" y="57" width="130" height="46" rx="8" fill="#365cb2"/><rect x="208" y="57" width="130" height="46" rx="8" fill="#365cb2"/><path d="M161 80h37m-7-7 7 7-7 7" fill="none" stroke="#365cb2" stroke-width="3"/><text x="87" y="86" fill="white" text-anchor="middle" font-family="sans-serif" font-size="17">Input</text><text x="273" y="86" fill="white" text-anchor="middle" font-family="sans-serif" font-size="17">Parsed pair</text></svg>"##;
-        let path = self.cwd.join(image);
+        let path = self.cwd.join("parser-flow.svg");
         let written = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&path)
             .and_then(|mut file| file.write_all(image_bytes.as_bytes()));
-        if written.is_ok() || path.is_file() {
+        (written.is_ok() || path.is_file()).then_some(path)
+    }
+
+    fn show_sample_image(&mut self) {
+        let image = "parser-flow.svg";
+        if self.sample_image().is_some() {
             let key = self.key("image");
             self.tool(
                 &key,
@@ -121,8 +125,12 @@ impl Turn<'_> {
     }
 
     async fn render_sample(&mut self) -> Result<(), Stop> {
+        let image = self
+            .sample_image()
+            .map(|path| format!("![Parser flow](<{}>)\n\n", path.display()))
+            .unwrap_or_default();
         let example = format!(
-            "## Render samples\n\n```mermaid\nflowchart LR\n  Input --> Parser --> Output\n```\n\n```html\n<article><h1>Parser report</h1></article>\n```\n\n```html\n<script>void 0</script><img src=\"https://example.invalid/preview.png\">\n```\n\n```text\n{}\n```",
+            "## Render samples\n\n{image}![Missing preview](missing-preview.png)\n\n```mermaid\nflowchart LR\n  Input --> Parser --> Output\n```\n\n```html\n<article><h1>Parser report</h1></article>\n```\n\n```html\n<script>void 0</script><img src=\"https://example.invalid/preview.png\">\n```\n\n```text\n{}\n```",
             "large block\n".repeat(768)
         );
         self.message(&example).await

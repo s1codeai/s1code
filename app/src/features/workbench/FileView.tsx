@@ -1,7 +1,7 @@
 import { Scroll, View } from "nsh";
 import { t } from "nsh/i18n";
 import { desktopText } from "../../i18n/locale";
-import { currentThread } from "../../store/selection";
+import { currentEnvId, currentThread, currentThreadId } from "../../store/selection";
 import { absolutePath } from "../../store/session";
 import { Button } from "../../ui/Button";
 import { CodeView } from "../../ui/CodeView";
@@ -11,6 +11,7 @@ import { Markdown } from "../../ui/Markdown";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
 import { PanelNote } from "../../ui/PanelBar";
 import { Txt } from "../../ui/Txt";
+import { threadImageResolver } from "../thread/images";
 import { copyText } from "../../shared/feedback";
 import { fileLineTarget } from "../../shared/panes";
 import { canOpenEditor, openInEditor, hasFileManager } from "./editors";
@@ -180,7 +181,7 @@ export function FileBody(props: { path: string; doc: FileDoc }) {
               }
             >
               <Scroll class="min-h-0 flex-1" contentClass="px-5 py-4" testID="file-markdown">
-                <Markdown text={value().text} />
+                <Markdown text={value().text} resolveImage={threadImageResolver(currentEnvId(), currentThreadId(), props.path.split("/").slice(0, -1).join("/"))} />
               </Scroll>
             </If>
             <If when={value().truncated}>

@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import { fileTarget, tagInternalLinks, threadTarget } from "./links";
-import { prettyStructured, stripAnsi } from "./ToolDetail";
+import { splitStructured, stripAnsi } from "./ToolDetail";
 
 test("thread links open their thread", () => {
   expect(threadTarget("s1-thread://v2/local/thr_A", "env_B")).toEqual({ envId: "local", threadId: "thr_A" });
@@ -20,10 +20,12 @@ test("fileTarget resolves workspace paths and line numbers safely", () => {
   expect(fileTarget("https://example.com/a.rs", "/repo")).toBeNull();
 });
 
-test("stripAnsi removes terminal escape codes and prettyStructured formats JSON", () => {
+test("stripAnsi removes terminal escape codes and splitStructured separates and formats JSON", () => {
   expect(stripAnsi("\u001b[32mok\u001b[0m line")).toBe("ok line");
-  expect(prettyStructured('{"ok":true}')).toBe('{\n  "ok": true\n}');
-  expect(prettyStructured("plain text")).toBe("plain text");
+  expect(splitStructured('{"ok":true}')).toEqual({ prose: "", json: '{\n  "ok": true\n}' });
+  expect(splitStructured("plain text\n")).toEqual({ prose: "plain text" });
+  expect(splitStructured('Two matches\n\n{"results":[1]}')).toEqual({ prose: "Two matches", json: '{\n  "results": [\n    1\n  ]\n}' });
+  expect(splitStructured("see [docs]\n[not json")).toEqual({ prose: "see [docs]\n[not json" });
 });
 
 test("internal links become tagged nodes outside code while external links stay markdown", () => {

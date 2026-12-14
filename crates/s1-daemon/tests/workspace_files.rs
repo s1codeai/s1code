@@ -164,7 +164,7 @@ async fn thread_worktree_path_takes_precedence_over_project_workspace_root() {
 }
 
 #[tokio::test]
-async fn workspace_image_read_checks_the_worktree_boundary_type_and_size() {
+async fn workspace_image_read_serves_host_images_by_type_and_size() {
     use base64::{Engine as _, engine::general_purpose::STANDARD};
     use s1_protocol::attachment::MAX_IMAGE_BYTES;
 
@@ -177,8 +177,13 @@ async fn workspace_image_read_checks_the_worktree_boundary_type_and_size() {
         .unwrap();
     let outside = h.project_dir.path().join("outside.png");
     std::fs::write(&outside, b"outside").unwrap();
+    let secret = root.join("secret.txt");
+    std::fs::write(&secret, b"secret").unwrap();
     #[cfg(unix)]
-    std::os::unix::fs::symlink(&outside, root.join("link.png")).unwrap();
+    {
+        std::os::unix::fs::symlink(&outside, root.join("link.png")).unwrap();
+        std::os::unix::fs::symlink(&secret, root.join("disguised.png")).unwrap();
+    }
 
     let read = |path: &str| {
         let client = &h.client;
@@ -206,13 +211,28 @@ async fn workspace_image_read_checks_the_worktree_boundary_type_and_size() {
     );
     file.set_len(MAX_IMAGE_BYTES + 1).unwrap();
 
+    let readable: &[&str] = &[
+        outside.to_str().unwrap(),
+        #[cfg(unix)]
+        "link.png",
+    ];
+    for &path in readable {
+        let found = read(path).await.unwrap();
+        assert_eq!(
+            STANDARD.decode(found.data_base64).unwrap(),
+            b"outside",
+            "{path}"
+        );
+    }
+
     let invalid: &[&str] = &[
         "mockup.PNG",
         #[cfg(unix)]
-        "link.png",
-        "../outside.png",
+        "disguised.png",
         "notes.txt",
-        outside.to_str().unwrap(),
+        secret.to_str().unwrap(),
+        "//server/share/shot.png",
+        "\\\\server\\share\\shot.png",
     ];
     for &path in invalid {
         assert_eq!(

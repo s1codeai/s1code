@@ -7,6 +7,7 @@ import { reportAsync } from "../../shared/feedback";
 import { Markdown } from "../../ui/Markdown";
 import { panel } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
+import { threadImageResolver } from "./images";
 import { openLink } from "./open";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 
@@ -23,7 +24,7 @@ export function PlanCard(props: { itemId: string }) {
       <Txt size="small" tone="3" weight="medium">
         {t("plan.proposed")}
       </Txt>
-      <Markdown text={value()?.text ?? ""} streaming={value()?.status === "running"} onLinkPress={openLink} />
+      <Markdown text={value()?.text ?? ""} streaming={value()?.status === "running"} onLinkPress={openLink} resolveImage={threadImageResolver(scope.envId(), scope.threadId())} />
       <If when={canImplement()}>
         <View class="self-start"><Button testID={scopedTestId(scope, "implement-plan")} label={t("plan.implement")} disabled={implement.busy()} onPress={() => void implement()} /></View>
       </If>
