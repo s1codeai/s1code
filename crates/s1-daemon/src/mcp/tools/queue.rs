@@ -7,7 +7,7 @@ use s1_protocol::task::CompletionDelivery;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::text::output_request_problem;
+use super::text::{cut_graphemes, output_request_problem};
 use super::{Context, active_run, is_open_question};
 use crate::mcp::args::{Limit, nullable, page};
 use crate::mcp::error::{ToolError, ToolResult, ensure_local};
@@ -73,11 +73,11 @@ fn required<T>(value: Option<T>, name: &str) -> ToolResult<T> {
 }
 
 fn entry_view(entry: &QueuedMessage, max_chars: usize) -> QueueEntry {
-    let total = entry.text.chars().count();
+    let (text, truncated) = cut_graphemes(&entry.text, max_chars);
     QueueEntry {
         queued_run_id: entry.turn_id.clone(),
-        text: entry.text.chars().take(max_chars).collect(),
-        truncated: total > max_chars,
+        text: text.to_owned(),
+        truncated,
     }
 }
 
@@ -582,6 +582,29 @@ mod tests {
         assert_eq!(explicit.before_run_id, Some(None));
         let absent: QueueArgs = serde_json::from_value(json!({ "action": "reorder" })).unwrap();
         assert_eq!(absent.before_run_id, None);
+    }
+
+    #[test]
+    fn queued_text_is_cut_at_whole_graphemes_like_t3() {
+        let entry = QueuedMessage {
+            queue_id: "q".into(),
+            thread_id: ThreadId::new(),
+            client_msg_id: None,
+            item_id: s1_protocol::ids::ItemId::new(),
+            turn_id: s1_protocol::ids::TurnId::new(),
+            text: "ab🇯🇵".into(),
+            delegated_from: None,
+            fresh_context: false,
+            output_schema: None,
+            own_turn: false,
+            attachments: Vec::new(),
+            context: None,
+            created_at: 0,
+        };
+        let cut = entry_view(&entry, 3);
+        assert_eq!((cut.text.as_str(), cut.truncated), ("ab", true));
+        let whole = entry_view(&entry, 4);
+        assert_eq!((whole.text.as_str(), whole.truncated), ("ab🇯🇵", false));
     }
 
     #[test]

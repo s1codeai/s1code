@@ -418,6 +418,5 @@ T3 是 TypeScript + Effect，s1code 是 Rust。照搬的是 T3 的契约与行�
 - **标题生成设置**：`s1code` 和 `T3 Code` 都使用通用文本生成模型命名对话。`s1code` 尚不支持自定义标题说明。
 - **M3**：关联环境与移交未实现，相关用例待功能上线后才能跑通。
 - **等待用户的后台任务**：`s1_background_wait` 接受 `needsUserAction`，标记写进线程的后台任务（`needs_user_action`），但界面还没有像 T3 那样把线程显示为等待输入。
-- **队列文本截断**：`s1_queue` 按 Unicode 码点截断，T3 按字素截断（#52782），国旗等组合字符可能被截开。
 - **`workspaceStrategy.repositories`**：照 T3 公布，但 s1code 项目只有一个仓库，没有被跟踪的子仓库，参数被忽略。
 - **未读引导的重投**：Claude 进程退出时，已写入但未被读取的引导（包括子任务完成唤醒）交回运行时，在下一轮作为新消息发送；这份暂存只在内存里，Daemon 重启会丢失。

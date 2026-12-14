@@ -3,10 +3,9 @@ use s1_protocol::settings::{
     SourceControlWritingStylePatch, ThreadEnvMode,
 };
 use serde::{Deserialize, Serialize};
-use unicode_normalization::char::is_combining_mark;
-use unicode_segmentation::UnicodeSegmentation;
 
 use super::Context;
+use super::text::cut_graphemes;
 use crate::mcp::LOCAL_ENVIRONMENT;
 use crate::mcp::error::{ToolResult, ensure_local};
 
@@ -75,7 +74,7 @@ impl Preferences {
     fn of(settings: &Settings) -> Self {
         let style = &settings.source_control_writing_style;
         let (custom_instructions, truncated) =
-            cut_instructions(&style.custom_instructions, INSTRUCTIONS_LIMIT);
+            cut_graphemes(&style.custom_instructions, INSTRUCTIONS_LIMIT);
         Self {
             default_thread_env_mode: settings.worktree_launch.mode,
             new_worktrees_start_from_origin: settings
@@ -161,35 +160,9 @@ fn platform_arch(arch: &str) -> &'static str {
     }
 }
 
-fn cut_instructions(text: &str, limit: usize) -> (&str, bool) {
-    let mut starts = Vec::new();
-    let mut count = 0;
-    for (index, grapheme) in text.grapheme_indices(true) {
-        count += grapheme.chars().count();
-        if count > limit {
-            let mut end = index;
-            while end > 0 && text[end..].chars().next().is_some_and(is_combining_mark) {
-                end = starts.pop().unwrap_or(0);
-            }
-            return (&text[..end], true);
-        }
-        starts.push(index);
-    }
-    (text, false)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn instructions_are_cut_at_whole_graphemes_like_t3() {
-        assert_eq!(cut_instructions("abc", 3), ("abc", false));
-        assert_eq!(cut_instructions("abcd", 3), ("abc", true));
-        assert_eq!(cut_instructions("ab🇯🇵", 3), ("ab", true));
-        assert_eq!(cut_instructions("aé", 2), ("aé", false));
-        assert_eq!(cut_instructions("ae\u{301}", 2), ("a", true));
-    }
 
     #[test]
     fn platforms_use_t3_names() {

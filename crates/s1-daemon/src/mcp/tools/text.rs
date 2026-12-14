@@ -1,4 +1,6 @@
 use serde_json::Value;
+use unicode_normalization::char::is_combining_mark;
+use unicode_segmentation::UnicodeSegmentation;
 
 const SUBAGENT_TITLE_MAX: usize = 72;
 const SUBAGENT_TITLE_KEEP: usize = 69;
@@ -58,11 +60,37 @@ pub fn output_request_problem(schema: &Value, text: &str) -> Option<&'static str
     None
 }
 
+pub fn cut_graphemes(text: &str, limit: usize) -> (&str, bool) {
+    let mut starts = Vec::new();
+    let mut count = 0;
+    for (index, grapheme) in text.grapheme_indices(true) {
+        count += grapheme.chars().count();
+        if count > limit {
+            let mut end = index;
+            while end > 0 && text[end..].chars().next().is_some_and(is_combining_mark) {
+                end = starts.pop().unwrap_or(0);
+            }
+            return (&text[..end], true);
+        }
+        starts.push(index);
+    }
+    (text, false)
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn text_is_cut_at_whole_graphemes_like_t3() {
+        assert_eq!(cut_graphemes("abc", 3), ("abc", false));
+        assert_eq!(cut_graphemes("abcd", 3), ("abc", true));
+        assert_eq!(cut_graphemes("ab🇯🇵", 3), ("ab", true));
+        assert_eq!(cut_graphemes("aé", 2), ("aé", false));
+        assert_eq!(cut_graphemes("ae\u{301}", 2), ("a", true));
+    }
 
     #[test]
     fn output_requests_are_checked_like_t3() {
