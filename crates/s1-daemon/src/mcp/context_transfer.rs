@@ -46,7 +46,8 @@ fn summarize(item: &Item) -> Option<String> {
         | ItemBody::Delegation { .. }
         | ItemBody::Generic { .. }
         | ItemBody::ContextReset { .. }
-        | ItemBody::System { .. } => None,
+        | ItemBody::System { .. }
+        | ItemBody::SecretRequest { .. } => None,
     }
 }
 
@@ -88,7 +89,8 @@ fn side_chat_digest(items: &[Item], budget: usize) -> String {
             | ItemBody::Delegation { .. }
             | ItemBody::Generic { .. }
             | ItemBody::ContextReset { .. }
-            | ItemBody::System { .. } => continue,
+            | ItemBody::System { .. }
+            | ItemBody::SecretRequest { .. } => continue,
         };
         if text.is_empty() {
             continue;

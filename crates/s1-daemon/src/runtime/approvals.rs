@@ -80,7 +80,8 @@ impl Runtime {
         if self.turn.is_none() {
             return;
         }
-        if self.questions.is_empty() && self.permissions.is_empty() {
+        if self.questions.is_empty() && self.permissions.is_empty() && self.secret_cards.is_empty()
+        {
             self.set_status(ThreadStatus::Running);
         } else {
             self.set_status(ThreadStatus::WaitingApproval);

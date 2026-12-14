@@ -451,6 +451,8 @@ impl Runtime {
         let wake = crate::mcp::wake::is_wake(&entry);
         if wake {
             self.steered_wakes.push(text.clone());
+        } else if entry.delegated_from.is_none() {
+            self.cancel_secrets();
         }
         self.driver(DriverCommand::Prompt {
             text,
@@ -487,6 +489,7 @@ impl Runtime {
         };
         self.cancel_permissions(PermissionOutcome::Cancelled);
         self.cancel_questions();
+        self.cancel_secrets();
         if let Some((code, text)) = failure {
             self.system_item(&turn, code, detail(&text));
         }

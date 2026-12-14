@@ -230,7 +230,8 @@ pub fn messages(items: &[Item]) -> Vec<Message> {
             | ItemBody::Delegation { .. }
             | ItemBody::Generic { .. }
             | ItemBody::ContextReset { .. }
-            | ItemBody::System { .. } => None,
+            | ItemBody::System { .. }
+            | ItemBody::SecretRequest { .. } => None,
         })
         .collect()
 }

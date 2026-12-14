@@ -15,6 +15,7 @@ pub mod tasks;
 pub mod text;
 pub mod threads;
 pub mod transfer;
+pub mod user;
 pub mod worktrees;
 
 use std::sync::Arc;
@@ -87,6 +88,8 @@ s1_protocol::string_enum! {
         LinkIssue => "link_issue",
         UnlinkIssue => "unlink_issue",
         ListThreadIssues => "list_thread_issues",
+        SendToUser => "send_to_user",
+        RequestSecret => "request_secret",
     }
 }
 
@@ -358,6 +361,8 @@ pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         ToolName::LinkIssue => encode(issues::link(cx, decode(args)?).await),
         ToolName::UnlinkIssue => encode(issues::unlink(cx, decode(args)?).await),
         ToolName::ListThreadIssues => encode(issues::list_thread(cx, decode(args)?)),
+        ToolName::SendToUser => encode(user::send_to_user(cx, decode(args)?).await),
+        ToolName::RequestSecret => encode(user::request_secret(cx, decode(args)?).await),
     }
 }
 

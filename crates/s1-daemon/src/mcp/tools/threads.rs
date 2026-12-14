@@ -343,6 +343,7 @@ fn item_type(body: &ItemBody) -> &'static str {
         ItemBody::Delegation { .. } => "subagent",
         ItemBody::Generic { .. } => "dynamic_tool",
         ItemBody::ContextReset { .. } | ItemBody::System { .. } => "system_notice",
+        ItemBody::SecretRequest { .. } => "secret_request",
     }
 }
 
@@ -386,6 +387,11 @@ fn item_text(body: &ItemBody) -> Option<String> {
             Some(target) => format!("{tool} {target}"),
             None => tool.clone(),
         }),
+        ItemBody::SecretRequest {
+            label,
+            secret_status,
+            ..
+        } => Some(format!("{label} ({secret_status})")),
         ItemBody::ContextReset { .. } | ItemBody::System { .. } => None,
     }
 }
@@ -437,7 +443,8 @@ fn timeline_item(
         | ItemBody::Delegation { .. }
         | ItemBody::Generic { .. }
         | ItemBody::ContextReset { .. }
-        | ItemBody::System { .. } => (None, None),
+        | ItemBody::System { .. }
+        | ItemBody::SecretRequest { .. } => (None, None),
     };
     TimelineItem {
         position,

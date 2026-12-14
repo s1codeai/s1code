@@ -61,7 +61,8 @@ fn access(op: &str) -> Option<Access> {
         | AttachmentUpload::NAME
         | RunCancel::NAME
         | PermissionResolve::NAME
-        | QuestionAnswer::NAME => Access::Scope(Operate),
+        | QuestionAnswer::NAME
+        | SecretAnswer::NAME => Access::Scope(Operate),
         AgentUpdate::NAME
         | AgentRefresh::NAME
         | ProviderInstallStart::NAME

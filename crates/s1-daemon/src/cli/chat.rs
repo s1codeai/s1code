@@ -322,6 +322,11 @@ fn describe(item: &Item) -> String {
             }
             line
         }
+        ItemBody::SecretRequest {
+            label,
+            secret_status,
+            ..
+        } => format!("· [secret] {label} {secret_status} ({status})"),
         ItemBody::Plan { entries } => {
             let done = entries
                 .iter()

@@ -21,6 +21,12 @@ pub const CLAUDE_BACKGROUND_WAIT: &str = r#"### Background work you wait on
 
 To wait for a background command or Monitor, call `s1_background_wait` with `taskIds: ["<id>"]` before ending your turn. Do not mark work you leave running, or PRs."#;
 
+pub const CLAUDE_SEND_TO_USER: &str = r#"### Text the user must read mid-turn
+
+Text you write before a tool call may reach the user only as a one-line summary. When the user must read something in full before your turn ends, such as a draft, a code block, or what a question you're about to ask refers to, send it with `send_to_user`. Put everything else in your final reply."#;
+
+pub const REQUEST_SECRET: &str = r#"- A login, token, PIN, pairing code or sudo password only the user can give: call `request_secret`, not a chat ask or a handoff. Not for access you have. Sudo: if `sudo -n <cmd>` needs a password, use `delivery: "file"` and run `sudo -S -p '' <cmd> < "$file"`; the password takes stdin, so give other input as a file argument."#;
+
 pub const PULL_REQUEST_LINKING: &str = r#"<pull_request_linking>
 Link each PR you create, take over, or push to: link_pull_request, or link_pull_requests for several, full URL, every stack layer, as your next call. Host tools don't link for you. If linking fails, say so. Skip PRs you only read or review and PRs named only as background. Call watch_pull_request when asked to monitor or babysit, or when work you were asked to do, such as a merge, still waits on checks or reviews, even after an earlier unwatch. Finish any needed branch update and push first, then watch and end your turn. Otherwise act now or hand back. Delegated children never watch, even if the brief says babysit. After PR work, a child's last line is: PR <full URL>, head <SHA>, checks and reviews <state>. Links and watches persist across pushes. For PR waits, no sleep, loops, gh --watch, Monitor or ScheduleWakeup. Before handback, call unwatch_pull_request on any PR you watch. For PRs and their checks, prefer pull_request_* tools, ci_logs and ci_rerun over forge CLIs; if the user asks for a CLI, use it. pull_request_create links for you.
 If available, call link_issue for each issue you take on or file, even via CLI; skip issues you only read.
@@ -34,7 +40,7 @@ pub fn for_agent(kind: AgentKind) -> Vec<Instruction> {
         },
         Instruction {
             key: "s1code_orchestration_02".into(),
-            text: THREADS_AND_ENVIRONMENTS.into(),
+            text: format!("{THREADS_AND_ENVIRONMENTS}\n{REQUEST_SECRET}"),
         },
         Instruction {
             key: "pull_request_linking".into(),
@@ -46,6 +52,10 @@ pub fn for_agent(kind: AgentKind) -> Vec<Instruction> {
             key: "s1code_background_wait".into(),
             text: CLAUDE_BACKGROUND_WAIT.into(),
         });
+        sections.push(Instruction {
+            key: "s1code_send_to_user".into(),
+            text: CLAUDE_SEND_TO_USER.into(),
+        });
     }
     sections
 }
@@ -56,13 +66,27 @@ mod tests {
 
     #[test]
     fn every_section_fits_a_codex_additional_context_entry() {
-        for section in [
-            ORCHESTRATION,
-            THREADS_AND_ENVIRONMENTS,
-            CLAUDE_BACKGROUND_WAIT,
-            PULL_REQUEST_LINKING,
-        ] {
-            assert!(section.len() < 4000);
+        for kind in [AgentKind::Claude, AgentKind::Codex] {
+            for section in for_agent(kind) {
+                assert!(section.text.len() < 4000, "{}", section.key);
+            }
+        }
+    }
+
+    #[test]
+    fn only_claude_learns_send_to_user_and_every_agent_learns_request_secret() {
+        let text = |kind| {
+            for_agent(kind)
+                .into_iter()
+                .map(|section| section.text)
+                .collect::<Vec<_>>()
+                .join("\n\n")
+        };
+        assert!(text(AgentKind::Claude).contains("send it with `send_to_user`"));
+        assert!(!text(AgentKind::Codex).contains("send_to_user"));
+        for kind in [AgentKind::Claude, AgentKind::Codex, AgentKind::Acp] {
+            assert!(text(kind).contains("call `request_secret`, not a chat ask"));
+            assert!(!text(kind).contains("schedule_task"));
         }
     }
 }
