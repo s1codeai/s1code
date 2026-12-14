@@ -144,7 +144,10 @@ export function rootOf(thread: ThreadView | undefined): string | undefined {
   return thread?.worktreePath ?? projectOf(thread)?.workspaceRoot;
 }
 
+export const isHostPath = (path: string) => path.startsWith("/") || path.startsWith("~/");
+
 export function absolutePath(thread: ThreadView | undefined, path: string): string {
+  if (isHostPath(path)) return path;
   const root = rootOf(thread);
   return root ? `${root}/${path}` : path;
 }

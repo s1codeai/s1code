@@ -37,9 +37,34 @@ test("fileTarget resolves workspace paths and line numbers safely", () => {
   expect(fileTarget("/repo/src/parser.rs:18:4", "/repo")).toEqual({ path: "src/parser.rs", line: 18 });
   expect(fileTarget("./src/main.rs#L3-L9", "/repo")).toEqual({ path: "src/main.rs", line: 3 });
   expect(fileTarget("README.md", "/repo")).toEqual({ path: "README.md" });
-  expect(fileTarget("/other/secret.txt", "/repo")).toBeNull();
   expect(fileTarget("../etc/passwd", "/repo")).toBeNull();
   expect(fileTarget("https://example.com/a.rs", "/repo")).toBeNull();
+});
+
+test("fileTarget keeps host paths outside the workspace that look like files", () => {
+  expect(fileTarget("/home/user/work/worker/src/queue.ts:2", "/repo")).toEqual({ path: "/home/user/work/worker/src/queue.ts", line: 2 });
+  expect(fileTarget("file:///Users/me/notes/plan.md", "/repo")).toEqual({ path: "/Users/me/notes/plan.md" });
+  expect(fileTarget("/other/secret.txt", "/repo")).toEqual({ path: "/other/secret.txt" });
+  expect(fileTarget("/other/Makefile", undefined)).toEqual({ path: "/other/Makefile" });
+  expect(fileTarget("~/.claude/CLAUDE.md", "/repo")).toEqual({ path: "~/.claude/CLAUDE.md" });
+  expect(fileTarget("/api/users", "/repo")).toBeNull();
+  expect(fileTarget("//nas/share/a.md", "/repo")).toBeNull();
+  expect(fileTarget("/Users/me/.../a.ts", "/repo")).toBeNull();
+});
+
+test("inline code that names a file becomes a file link, other code stays code", () => {
+  const tagged = tagInternalLinks(
+    "Retries live in `/home/user/work/worker/src/queue.ts:2`, see `src/api.ts` and `main.rs:12`. Run `npm test`, `Cargo.toml`, `v1.2.3/x` and `example.com/a.ts`.",
+    "/repo",
+  );
+  expect(tagged).toBe(
+    'Retries live in <s1link kind="file" href="%2Fhome%2Fuser%2Fwork%2Fworker%2Fsrc%2Fqueue.ts%3A2">/home/user/work/worker/src/queue.ts:2</s1link>, see <s1link kind="file" href="src%2Fapi.ts">src/api.ts</s1link> and <s1link kind="file" href="main.rs%3A12">main.rs:12</s1link>. Run `npm test`, `Cargo.toml`, `v1.2.3/x` and `example.com/a.ts`.',
+  );
+  expect(tagInternalLinks("Open [`src/a.ts`](src/a.ts) or `[x](./b.rs)`.", "/repo")).toBe(
+    'Open <s1link kind="file" href="src%2Fa.ts">src/a.ts</s1link> or `[x](./b.rs)`.',
+  );
+  const external = "See [`src/a.ts`](https://example.com/src/a.ts) and ![`a.png`](https://github.com/a/b/pull/3).";
+  expect(tagInternalLinks(external, "/repo")).toBe(external);
 });
 
 test("stripAnsi removes terminal escape codes and splitStructured separates and formats JSON", () => {

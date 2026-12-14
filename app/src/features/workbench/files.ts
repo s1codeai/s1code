@@ -2,7 +2,7 @@ import { resource, signal } from "nsh";
 import { latest } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { currentThread } from "../../store/selection";
-import { threadKey } from "../../store/session";
+import { isHostPath, threadKey } from "../../store/session";
 import { workspaceFileRead } from "../../store/threads";
 import type { FileTextView, SearchHitView, ThreadView, WorkspaceEntryView } from "../../store/types";
 import { workspaceEntries, workspaceSearch } from "../../store/workbench";
@@ -111,6 +111,7 @@ export function toggleDir(thread: ThreadView, path: string, open?: boolean) {
 }
 
 export function revealFile(thread: ThreadView, path: string) {
+  if (isHostPath(path)) return;
   const parts = path.split("/");
   for (let index = 1; index < parts.length; index += 1) toggleDir(thread, parts.slice(0, index).join("/"), true);
 }
