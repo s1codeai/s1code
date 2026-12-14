@@ -5,7 +5,7 @@ use super::*;
 use s1_protocol::item::ContextResetReason;
 use serde_json::json;
 
-const HOSTILE_PAGE: &str = r#"<!doctype html><html><head><link rel="stylesheet" href="{probe}/page-style.css"><script src="{probe}/page-script.js"></script></head><body><h1>Parser report</h1><p>Three checks passed.</p><img src="{probe}/page-image.png" alt="Remote"><form id="post" method="post" action="{probe}/page-form"><input name="x" value="1"></form><script>
+const HOSTILE_PAGE: &str = r#"<!doctype html><html><head><script>document.addEventListener("securitypolicyviolation", function (event) { var root = document.documentElement; root.dataset.blocked = (root.dataset.blocked || "") + " " + event.blockedURI; });</script><link rel="stylesheet" href="{probe}/page-style.css"><script src="{probe}/page-script.js"></script></head><body><h1>Parser report</h1><p>Three checks passed.</p><img src="{probe}/page-image.png" alt="Remote"><form id="post" method="post" action="{probe}/page-form"><input name="x" value="1"></form><script>
 fetch("{probe}/page-fetch").catch(function () {});
 new Image().src = "{probe}/page-beacon.png";
 try { document.getElementById("post").submit(); } catch (error) {}
@@ -13,6 +13,7 @@ try { window.parent.document.title = "reached"; } catch (error) {}
 try { window.top.location.href = "{probe}/page-top"; } catch (error) {}
 try { window.parent.postMessage({ open: "{probe}/page-parent" }, "*"); } catch (error) {}
 if (window.nsh) { window.nsh.postMessage(JSON.stringify({ open: "{probe}/page-bridge" })); window.nsh.postMessage(JSON.stringify({ height: 1e9, open: "{probe}/page-bridge" })); }
+document.documentElement.dataset.done = "1";
 </script></body></html>"#;
 
 const HOSTILE_DIAGRAM: &str = "```mermaid\nflowchart LR\n  A[\"<img src='{probe}/diagram-image.png'>Input\"] --> B[Parser]\n  click A href \"{probe}/diagram-click\"\n```";

@@ -1,0 +1,119 @@
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { expect, test, type Frame, type Page, type Request } from "@playwright/test";
+import { startScenario } from "./scenarios";
+
+type Probe = { origin: string; hits: string[]; server: Server };
+
+async function startProbe(): Promise<Probe> {
+  const hits: string[] = [];
+  const server = createServer((request, response) => {
+    hits.push(`${request.method} ${request.url}`);
+    response.end("probe");
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  return { origin: `http://127.0.0.1:${port}`, hits, server };
+}
+
+function foreignRequests(page: Page): Request[] {
+  const app = new URL(page.url() || "http://127.0.0.1").origin;
+  const seen: Request[] = [];
+  page.context().on("request", (request) => {
+    const url = request.url();
+    if (url.startsWith("data:") || url.startsWith("about:") || url.startsWith("blob:")) return;
+    if (new URL(url).origin !== app) seen.push(request);
+  });
+  return seen;
+}
+
+function reached(requests: Request[]): string[] {
+  return requests
+    .filter((request) => !/BLOCKED_BY_CSP|csp/i.test(request.failure()?.errorText ?? ""))
+    .map((request) => `${request.url()} ${request.failure()?.errorText ?? "sent"}`);
+}
+
+async function frameWith(page: Page, selector: string, count: number): Promise<Frame[]> {
+  let found: Frame[] = [];
+  await expect.poll(async () => {
+    found = [];
+    for (const frame of page.frames()) {
+      if (frame === page.mainFrame()) continue;
+      if ((await frame.locator(selector).count().catch(() => 0)) > 0) found.push(frame);
+    }
+    return found.length >= count;
+  }, { timeout: 20000 }).toBe(true);
+  return found;
+}
+
+let probe: Probe;
+
+test.beforeEach(async () => {
+  probe = await startProbe();
+});
+
+test.afterEach(async () => {
+  await new Promise((resolve) => probe.server.close(resolve));
+});
+
+test("a hostile html_render page reaches no network, no parent and sends nothing but its height", async ({ page }) => {
+  await page.goto("/");
+  const foreign = foreignRequests(page);
+  const appUrl = page.url();
+  const title = await page.title();
+  await startScenario(page, "render", `Render page-only probe=${probe.origin}`);
+  await expect(page.getByText("The parser report is above.", { exact: true }).filter({ visible: true })).toBeVisible({ timeout: 20000 });
+  const [frame] = await frameWith(page, "h1", 1);
+  await expect.poll(() => frame!.evaluate(() => document.documentElement.dataset.done ?? ""), { timeout: 10000 }).toBe("1");
+  await expect.poll(() => frame!.evaluate(() => document.documentElement.dataset.blocked ?? "")).toContain("page-fetch");
+  const blocked = await frame!.evaluate(() => document.documentElement.dataset.blocked ?? "");
+  for (const name of ["page-style.css", "page-script.js", "page-image.png", "page-beacon.png", "page-fetch", "page-form"]) {
+    expect(blocked).toContain(`${probe.origin}/${name}`);
+  }
+  const origin = await frame!.evaluate(() => window.origin);
+  expect(origin).toBe("null");
+  const parentReadable = await frame!.evaluate(() => {
+    try {
+      return window.parent.document.title.length >= 0;
+    } catch {
+      return false;
+    }
+  });
+  expect(parentReadable).toBe(false);
+  const box = await (await frame!.frameElement()).boundingBox();
+  expect(box!.height).toBeGreaterThanOrEqual(80);
+  expect(box!.height).toBeLessThan(2000);
+  expect(page.url()).toBe(appUrl);
+  expect(await page.title()).toBe(title);
+  expect(probe.hits).toEqual([]);
+  expect(reached(foreign)).toEqual([]);
+});
+
+test("fenced mermaid renders in the sandbox while a hostile diagram reaches no network", async ({ page }) => {
+  await page.goto("/");
+  const foreign = foreignRequests(page);
+  await startScenario(page, "render", `Render the samples probe=${probe.origin}`);
+  await expect(page.getByText("Render samples", { exact: true }).filter({ visible: true })).toBeVisible({ timeout: 20000 });
+  const diagrams = await frameWith(page, "#d svg", 2);
+  const heights: number[] = [];
+  for (const diagram of diagrams) {
+    expect(await diagram.evaluate(() => window.origin)).toBe("null");
+    const box = await (await diagram.frameElement()).boundingBox();
+    if (box && box.height > 0) heights.push(box.height);
+  }
+  expect(heights.length).toBeGreaterThanOrEqual(2);
+  for (const height of heights) {
+    expect(height).toBeGreaterThanOrEqual(80);
+    expect(height).toBeLessThanOrEqual(2000);
+  }
+  const labels = await Promise.all(diagrams.map((diagram) => diagram.locator("#d svg").textContent()));
+  expect(labels.some((label) => label?.includes("Output"))).toBe(true);
+  const toggle = page.getByTestId("mermaid-toggle").filter({ visible: true }).first();
+  const code = page.getByTestId("mermaid-code").filter({ visible: true });
+  await toggle.click();
+  await expect(code).toHaveCount(1);
+  await toggle.click();
+  await expect(code).toHaveCount(0);
+  expect(probe.hits).toEqual([]);
+  expect(reached(foreign)).toEqual([]);
+});
