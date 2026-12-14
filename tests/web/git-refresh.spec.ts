@@ -1,13 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { mkdtemp, rmdir, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { activeCheckout, type Snapshot } from "./checkout";
 import { call } from "./daemon";
-
-type Snapshot = {
-  projects: { project_id: string; workspace_root: string }[];
-  threads: { project_id: string; title: string; archived?: boolean; worktree_path?: string | null }[];
-};
 
 function git(root: string, ...args: string[]) {
   return execFileSync("git", ["-c", "user.name=S1 Web Spec", "-c", "user.email=web-spec@example.invalid", "-C", root, ...args], {
@@ -15,16 +11,6 @@ function git(root: string, ...args: string[]) {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
   }).trim();
-}
-
-async function activeCheckout(page: Page, origin: string) {
-  const title = (await page.getByTestId("thread-title").innerText()).trim();
-  const snapshot = await call<Snapshot>(origin, "env.subscribe");
-  const thread = snapshot.result?.threads.find((candidate) => candidate.title === title && !candidate.archived);
-  const project = snapshot.result?.projects.find((candidate) => candidate.project_id === thread?.project_id);
-  const root = thread?.worktree_path ?? project?.workspace_root;
-  if (!root) throw new Error(`no checkout for ${title}`);
-  return root;
 }
 
 test("Refresh in the Diff panel picks up a commit made outside the app", async ({ page, baseURL }) => {

@@ -1,4 +1,4 @@
-import { context, signal, View, type JSX } from "nsh";
+import { context, signal, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
 import { ease, Swap } from "../../ui/motion";
@@ -112,9 +112,9 @@ export function attentionNote(badge: AttentionBadge, fallback?: string): Attenti
 export type SummaryPlace = "card" | "inline";
 export const SummaryPlacement = context<SummaryPlace>("card");
 
-export function SummaryBody(props: { testID?: string; children: JSX.Element }) {
+export function SummaryBody(props: { testID?: string; ref?: (view: ViewRef) => void; children: JSX.Element }) {
   return (
-    <View testID={props.testID} class="min-w-0" classList={{ "px-1 pb-1": SummaryPlacement() === "card", "pb-0.5": SummaryPlacement() === "inline" }}>
+    <View ref={props.ref} testID={props.testID} class="min-w-0" classList={{ "px-1 pb-1": SummaryPlacement() === "card", "pb-0.5": SummaryPlacement() === "inline" }}>
       {props.children}
     </View>
   );

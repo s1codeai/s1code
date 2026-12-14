@@ -11,6 +11,7 @@ import type { ThreadView } from "../../store/types";
 import { gitDiff } from "../../store/workbench";
 import { Icon } from "../../ui/Icon";
 import { Pressable } from "../../ui/Pressable";
+import { glide } from "../../ui/motion";
 import { Txt } from "../../ui/Txt";
 import { stageTexts, worktreeMessages } from "../thread/WorktreeSetup";
 import { SummaryBody, SummaryFooter, SummaryItem, SummaryLine } from "./DetailsParts";
@@ -56,19 +57,26 @@ const SHOWN_FILES = 5;
 
 export function ChangesSummary(props: { thread: ThreadView }) {
   const summary = () => summaryOf(props.thread);
-  const key = () => {
+  const comparison = () => {
     const thread = props.thread;
     if (!summary()?.repo || !isOnline(thread.envId) || thread.worktreeRecovery || thread.worktreeSetup) return null;
-    return JSON.stringify([threadKey(thread), rootOf(thread), comparisonBase(thread), gitRevision(), ignoreWhitespace()]);
+    return JSON.stringify([threadKey(thread), rootOf(thread), comparisonBase(thread), ignoreWhitespace()]);
+  };
+  const key = () => {
+    const target = comparison();
+    return target === null ? null : JSON.stringify([target, gitRevision()]);
   };
   const preview = resource(key, async (target) => {
     const base = comparisonBase(props.thread);
     const view = await gitDiff(props.thread, {
       scope: base ? "base" : "uncommitted", base, ignoreWhitespace: ignoreWhitespace(), statOnly: true,
     });
-    return { target, view };
+    return { comparison: (JSON.parse(target) as [string, number])[0], view };
   });
-  const current = () => preview()?.target === key() && !preview.loading() ? preview()?.view : undefined;
+  const current = () => {
+    const loaded = preview();
+    return loaded && loaded.comparison === comparison() ? loaded.view : undefined;
+  };
   const files = () => current()?.files ?? [];
   const visible = computed(() => files().slice(0, SHOWN_FILES));
   const duplicate = (path: string) => visible().some((file) => file.path !== path && baseName(file.path) === baseName(path));
@@ -84,6 +92,7 @@ export function ChangesSummary(props: { thread: ThreadView }) {
     if (!current()) return t("diff.loading");
     return files().length ? undefined : t("tools.noChanges");
   };
+  const flow = glide(() => note() ?? [files().length, ...visible().map((file) => file.path)].join("\n"), comparison, "smooth");
   const retryable = () => isOnline(props.thread.envId) && Boolean(summary()?.error || preview.error() || current()?.error);
   const branch = () => detailsRowVisible("branch") ? summary()?.branch : undefined;
   const committable = () => isOnline(props.thread.envId) && canWriteSourceControl(props.thread) && (props.thread.gitStatus?.dirtyFiles ?? 0) > 0;
@@ -94,7 +103,7 @@ export function ChangesSummary(props: { thread: ThreadView }) {
   };
   return (
     <>
-      <SummaryBody testID="changes-summary">
+      <SummaryBody ref={flow} testID="changes-summary">
         <If when={note()} else={
           <>
             <Each of={visible()} key={(file) => file.path}>

@@ -243,7 +243,8 @@ const leave: MotionSpec = { duration: 150, easing: "easeIn", keyframes: { opacit
 
 export function departure(motion: Motion, leaving: () => boolean): void {
   changes(leaving, (gone) => {
-    if (gone && untracked(moving)) void motion.play(leave);
+    if (!gone) motion.reset();
+    else if (untracked(moving)) void motion.play(leave);
   });
 }
 

@@ -1,4 +1,8 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { expect, test, type WebSocketRoute } from "@playwright/test";
+import { activeThread } from "./checkout";
+import { call } from "./daemon";
 
 test("thread tools separate summaries and workbench navigation", async ({ page }) => {
   await page.goto("/");
@@ -70,6 +74,46 @@ test("the rail expands in place and lines up with the workbench toggle", async (
   await expect(id("tools-panel")).toBeVisible();
   await id("tools-collapse").click();
   await expect(id("details-card")).toBeVisible();
+});
+
+test("an open changes summary keeps its files while Git refreshes", async ({ page, baseURL }) => {
+  const origin = baseURL ?? "";
+  let hold = false;
+  const held: (() => void)[] = [];
+  const requested = Promise.withResolvers<void>();
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    route.onMessage((message) => {
+      const request = JSON.parse(String(message));
+      if (hold && request.op === "git.diff" && request.params?.stat_only) {
+        held.push(() => server.send(message));
+        requested.resolve();
+      } else server.send(message);
+    });
+  });
+  await page.goto("/");
+  const id = (name: string) => page.getByTestId(name);
+  const { threadId, root } = await activeThread(page, origin);
+  const fixture = await mkdtemp(join(root, "s1-tools-refresh-"));
+  const refresh = async () => expect((await call(origin, "git.status.refresh", { thread_id: threadId })).ok).toBe(true);
+  try {
+    await writeFile(join(fixture, "first.txt"), "first\n", { flag: "wx" });
+    await refresh();
+    await id("details-changes").click();
+    const summary = id("changes-summary");
+    await expect(summary).toContainText("first.txt");
+    hold = true;
+    await writeFile(join(fixture, "second.txt"), "second\n", { flag: "wx" });
+    await refresh();
+    await requested.promise;
+    await expect(summary).toContainText("first.txt");
+    await expect(summary).not.toContainText("Loading diff");
+    hold = false;
+    for (const send of held.splice(0)) send();
+    await expect(summary).toContainText("second.txt");
+  } finally {
+    await rm(fixture, { recursive: true, force: true });
+  }
 });
 
 test("a hidden rail stays hidden after temporary recall on a narrow screen", async ({ page }) => {
