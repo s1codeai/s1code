@@ -8,7 +8,7 @@ use s1_protocol::project_clone::ProjectCloneSnapshot;
 use s1_protocol::pull_request::PullRequestMergeMethod;
 use s1_protocol::review_guide::{GuideRun, GuideStatus};
 use s1_protocol::settings::Settings;
-use s1_protocol::update::DaemonUpdateState;
+use s1_protocol::update::{DaemonUpdateState, DesktopUpdateStatus};
 use s1_protocol::workbench::GitPullResult;
 use s1_protocol::worktree::{WorktreeCleanupReport, WorktreeDiskPressure};
 
@@ -80,6 +80,7 @@ pub struct EnvState {
     disk_pressure: Option<WorktreeDiskPressure>,
     review_guide_runs: Vec<GuideRun>,
     daemon_update: Option<DaemonUpdateState>,
+    desktop_update: DesktopUpdateStatus,
 }
 
 impl EnvState {
@@ -109,6 +110,7 @@ impl EnvState {
             disk_pressure: snapshot.worktree_disk_pressure.map(|pressure| *pressure),
             review_guide_runs: snapshot.review_guide_runs,
             daemon_update: snapshot.daemon_update,
+            desktop_update: snapshot.desktop_update.unwrap_or_default(),
         }
     }
 
@@ -212,6 +214,10 @@ impl EnvState {
         &self.review_guide_runs
     }
 
+    pub fn desktop_update(&self) -> &DesktopUpdateStatus {
+        &self.desktop_update
+    }
+
     pub fn daemon_update(&self) -> Option<&DaemonUpdateState> {
         self.daemon_update.as_ref()
     }
@@ -284,9 +290,13 @@ impl EnvState {
                 self.review_guide_runs.push(run);
                 change.review_guides = true;
             }
-            EnvEvent::DaemonUpdateChanged { update } => {
+            EnvEvent::DaemonUpdateChanged { update, desktop } => {
                 change.daemon_update = self.daemon_update != update;
                 self.daemon_update = update;
+                if let Some(desktop) = desktop {
+                    change.daemon_update |= self.desktop_update != desktop;
+                    self.desktop_update = desktop;
+                }
             }
             EnvEvent::SettingsChanged { settings } => {
                 change.settings = self.settings != *settings;
@@ -305,6 +315,50 @@ mod tests {
     use s1_protocol::model::ThreadStatus;
     use s1_protocol::permission::PermissionMode;
     use s1_protocol::project_clone::{ProjectClonePhase, ProjectCloneStage};
+
+    #[test]
+    fn desktop_updates_notify_observers_and_recover_from_snapshots() {
+        use s1_protocol::update::{DesktopUpdateCapability, DesktopUpdatePhase};
+        let desktop = serde_json::json!({
+            "capability": "available",
+            "update": {"update_id":"job","target_version":"2.0.0","channel":"stable","phase":"downloading","progress_percent":36}
+        });
+        let mut env = EnvState::from_snapshot(
+            serde_json::from_value(serde_json::json!({
+                "env_seq": 5, "projects": [], "threads": [], "permissions": [], "agents": [],
+                "desktop_update": desktop
+            }))
+            .unwrap(),
+        );
+        assert_eq!(
+            env.desktop_update().capability,
+            Some(DesktopUpdateCapability::Available)
+        );
+        assert_eq!(
+            env.desktop_update()
+                .update
+                .as_ref()
+                .unwrap()
+                .progress_percent,
+            Some(36)
+        );
+
+        let mut ready = env.desktop_update().clone();
+        ready.update.as_mut().unwrap().phase = DesktopUpdatePhase::Ready;
+        let event = EnvEvent::DaemonUpdateChanged {
+            update: None,
+            desktop: Some(ready.clone()),
+        };
+        assert!(env.apply(6, event.clone()).daemon_update);
+        assert_eq!(env.desktop_update(), &ready);
+        assert!(!env.apply(6, event).daemon_update);
+        let removed = EnvEvent::DaemonUpdateChanged {
+            update: None,
+            desktop: Some(DesktopUpdateStatus::default()),
+        };
+        assert!(env.apply(7, removed).daemon_update);
+        assert_eq!(env.desktop_update(), &DesktopUpdateStatus::default());
+    }
 
     #[test]
     fn guide_snapshot_and_completion_follow_environment_sequence() {
@@ -386,6 +440,7 @@ mod tests {
             worktree_disk_pressure: None,
             review_guide_runs: vec![],
             daemon_update: None,
+            desktop_update: None,
         });
         assert_eq!(env.project_clone(&id), Some(&snapshot));
         assert!(
@@ -766,6 +821,7 @@ mod tests {
             worktree_disk_pressure: None,
             review_guide_runs: vec![],
             daemon_update: None,
+            desktop_update: None,
         };
         let mut env = EnvState::from_snapshot(snapshot(settings.clone()));
         let methods = [Merge, Squash, Rebase];
@@ -842,6 +898,7 @@ mod tests {
             worktree_disk_pressure: None,
             review_guide_runs: vec![],
             daemon_update: None,
+            desktop_update: None,
         });
         assert_eq!(
             env.settings().provider_instances["codex-work"]

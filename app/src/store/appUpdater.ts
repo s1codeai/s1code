@@ -22,8 +22,9 @@ import { json, readStored, writeStored } from "../lib/persisted";
 
 const REPOSITORY = "s1codeai/s1code";
 const UPGRADE_MARKER_KEY = "app-upgrade-target";
+const DESKTOP_NOT_APPLIED_KEY = "desktop-update-not-applied";
 const UPGRADE_NOTICE_AGE = 10 * 60_000;
-type Upgrade = { version: string; build?: number; at?: number; failed: boolean; failures: string[] };
+type Upgrade = { desktop?: boolean; version: string; build?: number; at?: number; failed: boolean; failures: string[] };
 export type AppUpgrade = { version: string; verified: boolean; failed: boolean; failures: string[] };
 export type UpgradeHooks = { upgraded: (upgrade: AppUpgrade) => void; failures: (run: UpdateRunView) => string[] };
 const upgradeMarker = json<Upgrade>((value) => {
@@ -35,7 +36,8 @@ const upgradeMarker = json<Upgrade>((value) => {
   const failures = "failures" in value ? value.failures : [];
   if (!Array.isArray(failures) || !failures.every((line): line is string => typeof line === "string")) return undefined;
   const partial = "partial" in value && value.partial === true;
-  return { version: value.version, build, at, failed: partial || failures.length > 0, failures };
+  const desktop = "desktop" in value && value.desktop === true;
+  return { desktop, version: value.version, build, at, failed: partial || failures.length > 0, failures };
 });
 let hooks: UpgradeHooks | null = null;
 const FIXTURE_KEY = "app-updater-fixture";
@@ -141,7 +143,9 @@ async function runCheck(op: AppUpdateOp) {
   }
   try {
     let url: string | undefined;
-    if (op.channel === "nightly") {
+    if (op.desktop && op.releaseVersion) {
+      url = manifestUrlForVersion(op.releaseVersion);
+    } else if (op.channel === "nightly") {
       const target = op.releaseVersion ?? (await latestNightlyFromAtom());
       if (!target || !Client.newerThanApp(target)) {
         Client.reportAppUpdate(op.id, undefined, undefined);
@@ -158,7 +162,7 @@ async function runCheck(op: AppUpdateOp) {
       }, undefined);
       return;
     }
-    const pkg = await checkForPackage(options);
+    const pkg = op.desktop ? null : await checkForPackage(options);
     Client.reportAppUpdate(op.id, pkg ? {
       version: pkg.version, build: pkg.build, kind: "package", notes: pkg.notes ?? undefined,
       url: "", canInstall: true, shell: false,
@@ -172,7 +176,7 @@ async function recheckTarget(op: AppUpdateOp): Promise<UpdateFailureKind | undef
   const version = op.releaseVersion;
   if (!version) return "invalidReply";
   const options = {
-    url: op.channel === "nightly" ? manifestUrlForVersion(version) : undefined,
+    url: op.desktop || op.channel === "nightly" ? manifestUrlForVersion(version) : undefined,
     locale: locale() || "en",
   };
   const found = op.kind === "package" ? await checkForPackage(options) : await checkForUpdate(options);
@@ -182,13 +186,13 @@ async function recheckTarget(op: AppUpdateOp): Promise<UpdateFailureKind | undef
 async function runDownload(op: AppUpdateOp) {
   if (activeFixture) {
     if (activeFixture.downloadPercent != null) {
-      Client.reportAppProgress(activeFixture.downloadPercent);
+      Client.reportAppProgress(op.id, activeFixture.downloadPercent);
     }
     if (activeFixture.holdDownload) return;
     if (activeFixture.downloadFailure) {
       Client.finishAppUpdateOp(op.id, false, activeFixture.downloadFailure);
     } else {
-      Client.reportAppProgress(100);
+      Client.reportAppProgress(op.id, 100);
       Client.finishAppUpdateOp(op.id, true, undefined);
     }
     return;
@@ -200,7 +204,7 @@ async function runDownload(op: AppUpdateOp) {
   }
   const onProgress = (progress: UpdateProgress) => {
     const percent = progress.total ? Math.min(100, Math.round((progress.received / progress.total) * 100)) : undefined;
-    Client.reportAppProgress(percent);
+    Client.reportAppProgress(op.id, percent);
   };
   try {
     if (op.kind === "package") {
@@ -208,7 +212,7 @@ async function runDownload(op: AppUpdateOp) {
     } else {
       await downloadUpdate(onProgress);
     }
-    Client.reportAppProgress(100);
+    Client.reportAppProgress(op.id, 100);
     Client.finishAppUpdateOp(op.id, true, undefined);
   } catch (error) {
     Client.finishAppUpdateOp(op.id, false, classifyError(error, "download"));
@@ -231,10 +235,10 @@ async function runInstall(op: AppUpdateOp) {
     return;
   }
   try {
-    const failures = view.run && hooks ? hooks.failures(view.run) : [];
+    const failures = !op.desktop && view.run && hooks ? hooks.failures(view.run) : [];
     await writeStored(UPGRADE_MARKER_KEY, upgradeMarker.format({
-      version: op.releaseVersion, build: build ?? undefined, at: Date.now(),
-      failed: (view.run?.failed ?? false) || failures.length > 0, failures,
+      desktop: op.desktop, version: op.releaseVersion, build: build ?? undefined, at: Date.now(),
+      failed: (!op.desktop && (view.run?.failed ?? false)) || failures.length > 0, failures,
     }));
     if (op.kind === "package") {
       await restartToPackage();
@@ -266,7 +270,10 @@ export async function initAppUpdater(savedChannel: UpdateChannel | null, upgrade
   if (installed) return;
   installed = true;
   hooks = upgradeHooks;
-  const [marker, fixtureRaw] = await Promise.all([readStored(UPGRADE_MARKER_KEY), readStored(FIXTURE_KEY)]);
+  const [marker, fixtureRaw, blocked] = await Promise.all([
+    readStored(UPGRADE_MARKER_KEY), readStored(FIXTURE_KEY), readStored(DESKTOP_NOT_APPLIED_KEY),
+  ]);
+  let desktopNotApplied = blocked || undefined;
   let upgradedTo: string | null = null;
   if (marker?.trim()) {
     const upgrade: Upgrade | undefined = marker.startsWith("{")
@@ -277,7 +284,19 @@ export async function initAppUpdater(savedChannel: UpdateChannel | null, upgrade
       ? upgrade?.version === Client.appVersion()
       : pkg?.build === upgrade.build && pkg.version === upgrade.version;
     const fresh = !upgrade?.at || Date.now() - upgrade.at <= UPGRADE_NOTICE_AGE;
-    if (fresh && upgrade && verified && upgrade.build == null) upgradedTo = upgrade.version;
+    if (upgrade && verified && upgrade.build == null) {
+      if (fresh) upgradedTo = upgrade.version;
+      if (desktopNotApplied && !Client.newerThanApp(desktopNotApplied)) {
+        desktopNotApplied = undefined;
+      }
+    } else if (fresh && upgrade?.desktop) {
+      desktopNotApplied = upgrade.version;
+    }
+    if (desktopNotApplied !== (blocked || undefined)) {
+      await writeStored(DESKTOP_NOT_APPLIED_KEY, desktopNotApplied ?? "").catch((error: unknown) => {
+        console.error("Could not persist the remote desktop update outcome", error);
+      });
+    }
     void writeStored(UPGRADE_MARKER_KEY, "");
     if (fresh) {
       upgradeHooks.upgraded({ version: upgrade?.version ?? "", verified, failed: upgrade?.failed ?? false, failures: upgrade?.failures ?? [] });
@@ -287,7 +306,7 @@ export async function initAppUpdater(savedChannel: UpdateChannel | null, upgrade
   const canSwitchChannel = activeFixture
     ? (activeFixture.canSwitchChannel ?? true)
     : shellInfo().version !== null;
-  Client.installAppUpdater(canSwitchChannel, upgradedTo, handleOp);
+  Client.installAppUpdater(canSwitchChannel, upgradedTo, desktopNotApplied ?? null, handleOp);
   if (canSwitchChannel) await Client.setUpdateChannel(savedChannel ?? Client.updates().channel);
 }
 

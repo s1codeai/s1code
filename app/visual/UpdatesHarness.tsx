@@ -19,6 +19,8 @@ restoreLocale();
 watchUpdateResults();
 const visualFixture = signal<string | null>(null);
 void readStored("updatesVisualFixture").then(visualFixture.set);
+const desktopFixture = signal(false);
+void readStored("updatesDesktopFixture").then((value) => desktopFixture.set(value === "1"));
 
 const exampleAgents: AgentMaintenanceView[] = [
   { agentId: "codex", name: "Codex", oneClick: false, status: "queued", progress: "Waiting for the package manager" },
@@ -54,7 +56,7 @@ function VisualFixture() {
   );
 }
 
-type Request = { id: string; op: string; params: { stage_only?: boolean; target_version?: string } };
+type Request = { id: string; op: string; params: { stage_only?: boolean; target_version?: string; update_id?: string } };
 
 let current = "0.0.9";
 let updateVersion: string | undefined;
@@ -64,6 +66,8 @@ let finishDownload: (() => void) | undefined;
 let downloadProgress: ((percent?: number) => void) | undefined;
 
 function connect() {
+  const desktop = desktopFixture();
+  const desktopCapability = committed ? {} : { capability: "available" };
   webOpened("updates-test", (frame: string) => {
     const request = JSON.parse(frame) as Request;
     const reply = (result: object) => webReceived(JSON.stringify({ id: request.id, ok: true, result }));
@@ -74,8 +78,10 @@ function connect() {
           daemon_version: current,
           version: { major: 1, minor: 0 },
           settings_write: true,
-          update: { installation: "service", self_update: true, staging: true, channel: "stable" },
-          update_outcome: committed ? { id: "update-1", from_version: "0.0.9", target_version: current, status: "committed" } : undefined,
+          update: desktop
+            ? { installation: "app_bundled", desktop_update: desktopCapability.capability, channel: "stable" }
+            : { installation: "service", self_update: true, staging: true, channel: "stable" },
+          update_outcome: committed && !desktop ? { id: "update-1", from_version: "0.0.9", target_version: current, status: "committed" } : undefined,
         });
         break;
       case "env.subscribe":
@@ -95,6 +101,7 @@ function connect() {
           }],
           permissions: [],
           agents: [],
+          desktop_update: desktop ? desktopCapability : undefined,
         });
         break;
       case "agent.refresh":
@@ -107,6 +114,25 @@ function connect() {
         break;
       case "daemon.release":
         reply({ version: "0.2.0", channel: "stable" });
+        break;
+      case "desktopUpdate.prepare": {
+        let sequence = 1;
+        const state = (phase: string, percent?: number) => webReceived(JSON.stringify({
+          stream: "env", seq: ++sequence, event: { type: "daemon_update_changed", update: null,
+            desktop: { capability: "available", update: { update_id: "desktop-1", target_version: request.params.target_version,
+              channel: "stable", phase, progress_percent: percent } } },
+        }));
+        reply({ update_id: "desktop-1" });
+        downloadProgress = (percent) => state("downloading", percent);
+        updateVersion = request.params.target_version;
+        finishDownload = () => state("ready");
+        downloadProgress();
+        break;
+      }
+      case "desktopUpdate.commit":
+        if (request.params.update_id !== "desktop-1") throw new Error("Unexpected desktop update token");
+        reply({});
+        webClosed();
         break;
       case "daemon.update": {
         if (request.params.stage_only) {
@@ -142,7 +168,7 @@ mount(() => (
 function WebFixture() {
   return (
     <View class="gap-2 p-4">
-      <Button label={t("updates.check")} testID="web-connect-daemon" onPress={connect} />
+      <Button label={t("updates.check")} testID={desktopFixture() ? "web-connect-desktop" : "web-connect-daemon"} onPress={connect} />
       <Button label={t("updates.percent", { percent: 64 })} testID="web-download-progress" onPress={() => downloadProgress?.(64)} />
       <Button label={t("updates.confirm")} testID="web-finish-download" onPress={() => finishDownload?.()} />
       <Button label={t("updates.restart")} testID="web-finish-restart" onPress={() => {

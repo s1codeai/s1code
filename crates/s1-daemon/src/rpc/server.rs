@@ -1,3 +1,8 @@
+mod desktop;
+
+#[cfg(test)]
+pub(crate) use desktop::OPS as DESKTOP_OPS;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -11,7 +16,7 @@ use s1_protocol::ops::{
 };
 use s1_protocol::rpc::{EventFrame, Op, Request, Response, ServerMessage, StreamId};
 use s1_protocol::{ErrorCode, RpcError};
-use s1_transport::{Connection, LocalListener, TransportError};
+use s1_transport::{Connection, ConnectionWriter, LocalListener, TransportError};
 use tokio::sync::{Notify, broadcast, mpsc};
 use tokio::task::JoinHandle;
 
@@ -139,34 +144,10 @@ pub(crate) async fn handle(
     maintenance: bool,
 ) {
     tokio::pin!(invalid);
-    let (mut writer, mut reader) = conn.split();
-    let (out, mut out_rx) = mpsc::channel::<ServerMessage>(128);
-    let (handoffs, mut handoff_rx) = mpsc::channel::<(ServerMessage, AfterWrite)>(1);
-    let response_engine = engine.clone();
-    let mut writer_task = tokio::spawn(async move {
-        loop {
-            tokio::select! {
-                Some(message) = out_rx.recv() => {
-                    if writer.send_json(&message).await.is_err() {
-                        break;
-                    }
-                }
-                Some((message, action)) = handoff_rx.recv() => {
-                    let result = writer.send_json(&message).await;
-                    match action {
-                        AfterWrite::Update(id) => response_engine.update_response_written(id).await,
-                        AfterWrite::Stop => if result.is_ok() && let Err(error) = response_engine.request_stop() {
-                            tracing::error!(%error, "daemon stop failed after acknowledgement");
-                        },
-                    }
-                    if result.is_err() {
-                        break;
-                    }
-                }
-                else => break,
-            }
-        }
-    });
+    let (writer, mut reader) = conn.split();
+    let (out, out_rx) = mpsc::channel::<ServerMessage>(128);
+    let (handoffs, handoff_rx) = mpsc::channel::<(ServerMessage, AfterWrite)>(1);
+    let mut writer_task = tokio::spawn(write_responses(engine.clone(), writer, out_rx, handoff_rx));
     let lagged = Arc::new(Notify::new());
     let mut closing = engine.closing();
     let mut client = Client {
@@ -179,6 +160,7 @@ pub(crate) async fn handle(
         incompatible: false,
         maintenance,
         principal,
+        desktop_owner: None,
         subscriptions: HashMap::new(),
         lagged: lagged.clone(),
     };
@@ -225,6 +207,9 @@ pub(crate) async fn handle(
     for (_, task) in client.subscriptions.drain() {
         task.abort();
     }
+    if let Some(owner) = client.desktop_owner {
+        client.engine.unregister_desktop_update(owner);
+    }
     drop(client);
     if tokio::time::timeout(REPLY_FLUSH_GRACE, &mut writer_task)
         .await
@@ -236,8 +221,42 @@ pub(crate) async fn handle(
     drop(closing);
 }
 
+async fn write_responses(
+    response_engine: Arc<Engine>,
+    mut writer: ConnectionWriter,
+    mut out_rx: mpsc::Receiver<ServerMessage>,
+    mut handoff_rx: mpsc::Receiver<(ServerMessage, AfterWrite)>,
+) {
+    loop {
+        tokio::select! {
+            Some(message) = out_rx.recv() => {
+                if writer.send_json(&message).await.is_err() {
+                    break;
+                }
+            }
+            Some((message, action)) = handoff_rx.recv() => {
+                let result = writer.send_json(&message).await;
+                match action {
+                    AfterWrite::Update(id) => response_engine.update_response_written(id).await,
+                    AfterWrite::Desktop(id) => if result.is_ok() {
+                        response_engine.commit_desktop_update(id);
+                    },
+                    AfterWrite::Stop => if result.is_ok() && let Err(error) = response_engine.request_stop() {
+                        tracing::error!(%error, "daemon stop failed after acknowledgement");
+                    },
+                }
+                if result.is_err() {
+                    break;
+                }
+            }
+            else => break,
+        }
+    }
+}
+
 enum AfterWrite {
     Update(String),
+    Desktop(s1_protocol::update::DesktopUpdateId),
     Stop,
 }
 
@@ -251,6 +270,7 @@ struct Client {
     incompatible: bool,
     maintenance: bool,
     principal: Principal,
+    desktop_owner: Option<uuid::Uuid>,
     subscriptions: HashMap<StreamId, JoinHandle<()>>,
     lagged: Arc<Notify>,
 }
@@ -365,6 +385,10 @@ impl Client {
                     });
                 self.reply(&request.id, result).await;
             }
+            s1_protocol::ops::DesktopUpdatePrepare::NAME => {
+                self.prepare_desktop_update(request).await
+            }
+            op if desktop::OPS.contains(&op) => self.desktop_update(request).await,
             DaemonStop::NAME => self.stop(&request).await,
             Hello::NAME => self.hello(&request).await,
             EnvSubscribe::NAME => self.subscribe_env(&request, redact).await,

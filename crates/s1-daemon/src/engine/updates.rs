@@ -1,4 +1,5 @@
 mod agent;
+mod desktop;
 
 pub(super) use agent::AgentUpdates;
 
@@ -41,6 +42,7 @@ impl Engine {
             installation == DaemonInstallation::Service && update::signing_key().is_some();
         UpdateCapabilities {
             installation: Some(installation),
+            desktop_update: self.desktop_update_status().capability,
             self_update: supported,
             staging: supported,
             agent_update: true,
@@ -139,6 +141,7 @@ impl Engine {
         *self.updates.state.locked() = Some(update.clone());
         self.hub().publish_env(&EnvEvent::DaemonUpdateChanged {
             update: Some(update),
+            desktop: None,
         });
     }
 
@@ -151,6 +154,7 @@ impl Engine {
 
 #[derive(Default)]
 pub(super) struct DaemonUpdates {
+    desktop: Mutex<desktop::DesktopUpdates>,
     pub(super) child: OnceLock<Arc<ServiceChild>>,
     pub(super) state: Mutex<Option<DaemonUpdateState>>,
     operation: tokio::sync::Mutex<()>,

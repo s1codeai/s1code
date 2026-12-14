@@ -385,6 +385,7 @@ mod tests {
             worktree_disk_pressure: None,
             review_guide_runs: vec![],
             daemon_update: None,
+            desktop_update: None,
         });
         let pruned = reset.thread(&gone).unwrap();
         assert!(pruned.list_changed && pruned.turns_changed);

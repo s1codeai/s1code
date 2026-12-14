@@ -14,7 +14,7 @@ import { Markdown } from "../../ui/Markdown";
 import { busyStatus, errorStatus, StatusLine, type Status } from "../../ui/Status";
 import { Txt } from "../../ui/Txt";
 import { dismissUpdateNotice, updateNoticeShown, versionMismatch } from "./notice";
-import { appUpdateLabel, appVersions, skipText, updateFailure, updateMachineName } from "./presentation";
+import { appUpdateLabel, appVersions, skipText, updateFailure, updateMachineName, updateTargetName } from "./presentation";
 
 type Request = { selection: UpdateSelection; envId?: string; agentId?: string };
 
@@ -95,7 +95,7 @@ export function UpdatePlan(props: { rows: UpdateMachineView[] }) {
       <If when={daemons().length > 0}>
         <PlanGroup icon="laptop" title={t("updates.system")} testID="update-plan-system">
           <Each of={daemons()} key={(row) => row.envId}>{(row) => (
-            <PlanRow testID={`update-plan-${row().envId}`} name={updateMachineName(row().envId, row().label)}
+            <PlanRow testID={`update-plan-${row().envId}`} name={updateTargetName(row())}
               versions={t("updates.versions", { current: row().current ?? "—", target: row().target ?? "—" })}>
               <If when={row().action === "restartBundled"}>
                 <Txt size="small" tone="3">{t("updates.restartBundled", { target: row().target ?? "—" })}</Txt>

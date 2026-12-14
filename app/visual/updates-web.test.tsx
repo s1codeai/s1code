@@ -62,3 +62,24 @@ test("Web shows only fleet offers and confirms daemon completion after a fresh h
   expect(app.shows("id:updates-version-skew")).toBe(false);
   expect(app.shows("id:sidebar-updates")).toBe(false);
 }, 60000);
+
+test("Web confirms a remote desktop update and follows its download and exact-version reconnect", async () => {
+  const app = await open("./UpdatesHarness.tsx", { reducedMotion: true, platform: "web", width: 1100, height: 750,
+    storage: { locale: "en", updatesDesktopFixture: "1" } });
+  await app.press("id:web-connect-desktop");
+  await app.waitFor("id:update-machine-local");
+  await app.press("id:update-machine-local");
+  await app.waitFor("id:update-plan-local >> text:s1code on This Mac");
+  await app.waitFor("id:update-plan-local >> text:0.0.9 → 0.2.0");
+  await app.waitFor("id:updates-interruption >> text:1 running thread will be interrupted.");
+  await app.press("id:updates-confirm");
+  await app.waitUntil(() => app.accessibility("id:sidebar-updates")?.label === "Downloading…");
+  await app.press("id:web-download-progress");
+  await app.waitUntil(() => app.accessibility("id:sidebar-updates")?.label?.includes("64%") === true);
+  await app.press("id:web-finish-download");
+  await app.waitUntil(() => app.accessibility("id:sidebar-updates")?.label === "Restarting…");
+  expect(app.shows("id:toast >> text:Updated 1 s1code desktop app.")).toBe(false);
+  await app.press("id:web-finish-restart");
+  await app.waitFor("text:Updated 1 s1code desktop app.");
+  await app.waitFor("id:updates-capsule", { state: "gone" });
+}, 60000);

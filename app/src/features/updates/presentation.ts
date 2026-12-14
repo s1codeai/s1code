@@ -14,6 +14,11 @@ export function updateMachineName(id: string, label: string): string {
 }
 
 const channels: Record<UpdateChannel, () => string> = { stable: () => t("updates.stable"), nightly: () => t("updates.nightly") };
+export function updateTargetName(machine: UpdateMachineView): string {
+  const name = updateMachineName(machine.envId, machine.label);
+  return machine.action === "updateDesktop" ? t("updates.desktopOnMachine", { machine: name }) : name;
+}
+
 export const updateChannel = (channel: UpdateChannel) => channels[channel]();
 
 const skips: Record<UpdateSkip, (channel: string) => string> = {
@@ -25,6 +30,7 @@ const skips: Record<UpdateSkip, (channel: string) => string> = {
   alreadyUpdating: () => t("updates.skip.alreadyUpdating"),
   manualUpdate: () => t("updates.skip.manualUpdate"),
   updateOnThatMachine: () => t("updates.skip.updateOnThatMachine"),
+  desktopUpdatesDisabled: () => t("updates.skip.desktopUpdatesDisabled"),
   otherChannel: (channel) => t("updates.skip.otherChannel", { channel }),
   clientUpdateRequired: () => t("connection.clientUpdateRequired"),
 };
@@ -63,6 +69,10 @@ const failures: Record<UpdateFailureKind, () => string> = {
   commandFailed: () => t("updates.failure.commandFailed"),
   stillOutdated: () => t("updates.failure.stillOutdated"),
   interrupted: () => t("updates.failure.interrupted"),
+  desktopInterrupted: () => t("updates.failure.desktopInterrupted"),
+  desktopWrongVersion: () => t("updates.failure.desktopWrongVersion"),
+  desktopNotApplied: () => t("updates.failure.desktopNotApplied"),
+  desktopUpdatesDisabled: () => t("updates.skip.desktopUpdatesDisabled"),
   notSupported: () => t("updates.skip.manualUpdate"),
   notNewer: () => t("updates.failure.notNewer"),
   releaseNotFound: () => t("updates.failure.releaseNotFound"),

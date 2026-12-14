@@ -5,7 +5,8 @@ use s1_protocol::model::AgentInfo;
 use s1_protocol::ops::HelloResult;
 use s1_protocol::update::{
     AgentUpdateStatus, DaemonInstallation, DaemonRelease, DaemonUpdatePhase, DaemonUpdateState,
-    ProtocolMismatchData, ReleaseChannel, UpdateCapabilities, VersionStatus,
+    DesktopUpdateCapability, DesktopUpdatePhase, DesktopUpdateStatus, ProtocolMismatchData,
+    ReleaseChannel, UpdateCapabilities, VersionStatus,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -39,6 +40,7 @@ pub enum Skip {
     AlreadyUpdating,
     ManualUpdate,
     UpdateOnThatMachine,
+    DesktopUpdatesDisabled,
     OtherChannel,
     ClientUpdateRequired,
 }
@@ -57,6 +59,7 @@ pub struct AgentTarget {
 pub enum DaemonAction {
     Update,
     RestartBundled,
+    UpdateDesktop,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -109,6 +112,7 @@ pub struct Machine<'a> {
     pub agent_updates: bool,
     pub daemon_updates: bool,
     pub daemon_update: Option<&'a DaemonUpdateState>,
+    pub desktop_update: Option<&'a DesktopUpdateStatus>,
     pub agents: &'a [AgentInfo],
     pub running: u32,
 }
@@ -264,10 +268,13 @@ impl Plan {
                 },
             });
         let machines = self.machines.iter().flat_map(|machine| {
-            let daemon = machine
-                .daemon
-                .iter()
-                .map(|target| serde_json::json!(["daemon", machine.id, target.version]));
+            let daemon = machine.daemon.iter().map(|target| {
+                let kind = match target.action {
+                    DaemonAction::Update | DaemonAction::RestartBundled => "daemon",
+                    DaemonAction::UpdateDesktop => "desktop",
+                };
+                serde_json::json!([kind, machine.id, target.version])
+            });
             let agents = machine
                 .agents
                 .iter()
@@ -491,7 +498,7 @@ fn daemon(
         }));
     }
     if update.installation == Some(DaemonInstallation::AppBundled) {
-        return Err(Skip::UpdateOnThatMachine);
+        return desktop_daemon(machine, update, version, target, release_channel);
     }
     if !update.self_update || recovery && !version.is_some_and(|version| behind(version, target)) {
         return Err(Skip::ManualUpdate);
@@ -507,6 +514,42 @@ fn daemon(
             && !observed.is_some_and(|update| {
                 update.phase == DaemonUpdatePhase::Staged && update.target_version == target
             }),
+    }))
+}
+
+fn desktop_daemon(
+    machine: &Machine<'_>,
+    update: &UpdateCapabilities,
+    version: Option<&str>,
+    target: &str,
+    release_channel: ReleaseChannel,
+) -> Result<Option<DaemonTarget>, Skip> {
+    if machine.connection != Connection::Connected {
+        return Err(Skip::UpdateOnThatMachine);
+    }
+    let capability = machine
+        .desktop_update
+        .map_or(update.desktop_update, |status| status.capability);
+    match capability {
+        None => return Err(Skip::UpdateOnThatMachine),
+        Some(DesktopUpdateCapability::Disabled) => return Err(Skip::DesktopUpdatesDisabled),
+        Some(DesktopUpdateCapability::Available) => {}
+    }
+    if update.channel.or_else(|| version.map(channel)) != Some(release_channel) {
+        return Err(Skip::OtherChannel);
+    }
+    if machine
+        .desktop_update
+        .and_then(|status| status.update.as_ref())
+        .is_some_and(|state| state.phase != DesktopUpdatePhase::Failed)
+    {
+        return Err(Skip::AlreadyUpdating);
+    }
+    Ok(Some(DaemonTarget {
+        action: DaemonAction::UpdateDesktop,
+        version: target.to_owned(),
+        channel: release_channel,
+        staging: false,
     }))
 }
 

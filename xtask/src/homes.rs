@@ -274,6 +274,15 @@ const HOMES: &[Home] = &[
         fix: "use the shared fleet update outcome check in client-core",
     },
     Home {
+        name: "desktop-update-reconnect",
+        pattern: r"\bfn wait_for_desktop_update\(",
+        scan: &["crates/s1-client-core/src", "app/ext/s1-native/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-client-core/src/updates/desktop.rs"],
+        fix: "use the desktop update token and reconnect checks from client-core",
+    },
+    Home {
         name: "usage-merge",
         pattern: r"\bfn merge_usage\s*(?:<|\()",
         scan: &["crates", "app/ext/s1-native/src"],

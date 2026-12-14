@@ -9,7 +9,8 @@ use s1_protocol::{
     update::{
         AgentUpdateFailure, AgentUpdateResult, AgentUpdateState, AgentUpdateStatus,
         DaemonUpdateAccepted, DaemonUpdateFailure, DaemonUpdateParams, DaemonUpdatePhase,
-        DaemonUpdateState, RollbackReason, UpdateOutcomeStatus,
+        DaemonUpdateState, DesktopUpdateFailure, DesktopUpdateId, DesktopUpdateTarget,
+        RollbackReason, UpdateOutcomeStatus,
     },
 };
 
@@ -23,6 +24,7 @@ pub enum Problem {
     Rpc(ErrorCode),
     Agent(AgentUpdateFailure),
     Daemon(DaemonUpdateFailure),
+    Desktop(DesktopUpdateFailure),
     RolledBack(Option<RollbackReason>),
     OutcomeFailed(Option<RollbackReason>),
     InvalidReply,
@@ -40,6 +42,11 @@ impl From<s1_protocol::RpcError> for Problem {
         ) && let Some(failure) = error.params.remove("failure")
         {
             return serde_json::from_value(failure).map_or(Self::InvalidReply, Self::Daemon);
+        }
+        if error.code == ErrorCode::UpdateFailed
+            && let Some(failure) = error.params.remove("desktop_failure")
+        {
+            return serde_json::from_value(failure).map_or(Self::InvalidReply, Self::Desktop);
         }
         Self::Rpc(error.code)
     }
@@ -451,6 +458,23 @@ pub trait UpdateHost {
         env: &str,
         params: DaemonUpdateParams,
     ) -> impl Future<Output = Result<DaemonUpdateAccepted, Problem>>;
+    fn prepare_desktop(
+        &self,
+        env: &str,
+        target: DesktopUpdateTarget,
+    ) -> impl Future<Output = Result<DesktopUpdateId, Problem>> {
+        let _ = (env, target);
+        std::future::ready(Err(Problem::Rpc(ErrorCode::UpdateUnsupported)))
+    }
+    fn commit_desktop(
+        &self,
+        env: &str,
+        update: DesktopUpdateId,
+        target: &str,
+    ) -> impl Future<Output = Result<(), Problem>> {
+        let _ = (env, update, target);
+        std::future::ready(Err(Problem::Rpc(ErrorCode::UpdateUnsupported)))
+    }
     fn restart(&self, env: &str) -> impl Future<Output = Result<(), ErrorCode>>;
     fn handshake(&self, env: &str) -> Handshake;
     fn wait(
@@ -515,6 +539,11 @@ async fn update_daemon(
                 .await
                 .map(|()| true)
         }
+        DaemonAction::UpdateDesktop => {
+            host.event(Event::Progress(id, Progress::Downloading));
+            let prepared = prepare_desktop(host, id, target).await?;
+            commit_desktop(host, id, prepared, target).await
+        }
         DaemonAction::RestartBundled => {
             host.event(Event::Progress(id, Progress::Restarting));
             host.restart(id).await.map_err(Problem::Rpc)?;
@@ -522,6 +551,47 @@ async fn update_daemon(
                 .await
                 .map(|()| true)
         }
+    }
+}
+
+async fn prepare_desktop(
+    host: &impl UpdateHost,
+    id: &str,
+    target: &DaemonTarget,
+) -> Result<DesktopUpdateId, Problem> {
+    host.prepare_desktop(
+        id,
+        DesktopUpdateTarget {
+            target_version: target.version.clone(),
+            channel: target.channel,
+        },
+    )
+    .await
+}
+
+async fn commit_desktop(
+    host: &impl UpdateHost,
+    id: &str,
+    prepared: DesktopUpdateId,
+    target: &DaemonTarget,
+) -> Result<bool, Problem> {
+    host.event(Event::Progress(id, Progress::Restarting));
+    host.commit_desktop(id, prepared, &target.version).await?;
+    Ok(true)
+}
+
+async fn stage_daemon(
+    host: &impl UpdateHost,
+    id: &str,
+    target: &DaemonTarget,
+) -> Result<Option<DesktopUpdateId>, Problem> {
+    match target.action {
+        DaemonAction::Update if target.staging => {
+            let _stage = host.daemon(id, params(target, true)).await;
+            Ok(None)
+        }
+        DaemonAction::UpdateDesktop => prepare_desktop(host, id, target).await.map(Some),
+        DaemonAction::Update | DaemonAction::RestartBundled => Ok(None),
     }
 }
 
@@ -567,17 +637,21 @@ pub async fn execute(host: &impl UpdateHost, plan: &Plan) {
     for machine in &plan.machines {
         if let Some(target) = &machine.daemon {
             match target.action {
-                DaemonAction::Update => {
+                DaemonAction::Update | DaemonAction::UpdateDesktop => {
                     let (send, receive) = oneshot::channel();
                     staging.push(async move {
-                        if target.staging {
-                            let _stage = host.daemon(&machine.id, params(target, true)).await;
-                        }
-                        let _receiver = send.send(());
+                        let result = stage_daemon(host, &machine.id, target).await;
+                        let _receiver = send.send(result);
                     });
                     remotes.push(async move {
-                        let _stage = receive.await;
-                        let result = update_daemon(host, &machine.id, target).await;
+                        let result = match receive.await {
+                            Ok(Ok(Some(prepared))) => {
+                                commit_desktop(host, &machine.id, prepared, target).await
+                            }
+                            Ok(Ok(None)) => update_daemon(host, &machine.id, target).await,
+                            Ok(Err(error)) => Err(error),
+                            Err(_) => Err(Problem::InvalidReply),
+                        };
                         host.event(Event::DaemonFinished(&machine.id, result));
                     });
                 }

@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::future;
 
-use futures::stream;
+use futures::{StreamExt, stream};
 use s1_protocol::{
     ErrorCode,
     model::AgentInfo,
@@ -9,7 +9,9 @@ use s1_protocol::{
     update::{
         AgentUpdateResult, AgentUpdateState, AgentUpdateStatus, DaemonInstallation, DaemonRelease,
         DaemonUpdateAccepted, DaemonUpdateParams, DaemonUpdatePhase, DaemonUpdateState,
-        ReleaseChannel, RollbackReason, UpdateCapabilities, UpdateOutcome, UpdateOutcomeStatus,
+        DesktopUpdateCapability, DesktopUpdateFailure, DesktopUpdateId, DesktopUpdatePhase,
+        DesktopUpdateState, DesktopUpdateStatus, DesktopUpdateTarget, ReleaseChannel,
+        RollbackReason, UpdateCapabilities, UpdateOutcome, UpdateOutcomeStatus,
     },
 };
 
@@ -49,6 +51,7 @@ fn machine<'a>(id: &'a str, hello: &'a HelloResult) -> Machine<'a> {
         daemon_updates: true,
         bundled_here: false,
         daemon_update: None,
+        desktop_update: None,
         agents: &[],
         running: 2,
     }
@@ -402,8 +405,6 @@ async fn updates_time_out_the_missing_outcome_without_accepting_the_version_alon
     );
 }
 
-use futures::StreamExt;
-
 fn update_state(status: AgentUpdateStatus) -> AgentUpdateState {
     AgentUpdateState {
         status,
@@ -449,6 +450,7 @@ struct Script {
     trace: RefCell<Vec<String>>,
     run: RefCell<Run>,
     restart: bool,
+    desktop_failures: RefCell<std::collections::BTreeMap<String, DesktopUpdateFailure>>,
     #[cfg(feature = "net")]
     recovery: Option<Recovery>,
 }
@@ -466,6 +468,7 @@ impl Script {
             trace: RefCell::default(),
             run: RefCell::new(Run::new(plan, 0)),
             restart,
+            desktop_failures: RefCell::default(),
             #[cfg(feature = "net")]
             recovery: None,
         }
@@ -532,6 +535,54 @@ impl UpdateHost for Script {
             update_id: (!params.stage_only).then(|| env.to_owned()),
             staged_only: params.stage_only,
         })
+    }
+
+    async fn prepare_desktop(
+        &self,
+        env: &str,
+        target: DesktopUpdateTarget,
+    ) -> Result<DesktopUpdateId, Problem> {
+        self.record(format!("prepare desktop {env} {}", target.target_version));
+        let id = DesktopUpdateId {
+            update_id: env.to_owned(),
+        };
+        let mut state = desktop_state(env, target, DesktopUpdatePhase::Ready);
+        if let Some(failure) = self.desktop_failures.borrow_mut().remove(env) {
+            state.phase = DesktopUpdatePhase::Failed;
+            state.failure = Some(failure);
+        }
+        wait_for_desktop_update(
+            stream::iter([(connection(1, true, "1.0.0", None), Some(state))]),
+            future::pending(),
+            1,
+            &id,
+            DesktopUpdateWait::Phase(DesktopUpdatePhase::Ready),
+        )
+        .await?;
+        Ok(id)
+    }
+
+    async fn commit_desktop(
+        &self,
+        env: &str,
+        update: DesktopUpdateId,
+        target: &str,
+    ) -> Result<(), Problem> {
+        self.record(format!("commit desktop {env}"));
+        assert_eq!(update.update_id, env);
+        let result = wait_for_desktop_update(
+            stream::iter([
+                (connection(1, false, "1.0.0", None), None),
+                (connection(2, true, target, None), None),
+            ]),
+            future::pending(),
+            1,
+            &update,
+            DesktopUpdateWait::Version(target),
+        )
+        .await;
+        self.record(format!("reconnect desktop {env}"));
+        result
     }
 
     async fn restart(&self, env: &str) -> Result<(), ErrorCode> {
@@ -1192,5 +1243,180 @@ fn retry_includes_only_failed_items_even_when_new_updates_appear() {
         !offer
             .select(Selection::Failed, None, None, None)
             .has_updates()
+    );
+}
+
+fn desktop_state(
+    id: &str,
+    target: DesktopUpdateTarget,
+    phase: DesktopUpdatePhase,
+) -> DesktopUpdateState {
+    DesktopUpdateState {
+        update_id: id.to_owned(),
+        target,
+        phase,
+        progress_percent: None,
+        failure: None,
+    }
+}
+
+fn bundled_desktop() -> HelloResult {
+    let mut bundled = hello("1.0.0");
+    bundled.update.installation = Some(DaemonInstallation::AppBundled);
+    bundled.update.desktop_update = Some(DesktopUpdateCapability::Available);
+    bundled
+}
+
+#[test]
+fn updates_plan_remote_desktop_using_current_registration_and_count_running_chats() {
+    let bundled = bundled_desktop();
+    let app = AppUpdate::app("1.2.0");
+    let release = DaemonRelease {
+        version: "1.3.0".into(),
+        channel: ReleaseChannel::Stable,
+    };
+    let observed = |capability| DesktopUpdateStatus {
+        capability,
+        update: None,
+    };
+    for (capability, skip) in [
+        (None, Some(Skip::UpdateOnThatMachine)),
+        (
+            Some(DesktopUpdateCapability::Disabled),
+            Some(Skip::DesktopUpdatesDisabled),
+        ),
+        (Some(DesktopUpdateCapability::Available), None),
+    ] {
+        let status = observed(capability);
+        let mut machine = machine("studio", &bundled);
+        machine.desktop_update = Some(&status);
+        let fleet = plan(
+            "1.1.0",
+            ReleaseChannel::Stable,
+            Some(app.clone()),
+            Some(&release),
+            &[machine],
+        );
+        let row = &fleet.machines[0];
+        assert_eq!(row.skip, skip);
+        if skip.is_none() {
+            let target = row.daemon.as_ref().unwrap();
+            assert_eq!(target.action, DaemonAction::UpdateDesktop);
+            assert_eq!(target.version, "1.3.0");
+            assert_eq!(fleet.interrupted(), 2);
+            assert!(fleet.needs_confirmation("local"));
+            assert!(
+                fleet
+                    .update_keys()
+                    .contains(&r#"["desktop","studio","1.3.0"]"#.to_owned())
+            );
+        } else {
+            assert_eq!(fleet.interrupted(), 0);
+        }
+    }
+    let mut remote = machine("studio", &bundled);
+    remote.daemon_updates = false;
+    let fleet = plan("1.1.0", ReleaseChannel::Stable, Some(app), None, &[remote]);
+    assert_eq!(fleet.machines[0].skip, Some(Skip::NoPermission));
+}
+
+#[tokio::test]
+async fn updates_prepare_remote_desktops_before_providers_finish_and_reconnect_before_installing_locally()
+ {
+    let bundled = bundled_desktop();
+    let mut studio = machine("studio", &bundled);
+    let providers = [agent("fake", "install", true)];
+    studio.agents = &providers;
+    let plan = plan(
+        "1.1.0",
+        ReleaseChannel::Stable,
+        Some(AppUpdate::app("1.2.0")),
+        None,
+        &[studio, machine("broken", &bundled)],
+    );
+    let host = Script::new(&plan, true);
+    host.desktop_failures
+        .borrow_mut()
+        .insert("broken".to_owned(), DesktopUpdateFailure::Interrupted);
+    execute(&host, &plan).await;
+    assert_eq!(
+        *host.trace.borrow(),
+        [
+            "prepare desktop broken 1.2.0",
+            "prepare desktop studio 1.2.0",
+            "agent studio/fake",
+            "agent settled studio/fake",
+            "commit desktop studio",
+            "reconnect desktop studio",
+            "download app",
+            "countdown",
+            "install app",
+        ]
+    );
+    let targets = {
+        let mut run = host.run.borrow_mut();
+        assert_eq!(
+            run.machines[0].daemon_failure,
+            Some(Problem::Desktop(DesktopUpdateFailure::Interrupted))
+        );
+        assert!(run.machines[1].daemon_updated);
+        run.retry(10, None)
+    };
+    assert_eq!(targets.len(), 1);
+    host.trace.borrow_mut().clear();
+    retry_daemons(&host, &[(&targets[0].0, &targets[0].1)]).await;
+    assert_eq!(
+        *host.trace.borrow(),
+        [
+            "prepare desktop broken 1.2.0",
+            "commit desktop broken",
+            "reconnect desktop broken"
+        ]
+    );
+    assert!(!host.run.borrow().failed());
+}
+
+#[tokio::test]
+async fn updates_desktop_wait_matches_the_token_and_requires_the_exact_new_version() {
+    let id = DesktopUpdateId {
+        update_id: "prepared".into(),
+    };
+    let target = DesktopUpdateTarget {
+        target_version: "1.2.0".into(),
+        channel: ReleaseChannel::Stable,
+    };
+    let state = desktop_state("unrelated", target, DesktopUpdatePhase::Ready);
+    let timed_out = wait_for_desktop_update(
+        stream::iter([(connection(1, true, "1.0.0", None), Some(state))]).chain(stream::pending()),
+        future::ready(()),
+        1,
+        &id,
+        DesktopUpdateWait::Phase(DesktopUpdatePhase::Ready),
+    )
+    .await;
+    assert_eq!(
+        timed_out,
+        Err(Problem::Desktop(DesktopUpdateFailure::Timeout))
+    );
+    let wrong_version = wait_for_desktop_update(
+        stream::iter([(connection(2, true, "1.3.0", None), None)]),
+        future::pending(),
+        1,
+        &id,
+        DesktopUpdateWait::Version("1.2.0"),
+    )
+    .await;
+    assert_eq!(wrong_version, Err(Problem::WrongVersion));
+    let lost = wait_for_desktop_update(
+        stream::iter([(connection(2, true, "1.0.0", None), None)]),
+        future::pending(),
+        1,
+        &id,
+        DesktopUpdateWait::Phase(DesktopUpdatePhase::Ready),
+    )
+    .await;
+    assert_eq!(
+        lost,
+        Err(Problem::Desktop(DesktopUpdateFailure::Interrupted))
     );
 }
