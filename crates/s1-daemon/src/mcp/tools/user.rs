@@ -94,7 +94,7 @@ pub enum Saved {
     Saved,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Unsaved {
     Declined,
@@ -103,7 +103,7 @@ pub enum Unsaved {
 }
 
 impl Unsaved {
-    fn note(&self) -> &'static str {
+    pub fn note(&self) -> &'static str {
         match self {
             Self::Declined => {
                 "The user declined. Don't ask for it in chat or another way; say what's blocked and go on without it."

@@ -14,7 +14,7 @@ use crate::forge::pull_requests::{
 };
 use crate::mcp::error::{FailureTag, ensure_local};
 
-const CHILD_REPORT: &str =
+pub const CHILD_REPORT: &str =
     "End your reply with: PR <full URL>, head <SHA>, checks and reviews <state>.";
 const PAGE_SIZE: usize = 50;
 
