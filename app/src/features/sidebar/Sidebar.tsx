@@ -20,7 +20,7 @@ import { SectionHeader } from "./SectionHeader";
 import { ThreadRow } from "./ThreadRow";
 import { hiddenNavigationEntries, markSeen, passesFilter } from "./view";
 import { rowsMayMove, setListOrigin } from "./shiftGuard";
-import { glide, retain } from "../../ui/motion";
+import { glide, retain, Reveal } from "../../ui/motion";
 import { ChatsSection, WorkspaceSection } from "./WorkspaceSection";
 import { shortcuts } from "../../shared/shortcuts";
 
@@ -35,15 +35,15 @@ function Pinned() {
   const flow = glide(() => kept().map((entry) => threadKey(entry.item)).join("\n"), undefined, "snap");
   return (
     <If when={kept().length > 0}>
-      <View class="gap-1" onLayout={rowsMayMove}>
+      <View onLayout={rowsMayMove}>
         <SectionHeader label={t("sidebar.pinned")} open={pinnedOpen()} testID="pinned-toggle" onToggle={() => pinnedOpen.set(!pinnedOpen())} />
-        <If when={pinnedOpen()}>
-          <View ref={flow} class="w-full gap-0.5" onLayout={rowsMayMove}>
+        <Reveal open={pinnedOpen()} animate class="-mx-1" content={
+          <View ref={flow} class="w-full gap-0.5 px-1 pt-0.5" onLayout={rowsMayMove}>
             <Each of={kept()} key={(entry) => threadKey(entry.item)}>
               {(entry) => <ThreadRow thread={entry().item} leaving={entry().leaving} arriving={entry().arriving} />}
             </Each>
           </View>
-        </If>
+        } />
       </View>
     </If>
   );

@@ -182,10 +182,6 @@ export function childrenOf(root: ThreadView, all: ThreadView[]): ThreadView[] {
   return all.filter((thread) => thread.parentThreadId === root.threadId && thread.envId === root.envId && thread.creationSource !== "sideChat");
 }
 
-export function withChildren(roots: ThreadView[], all: ThreadView[]): ThreadView[] {
-  return roots.flatMap((root) => (isFolded(root) ? [root] : [root, ...childrenOf(root, all)]));
-}
-
 export function hiddenUrgency(children: ThreadView[]): RowState | null {
   const states = children.map(rowState);
   if (states.includes("attention")) return "attention";
