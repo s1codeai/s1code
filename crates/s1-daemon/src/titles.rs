@@ -231,7 +231,8 @@ pub fn messages(items: &[Item]) -> Vec<Message> {
             | ItemBody::Generic { .. }
             | ItemBody::ContextReset { .. }
             | ItemBody::System { .. }
-            | ItemBody::SecretRequest { .. } => None,
+            | ItemBody::SecretRequest { .. }
+            | ItemBody::HtmlRender { .. } => None,
         })
         .collect()
 }

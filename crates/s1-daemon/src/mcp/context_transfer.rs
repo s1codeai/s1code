@@ -47,7 +47,8 @@ fn summarize(item: &Item) -> Option<String> {
         | ItemBody::Generic { .. }
         | ItemBody::ContextReset { .. }
         | ItemBody::System { .. }
-        | ItemBody::SecretRequest { .. } => None,
+        | ItemBody::SecretRequest { .. }
+        | ItemBody::HtmlRender { .. } => None,
     }
 }
 
@@ -90,7 +91,8 @@ fn side_chat_digest(items: &[Item], budget: usize) -> String {
             | ItemBody::Generic { .. }
             | ItemBody::ContextReset { .. }
             | ItemBody::System { .. }
-            | ItemBody::SecretRequest { .. } => continue,
+            | ItemBody::SecretRequest { .. }
+            | ItemBody::HtmlRender { .. } => continue,
         };
         if text.is_empty() {
             continue;

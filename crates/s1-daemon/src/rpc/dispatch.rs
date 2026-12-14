@@ -7,9 +7,9 @@ use s1_protocol::ops::{
     AttachmentImageRead, AttachmentUpload, CheckpointRollback, DaemonInfoGet, DaemonRestart,
     EditorList, EditorOpen, Empty, GitActionInfoGet, GitCommitMessageGenerate, GitCommitsList,
     GitDiffGet, GitHistoryGet, GitPull, GitRefsList, GitRunStackedAction, GitStatusRefresh,
-    GitSummaryGet, Hello, MessageSend, PermissionResolve, ProjectCloneCancel, ProjectCloneRetry,
-    ProjectCloneStart, ProjectCreate, ProjectCreateNew, ProjectEnsureScratch, ProjectRemove,
-    ProjectUpdate, ProjectWorktreeRefsGet, ProviderAuthCancel, ProviderAuthComplete,
+    GitSummaryGet, Hello, HtmlRenderRead, MessageSend, PermissionResolve, ProjectCloneCancel,
+    ProjectCloneRetry, ProjectCloneStart, ProjectCreate, ProjectCreateNew, ProjectEnsureScratch,
+    ProjectRemove, ProjectUpdate, ProjectWorktreeRefsGet, ProviderAuthCancel, ProviderAuthComplete,
     ProviderAuthRespond, ProviderAuthStart, ProviderAuthState, ProviderInstallCancel,
     ProviderInstallStart, ProviderInstallState, ProviderLogin, ProviderRefresh,
     ProviderSetupTerminal, QuestionAnswer, RunCancel, SecretAnswer, SettingsGet, SettingsUpdate,
@@ -191,6 +191,7 @@ routes! {
         WorkspaceImageRead => |e: &Engine, p| e.read_workspace_image(&p),
         ToolOutputImageRead => |e: &Engine, p| e.read_tool_output_image(&p),
         AttachmentImageRead => |e: &Engine, p| e.read_attachment_image(&p),
+        HtmlRenderRead => |e: &Engine, p| e.read_html_render(&p),
     }
     detached {
         AgentCatalog => |e, p| e.agent_catalog(p),
@@ -312,7 +313,8 @@ pub(crate) fn is_detached(op: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use s1_protocol::ops::{
-        AttachmentImageRead, ToolOutputImageRead, WorkspaceFileRead, WorkspaceImageRead,
+        AttachmentImageRead, HtmlRenderRead, ToolOutputImageRead, WorkspaceFileRead,
+        WorkspaceImageRead,
     };
     use s1_protocol::rpc::Op;
 
@@ -374,7 +376,8 @@ mod tests {
                 WorkspaceFileRead::NAME,
                 WorkspaceImageRead::NAME,
                 ToolOutputImageRead::NAME,
-                AttachmentImageRead::NAME
+                AttachmentImageRead::NAME,
+                HtmlRenderRead::NAME
             ]
         );
     }

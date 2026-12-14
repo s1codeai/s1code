@@ -503,7 +503,8 @@ fn message_hits(
                 | ItemBody::Generic { .. }
                 | ItemBody::ContextReset { .. }
                 | ItemBody::System { .. }
-                | ItemBody::SecretRequest { .. } => continue,
+                | ItemBody::SecretRequest { .. }
+                | ItemBody::HtmlRender { .. } => continue,
             };
             let Some((quality, offset)) = message_quality(&text, query, exact) else {
                 continue;

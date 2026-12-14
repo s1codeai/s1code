@@ -532,6 +532,17 @@ pub struct WorkspaceFileContent {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HtmlRenderParams {
+    pub thread_id: ThreadId,
+    pub attachment_id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HtmlRenderContent {
+    pub html: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkspaceImageContent {
     pub mime_type: String,
     pub data_base64: String,
@@ -687,6 +698,7 @@ op_table! {
     MessageSend = "message.send": MessageSendParams => MessageAccepted;
     AttachmentUpload = "attachment.upload": AttachmentUploadParams => crate::attachment::Attachment;
     AttachmentImageRead = "attachment.image.read": AttachmentImageParams => WorkspaceImageContent;
+    HtmlRenderRead = "html_render.read": HtmlRenderParams => HtmlRenderContent;
     RunCancel = "run.cancel": ThreadRef => Empty;
     PermissionResolve = "permission.resolve": PermissionResolveParams => Empty;
     QuestionAnswer = "question.answer": QuestionAnswerParams => Empty;

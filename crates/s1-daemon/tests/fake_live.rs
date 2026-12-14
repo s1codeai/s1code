@@ -2555,6 +2555,10 @@ async fn fake_render_preserves_fences_including_large_and_untrusted_markdown() {
     let (temp, repo) = sandbox();
     let h = Harness::new(temp, &repo).await;
     let items = h.run("render").await;
+    assert!(items.iter().any(|item| matches!(
+        &item.body,
+        ItemBody::HtmlRender { title, height: 240, .. } if title == "Parser report"
+    )));
     let text = items
         .iter()
         .find_map(|item| match &item.body {
@@ -2564,6 +2568,7 @@ async fn fake_render_preserves_fences_including_large_and_untrusted_markdown() {
         .unwrap();
     assert!(text.contains("parser-flow.svg>)\n\n![Missing preview](missing-preview.png)"));
     assert!(text.contains("```mermaid\nflowchart LR\n  Input --> Parser --> Output\n```"));
+    assert!(text.contains("click A href \"https://example.invalid/diagram-click\""));
     assert!(text.contains("```html\n<article><h1>Parser report</h1></article>\n```"));
     assert!(
         text.contains("<script>void 0</script><img src=\"https://example.invalid/preview.png\">")

@@ -44,7 +44,9 @@ pub async fn send_to_user(cx: &Context<'_>, args: SendToUserArgs) -> ToolResult<
     let caller = cx.caller()?;
     cx.engine
         .runtime(&caller.thread_id)
-        .send_to_user(args.message.clone())
+        .show(ItemBody::AgentMsg {
+            text: args.message.clone(),
+        })
         .await
         .map_err(|_| {
             ToolError::new(

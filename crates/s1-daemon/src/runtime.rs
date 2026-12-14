@@ -224,8 +224,8 @@ pub enum Command {
         params: s1_protocol::checkpoint::CheckpointRollbackParams,
         reply: oneshot::Sender<Result<s1_protocol::checkpoint::CheckpointRollbackResult, RpcError>>,
     },
-    SendToUser {
-        text: String,
+    Show {
+        body: ItemBody,
         reply: oneshot::Sender<Result<(), RpcError>>,
     },
     OpenSecret {
@@ -305,8 +305,8 @@ impl RuntimeHandle {
         self.ask(|reply| Command::Rollback { params, reply }).await
     }
 
-    pub async fn send_to_user(&self, text: String) -> Result<(), RpcError> {
-        self.ask(|reply| Command::SendToUser { text, reply }).await
+    pub async fn show(&self, body: ItemBody) -> Result<(), RpcError> {
+        self.ask(|reply| Command::Show { body, reply }).await
     }
 
     pub async fn open_secret(&self, item_id: ItemId, body: ItemBody) -> Result<(), RpcError> {
@@ -640,8 +640,8 @@ impl Runtime {
             } => {
                 let _ = reply.send(self.answer_question(&request_id, answers));
             }
-            Command::SendToUser { text, reply } => {
-                let _ = reply.send(self.send_to_user(text));
+            Command::Show { body, reply } => {
+                let _ = reply.send(self.show(body));
             }
             Command::OpenSecret {
                 item_id,

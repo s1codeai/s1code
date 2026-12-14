@@ -123,7 +123,8 @@ impl Store {
             | ItemBody::Generic { .. }
             | ItemBody::ContextReset { .. }
             | ItemBody::System { .. }
-            | ItemBody::SecretRequest { .. } => CheckpointRollbackResult::default(),
+            | ItemBody::SecretRequest { .. }
+            | ItemBody::HtmlRender { .. } => CheckpointRollbackResult::default(),
         })
     }
 

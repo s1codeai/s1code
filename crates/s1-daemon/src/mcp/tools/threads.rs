@@ -395,6 +395,7 @@ fn item_type(body: &ItemBody) -> &'static str {
         ItemBody::Generic { .. } => "dynamic_tool",
         ItemBody::ContextReset { .. } | ItemBody::System { .. } => "system_notice",
         ItemBody::SecretRequest { .. } => "secret_request",
+        ItemBody::HtmlRender { .. } => "dynamic_tool",
     }
 }
 
@@ -443,6 +444,7 @@ fn item_text(body: &ItemBody) -> Option<String> {
             secret_status,
             ..
         } => Some(format!("{label} ({secret_status})")),
+        ItemBody::HtmlRender { title, .. } => Some(title.clone()),
         ItemBody::ContextReset { .. } | ItemBody::System { .. } => None,
     }
 }
@@ -495,7 +497,8 @@ fn timeline_item(
         | ItemBody::Generic { .. }
         | ItemBody::ContextReset { .. }
         | ItemBody::System { .. }
-        | ItemBody::SecretRequest { .. } => (None, None),
+        | ItemBody::SecretRequest { .. }
+        | ItemBody::HtmlRender { .. } => (None, None),
     };
     TimelineItem {
         position,

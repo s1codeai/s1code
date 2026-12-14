@@ -29,6 +29,10 @@ Text you write before a tool call may reach the user only as a one-line summary.
 
 pub const REQUEST_SECRET: &str = r#"- A login, token, PIN, pairing code or sudo password only the user can give: call `request_secret`, not a chat ask or a handoff. Not for access you have. Sudo: if `sudo -n <cmd>` needs a password, use `delivery: "file"` and run `sudo -S -p '' <cmd> < "$file"`; the password takes stdin, so give other input as a file argument."#;
 
+pub const VISUALS: &str = r#"### Visuals
+
+- Answer data with a trend or comparison with a chart and show any visual asked for here: pass an HTML file or inline HTML to `html_render`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. An image to post, send or use elsewhere: a `.png` file path, never `html_render`."#;
+
 pub const PULL_REQUEST_LINKING: &str = r#"<pull_request_linking>
 Link each PR you create, take over, or push to: link_pull_request, or link_pull_requests for several, full URL, every stack layer, as your next call. Host tools don't link for you. If linking fails, say so. Skip PRs you only read or review and PRs named only as background. Call watch_pull_request when asked to monitor or babysit, or when work you were asked to do, such as a merge, still waits on checks or reviews, even after an earlier unwatch. Finish any needed branch update and push first, then watch and end your turn. Otherwise act now or hand back. Delegated children never watch, even if the brief says babysit. After PR work, a child's last line is: PR <full URL>, head <SHA>, checks and reviews <state>. Links and watches persist across pushes. For PR waits, no sleep, loops, gh --watch, Monitor or ScheduleWakeup. Before handback, call unwatch_pull_request on any PR you watch. When pull_request_* tools are listed, use them, ci_logs and ci_rerun for PRs and checks, not forge CLIs, unless the user asks. pull_request_create links for you.
 If available, call link_issue for each issue you take on or file, even via CLI; skip issues you only read.
@@ -43,6 +47,10 @@ pub fn for_agent(kind: AgentKind) -> Vec<Instruction> {
         Instruction {
             key: "s1code_orchestration_02".into(),
             text: format!("{THREADS_AND_ENVIRONMENTS}\n{REQUEST_SECRET}\n{TOOLS_LOAD_LATE}"),
+        },
+        Instruction {
+            key: "s1code_visuals".into(),
+            text: VISUALS.into(),
         },
         Instruction {
             key: "pull_request_linking".into(),
@@ -89,6 +97,9 @@ mod tests {
         for kind in [AgentKind::Claude, AgentKind::Codex, AgentKind::Acp] {
             assert!(text(kind).contains("call `request_secret`, not a chat ask"));
             assert!(!text(kind).contains("schedule_task"));
+            assert!(text(kind).contains("inline HTML to `html_render`"));
+            assert!(!text(kind).contains("html_preview"));
+            assert!(!text(kind).contains("preview_"));
         }
     }
 }

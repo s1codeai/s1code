@@ -2747,6 +2747,205 @@ async fn send_to_user_shows_markdown_verbatim_as_an_agent_message_like_t3() {
     }
 }
 
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+
+impl SecretHarness {
+    fn render_item(&self) -> Option<Item> {
+        self.h
+            .engine
+            .store()
+            .timeline(&self.h.thread.thread_id)
+            .unwrap()
+            .into_iter()
+            .find(|item| matches!(item.body, ItemBody::HtmlRender { .. }))
+    }
+
+    fn read_render(&self, attachment_id: &str) -> Result<String, s1_protocol::RpcError> {
+        self.h
+            .engine
+            .read_html_render(&s1_protocol::ops::HtmlRenderParams {
+                thread_id: self.h.thread.thread_id.clone(),
+                attachment_id: attachment_id.to_owned(),
+            })
+            .map(|content| content.html)
+    }
+
+    fn set_mode(&self, mode: PermissionMode) {
+        let patch = serde_json::from_value(json!({
+            "thread_id": self.h.thread.thread_id,
+            "permission_mode": mode,
+        }))
+        .unwrap();
+        self.h
+            .engine
+            .store()
+            .update_thread(&patch, now_ms())
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn html_render_stores_the_page_and_shows_it_in_the_turn_like_t3() {
+    let s = secret_harness().await;
+    let image = s.data.path().join("chart.png");
+    std::fs::write(&image, PNG).unwrap();
+    let html = format!(
+        "<!doctype html><h1>Report</h1><img alt=\"{0}\" src=\"{0}\">",
+        image.display()
+    );
+    let rendered = s
+        .call(
+            "html_render",
+            json!({ "html": html, "title": "  Weekly report ", "height": 5000 }),
+        )
+        .await
+        .unwrap();
+    let reference = &rendered["htmlRender"];
+    let attachment_id = reference["attachmentId"].as_str().unwrap().to_owned();
+    assert_eq!(reference["title"], "Weekly report");
+    assert_eq!(reference["height"], 2000);
+    assert_eq!(
+        rendered["message"],
+        "Shown to the reader above your reply. Don't mention or describe the page; reply with only what it doesn't already say."
+    );
+    assert!(attachment_id.ends_with("-html"), "{attachment_id}");
+    let item = s.render_item().unwrap();
+    assert_eq!(item.status, ItemStatus::Completed);
+    assert_eq!(
+        item.body,
+        ItemBody::HtmlRender {
+            attachment_id: attachment_id.clone(),
+            title: "Weekly report".into(),
+            height: 2000,
+        }
+    );
+    let stored = s.read_render(&attachment_id).unwrap();
+    assert!(stored.contains("<h1>Report</h1>"));
+    assert!(stored.contains(&format!("alt=\"{}\"", image.display())));
+    assert!(stored.contains("src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==\""));
+    assert!(
+        s.read_render("pending-00000000-0000-0000-0000-000000000000-html")
+            .is_err()
+    );
+
+    let page = s.data.path().join("page.html");
+    std::fs::write(&page, "<!doctype html><p>From a file</p>").unwrap();
+    let from_file = s
+        .call(
+            "html_render",
+            json!({ "path": page.display().to_string(), "title": "File", "height": 10 }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(from_file["htmlRender"]["height"], 80);
+    let id = from_file["htmlRender"]["attachmentId"].as_str().unwrap();
+    assert_eq!(
+        s.read_render(id).unwrap(),
+        "<!doctype html><p>From a file</p>"
+    );
+
+    let listed = rpc(&s.h, &s.token, "tools/list", json!({})).await;
+    let tool = listed["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "html_render")
+        .cloned()
+        .unwrap();
+    let description = tool["description"].as_str().unwrap();
+    assert!(description.contains("Frame fits height to 2000px."));
+    assert!(!description.contains("html_preview"));
+    assert!(!description.contains("mobile"));
+    assert_eq!(tool["annotations"]["readOnlyHint"], true);
+}
+
+#[tokio::test]
+async fn html_render_rejects_pages_it_cannot_show_like_t3() {
+    let s = secret_harness().await;
+    let call = |args: Value| s.call("html_render", args);
+    let both =
+        call(json!({ "html": "<p>x</p>", "path": "/tmp/x.html", "title": "x", "height": 100 }))
+            .await
+            .unwrap();
+    assert_eq!(both["code"], "invalid_request");
+    assert_eq!(both["message"], "Pass exactly one of html or path.");
+    let neither = call(json!({ "title": "x", "height": 100 })).await.unwrap();
+    assert_eq!(neither["message"], "Pass exactly one of html or path.");
+    let untitled = call(json!({ "html": "<p>x</p>", "title": "", "height": 100 }))
+        .await
+        .unwrap();
+    assert_eq!(untitled["code"], "invalid_request");
+    let tall = call(
+        json!({ "html": "<style>main{min-height:100vh}</style>", "title": "x", "height": 100 }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(tall["code"], "invalid_request");
+    assert!(
+        tall["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("The page uses a viewport height unit (100vh).")
+    );
+    let missing = s.data.path().join("missing.png");
+    let absent = call(json!({
+        "html": format!("<img src=\"{}\">", missing.display()),
+        "title": "x",
+        "height": 100,
+    }))
+    .await
+    .unwrap();
+    assert_eq!(absent["code"], "invalid_request");
+    assert_eq!(
+        absent["message"],
+        format!(
+            "These local images could not be read: {}. Use absolute paths to existing image files, or remove them.",
+            missing.display()
+        )
+    );
+    let secret = s.data.path().join("key.png");
+    std::fs::write(&secret, "SECRET=1").unwrap();
+    let disguised = call(json!({
+        "html": format!("<img src=\"{}\">", secret.display()),
+        "title": "x",
+        "height": 100,
+    }))
+    .await
+    .unwrap();
+    assert_eq!(disguised["code"], "invalid_request");
+    let text = s.data.path().join("notes.txt");
+    std::fs::write(&text, "<!doctype html>").unwrap();
+    let not_html = call(json!({ "path": text.display().to_string(), "title": "x", "height": 100 }))
+        .await
+        .unwrap();
+    assert_eq!(not_html["code"], "invalid_request");
+    assert!(s.render_item().is_none());
+
+    s.set_mode(PermissionMode::Auto);
+    let by_path = call(json!({ "path": "/tmp/page.html", "title": "x", "height": 100 }))
+        .await
+        .unwrap();
+    assert_eq!(by_path["code"], "capability_denied");
+    assert_eq!(
+        by_path["message"],
+        "Pass html instead of path: only full-access threads may pass a path."
+    );
+    let image = s.data.path().join("chart.png");
+    std::fs::write(&image, PNG).unwrap();
+    let local = call(json!({
+        "html": format!("<img src=\"{}\">", image.display()),
+        "title": "x",
+        "height": 100,
+    }))
+    .await
+    .unwrap();
+    assert_eq!(local["code"], "capability_denied");
+    let inline = call(json!({ "html": "<p>Fine</p>", "title": "x", "height": 100 }))
+        .await
+        .unwrap();
+    assert!(inline["htmlRender"]["attachmentId"].is_string(), "{inline}");
+}
+
 #[tokio::test]
 async fn request_secret_saves_fields_to_owner_only_files_and_never_records_the_values() {
     let s = secret_harness().await;
