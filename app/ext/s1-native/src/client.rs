@@ -1914,10 +1914,46 @@ impl Client {
     ) -> Option<BranchPickerView> {
         branches::load(
             &env_id,
-            s1_protocol::ThreadId::from_raw(thread_id),
+            s1_protocol::workbench::WorkspaceSearchRoot::ThreadId(s1_protocol::ThreadId::from_raw(
+                thread_id,
+            )),
             &query,
             more,
             refresh,
+        )
+        .await
+    }
+
+    pub async fn project_branch_picker_load(
+        env_id: String,
+        project_id: String,
+        query: String,
+        more: bool,
+        refresh: bool,
+    ) -> Option<BranchPickerView> {
+        branches::load(
+            &env_id,
+            s1_protocol::workbench::WorkspaceSearchRoot::ProjectId(
+                s1_protocol::ProjectId::from_raw(project_id),
+            ),
+            &query,
+            more,
+            refresh,
+        )
+        .await
+    }
+
+    pub async fn project_branch_picker_select(
+        env_id: String,
+        project_id: String,
+        name: String,
+        create: bool,
+    ) -> BranchActionView {
+        branches::pick_in_project(
+            &env_id,
+            s1_protocol::ProjectId::from_raw(project_id),
+            name,
+            create,
         )
         .await
     }

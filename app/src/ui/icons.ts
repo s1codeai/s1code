@@ -33,6 +33,7 @@ import fileTree from "../../assets/icons/file-tree.svg";
 import filter from "../../assets/icons/filter.svg";
 import folder from "../../assets/icons/folder.svg";
 import folderOpen from "../../assets/icons/folder-open.svg";
+import history from "../../assets/icons/history.svg";
 import ignoreWhitespace from "../../assets/icons/ignore-whitespace.svg";
 import info from "../../assets/icons/info.svg";
 import keyboard from "../../assets/icons/keyboard.svg";
@@ -76,6 +77,7 @@ import web from "../../assets/icons/web.svg";
 import workbench from "../../assets/icons/workbench.svg";
 import workbenchOn from "../../assets/icons/workbench-on.svg";
 import workspaceAdd from "../../assets/icons/workspace-add.svg";
+import worktree from "../../assets/icons/worktree.svg";
 import wrapLines from "../../assets/icons/wrap-lines.svg";
 import zap from "../../assets/icons/zap.svg";
 import microCheck from "../../assets/icons/micro/check.svg";
@@ -120,6 +122,7 @@ export const icons = {
   filter,
   folder,
   "folder-open": folderOpen,
+  history,
   "ignore-whitespace": ignoreWhitespace,
   info,
   keyboard,
@@ -163,6 +166,7 @@ export const icons = {
   workbench,
   "workbench-on": workbenchOn,
   "workspace-add": workspaceAdd,
+  worktree,
   "wrap-lines": wrapLines,
   zap,
 };

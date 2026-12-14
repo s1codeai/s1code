@@ -1,10 +1,10 @@
 use std::path::Path;
 
-use s1_protocol::ids::ThreadId;
+use s1_protocol::ids::ProjectId;
 use s1_protocol::model::ThreadSummary;
 use s1_protocol::workbench::{
     ThreadSelectBranchParams, VcsCreateRefParams, VcsListRefsParams, VcsListRefsResult, VcsRef,
-    WorkspaceSearchRoot,
+    VcsSwitchRefParams, WorkspaceSearchRoot,
 };
 
 const PAGE_SIZE: u32 = 40;
@@ -80,9 +80,31 @@ pub fn select(thread: &ThreadSummary, ref_name: String) -> Option<ThreadSelectBr
 }
 
 pub fn create(thread: &ThreadSummary, query: &str) -> Option<VcsCreateRefParams> {
+    can_pick(thread)
+        .then(|| {
+            create_in(
+                WorkspaceSearchRoot::ThreadId(thread.thread_id.clone()),
+                query,
+            )
+        })
+        .flatten()
+}
+
+pub fn select_in_project(project: &ProjectId, ref_name: String) -> VcsSwitchRefParams {
+    VcsSwitchRefParams {
+        checkout: WorkspaceSearchRoot::ProjectId(project.clone()),
+        ref_name,
+    }
+}
+
+pub fn create_in_project(project: &ProjectId, query: &str) -> Option<VcsCreateRefParams> {
+    create_in(WorkspaceSearchRoot::ProjectId(project.clone()), query)
+}
+
+fn create_in(checkout: WorkspaceSearchRoot, query: &str) -> Option<VcsCreateRefParams> {
     let ref_name = sanitize_new_ref(query);
-    (can_pick(thread) && valid_new_ref(&ref_name)).then(|| VcsCreateRefParams {
-        checkout: WorkspaceSearchRoot::ThreadId(thread.thread_id.clone()),
+    valid_new_ref(&ref_name).then_some(VcsCreateRefParams {
+        checkout,
         ref_name,
         switch_ref: Some(true),
     })
@@ -90,7 +112,7 @@ pub fn create(thread: &ThreadSummary, query: &str) -> Option<VcsCreateRefParams>
 
 #[derive(Default)]
 pub struct BranchPicker {
-    thread: Option<ThreadId>,
+    root: Option<WorkspaceSearchRoot>,
     query: String,
     refs: Vec<VcsRef>,
     next_cursor: Option<u32>,
@@ -100,7 +122,7 @@ pub struct BranchPicker {
 impl BranchPicker {
     pub fn begin(
         &mut self,
-        thread: &ThreadId,
+        root: &WorkspaceSearchRoot,
         query: &str,
         more: bool,
         refresh: bool,
@@ -108,12 +130,12 @@ impl BranchPicker {
         let query = query.trim_ascii();
         let search = sanitize_new_ref(query);
         let cursor = if more {
-            if self.thread.as_ref() != Some(thread) || self.query != query {
+            if self.root.as_ref() != Some(root) || self.query != query {
                 return None;
             }
             Some(self.next_cursor?)
         } else {
-            self.thread = Some(thread.clone());
+            self.root = Some(root.clone());
             self.query = query.to_owned();
             self.refs.clear();
             self.next_cursor = None;
@@ -123,7 +145,7 @@ impl BranchPicker {
         Some((
             self.generation,
             VcsListRefsParams {
-                checkout: WorkspaceSearchRoot::ThreadId(thread.clone()),
+                checkout: root.clone(),
                 query: (!search.is_empty()).then_some(search),
                 cursor,
                 include_matching_remote_refs: None,
@@ -253,7 +275,8 @@ mod tests {
 
     #[test]
     fn pagination_keeps_unique_refs_and_rejects_old_search_results() {
-        let thread = ThreadId::from("thr_1");
+        let thread = WorkspaceSearchRoot::ThreadId("thr_1".into());
+        let project = WorkspaceSearchRoot::ProjectId("prj_1".into());
         let mut picker = BranchPicker::default();
         let (old, _) = picker.begin(&thread, "old", false, true).unwrap();
         let (new, params) = picker.begin(&thread, "new", false, false).unwrap();
@@ -280,6 +303,25 @@ mod tests {
         ));
         assert_eq!(picker.refs().len(), 2);
         assert!(!picker.has_more());
+        assert!(picker.begin(&project, "new", true, false).is_none());
+        let (_, params) = picker.begin(&project, "", false, false).unwrap();
+        assert_eq!(params.checkout, project);
+        assert!(picker.refs().is_empty());
+    }
+
+    #[test]
+    fn project_checkouts_switch_and_create_refs_without_a_thread() {
+        let project = ProjectId::from("prj_1");
+        let switch = select_in_project(&project, "main".into());
+        assert_eq!(
+            switch.checkout,
+            WorkspaceSearchRoot::ProjectId(project.clone())
+        );
+        assert_eq!(switch.ref_name, "main");
+        let created = create_in_project(&project, " topic  one ").unwrap();
+        assert_eq!(created.ref_name, "topic-one");
+        assert_eq!(created.switch_ref, Some(true));
+        assert!(create_in_project(&project, "HEAD").is_none());
     }
 
     #[test]

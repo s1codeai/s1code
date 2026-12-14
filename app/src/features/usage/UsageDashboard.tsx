@@ -19,7 +19,7 @@ import { SettingBlock, SettingCard, SettingGroup, SettingRow, SettingsHeader } f
 import { Txt } from "../../ui/Txt";
 import { StackedBar, UsageDot, UsageShare } from "../../ui/UsageCharts";
 import { settingText, Target } from "../settings/rows";
-import { LimitMeters } from "./UsageCard";
+import { LimitMeters } from "./LimitMeters";
 import { usageStatusLabel } from "./UsageMachineFilter";
 import { UsageCalendar, UsageTrend } from "./UsagePlots";
 import { UsageSummary } from "./UsageSummary";

@@ -15,11 +15,6 @@ for (const locale of ["en", "zh-CN"]) {
       await app.press("id:branch-picker-ref-main");
     }
     await app.waitFor("id:composer-branch-picker >> text:main");
-    await app.press("id:details-checkout-options");
-    await app.waitFor("id:details-location-copy");
-    await app.waitFor("id:checkout-copy-branch");
-    await app.keyboard.press("escape");
-    await app.waitFor("id:details-location-copy", { state: "gone" });
     await app.screenshot(`app/shots/branch-picker-after-${locale}.png`);
 
     await app.press("id:composer-branch-picker");

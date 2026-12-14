@@ -29,35 +29,6 @@ test("the reading inset and composer overhang stay aligned across the wide break
   expect(new Set(insets).size).toBe(1);
 });
 
-test("the usage card stays open in the hover gap and can be pinned", async ({ page }) => {
-  await page.goto("/");
-  await page.getByTestId("sidebar").getByRole("button", { name: "Fix the workspace sidebar hover and context menu", exact: true }).click();
-  const ring = page.getByTestId("context-ring");
-  const usage = page.getByTestId("usage-tip");
-  await ring.hover();
-  await expect(usage).toBeVisible();
-  const trigger = await ring.boundingBox();
-  const card = await usage.boundingBox();
-  if (!trigger || !card) throw new Error("Missing usage card bounds");
-  const x = trigger.x + trigger.width / 2;
-  const gap = (trigger.y + card.y + card.height) / 2;
-  expect(card.y + card.height).toBeLessThan(trigger.y);
-  await page.clock.install();
-  await page.mouse.move(x, gap);
-  await page.clock.runFor(300);
-  await expect(usage).toBeVisible();
-  await page.getByTestId("usage-card-context").hover();
-  await expect(usage).toBeVisible();
-  await page.mouse.move(4, 4);
-  await expect(usage).toBeHidden();
-  await ring.click();
-  await expect(usage).toBeVisible();
-  await page.mouse.move(4, 4);
-  await expect(usage).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(usage).toBeHidden();
-});
-
 test("the navigation preview aligns with the hovered message tick", async ({ page }) => {
   await startScenario(page, "tools", "Open a thread for message navigation");
   await expect(page.getByTestId("worked")).toBeVisible();
@@ -102,10 +73,10 @@ for (const width of [1180, 420]) {
     const task = await horizontalBounds(transcript.getByText("Verify sidebar interactions", { exact: true }).first());
     const user = await horizontalBounds(transcript.getByTestId(/^bubble-itm_/).first());
     const send = await horizontalBounds(page.getByTestId("send"));
-    const ring = await horizontalBounds(page.getByTestId("context-ring").locator("canvas"));
+    const picker = await horizontalBounds(page.getByTestId("agent-menu"));
     expect(composer.left).toBe(prose.left - 13);
     expect(composer.right).toBe(user.right + 13);
-    expect(ring.center).toBe(send.center);
+    expect(picker.right).toBe(send.right);
     expect(task.left).toBe(prose.left + 32);
     expect((await horizontalBounds(typed)).left).toBe(placeholder.left);
     await page.setViewportSize({ width, height: 480 });
@@ -131,14 +102,14 @@ for (const width of [1180, 420]) {
     const bar = await horizontalBounds(page.getByTestId("composer-bar"));
     const stackedEditor = await horizontalBounds(editor);
     const stackedSend = await horizontalBounds(page.getByTestId("send"));
-    const stackedRing = await horizontalBounds(page.getByTestId("context-ring").locator("canvas"));
+    const stackedPicker = await horizontalBounds(page.getByTestId("agent-menu"));
     const edBox = await editor.boundingBox();
     const sendBox = await page.getByTestId("send").boundingBox();
     expect(stackedEditor.left).toBeGreaterThanOrEqual(bar.left);
     expect(stackedEditor.right).toBeLessThanOrEqual(bar.right - 4);
     expect(stackedEditor.right - stackedEditor.left).toBeGreaterThan((bar.right - bar.left) - 12);
     expect((edBox?.y ?? 0) + (edBox?.height ?? 0)).toBeLessThanOrEqual(sendBox?.y ?? 0);
-    expect(stackedRing.center).toBe(stackedSend.center);
+    expect(stackedPicker.right).toBe(stackedSend.right);
     expect(warnings).toEqual([]);
   });
 }

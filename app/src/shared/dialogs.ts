@@ -25,15 +25,15 @@ export const searchOpen = () => searchDialog();
 export const setSearchOpen = (open: boolean) => searchDialog.set(open);
 export const settingsOpen = () => settingsDialog();
 
-const usageFocus = signal<{ section: "limits" | "tokens"; envId?: string } | null>(null);
+const usageFocus = signal<{ section: "limits" | "tokens" } | null>(null);
 
 export const usageSettingsRequest = () => usageFocus();
 export const usageSettingsFocus = () => usageFocus()?.section;
 
-export function openUsageSettings(section: "limits" | "tokens", envId?: string) {
+export function openUsageSettings(section: "limits" | "tokens") {
   batch(() => {
     openSettings("usage");
-    usageFocus.set({ section, envId });
+    usageFocus.set({ section });
   });
 }
 

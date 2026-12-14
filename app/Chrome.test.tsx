@@ -167,8 +167,6 @@ test("the title shows a static environment icon and thread tools show a read-onl
   expect(app.shows("id:workbench")).toBe(false);
   await app.press("id:thread-title");
   await app.waitFor("id:environment-summary", { state: "gone" });
-  await app.press("id:details-checkout-options");
-  await app.waitFor("id:details-location-copy");
 });
 
 test("the window chrome is translated", async () => {
