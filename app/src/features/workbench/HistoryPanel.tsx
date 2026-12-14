@@ -141,7 +141,7 @@ function CommitCard(props: { item: GitHistoryCommitView; subject: string; close:
             expanded={expanded()} testID="history-reveal-message" onPress={() => expanded.set(!expanded())}>
             <View class="flex-row items-center gap-1.5 p-1">
               <HintText label={props.subject} detail={[info().short, info().author].join(" · ")} />
-              <Chevron open={expanded()} small tone="3" />
+              <Chevron open={expanded()} size={12} tone="3" />
             </View>
           </Pressable>
         </View>
@@ -393,7 +393,7 @@ export function HistoryPanel(props: { active: boolean }) {
             </View>
           )}
         </If>
-        <IconButton icon="refresh" iconSize={14} label={t("diff.refresh")} tip
+        <IconButton icon="refresh" size={24} iconSize={14} label={t("diff.refresh")} tip
           disabled={loading() || !online() || isScratchThread(currentThread())}
           onPress={() => load()} testID="history-refresh" />
       </PanelBar>
@@ -423,7 +423,7 @@ export function HistoryPanel(props: { active: boolean }) {
                           <Graph row={row()} step={step()} columns={columns()} open />
                           <View class="min-w-0 flex-1 flex-row items-center justify-between gap-1.5 px-1.5">
                             <Txt lines={1} weight="medium" grow>{t("history.uncommitted", { count: page()?.dirtyFiles ?? 0 })}</Txt>
-                            <Chevron open={expanded()?.id === dirty.id} tone="3" />
+                            <Chevron open={expanded()?.id === dirty.id} size={14} tone="3" />
                           </View>
                         </View>
                       </Pressable>

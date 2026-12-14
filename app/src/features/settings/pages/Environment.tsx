@@ -57,7 +57,7 @@ function LocalDetails() {
       >
         <MachineUpdateButton envId={LOCAL} />
         <Menu label={t("remote.more")} align="end" width="narrow"
-          trigger={<MenuIconTrigger icon="more" size={26} iconSize={16} label={t("remote.more")} testID="env-local-menu" />}>
+          trigger={<MenuIconTrigger icon="more" size={26} iconSize={14} label={t("remote.more")} testID="env-local-menu" />}>
           <MenuItem
             icon="refresh"
             label={t("settings.env.restart")}

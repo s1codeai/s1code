@@ -46,7 +46,7 @@ export function OpenInSummary(props: { thread: ThreadView }) {
             onPress={() => openInEditor(props.thread, editor().kind, undefined, true)}>
             <Icon name="code" size={14} tone="3" />
             <Txt grow lines={1}>{editorLabel(editor().kind)}</Txt>
-            <If when={editor().kind === preferred()}><Icon name="check" size={14} tone="2" /></If>
+            <If when={editor().kind === preferred()}><Icon name="check" size={12} tone="2" /></If>
           </SummaryItem>
         )}
       </Each>

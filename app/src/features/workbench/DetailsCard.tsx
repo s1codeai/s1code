@@ -358,7 +358,7 @@ function PanelRow(props: { kind: Tool; state: ToolsState }) {
       {() => rowNote(props.kind, props.state)}
       <View class="w-3.5 shrink-0 items-center">
         <If when={!isDirect(props.kind)}>
-          <Chevron open={open()} tone="4" />
+          <Chevron open={open()} size={14} tone="4" />
         </If>
       </View>
     </View>

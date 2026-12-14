@@ -56,6 +56,7 @@ export function FileActions(props: { path: string; doc: FileDoc }) {
       <If when={isMarkdown(props.path)}>
         <IconButton
           icon={markdownRendered() ? "code" : "file"}
+          size={24}
           iconSize={14}
           label={markdownRendered() ? t("files.showSource") : t("files.showPreview")}
           tip
@@ -66,7 +67,7 @@ export function FileActions(props: { path: string; doc: FileDoc }) {
       <Menu
         label={t("files.more")}
         align="end"
-        trigger={<MenuIconTrigger icon="more" iconSize={14} label={t("files.more")} description={selectionDescription()} testID="file-more-trigger" />}
+        trigger={<MenuIconTrigger icon="more" size={24} iconSize={14} label={t("files.more")} description={selectionDescription()} testID="file-more-trigger" />}
       >
         <If when={readable()}>
           {(value) => <MenuItem label={formatBytes(value().sizeBytes)} disabled />}

@@ -95,7 +95,6 @@ family = "navigation"
 name = "arrow-right"
 meaning = "跳转到目标"
 family = "navigation"
-micro = true
 
 [[icon]]
 name = "arrow-up"

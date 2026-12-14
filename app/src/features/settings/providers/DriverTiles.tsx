@@ -52,7 +52,7 @@ function DriverTile(props: { kind: BuiltIn; select: (kind: BuiltIn) => void }) {
   };
   const caption = () => tileCaption(props.kind, agent());
   const trailing = () => {
-    if (driverMissing(agent())) return <IconButton icon="external" size={24} label={t("settings.provider.installGuide")} onPress={() => void openUrl(installGuides[props.kind])} />;
+    if (driverMissing(agent())) return <IconButton icon="external" size={24} iconSize={14} label={t("settings.provider.installGuide")} onPress={() => void openUrl(installGuides[props.kind])} />;
     return count() ? <Txt size="small" tone="4">{t("settings.provider.addedCount", { n: count() })}</Txt> : undefined;
   };
   return (

@@ -318,6 +318,7 @@ function SideChat(props: { pane: ChatPane }) {
           <If when={isSideChat(thread())}>
             <IconButton
               icon="reply"
+              size={24}
               iconSize={14}
               label={t("sideChat.bringBack")}
               tip={{ detail: t("sideChat.bringBackDetail") }}
@@ -329,6 +330,7 @@ function SideChat(props: { pane: ChatPane }) {
           <If when={!isSideChat(thread())}>
             <IconButton
               icon="external"
+              size={24}
               iconSize={14}
               label={t("workbench.openInMain")}
               tip

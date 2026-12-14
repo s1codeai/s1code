@@ -46,6 +46,11 @@ export const iconSize: Record<12 | 14 | 16 | 18, string> = {
   18: "size-[18px]",
 };
 
+export type IconFit =
+  | { size?: 28; iconSize?: 16 }
+  | { size: 24 | 26; iconSize?: 14 | 16 }
+  | { size: 20; iconSize: 14 };
+
 export const boxSize: Record<20 | 24 | 26 | 28, string> = {
   20: "size-5",
   24: "size-6",

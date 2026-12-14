@@ -249,7 +249,7 @@ function CheckoutMenu(props: { thread: ThreadView; path: string }) {
       <If when={props.thread.branchPickerAvailable} else={
         <MenuTrigger variant="toolbar" icon="folder" label={workspaceName(projectOf(props.thread))} testID="details-checkout-options" />
       }>
-        <MenuIconTrigger size={24} icon="chevron-down" iconSize={14} testID="details-checkout-options" />
+        <MenuIconTrigger size={20} icon="chevron-down" iconSize={12} testID="details-checkout-options" />
       </If>
     }>
       <MenuNote text={shortPath(props.path)} />
@@ -279,7 +279,7 @@ export function BranchStatus(props: { thread: ThreadView; testID: string; main: 
           <View testID={props.testID} accessibilityLabel={t("branchPicker.switch")}
             class="h-6 min-w-0 shrink flex-row items-center gap-1 rounded-sm px-1.5 hover:bg-surface-2"
             classList={{ "opacity-40": !canOpenBranchPicker(props.thread) }}>
-            <Icon name="branch" size={16} tone="3" />
+            <Icon name="branch" size={14} tone="3" />
             <Txt size="small" shrink tone="3" lines={1} middle>{props.thread.branchPickerName ?? t("envbar.detached")}</Txt>
             <If when={!checkout()}><Icon name="chevron-down" size={12} tone="4" /></If>
           </View>

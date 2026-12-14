@@ -8,9 +8,9 @@ import {
   Submenu as BaseSubmenu,
 } from "nsh/base";
 import { Icon } from "./Icon";
-import type { IconName } from "./icons";
+import type { IconName, MicroIconName } from "./icons";
 import { isNarrow, popupMargin } from "./layout";
-import { boxSize, classes, focusRing, floating } from "./styles";
+import { boxSize, classes, focusRing, floating, type IconFit } from "./styles";
 import { iconSlot } from "./IconGroup";
 import { ease } from "./motion";
 import { Tip } from "./Tip";
@@ -321,10 +321,9 @@ export function MenuTrigger(props: MenuTriggerProps) {
 
 type MenuIconTriggerVariant = "plain" | "row" | "round";
 
-export type MenuIconTriggerProps = {
-  icon: IconName;
-  size?: 24 | 26 | 28;
-  iconSize?: 14 | 16;
+type MenuIconGlyph = ({ icon: IconName } & IconFit) | { icon: MicroIconName; iconSize: 12; size: 20 | 24 | 26 };
+
+export type MenuIconTriggerProps = MenuIconGlyph & {
   variant?: MenuIconTriggerVariant;
   active?: boolean;
   label?: string;
@@ -360,12 +359,11 @@ export function MenuIconTrigger(props: MenuIconTriggerProps) {
       class={classes("group shrink-0 items-center justify-center", boxSize[props.size ?? slot.size ?? 28], iconTriggerLooks[variant()])}
       classList={{ "bg-surface-2": variant() === "plain" && props.active === true }}
     >
-      <Icon
-        name={props.icon}
-        size={props.iconSize ?? 16}
-        tone={props.active === true ? "1" : "3"}
-        hoverTone={variant() === "round" ? "2" : "1"}
-      />
+      <If when={props.iconSize === 12 ? props.icon : undefined} else={
+        <Icon name={props.icon} size={props.iconSize === 14 ? 14 : 16} tone={props.active === true ? "1" : "3"} hoverTone={variant() === "round" ? "2" : "1"} />
+      }>
+        {(micro) => <Icon name={micro()} size={12} tone={props.active === true ? "1" : "3"} hoverTone={variant() === "round" ? "2" : "1"} />}
+      </If>
     </View>
   );
 }

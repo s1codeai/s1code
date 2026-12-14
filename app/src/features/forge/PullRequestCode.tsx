@@ -269,12 +269,12 @@ export function PullRequestCode(props: CodeProps) {
         </Menu>
       </If>
       <View class="min-w-0 flex-1" />
-      <IconButton size={24} icon="ignore-whitespace" label={t("diff.ignoreWhitespace")}
+      <IconButton size={24} iconSize={14} icon="ignore-whitespace" label={t("diff.ignoreWhitespace")}
         checked={whitespace()} onPress={() => whitespace.update((value) => !value)} />
-      <IconButton size={24} icon={split() ? "diff-split" : "diff-stacked"} label={split() ? t("diff.stacked") : t("diff.split")}
+      <IconButton size={24} iconSize={14} icon={split() ? "diff-split" : "diff-stacked"} label={split() ? t("diff.stacked") : t("diff.split")}
         checked={split()} onPress={() => split.update((value) => !value)} />
-      <IconButton size={24} icon="wrap-lines" label={t("diff.wrap")} checked={wrap()} onPress={() => wrap.update((value) => !value)} />
-      <IconButton size={24} icon={folded() ? "expand-all" : "collapse-all"} label={folded() ? t("diff.expandAll") : t("diff.collapseAll")}
+      <IconButton size={24} iconSize={14} icon="wrap-lines" label={t("diff.wrap")} checked={wrap()} onPress={() => wrap.update((value) => !value)} />
+      <IconButton size={24} iconSize={14} icon={folded() ? "expand-all" : "collapse-all"} label={folded() ? t("diff.expandAll") : t("diff.collapseAll")}
         onPress={() => {
           const collapse = !folded();
           folded.set(collapse);
@@ -283,9 +283,9 @@ export function PullRequestCode(props: CodeProps) {
             else view()?.expandFile(path);
           }
         }} />
-      <IconButton size={24} icon="filter" label={t("review.hideTests")}
+      <IconButton size={24} iconSize={14} icon="filter" label={t("review.hideTests")}
         checked={hideTests()} onPress={() => hideTests.update((value) => !value)} />
-      <IconButton size={24} icon="file-tree" label={t("workbench.files")} checked={showFiles()}
+      <IconButton size={24} iconSize={14} icon="file-tree" label={t("workbench.files")} checked={showFiles()}
         testID="pr-code-files" onPress={() => showFiles.update((value) => !value)} />
       <If when={viewed.data()?.value}>
         <Txt tone="3" size="small" tabular>{t("review.viewedCount", {

@@ -5,17 +5,15 @@ import { iconSlot } from "./IconGroup";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
 import { ease, Pop, Swap } from "./motion";
-import { boxSize, classes, focusRing, floating, type Tone } from "./styles";
+import { boxSize, classes, focusRing, floating, type IconFit, type Tone } from "./styles";
 import { Tip, type TipProps } from "./Tip";
 
 type IconButtonVariant = "plain" | "solid";
 
-export type IconButtonProps = {
+type IconButtonLook = {
   icon: IconName;
   label: string;
   variant?: IconButtonVariant;
-  size?: 20 | 24 | 26 | 28;
-  iconSize?: 14 | 16 | 18;
   tone?: Tone;
   disabled?: boolean;
   selected?: boolean;
@@ -29,6 +27,8 @@ export type IconButtonProps = {
   onPress?: () => void;
   onPressDown?: () => void;
 };
+
+export type IconButtonProps = IconButtonLook & IconFit;
 
 const looks: Record<IconButtonVariant, string> = {
   plain: "rounded-(--radius-row) hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3",
@@ -77,7 +77,7 @@ export function IconButton(props: IconButtonProps) {
   </If>;
 }
 
-export function FloatingIconButton(props: Omit<IconButtonProps, "variant" | "size">) {
+export function FloatingIconButton(props: Omit<IconButtonLook, "variant">) {
   return (
     <View class={`overflow-hidden rounded-full ${floating} shadow-md`}>
       <IconButton {...props} variant="plain" />

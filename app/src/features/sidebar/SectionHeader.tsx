@@ -13,11 +13,11 @@ export function SectionHeader(props: { label: string; open: boolean; testID: str
       onMouseLeave={() => hovered.set(false)}
     >
       <Pressable testID={props.testID} label={props.label} shape="fill" onPress={props.onToggle}>
-        <Txt tone="3" hoverTone="2" lines={1}>
+        <Txt size="nav" tone="3" hoverTone="2" lines={1}>
           {props.label}
         </Txt>
         <If when={hovered() || !props.open}>
-          <Chevron open={props.open} small tone="4" hoverTone="2" />
+          <Chevron open={props.open} size={18} tone="4" hoverTone="2" />
         </If>
       </Pressable>
       <If when={props.trailing}>

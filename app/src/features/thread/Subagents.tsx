@@ -121,10 +121,10 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
           {(stamp) => <Txt size="small" tone="4" tabular>{formatStamp(stamp(), prefs().timeFormat)}</Txt>}
         </If>
       </View>
-      <View class="h-9 w-3 shrink-0 items-center justify-center">
+      <View class="h-9 w-3.5 shrink-0 items-center justify-center">
         <If when={interactive()}>
-          <If when={threadId()} else={<Chevron open={expanded()} small tone="4" />}>
-            <Icon name="arrow-right" size={12} tone="4" />
+          <If when={threadId()} else={<Chevron open={expanded()} size={14} tone="4" />}>
+            <Icon name="chevron-right" size={14} tone="4" />
           </If>
         </If>
       </View>
@@ -174,7 +174,9 @@ export function SubagentGroup(props: { rowKey: string; itemIds: string[]; open: 
           <Txt size="small" tone="3" lines={1} shrink>{progress()}</Txt>
         </If>
       </View>
-      <Chevron open={props.open} small tone="4" />
+      <View class="w-3.5 shrink-0 items-center justify-center">
+        <Chevron open={props.open} size={14} tone="4" />
+      </View>
     </View>
   );
 }

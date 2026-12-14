@@ -6,7 +6,7 @@ import { SidebarHeader } from "../shell/Chrome";
 import type { IconName } from "../../ui/icons";
 import { IconButton } from "../../ui/IconButton";
 import { isCompact, isNarrow, settingsColumnWidth } from "../../ui/layout";
-import { ListItem } from "../../ui/ListItem";
+import { ListItem, NavRows } from "../../ui/ListItem";
 import { SearchField } from "../../ui/TextField";
 import { SettingCard, SettingRow, SettingsHeader } from "../../ui/Setting";
 import { TitleBar } from "../../ui/TitleBar";
@@ -142,54 +142,56 @@ function Nav(props: { compact?: boolean }) {
     if (target) revealAndFocus(refs.get(target.page));
   };
   return (
-    <View testID="settings-nav" class="h-full w-full flex-col bg-sidebar px-2 pb-2">
-      <SidebarHeader settings />
-      <ListItem testID="settings-back" icon="arrow-left" label={t("settings.back")} tone="3" onPress={closeSettings} />
-      <View class="h-1.5" />
-      <Search />
-      <Scroll class="flex-1">
-        <If when={props.compact && searching()} else={
-          <View class="gap-0.5">
-            <Each of={sections} key={(section) => section.page}>
-              {(entry) => {
-                const id = () => `settings-nav-${entry().page}`;
-                const ref = focusOnRequest(id, returnFocus);
-                return (
-                  <>
-                    <If when={groupStarts.get(entry().page)}>
-                      {(group) => (
-                        <If when={groupLabels[group()]} else={<View class="mx-2 my-1.5 h-px bg-line-1" />}>
-                          {(label) => <View class="px-2 pb-1 pt-3"><Txt size="small" tone="4">{label()()}</Txt></View>}
-                        </If>
-                      )}
-                    </If>
-                    <View captureKeys={listKeys} onKeyDown={(event) => move(entry().page, event)}>
-                      <ListItem
-                        testID={id()}
-                        buttonRef={(button) => {
-                          refs.set(entry().page, button);
-                          ref(button);
-                        }}
-                        icon={entry().icon}
-                        label={entry().label()}
-                        tone="2"
-                        selected={settingsPage() === entry().page && !props.compact && !searching()}
-                        onPress={() => {
-                          if (entry().page === "providers") showProviders();
-                          openSetting(entry().page, undefined, id());
-                        }}
-                      />
-                    </View>
-                  </>
-                );
-              }}
-            </Each>
-          </View>
-        }>
-          <SettingResults compact />
-        </If>
-      </Scroll>
-    </View>
+    <NavRows.Provider value={true}>
+      <View testID="settings-nav" class="h-full w-full flex-col bg-sidebar px-2 pb-2">
+        <SidebarHeader settings />
+        <ListItem testID="settings-back" icon="arrow-left" label={t("settings.back")} tone="3" onPress={closeSettings} />
+        <View class="h-1.5" />
+        <Search />
+        <Scroll class="flex-1">
+          <If when={props.compact && searching()} else={
+            <View class="gap-0.5">
+              <Each of={sections} key={(section) => section.page}>
+                {(entry) => {
+                  const id = () => `settings-nav-${entry().page}`;
+                  const ref = focusOnRequest(id, returnFocus);
+                  return (
+                    <>
+                      <If when={groupStarts.get(entry().page)}>
+                        {(group) => (
+                          <If when={groupLabels[group()]} else={<View class="mx-2 my-1.5 h-px bg-line-1" />}>
+                            {(label) => <View class="px-2 pb-1 pt-3"><Txt size="small" tone="4">{label()()}</Txt></View>}
+                          </If>
+                        )}
+                      </If>
+                      <View captureKeys={listKeys} onKeyDown={(event) => move(entry().page, event)}>
+                        <ListItem
+                          testID={id()}
+                          buttonRef={(button) => {
+                            refs.set(entry().page, button);
+                            ref(button);
+                          }}
+                          icon={entry().icon}
+                          label={entry().label()}
+                          tone="2"
+                          selected={settingsPage() === entry().page && !props.compact && !searching()}
+                          onPress={() => {
+                            if (entry().page === "providers") showProviders();
+                            openSetting(entry().page, undefined, id());
+                          }}
+                        />
+                      </View>
+                    </>
+                  );
+                }}
+              </Each>
+            </View>
+          }>
+            <SettingResults compact />
+          </If>
+        </Scroll>
+      </View>
+    </NavRows.Provider>
   );
 }
 

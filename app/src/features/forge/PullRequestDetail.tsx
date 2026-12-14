@@ -154,9 +154,9 @@ function PullRequestActivity(props: {
       </If>
       <If when={pages().length > 1 || next()}>
         <View class="flex-row gap-1">
-          <IconButton icon="chevron-left" label={t("pr.previousPage")} testID={`pr-${props.section}-previous`}
+          <IconButton icon="chevron-left" size={24} iconSize={14} label={t("pr.previousPage")} testID={`pr-${props.section}-previous`}
             disabled={pages().length < 2 || data.loading()} onPress={() => pages.update((values) => values.slice(0, -1))} />
-          <IconButton icon="chevron-right" label={t("pr.nextPage")} testID={`pr-${props.section}-next`}
+          <IconButton icon="chevron-right" size={24} iconSize={14} label={t("pr.nextPage")} testID={`pr-${props.section}-next`}
             disabled={!next() || data.loading()} onPress={() => {
               const cursor = next();
               if (cursor) pages.update((values) => [...values, cursor]);
