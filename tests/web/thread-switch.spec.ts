@@ -15,6 +15,29 @@ async function start(page: Page, prompt: string) {
   await expect(worked(page).last()).toBeVisible({ timeout: 20000 });
 }
 
+test("the sidebar opens when the first conversation arrives during a press", async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 820 });
+  const pressed = Promise.withResolvers<void>();
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    server.onMessage(async (data) => {
+      if (JSON.parse(String(data)).result?.env_seq != null) await pressed.promise;
+      route.send(data);
+    });
+  });
+  await page.goto("/");
+  await expect(page.getByTestId("new-thread")).toBeVisible();
+  await page.getByTestId("open-drawer").hover();
+  await page.mouse.down();
+  pressed.resolve();
+  await expect(page.getByTestId("thread-title")).toBeVisible();
+  await page.mouse.up();
+  const drawer = page.getByTestId("drawer");
+  await expect(drawer).toBeVisible();
+  await drawer.getByTestId("nav-settings").click();
+  await expect(page.getByTestId("settings-search")).toBeVisible();
+});
+
 test("search opens a thread that has not been loaded since the reload, and keeps it live", async ({ page }) => {
   await page.goto("/");
   const prompt = "Check why a short conversation opens with a blank transcript after reloading";

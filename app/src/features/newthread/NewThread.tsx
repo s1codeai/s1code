@@ -38,7 +38,6 @@ import { connectionDetail } from "../../shared/connection";
 import { supportedMode } from "../composer/permission";
 import { ModelPicker } from "../composer/ModelPicker";
 import { report, reportAsync } from "../../shared/feedback";
-import { MainTitleBar } from "../shell/Chrome";
 import { EnvIndicator } from "../../shared/EnvIndicator";
 import { addProjectIn } from "./actions";
 import { openPairDialog } from "../environments/actions";
@@ -579,13 +578,10 @@ function Compose() {
 
 export function NewThread() {
   return (
-    <>
-      <MainTitleBar besideWorkbench />
-      <View class={`flex-1 items-center justify-center pb-16 ${readingGutter}`}>
-        <View class="w-full max-w-[640px]">
-          <Compose />
-        </View>
+    <View class={`flex-1 items-center justify-center pb-16 ${readingGutter}`}>
+      <View class="w-full max-w-[640px]">
+        <Compose />
       </View>
-    </>
+    </View>
   );
 }
