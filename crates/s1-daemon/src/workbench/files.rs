@@ -341,8 +341,18 @@ fn fuzzy_score(query: &str, path: &str) -> Option<i64> {
     Some(score * 4 - lower.chars().count() as i64)
 }
 
-pub fn read(root: &Path, requested: &str) -> Result<WorkspaceFileContent, RpcError> {
-    let path = resolve(root, requested)?;
+#[derive(Default)]
+pub struct HostAccess<'a> {
+    pub home: Option<&'a Path>,
+    pub private: Option<&'a Path>,
+}
+
+pub fn read(
+    root: &Path,
+    requested: &str,
+    access: &HostAccess<'_>,
+) -> Result<WorkspaceFileContent, RpcError> {
+    let path = resolve_readable(root, requested, access)?;
     let metadata = std::fs::metadata(&path).map_err(|_| not_found(requested))?;
     if !metadata.is_file() {
         return Err(not_found(requested));
@@ -429,6 +439,33 @@ fn utf8_truncation_end(bytes: &[u8], max_bytes: usize) -> usize {
     }
 }
 
+pub fn resolve_readable(
+    root: &Path,
+    requested: &str,
+    access: &HostAccess<'_>,
+) -> Result<PathBuf, RpcError> {
+    if !requested.starts_with('/') && !requested.starts_with("~/") {
+        return resolve(root, requested);
+    }
+    let invalid = || RpcError::new(ErrorCode::InvalidParams).with("path", requested);
+    if is_network_path(requested) {
+        return Err(invalid());
+    }
+    let path = match requested.strip_prefix("~/") {
+        Some(rest) => access.home.ok_or_else(invalid)?.join(rest),
+        None => PathBuf::from(requested),
+    };
+    let canonical = canonicalize(&path).map_err(|_| not_found(requested))?;
+    if access
+        .private
+        .and_then(|private| canonicalize(private).ok())
+        .is_some_and(|private| canonical.starts_with(private))
+    {
+        return Err(invalid());
+    }
+    Ok(canonical)
+}
+
 pub fn resolve(root: &Path, requested: &str) -> Result<PathBuf, RpcError> {
     let relative = Path::new(requested);
     if requested.is_empty()
@@ -467,6 +504,10 @@ fn not_found(path: &str) -> RpcError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn workspace_read(root: &Path, requested: &str) -> Result<WorkspaceFileContent, RpcError> {
+        read(root, requested, &HostAccess::default())
+    }
 
     fn sandbox() -> (tempfile::TempDir, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
@@ -544,43 +585,96 @@ mod tests {
     #[test]
     fn reads_text_truncates_large_files_and_flags_binary() {
         let (_dir, root) = sandbox();
-        let text = read(&root, "src/main.rs").unwrap();
+        let text = workspace_read(&root, "src/main.rs").unwrap();
         assert_eq!(text.text, "fn main() {}\n");
         assert!(!text.binary);
         assert!(!text.truncated);
 
         let large = "a".repeat(MAX_READ_BYTES + 128);
         std::fs::write(root.join("large.txt"), &large).unwrap();
-        let content = read(&root, "large.txt").unwrap();
+        let content = workspace_read(&root, "large.txt").unwrap();
         assert!(!content.binary);
         assert!(content.truncated);
         assert_eq!(content.text.len(), MAX_READ_BYTES);
         assert_eq!(content.size_bytes as usize, large.len());
 
-        let binary = read(&root, "blob.bin").unwrap();
+        let binary = workspace_read(&root, "blob.bin").unwrap();
         assert!(binary.binary);
         assert!(binary.text.is_empty());
     }
 
     #[test]
-    fn refuses_paths_outside_the_workspace() {
+    fn refuses_relative_paths_outside_the_workspace() {
         let (_dir, root) = sandbox();
-        assert_eq!(read(&root, "").unwrap_err().code, ErrorCode::InvalidParams);
         assert_eq!(
-            read(&root, "../etc/passwd").unwrap_err().code,
+            workspace_read(&root, "").unwrap_err().code,
             ErrorCode::InvalidParams
         );
         assert_eq!(
-            read(&root, "/etc/passwd").unwrap_err().code,
+            workspace_read(&root, "../etc/passwd").unwrap_err().code,
             ErrorCode::InvalidParams
         );
         assert_eq!(
-            read(&root, r"\Windows\win.ini").unwrap_err().code,
+            workspace_read(&root, r"\Windows\win.ini").unwrap_err().code,
             ErrorCode::InvalidParams
         );
         assert_eq!(
-            read(&root, "missing.rs").unwrap_err().code,
+            workspace_read(&root, "missing.rs").unwrap_err().code,
             ErrorCode::NotFound
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reads_host_files_outside_the_workspace_but_not_daemon_data() {
+        let (_dir, root) = sandbox();
+        let host = tempfile::tempdir().unwrap();
+        let report = host.path().join("work/report.md");
+        std::fs::create_dir_all(report.parent().unwrap()).unwrap();
+        std::fs::write(&report, "# Report\n").unwrap();
+        let data = host.path().join(".s1code");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("s1.db"), "state").unwrap();
+        let access = HostAccess {
+            home: Some(host.path()),
+            private: Some(&data),
+        };
+        let requested = report.to_str().unwrap();
+        let content = read(&root, requested, &access).unwrap();
+        assert_eq!(
+            (content.path.as_str(), content.text.as_str()),
+            (requested, "# Report\n")
+        );
+        assert_eq!(
+            read(&root, "~/work/report.md", &access).unwrap().text,
+            "# Report\n"
+        );
+        for refused in [
+            data.join("s1.db").to_str().unwrap(),
+            "~/.s1code/s1.db",
+            "//nas.test/share/a.md",
+        ] {
+            assert_eq!(
+                read(&root, refused, &access).unwrap_err().code,
+                ErrorCode::InvalidParams,
+                "{refused}"
+            );
+        }
+        assert_eq!(
+            read(&root, "/missing/report.md", &access).unwrap_err().code,
+            ErrorCode::NotFound
+        );
+        let no_home = HostAccess {
+            home: None,
+            private: None,
+        };
+        assert_eq!(
+            read(&root, "~/work/report.md", &no_home).unwrap_err().code,
+            ErrorCode::InvalidParams
+        );
+        assert_eq!(
+            read(&root, "src/main.rs", &access).unwrap().text,
+            "fn main() {}\n"
         );
     }
 
@@ -590,7 +684,7 @@ mod tests {
         let chinese = "中".repeat(100_000);
         std::fs::write(root.join("large_zh.txt"), &chinese).unwrap();
 
-        let content = read(&root, "large_zh.txt").unwrap();
+        let content = workspace_read(&root, "large_zh.txt").unwrap();
         assert!(content.truncated);
         assert!(!content.binary);
         assert_eq!(content.size_bytes, chinese.len() as u64);
@@ -603,7 +697,7 @@ mod tests {
         emoji_boundary.push_str("😀tail");
         std::fs::write(root.join("emoji.txt"), &emoji_boundary).unwrap();
 
-        let emoji_content = read(&root, "emoji.txt").unwrap();
+        let emoji_content = workspace_read(&root, "emoji.txt").unwrap();
         assert!(emoji_content.truncated);
         assert!(!emoji_content.binary);
         assert_eq!(emoji_content.text.len(), MAX_READ_BYTES - 1);
@@ -612,7 +706,7 @@ mod tests {
 
         let exact = "b".repeat(MAX_READ_BYTES);
         std::fs::write(root.join("exact.txt"), &exact).unwrap();
-        let exact_content = read(&root, "exact.txt").unwrap();
+        let exact_content = workspace_read(&root, "exact.txt").unwrap();
         assert!(!exact_content.truncated);
         assert_eq!(exact_content.text.len(), MAX_READ_BYTES);
     }
@@ -626,7 +720,7 @@ mod tests {
         std::fs::write(&secret, "top-secret").unwrap();
         std::os::unix::fs::symlink(&secret, root.join("escape.txt")).unwrap();
 
-        let err = read(&root, "escape.txt").unwrap_err();
+        let err = workspace_read(&root, "escape.txt").unwrap_err();
         assert_eq!(err.code, ErrorCode::InvalidParams);
     }
 }
