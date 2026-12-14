@@ -441,7 +441,7 @@ test("picker favorites share state with the agent list and follow visible shortc
   await page.keyboard.press("ControlOrMeta+1");
   await expect(trigger).toContainText("profile");
   await expect(search).toBeVisible();
-  await page.getByTestId("composer-input").click();
+  await page.getByTestId("conversation").click({ position: { x: 8, y: 8 } });
   await expect(search).toBeHidden();
 
   await trigger.click();
