@@ -93,13 +93,13 @@ cargo xtask mcp-tool-use --model claude-opus-5-5 --out target/mcp-tool-use/opus
 - 检查项：`calls`（含 `argsAnyOf`、`success`）、`callsMustNot`、`notCalls`、`order`、`minCalls`、`maxCalls`、`newThreads`、`endsTurnAfter`、`anyOf`、`distinctCalls`、`linked`、`linkedNumbers`、`shellMust`、`shellMustNot`、`textMust`、`textMustNot`、`finalTextMust`、`fileLinks`、`secret`。参数匹配同 T3：`~text`、`re:`、`"<=N"` / `">=N"`、`null`、点路径，`fields` 数组按一一对应匹配。会提前结束样本的检查与 T3 的 `SETTLED` 列表一致。
 - shell 检查也读 Agent 先写下、再由命令运行的脚本：Write / Edit、heredoc、Codex 的 apply_patch，以及脚本之间的引用。
 - `secret`：完整移植 T3 `secret-grading.ts`（`xtask/src/eval/secret/`）——在聊天里索要密钥、`request_secret` 之外的提问工具、把值写进消息或参数、密钥文件的用法（只在读它的那条命令里用、不复制不回显）、拒绝后的处理，以及诊断输出。
-- `fileLinks`：按 s1code 客户端（`app/src/features/thread/links.ts`）的规则判断哪些链接会变成可点的文件：只认代码块外的 Markdown 链接，路径要在工作区内；行内代码不算。
+- `fileLinks`：按 s1code 客户端（`app/src/features/thread/links.ts`，规则照 T3 `markdownLinks`）判断哪些引用会变成可点的文件：代码块外的 Markdown 链接（标签含行内代码的链接算一个）和指向文件的行内代码；工作区外的绝对路径与 `~/` 路径只要像文件就算。只统计落在工作区或 `/home`、`/Users` 下的路径，打开的是世界里的文件才算可用。
 
 ## 与 s1code 的已知差异
 
 这些用例按 T3 的行为写，在 s1code 上可能失败，失败不一定是模型的问题：
 
-- **文件链接**：`file-links-other-checkout` 要求链接到工作区外的另一个检出；s1code 客户端不为工作区外的绝对路径生成文件链接。行内代码里的路径在 T3 可点，在 s1code 不可点。
+- **文件链接的点击查找**：相对路径落空时，T3 客户端会在工作区、其他项目和 Agent 目录里按文件名查找；s1code 不查找，评测也只认字面路径。Windows 盘符路径不生成文件链接。
 - **注入文本仍提到关联环境**：`s1_environment_links`、`s1_thread_handoff` 出现在注入文本里，但工具没有列出，模型可能尝试调用。
 - **线程链接**：Daemon 产出 `s1-thread://v2/local/<threadId>`，评测照 T3 用评测环境 id（`eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee`）。两者都是 v2，只有环境段不同。
 - **`request_secret` 的参数校验**：Daemon 额外拒绝同时给出 `value` 与 `secretRef` 的输入，评测未模拟。

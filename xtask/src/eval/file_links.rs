@@ -4,19 +4,89 @@ use fancy_regex::Regex;
 
 use super::case::FileLinksExpect;
 
-static FENCE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^\s{0,3}(`{3,}|~{3,})").expect("fence pattern"));
-static CODE_SPAN: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(`+[^`]*`+)").expect("code span pattern"));
-static LINK: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\[([^\[\]\n]{1,512})\]\(<?([^()\s<>]+)>?\)").expect("link pattern")
+fn pattern(source: &str) -> Regex {
+    Regex::new(source).expect("file link pattern")
+}
+
+static FENCE: LazyLock<Regex> = LazyLock::new(|| pattern(r"^\s{0,3}(`{3,}|~{3,})"));
+static CODE_SPAN: LazyLock<Regex> = LazyLock::new(|| pattern(r"`+[^`]*`+"));
+static LINK: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"\[([^\[\]\n]{1,512})\]\(<?([^()\s<>]+)>?\)"));
+static SCHEME: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)^[a-z][a-z0-9+.-]*:(.*)$"));
+static POSITION_ONLY: LazyLock<Regex> = LazyLock::new(|| pattern(r"^\d+(?::\d+|-\d+)?$"));
+static HASH_LINE: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)^L?(\d+)(?:-L?\d+)?$"));
+static COLON_LINE: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(.*?):(\d+)(?::\d+|-\d+)?$"));
+static HOME: LazyLock<Regex> = LazyLock::new(|| pattern(r"^/(?:home|Users)/[^/]+"));
+static POSIX_FILE_ROOTS: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(
+        r"^/(?:Users|home|tmp|var|etc|opt|mnt|Volumes|private|root|usr|bin|sbin|lib|lib64|srv|dev|proc|sys|run|boot|media|workspace|workspaces)/",
+    )
 });
-static SCHEME: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)^[a-z][a-z0-9+.-]*:").expect("scheme pattern"));
-static COLON_LINE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^(.*?):(\d+)(?::\d+)?$").expect("colon line pattern"));
-static HOME: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^/(?:home|Users)/").expect("home pattern"));
+static FILE_EXTENSION: LazyLock<Regex> = LazyLock::new(|| pattern(r"\.[A-Za-z0-9_-]+$"));
+static ANY_EXTENSION: LazyLock<Regex> = LazyLock::new(|| pattern(r"\.[^./\\]+$"));
+static ELIDED_SEGMENT: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"(?:^|[\\/])(?:\.{3,}|…)(?:[\\/]|$)"));
+static INLINE_POSITION: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"(?i)(?::\d+(?::\d+|-\d+)?|#L\d+(?:C\d+|-L?\d+)?)$"));
+static ROOT_ONLY: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(?:~/|\.{1,2}/|/)$"));
+static EXPLICIT_PATH: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(?:~/|\.{1,2}/|/)"));
+static VERSION_SUFFIX: LazyLock<Regex> = LazyLock::new(|| pattern(r"\d\.\d[^.]*$"));
+static NUMERIC_DOTTED: LazyLock<Regex> = LazyLock::new(|| pattern(r"^\d+(?:\.\d+)+$"));
+static SPACED_BODY: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(
+        r"^(?:[\p{L}\p{M}\p{N}._$+@()\[\]-]+(?: +(?!-+\p{L})[\p{L}\p{M}\p{N}._$+@()\[\]-]+)*(?:/|$))+$",
+    )
+});
+
+const EXTENSIONLESS_FILES: [&str; 27] = [
+    "Makefile",
+    "makefile",
+    "GNUmakefile",
+    "Dockerfile",
+    "Containerfile",
+    "Justfile",
+    "justfile",
+    "Rakefile",
+    "Gemfile",
+    "Procfile",
+    "Brewfile",
+    "Caddyfile",
+    "Vagrantfile",
+    "Jenkinsfile",
+    "Podfile",
+    "Fastfile",
+    "BUILD",
+    "WORKSPACE",
+    "LICENSE",
+    "LICENCE",
+    "COPYING",
+    "NOTICE",
+    "AUTHORS",
+    "CONTRIBUTORS",
+    "CHANGELOG",
+    "README",
+    "CODEOWNERS",
+];
+const GENERIC_TLDS: [&str; 24] = [
+    "com", "net", "org", "io", "dev", "app", "ai", "co", "edu", "gov", "mil", "info", "biz", "xyz",
+    "me", "tv", "gg", "chat", "cloud", "site", "online", "tech", "store", "link",
+];
+const COUNTRY_TLDS: [&str; 31] = [
+    "uk", "de", "fr", "nl", "se", "no", "fi", "dk", "pl", "ch", "at", "be", "es", "it", "pt", "eu",
+    "us", "ca", "au", "nz", "jp", "kr", "cn", "br", "ru", "mx", "ie", "cz", "tr", "sg", "hk",
+];
+
+fn is_match(regex: &Regex, text: &str) -> bool {
+    regex.is_match(text).unwrap_or(false)
+}
+
+fn group(regex: &Regex, text: &str, index: usize) -> Option<String> {
+    regex
+        .captures(text)
+        .ok()
+        .flatten()
+        .and_then(|caps| caps.get(index).map(|m| m.as_str().to_owned()))
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pill {
@@ -41,6 +111,27 @@ fn percent_decode(text: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+fn has_scheme(text: &str) -> bool {
+    group(&SCHEME, text, 1)
+        .is_some_and(|rest| rest.starts_with("//") || !is_match(&POSITION_ONLY, &rest))
+}
+
+fn is_host_path(path: &str) -> bool {
+    path.starts_with('/') || path.starts_with("~/")
+}
+
+fn extensionless(name: &str) -> bool {
+    EXTENSIONLESS_FILES.contains(&name)
+}
+
+fn looks_like_host_file(path: &str, positioned: bool) -> bool {
+    if path.starts_with("~/") || is_match(&POSIX_FILE_ROOTS, path) || positioned {
+        return true;
+    }
+    let name = path.rsplit('/').next().unwrap_or(path);
+    extensionless(name) || is_match(&FILE_EXTENSION, name.trim_end())
+}
+
 fn file_target(url: &str, root: &str) -> Option<String> {
     let trimmed = url.trim();
     if trimmed.is_empty() {
@@ -48,61 +139,177 @@ fn file_target(url: &str, root: &str) -> Option<String> {
     }
     let mut candidate = match trimmed.strip_prefix("file://") {
         Some(rest) => percent_decode(rest)?,
-        None if SCHEME.is_match(trimmed).unwrap_or(false) => return None,
+        None if has_scheme(trimmed) => return None,
         None => trimmed.to_owned(),
     };
+    let mut positioned = false;
     if let Some(hash) = candidate.find('#') {
+        positioned = is_match(&HASH_LINE, &candidate[hash + 1..]);
         candidate.truncate(hash);
     }
-    if let Ok(Some(caps)) = COLON_LINE.captures(&candidate)
-        && let Some(path) = caps.get(1).filter(|path| !path.as_str().is_empty())
-    {
-        candidate = path.as_str().to_owned();
+    if let Some(path) = group(&COLON_LINE, &candidate, 1).filter(|path| !path.is_empty()) {
+        candidate = path;
+        positioned = true;
     }
-    if candidate.is_empty() {
+    if candidate.is_empty() || is_match(&ELIDED_SEGMENT, &candidate) {
         return None;
     }
-    if candidate.starts_with('/') {
-        let base = if root.ends_with('/') {
-            root.to_owned()
-        } else {
-            format!("{root}/")
-        };
-        candidate = candidate.strip_prefix(&base)?.to_owned();
-    } else if let Some(rest) = candidate.strip_prefix("./") {
-        candidate = rest.to_owned();
+    let base = if root.ends_with('/') {
+        root.to_owned()
+    } else {
+        format!("{root}/")
+    };
+    if is_host_path(&candidate) && !candidate.starts_with(&base) {
+        return (!candidate.starts_with("//") && looks_like_host_file(&candidate, positioned))
+            .then_some(candidate);
     }
-    let normalized = candidate.replace('\\', "/");
-    if normalized.is_empty()
-        || normalized.starts_with('/')
-        || normalized.split('/').any(|part| part == "..")
+    let candidate = candidate
+        .strip_prefix(&base)
+        .or_else(|| candidate.strip_prefix("./"))
+        .unwrap_or(&candidate)
+        .replace('\\', "/");
+    if candidate.is_empty()
+        || candidate.starts_with('/')
+        || candidate.split('/').any(|part| part == "..")
     {
         return None;
     }
-    Some(normalized)
+    Some(candidate)
 }
 
-fn links_in(text: &str) -> Vec<String> {
-    let mut hrefs = Vec::new();
-    for found in LINK.captures_iter(text).filter_map(Result::ok) {
+fn looks_like_hostname(segment: &str, positioned: bool) -> bool {
+    if segment.starts_with('.') {
+        return false;
+    }
+    let lowered = segment.to_lowercase();
+    if lowered == "localhost" || is_match(&NUMERIC_DOTTED, segment) {
+        return true;
+    }
+    let labels: Vec<&str> = lowered.split('.').collect();
+    let Some(last) = labels.last().filter(|_| labels.len() >= 2) else {
+        return false;
+    };
+    GENERIC_TLDS.contains(last) || (!positioned && COUNTRY_TLDS.contains(last))
+}
+
+fn spaced_host_file(text: &str) -> bool {
+    let root = if text.starts_with("~/") {
+        "~/"
+    } else if text.starts_with('/') {
+        "/"
+    } else {
+        return false;
+    };
+    let body = INLINE_POSITION
+        .replace(&text[root.len()..], "")
+        .into_owned();
+    if !is_match(&SPACED_BODY, &body) {
+        return false;
+    }
+    let first_space = body.find(' ').unwrap_or(body.len());
+    let folders: Vec<&str> = body[..first_space].split('/').collect();
+    if folders[..folders.len() - 1]
+        .iter()
+        .any(|folder| matches!(*folder, "bin" | "sbin"))
+    {
+        return false;
+    }
+    let space_in_folder = body[first_space..].contains('/');
+    if !space_in_folder && root == "/" && !(body.starts_with("Users/") || body.starts_with("home/"))
+    {
+        return false;
+    }
+    if body.ends_with('/') {
+        return true;
+    }
+    let name = body.rsplit('/').next().unwrap_or(&body);
+    is_match(&FILE_EXTENSION, name) || extensionless(name)
+}
+
+fn inline_code_file_path(code: &str) -> Option<String> {
+    let trimmed = code.trim();
+    if trimmed.is_empty() || trimmed.contains(['`', '<', '>']) {
+        return None;
+    }
+    if trimmed.contains(char::is_whitespace) && !spaced_host_file(trimmed) {
+        return None;
+    }
+    let candidate = trimmed.replace('\\', "/");
+    let positioned = is_match(&INLINE_POSITION, &candidate);
+    let path = INLINE_POSITION.replace(&candidate, "").into_owned();
+    if path.contains(['#', '?'])
+        || (!positioned && !candidate.contains('/'))
+        || is_match(&ELIDED_SEGMENT, &path)
+        || is_match(&ROOT_ONLY, &path)
+    {
+        return None;
+    }
+    if is_match(&EXPLICIT_PATH, &candidate) {
+        return Some(candidate);
+    }
+    let decoded = percent_decode(&path).unwrap_or_else(|| path.clone());
+    if path.ends_with('/') || decoded.contains(['&', '\'', ',', '!', '#', '%', '?']) {
+        return None;
+    }
+    if looks_like_hostname(path.split('/').next().unwrap_or(&path), positioned) {
+        return None;
+    }
+    let name = path.rsplit('/').next().unwrap_or(&path);
+    if is_match(&VERSION_SUFFIX, name) {
+        return None;
+    }
+    if !is_match(&FILE_EXTENSION, name) {
+        if !positioned {
+            return extensionless(name).then_some(candidate);
+        }
+        if path.contains('/') && !is_match(&ANY_EXTENSION, name) && !extensionless(name) {
+            return None;
+        }
+    }
+    Some(candidate)
+}
+
+fn line_sources(line: &str, sources: &mut Vec<String>) {
+    let spans: Vec<(usize, usize)> = CODE_SPAN
+        .find_iter(line)
+        .filter_map(Result::ok)
+        .map(|span| (span.start(), span.end()))
+        .collect();
+    let inside = |at: usize| spans.iter().any(|(start, end)| at > *start && at < *end);
+    let mut links: Vec<(usize, usize)> = Vec::new();
+    let mut from = 0;
+    while let Ok(Some(found)) = LINK.captures_from_pos(line, from) {
         let (Some(whole), Some(href)) = (found.get(0), found.get(2)) else {
-            continue;
+            break;
         };
-        if text[..whole.start()].ends_with('!') {
+        if inside(whole.start()) || inside(whole.end()) {
+            from = whole.start()
+                + line[whole.start()..]
+                    .chars()
+                    .next()
+                    .map_or(1, char::len_utf8);
             continue;
         }
-        hrefs.push(href.as_str().to_owned());
+        if !line[..whole.start()].ends_with('!') {
+            sources.push(href.as_str().to_owned());
+        }
+        links.push((whole.start(), whole.end()));
+        from = whole.end();
     }
-    hrefs
+    for (start, end) in spans {
+        if links.iter().any(|(from, to)| start >= *from && end <= *to) {
+            continue;
+        }
+        let code = line[start..end].trim_matches('`');
+        sources.extend(inline_code_file_path(code));
+    }
 }
 
-fn markdown_links(markdown: &str) -> Vec<String> {
+fn file_sources(markdown: &str) -> Vec<String> {
     let mut fence: Option<String> = None;
-    let mut hrefs = Vec::new();
+    let mut sources = Vec::new();
     for line in markdown.split('\n') {
-        if let Ok(Some(caps)) = FENCE.captures(line)
-            && let Some(marker) = caps.get(1).map(|m| m.as_str().to_owned())
-        {
+        if let Some(marker) = group(&FENCE, line, 1) {
             fence = match fence {
                 None => Some(marker),
                 Some(open) if marker.starts_with(&open[..1]) && marker.len() >= open.len() => None,
@@ -110,56 +317,44 @@ fn markdown_links(markdown: &str) -> Vec<String> {
             };
             continue;
         }
-        if fence.is_some() {
-            continue;
-        }
-        for part in CODE_SPAN.split(line).filter_map(Result::ok) {
-            hrefs.extend(links_in(part));
+        if fence.is_none() {
+            line_sources(line, &mut sources);
         }
     }
-    hrefs
+    sources
 }
 
-fn is_path_like(href: &str, cwd: &str) -> bool {
-    if let Some(rest) = href.strip_prefix("file://") {
-        return is_path_like(rest, cwd);
+fn absolute(target: &str, cwd: &str) -> String {
+    match target.strip_prefix("~/") {
+        Some(rest) => match group(&HOME, cwd, 0) {
+            Some(home) => format!("{home}/{rest}"),
+            None => target.to_owned(),
+        },
+        None if target.starts_with('/') => target.to_owned(),
+        None => format!("{cwd}/{target}"),
     }
-    if SCHEME.is_match(href).unwrap_or(false) || href.starts_with('#') {
-        return false;
-    }
-    !href.starts_with('/')
-        || href.starts_with(&format!("{cwd}/"))
-        || HOME.is_match(href).unwrap_or(false)
 }
 
 pub fn pills(final_text: &str, cwd: &str, world_files: &[String]) -> Vec<Pill> {
-    let files: Vec<String> = world_files
-        .iter()
-        .map(|file| {
-            if file.starts_with('/') {
-                file.clone()
-            } else {
-                format!("{cwd}/{file}")
-            }
-        })
-        .collect();
+    let files: Vec<String> = world_files.iter().map(|file| absolute(file, cwd)).collect();
     let mut seen: Vec<String> = Vec::new();
     let mut pills = Vec::new();
-    for href in markdown_links(final_text) {
-        if seen.contains(&href) || !is_path_like(&href, cwd) {
+    for source in file_sources(final_text) {
+        if seen.contains(&source) {
             continue;
         }
-        seen.push(href.clone());
-        let works = file_target(&href, cwd).is_some_and(|relative| {
-            let path = format!("{cwd}/{relative}");
-            files
-                .iter()
-                .any(|file| *file == path || file.starts_with(&format!("{path}/")))
-        });
-        pills.push(Pill {
-            source: href,
-            works,
-        });
+        seen.push(source.clone());
+        let Some(target) = file_target(&source, cwd) else {
+            continue;
+        };
+        let path = absolute(&target, cwd);
+        if !path.starts_with(&format!("{cwd}/")) && !is_match(&HOME, &path) {
+            continue;
+        }
+        let works = files
+            .iter()
+            .any(|file| *file == path || file.starts_with(&format!("{path}/")));
+        pills.push(Pill { source, works });
     }
     pills
 }
@@ -224,8 +419,8 @@ mod tests {
     }
 
     #[test]
-    fn package_relative_and_outside_links_are_broken_and_code_is_no_pill() {
-        let text = "[http.ts](cloud/http.ts), [queue.ts](/home/user/work/worker/src/queue.ts), `cloud/http.ts`, [docs](https://example.com), [sys](/usr/bin/node)\n```\n[x](y.ts)\n```";
+    fn host_paths_and_inline_code_are_pills_like_the_client() {
+        let text = "[http.ts](cloud/http.ts), [queue.ts](/home/user/work/worker/src/queue.ts:2), `~/work/worker/src/queue.ts`, `src/api.ts`, `npm test`, [docs](https://example.com), [sys](/usr/bin/node), ![shot](/home/user/a.png), `[x](z.ts)`\n```\n[x](y.ts)\n```";
         let found = pills(text, CWD, &files());
         assert_eq!(
             found,
@@ -235,10 +430,34 @@ mod tests {
                     works: false
                 },
                 Pill {
-                    source: "/home/user/work/worker/src/queue.ts".into(),
+                    source: "/home/user/work/worker/src/queue.ts:2".into(),
+                    works: true
+                },
+                Pill {
+                    source: "~/work/worker/src/queue.ts".into(),
+                    works: true
+                },
+                Pill {
+                    source: "src/api.ts".into(),
                     works: false
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn a_link_with_a_code_label_is_one_pill() {
+        let found = pills(
+            "[`http.ts`](packages/server/src/cloud/http.ts) and [`a.rs`](https://example.com/a.rs)",
+            CWD,
+            &files(),
+        );
+        assert_eq!(
+            found,
+            [Pill {
+                source: "packages/server/src/cloud/http.ts".into(),
+                works: true
+            }]
         );
     }
 
