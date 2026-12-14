@@ -71,9 +71,7 @@ test("a compact Chinese graph distinguishes merges, divergence, dirty, empty, an
     storage: { theme: "dark", locale: "zh-CN", "details-card": "1", "workbench-width": "360" } });
   await showThread(app, "merge");
   await app.waitFor("id:details-changes");
-  await app.press("id:details-checkout-options");
-  await app.waitFor("id:details-open-history");
-  await app.press("id:details-open-history");
+  await openFromLauncher(app);
   await app.waitFor("text:Merge retry metrics");
   await app.waitFor("text:v0.9.0");
   await capture(app, "merge-dark");

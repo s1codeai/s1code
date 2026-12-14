@@ -209,15 +209,15 @@ test("Usage follows Providers and saves and removes a price override", async () 
   expect(app.shows("id:usage-summary-today")).toBe(false);
 });
 
-test("keyboard activation closes the usage card", async () => {
-  const app = await open("./visual/UsageKeyboardFixture.tsx", { reducedMotion: true, width: 540, height: 420, platform: "web" });
+test("keyboard activation closes an interactive hover card", async () => {
+  const app = await open("./visual/HoverCardKeyboardFixture.tsx", { reducedMotion: true, width: 540, height: 420, platform: "web" });
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
-  await app.waitFor("id:usage-card-context");
-  await app.waitFor("id:keyboard-usage-focused");
+  await app.waitFor("id:keyboard-card-action");
+  await app.waitFor("id:keyboard-card-focused");
   await app.keyboard.press("enter");
-  await app.waitFor("id:keyboard-usage-activated");
-  expect(app.shows("id:usage-card")).toBe(false);
+  await app.waitFor("id:keyboard-card-activated");
+  expect(app.shows("id:keyboard-card-action")).toBe(false);
 });
 
 test("the overview toggles a provider and a first instance skips the account step", async () => {

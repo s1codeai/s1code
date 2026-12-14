@@ -27,7 +27,7 @@ export function createNewThreadGitOptions(active = () => true) {
   const options = () => {
     const found = loaded();
     const current = project();
-    return !loaded.loading() && current && found?.key === projectKey(current) ? found.options : undefined;
+    return current && found?.key === projectKey(current) ? found.options : undefined;
   };
   const initTarget = (): GitInitTarget | undefined => {
     const current = project();

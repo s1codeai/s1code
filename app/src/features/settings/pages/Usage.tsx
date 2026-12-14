@@ -40,7 +40,7 @@ export function UsagePage() {
     else if (row === usageGroups.limits.id) tab.set("limits");
     else if (row === usageGroups.prices.id) tab.set("cost");
     else tab.set(row ? "tokens" : lastTab());
-    selection.set(request?.envId ? new Set([request.envId]) : null);
+    selection.set(null);
   });
   const selected = computed(() => selectedMachines(environments(), selection()));
   const selectionKey = computed(() => JSON.stringify(selected().map((env) => env.envId).sort()));

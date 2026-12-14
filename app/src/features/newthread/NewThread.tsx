@@ -22,7 +22,7 @@ import {
 } from "../../store/selection";
 import { composerDrafts, ensureScratchProject, createThreadFromDraft, linkIssue, sendInitialMessage } from "../../store/threads";
 import { draftAttachments, draftOf, setDraft } from "../../shared/drafts";
-import type { AgentView, EnvironmentView, ModelSelectionView, PermissionMode, WorkspaceRequest, WorktreeOptionsView } from "../../store/types";
+import type { AgentView, EnvironmentView, ModelSelectionView, PermissionMode, ProjectView, WorkspaceRequest, WorktreeOptionsView } from "../../store/types";
 import type { IconName } from "../../ui/icons";
 import { Icon } from "../../ui/Icon";
 import { ListItem } from "../../ui/ListItem";
@@ -45,6 +45,11 @@ import { environmentName } from "../../shared/names";
 import { initializeGit } from "../workbench/git";
 import { CloneProgress, pendingClone } from "./CloneProgress";
 import { createNewThreadGitOptions } from "./git";
+import { applyBranch, RefPalette } from "../workbench/BranchPicker";
+import { loadProjectBranches, pickProjectBranch } from "../../store/workbench";
+import { Popover } from "../../ui/Popover";
+import { Switch } from "../../ui/Switch";
+import { Shimmer } from "../../ui/motion";
 
 const checkoutUrl = () => {
   const seed = draftWorkspaceSeed();
@@ -155,10 +160,10 @@ function WorkspaceMenu() {
       placement="bottom"
       trigger={
         <MenuTrigger
-          variant="inline"
+          variant="context"
           testID="new-project-menu"
           leading={
-            <View class="shrink-0 pl-[5px]">
+            <View class="shrink-0">
               <EnvIndicator envId={chosenEnv()} />
             </View>
           }
@@ -188,65 +193,126 @@ const modeLabels: Record<WorkspaceRequest["mode"], () => string> = {
   root: () => t("new.worktree.current"),
 };
 
-function WorktreePickers(props: {
+const modeIcons: Record<WorkspaceRequest["mode"], IconName> = {
+  root: "folder",
+  worktree: "worktree",
+  existingWorktree: "worktree",
+};
+
+const contextFrame = "h-6 min-w-0 shrink flex-row items-center gap-1.5 rounded-md px-1.5";
+
+function ContextLabel(props: { icon: IconName; label: string; loading?: boolean; testID?: string }) {
+  return (
+    <View testID={props.testID} class={contextFrame}>
+      <Icon name={props.icon} size={14} tone="3" />
+      <Shimmer active={props.loading === true} value={props.label} class="min-w-0 shrink">
+        <Txt size="small" tone="3" lines={1} shrink middle>{props.label}</Txt>
+      </Shimmer>
+    </View>
+  );
+}
+
+function WorkspaceModeMenu(props: { options: WorktreeOptionsView; workspace: WorkspaceRequest; onChange: (request: WorkspaceRequest) => void }) {
+  const mode = () => props.workspace.mode;
+  return (
+    <Menu label={t("new.worktree.workspace")} align="start" placement="bottom"
+      trigger={<MenuTrigger variant="context" testID="new-worktree-mode" icon={modeIcons[mode()]} label={modeLabels[mode()]()} />}
+    >
+      <MenuNote text={t("new.worktree.workspace")} />
+      <MenuItem testID="new-mode-root" icon={modeIcons.root} checkable checked={mode() === "root"} label={modeLabels.root()}
+        onSelect={() => props.onChange({ mode: "root" })} />
+      <MenuItem testID="new-mode-worktree" icon={modeIcons.worktree} checkable checked={mode() === "worktree"} label={modeLabels.worktree()}
+        disabled={props.options.branches.length === 0}
+        onSelect={() => props.onChange({
+          mode: "worktree", baseRef: props.options.baseRef, startFromOrigin: props.options.startFromOrigin,
+        })} />
+      <If when={props.options.previousPath}>
+        {(path) => <MenuItem testID="new-mode-existing" icon="history" checkable checked={mode() === "existingWorktree"}
+          label={t("new.worktree.previous")} description={props.options.previousBranch ?? undefined}
+          onSelect={() => props.onChange({
+            mode: "existingWorktree", path: path(), branch: props.options.previousBranch, startFromOrigin: false,
+          })} />}
+      </If>
+    </Menu>
+  );
+}
+
+function BranchMenu(props: {
+  project: ProjectView;
   options: WorktreeOptionsView;
   workspace: WorkspaceRequest;
   onChange: (request: WorkspaceRequest) => void;
+  onSwitched: () => void;
 }) {
-  const mode = () => props.workspace.mode;
-  const previousLabel = () => props.options.previousBranch
-    ? t("new.worktree.previousBranch", { branch: props.options.previousBranch })
-    : t("new.worktree.previous");
-  const label = () => modeLabels[mode()]();
-  const refLabel = () => {
-    const branch = props.workspace.baseRef;
+  const open = signal(false);
+  const base = () => props.workspace.mode === "worktree" ? props.workspace : undefined;
+  const label = () => {
+    const request = base();
+    if (!request) return props.options.currentBranch ?? t("envbar.detached");
+    const branch = request.baseRef;
     if (!branch) return t("new.worktree.selectRef");
-    const fromRemote = props.workspace.startFromOrigin && !branch.remote;
+    const fromRemote = request.startFromOrigin && !branch.remote;
     return fromRemote ? t("new.worktree.fromRemote", { branch: branch.name }) : t("new.worktree.from", { branch: branch.name });
   };
+  const choose = async (name: string, create: boolean, remote: boolean) => {
+    const request = base();
+    if (request) {
+      props.onChange({ ...request, baseRef: { name, remote } });
+      return true;
+    }
+    const switched = await applyBranch(() => pickProjectBranch(props.project, name, create));
+    if (switched) props.onSwitched();
+    return switched;
+  };
+  const offersOrigin = () => base() !== undefined && props.options.hasRemote;
+  return (
+    <Popover open={open()} placement="bottom" align="end" onOpenChange={(value) => open.set(value)} trigger={
+      <View testID="new-branch-menu" accessibilityLabel={t("branchPicker.switch")} class={`${contextFrame} hover:bg-surface-2 aria-expanded:bg-surface-3`}>
+        <Icon name="branch" size={14} tone="3" />
+        <Txt size="small" tone="3" lines={1} shrink middle>{label()}</Txt>
+      </View>
+    }>
+      <If when={open()}>
+        <RefPalette
+          scope={JSON.stringify([projectKey(props.project), props.workspace.mode, props.options.currentBranch])}
+          load={(query, more, refresh) => loadProjectBranches(props.project, query, more, refresh)}
+          onChoose={choose}
+          locked={false}
+          creatable={base() === undefined}
+          project={props.project}
+          selected={base() ? (entry) => entry.name === base()?.baseRef?.name && entry.remote === base()?.baseRef?.remote : undefined}
+          footer={offersOrigin() ? <>
+            <Txt size="small" tone="2" grow lines={1}>{t("new.worktree.startFromOrigin")}</Txt>
+            <Switch testID="new-worktree-origin" label={t("new.worktree.startFromOrigin")} checked={base()?.startFromOrigin ?? false}
+              onChange={(checked) => {
+                const request = base();
+                if (request) props.onChange({ ...request, startFromOrigin: checked });
+              }} />
+          </> : undefined}
+          anchored
+          testID="new-branch-picker"
+          close={() => open.set(false)}
+        />
+      </If>
+    </Popover>
+  );
+}
+
+function WorkspaceControls(props: {
+  project: ProjectView;
+  options: WorktreeOptionsView;
+  workspace: WorkspaceRequest;
+  onChange: (request: WorkspaceRequest) => void;
+  onSwitched: () => void;
+}) {
   return (
     <>
-      <Menu label={t("envbar.runOn")} align="start" placement="bottom"
-        trigger={<MenuTrigger variant="inline" testID="new-worktree-mode" icon="folder" label={label()} />}
-      >
-        <MenuItem testID="new-mode-root" checkable checked={mode() === "root"} label={t("new.worktree.current")}
-          onSelect={() => props.onChange({ mode: "root" })} />
-        <MenuItem testID="new-mode-worktree" checkable checked={mode() === "worktree"} label={t("new.worktree.new")}
-          disabled={props.options.branches.length === 0}
-          onSelect={() => props.onChange({
-            mode: "worktree", baseRef: props.options.baseRef, startFromOrigin: props.options.startFromOrigin,
-          })} />
-        <If when={props.options.previousPath}>
-          {(path) => <MenuItem testID="new-mode-existing" checkable checked={mode() === "existingWorktree"} label={previousLabel()}
-            onSelect={() => props.onChange({
-              mode: "existingWorktree", path: path(), branch: props.options.previousBranch, startFromOrigin: false,
-            })} />}
-        </If>
-      </Menu>
-      <If when={mode() === "root" ? props.options.currentBranch : undefined}>
-        {(branch) => (
-          <View testID="new-current-branch" class="min-w-0 shrink flex-row items-center gap-1" accessibilityLabel={t("new.worktree.currentBranch", { branch: branch() })}>
-            <Icon name="branch" size={14} tone="3" />
-            <Txt size="small" tone="3" lines={1} shrink>{branch()}</Txt>
-          </View>
-        )}
-      </If>
-      <If when={mode() === "worktree"}>
-        <Menu label={t("new.worktree.selectRef")} align="start" placement="bottom"
-          trigger={<MenuTrigger variant="inline" testID="new-worktree-base" icon="branch" label={refLabel()} />}
-        >
-          <If when={props.options.hasRemote}>
-            <MenuItem checkable checked={props.workspace.startFromOrigin ?? false} label={t("new.worktree.startFromOrigin")}
-              onSelect={() => props.onChange({ ...props.workspace, startFromOrigin: !props.workspace.startFromOrigin })} />
-            <MenuSeparator />
-          </If>
-          <Each of={props.options.branches} key={(ref) => `${ref.remote}:${ref.name}`}>
-            {(ref) => <MenuItem testID={`new-worktree-ref-${ref().remote ? "remote-" : ""}${ref().name}`} label={ref().name} checkable
-              description={ref().remote ? t("new.worktree.remoteRef") : t("new.worktree.localRef")}
-              checked={props.workspace.baseRef?.name === ref().name && props.workspace.baseRef?.remote === ref().remote}
-              onSelect={() => props.onChange({ ...props.workspace, baseRef: ref() })} />}
-          </Each>
-        </Menu>
+      <WorkspaceModeMenu options={props.options} workspace={props.workspace} onChange={props.onChange} />
+      <View class="min-w-2 flex-1" />
+      <If when={props.workspace.mode === "existingWorktree"} else={
+        <BranchMenu project={props.project} options={props.options} workspace={props.workspace} onChange={props.onChange} onSwitched={props.onSwitched} />
+      }>
+        <ContextLabel testID="new-existing-branch" icon="branch" label={props.workspace.branch ?? t("envbar.detached")} />
       </If>
     </>
   );
@@ -442,21 +508,29 @@ function Compose() {
           />
         )}
       />
-      <View testID="new-status-line" class="h-6 flex-row items-center gap-3" style={{ paddingHorizontal: composerInset }}>
+      <View testID="new-status-line" class="h-6 flex-row items-center gap-1" style={{ paddingHorizontal: composerInset - 6 }}>
         <WorkspaceMenu />
-        <If when={options()?.repository ? options() : undefined}>
-          {(available) => <WorktreePickers options={available()} workspace={workspace()} onChange={chooseWorkspace} />}
+        <If when={options()?.repository ? options() : undefined} else={
+          <If when={optionsExpected() && options() === undefined}>
+            <View class="mx-0.5 h-3.5 w-px shrink-0 bg-line-2" />
+            <ContextLabel testID="new-worktree-loading" icon={modeIcons[workspace().mode]} label={modeLabels[workspace().mode]()} loading />
+          </If>
+        }>
+          {(available) => (
+            <If when={chosenProject()}>
+              {(project) => <>
+                <View class="mx-0.5 h-3.5 w-px shrink-0 bg-line-2" />
+                <WorkspaceControls project={project()} options={available()} workspace={workspace()} onChange={chooseWorkspace} onSwitched={refetch} />
+              </>}
+            </If>
+          )}
         </If>
       </View>
       <View class="absolute left-0 right-0 top-full gap-2 pt-2">
-        <If when={optionsExpected() && options() == null}>
+        <If when={optionsExpected() && options() === null}>
           <View class="flex-row flex-wrap items-center gap-2 px-[15px]">
-            <Txt size="small" tone={options() === null ? "warning" : "3"} shrink>
-              {options() === null ? t("new.worktree.optionsFailed") : t("new.worktree.loading")}
-            </Txt>
-            <If when={options() === null}>
-              <Button label={t("new.worktree.retry")} onPress={refetch} />
-            </If>
+            <Txt size="small" tone="warning" shrink>{t("new.worktree.optionsFailed")}</Txt>
+            <Button label={t("new.worktree.retry")} onPress={refetch} />
             <If when={workspace().mode !== "root"}>
               <Button label={t("new.worktree.current")} onPress={() => chooseWorkspace({ mode: "root" })} />
             </If>
