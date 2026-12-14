@@ -8,6 +8,7 @@ pub mod engine;
 pub mod environment_label;
 pub mod forge;
 pub mod git;
+mod host;
 mod http;
 mod issues;
 pub mod mcp;

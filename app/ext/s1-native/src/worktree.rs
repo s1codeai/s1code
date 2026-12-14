@@ -10,8 +10,8 @@ use s1_protocol::ops::{
 use s1_protocol::worktree::{
     BUILD_CACHE_DIRECTORIES, ManagedWorktree, WorktreeBudgetReport, WorktreeBulkEntry,
     WorktreeBulkParams, WorktreeCacheEntry, WorktreeCacheReport, WorktreeCacheTarget,
-    WorktreeCleanupReport, WorktreeCleanupRules, WorktreeDiskPressure, WorktreeMember,
-    WorktreePathParams, WorktreeRemoval,
+    WorktreeCleanupReport, WorktreeCleanupRules, WorktreeMember, WorktreePathParams,
+    WorktreeRemoval,
 };
 
 use crate::bridge::{Bridge, view_from};
@@ -319,11 +319,3 @@ pub async fn bulk_remove(
     let removed = rpc::call::<WorktreeBulkRemove>(env_id, &params).await;
     removed.ok().map(Bridge::bridge)
 }
-
-#[derive(Debug, Clone, JsObject)]
-pub struct WorktreeDiskPressureView {
-    pub path: String,
-    pub free_bytes: f64,
-}
-
-view_from!(WorktreeDiskPressure => WorktreeDiskPressureView { path, free_bytes });

@@ -11,6 +11,7 @@ use s1_protocol::settings::Settings;
 
 use crate::bridge::Bridge;
 use crate::codes::ItemUpdateKind;
+use crate::host::HostPressureView;
 use crate::live;
 use crate::state::{LOCAL, STATE, with_store};
 use crate::updates::{self, UpdatesView};
@@ -20,7 +21,7 @@ use crate::view::env::{
 use crate::view::item::{self, ItemUpdate, ItemView};
 use crate::view::thread::{self, ApprovalView, ThreadListUpdate, ThreadView, TurnView};
 use crate::workbench::{GitActionProgressView, GitAutoPullView};
-use crate::worktree::{WorktreeCleanupReportView, WorktreeDiskPressureView};
+use crate::worktree::WorktreeCleanupReportView;
 
 pub struct Keyed<K, T> {
     next: u64,
@@ -88,7 +89,7 @@ pub struct Subscribers {
     pub settings: Keyed<String, SettingsView>,
     pub review_guides: Keyed<String, crate::review_guide::GuideRunsView>,
     pub worktrees: Keyed<String, Option<WorktreeCleanupReportView>>,
-    pub disk_pressure: Keyed<String, Option<WorktreeDiskPressureView>>,
+    pub host_pressure: Keyed<String, Option<HostPressureView>>,
     pub approvals: Keyed<(), Vec<ApprovalView>>,
     pub items: Keyed<ThreadKey, Vec<String>>,
     pub turns: Keyed<ThreadKey, Vec<TurnView>>,
@@ -375,10 +376,11 @@ fn cleanup_report(env_id: &str) -> Option<WorktreeCleanupReportView> {
         .map(Into::into)
 }
 
-fn disk_pressure(env_id: &str) -> Option<WorktreeDiskPressureView> {
-    with_store(env_id, |store| store.env().disk_pressure().cloned())
-        .flatten()
-        .map(Into::into)
+fn host_pressure(env_id: &str) -> Option<HostPressureView> {
+    with_store(env_id, |store| {
+        crate::host::view(store.env().host_pressure())
+    })
+    .flatten()
 }
 
 pub fn post_environments() {
@@ -424,7 +426,7 @@ fn publish_all(env_id: &str) {
         || crate::review_guide::runs(env_id, &[]),
     );
     post(|s| &s.worktrees, &env_key, || cleanup_report(env_id));
-    post(|s| &s.disk_pressure, &env_key, || disk_pressure(env_id));
+    post(|s| &s.host_pressure, &env_key, || host_pressure(env_id));
     post(|s| &s.approvals, &(), approval_list);
     for thread_id in previous_threads(env_id) {
         post_thread(
@@ -549,8 +551,8 @@ pub fn publish(env_id: &str, change: &FrameChange) {
     if change.env.worktrees {
         post(|s| &s.worktrees, &env_key, || cleanup_report(env_id));
     }
-    if change.env.disk_pressure {
-        post(|s| &s.disk_pressure, &env_key, || disk_pressure(env_id));
+    if change.env.host_pressure {
+        post(|s| &s.host_pressure, &env_key, || host_pressure(env_id));
     }
     for (project_id, result) in &change.env.auto_pulls {
         post(

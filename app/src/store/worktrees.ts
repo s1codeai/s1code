@@ -1,37 +1,17 @@
-import { signal } from "nsh";
 import { Client } from "s1-native";
-import { eachEnvironment, LOCAL, settingsIn } from "./session";
-import type { ThreadView, WorktreeBulkEntryView, WorktreeCleanupReportView, WorktreeCleanupRulesView, WorktreeDiskPressureView } from "./types";
+import { eachEnvironment, LOCAL, perEnvironment, settingsIn } from "./session";
+import type { ThreadView, WorktreeBulkEntryView, WorktreeCleanupReportView, WorktreeCleanupRulesView } from "./types";
 
-function perEnvironment<T>() {
-  const store = signal<Record<string, T>>({});
-  return {
-    all: () => store(),
-    put(envId: string, value: T | null | undefined) {
-      const next = { ...store() };
-      if (value) next[envId] = value;
-      else delete next[envId];
-      store.set(next);
-    },
-  };
-}
-
-const diskPressure = perEnvironment<WorktreeDiskPressureView>();
 const cleanupReports = perEnvironment<WorktreeCleanupReportView>();
 
 eachEnvironment((envId) => {
-  const stops = [
-    Client.onWorktreeDiskPressure(envId, (pressure) => diskPressure.put(envId, pressure)),
-    Client.onWorktreeCleanup(envId, (report) => cleanupReports.put(envId, report)),
-  ];
+  const stop = Client.onWorktreeCleanup(envId, (report) => cleanupReports.put(envId, report));
   return () => {
-    for (const stop of stops) stop();
-    diskPressure.put(envId, null);
+    stop();
     cleanupReports.put(envId, null);
   };
 });
 
-export const worktreeDiskPressures = () => Object.entries(diskPressure.all()).map(([envId, pressure]) => ({ envId, pressure }));
 export const worktreeCleanupReportIn = (envId: string) => cleanupReports.all()[envId] ?? null;
 export const worktreeCleanupReport = () => worktreeCleanupReportIn(LOCAL);
 

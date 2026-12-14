@@ -23,8 +23,8 @@ use s1_protocol::worktree::{
     BUILD_CACHE_DIRECTORIES, ManagedWorktree, WorktreeBudgetReport, WorktreeBulkEntry,
     WorktreeBulkParams, WorktreeCacheEntry, WorktreeCacheReport, WorktreeCacheTarget,
     WorktreeCleanupCause, WorktreeCleanupReport, WorktreeCleanupRules, WorktreeCleanupTrigger,
-    WorktreeDiskPressure, WorktreeKeepWhen, WorktreeList, WorktreeMember, WorktreeProtection,
-    WorktreeRemoval, WorktreeRemovalOutcome,
+    WorktreeKeepWhen, WorktreeList, WorktreeMember, WorktreeProtection, WorktreeRemoval,
+    WorktreeRemovalOutcome,
 };
 use s1_protocol::{ErrorCode, RpcError};
 use sha2::{Digest, Sha256};
@@ -344,60 +344,6 @@ fn lineage_owner(members: &[ThreadSummary]) -> Option<&ThreadSummary> {
     Some(owner)
 }
 
-fn disk_severe(free: u64, total: u64, already_severe: bool) -> bool {
-    let limit = (5 * 1024 * 1024 * 1024).min(total / 20);
-    let threshold = if already_severe { limit * 5 / 4 } else { limit };
-    free < threshold
-}
-
-#[cfg(unix)]
-fn filesystem_usage(path: &Path) -> Option<(u64, u64)> {
-    let stats = nix::sys::statvfs::statvfs(path).ok()?;
-    let block_size = stats.fragment_size();
-    Some((
-        allocated_blocks(stats.blocks_available(), block_size),
-        allocated_blocks(stats.blocks(), block_size),
-    ))
-}
-
-#[cfg(windows)]
-fn filesystem_usage(path: &Path) -> Option<(u64, u64)> {
-    let stats = fs4::statvfs(path).ok()?;
-    Some((stats.available_space(), stats.total_space()))
-}
-
-fn sample_disk_pressure(
-    roots: BTreeSet<PathBuf>,
-    previous: Option<&WorktreeDiskPressure>,
-) -> Option<WorktreeDiskPressure> {
-    #[cfg(all(debug_assertions, feature = "fake-agent"))]
-    if std::env::var_os("S1_FAKE_AGENT").is_some()
-        && std::env::var_os("S1_FAKE_DISK_PRESSURE").is_some()
-    {
-        return roots.first().map(|path| WorktreeDiskPressure {
-            path: path.display().to_string(),
-            free_bytes: 2 * 1024 * 1024 * 1024,
-        });
-    }
-    roots
-        .iter()
-        .filter_map(|root| {
-            let path = root.ancestors().find(|path| path.is_dir())?;
-            let (free, total) = filesystem_usage(path)?;
-            let path = root.to_string_lossy().into_owned();
-            disk_severe(
-                free,
-                total,
-                previous.is_some_and(|prior| prior.path == path),
-            )
-            .then_some(WorktreeDiskPressure {
-                path,
-                free_bytes: free,
-            })
-        })
-        .min_by_key(|pressure| pressure.free_bytes)
-}
-
 fn path_key(path: &Path) -> PathBuf {
     if is_symlink(path) {
         return path.to_owned();
@@ -572,21 +518,6 @@ impl Engine {
         Ok(())
     }
 
-    async fn refresh_worktree_disk_pressure(&self) {
-        let roots = self.managed_worktree_roots();
-        let previous = self.disk_pressure.locked().clone();
-        let prior = previous.clone();
-        let next = tokio::task::spawn_blocking(move || sample_disk_pressure(roots, prior.as_ref()))
-            .await
-            .ok()
-            .flatten();
-        if previous != next {
-            *self.disk_pressure.locked() = next.clone();
-            self.hub()
-                .publish_env(&EnvEvent::WorktreeDiskPressureChanged { pressure: next });
-        }
-    }
-
     pub fn start_worktree_cleanup(self: &Arc<Self>) {
         let mut worker = self.manual_worktree_cleanup.locked();
         if worker.is_some() {
@@ -600,8 +531,8 @@ impl Engine {
         tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_secs(3600));
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            let mut pressure = tokio::time::interval(Duration::from_secs(5));
-            pressure.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            let mut external = tokio::time::interval(Duration::from_secs(5));
+            external.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 let reply = tokio::select! {
                     reply = manual.recv() => match reply {
@@ -610,9 +541,8 @@ impl Engine {
                     },
                     _ = interval.tick() => None,
                     _ = requested.notified() => None,
-                    _ = pressure.tick() => {
+                    _ = external.tick() => {
                         let Some(engine) = weak.upgrade() else { break };
-                        engine.refresh_worktree_disk_pressure().await;
                         if let Err(error) = engine.refresh_external_worktrees().await {
                             tracing::debug!(%error, "worktree status refresh failed");
                         }
@@ -696,19 +626,4 @@ fn rule_cause(
         return Some(Unchanged);
     }
     None
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn severe_disk_pressure_uses_the_smaller_limit_and_hysteresis() {
-        const GIB: u64 = 1024 * 1024 * 1024;
-        assert!(disk_severe(4 * GIB, 200 * GIB, false));
-        assert!(!disk_severe(4 * GIB, 64 * GIB, false));
-        assert!(!disk_severe(5 * GIB, 200 * GIB, false));
-        assert!(disk_severe(6 * GIB, 200 * GIB, true));
-        assert!(!disk_severe(7 * GIB, 200 * GIB, true));
-    }
 }

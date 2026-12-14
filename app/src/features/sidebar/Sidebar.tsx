@@ -1,12 +1,9 @@
 import { SidebarUpdate } from "../updates/SidebarUpdate";
 import { cleanup, effect, signal, View, Scroll } from "nsh";
 import { t } from "nsh/i18n";
-import { allThreads, environmentOf, isOnline, LOCAL, source, threadKey } from "../../store/session";
+import { allThreads, source, threadKey } from "../../store/session";
 import { currentThread, currentThreadId, forgePage } from "../../store/selection";
-import { storageSize } from "../../i18n/format";
 import { noteInput } from "../../lib/input";
-import { worktreeDiskPressures } from "../../store/worktrees";
-import { environmentName } from "../../shared/names";
 import { IconButton } from "../../ui/IconButton";
 import { Kbd } from "../../ui/Kbd";
 import { isNarrow } from "../../ui/layout";
@@ -16,9 +13,9 @@ import { Tip } from "../../ui/Tip";
 import { openSearch } from "../search/SearchPalette";
 import { SidebarHeader } from "../shell/Chrome";
 import { openForgePage } from "../shell/navigation";
-import { openWorktreeSettings } from "../environments/target";
 import { setDrawerOpen, setSettingsOpen } from "../../shared/dialogs";
 import { newChat } from "./actions";
+import { HostPressureButton } from "./HostPressure";
 import { SectionBody, SectionHeader } from "./SectionHeader";
 import { ThreadRow } from "./ThreadRow";
 import { hiddenNavigationEntries, keepOrderWhileRenaming, markSeen, passesFilter } from "./view";
@@ -85,16 +82,6 @@ export function Sidebar() {
               selected={forgePage() !== null} onPress={() => openForgePage(forgePage() ?? "pullRequests")} />
           </If>
         </View>
-        <Each of={worktreeDiskPressures().filter(({ envId }) => isOnline(envId))} key={({ envId }) => envId}>
-          {(entry) => <ListItem testID={entry().envId === LOCAL ? "sidebar-low-disk" : `sidebar-low-disk-${entry().envId}`} icon="alert-circle"
-            label={entry().envId === LOCAL
-              ? t("sidebar.lowDisk", { free: storageSize(entry().pressure.freeBytes) })
-              : t("sidebar.lowDiskOn", { free: storageSize(entry().pressure.freeBytes), env: environmentName(environmentOf(entry().envId), entry().envId) })}
-            onPress={() => {
-              setDrawerOpen(false);
-              openWorktreeSettings(entry().envId);
-            }} />}
-        </Each>
         <Scroll class="min-h-0 flex-1" contentClass="pt-4 pb-2" onWheel={noteInput} onScrollDragStart={noteInput} onScrollDragEnd={noteInput}>
           <View ref={setListOrigin} class="w-full gap-4">
             <Pinned />
@@ -103,16 +90,19 @@ export function Sidebar() {
           </View>
         </Scroll>
         <View class="min-h-7 flex-row items-center justify-between">
-          <IconButton
-            testID="nav-settings"
-            icon="settings"
-            label={t("nav.settings")}
-            tooltip={<Tip label={t("nav.settings")} shortcut={shortcuts.settings} placement="top" />}
-            onPress={() => {
-              setDrawerOpen(false);
-              setSettingsOpen(true);
-            }}
-          />
+          <View class="flex-row items-center gap-0.5">
+            <IconButton
+              testID="nav-settings"
+              icon="settings"
+              label={t("nav.settings")}
+              tooltip={<Tip label={t("nav.settings")} shortcut={shortcuts.settings} placement="top" />}
+              onPress={() => {
+                setDrawerOpen(false);
+                setSettingsOpen(true);
+              }}
+            />
+            <HostPressureButton />
+          </View>
           <SidebarUpdate closeDrawer={() => setDrawerOpen(false)} />
         </View>
       </View>
