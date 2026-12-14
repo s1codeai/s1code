@@ -189,6 +189,14 @@ pub enum ItemBody {
         fields: Option<Vec<SecretField>>,
         secret_status: SecretStatus,
     },
+    HtmlRender {
+        attachment_id: String,
+        title: String,
+        height: u32,
+    },
+    SentMessage {
+        text: String,
+    },
 }
 
 string_enum! {
@@ -284,6 +292,8 @@ impl ItemBody {
             Self::ContextReset { .. } => "context_reset",
             Self::System { .. } => "system",
             Self::SecretRequest { .. } => "secret_request",
+            Self::HtmlRender { .. } => "html_render",
+            Self::SentMessage { .. } => "sent_message",
         }
     }
 

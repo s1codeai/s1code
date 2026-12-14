@@ -164,7 +164,7 @@ mod tests {
             .map(|tool| tool.name.as_ref())
             .collect();
         assert_eq!(names.len(), definitions().len());
-        assert_eq!(definitions().len(), 69);
+        assert_eq!(definitions().len(), 70);
     }
 
     #[test]

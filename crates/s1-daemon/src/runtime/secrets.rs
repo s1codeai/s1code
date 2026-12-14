@@ -3,17 +3,12 @@ use s1_protocol::item::SecretField;
 use s1_protocol::ops::SecretReply;
 
 impl Runtime {
-    pub(super) fn send_to_user(&mut self, text: String) -> Result<(), RpcError> {
+    pub(super) fn show(&mut self, body: ItemBody) -> Result<(), RpcError> {
         let Some(turn) = self.turn.clone() else {
             return Err(RpcError::new(ErrorCode::AgentStopped));
         };
         self.end_stream();
-        let item = Item::new(
-            turn,
-            ItemStatus::Completed,
-            ItemBody::AgentMsg { text },
-            now_ms(),
-        );
+        let item = Item::new(turn, ItemStatus::Completed, body, now_ms());
         self.publish_message(item);
         Ok(())
     }

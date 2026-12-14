@@ -783,6 +783,8 @@ pub enum ItemKind {
     ContextReset,
     System,
     SecretRequest,
+    HtmlRender,
+    SentMessage,
 }
 
 impl From<&item::ItemBody> for ItemKind {
@@ -803,6 +805,8 @@ impl From<&item::ItemBody> for ItemKind {
             ContextReset { .. } => Self::ContextReset,
             System { .. } => Self::System,
             SecretRequest { .. } => Self::SecretRequest,
+            HtmlRender { .. } => Self::HtmlRender,
+            SentMessage { .. } => Self::SentMessage,
         }
     }
 }

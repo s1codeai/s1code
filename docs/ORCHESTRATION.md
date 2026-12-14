@@ -32,7 +32,7 @@
 ## 2. 延后范围
 
 - **M3**：peer link（OAuth 配对、密钥库、`S1-Mode-Limit`、转发、远程子任务、`s1_thread_handoff` / `thread_import`、`@机器`）、4 个关联环境工具（由 `catalog.rs` 隐藏）与云端穿透。
-- **Phase 3+ / 未排期**：§4.3 列出的产品专属工具（定时任务、浏览器 / 设备 / HTML / 主题）。
+- **Phase 3+ / 未排期**：§4.3 列出的产品专属工具（定时任务、浏览器 / 设备 / HTML 预检 / 主题）。
 
 ---
 
@@ -118,6 +118,7 @@ flowchart LR
 | Claude Workflow | `s1_workflow_stop` | `t3_workflow_stop` | 总是 | M2 |
 | 与用户交互 | `send_to_user` | 同名 | 线程内 | M20.3 |
 | | `request_secret` | 同名 | 线程内 | M20.4 |
+| | `html_render` | 同名 | 线程内 | M20.7 |
 | 工具发现 | `tool_search` | 同名 | 线程内；只列给带 `s1code-tool-exposure` 头的会话 | M20.2 |
 | | `tool_call` | 同名 | 线程内；只列给 `deferred-proxy` 会话 | M20.2 |
 | 多环境 | `s1_environment_links` | `t3_environment_links` | 关联环境开启 | M3 |
@@ -153,14 +154,16 @@ flowchart LR
 | 内容 | 随哪一阶段照搬 |
 | :--- | :--- |
 | `schedule_task` 等 4 个定时工具 | Phase 3「定时任务」 |
-| 浏览器预览、设备、HTML 渲染、主题、反馈、MCP 服务管理 | 不在当前规划内 |
+| 浏览器预览、设备、`html_preview`、主题、反馈、MCP 服务管理 | 不在当前规划内 |
 
-### 4.4 与用户交互的两个工具
+### 4.4 与用户交互的三个工具
 
 - **`send_to_user`**：Daemon 经线程 runtime 把 Markdown 原样写成本轮的一条 Agent 消息（`AgentMsg`），所以原生与 Web 两条渲染路径、重连后的快照都直接复用消息条目。驱动自己上报的同名工具行在时间线里隐藏，调用失败时才显示。T3 不另存条目，而是在客户端把工具结果里的 `sentMessage` 渲染成消息；各驱动上报 MCP 工具结果的方式不一，所以 s1code 改由 Daemon 记录。
 - **`request_secret`**：卡片是线程里的 `SecretRequest` 条目，只带标题、说明、登录链接、字段定义与状态（`pending` / `saved` / `declined` / `cancelled`）；输入的值只经 `secret.answer` 进入 Daemon 内存。待答卡片在输入框上方停靠（与提问、审批同一位置，优先级排在它们之后），时间线里是一行步骤。用户在本轮里 steer、停止本轮、轮次结束、超时或调用中断都会把卡片关成 `cancelled`；另一个 Agent 用 `s1_thread_send` 发来的消息与唤醒消息不关卡片。
 - **取值与清理**：`secretRef` 是 `secret-ref:` 加 HMAC 前 32 位十六进制，一次性，24 小时过期；`delivery: "file"`、`fields` 与粘贴的 `value` 写进 `<S1_HOME>/secrets/files/`（目录 `0700`、文件 `0600`，先写 `.partial` 再改名），交付后内存里的值随即删除，同一 `clientRequestId` 重试拿回同一个文件，过期文件在 Daemon 启动与每次新请求时清理。值只在内存里，Daemon 重启后未交付的 `secretRef` 失效；s1code 目前没有接受 `secretRef` 的工具，契约照 T3 保留。
 - **与 T3 的差异**：T3 的卡片在时间线里内联、支持从 1Password 等密钥服务读取，值落在服务端密钥库；s1code 用停靠卡片、只支持手动输入、值只在内存。
+- **`html_render`**：照 T3 校验参数（`html` 与 `path` 恰好给一个；`path` 与本地图片只允许 Full access 线程；拒绝视口高度单位；本地图片按字节确认是图片后内联为 `data:` URI），页面存成调用线程的附件 `<线程段>-<uuid>-html.html`，再经线程 runtime 在本轮写一条 `HtmlRender` 条目（附件 id、标题、高度），驱动上报的同名工具行同样隐藏。客户端用 `html_render.read` 读回页面，放进 `RenderFrame`；轮次结束后页面排在折叠的过程之外、最终回答之上，重连后从快照重建条目再读回页面。原生与 Web 共用这条路径。
+- **`html_render` 与 T3 的差异**：见 ARCHITECTURE §15。没有 `html_preview`，所以描述与 `height` 说明删去对它的引用。
 
 ### 4.5 返回值与错误
 
@@ -261,13 +264,14 @@ stateDiagram-v2
 | 回复里用 `link` 提线程；工具可能晚点加载 | 原样 |
 | `request_secret` 与 sudo | 原样；`schedule_task` 子句随定时任务一起去掉 |
 | `schedule_task`、MCP 服务管理 | 工具未挂载，说明不注入 |
-| 可视化与预览、设备、浏览器 | 同上 |
+| 可视化与预览 | 只保留讲 `html_render` 的那一条，去掉 `html_preview` 与 `preview_*` 的句子，标题改为 `Visuals`；与编排规则一起注入所有 Agent |
+| 设备、浏览器 | 工具未挂载，说明不注入 |
 | PR 链接规则 | 仓库绑定 GitHub 时注入 |
 | `<runtime_info>` | 由各驱动注入：Claude 追加到系统提示开头（`Claude Code`，不带模型）；Codex 作为单独的 `s1code_runtime` 条目，每轮按当前模型与 effort 重建；OpenCode 存为 `s1code_runtime` 指令条目，模型变化时重写；ACP 系 Agent（通用 ACP 为 `acp`、agy 为 `Antigravity`、dsh 为 `DeepSeek Harness`）作为提示里的单独文本块，内容变化或压缩后才重发；pi 不注入（同 T3）。只承诺可点击的文件链接与图片嵌入，s1code 不渲染视频和音频，所以去掉了这两项 |
 | Claude：Background work you wait on | 原样 |
 | Claude：`send_to_user`（Text the user must read mid-turn） | 原样 |
 | ACP：交互模式块（Default、Plan） | 原样 |
-| ACP：`deferred-proxy` 句子 | 原样，只去掉未挂载工具的名字（`preview_*`、`device_*`、`html_*`、`schedule_task`）；`tool_search` 描述同样处理 |
+| ACP：`deferred-proxy` 句子 | 原样，只去掉未挂载工具的名字（`preview_*`、`device_*`、`html_preview`、`schedule_task`）；`tool_search` 描述同样处理 |
 | ACP：终端兜底 `acp-mcp-call` | 不移植（§7.4） |
 
 ### 6.2 唤醒消息、停止说明、子线程

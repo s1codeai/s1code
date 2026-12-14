@@ -38,6 +38,7 @@ fn access(op: &str) -> Option<Access> {
         | ThreadSubscribe::NAME
         | ThreadUnsubscribe::NAME
         | ThreadHistory::NAME
+        | HtmlRenderRead::NAME
         | ThreadContextGet::NAME
         | GitSummaryGet::NAME
         | GitStatusRefresh::NAME

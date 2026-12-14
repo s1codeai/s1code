@@ -378,7 +378,7 @@ const TRUNCATED_NOTE: &str = "Some items are cut off (`textTruncated`). For the 
 fn item_type(body: &ItemBody) -> &'static str {
     match body {
         ItemBody::UserMsg { .. } => "user_message",
-        ItemBody::AgentMsg { .. } => "assistant_message",
+        ItemBody::AgentMsg { .. } | ItemBody::SentMessage { .. } => "assistant_message",
         ItemBody::Thought { .. } => "reasoning",
         ItemBody::Plan { .. } => "todo_list",
         ItemBody::ProposedPlan { .. } => "proposed_plan",
@@ -390,6 +390,7 @@ fn item_type(body: &ItemBody) -> &'static str {
         ItemBody::Generic { .. } => "dynamic_tool",
         ItemBody::ContextReset { .. } | ItemBody::System { .. } => "system_notice",
         ItemBody::SecretRequest { .. } => "secret_request",
+        ItemBody::HtmlRender { .. } => "dynamic_tool",
     }
 }
 
@@ -397,6 +398,7 @@ fn item_text(body: &ItemBody) -> Option<String> {
     match body {
         ItemBody::UserMsg { text, .. }
         | ItemBody::AgentMsg { text }
+        | ItemBody::SentMessage { text }
         | ItemBody::Thought { text, .. } => Some(text.clone()),
         ItemBody::Plan { entries } => Some(
             entries
@@ -438,6 +440,7 @@ fn item_text(body: &ItemBody) -> Option<String> {
             secret_status,
             ..
         } => Some(format!("{label} ({secret_status})")),
+        ItemBody::HtmlRender { title, .. } => Some(title.clone()),
         ItemBody::ContextReset { .. } | ItemBody::System { .. } => None,
     }
 }
@@ -486,7 +489,9 @@ fn timeline_item(
         | ItemBody::Generic { .. }
         | ItemBody::ContextReset { .. }
         | ItemBody::System { .. }
-        | ItemBody::SecretRequest { .. } => (None, None),
+        | ItemBody::SecretRequest { .. }
+        | ItemBody::HtmlRender { .. }
+        | ItemBody::SentMessage { .. } => (None, None),
     };
     TimelineItem {
         position,

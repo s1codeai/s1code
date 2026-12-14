@@ -1,8 +1,9 @@
 use nsh_core::prelude::*;
 use s1_protocol::ids::{ItemId, ThreadId};
 use s1_protocol::ops::{
-    ToolOutputImageParams, ToolOutputImageRead, WorkspaceFileContent, WorkspaceFileParams,
-    WorkspaceFileRead, WorkspaceImageContent, WorkspaceImageRead,
+    HtmlRenderParams, HtmlRenderRead, ToolOutputImageParams, ToolOutputImageRead,
+    WorkspaceFileContent, WorkspaceFileParams, WorkspaceFileRead, WorkspaceImageContent,
+    WorkspaceImageRead,
 };
 
 use crate::bridge::view_from;
@@ -69,6 +70,21 @@ pub async fn read_tool_image(
         .await
         .ok()?;
     Some(image_src(content))
+}
+
+pub async fn read_html_render(
+    env_id: &str,
+    thread_id: String,
+    attachment_id: String,
+) -> Option<String> {
+    let params = HtmlRenderParams {
+        thread_id: ThreadId::from_raw(thread_id),
+        attachment_id,
+    };
+    rpc::call::<HtmlRenderRead>(env_id, &params)
+        .await
+        .ok()
+        .map(|content| content.html)
 }
 
 pub fn image_src(content: WorkspaceImageContent) -> String {

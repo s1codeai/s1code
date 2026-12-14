@@ -94,6 +94,8 @@ export const resolveApproval = (approval: ApprovalView, decision: Decision) =>
   Client.resolvePermission(approval.envId, approval.requestId, decision);
 
 export const workspaceImageRead = (envId: string, threadId: string, path: string) => Client.workspaceImageRead(envId, threadId, path);
+export const htmlRenderRead = (envId: string, threadId: string, attachmentId: string) =>
+  Client.htmlRenderRead(envId, threadId, attachmentId);
 export const toolOutputImageRead = (envId: string, threadId: string, itemId: string, index: number) =>
   Client.toolOutputImageRead(envId, threadId, itemId, index);
 export const workspaceFileRead = (thread: ThreadRef, path: string) => Client.workspaceFileRead(thread.envId, thread.threadId, path);

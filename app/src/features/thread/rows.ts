@@ -21,6 +21,7 @@ export type Row =
   | { kind: "explored"; key: string; groupKey: string; gap: Gap; itemIds: string[]; open: boolean; tail?: true }
   | { kind: "text"; key: string; gap: Gap; itemId: string; footer?: TurnFooter }
   | { kind: "plan"; key: string; gap: Gap; itemId: string }
+  | { kind: "render"; key: string; gap: Gap; itemId: string }
   | { kind: "working"; key: string; gap: Gap; startedAt: number }
   | { kind: "thinking"; key: string; gap: Gap }
   | { kind: "rule"; key: string; gap: Gap; itemId: string };
@@ -51,6 +52,8 @@ const isStep: Record<ItemKind, boolean> = {
   generic: true,
   system: true,
   secretRequest: true,
+  htmlRender: false,
+  sentMessage: false,
 };
 
 function isDelegation(item: ItemView | undefined): boolean {
@@ -72,6 +75,8 @@ const isTrace: Record<ItemKind, boolean> = {
   generic: true,
   system: false,
   secretRequest: false,
+  htmlRender: false,
+  sentMessage: false,
 };
 
 function traceItem(item: ItemView | undefined): boolean {
@@ -90,6 +95,7 @@ export function isLive(item: ItemView): boolean {
 const turnKey = (turnId: string) => `turn:${turnId}`;
 export const itemKey = (itemId: string) => `item:${itemId}`;
 const exploreKey = (firstId: string) => `explore:${firstId}`;
+const renderKey = (itemId: string) => `render:${itemId}`;
 
 type Group = { turnId: string; items: ItemView[] };
 
@@ -127,7 +133,7 @@ function rowGap(previous: Row | undefined, row: RowInit, newTurn: boolean): Gap 
   if (previous.kind === "bubble") return kind === "bubble" ? 8 : 24;
   const activity = kind === "step" || kind === "explored" || kind === "thinking";
   if (row.kind === "text" && row.footer) return 16;
-  if (kind === "plan") return 16;
+  if (kind === "plan" || kind === "render" || previous.kind === "render") return 16;
   if (previous.kind === "working" || previous.kind === "worked") return activity ? 4 : 8;
   if (kind === "text") return previous.kind === "step" || previous.kind === "explored" || previous.kind === "text" ? 8 : 16;
   if (previous.kind === "plan") return 12;
@@ -197,8 +203,9 @@ function processRows(
     if (delegate) addDelegation(builder, current);
     else if (isStep[current.kind] || current.wake) {
       builder.add({ kind: "step", key: itemKey(current.itemId), itemId: current.itemId, nested: false });
-    } else if (current.kind === "agentMsg") builder.add({ kind: "text", key: `text:${current.itemId}`, itemId: current.itemId });
+    } else if (current.kind === "agentMsg" || current.kind === "sentMessage") builder.add({ kind: "text", key: `text:${current.itemId}`, itemId: current.itemId });
     else if (current.kind === "proposedPlan") builder.add({ kind: "plan", key: `plan:${current.itemId}`, itemId: current.itemId });
+    else if (current.kind === "htmlRender") builder.add({ kind: "render", key: renderKey(current.itemId), itemId: current.itemId });
     else if (current.kind === "contextReset") builder.add({ kind: "rule", key: `rule:${current.itemId}`, itemId: current.itemId });
     index += 1;
   }
@@ -246,6 +253,7 @@ function showsProgress(rows: Row[], key: string, item: RowInput["item"], active:
     case "bubble":
     case "worked":
     case "plan":
+    case "render":
     case "working":
     case "thinking":
     case "rule":
@@ -271,11 +279,13 @@ export function buildRows(input: RowInput): Row[] {
       }
     }
     const ended = turn?.endedAt != null;
-    const last = rest.findLast((item) => item.kind !== "proposedPlan");
+    const last = rest.findLast((item) => item.kind !== "proposedPlan" && item.kind !== "htmlRender" && item.kind !== "sentMessage");
     const outcome = ended ? rest.findLast(isProviderFailure) ?? (last?.kind === "system" ? last : undefined) : undefined;
     const final = ended && last?.kind === "agentMsg" ? last : undefined;
     const plans = ended ? rest.filter((i) => i.kind === "proposedPlan") : [];
-    const process = rest.filter((i) => i.itemId !== final?.itemId && i.itemId !== outcome?.itemId && !plans.includes(i));
+    const renders = ended ? rest.filter((i) => i.kind === "htmlRender") : [];
+    const sent = ended ? rest.filter((i) => i.kind === "sentMessage") : [];
+    const process = rest.filter((i) => i.itemId !== final?.itemId && i.itemId !== outcome?.itemId && !plans.includes(i) && !renders.includes(i) && !sent.includes(i));
     const active = (entry: ItemView) => isDelegation(entry) && (input.delegationActive ?? isLive)(entry);
     const foldable = process.some((entry) => !active(entry));
     if (ended && turn && foldable) {
@@ -299,6 +309,8 @@ export function buildRows(input: RowInput): Row[] {
     } else {
       processRows(builder, process, input.isToggled, "grouped");
     }
+    for (const message of sent) builder.add({ kind: "text", key: `text:${message.itemId}`, itemId: message.itemId });
+    for (const render of renders) builder.add({ kind: "render", key: renderKey(render.itemId), itemId: render.itemId });
     for (const plan of plans) builder.add({ kind: "plan", key: `plan:${plan.itemId}`, itemId: plan.itemId });
     const footer = final && turn?.endedAt ? { footer: { itemId: final.itemId, endedAt: turn.endedAt } } : {};
     if (final) builder.add({ kind: "text", key: `text:${final.itemId}`, itemId: final.itemId, ...footer });

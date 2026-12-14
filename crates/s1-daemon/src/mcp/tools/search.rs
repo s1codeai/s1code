@@ -490,7 +490,9 @@ fn message_hits<'a>(
                     delegated_from: None,
                     ..
                 } => (Source::User, plain_context_text(text)),
-                ItemBody::AgentMsg { text } => (Source::Assistant, Cow::Borrowed(text.as_str())),
+                ItemBody::AgentMsg { text } | ItemBody::SentMessage { text } => {
+                    (Source::Assistant, Cow::Borrowed(text.as_str()))
+                }
                 ItemBody::UserMsg { .. }
                 | ItemBody::Thought { .. }
                 | ItemBody::Plan { .. }
@@ -503,7 +505,8 @@ fn message_hits<'a>(
                 | ItemBody::Generic { .. }
                 | ItemBody::ContextReset { .. }
                 | ItemBody::System { .. }
-                | ItemBody::SecretRequest { .. } => continue,
+                | ItemBody::SecretRequest { .. }
+                | ItemBody::HtmlRender { .. } => continue,
             };
             let folded = fold(&text);
             let Some((quality, offset)) = message_quality(&folded, query, exact, &long) else {

@@ -186,6 +186,14 @@ fn parse_id(id: &str) -> Option<ParsedId> {
     None
 }
 
+fn segment_file_id(segment: &str, extension: Option<&str>) -> String {
+    format!("{segment}-{}{}", uuid::Uuid::new_v4(), id_suffix(extension))
+}
+
+pub fn thread_file_id(thread: &ThreadId, extension: &str) -> Option<String> {
+    Some(segment_file_id(&thread_segment(thread)?, Some(extension)))
+}
+
 pub fn is_pending(id: &str) -> bool {
     parse_id(id).is_some_and(|parsed| parsed.segment == PENDING_SEGMENT)
 }
@@ -586,11 +594,7 @@ fn claim_one(
     }
     let current = path_by_id(dir, &attachment.id)
         .ok_or_else(|| reject("attachment not found (removed or expired)"))?;
-    let final_id = format!(
-        "{segment}-{}{}",
-        uuid::Uuid::new_v4(),
-        id_suffix(parsed.extension.as_deref())
-    );
+    let final_id = segment_file_id(&segment, parsed.extension.as_deref());
     let current_ext = current
         .extension()
         .map(|ext| format!(".{}", ext.to_string_lossy()))

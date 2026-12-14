@@ -10450,3 +10450,35 @@ s1tool.object.userMessage:
 s1tool.object.secret:
   en: "a secret"
   zh-CN: "密钥"
+
+s1tool.show.live:
+  en: "Showing"
+  zh-CN: "正在展示"
+
+s1tool.show.done:
+  en: "Showed"
+  zh-CN: "展示了"
+
+s1tool.object.page:
+  en: "a page"
+  zh-CN: "页面"
+
+render.showCode:
+  en: "Show code"
+  zh-CN: "显示代码"
+
+render.showDiagram:
+  en: "Show diagram"
+  zh-CN: "显示图表"
+
+render.enlarge:
+  en: "Enlarge diagram"
+  zh-CN: "放大图表"
+
+render.diagram:
+  en: "Diagram"
+  zh-CN: "图表"
+
+render.pageUnavailable:
+  en: "%{title} can't be shown here"
+  zh-CN: "此处无法显示「%{title}」"

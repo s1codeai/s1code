@@ -112,6 +112,7 @@ impl Store {
                 context,
             },
             ItemBody::AgentMsg { .. }
+            | ItemBody::SentMessage { .. }
             | ItemBody::Thought { .. }
             | ItemBody::Plan { .. }
             | ItemBody::ProposedPlan { .. }
@@ -123,7 +124,8 @@ impl Store {
             | ItemBody::Generic { .. }
             | ItemBody::ContextReset { .. }
             | ItemBody::System { .. }
-            | ItemBody::SecretRequest { .. } => CheckpointRollbackResult::default(),
+            | ItemBody::SecretRequest { .. }
+            | ItemBody::HtmlRender { .. } => CheckpointRollbackResult::default(),
         })
     }
 

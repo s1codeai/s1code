@@ -3,6 +3,7 @@ pub mod background;
 pub mod capabilities;
 pub mod environment;
 mod guides;
+mod html;
 mod issues;
 pub mod launch;
 pub mod manage;
@@ -99,6 +100,7 @@ s1_protocol::string_enum! {
         ReadPullRequestGuide => "read_pull_request_guide",
         SendToUser => "send_to_user",
         RequestSecret => "request_secret",
+        HtmlRender => "html_render",
         ToolSearch => "tool_search",
     }
 }
@@ -387,6 +389,7 @@ pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         ToolName::ReadPullRequestGuide => encode(guides::read(cx, decode(args)?).await),
         ToolName::SendToUser => encode(user::send_to_user(cx, decode(args)?).await),
         ToolName::RequestSecret => encode(user::request_secret(cx, decode(args)?).await),
+        ToolName::HtmlRender => encode(html::render(cx, decode(args)?).await),
         ToolName::ToolSearch => encode(super::exposure::search(cx, decode(args)?)),
     }
 }

@@ -214,7 +214,7 @@ pub fn messages(items: &[Item]) -> Vec<Message> {
                     attachments: attachments.clone(),
                 })
             }
-            ItemBody::AgentMsg { text } => Some(Message {
+            ItemBody::AgentMsg { text } | ItemBody::SentMessage { text } => Some(Message {
                 role: Role::Assistant,
                 text: text.clone(),
                 attachments: Vec::new(),
@@ -231,7 +231,8 @@ pub fn messages(items: &[Item]) -> Vec<Message> {
             | ItemBody::Generic { .. }
             | ItemBody::ContextReset { .. }
             | ItemBody::System { .. }
-            | ItemBody::SecretRequest { .. } => None,
+            | ItemBody::SecretRequest { .. }
+            | ItemBody::HtmlRender { .. } => None,
         })
         .collect()
 }

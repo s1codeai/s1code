@@ -37,7 +37,9 @@ pub(crate) fn compact(text: &str) -> String {
 fn summarize(item: &Item) -> Option<String> {
     match &item.body {
         ItemBody::UserMsg { text, .. } => Some(format!("- User: {}", compact(text))),
-        ItemBody::AgentMsg { text } => Some(format!("- Assistant: {}", compact(text))),
+        ItemBody::AgentMsg { text } | ItemBody::SentMessage { text } => {
+            Some(format!("- Assistant: {}", compact(text)))
+        }
         ItemBody::ExecCommand { command, .. } => Some(format!("- Command: {}", compact(command))),
         ItemBody::EditDiff { path, .. } => Some(format!("- File change: {}", compact(path))),
         ItemBody::Thought { .. }
@@ -49,7 +51,8 @@ fn summarize(item: &Item) -> Option<String> {
         | ItemBody::Generic { .. }
         | ItemBody::ContextReset { .. }
         | ItemBody::System { .. }
-        | ItemBody::SecretRequest { .. } => None,
+        | ItemBody::SecretRequest { .. }
+        | ItemBody::HtmlRender { .. } => None,
     }
 }
 
@@ -86,7 +89,9 @@ impl SideChatDigest {
     fn push(&mut self, item: &Item) -> bool {
         let (who, text) = match &item.body {
             ItemBody::UserMsg { text, .. } => ("User", text.trim()),
-            ItemBody::AgentMsg { text } => ("Assistant", text.trim()),
+            ItemBody::AgentMsg { text } | ItemBody::SentMessage { text } => {
+                ("Assistant", text.trim())
+            }
             ItemBody::Thought { .. }
             | ItemBody::Plan { .. }
             | ItemBody::ProposedPlan { .. }
@@ -98,7 +103,8 @@ impl SideChatDigest {
             | ItemBody::Generic { .. }
             | ItemBody::ContextReset { .. }
             | ItemBody::System { .. }
-            | ItemBody::SecretRequest { .. } => return true,
+            | ItemBody::SecretRequest { .. }
+            | ItemBody::HtmlRender { .. } => return true,
         };
         if text.is_empty() {
             return true;
