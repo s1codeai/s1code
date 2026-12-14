@@ -305,20 +305,7 @@ pub fn item(i: &Item) -> ItemView {
             view.duration_ms = duration_ms.map(|d| d as f64);
             command_output(&mut view, command, output);
         }
-        ItemBody::Delegation {
-            child_thread_id,
-            agent_id,
-            task,
-            task_status,
-            conclusion,
-            ..
-        } => {
-            view.target = task.clone();
-            view.agent_id = agent_id.clone();
-            view.task_status = Some((*task_status).into());
-            view.child_thread_id = child_thread_id.as_ref().map(ToString::to_string);
-            view.conclusion = conclusion.clone();
-        }
+        ItemBody::Delegation { .. } => delegation(&mut view, &i.body),
         ItemBody::Generic {
             tool,
             target,
@@ -344,6 +331,25 @@ pub fn item(i: &Item) -> ItemView {
         }
     }
     view
+}
+
+fn delegation(view: &mut ItemView, body: &ItemBody) {
+    let ItemBody::Delegation {
+        child_thread_id,
+        agent_id,
+        task,
+        task_status,
+        conclusion,
+        ..
+    } = body
+    else {
+        return;
+    };
+    view.target = task.clone();
+    view.agent_id = agent_id.clone();
+    view.task_status = Some((*task_status).into());
+    view.child_thread_id = child_thread_id.as_ref().map(ToString::to_string);
+    view.conclusion = conclusion.clone();
 }
 
 fn secret_request(body: &ItemBody) -> Option<SecretRequestView> {
