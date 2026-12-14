@@ -34,6 +34,29 @@ test("the window controls collapse the sidebar into the top bar and remember it"
   await app.waitUntil(() => app.storage()["sidebar.collapsed"] === "0");
 });
 
+test("app shortcuts reach the shell while a composer has the keyboard focus", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {} });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  await app.type("id:composer-input", "draft");
+  await app.keyboard.press("mod+b");
+  await app.waitFor("id:sidebar", { state: "gone" });
+  await app.keyboard.press("mod+b");
+  await app.waitFor("id:sidebar");
+  await app.keyboard.press("mod+n");
+  await app.waitFor("id:new-input");
+  await app.keyboard.press("mod+[");
+  await app.waitFor("id:composer-input");
+  expect(app.value("id:composer-input")).toBe("draft");
+  await app.keyboard.press("mod+]");
+  await app.waitFor("id:new-input");
+  await app.keyboard.press("mod+k");
+  await app.waitFor("id:search-dialog");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:search-dialog", { state: "gone" });
+  await app.keyboard.press("mod+,");
+  await app.waitFor("id:settings-nav-environment");
+});
+
 test("a sidebar at its minimum width keeps the full wordmark beside the window controls", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: { "sidebar.width": "120" } });
   await app.waitFor("id:toggle-sidebar");

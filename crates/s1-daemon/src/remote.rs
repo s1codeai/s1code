@@ -369,6 +369,17 @@ impl Origin {
         }
         Ok((origin, endpoints))
     }
+    fn count_socket(&self, session: &str, opened: bool) {
+        let mut sockets = self.sockets.locked();
+        if opened {
+            *sockets.entry(session.to_owned()).or_default() += 1;
+        } else if let Some(count) = sockets.get_mut(session) {
+            *count -= 1;
+            if *count == 0 {
+                sockets.remove(session);
+            }
+        }
+    }
     pub fn devices(&self, engine: &Engine) -> Result<Vec<Device>, AuthError> {
         engine.store().devices(engine.clock().now_ms())
     }
@@ -649,14 +660,31 @@ fn upgrade(
                 Some(s1_transport::websocket::config()),
             )
             .await;
+            let Some(origin) = engine.remote.get() else {
+                return;
+            };
+            let live = crate::rpc::server::SessionRef::new(session.id.clone());
+            origin.count_socket(&session.id, true);
+            let held = session.grants.clone();
             let invalid = async {
                 loop {
                     let now = engine.clock().now_ms();
-                    let expiry = match engine.store().live_until(&session.id, now) {
-                        Ok(Some(expiry)) => expiry,
-                        Ok(None) => return,
+                    let current = live.current();
+                    let expiry = match engine.store().live_until(&current, &held, now) {
+                        Ok(Some((id, expiry))) => {
+                            if id != current {
+                                origin.count_socket(&current, false);
+                                origin.count_socket(&id, true);
+                                live.follow(id);
+                            }
+                            expiry
+                        }
+                        Ok(None) => {
+                            tracing::info!(session_id=%current,"closing socket whose session ended");
+                            return;
+                        }
                         Err(error) => {
-                            tracing::error!(%error,session_id=%session.id,"could not verify live session");
+                            tracing::error!(%error,session_id=%current,"could not verify live session");
                             return;
                         }
                     };
@@ -664,32 +692,18 @@ fn upgrade(
                     tokio::select! {_=tokio::time::sleep(remaining)=>(),changed=changes.changed()=>if changed.is_err(){return}}
                 }
             };
-            let Some(origin) = engine.remote.get() else {
-                return;
-            };
-            *origin
-                .sockets
-                .locked()
-                .entry(session.id.clone())
-                .or_default() += 1;
             crate::rpc::server::handle(
                 engine.clone(),
                 s1_transport::websocket::connection(socket, engine.closing()),
                 Principal::PairedClient {
                     grants: session.grants,
-                    session: session.id.clone(),
+                    session: live.clone(),
                 },
                 invalid,
                 query.maintenance,
             )
             .await;
-            let mut sockets = origin.sockets.locked();
-            if let Some(count) = sockets.get_mut(&session.id) {
-                *count -= 1;
-                if *count == 0 {
-                    sockets.remove(&session.id);
-                }
-            }
+            origin.count_socket(&live.current(), false);
         }
     });
     Ok(response)
@@ -805,11 +819,11 @@ fn proof_url(
         .get(header::HOST)
         .and_then(|h| h.to_str().ok())
         .ok_or(AuthError::Request)?;
-    let served = origin.serve.endpoint();
     let scheme = if peer.ip().is_loopback()
-        && served
-            .as_ref()
-            .is_some_and(|ep| ep.http_base_url.trim_end_matches('/') == format!("https://{host}"))
+        && origin
+            .serve
+            .claimed()
+            .is_some_and(|url| url.trim_end_matches('/') == format!("https://{host}"))
         && request
             .headers()
             .get("x-forwarded-proto")

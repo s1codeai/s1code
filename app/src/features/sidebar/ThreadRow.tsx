@@ -3,7 +3,7 @@ import { arrival, departure } from "../../ui/motion";
 import { t } from "nsh/i18n";
 import { formatAge, tn } from "../../i18n/format";
 import { currentEnvId, currentThreadId, forgePage } from "../../store/selection";
-import { environmentOf, isLive, isOnline, isScratchThread, LOCAL, threadKey } from "../../store/session";
+import { environmentOf, isInterrupted, isLive, isScratchThread, LOCAL, threadKey } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { AgentLogo, type LogoTone } from "../../ui/AgentLogo";
 import { Icon } from "../../ui/Icon";
@@ -227,7 +227,7 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
           </If>
           <If when={remote()}>
             <View testID={`thread-env-${props.thread.threadId}`} accessibilityLabel={t("top.environment", { name: machineName() })}>
-              <Icon name="cloud" size={14} tone={isOnline(props.thread.envId) ? "4" : "warning"} />
+              <Icon name="cloud" size={14} tone={isInterrupted(props.thread.envId) ? "warning" : "4"} />
             </View>
           </If>
           <If when={pullRequestMark(props.thread)}>

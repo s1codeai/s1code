@@ -67,6 +67,16 @@ impl Session {
             Self::Dev(s) => s.request::<O>(params).await,
         }
     }
+    pub async fn request_resilient<O: Op>(
+        &self,
+        params: &O::Params,
+    ) -> Result<O::Output, RpcError> {
+        match self {
+            Self::Network(s) => s.request_resilient::<O>(params).await,
+            #[cfg(target_arch = "wasm32")]
+            Self::Dev(s) => s.request::<O>(params).await,
+        }
+    }
     pub fn watch(&self, id: ThreadId, after: Option<u64>) {
         match self {
             Self::Network(s) => s.watch(id, after),

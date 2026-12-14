@@ -7,8 +7,8 @@ log="$work/run.log"
 start_daemon
 seed project "seed thread"
 
-cd "$root/app"
-S1_HOME="$work/home" S1_SOCKET="$socket" nsh test App.tsx <"$root/scripts/live-e2e.steps.js" >"$log" 2>&1 &
+cd "$root"
+S1_HOME="$work/home" S1_SOCKET="$socket" nsh test app/visual/crash-recovery.test.tsx >"$log" 2>&1 &
 runner=$!
 for _ in $(seq 1 900); do
   grep -q READY_TO_KILL "$log" && break

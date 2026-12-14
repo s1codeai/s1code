@@ -449,7 +449,7 @@ async fn welcome_only_the_owning_provider_manager_can_answer_a_sign_in() {
             h.engine.clone(),
             Connection::new(s),
             Principal::PairedClient {
-                session: "other".into(),
+                session: s1_daemon::rpc::server::SessionRef::new("other".into()),
                 grants,
             },
             std::future::pending(),

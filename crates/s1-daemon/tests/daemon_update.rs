@@ -454,7 +454,7 @@ async fn service_update_negotiation_failure_leaves_only_authorized_recovery_oper
                 engine.clone(),
                 Connection::new(server),
                 Principal::PairedClient {
-                    session: "test".into(),
+                    session: s1_daemon::rpc::server::SessionRef::new("test".into()),
                     grants,
                 },
                 std::future::pending(),

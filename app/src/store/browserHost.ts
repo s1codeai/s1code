@@ -178,7 +178,7 @@ export function installBrowserHost() {
     const changes = new BroadcastChannel("s1code:remote-catalog");
     publishChange = changes.postMessage.bind(changes);
     changes.onmessage = (event) => {
-      if (event.data === "connect-account") Client.wakeConnections(network().online);
+      if (event.data === "connect-account") Client.wakeConnections(network().online, true);
       void Client.refreshEnvironments();
     };
   }
@@ -190,7 +190,27 @@ export function installBrowserHost() {
   });
 }
 
-watch(() => ({ network: network(), lifecycle: lifecycle(), wake: wakeCount() }), state => {
-  if (state.lifecycle === "active") Client.wakeConnections(state.network.online);
-  else Client.setNetworkAvailable(state.network.online);
+interface Reachability {
+  readonly online: boolean;
+  readonly link: string;
+  readonly visible: boolean;
+  readonly active: boolean;
+  readonly wakes: number;
+}
+
+let reachability: Reachability | undefined;
+
+watch((): Reachability => ({
+  online: network().online,
+  link: network().kind,
+  visible: lifecycle() !== "background",
+  active: lifecycle() === "active",
+  wakes: wakeCount(),
+}), next => {
+  const before = reachability;
+  reachability = next;
+  if (!before || next.wakes !== before.wakes) return Client.wakeConnections(next.online, before !== undefined);
+  if ((next.visible && !before.visible) || (next.online && next.link !== before.link)) return Client.wakeConnections(next.online, false);
+  Client.setNetworkAvailable(next.online);
+  if (next.active && !before.active) Client.refreshConnectDiscovery();
 });

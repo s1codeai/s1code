@@ -447,11 +447,14 @@ impl Client {
         #[cfg(not(target_arch = "wasm32"))]
         let _ = (id, value);
     }
-    pub fn wake_connections(online: bool, _cx: &mut ModuleCx) {
-        live::remote::wake_system(online);
+    pub fn wake_connections(online: bool, resumed: bool, _cx: &mut ModuleCx) {
+        live::remote::wake_system(online, resumed);
         if online {
             connect::refresh_discovery();
         }
+    }
+    pub fn refresh_connect_discovery(_cx: &mut ModuleCx) {
+        connect::refresh_discovery();
     }
     pub fn set_network_available(online: bool, _cx: &mut ModuleCx) {
         live::remote::network(online);
