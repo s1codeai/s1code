@@ -576,7 +576,15 @@ async fn commit_desktop(
     target: &DaemonTarget,
 ) -> Result<bool, Problem> {
     host.event(Event::Progress(id, Progress::Restarting));
-    host.commit_desktop(id, prepared, &target.version).await?;
+    let result = host.commit_desktop(id, prepared, &target.version).await;
+    if result == Err(Problem::Desktop(DesktopUpdateFailure::PreparationExpired)) {
+        host.event(Event::Progress(id, Progress::Downloading));
+        let prepared = prepare_desktop(host, id, target).await?;
+        host.event(Event::Progress(id, Progress::Restarting));
+        host.commit_desktop(id, prepared, &target.version).await?;
+    } else {
+        result?;
+    }
     Ok(true)
 }
 

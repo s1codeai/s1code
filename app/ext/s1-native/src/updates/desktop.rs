@@ -1,9 +1,11 @@
-use futures::{FutureExt, StreamExt, channel::oneshot};
+use std::{future::Future, time::Duration};
+
+use futures::{FutureExt, Stream, StreamExt, channel::oneshot};
 use s1_protocol::{
     ErrorCode,
     ops::{DesktopUpdateCommit, DesktopUpdatePrepare, DesktopUpdateRegister, DesktopUpdateReport},
     update::{
-        DESKTOP_PREPARE_TIMEOUT, DESKTOP_READY_TTL, DaemonInstallation,
+        DESKTOP_INSTALL_TIMEOUT, DESKTOP_PREPARE_TIMEOUT, DESKTOP_READY_TTL, DaemonInstallation,
         DesktopUpdateCapability as Capability, DesktopUpdateFailure as Failure, DesktopUpdateId,
         DesktopUpdatePhase as Phase, DesktopUpdateRegistration,
         DesktopUpdateReport as ReportParams, DesktopUpdateReportPhase as Report,
@@ -12,9 +14,9 @@ use s1_protocol::{
 };
 
 use super::{
-    AppUpdateKind, AppUpdateOffer, AppUpdateOp, AppUpdateOpKind, FLEET, Problem, UpdateFailureKind,
-    VERSION, background_update, busy, changed, core, dispatch_app_op, handshake,
-    live_desktop_update, observations, problem_from_kind, request,
+    AppOpReply, AppUpdateKind, AppUpdateOffer, AppUpdateOp, AppUpdateOpKind, CHECK_TIMEOUT, FLEET,
+    Problem, UpdateFailureKind, VERSION, background_update, busy, changed, core, dispatch_app_op,
+    handshake, live_desktop_update, observations, problem_from_kind, request,
 };
 
 use crate::state::{LOCAL, STATE};
@@ -119,24 +121,53 @@ fn local_host() -> Option<(u64, Capability)> {
     ))
 }
 
+type HostRegistration = (u64, Capability);
+
+#[derive(Default)]
+struct Registration {
+    observed: Option<(HostRegistration, Option<Capability>)>,
+    registered: Option<HostRegistration>,
+}
+
+impl Registration {
+    fn needs_registration(
+        &mut self,
+        host: HostRegistration,
+        published: Option<Capability>,
+    ) -> bool {
+        let observed = (host, published);
+        let changed = self.observed.replace(observed) != Some(observed);
+        self.registered != Some(host) && changed
+    }
+}
+
+fn published_capability() -> Option<Capability> {
+    STATE.with_borrow(|state| {
+        state
+            .slots
+            .get(LOCAL)?
+            .store
+            .env()
+            .desktop_update()
+            .capability
+    })
+}
+
 pub(super) fn serve() {
     if !cfg!(any(target_os = "macos", windows)) {
         return;
     }
     background_update(async {
-        let changes = observations(|| (local_host(), observation(LOCAL).1));
+        let changes = observations(|| (local_host(), published_capability(), observation(LOCAL).1));
         futures::pin_mut!(changes);
-        let mut attempted = None;
-        let mut registered = None;
+        let mut registration = Registration::default();
         let mut seen = None;
-        while let Some((host, update)) = changes.next().await {
+        while let Some((host, published, update)) = changes.next().await {
             let Some((epoch, capability)) = host else {
-                attempted = None;
-                registered = None;
+                registration = Registration::default();
                 continue;
             };
-            if attempted != host {
-                attempted = host;
+            if registration.needs_registration((epoch, capability), published) {
                 let result = request::<DesktopUpdateRegister>(
                     LOCAL,
                     &DesktopUpdateRegistration {
@@ -149,9 +180,9 @@ pub(super) fn serve() {
                     eprintln!("desktop update registration failed: {}", error.code);
                     continue;
                 }
-                registered = host;
+                registration.registered = host;
             }
-            if registered == host
+            if registration.registered == host
                 && let Some(update) = update
                 && update.phase == Phase::Checking
                 && seen.as_ref() != Some(&update.update_id)
@@ -184,46 +215,181 @@ async fn handle(epoch: u64, update: DesktopUpdateState) {
         }
         Err(failure) => Err(failure),
     };
-    if let Err(failure) = outcome
-        && let Err(error) = report(epoch, &update.update_id, Report::Failed { failure }).await
-        && !matches!(error, Failure::Interrupted)
-    {
-        eprintln!("desktop update failure report was rejected: {error}");
+    if let Err(failure) = outcome {
+        background_update(async move {
+            let send = report(epoch, &update.update_id, Report::Failed { failure }).fuse();
+            let elapsed = nsh_core::element::timer(CHECK_TIMEOUT).fuse();
+            futures::pin_mut!(send, elapsed);
+            futures::select_biased! {
+                result = send => if let Err(error) = result && error != Failure::Interrupted {
+                    eprintln!("desktop update failure report was rejected: {error}");
+                },
+                () = elapsed => eprintln!("desktop update failure report timed out"),
+            }
+        });
     }
 }
 
+async fn run_job_stage<T>(
+    work: impl Future<Output = Result<T, Failure>>,
+    elapsed: impl Future<Output = ()>,
+    abandoned: impl Future<Output = Failure>,
+) -> Result<T, Failure> {
+    let (work, elapsed, abandoned) = (work.fuse(), elapsed.fuse(), abandoned.fuse());
+    futures::pin_mut!(work, elapsed, abandoned);
+    futures::select_biased! {
+        failure = abandoned => Err(failure),
+        result = work => result,
+        () = elapsed => Err(Failure::Timeout),
+    }
+}
+
+async fn abandonment(
+    changes: impl Stream<Item = (core::Handshake, Option<DesktopUpdateState>)>,
+    epoch: u64,
+    id: &str,
+) -> Failure {
+    futures::pin_mut!(changes);
+    while let Some((local, active)) = changes.next().await {
+        if !local.online || local.epoch != epoch {
+            return Failure::Interrupted;
+        }
+        match active.filter(|state| state.update_id == id) {
+            Some(state) if state.phase != Phase::Failed => {}
+            Some(state) => return state.failure.unwrap_or(Failure::Interrupted),
+            None => return Failure::Interrupted,
+        }
+    }
+    Failure::Interrupted
+}
+
+async fn host_stage<T>(
+    epoch: u64,
+    update: &DesktopUpdateState,
+    timeout: Duration,
+    work: impl Future<Output = Result<T, Failure>>,
+) -> Result<T, Failure> {
+    run_job_stage(
+        work,
+        nsh_core::element::timer(timeout),
+        abandonment(
+            observations(|| observation(LOCAL)),
+            epoch,
+            &update.update_id,
+        ),
+    )
+    .await
+}
+
 async fn drive(epoch: u64, update: &DesktopUpdateState) -> Result<(), Failure> {
+    host_stage(
+        epoch,
+        update,
+        DESKTOP_PREPARE_TIMEOUT,
+        prepare_on_host(epoch, update),
+    )
+    .await?;
+    let id = DesktopUpdateId {
+        update_id: update.update_id.clone(),
+    };
+    host_stage(epoch, update, DESKTOP_READY_TTL, async {
+        core::wait_for_desktop_update(
+            observations(|| observation(LOCAL)),
+            std::future::pending(),
+            epoch,
+            &id,
+            core::DesktopUpdateWait::Phase(Phase::Installing),
+        )
+        .await
+        .map_err(|error| operation_failure(error, Failure::InstallFailed))
+    })
+    .await
+    .map_err(|failure| {
+        if failure == Failure::Timeout {
+            Failure::PreparationExpired
+        } else {
+            failure
+        }
+    })?;
+    host_stage(
+        epoch,
+        update,
+        DESKTOP_INSTALL_TIMEOUT,
+        install_on_host(epoch, update),
+    )
+    .await
+}
+
+async fn prepare_on_host(epoch: u64, update: &DesktopUpdateState) -> Result<(), Failure> {
     let checks = observations(|| FLEET.with_borrow(|fleet| fleet.loading_app));
     futures::pin_mut!(checks);
     while let Some(true) = checks.next().await {}
     check_target(epoch, update).await?;
     download(epoch, update).await?;
-    report(epoch, &update.update_id, Report::Ready).await?;
-    let id = DesktopUpdateId {
-        update_id: update.update_id.clone(),
-    };
-    core::wait_for_desktop_update(
-        observations(|| observation(LOCAL)),
-        nsh_core::element::timer(DESKTOP_READY_TTL),
-        epoch,
-        &id,
-        core::DesktopUpdateWait::Phase(Phase::Installing),
-    )
-    .await
-    .map_err(|error| operation_failure(error, Failure::InstallFailed))?;
+    report(epoch, &update.update_id, Report::Ready).await
+}
+
+async fn install_on_host(epoch: u64, update: &DesktopUpdateState) -> Result<(), Failure> {
     report(epoch, &update.update_id, Report::Relaunching).await?;
-    dispatch_app_op(
-        AppUpdateOpKind::Install,
+    let (_pending, reply) = dispatch_desktop_op(AppUpdateOpKind::Install, update, None)
+        .map_err(|error| operation_failure(error, Failure::InstallFailed))?;
+    reply
+        .await
+        .map_err(|_| Failure::Interrupted)?
+        .map_err(|error| operation_failure(error, Failure::InstallFailed))
+}
+
+struct PendingDesktopOp {
+    id: u32,
+    op: AppUpdateOpKind,
+}
+
+impl Drop for PendingDesktopOp {
+    fn drop(&mut self) {
+        let cancel = FLEET.with_borrow_mut(|fleet| {
+            if fleet
+                .desktop_check
+                .as_ref()
+                .is_some_and(|check| check.id == self.id)
+            {
+                fleet.desktop_check = None;
+            }
+            let pending = fleet.pending_app_ops.remove(&self.id);
+            if pending.is_some() && self.op == AppUpdateOpKind::Download {
+                return fleet
+                    .app_driver
+                    .clone()
+                    .map(|driver| (driver, fleet.channel));
+            }
+            None
+        });
+        if let Some((driver, channel)) = cancel {
+            driver.post(AppUpdateOp {
+                id: self.id,
+                op: AppUpdateOpKind::CancelDownload,
+                channel: channel.into(),
+                kind: None,
+                release_version: None,
+                desktop: true,
+            });
+        }
+    }
+}
+
+fn dispatch_desktop_op(
+    op: AppUpdateOpKind,
+    update: &DesktopUpdateState,
+    progress: Option<tokio::sync::watch::Sender<Option<u8>>>,
+) -> Result<(PendingDesktopOp, AppOpReply), Problem> {
+    let (id, reply) = dispatch_app_op(
+        op,
         &update.target.target_version,
         AppUpdateKind::App,
         update.target.channel,
         true,
-        None,
-    )
-    .map_err(|error| operation_failure(error, Failure::InstallFailed))?
-    .await
-    .map_err(|_| Failure::Interrupted)?
-    .map_err(|error| operation_failure(error, Failure::InstallFailed))
+        progress,
+    )?;
+    Ok((PendingDesktopOp { id, op }, reply))
 }
 
 fn require_phase(epoch: u64, update: &DesktopUpdateState, phase: Phase) -> Result<(), Failure> {
@@ -261,16 +427,24 @@ async fn check_target(epoch: u64, update: &DesktopUpdateState) -> Result<(), Fai
     Err(Failure::CheckFailed)
 }
 
+fn reserve_check(fleet: &mut super::Fleet, reply: oneshot::Sender<CheckResult>) -> u32 {
+    fleet.app_op_id = fleet.app_op_id.wrapping_add(1);
+    let id = fleet.app_op_id;
+    fleet.desktop_check = Some(PendingCheck { id, reply });
+    id
+}
+
 async fn check_offer(target: &DesktopUpdateTarget) -> Result<Option<AppUpdateOffer>, Failure> {
     let (reply, receive) = oneshot::channel();
     let (driver, id) = FLEET.with_borrow_mut(|fleet| {
         let driver = fleet.app_driver.clone().ok_or(Failure::NotSupported)?;
-        fleet.app = None;
-        fleet.app_op_id = fleet.app_op_id.wrapping_add(1);
-        let id = fleet.app_op_id;
-        fleet.desktop_check = Some(PendingCheck { id, reply });
+        let id = reserve_check(fleet, reply);
         Ok((driver, id))
     })?;
+    let _pending = PendingDesktopOp {
+        id,
+        op: AppUpdateOpKind::Check,
+    };
     driver.post(AppUpdateOp {
         id,
         op: AppUpdateOpKind::Check,
@@ -305,16 +479,9 @@ async fn download(epoch: u64, update: &DesktopUpdateState) -> Result<(), Failure
 
 async fn download_once(epoch: u64, update: &DesktopUpdateState) -> Result<(), Failure> {
     let (send, mut progress) = tokio::sync::watch::channel(None);
-    let finish = dispatch_app_op(
-        AppUpdateOpKind::Download,
-        &update.target.target_version,
-        AppUpdateKind::App,
-        update.target.channel,
-        true,
-        Some(send),
-    )
-    .map_err(|error| operation_failure(error, Failure::DownloadFailed))?
-    .fuse();
+    let (_pending, finish) = dispatch_desktop_op(AppUpdateOpKind::Download, update, Some(send))
+        .map_err(|error| operation_failure(error, Failure::DownloadFailed))?;
+    let finish = finish.fuse();
     futures::pin_mut!(finish);
     loop {
         let value = futures::select_biased! {
@@ -337,7 +504,6 @@ async fn download_once(epoch: u64, update: &DesktopUpdateState) -> Result<(), Fa
         .await
         .is_err()
         {
-            let _ = finish.await;
             return Err(Failure::Interrupted);
         }
     }
@@ -375,5 +541,113 @@ fn operation_failure(error: Problem, fallback: Failure) -> Failure {
         Problem::Timeout => Failure::Timeout,
         Problem::WrongVersion => Failure::WrongVersion,
         _other => fallback,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures::future::{Either, pending, ready, select};
+
+    #[test]
+    fn desktop_registration_retries_when_the_previous_owner_leaves() {
+        let mut registration = Registration::default();
+        let host = (2, Capability::Available);
+        assert!(registration.needs_registration(host, Some(Capability::Available)));
+        assert!(!registration.needs_registration(host, Some(Capability::Available)));
+        assert!(registration.needs_registration(host, None));
+        registration.registered = Some(host);
+        assert!(!registration.needs_registration(host, Some(Capability::Available)));
+    }
+
+    #[test]
+    fn desktop_signature_failure_keeps_the_local_offer() {
+        let app = core::AppUpdate::app("2.0.0");
+        let (reply, result) = oneshot::channel();
+        let id = FLEET.with_borrow_mut(|fleet| {
+            fleet.app = Some(app.clone());
+            reserve_check(fleet, reply)
+        });
+        assert!(report_check(id, None, Some(UpdateFailureKind::SignatureInvalid)).is_none());
+        let outcome = futures::executor::block_on(result).unwrap();
+        assert!(matches!(
+            outcome,
+            Err(Problem::Daemon(
+                s1_protocol::update::DaemonUpdateFailure::SignatureInvalid
+            ))
+        ));
+        assert_eq!(FLEET.with_borrow_mut(|fleet| fleet.app.take()), Some(app));
+    }
+
+    #[test]
+    fn desktop_expiry_and_disconnect_release_pending_callbacks() {
+        use s1_protocol::update::ReleaseChannel;
+
+        for (online, phase, failure) in [
+            (false, Phase::Downloading, Failure::Interrupted),
+            (true, Phase::Failed, Failure::PreparationExpired),
+        ] {
+            let (finish, reply) = oneshot::channel::<Result<(), Problem>>();
+            let pending_op = PendingDesktopOp {
+                id: 1,
+                op: AppUpdateOpKind::Download,
+            };
+            FLEET.with_borrow_mut(|fleet| {
+                fleet.pending_app_ops.insert(
+                    pending_op.id,
+                    super::super::PendingAppOp {
+                        finish,
+                        progress: None,
+                    },
+                );
+            });
+            let work = async move {
+                let _pending = pending_op;
+                reply.await.unwrap().map_err(|_| Failure::DownloadFailed)
+            };
+            let local = core::Handshake {
+                epoch: 2,
+                online,
+                hello: None,
+            };
+            let update = DesktopUpdateState {
+                update_id: "transfer".to_owned(),
+                target: DesktopUpdateTarget {
+                    target_version: "2.0.0".to_owned(),
+                    channel: ReleaseChannel::Stable,
+                },
+                phase,
+                progress_percent: None,
+                failure: (phase == Phase::Failed).then_some(failure),
+            };
+            let lost = abandonment(
+                futures::stream::iter([(local, Some(update))]),
+                2,
+                "transfer",
+            );
+            assert_eq!(
+                futures::executor::block_on(run_job_stage(work, pending(), lost)),
+                Err(failure)
+            );
+            assert!(FLEET.with_borrow(|fleet| fleet.pending_app_ops.is_empty()));
+        }
+    }
+
+    #[test]
+    fn desktop_job_stage_ends_even_if_the_download_callback_never_returns() {
+        let elapsed = run_job_stage(pending::<Result<(), Failure>>(), ready(()), pending());
+        let abandoned = run_job_stage(
+            pending::<Result<(), Failure>>(),
+            pending(),
+            ready(Failure::Interrupted),
+        );
+        assert!(matches!(
+            futures::executor::block_on(select(Box::pin(elapsed), ready(()))),
+            Either::Left((Err(Failure::Timeout), _))
+        ));
+        assert!(matches!(
+            futures::executor::block_on(select(Box::pin(abandoned), ready(()))),
+            Either::Left((Err(Failure::Interrupted), _))
+        ));
     }
 }

@@ -154,7 +154,9 @@ impl From<Problem> for UpdateFailureView {
                 DesktopUpdateFailure::SignatureInvalid => Kind::SignatureInvalid,
                 DesktopUpdateFailure::ChecksumMismatch => Kind::ChecksumMismatch,
                 DesktopUpdateFailure::Interrupted => Kind::DesktopInterrupted,
-                DesktopUpdateFailure::Timeout => Kind::Timeout,
+                DesktopUpdateFailure::Timeout | DesktopUpdateFailure::PreparationExpired => {
+                    Kind::Timeout
+                }
             },
             Problem::RolledBack(ref reason) | Problem::OutcomeFailed(ref reason) => {
                 rollback = reason.as_ref().map(|reason| match reason {
@@ -233,6 +235,7 @@ pub enum AppUpdateOpKind {
     Check,
     Download,
     Install,
+    CancelDownload,
 }
 
 #[derive(Clone, Debug, PartialEq, JsObject)]
@@ -1694,10 +1697,11 @@ struct PendingAppOp {
 
 async fn run_app_op(op: AppUpdateOpKind, app: &core::AppUpdate) -> Result<(), Problem> {
     let channel = FLEET.with_borrow(|fleet| fleet.channel);
-    dispatch_app_op(op, &app.version, app.kind.into(), channel, false, None)?
-        .await
-        .unwrap_or(Err(Problem::InvalidReply))
+    let (_, reply) = dispatch_app_op(op, &app.version, app.kind.into(), channel, false, None)?;
+    reply.await.unwrap_or(Err(Problem::InvalidReply))
 }
+
+type AppOpReply = oneshot::Receiver<Result<(), Problem>>;
 
 fn dispatch_app_op(
     op: AppUpdateOpKind,
@@ -1706,7 +1710,7 @@ fn dispatch_app_op(
     channel: ReleaseChannel,
     desktop: bool,
     progress: Option<watch::Sender<Option<u8>>>,
-) -> Result<oneshot::Receiver<Result<(), Problem>>, Problem> {
+) -> Result<(u32, AppOpReply), Problem> {
     let (finish, receive) = oneshot::channel();
     let (driver, id) = FLEET.with_borrow_mut(|fleet| {
         let driver = fleet
@@ -1728,7 +1732,7 @@ fn dispatch_app_op(
         release_version: Some(version.to_owned()),
         desktop,
     });
-    Ok(receive)
+    Ok((id, receive))
 }
 
 #[cfg(test)]

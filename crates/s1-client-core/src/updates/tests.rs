@@ -451,6 +451,7 @@ struct Script {
     run: RefCell<Run>,
     restart: bool,
     desktop_failures: RefCell<std::collections::BTreeMap<String, DesktopUpdateFailure>>,
+    desktop_commit_failures: RefCell<std::collections::VecDeque<DesktopUpdateFailure>>,
     #[cfg(feature = "net")]
     recovery: Option<Recovery>,
 }
@@ -469,6 +470,7 @@ impl Script {
             run: RefCell::new(Run::new(plan, 0)),
             restart,
             desktop_failures: RefCell::default(),
+            desktop_commit_failures: RefCell::default(),
             #[cfg(feature = "net")]
             recovery: None,
         }
@@ -569,6 +571,9 @@ impl UpdateHost for Script {
         target: &str,
     ) -> Result<(), Problem> {
         self.record(format!("commit desktop {env}"));
+        if let Some(failure) = self.desktop_commit_failures.borrow_mut().pop_front() {
+            return Err(Problem::Desktop(failure));
+        }
         assert_eq!(update.update_id, env);
         let result = wait_for_desktop_update(
             stream::iter([
@@ -1374,6 +1379,80 @@ async fn updates_prepare_remote_desktops_before_providers_finish_and_reconnect_b
         ]
     );
     assert!(!host.run.borrow().failed());
+}
+
+#[tokio::test]
+async fn updates_refresh_a_desktop_preparation_that_expired_during_other_provider_work() {
+    let bundled = bundled_desktop();
+    let service = hello("1.0.0");
+    let mut build = machine("build", &service);
+    let providers = [agent("fake", "install", true)];
+    build.agents = &providers;
+    let plan = plan(
+        "1.1.0",
+        ReleaseChannel::Stable,
+        Some(AppUpdate::app("1.2.0")),
+        None,
+        &[machine("studio", &bundled), build],
+    );
+    let host = Script::new(&plan, true);
+    host.desktop_commit_failures
+        .borrow_mut()
+        .push_back(DesktopUpdateFailure::PreparationExpired);
+    execute(&host, &plan).await;
+    assert_eq!(
+        *host.trace.borrow(),
+        [
+            "stage build",
+            "prepare desktop studio 1.2.0",
+            "agent build/fake",
+            "agent settled build/fake",
+            "update build",
+            "reconnect build",
+            "commit desktop studio",
+            "prepare desktop studio 1.2.0",
+            "commit desktop studio",
+            "reconnect desktop studio",
+            "download app",
+            "countdown",
+            "install app",
+        ]
+    );
+    assert!(!host.run.borrow().failed());
+}
+
+#[tokio::test]
+async fn updates_never_retry_a_desktop_install_timeout_or_reprepare_twice() {
+    let bundled = bundled_desktop();
+    let plan = plan(
+        "1.1.0",
+        ReleaseChannel::Stable,
+        None,
+        None,
+        &[machine("studio", &bundled)],
+    );
+    for (failures, expected_attempts) in [
+        (vec![DesktopUpdateFailure::Timeout], 1),
+        (vec![DesktopUpdateFailure::PreparationExpired; 2], 2),
+    ] {
+        let host = Script::new(&plan, true);
+        host.desktop_commit_failures
+            .borrow_mut()
+            .extend(failures.iter().copied());
+        execute(&host, &plan).await;
+        assert_eq!(
+            host.trace
+                .borrow()
+                .iter()
+                .filter(|op| *op == "commit desktop studio")
+                .count(),
+            expected_attempts
+        );
+        assert_eq!(
+            host.run.borrow().machines[0].daemon_failure,
+            failures.last().copied().map(Problem::Desktop)
+        );
+    }
 }
 
 #[tokio::test]

@@ -66,6 +66,7 @@ type UpdaterFixture = {
 
 let activeFixture: UpdaterFixture | null = null;
 let installed = false;
+const desktopDownloads = new Map<number, AbortController>();
 
 function parseFixture(raw: string | null): UpdaterFixture | null {
   if (!raw) return null;
@@ -197,25 +198,30 @@ async function runDownload(op: AppUpdateOp) {
     }
     return;
   }
-  const mismatch = await recheckTarget(op).catch((error: unknown) => classifyError(error, "check"));
-  if (mismatch) {
-    Client.finishAppUpdateOp(op.id, false, mismatch);
-    return;
-  }
   const onProgress = (progress: UpdateProgress) => {
     const percent = progress.total ? Math.min(100, Math.round((progress.received / progress.total) * 100)) : undefined;
     Client.reportAppProgress(op.id, percent);
   };
+  const controller = op.desktop ? new AbortController() : undefined;
+  if (controller) desktopDownloads.set(op.id, controller);
   try {
+    const mismatch = await recheckTarget(op).catch((error: unknown) => classifyError(error, "check"));
+    if (controller?.signal.aborted) return;
+    if (mismatch) {
+      Client.finishAppUpdateOp(op.id, false, mismatch);
+      return;
+    }
     if (op.kind === "package") {
       await downloadPackage(onProgress);
     } else {
-      await downloadUpdate(onProgress);
+      await downloadUpdate(onProgress, controller ? { signal: controller.signal } : undefined);
     }
     Client.reportAppProgress(op.id, 100);
     Client.finishAppUpdateOp(op.id, true, undefined);
   } catch (error) {
     Client.finishAppUpdateOp(op.id, false, classifyError(error, "download"));
+  } finally {
+    if (controller) desktopDownloads.delete(op.id);
   }
 }
 
@@ -262,6 +268,9 @@ function handleOp(op: AppUpdateOp) {
       break;
     case "install":
       void runInstall(op);
+      break;
+    case "cancelDownload":
+      desktopDownloads.get(op.id)?.abort();
       break;
   }
 }

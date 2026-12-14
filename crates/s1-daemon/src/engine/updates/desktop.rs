@@ -241,14 +241,7 @@ impl Engine {
             && update.update_id == id
             && deadline.applies(update.phase)
         {
-            fail(
-                update,
-                if disconnected {
-                    Failure::Interrupted
-                } else {
-                    Failure::Timeout
-                },
-            );
+            fail(update, deadline.failure(disconnected));
             self.publish_desktop_update(&desktop.status);
         }
     }
@@ -262,6 +255,16 @@ enum Deadline {
 }
 
 impl Deadline {
+    fn failure(self, disconnected: bool) -> Failure {
+        if disconnected {
+            return Failure::Interrupted;
+        }
+        match self {
+            Self::Prepare | Self::Install => Failure::Timeout,
+            Self::Ready => Failure::PreparationExpired,
+        }
+    }
+
     fn applies(self, phase: Phase) -> bool {
         match self {
             Self::Prepare => matches!(phase, Phase::Checking | Phase::Downloading),
@@ -529,6 +532,35 @@ mod tests {
             }
         }
         server.abort();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn desktop_update_ready_lease_has_a_distinct_failure_and_can_be_renewed() {
+        let engine = engine();
+        engine.set_supervised(true);
+        let owner = Uuid::new_v4();
+        register(&engine, owner, Capability::Available).unwrap();
+        let first = engine.prepare_desktop_update(target()).unwrap();
+        report(
+            &engine,
+            owner,
+            &first,
+            Report::Downloading {
+                progress_percent: None,
+            },
+        )
+        .unwrap();
+        report(&engine, owner, &first, Report::Ready).unwrap();
+        assert_eq!(engine.prepare_desktop_update(target()).unwrap(), first);
+
+        let mut events = engine.hub().subscribe_env();
+        tokio::time::advance(DESKTOP_READY_TTL).await;
+        if engine.desktop_update_ready(&first).is_ok() {
+            events.recv().await.unwrap();
+        }
+        let error = engine.desktop_update_ready(&first).unwrap_err();
+        assert_eq!(error.params["desktop_failure"], "preparation_expired");
+        assert_ne!(engine.prepare_desktop_update(target()).unwrap(), first);
     }
 
     #[tokio::test(start_paused = true)]

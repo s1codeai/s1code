@@ -219,6 +219,7 @@ crate::string_enum! {
         ChecksumMismatch => "checksum_mismatch",
         Interrupted => "interrupted",
         Timeout => "timeout",
+        PreparationExpired => "preparation_expired",
     }
 }
 
