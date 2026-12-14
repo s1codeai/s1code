@@ -35,6 +35,8 @@ It is [inspired by T3 Code](#inspired-by-t3-code) and follows its contracts and 
 
 ## Download
 
+[Code signing policy](#code-signing-policy)
+
 | Platform | Installer |
 | :--- | :--- |
 | macOS 14+ on Apple silicon | [s1code-macos-arm64.dmg](https://github.com/s1codeai/s1code/releases/latest/download/s1code-macos-arm64.dmg) |
@@ -119,3 +121,13 @@ What is ours is the stack and the surface: a daemon in idiomatic Rust, a native 
 The interface language also draws on Cursor's Agents window.
 
 s1code is an independent project. It is not affiliated with or endorsed by T3 Tools, Inc., and T3 Code's name and logos remain theirs.
+
+## License
+
+s1code is available under the [MIT License](LICENSE). Third-party code retains its original notices, including the [T3 Code relay notice](infra/relay/LICENSE).
+
+## Code signing policy
+
+We are seeking free Windows code signing from [SignPath.io](https://signpath.io/) through the [SignPath Foundation](https://signpath.org/). No current release is signed by the Foundation.
+
+For Foundation signing, only Windows builds produced by the project's [release workflow](.github/workflows/release.yml) from reviewed source are eligible. Repository maintainers review contributions and a designated release approver must authorize each signing request. Signers must use multi-factor authentication on GitHub and SignPath. The [privacy policy](https://s1code.dev/privacy) describes network access and data handling.

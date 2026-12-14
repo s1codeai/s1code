@@ -369,7 +369,7 @@ jobs:
         run: |
           $bundle = Join-Path $env:RUNNER_TEMP "fixture\s1code"
           New-Item -ItemType Directory -Path "$bundle\nsh\assets" -Force | Out-Null
-          foreach ($file in "s1code.exe", "s1-daemon.exe", "nsh\app.json", "nsh\assets\nsh-updater.json", "nsh\bundle.nshc") {
+          foreach ($file in "s1code.exe", "s1-daemon.exe", "LICENSE.txt", "nsh\app.json", "nsh\assets\nsh-updater.json", "nsh\bundle.nshc") {
             Set-Content "$bundle\$file" -Value $file
           }
           & scripts/windows-setup.ps1 -Bundle $bundle -Version "1.2.3"

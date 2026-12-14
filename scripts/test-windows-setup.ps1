@@ -10,7 +10,7 @@ $silent = @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART")
 $result = Start-Process $Setup -ArgumentList ($silent + ('/DIR="' + $install + '"')) -Wait -PassThru
 if ($result.ExitCode -ne 0) { throw "Installation failed: $($result.ExitCode)" }
 try {
-    foreach ($file in "s1code.exe", "s1-daemon.exe", "nsh\app.json", "nsh\assets\nsh-updater.json", "nsh\bundle.nshc") {
+    foreach ($file in "s1code.exe", "s1-daemon.exe", "LICENSE.txt", "nsh\app.json", "nsh\assets\nsh-updater.json", "nsh\bundle.nshc") {
         if ((Get-FileHash "$install\$file").Hash -ne (Get-FileHash "$unpacked\s1code\$file").Hash) {
             throw "Installer and update disagree on $file"
         }

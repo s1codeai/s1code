@@ -100,6 +100,7 @@ try {
 
     Copy-Item -Path $daemonExe -Destination (Join-Path $bundleDir "s1-daemon.exe") -Force
 
+    Copy-Item -LiteralPath "$root\LICENSE" -Destination "$bundleDir\LICENSE.txt" -Force
     $finalDir = Join-Path $out $name
     if (Test-Path $finalDir) {
         Remove-Item -Path $finalDir -Recurse -Force
