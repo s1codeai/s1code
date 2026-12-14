@@ -10,7 +10,7 @@ import {
 import { Icon } from "./Icon";
 import type { IconName, MicroIconName } from "./icons";
 import { isNarrow, popupMargin } from "./layout";
-import { boxSize, classes, focusRing, floating, type IconFit } from "./styles";
+import { boxRadius, boxSize, CapsuleControls, classes, controlRadius, focusRing, floating, type IconFit } from "./styles";
 import { iconSlot } from "./IconGroup";
 import { ease } from "./motion";
 import { Tip } from "./Tip";
@@ -156,8 +156,8 @@ export type MenuProps = {
   children: JSX.Element;
 };
 
-const popupLook = `rounded-(--radius-menu) ${floating} p-[5px] shadow-lg transition ${ease.snap}`;
-const sheetLook = "max-h-[80%] rounded-t-[18px] border-t border-line-1 bg-raised px-2 pb-4 shadow-xl";
+const popupLook = `rounded-(--radius-card) ${floating} p-1 shadow-lg transition ${ease.snap}`;
+const sheetLook = "max-h-[80%] rounded-t-(--radius-dock) border-t border-line-1 bg-raised px-2 pb-4 shadow-xl";
 
 export function Menu(props: MenuProps) {
   const open = signal(false);
@@ -257,45 +257,52 @@ export type MenuTriggerProps = {
   iconTone?: "2" | "success" | "merged";
 };
 
-const triggerLooks: Record<MenuTriggerVariant, { frame: string; clipped: boolean; quiet: boolean; chevron: boolean }> = {
+const triggerLooks: Record<MenuTriggerVariant, { frame: string; height: 24 | 28; clipped: boolean; quiet: boolean; chevron: boolean }> = {
   picker: {
-    frame: "h-6 max-w-[240px] shrink gap-1 rounded-full pl-2 pr-1.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-3",
+    frame: "h-6 max-w-[240px] shrink gap-1 pl-2 pr-1.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-3",
+    height: 24,
     clipped: true,
     quiet: false,
     chevron: true,
   },
-  control: { frame: "h-7 gap-1.5 rounded-full px-2.5 hover:bg-surface-2 aria-expanded:bg-surface-2", clipped: false, quiet: true, chevron: true },
+  control: { frame: "h-7 gap-1.5 px-2.5 hover:bg-surface-2 aria-expanded:bg-surface-2", height: 28, clipped: false, quiet: true, chevron: true },
   toolbar: {
-    frame: "h-6 min-w-0 shrink gap-1 rounded-md px-1.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-3",
+    frame: "h-6 min-w-0 shrink gap-1 px-1.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-3",
+    height: 24,
     clipped: true,
     quiet: true,
     chevron: true,
   },
   inline: {
-    frame: "-mx-1.5 h-6 min-w-0 shrink gap-1 rounded-md px-1.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-3",
+    frame: "-mx-1.5 h-6 min-w-0 shrink gap-1 px-1.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-3",
+    height: 24,
     clipped: true,
     quiet: true,
     chevron: true,
   },
   context: {
-    frame: "h-6 min-w-0 shrink gap-1.5 rounded-md px-1.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-3",
+    frame: "h-6 min-w-0 shrink gap-1.5 px-1.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-3",
+    height: 24,
     clipped: true,
     quiet: true,
     chevron: false,
   },
 };
 
+export const contextTriggerFrame = (capsule: boolean) => `h-6 min-w-0 shrink flex-row items-center gap-1.5 px-1.5 ${controlRadius(24, capsule)}`;
+
 export function MenuTrigger(props: MenuTriggerProps) {
   const look = () => triggerLooks[props.variant];
   const clipped = () => look().clipped || props.truncate === true;
   const warning = () => props.detailTone === "warning";
   const picker = () => props.variant === "picker";
+  const capsule = CapsuleControls();
   return (
     <View
       testID={props.testID}
       accessibilityLabel={picker() ? [props.label, props.detail].filter(Boolean).join(", ") : undefined}
       tooltip={props.tooltip}
-      class={`group flex-row items-center ${look().frame}`}
+      class={`group flex-row items-center ${look().frame} ${controlRadius(look().height, capsule)}`}
       classList={{ "min-w-0 max-w-full shrink": props.truncate === true }}
     >
       <If when={props.icon}>{(name) => <Icon name={name()} size={14} tone={props.iconTone ?? "3"} hoverTone="1" />}</If>
@@ -344,8 +351,8 @@ export type MenuIconTriggerProps = MenuIconGlyph & {
 };
 
 const iconTriggerLooks: Record<MenuIconTriggerVariant, string> = {
-  plain: "rounded-(--radius-row) hover:bg-surface-2 aria-expanded:bg-surface-3",
-  row: "rounded-(--radius-row) hover:bg-surface-3 aria-expanded:bg-surface-3",
+  plain: "hover:bg-surface-2 aria-expanded:bg-surface-3",
+  row: "hover:bg-surface-3 aria-expanded:bg-surface-3",
   round: "rounded-full bg-surface-3 transition-colors duration-100 hover:bg-surface-4 aria-expanded:bg-surface-4",
 };
 
@@ -366,7 +373,7 @@ export function MenuIconTrigger(props: MenuIconTriggerProps) {
       tooltip={tip()}
       accessibilityDescription={props.description}
       hitSlop={slot.hitSlop(props.hitSlop ?? 0)}
-      class={classes("group shrink-0 items-center justify-center", boxSize[props.size ?? slot.size ?? 28], iconTriggerLooks[variant()])}
+      class={classes("group shrink-0 items-center justify-center", boxSize[props.size ?? slot.size ?? 28], variant() === "round" ? "" : boxRadius[props.size ?? slot.size ?? 28], iconTriggerLooks[variant()])}
       classList={{ "bg-surface-2": variant() === "plain" && props.active === true }}
     >
       <If when={props.iconSize === 12 ? props.icon : undefined} else={
@@ -704,7 +711,7 @@ export function MenuHeader(props: { label: string; action?: string; testID?: str
             testID={props.testID}
             accessibilityLabel={action()}
             onPress={() => props.onAction?.()}
-            class="group h-6 items-center justify-center rounded-(--radius-row) px-1.5 hover:bg-surface-2"
+            class="group h-6 items-center justify-center rounded-(--radius-compact) px-1.5 hover:bg-surface-2"
           >
             <Txt size="small" tone="3" hoverTone="1">
               {action()}

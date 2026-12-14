@@ -35,6 +35,7 @@ export type ListItemProps = {
   disclosure?: Disclosure;
   indent?: boolean;
   dense?: boolean;
+  card?: boolean;
   selected?: boolean;
   disabled?: boolean;
   testID?: string;
@@ -59,6 +60,12 @@ function rowLook(nav: boolean, indent: boolean, dense: boolean) {
     "pl-8": indent && !nav,
     "pl-9": indent && nav,
   };
+}
+
+function buttonLook(props: ListItemProps, nav: boolean) {
+  if (props.card) return { "min-h-14 gap-2.5 py-2": true };
+  if (props.description) return { "min-h-11 gap-2 py-1.5": true, "pl-8": props.indent === true };
+  return rowLook(nav, props.indent === true, props.dense === true);
 }
 
 function EditingRow(props: ListItemProps & { editor: JSX.Element }) {
@@ -101,7 +108,7 @@ function Leading(props: { leading?: JSX.Element; disclosure?: Disclosure; rowHov
               testID={disclosure().testID}
               accessibilityLabel={disclosure().label}
               onPress={disclosure().onToggle}
-              class={`shrink-0 items-center justify-center rounded-[4px] ${nav ? "size-[18px]" : "size-4"} ${focusRing}`}
+              class={`shrink-0 items-center justify-center rounded-(--radius-glyph) ${nav ? "size-[18px]" : "size-4"} ${focusRing}`}
             >
               <Chevron open={disclosure().open} size={rowIconSize(nav)} tone="3" hoverTone="1" />
             </BaseButton>
@@ -132,8 +139,8 @@ function ListButton(props: ListItemProps) {
       onPressDown={props.onPressDown}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
-      class={`group w-full flex-row items-center rounded-(--radius-row) pl-2 pr-2 transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3 ${focusRing} disabled:opacity-40`}
-      classList={props.description ? { "min-h-11 gap-2 py-1.5": true, "pl-8": props.indent === true } : rowLook(nav, props.indent === true, props.dense === true)}
+      class={`group w-full flex-row items-center transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3 ${focusRing} disabled:opacity-40 ${props.card ? "rounded-(--radius-card) bg-surface-1 px-3" : "rounded-(--radius-row) pl-2 pr-2"}`}
+      classList={buttonLook(props, nav)}
     >
       <If when={props.icon}>
         {(name) => <Icon name={hovered() && props.hoverIcon ? props.hoverIcon : name()} size={rowIconSize(nav)} tone="3" hoverTone="1" />}

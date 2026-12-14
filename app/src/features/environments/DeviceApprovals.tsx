@@ -74,7 +74,7 @@ export function DeviceApprovalHost() {
         };
         const name = () => request().device.label ?? t("connect.device.unnamed");
         return (
-          <View testID="connect-approval-prompt" class={`absolute bottom-4 right-4 z-20 w-[340px] gap-2 rounded-(--radius-menu) ${raised} p-3 shadow-lg`}>
+          <View testID="connect-approval-prompt" class={`absolute bottom-4 right-4 z-20 w-[340px] gap-2 rounded-(--radius-card) ${raised} p-3 shadow-lg`}>
             <Txt weight="medium">{t("connect.approval.title", { env: envName() })}</Txt>
             <Txt size="small" tone="3">
               {request().device.verificationCode

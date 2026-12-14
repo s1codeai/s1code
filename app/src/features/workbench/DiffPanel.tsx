@@ -219,7 +219,7 @@ function FileHeader(props: { file: DiffFile; onToggle: () => void }) {
   const name = () => baseName(props.file.path);
   const folder = () => props.file.path.slice(0, -(name().length + 1));
   return (
-    <View class="group h-5 w-full min-w-0 flex-row items-center gap-1 px-2 hover:bg-surface-1" testID={`diff-file-${props.file.path}`}>
+    <View class="group h-5 w-full min-w-0 flex-row items-center gap-1 px-2 hover:bg-surface-2" testID={`diff-file-${props.file.path}`}>
       <IconButton
         icon="chevron-right"
         turned={!props.file.collapsed}

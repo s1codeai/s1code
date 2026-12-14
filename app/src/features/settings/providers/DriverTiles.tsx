@@ -56,8 +56,8 @@ function DriverTile(props: { kind: BuiltIn; select: (kind: BuiltIn) => void }) {
     return count() ? <Txt size="small" tone="4">{t("settings.provider.addedCount", { n: count() })}</Txt> : undefined;
   };
   return (
-    <View class="min-w-0 flex-1 rounded-(--radius-card) bg-surface-1 p-1">
-      <ListItem testID={`provider-driver-${props.kind}`} label={driverName(props.kind)}
+    <View class="min-w-0 flex-1">
+      <ListItem card testID={`provider-driver-${props.kind}`} label={driverName(props.kind)}
         leading={<AgentLogo kind={props.kind} size={18} />}
         description={caption() ? (
           <View class="flex-row items-center gap-1">

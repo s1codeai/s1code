@@ -120,7 +120,7 @@ function MapNode(props: {
   };
   return (
     <If when={offered()} else={
-      <View class="h-full justify-center rounded-lg border"
+      <View class="h-full justify-center rounded-(--radius-box) border"
         classList={{ "border-focus": selected(), "border-line-2": !selected(), "bg-raised": !adding(), "border-dashed": adding() }}>
         <Pressable
           shape="fill"
@@ -219,7 +219,7 @@ export function EnvironmentsMap(props: {
             cx.stroke();
           }
         }} />
-        <View class="absolute left-0 flex-row items-center gap-2 rounded-lg border border-line-2 bg-raised px-3"
+        <View class="absolute left-0 flex-row items-center gap-2 rounded-(--radius-box) border border-line-2 bg-raised px-3"
           style={{ width: clientWidth, height: cardHeight, top: center() - cardHeight / 2 }}>
           <Icon name="code" size={16} tone="3" />
           <Txt weight="medium" lines={1} shrink>{t("app.title")}</Txt>

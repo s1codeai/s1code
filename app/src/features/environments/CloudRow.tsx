@@ -89,7 +89,7 @@ export function CloudRow(props: { env: ConnectEnvironmentView; availability?: Re
         {action()}
       </Row>
     }>
-      <View class="h-full min-w-0 flex-row items-center gap-1 rounded-lg border border-dashed bg-raised pr-2"
+      <View class="h-full min-w-0 flex-row items-center gap-1 rounded-(--radius-box) border border-dashed bg-raised pr-2"
         classList={{ "border-focus": props.selected === true, "border-line-2": !props.selected }}>
         <Pressable
           shape="fill"

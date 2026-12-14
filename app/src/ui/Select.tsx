@@ -24,7 +24,7 @@ export type SelectProps<V extends string = string> = {
   onChange: (value: V) => void;
 };
 
-function SelectTrigger(props: { text: string; leading?: () => JSX.Element; testID?: string; disabled?: boolean }) {
+export function SelectTrigger(props: { text: string; leading?: () => JSX.Element; testID?: string; disabled?: boolean }) {
   return (
     <View
       testID={props.testID}

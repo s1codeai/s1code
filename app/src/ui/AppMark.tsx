@@ -5,7 +5,7 @@ import mark from "../../assets/logo/mark.svg";
 
 export function AppMark(props: { small?: boolean }) {
   return (
-    <View class="items-center justify-center bg-ink" classList={{ "size-9 rounded-[9px]": !props.small, "size-7 rounded-[7px]": props.small === true }}>
+    <View class="items-center justify-center bg-ink" classList={{ "size-9 rounded-(--radius-box)": !props.small, "size-7 rounded-(--radius-row)": props.small === true }}>
       <Image src={mark} class="tint-on-ink" classList={{ "size-[26px]": !props.small, "size-5": props.small === true }} />
     </View>
   );

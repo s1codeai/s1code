@@ -20,8 +20,8 @@ export function Checkbox(props: {
       indeterminate={props.indeterminate}
       disabled={props.disabled}
       hitSlop={isNarrow() ? 12 : 4}
-      class={`shrink-0 rounded-sm ${focusRing} disabled:opacity-40`}
-      indicatorClass="size-4 items-center justify-center rounded-sm border border-line-2 bg-raised checked:border-ink checked:bg-ink"
+      class={`shrink-0 rounded-(--radius-glyph) ${focusRing} disabled:opacity-40`}
+      indicatorClass="size-4 items-center justify-center rounded-(--radius-glyph) border border-line-2 bg-raised checked:border-ink checked:bg-ink"
       indicator={
         <If when={props.indeterminate} else={
           <If when={props.checked}><Icon name="check" size={12} tone="on-ink" /></If>

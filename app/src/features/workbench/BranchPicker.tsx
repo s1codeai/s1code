@@ -13,7 +13,8 @@ import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Popover, popupHeightAbove, type PopoverAnchor } from "../../ui/Popover";
 import { popupMargin } from "../../ui/layout";
-import { ContextMenu, MenuItem } from "../../ui/Menu";
+import { ContextMenu, contextTriggerFrame, MenuItem } from "../../ui/Menu";
+import { CapsuleControls } from "../../ui/styles";
 import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
 import { canOpenPullRequestThread, openPullRequestThread } from "../newthread/PullRequestThreadDialog";
@@ -78,7 +79,7 @@ function BranchRow(props: { entry: BranchEntryView; selected: boolean }) {
         <Icon name="branch" size={16} tone="3" />
         <Txt grow lines={1} middle>{props.entry.name}</Txt>
         <If when={badge()}>
-          {(label) => <View class="shrink-0 rounded-sm bg-surface-2 px-1.5"><Txt size="kbd" tone="3">{label()}</Txt></View>}
+          {(label) => <View class="shrink-0 rounded-(--radius-glyph) bg-surface-2 px-1.5"><Txt size="kbd" tone="3">{label()}</Txt></View>}
         </If>
         <If when={props.selected}><Icon name="check" size={14} tone="2" /></If>
       </View>}
@@ -274,11 +275,12 @@ export function BranchPopover(props: { thread: ThreadView; trigger: JSX.Element;
 }
 
 export function BranchStatus(props: { thread: ThreadView; testID: string; composerAnchor?: PopoverAnchor }) {
+  const capsule = CapsuleControls();
   return (
     <If when={props.thread.branchPickerAvailable}>
       <BranchPopover thread={props.thread} placement="top" composerAnchor={props.composerAnchor} fromContext trigger={
         <View testID={props.testID} accessibilityLabel={t("branchPicker.switch")}
-          class="h-6 min-w-0 shrink flex-row items-center gap-1.5 rounded-md px-1.5 hover:bg-surface-2"
+          class={`${contextTriggerFrame(capsule)} hover:bg-surface-2`}
           classList={{ "opacity-40": !canOpenBranchPicker(props.thread) }}>
           <Icon name="branch" size={14} tone="3" />
           <Txt size="small" shrink tone="3" lines={1} middle>{props.thread.branchPickerName ?? t("envbar.detached")}</Txt>

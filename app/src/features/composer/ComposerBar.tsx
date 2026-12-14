@@ -11,6 +11,7 @@ import { Chip } from "../../ui/Chip";
 import { Frame } from "./Frame";
 import { IconButton } from "../../ui/IconButton";
 import { Menu, MenuIconTrigger, MenuItem } from "../../ui/Menu";
+import { CapsuleControls } from "../../ui/styles";
 import { Popover, type PopoverAnchor } from "../../ui/Popover";
 import { RichEditor, focus, insertContent, type PastedFiles } from "../../ui/RichEditor";
 import { composerInset, isNarrow } from "../../ui/layout";
@@ -351,113 +352,115 @@ export function ComposerBar(props: {
     }
   });
   return (
-    <View
-      ref={(view) => bar.set(view)}
-      class="relative w-full rounded-[21px]"
-      classList={{ "ring-2 ring-focus/50": dragging() && attachKey() !== null }}
-      onLayout={({ bounds }) => barBounds.set(bounds)}
-      onKeyDown={trackModifier}
-      onKeyUp={trackModifier}
-      onTouchStart={trackModifier}
-      onFileDragEnter={() => dragging.set(attachKey() !== null)}
-      onFileDragLeave={() => dragging.set(false)}
-      onFileDrop={dropFiles}
-    >
-      <Popover open={listOpen()} placement="top" anchor={bar()} onOpenChange={(open) => { if (!open) editor.closeList(); }}>
-        <MentionList width={width()} suggestions={suggestions()} highlighted={highlighted()} onChoose={choose} />
-      </Popover>
-      <Frame kind={tall() ? "composer-stacked" : "composer"} testID={props.barID}>
-        <If when={props.attachKey}>
-          {(key) => <DraftAttachments envId={props.envId} attachKey={key()} testID={`${props.barID}-attachments`} />}
-        </If>
-        <View
-          class="min-w-0"
-          classList={{ "flex-1": !tall(), "mb-2 w-full pr-1": tall() }}
-          style={tall() ? undefined : { marginLeft: props.attachments ? 28 : 0 }}
-        >
-          <RichEditor
-            editor={editor.session}
-            testID={props.inputID}
-            placeholder={props.placeholder}
-            autoFocus={props.autoFocus}
-            hasAttachmentButton={props.attachments === true}
-            pasteMaxSize={MAX_IMAGE_BYTES}
-            onPasteFiles={attachKey() ? pasteFiles : undefined}
-            stacked={tall()}
-            roomy={props.roomy}
-            onContentSizeChange={({ contentSize }) => {
-              if (contentSize.height > 32 && !tall() && props.draft) {
-                wrappedAt = props.draft.length;
-                stacked.set(true);
-              }
-            }}
-          />
-        </View>
-        <If when={props.attachments}>
-          <View class="absolute bottom-2 left-2 shrink-0">
-            <PlusButton
-              testID={props.plusID}
-              onDelegate={canDelegate() ? startDelegation : undefined}
-              onReference={() => {
-                editor.session.run(insertContent({ type: "text", text: editor.text() ? " @" : "@" }));
-                editor.session.focus();
+    <CapsuleControls.Provider value={true}>
+      <View
+        ref={(view) => bar.set(view)}
+        class="relative w-full rounded-(--radius-composer)"
+        classList={{ "ring-2 ring-focus/50": dragging() && attachKey() !== null }}
+        onLayout={({ bounds }) => barBounds.set(bounds)}
+        onKeyDown={trackModifier}
+        onKeyUp={trackModifier}
+        onTouchStart={trackModifier}
+        onFileDragEnter={() => dragging.set(attachKey() !== null)}
+        onFileDragLeave={() => dragging.set(false)}
+        onFileDrop={dropFiles}
+      >
+        <Popover open={listOpen()} placement="top" anchor={bar()} onOpenChange={(open) => { if (!open) editor.closeList(); }}>
+          <MentionList width={width()} suggestions={suggestions()} highlighted={highlighted()} onChoose={choose} />
+        </Popover>
+        <Frame kind={tall() ? "composer-stacked" : "composer"} testID={props.barID}>
+          <If when={props.attachKey}>
+            {(key) => <DraftAttachments envId={props.envId} attachKey={key()} testID={`${props.barID}-attachments`} />}
+          </If>
+          <View
+            class="min-w-0"
+            classList={{ "flex-1": !tall(), "mb-2 w-full pr-1": tall() }}
+            style={tall() ? undefined : { marginLeft: props.attachments ? 28 : 0 }}
+          >
+            <RichEditor
+              editor={editor.session}
+              testID={props.inputID}
+              placeholder={props.placeholder}
+              autoFocus={props.autoFocus}
+              hasAttachmentButton={props.attachments === true}
+              pasteMaxSize={MAX_IMAGE_BYTES}
+              onPasteFiles={attachKey() ? pasteFiles : undefined}
+              stacked={tall()}
+              roomy={props.roomy}
+              onContentSizeChange={({ contentSize }) => {
+                if (contentSize.height > 32 && !tall() && props.draft) {
+                  wrappedAt = props.draft.length;
+                  stacked.set(true);
+                }
               }}
-              onPickImages={attachKey() ? () => intake(composerDrafts.pickImages) : undefined}
             />
           </View>
-        </If>
-        <View
-          class="min-w-0 shrink-0 flex-row items-center justify-end gap-1"
-          classList={{
-            "max-w-[35%]": !tall(),
-            "max-w-full self-end pr-2": tall(),
-            "pl-10": tall() && props.attachments === true,
-            "pl-2": tall() && props.attachments !== true,
-          }}
-        >
-          <If when={props.plan?.active}>
-            <Chip
-              testID={props.planID ?? "plan-mode"}
-              label={t("composer.planMode")}
-              accessibilityLabel={t("composer.cmd.default")}
-              trailingIcon="close"
-              tooltip={<Tip label={t("composer.cmd.default")} placement="top" />}
-              onPress={() => props.plan?.onChange(false)}
-            />
+          <If when={props.attachments}>
+            <View class="absolute bottom-2 left-2 shrink-0">
+              <PlusButton
+                testID={props.plusID}
+                onDelegate={canDelegate() ? startDelegation : undefined}
+                onReference={() => {
+                  editor.session.run(insertContent({ type: "text", text: editor.text() ? " @" : "@" }));
+                  editor.session.focus();
+                }}
+                onPickImages={attachKey() ? () => intake(composerDrafts.pickImages) : undefined}
+              />
+            </View>
           </If>
-          <If when={!props.controlsBelow}>
+          <View
+            class="min-w-0 shrink-0 flex-row items-center justify-end gap-1"
+            classList={{
+              "max-w-[35%]": !tall(),
+              "max-w-full self-end pr-2": tall(),
+              "pl-10": tall() && props.attachments === true,
+              "pl-2": tall() && props.attachments !== true,
+            }}
+          >
+            <If when={props.plan?.active}>
+              <Chip
+                testID={props.planID ?? "plan-mode"}
+                label={t("composer.planMode")}
+                accessibilityLabel={t("composer.cmd.default")}
+                trailingIcon="close"
+                tooltip={<Tip label={t("composer.cmd.default")} placement="top" />}
+                onPress={() => props.plan?.onChange(false)}
+              />
+            </If>
+            <If when={!props.controlsBelow}>
+              <View class="min-w-0 shrink">
+                {props.picker(picker, popupAnchor)}
+              </View>
+            </If>
+            <If when={props.actions} else={
+              <SendButton
+                identity={props.threadId}
+                stop={props.showStop === true}
+                mode={mode(alternate())}
+                canSteer={canSteer()}
+                alternate={alternate()}
+                disabled={props.disabled}
+                testID={props.sendID}
+                stopTestID={props.stopID}
+                onSend={() => submit(alternate())}
+                onStop={props.onStop}
+              />
+            }>
+              {(actions) => actions()()}
+            </If>
+          </View>
+        </Frame>
+        <If when={props.controlsBelow}>
+          <View testID={props.controlsID} class="mt-1 h-6 w-full flex-row items-center justify-end gap-1" style={{ paddingHorizontal: composerInset }}>
+            <View class="min-w-0 flex-1 flex-row">
+              {props.statusLeading?.(popupAnchor)}
+            </View>
             <View class="min-w-0 shrink">
               {props.picker(picker, popupAnchor)}
             </View>
-          </If>
-          <If when={props.actions} else={
-            <SendButton
-              identity={props.threadId}
-              stop={props.showStop === true}
-              mode={mode(alternate())}
-              canSteer={canSteer()}
-              alternate={alternate()}
-              disabled={props.disabled}
-              testID={props.sendID}
-              stopTestID={props.stopID}
-              onSend={() => submit(alternate())}
-              onStop={props.onStop}
-            />
-          }>
-            {(actions) => actions()()}
-          </If>
-        </View>
-      </Frame>
-      <If when={props.controlsBelow}>
-        <View testID={props.controlsID} class="mt-1 h-6 w-full flex-row items-center justify-end gap-1" style={{ paddingHorizontal: composerInset }}>
-          <View class="min-w-0 flex-1 flex-row">
-            {props.statusLeading?.(popupAnchor)}
           </View>
-          <View class="min-w-0 shrink">
-            {props.picker(picker, popupAnchor)}
-          </View>
-        </View>
-      </If>
-    </View>
+        </If>
+      </View>
+    </CapsuleControls.Provider>
   );
 }

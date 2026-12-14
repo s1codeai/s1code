@@ -42,7 +42,7 @@ export function Tip(props: TipProps) {
       }}
       offset={6}
       delay={props.detailRow ? 600 : 450}
-      class={`flex-row items-center gap-3 rounded-lg ${hintSurface} duration-100`}
+      class={`flex-row items-center gap-3 rounded-(--radius-row) ${hintSurface} duration-100`}
       style={{ maxWidth: hoverWidth(props.maxWidth) }}
       classList={{
         hidden: suppressed(),
@@ -124,7 +124,7 @@ export type HoverCardProps = {
 };
 
 export function HoverCardTip(props: Omit<HoverCardProps, "trigger"> & { suppressed?: boolean; testID?: string }) {
-  const popup = () => props.compact ? "rounded-lg duration-75" : "rounded-(--radius-menu) duration-100";
+  const popup = () => props.compact ? "rounded-(--radius-row) duration-75" : "rounded-(--radius-card) duration-100";
   return (
     <BaseTooltip
       testID={props.testID}

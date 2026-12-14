@@ -17,7 +17,7 @@ test("separators without an item on both sides collapse", async () => {
   await app.waitUntil(() => ["rule-lead", "rule-double", "rule-trail"].every((id) => (app.layout(`id:${id}`)?.height ?? 0) === 0));
   expect(box(app, "id:rule-keep").height).toBe(1);
   const first = box(app, "id:rules-first");
-  expect(first.y - (trigger.y + trigger.height)).toBe(6 + 1 + 5);
+  expect(first.y - (trigger.y + trigger.height)).toBe(6 + 1 + 4);
   const last = box(app, "id:rules-last");
   expect(last.y - (first.y + first.height)).toBe(11);
 });

@@ -108,7 +108,7 @@ function Toasts(props: { closeOnEscape: boolean }) {
               class={`max-w-[560px] flex-row items-center gap-2 self-center bg-ink py-1.5 pl-[13px] shadow-lg transition ${ease.lively}`}
               classList={{
                 "rounded-full": !content()?.detail,
-                "rounded-xl": Boolean(content()?.detail),
+                "rounded-(--radius-card)": Boolean(content()?.detail),
                 "pr-[13px]": !content()?.action,
                 "pr-2": Boolean(content()?.action),
               }}

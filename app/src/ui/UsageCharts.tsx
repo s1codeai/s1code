@@ -58,7 +58,7 @@ const divisions = Array.from({ length: 19 }, (_, i) => (i + 1) * 5);
 export function UsageShare(props: UsagePaint & { share: number; model?: boolean; limit?: boolean }) {
   const fill = glide(() => props.share, undefined, "smooth");
   return (
-    <View class="relative w-full overflow-hidden bg-line-1" classList={{ "rounded-full": !props.limit, "h-0.5": props.model, "h-1": !props.model && !props.limit, "h-3 rounded-sm": props.limit }}>
+    <View class="relative w-full overflow-hidden bg-line-1" classList={{ "rounded-full": !props.limit, "h-0.5": props.model, "h-1": !props.model && !props.limit, "h-3 rounded-(--radius-glyph)": props.limit }}>
       <View ref={fill} class="h-full" classList={{ "rounded-full": !props.limit }}
         style={{ width: `${props.share * 100}%`, backgroundColor: token(agentColors[props.hue]), opacity: opacity(props.tint) }} />
       <If when={props.limit}>
@@ -105,7 +105,7 @@ function PlotReading(props: { reading?: ChartReading; point?: TrendPoint; series
   });
   const total = () => largest() && (props.series?.length ?? 0) > 1;
   return (
-    <View class={`min-w-[148px] gap-0.5 rounded-lg ${hintSurface} px-2.5 py-1.5`} style={{ maxWidth: hoverWidth() }} testID="usage-chart-reading">
+    <View class={`min-w-[148px] gap-0.5 rounded-(--radius-row) ${hintSurface} px-2.5 py-1.5`} style={{ maxWidth: hoverWidth() }} testID="usage-chart-reading">
       <View class="flex-row items-center gap-3">
         <Txt size="small" weight="medium" lines={1} shrink>{reading()?.label ?? ""}</Txt>
         <If when={total()}>
@@ -154,7 +154,7 @@ export function BarTrend(props: { points: TrendPoint[]; series: TrendSeries[]; l
       <View class="pl-[46px] pr-4 pt-2 pb-5">
         <Plot<TrendPoint>
           testID={props.testID}
-          class={`h-[136px] w-full cursor-crosshair rounded-sm ${focusRing}`}
+          class={`h-[136px] w-full cursor-crosshair rounded-(--radius-glyph) ${focusRing}`}
           data={props.points}
           y="value"
           xScale={{ type: "band", paddingInner: props.points.length <= 8 ? 0.4 : 0.2, paddingOuter: 0.25 }}
@@ -255,7 +255,7 @@ export function CalendarGrid(props: {
             onLayout={() => scroll?.scrollTo({ x: Math.max(0, plotWidth() + 32 - width()), animated: false })}>
             <Plot<CalendarCell>
               testID={props.testID}
-              class={`w-full cursor-pointer rounded-sm ${focusRing}`}
+              class={`w-full cursor-pointer rounded-(--radius-glyph) ${focusRing}`}
               style={{ height: rowHeight() * 7 }}
               data={props.cells}
               xScale={{ type: "band", domain: columns(), paddingInner: 0.16 }}
@@ -277,7 +277,7 @@ export function CalendarGrid(props: {
                 y={(cell) => String(cell.weekday)}
                 color={(cell) => String(cell.value)}
                 cornerRadii={2}
-                hoverCellClass="rounded-[2px] border border-fg-1"
+                hoverCellClass="rounded-(--radius-cell) border border-fg-1"
               />
               <PlotAxis placement="top" tickValues={labels().map((tick) => tick.week)} format={(_, i) => labels()[i]?.label ?? ""} labelClass="pb-1.5 text-[11px] text-fg-3 tabular-nums" />
             </Plot>
@@ -289,7 +289,7 @@ export function CalendarGrid(props: {
         <View class="flex-row items-center gap-1.5">
           <Txt size="kbd" tone="3">{props.less}</Txt>
           <View class="flex-row gap-1">
-            <Each of={shades}>{(shade) => <View class="size-2.5 rounded-[2px]" style={{ backgroundColor: token(shade()) }} />}</Each>
+            <Each of={shades}>{(shade) => <View class="size-2.5 rounded-(--radius-cell)" style={{ backgroundColor: token(shade()) }} />}</Each>
           </View>
           <Txt size="kbd" tone="3">{props.more}</Txt>
         </View>
@@ -316,7 +316,7 @@ export function StackedBar(props: { segments: BarSegment[]; label: string }) {
         <Each of={props.segments} key={(segment) => segment.label}>
           {(segment, index) => (
             <View class="flex-row items-center gap-1.5 pr-1" classList={{ "w-1/4": isWide(), "w-1/2": !isWide() }}>
-              <View class="size-2 rounded-[2px] border border-line-1" style={{ backgroundColor: segmentShade(index()) }} />
+              <View class="size-2 rounded-(--radius-cell) border border-line-1" style={{ backgroundColor: segmentShade(index()) }} />
               <Txt size="small" tone="3" shrink>{segment().label}</Txt>
               <Txt size="small" tabular weight="medium">{segment().detail}</Txt>
             </View>

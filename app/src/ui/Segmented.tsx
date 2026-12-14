@@ -34,12 +34,12 @@ export function Segmented<V extends string>(props: SegmentedProps<V>) {
     value === props.options.at(-1)?.value ? undefined : segmentGap,
   ) : 0;
   return (
-    <View testID={props.testID} accessibilityLabel={props.label} tooltip={props.tooltip} class="relative shrink-0 flex-row rounded-lg bg-surface-2 p-0.5"
+    <View testID={props.testID} accessibilityLabel={props.label} tooltip={props.tooltip} class="relative shrink-0 flex-row rounded-(--radius-row) bg-surface-2 p-0.5"
       style={{ gap: segmentGap }}>
       <If when={thumb()}>
         {(place) => (
           <View
-            class="absolute bottom-0.5 top-0.5 rounded-md border border-line-1 bg-raised shadow-sm"
+            class="absolute bottom-0.5 top-0.5 rounded-(--radius-compact) border border-line-1 bg-raised shadow-sm"
             classList={{ "opacity-40": props.disabled === true }}
             style={{ left: place().x, width: place().width }}
           />
@@ -59,7 +59,7 @@ export function Segmented<V extends string>(props: SegmentedProps<V>) {
               if (option().value !== props.value) layoutNext("snap");
               props.onChange(option().value);
             }}
-            class={`group h-[22px] cursor-pointer flex-row items-center justify-center gap-1 rounded-md border border-transparent ${props.iconOnly ? "w-7" : "px-2.5"} transition-colors duration-100 disabled:opacity-40 ${focusRing}`}
+            class={`group h-[22px] cursor-pointer flex-row items-center justify-center gap-1 rounded-(--radius-compact) border border-transparent ${props.iconOnly ? "w-7" : "px-2.5"} transition-colors duration-100 disabled:opacity-40 ${focusRing}`}
             classList={{ "hover:bg-surface-2 active:bg-surface-3": option().value !== props.value, "selected:border-line-1 selected:bg-raised selected:shadow-sm": thumb() === undefined }}
           >
             <If when={option().icon}>{(name) => <Icon name={name()} size={14} tone={option().value === props.value ? "1" : "3"} hoverTone="1" />}</If>

@@ -220,6 +220,18 @@ const HOMES: &[Home] = &[
         fix: "use the shared repository grouping in client-core",
     },
     Home {
+        name: "capsule-controls",
+        pattern: r"\bCapsuleControls\.Provider\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &[
+            "app/src/features/composer/ComposerBar.tsx",
+            "app/src/features/newthread/NewThread.tsx",
+        ],
+        fix: "capsule controls belong to the composer zone only; elsewhere controls take their radius from their height (docs/FRONTEND.md §7)",
+    },
+    Home {
         name: "settings-scope",
         pattern: r"\b(?:function SettingsScope|const setProjectSettingsTarget)\b",
         scan: APP,

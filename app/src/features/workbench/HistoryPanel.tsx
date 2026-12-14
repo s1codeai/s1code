@@ -179,7 +179,7 @@ function CommitRow(props: { item: GitHistoryCommitView; step: number; columns: n
         placement="left"
         align="start"
         hover={!props.expanded}
-        triggerClass="min-w-0 rounded-sm ring-inset"
+        triggerClass="min-w-0 rounded-(--radius-glyph) ring-inset"
         onPointerPress={props.toggle}
         trigger={
           <View class="min-w-0 flex-row items-center gap-1.5 px-1.5" style={{ height: rowHeight() }}>
@@ -417,7 +417,7 @@ export function HistoryPanel(props: { active: boolean }) {
                 <If when={page()?.uncommitted}>
                   {(row) => (
                     <>
-                      <Pressable label={t("history.uncommitted", { count: page()?.dirtyFiles ?? 0 })} shape="row"
+                      <Pressable label={t("history.uncommitted", { count: page()?.dirtyFiles ?? 0 })} shape="band"
                         testID="history-uncommitted" selected={expanded()?.id === dirty.id} onPress={() => { layoutNext(); toggle(dirty); }}>
                         <View class="min-w-0 flex-row items-stretch border-b border-line-1 pr-2" style={{ height: rowHeight() }}>
                           <Graph row={row()} step={step()} columns={columns()} open />

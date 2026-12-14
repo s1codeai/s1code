@@ -4,7 +4,8 @@ import { Row, SelectRow, settingText, SwitchRow, type SettingEntry } from "../ro
 import { chooseLocale, localeChoice } from "../../../i18n/locale";
 import { chooseTheme, themeChoice } from "../../../ui/appearance";
 import { Segmented } from "../../../ui/Segmented";
-import { Menu, MenuItem, MenuTrigger } from "../../../ui/Menu";
+import { Menu, MenuItem } from "../../../ui/Menu";
+import { SelectTrigger } from "../../../ui/Select";
 import { SettingGroup, SettingsHeader } from "../../../ui/Setting";
 import { formatClock } from "../../../i18n/format";
 import { persist } from "../../../shared/feedback";
@@ -84,8 +85,8 @@ export function GeneralPage() {
         />
         <Row entry={rows.navigationEntries} description={t("settings.navigationEntriesHint")}>
           <Menu label={t("settings.navigationEntries")} width="narrow" align="end"
-            trigger={<MenuTrigger label={t("settings.navigationEntriesCount", { count: hiddenNavigationEntries().includes("review") ? 0 : 1 })}
-              variant="control" testID="setting-navigation-entries" />}>
+            trigger={<SelectTrigger text={t("settings.navigationEntriesCount", { count: hiddenNavigationEntries().includes("review") ? 0 : 1 })}
+              testID="setting-navigation-entries" />}>
             <MenuItem label={t("nav.review")} icon="check-circle" checkable checked={!hiddenNavigationEntries().includes("review")}
               testID="setting-navigation-review" onSelect={() => {
                 if (hiddenNavigationEntries().includes("review")) hiddenNavigationEntries.reset();

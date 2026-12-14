@@ -24,7 +24,7 @@ function RowChevron(props: { open?: boolean; look: { size: 12 | 14; tone: "3" | 
 export type SplitRowProps = {
   icon: IconName;
   label: string;
-  layout?: "pill" | "row";
+  layout?: "button" | "row";
   accessibilityLabel?: string;
   tooltip?: string;
   disabled?: boolean;
@@ -44,11 +44,11 @@ export type SplitRowProps = {
 };
 
 const splitShapes = {
-  pill: { frame: "h-7 max-w-full shrink rounded-full border border-line-2 bg-raised", primary: "pillPrimary", arrow: "pillArrow",
-    content: "h-[26px] min-w-0 flex-row items-center gap-1.5 pl-2.5 pr-2", icon: 14, trigger: "rounded-r-full", divider: "",
+  button: { frame: "h-7 max-w-full shrink rounded-(--radius-row) border border-line-2 bg-raised", primary: "buttonPrimary", arrow: "buttonArrow",
+    content: "h-[26px] min-w-0 flex-row items-center gap-1.5 pl-2.5 pr-2", icon: 14, trigger: "rounded-r-(--radius-row)", divider: "",
     chevron: { size: 12, tone: "3", zone: "h-[26px] w-7" }, label: "2" },
-  row: { frame: "h-[30px] w-full rounded-[7px] transition-colors duration-100", primary: "rowPrimary", arrow: "rowArrow",
-    content: "h-[30px] min-w-0 flex-row items-center gap-[9px] px-2", icon: 16, trigger: "h-[30px] justify-center rounded-r-[7px]",
+  row: { frame: "h-[30px] w-full rounded-(--radius-row) transition-colors duration-100", primary: "rowPrimary", arrow: "rowArrow",
+    content: "h-[30px] min-w-0 flex-row items-center gap-[9px] px-2", icon: 16, trigger: "h-[30px] justify-center rounded-r-(--radius-row)",
     divider: "opacity-0 group-hover:opacity-100", chevron: { size: 14, tone: "4", zone: "h-[30px] w-[30px]" }, label: "1" },
 } as const;
 
@@ -57,7 +57,7 @@ const fill = (open: boolean) => open ? "bg-surface-2" : "hover:bg-surface-2";
 export function SplitRow(props: SplitRowProps) {
   const open = signal(false);
   const width = signal(0);
-  const look = () => splitShapes[props.layout ?? "pill"];
+  const look = () => splitShapes[props.layout ?? "button"];
   const row = () => props.layout === "row";
   const changeOpen = (next: boolean) => {
     open.set(next);

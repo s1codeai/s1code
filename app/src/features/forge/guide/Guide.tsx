@@ -181,7 +181,7 @@ function Stop(props: StopProps) {
       <Txt size="heading" weight="semibold">{stopTitle(props.stop)}</Txt>
       <If when={props.stop.summary}>{(text) => <Markdown text={text()} onLinkPress={openWebLink} />}</If>
       <If when={props.stop.attention}>{(value) => (
-        <View class="gap-1 rounded-lg border border-line-1 bg-surface-1 px-3 py-2">
+        <View class="gap-1 rounded-(--radius-box) border border-line-1 bg-surface-1 px-3 py-2">
           <Txt weight="medium" tone="warning">{attention[value().kind]()}</Txt>
           <Markdown text={value().note} onLinkPress={openWebLink} />
         </View>
@@ -229,7 +229,7 @@ function Excerpt(props: StopProps & { excerpt: GuideExcerptView }) {
       <If when={props.excerpt.caption}>{(text) => <Txt size="small" tone="2">{text()}</Txt>}</If>
       <Pressable shape="row" testID="pr-guide-excerpt" label={t("guide.inCode", { path: props.excerpt.path })}
         disabled={props.writer.stale()} onPress={() => props.onOpen({ path: props.excerpt.path, range: props.excerpt })}>
-        <View class="overflow-hidden rounded-lg border border-line-1">
+        <View class="overflow-hidden rounded-(--radius-box) border border-line-1">
           <View class="flex-row flex-wrap items-center gap-2 px-2 py-1.5">
             <Txt grow shrink size="code">{[props.excerpt.path, [props.excerpt.start, props.excerpt.end].join("–")].join(":")}</Txt>
             <If when={old()}><Txt size="small" tone={color().tone}>{t("guide.removed")}</Txt></If>

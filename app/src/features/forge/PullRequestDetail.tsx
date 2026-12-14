@@ -400,7 +400,7 @@ export function PullRequestDetail(props: DetailProps) {
           </View>}
         </If>
         <If when={headChanged()}>
-          <View class="flex-row flex-wrap items-center gap-1 rounded-lg bg-surface-2 px-2 py-1" testID="pr-new-commits">
+          <View class="flex-row flex-wrap items-center gap-1 rounded-(--radius-box) bg-surface-2 px-2 py-1" testID="pr-new-commits">
             <Txt grow shrink size="small">{t("pr.newCommits", { sha: pinned()?.slice(0, 8) ?? "" })}</Txt>
             <Button label={t("pr.loadNewCommits")} size="small" variant="outline" onPress={() => {
               jump.set(undefined);

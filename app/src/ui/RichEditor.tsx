@@ -30,7 +30,7 @@ export const markdownClasses: Record<MarkdownStyle, string> = {
   strong: "font-semibold",
   emphasis: "italic",
   strike: "line-through",
-  code: "rounded-[5px] bg-surface-2 font-mono text-[13.5px]",
+  code: "rounded-(--radius-glyph) bg-surface-2 font-mono text-[13.5px]",
   heading: "font-semibold",
   quote: "text-fg-3",
   marker: "text-fg-3",

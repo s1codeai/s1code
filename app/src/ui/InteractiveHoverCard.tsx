@@ -93,7 +93,7 @@ export function InteractiveHoverCard(props: {
         align={props.align ?? "end"}
         offset={props.offset ?? 5}
         margin={hoverMargin()}
-        popupClass={`rounded-xl ${floating} shadow-lg`}
+        popupClass={`rounded-(--radius-card) ${floating} shadow-lg`}
         onPosition={track() ? ({ bounds }) => {
           const fresh = newest();
           void anchor?.measure().then((found) => {

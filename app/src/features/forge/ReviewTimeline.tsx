@@ -20,7 +20,7 @@ function meaningful(item: ReviewCommentView) {
 }
 
 function ReviewComment(props: { item: ReviewCommentView; review: PullRequestReview }) {
-  return <View class="group relative gap-1 rounded-lg border border-line-1 bg-raised p-2" testID="pr-review-comment">
+  return <View class="group relative gap-1 rounded-(--radius-box) border border-line-1 bg-raised p-2" testID="pr-review-comment">
     <Txt size="small" tone="3">
       {[props.item.author ?? t("pr.unknownAuthor"), props.item.reviewState ? reviewStatus(props.item.reviewState) : null,
         ageOf(props.item.createdAt)].filter(Boolean).join(" · ")}
@@ -41,7 +41,7 @@ export function ReviewThread(props: { thread: ReviewThreadView; review: PullRequ
   });
   const resolve = task(() => props.review.write((target, head) => pullRequestSetThreadResolution(target, head,
     { threadId: props.thread.id, resolved: !props.thread.resolved })));
-  return <View class="group relative gap-2 rounded-lg border border-line-1 bg-raised p-2" testID="pr-review-thread">
+  return <View class="group relative gap-2 rounded-(--radius-box) border border-line-1 bg-raised p-2" testID="pr-review-thread">
     <If when={!props.thread.resolved || expanded()} else={
       <Button label={t("forge.resolvedAt", { path: location() })} icon="chevron-right" size="small" wrap
         onPress={() => expanded.set(true)} />

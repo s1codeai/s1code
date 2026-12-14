@@ -151,7 +151,7 @@ function ProgressRow(props: { member: CrewMember; compact?: boolean; nested?: bo
   return (
     <Pressable shape="row" label={accessibleName(props.member)}
       testID={`details-session-${thread().threadId}`} onPress={() => openMember(props.member)}>
-      <View class="w-full min-w-0 flex-row items-center rounded-lg px-2"
+      <View class="w-full min-w-0 flex-row items-center rounded-(--radius-row) px-2"
         classList={{ "bg-warning/10": waiting() && props.compact === true }}>
         <If when={props.nested}><Branch member={props.member} /></If>
         <View class="relative w-4 shrink-0 self-stretch justify-center">

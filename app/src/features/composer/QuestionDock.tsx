@@ -26,7 +26,7 @@ function OptionMark(props: { multi: boolean; selected: boolean }) {
     <View class="h-5 w-4 shrink-0 items-center justify-center">
       <If when={props.multi} else={<If when={props.selected}><Icon name="check" size={14} tone="1" /></If>}>
         <View
-          class="size-3.5 items-center justify-center rounded-[4px] border"
+          class="size-3.5 items-center justify-center rounded-(--radius-glyph) border"
           classList={{ "border-ink bg-ink": props.selected, "border-line-2": !props.selected }}
         >
           <If when={props.selected}><Icon name="check" size={12} tone="on-ink" /></If>
@@ -122,7 +122,7 @@ export function QuestionDock(props: QuestionDockProps) {
     <If when={shown()}>
       {(question) => (
         <Frame kind="dock-flush" testID={scopedTestId(scope, "question-dock")}>
-          <View class="w-full overflow-hidden rounded-t-[15px]" classList={{ "rounded-b-[15px]": collapsed() }}>
+          <View class="w-full overflow-hidden rounded-t-(--radius-dock)" classList={{ "rounded-b-(--radius-dock)": collapsed() }}>
             <Pressable
               shape="row"
               label={collapsed() ? t("question.expand") : t("question.collapse")}

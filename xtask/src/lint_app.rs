@@ -87,7 +87,7 @@ pub fn run(root: &Path) -> Result<bool> {
     }
     if !colors.is_empty() {
         eprintln!(
-            "lint-app: {} color role problem(s); see docs/FRONTEND.md §7",
+            "lint-app: {} color or radius role problem(s); see docs/FRONTEND.md §7",
             colors.len()
         );
     }

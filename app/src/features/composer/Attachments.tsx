@@ -61,7 +61,7 @@ export function DraftAttachments(props: { envId: string; attachKey: string; test
                 envId={props.envId}
                 threadId={null}
                 attachment={item()}
-                class="size-16 rounded-lg border border-line-2"
+                class="size-16 rounded-(--radius-box) border border-line-2"
                 fit="cover"
                 testID={`${props.testID}-${item().id}`}
               />
@@ -98,7 +98,7 @@ export function MessageAttachments(props: { envId: string; threadId: string; att
                 envId={props.envId}
                 threadId={props.threadId}
                 attachment={item()}
-                class={single() ? "aspect-[4/3] w-full rounded-(--radius-box)" : "h-[90px] w-[120px] rounded-lg"}
+                class={single() ? "aspect-[4/3] w-full rounded-(--radius-box)" : "h-[90px] w-[120px] rounded-(--radius-box)"}
                 fit={single() ? "contain" : "cover"}
                 testID={`${props.testID}-${item().id}`}
               />

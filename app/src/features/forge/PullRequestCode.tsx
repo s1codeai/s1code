@@ -202,7 +202,7 @@ export function PullRequestCode(props: CodeProps) {
       }
       for (const note of props.review.draft().lines) {
         if (note.head !== props.head) continue;
-        append(note.path, note.side ?? "new", note.line, note.id, () => <View class="gap-1 rounded-lg border border-line-1 bg-raised p-2">
+        append(note.path, note.side ?? "new", note.line, note.id, () => <View class="gap-1 rounded-(--radius-box) border border-line-1 bg-raised p-2">
           <Txt tone="3" size="small">{t("review.pendingComment")}</Txt>
           <Markdown text={note.body} size="small" onLinkPress={openWebLink} />
         </View>);
@@ -236,7 +236,7 @@ export function PullRequestCode(props: CodeProps) {
     clear();
   };
   function editor() {
-    return <View class="gap-1 rounded-lg border border-line-1 bg-raised p-2" testID="pr-line-editor">
+    return <View class="gap-1 rounded-(--radius-box) border border-line-1 bg-raised p-2" testID="pr-line-editor">
       <ReviewInput value={body()} label={t("review.leaveComment")} testID="pr-line-comment" onEdit={body.set} />
       <View class="flex-row flex-wrap gap-1">
         <Button size="small" label={t("common.cancel")} onPress={clear} />

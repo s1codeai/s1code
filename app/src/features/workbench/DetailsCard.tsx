@@ -58,7 +58,7 @@ function cardNote(kind: ToolPanel, thread: ThreadView, crew: Badge & { count: nu
 function Card(props: { thread: ThreadView; kind: ToolPanel; crew: Badge & { count: number }; maxHeight: number; onSize: (height: number) => void }) {
   return (
     <View testID="details-panel" class="min-h-0 overflow-hidden"
-      classList={{ [`w-[276px] rounded-xl shadow-lg ${raised}`]: !isNarrow() }}
+      classList={{ [`w-[276px] rounded-(--radius-card) shadow-lg ${raised}`]: !isNarrow() }}
       style={{ maxHeight: props.maxHeight }} onLayout={({ bounds }) => props.onSize(bounds.size.height)}>
       <View class="h-[38px] shrink-0 flex-row items-center gap-1.5 pl-3 pr-1.5">
         <Txt weight="semibold" lines={1}>{toolLabel(props.kind, props.thread)}</Txt>
@@ -116,7 +116,7 @@ function ToolRail(props: {
   const item = (kind: ToolPanel) => <If when={shown(kind)}>{button(kind)}</If>;
   return (
     <ContextMenu trigger={
-      <View testID="details-card" class={`overflow-hidden rounded-[11px] shadow-md ${raised}`}
+      <View testID="details-card" class={`overflow-hidden rounded-(--radius-card) shadow-md ${raised}`}
         classList={{ "w-9": !isNarrow(), "w-[52px]": isNarrow() }}
         onTouchStartCapture={() => holding.set(crewShown(props.state))} onTouchEnd={() => holding.set(null)} onTouchCancel={() => holding.set(null)}
         style={{ maxHeight: props.maxHeight }}>
