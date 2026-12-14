@@ -32,8 +32,12 @@ const arrivals: Record<GlyphKind | "icon", SwapKind> = {
 
 export const stateLabel = (state: RowState) => states[state].label();
 
-export function StatusGlyph(props: { state: RowState; plan?: boolean; identity?: string; testID?: string }) {
-  const label = () => (props.plan ? t("sidebar.planReady") : stateLabel(props.state));
+export function StatusGlyph(props: { state: RowState; plan?: boolean; needsYou?: boolean; identity?: string; testID?: string }) {
+  const label = () => {
+    if (props.plan) return t("sidebar.planReady");
+    if (props.needsYou) return t("state.needsYou");
+    return stateLabel(props.state);
+  };
   const mark = (): Mark => (props.plan ? states.attention.mark : states[props.state].mark);
   const dot = () => {
     const current = mark();

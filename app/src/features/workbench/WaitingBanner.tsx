@@ -19,13 +19,14 @@ function waitingLabel(waiting: Waiting): string {
 export function WaitingBanner() {
   const waiting = computed((): Waiting | undefined => {
     const thread = currentThread();
-    if (!thread || thread.archived || thread.pendingRequest || !isOnline(thread.envId)) return undefined;
+    if (!thread || thread.archived || thread.pendingRequest || thread.waitingOnUser || !isOnline(thread.envId)) return undefined;
     const open = activeSideChat()?.threadId;
     const docked = approvalsFor(thread.threadId, thread.envId)[0]?.threadId;
     for (const child of descendantsOf(thread, allThreads())) {
       if (child.archived || child.threadId === open || child.threadId === docked) continue;
       if (hasApproval(child)) return { thread: child, question: false };
       if (child.pendingRequest === "question") return { thread: child, question: true };
+      if (child.waitingOnUser) return { thread: child, question: false };
     }
     return undefined;
   });

@@ -2272,6 +2272,10 @@ state.waiting:
   en: "Waiting"
   zh-CN: "等待"
 
+state.needsYou:
+  en: "Needs you"
+  zh-CN: "待你处理"
+
 state.draft:
   en: "Draft"
   zh-CN: "草稿"
@@ -3741,6 +3745,10 @@ background.waiting:
 background.running:
   en: "Running · %{label}"
   zh-CN: "运行中 · %{label}"
+
+background.waitingOnYou:
+  en: "Waiting on you"
+  zh-CN: "等待你操作"
 
 background.waitingOn:
   en: "Waiting on %{work}"

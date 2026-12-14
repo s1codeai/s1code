@@ -45,10 +45,19 @@ test("crew rows stop on a parent cycle", () => {
 test("crew keeps live descendants when their parent is archived and uses current progress", () => {
   const root = thread("root", undefined);
   const archived = thread("old", "root", {
-    archived: true, background: [{ kind: "subagent", childThreadId: "g1", progress: "Reading the parser", taskId: "t", holds: true }],
+    archived: true, background: [{ kind: "subagent", childThreadId: "g1", progress: "Reading the parser", taskId: "t", holds: true, needsUserAction: false }],
   });
   const rows = crewRows(root, [archived, thread("g1", "old", { status: "running" })]);
   expect(rows.map((row) => [row.thread.threadId, row.progress])).toEqual([["g1", "Reading the parser"]]);
+});
+
+test("a subagent waiting on the user reads as waiting without counting a request", () => {
+  const root = thread("root", undefined);
+  const child = thread("c1", "root", { status: "completed", waitingOnUser: true, background: [] });
+  const [member] = crewMembers(root, [root, child], [], true);
+  expect(member?.state).toBe("waiting");
+  expect(member?.requests).toBe(0);
+  expect(crewMembers(root, [root, child], [], false)[0]?.state).not.toBe("waiting");
 });
 
 test("crew state prefers approvals and live work over stored results", () => {
