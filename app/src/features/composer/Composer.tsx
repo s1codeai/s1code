@@ -26,7 +26,6 @@ import { launcherBlocked, newSideChat, sideQuestion } from "../workbench/actions
 import { ApprovalDock } from "./ApprovalDock";
 import { supportedMode } from "./permission";
 import { ComposerBar } from "./ComposerBar";
-import type { PopoverAnchor } from "../../ui/Popover";
 import { armFresh, disarmFresh, freshArm, isClearCommand } from "./fresh";
 import { FreshSessionBanner } from "./FreshSessionBanner";
 import { ModelPicker, type PickerPanel } from "./ModelPicker";
@@ -138,7 +137,7 @@ function Dock(props: { requests: Requests }) {
   );
 }
 
-function ThreadPicker(props: { panel: PickerPanel; anchor: () => PopoverAnchor }) {
+function ThreadPicker(props: { panel: PickerPanel }) {
   const scope = ThreadScopeContext();
   const thread = () => scope.thread();
   const parent = () => {
@@ -163,7 +162,6 @@ function ThreadPicker(props: { panel: PickerPanel; anchor: () => PopoverAnchor }
   return (
     <ModelPicker
       panel={props.panel}
-      composerAnchor={props.anchor()}
       envId={thread()?.envId ?? ""}
       catalog={agentsIn(thread()?.envId ?? "")}
       testID={scopedTestId(scope, "agent-menu")}
@@ -324,12 +322,12 @@ export function Composer() {
             />
           ) : undefined}
           onStop={() => reportAsync(scope.cancelRun())}
-          picker={(panel, anchor) => <ThreadPicker panel={panel} anchor={anchor} />}
-          statusLeading={(anchor) => (
+          picker={(panel) => <ThreadPicker panel={panel} />}
+          statusLeading={
             <If when={scope.thread()}>
-              {(thread) => <BranchStatus thread={thread()} composerAnchor={anchor()} testID={id("composer-branch-picker")} />}
+              {(thread) => <BranchStatus thread={thread()} testID={id("composer-branch-picker")} />}
             </If>
-          )}
+          }
           controlsBelow
           controlsID={id("composer-controls")}
         />

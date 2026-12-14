@@ -90,6 +90,8 @@ test("the new chat strip switches the checkout branch and picks a worktree base 
   await expect(branch).toHaveText("main");
   await branch.click();
   await expect(picker.getByTestId("branch-picker-ref-main").first()).toContainText("current");
+  const [box, anchor] = await Promise.all([picker.boundingBox(), branch.boundingBox()]);
+  expect(Math.round(box!.y - anchor!.y - anchor!.height)).toBe(9);
   await expect(page.getByTestId("new-worktree-origin")).toHaveCount(0);
   await picker.getByTestId("branch-picker-ref-alternate").first().click();
   await expect(picker).toHaveCount(0, { timeout: checkout });
