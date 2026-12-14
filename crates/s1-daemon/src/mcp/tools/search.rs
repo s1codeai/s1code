@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::cmp::Ordering;
+use std::collections::{HashMap, HashSet};
 
 use s1_protocol::context::plain_context_text;
 use s1_protocol::ids::{ProjectId, ThreadId};
@@ -385,9 +386,9 @@ fn compare_ranked(left: &Ranked, right: &Ranked) -> Ordering {
     })
 }
 
-#[derive(Debug, Clone)]
-struct MessageHit {
-    thread: ThreadSummary,
+#[derive(Debug)]
+struct MessageHit<'a> {
+    thread: &'a ThreadSummary,
     source: Source,
     quality: f64,
     hits: usize,
@@ -416,22 +417,14 @@ fn occurrence_quality(text: &str, token: &str) -> Option<(f64, usize)> {
     best
 }
 
-fn message_quality(text: &str, query: &str, exact: bool) -> Option<(f64, usize)> {
-    let folded = fold(text);
+fn message_quality(folded: &str, query: &str, exact: bool, long: &[&str]) -> Option<(f64, usize)> {
     if exact {
         return folded.find(query).map(|offset| (1.0, offset));
     }
-    let long: Vec<&str> = query
-        .split(' ')
-        .filter(|token| token.chars().count() >= 3)
-        .collect();
-    if long.is_empty() {
-        return None;
-    }
     let mut worst = f64::MAX;
     let mut first = usize::MAX;
-    for token in &long {
-        let (quality, offset) = occurrence_quality(&folded, token)?;
+    for token in long {
+        let (quality, offset) = occurrence_quality(folded, token)?;
         worst = worst.min(quality);
         first = first.min(offset);
     }
@@ -473,17 +466,24 @@ fn is_attached_mark(c: char) -> bool {
     matches!(c, '\u{0300}'..='\u{036F}' | '\u{200D}' | '\u{1F3FB}'..='\u{1F3FF}' | '\u{FE0F}')
 }
 
-fn message_hits(
+fn message_hits<'a>(
     cx: &Context<'_>,
-    threads: &[&ThreadSummary],
+    threads: &[&'a ThreadSummary],
     query: &str,
     exact: bool,
-) -> ToolResult<Vec<MessageHit>> {
+) -> ToolResult<Vec<MessageHit<'a>>> {
+    let long: Vec<&str> = query
+        .split(' ')
+        .filter(|token| token.chars().count() >= 3)
+        .collect();
+    if !exact && long.is_empty() {
+        return Ok(Vec::new());
+    }
     let mut hits = Vec::new();
-    for thread in threads {
+    for &thread in threads {
         let mut best: Option<MessageHit> = None;
         let mut count = 0;
-        for item in cx.store().timeline(&thread.thread_id)? {
+        for item in cx.store().message_items(&thread.thread_id)? {
             let (source, text) = match &item.body {
                 ItemBody::UserMsg {
                     text,
@@ -504,7 +504,8 @@ fn message_hits(
                 | ItemBody::ContextReset { .. }
                 | ItemBody::System { .. } => continue,
             };
-            let Some((quality, offset)) = message_quality(&text, query, exact) else {
+            let folded = fold(&text);
+            let Some((quality, offset)) = message_quality(&folded, query, exact, &long) else {
                 continue;
             };
             let better = best.as_ref().is_none_or(|current| {
@@ -526,9 +527,8 @@ fn message_hits(
                 count += 1;
             }
             if better {
-                let folded = fold(&text);
                 best = Some(MessageHit {
-                    thread: (*thread).clone(),
+                    thread,
                     source,
                     quality,
                     hits: 0,
@@ -578,28 +578,21 @@ pub fn search(cx: &Context<'_>, args: SearchArgs) -> ToolResult<SearchResult> {
     let exact = raw.len() >= 2 && raw.starts_with('"') && raw.ends_with('"');
     let query = fold(&raw);
     let limit = SearchLimit::or(args.limit, DEFAULT_LIMIT);
-    let projects = cx.store().projects()?;
-    let now = cx.engine.clock().now_ms();
-    let threads = cx.store().threads()?;
-    let candidates: Vec<&ThreadSummary> = threads
-        .iter()
-        .filter(|thread| !thread.archived && thread.parent_thread_id.is_none())
-        .filter(|thread| {
-            project
-                .as_ref()
-                .is_none_or(|project| *project == thread.project_id)
-        })
+    let projects: HashMap<_, _> = cx
+        .store()
+        .projects()?
+        .into_iter()
+        .map(|project| (project.project_id, project.name))
         .collect();
+    let now = cx.engine.clock().now_ms();
+    let candidates = cx.store().listed_threads(project.as_ref(), false)?;
     let rank = |typos: Typos| -> Vec<(&ThreadSummary, Ranked)> {
         candidates
             .iter()
             .filter_map(|thread| {
-                let project_name = projects
-                    .iter()
-                    .find(|candidate| candidate.project_id == thread.project_id)
-                    .map_or("", |candidate| candidate.name.as_str());
+                let project_name = projects.get(&thread.project_id).map_or("", String::as_str);
                 rank_title(&query, exact, thread, project_name, now, typos)
-                    .map(|ranked| (*thread, ranked))
+                    .map(|ranked| (thread, ranked))
             })
             .collect()
     };
@@ -608,11 +601,10 @@ pub fn search(cx: &Context<'_>, args: SearchArgs) -> ToolResult<SearchResult> {
         titled = rank(Typos::Tolerated);
     }
     titled.sort_by(|left, right| compare_ranked(&left.1, &right.1));
-    let title_ids: Vec<&ThreadId> = titled.iter().map(|(thread, _)| &thread.thread_id).collect();
+    let title_ids: HashSet<_> = titled.iter().map(|(thread, _)| &thread.thread_id).collect();
     let remaining: Vec<&ThreadSummary> = candidates
         .iter()
-        .copied()
-        .filter(|thread| !title_ids.contains(&&thread.thread_id))
+        .filter(|thread| !title_ids.contains(&thread.thread_id))
         .collect();
     let messages = message_hits(cx, &remaining, &query, exact)?;
     let slots = messages.len().min(limit / 5);

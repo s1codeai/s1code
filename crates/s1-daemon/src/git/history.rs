@@ -28,6 +28,32 @@ struct HistoryRef {
     badge: GitHistoryRef,
 }
 
+struct HistoryRefs<'a> {
+    records: &'a [HistoryRef],
+    by_name: HashMap<&'a str, &'a str>,
+}
+
+impl<'a> HistoryRefs<'a> {
+    fn new(records: &'a [HistoryRef]) -> Self {
+        let mut by_name = HashMap::with_capacity(records.len());
+        for record in records {
+            by_name
+                .entry(record.full_name.as_str())
+                .or_insert(record.id.as_str());
+        }
+        Self { records, by_name }
+    }
+
+    fn id(&self, name: &str) -> Option<&'a str> {
+        self.by_name.get(name).copied()
+    }
+
+    fn branch_id(&self, remote: &str, branch: &str) -> Option<&'a str> {
+        self.id(&format!("refs/remotes/{remote}/{branch}"))
+            .or_else(|| self.id(&format!("refs/heads/{branch}")))
+    }
+}
+
 struct HistoryStack<'a> {
     bases: BTreeSet<(&'a str, String)>,
     layers: Vec<(&'a str, PullRequestStackLayer)>,
@@ -70,21 +96,22 @@ impl Git {
                 && result.branch.as_ref() == Some(&reference.badge.name);
         }
 
+        let refs = HistoryRefs::new(&refs);
         let default = default.ok();
         let stack = history_stack(thread, &remotes);
-        let upstream = upstream.as_deref().and_then(|name| ref_id(&refs, name));
+        let upstream = upstream.as_deref().and_then(|name| refs.id(name));
         let mut tips = Vec::new();
         tips.extend(result.head.iter().map(String::as_str));
         tips.extend(upstream);
         if let Some(default) = &default {
-            tips.extend(ref_id(&refs, &default.reference()));
-            tips.extend(ref_id(&refs, &format!("refs/heads/{}", default.name)));
+            tips.extend(refs.id(&default.reference()));
+            tips.extend(refs.id(&format!("refs/heads/{}", default.name)));
         }
         for (remote, branch) in &stack.bases {
-            tips.extend(branch_id(&refs, remote, branch));
+            tips.extend(refs.branch_id(remote, branch));
         }
         for (remote, layer) in &stack.layers {
-            tips.extend(branch_id(&refs, remote, &layer.head_branch));
+            tips.extend(refs.branch_id(remote, &layer.head_branch));
         }
         let mut seen = BTreeSet::new();
         tips.retain(|id| seen.insert(*id));
@@ -273,17 +300,6 @@ fn ref_badge(full_name: &str) -> Option<GitHistoryRef> {
     })
 }
 
-fn ref_id<'a>(refs: &'a [HistoryRef], full_name: &str) -> Option<&'a str> {
-    refs.iter()
-        .find(|entry| entry.full_name == full_name)
-        .map(|entry| entry.id.as_str())
-}
-
-fn branch_id<'a>(refs: &'a [HistoryRef], remote: &str, branch: &str) -> Option<&'a str> {
-    ref_id(refs, &format!("refs/remotes/{remote}/{branch}"))
-        .or_else(|| ref_id(refs, &format!("refs/heads/{branch}")))
-}
-
 fn pr_remote<'a>(
     remotes: &'a [(String, Repository)],
     key: &ThreadPullRequestKey,
@@ -392,7 +408,7 @@ fn history_stack<'a>(
 
 fn add_badges(
     commits: &mut [GitHistoryCommit],
-    refs: &[HistoryRef],
+    refs: &HistoryRefs<'_>,
     sync: &HashMap<String, GitHistorySync>,
     thread: &ThreadSummary,
     members: &[ThreadSummary],
@@ -400,7 +416,7 @@ fn add_badges(
     remotes: &[(String, Repository)],
 ) {
     let mut labels: HashMap<_, Vec<_>> = HashMap::new();
-    for reference in refs {
+    for reference in refs.records {
         labels
             .entry(reference.id.as_str())
             .or_default()
@@ -420,17 +436,20 @@ fn add_badges(
                 .git_status
                 .as_ref()
                 .map_or(member.branch.as_ref(), |status| status.branch.as_ref())
-            && let Some(id) = ref_id(refs, &format!("refs/heads/{branch}"))
+            && let Some(id) = refs.id(&format!("refs/heads/{branch}"))
         {
-            threads.entry(id).or_default().push(GitHistoryThread {
-                title: member.title.clone(),
-                worktree: member.worktree_path.is_some(),
-            });
+            let badges = threads.entry(id).or_default();
+            if badges.len() < MAX_LABELS {
+                badges.push(GitHistoryThread {
+                    title: member.title.clone(),
+                    worktree: member.worktree_path.is_some(),
+                });
+            }
         }
         for link in visible_pull_requests(member) {
             if let Some(snapshot) = link.snapshot
                 && let Some(remote) = pr_remote(remotes, &link.identity.key)
-                && let Some(id) = branch_id(refs, remote, &snapshot.head_branch)
+                && let Some(id) = refs.branch_id(remote, &snapshot.head_branch)
             {
                 prs.entry(id).or_default().push(GitHistoryPullRequest {
                     number: link.identity.key.number.get(),
@@ -444,7 +463,7 @@ fn add_badges(
         if let Some(id) = layer
             .head_sha
             .as_deref()
-            .or_else(|| branch_id(refs, remote, &layer.head_branch))
+            .or_else(|| refs.branch_id(remote, &layer.head_branch))
         {
             prs.entry(id).or_default().push(GitHistoryPullRequest {
                 number: layer.number.get(),
@@ -459,11 +478,33 @@ fn add_badges(
         badges.sort_by_key(|badge| !badge.current);
         commit.refs = badges.into_iter().take(MAX_LABELS).cloned().collect();
         commit.threads = threads.remove(id).unwrap_or_default();
-        commit.threads.truncate(MAX_LABELS);
         commit.pull_requests = prs.remove(id).unwrap_or_default();
         commit.pull_requests.sort_by_key(|pr| pr.number);
         commit.pull_requests.dedup_by_key(|pr| pr.number);
         commit.pull_requests.truncate(MAX_LABELS);
         commit.sync = sync.get(id).copied();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn branch_lookup_prefers_the_remote_and_keeps_the_first_decoded_name() {
+        let record = |name: &str, id: &str| HistoryRef {
+            full_name: name.into(),
+            id: id.into(),
+            badge: ref_badge(name).unwrap(),
+        };
+        let records = [
+            record("refs/heads/feat", "local"),
+            record("refs/remotes/origin/feat", "remote"),
+            record("refs/heads/feat", "later"),
+        ];
+        let refs = HistoryRefs::new(&records);
+        assert_eq!(refs.branch_id("origin", "feat"), Some("remote"));
+        assert_eq!(refs.branch_id("upstream", "feat"), Some("local"));
+        assert_eq!(refs.branch_id("origin", "unknown"), None);
     }
 }

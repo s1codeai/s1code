@@ -181,14 +181,14 @@ impl EventFrame {
 
     pub fn env_event(&self) -> Option<EnvEvent> {
         match self.stream {
-            StreamId::Env => serde_json::from_value(self.event.clone()).ok(),
+            StreamId::Env => EnvEvent::deserialize(&self.event).ok(),
             _ => None,
         }
     }
 
     pub fn thread_event(&self) -> Option<(ThreadId, ThreadEvent)> {
         match &self.stream {
-            StreamId::Thread(id) => serde_json::from_value(self.event.clone())
+            StreamId::Thread(id) => ThreadEvent::deserialize(&self.event)
                 .ok()
                 .map(|e| (id.clone(), e)),
             _ => None,
@@ -197,7 +197,7 @@ impl EventFrame {
 
     pub fn terminal_event(&self) -> Option<(TerminalId, TerminalEvent)> {
         match &self.stream {
-            StreamId::Terminal(id) => serde_json::from_value(self.event.clone())
+            StreamId::Terminal(id) => TerminalEvent::deserialize(&self.event)
                 .ok()
                 .map(|e| (id.clone(), e)),
             _ => None,

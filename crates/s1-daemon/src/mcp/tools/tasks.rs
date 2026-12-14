@@ -418,8 +418,10 @@ fn view(engine: &Engine, task: &DelegatedTask) -> StoreResult<TaskView> {
         options: task.options.clone(),
         summary,
         result_context_transfer_id: None,
-        has_pending_question: child
-            .is_some_and(|child| super::queue::has_pending_question(engine, child)),
+        has_pending_question: match child {
+            Some(child) => engine.store().has_pending_question(child)?,
+            None => false,
+        },
         pending_approval,
         wait_timed_out: false,
         next: (!terminal && task.completion_wake == CompletionWake::Always)

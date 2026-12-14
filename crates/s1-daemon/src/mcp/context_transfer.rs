@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use s1_protocol::ids::{ThreadId, TurnId};
 use s1_protocol::item::{Item, ItemBody};
 use s1_protocol::model::now_ms;
@@ -50,31 +52,37 @@ fn summarize(item: &Item) -> Option<String> {
     }
 }
 
-fn covered_timeline(store: &Store, transfer: &ContextTransfer) -> StoreResult<(Vec<Item>, usize)> {
+fn covered_items(store: &Store, transfer: &ContextTransfer) -> StoreResult<(Vec<String>, usize)> {
     let runs = store.runs(&transfer.source_thread_id)?;
     let through = transfer
         .source_run_id
         .as_ref()
         .and_then(|run| runs.iter().position(|candidate| candidate.turn_id == *run))
         .map_or(runs.len(), |index| index + 1);
-    let covered: Vec<&TurnId> = runs.iter().take(through).map(|run| &run.turn_id).collect();
+    let covered: HashSet<&TurnId> = runs.iter().take(through).map(|run| &run.turn_id).collect();
     let items = store
         .timeline(&transfer.source_thread_id)?
         .into_iter()
-        .filter(|item| covered.contains(&&item.turn_id))
+        .filter(|item| covered.contains(&item.turn_id))
+        .filter_map(|item| summarize(&item))
         .collect();
     Ok((items, through))
 }
 
-fn covered_items(store: &Store, transfer: &ContextTransfer) -> StoreResult<(Vec<String>, usize)> {
-    let (items, through) = covered_timeline(store, transfer)?;
-    Ok((items.iter().filter_map(summarize).collect(), through))
+struct SideChatDigest {
+    kept: Vec<String>,
+    remaining: usize,
 }
 
-fn side_chat_digest(items: &[Item], budget: usize) -> String {
-    let mut kept = Vec::new();
-    let mut used = 0;
-    for item in items.iter().rev() {
+impl SideChatDigest {
+    fn new(remaining: usize) -> Self {
+        Self {
+            kept: Vec::new(),
+            remaining,
+        }
+    }
+
+    fn push(&mut self, item: &Item) -> bool {
         let (who, text) = match &item.body {
             ItemBody::UserMsg { text, .. } => ("User", text.trim()),
             ItemBody::AgentMsg { text } => ("Assistant", text.trim()),
@@ -88,32 +96,33 @@ fn side_chat_digest(items: &[Item], budget: usize) -> String {
             | ItemBody::Delegation { .. }
             | ItemBody::Generic { .. }
             | ItemBody::ContextReset { .. }
-            | ItemBody::System { .. } => continue,
+            | ItemBody::System { .. } => return true,
         };
         if text.is_empty() {
-            continue;
+            return true;
         }
-        let line = format!("{who}: {text}");
-        let cost = line.chars().count() + 2;
-        if used + cost <= budget {
-            used += cost;
-            kept.push(line);
-            continue;
+        let length = text.chars().count();
+        let cost = who.len() + 4 + length;
+        if cost <= self.remaining {
+            self.remaining -= cost;
+            self.kept.push(format!("{who}: {text}"));
+            return self.remaining > 0;
         }
-        let room = budget.saturating_sub(used + who.len() + 4);
+        let room = self.remaining.saturating_sub(who.len() + 4);
         if room >= SIDE_CHAT_MIN_PARTIAL_CHARS {
-            let skip = text.chars().count().saturating_sub(room);
-            let tail: String = text.chars().skip(skip).collect();
-            kept.push(format!("{who}: …{tail}"));
+            let tail: String = text.chars().skip(length - room).collect();
+            self.kept.push(format!("{who}: …{tail}"));
         }
-        break;
+        false
     }
-    kept.reverse();
-    kept.join("\n\n")
+
+    fn finish(mut self) -> String {
+        self.kept.reverse();
+        self.kept.join("\n\n")
+    }
 }
 
 fn side_chat_block(store: &Store, transfer: &ContextTransfer) -> StoreResult<String> {
-    let (items, _) = covered_timeline(store, transfer)?;
     let header = "Main chat context (oldest first; older messages may be omitted):";
     let footer = format!(
         "Use s1_thread_read on thread {} to see the main thread's live state.",
@@ -122,8 +131,9 @@ fn side_chat_block(store: &Store, transfer: &ContextTransfer) -> StoreResult<Str
     let prefix = format!("{SIDE_CHAT_FRAMING}\n\n{header}\n");
     let suffix = format!("\n\n{footer}\n\nSide chat question:");
     let reserved = prefix.chars().count() + suffix.chars().count();
-    let digest = side_chat_digest(&items, SIDE_CHAT_DIGEST_CHARS.saturating_sub(reserved));
-    Ok(format!("{prefix}{digest}{suffix}"))
+    let mut digest = SideChatDigest::new(SIDE_CHAT_DIGEST_CHARS.saturating_sub(reserved));
+    store.visit_side_chat_messages(transfer, |item| digest.push(item))?;
+    Ok(format!("{prefix}{}{suffix}", digest.finish()))
 }
 
 pub fn transferred_context(store: &Store, thread: &ThreadId) -> StoreResult<Option<Transferred>> {
@@ -206,19 +216,28 @@ mod tests {
             })
         };
         let agent = |text: &str| message(ItemBody::AgentMsg { text: text.into() });
-        let items = vec![
+        let items = [
             user(&"old ".repeat(400)),
             message(ItemBody::system(s1_protocol::item::SystemCode::Interrupted)),
             agent("first answer"),
             user("latest question"),
             agent("latest answer"),
         ];
-        let digest = side_chat_digest(&items, 200);
+        let render = |budget| {
+            let mut digest = SideChatDigest::new(budget);
+            for item in items.iter().rev() {
+                if !digest.push(item) {
+                    break;
+                }
+            }
+            digest.finish()
+        };
+        let digest = render(200);
         assert!(digest.chars().count() <= 200);
         assert!(digest.ends_with("Assistant: latest answer"));
         assert!(digest.contains("User: latest question"));
         assert!(digest.starts_with("User: …"));
-        let small = side_chat_digest(&items, 60);
+        let small = render(60);
         assert!(!small.contains("old"));
         assert!(small.starts_with("User: latest question"));
     }

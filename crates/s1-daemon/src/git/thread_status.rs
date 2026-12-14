@@ -18,10 +18,14 @@ pub(super) enum CheckoutHead {
 }
 
 pub(super) fn watch_root(thread: &ThreadSummary, project: &ProjectSummary) -> Option<PathBuf> {
+    real_location(&watch_path(thread, project)?)
+}
+
+fn watch_path(thread: &ThreadSummary, project: &ProjectSummary) -> Option<PathBuf> {
     if thread.worktree_removed || thread.worktree_setup.is_some() || project.is_scratch() {
         return None;
     }
-    real_location(&checkout_of(thread, &project.workspace_root))
+    Some(checkout_of(thread, &project.workspace_root))
 }
 
 fn uses_fake_status(shared: &Shared, thread: &ThreadSummary) -> bool {
@@ -60,32 +64,29 @@ async fn watched_members(shared: &Shared, root: &Path) -> Result<Vec<ThreadSumma
         .map(|project| (project.project_id.clone(), project))
         .collect();
     let mut members = Vec::new();
-    let mut registered = HashMap::new();
+    let mut matches = HashMap::new();
     for thread in shared.store.threads()? {
         let Some(project) = projects.get(&thread.project_id) else {
             continue;
         };
-        if watch_root(&thread, project).as_deref() != Some(root) {
+        let Some(path) = watch_path(&thread, project) else {
             continue;
-        }
-        if let Some(path) = thread.worktree_path.as_deref() {
-            let path = Path::new(path);
-            let key = (project.project_id.clone(), path.to_path_buf());
-            let valid = match registered.get(&key) {
-                Some(valid) => *valid,
-                None => {
-                    let valid =
-                        registered_checkout(shared, path, Path::new(&project.workspace_root))
-                            .await?;
-                    registered.insert(key, valid);
-                    valid
-                }
-            };
-            if !valid {
-                continue;
+        };
+        let key = (&project.project_id, thread.worktree_path.clone());
+        let valid = match matches.get(&key) {
+            Some(valid) => *valid,
+            None => {
+                let valid = real_location(&path).as_deref() == Some(root)
+                    && (thread.worktree_path.is_none()
+                        || registered_checkout(shared, &path, Path::new(&project.workspace_root))
+                            .await?);
+                matches.insert(key, valid);
+                valid
             }
+        };
+        if valid {
+            members.push(thread);
         }
-        members.push(thread);
     }
     Ok(members)
 }
@@ -262,18 +263,27 @@ pub(crate) async fn refresh_thread_reserved(
         reservation
     };
     let live_branch = status.as_ref().and_then(|status| status.branch.as_deref());
-    let mut updates = Vec::new();
+    let mut updates = Vec::with_capacity(members.len());
+    let mut branches = HashMap::new();
     for member in &members {
         let recorded = member.branch.as_deref();
-        let branch = if member.worktree_path.is_some()
-            && let (Some(recorded), Some(live)) = (recorded, live_branch)
-            && recorded != live
-            && repo::has_commit(&root, &format!("refs/heads/{recorded}")).await
+        let mut branch = resolved_branch(recorded, live_branch);
+        if member.worktree_path.is_some()
+            && recorded != branch
+            && let Some(name) = recorded
         {
-            Some(recorded)
-        } else {
-            resolved_branch(recorded, live_branch)
-        };
+            let exists = match branches.get(name) {
+                Some(exists) => *exists,
+                None => {
+                    let exists = repo::has_commit(&root, &format!("refs/heads/{name}")).await;
+                    branches.insert(name, exists);
+                    exists
+                }
+            };
+            if exists {
+                branch = recorded;
+            }
+        }
         updates.push((member, branch));
     }
     if let Some(status) = &status
@@ -342,6 +352,58 @@ fn resolved_branch<'a>(stored: Option<&'a str>, live: Option<&'a str>) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn shared_worktree_refresh_rechecks_recorded_branches_on_the_next_request() {
+        use std::sync::Arc;
+
+        use crate::agent::launcher::Launcher;
+        use crate::checkpoint::snapshot::tests::{git, repository};
+        use crate::engine::Engine;
+        use crate::store::{Store, fixtures};
+        use s1_provider::{AgentRegistry, Env};
+
+        let project = repository(true).await;
+        let home = tempfile::tempdir().unwrap();
+        let path = real_location(home.path()).unwrap().join("checkout");
+        let checkout = path.to_str().unwrap();
+        git(project.path(), &["worktree", "add", "-b", "live", checkout]).await;
+        git(project.path(), &["branch", "topic"]).await;
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let engine = Engine::new(
+            store.clone(),
+            Arc::new(Launcher::new(AgentRegistry::empty(), Env::new())),
+            "shared-checkout",
+        );
+        let shared = engine.runtime_shared();
+        let summary = store
+            .create_project(project.path().to_str().unwrap(), "project", None, 0)
+            .unwrap();
+        let new = fixtures::new_thread(summary.project_id);
+        let mut ids = Vec::new();
+        for branch in ["topic", "missing", "topic"] {
+            let id = store.create_thread(new.clone(), 1).unwrap().thread_id;
+            store.set_worktree(&id, checkout, Some(branch)).unwrap();
+            ids.push(id);
+        }
+        assert_eq!(
+            watched_members(shared, &path).await.unwrap().len(),
+            ids.len()
+        );
+        refresh_thread(shared, &ids[0]).await.unwrap();
+        for (id, expected) in ids.iter().zip(["topic", "live", "topic"]) {
+            let member = store.thread(id).unwrap();
+            assert_eq!(member.branch.as_deref(), Some(expected));
+            assert_eq!(member.git_status.unwrap().branch.as_deref(), Some("live"));
+        }
+        git(project.path(), &["branch", "-d", "topic"]).await;
+        refresh_thread(shared, &ids[0]).await.unwrap();
+        for id in ids {
+            assert_eq!(store.thread(&id).unwrap().branch.as_deref(), Some("live"));
+        }
+        store.worktree_removed(&[checkout.to_owned()]).unwrap();
+        assert!(watched_members(shared, &path).await.unwrap().is_empty());
+    }
 
     #[test]
     fn matches_checkout_paths_with_different_spellings() {

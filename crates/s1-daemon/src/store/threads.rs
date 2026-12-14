@@ -19,6 +19,13 @@ pub(crate) enum ThreadInitialization<'a> {
     PullRequest(&'a s1_protocol::pull_request::ThreadPullRequestLink),
 }
 
+fn read_thread(conn: &Connection, id: &ThreadId) -> StoreResult<ThreadSummary> {
+    conn.prepare_cached(&format!("{THREAD_SELECT} WHERE thread_id = ?1"))?
+        .query_row([id.as_str()], thread_from_row)
+        .optional()?
+        .ok_or(StoreError::NotFound("thread"))
+}
+
 impl Store {
     pub fn create_thread(&self, new: NewThread, at: Timestamp) -> StoreResult<ThreadSummary> {
         self.create_thread_at(
@@ -74,15 +81,7 @@ impl Store {
     }
 
     pub fn thread(&self, id: &ThreadId) -> StoreResult<ThreadSummary> {
-        self.conn
-            .locked()
-            .query_row(
-                &format!("{THREAD_SELECT} WHERE thread_id = ?1"),
-                [id.as_str()],
-                thread_from_row,
-            )
-            .optional()?
-            .ok_or(StoreError::NotFound("thread"))
+        read_thread(&self.conn.locked(), id)
     }
 
     pub fn threads(&self) -> StoreResult<Vec<ThreadSummary>> {
@@ -91,6 +90,42 @@ impl Store {
             &conn,
             &format!("{THREAD_SELECT} ORDER BY created_at"),
             [],
+            thread_from_row,
+        )
+    }
+
+    pub(crate) fn project_threads(&self, project: &ProjectId) -> StoreResult<Vec<ThreadSummary>> {
+        row::list(
+            &self.conn.locked(),
+            &format!("{THREAD_SELECT} WHERE project_id = ?1 ORDER BY created_at"),
+            [project.as_str()],
+            thread_from_row,
+        )
+    }
+
+    pub(crate) fn listed_threads(
+        &self,
+        project: Option<&ProjectId>,
+        include_children: bool,
+    ) -> StoreResult<Vec<ThreadSummary>> {
+        row::list(
+            &self.conn.locked(),
+            &format!(
+                "{THREAD_SELECT} WHERE archived_at IS NULL AND (?1 IS NULL OR project_id = ?1)
+                 AND (?2 OR parent_thread_id IS NULL) ORDER BY created_at"
+            ),
+            params![project.map(ProjectId::as_str), include_children],
+            thread_from_row,
+        )
+    }
+
+    pub(crate) fn side_chats(&self, parent: &ThreadId) -> StoreResult<Vec<ThreadSummary>> {
+        row::list(
+            &self.conn.locked(),
+            &format!(
+                "{THREAD_SELECT} WHERE parent_thread_id = ?1 AND creation_source = ?2 ORDER BY created_at"
+            ),
+            params![parent.as_str(), CreationSource::SideChat.as_str()],
             thread_from_row,
         )
     }
@@ -173,14 +208,7 @@ impl Store {
     ) -> StoreResult<(T, Option<ThreadSummary>)> {
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
-        let mut thread = tx
-            .query_row(
-                &format!("{THREAD_SELECT} WHERE thread_id = ?1"),
-                [id.as_str()],
-                thread_from_row,
-            )
-            .optional()?
-            .ok_or(StoreError::NotFound("thread"))?;
+        let mut thread = read_thread(&tx, id)?;
         let previous = thread.issues.clone();
         let result = update(&mut thread);
         let changed = previous != thread.issues;
@@ -210,14 +238,7 @@ impl Store {
     ) -> StoreResult<(T, Option<ThreadSummary>)> {
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
-        let mut thread = tx
-            .query_row(
-                &format!("{THREAD_SELECT} WHERE thread_id = ?1"),
-                [id.as_str()],
-                thread_from_row,
-            )
-            .optional()?
-            .ok_or(StoreError::NotFound("thread"))?;
+        let mut thread = read_thread(&tx, id)?;
         let previous = thread.pull_requests.clone();
         let previous_status = thread.git_status.clone();
         let (result, wake) = update(&mut thread);

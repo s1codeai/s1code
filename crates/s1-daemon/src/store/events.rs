@@ -4,6 +4,33 @@ use s1_protocol::git_action::{GitActionProgressEvent, GitActionProgressKind};
 
 const GIT_OUTPUT_EVENT_LIMIT: u32 = 192;
 const GIT_LIFECYCLE_EVENT_LIMIT: u32 = 64;
+const IS_MESSAGE: &str = "kind IN ('user_msg', 'agent_msg')";
+
+pub(crate) struct TimelinePage {
+    pub item_count: u64,
+    pub pending_requests: usize,
+    pub items: Vec<(usize, Item)>,
+    pub newest_first: bool,
+    pub has_earlier: bool,
+    pub has_more: bool,
+}
+
+fn item_count(conn: &Connection, thread: &ThreadId) -> StoreResult<u64> {
+    Ok(conn.query_row(
+        "SELECT count(*) FROM thread_items WHERE thread_id = ?1",
+        [thread.as_str()],
+        |row| row.unsigned(0),
+    )?)
+}
+
+fn pending_questions(conn: &Connection, thread: &ThreadId) -> StoreResult<u64> {
+    Ok(conn.query_row(
+        "SELECT count(*) FROM thread_items WHERE thread_id = ?1 AND kind = 'question'
+         AND json_extract(payload_json, '$.status') IN ('pending', 'running')",
+        [thread.as_str()],
+        |row| row.unsigned(0),
+    )?)
+}
 
 fn projected_items<P: rusqlite::Params>(
     conn: &Connection,
@@ -42,12 +69,11 @@ impl Store {
             GIT_LIFECYCLE_EVENT_LIMIT
         };
         tx.execute(
-            "DELETE FROM thread_events WHERE thread_id = ?1 AND event_type = 'git_action_progress'
-             AND (json_extract(payload_json, '$.progress.kind') = 'hook_output') = ?2
-             AND seq <= (SELECT seq FROM thread_events
-                         WHERE thread_id = ?1 AND event_type = 'git_action_progress'
-                         AND (json_extract(payload_json, '$.progress.kind') = 'hook_output') = ?2
-                         ORDER BY seq DESC LIMIT 1 OFFSET ?3)",
+            "DELETE FROM thread_events WHERE rowid IN (
+                 SELECT rowid FROM thread_events INDEXED BY idx_events_item
+                 WHERE thread_id = ?1 AND item_id IS NULL AND event_type = 'git_action_progress'
+                   AND (json_extract(payload_json, '$.progress.kind') = 'hook_output') = ?2
+                 ORDER BY seq DESC LIMIT -1 OFFSET ?3)",
             params![thread.as_str(), output, limit],
         )?;
         tx.commit()?;
@@ -61,8 +87,9 @@ impl Store {
     ) -> StoreResult<Vec<GitActionProgressEvent>> {
         row::json_filter_map(
             &self.conn.locked(),
-            "SELECT payload_json FROM thread_events
-             WHERE thread_id = ?1 AND event_type = 'git_action_progress' AND seq <= ?2 ORDER BY seq",
+            "SELECT payload_json FROM thread_events INDEXED BY idx_events_item
+             WHERE thread_id = ?1 AND item_id IS NULL AND event_type = 'git_action_progress'
+               AND seq <= ?2 ORDER BY seq",
             params![thread.as_str(), row::to_db(seq)],
             |event: ThreadEvent| match event {
                 ThreadEvent::GitActionProgress { progress } => Some(*progress),
@@ -149,11 +176,21 @@ impl Store {
         )
     }
 
-    pub fn event_count_after(&self, thread: &ThreadId, after_seq: u64) -> StoreResult<u64> {
+    pub(crate) fn can_catch_up(
+        &self,
+        thread: &ThreadId,
+        after_seq: u64,
+        limit: u64,
+    ) -> StoreResult<bool> {
+        let Ok(after_seq) = i64::try_from(after_seq) else {
+            return Ok(false);
+        };
         Ok(self.conn.locked().query_row(
-            "SELECT count(*) FROM thread_events WHERE thread_id = ?1 AND seq > ?2",
-            params![thread.as_str(), row::to_db(after_seq)],
-            |r| r.unsigned(0),
+            "SELECT last_seq >= ?2 AND NOT EXISTS(
+                SELECT 1 FROM thread_events WHERE thread_id = ?1 AND seq > ?2 LIMIT 1 OFFSET ?3)
+             FROM threads WHERE thread_id = ?1",
+            params![thread.as_str(), after_seq, row::to_db(limit)],
+            |r| r.get(0),
         )?)
     }
 
@@ -237,6 +274,193 @@ impl Store {
         )
     }
 
+    pub(crate) fn item_count(&self, thread: &ThreadId) -> StoreResult<u64> {
+        item_count(&self.conn.locked(), thread)
+    }
+
+    pub(crate) fn has_user_message(&self, thread: &ThreadId) -> StoreResult<bool> {
+        Ok(self.conn.locked().query_row(
+            "SELECT EXISTS(SELECT 1 FROM thread_items WHERE thread_id = ?1 AND kind = 'user_msg')",
+            [thread.as_str()],
+            |row| row.get(0),
+        )?)
+    }
+
+    pub(crate) fn latest_agent_message(
+        &self,
+        thread: &ThreadId,
+        turn: &TurnId,
+    ) -> StoreResult<Option<Item>> {
+        Ok(self
+            .conn
+            .locked()
+            .query_row(
+                "SELECT payload_json FROM thread_items
+             WHERE thread_id = ?1 AND kind = 'agent_msg' AND turn_id = ?2
+             ORDER BY first_seq DESC LIMIT 1",
+                params![thread.as_str(), turn.as_str()],
+                |row| row.json(0),
+            )
+            .optional()?)
+    }
+
+    pub(crate) fn latest_delegation(
+        &self,
+        parent: &ThreadId,
+        child: &ThreadId,
+    ) -> StoreResult<Option<Item>> {
+        Ok(self
+            .conn
+            .locked()
+            .query_row(
+                "SELECT payload_json FROM thread_items
+             WHERE thread_id = ?1 AND kind = 'delegation'
+               AND json_extract(payload_json, '$.child_thread_id') = ?2
+             ORDER BY first_seq DESC LIMIT 1",
+                params![parent.as_str(), child.as_str()],
+                |row| row.json(0),
+            )
+            .optional()?)
+    }
+
+    pub(crate) fn attachment_items(&self, thread: &ThreadId) -> StoreResult<Vec<Item>> {
+        row::json_list(
+            &self.conn.locked(),
+            "SELECT payload_json FROM thread_items WHERE thread_id = ?1 AND kind = 'user_msg'
+             AND json_array_length(payload_json, '$.attachments') > 0 ORDER BY first_seq",
+            [thread.as_str()],
+        )
+    }
+
+    pub(crate) fn visit_side_chat_messages(
+        &self,
+        transfer: &ContextTransfer,
+        mut include: impl FnMut(&Item) -> bool,
+    ) -> StoreResult<()> {
+        let conn = self.conn.locked();
+        let mut stmt = conn.prepare(&format!(
+            "SELECT i.payload_json FROM thread_items i
+             JOIN turns t ON t.turn_id = i.turn_id AND t.thread_id = i.thread_id
+             LEFT JOIN turns fork ON fork.turn_id = ?2 AND fork.thread_id = i.thread_id
+                  AND fork.rolled_back_at IS NULL
+             WHERE i.thread_id = ?1 AND {IS_MESSAGE} AND t.rolled_back_at IS NULL
+               AND (fork.turn_id IS NULL OR (t.started_at, t.rowid) <= (fork.started_at, fork.rowid))
+             ORDER BY i.first_seq DESC"
+        ))?;
+        let mut rows = stmt.query(params![
+            transfer.source_thread_id.as_str(),
+            transfer.source_run_id.as_ref().map(TurnId::as_str)
+        ])?;
+        while let Some(row) = rows.next()? {
+            if !include(&row.json(0)?) {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn message_items(&self, thread: &ThreadId) -> StoreResult<Vec<Item>> {
+        row::json_list(
+            &self.conn.locked(),
+            &format!(
+                "SELECT payload_json FROM thread_items
+             WHERE thread_id = ?1 AND {IS_MESSAGE} ORDER BY first_seq"
+            ),
+            [thread.as_str()],
+        )
+    }
+
+    pub(crate) fn question_items(&self, thread: &ThreadId) -> StoreResult<Vec<Item>> {
+        row::json_list(
+            &self.conn.locked(),
+            "SELECT payload_json FROM thread_items
+             WHERE thread_id = ?1 AND kind = 'question' ORDER BY first_seq",
+            [thread.as_str()],
+        )
+    }
+
+    pub(crate) fn has_pending_question(&self, thread: &ThreadId) -> StoreResult<bool> {
+        Ok(pending_questions(&self.conn.locked(), thread)? > 0)
+    }
+
+    pub(crate) fn timeline_page(
+        &self,
+        thread: &ThreadId,
+        item_id: Option<&ItemId>,
+        activity: bool,
+        after: Option<i64>,
+        before: Option<usize>,
+        limit: usize,
+    ) -> StoreResult<TimelinePage> {
+        let conn = self.conn.locked();
+        let total = item_count(&conn, thread)?;
+        let approvals = conn.query_row(
+            "SELECT count(*) FROM pending_permissions WHERE thread_id = ?1 AND status = 'pending'",
+            [thread.as_str()],
+            |row| row.unsigned(0),
+        )?;
+        let newest_first = before.is_some() || after.is_none();
+        let mut page = TimelinePage {
+            item_count: total,
+            pending_requests: (approvals + pending_questions(&conn, thread)?) as usize,
+            items: Vec::new(),
+            newest_first,
+            has_earlier: false,
+            has_more: false,
+        };
+        if let Some(id) = item_id {
+            let found = conn
+                .query_row(
+                    "SELECT (SELECT count(*) FROM thread_items
+                         WHERE thread_id = ?1 AND first_seq < i.first_seq), i.payload_json
+                 FROM thread_items i WHERE i.thread_id = ?1 AND i.item_id = ?2",
+                    params![thread.as_str(), id.as_str()],
+                    |row| Ok((row.unsigned(0)? as usize, row.json(1)?)),
+                )
+                .optional()?;
+            page.items.extend(found);
+            return Ok(page);
+        }
+        let order = if newest_first { "DESC" } else { "ASC" };
+        let mut index = conn.prepare(&format!(
+            "SELECT rowid, {IS_MESSAGE} FROM thread_items WHERE thread_id = ?1 ORDER BY first_seq {order}"
+        ))?;
+        let mut payload = conn.prepare("SELECT payload_json FROM thread_items WHERE rowid = ?1")?;
+        let rows = index.query_map([thread.as_str()], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, bool>(1)?))
+        })?;
+        for (offset, row) in rows.enumerate() {
+            let (rowid, message) = row?;
+            if !activity && !message {
+                continue;
+            }
+            let position = if newest_first {
+                total as usize - 1 - offset
+            } else {
+                offset
+            };
+            if before.is_some_and(|end| position >= end) {
+                page.has_more = true;
+                continue;
+            }
+            if after.is_some_and(|start| position as i64 <= start) {
+                page.has_earlier = true;
+                if newest_first {
+                    break;
+                }
+                continue;
+            }
+            if page.items.len() == limit {
+                page.has_earlier |= newest_first;
+                page.has_more |= !newest_first;
+                break;
+            }
+            let item = payload.query_row([rowid], |row| row.json(0))?;
+            page.items.push((position, item));
+        }
+        Ok(page)
+    }
+
     pub fn raw_event_types(&self, thread: &ThreadId) -> StoreResult<Vec<(u64, String)>> {
         let conn = self.conn.locked();
         row::list(
@@ -245,5 +469,94 @@ impl Store {
             [thread.as_str()],
             |r| Ok((r.unsigned(0)?, r.get::<_, String>(1)?)),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use s1_protocol::git_action::{GitActionProgressStream, GitStackedAction};
+
+    #[test]
+    fn git_progress_prunes_only_its_own_class_and_replays_through_the_snapshot() {
+        let store = Store::open_in_memory().unwrap();
+        let project = store.create_project("/w", "w", None, 1).unwrap();
+        let create = || {
+            store
+                .create_thread(fixtures::new_thread(project.project_id.clone()), 1)
+                .unwrap()
+                .thread_id
+        };
+        let thread = create();
+        let other = create();
+        let append = |id: &ThreadId, action_id: &str, progress| {
+            let event = ThreadEvent::GitActionProgress {
+                progress: Box::new(GitActionProgressEvent {
+                    action_id: action_id.into(),
+                    action: GitStackedAction::Commit,
+                    cwd: "/w".into(),
+                    progress,
+                }),
+            };
+            assert!(event.item_id().is_none());
+            store.append_git_progress(id, &event, 2).unwrap()
+        };
+        let start = || GitActionProgressKind::ActionStarted { phases: vec![] };
+        append(&other, "other", start());
+        let turn = TurnId::new();
+        store
+            .append(
+                &thread,
+                &ThreadEvent::TurnStarted {
+                    turn_id: turn.clone(),
+                    trigger: TurnTrigger::User,
+                    at: 2,
+                },
+                2,
+            )
+            .unwrap();
+        let item = Item::new(
+            turn,
+            ItemStatus::Completed,
+            ItemBody::AgentMsg { text: "hi".into() },
+            3,
+        );
+        store
+            .append(&thread, &ThreadEvent::for_item(item), 3)
+            .unwrap();
+        append(
+            &thread,
+            "output",
+            GitActionProgressKind::HookOutput {
+                hook_name: None,
+                stream: GitActionProgressStream::Stdout,
+                text: "ok".into(),
+            },
+        );
+        for i in 0..GIT_LIFECYCLE_EVENT_LIMIT {
+            append(&thread, &i.to_string(), start());
+        }
+        let last = append(&thread, "later", start());
+        let retained = store.git_progress_through(&thread, last - 1).unwrap();
+        assert_eq!(retained.len(), GIT_LIFECYCLE_EVENT_LIMIT as usize);
+        assert_eq!(retained[0].action_id, "output");
+        assert_eq!(retained[1].action_id, "1");
+        assert_eq!(
+            store
+                .git_progress_through(&thread, last)
+                .unwrap()
+                .last()
+                .unwrap()
+                .action_id,
+            "later"
+        );
+        assert_eq!(
+            store.git_progress_through(&other, last).unwrap()[0].action_id,
+            "other"
+        );
+        assert_eq!(
+            &store.raw_event_types(&thread).unwrap()[..2],
+            &[(1, "turn_started".into()), (2, "agent_msg".into())]
+        );
     }
 }

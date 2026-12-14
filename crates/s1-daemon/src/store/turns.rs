@@ -1,5 +1,25 @@
 use super::*;
 
+const RUN_SELECT: &str =
+    "SELECT turn_id, stop_reason, started_at, ended_at, fresh_context, output_schema,
+            output_json FROM turns";
+const SUMMARY_COLUMNS: &str =
+    "t.turn_id, t.trigger, t.started_at, t.ended_at, t.context_tokens, t.context_window,
+     t.output_tokens, t.stream_ms, t.model_id";
+const BATCH_CHECKPOINT_TURNS: usize = 8;
+
+fn run_from_row(r: &Row<'_>) -> rusqlite::Result<RunRow> {
+    Ok(RunRow {
+        turn_id: r.id(0)?,
+        stop_reason: r.parsed_opt(1, StopReason::parse)?,
+        started_at: r.get(2)?,
+        ended_at: r.get(3)?,
+        fresh_context: r.get(4)?,
+        output_schema: r.json_opt(5)?,
+        output: r.json_opt(6)?,
+    })
+}
+
 impl Store {
     pub fn usage_buckets(
         &self,
@@ -165,27 +185,38 @@ impl Store {
     }
 
     pub fn last_run(&self, thread: &ThreadId) -> StoreResult<Option<TurnId>> {
-        Ok(self.runs(thread)?.last().map(|run| run.turn_id.clone()))
+        Ok(self.latest_run(thread, false)?.map(|run| run.turn_id))
+    }
+
+    pub(crate) fn latest_run(
+        &self,
+        thread: &ThreadId,
+        finished_only: bool,
+    ) -> StoreResult<Option<RunRow>> {
+        Ok(self
+            .conn
+            .locked()
+            .query_row(
+                &format!(
+                    "{RUN_SELECT} WHERE rowid = (
+                 SELECT rowid FROM turns WHERE thread_id = ?1 AND rolled_back_at IS NULL
+                   AND (NOT ?2 OR ended_at IS NOT NULL)
+                 ORDER BY started_at DESC, rowid DESC LIMIT 1)"
+                ),
+                params![thread.as_str(), finished_only],
+                run_from_row,
+            )
+            .optional()?)
     }
 
     pub fn runs(&self, thread: &ThreadId) -> StoreResult<Vec<RunRow>> {
         row::list(
             &self.conn.locked(),
-            "SELECT turn_id, stop_reason, started_at, ended_at, fresh_context, output_schema,
-                 output_json FROM turns
-             WHERE thread_id = ?1 AND rolled_back_at IS NULL ORDER BY started_at ASC, rowid ASC",
+            &format!(
+                "{RUN_SELECT} WHERE thread_id = ?1 AND rolled_back_at IS NULL ORDER BY started_at, rowid"
+            ),
             params![thread.as_str()],
-            |r| {
-                Ok(RunRow {
-                    turn_id: r.id(0)?,
-                    stop_reason: r.parsed_opt(1, StopReason::parse)?,
-                    started_at: r.get(2)?,
-                    ended_at: r.get(3)?,
-                    fresh_context: r.get(4)?,
-                    output_schema: r.json_opt(5)?,
-                    output: r.json_opt(6)?,
-                })
-            },
+            run_from_row,
         )
     }
 
@@ -194,22 +225,40 @@ impl Store {
         ids.sort_unstable();
         ids.dedup();
         let conn = self.conn.locked();
-        let mut stmt = conn.prepare(
-            "SELECT t.turn_id, t.trigger, t.started_at, t.ended_at, t.context_tokens, t.context_window,
-                t.output_tokens, t.stream_ms, t.model_id,
+        if ids.len() >= BATCH_CHECKPOINT_TURNS {
+            return row::list(
+                &conn,
+                &format!(
+                    "WITH first_ready AS (
+                         SELECT turn_id, min(ordinal) AS ordinal FROM checkpoints
+                         WHERE thread_id = ?1 AND status = 'ready'
+                           AND turn_id IN (SELECT value FROM json_each(?2))
+                         GROUP BY turn_id
+                     )
+                     SELECT {SUMMARY_COLUMNS}, c.files_json
+                     FROM json_each(?2) ids CROSS JOIN turns t ON t.turn_id = ids.value
+                     LEFT JOIN first_ready f ON f.turn_id = t.turn_id
+                     LEFT JOIN checkpoints c ON c.thread_id = t.thread_id AND c.ordinal = f.ordinal
+                     WHERE t.thread_id = ?1 ORDER BY t.started_at, t.turn_id"
+                ),
+                params![thread.as_str(), serde_json::to_string(&ids)?],
+                turn_summary_from_row,
+            );
+        }
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {SUMMARY_COLUMNS},
                 (SELECT c.files_json FROM checkpoints c
-                 WHERE c.thread_id = t.thread_id AND c.turn_id = t.turn_id AND c.status = 'ready')
+                 WHERE c.thread_id = t.thread_id AND c.turn_id = t.turn_id AND c.status = 'ready'
+                 ORDER BY c.ordinal LIMIT 1)
              FROM turns t
              WHERE t.thread_id = ?1 AND t.turn_id = ?2",
-        )?;
+        ))?;
         let mut out = Vec::new();
         for id in ids {
             let row = stmt
                 .query_row(params![thread.as_str(), id], turn_summary_from_row)
                 .optional()?;
-            if let Some((mut summary, files)) = row {
-                summary.checkpoint_files =
-                    files.map(|json| serde_json::from_str(&json)).transpose()?;
+            if let Some(summary) = row {
                 out.push(summary);
             }
         }
@@ -218,11 +267,11 @@ impl Store {
     }
 }
 
-fn turn_summary_from_row(r: &Row<'_>) -> rusqlite::Result<(TurnSummary, Option<String>)> {
+fn turn_summary_from_row(r: &Row<'_>) -> rusqlite::Result<TurnSummary> {
     let count = |index| -> rusqlite::Result<Option<u64>> {
         Ok(r.get::<_, Option<i64>>(index)?.map(|v| v.max(0) as u64))
     };
-    let summary = TurnSummary {
+    Ok(TurnSummary {
         turn_id: r.id(0)?,
         trigger: r.parsed(1, TurnTrigger::parse)?,
         started_at: r.get(2)?,
@@ -232,7 +281,6 @@ fn turn_summary_from_row(r: &Row<'_>) -> rusqlite::Result<(TurnSummary, Option<S
         output_tokens: count(6)?,
         stream_ms: count(7)?,
         model_id: r.get(8)?,
-        checkpoint_files: None,
-    };
-    Ok((summary, r.get(9)?))
+        checkpoint_files: r.json_opt(9)?,
+    })
 }

@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 
 use s1_protocol::git_action::{
@@ -160,31 +160,35 @@ impl Git {
 
     async fn changed_paths(&self, selected: Option<&[String]>) -> Result<Vec<String>, RpcError> {
         let head = self.head_or_empty().await?;
-        let (mut files, ..) = self
+        let (files, ..) = self
             .tracked(&[head], false, Patches::Skip, None, None)
             .await?;
-        files.extend(
-            self.untracked(Patches::Skip)
-                .await?
-                .into_iter()
-                .map(|entry| entry.file),
-        );
+        let mut remaining =
+            selected.map(|paths| paths.iter().map(String::as_str).collect::<HashSet<_>>());
+        let untracked = self
+            .untracked_matching(Patches::Skip, |path| {
+                remaining.as_ref().is_none_or(|names| names.contains(path))
+            })
+            .await?;
         let mut paths = BTreeSet::new();
-        for path in selected.into_iter().flatten() {
-            let file = files
-                .iter()
-                .find(|file| &file.path == path)
-                .ok_or_else(|| {
-                    failure(GitActionFailure::InvalidFileSelection).with("path", path.clone())
-                })?;
-            paths.insert(file.path.clone());
-            paths.extend(file.old_path.iter().cloned());
-        }
-        if selected.is_none() {
-            for file in files {
+        for file in files
+            .into_iter()
+            .chain(untracked.into_iter().map(|entry| entry.file))
+        {
+            if remaining
+                .as_mut()
+                .is_none_or(|names| names.remove(file.path.as_str()))
+            {
                 paths.insert(file.path);
                 paths.extend(file.old_path);
             }
+        }
+        if let (Some(selected), Some(remaining)) = (selected, remaining)
+            && let Some(path) = selected
+                .iter()
+                .find(|path| remaining.contains(path.as_str()))
+        {
+            return Err(failure(GitActionFailure::InvalidFileSelection).with("path", path.clone()));
         }
         Ok(paths.into_iter().collect())
     }
@@ -1104,6 +1108,31 @@ impl Git {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn commit_selection_expands_renames_without_validating_the_old_name_as_a_selection() {
+        use crate::checkpoint::snapshot::tests::{git, repository};
+        let dir = repository(true).await;
+        let root = dir.path();
+        let repo = Git::new(root, None);
+        git(root, &["mv", "kept.txt", "new[1].txt"]).await;
+        std::fs::write(root.join("new1.txt"), "untracked").unwrap();
+        std::fs::write(root.join("other.txt"), "unselected").unwrap();
+        let selected = ["new1.txt", "new[1].txt", "new1.txt"].map(str::to_owned);
+        assert_eq!(
+            repo.changed_paths(Some(&selected)).await.unwrap(),
+            ["kept.txt", "new1.txt", "new[1].txt"]
+        );
+        let invalid = ["new[1].txt", "kept.txt", "missing.txt"].map(str::to_owned);
+        let error = repo.changed_paths(Some(&invalid)).await.unwrap_err();
+        assert_eq!(error.params["reason"], "invalid_file_selection");
+        assert_eq!(error.params["path"], "kept.txt");
+        assert!(repo.changed_paths(Some(&[])).await.unwrap().is_empty());
+        assert_eq!(
+            repo.changed_paths(None).await.unwrap(),
+            ["kept.txt", "new1.txt", "new[1].txt", "other.txt"]
+        );
+    }
 
     #[test]
     fn hook_mutations_have_no_short_deadline() {
