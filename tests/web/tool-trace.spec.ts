@@ -102,15 +102,7 @@ for (const locale of ["en", "zh-CN"]) {
 
 test("a streaming command stays folded until opened, follows its output, and the working row lasts until cancellation", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
-  await expect(page.getByTestId("agent-menu")).toBeVisible();
-  await page.getByTestId("nav-new").click();
-  await page.getByTestId("new-agent-menu").click();
-  await page.getByTestId("new-agent-fake").click();
-  await page.getByPlaceholder("Search test scenarios…").fill("stream");
-  await pickScenario(page, "stream");
-  await page.locator("textarea").fill("Stream the test output");
-  await page.getByTestId("new-send").click();
+  await startScenario(page, "stream", "Stream the test output");
   const running = page.getByRole("button", { name: /^Running cargo/ });
   const output = page.getByText(/batch_\d+::parser_/);
   const working = page.getByTestId("working").filter({ visible: true });
@@ -142,15 +134,7 @@ test("a streaming command stays folded until opened, follows its output, and the
 
 test("a terminal error stays visible when its trace is folded", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("nsh:dev.s1code.app:locale", "zh-CN"));
-  await page.goto("/");
-  await expect(page.getByTestId("agent-menu")).toBeVisible();
-  await page.getByTestId("nav-new").click();
-  await page.getByTestId("new-agent-menu").click();
-  await page.getByTestId("new-agent-fake").click();
-  await page.getByPlaceholder("搜索测试场景…").fill("error");
-  await pickScenario(page, "error");
-  await page.locator("textarea").fill("检查失败状态");
-  await page.getByTestId("new-send").click();
+  await startScenario(page, "error", "检查失败状态");
   const outcome = page.getByTestId(/^step-itm_/).filter({ visible: true });
   await expect(page.getByTestId("worked")).toHaveAttribute("aria-expanded", "false");
   await expect(outcome).toHaveCount(1);

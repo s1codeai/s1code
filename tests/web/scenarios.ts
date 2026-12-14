@@ -16,8 +16,13 @@ export async function startScenario(page: Page, model: string, prompt: string) {
   await page.getByTestId("new-agent-fake").click();
   await page.getByTestId("picker-search").locator("input").fill(model);
   await pickScenario(page, model);
-  await page.locator("textarea").fill(prompt);
-  await page.getByTestId("new-send").click();
+  const input = page.getByTestId("new-input");
+  await input.locator("textarea").fill(prompt);
+  await expect(input).toContainText(prompt);
+  const send = page.getByTestId("new-send");
+  await expect(send).toBeEnabled();
+  await send.click();
+  await expect(page.getByTestId("conversation")).toBeVisible({ timeout: 15000 });
 }
 
 export async function archiveThread(page: Page, title: string) {
