@@ -11,11 +11,12 @@ const NATIVE: &str = "use scripts/native.sh <port> with a port other than 8790";
 const STOP: &str = "stop the recorded child PID or the listener on your isolated socket";
 const HOME: &str = "use a fresh temporary S1_HOME and unset S1_SOCKET";
 const PREVIEW: &str = "use scripts/dev.sh for previews; only scripts/native.sh may call nsh run";
+const ISOLATED_RUNNERS: [&str; 2] = ["scripts/shots.sh", "scripts/live-e2e.sh"];
 const PACKAGE: &str =
     "use scripts/package-web.sh for the Web site or scripts/package-macos.sh for macOS";
 
 fn rule(command: &str, path: &str, pgrep_pipe: &mut bool, pipe: bool) -> Option<&'static str> {
-    let shots = path == "scripts/shots.sh";
+    let isolated = ISOLATED_RUNNERS.contains(&path);
     let command = command.trim_start();
     let command = ["if ", "then ", "elif ", "do ", "{ ", "! "]
         .iter()
@@ -48,7 +49,7 @@ fn rule(command: &str, path: &str, pgrep_pipe: &mut bool, pipe: bool) -> Option<
     }
     match (name, args.first().map(String::as_str)) {
         (Some("nsh"), Some("test")) => {
-            if !shots
+            if !isolated
                 && args.iter().any(|file| {
                     LIVE_TESTS.iter().any(|live| {
                         Path::new(file).ends_with(live.trim_start_matches("app/"))
@@ -201,6 +202,15 @@ pub fn run(root: &Path) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scripts_that_start_their_own_daemon_may_run_registered_live_files() {
+        let command = "nsh test app/visual/crash-recovery.test.tsx";
+        for runner in ISOLATED_RUNNERS {
+            assert!(scan(runner, command).is_empty(), "{runner}");
+        }
+        assert!(!scan("scripts/other.sh", command).is_empty());
+    }
 
     #[test]
     fn recognizes_unsafe_commands() {
