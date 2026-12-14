@@ -1,5 +1,6 @@
-import { signal, View } from "nsh";
+import { signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
+import { joinParts } from "../../i18n/format";
 import { desktopText } from "../../i18n/locale";
 import { toggled } from "../../lib/collections";
 import {
@@ -29,14 +30,15 @@ import { currentThread, preferredGroupProject } from "../../store/selection";
 import { saveProjectAutoPull } from "../../store/settings";
 import { setProjectAgent } from "../../store/threads";
 import type { ProjectGroupView, ProjectView, ThreadView } from "../../store/types";
+import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { InlineInput } from "../../ui/InlineInput";
 import { isNarrow } from "../../ui/layout";
 import { ListItem } from "../../ui/ListItem";
 import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator, SubMenu } from "../../ui/Menu";
-import { Tip } from "../../ui/Tip";
+import { HoverCard, Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
-import { glide, retain, Reveal } from "../../ui/motion";
+import { glide, retain, Reveal, type Kept } from "../../ui/motion";
 import { openAddProject } from "../newthread/actions";
 import { copyText, reportAsync, reveal } from "../../shared/feedback";
 import { isRenaming, startRename } from "../../shared/rename";
@@ -45,7 +47,7 @@ import { finishWorkspaceRename, newChat, removeWorkspace } from "./actions";
 import { OptionsMenu } from "./OptionsMenu";
 import { SectionHeader } from "./SectionHeader";
 import { ThreadRow } from "./ThreadRow";
-import { childrenOf, listed, previewThreads, sidebarView, sortThreads, withChildren } from "./view";
+import { childrenOf, isFolded, listed, previewThreads, sidebarView, sortThreads } from "./view";
 import { rowsMayMove } from "./shiftGuard";
 import { shortcuts } from "../../shared/shortcuts";
 
@@ -128,7 +130,7 @@ function WorkspaceMenu(props: { project: ProjectView; inGroup?: boolean }) {
 
 function EmptyRow(props: { label: string; indent?: boolean }) {
   return (
-    <View class="h-8 justify-center" classList={{ "pl-9 pr-2": props.indent === true, "px-2": props.indent !== true }}>
+    <View class="h-7 justify-center" classList={{ "pl-9 pr-2": props.indent === true, "px-2": props.indent !== true }}>
       <Txt size="nav" tone="4" lines={1}>
         {props.label}
       </Txt>
@@ -136,55 +138,74 @@ function EmptyRow(props: { label: string; indent?: boolean }) {
   );
 }
 
-function Threads(props: { id: string; all: ThreadView[]; indent?: boolean; showMachine?: boolean }) {
+function Family(props: { entry: Kept<ThreadView>; all: ThreadView[]; grouped?: boolean }) {
+  const root = () => props.entry.item;
+  const children = () => childrenOf(root(), props.all);
+  const kept = retain(children, threadKey);
+  const flow = glide(() => kept().map((child) => threadKey(child.item)).join("\n"), undefined, "snap");
+  return (
+    <View ref={flow} class="w-full" onLayout={rowsMayMove}>
+      <ThreadRow thread={root()} leaving={props.entry.leaving} arriving={props.entry.arriving} subthreads={children()} grouped={props.grouped} />
+      <If when={kept().length > 0}>
+        <Reveal open={!isFolded(root())} animate class="-mx-1" content={
+          <View class="w-full gap-0.5 px-1 pt-0.5" onLayout={rowsMayMove}>
+            <Each of={kept()} key={(child) => threadKey(child.item)}>
+              {(child) => <ThreadRow thread={child().item} nested leaving={child().leaving || props.entry.leaving} arriving={child().arriving} grouped={props.grouped} />}
+            </Each>
+          </View>
+        } />
+      </If>
+    </View>
+  );
+}
+
+function Rows(props: { roots: ThreadView[]; all: ThreadView[]; grouped?: boolean; empty: JSX.Element; children?: JSX.Element }) {
+  const kept = retain(() => props.roots, threadKey);
+  const flow = glide(() => kept().map((entry) => threadKey(entry.item)).join("\n"), undefined, "snap");
+  return (
+    <If when={kept().length > 0} else={props.empty}>
+      <View ref={flow} class="w-full gap-0.5" onLayout={rowsMayMove}>
+        <Each of={kept()} key={(entry) => threadKey(entry.item)}>
+          {(entry) => <Family entry={entry()} all={props.all} grouped={props.grouped} />}
+        </Each>
+      </View>
+      {props.children}
+    </If>
+  );
+}
+
+function Threads(props: { id: string; all: ThreadView[]; indent?: boolean; grouped?: boolean }) {
   const roots = () => sortThreads(props.all.filter((thread) => !thread.parentThreadId));
   const isCurrent = (thread: ThreadView) => {
     const current = currentThread();
     return thread.envId === current?.envId && thread.threadId === (current.parentThreadId ?? current.threadId);
   };
   const preview = () => previewThreads(roots(), expanded().has(props.id), isCurrent);
-  const kept = retain(() => withChildren(preview().shown, props.all), threadKey);
-  const flow = glide(() => kept().map((entry) => threadKey(entry.item)).join("\n"), undefined, "snap");
   return (
-    <If when={kept().length > 0} else={<EmptyRow label={t("sidebar.noChats")} indent={props.indent} />}>
-      <View ref={flow} class="w-full gap-0.5" onLayout={rowsMayMove}>
-        <Each of={kept()} key={(entry) => threadKey(entry.item)}>
-          {(entry) => (
-            <ThreadRow
-              thread={entry().item}
-              leaving={entry().leaving}
-              nested={entry().item.parentThreadId != null}
-              subthreads={childrenOf(entry().item, props.all)}
-              showMachine={props.showMachine}
-              arriving={entry().arriving}
-            />
-          )}
-        </Each>
-      </View>
+    <Rows roots={preview().shown} all={props.all} grouped={props.grouped} empty={<EmptyRow label={t("sidebar.noChats")} indent={props.indent} />}>
       <If when={preview().hidden > 0 || preview().canShowLess}>
         <ListItem
           testID={`workspace-more-${props.id}`}
           label={preview().hidden > 0 ? t("sidebar.showMore", { count: preview().hidden }) : t("sidebar.less")}
           indent
+          dense
           tone="3"
           onPress={() => expanded.update((current) => toggled(current, props.id))}
         />
       </If>
-    </If>
+    </Rows>
   );
 }
 
-function MachineTag(props: { envId: string; chip?: boolean }) {
-  const name = () => environmentName(environmentOf(props.envId), props.envId);
+function machineNames(group: ProjectGroupView): string {
+  return joinParts(group.targets.map((project) => environmentName(environmentOf(project.envId), project.envId)));
+}
+
+function MachineMark(props: { group: ProjectGroupView; id: string }) {
+  const offline = () => props.group.targets.some((project) => project.envId !== LOCAL && !isOnline(project.envId));
   return (
-    <View
-      testID={`workspace-env-${props.envId}`}
-      class="max-w-[96px] flex-row items-center gap-1"
-      classList={{ "min-w-0 flex-1 rounded-(--radius-row) bg-surface-2 px-1": props.chip === true }}
-      tooltip={props.chip ? <Tip label={name()} /> : undefined}
-    >
-      <EnvIndicator envId={props.envId} />
-      <Txt size="small" tone="3" lines={1} shrink>{name()}</Txt>
+    <View testID={`workspace-env-${props.id}`} role="image" accessibilityLabel={t("top.environment", { name: machineNames(props.group) })} class="shrink-0">
+      <Icon name="cloud" size={14} tone={offline() ? "warning" : "3"} />
     </View>
   );
 }
@@ -253,8 +274,12 @@ function Workspace(props: { group: ProjectGroupView }) {
   const id = () => props.group.members.length === 1 ? representative().projectId : props.group.key;
   const open = () => !collapsed().has(props.group.key);
   const all = () => listed(props.group.members.flatMap(allThreadsOf));
-  const spansMachines = () => props.group.targets.length > 1;
+  const remote = () => props.group.targets.some((project) => project.envId !== LOCAL);
+  const location = () => props.group.targets.length > 1 ? machineNames(props.group) : [machineNames(props.group), shortPath(representative().workspaceRoot)].join(" · ");
+  const mark = () => (remote() ? <MachineMark group={props.group} id={id()} /> : undefined);
   const menuOpen = signal(false);
+  const contextOpen = signal(false);
+  const cardOpen = signal(false);
   const editor = () => {
     const project = props.group.members.find((member) => isRenaming(projectKey(member), "row"));
     if (!project) return undefined;
@@ -273,17 +298,8 @@ function Workspace(props: { group: ProjectGroupView }) {
       label={props.group.name}
       icon={open() ? "folder-open" : "folder"}
       hoverIcon={open() ? "chevron-down" : "chevron-right"}
-      accessory={spansMachines() ? (
-        <View
-          class="min-w-0 flex-row items-center gap-1"
-          classList={{ "max-w-[80px]": isNarrow(), "max-w-[116px] group-hover:max-w-[80px]": !isNarrow() }}
-        >
-          <Each of={props.group.targets} key={(project) => project.envId}>
-            {(project) => <MachineTag envId={project().envId} chip />}
-          </Each>
-        </View>
-      ) : undefined}
-      trailing={spansMachines() || representative().envId === LOCAL ? undefined : <MachineTag envId={representative().envId} />}
+      accessory={isNarrow() ? mark() : undefined}
+      trailing={isNarrow() ? undefined : mark()}
       actionsPinned={menuOpen()}
       editor={editor()}
       actions={
@@ -301,6 +317,7 @@ function Workspace(props: { group: ProjectGroupView }) {
         </>
       }
       onPress={() => {
+        cardOpen.set(false);
         groupToggle.set(props.group.key);
         collapsed.update((current) => toggled(current, props.group.key));
       }}
@@ -309,7 +326,23 @@ function Workspace(props: { group: ProjectGroupView }) {
   return (
     <View class="w-full" onLayout={rowsMayMove}>
       <If when={!isNarrow()} else={row()}>
-        <ContextMenu trigger={row()}>
+        <ContextMenu
+          onOpenChange={(open) => {
+            contextOpen.set(open);
+            if (open) cardOpen.set(false);
+          }}
+          trigger={
+            <If when={remote()} else={row()}>
+              <HoverCard
+                title={props.group.name}
+                detail={location()}
+                open={cardOpen() && !menuOpen() && !contextOpen()}
+                onOpenChange={(open) => cardOpen.set(open)}
+                trigger={row()}
+              />
+            </If>
+          }
+        >
           <GroupMenu group={props.group} />
         </ContextMenu>
       </If>
@@ -317,7 +350,7 @@ function Workspace(props: { group: ProjectGroupView }) {
         open={open()}
         animate={groupToggle() === props.group.key}
         class="-mx-1"
-        content={<View class="w-full gap-0.5 px-1 pb-2.5 pt-0.5"><Threads id={props.group.key} all={all()} showMachine={spansMachines()} indent /></View>}
+        content={<View class="w-full gap-0.5 px-1 pb-2.5 pt-0.5"><Threads id={props.group.key} all={all()} grouped indent /></View>}
       />
     </View>
   );
@@ -356,25 +389,7 @@ export function ChatsSection() {
 function FlatList() {
   const all = () => listed(allThreads().filter((thread) => !isScratchThread(thread)));
   const roots = () => sortThreads(all().filter((thread) => !thread.parentThreadId));
-  const kept = retain(() => withChildren(roots(), all()), threadKey);
-  const flow = glide(() => kept().map((entry) => threadKey(entry.item)).join("\n"), undefined, "snap");
-  return (
-    <If when={kept().length > 0} else={<EmptyRow label={t("sidebar.noChats")} />}>
-      <View ref={flow} class="w-full gap-0.5" onLayout={rowsMayMove}>
-        <Each of={kept()} key={(entry) => threadKey(entry.item)}>
-          {(entry) => (
-            <ThreadRow
-              thread={entry().item}
-              leaving={entry().leaving}
-              nested={entry().item.parentThreadId != null}
-              subthreads={childrenOf(entry().item, all())}
-              arriving={entry().arriving}
-            />
-          )}
-        </Each>
-      </View>
-    </If>
-  );
+  return <Rows roots={roots()} all={all()} empty={<EmptyRow label={t("sidebar.noChats")} />} />;
 }
 
 export function WorkspaceSection() {

@@ -112,14 +112,26 @@ function revealSpring(open: boolean, animate: boolean) {
   return open ? springs.smooth : springs.brisk;
 }
 
+function sequenced(open: () => boolean, animate: () => boolean): { open: () => boolean; spring: () => (typeof springs)[SpringName] } {
+  const shown = signal(untracked(open));
+  const spring = signal<(typeof springs)[SpringName]>(springs.instant);
+  watch(open, (next) => {
+    if (next === untracked(shown)) return;
+    spring.set(revealSpring(next, untracked(animate)));
+    void Promise.resolve().then(() => shown.set(next));
+  });
+  return { open: () => shown(), spring: () => spring() };
+}
+
 export function Reveal(props: { open: boolean; animate?: boolean; content: JSX.Element; children?: JSX.Element; class?: string }) {
   let opened = false;
   const ever = computed(() => (opened = opened || props.open));
+  const state = sequenced(() => props.open, () => props.animate === true && moving());
   return (
     <Collapsible
-      revealSpring={revealSpring(props.open, props.animate === true && moving())}
+      revealSpring={state.spring()}
       reveal
-      open={props.open}
+      open={state.open()}
       class={props.class}
       content={<If when={ever()}>{props.content}</If>}
     >

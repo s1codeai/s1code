@@ -152,6 +152,14 @@ test("adjacent narrow drawer icons leave a gap and keep the sidebar icon column"
   expect(plus.x + plus.width / 2).toBe(app.layout("id:sidebar >> label:fix parser >> label:Chat actions")!.x + more.width / 2);
 });
 
+test("sidebar chat rows are a tighter tier than the navigation entries above them", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {} });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  expect(app.layout("id:nav-new")!.height).toBe(32);
+  expect(app.layout("id:sidebar >> label:sandbox")!.height).toBe(32);
+  expect(app.layout("id:sidebar >> label:fix parser")!.height).toBe(28);
+});
+
 test("the title shows a static environment icon and thread tools show a read-only environment summary", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { "details-card": "0" } });
   await app.waitFor("text:Worked for", { timeout: 10000 });
