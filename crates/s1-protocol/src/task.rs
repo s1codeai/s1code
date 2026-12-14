@@ -88,6 +88,8 @@ pub struct BackgroundWork {
     pub scheduled_at: Option<crate::model::Timestamp>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub awaited: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub needs_user_action: bool,
 }
 
 impl BackgroundWork {
@@ -109,6 +111,7 @@ impl BackgroundWork {
             started_at: Some(started_at),
             scheduled_at: None,
             awaited: false,
+            needs_user_action: false,
         }
     }
 

@@ -14,6 +14,7 @@ use crate::sync::LockExt;
 pub struct Roster {
     pub tasks: Vec<BackgroundTask>,
     pub awaited: BTreeSet<String>,
+    user_action: BTreeSet<String>,
     native: BTreeMap<String, BackgroundWork>,
     items: HashMap<String, ItemId>,
 }
@@ -38,6 +39,7 @@ impl Roster {
                 started_at: None,
                 scheduled_at: task.scheduled_at,
                 awaited: self.awaits(task),
+                needs_user_action: self.awaits(task) && self.user_action.contains(&task.task_id),
             })
             .chain(self.native.values().cloned())
             .collect()
@@ -79,6 +81,12 @@ impl crate::engine::Engine {
     pub(crate) fn publish_background(&self, thread: &ThreadId) {
         publish(self.store(), self.hub(), &self.mcp().rosters, thread);
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    Waiting { needs_user_action: bool },
+    Cleared,
 }
 
 #[derive(Default)]
@@ -181,6 +189,7 @@ impl Rosters {
             .collect();
         let listed: BTreeSet<String> = tasks.iter().map(|task| task.task_id.clone()).collect();
         roster.awaited.retain(|id| listed.contains(id));
+        roster.user_action.retain(|id| listed.contains(id));
         for task in &tasks {
             if task.auto_awaited && !previously_auto_awaited.contains(&task.task_id) {
                 roster.awaited.insert(task.task_id.clone());
@@ -190,12 +199,7 @@ impl Rosters {
         roster.tasks = tasks;
     }
 
-    pub fn mark(
-        &self,
-        thread: &ThreadId,
-        task_ids: &[String],
-        waiting: bool,
-    ) -> Option<Vec<String>> {
+    pub fn mark(&self, thread: &ThreadId, task_ids: &[String], mark: Mark) -> Option<Vec<String>> {
         let mut live = self.lock();
         let roster = live.get_mut(thread)?;
         let mut matched: Vec<String> = Vec::new();
@@ -205,10 +209,19 @@ impl Rosters {
             }
         }
         for id in &matched {
-            if waiting {
-                roster.awaited.insert(id.clone());
-            } else {
-                roster.awaited.remove(id);
+            match mark {
+                Mark::Waiting { needs_user_action } => {
+                    roster.awaited.insert(id.clone());
+                    if needs_user_action {
+                        roster.user_action.insert(id.clone());
+                    } else {
+                        roster.user_action.remove(id);
+                    }
+                }
+                Mark::Cleared => {
+                    roster.awaited.remove(id);
+                    roster.user_action.remove(id);
+                }
             }
         }
         Some(matched)
@@ -237,20 +250,35 @@ mod tests {
     fn awaited_marks_follow_the_roster_like_t3() {
         let rosters = Rosters::default();
         let thread = ThreadId::new();
-        assert_eq!(rosters.mark(&thread, &["a".into()], true), None);
+        assert_eq!(
+            rosters.mark(
+                &thread,
+                &["a".into()],
+                Mark::Waiting {
+                    needs_user_action: false
+                }
+            ),
+            None
+        );
         rosters.open(&thread);
         rosters.replace(&thread, vec![task("a", false), task("timer", true)]);
         let roster = rosters.get(&thread).unwrap();
         assert!(roster.work().iter().any(BackgroundWork::holds));
         assert!(roster.awaited.contains("timer"));
         assert_eq!(
-            rosters.mark(&thread, &["a".into(), "a".into(), "zz".into()], true),
+            rosters.mark(
+                &thread,
+                &["a".into(), "a".into(), "zz".into()],
+                Mark::Waiting {
+                    needs_user_action: false
+                }
+            ),
             Some(vec!["a".into()])
         );
         rosters.replace(&thread, vec![task("a", false)]);
         let roster = rosters.get(&thread).unwrap();
         assert_eq!(roster.awaited.iter().collect::<Vec<_>>(), ["a"]);
-        rosters.mark(&thread, &["a".into()], false);
+        rosters.mark(&thread, &["a".into()], Mark::Cleared);
         assert!(
             !rosters
                 .get(&thread)
@@ -262,6 +290,43 @@ mod tests {
         rosters.close(&thread);
         assert_eq!(rosters.get(&thread), None);
     }
+
+    #[test]
+    fn a_wait_that_needs_the_user_is_marked_until_it_is_cleared_or_unlisted() {
+        let rosters = Rosters::default();
+        let thread = ThreadId::new();
+        rosters.open(&thread);
+        rosters.replace(&thread, vec![task("login", false), task("build", false)]);
+        let login = Mark::Waiting {
+            needs_user_action: true,
+        };
+        rosters.mark(&thread, &["login".into()], login);
+        let needing = |rosters: &Rosters| -> Vec<String> {
+            rosters
+                .get(&thread)
+                .unwrap()
+                .work()
+                .into_iter()
+                .filter(|work| work.needs_user_action)
+                .map(|work| work.task_id)
+                .collect()
+        };
+        assert_eq!(needing(&rosters), ["login"]);
+        let plain = Mark::Waiting {
+            needs_user_action: false,
+        };
+        rosters.mark(&thread, &["login".into()], plain);
+        assert!(needing(&rosters).is_empty());
+        rosters.mark(&thread, &["login".into()], login);
+        rosters.replace(&thread, vec![task("build", false)]);
+        rosters.replace(&thread, vec![task("login", false), task("build", false)]);
+        rosters.mark(&thread, &["login".into()], plain);
+        assert!(needing(&rosters).is_empty());
+        rosters.mark(&thread, &["login".into()], login);
+        rosters.mark(&thread, &["login".into()], Mark::Cleared);
+        assert!(needing(&rosters).is_empty());
+    }
+
     #[tokio::test]
     async fn background_wait_publishes_only_changed_marks_and_preserves_an_explicit_unmark() {
         use crate::agent::launcher::Launcher;
