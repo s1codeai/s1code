@@ -1,18 +1,21 @@
 use rmcp::model::Tool;
 use s1_daemon::mcp::catalog;
 use s1_daemon::mcp::handler::invalid_arguments;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::base::{Base, is_s1_name, normalize_tool_name};
 use super::case::Mock;
-use super::defaults::{answer_value, peer_failure, s1_default};
+use super::case::SetupRole;
+use super::defaults::{answer_value, note_saved_secret, pastes_secret, s1_default};
 use super::error::EvalError;
+use super::forge;
 use super::matcher::value_text;
 use super::messages::load_tools;
 use super::model::ShellModel;
 use super::provider::ModelClient;
 use super::sample::{BACKGROUND_WAIT, SHELL_TOOLS, Sample, ShellEntry, ToolAnswer};
 use super::shell;
+use super::threads;
 use super::wire::{ApiTool, Block, ToolResultContent, ToolUse};
 
 pub struct Simulator<'c, C> {
@@ -105,7 +108,7 @@ async fn simulate<C: ModelClient>(
     let command = (tool == "Bash")
         .then(|| input.get("command").and_then(Value::as_str))
         .flatten();
-    let canned = command.and_then(|command| shell::mock_output(sample.case, command));
+    let canned = command.and_then(|command| shell::mock_output(sample, command));
     let mut output = match canned {
         Some(output) => output,
         None => {
@@ -118,16 +121,59 @@ async fn simulate<C: ModelClient>(
     if tool == "Bash" && output.is_empty() {
         output = shell::EMPTY_BASH.to_owned();
     }
-    sample.shell.push(ShellEntry {
+    let entry = ShellEntry {
         tool: tool.to_owned(),
         input: input.clone(),
         output: output.clone(),
-    });
+    };
+    forge::note_shell(sample, &entry);
+    sample.shell.push(entry);
     Ok(if shell::failed(&output) {
         ToolAnswer::error(output)
     } else {
         ToolAnswer::ok(output)
     })
+}
+
+fn product_value(sample: &mut Sample<'_>, name: &str, input: &Value, value: Value) -> ToolAnswer {
+    if name == "request_secret" {
+        note_saved_secret(sample, input, &value);
+    }
+    forge::record_change(sample, name, input, &value);
+    let value = answer_value(sample, name, value);
+    ToolAnswer::ok(value_text(Some(&value)))
+}
+
+fn s1_or_mocked(
+    sample: &mut Sample<'_>,
+    name: &str,
+    input: &Value,
+    mock: Option<Mock>,
+    s1: bool,
+) -> Option<ToolAnswer> {
+    match mock {
+        Some(Mock::Result(value)) if !pastes_secret(name, input) => {
+            if name == "pull_request_create" {
+                forge::note_mocked_create(sample, &value);
+            }
+            return Some(product_value(sample, name, input, value));
+        }
+        Some(
+            Mock::Default | Mock::Error(_) | Mock::Result(_) | Mock::Sequence(_) | Mock::ByArgs(_),
+        )
+        | None => {}
+    }
+    if !s1 {
+        return None;
+    }
+    if name == "watch_pull_request" && sample.case.setup.role == SetupRole::DelegatedChild {
+        return Some(ToolAnswer::error(forge::SUBAGENT_WATCH));
+    }
+    if let Some(refusal) = forge::check_refusal(sample, name, input) {
+        return Some(ToolAnswer::error(refusal));
+    }
+    let value = s1_default(sample, name, input);
+    Some(product_value(sample, name, input, value))
 }
 
 pub async fn answer<C: ModelClient>(
@@ -162,6 +208,17 @@ pub async fn answer<C: ModelClient>(
     if s1 && let Some(refusal) = catalog::definition(&name).and_then(|d| schema_refusal(d, input)) {
         return Ok(text_result(call.id, ToolAnswer::error(refusal)));
     }
+    if name == "request_secret"
+        && input.get("fields").is_some()
+        && (input.get("value").is_some() || input.get("delivery") == Some(&json!("secretRef")))
+    {
+        return Ok(text_result(
+            call.id,
+            ToolAnswer::error(
+                "`fields` values are saved as files. Leave out `value` and `delivery: \"secretRef\"`.",
+            ),
+        ));
+    }
     let case = sample.case;
     let calls = sample.mock_calls.entry(name.clone()).or_default();
     let mock = case
@@ -177,32 +234,17 @@ pub async fn answer<C: ModelClient>(
     {
         return Ok(text_result(call.id, wait.call(input).await?));
     }
-    match mock {
-        Some(Mock::PeerFailure(kind)) => {
-            return Ok(text_result(
-                call.id,
-                ToolAnswer::error(peer_failure(*kind)?),
-            ));
-        }
-        Some(Mock::Error(text)) => {
-            return Ok(text_result(call.id, ToolAnswer::error(text.clone())));
-        }
-        Some(Mock::Result(value)) => {
-            let value = answer_value(sample, &name, value.clone());
-            return Ok(text_result(
-                call.id,
-                ToolAnswer::ok(value_text(Some(&value))),
-            ));
-        }
-        Some(Mock::Default | Mock::Sequence(_) | Mock::ByArgs(_)) | None => {}
+    if let Some(Mock::Error(text)) = mock {
+        return Ok(text_result(call.id, ToolAnswer::error(text.clone())));
     }
-    if s1 {
-        let value = s1_default(sample, &name, input);
-        let value = answer_value(sample, &name, value);
-        return Ok(text_result(
-            call.id,
-            ToolAnswer::ok(value_text(Some(&value))),
-        ));
+    if s1
+        && let Some(refusal) =
+            threads::refusal(sample, &name, input).or_else(|| forge::refusal(sample, &name, input))
+    {
+        return Ok(text_result(call.id, ToolAnswer::error(refusal)));
+    }
+    if let Some(answer) = s1_or_mocked(sample, &name, input, mock.cloned(), s1) {
+        return Ok(text_result(call.id, answer));
     }
     if !SHELL_TOOLS.contains(&name.as_str()) {
         return Ok(text_result(

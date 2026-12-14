@@ -197,21 +197,32 @@ pub fn ensure_sendable(caller: &ThreadSummary, target: &ThreadSummary) -> ToolRe
     if !is_provider_subagent(target) {
         return Ok(());
     }
-    let next = match &target.parent_thread_id {
-        Some(parent) if *parent == caller.thread_id => {
+    Err(read_only_subagent_send(
+        &caller.thread_id,
+        &target.thread_id,
+        target.parent_thread_id.as_ref(),
+    ))
+}
+
+pub fn read_only_subagent_send(
+    caller: &ThreadId,
+    target: &ThreadId,
+    parent: Option<&ThreadId>,
+) -> ToolError {
+    let next = match parent {
+        Some(parent) if parent == caller => {
             " It is your own subagent: use your provider's subagent tool if it can still reach it."
                 .to_owned()
         }
         Some(parent) => format!(" To change its work, message its parent thread {parent}."),
         None => String::new(),
     };
-    Err(ToolError::new(
+    ToolError::new(
         FailureCode::ThreadNotSendable,
         format!(
-            "Nothing was sent: thread {} is a subagent its provider runs, so it is read-only. Do not send to it again. s1_thread_read shows its work.{next}",
-            target.thread_id
+            "Nothing was sent: thread {target} is a subagent its provider runs, so it is read-only. Do not send to it again. s1_thread_read shows its work.{next}"
         ),
-    ))
+    )
 }
 
 pub fn live_question_ids(store: &Store, thread: &ThreadId) -> ToolResult<Vec<RequestId>> {
@@ -221,7 +232,7 @@ pub fn live_question_ids(store: &Store, thread: &ThreadId) -> ToolResult<Vec<Req
     Ok(store.open_question_ids(thread, &run.turn_id)?)
 }
 
-fn question_blocks_send(thread: &ThreadId, requests: &[RequestId]) -> ToolError {
+pub fn question_blocks_send(thread: &ThreadId, requests: &[RequestId]) -> ToolError {
     let ids: Vec<&str> = requests.iter().map(RequestId::as_str).collect();
     ToolError::new(
         FailureCode::ThreadNotSendable,

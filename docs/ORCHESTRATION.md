@@ -15,7 +15,7 @@
 5. **prompt 照搬。** 编排规则原文，只去掉未挂载工具的说明（这也是 T3 自己的规则）。唯一事实来源在 `crates/s1-daemon/src/mcp/instructions.rs`，ACP 专用的交互模式块与 `deferred-proxy` 句子在 `crates/s1-provider/src/instructions.rs`；精确字节预算由 `crates/s1-daemon/src/mcp/budget.rs` 强制校验。
 6. **状态照搬。** T3 的任务状态、`workState`、交付状态、唤醒批次、线程整理状态与谱系全部进 Daemon 和界面。
 7. **前端照搬。** 输入框用 NSH 的 RichEditor（对应 T3 的 Tiptap 编辑器），`@` 菜单按线程、机器、模型、文件排列，消息里序列化为纯文本 token；子任务的打开方式、审批冒泡、停止与归档规则照 T3。
-8. **移植评测用例与 Rust 执行器。** 移植 T3 的 83 条 `evals/mcp-tool-use` 用例（MIT）并配 Rust 执行器（`cargo xtask mcp-tool-use`，仅支持 Claude 模型；外部付费 CI 工作流与 Codex 代码模式执行器未移植——见 [evals/mcp-tool-use/README.md](../evals/mcp-tool-use/README.md)）。
+8. **移植评测用例与 Rust 执行器。** 移植 T3 的 `evals/mcp-tool-use` 用例（MIT）并配 Rust 执行器（`cargo xtask mcp-tool-use`，仅支持 Claude 模型；外部付费 CI 工作流与 Codex 代码模式执行器未移植——见 [evals/mcp-tool-use/README.md](../evals/mcp-tool-use/README.md)）。
 9. **照搬后与 s1code 既有设计冲突的 4 处**列在 §12：本机 HTTP 监听、Daemon 之间的传输、权限档位数、chip 配色。
 
 ---
@@ -399,7 +399,7 @@ sequenceDiagram
 
 ## 11. 评测与预算（照 T3）
 
-- **评测**：83 条用例移植自 T3 `evals/mcp-tool-use`（MIT），只替换品牌名。另有一条 s1code 的「克隆后登记」用例。Rust 执行器 `cargo xtask mcp-tool-use` 支持 Claude 模型（见 [evals/mcp-tool-use/README.md](../evals/mcp-tool-use/README.md)）。CI 跑离线用例校验（`crates/s1-daemon/tests/eval_cases.rs`）。调整注入文本或工具 schema 时，手动运行定向付费样本前先跑 `--dry-run`。
+- **评测**：197 条用例移植自 T3 `evals/mcp-tool-use` `cbbafdc5`（MIT），只替换品牌名；依赖 s1code 没有的工具或字段的用例整条留下，清单见 README。另有一条 s1code 的「克隆后登记」用例。Rust 执行器 `cargo xtask mcp-tool-use` 支持 Claude 模型（见 [evals/mcp-tool-use/README.md](../evals/mcp-tool-use/README.md)）。CI 跑离线用例校验（`crates/s1-daemon/tests/eval_cases.rs`）。调整注入文本或工具 schema 时，手动运行定向付费样本前先跑 `--dry-run`。
 - **预算棘轮**：照 T3 #25785，`crates/s1-daemon/src/mcp/budget.rs` 对照提交基线 JSON 断言精确相等，`.github/workflows/agent-context-budget.yml` 在字节增长时拦截 PR，除非贴上 `agent-context-increase` 标签。运行 `cargo xtask mcp-tool-use --context` 查看当前字节数。
 
 ---

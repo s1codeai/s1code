@@ -26,10 +26,21 @@ pub fn matches(expected: &Value, actual: Option<&Value>) -> bool {
                     .any(|candidate| matches(item, Some(candidate)))
             })
         }),
-        Value::Object(fields) => fields
-            .iter()
-            .all(|(path, value)| matches(value, at_path(actual, path))),
+        Value::Object(fields) => fields.iter().all(|(path, value)| match value {
+            Value::Array(items) if path == "fields" => {
+                matches_each(items, at_path(actual, path).and_then(Value::as_array))
+            }
+            value => matches(value, at_path(actual, path)),
+        }),
     }
+}
+
+fn matches_each(expected: &[Value], actual: Option<&Vec<Value>>) -> bool {
+    actual.is_some_and(|actual| {
+        assign_distinct(expected, actual, |item, candidate| {
+            matches(item, Some(candidate))
+        })
+    })
 }
 
 fn matches_text(expected: &str, actual: Option<&Value>) -> bool {
@@ -201,6 +212,20 @@ mod tests {
             json!({ "taskIds": ["a", "b"] })
         ));
         assert!(!hit(json!({ "taskIds": ["a"] }), json!({ "taskIds": "a" })));
+    }
+
+    #[test]
+    fn each_expected_field_needs_its_own_field() {
+        let card = json!({ "fields": [{ "name": "email" }, { "name": "password" }] });
+        assert!(hit(
+            json!({ "fields": [{ "name": "~pass" }, { "name": "email" }] }),
+            card.clone()
+        ));
+        assert!(!hit(
+            json!({ "fields": [{ "name": "~a" }, { "name": "~a" }, { "name": "~a" }] }),
+            card
+        ));
+        assert!(!hit(json!({ "fields": [{ "name": "x" }] }), json!({})));
     }
 
     #[test]
