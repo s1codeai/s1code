@@ -686,6 +686,56 @@ mod tests {
     }
 
     #[test]
+    fn a_wait_on_the_user_survives_reconnect_hides_while_running_and_clears_with_its_mark() {
+        use crate::background::{pending, waits_on_user, waiting};
+        use crate::store::ClientStore;
+        use s1_protocol::rpc::EventFrame;
+        use serde_json::json;
+
+        let mut summary = thread("parent", None, 0);
+        summary.status = ThreadStatus::Completed;
+        summary.background = serde_json::from_value(json!([
+            {"task_id":"login","kind":"command","command":"gh auth login --web","awaited":true,"needs_user_action":true},
+            {"task_id":"server","kind":"command","command":"npm start"}
+        ]))
+        .unwrap();
+        let id = summary.thread_id.clone();
+        let mut store = ClientStore::default();
+        store.reset_env(
+            serde_json::from_value(json!({
+                "env_seq":10,"threads":[summary],"projects":[],"permissions":[],"agents":[]
+            }))
+            .unwrap(),
+        );
+        let visible = |store: &ClientStore| {
+            let thread = store.env().thread(&id).unwrap();
+            pending(thread, store.status(thread))
+        };
+        assert!(waits_on_user(&visible(&store)));
+        assert!(waiting(&visible(&store)));
+
+        let upsert = |store: &mut ClientStore, seq, summary: &ThreadSummary| {
+            store.apply_frame(&EventFrame::env(
+                seq,
+                &EnvEvent::ThreadUpserted {
+                    thread: Box::new(summary.clone()),
+                },
+            ))
+        };
+        summary.status = ThreadStatus::Running;
+        upsert(&mut store, 11, &summary);
+        assert!(!waits_on_user(&visible(&store)));
+        summary.status = ThreadStatus::Completed;
+        upsert(&mut store, 12, &summary);
+        assert!(waits_on_user(&visible(&store)));
+        summary.background[0].awaited = false;
+        summary.background[0].needs_user_action = false;
+        upsert(&mut store, 13, &summary);
+        assert!(!waits_on_user(&visible(&store)));
+        assert!(!waiting(&visible(&store)));
+    }
+
+    #[test]
     fn pending_background_includes_only_visible_watches_after_the_turn() {
         use s1_protocol::pull_request::{PullRequestWatchHold, ThreadPullRequestLinkSource};
         let mut thread = thread("parent", None, 0);

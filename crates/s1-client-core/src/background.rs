@@ -9,6 +9,10 @@ pub fn waiting(work: &[BackgroundWork]) -> bool {
     work.iter().any(BackgroundWork::holds)
 }
 
+pub fn waits_on_user(work: &[BackgroundWork]) -> bool {
+    work.iter().any(|task| task.needs_user_action)
+}
+
 pub fn running_subagents(thread: &ThreadSummary) -> u32 {
     let count = thread
         .background
