@@ -13,6 +13,7 @@ import { columnWidth, isNarrow } from "../../ui/layout";
 import { ContextMenu } from "../../ui/Menu";
 import { dialogShown } from "../../ui/Dialog";
 import { Sheet } from "../../ui/Sheet";
+import { TitleBarClearance } from "../../ui/TitleBar";
 import { raised, type Tone } from "../../ui/styles";
 import { Float, linger, retain } from "../../ui/motion";
 import { Txt } from "../../ui/Txt";
@@ -36,6 +37,7 @@ import {
 
 const EDGE = 8;
 const BESIDE_RAIL = 44;
+const RIGHT_SLACK = 4;
 
 function cardNote(kind: ToolPanel, thread: ThreadView, crew: Badge & { count: number }) {
   const notes: Record<ToolPanel, () => string | undefined> = {
@@ -159,6 +161,7 @@ export function ThreadTools(props: { thread: ThreadView; width: number; availabl
   const offsets = signal<Partial<Record<Tool, number>>>({});
   const cardHeights = signal<Partial<Record<ToolPanel, number>>>({});
   const refs = new Map<Tool | "expand", ViewRef>();
+  const clearance = TitleBarClearance();
   let anchor: ViewRef | undefined;
   let summon: ViewRef | undefined;
   const state: ToolsState = {
@@ -240,7 +243,8 @@ export function ThreadTools(props: { thread: ThreadView; width: number; availabl
       onSize={(size) => cardHeights.update((all) => all[kind] === size ? all : { ...all, [kind]: size })} />
   );
   return (
-    <View ref={(view) => { anchor = view; }} class="-mr-1 shrink-0 flex-row items-center gap-1 pr-1">
+    <View ref={(view) => { anchor = view; }} class="shrink-0 flex-row items-center gap-1"
+      style={{ marginRight: -RIGHT_SLACK - clearance.right(), paddingRight: RIGHT_SLACK + clearance.right() }}>
       <GitActionDialogs controls={git} />
       <If when={!railPinned()}>
         <View class="relative">
