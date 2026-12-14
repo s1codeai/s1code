@@ -168,6 +168,17 @@ async function runCheck(op: AppUpdateOp) {
   }
 }
 
+async function recheckTarget(op: AppUpdateOp): Promise<UpdateFailureKind | undefined> {
+  const version = op.releaseVersion;
+  if (!version) return "invalidReply";
+  const options = {
+    url: op.channel === "nightly" ? manifestUrlForVersion(version) : undefined,
+    locale: locale() || "en",
+  };
+  const found = op.kind === "package" ? await checkForPackage(options) : await checkForUpdate(options);
+  return found?.version === version ? undefined : "releaseNotFound";
+}
+
 async function runDownload(op: AppUpdateOp) {
   if (activeFixture) {
     if (activeFixture.downloadPercent != null) {
@@ -180,6 +191,11 @@ async function runDownload(op: AppUpdateOp) {
       Client.reportAppProgress(100);
       Client.finishAppUpdateOp(op.id, true, undefined);
     }
+    return;
+  }
+  const mismatch = await recheckTarget(op).catch((error: unknown) => classifyError(error, "check"));
+  if (mismatch) {
+    Client.finishAppUpdateOp(op.id, false, mismatch);
     return;
   }
   const onProgress = (progress: UpdateProgress) => {
@@ -260,9 +276,10 @@ export async function initAppUpdater(savedChannel: UpdateChannel | null, upgrade
     const verified = upgrade?.build == null
       ? upgrade?.version === Client.appVersion()
       : pkg?.build === upgrade.build && pkg.version === upgrade.version;
-    if (upgrade && verified && upgrade.build == null) upgradedTo = upgrade.version;
+    const fresh = !upgrade?.at || Date.now() - upgrade.at <= UPGRADE_NOTICE_AGE;
+    if (fresh && upgrade && verified && upgrade.build == null) upgradedTo = upgrade.version;
     void writeStored(UPGRADE_MARKER_KEY, "");
-    if (!upgrade?.at || Date.now() - upgrade.at <= UPGRADE_NOTICE_AGE) {
+    if (fresh) {
       upgradeHooks.upgraded({ version: upgrade?.version ?? "", verified, failed: upgrade?.failed ?? false, failures: upgrade?.failures ?? [] });
     }
   }

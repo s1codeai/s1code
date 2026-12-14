@@ -144,7 +144,7 @@ function ProgressDetails(props: { run: UpdateRunView; label: string; slow?: RunM
           <Button testID="updates-later" variant="outline" label={t("updates.later")} onPress={laterUpdates} />
         </View>
       </If>
-      <If when={props.run.phase === "updating" && props.slow?.progress === "agents" && !props.run.detached}>
+      <If when={props.run.canDetach && props.slow?.progress === "agents" && !props.run.detached}>
         <View class="flex-row justify-end">
           <Button testID="updates-detach" variant="outline" label={t("updates.detach")} onPress={detachUpdates} />
         </View>

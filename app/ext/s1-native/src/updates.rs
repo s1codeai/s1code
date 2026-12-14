@@ -249,6 +249,7 @@ pub struct UpdateRunView {
     pub app_percent: Option<u32>,
     pub app_error: Option<UpdateFailureView>,
     pub detached: bool,
+    pub can_detach: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, JsObject)]
@@ -610,6 +611,7 @@ fn run_view(state: &State, fleet: &Fleet, run: &Run) -> UpdateRunView {
         app_percent: run.app_percent.map(u32::from),
         app_error: run.app_failure.clone().map(Into::into),
         detached: fleet.detached,
+        can_detach: detachable(fleet, run),
         done: run
             .machines
             .iter()
@@ -1302,6 +1304,7 @@ pub fn retry(env: Option<String>) -> ActionResult {
             return None;
         }
         fleet.run_id = fleet.run_id.wrapping_add(1);
+        fleet.run_app_target = None;
         Some(targets)
     });
     let Some(targets) = targets else {
@@ -1328,8 +1331,23 @@ pub fn dismiss() {
     changed();
 }
 
+fn detachable(fleet: &Fleet, run: &Run) -> bool {
+    let waiting = |machine: &&core::MachineRun| machine.progress == Progress::Agents;
+    run.phase == RunPhase::Updating
+        && fleet.run_app_target.is_none()
+        && run.machines.iter().any(|machine| waiting(&machine))
+        && run
+            .machines
+            .iter()
+            .filter(waiting)
+            .all(|machine| machine.target.is_none())
+}
+
 pub fn detach() {
-    FLEET.with_borrow_mut(|fleet| fleet.detached |= busy(fleet));
+    FLEET.with_borrow_mut(|fleet| {
+        let allowed = fleet.run.as_ref().is_some_and(|run| detachable(fleet, run));
+        fleet.detached |= allowed;
+    });
     changed();
 }
 
@@ -1466,12 +1484,16 @@ impl core::UpdateHost for Host {
     }
 
     fn event(&self, event: Event<'_>) {
+        let finished = matches!(event, Event::Finished(_));
         FLEET.with_borrow_mut(|fleet| {
             if let Some(run) = &mut fleet.run {
                 run.apply(event, now());
             }
         });
         changed();
+        if finished {
+            check_with(Selection::Everything, false, true);
+        }
     }
 
     async fn restart_now(&self) -> bool {
@@ -1517,3 +1539,6 @@ async fn run_app_op(op: AppUpdateOpKind, app: &core::AppUpdate) -> Result<(), Pr
     });
     receive.await.unwrap_or(Err(Problem::InvalidReply))
 }
+
+#[cfg(test)]
+mod tests;

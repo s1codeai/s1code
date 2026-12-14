@@ -32,7 +32,7 @@ function runResult(run: UpdateRunView): string {
   }
   if (run.agentsUpdated) return t("updates.resultUpdated", { targets: tn("updates.resultAgents", run.agentsUpdated) });
   if (run.daemonsUpdated) return t("updates.resultUpdated", { targets: tn("updates.resultDaemons", run.daemonsUpdated) });
-  return run.detached ? t("updates.detached") : t("updates.agentUnchanged");
+  return run.detached ? t("updates.detached") : t("updates.nothingInstalled");
 }
 
 export function announceUpgrade(upgrade: AppUpgrade) {
@@ -52,7 +52,8 @@ export function watchUpdateResults() {
       showToast(() => runResult(run), { key: failureToast, tone: "error", detail: () => joinParts(runFailures(run)) });
       return;
     }
-    showToast(() => runResult(run), { tone: run.postponed ? "info" : "success" });
+    const installed = run.agentsUpdated || run.daemonsUpdated || run.appTarget;
+    showToast(() => runResult(run), { tone: run.postponed || !installed ? "info" : "success" });
     dismissUpdates();
   });
 }
