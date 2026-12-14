@@ -19,7 +19,7 @@ export type Disclosure = {
 export type ListItemProps = {
   label: string;
   icon?: IconName;
-  hoverIcon?: IconName;
+  hoverChevronOpen?: boolean;
   leading?: JSX.Element;
   description?: JSX.Element;
   accessory?: JSX.Element;
@@ -143,7 +143,11 @@ function ListButton(props: ListItemProps) {
       classList={buttonLook(props, nav)}
     >
       <If when={props.icon}>
-        {(name) => <Icon name={hovered() && props.hoverIcon ? props.hoverIcon : name()} size={rowIconSize(nav)} tone="3" hoverTone="1" />}
+        {(name) => (
+          <If when={hovered() && props.hoverChevronOpen !== undefined} else={<Icon name={name()} size={rowIconSize(nav)} tone="3" hoverTone="1" />}>
+            <Chevron open={props.hoverChevronOpen === true} size={rowIconSize(nav)} tone="3" hoverTone="1" />
+          </If>
+        )}
       </If>
       <Leading leading={props.leading} disclosure={props.disclosure} rowHovered={hovered()} />
       <If when={props.description} else={

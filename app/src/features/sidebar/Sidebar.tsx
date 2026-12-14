@@ -16,11 +16,11 @@ import { openForgePage } from "../shell/navigation";
 import { openWorktreeSettings } from "../environments/target";
 import { setDrawerOpen, setSettingsOpen } from "../../shared/dialogs";
 import { newChat } from "./actions";
-import { SectionHeader } from "./SectionHeader";
+import { SectionBody, SectionHeader } from "./SectionHeader";
 import { ThreadRow } from "./ThreadRow";
 import { hiddenNavigationEntries, markSeen, passesFilter } from "./view";
 import { rowsMayMove, setListOrigin } from "./shiftGuard";
-import { glide, retain, Reveal } from "../../ui/motion";
+import { glide, retain } from "../../ui/motion";
 import { ChatsSection, WorkspaceSection } from "./WorkspaceSection";
 import { shortcuts } from "../../shared/shortcuts";
 
@@ -37,13 +37,11 @@ function Pinned() {
     <If when={kept().length > 0}>
       <View onLayout={rowsMayMove}>
         <SectionHeader label={t("sidebar.pinned")} open={pinnedOpen()} testID="pinned-toggle" onToggle={() => pinnedOpen.set(!pinnedOpen())} />
-        <Reveal open={pinnedOpen()} animate class="-mx-1" content={
-          <View ref={flow} class="w-full gap-0.5 px-1 pt-0.5" onLayout={rowsMayMove}>
-            <Each of={kept()} key={(entry) => threadKey(entry.item)}>
-              {(entry) => <ThreadRow thread={entry().item} leaving={entry().leaving} arriving={entry().arriving} />}
-            </Each>
-          </View>
-        } />
+        <SectionBody open={pinnedOpen()} flow={flow}>
+          <Each of={kept()} key={(entry) => threadKey(entry.item)}>
+            {(entry) => <ThreadRow thread={entry().item} leaving={entry().leaving} arriving={entry().arriving} />}
+          </Each>
+        </SectionBody>
       </View>
     </If>
   );

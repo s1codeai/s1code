@@ -38,14 +38,14 @@ import { ListItem } from "../../ui/ListItem";
 import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator, SubMenu } from "../../ui/Menu";
 import { HoverCard, Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
-import { glide, retain, Reveal, type Kept } from "../../ui/motion";
+import { glide, retain, type Kept } from "../../ui/motion";
 import { openAddProject } from "../newthread/actions";
 import { copyText, reportAsync, reveal } from "../../shared/feedback";
 import { isRenaming, startRename } from "../../shared/rename";
 import { openRepositorySettings } from "../settings/navigation";
 import { finishWorkspaceRename, newChat, removeWorkspace } from "./actions";
 import { OptionsMenu } from "./OptionsMenu";
-import { SectionHeader } from "./SectionHeader";
+import { SectionBody, SectionHeader } from "./SectionHeader";
 import { ThreadRow } from "./ThreadRow";
 import { childrenOf, isFolded, listed, previewThreads, sidebarView, sortThreads } from "./view";
 import { rowsMayMove } from "./shiftGuard";
@@ -53,7 +53,6 @@ import { shortcuts } from "../../shared/shortcuts";
 
 const sectionOpen = signal(true);
 const collapsed = signal<Set<string>>(new Set());
-const groupToggle = signal<string | null>(null);
 const expanded = signal<Set<string>>(new Set());
 
 function ProjectAutoPullMenu(props: { project: ProjectView }) {
@@ -147,13 +146,14 @@ function Family(props: { entry: Kept<ThreadView>; all: ThreadView[]; grouped?: b
     <View ref={flow} class="w-full" onLayout={rowsMayMove}>
       <ThreadRow thread={root()} leaving={props.entry.leaving} arriving={props.entry.arriving} subthreads={children()} grouped={props.grouped} />
       <If when={kept().length > 0}>
-        <Reveal open={!isFolded(root())} animate class="-mx-1" content={
-          <View class="w-full gap-0.5 px-1 pt-0.5" onLayout={rowsMayMove}>
-            <Each of={kept()} key={(child) => threadKey(child.item)}>
-              {(child) => <ThreadRow thread={child().item} nested leaving={child().leaving || props.entry.leaving} arriving={child().arriving} grouped={props.grouped} />}
-            </Each>
-          </View>
-        } />
+        <SectionBody open={!isFolded(root())}>
+          <Each of={kept()} key={(child) => threadKey(child.item)}>
+            {(child) => (
+              <ThreadRow thread={child().item} nested grouped={props.grouped}
+                leaving={child().leaving || props.entry.leaving} arriving={child().arriving || props.entry.arriving} />
+            )}
+          </Each>
+        </SectionBody>
       </If>
     </View>
   );
@@ -164,7 +164,7 @@ function Rows(props: { roots: ThreadView[]; all: ThreadView[]; grouped?: boolean
   const flow = glide(() => kept().map((entry) => threadKey(entry.item)).join("\n"), undefined, "snap");
   return (
     <If when={kept().length > 0} else={props.empty}>
-      <View ref={flow} class="w-full gap-0.5" onLayout={rowsMayMove}>
+      <View ref={flow} class="-m-0.5 gap-0.5 overflow-hidden p-0.5" onLayout={rowsMayMove}>
         <Each of={kept()} key={(entry) => threadKey(entry.item)}>
           {(entry) => <Family entry={entry()} all={props.all} grouped={props.grouped} />}
         </Each>
@@ -297,7 +297,7 @@ function Workspace(props: { group: ProjectGroupView }) {
       testID={`workspace-${id()}`}
       label={props.group.name}
       icon={open() ? "folder-open" : "folder"}
-      hoverIcon={open() ? "chevron-down" : "chevron-right"}
+      hoverChevronOpen={open()}
       accessory={isNarrow() ? mark() : undefined}
       trailing={isNarrow() ? undefined : mark()}
       actionsPinned={menuOpen()}
@@ -318,7 +318,6 @@ function Workspace(props: { group: ProjectGroupView }) {
       }
       onPress={() => {
         cardOpen.set(false);
-        groupToggle.set(props.group.key);
         collapsed.update((current) => toggled(current, props.group.key));
       }}
     />
@@ -346,12 +345,9 @@ function Workspace(props: { group: ProjectGroupView }) {
           <GroupMenu group={props.group} />
         </ContextMenu>
       </If>
-      <Reveal
-        open={open()}
-        animate={groupToggle() === props.group.key}
-        class="-mx-1"
-        content={<View class="w-full gap-0.5 px-1 pb-2.5 pt-0.5"><Threads id={props.group.key} all={all()} grouped indent /></View>}
-      />
+      <SectionBody open={open()} spaceAfter>
+        <Threads id={props.group.key} all={all()} grouped indent />
+      </SectionBody>
     </View>
   );
 }
@@ -380,7 +376,9 @@ export function ChatsSection() {
             />
           ) : undefined}
         />
-        <Reveal open={chatsOpen()} animate class="-mx-1" content={<View class="w-full gap-0.5 px-1 pt-0.5"><Threads id={NO_WORKSPACE} all={all()} /></View>} />
+        <SectionBody open={chatsOpen()}>
+          <Threads id={NO_WORKSPACE} all={all()} />
+        </SectionBody>
       </View>
     </If>
   );
@@ -416,7 +414,7 @@ export function WorkspaceSection() {
           </>
         }
       />
-      <Reveal open={sectionOpen()} animate class="-mx-1" content={<View class="w-full gap-0.5 px-1 pt-0.5">
+      <SectionBody open={sectionOpen()}>
         <If when={workspaces().length > 0} else={
           <View class="gap-0.5">
             <EmptyRow label={t("sidebar.noWorkspaces")} />
@@ -433,7 +431,7 @@ export function WorkspaceSection() {
             </View>
           </If>
         </If>
-      </View>} />
+      </SectionBody>
     </View>
   );
 }
