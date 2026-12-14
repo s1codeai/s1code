@@ -2,8 +2,6 @@
 
 > 一页说清楚每天怎么开发。细节与全部命令见 [DEVELOPMENT.md](./DEVELOPMENT.md)。
 
-## 一句话
-
 日常只用 `./scripts/dev.sh`：每个 worktree 一个常驻的 Web 预览，固定地址，改代码自动生效，不构建 macOS app。调样式、看效果、截图都在这个预览上做。
 
 ## 每天怎么用
@@ -19,7 +17,7 @@
 | 看所有 worktree 的预览 | `./scripts/dev.sh ls` |
 | 清理已删除 worktree 的残留 | `./scripts/dev.sh prune` |
 
-预览里选 Fake Agent 和一个场景就能免费跑对话；本机装了的 Claude、Codex、agy 也在列表里。
+预览里选 `Fake` 和一个场景即可测试对话。选择真实提供方会使用本机登录身份和额度。
 
 ## 测试
 
@@ -27,9 +25,23 @@
 | :--- | :--- |
 | Rust 逻辑 | `cargo test -p <crate>` |
 | 界面（无头，中英文） | `cargo xtask test-app app/App.test.tsx` |
-| 浏览器回归 | `npm --prefix tests/web test` |
+| 浏览器回归 | `npm --prefix tests/web test -- <spec>`，如 `feedback.spec.ts` |
 | 静态检查 | `cargo xtask lint` |
 | 全量 | 交给 PR 的 CI，本地不跑 |
+
+## 从失败定位到修复
+
+先核对失败对应的提交和运行次数，再打开具体失败的分片查看第一处断言或编译错误，`Check` 任务只汇总结果。用例单独运行能通过时，按原分片顺序检查前一个用例留下的对话、分支和设置。
+
+| 症状与案例 | 怎样区分原因 | 修复后看什么 |
+| :--- | :--- | :--- |
+| 选错对话或展开了错误的轮次 [#151](https://github.com/s1codeai/s1code/pull/151) | 看失败快照里实际选中的标题、可见行和展开内容，留意虚拟列表复用的节点 | 明确指定目标对话，等目标轮次和子任务到齐后再按内容或位置定位 |
+| 搜索结果没有焦点、审阅页自行关闭 [#135](https://github.com/s1codeai/s1code/pull/135)、[#149](https://github.com/s1codeai/s1code/pull/149) | 让列表快照晚于用户操作到达，检查焦点请求时控件是否已挂载 | 晚到的快照不会覆盖用户的新选择，关闭审阅页后也能正常返回 |
+| 重连后控件不可用 [#104](https://github.com/s1codeai/s1code/pull/104)、[#136](https://github.com/s1codeai/s1code/pull/136) | 分别检查连接恢复、首帧到达、重新订阅和可操作状态，旧文本可能仍留在界面上 | 从另一端修改数据，再确认本端收到更新并可继续操作 |
+| 改名后测试仍找旧文案 [#89](https://github.com/s1codeai/s1code/pull/89) | 在 `app/` 和 `tests/web/` 同时搜旧文案，并确认静态检查有可对比的基线提交 | 只验证行为时用稳定的 `testID`，验证文案时覆盖 `en` 和 `zh-CN` |
+| 本机通过，冷缓存或其他系统失败 [#120](https://github.com/s1codeai/s1code/pull/120)、[#122](https://github.com/s1codeai/s1code/pull/122)、[#123](https://github.com/s1codeai/s1code/pull/123) | 区分锁文件变化、平台 API、路径差异和临时脚本并发写入，保留原始报错 | 核对依赖版本、目标平台和夹具隔离，未运行的平台在验证里如实说明 |
+
+PR 里写清触发条件、修复前后的行为变化和验证范围。如果只是重跑通过，注明尚未复现，不要据此归因于机器慢或网络抖动。
 
 ## 哪些要编译
 
@@ -54,7 +66,7 @@
 | Daemon | `target/debug/s1-daemon` | 打包在 app 里 | 打包在 app 里 |
 | 网络 | 回环端口 `18000`–`18999`，按 worktree 固定 | 只有本机 socket | 只有本机 socket |
 
-- 开发版代码永远打不开正式版的数据和 socket，不会动到你真实的对话。
+- 这里列的是默认路径。`S1_HOME` 和客户端的 `S1_SOCKET` 能覆盖它们。测试只用隔离运行器，预览只用 `./scripts/dev.sh`。
 - 你在 `8790` 上跑的 `nsh run` 属于开发版，现在默认用 `~/.s1code-dev`，不再连 `~/.s1code`。
 
 ## 什么时候才构建 macOS app
@@ -76,7 +88,7 @@
 
 | 现象 | 处理 |
 | :--- | :--- |
-| 提示端口被别的程序占用 | 用 `lsof -nP -iTCP:<端口> -sTCP:LISTEN` 查是谁，停掉它再跑 |
+| 提示端口被别的程序占用 | 用 `lsof -nP -iTCP:<端口> -sTCP:LISTEN` 确认归属。只用 `./scripts/dev.sh stop` 停本工作树的预览，其他进程留给所有者处理 |
 | 页面没更新 | 刷新浏览器；还不行就 `./scripts/dev.sh restart` |
 | 改了 `locales/app.yml` 没刷新 | NSH 的限制：随便保存一个 TSX 文件，或 `./scripts/dev.sh restart` |
 | 日志里出现另一个 `open in a browser` 地址 | 那是 NSH 的内部端口，连不上 Daemon，忽略它 |

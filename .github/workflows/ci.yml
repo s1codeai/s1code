@@ -42,21 +42,24 @@ jobs:
           EVENT: ${{ github.event_name }}
           CI_PATHS: ^\.github/(workflows/ci\.yml|actions/)
           RUST_PATHS: ^(crates/|xtask/|Cargo\.(toml|lock)$|\.cargo/|scripts/clippy-production\.sh$)
-          APP_PATHS: ^(app/|crates/(s1-client-core|s1-daemon|s1-protocol|s1-provider|s1-transport|s1-wire)/|crates/s1-acp/tests/fixtures/|xtask/src/(main|check_app|live_tests|test_ids|source)\.rs$|scripts/(shots\.sh|clippy-production\.sh|lib/daemon\.sh)$|Cargo\.(toml|lock)$|\.cargo/config\.toml$)
-          BROWSER_PATHS: ^(tests/web/|scripts/(web\.sh|web-daemon\.mjs|seed-development\.sh|lib/)|app/|crates/(s1-client-core|s1-daemon|s1-protocol|s1-provider|s1-transport|s1-wire)/|crates/s1-acp/tests/fixtures/|Cargo\.(toml|lock)$|\.cargo/config\.toml$)
+          CLIENT_PATHS: ^(app/|crates/(s1-client-core|s1-daemon|s1-protocol|s1-provider|s1-transport|s1-wire)/|crates/s1-acp/tests/fixtures/|scripts/(sandbox-repo\.sh|lib/|fixtures/|fake-github\.py)|Cargo\.(toml|lock)$|\.cargo/config\.toml$)
+          APP_PATHS: ^(xtask/src/(main|check_app|live_tests|test_ids|source)\.rs$|scripts/(shots\.sh|clippy-production\.sh)$|crates/(s1-claude|s1-codex)/tests/support/)
+          BROWSER_PATHS: ^(tests/web/|scripts/(web\.sh|web-daemon\.mjs|seed-development\.sh)$)
           SCRIPTS_PATHS: ^(scripts/|tests/connect/|crates/|Cargo\.(toml|lock)$|\.cargo/config\.toml$)
           WINDOWS_PATHS: ^(crates/|Cargo\.(toml|lock)$|\.cargo/config\.toml$|app/ext/s1-native/|scripts/.*windows.*\.(ps1|iss)$|xtask/)
         run: |
           files=""
           known=false
-          if [ "$EVENT" = pull_request ] && files=$(git diff --name-only HEAD^1 HEAD); then
+          if [ "$EVENT" = pull_request ] && files=$(git diff --name-only --no-renames HEAD^1 HEAD); then
             known=true
             printf '%s\n' "$files"
           fi
+          APP_PATHS="$CLIENT_PATHS|$APP_PATHS"
+          BROWSER_PATHS="$CLIENT_PATHS|$BROWSER_PATHS"
           for area in rust app browser scripts windows; do
             pattern_var="$(tr a-z A-Z <<< "$area")_PATHS"
             hit=true
-            if [ "$known" = true ] && ! printf '%s\n' "$files" | grep -Eq -e "${!pattern_var}" -e "$CI_PATHS"; then
+            if [ "$known" = true ] && ! grep -Eq -e "${!pattern_var}" -e "$CI_PATHS" <<< "$files"; then
               hit=false
             fi
             echo "$area=$hit" | tee -a "$GITHUB_OUTPUT"
@@ -68,6 +71,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
       - id: toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -78,6 +83,8 @@ jobs:
           path: target
           toolchain: ${{ steps.toolchain.outputs.cachekey }}
       - run: cargo xtask lint
+        env:
+          S1_LINT_BASE: ${{ github.event.pull_request.base.sha }}
       - name: Daemon links no OpenSSL
         run: |
           deps=$(cargo tree --locked --color never --target x86_64-unknown-linux-musl -p s1-daemon -e normal,build --prefix none)

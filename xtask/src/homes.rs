@@ -1,8 +1,9 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 use std::sync::LazyLock;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use fancy_regex::Regex;
 
 use crate::source::{LineIndex, files, relative};
@@ -68,7 +69,7 @@ const HOMES: &[Home] = &[
     },
     Home {
         name: "thread-tools",
-        pattern: r"function (?:expandSummary|toggleThreadWorkbench|toggleDetails|revealContext)",
+        pattern: r"\bfunction\s+(?:expandSummary|toggleThreadWorkbench|toggleDetails|revealContext|expandTools|collapseTools)\b",
         scan: APP,
         extensions: TSX,
         code: Code::All,
@@ -77,12 +78,12 @@ const HOMES: &[Home] = &[
     },
     Home {
         name: "context-ring",
-        pattern: r"function UsageRing",
+        pattern: r"\bfunction\s+(?:UsageRing|GaugeArc|MeterGlyph)\b",
         scan: APP,
         extensions: TSX,
         code: Code::All,
         homes: &["app/src/ui/ContextBar.tsx"],
-        fix: "show the shared UsageRing from ui/ContextBar",
+        fix: "use MeterGlyph or GaugeArc from ui/ContextBar",
     },
     Home {
         name: "shortcut-modifier",
@@ -220,6 +221,15 @@ const HOMES: &[Home] = &[
         fix: "use the shared repository grouping in client-core",
     },
     Home {
+        name: "popover-content",
+        pattern: r"\bInPopover\.Provider\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/Popover.tsx"],
+        fix: "use the shared Popover so a nested menu stays above its parent on macOS",
+    },
+    Home {
         name: "capsule-controls",
         pattern: r"\bCapsuleControls\.Provider\b",
         scan: APP,
@@ -258,10 +268,7 @@ const HOMES: &[Home] = &[
         scan: &["crates", "app/ext/s1-native/src"],
         extensions: RUST,
         code: Code::All,
-        homes: &[
-            "crates/s1-protocol/src/remote.rs",
-            "crates/s1-protocol/src/update.rs",
-        ],
+        homes: &["crates/s1-protocol/src/remote.rs"],
         fix: "use the frozen maintenance header and query from s1-protocol",
     },
     Home {
@@ -432,12 +439,12 @@ const HOMES: &[Home] = &[
     },
     Home {
         name: "middle-text",
-        pattern: r"\bfunction\s+MiddleTxt\b",
+        pattern: r"\bfunction\s+MiddleTxt\b|ellipsis-middle",
         scan: APP,
         extensions: TSX,
         code: Code::All,
         homes: &["app/src/ui/Txt.tsx"],
-        fix: "use MiddleTxt from `app/src/ui/Txt.tsx`",
+        fix: "use the middle prop on Txt from `app/src/ui/Txt.tsx`",
     },
     Home {
         name: "diff-colors",
@@ -557,6 +564,24 @@ const HOMES: &[Home] = &[
         fix: "select the relevant thread summaries in store/threads.rs",
     },
     Home {
+        name: "page-turns",
+        pattern: r"\bfn\s+page_turns\b|\.turns_for\(",
+        scan: &["crates/s1-daemon/src/rpc"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-daemon/src/rpc/server.rs"],
+        fix: "read item pages with their turn summaries and propagate query failures through page_turns",
+    },
+    Home {
+        name: "turn-query-errors",
+        pattern: r"\.(?:turns_for|history|snapshot)\([^;]*?\)\s*\.unwrap_or_default\(",
+        scan: &["crates/s1-daemon/src/rpc"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &[],
+        fix: "return the read error instead of sending an incomplete item page",
+    },
+    Home {
         name: "thread-item-queries",
         pattern: r"\bfn (?:message_items|item_count|question_items|has_pending_question|timeline_page|has_user_message|visit_side_chat_messages|latest_agent_message|latest_delegation|attachment_items)\(|\.timeline\([^)]*\)\?\s*\.len\(\)",
         scan: &["crates/s1-daemon/src"],
@@ -602,20 +627,99 @@ const HOMES: &[Home] = &[
         fix: "use s1_provider::testing::live for live CLI setup and the background job lifeline",
     },
     Home {
+        name: "system-hostname",
+        pattern: r"\bgethostname\s*\(",
+        scan: &["crates/s1-daemon/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-daemon/src/environment_label.rs"],
+        fix: "use environment_label::system_hostname for portable hostname lookup",
+    },
+    Home {
+        name: "draft-store",
+        pattern: r"\bstruct\s+DraftStore\b",
+        scan: PLATFORM_RUST,
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-client-core/src/draft.rs"],
+        fix: "restore and edit composer drafts through s1_client_core::draft::DraftStore",
+    },
+    Home {
+        name: "json-decode",
+        pattern: r"\bserde_json::from_(?:str|slice)(?:::[^(\n]+)?\([^();]*\)\s*\.unwrap_or_default\(",
+        scan: PLATFORM_RUST,
+        extensions: RUST,
+        code: Code::All,
+        homes: &[],
+        fix: "propagate the decode error and preserve the saved value instead of replacing it with an empty default",
+    },
+    Home {
+        name: "storage-errors",
+        pattern: r"\bvoid\s+writeStored\(|\b(?:writeStored|Storage\.(?:setItem|removeItem))\([^;\n]+?\)\s*\.catch\(\s*\(\)\s*=>\s*\{\s*\}\s*\)",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &[],
+        fix: "return or await the storage write, or report the failure with its storage key",
+    },
+    Home {
+        name: "web-seeded-thread",
+        pattern: r"Fix the workspace sidebar hover and context menu|\bfunction\s+(?:openSeededThread|selectSeededThread)\b",
+        scan: &["tests/web"],
+        extensions: TSX,
+        code: Code::All,
+        homes: &["tests/web/checkout.ts"],
+        fix: "use seededThread, openSeededThread or selectSeededThread from ./checkout",
+    },
+    Home {
+        name: "web-transcript",
+        pattern: r"\bfunction\s+(?:topmostWorked|openSegments)\b",
+        scan: &["tests/web"],
+        extensions: TSX,
+        code: Code::All,
+        homes: &["tests/web/scenarios.ts"],
+        fix: "reuse the transcript locators from ./scenarios",
+    },
+    Home {
+        name: "web-turn-order",
+        pattern: r#"\b(?:getByTestId|id)\(\s*["']worked["']\s*\)\s*\.\s*(?:first|last|nth)\s*\("#,
+        scan: &["tests/web"],
+        extensions: TSX,
+        code: Code::All,
+        homes: &[],
+        fix: "locate the intended turn by content or use topmostWorked from ./scenarios for visual order",
+    },
+    Home {
+        name: "web-test-delay",
+        pattern: r"\b(?:waitForTimeout|setTimeout|setInterval)\s*\(",
+        scan: &["tests/web"],
+        extensions: TSX,
+        code: Code::All,
+        homes: &[],
+        fix: "wait for the expected locator, event, or daemon state instead of a fixed delay",
+    },
+    Home {
+        name: "visual-capture",
+        pattern: r"\btry\s*\{\s*await\s+\w+\.screenshot\([^;]*\);\s*(?:return true;\s*)?\}\s*catch\b",
+        scan: &["app/visual"],
+        extensions: TSX,
+        code: Code::All,
+        homes: &[],
+        fix: "await the screenshot directly so a missing capture fails the native suite",
+    },
+    Home {
+        name: "app-test-delay",
+        pattern: r"\.wait\s*\(\s*\d",
+        scan: &["app"],
+        extensions: TSX,
+        code: Code::Tests,
+        homes: &[],
+        fix: "wait for the expected state with waitFor or waitUntil instead of a fixed delay",
+    },
+    Home {
         name: "test-sleep",
-        pattern: r"\b(time|thread)::sleep\(",
-        scan: &[
-            "crates/s1-acp",
-            "crates/s1-claude",
-            "crates/s1-client-core",
-            "crates/s1-codex",
-            "crates/s1-daemon",
-            "crates/s1-opencode",
-            "crates/s1-pi",
-            "crates/s1-protocol",
-            "crates/s1-provider",
-            "app/ext/s1-native/src",
-        ],
+        pattern: r"\b(?:time|thread)::sleep\s*\(",
+        scan: PLATFORM_RUST,
         extensions: RUST,
         code: Code::Tests,
         homes: &[],
@@ -668,7 +772,7 @@ const HOMES: &[Home] = &[
     },
     Home {
         name: "browser-storage",
-        pattern: r"\bStorage\.(getItem|setItem|removeItem)\(",
+        pattern: r"\bStorage\.(getItem|setItem|removeItem)\(|\bfunction\s+writeStoredInBackground\b",
         scan: APP,
         extensions: TSX,
         code: Code::All,
@@ -892,64 +996,96 @@ static TEST_MODULE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"#\[cfg\(test\)\]\s*(pub(\([a-z]+\))?\s+)?mod\b").expect("test module pattern")
 });
 
-fn test_start(path: &str, text: &str) -> Option<usize> {
-    if path.contains("/tests/") {
-        return Some(0);
+fn test_start(path: &str, text: &str) -> Result<Option<usize>> {
+    if path.contains("/tests/") || path.ends_with("/tests.rs") || crate::test_ids::is_test(path) {
+        return Ok(Some(0));
     }
-    TEST_MODULE
-        .find(text)
-        .ok()
-        .flatten()
-        .map(|found| found.start())
+    Ok(TEST_MODULE.find(text)?.map(|found| found.start()))
 }
 
-fn violations(home: &Home, pattern: &Regex, path: &str, text: &str) -> Vec<String> {
+fn violations(home: &Home, pattern: &Regex, path: &str, text: &str) -> Result<Vec<String>> {
     let from = match home.code {
         Code::All => 0,
-        Code::Tests => match test_start(path, text) {
+        Code::Tests => match test_start(path, text)? {
             Some(start) => start,
-            None => return Vec::new(),
+            None => return Ok(Vec::new()),
         },
     };
-    let lines = LineIndex::new(text);
-    pattern
-        .find_iter(text)
-        .filter_map(Result::ok)
-        .filter(|found| found.start() >= from)
-        .map(|found| {
-            let (line, col) = lines.position(found.start());
-            format!("{path}:{line}:{col}: {} [home:{}]", home.fix, home.name)
-        })
-        .collect()
+    let mut problems = Vec::new();
+    let lines = LazyLock::new(|| LineIndex::new(text));
+    for found in pattern.find_iter(text) {
+        let at = found?.start();
+        if at >= from {
+            let (line, col) = lines.position(at);
+            problems.push(format!(
+                "{path}:{line}:{col}: {} [home:{}]",
+                home.fix, home.name
+            ));
+        }
+    }
+    Ok(problems)
 }
 
-fn check_home(root: &Path, home: &Home) -> Result<Vec<String>> {
-    let pattern = Regex::new(home.pattern)
-        .with_context(|| format!("compiling the `{}` pattern", home.name))?;
+fn check_rules(root: &Path, rules: &[Home]) -> Result<Vec<String>> {
+    let mut groups = BTreeMap::new();
+    for home in rules {
+        ensure!(
+            !home.pattern.contains(char::is_control),
+            "check-homes: invisible control character in {}. Use a raw regex escape.",
+            home.name
+        );
+        for path in home.homes {
+            ensure!(
+                root.join(path).exists(),
+                "check-homes: missing owner {path} for {}",
+                home.name
+            );
+        }
+        let pattern = Regex::new(home.pattern)
+            .with_context(|| format!("compiling the {} pattern", home.name))?;
+        for start in home.scan {
+            groups
+                .entry(start)
+                .or_insert_with(Vec::new)
+                .push((home, pattern.clone()));
+        }
+    }
     let mut problems = Vec::new();
-    for start in home.scan {
-        for path in files(&root.join(start), &[]) {
+    for (start, group) in groups {
+        let scope = root.join(start);
+        ensure!(scope.exists(), "check-homes: missing scan path {start}");
+        for path in files(&scope, &[]) {
             let shown = relative(root, &path);
-            let wanted = path
-                .extension()
-                .and_then(|extension| extension.to_str())
-                .is_some_and(|extension| home.extensions.contains(&extension));
-            if !wanted || home.homes.iter().any(|prefix| shown.starts_with(prefix)) {
+            let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
                 continue;
+            };
+            let mut text = None;
+            for (home, pattern) in &group {
+                if !home.extensions.contains(&ext)
+                    || home.homes.iter().any(|owner| {
+                        shown == *owner || (owner.ends_with('/') && shown.starts_with(owner))
+                    })
+                {
+                    continue;
+                }
+                let source = match &text {
+                    Some(source) => source,
+                    None => text.insert(
+                        fs::read_to_string(&path).with_context(|| format!("reading {shown}"))?,
+                    ),
+                };
+                problems.extend(
+                    violations(home, pattern, &shown, source)
+                        .with_context(|| format!("checking {shown} for {}", home.name))?,
+                );
             }
-            let text = fs::read_to_string(&path).with_context(|| format!("reading {shown}"))?;
-            problems.extend(violations(home, &pattern, &shown, &text));
         }
     }
     Ok(problems)
 }
 
 pub fn check(root: &Path) -> Result<Vec<String>> {
-    let mut problems = Vec::new();
-    for home in HOMES {
-        problems.extend(check_home(root, home)?);
-    }
-    Ok(problems)
+    check_rules(root, HOMES)
 }
 
 pub fn run(root: &Path) -> Result<bool> {
@@ -990,7 +1126,7 @@ mod tests {
     fn found(code: Code, path: &str, text: &str) -> Vec<String> {
         let home = home(code);
         let pattern = Regex::new(home.pattern).unwrap();
-        violations(&home, &pattern, path, text)
+        violations(&home, &pattern, path, text).unwrap()
     }
 
     #[test]
@@ -1009,6 +1145,150 @@ mod tests {
         assert!(found(Code::Tests, "src/a.rs", "fn a() { sleep(1); }\n").is_empty());
         let gated_item = "#[cfg(test)]\nconst A: u8 = 1;\nfn a() { sleep(1); }\n";
         assert!(found(Code::Tests, "src/a.rs", gated_item).is_empty());
+        assert_eq!(found(Code::Tests, "src/driver/tests.rs", text).len(), 2);
+    }
+
+    #[test]
+    fn shared_controls_are_detected_outside_their_modules() {
+        for (name, source) in [
+            ("thread-tools", "export function toggleThreadWorkbench() {}"),
+            ("context-ring", "export function MeterGlyph() {}"),
+            ("context-ring", "export function GaugeArc() {}"),
+        ] {
+            let rule = HOMES.iter().find(|home| home.name == name).unwrap();
+            let pattern = Regex::new(rule.pattern).unwrap();
+            assert_eq!(
+                violations(rule, &pattern, "src/copy.tsx", source)
+                    .unwrap()
+                    .len(),
+                1,
+                "{name}"
+            );
+            assert!(!pattern.is_match("function MeterGlyphPreview() {}").unwrap());
+        }
+    }
+
+    #[test]
+    fn a_file_home_does_not_allow_similarly_named_files() {
+        let root = tempfile::tempdir().unwrap();
+        for file in ["tools.ts", "tools.tsx"] {
+            fs::write(root.path().join(file), "sleep(1)").unwrap();
+        }
+        let rule = Home {
+            scan: &["."],
+            extensions: TSX,
+            homes: &["tools.ts"],
+            ..home(Code::All)
+        };
+        let found = check_rules(root.path(), &[rule]).unwrap();
+        assert_eq!(found, ["tools.tsx:1:1: wait for a signal [home:sample]"]);
+    }
+
+    #[test]
+    fn regression_rules_separate_failures_from_intentional_operations() {
+        for (name, bad, good) in [
+            (
+                "popover-content",
+                "<InPopover.Provider value={true}>",
+                "const nested = InPopover();",
+            ),
+            (
+                "page-turns",
+                "store.turns_for(id, &items)",
+                "page_turns(store, id, &items)?",
+            ),
+            (
+                "turn-query-errors",
+                "store.turns_for(id, &items)\n.unwrap_or_default()",
+                "store.turns_for(id, &items)?",
+            ),
+            (
+                "draft-store",
+                "struct DraftStore {}",
+                "let saved = DraftStore::default();",
+            ),
+            (
+                "web-transcript",
+                "function topmostWorked(turns) {}",
+                "await topmostWorked(turns)",
+            ),
+            (
+                "system-hostname",
+                "nix::unistd::gethostname()",
+                "system_hostname()",
+            ),
+            (
+                "json-decode",
+                "serde_json::from_str(saved).unwrap_or_default()",
+                "serde_json::from_slice(&bytes)?",
+            ),
+            (
+                "json-decode",
+                "serde_json::from_slice(&bytes)\n.unwrap_or_default()",
+                "cache.and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()",
+            ),
+            (
+                "storage-errors",
+                "writeStored(key, value).catch(() => {});",
+                "return writeStored(key, value);",
+            ),
+            (
+                "storage-errors",
+                "void writeStored(key, value);",
+                "writeStored(key, value).catch(saveFailed);",
+            ),
+            (
+                "web-turn-order",
+                r#"list.getByTestId("worked").first()"#,
+                r#"list.getByTestId("worked").filter({ hasText: title })"#,
+            ),
+            (
+                "web-seeded-thread",
+                "function openSeededThread(page) {}",
+                "await openSeededThread(page)",
+            ),
+            (
+                "web-test-delay",
+                "page.waitForTimeout(500)",
+                "page.waitForEvent('popup')",
+            ),
+            (
+                "app-test-delay",
+                "phone.wait(300)",
+                "app.waitFor('id:approval-once')",
+            ),
+            (
+                "visual-capture",
+                "try { await app.screenshot(path); } catch {}",
+                "await app.screenshot(path);",
+            ),
+        ] {
+            let rule = HOMES.iter().find(|home| home.name == name).unwrap();
+            let re = Regex::new(rule.pattern).unwrap();
+            assert!(re.is_match(bad).unwrap(), "{name}: {bad}");
+            assert!(!re.is_match(good).unwrap(), "{name}: {good}");
+        }
+    }
+
+    #[test]
+    fn invalid_home_configuration_is_reported_before_scanning() {
+        let root = tempfile::tempdir().unwrap();
+        for rule in [
+            Home {
+                pattern: "\u{8}function",
+                ..home(Code::All)
+            },
+            Home {
+                homes: &["absent.ts"],
+                ..home(Code::All)
+            },
+            Home {
+                scan: &["absent"],
+                ..home(Code::All)
+            },
+        ] {
+            assert!(check_rules(root.path(), &[rule]).is_err());
+        }
     }
 
     #[test]
@@ -1018,7 +1298,11 @@ mod tests {
             .find(|home| home.name == "test-executable-script")
             .unwrap();
         let pattern = Regex::new(home.pattern).unwrap();
-        let count = |text: &str| violations(home, &pattern, "crates/x/tests/a.rs", text).len();
+        let count = |text: &str| {
+            violations(home, &pattern, "crates/x/tests/a.rs", text)
+                .unwrap()
+                .len()
+        };
         assert_eq!(
             count("fs::write(&hook, \"#!/bin/sh\\nexit 1\\n\").unwrap();"),
             1

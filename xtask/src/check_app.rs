@@ -15,11 +15,12 @@ pub const NATIVE: &str = "app/ext/s1-native/Cargo.toml";
 const TARGET_DIR: &str = "app/target";
 const BUILD_OUT: &str = "app/.nsh/out";
 const ON_DEMAND: [&str; 3] = ["ext", ".nsh", "visual"];
-const TYPED_INPUTS: [&str; 4] = [
+const TYPED_INPUTS: [&str; 5] = [
     "app/",
     "crates/s1-client-core/",
     "crates/s1-protocol/",
     "crates/s1-transport/",
+    "crates/s1-wire/",
 ];
 const EXPECTED_WARNINGS: [&str; 2] = [
     "without a doc comment, which TSX sees in its declarations",
@@ -76,7 +77,7 @@ pub fn typecheck_changes(root: &Path) -> Result<bool> {
         println!("nsh check: the CI App job runs it in check-app");
         return Ok(true);
     }
-    let Some(changes) = changes::since_upstream(root) else {
+    let Some(changes) = changes::since_upstream(root)? else {
         println!("nsh check: skipped, no merge base with origin/main");
         return Ok(true);
     };
@@ -217,10 +218,7 @@ pub fn test_app(root: &Path, args: impl Iterator<Item = String>) -> Result<bool>
         let path = s1_protocol::platform::canonicalize(&path).with_context(|| {
             format!("missing test file {file}; use cargo xtask test-app <file>")
         })?;
-        let local = path
-            .strip_prefix(&app)
-            .context("choose a test file inside app/")?;
-        let shown = format!("app/{}", local.display());
+        let shown = app_test_name(&app, &path)?;
         if !path.is_file() || !(shown.ends_with(".test.tsx") || shown.ends_with(".test.ts")) {
             bail!("{shown}: choose a .test.ts or .test.tsx file inside app/");
         }
@@ -296,6 +294,13 @@ pub fn test_app(root: &Path, args: impl Iterator<Item = String>) -> Result<bool>
         }
     }
     Ok(failed.is_empty())
+}
+
+fn app_test_name(app: &Path, path: &Path) -> Result<String> {
+    if !path.starts_with(app) {
+        bail!("choose a test file inside app/");
+    }
+    Ok(format!("app/{}", relative(app, path)))
 }
 
 const USAGE: &str = "usage: cargo xtask check-app [static | tests [K/N]]";
@@ -388,6 +393,15 @@ impl Shard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nested_test_names_always_use_the_isolated_runner_registry_format() {
+        let app = Path::new("app");
+        let nested = app.join(r"visual\walk.test.tsx");
+        let name = app_test_name(app, &nested).unwrap();
+        assert!(live_tests::LIVE_TESTS.contains(&name.as_str()));
+        assert!(app_test_name(app, Path::new("elsewhere/test.ts")).is_err());
+    }
 
     #[test]
     fn shards_split_by_weight_and_cover_every_file() {
