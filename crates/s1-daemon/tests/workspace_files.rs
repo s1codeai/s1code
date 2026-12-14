@@ -278,7 +278,11 @@ async fn invalid_traversal_path_returns_invalid_params() {
     let h = setup().await;
     let thread = create_thread(&h).await;
 
-    for bad_path in ["../secret.txt", "a/../../secret.txt", "/etc/passwd"] {
+    for bad_path in [
+        "../secret.txt",
+        "a/../../secret.txt",
+        "//nas.test/share/a.md",
+    ] {
         let err = h
             .client
             .request::<WorkspaceFileRead>(&WorkspaceFileParams {

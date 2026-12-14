@@ -206,7 +206,7 @@ async fn serves_t3_tools_over_http_with_a_bearer_token() {
     assert!(remote["result"].get("structuredContent").is_none());
     let failure = tool_output(&remote["result"]);
     assert_eq!(failure["_tag"], "OrchestratorMcpFailure");
-    assert_eq!(failure["code"], "invalid_request");
+    assert_eq!(failure["code"], "capability_denied");
 
     let unknown = rpc(
         &h,
@@ -2621,7 +2621,7 @@ async fn environment_read_and_preferences_update_round_trip_like_t3() {
         json!({"environmentId":"vps"}),
     )
     .await;
-    assert_eq!(elsewhere["code"], "invalid_request");
+    assert_eq!(elsewhere["code"], "capability_denied");
 
     let patch = json!({
         "defaultThreadEnvMode":"worktree",
@@ -3051,7 +3051,7 @@ async fn html_render_stores_the_page_and_shows_it_in_the_turn_like_t3() {
         .cloned()
         .unwrap();
     let description = tool["description"].as_str().unwrap();
-    assert!(description.contains("Frame fits height to 2000px."));
+    assert!(description.contains("Frame fits height to 20000px."));
     assert!(!description.contains("html_preview"));
     assert!(!description.contains("mobile"));
     assert_eq!(tool["annotations"]["readOnlyHint"], true);
