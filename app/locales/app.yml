@@ -4460,6 +4460,9 @@ git.action.error.generation:
 git.action.error.operation:
   en: "Complete the Git operation in progress before committing selected files."
   zh-CN: "请先完成当前 Git 操作，再提交所选文件。"
+git.action.error.command:
+  en: "Git failed: %{detail}"
+  zh-CN: "Git 执行失败：%{detail}"
 git.action.push:
   en: "Push"
   zh-CN: "推送"

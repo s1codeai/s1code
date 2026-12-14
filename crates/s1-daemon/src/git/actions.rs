@@ -281,6 +281,12 @@ impl Git {
         {
             return Err(failure(GitActionFailure::IndexUnavailable));
         }
+        if self.head().await.is_some() {
+            let mut restore = vec!["--literal-pathspecs", "reset", "--quiet", "--"];
+            restore.extend(paths.iter().map(String::as_str));
+            self.index_mutation(self.command(&restore), Some(&index), None)
+                .await?;
+        }
         let mut stage = vec![
             "--literal-pathspecs",
             "-c",
