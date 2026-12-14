@@ -13,6 +13,7 @@ import { AgentText } from "./AgentText";
 import { Bubble } from "./Bubble";
 import { WorktreeSetup } from "./WorktreeSetup";
 import { PlanCard } from "./PlanCard";
+import { HtmlRenderBlock } from "./HtmlRenderBlock";
 import { activeAnchor, anchorsOf, NavRail, type Anchor } from "./NavRail";
 import { subagentActive } from "./describe";
 import { buildRows, type Gap, type Row } from "./rows";
@@ -50,6 +51,8 @@ function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row, fresh: (
       return <AgentText itemId={as<"text">().itemId} footer={as<"text">().footer} />;
     case "plan":
       return <PlanCard itemId={as<"plan">().itemId} />;
+    case "render":
+      return <HtmlRenderBlock itemId={as<"render">().itemId} />;
     case "working":
       return <WorkingStep startedAt={as<"working">().startedAt} />;
     case "thinking":

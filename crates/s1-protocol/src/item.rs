@@ -176,6 +176,54 @@ pub enum ItemBody {
         #[serde(default, skip_serializing_if = "Map::is_empty")]
         params: Map<String, Value>,
     },
+    SecretRequest {
+        label: String,
+        reason: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        url: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        placeholder: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        delivery: Option<SecretDelivery>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fields: Option<Vec<SecretField>>,
+        secret_status: SecretStatus,
+    },
+    HtmlRender {
+        attachment_id: String,
+        title: String,
+        height: u32,
+    },
+    SentMessage {
+        text: String,
+    },
+}
+
+string_enum! {
+    pub enum SecretStatus {
+        Pending => "pending",
+        Saved => "saved",
+        Declined => "declined",
+        Cancelled => "cancelled",
+    }
+}
+
+string_enum! {
+    pub enum SecretDelivery {
+        File => "file",
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecretField {
+    pub name: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placeholder: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub optional: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -243,6 +291,9 @@ impl ItemBody {
             Self::Generic { .. } => "generic",
             Self::ContextReset { .. } => "context_reset",
             Self::System { .. } => "system",
+            Self::SecretRequest { .. } => "secret_request",
+            Self::HtmlRender { .. } => "html_render",
+            Self::SentMessage { .. } => "sent_message",
         }
     }
 

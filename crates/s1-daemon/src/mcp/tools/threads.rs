@@ -1,12 +1,13 @@
 use std::cmp::Reverse;
 
-use s1_protocol::ids::{ItemId, ProjectId, ThreadId, TurnId};
+use s1_protocol::ids::{ItemId, ProjectId, RequestId, ThreadId, TurnId};
 use s1_protocol::item::{Item, ItemBody, ItemStatus};
 use s1_protocol::model::{Actor, CreationSource, ThreadSummary, Timestamp, now_ms};
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::task::{BackgroundKind, BackgroundWork, CompletionDelivery, InteractionMode};
 use serde::{Deserialize, Serialize};
 
+use super::messaging::{is_provider_subagent, live_question_ids};
 use super::status::Status;
 use super::{Context, effective_model, last_finished_run};
 use crate::engine::Engine;
@@ -18,7 +19,7 @@ use crate::store::{RunRow, TaskUpdate, TimelinePage};
 
 const DEFAULT_LIST_LIMIT: usize = 10;
 const DEFAULT_READ_LIMIT: usize = 10;
-const DEFAULT_RUN_LIMIT: usize = 10;
+const DEFAULT_RUN_LIMIT: usize = 1;
 const DEFAULT_ITEM_MAX_CHARS: usize = 500;
 const READ_RESULT_MAX_BYTES: usize = 30_000;
 
@@ -69,8 +70,11 @@ pub struct ListItem {
     snoozed_until: Option<IsoTime>,
     pinned: bool,
     pending_background_tasks: Vec<PendingBackgroundTask>,
+    waiting_for_input: bool,
     parent_thread_id: Option<ThreadId>,
     relationship_to_parent: Option<Relationship>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    read_only: Option<bool>,
     item_count: u64,
     created_at: IsoTime,
     updated_at: IsoTime,
@@ -125,11 +129,32 @@ pub struct PendingBackgroundTask {
     awaited: Option<bool>,
 }
 
+fn pending_tasks(thread: &ThreadSummary, facts: &ThreadFacts) -> Vec<BackgroundWork> {
+    thread.pending_background(thread.status.is_busy() || facts.runs.iter().any(RunRow::is_active))
+}
+
+fn pending_task_views(pending: Vec<BackgroundWork>) -> Vec<PendingBackgroundTask> {
+    pending
+        .into_iter()
+        .map(|task| PendingBackgroundTask {
+            task_id: task.task_id,
+            kind: task.kind,
+            description: task.label,
+            child_thread_id: task.child_thread_id,
+            pull_request_number: task.pull_request_number,
+            awaited: task.awaited.then_some(true),
+        })
+        .collect()
+}
+
+fn read_only(thread: &ThreadSummary) -> Option<bool> {
+    is_provider_subagent(thread).then_some(true)
+}
+
 fn list_item(thread: &ThreadSummary, facts: &ThreadFacts, now: Timestamp) -> ListItem {
     let child = thread.parent_thread_id.is_some();
     let organization = &thread.organization;
-    let pending = thread
-        .pending_background(thread.status.is_busy() || facts.runs.iter().any(RunRow::is_active));
+    let pending = pending_tasks(thread, facts);
     ListItem {
         thread_id: thread.thread_id.clone(),
         project_id: thread.project_id.clone(),
@@ -149,19 +174,11 @@ fn list_item(thread: &ThreadSummary, facts: &ThreadFacts, now: Timestamp) -> Lis
         snoozed: organization.snoozed(now),
         snoozed_until: organization.snoozed_until.map(IsoTime),
         pinned: organization.pinned_at.is_some(),
-        pending_background_tasks: pending
-            .into_iter()
-            .map(|task| PendingBackgroundTask {
-                task_id: task.task_id,
-                kind: task.kind,
-                description: task.label,
-                child_thread_id: task.child_thread_id,
-                pull_request_number: task.pull_request_number,
-                awaited: task.awaited.then_some(true),
-            })
-            .collect(),
+        pending_background_tasks: pending_task_views(pending),
+        waiting_for_input: thread.pending_request.is_some(),
         parent_thread_id: thread.parent_thread_id.clone(),
         relationship_to_parent: child.then_some(Relationship::Subagent),
+        read_only: read_only(thread),
         item_count: facts.item_count,
         created_at: IsoTime(thread.created_at),
         updated_at: IsoTime(thread.updated_at),
@@ -262,15 +279,43 @@ pub struct ReadArgs {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Detail {
-    #[serde(flatten)]
-    base: ListItem,
+    thread_id: ThreadId,
+    project_id: ProjectId,
+    title: String,
+    link: String,
+    created_by: Actor,
+    creation_source: CreationSource,
+    status: Status,
+    latest_run_id: Option<TurnId>,
     active_run_id: Option<TurnId>,
+    provider_instance_id: String,
+    model: String,
+    runtime_mode: PermissionMode,
+    interaction_mode: InteractionMode,
+    linked_pull_request: Option<()>,
     title_regeneration: Option<crate::titles::TitleRegeneration>,
     branch: Option<String>,
     worktree_path: Option<String>,
+    parent_thread_id: Option<ThreadId>,
+    relationship_to_parent: Option<Relationship>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    read_only: Option<bool>,
     run_count: usize,
+    item_count: u64,
     pending_request_count: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pending_question_request_ids: Vec<RequestId>,
     archived: bool,
+    settled: bool,
+    settled_at: Option<IsoTime>,
+    snoozed: bool,
+    snoozed_until: Option<IsoTime>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pinned: Option<bool>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pending_background_tasks: Vec<PendingBackgroundTask>,
+    created_at: IsoTime,
+    updated_at: IsoTime,
 }
 
 #[derive(Debug, Serialize)]
@@ -309,6 +354,7 @@ pub struct TimelineItem {
     title: Option<String>,
     text: Option<String>,
     text_truncated: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
     next_text_offset: Option<usize>,
     updated_at: IsoTime,
 }
@@ -321,13 +367,18 @@ pub struct ThreadRead {
     items: Vec<TimelineItem>,
     next_position: Option<usize>,
     has_more: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
     earlier_position: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    note: Option<&'static str>,
 }
+
+const TRUNCATED_NOTE: &str = "Some items are cut off (`textTruncated`). For the rest, raise `maxCharsPerItem`, or read again with that `itemId` and `textOffset=nextTextOffset`.";
 
 fn item_type(body: &ItemBody) -> &'static str {
     match body {
         ItemBody::UserMsg { .. } => "user_message",
-        ItemBody::AgentMsg { .. } => "assistant_message",
+        ItemBody::AgentMsg { .. } | ItemBody::SentMessage { .. } => "assistant_message",
         ItemBody::Thought { .. } => "reasoning",
         ItemBody::Plan { .. } => "todo_list",
         ItemBody::ProposedPlan { .. } => "proposed_plan",
@@ -338,6 +389,8 @@ fn item_type(body: &ItemBody) -> &'static str {
         ItemBody::Delegation { .. } => "subagent",
         ItemBody::Generic { .. } => "dynamic_tool",
         ItemBody::ContextReset { .. } | ItemBody::System { .. } => "system_notice",
+        ItemBody::SecretRequest { .. } => "secret_request",
+        ItemBody::HtmlRender { .. } => "dynamic_tool",
     }
 }
 
@@ -345,6 +398,7 @@ fn item_text(body: &ItemBody) -> Option<String> {
     match body {
         ItemBody::UserMsg { text, .. }
         | ItemBody::AgentMsg { text }
+        | ItemBody::SentMessage { text }
         | ItemBody::Thought { text, .. } => Some(text.clone()),
         ItemBody::Plan { entries } => Some(
             entries
@@ -381,6 +435,12 @@ fn item_text(body: &ItemBody) -> Option<String> {
             Some(target) => format!("{tool} {target}"),
             None => tool.clone(),
         }),
+        ItemBody::SecretRequest {
+            label,
+            secret_status,
+            ..
+        } => Some(format!("{label} ({secret_status})")),
+        ItemBody::HtmlRender { title, .. } => Some(title.clone()),
         ItemBody::ContextReset { .. } | ItemBody::System { .. } => None,
     }
 }
@@ -428,7 +488,10 @@ fn timeline_item(
         | ItemBody::Delegation { .. }
         | ItemBody::Generic { .. }
         | ItemBody::ContextReset { .. }
-        | ItemBody::System { .. } => (None, None),
+        | ItemBody::System { .. }
+        | ItemBody::SecretRequest { .. }
+        | ItemBody::HtmlRender { .. }
+        | ItemBody::SentMessage { .. } => (None, None),
     };
     TimelineItem {
         position,
@@ -449,26 +512,61 @@ fn timeline_item(
     }
 }
 
+struct Requests {
+    pending: usize,
+    questions: Vec<RequestId>,
+}
+
 fn detail(
     thread: &ThreadSummary,
     facts: &ThreadFacts,
-    pending_requests: usize,
+    requests: Requests,
     now: Timestamp,
 ) -> Detail {
+    let organization = &thread.organization;
+    let pending = pending_tasks(thread, facts);
     Detail {
-        base: list_item(thread, facts, now),
+        thread_id: thread.thread_id.clone(),
+        project_id: thread.project_id.clone(),
+        title: thread.title.clone(),
+        link: thread_link(&thread.thread_id, Some(&thread.title)),
+        created_by: thread.created_by,
+        creation_source: thread.creation_source,
+        status: effective_status(thread, &pending),
+        latest_run_id: facts.runs.last().map(|run| run.turn_id.clone()),
         active_run_id: facts
             .runs
             .iter()
             .rev()
             .find(|run| run.is_active())
             .map(|run| run.turn_id.clone()),
+        provider_instance_id: thread.agent_id.clone(),
+        model: facts.model.clone(),
+        runtime_mode: thread.permission_mode,
+        interaction_mode: thread.interaction_mode,
+        linked_pull_request: None,
         title_regeneration: None,
         branch: thread.branch.clone(),
         worktree_path: thread.worktree_path.clone(),
+        parent_thread_id: thread.parent_thread_id.clone(),
+        relationship_to_parent: thread
+            .parent_thread_id
+            .is_some()
+            .then_some(Relationship::Subagent),
+        read_only: read_only(thread),
         run_count: facts.runs.len(),
-        pending_request_count: pending_requests,
+        item_count: facts.item_count,
+        pending_request_count: requests.pending,
+        pending_question_request_ids: requests.questions,
         archived: thread.archived,
+        settled: organization.settled(),
+        settled_at: organization.settled_at.map(IsoTime),
+        snoozed: organization.snoozed(now),
+        snoozed_until: organization.snoozed_until.map(IsoTime),
+        pinned: organization.pinned_at.is_some().then_some(true),
+        pending_background_tasks: pending_task_views(pending),
+        created_at: IsoTime(thread.created_at),
+        updated_at: IsoTime(thread.updated_at),
     }
 }
 
@@ -511,7 +609,20 @@ pub fn read(cx: &Context<'_>, args: ReadArgs) -> ToolResult<ThreadRead> {
         item_count: timeline.item_count,
         model: effective_model(cx.engine, &thread).unwrap_or_default(),
     };
-    let run_limit = Limit::or(args.run_limit, DEFAULT_RUN_LIMIT);
+    let requests = Requests {
+        pending: timeline.pending_requests,
+        questions: live_question_ids(cx.store(), &thread.thread_id)?,
+    };
+    let first_page = args.after_position.is_none()
+        && args.item_id.is_none()
+        && args
+            .before_position
+            .is_none_or(|before| before as u64 >= timeline.item_count);
+    let run_limit = match args.run_limit {
+        Some(limit) => limit.get(),
+        None if first_page => DEFAULT_RUN_LIMIT,
+        None => 0,
+    };
     let recent_runs: Vec<Run> = facts
         .runs
         .iter()
@@ -520,12 +631,7 @@ pub fn read(cx: &Context<'_>, args: ReadArgs) -> ToolResult<ThreadRead> {
         .take(run_limit)
         .map(|(index, run)| run_entry(&thread, &facts.model, index + 1, run))
         .collect();
-    let mut thread_detail = detail(
-        &thread,
-        &facts,
-        timeline.pending_requests,
-        cx.engine.clock().now_ms(),
-    );
+    let mut thread_detail = detail(&thread, &facts, requests, cx.engine.clock().now_ms());
     thread_detail.title_regeneration = cx.engine.titles().current(&thread.thread_id);
     let mut result = ThreadRead {
         thread: thread_detail,
@@ -534,6 +640,7 @@ pub fn read(cx: &Context<'_>, args: ReadArgs) -> ToolResult<ThreadRead> {
         next_position: None,
         has_more: false,
         earlier_position: None,
+        note: None,
     };
     let envelope = serde_json::to_vec(&result).map_or(0, |encoded| encoded.len());
     let budget = READ_RESULT_MAX_BYTES
@@ -550,6 +657,11 @@ pub fn read(cx: &Context<'_>, args: ReadArgs) -> ToolResult<ThreadRead> {
     result.next_position = page.items.last().map(|item| item.position);
     result.has_more = page.has_more;
     result.earlier_position = page.earlier_position;
+    result.note = page
+        .items
+        .iter()
+        .any(|item| item.text_truncated)
+        .then_some(TRUNCATED_NOTE);
     result.items = page.items;
     Ok(result)
 }

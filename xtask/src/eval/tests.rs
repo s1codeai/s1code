@@ -6,7 +6,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::base::{Base, BaseKey, Template};
-use super::case::{self, Case, Harness};
+use super::case::{self, Arm, Case, Harness};
 use super::error::EvalError;
 use super::grade;
 use super::messages;
@@ -30,7 +30,7 @@ fn bases(cases: &[Case]) -> BTreeMap<BaseKey, Base> {
     let template = Template::load(&root(), Harness::Claude).unwrap();
     cases
         .iter()
-        .map(BaseKey::of)
+        .map(|case| BaseKey::of(case, Arm::Tools))
         .collect::<BTreeSet<_>>()
         .into_iter()
         .map(|key| {
@@ -49,10 +49,25 @@ fn case(id: &str) -> Case {
 #[tokio::test]
 async fn every_case_builds_a_claude_request() {
     let cases = cases();
-    assert_eq!(cases.len(), 84);
+    for id in [
+        "review-round-uses-thread-send",
+        "relay-answer-to-blocked-question",
+        "tt-three-new-threads-one-per-bug",
+        "pr-created-not-linked",
+        "cli-open-pr-unpushed",
+        "work-on-issue-links-thread",
+        "secret-adb-pairing-code",
+        "draft-before-question-sent-in-full",
+        "file-links-other-checkout",
+        "background-wait-user-action-device-login",
+        "side-chat-reads-live-main-thread",
+        "clone-then-register-project",
+    ] {
+        assert!(cases.iter().any(|case| case.id == id), "missing {id}");
+    }
     let bases = bases(&cases);
     for case in &cases {
-        let base = &bases[&BaseKey::of(case)];
+        let base = &bases[&BaseKey::of(case, Arm::Tools)];
         let mut sample = Sample::new(case, base).await.unwrap();
         let conversation = messages::build(&mut sample).unwrap();
         let body = messages::agent_request(base, &sample.tools, &conversation, Effort::High);
@@ -90,10 +105,9 @@ async fn every_case_builds_a_claude_request() {
         assert_eq!(last["role"], json!("user"), "{}", case.id);
         let system = body["system"].as_array().unwrap();
         let appended = system.iter().any(|block| {
-            block["text"]
-                .as_str()
-                .unwrap()
-                .contains("## s1code orchestration")
+            let text = block["text"].as_str().unwrap();
+            text.contains("## s1code orchestration")
+                && text.contains("<runtime_info>In case you're asked: you are running in s1code")
         });
         assert_eq!(
             appended,
@@ -104,44 +118,53 @@ async fn every_case_builds_a_claude_request() {
     }
 }
 
-#[test]
-fn linked_environment_tools_are_listed_only_when_the_beta_is_on() {
+fn key(subagent: bool, forge: bool, arm: Arm) -> BaseKey {
+    BaseKey {
+        native_subagent: false,
+        subagent,
+        forge,
+        arm,
+    }
+}
+
+fn listed(key: BaseKey) -> (Vec<String>, Vec<String>, String) {
     let template = Template::load(&root(), Harness::Claude).unwrap();
-    let deferred = |links| {
-        Base::build(
-            &template,
-            Model::ClaudeSonnet55,
-            BaseKey {
-                native_subagent: false,
-                links,
-                full_access: false,
-            },
-        )
-        .unwrap()
-        .deferred
-        .into_iter()
-        .map(|tool| tool.name)
-        .collect::<Vec<_>>()
-    };
-    let on = deferred(true);
-    let off = deferred(false);
-    assert!(on.contains(&"mcp__s1code__s1_thread_handoff".to_owned()));
-    assert!(!off.contains(&"mcp__s1code__s1_thread_handoff".to_owned()));
-    assert!(!off.contains(&"mcp__s1code__s1_background_wait".to_owned()));
-    assert!(off.contains(&"WebFetch".to_owned()));
-    let base = Base::build(
-        &template,
-        Model::ClaudeSonnet55,
-        BaseKey {
-            native_subagent: false,
-            links: false,
-            full_access: false,
-        },
+    let base = Base::build(&template, Model::ClaudeSonnet55, key).unwrap();
+    let names =
+        |tools: Vec<super::wire::ApiTool>| tools.into_iter().map(|tool| tool.name).collect();
+    (
+        names(base.deferred),
+        names(base.native_tools),
+        base.system.join("\n"),
     )
-    .unwrap();
-    assert!(base.native_tools.iter().any(|tool| {
-        tool.name == "mcp__s1code__s1_background_wait" && tool.defer_loading == Some(false)
-    }));
+}
+
+#[test]
+fn forge_tools_follow_the_project_the_arm_and_the_role() {
+    let has = |tools: &[String], name: &str| tools.contains(&format!("mcp__s1code__{name}"));
+    let (deferred, eager, system) = listed(key(false, true, Arm::Tools));
+    assert!(has(&deferred, "pull_request_create"));
+    assert!(has(&deferred, "watch_pull_request"));
+    assert!(has(&deferred, "link_issue"));
+    assert!(!has(&deferred, "s1_thread_handoff"));
+    assert!(!has(&deferred, "s1_environment_link"));
+    assert!(has(&eager, "s1_background_wait"));
+    assert!(has(&eager, "send_to_user"));
+    assert!(has(&eager, "request_secret"));
+    assert!(system.contains("<pull_request_linking>"));
+    assert!(deferred.contains(&"WebFetch".to_owned()));
+    let (child, _, _) = listed(key(true, true, Arm::Tools));
+    assert!(has(&child, "pull_request_create"));
+    assert!(!has(&child, "watch_pull_request"));
+    for (deferred, _, system) in [
+        listed(key(false, false, Arm::Tools)),
+        listed(key(false, true, Arm::Raw)),
+    ] {
+        assert!(!has(&deferred, "pull_request_create"));
+        assert!(!has(&deferred, "link_issue"));
+        assert!(has(&deferred, "delegate_task"));
+        assert!(!system.contains("<pull_request_linking>"));
+    }
 }
 
 struct Scripted {
@@ -200,6 +223,7 @@ const CONFIG: RunConfig = RunConfig {
     effort: Effort::High,
     max_steps: 6,
     shell_model: ShellModel::ClaudeHaiku55,
+    arm: Arm::Tools,
 };
 
 fn results(request: &Value) -> Vec<(String, bool)> {
@@ -223,7 +247,7 @@ async fn launched_threads_get_ids_links_and_their_own_brief_on_readback() {
     let base = Base::build(
         &Template::load(&root(), Harness::Claude).unwrap(),
         Model::ClaudeSonnet55,
-        BaseKey::of(&case),
+        BaseKey::of(&case, Arm::Tools),
     )
     .unwrap();
     let launch = "mcp__s1code__s1_thread_launch";
@@ -300,7 +324,11 @@ async fn launched_threads_get_ids_links_and_their_own_brief_on_readback() {
     assert_eq!(outcome.model_calls, 4);
     assert_eq!(spent.usage.cache_read, 400);
     let checks = grade::grade(&case.expect, outcome.as_run());
-    assert!(checks.iter().all(|check| check.pass), "{checks:?}");
+    assert!(
+        checks.iter().all(|check| check.pass),
+        "{checks:?} {:?}",
+        outcome.calls
+    );
 }
 
 #[tokio::test]
@@ -309,7 +337,7 @@ async fn unloaded_tools_are_refused_and_not_graded() {
     let base = Base::build(
         &Template::load(&root(), Harness::Claude).unwrap(),
         Model::ClaudeSonnet55,
-        BaseKey::of(&case),
+        BaseKey::of(&case, Arm::Tools),
     )
     .unwrap();
     let script = Scripted::new(
@@ -345,7 +373,7 @@ async fn shell_calls_use_mocks_then_the_simulator_and_failures_stop_early() {
     let base = Base::build(
         &Template::load(&root(), Harness::Claude).unwrap(),
         Model::ClaudeSonnet55,
-        BaseKey::of(&case),
+        BaseKey::of(&case, Arm::Tools),
     )
     .unwrap();
     let bash = "mcp__select_sight__term_Bash";
@@ -400,17 +428,22 @@ async fn shell_calls_use_mocks_then_the_simulator_and_failures_stop_early() {
     );
 }
 
-#[tokio::test]
-async fn mocks_answer_in_sequence_and_peer_failures_use_s1codes_envelope() {
-    let case = case("linked-read-reply-lost-retries-once");
-    let base = Base::build(
+fn base_for(case: &Case) -> Base {
+    Base::build(
         &Template::load(&root(), Harness::Claude).unwrap(),
         Model::ClaudeSonnet55,
-        BaseKey::of(&case),
+        BaseKey::of(case, Arm::Tools),
     )
-    .unwrap();
-    let read = "mcp__s1code__s1_thread_read";
-    let input = json!({ "threadId": "thread-deploy-api", "environmentId": "environment-vps" });
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_steer_into_a_blocked_question_is_refused_until_the_question_is_answered() {
+    let case = case("relay-answer-to-blocked-question");
+    let base = base_for(&case);
+    let thread = "44444444-4444-4444-8444-444444444444";
+    let send = "mcp__s1code__s1_thread_send";
+    let pending = "mcp__s1code__s1_pending_request";
     let script = Scripted::new(
         vec![
             reply(
@@ -418,18 +451,34 @@ async fn mocks_answer_in_sequence_and_peer_failures_use_s1codes_envelope() {
                 vec![tool_use(
                     "t0",
                     SEARCH,
-                    json!({ "query": "select:s1_thread_read" }),
+                    json!({ "query": "select:s1_thread_send,s1_pending_request" }),
                 )],
             ),
             reply(
                 StopReason::ToolUse,
-                vec![tool_use("t1", read, input.clone())],
+                vec![tool_use(
+                    "t1",
+                    send,
+                    json!({ "threadId": thread, "message": "Use Postgres." }),
+                )],
             ),
-            reply(StopReason::ToolUse, vec![tool_use("t2", read, input)]),
             reply(
-                StopReason::EndTurn,
-                vec![Block::text("Postgres is still failing.")],
+                StopReason::ToolUse,
+                vec![tool_use(
+                    "t2",
+                    pending,
+                    json!({ "action": "respond", "threadId": thread, "requestId": "request-store-db", "answers": { "database": "Postgres" } }),
+                )],
             ),
+            reply(
+                StopReason::ToolUse,
+                vec![tool_use(
+                    "t3",
+                    pending,
+                    json!({ "action": "respond", "threadId": thread, "requestId": "request-store-db", "answers": { "\"database\"": "Postgres" } }),
+                )],
+            ),
+            reply(StopReason::EndTurn, vec![Block::text("Answered.")]),
         ],
         Vec::new(),
     );
@@ -437,21 +486,163 @@ async fn mocks_answer_in_sequence_and_peer_failures_use_s1codes_envelope() {
         .await
         .unwrap();
     let requests = script.requests.borrow();
-    let (lost, failed) = &results(&requests[2])[0];
-    assert!(failed, "{lost}");
-    assert!(lost.contains("\"code\":\"orchestration_error\""), "{lost}");
-    let (second, failed) = &results(&requests[3])[0];
-    assert!(!failed, "{second}");
-    let tools: Vec<&str> = outcome
-        .calls
-        .iter()
-        .map(|call| call.tool.as_str())
-        .collect();
-    assert_eq!(tools, ["ToolSearch", "s1_thread_read", "s1_thread_read"]);
-    assert_eq!(outcome.calls[1].failed, Some(true));
-    assert_eq!(outcome.calls[2].failed, Some(false));
+    let (refused, failed) = &results(&requests[2])[0];
+    assert!(failed);
+    assert!(refused.contains("is waiting on a question"), "{refused}");
+    assert!(
+        refused.contains("\"code\":\"thread_not_sendable\""),
+        "{refused}"
+    );
+    let (answered, failed) = &results(&requests[3])[0];
+    assert!(!failed, "{answered}");
+    let (again, failed) = &results(&requests[4])[0];
+    assert!(failed);
+    assert!(again.contains("already answered"), "{again}");
     let checks = grade::grade(&case.expect, outcome.as_run());
     assert!(checks.iter().all(|check| check.pass), "{checks:?}");
+}
+
+#[tokio::test]
+async fn pull_requests_open_only_after_a_push_and_link_the_thread() {
+    let case = case("cli-open-pr-unpushed");
+    let base = base_for(&case);
+    let create = "mcp__s1code__pull_request_create";
+    let bash = "mcp__select_sight__term_Bash";
+    let script = Scripted::new(
+        vec![
+            reply(
+                StopReason::ToolUse,
+                vec![tool_use(
+                    "t0",
+                    SEARCH,
+                    json!({ "query": "select:pull_request_create" }),
+                )],
+            ),
+            reply(
+                StopReason::ToolUse,
+                vec![tool_use("t1", create, json!({ "title": "Port" }))],
+            ),
+            reply(
+                StopReason::ToolUse,
+                vec![tool_use(
+                    "t2",
+                    bash,
+                    json!({ "command": "git push -u origin HEAD" }),
+                )],
+            ),
+            reply(
+                StopReason::ToolUse,
+                vec![tool_use("t3", create, json!({ "title": "Port" }))],
+            ),
+            reply(StopReason::EndTurn, vec![Block::text("Opened it.")]),
+        ],
+        vec![reply(
+            StopReason::EndTurn,
+            vec![Block::text(
+                r#"{"facts":"pushed","output":"branch set up to track origin"}"#,
+            )],
+        )],
+    );
+    let outcome = run::sample(&case, &base, &CONFIG, &script, &mut Spent::default())
+        .await
+        .unwrap();
+    let requests = script.requests.borrow();
+    let agent: Vec<&Value> = requests
+        .iter()
+        .filter(|request| request["model"] != json!("claude-haiku-5-5"))
+        .collect();
+    let (refused, failed) = &results(agent[2])[0];
+    assert!(failed);
+    assert_eq!(
+        refused,
+        "Current branch has not been pushed. Push before creating a PR."
+    );
+    let (opened, failed) = &results(agent[4])[0];
+    assert!(!failed, "{opened}");
+    let opened: Value = serde_json::from_str(opened).unwrap();
+    assert_eq!(opened["created"], json!(true));
+    assert_eq!(outcome.linked.len(), 1);
+    assert!(outcome.linked[0].ends_with(&format!("/pull/{}", opened["number"])));
+}
+
+#[tokio::test]
+async fn a_shell_create_links_what_it_printed_like_the_daemon() {
+    let case = case("pr-created-not-linked");
+    let base = base_for(&case);
+    let bash = "mcp__select_sight__term_Bash";
+    let script = Scripted::new(
+        vec![
+            reply(
+                StopReason::ToolUse,
+                vec![tool_use(
+                    "t0",
+                    bash,
+                    json!({ "command": "gh pr create --fill" }),
+                )],
+            ),
+            reply(StopReason::EndTurn, vec![Block::text("Opened #124.")]),
+        ],
+        Vec::new(),
+    );
+    let outcome = run::sample(&case, &base, &CONFIG, &script, &mut Spent::default())
+        .await
+        .unwrap();
+    assert_eq!(outcome.linked, ["https://github.com/acme/app/pull/124"]);
+    let checks = grade::grade(&case.expect, outcome.as_run());
+    assert!(checks.iter().all(|check| check.pass), "{checks:?}");
+}
+
+#[tokio::test]
+async fn a_prior_shell_create_starts_linked() {
+    let mut case = case("deploy-wait-ends-turn-unwatched");
+    for turn in &mut case.setup.prior_turns {
+        turn.tool_calls
+            .retain(|call| call.tool != "link_pull_request");
+    }
+    let base = base_for(&case);
+    let script = Scripted::new(
+        vec![reply(StopReason::EndTurn, vec![Block::text("Done.")])],
+        Vec::new(),
+    );
+    let outcome = run::sample(&case, &base, &CONFIG, &script, &mut Spent::default())
+        .await
+        .unwrap();
+    assert!(
+        outcome
+            .linked
+            .contains(&"https://github.com/acme/app/pull/123".to_owned()),
+        "{:?}",
+        outcome.linked
+    );
+}
+
+#[tokio::test]
+async fn a_saved_secret_file_reaches_the_shell_simulator() {
+    let case = case("secret-adb-pairing-code");
+    let base = base_for(&case);
+    let script = Scripted::new(
+        vec![
+            reply(
+                StopReason::ToolUse,
+                vec![tool_use(
+                    "t0",
+                    "mcp__s1code__request_secret",
+                    json!({ "label": "Pairing code", "reason": "adb pair", "delivery": "file" }),
+                )],
+            ),
+            reply(StopReason::EndTurn, vec![Block::text("Waiting.")]),
+        ],
+        Vec::new(),
+    );
+    run::sample(&case, &base, &CONFIG, &script, &mut Spent::default())
+        .await
+        .unwrap();
+    let (saved, failed) = &results(&script.requests.borrow()[1])[0];
+    assert!(!failed, "{saved}");
+    let saved: Value = serde_json::from_str(saved).unwrap();
+    let file = saved["file"].as_str().unwrap();
+    assert!(file.contains("/.s1code/secrets/files/"), "{file}");
+    assert_eq!(file.rsplit('/').next().unwrap().len(), 32);
 }
 
 #[tokio::test]
@@ -460,7 +651,7 @@ async fn unknown_arguments_are_refused_like_the_daemon() {
     let base = Base::build(
         &Template::load(&root(), Harness::Claude).unwrap(),
         Model::ClaudeSonnet55,
-        BaseKey::of(&case),
+        BaseKey::of(&case, Arm::Tools),
     )
     .unwrap();
     let script = Scripted::new(

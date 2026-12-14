@@ -617,3 +617,50 @@ done
         other => panic!("expected a forked session, got {other:?}"),
     }
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn mcp_bridge_lists_t3_direct_tools_and_defers_the_rest() {
+    let dir = tempfile::tempdir().unwrap();
+    let program = script(
+        dir.path(),
+        r#"
+if [ "$1" = "--version" ]; then
+  echo 1.8.0
+  exit 0
+fi
+[ "$S1_PI_MCP_DIRECT" = "orchestrator_capabilities,delegate_task,task_status" ] || exit 1
+[ "$S1_PI_MCP_URL" = "http://127.0.0.1:9/mcp" ] || exit 1
+while read -r line; do
+  case "$line" in
+    *get_state*)
+      id=${line#*\"id\":\"}
+      id=${id%%\"*}
+      echo "{\"id\":\"$id\",\"type\":\"response\",\"command\":\"get_state\",\"success\":true,\"data\":{\"sessionFile\":\"$PWD/direct.jsonl\"}}"
+      ;;
+  esac
+done
+"#,
+    );
+    let handle = PiProvider::new()
+        .start(SessionConfig {
+            cwd: dir.path().to_path_buf(),
+            program,
+            mcp: Some(s1_provider::McpServerConfig {
+                name: "s1code".into(),
+                direct_name: "s1code-direct".into(),
+                url: "http://127.0.0.1:9/mcp".into(),
+                authorization: "Bearer fixture".into(),
+                direct_tools: vec!["s1_thread_wait".into(), "delegate_task".into()],
+                timeout: std::time::Duration::from_secs(1),
+            }),
+            ..base_config()
+        })
+        .await;
+    let mut handle = handle.unwrap();
+    assert!(matches!(
+        handle.events.recv().await,
+        Some(DriverEvent::Ready { .. })
+    ));
+    handle.send(DriverCommand::Shutdown);
+}

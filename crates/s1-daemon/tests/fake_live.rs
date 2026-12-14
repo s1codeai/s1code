@@ -521,7 +521,7 @@ async fn publishing_an_unborn_branch_creates_a_private_repo_and_adds_its_remote(
 #[cfg(feature = "fake-agent")]
 #[cfg(unix)]
 #[tokio::test]
-async fn mcp_project_clone_resolves_github_and_registers_only_a_successful_clone() {
+async fn mcp_project_clone_resolves_github_and_leaves_registration_to_project_create() {
     use s1_protocol::event::TurnTrigger;
     use s1_protocol::ids::{ProjectId, TurnId};
     use s1_protocol::ops::ThreadUpdateParams;
@@ -582,30 +582,32 @@ async fn mcp_project_clone_resolves_github_and_registers_only_a_successful_clone
         }
     };
     let list = rpc("tools/list", json!({})).await;
-    assert!(
-        !list["result"]["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|tool| tool["name"] == "s1_project_clone")
-    );
-    let mut mode = ThreadUpdateParams::new(h.thread.clone());
-    mode.permission_mode = Some(PermissionMode::FullAccess);
-    h.engine.update_thread(&mode).await.unwrap();
+    let tools = list["result"]["tools"].as_array().unwrap();
+    assert!(tools.iter().any(|tool| tool["name"] == "s1_project_clone"));
+    assert!(tools.iter().any(|tool| tool["name"] == "s1_project_create"));
     h.engine
         .store()
         .start_turn(&h.thread, &TurnId::new(), TurnTrigger::User, now_ms())
         .unwrap();
-    let list = rpc("tools/list", json!({})).await;
-    let tools = list["result"]["tools"].as_array().unwrap();
-    assert!(tools.iter().any(|tool| tool["name"] == "s1_project_clone"));
-    assert!(!tools.iter().any(|tool| tool["name"] == "s1_project_create"));
-    let clone = |args: Value| {
-        rpc(
-            "tools/call",
-            json!({"name":"s1_project_clone","arguments":args}),
-        )
-    };
+    let call =
+        |name: &'static str, args: Value| rpc("tools/call", json!({"name":name,"arguments":args}));
+    let denied = call(
+        "s1_project_clone",
+        json!({"remoteUrl":remote.trim(),"destinationPath":destination}),
+    )
+    .await;
+    assert_eq!(denied["result"]["isError"], true, "{denied}");
+    assert!(
+        denied["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("capability_denied")
+    );
+    assert!(!destination.exists());
+    let mut mode = ThreadUpdateParams::new(h.thread.clone());
+    mode.permission_mode = Some(PermissionMode::FullAccess);
+    h.engine.update_thread(&mode).await.unwrap();
+    let clone = |args: Value| call("s1_project_clone", args);
     let rejected = clone(json!({"remoteUrl":missing,"destinationPath":failed})).await;
     assert_eq!(rejected["result"]["isError"], true, "{rejected}");
     assert_eq!(h.engine.env_snapshot(0).await.unwrap().projects.len(), 1);
@@ -620,11 +622,18 @@ async fn mcp_project_clone_resolves_github_and_registers_only_a_successful_clone
         "{cloned}"
     );
     assert_eq!(result["remoteUrl"], "https://github.com/s1-test/demo");
-    let project_id = ProjectId::from_raw(result["projectId"].as_str().unwrap());
+    assert!(result.get("projectId").is_none());
     assert!(destination.join(".git").is_dir());
-    let stored = h.engine.store().project(&project_id).unwrap();
-    assert_eq!(stored.name, "checkout");
-    assert_eq!(stored.workspace_root, result["cwd"].as_str().unwrap());
+    assert_eq!(h.engine.env_snapshot(0).await.unwrap().projects.len(), 1);
+
+    let created = call(
+        "s1_project_create",
+        json!({"title":"checkout","workspaceRoot":result["cwd"]}),
+    )
+    .await;
+    let project = &created["result"]["structuredContent"];
+    let project_id = ProjectId::from_raw(project["id"].as_str().unwrap());
+    assert_eq!(project["workspaceRoot"], result["cwd"], "{created}");
     let snapshot = h.engine.env_snapshot(0).await.unwrap();
     let checkout = snapshot
         .projects
@@ -2546,6 +2555,10 @@ async fn fake_render_preserves_fences_including_large_and_untrusted_markdown() {
     let (temp, repo) = sandbox();
     let h = Harness::new(temp, &repo).await;
     let items = h.run("render").await;
+    assert!(items.iter().any(|item| matches!(
+        &item.body,
+        ItemBody::HtmlRender { title, height: 240, .. } if title == "Parser report"
+    )));
     let text = items
         .iter()
         .find_map(|item| match &item.body {
@@ -2555,6 +2568,7 @@ async fn fake_render_preserves_fences_including_large_and_untrusted_markdown() {
         .unwrap();
     assert!(text.contains("parser-flow.svg>)\n\n![Missing preview](missing-preview.png)"));
     assert!(text.contains("```mermaid\nflowchart LR\n  Input --> Parser --> Output\n```"));
+    assert!(text.contains("click A href \"https://example.invalid/diagram-click\""));
     assert!(text.contains("```html\n<article><h1>Parser report</h1></article>\n```"));
     assert!(
         text.contains("<script>void 0</script><img src=\"https://example.invalid/preview.png\">")

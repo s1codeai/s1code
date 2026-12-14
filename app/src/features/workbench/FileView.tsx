@@ -2,7 +2,7 @@ import { Scroll, View } from "nsh";
 import { t } from "nsh/i18n";
 import { desktopText } from "../../i18n/locale";
 import { currentEnvId, currentThread, currentThreadId } from "../../store/selection";
-import { absolutePath } from "../../store/session";
+import { absolutePath, isHostPath } from "../../store/session";
 import { Button } from "../../ui/Button";
 import { CodeView } from "../../ui/CodeView";
 import { Icon } from "../../ui/Icon";
@@ -21,7 +21,7 @@ import { SelectionMenu } from "./SelectionMenu";
 import { mentionRecord } from "./selection";
 
 export function FileCrumbs(props: { path: string }) {
-  const crumbs = () => props.path.split("/");
+  const crumbs = () => props.path.replace(/^\//, "").split("/");
   return (
     <View class="min-w-0 flex-1 flex-row items-center gap-1" testID="file-viewer-path">
       <Each of={crumbs()}>
@@ -77,7 +77,9 @@ export function FileActions(props: { path: string; doc: FileDoc }) {
         <MenuSeparator />
         <MenuItem label={t("files.copyContents")} disabled={!readable()} testID="file-copy" onSelect={() => copyText(props.doc.view()?.text ?? "")} />
         <MenuItem label={t("files.copyPath")} onSelect={() => copyText(absolutePath(currentThread(), props.path))} />
-        <MenuItem label={t("files.copyRelativePath")} onSelect={() => copyText(props.path)} />
+        <If when={!isHostPath(props.path)}>
+          <MenuItem label={t("files.copyRelativePath")} onSelect={() => copyText(props.path)} />
+        </If>
         <MenuSeparator />
         <SelectionMenu record={() => props.doc.selection() ?? mentionRecord(props.path)} testID="file" />
         <If when={canOpenEditor(currentThread())}>

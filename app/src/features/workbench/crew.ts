@@ -118,7 +118,7 @@ export function crewMembers(root: ThreadView, all: ThreadView[], approvals: Appr
     const request = live ? row.thread.pendingRequest : undefined;
     const requests = Math.max(permissions?.size ?? 0, Number(request === "approval")) + Number(request === "question");
     return {
-      ...row, approval, requests, online: live, state: crewState(row.thread, requests > 0),
+      ...row, approval, requests, online: live, state: crewState(row.thread, requests > 0 || (live && row.thread.waitingOnUser)),
       branches: (rows[index + 1]?.depth ?? -1) > row.depth,
     };
   });

@@ -48,6 +48,6 @@ export function describePane(pane: WorkbenchPane): PaneLook {
 
 export function paneBadge(pane: WorkbenchPane): "attention" | "busy" | null {
   if (pane.kind !== "chat") return null;
-  if (paneThread(pane)?.pendingRequest || hasApproval(pane)) return "attention";
+  if (paneThread(pane)?.pendingRequest || paneThread(pane)?.waitingOnUser || hasApproval(pane)) return "attention";
   return paneThread(pane)?.busy ? "busy" : null;
 }

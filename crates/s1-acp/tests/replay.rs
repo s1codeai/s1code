@@ -4,6 +4,9 @@ use s1_acp::{AcpProfile, AcpProvider, session};
 use s1_protocol::event::{DeltaChannel, StopReason};
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus};
 use s1_protocol::permission::{Decision, PermissionMode};
+use s1_provider::instructions::{
+    ACP_DEFAULT_MODE_INSTRUCTIONS, ACP_DEFERRED_PROXY_INSTRUCTIONS, ACP_PLAN_MODE_INSTRUCTIONS,
+};
 #[cfg(unix)]
 use s1_provider::testing::install_script;
 use s1_provider::testing::{AgentEnd, pipe, ready, turn_ended, until};
@@ -58,7 +61,10 @@ async fn assert_negotiated_turn(is_v2: bool) {
 
         let prompt = agent.read().await;
         assert_eq!(prompt["method"], "session/prompt");
-        assert_eq!(prompt["params"]["prompt"][0]["text"], "Hello");
+        let sent = prompt["params"]["prompt"][0]["text"].as_str().unwrap();
+        assert!(sent.starts_with("<s1code_instructions>\n## s1code interaction mode: Default"));
+        assert!(!sent.contains("tool_search"));
+        assert!(sent.ends_with("</s1code_instructions>\n\n<user_request>\nHello\n</user_request>"));
 
         agent.write(&json!({
                 "jsonrpc": "2.0",
@@ -128,6 +134,13 @@ async fn dsh_profile_mounts_http_mcp_sets_config_options_wraps_instructions_and_
         assert_eq!(resume["params"]["sessionId"], "prev-session");
         assert_eq!(resume["params"]["mcpServers"][0]["type"], "http");
         assert_eq!(resume["params"]["mcpServers"][0]["name"], "s1code");
+        assert_eq!(
+            resume["params"]["mcpServers"][0]["headers"],
+            json!([
+                {"name": "Authorization", "value": "Bearer secret"},
+                {"name": "s1code-tool-exposure", "value": "deferred-proxy"}
+            ])
+        );
         respond(&mut agent, &resume, json!(fixture_sess.clone())).await;
 
         let set_model = agent.read().await;
@@ -153,10 +166,12 @@ async fn dsh_profile_mounts_http_mcp_sets_config_options_wraps_instructions_and_
         let prompt = agent.read().await;
         assert_eq!(prompt["method"], "session/prompt");
         let sent = prompt["params"]["prompt"][0]["text"].as_str().unwrap();
-        assert!(
-            sent.starts_with("<s1code_instructions>\nUse tools wisely.\n</s1code_instructions>")
+        assert_eq!(
+            sent,
+            format!(
+                "<s1code_instructions>\n{ACP_DEFAULT_MODE_INSTRUCTIONS}\n\nUse tools wisely.\n\n{ACP_DEFERRED_PROXY_INSTRUCTIONS}\n</s1code_instructions>\n\n<user_request>\nDo work\n</user_request>"
+            )
         );
-        assert!(sent.ends_with("Do work"));
         for update in turn["updates"].as_array().unwrap() {
             agent
                 .write(&json!({"method": "session/update", "params": {
@@ -797,6 +812,12 @@ async fn agy_full_access_auto_approves_and_switches_modes_without_restarting() {
 
         let prompt1 = agent.read().await;
         assert_eq!(prompt1["method"], "session/prompt");
+        assert!(
+            prompt1["params"]["prompt"][1]["text"]
+                .as_str()
+                .unwrap()
+                .starts_with("<runtime_info>In case you're asked: you are running in s1code through the Antigravity harness")
+        );
         agent
             .write(&json!({
                 "id": 21,
@@ -821,6 +842,7 @@ async fn agy_full_access_auto_approves_and_switches_modes_without_restarting() {
 
         let prompt2 = agent.read().await;
         assert_eq!(prompt2["method"], "session/prompt");
+        assert_eq!(prompt2["params"]["prompt"].as_array().unwrap().len(), 1);
         agent
             .write(&json!({
                 "id": 22,
@@ -1164,5 +1186,161 @@ async fn v2_process_exit_preserves_detached_tools_for_the_loss_note() {
             .iter()
             .any(|event| matches!(event, DriverEvent::BackgroundTasks(tasks) if tasks.is_empty())),
         "{closed:?}"
+    );
+}
+
+fn mounted(config: SessionConfig) -> SessionConfig {
+    SessionConfig {
+        mcp: Some(McpServerConfig {
+            name: "s1code".into(),
+            direct_name: "s1code-direct".into(),
+            url: "http://127.0.0.1:9999/mcp".into(),
+            authorization: "Bearer secret".into(),
+            direct_tools: vec![],
+            timeout: Duration::from_secs(60),
+        }),
+        instructions: vec![Instruction {
+            key: "orch".into(),
+            text: "Use tools wisely.".into(),
+        }],
+        ..config
+    }
+}
+
+async fn run_prompt(handle: &mut DriverHandle, text: &str) -> StopReason {
+    handle.send(DriverCommand::prompt(text));
+    loop {
+        if let DriverEvent::TurnEnded { stop, .. } = handle.events.recv().await.unwrap() {
+            return stop;
+        }
+    }
+}
+
+#[tokio::test]
+async fn agy_reaches_mcp_through_the_stdio_bridge_in_proxy_mode() {
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/agy-discovery.json")).unwrap();
+    let (mut agent, client_w, client_r) = pipe();
+    let server = tokio::spawn(async move {
+        let init = agent.read().await;
+        respond(&mut agent, &init, fixture["initialize"].clone()).await;
+        let new = agent.read().await;
+        let bridge = &new["params"]["mcpServers"][0];
+        assert_eq!(bridge["args"], json!(["acp-mcp-stdio"]));
+        assert!(
+            bridge["env"]
+                .as_array()
+                .unwrap()
+                .contains(&json!({"name": "S1_ACP_MCP_TOOL_EXPOSURE", "value": "deferred-proxy"}))
+        );
+        respond(&mut agent, &new, json!({"sessionId": "agy"})).await;
+    });
+    let handle = session::start_io(
+        AcpProfile::agy(),
+        mounted(base_config()),
+        client_w,
+        client_r,
+    )
+    .await
+    .unwrap();
+    server.await.unwrap();
+    handle.send(DriverCommand::Shutdown);
+}
+
+#[tokio::test]
+async fn instructions_return_after_a_mode_change_a_failed_turn_or_a_compaction_like_t3() {
+    let (mut agent, client_w, client_r) = pipe();
+    let server = tokio::spawn(async move {
+        let initialize = agent.read().await;
+        respond(
+            &mut agent,
+            &initialize,
+            json!({"protocolVersion": 1, "agentCapabilities": {"mcpCapabilities": {"http": true}}}),
+        )
+        .await;
+        let new = agent.read().await;
+        agent
+            .write(
+                &json!({"method": "session/update", "params": {"sessionId": "s", "update": {
+                    "sessionUpdate": "available_commands_update",
+                    "availableCommands": [{"name": "compact", "description": "Compact"}]
+                }}}),
+            )
+            .await;
+        respond(&mut agent, &new, json!({"sessionId": "s"})).await;
+        let mut sent = Vec::new();
+        for outcome in [
+            json!({"stopReason": "end_turn"}),
+            json!({"stopReason": "end_turn"}),
+            json!({"stopReason": "end_turn"}),
+            json!({"stopReason": "end_turn"}),
+            json!({"stopReason": "cancelled"}),
+            json!({"stopReason": "end_turn"}),
+            json!({"stopReason": "end_turn"}),
+            json!({"stopReason": "end_turn"}),
+        ] {
+            let prompt = agent.read().await;
+            assert_eq!(prompt["method"], "session/prompt");
+            sent.push(
+                prompt["params"]["prompt"][0]["text"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned(),
+            );
+            respond(&mut agent, &prompt, outcome).await;
+        }
+        sent
+    });
+    let mut handle = session::start_io(
+        AcpProfile::generic(),
+        mounted(base_config()),
+        client_w,
+        client_r,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        handle.events.recv().await,
+        Some(DriverEvent::Ready { .. })
+    ));
+    for text in ["First", "Second", "/goal next"] {
+        run_prompt(&mut handle, text).await;
+    }
+    handle.send(DriverCommand::SetInteractionMode(
+        s1_protocol::task::InteractionMode::Plan,
+    ));
+    assert_eq!(
+        run_prompt(&mut handle, "Plan it").await,
+        StopReason::EndTurn
+    );
+    handle.send(DriverCommand::SetInteractionMode(
+        s1_protocol::task::InteractionMode::Default,
+    ));
+    assert_eq!(
+        run_prompt(&mut handle, "Build it").await,
+        StopReason::Cancelled
+    );
+    run_prompt(&mut handle, "Build it again").await;
+    run_prompt(&mut handle, "/compact").await;
+    run_prompt(&mut handle, "After compaction").await;
+    handle.send(DriverCommand::Shutdown);
+    let sent = server.await.unwrap();
+
+    let wrapped = |mode: &str, text: &str| {
+        format!(
+            "<s1code_instructions>\n{mode}\n\nUse tools wisely.\n\n{ACP_DEFERRED_PROXY_INSTRUCTIONS}\n</s1code_instructions>\n\n<user_request>\n{text}\n</user_request>"
+        )
+    };
+    assert_eq!(
+        sent,
+        vec![
+            wrapped(ACP_DEFAULT_MODE_INSTRUCTIONS, "First"),
+            "Second".to_owned(),
+            "/goal next".to_owned(),
+            wrapped(ACP_PLAN_MODE_INSTRUCTIONS, "Plan it"),
+            wrapped(ACP_DEFAULT_MODE_INSTRUCTIONS, "Build it"),
+            wrapped(ACP_DEFAULT_MODE_INSTRUCTIONS, "Build it again"),
+            "/compact".to_owned(),
+            wrapped(ACP_DEFAULT_MODE_INSTRUCTIONS, "After compaction"),
+        ]
     );
 }

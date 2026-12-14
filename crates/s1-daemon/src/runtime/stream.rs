@@ -143,6 +143,7 @@ impl Runtime {
                     duration_ms: None,
                     output: Default::default(),
                 },
+                settled: false,
             },
         );
         self.emit_tool(key);
@@ -396,7 +397,7 @@ impl Runtime {
         self.publish_message(item);
     }
 
-    fn publish_message(&mut self, item: Item) {
+    pub(super) fn publish_message(&mut self, item: Item) {
         if let ItemBody::AgentMsg { text } = &item.body
             && self.mirroring
             && !text.trim().is_empty()
@@ -490,6 +491,7 @@ impl Runtime {
             created_at: now_ms(),
             status,
             body: body.clone(),
+            settled: false,
         });
         entry.status = status;
         entry.body = body;
@@ -536,6 +538,21 @@ impl Runtime {
                 .compact_item_events(&self.thread_id, &item_id, seq)
         {
             tracing::error!(thread = %self.thread_id, "item compaction failed: {err}");
+        }
+        self.settle_tool(key, status);
+    }
+
+    fn settle_tool(&mut self, key: &str, status: ItemStatus) {
+        let Some(tool) = self
+            .tools
+            .get_mut(key)
+            .filter(|tool| status.is_terminal() && !tool.settled)
+        else {
+            return;
+        };
+        tool.settled = true;
+        if let Some(engine) = self.shared.engine.upgrade() {
+            engine.link_created_pull_requests(&self.thread_id, &tool.body);
         }
     }
 }

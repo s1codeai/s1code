@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use s1_protocol::ids::{RequestId, TaskId, ThreadId, TurnId};
 use s1_protocol::item::{ItemBody, ItemStatus, Question};
 use s1_protocol::model::{ThreadStatus, ThreadSummary, now_ms};
@@ -5,7 +7,7 @@ use s1_protocol::task::CompletionDelivery;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::text::output_request_problem;
+use super::text::{cut_graphemes, output_request_problem};
 use super::{Context, active_run};
 use crate::mcp::args::{Limit, nullable, page};
 use crate::mcp::error::{ToolError, ToolResult, ensure_local};
@@ -71,11 +73,11 @@ fn required<T>(value: Option<T>, name: &str) -> ToolResult<T> {
 }
 
 fn entry_view(entry: &QueuedMessage, max_chars: usize) -> QueueEntry {
-    let total = entry.text.chars().count();
+    let (text, truncated) = cut_graphemes(&entry.text, max_chars);
     QueueEntry {
         queued_run_id: entry.turn_id.clone(),
-        text: entry.text.chars().take(max_chars).collect(),
-        truncated: total > max_chars,
+        text: text.to_owned(),
+        truncated,
     }
 }
 
@@ -437,6 +439,47 @@ fn pending_question(
     }
 }
 
+fn unwrap_quoted_id(key: &str, ids: &BTreeSet<&str>) -> Option<String> {
+    let stripped = key.strip_prefix('"')?.strip_suffix('"')?;
+    if let Ok(parsed) = serde_json::from_str::<String>(key)
+        && ids.contains(parsed.as_str())
+    {
+        return Some(parsed);
+    }
+    ids.contains(stripped).then(|| stripped.to_owned())
+}
+
+pub fn normalize_answer_keys(
+    answers: Map<String, Value>,
+    ids: &BTreeSet<&str>,
+) -> Map<String, Value> {
+    let mut remapped: Vec<(String, String)> = Vec::new();
+    for key in answers.keys() {
+        if ids.contains(key.as_str()) {
+            continue;
+        }
+        if let Some(target) =
+            unwrap_quoted_id(key, ids).filter(|target| !answers.contains_key(target))
+        {
+            remapped.push((key.clone(), target));
+        }
+    }
+    let unique =
+        |target: &String| remapped.iter().filter(|(_, other)| other == target).count() == 1;
+    answers
+        .into_iter()
+        .map(|(key, value)| {
+            match remapped
+                .iter()
+                .find(|(from, target)| *from == key && unique(target))
+            {
+                Some((_, target)) => (target.clone(), value),
+                None => (key, value),
+            }
+        })
+        .collect()
+}
+
 fn answer_values(value: &Value) -> Option<Vec<String>> {
     match value {
         Value::String(text) => Some(vec![text.clone()]),
@@ -458,11 +501,18 @@ pub async fn pending_request(cx: &Context<'_>, args: PendingArgs) -> ToolResult<
         let request_id = required(args.request_id, "requestId")?;
         let answers = required(args.answers, "answers")?;
         let questions = pending_question(cx, &thread.thread_id, &request_id)?;
+        let ids: BTreeSet<&str> = questions
+            .iter()
+            .map(|question| question.id.as_str())
+            .collect();
+        let answers = normalize_answer_keys(answers, &ids);
+        if let Some(unknown) = answers.keys().find(|key| !ids.contains(key.as_str())) {
+            return Err(ToolError::refused(format!(
+                "No question has the id \"{unknown}\". Key each answer by a question id."
+            )));
+        }
         let mut decoded = std::collections::BTreeMap::new();
         for (id, value) in answers {
-            if !questions.iter().any(|question| question.id == id) {
-                continue;
-            }
             let values = answer_values(&value)
                 .ok_or_else(|| ToolError::refused("The operation could not be completed."))?;
             decoded.insert(id, values);
@@ -526,6 +576,29 @@ mod tests {
         assert_eq!(explicit.before_run_id, Some(None));
         let absent: QueueArgs = serde_json::from_value(json!({ "action": "reorder" })).unwrap();
         assert_eq!(absent.before_run_id, None);
+    }
+
+    #[test]
+    fn queued_text_is_cut_at_whole_graphemes_like_t3() {
+        let entry = QueuedMessage {
+            queue_id: "q".into(),
+            thread_id: ThreadId::new(),
+            client_msg_id: None,
+            item_id: s1_protocol::ids::ItemId::new(),
+            turn_id: s1_protocol::ids::TurnId::new(),
+            text: "ab🇯🇵".into(),
+            delegated_from: None,
+            fresh_context: false,
+            output_schema: None,
+            own_turn: false,
+            attachments: Vec::new(),
+            context: None,
+            created_at: 0,
+        };
+        let cut = entry_view(&entry, 3);
+        assert_eq!((cut.text.as_str(), cut.truncated), ("ab", true));
+        let whole = entry_view(&entry, 4);
+        assert_eq!((whole.text.as_str(), whole.truncated), ("ab🇯🇵", false));
     }
 
     #[test]

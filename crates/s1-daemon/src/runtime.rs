@@ -1,5 +1,6 @@
 mod approvals;
 pub(crate) mod context;
+mod secrets;
 mod stream;
 mod subagents;
 mod turn;
@@ -15,7 +16,7 @@ use s1_protocol::event::{
 use s1_protocol::ids::{ItemId, RequestId, TaskId, ThreadId, TurnId};
 use s1_protocol::item::{
     ActionCode, ContextResetReason, DelegatedFrom, DelegationStatus, Item, ItemBody, ItemStatus,
-    PlanEntry, Question, SystemCode,
+    PlanEntry, Question, SecretStatus, SystemCode,
 };
 use s1_protocol::model::{
     Actor, AgentKind, CreationSource, PendingPermission, ThreadStatus, ThreadSummary, Timestamp,
@@ -223,6 +224,23 @@ pub enum Command {
         params: s1_protocol::checkpoint::CheckpointRollbackParams,
         reply: oneshot::Sender<Result<s1_protocol::checkpoint::CheckpointRollbackResult, RpcError>>,
     },
+    Show {
+        body: ItemBody,
+        reply: oneshot::Sender<Result<(), RpcError>>,
+    },
+    OpenSecret {
+        item_id: ItemId,
+        body: ItemBody,
+        reply: oneshot::Sender<Result<(), RpcError>>,
+    },
+    AnswerSecret {
+        item_id: ItemId,
+        answer: s1_protocol::ops::SecretReply,
+        reply: oneshot::Sender<Result<(), RpcError>>,
+    },
+    CloseSecret {
+        item_id: ItemId,
+    },
 }
 
 #[derive(Clone)]
@@ -287,6 +305,36 @@ impl RuntimeHandle {
         self.ask(|reply| Command::Rollback { params, reply }).await
     }
 
+    pub async fn show(&self, body: ItemBody) -> Result<(), RpcError> {
+        self.ask(|reply| Command::Show { body, reply }).await
+    }
+
+    pub async fn open_secret(&self, item_id: ItemId, body: ItemBody) -> Result<(), RpcError> {
+        self.ask(|reply| Command::OpenSecret {
+            item_id,
+            body,
+            reply,
+        })
+        .await
+    }
+
+    pub async fn answer_secret(
+        &self,
+        item_id: ItemId,
+        answer: s1_protocol::ops::SecretReply,
+    ) -> Result<(), RpcError> {
+        self.ask(|reply| Command::AnswerSecret {
+            item_id,
+            answer,
+            reply,
+        })
+        .await
+    }
+
+    pub fn close_secret(&self, item_id: ItemId) {
+        self.send(Command::CloseSecret { item_id });
+    }
+
     pub(crate) async fn release_for_auth(&self, instances: Vec<String>) -> Result<(), RpcError> {
         self.ask(|reply| Command::ReleaseForAuth { instances, reply })
             .await
@@ -320,6 +368,7 @@ pub fn spawn(shared: Shared, thread_id: ThreadId) -> RuntimeHandle {
         approved_tools: HashSet::new(),
         session_allow: HashSet::new(),
         questions: HashMap::new(),
+        secret_cards: HashMap::new(),
         plan: None,
         cwd: PathBuf::new(),
         reload_pending: false,
@@ -351,6 +400,7 @@ struct Tool {
     created_at: i64,
     status: ItemStatus,
     body: ItemBody,
+    settled: bool,
 }
 
 struct Stream {
@@ -385,6 +435,7 @@ struct Runtime {
     approved_tools: HashSet<String>,
     session_allow: HashSet<String>,
     questions: HashMap<RequestId, (String, Item)>,
+    secret_cards: HashMap<ItemId, Item>,
     plan: Option<(ItemId, Vec<PlanEntry>)>,
     cwd: PathBuf,
     reload_pending: bool,
@@ -590,6 +641,26 @@ impl Runtime {
             } => {
                 let _ = reply.send(self.answer_question(&request_id, answers));
             }
+            Command::Show { body, reply } => {
+                let _ = reply.send(self.show(body));
+            }
+            Command::OpenSecret {
+                item_id,
+                body,
+                reply,
+            } => {
+                let _ = reply.send(self.open_secret(item_id, body));
+            }
+            Command::AnswerSecret {
+                item_id,
+                answer,
+                reply,
+            } => {
+                let _ = reply.send(self.answer_secret(&item_id, answer));
+            }
+            Command::CloseSecret { item_id } => {
+                self.settle_secret(&item_id, SecretStatus::Cancelled);
+            }
         }
     }
 
@@ -639,6 +710,7 @@ impl Runtime {
         self.driver(DriverCommand::Interrupt);
         self.cancel_permissions(PermissionOutcome::Cancelled);
         self.cancel_questions();
+        self.cancel_secrets();
     }
 
     fn switch_agent(&mut self, patch: &ThreadUpdateParams) -> Result<ThreadSummary, RpcError> {

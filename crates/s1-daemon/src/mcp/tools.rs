@@ -1,6 +1,9 @@
 pub mod attachments;
 pub mod background;
 pub mod capabilities;
+pub mod environment;
+mod guides;
+mod html;
 mod issues;
 pub mod launch;
 pub mod manage;
@@ -15,6 +18,7 @@ pub mod tasks;
 pub mod text;
 pub mod threads;
 pub mod transfer;
+pub mod user;
 pub mod worktrees;
 
 use std::sync::Arc;
@@ -87,6 +91,17 @@ s1_protocol::string_enum! {
         LinkIssue => "link_issue",
         UnlinkIssue => "unlink_issue",
         ListThreadIssues => "list_thread_issues",
+        ProjectCreate => "s1_project_create",
+        ProjectUpdate => "s1_project_update",
+        ProjectDelete => "s1_project_delete",
+        EnvironmentRead => "s1_environment_read",
+        EnvironmentPreferencesUpdate => "s1_environment_preferences_update",
+        WritePullRequestGuides => "write_pull_request_guides",
+        ReadPullRequestGuide => "read_pull_request_guide",
+        SendToUser => "send_to_user",
+        RequestSecret => "request_secret",
+        HtmlRender => "html_render",
+        ToolSearch => "tool_search",
     }
 }
 
@@ -130,6 +145,7 @@ impl ToolName {
 pub struct Context<'a> {
     pub engine: &'a Arc<Engine>,
     pub scope: &'a Scope,
+    pub exposure: Option<s1_provider::ToolExposure>,
     pub(super) push_approval: super::push_approval::ClientInput<'a>,
 }
 
@@ -157,6 +173,18 @@ impl Context<'_> {
             ));
         }
         Ok(caller)
+    }
+
+    pub fn environment_writer(&self) -> ToolResult<ThreadSummary> {
+        let caller = self.live_caller()?;
+        if Engine::may_change_environment(&caller) {
+            Ok(caller)
+        } else {
+            Err(ToolError::new(
+                FailureCode::CapabilityDenied,
+                "Changing projects or environment settings needs a live full-access/default calling thread or a full-access client.",
+            ))
+        }
     }
 
     pub fn thread(&self, thread_id: &ThreadId, base: &str) -> ToolResult<ThreadSummary> {
@@ -234,6 +262,7 @@ impl<'a> Context<'a> {
         Self {
             engine,
             scope,
+            exposure: None,
             push_approval: Default::default(),
         }
     }
@@ -294,7 +323,7 @@ impl From<ToolError> for CallError {
 
 pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<Value, CallError> {
     match tool {
-        ToolName::OrchestratorCapabilities => encode(capabilities::run(cx, decode(args)?)),
+        ToolName::OrchestratorCapabilities => encode(capabilities::run(cx, decode(args)?).await),
         ToolName::DelegateTask => encode(tasks::delegate(cx, decode(args)?).await),
         ToolName::TaskStatus => encode(tasks::status(cx, decode(args)?)),
         ToolName::TaskCancel => encode(tasks::cancel(cx, decode(args)?)),
@@ -316,7 +345,7 @@ pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         ToolName::ThreadConfigure => encode(manage::configure(cx, decode(args)?).await),
         ToolName::ThreadSearch => encode(search::search(cx, decode(args)?)),
         ToolName::ThreadTransfer => encode(transfer::transfer(cx, decode(args)?).await),
-        ToolName::WorktreeStatus => encode(worktrees::status(cx, decode(args)?)),
+        ToolName::WorktreeStatus => encode(worktrees::status(cx, decode(args)?).await),
         ToolName::WorktreeList => encode(worktrees::list(cx, decode(args)?).await),
         ToolName::WorktreeHandoff => encode(worktrees::handoff(cx, decode(args)?).await),
         ToolName::AttachmentPrepareUpload => encode(attachments::prepare_upload(cx, decode(args)?)),
@@ -349,6 +378,19 @@ pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         ToolName::LinkIssue => encode(issues::link(cx, decode(args)?).await),
         ToolName::UnlinkIssue => encode(issues::unlink(cx, decode(args)?).await),
         ToolName::ListThreadIssues => encode(issues::list_thread(cx, decode(args)?)),
+        ToolName::ProjectCreate => encode(projects::create(cx, decode(args)?).await),
+        ToolName::ProjectUpdate => encode(projects::update(cx, decode(args)?).await),
+        ToolName::ProjectDelete => encode(projects::delete(cx, decode(args)?).await),
+        ToolName::EnvironmentRead => encode(environment::read(cx, decode(args)?)),
+        ToolName::EnvironmentPreferencesUpdate => {
+            encode(environment::update_preferences(cx, decode(args)?).await)
+        }
+        ToolName::WritePullRequestGuides => encode(guides::write(cx, decode(args)?).await),
+        ToolName::ReadPullRequestGuide => encode(guides::read(cx, decode(args)?).await),
+        ToolName::SendToUser => encode(user::send_to_user(cx, decode(args)?).await),
+        ToolName::RequestSecret => encode(user::request_secret(cx, decode(args)?).await),
+        ToolName::HtmlRender => encode(html::render(cx, decode(args)?).await),
+        ToolName::ToolSearch => encode(super::exposure::search(cx, decode(args)?)),
     }
 }
 

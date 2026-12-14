@@ -1,8 +1,8 @@
 import { context } from "nsh";
 import { report } from "../../shared/feedback";
 import { mainFeed, sideFeed, type ThreadFeed } from "../../store/feed";
-import { answerQuestion, cancelRun, implementPlan, sendMessage, updateModel, updatePermission } from "../../store/threads";
-import type { ActionResult, AnswerView, FollowUp, ItemView, ModelSelectionView, PermissionMode, ThreadRef, ThreadView, TurnView } from "../../store/types";
+import { answerQuestion, answerSecret, cancelRun, declineSecret, implementPlan, sendMessage, updateModel, updatePermission } from "../../store/threads";
+import type { ActionResult, AnswerView, FollowUp, ItemView, ModelSelectionView, PermissionMode, SecretValueView, ThreadRef, ThreadView, TurnView } from "../../store/types";
 
 export type ThreadScope = {
   role: "main" | "side";
@@ -21,6 +21,8 @@ export type ThreadScope = {
   updatePermission: (mode: PermissionMode) => Promise<ActionResult>;
   implementPlan: (text: string) => Promise<ActionResult>;
   answerQuestion: (requestId: string, answers: AnswerView[]) => Promise<ActionResult>;
+  answerSecret: (itemId: string, values: SecretValueView[]) => Promise<ActionResult>;
+  declineSecret: (itemId: string) => Promise<ActionResult>;
   loadOlder: () => Promise<void>;
 };
 
@@ -52,6 +54,8 @@ function scopeOf(role: ThreadScope["role"], feed: ThreadFeed): ThreadScope {
       return thread ? implementPlan(thread, text) : missing();
     },
     answerQuestion: withThread(({ envId, threadId }, requestId: string, answers: AnswerView[]) => answerQuestion(envId, threadId, requestId, answers)),
+    answerSecret: withThread(({ envId, threadId }, itemId: string, values: SecretValueView[]) => answerSecret(envId, threadId, itemId, values)),
+    declineSecret: withThread(({ envId, threadId }, itemId: string) => declineSecret(envId, threadId, itemId)),
     loadOlder: () => feed.loadOlder(report),
   };
 }

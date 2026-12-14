@@ -327,6 +327,7 @@ mirror!(
         RestartUnsupported,
         UpdateUnsupported,
         UpdateFailed,
+        AgentStopped,
         Internal,
     } + {
         Unsupported,
@@ -751,6 +752,15 @@ mirror!(
 );
 
 mirror!(
+    SecretStatus = item::SecretStatus {
+        Pending,
+        Saved,
+        Declined,
+        Cancelled,
+    }
+);
+
+mirror!(
     EditorKind = workbench::EditorKind {
         Cursor,
         Vscode,
@@ -780,6 +790,9 @@ pub enum ItemKind {
     Generic,
     ContextReset,
     System,
+    SecretRequest,
+    HtmlRender,
+    SentMessage,
 }
 
 impl From<&item::ItemBody> for ItemKind {
@@ -799,6 +812,9 @@ impl From<&item::ItemBody> for ItemKind {
             Generic { .. } => Self::Generic,
             ContextReset { .. } => Self::ContextReset,
             System { .. } => Self::System,
+            SecretRequest { .. } => Self::SecretRequest,
+            HtmlRender { .. } => Self::HtmlRender,
+            SentMessage { .. } => Self::SentMessage,
         }
     }
 }

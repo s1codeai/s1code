@@ -193,6 +193,7 @@ impl Engine {
 
     pub fn set_paths(&self, paths: DaemonPaths) {
         self.shared.mcp.attachments.set_home(paths.home.clone());
+        self.shared.mcp.secrets.set_home(paths.home.clone());
         *self.paths.locked() = paths;
     }
 

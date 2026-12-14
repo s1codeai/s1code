@@ -1,4 +1,6 @@
 use serde_json::Value;
+use unicode_normalization::char::is_combining_mark;
+use unicode_segmentation::UnicodeSegmentation;
 
 const SUBAGENT_TITLE_MAX: usize = 72;
 const SUBAGENT_TITLE_KEEP: usize = 69;
@@ -15,8 +17,22 @@ pub fn truncate_utf16(text: &str, max: usize, keep: usize) -> String {
     if text.encode_utf16().count() <= max {
         return text.to_owned();
     }
-    let kept = s1_protocol::context::truncate_utf16(text, keep);
-    format!("{kept}...")
+    let mut kept: Vec<&str> = Vec::new();
+    let mut length = 0;
+    let mut next = "";
+    for grapheme in text.graphemes(true) {
+        let units = grapheme.encode_utf16().count();
+        if length + units > keep {
+            next = grapheme;
+            break;
+        }
+        kept.push(grapheme);
+        length += units;
+    }
+    while !kept.is_empty() && next.chars().next().is_some_and(is_combining_mark) {
+        next = kept.pop().unwrap_or_default();
+    }
+    format!("{}...", kept.concat())
 }
 
 pub fn subagent_title(
@@ -58,11 +74,57 @@ pub fn output_request_problem(schema: &Value, text: &str) -> Option<&'static str
     None
 }
 
+pub fn cut_graphemes(text: &str, limit: usize) -> (&str, bool) {
+    let mut starts = Vec::new();
+    let mut count = 0;
+    for (index, grapheme) in text.grapheme_indices(true) {
+        count += grapheme.chars().count();
+        if count > limit {
+            let mut end = index;
+            while end > 0 && text[end..].chars().next().is_some_and(is_combining_mark) {
+                end = starts.pop().unwrap_or(0);
+            }
+            return (&text[..end], true);
+        }
+        starts.push(index);
+    }
+    (text, false)
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn text_is_cut_at_whole_graphemes_like_t3() {
+        assert_eq!(cut_graphemes("abc", 3), ("abc", false));
+        assert_eq!(cut_graphemes("abcd", 3), ("abc", true));
+        assert_eq!(cut_graphemes("ab🇯🇵", 3), ("ab", true));
+        assert_eq!(cut_graphemes("aé", 2), ("aé", false));
+        assert_eq!(cut_graphemes("ae\u{301}", 2), ("a", true));
+    }
+
+    #[test]
+    fn titles_are_cut_between_whole_graphemes_like_t3() {
+        let flag = format!("{}\u{1f1ef}\u{1f1f5} and more", "a".repeat(76));
+        assert_eq!(
+            truncate_utf16(&flag, 80, 77),
+            format!("{}...", "a".repeat(76))
+        );
+        let myanmar = format!("{}\u{1000}\u{102c} and more work.", "a".repeat(76));
+        assert_eq!(
+            truncate_utf16(&myanmar, 80, 77),
+            format!("{}...", "a".repeat(76))
+        );
+        assert_eq!(truncate_utf16("short", 80, 77), "short");
+        let plain = "b".repeat(90);
+        assert_eq!(
+            truncate_utf16(&plain, 80, 77),
+            format!("{}...", "b".repeat(77))
+        );
+    }
 
     #[test]
     fn output_requests_are_checked_like_t3() {

@@ -410,6 +410,20 @@ async fn drives_session_mcp_instructions_sse_tools_approvals_and_interrupt() {
     assert!(recorded.iter().any(|(m, p, _)| {
         m == "PUT" && p == "/api/experimental/session/sess-oc-1/instructions/entries/s1code_orchestration_01"
     }));
+    let runtime: Vec<_> = recorded
+        .iter()
+        .filter(|(m, p, _)| {
+            m == "PUT"
+                && p == "/api/experimental/session/sess-oc-1/instructions/entries/s1code_runtime"
+        })
+        .collect();
+    assert_eq!(runtime.len(), 1);
+    assert!(
+        runtime[0].2["value"]
+            .as_str()
+            .unwrap()
+            .contains("through the OpenCode harness")
+    );
     assert!(recorded.iter().any(|(m, p, b)| m == "POST"
         && p == "/api/session/sess-oc-1/agent"
         && b["agent"] == "plan"));

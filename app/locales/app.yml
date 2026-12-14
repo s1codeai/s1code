@@ -2294,6 +2294,10 @@ state.waiting:
   en: "Waiting"
   zh-CN: "等待"
 
+state.needsYou:
+  en: "Needs you"
+  zh-CN: "待你处理"
+
 state.draft:
   en: "Draft"
   zh-CN: "草稿"
@@ -3763,6 +3767,10 @@ background.waiting:
 background.running:
   en: "Running · %{label}"
   zh-CN: "运行中 · %{label}"
+
+background.waitingOnYou:
+  en: "Waiting on you"
+  zh-CN: "等待你操作"
 
 background.waitingOn:
   en: "Waiting on %{work}"
@@ -10439,3 +10447,143 @@ usage.openCode.go:
 usage.openCode.console:
   en: "OpenCode Console"
   zh-CN: "OpenCode Console"
+
+failure.agentStopped:
+  en: "The agent that asked has stopped, so this request can't be answered."
+  zh-CN: "提出请求的 Agent 已停止，这个请求无法再回答。"
+
+secret.privacyHidden:
+  en: "Hidden from agent"
+  zh-CN: "不对 Agent 显示"
+
+secret.privacyFile:
+  en: "Agent access for 24h"
+  zh-CN: "Agent 可读取 24 小时"
+
+secret.noteHidden:
+  en: "Stored securely, never shown to the agent"
+  zh-CN: "安全保存，不会显示给 Agent"
+
+secret.noteFile:
+  en: "Kept out of chat, in a private file this agent's commands can read for 24 hours"
+  zh-CN: "不进入对话，保存在私有文件中，这个 Agent 的命令可在 24 小时内读取"
+
+secret.noteFiles:
+  en: "Kept out of chat, in private files this agent's commands can read for 24 hours"
+  zh-CN: "不进入对话，保存在私有文件中，这个 Agent 的命令可在 24 小时内读取"
+
+secret.placeholder:
+  en: "Paste the secret"
+  zh-CN: "粘贴密钥"
+
+secret.optional:
+  en: "%{label} (optional)"
+  zh-CN: "%{label}（可选）"
+
+secret.save:
+  en: "Save securely"
+  zh-CN: "安全保存"
+
+secret.decline:
+  en: "Decline"
+  zh-CN: "拒绝"
+
+secret.show:
+  en: "Show"
+  zh-CN: "显示"
+
+secret.hide:
+  en: "Hide"
+  zh-CN: "隐藏"
+
+secret.showLabel:
+  en: "Show %{label}"
+  zh-CN: "显示%{label}"
+
+secret.hideLabel:
+  en: "Hide %{label}"
+  zh-CN: "隐藏%{label}"
+
+secret.open:
+  en: "Open %{host}"
+  zh-CN: "打开 %{host}"
+
+secret.saved:
+  en: "Saved securely and kept private"
+  zh-CN: "已安全保存"
+
+secret.declined:
+  en: "Declined"
+  zh-CN: "已拒绝"
+
+secret.ended:
+  en: "Request ended"
+  zh-CN: "请求已结束"
+
+secret.failed:
+  en: "Could not answer the request. Try again."
+  zh-CN: "未能提交，请重试。"
+
+step.secretAsking:
+  en: "Asking for"
+  zh-CN: "正在索要"
+
+step.secretAsked:
+  en: "Asked for"
+  zh-CN: "索要了"
+
+explore.secrets.one:
+  en: "Asked for %{count} secret"
+  zh-CN: "索要密钥 %{count} 次"
+
+explore.secrets.other:
+  en: "Asked for %{count} secrets"
+  zh-CN: "索要密钥 %{count} 次"
+
+s1tool.ask.live:
+  en: "Asking for"
+  zh-CN: "正在索要"
+
+s1tool.ask.done:
+  en: "Asked for"
+  zh-CN: "索要了"
+
+s1tool.object.userMessage:
+  en: "a message"
+  zh-CN: "消息"
+
+s1tool.object.secret:
+  en: "a secret"
+  zh-CN: "密钥"
+
+s1tool.show.live:
+  en: "Showing"
+  zh-CN: "正在展示"
+
+s1tool.show.done:
+  en: "Showed"
+  zh-CN: "展示了"
+
+s1tool.object.page:
+  en: "a page"
+  zh-CN: "页面"
+
+render.showCode:
+  en: "Show code"
+  zh-CN: "显示代码"
+
+render.showDiagram:
+  en: "Show diagram"
+  zh-CN: "显示图表"
+
+render.enlarge:
+  en: "Enlarge diagram"
+  zh-CN: "放大图表"
+
+render.diagram:
+  en: "Diagram"
+  zh-CN: "图表"
+
+render.pageUnavailable:
+  en: "%{title} can't be shown here"
+  zh-CN: "此处无法显示「%{title}」"

@@ -326,6 +326,7 @@ pub async fn send_attachments(cx: &Context<'_>, args: SendArgs) -> ToolResult<Se
         None => caller.clone(),
     };
     cx.within_limits(&caller, &target)?;
+    super::messaging::ensure_sendable(&caller, &target)?;
     if target.archived {
         return Err(ToolError::invalid(
             "Unarchive the target thread before sending attachments.",

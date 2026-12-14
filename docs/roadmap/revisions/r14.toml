@@ -1,12 +1,13 @@
 revision = 14
 title = "v0.1 发布、远程与桌面进展、同一会话管理多个 PR 和 Issue"
 date = "2026-12-12"
-state = "draft"
+state = "adopted"
+seal = "fnv1a64:1d1c2810732c5a54"
 parent = 13
 summary = "按主线截至 #113 的进展校准 v0.1 发布、S1 Connect 正式环境、重启续跑和 Windows 桌面。在 M7 的 GitHub 基础上新增 M18，同一会话可管理多个 PR 和 Issue，逐项监听、查看状态并在全局列表与详情之间往返。"
 window_start = "2026-12-01"
 window_weeks = 12
-next = ["M19.2", "M19.3", "M19.1", "M19.4", "M19.7", "M19.5", "M19.6", "M19.8", "M18.2", "M18.3", "M18.4", "M18.5", "M18.6", "M4b.3", "M4b.11", "M9.2", "M8.1", "M13.3", "M8.8", "M13.H1", "M13.4", "M10.1"]
+next = ["M20.1", "M20.2", "M20.5", "M20.6", "M20.3", "M20.4", "M20.8", "M20.7", "M19.2", "M19.3", "M19.1", "M19.4", "M19.7", "M19.5", "M19.6", "M19.8", "M18.2", "M18.3", "M18.4", "M18.5", "M18.6", "M4b.3", "M4b.11", "M9.2", "M8.1", "M13.3", "M8.8", "M13.H1", "M13.4", "M10.1"]
 
 [[changes]]
 kind = "added"
@@ -218,6 +219,56 @@ kind = "rescoped"
 target = "G3"
 why = "原关卡只覆盖单个 PR。按日常工作方式要求同一会话能同时跟进多个 PR 和 Issue。"
 
+[[changes]]
+kind = "added"
+target = "M20"
+why = "开发者 2026-12-14 要求把 `/mcp` 工具与注入文本对齐到 T3 `cbbafdc5`：基线 `b1f4a74` 之后 T3 又改了 27 个工具与契约提交，s1code 缺少工具延迟暴露层与 `send_to_user`、`request_secret` 等工具。浏览器、设备、主题、反馈、Workflow 工具不移植；定时任务随 M10，关联环境随 M3b，MCP 服务器管理随 `M9.9`。精简方案在对齐完成后另行讨论。"
+
+[[changes]]
+kind = "added"
+target = "M20.1"
+why = "基线 `b1f4a74` 之后 T3 的工具与契约改动要先追平，后续各项都在它之上改同一份工具目录。"
+
+[[changes]]
+kind = "added"
+target = "M20.2"
+why = "agy、DeepSeek Harness、通用 ACP 与 OpenCode 每个会话都收到完整工具列表，T3 用延迟暴露只列核心工具。"
+
+[[changes]]
+kind = "added"
+target = "M20.3"
+why = "界面已支持点击文件链接；Claude 在工具调用前写的文字只以摘要返回，需要 `send_to_user` 让用户看到全文。"
+
+[[changes]]
+kind = "added"
+target = "M20.4"
+why = "Agent 现在只能在聊天里索要密码和 token，会留在对话记录里。"
+
+[[changes]]
+kind = "added"
+target = "M20.5"
+why = "项目与环境的读取和修改在界面已有，补上 `/mcp` 入口并让 `s1_project_clone` 的契约与 T3 一致。"
+
+[[changes]]
+kind = "added"
+target = "M20.6"
+why = "评审导览已随 `M19.8` 上线，只差 Agent 侧的读写工具。"
+
+[[changes]]
+kind = "added"
+target = "M20.7"
+why = "开发者 2026-12-11 批准恢复 `html_render`，在 `M9.1` 的渲染沙盒上实现。"
+
+[[changes]]
+kind = "added"
+target = "M20.8"
+why = "T3 现有 16 个用例文件，s1code 只移植了 3 个；新工具与行为修复需要对应的评测。"
+
+[[changes]]
+kind = "rescoped"
+target = "M9"
+why = "砍掉清单移除 `html_render` 工具，由 `M20.7` 在 `M9.1` 的渲染沙盒上实现；无头 Chromium 预检（`html_preview`）仍不做。"
+
 [[blocks]]
 id = "B16"
 name = "会话里的 PR 与 Issue"
@@ -257,6 +308,47 @@ name = "评审导览"
 goal = "在统一详情与 Code 标签之上接入 T3 Guide：Daemon 用文本生成写导览，界面按站点浏览并跳到改动。"
 items = ["M19.8"]
 after = ["M19.3", "M19.4", "M19.5"]
+
+[[blocks]]
+id = "B22"
+name = "共有工具追平 T3"
+goal = "先把现有 58 个工具的描述、参数、返回字段、可见条件与行为修到 T3 `cbbafdc5`，并更新注入文本。后面各块都改 `docs/orchestration-tools.json` 与 `catalog.rs`，所以这块先合入。"
+items = ["M20.1"]
+
+[[blocks]]
+id = "B23"
+name = "工具延迟暴露与按 Agent 注入"
+goal = "给不会自己延迟加载工具的 Agent 加 `tool_search` 与 `tool_call`，注入文本按 Agent 能力与实际挂载的工具选择。"
+items = ["M20.2"]
+after = ["M20.1"]
+
+[[blocks]]
+id = "B24"
+name = "只动 Daemon 的新工具"
+goal = "项目增删改、环境读取与偏好、评审导览读写。界面已有对应功能，只补 `/mcp` 入口。"
+items = ["M20.5", "M20.6"]
+after = ["M20.1"]
+
+[[blocks]]
+id = "B25"
+name = "需要界面的新工具"
+goal = "`send_to_user` 的消息条目、`request_secret` 的私密卡片与 `<runtime_info>`，走完整分层并覆盖原生与 Web。"
+items = ["M20.3", "M20.4"]
+after = ["M20.1"]
+
+[[blocks]]
+id = "B26"
+name = "`html_render`"
+goal = "在 `M9.1` 的渲染沙盒上实现 `html_render`，不做 `html_preview`，不放开网络。"
+items = ["M20.7"]
+after = ["M9.1", "M20.1"]
+
+[[blocks]]
+id = "B27"
+name = "评测追平"
+goal = "移植 T3 对应工具的评测用例，离线校验进 CI。"
+items = ["M20.8"]
+after = ["M20.2", "M20.3", "M20.4", "M20.5", "M20.6"]
 
 [[blocks]]
 id = "B0"
@@ -1817,6 +1909,82 @@ effort = "L"
 layers = ["P", "D", "C", "N", "A"]
 
 [[milestones]]
+id = "M20"
+name = "编排工具与注入文本对齐 T3 `cbbafdc5`"
+track = "critical"
+weeks = [3, 5]
+depends = ["M2", "M7", "M19"]
+goal = "Agent 在 s1code 里拿到的 `/mcp` 工具与注入文本，和 T3 `cbbafdc5` 在已有产品功能范围内一致。"
+result = "现有工具的描述、参数、返回与行为追平 T3；不会自己延迟加载工具的 Agent 只直接看到核心工具并用 `tool_search` 取其余工具；新增 `send_to_user`、`request_secret`、项目增删改、环境读取与偏好、评审导览读写和 `html_render`；评测用例同步移植。"
+notes = """
+**对照。** 以 T3 `cbbafdc5` 的 `apps/server/src/mcp/toolkits/*/tools.ts` 与 `handlers.ts`、`packages/contracts/src/orchestratorMcp.ts`、`apps/server/src/mcp/McpToolExposure.ts`、`advertisedJsonSchema.ts`、`McpInvocationContext.ts`、`packages/provider-core/src/server/orchestrationInstructions.ts`、`runtimeInstructions.ts` 与 `evals/mcp-tool-use/cases/` 为准。只替换品牌名。
+
+**不移植。** `preview_*`、`s1_preview_list`、`s1_preview_close`、`device_*`、`html_preview`、主题、反馈、`t3_workflow`、`t3_thread_group`、`t3_thread_force_stop`。定时任务 4 个工具随 M10，关联环境 4 个工具与 `thread_import` 随 M3b，MCP 服务器管理 2 个工具随 `M9.9`。对应的注入句子同样不加。
+
+**Agent 覆盖。** Claude Code、Codex、agy、DeepSeek Harness、pi、OpenCode、通用 ACP 每个都要给出挂载方式、直接可见的工具与注入文本的结论。
+
+**验收。** `crates/s1-daemon/tests/mcp.rs` 覆盖每个新工具与每条行为修复；`agent-context-budget.json` 按实测更新；需要界面的工具在原生与 Web、`en` 与 `zh-CN` 下各有截图；`crates/s1-daemon/tests/eval_cases.rs` 校验移植的用例。
+
+**精简。** 非 GitHub 线程是否注入 PR 关联段、未挂载工具的规则是否保留等偏差，在本里程碑完成后与开发者另行讨论，这里不做。
+"""
+
+[[milestones.items]]
+id = "M20.1"
+title = "共有工具追平 `b1f4a74` → `cbbafdc5`"
+detail = "`s1_background_wait` 的 `needsUserAction`、`s1_thread_send` 拒绝等待提问的线程与只读子 Agent 并返回 `read`、线程列表与读取的 `readOnly`、`waitingForInput`、`pendingQuestionRequestIds`、`s1_thread_launch` 的 `notifyOnCompletion`、`modelSelection` 的公布形状、`orchestrator_capabilities` 的 `refresh`、PR 工具的 `snoozedUntil`、`editedAt` 与本机失败码；PR 与 Issue 工具按 `advertisedJsonSchema` 压缩；`watch_pull_request` 与 `unwatch_pull_request` 对子线程隐藏；注入文本的措辞同步"
+effort = "L"
+layers = ["D"]
+
+[[milestones.items]]
+id = "M20.2"
+title = "工具延迟暴露与按 Agent 注入"
+detail = "照 T3 `McpToolExposure`：`s1code-tool-exposure` 头选择 `deferred` 或 `deferred-proxy`，只直接列出核心工具，`tool_search` 取其余工具，`tool_call` 代调。ACP 类 Agent 按各自能力选择模式。注入文本按是否有原生子 Agent、是否 `deferred-proxy` 与 ACP 交互模式选择变体"
+effort = "L"
+layers = ["D", "s1-acp", "s1-pi", "s1-opencode"]
+
+[[milestones.items]]
+id = "M20.3"
+title = "`<runtime_info>` 与 `send_to_user`"
+detail = "注入 `<runtime_info>`（harness、模型、文件链接与媒体嵌入格式）。`send_to_user` 把一段 Markdown 原样显示在线程里，Claude 带 `anthropic/alwaysLoad` 与对应说明"
+effort = "M"
+layers = ["P", "D", "C", "N", "A"]
+
+[[milestones.items]]
+id = "M20.4"
+title = "`request_secret`"
+detail = "私密卡片收集登录、token、配对码或 sudo 密码，返回一次性 `secretRef` 或只在命令里读取的文件；支持多字段、`optional` 与登录链接。密钥不进对话记录与日志。注入 T3 对应的一行规则"
+effort = "L"
+layers = ["P", "D", "C", "N", "A"]
+
+[[milestones.items]]
+id = "M20.5"
+title = "项目与环境工具"
+detail = "`s1_project_create`、`s1_project_update`、`s1_project_delete`，`s1_project_clone` 改回 T3 的「克隆后用 `s1_project_create` 登记」；`s1_environment_read` 与 `s1_environment_preferences_update`"
+effort = "M"
+layers = ["P", "D"]
+
+[[milestones.items]]
+id = "M20.6"
+title = "评审导览工具"
+detail = "`write_pull_request_guides` 与 `read_pull_request_guide`，复用 `M19.8` 的导览实现"
+effort = "S"
+layers = ["D"]
+
+[[milestones.items]]
+id = "M20.7"
+title = "`html_render`"
+detail = "在 `M9.1` 的渲染沙盒里显示 Agent 给出的完整 HTML 页面，位于最终回答上方。不做 `html_preview`，不放开网络，本地图片内联"
+effort = "L"
+layers = ["P", "D", "C", "N", "A"]
+
+[[milestones.items]]
+id = "M20.8"
+title = "评测用例追平"
+detail = "移植 T3 `evals/mcp-tool-use/cases/` 里与已挂载工具对应的用例：`orchestration` 的增量、`pull-requests`、`pr-tools-vs-cli`、`issues`、`projects`、`secrets`、`mid-turn-messages`、`file-links`、`background-wait`、`side-chats`，以及 `visual-preview` 中只涉及 `html_render` 的部分。执行器补上对应的评分逻辑"
+effort = "L"
+layers = ["evals", "xtask", "测试"]
+
+[[milestones]]
 id = "M8"
 name = "Provider 广度：能力声明、ACP、agy、DeepSeek Harness、pi、opencode"
 track = "providers"
@@ -2049,7 +2217,7 @@ notes = """
 
 **风险。** 这条线不管控就会无限膨胀：同一时刻最多 1 个在途 PR，凡是会拖慢关卡的项一律砍掉。行内渲染是对「没有 WebView」原则的破例，范围严格限定为渲染块。
 
-**砍掉。** T3 的 `html_render` 工具与无头 Chromium 预检、MCP Apps、渲染块访问公网 CDN、可编辑快捷键、提示词暂存、自定义主题。
+**砍掉。** T3 的无头 Chromium 预检（`html_preview`）、MCP Apps、渲染块访问公网 CDN、可编辑快捷键、提示词暂存、自定义主题。
 """
 
 [[milestones.items]]

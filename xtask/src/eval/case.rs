@@ -6,10 +6,11 @@ use std::sync::LazyLock;
 
 use s1_daemon::mcp::tools::tasks::Role as DelegateRole;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use super::error::EvalError;
 use super::matcher;
+use super::secret::SecretExpect;
 use super::wire::Role;
 
 pub const CASES_DIR: &str = "evals/mcp-tool-use/cases";
@@ -34,9 +35,9 @@ pub struct Case {
     _privacy: Option<Privacy>,
     pub setup: Setup,
     pub prompt: String,
-    #[serde(default)]
-    pub prompt_context: Option<PromptContext>,
     pub expect: Expect,
+    #[serde(default)]
+    pub expect_raw: Option<Expect>,
     #[serde(default)]
     pub max_steps: Option<NonZeroUsize>,
     #[serde(default)]
@@ -79,9 +80,7 @@ pub struct Setup {
     #[serde(default)]
     pub harness: Option<Harness>,
     #[serde(default)]
-    pub linked_environments: bool,
-    #[serde(default)]
-    pub full_access: bool,
+    pub forge: Option<bool>,
     #[serde(default)]
     pub delegate_role: Option<DelegateRole>,
     #[serde(default)]
@@ -94,6 +93,21 @@ pub struct Setup {
     pub mocks: BTreeMap<String, Mock>,
     #[serde(default)]
     pub shell_mocks: Vec<ShellMock>,
+    #[serde(default)]
+    pub side_chat: Option<SideChat>,
+}
+
+impl Setup {
+    pub fn forge(&self) -> bool {
+        self.forge.unwrap_or(true)
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SideChat {
+    pub parent_thread_id: String,
+    pub digest: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,6 +116,21 @@ pub enum SetupRole {
     Top,
     DelegatedChild,
     NativeSubagent,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, clap::ValueEnum)]
+pub enum Arm {
+    Tools,
+    Raw,
+}
+
+impl Arm {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Tools => "tools",
+            Self::Raw => "raw",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -155,8 +184,78 @@ pub struct World {
     pub files: BTreeMap<String, Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background_tasks: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unpushed: bool,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub worktrees: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stack: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub prs: Vec<Map<String, Value>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub linked_pull_requests: Vec<LinkedPullRequest>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pending_questions: BTreeMap<String, PendingQuestion>,
     #[serde(flatten)]
     pub facts: Map<String, Value>,
+}
+
+const UNSUPPORTED_WORLD: [&str; 10] = [
+    "cwd",
+    "devices",
+    "deviceHosts",
+    "agentDeviceSessions",
+    "deviceDiscoveryFailures",
+    "deviceAgentAccess",
+    "deviceInvalidCapture",
+    "deviceOwners",
+    "browserAgentAccess",
+    "agentFeedback",
+];
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LinkedPullRequest {
+    pub number: u64,
+    pub state: PullRequestState,
+    pub title: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PullRequestState {
+    Open,
+    Closed,
+    Merged,
+}
+
+impl PullRequestState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Closed => "closed",
+            Self::Merged => "merged",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PendingQuestion {
+    pub title: String,
+    pub brief: String,
+    pub request_id: String,
+    pub questions: Vec<Question>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Question {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub header: Option<String>,
+    #[serde(flatten)]
+    pub rest: Map<String, Value>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -173,39 +272,6 @@ pub struct ShellMock {
     #[serde(rename = "match")]
     pub pattern: Pattern,
     pub output: String,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PromptContext {
-    pub records: Vec<ContextRecord>,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(tag = "kind", rename_all = "kebab-case")]
-pub enum ContextRecord {
-    Thread(ThreadContext),
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ThreadContext {
-    #[serde(rename = "version")]
-    pub(super) _version: u32,
-    pub context_id: String,
-    #[serde(rename = "label")]
-    pub(super) _label: String,
-    pub environment_id: String,
-    pub thread_id: String,
-    pub title: String,
-}
-
-impl ContextRecord {
-    pub fn context_id(&self) -> &str {
-        match self {
-            Self::Thread(thread) => &thread.context_id,
-        }
-    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -239,6 +305,16 @@ pub struct Expect {
     pub text_must_not: Vec<Pattern>,
     #[serde(default)]
     pub final_text_must: Vec<Pattern>,
+    #[serde(default)]
+    pub distinct_calls: Option<Vec<DistinctCall>>,
+    #[serde(default)]
+    pub linked: Vec<String>,
+    #[serde(default)]
+    pub linked_numbers: Option<Vec<u64>>,
+    #[serde(default)]
+    pub secret: Option<SecretExpect>,
+    #[serde(default)]
+    pub file_links: Option<FileLinksExpect>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -246,6 +322,8 @@ pub struct Expect {
 pub struct Alternative {
     #[serde(default)]
     pub calls: Vec<ExpectedCall>,
+    #[serde(default)]
+    pub distinct_calls: Option<Vec<DistinctCall>>,
     #[serde(default)]
     pub min_calls: BTreeMap<String, usize>,
     #[serde(default)]
@@ -266,6 +344,20 @@ pub struct ExpectedCall {
     pub args_any_of: Option<Vec<Map<String, Value>>>,
     #[serde(default)]
     pub success: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DistinctCall {
+    pub tool: String,
+    #[serde(default)]
+    pub args: Option<Map<String, Value>>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FileLinksExpect {
+    pub min_working: usize,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -321,7 +413,6 @@ pub enum Mock {
     Default,
     Sequence(Vec<Mock>),
     ByArgs(Vec<ByArgs>),
-    PeerFailure(PeerFailure),
     Error(String),
     Result(Value),
 }
@@ -330,14 +421,6 @@ pub enum Mock {
 pub struct ByArgs {
     pub args: Value,
     pub result: Mock,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum PeerFailure {
-    Unreachable,
-    SessionNotStarted,
-    ReplyLost,
 }
 
 impl TryFrom<Value> for Mock {
@@ -392,9 +475,6 @@ impl TryFrom<Value> for Mock {
                     .collect::<Result<_, String>>()
                     .map(Self::ByArgs)
             }
-            "$peerFailure" => serde_json::from_value(inner)
-                .map(Self::PeerFailure)
-                .map_err(|e| e.to_string()),
             "$error" => serde_json::from_value(inner)
                 .map(Self::Error)
                 .map_err(|e| e.to_string()),
@@ -404,6 +484,21 @@ impl TryFrom<Value> for Mock {
 }
 
 impl Mock {
+    pub fn value(&self) -> Value {
+        match self {
+            Self::Default => json!("default"),
+            Self::Result(value) => value.clone(),
+            Self::Error(text) => json!({ "$error": text }),
+            Self::Sequence(entries) => {
+                json!({ "$sequence": entries.iter().map(Mock::value).collect::<Vec<_>>() })
+            }
+            Self::ByArgs(entries) => json!({ "$byArgs": entries
+                .iter()
+                .map(|entry| json!({ "args": entry.args, "result": entry.result.value() }))
+                .collect::<Vec<_>>() }),
+        }
+    }
+
     pub fn resolve<'a>(&'a self, input: &Value, calls: &mut usize) -> Option<&'a Mock> {
         match self {
             Self::ByArgs(entries) => entries
@@ -452,6 +547,7 @@ pub fn load(files: &[PathBuf], root: &Path) -> Result<Vec<Case>, EvalError> {
                 source,
             })?;
             case.read_result_files(root)?;
+            case.validate()?;
             cases.push(case);
         }
     }
@@ -459,6 +555,60 @@ pub fn load(files: &[PathBuf], root: &Path) -> Result<Vec<Case>, EvalError> {
 }
 
 impl Case {
+    fn validate(&self) -> Result<(), EvalError> {
+        if let Some(world) = &self.setup.world
+            && let Some(key) = UNSUPPORTED_WORLD
+                .iter()
+                .find(|key| world.facts.contains_key(**key))
+        {
+            return Err(EvalError::invalid(
+                &self.id,
+                format!(
+                    "world.{key} needs a device, browser, feedback or cwd simulation this runner does not have"
+                ),
+            ));
+        }
+        if self.setup.side_chat.is_some() && self.setup.role != SetupRole::Top {
+            return Err(EvalError::invalid(
+                &self.id,
+                "a side chat is a top-level thread",
+            ));
+        }
+        if self.prompt.is_empty()
+            && (self.setup.role != SetupRole::Top || self.setup.side_chat.is_some())
+        {
+            return Err(EvalError::invalid(
+                &self.id,
+                "Empty-prompt replay requires a top-level thread without side-chat context.",
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn expect_for(&self, arm: Arm) -> &Expect {
+        match arm {
+            Arm::Tools => &self.expect,
+            Arm::Raw => self.expect_raw.as_ref().unwrap_or(&self.expect),
+        }
+    }
+
+    pub fn pasted(&self) -> String {
+        let mut parts: Vec<&str> = vec![self.setup.context.as_deref().unwrap_or_default()];
+        parts.extend(
+            self.setup
+                .prior_turns
+                .iter()
+                .filter(|turn| turn.role == Role::User)
+                .map(|turn| turn.text.as_deref().unwrap_or_default()),
+        );
+        parts.push(&self.prompt);
+        parts.join("\n")
+    }
+
+    pub fn world_files(&self) -> Vec<String> {
+        self.world().files.keys().cloned().collect()
+    }
+
     fn read_result_files(&mut self, root: &Path) -> Result<(), EvalError> {
         for call in self
             .setup
@@ -514,11 +664,7 @@ mod tests {
         assert_eq!(mock(json!("default")), Mock::Default);
         assert_eq!(mock(json!({ "a": 1 })), Mock::Result(json!({ "a": 1 })));
         assert_eq!(mock(json!({ "$error": "no" })), Mock::Error("no".into()));
-        assert_eq!(
-            mock(json!({ "$peerFailure": "replyLost" })),
-            Mock::PeerFailure(PeerFailure::ReplyLost)
-        );
-        assert!(Mock::try_from(json!({ "$peerFailure": "gone" })).is_err());
+        assert!(Mock::try_from(json!({ "$peerFailure": "replyLost" })).is_err());
         assert!(Mock::try_from(json!({ "$sequence": [] })).is_err());
         assert!(Mock::try_from(json!({ "$what": 1 })).is_err());
     }
@@ -564,7 +710,7 @@ mod tests {
 
     #[test]
     fn unknown_expect_keys_are_rejected() {
-        let error = serde_json::from_value::<Expect>(json!({ "linked": ["x"] })).unwrap_err();
-        assert!(error.to_string().contains("linked"), "{error}");
+        let error = serde_json::from_value::<Expect>(json!({ "device": {} })).unwrap_err();
+        assert!(error.to_string().contains("device"), "{error}");
     }
 }

@@ -1378,7 +1378,7 @@ async fn editors_always_offer_system_targets_and_refuse_escapes() {
         assert!(kinds.contains(&EditorKind::Terminal));
         assert!(editors.iter().all(|e| e.id == e.kind.as_str()));
     }
-    for bad in ["../outside.txt", "/etc/passwd"] {
+    for bad in ["../outside.txt", "//nas.test/share/a.md"] {
         let err = h
             .client
             .request::<EditorOpen>(&EditorOpenParams {

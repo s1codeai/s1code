@@ -117,7 +117,7 @@ function ChildMark(props: { thread: ThreadView }) {
   const state = computed(() => rowState(props.thread));
   const kind = () => agentKind(props.thread.agentId, props.thread.envId);
   return (
-    <If when={state() !== "attention"} else={<StatusGlyph state="attention" testID={`glyph-${props.thread.threadId}`} />}>
+    <If when={state() !== "attention"} else={<StatusGlyph state="attention" needsYou={props.thread.waitingOnUser} testID={`glyph-${props.thread.threadId}`} />}>
       <AgentLogo kind={kind()} mono={markTone(state())} pulse={state() === "working"} testID={`glyph-${props.thread.threadId}`} />
     </If>
   );
@@ -177,6 +177,7 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
   const issue = () => (child() ? undefined : props.thread.issues[0]);
   const hasMarks = () => props.thread.pinned || remote() || pullRequests() !== null || issue() !== undefined || props.thread.runningSubagents > 0;
   const shownPlan = () => plan() && state() === ownState();
+  const needsYou = () => props.thread.waitingOnUser && state() === ownState();
   const actions = () => {
     if (isNarrow()) return <NarrowActions thread={props.thread} foldable={foldable()} />;
     return isLive() ? <HoverActions thread={props.thread} gate={gate} /> : undefined;
@@ -202,7 +203,7 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
       leading={
         <View class="w-[18px] shrink-0 items-center">
           <If when={!child()} else={<ChildMark thread={props.thread} />}>
-            <StatusGlyph plan={shownPlan()} state={state()} identity={threadKey(props.thread)} testID={`glyph-${props.thread.threadId}`} />
+            <StatusGlyph plan={shownPlan()} needsYou={needsYou()} state={state()} identity={threadKey(props.thread)} testID={`glyph-${props.thread.threadId}`} />
           </If>
         </View>
       }
@@ -259,8 +260,12 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
         </View>
       ) : undefined}
       trailingLabel={
-        <If when={state() === "waiting"} else={<Txt size="small" tone="4" tabular>{formatAge(props.thread.updatedAt, Date.now(), true)}</Txt>}>
-          <Txt size="small" tone="3" testID={`thread-waiting-${props.thread.threadId}`}>{t("state.waiting")}</Txt>
+        <If when={needsYou()} else={
+          <If when={state() === "waiting"} else={<Txt size="small" tone="4" tabular>{formatAge(props.thread.updatedAt, Date.now(), true)}</Txt>}>
+            <Txt size="small" tone="3" testID={`thread-waiting-${props.thread.threadId}`}>{t("state.waiting")}</Txt>
+          </If>
+        }>
+          <Txt size="small" tone="2" testID={`thread-needs-you-${props.thread.threadId}`}>{t("state.needsYou")}</Txt>
         </If>
       }
       onPressDown={gate.down}

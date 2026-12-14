@@ -9,7 +9,8 @@ use s1_protocol::task::InteractionMode;
 use s1_provider::attachment::{SavedAttachment, prompt_text};
 use s1_provider::tool::ToolOutput;
 use s1_provider::{
-    DriverCommand, DriverHandle, EventSink, McpServerConfig, SessionConfig, StartError, TurnOptions,
+    DriverCommand, DriverHandle, EventSink, Instruction, McpServerConfig, SessionConfig,
+    StartError, TurnOptions,
 };
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -112,15 +113,19 @@ async fn mount_instructions(server: &ManagedServer, session_id: &str, config: &S
         if instruction.text.trim().is_empty() {
             continue;
         }
-        let path = format!(
-            "/api/experimental/session/{session_id}/instructions/entries/{}",
-            instruction.key
-        );
-        let _ = server
-            .client
-            .put_json(&path, json!({"value": instruction.text}))
-            .await;
+        put_instruction(&server.client, session_id, instruction).await;
     }
+}
+
+async fn put_instruction(client: &Client, session_id: &str, instruction: &Instruction) -> bool {
+    let path = format!(
+        "/api/experimental/session/{session_id}/instructions/entries/{}",
+        instruction.key
+    );
+    client
+        .put_json(&path, json!({"value": instruction.text}))
+        .await
+        .is_ok_and(|(status, _)| status.is_success())
 }
 
 enum Input {
@@ -146,6 +151,7 @@ struct Session<'a> {
     approvals: Approvals,
     turn: TurnState,
     catalog: Value,
+    runtime: Option<String>,
 }
 
 impl<'a> Session<'a> {
@@ -173,6 +179,7 @@ impl<'a> Session<'a> {
             approvals: Approvals::default(),
             turn: TurnState::default(),
             catalog,
+            runtime: None,
         }
     }
 
@@ -313,6 +320,7 @@ impl<'a> Session<'a> {
         let delivery = if self.busy {
             Delivery::Steer
         } else {
+            self.sync_runtime().await;
             Delivery::Prompt
         };
         let body = prompt_body(&text, &attachments, delivery).await;
@@ -331,6 +339,21 @@ impl<'a> Session<'a> {
                     Usage::default(),
                 );
             }
+        }
+    }
+
+    async fn sync_runtime(&mut self) {
+        let runtime = s1_provider::RuntimeInfo {
+            harness: "OpenCode",
+            model: self.model.as_deref(),
+            ..Default::default()
+        }
+        .instruction();
+        if self.runtime.as_deref() == Some(runtime.text.as_str()) {
+            return;
+        }
+        if put_instruction(self.client, self.session_id, &runtime).await {
+            self.runtime = Some(runtime.text);
         }
     }
 

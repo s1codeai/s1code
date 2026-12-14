@@ -699,3 +699,164 @@ async fn global_stack_finds_branch_neighbors_without_a_linked_thread() {
     assert_eq!(result["layers"][0]["number"], 7);
     assert_eq!(result["layers"][2]["number"], 10);
 }
+
+impl ReviewFixture {
+    fn live_caller(&self) -> crate::mcp::Scope {
+        use crate::store::NewThread;
+        use s1_protocol::event::TurnTrigger;
+        let thread = self
+            .engine
+            .store()
+            .create_thread(
+                NewThread {
+                    project_id: self.project_id.clone(),
+                    parent_thread_id: None,
+                    title: "Guides".into(),
+                    agent_id: "fake".into(),
+                    model_id: None,
+                    effort: None,
+                    service_tier: None,
+                    permission_mode: PermissionMode::FullAccess,
+                    interaction_mode: Default::default(),
+                    created_by: Default::default(),
+                    creation_source: Default::default(),
+                },
+                s1_protocol::model::now_ms(),
+            )
+            .unwrap();
+        self.engine
+            .store()
+            .start_turn(
+                &thread.thread_id,
+                &s1_protocol::ids::TurnId::new(),
+                TurnTrigger::User,
+                s1_protocol::model::now_ms(),
+            )
+            .unwrap();
+        crate::mcp::Scope {
+            thread_id: thread.thread_id,
+            provider_session_id: "fixture".into(),
+            agent_id: "fake".into(),
+            subagent: false,
+            capabilities: [crate::mcp::Capability::Orchestration].into(),
+        }
+    }
+
+    async fn tool(&self, scope: &crate::mcp::Scope, tool: &str, args: Value) -> Value {
+        use crate::mcp::tools;
+        let context = tools::Context::new(&self.engine, scope);
+        let name = tools::ToolName::parse(tool).unwrap();
+        match tools::call(&context, name, args.as_object().unwrap().clone()).await {
+            Ok(value) => value,
+            Err(tools::CallError::Failed(error)) => json!({"message": error.message}),
+            Err(other) => panic!("{other:?}"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn review_guide_tools_start_join_and_read_the_ui_guide_like_t3() {
+    use s1_protocol::review_guide::{GuideFailure, GuideRun, GuideStatus};
+    let fixture = ReviewFixture::with_launcher(true).await;
+    let scope = fixture.live_caller();
+    let url = "https://github.com/s1-test/demo/pull/1";
+    let write = json!({"pullRequests":[{"url":url}]});
+    let off = fixture
+        .tool(&scope, "write_pull_request_guides", write.clone())
+        .await;
+    assert_eq!(off["guides"][0]["outcome"], "failed", "{off}");
+    let empty = fixture
+        .tool(&scope, "read_pull_request_guide", json!({"url":url}))
+        .await;
+    assert_eq!(
+        empty,
+        json!({"host":"github.com","repository":"s1-test/demo","number":1,"url":url,
+            "guide":null,"run":null,"currentHeadSha":"a".repeat(40),"stale":false})
+    );
+
+    fixture.enable_guides().await;
+    let mut events = fixture.engine.hub().subscribe_env();
+    let started = fixture
+        .tool(&scope, "write_pull_request_guides", write.clone())
+        .await;
+    assert_eq!(
+        started,
+        json!({"guides":[{"host":"github.com","repository":"s1-test/demo","number":1,"url":url,
+            "outcome":"started","detail":null}]})
+    );
+    assert_eq!(
+        events.recv().await.unwrap().event["run"]["status"],
+        "running"
+    );
+    assert_eq!(events.recv().await.unwrap().event["run"]["status"], "ready");
+    let read = fixture
+        .tool(
+            &scope,
+            "read_pull_request_guide",
+            json!({"repository":"s1-test/demo","number":1}),
+        )
+        .await;
+    assert_eq!(read["run"], Value::Null, "{read}");
+    assert_eq!(read["stale"], false);
+    let guide = &read["guide"];
+    assert_eq!(guide["headSha"], "a".repeat(40));
+    assert_eq!(guide["modelSelection"]["instanceId"], "fake");
+    assert!(guide["modelSelection"]["model"].is_string());
+    assert!(guide["generatedAt"].as_str().unwrap().ends_with('Z'));
+    let excerpt = &guide["stops"][0]["excerpts"][0];
+    assert_eq!(excerpt["path"], "src/parser.rs");
+    assert_eq!(excerpt["side"], "new");
+    assert!(excerpt.get("lines").is_none());
+    assert!(guide["stops"][0].get("otherFiles").is_none());
+
+    let target: s1_protocol::forge_list::ForgeListTarget =
+        serde_json::from_value(fixture.target(1)).unwrap();
+    let running = GuideRun {
+        target: target.clone(),
+        head_sha: "a".repeat(40),
+        started_at: 1,
+        status: GuideStatus::Running,
+        failure: None,
+        finished_at: None,
+    };
+    {
+        let mut runs = fixture.engine.review_guides.locked();
+        runs.clear();
+        runs.push(running);
+    }
+    let joined = fixture
+        .tool(&scope, "write_pull_request_guides", write.clone())
+        .await;
+    assert_eq!(joined["guides"][0]["outcome"], "running", "{joined}");
+    let reading = fixture
+        .tool(&scope, "read_pull_request_guide", json!({"url":url}))
+        .await;
+    assert_eq!(
+        reading["run"],
+        json!({"_tag":"Running","headSha":"a".repeat(40),"startedAt":"1970-01-01T00:00:00.001Z"})
+    );
+    {
+        let mut runs = fixture.engine.review_guides.locked();
+        runs[0].status = GuideStatus::Failed;
+        runs[0].failure = Some(GuideFailure::Generation);
+        runs[0].finished_at = Some(2);
+    }
+    let failed = fixture
+        .tool(&scope, "read_pull_request_guide", json!({"url":url}))
+        .await;
+    assert_eq!(
+        failed["run"],
+        json!({"_tag":"Failed","headSha":"a".repeat(40),"failedAt":"1970-01-01T00:00:00.002Z",
+            "detail":"The text generation model could not write the guide."})
+    );
+
+    let mut state: Value = serde_json::from_slice(&fs::read(&fixture.state).unwrap()).unwrap();
+    state["values"]["pull"]["head"]["sha"] = json!("b".repeat(40));
+    fs::write(&fixture.state, serde_json::to_vec(&state).unwrap()).unwrap();
+    let moved = fixture
+        .tool(&scope, "read_pull_request_guide", json!({"url":url}))
+        .await;
+    assert_eq!(moved["currentHeadSha"], "b".repeat(40));
+    assert_eq!(moved["guide"]["headSha"], "a".repeat(40));
+    assert_eq!(moved["stale"], true);
+}

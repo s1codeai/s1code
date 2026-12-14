@@ -127,11 +127,15 @@ impl Engine {
             checks.await;
             self.publish_agents();
         } else {
-            self.launcher().maintenance.reset_checks();
-            self.launcher().forget_catalogs();
-            self.refresh_agents().await;
+            self.reprobe_agent_catalogs().await;
         }
         Ok(self.agents())
+    }
+
+    pub(crate) async fn reprobe_agent_catalogs(&self) {
+        self.launcher().maintenance.reset_checks();
+        self.launcher().forget_catalogs();
+        self.refresh_agents().await;
     }
 
     pub(crate) async fn refresh_provider(

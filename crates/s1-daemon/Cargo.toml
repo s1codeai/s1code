@@ -68,6 +68,7 @@ uuid = { workspace = true, features = ["serde"] }
 time.workspace = true
 jsonschema.workspace = true
 unicode-normalization.workspace = true
+unicode-segmentation.workspace = true
 portable-pty.workspace = true
 notify = "8.2"
 memchr = "2"

@@ -1,22 +1,44 @@
-import { type JSX, type ViewRef } from "nsh";
+import { signal, windowSize, type JSX, type ViewRef } from "nsh";
 import { Popover as BasePopover } from "nsh/base";
+import { latest, watch } from "../lib/reactive";
 import { popupMargin } from "./layout";
 import { floating, InPopover } from "./styles";
 import { ease } from "./motion";
 
 const popoverGap = 8;
+const preferredMinimum = 200;
+export const popoverMargin = () => Math.max(12, popupMargin());
 
-export type PopoverAnchor = { view: ViewRef | null; top: number | null };
+export type PopoverSide = "top" | "bottom";
+export type PopoverFit = { placement: PopoverSide; height: number | undefined };
 
-export function popupHeightAbove(anchor: PopoverAnchor | undefined, margin: number): number | undefined {
-  return anchor?.top == null ? undefined : Math.max(0, anchor.top - margin - popoverGap - 2);
+export function popoverRoom(active: () => boolean) {
+  const view = signal<ViewRef | null>(null);
+  const room = signal<Record<PopoverSide, number> | null>(null);
+  const measure = latest();
+  watch(() => [view(), windowSize(), active()] as const, ([target, size]) => {
+    const fresh = measure();
+    void target?.measure().then((found) => {
+      if (!fresh() || !found) return;
+      const top = found.pagePosition.y;
+      room.set({ top, bottom: size.height - top - found.bounds.size.height });
+    });
+  });
+  const fit = (preferred: PopoverSide): PopoverFit => {
+    const sides = room();
+    if (!sides) return { placement: preferred, height: undefined };
+    const other: PopoverSide = preferred === "top" ? "bottom" : "top";
+    const placement = sides[preferred] >= preferredMinimum || sides[preferred] >= sides[other] ? preferred : other;
+    return { placement, height: Math.max(0, sides[placement] - popoverMargin() - popoverGap - 2) };
+  };
+  return { ref: (target: ViewRef) => view.set(target), fit };
 }
 
 export type PopoverProps = {
   open: boolean;
   trigger?: JSX.Element;
   anchor?: ViewRef | null;
-  placement?: "top" | "bottom";
+  placement?: PopoverSide;
   align?: "start" | "end";
   offset?: number;
   margin?: number;

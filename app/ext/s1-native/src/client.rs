@@ -16,9 +16,10 @@ use s1_protocol::ops::{
     AgentRefresh, AgentRefreshParams, Empty, PermissionResolve, PermissionResolveParams,
     ProjectCloneCancel, ProjectCloneRetry, ProjectCloneStart, ProjectEnsureScratch, ProjectRemove,
     ProjectUpdate, ProjectUpdateParams, ProviderRefresh, ProviderRefreshParams, QuestionAnswer,
-    QuestionAnswerParams, RunCancel, SettingsUpdate, ThreadLinkPullRequest, ThreadMoveToWorktree,
-    ThreadUnlinkPullRequest, ThreadUpdate, ThreadUpdateParams, WorktreeRestore,
-    WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
+    QuestionAnswerParams, RunCancel, SecretAnswer, SecretAnswerParams, SecretReply, SettingsUpdate,
+    ThreadLinkPullRequest, ThreadMoveToWorktree, ThreadUnlinkPullRequest, ThreadUpdate,
+    ThreadUpdateParams, WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal,
+    WorktreeSetupRetry,
 };
 use s1_protocol::project_clone::{ProjectCloneActionParams, ProjectCloneStartParams};
 use s1_protocol::pull_request::{
@@ -64,7 +65,7 @@ use crate::view::env::{
     AgentView, DaemonInfoView, EnvironmentView, ModelSelectionView, ProjectGroupView, ProjectView,
     SettingsView,
 };
-use crate::view::item::{AnswerView, AttachmentView, ItemUpdate, ItemView};
+use crate::view::item::{AnswerView, AttachmentView, ItemUpdate, ItemView, SecretValueView};
 use crate::view::thread::{
     ApprovalView, MessageOptions, ThreadListUpdate, ThreadOptions, ThreadView, TurnView,
 };
@@ -1151,6 +1152,45 @@ impl Client {
                 .collect(),
         };
         actions::perform::<QuestionAnswer>(&env_id, &params).await
+    }
+
+    pub fn secret_ready(
+        env_id: String,
+        thread_id: String,
+        item_id: String,
+        values: Vec<SecretValueView>,
+    ) -> bool {
+        secret_reply(&env_id, &thread_id, &item_id, values).is_some()
+    }
+
+    pub async fn answer_secret(
+        env_id: String,
+        thread_id: String,
+        item_id: String,
+        values: Vec<SecretValueView>,
+    ) -> ActionResult {
+        let Some(answer) = secret_reply(&env_id, &thread_id, &item_id, values) else {
+            return ActionResult::failed(FailureCode::InvalidParams);
+        };
+        let params = SecretAnswerParams {
+            thread_id: ThreadId::from_raw(thread_id),
+            item_id: ItemId::from_raw(item_id),
+            answer,
+        };
+        actions::perform::<SecretAnswer>(&env_id, &params).await
+    }
+
+    pub async fn decline_secret(
+        env_id: String,
+        thread_id: String,
+        item_id: String,
+    ) -> ActionResult {
+        let params = SecretAnswerParams {
+            thread_id: ThreadId::from_raw(thread_id),
+            item_id: ItemId::from_raw(item_id),
+            answer: SecretReply::Decline,
+        };
+        actions::perform::<SecretAnswer>(&env_id, &params).await
     }
 
     pub fn drafts_restore(saved: String) -> drafts::DraftRestore {
@@ -2248,6 +2288,14 @@ impl Client {
         workspace::read_tool_image(&env_id, thread_id, item_id, index).await
     }
 
+    pub async fn html_render_read(
+        env_id: String,
+        thread_id: String,
+        attachment_id: String,
+    ) -> Option<String> {
+        workspace::read_html_render(&env_id, thread_id, attachment_id).await
+    }
+
     pub async fn terminal_open(
         env_id: String,
         thread_id: String,
@@ -2297,6 +2345,24 @@ impl Client {
     pub async fn terminal_detach(env_id: String, terminal_id: String) -> ActionResult {
         terminal::detach(&env_id, terminal_id).await
     }
+}
+
+fn secret_reply(
+    env_id: &str,
+    thread_id: &str,
+    item_id: &str,
+    values: Vec<SecretValueView>,
+) -> Option<SecretReply> {
+    let fields = topics::secret_fields(
+        env_id,
+        &ThreadId::from_raw(thread_id),
+        &ItemId::from_raw(item_id),
+    )?;
+    let values = values
+        .into_iter()
+        .map(|entry| (entry.key, entry.value))
+        .collect();
+    s1_client_core::secret::reply(fields.as_deref(), &values)
 }
 
 #[cfg(test)]

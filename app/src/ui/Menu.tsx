@@ -256,6 +256,7 @@ export type MenuTriggerProps = {
   truncate?: boolean;
   compactLabel?: string;
   iconTone?: "2" | "success" | "merged";
+  ref?: (view: ViewRef) => void;
 };
 
 const triggerLooks: Record<MenuTriggerVariant, { frame: string; height: 24 | 28; clipped: boolean; quiet: boolean; chevron: boolean }> = {
@@ -300,6 +301,7 @@ export function MenuTrigger(props: MenuTriggerProps) {
   const capsule = CapsuleControls();
   return (
     <View
+      ref={props.ref}
       testID={props.testID}
       accessibilityLabel={picker() ? [props.label, props.detail].filter(Boolean).join(", ") : undefined}
       tooltip={props.tooltip}

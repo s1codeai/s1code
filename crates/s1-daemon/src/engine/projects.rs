@@ -152,36 +152,48 @@ impl Engine {
     }
 
     pub(crate) async fn remove_project(&self, params: ProjectRef) -> Result<(), RpcError> {
+        self.delete_project(&params.project_id, true).await?;
+        Ok(())
+    }
+
+    pub(crate) async fn delete_project(
+        &self,
+        project_id: &ProjectId,
+        force: bool,
+    ) -> Result<ProjectSummary, RpcError> {
         let _clone_action = self.project_clones.action.lock().await;
-        if self.store().project(&params.project_id)?.is_scratch() {
+        let project = self.store().project(project_id)?;
+        if project.is_scratch() {
             return Err(scratch_refused());
         }
-        if self
-            .store()
-            .threads()?
-            .iter()
-            .any(|thread| thread.project_id == params.project_id && thread.worktree_setup.is_some())
-        {
+        let threads = self.threads_to_delete(project_id, force)?;
+        if threads.iter().any(|thread| thread.worktree_setup.is_some()) {
             return Err(ErrorCode::ThreadBusy.into());
         }
-        let threads: Vec<ThreadId> = self
-            .store()
-            .threads()?
-            .into_iter()
-            .filter(|t| t.project_id == params.project_id)
-            .map(|t| t.thread_id)
-            .collect();
         for thread in &threads {
-            self.stop_runtime(thread).await;
-            self.terminals.close_thread(thread);
+            self.stop_runtime(&thread.thread_id).await;
+            self.terminals.close_thread(&thread.thread_id);
         }
-        self.discard_project_clone(&params.project_id).await;
-        self.store().remove_project(&params.project_id)?;
+        self.discard_project_clone(project_id).await;
+        self.threads_to_delete(project_id, force)?;
+        self.store().remove_project(project_id)?;
         self.clean_up_checkpoints();
         self.hub().publish_env(&EnvEvent::ProjectRemoved {
-            project_id: params.project_id,
+            project_id: project_id.clone(),
         });
-        Ok(())
+        Ok(project)
+    }
+
+    fn threads_to_delete(
+        &self,
+        project_id: &ProjectId,
+        force: bool,
+    ) -> Result<Vec<ThreadSummary>, RpcError> {
+        let threads = self.store().project_threads(project_id)?;
+        if !force && !threads.is_empty() {
+            return Err(RpcError::new(ErrorCode::InvalidParams).with("reason", "project_not_empty"));
+        }
+        Ok(threads)
     }
 
     pub(crate) async fn project_worktree_refs(

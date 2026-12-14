@@ -188,6 +188,7 @@ impl Credentials {
                 | GitProcessError::Read(_)
                 | GitProcessError::Timeout(_)
                 | GitProcessError::MissingExitCode
+                | GitProcessError::HooksUnreadable
                 | GitProcessError::Exit { .. } => Error::Unreachable,
             })?;
         if !output.success() || output.stdout_truncated {
