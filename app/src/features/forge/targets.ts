@@ -14,14 +14,17 @@ export type ReviewEntry = {
 
 export const requestedPullRequest = signal<{ url: string; guideTarget?: ForgeTargetView } | null>(null);
 
-export function pullRequestFromUrl(url: string): PullRequestReference | undefined {
-  const match = /^https?:\/\/([\w.-]+)\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d*)\/?(?:[?#].*)?$/i.exec(url);
-  if (!match) return;
-  const [, host, repository, rawNumber] = match;
+function forgeReference(url: string, kind: "pull" | "issues"): PullRequestReference | undefined {
+  const match = /^https?:\/\/([\w.-]+)\/([\w.-]+\/[\w.-]+)\/(pull|issues)\/([1-9]\d*)\/?(?:[?#].*)?$/i.exec(url);
+  if (!match || match[3]?.toLowerCase() !== kind) return;
+  const [, host, repository, , rawNumber] = match;
   const number = Number(rawNumber);
   if (!host || !repository || !Number.isSafeInteger(number) || number > 0xffffffff) return;
   return { host, repository, number };
 }
+
+export const pullRequestFromUrl = (url: string) => forgeReference(url, "pull");
+export const issueFromUrl = (url: string) => forgeReference(url, "issues");
 
 function repositoryOf(value: Pick<ForgeTargetView, "host" | "repository">) {
   return `${value.host}/${value.repository}`.toLowerCase();

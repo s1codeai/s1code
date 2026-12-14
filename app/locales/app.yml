@@ -4174,6 +4174,14 @@ link.openFile:
   en: "Open in file viewer"
   zh-CN: "在文件查看器中打开"
 
+link.openPullRequest:
+  en: "Open pull request"
+  zh-CN: "打开拉取请求"
+
+link.openIssue:
+  en: "Open issue"
+  zh-CN: "打开议题"
+
 s1tool.sentence:
   en: "%{verb} %{object}"
   zh-CN: "%{verb}%{object}"

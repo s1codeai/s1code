@@ -1,5 +1,6 @@
 import { LOCAL } from "../../store/session";
 import type { ThreadRef } from "../../store/types";
+import { issueFromUrl, pullRequestFromUrl } from "../forge/targets";
 import { relativePath, safeDecode } from "./paths";
 
 export type FileLinkTarget = { path: string; line?: number };
@@ -70,11 +71,11 @@ export function fileTarget(url: string, root: string | undefined): FileLinkTarge
   return line ? { path: normalized, line } : { path: normalized };
 }
 
-export type LinkKind = "thread" | "file";
+export type LinkKind = "thread" | "file" | "pullRequest" | "issue";
 
 export const LINK_TAG = "s1link";
 
-const MARKDOWN_LINK = /\[([^[\]\n]{1,512})\]\(<?([^()\s<>]+)>?\)/g;
+const LINK = /\[([^[\]\n]{1,512})\]\(<?([^()\s<>]+)>?\)|<?(https?:\/\/[\w.-]+\/[\w.-]+\/[\w.-]+\/(?:pull|issues)\/[1-9]\d*)\/?>?/g;
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
 
 function escapeHtml(text: string): string {
@@ -83,16 +84,25 @@ function escapeHtml(text: string): string {
 
 function linkKind(url: string, root: string | undefined): LinkKind | null {
   if (threadTarget(url, LOCAL)) return "thread";
+  if (pullRequestFromUrl(url)) return "pullRequest";
+  if (issueFromUrl(url)) return "issue";
   if (/^[a-z][a-z0-9+.-]*:/i.test(url) && !url.startsWith("file://")) return null;
   return fileTarget(url, root) ? "file" : null;
 }
 
+export function forgeLabel(url: string): string | undefined {
+  const reference = pullRequestFromUrl(url) ?? issueFromUrl(url);
+  return reference ? `${reference.repository.split("/").at(-1) ?? reference.repository}#${reference.number}` : undefined;
+}
+
 function tagLinks(text: string, root: string | undefined): string {
-  return text.replace(MARKDOWN_LINK, (match: string, label: string, url: string, offset: number, whole: string) => {
-    if (whole[offset - 1] === "!") return match;
-    const kind = linkKind(url, root);
-    if (!kind) return match;
-    return `<${LINK_TAG} kind="${kind}" href="${encodeURIComponent(url)}">${escapeHtml(label)}</${LINK_TAG}>`;
+  return text.replace(LINK, (match: string, label: string | undefined, url: string | undefined, bare: string | undefined, offset: number, whole: string) => {
+    const href = url ?? bare;
+    if (!href || whole[offset - 1] === "!") return match;
+    const kind = linkKind(href, root);
+    const text = label ?? forgeLabel(href);
+    if (!kind || !text) return match;
+    return `<${LINK_TAG} kind="${kind}" href="${encodeURIComponent(href)}">${escapeHtml(text)}</${LINK_TAG}>`;
   });
 }
 

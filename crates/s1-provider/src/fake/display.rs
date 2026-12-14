@@ -130,7 +130,7 @@ impl Turn<'_> {
             .map(|path| format!("![Parser flow](<{}>)\n\n", path.display()))
             .unwrap_or_default();
         let example = format!(
-            "## Render samples\n\n{image}![Missing preview](missing-preview.png)\n\n```mermaid\nflowchart LR\n  Input --> Parser --> Output\n```\n\n```html\n<article><h1>Parser report</h1></article>\n```\n\n```html\n<script>void 0</script><img src=\"https://example.invalid/preview.png\">\n```\n\n```text\n{}\n```",
+            "## Render samples\n\nThe parser lives in [parser.rs](src/parser.rs), configured by [Cargo.toml](Cargo.toml) and described in [README.md](README.md). It shipped in https://github.com/example/parser/pull/12 for https://github.com/example/parser/issues/4.\n\n{image}![Missing preview](missing-preview.png)\n\n```mermaid\nflowchart LR\n  Input --> Parser --> Output\n```\n\n```html\n<article><h1>Parser report</h1></article>\n```\n\n```html\n<script>void 0</script><img src=\"https://example.invalid/preview.png\">\n```\n\n```text\n{}\n```",
             "large block\n".repeat(768)
         );
         self.message(&example).await

@@ -51,13 +51,6 @@ const stepIcons: Record<ItemKind, (value: ItemView) => IconName> = {
   generic: toolIcon,
 };
 
-function stepFile(value: ItemView | undefined): string | undefined {
-  if (!value) return undefined;
-  if (value.kind === "editDiff") return value.newPath ?? value.path;
-  if (value.viewedImage) return value.viewedImage;
-  return value.kind === "readSearch" && value.action === "read" && value.target ? value.target : undefined;
-}
-
 const planIcons: Record<PlanEntryStatus, IconName> = {
   completed: "check-circle",
   inProgress: "loader",
@@ -345,7 +338,6 @@ export function ItemStep(props: { itemId: string; nested: boolean; tail: boolean
             <StepLine
               testID={scopedTestId(scope, `step-${props.itemId}`)}
               icon={stepIcons[current().kind](current())}
-              file={stepFile(current())}
               text={text()}
               active={props.tail}
               open={shown()}
@@ -374,7 +366,6 @@ export function ExploredStep(props: { rowKey: string; itemIds: string[]; open: b
       <StepLine
         testID={scopedTestId(scope, "trace-segment")}
         icon={icon()}
-        file={stepFile(active())}
         text={text()}
         active={props.tail}
         open={props.open}

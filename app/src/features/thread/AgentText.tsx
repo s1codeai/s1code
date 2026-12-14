@@ -1,34 +1,43 @@
 import { View } from "nsh";
 import { LOCAL, rootOf } from "../../store/session";
 import { Markdown, type MarkdownTag } from "../../ui/Markdown";
-import { Mention } from "../../ui/Mention";
+import { Mention, type MentionKind } from "../../ui/Mention";
 import { fileTarget, LINK_TAG, tagInternalLinks, threadTarget } from "./links";
 import { Footer, turnHover } from "./Footer";
 import { threadImageResolver } from "./images";
 import { openLink } from "./open";
 import { safeDecode } from "./paths";
-import { fileHint, threadHint } from "./references";
+import { fileHint, forgeReference, threadHint } from "./references";
 import type { TurnFooter } from "./rows";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 
 export function LinkReference(props: { node: MarkdownTag; root: string | undefined; envId: string; size?: "body" | "small" }) {
+  const scope = ThreadScopeContext();
   const url = () => safeDecode(props.node.attributes?.href ?? "");
   const label = () => props.node.text ?? "";
   const thread = () => threadTarget(url(), props.envId);
-  const file = () => (thread() ? null : fileTarget(url(), props.root));
+  const forge = () => (thread() ? undefined : forgeReference(url(), scope.thread()));
+  const file = () => (thread() || forge() ? null : fileTarget(url(), props.root));
+  const kind = (): MentionKind => {
+    if (thread()) return "thread";
+    return forge()?.kind ?? "file";
+  };
   const hint = () => {
     const target = thread();
     if (target) return threadHint(target, label());
+    const reference = forge();
+    if (reference) return reference.hint;
     const path = file();
     return path ? fileHint(path.path, path.line) : undefined;
   };
   return (
     <Mention
-      kind={thread() ? "thread" : "file"}
+      kind={kind()}
+      state={forge()?.state}
       label={label()}
       place="message"
       size={props.size}
-      copyText={label()}
+      copyText={forge() ? url() : label()}
       hint={hint()}
       onPress={() => openLink(url())}
     />

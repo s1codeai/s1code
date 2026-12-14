@@ -44,3 +44,14 @@ test("internal links become tagged nodes outside code while external links stay 
     "```",
   ]);
 });
+
+test("pull request and issue links become tagged references, bare or labelled", () => {
+  const text = "Opened https://github.com/s1codeai/s1code/pull/105 for [the fix](https://github.com/s1codeai/s1code/issues/7), see [https://github.com/a/b/pull/3](https://github.com/a/b/pull/3).";
+  expect(tagInternalLinks(text, "/repo")).toBe([
+    'Opened <s1link kind="pullRequest" href="https%3A%2F%2Fgithub.com%2Fs1codeai%2Fs1code%2Fpull%2F105">s1code#105</s1link>',
+    ' for <s1link kind="issue" href="https%3A%2F%2Fgithub.com%2Fs1codeai%2Fs1code%2Fissues%2F7">the fix</s1link>,',
+    ' see <s1link kind="pullRequest" href="https%3A%2F%2Fgithub.com%2Fa%2Fb%2Fpull%2F3">https://github.com/a/b/pull/3</s1link>.',
+  ].join(""));
+  expect(tagInternalLinks("`https://github.com/a/b/pull/3` and https://github.com/a/b/tree/main", "/repo"))
+    .toBe("`https://github.com/a/b/pull/3` and https://github.com/a/b/tree/main");
+});

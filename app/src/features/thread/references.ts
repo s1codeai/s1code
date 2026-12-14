@@ -2,8 +2,9 @@ import { t } from "nsh/i18n";
 import { joinParts } from "../../i18n/format";
 import { projectOf, agentOf, threadOf } from "../../store/session";
 import { modelFamilyName, modelOf } from "../../store/models";
-import type { ThreadRef } from "../../store/types";
-import type { MentionHint } from "../../ui/Mention";
+import type { PullRequestState, ThreadRef, ThreadView } from "../../store/types";
+import type { MentionHint, MentionState } from "../../ui/Mention";
+import { issueFromUrl, pullRequestFromUrl } from "../forge/targets";
 import { agentName, workspaceName } from "../../shared/names";
 
 export function modelReference(agentId: string, modelId: string, envId: string): { label: string; agentKind: string; hint: MentionHint } | undefined {
@@ -29,4 +30,37 @@ export function fileHint(path: string, line?: number): MentionHint {
     label: line ? t("detail.location", { path, line }) : path,
     detail: t("link.openFile"),
   };
+}
+
+const sameLink = (a: string, b: string) => a.replace(/\/+$/, "").toLowerCase() === b.replace(/\/+$/, "").toLowerCase();
+
+const stateLabels: Record<MentionState, () => string> = {
+  open: () => t("pr.open"),
+  draft: () => t("pr.draft"),
+  merged: () => t("pr.merged"),
+  closed: () => t("pr.closed"),
+};
+
+function mentionState(state: PullRequestState, draft: boolean): MentionState {
+  return state === "open" && draft ? "draft" : state;
+}
+
+export function forgeReference(url: string, thread: ThreadView | undefined): { kind: "pullRequest" | "issue"; hint: MentionHint; state?: MentionState } | undefined {
+  const pull = pullRequestFromUrl(url);
+  const reference = pull ?? issueFromUrl(url);
+  if (!reference) return undefined;
+  const key = `${reference.repository}#${reference.number}`;
+  if (pull) {
+    const linked = thread?.pullRequests.find((pr) => sameLink(pr.url, url));
+    const state = linked?.state ? mentionState(linked.state, linked.isDraft) : undefined;
+    const detail = state ? stateLabels[state]() : t("link.openPullRequest");
+    return {
+      kind: "pullRequest",
+      state,
+      hint: linked?.title ? { label: linked.title, detail: joinParts([key, detail]) } : { label: key, detail },
+    };
+  }
+  const issue = thread?.issues.find((entry) => sameLink(entry.url, url));
+  const detail = t("link.openIssue");
+  return { kind: "issue", hint: issue?.title ? { label: issue.title, detail: joinParts([key, detail]) } : { label: key, detail } };
 }

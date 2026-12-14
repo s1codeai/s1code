@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { nextFrame } from "../../lib/timers";
 import { openFileInWorkbench } from "../../shared/panes";
 import { CodeBlock } from "../../ui/CodeBlock";
-import { FileIcon } from "../../ui/FileIcon";
+import { Icon } from "../../ui/Icon";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import { well } from "../../ui/styles";
@@ -81,7 +81,7 @@ export function ShellCommand(props: { command: string }) {
 export function FileHeader(props: { path: string; label: string; canOpen: boolean; line?: number; trailer?: string; children?: JSX.Element }) {
   return (
     <View class="min-w-0 flex-row items-center gap-1.5 border-b border-line-1 px-3 py-1.5">
-      <FileIcon path={props.path} size={14} />
+      <Icon name="file" size={14} tone="3" />
       <If when={props.canOpen} else={<Txt size="small" tone="2" lines={1} shrink middle>{props.label}</Txt>}>
         <Pressable
           shape="inline"
