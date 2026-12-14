@@ -2,7 +2,7 @@
 
 > **状态**：v4 已于 2026-12-01 确认。M2 本机编排已落地（`crates/s1-daemon/src/mcp/`，测试 `crates/s1-daemon/tests/mcp.rs`）；尚未对齐项见 §13.1，延后范围见 §2 与 §4.3。
 > **方针**：契约与行为完全对照 T3 Code，T3 有现成做法的地方一律照搬，不自己设计；代码按 Rust 的惯常写法实现（§13）。只替换品牌名；不属于编排、s1code 也还没有的产品功能（PR、浏览器预览、设备等）暂不挂载，上线时同样照搬。
-> **工具定义**：57 个工具的完整定义见 [orchestration-tools.json](./orchestration-tools.json)，对齐 T3 `b1f4a74`。GitHub 工作区挂载 15 个 PR 与 CI 工具和 8 个 Issue 工具。Issue 工具支持按 URL 或仓库内编号读取，评论和状态变更限于项目绑定的仓库。
+> **工具定义**：65 个工具的完整定义见 [orchestration-tools.json](./orchestration-tools.json)，对齐 T3 `b1f4a74`。GitHub 工作区挂载 15 个 PR 与 CI 工具和 8 个 Issue 工具。Issue 工具支持按 URL 或仓库内编号读取，评论和状态变更限于项目绑定的仓库。
 
 ---
 
@@ -104,7 +104,14 @@ flowchart LR
 | | `s1_thread_transfer` | `t3_thread_transfer` | 总是 | M2 |
 | 项目 | `s1_project_list` | `t3_project_list` | 总是 | M2 |
 | | `s1_project_read` | `t3_project_read` | 总是 | M2 |
-| | `s1_project_clone` | `t3_project_clone` | Full access 与默认交互模式 | M16.15 |
+| | `s1_project_create` | `t3_project_create` | 总是 | M20.5 |
+| | `s1_project_update` | `t3_project_update` | 总是 | M20.5 |
+| | `s1_project_delete` | `t3_project_delete` | 总是 | M20.5 |
+| | `s1_project_clone` | `t3_project_clone` | 总是 | M16.15 |
+| 环境 | `s1_environment_read` | `t3_environment_read` | 总是 | M20.5 |
+| | `s1_environment_preferences_update` | `t3_environment_preferences_update` | 总是 | M20.5 |
+| 评审导览 | `write_pull_request_guides` | 同名 | 总是 | M20.6 |
+| | `read_pull_request_guide` | 同名 | 总是 | M20.6 |
 | 附件 | `s1_attachment_prepare_upload` | `t3_attachment_prepare_upload` | 总是 | M2 |
 | | `s1_attachment_discard` | `t3_attachment_discard` | 总是 | M2 |
 | | `s1_thread_send_attachments` | `t3_thread_send_attachments` | 总是 | M2 |
@@ -115,6 +122,8 @@ flowchart LR
 | | `s1_thread_handoff` | `t3_thread_handoff` | 关联环境开启 | M3 |
 
 - **线程内**：T3 的 `hiddenFromOutsideClients`，外部 MCP 客户端看不到。
+- **项目与环境的写操作**：照 T3 `writesEnvironment`，调用时要求调用线程有进行中的一轮（否则 `parent_not_active`），且为 Full access 与默认交互模式（否则 `capability_denied`）。`s1_project_clone` 只克隆，登记交给 `s1_project_create`。工具与界面走同一组 Daemon 函数：项目增删改用 `project.create` / `projects.createNew` / `project.update` / `project.remove` 背后的函数，`autoPull`、`defaultThreadEnvMode` 与环境偏好用 `settings.update`，评审导览用 `sourceControl.pullRequest.reviewGuide` / `generateReviewGuide`。
+- **项目与环境字段**：只暴露 s1code 有对应功能的字段。项目没有脚本、附加目录、图标、置顶、归档与改目录，`defaultModelSelection` 只有 `instanceId`；环境没有 `backgroundActivity` 与 `machine`，`environmentId` 固定为 `local`。
 - **关联环境开启**：T3 的 `hiddenWhileLinksOff`。`environmentId` 参数在所有工具上一直都在，与 T3 一致。
 - **`t3_thread_import`** 是 `linkedCallersOnly`，只允许关联的 Daemon 调用，属于 Daemon 之间的协议（§9），不列入 Agent 的工具。
 
@@ -141,7 +150,7 @@ flowchart LR
 | `schedule_task` 等 4 个定时工具 | Phase 3「定时任务」 |
 | `request_secret`、`send_to_user` 及其说明 | 对应能力上线时 |
 | `<runtime_info>`（告诉 Agent 运行在哪个 harness、文件链接与媒体嵌入格式） | 界面支持点击文件链接与嵌入媒体时 |
-| 浏览器预览、设备、HTML 渲染、主题、项目增删改、反馈、MCP 服务管理 | 不在当前规划内 |
+| 浏览器预览、设备、HTML 渲染、主题、反馈、MCP 服务管理 | 不在当前规划内 |
 
 ### 4.4 返回值与错误
 
@@ -364,7 +373,7 @@ sequenceDiagram
 
 ## 11. 评测与预算（照 T3）
 
-- **评测**：83 条用例移植自 T3 `evals/mcp-tool-use`（MIT），只替换品牌名。另有一条 s1code 的克隆与登记用例。Rust 执行器 `cargo xtask mcp-tool-use` 支持 Claude 模型（见 [evals/mcp-tool-use/README.md](../evals/mcp-tool-use/README.md)）。CI 跑离线用例校验（`crates/s1-daemon/tests/eval_cases.rs`）。调整注入文本或工具 schema 时，手动运行定向付费样本前先跑 `--dry-run`。
+- **评测**：83 条用例移植自 T3 `evals/mcp-tool-use`（MIT），只替换品牌名。另有一条 s1code 的「克隆后登记」用例。Rust 执行器 `cargo xtask mcp-tool-use` 支持 Claude 模型（见 [evals/mcp-tool-use/README.md](../evals/mcp-tool-use/README.md)）。CI 跑离线用例校验（`crates/s1-daemon/tests/eval_cases.rs`）。调整注入文本或工具 schema 时，手动运行定向付费样本前先跑 `--dry-run`。
 - **预算棘轮**：照 T3 #25785，`crates/s1-daemon/src/mcp/budget.rs` 对照提交基线 JSON 断言精确相等，`.github/workflows/agent-context-budget.yml` 在字节增长时拦截 PR，除非贴上 `agent-context-increase` 标签。运行 `cargo xtask mcp-tool-use --context` 查看当前字节数。
 
 ---

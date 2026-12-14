@@ -1849,3 +1849,473 @@ async fn thread_tools_agree_on_stored_background_work() {
     assert!(settle["sequence"].is_number(), "{settle}");
     assert!(store.thread(&id).unwrap().organization.settled());
 }
+
+fn thread_with_modes(
+    h: &Harness,
+    permission_mode: PermissionMode,
+    interaction_mode: s1_protocol::task::InteractionMode,
+) -> ThreadSummary {
+    h.engine
+        .store()
+        .create_thread(
+            NewThread {
+                project_id: h.thread.project_id.clone(),
+                parent_thread_id: None,
+                title: "Caller".into(),
+                agent_id: "fake".into(),
+                model_id: None,
+                effort: None,
+                service_tier: None,
+                permission_mode,
+                interaction_mode,
+                created_by: Default::default(),
+                creation_source: Default::default(),
+            },
+            now_ms(),
+        )
+        .unwrap()
+}
+
+fn make_live(h: &Harness, thread: &ThreadSummary) {
+    h.engine
+        .store()
+        .start_turn(
+            &thread.thread_id,
+            &TurnId::new(),
+            TurnTrigger::User,
+            now_ms(),
+        )
+        .unwrap();
+}
+
+fn with_home(h: &Harness) -> tempfile::TempDir {
+    let home = tempfile::tempdir().unwrap();
+    h.engine.set_paths(DaemonPaths {
+        home: home.path().to_path_buf(),
+        ..Default::default()
+    });
+    home
+}
+
+fn real_dir(parent: &std::path::Path, name: &str) -> String {
+    let path = parent.join(name);
+    std::fs::create_dir_all(&path).unwrap();
+    canonicalize(&path).unwrap().display().to_string()
+}
+
+#[tokio::test]
+async fn environment_and_review_guide_tools_are_listed_for_every_thread_like_t3() {
+    let h = harness().await;
+    let limited = thread_with_modes(
+        &h,
+        PermissionMode::AutoAcceptEdits,
+        s1_protocol::task::InteractionMode::Default,
+    );
+    let list = rpc(&h, &token_for(&h, &limited), "tools/list", json!({})).await;
+    let names: Vec<&str> = list["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    for name in [
+        "s1_project_create",
+        "s1_project_update",
+        "s1_project_delete",
+        "s1_project_clone",
+        "s1_environment_read",
+        "s1_environment_preferences_update",
+        "write_pull_request_guides",
+        "read_pull_request_guide",
+    ] {
+        assert!(names.contains(&name), "{name} is not listed");
+    }
+}
+
+#[tokio::test]
+async fn project_tools_register_update_and_delete_like_t3() {
+    let h = harness().await;
+    let home = with_home(&h);
+    let token = token(&h);
+    let root = real_dir(home.path(), "app");
+    let create = json!({"title":"App","workspaceRoot":root});
+    let idle = call(&h, &token, "s1_project_create", create.clone()).await;
+    assert_eq!(idle["code"], "parent_not_active", "{idle}");
+    make_live(&h, &h.thread);
+
+    let created = call(&h, &token, "s1_project_create", create.clone()).await;
+    assert_eq!(created["title"], "App", "{created}");
+    assert_eq!(created["workspaceRoot"], root.as_str());
+    assert_eq!(created["defaultModelSelection"], Value::Null);
+    let id = created["id"].as_str().unwrap().to_owned();
+    let read = call(&h, &token, "s1_project_read", json!({"projectId":id})).await;
+    assert_eq!(read["workspaceRoot"], root.as_str());
+
+    let again = call(&h, &token, "s1_project_create", create).await;
+    assert_eq!(again["code"], "invalid_request");
+    assert_eq!(
+        again["message"],
+        "The workspace is already registered to a project."
+    );
+    let model = call(
+        &h,
+        &token,
+        "s1_project_create",
+        json!({"title":"Other","workspaceRoot":real_dir(home.path(), "other"),"defaultModelSelection":{"instanceId":"fake"}}),
+    )
+    .await;
+    assert_eq!(
+        model["message"],
+        "Creating a project does not set its default model; set defaultModelSelection afterwards with s1_project_update."
+    );
+    let titled = call(
+        &h,
+        &token,
+        "s1_project_create",
+        json!({"title":"Fresh idea","defaultModelSelection":null}),
+    )
+    .await;
+    let fresh = std::path::PathBuf::from(titled["workspaceRoot"].as_str().unwrap());
+    assert_eq!(titled["title"], "Fresh idea", "{titled}");
+    assert!(fresh.join("README.md").is_file());
+    assert!(fresh.join(".git").exists());
+    let titled_model = call(
+        &h,
+        &token,
+        "s1_project_create",
+        json!({"title":"Else","defaultModelSelection":{"instanceId":"fake"}}),
+    )
+    .await;
+    assert_eq!(
+        titled_model["message"],
+        "A project started from its title takes only a title; set defaultModelSelection afterwards with s1_project_update."
+    );
+
+    let updated = call(
+        &h,
+        &token,
+        "s1_project_update",
+        json!({"projectId":id,"title":"Renamed","autoPull":true,"defaultThreadEnvMode":"worktree","defaultModelSelection":{"instanceId":"fake"}}),
+    )
+    .await;
+    assert_eq!(updated["title"], "Renamed", "{updated}");
+    assert_eq!(updated["autoPull"], true);
+    assert_eq!(updated["defaultThreadEnvMode"], "worktree");
+    assert_eq!(updated["defaultModelSelection"]["instanceId"], "fake");
+    let read = call(&h, &token, "s1_project_read", json!({"projectId":id})).await;
+    assert_eq!(read["title"], "Renamed");
+    assert_eq!(read["autoPull"], true);
+    assert_eq!(read["defaultThreadEnvMode"], "worktree");
+    let project_id = s1_protocol::ids::ProjectId::from_raw(&id);
+    assert_eq!(
+        h.engine.store().project(&project_id).unwrap().name,
+        "Renamed"
+    );
+    let cleared = call(
+        &h,
+        &token,
+        "s1_project_update",
+        json!({"projectId":id,"defaultModelSelection":null,"defaultThreadEnvMode":null,"autoPull":false}),
+    )
+    .await;
+    assert_eq!(cleared["defaultModelSelection"], Value::Null, "{cleared}");
+    assert_eq!(cleared["defaultThreadEnvMode"], Value::Null);
+    assert_eq!(cleared["autoPull"], false);
+    assert_eq!(cleared["title"], "Renamed");
+    let missing = call(
+        &h,
+        &token,
+        "s1_project_update",
+        json!({"projectId":"prj_missing","title":"X"}),
+    )
+    .await;
+    assert_eq!(missing["code"], "invalid_request");
+    assert_eq!(missing["message"], "The project was not found.");
+
+    h.engine
+        .store()
+        .create_thread(
+            NewThread {
+                project_id: project_id.clone(),
+                parent_thread_id: None,
+                title: "Work".into(),
+                agent_id: "fake".into(),
+                model_id: None,
+                effort: None,
+                service_tier: None,
+                permission_mode: PermissionMode::FullAccess,
+                interaction_mode: Default::default(),
+                created_by: Default::default(),
+                creation_source: Default::default(),
+            },
+            now_ms(),
+        )
+        .unwrap();
+    let busy = call(&h, &token, "s1_project_delete", json!({"projectId":id})).await;
+    assert_eq!(busy["code"], "invalid_request");
+    assert_eq!(
+        busy["message"],
+        "The project is not empty; force=true is required to delete it."
+    );
+    assert!(h.engine.store().project(&project_id).is_ok());
+    let deleted = call(
+        &h,
+        &token,
+        "s1_project_delete",
+        json!({"projectId":id,"force":true}),
+    )
+    .await;
+    assert_eq!(deleted["id"], id.as_str(), "{deleted}");
+    let gone = call(&h, &token, "s1_project_read", json!({"projectId":id})).await;
+    assert_eq!(gone["code"], "invalid_request");
+    assert!(std::path::Path::new(&root).is_dir());
+    let deleted_again = call(&h, &token, "s1_project_delete", json!({"projectId":id})).await;
+    assert_eq!(deleted_again["message"], "The project was not found.");
+
+    let scratch = h.engine.ensure_scratch_project().await.unwrap();
+    let refused = call(
+        &h,
+        &token,
+        "s1_project_delete",
+        json!({"projectId":scratch.project_id,"force":true}),
+    )
+    .await;
+    assert_eq!(
+        refused["message"],
+        "\"No project\" is the built-in scratch project and cannot be deleted through MCP. The user can remove it in Settings."
+    );
+}
+
+#[tokio::test]
+async fn environment_writes_need_a_live_full_access_default_caller() {
+    use s1_protocol::task::InteractionMode;
+    let h = harness().await;
+    let home = with_home(&h);
+    let denied = "Changing projects or environment settings needs a live full-access/default calling thread or a full-access client.";
+    for (permission, interaction) in [
+        (PermissionMode::AutoAcceptEdits, InteractionMode::Default),
+        (PermissionMode::FullAccess, InteractionMode::Plan),
+    ] {
+        let caller = thread_with_modes(&h, permission, interaction);
+        make_live(&h, &caller);
+        let token = token_for(&h, &caller);
+        for (tool, args) in [
+            (
+                "s1_project_create",
+                json!({"title":"App","workspaceRoot":real_dir(home.path(), "app")}),
+            ),
+            (
+                "s1_project_update",
+                json!({"projectId":h.thread.project_id,"title":"X"}),
+            ),
+            (
+                "s1_project_delete",
+                json!({"projectId":h.thread.project_id,"force":true}),
+            ),
+            (
+                "s1_project_clone",
+                json!({"remoteUrl":"https://github.com/acme/demo","destinationPath":home.path().join("clone")}),
+            ),
+            (
+                "s1_environment_preferences_update",
+                json!({"enableProviderUpdateChecks":false}),
+            ),
+        ] {
+            let refused = call(&h, &token, tool, args).await;
+            assert_eq!(refused["code"], "capability_denied", "{tool}: {refused}");
+            assert_eq!(refused["message"], denied);
+        }
+    }
+    assert_eq!(h.engine.store().projects().unwrap().len(), 1);
+    assert!(h.engine.settings().maintenance.agent_update_checks());
+}
+
+#[tokio::test]
+async fn environment_read_and_preferences_update_round_trip_like_t3() {
+    let h = harness().await;
+    let token = token(&h);
+    let read = call(&h, &token, "s1_environment_read", json!({})).await;
+    assert_eq!(read["environmentId"], "local", "{read}");
+    assert_eq!(read["label"], "test");
+    assert!(
+        read["serverVersion"]
+            .as_str()
+            .is_some_and(|v| !v.is_empty())
+    );
+    assert!(
+        ["darwin", "linux", "windows", "unknown"]
+            .contains(&read["platform"]["os"].as_str().unwrap())
+    );
+    assert!(["arm64", "x64", "other"].contains(&read["platform"]["arch"].as_str().unwrap()));
+    assert!(read.get("machine").is_none());
+    let preferences = &read["preferences"];
+    assert!(preferences.get("defaultThreadEnvMode").is_none());
+    assert!(preferences.get("backgroundActivity").is_none());
+    assert_eq!(preferences["newWorktreesStartFromOrigin"], true);
+    assert_eq!(preferences["enableProviderUpdateChecks"], true);
+    assert_eq!(
+        preferences["sourceControlWritingStyle"],
+        json!({"mode":"repo_conventions","followChangeRequestTemplates":true,"customInstructions":"","truncated":false})
+    );
+    let elsewhere = call(
+        &h,
+        &token,
+        "s1_environment_read",
+        json!({"environmentId":"vps"}),
+    )
+    .await;
+    assert_eq!(elsewhere["code"], "invalid_request");
+
+    let patch = json!({
+        "defaultThreadEnvMode":"worktree",
+        "newWorktreesStartFromOrigin":false,
+        "enableProviderUpdateChecks":false,
+        "sourceControlWritingStyle":{"mode":"custom","customInstructions":format!("{}é", "x".repeat(3999))}
+    });
+    let idle = call(
+        &h,
+        &token,
+        "s1_environment_preferences_update",
+        patch.clone(),
+    )
+    .await;
+    assert_eq!(idle["code"], "parent_not_active", "{idle}");
+    make_live(&h, &h.thread);
+    let updated = call(&h, &token, "s1_environment_preferences_update", patch).await;
+    assert_eq!(updated["defaultThreadEnvMode"], "worktree", "{updated}");
+    assert_eq!(updated["newWorktreesStartFromOrigin"], false);
+    assert_eq!(updated["enableProviderUpdateChecks"], false);
+    let style = &updated["sourceControlWritingStyle"];
+    assert_eq!(style["mode"], "custom");
+    assert_eq!(style["followChangeRequestTemplates"], true);
+    assert_eq!(style["truncated"], false);
+    assert_eq!(
+        style["customInstructions"]
+            .as_str()
+            .unwrap()
+            .chars()
+            .count(),
+        4000
+    );
+    let settings = h.engine.settings();
+    assert_eq!(
+        settings.worktree_launch.mode,
+        Some(s1_protocol::settings::ThreadEnvMode::Worktree)
+    );
+    assert_eq!(settings.worktree_launch.start_from_origin, Some(false));
+    assert!(!settings.maintenance.agent_update_checks());
+    let read = call(&h, &token, "s1_environment_read", json!({})).await;
+    assert_eq!(read["preferences"], updated);
+
+    let longer = call(
+        &h,
+        &token,
+        "s1_environment_preferences_update",
+        json!({"sourceControlWritingStyle":{"customInstructions":format!("{}👍🏽", "x".repeat(3999))}}),
+    )
+    .await;
+    let style = &longer["sourceControlWritingStyle"];
+    assert_eq!(style["truncated"], true, "{longer}");
+    assert_eq!(style["customInstructions"], "x".repeat(3999));
+    assert_eq!(longer["enableProviderUpdateChecks"], false);
+    let cleared = call(
+        &h,
+        &token,
+        "s1_environment_preferences_update",
+        json!({"sourceControlWritingStyle":{"customInstructions":""},"enableProviderUpdateChecks":true}),
+    )
+    .await;
+    assert_eq!(
+        cleared["sourceControlWritingStyle"]["customInstructions"],
+        ""
+    );
+    assert_eq!(cleared["enableProviderUpdateChecks"], true);
+    assert_eq!(cleared["defaultThreadEnvMode"], "worktree");
+
+    let unknown = call(
+        &h,
+        &token,
+        "s1_environment_preferences_update",
+        json!({"defaultThreadEnvMode":"cloud"}),
+    )
+    .await;
+    assert!(unknown.to_string().contains("cloud"), "{unknown}");
+    assert_eq!(
+        h.engine.settings().worktree_launch.mode,
+        Some(s1_protocol::settings::ThreadEnvMode::Worktree)
+    );
+}
+
+#[tokio::test]
+async fn review_guide_tools_report_each_pull_request_like_t3() {
+    let h = harness().await;
+    let token = token(&h);
+    let checkout = tempfile::tempdir().unwrap();
+    let root = canonicalize(checkout.path()).unwrap();
+    for args in [
+        vec!["init", "--initial-branch=main"],
+        vec!["remote", "add", "origin", "git@github.com:acme/demo.git"],
+    ] {
+        let status = std::process::Command::new("git")
+            .args(&args)
+            .current_dir(&root)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+    h.engine
+        .store()
+        .create_project(&root.display().to_string(), "demo", None, now_ms())
+        .unwrap();
+    let guides = json!({"pullRequests":[
+        {"url":"https://github.com/acme/demo/pull/7"},
+        {"repository":"other/repo","number":3},
+        {"repository":"acme/demo"}
+    ]});
+    let idle = call(&h, &token, "write_pull_request_guides", guides.clone()).await;
+    assert_eq!(idle["code"], "parent_not_active", "{idle}");
+    make_live(&h, &h.thread);
+    let written = call(&h, &token, "write_pull_request_guides", guides).await;
+    assert_eq!(
+        written["guides"][0],
+        json!({"host":"github.com","repository":"acme/demo","number":7,"url":"https://github.com/acme/demo/pull/7","outcome":"failed","detail":"Review guides are off. Turn them on in Settings → Source control."}),
+        "{written}"
+    );
+    assert_eq!(
+        written["guides"][1],
+        json!({"host":"github.com","repository":"other/repo","number":3,"url":"https://github.com/other/repo/pull/3","outcome":"failed","detail":"No project in this environment is a checkout of other/repo, so its pull requests cannot be read here. Add one with s1_project_create."})
+    );
+    assert_eq!(
+        written["guides"][2],
+        json!({"host":"","repository":"acme/demo","number":0,"url":"","outcome":"failed","detail":"Pass a pull request URL or its repository and number."})
+    );
+    let too_many: Vec<Value> = (1..=21)
+        .map(|number| json!({"repository":"acme/demo","number":number}))
+        .collect();
+    let refused = call(
+        &h,
+        &token,
+        "write_pull_request_guides",
+        json!({"pullRequests":too_many}),
+    )
+    .await;
+    assert!(refused.to_string().contains("pullRequests"), "{refused}");
+
+    let unknown = call(
+        &h,
+        &token,
+        "read_pull_request_guide",
+        json!({"repository":"other/repo","number":3}),
+    )
+    .await;
+    assert_eq!(
+        unknown["message"],
+        "No project in this environment is a checkout of other/repo, so its pull requests cannot be read here. Add one with s1_project_create.",
+        "{unknown}"
+    );
+    let unresolved = call(&h, &token, "read_pull_request_guide", json!({})).await;
+    assert_eq!(
+        unresolved["message"], "Pass a pull request URL or its repository and number.",
+        "{unresolved}"
+    );
+}

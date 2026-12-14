@@ -1,11 +1,17 @@
 use s1_protocol::ids::ProjectId;
 use s1_protocol::model::{ProjectKind, ProjectSummary};
+use s1_protocol::ops::{ProjectCreateNewParams, ProjectCreateParams, ProjectUpdateParams};
 use s1_protocol::project_clone::{ProjectCloneToolInput, ProjectCloneToolResult};
+use s1_protocol::settings::{
+    ChatDefaultsUpdate, ProjectAutoPullUpdate, Settings, SettingsUpdateParams, ThreadEnvMode,
+};
+use s1_protocol::{ErrorCode, RpcError};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use super::Context;
-use crate::mcp::args::{Limit, page};
-use crate::mcp::error::{FailureCode, ToolError, ToolResult, ensure_local};
+use crate::mcp::args::{Limit, Name, nullable, page};
+use crate::mcp::error::{ToolError, ToolResult, ensure_local, rpc_detail};
 use crate::mcp::time::IsoTime;
 
 const DEFAULT_LIMIT: usize = 100;
@@ -26,8 +32,8 @@ pub struct ReadArgs {
     project_id: ProjectId,
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ModelSelection {
     instance_id: String,
 }
@@ -40,14 +46,23 @@ pub struct Project {
     workspace_root: String,
     kind: ProjectKind,
     default_model_selection: Option<ModelSelection>,
-    scripts: Vec<serde_json::Value>,
+    default_thread_env_mode: Option<ThreadEnvMode>,
+    auto_pull: bool,
+    scripts: Vec<Value>,
     created_at: IsoTime,
     updated_at: IsoTime,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    commit_error: Option<String>,
 }
 
-impl From<ProjectSummary> for Project {
-    fn from(project: ProjectSummary) -> Self {
+impl Project {
+    fn new(project: ProjectSummary, settings: &Settings) -> Self {
         Self {
+            default_thread_env_mode: settings
+                .project_chat_defaults
+                .get(&project.project_id)
+                .and_then(|defaults| defaults.worktree_launch.mode),
+            auto_pull: settings.git.auto_pull(&project.project_id),
             id: project.project_id,
             title: project.name,
             workspace_root: project.workspace_root,
@@ -58,7 +73,12 @@ impl From<ProjectSummary> for Project {
             scripts: Vec::new(),
             created_at: IsoTime(project.created_at),
             updated_at: IsoTime(project.updated_at),
+            commit_error: None,
         }
+    }
+
+    fn of(cx: &Context<'_>, project: ProjectSummary) -> Self {
+        Self::new(project, &cx.engine.settings())
     }
 }
 
@@ -74,8 +94,12 @@ pub fn list(cx: &Context<'_>, args: ListArgs) -> ToolResult<ProjectList> {
     let projects = cx.store().projects()?;
     let limit = Limit::or(args.limit, DEFAULT_LIMIT);
     let (projects, next_cursor) = page(projects, args.cursor, limit);
+    let settings = cx.engine.settings();
     Ok(ProjectList {
-        projects: projects.into_iter().map(Project::from).collect(),
+        projects: projects
+            .into_iter()
+            .map(|project| Project::new(project, &settings))
+            .collect(),
         next_cursor,
     })
 }
@@ -84,8 +108,171 @@ pub fn read(cx: &Context<'_>, args: ReadArgs) -> ToolResult<Project> {
     ensure_local(args.environment_id.as_deref())?;
     cx.store()
         .project(&args.project_id)
-        .map(Project::from)
+        .map(|project| Project::of(cx, project))
         .map_err(|_| ToolError::invalid(format!("Project {} not found.", args.project_id)))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateArgs {
+    environment_id: Option<String>,
+    title: Name,
+    workspace_root: Option<Name>,
+    default_model_selection: Option<ModelSelection>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateArgs {
+    environment_id: Option<String>,
+    project_id: ProjectId,
+    title: Option<Name>,
+    #[serde(default, deserialize_with = "nullable")]
+    default_model_selection: Option<Option<ModelSelection>>,
+    auto_pull: Option<bool>,
+    #[serde(default, deserialize_with = "nullable")]
+    default_thread_env_mode: Option<Option<ThreadEnvMode>>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteArgs {
+    environment_id: Option<String>,
+    project_id: ProjectId,
+    #[serde(default)]
+    force: bool,
+}
+
+const NOT_FOUND: &str = "The project was not found.";
+
+pub async fn create(cx: &Context<'_>, args: CreateArgs) -> ToolResult<Project> {
+    ensure_local(args.environment_id.as_deref())?;
+    cx.environment_writer()?;
+    let Some(root) = args.workspace_root else {
+        if args.default_model_selection.is_some() {
+            return Err(ToolError::invalid(
+                "A project started from its title takes only a title; set defaultModelSelection afterwards with s1_project_update.",
+            ));
+        }
+        let created = cx
+            .engine
+            .create_named_project(ProjectCreateNewParams {
+                name: args.title.into_string(),
+            })
+            .await
+            .map_err(ToolError::from)?;
+        let mut project = Project::of(cx, cx.store().project(&created.project_id)?);
+        project.commit_error = created.commit_error.as_ref().map(rpc_detail);
+        return Ok(project);
+    };
+    if args.default_model_selection.is_some() {
+        return Err(ToolError::invalid(
+            "Creating a project does not set its default model; set defaultModelSelection afterwards with s1_project_update.",
+        ));
+    }
+    let project = cx
+        .engine
+        .create_project(ProjectCreateParams {
+            workspace_root: root.as_str().to_owned(),
+            name: Some(args.title.into_string()),
+            default_agent_id: None,
+        })
+        .await
+        .map_err(|error| project_failure(error, Some(root.as_str())))?;
+    Ok(Project::of(cx, project))
+}
+
+pub async fn update(cx: &Context<'_>, args: UpdateArgs) -> ToolResult<Project> {
+    ensure_local(args.environment_id.as_deref())?;
+    cx.environment_writer()?;
+    let existing = cx
+        .store()
+        .project(&args.project_id)
+        .map_err(|_| ToolError::invalid(NOT_FOUND))?;
+    let settings_change = args.auto_pull.is_some() || args.default_thread_env_mode.is_some();
+    if existing.is_scratch() && (args.title.is_some() || settings_change) {
+        return Err(scratch_settings_refused());
+    }
+    if args.title.is_some() || args.default_model_selection.is_some() {
+        cx.engine
+            .update_project(ProjectUpdateParams {
+                project_id: args.project_id.clone(),
+                name: args.title.map(Name::into_string),
+                default_agent_id: args
+                    .default_model_selection
+                    .map(|selection| selection.map(|s| s.instance_id).unwrap_or_default()),
+                worktree_sparse_patterns_path: None,
+            })
+            .await
+            .map_err(|error| project_failure(error, None))?;
+    }
+    if settings_change {
+        cx.engine
+            .update_settings(SettingsUpdateParams {
+                project_auto_pull: args.auto_pull.map(|enabled| ProjectAutoPullUpdate {
+                    project_id: args.project_id.clone(),
+                    enabled: Some(enabled),
+                }),
+                chat_defaults: args.default_thread_env_mode.map(|mode| ChatDefaultsUpdate {
+                    project_id: Some(args.project_id.clone()),
+                    mode: Some(mode),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })
+            .await
+            .map_err(|error| project_failure(error, None))?;
+    }
+    let project = cx
+        .store()
+        .project(&args.project_id)
+        .map_err(|_| ToolError::invalid(NOT_FOUND))?;
+    Ok(Project::of(cx, project))
+}
+
+pub async fn delete(cx: &Context<'_>, args: DeleteArgs) -> ToolResult<Project> {
+    ensure_local(args.environment_id.as_deref())?;
+    cx.environment_writer()?;
+    let project = cx
+        .engine
+        .delete_project(&args.project_id, args.force)
+        .await
+        .map_err(|error| project_failure(error, None))?;
+    Ok(Project::new(project, &cx.engine.settings()))
+}
+
+fn scratch_settings_refused() -> ToolError {
+    ToolError::invalid(
+        "\"No project\" is the built-in scratch project; only its defaultModelSelection can be changed.",
+    )
+}
+
+fn project_failure(error: RpcError, workspace_root: Option<&str>) -> ToolError {
+    let reason = error.params.get("reason").and_then(Value::as_str);
+    if let Some(root) = workspace_root
+        && (error.code == ErrorCode::NotFound || error.code == ErrorCode::InvalidParams)
+    {
+        return ToolError::invalid(format!("'{root}' is not a folder on this machine."));
+    }
+    if reason == Some("project_not_empty") {
+        ToolError::invalid("The project is not empty; force=true is required to delete it.")
+    } else if reason == Some("scratch_project") {
+        ToolError::invalid(
+            "\"No project\" is the built-in scratch project and cannot be deleted through MCP. The user can remove it in Settings.",
+        )
+    } else if error.code == ErrorCode::NotFound {
+        ToolError::invalid(NOT_FOUND)
+    } else if error.code == ErrorCode::AlreadyExists {
+        ToolError::invalid("The workspace is already registered to a project.")
+    } else if error.code == ErrorCode::AgentNotFound {
+        ToolError::invalid("defaultModelSelection names a provider instance that does not exist.")
+    } else if error.code == ErrorCode::ThreadBusy {
+        ToolError::refused(
+            "A thread in the project is still preparing its worktree. Try again when it is ready.",
+        )
+    } else {
+        ToolError::from(error)
+    }
 }
 
 pub async fn clone(
@@ -93,28 +280,22 @@ pub async fn clone(
     input: ProjectCloneToolInput,
 ) -> ToolResult<ProjectCloneToolResult> {
     ensure_local(input.environment_id.as_deref())?;
-    let caller = cx.live_caller()?;
-    if !crate::engine::Engine::may_clone_for_agent(&caller) {
-        return Err(clone_permission_denied());
-    }
+    let caller = cx.environment_writer()?;
     cx.engine
         .clone_for_agent(&caller.thread_id, input)
         .await
-        .map_err(clone_failure)
+        .map_err(|error| clone_failure(cx, error))
 }
 
-fn clone_permission_denied() -> ToolError {
-    ToolError::new(
-        FailureCode::RuntimeModeEscalationDenied,
-        "Changing projects or environment settings needs a live full-access/default calling thread or a full-access client.",
-    )
-}
-
-fn clone_failure(error: s1_protocol::RpcError) -> ToolError {
-    use serde_json::Value;
+fn clone_failure(cx: &Context<'_>, error: RpcError) -> ToolError {
     let reason = error.params.get("reason").and_then(Value::as_str);
     let message = match reason {
-        Some("clone_requires_full_access") => return clone_permission_denied(),
+        Some("environment_write_denied") => {
+            return cx
+                .environment_writer()
+                .err()
+                .unwrap_or_else(|| ToolError::from(error));
+        }
         Some("invalid_clone_url") => "Enter a repository path or clone URL before cloning.",
         Some("clone_destination_not_empty") => "Destination path already exists and is not empty.",
         Some("clone_destination_unavailable") => "The clone destination could not be inspected.",
