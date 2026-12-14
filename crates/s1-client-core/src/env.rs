@@ -687,7 +687,7 @@ mod tests {
 
     #[test]
     fn a_wait_on_the_user_survives_reconnect_hides_while_running_and_clears_with_its_mark() {
-        use crate::background::{pending, waits_on_user, waiting};
+        use crate::background::{pending, waiting, waits_on_user};
         use crate::store::ClientStore;
         use s1_protocol::rpc::EventFrame;
         use serde_json::json;
