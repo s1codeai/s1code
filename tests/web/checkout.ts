@@ -1,6 +1,14 @@
 import { execFileSync } from "node:child_process";
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { call } from "./daemon";
+
+export const seededThread = "Fix the workspace sidebar hover and context menu";
+
+export async function openSeededThread(page: Page) {
+  await page.goto("/");
+  await page.getByTestId("sidebar").getByRole("button", { name: seededThread, exact: true }).click();
+  await expect(page.getByTestId("thread-title")).toHaveText(seededThread);
+}
 
 export function git(root: string, ...args: string[]) {
   return execFileSync("git", ["-c", "user.name=S1 Web Spec", "-c", "user.email=web-spec@example.invalid", "-C", root, ...args], {

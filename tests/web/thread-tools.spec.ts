@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
-import { activeThread } from "./checkout";
+import { activeThread, openSeededThread, seededThread } from "./checkout";
 import { call } from "./daemon";
 
 test("thread tools separate summaries and workbench navigation", async ({ page }) => {
@@ -91,7 +91,7 @@ test("an open changes summary keeps its files while Git refreshes", async ({ pag
       } else server.send(message);
     });
   });
-  await page.goto("/");
+  await openSeededThread(page);
   const id = (name: string) => page.getByTestId(name);
   const { threadId, root } = await activeThread(page, origin);
   const fixture = await mkdtemp(join(root, "s1-tools-refresh-"));
@@ -227,7 +227,7 @@ async function linkedPullRequest(page: Page, baseURL: string, mergeability: "mer
       const frame = JSON.parse(String(data));
       const threads = frame.result?.threads ?? (frame.event?.type === "thread_upserted" ? [frame.event.thread] : []);
       for (const thread of threads) {
-        if (thread.project_id !== project?.project_id || !thread.title.startsWith("Fix the workspace sidebar")) continue;
+        if (thread.project_id !== project?.project_id || thread.title !== seededThread) continue;
         thread.pull_requests = [{ host: "github.com", repository: "example/repo", number: 12, url, source: "manual", linked_at: timestamp, snapshot }];
       }
       route.send(JSON.stringify(frame));
@@ -253,7 +253,7 @@ async function linkedPullRequest(page: Page, baseURL: string, mergeability: "mer
 
 test("a linked pull request offers its next action in the tools summary", async ({ page, baseURL }) => {
   const actions = await linkedPullRequest(page, baseURL ?? "", "mergeable");
-  await page.goto("/");
+  await openSeededThread(page);
   const id = (name: string) => page.getByTestId(name);
   await id("details-links").click();
   await expect(id("details-pr-merge")).toHaveText("Merge");
@@ -265,7 +265,7 @@ test("a linked pull request offers its next action in the tools summary", async 
 
 test("a conflicting pull request offers to resolve instead of merging", async ({ page, baseURL }) => {
   await linkedPullRequest(page, baseURL ?? "", "conflicting");
-  await page.goto("/");
+  await openSeededThread(page);
   const id = (name: string) => page.getByTestId(name);
   await id("details-links").click();
   await expect(id("details-pr-resolve")).toBeVisible();
