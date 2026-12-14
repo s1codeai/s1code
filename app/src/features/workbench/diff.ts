@@ -2,7 +2,8 @@ import { computed, signal } from "nsh";
 import { t } from "nsh/i18n";
 import { json, persisted } from "../../lib/persisted";
 import { latest, watch } from "../../lib/reactive";
-import { currentEnvId, currentItemIds, currentThread, currentTurns, item } from "../../store/selection";
+import { mainFeed } from "../../store/feed";
+import { currentEnvId, currentThread, currentTurns } from "../../store/selection";
 import { isOnline, LOCAL, rootOf, settingsIn, threadKey } from "../../store/session";
 import type { DiffScope, FailureCode, GitCommitView, GitDiffOptions, GitDiffView, ItemView, ThreadView } from "../../store/types";
 import { gitCommits, gitDiff, gitRefs } from "../../store/workbench";
@@ -56,12 +57,12 @@ export function requestDiffScope(next: DiffScope, turn: string | null = null) {
   turnId.set(turn);
 }
 
-function edits(): PatchEdit[] {
-  return currentItemIds()
-    .map((id) => item(id))
+const edits = computed((): PatchEdit[] => {
+  return mainFeed.itemIds()
+    .map(mainFeed.itemForRowLayout)
     .filter((value): value is ItemView => value !== undefined && value.kind === "editDiff" && value.status === "completed")
     .map((value) => ({ path: value.newPath ?? value.path, turnId: value.turnId, hunks: value.hunks }));
-}
+});
 
 const checkoutKey = (thread: ThreadView) => JSON.stringify([threadKey(thread), rootOf(thread)]);
 export const baseFor = (thread: ThreadView) => bases().get(checkoutKey(thread));
@@ -77,7 +78,7 @@ export function selectDiffBase(thread: ThreadView, base?: string) {
 }
 
 export function panelTurns(): string[] {
-  const edited = new Set(turnsWithEdits(edits()));
+  const edited = turnsWithEdits(edits());
   return currentTurns()
     .filter((turn) => (turn.checkpointFiles ? turn.checkpointFiles.length > 0 : edited.has(turn.turnId)))
     .map((turn) => turn.turnId);
@@ -224,8 +225,15 @@ export function emptyText(): string {
   return t("diff.empty.base", { base: loaded()?.baseRef ?? "base" });
 }
 
-export function fileTotals(files: GitDiffView["files"]) {
-  return files.reduce((sum, file) => ({ added: sum.added + file.additions, removed: sum.removed + file.deletions }), { added: 0, removed: 0 });
+export function fileTotals(files: GitDiffView["files"], selected?: ReadonlySet<string>) {
+  let added = 0;
+  let removed = 0;
+  for (const file of files) {
+    if (selected && !selected.has(file.path)) continue;
+    added += file.additions;
+    removed += file.deletions;
+  }
+  return { added, removed };
 }
 
 export function totals(): { added: number; removed: number } {

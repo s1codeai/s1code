@@ -1,18 +1,22 @@
-import { View } from "nsh";
+import { computed, View } from "nsh";
 import { t } from "nsh/i18n";
-import { currentItemIds, currentThread, item } from "../../store/selection";
+import { mainFeed } from "../../store/feed";
+import { currentThread } from "../../store/selection";
 import { threadKey } from "../../store/session";
 import type { ItemView, ThreadView } from "../../store/types";
 import { Txt } from "../../ui/Txt";
 import { PlanList } from "../thread/Steps";
 import { SummaryBody, SummaryLine } from "./DetailsParts";
 
+const currentPlan = computed(() => {
+  const value = mainFeed.itemIds().findLast((id) => mainFeed.itemForRowLayout(id)?.kind === "plan");
+  const plan = value === undefined ? undefined : mainFeed.itemForRowLayout(value);
+  return plan?.entries.length ? plan : undefined;
+});
+
 export function latestPlan(thread: ThreadView): ItemView | undefined {
   const current = currentThread();
-  if (!current || threadKey(current) !== threadKey(thread)) return undefined;
-  const value = currentItemIds().findLast((id) => item(id)?.kind === "plan");
-  const plan = value === undefined ? undefined : item(value);
-  return plan?.entries.length ? plan : undefined;
+  return current && threadKey(current) === threadKey(thread) ? currentPlan() : undefined;
 }
 
 export function tasksNote(thread: ThreadView): string | undefined {

@@ -1,6 +1,18 @@
 import { expect, test } from "nsh/test";
 import type { ItemView, TurnView } from "../../store/types";
 import { buildRows } from "./rows";
+import { activeAnchor } from "./NavRail";
+
+test("navigation prefers the first visible prompt and otherwise keeps the preceding one", () => {
+  const anchors = [2, 5, 8, 14].map((index) => ({ index, itemId: String(index), replyId: null }));
+  expect(activeAnchor([], 0, 1)).toBe(0);
+  expect(activeAnchor(anchors, 0, 1)).toBe(0);
+  expect(activeAnchor(anchors, 4, 8)).toBe(1);
+  expect(activeAnchor(anchors, 8, 14)).toBe(2);
+  expect(activeAnchor(anchors, 10, 13)).toBe(2);
+  expect(activeAnchor(anchors, 10, 14)).toBe(3);
+  expect(activeAnchor(anchors, 18, 20)).toBe(3);
+});
 
 test("a direct answer has no empty disclosure", () => {
   const answer = { itemId: "answer", turnId: "turn", kind: "agentMsg" } as ItemView;

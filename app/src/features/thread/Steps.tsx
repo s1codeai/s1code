@@ -9,6 +9,7 @@ import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
+import { VirtualRows } from "../../ui/VirtualRows";
 import { isExpanded, toggleExpanded } from "./expanded";
 import { openFileInWorkbench } from "../../shared/panes";
 import { CodeBlock } from "../../ui/CodeBlock";
@@ -102,12 +103,12 @@ function FileRead(props: { value: ItemView }) {
 
 function ReadResult(props: { value: ItemView }) {
   const scope = ThreadScopeContext();
-  const root = () => rootOf(scope.thread());
+  const root = computed(() => rootOf(scope.thread()));
   const read = () => props.value.action === "read" && props.value.preview.length > 0;
   const showLocations = () => props.value.locations.length > 0 && !read();
   return (
     <If when={showLocations()} else={<If when={read()} else={<CodeText text={props.value.preview.replace(/\n$/, "")} />}><FileRead value={props.value} /></If>}>
-      <Each of={props.value.locations} key="index">
+      <VirtualRows each={props.value.locations} keyExtractor="index" estimatedItemSize={19} contentClass="gap-2">
         {(location) => {
           const path = () => relativePath(location().path, root());
           const label = () => {
@@ -129,7 +130,7 @@ function ReadResult(props: { value: ItemView }) {
             </If>
           );
         }}
-      </Each>
+      </VirtualRows>
     </If>
   );
 }

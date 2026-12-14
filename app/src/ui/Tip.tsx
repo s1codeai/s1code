@@ -3,6 +3,7 @@ import { watch } from "../lib/reactive";
 import { Tooltip as BaseTooltip } from "nsh/base";
 import { Kbd } from "./Kbd";
 import { hoverMargin, hoverWidth } from "./layout";
+import { linger } from "./motion";
 import { Txt, type TxtSize } from "./Txt";
 import { hintSurface, type Tone } from "./styles";
 
@@ -125,6 +126,7 @@ export type HoverCardProps = {
 
 export function HoverCardTip(props: Omit<HoverCardProps, "trigger"> & { suppressed?: boolean; testID?: string }) {
   const popup = () => props.compact ? "rounded-(--radius-row) duration-75" : "rounded-(--radius-card) duration-100";
+  const content = linger(() => props.open ? true : null);
   return (
     <BaseTooltip
       testID={props.testID}
@@ -141,7 +143,9 @@ export function HoverCardTip(props: Omit<HoverCardProps, "trigger"> & { suppress
       startingClass="opacity-0"
       endingClass="opacity-0"
     >
-      <HintText label={props.title} detail={props.detail} detailTone={props.detailTone} small={props.compact} />
+      <If when={content.shown()}>
+        <HintText label={props.title} detail={props.detail} detailTone={props.detailTone} small={props.compact} />
+      </If>
     </BaseTooltip>
   );
 }

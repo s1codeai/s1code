@@ -4,6 +4,7 @@ import { browseForge, refreshForge } from "../../store/forge";
 import { latest, task, watch } from "../../lib/reactive";
 import { searchOpen } from "../../shared/dialogs";
 import { pending } from "../../lib/timers";
+import { forgePage } from "../../store/selection";
 import { environments, workspaces } from "../../store/session";
 import type { ForgeEntryView, ForgeListFailureReason, ForgeListKind, ForgeListOptions, ForgeListView, ForgeRepositoryView } from "../../store/types";
 import { DiffCounts } from "../../shared/DiffCounts";
@@ -14,6 +15,7 @@ import { Input } from "../../ui/Input";
 import { isNarrow } from "../../ui/layout";
 import { Pressable } from "../../ui/Pressable";
 import { Tip } from "../../ui/Tip";
+import { VirtualRows } from "../../ui/VirtualRows";
 import { Txt } from "../../ui/Txt";
 import { formatAge, tn } from "../../i18n/format";
 import { openAddProject } from "../newthread/actions";
@@ -254,6 +256,7 @@ export function ForgeListPage(props: {
   const options = () => preferences[props.kind].options();
   const initial = options();
   const settled = signal(initial);
+  const reading = computed(() => position(settled()));
   const settle = pending();
   const update = (patch: Partial<ForgeListOptions>) => preferences[props.kind].options.update((old) => ({ ...old, ...patch }));
   watch(options, (value) => {
@@ -267,7 +270,7 @@ export function ForgeListPage(props: {
   const result = resource(request, async (key, info) => {
     generation();
     const options = settled();
-    const pages = position(options).pages;
+    const pages = reading().pages;
     const manual = invalidating;
     invalidating = false;
     let page = await (manual ? refreshForge(options) : browseForge(options));
@@ -313,7 +316,7 @@ export function ForgeListPage(props: {
     const value = await browseForge(settled(), true);
     if (key !== request() || !current()) return;
     const continuationFailed = failedPage(value);
-    if (!continuationFailed) position(settled()).pages++;
+    if (!continuationFailed) reading().pages++;
     const page = value.error ? { ...previous, error: value.error } : value;
     result.mutate({ key, page, continuationFailed });
   });
@@ -330,7 +333,7 @@ export function ForgeListPage(props: {
   const revision = props.revision;
   watch(() => props.revision, (value) => { if (value !== revision) refresh(); });
   const entry = (row: ForgeEntryView): ReviewEntry => ({ kind: props.kind, target: row.target, url: row.url, title: row.title, row });
-  const selectedKey = () => props.selected && reviewEntryKey(props.selected);
+  const selectedKey = computed(() => props.selected && reviewEntryKey(props.selected));
   const submit = () => {
     const query = options().query.trim();
     if (props.kind === "pullRequests" && pullRequestFromUrl(query) && props.onPullRequestLink(query)) {
@@ -389,8 +392,8 @@ export function ForgeListPage(props: {
           refresh={manualRefresh} clearSearch={() => update({ query: "" })} showProjects={() => update({ excludedProjects: [] })} />}>
           <Scroll class="min-h-0 flex-1" contentClass="gap-0 px-4 pb-4" testID="forge-scroll"
             onMouseUp={(event) => void speed.finish(event)} onMouseLeave={speed.leave}
-            contentOffset={{ y: position(settled()).offset }}
-            onScroll={(event) => { position(settled()).offset = Math.max(0, event.offset.y); }}>
+            contentOffset={{ y: reading().offset }}
+            onScroll={(event) => { if (forgePage() === initial.kind) reading().offset = Math.max(0, event.offset.y); }}>
             <If when={!retryMore() && (data()?.failures.length || data()?.error)}>
               <View class="mx-1 my-2 gap-1 rounded-(--radius-box) border border-line-1 bg-raised p-2.5" testID="forge-partial-error">
                 <Txt tone="warning" size="small">{t("forge.partialError")}</Txt>
@@ -415,10 +418,10 @@ export function ForgeListPage(props: {
                     <View class="h-px flex-1 bg-line-1" />
                   </View>
                 </If>
-                <Each of={group().rows} key={rowKey}>
+                <VirtualRows each={group().rows} keyExtractor={rowKey} estimatedItemSize={55}>
                   {(row) => <Row row={row()} kind={props.kind} group={group().key} speed={speed}
                     selected={selectedKey() === reviewEntryKey(entry(row()))} onSelect={() => props.onSelect(entry(row()))} />}
-                </Each>
+                </VirtualRows>
               </View>}
             </Each>
             <If when={data()?.hasMore}>

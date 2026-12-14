@@ -4,8 +4,8 @@ use std::hash::Hash;
 
 use nsh_core::element::CallbackArgs;
 use nsh_core::prelude::*;
-use s1_client_core::FrameChange;
 use s1_client_core::project_grouping::{ProjectMember, build_project_groups};
+use s1_client_core::{EnvChange, FrameChange, ThreadChange};
 use s1_protocol::ids::{ItemId, ThreadId};
 use s1_protocol::settings::Settings;
 
@@ -18,7 +18,7 @@ use crate::view::env::{
     self, AgentView, EnvironmentView, ProjectGroupView, ProjectView, SettingsView,
 };
 use crate::view::item::{self, ItemUpdate, ItemView};
-use crate::view::thread::{self, ApprovalView, ThreadView, TurnView};
+use crate::view::thread::{self, ApprovalView, ThreadListUpdate, ThreadView, TurnView};
 use crate::workbench::{GitActionProgressView, GitAutoPullView};
 use crate::worktree::{WorktreeCleanupReportView, WorktreeDiskPressureView};
 
@@ -63,12 +63,16 @@ impl<K: Eq + Hash + Clone, T: CallbackArgs + Clone + 'static> Keyed<K, T> {
         self.items.contains_key(key)
     }
 
-    fn post(&self, key: &K, value: &T) {
-        if let Some(list) = self.items.get(key) {
-            for (_, listener) in list {
-                listener.post(value.clone());
-            }
+    fn post(&self, key: &K, build: impl FnOnce() -> T) {
+        let Some(((_, last), others)) = self.items.get(key).and_then(|list| list.split_last())
+        else {
+            return;
+        };
+        let value = build();
+        for (_, listener) in others {
+            listener.post(value.clone());
         }
+        last.post(value);
     }
 }
 
@@ -79,7 +83,7 @@ pub struct Subscribers {
     pub environments: Keyed<(), Vec<EnvironmentView>>,
     pub updates: Keyed<(), UpdatesView>,
     pub projects: Keyed<String, Vec<ProjectView>>,
-    pub threads: Keyed<String, Vec<ThreadView>>,
+    pub threads: Keyed<String, ThreadListUpdate>,
     pub agents: Keyed<String, Vec<AgentView>>,
     pub settings: Keyed<String, SettingsView>,
     pub review_guides: Keyed<String, crate::review_guide::GuideRunsView>,
@@ -91,7 +95,7 @@ pub struct Subscribers {
     pub queued: Keyed<ThreadKey, Vec<ItemView>>,
     pub git_progress: Keyed<ThreadKey, Vec<GitActionProgressView>>,
     pub git_auto_pull: Keyed<String, GitAutoPullView>,
-    pub item: Keyed<ThreadKey, ItemUpdate>,
+    pub item: Keyed<(String, String, String), ItemUpdate>,
 }
 
 thread_local! {
@@ -155,12 +159,12 @@ pub fn watched_threads(env_id: &str) -> Vec<String> {
     })
 }
 
-fn post<K, T>(topic: fn(&Subscribers) -> &Keyed<K, T>, key: &K, value: &T)
+fn post<K, T>(topic: fn(&Subscribers) -> &Keyed<K, T>, key: &K, build: impl FnOnce() -> T)
 where
     K: Eq + Hash + Clone,
     T: CallbackArgs + Clone + 'static,
 {
-    SUBSCRIBERS.with_borrow(|s| topic(s).post(key, value));
+    SUBSCRIBERS.with_borrow(|s| topic(s).post(key, build));
 }
 
 pub fn environment_list() -> Vec<EnvironmentView> {
@@ -255,25 +259,42 @@ pub fn project_groups() -> Vec<ProjectGroupView> {
 }
 
 pub fn thread_list(env_id: &str) -> Vec<ThreadView> {
-    with_store(env_id, |s| {
-        let counts = s.env().worktree_member_counts();
-        let mut list: Vec<ThreadView> = s
-            .env()
-            .threads()
+    thread_update(env_id, None).threads
+}
+
+fn thread_update(env_id: &str, change: Option<&EnvChange>) -> ThreadListUpdate {
+    let changed = change.filter(|change| !change.thread_list);
+    let threads = with_store(env_id, |store| {
+        let env = store.env();
+        let mut rows: Vec<_> = match changed {
+            Some(change) => change
+                .threads
+                .iter()
+                .filter_map(|id| env.thread(id))
+                .collect(),
+            None => env.threads().collect(),
+        };
+        rows.sort_unstable_by(|a, b| {
+            (b.updated_at as f64)
+                .total_cmp(&(a.updated_at as f64))
+                .then_with(|| a.thread_id.cmp(&b.thread_id))
+        });
+        rows.into_iter()
             .map(|t| {
                 let members = t
                     .worktree_path
                     .as_deref()
-                    .and_then(|path| counts.get(path))
+                    .and_then(|path| env.worktree_member_counts().get(path))
                     .copied()
                     .unwrap_or_default();
-                thread::thread(env_id, t, s.status(t), members)
+                thread::thread(env_id, t, store.status(t), members)
             })
-            .collect();
-        list.sort_by(|a, b| b.updated_at.total_cmp(&a.updated_at));
-        list
-    })
-    .unwrap_or_default()
+            .collect()
+    });
+    ThreadListUpdate {
+        reset: changed.is_none() || threads.is_none(),
+        threads: threads.unwrap_or_default(),
+    }
 }
 
 pub fn agent_list(env_id: &str) -> Vec<AgentView> {
@@ -341,10 +362,9 @@ pub fn git_progress_list(env_id: &str, thread_id: &str) -> Vec<GitActionProgress
     .unwrap_or_default()
 }
 
-pub fn item_view(env_id: &str, item_id: &str) -> Option<ItemView> {
+pub fn item_view(env_id: &str, thread_id: &ThreadId, item_id: &ItemId) -> Option<ItemView> {
     with_store(env_id, |s| {
-        s.find_item(&ItemId::from_raw(item_id))
-            .map(|(_, item)| item::item(item))
+        s.thread(thread_id)?.item(item_id).map(item::item)
     })
     .flatten()
 }
@@ -362,60 +382,63 @@ fn disk_pressure(env_id: &str) -> Option<WorktreeDiskPressureView> {
 }
 
 pub fn post_environments() {
-    post(|s| &s.environments, &(), &environment_list());
+    post(|s| &s.environments, &(), environment_list);
     updates::changed();
 }
 
 pub fn post_updates() {
-    post(|s| &s.updates, &(), &updates::view());
+    post(|s| &s.updates, &(), updates::view);
 }
 
-fn post_thread(env_id: &str, thread_id: &ThreadId, ids: Vec<String>, turns: Vec<TurnView>) {
+fn post_thread(
+    env_id: &str,
+    thread_id: &ThreadId,
+    ids: impl FnOnce() -> Vec<String>,
+    turns: impl FnOnce() -> Vec<TurnView>,
+) {
     let key = (env_id.to_owned(), thread_id.to_string());
-    post(|s| &s.items, &key, &ids);
-    post(|s| &s.turns, &key, &turns);
+    post(|s| &s.items, &key, ids);
+    post(|s| &s.turns, &key, turns);
     post(
         |s| &s.queued,
         &key,
-        &queued_messages(env_id, thread_id.as_str()),
+        || queued_messages(env_id, thread_id.as_str()),
     );
     post(
         |s| &s.git_progress,
         &key,
-        &git_progress_list(env_id, thread_id.as_str()),
+        || git_progress_list(env_id, thread_id.as_str()),
     );
 }
 
 fn publish_all(env_id: &str) {
     let env_key = env_id.to_owned();
-    let projects = project_list(env_id);
-    let threads = thread_list(env_id);
-    let agents = agent_list(env_id);
-    let settings = settings_view(env_id);
-    let approvals = approval_list();
     post_environments();
-    post(|s| &s.projects, &env_key, &projects);
-    post(|s| &s.threads, &env_key, &threads);
-    post(|s| &s.agents, &env_key, &agents);
-    post(|s| &s.settings, &env_key, &settings);
+    post(|s| &s.projects, &env_key, || project_list(env_id));
+    post(|s| &s.threads, &env_key, || thread_update(env_id, None));
+    post(|s| &s.agents, &env_key, || agent_list(env_id));
+    post(|s| &s.settings, &env_key, || settings_view(env_id));
     post(
         |s| &s.review_guides,
         &env_key,
-        &crate::review_guide::runs(env_id, &[]),
+        || crate::review_guide::runs(env_id, &[]),
     );
-    post(|s| &s.worktrees, &env_key, &cleanup_report(env_id));
-    post(|s| &s.disk_pressure, &env_key, &disk_pressure(env_id));
-    post(|s| &s.approvals, &(), &approvals);
+    post(|s| &s.worktrees, &env_key, || cleanup_report(env_id));
+    post(|s| &s.disk_pressure, &env_key, || disk_pressure(env_id));
+    post(|s| &s.approvals, &(), approval_list);
     for thread_id in previous_threads(env_id) {
-        let ids = item_ids(env_id, thread_id.as_str());
-        let turns = turn_list(env_id, thread_id.as_str());
-        post_thread(env_id, &thread_id, ids, turns);
+        post_thread(
+            env_id,
+            &thread_id,
+            || item_ids(env_id, thread_id.as_str()),
+            || turn_list(env_id, thread_id.as_str()),
+        );
     }
 }
 
 pub fn publish_reset(env_id: &str, previous: Vec<ThreadId>) {
     for thread_id in previous {
-        post_thread(env_id, &thread_id, Vec::new(), Vec::new());
+        post_thread(env_id, &thread_id, Vec::new, Vec::new);
     }
     publish_all(env_id);
 }
@@ -424,7 +447,12 @@ pub fn previous_threads(env_id: &str) -> Vec<ThreadId> {
     with_store(env_id, |s| s.thread_ids().cloned().collect()).unwrap_or_default()
 }
 
-fn item_update(env_id: &str, change: &FrameChange, item_id: &ItemId) -> ItemUpdate {
+fn item_update(
+    env_id: &str,
+    thread_id: &ThreadId,
+    change: &ThreadChange,
+    item_id: &ItemId,
+) -> ItemUpdate {
     match change.delta(item_id) {
         Some(text) => ItemUpdate {
             kind: ItemUpdateKind::Append,
@@ -433,7 +461,7 @@ fn item_update(env_id: &str, change: &FrameChange, item_id: &ItemId) -> ItemUpda
         },
         None => ItemUpdate {
             kind: ItemUpdateKind::Full,
-            item: item_view(env_id, item_id.as_str()),
+            item: item_view(env_id, thread_id, item_id),
             text: String::new(),
         },
     }
@@ -443,34 +471,36 @@ fn publish_items(env_id: &str, change: &FrameChange) {
     for (thread_id, thread_change) in &change.threads {
         let key = (env_id.to_owned(), thread_id.to_string());
         if thread_change.list_changed {
-            post(|s| &s.items, &key, &item_ids(env_id, thread_id.as_str()));
+            post(|s| &s.items, &key, || item_ids(env_id, thread_id.as_str()));
         }
         if thread_change.queue_changed {
             post(
                 |s| &s.queued,
                 &key,
-                &queued_messages(env_id, thread_id.as_str()),
+                || queued_messages(env_id, thread_id.as_str()),
             );
         }
         if thread_change.turns_changed {
-            post(|s| &s.turns, &key, &turn_list(env_id, thread_id.as_str()));
+            post(|s| &s.turns, &key, || turn_list(env_id, thread_id.as_str()));
         }
         if thread_change.git_progress_changed {
             post(
                 |s| &s.git_progress,
                 &key,
-                &git_progress_list(env_id, thread_id.as_str()),
+                || git_progress_list(env_id, thread_id.as_str()),
             );
         }
         for item_id in &thread_change.items {
-            let item_key = (env_id.to_owned(), item_id.to_string());
-            if SUBSCRIBERS.with_borrow(|s| s.item.has(&item_key)) {
-                post(
-                    |s| &s.item,
-                    &item_key,
-                    &item_update(env_id, change, item_id),
-                );
-            }
+            let item_key = (
+                env_id.to_owned(),
+                thread_id.to_string(),
+                item_id.to_string(),
+            );
+            post(
+                |s| &s.item,
+                &item_key,
+                || item_update(env_id, thread_id, thread_change, item_id),
+            );
         }
     }
 }
@@ -478,13 +508,17 @@ fn publish_items(env_id: &str, change: &FrameChange) {
 pub fn publish(env_id: &str, change: &FrameChange) {
     let env_key = env_id.to_owned();
     if change.env.projects {
-        post(|s| &s.projects, &env_key, &project_list(env_id));
+        post(|s| &s.projects, &env_key, || project_list(env_id));
     }
     if change.env.thread_list || !change.env.threads.is_empty() {
-        post(|s| &s.threads, &env_key, &thread_list(env_id));
+        post(
+            |s| &s.threads,
+            &env_key,
+            || thread_update(env_id, Some(&change.env)),
+        );
     }
     if change.env.agents {
-        post(|s| &s.agents, &env_key, &agent_list(env_id));
+        post(|s| &s.agents, &env_key, || agent_list(env_id));
     }
     if change.env.settings {
         if env_id == LOCAL {
@@ -503,33 +537,33 @@ pub fn publish(env_id: &str, change: &FrameChange) {
             });
             post_environments();
         }
-        post(|s| &s.settings, &env_key, &settings_view(env_id));
+        post(|s| &s.settings, &env_key, || settings_view(env_id));
     }
     if change.env.review_guides {
         post(
             |s| &s.review_guides,
             &env_key,
-            &crate::review_guide::runs(env_id, &change.env.finished_guides),
+            || crate::review_guide::runs(env_id, &change.env.finished_guides),
         );
     }
     if change.env.worktrees {
-        post(|s| &s.worktrees, &env_key, &cleanup_report(env_id));
+        post(|s| &s.worktrees, &env_key, || cleanup_report(env_id));
     }
     if change.env.disk_pressure {
-        post(|s| &s.disk_pressure, &env_key, &disk_pressure(env_id));
+        post(|s| &s.disk_pressure, &env_key, || disk_pressure(env_id));
     }
     for (project_id, result) in &change.env.auto_pulls {
         post(
             |s| &s.git_auto_pull,
             &env_key,
-            &GitAutoPullView {
+            || GitAutoPullView {
                 project_id: project_id.to_string(),
                 result: result.clone().into(),
             },
         );
     }
     if change.env.permissions || change.threads.iter().any(|(_, c)| c.permissions_changed) {
-        post(|s| &s.approvals, &(), &approval_list());
+        post(|s| &s.approvals, &(), approval_list);
     }
     if change.env.agents
         || change.env.daemon_update
@@ -539,4 +573,99 @@ pub fn publish(env_id: &str, change: &FrameChange) {
         updates::changed();
     }
     publish_items(env_id, change);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn thread_patches_keep_snapshot_order_and_own_items_until_reset() {
+        use s1_client_core::{ClientStore, Link};
+        use s1_protocol::event::{DeltaChannel, ThreadEvent};
+        use s1_protocol::ids::TurnId;
+        use s1_protocol::rpc::EventFrame;
+        use serde_json::json;
+
+        let env = "test-patches";
+        let row = |id: &str, at| {
+            json!({
+                "thread_id":id, "project_id":"prj_1", "title":id, "agent_id":"fake",
+                "permission_mode":"approval-required", "status":"idle", "last_seq":1,
+                "created_at":0, "updated_at":at, "worktree_path":"/shared"
+            })
+        };
+        let mut store = ClientStore::default();
+        let reset = store.reset_env(
+            serde_json::from_value(json!({
+                "env_seq":1,"threads":[row("b",1),row("c",3),row("a",1),row("d",2)],
+                "projects":[],"permissions":[],"agents":[]
+            }))
+            .unwrap(),
+        );
+        let item = ItemId::from_raw("shared");
+        for id in ["a", "b"] {
+            store.apply_frame(&EventFrame::thread(
+                id.into(),
+                1,
+                &ThreadEvent::AgentDelta {
+                    item_id: item.clone(),
+                    turn_id: TurnId::from_raw(id),
+                    channel: DeltaChannel::Message,
+                    text: id.into(),
+                },
+            ));
+        }
+        crate::state::replace(
+            env,
+            live::Live {
+                store,
+                remote: None,
+                session: None,
+                generation: 0,
+                link: Link::Online,
+            },
+        );
+        let snapshot = thread_update(env, Some(&reset.env));
+        assert!(snapshot.reset);
+        assert_eq!(snapshot.threads, thread_list(env));
+        let patch = thread_update(
+            env,
+            Some(&EnvChange {
+                threads: vec!["b".into(), "a".into(), "c".into()],
+                ..Default::default()
+            }),
+        );
+        assert!(!patch.reset);
+        assert_eq!(
+            patch.threads,
+            snapshot
+                .threads
+                .into_iter()
+                .filter(|t| t.thread_id != "d")
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            patch
+                .threads
+                .iter()
+                .map(|t| t.thread_id.as_str())
+                .collect::<Vec<_>>(),
+            ["c", "a", "b"]
+        );
+        for id in ["a", "b"] {
+            assert_eq!(item_view(env, &id.into(), &item).unwrap().text, id);
+        }
+        assert!(item_view(env, &"c".into(), &item).is_none());
+        STATE.with_borrow_mut(|state| state.slots.remove(env));
+        let gone = thread_update(env, Some(&EnvChange::default()));
+        assert!(gone.reset && gone.threads.is_empty());
+    }
+
+    #[test]
+    fn an_unwatched_thread_does_not_materialize_its_history() {
+        let key = (LOCAL.to_owned(), "thr_unwatched".to_owned());
+        post(|s| &s.items, &key, || panic!("unexpected item list"));
+        post(|s| &s.turns, &key, || panic!("unexpected turn list"));
+    }
 }

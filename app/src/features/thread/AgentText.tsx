@@ -1,8 +1,8 @@
-import { View } from "nsh";
+import { computed, View } from "nsh";
 import { LOCAL, rootOf } from "../../store/session";
 import { Markdown, type MarkdownTag } from "../../ui/Markdown";
 import { Mention, type MentionKind } from "../../ui/Mention";
-import { fileTarget, LINK_TAG, tagInternalLinks, threadTarget } from "./links";
+import { createLinkTagger, fileTarget, LINK_TAG, threadTarget } from "./links";
 import { Footer, turnHover } from "./Footer";
 import { threadImageResolver } from "./images";
 import { openLink } from "./open";
@@ -47,13 +47,16 @@ export function LinkReference(props: { node: MarkdownTag; root: string | undefin
 export function AgentText(props: { itemId: string; footer?: TurnFooter }) {
   const scope = ThreadScopeContext();
   const value = () => scope.item(props.itemId);
-  const root = () => rootOf(scope.thread());
+  const root = computed(() => rootOf(scope.thread()));
+  const streaming = computed(() => value()?.status === "running");
+  const tagInternalLinks = createLinkTagger();
   return (
     <View testID={scopedTestId(scope, "answer-row")} class="w-full gap-1" {...turnHover(scope, () => value()?.turnId)}>
       <View testID={scopedTestId(scope, `answer-${props.itemId}`)} class="w-full">
         <Markdown
-          text={tagInternalLinks(value()?.text ?? "", root())}
-          streaming={value()?.status === "running"}
+          text={value()?.text ?? ""}
+          transformText={(text) => tagInternalLinks(text, root(), streaming())}
+          streaming={streaming()}
           onLinkPress={openLink}
           tags={[LINK_TAG]}
           resolveImage={threadImageResolver(scope.envId(), scope.threadId())}

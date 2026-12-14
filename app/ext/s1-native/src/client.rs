@@ -11,7 +11,7 @@ use std::num::NonZeroU32;
 
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
-use s1_protocol::ids::{ProjectId, RequestId, ThreadId};
+use s1_protocol::ids::{ItemId, ProjectId, RequestId, ThreadId};
 use s1_protocol::ops::{
     AgentRefresh, AgentRefreshParams, Empty, PermissionResolve, PermissionResolveParams,
     ProjectCloneCancel, ProjectCloneRetry, ProjectCloneStart, ProjectEnsureScratch, ProjectRemove,
@@ -65,7 +65,9 @@ use crate::view::env::{
     SettingsView,
 };
 use crate::view::item::{AnswerView, AttachmentView, ItemUpdate, ItemView};
-use crate::view::thread::{ApprovalView, MessageOptions, ThreadOptions, ThreadView, TurnView};
+use crate::view::thread::{
+    ApprovalView, MessageOptions, ThreadListUpdate, ThreadOptions, ThreadView, TurnView,
+};
 use crate::workbench::{
     self, ContextReportView, EditorsView, GitActionInfoView, GitActionProgressView, GitActionView,
     GitAutoPullView, GitCommitsView, GitDiffOptions, GitDiffView, GitRefsView,
@@ -572,7 +574,7 @@ impl Client {
 
     pub fn on_threads(
         env_id: String,
-        #[args(threads)] listener: Callback<Vec<ThreadView>>,
+        #[args(update)] listener: Callback<ThreadListUpdate>,
     ) -> Stop {
         topics::listen(|s| &mut s.threads, env_id, listener)
     }
@@ -940,16 +942,21 @@ impl Client {
         live::has_more(&env_id, &thread_id)
     }
 
-    pub fn item(env_id: String, item_id: String) -> Option<ItemView> {
-        topics::item_view(&env_id, &item_id)
+    pub fn item(env_id: String, thread_id: String, item_id: String) -> Option<ItemView> {
+        topics::item_view(
+            &env_id,
+            &ThreadId::from_raw(thread_id),
+            &ItemId::from_raw(item_id),
+        )
     }
 
     pub fn on_item(
         env_id: String,
+        thread_id: String,
         item_id: String,
         #[args(update)] listener: Callback<ItemUpdate>,
     ) -> Stop {
-        topics::listen(|s| &mut s.item, (env_id, item_id), listener)
+        topics::listen(|s| &mut s.item, (env_id, thread_id, item_id), listener)
     }
 
     pub fn queued_messages(env_id: String, thread_id: String) -> Vec<ItemView> {

@@ -262,6 +262,12 @@ impl From<s1_protocol::task::BackgroundWork> for BackgroundWorkView {
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ThreadListUpdate {
+    pub reset: bool,
+    pub threads: Vec<ThreadView>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ThreadView {
     pub env_id: String,
     pub thread_id: String,

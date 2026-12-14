@@ -29,7 +29,7 @@ export const composerDrafts = {
 export const attachmentImageRead = (envId: string, threadId: string | null, attachmentId: string) =>
   Client.attachmentImageRead(envId, threadId, attachmentId);
 
-export const plainContextText = (text: string) => Client.plainContextText(text);
+export const plainContextText = (text: string) => text.includes("s1-context:") ? Client.plainContextText(text) : text;
 export const revealPath = (path: string) => Client.revealPath(path);
 
 export const renameProject = (project: ProjectView, name: string) => Client.renameProject(project.envId, project.projectId, name);

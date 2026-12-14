@@ -6,7 +6,7 @@ import { copyText } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
 import { openWorkbench } from "../../shared/panes";
 import { currentThread } from "../../store/selection";
-import { allThreads, isOnline, isScratchThread, rootOf, threadKey } from "../../store/session";
+import { allThreadsOf, isOnline, isScratchThread, rootOf, threadKey } from "../../store/session";
 import type { FailureCode, GitCommitView, GitDiffView, GitHistoryCommitView, GitHistoryRefKind, GitHistorySync, GitHistoryView, HistoryRowView, ThreadView } from "../../store/types";
 import { gitDiff, gitHistory } from "../../store/workbench";
 import { Button } from "../../ui/Button";
@@ -17,6 +17,7 @@ import { InteractiveHoverCard } from "../../ui/InteractiveHoverCard";
 import { PanelBar, PanelNote } from "../../ui/PanelBar";
 import { Pressable } from "../../ui/Pressable";
 import { HintText, Tip } from "../../ui/Tip";
+import { VirtualRows } from "../../ui/VirtualRows";
 import { Txt } from "../../ui/Txt";
 import { hoverWidth, isNarrow } from "../../ui/layout";
 import { DiffCounts } from "../../shared/DiffCounts";
@@ -234,7 +235,7 @@ function ChangedFiles(props: { row: HistoryRowView; step: number; columns: numbe
           {(view) => (
             <If when={view().error} else={
               <If when={view().files.length > 0} else={<PanelNote text={t("history.noChangedFiles")} />}>
-                <Each of={view().files} key={(file) => file.path}>
+                <VirtualRows each={view().files} keyExtractor={(file) => file.path} estimatedItemSize={28} contentClass="gap-0.5">
                   {(file) => (
                     <Pressable shape="row" label={file().path} testID={`history-file-${file().path}`} onPress={() => props.open(file().path)}>
                       <View class="min-h-7 min-w-0 flex-row items-center gap-1.5 px-1.5">
@@ -245,7 +246,7 @@ function ChangedFiles(props: { row: HistoryRowView; step: number; columns: numbe
                       </View>
                     </Pressable>
                   )}
-                </Each>
+                </VirtualRows>
               </If>
             }>
               {(code) => <PanelNote text={failureText(code())} />}
@@ -261,7 +262,7 @@ type Expansion = { id: string; commit: GitCommitView | null };
 const dirty = { id: "uncommitted", commit: null };
 
 function historyKey(thread: ThreadView) {
-  const peers = allThreads().filter((peer) => peer.envId === thread.envId && peer.projectId === thread.projectId);
+  const peers = allThreadsOf(thread);
   return JSON.stringify([
     threadKey(thread), rootOf(thread), thread.worktreeRemoved, thread.worktreeSetup, thread.gitStatus, gitInfoRevision(),
     peers.map((peer) => [peer.threadId, peer.title, peer.archived, peer.branch, peer.worktreePath, peer.worktreeRemoved, peer.pullRequests]),
@@ -341,7 +342,7 @@ export function HistoryPanel(props: { active: boolean }) {
     if (!thread || !online()) return;
     const fresh = fileToken();
     files.set(null);
-    void gitDiff(thread, { scope: selection.commit ? "commit" : "uncommitted", commit: selection.commit?.sha, ignoreWhitespace: false })
+    void gitDiff(thread, { scope: selection.commit ? "commit" : "uncommitted", commit: selection.commit?.sha, ignoreWhitespace: false, statOnly: true })
       .then((result) => { if (fresh()) files.set(result); })
       .catch(() => { if (fresh()) files.set({ patch: "", files: [], truncated: false, error: "internal" }); });
   }

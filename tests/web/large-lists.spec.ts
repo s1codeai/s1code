@@ -1,0 +1,383 @@
+import { unlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { activeCheckout, seededThread } from "./checkout";
+
+async function scrollToEnd(row: Locator) {
+  await row.evaluate((element) => {
+    for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+      if (parent.scrollHeight > parent.clientHeight && ["auto", "scroll"].includes(getComputedStyle(parent).overflowY)) {
+        parent.scrollTop = parent.scrollHeight;
+        return;
+      }
+    }
+    throw new Error("No scrolling ancestor");
+  });
+}
+
+for (const kind of ["edit_diff", "read_search"] as const) {
+  test(`a long ${kind} detail renders only nearby rows and reaches the last one`, async ({ page }) => {
+    const count = 600;
+    const edit = kind === "edit_diff";
+    const path = "src/parser.rs";
+    const detail = edit
+      ? {
+          kind, action: "edit", path, added: count, removed: 0,
+          hunks: [{ old_start: 0, old_lines: 0, new_start: 1, new_lines: count,
+            lines: Array.from({ length: count }, (_, i) => `+value_${i + 1}`) }],
+        }
+      : {
+          kind, action: "search", target: "value", matches: count,
+          locations: Array.from({ length: count }, (_, i) => ({ path, line: i + 1 })),
+        };
+    await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+      const server = route.connectToServer();
+      server.onMessage((data) => {
+        const frame = JSON.parse(String(data));
+        if (frame.result?.mode === "snapshot" && frame.result.turns?.length) {
+          const { turn_id, started_at, ended_at } = frame.result.turns[0];
+          const item = { turn_id, status: "completed", created_at: started_at, updated_at: ended_at ?? started_at };
+          frame.result.items = [
+            { ...item, item_id: "itm_prompt", kind: "user_msg", text: "Inspect the parser" },
+            { ...item, item_id: "itm_tool", ...detail },
+            { ...item, item_id: "itm_answer", kind: "agent_msg", text: "Done" },
+          ];
+        }
+        route.send(JSON.stringify(frame));
+      });
+    });
+    await page.goto("/");
+    const conversation = page.getByTestId("conversation");
+    await conversation.getByTestId("worked").click();
+    const step = conversation.getByTestId("step-itm_tool");
+    await step.click();
+    const row = (n: number) => edit
+      ? conversation.getByText(`value_${n}`, { exact: true })
+      : conversation.getByRole("button", { name: `${path}:${n}`, exact: true });
+    await expect(row(1)).toBeInViewport();
+    await expect(row(count)).toHaveCount(0);
+    await scrollToEnd(row(1));
+    await expect(row(count)).toBeInViewport();
+    if (edit) {
+      await step.click();
+      await expect(conversation.getByTestId("tool-file-edit")).toHaveCount(0);
+    } else {
+      await row(count).click();
+      await expect(page.getByTestId(`tab-file-${path}`)).toBeVisible();
+    }
+  });
+}
+
+async function manyChats(page: Page, group: "normal" | "archived" | "pinned" | "children" = "normal") {
+  let promote: (() => void) | undefined;
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    let seq = 0;
+    server.onMessage((data) => {
+      const frame = JSON.parse(String(data));
+      if (frame.stream === "env") seq = frame.seq;
+      const seed = frame.result?.threads?.find((thread: { title: string }) => thread.title === seededThread);
+      if (seed) {
+        seq = frame.result.env_seq;
+        const chats = Array.from({ length: 200 }, (_, index) => ({
+          ...seed, thread_id: `thr_extra_${index}`, title: `Extra chat ${index}`, updated_at: seed.updated_at - index - 1,
+          archived: group === "archived",
+          organization: group === "pinned" ? { pinned_at: seed.updated_at - index } : {},
+          parent_thread_id: group === "children" ? seed.thread_id : undefined,
+        }));
+        frame.result.threads.push(...chats);
+        promote = () => route.send(JSON.stringify({
+          stream: "env", seq: ++seq,
+          event: { type: "thread_upserted", thread: { ...chats[3], title: "New activity", updated_at: seed.updated_at + 1 } },
+        }));
+      }
+      route.send(JSON.stringify(frame));
+    });
+  });
+  await page.goto("/");
+  return () => {
+    if (!promote) throw new Error("The thread snapshot has not arrived");
+    promote();
+  };
+}
+
+test("a live update keeps a sidebar rename focused and applies the new order after cancellation", async ({ page }) => {
+  const promote = await manyChats(page);
+  await page.getByTestId(/^workspace-more-(?!menu-)/).click();
+  await expect(page.getByTestId("thread-thr_extra_8")).toBeInViewport();
+  const row = page.getByTestId("thread-thr_extra_1");
+  const other = page.getByTestId("thread-thr_extra_3");
+  await row.click({ button: "right" });
+  await page.getByTestId("thread-menu-rename").click();
+  const input = row.getByRole("textbox");
+  await input.fill("Uncommitted draft");
+  await expect(input).toBeFocused();
+  promote();
+  await expect(other).toHaveAccessibleName("New activity");
+  await expect(input).toHaveValue("Uncommitted draft");
+  await expect(input).toBeFocused();
+  await input.press("Escape");
+  await expect(row).toHaveAccessibleName("Extra chat 1");
+  await expect(page.getByTestId("sidebar").getByTestId(/^thread-thr_extra_/).first()).toHaveAccessibleName("New activity");
+});
+
+for (const group of ["pinned", "children"] as const) {
+  test(`long ${group} lists recycle rows without transferring their menus`, async ({ page }) => {
+    await manyChats(page, group);
+    const first = page.getByTestId("thread-thr_extra_0");
+    const last = page.getByTestId("thread-thr_extra_199");
+    await expect(first).toBeInViewport();
+    await expect(last).toHaveCount(0);
+    await scrollToEnd(first);
+    await expect(last).toBeInViewport();
+    await expect(first).not.toBeInViewport();
+    await expect(page.getByTestId("thread-thr_extra_100")).toHaveCount(0);
+    await last.click({ button: "right" });
+    await page.getByTestId("thread-menu-rename").click();
+    await expect(last.getByRole("textbox")).toHaveValue("Extra chat 199");
+  });
+}
+
+test("settings search reveals the matching archived chat outside the first viewport", async ({ page }) => {
+  await manyChats(page, "archived");
+  const id = (key: string) => page.getByTestId(key);
+  await id("nav-settings").click();
+  await id("settings-nav-archived").click();
+  await expect(id("archived-thr_extra_0")).toBeInViewport();
+  await expect(id("archived-thr_extra_199")).toHaveCount(0);
+  const search = id("settings-search").getByRole("textbox");
+  await search.fill("Extra chat");
+  const results = id("settings-results");
+  await expect(results.getByText("Extra chat 0", { exact: true })).toBeInViewport();
+  await expect(results.getByText("Extra chat 199", { exact: true })).toHaveCount(0);
+  await search.fill("Extra chat 199");
+  await results.getByText("Extra chat 199", { exact: true }).click();
+  await expect(id("archived-thr_extra_199")).toBeInViewport();
+  await id("archived-thr_extra_199-delete").click();
+  await expect(id("confirm-target")).toHaveText("Extra chat 199");
+  await id("confirm-cancel").click();
+  await expect(id("confirm-dialog")).toBeHidden();
+});
+
+test("expanding many chats mounts nearby rows and keeps the last chat's menu attached to it", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await manyChats(page);
+  const more = page.getByTestId(/^workspace-more-(?!menu-)/);
+  await more.click();
+  const first = page.getByTestId("thread-thr_extra_8");
+  const last = page.getByTestId("thread-thr_extra_199");
+  await expect(first).toBeInViewport();
+  await expect(last).toHaveCount(0);
+  await scrollToEnd(first);
+  await expect(last).toBeInViewport();
+  await expect(first).toBeHidden();
+  await last.click({ button: "right" });
+  await page.getByTestId("thread-menu-rename").click();
+  await expect(last.getByRole("textbox")).toHaveValue("Extra chat 199");
+  await page.keyboard.press("Escape");
+  await expect(last.getByRole("textbox")).toHaveCount(0);
+  await more.click();
+  await expect(last).toBeHidden();
+  await expect(page.getByTestId("sidebar").getByRole("button", { name: seededThread })).toBeInViewport();
+});
+
+test("the first press after scrolling opens a newly visible chat", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("nsh:dev.s1code.app:sidebar.view", JSON.stringify({ grouping: "none" })));
+  await manyChats(page);
+  const first = page.getByTestId("thread-thr_extra_0");
+  const last = page.getByTestId("thread-thr_extra_199");
+  await expect(first).toBeInViewport();
+  await expect(last).toHaveCount(0);
+  await first.hover();
+  await page.mouse.wheel(0, 10000);
+  await expect(last).toBeInViewport();
+  await last.click();
+  await expect(page.getByTestId("thread-title")).toHaveText("Extra chat 199");
+});
+
+test("a recycled file row opens the right file and adds its path to the draft", async ({ page }) => {
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    server.onMessage((data) => {
+      const frame = JSON.parse(String(data));
+      if (frame.result?.dir === "src" && frame.result.entries) {
+        const extra = Array.from({ length: 300 }, (_, index) => ({
+          path: `src/extra-${index}.rs`, name: `extra-${index}.rs`, kind: "file",
+        }));
+        frame.result.entries.unshift(...extra);
+      }
+      route.send(JSON.stringify(frame));
+    });
+  });
+  await page.goto("/");
+  await expect(page.getByTestId("agent-menu")).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+Shift+f");
+  await page.getByTestId("file-dir-src").click();
+  const first = page.getByTestId("file-tree-src/extra-0.rs");
+  const parser = page.getByTestId("file-tree-src/parser.rs");
+  await expect(first).toBeInViewport();
+  await expect(parser).toHaveCount(0);
+  await scrollToEnd(first);
+  await expect(parser).toBeInViewport();
+  await expect(first).toBeHidden();
+  await parser.click({ button: "right" });
+  await page.getByTestId("file-tree-add-to-chat").click();
+  await expect(page.getByTestId("composer-input")).toContainText("parser.rs");
+  await parser.click();
+  await expect(page.getByTestId("tab-file-src/parser.rs")).toBeVisible();
+  await expect(page.getByTestId("file-text")).toBeVisible();
+  await page.getByTestId("files-collapse").click();
+  await expect(page.getByTestId("file-dir-src")).toBeInViewport();
+  await expect(parser).toBeHidden();
+});
+
+for (const panel of ["changes", "history"] as const) {
+  test(`the ${panel} file list requests only statistics and keeps the final file actionable`, async ({ page, baseURL }) => {
+    const path = `large-${panel}-fixture.txt`;
+    const id = (key: string) => page.getByTestId(key);
+    let expanded = false;
+    await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+      const server = route.connectToServer();
+      route.onMessage((data) => {
+        const request = JSON.parse(String(data));
+        if (expanded && request.op === "git.diff" && request.params.stat_only) {
+          const files = Array.from({ length: 300 }, (_, index) => ({
+            path: index === 299 ? path : `aux-${index}.txt`, status: "modified", additions: 2, deletions: 1,
+          }));
+          route.send(JSON.stringify({ id: request.id, ok: true, result: { files, patch: "" } }));
+          return;
+        }
+        server.send(data);
+      });
+    });
+    await page.goto("/");
+    await page.getByTestId("sidebar").getByRole("button", { name: seededThread, exact: true }).click();
+    await expect(id("thread-title")).toHaveText(seededThread);
+    const fixture = join(await activeCheckout(page, baseURL ?? ""), path);
+    await writeFile(fixture, "A change for the last row.\n", { flag: "wx" });
+    try {
+      await page.reload();
+      await id("toggle-workbench").click();
+      await id(`launch-${panel}`).click();
+      const commit = panel === "changes";
+      if (commit) await id("changes-git-action-menu").click();
+      expanded = true;
+      await id(commit ? "changes-git-action-commit-only" : "history-uncommitted").click();
+      const prefix = commit ? "git-include-" : "history-file-";
+      const first = id(prefix + "aux-0.txt");
+      const last = id(prefix + path);
+      await expect(first).toBeInViewport();
+      await expect(last).toHaveCount(0);
+      await scrollToEnd(first);
+      await expect(last).toBeInViewport();
+      await expect(first).not.toBeInViewport();
+      await expect(id(prefix + "aux-150.txt")).toHaveCount(0);
+      await last.click();
+      if (commit) {
+        const dialog = id("git-commit-dialog");
+        await expect(dialog).toContainText("299 of 300 files");
+        await expect(dialog).toContainText("+598");
+        await expect(last).toHaveAttribute("aria-checked", "false");
+        await id("git-include-all").click();
+        await expect(last).toHaveAttribute("aria-checked", "true");
+        await expect(dialog).toContainText("+600");
+        await id("dialog-close").click();
+        await expect(dialog).toBeHidden();
+      } else {
+        await expect(id(`diff-file-${path}`)).toBeVisible();
+      }
+    } finally {
+      await unlink(fixture);
+    }
+  });
+}
+
+test("deep workspace menus and settings keep the right project after scrolling", async ({ page }) => {
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    server.onMessage((data) => {
+      const frame = JSON.parse(String(data));
+      const seed = frame.result?.projects?.find((project: { name: string }) => project.name === "repo");
+      if (seed) {
+        for (let index = 0; index < 120; index++) {
+          const name = `Workspace ${index}`;
+          frame.result.projects.push({
+            ...seed, project_id: `prj_extra_${String(index).padStart(3, "0")}`, name, repository_identity: undefined,
+            workspace_root: `${seed.workspace_root}/${name}`,
+          });
+        }
+      }
+      route.send(JSON.stringify(frame));
+    });
+  });
+  await page.goto("/");
+  const id = (name: string) => page.getByTestId(name);
+  const sidebar = id("sidebar");
+  const first = sidebar.getByTestId("workspace-prj_extra_000");
+  const last = sidebar.getByTestId("workspace-prj_extra_119");
+  await expect(first).toBeInViewport();
+  await expect(last).toHaveCount(0);
+  await scrollToEnd(first);
+  await expect(last).toBeInViewport();
+  await expect(sidebar.getByTestId("workspace-prj_extra_060")).toHaveCount(0);
+  await last.click({ button: "right" });
+  await id("workspace-menu-rename").click();
+  await expect(id("workspace-rename-prj_extra_119").getByRole("textbox")).toHaveValue("Workspace 119");
+  await page.keyboard.press("Escape");
+  await expect(id("workspace-rename-prj_extra_119")).toHaveCount(0);
+  await id("nav-settings").click();
+  await id("settings-nav-workspaces").click();
+  const settings = id("settings-page-workspaces");
+  await expect(settings.getByTestId("workspace-prj_extra_000")).toBeInViewport();
+  await expect(settings.getByTestId("workspace-prj_extra_119")).toHaveCount(0);
+  await id("settings-search").getByRole("textbox").fill("Workspace 119");
+  await id("settings-results").getByText("Workspace 119", { exact: true }).first().click();
+  await expect(settings.getByTestId("workspace-prj_extra_119")).toBeInViewport();
+  await settings.getByTestId("workspace-prj_extra_119-more").click();
+  await expect(id("workspace-prj_extra_119-remove")).toBeVisible();
+});
+
+test("review restores a deep list and opens the recycled row's own issue", async ({ page }) => {
+  const host = "github.com";
+  const repository = { project_id: "repo", project_name: "repo", host, name: "example/repo" };
+  const issues = Array.from({ length: 150 }, (_, index) => {
+    const number = index + 1;
+    const stamp = new Date(Date.UTC(2026, 0, 1, 0, 0, 150 - index)).toISOString();
+    const summary = { display_key: `#${number}`, title: `Review issue ${number}`, state: { category: "open", name: "Open" },
+      author: "reporter", assignees: [], labels: [], updated_at: stamp, comment_count: 1 };
+    return { repository, item: { kind: "issue", value: { number, key: { tracker: "github", host, scope: repository.name, key: String(number) },
+      url: `https://github.com/${repository.name}/issues/${number}`, summary, created_at: stamp } } };
+  });
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    route.onMessage((data) => {
+      const { id, op, params } = JSON.parse(String(data));
+      const send = (result: unknown) => route.send(JSON.stringify({ id, ok: true, result }));
+      if (op === "sourceControl.list") {
+        send({ project_count: 1, repositories: [repository], entries: params.filters.kind === "issues" ? issues : [], failures: [], next_cursors: {} });
+      } else if (op === "sourceControl.issue.get") {
+        const issue = issues[params.number - 1]!.item.value;
+        send({ ...issue.summary, body: `Details for issue ${issue.number}`, created_at: issue.created_at, states: [issue.summary.state],
+          can_set_state: false, comments: [], comments_truncated: false, linked_pull_requests: [] });
+      } else if (op === "sourceControl.issue.timeline") {
+        send({ events: [], reactions: [], viewer: "viewer", can_edit: false, can_label: false, can_assign: false, can_comment: false });
+      } else server.send(data);
+    });
+  });
+  await page.goto("/");
+  const id = (name: string) => page.getByTestId(name);
+  await id("nav-review").click();
+  await id("review-issues").click();
+  const row = (n: number) => id("forge-scroll").getByRole("button", { name: `Review issue ${n}`, exact: true });
+  await expect(row(1)).toBeInViewport();
+  await expect(row(150)).toHaveCount(0);
+  await scrollToEnd(row(1));
+  await expect(row(150)).toBeInViewport();
+  await expect(row(75)).toHaveCount(0);
+  await id("review-pull-requests").click();
+  await expect(id("forge-page-pullRequests")).toBeVisible();
+  await id("review-issues").click();
+  await expect(row(150)).toBeInViewport();
+  await row(150).click();
+  await expect(id("forge-detail")).toContainText("Details for issue 150");
+});

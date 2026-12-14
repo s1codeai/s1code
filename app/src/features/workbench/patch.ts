@@ -8,7 +8,10 @@ export function turnPatch(edits: PatchEdit[], turnId: string | null, root?: stri
   const byPath = new Map<string, PatchHunk[]>();
   for (const edit of chosen) {
     const path = relativePath(edit.path, root);
-    byPath.set(path, [...(byPath.get(path) ?? []), ...edit.hunks]);
+    const hunks = byPath.get(path);
+    if (hunks) {
+      for (const hunk of edit.hunks) hunks.push(hunk);
+    } else byPath.set(path, [...edit.hunks]);
   }
   const out: string[] = [];
   for (const [path, hunks] of byPath) {
@@ -22,10 +25,8 @@ export function turnPatch(edits: PatchEdit[], turnId: string | null, root?: stri
   return out.length === 0 ? "" : `${out.join("\n")}\n`;
 }
 
-export function turnsWithEdits(edits: PatchEdit[]): string[] {
-  const seen: string[] = [];
-  for (const edit of edits) if (!seen.includes(edit.turnId)) seen.push(edit.turnId);
-  return seen;
+export function turnsWithEdits(edits: PatchEdit[]): Set<string> {
+  return new Set(edits.map((edit) => edit.turnId));
 }
 
 export function patchLineTotals(patch: string): { added: number; removed: number } {

@@ -1,7 +1,7 @@
 import { Mention } from "../../ui/Mention";
 import { Popover } from "../../ui/Popover";
 import { reviewContextLabel, terminalContextLabel, terminalRange, terminalTitle } from "../composer/contextLabel";
-import { createMotion, Scroll, signal, untracked, View } from "nsh";
+import { computed, createMotion, Scroll, signal, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { openThread } from "../../store/selection";
 import { plainContextText } from "../../store/threads";
@@ -110,7 +110,7 @@ export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: str
     if (spec) void motion.play(spec);
   });
   const value = () => scope.item(props.itemId);
-  const parts = () => messageParts(value()?.text ?? "", scope.thread()?.envId ?? "", value()?.selectionContext);
+  const parts = computed(() => messageParts(value()?.text ?? "", scope.envId() ?? "", value()?.selectionContext));
   const pending = () => value()?.status === "pending";
   const rewindable = () => !pending() && canRewind(scope.thread()) && (value()?.turnId ?? "") !== "";
   const busy = () => scope.thread()?.busy === true || isRewinding(scope.threadId() ?? "");

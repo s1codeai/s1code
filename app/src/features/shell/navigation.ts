@@ -1,6 +1,6 @@
 import { signal } from "nsh";
 import { watch } from "../../lib/reactive";
-import { allThreads, threads } from "../../store/session";
+import { threadOf } from "../../store/session";
 import { currentEnvId, currentThreadId, forgePage, isComposingNew, openThread, startNewThread } from "../../store/selection";
 import { isNarrow } from "../../ui/layout";
 import { setSidebarCollapsed, sidebarCollapsed } from "../sidebar/view";
@@ -12,7 +12,7 @@ import type { ForgeListKind, ThreadView } from "../../store/types";
 const history = signal<History>(emptyHistory);
 
 function exists(place: Place): boolean {
-  return place.kind !== "thread" || allThreads().some((thread) => thread.threadId === place.threadId && thread.envId === place.envId);
+  return place.kind !== "thread" || threadOf(place.threadId, place.envId) !== undefined;
 }
 
 function here(): Place | null {
@@ -47,8 +47,8 @@ export const goForward = () => visit(forward(history(), exists));
 
 export function revealThread(thread: ThreadView) {
   const parentId = thread.parentThreadId;
-  const parent = parentId ? threads().find((candidate) => candidate.threadId === parentId && candidate.envId === thread.envId) : undefined;
-  if (!parent) {
+  const parent = parentId ? threadOf(parentId, thread.envId) : undefined;
+  if (!parent || parent.archived) {
     openThread(thread.threadId, thread.envId);
     return;
   }
