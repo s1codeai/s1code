@@ -113,7 +113,7 @@ function placeLevel(level: Level, bounds: Bounds) {
   level.span.set({ x: bounds.origin.x, width: bounds.size.width });
 }
 
-function LevelBox(props: { level: Level; width?: MenuWidth; measure?: boolean; children: JSX.Element }) {
+function LevelBox(props: { level: Level; width?: MenuWidth; span?: number; measure?: boolean; children: JSX.Element }) {
   let box: ViewRef | undefined;
   return (
     <View
@@ -121,7 +121,7 @@ function LevelBox(props: { level: Level; width?: MenuWidth; measure?: boolean; c
         box = view;
         props.level.rules.box(view);
       }}
-      style={props.width && !props.level.sheet() ? { width: menuWidths[props.width] } : undefined}
+      style={props.width && !props.level.sheet() ? { width: props.span ? props.span - 2 * popupInset : menuWidths[props.width] } : undefined}
       onLayout={() => {
         props.level.rules.arrange();
         if (props.measure && box) measureSpan(props.level, box);
@@ -151,6 +151,7 @@ export type MenuProps = {
   align?: "start" | "end";
   placement?: "top" | "bottom";
   width?: MenuWidth;
+  span?: number;
   onOpenChange?: (open: boolean) => void;
   children: JSX.Element;
 };
@@ -189,7 +190,7 @@ export function Menu(props: MenuProps) {
         grabberClass="mx-auto mt-2 mb-1 h-1 w-[34px] rounded-full bg-line-2"
       >
         <LevelContext.Provider value={level}>
-          <LevelBox level={level} width={props.width ?? "default"}>{props.children}</LevelBox>
+          <LevelBox level={level} width={props.width ?? "default"} span={props.span}>{props.children}</LevelBox>
           <If when={sheet()}><DialogToasts /></If>
         </LevelContext.Provider>
       </BaseMenu>

@@ -1,16 +1,9 @@
-import { execFileSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type WebSocketRoute } from "@playwright/test";
+import { git } from "./checkout";
 import { call } from "./daemon";
-
-function git(cwd: string, ...args: string[]) {
-  execFileSync("git", ["-C", cwd, "-c", "user.name=S1 Git Test", "-c", "user.email=git-test@example.invalid", ...args], {
-    env: { PATH: process.env.PATH ?? "", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
-    stdio: "pipe",
-  });
-}
 
 test("Git actions wait for the selected thread, worktree and reconnected session", async ({ page, baseURL }) => {
   const origin = baseURL ?? "";
@@ -114,11 +107,12 @@ test("Git actions wait for the selected thread, worktree and reconnected session
   await waitForActions("Commit & push");
   await id("toggle-details").click();
   await id("details-changes").click();
-  await id("changes-summary-commit").click();
+  await id("tools-git-action-menu").click();
+  await id("tools-git-action-commit-only").click();
   await expect(id("git-commit-dialog")).toBeVisible();
-  await expect(id("details-panel")).toHaveCount(0);
   await id("dialog-close").click();
   await expect(id("git-commit-dialog")).toBeHidden();
+  await expect(id("changes-summary")).toBeVisible();
   try {
     pause();
     await select("Actions clean fixture");

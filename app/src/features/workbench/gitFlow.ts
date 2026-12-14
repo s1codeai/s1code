@@ -66,7 +66,16 @@ const reasonTexts = new Map<string, (result: GitActionView) => string>([
   ["feature_branch_retained", (result) => t("git.action.error.featureBranchRetained", { branch: result.branch ?? "" })],
   ["feature_branch_rollback_failed", (result) => t("git.action.error.featureBranchRollbackFailed", { branch: result.branch ?? "" })],
   ["operation_in_progress", () => t("git.action.error.operation")],
+  ["command_failed", (result) => {
+    const detail = gitMessage(result.stderr);
+    return detail ? t("git.action.error.command", { detail }) : failureText(result.code);
+  }],
 ]);
+
+function gitMessage(stderr: string) {
+  const line = stderr.split("\n").map((text) => text.trim()).findLast((text) => text.length > 0);
+  return line?.replace(/^(fatal|error): /, "");
+}
 
 export function errorText(result: GitActionView): string {
   const text = result.reason ? reasonTexts.get(result.reason) : undefined;
@@ -121,12 +130,6 @@ function keyOfCheckout(thread: ThreadView | undefined): string {
   const cwd = availableCheckout(thread);
   return thread && cwd ? JSON.stringify([thread.envId, thread.threadId, cwd]) : "";
 }
-
-const commitRequests = signal<string | null>(null);
-
-export const commitRequest = () => commitRequests();
-export const requestCommit = (key: string) => commitRequests.set(key);
-export const clearCommitRequest = () => commitRequests.set(null);
 
 export function createGitActions(thread: () => ThreadView) {
   const checkoutKey = () => keyOfCheckout(thread());

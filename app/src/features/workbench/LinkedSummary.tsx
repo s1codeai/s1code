@@ -8,16 +8,19 @@ import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { Pressable } from "../../ui/Pressable";
 import { Button } from "../../ui/Button";
+import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 import { issueError } from "../thread/Issues";
 import { issueStateName, useIssueDetail } from "./IssuePanel";
 import { loadPanel, openPullRequestAt, pullRequestFocus } from "./PullRequestPanel";
 import { repairPullRequest } from "../forge/handoff";
+import { mergeLabel, usePullRequestDecisions } from "../forge/PullRequestActions";
+import type { PullRequestDetailState } from "../forge/PullRequestDetail";
 import { failureMessage, pausedUntil } from "../forge/failures";
 import { issueStatus } from "../forge/IssueStatus";
 import { refreshGitState } from "./git";
-import { SummaryBody, SummaryFooter, SummaryItem, SummaryLine } from "./DetailsParts";
+import { SummaryBody, SummaryItem, SummaryLine } from "./DetailsParts";
 
 export function linkedNote(thread: ThreadView) {
   const prs = thread.pullRequests.length;
@@ -61,6 +64,58 @@ function PullRow(props: { thread: ThreadView; pr: PullRequestView; shown?: Shown
   );
 }
 
+type PullAction = "resolve" | "ready" | "fix" | "merge";
+
+function PullQuickAction(props: { thread: ThreadView; pr: PullRequestView; detail: PullRequestDetailState; fix: (() => void) | null; featured: boolean }) {
+  const decisions = usePullRequestDecisions({ get thread() { return props.thread; }, get pr() { return props.pr; } }, props.detail);
+  const kind = (): PullAction | null => {
+    const panel = props.detail.panel();
+    if (!panel || panel.state !== "open" || props.thread.archived) return null;
+    if (panel.focus === "conflicts") return "resolve";
+    if (decisions.canReady()) return "ready";
+    if (props.fix) return "fix";
+    return decisions.canMerge() ? "merge" : null;
+  };
+  const busy = () => decisions.action.run.busy();
+  const labels: Record<PullAction, () => string> = {
+    resolve: () => t("pr.resolveConflicts"),
+    ready: () => busy() ? t("review.markingReady") : t("tools.markReady"),
+    fix: () => t("forge.fixFailedChecks"),
+    merge: () => {
+      if (busy()) return t("review.merging");
+      return decisions.armed("primary") ? t("pr.confirmMerge") : t("pr.merge");
+    },
+  };
+  const press: Record<PullAction, () => void> = {
+    resolve: decisions.resolve,
+    ready: decisions.ready,
+    fix: () => props.fix?.(),
+    merge: () => decisions.merge("primary"),
+  };
+  const disabled = (action: PullAction) => {
+    if (action === "merge") return !decisions.mergeTarget() || busy();
+    if (action === "ready") return !decisions.enabled();
+    return decisions.refreshing();
+  };
+  const tip = () => {
+    const target = decisions.armed("primary") ? decisions.confirm.value()?.target : undefined;
+    return target ? t("pr.confirmTarget", {
+      method: mergeLabel[target.method](), sha: target.head.slice(0, 8), base: target.pin?.base ?? props.detail.panel()?.baseBranch ?? "",
+    }) : undefined;
+  };
+  return (
+    <If when={kind()}>
+      {(action) => (
+        <View tooltip={tip() ? <Tip label={tip() ?? ""} placement="top" /> : undefined}>
+          <Button size="small" variant={action() === "merge" || action() === "ready" ? "solid" : "outline"}
+            label={labels[action()]()} busy={busy()} disabled={disabled(action())}
+            testID={props.featured ? `details-pr-${action()}` : undefined} onPress={press[action()]} />
+        </View>
+      )}
+    </If>
+  );
+}
+
 function PullWithAction(props: { thread: ThreadView; pr: PullRequestView; featured: boolean }) {
   const data = loadPanel(props, () => "checks", () => null);
   const current = () => data()?.panel ?? props.pr;
@@ -68,26 +123,34 @@ function PullWithAction(props: { thread: ThreadView; pr: PullRequestView; featur
   const closed = () => current().state === "closed" || current().state === "merged";
   const failing = () => current().checksState === "failing" || (focus().tab === "checks" && focus().tone === "destructive");
   const repairable = () => failing() && !props.thread.archived && data()?.panel?.headSha && !data.loading() && !data.error();
-  const act = () => {
-    const { pr, thread } = props;
+  const fix = () => {
     const panel = data()?.panel;
-    if (panel && repairable()) {
-      repairPullRequest({ ...pr, envId: thread.envId, projectId: thread.projectId }, pr.url, panel, "findings");
-    } else openPullRequestAt(thread, pr, failing() ? "checks" : focus().tab);
+    if (!panel || !repairable()) return null;
+    return () => repairPullRequest({ ...props.pr, envId: props.thread.envId, projectId: props.thread.projectId }, props.pr.url, panel, "findings");
+  };
+  const detail: PullRequestDetailState = {
+    panel: () => data()?.panel ?? undefined,
+    refreshing: () => data.loading(),
+    refresh: () => data.refetch(),
+    headChanged: () => false,
+    expectedHeadSha: () => null,
+    rejectHead: () => data.refetch(),
   };
   const status = () => {
     const failure = data.failure();
     if (failure) return failureMessage(failure, props.pr);
     if (data.error()) return t("pr.loadFailed");
-    return repairable() ? t("forge.fixFailedChecks") : focus().label;
+    return focus().label;
   };
   return (
     <View>
       <PullRow thread={props.thread} pr={props.pr} shown={current()} testID={props.featured ? "details-pr-open" : undefined} />
       <If when={!closed()}>
-        <View class="flex-row flex-wrap gap-1 pb-1.5 pl-[30px] pr-2">
+        <View class="flex-row flex-wrap items-center gap-1 pb-1.5 pl-[30px] pr-2">
           <Chip label={status()} tone={failing() ? "destructive" : focus().tone} testID={props.featured ? "details-pr-status" : undefined}
-            onPress={act} />
+            onPress={() => openPullRequestAt(props.thread, props.pr, failing() ? "checks" : focus().tab)} />
+          <View class="min-w-0 flex-1" />
+          <PullQuickAction thread={props.thread} pr={props.pr} detail={detail} fix={fix()} featured={props.featured} />
         </View>
       </If>
     </View>
@@ -122,31 +185,30 @@ export function LinkedSummary(props: { thread: ThreadView }) {
   const issues = () => detailsRowVisible("issues") ? props.thread.issues.slice(0, SHOWN_LINKS) : [];
   const count = () => props.thread.pullRequests.length + props.thread.issues.length;
   const featured = () => linkAttention(props.thread).candidate ?? props.thread.pullRequests[0];
-  const all = () => count() ? t("tools.allLinks") : t("tools.addLinks");
+  const hidden = () => count() - prs().length - issues().length;
+  const more = () => {
+    if (!count()) return t("tools.addLinks");
+    return hidden() > 0 ? t("tools.more", { count: hidden() }) : t("tools.allLinks");
+  };
   return (
-    <>
-      <SummaryBody testID="details-linked-summary">
-        <If when={props.thread.gitStatus?.prLookupFailed}>
-          <SummaryLine>
-            <Txt size="small" tone="warning" grow lines={2}>{t("tools.unknownBranch")}</Txt>
-            <IconButton icon="refresh" size={24} iconSize={14} label={t("files.retry")} disabled={!isOnline(props.thread.envId)}
-              onPress={() => refreshGitState(props.thread)} />
-          </SummaryLine>
-        </If>
-        <If when={!count() && !props.thread.gitStatus?.prLookupFailed}>
-          <SummaryLine><Txt size="small" tone="3" lines={2}>{t("workbench.linkedEmpty")}</Txt></SummaryLine>
-        </If>
-        <Each of={prs()} key={(pr) => pr.url}>
-          {(pr) => <PullWithAction thread={props.thread} pr={pr()} featured={pr().url === featured()?.url} />}
-        </Each>
-        <Each of={issues()} key={(issue) => issue.url}>
-          {(issue) => <IssueRow thread={props.thread} issue={issue()} />}
-        </Each>
-      </SummaryBody>
-      <SummaryFooter>
-        <Txt size="small" tone="3" grow lines={1}>{linkedNote(props.thread) ?? ""}</Txt>
-        <Button size="small" label={all()} variant="outline" testID="details-all-links" onPress={() => openWorkbench("linked")} />
-      </SummaryFooter>
-    </>
+    <SummaryBody testID="details-linked-summary">
+      <If when={props.thread.gitStatus?.prLookupFailed}>
+        <SummaryLine>
+          <Txt size="small" tone="warning" grow lines={2}>{t("tools.unknownBranch")}</Txt>
+          <IconButton icon="refresh" size={24} iconSize={14} label={t("files.retry")} disabled={!isOnline(props.thread.envId)}
+            onPress={() => refreshGitState(props.thread)} />
+        </SummaryLine>
+      </If>
+      <Each of={prs()} key={(pr) => pr.url}>
+        {(pr) => <PullWithAction thread={props.thread} pr={pr()} featured={pr().url === featured()?.url} />}
+      </Each>
+      <Each of={issues()} key={(issue) => issue.url}>
+        {(issue) => <IssueRow thread={props.thread} issue={issue()} />}
+      </Each>
+      <SummaryItem label={count() ? t("tools.allLinks") : t("tools.addLinks")} testID="details-all-links" onPress={() => openWorkbench("linked")}>
+        <Icon name={count() ? "arrow-right" : "plus"} size={14} tone="3" />
+        <Txt size="small" tone="3" hoverTone="1" grow lines={1}>{more()}</Txt>
+      </SummaryItem>
+    </SummaryBody>
   );
 }
