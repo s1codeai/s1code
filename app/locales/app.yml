@@ -2536,11 +2536,9 @@ usage.empty:
   en: "No usage recorded in this period."
   zh-CN: "当前时间范围内暂无用量记录。"
 
-
 context.ratio:
   en: "%{used} / %{max}"
   zh-CN: "%{used} / %{max}"
-
 
 context.kind.messages:
   en: "Messages"
@@ -3008,7 +3006,6 @@ sideChat.keepRunning:
   en: "Close"
   zh-CN: "关闭"
 
-
 tools.open:
   en: "Open in right sidebar"
   zh-CN: "在右侧栏打开"
@@ -3053,6 +3050,37 @@ tools.cached:
   en: "Offline · Showing saved data"
   zh-CN: "已离线 · 显示上次同步的数据"
 
+tools.gitActions:
+  en: "Git actions"
+  zh-CN: "Git 操作"
+
+tools.plan:
+  en: "Plan"
+  zh-CN: "计划"
+
+tools.taskProgress:
+  en: "%{done}/%{total}"
+  zh-CN: "%{done}/%{total}"
+
+tools.noTasks:
+  en: "The agent hasn’t shared a plan in this chat yet."
+  zh-CN: "Agent 在这段对话里还没有列出计划。"
+
+tools.limits:
+  en: "Usage limits"
+  zh-CN: "用量限额"
+
+tools.noLimits:
+  en: "This agent doesn’t report plan limits."
+  zh-CN: "当前 Agent 不提供套餐额度。"
+
+tools.markReady:
+  en: "Ready"
+  zh-CN: "标为就绪"
+
+tools.moreLocations:
+  en: "More ways to open"
+  zh-CN: "更多打开方式"
 
 tools.waiting.one:
   en: "%{count} needs you"
@@ -3102,10 +3130,6 @@ tools.files.other:
   en: "%{count} files"
   zh-CN: "%{count} 个文件"
 
-tools.commit:
-  en: "Commit…"
-  zh-CN: "提交…"
-
 tools.compact:
   en: "Compact"
   zh-CN: "压缩"
@@ -3137,7 +3161,6 @@ details.thisMac:
 details.openIn:
   en: "Open in %{editor}"
   zh-CN: "在 %{editor} 中打开"
-
 
 details.checkout.worktree:
   en: "Worktree"
@@ -3411,7 +3434,6 @@ diff.split:
   en: "Side by side"
   zh-CN: "左右"
 
-
 diff.ignoreWhitespace:
   en: "Ignore whitespace"
   zh-CN: "忽略空白"
@@ -3419,8 +3441,6 @@ diff.ignoreWhitespace:
 diff.wrap:
   en: "Wrap lines"
   zh-CN: "自动换行"
-
-
 
 diff.collapseAll:
   en: "Collapse all files"
@@ -4280,9 +4300,6 @@ settings.worktree.defaultWorkspaceHint:
 settings.worktree.startFromRemoteDefault:
   en: "Start new worktrees from remote by default"
   zh-CN: "默认从远端创建新 Worktree"
-git.action.label:
-  en: "Git"
-  zh-CN: "Git"
 git.action.loading:
   en: Loading Git actions…
   zh-CN: 正在加载 Git 操作…
@@ -5738,7 +5755,6 @@ settings.provider.signInStep:
 settings.provider.name:
   en: "Name"
   zh-CN: "名称"
-
 
 settings.provider.nameRequired:
   en: "Enter a name."
@@ -8103,7 +8119,6 @@ forge.issues:
   en: "Issues"
   zh-CN: "议题"
 
-
 forge.viewAllPullRequests:
   en: "View all pull requests"
   zh-CN: "查看全部拉取请求"
@@ -8486,7 +8501,6 @@ settings.nav.agents:
 settings.nav.code:
   en: "Code"
   zh-CN: "代码"
-
 
 updates.everything:
   en: "Update everything"
@@ -9112,7 +9126,6 @@ forge.linkedThreads:
   en: "Linked chats · %{count}"
   zh-CN: "关联对话 · %{count}"
 
-
 forge.moveTabLeft:
   en: "Move tab left"
   zh-CN: "向左移动标签"
@@ -9168,7 +9181,6 @@ pr.loadNewCommits:
 pr.watching:
   en: "Watching"
   zh-CN: "正在监听"
-
 
 pr.syncedAt:
   en: "synced %{time} ago"

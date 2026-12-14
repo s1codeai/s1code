@@ -122,12 +122,6 @@ function keyOfCheckout(thread: ThreadView | undefined): string {
   return thread && cwd ? JSON.stringify([thread.envId, thread.threadId, cwd]) : "";
 }
 
-const commitRequests = signal<string | null>(null);
-
-export const commitRequest = () => commitRequests();
-export const requestCommit = (key: string) => commitRequests.set(key);
-export const clearCommitRequest = () => commitRequests.set(null);
-
 export function createGitActions(thread: () => ThreadView) {
   const checkoutKey = () => keyOfCheckout(thread());
   const checkout = (): Checkout => ({ key: checkoutKey(), thread: thread(), cwd: rootOf(thread()) ?? "" });

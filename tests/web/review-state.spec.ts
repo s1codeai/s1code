@@ -306,8 +306,9 @@ test("the thread summary repairs all failures and unresolved discussions on the 
   const { id, state } = await fixture(page, baseURL!, "watch");
   await id("sidebar").getByRole("button", { name: "Fix the workspace sidebar hover and context menu", exact: true }).click();
   await id("details-links").click();
-  await expect(id("details-pr-status")).toHaveText("Fix checks");
-  await id("details-pr-status").click();
+  await expect(id("details-pr-status")).toHaveText("Checks · Failed");
+  await expect(id("details-pr-fix")).toHaveText("Fix checks");
+  await id("details-pr-fix").click();
   await expect(id("pr-thread-draft")).toContainText("lab/failing");
   await expect(id("new-input")).toContainText(/marker.*no marker found.*lint.*Check the boundary/s);
   expect(state.logs[0]?.name).toBeNull();

@@ -2,11 +2,11 @@ import { computed, resource, View } from "nsh";
 import { t } from "nsh/i18n";
 import { DiffCounts } from "../../shared/DiffCounts";
 import { copyText } from "../../shared/feedback";
-import { detailsRowVisible, dismissTools } from "../../shared/layout";
+import { detailsRowVisible } from "../../shared/layout";
 import { shortRef } from "../../shared/names";
 import { openWorkbench } from "../../shared/panes";
 import { currentThread } from "../../store/selection";
-import { canWriteSourceControl, isOnline, isScratchThread, rootOf, threadKey } from "../../store/session";
+import { isOnline, isScratchThread, rootOf, threadKey } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { gitDiff } from "../../store/workbench";
 import { Icon } from "../../ui/Icon";
@@ -17,8 +17,7 @@ import { stageTexts, worktreeMessages } from "../thread/WorktreeSetup";
 import { SummaryBody, SummaryFooter, SummaryItem, SummaryLine } from "./DetailsParts";
 import { baseName } from "../thread/paths";
 import { fileTotals, ignoreWhitespace, requestDiffScope, selectDiffBase } from "./diff";
-import { requestCommit } from "./gitFlow";
-import { Button } from "../../ui/Button";
+import { GitActionButton, GitInSummary, hasGitAction, ThreadGit } from "./GitActions";
 import { syncText } from "./OpenInSummary";
 import { gitRevision, refreshGit, summaryOf } from "./git";
 
@@ -95,12 +94,9 @@ export function ChangesSummary(props: { thread: ThreadView }) {
   const flow = glide(() => note() ?? [files().length, ...visible().map((file) => file.path)].join("\n"), comparison, "smooth");
   const retryable = () => isOnline(props.thread.envId) && Boolean(summary()?.error || preview.error() || current()?.error);
   const branch = () => detailsRowVisible("branch") ? summary()?.branch : undefined;
-  const committable = () => isOnline(props.thread.envId) && canWriteSourceControl(props.thread) && (props.thread.gitStatus?.dirtyFiles ?? 0) > 0;
-  const commit = () => {
-    dismissTools();
-    openChanges(props.thread);
-    requestCommit(threadKey(props.thread));
-  };
+  const controls = ThreadGit();
+  const inSummary = GitInSummary();
+  const git = () => inSummary() && detailsRowVisible("git") && controls && hasGitAction(controls) ? controls : null;
   return (
     <>
       <SummaryBody ref={flow} testID="changes-summary">
@@ -141,7 +137,7 @@ export function ChangesSummary(props: { thread: ThreadView }) {
           </SummaryLine>}
         </If>
       </SummaryBody>
-      <If when={branch() || files().length > 0}>
+      <If when={branch() || files().length > 0 || git()}>
         <SummaryFooter>
           <View class="h-6 min-w-0 flex-1 flex-row">
             <If when={branch()}>
@@ -152,10 +148,10 @@ export function ChangesSummary(props: { thread: ThreadView }) {
               </Pressable>}
             </If>
           </View>
-          <If when={committable()} else={
+          <If when={git()} else={
             <If when={files().length > 0}><DiffCounts added={totals().added} removed={totals().removed} showZero /></If>
           }>
-            <Button size="small" variant="solid" label={t("tools.commit")} testID="changes-summary-commit" onPress={commit} />
+            {(value) => <GitActionButton controls={value()} scope="tools" tight />}
           </If>
         </SummaryFooter>
       </If>

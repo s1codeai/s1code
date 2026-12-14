@@ -1,6 +1,6 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, test, type WebSocketRoute } from "@playwright/test";
+import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { activeThread } from "./checkout";
 import { call } from "./daemon";
 
@@ -11,7 +11,7 @@ test("thread tools separate summaries and workbench navigation", async ({ page }
   await expect(id("details-card")).toHaveCSS("width", "36px");
   await expect(id("toggle-details")).toHaveCount(0);
   await id("details-changes").hover();
-  await expect(page.getByTestId("hint-text")).toHaveText("Changes");
+  await expect(page.getByTestId("hint-text")).toHaveText(/^Changes( · .+)?$/);
   await expect(id("details-panel")).toHaveCount(0);
   await id("details-changes").click();
   await expect(id("changes-summary")).toBeVisible();
@@ -196,4 +196,64 @@ test("linked issues recover the source from the new snapshot even when the URL i
   await socket?.close({ code: 1001 });
   await expect(links).toContainText("由 Agent 关联", { timeout: 15000 });
   await expect(links).not.toContainText("由你关联");
+});
+
+async function linkedPullRequest(page: Page, baseURL: string, mergeability: "mergeable" | "conflicting") {
+  const env = await call<{ projects: { project_id: string; name: string }[] }>(baseURL, "env.subscribe");
+  const project = env.result?.projects.find(({ name }) => name === "repo");
+  const url = "https://github.com/example/repo/pull/12";
+  const timestamp = new Date().toISOString();
+  const snapshot = { title: "Tighten the rail", state: "open", is_draft: false, base_branch: "main", head_branch: "rail",
+    mergeability, review_decision: "approved", checks_state: "passing", updated_at: timestamp, synced_at: timestamp,
+    comment_count: 0, author: { login: "viewer" } };
+  const actions: string[] = [];
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    server.onMessage((data) => {
+      const frame = JSON.parse(String(data));
+      const threads = frame.result?.threads ?? (frame.event?.type === "thread_upserted" ? [frame.event.thread] : []);
+      for (const thread of threads) {
+        if (thread.project_id !== project?.project_id || !thread.title.startsWith("Fix the workspace sidebar")) continue;
+        thread.pull_requests = [{ host: "github.com", repository: "example/repo", number: 12, url, source: "manual", linked_at: timestamp, snapshot }];
+      }
+      route.send(JSON.stringify(frame));
+    });
+    route.onMessage((data) => {
+      const { id, op, params } = JSON.parse(String(data));
+      const send = (result: unknown) => route.send(JSON.stringify({ id, ok: true, result }));
+      if (op === "sourceControl.pullRequest.get" || op === "pull_request.panel") {
+        send({ snapshot, checks: [{ name: "build", status: "success", required: true }], checks_complete: true,
+          platform_allows_merge: true, version: "v1", merge_methods: ["squash"], can_mark_ready: false, commits: [], reviews: [],
+          head_sha: "c".repeat(40), body: "", permissions: { viewer: "viewer", can_approve: false, can_edit: true,
+            can_edit_maintainers: false, can_request_reviewers: false, can_label: false, can_resolve: true, can_delete_branch: false,
+            can_enable_auto_merge: false, auto_merge_enabled: false, labels: [], reviewers: [] } });
+      } else if (op === "pull_request.panel_stack") send(null);
+      else if (op === "pull_request.act") {
+        actions.push(params.action);
+        send({ state: params.action === "merge" ? "merged" : "open", is_draft: false });
+      } else server.send(data);
+    });
+  });
+  return actions;
+}
+
+test("a linked pull request offers its next action in the tools summary", async ({ page, baseURL }) => {
+  const actions = await linkedPullRequest(page, baseURL ?? "", "mergeable");
+  await page.goto("/");
+  const id = (name: string) => page.getByTestId(name);
+  await id("details-links").click();
+  await expect(id("details-pr-merge")).toHaveText("Merge");
+  await id("details-pr-merge").click();
+  await expect(id("details-pr-merge")).toHaveText("Confirm merge");
+  await id("details-pr-merge").click();
+  await expect.poll(() => actions).toContain("merge");
+});
+
+test("a conflicting pull request offers to resolve instead of merging", async ({ page, baseURL }) => {
+  await linkedPullRequest(page, baseURL ?? "", "conflicting");
+  await page.goto("/");
+  const id = (name: string) => page.getByTestId(name);
+  await id("details-links").click();
+  await expect(id("details-pr-resolve")).toBeVisible();
+  await expect(id("details-pr-merge")).toHaveCount(0);
 });

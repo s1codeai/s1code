@@ -125,7 +125,9 @@ export function PullRequestWatchItem(props: Target & { closed: boolean }) {
 
 type Confirmation = { control: "primary" | "menu"; target: MergeTarget };
 
-export function useThreadPullRequestActions(props: Target & { context: "thread" | "page"; onChanged?: () => void }, detail: PullRequestDetailState): PullRequestDetailSlots {
+export type PullRequestDecisions = ReturnType<typeof usePullRequestDecisions>;
+
+export function usePullRequestDecisions(props: Target & { onChanged?: () => void }, detail: PullRequestDetailState) {
   const stackData = usePullRequestStack(props);
   const stack = () => isOnline(props.thread.envId) && !stackData.error() ? stackData()?.stack : undefined;
   const rebasing = signal(false);
@@ -191,6 +193,22 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
     chooseReviewMergeMethod(methodTarget(), value);
     confirm.clear();
   };
+  const resolve = () => {
+    const value = panel();
+    if (value && !detail.headChanged()) repairPullRequest(methodTarget(), props.pr.url, value, "resolve");
+  };
+  return {
+    stackData, stack, rebasing, refresh, action, refreshing, pin, methods, methodTarget, selected, validStack, enabled,
+    mergeTarget, confirm, armed, canMerge, canReady, ready, merge, mergeText, statusText, chooseMethod, resolve,
+  };
+}
+
+export function useThreadPullRequestActions(props: Target & { context: "thread" | "page"; onChanged?: () => void }, detail: PullRequestDetailState): PullRequestDetailSlots {
+  const {
+    stackData, stack, rebasing, refresh, action, refreshing, methods, selected, validStack, enabled,
+    mergeTarget, confirm, armed, canMerge, canReady, ready, merge, mergeText, statusText, chooseMethod, resolve,
+  } = usePullRequestDecisions(props, detail);
+  const panel = detail.panel;
   const methodsMenu = () => (
     <Each of={methods()} key={(value) => value}>
       {(value) => <MenuItem label={mergeLabel[value()]()} checked={selected() === value()} checkable
@@ -223,10 +241,7 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
             <If when={panel()?.focus === "conflicts"}>
               <Button label={t("pr.resolveConflicts")} variant="outline" testID="pr-fix"
                 disabled={props.thread.archived || refreshing() || detail.headChanged()}
-                onPress={() => {
-                  const value = panel();
-                  if (value && !detail.headChanged()) repairPullRequest(methodTarget(), props.pr.url, value, "resolve");
-                }} />
+                onPress={resolve} />
             </If>
             <If when={canReady()}>
               <Button label={action.run.busy() ? t("review.markingReady") : t("pr.readyForReview")} icon="check" busy={action.run.busy()} variant="solid" testID="pr-mark-ready" disabled={!enabled()} onPress={ready} />

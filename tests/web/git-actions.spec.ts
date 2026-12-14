@@ -114,11 +114,12 @@ test("Git actions wait for the selected thread, worktree and reconnected session
   await waitForActions("Commit & push");
   await id("toggle-details").click();
   await id("details-changes").click();
-  await id("changes-summary-commit").click();
+  await id("tools-git-action-menu").click();
+  await id("tools-git-action-commit-only").click();
   await expect(id("git-commit-dialog")).toBeVisible();
-  await expect(id("details-panel")).toHaveCount(0);
   await id("dialog-close").click();
   await expect(id("git-commit-dialog")).toBeHidden();
+  await expect(id("changes-summary")).toBeVisible();
   try {
     pause();
     await select("Actions clean fixture");

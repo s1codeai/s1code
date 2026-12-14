@@ -11,19 +11,20 @@ import { Tip } from "../../ui/Tip";
 import { focusRing } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 
-function RowChevron(props: { open?: boolean }) {
+function RowChevron(props: { open?: boolean; look: { size: 12 | 14; tone: "3" | "4"; zone: string } }) {
   return (
-    <View class="h-[26px] w-7 shrink-0 items-center justify-center">
+    <View class={`shrink-0 items-center justify-center ${props.look.zone}`}>
       <View class={`transition-transform ${ease.snap}`} classList={{ "rotate-180": props.open === true }}>
-        <Icon name="chevron-down" size={12} tone="3" />
+        <Icon name="chevron-down" size={props.look.size} tone={props.look.tone} />
       </View>
     </View>
   );
 }
 
-export function SplitRow(props: {
+export type SplitRowProps = {
   icon: IconName;
   label: string;
+  layout?: "pill" | "row";
   accessibilityLabel?: string;
   tooltip?: string;
   disabled?: boolean;
@@ -40,8 +41,24 @@ export function SplitRow(props: {
   onPress: () => void;
   onMenuOpen?: () => void;
   children: JSX.Element;
-}) {
+};
+
+const splitShapes = {
+  pill: { frame: "h-7 max-w-full shrink rounded-full border border-line-2 bg-raised", primary: "pillPrimary", arrow: "pillArrow",
+    content: "h-[26px] min-w-0 flex-row items-center gap-1.5 pl-2.5 pr-2", icon: 14, trigger: "rounded-r-full", divider: "",
+    chevron: { size: 12, tone: "3", zone: "h-[26px] w-7" }, label: "2" },
+  row: { frame: "h-[30px] w-full rounded-[7px] transition-colors duration-100", primary: "rowPrimary", arrow: "rowArrow",
+    content: "h-[30px] min-w-0 flex-row items-center gap-[9px] px-2", icon: 16, trigger: "h-[30px] justify-center rounded-r-[7px]",
+    divider: "opacity-0 group-hover:opacity-100", chevron: { size: 14, tone: "4", zone: "h-[30px] w-[30px]" }, label: "1" },
+} as const;
+
+const fill = (open: boolean) => open ? "bg-surface-2" : "hover:bg-surface-2";
+
+export function SplitRow(props: SplitRowProps) {
   const open = signal(false);
+  const width = signal(0);
+  const look = () => splitShapes[props.layout ?? "pill"];
+  const row = () => props.layout === "row";
   const changeOpen = (next: boolean) => {
     open.set(next);
     if (next) props.onMenuOpen?.();
@@ -52,9 +69,10 @@ export function SplitRow(props: {
     return props.success ? "success" : props.icon;
   };
   return (
-    <View class="group h-7 max-w-full shrink flex-row items-center rounded-full border border-line-2 bg-raised">
+    <View class={`group flex-row items-center ${look().frame} ${row() ? fill(open()) : ""}`}
+      onLayout={row() ? ({ bounds }) => width.set(bounds.size.width) : undefined}>
       <Pressable
-        shape="pillPrimary"
+        shape={look().primary}
         keepDisabledOpacity={props.busy || props.success || props.steady}
         label={props.accessibilityLabel ?? props.label}
         testID={props.testID}
@@ -62,36 +80,36 @@ export function SplitRow(props: {
         tooltip={props.tooltip && props.tooltip !== props.label ? <Tip label={props.tooltip} /> : undefined}
         onPress={() => { if (!props.disabled) props.onPress(); }}
       >
-        <View class="h-[26px] min-w-0 flex-row items-center gap-1.5 pl-2.5 pr-2">
+        <View class={look().content}>
           <Swap value={state()} kind={(next) => next === "success" ? "pop" : "fade"}>
-            <If when={props.busy} else={<Icon name={props.icon} size={14} tone={props.success ? "success" : "3"} hoverTone="1" />}>
+            <If when={props.busy} else={<Icon name={props.icon} size={look().icon} tone={props.success ? "success" : "3"} hoverTone="1" />}>
               <Glyph kind="spin" />
             </If>
           </Swap>
           <If when={props.label}>
             <Swap value={props.label} kind="fade" class="min-w-0 shrink">
-              <Txt tone="2" hoverTone="1" lines={1} shrink>{props.label}</Txt>
+              <Txt tone={look().label} hoverTone="1" lines={1} shrink>{props.label}</Txt>
             </Swap>
           </If>
           {props.detail}
         </View>
       </Pressable>
       <If when={!props.menuHidden}>
-        <View class="h-4 w-px shrink-0 bg-line-1" />
+        <View class={`h-4 w-px shrink-0 bg-line-1 ${row() && open() ? "" : look().divider}`} />
         <If when={props.menuDisabled && !open()} else={
-          <Menu label={props.menuLabel} align="end" onOpenChange={changeOpen}
+          <Menu label={props.menuLabel} align="end" span={row() ? width() : undefined} onOpenChange={changeOpen}
             trigger={
               <View testID={props.triggerTestID} accessibilityLabel={props.menuLabel} tooltip={menuTip()}
-                class={`shrink-0 rounded-r-full hover:bg-surface-2 active:bg-surface-3 aria-expanded:bg-surface-2 ${focusRing} ring-inset ring-offset-1`}>
-                <RowChevron open={open()} />
+                class={`shrink-0 hover:bg-surface-2 active:bg-surface-3 aria-expanded:bg-surface-2 ${look().trigger} ${focusRing} ring-inset ring-offset-1`}>
+                <RowChevron open={open()} look={look().chevron} />
               </View>
             }>
             {props.children}
           </Menu>
         }>
-          <Pressable shape="pillArrow" label={props.menuLabel} disabled keepDisabledOpacity={props.steady}
+          <Pressable shape={look().arrow} label={props.menuLabel} disabled keepDisabledOpacity={props.steady}
             testID={props.triggerTestID} tooltip={menuTip()} onPress={() => {}}>
-            <RowChevron />
+            <RowChevron look={look().chevron} />
           </Pressable>
         </If>
       </If>
