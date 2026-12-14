@@ -242,10 +242,19 @@ export function Pop(props: { class?: string; children?: JSX.Element; testID?: st
 
 export type ArrivalKind = "drop" | "rise";
 
+const rowSpring = "brisk";
+const rowEntry = { opacity: [0, 1], translateY: [-4, 0] };
+
 const arrivals: Record<ArrivalKind, MotionSpec> = {
-  drop: { duration: 260, easing: [0.2, 0.8, 0.2, 1], keyframes: { opacity: [0, 1], translateY: [-4, 0] } },
+  drop: { spring: springs[rowSpring], keyframes: rowEntry },
   rise: { duration: 340, easing: [0.2, 0.8, 0.2, 1], keyframes: { opacity: [0, 1], translateY: [12, 0], scale: [0.98, 1] } },
 };
+
+export function rowReveal(open: () => boolean) {
+  const opacity = animatedValue(() => open() ? 1 : 0, undefined, rowSpring);
+  const translateY = opacity.interpolate({ inputRange: rowEntry.opacity, outputRange: rowEntry.translateY });
+  return { opacity, transform: [{ translateY }] };
+}
 
 export function arrival(arriving: boolean | undefined, kind: ArrivalKind = "drop"): MotionSpec | undefined {
   return arriving && untracked(moving) ? arrivals[kind] : undefined;

@@ -1,8 +1,9 @@
-import { signal, View, type JSX } from "nsh";
+import { signal, View, type JSX, type ViewRef } from "nsh";
 import { IconGroup } from "../../ui/IconGroup";
-import { Chevron } from "../../ui/motion";
+import { Chevron, Reveal, rowReveal } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
+import { rowsMayMove } from "./shiftGuard";
 
 export function SectionHeader(props: { label: string; open: boolean; testID: string; onToggle: () => void; trailing?: JSX.Element }) {
   const hovered = signal(false);
@@ -24,5 +25,22 @@ export function SectionHeader(props: { label: string; open: boolean; testID: str
         <IconGroup>{props.trailing}</IconGroup>
       </If>
     </View>
+  );
+}
+
+export function SectionBody(props: { open: boolean; spaceAfter?: boolean; flow?: (view: ViewRef) => void; children: JSX.Element }) {
+  const style = rowReveal(() => props.open);
+  return (
+    <Reveal open={props.open} animate class="-mx-1" content={
+      <View
+        ref={props.flow}
+        class="w-full gap-0.5 px-1 pt-0.5"
+        classList={{ "pb-2.5": props.spaceAfter === true }}
+        style={style}
+        onLayout={rowsMayMove}
+      >
+        {props.children}
+      </View>
+    } />
   );
 }
