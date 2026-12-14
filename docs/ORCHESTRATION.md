@@ -158,10 +158,10 @@ flowchart LR
 
 ### 4.4 与用户交互的三个工具
 
-- **`send_to_user`**：Daemon 经线程 runtime 把 Markdown 原样写成本轮的一条 Agent 消息（`AgentMsg`），所以原生与 Web 两条渲染路径、重连后的快照都直接复用消息条目。驱动自己上报的同名工具行在时间线里隐藏，调用失败时才显示。T3 不另存条目，而是在客户端把工具结果里的 `sentMessage` 渲染成消息；各驱动上报 MCP 工具结果的方式不一，所以 s1code 改由 Daemon 记录。
+- **`send_to_user`**：Daemon 经线程 runtime 把 Markdown 原样写成本轮的一条 `SentMessage` 条目，原生与 Web 两条渲染路径、重连后的快照都直接复用它。轮次结束后它和 T3 的 sent-message 一样留在折叠的过程之外、最终回答之上。驱动自己上报的同名工具行在时间线里隐藏，调用失败时才显示。T3 在客户端从工具结果的 `sentMessage` 生成这一条；各驱动上报 MCP 工具结果的方式不一，所以 s1code 改由 Daemon 记录。
 - **`request_secret`**：卡片是线程里的 `SecretRequest` 条目，只带标题、说明、登录链接、字段定义与状态（`pending` / `saved` / `declined` / `cancelled`）；输入的值只经 `secret.answer` 进入 Daemon 内存。待答卡片在输入框上方停靠（与提问、审批同一位置，优先级排在它们之后），时间线里是一行步骤。用户在本轮里 steer、停止本轮、轮次结束、超时或调用中断都会把卡片关成 `cancelled`；另一个 Agent 用 `s1_thread_send` 发来的消息与唤醒消息不关卡片。
 - **取值与清理**：`secretRef` 是 `secret-ref:` 加 HMAC 前 32 位十六进制，一次性，24 小时过期；`delivery: "file"`、`fields` 与粘贴的 `value` 写进 `<S1_HOME>/secrets/files/`（目录 `0700`、文件 `0600`，先写 `.partial` 再改名），交付后内存里的值随即删除，同一 `clientRequestId` 重试拿回同一个文件，过期文件在 Daemon 启动与每次新请求时清理。值只在内存里，Daemon 重启后未交付的 `secretRef` 失效；s1code 目前没有接受 `secretRef` 的工具，契约照 T3 保留。
-- **与 T3 的差异**：T3 的卡片在时间线里内联、支持从 1Password 等密钥服务读取，值落在服务端密钥库；s1code 用停靠卡片、只支持手动输入、值只在内存。
+- **与 T3 的差异**：T3 的卡片在时间线里内联、支持从 1Password 等密钥服务读取，值落在服务端密钥库；s1code 用停靠卡片、只支持手动输入、值只在内存（开发者 2026-12-14 确认）。
 - **`html_render`**：照 T3 校验参数（`html` 与 `path` 恰好给一个；`path` 与本地图片只允许 Full access 线程；拒绝视口高度单位；本地图片按字节确认是图片后内联为 `data:` URI），页面存成调用线程的附件 `<线程段>-<uuid>-html.html`，再经线程 runtime 在本轮写一条 `HtmlRender` 条目（附件 id、标题、高度），驱动上报的同名工具行同样隐藏。客户端用 `html_render.read` 读回页面，放进 `RenderFrame`；轮次结束后页面排在折叠的过程之外、最终回答之上，重连后从快照重建条目再读回页面。原生与 Web 共用这条路径。
 - **`html_render` 与 T3 的差异**：见 ARCHITECTURE §15。没有 `html_preview`，所以描述与 `height` 说明删去对它的引用。
 
@@ -439,3 +439,24 @@ T3 是 TypeScript + Effect，s1code 是 Rust。照搬的是 T3 的契约与行�
 - **等待用户的后台任务**：`s1_background_wait` 接受 `needsUserAction`，标记写进线程的后台任务（`needs_user_action`），但界面还没有像 T3 那样把线程显示为等待输入。
 - **`workspaceStrategy.repositories`**：照 T3 公布，但 s1code 项目只有一个仓库，没有被跟踪的子仓库，参数被忽略。
 - **未读引导的重投**：Claude 进程退出时，已写入但未被读取的引导（包括子任务完成唤醒）交回运行时，在下一轮作为新消息发送；这份暂存只在内存里，Daemon 重启会丢失。
+
+### 13.2 待补齐的 T3 字段
+
+开发者 2026-12-14 决定：T3 有、但 s1code 背后没有对应功能的字段先不暴露，等功能上线时照 T3 补齐。工具描述已删掉指向这些字段的句子，补齐时一并加回。
+
+| 工具 | 暂不暴露的 T3 字段或行为 | 补齐需要的 s1code 能力 |
+| :--- | :--- | :--- |
+| `s1_project_create` | `createWorkspaceRootIfMissing` | 登记时创建不存在的目录 |
+| `s1_project_create`、`s1_project_update` | `scripts` | 项目 setup 与动作脚本 |
+| `s1_project_create`、`s1_project_update` | `trackedFolders` | 一个项目跟踪多个目录或仓库（同时让 `workspaceStrategy.repositories` 生效） |
+| `s1_project_create`、`s1_project_update` | `defaultModelSelection` 的 `model` 与 `options`（现在只认 `instanceId`） | 项目默认模型与推理档位，而不只是默认 Agent |
+| `s1_project_update` | `workspaceRoot` | 修改已登记项目的目录 |
+| `s1_project_update` | `projectIcon`、`faviconPath` | 项目图标 |
+| `s1_project_update` | `pinned` | 项目置顶 |
+| `s1_project_update` | `archived` | 项目归档 |
+| `s1_environment_read` | `machine` 与 `platform.machine`，描述里比较各机器负载的句子 | 本机 CPU 与内存负载采集 |
+| `s1_environment_read`、`s1_environment_preferences_update` | `backgroundActivity` | 后台活动档位设置 |
+| `s1_environment_read` | 真实的 `environmentId`（现在固定为 `local`） | 关联环境（M3b） |
+| `read_pull_request_guide` | 没有项目检出该仓库时退回调用方的项目 | 评审导览能在任意检出上生成 |
+| `request_secret` | 1Password 等密钥服务的 `reference` 答复；消费 `secretRef` 的工具 | 密钥服务接入；`s1_mcp_server_update` 等接受 `secretRef` 的工具（`M9.9`） |
+| `<runtime_info>` | 「video, and audio」 | 对话里内嵌视频与音频 |
