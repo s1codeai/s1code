@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import type { BackgroundWorkView, ItemView } from "../../store/types";
-import { addsToLine, backgroundLine, runningOutput, workHeading } from "./background";
+import { addsToLine, backgroundLine, runningOutput, splitWork, userLine, workHeading } from "./background";
 
 function work(taskId: string, extra: Partial<BackgroundWorkView> = {}): BackgroundWorkView {
   return { taskId, kind: "command", holds: false, ...extra } as BackgroundWorkView;
@@ -124,4 +124,16 @@ test("a single line needs Details for extra fields or live command text", () => 
   expect(runningOutput(task, { ...printed, itemId: "other" })).toBeUndefined();
   expect(runningOutput({ ...task, kind: "monitor" }, printed)).toBeUndefined();
   expect(runningOutput(work("watch", { kind: "monitor", pullRequestNumber: 73 }), printed)).toBeUndefined();
+});
+
+test("work only the user can end gets its own line apart from the rest", () => {
+  const login = work("login", { label: "GitHub sign-in", command: "gh auth login --web", holds: true, needsUserAction: true });
+  const unlock = work("unlock", { command: "adb wait-for-device", holds: true, needsUserAction: true });
+  const server = work("server", { command: "npm run dev" });
+  const split = splitWork([server, login, unlock]);
+  expect(split.user.map((item) => item.taskId)).toEqual(["login", "unlock"]);
+  expect(split.rest.map((item) => item.taskId)).toEqual(["server"]);
+  expect(userLine(split.user)).toEqual({ waiting: true, title: "Waiting on you", detail: "GitHub sign-in, adb wait-for-device" });
+  expect(userLine(split.rest.filter((item) => item.needsUserAction))).toBeNull();
+  expect(backgroundLine(split.rest)?.title).toBe("Running · npm run dev");
 });

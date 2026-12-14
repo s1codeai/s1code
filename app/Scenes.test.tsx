@@ -46,6 +46,28 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:background-work", { state: "gone" });
   });
 
+  test(`a wait only the user can end shows Needs you until it stops in ${locale}`, async () => {
+    const zh = locale === "zh-CN";
+    const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 800, storage: { locale } });
+    await app.waitFor("id:agent-menu");
+    await app.press("id:nav-new");
+    await app.press("id:new-agent-menu");
+    await app.waitFor("id:picker-search");
+    await app.type("id:picker-search", "background-login");
+    await app.waitFor("id:model-background-login");
+    await app.press("id:model-background-login");
+    await closePicker(app);
+    await app.type("id:new-input", "Sign in to GitHub");
+    await app.press("id:new-send");
+    await app.waitFor(`id:background-user-action >> text:${zh ? "等待你操作" : "Waiting on you"}`, { timeout: 15000 });
+    await app.waitFor("id:background-user-action >> text:GitHub sign-in");
+    expect(app.shows("id:background-work")).toBe(false);
+    await app.waitFor(`text:${zh ? "待你处理" : "Needs you"}`);
+    await app.press("id:background-user-action-stop");
+    await app.waitFor("id:background-user-action", { state: "gone" });
+    expect(app.texts()).not.toContain(zh ? "待你处理" : "Needs you");
+  });
+
   test(`rich tool details in ${locale}`, async () => {
     const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 1000, storage: { locale, theme: "light" } });
     const capture = async (name: string) => {

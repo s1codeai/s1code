@@ -3712,3 +3712,38 @@ async fn proxy_search_results_fit_the_response_budget() {
     assert!(!tools.is_empty() && tools.len() < 10, "{}", tools.len());
     assert!(tools[0].get("inputSchema").is_some());
 }
+
+#[tokio::test]
+async fn a_sign_in_wait_needs_the_user_after_the_turn_until_the_run_stops() {
+    let h = paced_harness(Duration::ZERO, PermissionMode::ApprovalRequired).await;
+    let id = h.thread.thread_id.clone();
+    h.engine
+        .update_thread(&s1_protocol::ops::ThreadUpdateParams {
+            model_id: Some("background-login".into()),
+            ..s1_protocol::ops::ThreadUpdateParams::new(id.clone())
+        })
+        .await
+        .unwrap();
+    start_parent_turn(&h).await;
+    until_run_ended(&h, &id).await;
+    let store = h.engine.store().clone();
+    let needing = |summary: &ThreadSummary| -> Vec<String> {
+        summary
+            .background
+            .iter()
+            .filter(|work| work.needs_user_action && work.awaited)
+            .map(|work| work.label.clone().unwrap_or_default())
+            .collect()
+    };
+    assert_eq!(needing(&store.thread(&id).unwrap()), ["GitHub sign-in"]);
+    let snapshot = h.engine.env_snapshot(1).await.unwrap();
+    let restored = snapshot.threads.iter().find(|t| t.thread_id == id).unwrap();
+    assert_eq!(needing(restored), ["GitHub sign-in"]);
+
+    let mut events = h.engine.hub().subscribe_env();
+    h.engine.stop_run(&id).unwrap();
+    until_published(&mut events, || {
+        store.thread(&id).unwrap().background.is_empty()
+    })
+    .await;
+}

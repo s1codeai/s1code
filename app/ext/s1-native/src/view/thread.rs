@@ -241,12 +241,14 @@ pub struct BackgroundWorkView {
     pub started_at: Option<f64>,
     pub scheduled_at: Option<f64>,
     pub holds: bool,
+    pub needs_user_action: bool,
 }
 
 impl From<s1_protocol::task::BackgroundWork> for BackgroundWorkView {
     fn from(work: s1_protocol::task::BackgroundWork) -> Self {
         Self {
             holds: work.holds(),
+            needs_user_action: work.needs_user_action,
             task_id: work.task_id,
             item_id: work.item_id.map(s1_protocol::ids::ItemId::into_string),
             kind: work.kind.into(),
@@ -304,6 +306,7 @@ pub struct ThreadView {
     pub pending_question_preview: Option<String>,
     pub background: Vec<BackgroundWorkView>,
     pub background_waiting: bool,
+    pub waiting_on_user: bool,
     pub running_subagents: u32,
     pub archived: bool,
     pub pinned: bool,
@@ -372,6 +375,7 @@ pub fn thread(
     let background = s1_client_core::background::pending(t, status);
     ThreadView {
         background_waiting: s1_client_core::background::waiting(&background),
+        waiting_on_user: s1_client_core::background::waits_on_user(&background),
         running_subagents: s1_client_core::background::running_subagents(t),
         background: background.into_iter().map(Into::into).collect(),
         env_id: env_id.to_owned(),

@@ -37,13 +37,13 @@ pub fn background_wait(
         ));
     }
     let thread = cx.caller()?;
-    let claude = cx
+    let offered = cx
         .engine
         .agents()
         .iter()
         .find(|agent| agent.agent_id == thread.agent_id)
-        .is_some_and(|agent| agent.kind == s1_protocol::AgentKind::Claude);
-    if !claude {
+        .is_some_and(|agent| crate::mcp::roster::offers_background_wait(agent.kind));
+    if !offered {
         return Err(ToolError::invalid(
             "This provider cannot mark background work as awaited.",
         ));

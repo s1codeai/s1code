@@ -91,7 +91,7 @@ flowchart LR
 | | `s1_thread_launch` | `t3_thread_launch` | 总是 | M2 |
 | | `create_threads` | 同名 | 线程内 | M2 |
 | | `s1_pending_request` | `t3_pending_request` | 总是 | M2 |
-| | `s1_background_wait` | `t3_background_wait` | 能在后台工作时保持的 provider（Claude） | M2 |
+| | `s1_background_wait` | `t3_background_wait` | 能在后台工作时保持的 provider（Claude；开发用 Fake 同样提供） | M2 |
 | 线程与 worktree | `s1_submit_output` | `t3_submit_output` | 线程内 | M2 |
 | | `s1_thread_organize` | `t3_thread_organize` | 总是 | M2 |
 | | `s1_thread_update` | `t3_thread_update` | 总是 | M2 |
@@ -231,7 +231,7 @@ stateDiagram-v2
 
 - **运行状态**：`idle`、`preparing`、`queued`、`starting`、`running`、`waiting`、`completed`、`interrupted`、`failed`、`cancelled`、`rolled_back`（T3 全集）。
 - **整理状态**：置顶、`snoozedUntil`、`settled`、`archived`、未读，对应 `s1_thread_organize`。T3 的规则：整理本线程在本轮结束时生效；失败的一轮或有排队消息时保持活跃。
-- 轮次结束后，线程列表、读取与客户端共用后台任务视图。子线程按线程去重。普通命令与监视仅在被标记等待时阻止整理；拉取请求监视在检查结束后仍可继续接收评审动态。守护进程重启或驱动意外退出后，下一轮发给驱动的提示会列出已取消的工作。
+- 轮次结束后，线程列表、读取与客户端共用后台任务视图。子线程按线程去重。普通命令与监视仅在被标记等待时阻止整理；拉取请求监视在检查结束后仍可继续接收评审动态。带 `needsUserAction` 标记的等待表示只有用户能结束这项工作：轮次结束后线程在左栏、工作台标签与子任务汇总里按「需要处理」显示（文案「Needs you」），输入框上方单独一行「Waiting on you」，与其余后台工作分开；运行中不显示，标记在任务结束、`waiting=false`、不带该参数的重新标记或停止运行时清除。`s1_thread_list` 与 `s1_thread_read` 照 T3 不因它改变 `waitingForInput`，也不公布该字段。守护进程重启或驱动意外退出后，下一轮发给驱动的提示会列出已取消的工作。
 - **谱系**：父线程、`relationshipToParent`（`subagent` 等）、`delegatedFrom`。
 - **归档**：父线程还有进行中的子任务时不能归档，需要先等待或取消（T3 `docs/user/subagents.md`）。T3 只回英文句子；s1code 的 `thread.update` 返回类型化失败码 `has_running_children`（参数 `thread_id`、`count`），文案由客户端 i18n 给出，MCP 的归档动作仍照 T3 回句子。父线程归档级联到侧聊时，跳过自身还有进行中子任务的侧聊。
 - **停止**：`run.cancel` 中断本线程后递归停止全部进行中的委派后代；在轮次结束后也会取消该线程的后台工作和拉取请求监视；单个子任务停止失败不中断兄弟，全部走完后返回首个失败，对应失败码 `child_stop_failed`（本线程的停止已生效）。
@@ -436,7 +436,7 @@ T3 是 TypeScript + Effect，s1code 是 Rust。照搬的是 T3 的契约与行�
 - **评测的 Codex 模型**：T3 的 Codex 评测走代码模式沙箱（模型写 JavaScript 由 T3 执行），Rust 执行器暂不支持 `gpt-*` 模型。
 - **标题生成设置**：`s1code` 和 `T3 Code` 都使用通用文本生成模型命名对话。`s1code` 尚不支持自定义标题说明。
 - **M3**：关联环境与移交未实现，相关用例待功能上线后才能跑通。
-- **等待用户的后台任务**：`s1_background_wait` 接受 `needsUserAction`，标记写进线程的后台任务（`needs_user_action`），但界面还没有像 T3 那样把线程显示为等待输入。
+- **等待用户的后台任务**：T3 还把 `t3_background_wait`（含 `needsUserAction`）提供给 OpenCode 与 Cursor，ACP 只接受不带它的标记；s1code 只给 Claude（与开发用 Fake）。T3 会为「Needs you」发系统通知并记录标记时间以唤醒稍后提醒；s1code 对提问同样不发通知，也没有按输入唤醒稍后提醒，因此两者都未移植。
 - **`workspaceStrategy.repositories`**：照 T3 公布，但 s1code 项目只有一个仓库，没有被跟踪的子仓库，参数被忽略。
 - **未读引导的重投**：Claude 进程退出时，已写入但未被读取的引导（包括子任务完成唤醒）交回运行时，在下一轮作为新消息发送；这份暂存只在内存里，Daemon 重启会丢失。
 
