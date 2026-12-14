@@ -2,6 +2,7 @@ import { keymap, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { absolutePath, isOnline, LOCAL, threadKey } from "../../store/session";
+import { loadForgePullRequest } from "../../store/forge";
 import type { ThreadView } from "../../store/types";
 import { currentThread, openThread } from "../../store/selection";
 import { Button } from "../../ui/Button";
@@ -55,6 +56,11 @@ import { CrewPanel } from "./AgentCrew";
 import { LinkedItemsPanel } from "./LinkedItemsPanel";
 import { IssuePanel } from "./IssuePanel";
 import { PanelBar } from "../../ui/PanelBar";
+import { cancelReviewConfirmation } from "../forge/confirmation";
+import { addToComposer } from "../forge/handoff";
+import { PullRequestDetail } from "../forge/PullRequestDetail";
+import { pullRequestTarget, reviewEntryKey } from "../forge/targets";
+import { openForgePage } from "../shell/navigation";
 import { shortcuts } from "../../shared/shortcuts";
 
 function filePane(pane: WorkbenchPane) {
@@ -100,8 +106,24 @@ function ForgePanel(props: { thread: ThreadView; pane: ForgePane }) {
         if (!anchor) return null;
         return { host: anchor.host, repository: anchor.repository, number: pane.number, url: pane.url, isDraft: false, watching: false };
       };
+      const issueTarget = () => {
+        const issue = props.thread.issues.find((item) => item.url === pane.issueAnchor);
+        if (!issue) return;
+        return pullRequestTarget(pane.url, { envId: props.thread.envId, projectId: props.thread.projectId,
+          repository: issue.key.scope, host: issue.key.host, number: pane.number });
+      };
       return (
-        <If when={pr()} else={<Unlinked text={t("pr.noLink")} />}>
+        <If when={pr()} else={
+          <If when={issueTarget()} else={<Unlinked text={t("pr.noLink")} />}>
+            {(target) => <PullRequestDetail target={target()} allowWrite={!props.thread.archived}
+              handoff={props.thread.archived ? undefined : (message) => addToComposer(props.thread, pane.url, pane.number, message)}
+              url={pane.url} scopeKey={reviewEntryKey({ kind: "pullRequests", target: target(), url: pane.url })}
+              readKey={() => JSON.stringify(target())} read={(section, cursor) => loadForgePullRequest(target(), section, cursor)}
+              onBack={() => openWorkbench("linked")} onCollapse={hideWorkbench} slots={{ closingMenu: () =>
+                <MenuItem label={t("forge.viewAllPullRequests")} icon="arrow-right" testID="pr-view-all" onSelect={() => openForgePage("pullRequests")} />,
+              }} />}
+          </If>
+        }>
           {(link) => <PullRequestPanel thread={props.thread} pr={link()} />}
         </If>
       );
@@ -342,7 +364,8 @@ function trackLinkedTargets() {
     if (!thread || !pane || !isOnline(thread.envId) || threadKey(thread) !== workbenchOwner()) return null;
     if (pane.kind === "issue" && !thread.issues.some((issue) => issue.url === pane.url)) return pane.id;
     if (pane.kind === "pr" && !thread.gitStatus?.prLookupFailed &&
-      !thread.pullRequests.some((pr) => pr.url === pane.url || pr.url === pane.stackAnchor)) return pane.id;
+      !thread.pullRequests.some((pr) => pr.url === pane.url || pr.url === pane.stackAnchor)
+      && !thread.issues.some((issue) => issue.url === pane.issueAnchor)) return pane.id;
     return null;
   }, (id) => {
     if (!id) return;
@@ -355,6 +378,7 @@ function trackLinkedTargets() {
 export function Workbench(props: { overlay?: boolean }) {
   trackLinkedTargets();
   keymap.bind(shortcuts.close, () => {
+    if (cancelReviewConfirmation()) return;
     if (workbenchIsMaximized()) toggleWorkbenchMaximized();
     else hideWorkbench();
   }, { when: "notEditing" });

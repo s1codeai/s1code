@@ -11,7 +11,7 @@ export type WorkbenchPane =
   | { id: "history"; kind: "history" }
   | { id: "linked"; kind: "linked" }
   | { id: "crew"; kind: "crew" }
-  | { id: `pr:${string}`; kind: "pr"; url: string; number: number; stackAnchor?: string }
+  | { id: `pr:${string}`; kind: "pr"; url: string; number: number; stackAnchor?: string; issueAnchor?: string }
   | { id: `issue:${string}`; kind: "issue"; url: string; displayKey: string }
   | { id: `file:${string}`; kind: "file"; path: string; preview: boolean }
   | { id: `term:${string}`; kind: "terminal"; terminalId: string }
@@ -106,7 +106,8 @@ function readPane(data: unknown): WorkbenchPane | undefined {
   if (kind === "crew") return { id: "crew", kind };
   if (kind === "pr" && isText(pane.url) && typeof pane.number === "number" && Number.isSafeInteger(pane.number) && pane.number > 0) {
     return { id: `pr:${pane.url}`, kind, url: pane.url, number: pane.number,
-      stackAnchor: isText(pane.stackAnchor) ? pane.stackAnchor : undefined };
+      stackAnchor: isText(pane.stackAnchor) ? pane.stackAnchor : undefined,
+      issueAnchor: isText(pane.issueAnchor) ? pane.issueAnchor : undefined };
   }
   if (kind === "issue" && isText(pane.url) && isText(pane.displayKey)) {
     return { id: `issue:${pane.url}`, kind, url: pane.url, displayKey: pane.displayKey };
@@ -226,8 +227,8 @@ export function openThreadPullRequests(thread: ThreadView) {
   else openWorkbenchPane(simplePanes.linked, threadKey(thread));
 }
 
-export function openPullRequest(thread: ThreadRef, pr: Pick<PullRequestView, "url" | "number">, stackAnchor?: string) {
-  openWorkbenchPane({ id: `pr:${pr.url}`, kind: "pr", url: pr.url, number: pr.number, stackAnchor }, threadKey(thread));
+export function openPullRequest(thread: ThreadRef, pr: Pick<PullRequestView, "url" | "number">, stackAnchor?: string, issueAnchor?: string) {
+  openWorkbenchPane({ id: `pr:${pr.url}`, kind: "pr", url: pr.url, number: pr.number, stackAnchor, issueAnchor }, threadKey(thread));
 }
 
 export function openIssue(thread: ThreadRef, issue: ThreadIssueView) {

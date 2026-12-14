@@ -11,7 +11,7 @@ use s1_protocol::ops::{
 use s1_protocol::source_control::SourceControlProviderKind;
 
 use crate::bridge::{Bridge, view_from};
-use crate::codes::{FailureCode, IssueStateCategory};
+use crate::codes::{FailureCode, IssueLinkSource, IssueStateCategory};
 use crate::rpc;
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -40,12 +40,13 @@ view_from!(ThreadIssueKey => IssueKeyView { host, scope, key });
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ThreadIssueView {
     pub key: IssueKeyView,
+    pub source: IssueLinkSource,
     pub url: String,
     pub display_key: String,
     pub title: String,
 }
 
-view_from!(ThreadIssueLink => ThreadIssueView { key, url, display_key, title });
+view_from!(ThreadIssueLink => ThreadIssueView { key, source, url, display_key, title });
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct IssueStateView {
@@ -57,12 +58,14 @@ view_from!(IssueState => IssueStateView { category, name });
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct IssueCommentView {
+    pub reactions: Vec<crate::review::ForgeReactionView>,
+    pub created_at: String,
     pub id: String,
     pub author: Option<String>,
     pub body: String,
 }
 
-view_from!(IssueComment => IssueCommentView { id, author, body });
+view_from!(IssueComment => IssueCommentView { id, author, body, created_at,reactions });
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct IssuePullRequestView {
@@ -82,6 +85,8 @@ pub struct IssueDetailView {
     pub can_set_state: bool,
     pub author: Option<String>,
     pub labels: Vec<String>,
+    pub label_colors: Vec<crate::review::LabelColorView>,
+    pub updated_at: String,
     pub assignees: Vec<String>,
     pub body: String,
     pub comments: Vec<IssueCommentView>,
@@ -100,6 +105,8 @@ impl From<IssueDetail> for IssueDetailView {
             can_set_state: detail.can_set_state,
             author: detail.summary.author,
             labels: detail.summary.labels,
+            label_colors: detail.summary.label_colors.bridge(),
+            updated_at: detail.summary.updated_at,
             assignees: detail.summary.assignees,
             body: detail.body,
             comments: detail.comments.bridge(),
@@ -159,6 +166,7 @@ impl From<Result<Empty, rpc::Failure>> for IssueActionResult {
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct IssueLoad {
+    pub retry_at: Option<f64>,
     pub detail: Option<IssueDetailView>,
     pub error: Option<IssueFailure>,
 }
@@ -166,10 +174,12 @@ pub struct IssueLoad {
 pub async fn load(env_id: &str, thread_id: String, key: IssueKeyView) -> IssueLoad {
     match rpc::call::<ThreadIssueGet>(env_id, &key.target(thread_id)).await {
         Ok(detail) => IssueLoad {
+            retry_at: None,
             detail: Some((*detail).into()),
             error: None,
         },
         Err(error) => IssueLoad {
+            retry_at: error.retry_at(),
             detail: None,
             error: Some(error.into()),
         },

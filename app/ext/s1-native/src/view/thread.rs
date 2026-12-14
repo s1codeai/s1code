@@ -158,10 +158,14 @@ pub struct PullRequestView {
     pub state: Option<PullRequestState>,
     pub is_draft: bool,
     pub watching: bool,
+    pub watched_head_sha: Option<String>,
     pub focus: Option<crate::codes::PullRequestFocus>,
     pub synced_at: Option<String>,
+    pub updated_at: Option<String>,
+    pub comment_count: Option<u32>,
     pub checks_state: Option<PullRequestChecksState>,
     pub review_decision: Option<PullRequestReviewDecision>,
+    pub source: Option<crate::codes::PullRequestLinkSource>,
     pub stack_kind: Option<PullRequestPanelStackKind>,
     pub stack_depth: Option<u32>,
 }
@@ -179,11 +183,18 @@ impl From<ThreadPullRequestLink> for PullRequestView {
                 .as_ref()
                 .is_some_and(|snapshot| snapshot.is_draft),
             watching: link.watch.is_some(),
+            watched_head_sha: link
+                .watch
+                .as_ref()
+                .or(link.ended_watch.as_ref())
+                .and_then(|watch| watch.head_sha.clone()),
             focus: link
                 .snapshot
                 .as_ref()
                 .and_then(s1_client_core::pull_requests::snapshot_focus)
                 .bridge(),
+            updated_at: link.snapshot.as_ref().and_then(|s| s.updated_at.clone()),
+            comment_count: link.snapshot.as_ref().and_then(|s| s.comment_count),
             synced_at: link
                 .snapshot
                 .as_ref()
@@ -195,6 +206,7 @@ impl From<ThreadPullRequestLink> for PullRequestView {
                 .and_then(|s| s.review_decision)
                 .bridge(),
             title: link.snapshot.map(|snapshot| snapshot.title),
+            source: Some(link.source.into()),
             stack_kind: None,
             stack_depth: None,
         }

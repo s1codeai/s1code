@@ -62,12 +62,12 @@ test("selects widen for descriptions and show inherited values on a second line"
   expect(box(app, "id:select-explained-ask").width).toBe(330);
   await app.keyboard.press("escape");
   await app.waitFor("id:select-explained-ask", { state: "gone" });
-  expect(app.shows("id:select-inherited >> text:Default · Create a merge commit")).toBe(true);
+  expect(app.shows("id:select-inherited >> text:Default · Squash and merge")).toBe(true);
   await app.press("id:select-inherited");
   await app.waitFor("id:select-inherited-inherit");
   expect(box(app, "id:select-inherited-inherit").width).toBe(220);
   expect(app.shows("id:select-inherited-inherit >> text:Use default")).toBe(true);
-  expect(app.shows("id:select-inherited-inherit >> text:Create a merge commit")).toBe(true);
+  expect(app.shows("id:select-inherited-inherit >> text:Squash and merge")).toBe(true);
 });
 
 test("a submenu without room beside its menu replaces the menu in place", async () => {

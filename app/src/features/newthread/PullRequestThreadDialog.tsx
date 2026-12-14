@@ -2,11 +2,13 @@ import { computed, resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
-import { failureText } from "../../shared/failures";
+import { preparingRepair } from "../forge/handoff";
+import { checkoutFailure } from "./checkoutFailure";
+import { Spinner } from "../../ui/motion";
 import { startNewThreadFromPullRequest } from "../../store/selection";
 import { isOnline, isScratch } from "../../store/session";
 import { preparePullRequestThread, pullRequestReference, resolvePullRequest } from "../../store/threads";
-import type { ProjectView, PullRequestCheckoutMode, PullRequestThreadFailure } from "../../store/types";
+import type { ProjectView, PullRequestCheckoutMode } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Icon } from "../../ui/Icon";
@@ -17,26 +19,16 @@ import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
 import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 
-type Intent = { project: ProjectView; reference: string };
+type Intent = { project: ProjectView; reference: string; mode?: PullRequestCheckoutMode };
 const target = signal<Intent | null>(null);
 
 export function canOpenPullRequestThread(project: ProjectView | undefined): project is ProjectView {
   return project !== undefined && isOnline(project.envId) && !isScratch(project);
 }
 
-export function openPullRequestThread(project: ProjectView, reference = "") {
-  if (canOpenPullRequestThread(project)) target.set({ project, reference });
+export function openPullRequestThread(project: ProjectView, reference = "", mode?: PullRequestCheckoutMode) {
+  if (canOpenPullRequestThread(project)) target.set({ project, reference, mode });
 }
-
-const errors: Record<PullRequestThreadFailure, () => string> = {
-  invalidReference: () => t("prThread.invalid"),
-  wrongRepository: () => t("prThread.wrongRepository"),
-  trackedChanges: () => t("prThread.trackedChanges"),
-  branchInUse: () => t("prThread.branchInUse"),
-  headUnavailable: () => t("prThread.headUnavailable"),
-  missingTool: () => t("prThread.missingTool"),
-  unauthenticated: () => t("prThread.unauthenticated"),
-};
 
 function CheckoutDialog(props: { intent: Intent }) {
   const reference = signal(props.intent.reference);
@@ -51,6 +43,7 @@ function CheckoutDialog(props: { intent: Intent }) {
     return debounce.cancel;
   });
   const project = () => props.intent.project;
+  const defaultMode = () => props.intent.mode ?? "worktree";
   const resolution = resource(() => isOnline(project().envId) ? settled() : null,
     (value) => resolvePullRequest(project(), value));
   const matches = () => parsed() !== null && parsed() === settled() && !resolution.loading();
@@ -64,7 +57,7 @@ function CheckoutDialog(props: { intent: Intent }) {
     try {
       const result = await preparePullRequestThread(project(), value, mode);
       if (!result.checkout) {
-        error.set(result.reason ? errors[result.reason]() : failureText(result.error));
+        error.set(checkoutFailure(result));
         return;
       }
       startNewThreadFromPullRequest(project(), result.checkout);
@@ -81,7 +74,7 @@ function CheckoutDialog(props: { intent: Intent }) {
     if (!isOnline(project().envId)) return t("failure.disconnected");
     if (matches() && resolution()?.error) {
       const result = resolution();
-      return result?.reason ? errors[result.reason]() : failureText(result?.error);
+      return checkoutFailure(result ?? {});
     }
     if (touched() && !parsed()) return t("prThread.invalid");
     return null;
@@ -89,16 +82,20 @@ function CheckoutDialog(props: { intent: Intent }) {
   return (
     <Dialog open title={t("prThread.title")} dismissLabel={t("common.cancel")} busy={choose.busy()} testID="pr-thread-dialog"
       onOpenChange={(open) => { if (!open) target.set(null); }}
-      onSubmit={() => void choose("worktree")} onAlternate={() => void choose("local")}
+      onSubmit={() => void choose(defaultMode())}
+      onAlternate={props.intent.mode ? undefined : () => void choose("local")}
       meta={
         <If when={parsed() && !matches()}><Txt size="small" tone="3" lines={1}>{t("prThread.resolving")}</Txt></If>
       }
       actions={
         <>
-          <Button variant="outline" label={t("prThread.local")} testID="pr-thread-local" keys="mod+shift+enter" disabled={!ready()}
-            busy={modeInProgress() === "local"} onPress={() => void choose("local")} />
-          <Button label={t("prThread.worktree")} variant="solid" testID="pr-thread-worktree" keys="enter" disabled={!ready()}
-            busy={modeInProgress() === "worktree"} onPress={() => void choose("worktree")} />
+          <If when={!props.intent.mode}>
+            <Button variant="outline" label={t("prThread.local")} testID="pr-thread-local" keys="mod+shift+enter" disabled={!ready()}
+              busy={modeInProgress() === "local"} onPress={() => void choose("local")} />
+          </If>
+          <Button label={defaultMode() === "local" ? t("prThread.local") : t("prThread.worktree")} variant="solid"
+            testID={`pr-thread-${defaultMode()}`} keys="enter" disabled={!ready()}
+            busy={modeInProgress() === defaultMode()} onPress={() => void choose(defaultMode())} />
         </>
       }>
       <View class="min-w-0 gap-1">
@@ -106,7 +103,7 @@ function CheckoutDialog(props: { intent: Intent }) {
           <TextField value={reference()} label={t("prThread.field")} width="full" autoFocus submitOnly
             onEdit={(value) => { reference.set(value); touched.set(false); error.set(null); }}
             placeholder={t("prThread.placeholder")} disabled={choose.busy()} testID="pr-thread-reference" onCommit={() => {
-              if (ready()) void choose("worktree");
+              if (ready()) void choose(defaultMode());
               else { debounce.cancel(); settled.set(parsed()); touched.set(true); }
             }} />
         </View>
@@ -131,5 +128,14 @@ function CheckoutDialog(props: { intent: Intent }) {
 }
 
 export function PullRequestThreadHost() {
-  return <If when={target()}>{(intent) => <CheckoutDialog intent={intent()} />}</If>;
+  return <>
+    <If when={target()}>{(intent) => <CheckoutDialog intent={intent()} />}</If>
+    <If when={preparingRepair()}>{(intent) =>
+      <Dialog open title={t("review.preparing")} dismissLabel={t("common.cancel")} meta={<Spinner tone="3" />}
+        testID="pr-preparing" onOpenChange={(open) => { if (!open) preparingRepair.set(null); }}>
+        <Txt tone="2" lines={2}>{intent().panel.title}</Txt>
+        <Txt size="small" tone="3">{intent().panel.headBranch}</Txt>
+      </Dialog>}
+    </If>
+  </>;
 }

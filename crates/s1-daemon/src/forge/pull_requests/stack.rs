@@ -138,7 +138,64 @@ const BRANCH_ACCESS: &str =
   }
 }";
 
+#[derive(Deserialize)]
+struct Neighbors {
+    current: Option<super::Node>,
+    parents: super::Nodes<super::Node>,
+    children: super::Nodes<super::Node>,
+}
+
+#[derive(Deserialize)]
+struct NeighborsAnswer {
+    repository: Option<Neighbors>,
+}
+
 impl Forge {
+    pub(crate) async fn stack_neighbors(
+        &self,
+        repo: &Repository,
+        number: NonZeroU32,
+        base: &str,
+        head: &str,
+    ) -> Result<Vec<s1_protocol::pull_request::ThreadPullRequestLink>, Error> {
+        let query = "query PullRequestNeighbors($owner:String!, $name:String!, $number:Int!, $base:String!, $head:String!) {
+            repository(owner:$owner, name:$name) {
+                current: pullRequest(number:$number) { ...Layer }
+                parents: pullRequests(first:2, states:[OPEN], headRefName:$base) { nodes { ...Layer } }
+                children: pullRequests(first:100, states:[OPEN], baseRefName:$head) {
+                    pageInfo { hasNextPage } nodes { ...Layer }
+                }
+            }
+        }
+        fragment Layer on PullRequest { number title url state isDraft baseRefName headRefName isCrossRepository }";
+        let answer: NeighborsAnswer = self.graphql(&repo.host, Priority::Interactive, &GraphQlRequest {
+            query, operation_name: "PullRequestNeighbors",
+            variables: json!({"owner": repo.owner, "name": repo.name, "number": number, "base":base, "head":head}),
+        }).await?;
+        let neighbors = answer.repository.ok_or(Error::NotFound)?;
+        let current = neighbors.current.ok_or(Error::NotFound)?;
+        if current.base_ref_name != base
+            || current.head_ref_name != head
+            || current.number != number
+            || neighbors.children.has_more()
+        {
+            return Err(Error::Invalid);
+        }
+        if current.is_cross_repository == Some(true) {
+            return Ok(Vec::new());
+        }
+        let mut links = Vec::new();
+        for node in std::iter::once(current)
+            .chain(neighbors.parents.nodes)
+            .chain(neighbors.children.nodes)
+        {
+            if node.is_cross_repository != Some(true) {
+                links.push(node.status(repo).branch_link().ok_or(Error::Invalid)?);
+            }
+        }
+        Ok(links)
+    }
+
     pub(crate) async fn native_stack(
         &self,
         repo: &Repository,

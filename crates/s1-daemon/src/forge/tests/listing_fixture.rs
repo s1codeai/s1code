@@ -5,7 +5,7 @@ use super::*;
 use crate::git::process::GitCommand;
 use s1_protocol::source_control::SourceControlFailureReason;
 
-async fn add_workspace(
+pub(super) async fn add_workspace(
     engine: &Engine,
     root: &Path,
     name: &str,
@@ -116,7 +116,8 @@ async fn forge_listing_reads_registered_github_workspaces_and_retries_partial_er
         "__typename": "Issue", "number": 14, "title": "Document setup",
         "url": "https://github.com/s1-test/second/issues/14", "state": "OPEN",
         "listCreatedAt": "2026-11-07T00:00:00Z", "updatedAt": "2026-11-07T00:00:00Z",
-        "labels": {"nodes": [{"name": "documentation"}]}
+        "labels": {"nodes": [{"name": "documentation", "color": "0075ca"}]},
+        "assignees": {"nodes": [{"login": "maintainer"}]}, "comments": {"totalCount": 7}
     }]});
     stored["values"]["catalog_failures"] = json!({"s1-test/second": 401});
     fs::write(&state, serde_json::to_vec(&stored).unwrap()).unwrap();
@@ -130,7 +131,7 @@ async fn forge_listing_reads_registered_github_workspaces_and_retries_partial_er
         SourceControlFailureReason::Unauthenticated
     );
     stored["values"]["catalog_failures"] = json!({});
-    stored["values"]["pull_search_limit"] = json!(10);
+    stored["values"]["pull_search_limit"] = json!(99);
     fs::write(&state, serde_json::to_vec(&stored).unwrap()).unwrap();
     let retry = list(&engine, input.clone(), None).await;
     assert_eq!(retry.entries.len(), 2);
@@ -147,6 +148,11 @@ async fn forge_listing_reads_registered_github_workspaces_and_retries_partial_er
     .await;
     assert_eq!(match_label.entries.len(), 1);
     assert_eq!(match_label.entries[0].repository.project_id, second);
+    let item = serde_json::to_value(&match_label.entries[0].item).unwrap();
+    let summary = &item["value"]["summary"];
+    assert_eq!(summary["assignees"], json!(["maintainer"]));
+    assert_eq!(summary["comment_count"], 7);
+    assert_eq!(summary["label_colors"]["documentation"], "0075ca");
 
     let target = ForgeListTarget {
         project_id: demo,
@@ -162,7 +168,7 @@ async fn forge_listing_reads_registered_github_workspaces_and_retries_partial_er
     let invalid = Request::new::<ForgeIssueGet>(
         "wrong-repository",
         &ForgeListTarget {
-            project_id: second,
+            project_id: second.clone(),
             ..target.clone()
         },
     )
@@ -175,11 +181,50 @@ async fn forge_listing_reads_registered_github_workspaces_and_retries_partial_er
 
     let host = GitHubHost::parse("github.com").unwrap();
     open_fixture_pull(engine.forge(), &host, true).await;
+    let mut stored: Value = serde_json::from_slice(&fs::read(&state).unwrap()).unwrap();
+    let rows: Vec<_> = (1..=501).map(|n| json!({
+        "__typename":"PullRequest","number":n,"title":"Other","isDraft":true,"state":"OPEN",
+        "url":format!("https://github.com/s1-test/second/pull/{n}"),"baseRefName":"main","headRefName":"feature",
+        "createdAt":"2025-01-01","updatedAt":"2025-01-01","author":{"login":"other"},
+        "listCommits":{"nodes":[]},"totalCommentsCount":5,"labels":{"nodes":[{"name":"bug","color":"cc0000"}]},"reviewRequests":{"nodes":[]},
+        "teamRequested":n==501
+    })).collect();
+    stored["values"]["catalog_rows"] = json!({"s1-test/second":rows});
+    fs::write(&state, serde_json::to_vec(&stored).unwrap()).unwrap();
     let pull = filters(ForgeListKind::PullRequests);
     let open = list(&engine, pull.clone(), None).await;
-    assert_eq!(open.entries.len(), 1);
+    assert_eq!(open.viewers["github.com"], "s1-test");
+    assert_eq!(open.entries.len(), 100);
+    assert!(open.entries.iter().any(|e|matches!(&e.item,ForgeListItem::PullRequest(p) if !p.requested_viewer && p.head_sha.as_deref()==Some(&"a".repeat(40)))));
+
+    assert_eq!(open.next_cursors.len(), 1);
+    assert!(open.entries.iter().any(|entry| matches!(&entry.item,ForgeListItem::PullRequest(pr) if pr.requested_viewer && pr.identity.key.number.get()==501 && entry.repository.project_id == second)));
+    let mut cursors = open.next_cursors.clone();
+    for size in [99, 99, 99, 99, 5] {
+        assert!(!cursors.is_empty());
+        let next = list(&engine, pull.clone(), Some(cursors)).await;
+        assert_eq!(next.entries.len(), size);
+        cursors = next.next_cursors;
+    }
+    assert!(cursors.is_empty());
     assert!(
         matches!(&open.entries[0].item, ForgeListItem::PullRequest(pr) if pr.snapshot.is_draft)
+    );
+    let reviewing = list(
+        &engine,
+        ForgeListFilters {
+            involvement: ForgeListInvolvement::Reviewing,
+            ..pull.clone()
+        },
+        None,
+    )
+    .await;
+    assert_eq!(reviewing.entries.len(), 1);
+    let row = serde_json::to_value(&reviewing.entries[0].item).unwrap();
+    assert_eq!(row["value"]["label_colors"]["bug"], "cc0000");
+    assert_eq!(row["value"]["snapshot"]["comment_count"], 5);
+    assert!(
+        matches!(&reviewing.entries[0].item,ForgeListItem::PullRequest(pr) if pr.identity.key.number.get()==501)
     );
     let hidden = list(
         &engine,

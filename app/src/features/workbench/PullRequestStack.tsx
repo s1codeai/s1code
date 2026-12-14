@@ -45,7 +45,7 @@ const rebaseError: Record<StackRebaseError, (result: StackRebaseResult) => strin
   failed: () => t("pr.actionFailed"),
 };
 
-function StackRow(props: { layer: PullRequestStackLayerView; active: boolean; open: () => void }) {
+export function StackRow(props: { layer: PullRequestStackLayerView; active: boolean; open: () => void }) {
   const label = () => t("pr.stackLayer", {
     number: props.layer.number,
     title: props.layer.title ?? props.layer.headBranch,

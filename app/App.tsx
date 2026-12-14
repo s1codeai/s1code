@@ -5,7 +5,7 @@ import { Head } from "nsh/web";
 import { prefs, restorePrefs } from "./src/features/settings/prefs";
 import { initAppUpdater } from "./src/store/updates";
 import { restoreSeen } from "./src/features/sidebar/view";
-import { watchApprovals, watchFinished } from "./src/features/shell/notify";
+import { watchApprovals, watchFinished, watchGuideNotifications } from "./src/features/shell/notify";
 import { setWindowFocused } from "./src/lib/windowFocus";
 import { Shell } from "./src/features/shell/Shell";
 import { restoreDrafts } from "./src/shared/drafts";
@@ -21,6 +21,8 @@ restoreTheme();
 void restorePrefs().then(() => initAppUpdater(prefs().updateChannel));
 void restoreSeen();
 void Promise.all([restorePersisted(), restoreDrafts()]).then(boot);
+
+watchGuideNotifications(() => windowOpen.set(true), isAvailable);
 
 if (isAvailable) {
   Application.setQuitMode("explicit");

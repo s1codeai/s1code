@@ -20,8 +20,9 @@ const style = settingText("settings.commit.style", {
 });
 const writerModel = settingText("settings.commit.writerModel");
 const textModel = settingText("settings.commit.textModel");
+const reviewGuides = settingText("settings.commit.reviewGuides", { keywords: ["PR guide", "pull request guide", "导览"] });
 const templates = settingText("settings.commit.followPrTemplates");
-export const commitWritingRows = () => [style, templates, writerModel, textModel];
+export const commitWritingRows = () => [style, reviewGuides, templates, writerModel, textModel];
 
 const wireModes: Record<SourceControlWritingStyleMode, string> = {
   repoConventions: "repo_conventions",
@@ -129,6 +130,19 @@ export function CommitWriting() {
           onChange={(value) => persist(updateSettingsIn(settingsTarget(), { source_control_writing_style: { mode: wireModes[value] } }))}
         />
       </Row>
+      <SwitchRow
+        entry={reviewGuides}
+        testID="setting-review-guides"
+        description={t("settings.commit.reviewGuidesHint")}
+        checked={scopedSettings().reviewGuidesEnabled}
+        disabled={!settingsOnline()}
+        save={(value) => updateSettingsIn(settingsTarget(), { review_guides_enabled: value })}
+        reset={{
+          visible: scopedSettings().reviewGuidesEnabled,
+          disabled: !settingsOnline(),
+          save: () => updateSettingsIn(settingsTarget(), { review_guides_enabled: false }),
+        }}
+      />
       <SettingDisclosure title={t("settings.provider.advanced")} testID="settings-writing-advanced"
         targeted={[templates, writerModel, textModel].some((entry) => entry.id === targetRow())}>
         <SwitchRow

@@ -229,8 +229,9 @@ pub async fn send_initial_message(
     thread_id: String,
     text: String,
     title_seed: String,
+    checkout: Option<String>,
 ) -> Result<String, Failure> {
-    let key = crate::drafts::new_thread_key(env_id);
+    let key = crate::drafts::new_thread_key(env_id, checkout.as_deref());
     let attachments = crate::drafts::attachments(&key);
     if text.trim().is_empty() && attachments.is_empty() {
         return Err(FailureCode::EmptyMessage.into());

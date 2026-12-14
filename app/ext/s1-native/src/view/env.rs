@@ -525,6 +525,7 @@ pub struct SettingsView {
     pub source_control_custom_instructions: String,
     pub follow_change_request_templates: bool,
     pub source_control_writer_model_selection: Option<ModelSelectionView>,
+    pub review_guides_enabled: bool,
     pub text_generation_model_selection: Option<ModelSelectionView>,
     pub add_project_base_directory: String,
     pub ghq_clone_layout: bool,
@@ -960,6 +961,7 @@ pub fn settings(s: &Settings) -> SettingsView {
         follow_change_request_templates: s
             .source_control_writing_style
             .follow_change_request_templates,
+        review_guides_enabled: s.review_guides_enabled,
         text_generation_model_selection: s.text_generation_model_selection.clone().map(Into::into),
         add_project_base_directory: s.add_project_base_directory.clone(),
         ghq_clone_layout: s.ghq_clone_layout,

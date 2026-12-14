@@ -248,9 +248,35 @@ fn checkout_and_issue_use_client_wire_shapes() {
     .unwrap();
     assert!(result.is_on_pull_request_head);
 
-    round_trip::<ThreadIssueLink>(json!({
+    let mut link = json!({
         "tracker": "github", "host": "github.com", "scope": "acme/core", "key": "5",
         "project_id": "prj_a", "url": "https://github.com/acme/core/issues/5",
-        "source": "manual", "linked_at": "2026-12-07T01:00:00Z", "display_key": "#5", "title": "Parser bug"
-    }));
+        "linked_at": "2026-12-07T01:00:00Z", "display_key": "#5", "title": "Parser bug"
+    });
+    let legacy: ThreadIssueLink = serde_json::from_value(link.clone()).unwrap();
+    link["source"] = json!("manual");
+    assert_eq!(legacy, round_trip::<ThreadIssueLink>(link.clone()));
+    link["source"] = json!("agent");
+    round_trip::<ThreadIssueLink>(link.clone());
+    link["source"] = json!("created");
+    assert!(serde_json::from_value::<ThreadIssueLink>(link).is_err());
+}
+
+#[test]
+fn pull_request_activity_keeps_check_runs_and_review_requests_optional() {
+    use s1_protocol::review::PullRequestActivity;
+    let mut page =
+        json!({"comments":[],"threads":[],"commits":[],"reactions":[],"next_cursor":null});
+    round_trip::<PullRequestActivity>(page.clone());
+    page["check_runs"] = json!([{
+        "id":"run","suite_id":"suite","name":"lint","status":"success","url":null,
+        "started_at":"2026-12-07T01:00:00Z","completed_at":"2026-12-07T01:10:00Z"
+    }]);
+    page["review_requests"] = json!([{
+        "id":"request","actor":"dev","reviewer":"acme/core","requested":true,
+        "created_at":"2026-12-07T01:05:00Z"
+    }]);
+    round_trip::<PullRequestActivity>(page.clone());
+    page["check_runs"][0]["status"] = json!("unknown");
+    assert!(serde_json::from_value::<PullRequestActivity>(page).is_err());
 }

@@ -247,6 +247,9 @@ fn apply(
         validate_model_selection(next, known_agent, &selection)?;
         next.model_memory.remember(selection, update.options_only);
     }
+    if let Some(enabled) = params.review_guides_enabled {
+        next.review_guides_enabled = enabled;
+    }
     apply_writing_settings(
         next,
         params.source_control_writing_style,

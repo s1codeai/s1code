@@ -82,6 +82,7 @@ pub struct Subscribers {
     pub threads: Keyed<String, Vec<ThreadView>>,
     pub agents: Keyed<String, Vec<AgentView>>,
     pub settings: Keyed<String, SettingsView>,
+    pub review_guides: Keyed<String, crate::review_guide::GuideRunsView>,
     pub worktrees: Keyed<String, Option<WorktreeCleanupReportView>>,
     pub disk_pressure: Keyed<String, Option<WorktreeDiskPressureView>>,
     pub approvals: Keyed<(), Vec<ApprovalView>>,
@@ -397,6 +398,11 @@ fn publish_all(env_id: &str) {
     post(|s| &s.threads, &env_key, &threads);
     post(|s| &s.agents, &env_key, &agents);
     post(|s| &s.settings, &env_key, &settings);
+    post(
+        |s| &s.review_guides,
+        &env_key,
+        &crate::review_guide::runs(env_id, &[]),
+    );
     post(|s| &s.worktrees, &env_key, &cleanup_report(env_id));
     post(|s| &s.disk_pressure, &env_key, &disk_pressure(env_id));
     post(|s| &s.approvals, &(), &approvals);
@@ -498,6 +504,13 @@ pub fn publish(env_id: &str, change: &FrameChange) {
             post_environments();
         }
         post(|s| &s.settings, &env_key, &settings_view(env_id));
+    }
+    if change.env.review_guides {
+        post(
+            |s| &s.review_guides,
+            &env_key,
+            &crate::review_guide::runs(env_id, &change.env.finished_guides),
+        );
     }
     if change.env.worktrees {
         post(|s| &s.worktrees, &env_key, &cleanup_report(env_id));

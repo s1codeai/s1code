@@ -45,8 +45,8 @@ type PaletteCommand = CommandItem & { icon: IconName; thread?: ThreadView; run: 
 
 const query = signal("");
 
-export function openSearch() {
-  query.set("");
+export function openSearch(initial = "") {
+  query.set(initial);
   setSearchOpen(true);
 }
 

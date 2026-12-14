@@ -23,7 +23,16 @@ use s1_protocol::ops::{
 };
 use s1_protocol::ops::{AgentUpdate, DaemonReleaseGet, DaemonUpdate};
 use s1_protocol::ops::{
-    ForgeIssueGet, ForgeList, ForgePullRequestGet, IssueCommentsGet, ThreadWatchPullRequest,
+    ForgeFilterCandidates, ForgeIssueCandidates, ForgeIssueComment, ForgeIssueGet,
+    ForgeIssueLinkedThreads, ForgeIssueSetReaction, ForgeIssueSetState, ForgeIssueTimeline,
+    ForgeIssueUpdate, ForgeList, ForgePullRequestActivity, ForgePullRequestCheckLogs,
+    ForgePullRequestComment, ForgePullRequestDiff, ForgePullRequestFilesViewed,
+    ForgePullRequestGenerateReviewGuide, ForgePullRequestGet, ForgePullRequestLabelCandidates,
+    ForgePullRequestLinkedThreads, ForgePullRequestReplyToThread, ForgePullRequestRequestReviewers,
+    ForgePullRequestReviewGuide, ForgePullRequestReviewerCandidates, ForgePullRequestRunAction,
+    ForgePullRequestSetFilesViewed, ForgePullRequestSetLabels, ForgePullRequestSetReaction,
+    ForgePullRequestSetThreadResolution, ForgePullRequestSubmitReview, ForgePullRequestUpdate,
+    IssueCommentsGet, ThreadWatchPullRequest,
 };
 use s1_protocol::ops::{
     GitPreparePullRequestThread, GitResolvePullRequest, PullRequestPanelAct, PullRequestPanelGet,
@@ -39,7 +48,9 @@ use s1_protocol::{ErrorCode, RpcError};
 use serde_json::Value;
 
 use crate::engine::Engine;
+use crate::forge::review::{Candidates, IssueChange, PullChange};
 use crate::worktree::{MoveOrigin, SetupResume};
+use s1_protocol::forge_list::ForgeListKind;
 
 async fn run<'a, O, F, Fut>(
     engine: &'a Arc<Engine>,
@@ -52,7 +63,7 @@ where
     Fut: Future<Output = Result<O::Output, RpcError>>,
 {
     let params = request.params::<O>()?;
-    respond::<O>(handler(engine, params).await)
+    respond::<O>(Box::pin(handler(engine, params)).await)
 }
 
 async fn run_blocking<O, F>(
@@ -209,6 +220,33 @@ routes! {
             e.forge().publish_preview(&p.repository).await.map_err(|error| error.rpc("source_control_repository"))
         },
         SourceControlPublishRepository => |e, p| e.publish_repository(p),
+        ForgePullRequestRunAction => |e,p| async move { done(e.write_pull(p, PullChange::RunAction).await) },
+        ForgePullRequestUpdate => |e,p| async move { done(e.write_pull(p, PullChange::Update).await) },
+        ForgePullRequestComment => |e,p| async move { done(e.write_pull(p, PullChange::Comment).await) },
+        ForgePullRequestSubmitReview => |e,p| async move { done(e.write_pull(p, PullChange::SubmitReview).await) },
+        ForgePullRequestReplyToThread => |e,p| async move { done(e.write_pull(p, PullChange::ReplyToThread).await) },
+        ForgePullRequestSetThreadResolution => |e,p| async move { done(e.write_pull(p, PullChange::SetThreadResolution).await) },
+        ForgePullRequestSetReaction => |e,p| async move { done(e.write_pull(p, PullChange::SetReaction).await) },
+        ForgePullRequestRequestReviewers => |e,p| async move { done(e.write_pull(p, PullChange::RequestReviewers).await) },
+        ForgePullRequestSetLabels => |e,p| async move { done(e.write_pull(p, PullChange::SetLabels).await) },
+        ForgePullRequestSetFilesViewed => |e,p| async move { done(e.write_pull(p, PullChange::SetFilesViewed).await) },
+        ForgeIssueComment => |e,p| async move { done(e.write_issue(p, IssueChange::Comment).await) },
+        ForgeIssueUpdate => |e,p| async move { done(e.write_issue(p, IssueChange::Update).await) },
+        ForgeIssueSetState => |e,p| async move { done(e.write_issue(p, IssueChange::SetState).await) },
+        ForgeIssueSetReaction => |e,p| async move { done(e.write_issue(p, IssueChange::SetReaction).await) },
+        ForgePullRequestReviewerCandidates => |e,p| e.review_candidates(p, Candidates::Reviewers),
+        ForgePullRequestLabelCandidates => |e,p| e.review_candidates(p, Candidates::Labels),
+        ForgePullRequestFilesViewed => |e,p| e.pull_request_files_viewed(p),
+        ForgePullRequestReviewGuide => |e,p| e.review_guide(p),
+        ForgePullRequestGenerateReviewGuide => |e,p| e.generate_review_guide(p),
+        ForgePullRequestCheckLogs => |e,p| e.pull_request_check_logs(p),
+        ForgePullRequestActivity => |e,p| e.pull_request_activity(p),
+        ForgePullRequestDiff => |e,p| e.pull_request_diff(p),
+        ForgePullRequestLinkedThreads => |e,p| e.review_threads(p, ForgeListKind::PullRequests),
+        ForgeIssueCandidates => |e,p| e.review_candidates(p, Candidates::Issue),
+        ForgeIssueLinkedThreads => |e,p| e.review_threads(p, ForgeListKind::Issues),
+        ForgeIssueTimeline => |e,p| e.issue_timeline(p),
+        ForgeFilterCandidates => |e,p| e.filter_candidates(p),
         ForgeList => |e, p| e.forge_list(p),
         ForgePullRequestGet => |e, p| e.forge_pull_request(p),
         ForgeIssueGet => |e, p| e.forge_issue(p),
@@ -236,7 +274,7 @@ routes! {
         PullRequestPanelGet => |e, p| e.pull_request_panel(p),
         PullRequestPanelAct => |e, p| e.act_on_pull_request(p),
         PullRequestStackGet => |e, p| e.native_pull_request_stack(p),
-        PullRequestPanelStackGet => |e, p| e.pull_request_panel_stack(p),
+        PullRequestPanelStackGet => |e, p| e.panel_stack(p),
         PullRequestStackRebase => |e, p| e.rebase_pull_request_stack(p),
         GitRunStackedAction => |e, p| e.run_stacked_action(p),
         GitCommitMessageGenerate => |e, p| e.generate_commit_message(p),
@@ -306,6 +344,21 @@ mod tests {
         assert!(DETACHED.contains(&s1_protocol::ops::PullRequestStackRebase::NAME));
         assert!(DETACHED.contains(&s1_protocol::ops::GitResolvePullRequest::NAME));
         assert!(DETACHED.contains(&s1_protocol::ops::GitPreparePullRequestThread::NAME));
+    }
+
+    #[test]
+    fn dispatch_future_stays_small_for_windows_stacks() {
+        fn size<F, Fut>(_: F) -> usize
+        where
+            F: Fn(
+                &'static std::sync::Arc<crate::engine::Engine>,
+                &'static s1_protocol::rpc::Request,
+            ) -> Fut,
+        {
+            std::mem::size_of::<Fut>()
+        }
+        let bytes = size(super::handle);
+        assert!(bytes <= 1024, "dispatch future grew to {bytes} bytes");
     }
 
     #[test]

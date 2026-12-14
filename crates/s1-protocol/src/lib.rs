@@ -21,6 +21,8 @@ pub mod platform;
 pub mod project_clone;
 pub mod pull_request;
 pub mod remote;
+pub mod review;
+pub mod review_guide;
 pub mod rpc;
 pub mod settings;
 pub mod shell;

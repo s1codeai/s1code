@@ -33,6 +33,7 @@ mod app_fixture;
 mod checkout_fixture;
 mod issue_fixture;
 mod listing_fixture;
+mod review_fixture;
 mod stack_fixture;
 mod watch_fixture;
 

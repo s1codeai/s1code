@@ -31,6 +31,21 @@ crate::string_enum! {
     }
 }
 
+crate::string_enum! {
+    pub enum ForgeFilterKind { Authors => "authors", Labels => "labels", Assignees => "assignees" }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForgeFilterInput {
+    pub project_id: ProjectId,
+    pub host: String,
+    pub repository: String,
+    pub kind: ForgeFilterKind,
+    pub query: String,
+}
+
+pub const PULL_REQUEST_LIMIT: usize = 500;
+
 pub type ForgeListCursors = BTreeMap<String, String>;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,6 +68,14 @@ pub struct ForgeListFilters {
     pub labels: Vec<String>,
 }
 
+impl ForgeListFilters {
+    pub fn grouped(&self) -> bool {
+        self.kind == ForgeListKind::PullRequests
+            && self.involvement == ForgeListInvolvement::All
+            && self.query.trim().is_empty()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForgeListInput {
     pub filters: ForgeListFilters,
@@ -71,14 +94,24 @@ pub struct ForgeListRepository {
 pub struct ForgeListFailure {
     pub repository: ForgeListRepository,
     pub reason: SourceControlFailureReason,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retry_at: Option<crate::model::Timestamp>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ListedPullRequest {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cross_repository: bool,
     pub identity: PullRequestIdentity,
     pub snapshot: ThreadPullRequestSnapshot,
+    #[serde(default)]
+    pub head_sha: Option<String>,
+    #[serde(default)]
+    pub stack_number: Option<NonZeroU32>,
     pub requested_viewer: bool,
     pub created_at: String,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub label_colors: std::collections::BTreeMap<String, String>,
     pub labels: Vec<String>,
 }
 
@@ -106,6 +139,8 @@ pub struct ForgeListEntry {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForgeListPage {
+    #[serde(default)]
+    pub viewers: BTreeMap<String, String>,
     pub project_count: u32,
     pub repositories: Vec<ForgeListRepository>,
     pub entries: Vec<ForgeListEntry>,
@@ -126,4 +161,20 @@ pub struct ForgePullRequestInput {
     pub target: ForgeListTarget,
     pub tab: PullRequestPanelTab,
     pub cursor: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn viewer_logins_round_trip_and_older_pages_still_decode() {
+        let mut old = json!({"project_count": 0, "repositories": [], "entries": [], "failures": [], "next_cursors": {}});
+        serde_json::from_value::<ForgeListPage>(old.clone()).unwrap();
+        old["failures"] = json!([{"repository":{"project_id":"p","project_name":"repo","host":"github.com","name":"a/b"},"reason":"rate-limited","retry_at":1900000000000_i64}]);
+        old["viewers"] = json!({"github.com":"me"});
+        let page: ForgeListPage = serde_json::from_value(old.clone()).unwrap();
+        assert_eq!(serde_json::to_value(page).unwrap(), old);
+    }
 }

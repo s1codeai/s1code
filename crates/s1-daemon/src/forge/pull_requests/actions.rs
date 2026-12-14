@@ -18,6 +18,13 @@ use super::{
 const MERGE: &str = "mutation MergePullRequest($input: MergePullRequestInput!) {
   mergePullRequest(input: $input) { pullRequest { state isDraft } }
 }";
+const ENABLE_AUTO: &str =
+    "mutation EnablePullRequestAutoMerge($input:EnablePullRequestAutoMergeInput!){
+    enablePullRequestAutoMerge(input:$input){ pullRequest {state isDraft} }
+}";
+const ENQUEUE: &str = "mutation EnqueuePullRequest($input:EnqueuePullRequestInput!){
+    enqueuePullRequest(input:$input){ mergeQueueEntry {pullRequest {state isDraft}} }
+}";
 const MERGE_MESSAGE: &str = "query PullRequestMergeMessage($owner: String!, $name: String!, $number: Int!, $method: PullRequestMergeMethod!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) { isMergeQueueEnabled headRefOid viewerMergeBodyText(mergeType: $method) }
@@ -52,7 +59,15 @@ const SUBJECT: &str = "query PullRequestSubject($subjectId: ID!) {
 #[serde(rename_all = "camelCase")]
 struct Mutation {
     merge_pull_request: Option<ActedPull>,
+    enqueue_pull_request: Option<Queued>,
+    enable_pull_request_auto_merge: Option<ActedPull>,
     mark_pull_request_ready_for_review: Option<ActedPull>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Queued {
+    merge_queue_entry: Option<ActedPull>,
 }
 
 #[derive(Deserialize)]
@@ -86,6 +101,7 @@ struct NodeId {
 
 #[derive(Default)]
 pub(crate) struct MergeOptions {
+    pub auto: bool,
     pub method: Option<PullRequestMergeMethod>,
     pub default_method: Option<PullRequestMergeMethod>,
     pub remove_agent_credits: bool,
@@ -191,11 +207,26 @@ impl Forge {
             PullRequestMergeMethod::Rebase => "REBASE",
             PullRequestMergeMethod::FastForward => return Err(Error::Invalid),
         };
+        let queue = pull.node.is_merge_queue_enabled == Some(true);
+        if queue && (pull.immediately_mergeable() || !pull.auto_merge_allowed) {
+            let answer:Mutation=self.review_query(repo,"EnqueuePullRequest",ENQUEUE,
+                json!({"input":{"pullRequestId":pull.node.id.ok_or(Error::Invalid)?,"expectedHeadOid":expected_head_sha}})).await?;
+            return acted(
+                answer
+                    .enqueue_pull_request
+                    .and_then(|queued| queued.merge_queue_entry),
+            );
+        }
+        let auto = queue || (options.auto && !pull.immediately_mergeable());
+        if auto && !pull.auto_merge_allowed {
+            return Err(Error::Forbidden);
+        }
         let id = pull.node.id.ok_or(Error::Invalid)?;
         let mut input = json!({
             "pullRequestId": id, "expectedHeadOid": expected_head_sha, "mergeMethod": merge_method
         });
-        if options.remove_agent_credits
+        if !queue
+            && options.remove_agent_credits
             && method == PullRequestMergeMethod::Squash
             && let Some(body) = self
                 .cleaned_merge_body(repo, number, expected_head_sha)
@@ -203,18 +234,19 @@ impl Forge {
         {
             input["commitBody"] = json!(body);
         }
+        let (op, query) = if auto {
+            ("EnablePullRequestAutoMerge", ENABLE_AUTO)
+        } else {
+            ("MergePullRequest", MERGE)
+        };
         let answer: Mutation = self
-            .graphql(
-                &repo.host,
-                Priority::Interactive,
-                &GraphQlRequest {
-                    query: MERGE,
-                    operation_name: "MergePullRequest",
-                    variables: json!({"input": input}),
-                },
-            )
+            .review_query(repo, op, query, json!({"input":input}))
             .await?;
-        acted(answer.merge_pull_request)
+        acted(if auto {
+            answer.enable_pull_request_auto_merge
+        } else {
+            answer.merge_pull_request
+        })
     }
 
     async fn cleaned_merge_body(
@@ -381,6 +413,16 @@ impl Forge {
         {
             return Err(Error::Invalid);
         }
+        if (input.verdict != PullRequestReviewVerdict::Approve
+            && input.body.as_deref().is_none_or(|s| s.trim().is_empty())
+            && input.comments.as_ref().is_none_or(Vec::is_empty))
+            || input
+                .body
+                .as_ref()
+                .is_some_and(|s| s.chars().count() > 65536)
+        {
+            return Err(Error::Invalid);
+        }
         let event = match input.verdict {
             PullRequestReviewVerdict::Approve => "APPROVE",
             PullRequestReviewVerdict::RequestChanges => "REQUEST_CHANGES",
@@ -429,7 +471,10 @@ fn acted(response: Option<ActedPull>) -> Result<PullRequestPanelActionResult, Er
 }
 
 fn review_line(comment: ReviewLineComment) -> Result<Value, Error> {
-    if comment.start_line.is_some_and(|start| start > comment.line) {
+    if !crate::forge::review::valid_text(&comment.body, 65536)
+        || !crate::forge::review::valid_text(&comment.path, 4096)
+        || comment.start_line.is_some_and(|start| start > comment.line)
+    {
         return Err(Error::Invalid);
     }
     let side = match comment.side.unwrap_or(ReviewLineSide::New) {

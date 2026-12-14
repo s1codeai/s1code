@@ -1,4 +1,4 @@
-import { computed, keymap, Scroll, signal, View } from "nsh";
+import { computed, keymap, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
 import { latest, watch } from "../../lib/reactive";
@@ -13,9 +13,9 @@ import { Kbd } from "../../ui/Kbd";
 import { Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator, MenuTrigger, SubMenu } from "../../ui/Menu";
 import { PanelBar, PanelNote } from "../../ui/PanelBar";
 import { PatchView, type DiffFile, type DiffLineRange, type DiffViewRef } from "../../ui/PatchView";
+import { DiffFileTree } from "./DiffFileTree";
 import { Pressable } from "../../ui/Pressable";
 import { Segmented } from "../../ui/Segmented";
-import type { Tone } from "../../ui/styles";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { searchOpen } from "../../shared/dialogs";
@@ -211,38 +211,6 @@ function DiffControls(props: { narrow: boolean; layout: DiffCommand[]; buttons: 
         <DiffMenuItems items={props.buttons} />
       </Menu>
     </If>
-  );
-}
-
-const fileMarks: Record<DiffFile["status"], { letter: string; tone: Tone }> = {
-  added: { letter: "A", tone: "success" },
-  modified: { letter: "M", tone: "warning" },
-  deleted: { letter: "D", tone: "destructive" },
-  renamed: { letter: "R", tone: "warning" },
-  copied: { letter: "C", tone: "success" },
-};
-
-function FileTree(props: { files: DiffFile[]; onPick: (path: string) => void; narrow: boolean }) {
-  return (
-    <Scroll testID="diff-tree" class="shrink-0" classList={{
-      "h-full w-[180px] border-l border-line-1": !props.narrow,
-      "max-h-36 border-b border-line-1": props.narrow,
-    }} contentClass="p-1.5">
-      <Each of={props.files} key={(file) => file.path}>
-        {(file) => (
-          <Pressable shape="row" label={file().path} testID={`diff-tree-${file().path}`} onPress={() => props.onPick(file().path)}>
-            <View class="h-7 w-full flex-row items-center gap-1.5 px-2">
-              <Txt size="small" tone="2" hoverTone="1" lines={1} grow>
-                {file().path}
-              </Txt>
-              <Txt size="small" tone={fileMarks[file().status].tone}>
-                {fileMarks[file().status].letter}
-              </Txt>
-            </View>
-          </Pressable>
-        )}
-      </Each>
-    </Scroll>
   );
 }
 
@@ -497,7 +465,7 @@ export function DiffPanel(props: { width: number }) {
             }>
               <View class="min-h-0 flex-1" classList={{ "flex-col": narrow(), "flex-row": !narrow() }}>
                 <If when={showTree() && narrow()}>
-                  <FileTree files={files()} onPick={openFile} narrow />
+                  <DiffFileTree files={files()} onPick={openFile} narrow />
                 </If>
                 <View class="min-h-0 min-w-0 flex-1 flex-col">
                   <If when={diff().truncated}>
@@ -539,7 +507,7 @@ export function DiffPanel(props: { width: number }) {
                   </If>
                 </View>
                 <If when={showTree() && !narrow()}>
-                  <FileTree files={files()} onPick={openFile} narrow={false} />
+                  <DiffFileTree files={files()} onPick={openFile} narrow={false} />
                 </If>
               </View>
             </If>

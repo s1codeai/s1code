@@ -40,6 +40,15 @@ const PLATFORM_RUST: &[&str] = &["crates", "app/ext/s1-native/src"];
 
 const HOMES: &[Home] = &[
     Home {
+        name: "review-guide-writer",
+        pattern: r"\bfunction (?:useGuideWriter|guideKey)\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/features/forge/guide/writer.ts"],
+        fix: "use the shared PR guide writer and identity in features/forge/guide/writer.ts",
+    },
+    Home {
         name: "timestamp-parser",
         pattern: r"\bfn parse_timestamp\(",
         scan: PLATFORM_RUST,
@@ -110,6 +119,24 @@ const HOMES: &[Home] = &[
         code: Code::All,
         homes: &["crates/s1-protocol/src/model.rs"],
         fix: "register reported effort levels with ModelInfo::add_effort",
+    },
+    Home {
+        name: "pull-request-write-reservation",
+        pattern: r#""pull_request/\{"#,
+        scan: &["crates/s1-daemon/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-daemon/src/pull_requests.rs"],
+        fix: "serialize writes with Engine::reserve_pull_request",
+    },
+    Home {
+        name: "pull-request-grouping",
+        pattern: r"\bfn (?:pull_request_group|blocked_on_author)\b",
+        scan: &["crates", "app/ext/s1-native/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-client-core/src/forge_list.rs"],
+        fix: "group and sort review rows in client-core forge_list",
     },
     Home {
         name: "pull-request-readiness",
@@ -581,6 +608,15 @@ const HOMES: &[Home] = &[
         code: Code::All,
         homes: &["crates/s1-provider/src/http.rs"],
         fix: "send the request with `s1_provider::http::send`",
+    },
+    Home {
+        name: "forge-review-fields",
+        pattern: r"\bfunction (?:ReviewEdit|ReviewPicker|ReviewInput|ReviewReactions)\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/features/forge/ReviewFields.tsx"],
+        fix: "use the shared editable fields, candidate picker, and reactions from forge/ReviewFields",
     },
     Home {
         name: "browser-storage",

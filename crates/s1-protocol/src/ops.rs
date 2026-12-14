@@ -20,8 +20,8 @@ use crate::project_clone::{
     ProjectCloneStartParams, ProjectCloneStartResult,
 };
 use crate::pull_request::panel::{
-    PullRequestPanel, PullRequestPanelActionRequest, PullRequestPanelActionResult,
-    PullRequestPanelRequest, PullRequestPanelStack, PullRequestPanelTarget,
+    PanelStackTarget, PullRequestPanel, PullRequestPanelActionRequest,
+    PullRequestPanelActionResult, PullRequestPanelRequest, PullRequestPanelStack,
     PullRequestStackRebaseRequest,
 };
 use crate::pull_request::{
@@ -117,6 +117,8 @@ pub struct EnvSnapshot {
     pub settings: Settings,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub project_clones: Vec<ProjectCloneSnapshot>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub review_guide_runs: Vec<crate::review_guide::GuideRun>,
     #[serde(default)]
     pub worktree_cleanup: Option<Box<crate::worktree::WorktreeCleanupReport>>,
     #[serde(default)]
@@ -557,6 +559,33 @@ op_table! {
 
     SettingsGet = "settings.get": Empty => Settings;
     SettingsUpdate = "settings.update": SettingsUpdateParams => Settings;
+    ForgePullRequestRunAction = "sourceControl.pullRequest.runAction": crate::review::PullRequestWrite<crate::review::RunAction> => Empty;
+    ForgePullRequestUpdate = "sourceControl.pullRequest.update": crate::review::PullRequestWrite<crate::review::PullRequestUpdate> => Empty;
+    ForgePullRequestComment = "sourceControl.pullRequest.comment": crate::review::PullRequestWrite<crate::review::PullRequestComment> => Empty;
+    ForgePullRequestSubmitReview = "sourceControl.pullRequest.submitReview": crate::review::PullRequestWrite<crate::review::SubmitReview> => Empty;
+    ForgePullRequestReplyToThread = "sourceControl.pullRequest.replyToThread": crate::review::PullRequestWrite<crate::review::ThreadReply> => Empty;
+    ForgePullRequestSetThreadResolution = "sourceControl.pullRequest.setThreadResolution": crate::review::PullRequestWrite<crate::review::ThreadResolution> => Empty;
+    ForgePullRequestSetReaction = "sourceControl.pullRequest.setReaction": crate::review::PullRequestWrite<crate::review::SetReaction> => Empty;
+    ForgePullRequestRequestReviewers = "sourceControl.pullRequest.requestReviewers": crate::review::PullRequestWrite<crate::review::RequestReviewers> => Empty;
+    ForgePullRequestSetLabels = "sourceControl.pullRequest.setLabels": crate::review::PullRequestWrite<crate::review::SetLabels> => Empty;
+    ForgePullRequestSetFilesViewed = "sourceControl.pullRequest.setFilesViewed": crate::review::PullRequestWrite<crate::review::SetFilesViewed> => Empty;
+    ForgeIssueComment = "sourceControl.issue.comment": crate::review::IssueWrite<crate::review::IssueCommentInput> => Empty;
+    ForgeIssueUpdate = "sourceControl.issue.update": crate::review::IssueWrite<crate::review::IssueUpdate> => Empty;
+    ForgeIssueSetState = "sourceControl.issue.setState": crate::review::IssueWrite<crate::review::IssueSetState> => Empty;
+    ForgeIssueSetReaction = "sourceControl.issue.setReaction": crate::review::IssueWrite<crate::review::SetReaction> => Empty;
+    ForgePullRequestReviewerCandidates = "sourceControl.pullRequest.reviewerCandidates": crate::review::CandidatesInput => crate::review::ForgeCandidates;
+    ForgePullRequestLabelCandidates = "sourceControl.pullRequest.labelCandidates": crate::review::CandidatesInput => crate::review::ForgeCandidates;
+    ForgePullRequestFilesViewed = "sourceControl.pullRequest.filesViewed": crate::forge_list::ForgeListTarget => crate::review::FilesViewed;
+    ForgePullRequestReviewGuide = "sourceControl.pullRequest.reviewGuide": crate::forge_list::ForgeListTarget => crate::review_guide::ReviewGuideResult;
+    ForgePullRequestGenerateReviewGuide = "sourceControl.pullRequest.generateReviewGuide": crate::forge_list::ForgeListTarget => crate::review_guide::ReviewGuideResult;
+    ForgePullRequestCheckLogs = "sourceControl.pullRequest.checkLogs": crate::review::CheckLogsInput => crate::review::CheckLogs;
+    ForgePullRequestActivity = "sourceControl.pullRequest.activity": crate::review::ActivityInput => crate::review::PullRequestActivity;
+    ForgePullRequestDiff = "sourceControl.pullRequest.diff": crate::review::DiffInput => crate::review::PullRequestDiff;
+    ForgePullRequestLinkedThreads = "sourceControl.pullRequest.linkedThreads": crate::forge_list::ForgeListTarget => crate::review::ForgeLinkedThreads;
+    ForgeIssueCandidates = "sourceControl.issue.candidates": crate::review::CandidatesInput => crate::review::ForgeCandidates;
+    ForgeIssueLinkedThreads = "sourceControl.issue.linkedThreads": crate::forge_list::ForgeListTarget => crate::review::ForgeLinkedThreads;
+    ForgeIssueTimeline = "sourceControl.issue.timeline": crate::forge_list::ForgeListTarget => crate::review::IssueTimeline;
+    ForgeFilterCandidates = "sourceControl.filterCandidates": crate::forge_list::ForgeFilterInput => crate::review::ForgeCandidates;
     ForgeList = "sourceControl.list": crate::forge_list::ForgeListInput => crate::forge_list::ForgeListPage;
     ForgePullRequestGet = "sourceControl.pullRequest.get": crate::forge_list::ForgePullRequestInput => Box<crate::pull_request::panel::PullRequestPanel>;
     ForgeIssueGet = "sourceControl.issue.get": crate::forge_list::ForgeListTarget => Box<crate::issue::IssueDetail>;
@@ -650,7 +679,7 @@ op_table! {
     ThreadUnlinkPullRequest = "thread.pull_request.unlink": ThreadUnlinkPullRequestParams => Empty;
     PullRequestPanelGet = "pull_request.panel": PullRequestPanelRequest => Box<PullRequestPanel>;
     PullRequestPanelAct = "pull_request.act": PullRequestPanelActionRequest => PullRequestPanelActionResult;
-    PullRequestPanelStackGet = "pull_request.panel_stack": PullRequestPanelTarget => Option<PullRequestPanelStack>;
+    PullRequestPanelStackGet = "pull_request.panel_stack": PanelStackTarget => Option<PullRequestPanelStack>;
     PullRequestStackRebase = "pull_request.stack_rebase": PullRequestStackRebaseRequest => u32;
     ThreadLinkIssue = "thread.issue.link": crate::issue::LinkThreadIssueParams => Empty;
     ThreadUnlinkIssue = "thread.issue.unlink": crate::issue::ThreadIssueRef => Empty;

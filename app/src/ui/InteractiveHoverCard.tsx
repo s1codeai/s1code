@@ -26,7 +26,8 @@ export function InteractiveHoverCard(props: {
   cardID?: string;
   trigger: JSX.Element;
   triggerClass?: string;
-  placement?: "top" | "left";
+  placement?: "top" | "left" | "bottom" | "right";
+  maxHeight?: number;
   align?: "start" | "end";
   offset?: number;
   hover?: boolean;
@@ -135,7 +136,7 @@ export function InteractiveHoverCard(props: {
           </View>
         }
       >
-        <Scroll testID={props.cardID} class="min-h-0 min-w-0" style={{ maxHeight: hoverHeight() }}>
+        <Scroll testID={props.cardID} class="min-h-0 min-w-0" style={{ maxHeight: Math.min(hoverHeight(), props.maxHeight ?? Infinity) }}>
           {props.children(() => leave(untracked(keyboard)), (button) => { first = button; })}
         </Scroll>
       </BaseHoverCard>

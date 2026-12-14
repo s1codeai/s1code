@@ -31,6 +31,7 @@ mod queue;
 mod receipts;
 mod recovery;
 pub(crate) mod remote;
+mod review_guides;
 mod rollback;
 mod row;
 mod schema;

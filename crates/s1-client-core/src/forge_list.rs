@@ -2,9 +2,9 @@ use std::cmp::{Ordering, Reverse};
 use std::collections::{BTreeMap, HashSet};
 
 use s1_protocol::forge_list::{
-    ForgeListEntry, ForgeListFailure, ForgeListFilters, ForgeListInput, ForgeListItem,
-    ForgeListKind, ForgeListPage, ForgeListRepository, ForgeListSort, ForgeListTarget,
-    ListedPullRequest,
+    ForgeListEntry, ForgeListFailure, ForgeListFilters, ForgeListInput, ForgeListInvolvement,
+    ForgeListItem, ForgeListKind, ForgeListPage, ForgeListRepository, ForgeListSort,
+    ForgeListTarget, ListedPullRequest, PULL_REQUEST_LIMIT,
 };
 use s1_protocol::issue::ThreadIssueKey;
 use s1_protocol::model::ThreadSummary;
@@ -12,6 +12,7 @@ use s1_protocol::pull_request::{
     PullRequestChecksState, PullRequestMergeability, PullRequestReviewDecision, PullRequestState,
     ThreadPullRequestKey, visible_pull_requests,
 };
+use s1_protocol::review::ForgeCandidates;
 use s1_protocol::source_control::SourceControlProviderKind;
 
 #[derive(Default)]
@@ -19,6 +20,7 @@ pub struct ForgeListing {
     revision: u64,
     filters: Option<ForgeListFilters>,
     page: Option<ForgeListPage>,
+    cached: Option<ForgeListPage>,
 }
 
 pub struct ForgeListRead {
@@ -45,11 +47,36 @@ impl ForgeListing {
         }
     }
 
-    pub fn finish(&mut self, read: ForgeListRead, page: ForgeListPage) -> ForgeListPage {
+    pub fn finish(&mut self, read: ForgeListRead, mut page: ForgeListPage) -> ForgeListPage {
+        if read.previous.is_none()
+            && !page.failures.is_empty()
+            && self.filters.as_ref() == Some(&read.input.filters)
+            && let Some(old) = self.page.as_ref().or(self.cached.as_ref())
+        {
+            let affected = |entry: &&ForgeListEntry| {
+                page.failures
+                    .iter()
+                    .any(|failure| failure.repository == entry.repository)
+            };
+            page.entries
+                .extend(old.entries.iter().filter(affected).cloned());
+            for (host, viewer) in &old.viewers {
+                if page
+                    .failures
+                    .iter()
+                    .any(|failure| &failure.repository.host == host)
+                {
+                    page.viewers
+                        .entry(host.clone())
+                        .or_insert_with(|| viewer.clone());
+                }
+            }
+        }
         let page = merge_pages(read.previous, page, &read.input.filters);
         if self.revision == read.revision {
             self.filters = Some(read.input.filters);
             self.page = Some(page.clone());
+            self.cached = None;
         }
         page
     }
@@ -66,6 +93,15 @@ pub struct EnvironmentListings {
 }
 
 impl EnvironmentListings {
+    pub fn invalidate(&mut self) {
+        for listing in self.listings.values_mut() {
+            listing.revision = listing.revision.wrapping_add(1);
+            if let Some(page) = listing.page.take() {
+                listing.cached = Some(page);
+            }
+        }
+    }
+
     pub fn begin(
         &mut self,
         environments: Vec<(String, ForgeListFilters)>,
@@ -112,11 +148,37 @@ impl ForgeListing {
 
 #[derive(Debug, Default, PartialEq)]
 pub struct MergedForgeList {
+    pub viewers: BTreeMap<String, BTreeMap<String, String>>,
     pub project_count: u32,
     pub repositories: Vec<(String, ForgeListRepository)>,
     pub entries: Vec<(String, ForgeListEntry)>,
     pub failures: Vec<(String, ForgeListFailure)>,
     pub has_more: bool,
+    pub stack_members: HashSet<String>,
+}
+
+pub fn merge_filter_candidates(
+    pages: impl IntoIterator<Item = ForgeCandidates>,
+) -> ForgeCandidates {
+    let mut people = BTreeMap::new();
+    let mut labels = BTreeMap::new();
+    let mut truncated = false;
+    for page in pages {
+        truncated |= page.truncated;
+        for person in page.people {
+            people
+                .entry(person.login.to_ascii_lowercase())
+                .or_insert(person);
+        }
+        for label in page.labels {
+            labels.entry(label.name.to_lowercase()).or_insert(label);
+        }
+    }
+    ForgeCandidates {
+        people: people.into_values().collect(),
+        labels: labels.into_values().collect(),
+        truncated,
+    }
 }
 
 pub fn merge_environments(
@@ -126,6 +188,7 @@ pub fn merge_environments(
     let mut merged = MergedForgeList::default();
     let mut seen = HashSet::new();
     for (env_id, page) in pages {
+        merged.viewers.insert(env_id.clone(), page.viewers);
         merged.project_count = merged.project_count.saturating_add(page.project_count);
         merged.has_more |= !page.next_cursors.is_empty();
         merged.repositories.extend(
@@ -145,10 +208,58 @@ pub fn merge_environments(
                 .map(|entry| (env_id.clone(), entry)),
         );
     }
+    merged.entries.sort_by(|(env_a, a), (env_b, b)| {
+        let group = |env: &str, entry: &ForgeListEntry| {
+            pull_request_group(entry, merged.viewers.get(env), filters)
+        };
+        let left = group(env_a, a);
+        left.cmp(&group(env_b, b))
+            .then_with(|| order(a, b, filters, left))
+    });
+    if filters.kind == ForgeListKind::PullRequests && merged.entries.len() >= PULL_REQUEST_LIMIT {
+        merged.entries.truncate(PULL_REQUEST_LIMIT);
+        merged.has_more = false;
+    }
+    merged.stack_members = listed_stack_members(&merged.entries);
     merged
-        .entries
-        .sort_by(|(_, a), (_, b)| order(a, b, filters));
-    merged
+}
+
+fn listed_stack_members(entries: &[(String, ForgeListEntry)]) -> HashSet<String> {
+    use s1_protocol::pull_request::{
+        ThreadPullRequestLink, ThreadPullRequestLinkSource, derived_parents,
+    };
+    let links: Vec<_> = entries
+        .iter()
+        .filter_map(|(_, entry)| {
+            let ForgeListItem::PullRequest(pr) = &entry.item else {
+                return None;
+            };
+            if pr.snapshot.state != PullRequestState::Open || pr.cross_repository {
+                return None;
+            }
+            Some(ThreadPullRequestLink {
+                identity: pr.identity.clone(),
+                repository_web_url: None,
+                source: ThreadPullRequestLinkSource::Stack,
+                linked_at: pr.created_at.clone(),
+                snapshot: Some(pr.snapshot.clone()),
+                watch: None,
+                ended_watch: None,
+                stack: None,
+            })
+        })
+        .collect();
+    let mut members = HashSet::new();
+    for (index, parent) in derived_parents(&links.iter().collect::<Vec<_>>())
+        .into_iter()
+        .enumerate()
+    {
+        if let Some(parent) = parent {
+            members.insert(links[index].identity.url.clone());
+            members.insert(links[parent].identity.url.clone());
+        }
+    }
+    members
 }
 
 fn entry_url(entry: &ForgeListEntry) -> &str {
@@ -158,8 +269,47 @@ fn entry_url(entry: &ForgeListEntry) -> &str {
     }
 }
 
-fn order(a: &ForgeListEntry, b: &ForgeListEntry, filters: &ForgeListFilters) -> Ordering {
-    compare(a, b, filters)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PullRequestGroup {
+    Authored,
+    ReviewRequested,
+    Others,
+}
+
+pub fn pull_request_group(
+    entry: &ForgeListEntry,
+    viewers: Option<&BTreeMap<String, String>>,
+    filters: &ForgeListFilters,
+) -> Option<PullRequestGroup> {
+    let ForgeListItem::PullRequest(pr) = &entry.item else {
+        return None;
+    };
+    if !filters.grouped() {
+        return None;
+    }
+    let login = viewers.and_then(|v| v.get(&entry.repository.host));
+    if pr
+        .snapshot
+        .author
+        .as_ref()
+        .zip(login)
+        .is_some_and(|(author, login)| author.login.eq_ignore_ascii_case(login))
+    {
+        Some(PullRequestGroup::Authored)
+    } else if pr.requested_viewer {
+        Some(PullRequestGroup::ReviewRequested)
+    } else {
+        Some(PullRequestGroup::Others)
+    }
+}
+
+fn order(
+    a: &ForgeListEntry,
+    b: &ForgeListEntry,
+    filters: &ForgeListFilters,
+    group: Option<PullRequestGroup>,
+) -> Ordering {
+    compare(a, b, filters, group)
         .then_with(|| b.repository.host.cmp(&a.repository.host))
         .then_with(|| a.repository.name.cmp(&b.repository.name))
 }
@@ -170,6 +320,22 @@ fn merge_pages(
     filters: &ForgeListFilters,
 ) -> ForgeListPage {
     if let Some(previous) = previous {
+        for (host, viewer) in previous.viewers {
+            page.viewers.entry(host).or_insert(viewer);
+        }
+        let requests: HashSet<_> = previous
+            .entries
+            .iter()
+            .filter_map(|e| match &e.item {
+                ForgeListItem::PullRequest(p) if p.requested_viewer => Some(&p.identity.url),
+                ForgeListItem::PullRequest(_) | ForgeListItem::Issue(_) => None,
+            })
+            .collect();
+        for entry in &mut page.entries {
+            if let ForgeListItem::PullRequest(pr) = &mut entry.item {
+                pr.requested_viewer |= requests.contains(&pr.identity.url);
+            }
+        }
         page.entries.extend(previous.entries);
         page.failures
             .extend(previous.failures.into_iter().filter(|failure| {
@@ -180,12 +346,29 @@ fn merge_pages(
                     repository.name.to_ascii_lowercase()
                 );
                 !previous.next_cursors.contains_key(&key)
+                    && !previous.next_cursors.keys().any(|k| {
+                        k.split_once(' ').is_some_and(|(host, _)| {
+                            filters.kind == ForgeListKind::PullRequests && host == repository.host
+                        })
+                    })
             }));
     }
     let mut seen = HashSet::new();
     page.entries
         .retain(|entry| seen.insert(entry_url(entry).to_ascii_lowercase()));
-    page.entries.sort_by(|a, b| order(a, b, filters));
+    let mut failed = HashSet::new();
+    page.failures.retain(|failure| {
+        failed.insert((
+            failure.repository.host.clone(),
+            failure.repository.name.to_ascii_lowercase(),
+        ))
+    });
+    page.entries.sort_by(|a, b| {
+        let group = |entry| pull_request_group(entry, Some(&page.viewers), filters);
+        group(a)
+            .cmp(&group(b))
+            .then_with(|| order(a, b, filters, group(a)))
+    });
     page
 }
 
@@ -232,7 +415,12 @@ fn blocked_on_author(pr: &ListedPullRequest) -> u8 {
     4
 }
 
-fn compare(a: &ForgeListEntry, b: &ForgeListEntry, filters: &ForgeListFilters) -> Ordering {
+fn compare(
+    a: &ForgeListEntry,
+    b: &ForgeListEntry,
+    filters: &ForgeListFilters,
+    group: Option<PullRequestGroup>,
+) -> Ordering {
     match (&a.item, &b.item) {
         (ForgeListItem::PullRequest(a), ForgeListItem::PullRequest(b)) => {
             let smallest = || (size(a).is_none(), size(a)).cmp(&(size(b).is_none(), size(b)));
@@ -241,12 +429,17 @@ fn compare(a: &ForgeListEntry, b: &ForgeListEntry, filters: &ForgeListFilters) -
                     .cmp(&merge_readiness(b))
                     .then_with(smallest),
                 ForgeListSort::Blocked if filters.query.trim().is_empty() => {
-                    if filters.involvement
-                        == s1_protocol::forge_list::ForgeListInvolvement::Authored
+                    if group == Some(PullRequestGroup::Authored)
+                        || filters.involvement == ForgeListInvolvement::Authored
                     {
                         blocked_on_author(a).cmp(&blocked_on_author(b))
+                    } else if group == Some(PullRequestGroup::ReviewRequested)
+                        || filters.involvement == ForgeListInvolvement::Reviewing
+                    {
+                        (a.snapshot.state != PullRequestState::Open)
+                            .cmp(&(b.snapshot.state != PullRequestState::Open))
                     } else {
-                        b.requested_viewer.cmp(&a.requested_viewer)
+                        Ordering::Equal
                     }
                 }
                 ForgeListSort::Updated | ForgeListSort::Ready | ForgeListSort::Blocked => {
@@ -279,7 +472,44 @@ fn compare(a: &ForgeListEntry, b: &ForgeListEntry, filters: &ForgeListFilters) -
     }
 }
 
+pub fn checkout_threads<'a>(
+    threads: impl Iterator<Item = &'a ThreadSummary>,
+    resolved: &s1_protocol::pull_request::GitResolvePullRequestResult,
+) -> Vec<&'a ThreadSummary> {
+    let Some(checkout) = &resolved.checkout else {
+        return Vec::new();
+    };
+    if resolved.head_sha.as_ref() != Some(&checkout.head_sha) || checkout.head_sha.is_empty() {
+        return Vec::new();
+    }
+    let mut matches: Vec<_> = threads
+        .filter(|thread| {
+            !thread.archived
+                && !thread.worktree_removed
+                && thread.parent_thread_id.is_none()
+                && thread.project_id == checkout.project_id
+                && thread.worktree_path == checkout.worktree_path
+                && thread
+                    .git_status
+                    .as_ref()
+                    .and_then(|status| status.branch.as_ref())
+                    .or(thread.branch.as_ref())
+                    .is_none_or(|branch| branch == &checkout.branch)
+        })
+        .collect();
+    matches.sort_by_key(|thread| Reverse(thread.updated_at));
+    matches
+}
+
 pub fn linked_threads<'a>(
+    threads: impl Iterator<Item = &'a ThreadSummary>,
+    target: ForgeListTarget,
+    kind: ForgeListKind,
+) -> Vec<(&'a ThreadSummary, String)> {
+    all_linked_threads(threads.filter(|thread| !thread.archived), target, kind)
+}
+
+pub fn all_linked_threads<'a>(
     threads: impl Iterator<Item = &'a ThreadSummary>,
     target: ForgeListTarget,
     kind: ForgeListKind,
@@ -296,7 +526,6 @@ pub fn linked_threads<'a>(
         key: target.number.to_string(),
     };
     let mut matches: Vec<_> = threads
-        .filter(|thread| !thread.archived)
         .filter_map(|thread| {
             let url = match kind {
                 ForgeListKind::PullRequests => {
@@ -324,6 +553,109 @@ pub fn linked_threads<'a>(
 mod tests {
     use super::*;
     use s1_protocol::forge_list::{ForgeListInvolvement, ForgeListState};
+
+    #[test]
+    fn filter_candidates_keep_hosted_matches_and_deduplicate_across_repositories() {
+        let page = |login: &str, label: &str, color: &str, truncated| {
+            serde_json::from_value(serde_json::json!({
+                "people":[{"login":login,"team":false,"requested":false}],
+                "labels":[{"name":label,"color":color,"applied":false}],
+                "truncated":truncated
+            }))
+            .unwrap()
+        };
+        let merged = merge_filter_candidates([
+            page("Pat", "bug", "cc0000", false),
+            page("pat", "docs", "ffffff", true),
+            page("Lee", "BUG", "000000", false),
+        ]);
+        assert_eq!(
+            merged
+                .people
+                .iter()
+                .map(|p| p.login.as_str())
+                .collect::<Vec<_>>(),
+            ["Lee", "Pat"]
+        );
+        assert_eq!(
+            merged
+                .labels
+                .iter()
+                .map(|l| l.name.as_str())
+                .collect::<Vec<_>>(),
+            ["bug", "docs"]
+        );
+        assert_eq!(merged.labels[0].color.as_deref(), Some("cc0000"));
+        assert!(merged.truncated);
+    }
+
+    #[test]
+    fn checkout_reuse_requires_the_verified_head_path_and_project() {
+        let mut thread: ThreadSummary = serde_json::from_value(serde_json::json!({
+            "thread_id":"t", "project_id":"p", "title":"test", "agent_id":"codex",
+            "permission_mode":"approval-required", "status":"idle", "last_seq":0,
+            "branch":"main", "created_at":0,"updated_at":0
+        }))
+        .unwrap();
+        let mut resolved = serde_json::from_value(serde_json::json!({
+            "head_sha":"new", "checkout":{"project_id":"p","branch":"feature","worktree_path":"/pr","head_sha":"new"},
+            "pull_request":{"number":1,"url":"https://github.com/a/b/pull/1","title":"PR","base_branch":"main","head_branch":"feature","state":"open"}
+        })).unwrap();
+        let matches =
+            |t: &ThreadSummary, r: &s1_protocol::pull_request::GitResolvePullRequestResult| {
+                !checkout_threads(std::iter::once(t), r).is_empty()
+            };
+        assert!(!matches(&thread, &resolved));
+        thread.branch = Some("feature".into());
+        assert!(!matches(&thread, &resolved));
+        thread.worktree_path = Some("/pr".into());
+        assert!(matches(&thread, &resolved));
+        thread.archived = true;
+        assert!(!matches(&thread, &resolved));
+        thread.archived = false;
+        resolved.head_sha = Some("moved".into());
+        assert!(!matches(&thread, &resolved));
+    }
+
+    #[test]
+    fn a_partial_refresh_keeps_only_the_failed_repository_for_the_same_query() {
+        let mut listing = ForgeListing::default();
+        let read = listing.begin(filters("same"), false);
+        let cached = issue("a", 1, "now");
+        listing.finish(
+            read,
+            page(vec![cached.clone(), issue("b", 2, "now")], false),
+        );
+        let mut partial = page(vec![issue("b", 3, "now")], false);
+        partial.failures.push(ForgeListFailure {
+            repository: cached.repository.clone(),
+            reason: s1_protocol::source_control::SourceControlFailureReason::RateLimited,
+            retry_at: Some(123),
+        });
+        let read = listing.begin(filters("same"), false);
+        let refreshed = listing.finish(read, partial.clone());
+        assert!(refreshed.entries.contains(&cached));
+        assert!(!refreshed.entries.contains(&issue("b", 2, "now")));
+        let read = listing.begin(filters("other"), false);
+        assert!(!listing.finish(read, partial).entries.contains(&cached));
+    }
+
+    #[test]
+    fn branch_dependencies_disable_speed_merge_on_both_members() {
+        let mut child = pull(10, "alice", false, false);
+        let ForgeListItem::PullRequest(pr) = &mut child.item else {
+            unreachable!()
+        };
+        pr.snapshot.base_branch = "feature".into();
+        pr.snapshot.head_branch = "child".into();
+        let entries = vec![
+            ("local".into(), pull(7, "alice", false, false)),
+            ("local".into(), child),
+        ];
+        let members = listed_stack_members(&entries);
+        assert!(members.contains("https://github.com/a/b/pull/7"));
+        assert!(members.contains("https://github.com/a/b/pull/10"));
+    }
 
     fn filters(query: &str) -> ForgeListFilters {
         ForgeListFilters {
@@ -439,6 +771,25 @@ mod tests {
     }
 
     #[test]
+    fn manual_refresh_drops_cached_pages_even_if_a_previous_read_arrives_late() {
+        let mut lists = EnvironmentListings::default();
+        let start = |lists: &mut EnvironmentListings, more| {
+            let (_, step) = lists
+                .begin(vec![("env".into(), filters(""))], more)
+                .pop()
+                .unwrap();
+            let ForgeListStep::Read(read) = step else {
+                panic!("expected a fresh request")
+            };
+            *read
+        };
+        let old = start(&mut lists, false);
+        lists.invalidate();
+        lists.finish("env", old, page(vec![issue("here", 1, "now")], true));
+        assert!(start(&mut lists, true).input.cursors.is_none());
+    }
+
+    #[test]
     fn forge_listing_keeps_new_query_cursors_when_an_older_request_finishes_last() {
         let mut listing = ForgeListing::default();
         let old = listing.begin(filters("old"), false);
@@ -459,5 +810,59 @@ mod tests {
         );
         let changed = listing.begin(filters("another search"), true);
         assert!(changed.input.cursors.is_none());
+    }
+
+    fn pull(number: u32, author: &str, requested: bool, conflict: bool) -> ForgeListEntry {
+        serde_json::from_value(serde_json::json!({
+            "repository": {"project_id":"p","project_name":"demo","host":"github.com","name":"a/b"},
+            "item":{"kind":"pull_request","value":{
+                "identity":{"host":"github.com","repository":"a/b","number":number,"url":format!("https://github.com/a/b/pull/{number}")},
+                "snapshot":{"title":"PR","state":"open","is_draft":false,"base_branch":"main","head_branch":"feature",
+                    "synced_at":"now","updated_at":format!("2026-05-{number:02}"),"author":{"login":author},
+                    "mergeability": if conflict {"conflicting"} else {"mergeable"}},
+                "created_at":"now","labels":[],"requested_viewer":requested
+            }}
+        })).unwrap()
+    }
+
+    #[test]
+    fn pins_each_accounts_own_rows_then_review_requests_and_sorts_within_groups() {
+        let mut filters = filters("");
+        filters.kind = ForgeListKind::PullRequests;
+        filters.sort = ForgeListSort::Blocked;
+        let viewed = |login: &str, entries| {
+            let mut p = serde_json::to_value(page(entries, false)).unwrap();
+            p["viewers"] = serde_json::json!({"github.com":login});
+            serde_json::from_value(p).unwrap()
+        };
+        let pages = vec![
+            (
+                "here".into(),
+                viewed(
+                    "me",
+                    vec![pull(4, "someone", false, false), pull(1, "ME", false, true)],
+                ),
+            ),
+            (
+                "there".into(),
+                viewed(
+                    "you",
+                    vec![pull(2, "you", false, false), pull(3, "me", true, false)],
+                ),
+            ),
+        ];
+        let numbers = |f: &ForgeListFilters| {
+            merge_environments(pages.clone(), f)
+                .entries
+                .into_iter()
+                .map(|(_, e)| match e.item {
+                    ForgeListItem::PullRequest(pr) => pr.identity.key.number.get(),
+                    ForgeListItem::Issue(_) => unreachable!(),
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(numbers(&filters), [1, 2, 3, 4]);
+        filters.query = "some".into();
+        assert_eq!(numbers(&filters), [4, 3, 2, 1]);
     }
 }

@@ -1333,6 +1333,42 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
     let hello = reader.hello("viewer").await.unwrap();
     let access = hello.forge_access.unwrap();
     assert!(!access.manage_links && !access.source_control);
+    let target = s1_protocol::forge_list::ForgeListTarget {
+        project_id: s1_protocol::ProjectId::from_raw("p"),
+        host: "github.com".into(),
+        repository: "a/repo".into(),
+        number: std::num::NonZeroU32::MIN,
+    };
+    let pr = s1_protocol::review::PullRequestWrite {
+        target: target.clone(),
+        expected_head_sha: "a".repeat(40),
+        change: s1_protocol::review::RunAction {
+            action: s1_protocol::review::ReviewAction::Close,
+            merge_method: None,
+        },
+    };
+    assert_eq!(
+        reader
+            .request::<s1_protocol::ops::ForgePullRequestRunAction>(&pr)
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::InsufficientScope
+    );
+    let issue = s1_protocol::review::IssueWrite {
+        target,
+        change: s1_protocol::review::IssueCommentInput {
+            body: "read only".into(),
+        },
+    };
+    assert_eq!(
+        reader
+            .request::<s1_protocol::ops::ForgeIssueComment>(&issue)
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::InsufficientScope
+    );
     let watch = s1_protocol::pull_request::ThreadWatchPullRequestParams {
         target: s1_protocol::pull_request::panel::PullRequestPanelTarget {
             thread_id: s1_protocol::ThreadId::from_raw("read-only"),

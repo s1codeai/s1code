@@ -76,6 +76,10 @@ impl TextGenerator {
         fallback_agent.and_then(|agent| Self::for_agent(launcher, agent))
     }
 
+    pub(crate) fn selection(&self) -> (&str, &str) {
+        (&self.agent_id, &self.model)
+    }
+
     pub(crate) async fn generate(
         self,
         cwd: PathBuf,

@@ -13,8 +13,16 @@ mod git_history;
 mod issues;
 mod live;
 mod onboarding;
+#[cfg(target_os = "macos")]
+#[expect(
+    unsafe_code,
+    reason = "NSH 0.9.0 popup panels take key and grey the main window; AppKit's _sharesParentKeyState keeps it active until NSH ships the fix"
+)]
+mod popup_key;
 mod pr_panel;
 mod pr_thread;
+mod review;
+mod review_guide;
 mod rpc;
 mod source_control;
 mod state;
@@ -32,5 +40,7 @@ use client::Client;
 
 #[native_module("s1-native")]
 fn native(registry: &mut Registry) {
+    #[cfg(target_os = "macos")]
+    popup_key::install();
     registry.module::<Client>();
 }

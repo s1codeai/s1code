@@ -92,6 +92,12 @@ class FakeGitHubTest(unittest.TestCase):
             self.assertEqual(check()["conclusion"], "SUCCESS")
 
             review = self.request(origin, f"{PULL}/reviews", "POST", {"body": "Review the parser."})
+            history = self.graphql(origin, "PullRequestCommits", withChecks=True)["repository"]["pullRequest"]
+            suite = history["commits"]["nodes"][0]["commit"]["checkSuites"]["nodes"][0]
+            attempts = suite["checkRuns"]["nodes"]
+            self.assertEqual([run["conclusion"] for run in attempts], ["FAILURE", "SUCCESS"])
+            self.assertNotEqual(attempts[0]["id"], attempts[1]["id"])
+            self.assertLessEqual(attempts[0]["completedAt"], attempts[1]["startedAt"])
             activity = core("PullRequestActivity")
             self.assertEqual(activity["reviews"]["nodes"][0]["id"], review["node_id"])
             self.assertEqual(activity["reviews"]["nodes"][0]["body"], "Review the parser.")
