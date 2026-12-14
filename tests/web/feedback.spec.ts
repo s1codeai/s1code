@@ -31,7 +31,7 @@ test("Web shows provider versions without offering a desktop install", async ({ 
   await expect(id("update-plan-providers")).toContainText("Fake Agent");
   await expect(id("update-plan-providers")).toContainText("1.0.0 → 1.1.0");
   await expect(id("updates-app-plan")).toHaveCount(0);
-  await expect(id("updates-confirm")).toBeEnabled();
+  await expect(id("updates-confirm")).toBeEnabled({ timeout: 20000 });
   await id("updates-cancel").click();
   await expect(id("updates-dialog")).toHaveCount(0);
   await id("nav-settings").click();

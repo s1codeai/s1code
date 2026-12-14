@@ -599,8 +599,8 @@ impl BrowserLogin {
             .map(str::to_owned)
             .ok_or(Failure::InvalidLink)
     }
-    async fn receive(&self) -> Result<String, Failure> {
-        use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+    async fn receive(&self) -> Result<(String, BrowserReply), Failure> {
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
         loop {
             let (mut socket, _) = self
                 .listener
@@ -621,27 +621,43 @@ impl BrowserLogin {
                 .and_then(|rest| rest.split_once(' '))
                 .ok_or(Failure::InvalidLink)
                 .and_then(|(target, _)| self.callback(target));
-            let accepted = matches!(result, Ok(_) | Err(Failure::Permission));
-            let (status, body) = if accepted {
-                ("200 OK", "You can close this tab and return to s1code.")
-            } else {
-                ("400 Bad Request", "Invalid callback.")
-            };
-            let response = format!(
-                "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            let _ = socket.write_all(response.as_bytes()).await;
-            if accepted {
-                return result;
+            let reply = BrowserReply(socket);
+            match result {
+                Ok(code) => return Ok((code, reply)),
+                Err(Failure::Permission) => {
+                    reply.complete(false).await;
+                    return Err(Failure::Permission);
+                }
+                Err(_) => reply.send("400 Bad Request", "Invalid callback.").await,
             }
         }
     }
-    pub async fn finish(self) -> Result<Account, Failure> {
+
+    async fn wait_for_code(&self) -> Result<(String, BrowserReply), Failure> {
         let remaining = self.expires_at.saturating_sub(now()).max(0) as u64;
-        let code = tokio::time::timeout(Duration::from_millis(remaining), self.receive())
+        tokio::time::timeout(Duration::from_millis(remaining), self.receive())
             .await
-            .map_err(|_| Failure::Timeout)??;
+            .map_err(|_| Failure::Timeout)?
+    }
+
+    pub async fn finish(self) -> Result<Account, Failure> {
+        let (code, reply) = self.wait_for_code().await?;
+        reply.complete(false).await;
+        self.exchange(&code).await
+    }
+
+    pub async fn finish_for_app(self) -> Result<(Account, BrowserReply), Failure> {
+        let (code, reply) = self.wait_for_code().await?;
+        match self.exchange(&code).await {
+            Ok(account) => Ok((account, reply)),
+            Err(error) => {
+                reply.complete(false).await;
+                Err(error)
+            }
+        }
+    }
+
+    async fn exchange(self, code: &str) -> Result<Account, Failure> {
         let (status, body) = form(
             format!("{}/oauth/token", self.config.clerk),
             &[
@@ -649,7 +665,7 @@ impl BrowserLogin {
                 ("grant_type", "authorization_code"),
                 ("redirect_uri", self.redirect.as_str()),
                 ("code_verifier", &self.verifier),
-                ("code", &code),
+                ("code", code),
             ],
         )
         .await?;
@@ -661,6 +677,32 @@ impl BrowserLogin {
             serde_json::from_slice(&body).map_err(|_| Failure::InvalidResponse)?,
         )
         .await
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub struct BrowserReply(tokio::net::TcpStream);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl BrowserReply {
+    pub async fn complete(self, open_app: bool) {
+        let body = if open_app {
+            include_str!("signed-in.html")
+        } else {
+            "You can close this tab and return to s1code."
+        };
+        self.send("200 OK", body).await;
+    }
+
+    async fn send(mut self, status: &str, body: &str) {
+        use tokio::io::AsyncWriteExt;
+        let response = format!(
+            "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        if let Err(error) = self.0.write_all(response.as_bytes()).await {
+            eprintln!("Connect browser response failed: {error}");
+        }
     }
 }
 
@@ -676,6 +718,55 @@ mod tests {
             relay: configured_relay().unwrap(),
             client_id: "client".into(),
         }
+    }
+
+    #[tokio::test]
+    async fn desktop_callback_waits_for_commit_and_never_forwards_credentials() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let login = BrowserLogin::begin(config(), 0, None).await.unwrap();
+        let mut browser = tokio::net::TcpStream::connect(login.listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let request = format!(
+            "GET /callback?state={}&code=private-code HTTP/1.1\r\nHost: localhost\r\n\r\n",
+            login.state
+        );
+        browser.write_all(request.as_bytes()).await.unwrap();
+        let (code, reply) = login.receive().await.unwrap();
+        assert_eq!(code, "private-code");
+        assert_eq!(
+            browser.try_read(&mut [0; 1]).unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        reply.complete(true).await;
+        let mut response = String::new();
+        browser.read_to_string(&mut response).await.unwrap();
+        assert!(response.contains("s1code://open"));
+        assert!(response.contains("Referrer-Policy: no-referrer"));
+        assert!(!response.contains("private-code"));
+        assert!(!response.contains(&login.state));
+    }
+
+    #[tokio::test]
+    async fn denied_sign_in_does_not_launch_the_desktop_app() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let login = BrowserLogin::begin(config(), 0, None).await.unwrap();
+        let mut browser = tokio::net::TcpStream::connect(login.listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let request = format!(
+            "GET /callback?state={}&error=access_denied HTTP/1.1\r\n\r\n",
+            login.state
+        );
+        browser.write_all(request.as_bytes()).await.unwrap();
+        assert!(matches!(
+            login.finish_for_app().await,
+            Err(Failure::Permission)
+        ));
+        let mut response = String::new();
+        browser.read_to_string(&mut response).await.unwrap();
+        assert!(response.contains("close this tab"));
+        assert!(!response.contains("s1code://"));
     }
 
     #[tokio::test]

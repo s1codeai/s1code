@@ -92,6 +92,7 @@
 
 每个版本的产物：
 
+- `s1code-windows-x64-setup.exe` 由 `Inno Setup` 安装，并为当前用户注册 `s1code://`。`s1code-<版本>-windows-x86_64.zip` 从同一份最终目录生成，携带内置的 `s1-daemon.exe`。旧版未嵌入更新公钥，首次切换需要手动安装。后续桌面更新沿用 `NSH` 的签名清单、下载校验和重启流程。
 - `s1code-macos-arm64.dmg`、`s1code-macos-x64.dmg`：Apple 芯片与 Intel 各一个经 Developer ID 签名与 Apple 公证装订的安装包，在两台 macOS runner 上并行由 `./scripts/package-macos.sh --arch arm64|x86_64 --dmg --notarize` 生成。最新稳定版的固定下载地址是 `https://github.com/s1codeai/s1code/releases/latest/download/<文件名>`。
 - `s1-daemon-linux-x64.tar.gz`、`s1-daemon-linux-arm64.tar.gz`、`s1-daemon-macos-arm64.tar.gz`、`s1-daemon-macos-x64.tar.gz`：无头 Daemon，只含二进制，给远端机器安装与自更新用（更新器按 `release.rs` 的 `asset_for` 拼文件名）。Linux 为静态 `musl` 链接，macOS 二进制使用同一 Developer ID 签名。
 - `s1code-<版本>-macos-aarch64.tar.gz`、`s1code-<版本>-macos-x86_64.tar.gz`：应用更新用的完整 `.app` 归档，包含已验证的 Apple 公证票据。若能取得上一份同通道归档且能节省下载量，`nsh update-manifest` 会生成对应的 zstd 增量补丁 `*.patch`。
@@ -118,6 +119,12 @@ Apple 签名与公证（`release.yml` 必需，缺任何一项直接失败）：
 本机试装：`./scripts/package-macos.sh --dmg` 在 `target/macos/` 生成本机架构的 DMG，与发布的同名文件一致；加 `--notarize` 自动使用钥匙串里的 Developer ID 与 `s1code-notary`（可用 `S1_NOTARY_PROFILE` 覆盖）完成签名、公证、装订与 `spctl` 校验。打开 DMG 把 `s1code` 拖进「应用程序」即可，正式版用 `~/.s1code`。
 
 `SHA256SUMS.sig` 是对 `SHA256SUMS` 的 64 字节二进制 Ed25519 签名。已有主机信任安装时嵌入的公钥。轮换签名密钥需要先让主机获得信任新公钥的版本。服务主机首次启用自更新时，用签名发布归档中的二进制运行 `service install`。
+
+### Windows 安装包签名
+
+为独立安装包配置 `S1_WINDOWS_SIGNING_PFX`（带私钥的证书文件经 `base64` 编码）和 `S1_WINDOWS_SIGNING_PASSWORD` 两项仓库密钥。仅在构建完成后向临时运行器导入证书。先签应用与内置 `Daemon`，再签安装器，三者都校验发布者指纹、信任链和时间戳。本机已有证书时可运行 `scripts/package-windows.ps1 -Format exe -SigningThumbprint <指纹>`，使用当前用户证书库与 `Windows SDK` 的 `SignTool`。
+
+两项都未配置时发布会警告并保留未签名安装包。配置任一项或将仓库变量 `S1_WINDOWS_REQUIRE_SIGNATURE` 设为 `true` 后，缺少凭据或验签失败均阻止发布。商店账号不能签署单独分发的 `EXE`。应用更新和发布校验仍独立使用 `Ed25519`。
 
 ### 应用更新签名
 

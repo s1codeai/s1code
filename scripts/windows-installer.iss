@@ -16,3 +16,20 @@ Source: "{#BundleDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 
 [Icons]
 Name: "{userprograms}\s1code"; Filename: "{app}\s1code.exe"; WorkingDir: "{app}"
+
+[Registry]
+Root: HKCU; Subkey: "Software\Classes\s1code"; ValueType: string; ValueName: ""; ValueData: "URL:s1code"
+Root: HKCU; Subkey: "Software\Classes\s1code"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\s1code\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\s1code.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\s1code\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\s1code.exe"" ""%1"""
+
+[Code]
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Handler: String;
+begin
+  if CurUninstallStep = usUninstall then
+    if RegQueryStringValue(HKCU, 'Software\Classes\s1code\shell\open\command', '', Handler) then
+      if CompareText(Handler, ExpandConstant('"{app}\s1code.exe" "%1"')) = 0 then
+        RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\s1code');
+end;

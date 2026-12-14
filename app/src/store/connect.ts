@@ -2,12 +2,16 @@ import { openUrl } from "nsh";
 import { Client } from "s1-native";
 import type { ActionResult, ConnectAccountView, ConnectHostRequestView, ConnectHostRequestsView, ConnectHostView, ConnectListView, ConnectSignInView } from "./types";
 
+export async function openConnectBrowser(url: string): Promise<boolean> {
+  return (await Client.openConnectBrowser(url)) || (await openUrl(url)).opened;
+}
+
 export const connectAccount = (): Promise<ConnectAccountView> => Client.connectAccount();
 export const beginConnectSignIn = async (relay: string, clerk: string, clientId: string): Promise<ConnectSignInView> => {
   const attempt = await Client.beginConnectSignIn(relay, clerk, clientId);
   if (attempt.kind === "browser" && attempt.authorizeUrl && attempt.attemptId != null) {
     try {
-      if (!(await openUrl(attempt.authorizeUrl)).opened) {
+      if (!(await openConnectBrowser(attempt.authorizeUrl))) {
         Client.cancelConnectSignIn(attempt.attemptId);
         return { ...attempt, attemptId: null, error: "remoteEndpointUnavailable" };
       }

@@ -222,17 +222,23 @@ test("settings switch the language at run time", async () => {
   expect(app.shows("id:settings")).toBe(false);
 });
 
-test("closing the window keeps the app running until it is reopened", async () => {
-  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
-  await app.waitFor("text:fix parser");
-  expect(app.windowIds()).toEqual(["main"]);
-  await app.window("main").pressClose();
-  expect(app.windowIds()).toEqual([]);
-  expect(app.quit()).toBe(false);
-  await app.reopen();
-  await app.waitFor("text:fix parser");
-  expect(app.windowIds()).toEqual(["main"]);
-});
+for (const platform of ["macos", "windows"] as const) {
+  test(`desktop links launch and reopen one main window on ${platform}`, async () => {
+    const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform, storage: {}, urlScheme: "s1code://" });
+    await app.waitFor("text:fix parser");
+    expect(app.windowIds()).toEqual(["main"]);
+    await app.window("main").pressClose();
+    expect(app.windowIds()).toEqual([]);
+    expect(app.quit()).toBe(false);
+    await app.reopen();
+    await app.waitFor("text:fix parser");
+    await app.openWithUrl("s1code://open");
+    await app.reopen();
+    expect(app.windowIds()).toEqual(["main"]);
+    expect(app.window("main").state()?.focused).toBe(true);
+    expect(app.shows("id:pair-dialog")).toBe(false);
+  });
+}
 
 for (const locale of ["en", "zh-CN"]) {
   test(`a starter fills the roomy new chat composer in ${locale}`, async () => {

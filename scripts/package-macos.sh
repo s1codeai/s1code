@@ -95,6 +95,7 @@ CARGO_TARGET_DIR="$build" CARGO_PROFILE_RELEASE_LTO="${CARGO_PROFILE_RELEASE_LTO
 bundle="$stage/$name.app"
 daemon="$bundle/Contents/MacOS/s1-daemon"
 install -m 755 "$stage/s1-daemon" "$daemon"
+install -m 644 LICENSE "$bundle/Contents/Resources/LICENSE.txt"
 if [[ "$flavor" == demo ]]; then
   rm -f "$bundle/Contents/Resources/assets/nsh-updater.json"
 fi

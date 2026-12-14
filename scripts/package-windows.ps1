@@ -2,12 +2,16 @@ param(
     [switch]$WithFake,
     [string]$OutDir = "",
     [string]$SignCert = "",
-    [ValidateSet("zip", "msix", "setup")]
+    [string]$SigningThumbprint = "",
+    [ValidateSet("zip", "msix", "setup", "exe", "bundle")]
     [string]$Format = "zip"
 )
 
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
+if ($Format -eq "exe") { $Format = "setup" }
+if ($SigningThumbprint -and $Format -ne "setup") { throw "Use -Format exe with -SigningThumbprint" }
+if ($SignCert -and $Format -ne "msix") { throw "Use -SignCert for MSIX or -SigningThumbprint for EXE" }
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location $root
@@ -20,6 +24,7 @@ $arch = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "x64" }
 $versionMatch = Select-String -Path (Join-Path $root "Cargo.toml") -Pattern '^version = "([^"]+)"$' | Select-Object -First 1
 if (-not $versionMatch) { throw "failed to parse version from Cargo.toml" }
 $version = $versionMatch.Matches[0].Groups[1].Value
+if ($env:S1_DAEMON_VERSION) { $version = $env:S1_DAEMON_VERSION }
 $buildNum = if ($env:S1_APP_BUILD) { $env:S1_APP_BUILD } else { "1" }
 
 $out = if ($OutDir) { $OutDir } else { Join-Path $root "target\windows" }
@@ -95,19 +100,17 @@ try {
 
     Copy-Item -Path $daemonExe -Destination (Join-Path $bundleDir "s1-daemon.exe") -Force
 
+    Copy-Item -LiteralPath "$root\LICENSE" -Destination "$bundleDir\LICENSE.txt" -Force
     $finalDir = Join-Path $out $name
     if (Test-Path $finalDir) {
         Remove-Item -Path $finalDir -Recurse -Force
     }
     Copy-Item -Path $bundleDir -Destination $finalDir -Recurse -Force
 
-    if ($Format -eq "setup") {
+    if ($Format -in "setup", "bundle") {
         if ($WithFake -or $arch -ne "x64") { throw "Setup requires a production x64 build" }
-        $compiler = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
-        $appVersion = if ($env:S1_DAEMON_VERSION) { $env:S1_DAEMON_VERSION } else { $version }
-        & $compiler "/DAppVersion=$appVersion" "/DBundleDir=$finalDir" "/O$out" "$PSScriptRoot\windows-installer.iss"
-        if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
-        Write-Output (Join-Path $out "$slug-windows-$arch-setup.exe")
+        if ($Format -eq "bundle") { return }
+        & "$PSScriptRoot\windows-setup.ps1" -Bundle $finalDir -Version $version -SigningThumbprint $SigningThumbprint
         return
     }
 
