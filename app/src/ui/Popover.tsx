@@ -1,7 +1,7 @@
 import { type JSX, type ViewRef } from "nsh";
 import { Popover as BasePopover } from "nsh/base";
 import { popupMargin } from "./layout";
-import { floating } from "./styles";
+import { floating, InPopover } from "./styles";
 import { ease } from "./motion";
 
 const popoverGap = 8;
@@ -39,7 +39,7 @@ export function Popover(props: PopoverProps) {
       popupStartingClass="opacity-0 scale-[0.97]"
       popupEndingClass="opacity-0 scale-[0.99]"
     >
-      {props.children}
+      <InPopover.Provider value={true}>{props.children}</InPopover.Provider>
     </BasePopover>
   );
 }

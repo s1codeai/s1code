@@ -24,12 +24,7 @@ for (const size of sizes) {
         await app.waitFor("id:worked", { timeout: 10000 });
         await app.waitFor(size.tier === "narrow" ? "id:open-drawer" : "id:sidebar");
         const name = `${shots}-${size.tier}-${theme}-${lang}`;
-        try {
-          await app.screenshot(`${name}-1-answer.png`);
-        } catch (error) {
-          console.log(`[conversation] screenshot failed: ${String(error)}`);
-          return;
-        }
+        await app.screenshot(`${name}-1-answer.png`);
         await app.press("id:worked");
         await app.waitFor(lang === "en" ? "text:Thought" : "text:已思考");
         await app.waitFor("id:trace-segment");
@@ -115,11 +110,7 @@ for (const locale of locales) {
     await app.press("id:new-send");
     const label = locale === "en" ? "The agent reported an error" : "Agent 发生错误";
     await app.waitFor(`text:${label}`);
-    try {
-      await app.screenshot(`${shots}-failure-${locale}.png`);
-    } catch (error) {
-      if (!String(error).includes("a screenshot needs a real platform")) throw error;
-    }
+    await app.screenshot(`${shots}-failure-${locale}.png`);
     await app.waitFor("text:Connection closed mid-response");
   }, 30000);
 }

@@ -2,16 +2,6 @@ import { expect, open, test } from "nsh/test";
 
 const shots = "app/shots/settings";
 
-async function capture(app: Awaited<ReturnType<typeof open>>, name: string): Promise<boolean> {
-  try {
-    await app.screenshot(`${shots}-${name}.png`);
-    return true;
-  } catch (error) {
-    console.log(`[settings] screenshot ${name} failed: ${String(error)}`);
-    return false;
-  }
-}
-
 for (const locale of ["en", "zh-CN"]) {
   test(`source control discovery in ${locale}`, async () => {
     const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 860, storage: { locale } });
@@ -145,32 +135,32 @@ for (const locale of ["en", "zh-CN"]) {
 
 test("live settings pages", async () => {
   const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 860, storage: {} });
-  if (!(await capture(app, "00-launch"))) return;
+  await app.screenshot(`${shots}-00-launch.png`);
   await app.waitFor("id:sidebar", { timeout: 20000 });
   await app.press("id:nav-settings");
   await app.waitFor("id:settings-page-general");
-  await capture(app, "01-general");
+  await app.screenshot(`${shots}-01-general.png`);
   await app.press("id:setting-locale");
   await app.waitFor("id:setting-locale-en");
-  await capture(app, "02-general-select-open");
+  await app.screenshot(`${shots}-02-general-select-open.png`);
   await app.press("id:setting-locale-en");
   await app.waitFor("text:Interface language");
   for (const page of ["providers", "chat", "workspaces", "source-control", "archived", "shortcuts", "environment", "about"]) {
     await app.press(`id:settings-nav-${page}`);
     await app.waitFor(`id:settings-page-${page}`);
-    await capture(app, `03-${page}`);
+    await app.screenshot(`${shots}-03-${page}.png`);
   }
   await app.setColorScheme("dark");
   await app.setColorScheme("light");
   await app.press("id:settings-back");
   await app.waitFor("id:settings", { state: "gone" });
-  await capture(app, "06-back-to-chat");
+  await app.screenshot(`${shots}-06-back-to-chat.png`);
   await app.press("id:nav-new");
   await app.waitFor("id:new-agent-menu");
   await app.press("id:new-agent-menu");
   await app.press("id:new-agent-codex");
   await app.waitFor("id:model-gpt-6-luna");
-  await capture(app, "07-new-chat-model-menu");
+  await app.screenshot(`${shots}-07-new-chat-model-menu.png`);
 }, 180000);
 
 test("a disabled provider explains why an existing chat cannot continue", async () => {

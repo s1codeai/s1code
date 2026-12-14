@@ -1,4 +1,4 @@
-import { cleanup, context, signal, untracked, View, windowSize, type Bounds, type JSX, type Point, type Signal, type ViewRef } from "nsh";
+import { cleanup, context, platform, signal, untracked, View, windowSize, type Bounds, type JSX, type Point, type Signal, type ViewRef } from "nsh";
 import {
   Button as BaseButton,
   ContextMenu as BaseContextMenu,
@@ -10,7 +10,7 @@ import {
 import { Icon } from "./Icon";
 import type { IconName, MicroIconName } from "./icons";
 import { isNarrow, popupMargin } from "./layout";
-import { boxRadius, boxSize, CapsuleControls, classes, controlRadius, focusRing, floating, type IconFit } from "./styles";
+import { boxRadius, boxSize, CapsuleControls, classes, controlRadius, focusRing, floating, InPopover, type IconFit } from "./styles";
 import { iconSlot } from "./IconGroup";
 import { ease } from "./motion";
 import { Tip } from "./Tip";
@@ -161,7 +161,8 @@ const sheetLook = "max-h-[80%] rounded-t-(--radius-dock) border-t border-line-1 
 
 export function Menu(props: MenuProps) {
   const open = signal(false);
-  const sheet = () => isNarrow();
+  const nestedPanel = platform.os === "macos" && InPopover();
+  const sheet = () => isNarrow() && !nestedPanel;
   const level = levelOf(sheet);
   trackSheet(() => open() && sheet());
   return (

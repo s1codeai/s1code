@@ -2,6 +2,18 @@ import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import { call } from "./daemon";
 
+test("a narrow permission sheet leaves the model picker open after selection", async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 820 });
+  await page.goto("/");
+  await page.getByTestId("agent-menu").click();
+  await page.getByTestId("permission-menu").click();
+  const mode = page.getByTestId("permission-approvalRequired");
+  await expect(mode).toBeInViewport({ ratio: 1 });
+  await mode.click();
+  await expect(mode).toBeHidden();
+  await expect(page.getByTestId("picker-search")).toBeVisible();
+});
+
 async function useProvider(origin: string, id: string, instance: object, run: () => Promise<void>) {
   const mutate = async (change: object) => {
     const response = await call(origin, "settings.update", { provider_instance_mutation: { instance_id: id, ...change } });
