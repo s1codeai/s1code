@@ -165,17 +165,24 @@ async fn until_item(frames: &mut broadcast::Receiver<EventFrame>, command: &str)
 }
 
 async fn until_linked(
+    engine: &Engine,
     events: &mut broadcast::Receiver<EventFrame>,
     matches: impl Fn(&ThreadSummary) -> bool,
 ) -> ThreadSummary {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             let frame = events.recv().await.unwrap();
-            if let Some(EnvEvent::ThreadUpserted { thread }) = frame.env_event()
-                && matches(&thread)
-                && !visible_pull_requests(&thread).is_empty()
-            {
-                return *thread;
+            if !matches!(frame.env_event(), Some(EnvEvent::ThreadUpserted { .. })) {
+                continue;
+            }
+            let found = engine
+                .store()
+                .threads()
+                .unwrap()
+                .into_iter()
+                .find(|thread| matches(thread) && !visible_pull_requests(thread).is_empty());
+            if let Some(thread) = found {
+                return thread;
             }
         }
     })
@@ -298,7 +305,7 @@ async fn a_native_subagent_create_links_to_the_subagent_thread() {
     ] {
         driver.send(event).unwrap();
     }
-    let child = until_linked(&mut events, |thread| {
+    let child = until_linked(&engine, &mut events, |thread| {
         thread.parent_thread_id.as_ref() == Some(&parent)
     })
     .await;
