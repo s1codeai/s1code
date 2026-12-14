@@ -148,7 +148,7 @@ export function startNewThreadFromIssue(project: ProjectView, url: string) {
 }
 
 function selectDefault() {
-  if (mainFeed.selection() || composingNew()) return;
+  if (mainFeed.selection() || composingNew() || forgePage()) return;
   const first = allThreads().find((thread) => !thread.parentThreadId && !thread.archived);
   if (first) openThread(first.threadId, first.envId);
 }
