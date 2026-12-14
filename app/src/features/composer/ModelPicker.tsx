@@ -11,11 +11,11 @@ import type { AgentView, ModelSelectionView, ModelView, PermissionMode } from ".
 import { IconButton } from "../../ui/IconButton";
 import { AgentLogo } from "../../ui/AgentLogo";
 import { Icon } from "../../ui/Icon";
-import { isNarrow, popupMargin } from "../../ui/layout";
+import { isNarrow } from "../../ui/layout";
 import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
 import { PickerHeader, PickerNote, PickerRow, RailTile } from "./PickerParts";
 import { Pressable } from "../../ui/Pressable";
-import { Popover, popupHeightAbove, type PopoverAnchor } from "../../ui/Popover";
+import { Popover, popoverMargin, popoverRoom } from "../../ui/Popover";
 import { Segmented } from "../../ui/Segmented";
 import { SearchField } from "../../ui/TextField";
 import { Tip } from "../../ui/Tip";
@@ -33,7 +33,6 @@ export const MainPickerPanel = context<PickerPanel | null>(null);
 
 export type ModelPickerProps = {
   panel?: PickerPanel;
-  composerAnchor?: PopoverAnchor;
   envId: string;
   catalog: AgentView[];
   selection?: ModelSelectionView;
@@ -62,7 +61,6 @@ function activeLevel(model: ModelView | undefined, selection?: ModelSelectionVie
 }
 
 const favoritesTab = ":favorites";
-const pickerMargin = () => Math.max(12, popupMargin());
 const pickerScrollbar = {
   mode: "always",
   vertical: {
@@ -278,7 +276,7 @@ function selectionResolver(props: ModelPickerProps): SelectionResolver {
   return props.resolveSelection ?? ((agentId, modelId, current) => pickerSelection(props.envId, agentId, modelId, current));
 }
 
-type OpenPickerProps = ModelPickerProps & { panel: PickerPanel };
+type OpenPickerProps = ModelPickerProps & { panel: PickerPanel; room: number | undefined };
 
 type ModelCatalogProps = OpenPickerProps & {
   active?: AgentView;
@@ -549,11 +547,11 @@ function PickerBody(props: OpenPickerProps) {
     || permissionModes.indexOf(mode) <= permissionModes.indexOf(props.permissionCeiling)), props.permission ?? "approvalRequired");
   const size = () => {
     const { width, height } = windowSize();
-    const inset = pickerMargin() + 1;
+    const inset = popoverMargin() + 1;
     const wide = namedRail(catalog()) ? 716 : 612;
     return {
       width: Math.min(isNarrow() ? 420 : wide, width - inset * 2),
-      height: Math.min(isNarrow() ? 536 : 372, height - inset * 2, popupHeightAbove(props.composerAnchor, pickerMargin()) ?? Infinity),
+      height: Math.min(isNarrow() ? 536 : 372, height - inset * 2, props.room ?? Infinity),
     };
   };
   const narrowHeight = () => {
@@ -622,16 +620,18 @@ export function ModelPicker(props: ModelPickerProps) {
   const label = () => props.triggerLabel ?? pickerName(agent(), props.selection?.agentId, model());
   const detail = () => !props.triggerLabel && (effort() || selected()?.efforts.length) ? effortLabel(effort(), selected()) : undefined;
   const tipDetail = () => [agent()?.name, detail()].filter((part) => part && part !== label()).join(" · ");
+  const room = popoverRoom(open);
+  const fit = () => room.fit(props.onPermission ? "top" : "bottom");
   return (
     <Popover
       open={open()}
       onOpenChange={(next) => panel.set(next ? {} : null)}
-      placement={props.composerAnchor || props.onPermission ? "top" : "bottom"}
-      anchor={props.composerAnchor?.view}
+      placement={fit().placement}
       align="end"
-      margin={pickerMargin()}
+      margin={popoverMargin()}
       trigger={
         <MenuTrigger
+          ref={room.ref}
           variant="picker"
           testID={props.testID}
           leading={<If when={props.triggerLabel ? undefined : agent()}>{(found) => <AgentLogo kind={found().kind} size={14} testID={`${props.testID}-logo`} />}</If>}
@@ -643,7 +643,7 @@ export function ModelPicker(props: ModelPickerProps) {
         />
       }
     >
-      <If when={open()}><PickerBody {...props} panel={panel} selection={current()} /></If>
+      <If when={open()}><PickerBody {...props} panel={panel} room={fit().height} selection={current()} /></If>
     </Popover>
   );
 }

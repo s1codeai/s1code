@@ -47,7 +47,7 @@ import { CloneProgress, pendingClone } from "./CloneProgress";
 import { createNewThreadGitOptions } from "./git";
 import { applyBranch, RefPalette } from "../workbench/BranchPicker";
 import { loadProjectBranches, pickProjectBranch } from "../../store/workbench";
-import { Popover } from "../../ui/Popover";
+import { Popover, popoverMargin, popoverRoom } from "../../ui/Popover";
 import { Switch } from "../../ui/Switch";
 import { Shimmer } from "../../ui/motion";
 
@@ -265,9 +265,11 @@ function BranchMenu(props: {
     return switched;
   };
   const offersOrigin = () => base() !== undefined && props.options.hasRemote;
+  const room = popoverRoom(open);
+  const fit = () => room.fit("bottom");
   return (
-    <Popover open={open()} placement="bottom" align="end" onOpenChange={(value) => open.set(value)} trigger={
-      <View testID="new-branch-menu" accessibilityLabel={t("branchPicker.switch")} class={`${contextTriggerFrame(capsule)} hover:bg-surface-2 aria-expanded:bg-surface-3`}>
+    <Popover open={open()} placement={fit().placement} align="end" margin={popoverMargin()} onOpenChange={(value) => open.set(value)} trigger={
+      <View ref={room.ref} testID="new-branch-menu" accessibilityLabel={t("branchPicker.switch")} class={`${contextTriggerFrame(capsule)} hover:bg-surface-2 aria-expanded:bg-surface-3`}>
         <Icon name="branch" size={14} tone="3" />
         <Txt size="small" tone="3" lines={1} shrink middle>{label()}</Txt>
       </View>
@@ -290,6 +292,7 @@ function BranchMenu(props: {
               }} />
           </> : undefined}
           anchored
+          maxHeight={fit().height}
           testID="new-branch-picker"
           close={() => open.set(false)}
         />
@@ -493,10 +496,9 @@ function Compose() {
         disabled={!ready()}
         onChange={(value) => { if (!pendingInitialMessage()) setDraft(draftKey(), value); }}
         onSend={() => void submit()}
-        picker={(panel, anchor) => (
+        picker={(panel) => (
           <ModelPicker
             panel={panel}
-            composerAnchor={anchor()}
             catalog={envAgents()}
             envId={chosenEnv()}
             testID="new-agent-menu"

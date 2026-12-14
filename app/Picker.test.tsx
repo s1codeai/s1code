@@ -44,7 +44,7 @@ test("new chat keeps the picker open after a shortcut and accepts input after di
   await app.press("id:new-agent-menu");
   await app.waitFor("id:picker-panel");
   const panel = app.layout("id:picker-panel")!;
-  expect(app.layout("id:new-composer-bar")!.y - panel.y - panel.height).toBe(9);
+  expect(app.layout("id:new-agent-menu")!.y - panel.y - panel.height).toBe(9);
   await app.press("id:new-agent-fake");
   await app.type("id:picker-search", "tools-rich");
   await app.waitFor("id:model-tools-rich");

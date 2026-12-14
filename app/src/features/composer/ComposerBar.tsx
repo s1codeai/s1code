@@ -1,7 +1,7 @@
-import { computed, effect, resource, signal, View, windowSize, type Bounds, type JSX, type Modifiers, type ViewRef } from "nsh";
+import { computed, effect, resource, signal, View, type Bounds, type JSX, type Modifiers, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { Swap } from "../../ui/motion";
-import { latest, watch } from "../../lib/reactive";
+import { watch } from "../../lib/reactive";
 import { nextFrame, wait } from "../../lib/timers";
 import { agentsIn, isOnline, projectOf, threads, agentOf } from "../../store/session";
 import { composerDrafts } from "../../store/threads";
@@ -12,7 +12,7 @@ import { Frame } from "./Frame";
 import { IconButton } from "../../ui/IconButton";
 import { Menu, MenuIconTrigger, MenuItem } from "../../ui/Menu";
 import { CapsuleControls } from "../../ui/styles";
-import { Popover, type PopoverAnchor } from "../../ui/Popover";
+import { Popover } from "../../ui/Popover";
 import { RichEditor, focus, insertContent, type PastedFiles } from "../../ui/RichEditor";
 import { composerInset, isNarrow } from "../../ui/layout";
 import { Tip } from "../../ui/Tip";
@@ -140,7 +140,7 @@ export function ComposerBar(props: {
   showStop?: boolean;
   disabled: boolean;
   autoFocus?: boolean;
-  statusLeading?: (anchor: () => PopoverAnchor) => JSX.Element;
+  statusLeading?: JSX.Element;
   controlsBelow?: boolean;
   controlsID?: string;
   roomy?: boolean;
@@ -149,7 +149,7 @@ export function ComposerBar(props: {
   onChange: (text: string) => void;
   onSend: (text: string, followUp?: FollowUp) => void;
   onStop?: () => void;
-  picker: (panel: PickerPanel, anchor: () => PopoverAnchor) => JSX.Element;
+  picker: (panel: PickerPanel) => JSX.Element;
 }) {
   const draftTarget = () => (props.threadId && props.envId ? { envId: props.envId, threadId: props.threadId } : null);
   const stacked = signal(false);
@@ -158,15 +158,6 @@ export function ComposerBar(props: {
   const barBounds = signal<Bounds | null>(null);
   const width = () => barBounds()?.size.width ?? 0;
   const picker = (ThreadScopeContext() === mainScope ? MainPickerPanel() : null) ?? createPickerPanel();
-  const top = signal<number | null>(null);
-  const popupAnchor = () => ({ view: bar(), top: top() });
-  const measure = latest();
-  watch(() => [bar(), barBounds(), windowSize(), picker() !== null] as const, ([view]) => {
-    const fresh = measure();
-    void view?.measure().then((found) => {
-      if (fresh()) top.set(found?.pagePosition.y ?? null);
-    });
-  });
   const attachKey = () => (props.attachments ? props.attachKey ?? null : null);
   const hasAttachments = () => draftAttachments(props.attachKey).length > 0;
   const modifier = ShortcutModifier();
@@ -425,7 +416,7 @@ export function ComposerBar(props: {
             </If>
             <If when={!props.controlsBelow}>
               <View class="min-w-0 shrink">
-                {props.picker(picker, popupAnchor)}
+                {props.picker(picker)}
               </View>
             </If>
             <If when={props.actions} else={
@@ -449,10 +440,10 @@ export function ComposerBar(props: {
         <If when={props.controlsBelow}>
           <View testID={props.controlsID} class="mt-1 h-6 w-full flex-row items-center justify-end gap-1" style={{ paddingHorizontal: composerInset }}>
             <View class="min-w-0 flex-1 flex-row">
-              {props.statusLeading?.(popupAnchor)}
+              {props.statusLeading}
             </View>
             <View class="min-w-0 shrink">
-              {props.picker(picker, popupAnchor)}
+              {props.picker(picker)}
             </View>
           </View>
         </If>
