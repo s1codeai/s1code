@@ -179,7 +179,7 @@ flowchart LR
 
 工作台与 `watch_pull_request`、`unwatch_pull_request` 共用同一条监听记录。记录归属会话，目标由主机、仓库和编号确定。在界面停止一项监听不会影响其他 PR 或会话。来自界面的监听必须先有关联，读取检查基线后还会复核关联，防止重新挂上已移除的项。
 
-`pull_request_create` 会关联创建或找到的开放 PR。低于 Full access 时，推送前通过支持表单的 MCP 客户端确认仓库推送钩子。拒绝或取消确认会阻止推送。客户端无法询问时，Daemon 中止推送并返回 `push_hook_approval_unavailable`。
+`pull_request_create` 会关联创建或找到的开放 PR。照 T3 `PullRequestSyncReactor`（pingdotgg/t3code#24813），Agent 在 shell 里用 `gh pr create` 或 `gh pr new` 开的 PR 也会自动关联：命令条目结束时，Daemon 取输出里独占一行的 GitHub PR 链接，经 `link_pull_requests` 以 `created` 来源关联到运行该命令的线程（委派子线程、原生子 Agent 线程同样关联到自身）。引号文本、注释与 heredoc 正文不算命令；其他命令点名的编号不关联；同一命令里有列出 PR 的命令（`gh pr list`、`gh pr status`、`gh search prs`、`gh api`），或链接数多于创建命令数，一个都不关联。每个命令条目只读一次，用户取消关联后不会因重复结算再关联回来。低于 Full access 时，推送前通过支持表单的 MCP 客户端确认仓库推送钩子。拒绝或取消确认会阻止推送。客户端无法询问时，Daemon 中止推送并返回 `push_hook_approval_unavailable`。
 
 ---
 
@@ -437,5 +437,6 @@ T3 是 TypeScript + Effect，s1code 是 Rust。照搬的是 T3 的契约与行�
 - **标题生成设置**：`s1code` 和 `T3 Code` 都使用通用文本生成模型命名对话。`s1code` 尚不支持自定义标题说明。
 - **M3**：关联环境与移交未实现，相关用例待功能上线后才能跑通。
 - **等待用户的后台任务**：`s1_background_wait` 接受 `needsUserAction`，标记写进线程的后台任务（`needs_user_action`），但界面还没有像 T3 那样把线程显示为等待输入。
+- **shell 创建 PR 的自动关联**：只认 GitHub 的 `gh pr create` / `gh pr new`；T3 的 GitLab（`glab mr create` / `new`）与 TanStack Source（`src pr create` / `new`）不移植。命令按 `s1_protocol::shell::effective_words` 识别，所以 `rtk`、`nice` 等包装下的创建也算（T3 只认 `env`、`time`、`nohup`、`timeout`）；输出按行读取时容忍 `\r\n`。
 - **`workspaceStrategy.repositories`**：照 T3 公布，但 s1code 项目只有一个仓库，没有被跟踪的子仓库，参数被忽略。
 - **未读引导的重投**：Claude 进程退出时，已写入但未被读取的引导（包括子任务完成唤醒）交回运行时，在下一轮作为新消息发送；这份暂存只在内存里，Daemon 重启会丢失。
