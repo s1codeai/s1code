@@ -21,7 +21,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::attachments::{self, Budget, Content};
 use crate::launch::{LaunchSpec, SessionEnv, session_args, session_environment};
-use crate::normalize::{Ctx, TailRequest, ToolTrack, Turn};
+use crate::normalize::{Ctx, Steer, TailRequest, ToolTrack, Turn};
 #[cfg(windows)]
 use crate::process::CLOSE_TERM_DELAY;
 use crate::process::{ExitInfo, push_tail, spawn_group};
@@ -668,7 +668,11 @@ impl Session {
                 Ok(content) => {
                     let uuid = uuid_v4();
                     turn.steered = true;
-                    turn.pending_steers.insert(uuid.clone());
+                    turn.pending_steers.push(Steer {
+                        uuid: uuid.clone(),
+                        text: text.to_owned(),
+                        attachments: attachments.to_vec(),
+                    });
                     self.write(user_message_frame(&content, &uuid, Priority::Next));
                 }
                 Err(error) => {
@@ -718,6 +722,9 @@ impl Session {
     fn fail_hard(&mut self, detail: String) -> Flow {
         self.withdraw_pending();
         if let Some(mut turn) = self.turn.take() {
+            for steer in std::mem::take(&mut turn.pending_steers) {
+                self.reject_steer(&steer.text, &steer.attachments);
+            }
             let mut out = Vec::new();
             turn.finish(
                 StopReason::Failed,

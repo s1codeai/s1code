@@ -236,6 +236,9 @@ while True:
             m = read()
             if m is None:
                 sys.exit(0)
+            if m.get("type") == "user":
+                hold_gate()
+                continue
             if m.get("type") == "control_request" and m["request"].get("subtype") == "interrupt":
                 hold_gate()
                 out({"type": "control_response", "response": {"subtype": "success", "request_id": m["request_id"], "response": {}}})

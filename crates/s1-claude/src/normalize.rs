@@ -118,6 +118,13 @@ pub struct TailRequest {
     pub task_id: String,
 }
 
+#[derive(Debug)]
+pub struct Steer {
+    pub uuid: String,
+    pub text: String,
+    pub attachments: Vec<s1_provider::SavedAttachment>,
+}
+
 #[derive(Debug, Default)]
 pub struct Turn {
     pub prompt: Content,
@@ -125,7 +132,7 @@ pub struct Turn {
     last_assistant: Option<String>,
     pub interrupted: bool,
     pub steered: bool,
-    pub pending_steers: HashSet<String>,
+    pub pending_steers: Vec<Steer>,
     emitted_text: bool,
     auth_failure: Option<String>,
     rejected_rate_limit: bool,
@@ -741,12 +748,12 @@ impl Turn {
                 str_of(frame, "state"),
                 Some("started" | "cancelled" | "discarded" | "refused")
             ) {
-                self.pending_steers.remove(uuid);
+                self.pending_steers.retain(|steer| steer.uuid != uuid);
             }
             return;
         }
         for uuid in echoed_prompt_uuids(frame) {
-            self.pending_steers.remove(&uuid);
+            self.pending_steers.retain(|steer| steer.uuid != uuid);
         }
     }
 
