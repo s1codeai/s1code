@@ -308,15 +308,15 @@ date = "2026-12-12"
 
 [items."M17.6"]
 status = "doing"
-pr = "https://github.com/s1codeai/s1code/pull/85"
-note = "已发布 Windows Daemon 的 zip 归档，尚缺计划任务和自更新。"
-date = "2026-12-12"
+pr = "https://github.com/s1codeai/s1code/pull/133"
+note = "PR 133 加入 Windows 应用内更新，签名清单含 Windows 目标并在 OTA 发布间保留；Daemon 的计划任务常驻仍缺。"
+date = "2026-12-14"
 
 [items."M17.7"]
 status = "doing"
-pr = "https://github.com/s1codeai/s1code/pull/85"
-note = "已有 Windows 桌面 zip，安装器与 Linux AppImage 尚未交付。"
-date = "2026-12-12"
+pr = "https://github.com/s1codeai/s1code/pull/133"
+note = "PR 133 交付 Windows x64 EXE 安装器、s1code:// 注册与安装卸载校验，Authenticode 正式签名待 SignPath 批准；Linux AppImage 尚未交付。"
+date = "2026-12-14"
 
 [items."M18.1"]
 status = "done"
