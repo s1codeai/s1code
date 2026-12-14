@@ -34,4 +34,6 @@ test("the frame accepts nothing but a height and clamps it", () => {
   expect(clampHeight(10)).toBe(80);
   expect(clampHeight(1e9)).toBe(2000);
   expect(clampHeight(120.2)).toBe(121);
+  expect(clampHeight(1e9, 20_000)).toBe(20_000);
+  expect(clampHeight(5000, 20_000)).toBe(5000);
 });

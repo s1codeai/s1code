@@ -77,14 +77,23 @@ pub async fn read_html_render(
     thread_id: String,
     attachment_id: String,
 ) -> Option<String> {
-    let params = HtmlRenderParams {
-        thread_id: ThreadId::from_raw(thread_id),
-        attachment_id,
-    };
-    rpc::call::<HtmlRenderRead>(env_id, &params)
-        .await
-        .ok()
-        .map(|content| content.html)
+    let thread_id = ThreadId::from_raw(thread_id);
+    let mut html = String::new();
+    let mut offset = 0;
+    loop {
+        let params = HtmlRenderParams {
+            thread_id: thread_id.clone(),
+            attachment_id: attachment_id.clone(),
+            offset,
+        };
+        let content = rpc::call::<HtmlRenderRead>(env_id, &params).await.ok()?;
+        html.push_str(&content.html);
+        match content.next_offset {
+            None => return Some(html),
+            Some(next) if next > offset => offset = next,
+            Some(_) => return None,
+        }
+    }
 }
 
 pub fn image_src(content: WorkspaceImageContent) -> String {

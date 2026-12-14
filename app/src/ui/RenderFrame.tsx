@@ -8,6 +8,7 @@ export type RenderFrameProps = {
   document: string;
   label: string;
   height: number;
+  fitHeight?: number;
   fallback: JSX.Element;
   testID?: string;
   scrollable?: boolean;
@@ -27,7 +28,7 @@ export function RenderFrame(props: RenderFrameProps) {
       props.onEmpty();
       return;
     }
-    measured.set(clampHeight(height));
+    measured.set(clampHeight(height, props.fitHeight));
   };
   const shown = () => !missing() && engine() === true;
   return (

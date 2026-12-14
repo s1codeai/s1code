@@ -17,7 +17,8 @@ pub const EXTENSION: &str = "html";
 
 const MIB: u64 = 1024 * 1024;
 const MAX_IMAGE_BYTES: u64 = 10 * MIB;
-const MAX_PAGE_BYTES: u64 = 12 * MIB;
+const MAX_PAGE_BYTES: u64 = 25 * MIB;
+const PAGE_CHUNK_BYTES: u64 = 2 * MIB;
 const MAX_REFERENCE_CHARS: usize = 2_048 + 6;
 const RAW_TEXT: [&str; 9] = [
     "script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript",
@@ -962,13 +963,39 @@ pub fn remove(dir: &Path, id: &str) {
     }
 }
 
-pub fn read(dir: &Path, thread: &ThreadId, id: &str) -> Option<String> {
+pub struct PageChunk {
+    pub html: String,
+    pub next_offset: Option<u64>,
+}
+
+pub fn read(dir: &Path, thread: &ThreadId, id: &str, offset: u64) -> Option<PageChunk> {
+    use std::io::{Read, Seek, SeekFrom};
     let html_id = id.to_ascii_lowercase().ends_with(&format!("-{EXTENSION}"));
     if !html_id || !crate::attachments::readable_by(id, Some(thread)) {
         return None;
     }
     let path = crate::attachments::path_by_id(dir, id)?;
-    std::fs::read_to_string(path).ok()
+    let mut file = std::fs::File::open(path).ok()?;
+    let length = file.metadata().ok()?.len();
+    if offset > length {
+        return None;
+    }
+    file.seek(SeekFrom::Start(offset)).ok()?;
+    let mut bytes = Vec::new();
+    file.take(PAGE_CHUNK_BYTES).read_to_end(&mut bytes).ok()?;
+    let end = offset + bytes.len() as u64;
+    if let Err(error) = std::str::from_utf8(&bytes) {
+        if end == length || error.error_len().is_some() {
+            return None;
+        }
+        bytes.truncate(error.valid_up_to());
+    }
+    let html = String::from_utf8(bytes).ok()?;
+    let next = offset + html.len() as u64;
+    Some(PageChunk {
+        html,
+        next_offset: (next < length).then_some(next),
+    })
 }
 
 #[cfg(test)]
@@ -1033,5 +1060,23 @@ mod tests {
         assert_eq!(title(&"é".repeat(300)).chars().count(), MAX_TITLE_LENGTH);
         assert_eq!(clamp_height(5), MIN_HEIGHT);
         assert_eq!(clamp_height(50_000), MAX_HEIGHT);
+    }
+
+    #[test]
+    fn large_pages_are_read_in_chunks_that_keep_characters_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let thread = ThreadId::new();
+        let filler = "a".repeat(PAGE_CHUNK_BYTES as usize - 1);
+        let page = format!("{filler}é{}", "b".repeat(PAGE_CHUNK_BYTES as usize));
+        let id = store(dir.path(), &thread, &page).unwrap();
+        let first = read(dir.path(), &thread, &id, 0).unwrap();
+        assert_eq!(first.html, filler);
+        let second = read(dir.path(), &thread, &id, first.next_offset.unwrap()).unwrap();
+        let third = read(dir.path(), &thread, &id, second.next_offset.unwrap()).unwrap();
+        assert_eq!(third.next_offset, None);
+        assert_eq!(format!("{}{}{}", first.html, second.html, third.html), page);
+        assert!(read(dir.path(), &thread, &id, page.len() as u64 + 1).is_none());
+        assert!(read(dir.path(), &thread, &id, first.html.len() as u64 + 1).is_none());
+        assert!(read(dir.path(), &ThreadId::new(), &id, 0).is_none());
     }
 }

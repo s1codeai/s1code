@@ -2,6 +2,7 @@ import theme from "../../theme.json";
 
 export const RENDER_MIN_HEIGHT = 80;
 export const RENDER_MAX_HEIGHT = 2000;
+export const RENDER_MAX_FIT_HEIGHT = 20_000;
 
 export type Appearance = "light" | "dark";
 
@@ -157,6 +158,6 @@ export function readHeight(data: string): number | null {
   return typeof height === "number" && Number.isFinite(height) && height >= 0 ? height : null;
 }
 
-export function clampHeight(height: number): number {
-  return Math.min(RENDER_MAX_HEIGHT, Math.max(RENDER_MIN_HEIGHT, Math.ceil(height)));
+export function clampHeight(height: number, max = RENDER_MAX_HEIGHT): number {
+  return Math.min(max, Math.max(RENDER_MIN_HEIGHT, Math.ceil(height)));
 }

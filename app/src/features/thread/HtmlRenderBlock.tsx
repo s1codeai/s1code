@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { isOnline } from "../../store/session";
 import { htmlRenderRead } from "../../store/threads";
 import { RenderFrame } from "../../ui/RenderFrame";
-import { clampHeight, renderDocument } from "../../ui/renderPage";
+import { clampHeight, RENDER_MAX_FIT_HEIGHT, renderDocument } from "../../ui/renderPage";
 import { Txt } from "../../ui/Txt";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 
@@ -50,6 +50,7 @@ export function HtmlRenderBlock(props: { itemId: string }) {
             document={html()}
             label={title()}
             height={render()?.height ?? 0}
+            fitHeight={RENDER_MAX_FIT_HEIGHT}
             scrollable
             fallback={unavailable()}
           />

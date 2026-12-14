@@ -269,8 +269,12 @@ impl Engine {
             &self.mcp().attachments.dir(),
             &params.thread_id,
             &params.attachment_id,
+            params.offset,
         )
-        .map(|html| HtmlRenderContent { html })
+        .map(|chunk| HtmlRenderContent {
+            html: chunk.html,
+            next_offset: chunk.next_offset,
+        })
         .ok_or_else(|| RpcError::not_found("html_render", &params.attachment_id))
     }
 

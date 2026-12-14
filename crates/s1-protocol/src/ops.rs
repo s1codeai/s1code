@@ -535,11 +535,15 @@ pub struct WorkspaceFileContent {
 pub struct HtmlRenderParams {
     pub thread_id: ThreadId,
     pub attachment_id: String,
+    #[serde(default)]
+    pub offset: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HtmlRenderContent {
     pub html: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_offset: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

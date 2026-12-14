@@ -2949,13 +2949,23 @@ impl SecretHarness {
     }
 
     fn read_render(&self, attachment_id: &str) -> Result<String, s1_protocol::RpcError> {
-        self.h
-            .engine
-            .read_html_render(&s1_protocol::ops::HtmlRenderParams {
-                thread_id: self.h.thread.thread_id.clone(),
-                attachment_id: attachment_id.to_owned(),
-            })
-            .map(|content| content.html)
+        let mut html = String::new();
+        let mut offset = 0;
+        loop {
+            let content = self
+                .h
+                .engine
+                .read_html_render(&s1_protocol::ops::HtmlRenderParams {
+                    thread_id: self.h.thread.thread_id.clone(),
+                    attachment_id: attachment_id.to_owned(),
+                    offset,
+                })?;
+            html.push_str(&content.html);
+            match content.next_offset {
+                Some(next) => offset = next,
+                None => return Ok(html),
+            }
+        }
     }
 
     fn set_mode(&self, mode: PermissionMode) {
