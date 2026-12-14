@@ -36,7 +36,7 @@ function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row, fresh: (
     case "bubble":
       return <Bubble itemId={as<"bubble">().itemId} rowKey={as<"bubble">().key} fresh={fresh} />;
     case "worked":
-      return <WorkedStep rowKey={as<"worked">().key} itemIds={as<"worked">().itemIds} durationMs={as<"worked">().durationMs} arriving={as<"worked">().arriving} open={as<"worked">().open} />;
+      return <WorkedStep rowKey={as<"worked">().key} itemIds={as<"worked">().itemIds} durationMs={as<"worked">().durationMs} open={as<"worked">().open} />;
     case "delegation":
       return <SubagentRow value={scope.item(as<"delegation">().itemId)} rowKey={as<"delegation">().key} />;
     case "delegates":
@@ -73,16 +73,12 @@ function RowView(props: { scope: ThreadScope; row: () => Row; fresh: (key: strin
 
 export function Conversation() {
   const scope = ThreadScopeContext();
-  let activeTurnId: string | undefined;
   const rows = computed(() => {
-    const previousActive = activeTurnId;
     const turns = scope.turns();
-    activeTurnId = turns.findLast((turn) => turn.endedAt == null)?.turnId;
     const timeline = buildRows({
       ids: scope.itemIds(),
       item: scope.itemForRowLayout,
       turns,
-      previousActive,
       isToggled: (key) => isExpanded(scope.threadId(), key),
       delegationActive: subagentActive,
     });

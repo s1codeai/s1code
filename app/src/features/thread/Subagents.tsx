@@ -10,9 +10,10 @@ import { Txt } from "../../ui/Txt";
 import { prefs } from "../settings/prefs";
 import { agentKind } from "../../shared/models";
 import { agentName } from "../../shared/names";
-import { isExpanded, toggleExpanded, toggleGroup } from "./expanded";
+import { isExpanded, toggleExpanded } from "./expanded";
 import { Chevron, layoutNext } from "../../ui/motion";
 import { openSideChat } from "../../shared/panes";
+import { threadImageResolver } from "./images";
 import { childFor, childStatus, delegationStatus, type SubagentStatus } from "./describe";
 import { resultPreview } from "./preview";
 import { ThreadScopeContext } from "./scope";
@@ -110,7 +111,7 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
               when={expanded()}
               else={<Txt testID="subagent-result" size="small" tone="3" lines={interactive() ? 1 : undefined}>{summary()}</Txt>}
             >
-              <Markdown testID="subagent-result" size="small" text={result()} />
+              <Markdown testID="subagent-result" size="small" text={result()} resolveImage={threadImageResolver(envId(), threadId() ?? scope.threadId())} />
             </If>
           )}
         </If>
@@ -153,7 +154,7 @@ export function SubagentGroup(props: { rowKey: string; itemIds: string[]; open: 
       accessibilityLabel={props.open ? title() : joinParts([title(), progress()])}
       accessibilityState={{ expanded: props.open }}
       class={`min-h-11 w-full cursor-pointer flex-row items-center gap-2 rounded-md py-1 pr-2 ${focusRing}`}
-      onPress={() => toggleGroup(scope.threadId(), props.rowKey)}
+      onPress={() => toggleExpanded(scope.threadId(), props.rowKey)}
     >
       <View class="relative size-6 shrink-0 items-center justify-center">
         <If when={props.open} else={

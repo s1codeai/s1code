@@ -1,6 +1,6 @@
 import { isCompact } from "./layout";
 
-export type Tone = "1" | "2" | "3" | "4" | "on-ink" | "warning" | "success" | "destructive" | "focus" | "merged" | "diff-blue" | "diff-orange";
+export type Tone = "1" | "2" | "3" | "4" | "on-ink" | "warning" | "success" | "destructive" | "focus" | "link" | "merged" | "diff-blue" | "diff-orange";
 
 export const focusRing = "focus-visible:ring-2 focus-visible:ring-focus";
 export const raised = "border border-line-1 bg-raised";
@@ -20,6 +20,7 @@ export const textTone: Record<Tone, string> = {
   merged: "text-merged",
   destructive: "text-destructive",
   focus: "text-focus",
+  link: "text-link",
   "diff-blue": "text-diff-blue",
   "diff-orange": "text-diff-orange",
 };
@@ -35,6 +36,7 @@ export const tintTone: Record<Tone, string> = {
   merged: "tint-merged",
   destructive: "tint-destructive",
   focus: "tint-focus",
+  link: "tint-link",
   "diff-blue": "tint-diff-blue",
   "diff-orange": "tint-diff-orange",
 };

@@ -1,87 +1,191 @@
-import { signal, View } from "nsh";
-import { Input } from "../../ui/Input";
+import { keymap, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import type { AnswerView, ItemView } from "../../store/types";
+import { watch } from "../../lib/reactive";
+import type { QuestionOptionView, QuestionView } from "../../store/types";
 import { Button } from "../../ui/Button";
-import { Frame } from "./Frame";
 import { Glyph } from "../../ui/Glyph";
+import { Icon } from "../../ui/Icon";
+import { IconButton } from "../../ui/IconButton";
+import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import { scopedTestId, ThreadScopeContext } from "../thread/scope";
-import { answerValues, type Draft } from "./questions";
+import { Frame } from "./Frame";
+import type { QuestionFlow } from "./questionFlow";
+import { isSelected, questionTopic, type Draft } from "./questions";
+
+const SHORTCUT_LIMIT = 9;
 
 export type QuestionDockProps = {
-  question: ItemView;
+  flow: QuestionFlow;
+  agent: string;
   disabled: boolean;
-  onSubmit: (answers: AnswerView[]) => void;
 };
+
+function OptionMark(props: { multi: boolean; selected: boolean }) {
+  return (
+    <View class="h-5 w-4 shrink-0 items-center justify-center">
+      <If when={props.multi} else={<If when={props.selected}><Icon name="check" size={14} tone="1" /></If>}>
+        <View
+          class="size-3.5 items-center justify-center rounded-[4px] border"
+          classList={{ "border-ink bg-ink": props.selected, "border-line-2": !props.selected }}
+        >
+          <If when={props.selected}><Icon name="check" size={12} tone="on-ink" /></If>
+        </View>
+      </If>
+    </View>
+  );
+}
+
+function OptionRow(props: { question: QuestionView; option: QuestionOptionView; index: number; draft: Draft; disabled: boolean; onChoose: (label: string) => void }) {
+  const selected = () => isSelected(props.draft, props.option.label);
+  const description = () => props.option.description && props.option.description !== props.option.label ? props.option.description : undefined;
+  return (
+    <Pressable
+      shape="row"
+      label={props.option.label}
+      selected={selected()}
+      highlightSelected={false}
+      disabled={props.disabled}
+      onPress={() => props.onChoose(props.option.label)}
+      testID="question-option"
+    >
+      <View class="w-full flex-row items-start gap-3 px-2 py-1.5">
+        <View class="h-5 w-3 shrink-0 items-end justify-center">
+          <If when={props.index < SHORTCUT_LIMIT}>
+            <Txt size="small" tone={selected() ? "1" : "4"} tabular>{String(props.index + 1)}</Txt>
+          </If>
+        </View>
+        <View class="min-w-0 flex-1">
+          <Txt size="title" tone={selected() ? "1" : "2"} hoverTone="1">{props.option.label}</Txt>
+          <If when={description()}>{(text) => <Txt size="small" tone="3">{text()}</Txt>}</If>
+        </View>
+        <OptionMark multi={props.question.multiSelect} selected={selected()} />
+      </View>
+    </Pressable>
+  );
+}
+
+function Progress(props: { index: number; count: number }) {
+  return (
+    <View
+      testID="question-progress"
+      class="flex-row items-center gap-1"
+      accessibilityLabel={t("question.progress", { current: props.index + 1, total: props.count })}
+    >
+      <Each of={Array.from({ length: props.count }, (_, step) => step)}>
+        {(step) => (
+          <View
+            class="h-[3px] w-3 rounded-full"
+            classList={{ "bg-ink": step() <= props.index, "opacity-35": step() < props.index, "bg-line-2": step() > props.index }}
+          />
+        )}
+      </Each>
+    </View>
+  );
+}
 
 export function QuestionDock(props: QuestionDockProps) {
   const scope = ThreadScopeContext();
-  const drafts = signal<Record<string, Draft>>({});
-  const draftOf = (id: string): Draft => drafts()[id] ?? { selected: [], custom: "" };
-  const update = (id: string, next: Draft) => drafts.set({ ...drafts(), [id]: next });
-  const toggle = (id: string, label: string, multi: boolean) => {
-    const current = draftOf(id);
-    if (multi) {
-      const selected = current.selected.includes(label) ? current.selected.filter((value) => value !== label) : [...current.selected, label];
-      update(id, { ...current, selected });
-    } else {
-      update(id, { selected: current.selected[0] === label ? [] : [label], custom: "" });
-    }
+  const shown = signal(props.flow.active());
+  const page = signal({ index: props.flow.index(), count: props.flow.questions().length });
+  watch(() => props.flow.active(), (question) => {
+    if (!question) return;
+    shown.set(question);
+    page.set({ index: props.flow.index(), count: props.flow.questions().length });
+  });
+  const collapsedId = signal<string>();
+  const collapsed = () => collapsedId() !== undefined && collapsedId() === shown()?.id;
+  const shortcuts = () => {
+    const question = props.flow.active();
+    return question && !props.disabled && !collapsed() && scope.role === "main" ? Math.min(question.options.length, SHORTCUT_LIMIT) : 0;
   };
-  const ready = () => props.question.questions.every((question) => answerValues(draftOf(question.id)).length > 0);
-  const submit = () => {
-    if (props.disabled || !ready()) return;
-    const answers = props.question.questions.map((question) => ({ questionId: question.id, values: answerValues(draftOf(question.id)) }));
-    props.onSubmit(answers);
+  watch(shortcuts, (count) => {
+    if (count === 0) return;
+    const pick = (digit: number) => () => {
+      const option = props.flow.active()?.options[digit - 1];
+      if (option) props.flow.choose(option.label);
+    };
+    const digits = Array.from({ length: count }, (_, offset) => offset + 1);
+    const bare = keymap.bind(Object.fromEntries(digits.map((digit) => [String(digit), pick(digit)])));
+    const held = keymap.bind(Object.fromEntries(digits.map((digit) => [`alt+${digit}`, pick(digit)])), { when: "always" });
+    return () => {
+      bare();
+      held();
+    };
+  });
+  const summary = () => {
+    const question = shown();
+    if (!question) return "";
+    return collapsed() ? question.question : questionTopic(question.header);
   };
   return (
-    <Frame kind="dock" testID={scopedTestId(scope, "question-dock")}>
-      <View class="min-w-0 flex-row items-center gap-2">
-        <Glyph kind="focus" />
-        <Txt weight="medium" lines={1} shrink>
-          {t("question.asking", { agent: scope.thread()?.agentId ?? "" })}
-        </Txt>
-      </View>
-      <Each of={props.question.questions} key={(question) => question.id}>
-        {(question) => (
-          <View class="mt-3 gap-1">
-            <Txt tone="3" size="small">
-              {question().header}
-            </Txt>
-            <Txt testID="question-text">{question().question}</Txt>
-            <If when={question().options.length > 0}>
-              <View class="flex-row flex-wrap gap-1">
-                <Each of={question().options} key={(option) => option.label}>
-                  {(option) => (
-                    <Button
-                      label={option().label}
-                      selected={draftOf(question().id).selected.includes(option().label)}
-                      accessibilityLabel={option().description}
-                      onPress={() => toggle(question().id, option().label, question().multiSelect)}
-                      testID="question-option"
-                    />
-                  )}
-                </Each>
+    <If when={shown()}>
+      {(question) => (
+        <Frame kind="dock-flush" testID={scopedTestId(scope, "question-dock")}>
+          <View class="w-full overflow-hidden rounded-t-[15px]" classList={{ "rounded-b-[15px]": collapsed() }}>
+            <Pressable
+              shape="row"
+              label={collapsed() ? t("question.expand") : t("question.collapse")}
+              expanded={!collapsed()}
+              highlightSelected={false}
+              onPress={() => collapsedId.set(collapsed() ? undefined : question().id)}
+              testID="question-toggle"
+            >
+              <View class="min-h-9 w-full flex-row items-center gap-2 pl-3 pr-2.5">
+                <Glyph kind="focus" />
+                <Txt weight="medium" lines={1}>{t("question.asking", { agent: props.agent })}</Txt>
+                <Txt tone="3" lines={1} grow testID="question-summary">{summary()}</Txt>
+                <If when={page().count > 1}>
+                  <Progress index={page().index} count={page().count} />
+                </If>
+                <Icon name={collapsed() ? "chevron-right" : "chevron-down"} size={14} tone="3" hoverTone="1" />
               </View>
-            </If>
-            <Input
-              testID="question-custom"
-              value={draftOf(question().id).custom}
-              placeholder={question().options.length > 0 ? t("question.other") : t("question.answer")}
-              accessibilityLabel={question().question}
-              onChange={(value) => {
-                const current = draftOf(question().id);
-                update(question().id, { selected: question().multiSelect ? current.selected : [], custom: value });
-              }}
-              onSubmit={submit}
-            />
+            </Pressable>
           </View>
-        )}
-      </Each>
-      <View class="mt-2 flex-row items-center justify-end gap-1">
-        <Button variant="solid" label={t("question.submit")} disabled={!ready() || props.disabled} onPress={submit} testID="question-submit" />
-      </View>
-    </Frame>
+          <If when={!collapsed()}>
+            <Scroll class="max-h-[360px]" contentClass="pb-2.5 pl-[34px] pr-2.5">
+              <Txt size="nav" weight="medium" tone="1" testID="question-text">{question().question}</Txt>
+              <If when={question().options.length > 0}>
+                <Txt size="small" tone="4" testID="question-hint">{question().multiSelect ? t("question.pickMany") : t("question.pickOne")}</Txt>
+                <View class="-ml-[32px] mt-2 gap-px">
+                  <Each of={question().options} key={(option) => option.label}>
+                    {(option, index) => (
+                      <OptionRow
+                        question={question()}
+                        option={option()}
+                        index={index()}
+                        draft={props.flow.draft()}
+                        disabled={props.disabled}
+                        onChoose={props.flow.choose}
+                      />
+                    )}
+                  </Each>
+                </View>
+              </If>
+            </Scroll>
+          </If>
+        </Frame>
+      )}
+    </If>
+  );
+}
+
+export function QuestionActions(props: { flow: QuestionFlow; disabled: boolean; stop?: { testID: string; onPress: () => void } }) {
+  return (
+    <View class="flex-row items-center gap-1.5">
+      <If when={props.flow.index() > 0}>
+        <Button variant="outline" label={t("question.previous")} disabled={props.disabled} onPress={props.flow.back} testID="question-back" />
+      </If>
+      <Button
+        variant="solid"
+        label={props.flow.primaryLabel()}
+        disabled={props.disabled || !props.flow.ready()}
+        onPress={props.flow.advance}
+        testID="question-submit"
+      />
+      <If when={props.stop}>
+        {(stop) => <IconButton icon="stop" variant="solid" size={24} iconSize={14} label={t("composer.stop")} tip={{ placement: "top" }} onPress={stop().onPress} testID={stop().testID} />}
+      </If>
+    </View>
   );
 }

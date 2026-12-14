@@ -1,20 +1,60 @@
 import { describe, expect, test } from "nsh/test";
-import type { ItemView } from "../../store/types";
-import { answerSummary, answerValues, pendingQuestion } from "./questions";
+import type { ItemView, QuestionView } from "../../store/types";
+import { answered, answerSummary, answerValues, carryIntoDraft, collectAnswers, isSelected, pendingQuestion, questionTopic, toggleOption, typeAnswer } from "./questions";
 
-function question(status: string, answers: ItemView["answers"] = []): ItemView {
-  return {
-    kind: "question",
-    status,
-    questions: [{ id: "Which db?", header: "Storage", question: "Which db?", options: [{ label: "SQLite", description: "Local" }], multiSelect: false }],
-    answers,
-  } as unknown as ItemView;
+const single: QuestionView = {
+  id: "Which db?",
+  header: "Storage",
+  question: "Which db?",
+  options: [{ label: "SQLite", description: "Local" }, { label: "Postgres", description: "Server" }],
+  multiSelect: false,
+};
+const multi: QuestionView = { ...single, id: "Which cases?", question: "Which cases?", multiSelect: true };
+const blank = { selected: [], custom: "" };
+
+function question(status: string, answers: ItemView["answers"] = [], questions: QuestionView[] = [single]): ItemView {
+  return { kind: "question", status, questions, answers } as unknown as ItemView;
 }
 
 describe("question answers", () => {
-  test("combines chosen options with a typed answer", () => {
+  test("a typed answer replaces the chosen options", () => {
     expect(answerValues({ selected: ["SQLite"], custom: "  " })).toEqual(["SQLite"]);
-    expect(answerValues({ selected: ["A"], custom: " B " })).toEqual(["A", "B"]);
+    expect(answerValues({ selected: ["A"], custom: " B " })).toEqual(["B"]);
+    expect(typeAnswer({ selected: ["SQLite"], custom: "" }, "Redis")).toEqual({ selected: [], custom: "Redis" });
+    expect(typeAnswer({ selected: ["SQLite"], custom: "x" }, "")).toEqual({ selected: ["SQLite"], custom: "" });
+    expect(isSelected({ selected: ["SQLite"], custom: "Redis" }, "SQLite")).toBe(false);
+  });
+
+  test("single choices replace each other and multiple choices toggle", () => {
+    const picked = toggleOption(single, { selected: [], custom: "typed" }, "SQLite");
+    expect(picked).toEqual({ selected: ["SQLite"], custom: "" });
+    expect(toggleOption(single, picked, "Postgres").selected).toEqual(["Postgres"]);
+    expect(toggleOption(single, picked, "Missing")).toBe(picked);
+    const both = toggleOption(multi, toggleOption(multi, blank, "SQLite"), "Postgres");
+    expect(both.selected).toEqual(["SQLite", "Postgres"]);
+    expect(toggleOption(multi, both, "SQLite").selected).toEqual(["Postgres"]);
+  });
+
+  test("every question needs an answer before the request submits", () => {
+    const flow = { index: 1, drafts: { "Which db?": { selected: ["SQLite"], custom: "" } } };
+    expect(answered([single, multi], flow)).toBe(false);
+    const done = { ...flow, drafts: { ...flow.drafts, "Which cases?": { selected: [], custom: "All" } } };
+    expect(answered([single, multi], done)).toBe(true);
+    expect(collectAnswers([single, multi], done)).toEqual([
+      { questionId: "Which db?", values: ["SQLite"] },
+      { questionId: "Which cases?", values: ["All"] },
+    ]);
+  });
+
+  test("a displaced answer goes back to the chat draft", () => {
+    expect(carryIntoDraft("", " typed ")).toBe("typed");
+    expect(carryIntoDraft("draft  ", "typed")).toBe("draft\n\ntyped");
+    expect(carryIntoDraft("draft", " ")).toBe("draft");
+  });
+
+  test("generic headers are not topics", () => {
+    expect(questionTopic("Question 2")).toBe("");
+    expect(questionTopic(" Storage ")).toBe("Storage");
   });
 
   test("finds the first unanswered question", () => {
@@ -24,5 +64,7 @@ describe("question answers", () => {
 
   test("summarises answered questions", () => {
     expect(answerSummary(question("completed", [{ questionId: "Which db?", values: ["SQLite"] }]))).toBe("Which db?\n→ SQLite");
+    expect(answerSummary(question("completed", [], [single]))).toBe("");
+    expect(answerSummary(question("completed", [{ questionId: "Which cases?", values: [] }], [multi]))).toBe("Which cases?\n→ None selected");
   });
 });

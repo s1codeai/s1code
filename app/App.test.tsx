@@ -561,25 +561,72 @@ test("a queued approval waits for a fresh decision", async () => {
   await app.waitFor("id:approval-dock", { state: "gone" });
 });
 
+async function askQuestion(app: App, prompt: string) {
+  await app.press("id:nav-new");
+  await app.press("id:new-agent-menu");
+  await app.type("id:picker-search", "question");
+  await app.press("id:model-question");
+  await app.type("id:new-input", prompt);
+  await app.press("id:new-send");
+  await app.waitFor("id:question-dock", { timeout: 15000 });
+}
+
+test("a question pages through numbered options and submits every answer", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {} });
+  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await askQuestion(app, "Review parser cases");
+  const first = app.texts();
+  for (const expected of ["Cases", "Which parser cases should we investigate?", "Choose any that apply", "Unicode", "Non-ASCII fields", "Whitespace", "Padded fields", "Next question"]) {
+    expect(first).toContain(expected);
+  }
+  expect(app.accessibility("id:question-progress")?.label).toBe("1/2");
+  expect(first).not.toContain("What else should the tests cover?");
+  expect(app.shows("id:question-back")).toBe(false);
+  expect(app.enabled("id:question-submit")).toBe(false);
+  await app.waitUntil(() => app.enabled("id:question-option >> nth=0"));
+  await app.keyboard.press("alt+2");
+  await app.waitUntil(() => app.accessibility("id:question-option >> nth=1")?.selected === true);
+  await app.press("text:Unicode");
+  await app.waitUntil(() => app.accessibility("id:question-option >> nth=0")?.selected === true);
+  await app.press("text:Whitespace");
+  await app.waitUntil(() => app.accessibility("id:question-option >> nth=1")?.selected !== true);
+  await app.press("id:question-submit");
+  await app.waitFor("id:question-dock >> text:What else should the tests cover?");
+  expect(app.accessibility("id:question-progress")?.label).toBe("2/2");
+  expect(app.texts()).toContain("Submit answers");
+  expect(app.enabled("id:question-submit")).toBe(false);
+  await app.press("id:question-back");
+  await app.waitFor("id:question-dock >> text:Which parser cases should we investigate?");
+  expect(app.accessibility("id:question-option >> nth=0")?.selected).toBe(true);
+  await app.press("id:question-submit");
+  await app.waitFor("id:question-dock >> text:What else should the tests cover?");
+  await app.type("id:composer-input", "Empty files");
+  await app.waitUntil(() => app.enabled("id:question-submit"));
+  await app.press("id:question-submit");
+  await app.waitFor("id:question-dock", { state: "gone" });
+  await app.waitFor("text:Answer: Unicode, Empty files", { timeout: 15000 });
+  expect(missingKeys(app.texts())).toEqual([]);
+});
+
 test("question drafts belong to the displayed request", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {} });
   await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
   for (const prompt of ["Review first parser", "Review second parser"]) {
-    await app.press("id:nav-new");
-    await app.press("id:new-agent-menu");
-    await app.type("id:picker-search", "question");
-    await app.press("id:model-question");
-    await app.type("id:new-input", prompt);
-    await app.press("id:new-send");
-    await app.waitFor("id:question-dock", { timeout: 15000 });
+    await askQuestion(app, prompt);
   }
-  const notes = "id:question-custom >> nth=1";
   await app.press("text:Unicode");
-  await app.type(notes, "Second parser only");
+  await app.waitUntil(() => app.enabled("id:question-submit"));
+  await app.press("id:question-submit");
+  await app.waitFor("id:question-dock >> text:What else should the tests cover?");
+  await app.type("id:composer-input", "Second parser only");
   await app.waitUntil(() => app.enabled("id:question-submit"));
   await app.press("id:sidebar >> text:Review first parser");
   await app.waitFor("id:thread-title >> text:Review first parser");
-  await app.waitFor("id:question-dock");
-  expect(app.value(notes)).toBe("");
+  await app.waitFor("id:question-dock >> text:Which parser cases should we investigate?");
+  expect(app.accessibility("id:question-option >> nth=0")?.selected).not.toBe(true);
   expect(app.enabled("id:question-submit")).toBe(false);
+  await app.press("id:sidebar >> text:Review second parser");
+  await app.waitFor("id:thread-title >> text:Review second parser");
+  await app.waitFor("id:question-dock >> text:What else should the tests cover?");
+  await app.waitUntil(() => app.enabled("id:question-submit"));
 });

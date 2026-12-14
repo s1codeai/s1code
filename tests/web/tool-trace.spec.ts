@@ -111,7 +111,7 @@ test("a streaming command stays folded until opened, follows its output, and the
   await pickScenario(page, "stream");
   await page.locator("textarea").fill("Stream the test output");
   await page.getByTestId("new-send").click();
-  const running = page.getByRole("button", { name: /Running cargo test/ });
+  const running = page.getByRole("button", { name: /^Running cargo/ });
   const output = page.getByText(/batch_\d+::parser_/);
   const working = page.getByTestId("working").filter({ visible: true });
   await expect(running).toHaveCount(1);
@@ -123,7 +123,7 @@ test("a streaming command stays folded until opened, follows its output, and the
   const line = await running.boundingBox();
   if (!header || !line) throw new Error("Activity is missing");
   expect(Math.round(line.y - header.y - header.height)).toBe(4);
-  await expect(page.getByTestId("conversation").getByText("cargo test", { exact: true }).filter({ visible: true })).toHaveCount(1);
+  await expect(page.getByTestId("conversation").getByText("cargo", { exact: true }).filter({ visible: true })).toHaveCount(1);
   const original = await running.elementHandle();
   await running.focus();
   await running.press("Enter");

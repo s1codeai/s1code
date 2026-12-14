@@ -1,0 +1,22 @@
+import { expect, test } from "nsh/test";
+import { imageSource } from "./paths";
+
+test("markdown images load host paths through the environment and URLs directly", () => {
+  expect(imageSource("https://example.com/a.png")).toEqual({ url: "https://example.com/a.png" });
+  expect(imageSource("data:image/png;base64,AAAA")).toEqual({ url: "data:image/png;base64,AAAA" });
+  expect(imageSource("//cdn.example.com/a.png")).toEqual({ url: "https://cdn.example.com/a.png" });
+  expect(imageSource("/private/tmp/run/shot.png")).toEqual({ path: "/private/tmp/run/shot.png" });
+  expect(imageSource("file:///Users/me/shot%201.png?v=2#top")).toEqual({ path: "/Users/me/shot 1.png" });
+  expect(imageSource("file://localhost/tmp/a.png")).toEqual({ path: "/tmp/a.png" });
+  expect(imageSource("file:///C:/shots/a.png")).toEqual({ path: "C:/shots/a.png" });
+  expect(imageSource("C:\\shots\\a.png")).toEqual({ path: "C:\\shots\\a.png" });
+  expect(imageSource("shots/a.png")).toEqual({ path: "shots/a.png" });
+  expect(imageSource("img/a.png", "docs")).toEqual({ path: "docs/img/a.png" });
+  expect(imageSource("/abs/a.png", "docs")).toEqual({ path: "/abs/a.png" });
+});
+
+test("markdown images never resolve network shares, home paths, or other schemes", () => {
+  for (const src of ["", "#top", "?q", "~/a.png", "\\\\server\\share\\a.png", "file://server/share/a.png", "javascript:alert(1)", "s1-thread://v1/thr"]) {
+    expect(imageSource(src)).toBeNull();
+  }
+});

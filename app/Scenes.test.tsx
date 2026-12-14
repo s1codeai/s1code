@@ -101,6 +101,23 @@ for (const locale of ["en", "zh-CN"]) {
 }
 
 for (const locale of ["en", "zh-CN"]) {
+  test(`answer images load host files through the environment in ${locale}`, async () => {
+    const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 800, storage: { locale } });
+    await app.waitFor("id:agent-menu");
+    await app.press("id:nav-new");
+    await app.press("id:new-agent-menu");
+    await app.type("id:picker-search", "render");
+    await app.press("id:model-render");
+    await closePicker(app);
+    await app.type("id:new-input", "Render the samples");
+    await app.press("id:new-send");
+    await app.waitFor("id:markdown-image", { timeout: 15000 });
+    await app.waitFor("text:Missing preview");
+    expect(app.count("id:markdown-image")).toBe(1);
+  });
+}
+
+for (const locale of ["en", "zh-CN"]) {
   test(`a running composer queues a draft and can steer with the alternate shortcut in ${locale}`, async () => {
     const zh = locale === "zh-CN";
     const app = await open("./App.tsx", {

@@ -117,9 +117,9 @@ test("read and change summaries each count distinct paths and keep anonymous cal
 
 test("a live segment keeps the latest success between calls and never animates a failed or waiting action", () => {
   const running = read("read", "src/a", "running");
-  const last = { kind: "execCommand", itemId: "cmd", command: "cargo test", status: "completed", durationMs: 560 } as ItemView;
+  const last = { kind: "execCommand", itemId: "cmd", command: "cargo test", program: "cargo", status: "completed", durationMs: 560 } as ItemView;
   const items = [{ ...running, status: "completed" } as ItemView, last];
-  expect(exploredSummary(items, undefined, true)).toMatchObject({ verb: "Running", object: "cargo test", live: true, trailer: undefined });
+  expect(exploredSummary(items, undefined, true)).toMatchObject({ verb: "Running", object: "cargo", live: true, trailer: undefined });
   expect(exploredSummary([running, last], undefined, true).object).toBe("a");
   expect(exploredSummary([running, { ...last, status: "pending" }], { itemId: "cmd" } as ApprovalView, true))
     .toMatchObject({ waiting: true, live: false });
@@ -257,4 +257,21 @@ test("provider availability failures point to provider settings in both locales"
     withLocale("en", () => expect(describeItem(item, undefined).verb).toBe(en));
     withLocale("zh-CN", () => expect(describeItem(item, undefined).verb).toBe(zh));
   }
+});
+
+test("a running command names only its program and a finished one shows the command", () => {
+  const command = "cd app && cargo test -p s1-protocol\n  --quiet";
+  const running = { kind: "execCommand", command, program: "cargo", status: "running" } as ItemView;
+  expect(describeItem(running, undefined)).toMatchObject({ verb: "Running", object: "cargo", live: true });
+  expect(describeItem({ ...running, program: null }, undefined)).toMatchObject({ verb: "Running", object: "command" });
+  expect(describeItem({ ...running, status: "completed", exitCode: 0 }, undefined)).toMatchObject({ verb: "Ran", object: command, live: false });
+});
+
+test("a question step names every question like T3", () => {
+  const questions = [
+    { id: "a", header: "Cases", question: "Which cases?", options: [], multiSelect: false },
+    { id: "b", header: "Notes", question: "What else?", options: [], multiSelect: false },
+  ];
+  expect(describeItem({ kind: "question", status: "running", questions, answers: [] } as unknown as ItemView, undefined).object)
+    .toBe("Which cases? · What else?");
 });

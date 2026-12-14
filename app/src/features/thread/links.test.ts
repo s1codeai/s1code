@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import { fileTarget, tagInternalLinks, threadTarget } from "./links";
-import { prettyStructured, stripAnsi } from "./ToolDetail";
+import { splitStructured, stripAnsi } from "./ToolDetail";
 
 test("thread links open their thread", () => {
   expect(threadTarget("s1-thread://v2/local/thr_A", "env_B")).toEqual({ envId: "local", threadId: "thr_A" });
@@ -20,10 +20,12 @@ test("fileTarget resolves workspace paths and line numbers safely", () => {
   expect(fileTarget("https://example.com/a.rs", "/repo")).toBeNull();
 });
 
-test("stripAnsi removes terminal escape codes and prettyStructured formats JSON", () => {
+test("stripAnsi removes terminal escape codes and splitStructured separates and formats JSON", () => {
   expect(stripAnsi("\u001b[32mok\u001b[0m line")).toBe("ok line");
-  expect(prettyStructured('{"ok":true}')).toBe('{\n  "ok": true\n}');
-  expect(prettyStructured("plain text")).toBe("plain text");
+  expect(splitStructured('{"ok":true}')).toEqual({ prose: "", json: '{\n  "ok": true\n}' });
+  expect(splitStructured("plain text\n")).toEqual({ prose: "plain text" });
+  expect(splitStructured('Two matches\n\n{"results":[1]}')).toEqual({ prose: "Two matches", json: '{\n  "results": [\n    1\n  ]\n}' });
+  expect(splitStructured("see [docs]\n[not json")).toEqual({ prose: "see [docs]\n[not json" });
 });
 
 test("internal links become tagged nodes outside code while external links stay markdown", () => {
@@ -41,4 +43,15 @@ test("internal links become tagged nodes outside code while external links stay 
     "[y](./c.rs)",
     "```",
   ]);
+});
+
+test("pull request and issue links become tagged references, bare or labelled", () => {
+  const text = "Opened https://github.com/s1codeai/s1code/pull/105 for [the fix](https://github.com/s1codeai/s1code/issues/7), see [https://github.com/a/b/pull/3](https://github.com/a/b/pull/3).";
+  expect(tagInternalLinks(text, "/repo")).toBe([
+    'Opened <s1link kind="pullRequest" href="https%3A%2F%2Fgithub.com%2Fs1codeai%2Fs1code%2Fpull%2F105">s1code#105</s1link>',
+    ' for <s1link kind="issue" href="https%3A%2F%2Fgithub.com%2Fs1codeai%2Fs1code%2Fissues%2F7">the fix</s1link>,',
+    ' see <s1link kind="pullRequest" href="https%3A%2F%2Fgithub.com%2Fa%2Fb%2Fpull%2F3">https://github.com/a/b/pull/3</s1link>.',
+  ].join(""));
+  expect(tagInternalLinks("`https://github.com/a/b/pull/3` and https://github.com/a/b/tree/main", "/repo"))
+    .toBe("`https://github.com/a/b/pull/3` and https://github.com/a/b/tree/main");
 });

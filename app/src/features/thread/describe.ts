@@ -236,7 +236,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
       const cancelled = item.status === "cancelled";
       return {
         verb: cancelled ? t("step.stopped") : actionVerb("execute", live),
-        object: item.command,
+        object: live ? item.program ?? t("step.commandProgram") : item.command,
         trailer: failed ? exitTrailer(item) : ranTrailer(item, live),
         trailerTone: failed ? "destructive" : "4",
         live,
@@ -274,7 +274,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
       const dismissed = item.status === "cancelled" || item.status === "failed";
       return {
         verb: live ? t("step.asking") : t("step.asked"),
-        object: item.questions[0]?.question ?? "",
+        object: item.questions.map((question) => question.question).join(" · "),
         trailer: dismissed ? t("question.dismissed") : undefined,
         trailerTone: "4",
         live,

@@ -1,12 +1,14 @@
 import { Text, View } from "nsh";
 import { AgentLogo, hasLogo } from "./AgentLogo";
+import { FileIcon } from "./FileIcon";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
-import { bodyText } from "./styles";
+import { bodyText, textTone, type Tone } from "./styles";
 import { Tip } from "./Tip";
 
 export type MentionPlace = "composer" | "message";
-export type MentionKind = "model" | "thread" | "file" | "terminal";
+export type MentionKind = "model" | "thread" | "file" | "terminal" | "pullRequest" | "issue";
+export type MentionState = "open" | "draft" | "merged" | "closed";
 export type MentionHint = { label: string; detail?: string };
 
 export type MentionProps = {
@@ -17,11 +19,25 @@ export type MentionProps = {
   size?: "body" | "small";
   copyText?: string;
   hint?: MentionHint;
+  state?: MentionState;
   testID?: string;
   onPress?: () => void;
 };
 
-const kindIcons: Record<Exclude<MentionKind, "model">, IconName> = { terminal: "terminal", file: "file", thread: "chat" };
+const kindIcons: Record<Exclude<MentionKind, "model">, IconName> = {
+  terminal: "terminal",
+  file: "file",
+  thread: "chat",
+  pullRequest: "pull-request",
+  issue: "pending",
+};
+
+const stateLooks: Record<MentionState, { icon: IconName; tone: Tone }> = {
+  open: { icon: "pull-request", tone: "success" },
+  draft: { icon: "pull-request", tone: "3" },
+  merged: { icon: "merged", tone: "merged" },
+  closed: { icon: "pull-request", tone: "destructive" },
+};
 
 function brand(agentKind: string | undefined): "claude" | "gemini" | "deepseek" | "ink" {
   if (agentKind === "claude") return "claude";
@@ -38,6 +54,9 @@ export function Mention(props: MentionProps) {
     if (small()) return "text-[12px] leading-[18px]";
     return message() ? bodyText() : "text-[15px] leading-6";
   };
+  const look = () => (props.kind === "pullRequest" && props.state ? stateLooks[props.state] : undefined);
+  const accent = (): Tone => look()?.tone ?? "link";
+  const reference = () => message() && props.kind !== "model";
   return (
     <View
       testID={props.testID}
@@ -51,16 +70,21 @@ export function Mention(props: MentionProps) {
       classList={{ "cursor-pointer": props.onPress !== undefined }}
     >
       <If when={props.kind === "model" ? undefined : props.kind} else={<If when={hasLogo(props.agentKind ?? "")}><AgentLogo kind={props.agentKind ?? ""} size={small() ? 12 : 14} /></If>}>
-        {(kind) => <Icon name={kindIcons[kind()]} size={14} tone="3" />}
+        {(kind) => (
+          <If when={kind() === "file"} else={<Icon name={look()?.icon ?? kindIcons[kind()]} size={14} tone={reference() ? accent() : "3"} />}>
+            <FileIcon path={props.label.replace(/:\d+(?::\d+)?$/, "")} size={14} />
+          </If>
+        )}
       </If>
       <Text
-        class={textSize()}
+        class={reference() ? `${textSize()} ${textTone[accent()]} font-medium` : textSize()}
         classList={{
-          "underline underline-offset-[3px] decoration-line-2 group-hover:decoration-current": message(),
+          "underline underline-offset-[3px] decoration-transparent group-hover:decoration-current": reference(),
+          "underline underline-offset-[3px] decoration-line-2 group-hover:decoration-current": message() && !reference(),
           "text-brand-claude": tint() === "claude",
           "text-brand-gemini": tint() === "gemini",
           "text-brand-deepseek": tint() === "deepseek",
-          "text-fg-1": tint() === "ink",
+          "text-fg-1": tint() === "ink" && !reference(),
         }}
       >
         {props.label}

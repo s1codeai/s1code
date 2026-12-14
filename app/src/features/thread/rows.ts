@@ -13,7 +13,7 @@ export type TurnFooter = { itemId: string; endedAt: number };
 export type Row =
   | { kind: "worktreeSetup"; key: string; gap: Gap }
   | { kind: "bubble"; key: string; gap: Gap; itemId: string }
-  | { kind: "worked"; key: string; gap: Gap; turnId: string; durationMs: number; arriving: boolean; open: boolean; itemIds: string[] }
+  | { kind: "worked"; key: string; gap: Gap; turnId: string; durationMs: number; open: boolean; itemIds: string[] }
   | { kind: "step"; key: string; gap: Gap; itemId: string; nested: boolean; tail?: true }
   | { kind: "delegation"; key: string; gap: Gap; itemId: string }
   | { kind: "delegates"; key: string; gap: Gap; itemIds: string[]; open: boolean }
@@ -31,7 +31,6 @@ export type RowInput = {
   ids: string[];
   item: (id: string) => ItemView | undefined;
   turns: TurnView[];
-  previousActive?: string;
   isToggled: (key: string) => boolean;
   delegationActive?: (item: ItemView) => boolean;
 };
@@ -282,7 +281,6 @@ export function buildRows(input: RowInput): Row[] {
         kind: "worked",
         key,
         turnId: turn.turnId,
-        arriving: input.previousActive === turn.turnId,
         itemIds: process.map(item => item.itemId),
         durationMs: Math.max(0, (turn.endedAt ?? turn.startedAt) - turn.startedAt),
         open,

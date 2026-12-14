@@ -55,7 +55,7 @@ function Section(props: { work: BackgroundWorkView; thread: ThreadView; onOpen: 
           </View>
         )}
       </If>
-      <If when={commandOutput(props.work)}>{(item) => <StepDetail value={item()} />}</If>
+      <If when={commandOutput(props.work)}>{(item) => <StepDetail value={item()} withCommand={false} />}</If>
       <If when={props.work.progress}>{(progress) => <Txt size="small" tone="3">{progress()}</Txt>}</If>
       <If when={props.work.childThreadId}>
         {(child) => (

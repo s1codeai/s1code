@@ -6,6 +6,7 @@ import { watch } from "../../lib/reactive";
 import { currentThread } from "../../store/selection";
 import { absolutePath, rootOf } from "../../store/session";
 import type { ThreadView, WorkspaceEntryView } from "../../store/types";
+import { FileIcon } from "../../ui/FileIcon";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import type { IconName } from "../../ui/icons";
@@ -84,7 +85,9 @@ function EntryRow(props: { thread: ThreadView; entry: WorkspaceEntryView; depth:
             <If when={isDir()} else={<View class="w-3" />}>
               <Chevron open={props.open} size={12} tone="4" />
             </If>
-            <Icon name={entryIcon()} size={14} tone="3" />
+            <If when={isDir()} else={<FileIcon path={props.entry.name} size={14} />}>
+              <Icon name={entryIcon()} size={14} tone="3" />
+            </If>
             <Txt size="small" tone="2" hoverTone="1" lines={1} grow>
               {props.entry.name}
             </Txt>
@@ -152,7 +155,9 @@ function FileHits(props: { thread: ThreadView; search: Search }) {
                   }}
                 >
                   <View class="h-[26px] w-full flex-row items-center gap-1.5 px-2">
-                    <Icon name={hit().kind === "dir" ? "folder" : "file"} size={14} tone="3" />
+                    <If when={hit().kind === "dir"} else={<FileIcon path={hit().path} size={14} />}>
+                      <Icon name="folder" size={14} tone="3" />
+                    </If>
                     <Txt size="small" tone="2" hoverTone="1" lines={1}>
                       {baseName(hit().path)}
                     </Txt>
@@ -286,7 +291,7 @@ function FilesHome(props: { thread: ThreadView; inlineSearch: boolean }) {
                   {(path) => (
                     <Pressable shape="row" label={path()} testID={`files-recent-${path()}`} onPress={() => openFileInWorkbench(path())}>
                       <View class="h-7 w-full flex-row items-center gap-2 px-2">
-                        <Icon name="file" size={14} tone="3" />
+                        <FileIcon path={path()} size={14} />
                         <Txt size="small" tone="2" hoverTone="1" lines={1}>
                           {baseName(path())}
                         </Txt>

@@ -16,6 +16,12 @@ pub(crate) const DELETE_PROGRAMS: &[&str] = &["rm", "rmdir", "unlink", "shred"];
 const SEARCH_PROGRAMS: &[&str] = &["grep", "rg", "ag", "egrep", "fgrep"];
 const READ_PROGRAMS: &[&str] = &["cat", "head", "tail", "less", "bat", "nl"];
 const LIST_PROGRAMS: &[&str] = &["ls", "tree", "find", "fd"];
+const SHELL_PROGRAMS: &[&str] = &["sh", "bash", "zsh", "dash", "ash", "ksh", "fish"];
+const SETUP_PROGRAMS: &[&str] = &[
+    "cd", "pushd", "popd", "export", "unset", "set", "setopt", "shopt", "source", ".", "alias",
+    "true", ":", "local", "declare", "typeset", "trap", "ulimit", "umask", "[", "[[", "test",
+];
+const MAX_SEGMENTS: usize = 64;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CommandClass {
@@ -69,6 +75,87 @@ pub fn classify(command: &str) -> Option<CommandClass> {
         }
         _ => return None,
     })
+}
+
+pub fn command_program(command: &str) -> Option<String> {
+    program_in(command, 2)
+}
+
+fn program_in(command: &str, depth: u8) -> Option<String> {
+    segments(command)
+        .into_iter()
+        .take(MAX_SEGMENTS)
+        .find_map(|segment| segment_program(&segment, depth))
+}
+
+fn segment_program(segment: &str, depth: u8) -> Option<String> {
+    let segment = segment.trim().trim_start_matches(['(', '{', '!']).trim();
+    if segment.is_empty() || segment.starts_with('#') {
+        return None;
+    }
+    let words = effective_words(segment)?;
+    let name = program(&words)?;
+    if SETUP_PROGRAMS.contains(&name) {
+        return None;
+    }
+    if SHELL_PROGRAMS.contains(&name) && depth > 0 {
+        let script = words
+            .iter()
+            .position(|word| word.starts_with('-') && word.trim_start_matches('-').ends_with('c'))
+            .and_then(|index| words.get(index + 1));
+        if let Some(script) = script {
+            return program_in(script, depth - 1);
+        }
+    }
+    let name = name.trim_end_matches([')', '}', '`']);
+    (!name.is_empty() && !name.starts_with(['<', '>', '$', '`', '&', '|'])).then(|| name.to_owned())
+}
+
+fn segments(command: &str) -> Vec<String> {
+    let mut parts = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut chars = command.chars().peekable();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some(q), c) if c == q => {
+                quote = None;
+                current.push(c);
+            }
+            (Some('"'), '\\') => {
+                current.push(c);
+                if let Some(next) = chars.next() {
+                    current.push(next);
+                }
+            }
+            (Some(_), c) => current.push(c),
+            (None, '\'' | '"') => {
+                quote = Some(c);
+                current.push(c);
+            }
+            (None, '\\') => {
+                if let Some(next) = chars.next()
+                    && next != '\n'
+                {
+                    current.push(c);
+                    current.push(next);
+                }
+            }
+            (None, ';' | '\n' | '|') => {
+                parts.push(std::mem::take(&mut current));
+                if chars.peek() == Some(&'|') {
+                    chars.next();
+                }
+            }
+            (None, '&') if chars.peek() == Some(&'&') => {
+                chars.next();
+                parts.push(std::mem::take(&mut current));
+            }
+            (None, c) => current.push(c),
+        }
+    }
+    parts.push(current);
+    parts
 }
 
 pub fn is_compound(command: &str) -> bool {
@@ -215,6 +302,44 @@ mod tests {
 
     fn eff(command: &str) -> Vec<String> {
         effective_words(command).unwrap()
+    }
+
+    #[test]
+    fn command_program_names_the_first_useful_program() {
+        let name = |c: &str| command_program(c);
+        assert_eq!(name("git status").as_deref(), Some("git"));
+        assert_eq!(name("cd app && cargo test -p x").as_deref(), Some("cargo"));
+        assert_eq!(
+            name("export A=1; RUST_LOG=debug rtk cargo run").as_deref(),
+            Some("cargo")
+        );
+        assert_eq!(
+            name("# note\n  # more\nrg -n TODO src | head").as_deref(),
+            Some("rg")
+        );
+        assert_eq!(
+            name("/bin/zsh -lc 'cd x && npm test'").as_deref(),
+            Some("npm")
+        );
+        assert_eq!(
+            name("bash -euo pipefail -c \"ls -la\"").as_deref(),
+            Some("ls")
+        );
+        assert_eq!(
+            name("python3 - <<'EOF'\np='a|b'\nEOF").as_deref(),
+            Some("python3")
+        );
+        assert_eq!(name("grep -n \"a|b && c\" f.txt").as_deref(), Some("grep"));
+        assert_eq!(
+            name("source ~/.nvm/nvm.sh && nvm use").as_deref(),
+            Some("nvm")
+        );
+        assert_eq!(
+            name("timeout 10 /usr/bin/make -j8").as_deref(),
+            Some("make")
+        );
+        assert_eq!(name("cd x").as_deref(), None);
+        assert_eq!(name("").as_deref(), None);
     }
 
     #[test]

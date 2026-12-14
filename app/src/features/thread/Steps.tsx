@@ -1,6 +1,6 @@
-import { computed, createMotion, Image, resource, Scroll, signal, View } from "nsh";
+import { computed, Image, resource, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { formatDuration, formatElapsed } from "../../i18n/format";
+import { formatDuration, formatElapsed, tn } from "../../i18n/format";
 import { pending } from "../../lib/timers";
 import { approvals, approvalsFor, isOnline, rootOf } from "../../store/session";
 import { toolOutputImageRead, workspaceImageRead } from "../../store/threads";
@@ -9,13 +9,15 @@ import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
-import { isExpanded, toggleExpanded, toggleGroup, userToggled } from "./expanded";
-import { Reveal } from "../../ui/motion";
+import { isExpanded, toggleExpanded } from "./expanded";
 import { openFileInWorkbench } from "../../shared/panes";
+import { CodeBlock } from "../../ui/CodeBlock";
+import { Markdown } from "../../ui/Markdown";
 import { answerSummary } from "../composer/questions";
 import { activeItem, describeItem, exploredSummary } from "./describe";
-import { CodeText, CommandOutput, prettyStructured, ToolDetail } from "./ToolDetail";
+import { CodeText, CommandOutput, FileFrame, FileHeader, languageOf, ShellCommand, StructuredOutput, ToolDetail } from "./ToolDetail";
 import { DiffBlock } from "./DiffBlock";
+import { threadImageResolver } from "./images";
 import { relativePath } from "./paths";
 import { itemKey, isProviderFailure } from "./rows";
 import { externalWebLink, openLink } from "./open";
@@ -80,12 +82,31 @@ export function PlanList(props: { value: ItemView }) {
   );
 }
 
+function FileRead(props: { value: ItemView }) {
+  const scope = ThreadScopeContext();
+  const path = () => relativePath(props.value.target, rootOf(scope.thread()));
+  const line = () => props.value.locations[0]?.line ?? undefined;
+  return (
+    <FileFrame testID="tool-file-read">
+      <FileHeader
+        path={path()}
+        label={path()}
+        canOpen={!path().startsWith("/")}
+        line={line()}
+        trailer={props.value.lines != null ? tn("step.lines", props.value.lines) : undefined}
+      />
+      <CodeBlock framed code={props.value.preview.replace(/\n$/, "")} language={languageOf(props.value.target)} />
+    </FileFrame>
+  );
+}
+
 function ReadResult(props: { value: ItemView }) {
   const scope = ThreadScopeContext();
   const root = () => rootOf(scope.thread());
-  const showLocations = () => props.value.locations.length > 0 && (props.value.action !== "read" || !props.value.preview);
+  const read = () => props.value.action === "read" && props.value.preview.length > 0;
+  const showLocations = () => props.value.locations.length > 0 && !read();
   return (
-    <If when={showLocations()} else={<CodeText text={props.value.preview.replace(/\n$/, "")} />}>
+    <If when={showLocations()} else={<If when={read()} else={<CodeText text={props.value.preview.replace(/\n$/, "")} />}><FileRead value={props.value} /></If>}>
       <Each of={props.value.locations} key="index">
         {(location) => {
           const path = () => relativePath(location().path, root());
@@ -215,7 +236,6 @@ function SearchResults(props: { value: ItemView }) {
 }
 
 function GenericDetail(props: { value: ItemView }) {
-  const formatted = () => prettyStructured(props.value.preview).replace(/\n$/, "");
   return (
     <View class="gap-2">
       <If when={props.value.images.length > 0}>
@@ -239,7 +259,7 @@ function GenericDetail(props: { value: ItemView }) {
       </If>
       <If when={props.value.webResults.length > 0}><SearchResults value={props.value} /></If>
       <If when={props.value.pushHookApprovalUnavailable} else={
-        <If when={formatted().length > 0}><CodeText text={formatted()} /></If>
+        <If when={props.value.preview.trim().length > 0}><StructuredOutput text={props.value.preview} /></If>
       }>
         <Txt size="step" tone="destructive">{t("detail.pushHookApprovalUnavailable")}</Txt>
       </If>
@@ -247,19 +267,43 @@ function GenericDetail(props: { value: ItemView }) {
   );
 }
 
-export function StepDetail(props: { value: ItemView }) {
-  const kind = () => props.value.kind;
-  const hasOutput = () => !!(props.value.outputHead || props.value.outputTail || props.value.omittedBytes);
-  const awaitingOutput = () => kind() === "execCommand" && !hasOutput() &&
-    (props.value.status === "pending" || props.value.status === "running");
+function EditResult(props: { value: ItemView }) {
+  const scope = ThreadScopeContext();
+  const path = () => relativePath(props.value.newPath ?? props.value.path, rootOf(scope.thread()));
   return (
-    <If when={kind() !== "userMsg" && !awaitingOutput()}>
+    <FileFrame testID="tool-file-edit">
+      <FileHeader path={path()} label={path()} canOpen={!path().startsWith("/") && props.value.action !== "delete"} line={props.value.hunks[0]?.newStart} />
+      <View class="py-1">
+        <DiffBlock hunks={props.value.hunks} />
+      </View>
+    </FileFrame>
+  );
+}
+
+function CommandResult(props: { value: ItemView; command: boolean }) {
+  const hasOutput = () => !!(props.value.outputHead || props.value.outputTail || props.value.omittedBytes);
+  const running = () => props.value.status === "pending" || props.value.status === "running";
+  return (
+    <>
+      <If when={props.command}><ShellCommand command={props.value.command} /></If>
+      <If when={hasOutput()} else={<If when={!running()}><Txt size="code" tone="4" italic>{t("detail.noOutput")}</Txt></If>}>
+        <CommandOutput head={props.value.outputHead} tail={props.value.outputTail} omitted={props.value.omittedBytes} />
+      </If>
+    </>
+  );
+}
+
+export function StepDetail(props: { value: ItemView; withCommand?: boolean }) {
+  const scope = ThreadScopeContext();
+  const kind = () => props.value.kind;
+  return (
+    <If when={kind() !== "userMsg"}>
       <ToolDetail media={!!props.value.viewedImage || props.value.images.length > 0} follow={kind() === "execCommand" && props.value.status === "running" ? props.value.outputHead + props.value.outputTail : undefined}>
         <If when={kind() === "system"}>
           <Txt size="step" tone="2">{props.value.systemDetail}</Txt>
         </If>
         <If when={kind() === "thought"}>
-          <Txt size="step" tone="3">{props.value.text}</Txt>
+          <Markdown text={props.value.text} size="small" resolveImage={threadImageResolver(scope.envId(), scope.threadId())} />
         </If>
         <If when={kind() === "plan"}><PlanList value={props.value} /></If>
         <If when={props.value.viewedImage}>{(path) => <ViewedImage path={path()} />}</If>
@@ -267,12 +311,8 @@ export function StepDetail(props: { value: ItemView }) {
           <ReadResult value={props.value} />
         </If>
         <If when={kind() === "generic"}><GenericDetail value={props.value} /></If>
-        <If when={kind() === "editDiff"}><DiffBlock hunks={props.value.hunks} /></If>
-        <If when={kind() === "execCommand"}>
-          <If when={hasOutput()} else={<Txt size="small" tone="3">{t("detail.noOutput")}</Txt>}>
-            <CommandOutput head={props.value.outputHead} tail={props.value.outputTail} omitted={props.value.omittedBytes} />
-          </If>
-        </If>
+        <If when={kind() === "editDiff"}><EditResult value={props.value} /></If>
+        <If when={kind() === "execCommand"}><CommandResult value={props.value} command={props.withCommand !== false} /></If>
         <If when={kind() === "question"}><Txt size="small" tone="3">{answerSummary(props.value)}</Txt></If>
       </ToolDetail>
     </If>
@@ -290,7 +330,6 @@ export function ItemStep(props: { itemId: string; nested: boolean; tail: boolean
         const open = () => isProviderFailure(current()) !== isExpanded(scope.threadId(), key());
         const text = computed(() => describeItem(current(), approval(), open(), props.tail));
         const shown = () => open() && text().expandable;
-        const animate = userToggled(scope.threadId, key, shown);
         return (
           <View class="relative w-full" classList={{ "pl-4": props.nested }}>
             <If when={props.nested}>
@@ -301,11 +340,10 @@ export function ItemStep(props: { itemId: string; nested: boolean; tail: boolean
               icon={stepIcons[current().kind](current())}
               text={text()}
               active={props.tail}
-              revealObject
               open={shown()}
               onToggle={text().expandable ? () => toggleExpanded(scope.threadId(), key()) : undefined}
             />
-            <Reveal open={shown()} animate={animate()} content={<StepDetail value={current()} />} />
+            <If when={shown()}><StepDetail value={current()} /></If>
           </View>
         );
       }}
@@ -318,9 +356,10 @@ export function ExploredStep(props: { rowKey: string; itemIds: string[]; open: b
   const values = computed(() => props.itemIds.map((id) => scope.item(id)).filter((value): value is ItemView => value !== undefined));
   const approval = () => approvals().find((entry) => entry.itemId != null && props.itemIds.includes(entry.itemId));
   const text = computed(() => exploredSummary(values(), approval(), props.tail, props.open));
+  const active = () => activeItem(values(), approval(), props.tail);
   const icon = (): IconName => {
-    const active = activeItem(values(), approval(), props.tail);
-    return active ? stepIcons[active.kind](active) : "tool";
+    const item = active();
+    return item ? stepIcons[item.kind](item) : "tool";
   };
   return (
     <View>
@@ -330,7 +369,7 @@ export function ExploredStep(props: { rowKey: string; itemIds: string[]; open: b
         text={text()}
         active={props.tail}
         open={props.open}
-        onToggle={() => toggleGroup(scope.threadId(), props.rowKey)}
+        onToggle={() => toggleExpanded(scope.threadId(), props.rowKey)}
       />
       <If when={!props.open}><ViewedImages itemIds={props.itemIds} /></If>
     </View>
@@ -339,19 +378,16 @@ export function ExploredStep(props: { rowKey: string; itemIds: string[]; open: b
 
 const turnHeader = "w-full flex-row items-center gap-2.5";
 
-export function WorkedStep(props: { rowKey: string; durationMs: number; arriving: boolean; open: boolean; itemIds: string[] }) {
+export function WorkedStep(props: { rowKey: string; durationMs: number; open: boolean; itemIds: string[] }) {
   const scope = ThreadScopeContext();
-  const motion = createMotion({ enter: props.arriving
-    ? { duration: 220, keyframes: { opacity: [0, 1] } }
-    : undefined });
   return (
-    <View style={motion.style} class="w-full">
+    <View class="w-full">
       <View class={turnHeader}>
         <StepLine
           testID={scopedTestId(scope, "worked")}
           text={{ verb: t("step.worked"), object: formatDuration(props.durationMs), live: false, expandable: true }}
           open={props.open}
-          onToggle={() => toggleGroup(scope.threadId(), props.rowKey)}
+          onToggle={() => toggleExpanded(scope.threadId(), props.rowKey)}
         />
         <View class="h-px min-w-0 flex-1 bg-line-1" />
       </View>

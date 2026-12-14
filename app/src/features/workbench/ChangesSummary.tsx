@@ -10,6 +10,7 @@ import { isOnline, isScratchThread, rootOf, threadKey } from "../../store/sessio
 import type { ThreadView } from "../../store/types";
 import { gitDiff } from "../../store/workbench";
 import { watch } from "../../lib/reactive";
+import { FileIcon } from "../../ui/FileIcon";
 import { Icon } from "../../ui/Icon";
 import { Pressable } from "../../ui/Pressable";
 import { glide } from "../../ui/motion";
@@ -112,7 +113,7 @@ export function ChangesSummary(props: { thread: ThreadView }) {
               {(file) => (
                 <SummaryItem label={file().path} testID={`changes-summary-file-${file().path}`}
                   onPress={() => openChanges(props.thread, file().path)}>
-                  <Icon name="file" size={14} tone="3" />
+                  <FileIcon path={file().path} size={14} />
                   <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
                     <Txt lines={1} middle shrink>{baseName(file().path)}</Txt>
                     <If when={duplicate(file().path)}>

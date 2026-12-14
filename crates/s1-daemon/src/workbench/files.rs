@@ -382,18 +382,15 @@ pub fn read(root: &Path, requested: &str) -> Result<WorkspaceFileContent, RpcErr
 
 pub fn read_image(root: &Path, requested: &str) -> Result<WorkspaceImageContent, RpcError> {
     let invalid = || RpcError::new(ErrorCode::InvalidParams).with("path", requested);
-    let mime_type = workspace_image_mime(requested).ok_or_else(invalid)?;
-    let requested_path = Path::new(requested);
-    let relative = if requested_path.is_absolute() {
-        let canonical_root = canonicalize(root).map_err(|_| not_found(requested))?;
-        requested_path
-            .strip_prefix(root)
-            .or_else(|_| requested_path.strip_prefix(&canonical_root))
-            .map_err(|_| invalid())?
-    } else {
-        requested_path
-    };
-    let path = resolve(root, relative.to_str().ok_or_else(invalid)?)?;
+    workspace_image_mime(requested).ok_or_else(invalid)?;
+    if is_network_path(requested) {
+        return Err(invalid());
+    }
+    let path = canonicalize(root.join(requested)).map_err(|_| not_found(requested))?;
+    let mime_type = path
+        .to_str()
+        .and_then(workspace_image_mime)
+        .ok_or_else(invalid)?;
     let metadata = path.metadata().map_err(|_| not_found(requested))?;
     if !metadata.is_file() {
         return Err(not_found(requested));
@@ -414,6 +411,14 @@ pub fn read_image(root: &Path, requested: &str) -> Result<WorkspaceImageContent,
         mime_type: mime_type.into(),
         data_base64: STANDARD.encode(bytes),
     })
+}
+
+fn is_network_path(path: &str) -> bool {
+    let mut chars = path.chars();
+    matches!(
+        (chars.next(), chars.next()),
+        (Some('/' | '\\'), Some('/' | '\\'))
+    )
 }
 
 fn utf8_truncation_end(bytes: &[u8], max_bytes: usize) -> usize {

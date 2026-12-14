@@ -1,7 +1,7 @@
 import { openUrl } from "nsh";
 import { currentThread, forgePage, openThread } from "../../store/selection";
 import { LOCAL, rootOf, settingsIn } from "../../store/session";
-import { openFileInWorkbench, openPullRequest } from "../../shared/panes";
+import { openFileInWorkbench, openIssue, openPullRequest } from "../../shared/panes";
 import { fileTarget, threadTarget } from "./links";
 import { openForgePage } from "../shell/navigation";
 import { pullRequestFromUrl, pullRequestTarget, requestedPullRequest } from "../forge/targets";
@@ -37,6 +37,14 @@ export function openLink(url: string) {
   if (file) openFileInWorkbench(file.path, file.line);
 }
 
+function sameTarget(source: string, target: string): boolean {
+  const link = externalWebLink(source);
+  if (!link) return false;
+  const a = new URL(link);
+  const b = new URL(target);
+  return a.host === b.host && a.pathname.replace(/\/+$/, "").toLowerCase() === b.pathname.replace(/\/+$/, "").toLowerCase();
+}
+
 export function openWebLink(href: string) {
   const external = externalWebLink(href);
   if (!external) return;
@@ -47,14 +55,13 @@ export function openWebLink(href: string) {
     openForgePage("pullRequests");
     return;
   }
+  const issue = thread?.issues.find((entry) => sameTarget(entry.url, external));
+  if (thread && issue) {
+    openIssue(thread, issue);
+    return;
+  }
   if (thread && settingsIn(thread.envId).diff.pullRequestLinksOpenInApp) {
-    const target = new URL(external);
-    const linked = thread.pullRequests.find((pr) => {
-      const source = externalWebLink(pr.url);
-      if (!source) return false;
-      const candidate = new URL(source);
-      return candidate.host === target.host && candidate.pathname.toLowerCase() === target.pathname.toLowerCase();
-    });
+    const linked = thread.pullRequests.find((pr) => sameTarget(pr.url, external));
     if (linked) {
       openPullRequest(thread, linked);
       return;
