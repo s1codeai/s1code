@@ -82,19 +82,6 @@ pub struct Instruction {
     pub text: String,
 }
 
-pub fn wrap_instructions(instructions: &[Instruction], text: &str) -> String {
-    let body = instructions
-        .iter()
-        .map(|item| item.text.trim())
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n\n");
-    if body.is_empty() {
-        return text.to_owned();
-    }
-    format!("<s1code_instructions>\n{body}\n</s1code_instructions>\n\n{text}")
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct ApprovalRequest {
     pub request_key: String,
