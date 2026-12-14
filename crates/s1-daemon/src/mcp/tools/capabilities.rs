@@ -17,6 +17,8 @@ const LISTED_MODEL_LIMIT: usize = 8;
 pub struct Args {
     environment_id: Option<String>,
     search: Option<Text<200>>,
+    #[serde(default)]
+    refresh: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -77,9 +79,12 @@ struct Features {
     max_batch_threads: usize,
 }
 
-pub fn run(cx: &Context<'_>, args: Args) -> ToolResult<Capabilities> {
+pub async fn run(cx: &Context<'_>, args: Args) -> ToolResult<Capabilities> {
     ensure_local(args.environment_id.as_deref())?;
     let thread = cx.caller()?;
+    if args.refresh {
+        cx.engine.reprobe_agent_catalogs().await;
+    }
     let agents = cx.engine.agents();
     let inherited_kind = agents
         .iter()

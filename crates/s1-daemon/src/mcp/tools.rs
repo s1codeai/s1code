@@ -324,7 +324,7 @@ impl From<ToolError> for CallError {
 
 pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<Value, CallError> {
     match tool {
-        ToolName::OrchestratorCapabilities => encode(capabilities::run(cx, decode(args)?)),
+        ToolName::OrchestratorCapabilities => encode(capabilities::run(cx, decode(args)?).await),
         ToolName::DelegateTask => encode(tasks::delegate(cx, decode(args)?).await),
         ToolName::TaskStatus => encode(tasks::status(cx, decode(args)?)),
         ToolName::TaskCancel => encode(tasks::cancel(cx, decode(args)?)),
@@ -346,7 +346,7 @@ pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         ToolName::ThreadConfigure => encode(manage::configure(cx, decode(args)?).await),
         ToolName::ThreadSearch => encode(search::search(cx, decode(args)?)),
         ToolName::ThreadTransfer => encode(transfer::transfer(cx, decode(args)?).await),
-        ToolName::WorktreeStatus => encode(worktrees::status(cx, decode(args)?)),
+        ToolName::WorktreeStatus => encode(worktrees::status(cx, decode(args)?).await),
         ToolName::WorktreeList => encode(worktrees::list(cx, decode(args)?).await),
         ToolName::WorktreeHandoff => encode(worktrees::handoff(cx, decode(args)?).await),
         ToolName::AttachmentPrepareUpload => encode(attachments::prepare_upload(cx, decode(args)?)),

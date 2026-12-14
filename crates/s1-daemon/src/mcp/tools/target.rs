@@ -104,6 +104,14 @@ pub(super) fn resolve_model(
                 .settings()
                 .agent_or_default(&agent.agent_id)
                 .default_model
+                .or_else(|| {
+                    agent
+                        .models
+                        .iter()
+                        .find(|model| !model.hidden)
+                        .or_else(|| agent.models.first())
+                        .map(|model| model.model_id.clone())
+                })
         });
     };
     let found = agent.models.iter().find(|model| {
@@ -495,6 +503,71 @@ mod tests {
                 .unwrap_err()
                 .code,
             FailureCode::RuntimeModeEscalationDenied
+        );
+    }
+
+    #[test]
+    fn a_child_on_another_provider_starts_on_the_starred_model_like_t3() {
+        use std::sync::Arc;
+
+        use s1_protocol::model::{AgentKind, AgentStatus, Capabilities, ModelInfo};
+
+        let store = Arc::new(crate::store::Store::open_in_memory().unwrap());
+        let launcher = Arc::new(crate::agent::launcher::Launcher::new(
+            s1_provider::AgentRegistry::empty(),
+            s1_provider::Env::new(),
+        ));
+        let engine = Engine::new(store.clone(), launcher, "starred");
+        let project = store
+            .create_project("/tmp/starred", "repo", None, 0)
+            .unwrap();
+        let parent = store
+            .create_thread(crate::store::fixtures::new_thread(project.project_id), 1)
+            .unwrap();
+        let model = |id: &str, hidden: bool| ModelInfo {
+            hidden,
+            ..ModelInfo::new(id, id)
+        };
+        let mut agent = AgentInfo {
+            capabilities: Capabilities::native(),
+            agent_id: "codex".into(),
+            name: "Codex".into(),
+            available: true,
+            text_model: None,
+            version: None,
+            version_advisory: None,
+            update: None,
+            models: vec![model("starred", false), model("first", false)],
+            status: AgentStatus::Ready,
+            probe_pending: false,
+            enabled: true,
+            kind: AgentKind::Codex,
+            command: None,
+            efforts: Vec::new(),
+            checked_at: None,
+            health: None,
+            removable: false,
+            limits: None,
+        };
+        assert_eq!(
+            resolve_model(&engine, &agent, &parent, None)
+                .unwrap()
+                .as_deref(),
+            Some("starred")
+        );
+        agent.models = vec![model("hidden", true), model("visible", false)];
+        assert_eq!(
+            resolve_model(&engine, &agent, &parent, None)
+                .unwrap()
+                .as_deref(),
+            Some("visible")
+        );
+        agent.models = vec![model("only", true)];
+        assert_eq!(
+            resolve_model(&engine, &agent, &parent, None)
+                .unwrap()
+                .as_deref(),
+            Some("only")
         );
     }
 

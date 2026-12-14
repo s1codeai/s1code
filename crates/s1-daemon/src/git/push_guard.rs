@@ -83,25 +83,9 @@ impl Git {
     }
 
     async fn configured_hooks(&self) -> Result<Vec<Configured>, RpcError> {
-        let result = self
-            .command(&[
-                "config",
-                "--null",
-                "--get-regexp",
-                r"^hook\..+\.(command|event|enabled)$",
-            ])
-            .all_config_files()
-            .allow_non_zero_exit()
-            .run()
+        read_configured(self.command(&[]))
             .await
-            .map_err(|_| unavailable())?;
-        if result.code == 1 && result.stdout.is_empty() {
-            return Ok(Vec::new());
-        }
-        if !result.success() || result.stdout_truncated {
-            return Err(unavailable());
-        }
-        parse_config(std::str::from_utf8(&result.stdout).map_err(|_| unavailable())?)
+            .ok_or_else(unavailable)
     }
 
     async fn inspect_push_hooks(&self) -> Result<Hooks, RpcError> {
@@ -136,6 +120,45 @@ impl Git {
         }
         Ok(hooks)
     }
+}
+
+const CONFIGURED_HOOKS: [&str; 4] = [
+    "config",
+    "--null",
+    "--get-regexp",
+    r"^hook\..+\.(command|event|enabled)$",
+];
+
+async fn read_configured(command: GitCommand) -> Option<Vec<Configured>> {
+    let result = command
+        .args(CONFIGURED_HOOKS)
+        .all_config_files()
+        .allow_non_zero_exit()
+        .hooks_limited()
+        .run()
+        .await
+        .ok()?;
+    if result.code == 1 && result.stdout.is_empty() {
+        return Some(Vec::new());
+    }
+    if !result.success() || result.stdout_truncated {
+        return None;
+    }
+    parse_config(std::str::from_utf8(&result.stdout).ok()?).ok()
+}
+
+pub(super) async fn without_repository_hooks(
+    command: GitCommand,
+) -> Result<GitCommand, super::process::GitProcessError> {
+    let configured = read_configured(command.sibling())
+        .await
+        .ok_or(super::process::GitProcessError::HooksUnreadable)?;
+    Ok(restrict(
+        command.hooks_limited(),
+        "/dev/null",
+        &configured,
+        false,
+    ))
 }
 
 fn restrict(

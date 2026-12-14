@@ -238,6 +238,7 @@ impl CloneFailure {
                     | GitProcessError::Read(_)
                     | GitProcessError::Timeout(_)
                     | GitProcessError::MissingExitCode
+                    | GitProcessError::HooksUnreadable
                     | GitProcessError::Exit { .. } => "clone_failed",
                 };
                 error.with("reason", reason)

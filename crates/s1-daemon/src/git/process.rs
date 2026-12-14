@@ -38,6 +38,13 @@ const SERVER_CONFIG: [(&str, &str); 3] = [
 
 tokio::task_local! {
     pub(crate) static SETUP_CANCEL: tokio::sync::watch::Receiver<bool>;
+    pub(crate) static REPOSITORY_HOOKS: RepositoryHooks;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RepositoryHooks {
+    All,
+    None,
 }
 
 static PERMITS: Semaphore = Semaphore::const_new(CONCURRENCY);
@@ -61,6 +68,8 @@ pub enum GitProcessError {
     Timeout(Duration),
     #[error("git ended without an exit code")]
     MissingExitCode,
+    #[error("the repository's hooks could not be read, so git did not run")]
+    HooksUnreadable,
     #[error("{}", exit_detail(*.code, .stderr))]
     Exit { code: i32, stderr: String },
 }
@@ -144,6 +153,7 @@ pub struct GitCommand {
     truncation_marker: bool,
     keep_record: Option<fn(&[u8]) -> bool>,
     ignore_git_config: bool,
+    hooks_limited: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -166,6 +176,7 @@ impl GitCommand {
             truncation_marker: false,
             keep_record: None,
             ignore_git_config: false,
+            hooks_limited: false,
         }
     }
 
@@ -227,6 +238,19 @@ impl GitCommand {
         self.env(format!("GIT_CONFIG_KEY_{count}"), key)
             .env(format!("GIT_CONFIG_VALUE_{count}"), value)
             .env(COUNT_KEY, (count + 1).to_string())
+    }
+
+    pub(super) fn hooks_limited(mut self) -> Self {
+        self.hooks_limited = true;
+        self
+    }
+
+    fn repository_hooks_off(&self) -> bool {
+        matches!(self.tool, Tool::Git)
+            && !self.hooks_limited
+            && REPOSITORY_HOOKS
+                .try_with(|hooks| *hooks == RepositoryHooks::None)
+                .unwrap_or(false)
     }
 
     pub(super) fn override_config(mut self, key: &str, value: &str) -> Self {
@@ -324,7 +348,27 @@ impl GitCommand {
         self.run_with_progress(None).await
     }
 
+    pub(super) fn sibling(&self) -> Self {
+        Self {
+            tool: self.tool,
+            env: self.env.clone(),
+            ..Self::new(&self.cwd)
+        }
+    }
+
     pub(super) async fn run_with_progress(
+        self,
+        reporter: Option<Reporter<'_>>,
+    ) -> Result<GitOutput, GitProcessError> {
+        let this = if self.repository_hooks_off() {
+            Box::pin(super::push_guard::without_repository_hooks(self)).await?
+        } else {
+            self
+        };
+        this.run_limited(reporter).await
+    }
+
+    async fn run_limited(
         self,
         reporter: Option<Reporter<'_>>,
     ) -> Result<GitOutput, GitProcessError> {

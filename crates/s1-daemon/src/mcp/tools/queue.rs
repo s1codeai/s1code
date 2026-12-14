@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use s1_protocol::ids::{RequestId, TaskId, ThreadId, TurnId};
 use s1_protocol::item::{ItemBody, ItemStatus, Question};
 use s1_protocol::model::{ThreadStatus, ThreadSummary, now_ms};
@@ -437,6 +439,47 @@ fn pending_question(
     }
 }
 
+fn unwrap_quoted_id(key: &str, ids: &BTreeSet<&str>) -> Option<String> {
+    let stripped = key.strip_prefix('"')?.strip_suffix('"')?;
+    if let Ok(parsed) = serde_json::from_str::<String>(key)
+        && ids.contains(parsed.as_str())
+    {
+        return Some(parsed);
+    }
+    ids.contains(stripped).then(|| stripped.to_owned())
+}
+
+pub fn normalize_answer_keys(
+    answers: Map<String, Value>,
+    ids: &BTreeSet<&str>,
+) -> Map<String, Value> {
+    let mut remapped: Vec<(String, String)> = Vec::new();
+    for key in answers.keys() {
+        if ids.contains(key.as_str()) {
+            continue;
+        }
+        if let Some(target) =
+            unwrap_quoted_id(key, ids).filter(|target| !answers.contains_key(target))
+        {
+            remapped.push((key.clone(), target));
+        }
+    }
+    let unique =
+        |target: &String| remapped.iter().filter(|(_, other)| other == target).count() == 1;
+    answers
+        .into_iter()
+        .map(|(key, value)| {
+            match remapped
+                .iter()
+                .find(|(from, target)| *from == key && unique(target))
+            {
+                Some((_, target)) => (target.clone(), value),
+                None => (key, value),
+            }
+        })
+        .collect()
+}
+
 fn answer_values(value: &Value) -> Option<Vec<String>> {
     match value {
         Value::String(text) => Some(vec![text.clone()]),
@@ -464,11 +507,18 @@ pub async fn pending_request(cx: &Context<'_>, args: PendingArgs) -> ToolResult<
         let request_id = required(args.request_id, "requestId")?;
         let answers = required(args.answers, "answers")?;
         let questions = pending_question(cx, &thread.thread_id, &request_id)?;
+        let ids: BTreeSet<&str> = questions
+            .iter()
+            .map(|question| question.id.as_str())
+            .collect();
+        let answers = normalize_answer_keys(answers, &ids);
+        if let Some(unknown) = answers.keys().find(|key| !ids.contains(key.as_str())) {
+            return Err(ToolError::refused(format!(
+                "No question has the id \"{unknown}\". Key each answer by a question id."
+            )));
+        }
         let mut decoded = std::collections::BTreeMap::new();
         for (id, value) in answers {
-            if !questions.iter().any(|question| question.id == id) {
-                continue;
-            }
             let values = answer_values(&value)
                 .ok_or_else(|| ToolError::refused("The operation could not be completed."))?;
             decoded.insert(id, values);

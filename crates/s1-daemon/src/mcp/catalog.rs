@@ -41,10 +41,11 @@ fn visible_to(name: &str, scope: &Scope) -> bool {
         | "pull_request_merge"
         | "pull_request_respond"
         | "pull_request_review"
-        | "watch_pull_request"
-        | "unwatch_pull_request"
         | "ci_logs"
         | "ci_rerun" => scope.has(Capability::PullRequests),
+        "watch_pull_request" | "unwatch_pull_request" => {
+            scope.has(Capability::PullRequests) && !scope.subagent
+        }
         name => !LINKED_ENVIRONMENT_TOOLS.contains(&name),
     }
 }
@@ -198,6 +199,98 @@ mod tests {
         let issue = definition("link_issue").unwrap();
         assert!(!issue.input_schema["properties"]["projectId"].is_null());
         assert_eq!(resolve("link_issue", &scope), None);
+    }
+
+    fn noise(path: &str, schema: &Value, optional: bool, found: &mut Vec<String>) {
+        let Some(object) = schema.as_object() else {
+            if let Some(items) = schema.as_array() {
+                for item in items {
+                    noise(path, item, false, found);
+                }
+            }
+            return;
+        };
+        let required: Vec<&str> = object
+            .get("required")
+            .and_then(Value::as_array)
+            .map(|names| names.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        for (key, value) in object {
+            let at = format!("{path}/{key}");
+            if key == "additionalProperties" && *value == Value::Bool(true) {
+                found.push(at.clone());
+            }
+            if matches!(key.as_str(), "minimum" | "maximum")
+                && value
+                    .as_i64()
+                    .is_some_and(|bound| bound.unsigned_abs() == (1 << 53) - 1)
+            {
+                found.push(at.clone());
+            }
+            if key == "enum"
+                && value
+                    .as_array()
+                    .is_some_and(|values| !values.iter().all(Value::is_string))
+            {
+                found.push(at.clone());
+            }
+            match (key.as_str(), value.as_object()) {
+                ("properties", Some(properties)) => {
+                    for (name, property) in properties {
+                        noise(
+                            &format!("{at}/{name}"),
+                            property,
+                            !required.contains(&name.as_str()),
+                            found,
+                        );
+                    }
+                }
+                _ => noise(&at, value, false, found),
+            }
+        }
+        let branches = object.get("anyOf").and_then(Value::as_array);
+        for branch in branches.into_iter().flatten() {
+            let bare = branch
+                .as_object()
+                .is_some_and(|b| b.len() == 1 && b.contains_key("anyOf"));
+            let null = *branch == serde_json::json!({ "type": "null" });
+            if bare || (optional && null) {
+                found.push(format!("{path}/anyOf"));
+            }
+        }
+        if branches.is_some_and(|branches| branches.len() == 1) {
+            found.push(format!("{path}/anyOf"));
+        }
+    }
+
+    #[test]
+    fn every_input_schema_is_compacted_like_t3_advertised_json_schema() {
+        let mut found = Vec::new();
+        for tool in definitions() {
+            let mut schema = Value::Object((*tool.input_schema).clone());
+            for (owner, argument) in NULLABLE_ARGUMENTS {
+                if tool.name == *owner {
+                    schema["properties"][*argument] = serde_json::json!({ "type": "string" });
+                }
+            }
+            noise(&tool.name, &schema, false, &mut found);
+        }
+        assert_eq!(found, Vec::<String>::new());
+        assert_eq!(
+            definition("s1_queue").unwrap().input_schema["properties"]["beforeRunId"],
+            serde_json::json!({ "anyOf": [{ "type": "string" }, { "type": "null" }] })
+        );
+    }
+
+    #[test]
+    fn subagents_do_not_see_pull_request_watches() {
+        let mut child = scope(&[Capability::PullRequests]);
+        child.subagent = true;
+        for name in ["watch_pull_request", "unwatch_pull_request"] {
+            assert_eq!(resolve(name, &child), None);
+            assert!(resolve(name, &scope(&[Capability::PullRequests])).is_some());
+        }
+        assert!(resolve("link_pull_request", &child).is_some());
     }
 
     #[test]

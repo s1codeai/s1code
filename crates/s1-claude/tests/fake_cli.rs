@@ -793,3 +793,29 @@ async fn unexpected_cli_exit_preserves_each_hold_for_daemon_recovery() {
         );
     }
 }
+
+#[tokio::test]
+async fn a_steer_the_cli_never_read_comes_back_when_it_exits() {
+    let harness = Harness::new();
+    let mut config = harness.config(None);
+    let gate = harness.gate(&mut config);
+    config
+        .env
+        .insert("FAKE_CLAUDE_EXIT_ON_RELEASE".into(), "1".into());
+    let mut handle = ClaudeProvider::new().start(config).await.unwrap();
+    next(&mut handle).await;
+    handle.send(DriverCommand::prompt("wait"));
+    until(
+        &mut handle,
+        |e| matches!(e, DriverEvent::Text { delta, .. } if delta == "working"),
+    )
+    .await;
+    handle.send(DriverCommand::prompt("unread result"));
+    drop(gate.next().await);
+    let events = until(&mut handle, |e| matches!(e, DriverEvent::Exited { .. })).await;
+    let rejected = events.iter().position(
+        |e| matches!(e, DriverEvent::SteerRejected { text, .. } if text == "unread result"),
+    );
+    let ended = events.iter().position(turn_ended);
+    assert!(rejected.is_some() && rejected < ended, "{events:?}");
+}

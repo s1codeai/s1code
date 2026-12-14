@@ -200,6 +200,7 @@ impl ThreadPullRequestLink {
                     .snapshot
                     .as_ref()
                     .is_some_and(|snapshot| snapshot.state == PullRequestState::Merged),
+            needs_user_action: false,
         })
     }
 }

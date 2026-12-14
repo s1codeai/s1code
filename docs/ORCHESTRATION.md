@@ -2,7 +2,7 @@
 
 > **状态**：v4 已于 2026-12-01 确认。M2 本机编排已落地（`crates/s1-daemon/src/mcp/`，测试 `crates/s1-daemon/tests/mcp.rs`）；尚未对齐项见 §13.1，延后范围见 §2 与 §4.3。
 > **方针**：契约与行为完全对照 T3 Code，T3 有现成做法的地方一律照搬，不自己设计；代码按 Rust 的惯常写法实现（§13）。只替换品牌名；不属于编排、s1code 也还没有的产品功能（PR、浏览器预览、设备等）暂不挂载，上线时同样照搬。
-> **工具定义**：65 个工具的完整定义见 [orchestration-tools.json](./orchestration-tools.json)，对齐 T3 `b1f4a74`。GitHub 工作区挂载 15 个 PR 与 CI 工具和 8 个 Issue 工具。Issue 工具支持按 URL 或仓库内编号读取，评论和状态变更限于项目绑定的仓库。
+> **工具定义**：65 个工具的完整定义见 [orchestration-tools.json](./orchestration-tools.json)，对齐 T3 `cbbafdc5`。GitHub 工作区挂载 15 个 PR 与 CI 工具和 8 个 Issue 工具。Issue 工具支持按 URL 或仓库内编号读取，评论和状态变更限于项目绑定的仓库。
 
 ---
 
@@ -75,7 +75,7 @@ flowchart LR
 
 ### 4.1 清单
 
-精确的工具 schema 在 [orchestration-tools.json](./orchestration-tools.json)，运行时可见性由 `crates/s1-daemon/src/mcp/catalog.rs` 强制执行，字节总数由 `crates/s1-daemon/src/mcp/budget.rs` 校验（`cargo xtask mcp-tool-use --context` 打印当前大小）。
+精确的工具 schema 在 [orchestration-tools.json](./orchestration-tools.json)，运行时可见性由 `crates/s1-daemon/src/mcp/catalog.rs` 强制执行，字节总数由 `crates/s1-daemon/src/mcp/budget.rs` 校验（`cargo xtask mcp-tool-use --context` 打印当前大小）。`inputSchema` 按 T3 `advertisedJsonSchema` 的规则写成紧凑形式：可选参数不带 `null` 分支（只有 `s1_queue.beforeRunId` 保留，`null` 表示移到末尾），不写安全整数边界和 `additionalProperties: true`；`catalog.rs` 的测试逐个工具检查。
 
 | 组 | s1code | T3 原名 | 可见条件（照 T3 `EnabledWhen`） | 里程碑 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -162,6 +162,8 @@ flowchart LR
 
 `pull_request_merge.state` 可为 `null`，表示操作已完成但未读回状态。PR 工具按 `SourceControlFailureReason` 区分 Forge 诊断码。T3 的 `alreadyDelivered` 属于工作流信号响应，表示相同信号已投递。
 
+子线程的会话看不到 `watch_pull_request` 与 `unwatch_pull_request`（T3 `hiddenFromSubagents`），调用时同样被拒绝。停止监听后线程仍处于稍后提醒状态时，结果带 `snoozedUntil`，`next` 提示 Agent 说明线程不在收件箱。
+
 工作台与 `watch_pull_request`、`unwatch_pull_request` 共用同一条监听记录。记录归属会话，目标由主机、仓库和编号确定。在界面停止一项监听不会影响其他 PR 或会话。来自界面的监听必须先有关联，读取检查基线后还会复核关联，防止重新挂上已移除的项。
 
 `pull_request_create` 会关联创建或找到的开放 PR。低于 Full access 时，推送前通过支持表单的 MCP 客户端确认仓库推送钩子。拒绝或取消确认会阻止推送。客户端无法询问时，Daemon 中止推送并返回 `push_hook_approval_unavailable`。
@@ -245,11 +247,12 @@ stateDiagram-v2
 | 编排第一段五条 | 原样 |
 | 新线程只在用户要求时开，worktree 基准分支规则 | 原样 |
 | 给了线程 id 先读再答；要求整理线程时调用 organize | 原样 |
-| 其他机器、继续本线程用 handoff；未关联的机器用 link，不在聊天里要配对码；没有链接工具时提示开启「Settings → Labs → Linked environments」 | 原样 |
+| 其他机器、继续本线程用 handoff；未关联的机器用 link，不在聊天里要配对码 | 原样（T3 关联环境移出 Labs 后已删去开启提示） |
 | 回复里用 `link` 提线程；工具可能晚点加载 | 原样 |
 | `request_secret` 与 sudo、`schedule_task`、MCP 服务管理 | 工具未挂载，说明不注入 |
 | 可视化与预览、设备、浏览器 | 同上 |
-| PR 链接规则、`<runtime_info>` | 同上（§4.3） |
+| PR 链接规则 | 原样 |
+| `<runtime_info>` | 同上（§4.3） |
 | Claude：Background work you wait on | 原样 |
 | Claude：`send_to_user` | 工具未挂载，说明不注入 |
 
@@ -331,7 +334,7 @@ sequenceDiagram
 
 | 能力 | 做法 |
 | :--- | :--- |
-| 开关 | 「Settings → Labs → Linked environments」，默认关闭；关闭时环境工具不可见，`environmentId` 参数仍在 |
+| 开关 | T3 已把关联环境移出 Labs、始终开启，只有托管策略能关闭；s1code 在 M3 落地前隐藏环境工具，`environmentId` 参数仍在 |
 | 链接 | 本机以 OAuth MCP 客户端（`s1code-peer-link`）身份登录对方的 `/mcp`，用对方给的配对码完成授权，不需要浏览器。对方的会话 token 存进本机的密钥库。对方在「Sharing & access」里把它当作一个普通会话列出和吊销，并负责到期与续期 |
 | 地址 | 对方的基础地址规范为 origin。配对码与 token 会发过去，所以只接受 `https`；明文 `http` 只允许本机与 Tailscale 地址。路由只是提示，发送凭证前先确认对方确实是预期的环境 |
 | 转发 | 带别的 `environmentId` 的工具调用，经 `PeerMcpClient` 以外部 Agent 身份调用对方的同名工具，并带上 `S1-Mode-Limit` 头；对方取它与链接授权中更窄的一方 |
@@ -406,3 +409,7 @@ T3 是 TypeScript + Effect，s1code 是 Rust。照搬的是 T3 的契约与行�
 - **评测的 Codex 模型**：T3 的 Codex 评测走代码模式沙箱（模型写 JavaScript 由 T3 执行），Rust 执行器暂不支持 `gpt-*` 模型。
 - **标题生成设置**：`s1code` 和 `T3 Code` 都使用通用文本生成模型命名对话。`s1code` 尚不支持自定义标题说明。
 - **M3**：关联环境与移交未实现，相关用例待功能上线后才能跑通。
+- **等待用户的后台任务**：`s1_background_wait` 接受 `needsUserAction`，标记写进线程的后台任务（`needs_user_action`），但界面还没有像 T3 那样把线程显示为等待输入。
+- **队列文本截断**：`s1_queue` 按 Unicode 码点截断，T3 按字素截断（#52782），国旗等组合字符可能被截开。
+- **`workspaceStrategy.repositories`**：照 T3 公布，但 s1code 项目只有一个仓库，没有被跟踪的子仓库，参数被忽略。
+- **未读引导的重投**：Claude 进程退出时，已写入但未被读取的引导（包括子任务完成唤醒）交回运行时，在下一轮作为新消息发送；这份暂存只在内存里，Daemon 重启会丢失。
