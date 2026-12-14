@@ -1,6 +1,5 @@
 import { signal } from "nsh";
 import { t } from "nsh/i18n";
-import { clamp } from "../../lib/collections";
 import { latest, watch } from "../../lib/reactive";
 import { isOnline, threadKey } from "../../store/session";
 import { currentThread, currentTurns } from "../../store/selection";
@@ -13,11 +12,6 @@ export type ContextSection = "used" | "reserve" | "deferred";
 export type ContextGauge = { used: number; window: number; report: ContextReportView | null };
 
 export type ContextUsage = { used: number; max: number | null };
-
-export function contextPercent(usage: ContextUsage | null) {
-  if (!usage?.max) return null;
-  return Math.round(clamp((usage.used / usage.max) * 100, 0, 100));
-}
 
 const reports = signal<Map<string, ContextReportView>>(new Map());
 

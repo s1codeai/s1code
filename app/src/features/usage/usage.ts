@@ -4,7 +4,9 @@ import { tn } from "../../i18n/format";
 import type { AgentView, LimitBudgetView, LimitWindowKind, LimitsView, TurnView, UsageBucketView, UsageDayView } from "../../store/types";
 import type { TrendSeries, UsageHue } from "../../ui/UsageCharts";
 
-export type Speed = { last: number; average: number; tokens: number; seconds: number };
+export type Speed = { last: number; average: number; peak: number; tokens: number; seconds: number };
+
+export type ModelRef = { modelId: string; name: string };
 
 export type LimitRow = {
   kind: LimitWindowKind;
@@ -119,14 +121,17 @@ export function axisCost(value: number): string {
   return `$${compactScaled(value, EN_UNITS, "en-US")}`;
 }
 
-export function formatSpeed(speed: number | null, tag?: string): string {
-  if (speed === null || speed <= 0) return "—";
+export function speedRate(speed: number, tag?: string): string {
   const resolved = typeof tag === "string" ? tag : locale();
   const tenths = Math.round(speed * 10) / 10;
-  const rate = tenths < 10
+  return tenths < 10
     ? new Intl.NumberFormat(resolved, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(tenths)
     : wholeNumber(Math.round(speed), resolved);
-  return t("usage.tokensPerSecond", { rate });
+}
+
+export function formatSpeed(speed: number | null, tag?: string): string {
+  if (speed === null || speed <= 0) return "—";
+  return t("usage.tokensPerSecond", { rate: speedRate(speed, tag) });
 }
 
 function timed(turn: TurnView): boolean {
@@ -140,7 +145,45 @@ export function speedOf(turns: TurnView[]): Speed | null {
   const tokens = measured.reduce((sum, turn) => sum + (turn.outputTokens ?? 0), 0);
   const seconds = measured.reduce((sum, turn) => sum + (turn.streamMs ?? 0), 0) / 1000;
   const lastSeconds = (last.streamMs ?? 0) / 1000;
-  return { last: (last.outputTokens ?? 0) / lastSeconds, average: tokens / seconds, tokens: last.outputTokens ?? 0, seconds: lastSeconds };
+  const peak = Math.max(...measured.map((turn) => (turn.outputTokens ?? 0) / ((turn.streamMs ?? 0) / 1000)));
+  return { last: (last.outputTokens ?? 0) / lastSeconds, average: tokens / seconds, peak, tokens: last.outputTokens ?? 0, seconds: lastSeconds };
+}
+
+function modelKey(value: string): string {
+  return value.trim().toLowerCase().replace(/\[[^\]]*\]$/, "").replace(/^.*\//, "").replace(/[\s._:]+/g, "-")
+    .replace(/^claude-/, "").replace(/-\d{8}$/, "");
+}
+
+export function ranOn(model: ModelRef, actual: string): boolean {
+  const ran = modelKey(actual);
+  const id = modelKey(model.modelId);
+  if (ran === id || ran === modelKey(model.name)) return true;
+  return id !== "" && !/\d/.test(id) && ran.split("-").includes(id);
+}
+
+export function modelSpeed(turns: TurnView[], model: ModelRef | undefined): Speed | null {
+  return model ? speedOf(turns.filter((turn) => turn.modelId != null && ranOn(model, turn.modelId))) : null;
+}
+
+const SCOPE_FILLER = new Set(["and", "model", "models"]);
+
+function words(value: string): string[] {
+  return value.toLowerCase().split(/[^a-z0-9.]+/).filter((word) => word && !SCOPE_FILLER.has(word));
+}
+
+function scopeCovers(scope: string, model: ModelRef): boolean {
+  const key = modelKey(scope);
+  if (key === modelKey(model.modelId) || key === modelKey(model.name)) return true;
+  const own = new Set(words(`${model.modelId} ${model.name}`));
+  return words(scope).some((word) => own.has(word));
+}
+
+export function modelLimitRows(limits: LimitsView | null | undefined, now: number, models: ModelRef[], selected: ModelRef | undefined): LimitRow[] {
+  return limitRows(limits, now).filter((row) => {
+    const scope = row.scope;
+    if (!scope || !selected || scopeCovers(scope, selected)) return true;
+    return !models.some((model) => scopeCovers(scope, model));
+  });
 }
 
 export function limitGroups(limits: LimitsView | null | undefined, now: number) {

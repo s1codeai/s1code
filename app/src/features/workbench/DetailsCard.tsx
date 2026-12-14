@@ -18,11 +18,10 @@ import { Float, linger, retain } from "../../ui/motion";
 import { Txt } from "../../ui/Txt";
 import { crewStatus } from "./AgentCrew";
 import { changesNote } from "./ChangesSummary";
-import { contextNote } from "./ContextRow";
+import { contextNote } from "./MeterSummary";
 import { attentionNote } from "./DetailsParts";
 import { loadEditors } from "./editors";
 import { createGitControls, GitActionDialogs, GitInSummary, ThreadGit } from "./GitActions";
-import { limitsNote } from "./LimitsSummary";
 import { linkedNote, linkAttention } from "./LinkedSummary";
 import { environmentLabel } from "./OpenInSummary";
 import { tasksNote } from "./TasksSummary";
@@ -49,7 +48,6 @@ function cardNote(kind: ToolPanel, thread: ThreadView, crew: Badge & { count: nu
     crew: () => attentionNote(crew, crew.count === 1 ? t("tools.task") : t("tools.tasks", { count: crew.count }))?.text,
     tasks: () => tasksNote(thread),
     context: () => contextNote(thread),
-    usage: () => limitsNote(thread),
     location: () => environmentLabel(thread),
   };
   return notes[kind]();
@@ -94,7 +92,7 @@ function ToolRail(props: {
   const showCrew = () => holding() ?? crewShown(props.state);
   const shown = (kind: ToolPanel) => kind === "crew" ? showCrew() : toolShown[kind](props.state);
   const top = () => shown("changes") || shown("links") || shown("crew") || shown("tasks");
-  const info = () => shown("context") || shown("usage") || shown("location");
+  const info = () => shown("context") || shown("location");
   const button = (kind: Tool) => {
     const active = () => !isDirect(kind) && toolPanel() === kind;
     const blocked = () => blockedReason(kind, thread());
@@ -139,7 +137,6 @@ function ToolRail(props: {
           {button("side")}
           <If when={info()}><Separator /></If>
           {item("context")}
-          {item("usage")}
           {item("location")}
           </View>
         </Scroll>

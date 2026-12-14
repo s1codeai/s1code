@@ -609,19 +609,20 @@ test("where the panel would cover the chat it stays open only until the next out
   expect(app.shows("id:details-card")).toBe(true);
 });
 
-test("plan and usage limits stay opt-in while older hidden rows keep their meaning", async () => {
+test("plan stays opt-in, usage limits live in the context meter, and older hidden rows keep their meaning", async () => {
   const legacy = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: { "details-card-rows": JSON.stringify(["context"]) } });
   await legacy.waitFor("id:details-changes", { timeout: 10000 });
   expect(legacy.shows("id:details-context")).toBe(false);
   expect(legacy.shows("id:details-tasks")).toBe(false);
-  expect(legacy.shows("id:details-usage")).toBe(false);
   const shown = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: { "details-card-rows": JSON.stringify({ tasks: true, usage: true }) } });
   await shown.waitFor("id:details-tasks", { timeout: 10000 });
   await shown.press("id:details-tasks");
   await shown.waitFor("id:tasks-summary");
-  await shown.press("id:details-usage");
-  await shown.waitFor("id:limits-summary");
-  expect(shown.shows("id:details-context")).toBe(true);
+  expect(shown.shows("id:details-usage")).toBe(false);
+  await shown.press("id:details-context");
+  await shown.waitFor("id:meter-gauges");
+  expect(shown.shows("id:meter-context")).toBe(true);
+  expect(shown.shows("id:meter-speed")).toBe(true);
 });
 
 test("the expanded panel puts Git actions under Changes and condenses in a short window", async () => {

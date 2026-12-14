@@ -5,7 +5,7 @@ import { detailsRowVisible, resetDetailsRows, setDetailsRowVisible, toolPanel, t
 import { openWorkbench } from "../../shared/panes";
 import { isOnline, LOCAL } from "../../store/session";
 import type { ThreadView } from "../../store/types";
-import { UsageRing } from "../../ui/ContextBar";
+import { MeterGlyph } from "../../ui/ContextBar";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { isNarrow } from "../../ui/layout";
@@ -16,16 +16,16 @@ import { Txt } from "../../ui/Txt";
 import { canOpenSideChat, launcherBlocked, openRecentSideChat, openRecentTerminal } from "./actions";
 import { CrewSummary } from "./AgentCrew";
 import { ChangesSummary, changeLines } from "./ChangesSummary";
-import { contextPercent, contextUsage } from "./context";
-import { ContextSummary, percentText } from "./ContextRow";
 import { attentionNote, type AttentionBadge } from "./DetailsParts";
 import { editorLabel, preferredEditorFor } from "./editors";
 import { gitAttention, type GitControls } from "./GitActions";
 import { quickActions } from "./gitFlow";
-import { LimitsSummary, limitsNote } from "./LimitsSummary";
 import { linkedNote, LinkedSummary } from "./LinkedSummary";
+import { contextShare, limitLeft, meterLimits, meterNote, meterSpeed, meterTitle, tightestLimit } from "./meter";
+import { MeterSummary, percentText } from "./MeterSummary";
 import { environmentLabel, OpenInSummary, opensInEditor } from "./OpenInSummary";
 import { TasksSummary, tasksNote } from "./TasksSummary";
+import { formatSpeed } from "../usage/usage";
 import { linksVisible, toggleDetails } from "./tools";
 
 export type Direct = "files" | "terminal" | "side";
@@ -55,8 +55,7 @@ export function toolLabel(kind: Tool, thread: ThreadView): string {
     files: () => t("workbench.files"),
     terminal: () => t("workbench.terminal"),
     side: () => t("workbench.sideChat"),
-    context: () => t("details.context"),
-    usage: () => t("tools.limits"),
+    context: () => meterTitle(thread),
     location: () => opensInEditor(thread) ? t("tools.openIn") : t("details.row.location"),
   };
   return labels[kind]();
@@ -72,7 +71,6 @@ function toolIcon(kind: Tool, thread: ThreadView): IconName {
     terminal: () => "terminal",
     side: () => "chat",
     context: () => "usage",
-    usage: () => "usage",
     location: () => {
       if (opensInEditor(thread)) return "code";
       return thread.envId === LOCAL ? "laptop" : "cloud";
@@ -91,8 +89,7 @@ const rowLabels: Record<DetailsRow, () => string> = {
   git: () => t("tools.gitActions"),
   subagents: () => t("tools.crew"),
   tasks: () => t("tools.plan"),
-  context: () => t("details.context"),
-  usage: () => t("tools.limits"),
+  context: () => t("tools.meter"),
 };
 
 export function RowsMenu() {
@@ -117,7 +114,6 @@ export const toolShown: Record<ToolPanel, (state: ToolsState) => boolean> = {
   crew: crewShown,
   tasks: () => detailsRowVisible("tasks"),
   context: () => detailsRowVisible("context"),
-  usage: () => detailsRowVisible("usage"),
   location: () => detailsRowVisible("location"),
 };
 
@@ -135,6 +131,7 @@ export function toolBadge(kind: Tool, state: ToolsState): Badge | undefined {
 }
 
 export function toolStatus(kind: Tool, state: ToolsState): string | undefined {
+  if (kind === "context") return meterNote(state.thread, percentText);
   if (kind !== "changes") {
     const badge = toolBadge(kind, state);
     return badge ? attentionNote(badge)?.text : undefined;
@@ -167,11 +164,13 @@ export function Marker(props: { badge?: Badge; testID: string }) {
 }
 
 export function Glyph(props: { kind: Tool; thread: ThreadView; tone: Tone; hover: boolean }) {
+  const used = () => props.kind === "context" ? contextShare(props.thread) : null;
+  const left = () => props.kind === "context" ? limitLeft(tightestLimit(meterLimits(props.thread))) : null;
   return (
-    <If when={props.kind === "context" && contextUsage()?.max} else={
+    <If when={used() !== null || left() !== null} else={
       <Icon name={toolIcon(props.kind, props.thread)} size={16} tone={props.tone} hoverTone={props.hover ? "1" : undefined} />
     }>
-      <UsageRing percent={contextPercent(contextUsage())} identity={props.thread.threadId} toolbar />
+      <MeterGlyph used={used()} left={left()} base={props.tone === "1" ? "fg-1" : "fg-2"} />
     </If>
   );
 }
@@ -187,8 +186,7 @@ export function SummaryContent(props: { thread: ThreadView; kind: ToolPanel }) {
       <If when={props.kind === "links"}><LinkedSummary thread={props.thread} /></If>
       <If when={props.kind === "crew"}><CrewSummary thread={props.thread} /></If>
       <If when={props.kind === "tasks"}><TasksSummary thread={props.thread} /></If>
-      <If when={props.kind === "context"}><ContextSummary thread={props.thread} /></If>
-      <If when={props.kind === "usage"}><LimitsSummary thread={props.thread} /></If>
+      <If when={props.kind === "context"}><MeterSummary thread={props.thread} /></If>
       <If when={props.kind === "location"}><OpenInSummary thread={props.thread} /></If>
     </>
   );
@@ -233,10 +231,10 @@ export function rowNote(kind: Tool, state: ToolsState): JSX.Element {
     terminal: () => undefined,
     side: () => undefined,
     context: () => {
-      const percent = contextPercent(contextUsage());
-      return percent === null ? undefined : plain(percentText(percent / 100));
+      const share = contextShare(thread);
+      const speed = meterSpeed(thread);
+      return plain([share === null ? undefined : percentText(share), speed ? formatSpeed(speed.last) : undefined].filter(Boolean).join(" · "));
     },
-    usage: () => plain(limitsNote(thread)),
     location: () => {
       const editor = opensInEditor(thread) ? preferredEditorFor(thread) : undefined;
       return <Txt size="small" tone={isOnline(thread.envId) ? "3" : "warning"} lines={1} shrink>

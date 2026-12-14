@@ -1,10 +1,10 @@
 import { expect, test } from "nsh/test";
 import type { TurnView, UsageBucketView } from "../../store/types";
 import { selectedMachines, toggleUsageMachine } from "./machines";
-import { axisCost, cacheHitRate, chartSeries, compactNumber, formatCost, formatSpeed, heatLevel, heatQuartiles, historyDays, historyStart, limitGroups, limitRows, percent, periodTotal, resetsIn, shareOf, speedOf, summarize, totalTokens, trendStarts, trendTotals, usageRows, windowLabel } from "./usage";
+import { axisCost, cacheHitRate, chartSeries, compactNumber, formatCost, formatSpeed, heatLevel, heatQuartiles, historyDays, historyStart, limitGroups, limitRows, modelLimitRows, modelSpeed, percent, periodTotal, ranOn, resetsIn, shareOf, speedOf, summarize, totalTokens, trendStarts, trendTotals, usageRows, windowLabel } from "./usage";
 
-const turn = (outputTokens: number | null, streamMs: number | null): TurnView =>
-  ({ turnId: "t", startedAt: 0, endedAt: 1, contextTokens: null, contextWindow: null, outputTokens, streamMs, checkpointFiles: null }) as TurnView;
+const turn = (outputTokens: number | null, streamMs: number | null, modelId: string | null = null): TurnView =>
+  ({ turnId: "t", startedAt: 0, endedAt: 1, contextTokens: null, contextWindow: null, outputTokens, streamMs, modelId, checkpointFiles: null }) as TurnView;
 
 test("Usage follows new machines in all mode and keeps explicit selections", () => {
   const local = { envId: "local" };
@@ -26,6 +26,43 @@ test("speed uses the last measured turn and the weighted session average", () =>
   expect(speed.last).toBe(150);
   expect(speed.tokens).toBe(300);
   expect(speed.average).toBe(900 / 12);
+  expect(speed.peak).toBe(150);
+});
+
+test("a picker model matches the model id its turns report", () => {
+  const opus = { modelId: "opus", name: "Opus 5.5" };
+  const sonnet = { modelId: "sonnet[1m]", name: "Sonnet 5.5" };
+  const codex = { modelId: "gpt-5.5-codex", name: "gpt-5.5-codex" };
+  expect(ranOn(opus, "claude-opus-5-5")).toBe(true);
+  expect(ranOn(opus, "claude-sonnet-5-5")).toBe(false);
+  expect(ranOn(sonnet, "claude-sonnet-5-5")).toBe(true);
+  expect(ranOn(codex, "gpt-5.5-codex")).toBe(true);
+  expect(ranOn(codex, "gpt-5.5")).toBe(false);
+  expect(ranOn({ modelId: "anthropic/claude-haiku-4-5", name: "Claude Haiku 4.5" }, "claude-haiku-4-5-20251001")).toBe(true);
+  const speed = modelSpeed([turn(600, 2_000, "claude-opus-5-5"), turn(900, 3_000, "claude-sonnet-5-5"), turn(400, 2_000, null)], opus)!;
+  expect(speed.last).toBe(300);
+  expect(modelSpeed([turn(900, 3_000, "claude-sonnet-5-5")], opus)).toBeNull();
+});
+
+test("limits follow the selected model and keep account-wide windows", () => {
+  const claude = [{ modelId: "opus", name: "Opus 5.5" }, { modelId: "sonnet", name: "Sonnet 5.5" }, { modelId: "fable", name: "Fable 5.2" }];
+  const limits = { updatedAt: 0, windows: [
+    { kind: "fiveHour" as const, usedPercent: 10 },
+    { kind: "weekly" as const, usedPercent: 20 },
+    { kind: "weekly" as const, scope: "Opus", usedPercent: 30 },
+    { kind: "weekly" as const, scope: "Fable", usedPercent: 40 },
+    { kind: "weekly" as const, scope: "OAuth", usedPercent: 50 },
+  ] };
+  expect(modelLimitRows(limits, 0, claude, claude[0]).map((row) => row.used)).toEqual([10, 20, 30, 50]);
+  expect(modelLimitRows(limits, 0, claude, claude[1]).map((row) => row.used)).toEqual([10, 20, 50]);
+  const agy = [{ modelId: "gemini-3-pro", name: "Gemini 3 Pro" }, { modelId: "claude-sonnet-4-5", name: "Claude Sonnet 4.5" }];
+  const groups = { updatedAt: 0, windows: [
+    { kind: "weekly" as const, scope: "Gemini Models", usedPercent: 5 },
+    { kind: "weekly" as const, scope: "Claude and GPT models", usedPercent: 60 },
+  ] };
+  expect(modelLimitRows(groups, 0, agy, agy[0]).map((row) => row.used)).toEqual([5]);
+  expect(modelLimitRows(groups, 0, agy, agy[1]).map((row) => row.used)).toEqual([60]);
+  expect(modelLimitRows(groups, 0, agy, undefined)).toHaveLength(2);
 });
 
 test("an expired limit stays unknown until the next snapshot", () => {

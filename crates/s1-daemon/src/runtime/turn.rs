@@ -493,10 +493,11 @@ impl Runtime {
         self.finish_turn(&turn, stop, usage);
     }
 
-    pub(super) fn finish_turn(&mut self, turn: &TurnId, stop: StopReason, usage: Usage) {
+    pub(super) fn finish_turn(&mut self, turn: &TurnId, stop: StopReason, mut usage: Usage) {
         let at = now_ms();
-        if let Err(err) = self.store().end_turn(turn, stop, usage.clone(), at) {
-            tracing::error!(thread = %self.thread_id, "turn end save failed: {err}");
+        match self.store().end_turn(turn, stop, usage.clone(), at) {
+            Ok(model) => usage.model_id = model,
+            Err(err) => tracing::error!(thread = %self.thread_id, "turn end save failed: {err}"),
         }
         if let Some(note) = self.background_note.take()
             && !matches!(stop, StopReason::Failed | StopReason::Cancelled)
