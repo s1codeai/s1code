@@ -164,9 +164,7 @@ fn task_id_for(child: &ThreadId) -> TaskId {
 pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskView> {
     let target = args.target.unwrap_or_default();
     if target.environment_id.is_some() {
-        return Err(ToolError::invalid(
-            "Linked environments are not enabled here; say to enable Settings → Labs → Linked environments.",
-        ));
+        return Err(ToolError::linked_environments_off());
     }
     let (_, reservation) = cx.engine.reserve_thread(&cx.scope.thread_id).await?;
     let (parent, parent_run) = delegating_parent(cx, &target)?;

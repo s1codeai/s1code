@@ -78,10 +78,11 @@ impl ToolError {
         Self::new(FailureCode::InvalidRequest, message)
     }
 
-    pub fn unlinked_environment(environment_id: &str) -> Self {
-        Self::invalid(format!(
-            "Environment {environment_id} is not linked. Linked environments are not enabled here; say to enable Settings → Labs → Linked environments."
-        ))
+    pub fn linked_environments_off() -> Self {
+        Self::new(
+            FailureCode::CapabilityDenied,
+            "Linked environments is off on this machine, so no tool can act on another machine. Leave out environmentId to work here.",
+        )
     }
 }
 
@@ -143,7 +144,7 @@ pub fn rpc_detail(error: &s1_protocol::RpcError) -> String {
 pub fn ensure_local(environment_id: Option<&str>) -> ToolResult<()> {
     match environment_id {
         None | Some(super::LOCAL_ENVIRONMENT) => Ok(()),
-        Some(id) => Err(ToolError::unlinked_environment(id)),
+        Some(_) => Err(ToolError::linked_environments_off()),
     }
 }
 
@@ -162,6 +163,18 @@ mod tests {
                 "message": "busy",
             })
         );
+    }
+
+    #[test]
+    fn another_environment_is_refused_like_t3_with_links_off() {
+        assert!(ensure_local(None).is_ok());
+        assert!(ensure_local(Some(crate::mcp::LOCAL_ENVIRONMENT)).is_ok());
+        let error = ensure_local(Some("env_vps")).unwrap_err();
+        assert_eq!(
+            serde_json::to_value(FailurePayload::from(&error)).unwrap()["code"],
+            "capability_denied"
+        );
+        assert!(!error.to_string().contains("Labs"));
     }
 
     #[test]
