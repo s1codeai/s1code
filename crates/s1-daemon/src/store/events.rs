@@ -383,6 +383,27 @@ impl Store {
         Ok(pending_questions(&self.conn.locked(), thread)? > 0)
     }
 
+    pub(crate) fn open_question_ids(
+        &self,
+        thread: &ThreadId,
+        turn: &TurnId,
+    ) -> StoreResult<Vec<RequestId>> {
+        let conn = self.conn.locked();
+        let mut stmt = conn.prepare(
+            "SELECT json_extract(payload_json, '$.request_id') FROM thread_items
+             WHERE thread_id = ?1 AND turn_id = ?2 AND kind = 'question'
+             AND json_extract(payload_json, '$.status') IN ('pending', 'running')
+             ORDER BY first_seq",
+        )?;
+        let ids = stmt
+            .query_map([thread.as_str(), turn.as_str()], |row| {
+                row.get::<_, String>(0)
+            })?
+            .map(|id| id.map(RequestId::from_raw))
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(ids)
+    }
+
     pub(crate) fn timeline_page(
         &self,
         thread: &ThreadId,

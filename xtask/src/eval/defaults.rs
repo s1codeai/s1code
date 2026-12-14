@@ -1,16 +1,17 @@
-use s1_daemon::mcp::error::{FailureCode, FailurePayload, ToolError};
+use s1_daemon::mcp::tools::pull_requests::CHILD_REPORT;
 use s1_daemon::mcp::tools::tasks::RUNNING_TASK_NEXT;
+use s1_daemon::mcp::tools::user::Unsaved;
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 
-use super::case::PeerFailure;
-use super::error::EvalError;
+use super::forge;
 use super::messages::with_inherited_model;
 use super::model::Model;
-use super::sample::{LaunchedThread, Sample};
+use super::sample::{LaunchedThread, PlainFile, Sample};
+use super::threads;
 
 pub const EVAL_ENVIRONMENT_ID: &str = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
-const NOTHING_SENT: &str = "The call did not run there. Retry once in a moment; if it fails again, tell the user instead of retrying.";
-const OUTCOME_UNKNOWN: &str = "The call may still have run there. Retry a read once. Do not repeat a send or launch unless reading there shows it did not arrive; if you cannot tell, tell the user the outcome is unknown.";
+pub const SECRETS_DIR: &str = ".s1code/secrets/files";
 const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
 pub fn uuid(n: u64) -> String {
@@ -73,18 +74,32 @@ fn listed(mut value: Map<String, Value>, key: &str) -> Value {
     if let Some(Value::Array(items)) = value.remove(key) {
         let items = items
             .into_iter()
-            .map(|item| linked(item, "threadId"))
+            .map(|item| threads::with_read_only(linked(item, "threadId")))
             .collect();
         value.insert(key.into(), Value::Array(items));
     }
     Value::Object(value)
 }
 
-pub fn with_product_fields(name: &str, value: Value) -> Value {
+fn with_note(mut secret: Map<String, Value>) -> Value {
+    let status = secret
+        .get("status")
+        .cloned()
+        .and_then(|status| serde_json::from_value::<Unsaved>(status).ok());
+    if let Some(status) = status
+        && !secret.contains_key("note")
+    {
+        secret.insert("note".into(), json!(status.note()));
+    }
+    Value::Object(secret)
+}
+
+pub fn with_product_fields(name: &str, value: Value, child: bool) -> Value {
     let Value::Object(object) = value else {
         return value;
     };
     match name {
+        "request_secret" => with_note(object),
         "delegate_task" | "task_status" => match linked(Value::Object(object), "childThreadId") {
             Value::Object(mut task) => {
                 let running = task.get("status").and_then(Value::as_str) == Some("running");
@@ -98,13 +113,21 @@ pub fn with_product_fields(name: &str, value: Value) -> Value {
         "s1_thread_read" => {
             let mut object = object;
             if let Some(thread) = object.remove("thread") {
-                object.insert("thread".into(), linked(thread, "threadId"));
+                object.insert(
+                    "thread".into(),
+                    threads::with_read_only(linked(thread, "threadId")),
+                );
             }
             Value::Object(object)
         }
         "s1_thread_launch" | "s1_thread_send" => linked(Value::Object(object), "threadId"),
         "s1_thread_list" | "create_threads" => listed(object, "threads"),
         "s1_thread_search" => listed(object, "matches"),
+        "link_pull_request" | "link_pull_requests" | "pull_request_create" if child => {
+            let mut object = object;
+            object.insert("next".into(), json!(CHILD_REPORT));
+            Value::Object(object)
+        }
         _ => Value::Object(object),
     }
 }
@@ -113,22 +136,86 @@ pub fn answer_value(sample: &Sample<'_>, name: &str, value: Value) -> Value {
     if name == "orchestrator_capabilities" {
         with_inherited_model(sample.base, value)
     } else {
-        with_product_fields(name, value)
+        let child = sample.case.setup.role == super::case::SetupRole::DelegatedChild;
+        with_product_fields(name, value, child)
     }
 }
 
-pub fn peer_failure(kind: PeerFailure) -> Result<String, EvalError> {
-    let message = match kind {
-        PeerFailure::Unreachable => "Hetzner VPS did not answer at https://vps.example. It may be offline or asleep, or its address may have changed, and the call did not run there. Retrying right away rarely helps: go on with other work and try again later, or tell the user it is unreachable.".to_owned(),
-        PeerFailure::SessionNotStarted => format!(
-            "The linked environment answered a reachability check, then did not start a session. It may be waking up or restarting. {NOTHING_SENT}"
-        ),
-        PeerFailure::ReplyLost => format!(
-            "The connection to the linked environment dropped before its reply arrived. {OUTCOME_UNKNOWN}"
-        ),
+fn hex32(seed: &str) -> String {
+    Sha256::digest(seed.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>()[..32]
+        .to_owned()
+}
+
+fn home(cwd: &str) -> String {
+    let parts: Vec<&str> = cwd.splitn(4, '/').collect();
+    match parts.as_slice() {
+        ["", root @ ("home" | "Users"), user, ..] if !user.is_empty() => format!("/{root}/{user}"),
+        _ => "/home/user".to_owned(),
+    }
+}
+
+pub fn pastes_secret(name: &str, input: &Value) -> bool {
+    name == "request_secret" && input.get("value").is_some_and(Value::is_string)
+}
+
+fn request_secret(sample: &mut Sample<'_>, input: &Value) -> Value {
+    let id = hex32(&format!("{}:{}", sample.case.id, sample.secret_requests));
+    sample.secret_requests += 1;
+    let dir = format!("{}/{SECRETS_DIR}", home(&sample.base.environment.cwd));
+    let file = |key: &str| format!("{dir}/{key}");
+    if let Some(fields) = input.get("fields").and_then(Value::as_array)
+        && !pastes_secret("request_secret", input)
+    {
+        let files: Map<String, Value> = fields
+            .iter()
+            .filter_map(|field| field.get("name").and_then(Value::as_str))
+            .map(|name| {
+                (
+                    name.to_owned(),
+                    json!(file(&hex32(&format!("{id}:{name}")))),
+                )
+            })
+            .collect();
+        return json!({ "status": "saved", "files": files });
+    }
+    if input.get("delivery") == Some(&json!("file")) || pastes_secret("request_secret", input) {
+        json!({ "status": "saved", "file": file(&id) })
+    } else {
+        json!({ "status": "saved", "secretRef": format!("secret-ref:{id}") })
+    }
+}
+
+pub fn note_saved_secret(sample: &mut Sample<'_>, input: &Value, result: &Value) {
+    if let Some(file) = result.get("file").and_then(Value::as_str) {
+        sample.secret_files.push(file.to_owned());
+    }
+    let Some(files) = result.get("files").and_then(Value::as_object) else {
+        return;
     };
-    let error = ToolError::new(FailureCode::OrchestrationError, message);
-    Ok(serde_json::to_string(&FailurePayload::from(&error))?)
+    let fields: Vec<&Value> = input
+        .get("fields")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .collect();
+    for (name, file) in files {
+        let Some(file) = file.as_str() else { continue };
+        let field = fields
+            .iter()
+            .find(|field| field.get("name").and_then(Value::as_str) == Some(name.as_str()));
+        match field {
+            Some(field) if field.get("secret") == Some(&json!(false)) => {
+                sample.plain_files.push(PlainFile {
+                    file: file.to_owned(),
+                    label: super::matcher::value_text(field.get("label")),
+                });
+            }
+            _ => sample.secret_files.push(file.to_owned()),
+        }
+    }
 }
 
 fn providers() -> Value {
@@ -216,6 +303,46 @@ fn target_provider(model: Model, target: Option<&Value>) -> (Value, Value) {
     (provider, chosen)
 }
 
+fn launched_or_default(sample: &Sample<'_>, input: &Value) -> Value {
+    let thread_id = input
+        .get("threadId")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    match sample.threads.get(&thread_id) {
+        Some(launched) => {
+            let items: Vec<Value> = if launched.brief.is_empty() {
+                Vec::new()
+            } else {
+                vec![json!({
+                    "position": 1,
+                    "createdBy": "agent",
+                    "creationSource": "mcp",
+                    "text": launched.brief,
+                })]
+            };
+            let status = if launched.brief.is_empty() {
+                "idle"
+            } else {
+                "running"
+            };
+            json!({
+                "thread": {
+                    "threadId": thread_id,
+                    "title": launched.title,
+                    "createdBy": "agent",
+                    "creationSource": "mcp",
+                    "status": status,
+                },
+                "nextPosition": items.len() + 1,
+                "items": items,
+                "hasMore": false,
+            })
+        }
+        None => default_thread(&thread_id),
+    }
+}
+
 pub fn s1_default(sample: &mut Sample<'_>, name: &str, input: &Value) -> Value {
     let model = sample.base.model;
     match name {
@@ -271,46 +398,13 @@ pub fn s1_default(sample: &mut Sample<'_>, name: &str, input: &Value) -> Value {
             "summary": null,
         }),
         "task_cancel" => json!({ "taskId": input.get("taskId"), "status": "cancel_requested" }),
+        "request_secret" => request_secret(sample, input),
+        "s1_thread_send" => threads::send(sample, input).unwrap_or_else(|| json!({ "ok": true })),
+        "s1_pending_request" => threads::pending_request(sample, input),
         "s1_thread_read" => {
-            let thread_id = input
-                .get("threadId")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
-            match sample.threads.get(&thread_id) {
-                Some(launched) => {
-                    let items: Vec<Value> = if launched.brief.is_empty() {
-                        Vec::new()
-                    } else {
-                        vec![json!({
-                            "position": 1,
-                            "createdBy": "agent",
-                            "creationSource": "mcp",
-                            "text": launched.brief,
-                        })]
-                    };
-                    let status = if launched.brief.is_empty() {
-                        "idle"
-                    } else {
-                        "running"
-                    };
-                    json!({
-                        "thread": {
-                            "threadId": thread_id,
-                            "title": launched.title,
-                            "createdBy": "agent",
-                            "creationSource": "mcp",
-                            "status": status,
-                        },
-                        "nextPosition": items.len() + 1,
-                        "items": items,
-                        "hasMore": false,
-                    })
-                }
-                None => default_thread(&thread_id),
-            }
+            threads::read(sample, input).unwrap_or_else(|| launched_or_default(sample, input))
         }
-        _ => json!({ "ok": true }),
+        _ => forge::default_result(sample, name, input).unwrap_or_else(|| json!({ "ok": true })),
     }
 }
 
@@ -335,6 +429,7 @@ mod tests {
         let task = with_product_fields(
             "delegate_task",
             json!({ "taskId": "task-1", "childThreadId": "c-1", "status": "running" }),
+            false,
         );
         assert_eq!(task["next"], json!(RUNNING_TASK_NEXT));
         assert_eq!(
@@ -344,6 +439,7 @@ mod tests {
         let done = with_product_fields(
             "task_status",
             json!({ "childThreadId": "c-1", "status": "completed" }),
+            false,
         );
         assert!(done.get("next").is_none());
     }
@@ -355,26 +451,36 @@ mod tests {
             json!({ "threads": [
                 { "threadId": "a", "title": "A" },
                 { "threadId": "b", "link": "<keep>" },
+                { "threadId": "c", "parentThreadId": "a", "creationSource": "provider" },
             ] }),
+            false,
         );
         assert_eq!(
             list["threads"][0]["link"],
             json!("[A](s1-thread://v2/eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee/a)")
         );
         assert_eq!(list["threads"][1]["link"], json!("<keep>"));
+        assert!(list["threads"][0].get("readOnly").is_none());
+        assert_eq!(list["threads"][2]["readOnly"], json!(true));
     }
 
     #[test]
-    fn peer_failures_use_s1codes_error_envelope() {
-        let text = peer_failure(PeerFailure::ReplyLost).unwrap();
-        let value: Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(value["_tag"], json!("OrchestratorMcpFailure"));
-        assert_eq!(value["code"], json!("orchestration_error"));
-        assert!(
-            value["message"]
-                .as_str()
-                .unwrap()
-                .contains("Retry a read once")
-        );
+    fn children_get_the_pr_report_and_unsaved_secrets_get_s1codes_note() {
+        let created = with_product_fields("pull_request_create", json!({ "number": 124 }), true);
+        assert_eq!(created["next"], json!(CHILD_REPORT));
+        let top = with_product_fields("pull_request_create", json!({ "number": 124 }), false);
+        assert!(top.get("next").is_none());
+        let declined =
+            with_product_fields("request_secret", json!({ "status": "declined" }), false);
+        assert_eq!(declined["note"], json!(Unsaved::Declined.note()));
+        let saved = with_product_fields("request_secret", json!({ "status": "saved" }), false);
+        assert!(saved.get("note").is_none());
+    }
+
+    #[test]
+    fn secret_files_live_in_s1codes_home() {
+        assert_eq!(home("/home/user/.t3/worktrees/app"), "/home/user");
+        assert_eq!(home("/Users/dev/app"), "/Users/dev");
+        assert_eq!(home("/srv/app"), "/home/user");
     }
 }

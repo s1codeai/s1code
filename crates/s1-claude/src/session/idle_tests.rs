@@ -251,3 +251,28 @@ async fn idle_timer_rearms_for_each_hold_and_releases_the_cli_after_the_last_one
         session.shutdown().await;
     }
 }
+
+#[test]
+fn a_subagent_finished_background_command_leaves_the_idle_list_like_t3() {
+    let (mut session, mut handle) = session();
+    let listed = |handle: &mut DriverHandle| {
+        std::iter::from_fn(|| handle.events.try_recv().ok())
+            .filter_map(|event| match event {
+                DriverEvent::BackgroundTasks(tasks) => Some(tasks.len()),
+                _ => None,
+            })
+            .last()
+    };
+    session.on_message(
+        &json!({"type":"system","subtype":"background_tasks_changed","tasks":[
+        {"task_id":"audit","task_type":"local_agent","description":"Audit"},
+        {"task_id":"sub-shell","task_type":"local_bash","description":"npm test"}]}),
+    );
+    assert_eq!(listed(&mut handle), Some(1));
+    session.on_message(
+        &json!({"type":"system","subtype":"task_notification","task_id":"sub-shell",
+        "status":"completed","owned_by_subagent":true}),
+    );
+    assert_eq!(listed(&mut handle), Some(0));
+    assert!(session.turn.is_none());
+}

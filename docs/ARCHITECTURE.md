@@ -27,7 +27,7 @@
 
 ## 3. 设计原则与阶段边界
 
-1. **轻量**：服务端无 GUI 依赖，单二进制可丢到任意 Linux / macOS 开发机；客户端由 NSH 渲染为各平台原生视图，没有 Electron 与 WebView。
+1. **轻量**：服务端无 GUI 依赖，单二进制可丢到任意 Linux / macOS 开发机；客户端由 NSH 渲染为各平台原生视图，没有 Electron 与 WebView。唯一的例外是行内渲染沙盒 `app/src/ui/RenderFrame.tsx`：围栏 `mermaid` 与 `html_render` 页面放进受限 WebView（macOS 为 `WKWebView`，Web 为沙盒化 `iframe`），页面开头的内容安全策略禁止一切网络请求，导航一律拒绝，页面只能向宿主报告高度（夹在 80 到 2000）。
 2. **语言边界即职责边界**：长连接、加解密、设备私钥、本机 Daemon 托管、增量同步、状态折叠全部在 Rust；TSX 只做组合与呈现。
 3. **接入照搬 T3 Code**：Claude Code 与 Codex 用各自的原生协议直连用户已安装的 CLI，做法与 T3 Code 一致；驱动层把两家的消息归一化成同一套条目模型，上层不区分来源。
 4. **本地与远程同构**：本机与远程开发机走同一套协议、状态机与同步机制。
@@ -289,6 +289,7 @@ Thread 流的订阅规则：
 - 差异、文件、终端选区与文件提及以结构化 `context` 随 `message.send` 入队并写入时间线。发送和转向时由各 Agent 共用的投影生成 `<s1_context>`，已发送的胶囊可随快照或事件重放恢复。
 - 工具输出的图片保存在服务端条目里。实时事件、快照、历史分页和断线补齐只传图片标记，客户端展开详情时按 `tool.output.image.read` 逐张读取。
 - Agent 回复里的 Markdown 图片和查看过的图片如果是本机路径，一律经线程所在环境的 `workspace.image.read` 读成 `data:` 地址再渲染，客户端从不直接加载路径，远程环境与 Web 因此可用。边界照搬 T3 的 `media-file`：相对路径按线程工作区解析，绝对路径可在工作区外，但需 `filesystem:read` 权限；按解析后的真实扩展名限定图片类型并限制大小，拒绝网络共享路径。
+- 回复里的文件链接和指向文件的行内代码（规则照 T3 `markdownLinks`）在工作台文件面板打开，经同一环境的 `workspace.file.read` 读取，边界照 T3 `WorkspaceFileSystem.readFile`：相对路径限定在线程工作区内，工作区外的绝对路径和 `~/`（该环境 Daemon 用户的主目录）可读，同样需 `filesystem:read` 权限；拒绝网络共享路径和 Daemon 数据目录。远程环境读取的是那台机器上的文件，Web 走同一个请求。
 
 ### 7.3 事件与条目
 
@@ -318,7 +319,8 @@ Thread 流的订阅规则：
 - **工具**：[orchestration-tools.json](./orchestration-tools.json) 中内嵌 33 个工具定义（除品牌名替换外与 T3 逐字一致；尚未实现的非编排产品功能暂不列入）。运行时可见范围更窄，由 `crates/s1-daemon/src/mcp/catalog.rs` 按会话解析：4 个关联环境工具在 M3 前保持隐藏，`s1_background_wait` 仅对支持的 provider（Claude）开放，线程内工具对外部客户端隐藏。所有线程默认挂载，不提供关闭开关。
 - **传输**：Daemon 在本机 HTTP 监听上提供 `/mcp`，每个 Agent 会话一枚 Bearer token；Claude 用 `mcp_set_servers` 注册 HTTP 服务，Codex 在 `thread/start` 配置里注册 `s1code` 与只放阻塞工具的 `s1code-direct`。
 - **规则**：`async` 与 `wait`（≤45 秒，超时升级唤醒），异步子任务逐个唤醒、同批合并、结果内联 16 KB，子任务权限不越级，子线程照常挂工具，不设并发与深度上限。
-- **注入**：Claude 用 `initialize` 的 `appendSystemPrompt`，Codex 用每轮 `turn/start` 的 `additionalContext`，文本取 T3 原文，只去掉未挂载工具的说明。
+- **注入**：Claude 用 `initialize` 的 `appendSystemPrompt`，Codex 用每轮 `turn/start` 的 `additionalContext`，pi 用 `--append-system-prompt`，OpenCode 用会话 `instructions` 条目，ACP Agent 照 T3 前置到提示词并在交互模式、工具或压缩变化后重发（[ORCHESTRATION.md](./ORCHESTRATION.md) §7.4）。文本取 T3 原文，只去掉未挂载工具的说明。
+- **延迟暴露**：不能自己延迟加载工具的 ACP Agent 用 `s1code-tool-exposure: deferred-proxy`，只直接看到核心工具、`tool_search` 与 `tool_call`；Claude 交给自己的 ToolSearch，Codex 与 pi 各自延迟。
 - **多环境**：所有工具带 `environmentId`，Daemon 之间照 T3 peer link（§6.4）。
 
 ---
@@ -341,11 +343,11 @@ Thread 流的订阅规则：
 | :--- | :--- | :--- | :--- |
 | Claude Code | `s1-claude` | 每个 Thread 一个 `claude` 进程，空闲 2 分钟关闭；仍有后台 Agent、后台命令或 Monitor 时照 T3 不关闭，后台工作结束后 Claude 自行发起的回合记为新一轮。在 Unix 外层是 T3 的 `/bin/sh` 看护脚本：fd 4 写入 `ready` 后放行，fd 3 断开（Daemon 退出或崩溃）时结束整个进程组 | stream-json，参数、环境与控制消息和 Claude Agent SDK 0.3.321 相同；审批是 CLI 发来的 `can_use_tool` 控制请求 |
 | Codex | `s1-codex` | 同一提供方实例的 Thread 共用一个 `codex app-server -c thread_unload_delay_secs=0`，空闲 2 分钟释放，下次对话自动重启并 `thread/resume` | 按行 JSON-RPC（不带 `jsonrpc` 字段）：`initialize`、`thread/start` / `thread/resume`、`turn/start`、`turn/interrupt`；审批是服务端请求 |
-| Gemini（`agy`） | `s1-acp` | 每个 Thread 一个 `agy acp` 进程 | 标准 ACP JSON-RPC stdio（一次握手协商 v1 或 v2）；`agy models` 查询目录，`agy login --status` 和 `agy usage --json` 按版本探测账号与额度；前 3 档映射到原生模式，`full-access` 照 T3 映射到原生 `default` 并在客户端自动放行 `session/request_permission` |
-| DeepSeek Harness（`dsh`） | `s1-acp` | 每个 Thread 一个 `dsh --profile acp` 进程 | 标准 ACP JSON-RPC stdio；版本号取 `dsh --version`，因为它的 ACP `agentInfo.version` 写死为 `0.0.1`；`--patch` 将被动探测的会话历史重定向到临时目录并禁用投影缓存；通过 `configOptions` 选择模型与推理强度，支持 HTTP `mcpServers` 与 `session/resume`；权限档位映射到原生 `DSH_PERMISSION_MODE`（逐项审批 `read-only`、自动接受编辑与 `auto` `workspace-write`、完全访问 `danger-full-access`），中途换档在空闲时重启进程并 `session/resume` |
-| pi | `s1-pi` | 每个 Thread 一个 `pi --mode rpc` 进程，换权限档时带当前会话重启 | JSONL RPC；会话扩展通过 HTTP 请求 `/mcp`，pi 0.99 起支持延迟加载工具；通过 `tool_call` 和 `ctx.ui.confirm` 审批；3 档权限（无 `auto`）；探测带 `--no-session`、`--offline` 和 `--no-extensions` |
+| Gemini（`agy`） | `s1-acp` | 每个 Thread 一个 `agy acp` 进程 | 标准 ACP JSON-RPC stdio（一次握手协商 v1 或 v2）；`agy models` 查询目录，`agy login --status` 和 `agy usage --json` 按版本探测账号与额度；前 3 档映射到原生模式，`full-access` 照 T3 映射到原生 `default` 并在客户端自动放行 `session/request_permission`；`/mcp` 照 T3 用 `deferred-proxy` 暴露 |
+| DeepSeek Harness（`dsh`） | `s1-acp` | 每个 Thread 一个 `dsh --profile acp` 进程 | 标准 ACP JSON-RPC stdio；版本号取 `dsh --version`，因为它的 ACP `agentInfo.version` 写死为 `0.0.1`；`--patch` 将被动探测的会话历史重定向到临时目录并禁用投影缓存；通过 `configOptions` 选择模型与推理强度，支持 HTTP `mcpServers` 与 `session/resume`；权限档位映射到原生 `DSH_PERMISSION_MODE`（逐项审批 `read-only`、自动接受编辑与 `auto` `workspace-write`、完全访问 `danger-full-access`），中途换档在空闲时重启进程并 `session/resume`；`/mcp` 照 T3 用 `deferred-proxy` 暴露 |
+| pi | `s1-pi` | 每个 Thread 一个 `pi --mode rpc` 进程，换权限档时带当前会话重启 | JSONL RPC；会话扩展通过 HTTP 请求 `/mcp`，pi 0.99 起照 T3 只直接列出三个核心工具，其余交给 pi 的 `tool_search`；通过 `tool_call` 和 `ctx.ui.confirm` 审批；3 档权限（无 `auto`）；探测带 `--no-session`、`--offline` 和 `--no-extensions` |
 | OpenCode | `s1-opencode` | 同一启动配置的 Thread 共用托管的 `opencode serve --hostname 127.0.0.1 --port <端口>`（随机 `OPENCODE_PASSWORD`），最后一个使用者释放后空闲 30 秒退出 | OpenCode 2.x HTTP + SSE。MCP 按工作目录注册，权限规则只放行当前 Thread 的托管 MCP。权限档位与 Plan 模式通过会话规则设置；只支持 OpenCode 2.x 及以上，旧版本在提供方设置中显示「此版本已不再支持，请升级到最新版本」 |
-| 通用 ACP | `s1-acp` | 按 `settings.json` 中 ACP 实例的配置启动注册表已安装版本或本机自定义命令 | 标准 ACP JSON-RPC stdio，按握手返回的能力声明协商模型、`mcpServers` 与恢复方式；MCP 优先使用 HTTP，其次 stdio，再次 ACP |
+| 通用 ACP | `s1-acp` | 按 `settings.json` 中 ACP 实例的配置启动注册表已安装版本或本机自定义命令 | 标准 ACP JSON-RPC stdio，按握手返回的能力声明协商模型、`mcpServers` 与恢复方式；MCP 优先使用 HTTP，其次 stdio，再次 ACP，以 `deferred-proxy` 暴露 |
 
 两个驱动与假驱动都实现 `s1-provider` 里的 `Provider` trait：Daemon 下发「发一轮 / 打断 / 换档 / 回答审批 / 关闭」，驱动上报「会话就绪 / 流式文本 / 工具条目 / 计划 / 审批请求 / 一轮结束 / 进程退出」，运行时其余部分（增量合并、落盘、本会话白名单、轮次与状态）不区分来源。
 
@@ -603,7 +605,7 @@ GitHub API 凭证按 [r11 M7](./roadmap/revisions/r11.toml) 的约定仅驻留�
 | Connect 解除关联 | 所有者解除关联时，隧道仍有连接则删除失败，要等连接记录消失后重试 | 所有者解除关联时先断开隧道连接再删除 | 关联已撤销，残留连接都已失效，解除关联一次完成（待开发者确认） |
 | 无头主机加入 | 批准后授予请求中的托管隧道与活动发布等能力 | 只授予托管隧道，由现有隧道监督器准备 `cloudflared`；主机仍有待撤销的旧关联时先完成撤销 | s1code 没有活动发布与移动端通知（待开发者确认） |
 | 欢迎页 | 含手机配对一栏；Agent 安装失败时回退到托管运行时下载 | 不含手机一栏；安装只用厂商官方脚本，失败时提示去官网安装；任何已有对话都会跳过首次启动 | 没有移动端应用；不维护托管运行时（待开发者确认） |
-| MCP 克隆项目 | 克隆后由调用方另行登记 | `s1_project_clone` 在克隆成功后登记项目并返回 `projectId`，MCP 项目增改工具不移植 | 开发者于 2026-12-07 决定 |
+| MCP 项目与环境字段 | 项目带脚本、附加目录、图标、置顶、归档，可改目录，`defaultModelSelection` 含模型；环境读取带 `backgroundActivity` 与机器负载 | 只暴露 s1code 有功能的字段，逐项清单见 ORCHESTRATION §13.2 | 开发者于 2026-12-14 决定先不补，功能上线时照 T3 补齐 |
 | 拉取请求时间线 | `T3` 的 `512367af` 在摘要列出当前检查，时间线没有检查与请求审阅事件 | 摘要保留当前检查。时间线按时间合并 `GitHub` 提交上的检查运行与审阅请求、撤销记录 | 审阅页第 3 屏需要区分失败和重跑，不能从当前检查结果或审阅人名单推断历史；开发者于 2026-12-13 同意在 T3 基础上额外优化 |
 | 议题关联来源 | `ThreadIssueLink` 区分手动和 `Agent` 关联，议题行不展示来源 | 关联清单中议题与拉取请求共用来源文案，缺少来源的旧记录按手动关联读取 | 便于从同一清单识别是谁关联了议题；开发者于 2026-12-13 同意在 T3 基础上额外优化 |
 | 评审导览 | 在临时检出中读取提交，客户端轮询运行状态 | 使用 `GitHub` 差异和评审动态组装上下文，沿用标题的文本生成器，环境事件报告进度 | 按 `M19.8` 的接入要求，直接复用现有读取与文本生成接口，生成无需切换检出 |
@@ -627,6 +629,11 @@ GitHub API 凭证按 [r11 M7](./roadmap/revisions/r11.toml) 的约定仅驻留�
 | 连接地址的展示 | Network access 描述里给出地址，路由与诊断列出地址 | 主视图不显示地址；地址只在「添加设备」对话框和连接方式的菜单里 | 开发者于 2026-12-10 要求不向用户展示用不上的地址 |
 | 关闭本地环境 | 服务是应用的子进程，随应用重启停止 | Daemon 独立于应用运行，关闭前先发 `daemon.stop` 停止应用拉起的 Daemon；以后台服务运行的保留，确认框说明 | s1code 的 Daemon 在应用退出后继续运行 |
 | Daemon 详情 | 无 | 设置页不显示 PID、路径与 Socket，About 的诊断信息和日志一行保留排障入口 | 开发者于 2026-12-10 采纳方案建议 |
+| `html_render` 的预检与外网 | 先用 `html_preview` 在无头 Chromium 里截图并量出各宽度的高度（`heights`），远程 URL 照常加载，页面可请求打开链接、放大图片、转发快捷键 | 不做 `html_preview`，引用里没有 `heights`；页面的内容安全策略禁止一切网络请求，桥只接受高度消息，所以没有打开链接、放大图片与快捷键转发；工具描述与参数说明删去 `html_preview`、手机与 T3 字样 | 开发者 2026-12-11 决定（r14 `M9`、`M20.7`） |
+| 密钥卡片 | 待答卡片内联在时间线里，可从 1Password 等密钥服务读取，值存进服务端密钥库 | 待答卡片停靠在输入框上方（与提问、审批同一位置），只支持手动输入，值只在 Daemon 内存里，重启后未交付的 `secretRef` 失效 | 开发者于 2026-12-14 确认 |
+| 通用 ACP 的工具暴露 | 按具体 Agent 选择：有的不延迟，有的 `deferred`，有的 `deferred-proxy` | 通用 ACP 一律 `deferred-proxy`；未知的 `s1code-tool-exposure` 取值报错 | 通用 ACP 可以是任意命令，无法按 Agent 区分；开发者于 2026-12-14 确认 |
+| `html_render` 的页面注入 | 发布时把主题与桥脚本写进存储的页面 | 存储 Agent 给的页面（只内联本地图片），显示时由客户端在开头加内容安全策略、主题变量与高度脚本 | 主题随外观即时生效，旧页面也拿到同一份安全策略（待开发者确认） |
+| 围栏 `mermaid` 渲染器 | `pele` 按图表类型懒加载，链接与图片关闭，`DOMPurify` 清洗后直接插入页面；渲染器载入失败时显示错误与重试 | 内联 `@mermaid-js/tiny` 到沙盒页面（`securityLevel: "strict"`），不支持思维导图、架构图与 KaTeX；渲染或载入失败都回落为代码块；放大打开同一沙盒的大尺寸对话框，而不是图片 | r14 `M9.1` 指定 mermaid 运行库与沙盒；精简版让每个图表少载 2.6 MB（待开发者确认） |
 | 版本号与夜间版 | `main` 保持最近发布的版本，夜间版由工作流在它上面加一个补丁号，正式版发布后由发布机器人把版本号提交回 `main` | `main` 提前一步，始终是下一个要发的正式版：发完立刻升补丁号，夜间版直接用 `main` 的版本，正式版推同名标签；夜间版不比最新正式版新时发布失败，OTA 比对原生代码时忽略只改版本号的行 | 开发者于 2026-12-11 决定；沿用现有「标签必须等于 `Cargo.toml` 版本」的发布检查，不需要能直接推 `main` 的发布机器人 |
 | 更新确认框 | 「全部更新」和安装重启前一律弹确认框 | 只在会中断运行中的任务、涉及其他机器或需要手动下载时弹确认框；只动本机且无运行中任务时直接开始，重启前保留 5 秒「稍后」倒计时 | 开发者于 2026-12-14 决定，检查与确认分开，检查不再弹框 |
 | 关于页的更新入口 | 应用一行检查本应用并顺带刷新提供方 | 同一个按钮一次检查应用、各机器 Daemon 和提供方，状态与进度在这一行原地显示；标题栏不另设按钮，`⌘K` 只留「检查更新」一条 | 开发者于 2026-12-14 决定只留一个入口 |

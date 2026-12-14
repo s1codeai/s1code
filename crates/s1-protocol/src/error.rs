@@ -43,6 +43,7 @@ string_enum! {
         RestartUnsupported => "restart_unsupported",
         UpdateUnsupported => "update_unsupported",
         UpdateFailed => "update_failed",
+        AgentStopped => "agent_stopped",
         Internal => "internal",
     }
 }

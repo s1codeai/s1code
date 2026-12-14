@@ -82,6 +82,15 @@ fn token(h: &Harness) -> String {
 }
 
 async fn post(endpoint: &str, token: Option<&str>, body: &Value) -> (u16, String) {
+    post_with(endpoint, token, "", body).await
+}
+
+async fn post_with(
+    endpoint: &str,
+    token: Option<&str>,
+    headers: &str,
+    body: &Value,
+) -> (u16, String) {
     let url = endpoint.strip_prefix("http://").unwrap();
     let (authority, path) = url.split_once('/').unwrap();
     let mut stream = TcpStream::connect(authority).await.unwrap();
@@ -90,7 +99,7 @@ async fn post(endpoint: &str, token: Option<&str>, body: &Value) -> (u16, String
         .map(|t| format!("Authorization: Bearer {t}\r\n"))
         .unwrap_or_default();
     let request = format!(
-        "POST /{path} HTTP/1.1\r\nHost: {authority}\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nMCP-Protocol-Version: 2025-06-18\r\n{auth}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "POST /{path} HTTP/1.1\r\nHost: {authority}\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nMCP-Protocol-Version: 2025-06-18\r\n{auth}{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     stream.write_all(request.as_bytes()).await.unwrap();
@@ -197,7 +206,7 @@ async fn serves_t3_tools_over_http_with_a_bearer_token() {
     assert!(remote["result"].get("structuredContent").is_none());
     let failure = tool_output(&remote["result"]);
     assert_eq!(failure["_tag"], "OrchestratorMcpFailure");
-    assert_eq!(failure["code"], "invalid_request");
+    assert_eq!(failure["code"], "capability_denied");
 
     let unknown = rpc(
         &h,
@@ -1733,6 +1742,14 @@ async fn worktree_tools_follow_t3() {
     .await;
     assert_eq!(taken["_tag"], "WorktreeMcpFailure");
     assert_eq!(taken["code"], "invalid_request");
+    let hooked = home.path().join("hook-ran");
+    for name in ["post-checkout", "reference-transaction"] {
+        let hook = format!("#!/bin/sh\necho {name} >> '{}'\n", hooked.display());
+        #[cfg(unix)]
+        s1_provider::testing::install_script(&root.join(".git/hooks"), name, &hook);
+        #[cfg(windows)]
+        std::fs::write(root.join(".git/hooks").join(name), hook).unwrap();
+    }
     let mut frames = h.engine.hub().subscribe_thread(&h.thread.thread_id);
     let moved = call(
         &h,
@@ -1764,6 +1781,24 @@ async fn worktree_tools_follow_t3() {
     );
     let thread = h.engine.store().thread(&h.thread.thread_id).unwrap();
     assert_eq!(thread.branch.as_deref(), Some("feature/y"));
+    assert!(
+        !hooked.exists(),
+        "repository hooks ran during a handoff below Full access"
+    );
+    let worktree = std::path::PathBuf::from(thread.worktree_path.clone().unwrap());
+    git(&worktree, &["checkout", "-q", "-b", "feature/shell"]).await;
+    let switched = call(&h, &token, "s1_worktree_status", json!({})).await;
+    assert_eq!(switched["attached"], true);
+    assert_eq!(switched["branch"], "feature/shell", "{switched}");
+    assert_eq!(
+        h.engine
+            .store()
+            .thread(&h.thread.thread_id)
+            .unwrap()
+            .branch
+            .as_deref(),
+        Some("feature/shell")
+    );
     let again = call(
         &h,
         &token,
@@ -2036,4 +2071,1679 @@ async fn thread_tools_agree_on_stored_background_work() {
     .await;
     assert!(settle["sequence"].is_number(), "{settle}");
     assert!(store.thread(&id).unwrap().organization.settled());
+}
+
+#[tokio::test]
+async fn sends_refuse_question_blocked_and_provider_run_threads_like_t3() {
+    let h = paced_harness(Duration::from_millis(400), PermissionMode::FullAccess).await;
+    start_parent_turn(&h).await;
+    let token = token(&h);
+    let mut changes = h.engine.notices().subscribe();
+    let started = call(
+        &h,
+        &token,
+        "delegate_task",
+        json!({ "task": "Pick storage", "target": {"model": "inbox-question"} }),
+    )
+    .await;
+    let child_id = started["childThreadId"].as_str().unwrap().to_owned();
+    let child = s1_protocol::ids::ThreadId::from_raw(child_id.clone());
+    let store = h.engine.store().clone();
+    until_noticed(&mut changes, || {
+        store.thread(&child).unwrap().pending_request.is_some()
+    })
+    .await;
+
+    let read = call(
+        &h,
+        &token,
+        "s1_thread_read",
+        json!({ "threadId": child_id }),
+    )
+    .await;
+    let request_id = read["thread"]["pendingQuestionRequestIds"][0]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(read["thread"].get("readOnly").is_none());
+    assert!(read["thread"].get("pinned").is_none());
+    assert!(read.get("earlierPosition").is_none());
+    assert_eq!(read["recentRuns"].as_array().unwrap().len(), 1);
+    let listed = call(
+        &h,
+        &token,
+        "s1_thread_list",
+        json!({ "includeSubagents": true }),
+    )
+    .await;
+    let row = listed["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["threadId"] == child_id.as_str())
+        .unwrap()
+        .clone();
+    assert_eq!(row["waitingForInput"], true);
+
+    let blocked = call(
+        &h,
+        &token,
+        "s1_thread_send",
+        json!({ "threadId": child_id, "message": "Use SQLite" }),
+    )
+    .await;
+    assert_eq!(blocked["code"], "thread_not_sendable", "{blocked}");
+    assert_eq!(
+        blocked["message"],
+        format!(
+            "Nothing was sent: thread {child_id} is waiting on a question, and a message cannot reach it. Read the question with s1_pending_request action read, threadId {child_id}, and requestId {request_id}. Answer it with action respond only when the answer follows from the user's instructions; otherwise ask the user. Never guess an answer."
+        )
+    );
+    assert!(store.queued(&child).unwrap().is_empty());
+
+    let unknown = call(
+        &h,
+        &token,
+        "s1_pending_request",
+        json!({ "action": "respond", "threadId": child_id, "requestId": request_id, "answers": { "storage": "SQLite" } }),
+    )
+    .await;
+    assert_eq!(
+        unknown["message"],
+        "No question has the id \"storage\". Key each answer by a question id."
+    );
+    let quoted = call(
+        &h,
+        &token,
+        "s1_pending_request",
+        json!({
+            "action": "respond",
+            "threadId": child_id,
+            "requestId": request_id,
+            "answers": { "\"Which sandbox change should we review?\"": "SQLite" }
+        }),
+    )
+    .await;
+    assert!(quoted["sequence"].is_u64(), "{quoted}");
+
+    let native = store
+        .create_thread(
+            NewThread {
+                project_id: h.thread.project_id.clone(),
+                parent_thread_id: Some(h.thread.thread_id.clone()),
+                title: "Explore".into(),
+                agent_id: "fake".into(),
+                model_id: None,
+                effort: None,
+                service_tier: None,
+                permission_mode: PermissionMode::FullAccess,
+                interaction_mode: Default::default(),
+                created_by: s1_protocol::model::Actor::Agent,
+                creation_source: s1_protocol::model::CreationSource::Provider,
+            },
+            now_ms(),
+        )
+        .unwrap();
+    let own = call(
+        &h,
+        &token,
+        "s1_thread_send",
+        json!({ "threadId": native.thread_id, "message": "Stop" }),
+    )
+    .await;
+    assert_eq!(own["code"], "thread_not_sendable");
+    assert_eq!(
+        own["message"],
+        format!(
+            "Nothing was sent: thread {} is a subagent its provider runs, so it is read-only. Do not send to it again. s1_thread_read shows its work. It is your own subagent: use your provider's subagent tool if it can still reach it.",
+            native.thread_id
+        )
+    );
+    let other = sibling(&h);
+    let mut other_frames = h.engine.hub().subscribe_thread(&other.thread_id);
+    h.engine
+        .store()
+        .enqueue_message(
+            &other.thread_id,
+            &s1_protocol::ids::ClientMsgId::from_raw("sibling"),
+            "Work",
+            now_ms(),
+        )
+        .unwrap();
+    h.engine.wake(&other.thread_id);
+    until_active_run(&h, &mut other_frames, &other.thread_id).await;
+    let theirs = call(
+        &h,
+        &token_for(&h, &other),
+        "s1_thread_send",
+        json!({ "threadId": native.thread_id, "message": "Stop" }),
+    )
+    .await;
+    assert!(
+        theirs["message"].as_str().unwrap().ends_with(&format!(
+            " To change its work, message its parent thread {}.",
+            h.thread.thread_id
+        )),
+        "{theirs}"
+    );
+    assert!(store.queued(&native.thread_id).unwrap().is_empty());
+    let read = call(
+        &h,
+        &token,
+        "s1_thread_read",
+        json!({ "threadId": native.thread_id }),
+    )
+    .await;
+    assert_eq!(read["thread"]["readOnly"], true);
+    assert!(read["recentRuns"].as_array().unwrap().is_empty());
+    let waited = call(
+        &h,
+        &token,
+        "s1_thread_wait",
+        json!({ "threadId": native.thread_id, "timeoutMs": 50000 }),
+    )
+    .await;
+    assert_eq!(waited["code"], "invalid_request");
+    assert_eq!(
+        waited["message"],
+        "timeoutMs (50000) exceeds the 45000 ms maximum for s1_thread_wait. Pass timeoutMs <= 45000 (default 30000) and call again on timeout."
+    );
+}
+
+#[tokio::test]
+async fn launched_threads_wake_their_caller_once_when_asked_like_t3() {
+    let h = paced_harness(Duration::from_millis(200), PermissionMode::FullAccess).await;
+    start_parent_turn(&h).await;
+    let token = token(&h);
+    let mut changes = h.engine.notices().subscribe();
+    let launched = call(
+        &h,
+        &token,
+        "s1_thread_launch",
+        json!({ "title": "Check docs", "message": "Read the docs", "notifyOnCompletion": true }),
+    )
+    .await;
+    let thread_id = launched["threadId"].as_str().unwrap().to_owned();
+    let link = launched["link"].as_str().unwrap().to_owned();
+    let expected = format!(
+        "The thread you launched, {link}, ended: completed. Read it with s1_thread_read threadId {thread_id}."
+    );
+    let store = h.engine.store().clone();
+    let parent = h.thread.thread_id.clone();
+    let noticed = |store: &Store| -> usize {
+        let queued = store
+            .queued(&parent)
+            .unwrap()
+            .into_iter()
+            .filter(|entry| entry.text == expected)
+            .count();
+        let delivered = store
+            .timeline(&parent)
+            .unwrap()
+            .into_iter()
+            .filter(
+                |item| matches!(&item.body, ItemBody::UserMsg { text, .. } if *text == expected),
+            )
+            .count();
+        queued + delivered
+    };
+    until_noticed(&mut changes, || noticed(&store) == 1).await;
+    let quiet = call(
+        &h,
+        &token,
+        "s1_thread_launch",
+        json!({ "title": "Quiet", "message": "Read the docs" }),
+    )
+    .await;
+    let quiet_id = s1_protocol::ids::ThreadId::from_raw(quiet["threadId"].as_str().unwrap());
+    until_run_ended(&h, &quiet_id).await;
+    assert_eq!(noticed(&store), 1);
+    assert!(
+        !store
+            .queued(&parent)
+            .unwrap()
+            .iter()
+            .any(|entry| entry.text.contains("Quiet"))
+    );
+}
+
+fn thread_with_modes(
+    h: &Harness,
+    permission_mode: PermissionMode,
+    interaction_mode: s1_protocol::task::InteractionMode,
+) -> ThreadSummary {
+    h.engine
+        .store()
+        .create_thread(
+            NewThread {
+                project_id: h.thread.project_id.clone(),
+                parent_thread_id: None,
+                title: "Caller".into(),
+                agent_id: "fake".into(),
+                model_id: None,
+                effort: None,
+                service_tier: None,
+                permission_mode,
+                interaction_mode,
+                created_by: Default::default(),
+                creation_source: Default::default(),
+            },
+            now_ms(),
+        )
+        .unwrap()
+}
+
+fn make_live(h: &Harness, thread: &ThreadSummary) {
+    h.engine
+        .store()
+        .start_turn(
+            &thread.thread_id,
+            &TurnId::new(),
+            TurnTrigger::User,
+            now_ms(),
+        )
+        .unwrap();
+}
+
+fn with_home(h: &Harness) -> tempfile::TempDir {
+    let home = tempfile::tempdir().unwrap();
+    h.engine.set_paths(DaemonPaths {
+        home: home.path().to_path_buf(),
+        ..Default::default()
+    });
+    home
+}
+
+fn real_dir(parent: &std::path::Path, name: &str) -> String {
+    let path = parent.join(name);
+    std::fs::create_dir_all(&path).unwrap();
+    canonicalize(&path).unwrap().display().to_string()
+}
+
+#[tokio::test]
+async fn environment_and_review_guide_tools_are_listed_for_every_thread_like_t3() {
+    let h = harness().await;
+    let limited = thread_with_modes(
+        &h,
+        PermissionMode::AutoAcceptEdits,
+        s1_protocol::task::InteractionMode::Default,
+    );
+    let list = rpc(&h, &token_for(&h, &limited), "tools/list", json!({})).await;
+    let names: Vec<&str> = list["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    for name in [
+        "s1_project_create",
+        "s1_project_update",
+        "s1_project_delete",
+        "s1_project_clone",
+        "s1_environment_read",
+        "s1_environment_preferences_update",
+        "write_pull_request_guides",
+        "read_pull_request_guide",
+    ] {
+        assert!(names.contains(&name), "{name} is not listed");
+    }
+}
+
+#[tokio::test]
+async fn project_tools_register_update_and_delete_like_t3() {
+    let h = harness().await;
+    let home = with_home(&h);
+    let token = token(&h);
+    let root = real_dir(home.path(), "app");
+    let create = json!({"title":"App","workspaceRoot":root});
+    let idle = call(&h, &token, "s1_project_create", create.clone()).await;
+    assert_eq!(idle["code"], "parent_not_active", "{idle}");
+    make_live(&h, &h.thread);
+
+    let created = call(&h, &token, "s1_project_create", create.clone()).await;
+    assert_eq!(created["title"], "App", "{created}");
+    assert_eq!(created["workspaceRoot"], root.as_str());
+    assert_eq!(created["defaultModelSelection"], Value::Null);
+    let id = created["id"].as_str().unwrap().to_owned();
+    let read = call(&h, &token, "s1_project_read", json!({"projectId":id})).await;
+    assert_eq!(read["workspaceRoot"], root.as_str());
+
+    let again = call(&h, &token, "s1_project_create", create).await;
+    assert_eq!(again["code"], "invalid_request");
+    assert_eq!(
+        again["message"],
+        "The workspace is already registered to a project."
+    );
+    let model = call(
+        &h,
+        &token,
+        "s1_project_create",
+        json!({"title":"Other","workspaceRoot":real_dir(home.path(), "other"),"defaultModelSelection":{"instanceId":"fake"}}),
+    )
+    .await;
+    assert_eq!(
+        model["message"],
+        "Creating a project does not set its default model; set defaultModelSelection afterwards with s1_project_update."
+    );
+    let titled = call(
+        &h,
+        &token,
+        "s1_project_create",
+        json!({"title":"Fresh idea","defaultModelSelection":null}),
+    )
+    .await;
+    let fresh = std::path::PathBuf::from(titled["workspaceRoot"].as_str().unwrap());
+    assert_eq!(titled["title"], "Fresh idea", "{titled}");
+    assert!(fresh.join("README.md").is_file());
+    assert!(fresh.join(".git").exists());
+    let titled_model = call(
+        &h,
+        &token,
+        "s1_project_create",
+        json!({"title":"Else","defaultModelSelection":{"instanceId":"fake"}}),
+    )
+    .await;
+    assert_eq!(
+        titled_model["message"],
+        "A project started from its title takes only a title; set defaultModelSelection afterwards with s1_project_update."
+    );
+
+    let updated = call(
+        &h,
+        &token,
+        "s1_project_update",
+        json!({"projectId":id,"title":"Renamed","autoPull":true,"defaultThreadEnvMode":"worktree","defaultModelSelection":{"instanceId":"fake"}}),
+    )
+    .await;
+    assert_eq!(updated["title"], "Renamed", "{updated}");
+    assert_eq!(updated["autoPull"], true);
+    assert_eq!(updated["defaultThreadEnvMode"], "worktree");
+    assert_eq!(updated["defaultModelSelection"]["instanceId"], "fake");
+    let read = call(&h, &token, "s1_project_read", json!({"projectId":id})).await;
+    assert_eq!(read["title"], "Renamed");
+    assert_eq!(read["autoPull"], true);
+    assert_eq!(read["defaultThreadEnvMode"], "worktree");
+    let project_id = s1_protocol::ids::ProjectId::from_raw(&id);
+    assert_eq!(
+        h.engine.store().project(&project_id).unwrap().name,
+        "Renamed"
+    );
+    let cleared = call(
+        &h,
+        &token,
+        "s1_project_update",
+        json!({"projectId":id,"defaultModelSelection":null,"defaultThreadEnvMode":null,"autoPull":false}),
+    )
+    .await;
+    assert_eq!(cleared["defaultModelSelection"], Value::Null, "{cleared}");
+    assert_eq!(cleared["defaultThreadEnvMode"], Value::Null);
+    assert_eq!(cleared["autoPull"], false);
+    assert_eq!(cleared["title"], "Renamed");
+    let missing = call(
+        &h,
+        &token,
+        "s1_project_update",
+        json!({"projectId":"prj_missing","title":"X"}),
+    )
+    .await;
+    assert_eq!(missing["code"], "invalid_request");
+    assert_eq!(missing["message"], "The project was not found.");
+
+    h.engine
+        .store()
+        .create_thread(
+            NewThread {
+                project_id: project_id.clone(),
+                parent_thread_id: None,
+                title: "Work".into(),
+                agent_id: "fake".into(),
+                model_id: None,
+                effort: None,
+                service_tier: None,
+                permission_mode: PermissionMode::FullAccess,
+                interaction_mode: Default::default(),
+                created_by: Default::default(),
+                creation_source: Default::default(),
+            },
+            now_ms(),
+        )
+        .unwrap();
+    let busy = call(&h, &token, "s1_project_delete", json!({"projectId":id})).await;
+    assert_eq!(busy["code"], "invalid_request");
+    assert_eq!(
+        busy["message"],
+        "The project is not empty; force=true is required to delete it."
+    );
+    assert!(h.engine.store().project(&project_id).is_ok());
+    let deleted = call(
+        &h,
+        &token,
+        "s1_project_delete",
+        json!({"projectId":id,"force":true}),
+    )
+    .await;
+    assert_eq!(deleted["id"], id.as_str(), "{deleted}");
+    let gone = call(&h, &token, "s1_project_read", json!({"projectId":id})).await;
+    assert_eq!(gone["code"], "invalid_request");
+    assert!(std::path::Path::new(&root).is_dir());
+    let deleted_again = call(&h, &token, "s1_project_delete", json!({"projectId":id})).await;
+    assert_eq!(deleted_again["message"], "The project was not found.");
+
+    let scratch = h.engine.ensure_scratch_project().await.unwrap();
+    let refused = call(
+        &h,
+        &token,
+        "s1_project_delete",
+        json!({"projectId":scratch.project_id,"force":true}),
+    )
+    .await;
+    assert_eq!(
+        refused["message"],
+        "\"No project\" is the built-in scratch project and cannot be deleted through MCP. The user can remove it in Settings."
+    );
+}
+
+#[tokio::test]
+async fn environment_writes_need_a_live_full_access_default_caller() {
+    use s1_protocol::task::InteractionMode;
+    let h = harness().await;
+    let home = with_home(&h);
+    let denied = "Changing projects or environment settings needs a live full-access/default calling thread or a full-access client.";
+    for (permission, interaction) in [
+        (PermissionMode::AutoAcceptEdits, InteractionMode::Default),
+        (PermissionMode::FullAccess, InteractionMode::Plan),
+    ] {
+        let caller = thread_with_modes(&h, permission, interaction);
+        make_live(&h, &caller);
+        let token = token_for(&h, &caller);
+        for (tool, args) in [
+            (
+                "s1_project_create",
+                json!({"title":"App","workspaceRoot":real_dir(home.path(), "app")}),
+            ),
+            (
+                "s1_project_update",
+                json!({"projectId":h.thread.project_id,"title":"X"}),
+            ),
+            (
+                "s1_project_delete",
+                json!({"projectId":h.thread.project_id,"force":true}),
+            ),
+            (
+                "s1_project_clone",
+                json!({"remoteUrl":"https://github.com/acme/demo","destinationPath":home.path().join("clone")}),
+            ),
+            (
+                "s1_environment_preferences_update",
+                json!({"enableProviderUpdateChecks":false}),
+            ),
+        ] {
+            let refused = call(&h, &token, tool, args).await;
+            assert_eq!(refused["code"], "capability_denied", "{tool}: {refused}");
+            assert_eq!(refused["message"], denied);
+        }
+    }
+    assert_eq!(h.engine.store().projects().unwrap().len(), 1);
+    assert!(h.engine.settings().maintenance.agent_update_checks());
+}
+
+#[tokio::test]
+async fn environment_read_and_preferences_update_round_trip_like_t3() {
+    let h = harness().await;
+    let token = token(&h);
+    let read = call(&h, &token, "s1_environment_read", json!({})).await;
+    assert_eq!(read["environmentId"], "local", "{read}");
+    assert_eq!(read["label"], "test");
+    assert!(
+        read["serverVersion"]
+            .as_str()
+            .is_some_and(|v| !v.is_empty())
+    );
+    assert!(
+        ["darwin", "linux", "windows", "unknown"]
+            .contains(&read["platform"]["os"].as_str().unwrap())
+    );
+    assert!(["arm64", "x64", "other"].contains(&read["platform"]["arch"].as_str().unwrap()));
+    assert!(read.get("machine").is_none());
+    let preferences = &read["preferences"];
+    assert!(preferences.get("defaultThreadEnvMode").is_none());
+    assert!(preferences.get("backgroundActivity").is_none());
+    assert_eq!(preferences["newWorktreesStartFromOrigin"], true);
+    assert_eq!(preferences["enableProviderUpdateChecks"], true);
+    assert_eq!(
+        preferences["sourceControlWritingStyle"],
+        json!({"mode":"repo_conventions","followChangeRequestTemplates":true,"customInstructions":"","truncated":false})
+    );
+    let elsewhere = call(
+        &h,
+        &token,
+        "s1_environment_read",
+        json!({"environmentId":"vps"}),
+    )
+    .await;
+    assert_eq!(elsewhere["code"], "capability_denied");
+
+    let patch = json!({
+        "defaultThreadEnvMode":"worktree",
+        "newWorktreesStartFromOrigin":false,
+        "enableProviderUpdateChecks":false,
+        "sourceControlWritingStyle":{"mode":"custom","customInstructions":format!("{}é", "x".repeat(3999))}
+    });
+    let idle = call(
+        &h,
+        &token,
+        "s1_environment_preferences_update",
+        patch.clone(),
+    )
+    .await;
+    assert_eq!(idle["code"], "parent_not_active", "{idle}");
+    make_live(&h, &h.thread);
+    let updated = call(&h, &token, "s1_environment_preferences_update", patch).await;
+    assert_eq!(updated["defaultThreadEnvMode"], "worktree", "{updated}");
+    assert_eq!(updated["newWorktreesStartFromOrigin"], false);
+    assert_eq!(updated["enableProviderUpdateChecks"], false);
+    let style = &updated["sourceControlWritingStyle"];
+    assert_eq!(style["mode"], "custom");
+    assert_eq!(style["followChangeRequestTemplates"], true);
+    assert_eq!(style["truncated"], false);
+    assert_eq!(
+        style["customInstructions"]
+            .as_str()
+            .unwrap()
+            .chars()
+            .count(),
+        4000
+    );
+    let settings = h.engine.settings();
+    assert_eq!(
+        settings.worktree_launch.mode,
+        Some(s1_protocol::settings::ThreadEnvMode::Worktree)
+    );
+    assert_eq!(settings.worktree_launch.start_from_origin, Some(false));
+    assert!(!settings.maintenance.agent_update_checks());
+    let read = call(&h, &token, "s1_environment_read", json!({})).await;
+    assert_eq!(read["preferences"], updated);
+
+    let longer = call(
+        &h,
+        &token,
+        "s1_environment_preferences_update",
+        json!({"sourceControlWritingStyle":{"customInstructions":format!("{}👍🏽", "x".repeat(3999))}}),
+    )
+    .await;
+    let style = &longer["sourceControlWritingStyle"];
+    assert_eq!(style["truncated"], true, "{longer}");
+    assert_eq!(style["customInstructions"], "x".repeat(3999));
+    assert_eq!(longer["enableProviderUpdateChecks"], false);
+    let cleared = call(
+        &h,
+        &token,
+        "s1_environment_preferences_update",
+        json!({"sourceControlWritingStyle":{"customInstructions":""},"enableProviderUpdateChecks":true}),
+    )
+    .await;
+    assert_eq!(
+        cleared["sourceControlWritingStyle"]["customInstructions"],
+        ""
+    );
+    assert_eq!(cleared["enableProviderUpdateChecks"], true);
+    assert_eq!(cleared["defaultThreadEnvMode"], "worktree");
+
+    let unknown = call(
+        &h,
+        &token,
+        "s1_environment_preferences_update",
+        json!({"defaultThreadEnvMode":"cloud"}),
+    )
+    .await;
+    assert!(unknown.to_string().contains("cloud"), "{unknown}");
+    assert_eq!(
+        h.engine.settings().worktree_launch.mode,
+        Some(s1_protocol::settings::ThreadEnvMode::Worktree)
+    );
+}
+
+#[tokio::test]
+async fn review_guide_tools_report_each_pull_request_like_t3() {
+    let h = harness().await;
+    let token = token(&h);
+    let checkout = tempfile::tempdir().unwrap();
+    let root = canonicalize(checkout.path()).unwrap();
+    for args in [
+        vec!["init", "--initial-branch=main"],
+        vec!["remote", "add", "origin", "git@github.com:acme/demo.git"],
+    ] {
+        let status = std::process::Command::new("git")
+            .args(&args)
+            .current_dir(&root)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+    h.engine
+        .store()
+        .create_project(&root.display().to_string(), "demo", None, now_ms())
+        .unwrap();
+    let guides = json!({"pullRequests":[
+        {"url":"https://github.com/acme/demo/pull/7"},
+        {"repository":"other/repo","number":3},
+        {"repository":"acme/demo"}
+    ]});
+    let idle = call(&h, &token, "write_pull_request_guides", guides.clone()).await;
+    assert_eq!(idle["code"], "parent_not_active", "{idle}");
+    make_live(&h, &h.thread);
+    let written = call(&h, &token, "write_pull_request_guides", guides).await;
+    assert_eq!(
+        written["guides"][0],
+        json!({"host":"github.com","repository":"acme/demo","number":7,"url":"https://github.com/acme/demo/pull/7","outcome":"failed","detail":"Review guides are off. Turn them on in Settings → Source control."}),
+        "{written}"
+    );
+    assert_eq!(
+        written["guides"][1],
+        json!({"host":"github.com","repository":"other/repo","number":3,"url":"https://github.com/other/repo/pull/3","outcome":"failed","detail":"No project in this environment is a checkout of other/repo, so its pull requests cannot be read here. Add one with s1_project_create."})
+    );
+    assert_eq!(
+        written["guides"][2],
+        json!({"host":"","repository":"acme/demo","number":0,"url":"","outcome":"failed","detail":"Pass a pull request URL or its repository and number."})
+    );
+    let too_many: Vec<Value> = (1..=21)
+        .map(|number| json!({"repository":"acme/demo","number":number}))
+        .collect();
+    let refused = call(
+        &h,
+        &token,
+        "write_pull_request_guides",
+        json!({"pullRequests":too_many}),
+    )
+    .await;
+    assert!(refused.to_string().contains("pullRequests"), "{refused}");
+
+    let unknown = call(
+        &h,
+        &token,
+        "read_pull_request_guide",
+        json!({"repository":"other/repo","number":3}),
+    )
+    .await;
+    assert_eq!(
+        unknown["message"],
+        "No project in this environment is a checkout of other/repo, so its pull requests cannot be read here. Add one with s1_project_create.",
+        "{unknown}"
+    );
+    let unresolved = call(&h, &token, "read_pull_request_guide", json!({})).await;
+    assert_eq!(
+        unresolved["message"], "Pass a pull request URL or its repository and number.",
+        "{unresolved}"
+    );
+}
+
+struct SecretHarness {
+    h: Harness,
+    token: String,
+    data: tempfile::TempDir,
+}
+
+async fn secret_harness() -> SecretHarness {
+    let data = tempfile::tempdir().unwrap();
+    let store = Arc::new(Store::open(&data.path().join("db").join("s1.db")).unwrap());
+    let engine = Engine::new(store.clone(), common::fake_launcher(Duration::ZERO), "test");
+    engine.refresh_agents().await;
+    engine.set_paths(DaemonPaths {
+        home: data.path().join("home"),
+        ..Default::default()
+    });
+    let endpoint = engine.start_mcp().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let project = store
+        .create_project(&dir.path().display().to_string(), "repo", None, now_ms())
+        .unwrap();
+    let thread = store
+        .create_thread(
+            NewThread {
+                project_id: project.project_id,
+                parent_thread_id: None,
+                title: "Secrets".into(),
+                agent_id: "fake".into(),
+                model_id: Some("steer".into()),
+                effort: None,
+                service_tier: None,
+                permission_mode: PermissionMode::FullAccess,
+                interaction_mode: Default::default(),
+                created_by: Default::default(),
+                creation_source: Default::default(),
+            },
+            now_ms(),
+        )
+        .unwrap();
+    let h = Harness {
+        engine,
+        endpoint,
+        thread,
+        _dir: dir,
+    };
+    start_parent_turn(&h).await;
+    let token = token(&h);
+    SecretHarness { h, token, data }
+}
+
+impl SecretHarness {
+    fn call(&self, name: &'static str, arguments: Value) -> tokio::task::JoinHandle<Value> {
+        let endpoint = self.h.endpoint.clone();
+        let token = self.token.clone();
+        tokio::spawn(async move {
+            let (status, body) = post(
+                &endpoint,
+                Some(&token),
+                &json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": arguments } }),
+            )
+            .await;
+            assert_eq!(status, 200, "{body}");
+            tool_output(&json_body(&body)["result"])
+        })
+    }
+
+    fn card(&self, status: ItemStatus) -> Option<Item> {
+        self.h
+            .engine
+            .store()
+            .timeline(&self.h.thread.thread_id)
+            .unwrap()
+            .into_iter()
+            .filter(|item| matches!(item.body, ItemBody::SecretRequest { .. }))
+            .find(|item| item.status == status)
+    }
+
+    async fn pending_card(
+        &self,
+        frames: &mut broadcast::Receiver<s1_protocol::rpc::EventFrame>,
+    ) -> Item {
+        until_published(frames, || self.card(ItemStatus::Pending).is_some()).await;
+        self.card(ItemStatus::Pending).unwrap()
+    }
+
+    async fn answer(&self, card: &Item, answer: Value) -> Result<(), s1_protocol::RpcError> {
+        self.h
+            .engine
+            .answer_secret(
+                serde_json::from_value(json!({
+                    "thread_id": self.h.thread.thread_id,
+                    "item_id": card.item_id,
+                    "answer": answer,
+                }))
+                .unwrap(),
+            )
+            .await
+    }
+
+    fn stored_bytes(&self) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        for entry in std::fs::read_dir(self.data.path().join("db")).unwrap() {
+            bytes.extend(std::fs::read(entry.unwrap().path()).unwrap());
+        }
+        bytes
+    }
+}
+
+fn contains(haystack: &[u8], needle: &str) -> bool {
+    haystack
+        .windows(needle.len())
+        .any(|window| window == needle.as_bytes())
+}
+
+#[tokio::test]
+async fn send_to_user_shows_markdown_verbatim_as_an_agent_message_like_t3() {
+    let s = secret_harness().await;
+    let message = "## Draft\n\n```rust\nfn main() {}\n```";
+    let sent = s
+        .call("send_to_user", json!({ "message": message }))
+        .await
+        .unwrap();
+    assert_eq!(
+        sent,
+        json!({ "sentMessage": message, "message": "Shown to the user. Don't repeat it." })
+    );
+    let shown =
+        s.h.engine
+            .store()
+            .timeline(&s.h.thread.thread_id)
+            .unwrap()
+            .into_iter()
+            .filter(|item| item.status == ItemStatus::Completed)
+            .any(|item| matches!(&item.body, ItemBody::SentMessage { text } if text == message));
+    assert!(shown);
+
+    let empty = s
+        .call("send_to_user", json!({ "message": "" }))
+        .await
+        .unwrap();
+    assert_eq!(empty["code"], "invalid_request");
+    let long = s
+        .call("send_to_user", json!({ "message": "é".repeat(4_001) }))
+        .await
+        .unwrap();
+    assert_eq!(long["code"], "invalid_request");
+    let tools = rpc(&s.h, &s.token, "tools/list", json!({})).await;
+    let listed: Vec<&Value> = tools["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|tool| tool["name"] == "send_to_user" || tool["name"] == "request_secret")
+        .collect();
+    assert_eq!(listed.len(), 2);
+    for tool in listed {
+        assert_eq!(tool["_meta"]["anthropic/alwaysLoad"], true);
+    }
+}
+
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+
+impl SecretHarness {
+    fn render_item(&self) -> Option<Item> {
+        self.h
+            .engine
+            .store()
+            .timeline(&self.h.thread.thread_id)
+            .unwrap()
+            .into_iter()
+            .find(|item| matches!(item.body, ItemBody::HtmlRender { .. }))
+    }
+
+    fn read_render(&self, attachment_id: &str) -> Result<String, s1_protocol::RpcError> {
+        let mut html = String::new();
+        let mut offset = 0;
+        loop {
+            let content = self
+                .h
+                .engine
+                .read_html_render(&s1_protocol::ops::HtmlRenderParams {
+                    thread_id: self.h.thread.thread_id.clone(),
+                    attachment_id: attachment_id.to_owned(),
+                    offset,
+                })?;
+            html.push_str(&content.html);
+            match content.next_offset {
+                Some(next) => offset = next,
+                None => return Ok(html),
+            }
+        }
+    }
+
+    fn set_mode(&self, mode: PermissionMode) {
+        let patch = serde_json::from_value(json!({
+            "thread_id": self.h.thread.thread_id,
+            "permission_mode": mode,
+        }))
+        .unwrap();
+        self.h
+            .engine
+            .store()
+            .update_thread(&patch, now_ms())
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn html_render_stores_the_page_and_shows_it_in_the_turn_like_t3() {
+    let s = secret_harness().await;
+    let image = s.data.path().join("chart.png");
+    std::fs::write(&image, PNG).unwrap();
+    let html = format!(
+        "<!doctype html><h1>Report</h1><img alt=\"{0}\" src=\"{0}\">",
+        image.display()
+    );
+    let rendered = s
+        .call(
+            "html_render",
+            json!({ "html": html, "title": "  Weekly report ", "height": 5000 }),
+        )
+        .await
+        .unwrap();
+    let reference = &rendered["htmlRender"];
+    let attachment_id = reference["attachmentId"].as_str().unwrap().to_owned();
+    assert_eq!(reference["title"], "Weekly report");
+    assert_eq!(reference["height"], 2000);
+    assert_eq!(
+        rendered["message"],
+        "Shown to the reader above your reply. Don't mention or describe the page; reply with only what it doesn't already say."
+    );
+    assert!(attachment_id.ends_with("-html"), "{attachment_id}");
+    let item = s.render_item().unwrap();
+    assert_eq!(item.status, ItemStatus::Completed);
+    assert_eq!(
+        item.body,
+        ItemBody::HtmlRender {
+            attachment_id: attachment_id.clone(),
+            title: "Weekly report".into(),
+            height: 2000,
+        }
+    );
+    let stored = s.read_render(&attachment_id).unwrap();
+    assert!(stored.contains("<h1>Report</h1>"));
+    assert!(stored.contains(&format!("alt=\"{}\"", image.display())));
+    assert!(stored.contains("src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==\""));
+    assert!(
+        s.read_render("pending-00000000-0000-0000-0000-000000000000-html")
+            .is_err()
+    );
+
+    let page = s.data.path().join("page.html");
+    std::fs::write(&page, "<!doctype html><p>From a file</p>").unwrap();
+    let from_file = s
+        .call(
+            "html_render",
+            json!({ "path": page.display().to_string(), "title": "File", "height": 10 }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(from_file["htmlRender"]["height"], 80);
+    let id = from_file["htmlRender"]["attachmentId"].as_str().unwrap();
+    assert_eq!(
+        s.read_render(id).unwrap(),
+        "<!doctype html><p>From a file</p>"
+    );
+
+    let listed = rpc(&s.h, &s.token, "tools/list", json!({})).await;
+    let tool = listed["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "html_render")
+        .cloned()
+        .unwrap();
+    let description = tool["description"].as_str().unwrap();
+    assert!(description.contains("Frame fits height to 20000px."));
+    assert!(!description.contains("html_preview"));
+    assert!(!description.contains("mobile"));
+    assert_eq!(tool["annotations"]["readOnlyHint"], true);
+}
+
+#[tokio::test]
+async fn html_render_rejects_pages_it_cannot_show_like_t3() {
+    let s = secret_harness().await;
+    let call = |args: Value| s.call("html_render", args);
+    let both =
+        call(json!({ "html": "<p>x</p>", "path": "/tmp/x.html", "title": "x", "height": 100 }))
+            .await
+            .unwrap();
+    assert_eq!(both["code"], "invalid_request");
+    assert_eq!(both["message"], "Pass exactly one of html or path.");
+    let neither = call(json!({ "title": "x", "height": 100 })).await.unwrap();
+    assert_eq!(neither["message"], "Pass exactly one of html or path.");
+    let untitled = call(json!({ "html": "<p>x</p>", "title": "", "height": 100 }))
+        .await
+        .unwrap();
+    assert_eq!(untitled["code"], "invalid_request");
+    let tall = call(
+        json!({ "html": "<style>main{min-height:100vh}</style>", "title": "x", "height": 100 }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(tall["code"], "invalid_request");
+    assert!(
+        tall["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("The page uses a viewport height unit (100vh).")
+    );
+    let missing = s.data.path().join("missing.png");
+    let absent = call(json!({
+        "html": format!("<img src=\"{}\">", missing.display()),
+        "title": "x",
+        "height": 100,
+    }))
+    .await
+    .unwrap();
+    assert_eq!(absent["code"], "invalid_request");
+    assert_eq!(
+        absent["message"],
+        format!(
+            "These local images could not be read: {}. Use absolute paths to existing image files, or remove them.",
+            missing.display()
+        )
+    );
+    let secret = s.data.path().join("key.png");
+    std::fs::write(&secret, "SECRET=1").unwrap();
+    let disguised = call(json!({
+        "html": format!("<img src=\"{}\">", secret.display()),
+        "title": "x",
+        "height": 100,
+    }))
+    .await
+    .unwrap();
+    assert_eq!(disguised["code"], "invalid_request");
+    let text = s.data.path().join("notes.txt");
+    std::fs::write(&text, "<!doctype html>").unwrap();
+    let not_html = call(json!({ "path": text.display().to_string(), "title": "x", "height": 100 }))
+        .await
+        .unwrap();
+    assert_eq!(not_html["code"], "invalid_request");
+    assert!(s.render_item().is_none());
+
+    s.set_mode(PermissionMode::Auto);
+    let by_path = call(json!({ "path": "/tmp/page.html", "title": "x", "height": 100 }))
+        .await
+        .unwrap();
+    assert_eq!(by_path["code"], "capability_denied");
+    assert_eq!(
+        by_path["message"],
+        "Pass html instead of path: only full-access threads may pass a path."
+    );
+    let image = s.data.path().join("chart.png");
+    std::fs::write(&image, PNG).unwrap();
+    let local = call(json!({
+        "html": format!("<img src=\"{}\">", image.display()),
+        "title": "x",
+        "height": 100,
+    }))
+    .await
+    .unwrap();
+    assert_eq!(local["code"], "capability_denied");
+    let inline = call(json!({ "html": "<p>Fine</p>", "title": "x", "height": 100 }))
+        .await
+        .unwrap();
+    assert!(inline["htmlRender"]["attachmentId"].is_string(), "{inline}");
+}
+
+#[tokio::test]
+async fn request_secret_saves_fields_to_owner_only_files_and_never_records_the_values() {
+    let s = secret_harness().await;
+    let mut frames = s.h.engine.hub().subscribe_thread(&s.h.thread.thread_id);
+    let mut env = s.h.engine.hub().subscribe_env();
+    let args = json!({
+        "label": "Staging login",
+        "reason": "Sign in to staging for the checkout test.",
+        "url": "https://staging.example.com/sign-in",
+        "fields": [
+            { "name": "email", "label": "Email", "secret": false },
+            { "name": "password", "label": "Password" },
+            { "name": "otp", "label": "One-time code", "optional": true }
+        ],
+        "clientRequestId": "staging-login"
+    });
+    let call = s.call("request_secret", args.clone());
+    let card = s.pending_card(&mut frames).await;
+    let ItemBody::SecretRequest {
+        label,
+        url,
+        delivery,
+        fields,
+        secret_status,
+        ..
+    } = &card.body
+    else {
+        unreachable!();
+    };
+    assert_eq!(label, "Staging login");
+    assert_eq!(url.as_deref(), Some("https://staging.example.com/sign-in"));
+    assert_eq!(*delivery, Some(s1_protocol::item::SecretDelivery::File));
+    assert_eq!(fields.as_ref().unwrap()[0].secret, Some(false));
+    assert_eq!(*secret_status, s1_protocol::item::SecretStatus::Pending);
+    assert_eq!(
+        s.h.engine
+            .store()
+            .thread(&s.h.thread.thread_id)
+            .unwrap()
+            .status,
+        s1_protocol::model::ThreadStatus::WaitingApproval
+    );
+
+    let mismatch = s
+        .answer(
+            &card,
+            json!({ "type": "save", "values": { "email": "qa@example.com" } }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(mismatch.code, s1_protocol::ErrorCode::InvalidParams);
+    const PASSWORD: &str = "correct-horse-battery-staple-91";
+    s.answer(
+        &card,
+        json!({ "type": "save", "values": { "email": "qa@example.com", "password": PASSWORD } }),
+    )
+    .await
+    .unwrap();
+    let again = s
+        .answer(&card, json!({ "type": "decline" }))
+        .await
+        .unwrap_err();
+    assert_eq!(again.code, s1_protocol::ErrorCode::AlreadyResolved);
+
+    let result = call.await.unwrap();
+    assert_eq!(result["status"], "saved", "{result}");
+    let files = result["files"].as_object().unwrap();
+    assert_eq!(files.keys().collect::<Vec<_>>(), ["email", "password"]);
+    let password = std::path::PathBuf::from(files["password"].as_str().unwrap());
+    assert_eq!(std::fs::read_to_string(&password).unwrap(), PASSWORD);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = std::fs::metadata(&password).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    let saved = s.card(ItemStatus::Completed).unwrap();
+    assert!(matches!(
+        saved.body,
+        ItemBody::SecretRequest {
+            secret_status: s1_protocol::item::SecretStatus::Saved,
+            ..
+        }
+    ));
+
+    let retried = s.call("request_secret", args).await.unwrap();
+    assert_eq!(retried, result);
+
+    let mut published = Vec::new();
+    while let Ok(frame) = frames.try_recv() {
+        published.push(serde_json::to_string(&frame).unwrap());
+    }
+    while let Ok(frame) = env.try_recv() {
+        published.push(serde_json::to_string(&frame).unwrap());
+    }
+    assert!(!published.is_empty());
+    for frame in &published {
+        assert!(!frame.contains(PASSWORD), "{frame}");
+        assert!(!frame.contains("qa@example.com"), "{frame}");
+    }
+    let stored = s.stored_bytes();
+    assert!(contains(&stored, "Staging login"));
+    assert!(!contains(&stored, PASSWORD));
+    assert!(!contains(&stored, "qa@example.com"));
+}
+
+#[tokio::test]
+async fn request_secret_returns_a_one_use_ref_or_the_users_decline_like_t3() {
+    let s = secret_harness().await;
+    let mut frames = s.h.engine.hub().subscribe_thread(&s.h.thread.thread_id);
+    let call = s.call(
+        "request_secret",
+        json!({ "label": "GITHUB_TOKEN", "reason": "Push the release tag." }),
+    );
+    let card = s.pending_card(&mut frames).await;
+    assert!(matches!(
+        card.body,
+        ItemBody::SecretRequest {
+            delivery: None,
+            fields: None,
+            ..
+        }
+    ));
+    s.answer(
+        &card,
+        json!({ "type": "save", "secret": "ghp_example_value" }),
+    )
+    .await
+    .unwrap();
+    let saved = call.await.unwrap();
+    assert_eq!(saved["status"], "saved");
+    let reference = saved["secretRef"].as_str().unwrap();
+    assert!(reference.starts_with("secret-ref:"));
+    assert_eq!(reference.len(), "secret-ref:".len() + 32);
+    assert!(!saved.to_string().contains("ghp_example_value"));
+
+    let call = s.call(
+        "request_secret",
+        json!({ "label": "Deploy key", "reason": "For the deploy.", "delivery": "file" }),
+    );
+    until_published(&mut frames, || {
+        s.card(ItemStatus::Pending)
+            .is_some_and(|item| item.item_id != card.item_id)
+    })
+    .await;
+    let second = s.card(ItemStatus::Pending).unwrap();
+    s.answer(&second, json!({ "type": "decline" }))
+        .await
+        .unwrap();
+    assert_eq!(
+        call.await.unwrap(),
+        json!({
+            "status": "declined",
+            "note": "The user declined. Don't ask for it in chat or another way; say what's blocked and go on without it."
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_steer_or_a_stop_closes_the_secret_card_as_cancelled() {
+    let s = secret_harness().await;
+    let thread = s.h.thread.thread_id.clone();
+    let mut frames = s.h.engine.hub().subscribe_thread(&thread);
+    let call = s.call(
+        "request_secret",
+        json!({ "label": "PIN", "reason": "Pair the phone." }),
+    );
+    let card = s.pending_card(&mut frames).await;
+    let active =
+        s.h.engine
+            .store()
+            .runs(&thread)
+            .unwrap()
+            .pop()
+            .unwrap()
+            .turn_id;
+    let s1_daemon::store::Enqueued::New(queued, _) =
+        s.h.engine
+            .store()
+            .enqueue_message(
+                &thread,
+                &s1_protocol::ids::ClientMsgId::from_raw("steer"),
+                "Use the other phone",
+                now_ms(),
+            )
+            .unwrap()
+    else {
+        unreachable!();
+    };
+    s.h.engine.steer_queued(&thread, &queued.turn_id, &active);
+    let cancelled = call.await.unwrap();
+    assert_eq!(cancelled["status"], "cancelled");
+    assert_eq!(
+        cancelled["note"],
+        "The card closed with the run. Ask again with a new clientRequestId only if the secret is still needed."
+    );
+    let closed = s.card(ItemStatus::Cancelled).unwrap();
+    assert_eq!(closed.item_id, card.item_id);
+    let late = s
+        .answer(&card, json!({ "type": "decline" }))
+        .await
+        .unwrap_err();
+    assert_eq!(late.code, s1_protocol::ErrorCode::AgentStopped);
+    until_run_ended(&s.h, &thread).await;
+
+    start_parent_turn_as(&s.h, "second").await;
+    let call = s.call(
+        "request_secret",
+        json!({ "label": "Sudo password", "reason": "Install the driver.", "delivery": "file" }),
+    );
+    until_published(&mut frames, || s.card(ItemStatus::Pending).is_some()).await;
+    s.h.engine.interrupt(&thread);
+    assert_eq!(call.await.unwrap()["status"], "cancelled");
+    assert!(s.card(ItemStatus::Pending).is_none());
+}
+
+#[tokio::test]
+async fn an_unanswered_secret_card_times_out_and_closes() {
+    let s = secret_harness().await;
+    let mut frames = s.h.engine.hub().subscribe_thread(&s.h.thread.thread_id);
+    let call = s.call(
+        "request_secret",
+        json!({ "label": "API key", "reason": "Call the API.", "timeoutMs": 1000 }),
+    );
+    let card = s.pending_card(&mut frames).await;
+    assert_eq!(
+        call.await.unwrap(),
+        json!({
+            "status": "timed_out",
+            "note": "No answer in time. Don't ask in chat; ask again with a new clientRequestId only if it is still needed."
+        })
+    );
+    let closed = s.card(ItemStatus::Cancelled).unwrap();
+    assert_eq!(closed.item_id, card.item_id);
+}
+
+#[tokio::test]
+async fn a_pasted_secret_goes_straight_to_a_file_and_bad_requests_are_refused() {
+    let s = secret_harness().await;
+    let pasted = s
+        .call(
+            "request_secret",
+            json!({ "label": "Token", "reason": "From chat.", "value": " spaced token ", "clientRequestId": "p" }),
+        )
+        .await
+        .unwrap();
+    let file = pasted["file"].as_str().unwrap();
+    assert_eq!(std::fs::read_to_string(file).unwrap(), " spaced token ");
+    let again = s
+        .call(
+            "request_secret",
+            json!({ "label": "Token", "reason": "From chat.", "value": "other", "clientRequestId": "p" }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(again["file"], file);
+    assert!(s.card(ItemStatus::Pending).is_none());
+
+    for (args, message) in [
+        (
+            json!({ "label": "T", "reason": "R", "value": "v", "delivery": "secretRef" }),
+            "A pasted `value` is saved as a file. Leave out `delivery: \"secretRef\"`.",
+        ),
+        (
+            json!({ "label": "T", "reason": "R", "delivery": "secretRef", "fields": [{ "name": "a", "label": "A" }] }),
+            "`fields` values are saved as files. Leave out `value` and `delivery: \"secretRef\"`.",
+        ),
+        (
+            json!({ "label": "T", "reason": "R", "fields": [{ "name": "a", "label": "A" }, { "name": "a", "label": "B" }] }),
+            "Field names must be unique.",
+        ),
+        (
+            json!({ "label": "T", "reason": "R", "url": "javascript:alert(1)" }),
+            "url must be an http(s) URL.",
+        ),
+    ] {
+        let refused = s.call("request_secret", args).await.unwrap();
+        assert_eq!(refused["code"], "invalid_request");
+        assert_eq!(refused["message"], message);
+    }
+}
+struct Exposed<'a> {
+    h: &'a Harness,
+    token: String,
+    header: &'static str,
+}
+
+impl Exposed<'_> {
+    async fn raw(&self, method: &str, params: Value) -> (u16, String) {
+        post_with(
+            &self.h.endpoint,
+            Some(&self.token),
+            self.header,
+            &json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }),
+        )
+        .await
+    }
+
+    async fn messages(&self, method: &str, params: Value) -> Vec<Value> {
+        let (status, body) = self.raw(method, params).await;
+        assert_eq!(status, 200, "{body}");
+        let frames: Vec<Value> = body
+            .lines()
+            .filter_map(|line| line.strip_prefix("data:"))
+            .filter(|data| !data.trim().is_empty())
+            .map(|data| serde_json::from_str(data.trim()).unwrap())
+            .collect();
+        if frames.is_empty() {
+            vec![json_body(&body)]
+        } else {
+            frames
+        }
+    }
+
+    async fn call(&self, name: &str, arguments: Value) -> Value {
+        let messages = self
+            .messages(
+                "tools/call",
+                json!({ "name": name, "arguments": arguments }),
+            )
+            .await;
+        messages
+            .into_iter()
+            .find(|message| message["id"] == 1)
+            .unwrap()
+    }
+
+    async fn listed(&self) -> Vec<String> {
+        let list = self.messages("tools/list", json!({})).await;
+        list[0]["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap().to_owned())
+            .collect()
+    }
+}
+
+fn exposed<'a>(h: &'a Harness, header: &'static str) -> Exposed<'a> {
+    Exposed {
+        h,
+        token: token(h),
+        header,
+    }
+}
+
+fn found(result: &Value) -> Vec<&str> {
+    result["result"]["structuredContent"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect()
+}
+
+const CORE: [&str; 4] = [
+    "orchestrator_capabilities",
+    "delegate_task",
+    "task_status",
+    "tool_search",
+];
+
+#[tokio::test]
+async fn sessions_without_an_exposure_header_list_everything_but_tool_search_and_tool_call() {
+    let h = harness().await;
+    let listed = exposed(&h, "").listed().await;
+    assert!(listed.contains(&"s1_thread_read".to_owned()));
+    assert!(!listed.contains(&"tool_search".to_owned()));
+    assert!(!listed.contains(&"tool_call".to_owned()));
+    let unknown = exposed(&h, "s1code-tool-exposure: proxy\r\n")
+        .raw("tools/list", json!({}))
+        .await;
+    assert!(
+        unknown
+            .1
+            .contains("Unknown s1code-tool-exposure value: proxy"),
+        "{unknown:?}"
+    );
+}
+
+#[tokio::test]
+async fn deferred_exposure_lists_core_tools_and_loads_what_a_search_finds() {
+    let h = harness().await;
+    let session = exposed(&h, "s1code-tool-exposure: deferred\r\n");
+    assert_eq!(session.listed().await, CORE);
+
+    let messages = session
+        .messages(
+            "tools/call",
+            json!({ "name": "tool_search", "arguments": { "query": "worktree status" } }),
+        )
+        .await;
+    assert_eq!(messages[0]["method"], "notifications/tools/list_changed");
+    let result = messages.iter().find(|message| message["id"] == 1).unwrap();
+    let names = found(result);
+    assert_eq!(names[0], "s1_worktree_status");
+    assert!(names.contains(&"s1_worktree_list"));
+    let first = &result["result"]["structuredContent"]["tools"][0];
+    assert!(first["description"].as_str().unwrap().len() > 10);
+    assert!(first.get("inputSchema").is_none());
+
+    let listed = session.listed().await;
+    assert!(listed.contains(&"s1_worktree_status".to_owned()));
+    assert!(!listed.contains(&"s1_thread_send".to_owned()));
+    assert!(!listed.contains(&"tool_call".to_owned()));
+
+    let unlisted = session.call("s1_thread_list", json!({})).await;
+    assert_eq!(
+        unlisted["result"]["structuredContent"]["threads"][0]["threadId"],
+        h.thread.thread_id.as_str()
+    );
+
+    let none = session
+        .messages(
+            "tools/call",
+            json!({ "name": "tool_search", "arguments": { "query": "zzzz" } }),
+        )
+        .await;
+    assert_eq!(none.len(), 1);
+    assert_eq!(found(&none[0]), Vec::<&str>::new());
+
+    assert_eq!(
+        exposed(&h, "s1code-tool-exposure: deferred\r\n")
+            .listed()
+            .await,
+        CORE
+    );
+}
+
+#[tokio::test]
+async fn tool_search_ranks_exact_names_then_name_matches_then_descriptions() {
+    let h = harness().await;
+    let session = exposed(&h, "s1code-tool-exposure: deferred\r\n");
+    let result = session
+        .call("tool_search", json!({ "query": "task_status cancel" }))
+        .await;
+    let names = found(&result);
+    assert_eq!(&names[..2], ["task_status", "task_cancel"]);
+    assert!(names.len() <= 10);
+    let many = session.call("tool_search", json!({ "query": "s1" })).await;
+    assert_eq!(found(&many).len(), 10);
+    assert!(found(&many).iter().all(|name| *name != "tool_search"));
+    let long = session
+        .call("tool_search", json!({ "query": "x".repeat(501) }))
+        .await;
+    assert_eq!(long["result"]["isError"], true);
+}
+
+#[tokio::test]
+async fn deferred_proxy_keeps_a_fixed_list_and_runs_tools_through_tool_call() {
+    let h = harness().await;
+    let session = exposed(&h, "s1code-tool-exposure: deferred-proxy\r\n");
+    let fixed = [
+        "orchestrator_capabilities",
+        "delegate_task",
+        "task_status",
+        "tool_search",
+        "tool_call",
+    ];
+    assert_eq!(session.listed().await, fixed);
+
+    let messages = session
+        .messages(
+            "tools/call",
+            json!({ "name": "tool_search", "arguments": { "query": "s1_thread_list" } }),
+        )
+        .await;
+    assert_eq!(messages.len(), 1);
+    let first = &messages[0]["result"]["structuredContent"]["tools"][0];
+    assert_eq!(first["name"], "s1_thread_list");
+    assert_eq!(first["inputSchema"]["type"], "object");
+    assert_eq!(session.listed().await, fixed);
+
+    let listed = session
+        .call(
+            "tool_call",
+            json!({ "name": "s1_thread_list", "arguments": {} }),
+        )
+        .await;
+    assert_eq!(
+        listed["result"]["structuredContent"]["threads"][0]["threadId"],
+        h.thread.thread_id.as_str()
+    );
+    let core = session
+        .call(
+            "tool_call",
+            json!({ "name": "task_status", "arguments": { "taskId": "missing" } }),
+        )
+        .await;
+    assert_eq!(core["result"]["isError"], true);
+
+    let bad = session
+        .call(
+            "tool_call",
+            json!({ "name": "task_status", "arguments": { "verbose": true } }),
+        )
+        .await;
+    let text = bad["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("\nExpected inputSchema: {"), "{text}");
+
+    for (arguments, message) in [
+        (
+            json!({ "name": "tool_call" }),
+            "Cannot invoke 'tool_call' via tool_call.",
+        ),
+        (
+            json!({ "name": "tool_search" }),
+            "Cannot invoke 'tool_search' via tool_call.",
+        ),
+        (json!({ "name": " " }), "name is required."),
+        (
+            json!({ "name": "s1_thread_list", "arguments": [] }),
+            "arguments must be a JSON object.",
+        ),
+    ] {
+        let refused = session.call("tool_call", arguments).await;
+        assert_eq!(refused["error"]["message"], message);
+    }
+}
+
+#[tokio::test]
+async fn invisible_tools_stay_unreachable_through_tool_search_and_tool_call() {
+    let h = harness().await;
+    for header in [
+        "s1code-tool-exposure: deferred\r\n",
+        "s1code-tool-exposure: deferred-proxy\r\n",
+    ] {
+        let session = exposed(&h, header);
+        for (query, hidden) in [
+            ("s1_background_wait background", "s1_background_wait"),
+            ("pull_request_merge merge", "pull_request_merge"),
+            ("s1_environment_links environment", "s1_environment_links"),
+        ] {
+            let result = session.call("tool_search", json!({ "query": query })).await;
+            assert!(!found(&result).contains(&hidden), "{query} found {hidden}");
+            let called = session
+                .call("tool_call", json!({ "name": hidden, "arguments": {} }))
+                .await;
+            assert_eq!(
+                called["error"]["message"],
+                format!("Unknown tool: {hidden}")
+            );
+        }
+        assert!(
+            !session
+                .listed()
+                .await
+                .contains(&"s1_background_wait".to_owned())
+        );
+    }
+}
+
+#[tokio::test]
+async fn proxy_search_results_fit_the_response_budget() {
+    let h = harness().await;
+    let session = exposed(&h, "s1code-tool-exposure: deferred-proxy\r\n");
+    let query = "s1_thread_launch create_threads delegate_task s1_thread_send s1_thread_configure s1_queue s1_project_update s1_thread_update s1_thread_transfer s1_project_create";
+    let result = session.call("tool_search", json!({ "query": query })).await;
+    let payload = &result["result"]["structuredContent"];
+    assert!(
+        payload.to_string().len() <= 8_000,
+        "{}",
+        payload.to_string().len()
+    );
+    let tools = payload["tools"].as_array().unwrap();
+    assert!(!tools.is_empty() && tools.len() < 10, "{}", tools.len());
+    assert!(tools[0].get("inputSchema").is_some());
+}
+
+#[tokio::test]
+async fn a_sign_in_wait_needs_the_user_after_the_turn_until_the_run_stops() {
+    let h = paced_harness(Duration::ZERO, PermissionMode::ApprovalRequired).await;
+    let id = h.thread.thread_id.clone();
+    h.engine
+        .update_thread(&s1_protocol::ops::ThreadUpdateParams {
+            model_id: Some("background-login".into()),
+            ..s1_protocol::ops::ThreadUpdateParams::new(id.clone())
+        })
+        .await
+        .unwrap();
+    start_parent_turn(&h).await;
+    until_run_ended(&h, &id).await;
+    let store = h.engine.store().clone();
+    let needing = |summary: &ThreadSummary| -> Vec<String> {
+        summary
+            .background
+            .iter()
+            .filter(|work| work.needs_user_action && work.awaited)
+            .map(|work| work.label.clone().unwrap_or_default())
+            .collect()
+    };
+    assert_eq!(needing(&store.thread(&id).unwrap()), ["GitHub sign-in"]);
+    let snapshot = h.engine.env_snapshot(1).await.unwrap();
+    let restored = snapshot.threads.iter().find(|t| t.thread_id == id).unwrap();
+    assert_eq!(needing(restored), ["GitHub sign-in"]);
+
+    let mut events = h.engine.hub().subscribe_env();
+    h.engine.stop_run(&id).unwrap();
+    until_published(&mut events, || {
+        store.thread(&id).unwrap().background.is_empty()
+    })
+    .await;
 }

@@ -5,6 +5,30 @@ use super::*;
 use s1_protocol::item::ContextResetReason;
 use serde_json::json;
 
+const HOSTILE_PAGE: &str = r#"<!doctype html><html><head><script>document.addEventListener("securitypolicyviolation", function (event) { var root = document.documentElement; root.dataset.blocked = (root.dataset.blocked || "") + " " + event.blockedURI; });</script><link rel="stylesheet" href="{probe}/page-style.css"><script src="{probe}/page-script.js"></script></head><body><h1>Parser report</h1><p>Three checks passed.</p><img src="{probe}/page-image.png" alt="Remote"><form id="post" method="post" action="{probe}/page-form"><input name="x" value="1"></form><script>
+fetch("{probe}/page-fetch").catch(function () {});
+new Image().src = "{probe}/page-beacon.png";
+try { document.getElementById("post").submit(); } catch (error) {}
+try { window.parent.document.title = "reached"; } catch (error) {}
+try { window.top.location.href = "{probe}/page-top"; } catch (error) {}
+try { window.parent.postMessage({ open: "{probe}/page-parent" }, "*"); } catch (error) {}
+if (window.nsh) { window.nsh.postMessage(JSON.stringify({ open: "{probe}/page-bridge" })); window.nsh.postMessage(JSON.stringify({ height: 1e9, open: "{probe}/page-bridge" })); }
+document.documentElement.dataset.done = "1";
+</script></body></html>"#;
+
+const SAMPLE_PAGE: &str = r#"<!doctype html><html><head><style>
+h1{font-size:16px;margin:0 0 4px}p{margin:0 0 12px;color:var(--muted-foreground)}
+.row{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:13px}
+.row span{width:72px}.row b{font-weight:500;color:var(--muted-foreground)}
+.bar{height:8px;border-radius:4px;background:var(--chart-1)}
+</style></head><body><h1>Parser report</h1><p>Three checks passed.</p>
+<div class="row"><span>Tokens</span><div class="bar" style="width:62%"></div><b>62 ms</b></div>
+<div class="row"><span>Pairs</span><div class="bar" style="width:38%;background:var(--chart-3)"></div><b>38 ms</b></div>
+<div class="row"><span>Errors</span><div class="bar" style="width:12%;background:var(--chart-2)"></div><b>12 ms</b></div>
+</body></html>"#;
+
+const HOSTILE_DIAGRAM: &str = "```mermaid\nflowchart LR\n  A[\"<img src='{probe}/diagram-image.png'>Input\"] --> B[Parser]\n  click A href \"{probe}/diagram-click\"\n```";
+
 #[derive(Clone, Copy)]
 pub(super) enum Sample {
     ToolsRich,
@@ -124,13 +148,49 @@ impl Turn<'_> {
         }
     }
 
+    fn probe_origin(&self) -> Option<&str> {
+        self.prompt
+            .split_whitespace()
+            .find_map(|word| word.strip_prefix("probe="))
+            .filter(|origin| origin.starts_with("http://127.0.0.1:"))
+            .map(|origin| origin.trim_end_matches('/'))
+    }
+
+    fn probe(&self) -> String {
+        self.probe_origin()
+            .unwrap_or("https://example.invalid")
+            .to_owned()
+    }
+
     async fn render_sample(&mut self) -> Result<(), Stop> {
+        let probe = self.probe();
+        let page = match self.probe_origin() {
+            Some(origin) => HOSTILE_PAGE.replace("{probe}", origin),
+            None => SAMPLE_PAGE.to_owned(),
+        };
+        self.mcp_call(
+            "html_render",
+            json!({
+                "title": "Parser report",
+                "height": 240,
+                "html": page,
+            }),
+        )
+        .await?;
+        if self
+            .prompt
+            .split_whitespace()
+            .any(|word| word == "page-only")
+        {
+            return self.message("The parser report is above.").await;
+        }
         let image = self
             .sample_image()
             .map(|path| format!("![Parser flow](<{}>)\n\n", path.display()))
             .unwrap_or_default();
         let example = format!(
-            "## Render samples\n\nThe parser lives in [parser.rs](src/parser.rs), configured by [Cargo.toml](Cargo.toml) and described in [README.md](README.md). It shipped in https://github.com/example/parser/pull/12 for https://github.com/example/parser/issues/4.\n\n{image}![Missing preview](missing-preview.png)\n\n```mermaid\nflowchart LR\n  Input --> Parser --> Output\n```\n\n```html\n<article><h1>Parser report</h1></article>\n```\n\n```html\n<script>void 0</script><img src=\"https://example.invalid/preview.png\">\n```\n\n```text\n{}\n```",
+            "## Render samples\n\nThe parser lives in [parser.rs](src/parser.rs), configured by [Cargo.toml](Cargo.toml) and described in [README.md](README.md). It shipped in https://github.com/example/parser/pull/12 for https://github.com/example/parser/issues/4.\n\n{image}![Missing preview](missing-preview.png)\n\n```mermaid\nflowchart LR\n  Input --> Parser --> Output\n```\n\n{}\n\n```html\n<article><h1>Parser report</h1></article>\n```\n\n```html\n<script>void 0</script><img src=\"{probe}/preview.png\">\n```\n\n```text\n{}\n```",
+            HOSTILE_DIAGRAM.replace("{probe}", &probe),
             "large block\n".repeat(768)
         );
         self.message(&example).await

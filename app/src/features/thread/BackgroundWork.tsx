@@ -14,7 +14,7 @@ import { Notice, NoticeSlot } from "../../ui/Notice";
 import { Pressable } from "../../ui/Pressable";
 import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
-import { addsToLine, backgroundLine, runningOutput, workHeading } from "./background";
+import { addsToLine, backgroundLine, runningOutput, splitWork, userLine, workHeading } from "./background";
 import { StepDetail } from "./Steps";
 
 const STOP_RETRY_MS = 10_000;
@@ -41,12 +41,17 @@ function commandOutput(work: BackgroundWorkView) {
   return runningOutput(work, mainFeed.item(work.itemId));
 }
 
+function workStatus(work: BackgroundWorkView): string {
+  if (work.needsUserAction) return t("state.needsYou");
+  return work.holds ? t("state.waiting") : t("background.statusRunning");
+}
+
 function Section(props: { work: BackgroundWorkView; thread: ThreadView; onOpen: () => void }) {
   return (
     <View class="gap-1.5" testID={`background-task-${props.work.taskId}`}>
       <View class="min-h-6 flex-row items-center gap-2">
         <Txt weight="medium" lines={1} grow>{workHeading(props.work)}</Txt>
-        <Txt size="small" tone="3">{props.work.holds ? t("state.waiting") : t("background.statusRunning")}</Txt>
+        <Txt size="small" tone="3">{workStatus(props.work)}</Txt>
       </View>
       <If when={props.work.command}>
         {(command) => (
@@ -79,7 +84,9 @@ function Section(props: { work: BackgroundWorkView; thread: ThreadView; onOpen: 
 export function BackgroundWorkLine() {
   const thread = () => currentThread();
   const work = () => thread()?.background ?? [];
-  const line = () => backgroundLine(work());
+  const split = () => splitWork(work());
+  const line = () => backgroundLine(split().rest);
+  const forUser = () => userLine(split().user);
   const open = signal(false);
   const stopping = signal(false);
   const retry = pending();
@@ -109,7 +116,7 @@ export function BackgroundWorkLine() {
         showToast(() => t("background.stopFailed"), { tone: "error" });
       });
   };
-  const single = () => (work().length === 1 ? work()[0] : undefined);
+  const single = () => (split().rest.length === 1 ? split().rest[0] : undefined);
   const clipped = signal(false);
   const seen = signal<string | undefined>(undefined);
   watch(() => {
@@ -121,11 +128,37 @@ export function BackgroundWorkLine() {
     const only = single();
     return !only || addsToLine(only) || clipped() || (!!only.itemId && seen() === only.itemId);
   };
-  const subagents = () => work().some((item) => item.kind === "subagent");
+  const subagents = () => split().rest.some((item) => item.kind === "subagent");
+  const stopAction = (testID: string) => (
+    <Action
+      label={stopping() ? t("background.stopping") : t("background.stop")}
+      testID={testID}
+      disabled={stopping()}
+      onPress={stop}
+    />
+  );
   return (
-    <NoticeSlot when={line()} identity={thread()?.threadId}>
-      {(current) => (
-        <>
+    <>
+      <NoticeSlot when={forUser()} identity={thread()?.threadId}>
+        {(current) => (
+          <Notice
+            glyph="focus"
+            title={current().title}
+            detail={current().detail ?? undefined}
+            tip
+            label={current().title}
+            testID="background-user-action"
+            actions={
+              <>
+                <Action label={t("background.details")} testID="background-user-action-details" onPress={() => open.set(true)} />
+                <If when={split().rest.length === 0}>{stopAction("background-user-action-stop")}</If>
+              </>
+            }
+          />
+        )}
+      </NoticeSlot>
+      <NoticeSlot when={line()} identity={thread()?.threadId}>
+        {(current) => (
           <Notice
             icon={subagents() ? "background-waiting" : "terminal"}
             title={current().title}
@@ -141,40 +174,35 @@ export function BackgroundWorkLine() {
                 <If when={details()}>
                   <Action label={t("background.details")} testID="background-work-details" onPress={() => open.set(true)} />
                 </If>
-                <Action
-                  label={stopping() ? t("background.stopping") : t("background.stop")}
-                  testID="background-work-stop"
-                  disabled={stopping()}
-                  onPress={stop}
-                />
+                {stopAction("background-work-stop")}
               </>
             }
           />
-          <Dialog
-            open={open()}
-            title={t("background.dialogTitle")}
-            dismissLabel={t("common.close")}
-            testID="background-work-dialog"
-            onOpenChange={(next) => open.set(next)}
-            actions={
-              <Button
-                label={stopping() ? t("background.stopping") : t("background.stop")}
-                disabled={stopping()}
-                testID="background-work-dialog-stop"
-                onPress={stop}
-              />
-            }
-          >
-            <If when={thread()}>
-              {(owner) => (
-                <Each of={work()} key={(item) => item.taskId}>
-                  {(item) => <Section work={item()} thread={owner()} onOpen={() => open.set(false)} />}
-                </Each>
-              )}
-            </If>
-          </Dialog>
-        </>
-      )}
-    </NoticeSlot>
+        )}
+      </NoticeSlot>
+      <Dialog
+        open={open()}
+        title={t("background.dialogTitle")}
+        dismissLabel={t("common.close")}
+        testID="background-work-dialog"
+        onOpenChange={(next) => open.set(next)}
+        actions={
+          <Button
+            label={stopping() ? t("background.stopping") : t("background.stop")}
+            disabled={stopping()}
+            testID="background-work-dialog-stop"
+            onPress={stop}
+          />
+        }
+      >
+        <If when={thread()}>
+          {(owner) => (
+            <Each of={work()} key={(item) => item.taskId}>
+              {(item) => <Section work={item()} thread={owner()} onOpen={() => open.set(false)} />}
+            </Each>
+          )}
+        </If>
+      </Dialog>
+    </>
   );
 }

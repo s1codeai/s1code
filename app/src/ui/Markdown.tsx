@@ -2,6 +2,7 @@ import { computed, effect, Image, resource, signal, untracked, View, type JSX } 
 import { pending } from "../lib/timers";
 import { TextView, type TextViewClasses, type TextViewCustomNode, type TextViewImage } from "nsh/base";
 import { t } from "nsh/i18n";
+import { MERMAID, MermaidBlock } from "./Mermaid";
 import { bodyText, well } from "./styles";
 import { Txt } from "./Txt";
 
@@ -19,6 +20,7 @@ export type MarkdownProps = {
   tags?: string[];
   renderTag?: (node: TextViewCustomNode) => JSX.Element;
   resolveImage?: MarkdownImageResolver;
+  diagrams?: boolean;
 };
 
 const IMAGE_MAX = 480;
@@ -120,16 +122,36 @@ const smallParts: TextViewClasses = {
   tableHeaderCell: "text-[12px] font-medium text-fg-2",
 };
 
+function CodeFence(props: { code: string; language: string; small: boolean }) {
+  return (
+    <TextView
+      selectable
+      document={{ blocks: [{ type: "codeBlock", language: props.language, code: props.code }] }}
+      class={`text-prose ${props.small ? "text-[12px] leading-[18px]" : bodyText()}`}
+      codeBlockActions={[{ id: "copy", label: t("thread.copy") }]}
+      classes={props.small ? { ...parts, ...smallParts } : parts}
+    />
+  );
+}
+
 export function Markdown(props: MarkdownProps) {
   const small = () => props.size === "small";
   const streaming = computed(() => props.streaming === true);
   const options = computed(() => ({ streaming: streaming() }));
-  const extensions = computed(() => (props.tags ?? []).map((tag) => ({ name: tag, tag })));
+  const extensions = computed(() => [
+    ...(props.tags ?? []).map((tag) => ({ name: tag, tag })),
+    ...(props.diagrams ? [{ name: MERMAID, language: MERMAID }] : []),
+  ]);
   const actions = computed(() => [{ id: "copy", label: t("thread.copy") }]);
   const renderImage = computed(() => {
     const resolve = props.resolveImage;
     return resolve ? (image: TextViewImage) => <MarkdownImage image={image} resolve={resolve} /> : undefined;
   });
+  const custom = (node: TextViewCustomNode) => node.name === MERMAID
+    ? <MermaidBlock code={node.text ?? ""} streaming={streaming()}
+      codeView={(code) => <CodeFence code={code} language={MERMAID} small={small()} />} />
+    : props.renderTag?.(node) ?? <View />;
+  const renderCustom = computed(() => (props.renderTag || props.diagrams ? custom : undefined));
   let latest = untracked(() => props.text);
   let shown = latest;
   const visible = signal(latest);
@@ -155,7 +177,7 @@ export function Markdown(props: MarkdownProps) {
       markdown={markdown()}
       options={options()}
       extensions={extensions()}
-      renderCustom={props.renderTag}
+      renderCustom={renderCustom()}
       renderImage={renderImage()}
       onLinkPress={({ url }) => props.onLinkPress?.(url)}
       class={`text-prose ${small() ? "text-[12px] leading-[18px]" : bodyText()}`}

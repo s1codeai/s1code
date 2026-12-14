@@ -4,6 +4,7 @@ pub mod catalog;
 pub mod context_transfer;
 pub mod delegation;
 pub mod error;
+pub mod exposure;
 pub mod handler;
 pub mod instructions;
 pub mod notices;
@@ -42,6 +43,7 @@ pub struct Mcp {
     pub notices: Notices,
     pub rosters: roster::Rosters,
     pub attachments: crate::attachments::Attachments,
+    pub secrets: crate::secrets::Secrets,
     endpoint: OnceLock<String>,
 }
 
@@ -71,7 +73,7 @@ impl Mcp {
         let url = self.endpoint()?.to_owned();
         let mut capabilities: BTreeSet<Capability> =
             [Capability::Orchestration, Capability::Worktree].into();
-        if kind == AgentKind::Claude {
+        if roster::offers_background_wait(kind) {
             capabilities.insert(Capability::BackgroundWait);
         }
         let (_, token) = self.registry.issue(

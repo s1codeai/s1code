@@ -148,7 +148,10 @@ fn spawn(
         env.insert("S1_PI_MCP_URL".into(), mcp.url.clone());
         env.insert("S1_PI_MCP_NAME".into(), mcp.name.clone());
         env.insert("S1_PI_MCP_AUTH".into(), mcp.authorization.clone());
-        env.insert("S1_PI_MCP_DIRECT".into(), mcp.direct_tools.join(","));
+        env.insert(
+            "S1_PI_MCP_DIRECT".into(),
+            s1_provider::DEFERRED_DIRECT_TOOLS.join(","),
+        );
     }
 
     let args = launch::args(&config.args, Purpose::Session)

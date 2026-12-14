@@ -28,6 +28,12 @@ test("live states and errors outrank waiting", () => {
   expect(rowState(thread({ status: "waitingApproval", backgroundWaiting: true }))).toBe("attention");
 });
 
+test("a wait only the user can end asks for attention ahead of waiting and errors", () => {
+  expect(rowState(thread({ backgroundWaiting: true, waitingOnUser: true }))).toBe("attention");
+  expect(rowState(thread({ status: "failed", backgroundWaiting: true, waitingOnUser: true }))).toBe("attention");
+  expect(rowState(thread({ backgroundWaiting: true, waitingOnUser: false }))).toBe("waiting");
+});
+
 test("background work that does not hold leaves the row done", () => {
   expect(rowState(thread({ background: [{ taskId: "s", kind: "command", holds: false }] as ThreadView["background"] }))).toBe("done");
 });

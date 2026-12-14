@@ -19,7 +19,6 @@ pub enum Capability {
     BackgroundWait,
     PullRequests,
     Issues,
-    ProjectClone,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,6 +41,7 @@ struct Record {
     last_alive: Instant,
     expired: bool,
     push_approval: Option<(String, Instant, PushApproval)>,
+    loaded_tools: BTreeSet<String>,
 }
 
 pub(super) struct PushApproval {
@@ -98,6 +98,7 @@ impl Registry {
                 last_alive: Instant::now(),
                 expired: false,
                 push_approval: None,
+                loaded_tools: BTreeSet::new(),
             },
         );
         (scope, raw)
@@ -126,6 +127,24 @@ impl Registry {
     pub fn revoke_thread(&self, thread_id: &ThreadId) {
         self.lock()
             .retain(|_, record| record.scope.thread_id != *thread_id);
+    }
+
+    pub fn load_tools(&self, scope: &Scope, names: impl IntoIterator<Item = String>) {
+        if let Some(record) = self
+            .lock()
+            .values_mut()
+            .find(|entry| entry.scope.provider_session_id == scope.provider_session_id)
+        {
+            record.loaded_tools.extend(names);
+        }
+    }
+
+    pub fn loaded_tools(&self, scope: &Scope) -> BTreeSet<String> {
+        self.lock()
+            .values()
+            .find(|entry| entry.scope.provider_session_id == scope.provider_session_id)
+            .map(|entry| entry.loaded_tools.clone())
+            .unwrap_or_default()
     }
 
     pub(super) fn request_push_approval(
@@ -236,6 +255,23 @@ mod tests {
                 .take_push_approval(&scope, &token, arguments)
                 .is_none()
         );
+    }
+
+    #[test]
+    fn loaded_tools_belong_to_one_provider_session_and_end_with_it() {
+        let registry = Registry::default();
+        let thread = ThreadId::new();
+        let (scope, _) = registry.issue(&thread, "agy", false, caps());
+        let (other, _) = registry.issue(&ThreadId::new(), "agy", false, caps());
+        registry.load_tools(&scope, ["s1_thread_send".to_owned()]);
+        assert_eq!(
+            registry.loaded_tools(&scope),
+            BTreeSet::from(["s1_thread_send".to_owned()])
+        );
+        assert!(registry.loaded_tools(&other).is_empty());
+        let (renewed, _) = registry.issue(&thread, "agy", false, caps());
+        assert!(registry.loaded_tools(&renewed).is_empty());
+        assert!(registry.loaded_tools(&scope).is_empty());
     }
 
     #[tokio::test(start_paused = true)]

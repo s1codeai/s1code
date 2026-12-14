@@ -11,6 +11,7 @@ pub(super) enum Flow {
     Worktree,
     Inbox,
     SidebarReview,
+    Secret,
 }
 
 fn endpoint(server: &McpServerConfig) -> Result<http::uri::Authority, String> {
@@ -259,6 +260,29 @@ impl<'session> Turn<'session> {
         Ok(())
     }
 
+    async fn secret_request(&mut self) -> Result<(), Stop> {
+        self.mcp_call(
+            "send_to_user",
+            json!({ "message": "**Staging sign-in.** Your account already has a card on file, so Checkout needs a card-less staging account." }),
+        )
+        .await?;
+        self.mcp_call(
+            "request_secret",
+            json!({
+                "label": "Staging login",
+                "reason": "Sign in to staging with a card-less account for the Checkout test.",
+                "url": "https://staging.example.com/sign-in",
+                "fields": [
+                    { "name": "email", "label": "Email", "secret": false },
+                    { "name": "password", "label": "Password" },
+                    { "name": "otp", "label": "One-time code", "optional": true }
+                ]
+            }),
+        )
+        .await?;
+        self.message("Finished the staging sign-in step.").await
+    }
+
     async fn inbox_approval(&mut self) -> Result<(), Stop> {
         const COMMAND: &str = "echo fake-inbox";
         let key = self.key("inbox");
@@ -319,6 +343,7 @@ impl<'session> Turn<'session> {
             Flow::Delegate => self.delegate_reviews().await,
             Flow::Worktree => self.delegate_worktrees().await,
             Flow::Inbox => self.launch_inbox().await,
+            Flow::Secret => self.secret_request().await,
         }
     }
 

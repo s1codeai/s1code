@@ -24,6 +24,7 @@ import { mainScope, scopedTestId, ThreadScopeContext } from "../thread/scope";
 import { worktreeMessages } from "../thread/WorktreeSetup";
 import { launcherBlocked, newSideChat, sideQuestion } from "../workbench/actions";
 import { ApprovalDock } from "./ApprovalDock";
+import { pendingSecret, SecretDock } from "./SecretDock";
 import { supportedMode } from "./permission";
 import { ComposerBar } from "./ComposerBar";
 import { armFresh, disarmFresh, freshArm, isClearCommand } from "./fresh";
@@ -42,8 +43,9 @@ function createRequests(scope: Scope) {
   const mainApproval = () => scope.role === "main" ? approvals()[0] : undefined;
   const sideApproval = () => scope.role === "side" ? approvals()[0] : undefined;
   const question = computed(() => approvals().length === 0 ? pendingQuestion(scope.itemIds().map(scope.itemForRowLayout)) : undefined);
-  const freshAvailable = computed(() => scope.itemIds().length > 0 && approvals().length === 0 && question() === undefined);
-  const currentId = computed(() => mainApproval()?.requestId ?? question()?.requestId);
+  const secret = computed(() => (approvals().length === 0 && !question() ? pendingSecret(scope.itemIds().map(scope.itemForRowLayout)) : undefined));
+  const freshAvailable = computed(() => scope.itemIds().length > 0 && approvals().length === 0 && question() === undefined && secret() === undefined);
+  const currentId = computed(() => mainApproval()?.requestId ?? question()?.requestId ?? secret()?.itemId);
   const readyId = signal<string>();
   const activation = pending();
   watch(currentId, (id) => {
@@ -95,7 +97,7 @@ function createRequests(scope: Scope) {
       if (target) setDraft(target, carryIntoDraft(draftOf(target), text));
     },
   });
-  return { mainApproval, sideApproval, question, currentId, locked, submit, flow, questionLocked, freshAvailable };
+  return { mainApproval, sideApproval, question, secret, currentId, locked, submit, flow, questionLocked, freshAvailable };
 }
 
 type Requests = ReturnType<typeof createRequests>;
@@ -127,6 +129,25 @@ function Dock(props: { requests: Requests }) {
         {(question) => (
           <Each of={[question()]} key={(entry) => entry.requestId}>
             {() => <QuestionDock flow={requests.flow} agent={agent()} disabled={requests.questionLocked()} />}
+          </Each>
+        )}
+      </NoticeSlot>
+      <NoticeSlot when={requests.secret()} identity={scope.threadId()} swap={requests.secret()?.itemId}>
+        {(secret) => (
+          <Each of={[secret()]} key={(entry) => entry.itemId}>
+            {(entry) => (
+              <If when={entry().secret}>
+                {(card) => (
+                  <SecretDock
+                    item={entry()}
+                    card={card()}
+                    disabled={requests.locked(entry().itemId)}
+                    onSave={(values) => scope.answerSecret(entry().itemId, values)}
+                    onDecline={() => scope.declineSecret(entry().itemId)}
+                  />
+                )}
+              </If>
+            )}
           </Each>
         )}
       </NoticeSlot>

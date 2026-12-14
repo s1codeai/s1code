@@ -7,16 +7,16 @@ use s1_protocol::ops::{
     AttachmentImageRead, AttachmentUpload, CheckpointRollback, DaemonInfoGet, DaemonRestart,
     EditorList, EditorOpen, Empty, GitActionInfoGet, GitCommitMessageGenerate, GitCommitsList,
     GitDiffGet, GitHistoryGet, GitPull, GitRefsList, GitRunStackedAction, GitStatusRefresh,
-    GitSummaryGet, Hello, MessageSend, PermissionResolve, ProjectCloneCancel, ProjectCloneRetry,
-    ProjectCloneStart, ProjectCreate, ProjectCreateNew, ProjectEnsureScratch, ProjectRemove,
-    ProjectUpdate, ProjectWorktreeRefsGet, ProviderAuthCancel, ProviderAuthComplete,
+    GitSummaryGet, Hello, HtmlRenderRead, MessageSend, PermissionResolve, ProjectCloneCancel,
+    ProjectCloneRetry, ProjectCloneStart, ProjectCreate, ProjectCreateNew, ProjectEnsureScratch,
+    ProjectRemove, ProjectUpdate, ProjectWorktreeRefsGet, ProviderAuthCancel, ProviderAuthComplete,
     ProviderAuthRespond, ProviderAuthStart, ProviderAuthState, ProviderInstallCancel,
     ProviderInstallStart, ProviderInstallState, ProviderLogin, ProviderRefresh,
-    ProviderSetupTerminal, QuestionAnswer, RunCancel, SettingsGet, SettingsUpdate, TerminalClose,
-    TerminalList, TerminalOpen, TerminalResize, TerminalWrite, ThreadContextGet, ThreadCreate,
-    ThreadDelete, ThreadFork, ThreadMoveToWorktree, ThreadProvision, ThreadSelectBranch,
-    ThreadUpdate, ToolOutputImageRead, UsageSummaryGet, VcsCreateRef, VcsInit, VcsListRefs,
-    VcsSwitchRef, WorkspaceEntriesList, WorkspaceFileRead, WorkspaceImageRead,
+    ProviderSetupTerminal, QuestionAnswer, RunCancel, SecretAnswer, SettingsGet, SettingsUpdate,
+    TerminalClose, TerminalList, TerminalOpen, TerminalResize, TerminalWrite, ThreadContextGet,
+    ThreadCreate, ThreadDelete, ThreadFork, ThreadMoveToWorktree, ThreadProvision,
+    ThreadSelectBranch, ThreadUpdate, ToolOutputImageRead, UsageSummaryGet, VcsCreateRef, VcsInit,
+    VcsListRefs, VcsSwitchRef, WorkspaceEntriesList, WorkspaceFileRead, WorkspaceImageRead,
     WorkspaceSearchQuery, WorktreeBulkPreview, WorktreeBulkRemove, WorktreeCleanup,
     WorktreeClearCaches, WorktreeList, WorktreeRefresh, WorktreeRemove, WorktreeRestore,
     WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
@@ -160,6 +160,7 @@ routes! {
         ThreadContextGet => |e, p| ready(e.thread_context(&p.thread_id)),
         RunCancel => |e, p| ready(done(e.cancel_run(&p.thread_id))),
         QuestionAnswer => |e, p| async move { done(e.answer_client_question(p).await) },
+        SecretAnswer => |e, p| async move { done(e.answer_secret(p).await) },
         PermissionResolve => |e, p| async move {
             done(e.resolve_permission(p.request_id, p.decision, None).await)
         },
@@ -190,6 +191,7 @@ routes! {
         WorkspaceImageRead => |e: &Engine, p| e.read_workspace_image(&p),
         ToolOutputImageRead => |e: &Engine, p| e.read_tool_output_image(&p),
         AttachmentImageRead => |e: &Engine, p| e.read_attachment_image(&p),
+        HtmlRenderRead => |e: &Engine, p| e.read_html_render(&p),
     }
     detached {
         AgentCatalog => |e, p| e.agent_catalog(p),
@@ -311,7 +313,8 @@ pub(crate) fn is_detached(op: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use s1_protocol::ops::{
-        AttachmentImageRead, ToolOutputImageRead, WorkspaceFileRead, WorkspaceImageRead,
+        AttachmentImageRead, HtmlRenderRead, ToolOutputImageRead, WorkspaceFileRead,
+        WorkspaceImageRead,
     };
     use s1_protocol::rpc::Op;
 
@@ -373,7 +376,8 @@ mod tests {
                 WorkspaceFileRead::NAME,
                 WorkspaceImageRead::NAME,
                 ToolOutputImageRead::NAME,
-                AttachmentImageRead::NAME
+                AttachmentImageRead::NAME,
+                HtmlRenderRead::NAME
             ]
         );
     }

@@ -322,6 +322,14 @@ fn describe(item: &Item) -> String {
             }
             line
         }
+        ItemBody::SecretRequest {
+            label,
+            secret_status,
+            ..
+        } => format!("· [secret] {label} {secret_status} ({status})"),
+        ItemBody::HtmlRender { title, height, .. } => {
+            format!("· [html_render] {title} {height}px ({status})")
+        }
         ItemBody::Plan { entries } => {
             let done = entries
                 .iter()
@@ -356,6 +364,7 @@ fn describe(item: &Item) -> String {
         ItemBody::ContextReset { .. } => "· [context_reset]".into(),
         other @ (ItemBody::UserMsg { .. }
         | ItemBody::AgentMsg { .. }
+        | ItemBody::SentMessage { .. }
         | ItemBody::Thought { .. }
         | ItemBody::ProposedPlan { .. }
         | ItemBody::Question { .. }) => format!("· [{}]", other.kind()),

@@ -1,4 +1,5 @@
 import { t } from "nsh/i18n";
+import type { ItemView } from "../../store/types";
 
 type Verb = { live: () => string; done: () => string };
 
@@ -27,6 +28,8 @@ const verbs = {
   link: { live: () => t("s1tool.link.live"), done: () => t("s1tool.link.done") },
   unlink: { live: () => t("s1tool.unlink.live"), done: () => t("s1tool.unlink.done") },
   use: { live: () => t("s1tool.use.live"), done: () => t("s1tool.use.done") },
+  ask: { live: () => t("s1tool.ask.live"), done: () => t("s1tool.ask.done") },
+  show: { live: () => t("s1tool.show.live"), done: () => t("s1tool.show.done") },
 } satisfies Record<string, Verb>;
 
 const objects = {
@@ -52,6 +55,9 @@ const objects = {
   environments: () => t("s1tool.object.environments"),
   environment: () => t("s1tool.object.environment"),
   tool: () => t("s1tool.object.tool"),
+  userMessage: () => t("s1tool.object.userMessage"),
+  secret: () => t("s1tool.object.secret"),
+  page: () => t("s1tool.object.page"),
 } satisfies Record<string, () => string>;
 
 type Presentation = { verb: keyof typeof verbs; object: keyof typeof objects };
@@ -90,7 +96,12 @@ const tools: Record<string, Presentation> = {
   s1_environment_link: { verb: "link", object: "environment" },
   s1_environment_unlink: { verb: "unlink", object: "environment" },
   s1_thread_handoff: { verb: "handoff", object: "chat" },
+  send_to_user: { verb: "send", object: "userMessage" },
+  request_secret: { verb: "ask", object: "secret" },
+  html_render: { verb: "show", object: "page" },
 };
+
+const standalone = new Set(["send_to_user", "request_secret", "html_render"]);
 
 const SERVERS = new Set(["s1code", "s1code-direct", "s1code_direct", "s1"]);
 const PREFIXED = /^mcp_{1,2}(?:s1code(?:[-_]direct)?|s1)_{1,2}([a-z0-9_]+)$/;
@@ -107,4 +118,10 @@ export function s1ToolText(name: string, live: boolean): string {
   const presentation = tools[name] ?? { verb: "use", object: "tool" };
   const verb = verbs[presentation.verb];
   return t("s1tool.sentence", { verb: live ? verb.live() : verb.done(), object: objects[presentation.object]() });
+}
+
+export function shownElsewhere(item: ItemView): boolean {
+  if (item.kind !== "generic" || item.status === "failed") return false;
+  const name = s1ToolName(item.tool, item.target || undefined);
+  return name !== undefined && standalone.has(name);
 }

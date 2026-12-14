@@ -623,6 +623,16 @@ fn change_watch(
     let next = ended.map(|state| format!("This PR is already {}, so there is nothing to watch. Report that and end your turn.", state.as_str()))
         .or_else(|| (checks_state == Some(s1_protocol::pull_request::PullRequestChecksState::Passing))
             .then(|| CHECKS_ALREADY_PASSED.into()));
+    let snoozed_until = thread
+        .organization
+        .snoozed_until
+        .filter(|_| !watching && thread.organization.snoozed(now))
+        .map(|until| crate::mcp::time::IsoTime(until).format());
+    let next = next.or_else(|| {
+        snoozed_until.as_ref().map(|until| {
+            format!("This thread stays snoozed until {until}, so it is not back in the user's inbox. If you hand the work back, say the thread is snoozed rather than in their inbox.")
+        })
+    });
     if !watching || ended.is_some() {
         if let Some(index) = index {
             let link = &mut thread.pull_requests[index];
@@ -637,6 +647,7 @@ fn change_watch(
             was_watching,
             state: ended,
             checks_state,
+            snoozed_until,
             next,
         });
     }
@@ -675,6 +686,7 @@ fn change_watch(
         was_watching,
         state: None,
         checks_state,
+        snoozed_until: None,
         next,
     })
 }
@@ -715,6 +727,39 @@ mod tests {
             .unwrap()
             .thread_id;
         (engine, thread, dir)
+    }
+
+    #[test]
+    fn stopping_a_watch_on_a_snoozed_thread_says_it_stays_snoozed_like_t3() {
+        let (engine, thread, _dir) = watch_fixture();
+        let pr = Repository::new("github.com", "s1-test/demo")
+            .unwrap()
+            .identity(std::num::NonZeroU32::MIN);
+        engine
+            .set_pull_request_watch(&thread, pr.clone(), true, None, None)
+            .unwrap();
+        let until = engine.clock().now_ms() + 3_600_000;
+        let mut organization = engine.store().thread(&thread).unwrap().organization;
+        organization.snoozed_until = Some(until);
+        engine
+            .store()
+            .set_organization(&thread, &organization, crate::store::UpdatedAt::Keep, 0)
+            .unwrap();
+        let stopped = engine
+            .set_pull_request_watch(&thread, pr.clone(), false, None, None)
+            .unwrap();
+        let iso = crate::mcp::time::IsoTime(until).format();
+        assert_eq!(stopped.snoozed_until.as_deref(), Some(iso.as_str()));
+        assert_eq!(
+            stopped.next.unwrap(),
+            format!(
+                "This thread stays snoozed until {iso}, so it is not back in the user's inbox. If you hand the work back, say the thread is snoozed rather than in their inbox."
+            )
+        );
+        let started = engine
+            .set_pull_request_watch(&thread, pr, true, None, None)
+            .unwrap();
+        assert_eq!(started.snoozed_until, None);
     }
 
     #[tokio::test]
@@ -823,8 +868,12 @@ mod tests {
                 task["awaited"] = json!(true);
             }
             let tasks: Vec<_> = awaited.map(|_| task).into_iter().collect();
+            assert_eq!(listed["pendingBackgroundTasks"], json!(tasks));
+            assert_eq!(
+                read["thread"].get("pendingBackgroundTasks"),
+                (!tasks.is_empty()).then(|| json!(tasks)).as_ref()
+            );
             for view in [listed, &read["thread"]] {
-                assert_eq!(view["pendingBackgroundTasks"], json!(tasks));
                 assert_eq!(view["status"], status);
             }
         };

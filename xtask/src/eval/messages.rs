@@ -1,25 +1,22 @@
 use serde_json::{Value, json};
 
+use s1_daemon::mcp::context_transfer::side_chat_context;
 use s1_daemon::mcp::tools::tasks::task_prompt;
+use s1_protocol::ids::ThreadId;
 
-use super::base::{Base, advertised_name, normalize_tool_name};
+use super::base::{Base, normalize_tool_name};
 use super::case::{Case, PriorTurn, SetupRole};
-use super::context;
 use super::error::EvalError;
 use super::matcher::value_text;
 use super::model::Effort;
 use super::sample::Sample;
+use super::shell::failed;
 use super::wire::{
     AgentRequest, ApiTool, Block, CacheControl, Message, OutputConfig, Role, SystemBlock, Thinking,
     ThinkingDisplay, ToolReference, ToolResultContent,
 };
 
 pub const TOOL_LOADED: &str = "Tool loaded.";
-const NOT_MOUNTED: [&str; 3] = [
-    "link_pull_request",
-    "watch_pull_request",
-    "unwatch_pull_request",
-];
 const SUBAGENT_NOTE: &str = "You are a subagent started by the parent agent's Agent tool. Your final message goes to the parent agent, not to the user.";
 const MAIN_COMMITS: [(&str, &str); 3] = [
     (
@@ -139,12 +136,6 @@ pub fn build(sample: &mut Sample<'_>) -> Result<Vec<Message>, EvalError> {
     let case = sample.case;
     let base = sample.base;
     let setup = &case.setup;
-    if case.prompt.is_empty() && setup.role != SetupRole::Top {
-        return Err(EvalError::invalid(
-            &case.id,
-            "Empty-prompt replay requires a top-level thread.",
-        ));
-    }
     let native = setup.role == SetupRole::NativeSubagent;
     let mut conversation = Conversation::default();
     let mut reminders: Vec<Block> = base.reminders.iter().map(Block::text).collect();
@@ -170,8 +161,12 @@ pub fn build(sample: &mut Sample<'_>) -> Result<Vec<Message>, EvalError> {
             conversation.push(turn.role, [Block::text(text.clone())]);
         }
     }
-    let user_text = match &case.prompt_context {
-        Some(prompt_context) => context::project(&case.prompt, &prompt_context.records),
+    let user_text = match &setup.side_chat {
+        Some(side_chat) => {
+            let parent = ThreadId::from_raw(side_chat.parent_thread_id.clone());
+            let context = side_chat_context(&parent, &side_chat.digest.join("\n"));
+            format!("{context}\n\n{}", case.prompt)
+        }
         None => case.prompt.clone(),
     };
     if !case.prompt.is_empty() {
@@ -205,9 +200,6 @@ fn prior_calls<'c>(
                 let deferred = base.deferred.iter().any(|d| d.name == tool.name);
                 (tool.name.clone(), deferred.then(|| tool.clone()))
             }
-            None if NOT_MOUNTED.contains(&call.tool.as_str()) => {
-                (advertised_name(&call.tool), None)
-            }
             None => {
                 return Err(EvalError::invalid(
                     &case.id,
@@ -224,13 +216,15 @@ fn prior_calls<'c>(
             }
             None => result,
         };
+        let is_error =
+            prior.is_some_and(|answer| answer.is_error) || failed(&value_text(Some(&answer)));
         calls.push(PriorCall {
             id: fresh_id(next_id),
             name,
             deferred,
             input: &call.input,
             answer,
-            is_error: prior.is_some_and(|answer| answer.is_error),
+            is_error,
         });
     }
     Ok(calls)

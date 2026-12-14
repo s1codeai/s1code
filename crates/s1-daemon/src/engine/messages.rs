@@ -3,8 +3,9 @@ use s1_protocol::attachment::{Attachment, AttachmentRejection, limit_error};
 use s1_protocol::ids::{ClientMsgId, RequestId, ThreadId};
 use s1_protocol::model::now_ms;
 use s1_protocol::ops::{
-    AttachmentImageParams, AttachmentUploadParams, MessageAccepted, MessageSendParams,
-    QuestionAnswerParams, WorkspaceImageContent,
+    AttachmentImageParams, AttachmentUploadParams, HtmlRenderContent, HtmlRenderParams,
+    MessageAccepted, MessageSendParams, QuestionAnswerParams, SecretAnswerParams,
+    WorkspaceImageContent,
 };
 use s1_protocol::permission::Decision;
 use s1_protocol::settings::FollowUp;
@@ -259,6 +260,24 @@ impl Engine {
         })
     }
 
+    pub fn read_html_render(
+        &self,
+        params: &HtmlRenderParams,
+    ) -> Result<HtmlRenderContent, RpcError> {
+        self.store().thread(&params.thread_id)?;
+        crate::html_render::read(
+            &self.mcp().attachments.dir(),
+            &params.thread_id,
+            &params.attachment_id,
+            params.offset,
+        )
+        .map(|chunk| HtmlRenderContent {
+            html: chunk.html,
+            next_offset: chunk.next_offset,
+        })
+        .ok_or_else(|| RpcError::not_found("html_render", &params.attachment_id))
+    }
+
     fn claim_attachments(
         &self,
         thread_id: &ThreadId,
@@ -306,6 +325,13 @@ impl Engine {
     ) -> Result<(), RpcError> {
         self.store().thread(&params.thread_id)?;
         self.answer_question(&params.thread_id, params.request_id, params.answers)
+            .await
+    }
+
+    pub async fn answer_secret(&self, params: SecretAnswerParams) -> Result<(), RpcError> {
+        self.store().thread(&params.thread_id)?;
+        self.runtime(&params.thread_id)
+            .answer_secret(params.item_id, params.answer)
             .await
     }
 }

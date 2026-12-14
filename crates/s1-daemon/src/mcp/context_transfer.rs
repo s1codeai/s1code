@@ -37,7 +37,9 @@ pub(crate) fn compact(text: &str) -> String {
 fn summarize(item: &Item) -> Option<String> {
     match &item.body {
         ItemBody::UserMsg { text, .. } => Some(format!("- User: {}", compact(text))),
-        ItemBody::AgentMsg { text } => Some(format!("- Assistant: {}", compact(text))),
+        ItemBody::AgentMsg { text } | ItemBody::SentMessage { text } => {
+            Some(format!("- Assistant: {}", compact(text)))
+        }
         ItemBody::ExecCommand { command, .. } => Some(format!("- Command: {}", compact(command))),
         ItemBody::EditDiff { path, .. } => Some(format!("- File change: {}", compact(path))),
         ItemBody::Thought { .. }
@@ -48,7 +50,9 @@ fn summarize(item: &Item) -> Option<String> {
         | ItemBody::Delegation { .. }
         | ItemBody::Generic { .. }
         | ItemBody::ContextReset { .. }
-        | ItemBody::System { .. } => None,
+        | ItemBody::System { .. }
+        | ItemBody::SecretRequest { .. }
+        | ItemBody::HtmlRender { .. } => None,
     }
 }
 
@@ -85,7 +89,9 @@ impl SideChatDigest {
     fn push(&mut self, item: &Item) -> bool {
         let (who, text) = match &item.body {
             ItemBody::UserMsg { text, .. } => ("User", text.trim()),
-            ItemBody::AgentMsg { text } => ("Assistant", text.trim()),
+            ItemBody::AgentMsg { text } | ItemBody::SentMessage { text } => {
+                ("Assistant", text.trim())
+            }
             ItemBody::Thought { .. }
             | ItemBody::Plan { .. }
             | ItemBody::ProposedPlan { .. }
@@ -96,7 +102,9 @@ impl SideChatDigest {
             | ItemBody::Delegation { .. }
             | ItemBody::Generic { .. }
             | ItemBody::ContextReset { .. }
-            | ItemBody::System { .. } => return true,
+            | ItemBody::System { .. }
+            | ItemBody::SecretRequest { .. }
+            | ItemBody::HtmlRender { .. } => return true,
         };
         if text.is_empty() {
             return true;
@@ -122,14 +130,23 @@ impl SideChatDigest {
     }
 }
 
-fn side_chat_block(store: &Store, transfer: &ContextTransfer) -> StoreResult<String> {
+fn side_chat_frame(source: &ThreadId) -> (String, String) {
     let header = "Main chat context (oldest first; older messages may be omitted):";
-    let footer = format!(
-        "Use s1_thread_read on thread {} to see the main thread's live state.",
-        transfer.source_thread_id
-    );
-    let prefix = format!("{SIDE_CHAT_FRAMING}\n\n{header}\n");
-    let suffix = format!("\n\n{footer}\n\nSide chat question:");
+    let footer =
+        format!("Use s1_thread_read on thread {source} to see the main thread's live state.");
+    (
+        format!("{SIDE_CHAT_FRAMING}\n\n{header}\n"),
+        format!("\n\n{footer}\n\nSide chat question:"),
+    )
+}
+
+pub fn side_chat_context(source: &ThreadId, digest: &str) -> String {
+    let (prefix, suffix) = side_chat_frame(source);
+    format!("{prefix}{digest}{suffix}")
+}
+
+fn side_chat_block(store: &Store, transfer: &ContextTransfer) -> StoreResult<String> {
+    let (prefix, suffix) = side_chat_frame(&transfer.source_thread_id);
     let reserved = prefix.chars().count() + suffix.chars().count();
     let mut digest = SideChatDigest::new(SIDE_CHAT_DIGEST_CHARS.saturating_sub(reserved));
     store.visit_side_chat_messages(transfer, |item| digest.push(item))?;

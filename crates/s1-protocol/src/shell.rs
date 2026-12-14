@@ -158,6 +158,13 @@ fn segments(command: &str) -> Vec<String> {
     parts
 }
 
+pub fn shell_script(words: &[String]) -> Option<&str> {
+    (words.len() == 3
+        && program(words).is_some_and(|name| SHELL_PROGRAMS.contains(&name))
+        && matches!(words[1].as_str(), "-c" | "-lc" | "-ic"))
+    .then(|| words[2].as_str())
+}
+
 pub fn is_compound(command: &str) -> bool {
     COMPOUND_MARKERS.iter().any(|m| command.contains(m))
 }
@@ -444,6 +451,18 @@ mod tests {
         assert_eq!(class("rm"), None);
         assert_eq!(class("cat a | head"), None);
         assert_eq!(class("cargo test"), None);
+    }
+
+    #[test]
+    fn shell_script_unwraps_a_single_inline_script() {
+        let script = |c: &str| shell_script(&split_words(c).unwrap()).map(str::to_owned);
+        assert_eq!(
+            script(r#"/bin/zsh -lc "git push && gh pr create --fill""#).as_deref(),
+            Some("git push && gh pr create --fill")
+        );
+        assert_eq!(script("bash -c 'ls'").as_deref(), Some("ls"));
+        assert_eq!(script("bash -c 'ls' extra"), None);
+        assert_eq!(script("python -c 'print(1)'"), None);
     }
 
     #[test]

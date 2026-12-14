@@ -7,13 +7,14 @@ use std::sync::LazyLock;
 use fancy_regex::{Captures, Regex};
 use flate2::read::GzDecoder;
 use rmcp::model::Tool;
+use s1_daemon::mcp::exposure::META_TOOLS;
 use s1_daemon::mcp::{self, Capability, Scope, catalog, instructions};
 use s1_protocol::ids::ThreadId;
-use s1_provider::AgentKind;
+use s1_provider::{AgentKind, RuntimeInfo};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::case::{Case, Harness, SetupRole};
+use super::case::{Arm, Case, Harness, SetupRole};
 use super::error::EvalError;
 use super::model::Model;
 use super::wire::{ApiTool, open_schema};
@@ -77,10 +78,23 @@ pub fn normalize_tool_name(name: &str) -> String {
     bare.rsplit('_').next().unwrap_or(bare).to_owned()
 }
 
-pub fn system_append(harness: Harness) -> String {
-    instructions::for_agent(agent_kind(harness))
-        .iter()
-        .map(|instruction| instruction.text.as_str())
+const PULL_REQUEST_LINKING_KEY: &str = "pull_request_linking";
+
+pub fn system_append(harness: Harness, forge: bool) -> String {
+    let runtime = RuntimeInfo {
+        harness: match harness {
+            Harness::Claude => "Claude Code",
+            Harness::Codex => "Codex",
+        },
+        ..RuntimeInfo::default()
+    };
+    std::iter::once(runtime.text())
+        .chain(
+            instructions::for_agent(agent_kind(harness))
+                .into_iter()
+                .filter(|instruction| forge || instruction.key != PULL_REQUEST_LINKING_KEY)
+                .map(|instruction| instruction.text),
+        )
         .collect::<Vec<_>>()
         .join("\n\n")
 }
@@ -111,13 +125,14 @@ fn api_tool(tool: &Tool) -> ApiTool {
     api_tool
 }
 
-pub fn s1_tools(harness: Harness, links: bool, full_access: bool) -> Vec<ApiTool> {
+pub fn s1_tools(harness: Harness, key: BaseKey) -> Vec<ApiTool> {
     let mut capabilities = BTreeSet::from([Capability::Orchestration, Capability::Worktree]);
     if harness == Harness::Claude {
         capabilities.insert(Capability::BackgroundWait);
     }
-    if full_access {
-        capabilities.insert(Capability::ProjectClone);
+    if key.forge_tools() {
+        capabilities.insert(Capability::PullRequests);
+        capabilities.insert(Capability::Issues);
     }
     let scope = Scope {
         thread_id: ThreadId::from_raw("mcp-tool-use-eval"),
@@ -126,22 +141,31 @@ pub fn s1_tools(harness: Harness, links: bool, full_access: bool) -> Vec<ApiTool
             Harness::Claude => "claude".into(),
             Harness::Codex => "codex".into(),
         },
+        subagent: key.subagent,
+        capabilities,
+    };
+    catalog::visible(&scope).iter().map(api_tool).collect()
+}
+
+pub fn is_forge_tool(name: &str) -> bool {
+    let full = BTreeSet::from([Capability::PullRequests, Capability::Issues]);
+    let scope = |capabilities| Scope {
+        thread_id: ThreadId::from_raw("mcp-tool-use-eval"),
+        provider_session_id: "mcp-tool-use-eval".into(),
+        agent_id: "claude".into(),
         subagent: false,
         capabilities,
     };
-    let visible = catalog::visible(&scope);
-    catalog::definitions()
-        .iter()
-        .filter(|tool| {
-            visible.iter().any(|shown| shown.name == tool.name)
-                || (links && catalog::LINKED_ENVIRONMENT_TOOLS.contains(&tool.name.as_ref()))
-        })
-        .map(api_tool)
-        .collect()
+    catalog::resolve(name, &scope(full)).is_some()
+        && catalog::resolve(name, &scope(BTreeSet::new())).is_none()
 }
 
 pub fn all_s1_tools() -> Vec<ApiTool> {
-    catalog::definitions().iter().map(api_tool).collect()
+    catalog::definitions()
+        .iter()
+        .filter(|tool| !META_TOOLS.contains(&tool.name.as_ref()))
+        .map(api_tool)
+        .collect()
 }
 
 #[derive(Deserialize)]
@@ -257,17 +281,23 @@ pub struct Environment {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct BaseKey {
     pub native_subagent: bool,
-    pub links: bool,
-    pub full_access: bool,
+    pub subagent: bool,
+    pub forge: bool,
+    pub arm: Arm,
 }
 
 impl BaseKey {
-    pub fn of(case: &Case) -> Self {
+    pub fn of(case: &Case, arm: Arm) -> Self {
         Self {
             native_subagent: case.setup.role == SetupRole::NativeSubagent,
-            links: case.setup.linked_environments,
-            full_access: case.setup.full_access,
+            subagent: case.setup.role == SetupRole::DelegatedChild,
+            forge: case.setup.forge(),
+            arm,
         }
+    }
+
+    pub fn forge_tools(self) -> bool {
+        self.forge && self.arm == Arm::Tools
     }
 }
 
@@ -340,15 +370,14 @@ impl Base {
             .split('\n')
             .filter(|name| !name.is_empty() && !is_s1_name(name))
             .collect();
-        let (eager, deferred_s1): (Vec<_>, Vec<_>) =
-            s1_tools(model.harness(), key.links, key.full_access)
-                .into_iter()
-                .partition(|tool| tool.defer_loading == Some(false));
+        let (eager, deferred_s1): (Vec<_>, Vec<_>) = s1_tools(model.harness(), key)
+            .into_iter()
+            .partition(|tool| tool.defer_loading == Some(false));
         let names = Self::deferred_names(&native_deferred, &deferred_s1);
         let append = if key.native_subagent {
             String::new()
         } else {
-            system_append(model.harness())
+            system_append(model.harness(), key.forge_tools())
         };
         let model_line = format!(
             "You are powered by the model named {}. The exact model ID is {}.",

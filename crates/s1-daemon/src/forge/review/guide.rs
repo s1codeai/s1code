@@ -63,6 +63,13 @@ impl Engine {
         self: &Arc<Self>,
         target: ForgeListTarget,
     ) -> Result<ReviewGuideResult, RpcError> {
+        Ok(self.start_review_guide(target).await?.0)
+    }
+
+    pub(crate) async fn start_review_guide(
+        self: &Arc<Self>,
+        target: ForgeListTarget,
+    ) -> Result<(ReviewGuideResult, bool), RpcError> {
         let invalid = |reason| RpcError::new(ErrorCode::InvalidParams).with("reason", reason);
         if !self.settings().review_guides_enabled {
             return Err(invalid("guides_disabled"));
@@ -88,10 +95,10 @@ impl Engine {
         let mut runs = self.review_guides.locked();
         let guide = self.store().review_guide(&target, Some(&head_sha))?;
         let current = runs.iter().find(|run| run.matches(&target));
-        let run = if let Some(run) =
+        let (run, started) = if let Some(run) =
             current.filter(|run| run.status == GuideStatus::Running && run.head_sha == head_sha)
         {
-            run.clone()
+            (run.clone(), false)
         } else {
             let run = GuideRun {
                 target,
@@ -99,6 +106,7 @@ impl Engine {
                 started_at: now_ms().max(current.map_or(0, |run| run.started_at + 1)),
                 status: GuideStatus::Running,
                 failure: None,
+                finished_at: None,
             };
             runs.retain(|prev| !prev.matches(&run.target));
             runs.push(run.clone());
@@ -110,14 +118,15 @@ impl Engine {
                 let result = engine.write_guide(&owner, &detail, generator).await;
                 engine.finish_guide(owner, result);
             });
-            run
+            (run, true)
         };
-        Ok(ReviewGuideResult {
+        let result = ReviewGuideResult {
             guide,
             run: Some(run),
             current_head_sha: Some(head_sha),
             can_generate: true,
-        })
+        };
+        Ok((result, started))
     }
 
     async fn write_guide(
@@ -178,6 +187,7 @@ impl Engine {
                 })
         });
         run.failure = saved.err();
+        run.finished_at = Some(now_ms());
         run.status = if run.failure.is_some() {
             GuideStatus::Failed
         } else {

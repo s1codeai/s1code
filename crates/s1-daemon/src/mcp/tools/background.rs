@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use super::Context;
 use crate::mcp::args::Name;
 use crate::mcp::error::{ToolError, ToolResult, ensure_local};
+use crate::mcp::roster::Mark;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -11,6 +12,8 @@ pub struct BackgroundWaitArgs {
     task_ids: Vec<Name>,
     #[serde(default = "waiting_by_default")]
     waiting: bool,
+    #[serde(default)]
+    needs_user_action: bool,
 }
 
 fn waiting_by_default() -> bool {
@@ -34,23 +37,30 @@ pub fn background_wait(
         ));
     }
     let thread = cx.caller()?;
-    let claude = cx
+    let offered = cx
         .engine
         .agents()
         .iter()
         .find(|agent| agent.agent_id == thread.agent_id)
-        .is_some_and(|agent| agent.kind == s1_protocol::AgentKind::Claude);
-    if !claude {
+        .is_some_and(|agent| crate::mcp::roster::offers_background_wait(agent.kind));
+    if !offered {
         return Err(ToolError::invalid(
             "This provider cannot mark background work as awaited.",
         ));
     }
     let requested: Vec<String> = args.task_ids.into_iter().map(Name::into_string).collect();
+    let mark = if args.waiting {
+        Mark::Waiting {
+            needs_user_action: args.needs_user_action,
+        }
+    } else {
+        Mark::Cleared
+    };
     let matched = cx
         .engine
         .mcp()
         .rosters
-        .mark(&thread.thread_id, &requested, args.waiting)
+        .mark(&thread.thread_id, &requested, mark)
         .ok_or_else(|| ToolError::refused("This thread has no live provider session."))?;
     if matched.is_empty() && args.waiting {
         return Err(ToolError::invalid(UNMATCHED));

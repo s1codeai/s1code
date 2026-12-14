@@ -164,6 +164,26 @@ impl Engine {
             .await
     }
 
+    pub(crate) async fn repository_project(
+        &self,
+        preferred: Option<&s1_protocol::ProjectId>,
+        host: &str,
+        repository: &str,
+    ) -> Result<Option<s1_protocol::ProjectId>, RpcError> {
+        let mut projects = self.store().projects()?;
+        projects.sort_by_key(|project| Some(&project.project_id) != preferred);
+        for project in projects {
+            if self
+                .forge_repository(&project.project_id, host, repository)
+                .await
+                .is_ok()
+            {
+                return Ok(Some(project.project_id));
+            }
+        }
+        Ok(None)
+    }
+
     pub(super) async fn forge_repository(
         &self,
         project_id: &s1_protocol::ProjectId,

@@ -40,6 +40,15 @@ const PLATFORM_RUST: &[&str] = &["crates", "app/ext/s1-native/src"];
 
 const HOMES: &[Home] = &[
     Home {
+        name: "render-frame",
+        pattern: r"<WebView\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/RenderFrame.tsx"],
+        fix: "embed web content only through RenderFrame from app/src/ui/RenderFrame.tsx, which sandboxes it",
+    },
+    Home {
         name: "review-guide-writer",
         pattern: r"\bfunction (?:useGuideWriter|guideKey)\b",
         scan: APP,
@@ -629,6 +638,15 @@ const HOMES: &[Home] = &[
         code: Code::Tests,
         homes: &["crates/s1-provider/src/testing.rs"],
         fix: "install executable test scripts with s1_provider::testing::install_script, which writes them outside this process so parallel spawns cannot hit ETXTBSY",
+    },
+    Home {
+        name: "mcp-tool-exposure",
+        pattern: r#"(?:const|static) \w+: &str = "s1code-tool-exposure"|\benum ToolExposure\b"#,
+        scan: PLATFORM_RUST,
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-provider/src/exposure.rs"],
+        fix: "use s1_provider::{TOOL_EXPOSURE_HEADER, ToolExposure} for the MCP tool exposure header",
     },
     Home {
         name: "compaction-tool",

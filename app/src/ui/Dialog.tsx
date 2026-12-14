@@ -9,7 +9,7 @@ import { floating } from "./styles";
 import { DialogToasts } from "./Toast";
 import { ownInput } from "../lib/input";
 
-export type DialogSize = "small" | "default" | "wide";
+export type DialogSize = "small" | "default" | "wide" | "canvas";
 
 export type DialogProps = {
   open: boolean;
@@ -34,6 +34,7 @@ const widths: Record<DialogSize, string> = {
   small: "w-[380px]",
   default: "w-[480px]",
   wide: "w-[560px]",
+  canvas: "w-[1080px]",
 };
 
 function Content(props: DialogProps) {

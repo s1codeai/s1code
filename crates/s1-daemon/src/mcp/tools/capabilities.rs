@@ -17,6 +17,8 @@ const LISTED_MODEL_LIMIT: usize = 8;
 pub struct Args {
     environment_id: Option<String>,
     search: Option<Text<200>>,
+    #[serde(default)]
+    refresh: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -77,9 +79,12 @@ struct Features {
     max_batch_threads: usize,
 }
 
-pub fn run(cx: &Context<'_>, args: Args) -> ToolResult<Capabilities> {
+pub async fn run(cx: &Context<'_>, args: Args) -> ToolResult<Capabilities> {
     ensure_local(args.environment_id.as_deref())?;
     let thread = cx.caller()?;
+    if args.refresh {
+        cx.engine.reprobe_agent_catalogs().await;
+    }
     let agents = cx.engine.agents();
     let inherited_kind = agents
         .iter()
@@ -88,13 +93,7 @@ pub fn run(cx: &Context<'_>, args: Args) -> ToolResult<Capabilities> {
     let terms: Vec<String> = args
         .search
         .as_deref()
-        .map(|search| {
-            search
-                .to_lowercase()
-                .split_whitespace()
-                .map(str::to_owned)
-                .collect()
-        })
+        .map(|search| fold(search).split_whitespace().map(str::to_owned).collect())
         .unwrap_or_default();
     let providers = agents
         .iter()
@@ -127,8 +126,12 @@ pub fn run(cx: &Context<'_>, args: Args) -> ToolResult<Capabilities> {
 
 fn provider(agent: &AgentInfo, terms: &[String]) -> Provider {
     let kind = driver_kind(agent);
-    let provider_text =
-        format!("{} {} {}", agent.agent_id, kind.as_str(), agent.name).to_lowercase();
+    let provider_text = fold(&format!(
+        "{} {} {}",
+        agent.agent_id,
+        kind.as_str(),
+        agent.name
+    ));
     let provider_words: Vec<&str> = provider_text.split_whitespace().collect();
     let model_terms: Vec<&str> = terms
         .iter()
@@ -141,7 +144,7 @@ fn provider(agent: &AgentInfo, terms: &[String]) -> Provider {
     } else {
         let matches: Vec<&ModelInfo> = visible
             .filter(|model| {
-                let text = format!("{} {}", model.model_id, model.name).to_lowercase();
+                let text = fold(&format!("{} {}", model.model_id, model.name));
                 model_terms.iter().all(|term| text.contains(term))
             })
             .collect();
@@ -190,5 +193,23 @@ fn model_entry(model: &ModelInfo, kind: DriverKind) -> Model {
         id: model.model_id.clone(),
         label: (!model.name.is_empty() && model.name != model.model_id).then(|| model.name.clone()),
         options,
+    }
+}
+
+fn fold(text: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    text.nfd().collect::<String>().to_lowercase()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn search_matches_accents_written_precomposed_or_with_combining_marks_like_t3() {
+        let name = fold("Cafe\u{301} Sonnet");
+        for search in ["cafe", "caf\u{e9}", "CAFE\u{301}"] {
+            assert!(name.contains(&fold(search)), "{search}");
+        }
     }
 }

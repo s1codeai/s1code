@@ -14,7 +14,7 @@ use crate::forge::pull_requests::{
 };
 use crate::mcp::error::{FailureTag, ensure_local};
 
-const CHILD_REPORT: &str =
+pub const CHILD_REPORT: &str =
     "End your reply with: PR <full URL>, head <SHA>, checks and reviews <state>.";
 const PAGE_SIZE: usize = 50;
 
@@ -39,7 +39,7 @@ fn write_thread(cx: &Context<'_>, target: &ThreadTarget) -> ToolResult<ThreadSum
     Ok(cx.authorize(&id, "The target thread was not found.")?.1)
 }
 
-async fn target(
+pub(super) async fn target(
     cx: &Context<'_>,
     thread: &ThreadId,
     input: &PullRequestTargetInput,

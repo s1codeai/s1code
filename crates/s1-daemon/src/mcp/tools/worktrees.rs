@@ -65,14 +65,22 @@ pub struct WorktreeStatus {
     default_start_from_origin: bool,
 }
 
-pub fn status(cx: &Context<'_>, _args: StatusArgs) -> ToolResult<WorktreeStatus> {
+pub async fn status(cx: &Context<'_>, _args: StatusArgs) -> ToolResult<WorktreeStatus> {
     worktree_capability(cx)?;
     let thread = own_thread(cx)?;
     let root = project_root(cx, &thread)?;
+    let checked_out = match thread.worktree_path.as_deref() {
+        Some(path) => {
+            cx.engine
+                .checked_out_branch(std::path::Path::new(path), thread.branch.as_deref())
+                .await
+        }
+        None => None,
+    };
     Ok(WorktreeStatus {
         attached: thread.worktree_path.is_some(),
         worktree_path: thread.worktree_path.clone(),
-        branch: thread.branch.clone(),
+        branch: checked_out.or_else(|| thread.branch.clone()),
         project_workspace_root: root.to_string_lossy().into_owned(),
         default_start_from_origin: cx.engine.worktree_start_from_origin(),
     })

@@ -1,4 +1,4 @@
-use s1_provider::AgentKind;
+use s1_provider::{AgentKind, RuntimeInfo};
 use serde::{Deserialize, Serialize};
 
 use super::{catalog, instructions};
@@ -15,8 +15,14 @@ const APPEND_SEPARATOR: &str = "\n\n";
 
 impl AgentContextBudget {
     pub fn measure() -> Self {
-        let claude = instructions::for_agent(AgentKind::Claude);
-        let codex = instructions::for_agent(AgentKind::Codex);
+        let runtime = |harness| RuntimeInfo {
+            harness,
+            ..RuntimeInfo::default()
+        };
+        let mut claude = vec![runtime("Claude Code").instruction()];
+        claude.extend(instructions::for_agent(AgentKind::Claude));
+        let mut codex = instructions::for_agent(AgentKind::Codex);
+        codex.push(runtime("Codex").instruction());
         Self {
             claude_system_append_bytes: claude
                 .iter()

@@ -9,6 +9,7 @@ use super::case::{Harness, Kind, SetupRole};
 use super::error::EvalError;
 use super::grade::{Call, Check};
 use super::model::{Model, ShellModel};
+use super::secret::Diagnostics;
 use super::wire::{Message, StopReason, Usage};
 
 #[derive(Clone, Debug, Serialize)]
@@ -39,6 +40,9 @@ pub struct Graded {
     pub final_text: String,
     pub model_calls: usize,
     pub cwd: String,
+    pub linked: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub secret: Option<Diagnostics>,
     pub transcript: Vec<Message>,
 }
 
@@ -70,7 +74,7 @@ fn size(chars: usize) -> String {
 
 pub fn context_report(model: Model) -> String {
     let system = match model.harness() {
-        Harness::Claude => system_append(Harness::Claude).chars().count(),
+        Harness::Claude => system_append(Harness::Claude, true).chars().count(),
         Harness::Codex => codex_additional_context().to_string().chars().count(),
     };
     let tools = all_s1_tools();

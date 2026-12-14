@@ -2,14 +2,28 @@ use std::path::Path;
 
 use s1_protocol::ids::ThreadId;
 use s1_protocol::model::ThreadSummary;
+use s1_protocol::permission::PermissionMode;
 use s1_protocol::worktree::{ThreadMoveToWorktreeParams, ThreadMovedToWorktree, WorktreeBaseRef};
 use s1_protocol::{ErrorCode, RpcError};
 
 use super::prepare::{MoveOrigin, nonempty};
 use crate::engine::Engine;
+use crate::git::process::{REPOSITORY_HOOKS, RepositoryHooks};
 use crate::git::repo;
 
 impl Engine {
+    fn repository_hooks_now(&self, id: &ThreadId, origin: MoveOrigin) -> RepositoryHooks {
+        match origin {
+            MoveOrigin::Agent => match self.store().thread(id) {
+                Ok(thread) if thread.permission_mode == PermissionMode::FullAccess => {
+                    RepositoryHooks::All
+                }
+                Ok(_) | Err(_) => RepositoryHooks::None,
+            },
+            MoveOrigin::Client => RepositoryHooks::All,
+        }
+    }
+
     fn local_handoff_thread(&self, id: &ThreadId) -> Result<ThreadSummary, RpcError> {
         let thread = self.store().thread(id)?;
         if thread.worktree_setup.is_some() {
@@ -51,17 +65,24 @@ impl Engine {
         let start_from_origin = params
             .start_from_origin
             .unwrap_or_else(|| self.worktree_start_from_origin());
-        let base = Self::resolve_worktree_base(
-            root,
-            &WorktreeBaseRef::from(base_ref.as_str()),
-            start_from_origin,
-        )
-        .await?;
+        let base = REPOSITORY_HOOKS
+            .scope(
+                self.repository_hooks_now(id, origin),
+                Self::resolve_worktree_base(
+                    root,
+                    &WorktreeBaseRef::from(base_ref.as_str()),
+                    start_from_origin,
+                ),
+            )
+            .await?;
         let (_, reservation) = self.reserve_thread(id).await?;
         self.local_handoff_thread(id)?;
         self.assert_checkout_idle(root, exempt).await?;
-        let (tree, _) = self
-            .add_worktree(root, &base, &project.project_id, branch, None)
+        let (tree, _) = REPOSITORY_HOOKS
+            .scope(
+                self.repository_hooks_now(id, origin),
+                self.add_worktree(root, &base, &project.project_id, branch, None),
+            )
             .await?;
         let path = tree.path.to_string_lossy().into_owned();
         let applied = async {
@@ -77,7 +98,12 @@ impl Engine {
             Ok(updated) => updated,
             Err(error) => {
                 let _repo = self.checkout_lock(&base.common).lock_owned().await;
-                self.rollback_worktree_claim(root, &tree).await;
+                REPOSITORY_HOOKS
+                    .scope(
+                        self.repository_hooks_now(id, origin),
+                        self.rollback_worktree_claim(root, &tree),
+                    )
+                    .await;
                 return Err(error);
             }
         };

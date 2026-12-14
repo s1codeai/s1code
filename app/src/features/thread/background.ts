@@ -77,6 +77,15 @@ function groups(work: BackgroundWorkView[]): string {
   return joinAll(kinds.map((kind) => counted[kind](counts.get(kind) ?? 0)));
 }
 
+export function splitWork(work: BackgroundWorkView[]): { user: BackgroundWorkView[]; rest: BackgroundWorkView[] } {
+  return { user: work.filter((item) => item.needsUserAction), rest: work.filter((item) => !item.needsUserAction) };
+}
+
+export function userLine(work: BackgroundWorkView[]): BackgroundLine | null {
+  if (work.length === 0) return null;
+  return { waiting: true, title: t("background.waitingOnYou"), detail: compactLabels(work).join(t("background.separator")) || null };
+}
+
 export function backgroundLine(work: BackgroundWorkView[]): BackgroundLine | null {
   const first = work[0];
   if (first === undefined) return null;

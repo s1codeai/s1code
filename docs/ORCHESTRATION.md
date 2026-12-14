@@ -2,7 +2,7 @@
 
 > **状态**：v4 已于 2026-12-01 确认。M2 本机编排已落地（`crates/s1-daemon/src/mcp/`，测试 `crates/s1-daemon/tests/mcp.rs`）；尚未对齐项见 §13.1，延后范围见 §2 与 §4.3。
 > **方针**：契约与行为完全对照 T3 Code，T3 有现成做法的地方一律照搬，不自己设计；代码按 Rust 的惯常写法实现（§13）。只替换品牌名；不属于编排、s1code 也还没有的产品功能（PR、浏览器预览、设备等）暂不挂载，上线时同样照搬。
-> **工具定义**：57 个工具的完整定义见 [orchestration-tools.json](./orchestration-tools.json)，对齐 T3 `b1f4a74`。GitHub 工作区挂载 15 个 PR 与 CI 工具和 8 个 Issue 工具。Issue 工具支持按 URL 或仓库内编号读取，评论和状态变更限于项目绑定的仓库。
+> **工具定义**：67 个工具（含只给不能自己延迟加载工具的 Agent 用的 `tool_search` 与 `tool_call`）的完整定义见 [orchestration-tools.json](./orchestration-tools.json)，对齐 T3 `cbbafdc5`。GitHub 工作区挂载 15 个 PR 与 CI 工具和 8 个 Issue 工具。Issue 工具支持按 URL 或仓库内编号读取，评论和状态变更限于项目绑定的仓库。
 
 ---
 
@@ -12,10 +12,10 @@
 2. **传输照搬。** Daemon 在本机 HTTP 监听上提供 `/mcp`，每个 Agent 会话发一枚 Bearer token（T3 `McpSessionRegistry`）；附件上传走同一监听下的上传地址。Claude 与 Codex 都以 HTTP 方式接入，Codex 另有一个 direct 注册。
 3. **多环境照搬。** 一台 Daemon 以 OAuth MCP 客户端身份登录另一台的 `/mcp`（T3 peer link，延后到 M3）；所有工具带 `environmentId`，`delegate_task` 可以把子任务派到云端 Daemon。
 4. **规则照搬。** 权限四档（含 `auto`）、`async` 与 `wait`、逐个唤醒同批合并、16 KB 内联结果、权限不越级、子线程照常挂工具、不设并发与深度上限、默认对所有线程挂载且不提供关闭开关（T3 #41893）。
-5. **prompt 照搬。** 编排规则原文，只去掉未挂载工具的说明（这也是 T3 自己的规则）。唯一事实来源在 `crates/s1-daemon/src/mcp/instructions.rs`，精确字节预算由 `crates/s1-daemon/src/mcp/budget.rs` 强制校验。
+5. **prompt 照搬。** 编排规则原文，只去掉未挂载工具的说明（这也是 T3 自己的规则）。唯一事实来源在 `crates/s1-daemon/src/mcp/instructions.rs`，ACP 专用的交互模式块与 `deferred-proxy` 句子在 `crates/s1-provider/src/instructions.rs`；精确字节预算由 `crates/s1-daemon/src/mcp/budget.rs` 强制校验。
 6. **状态照搬。** T3 的任务状态、`workState`、交付状态、唤醒批次、线程整理状态与谱系全部进 Daemon 和界面。
 7. **前端照搬。** 输入框用 NSH 的 RichEditor（对应 T3 的 Tiptap 编辑器），`@` 菜单按线程、机器、模型、文件排列，消息里序列化为纯文本 token；子任务的打开方式、审批冒泡、停止与归档规则照 T3。
-8. **移植评测用例与 Rust 执行器。** 移植 T3 的 83 条 `evals/mcp-tool-use` 用例（MIT）并配 Rust 执行器（`cargo xtask mcp-tool-use`，仅支持 Claude 模型；外部付费 CI 工作流与 Codex 代码模式执行器未移植——见 [evals/mcp-tool-use/README.md](../evals/mcp-tool-use/README.md)）。
+8. **移植评测用例与 Rust 执行器。** 移植 T3 的 `evals/mcp-tool-use` 用例（MIT）并配 Rust 执行器（`cargo xtask mcp-tool-use`，仅支持 Claude 模型；外部付费 CI 工作流与 Codex 代码模式执行器未移植——见 [evals/mcp-tool-use/README.md](../evals/mcp-tool-use/README.md)）。
 9. **照搬后与 s1code 既有设计冲突的 4 处**列在 §12：本机 HTTP 监听、Daemon 之间的传输、权限档位数、chip 配色。
 
 ---
@@ -32,7 +32,7 @@
 ## 2. 延后范围
 
 - **M3**：peer link（OAuth 配对、密钥库、`S1-Mode-Limit`、转发、远程子任务、`s1_thread_handoff` / `thread_import`、`@机器`）、4 个关联环境工具（由 `catalog.rs` 隐藏）与云端穿透。
-- **Phase 3+ / 未排期**：§4.3 列出的产品专属工具（定时任务、`request_secret`、`send_to_user`、浏览器 / 设备 / HTML / 主题）。
+- **Phase 3+ / 未排期**：§4.3 列出的产品专属工具（定时任务、浏览器 / 设备 / HTML 预检 / 主题）。
 
 ---
 
@@ -75,7 +75,7 @@ flowchart LR
 
 ### 4.1 清单
 
-精确的工具 schema 在 [orchestration-tools.json](./orchestration-tools.json)，运行时可见性由 `crates/s1-daemon/src/mcp/catalog.rs` 强制执行，字节总数由 `crates/s1-daemon/src/mcp/budget.rs` 校验（`cargo xtask mcp-tool-use --context` 打印当前大小）。
+精确的工具 schema 在 [orchestration-tools.json](./orchestration-tools.json)，运行时可见性由 `crates/s1-daemon/src/mcp/catalog.rs` 强制执行，字节总数由 `crates/s1-daemon/src/mcp/budget.rs` 校验（`cargo xtask mcp-tool-use --context` 打印当前大小）。`inputSchema` 按 T3 `advertisedJsonSchema` 的规则写成紧凑形式：可选参数不带 `null` 分支（只有 `s1_queue.beforeRunId` 保留，`null` 表示移到末尾），不写安全整数边界和 `additionalProperties: true`；`catalog.rs` 的测试逐个工具检查。
 
 | 组 | s1code | T3 原名 | 可见条件（照 T3 `EnabledWhen`） | 里程碑 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -91,7 +91,7 @@ flowchart LR
 | | `s1_thread_launch` | `t3_thread_launch` | 总是 | M2 |
 | | `create_threads` | 同名 | 线程内 | M2 |
 | | `s1_pending_request` | `t3_pending_request` | 总是 | M2 |
-| | `s1_background_wait` | `t3_background_wait` | 能在后台工作时保持的 provider（Claude） | M2 |
+| | `s1_background_wait` | `t3_background_wait` | 能在后台工作时保持的 provider（Claude；开发用 Fake 同样提供） | M2 |
 | 线程与 worktree | `s1_submit_output` | `t3_submit_output` | 线程内 | M2 |
 | | `s1_thread_organize` | `t3_thread_organize` | 总是 | M2 |
 | | `s1_thread_update` | `t3_thread_update` | 总是 | M2 |
@@ -104,17 +104,32 @@ flowchart LR
 | | `s1_thread_transfer` | `t3_thread_transfer` | 总是 | M2 |
 | 项目 | `s1_project_list` | `t3_project_list` | 总是 | M2 |
 | | `s1_project_read` | `t3_project_read` | 总是 | M2 |
-| | `s1_project_clone` | `t3_project_clone` | Full access 与默认交互模式 | M16.15 |
+| | `s1_project_create` | `t3_project_create` | 总是 | M20.5 |
+| | `s1_project_update` | `t3_project_update` | 总是 | M20.5 |
+| | `s1_project_delete` | `t3_project_delete` | 总是 | M20.5 |
+| | `s1_project_clone` | `t3_project_clone` | 总是 | M16.15 |
+| 环境 | `s1_environment_read` | `t3_environment_read` | 总是 | M20.5 |
+| | `s1_environment_preferences_update` | `t3_environment_preferences_update` | 总是 | M20.5 |
+| 评审导览 | `write_pull_request_guides` | 同名 | 总是 | M20.6 |
+| | `read_pull_request_guide` | 同名 | 总是 | M20.6 |
 | 附件 | `s1_attachment_prepare_upload` | `t3_attachment_prepare_upload` | 总是 | M2 |
 | | `s1_attachment_discard` | `t3_attachment_discard` | 总是 | M2 |
 | | `s1_thread_send_attachments` | `t3_thread_send_attachments` | 总是 | M2 |
 | Claude Workflow | `s1_workflow_stop` | `t3_workflow_stop` | 总是 | M2 |
+| 与用户交互 | `send_to_user` | 同名 | 线程内 | M20.3 |
+| | `request_secret` | 同名 | 线程内 | M20.4 |
+| | `html_render` | 同名 | 线程内 | M20.7 |
+| 工具发现 | `tool_search` | 同名 | 线程内；只列给带 `s1code-tool-exposure` 头的会话 | M20.2 |
+| | `tool_call` | 同名 | 线程内；只列给 `deferred-proxy` 会话 | M20.2 |
 | 多环境 | `s1_environment_links` | `t3_environment_links` | 关联环境开启 | M3 |
 | | `s1_environment_link` | `t3_environment_link` | 关联环境开启 | M3 |
 | | `s1_environment_unlink` | `t3_environment_unlink` | 关联环境开启 | M3 |
 | | `s1_thread_handoff` | `t3_thread_handoff` | 关联环境开启 | M3 |
 
 - **线程内**：T3 的 `hiddenFromOutsideClients`，外部 MCP 客户端看不到。
+- **项目与环境的写操作**：照 T3 `writesEnvironment`，调用时要求调用线程有进行中的一轮（否则 `parent_not_active`），且为 Full access 与默认交互模式（否则 `capability_denied`）。`s1_project_clone` 只克隆，登记交给 `s1_project_create`。工具与界面走同一组 Daemon 函数：项目增删改用 `project.create` / `projects.createNew` / `project.update` / `project.remove` 背后的函数，`autoPull`、`defaultThreadEnvMode` 与环境偏好用 `settings.update`，评审导览用 `sourceControl.pullRequest.reviewGuide` / `generateReviewGuide`。
+- **项目与环境字段**：只暴露 s1code 有对应功能的字段。项目没有脚本、附加目录、图标、置顶、归档与改目录，`defaultModelSelection` 只有 `instanceId`；环境没有 `backgroundActivity` 与 `machine`，`environmentId` 固定为 `local`。
+- **工具发现**：照 T3 `McpToolExposure` 与 `registerToolCall`。`deferred` 会话直接列出 `orchestrator_capabilities`、`delegate_task`、`task_status`、`tool_search`，加上本会话搜到过的工具，搜到新工具后先发 `notifications/tools/list_changed` 再返回结果；`deferred-proxy` 会话固定列出这四个加 `tool_call`，搜索结果带 `inputSchema`，整份结果不超过 8,000 字节，放不下的只给名字与描述。搜索按 T3 计分（名字完全相同 100、名字包含 3、描述包含 1），最多 10 个，只在本会话能看到的工具里找；`tool_call` 走与直接调用相同的可见性与参数校验。没列出的工具照 T3 仍可直接调用。没有这个头的会话照旧列出全部可见工具，只是不列这两个；字节预算同样不计它们。头的取值未知时报错（T3 静默忽略）。搜到的工具记在会话凭证上，凭证吊销时一并清除，所以不需要 T3 的 256 会话上限。
 - **关联环境开启**：T3 的 `hiddenWhileLinksOff`。`environmentId` 参数在所有工具上一直都在，与 T3 一致。
 - **`t3_thread_import`** 是 `linkedCallersOnly`，只允许关联的 Daemon 调用，属于 Daemon 之间的协议（§9），不列入 Agent 的工具。
 
@@ -139,11 +154,18 @@ flowchart LR
 | 内容 | 随哪一阶段照搬 |
 | :--- | :--- |
 | `schedule_task` 等 4 个定时工具 | Phase 3「定时任务」 |
-| `request_secret`、`send_to_user` 及其说明 | 对应能力上线时 |
-| `<runtime_info>`（告诉 Agent 运行在哪个 harness、文件链接与媒体嵌入格式） | 界面支持点击文件链接与嵌入媒体时 |
-| 浏览器预览、设备、HTML 渲染、主题、项目增删改、反馈、MCP 服务管理 | 不在当前规划内 |
+| 浏览器预览、设备、`html_preview`、主题、反馈、MCP 服务管理 | 不在当前规划内 |
 
-### 4.4 返回值与错误
+### 4.4 与用户交互的三个工具
+
+- **`send_to_user`**：Daemon 经线程 runtime 把 Markdown 原样写成本轮的一条 `SentMessage` 条目，原生与 Web 两条渲染路径、重连后的快照都直接复用它。轮次结束后它和 T3 的 sent-message 一样留在折叠的过程之外、最终回答之上。驱动自己上报的同名工具行在时间线里隐藏，调用失败时才显示。T3 在客户端从工具结果的 `sentMessage` 生成这一条；各驱动上报 MCP 工具结果的方式不一，所以 s1code 改由 Daemon 记录。
+- **`request_secret`**：卡片是线程里的 `SecretRequest` 条目，只带标题、说明、登录链接、字段定义与状态（`pending` / `saved` / `declined` / `cancelled`）；输入的值只经 `secret.answer` 进入 Daemon 内存。待答卡片在输入框上方停靠（与提问、审批同一位置，优先级排在它们之后），时间线里是一行步骤。用户在本轮里 steer、停止本轮、轮次结束、超时或调用中断都会把卡片关成 `cancelled`；另一个 Agent 用 `s1_thread_send` 发来的消息与唤醒消息不关卡片。
+- **取值与清理**：`secretRef` 是 `secret-ref:` 加 HMAC 前 32 位十六进制，一次性，24 小时过期；`delivery: "file"`、`fields` 与粘贴的 `value` 写进 `<S1_HOME>/secrets/files/`（目录 `0700`、文件 `0600`，先写 `.partial` 再改名），交付后内存里的值随即删除，同一 `clientRequestId` 重试拿回同一个文件，过期文件在 Daemon 启动与每次新请求时清理。值只在内存里，Daemon 重启后未交付的 `secretRef` 失效；s1code 目前没有接受 `secretRef` 的工具，契约照 T3 保留。
+- **与 T3 的差异**：T3 的卡片在时间线里内联、支持从 1Password 等密钥服务读取，值落在服务端密钥库；s1code 用停靠卡片、只支持手动输入、值只在内存（开发者 2026-12-14 确认）。
+- **`html_render`**：照 T3 校验参数（`html` 与 `path` 恰好给一个；`path` 与本地图片只允许 Full access 线程；拒绝视口高度单位；本地图片按字节确认是图片后内联为 `data:` URI），页面存成调用线程的附件 `<线程段>-<uuid>-html.html`，再经线程 runtime 在本轮写一条 `HtmlRender` 条目（附件 id、标题、高度），驱动上报的同名工具行同样隐藏。客户端用 `html_render.read` 读回页面，放进 `RenderFrame`；轮次结束后页面排在折叠的过程之外、最终回答之上，重连后从快照重建条目再读回页面。原生与 Web 共用这条路径。
+- **`html_render` 与 T3 的差异**：见 ARCHITECTURE §15。没有 `html_preview`，所以描述与 `height` 说明删去对它的引用。
+
+### 4.5 返回值与错误
 
 照 T3 contracts（`packages/contracts/src/orchestratorMcp.ts`）。`delegate_task` 的返回字段：`taskId`、`childThreadId`、`remoteChild`、`link`、`childRunId`、`childNodeId`、`status`、`workState`、`hasPendingChildRuns`、`latestTerminalRunId`、`latestTerminalStatus`、`latestTerminalSummary`、`latestTerminalResultContextTransferId`、`providerInstanceId`、`model`、`executedModel`、`options`、`summary`、`resultContextTransferId`、`hasPendingQuestion`、`pendingApproval`、`waitTimedOut`、`next`。
 
@@ -153,9 +175,11 @@ flowchart LR
 
 `pull_request_merge.state` 可为 `null`，表示操作已完成但未读回状态。PR 工具按 `SourceControlFailureReason` 区分 Forge 诊断码。T3 的 `alreadyDelivered` 属于工作流信号响应，表示相同信号已投递。
 
+子线程的会话看不到 `watch_pull_request` 与 `unwatch_pull_request`（T3 `hiddenFromSubagents`），调用时同样被拒绝。停止监听后线程仍处于稍后提醒状态时，结果带 `snoozedUntil`，`next` 提示 Agent 说明线程不在收件箱。
+
 工作台与 `watch_pull_request`、`unwatch_pull_request` 共用同一条监听记录。记录归属会话，目标由主机、仓库和编号确定。在界面停止一项监听不会影响其他 PR 或会话。来自界面的监听必须先有关联，读取检查基线后还会复核关联，防止重新挂上已移除的项。
 
-`pull_request_create` 会关联创建或找到的开放 PR。低于 Full access 时，推送前通过支持表单的 MCP 客户端确认仓库推送钩子。拒绝或取消确认会阻止推送。客户端无法询问时，Daemon 中止推送并返回 `push_hook_approval_unavailable`。
+`pull_request_create` 会关联创建或找到的开放 PR。照 T3 `PullRequestSyncReactor`（pingdotgg/t3code#24813），Agent 在 shell 里用 `gh pr create` 或 `gh pr new` 开的 PR 也会自动关联：命令条目结束时，Daemon 取输出里独占一行的 GitHub PR 链接，经 `link_pull_requests` 以 `created` 来源关联到运行该命令的线程（委派子线程、原生子 Agent 线程同样关联到自身）。引号文本、注释与 heredoc 正文不算命令；其他命令点名的编号不关联；同一命令里有列出 PR 的命令（`gh pr list`、`gh pr status`、`gh search prs`、`gh api`），或链接数多于创建命令数，一个都不关联。每个命令条目只读一次，用户取消关联后不会因重复结算再关联回来。低于 Full access 时，推送前通过支持表单的 MCP 客户端确认仓库推送钩子。拒绝或取消确认会阻止推送。客户端无法询问时，Daemon 中止推送并返回 `push_hook_approval_unavailable`。
 
 ---
 
@@ -207,7 +231,7 @@ stateDiagram-v2
 
 - **运行状态**：`idle`、`preparing`、`queued`、`starting`、`running`、`waiting`、`completed`、`interrupted`、`failed`、`cancelled`、`rolled_back`（T3 全集）。
 - **整理状态**：置顶、`snoozedUntil`、`settled`、`archived`、未读，对应 `s1_thread_organize`。T3 的规则：整理本线程在本轮结束时生效；失败的一轮或有排队消息时保持活跃。
-- 轮次结束后，线程列表、读取与客户端共用后台任务视图。子线程按线程去重。普通命令与监视仅在被标记等待时阻止整理；拉取请求监视在检查结束后仍可继续接收评审动态。守护进程重启或驱动意外退出后，下一轮发给驱动的提示会列出已取消的工作。
+- 轮次结束后，线程列表、读取与客户端共用后台任务视图。子线程按线程去重。普通命令与监视仅在被标记等待时阻止整理；拉取请求监视在检查结束后仍可继续接收评审动态。带 `needsUserAction` 标记的等待表示只有用户能结束这项工作：轮次结束后线程在左栏、工作台标签与子任务汇总里按「需要处理」显示（文案「Needs you」），输入框上方单独一行「Waiting on you」，与其余后台工作分开；运行中不显示，标记在任务结束、`waiting=false`、不带该参数的重新标记或停止运行时清除。`s1_thread_list` 与 `s1_thread_read` 照 T3 不因它改变 `waitingForInput`，也不公布该字段。守护进程重启或驱动意外退出后，下一轮发给驱动的提示会列出已取消的工作。
 - **谱系**：父线程、`relationshipToParent`（`subagent` 等）、`delegatedFrom`。
 - **归档**：父线程还有进行中的子任务时不能归档，需要先等待或取消（T3 `docs/user/subagents.md`）。T3 只回英文句子；s1code 的 `thread.update` 返回类型化失败码 `has_running_children`（参数 `thread_id`、`count`），文案由客户端 i18n 给出，MCP 的归档动作仍照 T3 回句子。父线程归档级联到侧聊时，跳过自身还有进行中子任务的侧聊。
 - **停止**：`run.cancel` 中断本线程后递归停止全部进行中的委派后代；在轮次结束后也会取消该线程的后台工作和拉取请求监视；单个子任务停止失败不中断兄弟，全部走完后返回首个失败，对应失败码 `child_stop_failed`（本线程的停止已生效）。
@@ -236,13 +260,19 @@ stateDiagram-v2
 | 编排第一段五条 | 原样 |
 | 新线程只在用户要求时开，worktree 基准分支规则 | 原样 |
 | 给了线程 id 先读再答；要求整理线程时调用 organize | 原样 |
-| 其他机器、继续本线程用 handoff；未关联的机器用 link，不在聊天里要配对码；没有链接工具时提示开启「Settings → Labs → Linked environments」 | 原样 |
+| 其他机器、继续本线程用 handoff；未关联的机器用 link，不在聊天里要配对码 | 原样（T3 关联环境移出 Labs 后已删去开启提示） |
 | 回复里用 `link` 提线程；工具可能晚点加载 | 原样 |
-| `request_secret` 与 sudo、`schedule_task`、MCP 服务管理 | 工具未挂载，说明不注入 |
-| 可视化与预览、设备、浏览器 | 同上 |
-| PR 链接规则、`<runtime_info>` | 同上（§4.3） |
+| `request_secret` 与 sudo | 原样；`schedule_task` 子句随定时任务一起去掉 |
+| `schedule_task`、MCP 服务管理 | 工具未挂载，说明不注入 |
+| 可视化与预览 | 只保留讲 `html_render` 的那一条，去掉 `html_preview` 与 `preview_*` 的句子，标题改为 `Visuals`；与编排规则一起注入所有 Agent |
+| 设备、浏览器 | 工具未挂载，说明不注入 |
+| PR 链接规则 | 仓库绑定 GitHub 时注入 |
+| `<runtime_info>` | 由各驱动注入：Claude 追加到系统提示开头（`Claude Code`，不带模型）；Codex 作为单独的 `s1code_runtime` 条目，每轮按当前模型与 effort 重建；OpenCode 存为 `s1code_runtime` 指令条目，模型变化时重写；ACP 系 Agent（通用 ACP 为 `acp`、agy 为 `Antigravity`、dsh 为 `DeepSeek Harness`）作为提示里的单独文本块，内容变化或压缩后才重发；pi 不注入（同 T3）。只承诺可点击的文件链接与图片嵌入，s1code 不渲染视频和音频，所以去掉了这两项 |
 | Claude：Background work you wait on | 原样 |
-| Claude：`send_to_user` | 工具未挂载，说明不注入 |
+| Claude：`send_to_user`（Text the user must read mid-turn） | 原样 |
+| ACP：交互模式块（Default、Plan） | 原样 |
+| ACP：`deferred-proxy` 句子 | 原样，只去掉未挂载工具的名字（`preview_*`、`device_*`、`html_preview`、`schedule_task`）；`tool_search` 描述同样处理 |
+| ACP：终端兜底 `acp-mcp-call` | 不移植（§7.4） |
 
 ### 6.2 唤醒消息、停止说明、子线程
 
@@ -280,9 +310,18 @@ stateDiagram-v2
 | 压缩 | 照 T3 处理 0.171 前后差异（`:2262`） |
 | 权限与模式 | §5.4 的映射；每轮带 `collaborationMode` |
 
-### 7.4 以后接入的 Agent
+### 7.4 其他 Agent
 
-照 T3：没有系统提示词字段的 Agent 把规则包成 `<s1code_instructions>` 前置到首条消息（`orchestrationInstructions.ts:87`）；不能自己延迟加载工具的客户端用 `s1code-tool-exposure` 头选择 `deferred` 或 `deferred-proxy`（`McpToolExposure.ts`）。
+| Agent | 工具暴露（照 T3） | 直接列出 | 规则 |
+| :--- | :--- | :--- | :--- |
+| agy、DeepSeek Harness、通用 ACP | `deferred-proxy`，由 `AcpProfile.mcp_exposure` 决定（T3 的 `deferMcpTools: "proxy"`）。HTTP 接入带 `s1code-tool-exposure` 头；stdio 桥用 `S1_ACP_MCP_TOOL_EXPOSURE` 转发，MCP-over-ACP 桥同样转发，两者只转发 `deferred-proxy` | 3 个核心工具、`tool_search`、`tool_call` | 照 `t3AcpPromptWithInstructions` 包成 `<s1code_instructions>` 前置、用户原文放进 `<user_request>`：交互模式块（Default 或 Plan）、编排规则、`deferred-proxy` 句子。交互模式、是否挂载 `/mcp` 或暴露方式变化后，压缩完成后，以及上一轮没有正常结束（取消、拒绝、失败）时再发一次；以 `/` 开头的原生命令前不加 |
+| pi | 不带头；扩展自己按 pi 的内置 `tool_search` 延迟加载，照 T3 扩展把 `tool_search` 设为激活 | `orchestrator_capabilities`、`delegate_task`、`task_status`（`S1_PI_MCP_DIRECT`） | `--append-system-prompt`，压缩后仍在 |
+| OpenCode | 不带头，列出全部可见工具（T3 同样） | 全部 | 会话级 `instructions` 条目 |
+
+- **通用 ACP**：T3 只给注册表里的 Claude 不延迟（它有 ToolSearch），给 Copilot 用 `deferred`。s1code 的通用 ACP 是任意命令，一律用 `deferred-proxy`；所以目前没有 Agent 用 `deferred`，Daemon 仍按 T3 实现并测试它。
+- **交互模式**：ACP Agent 的能力声明没有 `plan`，界面与 `delegate_task` 不会让它进入 Plan，Plan 块要等能力打开后才会用到。
+- **T3 只给 Cursor 用的 `t3OrchestrationPrompt`**（规则随提示词前置、压缩后重发）在 s1code 没有对应的驱动：ACP 走上面的路径，pi 与 OpenCode 的规则在系统提示词或会话条目里，压缩不会丢。
+- **不移植 ACP 终端兜底（`acp-mcp-call`）**：它是给接受了 MCP 服务器却不暴露工具的 Agent 用的；`crates/s1-acp/tests/fixtures` 里的 agy（stdio）与 `dsh`（HTTP）录制都正常挂载，没有这个问题。
 
 ---
 
@@ -322,7 +361,7 @@ sequenceDiagram
 
 | 能力 | 做法 |
 | :--- | :--- |
-| 开关 | 「Settings → Labs → Linked environments」，默认关闭；关闭时环境工具不可见，`environmentId` 参数仍在 |
+| 开关 | T3 已把关联环境移出 Labs、始终开启，只有托管策略能关闭；s1code 在 M3 落地前隐藏环境工具，`environmentId` 参数仍在 |
 | 链接 | 本机以 OAuth MCP 客户端（`s1code-peer-link`）身份登录对方的 `/mcp`，用对方给的配对码完成授权，不需要浏览器。对方的会话 token 存进本机的密钥库。对方在「Sharing & access」里把它当作一个普通会话列出和吊销，并负责到期与续期 |
 | 地址 | 对方的基础地址规范为 origin。配对码与 token 会发过去，所以只接受 `https`；明文 `http` 只允许本机与 Tailscale 地址。路由只是提示，发送凭证前先确认对方确实是预期的环境 |
 | 转发 | 带别的 `environmentId` 的工具调用，经 `PeerMcpClient` 以外部 Agent 身份调用对方的同名工具，并带上 `S1-Mode-Limit` 头；对方取它与链接授权中更窄的一方 |
@@ -364,7 +403,7 @@ sequenceDiagram
 
 ## 11. 评测与预算（照 T3）
 
-- **评测**：83 条用例移植自 T3 `evals/mcp-tool-use`（MIT），只替换品牌名。另有一条 s1code 的克隆与登记用例。Rust 执行器 `cargo xtask mcp-tool-use` 支持 Claude 模型（见 [evals/mcp-tool-use/README.md](../evals/mcp-tool-use/README.md)）。CI 跑离线用例校验（`crates/s1-daemon/tests/eval_cases.rs`）。调整注入文本或工具 schema 时，手动运行定向付费样本前先跑 `--dry-run`。
+- **评测**：197 条用例移植自 T3 `evals/mcp-tool-use` `cbbafdc5`（MIT），只替换品牌名；依赖 s1code 没有的工具或字段的用例整条留下，清单见 README。另有一条 s1code 的「克隆后登记」用例。Rust 执行器 `cargo xtask mcp-tool-use` 支持 Claude 模型（见 [evals/mcp-tool-use/README.md](../evals/mcp-tool-use/README.md)）。CI 跑离线用例校验（`crates/s1-daemon/tests/eval_cases.rs`）。调整注入文本或工具 schema 时，手动运行定向付费样本前先跑 `--dry-run`。
 - **预算棘轮**：照 T3 #25785，`crates/s1-daemon/src/mcp/budget.rs` 对照提交基线 JSON 断言精确相等，`.github/workflows/agent-context-budget.yml` 在字节增长时拦截 PR，除非贴上 `agent-context-increase` 标签。运行 `cargo xtask mcp-tool-use --context` 查看当前字节数。
 
 ---
@@ -397,3 +436,28 @@ T3 是 TypeScript + Effect，s1code 是 Rust。照搬的是 T3 的契约与行�
 - **评测的 Codex 模型**：T3 的 Codex 评测走代码模式沙箱（模型写 JavaScript 由 T3 执行），Rust 执行器暂不支持 `gpt-*` 模型。
 - **标题生成设置**：`s1code` 和 `T3 Code` 都使用通用文本生成模型命名对话。`s1code` 尚不支持自定义标题说明。
 - **M3**：关联环境与移交未实现，相关用例待功能上线后才能跑通。
+- **等待用户的后台任务**：T3 还把 `t3_background_wait`（含 `needsUserAction`）提供给 OpenCode 与 Cursor，ACP 只接受不带它的标记；s1code 只给 Claude（与开发用 Fake）。T3 会为「Needs you」发系统通知并记录标记时间以唤醒稍后提醒；s1code 对提问同样不发通知，也没有按输入唤醒稍后提醒，因此两者都未移植。
+- **shell 创建 PR 的自动关联**：只认 GitHub 的 `gh pr create` / `gh pr new`；T3 的 GitLab（`glab mr create` / `new`）与 TanStack Source（`src pr create` / `new`）不移植。命令按 `s1_protocol::shell::effective_words` 识别，所以 `rtk`、`nice` 等包装下的创建也算（T3 只认 `env`、`time`、`nohup`、`timeout`）；输出按行读取时容忍 `\r\n`。
+- **`workspaceStrategy.repositories`**：照 T3 公布，但 s1code 项目只有一个仓库，没有被跟踪的子仓库，参数被忽略。
+- **未读引导的重投**：Claude 进程退出时，已写入但未被读取的引导（包括子任务完成唤醒）交回运行时，在下一轮作为新消息发送；这份暂存只在内存里，Daemon 重启会丢失。
+
+### 13.2 待补齐的 T3 字段
+
+开发者 2026-12-14 决定：T3 有、但 s1code 背后没有对应功能的字段先不暴露，等功能上线时照 T3 补齐。工具描述已删掉指向这些字段的句子，补齐时一并加回。
+
+| 工具 | 暂不暴露的 T3 字段或行为 | 补齐需要的 s1code 能力 |
+| :--- | :--- | :--- |
+| `s1_project_create` | `createWorkspaceRootIfMissing` | 登记时创建不存在的目录 |
+| `s1_project_create`、`s1_project_update` | `scripts` | 项目 setup 与动作脚本 |
+| `s1_project_create`、`s1_project_update` | `trackedFolders` | 一个项目跟踪多个目录或仓库（同时让 `workspaceStrategy.repositories` 生效） |
+| `s1_project_create`、`s1_project_update` | `defaultModelSelection` 的 `model` 与 `options`（现在只认 `instanceId`） | 项目默认模型与推理档位，而不只是默认 Agent |
+| `s1_project_update` | `workspaceRoot` | 修改已登记项目的目录 |
+| `s1_project_update` | `projectIcon`、`faviconPath` | 项目图标 |
+| `s1_project_update` | `pinned` | 项目置顶 |
+| `s1_project_update` | `archived` | 项目归档 |
+| `s1_environment_read` | `machine` 与 `platform.machine`，描述里比较各机器负载的句子 | 本机 CPU 与内存负载采集 |
+| `s1_environment_read`、`s1_environment_preferences_update` | `backgroundActivity` | 后台活动档位设置 |
+| `s1_environment_read` | 真实的 `environmentId`（现在固定为 `local`） | 关联环境（M3b） |
+| `read_pull_request_guide` | 没有项目检出该仓库时退回调用方的项目 | 评审导览能在任意检出上生成 |
+| `request_secret` | 1Password 等密钥服务的 `reference` 答复；消费 `secretRef` 的工具 | 密钥服务接入；`s1_mcp_server_update` 等接受 `secretRef` 的工具（`M9.9`） |
+| `<runtime_info>` | 「video, and audio」 | 对话里内嵌视频与音频 |

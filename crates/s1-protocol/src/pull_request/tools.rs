@@ -201,6 +201,8 @@ pub struct WatchPullRequestResult {
     pub state: Option<EndedPullRequestState>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub checks_state: Option<PullRequestChecksState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snoozed_until: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next: Option<String>,
 }
@@ -254,6 +256,8 @@ pub struct ReadPullRequestComment {
     pub author: Option<String>,
     pub body: String,
     pub created_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edited_at: Option<String>,
 }
 
 crate::string_enum! {

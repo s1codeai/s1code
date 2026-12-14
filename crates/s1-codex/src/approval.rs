@@ -2,7 +2,7 @@ use std::path::Path;
 
 use s1_protocol::item::ActionCode;
 use s1_protocol::permission::{Decision, PermissionMode, command_is_delete};
-use s1_protocol::shell::split_words;
+use s1_protocol::shell::{shell_script, split_words};
 use s1_provider::ApprovalRequest;
 use s1_provider::diff::relative;
 use s1_provider::json::{non_blank, owned_text_of, str_of};
@@ -33,7 +33,6 @@ pub const HANDLED: [&str; 7] = [
 ];
 pub const LEGACY_REJECTION: &str = "User declined the request.";
 const ELICITATION_MODES: [&str; 4] = ["form", "openai/form", "openaiForm", "url"];
-const SHELLS: [&str; 6] = ["sh", "bash", "zsh", "dash", "ksh", "fish"];
 
 pub fn is_handled(method: &str) -> bool {
     HANDLED.contains(&method)
@@ -184,14 +183,6 @@ fn modern_ids(params: &Value) -> Option<(&str, &str)> {
 
 fn modern_turn<'a>(ctx: &'a Context<'_>, turn_id: &str) -> Option<ActiveTurn<'a>> {
     ctx.turn.filter(|turn| turn_matches(turn, turn_id))
-}
-
-fn shell_script(words: &[String]) -> Option<&str> {
-    let program = words.first()?.rsplit('/').next()?;
-    (words.len() == 3
-        && SHELLS.contains(&program)
-        && matches!(words[1].as_str(), "-c" | "-lc" | "-ic"))
-    .then(|| words[2].as_str())
 }
 
 pub fn display_command(command: &str) -> String {

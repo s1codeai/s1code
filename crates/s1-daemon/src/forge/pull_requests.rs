@@ -531,6 +531,7 @@ impl Comment {
             author: self.author.map(|actor| actor.login),
             body: self.body,
             created_at: self.created_at.or(self.submitted_at).unwrap_or_default(),
+            edited_at: self.last_edited_at,
         }
     }
 

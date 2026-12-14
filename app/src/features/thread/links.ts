@@ -1,4 +1,4 @@
-import { LOCAL } from "../../store/session";
+import { isHostPath, LOCAL } from "../../store/session";
 import type { ThreadRef } from "../../store/types";
 import { issueFromUrl, pullRequestFromUrl } from "../forge/targets";
 import { relativePath, safeDecode } from "./paths";
@@ -27,6 +27,26 @@ function parseLine(raw: string): number | undefined {
   return Number.isInteger(value) && value > 0 ? value : undefined;
 }
 
+const POSIX_FILE_ROOTS = /^\/(?:Users|home|tmp|var|etc|opt|mnt|Volumes|private|root|usr|bin|sbin|lib|lib64|srv|dev|proc|sys|run|boot|media|workspace|workspaces)\//;
+const EXTENSIONLESS_FILES = new Set([
+  "Makefile", "makefile", "GNUmakefile", "Dockerfile", "Containerfile", "Justfile", "justfile", "Rakefile", "Gemfile",
+  "Procfile", "Brewfile", "Caddyfile", "Vagrantfile", "Jenkinsfile", "Podfile", "Fastfile", "BUILD", "WORKSPACE", "LICENSE",
+  "LICENCE", "COPYING", "NOTICE", "AUTHORS", "CONTRIBUTORS", "CHANGELOG", "README", "CODEOWNERS",
+]);
+const FILE_EXTENSION = /\.[A-Za-z0-9_-]+$/;
+const ELIDED_SEGMENT = /(?:^|[\\/])(?:\.{3,}|…)(?:[\\/]|$)/;
+
+function hasScheme(text: string): boolean {
+  const rest = /^[a-z][a-z0-9+.-]*:(.*)$/i.exec(text)?.[1];
+  return rest !== undefined && (rest.startsWith("//") || !/^\d+(?::\d+|-\d+)?$/.test(rest));
+}
+
+function looksLikeHostFile(path: string, positioned: boolean): boolean {
+  if (path.startsWith("~/") || POSIX_FILE_ROOTS.test(path) || positioned) return true;
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  return EXTENSIONLESS_FILES.has(name) || FILE_EXTENSION.test(name.trimEnd());
+}
+
 export function fileTarget(url: string, root: string | undefined): FileLinkTarget | null {
   const trimmed = url.trim();
   if (!trimmed) return null;
@@ -38,7 +58,7 @@ export function fileTarget(url: string, root: string | undefined): FileLinkTarge
     } catch {
       return null;
     }
-  } else if (/^[a-z][a-z0-9+.-]*:/i.test(candidate)) {
+  } else if (hasScheme(candidate)) {
     return null;
   }
 
@@ -48,17 +68,20 @@ export function fileTarget(url: string, root: string | undefined): FileLinkTarge
     line = parseLine(candidate.slice(hashIndex + 1));
     candidate = candidate.slice(0, hashIndex);
   }
-  const colonMatch = candidate.match(/^(.*?):(\d+)(?::\d+)?$/);
+  const colonMatch = candidate.match(/^(.*?):(\d+)(?::\d+|-\d+)?$/);
+  const positioned = line !== undefined || Boolean(colonMatch?.[1]);
   if (colonMatch && colonMatch[1]) {
     candidate = colonMatch[1];
     line ??= Number(colonMatch[2]);
   }
-  if (!candidate) return null;
+  if (!candidate || ELIDED_SEGMENT.test(candidate)) return null;
 
+  const base = root && (root.endsWith("/") ? root : `${root}/`);
+  if (isHostPath(candidate) && !(base && candidate.startsWith(base))) {
+    if (candidate.startsWith("//") || !looksLikeHostFile(candidate, positioned)) return null;
+    return line ? { path: candidate, line } : { path: candidate };
+  }
   if (candidate.startsWith("/")) {
-    if (!root) return null;
-    const base = root.endsWith("/") ? root : `${root}/`;
-    if (!candidate.startsWith(base)) return null;
     candidate = relativePath(candidate, root);
   } else if (candidate.startsWith("./")) {
     candidate = candidate.slice(2);
@@ -71,12 +94,77 @@ export function fileTarget(url: string, root: string | undefined): FileLinkTarge
   return line ? { path: normalized, line } : { path: normalized };
 }
 
+const INLINE_POSITION = /(?::\d+(?::\d+|-\d+)?|#L\d+(?:C\d+|-L?\d+)?)$/i;
+const ROOT_ONLY = /^(?:~\/|\.{1,2}\/|\/)$/;
+const EXPLICIT_PATH = /^(?:~\/|\.{1,2}\/|\/)/;
+const VERSION_SUFFIX = /\d\.\d[^.]*$/;
+const ANY_EXTENSION = /\.[^./\\]+$/;
+const NUMERIC_DOTTED = /^\d+(?:\.\d+)+$/;
+const SPACED_BODY = /^(?:[\p{L}\p{M}\p{N}._$+@()[\]-]+(?: +(?!-+\p{L})[\p{L}\p{M}\p{N}._$+@()[\]-]+)*(?:\/|$))+$/u;
+const GENERIC_TLDS = new Set([
+  "com", "net", "org", "io", "dev", "app", "ai", "co", "edu", "gov", "mil", "info", "biz", "xyz", "me", "tv", "gg", "chat",
+  "cloud", "site", "online", "tech", "store", "link",
+]);
+const COUNTRY_TLDS = new Set([
+  "uk", "de", "fr", "nl", "se", "no", "fi", "dk", "pl", "ch", "at", "be", "es", "it", "pt", "eu", "us", "ca", "au", "nz", "jp",
+  "kr", "cn", "br", "ru", "mx", "ie", "cz", "tr", "sg", "hk",
+]);
+
+function looksLikeHostname(segment: string, positioned: boolean): boolean {
+  if (segment.startsWith(".")) return false;
+  const lowered = segment.toLowerCase();
+  if (lowered === "localhost" || NUMERIC_DOTTED.test(segment)) return true;
+  const labels = lowered.split(".");
+  const last = labels.at(-1);
+  if (labels.length < 2 || last === undefined) return false;
+  return GENERIC_TLDS.has(last) || (!positioned && COUNTRY_TLDS.has(last));
+}
+
+function isSpacedHostFile(text: string): boolean {
+  const root = /^(?:\/|~\/)/.exec(text)?.[0];
+  if (root === undefined) return false;
+  const body = text.slice(root.length).replace(INLINE_POSITION, "");
+  if (!SPACED_BODY.test(body)) return false;
+  const firstSpace = body.indexOf(" ");
+  const folders = body.slice(0, firstSpace).split("/").slice(0, -1);
+  if (folders.some((folder) => folder === "bin" || folder === "sbin")) return false;
+  const spaceInFolder = body.slice(firstSpace).includes("/");
+  if (!spaceInFolder && root === "/" && !/^(?:Users|home)\//.test(body)) return false;
+  if (body.endsWith("/")) return true;
+  const name = body.split("/").at(-1) ?? "";
+  return FILE_EXTENSION.test(name) || EXTENSIONLESS_FILES.has(name);
+}
+
+export function inlineCodeFilePath(code: string): string | null {
+  const trimmed = code.trim();
+  if (!trimmed || trimmed.includes("`") || /[<>]/.test(trimmed)) return null;
+  if (/\s/.test(trimmed) && !isSpacedHostFile(trimmed)) return null;
+  if (/^~?\\\$\d/.test(trimmed)) return null;
+  const candidate = trimmed.replaceAll("\\", "/");
+  const positioned = INLINE_POSITION.test(candidate);
+  const path = candidate.replace(INLINE_POSITION, "");
+  if (/[#?]/.test(path)) return null;
+  if (!positioned && !candidate.includes("/")) return null;
+  if (ELIDED_SEGMENT.test(path) || ROOT_ONLY.test(path)) return null;
+  if (EXPLICIT_PATH.test(candidate)) return candidate;
+  if (path.endsWith("/") || /[&',!#%?]/.test(safeDecode(path))) return null;
+  if (looksLikeHostname(path.split("/")[0] ?? path, positioned)) return null;
+  const name = path.split("/").at(-1) ?? "";
+  if (VERSION_SUFFIX.test(name)) return null;
+  if (!FILE_EXTENSION.test(name)) {
+    if (!positioned) return EXTENSIONLESS_FILES.has(name) ? candidate : null;
+    if (path.includes("/") && !ANY_EXTENSION.test(name) && !EXTENSIONLESS_FILES.has(name)) return null;
+  }
+  return candidate;
+}
+
 export type LinkKind = "thread" | "file" | "pullRequest" | "issue";
 
 export const LINK_TAG = "s1link";
 
 const LINK = /\[([^[\]\n]{1,512})\]\(<?([^()\s<>]+)>?\)|<?(https?:\/\/[\w.-]+\/[\w.-]+\/[\w.-]+\/(?:pull|issues)\/[1-9]\d*)\/?>?/g;
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
+const CODE_SPAN = /`+[^`]*`+/g;
 
 function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -86,7 +174,7 @@ function linkKind(url: string, root: string | undefined): LinkKind | null {
   if (threadTarget(url, LOCAL)) return "thread";
   if (pullRequestFromUrl(url)) return "pullRequest";
   if (issueFromUrl(url)) return "issue";
-  if (/^[a-z][a-z0-9+.-]*:/i.test(url) && !url.startsWith("file://")) return null;
+  if (hasScheme(url) && !url.startsWith("file://")) return null;
   return fileTarget(url, root) ? "file" : null;
 }
 
@@ -95,18 +183,44 @@ export function forgeLabel(url: string): string | undefined {
   return reference ? `${reference.repository.split("/").at(-1) ?? reference.repository}#${reference.number}` : undefined;
 }
 
-function tagLinks(text: string, root: string | undefined): string {
-  return text.replace(LINK, (match: string, label: string | undefined, url: string | undefined, bare: string | undefined, offset: number, whole: string) => {
-    const href = url ?? bare;
-    if (!href || whole[offset - 1] === "!") return match;
-    const kind = linkKind(href, root);
-    const text = label ?? forgeLabel(href);
-    if (!kind || !text) return match;
-    return `<${LINK_TAG} kind="${kind}" href="${encodeURIComponent(href)}">${escapeHtml(text)}</${LINK_TAG}>`;
+function tagLink(match: RegExpExecArray, root: string | undefined): string | null {
+  const [, label, url, bare] = match;
+  const href = url ?? bare;
+  if (!href) return null;
+  const kind = linkKind(href, root);
+  const text = label?.replace(/`+/g, "") ?? forgeLabel(href);
+  if (!kind || !text) return null;
+  return `<${LINK_TAG} kind="${kind}" href="${encodeURIComponent(href)}">${escapeHtml(text)}</${LINK_TAG}>`;
+}
+
+function tagCode(text: string, root: string | undefined): string {
+  return text.replace(CODE_SPAN, (span: string) => {
+    const path = inlineCodeFilePath(span.replace(/^`+|`+$/g, ""));
+    if (!path || !fileTarget(path, root)) return span;
+    return `<${LINK_TAG} kind="file" href="${encodeURIComponent(path)}">${escapeHtml(path)}</${LINK_TAG}>`;
   });
 }
 
-const mayHaveLink = (text: string) => text.includes("](") || text.includes("http");
+function tagLine(line: string, root: string | undefined): string {
+  const spans = [...line.matchAll(CODE_SPAN)].map((span) => [span.index, span.index + span[0].length] as const);
+  const insideCode = (at: number) => spans.some(([start, end]) => at > start && at < end);
+  const pattern = new RegExp(LINK.source, "g");
+  let result = "";
+  let from = 0;
+  for (let match = pattern.exec(line); match; match = pattern.exec(line)) {
+    const end = match.index + match[0].length;
+    if (insideCode(match.index) || insideCode(end)) {
+      pattern.lastIndex = match.index + 1;
+      continue;
+    }
+    const tagged = line[match.index - 1] === "!" ? null : tagLink(match, root);
+    result += tagCode(line.slice(from, match.index), root) + (tagged ?? match[0]);
+    from = end;
+  }
+  return result + tagCode(line.slice(from), root);
+}
+
+const mayHaveLink = (text: string) => text.includes("](") || text.includes("http") || text.includes("`");
 
 function tagLines(markdown: string, root: string | undefined, fence: string | null) {
   const text = markdown
@@ -119,10 +233,7 @@ function tagLines(markdown: string, root: string | undefined, fence: string | nu
         return line;
       }
       if (fence !== null || !mayHaveLink(line)) return line;
-      return line
-        .split(/(`+[^`]*`+)/)
-        .map((part, index) => (index % 2 === 1 ? part : tagLinks(part, root)))
-        .join("");
+      return tagLine(line, root);
     })
     .join("\n");
   return { text, fence };

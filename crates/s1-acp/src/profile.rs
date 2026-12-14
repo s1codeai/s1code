@@ -1,5 +1,6 @@
 use s1_protocol::model::{AgentKind, Capabilities};
 use s1_protocol::permission::PermissionMode;
+use s1_provider::ToolExposure;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProbeStrategy {
@@ -32,6 +33,7 @@ pub enum ClientPolicy {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AcpProfile {
+    pub harness: &'static str,
     pub subcommand: Vec<String>,
     pub capabilities: Capabilities,
     pub mode_map: Vec<(PermissionMode, String)>,
@@ -39,6 +41,7 @@ pub struct AcpProfile {
     pub subagent_mirror: bool,
     pub client_policy: ClientPolicy,
     pub mode_env: Option<ModeEnv>,
+    pub mcp_exposure: Option<ToolExposure>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,6 +53,7 @@ pub struct ModeEnv {
 impl AcpProfile {
     pub fn generic() -> Self {
         Self {
+            harness: "acp",
             subcommand: Vec::new(),
             capabilities: Capabilities::of(AgentKind::Acp),
             mode_map: Vec::new(),
@@ -60,11 +64,13 @@ impl AcpProfile {
             subagent_mirror: false,
             client_policy: ClientPolicy::AllModes,
             mode_env: None,
+            mcp_exposure: Some(ToolExposure::DeferredProxy),
         }
     }
 
     pub fn agy() -> Self {
         Self {
+            harness: "Antigravity",
             subcommand: vec!["acp".into()],
             capabilities: Capabilities::of(AgentKind::Agy),
             mode_map: vec![
@@ -79,11 +85,13 @@ impl AcpProfile {
             subagent_mirror: true,
             client_policy: ClientPolicy::FullAccessOnly,
             mode_env: None,
+            mcp_exposure: Some(ToolExposure::DeferredProxy),
         }
     }
 
     pub fn dsh() -> Self {
         Self {
+            harness: "DeepSeek Harness",
             subcommand: vec!["--profile".into(), "acp".into()],
             capabilities: Capabilities::of(AgentKind::Dsh),
             mode_map: Vec::new(),
@@ -102,6 +110,7 @@ impl AcpProfile {
                     (PermissionMode::FullAccess, "danger-full-access"),
                 ],
             }),
+            mcp_exposure: Some(ToolExposure::DeferredProxy),
         }
     }
 
