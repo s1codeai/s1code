@@ -4,7 +4,7 @@ on:
   push:
     tags: ['v*']
   schedule:
-    - cron: '28 5 * * *'
+    - cron: '28 */3 * * *'
   workflow_dispatch:
 
 permissions:
@@ -23,7 +23,7 @@ env:
   NSH_VERSION: 0.9.0
   S1_UPDATER_PUBLIC_KEY: ${{ vars.S1_UPDATER_PUBLIC_KEY }}
   S1_NSHPKG_ROOT_PUBLIC_KEY: ${{ vars.S1_NSHPKG_ROOT_PUBLIC_KEY }}
-  KEEP_NIGHTLIES: 3
+  KEEP_NIGHTLIES: 8
 
 jobs:
   version:
