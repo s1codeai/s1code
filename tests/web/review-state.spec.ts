@@ -453,3 +453,27 @@ test("merge and close confirmations expire without submitting", async ({ page, b
   await expect(id("pr-action-close")).toContainText("Close pull request");
   expect(actions).toEqual([]);
 });
+
+test("Review stays open when the chat list arrives after it opens", async ({ page }) => {
+  const release = Promise.withResolvers<void>();
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    const held: string[] = [];
+    let holding = true;
+    void release.promise.then(() => {
+      holding = false;
+      for (const data of held.splice(0)) route.send(data);
+    });
+    server.onMessage((data) => {
+      const frame = JSON.parse(String(data));
+      if (holding && (frame.result?.threads || frame.stream === "env")) held.push(String(data));
+      else route.send(data);
+    });
+  });
+  await page.goto("/");
+  await page.getByTestId("nav-review").click();
+  await expect(page.getByTestId("review-page")).toBeVisible();
+  release.resolve();
+  await expect(page.getByTestId("sidebar").getByRole("button", { name: "Fix the workspace sidebar hover and context menu", exact: true })).toBeVisible();
+  await expect(page.getByTestId("review-page")).toBeVisible();
+});
