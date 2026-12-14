@@ -30,7 +30,6 @@ fn visible_to(name: &str, scope: &Scope) -> bool {
     }
     match name {
         "s1_background_wait" => scope.has(Capability::BackgroundWait),
-        "s1_project_clone" => scope.has(Capability::ProjectClone),
         "link_pull_request"
         | "link_pull_requests"
         | "unlink_pull_request"
@@ -61,7 +60,11 @@ pub fn definition(name: &str) -> Option<&'static Tool> {
 const MAX_NAMED_ARGUMENTS: usize = 5;
 const MAX_ARGUMENT_NAME_CHARS: usize = 64;
 
-const NULLABLE_ARGUMENTS: &[(&str, &str)] = &[("s1_queue", "beforeRunId")];
+const NULLABLE_ARGUMENTS: &[(&str, &str)] = &[
+    ("s1_queue", "beforeRunId"),
+    ("s1_project_update", "defaultModelSelection"),
+    ("s1_project_update", "defaultThreadEnvMode"),
+];
 
 fn keeps_null(tool: &str, argument: &str) -> bool {
     NULLABLE_ARGUMENTS.contains(&(tool, argument))
@@ -157,7 +160,7 @@ mod tests {
             .map(|tool| tool.name.as_ref())
             .collect();
         assert_eq!(names.len(), definitions().len());
-        assert_eq!(definitions().len(), 58);
+        assert_eq!(definitions().len(), 65);
     }
 
     #[test]

@@ -49,7 +49,7 @@ impl ServerHandler for Handler {
         _request: Option<PaginatedRequestParams>,
         context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, McpError> {
-        let scope = self.project_clone_scope(self.github_scope(scope_of(&context)?).await);
+        let scope = self.github_scope(scope_of(&context)?).await;
         Ok(ListToolsResult::with_all_items(catalog::visible(&scope)))
     }
 
@@ -61,7 +61,6 @@ impl ServerHandler for Handler {
         let scope = scope_of(&context)?;
         let scope = match tools::ToolName::parse(&request.name) {
             Some(tool) if tool.pull_request() || tool.issue() => self.github_scope(scope).await,
-            Some(tools::ToolName::ProjectClone) => self.project_clone_scope(scope),
             _ => scope,
         };
         let (Some(tool), Some(definition)) = (
@@ -120,18 +119,6 @@ impl ServerHandler for Handler {
 }
 
 impl Handler {
-    fn project_clone_scope(&self, mut scope: Scope) -> Scope {
-        if self
-            .engine
-            .store()
-            .thread(&scope.thread_id)
-            .is_ok_and(|thread| Engine::may_clone_for_agent(&thread))
-        {
-            scope.capabilities.insert(Capability::ProjectClone);
-        }
-        scope
-    }
-
     async fn github_scope(&self, mut scope: Scope) -> Scope {
         if self
             .engine

@@ -114,7 +114,6 @@ fn linked_environment_tools_are_listed_only_when_the_beta_is_on() {
             BaseKey {
                 native_subagent: false,
                 links,
-                full_access: false,
             },
         )
         .unwrap()
@@ -135,7 +134,6 @@ fn linked_environment_tools_are_listed_only_when_the_beta_is_on() {
         BaseKey {
             native_subagent: false,
             links: false,
-            full_access: false,
         },
     )
     .unwrap();

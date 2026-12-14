@@ -30,7 +30,6 @@ pub struct ProjectCloneToolInput {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectCloneToolResult {
-    pub project_id: ProjectId,
     pub cwd: String,
     pub remote_url: String,
     pub repository: Option<SourceControlRepositoryInfo>,

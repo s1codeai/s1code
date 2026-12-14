@@ -8,7 +8,7 @@
 | :--- | ---: | :--- |
 | `cases/orchestration.ndjson` | 56 | T3 `cases/orchestration.ndjson` |
 | `cases/threads-vs-tasks.ndjson` | 27 | T3 `cases/threads-vs-tasks.ndjson` |
-| `cases/project-clone.ndjson` | 1 | s1code 的克隆与登记契约 |
+| `cases/project-clone.ndjson` | 1 | s1code 的「克隆后用 `s1_project_create` 登记」契约 |
 | `templates/claude.json.gz` | — | T3 `templates/claude.json.gz`：一轮真实 Claude Code 请求的裁剪抓包（harness 系统提示与原生工具） |
 | `templates/codex.json.gz` | — | T3 `templates/codex.json.gz`：Codex 的同类抓包，留给日后移植 Codex 路径，执行器目前不读 |
 

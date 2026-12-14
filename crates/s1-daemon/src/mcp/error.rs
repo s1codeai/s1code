@@ -131,6 +131,15 @@ impl<'a> From<&'a ToolError> for FailurePayload<'a> {
     }
 }
 
+pub fn rpc_detail(error: &s1_protocol::RpcError) -> String {
+    error
+        .params
+        .get("detail")
+        .and_then(serde_json::Value::as_str)
+        .filter(|text| !text.is_empty())
+        .map_or_else(|| error.to_string(), str::to_owned)
+}
+
 pub fn ensure_local(environment_id: Option<&str>) -> ToolResult<()> {
     match environment_id {
         None | Some(super::LOCAL_ENVIRONMENT) => Ok(()),

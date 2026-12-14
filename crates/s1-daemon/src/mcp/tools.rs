@@ -1,6 +1,8 @@
 pub mod attachments;
 pub mod background;
 pub mod capabilities;
+pub mod environment;
+mod guides;
 mod issues;
 pub mod launch;
 pub mod manage;
@@ -87,6 +89,13 @@ s1_protocol::string_enum! {
         LinkIssue => "link_issue",
         UnlinkIssue => "unlink_issue",
         ListThreadIssues => "list_thread_issues",
+        ProjectCreate => "s1_project_create",
+        ProjectUpdate => "s1_project_update",
+        ProjectDelete => "s1_project_delete",
+        EnvironmentRead => "s1_environment_read",
+        EnvironmentPreferencesUpdate => "s1_environment_preferences_update",
+        WritePullRequestGuides => "write_pull_request_guides",
+        ReadPullRequestGuide => "read_pull_request_guide",
     }
 }
 
@@ -157,6 +166,18 @@ impl Context<'_> {
             ));
         }
         Ok(caller)
+    }
+
+    pub fn environment_writer(&self) -> ToolResult<ThreadSummary> {
+        let caller = self.live_caller()?;
+        if Engine::may_change_environment(&caller) {
+            Ok(caller)
+        } else {
+            Err(ToolError::new(
+                FailureCode::CapabilityDenied,
+                "Changing projects or environment settings needs a live full-access/default calling thread or a full-access client.",
+            ))
+        }
     }
 
     pub fn thread(&self, thread_id: &ThreadId, base: &str) -> ToolResult<ThreadSummary> {
@@ -358,6 +379,15 @@ pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         ToolName::LinkIssue => encode(issues::link(cx, decode(args)?).await),
         ToolName::UnlinkIssue => encode(issues::unlink(cx, decode(args)?).await),
         ToolName::ListThreadIssues => encode(issues::list_thread(cx, decode(args)?)),
+        ToolName::ProjectCreate => encode(projects::create(cx, decode(args)?).await),
+        ToolName::ProjectUpdate => encode(projects::update(cx, decode(args)?).await),
+        ToolName::ProjectDelete => encode(projects::delete(cx, decode(args)?).await),
+        ToolName::EnvironmentRead => encode(environment::read(cx, decode(args)?)),
+        ToolName::EnvironmentPreferencesUpdate => {
+            encode(environment::update_preferences(cx, decode(args)?).await)
+        }
+        ToolName::WritePullRequestGuides => encode(guides::write(cx, decode(args)?).await),
+        ToolName::ReadPullRequestGuide => encode(guides::read(cx, decode(args)?).await),
     }
 }
 

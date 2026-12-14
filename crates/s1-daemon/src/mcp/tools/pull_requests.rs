@@ -39,7 +39,7 @@ fn write_thread(cx: &Context<'_>, target: &ThreadTarget) -> ToolResult<ThreadSum
     Ok(cx.authorize(&id, "The target thread was not found.")?.1)
 }
 
-async fn target(
+pub(super) async fn target(
     cx: &Context<'_>,
     thread: &ThreadId,
     input: &PullRequestTargetInput,

@@ -1,7 +1,6 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use s1_protocol::event::EnvEvent;
 use s1_protocol::model::ThreadSummary;
 use s1_protocol::project_clone::{ProjectCloneToolInput, ProjectCloneToolResult};
 use s1_protocol::source_control::{
@@ -34,7 +33,7 @@ struct AgentClone {
 }
 
 impl Engine {
-    pub(crate) fn may_clone_for_agent(thread: &ThreadSummary) -> bool {
+    pub(crate) fn may_change_environment(thread: &ThreadSummary) -> bool {
         !thread.archived
             && thread.permission_mode == PermissionMode::FullAccess
             && thread.interaction_mode == InteractionMode::Default
@@ -44,12 +43,11 @@ impl Engine {
         if self
             .store()
             .thread(caller)
-            .is_ok_and(|thread| Self::may_clone_for_agent(&thread))
+            .is_ok_and(|thread| Self::may_change_environment(&thread))
         {
             Ok(())
         } else {
-            Err(RpcError::new(ErrorCode::InvalidParams)
-                .with("reason", "clone_requires_full_access"))
+            Err(RpcError::new(ErrorCode::InvalidParams).with("reason", "environment_write_denied"))
         }
     }
 
@@ -161,22 +159,7 @@ impl Engine {
                 .map_err(CloneFailure::rpc)?;
             return Err(error);
         }
-        let identity = self.git_at(Path::new(&job.cwd)).repository_identity().await;
-        let mut project = self.store().insert_project(
-            job.id.clone(),
-            &job.cwd,
-            Path::new(&job.cwd)
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or(&job.cwd),
-            None,
-            self.clock().now_ms(),
-        )?;
-        project.repository_identity = identity;
-        self.hub()
-            .publish_env(&EnvEvent::ProjectUpserted { project });
         Ok(ProjectCloneToolResult {
-            project_id: job.id.clone(),
             cwd: job.cwd.clone(),
             remote_url,
             repository: job.repository.clone(),
