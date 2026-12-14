@@ -1,4 +1,5 @@
 import type { ItemKind, ItemView, TurnView } from "../../store/types";
+import { shownElsewhere } from "./s1tools";
 
 export function isProviderFailure(item: ItemView): boolean {
   return item.kind === "system" &&
@@ -49,6 +50,7 @@ const isStep: Record<ItemKind, boolean> = {
   delegation: true,
   generic: true,
   system: true,
+  secretRequest: true,
 };
 
 function isDelegation(item: ItemView | undefined): boolean {
@@ -69,6 +71,7 @@ const isTrace: Record<ItemKind, boolean> = {
   delegation: false,
   generic: true,
   system: false,
+  secretRequest: false,
 };
 
 function traceItem(item: ItemView | undefined): boolean {
@@ -258,6 +261,7 @@ export function buildRows(input: RowInput): Row[] {
     const turn = turns.get(group.turnId);
     const rest: ItemView[] = [];
     for (const item of group.items) {
+      if (shownElsewhere(item)) continue;
       if (item.kind === "userMsg" && !item.wake) {
         builder.add({ kind: "bubble", key: `bubble:${item.itemId}`, itemId: item.itemId });
       } else if (item.kind === "system" && item.systemCode === "restartContinuation") {

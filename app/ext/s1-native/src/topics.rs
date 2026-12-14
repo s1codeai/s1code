@@ -341,6 +341,21 @@ pub fn git_progress_list(env_id: &str, thread_id: &str) -> Vec<GitActionProgress
     .unwrap_or_default()
 }
 
+pub fn secret_fields(
+    env_id: &str,
+    item_id: &str,
+) -> Option<Option<Vec<s1_protocol::item::SecretField>>> {
+    with_store(env_id, |s| {
+        let (_, item) = s.find_item(&ItemId::from_raw(item_id))?;
+        if let s1_protocol::item::ItemBody::SecretRequest { fields, .. } = &item.body {
+            Some(fields.clone())
+        } else {
+            None
+        }
+    })
+    .flatten()
+}
+
 pub fn item_view(env_id: &str, item_id: &str) -> Option<ItemView> {
     with_store(env_id, |s| {
         s.find_item(&ItemId::from_raw(item_id))

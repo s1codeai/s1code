@@ -243,6 +243,11 @@ pub(super) const SCENARIOS: &[Scenario] = &[
         &[Orchestration(Flow::Inbox)],
     ),
     scenario(
+        "secret",
+        "Show a message mid-turn and ask for a staging login",
+        &[Orchestration(Flow::Secret)],
+    ),
+    scenario(
         "subagent",
         "Run a native subagent with its own chat",
         &[NativeSubagent],

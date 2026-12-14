@@ -630,3 +630,63 @@ test("question drafts belong to the displayed request", async () => {
   await app.waitFor("id:question-dock >> text:What else should the tests cover?");
   await app.waitUntil(() => app.enabled("id:question-submit"));
 });
+
+async function askSecret(app: App, prompt: string) {
+  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await app.press("id:nav-new");
+  await app.press("id:new-agent-menu");
+  await app.type("id:picker-search", "secret");
+  await app.waitFor("id:model-secret", { timeout: 10000 });
+  await app.press("id:model-secret");
+  await app.type("id:new-input", prompt);
+  await app.press("id:new-send");
+  await app.waitFor("id:secret-dock", { timeout: 15000 });
+}
+
+test("a secret card follows the agent's message and records only that the values were saved", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {} });
+  await askSecret(app, "QA the checkout");
+  const texts = app.texts();
+  for (const expected of [
+    "Staging login",
+    "Agent access for 24h",
+    "Sign in to staging with a card-less account for the Checkout test.",
+    "Email",
+    "Password",
+    "One-time code (optional)",
+    "Open staging.example.com",
+    "Decline",
+    "Save securely",
+  ]) {
+    expect(texts).toContain(expected);
+  }
+  expect(texts.some((text) => text.includes("Your account already has a card on file"))).toBe(true);
+  expect(app.count("id:secret-reveal")).toBe(2);
+  expect(app.enabled("id:secret-save")).toBe(false);
+  await app.type("id:secret-input >> nth=0", "qa@example.com");
+  await app.type("id:secret-input >> nth=1", "hunter2-staging");
+  await app.waitUntil(() => app.enabled("id:secret-save"));
+  await app.press("id:secret-reveal >> nth=0");
+  await app.waitFor("id:secret-reveal >> text:Hide");
+  await app.press("id:secret-save");
+  await app.waitFor("id:secret-dock", { state: "gone" });
+  await app.waitFor("text:Finished the staging sign-in step.", { timeout: 15000 });
+  await app.press("id:worked");
+  await app.waitFor("text:Saved securely and kept private");
+  const after = app.texts();
+  expect(after).toContain("Asked for");
+  expect(after.some((text) => text.includes("hunter2-staging"))).toBe(false);
+  expect(after.some((text) => text.includes("qa@example.com"))).toBe(false);
+  expect(missingKeys(after)).toEqual([]);
+});
+
+test("declining a secret card closes it and the request reads as declined", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {} });
+  await askSecret(app, "QA the checkout again");
+  await app.press("id:secret-decline");
+  await app.waitFor("id:secret-dock", { state: "gone" });
+  await app.waitFor("text:Finished the staging sign-in step.", { timeout: 15000 });
+  await app.press("id:worked");
+  await app.waitFor("text:Declined");
+  expect(missingKeys(app.texts())).toEqual([]);
+});

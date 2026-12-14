@@ -44,6 +44,7 @@ const stepIcons: Record<ItemKind, (value: ItemView) => IconName> = {
   question: () => "chat",
   userMsg: () => "chat",
   system: () => "alert-circle",
+  secretRequest: () => "shield",
   agentMsg: toolIcon,
   proposedPlan: toolIcon,
   contextReset: toolIcon,

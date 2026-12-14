@@ -8,6 +8,7 @@ export type TextFieldProps = {
   label: string;
   mono?: boolean;
   multiline?: boolean;
+  masked?: boolean;
   disabled?: boolean;
   width?: "full" | "medium" | "small";
   variant?: "box" | "bare";
@@ -37,6 +38,8 @@ export function TextField(props: TextFieldProps) {
       accessibilityLabel={props.label}
       readonly={props.disabled}
       multiline={props.multiline}
+      masked={props.masked}
+      autoComplete={props.masked === undefined ? undefined : "off"}
       autoFocus={props.autoFocus}
       autoCorrect={false}
       submitBehavior={submitBehavior()}

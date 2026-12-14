@@ -6,13 +6,13 @@ use s1_protocol::context::{ContextRecord, MessageContext};
 use s1_protocol::ids::ClientMsgId;
 use s1_protocol::item::{
     CommandOutput, DelegatedFrom, DiffHunk, Item, ItemBody, Location, PlanEntry, Question,
-    QuestionOption, WebResult,
+    QuestionOption, SecretDelivery, WebResult,
 };
 
 use crate::bridge::{Bridge, view_from};
 use crate::codes::{
     ActionCode, ContextResetReason, DelegationStatus, ItemKind, ItemStatus, ItemUpdateKind,
-    PlanEntryStatus, SystemCode,
+    PlanEntryStatus, SecretStatus, SystemCode,
 };
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -60,6 +60,33 @@ pub struct QuestionView {
 }
 
 view_from!(Question => QuestionView { id, header, question, options, multi_select });
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct SecretInputView {
+    pub key: String,
+    pub label: String,
+    pub placeholder: Option<String>,
+    pub masked: bool,
+    pub optional: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SecretRequestView {
+    pub label: String,
+    pub reason: String,
+    pub page: Option<String>,
+    pub host: Option<String>,
+    pub file: bool,
+    pub multiple: bool,
+    pub inputs: Vec<SecretInputView>,
+    pub status: SecretStatus,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct SecretValueView {
+    pub key: String,
+    pub value: String,
+}
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct AnswerView {
@@ -193,6 +220,7 @@ pub struct ItemView {
     pub system_code: Option<SystemCode>,
     pub system_detail: Option<String>,
     pub reset_reason: Option<ContextResetReason>,
+    pub secret: Option<SecretRequestView>,
     pub created_at: f64,
     pub updated_at: f64,
 }
@@ -292,8 +320,47 @@ pub fn item(i: &Item) -> ItemView {
             view.system_code = Some(system_code(*code, params));
             view.system_detail = system_detail(params);
         }
+        ItemBody::SecretRequest { .. } => view.secret = secret_request(&i.body),
     }
     view
+}
+
+fn secret_request(body: &ItemBody) -> Option<SecretRequestView> {
+    let ItemBody::SecretRequest {
+        label,
+        reason,
+        url,
+        placeholder,
+        delivery,
+        fields,
+        secret_status,
+    } = body
+    else {
+        return None;
+    };
+    let page = url.as_deref().and_then(s1_client_core::secret::page);
+    Some(SecretRequestView {
+        label: label.clone(),
+        reason: reason.trim().to_owned(),
+        host: page.as_ref().map(|(_, host)| host.clone()),
+        page: page.map(|(page, _)| page),
+        file: match delivery {
+            Some(SecretDelivery::File) => true,
+            None => false,
+        },
+        multiple: fields.is_some(),
+        inputs: s1_client_core::secret::inputs(label, placeholder.as_deref(), fields.as_deref())
+            .into_iter()
+            .map(|input| SecretInputView {
+                key: input.key.to_owned(),
+                label: input.label.to_owned(),
+                placeholder: input.placeholder.map(str::to_owned),
+                masked: input.masked,
+                optional: input.optional,
+            })
+            .collect(),
+        status: (*secret_status).into(),
+    })
 }
 
 fn shared_fields(i: &Item) -> ItemView {
