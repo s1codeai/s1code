@@ -2,6 +2,7 @@ import { View } from "nsh";
 import { ToolMark } from "../../ui/AppMark";
 import { t } from "nsh/i18n";
 import { joinParts } from "../../i18n/format";
+import { FileIcon } from "../../ui/FileIcon";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Txt } from "../../ui/Txt";
@@ -14,6 +15,7 @@ export type StepLineProps = {
   active?: boolean;
   open?: boolean;
   icon?: IconName;
+  file?: string;
   testID?: string;
   onToggle?: () => void;
 };
@@ -58,7 +60,11 @@ function Line(props: StepLineProps) {
       <If when={props.icon}>
         {(icon) => (
           <View class="h-[22px] w-6 shrink-0 items-center justify-center">
-            <If when={props.text.mark === "s1"} else={<Icon name={icon()} size={16} tone={iconTone()} />}>
+            <If when={props.text.mark === "s1"} else={
+              <If when={props.file && !props.text.waiting ? props.file : undefined} else={<Icon name={icon()} size={16} tone={iconTone()} />}>
+                {(file) => <FileIcon path={file()} />}
+              </If>
+            }>
               <ToolMark />
             </If>
           </View>

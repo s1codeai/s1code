@@ -217,6 +217,7 @@ function Strip(props: { overlay: boolean }) {
                   <PanelTab
                     testID={describePane(pane()).testID}
                     icon={describePane(pane()).icon}
+                    file={filePane(pane())?.path}
                     iconTone={tabTone(pane())}
                     label={describePane(pane()).label}
                     closeLabel={t("workbench.close")}

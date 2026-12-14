@@ -1,5 +1,6 @@
 import { Text, View } from "nsh";
 import { AgentLogo, hasLogo } from "./AgentLogo";
+import { FileIcon } from "./FileIcon";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { bodyText } from "./styles";
@@ -51,7 +52,11 @@ export function Mention(props: MentionProps) {
       classList={{ "cursor-pointer": props.onPress !== undefined }}
     >
       <If when={props.kind === "model" ? undefined : props.kind} else={<If when={hasLogo(props.agentKind ?? "")}><AgentLogo kind={props.agentKind ?? ""} size={small() ? 12 : 14} /></If>}>
-        {(kind) => <Icon name={kindIcons[kind()]} size={14} tone="3" />}
+        {(kind) => (
+          <If when={kind() === "file"} else={<Icon name={kindIcons[kind()]} size={14} tone="3" />}>
+            <FileIcon path={props.label.replace(/:\d+(?::\d+)?$/, "")} size={14} />
+          </If>
+        )}
       </If>
       <Text
         class={textSize()}

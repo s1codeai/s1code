@@ -4,6 +4,7 @@ import { t } from "nsh/i18n";
 import { agentOf } from "../../store/session";
 import { AgentLogo } from "../../ui/AgentLogo";
 import type { IconName } from "../../ui/icons";
+import { FileIcon } from "../../ui/FileIcon";
 import { Mention, type MentionKind } from "../../ui/Mention";
 import { isNarrow } from "../../ui/layout";
 import { ListItem } from "../../ui/ListItem";
@@ -13,7 +14,7 @@ import type { Suggestion } from "./mentions";
 const kinds: Record<Suggestion["kind"], { heading: () => string; icon?: IconName }> = {
   model: { heading: () => t("composer.mentionModels") },
   thread: { heading: () => t("composer.mentionThreads"), icon: "chat" },
-  file: { heading: () => t("composer.mentionFiles"), icon: "file" },
+  file: { heading: () => t("composer.mentionFiles") },
   command: { heading: () => t("composer.commands"), icon: "terminal" },
   skill: { heading: () => t("composer.skills"), icon: "zap" },
 };
@@ -44,7 +45,7 @@ export function MentionList(props: { width: number; suggestions: Suggestion[]; h
               selected={props.suggestions[props.highlighted]?.key === entry().key}
               focusable={false}
               icon={kinds[entry().kind].icon}
-              leading={<If when={modelKind(entry())}>{(kind) => <AgentLogo kind={kind()} />}</If>}
+              leading={<If when={modelKind(entry())} else={<If when={entry().kind === "file"}><FileIcon path={entry().label} /></If>}>{(kind) => <AgentLogo kind={kind()} />}</If>}
               trailing={
                 <View style={{ maxWidth: Math.min(props.width, 480) * 0.45 }}>
                   <Txt tone="3" size="small" shrink lines={1}>{entry().detail}</Txt>
