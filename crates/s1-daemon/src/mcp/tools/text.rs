@@ -17,8 +17,22 @@ pub fn truncate_utf16(text: &str, max: usize, keep: usize) -> String {
     if text.encode_utf16().count() <= max {
         return text.to_owned();
     }
-    let kept = s1_protocol::context::truncate_utf16(text, keep);
-    format!("{kept}...")
+    let mut kept: Vec<&str> = Vec::new();
+    let mut length = 0;
+    let mut next = "";
+    for grapheme in text.graphemes(true) {
+        let units = grapheme.encode_utf16().count();
+        if length + units > keep {
+            next = grapheme;
+            break;
+        }
+        kept.push(grapheme);
+        length += units;
+    }
+    while !kept.is_empty() && next.chars().next().is_some_and(is_combining_mark) {
+        next = kept.pop().unwrap_or_default();
+    }
+    format!("{}...", kept.concat())
 }
 
 pub fn subagent_title(
@@ -90,6 +104,26 @@ mod tests {
         assert_eq!(cut_graphemes("ab🇯🇵", 3), ("ab", true));
         assert_eq!(cut_graphemes("aé", 2), ("aé", false));
         assert_eq!(cut_graphemes("ae\u{301}", 2), ("a", true));
+    }
+
+    #[test]
+    fn titles_are_cut_between_whole_graphemes_like_t3() {
+        let flag = format!("{}\u{1f1ef}\u{1f1f5} and more", "a".repeat(76));
+        assert_eq!(
+            truncate_utf16(&flag, 80, 77),
+            format!("{}...", "a".repeat(76))
+        );
+        let myanmar = format!("{}\u{1000}\u{102c} and more work.", "a".repeat(76));
+        assert_eq!(
+            truncate_utf16(&myanmar, 80, 77),
+            format!("{}...", "a".repeat(76))
+        );
+        assert_eq!(truncate_utf16("short", 80, 77), "short");
+        let plain = "b".repeat(90);
+        assert_eq!(
+            truncate_utf16(&plain, 80, 77),
+            format!("{}...", "b".repeat(77))
+        );
     }
 
     #[test]
