@@ -219,7 +219,7 @@ pub async fn send_message(
         context,
         attachments,
     };
-    let accepted = session.request::<MessageSend>(&params).await?;
+    let accepted = session.request_resilient::<MessageSend>(&params).await?;
     forget_sent(key, &params.attachments);
     Ok(accepted.item_id.to_string())
 }
@@ -247,7 +247,9 @@ pub async fn send_initial_message(
         context: None,
         attachments,
     };
-    let accepted = rpc::call::<MessageSend>(env_id, &params).await?;
+    let accepted = rpc::session(env_id)?
+        .request_resilient::<MessageSend>(&params)
+        .await?;
     forget_sent(key, &params.attachments);
     Ok(accepted.item_id.to_string())
 }

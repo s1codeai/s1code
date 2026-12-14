@@ -662,6 +662,11 @@ pub fn environment(env_id: &str, link: &Link) -> EnvironmentView {
     let (connection, error, rejection) = match link {
         Link::Connecting => (Connection::Connecting, None, None),
         Link::Online => (Connection::Online, None, None),
+        Link::Offline(Offline::Disconnected) => (
+            Connection::Reconnecting,
+            Some(OfflineReason::Disconnected),
+            None,
+        ),
         Link::Offline(reason) => {
             let (error, rejection) = offline(*reason);
             (Connection::Offline, Some(error), rejection)

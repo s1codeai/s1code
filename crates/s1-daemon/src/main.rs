@@ -20,6 +20,8 @@ use s1_protocol::permission::{Decision, PermissionMode};
 use s1_provider::AgentRegistry;
 use s1_transport::{LocalListener, default_socket_path};
 
+const HANDOFF_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
 #[derive(Parser)]
 #[command(name = "s1-daemon", version = update::VERSION, about = "Headless s1code daemon")]
 struct Cli {
@@ -360,7 +362,7 @@ async fn serve(
 ) -> anyhow::Result<ExitCode> {
     std::fs::create_dir_all(home)?;
     let service = update::ServiceChild::from_environment()?;
-    let _ownership = update::serve_lock(home, service.is_some())?;
+    let _ownership = claim_home(home, supervised, service.is_some()).await?;
     if let Some(child) = &service {
         child.authorize_start().await?;
     }
@@ -374,6 +376,19 @@ async fn serve(
         access,
     )
     .await
+}
+
+async fn claim_home(home: &Path, supervised: bool, service: bool) -> anyhow::Result<impl Drop> {
+    let deadline = tokio::time::Instant::now() + HANDOFF_WAIT;
+    loop {
+        match update::serve_lock(home, service) {
+            Ok(lock) => return Ok(lock),
+            Err(error) if !supervised || service || tokio::time::Instant::now() >= deadline => {
+                return Err(error);
+            }
+            Err(_) => tokio::time::sleep(std::time::Duration::from_millis(100)).await,
+        }
+    }
 }
 
 async fn serve_until_shutdown(

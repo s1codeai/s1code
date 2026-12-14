@@ -28,6 +28,7 @@ mod catalog;
 mod connect;
 pub use connect::Discovery;
 pub mod host_requests;
+pub(crate) mod journal;
 pub(crate) mod maintenance;
 mod proof;
 pub use catalog::{Catalog, CatalogCleanup, CatalogRow, load, load_report, pin_local, remove};
@@ -522,16 +523,31 @@ type Http = reqwest::Client;
 type Http = std::rc::Rc<dyn web::Host>;
 
 #[cfg(not(target_arch = "wasm32"))]
+static POOL: std::sync::Mutex<Option<Http>> = std::sync::Mutex::new(None);
+
+#[cfg(not(target_arch = "wasm32"))]
 fn http() -> Result<Http, Failure> {
-    reqwest::Client::builder()
+    let mut pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(client) = pool.as_ref() {
+        return Ok(client.clone());
+    }
+    let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(10))
+        .pool_idle_timeout(Duration::from_secs(30))
         .build()
-        .map_err(|_| Failure::EndpointUnavailable)
+        .map_err(|_| Failure::EndpointUnavailable)?;
+    *pool = Some(client.clone());
+    Ok(client)
 }
 #[cfg(target_arch = "wasm32")]
 fn http() -> Result<Http, Failure> {
     web::host()
+}
+
+fn drop_idle_connections() {
+    #[cfg(not(target_arch = "wasm32"))]
+    POOL.lock().unwrap_or_else(|e| e.into_inner()).take();
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -646,12 +662,12 @@ async fn bounded<T>(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-async fn delay(time: Duration) {
+pub(super) async fn delay(time: Duration) {
     tokio::time::sleep(time).await
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn delay(time: Duration) {
+pub(super) async fn delay(time: Duration) {
     if let Ok(host) = web::host() {
         host.delay(time).await
     }
@@ -1477,15 +1493,33 @@ fn backoff(failures: u32, random: u32) -> Duration {
 #[derive(Clone, Copy)]
 pub struct Wake {
     pub revision: u64,
+    pub restart: u64,
     pub online: bool,
 }
 impl Default for Wake {
     fn default() -> Self {
         Self {
             revision: 0,
+            restart: 0,
             online: true,
         }
     }
+}
+impl Wake {
+    pub fn nudge(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+    }
+    pub fn restart(&mut self) {
+        self.restart = self.restart.wrapping_add(1);
+        self.nudge();
+    }
+}
+
+async fn restart_requested(wake: &mut watch::Receiver<Wake>) -> bool {
+    let seen = wake.borrow().restart;
+    wake.wait_for(|next| next.restart != seen || !next.online)
+        .await
+        .is_ok()
 }
 
 fn learn(entry: &mut Saved, desc: &Descriptor, route: &Route) {
@@ -1510,13 +1544,91 @@ fn connected(status: &mut Status, entry: &Saved, route: &Route) {
     status.server_version = base.server_version;
     status.ssh_targets = base.ssh_targets;
     status.phase = Phase::Connected;
+    status.attempt = 0;
+    status.retry_at = None;
     status.maintenance = None;
     status.active_route = Some(route.id.clone());
     status.failure = None;
     status.failed_hop = None;
 }
+const PROBE_INTERVAL: Duration = Duration::from_secs(20);
+const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
+const RESUME_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+const PROBE_MISSES: u32 = 2;
+const ROUTE_CHECK_TIMEOUT: Duration = Duration::from_millis(2500);
+const BETTER_ROUTE_INTERVAL_MS: i64 = 60_000;
+const BETTER_ROUTE_COOLDOWN_MS: i64 = 300_000;
+
+struct Liveness<'a> {
+    handle: &'a super::SessionHandle,
+    descriptor_changed: &'a tokio::sync::Notify,
+    last_inbound: &'a std::sync::atomic::AtomicI64,
+}
+
+enum Probed {
+    Described(Box<Descriptor>),
+    Busy,
+    Silent,
+}
+
+impl Liveness<'_> {
+    async fn probe(
+        &self,
+        client: &Http,
+        route: &Route,
+        limit: Duration,
+    ) -> Result<Probed, Failure> {
+        let asked = now();
+        let described = bounded(
+            async {
+                match self.handle.request::<EnvironmentDescribe>(&Empty {}).await {
+                    Ok(d) => Ok(d),
+                    Err(e) if e.code == ErrorCode::UnknownOp => {
+                        descriptor(client, &route.origin).await
+                    }
+                    Err(_) => Err(Failure::EndpointUnavailable),
+                }
+            },
+            limit,
+        )
+        .await;
+        match described {
+            Ok(desc) => Ok(Probed::Described(Box::new(desc))),
+            Err(Failure::IdentityMismatch) => Err(Failure::IdentityMismatch),
+            Err(_) if self.last_inbound.load(std::sync::atomic::Ordering::Acquire) > asked => {
+                Ok(Probed::Busy)
+            }
+            Err(_) => Ok(Probed::Silent),
+        }
+    }
+}
+
+enum Upgrade {
+    Unneeded,
+    Unreachable,
+    Refused,
+    Ready(Box<Lease>),
+}
+
+async fn better_route(client: &Http, entry: &mut Saved, route: &Route) -> Upgrade {
+    let Some(preferred) = entry.routes.first().filter(|p| p.id != route.id).cloned() else {
+        return Upgrade::Unneeded;
+    };
+    let checked = bounded(descriptor(client, &preferred.origin), ROUTE_CHECK_TIMEOUT).await;
+    let Some(desc) = checked.ok().filter(|desc| desc.environment_id == entry.id) else {
+        return Upgrade::Unreachable;
+    };
+    if renew(client, entry, &preferred).await.is_err() {
+        return Upgrade::Refused;
+    }
+    match dial(client, entry, &preferred, &mut Hop::Ticket, desc).await {
+        Ok(lease) => Upgrade::Ready(Box::new(lease)),
+        Err(_) => Upgrade::Refused,
+    }
+}
+
 async fn monitor(
-    session: (&super::SessionHandle, &tokio::sync::Notify),
+    session: Liveness<'_>,
     wake: &mut watch::Receiver<Wake>,
     entry: &mut Saved,
     persisted: &mut Saved,
@@ -1524,15 +1636,16 @@ async fn monitor(
     status: &mut Status,
     updates: &mpsc::Sender<Update>,
 ) -> Result<Option<Lease>, Failure> {
-    let (handle, descriptor_changed) = session;
-    let client = http()?;
+    let mut misses = 0;
+    let mut next_route_check = now() + BETTER_ROUTE_INTERVAL_MS;
+    let mut restarts = wake.borrow().restart;
     loop {
         let dirty = entry.routes != persisted.routes
             || entry.label != persisted.label
             || entry.ssh_targets != persisted.ssh_targets
             || entry.server_version != persisted.server_version
             || entry.revision != persisted.revision;
-        let mut wait = 20;
+        let mut wait = PROBE_INTERVAL;
         if dirty {
             let mut candidate = entry.clone();
             match catalog::persist(Some(persisted), &mut candidate).await {
@@ -1556,47 +1669,63 @@ async fn monitor(
                         return Ok(None);
                     }
                 }
-                Err(_) => wait = 1,
+                Err(_) => wait = Duration::from_secs(1),
             }
         }
-        tokio::select! {
-            _ = descriptor_changed.notified() => (),
-            _ = delay(Duration::from_secs(wait)) => (),
-            r = wake.changed() => if r.is_err() { return Ok(None) }
+        let mut limit = PROBE_TIMEOUT;
+        let mut allowed = PROBE_MISSES;
+        if misses == 0 {
+            tokio::select! {
+                _ = session.descriptor_changed.notified() => (),
+                _ = delay(wait) => (),
+                r = wake.changed() => {
+                    if r.is_err() { return Ok(None) }
+                    allowed = 1;
+                    let seen = wake.borrow().restart;
+                    if std::mem::replace(&mut restarts, seen) != seen {
+                        limit = RESUME_PROBE_TIMEOUT;
+                    }
+                    next_route_check = now();
+                }
+            }
         }
         if let Some(transport) = entry.credential_for(route).and_then(|c| c.connect.as_ref()) {
             connect::owner(transport).await?;
         }
-        let desc = bounded(
-            async {
-                match handle.request::<EnvironmentDescribe>(&Empty {}).await {
-                    Ok(d) => Ok(d),
-                    Err(e) if e.code == ErrorCode::UnknownOp => {
-                        descriptor(&client, &route.origin).await
-                    }
-                    Err(_) => Err(Failure::EndpointUnavailable),
+        let client = http()?;
+        match session.probe(&client, route, limit).await? {
+            Probed::Described(desc) => {
+                misses = 0;
+                if desc.environment_id != entry.id {
+                    return Err(Failure::IdentityMismatch);
                 }
-            },
-            Duration::from_secs(15),
-        )
-        .await?;
-        if desc.environment_id != entry.id {
-            return Err(Failure::IdentityMismatch);
+                learn(entry, &desc, route);
+                connected(status, entry, route);
+                if updates.send(Update::Remote(status.clone())).await.is_err() {
+                    return Ok(None);
+                }
+            }
+            Probed::Busy => misses = 0,
+            Probed::Silent => {
+                misses += 1;
+                if misses >= allowed {
+                    return Err(Failure::Timeout);
+                }
+                drop_idle_connections();
+                continue;
+            }
         }
-        learn(entry, &desc, route);
-        connected(status, entry, route);
-        if updates.send(Update::Remote(status.clone())).await.is_err() {
-            return Ok(None);
+        if now() >= next_route_check {
+            next_route_check = now()
+                + match better_route(&client, entry, route).await {
+                    Upgrade::Ready(lease) => return Ok(Some(*lease)),
+                    Upgrade::Refused => BETTER_ROUTE_COOLDOWN_MS,
+                    Upgrade::Unneeded | Upgrade::Unreachable => BETTER_ROUTE_INTERVAL_MS,
+                };
         }
-        if let Some(preferred) = entry.routes.first().filter(|p| p.id != route.id).cloned()
-            && let Ok(desc) = descriptor(&client, &preferred.origin).await
-            && desc.environment_id == entry.id
-            && renew(&client, entry, &preferred).await.is_ok()
-            && let Ok(lease) = dial(&client, entry, &preferred, &mut Hop::Ticket, desc).await
-        {
-            return Ok(Some(lease));
+        if let Err(failure) = renew(&client, entry, route).await {
+            journal::note(&entry.id, format_args!("renewal failed failure={failure}"));
         }
-        renew(&client, entry, route).await?;
     }
 }
 
@@ -1658,14 +1787,22 @@ async fn wait_for_network(
     }
     true
 }
+enum Retry {
+    After(Duration),
+    WhenWoken,
+}
+
 async fn retry_or_wake(
-    wait: Duration,
-    blocked: bool,
+    wait: Retry,
     wake: &mut watch::Receiver<Wake>,
     inbox: &mut SessionInbox,
     watched: &mut Watched,
     failures: &mut u32,
 ) -> bool {
+    let (blocked, wait) = match wait {
+        Retry::After(wait) => (false, wait),
+        Retry::WhenWoken => (true, Duration::ZERO),
+    };
     let pause = delay(wait);
     tokio::pin!(pause);
     loop {
@@ -1693,7 +1830,7 @@ impl Lease {
         status.hello = Some(std::sync::Arc::new(hello));
         status.connection_epoch += 1;
         wire.initial = Some(snapshot);
-        wire.generation = inbox.generation.clone();
+        inbox.attach(&mut wire);
         inbox.set_namespace(nonce);
         connected(status, entry, &route);
         wire.remote_status = Some(status.clone());
@@ -1722,103 +1859,241 @@ fn live_failure(result: Outcome, status: &mut Status, route: &Route) -> Option<F
     );
     Some(failure)
 }
-pub async fn supervise(
-    mut entry: Saved,
-    mut inbox: SessionInbox,
+struct Supervised {
+    entry: Saved,
+    persisted: Saved,
+    status: Status,
+    inbox: SessionInbox,
     updates: mpsc::Sender<Update>,
-    mut wake: watch::Receiver<Wake>,
-) {
-    let mut watched = Watched::new();
-    let mut failures = 0;
-    let mut status = entry.status();
-    let mut promoted = None;
-    let mut persisted = entry.clone();
-    let mut restart_deadline = 0;
-    loop {
+    wake: watch::Receiver<Wake>,
+    watched: Watched,
+    failures: u32,
+}
+
+enum Attempt {
+    Opened(Box<Lease>),
+    Failed(Failure),
+    Restarted,
+    Closed,
+}
+
+enum Ended {
+    Lost { failure: Failure, quick: bool },
+    Switched(Box<Lease>),
+    Closed,
+}
+
+impl Supervised {
+    async fn attempt(&mut self, recovery: &mut Option<Route>, recovering: bool) -> Attempt {
         if !wait_for_network(
-            &mut wake,
-            &mut status,
-            &updates,
-            &mut inbox,
-            &mut watched,
-            &mut failures,
+            &mut self.wake,
+            &mut self.status,
+            &self.updates,
+            &mut self.inbox,
+            &mut self.watched,
+            &mut self.failures,
         )
         .await
         {
-            return;
+            return Attempt::Closed;
         }
-        status.connecting();
-        if updates.send(Update::Remote(status.clone())).await.is_err() {
-            return;
+        self.status.connecting();
+        if self
+            .updates
+            .send(Update::Remote(self.status.clone()))
+            .await
+            .is_err()
+        {
+            return Attempt::Closed;
         }
+        let nudges = self.wake.borrow().revision;
+        let opened = tokio::select! {
+            opened = open(&mut self.entry, &mut self.status, recovery, recovering) => opened,
+            restart = restart_requested(&mut self.wake) => {
+                if !restart {
+                    return Attempt::Closed;
+                }
+                self.status.attempt = self.status.attempt.saturating_sub(1);
+                return Attempt::Restarted;
+            }
+        };
+        match opened {
+            Ok(lease) => Attempt::Opened(Box::new(lease)),
+            Err(failure) => {
+                journal::note(
+                    &self.entry.id,
+                    format_args!(
+                        "attempt failed hop={:?} failure={failure}",
+                        self.status.failed_hop
+                    ),
+                );
+                if self.wake.borrow().revision != nudges {
+                    self.failures = 0;
+                }
+                Attempt::Failed(failure)
+            }
+        }
+    }
+
+    async fn hold(&mut self, lease: Lease) -> Ended {
+        let (mut wire, route) = lease.start(&mut self.entry, &self.inbox, &mut self.status);
+        journal::note(
+            &self.entry.id,
+            format_args!("connected route={}", route.origin),
+        );
+        let Some(handle) = self.inbox.probe_handle() else {
+            return Ended::Closed;
+        };
+        let changed = wire.descriptor_changed.clone();
+        let seen = wire.last_inbound.clone();
+        let liveness = Liveness {
+            handle: &handle,
+            descriptor_changed: &changed,
+            last_inbound: &seen,
+        };
+        let result = tokio::select! {
+            outcome = wire.serve(&mut self.inbox, &self.updates, &mut self.watched) => outcome,
+            check = monitor(
+                liveness,
+                &mut self.wake,
+                &mut self.entry,
+                &mut self.persisted,
+                &route,
+                &mut self.status,
+                &self.updates,
+            ) => match check {
+                Ok(Some(replacement)) => {
+                    journal::note(
+                        &self.entry.id,
+                        format_args!("switching route to={}", replacement.route.origin),
+                    );
+                    return Ended::Switched(Box::new(replacement));
+                }
+                Ok(None) => return Ended::Closed,
+                Err(error) => {
+                    self.status.outcomes.insert(
+                        route.id.clone(),
+                        RouteOutcome {
+                            hop: Hop::Live,
+                            failure: Some(error),
+                        },
+                    );
+                    Outcome::Failed(OfflineReason::Disconnected)
+                }
+            },
+        };
+        if wire
+            .online_since
+            .is_some_and(|start| now().saturating_sub(start) >= 30_000)
+        {
+            self.failures = 0
+        }
+        let quick = wire.reached_online && self.failures == 0;
+        let Some(failure) = live_failure(result, &mut self.status, &route) else {
+            return Ended::Closed;
+        };
+        journal::note(
+            &self.entry.id,
+            format_args!("lost route={} failure={failure}", route.origin),
+        );
+        Ended::Lost { failure, quick }
+    }
+
+    async fn pause(&mut self, failure: Failure, quick: bool, recovering: bool) -> Option<Retry> {
+        drop_idle_connections();
+        let (blocked, wait) =
+            retry_delay(failure, quick, self.failures, &self.entry.id, recovering);
+        self.failures = self.failures.saturating_add(1);
+        self.status.retrying(failure, blocked, wait);
+        if quick && !blocked {
+            self.status.failure = None;
+            self.status.failed_hop = None;
+            self.status.retry_at = None;
+        }
+        self.updates
+            .send(Update::Remote(self.status.clone()))
+            .await
+            .ok()?;
+        Some(if blocked {
+            Retry::WhenWoken
+        } else {
+            Retry::After(wait)
+        })
+    }
+}
+
+pub async fn supervise(
+    entry: Saved,
+    inbox: SessionInbox,
+    updates: mpsc::Sender<Update>,
+    wake: watch::Receiver<Wake>,
+) {
+    let mut link = Supervised {
+        status: entry.status(),
+        persisted: entry.clone(),
+        entry,
+        inbox,
+        updates,
+        wake,
+        watched: Watched::new(),
+        failures: 0,
+    };
+    let mut promoted: Option<Box<Lease>> = None;
+    let mut restart_deadline = 0;
+    loop {
         let recovering = now() < restart_deadline;
         let mut recovery = None;
-        let opened = match promoted.take() {
+        let lease = match promoted.take() {
             Some(lease) => Ok(lease),
-            None => {
-                tokio::select! {r=open(&mut entry,&mut status,&mut recovery,recovering)=>r,r=wake.changed()=>{if r.is_err(){return}continue}}
-            }
+            None => match link.attempt(&mut recovery, recovering).await {
+                Attempt::Opened(lease) => Ok(lease),
+                Attempt::Failed(failure) => Err(failure),
+                Attempt::Restarted => continue,
+                Attempt::Closed => return,
+            },
         };
-        let mut quick = false;
-        let failure = match opened {
+        let (failure, quick) = match lease {
             Ok(lease) => {
                 restart_deadline = 0;
-                let (mut wire, route) = lease.start(&mut entry, &inbox, &mut status);
-                let Some(handle) = inbox.probe_handle() else {
-                    return;
-                };
-                let changed = wire.descriptor_changed.clone();
-                let result = tokio::select! {
-                    outcome = wire.serve(&mut inbox, &updates, &mut watched) => outcome,
-                    check = monitor((&handle, &changed), &mut wake, &mut entry, &mut persisted, &route, &mut status, &updates) => {
-                        match check {
-                            Ok(Some(replacement)) => { promoted = Some(replacement); continue }
-                            Ok(None) => return,
-                            Err(error) => {
-                                status.outcomes.insert(route.id.clone(), RouteOutcome { hop: Hop::Live, failure: Some(error) });
-                                Outcome::Failed(OfflineReason::Disconnected)
-                            }
-                        }
+                match link.hold(*lease).await {
+                    Ended::Lost { failure, quick } => (failure, quick),
+                    Ended::Switched(replacement) => {
+                        promoted = Some(replacement);
+                        continue;
                     }
-                };
-                if wire
-                    .online_since
-                    .is_some_and(|start| now().saturating_sub(start) >= 30_000)
-                {
-                    failures = 0
+                    Ended::Closed => return,
                 }
-                quick = wire.reached_online && failures == 0;
-                let Some(failure) = live_failure(result, &mut status, &route) else {
-                    return;
-                };
-                failure
             }
-            Err(error) => error,
+            Err(failure) => (failure, false),
         };
-        let (blocked, wait) = retry_delay(failure, quick, failures, &entry.id, recovering);
-        failures = failures.saturating_add(1);
-        status.retrying(failure, blocked, wait);
-        if updates.send(Update::Remote(status.clone())).await.is_err() {
+        let Some(wait) = link.pause(failure, quick, recovering).await else {
             return;
-        }
+        };
         if let Some(route) = recovery {
-            match maintenance::wait(&mut entry, &route, &mut wake, &mut inbox, &mut watched).await {
+            match maintenance::wait(
+                &mut link.entry,
+                &route,
+                &mut link.wake,
+                &mut link.inbox,
+                &mut link.watched,
+            )
+            .await
+            {
                 maintenance::Next::Closed => return,
-                maintenance::Next::Wake => failures = 0,
+                maintenance::Next::Wake => link.failures = 0,
                 maintenance::Next::Restarting => {
                     restart_deadline = now() + crate::updates::RECONNECT_TIMEOUT.as_millis() as i64;
-                    failures = 0;
+                    link.failures = 0;
                 }
             }
             continue;
         }
         if !retry_or_wake(
             wait,
-            blocked,
-            &mut wake,
-            &mut inbox,
-            &mut watched,
-            &mut failures,
+            &mut link.wake,
+            &mut link.inbox,
+            &mut link.watched,
+            &mut link.failures,
         )
         .await
         {
@@ -1867,7 +2142,11 @@ mod tests {
         let route = entry.routes[0].clone();
         assert!(matches!(
             monitor(
-                (&handle, &tokio::sync::Notify::new()),
+                Liveness {
+                    handle: &handle,
+                    descriptor_changed: &tokio::sync::Notify::new(),
+                    last_inbound: &std::sync::atomic::AtomicI64::new(0),
+                },
                 &mut wake,
                 &mut entry,
                 &mut persisted,
@@ -1882,6 +2161,7 @@ mod tests {
         let (network, mut offline) = watch::channel(Wake {
             online: false,
             revision: 1,
+            restart: 0,
         });
         let (_session, mut inbox) = super::super::remote_channel();
         let (updates, mut rx) = mpsc::channel(1);
@@ -1908,6 +2188,82 @@ mod tests {
             drop(network);
         };
         assert!(!tokio::join!(waiting, observe).0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_socket_that_still_receives_frames_is_not_declared_dead() {
+        let mut entry:Saved=serde_json::from_value(serde_json::json!({
+            "id":"fae55131-29bc-4927-b737-fff6dd256c77","label":"Host","paired_origin":"https://host.invalid","token":"unit",
+            "routes":[{"id":"https://host.invalid","origin":"https://host.invalid","network":"public"}]
+        })).unwrap();
+        let mut status = entry.status();
+        let mut persisted = entry.clone();
+        let (handle, inbox) = super::super::remote_channel();
+        inbox
+            .generation
+            .as_ref()
+            .unwrap()
+            .store(1, std::sync::atomic::Ordering::Release);
+        let (_wake, mut wake) = watch::channel(Wake::default());
+        let (updates, _rx) = mpsc::channel(1);
+        let route = entry.routes[0].clone();
+        let busy = std::sync::atomic::AtomicI64::new(i64::MAX);
+        let unchanged = tokio::sync::Notify::new();
+        let watching = monitor(
+            Liveness {
+                handle: &handle,
+                descriptor_changed: &unchanged,
+                last_inbound: &busy,
+            },
+            &mut wake,
+            &mut entry,
+            &mut persisted,
+            &route,
+            &mut status,
+            &updates,
+        );
+        assert!(
+            tokio::time::timeout(Duration::from_secs(600), watching)
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn only_a_restart_or_going_offline_interrupts_an_attempt() {
+        let (owner, mut wake) = watch::channel(Wake::default());
+        owner.send_modify(Wake::nudge);
+        assert!(
+            tokio::time::timeout(Duration::from_secs(60), restart_requested(&mut wake))
+                .await
+                .is_err()
+        );
+        let (interrupted, ()) = tokio::join!(restart_requested(&mut wake), async {
+            owner.send_modify(Wake::restart)
+        });
+        assert!(interrupted);
+        let (interrupted, ()) = tokio::join!(restart_requested(&mut wake), async {
+            owner.send_modify(|wake| wake.online = false)
+        });
+        assert!(interrupted);
+    }
+
+    #[test]
+    fn a_new_connection_clears_the_retry_counters() {
+        let entry:Saved=serde_json::from_value(serde_json::json!({
+            "id":"fae55131-29bc-4927-b737-fff6dd256c77","label":"Host","paired_origin":"https://host.invalid","token":"unit",
+            "routes":[{"id":"https://host.invalid","origin":"https://host.invalid","network":"public"}]
+        })).unwrap();
+        let mut status = entry.status();
+        status.connecting();
+        status.retrying(Failure::Timeout, false, Duration::from_secs(4));
+        status.connecting();
+        assert_eq!(status.attempt, 2);
+        connected(&mut status, &entry, &entry.routes[0]);
+        assert_eq!(
+            (status.attempt, status.retry_at, status.failure),
+            (0, None, None)
+        );
     }
 
     #[tokio::test]

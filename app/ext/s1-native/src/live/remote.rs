@@ -327,7 +327,7 @@ fn next_attempt() -> String {
 
 pub(crate) fn account_changed() {
     crate::connect::refresh_discovery();
-    wake_system(ONLINE.get());
+    wake_system(ONLINE.get(), true);
 }
 
 pub async fn confirm(id: String, label: String) -> ActionResult {
@@ -381,8 +381,7 @@ pub async fn confirm(id: String, label: String) -> ActionResult {
             l.remote.as_ref().map(|e| {
                 if e.status.phase != Phase::Connected {
                     e.ready.send_replace(None);
-                    e.wake
-                        .send_modify(|w| w.revision = w.revision.wrapping_add(1));
+                    e.wake.send_modify(remote::Wake::nudge);
                 }
                 e.ready.subscribe()
             })
@@ -463,13 +462,13 @@ pub async fn edit(env: String, edit: remote::CatalogEdit) -> ActionResult {
     }
 }
 
-pub fn wake_system(online: bool) {
+pub fn wake_system(online: bool, restart: bool) {
     ONLINE.set(online);
     STATE.with_borrow(|s| {
         for e in s.slots.values().filter_map(|l| l.remote.as_ref()) {
             e.wake.send_modify(|w| {
                 w.online = online;
-                w.revision = w.revision.wrapping_add(1)
+                if restart { w.restart() } else { w.nudge() }
             });
         }
     });
@@ -493,9 +492,7 @@ pub fn retry(id: &str) -> ActionResult {
         let Some(entry) = state.slots.get(id).and_then(|live| live.remote.as_ref()) else {
             return ActionResult::failed(FailureCode::UnknownEnvironment);
         };
-        entry
-            .wake
-            .send_modify(|generation| generation.revision = generation.revision.wrapping_add(1));
+        entry.wake.send_modify(remote::Wake::restart);
         ActionResult::ok()
     })
 }
@@ -527,7 +524,9 @@ fn uninstall(id: &str) {
 
 fn apply_remote(live: &mut Live, status: Status) -> Option<(bool, bool)> {
     let remote = live.remote.as_mut()?;
-    let online = status.phase == Phase::Connected && remote.status.phase != Phase::Connected;
+    let online = status.phase == Phase::Connected
+        && (remote.status.phase != Phase::Connected
+            || remote.status.connection_epoch != status.connection_epoch);
     live.link = match status.phase {
         Phase::Connected => Link::Online,
         Phase::Connecting | Phase::Available => Link::Connecting,
