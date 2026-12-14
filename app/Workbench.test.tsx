@@ -477,33 +477,26 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:new-send");
     await app.waitFor(`id:thread-title >> text:${prompt}`, { timeout: 10000 });
     await app.waitFor("text:Context: 42000 / 200000 tokens", { timeout: 15000 });
-    await app.waitFor("id:context-ring", { timeout: 10000 });
-    await app.press("id:context-ring");
-    expect(app.shows("id:details-card")).toBe(false);
-    await app.waitFor("id:usage-card-context");
-    await app.keyboard.press("escape");
-    await app.waitFor("id:usage-card-context", { state: "gone" });
-    await app.hover("id:composer-input");
-    await app.hover("id:context-ring");
-    await app.waitFor("id:usage-card-context");
-    await app.hover("id:usage-card-context");
-    await app.press("id:usage-card-context");
+    const summary = () => app.texts().find((text) => text.includes(" / ") && text.includes(" · "));
+    await app.press("id:toggle-details");
     await app.waitFor("id:details-card");
-    expect(app.shows("id:usage-card")).toBe(false);
+    await app.press("id:details-context");
     await app.waitFor("id:context-summary");
-    expect(app.storage()["details-card"]).toBe("0");
+    await app.waitUntil(() => summary() !== undefined);
+    const before = summary();
     await app.keyboard.press("escape");
     await app.waitFor("id:details-panel", { state: "gone" });
-    const before = app.accessibility("id:context-ring")?.label;
     await app.keyboard.press("mod+k");
     await app.waitFor("id:search-dialog");
     const compact = zh ? "压缩对话" : "Compact conversation";
     await app.type("id:search-command", compact);
     await app.press(`id:search-dialog >> text:${compact}`);
     await app.waitFor("text:/compact");
+    await app.press("id:details-context");
+    await app.waitFor("id:context-summary");
     await app.waitUntil(() => {
-      const after = app.accessibility("id:context-ring")?.label;
-      return after != null && after !== before;
+      const after = summary();
+      return after !== undefined && after !== before;
     }, { timeout: 15000 });
     expect(missingKeys(app.texts())).toEqual([]);
   });
@@ -617,7 +610,7 @@ test("where the panel would cover the chat it stays open only until the next out
 });
 
 for (const locale of ["en", "zh-CN"]) {
-  test(`the usage card survives a turn update and opens settings without Fake usage in ${locale}`, async () => {
+  test(`the usage page hides Fake usage in ${locale}`, async () => {
     const zh = locale === "zh-CN";
     const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: zh ? "web" : "macos", storage: { locale, "details-card": "0" } });
     const prompt = zh ? "看看用量" : "Check usage";
@@ -630,25 +623,13 @@ for (const locale of ["en", "zh-CN"]) {
     await app.type("id:new-input", prompt);
     await app.press("id:new-send");
     await app.waitFor("text:Context: 42000 / 200000 tokens", { timeout: 15000 });
-    await app.waitFor("id:context-ring", { timeout: 10000 });
-    await app.hover("id:context-ring");
-    await app.waitFor("id:usage-card-context");
-    await app.type("id:composer-input", zh ? "再看看用量" : "Check usage again");
-    await app.hover("id:thread-title");
-    await app.press("id:send");
-    await app.hover("id:context-ring");
-    await app.waitFor("id:usage-card-context");
-    await app.waitFor("text:Context: 65600 / 200000 tokens", { timeout: 15000 });
-    await app.waitFor(`text:${zh ? "已用 33%" : "33% used"}`, { timeout: 5000 });
-    await app.waitFor("id:usage-card-limit-weekly");
-    for (const text of zh ? ["已用 33%", "本周", "已用 34%"] : ["33% used", "This week", "34% used"]) {
-      expect(app.texts()).toContain(text);
-    }
-    expect(missingKeys(app.texts())).toEqual([]);
-    expect(app.shows("id:usage-card-speed")).toBe(false);
-    await app.hover("id:usage-card-limits");
-    await app.press("id:usage-card-limits");
+    await app.keyboard.press("mod+k");
+    await app.waitFor("id:search-dialog");
+    const usage = zh ? "打开用量" : "Open usage";
+    await app.type("id:search-command", usage);
+    await app.press(`id:search-dialog >> text:${usage}`);
     await app.waitFor("id:usage-page");
+    await app.press("id:usage-tab-limits");
     await app.waitFor("id:usage-limits");
     expect(app.shows("id:usage-limits-fake")).toBe(false);
     expect(app.shows("id:usage-period")).toBe(false);

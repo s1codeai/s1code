@@ -24,7 +24,6 @@ import { mainScope, scopedTestId, ThreadScopeContext } from "../thread/scope";
 import { worktreeMessages } from "../thread/WorktreeSetup";
 import { launcherBlocked, newSideChat, sideQuestion } from "../workbench/actions";
 import { ApprovalDock } from "./ApprovalDock";
-import { ContextRing } from "./ContextRing";
 import { supportedMode } from "./permission";
 import { ComposerBar } from "./ComposerBar";
 import type { PopoverAnchor } from "../../ui/Popover";
@@ -333,10 +332,9 @@ export function Composer() {
           ) : undefined}
           onStop={() => reportAsync(scope.cancelRun())}
           picker={(panel, anchor) => <ThreadPicker panel={panel} anchor={anchor} />}
-          accessory={(lift) => <ContextRing lift={lift} />}
           statusLeading={(anchor) => (
             <If when={scope.thread()}>
-              {(thread) => <BranchStatus thread={thread()} main={scope === mainScope} composerAnchor={anchor()} testID={id("composer-branch-picker")} />}
+              {(thread) => <BranchStatus thread={thread()} composerAnchor={anchor()} testID={id("composer-branch-picker")} />}
             </If>
           )}
           controlsBelow

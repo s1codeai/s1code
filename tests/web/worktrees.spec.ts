@@ -78,3 +78,42 @@ test("cancelling worktree removal after deleting its thread preserves the checko
   await page.getByTestId("settings-nav-workspaces").click();
   await expect(page.getByTestId(`managed-worktree-${path}`)).toBeVisible();
 });
+
+test("the new chat strip switches the checkout branch and picks a worktree base from searchable refs", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("nav-new").click();
+  const mode = page.getByTestId("new-worktree-mode");
+  const branch = page.getByTestId("new-branch-menu");
+  const picker = page.getByTestId("new-branch-picker");
+  await expect(mode).toContainText("Current checkout");
+  await expect(branch).toHaveText("main");
+  await branch.click();
+  await expect(picker.getByTestId("branch-picker-ref-main").first()).toContainText("current");
+  await expect(page.getByTestId("new-worktree-origin")).toHaveCount(0);
+  await picker.getByTestId("branch-picker-ref-alternate").first().click();
+  await expect(picker).toHaveCount(0);
+  await expect(branch).toHaveText("alternate");
+  await expect(page.getByTestId("new-worktree-loading")).toHaveCount(0);
+  await expect(mode).toBeVisible();
+  await branch.click();
+  await picker.getByTestId("branch-picker-ref-main").first().click();
+  await expect(branch).toHaveText("main");
+
+  await mode.click();
+  await page.getByTestId("new-mode-worktree").click();
+  await expect(mode).toContainText("New worktree");
+  await branch.click();
+  await picker.getByTestId("branch-picker-ref-alternate").first().click();
+  await expect(branch).toContainText("From alternate");
+  await branch.click();
+  const origin = page.getByTestId("new-worktree-origin");
+  await expect(origin).toBeVisible();
+  const before = await branch.innerText();
+  await origin.click();
+  await expect(branch).not.toHaveText(before);
+  await page.keyboard.press("Escape");
+  await expect(picker).toHaveCount(0);
+  await mode.click();
+  await page.getByTestId("new-mode-root").click();
+  await expect(branch).toHaveText("main");
+});

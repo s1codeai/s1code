@@ -237,7 +237,7 @@ export function ContextMenu(props: ContextMenuProps) {
 
 export const menuTriggerOpen = () => TriggerContext().open();
 
-type MenuTriggerVariant = "picker" | "control" | "inline" | "toolbar";
+type MenuTriggerVariant = "picker" | "control" | "inline" | "toolbar" | "context";
 
 export type MenuTriggerProps = {
   label?: string;
@@ -256,22 +256,31 @@ export type MenuTriggerProps = {
   iconTone?: "2" | "success" | "merged";
 };
 
-const triggerLooks: Record<MenuTriggerVariant, { frame: string; clipped: boolean; quiet: boolean }> = {
+const triggerLooks: Record<MenuTriggerVariant, { frame: string; clipped: boolean; quiet: boolean; chevron: boolean }> = {
   picker: {
     frame: "h-6 max-w-[240px] shrink gap-1 rounded-full pl-2 pr-1.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-3",
     clipped: true,
     quiet: false,
+    chevron: true,
   },
-  control: { frame: "h-7 gap-1.5 rounded-full px-2.5 hover:bg-surface-2 aria-expanded:bg-surface-2", clipped: false, quiet: true },
+  control: { frame: "h-7 gap-1.5 rounded-full px-2.5 hover:bg-surface-2 aria-expanded:bg-surface-2", clipped: false, quiet: true, chevron: true },
   toolbar: {
     frame: "h-6 min-w-0 shrink gap-1 rounded-md px-1.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-3",
     clipped: true,
     quiet: true,
+    chevron: true,
   },
   inline: {
     frame: "-mx-1.5 h-6 min-w-0 shrink gap-1 rounded-md px-1.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-3",
     clipped: true,
     quiet: true,
+    chevron: true,
+  },
+  context: {
+    frame: "h-6 min-w-0 shrink gap-1.5 rounded-md px-1.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-3",
+    clipped: true,
+    quiet: true,
+    chevron: false,
   },
 };
 
@@ -314,7 +323,7 @@ export function MenuTrigger(props: MenuTriggerProps) {
         )}
       </If>
       <If when={props.detailIcon}>{(name) => <Icon name={name()} size={14} tone="3" />}</If>
-      <Icon name="chevron-down" size={12} tone={look().clipped ? "3" : "4"} />
+      <If when={look().chevron}><Icon name="chevron-down" size={12} tone={look().clipped ? "3" : "4"} /></If>
     </View>
   );
 }

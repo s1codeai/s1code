@@ -2376,10 +2376,6 @@ sidebar.markAllRead:
   en: "Mark All as Read"
   zh-CN: "全部标为已读"
 
-context.percentUsed:
-  en: "%{used}% context used"
-  zh-CN: "上下文已用 %{used}%"
-
 context.tokensUsed:
   en: "%{used} tokens of context used"
   zh-CN: "上下文已用 %{used} Token"
@@ -2427,10 +2423,6 @@ usage.context:
 usage.speed:
   en: "Speed"
   zh-CN: "速度"
-
-usage.percentUsed:
-  en: "%{used}% used"
-  zh-CN: "已用 %{used}%"
 
 usage.tokensPerSecond:
   en: "%{rate} tok/s"
@@ -2729,10 +2721,6 @@ picker.noFavorites:
 picker.standard:
   en: "Standard"
   zh-CN: "标准"
-
-envbar.runOn:
-  en: "Run on"
-  zh-CN: "运行在"
 
 envbar.detached:
   en: "Detached HEAD"
@@ -3198,14 +3186,6 @@ details.openIn:
   en: "Open in %{editor}"
   zh-CN: "在 %{editor} 中打开"
 
-
-details.checkout.menu:
-  en: "Checkout"
-  zh-CN: "检出位置"
-
-details.checkout.local:
-  en: "Local checkout"
-  zh-CN: "本地检出"
 
 details.checkout.worktree:
   en: "Worktree"
@@ -4284,21 +4264,18 @@ system.branchNotRenamed:
 system.worktreeSubmodulesFailed:
   en: "Some Git submodules could not be checked out."
   zh-CN: "部分 Git 子模块无法检出。"
+new.worktree.workspace:
+  en: "Workspace"
+  zh-CN: "工作区"
 new.worktree.current:
   en: "Current checkout"
   zh-CN: "当前检出"
-new.worktree.currentBranch:
-  en: "On branch %{branch}"
-  zh-CN: "当前分支 %{branch}"
 new.worktree.new:
   en: "New worktree"
   zh-CN: "新建 Worktree"
 new.worktree.previous:
   en: "Previous worktree"
   zh-CN: "上一个 Worktree"
-new.worktree.previousBranch:
-  en: "Previous worktree (%{branch})"
-  zh-CN: "上一个 Worktree（%{branch}）"
 new.worktree.selectRef:
   en: "Select ref"
   zh-CN: "选择引用"
@@ -4308,9 +4285,6 @@ new.worktree.from:
 new.worktree.fromRemote:
   en: "From %{branch} (remote)"
   zh-CN: "从 %{branch}（远端）创建"
-new.worktree.loading:
-  en: "Loading worktree options. You can start in the current checkout."
-  zh-CN: "正在加载 Worktree 选项。你可以先在当前检出目录开始。"
 new.worktree.optionsFailed:
   en: "Couldn't load worktree options. You can still use the current checkout."
   zh-CN: "无法加载 Worktree 选项。你仍可使用当前检出目录。"
@@ -4332,12 +4306,6 @@ new.worktree.useLocalBase:
 new.worktree.retry:
   en: "Retry"
   zh-CN: "重试"
-new.worktree.localRef:
-  en: "Local branch"
-  zh-CN: "本地分支"
-new.worktree.remoteRef:
-  en: "Remote branch"
-  zh-CN: "远端分支"
 new.worktree.creating:
   en: "Creating worktree…"
   zh-CN: "正在创建 Worktree…"
@@ -10171,10 +10139,6 @@ usage.limits.empty:
 usage.limits.cached:
   en: "Last known limits"
   zh-CN: "上次获取的额度"
-
-usage.limits.more:
-  en: "+%{count} more"
-  zh-CN: "另有 %{count} 项"
 
 usage.tab.summary:
   en: "Summary"

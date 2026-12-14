@@ -2,9 +2,9 @@ use std::cell::RefCell;
 
 use nsh_core::prelude::*;
 use s1_client_core::branch_picker::{self, BranchPicker};
-use s1_protocol::ids::ThreadId;
-use s1_protocol::ops::{ThreadSelectBranch, VcsCreateRef, VcsListRefs};
-use s1_protocol::workbench::{VcsRef, VcsRefFailure};
+use s1_protocol::ids::{ProjectId, ThreadId};
+use s1_protocol::ops::{ThreadSelectBranch, VcsCreateRef, VcsListRefs, VcsSwitchRef};
+use s1_protocol::workbench::{VcsRef, VcsRefFailure, WorkspaceSearchRoot};
 
 use crate::codes::{BranchFailure, FailureCode};
 use crate::rpc::{self, Failure};
@@ -65,13 +65,13 @@ impl From<Failure> for BranchActionView {
 
 pub async fn load(
     env_id: &str,
-    thread: ThreadId,
+    root: WorkspaceSearchRoot,
     query: &str,
     more: bool,
     refresh: bool,
 ) -> Option<BranchPickerView> {
     let (generation, params) =
-        PICKER.with_borrow_mut(|picker| picker.begin(&thread, query, more, refresh))?;
+        PICKER.with_borrow_mut(|picker| picker.begin(&root, query, more, refresh))?;
     let response = rpc::call::<VcsListRefs>(env_id, &params).await;
     match response {
         Ok(page) => PICKER.with_borrow_mut(|picker| {
@@ -93,7 +93,19 @@ pub async fn load(
 }
 
 pub async fn pick(env_id: &str, thread: ThreadId, text: String, create: bool) -> BranchActionView {
-    let result = pick_branch(env_id, &thread, text, create).await;
+    action_view(pick_branch(env_id, &thread, text, create).await)
+}
+
+pub async fn pick_in_project(
+    env_id: &str,
+    project: ProjectId,
+    text: String,
+    create: bool,
+) -> BranchActionView {
+    action_view(pick_project_branch(env_id, &project, text, create).await)
+}
+
+fn action_view(result: Result<(), Failure>) -> BranchActionView {
     match result {
         Ok(()) => BranchActionView {
             error: None,
@@ -101,6 +113,24 @@ pub async fn pick(env_id: &str, thread: ThreadId, text: String, create: bool) ->
         },
         Err(failure) => failure.into(),
     }
+}
+
+async fn pick_project_branch(
+    env_id: &str,
+    project: &ProjectId,
+    text: String,
+    create: bool,
+) -> Result<(), Failure> {
+    let session = rpc::session(env_id)?;
+    if create {
+        let params =
+            branch_picker::create_in_project(project, &text).ok_or(FailureCode::InvalidParams)?;
+        session.request::<VcsCreateRef>(&params).await?;
+    } else {
+        let params = branch_picker::select_in_project(project, text);
+        session.request::<VcsSwitchRef>(&params).await?;
+    }
+    Ok(())
 }
 
 async fn pick_branch(

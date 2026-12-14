@@ -139,7 +139,6 @@ export function ComposerBar(props: {
   showStop?: boolean;
   disabled: boolean;
   autoFocus?: boolean;
-  accessory?: (lift: () => number) => JSX.Element;
   statusLeading?: (anchor: () => PopoverAnchor) => JSX.Element;
   controlsBelow?: boolean;
   controlsID?: string;
@@ -157,7 +156,6 @@ export function ComposerBar(props: {
   const bar = signal<ViewRef | null>(null);
   const barBounds = signal<Bounds | null>(null);
   const width = () => barBounds()?.size.width ?? 0;
-  const lift = () => (props.controlsBelow ? Math.max(8, (barBounds()?.size.height ?? 0) - 16) : 8);
   const picker = (ThreadScopeContext() === mainScope ? MainPickerPanel() : null) ?? createPickerPanel();
   const top = signal<number | null>(null);
   const popupAnchor = () => ({ view: bar(), top: top() });
@@ -428,7 +426,6 @@ export function ComposerBar(props: {
             />
           </If>
           <If when={!props.controlsBelow}>
-            {props.accessory?.(lift)}
             <View class="min-w-0 shrink">
               {props.picker(picker, popupAnchor)}
             </View>
@@ -459,7 +456,6 @@ export function ComposerBar(props: {
           <View class="min-w-0 shrink">
             {props.picker(picker, popupAnchor)}
           </View>
-          {props.accessory?.(lift)}
         </View>
       </If>
     </View>
