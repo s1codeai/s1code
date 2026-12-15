@@ -6,6 +6,7 @@ type PressableShape = "media" | "line" | "link" | "row" | "band" | "glyph" | "in
 
 export type PressableProps = {
   label: string;
+  description?: string;
   children: JSX.Element;
   expanded?: boolean;
   selected?: boolean;
@@ -34,7 +35,7 @@ const shapes: Record<PressableShape, string> = {
   option: "h-8 w-full shrink-0 flex-row items-center gap-2 rounded-(--radius-row) px-2.5 hover:bg-surface-2",
   tile: "size-8 items-center justify-center rounded-(--radius-row) hover:bg-surface-2 selected:bg-surface-3",
   dock: "relative h-full min-w-0 flex-1 flex-row items-center justify-center gap-1.5 rounded-(--radius-card)",
-  round: "size-6 shrink-0 items-center justify-center rounded-full bg-surface-3",
+  round: "size-6 shrink-0 items-center justify-center rounded-full",
   knob: "size-7 shrink-0 items-center justify-center rounded-full bg-surface-3 transition-colors duration-200 hover:bg-surface-4 selected:bg-knob",
   reel: "h-full shrink-0 flex-row items-center gap-[7px] px-[13px]",
   emote: "size-7 items-center justify-center rounded-(--radius-row) hover:bg-surface-2 selected:bg-surface-3",
@@ -57,6 +58,7 @@ export function Pressable(props: PressableProps) {
       testID={props.testID}
       ref={(button) => props.buttonRef?.(button)}
       accessibilityLabel={props.label}
+      accessibilityDescription={props.description}
       selected={props.selected}
       disabled={props.disabled}
       focusable={props.focusable}

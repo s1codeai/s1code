@@ -80,7 +80,7 @@ export function ModelReel(props: ModelReelProps) {
       {...drag.panHandlers}
       ref={props.reelRef}
       testID="picker-reel"
-      class={`h-[34px] rounded-(--radius-row) ${focusRing}`}
+      class={`h-8 rounded-(--radius-row) ${focusRing}`}
       focusable={props.items.length > 1}
       captureKeys={["ArrowLeft", "ArrowRight"]}
       onKeyDown={press}

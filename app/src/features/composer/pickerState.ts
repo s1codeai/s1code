@@ -1,7 +1,8 @@
 import { cleanup, computed, signal, untracked, type Signal } from "nsh";
 import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
-import { agentSettings } from "../../store/settings";
+import { persist } from "../../shared/feedback";
+import { agentSettings, saveAgentSettings } from "../../store/settings";
 import { pickerSelection, visibleModels, type SelectionResolver } from "../../store/models";
 import type { AgentView, ModelSelectionView, ModelView } from "../../store/types";
 import { defaultVariant, includesModel, modelChoices, modelMatchRank, type ModelChoice } from "./modelChoices";
@@ -105,7 +106,7 @@ export function pickerState(props: PickerSource) {
   const searching = () => props.panel()?.catalog === true;
   const query = () => props.panel()?.query ?? "";
   const needle = () => query().trim().toLowerCase();
-  const wheelTab = () => tab() === favoritesTab ? favoritesTab : currentId();
+  const wheelTab = () => tab() === favoritesTab && favorites().length > 0 ? favoritesTab : currentId();
   const focus = () => searching() ? tab() ?? currentId() : wheelTab();
   const browsed = () => agents().find((entry) => entry.agentId === focus() && selectable(entry)) ?? active();
 
@@ -115,6 +116,9 @@ export function pickerState(props: PickerSource) {
     if (agent?.kind !== "fake" || shown.length < rows.length) return shown;
     return shown.filter((row) => row.favorite || featuredScenarios.has(row.choice.modelId));
   };
+  const opened = untracked(() => new Map(agents().flatMap((agent) => main(agent, rowsOf(agent.agentId))).map((row, index) => [rowKey(row), index])));
+  const place = (row: ModelRow) => opened.get(rowKey(row)) ?? -1;
+  const settled = (rows: ModelRow[]) => [...rows].sort((left, right) => place(left) - place(right));
   const browsedRows = computed(() => rowsOf(browsed()?.agentId));
   const more = computed(() => browsedRows().filter((row) => !row.favorite && row.model?.more));
   const fold = () => !needle() && focus() !== favoritesTab && more().length > 0;
@@ -131,10 +135,16 @@ export function pickerState(props: PickerSource) {
   const list = computed(() => fold() && moreOpen() ? [...direct(), ...more()] : direct());
   const wheel = computed(() => {
     const own = rowsOf(currentId());
-    const rows = wheelTab() === favoritesTab ? favorites() : main(active(), own);
+    const rows = settled(wheelTab() === favoritesTab ? favorites() : main(active(), own));
     const missing = rows.some(isSelected) ? undefined : own.find(isSelected);
     return missing ? [missing, ...rows] : rows;
   });
+
+  const selectedRow = computed(() => rowsOf(currentId()).find(isSelected));
+  const favoriteTarget = (row: ModelRow) => !row.favorite && isSelected(row) ? current()?.modelId ?? row.favoriteId : row.favoriteId;
+  const toggleFavorite = (row: ModelRow) => persist(saveAgentSettings(row.agent.agentId, {
+    modelFavorite: { modelId: favoriteTarget(row), favorite: !row.favorite },
+  }, props.envId));
 
   const pick = (row: ModelRow, timing?: CommitTiming) => {
     if (!selectable(row.agent)) return;
@@ -168,6 +178,7 @@ export function pickerState(props: PickerSource) {
   return {
     resolve, current, choose, agents, currentId, active, selectable, isSelected, favorites, change,
     searching, query, needle, focus, browsed, browsedRows, more, fold, moreOpen, direct, list, wheel,
+    selectedRow, favoriteTarget, toggleFavorite,
     pick, step, open, cycle,
   };
 }

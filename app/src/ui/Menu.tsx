@@ -361,7 +361,7 @@ export type MenuIconTriggerProps = MenuIconGlyph & {
 const iconTriggerLooks: Record<MenuIconTriggerVariant, string> = {
   plain: "hover:bg-surface-2 aria-expanded:bg-surface-3",
   row: "hover:bg-surface-3 aria-expanded:bg-surface-3",
-  round: "rounded-full bg-surface-3 transition-colors duration-100 hover:bg-surface-4 aria-expanded:bg-surface-4",
+  round: "rounded-full transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-3",
 };
 
 export function MenuIconTrigger(props: MenuIconTriggerProps) {
@@ -370,10 +370,7 @@ export function MenuIconTrigger(props: MenuIconTriggerProps) {
   const label = () => props.label ?? menu.label;
   const slot = iconSlot();
   const tone = () => props.tone ?? (props.active === true ? "1" : "3");
-  const hoverTone = () => {
-    if (props.tone) return undefined;
-    return variant() === "round" ? "2" : "1";
-  };
+  const hoverTone = () => props.tone ? undefined : "1";
   const tip = () => {
     const text = label();
     if (menu.open()) return undefined;

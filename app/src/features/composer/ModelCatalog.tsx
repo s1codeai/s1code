@@ -3,8 +3,6 @@ import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
 import { listKeys, moveInList, revealAndFocus } from "../../lib/input";
 import { pending } from "../../lib/timers";
-import { persist } from "../../shared/feedback";
-import { saveAgentSettings } from "../../store/settings";
 import { AgentLogo } from "../../ui/AgentLogo";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
@@ -42,7 +40,6 @@ function LevelMark(props: { row: ModelRow }) {
 }
 
 export type ModelCatalogProps = {
-  envId: string;
   prefix: string;
   state: PickerState;
   lockReason?: string;
@@ -80,7 +77,6 @@ export function ModelCatalog(props: ModelCatalogProps) {
   };
   const row = (entry: () => ModelRow) => {
     const checked = () => state.isSelected(entry());
-    const favoriteId = () => !entry().favorite && checked() ? state.current()?.modelId ?? entry().favoriteId : entry().favoriteId;
     const detail = () => {
       if (named()) return entry().agent.name;
       if (entry().source) return entry().source;
@@ -111,14 +107,12 @@ export function ModelCatalog(props: ModelCatalogProps) {
           accessoryShown={entry().favorite || isNarrow()}
           accessory={
             <IconButton
-              testID={`favorite-${favoriteId()}`}
+              testID={`favorite-${state.favoriteTarget(entry())}`}
               icon={favoriteIcon(entry().favorite)}
               iconSize={14}
               size={24}
               label={entry().favorite ? t("settings.provider.unfavorite") : t("settings.provider.favorite")}
-              onPress={() => persist(saveAgentSettings(entry().agent.agentId, {
-                modelFavorite: { modelId: favoriteId(), favorite: !entry().favorite },
-              }, props.envId))}
+              onPress={() => state.toggleFavorite(entry())}
             />
           }
           onPress={() => state.pick(entry())}
@@ -158,7 +152,7 @@ export function ModelCatalog(props: ModelCatalogProps) {
           />
         </View>
       </View>
-      <View class="shrink-0 border-b border-line-1 px-2.5 pb-2 pt-1">
+      <View class="relative z-10 shrink-0 border-b border-line-1 px-2.5 pb-2 pt-1">
         <ModelDock
           catalog={state.agents()}
           prefix={props.prefix}

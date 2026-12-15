@@ -11,6 +11,7 @@ import { Swap } from "../../ui/motion";
 import { Popover, popoverMargin, popoverRoom } from "../../ui/Popover";
 import { CapsuleControls } from "../../ui/styles";
 import { Tip } from "../../ui/Tip";
+import { favoriteIcon } from "../settings/favoriteIcon";
 import { effortEnergy, effortState } from "./effort";
 import { fastTiers, LevelTitle, PersistentButton, ResetButton, SpeedButton } from "./EffortControls";
 import { EffortSlider } from "./EffortSlider";
@@ -41,8 +42,8 @@ export type ModelPickerProps = {
   onPermission?: (mode: PermissionMode) => void;
 };
 
-const cardWidth = 344;
-const catalogHeight = 372;
+const cardWidth = 320;
+const catalogHeight = 348;
 
 function pickerName(agent: AgentView | undefined, agentId: string | undefined, model: string): string {
   if (!model) return agent?.name ?? agentId ?? t("new.noAgents");
@@ -71,6 +72,7 @@ function PickerCard(props: { picker: OpenPickerProps; state: PickerState }) {
     if (adjustable()) return effortLabel(effort().level, effort().model);
     return !effort().model && props.picker.triggerLabel ? props.picker.triggerLabel : t("picker.noEffort");
   };
+  const starred = () => state.selectedRow()?.favorite === true;
   let resume: string | undefined;
   const choose = (level: string, timing?: CommitTiming) => {
     const selection = state.current();
@@ -108,10 +110,22 @@ function PickerCard(props: { picker: OpenPickerProps; state: PickerState }) {
   const ready = pending();
   const land = (view: ViewRef) => ready.frame(() => view.focus());
   return (
-    <View class="flex-col px-3 pb-3 pt-2.5" testID="picker-card">
+    <View class="flex-col px-3 pb-2.5 pt-2" testID="picker-card">
       <View class="relative h-7 flex-row items-center gap-0.5">
         <LevelTitle text={title()} kind={kind()} energy={energy()} quiet={!adjustable()} description={effort().description} />
         <IconButton icon="search" size={28} label={t("picker.openSearch")} tip={{ placement: "top" }} testID="picker-open-search" onPress={() => state.change({ catalog: true })} />
+        <IconButton
+          testID="picker-favorite"
+          icon={favoriteIcon(starred())}
+          size={28}
+          label={starred() ? t("settings.provider.unfavorite") : t("settings.provider.favorite")}
+          tip={{ placement: "top" }}
+          disabled={!state.selectedRow()}
+          onPress={() => {
+            const row = state.selectedRow();
+            if (row) state.toggleFavorite(row);
+          }}
+        />
         <View class="flex-1" />
         <If when={!!props.picker.onPermission}>
           <SpeedButton model={effort().model} kind={kind()} tier={tier()} disabled={disabled()}
@@ -122,7 +136,7 @@ function PickerCard(props: { picker: OpenPickerProps; state: PickerState }) {
         </If>
         <ResetButton disabled={disabled() || pristine()} onPress={reset} />
       </View>
-      <View class="-mx-2 mb-2.5 mt-1">
+      <View class="-mx-2 mb-2 mt-0.5">
         <ModelReel
           label={t("picker.models")}
           tab={state.focus() ?? ""}
@@ -156,7 +170,7 @@ function PickerCard(props: { picker: OpenPickerProps; state: PickerState }) {
             description={effort().persistentDescription} onPress={persist} />
         </If>
       </View>
-      <View class="mt-3.5 border-t border-line-1 pt-2.5">
+      <View class="mt-4.5">
         <ModelDock
           catalog={state.agents()}
           prefix={props.picker.agentTestID}
@@ -202,7 +216,6 @@ function PickerBody(props: OpenPickerProps) {
       <Swap value={state.searching()} kind={(open) => open ? "forward" : "back"} class="min-h-0 flex-1 flex-col">
         <If when={state.searching()} else={<PickerCard picker={props} state={state} />}>
           <ModelCatalog
-            envId={props.envId}
             prefix={props.agentTestID}
             state={state}
             lockReason={props.agentLockReason}

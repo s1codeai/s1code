@@ -889,7 +889,7 @@ permission.askEveryTime:
   zh-CN: "逐项审批"
 
 permission.askEveryTimeHint:
-  en: "Read-only runs freely, everything else asks first"
+  en: "Reads run freely, the rest asks first"
   zh-CN: "只读自动放行，其余都先问你"
 
 permission.autoEdit:
@@ -2765,6 +2765,10 @@ picker.noPermission:
 picker.agentUnavailable:
   en: "This agent is unavailable."
   zh-CN: "这个智能体当前不可用。"
+
+picker.locked:
+  en: "Locked"
+  zh-CN: "已锁定"
 
 picker.favorites:
   en: "Favorites"

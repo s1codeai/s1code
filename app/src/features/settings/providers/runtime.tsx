@@ -20,6 +20,20 @@ export function driverName(kind: AgentKind): string {
   }
 }
 
+const brands: Record<AgentKind, string> = {
+  claude: "Claude",
+  codex: "Codex",
+  agy: "Gemini",
+  dsh: "DeepSeek",
+  pi: "pi",
+  opencode: "OpenCode",
+  acp: "ACP",
+  fake: "Fake",
+};
+
+export const agentBrand = (agent: { kind: AgentKind; name: string }): string =>
+  agent.name === driverName(agent.kind) ? brands[agent.kind] : agent.name;
+
 export const configHomes: Partial<Record<AgentKind, [string, string]>> = {
   claude: ["CLAUDE_CONFIG_DIR", "~/.claude"],
   codex: ["CODEX_HOME", "~/.codex"],

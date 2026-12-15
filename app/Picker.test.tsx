@@ -135,6 +135,65 @@ test("dragging previews each level and commits only where it is released", async
   await app.waitFor("id:harness-menu >> text:High");
 });
 
+test("a provider's short name waits for a rest, then follows the pointer until it leaves", async () => {
+  const app = await open("./PickerHarness.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale: "en" }, clock: {} });
+  await app.waitFor("id:harness-menu-logo", { timeout: 10000 });
+  await app.press("id:harness-menu");
+  await app.waitFor("id:picker-card");
+  const label = "id:harness-dock-label";
+  const shown = () => app.viewStyle(label)?.opacity === 1;
+  const names = (text: string) => app.viewStyle(`${label} >> text:${text}`)?.effectiveOpacity === 1;
+  const under = (tile: string) => {
+    const [name, icon] = [app.layout(label)!, app.layout(`id:${tile}`)!];
+    return Math.abs(name.x + name.width / 2 - icon.x - icon.width / 2) <= 1;
+  };
+  app.clock!.pause();
+  for (const id of ["harness-fake", "harness-agy-preview", "harness-acp-preview", "harness-agy-preview"]) {
+    await app.hover(`id:${id}`);
+    await app.clock!.runFor(400);
+    expect(shown()).toBe(false);
+  }
+  await app.clock!.runFor(400);
+  expect(shown()).toBe(true);
+  expect(names("Gemini")).toBe(true);
+  expect(under("harness-agy-preview")).toBe(true);
+  await app.hover("id:harness-acp-preview");
+  expect(names("ACP")).toBe(true);
+  expect(names("Gemini")).toBe(false);
+  expect(under("harness-acp-preview")).toBe(true);
+  await app.press("id:harness-acp-preview");
+  await app.clock!.runFor(1000);
+  expect(names("ACP")).toBe(true);
+  await app.hover("id:picker-level");
+  await app.clock!.runFor(100);
+  expect(shown()).toBe(true);
+  await app.clock!.runFor(400);
+  expect(shown()).toBe(false);
+});
+
+test("the card's star keeps the current model as a favorite without moving the reel", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {} });
+  await app.waitFor("id:worked");
+  await app.press("id:agent-menu");
+  await searchModels(app, "tools-rich");
+  await app.press("id:model-tools-rich");
+  await app.waitFor("id:picker-card >> text:tools-rich");
+  expect(app.enabled("id:agent-favorites")).toBe(false);
+  const before = app.layout("id:model-tools-rich")!.x;
+  await app.press("id:picker-favorite");
+  await app.waitUntil(() => app.enabled("id:agent-favorites"));
+  expect(app.accessibility("id:picker-favorite")?.label).toBe("Remove from favorites");
+  expect(app.layout("id:model-tools-rich")!.x).toBe(before);
+  await app.press("id:agent-favorites");
+  await app.waitUntil(() => app.accessibility("id:agent-favorites")?.selected === true);
+  await app.press("id:picker-favorite");
+  await app.waitUntil(() => app.accessibility("id:agent-fake")?.selected === true);
+  expect(app.enabled("id:agent-favorites")).toBe(false);
+  expect(app.accessibility("id:picker-favorite")?.label).toBe("Favorite model");
+  expect(app.shows("id:agent-menu >> text:tools-rich")).toBe(true);
+  await dismissPicker(app);
+});
+
 test("the permission icon sits right of the model and keeps a child within its parent's tier", async () => {
   const app = await open("./PickerHarness.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale: "en" } });
   await app.waitFor("id:harness-menu-logo", { timeout: 10000 });
@@ -143,6 +202,7 @@ test("the permission icon sits right of the model and keeps a child within its p
   expect(permission.x).toBe(model.x + model.width + 4);
   expect(permission.width).toBe(permission.height);
   expect(app.accessibility("id:permission-menu")?.label).toBe("Permission, Ask every time");
+  expect(app.viewStyle("id:permission-menu")?.backgroundColor).toBeFalsy();
   await app.press("id:permission-menu");
   await app.waitFor("id:permission-autoAcceptEdits");
   expect(app.shows("id:picker-panel")).toBe(false);

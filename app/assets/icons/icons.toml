@@ -359,6 +359,26 @@ meaning = "权限"
 family = "object"
 
 [[icon]]
+name = "ask-first"
+meaning = "逐项审批"
+family = "object"
+
+[[icon]]
+name = "auto-edit"
+meaning = "自动编辑"
+family = "object"
+
+[[icon]]
+name = "auto-review"
+meaning = "自动审查"
+family = "object"
+
+[[icon]]
+name = "full-access"
+meaning = "完全放行"
+family = "object"
+
+[[icon]]
 name = "persistent"
 meaning = "持续运行"
 family = "ai"
