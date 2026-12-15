@@ -227,7 +227,7 @@ impl Engine {
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(params.data_base64.as_bytes())
             .map_err(|_| rejected(AttachmentRejection::Unreadable))?;
-        crate::attachments::store_pending_image(
+        crate::attachments::store_pending_upload(
             &self.mcp().attachments.dir(),
             &params.name,
             &params.mime_type,

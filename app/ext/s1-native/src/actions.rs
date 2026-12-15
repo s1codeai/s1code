@@ -195,10 +195,10 @@ pub async fn send_message(
         follow_up,
     } = options;
     let key = crate::drafts::key(env_id, &thread_id);
-    let attachments = if with_attachments {
-        crate::drafts::attachments(&key)
+    let (text, attachments) = if with_attachments {
+        crate::drafts::outgoing(&key, text)
     } else {
-        Vec::new()
+        (text, Vec::new())
     };
     if text.trim().is_empty() && attachments.is_empty() {
         rpc::environment(env_id)?;
@@ -232,7 +232,7 @@ pub async fn send_initial_message(
     checkout: Option<String>,
 ) -> Result<String, Failure> {
     let key = crate::drafts::new_thread_key(env_id, checkout.as_deref());
-    let attachments = crate::drafts::attachments(&key);
+    let (text, attachments) = crate::drafts::outgoing(&key, text);
     if text.trim().is_empty() && attachments.is_empty() {
         return Err(FailureCode::EmptyMessage.into());
     }

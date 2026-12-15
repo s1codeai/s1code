@@ -5,7 +5,7 @@ import { rootOf, threadOf } from "../../store/session";
 import { plainContextText } from "../../store/threads";
 import type { ActionCode, ApprovalView, DelegationStatus, ItemView, SecretStatus, SystemCode, ThreadView } from "../../store/types";
 import { agentName } from "../../shared/names";
-import { canKeepLive, failedItem, isLive } from "./rows";
+import { canKeepLive, isLive } from "./rows";
 import { baseName, relativePath } from "./paths";
 import { s1ToolName, s1ToolText } from "./s1tools";
 
@@ -126,10 +126,6 @@ function readTrailer(item: ItemView): string | undefined {
   return item.lines != null ? tn("step.lines", item.lines) : undefined;
 }
 
-function exitTrailer(item: ItemView): string {
-  return item.exitCode != null ? t("step.exitCode", { code: item.exitCode }) : t("step.failed");
-}
-
 function ranTrailer(item: ItemView, live: boolean): string | undefined {
   return item.durationMs != null && !live ? formatDuration(item.durationMs) : undefined;
 }
@@ -232,13 +228,12 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
           expandable: false,
         };
       }
-      const failed = item.status === "failed" || (item.exitCode != null && item.exitCode !== 0);
       const cancelled = item.status === "cancelled";
       return {
         verb: cancelled ? t("step.stopped") : actionVerb("execute", live),
         object: live ? item.program ?? t("step.commandProgram") : item.command,
-        trailer: failed ? exitTrailer(item) : ranTrailer(item, live),
-        trailerTone: failed ? "destructive" : "4",
+        trailer: ranTrailer(item, live),
+        trailerTone: "4",
         live,
         expandable: true,
       };
@@ -380,12 +375,9 @@ export function exploredSummary(items: ItemView[], approval?: ApprovalView, tail
   const active = activeItem(items, approval, tail);
   const waiting = active !== undefined && active.itemId === approval?.itemId;
 
-  const failures = items.filter((item) => failedItem(item) ||
-    (item.kind === "delegation" && childStatus(item) === "failed")).length;
-  const failure = failures ? tn("explore.failed", failures) : undefined;
   if (active) {
     const label = describeItem(active, waiting ? approval : undefined, open && active.kind === "thought", tail);
-    return { ...label, expandable: true, trailer: failure ?? label.trailer, trailerTone: failure ? "destructive" : label.trailerTone };
+    return { ...label, expandable: true };
   }
   const tools = items.filter((item) => item.kind !== "thought");
   const groups = new Map<Category, ItemView[]>();
@@ -404,5 +396,5 @@ export function exploredSummary(items: ItemView[], approval?: ApprovalView, tail
     else hidden += group.length;
   }
   if (hidden > 0) parts.push(tn("explore.more", hidden));
-  return { verb: joinParts(parts), trailer: failure, trailerTone: failure ? "destructive" : undefined, live: false, expandable: true };
+  return { verb: joinParts(parts), live: false, expandable: true };
 }

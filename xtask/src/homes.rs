@@ -41,6 +41,15 @@ const PLATFORM_RUST: &[&str] = &["crates", "app/ext/s1-native/src"];
 
 const HOMES: &[Home] = &[
     Home {
+        name: "image-preview",
+        pattern: r#"t\("attachment\.preview""#,
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/ImagePreview.tsx"],
+        fix: "open images through ImagePreview from ui/ImagePreview",
+    },
+    Home {
         name: "render-frame",
         pattern: r"<WebView\b",
         scan: APP,

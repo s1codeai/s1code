@@ -143,6 +143,88 @@ test("composer suggestions overlay the transcript and find workspace files befor
   await page.keyboard.insertText("@modify");
   await expect(page.getByTestId("mention-fixture/modify.txt")).toBeVisible();
   await page.keyboard.press("Tab");
-  await expect(editor).toContainText("[modify.txt](./fixture/modify.txt)");
+  await expect(editor.getByTestId("mention-chip-[modify.txt](./fixture/modify.txt)")).toHaveText("modify.txt");
   await expect(page.getByTestId("mention-list")).toHaveCount(0);
+});
+
+test("a pasted image stays mounted while typing and can be deleted at the caret", async ({ page }) => {
+  await openSeededThread(page);
+  const editor = page.getByTestId("composer-input");
+  await editor.click();
+  await page.keyboard.insertText("left right");
+  await page.keyboard.press("Home");
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowRight");
+  await editor.locator("textarea").evaluate((input) => {
+    const data = new DataTransfer();
+    const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="), c => c.charCodeAt(0));
+    data.items.add(new File([png], "shot.png", { type: "image/png" }));
+    input.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, clipboardData: data }));
+  });
+  const strip = page.getByTestId("composer-bar-attachments");
+  const image = strip.getByRole("img", { name: "shot.png" });
+  await expect(image).toBeVisible();
+  const inline = editor.getByTestId(/^inline-attachment-/);
+  await expect(inline.getByRole("img", { name: "shot.png" })).toBeVisible();
+  const initial = await image.elementHandle();
+  const initialInline = await inline.getByRole("img", { name: "shot.png" }).elementHandle();
+  await page.keyboard.insertText("more ");
+  await expect(editor).toContainText("more ");
+  expect(await initial.evaluate(node => node.isConnected)).toBe(true);
+  expect(await initialInline.evaluate(node => node.isConnected)).toBe(true);
+  const checkPosition = async () => {
+    await expect(inline).toHaveText("shot.png");
+    const chip = await horizontalBounds(inline);
+    expect(chip.left).toBeGreaterThanOrEqual((await horizontalBounds(editor.getByText("left", { exact: true }))).right);
+    expect(chip.right).toBeLessThanOrEqual((await horizontalBounds(editor.getByText("more right", { exact: true }))).left);
+  };
+  await checkPosition();
+  await page.reload();
+  await expect(image).toBeVisible();
+  await checkPosition();
+  await editor.click();
+  await page.keyboard.press("Home");
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Delete");
+  await expect(strip).toHaveCount(0);
+  await expect(editor).toContainText("left more right");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(image).toBeVisible();
+  await checkPosition();
+  await strip.getByRole("button", { name: "Remove shot.png" }).click();
+  await expect(inline).toHaveCount(0);
+});
+
+test("composer renders Markdown and reveals only the syntax being edited", async ({ page }) => {
+  await openSeededThread(page);
+  const editor = page.getByTestId("composer-input");
+  await editor.click();
+  await page.keyboard.insertText("**bold** and `code`");
+  const delimiters = editor.locator("span").filter({ hasText: /^\*\*$/ });
+  await expect(delimiters.first()).toHaveCSS("font-size", "0px");
+  await expect(editor.getByText("bold", { exact: true })).toHaveCSS("font-weight", "600");
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowRight");
+  await expect(delimiters.first()).toHaveCSS("font-size", "15px");
+  await expect(editor.locator("span").filter({ hasText: /^`$/ }).first()).toHaveCSS("font-size", "0px");
+});
+
+test("a file attachment uses its name inline, survives typing and is removed with its chip", async ({ page }) => {
+  await openSeededThread(page);
+  const editor = page.getByTestId("composer-input");
+  await editor.click();
+  await page.keyboard.insertText("Read ");
+  await editor.locator("textarea").evaluate((input) => {
+    const data = new DataTransfer();
+    data.items.add(new File(["project notes"], "notes.md", { type: "text/markdown" }));
+    input.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, clipboardData: data }));
+  });
+  const strip = page.getByTestId("composer-bar-attachments");
+  await expect(strip).toContainText("notes.md");
+  await expect(editor.getByTestId(/^inline-attachment-/)).toHaveText("notes.md");
+  await page.keyboard.insertText("!");
+  await expect(editor).toContainText("!");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Backspace");
+  await expect(strip).toHaveCount(0);
+  await expect(editor).not.toContainText("notes.md");
 });

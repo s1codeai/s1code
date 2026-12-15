@@ -32,11 +32,11 @@ test("a stopped read keeps its target and reports its outcome", () => {
   expect(label.live).toBe(false);
 });
 
-test("a failed command remains visible in a mixed summary", () => {
-  const failed = { kind: "execCommand", status: "failed" } as ItemView;
+test("command rows and mixed summaries omit exit codes and failure counts", () => {
+  const failed = { kind: "execCommand", status: "failed", exitCode: 1 } as ItemView;
   const label = exploredSummary([failed, read("read", "alpha.txt", "completed")]);
-  expect(label.trailerTone).toBe("destructive");
-  expect(label.trailer).toBe(t("explore.failed.one", { count: 1 }));
+  expect(label.trailer).toBe(undefined);
+  expect(describeItem(failed, undefined).trailer).toBe(undefined);
 });
 
 test("the recorded ACP edit keeps one identity as its status changes", () => {
@@ -201,7 +201,7 @@ test("zh-CN trace labels compose full lines cleanly across step kinds", () => {
       { kind: "delegation", agentId: "fake", target: "Review", taskStatus: "completed" } as ItemView,
     ]);
     expect(summary.verb).toBe("运行 1 条命令，委派 1 个子任务，另有 2 项");
-    expect(summary.trailer).toBe("1 项失败");
+    expect(summary.trailer).toBe(undefined);
   });
 });
 

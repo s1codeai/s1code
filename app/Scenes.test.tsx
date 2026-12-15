@@ -136,6 +136,10 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:markdown-image", { timeout: 15000 });
     await app.waitFor("text:Missing preview");
     expect(app.count("id:markdown-image")).toBe(1);
+    await app.press("id:markdown-image-open");
+    await app.waitFor("id:markdown-image-preview");
+    await app.press("id:dialog-close");
+    await app.waitFor("id:markdown-image-preview", { state: "gone" });
   });
 }
 

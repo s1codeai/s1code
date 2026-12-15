@@ -1,4 +1,4 @@
-import { Client, type AttachOutcome, type ImageInput } from "s1-native";
+import { Client, type AttachOutcome, type AttachmentInput, type AttachmentPosition } from "s1-native";
 import { Picker } from "nsh";
 import { currentEnvId, currentThreadId, openThread, preferredProject, setNewThreadTarget, setPreferredProject, startNewThread } from "./selection";
 import { modelFamilyName, modelOf } from "./models";
@@ -16,14 +16,15 @@ export const composerDrafts = {
   context: (threadId: string, text: string) => Client.draftContext(threadId, text),
   newThreadKey: (envId: string, checkout?: string) => Client.newThreadDraftKey(envId, checkout),
   attachments: (key: string) => Client.draftAttachments(key),
-  removeAttachment: (key: string, attachmentId: string) => Client.draftRemoveAttachment(key, attachmentId),
-  attachImages: (envId: string, key: string, images: ImageInput[]) => Client.draftAttachImages(envId, key, images),
-  attachFiles: (envId: string, key: string, uris: string[]) => Client.draftAttachFiles(envId, key, uris),
+  editAttachments: (key: string, positions: AttachmentPosition[], removed: string[]) => Client.draftEditAttachments(key, positions, removed),
+  attachBytes: (envId: string, key: string, files: AttachmentInput[], allowFiles: boolean) => Client.draftAttachBytes(envId, key, files, allowFiles),
+  attachFiles: (envId: string, key: string, uris: string[], allowFiles: boolean) => Client.draftAttachFiles(envId, key, uris, allowFiles),
   pickImages: async (envId: string, key: string): Promise<AttachOutcome> => {
     const picked = await Picker.pickImages({ multiple: true });
     const images = await Promise.all(picked.map(async ({ file }) => ({ name: file.name, mime: file.type, data: new Uint8Array(await file.arrayBuffer()) })));
-    return images.length ? Client.draftAttachImages(envId, key, images) : { added: 0, rejected: [], code: null };
+    return Client.draftAttachBytes(envId, key, images, false);
   },
+  pickFiles: (maxSize: number) => Picker.pickFiles({ multiple: true, maxSize }),
 };
 
 export const attachmentImageRead = (envId: string, threadId: string | null, attachmentId: string) =>

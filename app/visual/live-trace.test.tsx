@@ -34,7 +34,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.scroll("id:conversation", 760);
     await app.waitUntil(() => app.viewStyle("id:fade-bottom")?.opacity === 0);
     await app.screenshot(`${shots}-${locale}-3.png`);
-    await app.waitFor(locale === "en" ? "text:1 failed" : "text:1 项失败", { timeout: 15000 });
+    await app.waitFor("text:/The first test reaches the intended red state/", { timeout: 15000 });
     await app.screenshot(`${shots}-${locale}-4.png`);
     await app.waitFor("id:worked", { timeout: 120000 });
     await app.waitFor("id:copy-answer");

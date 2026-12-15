@@ -28,10 +28,12 @@ test("strained remote machines share one warning beside Settings and hide togeth
     await expect(page.getByTestId("sidebar").getByRole("button", { name: "Settings", exact: true })).toBeVisible();
     await expect(warning).toHaveCount(0);
 
-    await pairInSettings(page, strained.invitation().href);
+    const strainedLink = strained.invitation();
+    await pairInSettings(page, strainedLink.href);
     await expect(warning).toHaveAttribute("aria-label", /: Low on memory · Almost out of disk space$/);
 
-    await pairInSettings(page, busy.invitation().href);
+    const busyLink = busy.invitation();
+    await pairInSettings(page, busyLink.href);
     await expect(warning).toHaveAttribute("aria-label", "2 machines need attention");
 
     await warning.hover();
@@ -40,10 +42,16 @@ test("strained remote machines share one warning beside Settings and hide togeth
     await expect(page.getByTestId(/^host-pressure-machine-/)).toHaveCount(2);
     await expect(page.getByTestId("host-pressure-summary")).toContainText("Machine overloaded");
     await expect(page.getByTestId("host-pressure-summary")).toContainText("2.1 GB free");
+    const menuClosed = page.waitForEvent("framenavigated", frame => frame === page.mainFrame());
     await page.getByTestId("host-pressure-hide-untilClear").click();
+    await menuClosed;
     await expect(warning).toHaveCount(0);
 
-    await page.goto("/");
+    const restored = [strainedLink, busyLink].map(link =>
+      page.waitForEvent("websocket", ws => new URL(ws.url()).host === link.host)
+        .then(ws => ws.waitForEvent("framereceived", frame => frame.payload.toString().includes('"host_pressure"'))),
+    );
+    await Promise.all([page.reload(), ...restored]);
     await expect(page.getByTestId("sidebar").getByRole("button", { name: "Settings", exact: true })).toBeVisible();
     await expect(warning).toHaveCount(0);
   } finally {

@@ -1,3 +1,4 @@
+import { ImagePreview } from "../../ui/ImagePreview";
 import { computed, Image, resource, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatDuration, formatElapsed, tn } from "../../i18n/format";
@@ -164,15 +165,17 @@ function OutputImage(props: { source: ImageSource; label: string; description?: 
     >
       <If when={src()} else={<If when={src() === null}><Txt size="small" tone="4">{t("detail.imageUnavailable")}</Txt></If>}>
         {(image) => (
-          <Image
-            testID={scopedTestId(scope, props.testID)}
-            src={image()}
-            role="image"
-            accessibilityLabel={props.label}
-            accessibilityDescription={props.description}
-            class="h-full w-full rounded-(--radius-glyph)"
-            style={{ objectFit: "contain" }}
-          />
+          <ImagePreview src={image()} name={props.label} testID={scopedTestId(scope, props.testID)} fill>
+            <Image
+              testID={scopedTestId(scope, props.testID)}
+              src={image()}
+              role="image"
+              accessibilityLabel={props.label}
+              accessibilityDescription={props.description}
+              class="h-full w-full rounded-(--radius-glyph)"
+              style={{ objectFit: "contain" }}
+            />
+          </ImagePreview>
         )}
       </If>
     </View>

@@ -16,6 +16,7 @@ import { MessageAttachments } from "../composer/Attachments";
 import { agentName } from "../../shared/names";
 import { openFileInWorkbench } from "../../shared/panes";
 import { fileHint, modelReference, threadHint } from "./references";
+import { openLink } from "./open";
 import { canRewind, isRewinding, rewindTo } from "./rewind";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 import { arrival } from "../../ui/motion";
@@ -160,7 +161,7 @@ export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: str
           </If>
           <If when={(value()?.text ?? "").length > 0}>
             <View testID={scopedTestId(scope, `bubble-${props.itemId}`)} class="max-w-full rounded-(--radius-bubble) bg-bubble px-3 py-2">
-              <MessageText parts={parts()} testID={scopedTestId(scope, `bubble-text-${props.itemId}`)} />
+              <MessageText parts={parts()} onLinkPress={openLink} testID={scopedTestId(scope, `bubble-text-${props.itemId}`)} />
             </View>
           </If>
         </View>

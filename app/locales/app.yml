@@ -345,24 +345,24 @@ attachment.rejected.unsupportedType:
   zh-CN: "%{name} 不是支持的图片格式，请添加 GIF、JPEG、PNG 或 WebP 图片。"
 
 attachment.rejected.tooLarge:
-  en: "%{name} is too large to attach. Images can be up to 10 MB."
-  zh-CN: "%{name} 太大，无法添加。单张图片最大 10 MB。"
+  en: "%{name} is too large to attach. The limit is 10 MB per file."
+  zh-CN: "%{name} 太大，无法添加。单个文件最大 10 MB。"
 
 attachment.rejected.unreadable:
-  en: "%{name} could not be read as an image."
-  zh-CN: "无法将 %{name} 读取为图片。"
+  en: "%{name} could not be read."
+  zh-CN: "无法读取 %{name}。"
 
 attachment.rejected.limit:
   en: "A message can carry up to 100 attachments and 80 MB of images."
   zh-CN: "每条消息最多 100 个附件、图片合计 80 MB。"
 
 attachment.rejected.unsupportedByAgent:
-  en: "This agent can't receive images."
-  zh-CN: "当前 Agent 不支持接收图片。"
+  en: "This agent can't receive this attachment type."
+  zh-CN: "当前 Agent 不支持这种附件。"
 
 attachment.rejected.unavailable:
-  en: "An attached image is no longer available. Remove it and attach it again."
-  zh-CN: "有张已添加的图片已失效，请移除后重新添加。"
+  en: "An attachment is no longer available. Remove it and attach it again."
+  zh-CN: "有个附件已失效，请移除后重新添加。"
 
 attachment.rejected.persistFailed:
   en: "%{name} could not be saved."
@@ -435,10 +435,6 @@ step.matchesInOneFile.other:
 step.matchesInFiles:
   en: "%{count} matches in %{files} files"
   zh-CN: "%{files} 个文件 %{count} 处匹配"
-
-step.exitCode:
-  en: "exit %{code}"
-  zh-CN: "退出码 %{code}"
 
 step.failed:
   en: "failed"
@@ -555,14 +551,6 @@ explore.events.one:
 explore.events.other:
   en: "%{count} system events"
   zh-CN: "%{count} 条系统事件"
-
-explore.failed.one:
-  en: "%{count} failed"
-  zh-CN: "%{count} 项失败"
-
-explore.failed.other:
-  en: "%{count} failed"
-  zh-CN: "%{count} 项失败"
 
 explore.more.one:
   en: "%{count} more"
@@ -873,6 +861,10 @@ composer.add:
   zh-CN: "添加"
 
 composer.addFiles:
+  en: "Add files"
+  zh-CN: "添加文件"
+
+composer.addImages:
   en: "Add images"
   zh-CN: "添加图片"
 

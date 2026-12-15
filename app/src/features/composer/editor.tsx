@@ -2,6 +2,8 @@ import { signal, type Signal } from "nsh";
 import {
   createRichEditor,
   defineExtension,
+  deleteRange,
+  insertContentAt,
   Document,
   HardBreak,
   History,
@@ -13,13 +15,17 @@ import {
   setSuggestionOpen,
   suggestion,
   type RichEditorSession,
+  type RichNodeJSON,
   type RichNodeViewProps,
   type RichRange,
 } from "../../ui/RichEditor";
+import type { AttachmentEdit } from "../../shared/drafts";
+import type { AttachmentPosition } from "../../store/types";
+import { InlineAttachment, type draftMedia } from "./Attachments";
 import type { Suggestion } from "./mentions";
 import { MentionChip } from "./MentionPanel";
 import { markdownDecorations } from "./markdownMarks";
-import { docToDraft, draftToDoc, mentionId, mentionLabel } from "./richDraft";
+import { attachmentNode, docToDraft, draftToDoc, editorDraft, mentionId, mentionLabel } from "./richDraft";
 
 export type MentionQuery = { key: "mention" | "slash"; query: string; range: RichRange; open: boolean };
 export type CapturedKey = { key: string; count: number };
@@ -30,6 +36,8 @@ type ComposerEditor = {
   captured: Signal<CapturedKey>;
   text: () => string;
   load: (draft: string) => void;
+  captureInsertion: () => (ids: string[]) => void;
+  removeAttachment: (id: string) => void;
   choose: (entry: Suggestion) => void;
   closeList: () => void;
   setSendKey: (key: "enter" | "mod-enter", alternate: boolean) => void;
@@ -39,7 +47,8 @@ export type EditorOptions = {
   envId: () => string;
   modelLabel: (instanceId: string, model: string) => string;
   contextOffsets: (text: string) => ReadonlySet<number>;
-  onChange: (text: string) => void;
+  media: ReturnType<typeof draftMedia>;
+  onChange: (text: string, edit?: AttachmentEdit) => void;
   onSend: (alternate: boolean) => void;
 };
 
@@ -61,6 +70,27 @@ function mentionNode(envId: () => string) {
   });
 }
 
+function attachmentExtension(media: EditorOptions["media"]) {
+  return defineExtension({
+    name: "attachment",
+    node: { group: "inline", inline: true, atom: true, selectable: false, attrs: { id: { default: null } } },
+    addNodeView: () => (props: RichNodeViewProps) => (
+      <If when={media().find((item) => item.id === props.node.attrs.id)}>
+        {(item) => <InlineAttachment item={item()} />}
+      </If>
+    ),
+  });
+}
+
+function selectionRange(session: RichEditorSession): RichRange {
+  const { anchor = 1, head = anchor } = session.selection;
+  return { from: Math.min(anchor, head), to: Math.max(anchor, head) };
+}
+
+function samePositions(a: AttachmentPosition[], b: AttachmentPosition[]) {
+  return a.length === b.length && a.every(({ id, offset }, i) => id === b[i]?.id && offset === b[i]?.offset);
+}
+
 export function createComposerEditor(options: EditorOptions): ComposerEditor {
   const enter = new RichEditorPlugin("send-enter").captureKeys(["Enter"], () => options.onSend(false));
   const modEnter = new RichEditorPlugin("send-mod-enter").captureKeys(["Mod-Enter"], () => options.onSend(enter.capturing));
@@ -78,19 +108,27 @@ export function createComposerEditor(options: EditorOptions): ComposerEditor {
     ],
   });
   const session = createRichEditor({
-    extensions: [Document, Paragraph, richExtension("text"), HardBreak, History, mentionNode(options.envId), keys],
+    extensions: [Document, Paragraph, richExtension("text"), HardBreak, History, mentionNode(options.envId), attachmentExtension(options.media), keys],
   });
   const mention = signal<MentionQuery | null>(null);
   const captured = signal<CapturedKey>({ key: "", count: 0 });
-  let loaded = "";
+  let loaded = editorDraft(session.getJSON());
   let decorated = "";
   const text = () => docToDraft(session.getJSON());
-  const decorate = () => {
-    const doc = session.getJSON();
-    const shape = JSON.stringify(doc);
+  const sync = (doc = session.getJSON()) => {
+    const next = editorDraft(doc);
+    const moved = !samePositions(next.positions, loaded.positions);
+    if (next.text === loaded.text && !moved) return;
+    const removed = moved ? loaded.positions.filter(({ id }) => !next.positions.some((pos) => pos.id === id)).map(({ id }) => id) : [];
+    loaded = next;
+    options.onChange(next.text, moved ? { positions: next.positions, removed } : undefined);
+  };
+  const decorate = (doc: RichNodeJSON) => {
+    const range = selectionRange(session);
+    const shape = JSON.stringify([doc, range]);
     if (shape === decorated) return;
     decorated = shape;
-    session.setDecorations(markdown.key, markdownDecorations(doc));
+    session.setDecorations(markdown.key, markdownDecorations(doc, range));
   };
   const counts = { mention: 0, slash: 0 };
   session.on("revision", () => {
@@ -107,12 +145,9 @@ export function createComposerEditor(options: EditorOptions): ComposerEditor {
       counts[key] = state.keyCount;
     }
     mention.set(active);
-    decorate();
-    const next = text();
-    if (next !== loaded) {
-      loaded = next;
-      options.onChange(next);
-    }
+    const doc = session.getJSON();
+    decorate(doc);
+    sync(doc);
   });
   return {
     session,
@@ -120,14 +155,49 @@ export function createComposerEditor(options: EditorOptions): ComposerEditor {
     captured,
     text,
     load: (draft) => {
-      if (draft === loaded) return;
-      loaded = draft;
-      session.setContent(draftToDoc(draft, options.modelLabel, options.contextOffsets(draft)));
+      const media = options.media();
+      if (loaded.text === draft && loaded.positions.length === media.length && loaded.positions.every((p, i) => p.id === media[i]?.id)) return;
+      const positions = media.map(({ id, offset }) => ({
+        id, offset: Math.min(draft.length, loaded.positions.find((p) => p.id === id)?.offset ?? offset ?? draft.length),
+      }));
+      loaded = { text: draft, positions };
+      const doc = draftToDoc(draft, options.modelLabel, options.contextOffsets(draft), positions);
+      session.dispatch({
+        steps: [{ stepType: "replace", from: 0, to: session.characters("nodeSize") - 2, slice: { content: doc.content } }],
+        selection: { type: "text", anchor: 1, head: 1 },
+        meta: { addToHistory: false },
+      });
+    },
+    captureInsertion: () => {
+      const range = selectionRange(session);
+      const prefix = session.textBetween(0, range.to);
+      return (ids) => {
+        const current = selectionRange(session);
+        const same = current.from === range.from && current.to === range.to;
+        const target = same || (range.to <= session.characters("nodeSize") - 2 && session.textBetween(0, range.to) === prefix) ? range : current;
+        session.run(insertContentAt(target, ids.map(attachmentNode), { updateSelection: same }));
+        sync();
+        session.focus();
+      };
+    },
+    removeAttachment: (id) => {
+      let pos = 1;
+      for (const block of session.getJSON().content ?? []) {
+        for (const node of block.content ?? []) {
+          if (node.type === "attachment" && node.attrs?.id === id) {
+            session.run(deleteRange({ from: pos, to: pos + 1 }));
+            sync();
+            return;
+          }
+          pos += node.text?.length ?? 1;
+        }
+        pos += 2;
+      }
     },
     choose: (entry) => {
       const active = mention();
       if (!active) return;
-      if (entry.kind === "model" || entry.kind === "thread") {
+      if (entry.kind === "model" || entry.kind === "thread" || entry.kind === "file") {
         session.run(insertMention(active.range, mentionId(entry.token), mentionLabel(entry.token, entry.label)));
       } else {
         session.run(replaceSuggestion(entry.token ? { type: "text", text: entry.token + " " } : [], active.key));
