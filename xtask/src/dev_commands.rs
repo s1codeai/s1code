@@ -4,7 +4,7 @@ use anyhow::{Context, Result, ensure};
 use s1_protocol::shell::{effective_words, program, split_words};
 use saphyr::{LoadableYamlNode, Yaml};
 
-use crate::{comments::shell, live_tests::LIVE_TESTS, source::LineIndex};
+use crate::{check_app::NSH_VERSION, comments::shell, live_tests::LIVE_TESTS, source::LineIndex};
 
 const TEST: &str = "use cargo xtask test-app <file>";
 const NATIVE: &str = "use scripts/native.sh <port> with a port other than 8790";
@@ -139,6 +139,15 @@ fn scan(path: &str, source: &str) -> Vec<String> {
 fn workflow(path: &str, source: &str) -> Result<Vec<String>> {
     let mut problems = Vec::new();
     for doc in Yaml::load_from_str(source)? {
+        if let Some(version) = doc
+            .as_mapping_get("env")
+            .and_then(|env| env.as_mapping_get("NSH_VERSION"))
+            && version.as_str() != Some(NSH_VERSION)
+        {
+            problems.push(format!(
+                "{path}: set env.NSH_VERSION to {NSH_VERSION} to match xtask/src/check_app.rs"
+            ));
+        }
         if let Some(jobs) = doc.as_mapping_get("jobs").and_then(Yaml::as_mapping) {
             for (job, body) in jobs {
                 for (i, step) in body
@@ -202,6 +211,15 @@ pub fn run(root: &Path) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn workflow_nsh_versions_must_match_the_local_runner() {
+        let wrong = "env:\n  NSH_VERSION: 0.0.0\njobs: {}\n";
+        let problems = workflow("release.yml", wrong).unwrap();
+        assert!(problems.iter().any(|line| line.contains("NSH_VERSION")));
+        let right = wrong.replace("0.0.0", crate::check_app::NSH_VERSION);
+        assert!(workflow("ci.yml", &right).unwrap().is_empty());
+    }
 
     #[test]
     fn scripts_that_start_their_own_daemon_may_run_registered_live_files() {

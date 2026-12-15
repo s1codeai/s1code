@@ -8,7 +8,7 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
-use crate::source::relative;
+use crate::{check_app::NSH_VERSION, source::relative};
 
 const MANIFESTS: [&str; 2] = ["Cargo.toml", "app/ext/s1-native/Cargo.toml"];
 const APP_MANIFEST: &str = "app/nsh.json";
@@ -349,7 +349,13 @@ fn versions(root: &Path) -> Result<(String, Vec<String>)> {
     )?;
     let mut found = vec![(native, native_version)];
     found.extend(app_versions(root)?);
-    let problems = version_problems(&release, &found);
+    let mut problems = version_problems(&release, &found);
+    let core = manifest_value(root, native, &["dependencies", "nsh-core"])?;
+    if core.as_str() != Some(&format!("={NSH_VERSION}")) {
+        problems.push(format!(
+            "{native}: pin nsh-core to ={NSH_VERSION} to match xtask/src/check_app.rs"
+        ));
+    }
     Ok((release, problems))
 }
 

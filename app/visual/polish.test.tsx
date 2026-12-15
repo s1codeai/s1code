@@ -2,83 +2,65 @@ import { open, test } from "nsh/test";
 
 const shots = "app/shots/polish";
 
-type App = Awaited<ReturnType<typeof open>>;
-
-async function capture(app: App, name: string): Promise<boolean> {
-  try {
-    await app.screenshot(`${shots}-${name}.png`);
-    return true;
-  } catch (error) {
-    console.log(`[polish] screenshot ${name} failed: ${String(error)}`);
-    return false;
-  }
-}
-
 test("polished chat ui against an isolated daemon", async () => {
   const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1280, height: 820, storage: { locale: "en" } });
-  if (!(await capture(app, "00-launch"))) return;
+  await app.screenshot(`${shots}-00-launch.png`);
   await app.waitFor("id:sidebar", { timeout: 20000 });
-  await app.wait(1500);
-  if (!app.shows("text:polish-alpha") || !app.shows("text:polish-beta")) {
-    console.log("[polish] not the isolated daemon, stopping before any change");
-    return;
-  }
-  await capture(app, "01-conversation");
+  await app.waitFor("id:sidebar >> text:polish-alpha");
+  await app.waitFor("id:sidebar >> text:polish-beta");
+  await app.waitFor("id:worked");
+  await app.screenshot(`${shots}-01-conversation.png`);
   await app.hover("id:nav-settings");
   await app.waitFor("id:hint-text >> text:Settings");
-  await capture(app, "02-settings-tooltip");
+  await app.screenshot(`${shots}-02-settings-tooltip.png`);
   await app.hover("id:sidebar >> text:Explain the retry logic in the HTTP client");
   await app.waitFor("id:hint-text >> text:Explain the retry logic in the HTTP client");
-  await capture(app, "03-row-hover");
+  await app.screenshot(`${shots}-03-row-hover.png`);
   await app.rightClick("id:sidebar >> text:Explain the retry logic in the HTTP client");
-  await app.wait(400);
-  await capture(app, "04-row-menu");
+  await app.waitFor("id:thread-menu-pin");
+  await app.screenshot(`${shots}-04-row-menu.png`);
   await app.press("id:thread-menu-pin");
-  await app.wait(600);
-  await capture(app, "05-pinned");
+  await app.waitFor("id:pinned-toggle");
+  await app.screenshot(`${shots}-05-pinned.png`);
   await app.press("id:sidebar-options");
-  await app.wait(400);
-  await capture(app, "06-options");
+  await app.waitFor("id:sidebar-status");
+  await app.screenshot(`${shots}-06-options.png`);
   await app.hover("id:sidebar-status");
-  await app.wait(500);
-  await capture(app, "07-options-status");
+  await app.waitFor("id:sidebar-status-working");
+  await app.screenshot(`${shots}-07-options-status.png`);
   await app.keyboard.press("escape");
+  await app.waitFor("id:sidebar-status-working", { state: "gone" });
   await app.keyboard.press("escape");
-  await app.wait(300);
+  await app.waitFor("id:sidebar-status", { state: "gone" });
   await app.press("id:sidebar >> text:Fix the flaky parser test");
-  await app.wait(800);
+  await app.waitFor("id:thread-title >> text:Fix the flaky parser test");
   await app.type("id:composer-input", "Now also cover the empty-value case");
   await app.press("id:send");
-  await app.wait(2500);
-  if (app.shows("id:approval-once")) {
-    await app.press("id:approval-once");
-    await app.wait(2500);
-  }
-  await app.wait(2000);
-  await capture(app, "08-two-turns");
+  await app.waitUntil(() => app.count("id:worked") === 2 || (app.shows("id:approval-once") && app.enabled("id:approval-once")), { timeout: 10000 });
+  if (app.shows("id:approval-once")) await app.press("id:approval-once");
+  await app.waitUntil(() => app.count("id:worked") === 2, { timeout: 10000 });
+  await app.screenshot(`${shots}-08-two-turns.png`);
   await app.hover("id:worked >> nth=0");
-  await app.wait(400);
-  await capture(app, "08b-worked-hover");
+  await app.screenshot(`${shots}-08b-worked-hover.png`);
   await app.hover("id:nav-rail >> role:button >> nth=0");
-  await app.waitFor("id:hint-text");
-  await capture(app, "09-nav-rail-hover");
+  await app.waitFor("id:nav-preview");
+  await app.screenshot(`${shots}-09-nav-rail-hover.png`);
   await app.press("id:agent-menu");
-  await app.wait(500);
-  await capture(app, "10-model-picker");
+  await app.waitFor("id:picker-search");
+  await app.screenshot(`${shots}-10-model-picker.png`);
   await app.keyboard.press("escape");
-  await app.wait(300);
+  await app.waitFor("id:picker-search", { state: "gone" });
   await app.type("id:composer-input", "Walk through the parser module and list every place where whitespace handling differs between keys and values, then propose a single helper that both paths can share, with tests for tabs, trailing spaces and quoted values.");
-  await app.wait(300);
-  await capture(app, "11-composer-multiline");
+  await app.waitUntil(() => app.value("id:composer-input")?.includes("quoted values.") === true);
+  await app.screenshot(`${shots}-11-composer-multiline.png`);
   await app.press("id:nav-new");
-  await app.wait(800);
-  await capture(app, "12-new-chat");
+  await app.waitFor("id:new-input");
+  await app.screenshot(`${shots}-12-new-chat.png`);
   await app.setColorScheme("dark");
-  await app.wait(500);
-  await capture(app, "13-new-chat-dark");
+  await app.screenshot(`${shots}-13-new-chat-dark.png`);
   await app.press("id:sidebar >> text:Fix the flaky parser test");
-  await app.wait(800);
-  await capture(app, "14-conversation-dark");
+  await app.waitFor("id:thread-title >> text:Fix the flaky parser test");
+  await app.screenshot(`${shots}-14-conversation-dark.png`);
   await app.setColorScheme("light");
   await app.press("id:nav-new");
   await app.press("id:new-agent-menu");
@@ -91,30 +73,36 @@ test("polished chat ui against an isolated daemon", async () => {
   await app.waitUntil(() => app.enabled("id:new-send"));
   await app.press("id:new-send");
   await app.waitFor("id:sidebar >> text:Sandbox approvals", { timeout: 15000 });
-  await app.wait(1500);
-  await capture(app, "15-subagents");
+  await app.waitFor("id:sidebar >> text:Sandbox questions", { timeout: 15000 });
+  await app.waitFor("id:child-waiting", { timeout: 15000 });
+  await app.screenshot(`${shots}-15-subagents.png`);
   await app.hover("id:sidebar >> text:Sandbox questions");
   await app.waitFor("id:hint-text >> text:Sandbox questions");
-  await capture(app, "16-subagent-tooltip");
-  await app.hover("id:sidebar >> text:Delegate the review");
-  await app.wait(300);
-  await capture(app, "17-parent-hover");
+  await app.screenshot(`${shots}-16-subagent-tooltip.png`);
+  const parent = "id:sidebar >> label:Delegate the review";
+  await app.hover(parent + " >> id:row-leading");
+  await app.waitFor("label:Collapse subagents");
+  await app.screenshot(`${shots}-17-parent-hover.png`);
   await app.press("label:Collapse subagents");
+  await app.waitFor("id:sidebar >> text:Sandbox approvals", { state: "gone" });
   await app.hover("id:nav-settings");
-  await app.wait(400);
-  await capture(app, "18-folded");
+  await app.screenshot(`${shots}-18-folded.png`);
   await app.setColorScheme("dark");
-  await app.wait(400);
-  await capture(app, "19-folded-dark");
-  await app.hover("id:sidebar >> text:Delegate the review");
+  await app.screenshot(`${shots}-19-folded-dark.png`);
+  await app.hover(parent + " >> id:row-leading");
+  await app.waitFor("label:Expand subagents");
   await app.press("label:Expand subagents");
+  await app.waitFor("id:sidebar >> text:Sandbox approvals");
   await app.hover("id:nav-settings");
-  await app.wait(400);
-  await capture(app, "20-subagents-dark");
+  await app.screenshot(`${shots}-20-subagents-dark.png`);
   await app.setColorScheme("light");
-  for (let round = 0; round < 24 && app.shows("id:approval-once"); round++) {
+  const completed = () => app.shows("text:Waiting · Sandbox questions");
+  const ready = () => app.shows("id:approval-once") && app.enabled("id:approval-once");
+  await app.waitUntil(() => completed() || ready());
+  while (!completed()) {
     await app.press("id:approval-once");
-    await app.wait(1500);
+    await app.waitUntil(() => completed() || ready());
   }
-  await capture(app, "21-subagent-marks");
+  await app.waitFor("id:approval-dock", { state: "gone" });
+  await app.screenshot(`${shots}-21-subagent-marks.png`);
 }, 240000);

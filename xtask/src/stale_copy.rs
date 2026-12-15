@@ -68,15 +68,14 @@ pub fn stale(path: &str, source: &str, retired: &BTreeSet<String>) -> Vec<String
 }
 
 pub fn check(root: &Path) -> Result<Vec<String>> {
-    let Some(changes) = changes::since_upstream(root) else {
+    let Some(changes) = changes::since_upstream(root)? else {
+        println!("stale-copy: skipped, no base for comparison");
         return Ok(Vec::new());
     };
     if !changes.touches(&[LOCALES]) {
         return Ok(Vec::new());
     }
-    let Some(before) = changes.file_at_base(root, LOCALES) else {
-        return Ok(Vec::new());
-    };
+    let before = changes.file_at_base(root, LOCALES)?;
     let now =
         fs::read_to_string(root.join(LOCALES)).with_context(|| format!("reading {LOCALES}"))?;
     let retired = retired(&catalog_texts(&before), &catalog_texts(&now));

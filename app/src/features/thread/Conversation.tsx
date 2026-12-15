@@ -6,6 +6,7 @@ import { FloatingIconButton } from "../../ui/IconButton";
 import { columnWidth, isNarrow, readingGutter } from "../../ui/layout";
 import { menuSheetShown } from "../../ui/Menu";
 import { Tip } from "../../ui/Tip";
+import { errorStatus, StatusLine } from "../../ui/Status";
 import { watch } from "../../lib/reactive";
 import { isExpanded, lastToggled } from "./expanded";
 import { AgentText } from "./AgentText";
@@ -167,6 +168,11 @@ export function Conversation() {
   const jump = (anchor: Anchor) => list?.scrollToIndex({ index: anchor.index, animated: true, viewPosition: 0, viewOffset: 12 });
   return (
     <View class="min-h-0 flex-1">
+      <If when={scope.loadError()}>
+        <View class={`pt-4 ${readingGutter}`}>
+          <StatusLine testID={scopedTestId(scope, "thread-load-error")} status={errorStatus(t("thread.loadFailed"))} multiline />
+        </View>
+      </If>
       <List
         testID={scopedTestId(scope, "conversation")}
         ref={(node) => {

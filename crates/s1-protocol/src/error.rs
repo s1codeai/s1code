@@ -82,6 +82,16 @@ impl RpcError {
     pub fn internal(detail: impl std::fmt::Display) -> Self {
         Self::new(ErrorCode::Internal).with("detail", detail.to_string())
     }
+
+    pub fn without_retry(self) -> Self {
+        self.with("retryable", false)
+    }
+
+    pub fn allows_retry(&self) -> bool {
+        self.params
+            .get("retryable")
+            .is_none_or(|value| value == true)
+    }
 }
 
 impl From<ErrorCode> for RpcError {
@@ -102,6 +112,16 @@ mod tests {
             json,
             serde_json::json!({ "code": "thread_busy", "params": { "thread_id": "thr_1" } })
         );
+    }
+
+    #[test]
+    fn retry_veto_survives_the_wire_and_legacy_errors_leave_policy_to_the_caller() {
+        let legacy = RpcError::new(ErrorCode::Internal);
+        assert!(legacy.allows_retry());
+        let wire = serde_json::to_string(&legacy.without_retry()).unwrap();
+        let error: RpcError = serde_json::from_str(&wire).unwrap();
+        assert_eq!(error.code, ErrorCode::Internal);
+        assert!(!error.allows_retry());
     }
 
     #[test]

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { seededThread, selectSeededThread } from "./checkout";
 import { call } from "./daemon";
 
 const url = "https://github.com/example/repo/pull/9";
@@ -35,7 +36,7 @@ async function fixture(page: Page, baseURL: string, mode: "ready" | "draft" | "c
         const frame = JSON.parse(String(data));
         const threads = frame.result?.threads ?? (frame.event?.type === "thread_upserted" ? [frame.event.thread] : []);
         for (const thread of threads) {
-          if (thread.project_id !== project.project_id || !thread.title.startsWith("Fix the workspace sidebar")) continue;
+          if (thread.project_id !== project.project_id || thread.title !== seededThread) continue;
           thread.worktree_path = "/tmp/review-9";
           thread.branch = snapshot.head_branch;
           if (thread.git_status) thread.git_status.branch = thread.branch;
@@ -51,7 +52,7 @@ async function fixture(page: Page, baseURL: string, mode: "ready" | "draft" | "c
         if (frame.stream === "env") seq = frame.seq;
         const threads = frame.result?.threads ?? (frame.event?.type === "thread_upserted" ? [frame.event.thread] : []);
         for (const thread of threads) {
-          if (thread.project_id !== project.project_id || !thread.title.startsWith("Fix the workspace sidebar")) continue;
+          if (thread.project_id !== project.project_id || thread.title !== seededThread) continue;
           const watch = { started_at: timestamp, head_sha: head, failed_checks: [], passed: false, remarks_through: timestamp,
             remark_ids: [], conflicting: false, wakes: 0 };
           thread.pull_requests = [{ ...identity, source: "manual", linked_at: timestamp, snapshot, watch }];
@@ -174,7 +175,7 @@ test("ready and draft update the same primary button, menu and list", async ({ p
 for (const mode of ["conflict", "ready"] as const) {
   test(`repair from a main chat prepares the PR checkout without sending (${mode})`, async ({ page, baseURL }) => {
     const { open, id, state } = await fixture(page, baseURL!, mode);
-    await id("sidebar").getByRole("button", { name: "Fix the workspace sidebar hover and context menu", exact: true }).click();
+    await selectSeededThread(page);
     await open();
     if (mode === "conflict") await id("pr-fix").click();
     else {
@@ -304,7 +305,7 @@ test("the sidebar PR card shows the comment count from the snapshot", async ({ p
 
 test("the thread summary repairs all failures and unresolved discussions on the PR checkout", async ({ page, baseURL }) => {
   const { id, state } = await fixture(page, baseURL!, "watch");
-  await id("sidebar").getByRole("button", { name: "Fix the workspace sidebar hover and context menu", exact: true }).click();
+  await selectSeededThread(page);
   await id("details-links").click();
   await expect(id("details-pr-status")).toHaveText("Checks · Failed");
   await expect(id("details-pr-fix")).toHaveText("Fix checks");
@@ -388,12 +389,12 @@ test("off-head preparation never writes a repair task", async ({ page, baseURL }
 
 test("a verified existing checkout is reused without a second worktree", async ({ page, baseURL }) => {
   const { id, open, state } = await fixture(page, baseURL!, "reuse");
-  await id("sidebar").getByRole("button", { name: "Fix the workspace sidebar hover and context menu", exact: true }).click();
+  await selectSeededThread(page);
   await id("composer-input").click();
   await page.keyboard.insertText("Keep this text.");
   await open();
   await id("pr-fix-check").first().click();
-  await expect(id("thread-title")).toContainText("Fix the workspace sidebar");
+  await expect(id("thread-title")).toHaveAccessibleName(seededThread);
   await expect(id("composer-input")).toContainText(/Keep this text.*no marker found/s);
   expect(state.prepared).toBe(0);
   expect(state.sent).toBe(0);
@@ -474,6 +475,6 @@ test("Review stays open when the chat list arrives after it opens", async ({ pag
   await page.getByTestId("nav-review").click();
   await expect(page.getByTestId("review-page")).toBeVisible();
   release.resolve();
-  await expect(page.getByTestId("sidebar").getByRole("button", { name: "Fix the workspace sidebar hover and context menu", exact: true })).toBeVisible();
+  await expect(page.getByTestId("sidebar").getByRole("button", { name: seededThread, exact: true })).toBeVisible();
   await expect(page.getByTestId("review-page")).toBeVisible();
 });

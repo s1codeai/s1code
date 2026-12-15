@@ -1,4 +1,4 @@
-import { cleanup, context, signal, untracked, View, windowSize, type Bounds, type JSX, type Point, type Signal, type ViewRef } from "nsh";
+import { cleanup, context, platform, signal, untracked, View, windowSize, type Bounds, type JSX, type Point, type Signal, type ViewRef } from "nsh";
 import {
   Button as BaseButton,
   ContextMenu as BaseContextMenu,
@@ -9,8 +9,8 @@ import {
 } from "nsh/base";
 import { Icon } from "./Icon";
 import type { IconName, MicroIconName } from "./icons";
-import { isNarrow, popupMargin } from "./layout";
-import { boxRadius, boxSize, CapsuleControls, classes, controlRadius, focusRing, floating, type IconFit } from "./styles";
+import { hoverWidth, isNarrow, popupMargin } from "./layout";
+import { boxRadius, boxSize, CapsuleControls, classes, controlRadius, focusRing, floating, InPopover, type IconFit } from "./styles";
 import { iconSlot } from "./IconGroup";
 import { ease } from "./motion";
 import { Tip } from "./Tip";
@@ -161,7 +161,11 @@ const sheetLook = "max-h-[80%] rounded-t-(--radius-dock) border-t border-line-1 
 
 export function Menu(props: MenuProps) {
   const open = signal(false);
-  const sheet = () => isNarrow();
+  const nestedPanel = platform.os === "macos" && InPopover();
+  const sheet = () => isNarrow() && !nestedPanel;
+  const span = () => nestedPanel && isNarrow()
+    ? hoverWidth(props.span ?? menuWidths[props.width ?? "default"] + 2 * popupInset)
+    : props.span;
   const level = levelOf(sheet);
   trackSheet(() => open() && sheet());
   return (
@@ -190,7 +194,7 @@ export function Menu(props: MenuProps) {
         grabberClass="mx-auto mt-2 mb-1 h-1 w-[34px] rounded-full bg-line-2"
       >
         <LevelContext.Provider value={level}>
-          <LevelBox level={level} width={props.width ?? "default"} span={props.span}>{props.children}</LevelBox>
+          <LevelBox level={level} width={props.width ?? "default"} span={span()}>{props.children}</LevelBox>
           <If when={sheet()}><DialogToasts /></If>
         </LevelContext.Provider>
       </BaseMenu>

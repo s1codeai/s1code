@@ -5,7 +5,11 @@ export type Codec<T> = { parse(raw: string): T | undefined; format(value: T): st
 export type Persisted<T> = Signal<T> & { reset(): void };
 
 export const flag: Codec<boolean> = {
-  parse: (raw) => raw === "1",
+  parse(raw) {
+    if (raw === "0") return false;
+    if (raw === "1") return true;
+    return undefined;
+  },
   format: (value) => (value ? "1" : "0"),
 };
 
@@ -33,8 +37,15 @@ export const strings: Codec<string[]> = json((data) =>
   Array.isArray(data) && data.every((item) => typeof item === "string") ? data : undefined);
 
 export const loadStored = (key: string): Promise<string | null> => Storage.getItem(key);
-export const readStored = (key: string): Promise<string | null> => loadStored(key).catch(() => null);
+export const readStored = (key: string): Promise<string | null> => loadStored(key).catch((error: unknown) => {
+  console.error("Could not read storage key", key, error);
+  return null;
+});
 export const writeStored = (key: string, value: string): Promise<void> => Storage.setItem(key, value);
+
+export function writeStoredInBackground(key: string, value: string) {
+  writeStored(key, value).catch((error: unknown) => console.error("Could not write storage key", key, error));
+}
 
 const restorers: { key: string; restore(raw: string): void }[] = [];
 
@@ -44,7 +55,7 @@ export function persisted<T>(key: string, initial: T, codec: Codec<T>): Persiste
   const write = (value: T) => {
     changed = true;
     state.set(value);
-    writeStored(key, codec.format(value)).catch(() => {});
+    writeStoredInBackground(key, codec.format(value));
   };
   restorers.push({
     key,
@@ -52,6 +63,7 @@ export function persisted<T>(key: string, initial: T, codec: Codec<T>): Persiste
       if (changed) return;
       const saved = codec.parse(raw);
       if (saved !== undefined) state.set(saved);
+      else console.error("Invalid value for storage key", key);
     },
   });
   return Object.assign(() => state(), {
@@ -60,7 +72,7 @@ export function persisted<T>(key: string, initial: T, codec: Codec<T>): Persiste
     reset() {
       changed = true;
       state.set(initial);
-      Storage.removeItem(key).catch(() => {});
+      Storage.removeItem(key).catch((error: unknown) => console.error("Could not remove storage key", key, error));
     },
   });
 }

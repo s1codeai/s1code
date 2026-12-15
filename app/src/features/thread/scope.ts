@@ -10,6 +10,7 @@ export type ThreadScope = {
   envId: () => string | null;
   thread: () => ThreadView | undefined;
   itemIds: () => string[];
+  loadError: ThreadFeed["loadError"];
   turns: () => TurnView[];
   queued: () => ItemView[];
   item: (id: string) => ItemView | undefined;
@@ -38,6 +39,7 @@ function scopeOf(role: ThreadScope["role"], feed: ThreadFeed): ThreadScope {
     envId: feed.envId,
     thread: feed.thread,
     itemIds: feed.itemIds,
+    loadError: feed.loadError,
     turns: feed.turns,
     queued: feed.queued,
     item: feed.item,

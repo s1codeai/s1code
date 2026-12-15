@@ -887,7 +887,8 @@ impl Wire {
                 }
                 Err(error) => {
                     let retryable =
-                        matches!(error.code, ErrorCode::Disconnected | ErrorCode::Internal);
+                        matches!(error.code, ErrorCode::Disconnected | ErrorCode::Internal)
+                            && error.allows_retry();
                     if !retryable {
                         watched.remove(&thread);
                     }
@@ -1042,6 +1043,41 @@ mod tests {
         };
         let (sent, ()) = tokio::join!(handle.request_resilient::<ThreadUnsubscribe>(&thread), gone);
         assert_eq!(sent.unwrap_err().code, ErrorCode::Disconnected);
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_snapshot_does_not_restart_unrelated_subscriptions() {
+        let (client, _server) = tokio::io::duplex(4096);
+        let mut wire = Wire::new(Connection::new(client));
+        let broken = ThreadId::from_raw("broken");
+        let other = ThreadId::from_raw("other");
+        let mut watched = Watched::from([(broken.clone(), None), (other.clone(), Some(3))]);
+        let (tx, mut rx) = mpsc::channel(1);
+        let error = RpcError::new(ErrorCode::Internal).without_retry();
+        let result = wire
+            .on_response(
+                Pending::Subscribe(broken.clone()),
+                Response::failure("request", error.clone()),
+                &tx,
+                &mut watched,
+            )
+            .await;
+        assert!(matches!(result, Ok(true)));
+        assert!(!watched.contains_key(&broken));
+        assert_eq!(watched.get(&other), Some(&Some(3)));
+        assert!(
+            matches!(rx.recv().await, Some(Update::SubscribeFailed(id, cause)) if id == broken && cause == error)
+        );
+        let transient = wire
+            .on_response(
+                Pending::Subscribe(other.clone()),
+                Response::failure("next", RpcError::new(ErrorCode::Internal)),
+                &tx,
+                &mut watched,
+            )
+            .await;
+        assert!(matches!(transient, Err(OfflineReason::Disconnected)));
+        assert_eq!(watched.get(&other), Some(&Some(3)));
     }
 
     #[tokio::test]

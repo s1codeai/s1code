@@ -26,6 +26,13 @@ static SELECTOR: LazyLock<Regex> =
 static BY_TEST_ID: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"getByTestId\(\s*["'`]([A-Za-z0-9_.:-]+)"#).expect("getByTestId pattern")
 });
+static ID_HELPER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\bconst\s+id\s*=\s*\([^)]*\)\s*=>\s*page\.getByTestId\(")
+        .expect("Playwright id helper")
+});
+static BY_ID_HELPER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?:^|[^\w$.])id\(\s*["'`]([A-Za-z0-9_.:-]+)"#).expect("id helper call")
+});
 
 pub fn is_test(path: &str) -> bool {
     path.ends_with(".test.ts") || path.ends_with(".test.tsx") || path.ends_with(".spec.ts")
@@ -151,19 +158,22 @@ fn defined(id: &str, known: &BTreeSet<String>) -> bool {
         })
 }
 
-fn references(source: &str) -> Vec<(usize, String)> {
-    [&*SELECTOR, &*BY_TEST_ID]
-        .into_iter()
-        .flat_map(|pattern| pattern.captures_iter(source))
-        .filter_map(Result::ok)
-        .filter_map(|captures| captures.get(1))
-        .map(|id| (id.start(), id.as_str().to_owned()))
-        .collect()
+fn references(source: &str) -> Result<Vec<(usize, String)>> {
+    let shortcut = ID_HELPER.is_match(source)?.then_some(&*BY_ID_HELPER);
+    let mut ids = Vec::new();
+    for pattern in [&*SELECTOR, &*BY_TEST_ID].into_iter().chain(shortcut) {
+        for captures in pattern.captures_iter(source) {
+            if let Some(id) = captures?.get(1) {
+                ids.push((id.start(), id.as_str().to_owned()));
+            }
+        }
+    }
+    Ok(ids)
 }
 
-fn stale(shown: &str, source: &str, known: &BTreeSet<String>) -> Vec<String> {
+fn stale(shown: &str, source: &str, known: &BTreeSet<String>) -> Result<Vec<String>> {
     let lines = LineIndex::new(source);
-    let mut found: Vec<_> = references(source)
+    let mut found: Vec<_> = references(source)?
         .into_iter()
         .filter(|(_, id)| !defined(id, known))
         .map(|(offset, id)| {
@@ -174,7 +184,7 @@ fn stale(shown: &str, source: &str, known: &BTreeSet<String>) -> Vec<String> {
         })
         .collect();
     found.sort();
-    found
+    Ok(found)
 }
 
 pub fn test_sources(root: &Path) -> Result<Vec<(String, String)>> {
@@ -183,7 +193,7 @@ pub fn test_sources(root: &Path) -> Result<Vec<(String, String)>> {
     for start in [APP].iter().chain(OUTSIDE_TESTS.iter()) {
         for path in files(&root.join(start), &skipped) {
             let shown = relative(root, &path);
-            if is_test(&shown) {
+            if is_test(&shown) || (*start != APP && is_script(&shown)) {
                 let source =
                     fs::read_to_string(&path).with_context(|| format!("reading {shown}"))?;
                 tests.push((shown, source));
@@ -206,10 +216,12 @@ pub fn check(root: &Path) -> Result<Vec<String>> {
         literals(&source, kind, &mut known)
             .map_err(|message| anyhow::anyhow!("{shown}: {message}"))?;
     }
-    Ok(test_sources(root)?
-        .iter()
-        .flat_map(|(shown, source)| stale(shown, source, &known))
-        .collect())
+    let mut problems = Vec::new();
+    for (shown, source) in test_sources(root)? {
+        problems
+            .extend(stale(&shown, &source, &known).with_context(|| format!("checking {shown}"))?);
+    }
+    Ok(problems)
 }
 
 #[cfg(test)]
@@ -246,7 +258,11 @@ mod tests {
     #[test]
     fn selectors_and_playwright_lookups_are_references() {
         let source = "await app.press(\"id:approval-dock >> id:approval-once\");\npage.getByTestId(\"env-menu\");\nawait app.press(`id:thread-${id}`);\n";
-        let ids: Vec<_> = references(source).into_iter().map(|(_, id)| id).collect();
+        let ids: Vec<_> = references(source)
+            .unwrap()
+            .into_iter()
+            .map(|(_, id)| id)
+            .collect();
         assert_eq!(
             ids,
             ["approval-dock", "approval-once", "thread-", "env-menu"]
@@ -261,10 +277,33 @@ mod tests {
                 "app/A.test.tsx",
                 "shows(\"id:sidebar\");\nshows(\"id:gone\");\n",
                 &ids
-            ),
+            )
+            .unwrap(),
             vec![
                 "app/A.test.tsx:2: no component sets testID `gone` [test-ids]. Use the current id, or delete the assertion if the element is gone."
             ]
+        );
+    }
+
+    #[test]
+    fn playwright_shortcuts_report_missing_ids_but_ignore_unrelated_functions() {
+        let path = "tests/web/a.spec.ts";
+        let source = "const id = (key: string) => page.getByTestId(key);\nawait id(\"missing\").click();\nrecord.id(\"other\");\n";
+        let found = stale(path, source, &BTreeSet::new()).unwrap();
+        assert_eq!(
+            found,
+            [
+                "tests/web/a.spec.ts:2: no component sets testID `missing` [test-ids]. Use the current id, or delete the assertion if the element is gone."
+            ]
+        );
+        assert!(
+            stale(
+                path,
+                "const id = (s: string) => s; id(\"ok\");",
+                &BTreeSet::new()
+            )
+            .unwrap()
+            .is_empty()
         );
     }
 }

@@ -1,7 +1,9 @@
-## Changes and impact
+## Behavior and scope
 
-Describe the problem and identify the affected agents, entry points, languages, and clients. For protocol or storage changes, explain compatibility with existing data and behavior after reconnecting.
+Describe the user-visible behavior before and after this change. Name the affected clients, entry points, agents, and locales. For state changes, explain what happens on undo, reload, or reconnect, including existing data.
 
-## Verification
+## Evidence
 
-List the checks you ran and their results. For bug fixes, include the conditions that reproduce the issue and evidence that the fix covers it. Note anything you could not verify. [Development guidelines](https://github.com/s1codeai/s1code/blob/main/AGENTS.md)
+Include the shortest reproduction along with the regression test or before-and-after captures. List the commands you ran, their results, and any untested platforms. If CI needed a fix, name the failing job and explain what changed. State clearly when a job only passed on rerun without reproducing the failure.
+
+[Development guidelines](https://github.com/s1codeai/s1code/blob/main/AGENTS.md)

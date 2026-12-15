@@ -9,10 +9,11 @@ use std::sync::Arc;
 use crate::sync::LockExt;
 
 use s1_protocol::ids::ThreadId;
+use s1_protocol::item::Item;
 use s1_protocol::ops::{
     DaemonInfoGet, DaemonReleaseGet, DaemonRestart, DaemonStop, DaemonUpdate, Empty, EnvSubscribe,
     Hello, HistoryPage, TerminalAttach, TerminalDetach, ThreadHistory, ThreadSubscribe,
-    ThreadSubscription, ThreadUnsubscribe,
+    ThreadSubscription, ThreadUnsubscribe, TurnSummary,
 };
 use s1_protocol::rpc::{EventFrame, Op, Request, Response, ServerMessage, StreamId};
 use s1_protocol::{ErrorCode, RpcError};
@@ -21,6 +22,7 @@ use tokio::sync::{Notify, broadcast, mpsc};
 use tokio::task::JoinHandle;
 
 use crate::engine::Engine;
+use crate::store::Store;
 
 tokio::task_local! { pub(crate) static SETUP_OWNER: String; }
 
@@ -292,6 +294,21 @@ fn response(id: &str, result: Result<serde_json::Value, RpcError>) -> ServerMess
     })
 }
 
+fn page_turns(
+    store: &Store,
+    thread: &ThreadId,
+    items: &[Item],
+) -> Result<Vec<TurnSummary>, RpcError> {
+    store.turns_for(thread, items).map_err(|error| {
+        tracing::error!(%thread, %error, "reading turn summaries failed");
+        if error.is_invalid_data() {
+            RpcError::new(ErrorCode::Internal).without_retry()
+        } else {
+            error.into()
+        }
+    })
+}
+
 impl Client {
     fn track(&mut self, stream: StreamId, task: JoinHandle<()>) {
         if let Some(old) = self.subscriptions.insert(stream, task) {
@@ -466,15 +483,10 @@ impl Client {
 
     async fn thread_history(&self, request: &Request) {
         let result = request.params::<ThreadHistory>().and_then(|p| {
+            let store = self.engine.store();
             let (items, has_more) =
-                self.engine
-                    .store()
-                    .history(&p.thread_id, &p.before_item, p.limit.min(200))?;
-            let turns = self
-                .engine
-                .store()
-                .turns_for(&p.thread_id, &items)
-                .unwrap_or_default();
+                store.history(&p.thread_id, &p.before_item, p.limit.min(200))?;
+            let turns = page_turns(store, &p.thread_id, &items)?;
             serde_json::to_value(HistoryPage {
                 items,
                 turns,
@@ -681,9 +693,10 @@ impl Client {
             ),
             None => match store.snapshot(&thread.thread_id, SNAPSHOT_ITEMS) {
                 Ok((snapshot_seq, items, has_more)) => {
-                    let turns = store
-                        .turns_for(&thread.thread_id, &items)
-                        .unwrap_or_default();
+                    let turns = match page_turns(&store, &thread.thread_id, &items) {
+                        Ok(turns) => turns,
+                        Err(error) => return self.reply(&request.id, Err(error)).await,
+                    };
                     let result = store
                         .git_progress_through(&thread.thread_id, snapshot_seq)
                         .map(|git_action_progress| ThreadSubscription::Snapshot {
@@ -725,7 +738,7 @@ impl Client {
 }
 
 async fn forward_thread(
-    store: Arc<crate::store::Store>,
+    store: Arc<Store>,
     thread: ThreadId,
     mut live: broadcast::Receiver<EventFrame>,
     mut cursor: u64,
@@ -760,7 +773,7 @@ async fn forward_thread(
 }
 
 async fn send_stored(
-    store: &crate::store::Store,
+    store: &Store,
     thread: &ThreadId,
     cursor: &mut u64,
     out: &mpsc::Sender<ServerMessage>,

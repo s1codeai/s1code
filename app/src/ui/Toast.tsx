@@ -4,6 +4,7 @@ import { pending } from "../lib/timers";
 import { windowFocused } from "../lib/windowFocus";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
+import { hoverWidth } from "./layout";
 import { focusRing } from "./styles";
 import { ease } from "./motion";
 import { Txt } from "./Txt";
@@ -105,7 +106,8 @@ function Toasts(props: { closeOnEscape: boolean }) {
               onDismissRequest={() => dismissToast(entry().id)}
               startingClass="opacity-0 translate-y-3 scale-[0.96]"
               endingClass="opacity-0 scale-[0.98]"
-              class={`max-w-[560px] flex-row items-center gap-2 self-center bg-ink py-1.5 pl-[13px] shadow-lg transition ${ease.lively}`}
+              style={{ maxWidth: hoverWidth(560) }}
+              class={`flex-row items-center gap-2 self-center bg-ink py-1.5 pl-[13px] shadow-lg transition ${ease.lively}`}
               classList={{
                 "rounded-full": !content()?.detail,
                 "rounded-(--radius-card)": Boolean(content()?.detail),

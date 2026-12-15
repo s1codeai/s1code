@@ -142,14 +142,16 @@ fn on_response(session: &DevSession, response: Response) -> Result<(), RpcError>
                 publish(LOCAL, &change);
             }
         }
-        Some(Pending::Thread(id)) => {
-            if let Ok(sub) = response.decode::<ThreadSubscribe>()
-                && let Some(change) =
+        Some(Pending::Thread(id)) => match response.decode::<ThreadSubscribe>() {
+            Ok(sub) => {
+                if let Some(change) =
                     with_live(LOCAL, |live| live.store.apply_subscription(id, sub))
-            {
-                publish(LOCAL, &change);
+                {
+                    publish(LOCAL, &change);
+                }
             }
-        }
+            Err(error) => crate::topics::post_thread_error(LOCAL, &id, &error),
+        },
         Some(Pending::Reply(tx)) => {
             let _ = tx.send(response);
         }

@@ -18,7 +18,7 @@ import {
   type UpdateFailureKind,
   type UpdateRunView,
 } from "s1-native";
-import { json, readStored, writeStored } from "../lib/persisted";
+import { json, readStored, writeStored, writeStoredInBackground } from "../lib/persisted";
 
 const REPOSITORY = "s1codeai/s1code";
 const UPGRADE_MARKER_KEY = "app-upgrade-target";
@@ -253,7 +253,7 @@ async function runInstall(op: AppUpdateOp) {
     }
     Client.finishAppUpdateOp(op.id, true, undefined);
   } catch (error) {
-    void writeStored(UPGRADE_MARKER_KEY, "");
+    writeStoredInBackground(UPGRADE_MARKER_KEY, "");
     Client.finishAppUpdateOp(op.id, false, classifyError(error, "install"));
   }
 }
@@ -306,7 +306,7 @@ export async function initAppUpdater(savedChannel: UpdateChannel | null, upgrade
         console.error("Could not persist the remote desktop update outcome", error);
       });
     }
-    void writeStored(UPGRADE_MARKER_KEY, "");
+    writeStoredInBackground(UPGRADE_MARKER_KEY, "");
     if (fresh) {
       upgradeHooks.upgraded({ version: upgrade?.version ?? "", verified, failed: upgrade?.failed ?? false, failures: upgrade?.failures ?? [] });
     }

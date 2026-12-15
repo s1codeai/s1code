@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { pickScenario, startScenario } from "./scenarios";
+import { openSegments, pickScenario, startScenario, topmostWorked } from "./scenarios";
 
 for (const locale of ["en", "zh-CN"]) {
   test(`model selection drives real tool results and follow-up scrolling in ${locale}`, async ({ page }, testInfo) => {
@@ -32,7 +32,7 @@ for (const locale of ["en", "zh-CN"]) {
     await thumbnail.screenshot({ path: testInfo.outputPath("thumbnail.png") });
     await expect(worked).not.toContainText(/failed|失败/i);
     await worked.click();
-    await openSegments(page);
+    await openSegments(page.getByTestId("conversation"));
     await expect(page.getByTestId("conversation").getByText(locale === "en" ? /exit 1/ : /退出码 1/)).toBeVisible();
     const tasks = page.getByRole("button", { name: locale === "en" ? "Tasks 1/2 · Review failure" : "任务 1/2 · Review failure" });
     const searchRow = page.getByRole("button", { name: locale === "en" ? "Searched parser documentation" : "搜索 parser documentation", exact: true });
@@ -102,15 +102,7 @@ for (const locale of ["en", "zh-CN"]) {
 
 test("a streaming command stays folded until opened, follows its output, and the working row lasts until cancellation", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
-  await expect(page.getByTestId("agent-menu")).toBeVisible();
-  await page.getByTestId("nav-new").click();
-  await page.getByTestId("new-agent-menu").click();
-  await page.getByTestId("new-agent-fake").click();
-  await page.getByPlaceholder("Search test scenarios…").fill("stream");
-  await pickScenario(page, "stream");
-  await page.locator("textarea").fill("Stream the test output");
-  await page.getByTestId("new-send").click();
+  await startScenario(page, "stream", "Stream the test output");
   const running = page.getByRole("button", { name: /^Running cargo/ });
   const output = page.getByText(/batch_\d+::parser_/);
   const working = page.getByTestId("working").filter({ visible: true });
@@ -142,15 +134,7 @@ test("a streaming command stays folded until opened, follows its output, and the
 
 test("a terminal error stays visible when its trace is folded", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("nsh:dev.s1code.app:locale", "zh-CN"));
-  await page.goto("/");
-  await expect(page.getByTestId("agent-menu")).toBeVisible();
-  await page.getByTestId("nav-new").click();
-  await page.getByTestId("new-agent-menu").click();
-  await page.getByTestId("new-agent-fake").click();
-  await page.getByPlaceholder("搜索测试场景…").fill("error");
-  await pickScenario(page, "error");
-  await page.locator("textarea").fill("检查失败状态");
-  await page.getByTestId("new-send").click();
+  await startScenario(page, "error", "检查失败状态");
   const outcome = page.getByTestId(/^step-itm_/).filter({ visible: true });
   await expect(page.getByTestId("worked")).toHaveAttribute("aria-expanded", "false");
   await expect(outcome).toHaveCount(1);
@@ -183,20 +167,9 @@ test("an idle root can switch to an installed provider and return to Fake", asyn
   await expect(boundaries).toHaveCount(initialCount);
 });
 
-async function openSegments(page: Page) {
-  const folded = page.getByTestId("conversation").locator('[data-testid="trace-segment"][aria-expanded="false"]').filter({ visible: true });
-  await expect(folded.first()).toBeVisible();
-  for (let left = await folded.count(); left > 0; left = await folded.count()) await folded.first().click();
-}
-
 async function expandWorked(worked: Locator) {
   await expect(worked).toHaveAttribute("aria-expanded", "false", { timeout: 15000 });
   await worked.click();
-}
-
-async function topmost(rows: Locator) {
-  const tops = await rows.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().top));
-  return rows.nth(tops.indexOf(Math.min(...tops)));
 }
 
 test("short delegated results are readable without a disclosure", async ({ page }) => {
@@ -259,7 +232,7 @@ test("a subagent group keeps its header in place and opens each child thread", a
   const second = convo.getByRole("link", { name: "Sandbox worktree B, completed" });
   await expect(convo.getByText("Received the delegated task update.", { exact: true }).filter({ visible: true })).toHaveCount(2, { timeout: 20000 });
   await expect(convo.getByTestId("working")).toHaveCount(0);
-  await expandWorked(await topmost(convo.getByTestId("worked").filter({ visible: true })));
+  await expandWorked(await topmostWorked(convo));
   await Promise.all([first, second].map(child => expect(child).toBeVisible({ timeout: 15000 })));
   await group.scrollIntoViewIfNeeded();
   await expect(group).toHaveAttribute("aria-expanded", "true");

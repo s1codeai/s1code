@@ -24,7 +24,7 @@
 
 ## 3. 页面与设置项
 
-存储一栏：**客户端** 存在 NSH `Storage` 的 `prefs`（以及原有的 `locale`、`theme`），只影响这台设备；**Daemon** 存在 `~/.s1code/settings.json`，对连到这个 Daemon 的所有客户端生效，变化经环境流的 `settings_changed` 事件同步。
+表中「客户端」指当前设备的 `NSH Storage`，语言和主题分别用 `locale`、`theme` 保存。表中「Daemon」指所选机器数据目录下的 `settings.json`，变更通过环境流的 `settings_changed` 同步到已连接的客户端。预览、测试与正式版使用不同的数据目录，见 [开发流程](./DEV-WORKFLOW.md#开发版与正式版)。
 
 默认值以代码为准，不在本文重复：客户端偏好见 `app/src/features/settings/prefs.ts`，Daemon 设置见 `crates/s1-protocol/src/settings.rs`。
 

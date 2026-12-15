@@ -12,14 +12,14 @@ Run the narrowest command that covers the change. Commits and pushes run no full
 | Static checks | `cargo xtask lint` | Everything in §2; needs `oxlint` or `npx` |
 | Rust logic | `cargo test -p <crate>` | Unit, offline driver fixtures, in-process daemon, client state folding |
 | Headless app | `cargo xtask test-app app/App.test.tsx` | Real `App.tsx` against an isolated Fake daemon, in `en` and `zh-CN` |
-| Browser regression | `npm --prefix tests/web test` | Real Chromium over the dev WebSocket |
+| Browser regression | `npm --prefix tests/web test -- <spec>` | The affected Chromium spec over the dev WebSocket. CI runs all shards |
 | Client-daemon E2E | `./scripts/live-e2e.sh` | Connect, approval, daemon crash and restart recovery |
 | Screenshots | `./scripts/dev.sh`, then capture its URL (§5.5) | Pixels from the running preview; builds nothing more |
 | Real provider smoke | `cargo test -p s1-claude --test live -- --ignored` | One message to the logged-in CLI (also `-p s1-codex`); uses quota, never in CI |
 | Rust CI | `cargo xtask ci` | `lint`, then production clippy, `clippy --locked -D warnings` for all targets, and `test --locked` for the workspace |
 | App CI | `cargo xtask check-app [static | tests [K/N]]` | `static`: `nsh check`, `nsh build` with the warning gate, `s1-native` clippy (all targets, then production). `tests K/N`: shard K of N of the headless tests, split by file size. No argument runs both |
 | Native window | `./scripts/native.sh <port>` | Window, focus, shortcuts, IME. Only when the developer asks |
-| Native screenshots | `./scripts/shots.sh <suite> macos` | `app/visual` captures on the macOS host, 3 widths × 2 themes × 2 locales for `walk`. Only when the developer asks |
+| Native screenshots | `./scripts/shots.sh <suite> macos` | `app/visual` captures on the macOS host, representative widths, themes and locales in `walk`. Only when the developer asks |
 | Local release | `./scripts/package-macos.sh [--arch arm64|x86_64|universal] [--dmg] [--notarize]` | `target/macos/s1code.app`, plus `s1code-macos-<arm64|x64|universal>.dmg` with `--dmg` (Developer ID signed and notarized with `--notarize`). Only when the developer asks |
 | Size and speed | `swift scripts/bench-macos.swift <App.app>...` | On-disk size, launch to first window, idle memory after 10 s. Quit other instances of the app first |
 
@@ -34,16 +34,18 @@ Every diagnostic names its rule and the fix, so this table only says where each 
 | `cargo fmt --check` | Unformatted Rust in the workspace or `app/ext/s1-native` | `rustfmt.toml` |
 | `check-comments` | Any comment in code, config, or a docs code block | `xtask/src/comments/` |
 | `check-i18n` | User-facing literals, non-literal keys, a key missing in `en` or `zh-CN`, unused keys, `{name}` written without `%`, a `t()` or `tn()` call that does not pass every placeholder | `xtask/src/i18n/` |
-| `check-deps` | A crate edge outside `ALLOWED`; `s1-native` lints that differ from the workspace | `xtask/src/check_deps.rs` |
-| `check-homes` | A construct used outside the one file that owns it | `xtask/src/homes.rs` |
-| `lint-app` | oxlint findings, app tests outside the isolated runner, color-role violations, a test that names a missing `testID`, a test that still expects copy removed from `app/locales/app.yml` since `origin/main`, an item page without its turns | `app/.oxlintrc.json`, `xtask/src/{live_tests,colors,test_ids,stale_copy,item_pages}.rs` |
-| `dev-commands` | Unsafe commands in `scripts/` and workflows | `xtask/src/dev_commands.rs` |
+| `check-deps` | A crate edge outside `ALLOWED`; inconsistent release versions, native lints or the `nsh-core` pin | `xtask/src/check_deps.rs` |
+| `check-homes` | Code outside its registered owner, missing scan paths, invalid patterns, discarded storage failures and brittle test waits | `xtask/src/homes.rs` |
+| `lint-app` | oxlint findings, app tests outside the isolated runner, color-role violations, a missing `testID` (including Playwright’s `id(...)` helper), retired locale text in a test, an item page without its turns | `app/.oxlintrc.json`, `xtask/src/{live_tests,colors,test_ids,stale_copy,item_pages}.rs` |
+| `dev-commands` | Unsafe commands in `scripts/` and workflows, or an inconsistent workflow `NSH_VERSION` | `xtask/src/dev_commands.rs` |
 | `check-docs` | Docs in the wrong language for their reader; a repository path that does not exist | `xtask/src/{doc_lang,doc_paths}.rs` |
 | `roadmap check` | Stale generated roadmap, edits to a sealed revision | `xtask/src/roadmap/` |
 | `check-icons` | Icon format, margins, registry sync, unused icons, stale generated files | `xtask/src/icons/`, [ICONS.md](./ICONS.md) |
 | `nsh check app` | TypeScript errors, run only when `app/` or a crate `s1-native` uses changed since `origin/main`; skipped under `CI`, where `check-app` runs it. The first run in a worktree builds `s1-native` (about 3 minutes) | `xtask/src/check_app.rs` |
 
-Production clippy is a second pass over library and binary targets only, so tests stay free to use `unwrap()` and long scenarios. Its lints live in `scripts/clippy-production.sh`, which `xtask` and CI both call: no function over 100 lines, no `unwrap()`, and no `_` arm that stands for a single enum variant. Run it alone with `scripts/clippy-production.sh --workspace --lib --bins`, or `-p <crate> --lib --bins` for one crate.
+Production clippy is a second pass over library and binary targets only, so tests stay free to use `unwrap()` and long scenarios. Its lints live in `scripts/clippy-production.sh`, which `xtask` and CI both call: no function over 100 lines, no `unwrap()`, and no `_` arm that stands for a single enum variant. Select the targets the package has. Run `scripts/clippy-production.sh -p xtask --bins` for the runner, `scripts/clippy-production.sh -p s1-client-core --lib` for a library or both flags for a package with both targets. For the bridge use `scripts/clippy-production.sh --manifest-path app/ext/s1-native/Cargo.toml --target-dir app/target --lib`.
+
+The copy check uses the merge base with `origin/main` locally. On a pull request the lint job fetches the merge commit and both parents, then passes the base SHA in `S1_LINT_BASE`. A missing explicit base fails the check. In a checkout without an upstream, use `S1_LINT_BASE=<commit-sha> cargo xtask lint-app` to check a specific change.
 
 Generated files are never edited by hand:
 
@@ -113,7 +115,7 @@ S1_FAKE_AGENT=1 ./target/debug/s1-daemon serve
 | Node.js | Same-origin Web daemon proxy | — |
 | Google Chrome | `--target web` | — |
 
-There are three lockfiles. The root `Cargo.lock` serves the workspace. `app/ext/s1-native/Cargo.lock` serves `cargo` commands run inside that crate. `app/.nsh/rust/Cargo.lock` is the one the NSH host workspace builds releases from; it is tracked because regenerating it resolves to the latest versions. CI does not compare versions across them, so `s1-native` pins `nsh-core`, `serde`, and `serde_json` with `=`: check NSH's version before upgrading any of them.
+There are three lockfiles. The root `Cargo.lock` serves the workspace. `app/ext/s1-native/Cargo.lock` serves `cargo` commands run inside that crate. `app/.nsh/rust/Cargo.lock` is the one the NSH host workspace builds releases from; it is tracked because regenerating it resolves to the latest versions. The bridge pins `nsh-core` and `serde_json` with `=`. Compare the resolved versions of these crates and `serde` across the three lockfiles after an upgrade. The lint checks the NSH version in the manifest and workflow settings. It cannot predict a fresh dependency resolution.
 
 `.cargo/config.toml` takes `nsh-testing`, and the eleven NSH crates it depends on inside NSH's repository, from the `v0.9.0` Git tag instead of crates.io. The `nsh-testing` published to crates.io as 0.9.0 was cut one commit before the tag and does not compile for wasm32, which the development Web host (`./scripts/dev.sh`, `tests/web`) links; the tag differs from the crates.io release by that one line, so the other eleven crates are the same code. They are patched with it so every build has a single `nsh-core`. Do not send them back to crates.io with a second `[patch]` table: registry entries in `[[patch.unused]]` are written in the order the index answers on a cold Cargo cache, which fails every `--locked` command in CI. Entries from one Git source keep a fixed order. The patch lives in the root config because `nsh` runs Cargo in the directory it was started from, and only a file every caller sees keeps `app/.nsh/rust/Cargo.lock` stable. Until it is removed, Cargo prints `patch ... was not used in the crate graph` for the root workspace and all three lockfiles carry `[[patch.unused]]` entries; leave them. Delete the table, and refresh the three lockfiles, in the change that moves `NSH_VERSION` past 0.9.0.
 
@@ -205,7 +207,14 @@ Pick the lowest layer that reproduces the issue.
 | Layout, styles, and themes | `./scripts/dev.sh` and a capture of the preview (§5.5) |
 | Window, focus, shortcuts, IME, native controls | `./scripts/shots.sh <suite> macos` or `./scripts/native.sh <port>`, only when the developer asks |
 
-Daemon fixtures:
+### Diagnosing a failed shard
+
+1. Match the failing job and attempt to the PR commit, then start from the first failed assertion or compiler diagnostic because the `Check` job only summarizes its dependencies.
+2. Check the failure snapshot for the active chat, checkout, selected provider, and focus. A standalone pass can miss a fixture left by an earlier test, so reproduce the affected spec alongside its predecessor when order matters.
+3. Use `openSeededThread` from `tests/web/checkout.ts` when a spec needs the seeded chat, and use `selectSeededThread` after navigation. Match a full title by its accessible name, and inspect the selected row ID when looking up a checkout. Because virtualized turns can mount out of order, use `topmostWorked` from `tests/web/scenarios.ts` only when the test needs the first visible turn.
+4. Wait for the effect that matters. A connected socket can precede the first snapshot, and cached text can appear before a control accepts input. Assert the restore or undo path as well. Note a passing rerun as unconfirmed until the original failure has a reproducer.
+
+### Daemon fixtures
 
 - Time: use a current-thread Tokio test with `start_paused = true` and `tokio::time::advance` for monotonic deadlines, and `Clock::fixed` for UTC deadlines.
 - Migrations: the migration test opens copies of the version 7, 8, and 9 databases in `crates/s1-daemon/tests/fixtures/`. Add a fixture when the schema changes.

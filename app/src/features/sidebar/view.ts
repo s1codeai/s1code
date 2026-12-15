@@ -1,6 +1,6 @@
 import { computed, signal } from "nsh";
 import { clamp } from "../../lib/collections";
-import { flag, json, persisted, readStored, strings, writeStored, type Codec } from "../../lib/persisted";
+import { flag, json, loadStored, persisted, strings, writeStoredInBackground, type Codec } from "../../lib/persisted";
 import { isCompact } from "../../ui/layout";
 import { approvalsFor, indexThreads, LOCAL, threadKey } from "../../store/session";
 import { currentEnvId, currentThreadId } from "../../store/selection";
@@ -78,7 +78,7 @@ export function toggleFolded(thread: ThreadView) {
 
 function saveSeen() {
   if (!seenLoaded) return;
-  writeStored(seenKey, JSON.stringify(seenState())).catch(() => {});
+  writeStoredInBackground(seenKey, JSON.stringify(seenState()));
 }
 
 export function setSidebarView(change: Partial<SidebarView>) {
@@ -130,7 +130,12 @@ function parseSeen(raw: string | null): Seen {
 }
 
 export async function restoreSeen() {
-  const restored = parseSeen(await readStored(seenKey));
+  const saved = await loadStored(seenKey).catch((error: unknown) => {
+    console.error("Could not read sidebar history", error);
+    return undefined;
+  });
+  if (saved === undefined) return;
+  const restored = parseSeen(saved);
   seenState.update((current) => ({ since: restored.since, threads: { ...restored.threads, ...current.threads } }));
   seenLoaded = true;
   saveSeen();

@@ -2,7 +2,7 @@ import { batch, computed, signal, untracked, type Signal } from "nsh";
 import { Client } from "s1-native";
 import { task, watch as follow } from "../lib/reactive";
 import { threadOf } from "./session";
-import type { ActionResult, ItemUpdate, ItemView, ThreadRef, TurnView } from "./types";
+import type { ActionResult, FailureCode, ItemUpdate, ItemView, ThreadRef, TurnView } from "./types";
 
 export type ThreadFeed = ReturnType<typeof threadFeed>;
 
@@ -16,6 +16,7 @@ function threadFeed() {
   const selection = signal<ThreadRef | null>(null);
   const revision = signal(0);
   const itemIds = signal<string[]>([]);
+  const loadError = signal<FailureCode | null>(null);
   const turns = signal<TurnView[]>([]);
   const queued = signal<ItemView[]>([]);
   const items = new Map<string, ItemEntry>();
@@ -52,6 +53,7 @@ function threadFeed() {
         };
         items.set(id, entry);
       }
+      loadError.set(null);
       itemIds.set(ids);
       bump();
     });
@@ -70,6 +72,7 @@ function threadFeed() {
     turns.set(Client.turns(envId, threadId));
     queued.set(Client.queuedMessages(envId, threadId));
     const stops = [
+      Client.onThreadLoadError(envId, threadId, (code) => { if (current()) loadError.set(code); }),
       Client.onThreadItems(envId, threadId, (ids) => { if (current()) sync(envId, threadId, ids); }),
       Client.onTurns(envId, threadId, (next) => { if (current()) turns.set(next); }),
       Client.onQueuedMessages(envId, threadId, (next) => { if (current()) queued.set(next); }),
@@ -90,6 +93,7 @@ function threadFeed() {
   function close() {
     batch(() => {
       selection.set(null);
+      loadError.set(null);
       itemIds.set([]);
       turns.set([]);
       queued.set([]);
@@ -112,6 +116,7 @@ function threadFeed() {
       return selected ? threadOf(selected.threadId, selected.envId) : undefined;
     }),
     itemIds: () => itemIds(),
+    loadError: () => loadError(),
     turns: () => turns(),
     queued: () => queued(),
     item,

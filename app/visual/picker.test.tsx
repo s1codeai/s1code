@@ -1,13 +1,5 @@
 import { expect, open, test } from "nsh/test";
 
-async function capture(app: Awaited<ReturnType<typeof open>>, path: string) {
-  try {
-    await app.screenshot(path);
-  } catch (error) {
-    if (!String(error).includes("a screenshot needs a real platform")) throw error;
-  }
-}
-
 const sizes = [
   { tier: "wide", width: 1000, height: 640 },
   { tier: "compact", width: 720, height: 640 },
@@ -33,7 +25,7 @@ for (const locale of ["en", "zh-CN"]) {
         const effort = app.layout("id:effort-high")!;
         expect(size.tier === "narrow" ? effort.y > model.y + model.height : effort.x > model.x + model.width).toBe(true);
         expect(app.layout("id:picker-search")?.clipped).toBe(false);
-        await capture(app, `app/shots/picker-${locale}-${theme}-${size.tier}.png`);
+        await app.screenshot(`app/shots/picker-${locale}-${theme}-${size.tier}.png`);
       }, 60000);
     }
   }
@@ -45,11 +37,11 @@ test("composer mention", async () => {
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.type("id:composer-input", "Hand this to @tools-rich");
   await app.waitFor("id:mention-model:fake/tools-rich");
-  await capture(app, `app/shots/mention-list.png`);
+  await app.screenshot(`app/shots/mention-list.png`);
   await app.press("id:mention-model:fake/tools-rich");
   await app.waitFor("id:mention-chip-model:fake/tools-rich");
   await app.type("id:composer-input", "and check ");
-  await capture(app, `app/shots/mention-chip.png`);
+  await app.screenshot(`app/shots/mention-chip.png`);
 }, 60000);
 
 test("Claude exposes older models by scrolling and by their original IDs", async () => {
@@ -62,10 +54,10 @@ test("Claude exposes older models by scrolling and by their original IDs", async
   await app.waitFor("id:model-opus");
   await app.waitFor("id:picker-model-count");
   expect(app.shows("id:model-haiku >> text:Haiku 5.5")).toBe(true);
-  await capture(app, "app/shots/picker-claude-start.png");
+  await app.screenshot("app/shots/picker-claude-start.png");
   await app.scroll("id:picker-models", 10000);
   await app.waitUntil(() => app.layout("id:model-claude-sonnet-4-6")?.clipped === false);
-  await capture(app, "app/shots/picker-claude-end.png");
+  await app.screenshot("app/shots/picker-claude-end.png");
   await app.type("id:picker-search", "claude-opus-4-6");
   await app.waitFor("id:model-opus", { state: "gone" });
   await app.press("id:model-claude-opus-4-6");
@@ -74,7 +66,7 @@ test("Claude exposes older models by scrolling and by their original IDs", async
   await app.press("id:effort-max");
   await app.waitFor("id:agent-menu >> text:最高");
   expect(app.value("id:picker-search")).toBe("claude-opus-4-6");
-  await capture(app, "app/shots/picker-claude-search.png");
+  await app.screenshot("app/shots/picker-claude-search.png");
 }, 60000);
 
 for (const locale of ["en", "zh-CN"]) {
@@ -93,19 +85,19 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:effort-default");
     await app.press("id:effort-default");
     await app.waitUntil(() => app.accessibility("id:effort-default")?.selected === true);
-    await capture(app, `app/shots/picker-fast-${locale}.png`);
+    await app.screenshot(`app/shots/picker-fast-${locale}.png`);
     await app.press("id:model-claude-haiku-4-5-20251001");
     await app.waitFor("id:effort-high", { state: "gone" });
     expect(app.shows("id:picker-search")).toBe(true);
     expect(app.enabled("id:picker-speed-fast")).toBe(false);
     await app.hover("id:picker-speed");
     await app.waitFor(locale === "en" ? "text:This model has no fast mode." : "text:这个模型不支持快速模式。");
-    await capture(app, `app/shots/picker-no-fast-${locale}.png`);
+    await app.screenshot(`app/shots/picker-no-fast-${locale}.png`);
     await app.press("id:new-agent-codex");
     await app.waitFor("id:model-o9-mini");
     expect(app.enabled("id:picker-speed-fast")).toBe(false);
     expect(app.shows("id:permission-menu")).toBe(true);
-    await capture(app, `app/shots/picker-other-agent-${locale}.png`);
+    await app.screenshot(`app/shots/picker-other-agent-${locale}.png`);
     await app.hover("id:model-o9-mini");
     await app.press("id:favorite-o9-mini");
     await app.press("id:new-agent-claude");
@@ -115,17 +107,17 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:new-agent-favorites");
     await app.waitFor("id:model-sonnet");
     await app.waitFor("id:model-o9-mini");
-    await capture(app, `app/shots/picker-favorites-${locale}.png`);
+    await app.screenshot(`app/shots/picker-favorites-${locale}.png`);
     await app.press("id:new-agent-claude");
     await app.waitUntil(() => app.layout("id:model-sonnet")!.y < app.layout("id:model-opus")!.y);
     await app.hover("id:model-opus");
-    await capture(app, `app/shots/picker-agent-favorites-${locale}.png`);
+    await app.screenshot(`app/shots/picker-agent-favorites-${locale}.png`);
     await app.press("id:new-agent-favorites");
     await app.press("id:favorite-sonnet");
     await app.waitFor("id:model-sonnet", { state: "gone" });
     await app.press("id:favorite-o9-mini");
     await app.waitFor(locale === "en" ? "text:No favorites yet" : "text:还没有收藏");
-    await capture(app, `app/shots/picker-no-favorites-${locale}.png`);
+    await app.screenshot(`app/shots/picker-no-favorites-${locale}.png`);
   }, 60000);
 }
 

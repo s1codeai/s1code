@@ -1,6 +1,6 @@
 import { signal } from "nsh";
 import { t } from "nsh/i18n";
-import { readStored, writeStored } from "../lib/persisted";
+import { loadStored, writeStored } from "../lib/persisted";
 import { composerDrafts } from "../store/threads";
 import type { AttachmentReason, AttachmentView, AttachOutcome, ThreadRef } from "../store/types";
 import { showToast } from "../ui/Toast";
@@ -10,22 +10,38 @@ const draftRevision = signal(0);
 const draftFocus = signal<string | null>(null);
 const draftsKey = "composer-drafts";
 
-let savingDrafts = Promise.resolve();
+let savingDrafts: Promise<void> | null = Promise.resolve();
 
 type DraftTarget = ThreadRef | null | undefined;
 
 const keyOf = (target: DraftTarget) => (target?.threadId ? composerDrafts.key(target.envId, target.threadId) : null);
 
 export async function restoreDrafts() {
-  const saved = await readStored(draftsKey);
-  composerDrafts.restore(saved ?? "{}");
+  const result = await loadStored(draftsKey)
+    .then((saved) => composerDrafts.restore(saved ?? "{}"))
+    .catch(() => "failed" as const);
+  if (result === "failed") {
+    savingDrafts = null;
+    showToast(() => t("composer.draftsUnavailable"), { tone: "error", key: draftsKey, detail: () => t("composer.draftsPaused") });
+    return;
+  }
+  savingDrafts ??= Promise.resolve();
+  if (result === "partial") {
+    showToast(() => t("composer.draftsPartial"), { tone: "error", key: draftsKey, detail: () => t("composer.draftsKept") });
+  }
   draftRevision.update((value) => value + 1);
+}
+
+function saveFailed() {
+  showToast(() => t("composer.draftSaveFailed"), { tone: "error", key: draftsKey, detail: () => t("composer.draftSaveRetry") });
 }
 
 export function draftsChanged() {
   draftRevision.update((value) => value + 1);
+  if (!savingDrafts) return;
   const snapshot = composerDrafts.snapshot();
-  savingDrafts = savingDrafts.then(() => writeStored(draftsKey, snapshot)).catch(() => {});
+  if (snapshot == null) return saveFailed();
+  savingDrafts = savingDrafts.then(() => writeStored(draftsKey, snapshot)).catch(saveFailed);
 }
 
 export function draftOf(target: DraftTarget | string): string {

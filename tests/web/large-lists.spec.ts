@@ -1,7 +1,7 @@
 import { unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { activeCheckout, seededThread } from "./checkout";
+import { activeCheckout, openSeededThread, seededThread } from "./checkout";
 
 async function scrollToEnd(row: Locator) {
   await row.evaluate((element) => {
@@ -250,9 +250,7 @@ for (const panel of ["changes", "history"] as const) {
         server.send(data);
       });
     });
-    await page.goto("/");
-    await page.getByTestId("sidebar").getByRole("button", { name: seededThread, exact: true }).click();
-    await expect(id("thread-title")).toHaveText(seededThread);
+    await openSeededThread(page);
     const fixture = join(await activeCheckout(page, baseURL ?? ""), path);
     await writeFile(fixture, "A change for the last row.\n", { flag: "wx" });
     try {

@@ -2,6 +2,7 @@ import { context } from "nsh";
 import { isCompact } from "./layout";
 
 export const CapsuleControls = context(false);
+export const InPopover = context(false);
 
 export type Tone = "1" | "2" | "3" | "4" | "on-ink" | "warning" | "success" | "destructive" | "focus" | "link" | "merged" | "diff-blue" | "diff-orange";
 
