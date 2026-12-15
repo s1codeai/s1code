@@ -329,7 +329,7 @@ export function Composer() {
           attachments={attachments() && !answering()}
           attachKey={answering() ? null : threadDraftKey(draftTarget())}
           draft={answering() ? requests.flow.draft().custom : draft()}
-          onChange={(value) => (answering() ? requests.flow.type(value) : setDraft(draftTarget(), value))}
+          onChange={(value, edit) => (answering() ? requests.flow.type(value) : setDraft(draftTarget(), value, edit))}
           placeholder={answering() ? requests.flow.placeholder() : placeholder()}
           followUp={answering() ? undefined : followUp()}
           showStop={busy() && !sendable(draft())}

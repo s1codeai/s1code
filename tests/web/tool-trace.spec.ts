@@ -66,11 +66,15 @@ for (const locale of ["en", "zh-CN"]) {
     const thumbnail = page.getByTestId("viewed-image-thumbnail").filter({ visible: true });
     await expect(thumbnail).toHaveCount(1);
     expect((await thumbnail.boundingBox())?.height).toBeLessThanOrEqual(160);
+    await thumbnail.click();
+    await expect(page.getByTestId("viewed-image-thumbnail-preview")).toBeVisible();
+    await page.getByTestId("dialog-close").click();
+    await expect(page.getByTestId("viewed-image-thumbnail-preview")).toHaveCount(0);
     await thumbnail.screenshot({ path: testInfo.outputPath("thumbnail.png") });
     await expect(worked).not.toContainText(/failed|失败/i);
     await worked.click();
     await openSegments(page.getByTestId("conversation"));
-    await expect(page.getByTestId("conversation").getByText(locale === "en" ? /exit 1/ : /退出码 1/)).toBeVisible();
+    await expect(page.getByTestId("conversation").getByText(/exit 1|退出码 1|1 failed|1 项失败/)).toHaveCount(0);
     const tasks = page.getByRole("button", { name: locale === "en" ? "Tasks 1/2 · Review failure" : "任务 1/2 · Review failure" });
     const searchRow = page.getByRole("button", { name: locale === "en" ? "Searched parser documentation" : "搜索 parser documentation", exact: true });
     const imageRow = page.getByRole("button", {
@@ -474,4 +478,18 @@ test("picker favorites share state with the agent list and follow visible shortc
   await page.getByTestId("agent-favorites").click();
   await favorite.click();
   await expect(page.getByText("No favorites yet")).toBeVisible();
+});
+
+test("an answer image opens the original in a dismissible preview", async ({ page }) => {
+  const title = "Preview answer images";
+  await startScenario(page, "render", title);
+  const image = page.getByTestId("markdown-image").filter({ visible: true });
+  await expect(image).toBeVisible();
+  await image.click();
+  const preview = page.getByTestId("markdown-image-preview");
+  await expect(preview).toBeVisible();
+  await expect(preview.getByRole("img", { name: "Parser flow" })).toBeVisible();
+  await page.getByTestId("dialog-close").click();
+  await expect(preview).toHaveCount(0);
+  await expect(image).toBeVisible();
 });

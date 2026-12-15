@@ -210,7 +210,7 @@ export function Conversation() {
           below.set(remaining > 1);
           track();
         }}
-        contentClass="pt-4 pb-6"
+        contentClass="pt-4 pb-14"
         class="flex-1"
       >
         {(row) => <RowView scope={scope} row={row} fresh={fresh} />}

@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 
+use crate::view::item::{AttachmentView, attachment};
 use nsh_core::prelude::*;
 use s1_client_core::draft::{Draft, DraftStore};
 use s1_protocol::attachment::{Attachment, AttachmentRejection};
@@ -75,12 +76,37 @@ fn edit<T>(key: String, change: impl FnOnce(&mut Draft) -> T) -> T {
     DRAFTS.with_borrow_mut(|drafts| drafts.edit(key, change))
 }
 
-pub fn attachments(key: &str) -> Vec<Attachment> {
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct AttachmentPosition {
+    pub id: String,
+    pub offset: u32,
+}
+
+pub fn edit_attachments(key: String, positions: Vec<AttachmentPosition>, removed: Vec<String>) {
+    let positions: Vec<_> = positions.into_iter().map(|p| (p.id, p.offset)).collect();
+    DRAFTS.with_borrow_mut(|drafts| drafts.edit_attachments(key, &positions, &removed));
+}
+
+pub fn attachment_views(key: &str) -> Vec<AttachmentView> {
     DRAFTS.with_borrow(|drafts| {
-        drafts
-            .get(key)
-            .map(|draft| draft.attachments().to_vec())
-            .unwrap_or_default()
+        let Some(draft) = drafts.get(key) else {
+            return Vec::new();
+        };
+        draft
+            .attachments()
+            .iter()
+            .map(|item| AttachmentView {
+                offset: draft.attachment_offset(&item.id),
+                ..attachment(item)
+            })
+            .collect()
+    })
+}
+
+pub fn outgoing(key: &str, text: String) -> (String, Vec<Attachment>) {
+    DRAFTS.with_borrow(|drafts| match drafts.get(key) {
+        Some(draft) => (draft.message_text(text), draft.attachments().to_vec()),
+        None => (text, Vec::new()),
     })
 }
 

@@ -237,16 +237,24 @@ pub fn ensure_svg_name(name: &str, mime_type: &str) -> String {
     }
 }
 
-pub fn store_pending_image(
+fn pending_id(kind: AttachmentKind, name: &str) -> String {
+    match kind {
+        AttachmentKind::Image => segment_file_id(PENDING_SEGMENT, None),
+        AttachmentKind::File => segment_file_id(PENDING_SEGMENT, Some(&file_extension(name))),
+    }
+}
+
+pub fn store_pending_upload(
     dir: &Path,
     name: &str,
     mime_type: &str,
     bytes: &[u8],
 ) -> Result<Attachment, AttachmentRejection> {
-    s1_protocol::attachment::check_image(mime_type, bytes.len() as u64)?;
+    let kind = s1_protocol::attachment::check_upload(mime_type, bytes.len() as u64)?;
+    let id = pending_id(kind, name);
     let attachment = Attachment {
-        kind: AttachmentKind::Image,
-        id: format!("{PENDING_SEGMENT}-{}", uuid::Uuid::new_v4()),
+        kind,
+        id,
         name: name.to_owned(),
         mime_type: mime_type.to_ascii_lowercase(),
         size_bytes: bytes.len() as u64,
@@ -404,11 +412,7 @@ impl Attachments {
             AttachmentKind::File => ensure_svg_name(&upload.name, &upload.mime_type),
             AttachmentKind::Image => upload.name,
         };
-        let suffix = match upload.kind {
-            AttachmentKind::Image => String::new(),
-            AttachmentKind::File => id_suffix(Some(&file_extension(&name))),
-        };
-        let attachment_id = format!("{PENDING_SEGMENT}-{}{suffix}", uuid::Uuid::new_v4());
+        let attachment_id = pending_id(upload.kind, &name);
         let expires_at = now + UPLOAD_TTL_MS;
         let claims = Claims {
             version: 1,
@@ -708,7 +712,7 @@ mod tests {
     fn stored_images_are_pending_claimable_and_scoped_to_their_thread() {
         let home = tempfile::tempdir().unwrap();
         let dir = dir(home.path());
-        let image = store_pending_image(&dir, "Shot.png", "image/PNG", b"png").unwrap();
+        let image = store_pending_upload(&dir, "Shot.png", "image/PNG", b"png").unwrap();
         assert!(is_pending(&image.id));
         assert_eq!(image.mime_type, "image/png");
         assert_eq!(
@@ -726,11 +730,11 @@ mod tests {
         ));
         assert!(!readable_by("../secrets", Some(&thread)));
         assert_eq!(
-            store_pending_image(&dir, "a.svg", "image/svg+xml", b"<svg/>"),
+            store_pending_upload(&dir, "a.svg", "image/svg+xml", b"<svg/>"),
             Err(AttachmentRejection::UnsupportedType)
         );
         assert_eq!(
-            store_pending_image(&dir, "a.png", "image/png", b""),
+            store_pending_upload(&dir, "a.png", "image/png", b""),
             Err(AttachmentRejection::Unreadable)
         );
     }

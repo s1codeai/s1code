@@ -51,3 +51,11 @@ test("document positions skip block boundaries, mentions and hard breaks", () =>
   expect(spans[0]).toEqual({ from: 7, to: 9, style: "syntax" });
   expect(spans[1]).toEqual({ from: 9, to: 12, style: "strong" });
 });
+
+test("the caret reveals the Markdown unit it edits without exposing nearby delimiters", () => {
+  const line = "**bold** and [docs](https://nsh.dev)";
+  const styles = (at: number) => markdownSpans([line], [1], { from: at, to: at }).map((span) => span.style);
+  expect(styles(4)).toEqual(["concealed", "link", "concealed", "syntax", "strong", "syntax"]);
+  expect(styles(18)).toEqual(["syntax", "link", "syntax", "concealed", "strong", "concealed"]);
+  expect(styles(line.length + 1)).toEqual(["concealed", "link", "concealed", "concealed", "strong", "concealed"]);
+});

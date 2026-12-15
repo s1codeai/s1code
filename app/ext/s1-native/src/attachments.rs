@@ -1,15 +1,14 @@
 use nsh_core::prelude::*;
-use s1_client_core::attachment::{image_mime, upload_params};
+use s1_client_core::attachment::{attachment_mime, upload_params};
 use s1_protocol::attachment::{Attachment, AttachmentKind, AttachmentRejection};
 use s1_protocol::ops::{AttachmentImageParams, AttachmentImageRead, AttachmentUpload};
 
 use crate::codes::{AttachmentReason, FailureCode};
 use crate::drafts;
 use crate::rpc::{self, Failure};
-use crate::view::item::AttachmentView;
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
-pub struct ImageInput {
+pub struct AttachmentInput {
     pub name: String,
     pub mime: String,
     pub data: Vec<u8>,
@@ -23,7 +22,7 @@ pub struct RejectedAttachment {
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct AttachOutcome {
-    pub added: u32,
+    pub added: Vec<String>,
     pub rejected: Vec<RejectedAttachment>,
     pub code: Option<FailureCode>,
 }
@@ -50,18 +49,16 @@ impl From<Failure> for Refusal {
     }
 }
 
-pub fn list(key: &str) -> Vec<AttachmentView> {
-    drafts::attachments(key)
-        .iter()
-        .map(crate::view::item::attachment)
-        .collect()
-}
-
-pub async fn attach(env_id: &str, key: &str, inputs: Vec<ImageInput>) -> AttachOutcome {
+pub async fn attach(
+    env_id: &str,
+    key: &str,
+    inputs: Vec<AttachmentInput>,
+    allow_files: bool,
+) -> AttachOutcome {
     let mut outcome = AttachOutcome::default();
     for input in inputs {
-        let mime = image_mime(&input.name, &input.mime);
-        let result = upload(env_id, key, &input.name, &mime, &input.data).await;
+        let mime = attachment_mime(&input.name, &input.mime);
+        let result = upload(env_id, key, &input.name, &mime, &input.data, allow_files).await;
         if !record(&mut outcome, input.name, result) {
             break;
         }
@@ -69,9 +66,9 @@ pub async fn attach(env_id: &str, key: &str, inputs: Vec<ImageInput>) -> AttachO
     outcome
 }
 
-fn record(outcome: &mut AttachOutcome, name: String, result: Result<(), Refusal>) -> bool {
+fn record(outcome: &mut AttachOutcome, name: String, result: Result<String, Refusal>) -> bool {
     match result {
-        Ok(()) => outcome.added += 1,
+        Ok(id) => outcome.added.push(id),
         Err(Refusal::Rejected(reason)) => outcome.rejected.push(RejectedAttachment {
             name,
             reason: reason.into(),
@@ -90,10 +87,14 @@ async fn upload(
     name: &str,
     mime_type: &str,
     data: &[u8],
-) -> Result<(), Refusal> {
-    let params = upload_params(name, mime_type, data)?;
+    allow_files: bool,
+) -> Result<String, Refusal> {
+    let (kind, params) = upload_params(name, mime_type, data)?;
+    if kind == AttachmentKind::File && !allow_files {
+        return Err(AttachmentRejection::UnsupportedByAgent.into());
+    }
     let provisional = Attachment {
-        kind: AttachmentKind::Image,
+        kind,
         id: String::new(),
         name: name.to_owned(),
         mime_type: params.mime_type.clone(),
@@ -102,8 +103,9 @@ async fn upload(
     };
     drafts::admits(key, &[provisional])?;
     let attachment = rpc::call::<AttachmentUpload>(env_id, &params).await?;
+    let id = attachment.id.clone();
     drafts::add_attachment(key.to_owned(), attachment)?;
-    Ok(())
+    Ok(id)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -111,11 +113,12 @@ pub async fn attach_paths(
     env_id: &str,
     key: &str,
     paths: Vec<std::path::PathBuf>,
+    allow_files: bool,
 ) -> AttachOutcome {
     let mut outcome = AttachOutcome::default();
     for path in paths {
         let name = s1_client_core::attachment::file_name(&path.to_string_lossy());
-        let mime = image_mime(&name, "");
+        let mime = attachment_mime(&name, "");
         let read = match std::fs::metadata(&path) {
             Ok(meta) if meta.len() > s1_protocol::attachment::MAX_IMAGE_BYTES => {
                 Err(AttachmentRejection::TooLarge)
@@ -124,7 +127,7 @@ pub async fn attach_paths(
             Err(_) => Err(AttachmentRejection::Unreadable),
         };
         let result = match read {
-            Ok(data) => upload(env_id, key, &name, &mime, &data).await,
+            Ok(data) => upload(env_id, key, &name, &mime, &data, allow_files).await,
             Err(reason) => Err(reason.into()),
         };
         if !record(&mut outcome, name, result) {
@@ -135,12 +138,17 @@ pub async fn attach_paths(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub async fn attach_uris(env_id: &str, key: &str, uris: Vec<String>) -> AttachOutcome {
+pub async fn attach_uris(
+    env_id: &str,
+    key: &str,
+    uris: Vec<String>,
+    allow_files: bool,
+) -> AttachOutcome {
     let paths = uris
         .iter()
         .filter_map(|uri| s1_client_core::attachment::path_from_uri(uri))
         .collect();
-    attach_paths(env_id, key, paths).await
+    attach_paths(env_id, key, paths, allow_files).await
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -152,7 +160,12 @@ fn unsupported() -> AttachOutcome {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub async fn attach_uris(_env_id: &str, _key: &str, _uris: Vec<String>) -> AttachOutcome {
+pub async fn attach_uris(
+    _env_id: &str,
+    _key: &str,
+    _uris: Vec<String>,
+    _allow_files: bool,
+) -> AttachOutcome {
     unsupported()
 }
 

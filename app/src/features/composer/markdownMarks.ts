@@ -1,6 +1,6 @@
-import { markdownClasses, type MarkdownStyle, type RichDecoration, type RichNodeJSON } from "../../ui/RichEditor";
+import { markdownClasses, markdownWidgets, type MarkdownStyle, type RichDecoration, type RichNodeJSON, type RichRange } from "../../ui/RichEditor";
 
-export type MarkdownSpan = { from: number; to: number; style: MarkdownStyle };
+export type MarkdownSpan = { from: number; to: number; style: MarkdownStyle; widget?: "quote" | "bullet" };
 
 export const OBJECT = String.fromCodePoint(0xfffc);
 
@@ -18,36 +18,41 @@ function covered(taken: [number, number][], from: number, to: number) {
   return taken.some(([start, end]) => from < end && to > start);
 }
 
-function inlineSpans(line: string, base: number, out: MarkdownSpan[]) {
+function syntax(range: RichRange | undefined, from: number, to: number): MarkdownStyle {
+  return !range || (range.from < to && range.to > from) ? "syntax" : "concealed";
+}
+
+function inlineSpans(line: string, base: number, out: MarkdownSpan[], selection?: RichRange) {
   const taken: [number, number][] = [];
+  const mark = (start: number, end: number, open: number, close: number, style: MarkdownStyle) => {
+    const delimiter = syntax(selection, base + start, base + end);
+    out.push({ from: base + start, to: base + start + open, style: delimiter });
+    out.push({ from: base + start + open, to: base + end - close, style });
+    out.push({ from: base + end - close, to: base + end, style: delimiter });
+  };
   for (const match of line.matchAll(/(`+)([^`]|[^`].*?[^`])\1(?!`)/g)) {
     const start = match.index;
     const fence = (match[1] ?? "").length;
     const end = start + match[0].length;
+    if (match[0].includes(OBJECT) || line[start - 1] === "\\") continue;
     taken.push([start, end]);
-    out.push({ from: base + start, to: base + start + fence, style: "syntax" });
-    out.push({ from: base + start + fence, to: base + end - fence, style: "code" });
-    out.push({ from: base + end - fence, to: base + end, style: "syntax" });
+    mark(start, end, fence, fence, "code");
   }
   for (const match of line.matchAll(/\[([^\]\n]+)\]\(([^)\s]+)\)/g)) {
     const start = match.index;
     const end = start + match[0].length;
-    if (covered(taken, start, end)) continue;
+    if (covered(taken, start, end) || match[0].includes(OBJECT) || line[start - 1] === "\\") continue;
     taken.push([start, end]);
     const label = (match[1] ?? "").length;
-    out.push({ from: base + start, to: base + start + 1, style: "syntax" });
-    out.push({ from: base + start + 1, to: base + start + 1 + label, style: "link" });
-    out.push({ from: base + start + 1 + label, to: base + end, style: "syntax" });
+    mark(start, end, 1, end - start - 1 - label, "link");
   }
   for (const rule of inlines) {
     for (const match of line.matchAll(rule.pattern)) {
       const start = match.index;
       const end = start + match[0].length;
-      if (covered(taken, start, end) || match[0].includes(OBJECT)) continue;
+      if (covered(taken, start, end) || match[0].includes(OBJECT) || line[start - 1] === "\\") continue;
       taken.push([start, start + rule.open], [end - rule.close, end]);
-      out.push({ from: base + start, to: base + start + rule.open, style: "syntax" });
-      out.push({ from: base + start + rule.open, to: base + end - rule.close, style: rule.style });
-      out.push({ from: base + end - rule.close, to: base + end, style: "syntax" });
+      mark(start, end, rule.open, rule.close, rule.style);
     }
   }
 }
@@ -64,7 +69,7 @@ function punctuationSpans(line: string, base: number, out: MarkdownSpan[]) {
   }
 }
 
-export function markdownSpans(lines: string[], offsets: number[]): MarkdownSpan[] {
+export function markdownSpans(lines: string[], offsets: number[], selection?: RichRange): MarkdownSpan[] {
   const out: MarkdownSpan[] = [];
   let fence: string | null = null;
   lines.forEach((line, index) => {
@@ -89,17 +94,19 @@ export function markdownSpans(lines: string[], offsets: number[]): MarkdownSpan[
     const heading = /^#{1,6}\s+(?=\S)/.exec(line);
     if (heading) {
       const marker = heading[0].length;
-      out.push({ from: base, to: base + marker, style: "syntax" });
+      out.push({ from: base, to: base + marker, style: syntax(selection, base, end) });
       out.push({ from: base + marker, to: end, style: "heading" });
-      inlineSpans(line.slice(marker), base + marker, out);
+      inlineSpans(line.slice(marker), base + marker, out, selection);
       return;
     }
     const quote = /^\s{0,3}>\s?/.exec(line);
     if (quote) {
       const marker = quote[0].length;
-      out.push({ from: base, to: base + marker, style: "syntax" });
+      if (end > base + marker && syntax(selection, base, base + marker) === "concealed") {
+        out.push({ from: base, to: base + marker, style: "concealed", widget: "quote" });
+      } else out.push({ from: base, to: base + marker, style: "syntax" });
       if (end > base + marker) out.push({ from: base + marker, to: end, style: "quote" });
-      inlineSpans(line.slice(marker), base + marker, out);
+      inlineSpans(line.slice(marker), base + marker, out, selection);
       return;
     }
     const list = /^(\s*)([-*+]|\d{1,9}[.)])(\s+)(\[[ xX]\]\s+)?/.exec(line);
@@ -107,19 +114,23 @@ export function markdownSpans(lines: string[], offsets: number[]): MarkdownSpan[
       const [, lead = "", bullet = "", gap = ""] = list;
       const indent = lead.length;
       const marker = bullet.length;
-      out.push({ from: base + indent, to: base + indent + marker, style: "marker" });
+      const from = base + indent;
+      const to = from + marker;
+      if (marker === 1 && syntax(selection, from, to + gap.length) === "concealed") {
+        out.push({ from, to, style: "concealed", widget: "bullet" });
+      } else out.push({ from, to, style: "marker" });
       if (list[4]) {
         const box = indent + marker + gap.length;
         out.push({ from: base + box, to: base + box + 3, style: "marker" });
       }
-      inlineSpans(line.slice(list[0].length), base + list[0].length, out);
+      inlineSpans(line.slice(list[0].length), base + list[0].length, out, selection);
       return;
     }
     if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) {
       out.push({ from: base, to: end, style: "syntax" });
       return;
     }
-    inlineSpans(line, base, out);
+    inlineSpans(line, base, out, selection);
   });
   return out.filter((span) => span.to > span.from);
 }
@@ -155,12 +166,12 @@ export function documentLines(doc: RichNodeJSON): { lines: string[]; offsets: nu
   return { lines, offsets };
 }
 
-export function markdownDecorations(doc: RichNodeJSON): RichDecoration[] {
+export function markdownDecorations(doc: RichNodeJSON, selection: RichRange): RichDecoration[] {
   const { lines, offsets } = documentLines(doc);
-  return markdownSpans(lines, offsets).map((span) => ({
-    from: span.from,
-    to: span.to,
-    kind: "inline",
-    attrs: { class: markdownClasses[span.style] },
-  }));
+  const result: RichDecoration[] = [];
+  for (const { from, to, style, widget } of markdownSpans(lines, offsets, selection)) {
+    if (widget) result.push({ from, kind: "widget", widget, side: -1, spec: { class: markdownWidgets[widget] } });
+    result.push({ from, to, kind: "inline", attrs: { class: markdownClasses[style] } });
+  }
+  return result;
 }

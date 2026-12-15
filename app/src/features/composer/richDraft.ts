@@ -1,3 +1,4 @@
+import type { AttachmentPosition } from "../../store/types";
 import type { RichNodeJSON } from "../../ui/RichEditor";
 import { safeDecode } from "../thread/paths";
 
@@ -25,22 +26,24 @@ export function mentionText(attrs: MentionAttrs): string {
   return attrs.id;
 }
 
-function inlineText(nodes: RichNodeJSON[]): string {
-  return nodes
-    .map((node) => {
-      if (node.type === "text") return node.text ?? "";
-      if (node.type === "hardBreak") return "\n";
-      if (node.type === "mention") {
-        const attrs = node.attrs ?? {};
-        return mentionText({ id: String(attrs.id ?? ""), label: String(attrs.label ?? "") });
-      }
-      return "";
-    })
-    .join("");
+export function editorDraft(doc: RichNodeJSON) {
+  const positions: AttachmentPosition[] = [];
+  let text = "";
+  for (const [index, block] of (doc.content ?? []).entries()) {
+    if (index > 0) text += "\n";
+    for (const node of block.content ?? []) {
+      const attrs = node.attrs ?? {};
+      if (node.type === "text") text += node.text ?? "";
+      if (node.type === "hardBreak") text += "\n";
+      if (node.type === "mention") text += mentionText({ id: String(attrs.id ?? ""), label: String(attrs.label ?? "") });
+      if (node.type === "attachment") positions.push({ id: String(attrs.id), offset: text.length });
+    }
+  }
+  return { text, positions };
 }
 
 export function docToDraft(doc: RichNodeJSON): string {
-  return (doc.content ?? []).map((block) => inlineText(block.content ?? [])).join("\n");
+  return editorDraft(doc).text;
 }
 
 export type MessageSegment =
@@ -88,8 +91,7 @@ function textNodes(text: string): RichNodeJSON[] {
 function lineNodes(segments: MessageSegment[], modelLabel: (instanceId: string, model: string) => string): RichNodeJSON[] {
   return segments.flatMap((segment): RichNodeJSON | RichNodeJSON[] => {
     if (segment.kind === "text") return textNodes(segment.text);
-    if (segment.kind === "file") return { type: "text", text: segment.text };
-    if (segment.kind === "context") return { type: "mention", attrs: { id: segment.text, label: segment.label } };
+    if (segment.kind === "file" || segment.kind === "context") return { type: "mention", attrs: { id: segment.text, label: segment.label } };
     const attrs: MentionAttrs =
       segment.kind === "model"
         ? { id: segment.text, label: modelLabel(segment.agentId, segment.modelId) }
@@ -98,13 +100,36 @@ function lineNodes(segments: MessageSegment[], modelLabel: (instanceId: string, 
   });
 }
 
-export function draftToDoc(text: string, modelLabel: (instanceId: string, model: string) => string, contextOffsets?: ReadonlySet<number>): RichNodeJSON {
+export function attachmentNode(id: string): RichNodeJSON {
+  return { type: "attachment", attrs: { id } };
+}
+
+export function draftToDoc(
+  text: string,
+  modelLabel: (instanceId: string, model: string) => string,
+  contextOffsets?: ReadonlySet<number>,
+  positions: AttachmentPosition[] = [],
+): RichNodeJSON {
   let offset = 0;
+  let index = 0;
   return {
     type: "doc",
     content: text.split("\n").map((line) => {
-      const content = lineNodes(messageSegments(line, contextOffsets, offset), modelLabel);
-      offset += line.length + 1;
+      const content: RichNodeJSON[] = [];
+      const end = offset + line.length;
+      const append = (to: number) => {
+        content.push(...lineNodes(messageSegments(text.slice(offset, to), contextOffsets, offset), modelLabel));
+        offset = to;
+      };
+      while (index < positions.length) {
+        const item = positions[index];
+        if (!item || item.offset > end) break;
+        append(Math.max(offset, item.offset));
+        content.push(attachmentNode(item.id));
+        index++;
+      }
+      append(end);
+      offset++;
       return content.length > 0 ? { type: "paragraph", content } : { type: "paragraph" };
     }),
   };

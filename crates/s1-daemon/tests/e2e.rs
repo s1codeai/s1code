@@ -484,7 +484,7 @@ async fn messages_require_hello_and_unknown_ops_fail() {
 }
 
 #[tokio::test]
-async fn an_uploaded_image_is_claimed_by_the_message_that_sends_it() {
+async fn uploaded_images_and_files_are_claimed_by_the_message_that_sends_them() {
     use s1_protocol::ops::{
         AttachmentImageParams, AttachmentImageRead, AttachmentUpload, AttachmentUploadParams,
     };
@@ -508,6 +508,15 @@ async fn an_uploaded_image_is_claimed_by_the_message_that_sends_it() {
         .await
         .unwrap();
     assert!(pending.id.starts_with("pending-"));
+    let file = h
+        .client
+        .request::<AttachmentUpload>(&AttachmentUploadParams {
+            name: "notes.md".into(),
+            ..upload("text/markdown")
+        })
+        .await
+        .unwrap();
+    assert_eq!(file.kind, s1_protocol::attachment::AttachmentKind::File);
     let read = |thread_id: Option<&s1_protocol::ids::ThreadId>, attachment_id: &str| {
         AttachmentImageParams {
             thread_id: thread_id.cloned(),
@@ -532,7 +541,7 @@ async fn an_uploaded_image_is_claimed_by_the_message_that_sends_it() {
             text: String::new(),
             fresh_context: false,
             context: None,
-            attachments: vec![pending.clone()],
+            attachments: vec![pending.clone(), file],
         })
         .await
         .unwrap();
@@ -546,7 +555,8 @@ async fn an_uploaded_image_is_claimed_by_the_message_that_sends_it() {
             _ => None,
         })
         .expect("the user message keeps its image");
-    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[1].name, "notes.md");
+    assert!(!sent[1].id.starts_with("pending-"));
     assert!(!sent[0].id.starts_with("pending-"));
     assert_eq!(sent[0].name, "shot.png");
     let shown = h

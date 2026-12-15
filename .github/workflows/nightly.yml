@@ -1,0 +1,53 @@
+name: Nightly
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: '28 */3 * * *'
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  dispatch:
+    if: github.repository == 's1codeai/s1code' && (github.event_name == 'schedule' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    concurrency:
+      group: nightly
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      MIN_INTERVAL_SECONDS: 10800
+    steps:
+      - name: Start a nightly when one is due
+        run: |
+          HEAD_SHA=$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" -q .sha)
+          export HEAD_SHA
+          ci=$(gh run list --workflow ci.yml --commit "$HEAD_SHA" --limit 20 --json status,conclusion \
+            -q 'any(.[]; .conclusion == "success" or .status != "completed")')
+          if [[ "$ci" != true ]]; then
+            echo "CI has not passed for $HEAD_SHA."
+            exit 0
+          fi
+          blocked=$(gh run list --workflow release.yml --limit 50 --json event,status,conclusion,createdAt,headSha -q '
+            [.[] | select(.event != "push" and (.status != "completed" or .conclusion == "success"))][0]
+            | if . == null then ""
+              elif .headSha == env.HEAD_SHA then "No commits since the nightly started at \(.createdAt)."
+              elif now - (.createdAt | fromdateiso8601) < (env.MIN_INTERVAL_SECONDS | tonumber) then "The last nightly started at \(.createdAt)."
+              else "" end')
+          if [[ -n "$blocked" ]]; then
+            echo "$blocked"
+            exit 0
+          fi
+          gh workflow run release.yml --ref "$GITHUB_REF_NAME"

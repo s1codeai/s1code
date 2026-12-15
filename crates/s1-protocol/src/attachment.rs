@@ -28,17 +28,23 @@ string_enum! {
     }
 }
 
-pub fn check_image(mime_type: &str, size_bytes: u64) -> Result<(), AttachmentRejection> {
-    if !is_native_image_mime(mime_type) {
-        return Err(AttachmentRejection::UnsupportedType);
-    }
+pub fn check_upload(
+    mime_type: &str,
+    size_bytes: u64,
+) -> Result<AttachmentKind, AttachmentRejection> {
     if size_bytes == 0 {
         return Err(AttachmentRejection::Unreadable);
     }
     if size_bytes > MAX_IMAGE_BYTES {
         return Err(AttachmentRejection::TooLarge);
     }
-    Ok(())
+    if is_native_image_mime(mime_type) {
+        Ok(AttachmentKind::Image)
+    } else if mime_type.to_ascii_lowercase().starts_with("image/") {
+        Err(AttachmentRejection::UnsupportedType)
+    } else {
+        Ok(AttachmentKind::File)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
