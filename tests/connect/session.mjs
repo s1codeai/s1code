@@ -7,11 +7,20 @@ export async function session(endpoint, ticket, device) {
   url.searchParams.set("dpop", device(endpoint + "/ws", ticket, "GET"));
   const socket = new WebSocket(url);
   socket.binaryType = "arraybuffer";
+  const rpc = framedSession((data) => socket.send(data));
+  socket.addEventListener("message", ({ data }) => rpc.receive(data));
+  await once(socket, "open");
+  const closed = once(socket, "close");
+  await rpc.call("hello", { version: { major: 1, minor: 0 }, client_name: "Connect test", client_version: "0" });
+  return { ...rpc, closed, close: () => socket.close() };
+}
+
+export function framedSession(send) {
   const pending = new Map();
   const events = [];
   const changed = new EventTarget();
   let bytes = Buffer.alloc(0);
-  socket.addEventListener("message", ({ data }) => {
+  const receive = (data) => {
     bytes = Buffer.concat([bytes, Buffer.from(data)]);
     while (bytes.length >= 14 && bytes.length >= 4 + bytes.readUInt32BE(0)) {
       const end = 4 + bytes.readUInt32BE(0);
@@ -25,8 +34,7 @@ export async function session(endpoint, ticket, device) {
         changed.dispatchEvent(new Event("event"));
       }
     }
-  });
-  await once(socket, "open");
+  };
   const call = async (op, params = {}) => {
     const id = crypto.randomUUID();
     const reply = new Promise((resolve) => pending.set(id, resolve));
@@ -35,17 +43,14 @@ export async function session(endpoint, ticket, device) {
     header.writeUInt32BE(body.length + 10);
     header[4] = 1;
     header[5] = 2;
-    socket.send(Buffer.concat([header, body]));
+    send(Buffer.concat([header, body]));
     const response = await reply;
     assert.ok(response.ok, op + " " + JSON.stringify(response.error));
     return response.result;
   };
-  const closed = once(socket, "close");
-  await call("hello", { version: { major: 1, minor: 0 }, client_name: "Connect test", client_version: "0" });
   return {
     call,
-    closed,
-    close: () => socket.close(),
+    receive,
     async event(predicate) {
       while (!events.some(predicate)) await once(changed, "event");
       return events.find(predicate);

@@ -955,11 +955,13 @@ async fn updates_find_releases_through_connected_hosts_when_the_primary_cannot_c
         channel: ReleaseChannel::Stable,
     };
     let replies = [
+        Ok(None),
         Err(s1_protocol::RpcError::new(ErrorCode::InsufficientScope)),
         Ok(Some(release.clone())),
     ];
     let result = check_release(replies, future::ready).await;
     assert_eq!(result, Ok(Some(release)));
+    assert_eq!(check_release([Ok(None)], future::ready).await, Ok(None));
     let failure = s1_protocol::RpcError::new(ErrorCode::UpdateFailed)
         .with("failure", serde_json::json!({"code":"download_failed"}));
     assert_eq!(

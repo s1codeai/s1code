@@ -60,7 +60,7 @@ export function watchUpdateResults() {
       showToast(() => runResult(run), { key: failureToast, tone: "error", detail: () => joinParts(runFailures(run)) });
       return;
     }
-    const installed = run.agentsUpdated || run.daemonsUpdated || run.appTarget;
+    const installed = run.agentsUpdated || run.daemonsUpdated || run.desktopsUpdated || run.appTarget;
     showToast(() => runResult(run), { tone: run.postponed || !installed ? "info" : "success" });
     dismissUpdates();
   });

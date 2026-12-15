@@ -1,4 +1,4 @@
-import { View } from "nsh";
+import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { Row, SelectRow, settingText } from "../rows";
 import { setPref } from "../prefs";
@@ -6,21 +6,22 @@ import { agentsIn, environments, localEnvironment } from "../../../store/session
 import {
   appBuildInfo, checkUpdates, displayAppVersion, laterUpdates, setUpdateChannel, updateBusy, updateMachine, updates,
 } from "../../../store/updates";
-import type { UpdateChannel } from "../../../store/types";
+import type { UpdateChannel, UpdateRunView } from "../../../store/types";
 import { desktopText } from "../../../i18n/locale";
 import { AppMark } from "../../../ui/AppMark";
 import { Button } from "../../../ui/Button";
 import { SettingGroup, SettingHeroRow, SettingsHeader } from "../../../ui/Setting";
 import { busyStatus, errorStatus, warningStatus, type Status } from "../../../ui/Status";
-import type { IconName } from "../../../ui/icons";
+import { Popover, popoverRoom } from "../../../ui/Popover";
 import { Txt } from "../../../ui/Txt";
 import { environmentName } from "../../../shared/names";
 import { currentDaemonInfo } from "../daemon";
 import { closeSettings } from "../navigation";
 import { reportAsync, reveal } from "../../../shared/feedback";
+import { UpdateNotice } from "../../updates/UpdateNotice";
 import { requestUpdates } from "../../updates/dialog";
 import { checkingUpdates, noticeTargets, runClock, runStatus, updateSummary, visibleUpdateRun } from "../../updates/progress";
-import { appUpdateLabel, appVersions, updateChannel, updateFailure } from "../../updates/presentation";
+import { appUpdateLabel, appVersions, checkFailures, updateChannel } from "../../updates/presentation";
 import { formatAge } from "../../../i18n/format";
 import { openWelcome } from "../../welcome/Welcome";
 import { CopyButton } from "../../../shared/CopyButton";
@@ -67,15 +68,6 @@ export const aboutRows = () => [
   ...(localLog() ? [logs] : []),
 ];
 
-function checkFailures(): string[] {
-  const view = updates();
-  return [
-    view.appFailure && t("updates.appCheckFailed", { reason: updateFailure(view.appFailure) }),
-    view.releaseFailure && t("updates.checkFailed", { reason: updateFailure(view.releaseFailure) }),
-    view.agentFailure && t("updates.providerCheckFailed", { reason: updateFailure(view.agentFailure) }),
-  ].filter((text): text is string => Boolean(text));
-}
-
 function offerStatus(): Status | null {
   const view = updates();
   const targets = noticeTargets();
@@ -94,21 +86,37 @@ function appStatus(now: number): Status | null {
   const run = visibleUpdateRun();
   if (run) return runStatus(run, now);
   if (checkingUpdates()) return busyStatus(t("updates.checking"), { testID: "about-app-checking" });
-  const failures = checkFailures();
+  const failures = checkFailures(updates());
   if (failures.length) return errorStatus(failures.join(" "), { testID: "about-app-update-failure" });
   return offerStatus();
 }
 
-type AppAction = { label: string; icon?: IconName; press?: () => void };
+function AppUpdateButton() {
+  const shown = signal(false);
+  const room = popoverRoom(shown);
+  const fit = () => room.fit("bottom");
+  const available = () => noticeTargets().length > 0;
+  const label = () => {
+    if (checkingUpdates()) return t("updates.checkingShort");
+    return available() ? t("updates.view") : t("updates.check");
+  };
+  const change = (open: boolean) => {
+    shown.set(open);
+    if (open && !available() && !checkingUpdates()) checkUpdates("everything", true);
+  };
+  return (
+    <Popover open={shown()} onOpenChange={change} placement={fit().placement} align="end"
+      trigger={<Button testID="about-check-updates" buttonRef={room.ref} variant="outline"
+        icon={available() ? "arrow-down" : "refresh"} label={label()} selected={shown()} />}>
+      <UpdateNotice close={() => shown.set(false)} height={fit().height} />
+    </Popover>
+  );
+}
 
-function appAction(): AppAction {
-  const run = visibleUpdateRun();
-  if (run?.phase === "countdown") return { label: t("updates.later"), press: laterUpdates };
-  if (run?.phase === "finished") return { label: t("updates.retry"), icon: "refresh", press: () => requestUpdates("failed") };
-  if (run) return { label: t("updates.updating") };
-  if (checkingUpdates()) return { label: t("updates.checkingShort") };
-  if (noticeTargets().length) return { label: t("updates.updateAll"), icon: "arrow-down", press: () => requestUpdates() };
-  return { label: t("updates.check"), icon: "refresh", press: () => checkUpdates("everything", true) };
+function runAction(run: UpdateRunView) {
+  if (run.phase === "countdown") return { label: t("updates.later"), press: laterUpdates };
+  if (run.phase === "finished") return { label: t("updates.retry"), press: () => requestUpdates("failed") };
+  return { label: t("updates.updating"), press: undefined };
 }
 
 function AppRow() {
@@ -122,7 +130,6 @@ function AppRow() {
       ? t("settings.about.checkedNow")
       : t("settings.about.checkedAgo", { time: formatAge(checked, now()) });
   };
-  const action = () => appAction();
   return (
     <SettingHeroRow
       testID="about-app"
@@ -132,14 +139,11 @@ function AppRow() {
       description={description()}
       status={appStatus(now())}
     >
-      <Button
-        variant="outline"
-        icon={action().icon}
-        label={action().label}
-        disabled={!action().press}
-        onPress={() => action().press?.()}
-        testID="about-check-updates"
-      />
+      <If when={visibleUpdateRun()} else={<AppUpdateButton />}>{(run) => (
+        <Button testID="about-check-updates" variant="outline"
+          icon={run().phase === "finished" ? "refresh" : undefined}
+          label={runAction(run()).label} disabled={!runAction(run()).press} onPress={() => runAction(run()).press?.()} />
+      )}</If>
     </SettingHeroRow>
   );
 }

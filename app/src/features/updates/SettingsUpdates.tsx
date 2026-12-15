@@ -10,7 +10,7 @@ import { Txt } from "../../ui/Txt";
 import { SettingBlock, SettingGroup } from "../../ui/Setting";
 import { busyStatus, errorStatus, StatusLine, warningStatus, type Status } from "../../ui/Status";
 import { requestUpdates } from "./dialog";
-import { agentStatusText, progressText, skipText, updateFailure, updateMachineName } from "./presentation";
+import { agentStatusText, machineActionLabel, progressText, skipText, updateFailure, updateMachineName } from "./presentation";
 import { CopyButton } from "../../shared/CopyButton";
 
 export function FleetUpdateButton(props: { providerEnv?: string }) {
@@ -20,7 +20,7 @@ export function FleetUpdateButton(props: { providerEnv?: string }) {
   return (
     <If when={available()}>
       <Button testID={props.providerEnv ? "agents-update-all" : "environments-update-all"}
-        label={props.providerEnv ? t("updates.updateAll") : t("updates.updateDaemons")} icon="arrow-down"
+        label={props.providerEnv ? t("updates.updateAll") : machineActionLabel(updates().machines)} icon="arrow-down"
         variant="outline" disabled={updateBusy()} onPress={() => requestUpdates(props.providerEnv ? "agents" : "daemons", props.providerEnv)} />
     </If>
   );
@@ -61,13 +61,18 @@ function retryMachine(machine: UpdateMachineView) {
   else reportAsync(retryUpdates(machine.envId));
 }
 
+function machineButtonLabel(machine: UpdateMachineView) {
+  if (machine.action === "restartBundled") return t("updates.restart");
+  return machine.action === "updateDesktop" ? t("updates.updateApp") : t("updates.confirm");
+}
+
 export function MachineUpdateButton(props: { envId: string }) {
   return (
     <If when={updateMachine(props.envId)}>
       {(machine) => (
         <If when={machine().retry} else={
           <If when={machine().action}>
-            <Button variant="outline" icon="arrow-down" label={machine().action === "restartBundled" ? t("updates.restart") : t("updates.confirm")}
+            <Button variant="outline" icon="arrow-down" label={machineButtonLabel(machine())}
               disabled={updateBusy()} onPress={() => requestUpdates("machine", props.envId)} testID={`update-machine-${props.envId}`} />
           </If>
         }>
