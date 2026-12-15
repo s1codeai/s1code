@@ -6,8 +6,8 @@ import { pending } from "../../lib/timers";
 import { updates } from "../../store/updates";
 import type { UpdateRunView } from "../../store/types";
 import type { Status } from "../../ui/Status";
-import { versionMismatch } from "./notice";
-import { appUpdateLabel, progressText, updateMachineName } from "./presentation";
+import { machineNotice } from "./notice";
+import { appUpdateLabel, desktopTarget, progressText, updateMachineName } from "./presentation";
 import { runFailures } from "./results";
 
 export type RunMachine = UpdateRunView["machines"][number];
@@ -23,9 +23,11 @@ export const checkingUpdates = () => updates().loadingAgents || updates().loadin
 
 export function noticeTargets(): string[] {
   const view = updates();
+  const machines = view.machines.filter(machineNotice);
   return [
     view.appTarget && (view.appCanInstall || view.appUrl) ? t("updates.noticeVersion", { item: appUpdateLabel(view), version: view.appTarget }) : "",
-    view.hasDaemons || versionMismatch() ? t("updates.system") : "",
+    machines.some(desktopTarget) ? t("updates.remoteApps") : "",
+    machines.some((machine) => !desktopTarget(machine)) ? t("updates.system") : "",
     view.hasAgents ? t("updates.providers") : "",
   ].filter(Boolean);
 }
@@ -37,7 +39,7 @@ export function updateSummary(): string {
       ? t("updates.noticeVersion", { item: appUpdateLabel(view), version: view.appTarget })
       : t("updates.summaryApp", { version: view.appTarget })]
     : [];
-  const machines = view.machines.filter((machine) => machine.action || machine === versionMismatch()).length;
+  const machines = view.machines.filter(machineNotice).length;
   const agents = view.machines.flatMap((machine) => machine.agents.filter((agent) => agent.oneClick));
   const providers = agents.length > 2
     ? [tn("updates.resultAgents", agents.length)]

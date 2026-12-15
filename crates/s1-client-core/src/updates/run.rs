@@ -59,14 +59,15 @@ pub async fn check_release<T, F>(
 where
     F: Future<Output = Result<Option<s1_protocol::update::DaemonRelease>, s1_protocol::RpcError>>,
 {
-    let mut failure = Problem::Rpc(ErrorCode::Disconnected);
+    let mut result = Err(Problem::Rpc(ErrorCode::Disconnected));
     for host in hosts {
         match query(host).await {
-            Ok(release) => return Ok(release),
-            Err(error) => failure = Problem::from(error),
+            Ok(Some(release)) => return Ok(Some(release)),
+            Ok(None) => result = Ok(None),
+            Err(error) => result = result.map_err(|_| Problem::from(error)),
         }
     }
-    Err(failure)
+    result
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

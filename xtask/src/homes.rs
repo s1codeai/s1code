@@ -317,6 +317,15 @@ const HOMES: &[Home] = &[
         fix: "merge usage across machines in s1-client-core",
     },
     Home {
+        name: "update-submission",
+        pattern: r"\bstartUpdates\s*\(",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/features/updates/dialog.tsx"],
+        fix: "submit the confirmed plan through submitUpdates to preserve its target keys and interruption count",
+    },
+    Home {
         name: "app-updater-bridge",
         pattern: r#"from\s+["']nsh/updater["']"#,
         scan: APP,
@@ -1214,6 +1223,11 @@ mod tests {
     #[test]
     fn regression_rules_separate_failures_from_intentional_operations() {
         for (name, bad, good) in [
+            (
+                "update-submission",
+                "await Client.startUpdates(scope, env, agent, keys, count)",
+                "await submitUpdates(plan, request)",
+            ),
             (
                 "popover-content",
                 "<InPopover.Provider value={true}>",

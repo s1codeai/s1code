@@ -6,20 +6,21 @@ import { join, resolve } from "node:path";
 import { expect } from "@playwright/test";
 
 export type Peer = {
+  socket: string;
   command: (...args: string[]) => string;
   run: (...args: string[]) => Promise<string>;
   invitation: () => URL;
   stop: () => Promise<void>;
 };
 
-export async function startPeer(extra: Record<string, string> = {}): Promise<Peer> {
+export async function startPeer(extra: Record<string, string> = {}, supervised = false): Promise<Peer> {
   const home = mkdtempSync("/tmp/s1-paired-");
   const socket = join(home, "d.sock");
   const binary = resolve("../../target/debug/s1-daemon");
   const env = { ...process.env, S1_HOME: home, S1_SOCKET: socket, S1_FAKE_AGENT: "1", S1_LOG: "info", S1_REMOTE_BIND: "127.0.0.1:0", ...extra };
   mkdirSync(join(home, "web"));
   writeFileSync(join(home, "web/index.html"), "<!doctype html><title>s1code fixture</title>");
-  const peer = spawn(binary, ["--socket", socket, "serve"], { env, stdio: ["ignore", "pipe", "pipe"] });
+  const peer = spawn(binary, ["--socket", socket, "serve", ...(supervised ? ["--supervised"] : [])], { env, stdio: ["ignore", "pipe", "pipe"] });
   const exited = once(peer, "exit");
   const stop = async () => {
     peer.kill("SIGTERM");
@@ -49,7 +50,7 @@ export async function startPeer(extra: Record<string, string> = {}): Promise<Pee
     expect(line).toBeDefined();
     return new URL(line!.slice("Pairing URL: ".length));
   };
-  return { command, run, invitation, stop };
+  return { socket, command, run, invitation, stop };
 }
 
 export type Reply<T = Record<string, unknown>> = { ok: boolean; result?: T; error?: { code: string } };

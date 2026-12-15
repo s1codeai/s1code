@@ -2,7 +2,7 @@ import { computed, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatDuration, joinParts } from "../../i18n/format";
 import { dismissToast } from "../../ui/Toast";
-import { detachUpdates, dismissUpdates, laterUpdates, updates } from "../../store/updates";
+import { detachUpdates, dismissUpdates, laterUpdates } from "../../store/updates";
 import type { UpdateRunView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { IconButton } from "../../ui/IconButton";
@@ -10,16 +10,17 @@ import type { IconName } from "../../ui/icons";
 import { LevelBar } from "../../ui/ContextBar";
 import { Pop, ProgressRing } from "../../ui/motion";
 import { floating, type Tone } from "../../ui/styles";
-import { Popover } from "../../ui/Popover";
+import { Popover, popoverRoom } from "../../ui/Popover";
 import { errorStatus, StatusLine, warningStatus, type Status } from "../../ui/Status";
 import { Txt } from "../../ui/Txt";
-import { ReleaseNotes, requestUpdates } from "./dialog";
-import { dismissUpdateNotice, updateNoticeShown, versionMismatch } from "./notice";
+import { requestUpdates } from "./dialog";
+import { noticeLabel, UpdateNotice } from "./UpdateNotice";
+import { updateNoticeShown } from "./notice";
 import {
   activeMachines, checkingUpdates, noticeTargets, runClock, runLabel, runPercent, runText, slowMachine,
   visibleUpdateRun, type RunMachine,
 } from "./progress";
-import { appUpdateLabel, appVersions, progressText, updateFailure, updateMachineName, updateTargetName } from "./presentation";
+import { progressText, updateFailure, updateMachineName } from "./presentation";
 import { failureToast } from "./results";
 
 export { visibleUpdateRun } from "./progress";
@@ -31,64 +32,6 @@ export function FloatingUpdate(props: { shown: boolean }) {
         <UpdateControl />
       </Pop>
     </If>
-  );
-}
-
-function noticeLabel() {
-  if (checkingUpdates()) return t("updates.checking");
-  const view = updates();
-  if (noticeTargets().length === 1) {
-    if (view.hasAgents) return t("updates.updateAgents");
-    if (view.hasDaemons || versionMismatch()) return t("updates.updateDaemons");
-    if (view.appTarget) return t("updates.noticeVersion", { item: appUpdateLabel(view), version: view.appTarget });
-  }
-  return t("updates.everything");
-}
-
-function NoticeDetails(props: { close: () => void }) {
-  const view = () => updates();
-  const lines = computed(() => {
-    const current = view();
-    const app = current.appTarget ? [{ key: "app", name: t("settings.about.product"), versions: appVersions(current) }] : [];
-    const machines = current.machines.flatMap((machine) => {
-      const daemon = machine.action
-        ? [{ key: `daemon:${machine.envId}`, name: updateTargetName(machine), versions: t("updates.versions", { current: machine.current ?? "—", target: machine.target ?? "—" }) }]
-        : [];
-      const agents = machine.agents.filter((agent) => agent.oneClick).map((agent) => ({
-        key: `agent:${machine.envId}:${agent.agentId}`,
-        name: agent.name,
-        versions: t("updates.versions", { current: agent.current ?? "—", target: agent.latest ?? "—" }),
-      }));
-      return [...daemon, ...agents];
-    });
-    return [...app, ...machines];
-  });
-  return (
-    <View class="w-[290px] gap-2 p-3" testID="updates-notice-popover">
-      <Txt weight="semibold">{noticeLabel()}</Txt>
-      <View class="gap-1">
-        <Each of={lines()} key={(line) => line.key}>{(line) => (
-          <View class="min-w-0 flex-row justify-between gap-2">
-            <Txt size="small" weight="medium" lines={1} shrink>{line().name}</Txt>
-            <Txt size="small" tone="3" tabular lines={1} shrink>{line().versions}</Txt>
-          </View>
-        )}</Each>
-      </View>
-      <If when={view().appNotes}>{(notes) => <ReleaseNotes notes={notes()} />}</If>
-      <View class="flex-row justify-end gap-1.5">
-        <If when={updateNoticeShown()}>
-          <Button testID="updates-dismiss-notice" label={t("updates.dismissNotice")} onPress={() => {
-            dismissUpdateNotice();
-            props.close();
-          }} />
-        </If>
-        <Button testID="updates-notice-start" variant="outline" icon="arrow-down" label={t("updates.updateAll")}
-          disabled={checkingUpdates()} onPress={() => {
-            props.close();
-            requestUpdates();
-          }} />
-      </View>
-    </View>
   );
 }
 
@@ -164,6 +107,8 @@ function ProgressDetails(props: { run: UpdateRunView; label: string; slow?: RunM
 function UpdateControl(props: { closeDrawer?: () => void }) {
   const now = runClock();
   const shown = signal(false);
+  const room = popoverRoom(shown);
+  const fit = () => room.fit("top");
   const phase = computed(() => visibleUpdateRun()?.phase);
   const slow = computed(() => {
     const run = visibleUpdateRun();
@@ -201,14 +146,14 @@ function UpdateControl(props: { closeDrawer?: () => void }) {
   };
   const change = (open: boolean) => {
     if (open && phase() === "finished") dismissToast(failureToast);
-    if (open && !visibleUpdateRun() && checkingUpdates()) return;
     shown.set(open);
   };
   return (
     <View class="relative shrink-0 self-center" testID={visibleUpdateRun() ? "updates-capsule" : undefined}>
-      <Popover open={shown()} onOpenChange={change} placement="top" align="end"
+      <Popover open={shown()} onOpenChange={change} placement={fit().placement} align="end"
         trigger={
           <IconButton
+            buttonRef={room.ref}
             testID="sidebar-updates"
             icon={icon()}
             tone={tone()}
@@ -218,7 +163,7 @@ function UpdateControl(props: { closeDrawer?: () => void }) {
             tip={shown() ? false : { placement: "top", detail: visibleUpdateRun() ? undefined : joinParts(noticeTargets()) }}
           />
         }>
-        <If when={visibleUpdateRun()} else={<NoticeDetails close={close} />}>{(run) => (
+        <If when={visibleUpdateRun()} else={<UpdateNotice close={close} height={fit().height} />}>{(run) => (
           <ProgressDetails run={run()} now={now()} slow={slow()} label={label()} close={close} />
         )}</If>
       </Popover>
@@ -229,7 +174,7 @@ function UpdateControl(props: { closeDrawer?: () => void }) {
 
 export function SidebarUpdate(props: { closeDrawer: () => void }) {
   return (
-    <If when={visibleUpdateRun() || updates().loadingAgents || updateNoticeShown()}>
+    <If when={visibleUpdateRun() || updateNoticeShown()}>
       <UpdateControl closeDrawer={props.closeDrawer} />
     </If>
   );
