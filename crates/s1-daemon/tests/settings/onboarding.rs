@@ -341,6 +341,7 @@ async fn welcome_scans_three_histories_and_atomically_imports_visible_resumable_
         assert!(h.store.agent_session(&t.thread_id).unwrap().is_some());
         let (_, rows, _) = h.store.snapshot(&t.thread_id, 10).unwrap();
         assert_eq!(rows.len(), 2);
+        assert_eq!(t.latest_user_message_at, Some(rows[0].created_at));
         assert!(matches!(&rows[1].body,ItemBody::AgentMsg{text} if text=="Answer"));
     }
 }

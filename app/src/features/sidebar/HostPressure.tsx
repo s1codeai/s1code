@@ -1,7 +1,6 @@
-import { computed, signal, View } from "nsh";
+import { computed, View } from "nsh";
 import { t } from "nsh/i18n";
 import { joinDots, storageSize } from "../../i18n/format";
-import { pending } from "../../lib/timers";
 import { hostPressures } from "../../store/hostPressure";
 import { environmentOf, isOnline, LOCAL } from "../../store/session";
 import type { HostPressureKind, HostPressureView } from "../../store/types";
@@ -11,6 +10,7 @@ import { Pop } from "../../ui/motion";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { dismissals, hide, shownKinds, titleGroup, titleGroups, type HideChoice, type Strained } from "./hostPressureHide";
+import { sidebarNow } from "./view";
 
 type Group = ReturnType<typeof titleGroup>;
 
@@ -125,18 +125,16 @@ function MachinesSummary(props: { strained: Strained[] }) {
 }
 
 export function HostPressureButton() {
-  const now = signal(Date.now());
-  pending().every(60_000, () => now.set(Date.now()));
   const strained = computed((): Strained[] => hostPressures()
     .filter(({ envId }) => isOnline(envId))
-    .map(({ envId, pressure }) => ({ envId, pressure, kinds: shownKinds(dismissals(), envId, pressure, now()) }))
+    .map(({ envId, pressure }) => ({ envId, pressure, kinds: shownKinds(dismissals(), envId, pressure, sidebarNow()) }))
     .filter((entry) => entry.kinds.length > 0)
     .sort((left, right) => Number(right.envId === LOCAL) - Number(left.envId === LOCAL)));
   const label = () => title(strained());
   const choose = (choice: HideChoice) => {
     const at = Date.now();
     dismissals.set(hide(dismissals(), strained(), choice, at));
-    now.set(at);
+    sidebarNow.set(at);
   };
   return (
     <If when={strained().length > 0}>

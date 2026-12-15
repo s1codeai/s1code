@@ -313,6 +313,7 @@ pub struct ThreadView {
     pub pinned_at: Option<f64>,
     pub creation_source: CreationSource,
     pub created_at: f64,
+    pub latest_user_message_at: Option<f64>,
     pub updated_at: f64,
 }
 
@@ -437,6 +438,7 @@ pub fn thread(
         pinned_at: t.organization.pinned_at.bridge(),
         creation_source: t.creation_source.into(),
         created_at: t.created_at as f64,
+        latest_user_message_at: t.latest_user_message_at.bridge(),
         updated_at: t.updated_at as f64,
     }
 }

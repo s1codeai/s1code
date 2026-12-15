@@ -33,9 +33,13 @@ impl Store {
             return Ok(false);
         }
         threads::insert_thread(&tx, thread, BranchName::Final, None)?;
+        thread.latest_user_message_at = items
+            .iter()
+            .filter_map(|(at, body)| matches!(body, ItemBody::UserMsg { .. }).then_some(*at))
+            .max();
         tx.execute(
-            "UPDATE threads SET agent_session_id=?2, context_agent_id=agent_id WHERE thread_id=?1",
-            params![thread.thread_id.as_str(), native],
+            "UPDATE threads SET agent_session_id=?2, context_agent_id=agent_id, latest_user_message_at=?3 WHERE thread_id=?1",
+            params![thread.thread_id.as_str(), native, thread.latest_user_message_at],
         )?;
         let mut turn = TurnId::new();
         for (at, body) in items {

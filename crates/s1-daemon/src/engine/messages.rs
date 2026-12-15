@@ -106,6 +106,9 @@ impl Engine {
             .enqueue(thread_id, client_msg_id, message, now_ms())?
         {
             Enqueued::New(entry, seq) => {
+                if entry.is_user_authored() {
+                    self.hub().thread_upserted(&self.store().thread(thread_id)?);
+                }
                 if let Some(seq) = seq {
                     self.hub()
                         .publish_thread(thread_id, seq, &entry.pending_event());

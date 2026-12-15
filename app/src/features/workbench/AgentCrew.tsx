@@ -147,7 +147,7 @@ function ProgressRow(props: { member: CrewMember; compact?: boolean; nested?: bo
   const waiting = () => props.member.requests > 0;
   const time = () => {
     const duration = crewDuration(thread());
-    return duration === undefined ? formatAge(thread().updatedAt, Date.now(), true) : t("crew.took", { duration: formatDuration(duration) });
+    return duration === undefined ? formatAge(thread().updatedAt, Date.now(), "short") : t("crew.took", { duration: formatDuration(duration) });
   };
   return (
     <Pressable shape="row" label={accessibleName(props.member)}

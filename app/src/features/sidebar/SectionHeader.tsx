@@ -14,7 +14,7 @@ export function SectionHeader(props: { label: string; open: boolean; testID: str
       onMouseLeave={() => hovered.set(false)}
     >
       <Pressable testID={props.testID} label={props.label} shape="fill" onPress={props.onToggle}>
-        <Txt size="nav" tone="3" hoverTone="2" lines={1}>
+        <Txt size="nav" opticalCenter="label" tone="3" hoverTone="2" lines={1}>
           {props.label}
         </Txt>
         <If when={hovered() || !props.open}>

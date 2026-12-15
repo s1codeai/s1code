@@ -1060,6 +1060,18 @@ time.daysAgo:
   en: "%{n}d"
   zh-CN: "%{n} 天"
 
+time.narrowMinutes:
+  en: "%{n}m"
+  zh-CN: "%{n}分"
+
+time.narrowHours:
+  en: "%{n}h"
+  zh-CN: "%{n}时"
+
+time.narrowDays:
+  en: "%{n}d"
+  zh-CN: "%{n}天"
+
 new.project:
   en: "Workspace"
   zh-CN: "工作区"
@@ -2371,8 +2383,8 @@ sidebar.ordering:
   zh-CN: "排序"
 
 sidebar.ordering.updated:
-  en: "Updated"
-  zh-CN: "最近更新"
+  en: "Last sent"
+  zh-CN: "最近发送"
 
 sidebar.ordering.created:
   en: "Created"

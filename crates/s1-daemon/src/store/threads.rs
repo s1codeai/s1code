@@ -74,6 +74,7 @@ impl Store {
                 Self::enqueue_in(&tx, &thread.thread_id, &key, message, at)?
             {
                 thread.last_seq = seq;
+                thread.latest_user_message_at = Some(at);
             }
         }
         tx.commit()?;
@@ -612,6 +613,7 @@ impl NewThread {
             background: Vec::new(),
             archived: false,
             created_at: at,
+            latest_user_message_at: None,
             updated_at: at,
         }
     }

@@ -240,7 +240,7 @@ const THREAD_SELECT: &str =
                 'kind', 'question', 'created_at', json_extract(payload_json, '$.created_at'))
          FROM thread_items WHERE thread_id = threads.thread_id AND kind = 'question'
            AND json_extract(payload_json, '$.status') IN ('pending', 'running')
-         ORDER BY first_seq LIMIT 1)) END, worktree_removed, worktree_recovery, worktree_setup, service_tier, local_checkout_branch, pull_requests, issues, background
+         ORDER BY first_seq LIMIT 1)) END, worktree_removed, worktree_recovery, worktree_setup, service_tier, local_checkout_branch, pull_requests, issues, background, latest_user_message_at
     FROM threads";
 
 const PROJECT_SELECT: &str =
@@ -288,6 +288,7 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         background: r.json_opt(38)?.unwrap_or_default(),
         archived: r.get::<_, Option<i64>>(12)?.is_some(),
         created_at: r.get(13)?,
+        latest_user_message_at: r.get(39)?,
         updated_at: r.get(14)?,
         effort: r.get(15)?,
         service_tier: r.get(34)?,

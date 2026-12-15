@@ -1,4 +1,5 @@
 import { computed, signal } from "nsh";
+import { formatAge } from "../../i18n/format";
 import { clamp } from "../../lib/collections";
 import { flag, json, loadStored, persisted, strings, writeStoredInBackground, type Codec } from "../../lib/persisted";
 import { isCompact } from "../../ui/layout";
@@ -187,6 +188,34 @@ export function rowState(thread: ThreadView): RowState {
   return "done";
 }
 
+const sortTime: Record<Ordering | "pinned", (thread: ThreadView) => number> = {
+  updated: (thread) => thread.latestUserMessageAt ?? thread.createdAt,
+  created: (thread) => thread.createdAt,
+  pinned: (thread) => thread.pinnedAt ?? 0,
+};
+
+export const sidebarNow = signal(Date.now());
+
+export function threadAge(thread: ThreadView): string {
+  return formatAge(sortTime[viewState().ordering](thread), sidebarNow(), "narrow");
+}
+
+function threadOrder(ordering: Ordering | "pinned") {
+  const time = sortTime[ordering];
+  return (a: ThreadView, b: ThreadView) => {
+    const delta = time(b) - time(a);
+    if (delta !== 0) return delta;
+    const left = threadKey(a);
+    const right = threadKey(b);
+    if (left === right) return 0;
+    return left < right ? 1 : -1;
+  };
+}
+
+export function sortThreads(list: ThreadView[], ordering: Ordering | "pinned" = viewState().ordering): ThreadView[] {
+  return [...list].sort(threadOrder(ordering));
+}
+
 export function childrenByParent(all: ThreadView[]): Map<string, ThreadView[]> {
   const groups = new Map<string, ThreadView[]>();
   for (const thread of all) {
@@ -196,6 +225,8 @@ export function childrenByParent(all: ThreadView[]): Map<string, ThreadView[]> {
     if (children) children.push(thread);
     else groups.set(parent, [thread]);
   }
+  const compare = threadOrder(viewState().ordering);
+  for (const children of groups.values()) children.sort(compare);
   return groups;
 }
 
@@ -204,11 +235,6 @@ export function hiddenUrgency(children: ThreadView[]): RowState | null {
   if (states.includes("attention")) return "attention";
   if (states.includes("error")) return "error";
   return null;
-}
-
-export function sortThreads(list: ThreadView[]): ThreadView[] {
-  const key = viewState().ordering === "created" ? "createdAt" : "updatedAt";
-  return [...list].sort((a, b) => b[key] - a[key]);
 }
 
 export function keepOrderWhileRenaming(rows: () => ThreadView[], family?: () => ThreadView[]) {
