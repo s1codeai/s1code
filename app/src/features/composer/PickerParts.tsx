@@ -1,41 +1,8 @@
 import { signal, View, type JSX, type ViewRef } from "nsh";
 import { Icon } from "../../ui/Icon";
-import { Kbd } from "../../ui/Kbd";
 import { Pressable } from "../../ui/Pressable";
 import { ClipText, Tip, type TipProps } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
-
-export type RailTileProps = {
-  buttonRef?: (button: ViewRef) => void;
-  showName?: boolean;
-  label: string;
-  selected: boolean;
-  disabled?: boolean;
-  tooltip?: JSX.Element;
-  testID?: string;
-  children: JSX.Element;
-  onPress: () => void;
-};
-
-export function RailTile(props: RailTileProps) {
-  return (
-    <View class="relative w-full items-center">
-      <Pressable
-        testID={props.testID}
-        buttonRef={props.buttonRef}
-        label={props.label}
-        shape={props.showName ? "option" : "tile"}
-        selected={props.selected}
-        disabled={props.disabled}
-        tooltip={props.tooltip}
-        onPress={props.onPress}
-      >
-        {props.children}
-        <If when={props.showName}><Txt size="small" lines={1} grow>{props.label}</Txt></If>
-      </Pressable>
-    </View>
-  );
-}
 
 export type PickerRowProps = {
   buttonRef?: (button: ViewRef) => void;
@@ -45,8 +12,7 @@ export type PickerRowProps = {
   checked: boolean;
   inlineCheck?: boolean;
   disabled?: boolean;
-  shortcut?: string;
-  shortcutColumn?: boolean;
+  trailing?: JSX.Element;
   accessory?: JSX.Element;
   accessoryShown?: boolean;
   tooltip?: Pick<TipProps, "label" | "detail">;
@@ -96,6 +62,7 @@ export function PickerRow(props: PickerRowProps) {
           </View>
         )}
       </If>
+      {props.trailing}
       <If when={!props.inlineCheck}>
         <View class="w-3 shrink-0 items-center">
           <If when={props.checked}>
@@ -109,29 +76,7 @@ export function PickerRow(props: PickerRowProps) {
           {props.accessory}
         </View>
       </If>
-      <If when={props.shortcutColumn}>
-        <View class="w-9 shrink-0 flex-row justify-end">
-          <If when={props.shortcut}>{(keys) => <Kbd keys={keys()} />}</If>
-        </View>
-      </If>
     </Pressable>
-  );
-}
-
-export function PickerHeader(props: { title: string; detail?: string }) {
-  return (
-    <View class="h-9 shrink-0 flex-row items-center justify-between gap-2 border-b border-line-1 px-1">
-      <Txt tone="2" weight="medium" lines={1}>
-        {props.title}
-      </Txt>
-      <If when={props.detail}>
-        {(detail) => (
-          <Txt size="small" tone="3" lines={1} shrink>
-            {detail()}
-          </Txt>
-        )}
-      </If>
-    </View>
   );
 }
 

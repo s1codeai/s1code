@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { dismissPicker } from "../PickerTestKit";
 
 const sizes = [
   { tier: "wide", width: 1000, height: 640 },
@@ -16,16 +17,13 @@ for (const locale of ["en", "zh-CN"]) {
         await app.press("id:agent-menu");
         await app.waitUntil(() => app.enabled("id:agent-claude"), { timeout: 10000 });
         await app.press("id:agent-claude");
-        await app.waitFor("id:model-opus");
-        await app.press("id:model-opus");
-        await app.waitFor("id:effort-high");
-        await app.press("id:effort-high");
-        await app.waitUntil(() => app.accessibility("id:effort-high")?.selected === true);
-        const model = app.layout("id:model-opus")!;
-        const effort = app.layout("id:effort-high")!;
-        expect(size.tier === "narrow" ? effort.y > model.y + model.height : effort.x > model.x + model.width).toBe(true);
-        expect(app.layout("id:picker-search")?.clipped).toBe(false);
+        await app.waitFor("id:picker-effort");
+        expect(app.layout("id:picker-effort")?.clipped).toBe(false);
         await app.screenshot(`app/shots/picker-${locale}-${theme}-${size.tier}.png`);
+        await app.press("id:picker-open-search");
+        await app.waitFor("id:picker-models");
+        expect(app.layout("id:picker-search")?.clipped).toBe(false);
+        await app.screenshot(`app/shots/picker-catalog-${locale}-${theme}-${size.tier}.png`);
       }, 60000);
     }
   }
@@ -50,6 +48,7 @@ test("Claude exposes older models by scrolling and by their original IDs", async
   await app.waitFor("id:agent-menu", { timeout: 10000 });
   await app.press("id:agent-menu");
   await app.waitUntil(() => app.enabled("id:agent-claude"), { timeout: 10000 });
+  await app.press("id:picker-open-search");
   await app.press("id:agent-claude");
   await app.waitFor("id:model-opus");
   await app.waitFor("id:picker-model-count");
@@ -62,11 +61,10 @@ test("Claude exposes older models by scrolling and by their original IDs", async
   await app.waitFor("id:model-opus", { state: "gone" });
   await app.press("id:model-claude-opus-4-6");
   await app.waitFor("id:agent-menu >> text:Opus 4.6");
+  await app.waitFor("id:picker-card");
+  expect(app.shows("id:effort-max")).toBe(true);
   expect(app.shows("id:effort-xhigh")).toBe(false);
-  await app.press("id:effort-max");
-  await app.waitFor("id:agent-menu >> text:最高");
-  expect(app.value("id:picker-search")).toBe("claude-opus-4-6");
-  await app.screenshot("app/shots/picker-claude-search.png");
+  await app.screenshot("app/shots/picker-claude-older.png");
 }, 60000);
 
 for (const locale of ["en", "zh-CN"]) {
@@ -80,23 +78,19 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:new-agent-menu");
     await app.waitUntil(() => app.enabled("id:new-agent-claude"), { timeout: 10000 });
     await app.press("id:new-agent-claude");
-    await app.waitFor("id:model-opus");
-    await app.press("id:model-opus");
-    await app.waitFor("id:effort-default");
-    await app.press("id:effort-default");
-    await app.waitUntil(() => app.accessibility("id:effort-default")?.selected === true);
+    await app.waitFor("id:picker-effort");
+    expect(app.enabled("id:picker-speed")).toBe(true);
     await app.screenshot(`app/shots/picker-fast-${locale}.png`);
+    await app.press("id:picker-open-search");
     await app.press("id:model-claude-haiku-4-5-20251001");
     await app.waitFor("id:effort-high", { state: "gone" });
-    expect(app.shows("id:picker-search")).toBe(true);
-    expect(app.enabled("id:picker-speed-fast")).toBe(false);
+    expect(app.enabled("id:picker-speed")).toBe(false);
     await app.hover("id:picker-speed");
     await app.waitFor(locale === "en" ? "text:This model has no fast mode." : "text:这个模型不支持快速模式。");
     await app.screenshot(`app/shots/picker-no-fast-${locale}.png`);
+    await app.press("id:picker-open-search");
     await app.press("id:new-agent-codex");
     await app.waitFor("id:model-o9-mini");
-    expect(app.enabled("id:picker-speed-fast")).toBe(false);
-    expect(app.shows("id:permission-menu")).toBe(true);
     await app.screenshot(`app/shots/picker-other-agent-${locale}.png`);
     await app.hover("id:model-o9-mini");
     await app.press("id:favorite-o9-mini");
@@ -131,28 +125,17 @@ test("Claude restores its model and reasoning after a Codex round trip", async (
   await app.press("id:new-agent-menu");
   await app.waitUntil(() => app.enabled("id:new-agent-claude"), { timeout: 10000 });
   await app.press("id:new-agent-claude");
-  await app.waitFor("id:model-fable");
+  await app.press("id:picker-open-search");
   await app.press("id:model-fable");
-  await app.waitFor("id:effort-high");
-  await app.press("id:effort-high");
-  await app.waitUntil(() => app.accessibility("id:effort-high")?.selected === true);
-  await app.press("id:picker-speed-fast");
-  await app.waitUntil(() => app.accessibility("id:picker-speed-fast")?.selected === true);
+  await app.waitFor("id:new-agent-menu >> text:Fable");
+  await app.press("id:picker-speed");
+  await app.waitUntil(() => app.accessibility("id:picker-speed")?.selected === true);
+  const level = app.accessibility("id:picker-effort")?.value;
   await app.press("id:new-agent-codex");
-  await app.waitFor("id:model-gpt-6-luna");
-  expect(app.accessibility("id:effort-high")?.selected).toBe(true);
-  await app.press("id:model-gpt-6-luna");
-  await app.waitFor("id:effort-high", { state: "gone" });
-  expect(app.shows("id:picker-search")).toBe(true);
+  await app.waitFor("id:new-agent-menu >> text:GPT");
   await app.press("id:new-agent-claude");
-  await app.waitFor("id:model-fable");
-  await app.press("id:model-fable");
-  await app.waitUntil(() => app.accessibility("id:effort-high")?.selected === true);
-  await app.keyboard.press("escape");
-  await app.waitFor("id:picker-search", { state: "gone" });
-  await app.press("id:new-agent-menu");
-  await app.waitFor("id:effort-high");
-  expect(app.shows("id:new-agent-menu >> text:High")).toBe(true);
-  expect(app.accessibility("id:effort-high")?.selected).toBe(true);
-  expect(app.accessibility("id:picker-speed-fast")?.selected).toBe(true);
+  await app.waitFor("id:new-agent-menu >> text:Fable");
+  expect(app.accessibility("id:picker-effort")?.value).toBe(level);
+  expect(app.accessibility("id:picker-speed")?.selected).toBe(true);
+  await dismissPicker(app);
 }, 60000);

@@ -7,7 +7,6 @@ async function start(page: Page, prompt: string) {
   await page.getByTestId("nav-new").click();
   await page.getByTestId("new-agent-menu").click();
   await page.getByTestId("new-agent-fake").click();
-  await page.getByTestId("picker-search").locator("input").fill("tools");
   await pickScenario(page, "tools");
   await page.locator("textarea").fill(prompt);
   await page.getByTestId("new-send").click();

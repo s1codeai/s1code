@@ -169,12 +169,7 @@ export function ProgressRing(props: {
   const turn = Math.PI * 2;
   const waiting = () => props.percent == null;
   const end = animatedValue(() => top + turn * clamp((props.percent ?? 0) / 100, 0, 1), waiting);
-  const angle = createAnimatedValue(0);
-  watch(computed(() => waiting() && !reduceMotion()), (spin) => {
-    if (!spin) return;
-    void angle.keyframes([0, turn], { duration: 1100, easing: "linear", iterations: "infinite" });
-    return () => angle.set(0);
-  });
+  const angle = loopedValue(waiting, turn, 1100);
   return (
     <Canvas
       testID={props.testID}
@@ -212,13 +207,15 @@ export function ProgressRing(props: {
   );
 }
 
-export type SwapKind = "pop" | "fade" | "rise" | "drop";
+export type SwapKind = "pop" | "fade" | "rise" | "drop" | "forward" | "back";
 
 const swaps: Record<SwapKind, MotionSpec> = {
   pop: { duration: 280, easing: "easeOut", keyframes: { opacity: [0, 1, 1], scale: [0.55, 1.08, 1] } },
   fade: { duration: 180, easing: "easeOut", keyframes: { opacity: [0, 1] } },
   rise: { duration: 220, easing: [0.2, 0.8, 0.2, 1], keyframes: { opacity: [0, 1], translateY: [6, 0] } },
   drop: { duration: 220, easing: [0.2, 0.8, 0.2, 1], keyframes: { opacity: [0, 1], translateY: [-6, 0] } },
+  forward: { duration: 280, easing: [0.2, 0.8, 0.2, 1], keyframes: { opacity: [0, 1], translateX: [26, 0] } },
+  back: { duration: 280, easing: [0.2, 0.8, 0.2, 1], keyframes: { opacity: [0, 1], translateX: [-26, 0] } },
 };
 
 export function Swap(props: { value: unknown; kind?: SwapKind | ((next: unknown, previous: unknown) => SwapKind); identity?: unknown; class?: string; children: JSX.Element }) {
@@ -418,7 +415,7 @@ export function glide(change: () => unknown, identity?: () => unknown, spring: S
   };
 }
 
-export function animatedValue(value: () => number, identity?: () => unknown, spring: SpringName = "smooth"): AnimatedValue {
+export function animatedValue(value: () => number, identity?: () => unknown, spring: SpringName | (() => SpringName) = "smooth"): AnimatedValue {
   let current = untracked(value);
   const node = createAnimatedValue(current);
   const animate = changeGate(identity ?? (() => true), value);
@@ -426,8 +423,32 @@ export function animatedValue(value: () => number, identity?: () => unknown, spr
     const go = untracked(animate);
     if (next === current) return;
     current = next;
-    if (go) void node.spring(next, springs[spring]);
+    if (go) void node.spring(next, springs[typeof spring === "function" ? spring() : spring]);
     else node.set(next);
+  });
+  return node;
+}
+
+export function crossfade<T>(value: () => T, duration = 380): { previous: () => T; progress: AnimatedValue } {
+  const previous = signal(untracked(value));
+  const progress = createAnimatedValue(1);
+  let current = untracked(value);
+  changes(value, (next) => {
+    previous.set(current);
+    current = next;
+    if (!untracked(moving)) return progress.set(1);
+    progress.set(0);
+    void progress.timing(1, { duration, easing: "linear" });
+  });
+  return { previous: () => previous(), progress };
+}
+
+export function loopedValue(active: () => boolean, end: number, duration: number): AnimatedValue {
+  const node = createAnimatedValue(0);
+  watch(computed(() => active() && !reduceMotion()), (run) => {
+    if (!run) return;
+    void node.keyframes([0, end], { duration, easing: "linear", iterations: "infinite" });
+    return () => node.set(0);
   });
   return node;
 }

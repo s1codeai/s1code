@@ -1,12 +1,13 @@
-import { pixelRatio, reduceMotion, signal, Text, token, type JSX } from "nsh";
+import { pixelRatio, reduceMotion, signal, Text, token, type AnimatedNode, type JSX } from "nsh";
 import { capDrop, capLift, type LaidLine } from "./capLift";
 import { classes, textTone, type Tone } from "./styles";
 
-export type TxtSize = "ui" | "nav" | "small" | "kbd" | "step" | "code" | "title" | "heading" | "hero" | "stat" | "display";
+export type TxtSize = "ui" | "nav" | "small" | "kbd" | "step" | "code" | "title" | "level" | "heading" | "hero" | "stat" | "display";
 
 export type TxtProps = {
   children?: JSX.Element;
   tone?: Tone;
+  color?: AnimatedNode | string;
   hoverTone?: "1" | "2";
   size?: TxtSize;
   opticalCenter?: boolean | "label";
@@ -33,6 +34,7 @@ const sizes: Record<TxtSize, string> = {
   step: "leading-[22px] text-[14px]",
   code: "font-mono text-[12px] leading-[19px]",
   title: "text-[14px] leading-5",
+  level: "text-[15px] leading-[22px]",
   heading: "text-[17px] leading-[22px]",
   hero: "text-[22px] leading-7 tracking-tight",
   stat: "text-[28px] leading-8 tracking-tight",
@@ -79,10 +81,11 @@ export function Txt(props: TxtProps) {
     if (props.middle) return { textOverflow: "ellipsis-middle" as const };
     return props.pulse === true && !reduceMotion() ? breath : undefined;
   };
+  const tinted = () => props.color === undefined ? look() : { ...look(), color: props.color };
   const style = () => {
-    if (props.opticalCenter === false) return look();
+    if (props.opticalCenter === false) return tinted();
     const translate = capLift(drop(), pixelRatio());
-    return translate ? { ...look(), translate } : look();
+    return translate ? { ...tinted(), translate } : tinted();
   };
   return (
     <Text

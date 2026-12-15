@@ -2,7 +2,7 @@ import { type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { classes, focusRing } from "./styles";
 
-type PressableShape = "media" | "line" | "link" | "row" | "band" | "glyph" | "inline" | "fill" | "option" | "tile" | "emote" | "chip" | "mark" | "buttonPrimary" | "buttonArrow" | "rowPrimary" | "rowArrow";
+type PressableShape = "media" | "line" | "link" | "row" | "band" | "glyph" | "inline" | "fill" | "option" | "tile" | "dock" | "reel" | "round" | "knob" | "emote" | "chip" | "mark" | "buttonPrimary" | "buttonArrow" | "rowPrimary" | "rowArrow";
 
 export type PressableProps = {
   label: string;
@@ -10,6 +10,7 @@ export type PressableProps = {
   expanded?: boolean;
   selected?: boolean;
   disabled?: boolean;
+  focusable?: boolean;
   keepDisabledOpacity?: boolean;
   shape?: PressableShape;
   highlightSelected?: boolean;
@@ -32,6 +33,10 @@ const shapes: Record<PressableShape, string> = {
   band: "w-full transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3",
   option: "h-8 w-full shrink-0 flex-row items-center gap-2 rounded-(--radius-row) px-2.5 hover:bg-surface-2",
   tile: "size-8 items-center justify-center rounded-(--radius-row) hover:bg-surface-2 selected:bg-surface-3",
+  dock: "relative h-full min-w-0 flex-1 flex-row items-center justify-center gap-1.5 rounded-(--radius-card)",
+  round: "size-6 shrink-0 items-center justify-center rounded-full bg-surface-3",
+  knob: "size-7 shrink-0 items-center justify-center rounded-full bg-surface-3 transition-colors duration-200 hover:bg-surface-4 selected:bg-knob",
+  reel: "h-full shrink-0 flex-row items-center gap-[7px] px-[13px]",
   emote: "size-7 items-center justify-center rounded-(--radius-row) hover:bg-surface-2 selected:bg-surface-3",
   chip: "h-7 flex-row items-center rounded-(--radius-row) px-2 transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3",
   mark: "h-3 w-6 justify-center pl-1",
@@ -54,6 +59,7 @@ export function Pressable(props: PressableProps) {
       accessibilityLabel={props.label}
       selected={props.selected}
       disabled={props.disabled}
+      focusable={props.focusable}
       tooltip={props.tooltip}
       onPress={props.onPress}
       onPressDown={props.onPressDown}

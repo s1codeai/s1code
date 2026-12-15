@@ -50,12 +50,12 @@ for (const locale of locales) {
     await app.press("id:new-agent-menu");
     await app.waitFor("id:new-agent-fake");
     await app.press("id:new-agent-fake");
-    await app.waitFor("id:picker-search");
+    await app.press("id:picker-open-search");
     await app.type("id:picker-search", "tools-rich");
     await app.waitFor("id:model-tools-rich");
     await app.press("id:model-tools-rich");
     await app.keyboard.press("escape");
-    await app.waitFor("id:picker-search", { state: "gone" });
+    await app.waitFor("id:picker-panel", { state: "gone" });
     await app.type("id:new-input", "Review these changes");
     await app.press("id:new-send");
     await app.waitFor("text:Tool inspection complete. One command failed.", { timeout: 15000 });
@@ -102,10 +102,11 @@ for (const locale of locales) {
     await app.press("id:new-agent-menu");
     await app.waitFor("id:new-agent-fake");
     await app.press("id:new-agent-fake");
+    await app.press("id:picker-open-search");
     await app.type("id:picker-search", "error");
     await app.press("id:model-error");
     await app.keyboard.press("escape");
-    await app.waitFor("id:picker-search", { state: "gone" });
+    await app.waitFor("id:picker-panel", { state: "gone" });
     await app.type("id:new-input", "Run the failing turn");
     await app.press("id:new-send");
     const label = locale === "en" ? "The agent reported an error" : "Agent 发生错误";

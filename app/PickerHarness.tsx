@@ -37,7 +37,7 @@ function catalog(): AgentView[] {
       effortNames: [{ id: "default", name: "Default" }, { id: "off", name: "Disabled" }],
     }, {
       modelId: "gateway/alpha", name: "Research Preview", isDefault: false, custom: false, hidden: false, more: false, legacy: false,
-      efforts: ["low", "deep"], effortNames: [{ id: "deep", name: "Think longer" }],
+      efforts: ["low", "deep", "persistent"], effortNames: [{ id: "deep", name: "Think longer", description: "Spend more time on difficult tasks." }],
       serviceTiers: [{ id: "fast", name: "Fast" }],
     }],
   } satisfies AgentView;

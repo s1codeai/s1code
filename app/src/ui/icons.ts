@@ -46,6 +46,7 @@ import model from "../../assets/icons/model.svg";
 import more from "../../assets/icons/more.svg";
 import newChat from "../../assets/icons/new-chat.svg";
 import pending from "../../assets/icons/pending.svg";
+import persistent from "../../assets/icons/persistent.svg";
 import pin from "../../assets/icons/pin.svg";
 import plan from "../../assets/icons/plan.svg";
 import plus from "../../assets/icons/plus.svg";
@@ -59,6 +60,7 @@ import railExpand from "../../assets/icons/rail-expand.svg";
 import refresh from "../../assets/icons/refresh.svg";
 import rename from "../../assets/icons/rename.svg";
 import reply from "../../assets/icons/reply.svg";
+import reset from "../../assets/icons/reset.svg";
 import search from "../../assets/icons/search.svg";
 import settings from "../../assets/icons/settings.svg";
 import shield from "../../assets/icons/shield.svg";
@@ -135,6 +137,7 @@ export const icons = {
   more,
   "new-chat": newChat,
   pending,
+  persistent,
   pin,
   plan,
   plus,
@@ -148,6 +151,7 @@ export const icons = {
   refresh,
   rename,
   reply,
+  reset,
   search,
   settings,
   shield,

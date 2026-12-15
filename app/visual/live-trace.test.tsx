@@ -14,12 +14,12 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:new-agent-menu");
     await app.waitFor("id:new-agent-fake");
     await app.press("id:new-agent-fake");
-    await app.waitFor("id:picker-search");
+    await app.press("id:picker-open-search");
     await app.type("id:picker-search", "import-stream");
     await app.waitFor("id:model-import-stream");
     await app.press("id:model-import-stream");
     await app.keyboard.press("escape");
-    await app.waitFor("id:picker-search", { state: "gone" });
+    await app.waitFor("id:picker-panel", { state: "gone" });
     await app.type("id:new-input", "Stream the importer");
     await app.press("id:new-send");
     await app.waitFor("id:conversation", { timeout: 10000 });
