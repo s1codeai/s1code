@@ -13,7 +13,7 @@ use s1_protocol::pull_request::{
     ThreadPullRequestKey, visible_pull_requests,
 };
 use s1_protocol::review::ForgeCandidates;
-use s1_protocol::source_control::SourceControlProviderKind;
+use s1_protocol::source_control::{SourceControlFailureReason, SourceControlProviderKind};
 
 #[derive(Default)]
 pub struct ForgeListing {
@@ -27,6 +27,13 @@ pub struct ForgeListRead {
     pub input: ForgeListInput,
     revision: u64,
     previous: Option<ForgeListPage>,
+}
+
+fn transient(failure: &ForgeListFailure) -> bool {
+    matches!(
+        failure.reason,
+        SourceControlFailureReason::Unreachable | SourceControlFailureReason::RateLimited
+    )
 }
 
 impl ForgeListing {
@@ -56,7 +63,7 @@ impl ForgeListing {
             let affected = |entry: &&ForgeListEntry| {
                 page.failures
                     .iter()
-                    .any(|failure| failure.repository == entry.repository)
+                    .any(|failure| transient(failure) && failure.repository == entry.repository)
             };
             page.entries
                 .extend(old.entries.iter().filter(affected).cloned());
@@ -64,7 +71,7 @@ impl ForgeListing {
                 if page
                     .failures
                     .iter()
-                    .any(|failure| &failure.repository.host == host)
+                    .any(|failure| transient(failure) && &failure.repository.host == host)
                 {
                     page.viewers
                         .entry(host.clone())
@@ -93,6 +100,15 @@ pub struct EnvironmentListings {
 }
 
 impl EnvironmentListings {
+    pub fn reset(&mut self) {
+        for listing in self.listings.values_mut() {
+            *listing = ForgeListing {
+                revision: listing.revision.wrapping_add(1),
+                ..Default::default()
+            };
+        }
+    }
+
     pub fn invalidate(&mut self) {
         for listing in self.listings.values_mut() {
             listing.revision = listing.revision.wrapping_add(1);
@@ -336,7 +352,13 @@ fn merge_pages(
                 pr.requested_viewer |= requests.contains(&pr.identity.url);
             }
         }
-        page.entries.extend(previous.entries);
+        page.entries
+            .extend(previous.entries.into_iter().filter(|entry| {
+                !page
+                    .failures
+                    .iter()
+                    .any(|failure| !transient(failure) && failure.repository == entry.repository)
+            }));
         page.failures
             .extend(previous.failures.into_iter().filter(|failure| {
                 let repository = &failure.repository;
@@ -637,7 +659,24 @@ mod tests {
         assert!(refreshed.entries.contains(&cached));
         assert!(!refreshed.entries.contains(&issue("b", 2, "now")));
         let read = listing.begin(filters("other"), false);
-        assert!(!listing.finish(read, partial).entries.contains(&cached));
+        assert!(
+            !listing
+                .finish(read, partial.clone())
+                .entries
+                .contains(&cached)
+        );
+        partial.failures[0].reason = SourceControlFailureReason::Forbidden;
+        for more in [false, true] {
+            let read = listing.begin(filters("same"), false);
+            listing.finish(read, page(vec![cached.clone()], true));
+            let read = listing.begin(filters("same"), more);
+            assert!(
+                !listing
+                    .finish(read, partial.clone())
+                    .entries
+                    .contains(&cached)
+            );
+        }
     }
 
     #[test]

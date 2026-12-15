@@ -16,11 +16,11 @@ export { issueStateName } from "../forge/IssueDetail";
 
 type Target = { thread: ThreadView; issue: ThreadIssueView };
 
-const readKey = (props: Target) => JSON.stringify([props.thread.envId, props.thread.threadId, props.issue.url]);
+export const issueReadKey = (props: Target) => JSON.stringify([props.thread.envId, props.thread.threadId, props.issue.url]);
 
 export function useIssueDetail(props: Target) {
-  const query = computed(() => isOnline(props.thread.envId) ? readKey(props) : null);
-  return useIssueRead(query, () => loadIssue(props.thread, props.issue));
+  const query = computed(() => isOnline(props.thread.envId) ? issueReadKey(props) : null);
+  return useIssueRead(query, (key) => loadIssue(props.thread, props.issue, key));
 }
 
 export function IssuePanel(props: Target) {
@@ -31,7 +31,7 @@ export function IssuePanel(props: Target) {
   const linked = useLinkedForgeThreads(() => "issues", target);
   return (
     <IssueDetail target={target()} envId={props.thread.envId} url={props.issue.url} reference={t("forge.crumb", { repository: props.issue.key.scope, key: props.issue.displayKey })}
-      title={props.issue.title} readKey={() => readKey(props)} read={() => loadIssue(props.thread, props.issue)}
+      title={props.issue.title} readKey={() => issueReadKey(props)} read={(key) => loadIssue(props.thread, props.issue, key)}
       loadOlder={(cursor) => loadIssueComments(props.thread, props.issue, cursor)} writable={canWriteSourceControl(props.thread)}
       onBack={() => openWorkbench("linked")} onCollapse={hideWorkbench}
       onPullRequest={(pr) => {

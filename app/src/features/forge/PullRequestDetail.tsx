@@ -1,6 +1,8 @@
 import { computed, keymap, lifecycle, openUrl, resource, Scroll, signal, View, type JSX, type ScrollRef, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
+import { snapshotResource } from "../../lib/snapshot";
+import { recentPullRequest } from "../../store/forge";
 import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { copyFeedback, copyText } from "../../shared/feedback";
@@ -34,7 +36,7 @@ import { ReviewSection } from "./ReviewSection";
 import { ReviewTimeline } from "./ReviewTimeline";
 import { reviewEntryKey } from "./targets";
 
-export type PullRequestReader = (section: PullRequestPanelTab, cursor?: string) => Promise<PullRequestPanelLoad>;
+export type PullRequestReader = (section: PullRequestPanelTab, cursor?: string, cacheKey?: string) => Promise<PullRequestPanelLoad>;
 export type PullRequestDetailTab = "summary" | "guide" | "timeline" | "code";
 
 export type PullRequestDetailState = {
@@ -114,20 +116,21 @@ class PanelError extends Error {
   constructor(failure: PullRequestPanelLoad) { super("Pull request unavailable"); this.failure = failure; }
 }
 
-export function usePullRequestRead(source: () => string | null, load: () => Promise<PullRequestPanelLoad>, scope: () => string | null = source) {
-  const data = resource(source, async () => {
-    const identity = scope();
-    const result = await load();
+export function usePullRequestRead(source: () => string | null, load: (key: string) => Promise<PullRequestPanelLoad>, scope?: () => string) {
+  const data = snapshotResource(source, recentPullRequest, async (key) => {
+    const result = await load(key);
     if (!result.panel) throw new PanelError(result);
-    return { identity, result };
-  });
-  const current = () => {
-    const value = data();
-    return value && value.identity === scope() ? value.result : undefined;
-  };
+    return result;
+  }, scope);
   const failure = () => {
     const error = data.error();
     return error instanceof PanelError ? error.failure : undefined;
+  };
+  const current = () => {
+    const rejected = failure();
+    if (rejected?.reason === "forbidden" || rejected?.reason === "unauthenticated" || rejected?.reason === "notFound"
+      || rejected?.error === "insufficientScope" || rejected?.error === "notFound") return undefined;
+    return data();
   };
   return Object.assign(current, { loading: data.loading, refetch: data.refetch, failure, error: data.error });
 }
@@ -138,8 +141,8 @@ function PullRequestActivity(props: {
   section: "reviews" | "commits";
 }) {
   const pages = signal<(string | undefined)[]>([undefined]);
-  const source = computed(() => props.readKey ? JSON.stringify([props.readKey, pages().at(-1)]) : null);
-  const data = usePullRequestRead(source, () => props.read(props.section, pages().at(-1)));
+  const source = computed(() => props.readKey ? JSON.stringify([props.readKey, props.section, pages().at(-1)]) : null);
+  const data = usePullRequestRead(source, (key) => props.read(props.section, pages().at(-1), key));
   const next = () => data()?.panel?.nextCursor;
   return (
     <View class="gap-1 border-t border-line-1 pt-3">
@@ -221,7 +224,8 @@ export function PullRequestDetail(props: DetailProps) {
     selectSection(props.scopeKey, "changes");
   };
   const key = computed(() => isOnline(props.target.envId) ? props.readKey() : null);
-  const data = usePullRequestRead(key, () => props.read("description"), () => props.scopeKey);
+  const identity = computed(() => JSON.stringify([props.scopeKey, props.target.projectId]));
+  const data = usePullRequestRead(key, (id) => props.read("description", undefined, id), identity);
   const panel = () => data()?.panel ?? undefined;
   const activityRevision = signal(0);
   const readKey = computed(() => key() ? JSON.stringify([key(), activityRevision(), panel()?.headSha]) : null);
@@ -260,7 +264,7 @@ export function PullRequestDetail(props: DetailProps) {
   const timer = pending();
   watch(() => tab() === "timeline" && lifecycle() !== "background" && key() !== null, (visible) => {
     if (!visible) return;
-    timer.every(15_000, () => { if (!data.loading()) data.refetch(); });
+    timer.every(65_000, () => { if (!data.loading()) data.refetch(); });
     return timer.cancel;
   });
   const detailState = { panel, refreshing: data.loading, headChanged, expectedHeadSha: pinned, refresh,

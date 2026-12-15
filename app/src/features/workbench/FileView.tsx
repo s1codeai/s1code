@@ -142,9 +142,18 @@ export function FilePanelError(props: { text: string; testID: string; retryID: s
 }
 
 export function FileBody(props: { path: string; doc: FileDoc }) {
-  const ready = () => props.doc.loading() || props.doc.failed() ? null : props.doc.view();
+  const ready = () => {
+    const current = props.doc.view();
+    return current?.error ? null : current;
+  };
   return (
     <View testID="file-viewer" class="min-h-0 flex-1 flex-col">
+      <If when={ready() && props.doc.failed()}>
+        <View class="shrink-0 flex-row items-center gap-2 px-3 py-1" testID="file-refresh-failed">
+          <Txt tone="warning" size="small" shrink>{t("files.refreshFailed")}</Txt>
+          <Button size="small" label={t("files.retry")} testID="file-refresh-retry" onPress={props.doc.retry} disabled={props.doc.loading()} />
+        </View>
+      </If>
       <If
         when={ready()}
         else={

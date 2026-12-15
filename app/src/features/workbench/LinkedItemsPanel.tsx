@@ -5,6 +5,7 @@ import { task } from "../../lib/reactive";
 import { copyText, reportAsync } from "../../shared/feedback";
 import { openIssue, openPullRequest } from "../../shared/panes";
 import { canManageLinks, isOnline, threadKey } from "../../store/session";
+import { recentIssue } from "../../store/forge";
 import { loadIssue, unlinkIssue, unlinkPullRequest } from "../../store/threads";
 import type { IssueLoad, PullRequestView, ThreadIssueView, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
@@ -23,7 +24,7 @@ import { PullRequestWatchItem } from "../forge/PullRequestActions";
 import { failureMessage, pausedUntil } from "../forge/failures";
 import { issueStatus } from "../forge/IssueStatus";
 import { ageOf } from "../forge/PullRequestContent";
-import { issueStateName } from "./IssuePanel";
+import { issueReadKey, issueStateName } from "./IssuePanel";
 
 type Link = ThreadIssueView | PullRequestView;
 
@@ -198,9 +199,12 @@ export function LinkedItemsPanel(props: { thread: ThreadView }) {
   const query = computed(() => isOnline(props.thread.envId) && props.thread.issues.length > 0
     ? JSON.stringify([threadKey(props.thread), props.thread.issues.map((issue) => issue.url)]) : null);
   const issueDetails = resource(query, async (key) => {
-    const entries = await Promise.all(props.thread.issues.map(async (issue) => [
-      issue.url, await loadIssue(props.thread, issue).catch((): IssueLoad => ({ error: "failed" })),
-    ] as const));
+    const entries = await Promise.all(props.thread.issues.map(async (issue) => {
+      const cacheKey = issueReadKey({ thread: props.thread, issue });
+      const saved = recentIssue(cacheKey);
+      const value = saved?.fresh ? saved.value : await loadIssue(props.thread, issue, cacheKey).catch((): IssueLoad => ({ error: "failed" }));
+      return [issue.url, value] as const;
+    }));
     return { key, issues: new Map(entries), syncedAt: new Date().toISOString() };
   });
   const currentIssues = () => {

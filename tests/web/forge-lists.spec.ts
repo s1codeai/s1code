@@ -41,6 +41,7 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   let afterReconnect = false;
   let guideWritten = false;
   let issueState = "Open";
+  const issueReads: string[] = [];
   let issueLabels = ["bug"];
   const issueEdits: unknown[] = [];
   let recordIssueEdit: (edit: unknown) => void = () => {};
@@ -82,6 +83,7 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
         if (params.labels) issueLabels = params.labels;
         route.send(JSON.stringify({ id, ok: true, result: {} }));
       } else if (op === "sourceControl.issue.timeline") {
+        issueReads.push(op);
         const events = issueState === "Completed" ? [{ id: "close-1", kind: "closed", actor: "viewer", created_at: timestamp }] : [];
         route.send(JSON.stringify({ id, ok: true, result: { events, reactions: [], viewer: "viewer",
           can_edit: true, can_label: true, can_assign: true, can_comment: true } }));
@@ -93,6 +95,7 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
         issueState = params.state;
         route.send(JSON.stringify({ id, ok: true, result: {} }));
       } else if (op === "sourceControl.issue.get") {
+        issueReads.push(op);
         const states = [issue.state, { category: "closed", name: "Completed" }];
         const result = { ...issue, labels: issueLabels, state: states.find(({ name }) => name === issueState), states, can_set_state: true, created_at: timestamp, body: "An issue to review.",
           comments: [{ id: "comment-1", author: "reporter", body: "One observation", created_at: timestamp },
@@ -284,6 +287,13 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   await page.getByRole("button", { name: issue.title, exact: true }).click();
   await expect(detail.getByTestId("issue-description")).toHaveText("An issue to review.");
   await expect(detail.getByText("One observation", { exact: true })).toBeVisible();
+  const initialReads = [...issueReads];
+  await page.getByTestId("forge-toggle-detail").click();
+  await expect(detail).toHaveCount(0);
+  await page.getByTestId("forge-toggle-detail").click();
+  await expect(detail.getByTestId("issue-description")).toHaveText("An issue to review.");
+  await expect(detail.getByText("One observation", { exact: true })).toBeVisible();
+  expect(issueReads).toEqual(initialReads);
   await detail.getByTestId("issue-state-menu").click();
   await page.getByRole("menuitem", { name: "Completed", exact: true }).click();
   await expect(detail.getByTestId("issue-current-state")).toHaveText("Completed");

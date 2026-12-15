@@ -36,7 +36,8 @@ export const gitProgress = (thread: ThreadRef) => Client.gitProgress(thread.envI
 export const onGitProgress = (thread: ThreadRef, listener: Parameters<typeof Client.onGitProgress>[2]) =>
   Client.onGitProgress(thread.envId, thread.threadId, listener);
 
-export const workspaceEntries = (thread: ThreadRef, dir: string) => Client.workspaceEntries(thread.envId, thread.threadId, dir);
+export const recentDirectory = (key: string) => Client.recentDirectory(key);
+export const workspaceEntries = (thread: ThreadRef, dir: string, key: string) => Client.workspaceEntries(thread.envId, thread.threadId, dir, key);
 export const workspaceSearch = (thread: ThreadRef, query: string, limit: number) =>
   Client.workspaceSearch(thread.envId, thread.threadId, query, limit);
 export const composerSearch = (project: ProjectView, threadId: string | null, query: string) =>

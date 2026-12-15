@@ -41,6 +41,24 @@ const PLATFORM_RUST: &[&str] = &["crates", "app/ext/s1-native/src"];
 
 const HOMES: &[Home] = &[
     Home {
+        name: "read-cache",
+        pattern: r"\bstruct ReadCache\b",
+        scan: PLATFORM_RUST,
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-client-core/src/read_cache.rs"],
+        fix: "use s1_client_core::read_cache::ReadCache for retained read results",
+    },
+    Home {
+        name: "snapshot-resource",
+        pattern: r"\bfunction snapshotResource\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/lib/snapshot.ts"],
+        fix: "use snapshotResource from app/src/lib/snapshot.ts",
+    },
+    Home {
         name: "render-frame",
         pattern: r"<WebView\b",
         scan: APP,
@@ -1214,6 +1232,16 @@ mod tests {
     #[test]
     fn regression_rules_separate_failures_from_intentional_operations() {
         for (name, bad, good) in [
+            (
+                "read-cache",
+                "struct ReadCache<K, V> {}",
+                "ReadCache::new(1, 1)",
+            ),
+            (
+                "snapshot-resource",
+                "function snapshotResource<T>() {}",
+                "snapshotResource(key, peek, read)",
+            ),
             (
                 "update-submission",
                 "await Client.startUpdates(scope, env, agent, keys, count)",

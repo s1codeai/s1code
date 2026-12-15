@@ -1,6 +1,6 @@
 import { computed, keymap, resource, Scroll, signal, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
-import { browseForge, refreshForge } from "../../store/forge";
+import { browseForge, recentForgeList, refreshForge } from "../../store/forge";
 import { latest, task, watch } from "../../lib/reactive";
 import { searchOpen } from "../../shared/dialogs";
 import { pending } from "../../lib/timers";
@@ -264,20 +264,28 @@ export function ForgeListPage(props: {
     return settle.cancel;
   });
   const request = computed(() => anyOnline() ? JSON.stringify([viewKey(settled()), onlineIds(),
-    workspaces().map((project) => [project.envId, project.projectId, project.workspaceRoot, project.name])]) : null);
+    workspaces().map((project) => [project.envId, project.projectId, project.workspaceRoot, project.name, project.repositoryIdentity?.canonicalKey])]) : null);
   const generation = latest();
   let invalidating = false;
+  const snapshot = computed(() => {
+    const key = request();
+    return key ? recentForgeList(settled().kind, key) : null;
+  });
   const result = resource(request, async (key, info) => {
     generation();
     const options = settled();
     const pages = reading().pages;
     const manual = invalidating;
     invalidating = false;
-    let page = await (manual ? refreshForge(options) : browseForge(options));
-    if (info.refetching && !page.rows.length && failedPage(page)) throw new ListRefreshError(page);
+    const saved = snapshot();
+    if (saved?.fresh && !info.refetching && !manual) return { key, page: saved.value, continuationFailed: false };
+    let page = await (manual ? refreshForge(options, key) : browseForge(options, key));
+    const transient = page.failures.every(({ reason }) => reason === "rateLimited" || reason === "unreachable")
+      && (!page.error || page.error === "disconnected" || page.error === "remoteTimeout");
+    if ((info.refetching || saved) && !page.rows.length && transient && failedPage(page)) throw new ListRefreshError(page);
     let continuationFailed = false;
     for (let index = 1; index < pages && page.hasMore && !info.signal.aborted; index++) {
-      const next = await browseForge(options, true);
+      const next = await browseForge(options, key, true);
       page = next.error ? { ...page, error: next.error } : next;
       if (failedPage(next)) {
         continuationFailed = true;
@@ -288,12 +296,13 @@ export function ForgeListPage(props: {
   });
   const data = () => {
     const current = result();
-    if (!current || current.key !== request()) return null;
+    const page = current && current.key === request() ? current.page : snapshot()?.value;
+    if (!page) return null;
     const failure = result.error();
     if (failure instanceof ListRefreshError) {
-      return { ...current.page, error: failure.page.error, failures: failure.page.failures, hasMore: false };
+      return { ...page, error: failure.page.error, failures: failure.page.failures, hasMore: false };
     }
-    return current.page;
+    return page;
   };
   const groups = computed(() => listGroups(settled(), data()?.rows ?? [], data()?.repositories ?? []));
   const speed = usePullRequestSpeedActions(groups, settled, () => {
@@ -313,7 +322,7 @@ export function ForgeListPage(props: {
     const previous = data();
     if (!key || !previous?.hasMore || result.loading()) return;
     const current = generation();
-    const value = await browseForge(settled(), true);
+    const value = await browseForge(settled(), key, true);
     if (key !== request() || !current()) return;
     const continuationFailed = failedPage(value);
     if (!continuationFailed) reading().pages++;
@@ -344,7 +353,7 @@ export function ForgeListPage(props: {
   };
   const hosts = () => [...new Set(data()?.repositories.map((repo) => repo.host) ?? [])];
   const pendingList = () => (!anyOnline() && anyConnecting())
-    || (anyOnline() && result.loading() && !data()?.rows.length);
+    || (anyOnline() && result.loading() && !data());
   const state = (): EmptyKind => {
     const page = data();
     if (!anyOnline()) return "offline";

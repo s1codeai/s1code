@@ -19,7 +19,7 @@ function readKey(props: Target) {
 
 export function loadPanel(props: Target, tab: () => PullRequestPanelTab, cursor: () => string | null) {
   const source = computed(() => isOnline(props.thread.envId) ? JSON.stringify([readKey(props), tab(), cursor()]) : null);
-  return usePullRequestRead(source, () => loadPullRequestPanel(props.thread, props.pr, tab(), cursor()));
+  return usePullRequestRead(source, (key) => loadPullRequestPanel(props.thread, props.pr, tab(), cursor(), key));
 }
 
 export function PullRequestPanel(props: Target) {
@@ -31,7 +31,7 @@ export function PullRequestPanel(props: Target) {
   return (
     <PullRequestDetail watchedHead={props.pr.watchedHeadSha} target={target()} allowWrite={!props.thread.archived} stackMerge={Boolean(props.pr.stackKind)}
       url={props.pr.url} title={props.pr.title ?? undefined} scopeKey={pullRequestKey(props.thread, props.pr)}
-      readKey={() => readKey(props)} read={(section, cursor) => loadPullRequestPanel(props.thread, props.pr, section, cursor ?? null)}
+      readKey={() => readKey(props)} read={(section, cursor, key) => loadPullRequestPanel(props.thread, props.pr, section, cursor ?? null, key)}
       slots={{ actions: () => <LinkedThreadsButton count={linked().length} url={props.pr.url} /> }}
       useActions={(state) => useThreadPullRequestActions({ get thread() { return props.thread; }, get pr() { return props.pr; }, context: "thread" }, state)}
       onBack={() => openWorkbench("linked")} onCollapse={hideWorkbench} />

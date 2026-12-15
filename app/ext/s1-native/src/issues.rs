@@ -239,9 +239,9 @@ pub async fn link(env_id: &str, thread_id: String, url: String) -> IssueActionRe
 }
 
 pub async fn unlink(env_id: &str, thread_id: String, key: IssueKeyView) -> IssueActionResult {
-    rpc::call::<ThreadUnlinkIssue>(env_id, &key.target(thread_id))
-        .await
-        .into()
+    let result = rpc::call::<ThreadUnlinkIssue>(env_id, &key.target(thread_id)).await;
+    crate::reads::invalidate(crate::codes::ForgeListKind::Issues);
+    result.into()
 }
 
 pub async fn set_state(
@@ -250,13 +250,14 @@ pub async fn set_state(
     key: IssueKeyView,
     state: String,
 ) -> IssueActionResult {
-    rpc::call::<ThreadIssueSetState>(
+    let result = rpc::call::<ThreadIssueSetState>(
         env_id,
         &SetThreadIssueStateParams {
             target: key.target(thread_id),
             state,
         },
     )
-    .await
-    .into()
+    .await;
+    crate::forge_list::invalidate(crate::codes::ForgeListKind::Issues);
+    result.into()
 }

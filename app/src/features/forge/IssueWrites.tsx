@@ -1,7 +1,8 @@
-import { resource, View } from "nsh";
+import { computed, View } from "nsh";
 import { t } from "nsh/i18n";
+import { snapshotResource } from "../../lib/snapshot";
 import { task } from "../../lib/reactive";
-import { issueComment, issueSetReaction, issueUpdate, loadIssueCandidates, loadIssueTimeline } from "../../store/forge";
+import { issueComment, issueSetReaction, issueUpdate, loadIssueCandidates, loadIssueTimeline, recentTimeline } from "../../store/forge";
 import type { ForgeTargetView, IssueUpdateView } from "../../store/types";
 import { Kbd } from "../../ui/Kbd";
 import { IconButton } from "../../ui/IconButton";
@@ -12,11 +13,11 @@ import { issueDraft, setIssueDraft } from "./reviewDrafts";
 import { labelCandidate, ReviewInput } from "./ReviewFields";
 
 export function useIssueWrites(target: () => ForgeTargetView | undefined, readKey: () => string | null, allow: () => boolean, refresh: () => void) {
-  const timeline = resource(() => {
+  const timeline = snapshotResource(computed(() => target() ? readKey() : null), recentTimeline, (key) => {
     const value = target();
-    const key = readKey();
-    return value && key ? { target: value, key } : null;
-  }, (input) => loadIssueTimeline(input.target));
+    if (!value) throw new Error("Missing issue target");
+    return loadIssueTimeline(value, key);
+  });
   const allowed = () => {
     const value = target();
     return Boolean(value && readKey() && allow() && forgeWritable(value.envId));

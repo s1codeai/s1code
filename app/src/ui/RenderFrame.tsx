@@ -13,6 +13,7 @@ export type RenderFrameProps = {
   testID?: string;
   scrollable?: boolean;
   onEmpty?: () => void;
+  onHeight?: (height: number) => void;
 };
 
 export function RenderFrame(props: RenderFrameProps) {
@@ -28,12 +29,15 @@ export function RenderFrame(props: RenderFrameProps) {
       props.onEmpty();
       return;
     }
-    measured.set(clampHeight(height, props.fitHeight));
+    const next = clampHeight(height, props.fitHeight);
+    measured.set(next);
+    props.onHeight?.(next);
   };
   const shown = () => !missing() && engine() === true;
+  const height = () => measured() ?? clampHeight(props.height, props.fitHeight);
   return (
-    <If when={shown()} else={<If when={missing() || engine() === false}>{props.fallback}</If>}>
-      <View testID={props.testID} class="w-full overflow-hidden" style={{ height: measured() ?? clampHeight(props.height) }}>
+    <If when={shown()} else={<If when={engine.loading()} else={props.fallback}><View style={{ height: height() }} /></If>}>
+      <View testID={props.testID} class="w-full overflow-hidden" style={{ height: height() }}>
         <WebView
           html={document()}
           accessibilityLabel={props.label}

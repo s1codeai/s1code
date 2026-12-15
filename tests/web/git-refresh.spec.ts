@@ -250,3 +250,48 @@ test("the commit graph refreshes from Git refs before and after a daemon reconne
   const after = advance("Update the graph after reconnect");
   await expect(row(after)).toBeVisible();
 });
+
+test("a reopened file stays readable during revalidation and picks up external edits", async ({ page }) => {
+  const refresh = Promise.withResolvers<() => void>();
+  let reads = 0;
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    route.onMessage((data) => {
+      const { id, op, params } = JSON.parse(String(data));
+      if (op === "workspace.entries") {
+        const entries = [{ name: "warm.txt", path: "warm.txt", kind: "file" }];
+        return route.send(JSON.stringify({ id, ok: true, result: { root: "/repo", dir: "", entries } }));
+      }
+      if (op !== "workspace.file.read" || params.path !== "warm.txt") return server.send(data);
+      const reply = (text: string) => route.send(JSON.stringify({ id, ok: true, result: { text, path: params.path, size_bytes: text.length } }));
+      if (++reads === 1) reply("original text");
+      else if (reads === 2) refresh.resolve(() => reply("changed text"));
+      else if (reads === 3) route.send(JSON.stringify({ id, ok: false, error: { code: "disconnected" } }));
+      else if (reads === 4) reply("recovered text");
+      else route.send(JSON.stringify({ id, ok: false, error: { code: "not_found" } }));
+    });
+  });
+  await openSeededThread(page);
+  const id = (name: string) => page.getByTestId(name);
+  await page.keyboard.press("ControlOrMeta+Shift+f");
+  await expect(id("files-panel")).toBeVisible();
+  await id("file-tree-warm.txt").click();
+  await expect(id("file-text")).toContainText("original text");
+  await id("files-back").click();
+  await expect(id("files-home")).toBeVisible();
+  await id("files-forward").click();
+  const finish = await refresh.promise;
+  await expect(id("file-text")).toContainText("original text");
+  finish();
+  await expect(id("file-text")).toContainText("changed text");
+  expect(reads).toBe(2);
+  await id("files-refresh").click();
+  await expect(id("file-refresh-failed")).toBeVisible();
+  await expect(id("file-text")).toContainText("changed text");
+  await id("file-refresh-retry").click();
+  await expect(id("file-text")).toContainText("recovered text");
+  await expect(id("file-refresh-failed")).toHaveCount(0);
+  await id("files-refresh").click();
+  await expect(id("file-read-error")).toBeVisible();
+  await expect(id("file-text")).toHaveCount(0);
+});
