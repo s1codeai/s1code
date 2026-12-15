@@ -3,8 +3,6 @@ name: Release
 on:
   push:
     tags: ['v*']
-  schedule:
-    - cron: '28 */3 * * *'
   workflow_dispatch:
 
 permissions:
@@ -36,7 +34,6 @@ jobs:
     outputs:
       version: ${{ steps.release.outputs.version }}
       nightly: ${{ steps.release.outputs.nightly }}
-      skip: ${{ steps.release.outputs.skip }}
     env:
       PUBLIC_KEY: ${{ vars.S1_RELEASE_PUBLIC_KEY }}
       GH_TOKEN: ${{ github.token }}
@@ -49,7 +46,6 @@ jobs:
           core='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
           base=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
           [[ "$base" =~ ^$core$ ]]
-          skip=false
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
             [[ "$GITHUB_REF_NAME" == "v$base" ]] || { echo "::error::tag $GITHUB_REF_NAME does not match Cargo.toml $base"; exit 1; }
             [[ "$(jq -r .version app/nsh.json)" == "$base" ]] || { echo "::error::app/nsh.json version must match Cargo.toml $base"; exit 1; }
@@ -63,16 +59,9 @@ jobs:
             fi
             version="$base-nightly.$(date -u +%Y%m%d).$GITHUB_RUN_NUMBER"
             nightly=true
-            last=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 50 --json tagName,isPrerelease -q '[.[] | select(.isPrerelease)][0].tagName // ""')
-            if [[ "$GITHUB_EVENT_NAME" == schedule && -n "$last" ]] \
-              && [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$last" -q .sha)" == "$GITHUB_SHA" ]]; then
-              echo "No commits since $last."
-              skip=true
-            fi
           fi
-          printf 'version=%s\nnightly=%s\nskip=%s\n' "$version" "$nightly" "$skip" >> "$GITHUB_OUTPUT"
+          printf 'version=%s\nnightly=%s\n' "$version" "$nightly" >> "$GITHUB_OUTPUT"
       - name: Require green CI for this commit
-        if: steps.release.outputs.skip != 'true'
         run: |
           for attempt in $(seq 1 90); do
             state=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --limit 20 --json status,conclusion -q '
@@ -94,7 +83,6 @@ jobs:
   linux-daemon:
     name: Linux daemon (${{ matrix.arch }})
     needs: version
-    if: needs.version.outputs.skip != 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -150,7 +138,6 @@ jobs:
   macos:
     name: macOS app (${{ matrix.arch }})
     needs: version
-    if: needs.version.outputs.skip != 'true'
     runs-on: macos-15
     timeout-minutes: 90
     strategy:
@@ -263,7 +250,6 @@ jobs:
   windows:
     name: Windows app (x64)
     needs: version
-    if: needs.version.outputs.skip != 'true'
     runs-on: windows-latest
     timeout-minutes: 90
     env:
