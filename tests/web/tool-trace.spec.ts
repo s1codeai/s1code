@@ -1,8 +1,92 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { openSegments, pickScenario, startScenario, topmostWorked } from "./scenarios";
 
+async function selectedChat(page: Page) {
+  const row = page.getByTestId("sidebar").locator('[data-testid^="thread-thr_"][aria-selected="true"]');
+  const id = await row.getAttribute("data-testid");
+  if (!id) throw new Error("Missing selected conversation");
+  return { row: page.getByTestId(id), threadId: id.slice("thread-".length) };
+}
+
+function imageReads(page: Page) {
+  const requests: { op: string; thread_id: string; path?: string; index?: number }[] = [];
+  page.on("websocket", (socket) => {
+    if (!socket.url().includes("/s1-dev/socket")) return;
+    socket.on("framesent", ({ payload }) => {
+      const { op, params } = JSON.parse(String(payload));
+      if (op?.endsWith(".image.read")) requests.push({ op, ...params });
+    });
+  });
+  return async () => {
+    const { row, threadId } = await selectedChat(page);
+    return { row, reads: () => requests.filter(request => threadId === request.thread_id) };
+  };
+}
+
+test("late Git status does not reload an absolute Markdown image", async ({ page }) => {
+  const publishStatus = new Map<string, () => void>();
+  const reads: string[] = [];
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    let seq = 0;
+    route.onMessage((data) => {
+      const { op, params } = JSON.parse(String(data));
+      if (op === "workspace.image.read" && params.path.endsWith("/parser-flow.svg")) {
+        reads.push(params.thread_id);
+      }
+      server.send(data);
+    });
+    server.onMessage((data) => {
+      const frame = JSON.parse(String(data));
+      if (frame.result?.env_seq != null) seq = frame.result.env_seq;
+      if (frame.stream === "env") seq = frame.seq;
+      if (frame.event?.type === "thread_upserted") {
+        const thread = frame.event.thread;
+        delete thread.git_status;
+        publishStatus.set(thread.thread_id, () => {
+          const git_status = { branch: "main", head_sha: "a".repeat(40), dirty_files: 1 };
+          route.send(JSON.stringify({ stream: "env", seq: ++seq, event: { type: "thread_upserted",
+            thread: { ...thread, git_status, title: "Git status arrived" } } }));
+        });
+      }
+      route.send(JSON.stringify(frame));
+    });
+  });
+  await startScenario(page, "render", "Render the samples");
+  const image = page.getByTestId("markdown-image").filter({ visible: true });
+  await expect(image).toHaveAccessibleName("Parser flow");
+  await expect(page.getByTestId("copy-answer")).toBeVisible();
+  const { threadId } = await selectedChat(page);
+  const publish = publishStatus.get(threadId);
+  if (!publish) throw new Error("Missing image thread");
+  expect(reads.filter(id => id === threadId)).toHaveLength(1);
+  publish();
+  await expect(page.getByTestId("thread-title")).toHaveAccessibleName("Git status arrived");
+  await expect(image).toHaveAccessibleName("Parser flow");
+  expect(reads.filter(id => id === threadId)).toHaveLength(1);
+});
+
+test("a Markdown image survives returning to the chat without fetching the same file again", async ({ page }) => {
+  const selected = imageReads(page);
+  await startScenario(page, "render", "Render the samples");
+  const image = page.getByTestId("markdown-image").filter({ visible: true });
+  await expect(image).toHaveAccessibleName("Parser flow");
+  await expect(page.getByTestId("copy-answer")).toBeVisible();
+  const { row, reads } = await selected();
+  const matching = () => reads().filter(request => request.path?.endsWith("parser-flow.svg"));
+  const original = await image.locator("img").getAttribute("src");
+  expect(matching()).toHaveLength(1);
+  await page.getByTestId("nav-new").click();
+  await expect(image).toHaveCount(0);
+  await row.click();
+  await expect(image).toHaveAccessibleName("Parser flow");
+  await expect(image.locator("img")).toHaveAttribute("src", original!);
+  expect(matching()).toHaveLength(1);
+});
+
 for (const locale of ["en", "zh-CN"]) {
   test(`model selection drives real tool results and follow-up scrolling in ${locale}`, async ({ page }, testInfo) => {
+    const selected = imageReads(page);
     await page.addInitScript((lang) => {
       localStorage.setItem("nsh:dev.s1code.app:locale", lang);
       localStorage.setItem("nsh:dev.s1code.app:theme", lang === "en" ? "light" : "dark");
@@ -20,6 +104,7 @@ for (const locale of ["en", "zh-CN"]) {
     await page.locator("textarea").fill(prompt);
     await page.getByTestId("new-send").click();
     await expect(page.getByText("Tool inspection complete. One command failed.", { exact: true }).filter({ visible: true })).toBeVisible({ timeout: 15000 });
+    const { reads } = await selected();
     if (locale === "zh-CN") {
       await page.setViewportSize({ width: 440, height: 820 });
       await expect(page.getByRole("button", { name: "打开左栏", exact: true })).toBeVisible();
@@ -72,7 +157,10 @@ for (const locale of ["en", "zh-CN"]) {
         await expect.soft(container).toHaveAccessibleName(locale === "en" ? "Tool output image" : "工具输出图片");
         await expect.poll(() => container.locator("img").evaluate((node) => (node as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
       }
-      if (row === imageRow) expect((await detail.boundingBox())?.height).toBeLessThanOrEqual(256);
+      if (row === imageRow) {
+        expect((await detail.boundingBox())?.height).toBeLessThanOrEqual(256);
+        expect(reads().filter(read => read.path === "parser-flow.svg")).toHaveLength(1);
+      }
       await detail.scrollIntoViewIfNeeded();
       await page.screenshot({ path: testInfo.outputPath(`${image}.png`) });
       await row.click();
@@ -86,6 +174,15 @@ for (const locale of ["en", "zh-CN"]) {
       await expect.soft(images.nth(index)).toHaveAccessibleName(locale === "en" ? `Tool output image ${index + 1}` : `工具输出图片 ${index + 1}`);
     }
     await compare.click();
+    await expect(images).toHaveCount(0);
+    const toolReads = () => reads().filter(read => read.op === "tool.output.image.read");
+    const first = toolReads();
+    expect(first.some(read => read.index === 1)).toBe(true);
+    await compare.click();
+    await expect(images).toHaveCount(2);
+    expect(toolReads()).toEqual(first);
+    await compare.click();
+    await expect(images).toHaveCount(0);
     const lookup = page.getByRole("button", { name: /docs\/lookup parser references/ });
     await expect(lookup).toBeVisible();
     await lookup.click();

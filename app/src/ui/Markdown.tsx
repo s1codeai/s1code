@@ -1,5 +1,6 @@
 import { ImagePreview } from "./ImagePreview";
-import { computed, effect, Image, resource, signal, untracked, View, type JSX } from "nsh";
+import { computed, effect, Image, signal, untracked, View, type JSX } from "nsh";
+import { rememberRecent } from "../lib/collections";
 import { pending } from "../lib/timers";
 import { TextView, type TextViewClasses, type TextViewCustomNode, type TextViewImage } from "nsh/base";
 import { t } from "nsh/i18n";
@@ -9,7 +10,10 @@ import { Txt } from "./Txt";
 
 export type MarkdownTag = TextViewCustomNode;
 
-export type MarkdownImageResolver = (src: string) => string | Promise<string | null> | null;
+export type MarkdownImageResolver = (src: () => string) => {
+  key: () => string | null;
+  src: () => string | null | undefined;
+};
 
 export type MarkdownProps = {
   text: string;
@@ -36,17 +40,27 @@ function imageStyle(image: TextViewImage, natural: ImageSize) {
   return { width: Math.min(asked, IMAGE_MAX, IMAGE_MAX * ratio), aspectRatio: ratio };
 }
 
+const measuredImages = new Map<string, ImageSize>();
+
 function MarkdownImage(props: { image: TextViewImage; resolve: MarkdownImageResolver }) {
-  const loaded = resource(
-    () => ({ src: props.image.src, resolve: props.resolve }),
-    async ({ src, resolve }) => (await resolve(src)) ?? null,
-  );
-  const natural = signal<ImageSize | null>(null);
+  const loaded = props.resolve(() => props.image.src);
+  const natural = signal<{ key: string; size: ImageSize } | null>(null);
+  const identity = () => loaded.key() ?? props.image.src;
+  const size = () => {
+    const current = natural();
+    const key = identity();
+    return current?.key === key ? current.size : measuredImages.get(key) ?? UNSIZED;
+  };
+  const measure = (size: ImageSize) => {
+    if (size.width <= 0 || size.height <= 0) return;
+    const key = identity();
+    natural.set({ key, size });
+    if (loaded.key()) rememberRecent(measuredImages, key, size, 200);
+  };
   const failed = signal<string | null>(null);
   const shown = () => {
-    if (loaded.loading()) return undefined;
-    const url = loaded.error() === undefined ? loaded() : null;
-    return url && url !== failed() ? url : null;
+    const url = loaded.src();
+    return url === failed() ? null : url;
   };
   return (
     <If when={shown()} else={<If when={shown() === null}><Txt size="small" tone="4">{props.image.alt || t("detail.imageUnavailable")}</Txt></If>}>
@@ -58,8 +72,8 @@ function MarkdownImage(props: { image: TextViewImage; resolve: MarkdownImageReso
             role="image"
             accessibilityLabel={props.image.alt ?? ""}
             class="max-w-full rounded-(--radius-box)"
-            style={{ ...imageStyle(props.image, natural() ?? UNSIZED), objectFit: "contain" }}
-            onLoad={({ size }) => natural.set(size.width > 0 && size.height > 0 ? size : null)}
+            style={{ ...imageStyle(props.image, size()), objectFit: "contain" }}
+            onLoad={({ size }) => measure(size)}
             onError={() => failed.set(url())}
           />
         </ImagePreview>

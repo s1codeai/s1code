@@ -19,3 +19,12 @@ export function groupBy<T, K>(items: T[], key: (item: T) => K): Map<K, T[]> {
   }
   return groups;
 }
+
+export function rememberRecent<T>(entries: Map<string, T>, key: string, value: T, limit: number) {
+  entries.delete(key);
+  entries.set(key, value);
+  if (entries.size > limit) {
+    const oldest = entries.keys().next();
+    if (!oldest.done) entries.delete(oldest.value);
+  }
+}

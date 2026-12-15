@@ -41,6 +41,42 @@ const PLATFORM_RUST: &[&str] = &["crates", "app/ext/s1-native/src"];
 
 const HOMES: &[Home] = &[
     Home {
+        name: "recent-views",
+        pattern: r"\bfunction rememberRecent\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/lib/collections.ts"],
+        fix: "use rememberRecent from app/src/lib/collections.ts for bounded view state",
+    },
+    Home {
+        name: "chat-image",
+        pattern: r"\bClient\.(?:workspaceImageRead|toolOutputImageRead|attachmentImageRead|recentImage)\(",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/store/images.ts"],
+        fix: "read chat images through chatImage from app/src/store/images.ts",
+    },
+    Home {
+        name: "read-cache",
+        pattern: r"\bstruct ReadCache\b",
+        scan: PLATFORM_RUST,
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-client-core/src/read_cache.rs"],
+        fix: "use s1_client_core::read_cache::ReadCache for retained read results",
+    },
+    Home {
+        name: "snapshot-resource",
+        pattern: r"\bfunction snapshotResource\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/lib/snapshot.ts"],
+        fix: "use snapshotResource from app/src/lib/snapshot.ts",
+    },
+    Home {
         name: "image-preview",
         pattern: r#"t\("attachment\.preview""#,
         scan: APP,
@@ -1223,6 +1259,26 @@ mod tests {
     #[test]
     fn regression_rules_separate_failures_from_intentional_operations() {
         for (name, bad, good) in [
+            (
+                "recent-views",
+                "function rememberRecent<T>() {}",
+                "rememberRecent(sizes, key, size, 200)",
+            ),
+            (
+                "chat-image",
+                "Client.toolOutputImageRead(key)",
+                "chatImage(source)",
+            ),
+            (
+                "read-cache",
+                "struct ReadCache<K, V> {}",
+                "ReadCache::new(1, 1)",
+            ),
+            (
+                "snapshot-resource",
+                "function snapshotResource<T>() {}",
+                "snapshotResource(key, peek, read)",
+            ),
             (
                 "update-submission",
                 "await Client.startUpdates(scope, env, agent, keys, count)",

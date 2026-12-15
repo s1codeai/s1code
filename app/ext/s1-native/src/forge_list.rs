@@ -273,7 +273,12 @@ fn list_slot(kind: ForgeListKind) -> usize {
     }
 }
 
+pub fn reset() {
+    LISTS.with_borrow_mut(|lists| lists.iter_mut().for_each(EnvironmentListings::reset));
+}
+
 pub fn invalidate(kind: ForgeListKind) {
+    crate::reads::invalidate(kind);
     LISTS.with_borrow_mut(|lists| lists[list_slot(kind)].invalidate());
 }
 

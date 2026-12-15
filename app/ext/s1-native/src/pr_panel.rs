@@ -243,7 +243,9 @@ pub async fn act(
         action,
         expected_version: Some(version),
     };
-    match rpc::call::<PullRequestPanelAct>(env_id, &request).await {
+    let result = rpc::call::<PullRequestPanelAct>(env_id, &request).await;
+    crate::forge_list::invalidate(crate::codes::ForgeListKind::PullRequests);
+    match result {
         Ok(result) if ready && !result.is_draft => Outcome::Completed,
         Ok(result) if result.state == PullRequestState::Merged => Outcome::Completed,
         Ok(result) if stack && result.state == PullRequestState::Open => Outcome::Queued,
@@ -416,7 +418,9 @@ pub async fn rebase_stack(
         expected_stack_base: Some(base),
         expected_stack_heads,
     };
-    match rpc::call::<PullRequestStackRebase>(env_id, &request).await {
+    let result = rpc::call::<PullRequestStackRebase>(env_id, &request).await;
+    crate::forge_list::invalidate(crate::codes::ForgeListKind::PullRequests);
+    match result {
         Ok(completed) => StackRebaseResult {
             completed,
             ..StackRebaseResult::default()

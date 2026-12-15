@@ -23,9 +23,9 @@ import { canFileBack, canFileForward, fileGoBack, fileGoForward, openFileInWorkb
 import { baseName } from "../thread/paths";
 import { canOpenEditor, openInEditor, hasFileManager } from "./editors";
 import { flattenTree, gitLetter } from "./fileTree";
-import { collapseAll, dirs, homeSearch, loadFile, openSet, refreshFiles, revealFile, toggleDir, treeSearch, treeSearchOpen, type Search } from "./files";
+import { collapseAll, dirs, fileCheckout, homeSearch, loadFile, openSet, refreshFiles, revealFile, toggleDir, treeSearch, treeSearchOpen, type Search } from "./files";
 import { FileActions, FileBody, FileCrumbs } from "./FileView";
-import { gitRevision, refreshGitState } from "./git";
+import { availableCheckout, gitRevision, refreshGitState } from "./git";
 import { SelectionMenu } from "./SelectionMenu";
 import { mentionRecord } from "./selection";
 
@@ -217,7 +217,7 @@ function FileSearchField(props: {
   );
 }
 
-function TreePane(props: { thread: ThreadView; active: string | null; inlineSearch: boolean }) {
+function TreePane(props: { thread: ThreadView; active: string | null; inlineSearch: boolean; refresh: () => void }) {
   return (
     <View testID="files-tree" class="h-full shrink-0 flex-col border-l border-line-1" style={{ width: treeWidth }}>
       <If
@@ -234,7 +234,7 @@ function TreePane(props: { thread: ThreadView; active: string | null; inlineSear
               label={t("files.refresh")}
               tip
               testID="files-refresh"
-              onPress={() => refreshGitState()}
+              onPress={props.refresh}
             />
             <IconButton
               icon="collapse-all"
@@ -324,11 +324,10 @@ export function FilesPanel(props: { path: string | null; width: number }) {
   const search = () => treeSearchOpen() ? treeSearch : homeSearch;
   const fullResults = () => fullSearch() && search().query().trim().length > 0;
   let fullSearchInput: InputRef | undefined;
-  watch(currentThread, (thread) => {
-    if (thread) refreshFiles();
-  });
+  watch(fileCheckout, () => refreshFiles());
+  const initialRevision = gitRevision();
   watch(gitRevision, (revision) => {
-    if (revision > 0) refreshFiles(true);
+    if (revision !== initialRevision) refreshFiles(true);
   });
   watch(() => ({ thread: currentThread(), path: props.path }), ({ thread, path }) => {
     if (thread && path) revealFile(thread, path);
@@ -410,7 +409,12 @@ export function FilesPanel(props: { path: string | null; width: number }) {
               </If>
             </View>
             <If when={fileTreeOpen()}>
-              <TreePane thread={thread()} active={props.path} inlineSearch={!fullSearch() && treeSearchOpen()} />
+              <TreePane thread={thread()} active={props.path} inlineSearch={!fullSearch() && treeSearchOpen()}
+                refresh={() => {
+                  refreshGitState();
+                  if (!availableCheckout(thread())) refreshFiles(true);
+                  if (props.path && !doc.loading()) doc.retry();
+                }} />
             </If>
           </View>
           <If when={fullResults()}>

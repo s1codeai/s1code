@@ -1,3 +1,4 @@
+use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -43,7 +44,11 @@ mod loopback;
 
 struct Daemon {
     runtime: Option<Runtime>,
-    remote: std::net::SocketAddr,
+}
+
+struct RemoteConfig {
+    bind: Option<SocketAddr>,
+    supervised: bool,
 }
 
 impl Daemon {
@@ -52,16 +57,30 @@ impl Daemon {
     }
 
     fn start_with(db: &Path, socket: &Path, launcher: Arc<Launcher>) -> Self {
-        Self::start_configured(db, socket, launcher, None, false)
+        Self::start_configured(db, socket, launcher, None).0
+    }
+
+    fn start_remote(
+        db: &Path,
+        socket: &Path,
+        bind: Option<SocketAddr>,
+        supervised: bool,
+    ) -> (Self, SocketAddr) {
+        let (daemon, address) = Self::start_configured(
+            db,
+            socket,
+            common::fake_launcher(Duration::ZERO),
+            Some(RemoteConfig { bind, supervised }),
+        );
+        (daemon, address.unwrap())
     }
 
     fn start_configured(
         db: &Path,
         socket: &Path,
         launcher: Arc<Launcher>,
-        bind: Option<std::net::SocketAddr>,
-        supervised: bool,
-    ) -> Self {
+        remote: Option<RemoteConfig>,
+    ) -> (Self, Option<SocketAddr>) {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -78,23 +97,43 @@ impl Daemon {
                 "test",
                 s1_daemon::clock::Clock::fixed(std::time::SystemTime::now()),
             );
-            engine.set_supervised(supervised);
+            let prepared = if let Some(config) = remote {
+                engine.set_supervised(config.supervised);
+                Some(
+                    s1_daemon::remote::prepare(&engine, config.bind, db.parent().unwrap())
+                        .await
+                        .unwrap(),
+                )
+            } else {
+                None
+            };
             engine.recover().unwrap();
             engine.refresh_agents().await;
             engine.start_mcp().await.unwrap();
-            let address = s1_daemon::remote::prepare(&engine, bind, db.parent().unwrap())
-                .await
-                .unwrap()
-                .activate(engine.clone());
+            let address = prepared.map(|origin| origin.activate(engine.clone()));
             ready.send(address).unwrap();
             server::serve(engine, listener).await;
         });
         let remote = started.recv_timeout(Duration::from_secs(10)).unwrap();
-        Self {
-            runtime: Some(runtime),
+        (
+            Self {
+                runtime: Some(runtime),
+            },
             remote,
-        }
+        )
     }
+}
+
+#[tokio::test]
+async fn local_session_works_while_a_saved_remote_port_is_occupied() {
+    let home = tempfile::tempdir().unwrap();
+    let occupied = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = occupied.local_addr().unwrap().port().to_string();
+    std::fs::write(home.path().join("remote-port"), port).unwrap();
+    let socket = home.path().join("d.sock");
+    let _daemon = Daemon::start(&home.path().join("db"), &socket);
+    let mut client = Client::connect(&socket);
+    client.until("online", |c| c.link == Link::Online).await;
 }
 
 #[tokio::test]
@@ -104,15 +143,7 @@ async fn network_access_survives_restart_preserving_the_port_and_explicit_bind()
     let home = tempfile::tempdir().unwrap();
     let socket = home.path().join("d.sock");
     let db = home.path().join("db");
-    let start = |bind, supervised| {
-        Daemon::start_configured(
-            &db,
-            &socket,
-            common::fake_launcher(Duration::ZERO),
-            bind,
-            supervised,
-        )
-    };
+    let start = |bind, supervised| Daemon::start_remote(&db, &socket, bind, supervised);
     let connect = || async {
         let (client, _events) = s1_client_core::net::DaemonClient::connect(&socket)
             .await
@@ -128,10 +159,10 @@ async fn network_access_survives_restart_preserving_the_port_and_explicit_bind()
             .network_access;
         (s.enabled, s.active, s.locked)
     };
-    let daemon = start(None, true);
+    let (daemon, remote) = start(None, true);
     let client = connect().await;
-    let port = daemon.remote.port();
-    assert!(daemon.remote.ip().is_loopback());
+    let port = remote.port();
+    assert!(remote.ip().is_loopback());
     assert_eq!(status(&client).await, (false, false, false));
     client
         .request::<NetworkAccessConfigure>(&NetworkAccessOptions { enabled: true })
@@ -139,13 +170,13 @@ async fn network_access_survives_restart_preserving_the_port_and_explicit_bind()
         .unwrap();
     assert_eq!(status(&client).await, (true, false, false));
     drop((client, daemon));
-    let daemon = start(None, true);
+    let (daemon, remote) = start(None, true);
     let client = connect().await;
-    assert!(daemon.remote.ip().is_unspecified());
-    assert_eq!(daemon.remote.port(), port);
+    assert!(remote.ip().is_unspecified());
+    assert_eq!(remote.port(), port);
     assert_eq!(status(&client).await, (true, true, false));
     drop((client, daemon));
-    let daemon = start(Some(([127, 0, 0, 1], 0).into()), true);
+    let (daemon, _) = start(Some(([127, 0, 0, 1], 0).into()), true);
     let client = connect().await;
     assert_eq!(status(&client).await, (true, false, true));
     let disable = NetworkAccessOptions { enabled: false };
@@ -158,7 +189,7 @@ async fn network_access_survives_restart_preserving_the_port_and_explicit_bind()
         ErrorCode::InvalidParams
     );
     drop((client, daemon));
-    let daemon = start(None, true);
+    let (daemon, _) = start(None, true);
     let client = connect().await;
     client
         .request::<NetworkAccessConfigure>(&disable)
@@ -166,10 +197,10 @@ async fn network_access_survives_restart_preserving_the_port_and_explicit_bind()
         .unwrap();
     assert_eq!(status(&client).await, (false, true, false));
     drop((client, daemon));
-    let daemon = start(None, false);
+    let (_daemon, remote) = start(None, false);
     let client = connect().await;
     assert_eq!(status(&client).await, (false, false, true));
-    assert_eq!(daemon.remote.port(), port);
+    assert_eq!(remote.port(), port);
     assert_eq!(
         client
             .request::<NetworkAccessConfigure>(&NetworkAccessOptions { enabled: true })
@@ -1121,8 +1152,9 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
     let peer_socket = peer_home.path().join("d.sock");
     let loopback_socket = local_home.path().join("link.sock");
     let _local_daemon = Daemon::start(&local_home.path().join("s1.db"), &local_socket);
-    let peer_daemon = Daemon::start(&peer_home.path().join("s1.db"), &peer_socket);
-    let (remote_link, address) = loopback::Loopback::tcp(peer_daemon.remote).await;
+    let (_peer_daemon, peer_address) =
+        Daemon::start_remote(&peer_home.path().join("s1.db"), &peer_socket, None, false);
+    let (remote_link, address) = loopback::Loopback::tcp(peer_address).await;
     let health = format!("http://{address}/healthz");
     let http = reqwest::Client::builder().no_proxy().build().unwrap();
     assert_eq!(http.get(&health).send().await.unwrap().status(), 204);
@@ -1457,7 +1489,7 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         .await
         .unwrap();
     assert!(serde_json::to_value(&saved).unwrap()["proof_expires_at"].is_number());
-    let (alternate_link, alternate) = loopback::Loopback::tcp(peer_daemon.remote).await;
+    let (alternate_link, alternate) = loopback::Loopback::tcp(peer_address).await;
     let alternate_origin = format!("http://{alternate}");
     let grant = cli(vec!["pair".into()]).await;
     let code = grant

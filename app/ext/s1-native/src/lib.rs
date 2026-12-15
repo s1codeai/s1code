@@ -22,6 +22,7 @@ mod onboarding;
 mod popup_key;
 mod pr_panel;
 mod pr_thread;
+mod reads;
 mod review;
 mod review_guide;
 mod rpc;

@@ -463,6 +463,7 @@ fn publish_all(env_id: &str) {
 }
 
 pub fn publish_reset(env_id: &str, previous: Vec<ThreadId>) {
+    crate::reads::reset();
     for thread_id in previous {
         post_thread(env_id, &thread_id, Vec::new, Vec::new);
     }
@@ -534,6 +535,7 @@ fn publish_items(env_id: &str, change: &FrameChange) {
 pub fn publish(env_id: &str, change: &FrameChange) {
     let env_key = env_id.to_owned();
     if change.env.projects {
+        crate::reads::reset();
         post(|s| &s.projects, &env_key, || project_list(env_id));
     }
     if change.env.thread_list || !change.env.threads.is_empty() {

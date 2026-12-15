@@ -1,10 +1,10 @@
 import { ImagePreview } from "../../ui/ImagePreview";
-import { computed, Image, resource, Scroll, signal, View } from "nsh";
+import { computed, Image, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatDuration, formatElapsed, tn } from "../../i18n/format";
 import { pending } from "../../lib/timers";
-import { approvals, approvalsFor, isOnline, rootOf } from "../../store/session";
-import { toolOutputImageRead, workspaceImageRead } from "../../store/threads";
+import { approvals, approvalsFor, rootOf } from "../../store/session";
+import { chatImage } from "../../store/images";
 import type { ContextResetReason, ItemKind, ItemView, PlanEntryStatus } from "../../store/types";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
@@ -143,20 +143,14 @@ type ImageSource = { path: string } | { itemId: string; index: number; updatedAt
 
 function OutputImage(props: { source: ImageSource; label: string; description?: string; testID: string; thumbnail?: boolean }) {
   const scope = ThreadScopeContext();
-  const image = resource(
-    () => {
-      const threadId = scope.threadId();
-      const envId = scope.envId();
-      return threadId && envId && isOnline(envId) ? { source: props.source, threadId, envId } : null;
-    },
-    ({ source, threadId, envId }) => {
-      const read = "path" in source
-        ? workspaceImageRead(envId, threadId, source.path)
-        : toolOutputImageRead(envId, threadId, source.itemId, source.index);
-      return read.then((found) => found ?? null, () => null);
-    },
-  );
-  const src = () => (image.loading() ? undefined : image());
+  const { src } = chatImage(() => {
+    const threadId = scope.threadId();
+    const envId = scope.envId();
+    if (!threadId || !envId) return null;
+    const source = props.source;
+    return "path" in source ? { kind: "workspace", envId, threadId, path: source.path }
+      : { kind: "tool", envId, threadId, ...source };
+  });
 
   return (
     <View

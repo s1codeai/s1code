@@ -1,7 +1,8 @@
-import { computed, openUrl, resource, Scroll, signal, View, type JSX } from "nsh";
+import { computed, openUrl, Scroll, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
-import { issueSetState } from "../../store/forge";
+import { snapshotResource } from "../../lib/snapshot";
+import { recentIssue, issueSetState } from "../../store/forge";
 import { copyText } from "../../shared/feedback";
 import { isOnline } from "../../store/session";
 import type { ForgeTargetView, IssueEventKind, IssueCommentsLoad, IssueDetailView, IssueFailure, IssueLoad,
@@ -178,20 +179,21 @@ class IssueReadError extends Error {
   }
 }
 
-export function useIssueRead(query: () => string | null, read: () => Promise<IssueLoad>) {
-  const data = resource(query, async (key) => {
-    const result = await read();
+export function useIssueRead(query: () => string | null, read: (key: string) => Promise<IssueLoad>) {
+  const data = snapshotResource(query, recentIssue, async (key) => {
+    const result = await read(key);
     if (!result.detail) throw new IssueReadError(result.error ?? "failed", result.retryAt);
-    return { key, detail: result.detail };
+    return result;
   });
-  const detail = () => {
-    const current = data();
-    return current && current.key === query() ? current.detail : undefined;
-  };
   const failure = (): IssueFailure | null => {
     const error = data.error();
     if (error instanceof IssueReadError) return error.reason;
     return error ? "failed" : null;
+  };
+  const detail = () => {
+    const reason = failure();
+    if (reason && reason !== "rateLimited" && reason !== "disconnected" && reason !== "failed") return undefined;
+    return data()?.detail ?? undefined;
   };
   const retryAt = () => {
     const error = data.error();
@@ -226,7 +228,7 @@ export function IssueDetail(props: {
   title?: string;
   updatedAt?: string;
   readKey: () => string;
-  read: () => Promise<IssueLoad>;
+  read: (key: string) => Promise<IssueLoad>;
   loadOlder: CommentsLoader;
   writable?: boolean;
   onStateChanged?: () => void;
@@ -236,16 +238,15 @@ export function IssueDetail(props: {
   slots?: IssueDetailSlots;
 }) {
   const online = () => isOnline(props.envId);
-  const data = useIssueRead(computed(() => online() ? props.readKey() : null), props.read);
+  const key = computed(() => online() ? props.readKey() : null);
+  const data = useIssueRead(key, props.read);
   const detail = data.detail;
-  const remoteRevision = signal(0);
   const refresh = () => {
     data.refetch();
-    remoteRevision.update((value) => value + 1);
+    writes.timeline.refetch();
     props.onStateChanged?.();
   };
-  const writes = useIssueWrites(() => props.target, computed(() => online() ? JSON.stringify([props.readKey(), remoteRevision()]) : null),
-    () => props.writable === true, refresh);
+  const writes = useIssueWrites(() => props.target, key, () => props.writable === true && !data.failure(), refresh);
   const changeState = task(async (state: IssueStateView) => {
     if (!props.writable || !detail()?.canSetState || state.name === detail()?.state.name) return;
     if (await reviewWrite(() => issueSetState(props.target, { state: state.name }))) refresh();

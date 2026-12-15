@@ -18,20 +18,23 @@ import type {
 
 export const loadFilterCandidates = (repositories: ForgeRepositoryView[], kind: ForgeFilterKind, query: string) =>
   Client.forgeFilterCandidates(repositories, kind, query);
-export const browseForge = (options: ForgeListOptions, more = false) => Client.forgeList(options, more);
-export const refreshForge = (options: ForgeListOptions) => {
+export const recentForgeList = (kind: ForgeListKind, key: string) => Client.recentForgeList(kind, key);
+export const recentPullRequest = (key: string) => Client.recentPullRequest(key);
+export const recentIssue = (key: string) => Client.recentIssue(key);
+export const browseForge = (options: ForgeListOptions, key: string, more = false) => Client.forgeList(options, more, key);
+export const refreshForge = (options: ForgeListOptions, key: string) => {
   Client.invalidateForge(options.kind);
-  return browseForge(options);
+  return browseForge(options, key);
 };
 export const linkedForgeThreads = (kind: ForgeListKind, target: ForgeTargetView) => Client.forgeThreads(kind, target);
-export const loadForgePullRequest = (target: ForgeTargetView, tab: PullRequestPanelTab, cursor?: string) =>
-  Client.forgePullRequest(target, tab, cursor);
+export const loadForgePullRequest = (target: ForgeTargetView, tab: PullRequestPanelTab, cursor?: string, cacheKey?: string) =>
+  Client.forgePullRequest(target, tab, cursor, cacheKey);
 export const loadForgeStack = (target: ForgeTargetView, base: string, head: string) =>
   Client.forgePullRequestStack(target, base, head);
 export const loadPullRequestCheckLogs = (target: ForgeTargetView, head: string, job?: PanelCheckView) =>
   Client.forgePullRequestCheckLogs(target, head, job?.name, job?.url ?? undefined);
 export const loadForgeIssueComments = (target: ForgeTargetView, cursor: string) => Client.forgeIssueComments(target, cursor);
-export const loadForgeIssue = (target: ForgeTargetView) => Client.forgeIssue(target);
+export const loadForgeIssue = (target: ForgeTargetView, cacheKey?: string) => Client.forgeIssue(target, cacheKey);
 
 export const pullRequestRunAction = (target: ForgeTargetView, expectedHeadSha: string, change: RunActionView) =>
   Client.forgePullRequestRunAction(target, expectedHeadSha, change);
@@ -67,8 +70,9 @@ export const loadPullRequestLabelCandidates = (target: ForgeTargetView, query?: 
   Client.forgePullRequestLabelCandidates(target, query);
 export const loadPullRequestFilesViewed = (target: ForgeTargetView) =>
   Client.forgePullRequestFilesViewed(target);
-export async function loadPullRequestActivity(target: ForgeTargetView, signal?: { aborted: boolean }) {
-  const result = await Client.forgePullRequestActivity(target);
+export async function loadPullRequestActivity(target: ForgeTargetView, signal?: { aborted: boolean }, key?: string) {
+  const saved = key ? Client.recentActivity(key) : null;
+  const result = saved?.fresh ? saved.value : await Client.forgePullRequestActivity(target, undefined, key);
   const value = result.value;
   if (!value) return;
   const threads = new Map(value.threads.map((item) => [item.id, item]));
@@ -79,7 +83,7 @@ export async function loadPullRequestActivity(target: ForgeTargetView, signal?: 
     if (signal?.aborted) return;
     if (seen.has(cursor)) throw new Error("Repeated review activity cursor");
     seen.add(cursor);
-    const page = (await Client.forgePullRequestActivity(target, cursor)).value;
+    const page = (await Client.forgePullRequestActivity(target, cursor, undefined)).value;
     if (!page) return;
     for (const thread of page.threads) threads.set(thread.id, thread);
     for (const comment of page.comments) comments.set(comment.id, comment);
@@ -95,5 +99,6 @@ export const loadIssueCandidates = (target: ForgeTargetView, query?: string) =>
   Client.forgeIssueCandidates(target, query);
 export const loadIssueLinkedThreads = (target: ForgeTargetView) =>
   Client.forgeIssueLinkedThreads(target);
-export const loadIssueTimeline = (target: ForgeTargetView) =>
-  Client.forgeIssueTimeline(target);
+export const recentTimeline = (key: string) => Client.recentTimeline(key);
+export const loadIssueTimeline = (target: ForgeTargetView, key: string) =>
+  Client.forgeIssueTimeline(target, key);

@@ -80,10 +80,10 @@ export function usePullRequestReview(options: {
   const panel = detail.panel;
   const permissions = () => panel()?.permissions;
   const draft = () => reviewDraft(options.scope());
-  const activity = resource(options.activityKey, async (_, info) => {
+  const activity = resource(options.activityKey, async (key, info) => {
     const target = options.target();
     const head = detail.expectedHeadSha();
-    const value = await loadPullRequestActivity(target, info.signal);
+    const value = await loadPullRequestActivity(target, info.signal, info.refetching ? undefined : JSON.stringify([target, key]));
     if (!value) throw new Error("Review activity unavailable");
     return { scope: options.scope(), head, value };
   });

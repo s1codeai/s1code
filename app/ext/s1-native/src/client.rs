@@ -53,6 +53,10 @@ use crate::pr_panel::{
     self, PullRequestActionOutcome, PullRequestPanelKey, PullRequestPanelLoad,
     PullRequestStackLoad, StackPinView, StackRebaseResult,
 };
+use crate::reads::{
+    self, RecentActivity, RecentDirectory, RecentImage, RecentIssue, RecentList, RecentPanel,
+    RecentTimeline,
+};
 use crate::rpc::{self, project_ref, thread_ref};
 use crate::source_control::{
     self, AppSignInView, NewProjectView, PublishPreviewView, PublishRepositoryOptions,
@@ -1269,12 +1273,20 @@ impl Client {
         attachments::attach_uris(&env_id, &key, uris, allow_files).await
     }
 
+    pub fn recent_image(key: String, workspace: bool) -> Option<RecentImage> {
+        reads::image(key, workspace)
+    }
+
     pub async fn attachment_image_read(
         env_id: String,
         thread_id: Option<String>,
         attachment_id: String,
+        key: String,
     ) -> Option<String> {
-        attachments::read_image(&env_id, thread_id, attachment_id).await
+        reads::load_image(key, async move {
+            attachments::read_image(&env_id, thread_id, attachment_id).await
+        })
+        .await
     }
 
     pub async fn send_initial_message(
@@ -1722,14 +1734,30 @@ impl Client {
         .await
     }
 
+    pub fn recent_activity(key: String) -> Option<RecentActivity> {
+        RecentActivity::get(key)
+    }
+
     pub async fn forge_pull_request_activity(
         target: ForgeTargetView,
         cursor: Option<String>,
+        cache_key: Option<String>,
     ) -> PullRequestActivityLoad {
-        review::read::<ops::ForgePullRequestActivity, _>(target, |target| r::ActivityInput {
-            target,
-            cursor,
-        })
+        reads::load(
+            &reads::ACTIVITY,
+            cache_key,
+            review::read::<ops::ForgePullRequestActivity, PullRequestActivityLoad>(
+                target,
+                move |target| r::ActivityInput { target, cursor },
+            ),
+            |result| {
+                result
+                    .value
+                    .as_ref()
+                    .filter(|v| v.next_cursor.is_none())
+                    .map(|_| 1)
+            },
+        )
         .await
     }
 
@@ -1769,8 +1797,18 @@ impl Client {
         review::read::<ops::ForgeIssueLinkedThreads, _>(target, |target| target).await
     }
 
-    pub async fn forge_issue_timeline(target: ForgeTargetView) -> IssueTimelineLoad {
-        review::read::<ops::ForgeIssueTimeline, _>(target, |target| target).await
+    pub fn recent_timeline(key: String) -> Option<RecentTimeline> {
+        RecentTimeline::get(key)
+    }
+
+    pub async fn forge_issue_timeline(target: ForgeTargetView, key: String) -> IssueTimelineLoad {
+        reads::load(
+            &reads::TIMELINES,
+            Some(key),
+            review::read::<ops::ForgeIssueTimeline, IssueTimelineLoad>(target, |target| target),
+            |r| r.value.is_some().then_some(1),
+        )
+        .await
     }
 
     pub async fn forge_filter_candidates(
@@ -1781,8 +1819,20 @@ impl Client {
         forge_list::filter_candidates(repositories, kind, query).await
     }
 
-    pub async fn forge_list(options: ForgeListOptions, more: bool) -> ForgeListView {
-        forge_list::list(options, more).await
+    pub fn recent_forge_list(kind: ForgeListKind, key: String) -> Option<RecentList> {
+        reads::listing(kind, key)
+    }
+
+    pub fn recent_pull_request(key: String) -> Option<RecentPanel> {
+        RecentPanel::get(key)
+    }
+
+    pub fn recent_issue(key: String) -> Option<RecentIssue> {
+        RecentIssue::get(key)
+    }
+
+    pub async fn forge_list(options: ForgeListOptions, more: bool, key: String) -> ForgeListView {
+        reads::load_list(options, more, key).await
     }
 
     pub fn invalidate_forge(kind: ForgeListKind) {
@@ -1797,16 +1847,40 @@ impl Client {
         target: ForgeTargetView,
         tab: PullRequestPanelTab,
         cursor: Option<String>,
+        cache_key: Option<String>,
     ) -> PullRequestPanelLoad {
-        forge_list::pull_request(target, tab, cursor).await
+        reads::load(
+            &reads::PANELS,
+            cache_key,
+            forge_list::pull_request(target, tab, cursor),
+            |result| result.panel.is_some().then_some(1),
+        )
+        .await
     }
 
-    pub async fn forge_issue(target: ForgeTargetView) -> IssueLoad {
-        forge_list::issue(target).await
+    pub async fn forge_issue(target: ForgeTargetView, cache_key: Option<String>) -> IssueLoad {
+        reads::load(
+            &reads::ISSUES,
+            cache_key,
+            forge_list::issue(target),
+            |result| result.detail.is_some().then_some(1),
+        )
+        .await
     }
 
-    pub async fn issue_detail(env_id: String, thread_id: String, key: IssueKeyView) -> IssueLoad {
-        issues::load(&env_id, thread_id, key).await
+    pub async fn issue_detail(
+        env_id: String,
+        thread_id: String,
+        key: IssueKeyView,
+        cache_key: Option<String>,
+    ) -> IssueLoad {
+        reads::load(
+            &reads::ISSUES,
+            cache_key,
+            async move { issues::load(&env_id, thread_id, key).await },
+            |result| result.detail.is_some().then_some(1),
+        )
+        .await
     }
 
     pub async fn issue_comments(
@@ -1849,8 +1923,15 @@ impl Client {
         key: PullRequestPanelKey,
         tab: PullRequestPanelTab,
         cursor: Option<String>,
+        cache_key: Option<String>,
     ) -> PullRequestPanelLoad {
-        pr_panel::load(&env_id, thread_id, key, tab, cursor).await
+        reads::load(
+            &reads::PANELS,
+            cache_key,
+            async move { pr_panel::load(&env_id, thread_id, key, tab, cursor).await },
+            |result| result.panel.is_some().then_some(1),
+        )
+        .await
     }
 
     pub fn preferred_pull_request_merge_method(
@@ -1971,7 +2052,7 @@ impl Client {
         let Some(number) = NonZeroU32::new(number) else {
             return ActionResult::failed(FailureCode::InvalidParams);
         };
-        actions::perform::<ThreadUnlinkPullRequest>(
+        let result = actions::perform::<ThreadUnlinkPullRequest>(
             &env_id,
             &ThreadUnlinkPullRequestParams {
                 thread_id: ThreadId::from_raw(thread_id),
@@ -1982,7 +2063,9 @@ impl Client {
                 },
             },
         )
-        .await
+        .await;
+        reads::invalidate(ForgeListKind::PullRequests);
+        result
     }
 
     pub async fn branch_picker_load(
@@ -2217,12 +2300,23 @@ impl Client {
         workbench::commits(&env_id, thread_id, base).await
     }
 
+    pub fn recent_directory(key: String) -> Option<RecentDirectory> {
+        RecentDirectory::get(key)
+    }
+
     pub async fn workspace_entries(
         env_id: String,
         thread_id: String,
         dir: String,
+        key: String,
     ) -> WorkspaceEntriesView {
-        workbench::entries(&env_id, thread_id, dir).await
+        reads::load(
+            &reads::DIRECTORIES,
+            Some(key),
+            async move { workbench::entries(&env_id, thread_id, dir).await },
+            |view| view.error.is_none().then_some(1),
+        )
+        .await
     }
 
     pub async fn workspace_search(
@@ -2269,20 +2363,35 @@ impl Client {
         workbench::open_editor(&env_id, thread_id, editor, path, line).await
     }
 
+    pub fn recent_file(key: String) -> Option<FileTextView> {
+        reads::file(key)
+    }
+
     pub async fn workspace_file_read(
         env_id: String,
         thread_id: String,
         path: String,
+        cache_key: Option<String>,
     ) -> FileTextView {
-        workspace::read(&env_id, thread_id, path).await
+        reads::load(
+            &reads::FILES,
+            cache_key,
+            async move { workspace::read(&env_id, thread_id, path).await },
+            |file| (file.error.is_none() && !file.binary).then_some(file.text.len()),
+        )
+        .await
     }
 
     pub async fn workspace_image_read(
         env_id: String,
         thread_id: String,
         path: String,
+        key: String,
     ) -> Option<String> {
-        workspace::read_image(&env_id, thread_id, path).await
+        reads::load_image(key, async move {
+            workspace::read_image(&env_id, thread_id, path).await
+        })
+        .await
     }
 
     pub async fn tool_output_image_read(
@@ -2290,16 +2399,31 @@ impl Client {
         thread_id: String,
         item_id: String,
         index: u32,
+        key: String,
     ) -> Option<String> {
-        workspace::read_tool_image(&env_id, thread_id, item_id, index).await
+        reads::load_image(key, async move {
+            workspace::read_tool_image(&env_id, thread_id, item_id, index).await
+        })
+        .await
+    }
+
+    pub fn recent_html(key: String) -> Option<String> {
+        reads::html(key)
     }
 
     pub async fn html_render_read(
         env_id: String,
         thread_id: String,
         attachment_id: String,
+        key: String,
     ) -> Option<String> {
-        workspace::read_html_render(&env_id, thread_id, attachment_id).await
+        reads::load(
+            &reads::PAGES,
+            Some(key),
+            async move { workspace::read_html_render(&env_id, thread_id, attachment_id).await },
+            |html| html.as_ref().map(String::len),
+        )
+        .await
     }
 
     pub async fn terminal_open(
@@ -2494,6 +2618,7 @@ mod tests {
             FOREIGN.into(),
             id(),
             "a.rs".into(),
+            None,
         ));
         assert_eq!(file.path, "a.rs");
         assert_eq!(file.error, Some(FailureCode::UnknownEnvironment));

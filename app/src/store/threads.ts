@@ -27,9 +27,6 @@ export const composerDrafts = {
   pickFiles: (maxSize: number) => Picker.pickFiles({ multiple: true, maxSize }),
 };
 
-export const attachmentImageRead = (envId: string, threadId: string | null, attachmentId: string) =>
-  Client.attachmentImageRead(envId, threadId, attachmentId);
-
 export const plainContextText = (text: string) => text.includes("s1-context:") ? Client.plainContextText(text) : text;
 export const revealPath = (path: string) => Client.revealPath(path);
 
@@ -47,8 +44,8 @@ export const linkPullRequest = (thread: ThreadRef, url: string) => Client.linkPu
 export const linkIssue = (thread: ThreadRef, url: string) => Client.linkIssue(thread.envId, thread.threadId, url);
 export const unlinkIssue = (thread: ThreadRef, issue: ThreadIssueView) =>
   Client.unlinkIssue(thread.envId, thread.threadId, issue.key);
-export const loadIssue = (thread: ThreadRef, issue: ThreadIssueView) =>
-  Client.issueDetail(thread.envId, thread.threadId, issue.key);
+export const loadIssue = (thread: ThreadRef, issue: ThreadIssueView, cacheKey?: string) =>
+  Client.issueDetail(thread.envId, thread.threadId, issue.key, cacheKey);
 export const loadIssueComments = (thread: ThreadRef, issue: ThreadIssueView, cursor: string) =>
   Client.issueComments(thread.envId, thread.threadId, issue.key, cursor);
 export const setIssueState = (thread: ThreadRef, issue: ThreadIssueView, state: string) =>
@@ -63,8 +60,8 @@ export const preparePullRequestThread = (project: ProjectView, reference: string
 const pullRequestKey = (pr: PullRequestView) => ({ host: pr.host, repository: pr.repository, number: pr.number });
 export const watchPullRequest = (thread: ThreadRef, pr: PullRequestView, watching: boolean) =>
   Client.watchPullRequest(thread.envId, thread.threadId, pullRequestKey(pr), watching);
-export const loadPullRequestPanel = (thread: ThreadRef, pr: PullRequestView, tab: PullRequestPanelTab, cursor: string | null) =>
-  Client.pullRequestPanel(thread.envId, thread.threadId, pullRequestKey(pr), tab, cursor ?? undefined);
+export const loadPullRequestPanel = (thread: ThreadRef, pr: PullRequestView, tab: PullRequestPanelTab, cursor: string | null, cacheKey?: string) =>
+  Client.pullRequestPanel(thread.envId, thread.threadId, pullRequestKey(pr), tab, cursor ?? undefined, cacheKey);
 export const loadPullRequestStack = (thread: ThreadRef, pr: PullRequestView) =>
   Client.pullRequestStack(thread.envId, thread.threadId, pullRequestKey(pr));
 export const rebasePullRequestStack = (thread: ThreadRef, pr: PullRequestView, pin: StackPinView) =>
@@ -94,12 +91,11 @@ export const declineSecret = (envId: string, threadId: string, itemId: string) =
 export const resolveApproval = (approval: ApprovalView, decision: Decision) =>
   Client.resolvePermission(approval.envId, approval.requestId, decision);
 
-export const workspaceImageRead = (envId: string, threadId: string, path: string) => Client.workspaceImageRead(envId, threadId, path);
-export const htmlRenderRead = (envId: string, threadId: string, attachmentId: string) =>
-  Client.htmlRenderRead(envId, threadId, attachmentId);
-export const toolOutputImageRead = (envId: string, threadId: string, itemId: string, index: number) =>
-  Client.toolOutputImageRead(envId, threadId, itemId, index);
-export const workspaceFileRead = (thread: ThreadRef, path: string) => Client.workspaceFileRead(thread.envId, thread.threadId, path);
+export const recentHtml = (key: string) => Client.recentHtml(key);
+export const htmlRenderRead = (envId: string, threadId: string, attachmentId: string, key: string) =>
+  Client.htmlRenderRead(envId, threadId, attachmentId, key);
+export const recentFile = (key: string) => Client.recentFile(key);
+export const workspaceFileRead = (thread: ThreadRef, path: string, key?: string) => Client.workspaceFileRead(thread.envId, thread.threadId, path, key);
 
 export function sendMessage(
   envId: string,

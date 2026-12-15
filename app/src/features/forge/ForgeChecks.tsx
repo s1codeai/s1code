@@ -1,6 +1,7 @@
-import { resource, View } from "nsh";
+import { computed, View } from "nsh";
 import { t } from "nsh/i18n";
-import { loadForgePullRequest } from "../../store/forge";
+import { snapshotResource } from "../../lib/snapshot";
+import { loadForgePullRequest, recentPullRequest } from "../../store/forge";
 import { isOnline } from "../../store/session";
 import type { ForgeEntryView, PullRequestChecksState } from "../../store/types";
 import { Button } from "../../ui/Button";
@@ -30,7 +31,8 @@ export function ForgeChecks(props: { row: ForgeEntryView; status: PullRequestChe
 
 function RowChecks(props: { row: ForgeEntryView; label: string; first: Parameters<typeof Button>[0]["buttonRef"] }) {
   const online = () => isOnline(props.row.target.envId);
-  const data = resource(() => online() ? props.row.target : null, (target) => loadForgePullRequest(target, "checks"));
+  const source = computed(() => online() ? JSON.stringify([props.row.target, "checks", props.row.headSha, props.row.updatedAt]) : null);
+  const data = snapshotResource(source, recentPullRequest, (key) => loadForgePullRequest(props.row.target, "checks", undefined, key));
   const summary = () => {
     const checks = data()?.panel?.checks;
     if (!checks) return props.label;

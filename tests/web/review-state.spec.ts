@@ -18,7 +18,7 @@ async function fixture(page: Page, baseURL: string, mode: "ready" | "draft" | "c
     checks_state: "failing", comment_count: 4, author: { login: "viewer" } };
   const checks = [{ name: "test", status: "success" }, { name: "marker", status: "failure", url: job },
     { name: "lint", status: "failure" }];
-  const state = { logs: [] as { name?: string; url?: string }[], reacted: false, sent: 0, prepared: 0, failed: false, resolved: false, reply: "", stackFailure: mode === "stack", readCount: 0 };
+  const state = { listings: 0, descriptions: 0, logs: [] as { name?: string; url?: string }[], reacted: false, sent: 0, prepared: 0, failed: false, resolved: false, reply: "", stackFailure: mode === "stack", readCount: 0 };
   if (mode === "skip") {
     snapshot.checks_state = "passing";
     checks[1]!.status = "success";
@@ -72,10 +72,12 @@ async function fixture(page: Page, baseURL: string, mode: "ready" | "draft" | "c
         code: reason === "not-found" ? "not_found" : "internal", params: { reason, retry_at: reason === "rate-limited" ? Date.now() + 60000 : undefined },
       } }));
       if (op === "sourceControl.list" && params.filters.kind === "pull_requests") {
+        state.listings++;
         const value = { identity, snapshot, head_sha: sha, stack_number: mode === "stack" ? 1 : undefined, requested_viewer: false, created_at: timestamp, labels: [] };
         send({ project_count: 1, repositories: [repository], entries: state.failed ? [] : [{ repository, item: { kind: "pull_request", value } }],
           failures: state.failed ? [{ repository, reason: "rate-limited", retry_at: Date.now() + 60000 }] : [], next_cursors: {} });
       } else if (op === "sourceControl.pullRequest.get" || op === "pull_request.panel") {
+        if (params.tab === "description") state.descriptions++;
         if (mode === "missing") return fail("not-found");
         if (mode === "slow" && actions.length && params.tab === "description") {
           checkoutStarted.resolve();
@@ -477,4 +479,16 @@ test("Review stays open when the chat list arrives after it opens", async ({ pag
   release.resolve();
   await expect(page.getByTestId("sidebar").getByRole("button", { name: seededThread, exact: true })).toBeVisible();
   await expect(page.getByTestId("review-page")).toBeVisible();
+});
+
+test("returning to Review reuses the fresh list and description", async ({ page, baseURL }) => {
+  const { open, id, state } = await fixture(page, baseURL!);
+  await open();
+  await expect(id("pr-description")).toContainText("Check the marker.");
+  const initial = [state.listings, state.descriptions];
+  await selectSeededThread(page);
+  await expect(id("pr-panel")).toHaveCount(0);
+  await open();
+  await expect(id("pr-description")).toContainText("Check the marker.");
+  expect([state.listings, state.descriptions]).toEqual(initial);
 });

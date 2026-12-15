@@ -95,7 +95,7 @@ export function ForgeDetail(props: {
       updatedAt={props.entry.row?.updatedAt ?? undefined} additions={props.entry.row?.additions ?? undefined}
       deletions={props.entry.row?.deletions ?? undefined} labels={props.entry.row?.labels} scopeKey={reviewEntryKey(props.entry)}
       readKey={() => JSON.stringify([props.entry.target, props.revision, props.entry.row?.headSha, props.entry.row?.pullRequestState, editablePR()?.pr.syncedAt, editablePR()?.pr.state, editablePR()?.pr.isDraft, editablePR()?.pr.watchedHeadSha])}
-      read={(section, cursor) => loadForgePullRequest(props.entry.target, section, cursor)}
+      read={(section, cursor, key) => loadForgePullRequest(props.entry.target, section, cursor, key)}
       useActions={target && ((state) => useThreadPullRequestActions({
         get thread() { return editablePR()?.thread ?? target.thread; },
         get pr() { return editablePR()?.pr ?? target.pr; },
@@ -119,7 +119,7 @@ export function ForgeDetail(props: {
       <If when={props.entry.kind === "pullRequests"} else={
         <IssueDetail target={props.entry.target} envId={props.entry.target.envId} reference={t("forge.crumb", { repository: props.entry.target.repository, key: t("pr.number", { number: props.entry.target.number }) })}
           title={props.entry.title} url={props.entry.url} updatedAt={props.entry.row?.updatedAt ?? undefined}
-          readKey={() => reviewEntryKey(props.entry)} read={() => loadForgeIssue(props.entry.target)}
+          readKey={() => JSON.stringify([props.entry.target, props.entry.row?.updatedAt])} read={(key) => loadForgeIssue(props.entry.target, key)}
           loadOlder={(cursor) => loadForgeIssueComments(props.entry.target, cursor)} writable={forgeWritable(props.entry.target.envId)}
           onStateChanged={props.onChanged}
           onPullRequest={(pr) => props.onPullRequestLink(pr.url, pr.title, props.entry.target)}

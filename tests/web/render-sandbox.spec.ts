@@ -117,3 +117,32 @@ test("fenced mermaid renders in the sandbox while a hostile diagram reaches no n
   expect(probe.hits).toEqual([]);
   expect(reached(foreign)).toEqual([]);
 });
+
+test("returning to a conversation restores its HTML without fetching the attachment again", async ({ page }) => {
+  const reads: { thread_id: string; attachment_id: string }[] = [];
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    route.onMessage((data) => {
+      const request = JSON.parse(String(data));
+      if (request.op === "html_render.read") reads.push(request.params);
+      server.send(data);
+    });
+  });
+  await startScenario(page, "render", "Render page-only");
+  const sidebar = page.getByTestId("sidebar");
+  const selected = sidebar.locator('[data-testid^="thread-thr_"][aria-selected="true"]');
+  const frame = page.getByTestId("render-frame");
+  await expect(frame).toBeVisible();
+  const rowId = (await selected.getAttribute("data-testid"))!;
+  const row = page.getByTestId(rowId);
+  const attachmentReads = () => reads.filter(({ thread_id }) => rowId === "thread-" + thread_id);
+  await expect(frame.frameLocator("iframe").locator("h1")).toHaveText("Parser report");
+  await expect(page.getByTestId("copy-answer")).toBeVisible();
+  expect(attachmentReads()).toHaveLength(1);
+  await page.getByTestId("nav-new").click();
+  await expect(frame).toHaveCount(0);
+  await row.click();
+  await expect(frame.frameLocator("iframe").locator("h1")).toHaveText("Parser report");
+  await expect(frame.locator("iframe")).toHaveCSS("opacity", "1");
+  expect(attachmentReads()).toHaveLength(1);
+});

@@ -2840,6 +2840,10 @@ files.binaryBody:
   en: "Binary file preview is not shown"
   zh-CN: "不预览二进制文件"
 
+files.refreshFailed:
+  en: "Refresh failed. Showing the previous version."
+  zh-CN: "刷新失败，正在显示上次读取的版本。"
+
 files.readFailed:
   en: "Couldn't read this file"
   zh-CN: "无法读取这个文件"

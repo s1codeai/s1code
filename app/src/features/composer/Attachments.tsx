@@ -1,7 +1,6 @@
-import { computed, Image, resource, signal, View, type Signal } from "nsh";
+import { computed, Image, signal, View, type Signal } from "nsh";
 import { t } from "nsh/i18n";
-import { isOnline } from "../../store/session";
-import { attachmentImageRead } from "../../store/threads";
+import { chatImage } from "../../store/images";
 import type { AttachmentView } from "../../store/types";
 import { draftAttachments } from "../../shared/drafts";
 import { watch } from "../../lib/reactive";
@@ -29,9 +28,13 @@ function PreviewableImage(props: {
   fit: "cover" | "contain";
   testID: string;
 }) {
-  const identity = computed(() => isOnline(props.envId) ? JSON.stringify([props.envId, props.threadId, props.attachment.id]) : null);
-  const image = resource(identity, () => attachmentImageRead(props.envId, props.threadId, props.attachment.id).then((found) => found ?? null, () => null));
-  const src = () => (!identity() || image.loading() ? props.thumbnail?.() : image());
+  const { src: image } = chatImage(() => ({
+    kind: "attachment", envId: props.envId, threadId: props.threadId, id: props.attachment.id,
+  }));
+  const src = () => {
+    const url = image();
+    return url === undefined ? props.thumbnail?.() : url;
+  };
   watch(image, (url) => { if (url !== undefined) props.thumbnail?.set(url); });
   return (
     <View class={`items-center justify-center overflow-hidden bg-surface-1 ${props.class}`}>

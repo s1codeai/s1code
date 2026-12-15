@@ -16,6 +16,7 @@ pub mod net;
 pub mod onboarding;
 pub mod project_grouping;
 pub mod pull_requests;
+pub mod read_cache;
 pub mod secret;
 pub mod store;
 pub mod thread;

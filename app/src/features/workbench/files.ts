@@ -1,11 +1,12 @@
-import { resource, signal } from "nsh";
-import { latest } from "../../lib/reactive";
+import { computed, signal } from "nsh";
+import { snapshotResource } from "../../lib/snapshot";
+import { latest, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { currentThread } from "../../store/selection";
-import { isHostPath, threadKey } from "../../store/session";
-import { workspaceFileRead } from "../../store/threads";
+import { isHostPath, isOnline, rootOf, threadKey } from "../../store/session";
+import { recentFile, workspaceFileRead } from "../../store/threads";
 import type { FileTextView, SearchHitView, ThreadView, WorkspaceEntryView } from "../../store/types";
-import { workspaceEntries, workspaceSearch } from "../../store/workbench";
+import { recentDirectory, workspaceEntries, workspaceSearch } from "../../store/workbench";
 import type { DirState } from "./fileTree";
 import { fileRecord, type SelectionRecord } from "./selection";
 import { trackSelection } from "./selectionState";
@@ -14,6 +15,12 @@ export const dirs = signal<Map<string, DirState>>(new Map());
 const expanded = signal<Map<string, Set<string>>>(new Map());
 export const treeSearchOpen = signal(false);
 let loadedFor: string | null = null;
+export const fileCheckout = computed(() => {
+  const thread = currentThread();
+  return thread && isOnline(thread.envId)
+    ? JSON.stringify([threadKey(thread), rootOf(thread), thread.gitStatus?.branch, thread.worktreeRemoved])
+    : null;
+});
 
 export type Search = {
   query: () => string;
@@ -61,11 +68,19 @@ export function openSet(thread: ThreadView): Set<string> {
   return expanded().get(threadKey(thread)) ?? new Set();
 }
 
-function loadDir(thread: ThreadView, dir: string) {
-  dirs.update((current) => new Map(current).set(dir, { entries: current.get(dir)?.entries ?? null, loading: true, error: null, truncated: false }));
-  workspaceEntries(thread, dir)
+function loadDir(thread: ThreadView, dir: string, force = false) {
+  const checkout = fileCheckout();
+  if (!checkout) return;
+  const key = JSON.stringify([checkout, dir]);
+  const previous = dirs().get(dir);
+  const saved = !force || !previous ? recentDirectory(key) : null;
+  const value = saved?.value ?? previous;
+  const request = { entries: value?.entries ?? null, loading: force || !saved?.fresh, error: null, truncated: value?.truncated ?? false };
+  dirs.update((current) => new Map(current).set(dir, request));
+  if (!request.loading) return;
+  workspaceEntries(thread, dir, key)
     .then((view) => {
-      if (loadedFor !== threadKey(thread)) return;
+      if (dirs().get(dir) !== request) return;
       dirs.update((current) =>
         new Map(current).set(dir, {
           entries: view.error ? null : view.entries,
@@ -79,6 +94,7 @@ function loadDir(thread: ThreadView, dir: string) {
       if (chain) toggleDir(thread, chain, true);
     })
     .catch(() => {
+      if (dirs().get(dir) !== request) return;
       dirs.update((current) => new Map(current).set(dir, { entries: null, loading: false, error: "internal", truncated: false }));
     });
 }
@@ -90,13 +106,12 @@ function singleChain(entries: WorkspaceEntryView[]): string | null {
 
 export function refreshFiles(force = false) {
   const thread = currentThread();
-  if (!thread) return;
-  const key = threadKey(thread);
-  if (!force && loadedFor === key) return;
+  const key = fileCheckout();
+  if (loadedFor !== key) dirs.set(new Map());
   loadedFor = key;
-  dirs.set(new Map());
-  loadDir(thread, "");
-  for (const dir of openSet(thread)) loadDir(thread, dir);
+  if (!thread || !key) return;
+  loadDir(thread, "", force);
+  for (const dir of openSet(thread)) loadDir(thread, dir, force);
 }
 
 export function toggleDir(thread: ThreadView, path: string, open?: boolean) {
@@ -107,7 +122,7 @@ export function toggleDir(thread: ThreadView, path: string, open?: boolean) {
   if (next) current.add(path);
   else current.delete(path);
   expanded.update((map) => new Map(map).set(key, current));
-  if (next && !dirs().get(path)?.entries && !dirs().get(path)?.loading) loadDir(thread, path);
+  if (next && !dirs().get(path)?.loading) loadDir(thread, path);
 }
 
 export function revealFile(thread: ThreadView, path: string) {
@@ -138,15 +153,24 @@ export type FileDoc = {
 
 export function loadFile(path: () => string | null): FileDoc {
   const range = signal<{ start: number; end: number } | null>(null);
-  const request = () => {
-    const thread = currentThread();
+  const request = computed(() => {
+    const checkout = fileCheckout();
     const target = path();
-    return thread && target !== null ? { thread, target } : null;
-  };
-  const file = resource(request, ({ thread, target }) => {
-    range.set(null);
-    return workspaceFileRead(thread, target);
+    return checkout && target !== null ? JSON.stringify([checkout, target]) : null;
   });
+  const file = snapshotResource<FileTextView>(request, (key) => {
+    const saved = recentFile(key);
+    return saved ? { value: saved, fresh: false } : null;
+  }, async (key) => {
+    const target = path();
+    const thread = currentThread();
+    if (!thread || target === null) throw new Error("Missing file target");
+    const result = await workspaceFileRead(thread, target, isHostPath(target) ? undefined : key);
+    if (result.error === "disconnected" || result.error === "remoteTimeout") throw new Error(result.error);
+    return result;
+  });
+  watch(request, () => range.set(null));
+  watch(computed(() => file()?.text), () => range.set(null));
   const view = () => file() ?? null;
   const selection = () => {
     const selected = range();
