@@ -2371,8 +2371,8 @@ sidebar.ordering:
   zh-CN: "排序"
 
 sidebar.ordering.updated:
-  en: "Updated"
-  zh-CN: "最近更新"
+  en: "Last sent"
+  zh-CN: "最近发送"
 
 sidebar.ordering.created:
   en: "Created"

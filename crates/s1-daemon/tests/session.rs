@@ -427,6 +427,15 @@ async fn session_reconnects_and_catches_up_after_a_daemon_crash() {
             })
         })
         .await;
+    let sent_at = client.store.thread(&id).unwrap().queued_messages()[0].created_at;
+    client
+        .until("follow-up visible in the sidebar", |c| {
+            c.store
+                .env()
+                .thread(&id)
+                .is_some_and(|t| t.latest_user_message_at == Some(sent_at))
+        })
+        .await;
 
     drop(daemon);
     client
@@ -472,6 +481,15 @@ async fn session_reconnects_and_catches_up_after_a_daemon_crash() {
         })
         .await;
     let history = client.store.thread(&id).unwrap();
+    assert_eq!(
+        client
+            .store
+            .env()
+            .thread(&id)
+            .unwrap()
+            .latest_user_message_at,
+        Some(sent_at)
+    );
     assert_eq!(
         client.store.env().thread(&id).unwrap().title,
         "Generated Title"

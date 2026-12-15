@@ -354,6 +354,20 @@ const MIGRATIONS: &[(i64, Step)] = &[
         host TEXT COLLATE NOCASE NOT NULL, repository TEXT COLLATE NOCASE NOT NULL,
         number INTEGER NOT NULL, head_sha TEXT NOT NULL, generated_at INTEGER NOT NULL,
         guide_json TEXT NOT NULL, PRIMARY KEY(host, repository, number, head_sha));")),
+    (39, Step::Sql("ALTER TABLE threads ADD COLUMN latest_user_message_at INTEGER;
+        WITH messages AS (
+            SELECT thread_id, json_extract(payload_json, '$.created_at') AS sent_at
+            FROM thread_items WHERE kind = 'user_msg'
+              AND json_extract(payload_json, '$.delegated_from') IS NULL
+              AND COALESCE(json_extract(payload_json, '$.client_msg_id'), '') NOT GLOB 's1-wake:*'
+            UNION ALL
+            SELECT thread_id, created_at FROM thread_queue
+            WHERE json_extract(payload_json, '$.delegated_from') IS NULL
+              AND COALESCE(client_msg_id, '') NOT GLOB 's1-wake:*'
+        )
+        UPDATE threads SET latest_user_message_at = latest.sent_at
+        FROM (SELECT thread_id, max(sent_at) AS sent_at FROM messages GROUP BY thread_id) AS latest
+        WHERE threads.thread_id = latest.thread_id;")),
 ];
 
 pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
@@ -424,6 +438,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn migration_recovers_user_sends_including_queued_follow_ups() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(SCHEMA_V1).unwrap();
+        conn.execute_batch(r#"
+            INSERT INTO projects(project_id,name,workspace_root,created_at,updated_at) VALUES ('p','p','/p',1,1);
+            INSERT INTO threads(thread_id,project_id,title,agent_id,permission_mode,status,created_at,updated_at)
+            VALUES ('a','p','a','fake','auto','idle',1,10), ('b','p','b','fake','auto','idle',1,11);
+            INSERT INTO thread_items VALUES
+                ('a','1','t','user_msg','{"created_at":2}',1,1),
+                ('a','2','t','user_msg','{"created_at":3,"delegated_from":{}}',2,2),
+                ('a','3','t','user_msg','{"created_at":4,"client_msg_id":"s1-wake:task"}',3,3),
+                ('a','4','t','agent_msg','{"created_at":5}',4,4);
+            INSERT INTO thread_queue VALUES ('q','b','follow_up','cm_1','{}',6),
+                                            ('r','b','user_msg','s1-wake:pr','{}',7);
+            PRAGMA user_version = 1;
+        "#).unwrap();
+        migrate(&mut conn).unwrap();
+        let latest = |id: &str| {
+            conn.query_row(
+                "SELECT latest_user_message_at FROM threads WHERE thread_id = ?1",
+                [id],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(latest("a"), 2);
+        assert_eq!(latest("b"), 6);
+    }
+
+    #[test]
     fn upgrades_both_version_25_thread_tables() {
         for (column, value) in [("local_checkout_branch", "topic"), ("pull_requests", "[]")] {
             let mut conn = Connection::open_in_memory().unwrap();
@@ -431,7 +475,9 @@ mod tests {
                 "CREATE TABLE projects (project_id TEXT);
                  CREATE TABLE trusted_devices (device_id TEXT PRIMARY KEY, device_name TEXT NOT NULL,
                      x25519_pub BLOB NOT NULL, paired_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, revoked_at INTEGER);
-                 CREATE TABLE threads (branch TEXT, worktree_path TEXT, {column} TEXT);
+                 CREATE TABLE threads (thread_id TEXT, branch TEXT, worktree_path TEXT, {column} TEXT);
+                 CREATE TABLE thread_items (thread_id TEXT, kind TEXT, payload_json TEXT);
+                 CREATE TABLE thread_queue (thread_id TEXT, client_msg_id TEXT, created_at INTEGER, payload_json TEXT);
                  CREATE TABLE turns (thread_id TEXT);
                  INSERT INTO threads (branch, {column}) VALUES ('topic', '{value}');
                  PRAGMA user_version = 25;"

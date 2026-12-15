@@ -491,6 +491,7 @@ mod tests {
             pull_requests: Vec::new(),
             issues: Vec::new(),
             context_updated_at: None,
+            latest_user_message_at: None,
             pending_request: None,
             background: Vec::new(),
             archived: false,

@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import type { ThreadView } from "../../store/types";
-import { childrenByParent, listed, PROJECT_PREVIEW_COUNT, previewThreads, resetFilters, rowState, rowStates, setSidebarView } from "./view";
+import { childrenByParent, listed, PROJECT_PREVIEW_COUNT, previewThreads, resetFilters, rowState, rowStates, setSidebarView, sortThreads } from "./view";
 
 function thread(extra: Partial<ThreadView>): ThreadView {
   return {
@@ -11,6 +11,7 @@ function thread(extra: Partial<ThreadView>): ThreadView {
     busy: false,
     backgroundWaiting: false,
     background: [],
+    createdAt: 0,
     updatedAt: 0,
     archived: false,
     ...extra,
@@ -68,13 +69,42 @@ test("the default list skips state lookups and excludes pinned and archived thre
 const list = (count: number) => Array.from({ length: count }, (_, index) => thread({ threadId: `t${index}` }));
 const none = () => undefined;
 
-test("child rows keep their order within one environment and omit side chats", () => {
+test("streaming and completion do not move a chat ahead of a newer user message", () => {
+  const older = thread({ threadId: "a", createdAt: 1, updatedAt: 3, status: "running" });
+  const newer = thread({ threadId: "b", createdAt: 2, latestUserMessageAt: 3, updatedAt: 4, status: "running" });
+  const streaming = { ...older, updatedAt: 5 };
+  const done = { ...streaming, updatedAt: 6, status: "completed" as const };
+  expect(sortThreads([older, newer])).toEqual([newer, older]);
+  expect(sortThreads([streaming, newer])).toEqual([newer, streaming]);
+  expect(sortThreads([done, newer])).toEqual([newer, done]);
+  const followUp = { ...done, latestUserMessageAt: 7, updatedAt: 7 };
+  const reply = { ...newer, updatedAt: 8 };
+  expect(sortThreads([reply, followUp])).toEqual([followUp, reply]);
+  try {
+    setSidebarView({ ordering: "created" });
+    expect(sortThreads([followUp, reply])).toEqual([reply, followUp]);
+  } finally {
+    setSidebarView({ ordering: "updated" });
+  }
+});
+
+test("equal timestamps keep the same order across environments and updates", () => {
+  const local = thread({ threadId: "same", createdAt: 1, pinnedAt: 2 });
+  const remote = { ...local, envId: "remote" };
+  const another = { ...local, threadId: "other" };
+  const rows = [local, remote, another];
+  const reversed = [another, remote, local];
+  expect(sortThreads(rows)).toEqual(sortThreads(reversed));
+  expect(sortThreads(rows, "pinned")).toEqual(sortThreads(reversed, "pinned"));
+});
+
+test("child rows sort within one environment and omit side chats", () => {
   const parent = thread({ threadId: "parent" });
-  const first = thread({ parentThreadId: "parent" });
-  const second = thread({ parentThreadId: "parent" });
+  const first = thread({ parentThreadId: "parent", createdAt: 2 });
+  const second = thread({ parentThreadId: "parent", createdAt: 1, updatedAt: 3 });
   const remote = thread({ envId: "remote", parentThreadId: "parent" });
   const side = thread({ parentThreadId: "parent", creationSource: "sideChat" });
-  const children = childrenByParent([parent, first, remote, side, second]);
+  const children = childrenByParent([parent, second, remote, side, first]);
   expect(children.get("local/parent")).toEqual([first, second]);
   expect(children.get("remote/parent")).toEqual([remote]);
 });

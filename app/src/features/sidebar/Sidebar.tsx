@@ -18,7 +18,7 @@ import { newChat } from "./actions";
 import { HostPressureButton } from "./HostPressure";
 import { SectionBody, SectionHeader } from "./SectionHeader";
 import { ThreadRow } from "./ThreadRow";
-import { hiddenNavigationEntries, keepOrderWhileRenaming, markSeen, passesFilter } from "./view";
+import { hiddenNavigationEntries, keepOrderWhileRenaming, markSeen, passesFilter, sortThreads } from "./view";
 import { rowsMayMove, setListOrigin } from "./shiftGuard";
 import { glide, retain } from "../../ui/motion";
 import { ChatsSection, WorkspaceSection } from "./WorkspaceSection";
@@ -27,10 +27,7 @@ import { shortcuts } from "../../shared/shortcuts";
 const pinnedOpen = signal(true);
 
 function Pinned() {
-  const pinned = () =>
-    allThreads()
-      .filter((thread) => thread.pinned && passesFilter(thread))
-      .sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0));
+  const pinned = () => sortThreads(allThreads().filter((thread) => thread.pinned && passesFilter(thread)), "pinned");
   const kept = retain(keepOrderWhileRenaming(pinned), threadKey);
   const flow = glide(() => kept().map((entry) => threadKey(entry.item)).join("\n"), undefined, "snap");
   return (

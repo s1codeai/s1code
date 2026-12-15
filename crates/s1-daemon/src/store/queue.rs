@@ -38,6 +38,10 @@ pub(crate) enum QueueMutation<'a> {
 }
 
 impl QueuedMessage {
+    pub(crate) fn is_user_authored(&self) -> bool {
+        self.delegated_from.is_none() && !crate::mcp::wake::is_wake(self)
+    }
+
     pub(crate) fn pending_event(&self) -> ThreadEvent {
         ThreadEvent::UserMsg {
             item: self.pending_item(),
@@ -361,6 +365,12 @@ impl Store {
         if !crate::mcp::wake::is_wake(&entry) {
             Store::dismiss_restart(tx, thread)?;
         }
+        if entry.is_user_authored() {
+            tx.execute(
+                "UPDATE threads SET latest_user_message_at = ?2 WHERE thread_id = ?1",
+                params![thread.as_str(), at],
+            )?;
+        }
         let position: i64 = match message.placement {
             Placement::Back => tx.query_row(
                 "SELECT COALESCE(MAX(position), 0) + 1 FROM thread_queue WHERE thread_id = ?1",
@@ -626,6 +636,44 @@ mod tests {
             .into_iter()
             .map(|entry| entry.text)
             .collect()
+    }
+
+    #[test]
+    fn only_a_new_user_send_advances_the_sidebar_timestamp() {
+        let store = Store::open_in_memory().unwrap();
+        let id = thread(&store);
+        let key = ClientMsgId::new();
+        let last_send = || store.thread(&id).unwrap().latest_user_message_at;
+        assert_eq!(last_send(), None);
+        let Enqueued::New(entry, _) = store.enqueue_message(&id, &key, "first", 1).unwrap() else {
+            panic!("expected a new message");
+        };
+        assert_eq!(last_send(), Some(1));
+        store.deliver_queued(&entry, &entry.turn_id, 2).unwrap();
+        store.enqueue_message(&id, &key, "first", 3).unwrap();
+        let wake = ClientMsgId::from_raw(format!("{}test", crate::mcp::wake::WAKE_CLIENT_PREFIX));
+        store
+            .enqueue_message(&id, &wake, "task complete", 4)
+            .unwrap();
+        let delegated = NewMessage {
+            delegated_from: Some(DelegatedFrom {
+                parent_thread_id: ThreadId::new(),
+                agent_id: "fake".into(),
+            }),
+            ..NewMessage::text("agent follow-up")
+        };
+        store
+            .enqueue(&id, &ClientMsgId::new(), delegated, 5)
+            .unwrap();
+        assert_eq!(last_send(), Some(1));
+        store
+            .enqueue_message(&id, &ClientMsgId::new(), "next", 6)
+            .unwrap();
+        let summary = store
+            .set_status(&id, s1_protocol::model::ThreadStatus::Running, 7)
+            .unwrap();
+        assert_eq!(summary.updated_at, 7);
+        assert_eq!(last_send(), Some(6));
     }
 
     #[test]

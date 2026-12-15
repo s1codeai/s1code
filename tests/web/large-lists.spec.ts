@@ -69,7 +69,7 @@ for (const kind of ["edit_diff", "read_search"] as const) {
 }
 
 async function manyChats(page: Page, group: "normal" | "archived" | "pinned" | "children" = "normal") {
-  let promote: (() => void) | undefined;
+  let update: ((source: "agent" | "user") => void) | undefined;
   await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
     const server = route.connectToServer();
     let seq = 0;
@@ -81,44 +81,53 @@ async function manyChats(page: Page, group: "normal" | "archived" | "pinned" | "
         seq = frame.result.env_seq;
         const chats = Array.from({ length: 200 }, (_, index) => ({
           ...seed, thread_id: `thr_extra_${index}`, title: `Extra chat ${index}`, updated_at: seed.updated_at - index - 1,
+          created_at: seed.created_at - index - 1, latest_user_message_at: seed.updated_at - index - 1,
           archived: group === "archived",
           organization: group === "pinned" ? { pinned_at: seed.updated_at - index } : {},
           parent_thread_id: group === "children" ? seed.thread_id : undefined,
         }));
         frame.result.threads.push(...chats);
-        promote = () => route.send(JSON.stringify({
-          stream: "env", seq: ++seq,
-          event: { type: "thread_upserted", thread: { ...chats[3], title: "New activity", updated_at: seed.updated_at + 1 } },
-        }));
+        let at = seed.updated_at;
+        update = (source) => {
+          const thread = { ...chats[3], title: source === "user" ? "New message" : "New activity", updated_at: ++at };
+          if (source === "user") thread.latest_user_message_at = at;
+          route.send(JSON.stringify({ stream: "env", seq: ++seq, event: { type: "thread_upserted", thread } }));
+        };
       }
       route.send(JSON.stringify(frame));
     });
   });
   await page.goto("/");
-  return () => {
-    if (!promote) throw new Error("The thread snapshot has not arrived");
-    promote();
+  return (source: "agent" | "user") => {
+    if (!update) throw new Error("The thread snapshot has not arrived");
+    update(source);
   };
 }
 
 test("a live update keeps a sidebar rename focused and applies the new order after cancellation", async ({ page }) => {
-  const promote = await manyChats(page);
+  const update = await manyChats(page);
   await page.getByTestId(/^workspace-more-(?!menu-)/).click();
   await expect(page.getByTestId("thread-thr_extra_8")).toBeInViewport();
   const row = page.getByTestId("thread-thr_extra_1");
   const other = page.getByTestId("thread-thr_extra_3");
+  const first = page.getByTestId("sidebar").getByTestId(/^thread-thr_extra_/).first();
+  await expect(first).toHaveAccessibleName("Extra chat 0");
+  update("agent");
+  await expect(other).toHaveAccessibleName("New activity");
+  await expect(first).toHaveAccessibleName("Extra chat 0");
   await row.click({ button: "right" });
   await page.getByTestId("thread-menu-rename").click();
   const input = row.getByRole("textbox");
   await input.fill("Uncommitted draft");
   await expect(input).toBeFocused();
-  promote();
-  await expect(other).toHaveAccessibleName("New activity");
+  update("user");
+  await expect(other).toHaveAccessibleName("New message");
+  await expect(first).toHaveAccessibleName("Extra chat 0");
   await expect(input).toHaveValue("Uncommitted draft");
   await expect(input).toBeFocused();
   await input.press("Escape");
   await expect(row).toHaveAccessibleName("Extra chat 1");
-  await expect(page.getByTestId("sidebar").getByTestId(/^thread-thr_extra_/).first()).toHaveAccessibleName("New activity");
+  await expect(first).toHaveAccessibleName("New message");
 });
 
 for (const group of ["pinned", "children"] as const) {
