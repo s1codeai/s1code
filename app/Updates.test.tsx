@@ -73,6 +73,13 @@ test("sidebar and about share a single confirmation, even after dismissing a not
   await app.waitFor("id:about-check-updates >> text:View updates");
   await confirmAboutUpdates(app);
   await app.waitFor("id:toast >> text:Updated 1 provider.", { timeout: 20000 });
+  await app.press("id:settings-nav-providers");
+  await app.waitFor("id:provider-row-fake");
+  expect(app.shows("id:settings-agent-updates-group")).toBe(false);
+  await app.press("id:provider-row-fake");
+  await app.waitFor("id:provider-detail-fake");
+  expect(app.shows("id:settings-agent-updates-group")).toBe(false);
+  await app.press("id:settings-nav-about");
   await app.waitFor("id:about-check-updates >> text:Check for updates");
   await app.press("id:about-check-updates");
   await app.waitFor("id:updates-notice-popover >> text:Nothing to update.");
@@ -113,7 +120,8 @@ test("about updates everything in place and retries a failed download from the s
   expect(app.shows("id:updates-dialog")).toBe(false);
   await app.waitFor("id:toast >> text:s1code: The download failed checksum verification.");
   await app.press("id:settings-nav-providers");
-  await app.waitFor("id:update-agent-local-fake");
+  await app.waitFor("id:provider-row-fake");
+  expect(app.shows("id:update-agent-local-fake")).toBe(false);
 }, 45000);
 
 test("a failed update keeps its sidebar button clear of the error toast", async () => {

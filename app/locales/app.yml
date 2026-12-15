@@ -8886,10 +8886,6 @@ updates.agentMachine:
   en: "%{name} · %{machine}"
   zh-CN: "%{name} · %{machine}"
 
-updates.agentUnchanged:
-  en: "Already current"
-  zh-CN: "已是最新版本"
-
 updates.skipped:
   en: "%{count} skipped"
   zh-CN: "已跳过 %{count} 台"

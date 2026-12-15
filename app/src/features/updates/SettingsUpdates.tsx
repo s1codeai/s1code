@@ -10,7 +10,7 @@ import { Txt } from "../../ui/Txt";
 import { SettingBlock, SettingGroup } from "../../ui/Setting";
 import { busyStatus, errorStatus, StatusLine, warningStatus, type Status } from "../../ui/Status";
 import { requestUpdates } from "./dialog";
-import { agentStatusText, machineActionLabel, progressText, skipText, updateFailure, updateMachineName } from "./presentation";
+import { agentProgress, machineActionLabel, progressText, skipText, updateFailure, updateMachineName } from "./presentation";
 import { CopyButton } from "../../shared/CopyButton";
 
 export function FleetUpdateButton(props: { providerEnv?: string }) {
@@ -85,15 +85,16 @@ export function MachineUpdateButton(props: { envId: string }) {
 
 export function AgentUpdateRow(props: { machine: UpdateMachineView; agent: AgentMaintenanceView; showMachine?: boolean }) {
   const outputOpen = signal(false);
-  const updating = () => props.agent.status === "queued" || props.agent.status === "running";
+  const progress = () => agentProgress(props.agent.status);
   const recommended = () => props.agent.latest && t("updates.available", {
     current: props.agent.current ?? "—", target: props.agent.latest,
   });
-  const hint = () => recommended() || (props.agent.status ? agentStatusText(props.agent.status) : undefined);
   const status = (): Status | null => {
     if (props.agent.failure) return errorStatus(updateFailure(props.agent.failure));
-    if (!updating()) return null;
-    return busyStatus(props.agent.progress || (props.agent.status ? agentStatusText(props.agent.status) : t("updates.progress.agents")));
+    const step = progress();
+    if (!step) return null;
+    if (step === "failed") return errorStatus(progressText(step));
+    return busyStatus(props.agent.progress || progressText(step));
   };
   return (
     <SettingBlock testID={`update-agent-${props.machine.envId}-${props.agent.agentId}`}>
@@ -105,10 +106,10 @@ export function AgentUpdateRow(props: { machine: UpdateMachineView; agent: Agent
                 machine: updateMachineName(props.machine.envId, props.machine.label), name: props.agent.name,
               })}</Txt>
             </If>
-            <StatusLine status={status()} hint={hint()} />
+            <StatusLine status={status()} hint={recommended() ?? undefined} />
           </View>
           <If when={props.agent.oneClick} else={
-            <If when={updating() ? undefined : props.agent.command}>
+            <If when={progress() === "waiting" || progress() === "agents" ? undefined : props.agent.command}>
               {(command) => <CopyButton variant="outline" label={t("updates.copyCommand")} text={command} />}
             </If>
           }>
@@ -116,7 +117,7 @@ export function AgentUpdateRow(props: { machine: UpdateMachineView; agent: Agent
               onPress={() => requestUpdates("agent", props.machine.envId, props.agent.agentId)} testID={`update-agent-start-${props.agent.agentId}`} />
           </If>
         </View>
-        <If when={props.agent.output}>
+        <If when={progress() ? props.agent.output : undefined}>
           {(output) => (
             <View class="items-start gap-1">
               <Button icon="chevron-right" turned={outputOpen()} label={t("updates.output")} onPress={() => { layoutNext(); outputOpen.set(!outputOpen()); }} />
@@ -133,8 +134,9 @@ export function AgentMaintenanceRows(props: { envId: string; agentId?: string })
   const rows = () => updates().machines.flatMap((machine) => {
     if (machine.envId !== props.envId) return [];
     const agentId = props.agentId;
-    const candidates = agentId ? machine.agents.filter((agent) => agent.agentId === agentId) : machine.agents;
-    return candidates.map((agent) => ({ machine, agent }));
+    return machine.agents
+      .filter((agent) => (!agentId || agent.agentId === agentId) && (agent.latest || agentProgress(agent.status)))
+      .map((agent) => ({ machine, agent }));
   });
   return (
     <If when={rows().length > 0}>

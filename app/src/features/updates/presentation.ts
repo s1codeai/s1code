@@ -63,16 +63,16 @@ const progress: Record<UpdateProgress, () => string> = {
 
 export const progressText = (value: UpdateProgress) => progress[value]();
 
-const agentStatus: Record<AgentMaintenanceStatus, () => string> = {
-  idle: () => t("updates.progress.waiting"),
-  queued: () => t("updates.progress.waiting"),
-  running: () => t("updates.progress.agents"),
-  succeeded: () => t("updates.progress.done"),
-  failed: () => t("updates.progress.failed"),
-  unchanged: () => t("updates.agentUnchanged"),
+const agentStatus: Record<AgentMaintenanceStatus, UpdateProgress | null> = {
+  idle: null,
+  queued: "waiting",
+  running: "agents",
+  succeeded: null,
+  failed: "failed",
+  unchanged: null,
 };
 
-export const agentStatusText = (value: AgentMaintenanceStatus) => agentStatus[value]();
+export const agentProgress = (status?: AgentMaintenanceStatus | null) => status ? agentStatus[status] : null;
 
 const failures: Record<UpdateFailureKind, () => string> = {
   rpc: () => t("updates.failure.generic"),
