@@ -77,6 +77,15 @@ const HOMES: &[Home] = &[
         fix: "use snapshotResource from app/src/lib/snapshot.ts",
     },
     Home {
+        name: "scroll-edges",
+        pattern: r"\bfunction scrollEdges\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/scrollEdges.ts"],
+        fix: "fade the ends of a scroll view with scrollEdges from app/src/ui/scrollEdges.ts",
+    },
+    Home {
         name: "image-preview",
         pattern: r#"t\("attachment\.preview""#,
         scan: APP,

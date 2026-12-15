@@ -57,13 +57,13 @@ export function dockHover() {
 
 export type DockLabelItem = { id: string; text: string; note?: string };
 
-export function DockLabel(props: { items: DockLabelItem[]; target: string | undefined; open: boolean; center: number | undefined; track: number; below: boolean; testID: string }) {
+export function DockLabel(props: { items: DockLabelItem[]; target: string | undefined; open: boolean; center: number | undefined; track: number; scrolled: number; below: boolean; testID: string }) {
   const widths = signal<Record<string, number>>({});
   const index = () => props.items.findIndex((item) => item.id === props.target);
   const width = () => Math.ceil(widths()[props.target ?? ""] ?? 0) + inset;
   const left = () => Math.round(clamp((props.center ?? 0) - width() / 2, -overhang, props.track + overhang - width()));
   const shown = () => props.open && props.center !== undefined && index() >= 0;
-  const slide = glide(() => `${left()}/${width()}`, shown, "brisk");
+  const slide = glide(() => `${left()}/${width()}`, () => `${shown()}/${props.scrolled}`, "brisk");
   return (
     <View
       ref={slide}

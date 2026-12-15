@@ -153,6 +153,53 @@ for (const locale of ["en", "zh-CN"]) {
   });
 }
 
+test("a crowded provider row scrolls under faded edges and keeps the chosen one in view", async ({ page, baseURL }, testInfo) => {
+  const names = ["North", "South", "East", "West", "Upper", "Lower", "Inner", "Outer", "Final"];
+  const config = { binary_path: resolve("../../crates/s1-daemon/tests/fixtures/acp-registry/agent.py"), launch_args: "--picker" };
+  const within = (index: number, run: () => Promise<void>): Promise<void> => index === names.length ? run()
+    : useProvider(baseURL!, `crowd-${index}`, { driver: "acp", display_name: names[index], config }, () => within(index + 1, run));
+  await within(0, async () => {
+    await page.goto("/");
+    const id = (name: string) => page.getByTestId(name);
+    await id("nav-new").click();
+    await id("new-agent-menu").click();
+    const dock = id("new-agent-dock");
+    const last = id(`new-agent-crowd-${names.length - 1}`);
+    const edges = () => dock.evaluate((node) => {
+      const box = [node, ...node.querySelectorAll("*")].find((entry) => entry.scrollWidth > entry.clientWidth + 1 && getComputedStyle(entry).overflowX !== "visible")!;
+      const fades = getComputedStyle(node).maskImage.match(/rgba\(0, 0, 0, 0\)/g)?.length ?? 0;
+      return { offset: Math.round(box.scrollLeft), limit: box.scrollWidth - box.clientWidth, bar: box.offsetHeight - box.clientHeight, fades };
+    });
+    await expect(last).toBeEnabled();
+    expect((await edges()).limit).toBeGreaterThan(40);
+    await dock.hover();
+    await page.mouse.wheel(0, -2000);
+    await expect.poll(edges).toMatchObject({ offset: 0, bar: 0, fades: 1 });
+    await page.screenshot({ path: testInfo.outputPath("start.png") });
+    await page.mouse.wheel(0, 60);
+    await expect.poll(async () => (await edges()).offset).toBe(60);
+    expect((await edges()).fades).toBe(2);
+    await page.screenshot({ path: testInfo.outputPath("middle.png") });
+    const rest = async () => { const { offset, limit } = await edges(); return limit - offset; };
+    await page.mouse.wheel(0, 2000);
+    await expect.poll(rest).toBeLessThanOrEqual(1);
+    expect((await edges()).fades).toBe(1);
+    await last.click();
+    await expect(id("new-agent-menu")).toContainText("Fixture Model");
+    await expect(last).toContainText("Final");
+    await expect.poll(rest).toBeLessThan(1);
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: testInfo.outputPath("end.png") });
+    await page.keyboard.press("Escape");
+    await expect(id("picker-panel")).toBeHidden();
+    await id("new-agent-menu").click();
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await id("picker-open-search").click();
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: testInfo.outputPath("catalog.png") });
+  });
+});
+
 test("a dragged level previews on the card and commits where it is released", async ({ page, baseURL }) => {
   await useProvider(baseURL!, "picker-fixture", {
     driver: "acp", display_name: "Fixture",

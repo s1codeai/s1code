@@ -1,4 +1,4 @@
-import { signal, View, type Bounds, type JSX, type ScrollEvent, type Signal, type ViewRef } from "nsh";
+import { View, type JSX, type Signal, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { DiffCounts } from "../../shared/DiffCounts";
 import { detailsRowVisible, resetDetailsRows, setDetailsRowVisible, toolPanel, type DetailsRow, type ToolPanel } from "../../shared/layout";
@@ -32,7 +32,6 @@ export type Direct = "files" | "terminal" | "side";
 export type Tool = ToolPanel | Direct;
 export type Badge = AttentionBadge & { ready?: boolean };
 
-export const FADE = 24;
 export const quiet: Badge = { waiting: 0, failed: false, running: false };
 
 export type ToolsState = {
@@ -243,26 +242,6 @@ export function rowNote(kind: Tool, state: ToolsState): JSX.Element {
     },
   };
   return notes[kind]();
-}
-
-type ScrollMetrics = { content: number; view: number; offset: number };
-
-export function scrollEdges() {
-  const metrics = signal<ScrollMetrics>({ content: 0, view: 0, offset: 0 });
-  const above = () => metrics().offset > 2;
-  const below = () => metrics().content - metrics().view - metrics().offset > 2;
-  return {
-    style: () => {
-      if (!above() && !below()) return undefined;
-      const fade = Math.min(30, (FADE / Math.max(1, metrics().view)) * 100);
-      const top = above() ? `transparent, black ${fade}%` : "black";
-      const bottom = below() ? `black ${100 - fade}%, transparent` : "black";
-      return { maskImage: `linear-gradient(to bottom, ${top}, ${bottom})` };
-    },
-    view: ({ bounds }: { bounds: Bounds }) => metrics.update((value) => ({ ...value, view: bounds.size.height })),
-    content: ({ bounds }: { bounds: Bounds }) => metrics.update((value) => ({ ...value, content: bounds.size.height })),
-    scroll: ({ offset, contentSize, size }: ScrollEvent) => metrics.set({ content: contentSize.height, view: size.height, offset: offset.y }),
-  };
 }
 
 export function RailButton(props: {
