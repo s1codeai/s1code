@@ -13,6 +13,7 @@ export default defineConfig({
   webServer: {
     command: `../../scripts/web.sh ${port}`,
     url: baseURL,
+    env: { S1_FAKE_HOST_PRESSURE: "" },
     timeout: process.env.CI ? 1500000 : 180000,
     stdout: process.env.CI ? "pipe" : "ignore",
     gracefulShutdown: { signal: "SIGTERM", timeout: 10000 },
