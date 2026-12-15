@@ -197,7 +197,7 @@ const sortTime: Record<Ordering | "pinned", (thread: ThreadView) => number> = {
 export const sidebarNow = signal(Date.now());
 
 export function threadAge(thread: ThreadView): string {
-  return formatAge(sortTime[viewState().ordering](thread), sidebarNow(), true);
+  return formatAge(sortTime[viewState().ordering](thread), sidebarNow(), "narrow");
 }
 
 function threadOrder(ordering: Ordering | "pinned") {

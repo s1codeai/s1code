@@ -108,32 +108,42 @@ async function manyChats(page: Page, group: "normal" | "archived" | "pinned" | "
   };
 }
 
-test("sidebar time advances without moving the pin and ignores agent activity", async ({ page }) => {
-  const start = Date.now();
-  await page.clock.install({ time: start });
-  const update = await manyChats(page, "pinned");
-  const row = page.getByTestId("thread-thr_extra_3");
-  const pin = row.getByTestId("thread-pinned-thr_extra_3");
-  await expect(row).toBeVisible();
-  update("user", start);
-  await expect(row).toHaveAccessibleName("New message");
-  await expect(row).toContainText("now");
-  await expect(pin).toBeVisible();
-  const position = await pin.boundingBox();
-  expect(position).not.toBeNull();
-  await page.clock.fastForward(65_000);
-  await expect(row).toContainText("1m");
-  expect(await pin.boundingBox()).toEqual(position);
-  update("agent", start + 65_000);
-  await expect(row).toHaveAccessibleName("New activity");
-  await expect(row).toContainText("1m");
-  await page.clock.fastForward(3_600_000);
-  await expect(row).toContainText("1h");
-  expect(await pin.boundingBox()).toEqual(position);
-  update("user", start + 3_665_000);
-  await expect(row).toHaveAccessibleName("New message");
-  await expect(row).toContainText("now");
-});
+for (const [locale, now, minute, hour] of [["en", "now", "1m", "1h"], ["zh-CN", "刚刚", "1分", "1时"]] as const) {
+  test(`sidebar time stays close to the pin and ignores agent activity in ${locale}`, async ({ page }) => {
+    const start = Date.now();
+    await page.clock.install({ time: start });
+    await page.addInitScript((lang) => localStorage.setItem("nsh:dev.s1code.app:locale", lang), locale);
+    const update = await manyChats(page, "pinned");
+    const row = page.getByTestId("thread-thr_extra_3");
+    const pin = row.getByTestId("thread-pinned-thr_extra_3");
+    const time = row.getByTestId("row-label");
+    await expect(row).toBeVisible();
+    update("user", start);
+    await expect(row).toHaveAccessibleName("New message");
+    await expect(time).toHaveText(now);
+    await expect(pin).toBeVisible();
+    const position = await pin.boundingBox();
+    if (!position) throw new Error("Missing pin");
+    const checkTime = async (label: string) => {
+      await expect(time).toHaveText(label);
+      expect(await pin.boundingBox()).toEqual(position);
+      const gap = (await time.boundingBox())!.x - position.x - position.width;
+      expect(gap).toBeGreaterThanOrEqual(4);
+      expect(gap).toBeLessThanOrEqual(11);
+    };
+    await checkTime(now);
+    await page.clock.fastForward(65_000);
+    await checkTime(minute);
+    update("agent", start + 65_000);
+    await expect(row).toHaveAccessibleName("New activity");
+    await checkTime(minute);
+    await page.clock.fastForward(3_600_000);
+    await checkTime(hour);
+    update("user", start + 3_665_000);
+    await expect(row).toHaveAccessibleName("New message");
+    await checkTime(now);
+  });
+}
 
 test("a live update keeps a sidebar rename focused and applies the new order after cancellation", async ({ page }) => {
   const update = await manyChats(page);

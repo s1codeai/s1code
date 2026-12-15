@@ -1,4 +1,4 @@
-import { cleanup, computed, createMotion, locale, signal, View } from "nsh";
+import { cleanup, computed, createMotion, signal, View } from "nsh";
 import { arrival, departure } from "../../ui/motion";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
@@ -221,7 +221,7 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
       actions={actions()}
       actionsOverlay
       trailing={hasMarks() ? (
-        <View class="flex-row items-center gap-1.5">
+        <View class="flex-row items-center gap-1">
           <If when={props.thread.pinned}>
             <PinMark thread={props.thread} gate={gate} />
           </If>
@@ -262,7 +262,7 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
       trailingLabel={
         <If when={needsYou()} else={
           <If when={state() === "waiting"} else={
-            <View class={locale().startsWith("zh") ? "min-w-11 items-end" : "min-w-7 items-end"}>
+            <View class="min-w-7 items-center" classList={{ "-mr-1.5": !isNarrow() }}>
               <Txt testID="row-label" size="small" opticalCenter="label" tone="4" lines={1} tabular>{threadAge(props.thread)}</Txt>
             </View>
           }>

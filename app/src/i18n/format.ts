@@ -29,14 +29,16 @@ export function formatElapsed(ms: number): string {
   return formatSeconds(Math.max(0, Math.floor(ms / 1000)));
 }
 
-export function formatAge(fromMs: number, nowMs: number, compact = false): string {
+export function formatAge(fromMs: number, nowMs: number, style: "long" | "short" | "narrow" = "long"): string {
   const seconds = Math.max(0, Math.floor((nowMs - fromMs) / 1000));
-  if (seconds < 60) return compact ? t("time.now") : t("time.justNow");
+  if (seconds < 60) return style === "long" ? t("time.justNow") : t("time.now");
+  const narrow = style === "narrow";
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return t("time.minutesAgo", { n: minutes });
+  if (minutes < 60) return narrow ? t("time.narrowMinutes", { n: minutes }) : t("time.minutesAgo", { n: minutes });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return t("time.hoursAgo", { n: hours });
-  return t("time.daysAgo", { n: Math.floor(hours / 24) });
+  if (hours < 24) return narrow ? t("time.narrowHours", { n: hours }) : t("time.hoursAgo", { n: hours });
+  const days = Math.floor(hours / 24);
+  return narrow ? t("time.narrowDays", { n: days }) : t("time.daysAgo", { n: days });
 }
 
 export function joinParts(parts: string[]): string {

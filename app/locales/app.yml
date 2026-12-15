@@ -1060,6 +1060,18 @@ time.daysAgo:
   en: "%{n}d"
   zh-CN: "%{n} 天"
 
+time.narrowMinutes:
+  en: "%{n}m"
+  zh-CN: "%{n}分"
+
+time.narrowHours:
+  en: "%{n}h"
+  zh-CN: "%{n}时"
+
+time.narrowDays:
+  en: "%{n}d"
+  zh-CN: "%{n}天"
+
 new.project:
   en: "Workspace"
   zh-CN: "工作区"

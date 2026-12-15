@@ -165,7 +165,7 @@ function ListButton(props: ListItemProps) {
         <IconGroup>{props.actions}</IconGroup>
       </If>
       <If when={hasTrailing() && (!showActions() || overlaid())}>
-        <View class="shrink-0 flex-row items-center gap-1.5">
+        <View class="shrink-0 flex-row items-center gap-1">
           {props.trailing}
           <If when={props.trailingLabel}>
             <View classList={{ "opacity-0": showActions() }}>{props.trailingLabel}</View>
