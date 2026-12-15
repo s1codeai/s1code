@@ -1,7 +1,7 @@
 import { computed } from "nsh";
 import { Client } from "s1-native";
 import { snapshotResource } from "../lib/snapshot";
-import { isOnline, rootOf, threadOf } from "./session";
+import { isHostPath, isOnline, rootOf, threadOf } from "./session";
 import type { ThreadRef } from "./types";
 
 type ImageTarget =
@@ -15,7 +15,7 @@ function imageKey(target: ImageTarget) {
     case "attachment": return JSON.stringify([kind, envId, threadId, target.id]);
     case "tool": return JSON.stringify([kind, envId, threadId, target.itemId, target.index, target.updatedAt]);
     case "workspace": {
-      const thread = threadOf(target.threadId, envId);
+      const thread = isHostPath(target.path) ? undefined : threadOf(target.threadId, envId);
       return JSON.stringify([kind, envId, threadId, rootOf(thread), thread?.gitStatus?.branch, thread?.gitStatus?.headSha, target.path, target.revision]);
     }
   }

@@ -1,6 +1,13 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { openSegments, pickScenario, startScenario, topmostWorked } from "./scenarios";
 
+async function selectedChat(page: Page) {
+  const row = page.getByTestId("sidebar").locator('[data-testid^="thread-thr_"][aria-selected="true"]');
+  const id = await row.getAttribute("data-testid");
+  if (!id) throw new Error("Missing selected conversation");
+  return { row: page.getByTestId(id), threadId: id.slice("thread-".length) };
+}
+
 function imageReads(page: Page) {
   const requests: { op: string; thread_id: string; path?: string; index?: number }[] = [];
   page.on("websocket", (socket) => {
@@ -11,12 +18,53 @@ function imageReads(page: Page) {
     });
   });
   return async () => {
-    const row = page.getByTestId("sidebar").locator('[data-testid^="thread-thr_"][aria-selected="true"]');
-    const id = await row.getAttribute("data-testid");
-    if (!id) throw new Error("Missing selected conversation");
-    return { row: page.getByTestId(id), reads: () => requests.filter(request => id === "thread-" + request.thread_id) };
+    const { row, threadId } = await selectedChat(page);
+    return { row, reads: () => requests.filter(request => threadId === request.thread_id) };
   };
 }
+
+test("late Git status does not reload an absolute Markdown image", async ({ page }) => {
+  const publishStatus = new Map<string, () => void>();
+  const reads: string[] = [];
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    let seq = 0;
+    route.onMessage((data) => {
+      const { op, params } = JSON.parse(String(data));
+      if (op === "workspace.image.read" && params.path.endsWith("/parser-flow.svg")) {
+        reads.push(params.thread_id);
+      }
+      server.send(data);
+    });
+    server.onMessage((data) => {
+      const frame = JSON.parse(String(data));
+      if (frame.result?.env_seq != null) seq = frame.result.env_seq;
+      if (frame.stream === "env") seq = frame.seq;
+      if (frame.event?.type === "thread_upserted") {
+        const thread = frame.event.thread;
+        delete thread.git_status;
+        publishStatus.set(thread.thread_id, () => {
+          const git_status = { branch: "main", head_sha: "a".repeat(40), dirty_files: 1 };
+          route.send(JSON.stringify({ stream: "env", seq: ++seq, event: { type: "thread_upserted",
+            thread: { ...thread, git_status, title: "Git status arrived" } } }));
+        });
+      }
+      route.send(JSON.stringify(frame));
+    });
+  });
+  await startScenario(page, "render", "Render the samples");
+  const image = page.getByTestId("markdown-image").filter({ visible: true });
+  await expect(image).toHaveAccessibleName("Parser flow");
+  await expect(page.getByTestId("copy-answer")).toBeVisible();
+  const { threadId } = await selectedChat(page);
+  const publish = publishStatus.get(threadId);
+  if (!publish) throw new Error("Missing image thread");
+  expect(reads.filter(id => id === threadId)).toHaveLength(1);
+  publish();
+  await expect(page.getByTestId("thread-title")).toHaveAccessibleName("Git status arrived");
+  await expect(image).toHaveAccessibleName("Parser flow");
+  expect(reads.filter(id => id === threadId)).toHaveLength(1);
+});
 
 test("a Markdown image survives returning to the chat without fetching the same file again", async ({ page }) => {
   const selected = imageReads(page);
