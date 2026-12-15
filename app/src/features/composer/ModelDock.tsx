@@ -95,7 +95,7 @@ export function ModelDock(props: ModelDockProps) {
   };
   return (
     <View class="relative z-10 shrink-0" onLayout={({ bounds }) => track.set(bounds.size.width)}>
-      <Scroll horizontal onScroll={({ offset }) => scrolled.set(offset.x)} class="shrink-0" classList={{ "h-9": !props.compact, "h-8": props.compact }} contentClass={`relative h-full min-w-full flex-row justify-center pt-0.5 ${props.compact ? "gap-0.5" : "gap-1"}`}>
+      <Scroll horizontal onScroll={({ offset }) => scrolled.set(offset.x)} class="shrink-0" classList={{ "h-10": !props.compact, "h-8": props.compact }} contentClass={`relative h-full min-w-full flex-row justify-center pt-0.5 ${props.compact ? "gap-0.5" : "gap-1"}`}>
         <If when={place()}>
           {(spot) => (
             <View ref={slide} class="pointer-events-none absolute bottom-0 top-0.5" style={{ left: spot().x, width: spot().width }}>

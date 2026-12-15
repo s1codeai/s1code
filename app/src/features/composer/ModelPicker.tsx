@@ -110,7 +110,7 @@ function PickerCard(props: { picker: OpenPickerProps; state: PickerState }) {
   const ready = pending();
   const land = (view: ViewRef) => ready.frame(() => view.focus());
   return (
-    <View class="flex-col px-3 pb-2.5 pt-2" testID="picker-card">
+    <View class="flex-col px-3 pb-3 pt-3" testID="picker-card">
       <View class="relative h-7 flex-row items-center gap-0.5">
         <LevelTitle text={title()} kind={kind()} energy={energy()} quiet={!adjustable()} description={effort().description} />
         <IconButton icon="search" size={28} label={t("picker.openSearch")} tip={{ placement: "top" }} testID="picker-open-search" onPress={() => state.change({ catalog: true })} />
@@ -136,7 +136,7 @@ function PickerCard(props: { picker: OpenPickerProps; state: PickerState }) {
         </If>
         <ResetButton disabled={disabled() || pristine()} onPress={reset} />
       </View>
-      <View class="-mx-2 mb-2 mt-0.5">
+      <View class="-mx-2 mb-3 mt-2">
         <ModelReel
           label={t("picker.models")}
           tab={state.focus() ?? ""}
@@ -170,7 +170,7 @@ function PickerCard(props: { picker: OpenPickerProps; state: PickerState }) {
             description={effort().persistentDescription} onPress={persist} />
         </If>
       </View>
-      <View class="mt-4.5">
+      <View class="mt-5.5">
         <ModelDock
           catalog={state.agents()}
           prefix={props.picker.agentTestID}
@@ -256,7 +256,7 @@ export function ModelPicker(props: ModelPickerProps) {
             variant="picker"
             hideChevron={composer}
             testID={props.testID}
-            leading={<If when={composer || props.triggerLabel ? undefined : agent()}>{(found) => <AgentLogo kind={found().kind} size={14} testID={`${props.testID}-logo`} />}</If>}
+            leading={<If when={props.triggerLabel ? undefined : agent()}>{(found) => <AgentLogo kind={found().kind} size={14} testID={`${props.testID}-logo`} />}</If>}
             label={label()}
             detail={detail()}
             tooltip={!open() && !props.triggerLabel ? <Tip label={label()} detail={tipDetail()} placement="top" /> : undefined}

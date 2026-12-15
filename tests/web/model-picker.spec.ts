@@ -114,7 +114,7 @@ for (const locale of ["en", "zh-CN"]) {
       await id("picker-level").hover();
       await expect(hint).toContainText("Spend more time on difficult tasks.");
       await page.screenshot({ path: testInfo.outputPath("level.png") });
-      await expect(picker.locator("img")).toHaveCount(0);
+      await expect(id("new-agent-menu-logo")).toBeVisible();
       const label = picker.getByText("Fixture Model", { exact: true });
       const effort = picker.getByText("Think longer", { exact: true });
       const metrics = (text: typeof label) => text.evaluate(node => {

@@ -6,7 +6,7 @@ import { Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator } from "../../
 import { isNarrow } from "../../ui/layout";
 import { Pressable } from "../../ui/Pressable";
 import { Tip } from "../../ui/Tip";
-import { permissionHint, permissionIcons, permissionLabel, permissionModes, permissionTone, supportedMode } from "./permission";
+import { permissionHint, permissionIcons, permissionLabel, permissionModes, supportedMode } from "./permission";
 
 export type PermissionMenuProps = {
   modes: PermissionMode[];
@@ -36,7 +36,6 @@ export function PermissionMenu(props: PermissionMenuProps) {
           <MenuIconTrigger
             testID="permission-menu"
             icon={permissionIcons[shown()]}
-            tone={permissionTone(shown())}
             size={24}
             iconSize={14}
             variant="round"
@@ -53,7 +52,7 @@ export function PermissionMenu(props: PermissionMenuProps) {
               checkable
               checked={shown() === option()}
               disabled={!within(option())}
-              leading={<Icon name={permissionIcons[option()]} tone={permissionTone(option()) ?? "2"} />}
+              icon={permissionIcons[option()]}
               label={permissionLabel(option())}
               description={within(option()) ? permissionHint(option()) : t("permission.childLimit")}
               onSelect={() => props.onChoose(option())}

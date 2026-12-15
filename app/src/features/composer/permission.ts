@@ -29,8 +29,6 @@ export const permissionIcons: Record<PermissionMode, IconName> = {
   fullAccess: "full-access",
 };
 
-export const permissionTone = (mode: PermissionMode) => mode === "fullAccess" ? "warning" as const : undefined;
-
 export function permissionLabel(mode: PermissionMode): string {
   return labels[mode]();
 }

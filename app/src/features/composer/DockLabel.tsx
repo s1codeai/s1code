@@ -71,7 +71,7 @@ export function DockLabel(props: { items: DockLabelItem[]; target: string | unde
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       class={`pointer-events-none absolute h-5 rounded-(--radius-compact) ${hintSurface} transition duration-150`}
-      classList={{ "bottom-full": !props.below, "top-full mt-0.5": props.below, "opacity-0": !shown(), "translate-y-1": !shown() && !props.below, "-translate-y-1": !shown() && props.below }}
+      classList={{ "bottom-full mb-0.5": !props.below, "top-full mt-0.5": props.below, "opacity-0": !shown(), "translate-y-1": !shown() && !props.below, "-translate-y-1": !shown() && props.below }}
       style={{ left: left(), width: width() }}
     >
       <Each of={props.items} key={(item) => item.id}>
