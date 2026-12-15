@@ -255,6 +255,7 @@ export type MenuTriggerProps = {
   detailTone?: "3" | "warning";
   detailTestID?: string;
   detailIcon?: IconName;
+  hideChevron?: boolean;
   testID?: string;
   truncate?: boolean;
   compactLabel?: string;
@@ -330,14 +331,14 @@ export function MenuTrigger(props: MenuTriggerProps) {
         {(detail) => (
           <View class="min-w-0 flex-row items-center" classList={{ "max-w-[96px] shrink": picker() }}>
             <If when={picker()}><View class="ml-0.5 mr-1.5 h-3 w-px shrink-0 bg-line-2" /></If>
-            <Txt size={warning() || picker() ? "small" : "ui"} tone={props.detailTone ?? "3"} lines={1} shrink testID={props.detailTestID}>
+            <Txt size={warning() ? "small" : "ui"} tone={props.detailTone ?? "3"} lines={1} shrink testID={props.detailTestID}>
               {detail()}
             </Txt>
           </View>
         )}
       </If>
       <If when={props.detailIcon}>{(name) => <Icon name={name()} size={14} tone="3" />}</If>
-      <If when={look().chevron}><Icon name="chevron-down" size={12} tone={look().clipped ? "3" : "4"} /></If>
+      <If when={look().chevron && !props.hideChevron}><Icon name="chevron-down" size={12} tone={look().clipped ? "3" : "4"} /></If>
     </View>
   );
 }

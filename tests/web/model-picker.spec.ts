@@ -94,6 +94,15 @@ for (const locale of ["en", "zh-CN"]) {
       await expect(id("effort-deliberate")).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(picker).toContainText("Think longer");
+      await expect(picker.locator("img")).toHaveCount(0);
+      const label = picker.getByText("Fixture Model", { exact: true });
+      const effort = picker.getByText("Think longer", { exact: true });
+      const metrics = (text: typeof label) => text.evaluate(node => {
+        const { y, height } = node.getBoundingClientRect();
+        const { fontSize, lineHeight } = getComputedStyle(node);
+        return { y, height, fontSize, lineHeight };
+      });
+      expect(await metrics(effort)).toEqual(await metrics(label));
       await expect(id("picker-search")).toBeVisible();
       await page.screenshot({ path: testInfo.outputPath("reasoning.png") });
       await id("new-agent-fake").click();

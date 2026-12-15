@@ -10,6 +10,8 @@ export {
   HardBreak,
   History,
   insertContent,
+  insertContentAt,
+  deleteRange,
   insertMention,
   Paragraph,
   RichEditorPlugin,
@@ -23,19 +25,25 @@ export {
   type RichRange,
 } from "nsh/base";
 
-export type MarkdownStyle = "syntax" | "strong" | "emphasis" | "strike" | "code" | "heading" | "quote" | "marker" | "link" | "fence" | "cjkPunctuation";
+export type MarkdownStyle = "syntax" | "concealed" | "strong" | "emphasis" | "strike" | "code" | "heading" | "quote" | "marker" | "link" | "fence" | "cjkPunctuation";
+
+export const markdownWidgets = {
+  quote: "mr-2 h-[18px] w-0.5 rounded-full bg-line-2",
+  bullet: "mx-1 size-1.5 rounded-full bg-fg-2",
+};
 
 export const markdownClasses: Record<MarkdownStyle, string> = {
   syntax: "text-fg-4",
+  concealed: "text-[0px] text-transparent",
   strong: "font-semibold",
   emphasis: "italic",
   strike: "line-through",
   code: "rounded-(--radius-glyph) bg-surface-2 font-mono text-[13.5px]",
-  heading: "font-semibold",
-  quote: "text-fg-3",
+  heading: "text-[18px] font-semibold",
+  quote: "italic text-fg-3",
   marker: "text-fg-3",
-  link: "text-focus",
-  fence: "font-mono text-[13.5px] text-fg-2",
+  link: "text-link underline",
+  fence: "rounded-(--radius-glyph) bg-surface-2 font-mono text-[13.5px] text-fg-2",
   cjkPunctuation: "font-[family-name:PingFang_SC,Hiragino_Sans_GB,Microsoft_YaHei,Noto_Sans_CJK_SC,sans-serif]",
 };
 

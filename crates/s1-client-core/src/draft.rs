@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, HashSet};
 
-use s1_protocol::attachment::{Attachment, AttachmentRejection, limit_error};
+use s1_protocol::attachment::{Attachment, AttachmentRejection, MAX_ATTACHMENTS, limit_error};
 use s1_protocol::context::{
-    CONTEXT_RECORD_LIMIT, ContextRecord, MessageContext, references, sanitize_label,
+    CONTEXT_RECORD_LIMIT, ContextRecord, MessageContext, references, sanitize_label, truncate_utf16,
 };
 use serde::{Deserialize, Serialize};
 
@@ -15,13 +15,17 @@ enum StoredDraft {
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(transparent)]
-pub struct DraftStore(BTreeMap<String, StoredDraft>);
+pub struct DraftStore {
+    entries: BTreeMap<String, StoredDraft>,
+    #[serde(skip)]
+    removed: Vec<(String, Attachment)>,
+}
 
 impl DraftStore {
     pub fn restore(&mut self, saved: &str) -> serde_json::Result<bool> {
         let parsed: Self = serde_json::from_str(saved)?;
         let complete = parsed
-            .0
+            .entries
             .values()
             .all(|entry| matches!(entry, StoredDraft::Known(_)));
         *self = parsed;
@@ -29,28 +33,58 @@ impl DraftStore {
     }
 
     pub fn get(&self, key: &str) -> Option<&Draft> {
-        match self.0.get(key)? {
+        match self.entries.get(key)? {
             StoredDraft::Known(draft) => Some(draft),
             StoredDraft::Unreadable(_) => None,
         }
     }
 
     pub fn forget_prefix(&mut self, prefix: &str) {
-        self.0.retain(|key, _| !key.starts_with(prefix));
+        self.entries.retain(|key, _| !key.starts_with(prefix));
+        self.removed.retain(|(key, _)| !key.starts_with(prefix));
+    }
+
+    pub fn edit_attachments(
+        &mut self,
+        key: String,
+        positions: &[(String, u32)],
+        removed: &[String],
+    ) {
+        let mut history = std::mem::take(&mut self.removed);
+        self.edit(key.clone(), |draft| {
+            for item in draft
+                .attachments()
+                .iter()
+                .filter(|item| removed.contains(&item.id))
+            {
+                history.push((key.clone(), item.clone()));
+            }
+            draft.remove_attachments(removed);
+            history.retain(|(owner, item)| {
+                if owner != &key || !positions.iter().any(|(id, _)| id == &item.id) {
+                    return true;
+                }
+                draft.attachments.push(item.clone());
+                false
+            });
+            draft.position_attachments(positions);
+        });
+        history.drain(..history.len().saturating_sub(MAX_ATTACHMENTS));
+        self.removed = history;
     }
 
     pub fn edit<T>(&mut self, key: String, change: impl FnOnce(&mut Draft) -> T) -> T {
-        if let Some(StoredDraft::Known(draft)) = self.0.get_mut(&key) {
+        if let Some(StoredDraft::Known(draft)) = self.entries.get_mut(&key) {
             let result = change(draft);
             if draft.is_empty() {
-                self.0.remove(&key);
+                self.entries.remove(&key);
             }
             return result;
         }
         let mut draft = Draft::default();
         let result = change(&mut draft);
         if !draft.is_empty() {
-            self.0.insert(key, StoredDraft::Known(draft));
+            self.entries.insert(key, StoredDraft::Known(draft));
         }
         result
     }
@@ -62,6 +96,8 @@ pub struct Draft {
     context: Option<MessageContext>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     attachments: Vec<Attachment>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    attachment_offsets: BTreeMap<String, u32>,
 }
 
 impl Draft {
@@ -100,7 +136,55 @@ impl Draft {
         Ok(())
     }
 
+    pub fn attachment_offset(&self, id: &str) -> Option<u32> {
+        self.attachment_offsets.get(id).copied()
+    }
+
+    pub fn message_text(&self, text: String) -> String {
+        if self.attachment_offsets.is_empty() || text != self.text || text.trim().is_empty() {
+            return text;
+        }
+        let mut message = String::new();
+        let mut tail = text.as_str();
+        let mut previous = 0;
+        for item in &self.attachments {
+            let Some(offset) = self.attachment_offset(&item.id) else {
+                continue;
+            };
+            let before = truncate_utf16(tail, offset.saturating_sub(previous) as usize);
+            message.push_str(before);
+            tail = &tail[before.len()..];
+            previous = offset;
+            if !message.is_empty() && !message.ends_with(char::is_whitespace) {
+                message.push(' ');
+            }
+            message.push('`');
+            message.push_str(&item.name.replace(['`', '\r', '\n'], " "));
+            message.push('`');
+            if !tail.is_empty() && !tail.starts_with(char::is_whitespace) {
+                message.push(' ');
+            }
+        }
+        message.push_str(tail);
+        message
+    }
+
+    fn position_attachments(&mut self, positions: &[(String, u32)]) {
+        self.attachments.sort_by_key(|item| {
+            positions
+                .iter()
+                .position(|(id, _)| id == &item.id)
+                .unwrap_or(usize::MAX)
+        });
+        self.attachment_offsets = positions
+            .iter()
+            .filter(|(id, _)| self.attachments.iter().any(|item| &item.id == id))
+            .cloned()
+            .collect();
+    }
+
     pub fn remove_attachments(&mut self, ids: &[String]) {
+        self.attachment_offsets.retain(|id, _| !ids.contains(id));
         self.attachments
             .retain(|attachment| !ids.contains(&attachment.id));
     }
@@ -248,6 +332,44 @@ mod tests {
             size_bytes,
             source: None,
         }
+    }
+
+    #[test]
+    fn undo_only_restores_an_attachment_in_the_draft_that_removed_it() {
+        let mut store = DraftStore::default();
+        store.edit("a".into(), |draft| {
+            draft.add_attachment(image("shot", 8)).unwrap()
+        });
+        store.edit_attachments("a".into(), &[], &["shot".into()]);
+        assert_eq!(serde_json::to_string(&store).unwrap(), "{}");
+        let positions = [("shot".to_owned(), 0)];
+        store.edit_attachments("b".into(), &positions, &[]);
+        assert!(store.get("b").is_none());
+        store.edit_attachments("a".into(), &positions, &[]);
+        assert_eq!(store.get("a").unwrap().attachments()[0].id, "shot");
+    }
+
+    #[test]
+    fn inline_positions_survive_restore_in_editor_order_without_changing_the_prompt() {
+        let mut draft = Draft::default();
+        draft.set_text("📷 here".into());
+        draft.add_attachment(image("a", 3)).unwrap();
+        draft.add_attachment(image("b", 3)).unwrap();
+        draft.position_attachments(&[("b".into(), 2), ("a".into(), 2), ("foreign".into(), 3)]);
+        let mut restored: Draft =
+            serde_json::from_str(&serde_json::to_string(&draft).unwrap()).unwrap();
+        assert_eq!(restored.text(), "📷 here");
+        assert_eq!(
+            restored.message_text(restored.text().into()),
+            "📷 `b.png` `a.png` here"
+        );
+        assert_eq!(restored.message_text("other".into()), "other");
+        assert_eq!(restored.attachments()[0].id, "b");
+        assert_eq!(restored.attachment_offset("b"), Some(2));
+        assert_eq!(restored.attachment_offset("foreign"), None);
+        restored.remove_attachments(&["b".into()]);
+        assert_eq!(restored.attachment_offset("b"), None);
+        assert_eq!(restored.attachment_offset("a"), Some(2));
     }
 
     #[test]

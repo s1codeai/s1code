@@ -19,6 +19,7 @@ import { Popover, popoverMargin, popoverRoom } from "../../ui/Popover";
 import { Segmented } from "../../ui/Segmented";
 import { SearchField } from "../../ui/TextField";
 import { Tip } from "../../ui/Tip";
+import { CapsuleControls } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 import { effortLabel, tierLabel } from "../../shared/models";
 import { persist } from "../../shared/feedback";
@@ -609,6 +610,7 @@ function PickerBody(props: OpenPickerProps) {
 }
 
 export function ModelPicker(props: ModelPickerProps) {
+  const composer = CapsuleControls();
   const panel = props.panel ?? createPickerPanel();
   const open = computed(() => panel() !== null);
   const agent = () => props.catalog.find((entry) => entry.agentId === props.selection?.agentId);
@@ -633,13 +635,14 @@ export function ModelPicker(props: ModelPickerProps) {
         <MenuTrigger
           ref={room.ref}
           variant="picker"
+          hideChevron={composer}
           testID={props.testID}
-          leading={<If when={props.triggerLabel ? undefined : agent()}>{(found) => <AgentLogo kind={found().kind} size={14} testID={`${props.testID}-logo`} />}</If>}
+          leading={<If when={composer || props.triggerLabel ? undefined : agent()}>{(found) => <AgentLogo kind={found().kind} size={14} testID={`${props.testID}-logo`} />}</If>}
           label={label()}
           detail={detail()}
           tooltip={!open() && !props.triggerLabel ? <Tip label={label()} detail={tipDetail()} placement="top" /> : undefined}
           detailTestID={`${props.testID}-effort`}
-          detailIcon={props.onPermission && current()?.serviceTier && current()?.serviceTier !== "default" ? "zap" : undefined}
+          detailIcon={!composer && props.onPermission && current()?.serviceTier && current()?.serviceTier !== "default" ? "zap" : undefined}
         />
       }
     >

@@ -5,7 +5,7 @@ import { watch } from "../../lib/reactive";
 import { nextFrame, wait } from "../../lib/timers";
 import { agentsIn, isOnline, projectOf, threads, agentOf } from "../../store/session";
 import { composerDrafts } from "../../store/threads";
-import type { AttachOutcome, FollowUp, ImageInput, ProjectView } from "../../store/types";
+import type { AttachOutcome, FollowUp, AttachmentInput, ProjectView } from "../../store/types";
 import { composerSearch, workspaceCatalog } from "../../store/workbench";
 import { Chip } from "../../ui/Chip";
 import { Frame } from "./Frame";
@@ -18,36 +18,36 @@ import { composerInset, isNarrow } from "../../ui/layout";
 import { Tip } from "../../ui/Tip";
 import { modelName } from "../../store/models";
 import { prefs } from "../settings/prefs";
-import { attachToDraft, draftAttachments, draftFocusRequested, draftReferenceOffsets, takeDraftFocus } from "../../shared/drafts";
+import { type AttachmentEdit, attachToDraft, draftFocusRequested, draftReferenceOffsets, takeDraftFocus } from "../../shared/drafts";
 import { openSettings } from "../../shared/dialogs";
 import { keyParts, ShortcutModifier, trackShortcutModifier } from "../../ui/keys";
 import { alternateSendShortcuts, sendShortcuts } from "../../shared/shortcuts";
-import { DraftAttachments } from "./Attachments";
+import { draftMedia, DraftAttachments } from "./Attachments";
 import { createComposerEditor } from "./editor";
 import { MentionList } from "./MentionPanel";
 import { createPickerPanel, MainPickerPanel, type PickerPanel } from "./ModelPicker";
 import { mainScope, ThreadScopeContext } from "../thread/scope";
 import { modelSuggestions, pathSuggestion, slashSuggestions, threadSuggestions, type BuiltinCommand, type Suggestion } from "./mentions";
 
-const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
 type DroppedFile = { file: File | null; name: string; type: string; size: number; status: "read" | "tooLarge" };
 
-async function droppedImages(files: DroppedFile[]): Promise<{ images: ImageInput[]; tooLarge: string[] }> {
-  const images: ImageInput[] = [];
+async function readFiles(files: DroppedFile[]): Promise<{ inputs: AttachmentInput[]; tooLarge: string[] }> {
+  const inputs: AttachmentInput[] = [];
   const tooLarge: string[] = [];
   for (const entry of files) {
-    if (entry.status === "tooLarge" || entry.size > MAX_IMAGE_BYTES || !entry.file) tooLarge.push(entry.name);
-    else images.push({ name: entry.name, mime: entry.type, data: new Uint8Array(await entry.file.arrayBuffer()) });
+    if (entry.status === "tooLarge" || entry.size > MAX_UPLOAD_BYTES || !entry.file) tooLarge.push(entry.name);
+    else inputs.push({ name: entry.name, mime: entry.type, data: new Uint8Array(await entry.file.arrayBuffer()) });
   }
-  return { images, tooLarge };
+  return { inputs, tooLarge };
 }
 
 function tooLargeOutcome(names: string[]): AttachOutcome {
-  return { added: 0, rejected: names.map((name) => ({ name, reason: "tooLarge" as const })), code: null };
+  return { added: [], rejected: names.map((name) => ({ name, reason: "tooLarge" as const })), code: null };
 }
 
-function PlusButton(props: { testID: string; onReference: () => void; onPickImages?: () => void; onDelegate?: () => void }) {
+function PlusButton(props: { testID: string; onReference: () => void; onPickImages?: () => void; onPickFiles?: () => void; onDelegate?: () => void }) {
   return (
     <View class="size-6 shrink-0">
       <Menu
@@ -55,7 +55,8 @@ function PlusButton(props: { testID: string; onReference: () => void; onPickImag
         placement="top"
         trigger={<MenuIconTrigger icon="plus" size={24} iconSize={14} variant="round" hitSlop={isNarrow() ? 10 : 0} testID={props.testID} />}
       >
-        <MenuItem label={t("composer.addFiles")} disabled={!props.onPickImages} onSelect={() => props.onPickImages?.()} />
+        <If when={props.onPickFiles}>{(pick) => <MenuItem label={t("composer.addFiles")} onSelect={() => pick()()} />}</If>
+        <MenuItem label={t("composer.addImages")} disabled={!props.onPickImages} onSelect={() => props.onPickImages?.()} />
         <MenuItem label={t("composer.referenceFile")} onSelect={props.onReference} />
         <If when={props.onDelegate}>
           {(start) => <MenuItem label={t("composer.delegate")} testID="composer-delegate" onSelect={() => start()()} />}
@@ -146,7 +147,7 @@ export function ComposerBar(props: {
   roomy?: boolean;
   actions?: () => JSX.Element;
   insertion?: { id: number; text: string };
-  onChange: (text: string) => void;
+  onChange: (text: string, edit?: AttachmentEdit) => void;
   onSend: (text: string, followUp?: FollowUp) => void;
   onStop?: () => void;
   picker: (panel: PickerPanel) => JSX.Element;
@@ -159,7 +160,9 @@ export function ComposerBar(props: {
   const width = () => barBounds()?.size.width ?? 0;
   const picker = (ThreadScopeContext() === mainScope ? MainPickerPanel() : null) ?? createPickerPanel();
   const attachKey = () => (props.attachments ? props.attachKey ?? null : null);
-  const hasAttachments = () => draftAttachments(props.attachKey).length > 0;
+  const media = draftMedia(() => props.attachKey);
+  const hasAttachments = () => media().length > 0;
+  const allowFiles = () => agentOf(props.agentId, props.envId)?.capabilities.fileAttachments === true;
   const modifier = ShortcutModifier();
   const trackModifier = (event: { modifiers: Modifiers }) => trackShortcutModifier(modifier, event);
   const canSteer = () => props.followUp?.canSteer === true;
@@ -170,31 +173,38 @@ export function ComposerBar(props: {
   };
   const dragging = signal(false);
   const tall = () => props.roomy === true || props.actions !== undefined || stacked() || hasAttachments();
-  const intake = (attach: (envId: string, key: string) => Promise<AttachOutcome>) => {
+  const intake = (attach: (envId: string, key: string, files: boolean) => Promise<AttachOutcome>) => {
     const key = attachKey();
-    if (key) void attachToDraft(() => attach(props.envId, key));
+    if (!key) return;
+    const insert = editor.captureInsertion();
+    void attachToDraft(() => attach(props.envId, key, allowFiles()), (ids) => {
+      if (props.attachKey === key) insert(ids);
+    });
   };
   const pasteFiles = (event: PastedFiles) => {
-    if (event.files.length) intake((envId, key) => composerDrafts.attachImages(envId, key, event.files));
-    if (event.uris.length) intake((envId, key) => composerDrafts.attachFiles(envId, key, event.uris));
+    if (event.files.length) intake((envId, key, files) => composerDrafts.attachBytes(envId, key, event.files, files));
+    if (event.uris.length) intake((envId, key, files) => composerDrafts.attachFiles(envId, key, event.uris, files));
     if (event.tooLarge.length) intake(async () => tooLargeOutcome(event.tooLarge.map((file) => file.name)));
+  };
+  const attachFiles = (load: () => Promise<DroppedFile[]>) => {
+    intake(async (envId, key, files) => {
+      const { inputs, tooLarge } = await readFiles(await load());
+      const outcome = await composerDrafts.attachBytes(envId, key, inputs, files);
+      return { ...outcome, rejected: [...outcome.rejected, ...tooLargeOutcome(tooLarge).rejected] };
+    });
   };
   const dropFiles = (event: { uris: string[]; files: DroppedFile[] }) => {
     dragging.set(false);
-    if (event.uris.length) intake((envId, key) => composerDrafts.attachFiles(envId, key, event.uris));
-    if (!event.files.length) return;
-    intake(async (envId, key) => {
-      const { images, tooLarge } = await droppedImages(event.files);
-      const outcome = images.length ? await composerDrafts.attachImages(envId, key, images) : tooLargeOutcome([]);
-      return { ...outcome, rejected: [...outcome.rejected, ...tooLargeOutcome(tooLarge).rejected] };
-    });
+    if (event.uris.length) intake((envId, key, files) => composerDrafts.attachFiles(envId, key, event.uris, files));
+    if (event.files.length) attachFiles(async () => event.files);
   };
   const editor = createComposerEditor({
     envId: () => props.envId,
     modelLabel: (id, model) => modelName(agentOf(id, props.envId), model),
     contextOffsets: (text) => draftReferenceOffsets(draftTarget(), text),
-    onChange: (text) => {
-      props.onChange(text);
+    media,
+    onChange: (text, edit) => {
+      props.onChange(text, props.attachKey ? edit : undefined);
       highlighted.set(0);
     },
     onSend: (swap) => submit(swap),
@@ -356,9 +366,7 @@ export function ComposerBar(props: {
           <MentionList width={width()} suggestions={suggestions()} highlighted={highlighted()} onChoose={choose} />
         </Popover>
         <Frame kind={tall() ? "composer-stacked" : "composer"} testID={props.barID}>
-          <If when={props.attachKey}>
-            {(key) => <DraftAttachments envId={props.envId} attachKey={key()} testID={`${props.barID}-attachments`} />}
-          </If>
+          <DraftAttachments envId={props.envId} items={media()} onRemove={editor.removeAttachment} testID={`${props.barID}-attachments`} />
           <View
             class="min-w-0"
             classList={{ "flex-1": !tall(), "mb-2 w-full pr-1": tall() }}
@@ -370,7 +378,7 @@ export function ComposerBar(props: {
               placeholder={props.placeholder}
               autoFocus={props.autoFocus}
               hasAttachmentButton={props.attachments === true}
-              pasteMaxSize={MAX_IMAGE_BYTES}
+              pasteMaxSize={MAX_UPLOAD_BYTES}
               onPasteFiles={attachKey() ? pasteFiles : undefined}
               stacked={tall()}
               roomy={props.roomy}
@@ -391,6 +399,7 @@ export function ComposerBar(props: {
                   editor.session.run(insertContent({ type: "text", text: editor.text() ? " @" : "@" }));
                   editor.session.focus();
                 }}
+                onPickFiles={attachKey() && allowFiles() ? () => attachFiles(() => composerDrafts.pickFiles(MAX_UPLOAD_BYTES)) : undefined}
                 onPickImages={attachKey() ? () => intake(composerDrafts.pickImages) : undefined}
               />
             </View>

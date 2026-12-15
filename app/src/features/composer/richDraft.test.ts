@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { docToDraft, draftToDoc, mentionId, mentionText, messageSegments } from "./richDraft";
+import { editorDraft, docToDraft, draftToDoc, mentionId, mentionText, messageSegments } from "./richDraft";
 
 const label = (instanceId: string, model: string) => `${instanceId}:${model}`;
 
@@ -63,4 +63,19 @@ test("a PR handoff is a removable mention carrying the exact GitHub link", () =>
   expect(doc.content?.[0]?.content?.[0]).toEqual({ type: "mention", attrs: { id: token, label: "#9" } });
   expect(docToDraft(doc)).toBe(token);
   expect(docToDraft(draftToDoc("ordinary [docs](https://example.org)", label))).toBe("ordinary [docs](https://example.org)");
+});
+
+test("file names render as chips and attachment offsets survive multi-line edits without entering the prompt", () => {
+  const text = "See [a (b).ts](./src/a%20%28b%29.ts)\n📷 here";
+  const offset = text.indexOf(" here");
+  const doc = draftToDoc(text, label, undefined, [{ id: "photo", offset }, { id: "notes", offset }]);
+  expect(doc.content?.[0]?.content?.[1]).toEqual({ type: "mention", attrs: { id: "[a (b).ts](./src/a%20%28b%29.ts)", label: "a (b).ts" } });
+  expect(doc.content?.[1]?.content).toEqual([
+    { type: "text", text: "📷" },
+    { type: "attachment", attrs: { id: "photo" } },
+    { type: "attachment", attrs: { id: "notes" } },
+    { type: "text", text: " here" },
+  ]);
+  expect(docToDraft(doc)).toBe(text);
+  expect(editorDraft(doc).positions).toEqual([{ id: "photo", offset }, { id: "notes", offset }]);
 });

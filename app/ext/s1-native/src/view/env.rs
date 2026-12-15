@@ -378,6 +378,7 @@ pub struct CapabilityView {
     pub plan: bool,
     pub steer: bool,
     pub attachments: bool,
+    pub file_attachments: bool,
     pub rollback: bool,
     pub compact: bool,
     pub auto_compact: bool,
@@ -776,6 +777,10 @@ pub fn agent(a: &AgentInfo) -> AgentView {
             plan: a.capabilities.plan,
             steer: a.capabilities.steer,
             attachments: !a.capabilities.attachments.is_empty(),
+            file_attachments: a
+                .capabilities
+                .attachments
+                .contains(&s1_protocol::attachment::AttachmentKind::File),
             rollback: a.capabilities.rollback,
             compact: a.capabilities.compact,
             auto_compact: a.capabilities.auto_compact,

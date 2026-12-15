@@ -2,7 +2,7 @@ import { type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { classes, focusRing } from "./styles";
 
-type PressableShape = "line" | "link" | "row" | "band" | "glyph" | "inline" | "fill" | "option" | "tile" | "emote" | "chip" | "mark" | "buttonPrimary" | "buttonArrow" | "rowPrimary" | "rowArrow";
+type PressableShape = "media" | "line" | "link" | "row" | "band" | "glyph" | "inline" | "fill" | "option" | "tile" | "emote" | "chip" | "mark" | "buttonPrimary" | "buttonArrow" | "rowPrimary" | "rowArrow";
 
 export type PressableProps = {
   label: string;
@@ -22,6 +22,7 @@ export type PressableProps = {
 };
 
 const shapes: Record<PressableShape, string> = {
+  media: "h-full w-full rounded-(--radius-glyph)",
   line: "self-start max-w-full rounded-(--radius-glyph)",
   link: "min-w-0 max-w-full shrink flex-row items-center rounded-(--radius-glyph)",
   inline: "rounded-(--radius-glyph)",

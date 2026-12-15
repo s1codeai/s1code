@@ -32,7 +32,7 @@ use s1_protocol::worktree::ThreadMoveToWorktreeParams;
 use crate::access::{self, CreatePairingOptions, HostAccessView, IssuedPairingLink};
 use crate::acp_registry::{self, RegistryCatalogView};
 use crate::actions::{self, thread_patch};
-use crate::attachments::{self, AttachOutcome, ImageInput};
+use crate::attachments::{self, AttachOutcome, AttachmentInput};
 use crate::branches::{self, BranchActionView, BranchPickerView};
 use crate::bridge::ActionResult;
 use crate::codes::{
@@ -1240,27 +1240,33 @@ impl Client {
     }
 
     pub fn draft_attachments(key: String) -> Vec<AttachmentView> {
-        attachments::list(&key)
+        drafts::attachment_views(&key)
     }
 
-    pub fn draft_remove_attachment(key: String, attachment_id: String) {
-        drafts::remove_attachments(key, &[attachment_id]);
+    pub fn draft_edit_attachments(
+        key: String,
+        positions: Vec<drafts::AttachmentPosition>,
+        removed: Vec<String>,
+    ) {
+        drafts::edit_attachments(key, positions, removed);
     }
 
-    pub async fn draft_attach_images(
+    pub async fn draft_attach_bytes(
         env_id: String,
         key: String,
-        images: Vec<ImageInput>,
+        files: Vec<AttachmentInput>,
+        allow_files: bool,
     ) -> AttachOutcome {
-        attachments::attach(&env_id, &key, images).await
+        attachments::attach(&env_id, &key, files, allow_files).await
     }
 
     pub async fn draft_attach_files(
         env_id: String,
         key: String,
         uris: Vec<String>,
+        allow_files: bool,
     ) -> AttachOutcome {
-        attachments::attach_uris(&env_id, &key, uris).await
+        attachments::attach_uris(&env_id, &key, uris, allow_files).await
     }
 
     pub async fn attachment_image_read(

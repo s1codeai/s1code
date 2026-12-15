@@ -1,24 +1,36 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use s1_protocol::attachment::{AttachmentRejection, check_image, workspace_image_mime};
+use s1_protocol::attachment::{
+    AttachmentKind, AttachmentRejection, check_upload, workspace_image_mime,
+};
 use s1_protocol::ops::AttachmentUploadParams;
 
 pub fn upload_params(
     name: &str,
     mime_type: &str,
     bytes: &[u8],
-) -> Result<AttachmentUploadParams, AttachmentRejection> {
-    check_image(mime_type, bytes.len() as u64)?;
-    Ok(AttachmentUploadParams {
-        name: name.to_owned(),
-        mime_type: mime_type.to_ascii_lowercase(),
-        data_base64: STANDARD.encode(bytes),
-    })
+) -> Result<(AttachmentKind, AttachmentUploadParams), AttachmentRejection> {
+    let kind = check_upload(mime_type, bytes.len() as u64)?;
+    Ok((
+        kind,
+        AttachmentUploadParams {
+            name: name.to_owned(),
+            mime_type: mime_type.to_ascii_lowercase(),
+            data_base64: STANDARD.encode(bytes),
+        },
+    ))
 }
 
-pub fn image_mime(name: &str, reported: &str) -> String {
+pub fn attachment_mime(name: &str, reported: &str) -> String {
     if reported.is_empty() || reported == "application/octet-stream" {
-        workspace_image_mime(name).unwrap_or(reported).to_owned()
+        let mime = workspace_image_mime(name).unwrap_or_else(|| {
+            if name.to_ascii_lowercase().ends_with(".pdf") {
+                "application/pdf"
+            } else {
+                "application/octet-stream"
+            }
+        });
+        mime.to_owned()
     } else {
         reported.to_ascii_lowercase()
     }
@@ -45,8 +57,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn uploads_only_native_images_within_the_size_limit() {
-        let params = upload_params("shot.png", "image/PNG", b"png").unwrap();
+    fn uploads_files_and_only_supported_images_within_the_size_limit() {
+        let (kind, file) = upload_params("notes.md", "text/markdown", b"notes").unwrap();
+        assert_eq!(kind, AttachmentKind::File);
+        assert_eq!(file.mime_type, "text/markdown");
+        let (kind, params) = upload_params("shot.png", "image/PNG", b"png").unwrap();
+        assert_eq!(kind, AttachmentKind::Image);
         assert_eq!(params.mime_type, "image/png");
         assert_eq!(params.data_base64, "cG5n");
         assert_eq!(
@@ -62,9 +78,12 @@ mod tests {
 
     #[test]
     fn names_without_a_type_are_typed_by_extension() {
-        assert_eq!(image_mime("a.JPG", ""), "image/jpeg");
-        assert_eq!(image_mime("a.png", "application/octet-stream"), "image/png");
-        assert_eq!(image_mime("a.bin", ""), "");
+        assert_eq!(attachment_mime("a.JPG", ""), "image/jpeg");
+        assert_eq!(
+            attachment_mime("a.png", "application/octet-stream"),
+            "image/png"
+        );
+        assert_eq!(attachment_mime("a.bin", ""), "application/octet-stream");
         assert_eq!(file_name("/Users/me/Shot 1.png"), "Shot 1.png");
     }
 

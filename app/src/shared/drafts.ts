@@ -1,12 +1,13 @@
-import { signal } from "nsh";
+import { batch, signal } from "nsh";
 import { t } from "nsh/i18n";
 import { loadStored, writeStored } from "../lib/persisted";
 import { composerDrafts } from "../store/threads";
-import type { AttachmentReason, AttachmentView, AttachOutcome, ThreadRef } from "../store/types";
+import type { AttachmentPosition, AttachmentReason, AttachmentView, AttachOutcome, ThreadRef } from "../store/types";
 import { showToast } from "../ui/Toast";
 import { report } from "./feedback";
 
 const draftRevision = signal(0);
+const attachmentRevision = signal(0);
 const draftFocus = signal<string | null>(null);
 const draftsKey = "composer-drafts";
 
@@ -29,15 +30,22 @@ export async function restoreDrafts() {
   if (result === "partial") {
     showToast(() => t("composer.draftsPartial"), { tone: "error", key: draftsKey, detail: () => t("composer.draftsKept") });
   }
-  draftRevision.update((value) => value + 1);
+  refreshDrafts(true);
 }
 
 function saveFailed() {
   showToast(() => t("composer.draftSaveFailed"), { tone: "error", key: draftsKey, detail: () => t("composer.draftSaveRetry") });
 }
 
-export function draftsChanged() {
-  draftRevision.update((value) => value + 1);
+function refreshDrafts(attachments: boolean) {
+  batch(() => {
+    draftRevision.update((value) => value + 1);
+    if (attachments) attachmentRevision.update((value) => value + 1);
+  });
+}
+
+export function draftsChanged(attachments = true) {
+  refreshDrafts(attachments);
   if (!savingDrafts) return;
   const snapshot = composerDrafts.snapshot();
   if (snapshot == null) return saveFailed();
@@ -59,11 +67,14 @@ export function draftContext(target: ThreadRef, text: string) {
   return composerDrafts.context(composerDrafts.key(target.envId, target.threadId), text);
 }
 
-export function setDraft(target: DraftTarget | string, text: string) {
+export type AttachmentEdit = { positions: AttachmentPosition[]; removed: string[] };
+
+export function setDraft(target: DraftTarget | string, text: string, edit?: AttachmentEdit) {
   const key = typeof target === "string" ? target : keyOf(target);
   if (!key) return;
+  if (edit) composerDrafts.editAttachments(key, edit.positions, edit.removed);
   composerDrafts.setText(key, text);
-  draftsChanged();
+  draftsChanged(!text || edit !== undefined);
 }
 
 export function appendDraftContext(target: ThreadRef, record: object) {
@@ -89,13 +100,8 @@ export function takeDraftFocus(target: DraftTarget): boolean {
 export const threadDraftKey = (target: DraftTarget) => keyOf(target);
 
 export function draftAttachments(key: string | null | undefined): AttachmentView[] {
-  draftRevision();
+  attachmentRevision();
   return key ? composerDrafts.attachments(key) : [];
-}
-
-export function removeDraftAttachment(key: string, attachmentId: string) {
-  composerDrafts.removeAttachment(key, attachmentId);
-  draftsChanged();
 }
 
 const rejections: Record<AttachmentReason, (name: string) => string> = {
@@ -108,9 +114,12 @@ const rejections: Record<AttachmentReason, (name: string) => string> = {
   persistFailed: (name) => t("attachment.rejected.persistFailed", { name }),
 };
 
-export async function attachToDraft(attach: () => Promise<AttachOutcome>) {
-  const outcome = await attach().catch((): AttachOutcome => ({ added: 0, rejected: [], code: "internal" }));
-  if (outcome.added > 0) draftsChanged();
+export async function attachToDraft(attach: () => Promise<AttachOutcome>, insert: (added: string[]) => void) {
+  const outcome = await attach().catch((): AttachOutcome => ({ added: [], rejected: [], code: "internal" }));
+  if (outcome.added.length) {
+    insert(outcome.added);
+    draftsChanged();
+  }
   for (const rejected of outcome.rejected) {
     showToast(() => rejections[rejected.reason](rejected.name), { tone: "error" });
   }

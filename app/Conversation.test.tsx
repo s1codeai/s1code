@@ -50,7 +50,7 @@ test("a completed live turn is pinned to the end of its answer", async () => {
   const list = app.layout("id:conversation");
   const footer = app.layout("id:copy-answer");
   if (!list || !footer) throw new Error("conversation or answer footer missing");
-  expect(footer.y + footer.height).toBeLessThanOrEqual(list.y + list.height + 1);
+  expect(list.y + list.height - footer.y - footer.height).toBe(56);
   expect(footer.y).toBeGreaterThan(list.y);
   expect(app.count("id:file-list")).toBe(0);
 });
@@ -104,6 +104,13 @@ test("a long streamed answer stays pinned to its end, and sending again brings b
   expect(app.count("id:working")).toBe(0);
   await app.scroll("id:conversation", -100000);
   await app.waitUntil(() => app.viewStyle("id:fade-top")?.opacity === 0 && app.viewStyle("id:fade-bottom")?.opacity === 1);
+  await app.waitFor("id:scroll-bottom");
+  await app.press("id:scroll-bottom");
+  await app.waitUntil(atEnd);
+  const footer = app.layout("id:copy-answer")!;
+  expect(top(app, "id:composer-bar") - footer.y - footer.height).toBe(56);
+  await app.scroll("id:conversation", -100000);
+  await app.waitFor("id:scroll-bottom");
   await app.type("id:composer-input", "Render it again");
   await app.press("id:send");
   await app.waitFor("id:working", { timeout: 10000 });
@@ -121,6 +128,7 @@ test("a pasted image is staged in the composer, sent with the message and shown 
   await app.paste("id:composer-input", { files: [shot] });
   await app.waitFor("id:composer-bar-attachments >> label:Preview shot.png");
   await app.waitFor("id:composer-bar-attachments >> role:image[shot.png]");
+  await app.waitFor("id:composer-input >> text:shot.png");
   await app.paste("id:composer-input", { files: [svg] });
   await app.waitFor("text:diagram.svg is not a supported image type. Attach GIF, JPEG, PNG, or WebP images.");
   await app.press("id:send");
@@ -136,8 +144,10 @@ test("an image staged on the new chat page can be removed, picked again and trav
   const strip = "id:new-composer-bar-attachments";
   await app.paste("id:new-input", { files: [shot] });
   await app.waitFor(`${strip} >> label:Preview shot.png`);
+  await app.waitFor("id:new-input >> text:shot.png");
   await app.press("label:Remove shot.png");
   await app.waitFor(strip, { state: "gone" });
+  await app.waitFor("id:new-input >> text:shot.png", { state: "gone" });
   app.onPick(() => [{ name: "picked.png", type: "image/png", data: pixel }]);
   await app.press("id:new-plus-menu");
   await app.press("text:Add images");
@@ -152,13 +162,34 @@ test("an image staged on the new chat page can be removed, picked again and trav
     await app.waitFor("role:image[picked.png]");
     expect(app.layout("id:main")!.width).toBe(width);
     const image = app.layout("role:image[picked.png]")!;
-    const text = app.layout("text:What does this show?")!;
+    const text = app.layout("text:picked.png What does this show?")!;
     const composer = app.layout("id:composer-bar")!;
     expect(Math.abs(image.width - Math.min(256, (composer.width - 26) * 0.86))).toBeLessThan(1);
     expect(image.x).toBeGreaterThanOrEqual(composer.x + 13);
     expect(image.x + image.width).toBe(composer.x + composer.width - 13);
     expect(text.y - 8 - image.y - image.height).toBe(4);
   }
+});
+
+test("a mixed file selection preserves file names in the sent Markdown and clears both attachment views", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, width: 1200, height: 800, platform: "macos", storage: {} });
+  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await app.press("id:nav-new");
+  await app.waitFor("id:new-input");
+  await app.type("id:new-input", "Review **both** ");
+  app.onPick(() => [
+    { name: "notes.md", type: "text/markdown", data: new Uint8Array([65]) },
+    { name: "shot.png", type: "image/png", data: pixel },
+  ]);
+  await app.press("id:new-plus-menu");
+  await app.press("text:Add files");
+  await app.waitFor("id:new-input >> text:notes.md");
+  await app.waitFor("id:new-input >> text:shot.png");
+  await app.type("id:new-input", " today");
+  await app.press("id:new-send");
+  await app.waitFor("text:Review both notes.md shot.png today", { timeout: 10000 });
+  await app.waitFor("id:new-composer-bar-attachments", { state: "gone" });
+  expect(app.shows("id:new-input >> text:notes.md")).toBe(false);
 });
 
 test("a new chat with only an image gets a generated title", async () => {

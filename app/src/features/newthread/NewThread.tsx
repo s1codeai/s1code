@@ -494,7 +494,7 @@ function Compose() {
         roomy
         insertion={insertion()}
         disabled={!ready()}
-        onChange={(value) => { if (!pendingInitialMessage()) setDraft(draftKey(), value); }}
+        onChange={(value, edit) => { if (!pendingInitialMessage()) setDraft(draftKey(), value, edit); }}
         onSend={() => void submit()}
         picker={(panel) => (
           <ModelPicker

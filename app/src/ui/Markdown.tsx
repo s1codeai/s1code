@@ -1,3 +1,4 @@
+import { ImagePreview } from "./ImagePreview";
 import { computed, effect, Image, resource, signal, untracked, View, type JSX } from "nsh";
 import { pending } from "../lib/timers";
 import { TextView, type TextViewClasses, type TextViewCustomNode, type TextViewImage } from "nsh/base";
@@ -50,22 +51,24 @@ function MarkdownImage(props: { image: TextViewImage; resolve: MarkdownImageReso
   return (
     <If when={shown()} else={<If when={shown() === null}><Txt size="small" tone="4">{props.image.alt || t("detail.imageUnavailable")}</Txt></If>}>
       {(url) => (
-        <Image
-          testID="markdown-image"
-          src={url()}
-          role="image"
-          accessibilityLabel={props.image.alt ?? ""}
-          class="max-w-full rounded-(--radius-box)"
-          style={{ ...imageStyle(props.image, natural() ?? UNSIZED), objectFit: "contain" }}
-          onLoad={({ size }) => natural.set(size.width > 0 && size.height > 0 ? size : null)}
-          onError={() => failed.set(url())}
-        />
+        <ImagePreview src={url()} name={props.image.alt ?? ""} testID="markdown-image">
+          <Image
+            testID="markdown-image"
+            src={url()}
+            role="image"
+            accessibilityLabel={props.image.alt ?? ""}
+            class="max-w-full rounded-(--radius-box)"
+            style={{ ...imageStyle(props.image, natural() ?? UNSIZED), objectFit: "contain" }}
+            onLoad={({ size }) => natural.set(size.width > 0 && size.height > 0 ? size : null)}
+            onError={() => failed.set(url())}
+          />
+        </ImagePreview>
       )}
     </If>
   );
 }
 
-const parts: TextViewClasses = {
+export const markdownParts: TextViewClasses = {
   root: "text-prose",
   heading: "text-fg-1 font-semibold",
   heading1: "text-[21px] leading-7 tracking-tight",
@@ -108,7 +111,7 @@ const parts: TextViewClasses = {
 };
 
 const smallParts: TextViewClasses = {
-  ...parts,
+  ...markdownParts,
   root: "text-fg-2",
   heading1: "text-[14px] leading-5",
   heading2: "text-[13px] leading-5",
@@ -129,7 +132,7 @@ function CodeFence(props: { code: string; language: string; small: boolean }) {
       document={{ blocks: [{ type: "codeBlock", language: props.language, code: props.code }] }}
       class={`text-prose ${props.small ? "text-[12px] leading-[18px]" : bodyText()}`}
       codeBlockActions={[{ id: "copy", label: t("thread.copy") }]}
-      classes={props.small ? { ...parts, ...smallParts } : parts}
+      classes={props.small ? { ...markdownParts, ...smallParts } : markdownParts}
     />
   );
 }
@@ -182,7 +185,7 @@ export function Markdown(props: MarkdownProps) {
       onLinkPress={({ url }) => props.onLinkPress?.(url)}
       class={`text-prose ${small() ? "text-[12px] leading-[18px]" : bodyText()}`}
       codeBlockActions={actions()}
-      classes={small() ? smallParts : parts}
+      classes={small() ? smallParts : markdownParts}
       streamingCaret={
         streaming() ? <View class="ml-0.5 h-[12px] w-[2px] rounded-full bg-fg-3" /> : undefined
       }
