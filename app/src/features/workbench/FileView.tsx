@@ -10,6 +10,7 @@ import { IconButton } from "../../ui/IconButton";
 import { Markdown } from "../../ui/Markdown";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
 import { PanelNote } from "../../ui/PanelBar";
+import { SkeletonBar } from "../../ui/Skeleton";
 import { Txt } from "../../ui/Txt";
 import { threadImageResolver } from "../thread/images";
 import { copyText } from "../../shared/feedback";
@@ -112,18 +113,18 @@ export function FilePanelLoading(props: { label: string; testID: string }) {
   return (
     <View testID={props.testID} role="progressbar" accessibilityLabel={props.label} class="shrink-0">
       <View class="h-8 justify-center border-b border-line-1 px-3">
-        <View class="h-2.5 w-28 rounded-full bg-surface-3" />
+        <SkeletonBar class="h-2.5 w-28" />
       </View>
       <View class="gap-2.5 px-3 py-3">
         <Each of={skeletonLines}>{(width) => (
           <View class="flex-row items-center gap-3">
-            <View class="h-2.5 w-4 shrink-0 rounded-full bg-surface-2" />
-            <View class={`h-2.5 rounded-full bg-surface-2 ${width()}`} />
+            <SkeletonBar fill="soft" class="h-2.5 w-4" />
+            <SkeletonBar fill="soft" class={`h-2.5 ${width()}`} />
           </View>
         )}</Each>
       </View>
       <View class="h-8 justify-center border-y border-line-1 px-3">
-        <View class="h-2.5 w-20 rounded-full bg-surface-3" />
+        <SkeletonBar class="h-2.5 w-20" />
       </View>
     </View>
   );

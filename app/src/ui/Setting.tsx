@@ -133,9 +133,9 @@ export function SettingRow(props: SettingRowProps) {
   );
 }
 
-export function SettingBlock(props: { children: JSX.Element; testID?: string }) {
+export function SettingBlock(props: { children: JSX.Element; label?: string; testID?: string }) {
   return (
-    <View testID={props.testID} class="mx-3 border-t border-line-1 py-2.5">
+    <View testID={props.testID} accessibilityLabel={props.label} class="mx-3 border-t border-line-1 py-2.5">
       {props.children}
     </View>
   );

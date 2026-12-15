@@ -2530,49 +2530,25 @@ usage.pageHint:
   en: "Claude Code, Codex, and Antigravity logs plus s1code usage"
   zh-CN: "Claude Code、Codex、Antigravity 日志与 s1code 用量"
 
-usage.machine.filter:
-  en: "Filter usage by machine"
-  zh-CN: "按机器筛选用量"
-
 usage.machine.all:
   en: "All machines"
   zh-CN: "所有机器"
-
-usage.machine.none:
-  en: "No machines"
-  zh-CN: "未选机器"
-
-usage.machine.count:
-  en: "%{count} machines"
-  zh-CN: "%{count} 台机器"
-
-usage.machine.select:
-  en: "Select at least one machine to see usage"
-  zh-CN: "选择至少一台机器以查看用量"
-
-usage.machine.scanning:
-  en: "Scanning…"
-  zh-CN: "正在扫描…"
-
-usage.machine.offline:
-  en: "Offline"
-  zh-CN: "离线"
-
-usage.machine.ready:
-  en: "Ready"
-  zh-CN: "已读取"
 
 usage.machine.partial:
   en: "Some logs could not be read"
   zh-CN: "部分日志无法读取"
 
-usage.machine.partialTotals:
-  en: "Totals include the usage available so far."
-  zh-CN: "合计仅包含目前可读取的用量。"
-
 usage.machine.previousTotals:
-  en: "Showing previous usage while the selected machines report."
-  zh-CN: "正在读取所选机器，暂时显示上一次的用量。"
+  en: "Couldn’t refresh. Showing the last reading."
+  zh-CN: "暂时无法刷新，显示上次读取的数据。"
+
+usage.machine.notCounted:
+  en: "Not counted: %{machines}"
+  zh-CN: "未计入：%{machines}"
+
+usage.machine.stillReading:
+  en: "Still reading %{machines}"
+  zh-CN: "仍在读取 %{machines}"
 
 usage.machine.updateRequired:
   en: "Update required"
@@ -2613,6 +2589,10 @@ usage.period.quarter:
 usage.loading:
   en: "Loading usage…"
   zh-CN: "正在读取用量…"
+
+usage.offline:
+  en: "Offline. Usage shows again once it reconnects."
+  zh-CN: "已离线，重新连接后会显示用量。"
 
 usage.unavailable:
   en: "Couldn’t load usage"
@@ -10399,10 +10379,6 @@ usage.limits.expired:
 usage.limits.empty:
   en: "No active providers report plan limits."
   zh-CN: "当前没有可显示套餐额度的提供方。"
-
-usage.limits.cached:
-  en: "Last known limits"
-  zh-CN: "上次获取的额度"
 
 usage.tab.summary:
   en: "Summary"

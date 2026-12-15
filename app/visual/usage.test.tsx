@@ -7,7 +7,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:nav-settings");
     await app.press("id:settings-nav-usage");
     await app.waitFor("id:usage-total", { timeout: 10000 });
-    expect(app.shows("id:usage-machine-filter")).toBe(false);
+    expect(app.shows("id:usage-machine")).toBe(false);
     for (const theme of ["light", "dark"] as const) {
       await app.setColorScheme(theme);
       await app.screenshot(`app/shots/usage-after-${locale}-${theme}.png`);

@@ -50,6 +50,15 @@ const HOMES: &[Home] = &[
         fix: "use rememberRecent from app/src/lib/collections.ts for bounded view state",
     },
     Home {
+        name: "skeleton",
+        pattern: r"<View\b(?=[^<>]*\brounded-full\b)[^<>]*\bbg-surface-[23]\b[^<>]*/>",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/Skeleton.tsx"],
+        fix: "draw loading placeholders with SkeletonBar, SkeletonIcon or SkeletonTxt from app/src/ui/Skeleton.tsx",
+    },
+    Home {
         name: "chat-image",
         pattern: r"\bClient\.(?:workspaceImageRead|toolOutputImageRead|attachmentImageRead|recentImage)\(",
         scan: APP,
@@ -1281,6 +1290,11 @@ mod tests {
                 "recent-views",
                 "function rememberRecent<T>() {}",
                 "rememberRecent(sizes, key, size, 200)",
+            ),
+            (
+                "skeleton",
+                "<View class={`h-2 rounded-full bg-surface-3 ${width()}`} />",
+                "<View class=\"h-1 rounded-full bg-surface-3\"><View class={fill()} /></View>",
             ),
             (
                 "chat-image",

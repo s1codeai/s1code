@@ -3,6 +3,7 @@ import { connect } from "node:net";
 import { once } from "node:events";
 import { framedSession } from "../connect/session.mjs";
 import { startPeer } from "./daemon";
+import { holdUsage } from "./usage";
 
 async function pair(page: Page, link: string) {
   await page.getByTestId("env-remote-add").click();
@@ -65,6 +66,59 @@ test("remote environments can be renamed, switched off and shared from Settings"
     await page.getByTestId("sharing-create-close").click();
     await pending.getByRole("button", { name: "Revoke" }).click();
     await expect(pending).toHaveCount(0);
+  } finally {
+    await peer.stop();
+  }
+});
+
+test("usage opens on the machine picked elsewhere and keeps its totals until a dropped machine misses a reading", async ({ page }) => {
+  const peer = await startPeer({ CLAUDE_CONFIG_DIR: "/tmp/s1-no-usage", CODEX_HOME: "/tmp/s1-no-usage" });
+  const id = (key: string) => page.getByTestId(key);
+  try {
+    const usage = await holdUsage(page);
+    await page.clock.install();
+    await page.goto("/");
+    await id("nav-settings").click();
+    await id("settings-nav-environment").click();
+    await pair(page, peer.invitation().href);
+
+    await id("settings-nav-providers").click();
+    await id("providers-target").click();
+    const choice = page.getByTestId(/^providers-target-(?!local$)/);
+    const name = (await choice.innerText()).trim();
+    await choice.click();
+    await id("settings-nav-usage").click();
+    await expect(id("usage-machine")).toHaveText(name);
+    await expect(id("usage-total")).toBeVisible();
+    expect(usage.reads()).toBe(0);
+
+    await id("usage-machine").click();
+    await id("usage-machine-all").click();
+    await expect(id("usage-machine")).toHaveText("All machines");
+    (await usage.next()).answer(12);
+    await expect(id("usage-summary-today")).toContainText("12M");
+    const hint = await id("usage-note").innerText();
+
+    const checks = usage.limitChecks();
+    await peer.stop();
+    await id("usage-machine").click();
+    await expect(page.getByTestId(/^usage-machine-(?!local$|all$)/)).toContainText("Offline");
+    await page.keyboard.press("Escape");
+    await page.clock.fastForward(3_000);
+    await expect.poll(usage.limitChecks).toBeGreaterThan(checks);
+    await expect(id("usage-note")).toHaveText(hint);
+    expect(usage.reads()).toBe(1);
+
+    await page.clock.fastForward(60_000);
+    (await usage.next()).answer(13);
+    await expect(id("usage-note")).toHaveText(`Not counted: ${name}`);
+    await expect(id("usage-summary-today")).toContainText("13M");
+
+    await id("settings-nav-providers").click();
+    await id("providers-target").click();
+    await id("providers-target-local").click();
+    await id("settings-nav-usage").click();
+    await expect(id("usage-machine")).not.toHaveText("All machines");
   } finally {
     await peer.stop();
   }

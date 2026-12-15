@@ -1,23 +1,51 @@
 import { expect, test } from "nsh/test";
-import type { TurnView, UsageBucketView } from "../../store/types";
-import { selectedMachines, toggleUsageMachine } from "./machines";
+import type { TurnView, UsageBucketView, UsageStatus, UsageView } from "../../store/types";
+import { lostMachines, usageMachineNote, usageNote, usageProblem, type UsageReading } from "./reading";
 import { axisCost, cacheHitRate, chartSeries, compactNumber, formatCost, formatSpeed, heatLevel, heatQuartiles, historyDays, historyStart, limitGroups, limitRows, modelLimitRows, modelSpeed, percent, periodTotal, ranOn, resetsIn, shareOf, speedOf, summarize, totalTokens, trendStarts, trendTotals, usageRows, windowLabel } from "./usage";
 
 const turn = (outputTokens: number | null, streamMs: number | null, modelId: string | null = null): TurnView =>
   ({ turnId: "t", startedAt: 0, endedAt: 1, contextTokens: null, contextWindow: null, outputTokens, streamMs, modelId, checkpointFiles: null }) as TurnView;
 
-test("Usage follows new machines in all mode and keeps explicit selections", () => {
-  const local = { envId: "local" };
-  const remote = { envId: "remote" };
-  const added = { envId: "added" };
-  const machines = [local, remote];
-  expect(selectedMachines(machines, null)).toEqual(machines);
-  const onlyRemote = toggleUsageMachine(machines.length, ["local", "remote"], "local");
-  expect(selectedMachines([...machines, added], onlyRemote)).toEqual([remote]);
-  expect(toggleUsageMachine(machines.length, ["remote"], "local")).toBeNull();
-  const empty = toggleUsageMachine(machines.length, ["remote"], "remote");
-  expect(selectedMachines(machines, empty)).toEqual([]);
-  expect(selectedMachines([local], onlyRemote)).toEqual([local]);
+const summary = { buckets: [], history: [], sessions: [] };
+
+function usageReading(statuses: Record<string, UsageStatus>, answered: boolean, kept = answered): UsageReading {
+  const machines = Object.entries(statuses).map(([envId, status]) => ({ envId, status }));
+  const view: UsageView = { summary: answered ? summary : null, machines, duplicateSources: [] };
+  return { machines: "", view, figures: kept ? { now: 0, days: 7, summary } : null };
+}
+
+const noteOf = (reading: UsageReading) => usageNote(reading, (envId) => envId);
+
+test("a complete reading needs no note and an incomplete one names what is missing", () => {
+  expect(noteOf({ machines: "", view: null, figures: null })).toBeNull();
+  expect(noteOf(usageReading({ mac: "ready", box: "ready" }, true))).toBeNull();
+  expect(noteOf(usageReading({ mac: "ready", box: "loading" }, true))).toEqual({ tone: "busy", text: "Still reading box" });
+  expect(noteOf(usageReading({ mac: "partial" }, true))).toEqual({ tone: "warning", text: "Some logs could not be read" });
+  expect(noteOf(usageReading({ mac: "partial", box: "offline", lab: "updateRequired", hub: "loading" }, true)))
+    .toEqual({ tone: "warning", text: "Not counted: box, lab" });
+});
+
+test("a failed refresh keeps the last figures and only an empty page reports a problem", () => {
+  const kept = usageReading({ mac: "offline" }, false, true);
+  expect(noteOf(kept)).toEqual({ tone: "warning", text: "Couldn’t refresh. Showing the last reading." });
+  expect(usageProblem(kept)).toBeUndefined();
+  expect(usageProblem({ machines: "", view: null, figures: null })).toBeUndefined();
+  expect(usageProblem(usageReading({ mac: "offline", box: "offline" }, false))).toBe("Offline. Usage shows again once it reconnects.");
+  expect(usageProblem(usageReading({ mac: "offline", box: "error" }, false))).toBe("Couldn’t load usage");
+});
+
+test("only a machine leaving the last reading counts as lost", () => {
+  expect(lostMachines(["mac", "box"], ["mac"])).toBe(true);
+  expect(lostMachines(["box"], [])).toBe(true);
+  expect(lostMachines(["mac", "box"], ["mac", "box"])).toBe(false);
+  expect(lostMachines(["mac"], ["mac", "box"])).toBe(false);
+  expect(lostMachines(["mac", "box"], ["lab"])).toBe(false);
+  expect(lostMachines([], [])).toBe(false);
+});
+
+test("the machine menu explains only machines that are not fully counted", () => {
+  const { view } = usageReading({ mac: "ready", box: "updateRequired", lab: "loading" }, true);
+  expect(["mac", "box", "lab", "gone"].map((envId) => usageMachineNote(view, envId))).toEqual([undefined, "Update required", undefined, undefined]);
 });
 
 test("speed uses the last measured turn and the weighted session average", () => {

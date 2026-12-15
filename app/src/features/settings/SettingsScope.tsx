@@ -2,16 +2,19 @@ import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { EnvIndicator } from "../../shared/EnvIndicator";
 import { environmentName } from "../../shared/names";
-import { environmentOf, environments, LOCAL } from "../../store/session";
+import { environmentOf, environments, isInterrupted, LOCAL } from "../../store/session";
 import type { EnvironmentView } from "../../store/types";
+import { Icon } from "../../ui/Icon";
 import { Menu, MenuItem, MenuSeparator, MenuTrigger } from "../../ui/Menu";
 import { TitleSeparator } from "../../ui/Setting";
 import {
+  setEveryMachineTarget,
   setProjectSettingsTarget,
   setSettingsTarget,
   settingsProjectId,
   settingsProjects,
   settingsTarget,
+  targetsEveryMachine,
 } from "../environments/target";
 
 function machineLabel(machine: EnvironmentView): string {
@@ -23,8 +26,20 @@ function machineLabel(machine: EnvironmentView): string {
 export const settingsMachineChoice = () =>
   environments().length > 1 || (!environmentOf(settingsTarget()) && environments().length > 0);
 
-export function SettingsScope(props: { projectTestID?: string; machineTestID?: string; onMachineChange?: () => void; bare?: boolean }) {
+function EveryMachineIcon() {
+  return <Icon name="web" size={14} tone={environments().some((machine) => isInterrupted(machine.envId)) ? "warning" : "3"} />;
+}
+
+export function SettingsScope(props: {
+  projectTestID?: string;
+  machineTestID?: string;
+  everyMachine?: { note?: string };
+  machineNote?: (envId: string) => string | undefined;
+  onMachineChange?: () => void;
+  bare?: boolean;
+}) {
   const env = () => environmentOf(settingsTarget());
+  const every = () => props.everyMachine !== undefined && targetsEveryMachine();
   const machineID = () => props.machineTestID ?? "settings-scope-machine";
   const machineName = () => {
     const machine = env();
@@ -40,6 +55,7 @@ export function SettingsScope(props: { projectTestID?: string; machineTestID?: s
   };
   const projectChoice = () => props.projectTestID !== undefined && (settingsProjects().length > 0 || project() !== null);
   const chooseMachine = (envId: string) => {
+    setEveryMachineTarget(false);
     if (envId === settingsTarget() && project() === null) return;
     setSettingsTarget(envId);
     props.onMachineChange?.();
@@ -51,17 +67,34 @@ export function SettingsScope(props: { projectTestID?: string; machineTestID?: s
           <If when={!props.bare}><TitleSeparator /></If>
           <Menu
             label={t("settings.target")}
-            trigger={<MenuTrigger variant="picker" testID={machineID()} leading={<EnvIndicator envId={settingsTarget()} />} label={machineName()} />}
+            trigger={<MenuTrigger variant="picker" testID={machineID()} label={every() ? t("usage.machine.all") : machineName()}
+              leading={<If when={every()} else={<EnvIndicator envId={settingsTarget()} />}><EveryMachineIcon /></If>} />}
           >
+            <If when={environments().length > 1 ? props.everyMachine : undefined}>
+              {(option) => (
+                <>
+                  <MenuItem
+                    testID={`${machineID()}-all`}
+                    checkable
+                    checked={every()}
+                    leading={<EveryMachineIcon />}
+                    label={t("usage.machine.all")}
+                    description={option().note}
+                    onSelect={() => setEveryMachineTarget(true)}
+                  />
+                  <MenuSeparator />
+                </>
+              )}
+            </If>
             <Each of={environments()} key={(machine) => machine.envId}>
               {(machine) => (
                 <MenuItem
                   testID={`${machineID()}-${machine().envId}`}
                   checkable
-                  checked={machine().envId === settingsTarget()}
+                  checked={!every() && machine().envId === settingsTarget()}
                   leading={<EnvIndicator envId={machine().envId} />}
                   label={machineLabel(machine())}
-                  description={machine().connection !== "online" ? t("settings.targetOffline") : undefined}
+                  description={machine().connection !== "online" ? t("settings.targetOffline") : props.machineNote?.(machine().envId)}
                   onSelect={() => chooseMachine(machine().envId)}
                 />
               )}

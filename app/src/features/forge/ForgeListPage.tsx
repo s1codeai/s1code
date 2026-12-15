@@ -14,6 +14,7 @@ import { IconButton } from "../../ui/IconButton";
 import { Input } from "../../ui/Input";
 import { isNarrow } from "../../ui/layout";
 import { Pressable } from "../../ui/Pressable";
+import { SkeletonBar, SkeletonIcon } from "../../ui/Skeleton";
 import { Tip } from "../../ui/Tip";
 import { VirtualRows } from "../../ui/VirtualRows";
 import { Txt } from "../../ui/Txt";
@@ -45,12 +46,12 @@ function Skeleton() {
     <View class="gap-2 px-1 py-1" testID="forge-loading">
       <Each of={[0, 1, 2, 3, 4]}>
         {() => <View class="h-11 flex-row items-center gap-3 px-2">
-          <View class="size-4 rounded-(--radius-glyph) bg-surface-3" />
+          <SkeletonIcon />
           <View class="min-w-0 flex-1 gap-2">
-            <View class="h-2 w-[42%] rounded-full bg-surface-3" />
-            <View class="h-2 w-[26%] rounded-full bg-surface-2" />
+            <SkeletonBar class="h-2 w-[42%]" />
+            <SkeletonBar fill="soft" class="h-2 w-[26%]" />
           </View>
-          <View class="h-2 w-10 rounded-full bg-surface-2" />
+          <SkeletonBar fill="soft" class="h-2 w-10" />
         </View>}
       </Each>
     </View>

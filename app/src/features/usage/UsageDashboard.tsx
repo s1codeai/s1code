@@ -3,24 +3,25 @@ import { t } from "nsh/i18n";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
-import { Chevron, disclosure, Reveal, Spinner, Swap } from "../../ui/motion";
+import { Chevron, disclosure, Reveal } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
 import { tn } from "../../i18n/format";
-import { checkedLabel, providerPlan } from "../settings/providers/status";
 import { environmentName } from "../../shared/names";
 import { agentsIn } from "../../store/session";
-import type { AgentView, EnvironmentView, UsageSummaryView, UsageView } from "../../store/types";
+import type { EnvironmentView } from "../../store/types";
 import { AgentLogo } from "../../ui/AgentLogo";
 import { Tip } from "../../ui/Tip";
 import { isNarrow, isWide } from "../../ui/layout";
-import { Segmented } from "../../ui/Segmented";
+import { SegmentedTabs } from "../../ui/Segmented";
 import { Select } from "../../ui/Select";
-import { SettingBlock, SettingCard, SettingGroup, SettingRow, SettingsHeader } from "../../ui/Setting";
+import { SettingBlock, SettingGroup, SettingRow, SettingsHeader } from "../../ui/Setting";
+import { SkeletonIcon, SkeletonTxt } from "../../ui/Skeleton";
+import { StatusLine, type Status } from "../../ui/Status";
 import { Txt } from "../../ui/Txt";
 import { StackedBar, UsageDot, UsageShare } from "../../ui/UsageCharts";
 import { settingText, Target } from "../settings/rows";
-import { LimitMeters } from "./LimitMeters";
-import { usageStatusLabel } from "./UsageMachineFilter";
+import { usageNote, usageProblem, type UsageReading } from "./reading";
+import { UsageLimits } from "./UsageLimits";
 import { UsageCalendar, UsageTrend } from "./UsagePlots";
 import { UsageSummary } from "./UsageSummary";
 import { UsagePrices } from "./UsagePrices";
@@ -76,100 +77,7 @@ function Cell(props: { width: keyof typeof cellWidths; children: JSX.Element }) 
   return <View class={cellWidths[props.width]}>{props.children}</View>;
 }
 
-function LimitsCard(props: { compact?: boolean; agent: AgentView; machine?: EnvironmentView; now: number }) {
-  const plan = () => providerPlan(props.agent, props.compact);
-  const updated = () => props.agent.limits?.updatedAt;
-  const count = () => props.agent.limits?.windows.length ?? 0;
-  const id = () => props.machine ? `${props.machine.envId}-${props.agent.agentId}` : props.agent.agentId;
-  const identity = () => (
-    <View class="min-w-0 gap-0.5" classList={{ "items-center": props.compact }}>
-      <View class="flex-row items-center gap-2">
-        <AgentLogo kind={props.agent.kind} size={16} />
-        <Txt size="title" weight="semibold" shrink lines={1}>{props.agent.name}</Txt>
-        <If when={!props.compact && isWide() && plan()}>
-          {(name) => <Txt size="small" tone="3" shrink lines={1}>{name()}</Txt>}
-        </If>
-      </View>
-      <If when={(props.compact || !isWide()) && plan()}>
-        {(name) => <Txt size="small" tone="3" lines={1}>{name()}</Txt>}
-      </If>
-      <If when={props.machine}>
-        {(env) => <Txt size="small" tone="3" lines={1}>{environmentName(env())}</Txt>}
-      </If>
-    </View>
-  );
-  const body = () => (
-    <View class="gap-1.5">
-      <If when={(props.agent.checkedAt ?? 0) - (updated() ?? 0) > 30_000}>
-        <Txt size="small" tone="warning">{t("usage.limits.cached")}</Txt>
-      </If>
-      <LimitMeters compact={props.compact} agent={props.agent} now={props.now} testID={`usage-limit-${id()}`} />
-    </View>
-  );
-  return (
-    <If when={props.compact} else={
-      <SettingCard raised testID={`usage-limits-${id()}`}>
-        <SettingBlock>
-          <View class="gap-3 px-1 py-1">
-            <View class="flex-row items-center justify-between gap-2">
-              <View class="min-w-0 flex-1">{identity()}</View>
-              <If when={updated()}>{(at) => <Txt size="kbd" tone="3" tabular>{checkedLabel(at(), props.now)}</Txt>}</If>
-            </View>
-            {body()}
-          </View>
-        </SettingBlock>
-      </SettingCard>
-    }>
-      <View testID={`usage-summary-limits-${id()}`} class="gap-3 border-l border-t border-line-1 px-2 py-3.5"
-        style={{ flexGrow: count(), flexBasis: Math.max(142, Math.min(4, count()) * 60 + 18) }}>
-        {identity()}
-        {body()}
-      </View>
-    </If>
-  );
-}
-
-export function UsageLimits(props: {
-  agents: { env: EnvironmentView; agent: AgentView }[];
-  machines: EnvironmentView[];
-  checking: boolean;
-  now: number;
-  compact?: boolean;
-}) {
-  const reported = computed(() => props.agents.filter(({ env, agent }) =>
-    env.connection === "online" && agent.enabled && agent.kind !== "fake" && agent.limits?.windows.length));
-  const offline = () => props.machines.filter((env) => env.connection !== "online");
-  const empty = () => {
-    if (!props.machines.length) return t("usage.machine.select");
-    return props.checking ? t("usage.loading") : t("usage.limits.empty");
-  };
-  const cards = () => (
-    <Each of={reported()} key={({ env, agent }) => JSON.stringify([env.envId, agent.agentId])}>
-      {(row) => <LimitsCard compact={props.compact} agent={row().agent} machine={props.machines.length > 1 ? row().env : undefined} now={props.now} />}
-    </Each>
-  );
-  return (
-    <If when={props.compact} else={
-      <>
-        <If when={offline().length || !reported().length}>
-          <SettingCard>
-            <Each of={offline()} key={(env) => env.envId}>
-              {(env) => <SettingRow dense title={environmentName(env())} description={usageStatusLabel.offline()} />}
-            </Each>
-            <If when={!offline().length}><SettingRow title={empty()} /></If>
-          </SettingCard>
-        </If>
-        {cards()}
-      </>
-    }>
-      <If when={reported().length} else={<SettingRow title={empty()} />}>
-        <View class="-ml-px flex-row flex-wrap">{cards()}</View>
-      </If>
-    </If>
-  );
-}
-
-function Metric(props: { label: string; value: string; detail?: string; testID?: string; primary?: boolean }) {
+function Metric(props: { label: string; value: string; loading: boolean; detail?: string; testID?: string; primary?: boolean }) {
   return (
     <View class="min-w-0 gap-1" classList={{ "flex-1": !props.primary || isWide(), "w-full": props.primary && !isWide() }}
       tooltip={props.detail ? <Tip label={props.label} detail={props.detail} /> : undefined}>
@@ -177,7 +85,8 @@ function Metric(props: { label: string; value: string; detail?: string; testID?:
         <Txt size="small" tone="3" shrink>{props.label}</Txt>
         <If when={props.detail}><Icon name="info" size={14} tone="4" /></If>
       </View>
-      <Txt size={props.primary && !isWide() ? "display" : "hero"} weight="semibold" tabular testID={props.testID}>{props.value}</Txt>
+      <SkeletonTxt loading={props.loading} bar={props.primary ? "w-28" : "w-16"}
+        size={props.primary && !isWide() ? "display" : "hero"} weight="semibold" tabular testID={props.testID}>{props.value}</SkeletonTxt>
     </View>
   );
 }
@@ -196,7 +105,7 @@ function timedLabel(count: number): string {
   return count === 1 ? t("usage.timedReply.one") : t("usage.timedReply.other", { count: wholeNumber(count) });
 }
 
-function UsageOverview(props: { total: UsageTotals; sessions: number; metric: UsageMetric }) {
+function UsageOverview(props: { total: UsageTotals; sessions: number; metric: UsageMetric; loading: boolean; note: Status | null }) {
   const total = () => props.total;
   const hit = () => cacheHitRate(total());
   const unpriced = () => total().turns - total().pricedTurns;
@@ -206,37 +115,43 @@ function UsageOverview(props: { total: UsageTotals; sessions: number; metric: Us
     { label: t("usage.price.read"), value: total().cacheRead },
     { label: t("usage.price.write"), value: total().cacheWrite },
     { label: t("usage.price.output"), value: total().output },
-  ].map((part) => ({ ...part, detail: compactNumber(part.value) }));
+  ].map((part) => ({ ...part, detail: props.loading ? undefined : compactNumber(part.value) }));
+  const hint = () => {
+    if (props.metric === "tokens") return t("usage.pageHint");
+    const basis = hasPartial() ? t("usage.costPartialHint") : t("usage.costHint");
+    return props.loading || total().turns > 0 ? [unpricedLabel(unpriced()), basis].join(" · ") : basis;
+  };
   return (
-    <SettingBlock testID="usage-total">
+    <SettingBlock testID={props.loading ? "usage-loading" : "usage-total"} label={props.loading ? t("usage.loading") : undefined}>
       <View class="gap-3.5 px-1 py-1">
         <View class="flex-row flex-wrap items-center gap-y-3" classList={{ "gap-x-4": isWide(), "gap-x-2": !isWide() }}>
           <If when={props.metric === "cost"} else={
-            <Metric primary label={t("usage.processedTokens")} testID="usage-total-tokens" value={compactNumber(totalTokens(total()))} />
+            <Metric primary loading={props.loading} label={t("usage.processedTokens")} testID="usage-total-tokens" value={compactNumber(totalTokens(total()))} />
           }>
-            <Metric primary label={t("usage.costLabel")} testID="usage-total-cost"
+            <Metric primary loading={props.loading} label={t("usage.costLabel")} testID="usage-total-cost"
               value={formatCost(total().cost, unpriced() > 0)} detail={t("usage.costBasis")} />
           </If>
           <If when={isWide()}><View class="h-10 w-px bg-line-1" /></If>
           <If when={props.metric === "tokens"} else={
-            <Metric label={t("usage.cacheSavings")} value={formatCost(total().turns > 0 && total().cacheRead === 0 ? 0 : total().savings, total().unratedCacheReads > 0)}
+            <Metric loading={props.loading} label={t("usage.cacheSavings")} value={formatCost(total().turns > 0 && total().cacheRead === 0 ? 0 : total().savings, total().unratedCacheReads > 0)}
               detail={t("usage.cacheSavingsBasis")} />
           }>
-            <Metric label={t("usage.cacheHit")} value={hit() === null ? "—" : percent(hit() ?? 0)} detail={t("usage.cacheHitBasis")} />
+            <Metric loading={props.loading} label={t("usage.cacheHit")} value={hit() === null ? "—" : percent(hit() ?? 0)} detail={t("usage.cacheHitBasis")} />
           </If>
           <View class="h-10 w-px bg-line-1" />
-          <Metric label={t("usage.sessions")} value={wholeNumber(props.sessions)} />
-          <If when={props.metric === "tokens" && total().speed !== null}>
+          <Metric loading={props.loading} label={t("usage.sessions")} value={wholeNumber(props.sessions)} />
+          <If when={props.metric === "tokens" && (props.loading || total().speed !== null)}>
             <View class="h-10 w-px bg-line-1" />
-            <Metric label={t("usage.averageSpeed")} value={formatSpeed(total().speed)} detail={timedLabel(total().timedTurns)} />
+            <Metric loading={props.loading} label={t("usage.averageSpeed")} value={formatSpeed(total().speed)} detail={timedLabel(total().timedTurns)} />
           </If>
         </View>
-        <If when={total().turns > 0} else={<Txt size="small" tone="3" testID="usage-empty">{t("usage.empty")}</Txt>}>
-          <If when={props.metric === "tokens"} else={
-            <Txt size="small" tone="3">{[unpricedLabel(unpriced()), hasPartial() ? t("usage.costPartialHint") : t("usage.costHint")].join(" · ")}</Txt>
-          }>
-            <StackedBar label={t("usage.tokenTypes")} segments={parts()} />
-          </If>
+        <If when={props.metric === "tokens" && (props.loading || total().turns > 0)}>
+          <StackedBar label={t("usage.tokenTypes")} segments={parts()} />
+        </If>
+        <If when={props.loading || total().turns > 0} else={
+          <StatusLine testID="usage-empty" status={props.note} hint={t("usage.empty")} multiline={isNarrow()} />
+        }>
+          <StatusLine testID="usage-note" status={props.note} hint={hint()} multiline={isNarrow()} />
         </If>
       </View>
     </SettingBlock>
@@ -309,30 +224,57 @@ function AgentBreakdown(props: { row: UsageRow; metric: UsageMetric; detail: str
   );
 }
 
+function PeriodData(props: { dimmed: boolean; children: JSX.Element }) {
+  return <View class="transition-opacity duration-200" classList={{ "opacity-50": props.dimmed }}>{props.children}</View>;
+}
+
+function BreakdownSkeleton() {
+  return (
+    <Each of={["w-24", "w-20", "w-16"]}>
+      {(width) => (
+        <SettingBlock>
+          <View class="flex-row items-center gap-3">
+            <View class="min-w-0 flex-1 gap-0.5">
+              <View class="flex-row items-center gap-2"><SkeletonIcon /><SkeletonTxt loading bar={width()} /></View>
+              <View class="pl-6"><SkeletonTxt loading bar="w-32" size="small" /></View>
+            </View>
+            <If when={isWide()}><View class="w-1/4 pr-2"><UsageShare hue="other" share={0} /></View></If>
+            <View class="shrink-0 flex-row gap-3">
+              <Cell width={64}><SkeletonTxt loading bar="w-10" size="small" /></Cell>
+              <Cell width={88}><SkeletonTxt loading bar="w-14" size="small" /></Cell>
+            </View>
+          </View>
+        </SettingBlock>
+      )}
+    </Each>
+  );
+}
+
 export function UsageDashboard(props: {
   tab: UsageTab;
   onTab: (tab: UsageTab) => void;
-  checking: boolean;
-  onRefresh: () => void;
+  scope?: JSX.Element;
   machines: EnvironmentView[];
-  filter?: JSX.Element;
-  view: UsageView | null;
-  shown: { summary: UsageSummaryView; now: number; days: number } | null;
+  reachable: EnvironmentView[];
+  reading: UsageReading;
+  dimmed: boolean;
+  limitsLoading: boolean;
+  refreshing: boolean;
+  onRefresh: () => void;
   now: number;
   period: Period;
-  failed: boolean;
   onPeriod: (period: Period) => void;
 }) {
-  const agents = computed(() => props.machines.flatMap((env) => agentsIn(env.envId).map((agent) => ({ env, agent }))));
-  const catalog = computed(() => agents().map((row) => row.agent));
-  const summary = () => props.shown?.summary;
-  const retained = () => Boolean(props.shown) && !props.view?.summary;
-  const pending = () => !props.failed && (!props.view || props.view.machines.some((row) => row.status === "loading"));
-  const issues = () => (props.view?.machines ?? []).filter((row) => row.status !== "ready");
-  const statusTitle = () => {
-    if (props.machines.length === 0) return t("usage.machine.select");
-    return pending() ? t("usage.loading") : t("usage.unavailable");
-  };
+  const accounts = computed(() => props.machines.flatMap((env) => {
+    const offline = !props.reachable.some((machine) => machine.envId === env.envId);
+    return agentsIn(env.envId).map((agent) => ({ env, agent, offline }));
+  }));
+  const catalog = computed(() => props.machines.flatMap((env) => agentsIn(env.envId)));
+  const figures = () => props.reading.figures;
+  const summary = () => figures()?.summary;
+  const note = () => usageNote(props.reading, (envId) => environmentName(props.machines.find((env) => env.envId === envId), envId));
+  const problem = () => usageProblem(props.reading);
+  const loading = () => !figures() && !problem();
   const buckets = computed(() => {
     const ids = new Set(catalog().filter((agent) => agent.kind === "fake").map((agent) => agent.agentId));
     return (summary()?.buckets ?? []).filter((bucket) => !ids.has(bucket.agentId));
@@ -340,9 +282,8 @@ export function UsageDashboard(props: {
   const totals = computed(() => summarize(buckets()));
   const total = () => totals().total;
   const metric = (): UsageMetric => props.tab === "cost" ? "cost" : "tokens";
-  const days = computed(() => historyDays(summary()?.history ?? [], props.shown?.now ?? props.now));
-  const refreshing = () => props.tab === "limits" ? props.checking
-    : (props.machines.length > 0 && pending()) || (props.tab === "summary" && props.checking);
+  const readAt = () => figures()?.now ?? props.now;
+  const days = computed(() => historyDays(summary()?.history ?? [], readAt()));
   const breakdown = signal<UsageBreakdown>("agent");
   const series = signal("");
   const sessions = computed(() => new Map((summary()?.sessions ?? []).map((row) => [row.agentId, row.count])));
@@ -369,7 +310,7 @@ export function UsageDashboard(props: {
   };
   const controls = () => (
     <View class="flex-row flex-wrap items-center gap-2">
-      <Segmented
+      <SegmentedTabs
         testID="usage-trend-breakdown"
         label={t("usage.breakdownLabel")}
         value={breakdown()}
@@ -385,39 +326,24 @@ export function UsageDashboard(props: {
       <Select testID="usage-trend-series" value={activeSeries()} label={t("usage.series")} options={seriesOptions()} onChange={(value) => series.set(value)} />
     </View>
   );
-  const machineStatus = () => (
-    <>
-      <If when={retained()}>
-        <SettingBlock><Txt size="small" tone="3">{t("usage.machine.previousTotals")}</Txt></SettingBlock>
-      </If>
-      <If when={issues().length > 0}>
-        <If when={props.view?.summary}><SettingBlock><Txt size="small" tone="warning">{t("usage.machine.partialTotals")}</Txt></SettingBlock></If>
-        <Each of={issues()} key={(row) => row.envId}>
-          {(row) => (
-            <SettingRow
-              dense
-              title={environmentName(props.machines.find((env) => env.envId === row().envId))}
-              description={usageStatusLabel[row().status]()}
-            />
-          )}
-        </Each>
-      </If>
-    </>
-  );
   const limits = (compact: boolean) => (
-    <UsageLimits compact={compact} agents={agents()} machines={props.machines} checking={props.checking} now={props.now} />
+    <UsageLimits compact={compact} accounts={accounts()} everyMachine={props.machines.length > 1}
+      loading={props.limitsLoading} offline={props.reachable.length === 0} now={props.now} />
   );
   const overview = () => (
     <>
       <Target entry={usageGroups.summary}>
         <SettingGroup raised label={t("usage.group.tokens")} testID="usage-summary">
-          <If when={summary()} else={<SettingRow title={statusTitle()} />}>
-            <UsageSummary days={days()} />
-            <Target entry={usageGroups.calendar}>
-              <SettingBlock><UsageCalendar days={days()} /></SettingBlock>
-            </Target>
+          <If when={problem()} else={
+            <>
+              <UsageSummary days={days()} loading={loading()} note={note()} />
+              <Target entry={usageGroups.calendar}>
+                <SettingBlock><UsageCalendar days={days()} loading={loading()} /></SettingBlock>
+              </Target>
+            </>
+          }>
+            {(text) => <SettingRow title={text()} testID="usage-problem" />}
           </If>
-          {machineStatus()}
         </SettingGroup>
       </Target>
       <SettingGroup raised label={t("usage.summary.limits")} testID="usage-summary-limits"
@@ -434,7 +360,7 @@ export function UsageDashboard(props: {
           raised
           label={t("usage.group.tokens")}
           testID="usage-tokens"
-          trailing={<Segmented
+          trailing={<SegmentedTabs
             testID="usage-period"
             label={t("usage.period.label")}
             value={props.period}
@@ -442,16 +368,16 @@ export function UsageDashboard(props: {
             onChange={props.onPeriod}
           />}
         >
-          <If
-            when={summary()}
-            else={<SettingRow title={statusTitle()} />}
-          >
-            <UsageOverview total={total()} sessions={sessionCount()} metric={metric()} />
+          <If when={problem()} else={
+            <PeriodData dimmed={props.dimmed}>
+              <UsageOverview total={total()} sessions={sessionCount()} metric={metric()} loading={loading()} note={note()} />
+            </PeriodData>
+          }>
+            {(text) => <SettingRow title={text()} testID="usage-problem" />}
           </If>
-          {machineStatus()}
         </SettingGroup>
       </Target>
-      <If when={rows().length > 0}>
+      <If when={loading() || rows().length > 0}>
         <Target entry={usageGroups.trend}>
           <SettingGroup
             raised
@@ -462,13 +388,16 @@ export function UsageDashboard(props: {
             <SettingBlock>
               <View class="gap-3 px-1 py-1">
                 <If when={!isWide()}>{controls()}</If>
-                <UsageTrend series={shownSeries()} buckets={trendBuckets()} now={props.shown?.now ?? props.now} days={props.shown?.days ?? Number(props.period)} metric={metric()} label={seriesOptions().find((option) => option.value === activeSeries())?.label ?? allSeriesLabel()} />
+                <PeriodData dimmed={props.dimmed}>
+                  <UsageTrend series={shownSeries()} buckets={trendBuckets()} loading={loading()} now={readAt()} days={figures()?.days ?? Number(props.period)} metric={metric()}
+                    label={seriesOptions().find((option) => option.value === activeSeries())?.label ?? allSeriesLabel()} />
+                </PeriodData>
               </View>
             </SettingBlock>
           </SettingGroup>
         </Target>
       </If>
-      <If when={rows().length > 0}>
+      <If when={loading() || rows().length > 0}>
         <Target entry={usageGroups.breakdown}>
           <SettingGroup raised label={t("usage.group.breakdown")} testID="usage-breakdown">
             <SettingBlock>
@@ -478,9 +407,15 @@ export function UsageDashboard(props: {
                 <Cell width={88}><Txt size="small" tone="3" lines={1}>{t("usage.costShort")}</Txt></Cell>
               </View>
             </SettingBlock>
-            <Each of={rows()} key={(row) => row.usage.agentId}>
-              {(row) => <AgentBreakdown metric={metric()} row={row()} detail={agentDetails(row().usage.agentId, row().share)} amount={amount} />}
-            </Each>
+            <If when={loading()} else={
+              <PeriodData dimmed={props.dimmed}>
+                <Each of={rows()} key={(row) => row.usage.agentId}>
+                  {(row) => <AgentBreakdown metric={metric()} row={row()} detail={agentDetails(row().usage.agentId, row().share)} amount={amount} />}
+                </Each>
+              </PeriodData>
+            }>
+              <BreakdownSkeleton />
+            </If>
           </SettingGroup>
         </Target>
       </If>
@@ -514,15 +449,14 @@ export function UsageDashboard(props: {
       <If when={metric() === "cost"}>
         <Target entry={usageGroups.prices}><UsagePrices machines={props.machines} /></Target>
       </If>
-      <View class="pt-4"><Txt size="small" tone="3">{t("usage.pageHint")}</Txt></View>
     </>
   );
   return (
     <View class="w-full" testID="usage-page">
-      <SettingsHeader title={isNarrow() ? undefined : t("settings.page.usage")} titleTrailing={props.filter}
+      <SettingsHeader title={isNarrow() ? undefined : t("settings.page.usage")} titleTrailing={props.scope}
         trailing={
           <>
-            <Segmented
+            <SegmentedTabs
               testID="usage-tabs"
               label={t("usage.metric")}
               value={props.tab}
@@ -534,26 +468,20 @@ export function UsageDashboard(props: {
               ]}
               onChange={props.onTab}
             />
-            <If when={refreshing()} else={
-              <IconButton icon="refresh" label={t("usage.refresh")} disabled={!props.machines.some((env) => env.connection === "online")}
-                onPress={props.onRefresh} testID="usage-refresh" />
-            }>
-              <View class="size-7 items-center justify-center"><Spinner label={t("usage.loading")} testID="usage-refreshing" /></View>
-            </If>
+            <IconButton icon="refresh" label={t("usage.refresh")} busy={props.refreshing} disabled={props.reachable.length === 0}
+              onPress={props.onRefresh} testID="usage-refresh" />
           </>
         }
       />
-      <Swap value={props.tab} kind="fade">
-        <If when={props.tab === "limits"} else={
-          <If when={props.tab === "summary"} else={history()}>{overview()}</If>
-        }>
-          <Target entry={usageGroups.limits}>
-            <View testID="usage-limits" class="gap-3 pt-5" accessibilityLabel={t("usage.group.limits")}>
-              {limits(false)}
-            </View>
-          </Target>
-        </If>
-      </Swap>
+      <If when={props.tab === "limits"} else={
+        <If when={props.tab === "summary"} else={history()}>{overview()}</If>
+      }>
+        <Target entry={usageGroups.limits}>
+          <View testID="usage-limits" class="gap-3 pt-5" accessibilityLabel={t("usage.group.limits")}>
+            {limits(false)}
+          </View>
+        </Target>
+      </If>
     </View>
   );
 }

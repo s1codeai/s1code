@@ -2,7 +2,7 @@ import { computed, locale, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import type { UsageBucketView } from "../../store/types";
 import { Icon } from "../../ui/Icon";
-import { Segmented } from "../../ui/Segmented";
+import { SegmentedTabs } from "../../ui/Segmented";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { BarTrend, CalendarGrid, type CalendarTick } from "../../ui/UsageCharts";
@@ -14,7 +14,7 @@ function reading(day: DayTotal | PeriodTotal, metric: UsageMetric): string {
   return formatCost(day.cost ?? 0, day.partial);
 }
 
-export function UsageTrend(props: { series: UsageSeries[]; buckets: UsageBucketView[]; now: number; days: number; metric: UsageMetric; label: string }) {
+export function UsageTrend(props: { series: UsageSeries[]; buckets: UsageBucketView[]; loading: boolean; now: number; days: number; metric: UsageMetric; label: string }) {
   const points = computed(() => {
     const hourly = props.days === 1;
     const since = trendSince(props.now, props.days);
@@ -40,6 +40,7 @@ export function UsageTrend(props: { series: UsageSeries[]; buckets: UsageBucketV
         testID="usage-days"
         points={points()}
         series={props.series}
+        loading={props.loading}
         label={t("usage.trendSeries", { series: props.label })}
         totalLabel={t("usage.trendTotal")}
         note={props.metric === "cost" ? t("usage.pricedOnly") : undefined}
@@ -49,7 +50,7 @@ export function UsageTrend(props: { series: UsageSeries[]; buckets: UsageBucketV
   );
 }
 
-export function UsageCalendar(props: { days: HeatDay[] }) {
+export function UsageCalendar(props: { days: HeatDay[]; loading: boolean }) {
   const metric = signal<HeatMetric>("tokens");
   const total = computed(() => periodTotal(props.days, props.days.length));
   const totalLabel = () => {
@@ -92,7 +93,7 @@ export function UsageCalendar(props: { days: HeatDay[] }) {
           </View>
           <Txt size="small" tone="3">{t("usage.summary.calendar")}</Txt>
         </View>
-        <Segmented testID="usage-heat-metric" label={t("usage.calendar")} value={metric()}
+        <SegmentedTabs testID="usage-heat-metric" label={t("usage.calendar")} value={metric()}
           options={[
             { value: "tokens", label: t("usage.tokensLabel"), testID: "usage-heat-tokens" },
             { value: "requests", label: t("usage.summary.requests"), testID: "usage-heat-requests" },
@@ -101,7 +102,7 @@ export function UsageCalendar(props: { days: HeatDay[] }) {
           onChange={(value) => metric.set(value)} />
       </View>
       <CalendarGrid testID="usage-calendar-grid" cells={cells()} weeks={HISTORY_WEEKS} months={months()} weekdays={weekdays()}
-        label={t("usage.calendar")} less={t("usage.less")} more={t("usage.more")} total={totalLabel()} />
+        label={t("usage.calendar")} less={t("usage.less")} more={t("usage.more")} total={props.loading ? undefined : totalLabel()} />
       <If when={metric() === "cost" && total().partial}><Txt size="small" tone="3">{t("usage.pricedOnly")}</Txt></If>
     </View>
   );

@@ -198,7 +198,8 @@ test("Usage follows Providers and saves and removes a price override", async () 
   await app.keyboard.press("enter");
   await app.waitFor("id:usage-page");
   await app.press("id:usage-tab-summary");
-  await app.waitFor("id:usage-summary-today", { timeout: 10000 });
+  await app.waitFor("id:usage-total", { timeout: 10000 });
+  await app.waitFor("id:usage-summary-today");
   await app.waitFor("id:usage-summary-week");
   await app.waitFor("id:usage-summary-month");
   await app.waitFor("id:usage-summary-limits");
@@ -359,6 +360,24 @@ test("the registry confirms installation and opens an installed ACP provider", a
   await app.waitFor("id:provider-row-acp_cline", { state: "gone" });
 });
 
+for (const locale of ["en", "zh-CN"]) {
+  for (const width of [390, 1100]) {
+    test(`usage skeletons stand as tall as the figures they replace in ${locale} at ${width} points`, async () => {
+      const app = await open("./visual/UsageLoadingFixture.tsx", { width, height: 1400, reducedMotion: true, platform: "macos", storage: { locale } });
+      for (const [tab, cards] of [["summary", ["usage-summary"]], ["cost", ["usage-tokens", "usage-trend"]], ["tokens", ["usage-tokens", "usage-trend"]]] as const) {
+        await app.press(`id:usage-tab-${tab}`);
+        await app.waitFor("id:usage-loading");
+        const heights = () => cards.map((card) => app.layout(`id:${card}`)!.height);
+        const skeleton = heights();
+        await app.press("id:usage-refresh");
+        await app.waitFor("id:usage-total");
+        expect(heights()).toEqual(skeleton);
+        await app.press("id:usage-refresh");
+      }
+    });
+  }
+}
+
 test("summary and limits remove empty subscriptions and restore reported windows", async () => {
   const app = await open("./visual/UsageLimitsFixture.tsx", { width: 390, height: 640, reducedMotion: true, platform: "web" });
   await app.waitFor("id:usage-limits-sample");
@@ -385,5 +404,9 @@ test("summary and limits remove empty subscriptions and restore reported windows
   await app.press("id:change-allowance");
   await app.waitFor("id:usage-limits-sample");
   await app.waitFor("text:Fable");
+  expect(app.texts()).not.toContain("Checked 4 min ago");
+  await app.press("id:lose-machine");
+  await app.waitUntil(() => app.texts().filter((text) => text === "Checked 4 min ago").length === 2);
+  expect(app.texts()).toContain("98%");
   expect(missingKeys(app.texts())).toEqual([]);
 });

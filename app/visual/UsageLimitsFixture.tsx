@@ -1,7 +1,7 @@
 import { mount, signal, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
-import { UsageLimits } from "../src/features/usage/UsageDashboard";
+import { UsageLimits } from "../src/features/usage/UsageLimits";
 import type { AgentView, EnvironmentView, LimitWindowView } from "../src/store/types";
 import { Button } from "../src/ui/Button";
 
@@ -17,6 +17,8 @@ const plans: LimitWindowView[][] = [
 
 function Fixture() {
   const index = signal(0);
+  const offline = signal(false);
+  const now = () => (offline() ? 90 + 240_000 : 100);
   const env = { envId: "local", connection: "online" } as EnvironmentView;
   const account = () => ({
     agentId: "sample",
@@ -27,12 +29,13 @@ function Fixture() {
     limits: { windows: plans[index()], updatedAt: 90 },
   }) as AgentView;
   const unreported = { agentId: "opencode", kind: "opencode", name: "OpenCode", enabled: true, health: { installed: true } } as AgentView;
-  const accounts = () => [{ env, agent: account() }, { env, agent: unreported }];
+  const accounts = () => [account(), unreported].map((agent) => ({ env, agent, offline: offline() }));
   return (
     <View class="p-4">
       <Button testID="change-allowance" label={t("usage.refresh")} onPress={() => index.set((index() + 1) % plans.length)} />
-      <UsageLimits agents={accounts()} machines={[env]} checking={false} now={100} compact />
-      <UsageLimits agents={accounts()} machines={[env]} checking={false} now={100} />
+      <Button testID="lose-machine" label={t("settings.targetOffline")} onPress={() => offline.set(true)} />
+      <UsageLimits accounts={accounts()} now={now()} compact />
+      <UsageLimits accounts={accounts()} now={now()} />
     </View>
   );
 }
