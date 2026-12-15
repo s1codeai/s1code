@@ -1,0 +1,64 @@
+import { computed } from "nsh";
+import { Client } from "s1-native";
+import { snapshotResource } from "../lib/snapshot";
+import { isOnline, rootOf, threadOf } from "./session";
+import type { ThreadRef } from "./types";
+
+type ImageTarget =
+  | (ThreadRef & { kind: "workspace"; path: string; revision?: string })
+  | (ThreadRef & { kind: "tool"; itemId: string; index: number; updatedAt: number })
+  | { kind: "attachment"; envId: string; threadId: string | null; id: string };
+
+function imageKey(target: ImageTarget) {
+  const { kind, envId, threadId } = target;
+  switch (target.kind) {
+    case "attachment": return JSON.stringify([kind, envId, threadId, target.id]);
+    case "tool": return JSON.stringify([kind, envId, threadId, target.itemId, target.index, target.updatedAt]);
+    case "workspace": {
+      const thread = threadOf(target.threadId, envId);
+      return JSON.stringify([kind, envId, threadId, rootOf(thread), thread?.gitStatus?.branch, thread?.gitStatus?.headSha, target.path, target.revision]);
+    }
+  }
+}
+
+function readImage(target: ImageTarget, key: string) {
+  switch (target.kind) {
+    case "attachment": return Client.attachmentImageRead(target.envId, target.threadId, target.id, key);
+    case "tool": return Client.toolOutputImageRead(target.envId, target.threadId, target.itemId, target.index, key);
+    case "workspace": return Client.workspaceImageRead(target.envId, target.threadId, target.path, key);
+  }
+}
+
+export function chatImage(source: () => ImageTarget | string | null) {
+  const input = computed(source);
+  const target = computed(() => {
+    const value = input();
+    return typeof value === "string" ? null : value;
+  });
+  const key = computed(() => {
+    const value = target();
+    return value ? imageKey(value) : null;
+  });
+  const online = computed(() => {
+    const value = target();
+    return value && isOnline(value.envId) ? key() : null;
+  });
+  const image = snapshotResource<string | null>(online, (id) => Client.recentImage(id, target()?.kind === "workspace"), async (id) => {
+    const value = target();
+    if (!value) return null;
+    return (await readImage(value, id)) ?? null;
+  });
+  const shown = computed<{ key: string; url: string | null | undefined } | null>((previous) => {
+    const id = key();
+    if (!id) return null;
+    if (!online()) return previous?.key === id ? previous : null;
+    return { key: id, url: image.error() ? null : image() };
+  });
+  return {
+    key,
+    src: computed(() => {
+      const value = input();
+      return typeof value === "string" || value === null ? value : shown()?.url;
+    }),
+  };
+}

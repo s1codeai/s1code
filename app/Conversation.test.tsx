@@ -121,6 +121,11 @@ test("a pasted image is staged in the composer, sent with the message and shown 
   await app.paste("id:composer-input", { files: [shot] });
   await app.waitFor("id:composer-bar-attachments >> label:Preview shot.png");
   await app.waitFor("id:composer-bar-attachments >> role:image[shot.png]");
+  await app.press("id:composer-bar-attachments >> label:Preview shot.png");
+  await app.waitFor("id:dialog-close");
+  await app.waitUntil(() => app.count("role:image[shot.png]") === 2);
+  await app.press("id:dialog-close");
+  await app.waitFor("id:dialog-close", { state: "gone" });
   await app.paste("id:composer-input", { files: [svg] });
   await app.waitFor("text:diagram.svg is not a supported image type. Attach GIF, JPEG, PNG, or WebP images.");
   await app.press("id:send");

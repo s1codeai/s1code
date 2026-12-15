@@ -54,7 +54,8 @@ use crate::pr_panel::{
     PullRequestStackLoad, StackPinView, StackRebaseResult,
 };
 use crate::reads::{
-    self, RecentActivity, RecentDirectory, RecentIssue, RecentList, RecentPanel, RecentTimeline,
+    self, RecentActivity, RecentDirectory, RecentImage, RecentIssue, RecentList, RecentPanel,
+    RecentTimeline,
 };
 use crate::rpc::{self, project_ref, thread_ref};
 use crate::source_control::{
@@ -1266,12 +1267,20 @@ impl Client {
         attachments::attach_uris(&env_id, &key, uris).await
     }
 
+    pub fn recent_image(key: String, workspace: bool) -> Option<RecentImage> {
+        reads::image(key, workspace)
+    }
+
     pub async fn attachment_image_read(
         env_id: String,
         thread_id: Option<String>,
         attachment_id: String,
+        key: String,
     ) -> Option<String> {
-        attachments::read_image(&env_id, thread_id, attachment_id).await
+        reads::load_image(key, async move {
+            attachments::read_image(&env_id, thread_id, attachment_id).await
+        })
+        .await
     }
 
     pub async fn send_initial_message(
@@ -2371,8 +2380,12 @@ impl Client {
         env_id: String,
         thread_id: String,
         path: String,
+        key: String,
     ) -> Option<String> {
-        workspace::read_image(&env_id, thread_id, path).await
+        reads::load_image(key, async move {
+            workspace::read_image(&env_id, thread_id, path).await
+        })
+        .await
     }
 
     pub async fn tool_output_image_read(
@@ -2380,8 +2393,12 @@ impl Client {
         thread_id: String,
         item_id: String,
         index: u32,
+        key: String,
     ) -> Option<String> {
-        workspace::read_tool_image(&env_id, thread_id, item_id, index).await
+        reads::load_image(key, async move {
+            workspace::read_tool_image(&env_id, thread_id, item_id, index).await
+        })
+        .await
     }
 
     pub fn recent_html(key: String) -> Option<String> {

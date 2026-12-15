@@ -1,7 +1,6 @@
-import { Image, resource, signal, View } from "nsh";
+import { Image, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { isOnline } from "../../store/session";
-import { attachmentImageRead } from "../../store/threads";
+import { chatImage } from "../../store/images";
 import type { AttachmentView } from "../../store/types";
 import { draftAttachments, removeDraftAttachment } from "../../shared/drafts";
 import { Dialog } from "../../ui/Dialog";
@@ -12,11 +11,9 @@ import { Txt } from "../../ui/Txt";
 type ImageSource = { envId: string; threadId: string | null; attachment: AttachmentView };
 
 function AttachmentImage(props: ImageSource & { class: string; fit: "cover" | "contain"; testID?: string }) {
-  const image = resource(
-    () => (isOnline(props.envId) ? { envId: props.envId, threadId: props.threadId, id: props.attachment.id } : null),
-    ({ envId, threadId, id }) => attachmentImageRead(envId, threadId, id).then((found) => found ?? null, () => null),
-  );
-  const src = () => (image.loading() ? undefined : image());
+  const { src } = chatImage(() => ({
+    kind: "attachment", envId: props.envId, threadId: props.threadId, id: props.attachment.id,
+  }));
   return (
     <View class={`items-center justify-center overflow-hidden bg-surface-1 ${props.class}`}>
       <If when={src()} else={<If when={src() === null}><Txt size="small" tone="4">{t("detail.imageUnavailable")}</Txt></If>}>

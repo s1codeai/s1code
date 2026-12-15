@@ -1,5 +1,6 @@
 import { colorScheme, computed, resource, View } from "nsh";
 import { t } from "nsh/i18n";
+import { rememberRecent } from "../../lib/collections";
 import { isOnline } from "../../store/session";
 import { htmlRenderRead, recentHtml } from "../../store/threads";
 import { RenderFrame } from "../../ui/RenderFrame";
@@ -8,13 +9,6 @@ import { Txt } from "../../ui/Txt";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 
 const heights = new Map<string, number>();
-
-function rememberHeight(key: string, height: number) {
-  heights.delete(key);
-  heights.set(key, height);
-  const oldest = heights.keys().next();
-  if (heights.size > 200 && !oldest.done) heights.delete(oldest.value);
-}
 
 export function HtmlRenderBlock(props: { itemId: string }) {
   const scope = ThreadScopeContext();
@@ -70,7 +64,7 @@ export function HtmlRenderBlock(props: { itemId: string }) {
             height={height()}
             onHeight={(value) => {
               const key = identity();
-              if (key) rememberHeight(key, value);
+              if (key) rememberRecent(heights, key, value, 200);
             }}
             fitHeight={RENDER_MAX_FIT_HEIGHT}
             scrollable

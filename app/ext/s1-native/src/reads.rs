@@ -149,8 +149,35 @@ pub fn lists(kind: ForgeListKind) -> &'static Table<ForgeListView> {
 }
 
 thread_local! {
+    static IMAGES: RefCell<Reads<Option<String>>> = RefCell::new(Reads::new(96, 32 * MIB));
     pub static PAGES: RefCell<Reads<Option<String>>> = RefCell::new(Reads::new(200, 16 * MIB));
     pub static FILES: RefCell<Reads<FileTextView>> = RefCell::new(Reads::new(64, 8 * MIB));
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct RecentImage {
+    pub value: String,
+    pub fresh: bool,
+}
+
+pub fn image(key: String, workspace: bool) -> Option<RecentImage> {
+    IMAGES.with_borrow_mut(|reads| {
+        let (value, fresh) = reads.get(&key, if workspace { 30 } else { u64::MAX })?;
+        Some(RecentImage {
+            value: value?,
+            fresh,
+        })
+    })
+}
+
+pub async fn load_image(
+    key: String,
+    fetch: impl Future<Output = Option<String>> + 'static,
+) -> Option<String> {
+    load(&IMAGES, Some(key), fetch, |value| {
+        value.as_ref().map(String::len)
+    })
+    .await
 }
 
 pub fn html(key: String) -> Option<String> {
@@ -184,6 +211,7 @@ pub fn invalidate(kind: ForgeListKind) {
 
 pub fn reset() {
     clear(&PAGES);
+    clear(&IMAGES);
     clear(&FILES);
     clear(&DIRECTORIES);
     crate::forge_list::reset();
@@ -198,6 +226,25 @@ mod tests {
 
     thread_local! {
         static VALUES: RefCell<Reads<u32>> = RefCell::new(Reads::new(4, 4));
+    }
+
+    #[test]
+    fn images_revalidate_mutable_files_and_forget_missing_or_revoked_sources() {
+        let clock = nsh_core::time::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
+        let _guard = clock.enter();
+        let read = |key: &str, value| block_on(load_image(key.to_owned(), async move { value }));
+        read("file", Some("first".to_owned()));
+        read("attachment", Some("fixed".to_owned()));
+        assert!(image("file".into(), true).unwrap().fresh);
+        clock.advance_to(clock.now() + Duration::from_secs(30));
+        let prior = image("file".into(), true).unwrap();
+        assert_eq!(prior.value, "first");
+        assert!(!prior.fresh);
+        assert!(image("attachment".into(), false).unwrap().fresh);
+        read("file", None);
+        assert!(image("file".into(), true).is_none());
+        reset();
+        assert!(image("attachment".into(), false).is_none());
     }
 
     #[test]

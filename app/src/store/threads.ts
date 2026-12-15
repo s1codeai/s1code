@@ -26,9 +26,6 @@ export const composerDrafts = {
   },
 };
 
-export const attachmentImageRead = (envId: string, threadId: string | null, attachmentId: string) =>
-  Client.attachmentImageRead(envId, threadId, attachmentId);
-
 export const plainContextText = (text: string) => text.includes("s1-context:") ? Client.plainContextText(text) : text;
 export const revealPath = (path: string) => Client.revealPath(path);
 
@@ -93,12 +90,9 @@ export const declineSecret = (envId: string, threadId: string, itemId: string) =
 export const resolveApproval = (approval: ApprovalView, decision: Decision) =>
   Client.resolvePermission(approval.envId, approval.requestId, decision);
 
-export const workspaceImageRead = (envId: string, threadId: string, path: string) => Client.workspaceImageRead(envId, threadId, path);
 export const recentHtml = (key: string) => Client.recentHtml(key);
 export const htmlRenderRead = (envId: string, threadId: string, attachmentId: string, key: string) =>
   Client.htmlRenderRead(envId, threadId, attachmentId, key);
-export const toolOutputImageRead = (envId: string, threadId: string, itemId: string, index: number) =>
-  Client.toolOutputImageRead(envId, threadId, itemId, index);
 export const recentFile = (key: string) => Client.recentFile(key);
 export const workspaceFileRead = (thread: ThreadRef, path: string, key?: string) => Client.workspaceFileRead(thread.envId, thread.threadId, path, key);
 

@@ -41,6 +41,24 @@ const PLATFORM_RUST: &[&str] = &["crates", "app/ext/s1-native/src"];
 
 const HOMES: &[Home] = &[
     Home {
+        name: "recent-views",
+        pattern: r"\bfunction rememberRecent\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/lib/collections.ts"],
+        fix: "use rememberRecent from app/src/lib/collections.ts for bounded view state",
+    },
+    Home {
+        name: "chat-image",
+        pattern: r"\bClient\.(?:workspaceImageRead|toolOutputImageRead|attachmentImageRead|recentImage)\(",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/store/images.ts"],
+        fix: "read chat images through chatImage from app/src/store/images.ts",
+    },
+    Home {
         name: "read-cache",
         pattern: r"\bstruct ReadCache\b",
         scan: PLATFORM_RUST,
@@ -1232,6 +1250,16 @@ mod tests {
     #[test]
     fn regression_rules_separate_failures_from_intentional_operations() {
         for (name, bad, good) in [
+            (
+                "recent-views",
+                "function rememberRecent<T>() {}",
+                "rememberRecent(sizes, key, size, 200)",
+            ),
+            (
+                "chat-image",
+                "Client.toolOutputImageRead(key)",
+                "chatImage(source)",
+            ),
             (
                 "read-cache",
                 "struct ReadCache<K, V> {}",

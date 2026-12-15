@@ -60,7 +60,7 @@ export function AgentText(props: { itemId: string; footer?: TurnFooter }) {
           onLinkPress={openLink}
           tags={[LINK_TAG]}
           diagrams
-          resolveImage={threadImageResolver(scope.envId(), scope.threadId())}
+          resolveImage={threadImageResolver(scope.envId(), scope.threadId(), undefined, props.itemId)}
           renderTag={(node) => <LinkReference node={node} root={root()} envId={scope.thread()?.envId ?? LOCAL} />}
         />
       </View>

@@ -1,6 +1,7 @@
 import { Canvas, computed, List, openUrl, resource, signal, token, View } from "nsh";
 import { t } from "nsh/i18n";
 import { joinParts, tn } from "../../i18n/format";
+import { rememberRecent } from "../../lib/collections";
 import { task } from "../../lib/reactive";
 import { copyText, reportAsync } from "../../shared/feedback";
 import { openIssue, openPullRequest } from "../../shared/panes";
@@ -177,12 +178,7 @@ function linkPosition(thread: ThreadView) {
   const key = threadKey(thread);
   const saved = positions.get(key);
   const position: LinkPosition = saved ?? { filter: "all", offsets: { all: 0, pr: 0, issues: 0 } };
-  positions.delete(key);
-  positions.set(key, position);
-  if (positions.size > 50) {
-    const first = positions.keys().next().value;
-    if (first) positions.delete(first);
-  }
+  rememberRecent(positions, key, position, 50);
   return position;
 }
 
