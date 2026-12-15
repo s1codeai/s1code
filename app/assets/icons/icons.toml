@@ -359,6 +359,38 @@ meaning = "权限"
 family = "object"
 
 [[icon]]
+name = "ask-first"
+meaning = "逐项审批"
+family = "object"
+
+[[icon]]
+name = "auto-edit"
+meaning = "自动编辑"
+family = "object"
+
+[[icon]]
+name = "auto-review"
+meaning = "自动审查"
+family = "object"
+
+[[icon]]
+name = "full-access"
+meaning = "完全放行"
+family = "object"
+
+[[icon]]
+name = "persistent"
+meaning = "持续运行"
+family = "ai"
+micro = false
+
+[[icon]]
+name = "reset"
+meaning = "恢复默认"
+family = "action"
+micro = false
+
+[[icon]]
 name = "zap"
 meaning = "快速模式"
 family = "object"

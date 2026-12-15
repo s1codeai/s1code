@@ -84,10 +84,10 @@ for (const width of [1180, 420]) {
     const task = await horizontalBounds(transcript.getByText("Verify sidebar interactions", { exact: true }).first());
     const user = await horizontalBounds(transcript.getByTestId(/^bubble-itm_/).first());
     const send = await horizontalBounds(page.getByTestId("send"));
-    const picker = await horizontalBounds(page.getByTestId("agent-menu"));
+    const permission = await horizontalBounds(page.getByTestId("permission-menu"));
     expect(composer.left).toBe(prose.left - 13);
     expect(composer.right).toBe(user.right + 13);
-    expect(picker.right).toBe(send.right);
+    expect(permission.right).toBe(send.right);
     expect(task.left).toBe(prose.left + 32);
     expect((await horizontalBounds(typed)).left).toBe(placeholder.left);
     await page.setViewportSize({ width, height: 480 });
@@ -113,14 +113,14 @@ for (const width of [1180, 420]) {
     const bar = await horizontalBounds(page.getByTestId("composer-bar"));
     const stackedEditor = await horizontalBounds(editor);
     const stackedSend = await horizontalBounds(page.getByTestId("send"));
-    const stackedPicker = await horizontalBounds(page.getByTestId("agent-menu"));
+    const stackedPermission = await horizontalBounds(page.getByTestId("permission-menu"));
     const edBox = await editor.boundingBox();
     const sendBox = await page.getByTestId("send").boundingBox();
     expect(stackedEditor.left).toBeGreaterThanOrEqual(bar.left);
     expect(stackedEditor.right).toBeLessThanOrEqual(bar.right - 4);
     expect(stackedEditor.right - stackedEditor.left).toBeGreaterThan((bar.right - bar.left) - 12);
     expect((edBox?.y ?? 0) + (edBox?.height ?? 0)).toBeLessThanOrEqual(sendBox?.y ?? 0);
-    expect(stackedPicker.right).toBe(stackedSend.right);
+    expect(stackedPermission.right).toBe(stackedSend.right);
     expect(warnings).toEqual([]);
   });
 }

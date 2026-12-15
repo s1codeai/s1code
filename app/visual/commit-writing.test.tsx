@@ -21,18 +21,20 @@ for (const locale of ["en", "zh-CN"]) {
     await app.type("id:setting-commit-custom-instructions", instructions);
     await app.press("id:settings-writing-advanced");
     await app.press("id:setting-commit-text-model");
+    await app.press("id:picker-open-search");
     await app.waitFor("id:model-import-stream");
     await app.press("id:model-import-stream");
     await app.waitFor("id:settings-row-settings.commit.textModel-reset");
-    expect(app.shows("id:picker-search")).toBe(true);
+    expect(app.shows("id:picker-panel")).toBe(true);
     await app.keyboard.press("escape");
-    await app.waitFor("id:picker-search", { state: "gone" });
+    await app.waitFor("id:picker-panel", { state: "gone" });
     await app.press("id:setting-commit-writer-model");
+    await app.press("id:picker-open-search");
     await app.waitFor("id:model-parser-guardrails");
     await app.press("id:model-parser-guardrails");
     await app.waitFor("id:settings-row-settings.commit.writerModel-reset");
     await app.keyboard.press("escape");
-    await app.waitFor("id:picker-search", { state: "gone" });
+    await app.waitFor("id:picker-panel", { state: "gone" });
     expect(app.value("id:setting-commit-custom-instructions")).toBe(instructions);
     for (const theme of ["light", "dark"] as const) {
       await app.setColorScheme(theme);

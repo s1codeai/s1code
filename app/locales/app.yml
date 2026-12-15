@@ -889,7 +889,7 @@ permission.askEveryTime:
   zh-CN: "逐项审批"
 
 permission.askEveryTimeHint:
-  en: "Read-only runs freely, everything else asks first"
+  en: "Reads run freely, the rest asks first"
   zh-CN: "只读自动放行，其余都先问你"
 
 permission.autoEdit:
@@ -2702,6 +2702,26 @@ picker.search:
   en: "Search models…"
   zh-CN: "搜索模型…"
 
+picker.openSearch:
+  en: "Search all models"
+  zh-CN: "搜索全部模型"
+
+picker.back:
+  en: "Back"
+  zh-CN: "返回"
+
+picker.models:
+  en: "Models"
+  zh-CN: "模型"
+
+picker.reset:
+  en: "Reset to default"
+  zh-CN: "恢复默认"
+
+picker.persistentHint:
+  en: "Keeps working on long-running tasks"
+  zh-CN: "持续处理长时间任务"
+
 picker.modelCount.one:
   en: "%{count} model"
   zh-CN: "%{count} 个模型"
@@ -2745,6 +2765,10 @@ picker.noPermission:
 picker.agentUnavailable:
   en: "This agent is unavailable."
   zh-CN: "这个智能体当前不可用。"
+
+picker.locked:
+  en: "Locked"
+  zh-CN: "已锁定"
 
 picker.favorites:
   en: "Favorites"

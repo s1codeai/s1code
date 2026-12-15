@@ -8,6 +8,7 @@ import { workspaceName } from "../../shared/names";
 import { projectOf } from "../../store/session";
 import { Icon } from "../../ui/Icon";
 import { Chevron, moving, Reveal } from "../../ui/motion";
+import { FADE, scrollEdges } from "../../ui/scrollEdges";
 import { raised, focusRing } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 import { SummaryPlacement } from "./DetailsParts";
@@ -15,7 +16,7 @@ import { editorLabel, openInEditor, preferredEditorFor } from "./editors";
 import { GitActionButton, GitInSummary, hasGitAction } from "./GitActions";
 import { branchOf, opensInEditor } from "./OpenInSummary";
 import {
-  blockedReason, FADE, Glyph, isDirect, press, RailButton, rowNote, RowsMenu, scrollEdges, SummaryContent, toolLabel, toolShown,
+  blockedReason, Glyph, isDirect, press, RailButton, rowNote, RowsMenu, SummaryContent, toolLabel, toolShown,
   type Direct, type Tool, type ToolsState,
 } from "./toolParts";
 

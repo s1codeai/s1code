@@ -14,6 +14,7 @@ import { ContextMenu } from "../../ui/Menu";
 import { dialogShown } from "../../ui/Dialog";
 import { Sheet } from "../../ui/Sheet";
 import { TitleBarClearance } from "../../ui/TitleBar";
+import { scrollEdges } from "../../ui/scrollEdges";
 import { raised, type Tone } from "../../ui/styles";
 import { Float, linger, retain } from "../../ui/motion";
 import { Txt } from "../../ui/Txt";
@@ -27,7 +28,7 @@ import { linkedNote, linkAttention } from "./LinkedSummary";
 import { environmentLabel } from "./OpenInSummary";
 import { tasksNote } from "./TasksSummary";
 import {
-  Glyph, gitBadge, isDirect, Marker, press, quiet, RailButton, RowsMenu, scrollEdges, SummaryContent, toolBadge, toolLabel, toolShown, toolStatus,
+  Glyph, gitBadge, isDirect, Marker, press, quiet, RailButton, RowsMenu, SummaryContent, toolBadge, toolLabel, toolShown, toolStatus,
   crewShown, blockedReason, type Badge, type Tool, type ToolsState,
 } from "./toolParts";
 import { PANEL_WIDTH, ToolsPanel } from "./ToolsPanel";

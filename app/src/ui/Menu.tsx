@@ -254,7 +254,7 @@ export type MenuTriggerProps = {
   detail?: string;
   detailTone?: "3" | "warning";
   detailTestID?: string;
-  detailIcon?: IconName;
+  detailIcon?: { name: IconName; label: string; testID?: string };
   hideChevron?: boolean;
   testID?: string;
   truncate?: boolean;
@@ -307,7 +307,7 @@ export function MenuTrigger(props: MenuTriggerProps) {
     <View
       ref={props.ref}
       testID={props.testID}
-      accessibilityLabel={picker() ? [props.label, props.detail].filter(Boolean).join(", ") : undefined}
+      accessibilityLabel={picker() ? [props.label, props.detail, props.detailIcon?.label].filter(Boolean).join(", ") : undefined}
       tooltip={props.tooltip}
       class={`group flex-row items-center ${look().frame} ${controlRadius(look().height, capsule)}`}
       classList={{ "min-w-0 max-w-full shrink": props.truncate === true }}
@@ -337,7 +337,7 @@ export function MenuTrigger(props: MenuTriggerProps) {
           </View>
         )}
       </If>
-      <If when={props.detailIcon}>{(name) => <Icon name={name()} size={14} tone="3" />}</If>
+      <If when={props.detailIcon}>{(icon) => <View class="shrink-0" testID={icon().testID}><Icon name={icon().name} size={14} tone="3" /></View>}</If>
       <If when={look().chevron && !props.hideChevron}><Icon name="chevron-down" size={12} tone={look().clipped ? "3" : "4"} /></If>
     </View>
   );
@@ -361,7 +361,7 @@ export type MenuIconTriggerProps = MenuIconGlyph & {
 const iconTriggerLooks: Record<MenuIconTriggerVariant, string> = {
   plain: "hover:bg-surface-2 aria-expanded:bg-surface-3",
   row: "hover:bg-surface-3 aria-expanded:bg-surface-3",
-  round: "rounded-full bg-surface-3 transition-colors duration-100 hover:bg-surface-4 aria-expanded:bg-surface-4",
+  round: "rounded-full transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-3",
 };
 
 export function MenuIconTrigger(props: MenuIconTriggerProps) {
@@ -370,10 +370,7 @@ export function MenuIconTrigger(props: MenuIconTriggerProps) {
   const label = () => props.label ?? menu.label;
   const slot = iconSlot();
   const tone = () => props.tone ?? (props.active === true ? "1" : "3");
-  const hoverTone = () => {
-    if (props.tone) return undefined;
-    return variant() === "round" ? "2" : "1";
-  };
+  const hoverTone = () => props.tone ? undefined : "1";
   const tip = () => {
     const text = label();
     if (menu.open()) return undefined;

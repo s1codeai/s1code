@@ -77,6 +77,15 @@ const HOMES: &[Home] = &[
         fix: "use snapshotResource from app/src/lib/snapshot.ts",
     },
     Home {
+        name: "scroll-edges",
+        pattern: r"\bfunction scrollEdges\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/scrollEdges.ts"],
+        fix: "fade the ends of a scroll view with scrollEdges from app/src/ui/scrollEdges.ts",
+    },
+    Home {
         name: "image-preview",
         pattern: r#"t\("attachment\.preview""#,
         scan: APP,
@@ -868,6 +877,15 @@ const HOMES: &[Home] = &[
         code: Code::All,
         homes: &["app/src/ui/motion.tsx"],
         fix: "use `Reveal`, `Presence`, `layoutNext`, `glide`, `animatedValue` or `Shimmer` from `ui/motion`, which hold the settling gate and reduced motion",
+    },
+    Home {
+        name: "material-shader",
+        pattern: r"\b(Shader|shadersAvailable|materialShader)\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/Material.tsx", "app/src/ui/materialShader.ts"],
+        fix: "draw a provider's surface with `Material` from `ui/Material`, which holds the fallback without a GPU and reduced motion",
     },
     Home {
         name: "settings-focus-index",

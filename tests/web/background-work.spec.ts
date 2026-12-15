@@ -6,7 +6,6 @@ type Locale = "en" | "zh-CN";
 
 const copy = {
   en: {
-    search: "Search test scenarios…",
     waiting: "Waiting",
     resumed: "Resumed after the daemon restarted",
     dialog: "Background work",
@@ -15,7 +14,6 @@ const copy = {
     subagent: { title: "Waiting · Parser reviewer", detail: "Reading the parser change.", open: "Open subagent", badge: "1 subagent running" },
   },
   "zh-CN": {
-    search: "搜索测试场景…",
     waiting: "等待",
     resumed: "守护进程重启后已继续对话",
     dialog: "后台工作",
@@ -42,7 +40,6 @@ async function start(page: Page, locale: Locale, scenario: string, task: string)
   await page.getByTestId("nav-new").click();
   await page.getByTestId("new-agent-menu").click();
   await page.getByTestId("new-agent-fake").click();
-  await page.getByPlaceholder(copy[locale].search).fill(scenario);
   await pickScenario(page, scenario);
   await page.locator("textarea").fill(prompt);
   await page.getByTestId("new-send").click();

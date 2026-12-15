@@ -29,6 +29,16 @@ function readImage(target: ImageTarget, key: string) {
   }
 }
 
+const reading = new Map<string, ReturnType<typeof readImage>>();
+
+function sharedRead(target: ImageTarget, key: string) {
+  const pending = reading.get(key);
+  if (pending) return pending;
+  const read = readImage(target, key).finally(() => reading.delete(key));
+  reading.set(key, read);
+  return read;
+}
+
 export function chatImage(source: () => ImageTarget | string | null) {
   const input = computed(source);
   const target = computed(() => {
@@ -46,7 +56,7 @@ export function chatImage(source: () => ImageTarget | string | null) {
   const image = snapshotResource<string | null>(online, (id) => Client.recentImage(id, target()?.kind === "workspace"), async (id) => {
     const value = target();
     if (!value) return null;
-    return (await readImage(value, id)) ?? null;
+    return (await sharedRead(value, id)) ?? null;
   });
   const shown = computed<{ key: string; url: string | null | undefined } | null>((previous) => {
     const id = key();

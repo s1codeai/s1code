@@ -5,11 +5,12 @@ async function renderSamples(app: App, prompt = "Render the samples", answer = "
   await app.waitFor("id:agent-menu");
   await app.press("id:nav-new");
   await app.press("id:new-agent-menu");
+  await app.press("id:picker-open-search");
   await app.type("id:picker-search", "render");
   await app.press("id:model-render");
-  if (app.shows("id:picker-search")) {
+  if (app.shows("id:picker-panel")) {
     await app.keyboard.press("escape");
-    await app.waitFor("id:picker-search", { state: "gone" });
+    await app.waitFor("id:picker-panel", { state: "gone" });
   }
   await app.type("id:new-input", prompt);
   await app.press("id:new-send");

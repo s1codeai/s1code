@@ -441,6 +441,7 @@ test("the first-message title, search result and jump label show context labels"
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.press("id:nav-new");
   await app.press("id:new-agent-menu");
+  await app.press("id:picker-open-search");
   await app.type("id:picker-search", "profile");
   await app.press("id:model-profile");
   const prompt = "Review [parser.rs +6](s1-context://v1/review-comment/ctx_parser)";
@@ -470,6 +471,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
     await app.press("id:nav-new");
     await app.press("id:new-agent-menu");
+    await app.press("id:picker-open-search");
     await app.type("id:picker-search", "context");
     await app.waitFor("id:model-context", { timeout: 10000 });
     await app.press("id:model-context");
@@ -649,6 +651,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
     await app.press("id:nav-new");
     await app.press("id:new-agent-menu");
+    await app.press("id:picker-open-search");
     await app.type("id:picker-search", "context");
     await app.waitFor("id:model-context", { timeout: 10000 });
     await app.press("id:model-context");

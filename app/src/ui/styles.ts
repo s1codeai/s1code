@@ -4,7 +4,7 @@ import { isCompact } from "./layout";
 export const CapsuleControls = context(false);
 export const InPopover = context(false);
 
-export type Tone = "1" | "2" | "3" | "4" | "on-ink" | "warning" | "success" | "destructive" | "focus" | "link" | "merged" | "diff-blue" | "diff-orange";
+export type Tone = "1" | "2" | "3" | "4" | "on-ink" | "on-material" | "warning" | "success" | "destructive" | "focus" | "link" | "merged" | "diff-blue" | "diff-orange";
 
 export const focusRing = "focus-visible:ring-2 focus-visible:ring-focus";
 export const raised = "border border-line-1 bg-raised";
@@ -19,6 +19,7 @@ export const textTone: Record<Tone, string> = {
   "3": "text-fg-3",
   "4": "text-fg-4",
   "on-ink": "text-on-ink",
+  "on-material": "text-on-material",
   warning: "text-warning",
   success: "text-success",
   merged: "text-merged",
@@ -35,6 +36,7 @@ export const tintTone: Record<Tone, string> = {
   "3": "tint-fg-3",
   "4": "tint-fg-4",
   "on-ink": "tint-on-ink",
+  "on-material": "tint-on-material",
   warning: "tint-warning",
   success: "tint-success",
   merged: "tint-merged",

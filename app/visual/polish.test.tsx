@@ -46,10 +46,10 @@ test("polished chat ui against an isolated daemon", async () => {
   await app.waitFor("id:nav-preview");
   await app.screenshot(`${shots}-09-nav-rail-hover.png`);
   await app.press("id:agent-menu");
-  await app.waitFor("id:picker-search");
+  await app.press("id:picker-open-search");
   await app.screenshot(`${shots}-10-model-picker.png`);
   await app.keyboard.press("escape");
-  await app.waitFor("id:picker-search", { state: "gone" });
+  await app.waitFor("id:picker-panel", { state: "gone" });
   await app.type("id:composer-input", "Walk through the parser module and list every place where whitespace handling differs between keys and values, then propose a single helper that both paths can share, with tests for tabs, trailing spaces and quoted values.");
   await app.waitUntil(() => app.value("id:composer-input")?.includes("quoted values.") === true);
   await app.screenshot(`${shots}-11-composer-multiline.png`);
@@ -64,11 +64,12 @@ test("polished chat ui against an isolated daemon", async () => {
   await app.setColorScheme("light");
   await app.press("id:nav-new");
   await app.press("id:new-agent-menu");
+  await app.press("id:picker-open-search");
   await app.type("id:picker-search", "delegate");
   await app.waitFor("id:model-delegate");
   await app.press("id:model-delegate");
   await app.keyboard.press("escape");
-  await app.waitFor("id:picker-search", { state: "gone" });
+  await app.waitFor("id:picker-panel", { state: "gone" });
   await app.type("id:new-input", "Delegate the review");
   await app.waitUntil(() => app.enabled("id:new-send"));
   await app.press("id:new-send");

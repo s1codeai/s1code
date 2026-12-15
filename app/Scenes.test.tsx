@@ -1,9 +1,9 @@
 import { expect, open, test } from "nsh/test";
 
 async function closePicker(app: Awaited<ReturnType<typeof open>>) {
-  if (!app.shows("id:picker-search")) return;
+  if (!app.shows("id:picker-panel")) return;
   await app.keyboard.press("escape");
-  await app.waitFor("id:picker-search", { state: "gone" });
+  await app.waitFor("id:picker-panel", { state: "gone" });
 }
 
 for (const locale of ["en", "zh-CN"]) {
@@ -14,6 +14,7 @@ for (const locale of ["en", "zh-CN"]) {
     for (const [model, result] of [["profile", "capabilities"], ["tools-rich", "One command failed."]] as const) {
       const first = model === "profile";
       await app.press(first ? "id:new-agent-menu" : "id:agent-menu");
+      await app.press("id:picker-open-search");
       await app.type("id:picker-search", model);
       await app.press(`id:model-${model}`);
       await closePicker(app);
@@ -31,7 +32,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:agent-menu");
     await app.press("id:nav-new");
     await app.press("id:new-agent-menu");
-    await app.waitFor("id:picker-search");
+    await app.press("id:picker-open-search");
     await app.type("id:picker-search", "background-server");
     await app.waitFor("id:model-background-server");
     await app.press("id:model-background-server");
@@ -52,7 +53,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:agent-menu");
     await app.press("id:nav-new");
     await app.press("id:new-agent-menu");
-    await app.waitFor("id:picker-search");
+    await app.press("id:picker-open-search");
     await app.type("id:picker-search", "background-login");
     await app.waitFor("id:model-background-login");
     await app.press("id:model-background-login");
@@ -81,6 +82,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:agent-menu");
     await app.press("id:nav-new");
     await app.press("id:new-agent-menu");
+    await app.press("id:picker-open-search");
     await app.type("id:picker-search", "tools-rich");
     await app.press("id:model-tools-rich");
     await closePicker(app);
@@ -128,6 +130,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:agent-menu");
     await app.press("id:nav-new");
     await app.press("id:new-agent-menu");
+    await app.press("id:picker-open-search");
     await app.type("id:picker-search", "render");
     await app.press("id:model-render");
     await closePicker(app);
@@ -153,7 +156,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:agent-menu");
     await app.press("id:nav-new");
     await app.press("id:new-agent-menu");
-    await app.waitFor("id:picker-search");
+    await app.press("id:picker-open-search");
     await app.type("id:picker-search", "steer");
     await app.waitFor("id:model-steer");
     await app.press("id:model-steer");

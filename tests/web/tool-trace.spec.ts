@@ -95,10 +95,8 @@ for (const locale of ["en", "zh-CN"]) {
     await expect(page.getByTestId("agent-menu")).toBeVisible({ timeout: 20000 });
     await page.getByTestId("nav-new").click();
     await page.getByTestId("new-agent-menu").click();
-    const search = () => page.getByPlaceholder(locale === "en" ? "Search test scenarios…" : "搜索测试场景…");
     await page.getByTestId("new-agent-fake").click();
     await expect(page.getByTestId("model-import-stream")).toBeVisible();
-    await search().fill("tools-rich");
     await pickScenario(page, "tools-rich");
     const prompt = "Review these changes";
     await page.locator("textarea").fill(prompt);
@@ -190,7 +188,6 @@ for (const locale of ["en", "zh-CN"]) {
     await expect(page.getByText(/"path": "tests\/parser.rs"/).filter({ visible: true }).last()).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("tool-trace.png") });
     await page.getByTestId("agent-menu").click();
-    await search().fill("profile");
     await pickScenario(page, "profile", "agent-menu");
     const editor = page.locator("textarea").last();
     await editor.focus();
@@ -254,17 +251,11 @@ test("an idle root can switch to an installed provider and return to Fake", asyn
   const boundaries = page.getByText("New context", { exact: true });
   const initialCount = await boundaries.count();
   await codex.click();
-  await expect(picker).toHaveText(before ?? "");
-  const model = page.getByTestId(/^model-/).first();
-  if (await model.count()) await model.click();
-  else await page.getByRole("button", { name: "Use Codex", exact: true }).click();
   await expect(picker).not.toHaveText(before ?? "");
-  await expect(page.getByTestId("picker-search")).toBeVisible();
+  await expect(page.getByTestId("picker-card")).toBeVisible();
   await expect(boundaries).toHaveCount(initialCount);
   await page.getByTestId("agent-fake").click();
-  await page.getByPlaceholder("Search test scenarios…").fill("delegate");
-  await page.getByTestId("model-delegate").click();
-  await expect(picker).toContainText("delegate");
+  await pickScenario(page, "delegate", "agent-menu");
   await expect(boundaries).toHaveCount(initialCount);
 });
 
@@ -492,8 +483,9 @@ test("picker favorites share state with the agent list and follow visible shortc
   const trigger = page.getByTestId("agent-menu");
   await trigger.click();
   const fake = page.getByTestId("agent-fake");
-  await fake.click();
+  const openSearch = page.getByTestId("picker-open-search");
   const search = page.getByTestId("picker-search").locator("input");
+  await openSearch.click();
   await search.fill("profile");
   const row = page.getByTestId("model-profile");
   await row.hover();
@@ -503,11 +495,13 @@ test("picker favorites share state with the agent list and follow visible shortc
   await expect(trigger).not.toContainText("profile");
   await page.keyboard.press("Escape");
 
+  await expect(page.getByTestId("permission-menu")).toBeVisible();
   await trigger.click();
+  await expect(page.getByTestId("picker-speed")).toBeDisabled();
+  await openSearch.click();
+  await page.getByTestId("agent-favorites").click();
   await expect(row).toBeVisible();
   await expect(page.getByTestId("model-import-stream")).toHaveCount(0);
-  await expect(page.getByTestId("picker-speed-fast")).toBeDisabled();
-  await expect(page.getByTestId("permission-menu")).toBeVisible();
   await fake.click();
   const otherModel = page.getByTestId("model-import-stream");
   await expect(otherModel).toBeVisible();
@@ -518,11 +512,12 @@ test("picker favorites share state with the agent list and follow visible shortc
   await expect(row).toBeVisible();
   await page.keyboard.press("ControlOrMeta+1");
   await expect(trigger).toContainText("profile");
-  await expect(search).toBeVisible();
+  await expect(page.getByTestId("picker-card")).toBeVisible();
   await page.getByTestId("conversation").click({ position: { x: 8, y: 8 } });
-  await expect(search).toBeHidden();
+  await expect(page.getByTestId("picker-panel")).toBeHidden();
 
   await trigger.click();
+  await openSearch.click();
   await page.getByTestId("agent-favorites").click();
   await favorite.click();
   await expect(page.getByText("No favorites yet")).toBeVisible();

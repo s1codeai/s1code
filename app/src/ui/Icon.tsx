@@ -4,6 +4,7 @@ import { classes, iconSize, tintTone, type Tone } from "./styles";
 
 type IconLook = {
   tone?: Tone;
+  color?: string;
   hoverTone?: "1" | "2";
   testID?: string;
 };
@@ -19,6 +20,7 @@ export function Icon(props: IconProps) {
   return (
     <Image
       testID={props.testID}
+      style={props.color ? { tintColor: props.color } : undefined}
       src={props.size === 12 ? microIcons[props.name] : icons[props.name]}
       class={classes("shrink-0", iconSize[props.size ?? 16], tintTone[props.tone ?? "3"], props.hoverTone && hoverTints[props.hoverTone])}
     />

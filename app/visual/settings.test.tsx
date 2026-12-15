@@ -78,6 +78,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:nav-new");
     await app.waitFor("id:new-agent-menu");
     await app.press("id:new-agent-menu");
+    await app.press("id:picker-open-search");
     await app.press(`id:new-agent-${id}`);
     await app.waitFor("id:picker-more-models");
     expect(app.shows("id:model-gpt-5.5")).toBe(false);

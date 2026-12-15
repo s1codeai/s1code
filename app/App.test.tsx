@@ -20,10 +20,10 @@ test("a completed fake turn ends with a collapsed turn and the answer, without a
   expect(texts).not.toContain("1 file changed");
   expect(app.count("id:file-list")).toBe(0);
   expect(app.count("id:working")).toBe(0);
-  const picker = app.layout("id:agent-menu")!;
+  const permission = app.layout("id:permission-menu")!;
   const controls = app.layout("id:composer-controls")!;
   const bar = app.layout("id:composer-bar")!;
-  expect(controls.x + controls.width - (picker.x + picker.width)).toBeLessThanOrEqual(10);
+  expect(controls.x + controls.width - (permission.x + permission.width)).toBeLessThanOrEqual(10);
   expect(controls.y).toBeGreaterThanOrEqual(bar.y + bar.height);
   expect(texts).not.toContain("Approvals");
   expect(texts.some((text) => text.includes("Fixed."))).toBe(true);
@@ -296,6 +296,7 @@ test("a parent folds its subagents from the leading chevron without opening and 
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.press("id:nav-new");
   await app.press("id:new-agent-menu");
+  await app.press("id:picker-open-search");
   await app.type("id:picker-search", "delegate");
   await app.press("id:model-delegate");
   await app.type("id:new-input", "Delegate the review");
@@ -336,6 +337,7 @@ test("collaboration opens a compact graph, then a reusable overview and a single
   await app.waitFor("id:details-card", { timeout: 10000 });
   await app.press("id:nav-new");
   await app.press("id:new-agent-menu");
+  await app.press("id:picker-open-search");
   await app.type("id:picker-search", "delegate");
   await app.press("id:model-delegate");
   await app.type("id:new-input", "Coordinate the crew");
@@ -479,6 +481,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
     await app.press("id:nav-new");
     await app.press("id:new-agent-menu");
+    await app.press("id:picker-open-search");
     await app.type("id:picker-search", "delegate");
     await app.waitFor("id:model-delegate", { timeout: 10000 });
     await app.press("id:model-delegate");
@@ -503,6 +506,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
     await app.press("id:nav-new");
     await app.press("id:new-agent-menu");
+    await app.press("id:picker-open-search");
     await app.type("id:picker-search", "delegate");
     await app.press("id:model-delegate");
     await app.type("id:new-input", prompt);
@@ -520,6 +524,7 @@ test("a grandchild approval docks in the root thread and is approved there", asy
   await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
   await app.press("id:nav-new");
   await app.press("id:new-agent-menu");
+  await app.press("id:picker-open-search");
   await app.type("id:picker-search", "delegate-nested");
   await app.press("id:model-delegate-nested");
   await app.type("id:new-input", "Relay the review");
@@ -537,6 +542,7 @@ test("a queued approval waits for a fresh decision", async () => {
   await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
   await app.press("id:nav-new");
   await app.press("id:new-agent-menu");
+  await app.press("id:picker-open-search");
   await app.type("id:picker-search", "inbox");
   await app.waitFor("id:model-inbox", { timeout: 10000 });
   await app.press("id:model-inbox");
@@ -564,6 +570,7 @@ test("a queued approval waits for a fresh decision", async () => {
 async function askQuestion(app: App, prompt: string) {
   await app.press("id:nav-new");
   await app.press("id:new-agent-menu");
+  await app.press("id:picker-open-search");
   await app.type("id:picker-search", "question");
   await app.press("id:model-question");
   await app.type("id:new-input", prompt);
@@ -635,6 +642,7 @@ async function askSecret(app: App, prompt: string) {
   await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
   await app.press("id:nav-new");
   await app.press("id:new-agent-menu");
+  await app.press("id:picker-open-search");
   await app.type("id:picker-search", "secret");
   await app.waitFor("id:model-secret", { timeout: 10000 });
   await app.press("id:model-secret");

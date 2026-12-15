@@ -14,7 +14,7 @@ import { breath } from "./Txt";
 
 export type LogoSize = 12 | 14 | 16 | 18;
 
-export type LogoTone = "1" | "2" | "3" | "4" | "destructive";
+export type LogoTone = "1" | "2" | "3" | "4" | "on-material" | "destructive";
 
 type Mark = { src: ImageAsset; mono: ImageAsset; tint?: "claude" | "deepseek" | "ink" };
 

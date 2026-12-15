@@ -1,12 +1,13 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
 export async function pickScenario(page: Page, model: string, trigger: "new-agent-menu" | "agent-menu" = "new-agent-menu") {
+  await page.getByTestId("picker-open-search").click();
+  await page.getByTestId("picker-search").locator("input").fill(model);
   await page.getByTestId(`model-${model}`).click();
   await expect(page.getByTestId(trigger)).toContainText(model);
-  const search = page.getByTestId("picker-search");
-  await expect(search.locator("input")).toHaveValue(model);
+  await expect(page.getByTestId("picker-card")).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(search).toBeHidden();
+  await expect(page.getByTestId("picker-panel")).toBeHidden();
 }
 
 export async function startScenario(page: Page, model: string, prompt: string) {
@@ -14,7 +15,6 @@ export async function startScenario(page: Page, model: string, prompt: string) {
   await page.getByTestId("nav-new").click();
   await page.getByTestId("new-agent-menu").click();
   await page.getByTestId("new-agent-fake").click();
-  await page.getByTestId("picker-search").locator("input").fill(model);
   await pickScenario(page, model);
   const input = page.getByTestId("new-input");
   await input.locator("textarea").fill(prompt);

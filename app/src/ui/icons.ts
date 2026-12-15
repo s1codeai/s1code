@@ -5,6 +5,9 @@ import arrowDown from "../../assets/icons/arrow-down.svg";
 import arrowLeft from "../../assets/icons/arrow-left.svg";
 import arrowRight from "../../assets/icons/arrow-right.svg";
 import arrowUp from "../../assets/icons/arrow-up.svg";
+import askFirst from "../../assets/icons/ask-first.svg";
+import autoEdit from "../../assets/icons/auto-edit.svg";
+import autoReview from "../../assets/icons/auto-review.svg";
 import backgroundWaiting from "../../assets/icons/background-waiting.svg";
 import bell from "../../assets/icons/bell.svg";
 import branch from "../../assets/icons/branch.svg";
@@ -33,6 +36,7 @@ import fileTree from "../../assets/icons/file-tree.svg";
 import filter from "../../assets/icons/filter.svg";
 import folder from "../../assets/icons/folder.svg";
 import folderOpen from "../../assets/icons/folder-open.svg";
+import fullAccess from "../../assets/icons/full-access.svg";
 import history from "../../assets/icons/history.svg";
 import ignoreWhitespace from "../../assets/icons/ignore-whitespace.svg";
 import info from "../../assets/icons/info.svg";
@@ -46,6 +50,7 @@ import model from "../../assets/icons/model.svg";
 import more from "../../assets/icons/more.svg";
 import newChat from "../../assets/icons/new-chat.svg";
 import pending from "../../assets/icons/pending.svg";
+import persistent from "../../assets/icons/persistent.svg";
 import pin from "../../assets/icons/pin.svg";
 import plan from "../../assets/icons/plan.svg";
 import plus from "../../assets/icons/plus.svg";
@@ -59,6 +64,7 @@ import railExpand from "../../assets/icons/rail-expand.svg";
 import refresh from "../../assets/icons/refresh.svg";
 import rename from "../../assets/icons/rename.svg";
 import reply from "../../assets/icons/reply.svg";
+import reset from "../../assets/icons/reset.svg";
 import search from "../../assets/icons/search.svg";
 import settings from "../../assets/icons/settings.svg";
 import shield from "../../assets/icons/shield.svg";
@@ -94,6 +100,9 @@ export const icons = {
   "arrow-left": arrowLeft,
   "arrow-right": arrowRight,
   "arrow-up": arrowUp,
+  "ask-first": askFirst,
+  "auto-edit": autoEdit,
+  "auto-review": autoReview,
   "background-waiting": backgroundWaiting,
   bell,
   branch,
@@ -122,6 +131,7 @@ export const icons = {
   filter,
   folder,
   "folder-open": folderOpen,
+  "full-access": fullAccess,
   history,
   "ignore-whitespace": ignoreWhitespace,
   info,
@@ -135,6 +145,7 @@ export const icons = {
   more,
   "new-chat": newChat,
   pending,
+  persistent,
   pin,
   plan,
   plus,
@@ -148,6 +159,7 @@ export const icons = {
   refresh,
   rename,
   reply,
+  reset,
   search,
   settings,
   shield,
