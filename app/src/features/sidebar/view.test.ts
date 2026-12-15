@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
+import { setLocale } from "nsh/i18n";
 import type { ThreadView } from "../../store/types";
-import { childrenByParent, listed, PROJECT_PREVIEW_COUNT, previewThreads, resetFilters, rowState, rowStates, setSidebarView, sortThreads } from "./view";
+import { childrenByParent, listed, PROJECT_PREVIEW_COUNT, previewThreads, resetFilters, rowState, rowStates, setSidebarView, sidebarNow, sortThreads, threadAge } from "./view";
 
 function thread(extra: Partial<ThreadView>): ThreadView {
   return {
@@ -85,6 +86,26 @@ test("streaming and completion do not move a chat ahead of a newer user message"
     expect(sortThreads([followUp, reply])).toEqual([reply, followUp]);
   } finally {
     setSidebarView({ ordering: "updated" });
+  }
+});
+
+test("sidebar age follows the selected time even when a chat is pinned or streaming", () => {
+  const now = sidebarNow();
+  const chat = thread({ createdAt: now - 86_400_000, latestUserMessageAt: now - 59_999, updatedAt: now, status: "running", pinned: true, pinnedAt: now });
+  try {
+    setLocale("en");
+    expect(threadAge(chat)).toBe("now");
+    sidebarNow.set(now + 1);
+    expect(threadAge(chat)).toBe("1m");
+    setLocale("zh-CN");
+    expect(threadAge(chat)).toBe("1 分钟");
+    expect(threadAge({ ...chat, latestUserMessageAt: null })).toBe("1 天");
+    setSidebarView({ ordering: "created" });
+    expect(threadAge(chat)).toBe("1 天");
+  } finally {
+    sidebarNow.set(now);
+    setSidebarView({ ordering: "updated" });
+    setLocale("en");
   }
 });
 

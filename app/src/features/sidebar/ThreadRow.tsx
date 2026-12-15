@@ -1,7 +1,7 @@
 import { cleanup, computed, createMotion, signal, View } from "nsh";
 import { arrival, departure } from "../../ui/motion";
 import { t } from "nsh/i18n";
-import { formatAge, tn } from "../../i18n/format";
+import { tn } from "../../i18n/format";
 import { currentEnvId, currentThreadId, forgePage } from "../../store/selection";
 import { environmentOf, isInterrupted, isLive, isScratchThread, LOCAL, threadKey } from "../../store/session";
 import type { ThreadView } from "../../store/types";
@@ -27,7 +27,7 @@ import { LinkedBadge } from "./LinkedBadge";
 import { PullRequestMark } from "./PullRequestMark";
 import { StatusGlyph } from "./StatusGlyph";
 import { ThreadMenu } from "./ThreadMenu";
-import { hiddenUrgency, isFolded, rowState, toggleFolded, type RowState } from "./view";
+import { hiddenUrgency, isFolded, rowState, threadAge, toggleFolded, type RowState } from "./view";
 import { pressGate, rowsMayMove, trackRow, type PressGate } from "./shiftGuard";
 
 function checkoutLabel(thread: ThreadView): string {
@@ -261,7 +261,7 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
       ) : undefined}
       trailingLabel={
         <If when={needsYou()} else={
-          <If when={state() === "waiting"} else={<Txt size="small" tone="4" tabular>{formatAge(props.thread.updatedAt, Date.now(), true)}</Txt>}>
+          <If when={state() === "waiting"} else={<Txt size="small" tone="4" tabular>{threadAge(props.thread)}</Txt>}>
             <Txt size="small" tone="3" testID={`thread-waiting-${props.thread.threadId}`}>{t("state.waiting")}</Txt>
           </If>
         }>

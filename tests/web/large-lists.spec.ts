@@ -69,7 +69,7 @@ for (const kind of ["edit_diff", "read_search"] as const) {
 }
 
 async function manyChats(page: Page, group: "normal" | "archived" | "pinned" | "children" = "normal") {
-  let update: ((source: "agent" | "user") => void) | undefined;
+  let update: ((source: "agent" | "user", at?: number) => void) | undefined;
   await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
     const server = route.connectToServer();
     let seq = 0;
@@ -87,9 +87,10 @@ async function manyChats(page: Page, group: "normal" | "archived" | "pinned" | "
           parent_thread_id: group === "children" ? seed.thread_id : undefined,
         }));
         frame.result.threads.push(...chats);
-        let at = seed.updated_at;
-        update = (source) => {
-          const thread = { ...chats[3], title: source === "user" ? "New message" : "New activity", updated_at: ++at };
+        const thread = chats[3];
+        update = (source, at = Math.max(seed.updated_at, thread.updated_at) + 1) => {
+          thread.title = source === "user" ? "New message" : "New activity";
+          thread.updated_at = at;
           if (source === "user") thread.latest_user_message_at = at;
           route.send(JSON.stringify({ stream: "env", seq: ++seq, event: { type: "thread_upserted", thread } }));
         };
@@ -98,11 +99,32 @@ async function manyChats(page: Page, group: "normal" | "archived" | "pinned" | "
     });
   });
   await page.goto("/");
-  return (source: "agent" | "user") => {
+  return (source: "agent" | "user", at?: number) => {
     if (!update) throw new Error("The thread snapshot has not arrived");
-    update(source);
+    update(source, at);
   };
 }
+
+test("sidebar time advances without new events and ignores agent activity", async ({ page }) => {
+  const start = Date.now();
+  await page.clock.install({ time: start });
+  const update = await manyChats(page);
+  const row = page.getByTestId("thread-thr_extra_3");
+  await expect(row).toBeVisible();
+  update("user", start);
+  await expect(row).toHaveAccessibleName("New message");
+  await expect(row).toContainText("now");
+  await page.clock.fastForward(65_000);
+  await expect(row).toContainText("1m");
+  update("agent", start + 65_000);
+  await expect(row).toHaveAccessibleName("New activity");
+  await expect(row).toContainText("1m");
+  await page.clock.fastForward(3_600_000);
+  await expect(row).toContainText("1h");
+  update("user", start + 3_665_000);
+  await expect(row).toHaveAccessibleName("New message");
+  await expect(row).toContainText("now");
+});
 
 test("a live update keeps a sidebar rename focused and applies the new order after cancellation", async ({ page }) => {
   const update = await manyChats(page);

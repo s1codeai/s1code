@@ -1,4 +1,5 @@
 import { computed, signal } from "nsh";
+import { formatAge } from "../../i18n/format";
 import { clamp } from "../../lib/collections";
 import { flag, json, loadStored, persisted, strings, writeStoredInBackground, type Codec } from "../../lib/persisted";
 import { isCompact } from "../../ui/layout";
@@ -192,6 +193,12 @@ const sortTime: Record<Ordering | "pinned", (thread: ThreadView) => number> = {
   created: (thread) => thread.createdAt,
   pinned: (thread) => thread.pinnedAt ?? 0,
 };
+
+export const sidebarNow = signal(Date.now());
+
+export function threadAge(thread: ThreadView): string {
+  return formatAge(sortTime[viewState().ordering](thread), sidebarNow(), true);
+}
 
 function threadOrder(ordering: Ordering | "pinned") {
   const time = sortTime[ordering];

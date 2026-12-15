@@ -1,9 +1,11 @@
 import { SidebarUpdate } from "../updates/SidebarUpdate";
-import { cleanup, effect, signal, View, Scroll } from "nsh";
+import { cleanup, effect, lifecycle, signal, View, Scroll } from "nsh";
 import { t } from "nsh/i18n";
 import { allThreads, source, threadKey } from "../../store/session";
 import { currentThread, currentThreadId, forgePage } from "../../store/selection";
 import { noteInput } from "../../lib/input";
+import { watch } from "../../lib/reactive";
+import { pending } from "../../lib/timers";
 import { IconButton } from "../../ui/IconButton";
 import { Kbd } from "../../ui/Kbd";
 import { isNarrow } from "../../ui/layout";
@@ -18,7 +20,7 @@ import { newChat } from "./actions";
 import { HostPressureButton } from "./HostPressure";
 import { SectionBody, SectionHeader } from "./SectionHeader";
 import { ThreadRow } from "./ThreadRow";
-import { hiddenNavigationEntries, keepOrderWhileRenaming, markSeen, passesFilter, sortThreads } from "./view";
+import { hiddenNavigationEntries, keepOrderWhileRenaming, markSeen, passesFilter, sidebarNow, sortThreads } from "./view";
 import { rowsMayMove, setListOrigin } from "./shiftGuard";
 import { glide, retain } from "../../ui/motion";
 import { ChatsSection, WorkspaceSection } from "./WorkspaceSection";
@@ -45,6 +47,14 @@ function Pinned() {
 }
 
 export function Sidebar() {
+  const clock = pending();
+  const tick = () => sidebarNow.set(Date.now());
+  watch(lifecycle, (phase) => {
+    if (phase === "background") return;
+    tick();
+    clock.every(15_000, tick);
+    return clock.cancel;
+  });
   cleanup(() => setListOrigin(null));
   effect(() => {
     const current = currentThread();
