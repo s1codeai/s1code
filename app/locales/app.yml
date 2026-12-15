@@ -8714,6 +8714,14 @@ updates.confirm:
   en: "Update"
   zh-CN: "更新"
 
+updates.view:
+  en: "View updates"
+  zh-CN: "查看更新"
+
+updates.remoteApps:
+  en: "Remote s1code apps"
+  zh-CN: "远端 s1code 应用"
+
 updates.updateAll:
   en: "Update all"
   zh-CN: "全部更新"
@@ -8765,6 +8773,14 @@ updates.updateAgents:
 updates.updateAgent:
   en: "Update provider"
   zh-CN: "更新提供方"
+
+updates.updateMachines:
+  en: "Update machines"
+  zh-CN: "更新环境"
+
+updates.machines:
+  en: "Machines"
+  zh-CN: "运行环境"
 
 updates.updateDaemons:
   en: "Update daemons"
@@ -8869,10 +8885,6 @@ updates.agentSkipped:
 updates.agentMachine:
   en: "%{name} · %{machine}"
   zh-CN: "%{name} · %{machine}"
-
-updates.agentUnchanged:
-  en: "Already current"
-  zh-CN: "已是最新版本"
 
 updates.skipped:
   en: "%{count} skipped"
@@ -9091,8 +9103,8 @@ updates.skip.manualUpdate:
   zh-CN: "需要手动更新"
 
 updates.skip.updateOnThatMachine:
-  en: "Update s1code on that machine"
-  zh-CN: "请在该机器上更新 s1code"
+  en: "Open s1code on that machine. If it’s already open, update it there first."
+  zh-CN: "请在该机器上打开 s1code。若已打开，请先在那台机器上更新一次。"
 
 updates.skip.desktopUpdatesDisabled:
   en: "Desktop updates are unavailable on that machine"

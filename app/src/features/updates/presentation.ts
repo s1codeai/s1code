@@ -14,9 +14,21 @@ export function updateMachineName(id: string, label: string): string {
 }
 
 const channels: Record<UpdateChannel, () => string> = { stable: () => t("updates.stable"), nightly: () => t("updates.nightly") };
+export function desktopTarget(machine: UpdateMachineView) {
+  return machine.action === "updateDesktop" || machine.skip === "updateOnThatMachine" || machine.skip === "desktopUpdatesDisabled";
+}
+
+export function machineActionLabel(machines: UpdateMachineView[], single = false) {
+  if (machines.some((machine) => machine.action === "updateDesktop")) {
+    if (machines.some((machine) => machine.action && machine.action !== "updateDesktop")) return t("updates.updateMachines");
+    return t("updates.updateApp");
+  }
+  return single ? t("updates.updateDaemon") : t("updates.updateDaemons");
+}
+
 export function updateTargetName(machine: UpdateMachineView): string {
   const name = updateMachineName(machine.envId, machine.label);
-  return machine.action === "updateDesktop" ? t("updates.desktopOnMachine", { machine: name }) : name;
+  return desktopTarget(machine) ? t("updates.desktopOnMachine", { machine: name }) : name;
 }
 
 export const updateChannel = (channel: UpdateChannel) => channels[channel]();
@@ -51,16 +63,16 @@ const progress: Record<UpdateProgress, () => string> = {
 
 export const progressText = (value: UpdateProgress) => progress[value]();
 
-const agentStatus: Record<AgentMaintenanceStatus, () => string> = {
-  idle: () => t("updates.progress.waiting"),
-  queued: () => t("updates.progress.waiting"),
-  running: () => t("updates.progress.agents"),
-  succeeded: () => t("updates.progress.done"),
-  failed: () => t("updates.progress.failed"),
-  unchanged: () => t("updates.agentUnchanged"),
+const agentStatus: Record<AgentMaintenanceStatus, UpdateProgress | null> = {
+  idle: null,
+  queued: "waiting",
+  running: "agents",
+  succeeded: null,
+  failed: "failed",
+  unchanged: null,
 };
 
-export const agentStatusText = (value: AgentMaintenanceStatus) => agentStatus[value]();
+export const agentProgress = (status?: AgentMaintenanceStatus | null) => status ? agentStatus[status] : null;
 
 const failures: Record<UpdateFailureKind, () => string> = {
   rpc: () => t("updates.failure.generic"),
@@ -109,6 +121,14 @@ export function updateFailure(failure: UpdateFailureView): string {
     ? t("updates.failure.commandExit", { code: failure.exitCode })
     : failures[failure.kind]();
   return failure.rollback ? t("updates.failure.detail", { message, detail: rollbacks[failure.rollback]() }) : message;
+}
+
+export function checkFailures(view: UpdatesView): string[] {
+  return [
+    view.appFailure && t("updates.appCheckFailed", { reason: updateFailure(view.appFailure) }),
+    view.releaseFailure && t("updates.checkFailed", { reason: updateFailure(view.releaseFailure) }),
+    view.agentFailure && t("updates.providerCheckFailed", { reason: updateFailure(view.agentFailure) }),
+  ].filter((text): text is string => Boolean(text));
 }
 
 export function appUpdateLabel(view: UpdatesView): string {

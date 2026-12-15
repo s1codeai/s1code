@@ -61,7 +61,6 @@ type Request = { id: string; op: string; params: { stage_only?: boolean; target_
 let current = "0.0.9";
 let updateVersion: string | undefined;
 let committed = false;
-let providerChecks = 0;
 let finishDownload: (() => void) | undefined;
 let downloadProgress: ((percent?: number) => void) | undefined;
 
@@ -105,12 +104,7 @@ function connect() {
         });
         break;
       case "agent.refresh":
-        providerChecks += 1;
-        if (providerChecks === 1) {
-          webReceived(JSON.stringify({ id: request.id, ok: false, error: { code: "disconnected" } }));
-        } else {
-          reply([]);
-        }
+        reply([]);
         break;
       case "daemon.release":
         reply({ version: "0.2.0", channel: "stable" });

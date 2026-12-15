@@ -1,4 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
+import { connect } from "node:net";
+import { once } from "node:events";
+import { framedSession } from "../connect/session.mjs";
 import { startPeer } from "./daemon";
 
 async function pair(page: Page, link: string) {
@@ -63,6 +66,73 @@ test("remote environments can be renamed, switched off and shared from Settings"
     await pending.getByRole("button", { name: "Revoke" }).click();
     await expect(pending).toHaveCount(0);
   } finally {
+    await peer.stop();
+  }
+});
+
+test("a paired desktop joining the update plan can be updated from the sidebar without a second confirmation", async ({ page }) => {
+  const peer = await startPeer({ S1_TEST_RELEASE_VERSION: "9.0.0" }, true);
+  const id = (key: string) => page.getByTestId(key);
+  const socket = connect(peer.socket);
+  try {
+    await once(socket, "connect");
+    const host = framedSession((data: Buffer) => socket.write(data));
+    socket.on("data", host.receive);
+    const hello = await host.call("hello", { version: { major: 1, minor: 0 }, client_name: "desktop", client_version: "0" });
+    await host.call("env.subscribe");
+    const phase = (name: string) => host.event((frame) => frame.event?.desktop?.update?.phase === name);
+    await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+      const server = route.connectToServer();
+      route.onMessage((data) => {
+        const request = JSON.parse(String(data));
+        if (request.op === "daemon.release") route.send(JSON.stringify({ id: request.id, ok: true, result: null }));
+        else server.send(data);
+      });
+      server.onMessage((data) => {
+        const frame = JSON.parse(String(data));
+        if (frame.result?.daemon_version) {
+          frame.result.daemon_version = "9.0.0";
+          frame.result.update = { agent_update_denied: true };
+        }
+        route.send(JSON.stringify(frame));
+      });
+    });
+    await page.goto("/");
+    await id("nav-settings").click();
+    await id("settings-nav-environment").click();
+    await pair(page, peer.invitation().href);
+    await id("env-show-list").click();
+    await expect(page.getByTestId(/^env-remote-status-/)).toHaveText(/^Connected · /);
+    await id("settings-nav-about").click();
+    await expect(id("about-app-update-available")).toBeVisible();
+    await id("about-check-updates").click();
+    const notice = id("updates-notice-popover");
+    await expect(notice).toContainText("Open s1code on that machine");
+    await host.call("desktopUpdate.register", { version: hello.daemon_version, capability: "available" });
+    await expect(notice).not.toContainText("Open s1code on that machine");
+    await expect(notice).toContainText("s1code on ");
+    await expect(notice).toContainText("Fake Agent · ");
+    await expect(notice).toContainText("→ 9.0.0");
+    await expect(id("updates-notice-start")).toBeEnabled();
+    await page.keyboard.press("Escape");
+    await expect(notice).toBeHidden();
+    await id("settings-nav-environment").click();
+    await expect(id("environments-update-all")).toHaveText("Update s1code");
+    await id("settings-back").click();
+    await id("sidebar-updates").click();
+    await expect(notice).toContainText("s1code on ");
+    await id("updates-notice-start").click();
+    await expect(id("updates-dialog")).toHaveCount(0);
+    const { update_id, target_version } = (await phase("checking")).event.desktop.update;
+    expect(target_version).toBe("9.0.0");
+    await host.call("desktopUpdate.report", { update_id, phase: "downloading", progress_percent: 64 });
+    await expect(id("sidebar-updates")).toHaveAccessibleName(/64%/);
+    await host.call("desktopUpdate.report", { update_id, phase: "ready" });
+    expect((await phase("installing")).event.desktop.update.update_id).toBe(update_id);
+    await host.call("desktopUpdate.report", { update_id, phase: "failed", failure: "install_failed" });
+    await expect(id("toast").filter({ hasText: "The update could not be installed." })).toBeVisible();
+  } finally {
+    socket.destroy();
     await peer.stop();
   }
 });

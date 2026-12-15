@@ -13,7 +13,16 @@ function expectMirroredIcons(app: App) {
   expect(sidebar.x + sidebar.width - update.x - update.width).toBe(settings.x - sidebar.x);
 }
 
-test("fleet updates start from the sidebar and about without a dialog for this idle app", async () => {
+async function confirmAboutUpdates(app: App) {
+  await app.press("id:about-check-updates");
+  await app.waitFor("id:updates-notice-popover");
+  expect(app.shows("id:updates-dialog")).toBe(false);
+  await app.press("id:updates-notice-start");
+  await app.waitFor("id:updates-notice-popover", { state: "gone" });
+  expect(app.shows("id:updates-dialog")).toBe(false);
+}
+
+test("sidebar and about share a single confirmation, even after dismissing a notice", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage: { locale: "en" } });
   await app.waitFor("id:sidebar-updates-badge", { timeout: 20000 });
   expectMirroredIcons(app);
@@ -31,7 +40,7 @@ test("fleet updates start from the sidebar and about without a dialog for this i
   await app.press("id:settings-nav-about");
   await app.waitFor("id:about-app >> text:Updates available: Fake Agent 1.1.0");
   expect(app.shows("id:about-app-update-available")).toBe(true);
-  await app.waitFor("id:about-check-updates >> text:Update all");
+  await app.waitFor("id:about-check-updates >> text:View updates");
   expect(app.texts()).toContain("Channel switching is available in the installed desktop app.");
   await app.press("id:settings-nav-providers");
   await app.waitFor("id:update-agent-local-fake");
@@ -61,14 +70,22 @@ test("fleet updates start from the sidebar and about without a dialog for this i
 
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-about");
-  await app.waitFor("id:about-check-updates >> text:Update all");
-  await app.press("id:about-check-updates");
-  expect(app.shows("id:updates-dialog")).toBe(false);
+  await app.waitFor("id:about-check-updates >> text:View updates");
+  await confirmAboutUpdates(app);
   await app.waitFor("id:toast >> text:Updated 1 provider.", { timeout: 20000 });
+  await app.press("id:settings-nav-providers");
+  await app.waitFor("id:provider-row-fake");
+  expect(app.shows("id:settings-agent-updates-group")).toBe(false);
+  await app.press("id:provider-row-fake");
+  await app.waitFor("id:provider-detail-fake");
+  expect(app.shows("id:settings-agent-updates-group")).toBe(false);
+  await app.press("id:settings-nav-about");
   await app.waitFor("id:about-check-updates >> text:Check for updates");
   await app.press("id:about-check-updates");
-  await app.waitUntil(() => app.enabled("id:about-check-updates"));
+  await app.waitFor("id:updates-notice-popover >> text:Nothing to update.");
   expect(app.shows("id:updates-dialog")).toBe(false);
+  await app.keyboard.press("escape");
+  await app.waitFor("id:updates-notice-popover", { state: "gone" });
   await app.press("id:settings-back");
   await app.waitFor("id:settings", { state: "gone" });
 
@@ -89,9 +106,8 @@ test("about updates everything in place and retries a failed download from the s
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-about");
   await app.waitFor("id:about-app-update-available");
-  await app.waitFor("id:about-check-updates >> text:Update all");
-  await app.press("id:about-check-updates");
-  expect(app.shows("id:updates-dialog")).toBe(false);
+  await app.waitFor("id:about-check-updates >> text:View updates");
+  await confirmAboutUpdates(app);
   await app.waitFor("id:toast >> text:s1code: The download failed checksum verification.");
   await app.waitFor("id:about-app >> id:updates-run-line");
   await app.waitFor("id:about-check-updates >> text:Retry");
@@ -104,7 +120,8 @@ test("about updates everything in place and retries a failed download from the s
   expect(app.shows("id:updates-dialog")).toBe(false);
   await app.waitFor("id:toast >> text:s1code: The download failed checksum verification.");
   await app.press("id:settings-nav-providers");
-  await app.waitFor("id:update-agent-local-fake");
+  await app.waitFor("id:provider-row-fake");
+  expect(app.shows("id:update-agent-local-fake")).toBe(false);
 }, 45000);
 
 test("a failed update keeps its sidebar button clear of the error toast", async () => {
@@ -116,7 +133,7 @@ test("a failed update keeps its sidebar button clear of the error toast", async 
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-about");
   await app.waitFor("id:about-app-update-available");
-  await app.press("id:about-check-updates");
+  await confirmAboutUpdates(app);
   await app.waitFor("id:toast-icon-error");
   await app.press("id:settings-back");
   await app.waitFor("id:sidebar >> id:sidebar-updates");
@@ -170,8 +187,7 @@ async function deferNightlyRestart(platform: "macos" | "windows") {
   expect(app.texts().join("\n")).toContain("Delta patches enabled");
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-about");
-  await app.press("id:about-check-updates");
-  expect(app.shows("id:updates-dialog")).toBe(false);
+  await confirmAboutUpdates(app);
   await app.waitFor("id:about-check-updates >> text:Later");
   expect(app.texts().some((text) => text.startsWith("Restart in"))).toBe(true);
   await app.waitFor("id:updates-floating >> id:sidebar-updates");
@@ -190,7 +206,7 @@ test("about shows download progress as a ring beside the percent on the same lin
   await app.press("id:settings-nav-about");
   await app.waitFor("id:about-app-update-available");
   const row = app.layout("id:about-app")!;
-  await app.press("id:about-check-updates");
+  await confirmAboutUpdates(app);
   await app.waitFor("id:about-app >> id:status-progress-ring");
   expect(app.texts()).toContain("Downloading… · 42%");
   expect(app.enabled("id:about-check-updates")).toBe(false);
@@ -247,8 +263,9 @@ test("package builds are distinct from app releases and manual downloads cannot 
   await manual.waitFor("id:about-app-update-available");
   await manual.press("id:about-check-updates");
   await manual.waitFor("id:updates-download-manual");
-  await manual.waitFor("id:updates-checking", { state: "gone" });
-  expect(manual.enabled("id:updates-confirm")).toBe(false);
+  await manual.waitFor("id:updates-notice-popover >> id:updates-notice-start");
+  expect(manual.shows("id:updates-dialog")).toBe(false);
+  expect(manual.enabled("id:updates-notice-start")).toBe(false);
 }, 45000);
 
 test("update results are announced once and not replayed when the window reopens", async () => {
@@ -260,7 +277,7 @@ test("update results are announced once and not replayed when the window reopens
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-about");
   await app.waitFor("id:about-app-update-available");
-  await app.press("id:about-check-updates");
+  await confirmAboutUpdates(app);
   await app.waitFor("id:toast >> text:s1code: The download failed checksum verification.");
   await app.waitFor("id:toast", { state: "gone", timeout: 20000 });
   await app.window("main").pressClose();

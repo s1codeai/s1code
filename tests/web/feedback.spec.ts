@@ -131,3 +131,44 @@ test("Web shows provider versions without offering a desktop install", async ({ 
   await id("settings-nav-providers").click();
   await expect(id("agents-update-all")).toBeEnabled();
 });
+
+test("a check with no offers can retry in About without adding a sidebar button", async ({ page }) => {
+  const id = (key: string) => page.getByTestId(key);
+  const resume = Promise.withResolvers<void>();
+  let failed = false;
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    server.onMessage((data) => {
+      const frame = JSON.parse(String(data));
+      if (frame.result?.daemon_version) frame.result.update = {};
+      route.send(JSON.stringify(frame));
+    });
+    route.onMessage(async (data) => {
+      const { id, op } = JSON.parse(String(data));
+      if (op === "daemon.release") route.send(JSON.stringify({ id, ok: true, result: null }));
+      else if (op !== "agent.refresh") server.send(data);
+      else if (!failed) {
+        failed = true;
+        route.send(JSON.stringify({ id, ok: false, error: { code: "disconnected" } }));
+      } else {
+        await resume.promise;
+        route.send(JSON.stringify({ id, ok: true, result: [] }));
+      }
+    });
+  });
+  await page.goto("/");
+  await expect(id("conversation")).toBeVisible();
+  await id("nav-settings").click();
+  await id("settings-nav-about").click();
+  await id("about-check-updates").click();
+  const notice = id("updates-notice-popover");
+  await expect(notice).toContainText("Could not check provider updates.");
+  await id("updates-recheck").click();
+  await expect(notice).toContainText("Checking for updates");
+  await page.keyboard.press("Escape");
+  await expect(notice).toBeHidden();
+  await id("settings-back").click();
+  await expect(id("nav-settings")).toBeVisible();
+  await expect(id("sidebar-updates")).toHaveCount(0);
+  resume.resolve();
+});

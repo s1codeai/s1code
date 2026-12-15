@@ -5,7 +5,7 @@ import { task } from "../../lib/reactive";
 import { tn } from "../../i18n/format";
 import { checkUpdates, startUpdates, updateBusy, updatePlan, updates } from "../../store/updates";
 import { report } from "../../shared/feedback";
-import type { UpdateMachineView, UpdateSelection } from "../../store/types";
+import type { UpdateMachineView, UpdateSelection, UpdatesView } from "../../store/types";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Button } from "../../ui/Button";
@@ -14,7 +14,7 @@ import { Markdown } from "../../ui/Markdown";
 import { busyStatus, errorStatus, StatusLine, type Status } from "../../ui/Status";
 import { Txt } from "../../ui/Txt";
 import { dismissUpdateNotice, updateNoticeShown, versionMismatch } from "./notice";
-import { appUpdateLabel, appVersions, skipText, updateFailure, updateMachineName, updateTargetName } from "./presentation";
+import { appUpdateLabel, appVersions, checkFailures, machineActionLabel, skipText, updateMachineName, updateTargetName } from "./presentation";
 
 type Request = { selection: UpdateSelection; envId?: string; agentId?: string };
 
@@ -28,18 +28,22 @@ export function requestUpdates(selection: UpdateSelection = "everything", envId?
     request.set({ selection, envId, agentId });
     return;
   }
-  void startUpdates(selection, envId ?? null, agentId ?? null, plan.updateKeys, plan.interrupted).then((result) => {
-    if (!result.ok) report(result);
-  });
+  void submitUpdates(plan, { selection, envId, agentId });
 }
 
-const titles: Record<UpdateSelection, () => string> = {
+export async function submitUpdates(plan: UpdatesView, spec: Request) {
+  const result = await startUpdates(spec.selection, spec.envId ?? null, spec.agentId ?? null, plan.updateKeys, plan.interrupted);
+  report(result);
+  return result.ok;
+}
+
+const titles: Record<UpdateSelection, (rows: UpdateMachineView[]) => string> = {
   everything: () => t("updates.everything"),
   app: () => t("updates.updateApp"),
   failed: () => t("updates.retryFailed"),
   agents: () => t("updates.updateAgents"),
-  daemons: () => t("updates.updateDaemons"),
-  machine: () => t("updates.updateDaemon"),
+  daemons: machineActionLabel,
+  machine: (rows) => machineActionLabel(rows, true),
   agent: () => t("updates.updateAgent"),
 };
 
@@ -87,13 +91,27 @@ export function ReleaseNotes(props: { notes: string }) {
   );
 }
 
+export function AppUpdateDetails(props: { view: UpdatesView }) {
+  return (
+    <>
+      <Txt size="small" tone="3">
+        {props.view.appCanInstall ? t("updates.appPlan") : t("updates.appManual", { version: props.view.appTarget ?? "—" })}
+      </Txt>
+      <If when={props.view.appCanInstall ? undefined : props.view.appUrl}>
+        {(url) => <View class="items-start"><Button testID="updates-download-manual" variant="outline"
+          icon="external" label={t("updates.openDownload")} onPress={() => void openUrl(url())} /></View>}
+      </If>
+    </>
+  );
+}
+
 export function UpdatePlan(props: { rows: UpdateMachineView[] }) {
   const daemons = () => props.rows.filter((row) => row.action);
   const providers = () => props.rows.filter((row) => row.agents.some((agent) => agent.oneClick));
   return (
     <>
       <If when={daemons().length > 0}>
-        <PlanGroup icon="laptop" title={t("updates.system")} testID="update-plan-system">
+        <PlanGroup icon="laptop" title={daemons().some((row) => row.action === "updateDesktop") ? t("updates.machines") : t("updates.system")} testID="update-plan-system">
           <Each of={daemons()} key={(row) => row.envId}>{(row) => (
             <PlanRow testID={`update-plan-${row().envId}`} name={updateTargetName(row())}
               versions={t("updates.versions", { current: row().current ?? "—", target: row().target ?? "—" })}>
@@ -134,14 +152,7 @@ export function UpdateDialogHost() {
   const skipped = computed(() => rows().filter((machine) => machine.skip || machine.agents.some((agent) => agent.latest && !agent.oneClick)));
   const checking = () => plan().loadingRelease || plan().loadingApp || plan().loadingAgents;
   const canRun = () => !updateBusy() && !checking() && plan().hasUpdates;
-  const failures = computed(() => {
-    const view = plan();
-    return [
-      view.appFailure && t("updates.appCheckFailed", { reason: updateFailure(view.appFailure) }),
-      view.releaseFailure && t("updates.checkFailed", { reason: updateFailure(view.releaseFailure) }),
-      view.agentFailure && t("updates.providerCheckFailed", { reason: updateFailure(view.agentFailure) }),
-    ].filter((text): text is string => Boolean(text));
-  });
+  const failures = computed(() => checkFailures(plan()));
   const checkStatus = (): Status | null => {
     if (checking()) return busyStatus(t("updates.checking"), { testID: "updates-checking" });
     if (failures().length) return errorStatus(failures().join(" "), { testID: "updates-check-failed" });
@@ -155,9 +166,7 @@ export function UpdateDialogHost() {
   const submit = task(async () => {
     const spec = request();
     if (!spec || !canRun()) return;
-    const result = await startUpdates(spec.selection, spec.envId ?? null, spec.agentId ?? null, plan().updateKeys, plan().interrupted);
-    if (result.ok) close();
-    else report(result);
+    if (await submitUpdates(plan(), spec)) close();
   });
   const confirmLabel = () => {
     if (request()?.selection === "everything" && plan().updateKeys.length > 1) return t("updates.updateAll");
@@ -166,7 +175,7 @@ export function UpdateDialogHost() {
   return (
     <Dialog
       open={request() !== null}
-      title={titles[request()?.selection ?? "everything"]()}
+      title={titles[request()?.selection ?? "everything"](rows())}
       size="wide"
       testID="updates-dialog"
       dismissLabel={t("common.cancel")}
@@ -197,20 +206,12 @@ export function UpdateDialogHost() {
         <Swap value={checkStatus()?.tone} kind="fade"><StatusLine status={checkStatus()} multiline /></Swap>
       </If>
       <If when={plan().appTarget}>
-        {(version) => (
-          <PlanGroup icon="arrow-down" title={appUpdateLabel(plan())} testID="updates-app-plan">
-            <PlanRow name={t("settings.about.product")} versions={appVersions(plan())}>
-              <Txt size="small" tone="3">
-                {plan().appCanInstall ? t("updates.appPlan") : t("updates.appManual", { version: version() })}
-              </Txt>
-              <If when={plan().appCanInstall ? undefined : plan().appUrl}>
-                {(url) => <View class="items-start"><Button testID="updates-download-manual" variant="outline"
-                  icon="external" label={t("updates.openDownload")} onPress={() => void openUrl(url())} /></View>}
-              </If>
-              <If when={plan().appNotes}>{(notes) => <ReleaseNotes notes={notes()} />}</If>
-            </PlanRow>
-          </PlanGroup>
-        )}
+        <PlanGroup icon="arrow-down" title={appUpdateLabel(plan())} testID="updates-app-plan">
+          <PlanRow name={t("settings.about.product")} versions={appVersions(plan())}>
+            <AppUpdateDetails view={plan()} />
+            <If when={plan().appNotes}>{(notes) => <ReleaseNotes notes={notes()} />}</If>
+          </PlanRow>
+        </PlanGroup>
       </If>
       <UpdatePlan rows={rows()} />
       <If when={request()?.selection === "everything" ? versionMismatch() : undefined}>
