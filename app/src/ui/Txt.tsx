@@ -9,7 +9,7 @@ export type TxtProps = {
   tone?: Tone;
   hoverTone?: "1" | "2";
   size?: TxtSize;
-  opticalCenter?: boolean;
+  opticalCenter?: boolean | "label";
   weight?: "normal" | "medium" | "semibold";
   lines?: 1 | 2 | 3;
   fade?: boolean;
@@ -60,15 +60,17 @@ const firstDrops: Partial<Record<TxtSize, number>> = {};
 
 export function Txt(props: TxtProps) {
   const size = () => props.size ?? "ui";
-  const drop = signal(firstDrops[size()] ?? 0);
-  const measuredSize = signal<TxtSize>();
+  const label = () => props.opticalCenter === "label";
+  const measureKey = () => label() ? `${size()}:${props.children}` : size();
+  const drop = signal(label() ? 0 : firstDrops[size()] ?? 0);
+  const measuredKey = signal<string>();
   const measure = (event: { lines: LaidLine[] }) => {
     const line = event.lines[0];
     if (line) {
-      const measured = capDrop(line);
-      firstDrops[size()] ??= measured;
+      const measured = capDrop(line, label());
+      if (!label()) firstDrops[size()] ??= measured;
       drop.set(measured);
-      measuredSize.set(size());
+      measuredKey.set(measureKey());
     }
     props.onTextLayout?.(event);
   };
@@ -86,7 +88,7 @@ export function Txt(props: TxtProps) {
     <Text
       testID={props.testID}
       style={style()}
-      onTextLayout={props.opticalCenter === false || measuredSize() === size() ? props.onTextLayout : measure}
+      onTextLayout={props.opticalCenter === false || measuredKey() === measureKey() ? props.onTextLayout : measure}
       class={classes(
         sizes[props.size ?? "ui"],
         textTone[props.tone ?? "1"],

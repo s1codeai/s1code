@@ -151,7 +151,7 @@ function ListButton(props: ListItemProps) {
       </If>
       <Leading leading={props.leading} disclosure={props.disclosure} rowHovered={hovered()} />
       <If when={props.description} else={
-        <Txt size={labelSize} grow lines={1} fade tone={props.tone ?? "2"} hoverTone="1">{props.label}</Txt>
+        <Txt size={labelSize} opticalCenter={nav ? "label" : true} grow lines={1} fade tone={props.tone ?? "2"} hoverTone="1">{props.label}</Txt>
       }>
         <View class="min-w-0 flex-1">
           <View class="min-w-0 flex-row items-baseline gap-1.5">
@@ -168,7 +168,7 @@ function ListButton(props: ListItemProps) {
         <View class="shrink-0 flex-row items-center gap-1.5">
           {props.trailing}
           <If when={props.trailingLabel}>
-            <View testID="row-label" classList={{ "opacity-0": showActions(), "translate-y-[0.5px]": nav }}>{props.trailingLabel}</View>
+            <View classList={{ "opacity-0": showActions() }}>{props.trailingLabel}</View>
           </If>
         </View>
       </If>

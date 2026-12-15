@@ -75,7 +75,10 @@ async function manyChats(page: Page, group: "normal" | "archived" | "pinned" | "
     let seq = 0;
     server.onMessage((data) => {
       const frame = JSON.parse(String(data));
-      if (frame.stream === "env") seq = frame.seq;
+      if (frame.stream === "env") {
+        seq = Math.max(frame.seq, seq + 1);
+        frame.seq = seq;
+      }
       const seed = frame.result?.threads?.find((thread: { title: string }) => thread.title === seededThread);
       if (seed) {
         seq = frame.result.env_seq;
@@ -105,22 +108,28 @@ async function manyChats(page: Page, group: "normal" | "archived" | "pinned" | "
   };
 }
 
-test("sidebar time advances without new events and ignores agent activity", async ({ page }) => {
+test("sidebar time advances without moving the pin and ignores agent activity", async ({ page }) => {
   const start = Date.now();
   await page.clock.install({ time: start });
-  const update = await manyChats(page);
+  const update = await manyChats(page, "pinned");
   const row = page.getByTestId("thread-thr_extra_3");
+  const pin = row.getByTestId("thread-pinned-thr_extra_3");
   await expect(row).toBeVisible();
   update("user", start);
   await expect(row).toHaveAccessibleName("New message");
   await expect(row).toContainText("now");
+  await expect(pin).toBeVisible();
+  const position = await pin.boundingBox();
+  expect(position).not.toBeNull();
   await page.clock.fastForward(65_000);
   await expect(row).toContainText("1m");
+  expect(await pin.boundingBox()).toEqual(position);
   update("agent", start + 65_000);
   await expect(row).toHaveAccessibleName("New activity");
   await expect(row).toContainText("1m");
   await page.clock.fastForward(3_600_000);
   await expect(row).toContainText("1h");
+  expect(await pin.boundingBox()).toEqual(position);
   update("user", start + 3_665_000);
   await expect(row).toHaveAccessibleName("New message");
   await expect(row).toContainText("now");

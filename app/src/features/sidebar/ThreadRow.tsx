@@ -1,4 +1,4 @@
-import { cleanup, computed, createMotion, signal, View } from "nsh";
+import { cleanup, computed, createMotion, locale, signal, View } from "nsh";
 import { arrival, departure } from "../../ui/motion";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
@@ -243,7 +243,7 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
               label={t("issue.count", { count: props.thread.issues.length })}
               trigger={<View class="flex-row items-center gap-0.5" testID={`thread-issues-${props.thread.threadId}`}>
                 <Icon name="info" size={14} tone="2" />
-                <Txt size="small" tone="2" tabular>{props.thread.issues.length === 1 ? issue().displayKey : `+${props.thread.issues.length}`}</Txt>
+                <Txt size="small" opticalCenter="label" tone="2" tabular>{props.thread.issues.length === 1 ? issue().displayKey : `+${props.thread.issues.length}`}</Txt>
               </View>} />}
           </If>
           <If when={props.thread.runningSubagents > 0}>
@@ -254,18 +254,22 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
               tooltip={<Tip label={tn("sidebar.subagentsRunning", props.thread.runningSubagents)} />}
             >
               <Icon name="subagents" size={14} tone="3" />
-              <Txt size="small" tone="3" tabular>{String(props.thread.runningSubagents)}</Txt>
+              <Txt size="small" opticalCenter="label" tone="3" tabular>{String(props.thread.runningSubagents)}</Txt>
             </View>
           </If>
         </View>
       ) : undefined}
       trailingLabel={
         <If when={needsYou()} else={
-          <If when={state() === "waiting"} else={<Txt size="small" tone="4" tabular>{threadAge(props.thread)}</Txt>}>
-            <Txt size="small" tone="3" testID={`thread-waiting-${props.thread.threadId}`}>{t("state.waiting")}</Txt>
+          <If when={state() === "waiting"} else={
+            <View class={locale().startsWith("zh") ? "min-w-11 items-end" : "min-w-7 items-end"}>
+              <Txt testID="row-label" size="small" opticalCenter="label" tone="4" lines={1} tabular>{threadAge(props.thread)}</Txt>
+            </View>
+          }>
+            <Txt size="small" opticalCenter="label" tone="3" lines={1} testID={`thread-waiting-${props.thread.threadId}`}>{t("state.waiting")}</Txt>
           </If>
         }>
-          <Txt size="small" tone="2" testID={`thread-needs-you-${props.thread.threadId}`}>{t("state.needsYou")}</Txt>
+          <Txt size="small" opticalCenter="label" tone="2" lines={1} testID={`thread-needs-you-${props.thread.threadId}`}>{t("state.needsYou")}</Txt>
         </If>
       }
       onPressDown={gate.down}
