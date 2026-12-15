@@ -11,13 +11,15 @@ import { Txt } from "../../ui/Txt";
 
 export const fastTiers = (model: ModelView | undefined) => model?.serviceTiers.filter((tier) => tier.id !== "default") ?? [];
 
+export const fastTier = (model: ModelView | undefined, id: string | undefined) => {
+  const tier = fastTiers(model).find((entry) => entry.id === id);
+  return tier && tierLabel(tier.id, tier.name);
+};
+
 export function SpeedButton(props: { model?: ModelView; kind?: string; tier: string; disabled: boolean; onChoose: (tier: string) => void }) {
   const tiers = () => fastTiers(props.model);
   const index = () => tiers().findIndex((tier) => tier.id === props.tier) + 1;
-  const value = () => {
-    const tier = tiers()[index() - 1];
-    return tier ? tierLabel(tier.id, tier.name) : t("picker.standard");
-  };
+  const value = () => fastTier(props.model, props.tier) ?? t("picker.standard");
   const color = () => index() > 0 ? materialAccent(props.kind) : undefined;
   return (
     <Pressable

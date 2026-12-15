@@ -93,10 +93,13 @@ test("a custom level, fast mode, and reset keep their own state", async () => {
   await app.press("id:picker-speed");
   await app.waitUntil(() => app.accessibility("id:picker-speed")?.selected === true);
   expect(app.accessibility("id:picker-speed")?.label).toBe("Speed, Fast");
+  await app.waitFor("id:harness-menu-fast");
+  expect(app.accessibility("id:harness-menu")?.label).toBe("Research Preview, Think longer, Fast");
   expect(app.shows("id:harness-menu >> text:Think longer")).toBe(true);
   await app.press("id:picker-reset");
   await app.waitFor("id:harness-menu >> text:Default");
   expect(app.accessibility("id:picker-speed")?.selected).toBe(false);
+  expect(app.shows("id:harness-menu-fast")).toBe(false);
   expect(app.enabled("id:picker-reset")).toBe(false);
 });
 

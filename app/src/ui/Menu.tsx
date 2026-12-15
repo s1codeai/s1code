@@ -254,7 +254,7 @@ export type MenuTriggerProps = {
   detail?: string;
   detailTone?: "3" | "warning";
   detailTestID?: string;
-  detailIcon?: IconName;
+  detailIcon?: { name: IconName; label: string; testID?: string };
   hideChevron?: boolean;
   testID?: string;
   truncate?: boolean;
@@ -307,7 +307,7 @@ export function MenuTrigger(props: MenuTriggerProps) {
     <View
       ref={props.ref}
       testID={props.testID}
-      accessibilityLabel={picker() ? [props.label, props.detail].filter(Boolean).join(", ") : undefined}
+      accessibilityLabel={picker() ? [props.label, props.detail, props.detailIcon?.label].filter(Boolean).join(", ") : undefined}
       tooltip={props.tooltip}
       class={`group flex-row items-center ${look().frame} ${controlRadius(look().height, capsule)}`}
       classList={{ "min-w-0 max-w-full shrink": props.truncate === true }}
@@ -337,7 +337,7 @@ export function MenuTrigger(props: MenuTriggerProps) {
           </View>
         )}
       </If>
-      <If when={props.detailIcon}>{(name) => <Icon name={name()} size={14} tone="3" />}</If>
+      <If when={props.detailIcon}>{(icon) => <View class="shrink-0" testID={icon().testID}><Icon name={icon().name} size={14} tone="3" /></View>}</If>
       <If when={look().chevron && !props.hideChevron}><Icon name="chevron-down" size={12} tone={look().clipped ? "3" : "4"} /></If>
     </View>
   );

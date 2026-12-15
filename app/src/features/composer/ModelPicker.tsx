@@ -13,7 +13,7 @@ import { CapsuleControls } from "../../ui/styles";
 import { Tip } from "../../ui/Tip";
 import { favoriteIcon } from "../settings/favoriteIcon";
 import { effortEnergy, effortState } from "./effort";
-import { fastTiers, LevelTitle, PersistentButton, ResetButton, SpeedButton } from "./EffortControls";
+import { fastTier, fastTiers, LevelTitle, PersistentButton, ResetButton, SpeedButton } from "./EffortControls";
 import { EffortSlider } from "./EffortSlider";
 import { ModelCatalog } from "./ModelCatalog";
 import { ModelDock } from "./ModelDock";
@@ -238,7 +238,12 @@ export function ModelPicker(props: ModelPickerProps) {
   const effort = computed(() => effortState(agent(), current()));
   const label = () => props.triggerLabel ?? pickerName(agent(), props.selection?.agentId, current()?.modelId ?? "");
   const detail = () => !props.triggerLabel && (effort().level || effort().levels.length) ? effortLabel(effort().level, effort().model) : undefined;
-  const tipDetail = () => [agent()?.name, detail()].filter((part) => part && part !== label()).join(" · ");
+  const fast = () => props.onPermission && fastTier(effort().model, current()?.serviceTier);
+  const fastIcon = () => {
+    const speed = fast();
+    return speed ? { name: "zap" as const, label: speed, testID: `${props.testID}-fast` } : undefined;
+  };
+  const tipDetail = () => [agent()?.name, detail(), fast()].filter((part) => part && part !== label()).join(" · ");
   const room = popoverRoom(open);
   const fit = () => room.fit(props.onPermission ? "top" : "bottom");
   return (
@@ -261,7 +266,7 @@ export function ModelPicker(props: ModelPickerProps) {
             detail={detail()}
             tooltip={!open() && !props.triggerLabel ? <Tip label={label()} detail={tipDetail()} placement="top" /> : undefined}
             detailTestID={`${props.testID}-effort`}
-            detailIcon={!composer && props.onPermission && current()?.serviceTier && current()?.serviceTier !== "default" ? "zap" : undefined}
+            detailIcon={fastIcon()}
           />
         }
       >
