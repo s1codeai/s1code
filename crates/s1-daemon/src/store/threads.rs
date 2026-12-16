@@ -13,17 +13,80 @@ pub(crate) enum BranchName {
     Temporary,
 }
 
-pub(crate) enum ThreadInitialization<'a> {
-    Ordinary,
-    Provisioning(&'a s1_protocol::ops::WorkspaceStrategy, Option<&'a str>),
-    PullRequest(&'a s1_protocol::pull_request::ThreadPullRequestLink),
+#[derive(Clone, Copy)]
+pub(crate) struct Launch<'a> {
+    pub command: &'a ClientMsgId,
+    pub session: Option<&'a str>,
+    pub digest: [u8; 32],
+    pub initial: Option<&'a str>,
 }
 
-fn read_thread(conn: &Connection, id: &ThreadId) -> StoreResult<ThreadSummary> {
+#[derive(Default)]
+pub(crate) struct ThreadInitialization<'a> {
+    pub strategy: Option<&'a s1_protocol::ops::WorkspaceStrategy>,
+    pub initial: Option<&'a str>,
+    pub link: Option<&'a s1_protocol::pull_request::ThreadPullRequestLink>,
+    pub launch: Option<Launch<'a>>,
+    pub side: Option<(&'a ThreadId, Option<TurnId>)>,
+}
+
+fn configuration_in(conn: &Connection, id: &ThreadId) -> StoreResult<u64> {
+    conn.query_row(
+        "SELECT configuration_revision FROM threads WHERE thread_id = ?1",
+        [id.as_str()],
+        |row| row.unsigned(0),
+    )
+    .optional()?
+    .ok_or(StoreError::NotFound("thread"))
+}
+
+pub(super) fn read_thread(conn: &Connection, id: &ThreadId) -> StoreResult<ThreadSummary> {
     conn.prepare_cached(&format!("{THREAD_SELECT} WHERE thread_id = ?1"))?
         .query_row([id.as_str()], thread_from_row)
         .optional()?
         .ok_or(StoreError::NotFound("thread"))
+}
+
+fn patch_thread(
+    conn: &Connection,
+    patch: &ThreadUpdateParams,
+    pin_only: bool,
+    at: Timestamp,
+) -> StoreResult<()> {
+    conn.prepare_cached(
+        "UPDATE threads SET
+            title = COALESCE(?2, title),
+            title_renamed = title_renamed OR ?2 IS NOT NULL,
+            permission_mode = COALESCE(?3, permission_mode),
+            model_id = NULLIF(COALESCE(?4, model_id), ''),
+            agent_id = COALESCE(?5, agent_id),
+            git_status = CASE WHEN COALESCE(?5, agent_id) = agent_id THEN git_status ELSE NULL END,
+            context_report = CASE WHEN COALESCE(?5, agent_id) = agent_id THEN context_report ELSE NULL END,
+            archived_at = CASE WHEN ?6 IS NULL THEN archived_at WHEN ?6 THEN ?7 ELSE NULL END,
+            updated_at = CASE WHEN ?10 THEN updated_at ELSE ?7 END,
+            effort = NULLIF(COALESCE(?8, effort), ''),
+            service_tier = CASE WHEN ?12 IS NOT NULL THEN NULLIF(?12, '')
+                WHEN (?4 IS NOT NULL AND NULLIF(?4, '') IS NOT model_id)
+                  OR (?5 IS NOT NULL AND ?5 != agent_id) THEN NULL ELSE service_tier END,
+            interaction_mode = COALESCE(?11, interaction_mode),
+            pinned_at = CASE WHEN ?9 IS NULL THEN pinned_at WHEN ?9 THEN COALESCE(pinned_at, ?7) ELSE NULL END
+         WHERE thread_id = ?1",
+    )?
+    .execute(params![
+        patch.thread_id.as_str(),
+        patch.title,
+        patch.permission_mode.map(PermissionMode::as_str),
+        patch.model_id,
+        patch.agent_id,
+        patch.archived,
+        at,
+        patch.effort,
+        patch.pinned,
+        pin_only,
+        patch.interaction_mode.map(InteractionMode::as_str),
+        patch.service_tier,
+    ])?;
+    Ok(())
 }
 
 impl Store {
@@ -34,7 +97,7 @@ impl Store {
             None,
             None,
             BranchName::Final,
-            ThreadInitialization::Ordinary,
+            ThreadInitialization::default(),
         )
     }
 
@@ -47,15 +110,19 @@ impl Store {
         branch_name: BranchName,
         initialization: ThreadInitialization<'_>,
     ) -> StoreResult<ThreadSummary> {
-        let (strategy, initial, pull_requests) = match initialization {
-            ThreadInitialization::Ordinary => (None, None, Vec::new()),
-            ThreadInitialization::Provisioning(strategy, initial) => {
-                (Some(strategy), initial, Vec::new())
-            }
-            ThreadInitialization::PullRequest(link) => (None, None, vec![link.clone()]),
-        };
+        let ThreadInitialization {
+            strategy,
+            initial,
+            link,
+            launch,
+            side,
+        } = initialization;
+        let initial = launch.and_then(|l| l.initial).or(initial);
+        let pull_requests = link.cloned().into_iter().collect();
         let mut thread = new.summary(ThreadId::new(), at);
-        thread.local_checkout_branch = worktree_path.is_none().then(|| branch.clone()).flatten();
+        thread.local_checkout_branch = (worktree_path.is_none() && side.is_none())
+            .then(|| branch.clone())
+            .flatten();
         thread.worktree_path = worktree_path;
         thread.branch = branch;
         thread.pull_requests = pull_requests;
@@ -64,10 +131,36 @@ impl Store {
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
         insert_thread(&tx, &thread, branch_name, strategy)?;
+        if let Some((parent, source_run)) = side {
+            let transfer = ContextTransfer::pending(
+                s1_protocol::task::TransferKind::SideChat,
+                parent,
+                &thread.thread_id,
+                source_run,
+                Actor::User,
+                at,
+            );
+            Self::insert_transfer_in(&tx, &transfer)?;
+        }
+        if let Some(receipt) = launch {
+            tx.execute(
+                "INSERT INTO launches(command_id,digest,thread_id) VALUES(?1,?2,?3)",
+                params![
+                    receipt.command.as_str(),
+                    receipt.digest,
+                    thread.thread_id.as_str()
+                ],
+            )?;
+        }
         if let Some(text) = initial.filter(|text| !text.trim().is_empty()) {
             let key = s1_protocol::ids::ClientMsgId::initial(&thread.thread_id);
             let message = NewMessage {
                 show_pending: true,
+                dispatch: launch.map(|l| Dispatch {
+                    configuration: 0,
+                    digest: l.digest,
+                    session: l.session.map(str::to_owned),
+                }),
                 ..NewMessage::text(text)
             };
             if let Enqueued::New(_, Some(seq)) =
@@ -86,9 +179,12 @@ impl Store {
     }
 
     pub fn threads(&self) -> StoreResult<Vec<ThreadSummary>> {
-        let conn = self.conn.locked();
+        Self::all_threads(&self.conn.locked())
+    }
+
+    pub(super) fn all_threads(conn: &Connection) -> StoreResult<Vec<ThreadSummary>> {
         row::list(
-            &conn,
+            conn,
             &format!("{THREAD_SELECT} ORDER BY created_at"),
             [],
             thread_from_row,
@@ -334,53 +430,28 @@ impl Store {
     pub fn update_thread(
         &self,
         patch: &ThreadUpdateParams,
+        session: Option<&str>,
         at: Timestamp,
     ) -> StoreResult<ThreadSummary> {
-        let pin_only = patch.pinned.is_some()
-            && patch.title.is_none()
-            && patch.permission_mode.is_none()
-            && patch.model_id.is_none()
-            && patch.effort.is_none()
-            && patch.service_tier.is_none()
-            && patch.agent_id.is_none()
-            && patch.archived.is_none()
-            && patch.interaction_mode.is_none();
-        let changed = self.conn.locked().execute(
-            "UPDATE threads SET
-                title = COALESCE(?2, title),
-                title_renamed = title_renamed OR ?2 IS NOT NULL,
-                permission_mode = COALESCE(?3, permission_mode),
-                model_id = NULLIF(COALESCE(?4, model_id), ''),
-                agent_id = COALESCE(?5, agent_id),
-                git_status = CASE WHEN COALESCE(?5, agent_id) = agent_id THEN git_status ELSE NULL END,
-                context_report = CASE WHEN COALESCE(?5, agent_id) = agent_id THEN context_report ELSE NULL END,
-                archived_at = CASE WHEN ?6 IS NULL THEN archived_at WHEN ?6 THEN ?7 ELSE NULL END,
-                updated_at = CASE WHEN ?10 THEN updated_at ELSE ?7 END,
-                effort = NULLIF(COALESCE(?8, effort), ''),
-                service_tier = CASE WHEN ?12 IS NOT NULL THEN NULLIF(?12, '')
-                    WHEN (?4 IS NOT NULL AND NULLIF(?4, '') IS NOT model_id)
-                      OR (?5 IS NOT NULL AND ?5 != agent_id) THEN NULL ELSE service_tier END,
-                interaction_mode = COALESCE(?11, interaction_mode),
-                pinned_at = CASE WHEN ?9 IS NULL THEN pinned_at WHEN ?9 THEN COALESCE(pinned_at, ?7) ELSE NULL END
-             WHERE thread_id = ?1",
-            params![
-                patch.thread_id.as_str(),
-                patch.title,
-                patch.permission_mode.map(PermissionMode::as_str),
-                patch.model_id,
-                patch.agent_id,
-                patch.archived,
-                at,
-                patch.effort,
-                patch.pinned,
-                pin_only,
-                patch.interaction_mode.map(InteractionMode::as_str),
-                patch.service_tier,
-            ],
-        )?;
-        if changed == 0 {
-            return Err(StoreError::NotFound("thread"));
+        let configures = patch.agent_id.is_some()
+            || patch.permission_mode.is_some()
+            || patch.interaction_mode.is_some()
+            || patch.model_id.is_some()
+            || patch.effort.is_some()
+            || patch.service_tier.is_some();
+        let mut conn = self.conn.locked();
+        if configures {
+            let tx = conn.transaction()?;
+            let configuration = configuration_in(&tx, &patch.thread_id)?;
+            patch_thread(&tx, patch, false, at)?;
+            Self::carry_dispatches(&tx, &patch.thread_id, session, configuration)?;
+            tx.commit()?;
+        } else {
+            let pin_only =
+                patch.pinned.is_some() && patch.title.is_none() && patch.archived.is_none();
+            patch_thread(&conn, patch, pin_only, at)?;
         }
+        drop(conn);
         self.thread(&patch.thread_id)
     }
 

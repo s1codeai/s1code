@@ -1,4 +1,5 @@
 mod agents;
+mod attachments;
 mod history;
 mod messages;
 mod onboarding;
@@ -27,6 +28,7 @@ use crate::rpc::hub::Hub;
 use crate::runtime::{self, Command, RuntimeHandle, Shared};
 use crate::store::{RecoveryReport, Store};
 use crate::sync::LockExt;
+pub(crate) use attachments::rejected_attachment;
 
 const AGENT_RECHECK_DELAY: std::time::Duration = std::time::Duration::from_secs(30);
 const CONNECTION_CLOSE_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
@@ -64,6 +66,7 @@ pub struct Engine {
     forge: crate::forge::Forge,
     pub(crate) pull_requests: crate::pull_requests::BranchCache,
     pub(crate) project_clones: project_clones::ProjectClones,
+    repositories: projects::Repositories,
     pub(crate) review_guides: Mutex<Vec<s1_protocol::review_guide::GuideRun>>,
     pub(crate) pr_watches: crate::pull_requests::watch::WatchPoller,
     acp_registry: crate::agent::acp_registry::Registry,
@@ -144,6 +147,7 @@ impl Engine {
             forge,
             pull_requests: Default::default(),
             project_clones: Default::default(),
+            repositories: Default::default(),
             review_guides: Default::default(),
             pr_watches: Default::default(),
             acp_registry,
@@ -321,7 +325,7 @@ impl Engine {
         if let Err(error) = self.store().request_stop(thread) {
             tracing::error!(%thread, %error, "stop request save failed");
         }
-        self.runtime(thread).send(Command::Cancel);
+        self.runtime(thread).send(Command::Cancel(None));
     }
 
     pub async fn answer_question(
@@ -443,10 +447,44 @@ impl Engine {
     }
 
     pub async fn env_snapshot(&self, env_seq: u64) -> Result<EnvSnapshot, RpcError> {
+        self.snapshot_with_projects(
+            env_seq,
+            self.snapshot_projects().await?,
+            self.store().threads()?,
+        )
+    }
+
+    pub(crate) fn live_snapshot(self: &Arc<Self>, env_seq: u64) -> Result<EnvSnapshot, RpcError> {
+        self.snapshot_with_projects(env_seq, self.live_projects()?, self.store().threads()?)
+    }
+
+    pub(crate) fn live_changes(
+        self: &Arc<Self>,
+        env_seq: u64,
+        instance: String,
+        after: Option<u64>,
+    ) -> Result<s1_protocol::env_sync::SnapshotDelta, RpcError> {
+        let projects = self.live_projects()?;
+        let rows = self.store().sync_threads(after)?;
+        Ok(s1_protocol::env_sync::SnapshotDelta {
+            snapshot: self.snapshot_with_projects(env_seq, projects, rows.threads)?,
+            instance,
+            reused: Vec::new(),
+            count: rows.count,
+            changes: Some(rows.changes),
+        })
+    }
+
+    fn snapshot_with_projects(
+        &self,
+        env_seq: u64,
+        projects: Vec<s1_protocol::model::ProjectSummary>,
+        threads: Vec<s1_protocol::model::ThreadSummary>,
+    ) -> Result<EnvSnapshot, RpcError> {
         Ok(EnvSnapshot {
             env_seq,
-            projects: self.snapshot_projects().await?,
-            threads: self.store().threads()?,
+            projects,
+            threads,
             permissions: self.store().pending_permissions()?,
             agents: self.agents(),
             settings: self.settings(),

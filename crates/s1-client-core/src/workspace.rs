@@ -63,7 +63,7 @@ pub fn worktree_options(
     WorktreeOptions {
         available: refs.repository,
         prefer_worktree: refs.repository
-            && base_ref.is_some()
+            && !refs.refs.branches.is_empty()
             && settings.mode == Some(ThreadEnvMode::Worktree),
         start_from_origin: refs.has_remote && settings.start_from_origin.unwrap_or(true),
         base_ref,

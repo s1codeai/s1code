@@ -223,3 +223,26 @@ test("a new chat with only an image gets a generated title", async () => {
   await app.waitFor("role:image[shot.png]", { timeout: 15000 });
   await app.waitFor("id:thread-title >> text:Generated Title");
 });
+
+test("streamed text shows on arrival, shares the next frame and leaves no trace of timing its code", async () => {
+  const app = await open("./StreamHarness.tsx", { reducedMotion: true, platform: "macos", width: 480, height: 520, clock: {} });
+  const showing = (words: string) => app.texts().filter((text) => text.includes(words)).length;
+  await app.waitUntil(() => showing("word 1") === 1);
+  app.clock!.pause();
+  await app.press("id:add-word");
+  expect(showing("word 2")).toBe(1);
+  await app.press("id:add-word");
+  await app.press("id:add-word");
+  expect(showing("word 2")).toBe(1);
+  await app.clock!.runFor(20);
+  expect(showing("word 4")).toBe(1);
+  await app.clock!.runFor(20);
+  await app.press("id:add-code");
+  const last = "let value_15 = compute(15);";
+  expect(showing(last)).toBe(1);
+  const height = app.layout("id:answer")!.height;
+  expect(top(app, "id:below")).toBe(top(app, "id:stream") + app.layout("id:stream")!.height + 16);
+  await app.press("id:finish");
+  expect(showing(last)).toBe(1);
+  expect(app.layout("id:answer")!.height).toBe(height);
+});

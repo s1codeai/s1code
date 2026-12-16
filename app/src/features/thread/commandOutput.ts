@@ -1,0 +1,40 @@
+import { computed, type Accessor } from "nsh";
+import { sustained } from "../../lib/reactive";
+import { snapshotResource } from "../../lib/snapshot";
+import { isOnline } from "../../store/session";
+import { commandOutput, recentOutput } from "../../store/threads";
+import type { CommandOutputView, ItemView } from "../../store/types";
+import { ROUTINE_DELAY_MS } from "./DeliveryLine";
+import { ThreadScopeContext } from "./scope";
+
+export const isRunning = ({ status }: ItemView) => status === "pending" || status === "running";
+export const isSilent = ({ head, tail, omitted }: CommandOutputView) => !head && !tail && !omitted;
+
+export function shownOutput(value: () => ItemView): Accessor<CommandOutputView | undefined> {
+  const scope = ThreadScopeContext();
+  const envId = () => scope.envId() ?? "";
+  const threadId = () => scope.threadId() ?? "";
+  const online = () => isOnline(envId());
+  const place = () => JSON.stringify([envId(), threadId(), value().itemId]);
+  const read = snapshotResource(
+    () => (value().outputDeferred && online() ? JSON.stringify([place(), value().updatedAt, value().status]) : null),
+    recentOutput,
+    (key) => commandOutput(envId(), threadId(), value().itemId, isRunning(value()) ? undefined : key),
+    { scope: place, inTurn: true },
+  );
+  const whole = computed<{ place: string; output: CommandOutputView } | null>((previous) => {
+    const { outputDeferred, outputHead: head, outputTail: tail, omittedBytes: omitted } = value();
+    const output = outputDeferred ? read() : { head, tail, omitted };
+    if (output && !output.error) return { place: place(), output };
+    if (output && !isRunning(value()) && !read.loading()) return null;
+    return previous?.place === place() && !isSilent(previous.output) ? previous : null;
+  });
+  const coming = computed(() => whole() === null && online() && !read()?.error);
+  const overdue = sustained(coming, ROUTINE_DELAY_MS);
+  const preview = computed<string | null>((shown) => (shown === place() || overdue() || !coming() ? place() : null));
+  return () => {
+    const found = whole();
+    if (found) return found.output;
+    return preview() === null ? undefined : { head: "", tail: value().outputTail, omitted: 0, error: read()?.error };
+  };
+}

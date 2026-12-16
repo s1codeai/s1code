@@ -23,7 +23,7 @@ export function connectWeb(): boolean {
       const ws = new WebSocket("ws://" + page.host + "/s1-dev/socket?ticket=" + encodeURIComponent(ticket.trim()));
       ws.onopen = () => {
         delay = 150;
-        webOpened(crypto.randomUUID(), (frame) => { if (ws.readyState === 1) ws.send(frame); });
+        webOpened((frame) => { if (ws.readyState === 1) ws.send(frame); });
       };
       ws.onmessage = (event) => { if (typeof event.data === "string") webReceived(event.data); };
       ws.onclose = retry;

@@ -135,7 +135,7 @@ pub async fn start_app_sign_in(env_id: &str) -> AppSignInView {
 
 pub async fn wait_app_sign_in(env_id: &str) -> AppSignInView {
     rpc::read::<SourceControlSignInWait, _>(env_id, &sign_in_input(), |result| {
-        crate::reads::reset();
+        crate::reads::reset(env_id);
         AppSignInView {
             account: Some(result.account),
             ..AppSignInView::default()
@@ -148,7 +148,7 @@ pub async fn cancel_app_sign_in(env_id: &str, sign_out: bool) -> crate::bridge::
     let input = sign_in_input();
     if sign_out {
         let result = crate::actions::perform::<SourceControlSignOut>(env_id, &input).await;
-        crate::reads::reset();
+        crate::reads::reset(env_id);
         result
     } else {
         crate::actions::perform::<SourceControlSignInCancel>(env_id, &input).await

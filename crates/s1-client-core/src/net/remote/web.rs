@@ -29,6 +29,7 @@ pub trait Host {
     fn delay(&self, time: Duration) -> LocalBoxFuture<'static, ()>;
     fn spawn(&self, task: LocalBoxFuture<'static, ()>);
     fn now(&self) -> i64;
+    fn elapsed(&self) -> Duration;
     fn https(&self) -> bool;
     fn load(&self) -> LocalBoxFuture<'static, Result<super::Catalog, Failure>>;
     fn change(
@@ -47,6 +48,9 @@ pub fn initialize(host: Rc<dyn Host>) {
 pub(super) fn host() -> Result<Rc<dyn Host>, Failure> {
     HOST.with_borrow(Clone::clone)
         .ok_or(Failure::EndpointUnavailable)
+}
+pub(in crate::net) fn elapsed() -> Duration {
+    host().map(|host| host.elapsed()).unwrap_or_default()
 }
 pub(crate) fn spawn(task: LocalBoxFuture<'static, ()>) {
     if let Ok(host) = host() {

@@ -271,7 +271,7 @@ export function buildRows(input: RowInput): Row[] {
     for (const item of group.items) {
       if (shownElsewhere(item)) continue;
       if (item.kind === "userMsg" && !item.wake) {
-        builder.add({ kind: "bubble", key: `bubble:${item.itemId}`, itemId: item.itemId });
+        builder.add({ kind: "bubble", key: `bubble:${item.clientMsgId ?? item.itemId}`, itemId: item.itemId });
       } else if (item.kind === "system" && item.systemCode === "restartContinuation") {
         builder.add({ kind: "step", key: `step:${item.itemId}`, itemId: item.itemId, nested: false });
       } else {

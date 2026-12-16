@@ -9,12 +9,13 @@ use s1_provider::instructions::{
 };
 #[cfg(unix)]
 use s1_provider::testing::install_script;
-use s1_provider::testing::{AgentEnd, pipe, ready, turn_ended, until};
+use s1_provider::testing::{AgentEnd, pipe, ready, turn_ended, until, user_prompt};
 use s1_provider::{
-    DriverCommand, DriverEvent, DriverHandle, Env, Instruction, LaunchCommand, McpServerConfig,
-    Provider, SessionConfig,
+    DriverCommand, DriverEvent, DriverHandle, Env, Instruction, JsonLines, LaunchCommand,
+    McpServerConfig, Provider, SessionConfig,
 };
 use serde_json::{Value, json};
+use tokio::sync::mpsc;
 
 fn base_config() -> SessionConfig {
     SessionConfig::new("t-1", "/tmp", "fake-acp")
@@ -349,14 +350,19 @@ async fn replays_permission_approval_edit_diff_and_interrupt_withdrawal() {
     assert!(saw_diff);
 
     handle.send(DriverCommand::prompt("Delete file"));
+    let steer = user_prompt("mid-turn steer");
+    let mut rejected = false;
     let mut withdrew = false;
     while let Some(event) = handle.events.recv().await {
         match event {
             DriverEvent::Approval(_) => {
-                handle.send(DriverCommand::prompt("mid-turn steer"));
+                handle.send(DriverCommand::Prompt(steer.clone()));
                 handle.send(DriverCommand::Interrupt);
             }
-            DriverEvent::SteerRejected { text, .. } => assert_eq!(text, "mid-turn steer"),
+            DriverEvent::SteerRejected(prompt) => {
+                assert_eq!(prompt, steer);
+                rejected = true;
+            }
             DriverEvent::ApprovalWithdrawn { request_key } => {
                 assert_eq!(request_key, "100");
                 withdrew = true;
@@ -368,7 +374,7 @@ async fn replays_permission_approval_edit_diff_and_interrupt_withdrawal() {
             _ => {}
         }
     }
-    assert!(withdrew);
+    assert!(withdrew && rejected);
     handle.send(DriverCommand::Shutdown);
     server.await.unwrap();
 }
@@ -658,36 +664,75 @@ fn dsh_maps_runtime_modes_to_its_native_permission_presets() {
 }
 
 #[tokio::test]
-async fn dsh_relaunches_when_a_mode_change_needs_another_preset() {
-    let (mut agent, client_w, client_r) = pipe();
-    let server = tokio::spawn(async move {
-        handshake(
-            &mut agent,
-            json!({"protocolVersion": 1}),
-            json!({"sessionId": "session"}),
-        )
-        .await;
-        agent.drain().await;
-    });
-    let config = SessionConfig {
-        mode: PermissionMode::AutoAcceptEdits,
-        ..base_config()
-    };
-    let mut handle = session::start_io(AcpProfile::dsh(), config, client_w, client_r)
-        .await
-        .unwrap();
-    assert!(matches!(
-        handle.events.recv().await,
-        Some(DriverEvent::Ready { .. })
-    ));
-    handle.send(DriverCommand::SetMode(PermissionMode::Auto));
-    handle.send(DriverCommand::SetMode(PermissionMode::ApprovalRequired));
-    assert!(matches!(
-        tokio::time::timeout(Duration::from_secs(5), handle.events.recv()).await,
-        Ok(Some(DriverEvent::Exited { .. }))
-    ));
-    drop(handle);
-    server.await.unwrap();
+async fn dsh_reopens_for_a_mode_change_without_losing_the_next_prompt() {
+    for in_turn in [false, true] {
+        let (mut before, old_writer, old_reader) = pipe();
+        let (mut after, writer, reader) = pipe();
+        let mut pipes = vec![(writer, reader), (old_writer, old_reader)];
+        let (launched, mut launches) = mpsc::unbounded_channel();
+        let launch = move |config: &SessionConfig| {
+            launched.send((config.mode, config.resume.clone())).unwrap();
+            let (writer, reader) = pipes.pop().expect("only one relaunch");
+            Ok((JsonLines::new(writer, reader), None))
+        };
+        let config = SessionConfig {
+            mode: PermissionMode::AutoAcceptEdits,
+            ..base_config()
+        };
+        let hello = json!({"protocolVersion": 1, "agentCapabilities": {"loadSession": true}});
+        let (opened, ()) = tokio::join!(
+            session::start_with(AcpProfile::dsh(), config, launch),
+            handshake(&mut before, hello.clone(), json!({"sessionId": "session"}))
+        );
+        let mut handle = opened.unwrap();
+        ready(&mut handle).await;
+
+        let mut running = None;
+        if in_turn {
+            handle.send(DriverCommand::prompt("First"));
+            running = Some(before.read().await);
+        }
+        handle.send(DriverCommand::SetMode(PermissionMode::Auto));
+        handle.send(DriverCommand::SetMode(PermissionMode::ApprovalRequired));
+        if let Some(prompt) = running {
+            let steer = user_prompt("Steer");
+            handle.send(DriverCommand::Prompt(steer.clone()));
+            until(&mut handle, |event| {
+                *event == DriverEvent::SteerRejected(steer.clone())
+            })
+            .await;
+            respond(&mut before, &prompt, json!({"stopReason": "end_turn"})).await;
+            until(&mut handle, turn_ended).await;
+        }
+        handle.send(DriverCommand::prompt("Next"));
+
+        let initialize = after.read().await;
+        respond(&mut after, &initialize, hello).await;
+        let session = after.read().await;
+        let method = ["session/new", "session/load"][usize::from(in_turn)];
+        assert_eq!(session["method"], method);
+        respond(&mut after, &session, json!({"sessionId": "session"})).await;
+        let prompt = after.read().await;
+        assert_eq!(prompt["method"], "session/prompt");
+        let sent = prompt["params"]["prompt"][0]["text"].as_str().unwrap();
+        assert!(sent.contains("Next"), "{sent}");
+        respond(&mut after, &prompt, json!({"stopReason": "end_turn"})).await;
+        let events = until(&mut handle, turn_ended).await;
+        assert!(
+            !events
+                .iter()
+                .any(|event| matches!(event, DriverEvent::Exited { .. })),
+            "{events:?}"
+        );
+        assert_eq!(before.try_read().await, None);
+        let resumed = in_turn.then(|| "session".to_owned());
+        for launch in [
+            (PermissionMode::AutoAcceptEdits, None),
+            (PermissionMode::ApprovalRequired, resumed),
+        ] {
+            assert_eq!(launches.recv().await, Some(launch));
+        }
+    }
 }
 
 #[tokio::test]

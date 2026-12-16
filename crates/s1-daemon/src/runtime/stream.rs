@@ -49,14 +49,9 @@ impl Runtime {
             DriverEvent::ApprovalWithdrawn { request_key } => {
                 self.on_approval_withdrawn(&request_key)
             }
-            DriverEvent::SteerRejected { text, attachments } => {
+            DriverEvent::SteerRejected(prompt) => {
                 tracing::warn!(thread = %self.thread_id, "steer rejected, carrying it to the next turn");
-                let wake = self.take_steered_wake(&text);
-                self.rejected.push(RejectedSteer {
-                    text,
-                    attachments,
-                    wake,
-                });
+                self.rejected.push(prompt);
             }
             DriverEvent::WakeStarted => self.begin_wake(),
             DriverEvent::TurnEnded {
@@ -318,7 +313,8 @@ impl Runtime {
         if switch {
             self.end_stream();
         }
-        if self.stream.is_none() {
+        let first = self.stream.is_none();
+        if first {
             let Some(turn_id) = self.turn_id() else {
                 return;
             };
@@ -347,7 +343,11 @@ impl Runtime {
             stream.item.updated_at = now_ms();
         }
         self.pending_delta.push_str(&text);
-        self.arm(DELTA_FLUSH);
+        if first {
+            self.flush_delta();
+        } else {
+            self.arm(DELTA_FLUSH);
+        }
     }
 
     pub(super) fn finish_text(&mut self, key: String, channel: DeltaChannel, text: Option<String>) {

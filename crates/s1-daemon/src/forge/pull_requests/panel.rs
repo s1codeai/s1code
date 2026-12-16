@@ -98,6 +98,21 @@ struct CommitUser {
     login: String,
 }
 
+fn panel_input(tab: PullRequestPanelTab, cursor: Option<&str>) -> ReadPullRequestInput {
+    let reviews = tab == PullRequestPanelTab::Reviews;
+    ReadPullRequestInput {
+        target: Default::default(),
+        include: reviews.then(|| {
+            vec![
+                PullRequestReadSection::Threads,
+                PullRequestReadSection::Comments,
+            ]
+        }),
+        include_resolved: Some(true),
+        cursor: cursor.filter(|_| reviews).map(str::to_owned),
+    }
+}
+
 impl Forge {
     pub(super) async fn panel_header(
         &self,
@@ -167,38 +182,30 @@ impl Forge {
         tab: PullRequestPanelTab,
         cursor: Option<&str>,
     ) -> Result<PullRequestPanel, Error> {
-        let reviews = tab == PullRequestPanelTab::Reviews;
         let mut detail = self
-            .pull_request(
-                repo,
-                number,
-                &ReadPullRequestInput {
-                    target: Default::default(),
-                    include: reviews.then_some(vec![
-                        PullRequestReadSection::Threads,
-                        PullRequestReadSection::Comments,
-                    ]),
-                    include_resolved: Some(true),
-                    cursor: if reviews {
-                        cursor.map(str::to_owned)
-                    } else {
-                        None
-                    },
-                },
-            )
+            .pull_request(repo, number, &panel_input(tab, cursor))
             .await?;
-        let mut panel = self.panel_header(repo, &mut detail).await?;
+        let header = self.panel_header(repo, &mut detail);
         match tab {
-            PullRequestPanelTab::Description => panel.body = detail.node.body,
             PullRequestPanelTab::Changes => {
-                let diff = self.pull_request_diff(repo, number, cursor).await?;
+                let (mut panel, diff) = tokio::try_join!(
+                    header,
+                    self.pull_request_diff(repo, number, cursor, super::DiffFor::Panel)
+                )?;
                 panel.patch = Some(diff.patch);
                 panel.next_cursor = diff.next_cursor;
+                Ok(panel)
+            }
+            PullRequestPanelTab::Description => {
+                let mut panel = header.await?;
+                panel.body = detail.node.body;
+                Ok(panel)
             }
             PullRequestPanelTab::Commits => {
-                let (commits, next) = self
-                    .pull_request_commits(repo, number, cursor, None)
-                    .await?;
+                let (mut panel, (commits, next)) = tokio::try_join!(
+                    header,
+                    self.pull_request_commits(repo, number, cursor, None)
+                )?;
                 panel.commits = commits
                     .into_iter()
                     .map(|c| PullRequestPanelCommit {
@@ -208,9 +215,11 @@ impl Forge {
                     })
                     .collect();
                 panel.next_cursor = next;
+                Ok(panel)
             }
-            PullRequestPanelTab::Checks => {}
+            PullRequestPanelTab::Checks => header.await,
             PullRequestPanelTab::Reviews => {
+                let mut panel = header.await?;
                 if let Some(activity) = conversation(
                     &mut detail.node,
                     &BTreeSet::from(["threads", "comments"]),
@@ -256,9 +265,9 @@ impl Forge {
                         .reviews
                         .sort_by(|a, b| a.created_at.cmp(&b.created_at));
                 }
+                Ok(panel)
             }
         }
-        Ok(panel)
     }
 
     pub(in crate::forge) async fn review_commits(

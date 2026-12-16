@@ -134,3 +134,276 @@ test("a sidebar preview fits the title and metadata in two lines and yields to r
   await expect(page.getByTestId("thread-menu-rename")).toBeVisible();
   await expect(preview).toBeHidden();
 });
+
+type FixtureThread = {
+  thread_id: string;
+  title: string;
+  archived?: boolean;
+  parent_thread_id?: string;
+  created_at: number;
+  updated_at: number;
+  latest_user_message_at?: number;
+};
+
+function includeHistoryChats(threads: FixtureThread[] | undefined, chats: { id: string; title: string }[]) {
+  const seed = threads?.find((chat) => !chat.archived && !chat.parent_thread_id);
+  if (!threads || !seed) return;
+  const latest = threads.reduce((at, chat) => Math.max(at, chat.created_at, chat.updated_at, chat.latest_user_message_at ?? 0), 0);
+  for (const [i, { id, title }] of chats.entries()) {
+    const at = latest + i + 1;
+    threads.push({ ...seed, thread_id: id, title, created_at: at, updated_at: at, latest_user_message_at: at });
+  }
+}
+
+test("an earlier chat waiting on its history never locks the next chat's history", async ({ page }) => {
+  const history: string[] = [];
+  const previous = Promise.withResolvers<void>();
+  const other = "Next chat with older messages";
+  const first = "First chat with older messages";
+  const names = [first, other];
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    server.onMessage((data) => {
+      const frame = JSON.parse(String(data));
+      includeHistoryChats(frame.result?.threads, names.map((title, index) => ({ id: `thr_history_${index}`, title })));
+      route.send(JSON.stringify(frame));
+    });
+    route.onMessage((data) => {
+      const { id, op, params } = JSON.parse(String(data));
+      const thread = params?.thread_id;
+      if (!thread?.startsWith("thr_history_")) return server.send(data);
+      const send = (result: object) => route.send(JSON.stringify({ id, ok: true, result }));
+      const item = (n: number) => ({
+        item_id: `itm_${thread}_${n}`, turn_id: "trn_history", status: "completed", kind: "user_msg",
+        text: `${thread} message ${n}`, created_at: n, updated_at: n,
+      });
+      if (op === "thread.subscribe") return send({
+        mode: "snapshot", snapshot_seq: 1, items: Array.from({ length: 50 }, (_, i) => item(i + 1)), turns: [], has_more: true,
+      });
+      if (op === "thread.history") {
+        history.push(thread);
+        if (thread === "thr_history_0") return previous.resolve();
+        return send({ items: [item(0)], turns: [], has_more: false });
+      }
+      server.send(data);
+    });
+  });
+  await page.goto("/");
+  const chat = page.getByTestId("conversation");
+  for (const [index, name] of names.entries()) {
+    await page.getByTestId("sidebar").getByRole("button", { name, exact: true }).click();
+    const bubble = (n: number) => chat.getByTestId(`bubble-text-itm_thr_history_${index}_${n}`).filter({ visible: true });
+    await expect(bubble(50)).toHaveText(`thr_history_${index} message 50`);
+    await expect(bubble(50)).toBeInViewport();
+    await chat.hover();
+    await page.mouse.wheel(0, -15000);
+    await expect(bubble(1)).toBeInViewport();
+    if (!index) {
+      await expect(page.getByTestId("thread-history-load")).toBeDisabled();
+      await previous.promise;
+    }
+  }
+  await expect(chat.getByText("thr_history_1 message 0", { exact: true })).toBeAttached();
+  expect(history).toEqual(["thr_history_0", "thr_history_1"]);
+});
+
+test("scrolling back stops after four pages and a manual retry preserves the reading position", async ({ page }) => {
+  const requests: number[] = [];
+  const replies = Array.from({ length: 6 }, () => Promise.withResolvers<() => void>());
+  const name = "Long segmented history";
+  const thread = "thr_segmented";
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    server.onMessage((data) => {
+      const frame = JSON.parse(String(data));
+      includeHistoryChats(frame.result?.threads, [{ id: thread, title: name }]);
+      route.send(JSON.stringify(frame));
+    });
+    const item = (n: number) => ({
+      item_id: `itm_${n}`, turn_id: `trn_segmented_${n}`, status: "completed", kind: "user_msg",
+      text: `Earlier message ${n}`, created_at: n, updated_at: n,
+    });
+    route.onMessage((data) => {
+      const { id, op, params } = JSON.parse(String(data));
+      if (params?.thread_id !== thread) return server.send(data);
+      const send = (result: object) => route.send(JSON.stringify({ id, ok: true, result }));
+      const pageOf = (start: number) => ({
+        items: Array.from({ length: 30 }, (_, i) => item(start + i)), turns: [], has_more: start !== 0,
+      });
+      if (op === "thread.subscribe" && params.after_seq) return send({ mode: "catchup", from_seq: params.after_seq });
+      if (op === "thread.subscribe") return send({ mode: "snapshot", snapshot_seq: 1, ...pageOf(150) });
+      if (op === "thread.history") {
+        const before = Number(params.before_item.slice(4));
+        const index = requests.push(before) - 1;
+        return replies[index]?.resolve(() => {
+          if (index === 4) route.send(JSON.stringify({ id, ok: false, error: { code: "server_busy" } }));
+          else send(pageOf(before - 30));
+        });
+      }
+      server.send(data);
+    });
+  });
+  await page.goto("/");
+  await page.getByTestId("sidebar").getByRole("button", { name, exact: true }).click();
+  const chat = page.getByTestId("conversation");
+  const message = (n: number) => chat.getByTestId(`bubble-text-itm_${n}`).filter({ hasText: `Earlier message ${n}`, visible: true });
+  const load = page.getByTestId("thread-history-load");
+  const reachTop = async (n: number) => {
+    await chat.hover();
+    await page.mouse.wheel(0, -100000);
+    await expect(message(n)).toBeInViewport();
+  };
+  await expect(message(179)).toBeInViewport();
+  expect(requests).toEqual([]);
+  for (let pageIndex = 0; pageIndex < 4; pageIndex++) {
+    const index = 150 - 30 * pageIndex;
+    await reachTop(index);
+    await expect(load).toBeDisabled();
+    const send = await replies[pageIndex]!.promise;
+    const before = (await message(index).boundingBox())!.y;
+    send();
+    await expect(load).toBeEnabled();
+    await expect(message(index)).toBeInViewport();
+    expect(Math.abs((await message(index).boundingBox())!.y - before)).toBeLessThan(4);
+  }
+  await reachTop(30);
+  await expect(load).toBeInViewport();
+  await expect(load).toHaveAccessibleName("Load earlier messages");
+  expect(requests).toEqual([150, 120, 90, 60]);
+  await load.click();
+  await expect(load).toBeDisabled();
+  const editor = page.getByTestId("composer-input");
+  await editor.locator("textarea").fill("This is still editable");
+  await expect(editor).toContainText("This is still editable");
+  (await replies[4]!.promise)();
+  await expect(load).toHaveAccessibleName("Retry loading earlier messages");
+  await load.click();
+  (await replies[5]!.promise)();
+  await expect(load).toHaveCount(0);
+  await expect(message(30)).toBeInViewport();
+  await reachTop(0);
+  expect(requests).toEqual([150, 120, 90, 60, 30, 30]);
+  await page.getByTestId("scroll-bottom").click();
+  await expect(message(179)).toBeInViewport();
+  await expect(editor).toContainText("This is still editable");
+  await page.getByTestId("nav-new").click();
+  await expect(page.getByTestId("new-thread")).toBeVisible();
+  await page.getByTestId("sidebar").getByRole("button", { name, exact: true }).click();
+  await expect(message(179)).toBeInViewport();
+  await expect(load).toHaveCount(1);
+  await expect(page.getByTestId("nav-mark-itm_170")).toBeAttached();
+  await expect(page.getByTestId("nav-mark-itm_169")).toHaveCount(0);
+  await load.click();
+  await reachTop(130);
+  await expect(load).toBeEnabled();
+  expect(requests).toEqual([150, 120, 90, 60, 30, 30]);
+  await page.getByTestId("scroll-bottom").click();
+  await expect(message(179)).toBeInViewport();
+  await expect(editor).toContainText("This is still editable");
+});
+
+test("a prompt from an earlier page never pulls a reader to the end of an agent-only snapshot", async ({ page }) => {
+  const history = Promise.withResolvers<() => void>();
+  const name = "Long ongoing turn";
+  const thread = "thr_long_turn";
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    server.onMessage((data) => {
+      const frame = JSON.parse(String(data));
+      includeHistoryChats(frame.result?.threads, [{ id: thread, title: name }]);
+      route.send(JSON.stringify(frame));
+    });
+    const entry = (n: number) => ({
+      item_id: `itm_progress_${n}`, turn_id: `trn_progress_${n}`, status: "completed",
+      kind: n === 0 ? "user_msg" : "agent_msg", text: `Progress note ${n}`, created_at: n, updated_at: n,
+    });
+    route.onMessage((data) => {
+      const { id, op, params } = JSON.parse(String(data));
+      if (params?.thread_id !== thread) return server.send(data);
+      const send = (result: object) => route.send(JSON.stringify({ id, ok: true, result }));
+      if (op === "thread.subscribe") return send({
+        mode: "snapshot", snapshot_seq: 1, items: Array.from({ length: 32 }, (_, i) => entry(i + 1)), turns: [], has_more: true,
+      });
+      if (op === "thread.history") return history.resolve(() => send({ items: [entry(0)], turns: [], has_more: false }));
+      server.send(data);
+    });
+  });
+  await page.goto("/");
+  await page.getByTestId("sidebar").getByRole("button", { name, exact: true }).click();
+  const chat = page.getByTestId("conversation");
+  const message = (n: number) => chat.getByText(`Progress note ${n}`, { exact: true }).filter({ visible: true });
+  await expect(message(32)).toBeInViewport();
+  await chat.hover();
+  await page.mouse.wheel(0, -100000);
+  await expect(message(1)).toBeInViewport();
+  const before = (await message(1).boundingBox())!.y;
+  (await history.promise)();
+  await expect(page.getByTestId("thread-history-load")).toHaveCount(0);
+  await expect(message(1)).toBeInViewport();
+  expect(Math.abs((await message(1).boundingBox())!.y - before)).toBeLessThan(4);
+  await expect(page.getByTestId("scroll-bottom")).toBeVisible();
+});
+
+test("a late subscription failure and a small upward scroll do not disturb a newly opened chat", async ({ page }) => {
+  const name = "Switch to this chat";
+  const thread = "thr_switch_back";
+  const pending = Promise.withResolvers<void>();
+  const earlier = Promise.withResolvers<void>();
+  const requests: string[] = [];
+  await page.setViewportSize({ width: 1280, height: 810 });
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    let abandoned: string | null = null;
+    server.onMessage((data) => {
+      const frame = JSON.parse(String(data));
+      includeHistoryChats(frame.result?.threads, [{ id: thread, title: name }]);
+      route.send(JSON.stringify(frame));
+    });
+    route.onMessage((data) => {
+      const { id, op, params } = JSON.parse(String(data));
+      if (params?.thread_id !== thread) return server.send(data);
+      if (op === "thread.subscribe") {
+        if (!abandoned) {
+          abandoned = id;
+          pending.resolve();
+          return;
+        }
+        const items = Array.from({ length: 18 }, (_, i) => ({
+          item_id: `msg_${i}`, turn_id: `turn_${i}`, status: "completed",
+          kind: "user_msg", text: `Nearby message ${i}`, created_at: i, updated_at: i,
+        }));
+        route.send(JSON.stringify({ id, ok: true, result: { mode: "snapshot", snapshot_seq: 2, items, turns: [], has_more: true } }));
+        return route.send(JSON.stringify({ id: abandoned, ok: false, error: { code: "not_found" } }));
+      }
+      if (op === "thread.history") {
+        requests.push(params.before_item);
+        return earlier.resolve();
+      }
+      server.send(data);
+    });
+  });
+  await page.goto("/");
+  const id = (key: string) => page.getByTestId(key);
+  const row = id("sidebar").getByRole("button", { name, exact: true });
+  await row.click();
+  await pending.promise;
+  await id("nav-new").click();
+  await expect(id("new-thread")).toBeVisible();
+  await row.click();
+  const chat = id("conversation");
+  await expect(chat.getByTestId("bubble-text-msg_17").filter({ visible: true })).toBeInViewport();
+  await expect(id("thread-load-error")).toHaveCount(0);
+  const room = await chat.evaluate((el) => el.scrollHeight - el.clientHeight);
+  expect(room).toBeGreaterThan(120);
+  await chat.hover();
+  await page.mouse.wheel(0, -Math.round(room * 0.2));
+  await page.waitForFunction((max) => document.querySelector('[data-testid="conversation"]')!.scrollTop < max * 0.9, room);
+  await id("composer-input").locator("textarea").fill("Review a recent response");
+  await expect(id("composer-input")).toContainText("Review a recent response");
+  expect(requests).toEqual([]);
+  await chat.hover();
+  await page.mouse.wheel(0, -room);
+  await earlier.promise;
+  expect(requests).toEqual(["msg_0"]);
+  await expect(id("thread-history-load")).toBeDisabled();
+});

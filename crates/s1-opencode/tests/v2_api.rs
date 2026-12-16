@@ -17,7 +17,7 @@ use s1_protocol::event::{DeltaChannel, StopReason};
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus};
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::task::InteractionMode;
-use s1_provider::testing::next;
+use s1_provider::testing::{next, turn_ended, until, user_prompt};
 use s1_provider::{
     DriverCommand, DriverEvent, Env, Instruction, LaunchCommand, McpServerConfig, Provider,
     SessionConfig, TurnOptions,
@@ -198,6 +198,8 @@ async fn drives_session_mcp_instructions_sse_tools_approvals_and_interrupt() {
                                             "data": {"sessionID":"sess-oc-1","assistantMessageID":"waiting","ordinal":0,"delta":"running"}
                                         }),
                                     );
+                                } else if body["text"] == "Too late" {
+                                    return full_json(StatusCode::CONFLICT, json!({}));
                                 } else if body["text"] == "Cancel me" {
                                     push_sse(
                                         &sse_tx_c,
@@ -369,18 +371,18 @@ async fn drives_session_mcp_instructions_sse_tools_approvals_and_interrupt() {
     assert_eq!(response, "hello");
 
     handle.send(DriverCommand::prompt("Cancel me"));
+    let late = user_prompt("Too late");
+    handle.send(DriverCommand::Prompt(late.clone()));
     handle.send(DriverCommand::Interrupt);
-    loop {
-        if matches!(
-            next(&mut handle).await,
-            DriverEvent::TurnEnded {
-                stop: StopReason::Cancelled,
-                ..
-            }
-        ) {
-            break;
-        }
-    }
+    let events = until(&mut handle, turn_ended).await;
+    assert!(events.contains(&DriverEvent::SteerRejected(late)));
+    assert!(matches!(
+        events.last(),
+        Some(DriverEvent::TurnEnded {
+            stop: StopReason::Cancelled,
+            ..
+        })
+    ));
 
     handle.send(DriverCommand::prompt("Reconnect"));
     let mut recovered = false;

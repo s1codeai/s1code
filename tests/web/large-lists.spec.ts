@@ -250,11 +250,12 @@ test("a recycled file row opens the right file and adds its path to the draft", 
     const server = route.connectToServer();
     server.onMessage((data) => {
       const frame = JSON.parse(String(data));
-      if (frame.result?.dir === "src" && frame.result.entries) {
+      const directory = frame.result?.etag ? frame.result.body : frame.result;
+      if (directory?.dir === "src" && directory.entries) {
         const extra = Array.from({ length: 300 }, (_, index) => ({
           path: `src/extra-${index}.rs`, name: `extra-${index}.rs`, kind: "file",
         }));
-        frame.result.entries.unshift(...extra);
+        directory.entries.unshift(...extra);
       }
       route.send(JSON.stringify(frame));
     });

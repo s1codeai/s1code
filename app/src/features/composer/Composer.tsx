@@ -6,10 +6,10 @@ import type { ActionResult, FollowUp, ModelSelectionView } from "../../store/typ
 import { Notice, NoticeSlot } from "../../ui/Notice";
 import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { task, watch } from "../../lib/reactive";
+import { sustained, task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { projectFollowUp } from "../../store/settings";
-import { agentsIn, approvalsFor, isOnline, projectOf, threads, agentOf } from "../../store/session";
+import { agentsIn, approvalsFor, canSend, isOnline, projectOf, threads, agentOf } from "../../store/session";
 import { EnvironmentNotice } from "../../shared/EnvironmentNotice";
 import { resolveApproval, setThreadPlan, switchAgent } from "../../store/threads";
 import { carryIntoDraft, dropFlow, flowKey, pendingQuestion } from "./questions";
@@ -20,9 +20,10 @@ import { report, reportAsync } from "../../shared/feedback";
 import { agentName } from "../../shared/names";
 import { hideWorkbench } from "../../shared/panes";
 import { draftAttachments, draftOf, draftsChanged, setDraft, threadDraftKey } from "../../shared/drafts";
+import { ROUTINE_DELAY_MS } from "../thread/DeliveryLine";
 import { mainScope, scopedTestId, ThreadScopeContext } from "../thread/scope";
 import { worktreeMessages } from "../thread/WorktreeSetup";
-import { launcherBlocked, newSideChat, sideQuestion } from "../workbench/actions";
+import { askInSideChat, launcherBlocked, sideQuestion, startingSideChat } from "../workbench/actions";
 import { ApprovalDock } from "./ApprovalDock";
 import { pendingSecret, SecretDock } from "./SecretDock";
 import { supportedMode } from "./permission";
@@ -163,7 +164,7 @@ function ThreadPicker(props: { panel: PickerPanel }) {
   const thread = () => scope.thread();
   const parent = () => {
     const id = thread()?.parentThreadId;
-    return id ? threads().find((candidate) => candidate.threadId === id) : undefined;
+    return id ? threads().find((candidate) => candidate.threadId === id && candidate.envId === scope.envId()) : undefined;
   };
   const selection = () => {
     const current = thread();
@@ -173,8 +174,8 @@ function ThreadPicker(props: { panel: PickerPanel }) {
     const current = thread();
     const next = current && agentOf(choice.agentId, current.envId);
     if (!current || !next) return;
-    if (current.agentId === choice.agentId) reportAsync(scope.updateModel(choice));
-    else reportAsync(switchAgent(current, next, supportedMode(next.capabilities.permissionModes, current.permissionMode), choice));
+    if (current.agentId === choice.agentId) return reportAsync(scope.updateModel(choice));
+    return reportAsync(switchAgent(current, next, supportedMode(next.capabilities.permissionModes, current.permissionMode), choice));
   };
   const lockReason = () => {
     if (thread()?.parentThreadId) return t("agent.childLocked");
@@ -183,6 +184,7 @@ function ThreadPicker(props: { panel: PickerPanel }) {
   return (
     <ModelPicker
       panel={props.panel}
+      owner={scope.threadId() ?? undefined}
       envId={thread()?.envId ?? ""}
       catalog={agentsIn(thread()?.envId ?? "")}
       testID={scopedTestId(scope, "agent-menu")}
@@ -210,7 +212,7 @@ export function Composer() {
   };
   const reachable = () => {
     const thread = scope.thread();
-    return !thread || isOnline(thread.envId);
+    return !thread || canSend(thread.envId);
   };
   const recovery = () => scope.thread()?.worktreeRecovery;
   const blocked = () => Boolean(recovery() && recovery() !== "restorable");
@@ -237,7 +239,7 @@ export function Composer() {
     const side = scope === mainScope ? sideQuestion(text) : null;
     try {
       if (side !== null) {
-        if (await newSideChat(side) && draftOf(target) === text) setDraft(target, "");
+        void askInSideChat(side).catch(() => report({ ok: false }));
         return;
       }
       if (threadId && isClearCommand(text)) {
@@ -248,12 +250,11 @@ export function Composer() {
         return;
       }
       const arm = freshArm(threadId);
-      const result = await scope.sendMessage(text, arm !== undefined, followUp);
-      if (result.ok) {
-        if (draftOf(target) === text) setDraft(target, "");
-        else draftsChanged();
-        if (threadId && arm !== undefined) disarmFresh(threadId, arm);
-      } else report(result);
+      if (!target) return;
+      const result = scope.stageMessage(target, text, { freshContext: arm !== undefined, followUp });
+      if (!result.ok) return report(result);
+      draftsChanged();
+      if (threadId && arm !== undefined) disarmFresh(threadId, arm);
     } catch {
       report({ ok: false });
     }
@@ -273,10 +274,18 @@ export function Composer() {
     if (!action) return t("composer.followUp");
     return action.mode === "steer" ? t("composer.steer") : t("composer.queue");
   };
+  const openingSideChat = sustained(() => startingSideChat(scope.thread()), ROUTINE_DELAY_MS);
+  const changingSettings = sustained(() => scope.thread()?.configuring === true, ROUTINE_DELAY_MS);
   const id = (name: string) => scopedTestId(scope, name);
   return (
     <View testID={id("composer")} class="w-full self-center">
       <QueuedMessages />
+      <NoticeSlot when={openingSideChat()} identity={scope.threadId()}>
+        {() => <Notice glyph="spin" title={t("new.worktree.creatingThread")} testID={id("side-launch-stage")} />}
+      </NoticeSlot>
+      <NoticeSlot when={changingSettings()} identity={scope.threadId()}>
+        {() => <Notice glyph="spin" title={t("delivery.configuring")} testID={id("configuring")} />}
+      </NoticeSlot>
       <Dock requests={requests} />
       <ComposerUpdateStatus envId={scope.thread()?.envId} identity={scope.threadId()} testID={id("composer-update-status")} />
       <EnvironmentNotice envId={scope.thread()?.envId} identity={scope.threadId()} testID={id("env-notice")} />

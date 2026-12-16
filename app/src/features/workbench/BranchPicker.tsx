@@ -1,9 +1,9 @@
-import { cleanup, resource, signal, View, type JSX, type ViewRef } from "nsh";
+import { cleanup, computed, resource, signal, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
-import { task, watch } from "../../lib/reactive";
+import { latest, task, watch } from "../../lib/reactive";
 import { copyText } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
-import { canWriteSourceControl, isOnline, projectOf, threadOf } from "../../store/session";
+import { canWriteSourceControl, isOnline, projectOf, threadKey, threadOf } from "../../store/session";
 import type { BranchActionView, BranchEntryView, BranchFailure, BranchPickerView, ProjectView, ThreadRef, ThreadView } from "../../store/types";
 import { loadBranchPicker, pickBranch } from "../../store/workbench";
 import { Button } from "../../ui/Button";
@@ -14,6 +14,7 @@ import type { IconName } from "../../ui/icons";
 import { Popover, popoverMargin, popoverRoom, type PopoverSide } from "../../ui/Popover";
 import { ContextMenu, contextTriggerFrame, MenuItem } from "../../ui/Menu";
 import { CapsuleControls } from "../../ui/styles";
+import { Spinner } from "../../ui/motion";
 import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
 import { canOpenPullRequestThread, openPullRequestThread } from "../newthread/PullRequestThreadDialog";
@@ -64,7 +65,7 @@ export async function applyBranch(run: () => Promise<BranchActionView>): Promise
 
 const choose = (thread: ThreadRef, name: string, create: boolean) => applyBranch(() => pickBranch(thread, name, create));
 
-function BranchRow(props: { entry: BranchEntryView; selected: boolean }) {
+function BranchRow(props: { entry: BranchEntryView; selected: boolean; pending: boolean }) {
   const badge = () => {
     const { current, otherWorktree, remote, defaultBranch } = props.entry;
     if (current) return t("branchPicker.current");
@@ -75,7 +76,9 @@ function BranchRow(props: { entry: BranchEntryView; selected: boolean }) {
   return (
     <ContextMenu
       trigger={<View testID={`branch-picker-ref-${props.entry.name}`} class={branchRowFrame}>
-        <Icon name="branch" size={16} tone="3" />
+        <If when={props.pending} else={<Icon name="branch" size={16} tone="3" />}>
+          <Spinner size={16} testID="branch-picker-switching" label={t("branchPicker.switch")} />
+        </If>
         <Txt grow lines={1} middle>{props.entry.name}</Txt>
         <If when={badge()}>
           {(label) => <View class="shrink-0 rounded-(--radius-glyph) bg-surface-2 px-1.5"><Txt size="kbd" tone="3">{label()}</Txt></View>}
@@ -99,6 +102,7 @@ function ActionRow(props: { testID: string; icon?: IconName; label: string }) {
 
 export type RefPaletteProps = {
   scope: string | null;
+  revision?: string;
   load: (query: string, more: boolean, refresh: boolean) => Promise<BranchPickerView | null>;
   onChoose: (name: string, create: boolean, remote: boolean) => Promise<boolean>;
   locked: boolean;
@@ -114,14 +118,28 @@ export type RefPaletteProps = {
 
 export function RefPalette(props: RefPaletteProps) {
   const query = signal("");
-  const key = () => props.scope === null ? null : JSON.stringify([props.scope, query()]);
-  const page = resource(key, async (snapshot, request) => ({
-    key: snapshot,
-    value: await props.load(query(), false, request.refetching || !query().trim()),
-  }));
-  const refs = () => !page.loading() && page()?.key === key() ? page()?.value : undefined;
-  const selecting = task(async (name: string, create: boolean, remote: boolean) => {
-    if (!props.locked && await props.onChoose(name, create, remote)) props.close();
+  const checkout = computed(() => props.scope === null ? null : JSON.stringify([props.scope, props.revision]));
+  const search = computed(() => props.scope === null ? null : JSON.stringify([props.scope, query()]));
+  const key = computed(() => checkout() === null ? null : JSON.stringify([checkout(), query()]));
+  let lastCheckout: string | null = null;
+  const page = resource(key, async (_, request) => {
+    const refresh = request.refetching || lastCheckout !== checkout();
+    lastCheckout = checkout();
+    return { search: search(), value: await props.load(query(), false, refresh) };
+  });
+  const refs = () => !page.error() && page()?.search === search() ? page()?.value : undefined;
+  const selection = signal<string | null>(null);
+  const active = latest();
+  cleanup(() => { active(); });
+  const selecting = task(async (id: string, name: string, remote: boolean) => {
+    if (!props.scope || props.locked || (id === createItem && page.loading())) return;
+    const current = active();
+    selection.set(id);
+    try {
+      if (await props.onChoose(name, id === createItem, remote) && current()) props.close();
+    } finally {
+      if (current()) selection.set(null);
+    }
   });
   const loadMore = task(async () => {
     const current = key();
@@ -130,9 +148,10 @@ export function RefPalette(props: RefPaletteProps) {
     if (current !== key()) return;
     if (!next) showToast(() => failureText(null), { tone: "error" });
     else if (next.error) showToast(() => failureText(next.error), { tone: "error" });
-    else page.mutate({ key: current, value: next });
+    else page.mutate({ search: search(), value: next });
   });
   const busy = () => props.locked || selecting.busy();
+  const updating = () => busy() || page.loading();
   const rows = () => refs()?.entries ?? [];
   const locals = () => rows().filter((entry) => !entry.remote);
   const remotes = () => rows().filter((entry) => entry.remote);
@@ -147,12 +166,12 @@ export function RefPalette(props: RefPaletteProps) {
       ? [{ id: prItem, label: t("prThread.open"), disabled: busy() }] : []),
     ...locals().map((entry) => ({ id: refId(entry), label: entry.name, group: t("branchPicker.localRefs"), disabled: busy() })),
     ...remotes().map((entry) => ({ id: refId(entry), label: entry.name, group: t("branchPicker.remoteRefs"), disabled: busy() })),
-    ...(newRef() ? [{ id: createItem, label: createLabel(), disabled: busy() }] : []),
+    ...(newRef() ? [{ id: createItem, label: createLabel(), disabled: updating() }] : []),
     ...(refs()?.hasMore
-      ? [{ id: moreItem, label: t("branchPicker.more"), disabled: loadMore.busy() || selecting.busy() }]
+      ? [{ id: moreItem, label: t("branchPicker.more"), disabled: loadMore.busy() || updating() }]
       : []),
-    ...(key() && !query().trim() && !page.loading() || error()
-      ? [{ id: refreshItem, label: refreshLabel(), disabled: busy() || loadMore.busy() }] : []),
+    ...(key() && !query().trim() && (refs() || !page.loading()) || error()
+      ? [{ id: refreshItem, label: refreshLabel(), disabled: updating() || loadMore.busy() }] : []),
   ];
   const emptyText = () => {
     if (!key()) return t("failure.disconnected");
@@ -175,7 +194,7 @@ export function RefPalette(props: RefPaletteProps) {
       query={query()}
       filterable={false}
       separated
-      loading={page.loading()}
+      loading={page.loading() && !refs()}
       placeholder={t("branchPicker.search")}
       accessibilityLabel={t("branchPicker.switch")}
       empty={<Txt tone={refs()?.invalidQuery ? "warning" : "3"}>{emptyText()}</Txt>}
@@ -184,7 +203,7 @@ export function RefPalette(props: RefPaletteProps) {
       onQueryChange={(value) => query.set(value)}
       renderItem={(item) => (
         <If when={match(item.id)} else={actionRow(item.id)}>
-          {(entry) => <BranchRow entry={entry()} selected={props.selected?.(entry()) === true} />}
+          {(entry) => <BranchRow entry={entry()} selected={props.selected?.(entry()) === true} pending={selection() === item.id} />}
         </If>
       )}
       onSelect={(id) => {
@@ -201,7 +220,7 @@ export function RefPalette(props: RefPaletteProps) {
         else {
           const entry = match(id);
           const name = id === createItem ? newRef() : entry?.name;
-          if (name) void selecting(name, id === createItem, entry?.remote === true);
+          if (name) void selecting(id, name, entry?.remote === true);
         }
       }}
     />
@@ -213,7 +232,7 @@ function Picker(props: { checkout: ThreadRef; anchored?: boolean; maxHeight?: nu
   const scope = () => {
     const value = thread();
     return value && isOnline(value.envId)
-      ? JSON.stringify([value.worktreePath, value.branchPickerName, value.gitStatus?.refsRevision])
+      ? JSON.stringify([threadKey(value), value.worktreePath])
       : null;
   };
   const enabled = () => {
@@ -223,6 +242,7 @@ function Picker(props: { checkout: ThreadRef; anchored?: boolean; maxHeight?: nu
   return (
     <RefPalette
       scope={scope()}
+      revision={JSON.stringify([thread()?.branchPickerName, thread()?.gitStatus?.refsRevision])}
       load={(query, more, refresh) => loadBranchPicker(props.checkout, query, more, refresh)}
       onChoose={async (name, create) => enabled() && await choose(props.checkout, name, create)}
       locked={!enabled()}

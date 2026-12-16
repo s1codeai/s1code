@@ -181,7 +181,20 @@ impl From<&ContextRecord> for SelectionContextView {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct CommandOutputView {
+    pub head: String,
+    pub tail: String,
+    pub omitted: f64,
+    pub error: Option<crate::codes::FailureCode>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct ItemView {
+    pub output_deferred: Option<bool>,
+    pub delivery: Option<crate::codes::Delivery>,
+    pub failure: Option<crate::codes::FailureCode>,
+    pub failure_detail: Option<String>,
+    pub client_msg_id: Option<String>,
     pub item_id: String,
     pub turn_id: String,
     pub kind: ItemKind,
@@ -393,6 +406,9 @@ fn secret_request(body: &ItemBody) -> Option<SecretRequestView> {
 
 fn shared_fields(i: &Item) -> ItemView {
     ItemView {
+        delivery: None,
+        failure: None,
+        failure_detail: None,
         item_id: i.item_id.to_string(),
         turn_id: i.turn_id.to_string(),
         kind: ItemKind::from(&i.body),
@@ -421,6 +437,7 @@ fn user_message(
     view.selection_context = selection_contexts(context, text);
     view.attachments = attachments.iter().map(attachment).collect();
     view.delegated_by = delegated_from.map(|d| d.agent_id.clone());
+    view.client_msg_id = client_msg_id.map(ToString::to_string);
     view.wake = client_msg_id.is_some_and(|id| id.as_str().starts_with("s1-wake:"));
 }
 
@@ -492,6 +509,7 @@ fn command_output(view: &mut ItemView, command: &str, output: &CommandOutput) {
     view.command = command.to_owned();
     view.program = s1_protocol::shell::command_program(command);
     view.target = command.to_owned();
+    view.output_deferred = output.deferred.then_some(true);
     view.output_head = output.head.clone();
     view.output_tail = output.tail.clone();
     view.omitted_bytes = output.omitted_bytes as f64;
@@ -545,6 +563,7 @@ fn system_code(
         code,
         params.get("error").and_then(serde_json::Value::as_str),
     ) {
+        (AgentError, Some("dispatch_invalidated")) => SystemCode::DispatchInvalidated,
         (AgentError, Some("agent_disabled")) => SystemCode::AgentDisabled,
         (AgentError, Some("agent_not_found")) if params.contains_key("detail") => {
             SystemCode::AgentNotInstalled

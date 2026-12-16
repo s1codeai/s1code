@@ -94,19 +94,19 @@ test("fenced mermaid renders in the sandbox while a hostile diagram reaches no n
   const foreign = foreignRequests(page);
   await startScenario(page, "render", `Render the samples probe=${probe.origin}`);
   await expect(page.getByText("Render samples", { exact: true }).filter({ visible: true })).toBeVisible({ timeout: 20000 });
-  const diagrams = await frameWith(page, "#d svg", 2);
-  const heights: number[] = [];
-  for (const diagram of diagrams) {
-    expect(await diagram.evaluate(() => window.origin)).toBe("null");
-    const box = await (await diagram.frameElement()).boundingBox();
-    if (box && box.height > 0) heights.push(box.height);
+  const diagrams = page.getByTestId("mermaid-diagram").filter({ visible: true }).locator("iframe");
+  await expect(diagrams).toHaveCount(2, { timeout: 20000 });
+  const labels: (string | null)[] = [];
+  for (const frame of await diagrams.all()) {
+    await expect(frame).toHaveCSS("opacity", "1", { timeout: 20000 });
+    const drawing = frame.contentFrame().locator("#d svg");
+    await expect(drawing).toBeVisible();
+    expect(await drawing.evaluate(() => window.origin)).toBe("null");
+    const box = await frame.boundingBox();
+    expect(box!.height).toBeGreaterThanOrEqual(80);
+    expect(box!.height).toBeLessThanOrEqual(2000);
+    labels.push(await drawing.textContent());
   }
-  expect(heights.length).toBeGreaterThanOrEqual(2);
-  for (const height of heights) {
-    expect(height).toBeGreaterThanOrEqual(80);
-    expect(height).toBeLessThanOrEqual(2000);
-  }
-  const labels = await Promise.all(diagrams.map((diagram) => diagram.locator("#d svg").textContent()));
   expect(labels.some((label) => label?.includes("Output"))).toBe(true);
   const toggle = page.getByTestId("mermaid-toggle").filter({ visible: true }).first();
   const code = page.getByTestId("mermaid-code").filter({ visible: true });

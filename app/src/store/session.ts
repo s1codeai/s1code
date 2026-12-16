@@ -3,7 +3,7 @@ import { batch, computed, signal } from "nsh";
 import { Client } from "s1-native";
 import type { AgentView, ApprovalView, Connection, EnvironmentView, ProjectView, SettingsView, ThreadListUpdate, ThreadRef, ThreadView } from "./types";
 import { later } from "../lib/timers";
-import { recoveryTracker } from "./recovery";
+import { recovering, recoveryTracker } from "./recovery";
 import { connectWeb } from "./web";
 
 export const LOCAL = "local";
@@ -90,6 +90,10 @@ export const environmentOf = (envId: string) => environmentsSignal().find((env) 
 export const isInterrupted = (envId: string) => recovery.interrupted(envId, environmentOf(envId)?.connection);
 export const localEnvironment = () => environmentOf(LOCAL);
 export const isOnline = (envId: string) => environmentOf(envId)?.connection === "online";
+export function canSend(envId: string): boolean {
+  const connection = environmentOf(envId)?.connection;
+  return connection === "online" || (connection !== undefined && recovering[connection]);
+}
 export const canManageLinks = (thread: ThreadRef & { archived: boolean }) =>
   !thread.archived && isOnline(thread.envId) && environmentOf(thread.envId)?.manageLinks === true;
 export const canWriteSourceControl = (thread: ThreadRef & { archived: boolean }) =>
@@ -212,12 +216,17 @@ export function approvalsFor(threadId: string | null, envId?: string | null): re
   return env === undefined ? [] : grouped.get(threadKey({ envId: env, threadId })) ?? [];
 }
 
-export function mergeThreadRows(previous: ThreadView[], changes: ThreadView[]): ThreadView[] {
-  const replacing = new Set(changes.map((row) => row.threadId));
+export function mergeThreadRows(previous: ThreadView[], changes: ThreadView[], replaced?: ThreadView[], removed: string[] = []): ThreadView[] {
+  if (!changes.length && !removed.length) return previous;
+  const replacing = new Set(removed);
+  for (const row of changes) replacing.add(row.threadId);
   const next: ThreadView[] = [];
   let index = 0;
   for (const row of previous) {
-    if (replacing.has(row.threadId)) continue;
+    if (replacing.has(row.threadId)) {
+      replaced?.push(row);
+      continue;
+    }
     while (index < changes.length) {
       const update = changes[index];
       if (!update || row.updatedAt > update.updatedAt || (row.updatedAt === update.updatedAt && row.threadId < update.threadId)) break;
@@ -230,12 +239,13 @@ export function mergeThreadRows(previous: ThreadView[], changes: ThreadView[]): 
   return next;
 }
 
-function receiveThreads(envId: string, { reset, threads }: ThreadListUpdate) {
-  const next = reset ? threads : mergeThreadRows(threadsByEnv.of(envId), threads);
-  const previous = threadsSignal();
+function receiveThreads(envId: string, { reset, threads, removed }: ThreadListUpdate) {
+  const rows = threadsByEnv.of(envId);
+  const previous = reset ? rows : [];
+  const next = reset ? threads : mergeThreadRows(rows, threads, previous, removed);
   threadsByEnv.set(envId, next);
   threadsArrived.emit();
-  if (isLive()) threadsChanged.emit(previous, threadsSignal());
+  if (isLive() && previous.length) threadsChanged.emit(previous, threads);
 }
 
 const subscriptions = new Map<string, () => void>();
@@ -292,7 +302,7 @@ function subscribe(envId: string) {
   receiveSettings(envId, Client.settings(envId));
   projectsByEnv.set(envId, Client.projects(envId));
   agentsByEnv.set(envId, Client.agents(envId));
-  receiveThreads(envId, { reset: true, threads: Client.threads(envId) });
+  receiveThreads(envId, { reset: true, threads: Client.threads(envId), removed: [] });
   startHooks(envId);
 }
 
@@ -308,9 +318,7 @@ function syncSubscriptions(next: EnvironmentView[]) {
       projectsByEnv.drop(envId);
       agentsByEnv.drop(envId);
       settingsByEnv.set(Object.fromEntries(Object.entries(settingsByEnv()).filter(([key]) => key !== envId)));
-      const previous = threadsSignal();
       threadsByEnv.drop(envId);
-      if (isLive()) threadsChanged.emit(previous, threadsSignal());
     });
   }
 }

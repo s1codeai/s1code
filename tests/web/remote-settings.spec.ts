@@ -1,20 +1,10 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { connect } from "node:net";
 import { once } from "node:events";
 import { framedSession } from "../connect/session.mjs";
 import { startPeer } from "./daemon";
+import { pairFromEnvironments } from "./pairing";
 import { holdUsage } from "./usage";
-
-async function pair(page: Page, link: string) {
-  await page.getByTestId("env-remote-add").click();
-  const dialog = page.getByTestId("pair-dialog");
-  await dialog.getByTestId("pair-link").locator("input").fill(link);
-  await dialog.getByTestId("pair-continue").click();
-  await expect(dialog.getByTestId("pair-preview")).toBeVisible();
-  await dialog.getByTestId("pair-device-name").locator("input").fill("Browser fixture");
-  await dialog.getByTestId("pair-connect").click();
-  await expect(dialog).toBeHidden();
-}
 
 test("remote environments can be renamed, switched off and shared from Settings", async ({ page }) => {
   const peer = await startPeer();
@@ -22,7 +12,7 @@ test("remote environments can be renamed, switched off and shared from Settings"
     await page.goto("/");
     await page.getByTestId("sidebar").getByRole("button", { name: "Settings", exact: true }).click();
     await page.getByRole("button", { name: "Environments", exact: true }).click();
-    await pair(page, peer.invitation().href);
+    await pairFromEnvironments(page, peer.invitation().href);
     await page.getByTestId("env-show-list").click();
 
     const status = page.getByTestId(/^env-remote-status-/);
@@ -80,7 +70,7 @@ test("usage opens on the machine picked elsewhere and keeps its totals until a d
     await page.goto("/");
     await id("nav-settings").click();
     await id("settings-nav-environment").click();
-    await pair(page, peer.invitation().href);
+    await pairFromEnvironments(page, peer.invitation().href);
 
     await id("settings-nav-providers").click();
     await id("providers-target").click();
@@ -154,7 +144,7 @@ test("a paired desktop joining the update plan can be updated from the sidebar w
     await page.goto("/");
     await id("nav-settings").click();
     await id("settings-nav-environment").click();
-    await pair(page, peer.invitation().href);
+    await pairFromEnvironments(page, peer.invitation().href);
     await id("env-show-list").click();
     await expect(page.getByTestId(/^env-remote-status-/)).toHaveText(/^Connected · /);
     await id("settings-nav-about").click();

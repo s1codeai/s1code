@@ -21,7 +21,7 @@ use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::rpc::EventFrame;
 use s1_provider::{
     AgentRegistry, AgentSpec, ApprovalRequest, BoxFuture, DriverCommand, DriverEvent, DriverHandle,
-    Env, LaunchCommand, Provider, ProviderStatus, SessionConfig,
+    Env, LaunchCommand, Prompt, Provider, ProviderStatus, SessionConfig,
 };
 use s1_transport::Connection;
 use tokio::sync::mpsc;
@@ -74,7 +74,7 @@ fn fake_driver(log: Log) -> DriverHandle {
         while let Some(cmd) = rx.recv().await {
             log.lock().unwrap().push(cmd.clone());
             match cmd {
-                DriverCommand::Prompt { text, .. } if text.contains("late end") => {
+                DriverCommand::Prompt(Prompt { text, .. }) if text.contains("late end") => {
                     let streamed = [
                         ("late:reasoning", DeltaChannel::Thought, "Plan", "Plan"),
                         (
@@ -110,7 +110,7 @@ fn fake_driver(log: Log) -> DriverHandle {
                         usage: Usage::default(),
                     });
                 }
-                DriverCommand::Prompt { text, .. } => {
+                DriverCommand::Prompt(Prompt { text, .. }) => {
                     turn += 1;
                     let kind_wide = text.contains("kind");
                     command = if kind_wide {

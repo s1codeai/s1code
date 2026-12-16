@@ -624,6 +624,7 @@ impl UpdateHost for Script {
                     version: recovery.protocol,
                     client_name: "test".into(),
                     client_version: target.into(),
+                    joins_parts: false,
                 })
                 .await
                 .map_err(Problem::from)?;

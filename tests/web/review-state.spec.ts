@@ -1,13 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seededThread, selectSeededThread } from "./checkout";
-import { call } from "./daemon";
+import { call, startPeer } from "./daemon";
+import { pairInSettings } from "./pairing";
 
 const url = "https://github.com/example/repo/pull/9";
 const title = "Validate the marker";
 const sha = "a".repeat(40);
 const job = "https://github.com/example/repo/actions/runs/21/job/42";
 
-async function fixture(page: Page, baseURL: string, mode: "ready" | "draft" | "conflict" | "stack" | "missing" | "watch" | "hold" | "skip" | "slow" | "offHead" | "reuse" = "ready") {
+async function fixture(page: Page, baseURL: string, mode: "ready" | "draft" | "conflict" | "stack" | "missing" | "watch" | "hold" | "skip" | "slow" | "offHead" | "reuse" | "reading" | "grouping" | "validate" = "ready") {
   const env = await call<{ projects: { project_id: string; name: string }[] }>(baseURL, "env.subscribe");
   const project = env.result?.projects.find(({ name }) => name === "repo")!;
   const repository = { project_id: project.project_id, project_name: project.name, host: "github.com", name: "example/repo" };
@@ -18,7 +19,7 @@ async function fixture(page: Page, baseURL: string, mode: "ready" | "draft" | "c
     checks_state: "failing", comment_count: 4, author: { login: "viewer" } };
   const checks = [{ name: "test", status: "success" }, { name: "marker", status: "failure", url: job },
     { name: "lint", status: "failure" }];
-  const state = { listings: 0, descriptions: 0, logs: [] as { name?: string; url?: string }[], reacted: false, sent: 0, prepared: 0, failed: false, resolved: false, reply: "", stackFailure: mode === "stack", readCount: 0 };
+  const state = { activityTags: [] as (string | undefined)[], validators: [] as string[], listings: 0, descriptions: 0, logs: [] as { name?: string; url?: string }[], reacted: false, sent: 0, prepared: 0, failed: false, resolved: false, reply: "", stackFailure: mode === "stack", readCount: 0 };
   if (mode === "skip") {
     snapshot.checks_state = "passing";
     checks[1]!.status = "success";
@@ -44,10 +45,34 @@ async function fixture(page: Page, baseURL: string, mode: "ready" | "draft" | "c
         route.send(JSON.stringify(frame));
       });
     }
-    if (mode === "watch") {
+    if (mode === "grouping") {
       let seq = 0;
       server.onMessage((data) => {
         const frame = JSON.parse(String(data));
+        if (frame.result?.env_seq != null) seq = frame.result.env_seq;
+        if (frame.stream === "env") frame.seq = seq = Math.max(seq + 1, frame.seq);
+        const projects = frame.result?.projects ?? (frame.event?.type === "project_upserted" ? [frame.event.project] : []);
+        for (const current of projects) {
+          if (current.project_id !== project.project_id) continue;
+          delete current.repository_identity;
+          push = () => route.send(JSON.stringify({ stream: "env", seq: ++seq, event: { type: "project_upserted", project: {
+            ...current, repository_identity: { canonical_key: "github.com/example/repo", root_path: current.workspace_root },
+          } } }));
+        }
+        route.send(JSON.stringify(frame));
+      });
+    }
+    if (mode === "watch" || mode === "reading") {
+      let seq = 0;
+      server.onMessage((data) => {
+        const frame = JSON.parse(String(data));
+        if (mode === "reading" && frame.result?.mode === "snapshot" && frame.result.turns?.length) {
+          const { turn_id, started_at } = frame.result.turns[0];
+          frame.result.items = Array.from({ length: 60 }, (_, index) => ({
+            item_id: `msg_${index}`, turn_id, status: "completed", kind: "user_msg", text: `Read message ${index}`,
+            created_at: started_at + index, updated_at: started_at + index,
+          }));
+        }
         if (frame.result?.env_seq != null) seq = frame.result.env_seq;
         if (frame.stream === "env") seq = frame.seq;
         const threads = frame.result?.threads ?? (frame.event?.type === "thread_upserted" ? [frame.event.thread] : []);
@@ -85,11 +110,18 @@ async function fixture(page: Page, baseURL: string, mode: "ready" | "draft" | "c
         }
         if (state.failed) return fail("rate-limited");
         if (params.tab === "changes") state.readCount++;
-        send({ snapshot, checks, checks_complete: true, merge_methods: ["merge"], can_mark_ready: snapshot.is_draft, commits: [], reviews: [],
+        const panel = { snapshot, checks, checks_complete: true, merge_methods: ["merge"], can_mark_ready: snapshot.is_draft, commits: [], reviews: [],
           head_sha: head, permissions: { viewer: "viewer", can_approve: false, can_edit: true, can_edit_maintainers: false,
             can_request_reviewers: false, can_label: false, can_resolve: true, can_delete_branch: false, can_enable_auto_merge: false,
             auto_merge_enabled: false, labels: [], reviewers: [] }, body: "Check the marker.",
-          patch: "diff --git a/a.txt b/a.txt\n--- /dev/null\n+++ b/a.txt\n@@ -0,0 +1,1 @@\n+" + (head === sha ? "hello" : "changed") + "\n" });
+          patch: "diff --git a/a.txt b/a.txt\n--- /dev/null\n+++ b/a.txt\n@@ -0,0 +1,1 @@\n+" + (head === sha ? "hello" : "changed") + "\n" };
+        if (mode === "validate" && params.tab === "description") {
+          state.validators.push(params.if_none_match);
+          if (state.validators.length === 2) return send({ not_modified: "original" });
+          if (state.validators.length === 3) return send({ etag: "new", body: { ...panel, body: "New review instructions." } });
+          return send({ etag: "original", body: panel });
+        }
+        send(panel);
       } else if (op === "sourceControl.pullRequest.reviewGuide") {
         send({ current_head_sha: sha, can_generate: true, guide: {
           head_sha: sha, agent_id: "fake", model_id: "fake-text", generated_at: 100,
@@ -97,6 +129,26 @@ async function fixture(page: Page, baseURL: string, mode: "ready" | "draft" | "c
         } });
       } else if (op === "sourceControl.pullRequest.activity") {
         const comment = { id: "first", kind: "review-comment", author: "reviewer", created_at: timestamp, body: "Check the boundary.", reactions: [] };
+        if (mode === "validate") {
+          state.activityTags.push(params.if_none_match);
+          const more = params.cursor === "next";
+          if (!more && params.if_none_match === "thread-start") return send({ not_modified: "thread-start" });
+          const version = Math.ceil(state.activityTags.length / 2);
+          const entry = { ...comment, kind: "issue-comment", id: more ? "last" : "first", body: more ? `Latest note ${version}` : "Initial note" };
+          return send({ etag: more ? `page-${version}` : "thread-start", body: {
+            comments: [entry], threads: [], reactions: [], commits: [], next_cursor: more ? undefined : "next",
+          } });
+        }
+        if (mode === "reading") {
+          if (!params.cursor) return send({ comments: [{ ...comment, kind: "issue-comment", id: "comment-0", body: "Review note **0**" }],
+            threads: [], reactions: [], commits: [], next_cursor: "next" });
+          checkoutStarted.resolve();
+          await checkoutGate.promise;
+          const comments = Array.from({ length: 300 }, (_, index) => ({
+            ...comment, kind: "issue-comment", id: `comment-${index}`, body: `Review note **${index}**`,
+          }));
+          return send({ comments, threads: [], reactions: [], commits: [] });
+        }
         const reactions = state.reacted ? [{ content: "thumbs-up", count: 1, viewer_has_reacted: true, actors: ["viewer"] }] : [];
         send({ comments: [], commits: [], reactions: [], threads: [{ id: "one", path: "a.txt", line: 1, side: "right",
           resolved: state.resolved, outdated: false, truncated: false, comments: [{ ...comment, reactions },
@@ -236,6 +288,29 @@ test("missing PR reports a single error and suggests checking the issue number",
   await expect(id("pr-panel")).toContainText(/issue number/i);
 });
 
+test("revalidating a PR keeps its description on an unchanged receipt and replaces it on edit", async ({ page, baseURL }) => {
+  const { open, id, state } = await fixture(page, baseURL!, "validate");
+  await open();
+  const description = id("pr-description");
+  await expect(description).toContainText("Check the marker.");
+  await expect(id("pr-panel")).toContainText("Latest note 1");
+  await id("pr-panel-options").click();
+  await id("pr-refresh").click();
+  await expect(id("pr-refresh")).toBeHidden();
+  await id("pr-panel-options").click();
+  await expect(id("pr-refresh")).toBeEnabled();
+  await expect(description).toContainText("Check the marker.");
+  expect(state.validators).toEqual(["", "original"]);
+  await expect(id("pr-panel")).toContainText("Latest note 2");
+  await expect(id("pr-panel")).toContainText("Initial note");
+  expect(state.activityTags).toEqual(["", "", "thread-start", "page-1"]);
+  await id("pr-refresh").click();
+  await expect(description).toContainText("New review instructions.");
+  expect(state.validators).toEqual(["", "original", "original"]);
+  await expect(id("pr-panel")).toContainText("Latest note 3");
+  expect(state.activityTags.slice(-2)).toEqual(["thread-start", "page-2"]);
+});
+
 test("rate limit keeps the last successful detail and list", async ({ page, baseURL }) => {
   const { open, id, state } = await fixture(page, baseURL!);
   await open();
@@ -261,16 +336,85 @@ test("failed stack lookup blocks merge until retry and shows parent without a li
   await expect(id("pr-merge")).toHaveCount(0);
 });
 
+test("review shows results from a responding environment while another remains silent", async ({ page, baseURL }) => {
+  const peer = await startPeer();
+  const blocked = Promise.withResolvers<void>();
+  let hold = false;
+  const waiting: (() => void)[] = [];
+  try {
+    const invitation = peer.invitation();
+    await page.routeWebSocket((url) => url.host === invitation.host && url.pathname === "/ws", (route) => {
+      const server = route.connectToServer();
+      server.onMessage((data) => {
+        if (!hold) return route.send(data);
+        waiting.push(() => route.send(data));
+        blocked.resolve();
+      });
+    });
+    const { id } = await fixture(page, baseURL!);
+    await pairInSettings(page, invitation.href);
+    hold = true;
+    await id("nav-review").click();
+    await blocked.promise;
+    await expect(id("forge-row")).toContainText(title);
+    await expect(id("forge-refresh")).toBeDisabled();
+    hold = false;
+    for (const pass of waiting) pass();
+    await expect(id("forge-refresh")).toBeEnabled();
+    await expect(id("forge-row")).toHaveCount(1);
+  } finally {
+    await peer.stop();
+  }
+});
+
+test("chat scroll and input stay independent of a pending review and a long discussion", async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 1440, height: 800 });
+  const { id, started, release } = await fixture(page, baseURL!, "reading");
+  await selectSeededThread(page);
+  await id("details-links").click();
+  await id("details-pr-open").click();
+  await expect(id("pr-panel")).toBeVisible();
+  await started;
+  const chat = id("conversation");
+  const editor = id("composer-input").locator("textarea");
+  const older = chat.getByText("Read message 0", { exact: true });
+  await expect(chat.getByText("Read message 59", { exact: true })).toBeInViewport();
+  await chat.hover();
+  await page.mouse.wheel(0, -20000);
+  await expect(older).toBeInViewport();
+  await editor.fill("Keep this draft");
+  await expect(id("composer-input")).toContainText("Keep this draft");
+  const comments = id("pr-review-comment");
+  await expect(comments.first()).toContainText("Review note 0");
+  release();
+  await expect(id("pr-review-activity")).toContainText("300");
+  expect(await comments.count()).toBeLessThan(60);
+  await expect(older).toBeInViewport();
+  await expect(id("composer-input")).toContainText("Keep this draft");
+  await comments.first().hover();
+  await page.mouse.wheel(0, 100000);
+  await expect(id("pr-panel")).toContainText("Review note 299");
+  await expect(older).toBeInViewport();
+  await id("scroll-bottom").click();
+  await expect(chat.getByText("Read message 59", { exact: true })).toBeInViewport();
+});
+
 test("a watched head change keeps the displayed patch pinned until accepted", async ({ page, baseURL }) => {
-  const { open, id, push } = await fixture(page, baseURL!, "watch");
+  const { open, id, push, state } = await fixture(page, baseURL!, "watch");
   await open();
   await id("pr-tab-code").click();
   await expect(id("pr-changes")).toContainText("hello");
+  await id("pr-tab-summary").click();
+  await expect(id("pr-changes")).toHaveCount(0);
+  await id("pr-tab-code").click();
+  await expect(id("pr-changes")).toContainText("hello");
+  expect(state.readCount).toBe(1);
   push();
   await expect(id("pr-new-commits")).toContainText("aaaaaaaa");
   await expect(id("pr-changes")).toContainText("hello");
   await id("pr-new-commits").getByText("Load new commits").click();
   await expect(id("pr-changes")).toContainText("changed");
+  expect(state.readCount).toBe(2);
   await expect(id("pr-new-commits")).toHaveCount(0);
 });
 
@@ -481,11 +625,12 @@ test("Review stays open when the chat list arrives after it opens", async ({ pag
   await expect(page.getByTestId("review-page")).toBeVisible();
 });
 
-test("returning to Review reuses the fresh list and description", async ({ page, baseURL }) => {
-  const { open, id, state } = await fixture(page, baseURL!);
+test("returning to Review reuses the fresh list and description after the workspace identity arrives", async ({ page, baseURL }) => {
+  const { open, id, state, push } = await fixture(page, baseURL!, "grouping");
   await open();
   await expect(id("pr-description")).toContainText("Check the marker.");
   const initial = [state.listings, state.descriptions];
+  push();
   await selectSeededThread(page);
   await expect(id("pr-panel")).toHaveCount(0);
   await open();

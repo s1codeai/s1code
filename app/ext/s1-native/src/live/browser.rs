@@ -22,6 +22,8 @@ use tokio::{
 };
 
 const PREFIX: &str = "remote-environment/";
+const BUFFERED_LIMIT: usize = 256 * 1024;
+const DRAIN_CHECK: Duration = Duration::from_millis(20);
 struct Browser(System);
 
 use super::browser_host::{self, BrowserOperation};
@@ -147,7 +149,7 @@ impl Host for Browser {
             let transport = sys.websocket.ok_or(Failure::EndpointUnavailable)?;
             let (opened, ready) = oneshot::channel();
             let mut opened = Some(opened);
-            let (data, rx) = mpsc::channel(64);
+            let (data, rx) = mpsc::unbounded_channel();
             let mut data = Some(data);
             let queued = Rc::new(std::cell::Cell::new(0usize));
             let received = queued.clone();
@@ -160,7 +162,7 @@ impl Host for Browser {
                 WebSocketEvent::Message(WebSocketData::Bytes(bytes)) => {
                     let total = received.get().saturating_add(bytes.len());
                     if total > SOCKET_MESSAGE_LIMIT
-                        || data.as_ref().is_some_and(|tx| tx.try_send(bytes).is_err())
+                        || data.as_ref().is_some_and(|tx| tx.send(bytes).is_err())
                     {
                         data.take();
                     } else {
@@ -192,6 +194,7 @@ impl Host for Browser {
                 rx,
                 chunk: Vec::new(),
                 offset: 0,
+                draining: None,
             }))
         }
         .boxed_local()
@@ -204,6 +207,9 @@ impl Host for Browser {
     }
     fn now(&self) -> i64 {
         nsh_core::time::unix_ms() as i64
+    }
+    fn elapsed(&self) -> Duration {
+        crate::clock::elapsed()
     }
     fn https(&self) -> bool {
         self.0
@@ -277,9 +283,23 @@ struct Socket {
     _slot: nsh_core::element::Held,
     queued: Rc<std::cell::Cell<usize>>,
     task: Box<dyn WebSocketTask>,
-    rx: mpsc::Receiver<Vec<u8>>,
+    rx: mpsc::UnboundedReceiver<Vec<u8>>,
     chunk: Vec<u8>,
     offset: usize,
+    draining: Option<LocalBoxFuture<'static, ()>>,
+}
+impl Socket {
+    fn poll_drained(&mut self, cx: &mut Context<'_>) -> Poll<()> {
+        while self.task.buffered_amount() >= BUFFERED_LIMIT {
+            let draining = self
+                .draining
+                .get_or_insert_with(|| nsh_core::element::timer(DRAIN_CHECK).boxed_local());
+            std::task::ready!(draining.poll_unpin(cx));
+            self.draining = None;
+        }
+        self.draining = None;
+        Poll::Ready(())
+    }
 }
 impl AsyncRead for Socket {
     fn poll_read(
@@ -306,12 +326,10 @@ impl AsyncRead for Socket {
 impl AsyncWrite for Socket {
     fn poll_write(
         mut self: Pin<&mut Self>,
-        _cx: &mut Context<'_>,
+        cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
-        if self.task.buffered_amount() > SOCKET_MESSAGE_LIMIT {
-            return Poll::Ready(Err(io::ErrorKind::ConnectionAborted.into()));
-        }
+        std::task::ready!(self.poll_drained(cx));
         let n = buf.len().min(SOCKET_CHUNK);
         Poll::Ready(
             self.task

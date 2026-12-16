@@ -16,12 +16,11 @@ impl Site {
         Self { root }
     }
     pub(super) fn serves(request: &Request<Incoming>) -> bool {
-        use s1_protocol::remote::{DESCRIPTOR, PAIR, RPC_TICKET, SOCKET, TOKEN};
+        use s1_protocol::remote::{PAIR, SOCKET};
+        let path = request.uri().path();
         matches!(*request.method(), Method::GET | Method::HEAD)
-            && !matches!(
-                request.uri().path(),
-                DESCRIPTOR | PAIR | SOCKET | TOKEN | RPC_TICKET | "/healthz"
-            )
+            && !matches!(path, PAIR | SOCKET | "/healthz")
+            && !super::CALLS.contains(&path)
     }
     pub(super) fn available(&self) -> bool {
         self.root.join("index.html").is_file()

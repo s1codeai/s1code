@@ -41,35 +41,49 @@ const same = (left: ModelSelectionView, right: ModelSelectionView | undefined | 
 
 export type CommitTiming = "now" | "soon" | "held";
 
-const settleDelay = 180;
-const answerDelay = 1500;
+export type ChooseModel = (selection: ModelSelectionView) => void | Promise<void>;
 
-export function selectionDraft(source: () => ModelSelectionView | undefined, commit: (selection: ModelSelectionView) => void) {
+const settleDelay = 180;
+
+function selectionDraft(props: PickerSource) {
   const draft = signal<ModelSelectionView | null>(null);
   const sending = pending();
-  const answer = pending();
-  let unsent: ModelSelectionView | undefined;
+  let unsent: (() => void) | undefined;
+  const clear = () => {
+    draft.set(null);
+    props.preview(null);
+  };
   const send = (next: ModelSelectionView) => {
     unsent = undefined;
-    answer.after(answerDelay, () => draft.set(null));
-    commit(next);
+    const saved = props.onChoose(next);
+    if (!saved) return clear();
+    const done = () => { if (untracked(draft) === next) clear(); };
+    void saved.then(done, done);
   };
-  watch(source, (current) => {
+  watch(() => props.selection, (current) => {
     const held = untracked(draft);
-    if (held && !unsent && same(held, current)) draft.set(null);
+    if (held && !unsent && same(held, current)) clear();
   });
   cleanup(() => {
-    if (unsent) commit(unsent);
+    unsent?.();
+    clear();
   });
   return {
-    current: () => draft() ?? source(),
+    current: () => draft() ?? props.selection,
     choose: (next: ModelSelectionView, timing: CommitTiming = "now") => {
       sending.cancel();
-      answer.cancel();
+      unsent = undefined;
       draft.set(next);
+      if (timing === "held") return;
+      props.preview(next);
       if (timing === "now") return send(next);
-      unsent = timing === "soon" ? next : undefined;
-      if (timing === "soon") sending.after(settleDelay, () => send(next));
+      const { envId, owner } = props;
+      unsent = () => {
+        unsent = undefined;
+        if (envId === props.envId && owner === props.owner) send(next);
+        else clear();
+      };
+      sending.after(settleDelay, unsent);
     },
   };
 }
@@ -81,7 +95,9 @@ export type PickerSource = {
   selection?: ModelSelectionView;
   agentLockReason?: string;
   resolveSelection?: SelectionResolver;
-  onChoose: (selection: ModelSelectionView) => void;
+  owner?: string;
+  preview: (selection: ModelSelectionView | null) => void;
+  onChoose: ChooseModel;
 };
 
 export const selectionResolver = (props: Pick<PickerSource, "envId" | "resolveSelection">): SelectionResolver =>
@@ -91,7 +107,7 @@ export type PickerState = ReturnType<typeof pickerState>;
 
 export function pickerState(props: PickerSource) {
   const resolve = selectionResolver(props);
-  const { current, choose } = selectionDraft(() => props.selection, (selection) => props.onChoose(selection));
+  const { current, choose } = selectionDraft(props);
   const agents = computed(() => props.catalog.filter((agent) => agent.enabled));
   const currentId = () => current()?.agentId;
   const active = computed(() => agents().find((entry) => entry.agentId === currentId()));

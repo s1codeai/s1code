@@ -25,7 +25,7 @@ function settingFailure(code: FailureCode | null | undefined): string {
 }
 
 export function persist(pending: Promise<ActionResult | void>, wording: FailureWording = settingFailure) {
-  pending.then((result) => {
+  return pending.then((result) => {
     if (result && !result.ok) report(result, wording);
   }).catch(() => failed());
 }

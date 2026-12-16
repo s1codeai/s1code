@@ -241,7 +241,7 @@ impl Runtime {
                 | DriverEvent::ResumeFailed { .. }
                 | DriverEvent::TurnCursor { .. }
                 | DriverEvent::Exited { .. }
-                | DriverEvent::SteerRejected { .. }
+                | DriverEvent::SteerRejected(_)
                 | DriverEvent::WakeStarted
                 | DriverEvent::BackgroundTasks(_)
                 | DriverEvent::GitStatus(_)
@@ -329,33 +329,28 @@ impl Runtime {
         self.emit(ThreadEvent::for_item(item));
     }
 
-    pub(super) fn seed_own_history(&self) {
-        let Ok(thread) = self.store().thread(&self.thread_id) else {
-            return;
-        };
+    pub(super) fn seed_own_history(&self) -> crate::store::StoreResult<()> {
+        let store = self.store();
+        let thread = store.thread(&self.thread_id)?;
         if thread.creation_source != CreationSource::Provider
-            || self
-                .store()
-                .agent_session(&self.thread_id)
-                .ok()
-                .flatten()
-                .is_some()
+            || store.agent_session(&self.thread_id)?.is_some()
+            || store
+                .pending_transfers_into(&self.thread_id)?
+                .iter()
+                .any(|transfer| transfer.source_thread_id == self.thread_id)
         {
-            return;
+            return Ok(());
         }
-        let Some(source_run_id) = self.store().last_run(&self.thread_id).ok().flatten() else {
-            return;
+        let Some(source_run_id) = store.last_run(&self.thread_id)? else {
+            return Ok(());
         };
-        let transfer = ContextTransfer::pending(
+        store.insert_transfer(&ContextTransfer::pending(
             TransferKind::Fork,
             &self.thread_id,
             &self.thread_id,
             Some(source_run_id),
             Actor::System,
             now_ms(),
-        );
-        if let Err(err) = self.store().insert_transfer(&transfer) {
-            tracing::warn!(thread = %self.thread_id, "subagent history seed failed: {err}");
-        }
+        ))
     }
 }

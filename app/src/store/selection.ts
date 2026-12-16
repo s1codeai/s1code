@@ -1,6 +1,7 @@
 import { batch, signal } from "nsh";
 import { Client } from "s1-native";
 import { mainFeed, sideFeed } from "./feed";
+import { launchHolding, launchOf } from "./launches";
 import { threadModel } from "./models";
 import { agentsIn, allThreads, connect, defaultEnvId, environmentOf, LOCAL, NO_WORKSPACE, onThreadsArrived, scratchProjectIn, settingsIn, workspacesIn } from "./session";
 import type { ForgeListKind, ModelSelectionView, PermissionMode, ProjectGroupView, ProjectView, PullRequestCheckoutView, ThreadView, WorkspaceRequest } from "./types";
@@ -8,6 +9,16 @@ import type { ForgeListKind, ModelSelectionView, PermissionMode, ProjectGroupVie
 export const forgePage = signal<ForgeListKind | null>(null);
 
 const composingNew = signal(false);
+const viewedLaunch = signal<string | null>(null);
+export const selectedLaunch = () => (currentThreadId() || forgePage() ? undefined : launchOf(viewedLaunch()));
+export function showLaunch(id: string | null) {
+  batch(() => {
+    mainFeed.close();
+    composingNew.set(true);
+    forgePage.set(null);
+    viewedLaunch.set(id);
+  });
+}
 const issueSeed = signal<{ projectId: string; url: string } | null>(null);
 export const draftIssue = () => issueSeed();
 export const clearDraftIssue = () => issueSeed.set(null);
@@ -74,9 +85,12 @@ export function newThreadPermission(envId: string, projectId?: string): Permissi
 }
 
 export function openThread(threadId: string, envId: string) {
+  const launch = launchHolding(threadId, envId);
+  if (launch) return showLaunch(launch.id);
   batch(() => {
     forgePage.set(null);
     composingNew.set(false);
+    viewedLaunch.set(null);
     if (mainFeed.watch(envId, threadId)) void Client.refreshGitStatus(envId, threadId);
   });
 }
@@ -91,8 +105,16 @@ export function startNewThread(target?: ProjectTarget, providerId?: string) {
     draftRevision.update((revision) => revision + 1);
     workspaceSeed.set(null);
     clearDraftIssue();
-    mainFeed.close();
-    composingNew.set(true);
+    showLaunch(null);
+  });
+}
+
+export function seedNewThread(target: ProjectTarget, workspace: WorkspaceRequest, issueUrl: string | undefined) {
+  const { projectId } = target;
+  batch(() => {
+    setNewThreadTarget(target);
+    workspaceSeed.set(projectId && workspace.pullRequestCheckout ? { projectId, request: workspace } : null);
+    issueSeed.set(projectId && issueUrl ? { projectId, url: issueUrl } : null);
   });
 }
 

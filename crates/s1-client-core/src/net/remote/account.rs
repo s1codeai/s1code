@@ -1,4 +1,4 @@
-use super::{Failure, Url, delay, fetch, http, now};
+use super::{Failure, HTTP_LIMIT, Url, delay, fetch, http, now};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
@@ -95,6 +95,7 @@ async fn post_form(url: String, body: &str) -> Result<(u16, Vec<u8>), Failure> {
             "application/x-www-form-urlencoded".into(),
         )],
         body.as_bytes().to_vec(),
+        HTTP_LIMIT,
     )
     .await
 }
@@ -125,6 +126,7 @@ async fn open_dev_browser(origin: &str) -> Result<String, Failure> {
         format!("{origin}/v1/dev_browser"),
         vec![],
         vec![],
+        HTTP_LIMIT,
     )
     .await?;
     if status != 200 {

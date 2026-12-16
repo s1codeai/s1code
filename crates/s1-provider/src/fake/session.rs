@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use s1_protocol::shell::is_compact_command;
 
 use super::*;
+use crate::Prompt;
 
 const CURSOR: &str = "fake-turn-";
 const TURN_TOKENS: u64 = 23_600;
@@ -124,11 +125,12 @@ impl Session {
     async fn run(mut self, mut commands: mpsc::UnboundedReceiver<DriverCommand>) {
         while let Some(command) = commands.recv().await {
             match command {
-                DriverCommand::Prompt {
+                DriverCommand::Prompt(Prompt {
                     text,
                     attachments,
                     wake,
-                } => {
+                    ..
+                }) => {
                     self.turns += 1;
                     let compacting = is_compact_command(&text);
                     if !compacting {

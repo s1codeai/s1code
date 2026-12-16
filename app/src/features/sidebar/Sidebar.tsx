@@ -2,7 +2,8 @@ import { SidebarUpdate } from "../updates/SidebarUpdate";
 import { cleanup, effect, lifecycle, signal, View, Scroll } from "nsh";
 import { t } from "nsh/i18n";
 import { allThreads, source, threadKey } from "../../store/session";
-import { currentThread, currentThreadId, forgePage } from "../../store/selection";
+import { currentThread, currentThreadId, forgePage, selectedLaunch } from "../../store/selection";
+import type { ThreadView } from "../../store/types";
 import { noteInput } from "../../lib/input";
 import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
@@ -18,25 +19,32 @@ import { openForgePage } from "../shell/navigation";
 import { setDrawerOpen, setSettingsOpen } from "../../shared/dialogs";
 import { newChat } from "./actions";
 import { HostPressureButton } from "./HostPressure";
-import { SectionBody, SectionHeader, threadRows } from "./SectionHeader";
+import { LaunchRow } from "./LaunchRow";
+import { SectionBody, SectionHeader, threadRows, type ThreadEntry } from "./SectionHeader";
 import { ThreadRow } from "./ThreadRow";
 import { hiddenNavigationEntries, keepOrderWhileRenaming, markSeen, passesFilter, sidebarNow, sortThreads } from "./view";
 import { rowsMayMove, setListOrigin } from "./shiftGuard";
-import { ChatsSection, WorkspaceSection } from "./WorkspaceSection";
+import { rowMotion } from "../../ui/motion";
+import { ChatsSection, strayLaunches, WorkspaceSection } from "./WorkspaceSection";
 import { shortcuts } from "../../shared/shortcuts";
 
 const pinnedOpen = signal(true);
 
+function PinnedRow(props: { entry: ThreadEntry<ThreadView> }) {
+  const motion = rowMotion(() => props.entry.arriving);
+  return <ThreadRow thread={props.entry.item} motion={motion} />;
+}
+
 function Pinned() {
   const pinned = () => sortThreads(allThreads().filter((thread) => thread.pinned && passesFilter(thread)), "pinned");
-  const { rows, flow } = threadRows(keepOrderWhileRenaming(pinned));
+  const { rows, flow } = threadRows(keepOrderWhileRenaming(pinned), threadKey);
   return (
     <If when={rows().length > 0}>
       <View onLayout={rowsMayMove}>
         <SectionHeader label={t("sidebar.pinned")} open={pinnedOpen()} testID="pinned-toggle" onToggle={() => pinnedOpen.set(!pinnedOpen())} />
         <SectionBody open={pinnedOpen()} count={rows().length} flow={flow}>
           <VirtualRows each={rows()} keyExtractor={(entry) => threadKey(entry.item)} estimatedItemSize={isNarrow() ? 44 : 28} contentClass="gap-0.5">
-            {(entry) => <ThreadRow thread={entry().item} arriving={entry().arriving} />}
+            {(entry) => <PinnedRow entry={entry()} />}
           </VirtualRows>
         </SectionBody>
       </View>
@@ -67,7 +75,7 @@ export function Sidebar() {
             testID="nav-new"
             icon="new-chat"
             label={t("nav.newChat")}
-            selected={!forgePage() && currentThreadId() === null}
+            selected={!forgePage() && !selectedLaunch() && currentThreadId() === null}
             disabled={source() === "pending"}
             hint={<Kbd keys={shortcuts.newChat} />}
             onPress={() => newChat()}
@@ -89,6 +97,11 @@ export function Sidebar() {
         </View>
         <Scroll smoothWheel class="min-h-0 flex-1" contentClass="pt-4 pb-2" onWheel={noteInput} onScrollDragStart={noteInput} onScrollDragEnd={noteInput}>
           <View ref={setListOrigin} class="w-full gap-4">
+            <If when={strayLaunches().length > 0}>
+              <View class="w-full gap-0.5">
+                <Each of={strayLaunches()} key={(launch) => launch.id}>{(launch) => <LaunchRow launch={launch()} />}</Each>
+              </View>
+            </If>
             <Pinned />
             <WorkspaceSection />
             <ChatsSection />

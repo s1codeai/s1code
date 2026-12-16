@@ -750,9 +750,9 @@ impl Turn<'_> {
         });
         loop {
             match self.command_input().await {
-                Some(DriverCommand::Prompt { text, .. }) => {
+                Some(DriverCommand::Prompt(prompt)) => {
                     return self
-                        .message(&format!("Following the updated request: {text}"))
+                        .message(&format!("Following the updated request: {}", prompt.text))
                         .await;
                 }
                 Some(DriverCommand::Interrupt) => return Err(Stop::Interrupted),

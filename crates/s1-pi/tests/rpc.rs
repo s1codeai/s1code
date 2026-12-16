@@ -7,7 +7,7 @@ use s1_protocol::permission::Decision;
 use s1_protocol::permission::PermissionMode;
 #[cfg(unix)]
 use s1_provider::testing::install_script;
-use s1_provider::testing::pipe;
+use s1_provider::testing::{pipe, user_prompt};
 use s1_provider::{DriverCommand, DriverEvent, SessionConfig, TurnOptions};
 use s1_provider::{Env, LaunchCommand, Provider};
 use serde_json::{Value, json};
@@ -152,6 +152,7 @@ async fn streams_text_thinking_tools_approvals_and_steer() {
 
     let mut saw_thought = false;
     let mut saw_text = String::new();
+    let steer = user_prompt("Also check lint");
     let mut saw_steer_rejected = false;
     let mut saw_cmd_done = false;
     while let Some(event) = handle.events.recv().await {
@@ -176,7 +177,7 @@ async fn streams_text_thinking_tools_approvals_and_steer() {
                             request_key: req.request_key,
                             decision: Decision::AllowSession,
                         });
-                        handle.send(DriverCommand::prompt("Also check lint"));
+                        handle.send(DriverCommand::Prompt(steer.clone()));
                     }
                     "ui-changed" => {
                         assert_eq!(req.command.as_deref(), Some("cargo test --all"));
@@ -188,8 +189,8 @@ async fn streams_text_thinking_tools_approvals_and_steer() {
                     other => panic!("Unexpected confirmation: {other}"),
                 }
             }
-            DriverEvent::SteerRejected { text, .. } => {
-                assert_eq!(text, "Also check lint");
+            DriverEvent::SteerRejected(prompt) => {
+                assert_eq!(prompt, steer);
                 saw_steer_rejected = true;
             }
             DriverEvent::Tool {

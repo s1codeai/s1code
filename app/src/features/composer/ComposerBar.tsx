@@ -1,10 +1,11 @@
-import { computed, effect, resource, signal, View, type Bounds, type JSX, type Modifiers, type ViewRef } from "nsh";
+import { computed, effect, resource, signal, untracked, View, type Bounds, type JSX, type Modifiers, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { nextFrame, wait } from "../../lib/timers";
-import { agentsIn, isOnline, projectOf, threads, agentOf } from "../../store/session";
-import { composerDrafts } from "../../store/threads";
-import type { AttachOutcome, FollowUp, AttachmentInput, ProjectView } from "../../store/types";
+import { agentsIn, isOnline, projectOf, threadOf, threads, agentOf } from "../../store/session";
+import { launchOf } from "../../store/launches";
+import { composerDrafts, type AttachTarget, type ChosenFile } from "../../store/threads";
+import type { AttachOutcome, FollowUp, ProjectView } from "../../store/types";
 import { composerSearch, workspaceCatalog } from "../../store/workbench";
 import { Chip } from "../../ui/Chip";
 import { Frame } from "./Frame";
@@ -19,6 +20,7 @@ import { modelName } from "../../store/models";
 import { prefs } from "../settings/prefs";
 import { type AttachmentEdit, attachToDraft, draftFocusRequested, draftReferenceOffsets, takeDraftFocus } from "../../shared/drafts";
 import { openSettings } from "../../shared/dialogs";
+import { report } from "../../shared/feedback";
 import { keyParts, ShortcutModifier, trackShortcutModifier } from "../../ui/keys";
 import { alternateSendShortcuts, sendShortcuts } from "../../shared/shortcuts";
 import { draftMedia, DraftAttachments } from "./Attachments";
@@ -29,22 +31,6 @@ import { mainScope, ThreadScopeContext } from "../thread/scope";
 import { modelSuggestions, pathSuggestion, slashSuggestions, threadSuggestions, type BuiltinCommand, type Suggestion } from "./mentions";
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
-
-type DroppedFile = { file: File | null; name: string; type: string; size: number; status: "read" | "tooLarge" };
-
-async function readFiles(files: DroppedFile[]): Promise<{ inputs: AttachmentInput[]; tooLarge: string[] }> {
-  const inputs: AttachmentInput[] = [];
-  const tooLarge: string[] = [];
-  for (const entry of files) {
-    if (entry.status === "tooLarge" || entry.size > MAX_UPLOAD_BYTES || !entry.file) tooLarge.push(entry.name);
-    else inputs.push({ name: entry.name, mime: entry.type, data: new Uint8Array(await entry.file.arrayBuffer()) });
-  }
-  return { inputs, tooLarge };
-}
-
-function tooLargeOutcome(names: string[]): AttachOutcome {
-  return { added: [], rejected: names.map((name) => ({ name, reason: "tooLarge" as const })), code: null };
-}
 
 function PlusButton(props: { testID: string; onReference: () => void; onPickImages?: () => void; onPickFiles?: () => void; onDelegate?: () => void }) {
   return (
@@ -138,6 +124,7 @@ export function ComposerBar(props: {
   followUp?: FollowUpAction;
   showStop?: boolean;
   disabled: boolean;
+  settingsLocked?: boolean;
   autoFocus?: boolean;
   statusLeading?: JSX.Element;
   controlsBelow?: boolean;
@@ -171,30 +158,38 @@ export function ComposerBar(props: {
   };
   const dragging = signal(false);
   const tall = () => props.roomy === true || props.actions !== undefined || stacked() || hasAttachments();
-  const intake = (attach: (envId: string, key: string, files: boolean) => Promise<AttachOutcome>) => {
+  const attachTarget = (): AttachTarget | null => {
     const key = attachKey();
-    if (!key) return;
-    const insert = editor.captureInsertion();
-    void attachToDraft(() => attach(props.envId, key, allowFiles()), (ids) => {
-      if (props.attachKey === key) insert(ids);
-    });
+    return key ? { envId: props.envId, key, allowFiles: allowFiles() } : null;
   };
+  const take = (target: AttachTarget, outcome: AttachOutcome) => attachToDraft(outcome, (ids) => {
+    if (props.attachKey === target.key) editor.insertAttachments(ids);
+  });
   const pasteFiles = (event: PastedFiles) => {
-    if (event.files.length) intake((envId, key, files) => composerDrafts.attachBytes(envId, key, event.files, files));
-    if (event.uris.length) intake((envId, key, files) => composerDrafts.attachFiles(envId, key, event.uris, files));
-    if (event.tooLarge.length) intake(async () => tooLargeOutcome(event.tooLarge.map((file) => file.name)));
+    const target = attachTarget();
+    if (!target) return;
+    if (event.files.length) take(target, composerDrafts.attachData(target, event.files));
+    if (event.uris.length) take(target, composerDrafts.attachPaths(target, event.uris));
+    const unread = event.tooLarge.map(({ name, mime, size }) => ({ file: null, name, type: mime, size }));
+    if (unread.length) take(target, composerDrafts.attachFiles(target, unread));
   };
-  const attachFiles = (load: () => Promise<DroppedFile[]>) => {
-    intake(async (envId, key, files) => {
-      const { inputs, tooLarge } = await readFiles(await load());
-      const outcome = await composerDrafts.attachBytes(envId, key, inputs, files);
-      return { ...outcome, rejected: [...outcome.rejected, ...tooLargeOutcome(tooLarge).rejected] };
-    });
+  const pick = async (choose: () => Promise<ChosenFile[]>) => {
+    const target = attachTarget();
+    if (!target) return;
+    const moved = launchOf(target.key)?.draftKey;
+    const files = await choose().catch(() => null);
+    if (!files) return report({ ok: false });
+    const key = moved ? moved() : target.key;
+    if (!files.length || !key) return;
+    const destination = { ...target, key };
+    take(destination, composerDrafts.attachFiles(destination, files));
   };
-  const dropFiles = (event: { uris: string[]; files: DroppedFile[] }) => {
+  const dropFiles = (event: { uris: string[]; files: ChosenFile[] }) => {
     dragging.set(false);
-    if (event.uris.length) intake((envId, key, files) => composerDrafts.attachFiles(envId, key, event.uris, files));
-    if (event.files.length) attachFiles(async () => event.files);
+    const target = attachTarget();
+    if (!target) return;
+    if (event.uris.length) take(target, composerDrafts.attachPaths(target, event.uris));
+    if (event.files.length) take(target, composerDrafts.attachFiles(target, event.files));
   };
   const editor = createComposerEditor({
     envId: () => props.envId,
@@ -218,6 +213,7 @@ export function ComposerBar(props: {
     }
   });
   effect(() => editor.setSendKey(prefs().sendKey, canSteer()));
+  const summoned = untracked(() => draftFocusRequested(draftTarget()));
   effect(() => {
     const target = draftTarget();
     if (!target || !draftFocusRequested(target)) return;
@@ -235,7 +231,10 @@ export function ComposerBar(props: {
   );
   const catalogKey = computed(() => {
     const project = props.project;
-    return project && props.agentId && isOnline(project.envId) ? [project.envId, project.projectId, props.threadId ?? "", props.agentId].join("\n") : "";
+    if (!project || !props.agentId || !isOnline(project.envId)) return "";
+    const thread = props.threadId ? threadOf(props.threadId, project.envId) : undefined;
+    if (props.threadId && (!thread || thread.worktreeRemoved || thread.worktreeSetup)) return "";
+    return JSON.stringify([project.envId, project.projectId, thread?.worktreePath ?? project.workspaceRoot, props.agentId]);
   });
   const catalogLoad = resource(
     () => catalogKey() || null,
@@ -283,8 +282,8 @@ export function ComposerBar(props: {
     if (!active?.open) return [];
     if (active.key === "mention" && delegating()) return modelSuggestions(targets(), active.query);
     if (active.key === "slash") {
-      const builtins: BuiltinCommand[] = [{ name: "model", detail: t("composer.cmd.model"), token: "", run: () => picker.set({}) }];
-      if (props.plan) {
+      const builtins: BuiltinCommand[] = props.settingsLocked ? [] : [{ name: "model", detail: t("composer.cmd.model"), token: "", run: () => picker.set({}) }];
+      if (props.plan && !props.settingsLocked) {
         builtins.push(props.plan.active
           ? { name: "default", detail: t("composer.cmd.default"), token: "", atStartOnly: true, run: () => props.plan?.onChange(false) }
           : { name: "plan", detail: t("composer.cmd.plan"), token: "", atStartOnly: true, run: () => props.plan?.onChange(true) });
@@ -374,7 +373,7 @@ export function ComposerBar(props: {
               editor={editor.session}
               testID={props.inputID}
               placeholder={props.placeholder}
-              autoFocus={props.autoFocus}
+              autoFocus={props.autoFocus || summoned}
               hasAttachmentButton={props.attachments === true}
               pasteMaxSize={MAX_UPLOAD_BYTES}
               onPasteFiles={attachKey() ? pasteFiles : undefined}
@@ -397,8 +396,8 @@ export function ComposerBar(props: {
                   editor.session.run(insertContent({ type: "text", text: editor.text() ? " @" : "@" }));
                   editor.session.focus();
                 }}
-                onPickFiles={attachKey() && allowFiles() ? () => attachFiles(() => composerDrafts.pickFiles(MAX_UPLOAD_BYTES)) : undefined}
-                onPickImages={attachKey() ? () => intake(composerDrafts.pickImages) : undefined}
+                onPickFiles={attachKey() && allowFiles() ? () => void pick(() => composerDrafts.pickFiles(MAX_UPLOAD_BYTES)) : undefined}
+                onPickImages={attachKey() ? () => void pick(composerDrafts.pickImages) : undefined}
               />
             </View>
           </If>
@@ -414,6 +413,7 @@ export function ComposerBar(props: {
             <If when={props.plan?.active}>
               <Chip
                 testID={props.planID ?? "plan-mode"}
+                disabled={props.settingsLocked}
                 label={t("composer.planMode")}
                 accessibilityLabel={t("composer.cmd.default")}
                 trailingIcon="close"

@@ -21,8 +21,9 @@ const states: Record<RowState, { mark: Mark; label: () => string }> = {
 
 export const stateLabel = (state: RowState) => states[state].label();
 
-export function StatusGlyph(props: { state: RowState; plan?: boolean; needsYou?: boolean; identity?: string; testID?: string }) {
+export function StatusGlyph(props: { state: RowState; label?: string; plan?: boolean; needsYou?: boolean; identity?: string; testID?: string }) {
   const label = () => {
+    if (props.label) return props.label;
     if (props.plan) return t("sidebar.planReady");
     if (props.needsYou) return t("state.needsYou");
     return stateLabel(props.state);

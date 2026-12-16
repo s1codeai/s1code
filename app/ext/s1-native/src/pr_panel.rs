@@ -183,20 +183,21 @@ pub async fn load(
     key: PullRequestPanelKey,
     tab: PullRequestPanelTab,
     cursor: Option<String>,
+    cache_key: Option<String>,
 ) -> PullRequestPanelLoad {
     let Some(target) = key.target(thread_id) else {
         return PullRequestPanelLoad::result(Err(FailureCode::InvalidParams.into()));
     };
-    let result = rpc::call::<PullRequestPanelGet>(
+    crate::reads::load_panel::<PullRequestPanelGet>(
+        cache_key,
         env_id,
-        &PullRequestPanelRequest {
+        PullRequestPanelRequest {
             target,
             tab: tab.into(),
             cursor,
         },
     )
-    .await;
-    PullRequestPanelLoad::result(result)
+    .await
 }
 
 pub async fn watch(

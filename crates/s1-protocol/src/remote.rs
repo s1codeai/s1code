@@ -62,6 +62,8 @@ pub const PAIR: &str = "/pair";
 pub const TOKEN: &str = "/oauth/token";
 pub const RPC_TICKET: &str = "/api/auth/websocket-ticket/rpc";
 pub const SOCKET: &str = "/ws";
+pub const UPLOAD: &str = "/api/attachments/upload";
+pub const UPLOAD_OFFSET: &str = "x-s1-upload-offset";
 pub const EXCHANGE: &str = "urn:ietf:params:oauth:grant-type:token-exchange";
 pub const ACCESS_TOKEN: &str = "urn:ietf:params:oauth:token-type:access_token";
 pub const BOOTSTRAP: &str = "urn:s1:params:oauth:token-type:environment-bootstrap";
@@ -144,7 +146,13 @@ impl Grants {
 #[serde(rename_all = "camelCase")]
 pub struct Capabilities {
     #[serde(default)]
+    pub reliable_dispatch: bool,
+    #[serde(default)]
+    pub environment_sync: bool,
+    #[serde(default)]
     pub environment_name: bool,
+    #[serde(default)]
+    pub attachment_transfer: bool,
     pub access_token_renewal: bool,
 }
 

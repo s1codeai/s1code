@@ -20,7 +20,7 @@ import { openCloneProject, openNewProject, pickProject } from "../newthread/acti
 import { openPairDialog } from "../environments/actions";
 import { localEnvironmentAvailable, localEnvironmentEntry } from "../environments/LocalEnvironment";
 import { canOpenPullRequestThread, openPullRequestThread } from "../newthread/PullRequestThreadDialog";
-import { createNewThreadGitOptions } from "../newthread/git";
+import { draftGitTarget } from "../newthread/git";
 import { openProviderSettings, openSourceControlSettings } from "../settings/SettingsView";
 import { diffSettingsPage, diffSettingsRows } from "../settings/pages/Diffs";
 import { sourceControlRows } from "../settings/pages/SourceControl";
@@ -30,7 +30,7 @@ import { openForgePage } from "../shell/navigation";
 import { openSetting, openSettingEntry } from "../settings/navigation";
 import type { SettingsPage } from "../../shared/dialogs";
 import type { SettingEntry } from "../settings/rows";
-import { reportAsync } from "../../shared/feedback";
+import { report } from "../../shared/feedback";
 import { agentName, environmentName, threadTitle, workspaceName } from "../../shared/names";
 import { revealThread } from "../shell/navigation";
 import { canMoveToWorktree, hasLocalCheckout, moveThreadToWorktree } from "../sidebar/worktree";
@@ -195,7 +195,7 @@ function workbenchCommands(active: ThreadView | undefined): PaletteCommand[] {
     icon: "collapse-all",
     run() {
       const thread = currentThread();
-      if (thread) reportAsync(compactThread(thread));
+      if (thread) report(compactThread(thread));
     },
   };
   return [
@@ -309,9 +309,8 @@ function Row(props: { command: PaletteCommand }) {
 }
 
 export function SearchPalette() {
-  const draft = createNewThreadGitOptions(() => searchOpen() && isComposingNew());
   const chats = computed(() => searchOpen() ? chatCommands() : []);
-  const commands = computed(() => searchOpen() ? paletteCommands(draft.initTarget(), chats()) : []);
+  const commands = computed(() => searchOpen() ? paletteCommands(isComposingNew() ? draftGitTarget() : undefined, chats()) : []);
   const byId = computed(() => new Map(commands().map((command) => [command.id, command])));
   return (
     <CommandPalette

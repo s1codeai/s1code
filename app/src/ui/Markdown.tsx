@@ -151,6 +151,21 @@ function CodeFence(props: { code: string; language: string; small: boolean }) {
   );
 }
 
+type CodeSample = { language: string; code: string };
+
+const SAMPLE = { least: 320, most: 1024 };
+const timedLanguages = new Set<string>();
+
+function untimedCode(text: string): CodeSample | null {
+  const fence = Math.max(text.lastIndexOf("```"), text.lastIndexOf("~~~"));
+  const start = text.indexOf("\n", fence) + 1;
+  if (fence < 0 || start === 0 || text.length - start < SAMPLE.least) return null;
+  const language = /^[`~]+[ \t]*([\w+#.-]+)/.exec(text.slice(fence, start))?.[1]?.toLowerCase();
+  if (!language || timedLanguages.has(language)) return null;
+  timedLanguages.add(language);
+  return { language, code: `\n${text.slice(start, start + SAMPLE.most)}` };
+}
+
 export function Markdown(props: MarkdownProps) {
   const small = () => props.size === "small";
   const streaming = computed(() => props.streaming === true);
@@ -173,21 +188,26 @@ export function Markdown(props: MarkdownProps) {
   let shown = latest;
   const visible = signal(latest);
   const markdown = computed(() => props.transformText ? props.transformText(visible()) : visible());
+  const sample = signal<CodeSample | null>(null);
   const frame = pending();
   const show = () => {
+    if (latest === shown) return;
     shown = latest;
     visible.set(latest);
+    if (!untracked(streaming)) return;
+    const code = untimedCode(latest);
+    if (code) sample.set(code);
+    frame.frame(show);
   };
   effect(() => {
     latest = props.text;
     if (!streaming()) {
       frame.cancel();
-      show();
-    } else if (!frame.waiting() && latest !== shown) {
-      frame.frame(show);
+      sample.set(null);
     }
+    if (!frame.waiting()) show();
   });
-  return (
+  const text = (
     <TextView
       testID={props.testID}
       selectable
@@ -204,5 +224,13 @@ export function Markdown(props: MarkdownProps) {
         streaming() ? <View class="ml-0.5 h-[12px] w-[2px] rounded-full bg-fg-3" /> : undefined
       }
     />
+  );
+  return (
+    <>
+      {text}
+      <If when={sample()}>
+        {(code) => <TextView class="hidden" document={{ blocks: [{ type: "codeBlock", ...code() }] }} />}
+      </If>
+    </>
   );
 }

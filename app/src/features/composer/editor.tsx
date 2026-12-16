@@ -36,7 +36,7 @@ type ComposerEditor = {
   captured: Signal<CapturedKey>;
   text: () => string;
   load: (draft: string) => void;
-  captureInsertion: () => (ids: string[]) => void;
+  insertAttachments: (ids: string[]) => void;
   removeAttachment: (id: string) => void;
   choose: (entry: Suggestion) => void;
   closeList: () => void;
@@ -168,17 +168,10 @@ export function createComposerEditor(options: EditorOptions): ComposerEditor {
         meta: { addToHistory: false },
       });
     },
-    captureInsertion: () => {
-      const range = selectionRange(session);
-      const prefix = session.textBetween(0, range.to);
-      return (ids) => {
-        const current = selectionRange(session);
-        const same = current.from === range.from && current.to === range.to;
-        const target = same || (range.to <= session.characters("nodeSize") - 2 && session.textBetween(0, range.to) === prefix) ? range : current;
-        session.run(insertContentAt(target, ids.map(attachmentNode), { updateSelection: same }));
-        sync();
-        session.focus();
-      };
+    insertAttachments: (ids) => {
+      session.run(insertContentAt(selectionRange(session), ids.map(attachmentNode), { updateSelection: true }));
+      sync();
+      session.focus();
     },
     removeAttachment: (id) => {
       let pos = 1;

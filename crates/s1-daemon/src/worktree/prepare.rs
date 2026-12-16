@@ -132,6 +132,7 @@ impl PreparedWorkspace {
         engine: &Engine,
         new: NewThread,
         at: Timestamp,
+        launch: Option<crate::store::Launch<'_>>,
     ) -> Result<ThreadSummary, StoreError> {
         let (path, branch) = match self {
             Self::Root(branch) => (None, branch.as_deref()),
@@ -150,11 +151,14 @@ impl PreparedWorkspace {
                     BranchName::Final
                 }
             },
-            match self {
-                Self::PullRequest { link, .. } => ThreadInitialization::PullRequest(link),
-                Self::Root(_) | Self::Existing { .. } | Self::New { .. } => {
-                    ThreadInitialization::Ordinary
-                }
+            ThreadInitialization {
+                link: if let Self::PullRequest { link, .. } = self {
+                    Some(link)
+                } else {
+                    None
+                },
+                launch,
+                ..Default::default()
             },
         )
     }
@@ -210,11 +214,22 @@ impl Engine {
         strategy: &WorkspaceStrategy,
         new: NewThread,
     ) -> Result<(ThreadSummary, PreparedWorkspace), PlacementError> {
+        self.create_placed_thread(project, strategy, new, None)
+            .await
+    }
+
+    pub(crate) async fn create_placed_thread(
+        &self,
+        project: &ProjectSummary,
+        strategy: &WorkspaceStrategy,
+        new: NewThread,
+        launch: Option<crate::store::Launch<'_>>,
+    ) -> Result<(ThreadSummary, PreparedWorkspace), PlacementError> {
         let prepared = self
             .prepare_workspace(project, strategy)
             .await
             .map_err(PlacementError::Prepare)?;
-        match prepared.record(self, new, now_ms()) {
+        match prepared.record(self, new, now_ms(), launch) {
             Ok(thread) => Ok((thread, prepared)),
             Err(error) => {
                 prepared.rollback(self).await;
@@ -714,6 +729,7 @@ mod tests {
                 &engine,
                 new_thread(project.project_id, "Recorded before restart"),
                 now_ms(),
+                None,
             )
             .unwrap();
         assert_eq!(store.worktree_claims().unwrap().len(), 1);

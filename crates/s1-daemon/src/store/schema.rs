@@ -368,6 +368,27 @@ const MIGRATIONS: &[(i64, Step)] = &[
         UPDATE threads SET latest_user_message_at = latest.sent_at
         FROM (SELECT thread_id, max(sent_at) AS sent_at FROM messages GROUP BY thread_id) AS latest
         WHERE threads.thread_id = latest.thread_id;")),
+    (40, Step::Sql("ALTER TABLE threads ADD COLUMN organization_revision INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE threads ADD COLUMN configuration_revision INTEGER NOT NULL DEFAULT 0;
+        CREATE TRIGGER thread_organization AFTER UPDATE OF pinned_at,title ON threads
+        WHEN OLD.pinned_at IS NOT NEW.pinned_at OR OLD.title IS NOT NEW.title
+        BEGIN UPDATE threads SET organization_revision = organization_revision + 1 WHERE thread_id=NEW.thread_id; END;
+        CREATE TRIGGER thread_configuration AFTER UPDATE OF agent_id,permission_mode,interaction_mode,model_id,effort,service_tier ON threads
+        WHEN OLD.agent_id IS NOT NEW.agent_id OR OLD.permission_mode IS NOT NEW.permission_mode
+        OR OLD.interaction_mode IS NOT NEW.interaction_mode OR OLD.model_id IS NOT NEW.model_id
+        OR OLD.effort IS NOT NEW.effort OR OLD.service_tier IS NOT NEW.service_tier
+        BEGIN UPDATE threads SET configuration_revision = configuration_revision + 1 WHERE thread_id=NEW.thread_id; END;
+        CREATE TABLE launches(command_id TEXT PRIMARY KEY, digest BLOB NOT NULL, thread_id TEXT NOT NULL);
+        CREATE TABLE dispatches(thread_id TEXT NOT NULL REFERENCES threads(thread_id) ON DELETE CASCADE,
+            client_msg_id TEXT NOT NULL, digest BLOB NOT NULL, item_id TEXT NOT NULL UNIQUE,
+            configuration INTEGER NOT NULL, PRIMARY KEY(thread_id,client_msg_id));")),
+    (41, Step::Sql("ALTER TABLE dispatches ADD COLUMN session_id TEXT;")),
+    (42, Step::Sql("CREATE TABLE attachment_uploads (
+        attachment_id TEXT PRIMARY KEY, token TEXT UNIQUE,
+        session_id TEXT NOT NULL REFERENCES auth_sessions(id) ON DELETE CASCADE,
+        attachment TEXT NOT NULL, size_bytes INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL, stored_at INTEGER);
+        CREATE INDEX attachment_uploads_by_session ON attachment_uploads(session_id);")),
 ];
 
 pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {

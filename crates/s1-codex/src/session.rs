@@ -8,7 +8,7 @@ use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::shell::is_compact_command;
 use s1_protocol::task::InteractionMode;
 use s1_provider::json::str_of;
-use s1_provider::{DriverCommand, DriverEvent, EventSink, SavedAttachment, SessionConfig};
+use s1_provider::{DriverCommand, DriverEvent, EventSink, Prompt, SessionConfig};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
@@ -114,8 +114,7 @@ struct Turn {
 }
 
 struct Steer {
-    text: String,
-    attachments: Vec<SavedAttachment>,
+    prompt: Prompt,
     input: Vec<Value>,
 }
 
@@ -304,9 +303,7 @@ impl Session {
 
     async fn on_command(&mut self, command: DriverCommand) {
         match command {
-            DriverCommand::Prompt {
-                text, attachments, ..
-            } => self.on_prompt(text, &attachments),
+            DriverCommand::Prompt(prompt) => self.on_prompt(prompt),
             DriverCommand::Interrupt => {
                 self.interrupt_children();
                 if self.turn.is_none() && !self.published.is_empty() {
@@ -344,25 +341,21 @@ impl Session {
         });
     }
 
-    fn on_prompt(&mut self, text: String, attachments: &[SavedAttachment]) {
-        let input = wire::user_input(&text, attachments);
+    fn on_prompt(&mut self, prompt: Prompt) {
+        let input = wire::user_input(&prompt.text, &prompt.attachments);
         if let Some(turn) = self.turn.as_mut() {
-            if turn.interrupting || is_compact_command(&text) {
-                return self.reject_steer(text, attachments);
+            if turn.interrupting || is_compact_command(&prompt.text) {
+                return self.events.steer_rejected(prompt);
             }
             match input {
                 Ok(input) if !input.is_empty() => {
-                    turn.steer.push(Steer {
-                        text,
-                        attachments: attachments.to_vec(),
-                        input,
-                    });
+                    turn.steer.push(Steer { prompt, input });
                     self.flush_steer();
                 }
                 Ok(_) => {}
                 Err(error) => {
                     tracing::warn!("codex steer rejected: {error}");
-                    self.reject_steer(text, attachments);
+                    self.events.steer_rejected(prompt);
                 }
             }
             return;
@@ -379,13 +372,9 @@ impl Session {
             self.generation,
             self.policy,
             self.model.clone(),
-            text,
+            prompt.text,
         ));
         self.launch(input, attached);
-    }
-
-    fn reject_steer(&self, text: String, attachments: &[SavedAttachment]) {
-        self.events.steer_rejected(text, attachments.to_vec());
     }
 
     fn fail_turn(&self, detail: String) {
@@ -439,7 +428,7 @@ impl Session {
                 let params = wire::turn_steer_params(&thread_id, &turn_id, &steer.input);
                 if let Err(error) = server.request("turn/steer", params).await {
                     tracing::warn!(%error, "codex turn/steer failed");
-                    events.steer_rejected(steer.text, steer.attachments);
+                    events.steer_rejected(steer.prompt);
                 }
             }
         });
@@ -823,10 +812,7 @@ impl Session {
         out.extend(
             turn.steer
                 .into_iter()
-                .map(|steer| DriverEvent::SteerRejected {
-                    text: steer.text,
-                    attachments: steer.attachments,
-                }),
+                .map(|steer| DriverEvent::SteerRejected(steer.prompt)),
         );
         out.push(DriverEvent::TurnEnded {
             stop,

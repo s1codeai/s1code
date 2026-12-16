@@ -2,8 +2,7 @@ use s1_protocol::event::{DeltaChannel, StopReason, Usage};
 use s1_protocol::item::{ItemBody, ItemStatus};
 use tokio::sync::mpsc;
 
-use crate::attachment::SavedAttachment;
-use crate::driver::{ApprovalRequest, DriverEvent};
+use crate::driver::{ApprovalRequest, DriverEvent, Prompt};
 
 #[derive(Clone, Debug)]
 pub struct EventSink(mpsc::UnboundedSender<DriverEvent>);
@@ -72,8 +71,8 @@ impl EventSink {
         });
     }
 
-    pub fn steer_rejected(&self, text: String, attachments: Vec<SavedAttachment>) {
-        self.emit(DriverEvent::SteerRejected { attachments, text });
+    pub fn steer_rejected(&self, prompt: Prompt) {
+        self.emit(DriverEvent::SteerRejected(prompt));
     }
 
     pub fn turn_ended(&self, stop: StopReason, failure: Option<String>, usage: Usage) {

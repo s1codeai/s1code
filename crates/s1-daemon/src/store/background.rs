@@ -143,6 +143,15 @@ impl Store {
         })
     }
 
+    pub(crate) fn stop_if_current(
+        &self,
+        thread: &ThreadId,
+        turn: &s1_protocol::TurnId,
+    ) -> StoreResult<bool> {
+        Ok(self.conn.locked().execute("UPDATE turns SET stop_requested=1 WHERE thread_id=?1 AND turn_id=?2 AND ended_at IS NULL AND rolled_back_at IS NULL",
+            params![thread.as_str(),turn.as_str()])?!=0)
+    }
+
     pub(crate) fn request_stop(&self, thread: &ThreadId) -> StoreResult<()> {
         self.conn.locked().execute(
             "UPDATE turns SET stop_requested=1 WHERE rowid=(

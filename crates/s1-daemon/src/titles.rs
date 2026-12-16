@@ -72,10 +72,11 @@ impl TitleJobs {
         &self,
         store: &Store,
         patch: &ThreadUpdateParams,
+        session: Option<&str>,
     ) -> StoreResult<ThreadSummary> {
         let jobs =
             (patch.title.is_some() || patch.archived == Some(true)).then(|| self.current.locked());
-        let updated = store.update_thread(patch, now_ms())?;
+        let updated = store.update_thread(patch, session, now_ms())?;
         if let Some(mut jobs) = jobs {
             jobs.remove(&patch.thread_id);
         }
@@ -914,16 +915,16 @@ mod tests {
         let mut patch = ThreadUpdateParams::new(thread.clone());
         jobs.start(&thread, "first", 2);
         patch.pinned = Some(true);
-        jobs.update_thread(&store, &patch).unwrap();
+        jobs.update_thread(&store, &patch, None).unwrap();
         assert!(jobs.is_current(&thread, "first"));
         patch.title = Some("Chosen name".into());
-        jobs.update_thread(&store, &patch).unwrap();
+        jobs.update_thread(&store, &patch, None).unwrap();
         assert!(!jobs.finish(&thread, "first", || panic!("overwrote manual rename")));
         jobs.start(&thread, "next", 3);
         let mut archive = ThreadUpdateParams::new(thread.clone());
         for value in [true, false] {
             archive.archived = Some(value);
-            jobs.update_thread(&store, &archive).unwrap();
+            jobs.update_thread(&store, &archive, None).unwrap();
         }
         assert!(!jobs.finish(&thread, "next", || panic!("overwrote restored title")));
         assert_eq!(store.thread(&thread).unwrap().title, "Chosen name");

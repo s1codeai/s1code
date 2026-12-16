@@ -16,7 +16,7 @@ enum Access {
 fn access(op: &str) -> Option<Access> {
     use Scope::*;
     Some(match op {
-        Hello::NAME | EnvironmentDescribe::NAME => Access::Session,
+        Hello::NAME | EnvironmentDescribe::NAME | RemoteEcho::NAME => Access::Session,
         AccessGet::NAME | DevicesList::NAME => Access::Scope(AccessRead),
         PairIssue::NAME | PairRevoke::NAME | SessionRevoke::NAME | OtherSessionsRevoke::NAME => {
             Access::Scope(AccessWrite)
@@ -31,13 +31,15 @@ fn access(op: &str) -> Option<Access> {
         | DaemonStop::NAME
         | DesktopUpdateRegister::NAME
         | DesktopUpdateReport::NAME => Access::Owner,
-        EnvSubscribe::NAME
+        EnvSync::NAME
+        | EnvSubscribe::NAME
         | AgentList::NAME
         | AgentWorkspaceCatalog::NAME
         | SettingsGet::NAME
         | ThreadSubscribe::NAME
         | ThreadUnsubscribe::NAME
         | ThreadHistory::NAME
+        | CommandOutputRead::NAME
         | HtmlRenderRead::NAME
         | ThreadContextGet::NAME
         | GitSummaryGet::NAME
@@ -53,6 +55,9 @@ fn access(op: &str) -> Option<Access> {
         | ProjectRemove::NAME
         | ProjectEnsureScratch::NAME
         | ThreadCreate::NAME
+        | SideLaunch::NAME
+        | ThreadLaunch::NAME
+        | MessageDispatch::NAME
         | ThreadProvision::NAME
         | ThreadFork::NAME
         | ThreadUpdate::NAME
@@ -60,7 +65,10 @@ fn access(op: &str) -> Option<Access> {
         | ThreadMoveToWorktree::NAME
         | MessageSend::NAME
         | AttachmentUpload::NAME
+        | AttachmentPrepare::NAME
+        | AttachmentDiscard::NAME
         | RunCancel::NAME
+        | CancelTurn::NAME
         | PermissionResolve::NAME
         | QuestionAnswer::NAME
         | SecretAnswer::NAME => Access::Scope(Operate),
@@ -99,6 +107,17 @@ fn access(op: &str) -> Option<Access> {
         | WorktreeRemove::NAME
         | WorktreeRestore::NAME
         | WorktreeBulkRemove::NAME => Access::Scope(SourceControl),
+        _unknown => {
+            return terminal_access(op)
+                .or_else(|| maintenance_access(op))
+                .or_else(|| source_control_access(op));
+        }
+    })
+}
+
+fn terminal_access(op: &str) -> Option<Access> {
+    use Scope::*;
+    Some(match op {
         ProviderSetupTerminal::NAME
         | TerminalOpen::NAME
         | TerminalWrite::NAME
@@ -107,7 +126,7 @@ fn access(op: &str) -> Option<Access> {
         TerminalList::NAME | TerminalAttach::NAME | TerminalDetach::NAME => {
             Access::Scope(TerminalRead)
         }
-        _unknown => return maintenance_access(op).or_else(|| source_control_access(op)),
+        _unknown => return None,
     })
 }
 

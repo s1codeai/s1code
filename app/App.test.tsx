@@ -683,6 +683,7 @@ test("a secret card follows the agent's message and records only that the values
   await app.press("id:secret-save");
   await app.waitFor("id:secret-dock", { state: "gone" });
   await app.waitFor("text:Finished the staging sign-in step.", { timeout: 15000 });
+  await app.waitFor("id:worked");
   await app.press("id:worked");
   await app.waitFor("text:Saved securely and kept private");
   const after = app.texts();
@@ -698,6 +699,7 @@ test("declining a secret card closes it and the request reads as declined", asyn
   await app.press("id:secret-decline");
   await app.waitFor("id:secret-dock", { state: "gone" });
   await app.waitFor("text:Finished the staging sign-in step.", { timeout: 15000 });
+  await app.waitFor("id:worked");
   await app.press("id:worked");
   await app.waitFor("text:Declined");
   expect(missingKeys(app.texts())).toEqual([]);

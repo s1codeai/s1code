@@ -58,7 +58,7 @@ async fn open(
 ) -> Result<(Connection, ProtocolMismatchData), Failure> {
     *hop = Hop::Ticket;
     renew(client, entry, route).await?;
-    let (mut conn, _) = dial_socket(client, entry, route, hop, true).await?;
+    let mut conn = dial_socket(client, entry, route, hop, true).await?;
     *hop = Hop::Hello;
     let data = bounded(
         handshake(&mut conn, &entry.id, PROTOCOL_VERSION),

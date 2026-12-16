@@ -7,10 +7,11 @@ use s1_protocol::event::{
 use s1_protocol::ids::{ClientMsgId, ItemId, ThreadId, TurnId};
 use s1_protocol::item::{Item, ItemBody, ItemStatus};
 use s1_protocol::model::{PendingPermission, ThreadStatus, Timestamp};
-use s1_protocol::ops::{ThreadSubscription, TurnSummary};
+use s1_protocol::ops::{HistoryWindow, ThreadSubscription, TurnSummary};
 
 use crate::change::{ItemDelta, advance, merge_unique};
 use crate::git_progress::GitActionProgressState;
+use crate::outbox::{Claimed, Outbox};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct TurnState {
@@ -54,6 +55,8 @@ pub struct ThreadChange {
     pub turns_changed: bool,
     pub permissions_changed: bool,
     pub git_progress_changed: bool,
+    pub claimed: Vec<Claimed>,
+    pub outbox_freed: bool,
 }
 
 impl ThreadChange {
@@ -64,6 +67,8 @@ impl ThreadChange {
             && !self.turns_changed
             && !self.permissions_changed
             && !self.git_progress_changed
+            && self.claimed.is_empty()
+            && !self.outbox_freed
     }
 
     pub fn delta(&self, id: &ItemId) -> Option<&str> {
@@ -92,6 +97,8 @@ impl ThreadChange {
         self.turns_changed |= other.turns_changed;
         self.permissions_changed |= other.permissions_changed;
         self.git_progress_changed |= other.git_progress_changed;
+        self.claimed.extend(other.claimed);
+        self.outbox_freed |= other.outbox_freed;
         merge_unique(&mut self.items, other.items);
     }
 
@@ -104,6 +111,8 @@ impl ThreadChange {
             turns_changed: true,
             permissions_changed: false,
             git_progress_changed: true,
+            claimed: Vec::new(),
+            outbox_freed: false,
         }
     }
 
@@ -118,10 +127,12 @@ impl ThreadChange {
 
 #[derive(Clone, Debug, Default)]
 pub struct ThreadState {
+    pub outbox: Outbox,
     pub thread_id: Option<ThreadId>,
     pub last_seq: u64,
     pub has_more_before: bool,
     order: Vec<ItemId>,
+    hidden: usize,
     queued: Vec<Item>,
     items: HashMap<ItemId, Item>,
     turns: Vec<TurnState>,
@@ -152,6 +163,61 @@ impl ThreadState {
         &self.order
     }
 
+    pub fn visible_ids(&self) -> &[ItemId] {
+        &self.order[self.hidden..]
+    }
+
+    pub fn visible_turns(&self) -> &[TurnState] {
+        if self.hidden == 0 {
+            return &self.turns;
+        }
+        let start = self
+            .visible_ids()
+            .first()
+            .and_then(|id| self.item(id))
+            .and_then(|item| {
+                self.turns
+                    .iter()
+                    .rposition(|turn| turn.turn_id == item.turn_id)
+            })
+            .unwrap_or_default();
+        &self.turns[start..]
+    }
+
+    pub fn has_earlier(&self) -> bool {
+        self.hidden > 0 || self.has_more_before
+    }
+
+    fn page_start(&self, end: usize, window: HistoryWindow) -> usize {
+        let mut turns = window.turns();
+        let mut start = end;
+        for id in self.order[..end].iter().rev().take(window.items as usize) {
+            let item = &self.items[id];
+            if !turns.includes(&item.turn_id) {
+                break;
+            }
+            turns.record(item);
+            start -= 1;
+        }
+        start
+    }
+
+    pub(crate) fn open_timeline(&mut self) {
+        self.hidden = self.page_start(self.order.len(), HistoryWindow::RECENT);
+    }
+
+    pub(crate) fn reveal_earlier(&mut self) -> Option<ThreadChange> {
+        if self.hidden == 0 {
+            return None;
+        }
+        self.hidden = self.page_start(self.hidden, HistoryWindow::EARLIER);
+        Some(ThreadChange {
+            list_changed: true,
+            turns_changed: true,
+            ..ThreadChange::default()
+        })
+    }
+
     pub fn item(&self, id: &ItemId) -> Option<&Item> {
         self.items.get(id)
     }
@@ -166,6 +232,14 @@ impl ThreadState {
 
     pub fn git_progress(&self) -> impl Iterator<Item = &GitActionProgressState> {
         self.git_progress.iter()
+    }
+
+    pub(crate) fn restore_permissions(&mut self, permissions: Vec<PendingPermission>) -> bool {
+        if permissions == self.permissions {
+            return false;
+        }
+        self.permissions = permissions;
+        true
     }
 
     pub fn pending_permissions(&self) -> &[PendingPermission] {
@@ -207,9 +281,17 @@ impl ThreadState {
                 has_more,
                 git_action_progress,
             } => {
+                let mut claimed = Vec::new();
+                let mut outbox_freed = false;
+                for echo in items.iter().filter_map(|item| self.outbox.reconcile(item)) {
+                    claimed.extend(echo.claimed);
+                    outbox_freed |= echo.freed;
+                }
+                self.outbox.drop_landed();
                 let (queued, items): (Vec<_>, Vec<_>) =
                     items.into_iter().partition(|item| self.is_queued(item));
                 self.queued = queued;
+                self.hidden = 0;
                 self.order = items.iter().map(|i| i.item_id.clone()).collect();
                 self.items = items.into_iter().map(|i| (i.item_id.clone(), i)).collect();
                 self.turns = turns.into_iter().map(TurnState::from).collect();
@@ -219,7 +301,11 @@ impl ThreadState {
                 for event in git_action_progress {
                     GitActionProgressState::apply(&mut self.git_progress, event);
                 }
-                ThreadChange::all(self.order.clone())
+                ThreadChange {
+                    claimed,
+                    outbox_freed,
+                    ..ThreadChange::all(self.order.clone())
+                }
             }
         }
     }
@@ -230,6 +316,7 @@ impl ThreadState {
         mut turns: Vec<TurnSummary>,
         has_more: bool,
     ) -> ThreadChange {
+        let boundary_changed = self.has_more_before != has_more;
         self.has_more_before = has_more;
         if turns.len() > 1 {
             let mut missing: HashSet<_> = turns.iter().map(|turn| turn.turn_id.clone()).collect();
@@ -256,8 +343,11 @@ impl ThreadState {
         }
         let added_items = self.order.len() - previous_len;
         self.order.rotate_right(added_items);
+        if self.hidden > 0 {
+            self.hidden += added_items;
+        }
         ThreadChange {
-            list_changed: added_items > 0,
+            list_changed: added_items > 0 || boundary_changed,
             turns_changed: added_turns > 0,
             ..ThreadChange::default()
         }
@@ -373,10 +463,17 @@ impl ThreadState {
         let queue_changed = self.dequeue(item_id);
         let removed = self.items.remove(item_id).is_some();
         if removed {
+            if self.order[..self.hidden].contains(item_id) {
+                self.hidden -= 1;
+            }
             self.order.retain(|id| id != item_id);
+            if self.hidden == self.order.len() {
+                self.open_timeline();
+            }
         }
         ThreadChange {
             list_changed: removed,
+            turns_changed: removed,
             queue_changed,
             ..ThreadChange::default()
         }
@@ -391,7 +488,14 @@ impl ThreadState {
         };
         self.items.retain(|_, item| keep(&item.turn_id));
         let items = &self.items;
+        self.hidden = self.order[..self.hidden]
+            .iter()
+            .filter(|id| items.contains_key(id))
+            .count();
         self.order.retain(|id| items.contains_key(id));
+        if self.hidden == self.order.len() {
+            self.open_timeline();
+        }
         self.turns.retain(|turn| keep(&turn.turn_id));
         ThreadChange {
             list_changed: before.0 != self.order.len(),
@@ -423,6 +527,10 @@ impl ThreadState {
     }
 
     fn upsert(&mut self, item: Item) -> ThreadChange {
+        let echo = self.outbox.reconcile(&item);
+        let replaced = echo.is_some();
+        let (claimed, outbox_freed) =
+            echo.map_or_else(Default::default, |echo| (echo.claimed, echo.freed));
         if self.is_queued(&item) {
             if let Some(current) = self.queued.iter_mut().find(|i| i.item_id == item.item_id) {
                 *current = item;
@@ -430,7 +538,10 @@ impl ThreadState {
                 self.queued.push(item);
             }
             return ThreadChange {
+                list_changed: replaced,
                 queue_changed: true,
+                claimed,
+                outbox_freed,
                 ..ThreadChange::default()
             };
         }
@@ -443,7 +554,9 @@ impl ThreadState {
         }
         ThreadChange {
             queue_changed,
-            ..ThreadChange::item(&id, added)
+            claimed,
+            outbox_freed,
+            ..ThreadChange::item(&id, added || replaced)
         }
     }
 
@@ -663,6 +776,59 @@ mod tests {
     }
 
     #[test]
+    fn reopening_a_long_chat_exposes_cached_pages_without_losing_turns_or_live_changes() {
+        let mut state = ThreadState::default();
+        for n in 0..110 {
+            let turn = TurnId::from_raw(format!("t{n}"));
+            state.apply(
+                2 * n + 1,
+                ThreadEvent::TurnStarted {
+                    turn_id: turn.clone(),
+                    trigger: TurnTrigger::User,
+                    at: n as i64,
+                },
+            );
+            let mut item = msg(&format!("m{n}"), &turn, "");
+            item.body = ItemBody::UserMsg {
+                text: format!("prompt {n}"),
+                client_msg_id: None,
+                delegated_from: None,
+                attachments: vec![],
+                context: None,
+            };
+            state.apply(2 * n + 2, ThreadEvent::for_item(item));
+        }
+        state.open_timeline();
+        assert_eq!(state.visible_ids().len(), 10);
+        assert_eq!(state.visible_turns().len(), 10);
+        assert_eq!(state.visible_ids()[0].as_str(), "m100");
+        assert_eq!(state.item_ids().len(), 110);
+        assert!(state.has_earlier());
+        state.apply(
+            221,
+            ThreadEvent::for_item(msg("answer", &TurnId::from_raw("t109"), "answer")),
+        );
+        assert_eq!(state.visible_ids().len(), 11);
+        assert!(state.reveal_earlier().unwrap().list_changed);
+        assert_eq!(state.visible_ids()[0].as_str(), "m60");
+        assert_eq!(state.visible_turns().len(), 50);
+        assert!(state.reveal_earlier().is_some());
+        assert_eq!(state.visible_ids()[0].as_str(), "m20");
+        assert!(state.reveal_earlier().is_some());
+        assert!(!state.has_earlier());
+        assert_eq!(state.visible_ids(), state.item_ids());
+        assert!(state.reveal_earlier().is_none());
+        state.open_timeline();
+        state.roll_back(
+            &(99..110)
+                .map(|n| TurnId::from_raw(format!("t{n}")))
+                .collect::<Vec<_>>(),
+        );
+        assert_eq!(state.visible_ids().len(), 10);
+        assert_eq!(state.visible_ids().last().unwrap().as_str(), "m98");
+    }
+
+    #[test]
     fn snapshot_history_turns_and_permissions() {
         let mut state = ThreadState::default();
         let turn = TurnId::from_raw("trn_1");
@@ -731,6 +897,17 @@ mod tests {
         );
         assert!(state.running_turn().is_none());
         assert_eq!(state.turns()[0].ended_at, Some(200));
+    }
+
+    #[test]
+    fn an_empty_final_page_retires_the_history_control_without_new_items() {
+        let mut state = ThreadState {
+            has_more_before: true,
+            ..ThreadState::default()
+        };
+        let change = state.prepend_history(Vec::new(), Vec::new(), false);
+        assert!(change.list_changed);
+        assert!(!state.has_more_before);
     }
 
     #[test]

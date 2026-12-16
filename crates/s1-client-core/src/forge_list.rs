@@ -100,8 +100,8 @@ pub struct EnvironmentListings {
 }
 
 impl EnvironmentListings {
-    pub fn reset(&mut self) {
-        for listing in self.listings.values_mut() {
+    pub fn reset(&mut self, env: &str) {
+        if let Some(listing) = self.listings.get_mut(env) {
             *listing = ForgeListing {
                 revision: listing.revision.wrapping_add(1),
                 ..Default::default()
@@ -805,6 +805,13 @@ mod tests {
             read.input.cursors.as_ref().unwrap()["github.com s1-test/demo"],
             "next"
         );
+        listings.reset("machine-b");
+        let left = listings.begin(wanted(), true);
+        assert!(matches!(left[0], (ref env, ForgeListStep::Settled(_)) if env == "local"));
+        let ForgeListStep::Read(reconnected) = &left[1].1 else {
+            panic!("a reconnected machine must not reuse an old cursor");
+        };
+        assert!(reconnected.input.cursors.is_none());
         let dropped = listings.begin(vec![("local".to_owned(), filters(""))], true);
         assert_eq!(dropped.len(), 1);
     }

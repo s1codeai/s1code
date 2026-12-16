@@ -251,6 +251,155 @@ test("a streaming command stays folded until opened, follows its output, and the
   await expect(working).toHaveCount(0);
 });
 
+async function distantOutput(page: Page) {
+  const reads = new Set<string>();
+  const waiting: { updates: number; forward: () => void }[] = [];
+  let arrived = () => {};
+  let updates = 0;
+  let late: number | null = null;
+  let silent = false;
+  let unreadable = false;
+  const answer = (all: boolean) => {
+    while (waiting[0] && (all || updates - waiting[0].updates >= (late ?? Infinity))) waiting.shift()?.forward();
+  };
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    route.onMessage((data) => {
+      const { id, op } = JSON.parse(String(data));
+      if (op === "command.output") reads.add(id);
+      server.send(data);
+    });
+    server.onMessage((data) => {
+      const frame = JSON.parse(String(data));
+      const { id, event } = frame;
+      const update = event?.item?.kind === "exec_command";
+      if (unreadable && reads.has(id)) Object.assign(frame, { ok: false, result: undefined, error: { code: "server_busy" } });
+      if (unreadable && update) event.item.status = "completed";
+      const forward = () => route.send(unreadable ? JSON.stringify(frame) : data);
+      if (late !== 0 && reads.has(id)) {
+        waiting.push({ updates, forward });
+        return arrived();
+      }
+      if (update && silent) return;
+      forward();
+      if (!update) return;
+      updates++;
+      answer(false);
+    });
+  });
+  return {
+    reads: () => reads.size,
+    asked: () => new Promise<void>((resolve) => {
+      if (waiting.length) resolve();
+      else arrived = resolve;
+    }),
+    silence: () => { silent = true; },
+    endUnreadable: () => { unreadable = true; },
+    answerAfter: (count: number | null) => {
+      late = count;
+      answer(count === 0);
+    },
+  };
+}
+
+const belowTheFold = (output: Locator) => output.evaluate((node) => {
+  let box = node.parentElement;
+  while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+  if (!box) throw new Error("Command output is not in a scroll view");
+  return box.scrollHeight - box.clientHeight - box.scrollTop;
+});
+
+test("a running command shows output that takes longer to arrive than the next update", async ({ page }) => {
+  const output = await distantOutput(page);
+  output.answerAfter(2);
+  await startScenario(page, "stream", "Watch a distant test run");
+  await page.getByRole("button", { name: /^Running cargo/ }).click();
+  await expect(page.getByText(/batch_0::parser_0 [\s\S]*batch_2::parser_0 /)).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Running cargo/ })).toBeVisible();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(page.getByTestId("worked")).toBeVisible();
+});
+
+test("a running command keeps its newest output in view when the output arrives after its row", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const output = await distantOutput(page);
+  await startScenario(page, "stream", "Follow a distant test run");
+  await page.getByRole("button", { name: /^Running cargo/ }).click();
+  await output.asked();
+  output.silence();
+  output.answerAfter(0);
+  const text = page.getByText(/batch_0::parser_0 /);
+  await expect(text).toBeVisible();
+  await expect.poll(() => belowTheFold(text)).toBeLessThan(2);
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(page.getByTestId("worked")).toBeVisible();
+});
+
+test("a finished command opens with its whole output and opens again without asking for it", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const output = await distantOutput(page);
+  output.answerAfter(0);
+  await startScenario(page, "stream", "Reread a distant test run");
+  const running = page.getByRole("button", { name: /^Running cargo/ });
+  await running.click();
+  await expect.poll(output.reads).toBeGreaterThan(0);
+  await running.click();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await page.getByTestId("worked").click();
+  const command = page.getByTestId(/^step-itm_/).filter({ hasText: "cargo" }).first();
+  await page.evaluate(() => {
+    const shown: string[] = [];
+    Object.assign(window, { shown });
+    new MutationObserver(() => {
+      const text = document.body.innerText.match(/parser_\d+ \.\.\. ok[\s\S]*/)?.[0];
+      if (text) shown.push(text);
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  output.answerAfter(null);
+  const asked = output.asked();
+  await command.click();
+  await asked;
+  output.answerAfter(0);
+  const text = page.getByText(/batch_0::parser_0 /);
+  await expect(text).toBeVisible();
+  const shown = await page.evaluate(() => (window as unknown as { shown: string[] }).shown);
+  expect(shown[0]).toMatch(/^parser_0 /);
+  const reads = output.reads();
+  await command.click();
+  await expect(text).toHaveCount(0);
+  await command.click();
+  await expect(text).toBeVisible();
+  expect(output.reads()).toBe(reads);
+});
+
+test("a command shows the end of its output when the rest is slow to arrive", async ({ page }) => {
+  const output = await distantOutput(page);
+  await startScenario(page, "stream", "Glance at a distant test run");
+  await page.getByRole("button", { name: /^Running cargo/ }).click();
+  await output.asked();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await page.getByTestId("worked").click();
+  await expect(page.getByText(/parser_47 \.\.\. ok\s*$/)).toBeVisible();
+  await expect(page.getByText(/batch_0::parser_0 /)).toHaveCount(0);
+  output.answerAfter(0);
+  await expect(page.getByText(/batch_0::parser_0 /)).toBeVisible();
+});
+
+test("a finished command whose output cannot be read shows how it ended and why the rest is missing", async ({ page }) => {
+  const output = await distantOutput(page);
+  output.answerAfter(0);
+  await startScenario(page, "stream", "Lose a distant test run");
+  await page.getByRole("button", { name: /^Running cargo/ }).click();
+  const start = page.getByText(/batch_0::parser_0 /);
+  await expect(start).toBeVisible();
+  output.endUnreadable();
+  await expect(page.getByText("The host is busy. Try again in a moment.")).toBeVisible();
+  await expect(page.getByText(/parser_47 \.\.\. ok\s*$/)).toBeVisible();
+  await expect(start).toHaveCount(0);
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(page.getByTestId("worked")).toBeVisible();
+});
+
 test("a terminal error stays visible when its trace is folded", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("nsh:dev.s1code.app:locale", "zh-CN"));
   await startScenario(page, "error", "检查失败状态");
@@ -548,6 +697,7 @@ test("an answer image opens the original in a dismissible preview", async ({ pag
   const title = "Preview answer images";
   await startScenario(page, "render", title);
   const image = page.getByTestId("markdown-image").filter({ visible: true });
+  await expect(page.getByTestId("copy-answer")).toBeVisible();
   await expect(image).toBeVisible();
   await image.click();
   const preview = page.getByTestId("markdown-image-preview");

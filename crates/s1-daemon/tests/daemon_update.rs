@@ -49,6 +49,7 @@ fn hello(version: ProtocolVersion) -> HelloParams {
         version,
         client_name: "test".into(),
         client_version: "0".into(),
+        joins_parts: false,
     }
 }
 

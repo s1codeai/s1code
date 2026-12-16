@@ -93,15 +93,22 @@ impl Store {
     }
 
     pub(crate) fn open_turn(&self, thread: &ThreadId) -> StoreResult<Option<OpenTurn>> {
-        Ok(self
-            .conn
-            .locked()
-            .query_row(
-                "SELECT turn_id, stop_requested FROM turns WHERE thread_id = ?1 AND ended_at IS NULL
-                 ORDER BY started_at DESC LIMIT 1",
-                [thread.as_str()],
-                |r| Ok(OpenTurn { id: r.id(0)?, stop_requested: r.get(1)? }),
-            )
-            .optional()?)
+        open_turn(&self.conn.locked(), thread)
     }
+}
+
+pub(super) fn open_turn(conn: &Connection, thread: &ThreadId) -> StoreResult<Option<OpenTurn>> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT turn_id, stop_requested FROM turns
+             WHERE rowid = (SELECT rowid FROM turns WHERE thread_id = ?1 ORDER BY rowid DESC LIMIT 1)
+               AND ended_at IS NULL AND rolled_back_at IS NULL",
+        )?
+        .query_row([thread.as_str()], |r| {
+            Ok(OpenTurn {
+                id: r.id(0)?,
+                stop_requested: r.get(1)?,
+            })
+        })
+        .optional()?)
 }

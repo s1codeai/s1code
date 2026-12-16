@@ -3,8 +3,6 @@ import { IconGroup } from "../../ui/IconGroup";
 import { Chevron, glide, moving, Reveal } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
-import { threadKey } from "../../store/session";
-import type { ThreadView } from "../../store/types";
 import { recentInput, rowsMayMove } from "./shiftGuard";
 
 export function SectionHeader(props: { label: string; open: boolean; testID: string; onToggle: () => void; trailing?: JSX.Element }) {
@@ -31,18 +29,22 @@ export function SectionHeader(props: { label: string; open: boolean; testID: str
 }
 
 export const MAX_ANIMATED_ROWS = 40;
-export type ThreadEntry = { item: ThreadView; arriving: boolean };
+export type ThreadEntry<T> = { item: T; arriving: boolean };
 
-export function threadRows(source: () => ThreadView[], bulk?: () => boolean) {
+export function threadRows<T>(source: () => T[], key: (item: T) => string, bulk?: () => boolean) {
   let previous = new Set<string>();
   let expanded = false;
   const entries = computed(() => {
     const items = source();
-    const next = new Set(items.map(threadKey));
+    const next = new Set<string>();
     const large = bulk?.() === true;
     const animate = previous.size > 0 && large === expanded && untracked(moving) && recentInput()
-      && Math.abs(previous.size - next.size) <= MAX_ANIMATED_ROWS;
-    const rows = items.map((item) => ({ item, arriving: animate && !previous.has(threadKey(item)) }));
+      && Math.abs(previous.size - items.length) <= MAX_ANIMATED_ROWS;
+    const rows = items.map((item) => {
+      const id = key(item);
+      next.add(id);
+      return { item, arriving: animate && !previous.has(id) };
+    });
     previous = next;
     expanded = large;
     return { rows, animate, keys: [...next].join("\n") };

@@ -1,8 +1,7 @@
-import { cleanup, computed, createMotion, signal, View } from "nsh";
-import { arrival } from "../../ui/motion";
+import { cleanup, computed, signal, View, type Motion } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
-import { currentEnvId, currentThreadId, forgePage } from "../../store/selection";
+import { currentEnvId, currentThreadId, forgePage, selectedLaunch } from "../../store/selection";
 import { environmentOf, isInterrupted, isLive, isScratchThread, LOCAL, threadKey } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { AgentLogo, type LogoTone } from "../../ui/AgentLogo";
@@ -150,8 +149,23 @@ function NarrowActions(props: { thread: ThreadView; foldable: boolean }) {
   );
 }
 
-export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthreads?: ThreadView[]; grouped?: boolean; arriving?: boolean }) {
-  const motion = createMotion({ enter: arrival(props.arriving) });
+export function RemoteMark(props: { envId: string; testID?: string }) {
+  return (
+    <View testID={props.testID} accessibilityLabel={t("top.environment", { name: environmentName(environmentOf(props.envId), props.envId) })}>
+      <Icon name="cloud" size={14} tone={isInterrupted(props.envId) ? "warning" : "4"} />
+    </View>
+  );
+}
+
+export function RowAge(props: { label: string }) {
+  return (
+    <View class="min-w-7 items-center" classList={{ "-mr-1.5": !isNarrow() }}>
+      <Txt testID="row-label" size="small" opticalCenter="label" tone="4" lines={1} tabular>{props.label}</Txt>
+    </View>
+  );
+}
+
+export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?: boolean; subthreads?: ThreadView[]; grouped?: boolean }) {
   const cursor = selectionCursor();
   const gate = pressGate(() => threadKey(props.thread));
   let untrack: (() => void) | undefined;
@@ -163,9 +177,11 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
     if (forgePage()) return false;
     const { envId, threadId } = props.thread;
     const side = activeSideChat();
-    return (currentThreadId() === threadId && currentEnvId() === envId) || (side?.threadId === threadId && side.envId === envId);
+    const launch = selectedLaunch();
+    return (currentThreadId() === threadId && currentEnvId() === envId)
+      || (launch?.threadId === threadId && launch.choice.envId === envId)
+      || (side?.threadId === threadId && side.envId === envId);
   };
-  const machineName = () => environmentName(environmentOf(props.thread.envId), props.thread.envId);
   const ownState = computed(() => rowState(props.thread));
   const editing = computed(() => isRenaming(threadKey(props.thread), "row"));
   const state = computed(() => leadingState(ownState(), folded() ? hiddenUrgency(props.subthreads ?? []) : null));
@@ -226,9 +242,7 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
             <PinMark thread={props.thread} gate={gate} />
           </If>
           <If when={remote()}>
-            <View testID={`thread-env-${props.thread.threadId}`} accessibilityLabel={t("top.environment", { name: machineName() })}>
-              <Icon name="cloud" size={14} tone={isInterrupted(props.thread.envId) ? "warning" : "4"} />
-            </View>
+            <RemoteMark envId={props.thread.envId} testID={`thread-env-${props.thread.threadId}`} />
           </If>
           <If when={pullRequests()}>
             {(mark) => (
@@ -261,11 +275,7 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
       ) : undefined}
       trailingLabel={
         <If when={needsYou()} else={
-          <If when={state() === "waiting"} else={
-            <View class="min-w-7 items-center" classList={{ "-mr-1.5": !isNarrow() }}>
-              <Txt testID="row-label" size="small" opticalCenter="label" tone="4" lines={1} tabular>{threadAge(props.thread)}</Txt>
-            </View>
-          }>
+          <If when={state() === "waiting"} else={<RowAge label={threadAge(props.thread)} />}>
             <Txt size="small" opticalCenter="label" tone="3" lines={1} testID={`thread-waiting-${props.thread.threadId}`}>{t("state.waiting")}</Txt>
           </If>
         }>
@@ -286,7 +296,7 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
   return (
     <View
       class="w-full bg-sidebar"
-      style={motion.style}
+      style={props.motion?.style}
       ref={(view) => {
         untrack?.();
         untrack = trackRow(threadKey(props.thread), view);

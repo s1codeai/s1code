@@ -29,30 +29,53 @@ view_from!(WorkspaceFileContent => FileTextView {
     ..Default::default()
 });
 
-pub async fn read(env_id: &str, thread_id: String, path: String) -> FileTextView {
+pub async fn read(
+    env_id: &str,
+    thread_id: String,
+    path: String,
+    key: Option<String>,
+) -> FileTextView {
     let params = WorkspaceFileParams {
         thread_id: ThreadId::from_raw(thread_id),
         path: path.clone(),
     };
-    match rpc::call::<WorkspaceFileRead>(env_id, &params).await {
-        Ok(content) => content.into(),
-        Err(failure) => FileTextView {
-            path,
-            error: Some(failure.code),
-            ..FileTextView::default()
+    crate::reads::checked::<WorkspaceFileRead, _>(
+        &crate::reads::FILES,
+        key,
+        env_id,
+        params,
+        move |result| match result {
+            Ok(content) => content.into(),
+            Err(failure) => FileTextView {
+                path,
+                error: Some(failure.code),
+                ..FileTextView::default()
+            },
         },
-    }
+        |file| (file.error.is_none() && !file.binary).then_some(file.text.len()),
+    )
+    .await
 }
 
-pub async fn read_image(env_id: &str, thread_id: String, path: String) -> Option<String> {
+pub async fn read_image(
+    env_id: &str,
+    thread_id: String,
+    path: String,
+    key: String,
+) -> Option<String> {
     let params = WorkspaceFileParams {
         thread_id: ThreadId::from_raw(thread_id),
         path,
     };
-    let content = rpc::call::<WorkspaceImageRead>(env_id, &params)
-        .await
-        .ok()?;
-    Some(image_src(content))
+    crate::reads::checked::<WorkspaceImageRead, _>(
+        &crate::reads::IMAGES,
+        Some(key),
+        env_id,
+        params,
+        |result| result.ok().map(image_src),
+        |value| value.as_ref().map(String::len),
+    )
+    .await
 }
 
 pub async fn read_tool_image(

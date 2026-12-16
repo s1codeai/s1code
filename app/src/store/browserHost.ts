@@ -173,6 +173,11 @@ async function primitive(request: BrowserRequest): Promise<string> {
   } finally { db.close(); }
 }
 
+function pageName() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 export function installBrowserHost() {
   if (!publishChange && typeof BroadcastChannel === "function") {
     const changes = new BroadcastChannel("s1code:remote-catalog");
@@ -182,7 +187,7 @@ export function installBrowserHost() {
       void Client.refreshEnvironments();
     };
   }
-  Client.installBrowserHost(request => {
+  Client.installBrowserHost(pageName(), request => {
     void primitive(request).then(
       value => Client.browserHostResult(request.id, value),
       () => Client.browserHostResult(request.id, undefined),

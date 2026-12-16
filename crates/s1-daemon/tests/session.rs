@@ -2,7 +2,11 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+#[cfg(unix)]
+use base64::Engine as _;
 use s1_client_core::ClientStore;
+#[cfg(unix)]
+use s1_client_core::net::remote;
 use s1_client_core::net::{
     Link, OfflineReason, SessionConfig, SessionHandle, Update, channel, run,
 };
@@ -12,11 +16,18 @@ use s1_daemon::git::process::GitCommand;
 use s1_daemon::settings::SettingsStore;
 use s1_daemon::store::Store;
 use s1_protocol::ErrorCode;
+#[cfg(unix)]
+use s1_protocol::attachment::{Attachment, AttachmentKind};
 use s1_protocol::event::ThreadEvent;
 use s1_protocol::ids::{ClientMsgId, ItemId, ThreadId};
 use s1_protocol::item::{Item, ItemBody, SystemCode};
 use s1_protocol::model::{AgentKind, Capabilities, ServiceTier, ThreadStatus};
 use s1_protocol::model_selection::{ModelMemoryUpdate, ModelOptions, ModelSelection};
+#[cfg(unix)]
+use s1_protocol::ops::{
+    AttachmentDiscard, AttachmentDiscardParams, AttachmentImageParams, AttachmentImageRead,
+    PairIssue,
+};
 use s1_protocol::ops::{
     MessageSend, MessageSendParams, ProjectCreate, ProjectCreateParams, SettingsUpdate,
     ThreadCreate, ThreadCreateParams, ThreadHistory, ThreadHistoryParams, ThreadUpdate,
@@ -50,6 +61,17 @@ impl Daemon {
     fn start_with(db: &Path, socket: &Path, launcher: Arc<Launcher>) -> Self {
         Self::start_configured(db, socket, launcher, None).0
     }
+
+    #[cfg(unix)]
+    fn start_remote(db: &Path, socket: &Path) -> (Self, std::net::SocketAddr) {
+        let (daemon, address) = Self::start_configured(
+            db,
+            socket,
+            common::fake_launcher(Duration::ZERO),
+            Some((None, false)),
+        );
+        (daemon, address.unwrap())
+    }
 }
 
 #[tokio::test]
@@ -72,6 +94,9 @@ struct Client {
     links: Vec<Link>,
     failed: Vec<(ThreadId, ErrorCode)>,
     active_route: Option<String>,
+    connection_epoch: u64,
+    full_listings: usize,
+    resumed_listings: usize,
     remote_label: String,
 }
 
@@ -97,6 +122,9 @@ impl Client {
             links: Vec::new(),
             failed: Vec::new(),
             active_route: None,
+            connection_epoch: 0,
+            full_listings: 0,
+            resumed_listings: 0,
             remote_label: String::new(),
         }
     }
@@ -112,6 +140,7 @@ impl Client {
                 Update::Remote(status) => {
                     self.remote_label = status.label;
                     self.active_route = status.active_route;
+                    self.connection_epoch = status.connection_epoch;
                     use s1_client_core::net::remote::Phase;
                     self.link = match status.phase {
                         Phase::Available | Phase::Connecting => Link::Connecting,
@@ -127,7 +156,12 @@ impl Client {
                     self.link = link;
                 }
                 Update::Snapshot(snapshot) => {
+                    self.full_listings += 1;
                     self.store.reset_env(*snapshot);
+                }
+                Update::Refresh(snapshot, removed) => {
+                    self.resumed_listings += 1;
+                    self.store.refresh_env(*snapshot, removed);
                 }
                 Update::Event(frame) => {
                     self.store.apply_frame(&frame);
@@ -995,13 +1029,8 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
     let peer_socket = peer_home.path().join("d.sock");
     let loopback_socket = local_home.path().join("link.sock");
     let _local_daemon = Daemon::start(&local_home.path().join("s1.db"), &local_socket);
-    let (_peer_daemon, peer_address) = Daemon::start_configured(
-        &peer_home.path().join("s1.db"),
-        &peer_socket,
-        common::fake_launcher(Duration::ZERO),
-        Some((None, false)),
-    );
-    let peer_address = peer_address.unwrap();
+    let (_peer_daemon, peer_address) =
+        Daemon::start_remote(&peer_home.path().join("s1.db"), &peer_socket);
     let (remote_link, address) = loopback::Loopback::tcp(peer_address).await;
     let health = format!("http://{address}/healthz");
     let http = reqwest::Client::builder().no_proxy().build().unwrap();
@@ -1538,6 +1567,28 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         })
         .await;
     assert_eq!(remote.store.env().projects().count(), 1);
+    assert!(
+        remote.resumed_listings > 0,
+        "reconnecting sent the whole sidebar"
+    );
+    remote
+        .until("next approval on the alternate route", |c| {
+            c.store
+                .env()
+                .permissions()
+                .any(|p| p.request_id != request_id)
+        })
+        .await;
+    let current_approval = remote
+        .store
+        .env()
+        .permissions()
+        .next()
+        .unwrap()
+        .request_id
+        .clone();
+    assert_ne!(current_approval, request_id);
+    let full_before_switch = remote.full_listings;
     remote_link.set_online(true).await;
     wake.send_modify(|w| w.revision += 1);
     let preferred = format!("http://{address}");
@@ -1546,30 +1597,26 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
             c.active_route.as_ref() == Some(&preferred)
         })
         .await;
-    let namespace = remote
-        .handle
-        .message_id()
-        .as_str()
-        .rsplit_once('_')
-        .unwrap()
-        .0
-        .to_owned();
+    assert_eq!(
+        remote.full_listings, full_before_switch,
+        "returning to the preferred route sent the whole sidebar"
+    );
+    assert!(remote.store.env().thread(&id).is_some());
+    let pending = remote
+        .store
+        .env()
+        .permissions()
+        .map(|p| &p.request_id)
+        .collect::<Vec<_>>();
+    assert_eq!(pending, [&current_approval]);
+    let epoch = remote.connection_epoch;
     let before = remote.links.len();
     wake.send_modify(|w| w.revision += 1);
     remote
         .until("healthy lease probed", |c| c.links.len() > before)
         .await;
     assert!(remote.links[before..].iter().all(|s| s == &Link::Online));
-    assert_eq!(
-        remote
-            .handle
-            .message_id()
-            .as_str()
-            .rsplit_once('_')
-            .unwrap()
-            .0,
-        namespace
-    );
+    assert_eq!(remote.connection_epoch, epoch);
 }
 
 #[cfg(unix)]
@@ -1661,6 +1708,7 @@ async fn check_maintenance_admission(http: &reqwest::Client, origin: &str, token
             version: wrong,
             client_name: "test".into(),
             client_version: "2.0.0".into(),
+            joins_parts: false,
         })
         .await
         .unwrap_err();
@@ -1797,4 +1845,170 @@ async fn saved_direct_and_connect_routes_fail_over_and_resume_the_preferred_sock
         let _ = task.await;
     })
     .await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_upload_resumes_after_a_lost_connection_and_reaches_the_chat_unchanged() {
+    let home = tempfile::tempdir().unwrap();
+    let viewer = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let socket = home.path().join("d.sock");
+    let (_daemon, address) = Daemon::start_remote(&home.path().join("s1.db"), &socket);
+    let (link, proxy) = loopback::Loopback::tcp(address).await;
+    let mut local = Client::connect(&socket);
+    local.until("local", |c| c.link == Link::Online).await;
+    let code = local
+        .handle
+        .request::<PairIssue>(&Default::default())
+        .await
+        .unwrap()
+        .code;
+    let (handle, inbox) = s1_client_core::net::remote_channel();
+    let (updates, rx) = mpsc::channel(128);
+    let (wake, signal) = tokio::sync::watch::channel(remote::Wake::default());
+    let connection = async move {
+        let pairing = format!("http://{proxy}/pair#token={code}");
+        let invite = remote::preview(&pairing).await.unwrap();
+        let saved = remote::confirm(invite, "Viewer".into()).await.unwrap();
+        remote::supervise(saved, inbox, updates, signal).await;
+    };
+    let viewer_home = viewer.path().to_owned();
+    tokio::spawn(s1_client_core::net::with_application_home(
+        viewer_home,
+        connection,
+    ));
+    let mut client = Client::with_updates(handle, rx);
+    client.until("online", |c| c.link == Link::Online).await;
+
+    let picture: Arc<Vec<u8>> = Arc::new((0..6 << 20).map(|at: u32| (at % 251) as u8).collect());
+    let sending = |name: &str| remote::Sending {
+        file: Attachment {
+            kind: AttachmentKind::Image,
+            id: "local-1".into(),
+            name: name.into(),
+            mime_type: "image/png".into(),
+            size_bytes: picture.len() as u64,
+            source: None,
+        },
+        source: picture.clone(),
+        partial: None,
+        urgent: Arc::default(),
+    };
+    let halfway = tokio::sync::Notify::new();
+    let seen = std::sync::Mutex::new(Vec::new());
+    let handle = client.handle.clone();
+    let mut upload = std::pin::pin!(handle.upload(sending("shot.png"), |partial| {
+        let received = partial.covered.received();
+        if received > 512 * 1024 {
+            halfway.notify_one();
+        }
+        let grant = partial.grant.attachment.id.clone();
+        seen.lock().unwrap().push((grant, received));
+    }));
+    tokio::select! {
+        _ = &mut upload => panic!("the upload finished before the connection was cut"),
+        () = halfway.notified() => (),
+    }
+    let before = seen.lock().unwrap().len();
+    link.set_online(false).await;
+    client
+        .until("offline", |c| matches!(c.link, Link::Offline(_)))
+        .await;
+    link.set_online(true).await;
+    wake.send_modify(remote::Wake::restart);
+    let online = client.until("online again", |c| c.link == Link::Online);
+    let (stored, ()) = tokio::join!(upload, online);
+    let stored = stored.unwrap();
+    let seen = seen.lock().unwrap().clone();
+    assert!(seen.len() > before);
+    assert!(seen.iter().all(|(grant, _)| *grant == stored.id));
+    assert!(seen.is_sorted_by_key(|(_, received)| *received), "{seen:?}");
+
+    let thread = chat(&client, workspace.path()).await;
+    let image = send_image(&mut client, &thread, stored.clone()).await;
+    assert_ne!(image, stored.id);
+    client
+        .handle
+        .request::<AttachmentDiscard>(&AttachmentDiscardParams {
+            attachment_ids: vec![stored.id.clone()],
+        })
+        .await
+        .unwrap();
+    let read = |thread_id: Option<&ThreadId>, attachment_id: &str| AttachmentImageParams {
+        thread_id: thread_id.cloned(),
+        attachment_id: attachment_id.into(),
+    };
+    let pending = read(None, &stored.id);
+    let pending = client.handle.request::<AttachmentImageRead>(&pending).await;
+    assert_eq!(pending.unwrap_err().code, ErrorCode::NotFound);
+    let sent = read(Some(&thread), &image);
+    let sent = client.handle.request::<AttachmentImageRead>(&sent).await;
+    assert!(
+        base64::engine::general_purpose::STANDARD
+            .decode(sent.unwrap().data_base64)
+            .is_ok_and(|bytes| bytes == *picture)
+    );
+
+    assert_eq!(
+        (local.handle.upload_lanes(), client.handle.upload_lanes()),
+        (1, 3)
+    );
+    local
+        .handle
+        .upload(sending("local.png"), |_| {
+            panic!("a local file went over HTTP")
+        })
+        .await
+        .unwrap();
+}
+
+#[cfg(unix)]
+async fn chat(client: &Client, workspace: &Path) -> ThreadId {
+    let project = client
+        .handle
+        .request::<ProjectCreate>(&ProjectCreateParams {
+            workspace_root: workspace.display().to_string(),
+            name: None,
+            default_agent_id: None,
+        })
+        .await
+        .unwrap();
+    let create = serde_json::json!({ "project_id": project.project_id, "agent_id": "fake" });
+    client
+        .handle
+        .request::<ThreadCreate>(&serde_json::from_value(create).unwrap())
+        .await
+        .unwrap()
+        .thread_id
+}
+
+#[cfg(unix)]
+async fn send_image(client: &mut Client, thread: &ThreadId, image: Attachment) -> String {
+    client.handle.watch(thread.clone(), None);
+    let accepted = client
+        .handle
+        .request::<MessageSend>(&MessageSendParams {
+            follow_up: None,
+            title_seed: None,
+            thread_id: thread.clone(),
+            client_msg_id: ClientMsgId::new(),
+            text: "What is this?".into(),
+            fresh_context: false,
+            context: None,
+            attachments: vec![image],
+        })
+        .await
+        .unwrap();
+    let sent = |c: &Client| {
+        let item = c.store.thread(thread)?.item(&accepted.item_id)?;
+        match &item.body {
+            ItemBody::UserMsg { attachments, .. } => attachments.first().map(|f| f.id.clone()),
+            _other => None,
+        }
+    };
+    client
+        .until("the message with its image", |c| sent(c).is_some())
+        .await;
+    sent(client).unwrap()
 }

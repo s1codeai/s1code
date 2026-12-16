@@ -9,12 +9,11 @@ use hyper::body::Incoming;
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 
+use crate::attachments::receive::{Arriving, Broken, drain};
 use crate::attachments::{self, Claims};
 use crate::engine::Engine;
 
 type Reply = Response<BoxBody<Bytes, Infallible>>;
-
-const DRAIN_LIMIT: u64 = 1024 * 1024;
 
 fn text(status: StatusCode, body: impl Into<String>) -> Reply {
     let mut response = Response::new(Full::new(Bytes::from(body.into())).boxed());
@@ -140,22 +139,21 @@ async fn store(
         .await
         .map_err(|_| Failure::Persist)?;
     let mut hasher = Sha256::new();
-    let mut received = 0u64;
-    while let Some(frame) = body.frame().await {
-        let Ok(frame) = frame else {
-            return Err(Failure::Persist);
-        };
-        let Ok(chunk) = frame.into_data() else {
-            continue;
-        };
-        received += chunk.len() as u64;
-        if received > claims.size_bytes {
-            drain(&mut body).await;
-            return Err(Failure::Size(received, claims.size_bytes));
+    let mut arriving = Arriving::new(&mut body, claims.size_bytes);
+    let received = loop {
+        match arriving.next().await {
+            Ok(Some(chunk)) => {
+                hasher.update(&chunk);
+                file.write_all(&chunk).await.map_err(|_| Failure::Persist)?;
+            }
+            Ok(None) => break arriving.received,
+            Err(Broken::Oversized(received)) => {
+                drain(&mut body).await;
+                break received;
+            }
+            Err(Broken::Interrupted) => return Err(Failure::Persist),
         }
-        hasher.update(&chunk);
-        file.write_all(&chunk).await.map_err(|_| Failure::Persist)?;
-    }
+    };
     if received != claims.size_bytes {
         return Err(Failure::Size(received, claims.size_bytes));
     }
@@ -163,18 +161,6 @@ async fn store(
     drop(file);
     let digest = hasher.finalize();
     publish(part, target, claims.size_bytes, &digest)
-}
-
-async fn drain(body: &mut Incoming) {
-    let mut drained = 0u64;
-    while drained <= DRAIN_LIMIT {
-        match body.frame().await {
-            Some(Ok(frame)) => {
-                drained += frame.data_ref().map_or(0, |data| data.len() as u64);
-            }
-            _ => return,
-        }
-    }
 }
 
 fn publish(part: &Path, target: &Path, size: u64, digest: &[u8]) -> Result<(), Failure> {

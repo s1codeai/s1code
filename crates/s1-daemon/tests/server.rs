@@ -53,6 +53,7 @@ async fn a_slow_reader_with_many_requests_in_flight_stays_connected() {
         version: s1_protocol::PROTOCOL_VERSION,
         client_name: "slow".into(),
         client_version: "test".into(),
+        joins_parts: false,
     };
     client
         .send_json(&Request::new::<Hello>("hello", &hello).unwrap())

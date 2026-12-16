@@ -18,7 +18,7 @@ import { ModelCatalog } from "./ModelCatalog";
 import { ModelDock } from "./ModelDock";
 import { ModelReel } from "./ModelReel";
 import { PermissionMenu } from "./PermissionMenu";
-import { favoritesTab, pickerState, rowKey, selectionResolver, type CommitTiming, type PickerNavigation, type PickerPanel, type PickerState } from "./pickerState";
+import { favoritesTab, pickerState, rowKey, selectionResolver, type ChooseModel, type CommitTiming, type PickerNavigation, type PickerPanel, type PickerState } from "./pickerState";
 
 export type { PickerPanel } from "./pickerState";
 export const createPickerPanel = () => signal<PickerNavigation | null>(null);
@@ -37,7 +37,8 @@ export type ModelPickerProps = {
   agentTestID: string;
   triggerLabel?: string;
   resolveSelection?: SelectionResolver;
-  onChoose: (selection: ModelSelectionView) => void;
+  owner?: string;
+  onChoose: ChooseModel;
   onPermission?: (mode: PermissionMode) => void;
 };
 
@@ -50,7 +51,7 @@ function pickerName(agent: AgentView | undefined, agentId: string | undefined, m
   return selected ? modelFamilyName(selected) : model;
 }
 
-type OpenPickerProps = ModelPickerProps & { panel: PickerPanel; room: number | undefined };
+type OpenPickerProps = ModelPickerProps & { panel: PickerPanel; room: number | undefined; preview: (choice: ModelSelectionView | null) => void };
 
 const letters = Array.from("abcdefghijklmnopqrstuvwxyz");
 const searchKeys = [...letters, ...letters.map((key) => `shift+${key}`), ...Array.from("0123456789-./")];
@@ -231,11 +232,13 @@ export function ModelPicker(props: ModelPickerProps) {
   const composer = CapsuleControls();
   const panel = props.panel ?? createPickerPanel();
   const open = computed(() => panel() !== null);
-  const agent = () => props.catalog.find((entry) => entry.agentId === props.selection?.agentId);
+  const preview = signal<ModelSelectionView | null>(null);
   const resolve = selectionResolver(props);
-  const current = computed(() => props.selection ? resolve(props.selection.agentId, undefined, props.selection) : undefined);
+  const selection = computed(() => props.selection ? resolve(props.selection.agentId, undefined, props.selection) : undefined);
+  const current = () => preview() ?? selection();
+  const agent = () => props.catalog.find((entry) => entry.agentId === current()?.agentId);
   const effort = computed(() => effortState(agent(), current()));
-  const label = () => props.triggerLabel ?? pickerName(agent(), props.selection?.agentId, current()?.modelId ?? "");
+  const label = () => props.triggerLabel ?? pickerName(agent(), current()?.agentId, current()?.modelId ?? "");
   const detail = () => !props.triggerLabel && (effort().level || effort().levels.length) ? effortLabel(effort().level, effort().model) : undefined;
   const fast = () => props.onPermission && fastTier(effort().model, current()?.serviceTier);
   const fastIcon = () => {
@@ -269,7 +272,7 @@ export function ModelPicker(props: ModelPickerProps) {
           />
         }
       >
-        <If when={open()}><PickerBody {...props} panel={panel} room={fit().height} selection={current()} /></If>
+        <If when={open()}><PickerBody {...props} panel={panel} room={fit().height} selection={selection()} preview={preview.set} /></If>
       </Popover>
       <If when={props.onPermission}>
         {(choose) => (

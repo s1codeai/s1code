@@ -49,6 +49,18 @@ macro_rules! mirror {
     };
 }
 
+use s1_client_core::outbox;
+mirror!(
+    Delivery = outbox::Delivery {
+        Waiting,
+        Uploading,
+        UploadFailed,
+        Sending,
+        Accepted,
+        Unconfirmed,
+        Rejected
+    }
+);
 use s1_client_core::forge_list as listing;
 mirror!(
     PullRequestGroup = listing::PullRequestGroup {
@@ -282,9 +294,12 @@ mirror!(
         TooLarge,
         Unreadable,
         Limit,
+        Backlog,
         UnsupportedByAgent,
         Unavailable,
-        PersistFailed
+        PersistFailed,
+        DiskFull,
+        Quota
     }
 );
 
@@ -296,7 +311,9 @@ mirror!(
         InvalidParams,
         NotFound,
         AlreadyExists,
+        ServerBusy,
         ThreadBusy,
+        ThreadChanged,
         CheckoutBusy,
         GitCommitHookFailed,
         GitInitFailed,
@@ -354,6 +371,7 @@ mirror!(
         EnvironmentStorage,
         UnknownEnvironment,
         UnknownThread,
+        DraftOccupied,
         DaemonUpdateRequired,
         ClientUpdateRequired,
     }
@@ -688,7 +706,7 @@ mirror!(
         SideChatContext,
         BranchNotRenamed,
         WorktreeSubmodulesFailed,
-    }
+    } + { DispatchInvalidated }
 );
 
 mirror!(ProjectKind = model::ProjectKind { Workspace, Scratch });

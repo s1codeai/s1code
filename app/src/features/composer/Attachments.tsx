@@ -1,13 +1,18 @@
-import { computed, Image, signal, View, type Signal } from "nsh";
+import { computed, Image, signal, View, type JSX, type Signal } from "nsh";
 import { t } from "nsh/i18n";
 import { chatImage } from "../../store/images";
-import type { AttachmentView } from "../../store/types";
-import { draftAttachments } from "../../shared/drafts";
-import { watch } from "../../lib/reactive";
+import type { AttachmentView, UploadView } from "../../store/types";
+import { isUploading, retryUpload, uploadPercent, watchUploads } from "../../store/uploads";
+import { draftAttachments, uploadFailure } from "../../shared/drafts";
+import { sustained, watch } from "../../lib/reactive";
 import { ImagePreview } from "../../ui/ImagePreview";
 import { FileIcon } from "../../ui/FileIcon";
 import { IconButton } from "../../ui/IconButton";
+import { Spinner } from "../../ui/motion";
+import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
+
+const UPLOAD_DELAY_MS = 150;
 
 type DraftItem = AttachmentView & { thumbnail: Signal<string | null | undefined> };
 
@@ -27,6 +32,7 @@ function PreviewableImage(props: {
   class: string;
   fit: "cover" | "contain";
   testID: string;
+  children?: JSX.Element;
 }) {
   const { src: image } = chatImage(() => ({
     kind: "attachment", envId: props.envId, threadId: props.threadId, id: props.attachment.id,
@@ -52,6 +58,7 @@ function PreviewableImage(props: {
           </ImagePreview>
         )}
       </If>
+      {props.children}
     </View>
   );
 }
@@ -67,41 +74,91 @@ export function InlineAttachment(props: { item: DraftItem }) {
   );
 }
 
+function UploadProgress(props: { name: string; upload: UploadView | undefined; testID: string }) {
+  return (
+    <View testID={`${props.testID}-uploading`} accessibilityLabel={t("attachment.uploading", { name: props.name })} class="h-4 items-center justify-center">
+      <If when={uploadPercent([props.upload])} else={<Spinner size={14} tone="2" />}>
+        {(percent) => <Txt size="kbd" tone="1" tabular>{t("attachment.percent", { percent: percent() })}</Txt>}
+      </If>
+    </View>
+  );
+}
+
+function UploadFailure(props: { item: DraftItem; upload: UploadView; testID: string }) {
+  const reason = () => uploadFailure(props.upload, props.item.name);
+  return (
+    <View class="absolute -bottom-1.5 -left-1.5 rounded-full bg-raised">
+      <IconButton
+        icon={props.upload.retryable ? "refresh" : "alert-circle"}
+        size={20}
+        iconSize={14}
+        tone="warning"
+        label={props.upload.retryable ? t("attachment.retry", { name: props.item.name }) : reason()}
+        tip={{ detail: props.upload.retryable ? reason() : undefined, placement: "top" }}
+        testID={`${props.testID}-retry`}
+        onPress={() => (props.upload.retryable ? retryUpload(props.item.id) : showToast(reason, { tone: "error" }))}
+      />
+    </View>
+  );
+}
+
+function DraftAttachment(props: { envId: string; item: DraftItem; upload: UploadView | undefined; testID: string; onRemove: () => void }) {
+  const uploading = sustained(() => isUploading(props.upload), UPLOAD_DELAY_MS);
+  const progress = () => <UploadProgress name={props.item.name} upload={props.upload} testID={props.testID} />;
+  return (
+    <View class="relative h-16" classList={{ "w-16": props.item.kind === "image" }}>
+      <If when={props.item.kind === "image"} else={
+        <View class="h-16 min-w-24 max-w-[160px] items-center justify-center gap-1 rounded-(--radius-box) border border-line-2 bg-surface-1 px-2">
+          <If when={uploading()} else={<FileIcon path={props.item.name} />}>{progress()}</If>
+          <Txt size="small" lines={1} middle shrink>{props.item.name}</Txt>
+        </View>
+      }>
+        <PreviewableImage
+          envId={props.envId}
+          threadId={null}
+          attachment={props.item}
+          thumbnail={props.item.thumbnail}
+          class="size-16 rounded-(--radius-box) border border-line-2"
+          fit="cover"
+          testID={props.testID}
+        >
+          <If when={uploading()}>
+            <View class="absolute inset-x-0 bottom-0 bg-raised/85 py-0.5" style={{ pointerEvents: "none" }}>{progress()}</View>
+          </If>
+        </PreviewableImage>
+      </If>
+      <If when={props.upload?.stage === "failed" ? props.upload : undefined}>
+        {(upload) => <UploadFailure item={props.item} upload={upload()} testID={props.testID} />}
+      </If>
+      <View class="absolute -right-1.5 -top-1.5 rounded-full bg-raised">
+        <IconButton
+          icon="close"
+          size={20}
+          iconSize={14}
+          label={t("attachment.remove", { name: props.item.name })}
+          tip={false}
+          testID={`${props.testID}-remove`}
+          onPress={props.onRemove}
+        />
+      </View>
+    </View>
+  );
+}
+
 export function DraftAttachments(props: { envId: string; items: DraftItem[]; testID: string; onRemove: (id: string) => void }) {
+  const uploads = watchUploads(() => props.items.map((item) => item.id));
   return (
     <If when={props.items.length > 0}>
       <View testID={props.testID} class="w-full flex-row flex-wrap gap-2 px-3 pb-2">
         <Each of={props.items} key={(item) => item.id}>
           {(item) => (
-            <View class="relative h-16" classList={{ "w-16": item().kind === "image" }}>
-              <If when={item().kind === "image"} else={
-                <View class="h-16 min-w-24 max-w-[160px] items-center justify-center gap-1 rounded-(--radius-box) border border-line-2 bg-surface-1 px-2">
-                  <FileIcon path={item().name} />
-                  <Txt size="small" lines={1} middle shrink>{item().name}</Txt>
-                </View>
-              }>
-                <PreviewableImage
-                  envId={props.envId}
-                  threadId={null}
-                  attachment={item()}
-                  thumbnail={item().thumbnail}
-                  class="size-16 rounded-(--radius-box) border border-line-2"
-                  fit="cover"
-                  testID={`${props.testID}-${item().id}`}
-                />
-              </If>
-              <View class="absolute -right-1.5 -top-1.5 rounded-full bg-raised">
-                <IconButton
-                  icon="close"
-                  size={20}
-                  iconSize={14}
-                  label={t("attachment.remove", { name: item().name })}
-                  tip={false}
-                  testID={`${props.testID}-${item().id}-remove`}
-                  onPress={() => props.onRemove(item().id)}
-                />
-              </View>
-            </View>
+            <DraftAttachment
+              envId={props.envId}
+              item={item()}
+              upload={uploads()[item().id]}
+              testID={`${props.testID}-${item().id}`}
+              onRemove={() => props.onRemove(item().id)}
+            />
           )}
         </Each>
       </View>

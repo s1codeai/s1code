@@ -17,6 +17,7 @@ use s1_protocol::ops::{
     ThreadContextGet, UsageBucket, UsageDay, UsageSourceStatus, UsageSummary, UsageSummaryGet,
     UsageSummaryParams, WorkspaceEntriesList, WorkspaceSearchQuery,
 };
+use s1_protocol::settings::ThreadEnvMode;
 use s1_protocol::workbench::{
     DiffStat, EditorInfo, EditorOpenParams, GitCommit, GitCommitMessageParams, GitCommitsParams,
     GitDiff, GitDiffFile, GitDiffParams, GitPullResult, GitRef, GitRefs, GitSummary,
@@ -746,19 +747,25 @@ pub async fn project_worktree_options(
     env_id: &str,
     project_id: String,
 ) -> Option<WorktreeOptionsView> {
-    let project_id = ProjectId::from_raw(project_id);
     let params = ProjectRef {
-        project_id: project_id.clone(),
+        project_id: ProjectId::from_raw(project_id.clone()),
     };
     let refs = rpc::call::<ProjectWorktreeRefsGet>(env_id, &params)
         .await
         .ok()?;
+    crate::live::with_live(env_id, |live| {
+        live.store.learn_refs(params.project_id, refs)
+    })?;
+    known_worktree_options(env_id, project_id)
+}
+
+pub fn known_worktree_options(env_id: &str, project_id: String) -> Option<WorktreeOptionsView> {
     with_store(env_id, |store| {
-        let options = s1_client_core::workspace::worktree_options(store.env(), &project_id, &refs);
+        let (options, refs) = store.worktree_options(&ProjectId::from_raw(project_id))?;
         let (previous_path, previous_branch) = options.previous.map_or((None, None), |previous| {
             (Some(previous.path), previous.branch)
         });
-        WorktreeOptionsView {
+        Some(WorktreeOptionsView {
             repository: options.available,
             has_remote: refs.has_remote,
             prefer_worktree: options.prefer_worktree,
@@ -768,8 +775,16 @@ pub async fn project_worktree_options(
             previous_path,
             previous_branch,
             current_branch: refs.current_branch.clone(),
-        }
+        })
+    })?
+}
+
+pub fn starts_in_checkout(env_id: &str, project: &ProjectId) -> bool {
+    with_store(env_id, |store| {
+        let launch = store.env().settings().project_worktree_launch(project);
+        launch.mode != Some(ThreadEnvMode::Worktree)
     })
+    .unwrap_or_default()
 }
 
 pub async fn refresh_git_status(env_id: &str, thread_id: String) {
@@ -813,12 +828,29 @@ pub async fn commits(env_id: &str, thread_id: String, base: Option<String>) -> G
     .await
 }
 
-pub async fn entries(env_id: &str, thread_id: String, dir: String) -> WorkspaceEntriesView {
+pub async fn entries(
+    env_id: &str,
+    thread_id: String,
+    dir: String,
+    key: String,
+) -> WorkspaceEntriesView {
     let params = WorkspaceEntriesParams {
         thread_id: ThreadId::from_raw(thread_id),
         dir,
     };
-    rpc::read::<WorkspaceEntriesList, _>(env_id, &params, WorkspaceEntriesView::from).await
+    crate::reads::checked::<WorkspaceEntriesList, _>(
+        &crate::reads::DIRECTORIES,
+        Some(key),
+        env_id,
+        params,
+        |result| {
+            result
+                .map(WorkspaceEntriesView::from)
+                .unwrap_or_else(rpc::Fallible::failed)
+        },
+        |view| view.error.is_none().then_some(1),
+    )
+    .await
 }
 
 pub fn search_root(project_id: String, thread_id: Option<String>) -> WorkspaceSearchRoot {
@@ -869,8 +901,26 @@ pub async fn workspace_catalog(
     agent_id: String,
     root: WorkspaceSearchRoot,
 ) -> WorkspaceCatalogView {
+    let key = with_store(env_id, |store| {
+        let (project, checkout) = match &root {
+            WorkspaceSearchRoot::ProjectId(id) => (id, None),
+            WorkspaceSearchRoot::ThreadId(id) => {
+                let thread = store.env().thread(id)?;
+                if thread.worktree_removed || thread.worktree_setup.is_some() {
+                    return None;
+                }
+                (&thread.project_id, thread.worktree_path.as_deref())
+            }
+        };
+        Some(serde_json::json!([env_id, project, checkout, agent_id]).to_string())
+    })
+    .flatten();
+    let env_id = env_id.to_owned();
     let params = WorkspaceCatalogParams { agent_id, root };
-    rpc::read::<AgentWorkspaceCatalog, _>(env_id, &params, catalog_view).await
+    crate::reads::catalog(env_id.clone(), key, async move {
+        rpc::read::<AgentWorkspaceCatalog, _>(&env_id, &params, catalog_view).await
+    })
+    .await
 }
 
 pub async fn editors(env_id: &str) -> EditorsView {

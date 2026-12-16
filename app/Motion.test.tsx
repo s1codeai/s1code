@@ -26,6 +26,20 @@ test("notices, reveals and swaps land in their end state with motion on", async 
   expect(app.shows("id:count")).toBe(true);
 });
 
+test("a wait shows once it lasts, and at once when its view comes back later", async () => {
+  const app = await open("./MotionHarness.tsx", { reducedMotion: true, platform: "macos", clock: {}, width: 480, height: 420 });
+  await app.waitFor("id:toggle-waiting");
+  await app.press("id:toggle-waiting");
+  await app.clock?.runFor(600);
+  expect(app.shows("id:waiting")).toBe(false);
+  await app.clock?.runFor(300);
+  expect(app.shows("id:waiting")).toBe(true);
+  await app.press("id:toggle-waiting");
+  expect(app.shows("id:waiting")).toBe(false);
+  await app.press("id:toggle-waiting");
+  expect(app.shows("id:waiting")).toBe(true);
+});
+
 test("the sidebar drops a press on a row something else just moved, and only for a moment", async () => {
   const app = await open("./ShiftHarness.tsx", { reducedMotion: true, platform: "macos", clock: {}, width: 420, height: 360 });
   await app.waitFor("id:row-a");

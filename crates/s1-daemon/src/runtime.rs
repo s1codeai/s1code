@@ -28,8 +28,8 @@ use s1_protocol::settings::FollowUp;
 use s1_protocol::task::{InteractionMode, TransferKind};
 use s1_protocol::{ErrorCode, RpcError};
 use s1_provider::{
-    ApprovalRequest, DriverCommand, DriverEvent, Env, SavedAttachment, SessionConfig, StartError,
-    SubagentUpdate, TurnOptions,
+    ApprovalRequest, DriverCommand, DriverEvent, Env, Prompt, SavedAttachment, SessionConfig,
+    StartError, SubagentUpdate, TurnOptions,
 };
 use serde_json::{Map, Value, json};
 use tokio::sync::{mpsc, oneshot};
@@ -41,7 +41,7 @@ use crate::store::background::{BackgroundNote, LossCause, RestartTurn, maintenan
 use crate::store::{ContextTransfer, NewThread, PermissionStatus, QueuedMessage, Store};
 use crate::sync::LockExt;
 
-const DELTA_FLUSH: Duration = Duration::from_millis(75);
+const DELTA_FLUSH: Duration = Duration::from_millis(50);
 const TOOL_FLUSH: Duration = Duration::from_millis(250);
 const CLIENT_NAME: &str = "s1code";
 const KIND_SCOPE_PREFIX: &str = "kind:";
@@ -93,8 +93,9 @@ impl Shared {
     pub(crate) fn update_thread(
         &self,
         patch: &ThreadUpdateParams,
+        session: Option<&str>,
     ) -> crate::store::StoreResult<ThreadSummary> {
-        self.titles.update_thread(&self.store, patch)
+        self.titles.update_thread(&self.store, patch, session)
     }
 
     pub(crate) fn checkout_lock(&self, path: &Path) -> Arc<tokio::sync::Mutex<()>> {
@@ -184,7 +185,7 @@ pub fn handle(shared: &Shared, thread: &ThreadId) -> RuntimeHandle {
 
 pub enum Command {
     Wake,
-    Cancel,
+    Cancel(Option<TurnId>),
     Resolve {
         request_id: RequestId,
         decision: Decision,
@@ -195,8 +196,7 @@ pub enum Command {
         patch: ThreadUpdateParams,
         reply: oneshot::Sender<Result<ThreadSummary, RpcError>>,
     },
-    ModeChanged(PermissionMode),
-    InteractionModeChanged(InteractionMode),
+    ModeChanged,
     Steer {
         queued: TurnId,
         target: TurnId,
@@ -375,7 +375,6 @@ pub fn spawn(shared: Shared, thread_id: ThreadId) -> RuntimeHandle {
         output_window: None,
         interrupting: false,
         rejected: Vec::new(),
-        steered_wakes: Vec::new(),
         subagents: HashMap::new(),
         proxy: None,
         mirroring: false,
@@ -389,8 +388,30 @@ struct Conn {
     installation_revision: u64,
     agent_id: String,
     steer: bool,
+    settings: DriverSettings,
     commands: mpsc::UnboundedSender<DriverCommand>,
     events: mpsc::UnboundedReceiver<DriverEvent>,
+}
+
+#[derive(Clone)]
+struct DriverSettings {
+    mode: PermissionMode,
+    interaction: InteractionMode,
+    options: TurnOptions,
+}
+
+impl From<&ThreadSummary> for DriverSettings {
+    fn from(thread: &ThreadSummary) -> Self {
+        Self {
+            mode: thread.permission_mode,
+            interaction: thread.interaction_mode,
+            options: TurnOptions {
+                model: thread.model_id.clone(),
+                effort: thread.effort.clone(),
+                service_tier: thread.service_tier.clone(),
+            },
+        }
+    }
 }
 
 struct Tool {
@@ -441,24 +462,17 @@ struct Runtime {
     reload_pending: bool,
     output_window: Option<(Instant, Instant)>,
     interrupting: bool,
-    rejected: Vec<RejectedSteer>,
-    steered_wakes: Vec<String>,
+    rejected: Vec<Prompt>,
     subagents: HashMap<String, ThreadId>,
     proxy: Option<mpsc::UnboundedSender<DriverCommand>>,
     mirroring: bool,
     last_message: Option<String>,
 }
 
-struct RejectedSteer {
-    text: String,
-    attachments: Vec<SavedAttachment>,
-    wake: bool,
-}
-
 enum Next {
     Restart(RestartTurn),
     Queued(Box<QueuedMessage>),
-    Rejected(RejectedSteer),
+    Rejected(Vec<Prompt>),
 }
 
 impl Runtime {
@@ -581,11 +595,7 @@ impl Runtime {
         match command {
             Command::Wake => self.steer(),
             Command::Shutdown { .. } | Command::Rollback { .. } => {}
-            Command::Configure => {
-                if let Some(options) = self.turn_options() {
-                    self.driver(DriverCommand::Configure(options));
-                }
-            }
+            Command::Configure => self.follow_settings(),
             Command::ReleaseForAuth { instances, reply } => {
                 if self
                     .conn
@@ -603,7 +613,11 @@ impl Runtime {
                     self.drop_conn(Some(LossCause::Exit));
                 }
             }
-            Command::Cancel => self.cancel(),
+            Command::Cancel(target) => {
+                if target.is_none() || self.turn == target {
+                    self.cancel()
+                }
+            }
             Command::Resolve {
                 request_id,
                 decision,
@@ -617,12 +631,9 @@ impl Runtime {
                 let result = self.switch_agent(&patch);
                 let _ = reply.send(result);
             }
-            Command::ModeChanged(mode) => {
+            Command::ModeChanged => {
                 self.forget_kind_allows();
-                self.driver(DriverCommand::SetMode(mode));
-            }
-            Command::InteractionModeChanged(mode) => {
-                self.driver(DriverCommand::SetInteractionMode(mode));
+                self.follow_settings();
             }
             Command::Steer { queued, target } => {
                 if !self.interrupting && self.turn.as_ref() == Some(&target) {
@@ -664,13 +675,33 @@ impl Runtime {
         }
     }
 
-    fn turn_options(&self) -> Option<TurnOptions> {
-        let thread = self.store().thread(&self.thread_id).ok()?;
-        Some(TurnOptions {
-            model: thread.model_id,
-            effort: thread.effort,
-            service_tier: thread.service_tier,
-        })
+    fn follow_settings(&mut self) {
+        match self.store().thread(&self.thread_id) {
+            Ok(thread) => self.follow(DriverSettings::from(&thread)),
+            Err(error) => {
+                tracing::error!(thread = %self.thread_id, %error, "thread read failed")
+            }
+        }
+    }
+
+    fn follow(&mut self, next: DriverSettings) {
+        if self.mirroring {
+            return;
+        }
+        let Some(conn) = &mut self.conn else {
+            return;
+        };
+        let last = std::mem::replace(&mut conn.settings, next.clone());
+        if last.mode != next.mode {
+            self.forget_kind_allows();
+            self.driver(DriverCommand::SetMode(next.mode));
+        }
+        if last.interaction != next.interaction {
+            self.driver(DriverCommand::SetInteractionMode(next.interaction));
+        }
+        if last.options != next.options {
+            self.driver(DriverCommand::Configure(next.options));
+        }
     }
 
     fn forget_kind_allows(&mut self) {
@@ -717,7 +748,7 @@ impl Runtime {
         if self.turn.is_some() || self.store().queue_len(&self.thread_id)? > 0 {
             return Err(RpcError::new(ErrorCode::ThreadBusy));
         }
-        self.shared.update_thread(patch)?;
+        self.shared.update_thread(patch, None)?;
         self.reset_driver();
         Ok(self.store().thread(&self.thread_id)?)
     }

@@ -221,6 +221,10 @@ export function arrival(arriving: boolean | undefined): MotionSpec | undefined {
   return arriving && untracked(moving) ? fade : undefined;
 }
 
+export function rowMotion(arriving: () => boolean) {
+  return createMotion({ enter: arrival(untracked(arriving)) });
+}
+
 export function Float(props: { enter: boolean; pressThrough?: boolean; class?: string; testID?: string; children: JSX.Element }) {
   const motion = createMotion({ enter: arrival(props.enter) });
   return (

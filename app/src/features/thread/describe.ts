@@ -51,6 +51,7 @@ const systemTexts: Record<SystemCode, () => string> = {
   restartContinuation: () => t("system.restartContinuation"),
   agentExited: () => t("system.agentExited"),
   agentError: () => t("system.agentError"),
+  dispatchInvalidated: () => t("system.dispatchInvalidated"),
   agentDisabled: () => t("system.agentDisabled"),
   agentNotFound: () => t("system.agentNotFound"),
   agentNotInstalled: () => t("system.agentNotInstalled"),
