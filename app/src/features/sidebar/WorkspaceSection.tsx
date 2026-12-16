@@ -1,4 +1,4 @@
-import { computed, signal, View, type JSX } from "nsh";
+import { computed, signal, View, type JSX, type Motion } from "nsh";
 import { t } from "nsh/i18n";
 import { joinParts } from "../../i18n/format";
 import { desktopText } from "../../i18n/locale";
@@ -27,6 +27,7 @@ import {
 import { EnvIndicator } from "../../shared/EnvIndicator";
 import { environmentName, shortPath } from "../../shared/names";
 import { currentThread, preferredGroupProject } from "../../store/selection";
+import { launchOrigin, unlistedLaunches, type Launch } from "../../store/launches";
 import { saveProjectAutoPull } from "../../store/settings";
 import { setProjectAgent } from "../../store/threads";
 import type { ProjectGroupView, ProjectView, ThreadView } from "../../store/types";
@@ -39,23 +40,39 @@ import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator, 
 import { HoverCard, Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { VirtualRows } from "../../ui/VirtualRows";
-import { glide, retain, type Kept } from "../../ui/motion";
+import { glide, retain, rowMotion, type Kept } from "../../ui/motion";
 import { openAddProject } from "../newthread/actions";
 import { copyText, reportAsync, reveal } from "../../shared/feedback";
 import { isRenaming, startRename } from "../../shared/rename";
 import { openRepositorySettings } from "../settings/navigation";
 import { finishWorkspaceRename, newChat, removeWorkspace } from "./actions";
+import { LaunchRow } from "./LaunchRow";
 import { OptionsMenu } from "./OptionsMenu";
 import { SectionBody, SectionHeader } from "./SectionHeader";
 import { ThreadRow } from "./ThreadRow";
-import { childrenByParent, isFolded, keepOrderWhileRenaming, listed, previewThreads, PROJECT_PREVIEW_COUNT, sidebarView, sortThreads } from "./view";
+import { childrenByParent, isFolded, isLaunch, keepOrderWhileRenaming, listed, previewThreads, PROJECT_PREVIEW_COUNT, rowKey, sidebarView, sortThreads, type ListRow } from "./view";
 import { rowsMayMove } from "./shiftGuard";
 import { shortcuts } from "../../shared/shortcuts";
 
 const MAX_ANIMATED_ROWS = 40;
 const sectionOpen = signal(true);
+const chatsOpen = signal(true);
 const collapsed = signal<Set<string>>(new Set());
 const expanded = signal<Set<string>>(new Set());
+
+const isFoldedAway = (place: string) => place === NO_WORKSPACE
+  ? !chatsOpen()
+  : !sectionOpen() || (sidebarView().grouping === "workspace" && collapsed().has(place));
+
+function launchPlace({ choice: { envId, projectId }, problem }: Launch): string | null {
+  const place = projectId === null
+    ? NO_WORKSPACE
+    : projectGroups().find(({ members }) => members.some((project) => project.envId === envId && project.projectId === projectId))?.key;
+  return place === undefined || (problem && isFoldedAway(place)) ? null : place;
+}
+
+const launchesAt = (place: string | null) => unlistedLaunches().filter((launch) => launchPlace(launch) === place);
+export const strayLaunches = computed(() => launchesAt(null));
 
 function ProjectAutoPullMenu(props: { project: ProjectView }) {
   const envSettings = () => settingsIn(props.project.envId);
@@ -139,20 +156,22 @@ function EmptyRow(props: { label: string; indent?: boolean }) {
   );
 }
 
-function Family(props: { entry: Kept<ThreadView>; subthreads: ThreadView[]; grouped?: boolean }) {
-  const root = () => props.entry.item;
+function Child(props: { entry: Kept<ThreadView>; leaving: boolean; arriving: boolean; grouped?: boolean }) {
+  const leaving = () => props.entry.leaving || props.leaving;
+  const motion = rowMotion(() => ({ leaving: leaving(), arriving: props.entry.arriving || props.arriving }));
+  return <ThreadRow thread={props.entry.item} nested grouped={props.grouped} motion={motion} leaving={leaving()} />;
+}
+
+function Family(props: { root: ThreadView; motion: Motion; leaving: boolean; arriving: boolean; subthreads: ThreadView[]; grouped?: boolean }) {
   const kept = retain(keepOrderWhileRenaming(() => props.subthreads), threadKey);
   const flow = glide(() => kept().map((child) => threadKey(child.item)).join("\n"), undefined, "snap");
   return (
     <View ref={flow} class="w-full" onLayout={rowsMayMove}>
-      <ThreadRow thread={root()} leaving={props.entry.leaving} arriving={props.entry.arriving} subthreads={props.subthreads} grouped={props.grouped} />
+      <ThreadRow thread={props.root} motion={props.motion} leaving={props.leaving} subthreads={props.subthreads} grouped={props.grouped} />
       <If when={kept().length > 0}>
-        <SectionBody open={!isFolded(root())}>
+        <SectionBody open={!isFolded(props.root)}>
           <VirtualRows each={kept()} keyExtractor={(child) => threadKey(child.item)} estimatedItemSize={isNarrow() ? 44 : 28} contentClass="gap-0.5">
-            {(child) => (
-              <ThreadRow thread={child().item} nested grouped={props.grouped}
-                leaving={child().leaving || props.entry.leaving} arriving={child().arriving || props.entry.arriving} />
-            )}
+            {(child) => <Child entry={child()} leaving={props.leaving} arriving={props.arriving} grouped={props.grouped} />}
           </VirtualRows>
         </SectionBody>
       </If>
@@ -160,15 +179,34 @@ function Family(props: { entry: Kept<ThreadView>; subthreads: ThreadView[]; grou
   );
 }
 
-function Rows(props: { roots: ThreadView[]; all: ThreadView[]; grouped?: boolean; bulkToggle?: boolean; empty: JSX.Element; children?: JSX.Element }) {
-  const kept = retain(() => props.roots, threadKey, () => props.bulkToggle);
+function Row(props: { entry: Kept<ListRow>; families: Map<string, ThreadView[]>; grouped?: boolean }) {
+  const motion = rowMotion(() => props.entry);
+  const launch = () => (isLaunch(props.entry.item) ? props.entry.item : undefined);
+  const root = () => (isLaunch(props.entry.item) ? undefined : props.entry.item);
+  return (
+    <>
+      <If when={launch()}>
+        {(launch) => <LaunchRow launch={launch()} motion={motion} leaving={props.entry.leaving} grouped={props.grouped} />}
+      </If>
+      <If when={root()}>
+        {(root) => (
+          <Family root={root()} motion={motion} leaving={props.entry.leaving} arriving={props.entry.arriving}
+            subthreads={props.families.get(threadKey(root())) ?? []} grouped={props.grouped} />
+        )}
+      </If>
+    </>
+  );
+}
+
+function Rows(props: { roots: ListRow[]; all: ThreadView[]; grouped?: boolean; bulkToggle?: boolean; empty: JSX.Element; children?: JSX.Element }) {
+  const kept = retain(() => props.roots, rowKey, () => props.bulkToggle);
   const families = computed(() => childrenByParent(props.all));
-  const flow = glide(() => kept().map((entry) => threadKey(entry.item)).join("\n"), () => props.bulkToggle, "snap");
+  const flow = glide(() => kept().map((entry) => rowKey(entry.item)).join("\n"), () => props.bulkToggle, "snap");
   return (
     <If when={kept().length > 0} else={props.empty}>
       <View ref={flow} class="-m-0.5 gap-0.5 overflow-hidden p-0.5" onLayout={rowsMayMove}>
-        <VirtualRows each={kept()} keyExtractor={(entry) => threadKey(entry.item)} estimatedItemSize={isNarrow() ? 44 : 28} contentClass="gap-0.5">
-          {(entry) => <Family entry={entry()} subthreads={families().get(threadKey(entry().item)) ?? []} grouped={props.grouped} />}
+        <VirtualRows each={kept()} keyExtractor={(entry) => rowKey(entry.item)} estimatedItemSize={isNarrow() ? 44 : 28} contentClass="gap-0.5">
+          {(entry) => <Row entry={entry()} families={families()} grouped={props.grouped} />}
         </VirtualRows>
       </View>
       {props.children}
@@ -176,12 +214,15 @@ function Rows(props: { roots: ThreadView[]; all: ThreadView[]; grouped?: boolean
   );
 }
 
-function Threads(props: { id: string; all: ThreadView[]; indent?: boolean; grouped?: boolean }) {
-  const roots = keepOrderWhileRenaming(() => sortThreads(props.all.filter((thread) => !thread.parentThreadId)), () => props.all);
+const rootsBeside = (launches: Launch[], all: ThreadView[]) =>
+  sortThreads(all.filter((thread) => !thread.parentThreadId && !launches.some((launch) => launch.id === launchOrigin(thread))));
+
+function Threads(props: { id: string; all: ThreadView[]; launches: Launch[]; indent?: boolean; grouped?: boolean }) {
+  const roots = keepOrderWhileRenaming(() => rootsBeside(props.launches, props.all), () => props.all);
   const showAll = computed(() => expanded().has(props.id));
-  const preview = computed(() => previewThreads(roots(), showAll(), currentThread));
+  const preview = computed(() => previewThreads(roots(), showAll(), currentThread, props.launches.length));
   return (
-    <Rows roots={preview().shown} all={props.all} bulkToggle={showAll() && roots().length - PROJECT_PREVIEW_COUNT > MAX_ANIMATED_ROWS}
+    <Rows roots={[...props.launches, ...preview().shown]} all={props.all} bulkToggle={showAll() && roots().length - PROJECT_PREVIEW_COUNT > MAX_ANIMATED_ROWS}
       grouped={props.grouped} empty={<EmptyRow label={t("sidebar.noChats")} indent={props.indent} />}>
       <If when={preview().hidden > 0 || preview().canShowLess}>
         <ListItem
@@ -274,6 +315,7 @@ function Workspace(props: { group: ProjectGroupView }) {
   const id = () => props.group.members.length === 1 ? representative().projectId : props.group.key;
   const open = () => !collapsed().has(props.group.key);
   const all = computed(() => listed(props.group.members.flatMap(allThreadsOf)));
+  const launches = computed(() => launchesAt(props.group.key));
   const remote = () => props.group.targets.some((project) => project.envId !== LOCAL);
   const location = () => props.group.targets.length > 1 ? machineNames(props.group) : [machineNames(props.group), shortPath(representative().workspaceRoot)].join(" · ");
   const mark = () => (remote() ? <MachineMark group={props.group} id={id()} /> : undefined);
@@ -346,19 +388,18 @@ function Workspace(props: { group: ProjectGroupView }) {
         </ContextMenu>
       </If>
       <SectionBody open={open()} spaceAfter>
-        <Threads id={props.group.key} all={all()} grouped indent />
+        <Threads id={props.group.key} all={all()} launches={launches()} grouped indent />
       </SectionBody>
     </View>
   );
 }
 
-const chatsOpen = signal(true);
-
 export function ChatsSection() {
   const scratch = () => scratchProjectIn(defaultEnvId());
   const all = computed(() => listed(scratchProjects().flatMap(allThreadsOf)));
+  const launches = computed(() => launchesAt(NO_WORKSPACE));
   return (
-    <If when={all().length > 0}>
+    <If when={all().length + launches().length > 0}>
       <View testID="chats-section" onLayout={rowsMayMove}>
         <SectionHeader
           label={t("sidebar.chats")}
@@ -377,7 +418,7 @@ export function ChatsSection() {
           ) : undefined}
         />
         <SectionBody open={chatsOpen()}>
-          <Threads id={NO_WORKSPACE} all={all()} />
+          <Threads id={NO_WORKSPACE} all={all()} launches={launches()} />
         </SectionBody>
       </View>
     </If>
@@ -386,8 +427,9 @@ export function ChatsSection() {
 
 function FlatList() {
   const all = computed(() => listed(allThreads().filter((thread) => !isScratchThread(thread))));
-  const roots = keepOrderWhileRenaming(() => sortThreads(all().filter((thread) => !thread.parentThreadId)), all);
-  return <Rows roots={roots()} all={all()} empty={<EmptyRow label={t("sidebar.noChats")} />} />;
+  const launches = computed(() => projectGroups().flatMap((group) => launchesAt(group.key)));
+  const roots = keepOrderWhileRenaming(() => rootsBeside(launches(), all()), all);
+  return <Rows roots={[...launches(), ...roots()]} all={all()} empty={<EmptyRow label={t("sidebar.noChats")} />} />;
 }
 
 export function WorkspaceSection() {

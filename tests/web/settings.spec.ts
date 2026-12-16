@@ -1,6 +1,8 @@
-import { expect, test, type WebSocketRoute } from "@playwright/test";
+import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { call } from "./daemon";
 import { holdUsage } from "./usage";
+
+const appConnection = (page: Page) => page.waitForEvent("websocket", (socket) => socket.url().includes("/s1-dev/socket"));
 
 test("narrow theme segments divide their hit areas at the gap midpoints", async ({ page }) => {
   await page.setViewportSize({ width: 400, height: 820 });
@@ -68,12 +70,19 @@ test("Project sparse checkout settings persist and can be cleared", async ({ pag
     await field.fill("./.s1/sparse");
     await field.press("Enter");
     await expect(field).toHaveValue(".s1/sparse");
+    const reconnect = appConnection(page);
     await page.reload();
     await openSparse();
     await expect(field).toHaveValue(".s1/sparse");
+    const cleared = (await reconnect).waitForEvent("framereceived", ({ payload }) => {
+      const { event } = JSON.parse(String(payload));
+      return event?.type === "project_upserted" && event.project.project_id === project.project_id
+        && event.project.worktree_sparse_patterns_path == null;
+    });
     await field.fill("");
     await field.press("Enter");
     await expect(id(`settings-row-settings.workspace.sparsePatterns-local/${project.project_id}-reset`)).toHaveCount(0);
+    await cleared;
     const updated = await call<{ projects: { project_id: string; worktree_sparse_patterns_path?: string }[] }>(origin, "env.subscribe");
     expect(updated.result?.projects.find(({ project_id }) => project_id === project.project_id)?.worktree_sparse_patterns_path).toBeUndefined();
   } finally {
@@ -192,6 +201,7 @@ test("repository defaults override and inherit across a reload", async ({ page, 
   const method = select("setting-default-merge-method");
   const scope = select("setting-repository-scope");
   const credits = select("setting-project-remove-agent-credits");
+  const connected = appConnection(page);
   const openSettings = async () => {
     await id("nav-settings").click();
     await id("settings-nav-source-control").click();
@@ -213,8 +223,14 @@ test("repository defaults override and inherit across a reload", async ({ page, 
     await id("setting-default-merge-method-lastSelected").click();
     await expect(method).toHaveText("Last selected");
     await credits.click();
+    const saved = (await connected).waitForEvent("framereceived", ({ payload }) => {
+      const { event } = JSON.parse(String(payload));
+      return event?.type === "settings_changed"
+        && event.settings.project_settings_overrides?.[project.project_id]?.remove_agent_credits_on_merge === false;
+    });
     await id("setting-project-remove-agent-credits-off").click();
     await expect(credits).toHaveText("Off");
+    await saved;
     await page.reload();
     await openSettings();
     await scope.click();

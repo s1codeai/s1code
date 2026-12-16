@@ -47,15 +47,41 @@ export function writeStoredInBackground(key: string, value: string) {
   writeStored(key, value).catch((error: unknown) => console.error("Could not write storage key", key, error));
 }
 
+export function latestWrite(failed: (error: unknown) => void) {
+  let next: (() => Promise<void>) | undefined;
+  let running: Promise<void> | undefined;
+  const flush = async () => {
+    try {
+      while (next) {
+        const write = next;
+        next = undefined;
+        try {
+          await write();
+        } catch (error) {
+          failed(error);
+        }
+      }
+    } finally {
+      running = undefined;
+    }
+  };
+  return (write: () => Promise<void>) => {
+    next = write;
+    running ??= Promise.resolve().then(flush);
+    return running;
+  };
+}
+
 const restorers: { key: string; restore(raw: string): void }[] = [];
 
 export function persisted<T>(key: string, initial: T, codec: Codec<T>): Persisted<T> {
   const state = signal(initial);
   let changed = false;
+  const save = latestWrite((error) => console.error("Could not save storage key", key, error));
   const write = (value: T) => {
     changed = true;
     state.set(value);
-    writeStoredInBackground(key, codec.format(value));
+    void save(() => writeStored(key, codec.format(value)));
   };
   restorers.push({
     key,
@@ -72,7 +98,7 @@ export function persisted<T>(key: string, initial: T, codec: Codec<T>): Persiste
     reset() {
       changed = true;
       state.set(initial);
-      Storage.removeItem(key).catch((error: unknown) => console.error("Could not remove storage key", key, error));
+      void save(() => Storage.removeItem(key));
     },
   });
 }

@@ -14,6 +14,17 @@ test("navigation prefers the first visible prompt and otherwise keeps the preced
   expect(activeAnchor(anchors, 18, 20)).toBe(3);
 });
 
+test("a local bubble keeps its row when the host assigns an item and turn", () => {
+  const row = (itemId: string) => buildRows({
+    ids: [itemId],
+    item: () => ({ itemId, turnId: itemId, kind: "userMsg", clientMsgId: "cm_a" } as ItemView),
+    turns: [],
+    isToggled: () => false,
+  })[0];
+  expect(row("local/cm_a")?.key).toBe("bubble:cm_a");
+  expect(row("itm_real")?.key).toBe("bubble:cm_a");
+});
+
 test("a direct answer has no empty disclosure", () => {
   const answer = { itemId: "answer", turnId: "turn", kind: "agentMsg" } as ItemView;
   const rows = buildRows({

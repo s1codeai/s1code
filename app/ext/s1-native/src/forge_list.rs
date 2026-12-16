@@ -1,7 +1,6 @@
 use std::cell::RefCell;
 use std::num::NonZeroU32;
 
-use futures::future::join_all;
 use futures::{StreamExt, stream};
 use nsh_core::prelude::*;
 use s1_client_core::forge_list::{
@@ -10,10 +9,11 @@ use s1_client_core::forge_list::{
 };
 use s1_protocol::ProjectId;
 use s1_protocol::forge_list::{
-    ForgeListEntry, ForgeListFailure, ForgeListFilters, ForgeListItem, ForgeListRepository,
-    ForgeListTarget, ForgePullRequestInput,
+    ForgeListEntry, ForgeListFailure, ForgeListFilters, ForgeListItem, ForgeListPage,
+    ForgeListRepository, ForgeListTarget, ForgePullRequestInput,
 };
 use s1_protocol::ops::{ForgeIssueGet, ForgeList, ForgePullRequestGet};
+use std::collections::BTreeMap;
 
 use crate::bridge::Bridge;
 use crate::codes::{
@@ -273,8 +273,8 @@ fn list_slot(kind: ForgeListKind) -> usize {
     }
 }
 
-pub fn reset() {
-    LISTS.with_borrow_mut(|lists| lists.iter_mut().for_each(EnvironmentListings::reset));
+pub fn reset(env_id: &str) {
+    LISTS.with_borrow_mut(|lists| lists.iter_mut().for_each(|list| list.reset(env_id)));
 }
 
 pub fn invalidate(kind: ForgeListKind) {
@@ -327,7 +327,11 @@ pub async fn filter_candidates(
     }
 }
 
-pub async fn list(options: ForgeListOptions, more: bool) -> ForgeListView {
+pub async fn list(
+    options: ForgeListOptions,
+    more: bool,
+    progress: Callback<ForgeListView>,
+) -> ForgeListView {
     let slot = list_slot(options.kind);
     let environments: Vec<_> = online_ids()
         .into_iter()
@@ -341,29 +345,45 @@ pub async fn list(options: ForgeListOptions, more: bool) -> ForgeListView {
         return ForgeListView::default();
     };
     let steps = LISTS.with_borrow_mut(|lists| lists[slot].begin(environments, more));
-    let answers = join_all(steps.into_iter().map(|(env_id, step)| async move {
-        let read = match step {
-            ForgeListStep::Settled(page) => return (env_id, Ok(page)),
-            ForgeListStep::Read(read) => read,
-        };
-        let answer = rpc::call::<ForgeList>(&env_id, &read.input).await;
-        let page = answer
-            .map(|page| LISTS.with_borrow_mut(|lists| lists[slot].finish(&env_id, *read, page)));
-        (env_id, page)
-    }))
-    .await;
+    let mut pending = stream::FuturesUnordered::new();
+    for (index, (env_id, step)) in steps.into_iter().enumerate() {
+        pending.push(async move {
+            let answer = match step {
+                ForgeListStep::Settled(page) => Ok(page),
+                ForgeListStep::Read(read) => rpc::call::<ForgeList>(&env_id, &read.input)
+                    .await
+                    .map(|page| {
+                        LISTS.with_borrow_mut(|lists| lists[slot].finish(&env_id, *read, page))
+                    }),
+            };
+            (index, env_id, answer)
+        });
+    }
+    let mut pages = BTreeMap::new();
     let mut error = None;
-    let pages = answers
-        .into_iter()
-        .filter_map(|(env_id, answer)| match answer {
-            Ok(page) => Some((env_id, page)),
+    while let Some((index, env_id, answer)) = pending.next().await {
+        match answer {
+            Ok(page) => {
+                let useful = !page.entries.is_empty();
+                pages.insert(index, (env_id, page));
+                if useful && !more && !pending.is_empty() {
+                    progress.post(list_view(pages.values().cloned().collect(), &order, None));
+                }
+            }
             Err(failure) => {
                 error.get_or_insert(failure.code);
-                None
             }
-        })
-        .collect();
-    let merged = merge_environments(pages, &order);
+        }
+    }
+    list_view(pages.into_values().collect(), &order, error)
+}
+
+fn list_view(
+    pages: Vec<(String, ForgeListPage)>,
+    order: &ForgeListFilters,
+    error: Option<FailureCode>,
+) -> ForgeListView {
+    let merged = merge_environments(pages, order);
     ForgeListView {
         project_count: merged.project_count,
         repositories: merged
@@ -376,7 +396,7 @@ pub async fn list(options: ForgeListOptions, more: bool) -> ForgeListView {
             .into_iter()
             .map(|(env_id, entry)| {
                 let viewers = merged.viewers.get(&env_id);
-                row(env_id, entry, viewers, &order, &merged.stack_members)
+                row(env_id, entry, viewers, order, &merged.stack_members)
             })
             .collect(),
         viewers: merged
@@ -436,21 +456,22 @@ pub async fn pull_request(
     target: ForgeTargetView,
     tab: PullRequestPanelTab,
     cursor: Option<String>,
+    cache_key: Option<String>,
 ) -> PullRequestPanelLoad {
     let env_id = target.env_id.clone();
     let Some(target) = target.target() else {
         return PullRequestPanelLoad::result(Err(FailureCode::InvalidParams.into()));
     };
-    let result = rpc::call::<ForgePullRequestGet>(
+    crate::reads::load_panel::<ForgePullRequestGet>(
+        cache_key,
         &env_id,
-        &ForgePullRequestInput {
+        ForgePullRequestInput {
             target,
             tab: tab.into(),
             cursor,
         },
     )
-    .await;
-    PullRequestPanelLoad::result(result)
+    .await
 }
 
 pub async fn issue_comments(
@@ -473,7 +494,7 @@ pub async fn issue_comments(
     .await
 }
 
-pub async fn issue(target: ForgeTargetView) -> IssueLoad {
+pub async fn issue(target: ForgeTargetView, cache_key: Option<String>) -> IssueLoad {
     let env_id = target.env_id.clone();
     let Some(target) = target.target() else {
         return IssueLoad {
@@ -482,18 +503,7 @@ pub async fn issue(target: ForgeTargetView) -> IssueLoad {
             error: Some(crate::issues::IssueFailure::Reference),
         };
     };
-    match rpc::call::<ForgeIssueGet>(&env_id, &target).await {
-        Ok(detail) => IssueLoad {
-            retry_at: None,
-            detail: Some((*detail).into()),
-            error: None,
-        },
-        Err(error) => IssueLoad {
-            retry_at: error.retry_at(),
-            detail: None,
-            error: Some(error.into()),
-        },
-    }
+    crate::issues::checked::<ForgeIssueGet>(&env_id, target, cache_key).await
 }
 
 #[cfg(test)]

@@ -1,7 +1,8 @@
-import { Canvas, computed, List, openUrl, resource, signal, token, View } from "nsh";
+import { Canvas, computed, List, openUrl, signal, token, View } from "nsh";
 import { t } from "nsh/i18n";
 import { joinParts, tn } from "../../i18n/format";
 import { rememberRecent } from "../../lib/collections";
+import { progressiveResource } from "../../lib/snapshot";
 import { task } from "../../lib/reactive";
 import { copyText, reportAsync } from "../../shared/feedback";
 import { openIssue, openPullRequest } from "../../shared/panes";
@@ -194,14 +195,20 @@ export function LinkedItemsPanel(props: { thread: ThreadView }) {
   });
   const query = computed(() => isOnline(props.thread.envId) && props.thread.issues.length > 0
     ? JSON.stringify([threadKey(props.thread), props.thread.issues.map((issue) => issue.url)]) : null);
-  const issueDetails = resource(query, async (key) => {
-    const entries = await Promise.all(props.thread.issues.map(async (issue) => {
-      const cacheKey = issueReadKey({ thread: props.thread, issue });
+  type Details = { key: string; issues: Map<string, IssueLoad>; syncedAt: string };
+  const issueDetails = progressiveResource<Details>(query, async (key, info, show) => {
+    const thread = props.thread;
+    const issues = new Map<string, IssueLoad>();
+    const page = () => ({ key, issues, syncedAt: new Date().toISOString() });
+    await Promise.all(thread.issues.map(async (issue) => {
+      const cacheKey = issueReadKey({ thread, issue });
       const saved = recentIssue(cacheKey);
-      const value = saved?.fresh ? saved.value : await loadIssue(props.thread, issue, cacheKey).catch((): IssueLoad => ({ error: "failed" }));
-      return [issue.url, value] as const;
+      const value = saved?.fresh ? saved.value : await loadIssue(thread, issue, cacheKey).catch((): IssueLoad => ({ error: "failed" }));
+      if (info.signal.aborted) return;
+      issues.set(issue.url, value);
+      if (issues.size < thread.issues.length) show(page());
     }));
-    return { key, issues: new Map(entries), syncedAt: new Date().toISOString() };
+    return page();
   });
   const currentIssues = () => {
     const result = issueDetails();

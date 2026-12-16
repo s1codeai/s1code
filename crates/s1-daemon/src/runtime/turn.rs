@@ -4,22 +4,27 @@ const CONTINUE_PROMPT: &str = "Continue where you left off. Your last turn was c
 
 impl Runtime {
     pub(super) async fn start_next(&mut self) {
+        while let Some((next, checkout)) = self.next_turn().await {
+            let refused = self.start_turn(next, checkout).await;
+            if !refused {
+                return;
+            }
+        }
+    }
+
+    async fn next_turn(&mut self) -> Option<(Next, tokio::sync::OwnedMutexGuard<()>)> {
         let restart = match self.store().pending_turn(&self.thread_id) {
-            Ok(None) if self.rejected.is_empty() => return,
+            Ok(None) if self.rejected.is_empty() => return None,
             Ok(pending) => pending == Some(TurnTrigger::Restart),
             Err(error) => {
                 tracing::error!(thread = %self.thread_id, %error, "pending turn lookup failed");
-                return;
+                return None;
             }
         };
-        let Ok((path, checkout)) = self.shared.reserve_thread(&self.thread_id).await else {
-            return;
-        };
-        let Ok(thread) = self.store().thread(&self.thread_id) else {
-            return;
-        };
+        let (path, checkout) = self.shared.reserve_thread(&self.thread_id).await.ok()?;
+        let thread = self.store().thread(&self.thread_id).ok()?;
         if thread.worktree_setup.is_some() {
-            return;
+            return None;
         }
         if checkout_missing(&thread, &path)
             && let Some(engine) = self.shared.engine.upgrade()
@@ -31,7 +36,7 @@ impl Runtime {
                 .await
                 .is_err()
         {
-            return;
+            return None;
         }
         if restart {
             let enabled = self.shared.launcher.can_continue_after_restart(&thread);
@@ -39,95 +44,78 @@ impl Runtime {
                 .store()
                 .start_restart_turn(&self.thread_id, enabled, now_ms())
             {
-                Ok(Some(turn)) => {
-                    self.start_turn(Next::Restart(turn), checkout).await;
-                    return;
-                }
+                Ok(Some(turn)) => return Some((Next::Restart(turn), checkout)),
                 Ok(None) => {}
                 Err(error) => {
                     tracing::error!(thread = %self.thread_id, %error, "restart admission failed");
-                    return;
+                    return None;
                 }
             }
         }
         if !self.rejected.is_empty() {
             let rejected = std::mem::take(&mut self.rejected);
-            let wake = rejected.iter().all(|steer| steer.wake);
-            let (texts, attachments): (Vec<_>, Vec<_>) = rejected
-                .into_iter()
-                .map(|steer| (steer.text, steer.attachments))
-                .unzip();
-            let carried = RejectedSteer {
-                text: texts.join("\n\n"),
-                attachments: attachments.into_iter().flatten().collect(),
-                wake,
-            };
-            self.start_turn(Next::Rejected(carried), checkout).await;
-            return;
+            return Some((Next::Rejected(rejected), checkout));
         }
-        let entry = match self.store().next_queued(&self.thread_id) {
-            Ok(Some(entry)) => entry,
-            Ok(None) => return,
+        match self.store().next_queued(&self.thread_id) {
+            Ok(entry) => entry.map(|entry| (Next::Queued(Box::new(entry)), checkout)),
             Err(err) => {
                 tracing::error!(thread = %self.thread_id, "queue read failed: {err}");
-                return;
+                None
             }
-        };
-        self.start_turn(Next::Queued(Box::new(entry)), checkout)
-            .await;
+        }
     }
 
-    pub(super) async fn start_turn(
+    async fn start_turn(
         &mut self,
-        next: Next,
+        mut next: Next,
         checkout: tokio::sync::OwnedMutexGuard<()>,
-    ) {
+    ) -> bool {
+        if let Next::Queued(entry) = &mut next {
+            entry.fresh_context &= self.can_dispatch(&entry.item_id);
+        }
         let Some((turn_id, trigger, at)) = self.prepare_turn(&next) else {
-            if let Next::Rejected(carried) = next {
-                self.rejected.push(carried);
+            if let Next::Rejected(prompts) = next {
+                self.rejected = prompts;
             }
-            return;
+            return false;
         };
         self.announce_turn(&turn_id, trigger, at);
-        let wake = match &next {
-            Next::Restart(..) => true,
-            Next::Queued(entry) => crate::mcp::wake::is_wake(entry),
-            Next::Rejected(carried) => carried.wake,
-        };
-        self.steered_wakes.clear();
-        let (mut text, attachments) = match next {
+        let mut prompts = match next {
             Next::Restart(turn) => {
                 self.system_item(&turn_id, SystemCode::RestartContinuation, Map::new());
-                let text = if turn.cut_short {
-                    CONTINUE_PROMPT.to_owned()
-                } else {
-                    String::new()
-                };
-                (text, Vec::new())
+                vec![Prompt {
+                    wake: true,
+                    text: if turn.cut_short {
+                        CONTINUE_PROMPT.to_owned()
+                    } else {
+                        String::new()
+                    },
+                    ..Prompt::default()
+                }]
             }
             Next::Queued(entry) => {
                 if !self.deliver_message(&entry, &turn_id, at) {
                     self.finish_turn(&turn_id, StopReason::Failed, Usage::default());
-                    return;
+                    return false;
                 }
-                (
-                    crate::mcp::prompt::provider_text(&entry, |id| self.context_thread(id)),
-                    self.saved_attachments(&entry),
-                )
+                vec![self.prompt_for(&entry)]
             }
-            Next::Rejected(carried) => (carried.text, carried.attachments),
+            Next::Rejected(prompts) => prompts,
         };
         self.set_status(ThreadStatus::Running);
         self.turn = Some(turn_id.clone());
         self.output_window = None;
         drop(checkout);
-        if !wake
+        if self.admit(&turn_id, &mut prompts).is_none() {
+            return true;
+        }
+        if let Some(prompt) = prompts.first().filter(|prompt| !prompt.wake)
             && let Some(branch) = crate::worktree::branch_naming::rename_first_branch(
                 &self.shared,
                 &self.thread_id,
                 &turn_id,
-                &text,
-                &attachments,
+                &prompt.text,
+                &prompt.attachments,
             )
             .await
         {
@@ -145,21 +133,68 @@ impl Runtime {
             }
             self.system_item(&turn_id, code, params);
             self.finish_turn(&turn_id, StopReason::Failed, Usage::default());
-            return;
-        }
-        match crate::mcp::context_transfer::transferred_context(self.store(), &self.thread_id) {
-            Ok(Some(context)) => {
-                text = format!("{}\n\n{text}", context.text);
-                if context.side_chat {
-                    self.system_item(&turn_id, SystemCode::SideChatContext, Map::new());
-                }
-            }
-            Ok(None) => {}
-            Err(err) => tracing::warn!(thread = %self.thread_id, "context transfer failed: {err}"),
+            return false;
         }
         self.remember_local_branch().await;
         self.checkpoint_baseline(&turn_id).await;
-        self.send_initial_prompt(text, attachments, wake);
+        let Some(settings) = self.admit(&turn_id, &mut prompts) else {
+            return true;
+        };
+        tracing::debug!(
+            setup_ms = now_ms().saturating_sub(at),
+            "dispatching initial prompt"
+        );
+        let mut prompt = joined(prompts);
+        prompt.text = self.with_transferred_context(&turn_id, prompt.text);
+        self.follow(settings);
+        self.send_initial_prompt(prompt);
+        false
+    }
+
+    fn with_transferred_context(&self, turn: &TurnId, text: String) -> String {
+        match crate::mcp::context_transfer::transferred_context(self.store(), &self.thread_id) {
+            Ok(Some(context)) => {
+                if context.side_chat {
+                    self.system_item(turn, SystemCode::SideChatContext, Map::new());
+                }
+                format!("{}\n\n{text}", context.text)
+            }
+            Ok(None) => text,
+            Err(err) => {
+                tracing::warn!(thread = %self.thread_id, "context transfer failed: {err}");
+                text
+            }
+        }
+    }
+
+    fn admit(&mut self, turn: &TurnId, prompts: &mut Vec<Prompt>) -> Option<DriverSettings> {
+        let messages = prompts.iter().flat_map(|prompt| &prompt.messages);
+        let (thread, refused) = match self.store().dispatchable(&self.thread_id, messages) {
+            Ok(checked) => checked,
+            Err(error) => {
+                tracing::error!(thread = %self.thread_id, %error, "dispatch validation failed");
+                self.end_turn(
+                    StopReason::Failed,
+                    Some((SystemCode::AgentError, error.to_string())),
+                    Usage::default(),
+                );
+                return None;
+            }
+        };
+        if !refused.is_empty() {
+            tracing::warn!(thread = %self.thread_id, "dispatch no longer valid");
+            self.system_item(
+                turn,
+                SystemCode::AgentError,
+                Map::from_iter([("error".into(), json!("dispatch_invalidated"))]),
+            );
+            prompts.retain(|prompt| prompt.messages.iter().all(|id| !refused.contains(id)));
+        }
+        if prompts.is_empty() {
+            self.end_turn(StopReason::Failed, None, Usage::default());
+            return None;
+        }
+        Some(DriverSettings::from(&thread))
     }
 
     fn prepare_turn(&mut self, next: &Next) -> Option<(TurnId, TurnTrigger, Timestamp)> {
@@ -175,7 +210,9 @@ impl Runtime {
         if fresh {
             self.reset_driver();
         }
-        self.seed_own_history();
+        if let Err(error) = self.seed_own_history() {
+            tracing::warn!(thread = %self.thread_id, %error, "subagent history seed failed");
+        }
         let at = now_ms();
         if let Err(err) = self
             .store()
@@ -188,14 +225,9 @@ impl Runtime {
         Some((turn_id, TurnTrigger::User, at))
     }
 
-    fn send_initial_prompt(
-        &mut self,
-        mut text: String,
-        attachments: Vec<SavedAttachment>,
-        wake: bool,
-    ) {
+    fn send_initial_prompt(&mut self, mut prompt: Prompt) {
         let note = match self.store().background_note(&self.thread_id) {
-            Ok(_) if attachments.is_empty() && maintenance_command(&text) => None,
+            Ok(_) if prompt.attachments.is_empty() && maintenance_command(&prompt.text) => None,
             Ok(note) => note,
             Err(error) => {
                 tracing::error!(thread = %self.thread_id, %error, "background note read failed");
@@ -208,17 +240,13 @@ impl Runtime {
             }
         };
         if let Some(note) = &note {
-            text = if text.is_empty() {
+            prompt.text = if prompt.text.is_empty() {
                 note.text.clone()
             } else {
-                format!("{}\n\n{text}", note.text)
+                format!("{}\n\n{}", note.text, prompt.text)
             };
         }
-        if self.driver(DriverCommand::Prompt {
-            text,
-            attachments,
-            wake,
-        }) {
+        if self.driver(DriverCommand::Prompt(prompt)) {
             self.background_note = note;
         } else {
             self.on_driver_closed();
@@ -290,6 +318,7 @@ impl Runtime {
                 .launcher
                 .capabilities(&thread.agent_id)
                 .is_some_and(|c| c.steer),
+            settings: DriverSettings::from(&thread),
             commands: handle.commands,
             events: handle.events,
         });
@@ -413,16 +442,21 @@ impl Runtime {
             })
     }
 
-    pub(super) fn saved_attachments(&self, entry: &QueuedMessage) -> Vec<SavedAttachment> {
+    fn prompt_for(&self, entry: &QueuedMessage) -> Prompt {
         let dir = self.shared.mcp.attachments.dir();
-        entry
-            .attachments
-            .iter()
-            .map(|attachment| SavedAttachment {
-                path: crate::attachments::path_of(&dir, attachment),
-                attachment: attachment.clone(),
-            })
-            .collect()
+        Prompt {
+            messages: vec![entry.item_id.clone()],
+            wake: crate::mcp::wake::is_wake(entry),
+            text: crate::mcp::prompt::provider_text(entry, |id| self.context_thread(id)),
+            attachments: entry
+                .attachments
+                .iter()
+                .map(|attachment| SavedAttachment {
+                    path: crate::attachments::path_of(&dir, attachment),
+                    attachment: attachment.clone(),
+                })
+                .collect(),
+        }
     }
 
     pub(super) fn deliver_message(&self, entry: &QueuedMessage, turn_id: &TurnId, at: i64) -> bool {
@@ -440,32 +474,29 @@ impl Runtime {
         }
     }
 
+    fn can_dispatch(&self, item: &ItemId) -> bool {
+        self.store()
+            .dispatch_current(&self.thread_id, item)
+            .unwrap_or_else(|error| {
+                tracing::warn!(%error,"dispatch validation failed");
+                false
+            })
+    }
+
     pub(super) fn deliver_into_turn(&mut self, entry: QueuedMessage, turn_id: &TurnId) -> bool {
-        let text = crate::mcp::prompt::provider_text(&entry, |id| self.context_thread(id));
+        if !self.can_dispatch(&entry.item_id) {
+            return false;
+        }
+        let prompt = self.prompt_for(&entry);
         if !self.deliver_message(&entry, turn_id, now_ms()) {
             return false;
         }
         self.shared.mcp.notices.status_changed();
         self.end_stream();
-        let attachments = self.saved_attachments(&entry);
-        let wake = crate::mcp::wake::is_wake(&entry);
-        if wake {
-            self.steered_wakes.push(text.clone());
-        } else if entry.delegated_from.is_none() {
+        if !prompt.wake && entry.delegated_from.is_none() {
             self.cancel_secrets();
         }
-        self.driver(DriverCommand::Prompt {
-            text,
-            attachments,
-            wake,
-        })
-    }
-
-    pub(super) fn take_steered_wake(&mut self, text: &str) -> bool {
-        let steered = self.steered_wakes.iter().position(|wake| wake == text);
-        steered
-            .map(|index| self.steered_wakes.remove(index))
-            .is_some()
+        self.driver(DriverCommand::Prompt(prompt))
     }
 
     pub(super) fn end_turn(
@@ -629,6 +660,22 @@ impl Runtime {
         {
             tracing::warn!(thread = %self.thread_id, %error, "could not remember the thread's checkout branch");
         }
+    }
+}
+
+fn joined(prompts: Vec<Prompt>) -> Prompt {
+    let texts: Vec<_> = prompts.iter().map(|prompt| prompt.text.as_str()).collect();
+    Prompt {
+        text: texts.join("\n\n"),
+        wake: prompts.iter().all(|prompt| prompt.wake),
+        messages: prompts
+            .iter()
+            .flat_map(|prompt| prompt.messages.clone())
+            .collect(),
+        attachments: prompts
+            .into_iter()
+            .flat_map(|prompt| prompt.attachments)
+            .collect(),
     }
 }
 

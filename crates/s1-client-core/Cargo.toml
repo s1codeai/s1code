@@ -33,6 +33,7 @@ tempfile.workspace = true
 tokio = { version = "1", optional = true, features = ["sync", "macros"] }
 
 [dev-dependencies]
+s1-transport = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 tokio = {workspace=true,features=["test-util"]}
 

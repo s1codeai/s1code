@@ -39,6 +39,10 @@ impl Daemon {
             );
             let prepared = if let Some((bind, supervised)) = remote {
                 engine.set_supervised(supervised);
+                engine.set_paths(s1_daemon::engine::DaemonPaths {
+                    home: db.parent().unwrap().to_owned(),
+                    ..Default::default()
+                });
                 Some(
                     s1_daemon::remote::prepare(&engine, bind, db.parent().unwrap())
                         .await

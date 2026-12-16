@@ -246,3 +246,68 @@ test("the keyboard moves through models and typing on the card opens the search"
   await expect(picker).toContainText("tools-rich");
   await expect(id("picker-card")).toBeVisible();
 });
+
+test("key steps update the model trigger while the picker is still coalescing writes", async ({ page }) => {
+  const now = Date.now();
+  await page.clock.install({ time: now });
+  let writes = 0;
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    route.onMessage((data) => {
+      const { op, params } = JSON.parse(String(data));
+      if (op === "settings.update" && params.remember_model) writes++;
+      server.send(data);
+    });
+  });
+  await page.goto("/");
+  await page.getByTestId("nav-new").click();
+  const picker = page.getByTestId("new-agent-menu");
+  await picker.click();
+  await page.getByTestId("new-agent-fake").click();
+  await pickScenario(page, "import-stream");
+  await picker.click();
+  await expect(page.getByTestId("picker-reel")).toBeFocused();
+  await page.clock.pauseAt(new Date(now + 60000));
+  const before = writes;
+  await page.keyboard.press("ArrowRight");
+  await page.clock.runFor(34);
+  await expect(picker).not.toContainText("import-stream");
+  expect(writes).toBe(before);
+  await page.keyboard.press("ArrowRight");
+  await page.clock.runFor(34);
+  expect(writes).toBe(before);
+  await page.keyboard.press("Escape");
+  await page.clock.runFor(240);
+  await expect(page.getByTestId("picker-panel")).toBeHidden();
+  expect(writes).toBe(before + 1);
+});
+
+test("a model chosen from a picker opened before workspace hydration belongs to the loaded workspace", async ({ page }) => {
+  const ready = Promise.withResolvers<() => void>();
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    let waiting = true;
+    const backlog: (string | Buffer)[] = [];
+    server.onMessage((data) => {
+      if (waiting && JSON.parse(String(data)).result?.env_seq != null) {
+        ready.resolve(() => {
+          waiting = false;
+          route.send(data);
+          for (const frame of backlog) route.send(frame);
+        });
+      } else if (waiting && JSON.parse(String(data)).stream) backlog.push(data);
+      else route.send(data);
+    });
+  });
+  await page.goto("/");
+  const release = await ready.promise;
+  await page.getByTestId("nav-new").click();
+  await page.getByTestId("new-agent-menu").click();
+  await page.getByTestId("picker-open-search").click();
+  const search = page.getByTestId("picker-search").locator("input");
+  await search.fill("inbox");
+  await expect(page.getByTestId("model-inbox")).toHaveCount(0);
+  release();
+  await page.getByTestId("model-inbox").click();
+  await expect(page.getByTestId("new-agent-menu")).toContainText("inbox");
+});

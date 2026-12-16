@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use serde::{Deserialize, Serialize};
 
 use crate::string_enum;
@@ -22,9 +24,12 @@ string_enum! {
         TooLarge => "too_large",
         Unreadable => "unreadable",
         Limit => "limit",
+        Backlog => "backlog",
         UnsupportedByAgent => "unsupported_by_agent",
         Unavailable => "unavailable",
         PersistFailed => "persist_failed",
+        DiskFull => "disk_full",
+        Quota => "quota",
     }
 }
 
@@ -65,6 +70,50 @@ pub struct Attachment {
     pub size_bytes: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<AttachmentSource>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UploadGrant {
+    pub attachment: Attachment,
+    pub token: String,
+    pub expires_at: crate::model::Timestamp,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UploadReceipt {
+    pub received: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Coverage(Vec<Range<u64>>);
+
+impl Coverage {
+    pub fn add(&mut self, added: Range<u64>) {
+        let mut whole = added;
+        self.0.retain(|held| {
+            let apart = held.end < whole.start || held.start > whole.end;
+            if !apart {
+                whole = whole.start.min(held.start)..whole.end.max(held.end);
+            }
+            apart
+        });
+        let at = self.0.partition_point(|held| held.start < whole.start);
+        self.0.insert(at, whole);
+    }
+
+    pub fn received(&self) -> u64 {
+        self.0.iter().map(|held| held.end - held.start).sum()
+    }
+
+    pub fn gap(&self, size: u64) -> Option<Range<u64>> {
+        let (start, end) = match self.0.as_slice() {
+            [first, ..] if first.start > 0 => (0, first.start),
+            [first, next, ..] => (first.end, next.start),
+            [first] => (first.end, size),
+            [] => (0, size),
+        };
+        (start < size).then(|| start..end.min(size))
+    }
 }
 
 pub fn workspace_image_mime(path: &str) -> Option<&'static str> {
@@ -191,6 +240,22 @@ mod tests {
             size_bytes: 1,
             source,
         }
+    }
+
+    #[test]
+    fn coverage_merges_pieces_in_any_order_and_names_the_first_gap() {
+        let mut coverage = Coverage::default();
+        assert_eq!(coverage.gap(10), Some(0..10));
+        coverage.add(6..8);
+        assert_eq!(coverage.gap(10), Some(0..6));
+        coverage.add(0..2);
+        assert_eq!(coverage.gap(10), Some(2..6));
+        coverage.add(1..6);
+        assert_eq!((coverage.received(), coverage.gap(10)), (8, Some(8..10)));
+        coverage.add(0..4);
+        assert_eq!(coverage.received(), 8);
+        coverage.add(8..10);
+        assert_eq!((coverage.received(), coverage.gap(10)), (10, None));
     }
 
     #[test]

@@ -1,21 +1,26 @@
-use s1_protocol::Op;
-use s1_protocol::context::MessageContext;
+use s1_client_core::draft::Draft;
+use s1_client_core::outbox::Basis;
+use s1_client_core::{ClientStore, EnvChange, FrameChange, ThreadChange};
+use s1_protocol::attachment::AttachmentRejection;
 use s1_protocol::ids::{ClientMsgId, ProjectId, ThreadId};
 use s1_protocol::ops::{
-    DaemonInfoGet, DaemonRestart, Empty, MessageSend, MessageSendParams, ProjectCreate,
-    ProjectCreateParams, ProjectUpdate, ProjectUpdateParams, SettingsUpdate, ThreadCreate,
-    ThreadCreateParams, ThreadDelete, ThreadFork, ThreadProvision, ThreadProvisionParams,
-    ThreadUpdate, ThreadUpdateParams, WorkspaceStrategy,
+    DaemonInfoGet, DaemonRestart, EditParams, EditReceipt, Empty, EnvEdit, MessageAccepted,
+    MessageSend, MessageSendParams, ProjectCreate, ProjectCreateParams, ProjectUpdate,
+    ProjectUpdateParams, SettingsUpdate, ThreadCreate, ThreadCreateParams, ThreadDelete,
+    ThreadFork, ThreadProvision, ThreadProvisionParams, ThreadUpdate, ThreadUpdateParams,
+    WorkspaceStrategy,
 };
+use s1_protocol::ops::{MessageDispatch, MessageDispatchParams, ThreadLaunch, ThreadLaunchParams};
 use s1_protocol::settings::SettingsUpdateParams;
 use s1_protocol::workbench::ThreadForkParams;
+use s1_protocol::{ErrorCode, ItemId, Op, RpcError};
 
 use crate::bridge::ActionResult;
 use crate::codes::FailureCode;
-use crate::live;
 use crate::rpc::{self, Failure, thread_ref};
 use crate::view::env::{self, DaemonInfoView};
 use crate::view::thread::{MessageOptions, ThreadOptions};
+use crate::{background, drafts, live, topics, uploads};
 
 pub fn failed(failure: Failure) -> ActionResult {
     let mut result = ActionResult::failed(failure.code);
@@ -26,7 +31,10 @@ pub fn failed(failure: Failure) -> ActionResult {
         failure.text("detail")
     } else if failure.code == FailureCode::ScratchInsideCheckout {
         failure.text("repository")
-    } else if failure.code == FailureCode::AttachmentRejected {
+    } else if matches!(
+        failure.code,
+        FailureCode::AttachmentRejected | FailureCode::ThreadChanged
+    ) {
         failure.text("reason")
     } else {
         None
@@ -72,8 +80,64 @@ pub async fn update_settings(env_id: &str, patch: &str) -> Result<(), Failure> {
     rpc::environment(env_id)?;
     let params: SettingsUpdateParams =
         serde_json::from_str(patch).map_err(|_| FailureCode::InvalidParams)?;
-    rpc::call::<SettingsUpdate>(env_id, &params).await?;
-    Ok(())
+    save_settings(env_id, params).await
+}
+
+async fn preview_change<O: Op>(
+    env_id: &str,
+    change: O::Params,
+    begin: fn(&mut ClientStore, &O::Params) -> Result<Option<u64>, ErrorCode>,
+    finish: impl FnOnce(&mut ClientStore, u64, Option<EditReceipt<O::Output>>) -> bool,
+    publish: fn(&str),
+) -> Result<(), Failure> {
+    let session = rpc::session(env_id)?;
+    let (generation, edit) = live::with_live(env_id, |slot| {
+        (slot.generation, begin(&mut slot.store, &change))
+    })
+    .ok_or(FailureCode::Disconnected)?;
+    let ticket = edit.map_err(FailureCode::from)?;
+    if ticket.is_some() {
+        publish(env_id);
+    }
+    let params = EditParams {
+        change,
+        receipt_only: true,
+    };
+    let (receipt, result) = match session.request::<EnvEdit<O>>(&params).await {
+        Ok(output) => (Some(output), Ok(())),
+        Err(error) => (None, Err(Failure::from(error))),
+    };
+    if let Some(ticket) = ticket
+        && live::with_live(env_id, |slot| {
+            slot.generation == generation && finish(&mut slot.store, ticket, receipt)
+        }) == Some(true)
+    {
+        publish(env_id);
+    }
+    result
+}
+
+pub async fn save_settings(env_id: &str, change: SettingsUpdateParams) -> Result<(), Failure> {
+    preview_change::<SettingsUpdate>(
+        env_id,
+        change,
+        ClientStore::begin_preferences,
+        ClientStore::finish_preferences,
+        topics::post_settings,
+    )
+    .await
+}
+
+pub async fn update_project(env_id: &str, params: ProjectUpdateParams) -> Result<(), Failure> {
+    let id = params.project_id.clone();
+    preview_change::<ProjectUpdate>(
+        env_id,
+        params,
+        ClientStore::begin_project_edit,
+        |store, ticket, receipt| store.finish_project_edit(&id, ticket, receipt),
+        topics::post_projects,
+    )
+    .await
 }
 
 pub async fn create_project(env_id: &str, workspace_root: String) -> Result<String, Failure> {
@@ -101,8 +165,7 @@ pub async fn rename_project(env_id: &str, project_id: String, name: String) -> R
         default_agent_id: None,
         worktree_sparse_patterns_path: None,
     };
-    rpc::call::<ProjectUpdate>(env_id, &params).await?;
-    Ok(())
+    update_project(env_id, params).await
 }
 
 pub async fn create_thread(
@@ -129,7 +192,29 @@ pub async fn create_thread(
         service_tier: options.service_tier.and_then(optional),
         interaction_mode: Some(options.interaction_mode.into()),
     };
-    let thread = if matches!(
+    let thread = if let Some(key) = options.command_id {
+        let session = rpc::session(env_id)?;
+        let request = ThreadLaunchParams {
+            command_id: ClientMsgId::from_raw(key),
+            provision: ThreadProvisionParams {
+                generate_title: options.initial_message.is_some(),
+                create: params,
+                initial_message: options.initial_message,
+            },
+        };
+        let thread = session.request_resilient::<ThreadLaunch>(&request).await?;
+        if let Some(text) = request.provision.initial_message {
+            let id = &thread.thread_id;
+            let message = s1_client_core::outbox::draft_message(
+                id.clone(),
+                ClientMsgId::initial(id),
+                &Default::default(),
+                text,
+            );
+            preview_initial(env_id, message);
+        }
+        thread
+    } else if matches!(
         params.workspace_strategy,
         Some(WorkspaceStrategy::Worktree { .. })
     ) {
@@ -145,6 +230,91 @@ pub async fn create_thread(
     Ok(thread.thread_id.to_string())
 }
 
+fn preview_initial(env_id: &str, message: MessageSendParams) {
+    let id = message.thread_id.clone();
+    if let Some(change) = live::with_live(env_id, |l| {
+        if l.store.thread(&id).is_some_and(|thread|thread.items().any(|item|matches!(&item.body,s1_protocol::item::ItemBody::UserMsg{client_msg_id:Some(key),..} if key==&message.client_msg_id))){
+            return ThreadChange::default()
+        }
+        l.store
+            .outbox(&id)
+            .initial(message, nsh_core::time::unix_ms() as i64)
+    }) {
+        post_message(env_id, &id, change);
+    }
+}
+
+pub fn reliable(env_id: &str) -> bool {
+    crate::state::STATE.with_borrow(|s| {
+        s.slots
+            .get(env_id)
+            .and_then(|slot| crate::updates::hello(s, slot))
+            .is_some_and(|hello| hello.capabilities.reliable_dispatch)
+    })
+}
+
+fn publish_thread(env_id: &str, id: &ThreadId) {
+    topics::publish(
+        env_id,
+        &FrameChange {
+            env: EnvChange {
+                threads: vec![id.clone()],
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    );
+}
+
+pub async fn edit_thread(env_id: &str, params: &ThreadUpdateParams) -> Result<(), Failure> {
+    edit_and_stage(env_id, params, None).await
+}
+
+pub async fn edit_and_stage(
+    env_id: &str,
+    params: &ThreadUpdateParams,
+    prompt: Option<String>,
+) -> Result<(), Failure> {
+    let session = rpc::session(env_id)?;
+    let (generation, edit) = live::with_live(env_id, |l| {
+        (
+            l.generation,
+            l.store.begin_edit(params, nsh_core::time::unix_ms() as i64),
+        )
+    })
+    .ok_or(FailureCode::Disconnected)?;
+    let (ticket, params) = edit.map_err(FailureCode::from)?;
+    publish_thread(env_id, &params.thread_id);
+    let staged = prompt.map_or(Ok(()), |text| {
+        stage(
+            env_id,
+            &params.thread_id,
+            Draft::from_message(text, None),
+            MessageOptions::default(),
+        )
+    });
+    let result = match staged {
+        Ok(()) => session
+            .request::<ThreadUpdate>(&params)
+            .await
+            .map_err(Failure::from),
+        Err(failure) => Err(failure),
+    };
+    let kept_back = live::with_live(env_id, |l| {
+        (l.generation == generation).then(|| {
+            l.store
+                .finish_edit(&params.thread_id, ticket, result.as_ref().ok())
+        })
+    });
+    publish_thread(env_id, &params.thread_id);
+    if let Some(change) = kept_back.flatten().filter(|change| !change.is_empty()) {
+        post_message(env_id, &params.thread_id, change);
+    }
+    deliver_later(env_id.to_owned(), params.thread_id.clone());
+    result?;
+    Ok(())
+}
+
 pub async fn rename_thread(env_id: &str, thread_id: String, title: String) -> Result<(), Failure> {
     rpc::environment(env_id)?;
     let title = title.trim().to_owned();
@@ -155,7 +325,7 @@ pub async fn rename_thread(env_id: &str, thread_id: String, title: String) -> Re
         title: Some(title),
         ..thread_patch(thread_id)
     };
-    rpc::call::<ThreadUpdate>(env_id, &params).await?;
+    edit_thread(env_id, &params).await?;
     Ok(())
 }
 
@@ -173,92 +343,316 @@ pub async fn fork_thread(
     parent_thread_id: String,
     title: Option<String>,
 ) -> Result<String, Failure> {
-    let params = ThreadForkParams {
+    let fork = ThreadForkParams {
         parent_thread_id: ThreadId::from_raw(parent_thread_id),
         title: title.and_then(optional),
     };
-    let thread = rpc::call::<ThreadFork>(env_id, &params).await?;
-    Ok(thread.thread_id.to_string())
+    let session = rpc::session(env_id)?;
+    if !reliable(env_id) {
+        let thread = session.request::<ThreadFork>(&fork).await?;
+        return Ok(thread.thread_id.to_string());
+    }
+    loop {
+        let parent = &fork.parent_thread_id;
+        let launch = live::with_live(env_id, |l| {
+            l.store.sides.begin(parent, live::client_msg_id())
+        })
+        .ok_or(FailureCode::Disconnected)?;
+        let params = s1_protocol::ops::SideLaunchParams {
+            fork: fork.clone(),
+            command_id: launch.command.clone(),
+        };
+        let result = session
+            .request_resilient::<s1_protocol::ops::SideLaunch>(&params)
+            .await;
+        let again = live::with_live(env_id, |l| {
+            l.store.sides.starts_over(launch, result.as_ref())
+        });
+        if again != Some(true) {
+            return Ok(result?.thread_id.to_string());
+        }
+    }
 }
 
-pub async fn send_message(
+fn post_message(env_id: &str, id: &ThreadId, change: ThreadChange) {
+    topics::publish(env_id, &FrameChange::of_thread(id.clone(), change));
+}
+
+pub fn stage_message(
     env_id: &str,
-    thread_id: String,
+    id: ThreadId,
     text: String,
     options: MessageOptions,
-) -> Result<String, Failure> {
-    let MessageOptions {
-        fresh_context,
-        draft_context,
-        with_attachments,
-        title_seed,
-        follow_up,
-    } = options;
-    let key = crate::drafts::key(env_id, &thread_id);
-    let (text, attachments) = if with_attachments {
-        crate::drafts::outgoing(&key, text)
-    } else {
-        (text, Vec::new())
-    };
-    if text.trim().is_empty() && attachments.is_empty() {
-        rpc::environment(env_id)?;
-        return Err(FailureCode::EmptyMessage.into());
-    }
-    let context = draft_context
-        .map(|json| serde_json::from_str::<MessageContext>(&json))
-        .transpose()
-        .map_err(|_| FailureCode::InvalidParams)?;
-    let session = rpc::session(env_id)?;
-    let params = MessageSendParams {
-        follow_up: follow_up.map(Into::into),
-        title_seed,
-        thread_id: ThreadId::from_raw(thread_id),
-        client_msg_id: live::client_msg_id(&session),
-        text,
-        fresh_context,
-        context,
-        attachments,
-    };
-    let accepted = session.request_resilient::<MessageSend>(&params).await?;
-    forget_sent(key, &params.attachments);
-    Ok(accepted.item_id.to_string())
+) -> Result<(), Failure> {
+    let key = drafts::key(env_id, id.as_str());
+    let mut original = drafts::draft(&key);
+    original.set_text(text);
+    stage(env_id, &id, original, options)?;
+    drafts::replace(key, Draft::default());
+    deliver_later(env_id.to_owned(), id);
+    Ok(())
 }
 
-pub async fn send_initial_message(
+pub fn stage_text(
     env_id: &str,
-    thread_id: String,
+    id: ThreadId,
+    text: String,
+    options: MessageOptions,
+) -> Result<(), Failure> {
+    stage(env_id, &id, Draft::from_message(text, None), options)?;
+    deliver_later(env_id.to_owned(), id);
+    Ok(())
+}
+
+fn ready_to_send(env_id: &str, draft: &Draft) -> Result<(), Failure> {
+    rpc::environment(env_id)?;
+    if draft.text().trim().is_empty() && draft.attachments().is_empty() {
+        return Err(FailureCode::EmptyMessage.into());
+    }
+    rpc::enabled(env_id)?;
+    uploads::commit(draft.attachments())
+}
+
+fn stage(
+    env_id: &str,
+    id: &ThreadId,
+    original: Draft,
+    options: MessageOptions,
+) -> Result<(), Failure> {
+    ready_to_send(env_id, &original)?;
+    let mut message = s1_client_core::outbox::draft_message(
+        id.clone(),
+        live::client_msg_id(),
+        &original,
+        original.text().to_owned(),
+    );
+    message.title_seed = options.title_seed;
+    message.fresh_context = options.fresh_context;
+    message.follow_up = options.follow_up.map(Into::into);
+    let change = live::with_live(env_id, |l| {
+        l.store
+            .stage(message, original, nsh_core::time::unix_ms() as i64)
+            .map_err(FailureCode::from)
+    })
+    .ok_or(FailureCode::Disconnected)??;
+    post_message(env_id, id, change);
+    uploads::start(env_id);
+    Ok(())
+}
+
+pub fn launch_draft(env_id: &str, key: String, launch: String) -> Result<(), Failure> {
+    rpc::enabled(env_id)?;
+    uploads::commit(drafts::draft(&key).attachments())?;
+    drafts::launch(key, launch);
+    uploads::start(env_id);
+    Ok(())
+}
+
+pub fn queue_launch(env_id: &str, launch: &str) -> Result<(), Failure> {
+    ready_to_send(env_id, &drafts::draft(launch))?;
+    drafts::queue_launch(launch).map_err(FailureCode::from)?;
+    uploads::start(env_id);
+    Ok(())
+}
+
+pub fn complete_launch(env_id: &str, id: &ThreadId, launch: &str, initial_staged: bool) {
+    let key = drafts::key(env_id, id.as_str());
+    let queued = drafts::complete_launch(launch, key.clone());
+    if !initial_staged && queued.is_empty() {
+        return;
+    }
+    let mut rest = queued.into_iter();
+    while let Some(mut draft) = rest.next() {
+        let options = MessageOptions {
+            follow_up: Some(crate::codes::FollowUp::Queue),
+            ..Default::default()
+        };
+        if let Err(error) = stage(env_id, id, draft.clone(), options) {
+            for remaining in rest {
+                draft.append(remaining);
+            }
+            draft.append(drafts::draft(&key));
+            drafts::replace(key, draft);
+            topics::post_delivery_failure(env_id, id, failed(error));
+            break;
+        }
+    }
+    deliver_later(env_id.to_owned(), id.clone());
+}
+
+pub fn stage_initial(
+    env_id: &str,
+    id: ThreadId,
+    launch: &str,
     text: String,
     title_seed: String,
-    checkout: Option<String>,
-) -> Result<String, Failure> {
-    let key = crate::drafts::new_thread_key(env_id, checkout.as_deref());
-    let (text, attachments) = crate::drafts::outgoing(&key, text);
-    if text.trim().is_empty() && attachments.is_empty() {
-        return Err(FailureCode::EmptyMessage.into());
-    }
-    let thread_id = ThreadId::from_raw(thread_id);
-    let params = MessageSendParams {
-        follow_up: None,
-        title_seed: Some(title_seed),
-        client_msg_id: ClientMsgId::initial(&thread_id),
-        thread_id,
+) -> Result<(), Failure> {
+    rpc::environment(env_id)?;
+    let held = drafts::launched(launch).ok_or(FailureCode::AlreadyResolved)?;
+    let original = held.tail(&text);
+    let mut message = s1_client_core::outbox::draft_message(
+        id.clone(),
+        ClientMsgId::initial(&id),
+        &original,
         text,
-        fresh_context: false,
-        context: None,
-        attachments,
-    };
-    let accepted = rpc::session(env_id)?
-        .request_resilient::<MessageSend>(&params)
-        .await?;
-    forget_sent(key, &params.attachments);
-    Ok(accepted.item_id.to_string())
+    );
+    message.title_seed = Some(title_seed);
+    let change = live::with_live(env_id, |l| {
+        l.store
+            .outbox(&id)
+            .stage(
+                message,
+                Basis::default(),
+                original,
+                nsh_core::time::unix_ms() as i64,
+            )
+            .map_err(FailureCode::from)
+    })
+    .ok_or(FailureCode::UnknownEnvironment)??;
+    post_message(env_id, &id, change);
+    complete_launch(env_id, &id, launch, true);
+    Ok(())
 }
 
-fn forget_sent(key: String, attachments: &[s1_protocol::attachment::Attachment]) {
-    let ids: Vec<String> = attachments.iter().map(|item| item.id.clone()).collect();
-    if !ids.is_empty() {
-        crate::drafts::remove_attachments(key, &ids);
+pub fn withdraw_message(env_id: &str, id: ThreadId, item: ItemId) -> Result<bool, Failure> {
+    let key = drafts::key(env_id, id.as_str());
+    if !drafts::draft(&key).is_empty() {
+        return Err(FailureCode::DraftOccupied.into());
     }
+    let taken = live::with_live(env_id, |l| l.store.pending(&id)?.withdraw(&item))
+        .flatten()
+        .ok_or(FailureCode::AlreadyResolved)?;
+    drafts::replace(key, taken.draft);
+    post_message(
+        env_id,
+        &id,
+        ThreadChange {
+            list_changed: true,
+            ..Default::default()
+        },
+    );
+    deliver_later(env_id.to_owned(), id);
+    Ok(taken.fresh_context)
+}
+
+async fn dispatch(
+    session: &live::Session,
+    guarded: bool,
+    request: &MessageDispatchParams,
+) -> Result<MessageAccepted, RpcError> {
+    if guarded {
+        session.request_resilient::<MessageDispatch>(request).await
+    } else {
+        session.request::<MessageSend>(&request.message).await
+    }
+}
+
+pub fn deliver_later(env_id: String, id: ThreadId) {
+    background::run(async move {
+        if let Err(failure) = deliver_messages(&env_id, &id).await {
+            topics::post_delivery_failure(&env_id, &id, failed(failure));
+        }
+    });
+}
+
+pub fn resume_messages(env_id: &str) {
+    let waiting = live::with_live(env_id, |l| l.store.resume()).unwrap_or_default();
+    for (id, change) in waiting {
+        post_message(env_id, &id, change);
+        deliver_later(env_id.to_owned(), id);
+    }
+}
+
+pub fn retry_message(env_id: &str, id: ThreadId, item: ItemId) -> Result<(), Failure> {
+    rpc::enabled(env_id)?;
+    let files = live::with_live(env_id, |l| {
+        let pending = l.store.pending(&id)?.item(&item, uploads::held)?;
+        Some(pending.attachments.to_vec())
+    })
+    .flatten()
+    .ok_or(FailureCode::AlreadyResolved)?;
+    uploads::commit(&files)?;
+    let change = live::with_live(env_id, |l| l.store.retry(&id, &item))
+        .flatten()
+        .ok_or(FailureCode::AlreadyResolved)?;
+    post_message(env_id, &id, change);
+    uploads::start(env_id);
+    deliver_later(env_id.to_owned(), id);
+    Ok(())
+}
+
+async fn deliver_messages(env_id: &str, id: &ThreadId) -> Result<(), Failure> {
+    loop {
+        let Ok(session) = rpc::session(env_id) else {
+            return Ok(());
+        };
+        let next = live::with_live(env_id, |l| {
+            let (request, change) = l.store.next_delivery(id, uploads::held)?;
+            Some((l.generation, request, change))
+        })
+        .flatten();
+        let Some((generation, request, change)) = next else {
+            return Ok(());
+        };
+        post_message(env_id, id, change);
+        let result = dispatch(&session, reliable(env_id), &request).await;
+        let settled = live::with_live(env_id, |l| {
+            if l.generation != generation {
+                return None;
+            }
+            let outbox = l.store.pending(id)?;
+            outbox.settle(&request.message.client_msg_id, result.as_ref().map(|_| ()))
+        })
+        .flatten();
+        let Some(change) = settled else {
+            return Ok(());
+        };
+        post_message(env_id, id, change);
+        topics::post_drafts();
+        let Err(error) = result else {
+            continue;
+        };
+        if resend_files(env_id, id, &request, &error) || error.code == ErrorCode::Disconnected {
+            return Ok(());
+        }
+        if error.code == ErrorCode::NotFound {
+            forget_unlisted(env_id, id);
+        }
+        return Err(error.into());
+    }
+}
+
+fn forget_unlisted(env_id: &str, id: &ThreadId) {
+    if let Some(Some(change)) = live::with_live(env_id, |l| l.store.forget_unlisted(id)) {
+        topics::publish(env_id, &change);
+        topics::post_drafts();
+        uploads::sweep();
+    }
+}
+
+fn resend_files(
+    env_id: &str,
+    id: &ThreadId,
+    request: &MessageDispatchParams,
+    error: &RpcError,
+) -> bool {
+    let gone = error.code == ErrorCode::AttachmentRejected
+        && error
+            .params
+            .get("reason")
+            .and_then(|reason| reason.as_str())
+            == Some(AttachmentRejection::Unavailable.as_str());
+    if !gone || !uploads::recover(&request.message.attachments) {
+        return false;
+    }
+    let change = live::with_live(env_id, |l| {
+        Some(l.store.pending(id)?.requeue(&request.message.client_msg_id))
+    });
+    if let Some(Some(change)) = change {
+        post_message(env_id, id, change);
+    }
+    uploads::start(env_id);
+    true
 }
 
 pub async fn daemon_info(env_id: &str) -> Option<DaemonInfoView> {
@@ -275,9 +669,174 @@ pub async fn restart_daemon(env_id: &str) -> ActionResult {
 
 #[cfg(test)]
 mod tests {
+    use futures::task::LocalSpawnExt;
+    use s1_client_core::net::channel;
+    use s1_client_core::{ClientStore, Link, OfflineReason};
+    use s1_protocol::attachment::{Attachment, AttachmentKind};
+    use s1_protocol::event::ThreadEvent;
+    use s1_protocol::item::{Item, ItemBody};
+    use s1_protocol::rpc::EventFrame;
     use s1_protocol::{ErrorCode, RpcError};
 
     use super::*;
+    use crate::codes::Delivery;
+    use crate::state::STATE;
+
+    struct Host {
+        env: &'static str,
+        thread: ThreadId,
+        inbox: Option<s1_client_core::net::SessionInbox>,
+    }
+
+    impl Host {
+        fn new(env: &'static str, link: Link) -> Self {
+            let (handle, inbox) = channel();
+            let live = live::Live {
+                remote: None,
+                generation: 0,
+                store: ClientStore::default(),
+                link,
+                session: Some(live::Session::Network(handle)),
+            };
+            crate::state::replace(env, live);
+            Self {
+                env,
+                thread: ThreadId::from_raw("thr_1"),
+                inbox: Some(inbox),
+            }
+        }
+
+        fn send(&self, text: &str) -> ItemId {
+            let options = MessageOptions::default();
+            stage_text(self.env, self.thread.clone(), text.into(), options)
+                .unwrap_or_else(|failure| panic!("{:?}", failure.code));
+            live::with_live(self.env, |l| {
+                l.store.outbox(&self.thread).ids().last().cloned()
+            })
+            .flatten()
+            .unwrap()
+        }
+
+        fn delivery(&self, item: &ItemId) -> Option<Delivery> {
+            topics::item_view(self.env, &self.thread, item)?.delivery
+        }
+
+        fn item(&self, id: &ItemId) -> Item {
+            live::with_live(self.env, |l| {
+                let pending = l.store.outbox(&self.thread).item(id, uploads::held)?;
+                Some(pending.item.clone())
+            })
+            .flatten()
+            .unwrap()
+        }
+    }
+
+    impl Drop for Host {
+        fn drop(&mut self) {
+            STATE.with_borrow_mut(|s| s.slots.remove(self.env));
+        }
+    }
+
+    #[test]
+    fn a_message_is_taken_while_its_host_is_away_and_leaves_once_it_is_back() {
+        let away = Link::Offline(OfflineReason::Disconnected);
+        let host = Host::new("away", away);
+        let item = host.send("hi");
+        background::run_queued();
+        assert_eq!(host.delivery(&item), Some(Delivery::Waiting));
+        live::with_live(host.env, |l| l.link = Link::Online);
+        resume_messages(host.env);
+        background::run_queued();
+        assert_eq!(host.delivery(&item), Some(Delivery::Sending));
+    }
+
+    #[test]
+    fn a_message_written_for_settings_that_got_lost_stays_here_and_says_why() {
+        let mut host = Host::new("lost-settings", Link::Online);
+        let snapshot = serde_json::json!({
+            "env_seq": 1, "projects": [], "permissions": [], "agents": [],
+            "threads": [{
+                "thread_id": "thr_1", "project_id": "prj_1", "title": "Chat", "agent_id": "fake",
+                "permission_mode": "approval-required", "status": "idle", "last_seq": 1,
+                "created_at": 0, "updated_at": 1
+            }]
+        });
+        live::with_live(host.env, |l| {
+            l.store.reset_env(serde_json::from_value(snapshot).unwrap());
+        });
+        let mut pool = futures::executor::LocalPool::new();
+        let (env, params) = (host.env, thread_patch("thr_1".into()));
+        let params = ThreadUpdateParams {
+            effort: Some("high".into()),
+            ..params
+        };
+        let change = async move { edit_thread(env, &params).await.is_err() };
+        let change = pool.spawner().spawn_local_with_handle(change).unwrap();
+        pool.run_until_stalled();
+        let item = host.send("hi");
+        assert_eq!(host.delivery(&item), Some(Delivery::Waiting));
+        drop(host.inbox.take());
+        assert!(pool.run_until(change));
+        let view = topics::item_view(host.env, &host.thread, &item).unwrap();
+        assert_eq!(view.delivery, Some(Delivery::Rejected));
+        assert_eq!(view.failure, Some(FailureCode::ThreadChanged));
+        assert_eq!(view.failure_detail.as_deref(), Some("settings"));
+    }
+
+    #[test]
+    fn a_late_echo_sends_the_message_that_waited_behind_it() {
+        let host = Host::new("late-echo", Link::Online);
+        let (first, second) = (host.send("first"), host.send("second"));
+        background::run_queued();
+        let echo = host.item(&first);
+        let lost = RpcError::new(ErrorCode::Disconnected);
+        live::with_live(host.env, |l| {
+            let key = first.as_str().trim_start_matches("local/");
+            l.store.outbox(&host.thread).settle(&key.into(), Err(&lost))
+        });
+        assert_eq!(host.delivery(&first), Some(Delivery::Unconfirmed));
+        assert_eq!(host.delivery(&second), Some(Delivery::Waiting));
+        let event = ThreadEvent::UserMsg { item: echo };
+        let frame = EventFrame::thread(host.thread.clone(), 1, &event);
+        let change = live::with_live(host.env, |l| l.store.apply_frame(&frame)).unwrap();
+        topics::publish(host.env, &change);
+        background::run_queued();
+        assert_eq!(host.delivery(&second), Some(Delivery::Sending));
+    }
+
+    #[test]
+    fn a_side_question_takes_its_files_and_leaves_the_command_behind() {
+        let host = Host::new("side-question", Link::Online);
+        let key = drafts::key(host.env, "parent");
+        drafts::set_text(key.clone(), "/side What is this?".into());
+        let shot = Attachment {
+            id: "stored".into(),
+            name: "shot.png".into(),
+            mime_type: "image/png".into(),
+            size_bytes: 8,
+            kind: AttachmentKind::Image,
+            source: None,
+        };
+        drafts::add_attachment(key.clone(), shot).unwrap();
+        launch_draft(host.env, key.clone(), "side-1".into()).unwrap_or_else(|_| panic!());
+        assert!(drafts::draft(&key).is_empty());
+        let (text, title) = ("What is this?".to_owned(), "What is this?".to_owned());
+        stage_initial(host.env, host.thread.clone(), "side-1", text, title)
+            .unwrap_or_else(|_| panic!());
+        background::run_queued();
+        let item = live::with_live(host.env, |l| {
+            l.store.outbox(&host.thread).ids().last().cloned()
+        });
+        let ItemBody::UserMsg {
+            text, attachments, ..
+        } = host.item(&item.flatten().unwrap()).body
+        else {
+            panic!("expected a user message");
+        };
+        assert_eq!(text, "What is this?");
+        assert_eq!(attachments[0].name, "shot.png");
+        assert!(drafts::launched("side-1").is_none());
+    }
 
     fn failure(code: ErrorCode) -> Failure {
         RpcError::new(code)

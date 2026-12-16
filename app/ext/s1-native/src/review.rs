@@ -573,6 +573,33 @@ pub async fn read<O: Op, V: rpc::Fallible + From<O::Output>>(
     };
     rpc::read::<O, V>(&env, &params(target), V::from).await
 }
+
+pub async fn checked<O, V>(
+    target: ForgeTargetView,
+    params: impl FnOnce(s1_protocol::forge_list::ForgeListTarget) -> O::Params,
+    table: &'static crate::reads::Table<V>,
+    key: Option<String>,
+    weight: impl FnOnce(&V) -> Option<usize>,
+) -> V
+where
+    O: s1_protocol::Op + 'static,
+    V: rpc::Fallible + From<O::Output> + Clone + 'static,
+{
+    let env = target.env_id.clone();
+    let Some(target) = target.target() else {
+        return V::failed(FailureCode::InvalidParams.into());
+    };
+    crate::reads::checked::<O, _>(
+        table,
+        key,
+        &env,
+        params(target),
+        |result| result.map(V::from).unwrap_or_else(V::failed),
+        weight,
+    )
+    .await
+}
+
 macro_rules! review_load {
     ($name:ident, $source:ident, $view:ident) => {
         #[derive(Debug, Clone, PartialEq, Default, JsObject)]

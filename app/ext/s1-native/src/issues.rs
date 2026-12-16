@@ -171,19 +171,40 @@ pub struct IssueLoad {
     pub error: Option<IssueFailure>,
 }
 
-pub async fn load(env_id: &str, thread_id: String, key: IssueKeyView) -> IssueLoad {
-    match rpc::call::<ThreadIssueGet>(env_id, &key.target(thread_id)).await {
-        Ok(detail) => IssueLoad {
-            retry_at: None,
-            detail: Some((*detail).into()),
-            error: None,
+pub async fn load(
+    env_id: &str,
+    thread_id: String,
+    key: IssueKeyView,
+    cache_key: Option<String>,
+) -> IssueLoad {
+    checked::<ThreadIssueGet>(env_id, key.target(thread_id), cache_key).await
+}
+
+pub async fn checked<O: s1_protocol::Op<Output = Box<IssueDetail>> + 'static>(
+    env_id: &str,
+    target: O::Params,
+    cache_key: Option<String>,
+) -> IssueLoad {
+    crate::reads::checked::<O, _>(
+        &crate::reads::ISSUES,
+        cache_key,
+        env_id,
+        target,
+        |result| match result {
+            Ok(detail) => IssueLoad {
+                retry_at: None,
+                detail: Some((*detail).into()),
+                error: None,
+            },
+            Err(error) => IssueLoad {
+                retry_at: error.retry_at(),
+                detail: None,
+                error: Some(error.into()),
+            },
         },
-        Err(error) => IssueLoad {
-            retry_at: error.retry_at(),
-            detail: None,
-            error: Some(error.into()),
-        },
-    }
+        |result| result.detail.is_some().then_some(1),
+    )
+    .await
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]

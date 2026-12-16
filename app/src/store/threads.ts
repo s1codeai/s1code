@@ -1,31 +1,52 @@
-import { Client, type AttachOutcome, type AttachmentInput, type AttachmentPosition } from "s1-native";
+import { Client, type AttachOutcome, type AttachmentPosition } from "s1-native";
 import { Picker } from "nsh";
-import { currentEnvId, currentThreadId, openThread, preferredProject, setNewThreadTarget, setPreferredProject, startNewThread } from "./selection";
+import { currentEnvId, currentThreadId, newThreadEnv, preferredProject, setNewThreadTarget, setPreferredProject, startNewThread } from "./selection";
 import { modelFamilyName, modelOf } from "./models";
-import { agentOf, LOCAL, NO_WORKSPACE, settings } from "./session";
-import type { ActionResult, AgentView, AnswerView, ApprovalView, Decision, MessageOptions, ModelSelectionView, PermissionMode, ProjectView, PullRequestCheckoutMode, PullRequestMergeMethod, PullRequestPanelTab, PullRequestView, SecretValueView, StackPinView, ThreadIssueView, ThreadRef, ThreadView, WorkspaceRequest } from "./types";
+import { agentOf, LOCAL, NO_WORKSPACE, settingsIn } from "./session";
+import type { ActionResult, AgentView, AnswerView, ApprovalView, Decision, DeliveryFailure, MessageOptions, ModelSelectionView, PermissionMode, ProjectView, PullRequestCheckoutMode, PullRequestMergeMethod, PullRequestPanelTab, PullRequestView, SecretValueView, StackPinView, ThreadIssueView, ThreadRef, ThreadView, WorkspaceRequest } from "./types";
+
+export type AttachTarget = { envId: string; key: string; allowFiles: boolean };
+export type ChosenFile = { file: File | null; name: string; type: string; size: number };
 
 export const composerDrafts = {
   key: (envId: string, threadId: string) => Client.draftKey(envId, threadId),
   restore: (json: string) => Client.draftsRestore(json),
   snapshot: () => Client.draftsSnapshot(),
   text: (threadId: string) => Client.draftText(threadId),
+  message: (key: string) => Client.draftMessage(key),
   setText: (threadId: string, text: string) => Client.draftSetText(threadId, text),
   addContext: (threadId: string, record: object) => Client.draftAddContext(threadId, JSON.stringify(record)),
   referenceOffsets: (threadId: string, text: string) => Client.draftReferenceOffsets(threadId, text),
-  context: (threadId: string, text: string) => Client.draftContext(threadId, text),
+  onChanged: (listener: () => void) => Client.onDraftsChanged(listener),
+  launch: (envId: string, key: string, launch: string) => Client.draftLaunch(envId, key, launch),
+  queueLaunch: (envId: string, launch: string) => Client.draftQueue(envId, launch),
+  started: (thread: ThreadRef, launch: string) => Client.draftStarted(thread.envId, thread.threadId, launch),
+  returnLaunch: (launch: string) => Client.draftReturn(launch),
+  rejoinLaunch: (launch: string) => Client.draftRejoin(launch),
+  finishLaunch: (launch: string) => Client.draftFinish(launch),
   newThreadKey: (envId: string, checkout?: string) => Client.newThreadDraftKey(envId, checkout),
   attachments: (key: string) => Client.draftAttachments(key),
   editAttachments: (key: string, positions: AttachmentPosition[], removed: string[]) => Client.draftEditAttachments(key, positions, removed),
-  attachBytes: (envId: string, key: string, files: AttachmentInput[], allowFiles: boolean) => Client.draftAttachBytes(envId, key, files, allowFiles),
-  attachFiles: (envId: string, key: string, uris: string[], allowFiles: boolean) => Client.draftAttachFiles(envId, key, uris, allowFiles),
-  pickImages: async (envId: string, key: string): Promise<AttachOutcome> => {
-    const picked = await Picker.pickImages({ multiple: true });
-    const images = await Promise.all(picked.map(async ({ file }) => ({ name: file.name, mime: file.type, data: new Uint8Array(await file.arrayBuffer()) })));
-    return Client.draftAttachBytes(envId, key, images, false);
+  attachData: ({ envId, key, allowFiles }: AttachTarget, files: { name: string; mime: string; data: Uint8Array }[]) =>
+    Client.draftAttach(envId, key, files.map((file) => ({ ...file, size: file.data.length })), allowFiles),
+  attachPaths: ({ envId, key, allowFiles }: AttachTarget, uris: string[]) => Client.draftAttachFiles(envId, key, uris, allowFiles),
+  attachFiles: ({ envId, key, allowFiles }: AttachTarget, files: ChosenFile[]): AttachOutcome => {
+    const outcome = Client.draftAttach(envId, key, files.map(({ name, type, size }) => ({ name, mime: type, size })), allowFiles);
+    files.forEach(({ file }, index) => {
+      const id = outcome.ids[index];
+      if (id) void supplyFile(id, file);
+    });
+    return outcome;
   },
-  pickFiles: (maxSize: number) => Picker.pickFiles({ multiple: true, maxSize }),
+  pickImages: async (): Promise<ChosenFile[]> =>
+    (await Picker.pickImages({ multiple: true })).map(({ file }) => ({ file, name: file.name, type: file.type, size: file.size })),
+  pickFiles: (maxSize: number): Promise<ChosenFile[]> => Picker.pickFiles({ multiple: true, maxSize }),
 };
+
+async function supplyFile(id: string, file: File | null) {
+  const data = await file?.arrayBuffer().catch(() => undefined);
+  Client.draftSupply(id, data && new Uint8Array(data));
+}
 
 export const plainContextText = (text: string) => text.includes("s1-context:") ? Client.plainContextText(text) : text;
 export const revealPath = (path: string) => Client.revealPath(path);
@@ -36,6 +57,12 @@ export const setProjectSparsePatterns = (project: ProjectView, path: string | nu
   Client.setProjectSparsePatterns(project.envId, project.projectId, path);
 export const removeProject = (project: ProjectView) => Client.removeProject(project.envId, project.projectId);
 export const projectWorktreeOptions = (project: ProjectView) => Client.projectWorktreeOptions(project.envId, project.projectId);
+export function startsInCheckout({ envId, projectId }: ProjectView) {
+  settingsIn(envId);
+  return Client.startsInCheckout(envId, projectId);
+}
+
+export const knownWorktreeOptions = (project: ProjectView) => Client.knownWorktreeOptions(project.envId, project.projectId) ?? undefined;
 
 export const restoreThread = (thread: ThreadView) => Client.setArchived(thread.envId, thread.threadId, false);
 export const setPinned = (thread: ThreadView, pinned: boolean) => Client.setPinned(thread.envId, thread.threadId, pinned);
@@ -67,7 +94,7 @@ export const loadPullRequestStack = (thread: ThreadRef, pr: PullRequestView) =>
 export const rebasePullRequestStack = (thread: ThreadRef, pr: PullRequestView, pin: StackPinView) =>
   Client.rebasePullRequestStack(thread.envId, thread.threadId, pullRequestKey(pr), pin);
 export function preferredMergeMethod(thread: Pick<ThreadView, "envId" | "projectId">, allowed: PullRequestMergeMethod[], current: PullRequestMergeMethod | null, lastSelected: PullRequestMergeMethod) {
-  settings();
+  settingsIn(thread.envId);
   return Client.preferredPullRequestMergeMethod(thread.envId, thread.projectId, allowed, current, lastSelected);
 }
 
@@ -91,21 +118,29 @@ export const declineSecret = (envId: string, threadId: string, itemId: string) =
 export const resolveApproval = (approval: ApprovalView, decision: Decision) =>
   Client.resolvePermission(approval.envId, approval.requestId, decision);
 
+export const recentOutput = (key: string) => Client.recentOutput(key);
+export const commandOutput = (envId: string, threadId: string, itemId: string, key?: string) => Client.commandOutput(envId, threadId, itemId, key);
 export const recentHtml = (key: string) => Client.recentHtml(key);
 export const htmlRenderRead = (envId: string, threadId: string, attachmentId: string, key: string) =>
   Client.htmlRenderRead(envId, threadId, attachmentId, key);
 export const recentFile = (key: string) => Client.recentFile(key);
 export const workspaceFileRead = (thread: ThreadRef, path: string, key?: string) => Client.workspaceFileRead(thread.envId, thread.threadId, path, key);
 
-export function sendMessage(
-  envId: string,
-  threadId: string,
-  text: string,
-  options: Partial<Omit<MessageOptions, "titleSeed">> = {},
-): Promise<ActionResult> {
-  const { draftContext = composerDrafts.context(composerDrafts.key(envId, threadId), text), withAttachments = false, freshContext = false, followUp } = options;
-  return Client.sendMessage(envId, threadId, text, { freshContext, draftContext, withAttachments, titleSeed: titleFrom(text, envId), followUp });
-}
+type SendOptions = Partial<Omit<MessageOptions, "titleSeed">>;
+
+const messageOptions = (envId: string, text: string, { freshContext = false, followUp }: SendOptions): MessageOptions =>
+  ({ freshContext, followUp, titleSeed: titleFrom(text, envId) });
+
+export const stageMessage = ({ envId, threadId }: ThreadRef, text: string, options: SendOptions = {}) =>
+  Client.stageMessage(envId, threadId, text, messageOptions(envId, text, options));
+
+export const stageText = ({ envId, threadId }: ThreadRef, text: string) =>
+  Client.stageText(envId, threadId, text, messageOptions(envId, text, {}));
+
+export const isDelivering = (thread: ThreadRef) => Client.delivering(thread.envId, thread.threadId);
+export const retryMessage = (thread: ThreadRef, itemId: string) => Client.retryMessage(thread.envId, thread.threadId, itemId);
+export const withdrawMessage = (thread: ThreadRef, itemId: string) => Client.withdrawMessage(thread.envId, thread.threadId, itemId);
+export const onDeliveryFailure = (listener: (failure: DeliveryFailure) => void) => Client.onDeliveryFailure(listener);
 
 export function switchAgent(thread: ThreadView, agent: AgentView, mode: PermissionMode, choice: ModelSelectionView) {
   const interaction = agent.capabilities.plan ? thread.interactionMode : "default";
@@ -113,23 +148,20 @@ export function switchAgent(thread: ThreadView, agent: AgentView, mode: Permissi
 }
 
 export async function implementPlan(thread: ThreadView, text: string): Promise<ActionResult> {
-  if (thread.interactionMode === "plan") {
-    const result = await Client.setInteractionMode(thread.envId, thread.threadId, "default");
-    if (!result.ok) return result;
-  }
-  return Client.sendMessage(thread.envId, thread.threadId, text, { freshContext: false, withAttachments: false });
+  return thread.interactionMode === "plan"
+    ? Client.setInteractionMode(thread.envId, thread.threadId, "default", text)
+    : stageText(thread, text);
 }
 
 export async function archiveThread(thread: ThreadView): Promise<ActionResult> {
-  const wasCurrent = currentThreadId() === thread.threadId && currentEnvId() === thread.envId;
   const result = await Client.setArchived(thread.envId, thread.threadId, true);
-  if (result.ok && wasCurrent) startNewThread();
+  if (result.ok && currentThreadId() === thread.threadId && currentEnvId() === thread.envId) startNewThread();
   return result;
 }
 
 export async function deleteThread(thread: ThreadView): Promise<ActionResult> {
   const result = await Client.deleteThread(thread.envId, thread.threadId);
-  if (result.ok && currentThreadId() === thread.threadId) startNewThread();
+  if (result.ok && currentThreadId() === thread.threadId && currentEnvId() === thread.envId) startNewThread();
   return result;
 }
 
@@ -161,7 +193,7 @@ export function retryProjectClone(project: ProjectView): Promise<ActionResult> {
 
 export async function ensureScratchProject(envId: string): Promise<ActionResult> {
   const result = await Client.ensureScratchProject(envId);
-  if (result.ok && result.id && preferredProject() === NO_WORKSPACE) setPreferredProject(result.id);
+  if (result.ok && result.id && envId === newThreadEnv() && preferredProject() === NO_WORKSPACE) setPreferredProject(result.id);
   return result;
 }
 
@@ -175,12 +207,18 @@ function readableTokens(text: string, envId: string): string {
     .replace(/\s+/g, " ");
 }
 
-function titleFrom(text: string, envId: string): string {
+export function titleFrom(text: string, envId: string): string {
   const line = readableTokens(text.trim().split("\n")[0] ?? "", envId).trim();
   return line.length > 60 ? `${line.slice(0, 57)}...` : line;
 }
 
+export const launchKey = (envId: string) => Client.launchKey(envId) ?? undefined;
+
 type ThreadChoice = {
+  title: string;
+  commandId?: string;
+  deferInitial?: boolean;
+  hasAttachments: boolean;
   envId: string;
   projectId: string;
   agentId: string;
@@ -192,25 +230,21 @@ type ThreadChoice = {
   workspace?: WorkspaceRequest;
 };
 
-export async function createThreadFromDraft(choice: ThreadChoice, text: string): Promise<ActionResult> {
-  const attachments = composerDrafts.attachments(composerDrafts.newThreadKey(choice.envId, choice.workspace?.pullRequestCheckout?.pullRequest.url));
-  if (!text.trim() && !attachments.length) return { ok: false, code: "emptyMessage" };
+export async function createThreadFromDraft(choice: ThreadChoice, text: string): Promise<ActionResult & { initialAccepted?: boolean }> {
+  if (!text.trim() && !choice.hasAttachments) return { ok: false, code: "emptyMessage" };
+  const initialMessage = choice.hasAttachments || choice.deferInitial ? undefined : text;
   const created = await Client.createThreadWithOptions(choice.envId, choice.projectId, choice.agentId, {
     permissionMode: choice.mode,
     interactionMode: choice.plan ? "plan" : "default",
     model: choice.model,
     effort: choice.effort,
     serviceTier: choice.serviceTier,
-    title: titleFrom(text, choice.envId),
-    initialMessage: attachments.length ? undefined : text,
+    title: choice.title,
+    commandId: choice.commandId, initialMessage,
     workspace: choice.workspace,
   });
-  if (created.ok && created.id) setPreferredProject(choice.projectId);
-  return created;
+  return { ...created, initialAccepted: !!choice.commandId && initialMessage !== undefined && created.ok };
 }
 
-export async function sendInitialMessage(envId: string, threadId: string, text: string, checkout?: string): Promise<ActionResult> {
-  const sent = await Client.sendInitialMessage(envId, threadId, text, titleFrom(text, envId), checkout);
-  if (sent.ok) openThread(threadId, envId);
-  return sent;
-}
+export const stageInitialMessage = ({ envId, threadId }: ThreadRef, launch: string, text: string, title = titleFrom(text, envId)) =>
+  Client.stageInitialMessage(envId, threadId, launch, text, title);

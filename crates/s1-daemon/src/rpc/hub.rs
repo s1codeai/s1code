@@ -14,6 +14,7 @@ const ENV_CAPACITY: usize = 1024;
 const THREAD_CAPACITY: usize = 4096;
 
 pub struct Hub {
+    pub(super) instance: uuid::Uuid,
     env: broadcast::Sender<EventFrame>,
     env_seq: AtomicU64,
     env_lock: Mutex<()>,
@@ -31,6 +32,7 @@ impl Hub {
         let (env, _) = broadcast::channel(ENV_CAPACITY);
         Self {
             env,
+            instance: uuid::Uuid::new_v4(),
             env_seq: AtomicU64::new(0),
             env_lock: Mutex::new(()),
             threads: Mutex::new(HashMap::new()),
@@ -75,8 +77,9 @@ impl Hub {
     }
 
     pub fn subscribe_thread(&self, thread: &ThreadId) -> broadcast::Receiver<EventFrame> {
-        self.threads
-            .locked()
+        let mut threads = self.threads.locked();
+        threads.retain(|_, channel| channel.receiver_count() > 0);
+        threads
             .entry(thread.clone())
             .or_insert_with(|| broadcast::channel(THREAD_CAPACITY).0)
             .subscribe()
@@ -142,6 +145,19 @@ mod tests {
         let mut resumed = hub.subscribe_thread(&id);
         hub.publish_thread(&id, 5, &event);
         assert_eq!(resumed.try_recv().unwrap().seq, 5);
+    }
+
+    #[test]
+    fn moving_on_from_an_idle_chat_frees_its_buffer_without_needing_another_event() {
+        let hub = Hub::new();
+        let kept = ThreadId::new();
+        let left = ThreadId::new();
+        let _watch = hub.subscribe_thread(&kept);
+        drop(hub.subscribe_thread(&left));
+        let _next = hub.subscribe_thread(&ThreadId::new());
+        let slots = hub.threads.locked();
+        assert!(slots.contains_key(&kept));
+        assert!(!slots.contains_key(&left));
     }
 
     #[tokio::test]

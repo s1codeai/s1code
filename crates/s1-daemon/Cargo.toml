@@ -50,7 +50,7 @@ tower-http = { version="0.6",features=["fs"] }
 bytes.workspace = true
 bzip2 = "0.6"
 zstd = "0.14"
-flate2 = "1"
+flate2.workspace = true
 regex = "1"
 tar = "0.4"
 zip = { version = "4.6", default-features = false, features = ["deflate"] }
@@ -84,6 +84,7 @@ command-fds.workspace = true
 
 [dev-dependencies]
 s1-provider = { workspace = true, features = ["fake-agent", "testing"] }
+s1-transport = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

@@ -1,7 +1,7 @@
 import { batch, computed, signal, untracked, type Signal } from "nsh";
 import { Client } from "s1-native";
-import { task, watch as follow } from "../lib/reactive";
-import { threadOf } from "./session";
+import { shareInFlight, task, watch as follow } from "../lib/reactive";
+import { threadKey, threadOf } from "./session";
 import type { ActionResult, FailureCode, ItemUpdate, ItemView, ThreadRef, TurnView } from "./types";
 
 export type ThreadFeed = ReturnType<typeof threadFeed>;
@@ -12,6 +12,27 @@ type ItemEntry = {
   stop: () => void;
 };
 
+const historyPage = shareInFlight(
+  (thread: ThreadRef) => threadKey(thread),
+  (thread) => Client.loadOlder(thread.envId, thread.threadId),
+);
+
+const automaticPages = 4;
+
+function historyFor(thread: ThreadRef, ids: () => string[]) {
+  const failed = signal(false);
+  const available = computed(() => ids().length > 0 && Client.hasOlder(thread.envId, thread.threadId));
+  let remaining = automaticPages;
+  const load = task(async (automatic: boolean) => {
+    if (!available() || (automatic && (!remaining || failed()))) return;
+    failed.set(false);
+    const result = await historyPage(thread).catch((): ActionResult => ({ ok: false }));
+    if (!result.ok) failed.set(true);
+    else remaining = automatic ? remaining - 1 : 0;
+  });
+  return { available, failed, load };
+}
+
 function threadFeed() {
   const selection = signal<ThreadRef | null>(null);
   const revision = signal(0);
@@ -20,6 +41,10 @@ function threadFeed() {
   const turns = signal<TurnView[]>([]);
   const queued = signal<ItemView[]>([]);
   const items = new Map<string, ItemEntry>();
+  const history = computed(() => {
+    const selected = selection();
+    return selected && historyFor(selected, itemIds);
+  });
 
   const bump = () => revision.update((value) => value + 1);
 
@@ -126,11 +151,7 @@ function threadFeed() {
     },
     watch,
     close,
-    loadOlder: task(async (settled: (result: ActionResult) => void) => {
-      const selected = selection();
-      if (!selected || !Client.hasOlder(selected.envId, selected.threadId)) return;
-      settled(await Client.loadOlder(selected.envId, selected.threadId));
-    }),
+    history,
   };
 }
 

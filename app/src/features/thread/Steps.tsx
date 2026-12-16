@@ -3,9 +3,10 @@ import { computed, Image, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatDuration, formatElapsed, tn } from "../../i18n/format";
 import { pending } from "../../lib/timers";
+import { failureText } from "../../shared/failures";
 import { approvals, approvalsFor, rootOf } from "../../store/session";
 import { chatImage } from "../../store/images";
-import type { ContextResetReason, ItemKind, ItemView, PlanEntryStatus } from "../../store/types";
+import type { CommandOutputView, ContextResetReason, ItemKind, ItemView, PlanEntryStatus } from "../../store/types";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Pressable } from "../../ui/Pressable";
@@ -16,6 +17,7 @@ import { openFileInWorkbench } from "../../shared/panes";
 import { CodeBlock } from "../../ui/CodeBlock";
 import { Markdown } from "../../ui/Markdown";
 import { answerSummary } from "../composer/questions";
+import { isRunning, isSilent, shownOutput } from "./commandOutput";
 import { activeItem, describeItem, exploredSummary } from "./describe";
 import { CodeText, CommandOutput, FileFrame, FileHeader, languageOf, ShellCommand, StructuredOutput, ToolDetail } from "./ToolDetail";
 import { DiffBlock } from "./DiffBlock";
@@ -281,14 +283,21 @@ function EditResult(props: { value: ItemView }) {
   );
 }
 
-function CommandResult(props: { value: ItemView; command: boolean }) {
-  const hasOutput = () => !!(props.value.outputHead || props.value.outputTail || props.value.omittedBytes);
-  const running = () => props.value.status === "pending" || props.value.status === "running";
+function CommandResult(props: { value: ItemView; output: CommandOutputView | undefined; command: boolean }) {
   return (
     <>
       <If when={props.command}><ShellCommand command={props.value.command} /></If>
-      <If when={hasOutput()} else={<If when={!running()}><Txt size="code" tone="4" italic>{t("detail.noOutput")}</Txt></If>}>
-        <CommandOutput head={props.value.outputHead} tail={props.value.outputTail} omitted={props.value.omittedBytes} />
+      <If when={props.output}>
+        {(output) => (
+          <>
+            <If when={isSilent(output())} else={<CommandOutput head={output().head} tail={output().tail} omitted={output().omitted} />}>
+              <If when={!isRunning(props.value) && !output().error}>
+                <Txt size="code" tone="4" italic>{t("detail.noOutput")}</Txt>
+              </If>
+            </If>
+            <If when={output().error}>{(error) => <Txt size="small" tone="warning">{failureText(error())}</Txt>}</If>
+          </>
+        )}
       </If>
     </>
   );
@@ -297,9 +306,15 @@ function CommandResult(props: { value: ItemView; command: boolean }) {
 export function StepDetail(props: { value: ItemView; withCommand?: boolean }) {
   const scope = ThreadScopeContext();
   const kind = () => props.value.kind;
+  const output = shownOutput(() => props.value);
+  const followed = computed<string | null>((id) => {
+    const { itemId, status } = props.value;
+    return kind() === "execCommand" && (status === "running" || id === itemId) ? itemId : null;
+  });
+  const follow = () => (followed() === null ? undefined : `${output()?.head ?? ""}${output()?.tail ?? ""}`);
   return (
     <If when={kind() !== "userMsg"}>
-      <ToolDetail media={!!props.value.viewedImage || props.value.images.length > 0} follow={kind() === "execCommand" && props.value.status === "running" ? props.value.outputHead + props.value.outputTail : undefined}>
+      <ToolDetail media={!!props.value.viewedImage || props.value.images.length > 0} follow={follow()}>
         <If when={kind() === "system"}>
           <Txt size="step" tone="2">{props.value.systemDetail}</Txt>
         </If>
@@ -313,7 +328,7 @@ export function StepDetail(props: { value: ItemView; withCommand?: boolean }) {
         </If>
         <If when={kind() === "generic"}><GenericDetail value={props.value} /></If>
         <If when={kind() === "editDiff"}><EditResult value={props.value} /></If>
-        <If when={kind() === "execCommand"}><CommandResult value={props.value} command={props.withCommand !== false} /></If>
+        <If when={kind() === "execCommand"}><CommandResult value={props.value} output={output()} command={props.withCommand !== false} /></If>
         <If when={kind() === "question"}><Txt size="small" tone="3">{answerSummary(props.value)}</Txt></If>
       </ToolDetail>
     </If>

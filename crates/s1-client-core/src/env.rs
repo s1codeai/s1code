@@ -1,11 +1,11 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
 use s1_protocol::event::EnvEvent;
 use s1_protocol::host::HostPressure;
 use s1_protocol::ids::{ProjectId, RequestId, ThreadId};
 use s1_protocol::model::{AgentInfo, PendingPermission, ProjectSummary, ThreadSummary};
-use s1_protocol::ops::EnvSnapshot;
+use s1_protocol::ops::{EnvSnapshot, ProjectReceipt, ThreadUpdateParams};
 use s1_protocol::project_clone::ProjectCloneSnapshot;
 use s1_protocol::pull_request::PullRequestMergeMethod;
 use s1_protocol::review_guide::{GuideRun, GuideStatus};
@@ -15,12 +15,16 @@ use s1_protocol::workbench::GitPullResult;
 use s1_protocol::worktree::WorktreeCleanupReport;
 
 use crate::change::{advance, merge_unique};
+use crate::outbox::Basis;
+use crate::preferences::{Preferences, ProjectPreferences};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EnvChange {
     pub projects: bool,
+    pub reset_reads: bool,
     pub threads: Vec<ThreadId>,
     pub thread_list: bool,
+    pub reset_threads: bool,
     pub permissions: bool,
     pub agents: bool,
     pub settings: bool,
@@ -36,8 +40,10 @@ impl EnvChange {
     pub fn all(threads: Vec<ThreadId>) -> Self {
         Self {
             projects: true,
+            reset_reads: true,
             threads,
             thread_list: true,
+            reset_threads: true,
             permissions: true,
             agents: true,
             settings: true,
@@ -52,7 +58,9 @@ impl EnvChange {
 
     pub fn merge(&mut self, other: EnvChange) {
         self.projects |= other.projects;
+        self.reset_reads |= other.reset_reads;
         self.thread_list |= other.thread_list;
+        self.reset_threads |= other.reset_threads;
         self.permissions |= other.permissions;
         self.agents |= other.agents;
         self.settings |= other.settings;
@@ -69,14 +77,16 @@ impl EnvChange {
 #[derive(Clone, Debug, Default)]
 pub struct EnvState {
     pub(crate) hydrated: bool,
+    edits: BTreeMap<ThreadId, Vec<Edit>>,
+    ticket: u64,
     pub env_seq: u64,
-    projects: BTreeMap<ProjectId, ProjectSummary>,
+    projects: BTreeMap<ProjectId, ProjectPreferences>,
     project_clones: BTreeMap<ProjectId, ProjectCloneSnapshot>,
     threads: BTreeMap<ThreadId, ThreadSummary>,
     worktree_members: OnceLock<BTreeMap<String, u32>>,
     permissions: BTreeMap<RequestId, PendingPermission>,
     agents: Vec<AgentInfo>,
-    settings: Settings,
+    settings: Preferences,
     worktree_cleanup: Option<WorktreeCleanupReport>,
     host_pressure: HostPressure,
     review_guide_runs: Vec<GuideRun>,
@@ -84,15 +94,268 @@ pub struct EnvState {
     desktop_update: DesktopUpdateStatus,
 }
 
+#[derive(Clone, Debug)]
+struct Edit {
+    ticket: u64,
+    patch: ThreadUpdateParams,
+    configuring: bool,
+    confirmed_by_later_edit: bool,
+    at: i64,
+}
+
+impl Edit {
+    fn show(&self, row: &mut ThreadSummary) {
+        let patch = &self.patch;
+        if let Some(pin) = patch.pinned {
+            row.organization.pinned_at = pin.then_some(self.at);
+        }
+        if let Some(title) = &patch.title {
+            row.title.clone_from(title);
+        }
+        if self.confirmed_by_later_edit {
+            return;
+        }
+        if let Some(mode) = patch.permission_mode {
+            row.permission_mode = mode;
+        }
+        if let Some(mode) = patch.interaction_mode {
+            row.interaction_mode = mode;
+        }
+        if let Some(agent) = &patch.agent_id {
+            row.agent_id.clone_from(agent);
+        }
+        for (chosen, shown) in [
+            (&patch.model_id, &mut row.model_id),
+            (&patch.effort, &mut row.effort),
+            (&patch.service_tier, &mut row.service_tier),
+        ] {
+            if let Some(value) = chosen {
+                *shown = Some(value.clone()).filter(|value| !value.is_empty());
+            }
+        }
+    }
+}
+
+fn same_settings(a: &ThreadSummary, b: &ThreadSummary) -> bool {
+    a.permission_mode == b.permission_mode
+        && a.interaction_mode == b.interaction_mode
+        && a.agent_id == b.agent_id
+        && a.model_id == b.model_id
+        && a.effort == b.effort
+        && a.service_tier == b.service_tier
+}
+
+fn chooses_settings(patch: &ThreadUpdateParams) -> bool {
+    patch.agent_id.is_some()
+        || patch.permission_mode.is_some()
+        || patch.interaction_mode.is_some()
+        || patch.model_id.is_some()
+        || patch.effort.is_some()
+        || patch.service_tier.is_some()
+}
+
+fn name_all_settings(patch: &mut ThreadUpdateParams, shown: &ThreadSummary) {
+    let or_none = |value: &Option<String>| value.clone().unwrap_or_default();
+    patch.agent_id.get_or_insert_with(|| shown.agent_id.clone());
+    patch.permission_mode.get_or_insert(shown.permission_mode);
+    patch.interaction_mode.get_or_insert(shown.interaction_mode);
+    patch
+        .model_id
+        .get_or_insert_with(|| or_none(&shown.model_id));
+    patch.effort.get_or_insert_with(|| or_none(&shown.effort));
+    patch
+        .service_tier
+        .get_or_insert_with(|| or_none(&shown.service_tier));
+}
+
+fn merge_metadata(target: &mut ThreadSummary, source: &ThreadSummary, receipt: bool) {
+    if source.organization.revision > target.organization.revision
+        || (receipt && source.organization.revision == target.organization.revision)
+    {
+        target.organization.revision = source.organization.revision;
+        target.organization.pinned_at = source.organization.pinned_at;
+        target.title.clone_from(&source.title);
+    }
+    if source.organization.configuration > target.organization.configuration
+        || (receipt && source.organization.configuration == target.organization.configuration)
+    {
+        target.organization.configuration = source.organization.configuration;
+        target.permission_mode = source.permission_mode;
+        target.interaction_mode = source.interaction_mode;
+        target.agent_id.clone_from(&source.agent_id);
+        target.model_id.clone_from(&source.model_id);
+        target.effort.clone_from(&source.effort);
+        target.service_tier.clone_from(&source.service_tier);
+    }
+}
+
 impl EnvState {
+    pub(crate) fn same_projects(&self, snapshot: &EnvSnapshot) -> bool {
+        self.projects.len() == snapshot.projects.len()
+            && self.project_clones.len() == snapshot.project_clones.len()
+            && snapshot.projects.iter().all(|row| {
+                self.projects
+                    .get(&row.project_id)
+                    .is_some_and(|saved| saved.shown() == row)
+            })
+            && snapshot
+                .project_clones
+                .iter()
+                .all(|row| self.project_clone(&row.project_id) == Some(row))
+    }
+
+    pub(crate) fn replace_snapshot(
+        &mut self,
+        snapshot: EnvSnapshot,
+        removed: Option<Vec<ThreadId>>,
+        thread_list: bool,
+    ) {
+        let mut fresh = Self::from_snapshot(snapshot);
+        if !thread_list {
+            fresh.worktree_members = std::mem::take(&mut self.worktree_members);
+        }
+        if let Some(removed) = removed {
+            for id in removed {
+                self.threads.remove(&id);
+            }
+            for (id, row) in std::mem::take(&mut fresh.threads) {
+                self.threads.insert(id, row);
+            }
+            fresh.threads = std::mem::take(&mut self.threads);
+        }
+        fresh.ticket = self.ticket;
+        fresh.edits = std::mem::take(&mut self.edits);
+        fresh.edits.retain(|id, _| fresh.threads.contains_key(id));
+        *self = fresh;
+    }
+
+    pub(crate) fn clear(&mut self) {
+        *self = Self {
+            ticket: self.ticket,
+            ..Self::default()
+        };
+    }
+
+    pub(crate) fn abandon_edits(&mut self) -> Vec<(ThreadId, u64)> {
+        self.settings.abandon();
+        self.projects
+            .values_mut()
+            .for_each(ProjectPreferences::abandon);
+        std::mem::take(&mut self.edits)
+            .into_iter()
+            .filter_map(|(id, edits)| {
+                let first = edits.iter().find(|edit| edit.configuring)?;
+                Some((id, first.ticket))
+            })
+            .collect()
+    }
+
+    pub(crate) fn basis(&self, id: &ThreadId) -> Option<Basis> {
+        let thread = self.threads.get(id)?;
+        Some(Basis {
+            configuration: thread.organization.configuration,
+            change: self.ticket,
+        })
+    }
+
+    pub fn configuring(&self, id: &ThreadId) -> bool {
+        self.edits
+            .get(id)
+            .is_some_and(|edits| edits.iter().any(|edit| edit.configuring))
+    }
+
+    pub fn preview<'a>(&self, thread: &'a ThreadSummary) -> std::borrow::Cow<'a, ThreadSummary> {
+        let mut row = std::borrow::Cow::Borrowed(thread);
+        for edit in self.edits.get(&thread.thread_id).into_iter().flatten() {
+            edit.show(row.to_mut());
+        }
+        row
+    }
+
+    pub(crate) fn begin_edit(
+        &mut self,
+        params: &ThreadUpdateParams,
+        now: i64,
+    ) -> Result<(u64, ThreadUpdateParams), s1_protocol::ErrorCode> {
+        let id = &params.thread_id;
+        let pending = self.edits.get(id).map(Vec::as_slice).unwrap_or_default();
+        if pending.len() >= 32 {
+            return Err(s1_protocol::ErrorCode::ServerBusy);
+        }
+        let switching = pending
+            .iter()
+            .any(|edit| !edit.confirmed_by_later_edit && edit.patch.agent_id.is_some());
+        let mut edit = Edit {
+            ticket: self.ticket + 1,
+            patch: params.clone(),
+            configuring: false,
+            confirmed_by_later_edit: false,
+            at: now,
+        };
+        if let Some(thread) = self.threads.get(id) {
+            let before = self.preview(thread);
+            if switching && chooses_settings(params) {
+                name_all_settings(&mut edit.patch, &before);
+            }
+            let mut after = before.clone().into_owned();
+            edit.show(&mut after);
+            edit.configuring = !same_settings(&before, &after);
+        }
+        let sent = edit.patch.clone();
+        self.ticket = edit.ticket;
+        self.edits.entry(id.clone()).or_default().push(edit);
+        Ok((self.ticket, sent))
+    }
+
+    pub(crate) fn finish_edit(
+        &mut self,
+        id: &ThreadId,
+        ticket: u64,
+        ack: Option<&ThreadSummary>,
+    ) -> bool {
+        let Some(edits) = self.edits.get_mut(id) else {
+            return false;
+        };
+        let Some(index) = edits.iter().position(|edit| edit.ticket == ticket) else {
+            return false;
+        };
+        let edit = edits.remove(index);
+        if let Some(ack) = ack {
+            if chooses_settings(&edit.patch) {
+                for prior in &mut edits[..index] {
+                    prior.confirmed_by_later_edit = true;
+                }
+            }
+            edits.retain(|prior| {
+                prior.ticket > ticket
+                    || !((prior.patch.pinned.is_some() && edit.patch.pinned.is_some())
+                        || (prior.patch.title.is_some() && edit.patch.title.is_some()))
+            });
+            if let Some(thread) = self.threads.get_mut(id) {
+                merge_metadata(thread, ack, true);
+            }
+        }
+        if edits.is_empty() {
+            self.edits.remove(id);
+        }
+        edit.configuring
+    }
+
     pub fn from_snapshot(snapshot: EnvSnapshot) -> Self {
         Self {
             hydrated: true,
+            edits: Default::default(),
+            ticket: 0,
             env_seq: snapshot.env_seq,
             projects: snapshot
                 .projects
                 .into_iter()
-                .map(|p| (p.project_id.clone(), p))
+                .map(|p| {
+                    (
+                        p.project_id.clone(),
+                        ProjectPreferences::new(p, snapshot.env_seq),
+                    )
+                })
                 .collect(),
             project_clones: Self::clone_index(snapshot.project_clones),
             threads: snapshot
@@ -107,7 +370,7 @@ impl EnvState {
                 .map(|p| (p.request_id.clone(), p))
                 .collect(),
             agents: snapshot.agents,
-            settings: snapshot.settings,
+            settings: Preferences::new(snapshot.settings, snapshot.env_seq),
             worktree_cleanup: snapshot.worktree_cleanup.map(|report| *report),
             host_pressure: *snapshot.host_pressure,
             review_guide_runs: snapshot.review_guide_runs,
@@ -117,7 +380,33 @@ impl EnvState {
     }
 
     pub fn projects(&self) -> impl Iterator<Item = &ProjectSummary> {
-        self.projects.values()
+        self.projects.values().map(ProjectPreferences::shown)
+    }
+
+    pub(crate) fn begin_project_edit(
+        &mut self,
+        patch: &s1_protocol::ops::ProjectUpdateParams,
+    ) -> Result<Option<u64>, s1_protocol::ErrorCode> {
+        let Some(project) = self.projects.get_mut(&patch.project_id) else {
+            return Ok(None);
+        };
+        self.ticket += 1;
+        Ok(project.begin(self.ticket, patch)?.then_some(self.ticket))
+    }
+
+    pub(crate) fn finish_project_edit(
+        &mut self,
+        id: &ProjectId,
+        ticket: u64,
+        receipt: Option<ProjectReceipt>,
+    ) -> bool {
+        let receipt = receipt.filter(|r| match r {
+            ProjectReceipt::Applied { .. } => true,
+            ProjectReceipt::Legacy(project) => project.project_id == *id,
+        });
+        self.projects
+            .get_mut(id)
+            .is_some_and(|pending| pending.finish(ticket, receipt))
     }
 
     fn clone_index(clones: Vec<ProjectCloneSnapshot>) -> BTreeMap<ProjectId, ProjectCloneSnapshot> {
@@ -174,7 +463,26 @@ impl EnvState {
     }
 
     pub fn settings(&self) -> &Settings {
-        &self.settings
+        self.settings.shown()
+    }
+
+    pub(crate) fn begin_preferences(
+        &mut self,
+        patch: &s1_protocol::settings::SettingsUpdateParams,
+    ) -> Result<Option<u64>, s1_protocol::ErrorCode> {
+        self.ticket += 1;
+        Ok(self
+            .settings
+            .begin(self.ticket, patch)?
+            .then_some(self.ticket))
+    }
+
+    pub(crate) fn finish_preferences(
+        &mut self,
+        ticket: u64,
+        receipt: Option<s1_protocol::ops::SettingsReceipt>,
+    ) -> bool {
+        self.settings.finish(ticket, receipt)
     }
 
     pub fn preferred_pull_request_merge_method(
@@ -185,7 +493,7 @@ impl EnvState {
         last_selected: PullRequestMergeMethod,
     ) -> Option<PullRequestMergeMethod> {
         let configured = self
-            .settings
+            .settings()
             .git
             .project_default_merge_method(project_id)
             .method();
@@ -226,41 +534,111 @@ impl EnvState {
         self.daemon_update.as_ref()
     }
 
+    fn upsert_project(&mut self, seq: u64, project: ProjectSummary, change: &mut EnvChange) {
+        if let Some(entry) = self.projects.get_mut(&project.project_id) {
+            let previous = entry.shown();
+            change.reset_reads = previous.workspace_root != project.workspace_root
+                || (previous.repository_identity.is_some()
+                    && previous.repository_identity != project.repository_identity);
+            change.projects = entry.received(seq, project);
+        } else {
+            self.projects.insert(
+                project.project_id.clone(),
+                ProjectPreferences::new(project, seq),
+            );
+            change.projects = true;
+        }
+    }
+
+    pub(crate) fn changed_rows<'a>(
+        &self,
+        change: &mut EnvChange,
+        incoming: impl IntoIterator<Item = (&'a ThreadId, Option<&'a ThreadSummary>)>,
+    ) {
+        let mut paths = BTreeSet::new();
+        for (id, next) in incoming {
+            let old = self.threads.get(id);
+            if old == next {
+                continue;
+            }
+            change.threads.push(id.clone());
+            if old.zip(next).is_some_and(|(before, after)| {
+                before.worktree_path == after.worktree_path
+                    && before.worktree_removed == after.worktree_removed
+            }) {
+                continue;
+            }
+            change.thread_list = true;
+            for row in old.into_iter().chain(next) {
+                if !row.worktree_removed
+                    && let Some(path) = &row.worktree_path
+                {
+                    paths.insert(path.clone());
+                }
+            }
+        }
+        if !paths.is_empty() {
+            let related = self
+                .threads
+                .values()
+                .filter(|row| {
+                    row.worktree_path
+                        .as_ref()
+                        .is_some_and(|path| paths.contains(path))
+                })
+                .map(|row| row.thread_id.clone())
+                .collect();
+            merge_unique(&mut change.threads, related);
+        }
+    }
+
+    fn remove_project(&mut self, id: &ProjectId, change: &mut EnvChange) {
+        let gone = self
+            .threads
+            .values()
+            .filter(|row| &row.project_id == id)
+            .map(|row| (&row.thread_id, None));
+        self.changed_rows(change, gone);
+        self.projects.remove(id);
+        self.project_clones.remove(id);
+        self.threads.retain(|_, t| &t.project_id != id);
+        self.edits.retain(|id, _| self.threads.contains_key(id));
+        self.permissions
+            .retain(|_, p| self.threads.contains_key(&p.thread_id));
+        change.projects = true;
+        change.thread_list = true;
+        change.permissions = true;
+        change.reset_reads = true;
+    }
+
     pub fn apply(&mut self, seq: u64, event: EnvEvent) -> EnvChange {
         let mut change = EnvChange::default();
         if !advance(&mut self.env_seq, seq) {
             return change;
         }
         match event {
-            EnvEvent::ProjectUpserted { project } => {
-                self.projects.insert(project.project_id.clone(), project);
-                change.projects = true;
-            }
+            EnvEvent::ProjectUpserted { project } => self.upsert_project(seq, project, &mut change),
             EnvEvent::ProjectClonesChanged { clones } => {
-                self.project_clones = Self::clone_index(clones);
-                change.projects = true;
+                let next = Self::clone_index(clones);
+                change.projects = self.project_clones != next;
+                self.project_clones = next;
             }
             EnvEvent::ProjectRemoved { project_id } => {
-                self.projects.remove(&project_id);
-                self.project_clones.remove(&project_id);
-                self.threads.retain(|_, t| t.project_id != project_id);
-                let threads = &self.threads;
-                self.permissions
-                    .retain(|_, p| threads.contains_key(&p.thread_id));
-                change.projects = true;
-                change.thread_list = true;
-                change.permissions = true;
+                self.remove_project(&project_id, &mut change)
             }
-            EnvEvent::ThreadUpserted { thread } => {
+            EnvEvent::ThreadUpserted { mut thread } => {
                 let id = thread.thread_id.clone();
-                change.thread_list = self.threads.get(&id).is_none_or(|previous| {
-                    previous.worktree_path != thread.worktree_path
-                        || previous.worktree_removed != thread.worktree_removed
-                });
-                self.threads.insert(id.clone(), *thread);
-                change.threads.push(id);
+                if let Some(previous) = self.threads.get(&id) {
+                    merge_metadata(&mut thread, previous, false);
+                }
+                self.changed_rows(&mut change, [(&id, Some(thread.as_ref()))]);
+                if !change.threads.is_empty() {
+                    self.threads.insert(id, *thread);
+                }
             }
             EnvEvent::ThreadRemoved { thread_id } => {
+                self.changed_rows(&mut change, [(&thread_id, None)]);
+                self.edits.remove(&thread_id);
                 self.threads.remove(&thread_id);
                 self.permissions.retain(|_, p| p.thread_id != thread_id);
                 change.thread_list = true;
@@ -275,8 +653,10 @@ impl EnvState {
                 change.permissions = self.permissions.remove(&request_id).is_some();
             }
             EnvEvent::AgentsChanged { agents } => {
-                self.agents = agents;
-                change.agents = true;
+                change.agents = self.agents != agents;
+                if change.agents {
+                    self.agents = agents;
+                }
             }
             EnvEvent::HostPressureChanged { pressure } => {
                 change.host_pressure = self.host_pressure != *pressure;
@@ -307,8 +687,7 @@ impl EnvState {
                 }
             }
             EnvEvent::SettingsChanged { settings } => {
-                change.settings = self.settings != *settings;
-                self.settings = *settings;
+                change.settings = self.settings.received(seq, *settings);
             }
         }
         if change.thread_list {
@@ -326,6 +705,7 @@ mod tests {
     use s1_protocol::model::ThreadStatus;
     use s1_protocol::permission::PermissionMode;
     use s1_protocol::project_clone::{ProjectClonePhase, ProjectCloneStage};
+    use s1_protocol::task::InteractionMode;
 
     #[test]
     fn desktop_updates_notify_observers_and_recover_from_snapshots() {
@@ -500,6 +880,259 @@ mod tests {
             organization: Default::default(),
             created_at: 0,
             updated_at,
+        }
+    }
+
+    #[test]
+    fn project_edits_follow_their_workspace_through_refresh_failure_and_removal() {
+        let mut env = EnvState::default();
+        let mut project: ProjectSummary = serde_json::from_value(serde_json::json!({
+            "project_id":"one", "name":"Old", "workspace_root":"/test",
+            "created_at":1, "updated_at":1, "default_agent_id":"codex"
+        }))
+        .unwrap();
+        let id = project.project_id.clone();
+        let event = |project: &ProjectSummary| EnvEvent::ProjectUpserted {
+            project: project.clone(),
+        };
+        assert!(env.apply(1, event(&project)).projects);
+        let rename = s1_protocol::ops::ProjectUpdateParams {
+            project_id: id.clone(),
+            name: Some("  My project ".into()),
+            default_agent_id: None,
+            worktree_sparse_patterns_path: None,
+        };
+        let change = env.begin_project_edit(&rename).unwrap().unwrap();
+        let clear = s1_protocol::ops::ProjectUpdateParams {
+            name: None,
+            default_agent_id: Some(String::new()),
+            ..rename.clone()
+        };
+        let agent = env.begin_project_edit(&clear).unwrap().unwrap();
+        let shown = env.projects().next().unwrap();
+        assert_eq!(shown.name, "My project");
+        assert!(shown.default_agent_id.is_none());
+        project.repository_identity = Some(s1_protocol::model::RepositoryIdentity {
+            canonical_key: "github.com/example/repo".into(),
+            root_path: project.workspace_root.clone(),
+            origin_key: None,
+        });
+        let refreshed = env.apply(2, event(&project));
+        assert!(refreshed.projects && !refreshed.reset_reads);
+        assert!(env.finish_project_edit(&id, agent, None));
+        let shown = env.projects().next().unwrap();
+        assert_eq!(shown.name, "My project");
+        assert_eq!(shown.default_agent_id, project.default_agent_id);
+        assert_eq!(shown.repository_identity, project.repository_identity);
+        project.name = "My project".into();
+        project.updated_at = 2;
+        assert!(!env.finish_project_edit(
+            &id,
+            change,
+            Some(ProjectReceipt::Applied { applied_seq: 3 })
+        ));
+        assert_eq!(env.projects().next().unwrap().name, "My project");
+        env.apply(3, event(&project));
+        let waiting = env.begin_project_edit(&clear).unwrap().unwrap();
+        assert!(
+            env.apply(
+                4,
+                EnvEvent::ProjectRemoved {
+                    project_id: id.clone()
+                }
+            )
+            .reset_reads
+        );
+        assert!(!env.finish_project_edit(
+            &id,
+            waiting,
+            Some(ProjectReceipt::Legacy(Box::new(project)))
+        ));
+        assert_eq!(env.projects().count(), 0);
+    }
+
+    #[test]
+    fn repeated_environment_data_advances_the_cursor_without_refreshing_views() {
+        let mut env = EnvState::default();
+        let event = EnvEvent::ThreadUpserted {
+            thread: Box::new(thread("t", None, 1)),
+        };
+        assert!(env.apply(1, event.clone()).thread_list);
+        assert_eq!(env.apply(2, event), EnvChange::default());
+        assert_eq!(
+            env.apply(3, EnvEvent::AgentsChanged { agents: vec![] }),
+            EnvChange::default()
+        );
+        assert_eq!(
+            env.apply(4, EnvEvent::ProjectClonesChanged { clones: vec![] }),
+            EnvChange::default()
+        );
+        assert_eq!(env.env_seq, 4);
+    }
+
+    #[test]
+    fn a_session_replacement_releases_previews_and_rejects_late_settings_receipts() {
+        let mut env = EnvState::default();
+        let patch =
+            serde_json::from_value(serde_json::json!({"diff":{"wrap_lines":false}})).unwrap();
+        let ticket = env.begin_preferences(&patch).unwrap().unwrap();
+        assert!(!env.settings().diff.wrap_lines);
+        env.abandon_edits();
+        assert!(env.settings().diff.wrap_lines);
+        let second = env.begin_preferences(&patch).unwrap().unwrap();
+        assert!(!env.finish_preferences(ticket, None));
+        assert!(!env.settings().diff.wrap_lines);
+        assert!(env.finish_preferences(second, None));
+        assert!(env.settings().diff.wrap_lines);
+    }
+
+    #[test]
+    fn late_thread_events_do_not_undo_newer_pin_or_settings_receipts() {
+        let mut env = EnvState::default();
+        let old = thread("t", None, 1);
+        let id = &old.thread_id;
+        env.threads.insert(id.clone(), old.clone());
+        let mut patch = ThreadUpdateParams::new(id.clone());
+        patch.pinned = Some(true);
+        let pin = env.begin_edit(&patch, 5).unwrap().0;
+        assert_eq!(
+            env.preview(env.thread(id).unwrap()).organization.pinned_at,
+            Some(5)
+        );
+        patch.pinned = Some(false);
+        let undo = env.begin_edit(&patch, 6).unwrap().0;
+        let mut ack = old.clone();
+        ack.organization.pinned_at = Some(7);
+        ack.organization.revision = 1;
+        ack.organization.configuration = 1;
+        ack.permission_mode = PermissionMode::AutoAcceptEdits;
+        env.finish_edit(id, pin, Some(&ack));
+        assert_eq!(
+            env.preview(env.thread(id).unwrap()).organization.pinned_at,
+            None
+        );
+        env.finish_edit(id, undo, None);
+        env.apply(
+            10,
+            EnvEvent::ThreadUpserted {
+                thread: Box::new(old.clone()),
+            },
+        );
+        let current = env.thread(id).unwrap();
+        assert_eq!(current.organization.pinned_at, Some(7));
+        assert_eq!(current.permission_mode, PermissionMode::AutoAcceptEdits);
+    }
+
+    #[test]
+    fn newer_model_receipt_never_exposes_an_older_pending_pick() {
+        let mut env = EnvState::default();
+        let mut row = thread("t", None, 1);
+        let id = row.thread_id.clone();
+        env.threads.insert(id.clone(), row.clone());
+        let mut choose = |model: &str| {
+            let mut patch = ThreadUpdateParams::new(id.clone());
+            patch.model_id = Some(model.to_owned());
+            env.begin_edit(&patch, 1).unwrap().0
+        };
+        let first = choose("one");
+        let second = choose("two");
+        row.model_id = Some("two".into());
+        row.organization.configuration = 2;
+        env.finish_edit(&id, second, Some(&row));
+        assert_eq!(env.preview(env.thread(&id).unwrap()).model_id, row.model_id);
+        row.model_id = Some("one".into());
+        row.organization.configuration = 1;
+        env.finish_edit(&id, first, Some(&row));
+        assert_eq!(env.thread(&id).unwrap().model_id.as_deref(), Some("two"));
+        assert!(!env.configuring(&id));
+    }
+
+    #[test]
+    fn chosen_settings_show_at_once_and_go_back_when_they_are_refused() {
+        let mut env = EnvState::default();
+        let old = ThreadSummary {
+            effort: Some("low".into()),
+            ..thread("t", None, 1)
+        };
+        let id = &old.thread_id;
+        env.threads.insert(id.clone(), old.clone());
+        let shown = |env: &EnvState| env.preview(env.thread(id).unwrap()).into_owned();
+        let patch = ThreadUpdateParams::new(id.clone());
+        let model = ThreadUpdateParams {
+            model_id: Some("opus".into()),
+            effort: Some(String::new()),
+            ..patch.clone()
+        };
+        let mode = ThreadUpdateParams {
+            permission_mode: Some(PermissionMode::AutoAcceptEdits),
+            ..patch.clone()
+        };
+        let first = env.begin_edit(&model, 5).unwrap().0;
+        let second = env.begin_edit(&mode, 6).unwrap().0;
+        let both = ThreadSummary {
+            model_id: Some("opus".into()),
+            effort: None,
+            permission_mode: PermissionMode::AutoAcceptEdits,
+            ..old.clone()
+        };
+        assert_eq!(shown(&env), both);
+        assert!(env.configuring(id));
+        env.finish_edit(id, first, None);
+        assert_eq!(
+            shown(&env),
+            ThreadSummary {
+                permission_mode: both.permission_mode,
+                ..old.clone()
+            }
+        );
+        env.finish_edit(id, second, None);
+        assert_eq!(shown(&env), old);
+        assert!(!env.configuring(id));
+
+        let switch = ThreadUpdateParams {
+            agent_id: Some("codex".into()),
+            permission_mode: Some(PermissionMode::FullAccess),
+            interaction_mode: Some(InteractionMode::Plan),
+            model_id: Some("gpt".into()),
+            effort: Some("medium".into()),
+            service_tier: Some(String::new()),
+            ..patch.clone()
+        };
+        let (first, sent) = env.begin_edit(&switch, 5).unwrap();
+        assert_eq!(sent, switch);
+        let (second, sent) = env.begin_edit(&mode, 6).unwrap();
+        let whole = ThreadUpdateParams {
+            permission_mode: mode.permission_mode,
+            ..switch.clone()
+        };
+        assert_eq!(sent, whole);
+        let pin = ThreadUpdateParams {
+            pinned: Some(true),
+            ..patch.clone()
+        };
+        let (third, sent) = env.begin_edit(&pin, 6).unwrap();
+        assert_eq!(sent, pin);
+        for ticket in [first, second, third] {
+            env.finish_edit(id, ticket, None);
+        }
+        assert_eq!(shown(&env), old);
+        let (last, sent) = env.begin_edit(&mode, 6).unwrap();
+        assert_eq!(sent, mode);
+        env.finish_edit(id, last, None);
+
+        for settled in [
+            ThreadUpdateParams {
+                effort: old.effort.clone(),
+                ..patch.clone()
+            },
+            ThreadUpdateParams {
+                archived: Some(true),
+                ..patch.clone()
+            },
+        ] {
+            env.begin_edit(&settled, 7).unwrap();
+            assert!(!env.configuring(id));
+            assert_eq!(shown(&env), old);
         }
     }
 
@@ -802,7 +1435,12 @@ mod tests {
             )
         };
         assert!(update(&mut env, 1, &first).thread_list);
-        assert!(update(&mut env, 2, &second).thread_list);
+        let joined = update(&mut env, 2, &second);
+        assert!(joined.thread_list && !joined.reset_threads);
+        assert_eq!(
+            joined.threads,
+            [second.thread_id.clone(), first.thread_id.clone()]
+        );
         assert_eq!(env.worktree_member_counts()["/tree"], 2);
         second.archived = true;
         assert!(!update(&mut env, 3, &second).thread_list);
@@ -816,22 +1454,30 @@ mod tests {
         assert!(update(&mut env, 5, &second).thread_list);
         assert_eq!(env.worktree_member_counts()["/tree"], 2);
         second.worktree_path = Some("/another".to_owned());
-        assert!(update(&mut env, 6, &second).thread_list);
+        let moved = update(&mut env, 6, &second);
+        assert!(moved.thread_list && !moved.reset_threads);
+        assert_eq!(
+            moved.threads,
+            [second.thread_id.clone(), first.thread_id.clone()]
+        );
         assert_eq!(env.worktree_member_counts()["/tree"], 1);
         assert_eq!(env.worktree_member_counts()["/another"], 1);
-        env.apply(
+        let deleted = env.apply(
             7,
             EnvEvent::ThreadRemoved {
-                thread_id: second.thread_id,
+                thread_id: second.thread_id.clone(),
             },
         );
+        assert_eq!(deleted.threads, [second.thread_id]);
         assert!(!env.worktree_member_counts().contains_key("/another"));
-        env.apply(
+        let project = env.apply(
             8,
             EnvEvent::ProjectRemoved {
                 project_id: first.project_id,
             },
         );
+        assert_eq!(project.threads, [first.thread_id]);
+        assert!(!project.reset_threads);
         assert!(env.worktree_member_counts().is_empty());
     }
 
@@ -1174,11 +1820,16 @@ mod tests {
         let options = crate::workspace::worktree_options(&env, &project, &refs);
         assert!(!options.prefer_worktree);
         assert!(options.start_from_origin);
-        let other = crate::workspace::worktree_options(&env, &ProjectId::from_raw("other"), &refs);
-        assert!(other.prefer_worktree);
-        assert!(!other.start_from_origin);
+        let other = ProjectId::from_raw("other");
+        let options = crate::workspace::worktree_options(&env, &other, &refs);
+        assert!(options.prefer_worktree);
+        assert!(!options.start_from_origin);
+        refs.current_branch = None;
+        refs.refs.default_base = None;
+        let detached = crate::workspace::worktree_options(&env, &other, &refs);
+        assert!(detached.prefer_worktree && detached.base_ref.is_none());
         refs.refs.branches.clear();
-        assert!(!crate::workspace::worktree_options(&env, &project, &refs).prefer_worktree);
+        assert!(!crate::workspace::worktree_options(&env, &other, &refs).prefer_worktree);
     }
 
     #[test]

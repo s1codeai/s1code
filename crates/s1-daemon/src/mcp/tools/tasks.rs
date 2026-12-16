@@ -290,7 +290,7 @@ async fn create_child_thread(
         },
         None => PreparedWorkspace::Root(None),
     };
-    Ok(workspace.record(cx.engine, new, at)?)
+    Ok(workspace.record(cx.engine, new, at, None)?)
 }
 
 fn load(engine: &Engine, task_id: &TaskId) -> ToolResult<DelegatedTask> {

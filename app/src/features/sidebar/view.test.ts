@@ -164,6 +164,14 @@ test("no show more row when only the open thread is past the preview", () => {
   expect(previewThreads(roots, true, () => open).canShowLess).toBe(false);
 });
 
+test("a chat being created takes one of the preview places", () => {
+  const roots = list(PROJECT_PREVIEW_COUNT);
+  expect(previewThreads(roots, false, none, 1)).toEqual({ shown: roots.slice(0, PROJECT_PREVIEW_COUNT - 1), hidden: 1, canShowLess: false });
+  const open = roots[PROJECT_PREVIEW_COUNT - 1];
+  expect(previewThreads(roots, false, () => open, 1)).toEqual({ shown: roots, hidden: 0, canShowLess: false });
+  expect(previewThreads(roots, false, none, PROJECT_PREVIEW_COUNT + 1).shown).toEqual([]);
+});
+
 test("a preview resolves the current child once and keeps its parent in the same environment", () => {
   const roots = list(PROJECT_PREVIEW_COUNT);
   const local = thread({ threadId: "root" });

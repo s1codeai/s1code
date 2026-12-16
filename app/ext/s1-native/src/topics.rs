@@ -9,12 +9,13 @@ use s1_client_core::{EnvChange, FrameChange, ThreadChange};
 use s1_protocol::ids::{ItemId, ThreadId};
 use s1_protocol::settings::Settings;
 
-use crate::bridge::Bridge;
+use crate::bridge::{ActionResult, Bridge};
 use crate::codes::{FailureCode, ItemUpdateKind};
 use crate::host::HostPressureView;
 use crate::live;
 use crate::state::{LOCAL, STATE, with_store};
 use crate::updates::{self, UpdatesView};
+use crate::uploads::{self, UploadView};
 use crate::view::env::{
     self, AgentView, EnvironmentView, ProjectGroupView, ProjectView, SettingsView,
 };
@@ -98,6 +99,16 @@ pub struct Subscribers {
     pub git_progress: Keyed<ThreadKey, Vec<GitActionProgressView>>,
     pub git_auto_pull: Keyed<String, GitAutoPullView>,
     pub item: Keyed<(String, String, String), ItemUpdate>,
+    pub upload: Keyed<String, UploadView>,
+    pub drafts: Keyed<(), bool>,
+    pub delivery_failures: Keyed<(), DeliveryFailure>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct DeliveryFailure {
+    pub env_id: String,
+    pub thread_id: String,
+    pub result: ActionResult,
 }
 
 thread_local! {
@@ -265,14 +276,21 @@ pub fn thread_list(env_id: &str) -> Vec<ThreadView> {
 }
 
 fn thread_update(env_id: &str, change: Option<&EnvChange>) -> ThreadListUpdate {
-    let changed = change.filter(|change| !change.thread_list);
+    let changed = change.filter(|change| !change.reset_threads);
+    let mut removed = Vec::new();
     let threads = with_store(env_id, |store| {
         let env = store.env();
         let mut rows: Vec<_> = match changed {
             Some(change) => change
                 .threads
                 .iter()
-                .filter_map(|id| env.thread(id))
+                .filter_map(|id| {
+                    let row = env.thread(id);
+                    if row.is_none() {
+                        removed.push(id.to_string());
+                    }
+                    row
+                })
                 .collect(),
             None => env.threads().collect(),
         };
@@ -289,13 +307,16 @@ fn thread_update(env_id: &str, change: Option<&EnvChange>) -> ThreadListUpdate {
                     .and_then(|path| env.worktree_member_counts().get(path))
                     .copied()
                     .unwrap_or_default();
-                thread::thread(env_id, t, store.status(t), members)
+                let mut view = thread::thread(env_id, &env.preview(t), store.status(t), members);
+                view.configuring = env.configuring(&t.thread_id);
+                view
             })
             .collect()
     });
     ThreadListUpdate {
         reset: changed.is_none() || threads.is_none(),
         threads: threads.unwrap_or_default(),
+        removed,
     }
 }
 
@@ -304,6 +325,18 @@ pub fn agent_list(env_id: &str) -> Vec<AgentView> {
         s.env().agents().iter().map(env::agent).collect()
     })
     .unwrap_or_default()
+}
+
+pub fn post_projects(env_id: &str) {
+    post(|s| &s.projects, &env_id.to_owned(), || project_list(env_id));
+}
+
+pub fn post_settings(env_id: &str) {
+    post(
+        |s| &s.settings,
+        &env_id.to_owned(),
+        || settings_view(env_id),
+    );
 }
 
 pub fn settings_view(env_id: &str) -> SettingsView {
@@ -328,10 +361,26 @@ pub fn approval_list() -> Vec<ApprovalView> {
     })
 }
 
-pub fn item_ids(env_id: &str, thread_id: &str) -> Vec<String> {
+pub fn open_items(env_id: &str, thread_id: &str) -> Vec<String> {
+    let key = (env_id.to_owned(), thread_id.to_owned());
+    if !SUBSCRIBERS.with_borrow(|s| s.items.has(&key)) {
+        live::with_live(env_id, |live| {
+            live.store.open_timeline(&ThreadId::from_raw(thread_id))
+        });
+    }
+    item_ids(env_id, thread_id)
+}
+
+fn item_ids(env_id: &str, thread_id: &str) -> Vec<String> {
     with_store(env_id, |s| {
         s.thread(&ThreadId::from_raw(thread_id))
-            .map(|t| t.item_ids().iter().map(ToString::to_string).collect())
+            .map(|t| {
+                t.visible_ids()
+                    .iter()
+                    .chain(t.outbox.ids())
+                    .map(ToString::to_string)
+                    .collect()
+            })
             .unwrap_or_default()
     })
     .unwrap_or_default()
@@ -349,7 +398,7 @@ pub fn queued_messages(env_id: &str, thread_id: &str) -> Vec<ItemView> {
 pub fn turn_list(env_id: &str, thread_id: &str) -> Vec<TurnView> {
     with_store(env_id, |s| {
         s.thread(&ThreadId::from_raw(thread_id))
-            .map(|t| t.turns().to_vec().bridge())
+            .map(|t| t.visible_turns().to_vec().bridge())
             .unwrap_or_default()
     })
     .unwrap_or_default()
@@ -382,7 +431,19 @@ pub fn secret_fields(
 
 pub fn item_view(env_id: &str, thread_id: &ThreadId, item_id: &ItemId) -> Option<ItemView> {
     with_store(env_id, |s| {
-        s.thread(thread_id)?.item(item_id).map(item::item)
+        let thread = s.thread(thread_id)?;
+        if let Some(pending) = thread.outbox.item(item_id, uploads::held) {
+            let failure = pending
+                .failure
+                .map(|error| crate::actions::failed(error.clone().into()));
+            return Some(ItemView {
+                delivery: Some(pending.delivery.into()),
+                failure: failure.as_ref().and_then(|result| result.code),
+                failure_detail: failure.and_then(|result| result.detail),
+                ..item::item(pending.item)
+            });
+        }
+        thread.item(item_id).map(item::item)
     })
     .flatten()
 }
@@ -398,6 +459,28 @@ fn host_pressure(env_id: &str) -> Option<HostPressureView> {
         crate::host::view(store.env().host_pressure())
     })
     .flatten()
+}
+
+pub fn post_upload(id: &str) {
+    if let Some(view) = uploads::view(id) {
+        post(|s| &s.upload, &id.to_owned(), || view);
+    }
+}
+
+pub fn post_drafts() {
+    post(|s| &s.drafts, &(), || true);
+}
+
+pub fn post_delivery_failure(env_id: &str, thread_id: &ThreadId, result: ActionResult) {
+    post(
+        |s| &s.delivery_failures,
+        &(),
+        || DeliveryFailure {
+            env_id: env_id.to_owned(),
+            thread_id: thread_id.to_string(),
+            result,
+        },
+    );
 }
 
 pub fn post_environments() {
@@ -440,10 +523,10 @@ fn post_thread(
 fn publish_all(env_id: &str) {
     let env_key = env_id.to_owned();
     post_environments();
-    post(|s| &s.projects, &env_key, || project_list(env_id));
+    post_projects(env_id);
     post(|s| &s.threads, &env_key, || thread_update(env_id, None));
     post(|s| &s.agents, &env_key, || agent_list(env_id));
-    post(|s| &s.settings, &env_key, || settings_view(env_id));
+    post_settings(env_id);
     post(
         |s| &s.review_guides,
         &env_key,
@@ -463,7 +546,7 @@ fn publish_all(env_id: &str) {
 }
 
 pub fn publish_reset(env_id: &str, previous: Vec<ThreadId>) {
-    crate::reads::reset();
+    crate::reads::reset(env_id);
     for thread_id in previous {
         post_thread(env_id, &thread_id, Vec::new, Vec::new);
     }
@@ -496,6 +579,9 @@ fn item_update(
 
 fn publish_items(env_id: &str, change: &FrameChange) {
     for (thread_id, thread_change) in &change.threads {
+        for claimed in &thread_change.claimed {
+            crate::reads::claim_image(env_id, thread_id.as_str(), claimed);
+        }
         let key = (env_id.to_owned(), thread_id.to_string());
         if thread_change.list_changed {
             post(|s| &s.items, &key, || item_ids(env_id, thread_id.as_str()));
@@ -534,9 +620,11 @@ fn publish_items(env_id: &str, change: &FrameChange) {
 
 pub fn publish(env_id: &str, change: &FrameChange) {
     let env_key = env_id.to_owned();
+    if change.env.reset_reads {
+        crate::reads::reset(env_id);
+    }
     if change.env.projects {
-        crate::reads::reset();
-        post(|s| &s.projects, &env_key, || project_list(env_id));
+        post_projects(env_id);
     }
     if change.env.thread_list || !change.env.threads.is_empty() {
         post(
@@ -546,26 +634,32 @@ pub fn publish(env_id: &str, change: &FrameChange) {
         );
     }
     if change.env.agents {
+        crate::reads::forget_catalogs(env_id);
         post(|s| &s.agents, &env_key, || agent_list(env_id));
     }
     if change.env.settings {
         if env_id == LOCAL {
-            STATE.with_borrow_mut(|s| {
-                if let Some(hello) = &mut s.primary
-                    && let Some(machine) = &hello.machine_label
-                    && let Some(local) = s.slots.get(LOCAL)
-                {
-                    hello.daemon_name = local
-                        .store
-                        .env()
-                        .settings()
-                        .environment_label(machine)
-                        .to_owned();
+            let renamed = STATE.with_borrow_mut(|s| {
+                let hello = s.primary.as_mut()?;
+                let machine = hello.machine_label.as_ref()?;
+                let label = s
+                    .slots
+                    .get(LOCAL)?
+                    .store
+                    .env()
+                    .settings()
+                    .environment_label(machine);
+                if hello.daemon_name == label {
+                    return None;
                 }
+                hello.daemon_name = label.to_owned();
+                Some(())
             });
-            post_environments();
+            if renamed.is_some() {
+                post_environments();
+            }
         }
-        post(|s| &s.settings, &env_key, || settings_view(env_id));
+        post_settings(env_id);
     }
     if change.env.review_guides {
         post(
@@ -601,6 +695,16 @@ pub fn publish(env_id: &str, change: &FrameChange) {
         updates::changed();
     }
     publish_items(env_id, change);
+    let freed = || change.threads.iter().filter(|(_, c)| c.outbox_freed);
+    if freed().next().is_some() {
+        post_drafts();
+    }
+    for (thread_id, _) in freed() {
+        crate::actions::deliver_later(env_id.to_owned(), thread_id.clone());
+    }
+    if change.env.thread_list || change.threads.iter().any(|(_, c)| !c.claimed.is_empty()) {
+        uploads::sweep();
+    }
 }
 
 #[cfg(test)]
@@ -688,6 +792,75 @@ mod tests {
         STATE.with_borrow_mut(|state| state.slots.remove(env));
         let gone = thread_update(env, Some(&EnvChange::default()));
         assert!(gone.reset && gone.threads.is_empty());
+    }
+
+    #[test]
+    fn one_new_chat_in_a_large_list_only_bridges_the_new_row() {
+        use s1_client_core::{ClientStore, Link};
+        use s1_protocol::{EnvEvent, EventFrame, ThreadSummary};
+        use serde_json::json;
+
+        let env = "test-large-sidebar";
+        let row = |n| {
+            serde_json::from_value::<ThreadSummary>(json!({
+            "thread_id":format!("thr_{n}"), "project_id":"prj_1", "title":"chat", "agent_id":"fake",
+            "permission_mode":"approval-required", "status":"idle", "last_seq":1,
+            "created_at":n, "updated_at":n
+        })).unwrap()
+        };
+        let mut store = ClientStore::default();
+        let mut snapshot: s1_protocol::ops::EnvSnapshot = serde_json::from_value(json!({
+            "env_seq":1,"threads":[],"projects":[],"permissions":[],"agents":[]
+        }))
+        .unwrap();
+        snapshot.threads = (0..5000).map(row).collect();
+        store.reset_env(snapshot);
+        let change = store.apply_frame(&EventFrame::env(
+            2,
+            &EnvEvent::ThreadUpserted {
+                thread: Box::new(row(5000)),
+            },
+        ));
+        crate::state::replace(
+            env,
+            live::Live {
+                store,
+                remote: None,
+                session: None,
+                generation: 0,
+                link: Link::Online,
+            },
+        );
+        let started = crate::clock::elapsed();
+        let update = thread_update(env, Some(&change.env));
+        let patch_time = crate::clock::elapsed().saturating_sub(started);
+        let started = crate::clock::elapsed();
+        let reference = thread_list(env);
+        let full_time = crate::clock::elapsed().saturating_sub(started);
+        eprintln!(
+            "sidebar insertion: rows={} full_rows={} patch_us={} full_us={}",
+            update.threads.len(),
+            reference.len(),
+            patch_time.as_secs_f64() * 1e6,
+            full_time.as_secs_f64() * 1e6
+        );
+        assert_eq!(update.threads.first(), reference.first());
+        let deleted = live::with_live(env, |live| {
+            live.store.apply_frame(&EventFrame::env(
+                3,
+                &EnvEvent::ThreadRemoved {
+                    thread_id: ThreadId::from_raw("thr_5000"),
+                },
+            ))
+        })
+        .unwrap();
+        let deletion = thread_update(env, Some(&deleted.env));
+        STATE.with_borrow_mut(|state| state.slots.remove(env));
+        assert!(!deletion.reset && deletion.threads.is_empty());
+        assert_eq!(deletion.removed, ["thr_5000"]);
+        assert_eq!(update.threads.len(), 1);
+        assert!(!update.reset);
+        assert_eq!(update.threads[0].thread_id, "thr_5000");
     }
 
     #[test]

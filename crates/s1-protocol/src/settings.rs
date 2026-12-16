@@ -1019,6 +1019,158 @@ pub struct SettingsUpdateParams {
     pub worktree_submodules: Option<WorktreeSubmodules>,
 }
 
+impl Settings {
+    pub fn patched_agent(&self, patch: AgentModelPatch) -> AgentSettings {
+        let mut agent = self
+            .agent(&patch.agent_id)
+            .cloned()
+            .unwrap_or_else(|| AgentSettings::new(&patch.agent_id));
+        patch.apply(&mut agent);
+        agent
+    }
+
+    pub fn apply_preferences(&mut self, params: SettingsUpdateParams) {
+        keep(&mut self.defaults, params.defaults);
+        if let Some(update) = params.chat_defaults {
+            apply_chat_defaults(self, update);
+        }
+        if let Some(patch) = params.agent_model_patch {
+            self.upsert(self.patched_agent(patch));
+        }
+        if let Some(update) = params.remember_model {
+            self.model_memory
+                .remember(update.selection, update.options_only);
+        }
+        keep(
+            &mut self.review_guides_enabled,
+            params.review_guides_enabled,
+        );
+        keep(
+            &mut self.source_control_writer_model_selection,
+            params.source_control_writer_model_selection,
+        );
+        keep(
+            &mut self.text_generation_model_selection,
+            params.text_generation_model_selection,
+        );
+        if let Some(style) = params.source_control_writing_style {
+            let current = &mut self.source_control_writing_style;
+            keep(&mut current.mode, style.mode);
+            keep(
+                &mut current.custom_instructions,
+                style.custom_instructions.map(|text| text.trim().to_owned()),
+            );
+            keep(
+                &mut current.follow_change_request_templates,
+                style.follow_change_request_templates,
+            );
+        }
+        keep(&mut self.ghq_clone_layout, params.ghq_clone_layout);
+        keep(&mut self.maintenance, params.maintenance);
+        keep(
+            &mut self.git.automatic_git_fetch_interval,
+            params.automatic_git_fetch_interval,
+        );
+        if let Some(diff) = params.diff {
+            self.diff.apply(diff);
+        }
+        keep(&mut self.git.default_auto_pull, params.default_auto_pull);
+        if let Some(update) = params.project_auto_pull {
+            self.git
+                .update_project_override(update.project_id, |entry| {
+                    entry.default_auto_pull = update.enabled;
+                });
+        }
+        if let Some(update) = params.repository_defaults {
+            self.git.apply_repository_defaults(update);
+        }
+        keep(&mut self.worktree_launch, params.worktree_launch);
+        keep(&mut self.worktree_submodules, params.worktree_submodules);
+    }
+}
+
+fn apply_chat_defaults(settings: &mut Settings, update: ChatDefaultsUpdate) {
+    let (permission, follow_up, restart, launch) = if let Some(project_id) = &update.project_id {
+        let defaults = settings
+            .project_chat_defaults
+            .entry(project_id.clone())
+            .or_default();
+        (
+            &mut defaults.permission_mode,
+            &mut defaults.follow_up,
+            &mut defaults.continue_after_restart,
+            &mut defaults.worktree_launch,
+        )
+    } else {
+        if let Some(agent_id) = update.agent_id {
+            settings.defaults.agent_id = agent_id;
+        }
+        (
+            &mut settings.defaults.permission_mode,
+            &mut settings.defaults.follow_up,
+            &mut settings.defaults.continue_after_restart,
+            &mut settings.worktree_launch,
+        )
+    };
+    if let Some(mode) = update.permission_mode {
+        *permission = mode;
+    }
+    if let Some(mode) = update.follow_up {
+        *follow_up = mode;
+    }
+    if let Some(enabled) = update.continue_after_restart {
+        *restart = enabled;
+    }
+    if let Some(mode) = update.mode {
+        launch.mode = mode;
+    }
+    if let Some(start_from_origin) = update.start_from_origin {
+        launch.start_from_origin = start_from_origin;
+    }
+    if let Some(project_id) = &update.project_id
+        && settings.project_chat_defaults.get(project_id) == Some(&ProjectChatDefaults::default())
+    {
+        settings.project_chat_defaults.remove(project_id);
+    }
+}
+
+impl GitSettings {
+    pub fn update_project_override(
+        &mut self,
+        project_id: ProjectId,
+        update: impl FnOnce(&mut ProjectSettingsOverride),
+    ) {
+        let entry = self
+            .project_settings_overrides
+            .entry(project_id.clone())
+            .or_default();
+        update(entry);
+        if *entry == ProjectSettingsOverride::default() {
+            self.project_settings_overrides.remove(&project_id);
+        }
+    }
+
+    fn apply_repository_defaults(&mut self, update: RepositoryDefaultsUpdate) {
+        if let Some(project_id) = update.project_id {
+            self.update_project_override(project_id, |entry| {
+                if let Some(method) = update.default_merge_method {
+                    entry.default_merge_method = method;
+                }
+                if let Some(remove) = update.remove_agent_credits_on_merge {
+                    entry.remove_agent_credits_on_merge = remove;
+                }
+            });
+        } else {
+            if let Some(method) = update.default_merge_method {
+                self.default_merge_method = method.unwrap_or_default();
+            }
+            if let Some(remove) = update.remove_agent_credits_on_merge {
+                self.remove_agent_credits_on_merge = remove.unwrap_or_default();
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

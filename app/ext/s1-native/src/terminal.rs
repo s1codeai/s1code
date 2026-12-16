@@ -202,7 +202,8 @@ pub async fn attach(env_id: &str, terminal_id: String) -> ActionResult {
     };
     let Some((serial, after)) = TERMINALS.with_borrow_mut(|t| {
         let entry = t.entries.get_mut(&(env_id.into(), terminal_id.clone()))?;
-        entry.serial += 1;
+        t.next += 1;
+        entry.serial = t.next;
         entry.attaching = true;
         entry.early.clear();
         let after = entry

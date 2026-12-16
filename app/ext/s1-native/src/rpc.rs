@@ -83,6 +83,15 @@ pub fn environment(env_id: &str) -> Result<(), Failure> {
     }
 }
 
+pub fn enabled(env_id: &str) -> Result<(), Failure> {
+    environment(env_id)?;
+    if live::with_live(env_id, |live| live.enabled()) == Some(true) {
+        Ok(())
+    } else {
+        Err(FailureCode::Disconnected.into())
+    }
+}
+
 pub fn session(env_id: &str) -> Result<Session, Failure> {
     environment(env_id)?;
     if env_id != crate::state::LOCAL

@@ -99,17 +99,45 @@ pub(super) fn worker() -> Result<&'static tokio::runtime::Runtime, Failure> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+pub(crate) async fn offload<T: Send + 'static>(
+    f: impl Future<Output = T> + Send + 'static,
+) -> Option<T> {
+    worker().ok()?.spawn(f).await.ok()
+}
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) async fn offload_abortable<T: Send + 'static>(
+    f: impl Future<Output = T> + Send + 'static,
+) -> Option<T> {
+    let mut task = tokio::task::JoinSet::new();
+    task.spawn_on(f, worker().ok()?.handle());
+    task.join_next().await?.ok()
+}
+#[cfg(target_arch = "wasm32")]
+pub(crate) async fn offload_abortable<T>(f: impl Future<Output = T>) -> Option<T> {
+    Some(f.await)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) async fn perform<T: Send + 'static>(
     f: impl Future<Output = Result<T, Failure>> + Send + 'static,
 ) -> Result<T, Failure> {
-    worker()?
-        .spawn(f)
+    offload(f)
         .await
-        .map_err(|_| Failure::EndpointUnavailable)?
+        .unwrap_or(Err(Failure::EndpointUnavailable))
 }
 #[cfg(target_arch = "wasm32")]
 pub(crate) async fn perform<T>(f: impl Future<Output = Result<T, Failure>>) -> Result<T, Failure> {
     f.await
+}
+
+fn inherited(id: &str, enabled: bool) -> ClientStore {
+    let mut store = super::with_live(id, |l| std::mem::take(&mut l.store)).unwrap_or_default();
+    if enabled {
+        store.suspend();
+    } else {
+        store.park();
+    }
+    store
 }
 
 fn start(saved: Saved) -> Result<watch::Receiver<Option<Result<(), Failure>>>, Failure> {
@@ -140,11 +168,7 @@ fn start(saved: Saved) -> Result<watch::Receiver<Option<Result<(), Failure>>>, F
     } else {
         None
     };
-    let store = if enabled {
-        super::with_live(&id, |l| std::mem::take(&mut l.store)).unwrap_or_default()
-    } else {
-        ClientStore::default()
-    };
+    let store = inherited(&id, enabled);
     let generation = super::install(
         &id,
         Live {
@@ -520,6 +544,9 @@ fn uninstall(id: &str) {
     let previous = topics::previous_threads(id);
     STATE.with_borrow_mut(|s| s.slots.remove(id));
     topics::publish_reset(id, previous);
+    topics::post_drafts();
+    crate::uploads::sweep();
+    crate::uploads::forget(id);
 }
 
 fn apply_remote(live: &mut Live, status: Status) -> Option<(bool, bool)> {
@@ -550,6 +577,30 @@ fn apply_remote(live: &mut Live, status: Status) -> Option<(bool, bool)> {
     Some((changed, online))
 }
 
+fn acknowledge_threads(live: &Live, change: &FrameChange) {
+    if let Some(Session::Network(session)) = &live.session {
+        for (thread, _) in &change.threads {
+            if let Some(current) = live.store.thread(thread) {
+                session.applied(thread, current.last_seq);
+            }
+        }
+    }
+}
+
+fn latest_greeting(batch: &[Update]) -> Option<&s1_protocol::ops::HelloResult> {
+    batch.iter().rev().find_map(|update| match update {
+        Update::Primary(hello) => Some(hello),
+        Update::Remote(_)
+        | Update::PrimaryMismatch(_)
+        | Update::Link(_)
+        | Update::Snapshot(_)
+        | Update::Refresh(..)
+        | Update::Subscribed(..)
+        | Update::Event(_)
+        | Update::SubscribeFailed(..) => None,
+    })
+}
+
 pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::Receiver<Update>) {
     while let Some(first) = rx.recv().await {
         let mut batch = vec![first];
@@ -560,16 +611,7 @@ pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::Receiver<Upd
         }
         if id == LOCAL
             && STATE.with_borrow(|s| s.slots.get(&id).is_some_and(|l| l.generation == generation))
-            && let Some(hello) = batch.iter().rev().find_map(|u| match u {
-                Update::Primary(hello) => Some(hello),
-                Update::Remote(_)
-                | Update::PrimaryMismatch(_)
-                | Update::Link(_)
-                | Update::Snapshot(_)
-                | Update::Subscribed(..)
-                | Update::Event(_)
-                | Update::SubscribeFailed(..) => None,
-            })
+            && let Some(hello) = latest_greeting(&batch)
         {
             crate::state::primary(hello.clone());
             crate::connect::refresh_discovery();
@@ -596,7 +638,10 @@ pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::Receiver<Upd
                     Update::Remote(status) => {
                         let (changed, connected) = apply_remote(live, status)?;
                         links |= changed;
-                        online |= connected;
+                        if connected {
+                            online = true;
+                            live.store.expect_snapshots();
+                        }
                         continue;
                     }
                     Update::Link(link) => {
@@ -611,12 +656,16 @@ pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::Receiver<Upd
                         {
                             links |= state.primary_mismatch.take().is_some();
                         }
-                        online |= link == Link::Online && live.link != Link::Online;
+                        if link == Link::Online && live.link != Link::Online {
+                            online = true;
+                            live.store.expect_snapshots();
+                        }
                         links |= live.link != link;
                         live.link = link;
                         continue;
                     }
                     Update::Snapshot(s) => live.store.reset_env(*s),
+                    Update::Refresh(s, removed) => live.store.refresh_env(*s, removed),
                     Update::Subscribed(thread, s) => live.store.apply_subscription(thread, s),
                     Update::Event(frame) => {
                         crate::terminal::on_frame(&id, &frame);
@@ -629,6 +678,7 @@ pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::Receiver<Upd
                 };
                 change.merge(next);
             }
+            acknowledge_threads(live, &change);
             Some((change, links, online))
         });
         let Some((change, links, online)) = applied else {
@@ -639,10 +689,47 @@ pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::Receiver<Upd
         }
         topics::publish(&id, &change);
         if online {
-            crate::terminal::reattach(&id)
+            super::resume(&id)
         }
         if id == LOCAL && (online || links) {
             crate::updates::maybe_auto_restart_bundled();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use s1_protocol::ids::ThreadId;
+
+    use super::*;
+    use crate::view::thread::MessageOptions;
+
+    fn install(id: &str, store: ClientStore) {
+        let live = Live {
+            remote: None,
+            generation: 0,
+            store,
+            link: Link::Connecting,
+            session: None,
+        };
+        crate::state::replace(id, live);
+    }
+
+    #[test]
+    fn turning_an_environment_off_and_on_keeps_what_was_not_sent() {
+        let id = "switched";
+        install(id, ClientStore::default());
+        let thread = ThreadId::from_raw("thr_1");
+        let options = MessageOptions::default();
+        let staged = crate::actions::stage_text(id, thread.clone(), "later".into(), options);
+        assert!(staged.is_ok());
+        for enabled in [false, true] {
+            let store = inherited(id, enabled);
+            let held: Vec<_> = store.outboxes().map(|(thread, _)| thread.clone()).collect();
+            assert_eq!(held, std::slice::from_ref(&thread), "{enabled}");
+            install(id, store);
+            assert!(crate::drafts::snapshot().unwrap().contains("later"));
+        }
+        STATE.with_borrow_mut(|s| s.slots.remove(id));
     }
 }

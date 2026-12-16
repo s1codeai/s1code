@@ -33,7 +33,7 @@ macro_rules! string_enum {
 }
 
 macro_rules! op_table {
-    ($($ty:ident = $name:literal: $params:ty => $output:ty;)+) => {
+    ($($ty:ident = $name:literal: $params:ty => $output:ty $(, $validate:ident)?;)+) => {
         $(
             pub enum $ty {}
 
@@ -41,6 +41,8 @@ macro_rules! op_table {
                 const NAME: &'static str = $name;
                 type Params = $params;
                 type Output = $output;
+                $(const VALIDATOR: Option<$crate::conditional::Validator<Self::Output>> =
+                    Some($crate::conditional::$validate);)?
             }
         )+
 

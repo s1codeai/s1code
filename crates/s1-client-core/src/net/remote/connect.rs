@@ -62,7 +62,7 @@ async fn request<T: serde::de::DeserializeOwned>(
     headers: Vec<(String, String)>,
     body: Vec<u8>,
 ) -> Result<T, Failure> {
-    let (status, data) = fetch(&http()?, method, url, headers, body).await?;
+    let (status, data) = fetch(&http()?, method, url, headers, body, HTTP_LIMIT).await?;
     if !(200..300).contains(&status) {
         return Err(failure(
             status,
@@ -198,10 +198,7 @@ impl Account {
             routes: vec![],
             alternates: Default::default(),
             credential: Credential {
-                connect: Some(ConnectTransport {
-                    relay: self.config.relay.clone(),
-                    account_generation: self.generation.clone(),
-                }),
+                connect: Some(self.transport()),
                 proof_expires_at: Some(0),
                 token: String::new(),
                 issuing_network: Some(network(&origin)),
@@ -331,7 +328,14 @@ impl Account {
         self.status(id).await.map(|_| ())
     }
 
-    pub async fn connect(&self, id: &str, label: String) -> Result<Saved, Failure> {
+    fn transport(&self) -> ConnectTransport {
+        ConnectTransport {
+            relay: self.config.relay.clone(),
+            account_generation: self.generation.clone(),
+        }
+    }
+
+    async fn mint(&self, id: &str) -> Result<(String, String), Failure> {
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
         struct Mint {
@@ -343,23 +347,37 @@ impl Account {
         if mint.environment_id != id || mint.endpoint.provider_kind != "cloudflare_tunnel" {
             return Err(Failure::IdentityMismatch);
         }
-        let origin = secure_origin(&mint.endpoint.http_base_url)?;
+        Ok((
+            secure_origin(&mint.endpoint.http_base_url)?,
+            mint.credential,
+        ))
+    }
+
+    pub async fn connect(&self, id: &str, label: String) -> Result<Saved, Failure> {
+        let (origin, code) = self.mint(id).await?;
         let descriptor = descriptor(&http()?, &origin).await?;
         if descriptor.environment_id != id {
             return Err(Failure::IdentityMismatch);
         }
-        let transport = ConnectTransport {
-            relay: self.config.relay.clone(),
-            account_generation: self.generation.clone(),
+        let invitation = Invitation {
+            descriptor,
+            origin,
+            code,
         };
-        super::redeem(
-            Invitation {
-                descriptor,
-                origin,
-                code: mint.credential,
-            },
-            label,
-            Some(transport),
+        redeem(invitation, label, Some(self.transport())).await
+    }
+
+    pub(super) async fn reissue(&self, id: &str, issuer: &str) -> Result<Credential, Failure> {
+        let (origin, code) = self.mint(id).await?;
+        if origin != issuer {
+            return Err(Failure::IdentityMismatch);
+        }
+        exchange(
+            &origin,
+            code,
+            "S1 Connect".into(),
+            Some(self.transport()),
+            true,
         )
         .await
     }

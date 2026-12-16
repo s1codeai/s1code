@@ -23,3 +23,9 @@ test("a failure is announced even while background work is held", () => {
 test("stopping background work is not announced as done", () => {
   expect(finishedThreads([thread({ backgroundWaiting: true })], [thread({ status: "cancelled" })])).toEqual([]);
 });
+
+test("a remote thread finishing cannot announce its namesake in another environment", () => {
+  const running = thread({ envId: "remote", busy: true, status: "running" });
+  const done = thread({ envId: "remote" });
+  expect(finishedThreads([running], [thread({}), done])).toEqual([done]);
+});

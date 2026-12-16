@@ -1,5 +1,6 @@
-import { computed, resource, signal, View, type JSX } from "nsh";
+import { computed, signal, View, type Signal, type JSX } from "nsh";
 import { t } from "nsh/i18n";
+import { progressiveResource } from "../../lib/snapshot";
 import { task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { showToast } from "../../ui/Toast";
@@ -8,7 +9,7 @@ import { askConfirm } from "../../shared/confirm";
 import { loadPullRequestActivity, loadPullRequestLabelCandidates, loadPullRequestReviewerCandidates, pullRequestComment,
   pullRequestRequestReviewers, pullRequestRunAction, pullRequestSetLabels, pullRequestSetReaction,
   pullRequestSubmitReview, pullRequestUpdate } from "../../store/forge";
-import type { ForgeTargetView, PullRequestMergeMethod, PullRequestPanelView, ReviewWriteResult,
+import type { ForgeTargetView, PullRequestActivityView, PullRequestMergeMethod, PullRequestPanelView, ReviewWriteResult,
   RunActionView, SubmitReviewView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { IconButton } from "../../ui/IconButton";
@@ -80,12 +81,24 @@ export function usePullRequestReview(options: {
   const panel = detail.panel;
   const permissions = () => panel()?.permissions;
   const draft = () => reviewDraft(options.scope());
-  const activity = resource(options.activityKey, async (key, info) => {
+  const replies = new Map<string, Signal<string | null>>();
+  const replyFor = (id: string) => {
+    const key = JSON.stringify([options.scope(), id]);
+    const existing = replies.get(key);
+    if (existing) return existing;
+    const reply = signal<string | null>(null);
+    replies.set(key, reply);
+    return reply;
+  };
+  type Activity = { scope: string; head: ReturnType<typeof detail.expectedHeadSha>; value: PullRequestActivityView };
+  const activity = progressiveResource<Activity>(options.activityKey, async (key, info, show) => {
     const target = options.target();
+    const scope = options.scope();
     const head = detail.expectedHeadSha();
-    const value = await loadPullRequestActivity(target, info.signal, info.refetching ? undefined : JSON.stringify([target, key]));
+    const progress = (value: PullRequestActivityView) => show({ scope, head, value });
+    const value = await loadPullRequestActivity(target, info.signal, info.refetching ? undefined : JSON.stringify([target, key]), progress);
     if (!value) throw new Error("Review activity unavailable");
-    return { scope: options.scope(), head, value };
+    return { scope, head, value };
   });
   const activityValue = () => {
     const loaded = activity();
@@ -309,7 +322,7 @@ export function usePullRequestReview(options: {
     });
 
   return {
-    draft, activity, activityValue, activityKey: options.activityKey, hasReviewData: () => Boolean(permissions()), permission, writable, write,
+    draft, replyFor, activity, activityValue, activityKey: options.activityKey, hasReviewData: () => Boolean(permissions()), permission, writable, write,
     get handoff() { return options.handoff; }, target: options.target, scope: options.scope, url: options.url,
     update: (change: Parameters<typeof pullRequestUpdate>[2]) => write((target, head) => pullRequestUpdate(target, head, change)),
     react: (change: Parameters<typeof pullRequestSetReaction>[2]) => write((target, head) => pullRequestSetReaction(target, head, change)),

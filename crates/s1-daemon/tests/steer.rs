@@ -6,24 +6,26 @@ use s1_daemon::agent::launcher::{Launcher, Start};
 use s1_daemon::engine::Engine;
 use s1_daemon::rpc::server::handle_connection;
 use s1_daemon::store::Store;
-use s1_protocol::event::{StopReason, ThreadEvent, Usage};
+use s1_protocol::ErrorCode;
+use s1_protocol::event::{EnvEvent, StopReason, ThreadEvent, Usage};
 use s1_protocol::ids::{ClientMsgId, ThreadId, TurnId};
-use s1_protocol::item::ItemBody;
+use s1_protocol::item::{Item, ItemBody};
 use s1_protocol::model::AgentKind;
 use s1_protocol::ops::{
-    MessageSend, MessageSendParams, ProjectCreate, ProjectCreateParams, RunCancel, SettingsUpdate,
+    EnvSubscribe, Hello, MessageAccepted, MessageDispatch, MessageDispatchParams, MessageSend,
+    MessageSendParams, ProjectCreate, ProjectCreateParams, RunCancel, SettingsGet, SettingsUpdate,
     ThreadCreate, ThreadCreateParams, ThreadRef, ThreadSubscribe, ThreadSubscribeParams,
     ThreadSubscription, ThreadUpdate, ThreadUpdateParams,
 };
 use s1_protocol::permission::PermissionMode;
-use s1_protocol::rpc::EventFrame;
+use s1_protocol::rpc::{EventFrame, Op, Request, ServerMessage};
 use s1_protocol::settings::{ChatDefaults, FollowUp, SettingsUpdateParams};
 use s1_provider::{
     AgentRegistry, AgentSpec, BoxFuture, DriverCommand, DriverEvent, DriverHandle, Env,
-    LaunchCommand, Provider, ProviderStatus, SessionConfig,
+    LaunchCommand, Prompt, Provider, ProviderStatus, SessionConfig, TurnOptions,
 };
 use s1_transport::Connection;
-use tokio::sync::mpsc;
+use tokio::sync::{Semaphore, mpsc};
 
 struct Driver {
     commands: mpsc::UnboundedReceiver<DriverCommand>,
@@ -48,8 +50,19 @@ impl Driver {
         }
     }
 
+    async fn prompted(&mut self, text: &str) -> Prompt {
+        match self.next().await {
+            DriverCommand::Prompt(prompt) if prompt.text == text && !prompt.wake => prompt,
+            other => panic!("expected the prompt {text:?}, got {other:?}"),
+        }
+    }
+
     fn emit(&self, event: DriverEvent) {
         self.events.send(event).unwrap();
+    }
+
+    fn reject(&self, prompt: Prompt) {
+        self.emit(DriverEvent::SteerRejected(prompt));
     }
 
     fn end_turn(&self, stop: StopReason) {
@@ -63,6 +76,7 @@ impl Driver {
 
 struct ManualProvider {
     steer: bool,
+    starts: Arc<Semaphore>,
     drivers: Mutex<mpsc::UnboundedSender<Driver>>,
 }
 
@@ -81,7 +95,11 @@ impl Provider for ManualProvider {
             commands: command_rx,
             events: event_tx,
         });
-        Box::pin(async move { Ok(DriverHandle { commands, events }) })
+        let starts = self.starts.clone();
+        Box::pin(async move {
+            drop(starts.acquire().await);
+            Ok(DriverHandle { commands, events })
+        })
     }
 
     fn probe(&self, _command: LaunchCommand) -> BoxFuture<ProviderStatus> {
@@ -90,6 +108,8 @@ impl Provider for ManualProvider {
 }
 
 struct Harness {
+    engine: Arc<Engine>,
+    starts: Arc<Semaphore>,
     client: DaemonClient,
     events: mpsc::UnboundedReceiver<EventFrame>,
     drivers: mpsc::UnboundedReceiver<Driver>,
@@ -99,6 +119,7 @@ struct Harness {
 
 async fn harness(steer: bool) -> Harness {
     let (driver_tx, drivers) = mpsc::unbounded_channel();
+    let starts = Arc::new(Semaphore::new(1));
     let launcher = Arc::new(
         Launcher::new(
             AgentRegistry::empty().with(AgentSpec::new("man", "Manual", AgentKind::Fake, "man")),
@@ -108,6 +129,7 @@ async fn harness(steer: bool) -> Harness {
             AgentKind::Fake,
             Arc::new(ManualProvider {
                 steer,
+                starts: starts.clone(),
                 drivers: Mutex::new(driver_tx),
             }),
         ),
@@ -115,7 +137,10 @@ async fn harness(steer: bool) -> Harness {
     let store = Arc::new(Store::open_in_memory().unwrap());
     let engine = Engine::new(store, launcher, "test");
     let (client_io, server_io) = tokio::io::duplex(1 << 20);
-    tokio::spawn(handle_connection(engine, Connection::new(server_io)));
+    tokio::spawn(handle_connection(
+        engine.clone(),
+        Connection::new(server_io),
+    ));
     let (client, events) = DaemonClient::over(Connection::new(client_io));
     client.hello("steer").await.unwrap();
     client
@@ -159,6 +184,8 @@ async fn harness(steer: bool) -> Harness {
         .await
         .unwrap();
     Harness {
+        engine,
+        starts,
         client,
         events,
         drivers,
@@ -188,11 +215,75 @@ impl Harness {
             .unwrap();
     }
 
+    async fn dispatch(&self, text: &str, configuration: u64, fresh_context: bool) {
+        self.try_dispatch(text, configuration, fresh_context)
+            .await
+            .unwrap();
+    }
+
+    async fn try_dispatch(
+        &self,
+        text: &str,
+        configuration: u64,
+        fresh_context: bool,
+    ) -> Result<MessageAccepted, s1_protocol::RpcError> {
+        self.client
+            .request::<MessageDispatch>(&MessageDispatchParams {
+                configuration,
+                message: MessageSendParams {
+                    follow_up: None,
+                    title_seed: None,
+                    thread_id: self.thread.clone(),
+                    client_msg_id: ClientMsgId::new(),
+                    text: text.into(),
+                    fresh_context,
+                    context: None,
+                    attachments: Vec::new(),
+                },
+            })
+            .await
+    }
+
+    fn change_elsewhere(&self, mode: PermissionMode) {
+        let patch = ThreadUpdateParams {
+            permission_mode: Some(mode),
+            ..ThreadUpdateParams::new(self.thread.clone())
+        };
+        self.engine
+            .store()
+            .update_thread(&patch, Some("another device"), 1)
+            .unwrap();
+    }
+
     async fn driver(&mut self) -> Driver {
         tokio::time::timeout(Duration::from_secs(10), self.drivers.recv())
             .await
             .expect("timed out waiting for a driver")
             .expect("provider dropped")
+    }
+
+    async fn archive(&self) {
+        self.client
+            .request::<ThreadUpdate>(&ThreadUpdateParams {
+                archived: Some(true),
+                ..ThreadUpdateParams::new(self.thread.clone())
+            })
+            .await
+            .unwrap();
+    }
+
+    async fn raw(&self, buffer: usize) -> Connection {
+        let (near, far) = tokio::io::duplex(buffer);
+        tokio::spawn(handle_connection(self.engine.clone(), Connection::new(far)));
+        let mut conn = Connection::new(near);
+        let hello = serde_json::json!({
+            "version": s1_protocol::PROTOCOL_VERSION, "client_name": "test", "client_version": "test"
+        });
+        conn.send_json(&request::<Hello>("hello", hello))
+            .await
+            .unwrap();
+        answer(&mut conn).await;
+        conn
     }
 
     async fn fence(&self, mode: PermissionMode) {
@@ -203,6 +294,21 @@ impl Harness {
             })
             .await
             .unwrap();
+    }
+
+    async fn items(&self) -> Vec<Item> {
+        let subscribed = self
+            .client
+            .request::<ThreadSubscribe>(&ThreadSubscribeParams {
+                thread_id: self.thread.clone(),
+                after_seq: None,
+            })
+            .await
+            .unwrap();
+        match subscribed {
+            ThreadSubscription::Snapshot { items, .. } => items,
+            ThreadSubscription::Catchup { .. } => panic!("expected a full snapshot"),
+        }
     }
 
     async fn event(&mut self, pick: impl Fn(&ThreadEvent) -> bool) -> ThreadEvent {
@@ -218,6 +324,13 @@ impl Harness {
         })
         .await
         .expect("timed out waiting for thread event")
+    }
+
+    async fn turn_failed(&mut self) {
+        self.event(|event| {
+            matches!(event, ThreadEvent::TurnEnded { stop_reason, .. } if *stop_reason == StopReason::Failed)
+        })
+        .await;
     }
 
     async fn turn_started(&mut self) -> TurnId {
@@ -245,11 +358,18 @@ impl Harness {
     }
 }
 
-fn prompt(text: &str) -> DriverCommand {
-    DriverCommand::Prompt {
-        wake: false,
-        text: text.into(),
-        attachments: Vec::new(),
+fn request<O: Op>(id: impl Into<String>, params: serde_json::Value) -> Request {
+    Request {
+        id: id.into(),
+        op: O::NAME.into(),
+        params,
+    }
+}
+
+async fn answer(conn: &mut Connection) -> serde_json::Value {
+    match conn.recv_json().await.unwrap().expect("the daemon hung up") {
+        ServerMessage::Response(reply) => reply.into_result().unwrap(),
+        ServerMessage::Event(frame) => panic!("unexpected event {frame:?}"),
     }
 }
 
@@ -258,7 +378,7 @@ async fn message_typed_after_stop_waits_for_the_next_turn() {
     let mut h = harness(true).await;
     h.send("first").await;
     let mut driver = h.driver().await;
-    assert_eq!(driver.next().await, prompt("first"));
+    driver.prompted("first").await;
     let first = h.turn_started().await;
     h.client
         .request::<RunCancel>(&ThreadRef {
@@ -270,27 +390,26 @@ async fn message_typed_after_stop_waits_for_the_next_turn() {
     h.send("second").await;
     h.fence(PermissionMode::AutoAcceptEdits).await;
     assert_eq!(driver.until_set_mode().await, Vec::new());
-    let snapshot = h
-        .client
-        .request::<ThreadSubscribe>(&ThreadSubscribeParams {
-            thread_id: h.thread.clone(),
-            after_seq: None,
-        })
-        .await
-        .unwrap();
-    let ThreadSubscription::Snapshot { items, .. } = snapshot else {
-        panic!("expected a full snapshot")
-    };
     assert!(
-        items
+        h.items()
+            .await
             .iter()
             .any(|item| item.status == s1_protocol::item::ItemStatus::Pending
                 && matches!(&item.body, ItemBody::UserMsg { text, .. } if text == "second"))
     );
     driver.end_turn(StopReason::Cancelled);
-    assert_eq!(driver.next().await, prompt("second"));
+    driver.prompted("second").await;
     let second = h.user_msg_turn("second").await;
     assert_ne!(second, first);
+    h.client
+        .request::<s1_protocol::ops::CancelTurn>(&s1_protocol::ops::CancelTurnParams {
+            thread_id: h.thread.clone(),
+            turn_id: first,
+        })
+        .await
+        .unwrap();
+    h.fence(PermissionMode::FullAccess).await;
+    assert_eq!(driver.until_set_mode().await, Vec::new());
 }
 
 #[tokio::test]
@@ -298,30 +417,221 @@ async fn rejected_steer_is_sent_as_the_next_prompt() {
     let mut h = harness(true).await;
     h.send("first").await;
     let mut driver = h.driver().await;
-    assert_eq!(driver.next().await, prompt("first"));
+    driver.prompted("first").await;
     let first = h.turn_started().await;
     h.send("steer me").await;
     assert_eq!(h.user_msg_turn("steer me").await, first);
-    assert_eq!(driver.next().await, prompt("steer me"));
-    let attachment = s1_provider::SavedAttachment {
+    let mut steer = driver.prompted("steer me").await;
+    steer.attachments = vec![s1_provider::SavedAttachment {
         attachment: serde_json::from_value(serde_json::json!({"id":"file-1","type":"file","name":"a.txt","mimeType":"text/plain","sizeBytes":1})).unwrap(),
         path: None,
-    };
-    driver.emit(DriverEvent::SteerRejected {
-        attachments: vec![attachment.clone()],
-        text: "steer me".into(),
-    });
+    }];
+    driver.reject(steer.clone());
     driver.end_turn(StopReason::EndTurn);
-    assert_eq!(
-        driver.next().await,
-        DriverCommand::Prompt {
-            wake: false,
-            text: "steer me".into(),
-            attachments: vec![attachment]
-        }
-    );
+    assert_eq!(driver.next().await, DriverCommand::Prompt(steer));
     let next = h.turn_started().await;
     assert_ne!(next, first);
+}
+
+#[tokio::test]
+async fn a_rejected_steer_is_judged_by_its_own_settings_even_among_equal_texts() {
+    for rejected in ["outdated", "current"] {
+        let mut h = harness(true).await;
+        h.send("first").await;
+        let mut driver = h.driver().await;
+        driver.prompted("first").await;
+        h.dispatch("go on", 0, false).await;
+        let outdated = driver.prompted("go on").await;
+        h.change_elsewhere(PermissionMode::AutoAcceptEdits);
+        h.dispatch("go on", 1, false).await;
+        let current = driver.prompted("go on").await;
+        assert_ne!(outdated, current);
+        if rejected == "outdated" {
+            driver.reject(outdated);
+            driver.end_turn(StopReason::EndTurn);
+            h.turn_failed().await;
+        } else {
+            driver.reject(current.clone());
+            driver.end_turn(StopReason::EndTurn);
+            assert!(driver.until_set_mode().await.is_empty());
+            assert_eq!(driver.next().await, DriverCommand::Prompt(current));
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_steer_rejected_after_the_next_turn_began_is_still_checked() {
+    let mut h = harness(true).await;
+    h.send("first").await;
+    let mut driver = h.driver().await;
+    driver.prompted("first").await;
+    h.dispatch("steered", 0, false).await;
+    let steered = driver.prompted("steered").await;
+    h.send_with("second", Some(FollowUp::Queue)).await;
+    driver.end_turn(StopReason::EndTurn);
+    driver.prompted("second").await;
+    h.change_elsewhere(PermissionMode::AutoAcceptEdits);
+    driver.reject(steered);
+    driver.end_turn(StopReason::EndTurn);
+    h.turn_failed().await;
+    h.send("third").await;
+    assert!(driver.until_set_mode().await.is_empty());
+    driver.prompted("third").await;
+}
+
+#[tokio::test]
+async fn an_outdated_steer_does_not_take_the_others_down_with_it() {
+    for newest_first in [false, true] {
+        let mut h = harness(true).await;
+        h.send("first").await;
+        let mut driver = h.driver().await;
+        driver.prompted("first").await;
+        h.dispatch("before", 0, false).await;
+        let mut rejected = vec![driver.prompted("before").await];
+        h.change_elsewhere(PermissionMode::AutoAcceptEdits);
+        h.dispatch("after", 1, false).await;
+        rejected.push(driver.prompted("after").await);
+        if newest_first {
+            rejected.reverse();
+        }
+        for prompt in rejected {
+            driver.reject(prompt);
+        }
+        driver.end_turn(StopReason::EndTurn);
+        assert!(driver.until_set_mode().await.is_empty());
+        driver.prompted("after").await;
+    }
+}
+
+#[tokio::test]
+async fn a_steer_outdated_while_its_agent_restarts_leaves_the_others_alone() {
+    let mut h = harness(true).await;
+    h.send("first").await;
+    let mut driver = h.driver().await;
+    driver.prompted("first").await;
+    h.dispatch("outdated", 0, false).await;
+    let outdated = driver.prompted("outdated").await;
+    h.send("current").await;
+    let current = driver.prompted("current").await;
+    let starting = h.starts.clone().acquire_owned().await.unwrap();
+    driver.reject(outdated);
+    driver.reject(current.clone());
+    driver.emit(DriverEvent::Exited {
+        detail: "stopped".into(),
+    });
+    let mut driver = h.driver().await;
+    h.change_elsewhere(PermissionMode::AutoAcceptEdits);
+    drop(starting);
+    assert!(driver.until_set_mode().await.is_empty());
+    assert_eq!(driver.next().await, DriverCommand::Prompt(current));
+}
+
+#[tokio::test]
+async fn a_refused_message_does_not_hold_up_the_next_one() {
+    let mut h = harness(false).await;
+    h.send("first").await;
+    let mut driver = h.driver().await;
+    driver.prompted("first").await;
+    h.dispatch("outdated", 0, false).await;
+    h.change_elsewhere(PermissionMode::AutoAcceptEdits);
+    h.dispatch("current", 1, false).await;
+    driver.end_turn(StopReason::EndTurn);
+    assert!(driver.until_set_mode().await.is_empty());
+    driver.prompted("current").await;
+}
+
+#[tokio::test]
+async fn archiving_a_chat_refuses_new_messages_but_keeps_the_queued_ones() {
+    let mut h = harness(false).await;
+    h.send("first").await;
+    let mut driver = h.driver().await;
+    driver.prompted("first").await;
+    h.dispatch("queued", 0, false).await;
+    h.archive().await;
+    let refused = h.try_dispatch("late", 0, false).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::ThreadChanged);
+    driver.end_turn(StopReason::EndTurn);
+    let mut driver = h.driver().await;
+    driver.prompted("queued").await;
+}
+
+#[tokio::test]
+async fn a_queued_message_follows_the_settings_its_sender_changes_later() {
+    let mut h = harness(false).await;
+    h.send("first").await;
+    let mut driver = h.driver().await;
+    driver.prompted("first").await;
+    h.dispatch("second", 0, false).await;
+    h.fence(PermissionMode::AutoAcceptEdits).await;
+    assert!(driver.until_set_mode().await.is_empty());
+    driver.end_turn(StopReason::EndTurn);
+    driver.prompted("second").await;
+}
+
+#[tokio::test]
+async fn a_message_runs_with_the_settings_changed_while_its_agent_starts() {
+    let mut h = harness(false).await;
+    let starting = h.starts.clone().acquire_owned().await.unwrap();
+    h.dispatch("first", 0, false).await;
+    let mut driver = h.driver().await;
+    h.client
+        .request::<ThreadUpdate>(&ThreadUpdateParams {
+            permission_mode: Some(PermissionMode::ApprovalRequired),
+            effort: Some("high".into()),
+            ..ThreadUpdateParams::new(h.thread.clone())
+        })
+        .await
+        .unwrap();
+    drop(starting);
+    assert_eq!(
+        driver.next().await,
+        DriverCommand::SetMode(PermissionMode::ApprovalRequired)
+    );
+    assert_eq!(
+        driver.next().await,
+        DriverCommand::Configure(TurnOptions {
+            effort: Some("high".into()),
+            ..TurnOptions::default()
+        })
+    );
+    driver.prompted("first").await;
+    driver.end_turn(StopReason::EndTurn);
+    h.send("second").await;
+    driver.prompted("second").await;
+}
+
+#[tokio::test]
+async fn a_refused_message_leaves_the_conversation_of_the_agent_alone() {
+    let mut h = harness(false).await;
+    h.send("first").await;
+    let mut driver = h.driver().await;
+    driver.prompted("first").await;
+    let first = h.turn_started().await;
+    driver.emit(DriverEvent::Ready {
+        native_id: "native".into(),
+    });
+    h.dispatch("start over", 0, true).await;
+    h.change_elsewhere(PermissionMode::AutoAcceptEdits);
+    driver.end_turn(StopReason::EndTurn);
+    let refused = h.user_msg_turn("start over").await;
+    assert_ne!(refused, first);
+    let ended = h
+        .event(
+            |event| matches!(event, ThreadEvent::TurnEnded { turn_id, .. } if *turn_id == refused),
+        )
+        .await;
+    assert!(
+        matches!(ended, ThreadEvent::TurnEnded { stop_reason, .. } if stop_reason == StopReason::Failed)
+    );
+    h.send("go on").await;
+    assert!(driver.until_set_mode().await.is_empty());
+    driver.prompted("go on").await;
+    assert!(
+        !h.items()
+            .await
+            .iter()
+            .any(|item| matches!(item.body, ItemBody::ContextReset { .. }))
+    );
 }
 
 #[tokio::test]
@@ -329,13 +639,13 @@ async fn unsupported_steering_preserves_follow_up_as_a_separate_turn() {
     let mut h = harness(false).await;
     h.send("first").await;
     let mut driver = h.driver().await;
-    assert_eq!(driver.next().await, prompt("first"));
+    driver.prompted("first").await;
     let first = h.turn_started().await;
     h.send("second").await;
     h.fence(PermissionMode::AutoAcceptEdits).await;
     assert!(driver.until_set_mode().await.is_empty());
     driver.end_turn(StopReason::EndTurn);
-    assert_eq!(driver.next().await, prompt("second"));
+    driver.prompted("second").await;
     assert_ne!(h.user_msg_turn("second").await, first);
 }
 
@@ -344,15 +654,206 @@ async fn a_single_steer_passes_a_queued_message_without_changing_its_destination
     let mut h = harness(true).await;
     h.send("first").await;
     let mut driver = h.driver().await;
-    assert_eq!(driver.next().await, prompt("first"));
+    driver.prompted("first").await;
     let first = h.turn_started().await;
     h.send_with("later", Some(FollowUp::Queue)).await;
     h.fence(PermissionMode::AutoAcceptEdits).await;
     assert!(driver.until_set_mode().await.is_empty());
     h.send_with("now", Some(FollowUp::Steer)).await;
-    assert_eq!(driver.next().await, prompt("now"));
+    driver.prompted("now").await;
     assert_eq!(h.user_msg_turn("now").await, first);
     driver.end_turn(StopReason::EndTurn);
-    assert_eq!(driver.next().await, prompt("later"));
+    driver.prompted("later").await;
     assert_ne!(h.user_msg_turn("later").await, first);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pipelined_messages_keep_wire_order_in_a_busy_thread() {
+    let mut h = harness(false).await;
+    h.send("start").await;
+    let mut driver = h.drivers.recv().await.unwrap();
+    driver.prompted("start").await;
+    let mut conn = h.raw(65536).await;
+    for i in 0..32 {
+        let message = serde_json::json!({
+            "thread_id": h.thread, "client_msg_id": format!("cm_pipe_{i}"), "text": i.to_string()
+        });
+        conn.send_json(&request::<MessageSend>(i.to_string(), message))
+            .await
+            .unwrap();
+    }
+    for _ in 0..32 {
+        answer(&mut conn).await;
+    }
+    let queued = h.engine.store().queued(&h.thread).unwrap();
+    assert_eq!(
+        queued.into_iter().map(|m| m.text).collect::<Vec<_>>(),
+        (0..32).map(|i| i.to_string()).collect::<Vec<_>>()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn messages_and_settings_changes_of_one_connection_apply_in_the_order_they_were_sent() {
+    let mut h = harness(false).await;
+    h.send("start").await;
+    let mut driver = h.drivers.recv().await.unwrap();
+    driver.prompted("start").await;
+    let mut conn = h.raw(65536).await;
+    for i in 0..16 {
+        let mode = [PermissionMode::AutoAcceptEdits, PermissionMode::FullAccess][i % 2];
+        let message = serde_json::json!({
+            "thread_id": h.thread, "client_msg_id": format!("cm_order_{i}"), "text": i.to_string(),
+            "configuration": i
+        });
+        let change = serde_json::json!({"thread_id": h.thread, "permission_mode": mode});
+        conn.send_json(&request::<MessageDispatch>(format!("send-{i}"), message))
+            .await
+            .unwrap();
+        conn.send_json(&request::<ThreadUpdate>(format!("change-{i}"), change))
+            .await
+            .unwrap();
+    }
+    for _ in 0..32 {
+        answer(&mut conn).await;
+    }
+    let queued = h.engine.store().queued(&h.thread).unwrap();
+    assert_eq!(
+        queued.into_iter().map(|m| m.text).collect::<Vec<_>>(),
+        (0..16).map(|i| i.to_string()).collect::<Vec<_>>()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_burst_of_settings_changes_is_applied_completely() {
+    let h = harness(false).await;
+    let mut conn = h.raw(65536).await;
+    for i in 0..200 {
+        let change = serde_json::json!({"thread_id": h.thread, "title": format!("title {i}")});
+        conn.send_json(&request::<ThreadUpdate>(i.to_string(), change))
+            .await
+            .unwrap();
+    }
+    for _ in 0..200 {
+        answer(&mut conn).await;
+    }
+    let thread = h.engine.store().thread(&h.thread).unwrap();
+    assert_eq!(thread.title, "title 199");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_congested_connection_answers_late_instead_of_closing() {
+    let h = harness(false).await;
+    let mut conn = h.raw(4096).await;
+    conn.send_json(&request::<EnvSubscribe>("env", serde_json::json!({})))
+        .await
+        .unwrap();
+    answer(&mut conn).await;
+    let mut changes = h.engine.hub().subscribe_env();
+    let thread = h.engine.store().thread(&h.thread).unwrap();
+    for _ in 0..512 {
+        h.engine.hub().thread_upserted(&thread);
+    }
+    let (mut writer, mut reader) = conn.split();
+    let thread = serde_json::json!({"thread_id": h.thread});
+    writer
+        .send_json(&request::<ThreadSubscribe>("opened", thread))
+        .await
+        .unwrap();
+    for i in 0..200 {
+        writer
+            .send_json(&request::<SettingsGet>(
+                i.to_string(),
+                serde_json::json!({}),
+            ))
+            .await
+            .unwrap();
+    }
+    let pin = serde_json::json!({"thread_id": h.thread, "pinned": true});
+    writer
+        .send_json(&request::<ThreadUpdate>("pin", pin))
+        .await
+        .unwrap();
+    let pinned = async {
+        loop {
+            if let Some(EnvEvent::ThreadUpserted { thread }) =
+                changes.recv().await.unwrap().env_event()
+                && thread.organization.pinned_at.is_some()
+            {
+                return;
+            }
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), pinned)
+        .await
+        .expect("the daemon stopped handling requests");
+    h.send("sent while the line is full").await;
+    let mut missing = 202;
+    let mut opened = false;
+    while missing > 0 {
+        match reader
+            .recv_json()
+            .await
+            .unwrap()
+            .expect("the daemon hung up")
+        {
+            ServerMessage::Response(reply) => {
+                opened |= reply.id == "opened";
+                missing -= 1;
+                reply.into_result().unwrap();
+            }
+            ServerMessage::Event(frame) => assert!(opened || frame.thread_event().is_none()),
+        }
+    }
+}
+
+#[tokio::test]
+async fn repeated_launch_returns_one_thread_and_rejects_a_different_payload() {
+    let mut h = harness(false).await;
+    let project = h.engine.store().thread(&h.thread).unwrap().project_id;
+    let mut req = s1_protocol::Request {
+        id: "1".into(),
+        op: "thread.launch".into(),
+        params: serde_json::json!({
+            "command_id":"cm_launch_test","project_id":project,"agent_id":"man","initial_message":"hello"
+        }),
+    };
+    let (a, b) = tokio::join!(h.engine.handle(&req), h.engine.handle(&req));
+    let thread = a.unwrap()["thread_id"].clone();
+    assert!(thread.is_string());
+    assert_eq!(thread, b.unwrap()["thread_id"]);
+    let mut driver = h.driver().await;
+    driver.prompted("hello").await;
+    req.params["initial_message"] = "other".into();
+    assert_eq!(
+        h.engine.handle(&req).await.unwrap_err().code,
+        s1_protocol::ErrorCode::AlreadyExists
+    );
+    assert_eq!(
+        h.engine
+            .store()
+            .threads()
+            .unwrap()
+            .iter()
+            .filter(|t| t.project_id == project && t.thread_id != h.thread)
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn guarded_dispatch_refuses_settings_changed_on_another_device() {
+    let h = harness(false).await;
+    h.fence(PermissionMode::AutoAcceptEdits).await;
+    let req = s1_protocol::Request {
+        id: "1".into(),
+        op: "message.dispatch".into(),
+        params: serde_json::json!({
+            "thread_id":h.thread,"client_msg_id":"cm_dispatch_test","text":"hello","configuration":0
+        }),
+    };
+    assert_eq!(
+        h.engine.handle(&req).await.unwrap_err().code,
+        ErrorCode::ThreadChanged
+    );
+    assert!(h.engine.store().queued(&h.thread).unwrap().is_empty());
 }

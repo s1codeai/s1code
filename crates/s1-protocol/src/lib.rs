@@ -1,8 +1,10 @@
 pub mod acp_registry;
 pub mod attachment;
 pub mod checkpoint;
+pub mod conditional;
 pub mod connect;
 pub mod context;
+pub mod env_sync;
 pub mod error;
 pub mod event;
 pub mod forge_list;

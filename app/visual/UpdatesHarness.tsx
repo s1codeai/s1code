@@ -67,7 +67,7 @@ let downloadProgress: ((percent?: number) => void) | undefined;
 function connect() {
   const desktop = desktopFixture();
   const desktopCapability = committed ? {} : { capability: "available" };
-  webOpened("updates-test", (frame: string) => {
+  webOpened((frame: string) => {
     const request = JSON.parse(frame) as Request;
     const reply = (result: object) => webReceived(JSON.stringify({ id: request.id, ok: true, result }));
     switch (request.op) {

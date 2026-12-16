@@ -51,7 +51,9 @@ test("a partial thread update merges sorted rows without modifying the last snap
   const previous = [a, b, c, d];
   const earlier = row("d", 3);
   const later = row("a", 3);
-  const reordered = mergeThreadRows(previous, [later, earlier]);
+  const replaced: ThreadView[] = [];
+  const reordered = mergeThreadRows(previous, [later, earlier], replaced);
+  expect(replaced).toEqual([a, d]);
   expect(reordered).toEqual([later, b, c, earlier]);
   expect(reordered[1]).toBe(b);
   expect(reordered[2]).toBe(c);
@@ -59,4 +61,12 @@ test("a partial thread update merges sorted rows without modifying the last snap
   const first = row("d", 8);
   const last = row("b", 1);
   expect(mergeThreadRows(reordered, [first, last])).toEqual([first, later, c, last]);
+  const inserted = row("new", 7);
+  const touched: ThreadView[] = [];
+  const changed = mergeThreadRows(reordered, [inserted], touched, ["a", "d"]);
+  expect(changed).toEqual([inserted, b, c]);
+  expect(changed[1]).toBe(b);
+  expect(touched).toEqual([later, earlier]);
+  expect(mergeThreadRows(changed, [], [], ["new"])).toEqual([b, c]);
+  expect(mergeThreadRows(changed, [])).toBe(changed);
 });

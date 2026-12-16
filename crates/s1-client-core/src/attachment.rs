@@ -36,6 +36,10 @@ pub fn attachment_mime(name: &str, reported: &str) -> String {
     }
 }
 
+pub fn data_url(mime_type: &str, bytes: &[u8]) -> String {
+    format!("data:{mime_type};base64,{}", STANDARD.encode(bytes))
+}
+
 pub fn file_name(path: &str) -> String {
     path.rsplit(['/', '\\'])
         .find(|part| !part.is_empty())

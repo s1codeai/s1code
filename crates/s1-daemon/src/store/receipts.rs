@@ -7,6 +7,35 @@ use super::{Store, StoreResult};
 use crate::sync::LockExt;
 
 impl Store {
+    pub(crate) fn command_owner(&self, session: &str, now: i64) -> StoreResult<Option<String>> {
+        Ok(self.conn.locked().query_row(
+            "SELECT s.device_id FROM auth_sessions s JOIN client_devices d ON d.device_id=s.device_id
+             WHERE s.id=?1 AND s.expires_at>?2 AND s.revoked_at IS NULL AND d.revoked_at IS NULL",
+            params![session,now],|r|r.get(0)).optional()?)
+    }
+
+    pub(crate) fn launched(
+        &self,
+        receipt: super::Launch<'_>,
+    ) -> StoreResult<Option<s1_protocol::model::ThreadSummary>> {
+        let row: Option<(Vec<u8>, String)> = self
+            .conn
+            .locked()
+            .query_row(
+                "SELECT digest,thread_id FROM launches WHERE command_id=?1",
+                [receipt.command.as_str()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((digest, id)) = row else {
+            return Ok(None);
+        };
+        if digest != receipt.digest {
+            return Err(super::StoreError::AlreadyExists);
+        }
+        self.thread(&s1_protocol::ThreadId::from_raw(id)).map(Some)
+    }
+
     pub fn receipt(&self, command_id: &str) -> StoreResult<Option<Value>> {
         let json: Option<String> = self
             .conn

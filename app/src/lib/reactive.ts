@@ -1,4 +1,5 @@
-import { effect, signal, untracked, type Accessor } from "nsh";
+import { computed, effect, signal, untracked, type Accessor } from "nsh";
+import { pending } from "./timers";
 
 export function watch<T>(source: () => T, act: (value: T) => void | (() => void)): void {
   effect(() => {
@@ -23,10 +24,35 @@ export function task<A extends unknown[]>(run: (...args: A) => Promise<unknown>)
   return Object.assign(start, { busy: () => busy() });
 }
 
+export function shareInFlight<A extends unknown[], T>(key: (...args: A) => string, run: (...args: A) => Promise<T>) {
+  const active = new Map<string, Promise<T>>();
+  return (...args: A): Promise<T> => {
+    const id = key(...args);
+    const held = active.get(id);
+    if (held) return held;
+    const result = run(...args).finally(() => active.delete(id));
+    active.set(id, result);
+    return result;
+  };
+}
+
 export function latest(): () => () => boolean {
   let newest = 0;
   return () => {
     const mine = ++newest;
     return () => mine === newest;
   };
+}
+
+export function sustained(source: () => boolean, ms: number, since: () => number = Date.now): Accessor<boolean> {
+  const left = () => Math.min(ms, since() + ms - Date.now());
+  const shown = signal(untracked(() => source() && left() <= 0));
+  const timer = pending();
+  watch(computed(source), (active) => {
+    timer.cancel();
+    const rest = left();
+    if (active && rest > 0) timer.after(rest, () => shown.set(true));
+    else shown.set(active);
+  });
+  return () => shown();
 }

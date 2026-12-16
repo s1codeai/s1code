@@ -28,28 +28,31 @@ impl Engine {
         self: &Arc<Self>,
         change: crate::settings::Change,
         checks_changed: bool,
-    ) {
+    ) -> u64 {
         self.shared
             .fetches
             .set_interval(change.settings.git.automatic_git_fetch_interval);
-        self.hub().publish_env(&EnvEvent::SettingsChanged {
+        let seq = self.hub().publish_env(&EnvEvent::SettingsChanged {
             settings: Box::new(change.settings.clone()),
         });
-        let threads = self.store().threads().unwrap_or_default();
-        for (id, handle) in self.live_runtimes() {
-            let agent = threads
-                .iter()
-                .find(|t| t.thread_id == id)
-                .map(|t| t.agent_id.as_str());
-            if agent.is_some_and(|a| change.relaunch.iter().any(|r| r == a)) {
-                handle.send(Command::Reload);
+        if !change.relaunch.is_empty() {
+            for (id, handle) in self.live_runtimes() {
+                match self.store().thread(&id) {
+                    Ok(thread) if change.relaunch.contains(&thread.agent_id) => {
+                        handle.send(Command::Reload);
+                    }
+                    Ok(_) => (),
+                    Err(error) => tracing::warn!(%id, %error, "cannot check which agent to reload"),
+                }
+            }
+            self.setup.invalidate_auth(&change.relaunch);
+            for id in &change.relaunch {
+                self.shared.launcher.forget(id);
             }
         }
-        self.setup.invalidate_auth(&change.relaunch);
-        for id in &change.relaunch {
-            self.shared.launcher.forget(id);
+        if change.catalog {
+            self.publish_agents();
         }
-        self.publish_agents();
         if change.cleanup {
             self.request_worktree_cleanup();
         }
@@ -67,6 +70,7 @@ impl Engine {
                 engine.run_provider_checks(ids).await;
             });
         }
+        seq
     }
 
     pub fn agents(&self) -> Vec<s1_protocol::model::AgentInfo> {
@@ -188,8 +192,17 @@ impl Engine {
 
     pub(crate) async fn update_settings(
         self: &Arc<Self>,
-        mut params: SettingsUpdateParams,
+        params: SettingsUpdateParams,
     ) -> Result<Settings, RpcError> {
+        self.save_settings(params)
+            .await
+            .map(|(settings, _)| settings)
+    }
+
+    pub(crate) async fn save_settings(
+        self: &Arc<Self>,
+        mut params: SettingsUpdateParams,
+    ) -> Result<(Settings, u64), RpcError> {
         self.attach_registry_launch(&mut params).await?;
         let projects = [
             params
@@ -227,12 +240,6 @@ impl Engine {
                     .find(|model| model.model_id == update.selection.model_id),
             );
         }
-        let memory_only = params.remember_model.is_some()
-            && params
-                == SettingsUpdateParams {
-                    remember_model: params.remember_model.clone(),
-                    ..Default::default()
-                };
         let _update = self.settings_updates.locked();
         let checked = self.settings().maintenance.agent_update_checks();
         let change = self
@@ -241,17 +248,11 @@ impl Engine {
             .settings()
             .update(params, |id| self.launcher().registry().get(id).is_some())?;
         let settings = change.settings.clone();
-        if memory_only {
-            self.hub().publish_env(&EnvEvent::SettingsChanged {
-                settings: Box::new(settings.clone()),
-            });
-        } else {
-            self.apply_settings_change(
-                change,
-                checked != settings.maintenance.agent_update_checks(),
-            );
-        }
-        Ok(settings)
+        let seq = self.apply_settings_change(
+            change,
+            checked != settings.maintenance.agent_update_checks(),
+        );
+        Ok((settings, seq))
     }
 
     async fn attach_registry_launch(

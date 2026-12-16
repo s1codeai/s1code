@@ -4,10 +4,11 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::rpc::StreamPacket;
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use s1_protocol::RpcError;
 use s1_protocol::ids::{TerminalId, ThreadId};
-use s1_protocol::rpc::{EventFrame, ServerMessage};
+use s1_protocol::rpc::EventFrame;
 use s1_protocol::terminal::{TerminalAttachment, TerminalEvent, TerminalSummary};
 use s1_provider::shell_env::Env;
 use tokio::sync::{broadcast, mpsc};
@@ -516,7 +517,7 @@ impl Terminals {
         &self,
         id: &TerminalId,
         after: Option<u64>,
-        out: mpsc::Sender<ServerMessage>,
+        out: mpsc::Sender<StreamPacket>,
     ) -> Result<(TerminalAttachment, impl Future<Output = ()> + Send + use<>), RpcError> {
         let session = self.get(id)?;
         let process = session.foreground();
@@ -586,10 +587,10 @@ async fn forward(
     id: TerminalId,
     mut live: broadcast::Receiver<Chunk>,
     mut cursor: u64,
-    out: mpsc::Sender<ServerMessage>,
+    out: mpsc::Sender<StreamPacket>,
 ) {
     let send = async |seq: u64, event: TerminalEvent| {
-        out.send(ServerMessage::Event(EventFrame::terminal(
+        out.send(StreamPacket::Event(EventFrame::terminal(
             id.clone(),
             seq,
             &event,

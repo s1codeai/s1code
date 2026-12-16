@@ -4,7 +4,7 @@ use s1_protocol::ids::ProjectId;
 use s1_protocol::model::ThreadSummary;
 use s1_protocol::workbench::{
     ThreadSelectBranchParams, VcsCreateRefParams, VcsListRefsParams, VcsListRefsResult, VcsRef,
-    VcsSwitchRefParams, WorkspaceSearchRoot,
+    VcsSwitchRefParams, WorkspaceSearchRoot, fold_ref,
 };
 
 const PAGE_SIZE: u32 = 40;
@@ -110,8 +110,9 @@ fn create_in(checkout: WorkspaceSearchRoot, query: &str) -> Option<VcsCreateRefP
     })
 }
 
-#[derive(Default)]
+#[derive(Clone, Debug, Default)]
 pub struct BranchPicker {
+    complete_refs: Option<Vec<VcsRef>>,
     root: Option<WorkspaceSearchRoot>,
     query: String,
     refs: Vec<VcsRef>,
@@ -120,6 +121,34 @@ pub struct BranchPicker {
 }
 
 impl BranchPicker {
+    pub fn reset(&mut self) {
+        *self = Self {
+            generation: self.generation.wrapping_add(1),
+            ..Self::default()
+        };
+    }
+
+    pub fn filter_loaded(&mut self, root: &WorkspaceSearchRoot, query: &str) -> bool {
+        let Some(all) = &self.complete_refs else {
+            return false;
+        };
+        let query = query.trim_ascii();
+        let search = sanitize_new_ref(query);
+        if self.root.as_ref() != Some(root) || search.encode_utf16().count() > 4096 {
+            return false;
+        }
+        self.generation = self.generation.wrapping_add(1);
+        self.query = query.to_owned();
+        let folded = fold_ref(&search);
+        self.refs = all
+            .iter()
+            .filter(|entry| fold_ref(&entry.name).contains(&folded))
+            .cloned()
+            .collect();
+        self.next_cursor = None;
+        true
+    }
+
     pub fn begin(
         &mut self,
         root: &WorkspaceSearchRoot,
@@ -135,6 +164,7 @@ impl BranchPicker {
             }
             Some(self.next_cursor?)
         } else {
+            self.complete_refs = None;
             self.root = Some(root.clone());
             self.query = query.to_owned();
             self.refs.clear();
@@ -169,6 +199,14 @@ impl BranchPicker {
             }
         }
         self.next_cursor = page.next_cursor;
+        if self.query.is_empty()
+            && page.is_repo
+            && self.next_cursor.is_none()
+            && page.total_count <= PAGE_SIZE
+            && page.total_count as usize == self.refs.len()
+        {
+            self.complete_refs = Some(self.refs.clone());
+        }
         true
     }
 
@@ -271,6 +309,42 @@ mod tests {
         thread.status = s1_protocol::model::ThreadStatus::Running;
         assert!(super::select(&thread, "main".into()).is_none());
         assert!(create(&thread, "new").is_none());
+    }
+
+    #[test]
+    fn only_a_complete_unfiltered_page_can_answer_other_queries() {
+        let root = WorkspaceSearchRoot::ThreadId("thr_1".into());
+        let other = WorkspaceSearchRoot::ThreadId("thr_2".into());
+        let mut picker = BranchPicker::default();
+        let mut page = VcsListRefsResult {
+            is_repo: true,
+            refs: vec![entry("main"), entry("Test-Branch"), entry("ΟΣ")],
+            total_count: 3,
+            ..Default::default()
+        };
+        let (generation, _) = picker.begin(&root, "", false, true).unwrap();
+        assert!(picker.complete(generation, page.clone()));
+        assert!(!picker.filter_loaded(&other, "test"));
+        for (query, name) in [("test b", "Test-Branch"), ("οσ", "ΟΣ"), ("main", "main")] {
+            assert!(picker.filter_loaded(&root, query));
+            assert_eq!(picker.refs(), [entry(name)]);
+        }
+        assert_eq!(picker.create_candidate(), None);
+        assert!(picker.filter_loaded(&root, ""));
+        assert_eq!(picker.refs(), page.refs);
+        let (generation, _) = picker.begin(&root, "", false, true).unwrap();
+        page.next_cursor = Some(3);
+        page.total_count = 4;
+        picker.complete(generation, page.clone());
+        assert!(!picker.filter_loaded(&root, "main"));
+        let (generation, _) = picker.begin(&root, "test", false, false).unwrap();
+        page.next_cursor = None;
+        page.total_count = 3;
+        picker.complete(generation, page.clone());
+        assert!(!picker.filter_loaded(&root, "test"));
+        let (generation, _) = picker.begin(&root, "", false, true).unwrap();
+        picker.reset();
+        assert!(!picker.complete(generation, page));
     }
 
     #[test]

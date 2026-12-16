@@ -6,8 +6,8 @@ use s1_protocol::item::ItemStatus;
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_provider::tool::ToolOutput;
 use s1_provider::{
-    DriverCommand, DriverHandle, EventSink, LaunchCommand, SavedAttachment, SessionConfig,
-    StartError, TurnOptions, cli_version,
+    DriverCommand, DriverHandle, EventSink, LaunchCommand, Prompt, SessionConfig, StartError,
+    TurnOptions, cli_version,
 };
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufRead, AsyncWrite};
@@ -149,7 +149,7 @@ struct Session<'a, W, R> {
     events: &'a EventSink,
     turn: Option<Turn>,
     turn_serial: u64,
-    steers: HashMap<String, (String, Vec<SavedAttachment>)>,
+    steers: HashMap<String, Prompt>,
     approvals: HashMap<String, Option<SessionScope>>,
     tool_args: HashMap<String, Value>,
     session_allows: HashSet<SessionScope>,
@@ -182,9 +182,7 @@ where
                 self.peer.stop().await;
                 return Ok(Some(Exit::Shutdown));
             }
-            Some(DriverCommand::Prompt {
-                text, attachments, ..
-            }) => self.prompt(text, attachments).await?,
+            Some(DriverCommand::Prompt(prompt)) => self.prompt(prompt).await?,
             Some(DriverCommand::SetMode(next)) if self.config.mode != next => {
                 self.abandon();
                 return Ok(Some(Exit::Reopen(next)));
@@ -200,12 +198,12 @@ where
         Ok(None)
     }
 
-    async fn prompt(&mut self, text: String, attachments: Vec<SavedAttachment>) -> io::Result<()> {
-        let images = encode_images(&attachments);
+    async fn prompt(&mut self, prompt: Prompt) -> io::Result<()> {
+        let images = encode_images(&prompt.attachments);
         if self.turn.is_some() {
             let id = self.peer.next_id("steer");
-            let payload = message("steer", &id, &text, images);
-            self.steers.insert(id, (text, attachments));
+            let payload = message("steer", &id, &prompt.text, images);
+            self.steers.insert(id, prompt);
             return self.peer.send(payload).await;
         }
         let tier = self
@@ -225,8 +223,8 @@ where
             self.applied_tier = tier;
         }
         let id = self.peer.next_id("prompt");
-        let payload = message("prompt", &id, &text, images);
-        let slash_command = text.trim_start().starts_with('/');
+        let payload = message("prompt", &id, &prompt.text, images);
+        let slash_command = prompt.text.trim_start().starts_with('/');
         self.turn_serial = self.peer.serial;
         self.turn = Some(Turn {
             prompt: Some(PendingPrompt { id, slash_command }),
@@ -237,8 +235,8 @@ where
 
     fn abandon(&mut self) {
         self.withdraw_approvals();
-        for (_, (text, attachments)) in self.steers.drain() {
-            self.events.steer_rejected(text, attachments);
+        for (_, prompt) in self.steers.drain() {
+            self.events.steer_rejected(prompt);
         }
         if let Some(turn) = self.turn.take() {
             self.events
@@ -332,10 +330,10 @@ where
 
     async fn on_response(&mut self, frame: &Value) -> io::Result<()> {
         let id = frame["id"].as_str().unwrap_or_default();
-        if let Some((text, attachments)) = self.steers.remove(id)
+        if let Some(steer) = self.steers.remove(id)
             && frame["success"] != true
         {
-            self.events.steer_rejected(text, attachments);
+            self.events.steer_rejected(steer);
         } else if let Some(prompt) = self.take_prompt(frame) {
             self.on_prompt_response(frame, prompt).await?;
         } else if self.take_idle_probe(frame) {

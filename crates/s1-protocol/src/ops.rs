@@ -74,6 +74,8 @@ pub struct HelloParams {
     pub version: ProtocolVersion,
     pub client_name: String,
     pub client_version: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub joins_parts: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -275,6 +277,54 @@ pub struct ThreadHistoryParams {
     pub limit: u32,
 }
 
+#[derive(Clone, Copy)]
+pub struct HistoryWindow {
+    pub items: u32,
+    pub bytes: usize,
+    prompts: usize,
+}
+
+impl HistoryWindow {
+    pub const RECENT: Self = Self {
+        items: 75,
+        bytes: 1024 * 1024,
+        prompts: 10,
+    };
+    pub const EARLIER: Self = Self {
+        items: 150,
+        bytes: 2 * 1024 * 1024,
+        prompts: 40,
+    };
+
+    pub fn turns(self) -> HistoryTurns {
+        HistoryTurns {
+            limit: self.prompts,
+            seen: Default::default(),
+        }
+    }
+}
+
+pub struct HistoryTurns {
+    limit: usize,
+    seen: std::collections::HashSet<TurnId>,
+}
+
+impl HistoryTurns {
+    pub fn full(&self) -> bool {
+        self.seen.len() >= self.limit
+    }
+
+    pub fn includes(&self, turn: &TurnId) -> bool {
+        !self.full() || self.seen.contains(turn)
+    }
+
+    pub fn record(&mut self, item: &Item) {
+        if matches!(item.body, crate::item::ItemBody::UserMsg { .. }) {
+            self.seen.insert(item.turn_id.clone());
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct HistoryPage {
     pub items: Vec<Item>,
@@ -361,6 +411,18 @@ pub struct AttachmentUploadParams {
     pub name: String,
     pub mime_type: String,
     pub data_base64: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachmentPrepareParams {
+    pub name: String,
+    pub mime_type: String,
+    pub size_bytes: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachmentDiscardParams {
+    pub attachment_ids: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -580,7 +642,101 @@ pub struct ThreadProvisionParams {
     pub generate_title: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SideLaunchParams {
+    pub command_id: ClientMsgId,
+    #[serde(flatten)]
+    pub fork: ThreadForkParams,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadLaunchParams {
+    pub command_id: ClientMsgId,
+    #[serde(flatten)]
+    pub provision: ThreadProvisionParams,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageDispatchParams {
+    pub configuration: u64,
+    #[serde(flatten)]
+    pub message: MessageSendParams,
+}
+
 use crate::onboarding as welcome;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TimelineParams<T> {
+    #[serde(flatten)]
+    pub read: T,
+    #[serde(default)]
+    pub compact_commands: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub coalesce_events: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct EditParams<T> {
+    #[serde(flatten)]
+    pub change: T,
+    pub receipt_only: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum EditReceipt<T> {
+    Applied { applied_seq: u64 },
+    Legacy(Box<T>),
+}
+
+pub type SettingsReceipt = EditReceipt<Settings>;
+pub type ProjectReceipt = EditReceipt<ProjectSummary>;
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+pub struct EnvWatch {
+    #[serde(default)]
+    pub background_repositories: bool,
+}
+
+impl EnvWatch {
+    pub const LIVE: Self = Self {
+        background_repositories: true,
+    };
+}
+
+impl Op for EnvWatch {
+    const NAME: &'static str = EnvSubscribe::NAME;
+    type Params = Self;
+    type Output = EnvSnapshot;
+}
+
+pub struct EnvEdit<O>(std::marker::PhantomData<O>);
+
+impl<O: Op> Op for EnvEdit<O> {
+    const NAME: &'static str = O::NAME;
+    type Params = EditParams<O::Params>;
+    type Output = EditReceipt<O::Output>;
+}
+
+pub struct Timeline<O>(std::marker::PhantomData<O>);
+
+impl<O: Op> Op for Timeline<O> {
+    const NAME: &'static str = O::NAME;
+    type Params = TimelineParams<O::Params>;
+    type Output = O::Output;
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CancelTurnParams {
+    pub thread_id: ThreadId,
+    pub turn_id: TurnId,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CommandOutputParams {
+    pub thread_id: ThreadId,
+    pub item_id: ItemId,
+}
 
 pub enum AgentWorkspaceCatalog {}
 impl Op for AgentWorkspaceCatalog {
@@ -593,6 +749,7 @@ op_table! {
     Hello = "hello": HelloParams => HelloResult;
     DaemonInfoGet = "daemon.info": Empty => DaemonInfo;
     EnvironmentDescribe = "remote.descriptor": Empty => crate::remote::Descriptor;
+    RemoteEcho = "remote.echo": Empty => Empty;
     ConnectWait = "connect.wait": String => Empty;
     ConnectProof = "connect.proof": crate::connect::LinkChallenge => String;
     ConnectInstall = "connect.install": crate::connect::Link => Empty;
@@ -614,6 +771,7 @@ op_table! {
     DesktopUpdateReport = "desktopUpdate.report": crate::update::DesktopUpdateReport => Empty;
     DesktopUpdatePrepare = "desktopUpdate.prepare": crate::update::DesktopUpdateTarget => crate::update::DesktopUpdateId;
     DesktopUpdateCommit = "desktopUpdate.commit": crate::update::DesktopUpdateId => Empty;
+    EnvSync = "env.sync": crate::env_sync::Resume => crate::env_sync::SnapshotDelta;
     EnvSubscribe = "env.subscribe": Empty => EnvSnapshot;
 
     SettingsGet = "settings.get": Empty => Settings;
@@ -638,16 +796,16 @@ op_table! {
     ForgePullRequestReviewGuide = "sourceControl.pullRequest.reviewGuide": crate::forge_list::ForgeListTarget => crate::review_guide::ReviewGuideResult;
     ForgePullRequestGenerateReviewGuide = "sourceControl.pullRequest.generateReviewGuide": crate::forge_list::ForgeListTarget => crate::review_guide::ReviewGuideResult;
     ForgePullRequestCheckLogs = "sourceControl.pullRequest.checkLogs": crate::review::CheckLogsInput => crate::review::CheckLogs;
-    ForgePullRequestActivity = "sourceControl.pullRequest.activity": crate::review::ActivityInput => crate::review::PullRequestActivity;
+    ForgePullRequestActivity = "sourceControl.pullRequest.activity": crate::review::ActivityInput => crate::review::PullRequestActivity, content;
     ForgePullRequestDiff = "sourceControl.pullRequest.diff": crate::review::DiffInput => crate::review::PullRequestDiff;
     ForgePullRequestLinkedThreads = "sourceControl.pullRequest.linkedThreads": crate::forge_list::ForgeListTarget => crate::review::ForgeLinkedThreads;
     ForgeIssueCandidates = "sourceControl.issue.candidates": crate::review::CandidatesInput => crate::review::ForgeCandidates;
     ForgeIssueLinkedThreads = "sourceControl.issue.linkedThreads": crate::forge_list::ForgeListTarget => crate::review::ForgeLinkedThreads;
-    ForgeIssueTimeline = "sourceControl.issue.timeline": crate::forge_list::ForgeListTarget => crate::review::IssueTimeline;
+    ForgeIssueTimeline = "sourceControl.issue.timeline": crate::forge_list::ForgeListTarget => crate::review::IssueTimeline, content;
     ForgeFilterCandidates = "sourceControl.filterCandidates": crate::forge_list::ForgeFilterInput => crate::review::ForgeCandidates;
     ForgeList = "sourceControl.list": crate::forge_list::ForgeListInput => crate::forge_list::ForgeListPage;
-    ForgePullRequestGet = "sourceControl.pullRequest.get": crate::forge_list::ForgePullRequestInput => Box<crate::pull_request::panel::PullRequestPanel>;
-    ForgeIssueGet = "sourceControl.issue.get": crate::forge_list::ForgeListTarget => Box<crate::issue::IssueDetail>;
+    ForgePullRequestGet = "sourceControl.pullRequest.get": crate::forge_list::ForgePullRequestInput => Box<crate::pull_request::panel::PullRequestPanel>, panel;
+    ForgeIssueGet = "sourceControl.issue.get": crate::forge_list::ForgeListTarget => Box<crate::issue::IssueDetail>, content;
     SourceControlDiscover = "server.discoverSourceControl": Empty => SourceControlDiscoveryResult;
     SourceControlSignInStart = "sourceControl.signInStart": SourceControlSignInInput => SourceControlSignInPrompt;
     SourceControlSignInWait = "sourceControl.signInWait": SourceControlSignInInput => SourceControlSignInResult;
@@ -689,6 +847,10 @@ op_table! {
     ProjectCloneRetry = "projectClone.retry": ProjectCloneActionParams => ProjectCloneActionResult;
 
     ThreadCreate = "thread.create": ThreadCreateParams => ThreadSummary;
+    CommandOutputRead = "command.output": CommandOutputParams => crate::item::CommandOutput;
+    SideLaunch = "thread.launchSide": SideLaunchParams => ThreadSummary;
+    ThreadLaunch = "thread.launch": ThreadLaunchParams => ThreadSummary;
+    MessageDispatch = "message.dispatch": MessageDispatchParams => MessageAccepted;
     ThreadProvision = "thread.provision": ThreadProvisionParams => ThreadSummary;
     ThreadFork = "thread.fork": ThreadForkParams => ThreadSummary;
     ThreadUpdate = "thread.update": ThreadUpdateParams => ThreadSummary;
@@ -701,18 +863,21 @@ op_table! {
 
     MessageSend = "message.send": MessageSendParams => MessageAccepted;
     AttachmentUpload = "attachment.upload": AttachmentUploadParams => crate::attachment::Attachment;
+    AttachmentPrepare = "attachment.prepare": AttachmentPrepareParams => crate::attachment::UploadGrant;
+    AttachmentDiscard = "attachment.discard": AttachmentDiscardParams => Empty;
     AttachmentImageRead = "attachment.image.read": AttachmentImageParams => WorkspaceImageContent;
     HtmlRenderRead = "html_render.read": HtmlRenderParams => HtmlRenderContent;
+    CancelTurn = "turn.cancel": CancelTurnParams => Empty;
     RunCancel = "run.cancel": ThreadRef => Empty;
     PermissionResolve = "permission.resolve": PermissionResolveParams => Empty;
     QuestionAnswer = "question.answer": QuestionAnswerParams => Empty;
     SecretAnswer = "secret.answer": SecretAnswerParams => Empty;
     CheckpointRollback = "checkpoint.rollback": CheckpointRollbackParams => CheckpointRollbackResult;
 
-    WorkspaceEntriesList = "workspace.entries": WorkspaceEntriesParams => WorkspaceEntries;
+    WorkspaceEntriesList = "workspace.entries": WorkspaceEntriesParams => WorkspaceEntries, content;
     WorkspaceSearchQuery = "workspace.search": WorkspaceSearchParams => WorkspaceSearch;
-    WorkspaceFileRead = "workspace.file.read": WorkspaceFileParams => WorkspaceFileContent;
-    WorkspaceImageRead = "workspace.image.read": WorkspaceFileParams => WorkspaceImageContent;
+    WorkspaceFileRead = "workspace.file.read": WorkspaceFileParams => WorkspaceFileContent, content;
+    WorkspaceImageRead = "workspace.image.read": WorkspaceFileParams => WorkspaceImageContent, content;
     ToolOutputImageRead = "tool.output.image.read": ToolOutputImageParams => WorkspaceImageContent;
     EditorList = "editor.list": Empty => Vec<EditorInfo>;
     EditorOpen = "editor.open": EditorOpenParams => Empty;
@@ -738,14 +903,14 @@ op_table! {
     ThreadLinkPullRequest = "thread.pull_request.link": ThreadLinkPullRequestParams => Empty;
     ThreadWatchPullRequest = "thread.pull_request.watch": crate::pull_request::ThreadWatchPullRequestParams => Empty;
     ThreadUnlinkPullRequest = "thread.pull_request.unlink": ThreadUnlinkPullRequestParams => Empty;
-    PullRequestPanelGet = "pull_request.panel": PullRequestPanelRequest => Box<PullRequestPanel>;
+    PullRequestPanelGet = "pull_request.panel": PullRequestPanelRequest => Box<PullRequestPanel>, panel;
     PullRequestPanelAct = "pull_request.act": PullRequestPanelActionRequest => PullRequestPanelActionResult;
     PullRequestPanelStackGet = "pull_request.panel_stack": PanelStackTarget => Option<PullRequestPanelStack>;
     PullRequestStackRebase = "pull_request.stack_rebase": PullRequestStackRebaseRequest => u32;
     ThreadLinkIssue = "thread.issue.link": crate::issue::LinkThreadIssueParams => Empty;
     ThreadUnlinkIssue = "thread.issue.unlink": crate::issue::ThreadIssueRef => Empty;
     IssueCommentsGet = "sourceControl.issue.comments": crate::issue::IssueCommentsRequest => crate::issue::IssueCommentsPage;
-    ThreadIssueGet = "thread.issue.get": crate::issue::ThreadIssueRef => Box<crate::issue::IssueDetail>;
+    ThreadIssueGet = "thread.issue.get": crate::issue::ThreadIssueRef => Box<crate::issue::IssueDetail>, content;
     ThreadIssueSetState = "thread.issue.set_state": crate::issue::SetThreadIssueStateParams => Empty;
 
     WorktreeList = "worktree.list": Empty => crate::worktree::WorktreeList;

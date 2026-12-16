@@ -14,13 +14,17 @@ pub mod model_picker;
 #[cfg(feature = "remote")]
 pub mod net;
 pub mod onboarding;
+pub mod outbox;
+mod preferences;
 pub mod project_grouping;
 pub mod pull_requests;
 pub mod read_cache;
 pub mod secret;
+pub mod side;
 pub mod store;
 pub mod thread;
 pub mod updates;
+pub mod upload;
 pub mod usage;
 pub mod workspace;
 

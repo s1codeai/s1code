@@ -27,7 +27,16 @@ impl<K: PartialEq, V> ReadCache<K, V> {
     }
 
     pub fn get(&mut self, key: &K, now: Duration, fresh_for: Duration) -> Option<(&V, bool)> {
-        let index = self.entries.iter().position(|item| item.key == *key)?;
+        self.find(|candidate| candidate == key, now, fresh_for)
+    }
+
+    pub fn find(
+        &mut self,
+        matches: impl Fn(&K) -> bool,
+        now: Duration,
+        fresh_for: Duration,
+    ) -> Option<(&V, bool)> {
+        let index = self.entries.iter().position(|item| matches(&item.key))?;
         let mut entry = self.entries.remove(index)?;
         if now.checked_sub(entry.touched)? >= RETENTION {
             return None;

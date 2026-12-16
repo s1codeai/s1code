@@ -86,6 +86,7 @@ impl DaemonClient {
             version: PROTOCOL_VERSION,
             client_name: client_name.to_owned(),
             client_version: s1_protocol::update::VERSION.to_owned(),
+            joins_parts: false,
         })
         .await
     }

@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { openSeededThread } from "./checkout";
 import { startPeer } from "./daemon";
+import { connectedTo } from "./pairing";
 
 test("pairing through the dialog adds a remote environment that restores after reload and disconnects when revoked", async ({ page }) => {
   const peer = await startPeer();
@@ -37,8 +39,7 @@ test("pairing through the dialog adds a remote environment that restores after r
     const observer = await page.context().newPage();
     await observer.goto("/");
     await expect(observer.getByTestId("sidebar")).toBeVisible();
-    const registered = observer.waitForEvent("websocket", ws => new URL(ws.url()).host === invitation.host)
-      .then(ws => ws.waitForEvent("framereceived", frame => frame.payload.toString().includes('"projects"')));
+    const registered = connectedTo(observer, invitation.host);
     await dialog.getByTestId("pair-connect").click();
     await registered;
     await observer.close();
@@ -79,13 +80,9 @@ test("pairing through the dialog adds a remote environment that restores after r
       await done;
       db.close();
     });
-    const synchronized = page.waitForEvent("websocket", ws => new URL(ws.url()).host === invitation.host)
-      .then(async ws => {
-        await ws.waitForEvent("framereceived", frame => frame.payload.toString().includes('"projects"'));
-        return ws;
-      });
+    const restored = connectedTo(page, invitation.host);
     await page.reload();
-    const remote = await synchronized;
+    const remote = await restored;
     expect(new URL(remote.url()).searchParams.has("dpop")).toBe(true);
     const device = command("devices", "list").split("\n").find(line => line.includes("Browser fixture"));
     expect(device).toContain("\tpaired\t");
@@ -95,4 +92,12 @@ test("pairing through the dialog adds a remote environment that restores after r
   } finally {
     await peer.stop();
   }
+});
+
+test("a page served over plain HTTP connects without the calls browsers keep for secure pages", async ({ page }) => {
+  await page.addInitScript(() => {
+    for (const reserved of ["randomUUID", "subtle"]) Object.defineProperty(Crypto.prototype, reserved, { value: undefined });
+  });
+  await openSeededThread(page);
+  await expect(page.getByTestId("composer-input")).toBeVisible();
 });

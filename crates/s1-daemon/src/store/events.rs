@@ -1,6 +1,9 @@
 use super::*;
 
 use s1_protocol::git_action::{GitActionProgressEvent, GitActionProgressKind};
+use s1_protocol::ops::HistoryWindow;
+
+const REPLAY_BYTES: usize = 512 * 1024;
 
 const GIT_OUTPUT_EVENT_LIMIT: u32 = 192;
 const GIT_LIFECYCLE_EVENT_LIMIT: u32 = 64;
@@ -32,15 +35,186 @@ fn pending_questions(conn: &Connection, thread: &ThreadId) -> StoreResult<u64> {
     )?)
 }
 
-fn projected_items<P: rusqlite::Params>(
+fn decode_events(rows: Vec<(u64, String)>) -> StoreResult<Vec<(u64, ThreadEvent)>> {
+    rows.into_iter()
+        .map(|(seq, json)| {
+            let mut event = serde_json::from_str(&json)?;
+            if let ThreadEvent::Item { item } = &mut event {
+                tool_images::project_item(item);
+            }
+            Ok((seq, event))
+        })
+        .collect()
+}
+
+fn projected_items(
     conn: &Connection,
-    sql: &str,
-    params: P,
-) -> StoreResult<Vec<Item>> {
-    row::json_filter_map(conn, sql, params, |mut item: Item| {
+    thread: &ThreadId,
+    before: Option<i64>,
+    limit: u32,
+    compact: bool,
+) -> StoreResult<(Vec<Item>, bool)> {
+    let (sql, window) = match before {
+        None => (
+            "SELECT payload_json, turn_id FROM thread_items WHERE thread_id = ?1
+                  ORDER BY first_seq DESC LIMIT ?2",
+            HistoryWindow::RECENT,
+        ),
+        Some(_) => (
+            "SELECT payload_json, turn_id FROM thread_items WHERE thread_id = ?1 AND first_seq < ?3
+                      ORDER BY first_seq DESC LIMIT ?2",
+            HistoryWindow::EARLIER,
+        ),
+    };
+    let budget = if compact {
+        window.bytes
+    } else {
+        HistoryWindow::RECENT.bytes
+    };
+    let mut statement = conn.prepare_cached(sql)?;
+    let count = i64::from(limit) + 1;
+    let mut rows = match before {
+        Some(seq) => statement.query(params![thread.as_str(), count, seq])?,
+        None => statement.query(params![thread.as_str(), count])?,
+    };
+    let mut items = Vec::new();
+    let mut prompts = window.turns();
+    let mut bytes = 0;
+    let mut buffer = Vec::new();
+    while let Some(row) = rows.next()? {
+        if items.len() >= limit as usize
+            || (prompts.full() && !prompts.includes(&row.id::<TurnId>(1)?))
+        {
+            return Ok((items, true));
+        }
+        let mut item: Item = row.json(0)?;
         tool_images::project_item(&mut item);
-        Some(item)
-    })
+        if compact {
+            item.compact_command();
+            prompts.record(&item);
+        }
+        buffer.clear();
+        serde_json::to_writer(&mut buffer, &item)?;
+        bytes += buffer.len();
+        if !items.is_empty() && bytes > budget {
+            return Ok((items, true));
+        }
+        items.push(item);
+    }
+    Ok((items, false))
+}
+
+impl TimelineReader<'_> {
+    pub(crate) fn git_progress_through(
+        &self,
+        thread: &ThreadId,
+        seq: u64,
+    ) -> StoreResult<Vec<GitActionProgressEvent>> {
+        row::json_filter_map(
+            self.0,
+            "SELECT payload_json FROM thread_events INDEXED BY idx_events_item
+             WHERE thread_id = ?1 AND item_id IS NULL AND event_type = 'git_action_progress'
+               AND seq <= ?2 ORDER BY seq",
+            params![thread.as_str(), row::to_db(seq)],
+            |event: ThreadEvent| match event {
+                ThreadEvent::GitActionProgress { progress } => Some(*progress),
+                other => {
+                    tracing::error!(thread = %thread, event = other.event_type(), "invalid Git progress row");
+                    None
+                }
+            },
+        )
+    }
+
+    pub(crate) fn replay(
+        &self,
+        thread: &ThreadId,
+        after_seq: u64,
+        limit: u32,
+    ) -> StoreResult<Option<Vec<(u64, ThreadEvent)>>> {
+        let Ok(after) = i64::try_from(after_seq) else {
+            return Ok(None);
+        };
+        let raw = {
+            let conn = self.0;
+            let last: i64 = conn.query_row(
+                "SELECT last_seq FROM threads WHERE thread_id = ?1",
+                [thread.as_str()],
+                |row| row.get(0),
+            )?;
+            if after >= last {
+                return Ok((after == last).then(Vec::new));
+            }
+            let mut select = conn.prepare_cached(
+                "SELECT seq, octet_length(payload_json), payload_json FROM thread_events
+                 WHERE thread_id = ?1 AND seq > ?2 ORDER BY seq LIMIT (?3 + 1)",
+            )?;
+            let mut rows = select.query(params![thread.as_str(), after, limit])?;
+            let mut bytes = 0;
+            let mut raw = Vec::new();
+            while let Some(row) = rows.next()? {
+                bytes += row.unsigned(1)? as usize + 96;
+                if raw.len() == limit as usize || bytes > REPLAY_BYTES {
+                    return Ok(None);
+                }
+                raw.push((row.unsigned(0)?, row.get(2)?));
+            }
+            raw
+        };
+        decode_events(raw).map(Some)
+    }
+
+    pub(crate) fn snapshot_page(
+        &self,
+        thread: &ThreadId,
+        limit: u32,
+        compact: bool,
+    ) -> StoreResult<(u64, Vec<Item>, bool)> {
+        let conn = self.0;
+        let last_seq = conn
+            .query_row(
+                "SELECT last_seq FROM threads WHERE thread_id = ?1",
+                [thread.as_str()],
+                |r| r.unsigned(0),
+            )
+            .optional()?
+            .ok_or(StoreError::NotFound("thread"))?;
+        let (mut items, has_more) = projected_items(conn, thread, None, limit, compact)?;
+        let pending = queue::pending_messages(conn, thread)?;
+        items.reverse();
+        items.extend(pending);
+        Ok((last_seq, items, has_more))
+    }
+
+    pub(crate) fn history_page(
+        &self,
+        thread: &ThreadId,
+        before_item: &ItemId,
+        limit: u32,
+        compact: bool,
+    ) -> StoreResult<(Vec<Item>, bool)> {
+        let conn = self.0;
+        let anchor: Option<i64> = conn
+            .query_row(
+                "SELECT first_seq FROM thread_items WHERE thread_id = ?1 AND item_id = ?2",
+                params![thread.as_str(), before_item.as_str()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let anchor = match anchor {
+            Some(seq) => seq,
+            None if queue::pending_messages(conn, thread)?
+                .iter()
+                .any(|item| &item.item_id == before_item) =>
+            {
+                i64::MAX
+            }
+            None => return Err(StoreError::NotFound("item")),
+        };
+        let (mut items, has_more) = projected_items(conn, thread, Some(anchor), limit, compact)?;
+        items.reverse();
+        Ok((items, has_more))
+    }
 }
 
 impl Store {
@@ -80,25 +254,13 @@ impl Store {
         Ok(seq)
     }
 
+    #[cfg(test)]
     pub(crate) fn git_progress_through(
         &self,
         thread: &ThreadId,
         seq: u64,
     ) -> StoreResult<Vec<GitActionProgressEvent>> {
-        row::json_filter_map(
-            &self.conn.locked(),
-            "SELECT payload_json FROM thread_events INDEXED BY idx_events_item
-             WHERE thread_id = ?1 AND item_id IS NULL AND event_type = 'git_action_progress'
-               AND seq <= ?2 ORDER BY seq",
-            params![thread.as_str(), row::to_db(seq)],
-            |event: ThreadEvent| match event {
-                ThreadEvent::GitActionProgress { progress } => Some(*progress),
-                other => {
-                    tracing::error!(thread = %thread, event = other.event_type(), "invalid Git progress row");
-                    None
-                }
-            },
-        )
+        self.read_timeline(|reader| reader.git_progress_through(thread, seq))
     }
 
     pub fn append(
@@ -160,61 +322,35 @@ impl Store {
         after_seq: u64,
         limit: u32,
     ) -> StoreResult<Vec<(u64, ThreadEvent)>> {
-        row::list_with(
+        let rows = row::list(
             &self.conn.locked(),
-            "SELECT seq, payload_json FROM thread_events
-             WHERE thread_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3",
+            "SELECT seq, payload_json FROM thread_events WHERE thread_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3",
             params![thread.as_str(), row::to_db(after_seq), limit],
             |r| Ok((r.unsigned(0)?, r.get::<_, String>(1)?)),
-            |(seq, json)| {
-                let mut event = serde_json::from_str(&json)?;
-                if let ThreadEvent::Item { item } = &mut event {
-                    tool_images::project_item(item);
-                }
-                Ok(Some((seq, event)))
-            },
-        )
+        )?;
+        decode_events(rows)
     }
 
-    pub(crate) fn can_catch_up(
+    pub(crate) fn replay(
         &self,
         thread: &ThreadId,
         after_seq: u64,
-        limit: u64,
-    ) -> StoreResult<bool> {
-        let Ok(after_seq) = i64::try_from(after_seq) else {
-            return Ok(false);
-        };
-        Ok(self.conn.locked().query_row(
-            "SELECT last_seq >= ?2 AND NOT EXISTS(
-                SELECT 1 FROM thread_events WHERE thread_id = ?1 AND seq > ?2 LIMIT 1 OFFSET ?3)
-             FROM threads WHERE thread_id = ?1",
-            params![thread.as_str(), after_seq, row::to_db(limit)],
-            |r| r.get(0),
-        )?)
+        limit: u32,
+    ) -> StoreResult<Option<Vec<(u64, ThreadEvent)>>> {
+        self.read_timeline(|reader| reader.replay(thread, after_seq, limit))
     }
 
     pub fn snapshot(&self, thread: &ThreadId, limit: u32) -> StoreResult<(u64, Vec<Item>, bool)> {
-        let conn = self.conn.locked();
-        let last_seq = conn
-            .query_row(
-                "SELECT last_seq FROM threads WHERE thread_id = ?1",
-                [thread.as_str()],
-                |r| r.unsigned(0),
-            )
-            .optional()?
-            .ok_or(StoreError::NotFound("thread"))?;
-        let mut items = projected_items(
-            &conn,
-            "SELECT payload_json FROM thread_items WHERE thread_id = ?1
-             ORDER BY first_seq DESC LIMIT ?2",
-            params![thread.as_str(), limit + 1],
-        )?;
-        let has_more = items.len() > limit as usize;
-        items.truncate(limit as usize);
-        items.reverse();
-        items.extend(queue::pending_messages(&conn, thread)?);
-        Ok((last_seq, items, has_more))
+        self.snapshot_page(thread, limit, false)
+    }
+
+    pub(crate) fn snapshot_page(
+        &self,
+        thread: &ThreadId,
+        limit: u32,
+        compact: bool,
+    ) -> StoreResult<(u64, Vec<Item>, bool)> {
+        self.read_timeline(|reader| reader.snapshot_page(thread, limit, compact))
     }
 
     pub fn history(
@@ -223,34 +359,17 @@ impl Store {
         before_item: &ItemId,
         limit: u32,
     ) -> StoreResult<(Vec<Item>, bool)> {
-        let conn = self.conn.locked();
-        let anchor: Option<i64> = conn
-            .query_row(
-                "SELECT first_seq FROM thread_items WHERE thread_id = ?1 AND item_id = ?2",
-                params![thread.as_str(), before_item.as_str()],
-                |r| r.get(0),
-            )
-            .optional()?;
-        let anchor = match anchor {
-            Some(seq) => seq,
-            None if queue::pending_messages(&conn, thread)?
-                .iter()
-                .any(|item| &item.item_id == before_item) =>
-            {
-                i64::MAX
-            }
-            None => return Err(StoreError::NotFound("item")),
-        };
-        let mut items = projected_items(
-            &conn,
-            "SELECT payload_json FROM thread_items WHERE thread_id = ?1 AND first_seq < ?2
-             ORDER BY first_seq DESC LIMIT ?3",
-            params![thread.as_str(), anchor, limit + 1],
-        )?;
-        let has_more = items.len() > limit as usize;
-        items.truncate(limit as usize);
-        items.reverse();
-        Ok((items, has_more))
+        self.history_page(thread, before_item, limit, false)
+    }
+
+    pub(crate) fn history_page(
+        &self,
+        thread: &ThreadId,
+        before_item: &ItemId,
+        limit: u32,
+        compact: bool,
+    ) -> StoreResult<(Vec<Item>, bool)> {
+        self.read_timeline(|reader| reader.history_page(thread, before_item, limit, compact))
     }
 
     pub fn item(&self, thread: &ThreadId, item_id: &ItemId) -> StoreResult<Option<Item>> {

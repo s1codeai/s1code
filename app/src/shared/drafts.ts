@@ -1,9 +1,10 @@
 import { batch, signal } from "nsh";
 import { t } from "nsh/i18n";
-import { loadStored, writeStored } from "../lib/persisted";
+import { latestWrite, loadStored, writeStored } from "../lib/persisted";
 import { composerDrafts } from "../store/threads";
-import type { AttachmentPosition, AttachmentReason, AttachmentView, AttachOutcome, ThreadRef } from "../store/types";
+import type { AttachmentPosition, AttachmentReason, AttachmentView, AttachOutcome, ThreadRef, UploadView } from "../store/types";
 import { showToast } from "../ui/Toast";
+import { failureText } from "./failures";
 import { report } from "./feedback";
 
 const draftRevision = signal(0);
@@ -11,7 +12,8 @@ const attachmentRevision = signal(0);
 const draftFocus = signal<string | null>(null);
 const draftsKey = "composer-drafts";
 
-let savingDrafts: Promise<void> | null = Promise.resolve();
+let savingDrafts = true;
+const save = latestWrite(saveFailed);
 
 type DraftTarget = ThreadRef | null | undefined;
 
@@ -22,11 +24,11 @@ export async function restoreDrafts() {
     .then((saved) => composerDrafts.restore(saved ?? "{}"))
     .catch(() => "failed" as const);
   if (result === "failed") {
-    savingDrafts = null;
+    savingDrafts = false;
     showToast(() => t("composer.draftsUnavailable"), { tone: "error", key: draftsKey, detail: () => t("composer.draftsPaused") });
     return;
   }
-  savingDrafts ??= Promise.resolve();
+  savingDrafts = true;
   if (result === "partial") {
     showToast(() => t("composer.draftsPartial"), { tone: "error", key: draftsKey, detail: () => t("composer.draftsKept") });
   }
@@ -46,10 +48,19 @@ function refreshDrafts(attachments: boolean) {
 
 export function draftsChanged(attachments = true) {
   refreshDrafts(attachments);
+  saveDrafts();
+}
+
+composerDrafts.onChanged(saveDrafts);
+
+function saveDrafts() {
   if (!savingDrafts) return;
-  const snapshot = composerDrafts.snapshot();
-  if (snapshot == null) return saveFailed();
-  savingDrafts = savingDrafts.then(() => writeStored(draftsKey, snapshot)).catch(saveFailed);
+  void save(async () => {
+    if (!savingDrafts) return;
+    const snapshot = composerDrafts.snapshot();
+    if (snapshot == null) return saveFailed();
+    await writeStored(draftsKey, snapshot);
+  });
 }
 
 export function draftOf(target: DraftTarget | string): string {
@@ -61,10 +72,6 @@ export function draftOf(target: DraftTarget | string): string {
 export function draftReferenceOffsets(target: DraftTarget, text: string): ReadonlySet<number> {
   const key = keyOf(target);
   return new Set(key ? composerDrafts.referenceOffsets(key, text) : []);
-}
-
-export function draftContext(target: ThreadRef, text: string) {
-  return composerDrafts.context(composerDrafts.key(target.envId, target.threadId), text);
 }
 
 export type AttachmentEdit = { positions: AttachmentPosition[]; removed: string[] };
@@ -109,15 +116,22 @@ const rejections: Record<AttachmentReason, (name: string) => string> = {
   tooLarge: (name) => t("attachment.rejected.tooLarge", { name }),
   unreadable: (name) => t("attachment.rejected.unreadable", { name }),
   limit: () => t("attachment.rejected.limit"),
+  backlog: () => t("attachment.rejected.backlog"),
   unsupportedByAgent: () => t("attachment.rejected.unsupportedByAgent"),
   unavailable: () => t("attachment.rejected.unavailable"),
   persistFailed: (name) => t("attachment.rejected.persistFailed", { name }),
+  diskFull: () => t("attachment.rejected.diskFull"),
+  quota: () => t("attachment.rejected.quota"),
 };
 
-export async function attachToDraft(attach: () => Promise<AttachOutcome>, insert: (added: string[]) => void) {
-  const outcome = await attach().catch((): AttachOutcome => ({ added: [], rejected: [], code: "internal" }));
-  if (outcome.added.length) {
-    insert(outcome.added);
+export function uploadFailure(upload: UploadView, name: string): string {
+  return upload.reason ? rejections[upload.reason](name) : failureText(upload.code);
+}
+
+export function attachToDraft(outcome: AttachOutcome, insert: (added: string[]) => void) {
+  const added = outcome.ids.filter((id) => id !== null);
+  if (added.length) {
+    insert(added);
     draftsChanged();
   }
   for (const rejected of outcome.rejected) {

@@ -242,7 +242,8 @@ PR 面板和 MCP 合并工具都使用此处的默认合并方式。选择「上
 
 - `settings.update` 的 `provider_instance_mutation` 支持 `create`、`upsert`、`patch`、`remove`，以稳定的实例 ID 寻址。客户端分别提交提供方字段补丁和模型字段补丁（`agent_model_patch`），Daemon 按写入顺序合入当前设置。内置实例的 ID 等于驱动名，未覆盖的默认配置由 Daemon 提供。
 - 校验失败返回 `invalid_params`（带 `field`）或 `agent_not_found`。
-- 设置变化经环境流的 `settings_changed` 广播给所有客户端，环境快照里也带 `settings`。
+- 设置变化经环境流的 `settings_changed` 广播给所有客户端，环境快照里也带 `settings`。已订阅的客户端可在 `settings.update` 中请求 `receipt_only`，主机只回传这次广播的 `applied_seq`，避免重复发送整份设置。旧版主机仍回传完整设置。
+- 收藏、模型记忆、差异显示、对话默认值等偏好先在客户端预览。回执与对应的环境事件都到达后撤下预览，拒绝时只撤回该次修改，保留其他机器已确认的状态和本机后续选择。工作区改名、默认 Agent 和稀疏检出路径也先在各入口同步显示，最终以主机确认的名称、选项和规范化路径为准。重连以新快照为准。提供方安装、凭据和实际运行权限仍由主机核验。
 - 更新参数里的空字符串表示清除：对话的 `model_id`、`effort`、`service_tier`，工作区的默认提供方。
 - 文件写坏时 Daemon 用默认值启动，并把原文件另存为 `settings.json.invalid`。
 - 欢迎页的完成时间由客户端偏好保存。安装与登录操作在所选环境的 `Daemon` 运行，客户端重连后可按实例重取状态。登录链接、设备码和输入交互只返回给发起登录的会话。

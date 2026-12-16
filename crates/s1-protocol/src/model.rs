@@ -111,6 +111,10 @@ string_enum! {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Organization {
+    #[serde(default)]
+    pub revision: u64,
+    #[serde(default)]
+    pub configuration: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned_at: Option<Timestamp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

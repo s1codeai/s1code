@@ -8,7 +8,7 @@ use s1_claude::ClaudeProvider;
 use s1_protocol::event::{DeltaChannel, StopReason};
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, Question, QuestionOption};
 use s1_protocol::permission::{Decision, PermissionMode};
-use s1_provider::testing::{Lifelines, next, shutdown, turn_ended, until};
+use s1_provider::testing::{Lifelines, next, shutdown, turn_ended, until, user_prompt};
 use s1_provider::{
     ApprovalRequest, DriverCommand, DriverEvent, Provider, SessionConfig, SubagentUpdate,
 };
@@ -293,11 +293,11 @@ async fn prompt_during_an_interrupt_is_rejected_not_dropped() {
     .await;
     handle.send(DriverCommand::Interrupt);
     let held = gate.next().await;
-    handle.send(DriverCommand::prompt("late"));
-    let events = until(
-        &mut handle,
-        |e| matches!(e, DriverEvent::SteerRejected { text, .. } if text == "late"),
-    )
+    let late = user_prompt("late");
+    handle.send(DriverCommand::Prompt(late.clone()));
+    let events = until(&mut handle, |e| {
+        *e == DriverEvent::SteerRejected(late.clone())
+    })
     .await;
     assert!(!events.iter().any(turn_ended), "{events:?}");
     drop(held);
@@ -735,7 +735,7 @@ async fn bash_notifications_and_bare_monitor_wakes_each_accept_one_steer() {
         assert!(wake.iter().any(|event| matches!(event, DriverEvent::TextDone { text: Some(text), .. } if text == "steer received")), "{wake:?}");
         assert!(!wake.iter().any(|event| matches!(
             event,
-            DriverEvent::WakeStarted | DriverEvent::SteerRejected { .. }
+            DriverEvent::WakeStarted | DriverEvent::SteerRejected(_)
         )));
         handle.send(DriverCommand::prompt("hello"));
         let next = until(&mut handle, turn_ended).await;
@@ -824,12 +824,12 @@ async fn a_steer_the_cli_never_read_comes_back_when_it_exits() {
         |e| matches!(e, DriverEvent::Text { delta, .. } if delta == "working"),
     )
     .await;
-    handle.send(DriverCommand::prompt("unread result"));
+    let unread = user_prompt("unread result");
+    handle.send(DriverCommand::Prompt(unread.clone()));
     drop(gate.next().await);
     let events = until(&mut handle, |e| matches!(e, DriverEvent::Exited { .. })).await;
-    let rejected = events.iter().position(
-        |e| matches!(e, DriverEvent::SteerRejected { text, .. } if text == "unread result"),
-    );
+    let rejected = DriverEvent::SteerRejected(unread);
+    let rejected = events.iter().position(|e| *e == rejected);
     let ended = events.iter().position(turn_ended);
     assert!(rejected.is_some() && rejected < ended, "{events:?}");
 }

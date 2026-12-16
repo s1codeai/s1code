@@ -170,8 +170,8 @@ async fn catalog_scripts_settle_each_item_and_end_as_advertised() {
                 | DriverEvent::ApprovalWithdrawn { request_key } => {
                     assert!(awaiting.remove(&request_key))
                 }
-                DriverEvent::SteerRejected { text, .. } => {
-                    assert_eq!(text, "Save for later");
+                DriverEvent::SteerRejected(prompt) => {
+                    assert_eq!(prompt.text, "Save for later");
                     rejected = true;
                 }
                 DriverEvent::TurnEnded {

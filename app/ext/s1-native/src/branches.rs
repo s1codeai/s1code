@@ -1,5 +1,3 @@
-use std::cell::RefCell;
-
 use nsh_core::prelude::*;
 use s1_client_core::branch_picker::{self, BranchPicker};
 use s1_protocol::ids::{ProjectId, ThreadId};
@@ -9,10 +7,6 @@ use s1_protocol::workbench::{VcsRef, VcsRefFailure, WorkspaceSearchRoot};
 use crate::codes::{BranchFailure, FailureCode};
 use crate::rpc::{self, Failure};
 use crate::state::with_store;
-
-thread_local! {
-    static PICKER: RefCell<BranchPicker> = RefCell::default();
-}
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct BranchEntryView {
@@ -70,25 +64,47 @@ pub async fn load(
     more: bool,
     refresh: bool,
 ) -> Option<BranchPickerView> {
-    let (generation, params) =
-        PICKER.with_borrow_mut(|picker| picker.begin(&root, query, more, refresh))?;
+    if !more
+        && !refresh
+        && let Some(local) = crate::live::with_live(env_id, |live| {
+            let picker = &mut live.store.branches;
+            picker
+                .filter_loaded(&root, query)
+                .then(|| picker_view(picker, true))
+        })
+        .flatten()
+    {
+        return Some(local);
+    }
+    let (slot, (generation, params)) = crate::live::with_live(env_id, |live| {
+        Some((
+            live.generation,
+            live.store.branches.begin(&root, query, more, refresh)?,
+        ))
+    })??;
     let response = rpc::call::<VcsListRefs>(env_id, &params).await;
     match response {
-        Ok(page) => PICKER.with_borrow_mut(|picker| {
+        Ok(page) => crate::live::with_live(env_id, |live| {
             let repo = page.is_repo;
-            picker.complete(generation, page).then(|| BranchPickerView {
-                entries: picker.refs().iter().map(BranchEntryView::from).collect(),
-                has_more: picker.has_more(),
-                create_candidate: repo.then(|| picker.create_candidate()).flatten(),
-                pull_request_reference: repo.then(|| picker.pull_request_reference()).flatten(),
-                invalid_query: picker.invalid_query(),
-                error: None,
-            })
-        }),
+            let picker = &mut live.store.branches;
+            (live.generation == slot && picker.complete(generation, page))
+                .then(|| picker_view(picker, repo))
+        })?,
         Err(failure) => Some(BranchPickerView {
             error: Some(failure.code),
             ..Default::default()
         }),
+    }
+}
+
+fn picker_view(picker: &BranchPicker, repo: bool) -> BranchPickerView {
+    BranchPickerView {
+        entries: picker.refs().iter().map(BranchEntryView::from).collect(),
+        has_more: picker.has_more(),
+        create_candidate: repo.then(|| picker.create_candidate()).flatten(),
+        pull_request_reference: repo.then(|| picker.pull_request_reference()).flatten(),
+        invalid_query: picker.invalid_query(),
+        error: None,
     }
 }
 

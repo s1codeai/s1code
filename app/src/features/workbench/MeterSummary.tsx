@@ -2,7 +2,7 @@ import { locale, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
-import { reportAsync } from "../../shared/feedback";
+import { report as reportResult } from "../../shared/feedback";
 import { isOnline } from "../../store/session";
 import type { ContextReportView, ThreadView } from "../../store/types";
 import { drainLevel, fillLevel, GaugeRing, StackedBar, Swatch, type BarSegment, type GaugeLevel } from "../../ui/ContextBar";
@@ -158,7 +158,7 @@ function CompactRow(props: { thread: ThreadView }) {
     <If when={compactSupported(props.thread)}>
       <SummaryDivider />
       <SummaryItem label={t("context.compact")} testID="context-compact" disabled={!compactReady(props.thread)}
-        onPress={() => reportAsync(compactThread(props.thread))}>
+        onPress={() => reportResult(compactThread(props.thread))}>
         <SummaryIcon><Icon name="collapse-all" size={14} tone="3" hoverTone="1" /></SummaryIcon>
         <Txt grow lines={1}>{t("tools.compact")}</Txt>
         <If when={automatic()}>{(text) => <Txt size="small" tone="4" lines={1} tabular>{text()}</Txt>}</If>

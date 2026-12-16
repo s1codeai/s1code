@@ -1,25 +1,28 @@
+use s1_protocol::ops::{CancelTurn, CommandOutputRead, MessageDispatch, SideLaunch, ThreadLaunch};
 use std::future::{Future, ready};
 use std::path::Path;
 use std::sync::Arc;
 
+use s1_protocol::conditional;
 use s1_protocol::ops::{
     AcpRegistryList, AcpRegistryPrepare, AgentCatalog, AgentList, AgentRefresh, AgentSessionImport,
-    AttachmentImageRead, AttachmentUpload, CheckpointRollback, DaemonInfoGet, DaemonRestart,
-    EditorList, EditorOpen, Empty, GitActionInfoGet, GitCommitMessageGenerate, GitCommitsList,
-    GitDiffGet, GitHistoryGet, GitPull, GitRefsList, GitRunStackedAction, GitStatusRefresh,
-    GitSummaryGet, Hello, HtmlRenderRead, MessageSend, PermissionResolve, ProjectCloneCancel,
-    ProjectCloneRetry, ProjectCloneStart, ProjectCreate, ProjectCreateNew, ProjectEnsureScratch,
-    ProjectRemove, ProjectUpdate, ProjectWorktreeRefsGet, ProviderAuthCancel, ProviderAuthComplete,
-    ProviderAuthRespond, ProviderAuthStart, ProviderAuthState, ProviderInstallCancel,
-    ProviderInstallStart, ProviderInstallState, ProviderLogin, ProviderRefresh,
-    ProviderSetupTerminal, QuestionAnswer, RunCancel, SecretAnswer, SettingsGet, SettingsUpdate,
-    TerminalClose, TerminalList, TerminalOpen, TerminalResize, TerminalWrite, ThreadContextGet,
-    ThreadCreate, ThreadDelete, ThreadFork, ThreadMoveToWorktree, ThreadProvision,
-    ThreadSelectBranch, ThreadUpdate, ToolOutputImageRead, UsageSummaryGet, VcsCreateRef, VcsInit,
-    VcsListRefs, VcsSwitchRef, WorkspaceEntriesList, WorkspaceFileRead, WorkspaceImageRead,
-    WorkspaceSearchQuery, WorktreeBulkPreview, WorktreeBulkRemove, WorktreeCleanup,
-    WorktreeClearCaches, WorktreeList, WorktreeRefresh, WorktreeRemove, WorktreeRestore,
-    WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
+    AttachmentDiscard, AttachmentImageRead, AttachmentPrepare, AttachmentUpload,
+    CheckpointRollback, DaemonInfoGet, DaemonRestart, EditorList, EditorOpen, Empty,
+    GitActionInfoGet, GitCommitMessageGenerate, GitCommitsList, GitDiffGet, GitHistoryGet, GitPull,
+    GitRefsList, GitRunStackedAction, GitStatusRefresh, GitSummaryGet, Hello, HtmlRenderRead,
+    MessageSend, PermissionResolve, ProjectCloneCancel, ProjectCloneRetry, ProjectCloneStart,
+    ProjectCreate, ProjectCreateNew, ProjectEnsureScratch, ProjectRemove, ProjectUpdate,
+    ProjectWorktreeRefsGet, ProviderAuthCancel, ProviderAuthComplete, ProviderAuthRespond,
+    ProviderAuthStart, ProviderAuthState, ProviderInstallCancel, ProviderInstallStart,
+    ProviderInstallState, ProviderLogin, ProviderRefresh, ProviderSetupTerminal, QuestionAnswer,
+    RunCancel, SecretAnswer, SettingsGet, SettingsUpdate, TerminalClose, TerminalList,
+    TerminalOpen, TerminalResize, TerminalWrite, ThreadContextGet, ThreadCreate, ThreadDelete,
+    ThreadFork, ThreadMoveToWorktree, ThreadProvision, ThreadSelectBranch, ThreadUpdate,
+    ToolOutputImageRead, UsageSummaryGet, VcsCreateRef, VcsInit, VcsListRefs, VcsSwitchRef,
+    WorkspaceEntriesList, WorkspaceFileRead, WorkspaceImageRead, WorkspaceSearchQuery,
+    WorktreeBulkPreview, WorktreeBulkRemove, WorktreeCleanup, WorktreeClearCaches, WorktreeList,
+    WorktreeRefresh, WorktreeRemove, WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal,
+    WorktreeSetupRetry,
 };
 use s1_protocol::ops::{AgentUpdate, DaemonReleaseGet, DaemonUpdate};
 use s1_protocol::ops::{
@@ -59,11 +62,16 @@ async fn run<'a, O, F, Fut>(
 ) -> Result<Value, RpcError>
 where
     O: Op,
+    O::Output: Send + 'static,
     F: FnOnce(&'a Arc<Engine>, O::Params) -> Fut,
     Fut: Future<Output = Result<O::Output, RpcError>>,
 {
-    let params = request.params::<O>()?;
-    respond::<O>(Box::pin(handler(engine, params)).await)
+    let (params, previous) = conditional::params::<O>(request)?;
+    let output = Box::pin(handler(engine, params)).await?;
+    if let Some(tag) = previous {
+        return crate::engine::blocking(move || checked(output, tag)).await?;
+    }
+    respond::<O>(Ok(output))
 }
 
 async fn run_blocking<O, F>(
@@ -74,11 +82,24 @@ async fn run_blocking<O, F>(
 where
     O: Op,
     O::Params: Send + 'static,
+    O::Output: 'static,
     F: FnOnce(&Engine, O::Params) -> Result<O::Output, RpcError> + Send + 'static,
 {
-    let params = request.params::<O>()?;
+    let (params, previous) = conditional::params::<O>(request)?;
     let engine = engine.clone();
-    crate::engine::blocking(move || respond::<O>(handler(&engine, params))).await?
+    crate::engine::blocking(move || {
+        let output = handler(&engine, params)?;
+        match previous {
+            Some(tag) => checked(output, tag),
+            None => respond::<O>(Ok(output)),
+        }
+    })
+    .await?
+}
+
+fn checked<T: serde::Serialize>(output: T, tag: conditional::Check<T>) -> Result<Value, RpcError> {
+    let reply = tag.apply(output)?;
+    serde_json::to_value(reply).map_err(RpcError::internal)
 }
 
 fn respond<O: Op>(result: Result<O::Output, RpcError>) -> Result<Value, RpcError> {
@@ -103,7 +124,6 @@ macro_rules! routes {
 
         const DETACHED: &[&str] = &[$($detached::NAME,)+];
 
-        #[cfg(test)]
         const BLOCKING: &[&str] = &[$($blocking::NAME,)+];
 
         pub(crate) async fn handle(
@@ -148,23 +168,21 @@ routes! {
             .map(|_| ()))),
         ThreadUnlinkPullRequest => |e, p| ready(done(e.unlink_pull_request(&p.thread_id, &p.key).map(|_| ()))),
         UsageSummaryGet => |e, p| e.usage_summary(p),
-        ProjectCreate => |e, p| e.create_project(p),
-        ProjectUpdate => |e, p| e.update_project(p),
+        ProjectUpdate => |e, p| ready(e.update_project(p).map(|(project, _)| project)),
         ProjectRemove => |e, p| async move { done(e.remove_project(p).await) },
         ProjectEnsureScratch => |e, _| e.ensure_scratch_project(),
         ProjectWorktreeRefsGet => |e, p| e.project_worktree_refs(p),
         ProjectCloneStart => |e, p| e.start_project_clone(p),
         ProjectCloneCancel => |e, p| e.cancel_project_clone(p),
         ProjectCloneRetry => |e, p| e.retry_project_clone(p),
-        ThreadUpdate => |e, p| async move { e.update_thread_and_remember(&p).await },
         ThreadContextGet => |e, p| ready(e.thread_context(&p.thread_id)),
+        CancelTurn => |e,p| ready(done(e.cancel_turn(&p))),
         RunCancel => |e, p| ready(done(e.cancel_run(&p.thread_id))),
         QuestionAnswer => |e, p| async move { done(e.answer_client_question(p).await) },
         SecretAnswer => |e, p| async move { done(e.answer_secret(p).await) },
         PermissionResolve => |e, p| async move {
             done(e.resolve_permission(p.request_id, p.decision, None).await)
         },
-        CheckpointRollback => |e, p| e.roll_back(p),
         WorkspaceEntriesList => |e, p| e.workspace_entries(p),
         WorkspaceSearchQuery => |e, p| e.search_workspace(p),
         EditorList => |e, _| ready(Ok(e.editors())),
@@ -177,16 +195,11 @@ routes! {
         GitCommitsList => |e, p| async move {
             e.thread_git(&p.thread_id)?.commits(p.base.as_deref()).await
         },
-        GitActionInfoGet => |e, p| async move { e.git_action_info(&p.thread_id).await },
         WorktreeSetupCancel => |e, p| ready(done(e.cancel_setup(&p.thread_id))),
-        TerminalList => |e, p| e.list_terminals(p),
-        TerminalWrite => |e, p| async move { done(e.write_terminal(p).await) },
-        TerminalResize => |e, p| {
-            ready(done(e.terminals().resize(&p.terminal_id, p.cols, p.rows)))
-        },
         TerminalClose => |e, p| ready(done(e.terminals().close(&p.terminal_id))),
     }
     blocking {
+        CommandOutputRead => |e:&Engine,p| e.command_output(&p),
         WorkspaceFileRead => |e: &Engine, p| e.read_workspace_file(&p),
         WorkspaceImageRead => |e: &Engine, p| e.read_workspace_image(&p),
         ToolOutputImageRead => |e: &Engine, p| e.read_tool_output_image(&p),
@@ -216,6 +229,7 @@ routes! {
         ThreadIssueSetState => |e, p| async move { done(e.set_thread_issue_state(p).await.map_err(RpcError::from)) },
         GitResolvePullRequest => |e, p| e.resolve_pull_request(p),
         GitPreparePullRequestThread => |e, p| e.prepare_pull_request_thread(p),
+        ProjectCreate => |e, p| e.create_project(p),
         ProjectCreateNew => |e, p| e.create_named_project(p),
         SourceControlLookupRepository => |e, p| e.lookup_source_repository(p),
         SourceControlPublishPreviewGet => |e, p| async move {
@@ -266,13 +280,20 @@ routes! {
         ProviderRefresh => |e, p| e.refresh_provider(p),
         ProviderLogin => |e, p| e.provider_login(p),
         ThreadCreate => |e, p| e.create_thread(p),
+        ThreadUpdate => |e, p| async move { e.update_thread_and_remember(&p).await },
+        SideLaunch => |e,p| e.launch_side(p),
+        ThreadLaunch => |e, p| e.launch_thread(p),
+        MessageDispatch => |e, p| e.dispatch_message(p),
         ThreadProvision => |e, p| e.provision_thread(p),
         ThreadFork => |e, p| async move { e.fork_thread(&p).await },
         ThreadDelete => |e, p| async move { e.delete_thread(&p.thread_id).await },
         ThreadMoveToWorktree => |e, p| e.move_to_worktree(p, MoveOrigin::Client),
         MessageSend => |e, p| e.accept_message(p),
-        AttachmentUpload => |e, p| ready(e.upload_attachment(p)),
+        AttachmentUpload => |e, p| e.upload_attachment(p),
+        AttachmentPrepare => |e, p| e.prepare_attachment(p),
+        AttachmentDiscard => |e, p| async move { done(e.discard_attachments(p).await) },
         GitStatusRefresh => |e, p| e.refresh_git_status(p.thread_id),
+        GitActionInfoGet => |e, p| async move { e.git_action_info(&p.thread_id).await },
         PullRequestPanelGet => |e, p| e.pull_request_panel(p),
         PullRequestPanelAct => |e, p| e.act_on_pull_request(p),
         PullRequestStackGet => |e, p| e.native_pull_request_stack(p),
@@ -286,6 +307,12 @@ routes! {
         VcsCreateRef => |e, p| e.vcs_create_ref(p),
         ThreadSelectBranch => |e, p| e.select_thread_branch(p),
         TerminalOpen => |e, p| e.open_terminal(p),
+        TerminalList => |e, p| e.list_terminals(p),
+        TerminalWrite => |e, p| async move { done(e.write_terminal(p).await) },
+        TerminalResize => |e, p| {
+            ready(done(e.terminals().resize(&p.terminal_id, p.cols, p.rows)))
+        },
+        CheckpointRollback => |e, p| e.roll_back(p),
         WorktreeList => |e, _| e.managed_worktrees(),
         WorktreeRefresh => |e, _| async move {
             e.worktree_sizes.clear();
@@ -306,8 +333,25 @@ routes! {
     }
 }
 
+pub(crate) fn slow_read(op: &str) -> bool {
+    BLOCKING.contains(&op)
+        || matches!(
+            op,
+            GitSummaryGet::NAME
+                | GitDiffGet::NAME
+                | GitHistoryGet::NAME
+                | GitRefsList::NAME
+                | VcsListRefs::NAME
+                | GitCommitsList::NAME
+                | WorkspaceEntriesList::NAME
+                | WorkspaceSearchQuery::NAME
+                | ProjectWorktreeRefsGet::NAME
+                | UsageSummaryGet::NAME
+        )
+}
+
 pub(crate) fn is_detached(op: &str) -> bool {
-    DETACHED.contains(&op)
+    DETACHED.contains(&op) || slow_read(op)
 }
 
 #[cfg(test)]
@@ -373,6 +417,7 @@ mod tests {
         assert_eq!(
             BLOCKING,
             [
+                s1_protocol::ops::CommandOutputRead::NAME,
                 WorkspaceFileRead::NAME,
                 WorkspaceImageRead::NAME,
                 ToolOutputImageRead::NAME,

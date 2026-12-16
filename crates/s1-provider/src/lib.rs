@@ -26,7 +26,7 @@ pub mod version;
 pub use attachment::SavedAttachment;
 pub use driver::{
     ApprovalRequest, BackgroundTask, BoxFuture, DriverCommand, DriverEvent, DriverHandle,
-    Instruction, LaunchCommand, McpServerConfig, Provider, ProviderAccount, ProviderStatus,
+    Instruction, LaunchCommand, McpServerConfig, Prompt, Provider, ProviderAccount, ProviderStatus,
     SessionConfig, StartError, SubagentUpdate, TurnOptions,
 };
 pub use events::EventSink;

@@ -2,7 +2,6 @@ import { signal } from "nsh";
 import type { TerminalRef } from "../ui/Terminal";
 import { Client } from "s1-native";
 import { watch } from "../lib/reactive";
-import { onConnectionChanged } from "./session";
 
 const DEFAULT_COLS = 120;
 const DEFAULT_ROWS = 30;
@@ -24,12 +23,8 @@ function terminalAttach(
     if (chunk.kind === "exit") onExit(chunk.code ?? null);
     else onData(chunk.data, chunk.kind === "reset");
   });
-  const off = onConnectionChanged(envId, (connection) => {
-    if (connection === "online") void Client.terminalAttach(envId, id);
-  });
   void Client.terminalAttach(envId, id);
   return () => {
-    off();
     stop();
     void Client.terminalDetach(envId, id);
   };

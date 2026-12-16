@@ -11,8 +11,8 @@ use s1_protocol::permission::PermissionMode;
 use s1_protocol::task::InteractionMode;
 use s1_provider::json::str_of;
 use s1_provider::{
-    DriverCommand, DriverEvent, DriverHandle, EventSink, SavedAttachment, SessionConfig,
-    StartError, TurnOptions, expand_home,
+    DriverCommand, DriverEvent, DriverHandle, EventSink, Prompt, SessionConfig, StartError,
+    TurnOptions, expand_home,
 };
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -271,11 +271,6 @@ impl Session {
         for (_, tail) in self.tails.drain() {
             tail.stop();
         }
-    }
-
-    fn reject_steer(&self, text: &str, attachments: &[SavedAttachment]) {
-        self.events
-            .steer_rejected(text.to_owned(), attachments.to_vec());
     }
 
     fn live_process(&self) -> Option<&Process> {
@@ -637,9 +632,7 @@ impl Session {
 
     fn on_command(&mut self, command: DriverCommand) -> Flow {
         match command {
-            DriverCommand::Prompt {
-                text, attachments, ..
-            } => return self.on_prompt(&text, &attachments),
+            DriverCommand::Prompt(prompt) => return self.on_prompt(prompt),
             DriverCommand::Shutdown => return Flow::Stop,
             DriverCommand::Interrupt => self.on_interrupt(),
             DriverCommand::SetMode(mode) => self.desired_mode = mode,
@@ -657,7 +650,7 @@ impl Session {
         Flow::Continue
     }
 
-    fn on_prompt(&mut self, text: &str, attachments: &[SavedAttachment]) -> Flow {
+    fn on_prompt(&mut self, prompt: Prompt) -> Flow {
         self.idle_epoch += 1;
         let live = self.live_process().is_some();
         if self
@@ -665,10 +658,14 @@ impl Session {
             .as_ref()
             .is_some_and(|turn| turn.interrupted || !live)
         {
-            self.reject_steer(text, attachments);
+            self.events.steer_rejected(prompt);
             return Flow::Continue;
         }
-        let content = attachments::content(text, attachments, &mut self.attachment_budget);
+        let content = attachments::content(
+            &prompt.text,
+            &prompt.attachments,
+            &mut self.attachment_budget,
+        );
         if let Some(turn) = self.turn.as_mut() {
             match content {
                 Ok(content) => {
@@ -676,14 +673,13 @@ impl Session {
                     turn.steered = true;
                     turn.pending_steers.push(Steer {
                         uuid: uuid.clone(),
-                        text: text.to_owned(),
-                        attachments: attachments.to_vec(),
+                        prompt,
                     });
                     self.write(user_message_frame(&content, &uuid, Priority::Next));
                 }
                 Err(error) => {
                     tracing::warn!("steer rejected: {error}");
-                    self.reject_steer(text, attachments);
+                    self.events.steer_rejected(prompt);
                 }
             }
             return Flow::Continue;
@@ -729,7 +725,7 @@ impl Session {
         self.withdraw_pending();
         if let Some(mut turn) = self.turn.take() {
             for steer in std::mem::take(&mut turn.pending_steers) {
-                self.reject_steer(&steer.text, &steer.attachments);
+                self.events.steer_rejected(steer.prompt);
             }
             let mut out = Vec::new();
             turn.finish(
