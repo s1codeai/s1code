@@ -1,3 +1,4 @@
+import { ResultContext } from "../../ui/Result";
 import { batch, computed, Overlay, Scroll, signal, View, windowSize, type Bounds, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
@@ -147,6 +148,7 @@ function ToolRail(props: {
 }
 
 export function ThreadTools(props: { thread: ThreadView; width: number }) {
+  const resultPane = ResultContext();
   watch(() => localOnline() && props.thread.threadId, (ready) => { if (ready) void loadEditors(); });
   const crew = computed(() => crewStatus(props.thread));
   const links = computed(() => linkAttention(props.thread));
@@ -259,7 +261,7 @@ export function ThreadTools(props: { thread: ThreadView; width: number }) {
       <IconButton icon={workbenchOpen() ? "workbench-on" : "workbench"}
         label={workbenchOpen() ? t("workbench.hide") : t("workbench.show")} tip={{ shortcut: shortcuts.workbench }}
         onPress={toggleThreadWorkbench} testID={workbenchOpen() ? "close-workbench" : "toggle-workbench"} />
-      <If when={detailsOpen()}>
+      <If when={detailsOpen() && !resultPane?.reading()}>
         <Overlay anchor={anchor} placement="bottom" align="end" offset={14} margin={EDGE} style={{ pointerEvents: "box-none" }}
           onPosition={({ bounds }) => toolsBounds.set(bounds)}
           onPressOutside={dismissible() && !dialogShown() ? dismissTools : undefined}

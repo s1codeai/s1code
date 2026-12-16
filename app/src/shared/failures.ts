@@ -10,6 +10,7 @@ const texts: Record<FailureCode, (detail?: string | null) => string> = {
   permissionNotPending,
   alreadyResolved: permissionNotPending,
   permissionExpired: permissionNotPending,
+  resultContextUnsupported: () => t("result.unsupported"),
   emptyMessage: () => t("failure.emptyMessage"),
   draftOccupied: () => t("failure.draftOccupied"),
   unknownThread,

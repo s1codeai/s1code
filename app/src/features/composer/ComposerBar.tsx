@@ -2,11 +2,11 @@ import { computed, effect, resource, signal, untracked, View, type JSX, type Mod
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { nextFrame, pending, wait } from "../../lib/timers";
-import { agentsIn, isOnline, projectOf, threadOf, threads, agentOf } from "../../store/session";
+import { agentsIn, projectOf, threads, agentOf } from "../../store/session";
 import { launchOf } from "../../store/launches";
 import { composerDrafts, type AttachTarget, type ChosenFile } from "../../store/threads";
 import type { AttachOutcome, FollowUp, ProjectView } from "../../store/types";
-import { composerSearch, workspaceCatalog } from "../../store/workbench";
+import { composerSearch } from "../../store/workbench";
 import { Chip } from "../../ui/Chip";
 import { Frame } from "./Frame";
 import { IconButton } from "../../ui/IconButton";
@@ -24,13 +24,13 @@ import { report } from "../../shared/feedback";
 import { keyParts, ShortcutModifier, trackShortcutModifier } from "../../ui/keys";
 import { alternateSendShortcuts, sendShortcuts } from "../../shared/shortcuts";
 import { draftMedia, DraftAttachments } from "./Attachments";
+import { composerCatalog, ThreadCatalog } from "./catalog";
 import { createComposerEditor } from "./editor";
+import { MAX_UPLOAD_BYTES } from "./quotedFile";
 import { MentionList } from "./MentionPanel";
 import { createPickerPanel, MainPickerPanel, type PickerPanel } from "./ModelPicker";
 import { mainScope, ThreadScopeContext } from "../thread/scope";
 import { modelSuggestions, pathSuggestion, slashSuggestions, threadSuggestions, type BuiltinCommand, type Suggestion } from "./mentions";
-
-const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
 function PlusButton(props: { testID: string; onReference: () => void; onPickImages?: () => void; onPickFiles?: () => void; onDelegate?: () => void }) {
   return (
@@ -190,6 +190,10 @@ export function ComposerBar(props: {
     if (event.uris.length) take(target, composerDrafts.attachPaths(target, event.uris));
     if (event.files.length) take(target, composerDrafts.attachFiles(target, event.files));
   };
+  const shared = ThreadCatalog();
+  const local = composerCatalog(() => shared && props.threadId ? undefined : props);
+  const source = () => shared && props.threadId ? shared : local;
+  const catalog = () => source().view();
   const editor = createComposerEditor({
     envId: () => props.envId,
     modelLabel: (id, model) => modelName(agentOf(id, props.envId), model),
@@ -201,7 +205,7 @@ export function ComposerBar(props: {
     },
     onSend: (swap) => submit(swap),
   });
-  effect(() => editor.load(props.draft));
+  effect(() => editor.load(props.draft, source().invocations()));
   const resetWrap = () => wrapInset.set(undefined);
   watch(computed(() => props.plan?.active), resetWrap);
   watch(computed(() => props.attachments), resetWrap);
@@ -237,25 +241,6 @@ export function ComposerBar(props: {
       editor.session.focus();
     },
   );
-  const catalogKey = computed(() => {
-    const project = props.project;
-    if (!project || !props.agentId || !isOnline(project.envId)) return "";
-    const thread = props.threadId ? threadOf(props.threadId, project.envId) : undefined;
-    if (props.threadId && (!thread || thread.worktreeRemoved || thread.worktreeSetup)) return "";
-    return JSON.stringify([project.envId, project.projectId, thread?.worktreePath ?? project.workspaceRoot, props.agentId]);
-  });
-  const catalogLoad = resource(
-    () => catalogKey() || null,
-    async (key) => {
-      const { project, agentId } = props;
-      if (!project || !agentId) return undefined;
-      return { key, view: await workspaceCatalog(project, props.threadId ?? null, agentId) };
-    },
-  );
-  const catalog = () => {
-    const loaded = catalogLoad();
-    return catalogLoad.state() === "ready" && loaded?.key === catalogKey() && !loaded.view.error ? loaded.view : null;
-  };
   const trigger = computed(() => editor.mention()?.open ? editor.mention()?.key : undefined);
   const delegating = signal(false);
   const targets = () => agentsIn(props.envId).filter((agent) => agent.enabled && agent.available);
@@ -334,7 +319,7 @@ export function ComposerBar(props: {
     if (found && !suggestions().length) editor.closeList();
   });
   effect(() => {
-    if (trigger() === "slash" && !catalogLoad.loading() && !suggestions().length) editor.closeList();
+    if (trigger() === "slash" && !source().loading() && !suggestions().length) editor.closeList();
   });
   watch(editor.captured, ({ key, count }) => {
     if (!count) return;

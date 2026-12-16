@@ -5,7 +5,7 @@ import { iconSlot } from "./IconGroup";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
 import { turn, Pop, Spinner, Swap } from "./motion";
-import { boxRadius, boxSize, classes, focusRing, floating, type IconFit, type Tone } from "./styles";
+import { boxRadius, boxSize, ChatControls, classes, focusRing, floating, referenceHover, type IconFit, type Tone } from "./styles";
 import { Tip, type TipProps } from "./Tip";
 
 type IconButtonVariant = "plain" | "solid";
@@ -38,6 +38,9 @@ const looks: Record<IconButtonVariant, string> = {
 
 export function IconButton(props: IconButtonProps) {
   const solid = () => props.variant === "solid";
+  const chat = ChatControls();
+  const hoverTone = chat ? "reference" : "1";
+  const look = () => chat && !solid() ? `${referenceHover} selected:bg-reference-hover` : looks[props.variant ?? "plain"];
   const slot = iconSlot();
   const size = () => props.size ?? slot.size ?? 28;
   const restTone = () => props.tone ?? (props.selected || props.checked ? "1" : "3");
@@ -45,7 +48,7 @@ export function IconButton(props: IconButtonProps) {
     <Swap value={props.busy ? "busy" : props.icon}>
       <If when={!props.busy} else={<Spinner size={props.iconSize ?? 16} tone={solid() ? "on-ink" : restTone()} />}>
         <View class={turn} classList={{ "rotate-90": props.turned === true }}>
-          <Icon name={props.icon} size={props.iconSize ?? 16} tone={solid() ? "on-ink" : restTone()} hoverTone={solid() || props.tone ? undefined : "1"} />
+          <Icon name={props.icon} size={props.iconSize ?? 16} tone={solid() ? "on-ink" : restTone()} hoverTone={solid() || props.tone ? undefined : hoverTone} />
         </View>
       </If>
     </Swap>
@@ -56,7 +59,7 @@ export function IconButton(props: IconButtonProps) {
     return tip === undefined || tip === true ? <Tip label={props.label} /> : <Tip label={props.label} {...tip} />;
   };
   const frame = () => classes("group shrink-0 items-center justify-center disabled:opacity-40",
-    !props.disabled && "cursor-pointer", focusRing, boxSize[size()], solid() ? "" : boxRadius[size()], looks[props.variant ?? "plain"]);
+    !props.disabled && "cursor-pointer", focusRing, boxSize[size()], solid() ? "" : boxRadius[size()], look());
   const hitSlop = () => slot.hitSlop(isNarrow() ? (44 - size()) / 2 : 0);
   const content = () => <If when={props.badge} else={icon()}>
     <View class="relative">

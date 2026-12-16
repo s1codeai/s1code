@@ -64,6 +64,33 @@ test("an open turn with one segment lists its steps without a second disclosure"
   expect(rows.map((row) => row.kind)).toEqual(["worked", "step", "step", "text"]);
 });
 
+test("one tool between thoughts keeps three individual disclosures in chronological order", () => {
+  const items = ["thought", "execCommand", "thought"].map((kind, index) => ({
+    itemId: String(index), turnId: "turn", kind, status: "completed",
+  } as ItemView));
+  const input = {
+    ids: items.map(item => item.itemId), item: (id: string) => items[Number(id)], isToggled: () => false,
+  };
+  expect(buildRows({ ...input, turns: [] }).map(row => row.key)).toEqual(["item:0", "item:1", "item:2"]);
+  const live = buildRows({
+    ...input, turns: [{ turnId: "turn", startedAt: 5 } as TurnView],
+    item: id => id === "1" ? { ...input.item(id), status: "running" } as ItemView : input.item(id),
+  });
+  expect(live.flatMap(row => row.kind === "step" && row.tail ? [row.itemId] : [])).toEqual(["1"]);
+});
+
+test("only the latest active step in an open group carries the live treatment", () => {
+  const items = ["running", "running", "completed"].map((status, index) => ({
+    itemId: String(index), turnId: "turn", kind: "execCommand", status,
+  } as ItemView));
+  const rows = buildRows({
+    ids: items.map(item => item.itemId), item: id => items[Number(id)],
+    turns: [{ turnId: "turn", startedAt: 5 } as TurnView], isToggled: () => true,
+  });
+  expect(rows.filter(row => row.kind === "step" && row.tail).map(row => row.key)).toEqual(["item:1"]);
+  expect(rows[1]).toMatchObject({ kind: "explored", key: "activity:turn", open: true });
+});
+
 test("the restart marker precedes the reply even when work is folded", () => {
   const items = [
     { itemId: "restart", turnId: "t", kind: "system", systemCode: "restartContinuation", status: "completed" },
@@ -232,18 +259,17 @@ test("a running turn opens with the working row, folds thoughts and tools betwee
     });
   };
   const folded = build("running");
-  expect(folded.map((row) => row.kind)).toEqual(["bubble", "working", "explored", "text", "explored"]);
-  expect(folded.map((row) => row.gap)).toEqual([0, 24, 4, 8, 6]);
+  expect(folded.map((row) => row.kind)).toEqual(["bubble", "working", "explored", "text", "step", "step"]);
+  expect(folded.map((row) => row.gap)).toEqual([0, 24, 4, 8, 6, 2]);
   expect(folded[1]).toEqual({ kind: "working", key: "turn:turn", gap: 24, startedAt: 5 });
   expect(folded.flatMap((row) => (row.kind === "explored" ? [[row.itemIds, row.tail === true]] : [])))
-    .toEqual([[["1", "2", "3", "4"], false], [["6", "7"], true]]);
-  expect(build("completed").at(-1)).toMatchObject({ kind: "explored", tail: true });
-  expect(build("failed").map((row) => row.kind).slice(-2)).toEqual(["explored", "thinking"]);
+    .toEqual([[["1", "2", "3", "4"], false]]);
+  expect(build("completed").at(-1)).toMatchObject({ kind: "step", itemId: "7", tail: true });
+  expect(build("failed").map((row) => row.kind).slice(-2)).toEqual(["step", "thinking"]);
   const opened = build("completed", (key) => key === "explore:6");
   expect(opened.map((row) => (row.kind === "step" ? `${row.itemId}${row.tail ? "*" : ""}` : row.kind)))
-    .toEqual(["bubble", "working", "explored", "text", "explored", "6", "7"]);
-  expect(opened[4]).toMatchObject({ tail: true, open: true, key: folded[4]?.key });
-  expect(opened.slice(-2).map(row => row.gap)).toEqual([2, 2]);
+    .toEqual(["bubble", "working", "explored", "text", "6", "7*"]);
+  expect(opened[5]).toMatchObject({ key: folded[5]?.key });
 });
 
 test("thinking, a single step and a growing group share one live row without losing the disclosure key", () => {
@@ -260,7 +286,8 @@ test("thinking, a single step and a growing group share one live row without los
   const key = rows(1).at(-1)?.key;
   expect(rows(2).at(-1)).toMatchObject({ kind: "step", key, gap: 4 });
   expect(rows(3).map(row => row.kind)).toEqual(["bubble", "working", "explored", "step", "step"]);
-  expect(rows(3)[2]).toMatchObject({ key, open: true, tail: true });
+  expect(rows(3)[2]).toMatchObject({ key, open: true });
+  expect(rows(3)[3]).toMatchObject({ itemId: "1", tail: true });
   expect(rows(4)[2]).toMatchObject({ open: true, key: "explore:1" });
   expect(rows(4).at(-1)).toMatchObject({ kind: "thinking", key, gap: 6 });
 });
@@ -310,8 +337,8 @@ test("an opened turn keeps the segments it showed while running, and a turn that
   };
   const mixed = rowsOf(["thought", "readSearch", "agentMsg", "editDiff", "execCommand", "thought", "agentMsg"]);
   expect(mixed([])).toEqual(["worked", "text"]);
-  expect(mixed(["turn:turn"])).toEqual(["worked", "explored", "text", "explored", "text"]);
-  expect(mixed(["turn:turn", "explore:3"])).toEqual(["worked", "explored", "text", "explored", "3", "4", "5", "text"]);
+  expect(mixed(["turn:turn"])).toEqual(["worked", "0", "1", "text", "explored", "text"]);
+  expect(mixed(["turn:turn", "explore:3"])).toEqual(["worked", "0", "1", "text", "explored", "3", "4", "5", "text"]);
   expect(rowsOf(["thought", "readSearch", "execCommand", "agentMsg"])(["turn:turn"])).toEqual(["worked", "0", "1", "2", "text"]);
 });
 

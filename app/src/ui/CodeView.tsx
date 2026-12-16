@@ -4,6 +4,9 @@ export type CodeViewProps = {
   text: string;
   path: string;
   wrap: boolean;
+  inline?: "body" | "small";
+  lineNumbers?: boolean;
+  enlarged?: boolean;
   line?: number;
   testID?: string;
   onLinePress?: (line: number) => void;
@@ -11,6 +14,8 @@ export type CodeViewProps = {
 };
 
 export function CodeView(props: CodeViewProps) {
+  const fontSize = () => props.inline === "body" ? 13 : 12;
+  const lineHeight = () => props.inline === "small" ? 18 : 20;
   return (
     <BaseEditor
       testID={props.testID}
@@ -22,10 +27,16 @@ export function CodeView(props: CodeViewProps) {
       value={props.text}
       language={props.path}
       readOnly
-      lineNumbers
+      lineNumbers={props.lineNumbers !== false}
       softWrap={props.wrap}
-      fontSize={12}
-      class="min-h-0 flex-1"
+      fontSize={props.enlarged ? 16 : fontSize()}
+      lineHeight={props.enlarged ? 24 : lineHeight()}
+      minRows={props.inline ? 1 : undefined}
+      folding={!props.inline}
+      activeLine={!props.inline}
+      indentGuides={!props.inline}
+      classes={props.inline ? { lineNumber: "text-fg-4", content: "pr-3" } : undefined}
+      class={props.inline ? "w-full bg-transparent" : "min-h-0 flex-1"}
     />
   );
 }

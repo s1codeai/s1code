@@ -146,6 +146,8 @@ impl Grants {
 #[serde(rename_all = "camelCase")]
 pub struct Capabilities {
     #[serde(default)]
+    pub result_context: bool,
+    #[serde(default)]
     pub reliable_dispatch: bool,
     #[serde(default)]
     pub environment_sync: bool,
@@ -387,6 +389,17 @@ crate::string_enum! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn result_context_requires_an_explicit_capability() {
+        let mut host: Capabilities = serde_json::from_value(serde_json::json!({
+            "accessTokenRenewal": true, "reliableDispatch": true
+        }))
+        .unwrap();
+        assert!(!host.result_context);
+        host.result_context = true;
+        assert_eq!(serde_json::to_value(host).unwrap()["resultContext"], true);
+    }
 
     #[test]
     fn older_access_snapshots_lock_the_network_setting() {

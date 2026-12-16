@@ -14,8 +14,28 @@ export function safeDecode(text: string): string {
 
 export function baseName(path: string): string {
   const trimmed = path.endsWith("/") ? path.slice(0, -1) : path;
-  const index = trimmed.lastIndexOf("/");
+  const index = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
   return index >= 0 ? trimmed.slice(index + 1) : trimmed;
+}
+
+export function compactPaths(paths: string[]): Map<string, string> {
+  const names = new Map(paths.map(path => [path, baseName(path)]));
+  let pending = [...names.keys()];
+  while (pending.length > 1) {
+    const counts = new Map<string, number>();
+    for (const path of pending) {
+      const name = names.get(path) ?? path;
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    pending = pending.filter(path => {
+      const name = names.get(path) ?? path;
+      if (counts.get(name) === 1 || name.length >= path.length) return false;
+      const directory = path.slice(0, -name.length - 1);
+      names.set(path, `${baseName(directory)}/${name}`);
+      return true;
+    });
+  }
+  return names;
 }
 
 export type ImageSource = { url: string } | { path: string };

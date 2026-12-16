@@ -2,7 +2,8 @@ import { expect, test } from "nsh/test";
 import { setLocale, t } from "nsh/i18n";
 import agyEdit from "../../../../crates/s1-acp/tests/fixtures/agy-edit.json";
 import type { ApprovalView, ItemView, ThreadView } from "../../store/types";
-import { childStatus, describeItem, exploredSummary, subagentActive, thoughtLine } from "./describe";
+import { childStatus, describeItem, exploredSummary, subagentActive, thoughtLine, workedSummary } from "./describe";
+import { traceNames } from "./rows";
 
 function withLocale<T>(locale: string, run: () => T): T {
   setLocale(locale);
@@ -32,11 +33,16 @@ test("a stopped read keeps its target and reports its outcome", () => {
   expect(label.live).toBe(false);
 });
 
-test("command rows and mixed summaries omit exit codes and failure counts", () => {
-  const failed = { kind: "execCommand", status: "failed", exitCode: 1 } as ItemView;
+test("command rows distinguish failure, cancellation and duration without reporting exit codes on the group", () => {
+  const failed = { kind: "execCommand", status: "failed", command: "cargo test", exitCode: 1, durationMs: 1200 } as ItemView;
   const label = exploredSummary([failed, read("read", "alpha.txt", "completed")]);
   expect(label.trailer).toBe(undefined);
-  expect(describeItem(failed, undefined).trailer).toBe(undefined);
+  expect(describeItem(failed, undefined)).toMatchObject({ trailer: "failed", trailerTone: "destructive", duration: "1.2s" });
+  expect(describeItem({ ...failed, status: "completed" }, undefined).trailer).toBe("1.2s");
+  expect(describeItem({ ...failed, exitCode: null }, undefined).trailer).toBe("failed");
+  expect(describeItem({ ...failed, status: "cancelled" }, undefined)).toMatchObject({ verb: "Stopped", trailer: "1.2s", trailerTone: "4" });
+  expect(describeItem({ ...failed, status: "completed", exitCode: 0, outputTail: "error" }, undefined).trailer).toBe("1.2s");
+  withLocale("zh-CN", () => expect(describeItem(failed, undefined).trailer).toBe("失败"));
 });
 
 test("the recorded ACP edit keeps one identity as its status changes", () => {
@@ -64,6 +70,12 @@ test("web search uses search verbs and counts in both locales", () => {
   ] as const) {
     withLocale(locale, () => {
       const search = web("search", "completed");
+      const results = [
+        { url: "https://example.com/a" }, { url: "//example.com/a" }, { url: "file:///test" },
+        { snippet: "No link" }, { url: "https://example.com/b" },
+      ];
+      expect(describeItem({ ...search, webResults: results }, undefined).trailer).toBe(locale === "en" ? "2 sources" : "2 个来源");
+      expect(describeItem(search, undefined).trailer).toBeUndefined();
       expect(describeItem(web("search", "running"), undefined)).toMatchObject({ verb: running, object: "Rust Tokio" });
       expect(describeItem(search, undefined).verb).toBe(searched);
       expect(exploredSummary([search, search]).verb).toBe(count);
@@ -95,6 +107,18 @@ test("a move names both files without a zero diff", () => {
   expect(label.removed).toBeUndefined();
 });
 
+test("disambiguation spans reads and edits in the current workspace and keeps expanded paths intact", () => {
+  const first = read("read", "/project/src/chat/Message.tsx", "completed");
+  const move = {
+    kind: "editDiff", action: "move", status: "running", path: "src/files/Message.tsx", newPath: "test/files/Message.tsx", hunks: [],
+  } as unknown as ItemView;
+  const items = [first, { ...first, target: "src/chat/Message.tsx" }, move];
+  const paths = { root: "/project", names: traceNames(items, "/project") };
+  expect(describeItem(first, undefined, false, false, paths).object).toBe("chat/Message.tsx");
+  expect(describeItem(first, undefined, true, false, paths).object).toBe("src/chat/Message.tsx");
+  expect(exploredSummary(items, undefined, true, false, paths.root).object).toBe("src/files/Message.tsx → test/files/Message.tsx");
+});
+
 test("a settled summary prioritizes changes and commands, retaining their order and counting other calls", () => {
   const items = [
     read("read", "a", "completed"), read("search", "b", "completed"), read("read", "a", "completed"),
@@ -113,6 +137,15 @@ test("read and change summaries each count distinct paths and keep anonymous cal
     file, change, file, { ...file, target: "test/a" }, { ...file, target: "" },
     { ...change, action: "edit" }, { ...change, action: "delete", path: "test/a" },
   ]).verb).toBe("Read 3 files, Changed 2 files");
+});
+
+test("a worked summary requires a completed change with a known path and counts other commands once", () => {
+  const change = { kind: "editDiff", action: "edit", status: "completed", path: "src/Message.tsx" } as ItemView;
+  const command = { kind: "execCommand", status: "completed", command: "cargo test" } as ItemView;
+  expect(workedSummary([command, { ...change, status: "failed" }, { ...change, path: "" }])).toBeUndefined();
+  expect(workedSummary([change, change, command, { ...command, status: "cancelled" }])).toBe("Changed Message.tsx, Ran 1 command");
+  expect(workedSummary([change, { ...change, path: "test/Message.tsx" }])).toBe("Changed 2 files");
+  withLocale("zh-CN", () => expect(workedSummary([change, command])).toBe("改动 Message.tsx，运行 1 条命令"));
 });
 
 test("a live segment keeps the latest success between calls and never animates a failed or waiting action", () => {
@@ -160,7 +193,14 @@ test("a segment summary leaves thoughts out unless it holds nothing else", () =>
   const live = exploredSummary([read("read", "a", "completed"), { ...thought, status: "running", text: "Comparing both paths." }]);
   expect(live).toMatchObject({ verb: "Thinking", object: "Comparing both paths.", live: true, expandable: true });
   const opened = exploredSummary([read("read", "a", "completed"), { ...thought, status: "running", text: "Comparing both paths." }], undefined, true, true);
-  expect(opened).toMatchObject({ verb: "Thinking", object: undefined, live: true });
+  expect(opened).toMatchObject({ verb: "2 steps", trailer: "1 running", live: false });
+});
+
+test("an open live group counts activity without repeating the latest tool or animating a completed one", () => {
+  const calls = [read("read", "a", "running"), read("read", "b", "running"), read("list", "src", "completed")];
+  expect(exploredSummary(calls, undefined, true).object).toBe("b");
+  expect(exploredSummary(calls, undefined, true, true)).toMatchObject({ verb: "3 steps", trailer: "2 running", live: false });
+  expect(exploredSummary(calls.slice(-1), undefined, true, true).live).toBe(false);
 });
 
 test("zh-CN trace labels compose full lines cleanly across step kinds", () => {

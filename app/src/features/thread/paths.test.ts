@@ -1,5 +1,11 @@
 import { expect, test } from "nsh/test";
-import { imageSource } from "./paths";
+import { compactPaths, imageSource } from "./paths";
+
+test("compact paths keep only the suffix needed to distinguish different files", () => {
+  const paths = ["src/chat/Message.tsx", "test/chat/Message.tsx", "src/files/Message.tsx", "Message.tsx", "src/index.ts"];
+  const labels = compactPaths([...paths, ...paths]);
+  expect(paths.map(path => labels.get(path))).toEqual(["src/chat/Message.tsx", "test/chat/Message.tsx", "files/Message.tsx", "Message.tsx", "index.ts"]);
+});
 
 test("markdown images load host paths through the environment and URLs directly", () => {
   expect(imageSource("https://example.com/a.png")).toEqual({ url: "https://example.com/a.png" });

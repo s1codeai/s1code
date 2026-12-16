@@ -146,7 +146,7 @@ test("a pasted image is staged in the composer, sent with the message and shown 
   await app.waitFor("id:composer-input >> text:shot.png");
   await app.press("id:composer-bar-attachments >> label:Preview shot.png");
   await app.waitFor("id:dialog-close");
-  await app.waitFor("role:alertdialog[shot.png] >> role:image[shot.png]");
+  await app.waitFor("id:result-subject >> role:image[shot.png]");
   await app.press("id:dialog-close");
   await app.waitFor("id:dialog-close", { state: "gone" });
   await app.paste("id:composer-input", { files: [svg] });

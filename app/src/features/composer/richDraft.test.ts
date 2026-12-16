@@ -79,3 +79,26 @@ test("file names render as chips and attachment offsets survive multi-line edits
   expect(docToDraft(doc)).toBe(text);
   expect(editorDraft(doc).positions).toEqual([{ id: "photo", offset }, { id: "notes", offset }]);
 });
+
+test("quoted results keep their order and typed examples are left alone", () => {
+  const first = "[Code](s1-context://v1/result/result_a)";
+  const second = "[Table](s1-context://v1/result/result_b)";
+  const text = `🍊 ${first} ${second} and ${first}`;
+  const offsets = new Set([text.indexOf(first), text.indexOf(second)]);
+  const doc = draftToDoc(text, label, offsets);
+  expect(doc.content?.[0]?.content?.filter(node => node.type === "mention").map(node => node.attrs?.id)).toEqual([first, second]);
+  expect(docToDraft(doc)).toBe(text);
+  expect(messageSegments(text, offsets).at(-1)).toEqual({ kind: "text", text: ` and ${first}` });
+});
+
+test("only catalog invocations become chips, preserving commands, skills and literal examples", () => {
+  const tokens = new Map<string, "command" | "skill">([["/compact", "command"], ["/review", "skill"], ["$inspect", "skill"]]);
+  const draft = "/compact with /review $inspect\nKeep /compact /tmp/review `/review` and /unknown\n~~~\n$inspect\n~~~";
+  const doc = draftToDoc(draft, label, undefined, [], tokens);
+  expect(docToDraft(doc)).toBe(draft);
+  const chips = doc.content?.flatMap(block => block.content?.filter(node => node.type === "mention").map(node => node.attrs?.id) ?? []);
+  expect(chips).toEqual(["command:/compact", "skill:/review", "skill:$inspect"]);
+  const sent = messageSegments(draft, undefined, 0, tokens);
+  expect(sent.filter(s => s.kind === "skill" || s.kind === "command").map(s => s.text)).toEqual(["/compact", "/review", "$inspect"]);
+  expect(sent.map(s => s.text).join("")).toBe(draft);
+});

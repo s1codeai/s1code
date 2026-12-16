@@ -1,6 +1,6 @@
-import { computed, resource, signal, View, WebView, type JSX } from "nsh";
+import { cleanup, computed, resource, signal, View, WebView, type JSX } from "nsh";
 import { watch } from "../lib/reactive";
-import { clampHeight, readHeight } from "./renderPage";
+import { clampHeight, readFrameQuote, readHeight } from "./renderPage";
 
 const UNAVAILABLE = "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM";
 
@@ -14,6 +14,8 @@ export type RenderFrameProps = {
   scrollable?: boolean;
   onEmpty?: () => void;
   onHeight?: (height: number) => void;
+  onHoverChange?: (hovered: boolean) => void;
+  onQuoteChange?: (text: string | null) => void;
 };
 
 export function RenderFrame(props: RenderFrameProps) {
@@ -21,10 +23,23 @@ export function RenderFrame(props: RenderFrameProps) {
   const missing = signal(false);
   const measured = signal<number | null>(null);
   const document = computed(() => props.document);
-  watch(document, () => measured.set(null));
+  watch(document, () => {
+    measured.set(null);
+    props.onHoverChange?.(false);
+    props.onQuoteChange?.(null);
+  });
+  cleanup(() => props.onHoverChange?.(false));
   const accept = (data: string) => {
+    if (data.length > 24_600) return;
+    if (data === "s1-hover-in" || data === "s1-hover-out") {
+      props.onHoverChange?.(data === "s1-hover-in");
+      return;
+    }
     const height = readHeight(data);
-    if (height === null) return;
+    if (height === null) {
+      props.onQuoteChange?.(readFrameQuote(data));
+      return;
+    }
     if (height === 0 && props.onEmpty) {
       props.onEmpty();
       return;

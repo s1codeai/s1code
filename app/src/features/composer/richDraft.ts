@@ -1,14 +1,28 @@
 import type { AttachmentPosition } from "../../store/types";
 import type { RichNodeJSON } from "../../ui/RichEditor";
+import { markdownSpans } from "./markdownMarks";
 import { safeDecode } from "../thread/paths";
+
+export type InvocationKind = "command" | "skill";
+export type Invocations = ReadonlyMap<string, InvocationKind>;
+
+export function invocationId(kind: InvocationKind, token: string) {
+  return kind + ":" + token;
+}
+
+export function invocationKind(id: string): InvocationKind | undefined {
+  if (id.startsWith("skill:")) return "skill";
+  if (id.startsWith("command:")) return "command";
+  return undefined;
+}
 
 export type MentionAttrs = { id: string; label: string };
 
 const THREAD_ID = "thread:";
 const CONTEXT_HREF = "s1-context://v1/thread/";
-export type SelectionKind = "review-comment" | "terminal" | "mention";
+export type SelectionKind = "review-comment" | "terminal" | "mention" | "result";
 
-const TOKENS = /model:([^\s/]+)\/(\S+)|\[([^[\]\n]{0,512})\]\(s1-context:\/\/v1\/(thread|review-comment|terminal|mention)\/([A-Za-z0-9_-]{1,128})\)|\[([^[\]\n]{1,512})\]\(\.\/([^)\s]{1,1024})\)/g;
+const TOKENS = /model:([^\s/]+)\/(\S+)|\[([^[\]\n]{0,512})\]\(s1-context:\/\/v1\/(thread|review-comment|terminal|mention|result)\/([A-Za-z0-9_-]{1,128})\)|\[([^[\]\n]{1,512})\]\(\.\/([^)\s]{1,1024})\)|(?<!\S)([/$][\p{L}\p{N}_.:-]+)(?=$|[\s,，。!?！？;；])/gu;
 
 export function mentionId(token: string): string {
   const thread = /^\[[^[\]\n]*\]\(s1-context:\/\/v1\/thread\/([A-Za-z0-9_-]+)\)$/.exec(token);
@@ -23,6 +37,7 @@ export const threadToken = (label: string, threadId: string) => `[${label}](${CO
 
 export function mentionText(attrs: MentionAttrs): string {
   if (attrs.id.startsWith(THREAD_ID)) return threadToken(attrs.label, attrs.id.slice(THREAD_ID.length));
+  if (invocationKind(attrs.id)) return attrs.id.slice(attrs.id.indexOf(":") + 1);
   return attrs.id;
 }
 
@@ -48,26 +63,50 @@ export function docToDraft(doc: RichNodeJSON): string {
 
 export type MessageSegment =
   | { kind: "text"; text: string }
+  | { kind: "command"; text: string }
+  | { kind: "skill"; text: string }
   | { kind: "model"; text: string; agentId: string; modelId: string }
   | { kind: "thread"; text: string; threadId: string; title: string }
   | { kind: "context"; text: string; contextKind: SelectionKind; contextId: string; label: string }
   | { kind: "file"; text: string; path: string; label: string };
 
-export function messageSegments(text: string, contextOffsets?: ReadonlySet<number>, textOffset = 0): MessageSegment[] {
+function protectedRanges(text: string, tokens?: Invocations) {
+  if (!tokens || (!text.includes("`") && !text.includes("~~~") && !text.includes("]("))) return [];
+  const lines = text.split("\n");
+  let next = 0;
+  const offsets = lines.map(line => {
+    const start = next;
+    next += line.length + 1;
+    return start;
+  });
+  return markdownSpans(lines, offsets).filter(s => s.style === "code" || s.style === "fence" || s.style === "link");
+}
+
+export function messageSegments(text: string, contextOffsets?: ReadonlySet<number>, textOffset = 0, tokens?: Invocations) {
+  return segments(text, contextOffsets, textOffset, tokens, protectedRanges(text, tokens));
+}
+
+function segments(text: string, contextOffsets: ReadonlySet<number> | undefined, textOffset: number,
+  tokens: Invocations | undefined, ranges: ReturnType<typeof protectedRanges>): MessageSegment[] {
   const out: MessageSegment[] = [];
   let cursor = 0;
   for (const match of text.matchAll(TOKENS)) {
     const start = match.index;
-    const [source, agentId, modelId = "", title = "", kind, contextId = "", label = "", path] = match;
+    const [source, agentId, modelId = "", title = "", kind, contextId = "", label = "", path, token] = match;
+    const at = textOffset + start;
+    const action = token && tokens?.get(token);
+    if (token && (!action || (action === "command" && at !== 0) || ranges.some(r => at >= r.from && at < r.to))) continue;
     if (kind && kind !== "thread" && contextOffsets && !contextOffsets.has(textOffset + start)) continue;
     if (start > cursor) out.push({ kind: "text", text: text.slice(cursor, start) });
-    if (agentId) {
+    if (action) {
+      out.push({ kind: action, text: source });
+    } else if (agentId) {
       out.push({ kind: "model", text: source, agentId, modelId });
     } else if (path) {
       out.push({ kind: "file", text: source, path: safeDecode(path), label });
     } else if (kind === "thread") {
       out.push({ kind: "thread", text: source, threadId: contextId, title });
-    } else if (kind === "review-comment" || kind === "terminal" || kind === "mention") {
+    } else if (kind === "review-comment" || kind === "terminal" || kind === "mention" || kind === "result") {
       out.push({ kind: "context", text: source, contextKind: kind, contextId, label: title });
     }
     cursor = start + source.length;
@@ -91,6 +130,9 @@ function textNodes(text: string): RichNodeJSON[] {
 function lineNodes(segments: MessageSegment[], modelLabel: (instanceId: string, model: string) => string): RichNodeJSON[] {
   return segments.flatMap((segment): RichNodeJSON | RichNodeJSON[] => {
     if (segment.kind === "text") return textNodes(segment.text);
+    if (segment.kind === "command" || segment.kind === "skill") {
+      return { type: "mention", attrs: { id: invocationId(segment.kind, segment.text), label: segment.text } };
+    }
     if (segment.kind === "file" || segment.kind === "context") return { type: "mention", attrs: { id: segment.text, label: segment.label } };
     const attrs: MentionAttrs =
       segment.kind === "model"
@@ -109,7 +151,9 @@ export function draftToDoc(
   modelLabel: (instanceId: string, model: string) => string,
   contextOffsets?: ReadonlySet<number>,
   positions: AttachmentPosition[] = [],
+  tokens?: Invocations,
 ): RichNodeJSON {
+  const ranges = protectedRanges(text, tokens);
   let offset = 0;
   let index = 0;
   return {
@@ -118,7 +162,7 @@ export function draftToDoc(
       const content: RichNodeJSON[] = [];
       const end = offset + line.length;
       const append = (to: number) => {
-        content.push(...lineNodes(messageSegments(text.slice(offset, to), contextOffsets, offset), modelLabel));
+        content.push(...lineNodes(segments(text.slice(offset, to), contextOffsets, offset, tokens, ranges), modelLabel));
         offset = to;
       };
       while (index < positions.length) {

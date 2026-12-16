@@ -657,10 +657,12 @@ async fn run_local(
     };
     match result {
         Ok(hello) => {
+            let result_context = hello.capabilities.result_context;
             if updates.send(Update::Primary(hello)).await.is_err() {
                 return Outcome::Closed;
             }
             let mut wire = Wire::new(conn);
+            wire.result_context = result_context;
             inbox.attach(&mut wire);
             let result = wire.serve(inbox, updates, watched).await;
             if wire.reached_online {
@@ -977,6 +979,7 @@ pub(super) struct Wire {
     pub(super) descriptor_changed: Arc<tokio::sync::Notify>,
     environment_name: Option<String>,
     pub(super) remote_status: Option<super::remote::Status>,
+    pub(super) result_context: bool,
 }
 
 impl Drop for Wire {
@@ -1102,6 +1105,7 @@ impl Wire {
             descriptor_changed: Default::default(),
             environment_name: None,
             remote_status: None,
+            result_context: false,
             generation: None,
             presence: None,
         }
@@ -1254,6 +1258,10 @@ impl Wire {
                     let _ = reply.send(Err(ErrorCode::Disconnected.into()));
                     return true;
                 }
+                if !self.result_context && requires_result_context(op, &params) {
+                    let _ = reply.send(Err(ErrorCode::ResultContextUnsupported.into()));
+                    return true;
+                }
                 self.send(op, params, Pending::Reply(reply), Some(framed));
                 true
             }
@@ -1399,6 +1407,14 @@ impl Wire {
     }
 }
 
+fn requires_result_context(op: &str, params: &Value) -> bool {
+    use s1_protocol::ops::{MessageDispatch, MessageSend};
+    matches!(op, MessageSend::NAME | MessageDispatch::NAME)
+        && params["context"]["records"]
+            .as_array()
+            .is_some_and(|records| records.iter().any(|record| record["kind"] == "result"))
+}
+
 async fn next_message(
     early: &mut VecDeque<ServerMessage>,
     inbound: &mut mpsc::Receiver<ServerMessage>,
@@ -1416,6 +1432,37 @@ async fn deliver(tx: &mpsc::Sender<Update>, update: Update) -> bool {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_reconnected_legacy_host_never_receives_a_result_snapshot() {
+        use s1_protocol::ops::{MessageDispatch, MessageSend};
+        let (client, _server) = tokio::io::duplex(4096);
+        let mut wire = Wire::new(Connection::new(client));
+        let mut watched = Watched::new();
+        for op in [MessageDispatch::NAME, MessageSend::NAME] {
+            let (reply, response) = oneshot::channel();
+            let (framed, _end) = oneshot::channel();
+            let command = Command::Call {
+                generation: 1,
+                op,
+                params: serde_json::json!({"context":{"records":[{"kind":"result"}]}}),
+                reply,
+                framed,
+            };
+            assert!(wire.on_command(command, &mut watched));
+            assert!(wire.queued.is_empty());
+            assert_eq!(
+                response.await.unwrap().unwrap_err().code,
+                ErrorCode::ResultContextUnsupported
+            );
+        }
+        assert!(!requires_result_context(
+            MessageDispatch::NAME,
+            &serde_json::json!({
+                "context":{"records":[{"kind":"terminal"}]}
+            })
+        ));
+    }
 
     #[tokio::test]
     async fn changing_preferences_only_probes_the_host_when_its_name_changes() {

@@ -20,6 +20,7 @@ export async function chooseScenario(page: Page, model: string) {
 
 export async function startScenario(page: Page, model: string, prompt: string) {
   await page.goto("/");
+  await expect(page.getByTestId("agent-menu")).toBeVisible({ timeout: 20000 });
   await page.getByTestId("nav-new").click();
   await chooseScenario(page, model);
   const input = page.getByTestId("new-input");

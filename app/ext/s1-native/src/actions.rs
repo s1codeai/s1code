@@ -244,13 +244,29 @@ fn preview_initial(env_id: &str, message: MessageSendParams) {
     }
 }
 
-pub fn reliable(env_id: &str) -> bool {
+fn capabilities(env_id: &str) -> s1_protocol::remote::Capabilities {
     crate::state::STATE.with_borrow(|s| {
         s.slots
             .get(env_id)
             .and_then(|slot| crate::updates::hello(s, slot))
-            .is_some_and(|hello| hello.capabilities.reliable_dispatch)
+            .map(|hello| hello.capabilities.clone())
+            .unwrap_or_default()
     })
+}
+
+pub fn reliable(env_id: &str) -> bool {
+    capabilities(env_id).reliable_dispatch
+}
+
+pub fn supports_result_context(env_id: &str) -> bool {
+    capabilities(env_id).result_context
+}
+
+fn check_context(env_id: &str, draft: &Draft) -> Result<(), Failure> {
+    if draft.has_results() && !supports_result_context(env_id) {
+        return Err(FailureCode::ResultContextUnsupported.into());
+    }
+    Ok(())
 }
 
 fn publish_thread(env_id: &str, id: &ThreadId) {
@@ -410,6 +426,7 @@ fn ready_to_send(env_id: &str, draft: &Draft) -> Result<(), Failure> {
         return Err(FailureCode::EmptyMessage.into());
     }
     rpc::enabled(env_id)?;
+    check_context(env_id, draft)?;
     uploads::commit(draft.attachments())
 }
 
@@ -442,7 +459,9 @@ fn stage(
 
 pub fn launch_draft(env_id: &str, key: String, launch: String) -> Result<(), Failure> {
     rpc::enabled(env_id)?;
-    uploads::commit(drafts::draft(&key).attachments())?;
+    let draft = drafts::draft(&key);
+    check_context(env_id, &draft)?;
+    uploads::commit(draft.attachments())?;
     drafts::launch(key, launch);
     uploads::start(env_id);
     Ok(())
@@ -490,6 +509,7 @@ pub fn stage_initial(
     rpc::environment(env_id)?;
     let held = drafts::launched(launch).ok_or(FailureCode::AlreadyResolved)?;
     let original = held.tail(&text);
+    check_context(env_id, &original)?;
     let mut message = s1_client_core::outbox::draft_message(
         id.clone(),
         ClientMsgId::initial(&id),
@@ -537,10 +557,20 @@ pub fn withdraw_message(env_id: &str, id: ThreadId, item: ItemId) -> Result<bool
 
 async fn dispatch(
     session: &live::Session,
-    guarded: bool,
+    env_id: &str,
     request: &MessageDispatchParams,
 ) -> Result<MessageAccepted, RpcError> {
-    if guarded {
+    let host = capabilities(env_id);
+    if !host.result_context
+        && request
+            .message
+            .context
+            .as_ref()
+            .is_some_and(|ctx| ctx.has_results())
+    {
+        return Err(ErrorCode::ResultContextUnsupported.into());
+    }
+    if host.reliable_dispatch {
         session.request_resilient::<MessageDispatch>(request).await
     } else {
         session.request::<MessageSend>(&request.message).await
@@ -595,7 +625,7 @@ async fn deliver_messages(env_id: &str, id: &ThreadId) -> Result<(), Failure> {
             return Ok(());
         };
         post_message(env_id, id, change);
-        let result = dispatch(&session, reliable(env_id), &request).await;
+        let result = dispatch(&session, env_id, &request).await;
         let settled = live::with_live(env_id, |l| {
             if l.generation != generation {
                 return None;
@@ -735,6 +765,35 @@ mod tests {
         fn drop(&mut self) {
             STATE.with_borrow_mut(|s| s.slots.remove(self.env));
         }
+    }
+
+    #[test]
+    fn unsupported_host_leaves_the_snapshot_in_the_original_draft() {
+        let host = Host::new("older-host", Link::Online);
+        let key = drafts::key(host.env, host.thread.as_str());
+        let snapshot = serde_json::json!({
+            "kind":"result", "version":1, "contextId":"", "itemId":"itm_1",
+            "format":"code", "label":"Example", "text":"visible"
+        });
+        let link = drafts::add_context(key.clone(), &snapshot.to_string()).unwrap();
+        let error = stage_message(
+            host.env,
+            host.thread.clone(),
+            link.clone(),
+            MessageOptions::default(),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, FailureCode::ResultContextUnsupported);
+        assert_eq!(drafts::contexts(&key)[0].excerpt, "visible");
+        assert_eq!(
+            launch_draft(host.env, key.clone(), "side".into())
+                .unwrap_err()
+                .code,
+            error.code
+        );
+        assert_eq!(drafts::text(&key).trim(), link);
+        assert!(live::with_live(host.env, |l| l.store.outbox(&host.thread).is_empty()).unwrap());
+        drafts::forget(host.env);
     }
 
     #[test]

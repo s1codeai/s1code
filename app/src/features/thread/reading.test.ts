@@ -1,10 +1,23 @@
 import { expect, test } from "nsh/test";
 import type { ScrollEvent } from "nsh";
-import { followsEnd, jumpToEnd, jumpToMessage } from "./reading";
+import { followsEnd, jumpToEnd, jumpToMessage, outputFloor } from "./reading";
 
 function scroll(y: number, height = 1000): ScrollEvent {
   return { offset: { x: 0, y }, size: { width: 400, height: 400 }, contentSize: { width: 400, height }, zoomScale: 1 };
 }
+
+test("the first layout follows output and tail truncation cannot move a paused reader", () => {
+  expect(outputFloor(undefined, scroll(0), undefined)).toBeUndefined();
+  const end = scroll(600);
+  const paused = scroll(588);
+  expect(outputFloor(undefined, paused, undefined)).toBe(1000);
+  expect(outputFloor(undefined, end, undefined)).toBeUndefined();
+  const floor = outputFloor(end, paused, undefined);
+  expect(floor).toBe(1000);
+  expect(outputFloor(paused, scroll(588, 950), floor)).toBe(floor);
+  expect(outputFloor(paused, scroll(588, 1100), floor)).toBe(floor);
+  expect(outputFloor(paused, end, floor)).toBeUndefined();
+});
 
 test("a small upward scroll leaves follow until the reader returns to the end", () => {
   expect(followsEnd(undefined, scroll(588), true)).toBe(false);

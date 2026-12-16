@@ -13,6 +13,12 @@ export function followsEnd(last: ScrollEvent | undefined, event: ScrollEvent, pi
   return pinned;
 }
 
+export function outputFloor(last: ScrollEvent | undefined, event: ScrollEvent, held: number | undefined) {
+  if (!last && event.offset.y === 0) return undefined;
+  if (followsEnd(last, event, held === undefined)) return undefined;
+  return held ?? event.contentSize.height;
+}
+
 type Visible = { first: number; last: number };
 type Position = { index: number; offset: number };
 

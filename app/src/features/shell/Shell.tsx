@@ -69,6 +69,8 @@ import { mainFeed, sideFeed } from "../../store/feed";
 import { ShortcutModifier, trackShortcutModifier } from "../../ui/keys";
 import { ownInput } from "../../lib/input";
 import { HoverPointer } from "../../ui/InteractiveHoverCard";
+import { clearResultPointer, dismissResult, trackingResultPointer } from "../../ui/Result";
+import { ThreadResults } from "../thread/ThreadResults";
 
 const computerOff = () => !localEnvironmentEnabled() && catalogReady() && environments().length === 0;
 
@@ -86,36 +88,38 @@ function Main(props: { covered?: boolean }) {
       class={`relative h-full min-w-0 flex-1 flex-col bg-background ${readingPane}`}
       onLayout={({ bounds }) => width.set(bounds.size.width)}
     >
-      <If when={hasThread() || !computerOff()} else={<ComputerOff />}>
-        <MainTitleBar besideWorkbench>
-          <If when={hasThread()} else={
-            <If when={selectedLaunch()}>{(launch) => <LaunchTitle launch={launch()} width={width()} />}</If>
-          }>
-            <Topbar width={width()} covered={props.covered === true} />
-          </If>
-        </MainTitleBar>
-        <If when={hasThread() || selectedLaunch() !== undefined} else={<NewThread />}>
-          <View class="min-h-0 flex-1 flex-col" style={{ paddingRight: clearance() }}>
+      <ThreadResults>
+        <If when={hasThread() || !computerOff()} else={<ComputerOff />}>
+          <MainTitleBar besideWorkbench>
             <If when={hasThread()} else={
-              <If when={selectedLaunch()}>{(launch) => <LaunchPage launch={launch()} />}</If>
+              <If when={selectedLaunch()}>{(launch) => <LaunchTitle launch={launch()} width={width()} />}</If>
             }>
-              <Conversation />
+              <Topbar width={width()} covered={props.covered === true} />
             </If>
-            <View
-              class={`w-full shrink-0 self-center pb-3 ${composerGutter}`}
-              style={{ maxWidth: columnWidth }}
-            >
+          </MainTitleBar>
+          <If when={hasThread() || selectedLaunch() !== undefined} else={<NewThread />}>
+            <View class="min-h-0 flex-1 flex-col" style={{ paddingRight: clearance() }}>
               <If when={hasThread()} else={
-                <If when={selectedLaunch()}>{(launch) => <LaunchComposer launch={launch()} />}</If>
+                <If when={selectedLaunch()}>{(launch) => <LaunchPage launch={launch()} />}</If>
               }>
-                <WaitingBanner />
-                <BackgroundWorkLine />
-                <Composer />
+                <Conversation />
               </If>
+              <View
+                class={`w-full shrink-0 self-center pb-3 ${composerGutter}`}
+                style={{ maxWidth: columnWidth }}
+              >
+                <If when={hasThread()} else={
+                  <If when={selectedLaunch()}>{(launch) => <LaunchComposer launch={launch()} />}</If>
+                }>
+                  <WaitingBanner />
+                  <BackgroundWorkLine />
+                  <Composer />
+                </If>
+              </View>
             </View>
-          </View>
+          </If>
         </If>
-      </If>
+      </ThreadResults>
     </View>
   );
 }
@@ -225,18 +229,19 @@ function Workspace() {
 function WorkspaceLayout() {
   const pointer = HoverPointer();
   const modifier = ShortcutModifier();
-  const tracking = () => pointer?.() || mainFeed.thread()?.busy || sideFeed.thread()?.busy;
+  const tracking = () => trackingResultPointer() || pointer?.() || mainFeed.thread()?.busy || sideFeed.thread()?.busy;
   const reset = () => modifier.set(false);
   watch(lifecycle, reset);
   const move = (event: MouseEvent) => {
+    clearResultPointer();
     trackShortcutModifier(modifier, event);
     pointer?.()?.(event.pagePosition);
   };
   return (
     <View testID="shell" class="flex-1 flex-row bg-background" {...ownInput}
-      onTouchStart={() => { ownInput.onTouchStart(); dismissReviewConfirmationOnPointer(); }}
+      onTouchStart={() => { ownInput.onTouchStart(); dismissReviewConfirmationOnPointer(); dismissResult(); }}
       onMouseMove={tracking() ? move : undefined}
-      onMouseLeave={(event) => { reset(); pointer?.()?.(event.pagePosition); }}
+      onMouseLeave={(event) => { clearResultPointer(); reset(); pointer?.()?.(event.pagePosition); }}
       onFocusOut={reset}>
       <LeadingSplit
         testID="sidebar-split"

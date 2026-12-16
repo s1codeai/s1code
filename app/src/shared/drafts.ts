@@ -128,14 +128,16 @@ export function uploadFailure(upload: UploadView, name: string): string {
   return upload.reason ? rejections[upload.reason](name) : failureText(upload.code);
 }
 
+export function rejectAttachment(reason: AttachmentReason, name: string) {
+  showToast(() => rejections[reason](name), { tone: "error" });
+}
+
 export function attachToDraft(outcome: AttachOutcome, insert: (added: string[]) => void) {
   const added = outcome.ids.filter((id) => id !== null);
   if (added.length) {
     insert(added);
     draftsChanged();
   }
-  for (const rejected of outcome.rejected) {
-    showToast(() => rejections[rejected.reason](rejected.name), { tone: "error" });
-  }
+  for (const rejected of outcome.rejected) rejectAttachment(rejected.reason, rejected.name);
   if (outcome.code) report({ ok: false, code: outcome.code });
 }

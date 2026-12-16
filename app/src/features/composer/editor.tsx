@@ -26,7 +26,7 @@ import { InlineAttachment, type draftMedia } from "./Attachments";
 import type { Suggestion } from "./mentions";
 import { MentionChip } from "./MentionPanel";
 import { markdownDecorations } from "./markdownMarks";
-import { attachmentNode, docToDraft, draftToDoc, editorDraft, mentionId, mentionLabel } from "./richDraft";
+import { attachmentNode, docToDraft, draftToDoc, editorDraft, invocationId, mentionId, mentionLabel, type Invocations } from "./richDraft";
 
 export type MentionQuery = { key: "mention" | "slash"; query: string; range: RichRange; open: boolean };
 export type CapturedKey = { key: string; count: number };
@@ -37,7 +37,7 @@ type ComposerEditor = {
   captured: Signal<CapturedKey>;
   text: () => string;
   startMention: (prompt?: string) => void;
-  load: (draft: string) => void;
+  load: (draft: string, tokens: Invocations) => void;
   insertAttachments: (ids: string[]) => void;
   removeAttachment: (id: string) => void;
   choose: (entry: Suggestion) => void;
@@ -115,6 +115,7 @@ export function createComposerEditor(options: EditorOptions): ComposerEditor {
   const mention = signal<MentionQuery | null>(null);
   const captured = signal<CapturedKey>({ key: "", count: 0 });
   let loaded = editorDraft(session.getJSON());
+  let restoredWith: Invocations | undefined;
   let decorated = "";
   const text = () => docToDraft(session.getJSON());
   const sync = (doc = session.getJSON()) => {
@@ -122,6 +123,7 @@ export function createComposerEditor(options: EditorOptions): ComposerEditor {
     const moved = !samePositions(next.positions, loaded.positions);
     if (next.text === loaded.text && !moved) return;
     const removed = moved ? loaded.positions.filter(({ id }) => !next.positions.some((pos) => pos.id === id)).map(({ id }) => id) : [];
+    restoredWith = undefined;
     loaded = next;
     options.onChange(next.text, moved ? { positions: next.positions, removed } : undefined);
   };
@@ -165,14 +167,16 @@ export function createComposerEditor(options: EditorOptions): ComposerEditor {
       session.run(insertContent({ type: "text", text: `${separate ? " " : ""}${prefix}@` }));
       session.focus();
     },
-    load: (draft) => {
+    load: (draft, tokens) => {
       const media = options.media();
-      if (loaded.text === draft && loaded.positions.length === media.length && loaded.positions.every((p, i) => p.id === media[i]?.id)) return;
+      const refresh = restoredWith && restoredWith !== tokens && /(?:^|\s)[/$]/.test(draft) && !session.composing;
+      if (!refresh && loaded.text === draft && loaded.positions.length === media.length && loaded.positions.every((p, i) => p.id === media[i]?.id)) return;
       const positions = media.map(({ id, offset }) => ({
         id, offset: Math.min(draft.length, loaded.positions.find((p) => p.id === id)?.offset ?? offset ?? draft.length),
       }));
       loaded = { text: draft, positions };
-      const doc = draftToDoc(draft, options.modelLabel, options.contextOffsets(draft), positions);
+      restoredWith = tokens;
+      const doc = draftToDoc(draft, options.modelLabel, options.contextOffsets(draft), positions, tokens);
       session.dispatch({
         steps: [{ stepType: "replace", from: 0, to: session.characters("nodeSize") - 2, slice: { content: doc.content } }],
         selection: { type: "text", anchor: 1, head: 1 },
@@ -203,8 +207,10 @@ export function createComposerEditor(options: EditorOptions): ComposerEditor {
       if (!active) return;
       if (entry.kind === "model" || entry.kind === "thread" || entry.kind === "file") {
         session.run(insertMention(active.range, mentionId(entry.token), mentionLabel(entry.token, entry.label)));
+      } else if (entry.token) {
+        session.run(insertMention(active.range, invocationId(entry.kind, entry.token), entry.token));
       } else {
-        session.run(replaceSuggestion(entry.token ? { type: "text", text: entry.token + " " } : [], active.key));
+        session.run(replaceSuggestion([], active.key));
       }
       session.focus();
     },

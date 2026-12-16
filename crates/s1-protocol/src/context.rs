@@ -184,6 +184,31 @@ mod message_tests {
     use serde_json::json;
 
     #[test]
+    fn result_snapshots_round_trip_only_supported_bounded_visible_content() {
+        let record = json!({
+            "kind":"result","version":1,"contextId":"result_1","label":"Code",
+            "itemId":"itm_1","format":"code","text":"✨ source"
+        });
+        let wire = json!({"version":1,"records":[record]});
+        let decoded: MessageContext = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&decoded).unwrap(), wire);
+        let link = decoded.records[0].reference();
+        assert_eq!(link, "[Code](s1-context://v1/result/result_1)");
+        assert_eq!(decoded.reference_offsets(&format!("🎨 {link}"))[0].1, 3);
+        for (field, invalid) in [
+            ("itemId", json!("")),
+            ("format", json!("script")),
+            ("text", json!("   ")),
+            ("text", json!("🎨".repeat(8_001))),
+        ] {
+            let mut invalid_wire = wire.clone();
+            invalid_wire["records"][0][field] = invalid;
+            let skipped: MessageContext = serde_json::from_value(invalid_wire).unwrap();
+            assert!(skipped.records.is_empty());
+        }
+    }
+
+    #[test]
     fn unknown_and_invalid_records_are_dropped() {
         let decoded: MessageContext = serde_json::from_value(json!({
             "version": 1,
@@ -220,9 +245,23 @@ mod message_tests {
 
 pub const TERMINAL_TEXT_LIMIT: usize = 64_000;
 pub const REVIEW_DIFF_LIMIT: usize = 32_000;
+pub const RESULT_TEXT_LIMIT: usize = 16_000;
 pub const CONTEXT_RECORD_LIMIT: usize = 200;
 const LABEL_LIMIT: usize = 200;
 const HREF_PREFIX: &str = "s1-context://v1/";
+
+string_enum! {
+    pub enum ResultFormat {
+        Code => "code",
+        Table => "table",
+        Mermaid => "mermaid",
+        Command => "command",
+        Output => "output",
+        Diff => "diff",
+        Text => "text",
+        Html => "html",
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
@@ -231,6 +270,14 @@ const HREF_PREFIX: &str = "s1-context://v1/";
     rename_all_fields = "camelCase"
 )]
 pub enum ContextRecord {
+    Result {
+        version: u8,
+        context_id: String,
+        label: String,
+        item_id: String,
+        format: ResultFormat,
+        text: String,
+    },
     Terminal {
         version: u8,
         context_id: String,
@@ -267,6 +314,7 @@ pub enum ContextRecord {
 impl ContextRecord {
     pub fn kind(&self) -> &'static str {
         match self {
+            Self::Result { .. } => "result",
             Self::Terminal { .. } => "terminal",
             Self::ReviewComment { .. } => "review-comment",
             Self::Mention { .. } => "mention",
@@ -275,7 +323,8 @@ impl ContextRecord {
 
     pub fn context_id(&self) -> &str {
         match self {
-            Self::Terminal { context_id, .. }
+            Self::Result { context_id, .. }
+            | Self::Terminal { context_id, .. }
             | Self::ReviewComment { context_id, .. }
             | Self::Mention { context_id, .. } => context_id,
         }
@@ -283,7 +332,8 @@ impl ContextRecord {
 
     pub fn reference(&self) -> String {
         let label = match self {
-            Self::Terminal { label, .. }
+            Self::Result { label, .. }
+            | Self::Terminal { label, .. }
             | Self::ReviewComment { label, .. }
             | Self::Mention { label, .. } => label,
         };
@@ -299,6 +349,20 @@ impl ContextRecord {
             return false;
         }
         match self {
+            Self::Result {
+                version,
+                label,
+                item_id,
+                text,
+                ..
+            } => {
+                *version == 1
+                    && !label.trim().is_empty()
+                    && fits(label, LABEL_LIMIT)
+                    && valid_id(item_id)
+                    && !text.trim().is_empty()
+                    && fits(text, RESULT_TEXT_LIMIT)
+            }
             Self::Terminal {
                 version,
                 label,
@@ -360,6 +424,12 @@ pub struct MessageContext {
 }
 
 impl MessageContext {
+    pub fn has_results(&self) -> bool {
+        self.records
+            .iter()
+            .any(|record| matches!(record, ContextRecord::Result { .. }))
+    }
+
     pub fn new(records: Vec<ContextRecord>) -> Self {
         Self {
             version: 1,

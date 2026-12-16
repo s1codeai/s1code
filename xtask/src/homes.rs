@@ -41,6 +41,15 @@ const PLATFORM_RUST: &[&str] = &["crates", "app/ext/s1-native/src"];
 
 const HOMES: &[Home] = &[
     Home {
+        name: "result-actions",
+        pattern: r"\bfunction (?:ResultActions|ResultPane)\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/Result.tsx"],
+        fix: "use ResultActions and ResultPane in app/src/ui/Result.tsx for conversation results",
+    },
+    Home {
         name: "latest-write",
         pattern: r"\bfunction latestWrite\b",
         scan: APP,

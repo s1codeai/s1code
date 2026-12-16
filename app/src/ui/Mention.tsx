@@ -81,11 +81,12 @@ function mark(props: MentionProps) {
 }
 
 export function Mention(props: MentionProps) {
+  const label = () => props.kind === "skill" ? props.label.replace(/^[/$]/u, "") : props.label;
   return (
     <View
       testID={props.testID}
       copyText={props.copyText}
-      accessibilityLabel={props.label}
+      accessibilityLabel={label()}
       accessibilityDescription={props.hint?.detail}
       role={props.onPress ? "link" : undefined}
       onPress={props.onPress}
@@ -99,7 +100,7 @@ export function Mention(props: MentionProps) {
           size={props.size === "small" ? "small" : labelSizes[props.place]}
           tone="reference" weight="medium" lines={1} middle={props.kind === "file"} opticalCenter={false}
         >
-          {props.label}
+          {label()}
         </Txt>
       </View>
     </View>

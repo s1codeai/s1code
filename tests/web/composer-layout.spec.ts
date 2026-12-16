@@ -445,3 +445,51 @@ test("slash commands reuse a warm checkout but never cross a worktree move", asy
   await look("other-command");
   expect(requested).toEqual(["local-command", "other-command"]);
 });
+
+test("skill chips show the name while commands keep their slash in the composer", async ({ page }) => {
+  await startScenario(page, "markdown", "Check command and skill labels");
+  const editor = page.getByTestId("composer-input");
+  await expect(page.getByTestId("copy-answer")).toBeVisible();
+  await editor.click();
+  await page.keyboard.insertText("/comp");
+  await page.getByTestId("mention-command-compact").click();
+  await expect(editor.getByTestId("reference-icon-command")).toBeVisible();
+  await expect(editor).toContainText("/compact");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.insertText("/rev");
+  const skill = page.getByTestId("mention-skill-review");
+  await expect(skill.getByText("review", { exact: true })).toBeVisible();
+  await skill.click();
+  await expect(editor.getByTestId("reference-icon-skill")).toBeVisible();
+  await expect(editor.getByTestId("mention-chip-skill:/review")).toHaveText("review");
+  await page.keyboard.insertText("@tools-rich");
+  await page.getByTestId("mention-model:fake/tools-rich").click();
+  await expect(editor.getByTestId("reference-icon-model")).toBeVisible();
+  await page.getByTestId("plus-menu").click();
+  await page.getByText("Reference a workspace file", { exact: true }).click();
+  await expect(page.getByTestId("mention-list")).toBeVisible();
+  await page.keyboard.insertText("modify");
+  await page.getByTestId("mention-fixture/modify.txt").click();
+  await expect(editor.getByTestId("reference-icon-file")).toBeVisible();
+  const labels = editor.getByTestId(/^mention-chip-/);
+  const gaps = await labels.evaluateAll(chips => chips.map((chip, index) => {
+    const icon = chip.querySelector('[data-testid^="reference-icon-"]')!.getBoundingClientRect();
+    const label = chip.querySelector("span")!.getBoundingClientRect();
+    const previous = chips[index - 1]?.getBoundingClientRect();
+    return { inner: label.left - icon.right, between: previous && chip.getBoundingClientRect().left - previous.right };
+  }));
+  for (const { inner, between } of gaps) {
+    expect(inner).toBe(2);
+    if (between !== undefined) expect(between).toBeCloseTo(4, 0);
+  }
+  await page.reload();
+  await expect(editor.getByTestId("mention-chip-skill:/review")).toHaveText("review");
+  await page.getByTestId("send").click();
+  const sent = page.getByTestId(/^bubble-text-itm_/).filter({ has: page.getByTestId("reference-icon-skill"), visible: true });
+  await expect(sent.getByText("review", { exact: true })).toBeVisible();
+  await expect(sent).not.toContainText("/review");
+  await expect(sent.getByTestId("reference-icon-skill")).toBeVisible();
+  await expect(sent.getByTestId("reference-icon-model")).toBeVisible();
+  await expect(sent.getByTestId("reference-icon-file")).toBeVisible();
+});

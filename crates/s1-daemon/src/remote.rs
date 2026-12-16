@@ -42,6 +42,7 @@ use tokio_tungstenite::{
 };
 
 pub(crate) const CAPABILITIES: Capabilities = Capabilities {
+    result_context: true,
     environment_name: true,
     access_token_renewal: true,
     reliable_dispatch: true,

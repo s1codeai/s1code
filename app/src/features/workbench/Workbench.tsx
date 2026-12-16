@@ -43,6 +43,7 @@ import {
 import { sidebarCollapsed } from "../sidebar/view";
 import { Conversation } from "../thread/Conversation";
 import { sideScope, ThreadScopeContext } from "../thread/scope";
+import { ThreadResults } from "../thread/ThreadResults";
 import { closePane, isSideChat, launch, launcherBlocked, launcherEntries, launcherKeys, bringToMainChat, paneThread, sideChatAnswer, sideChats, type LauncherKind } from "./actions";
 import { describePane, paneBadge, terminalNumber, type ChatPane, type TerminalPane } from "./tabs";
 import { DiffPanel } from "./DiffPanel";
@@ -299,60 +300,62 @@ function SideChat(props: { pane: ChatPane }) {
     <ThreadScopeContext.Provider value={sideScope}>
       <View
         testID="side-chat"
-        class={`h-full min-h-0 min-w-0 flex-1 flex-col bg-background ${readingPane}`}
+        class={`relative h-full min-h-0 min-w-0 flex-1 flex-col bg-background ${readingPane}`}
       >
-        <PanelBar>
-          <If when={siblings().length > 1} else={<Txt size="small" tone="2" lines={1} grow testID="side-chat-title">{title()}</Txt>}>
-            <View class="min-w-0 flex-1 items-start">
-              <Menu label={t("workbench.sideChat")} trigger={<MenuTrigger variant="toolbar" label={title()} testID="side-chat-title" />}>
-                <Scroll smoothWheel class="max-h-[260px]">
-                  <Each of={siblings()} key={threadKey}>
-                    {(chat) => (
-                      <MenuItem label={chat().title || t("sideChat.untitled")} checkable checked={chat().threadId === props.pane.threadId}
-                        testID={`side-chat-choice-${chat().threadId}`} onSelect={() => openSideChat(chat().threadId, chat().envId)} />
-                    )}
-                  </Each>
-                </Scroll>
-              </Menu>
+        <ThreadResults>
+          <PanelBar>
+            <If when={siblings().length > 1} else={<Txt size="small" tone="2" lines={1} grow testID="side-chat-title">{title()}</Txt>}>
+              <View class="min-w-0 flex-1 items-start">
+                <Menu label={t("workbench.sideChat")} trigger={<MenuTrigger variant="toolbar" label={title()} testID="side-chat-title" />}>
+                  <Scroll smoothWheel class="max-h-[260px]">
+                    <Each of={siblings()} key={threadKey}>
+                      {(chat) => (
+                        <MenuItem label={chat().title || t("sideChat.untitled")} checkable checked={chat().threadId === props.pane.threadId}
+                          testID={`side-chat-choice-${chat().threadId}`} onSelect={() => openSideChat(chat().threadId, chat().envId)} />
+                      )}
+                    </Each>
+                  </Scroll>
+                </Menu>
+              </View>
+            </If>
+            <If when={isSideChat(thread())}>
+              <IconButton
+                icon="reply"
+                size={24}
+                iconSize={14}
+                label={t("sideChat.bringBack")}
+                tip={{ detail: t("sideChat.bringBackDetail") }}
+                disabled={sideChatAnswer().length === 0}
+                onPress={() => bringToMainChat(title())}
+                testID="side-chat-bring-back"
+              />
+            </If>
+            <If when={!isSideChat(thread())}>
+              <IconButton
+                icon="external"
+                size={24}
+                iconSize={14}
+                label={t("workbench.openInMain")}
+                tip
+                onPress={() => openThread(props.pane.threadId, props.pane.envId)}
+                testID="side-chat-open-main"
+              />
+            </If>
+          </PanelBar>
+          <If when={isSideChat(thread())}>
+            <View class="shrink-0 flex-row items-center gap-2 px-4 pt-3" testID="side-chat-context">
+              <View class="h-px flex-1 bg-line-1" />
+              <Txt size="small" tone="4">
+                {t("sideChat.context")}
+              </Txt>
+              <View class="h-px flex-1 bg-line-1" />
             </View>
           </If>
-          <If when={isSideChat(thread())}>
-            <IconButton
-              icon="reply"
-              size={24}
-              iconSize={14}
-              label={t("sideChat.bringBack")}
-              tip={{ detail: t("sideChat.bringBackDetail") }}
-              disabled={sideChatAnswer().length === 0}
-              onPress={() => bringToMainChat(title())}
-              testID="side-chat-bring-back"
-            />
-          </If>
-          <If when={!isSideChat(thread())}>
-            <IconButton
-              icon="external"
-              size={24}
-              iconSize={14}
-              label={t("workbench.openInMain")}
-              tip
-              onPress={() => openThread(props.pane.threadId, props.pane.envId)}
-              testID="side-chat-open-main"
-            />
-          </If>
-        </PanelBar>
-        <If when={isSideChat(thread())}>
-          <View class="shrink-0 flex-row items-center gap-2 px-4 pt-3" testID="side-chat-context">
-            <View class="h-px flex-1 bg-line-1" />
-            <Txt size="small" tone="4">
-              {t("sideChat.context")}
-            </Txt>
-            <View class="h-px flex-1 bg-line-1" />
+          <Conversation />
+          <View class={`w-full shrink-0 self-center pb-3 ${composerGutter}`} style={{ maxWidth: columnWidth }}>
+            <Composer />
           </View>
-        </If>
-        <Conversation />
-        <View class={`w-full shrink-0 self-center pb-3 ${composerGutter}`} style={{ maxWidth: columnWidth }}>
-          <Composer />
-        </View>
+        </ThreadResults>
       </View>
     </ThreadScopeContext.Provider>
   );
