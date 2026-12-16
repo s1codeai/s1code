@@ -56,32 +56,26 @@ export type EditorOptions = {
 
 const triggers = ["mention", "slash"] as const;
 
-function mentionNode(envId: () => string) {
-  return defineExtension({
-    name: "mention",
-    node: {
-      group: "inline",
-      inline: true,
-      atom: true,
-      selectable: false,
-      attrs: { id: { default: null }, label: { default: null }, mentionSuggestionChar: { default: "@" } },
-    },
-    addNodeView: () => (props: RichNodeViewProps) => (
-      <MentionChip id={String(props.node.attrs.id ?? "")} label={String(props.node.attrs.label ?? "")} envId={envId()} />
-    ),
-  });
-}
-
-function attachmentExtension(media: EditorOptions["media"]) {
-  return defineExtension({
-    name: "attachment",
-    node: { group: "inline", inline: true, atom: true, selectable: false, attrs: { id: { default: null } } },
-    addNodeView: () => (props: RichNodeViewProps) => (
-      <If when={media().find((item) => item.id === props.node.attrs.id)}>
+function inlineNodes(options: EditorOptions) {
+  const node = { group: "inline", inline: true, atom: true, selectable: false };
+  const id = { default: null };
+  const addNodeView = () => (props: RichNodeViewProps) => (
+    <If when={props.node.type === "mention"} else={
+      <If when={options.media().find((item) => item.id === props.node.attrs.id)}>
         {(item) => <InlineAttachment item={item()} />}
       </If>
-    ),
-  });
+    }>
+      <MentionChip id={String(props.node.attrs.id ?? "")} label={String(props.node.attrs.label ?? "")} envId={options.envId()} />
+    </If>
+  );
+  return [
+    defineExtension({
+      name: "mention",
+      node: { ...node, attrs: { id, label: { default: null }, mentionSuggestionChar: { default: "@" } } },
+      addNodeView,
+    }),
+    defineExtension({ name: "attachment", node: { ...node, attrs: { id } }, addNodeView }),
+  ];
 }
 
 function selectionRange(session: RichEditorSession): RichRange {
@@ -110,7 +104,7 @@ export function createComposerEditor(options: EditorOptions): ComposerEditor {
     ],
   });
   const session = createRichEditor({
-    extensions: [Document, Paragraph, richExtension("text"), HardBreak, History, mentionNode(options.envId), attachmentExtension(options.media), keys],
+    extensions: [Document, Paragraph, richExtension("text"), HardBreak, History, ...inlineNodes(options), keys],
   });
   const mention = signal<MentionQuery | null>(null);
   const captured = signal<CapturedKey>({ key: "", count: 0 });
@@ -172,7 +166,7 @@ export function createComposerEditor(options: EditorOptions): ComposerEditor {
       const refresh = restoredWith && restoredWith !== tokens && /(?:^|\s)[/$]/.test(draft) && !session.composing;
       if (!refresh && loaded.text === draft && loaded.positions.length === media.length && loaded.positions.every((p, i) => p.id === media[i]?.id)) return;
       const positions = media.map(({ id, offset }) => ({
-        id, offset: Math.min(draft.length, loaded.positions.find((p) => p.id === id)?.offset ?? offset ?? draft.length),
+        id, offset: Math.min(draft.length, offset ?? loaded.positions.find((p) => p.id === id)?.offset ?? draft.length),
       }));
       loaded = { text: draft, positions };
       restoredWith = tokens;

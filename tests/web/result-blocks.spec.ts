@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { startScenario } from "./scenarios";
+import { archiveThread, startScenario } from "./scenarios";
 
 test("Markdown blocks keep their own display settings, clipboard format and preview", async ({ page }) => {
   await page.addInitScript(() => {
@@ -121,6 +121,48 @@ test("quoted results survive drafting, selection, deletion and replay", async ({
   await sent.last().click();
   await expect(id("mermaid-block").first()).toBeInViewport();
   await expect(preview).toHaveCount(0);
+});
+
+test("removing a quoted result keeps an inline attachment before the following text", async ({ page }) => {
+  const title = "Remove a quote before a file";
+  await startScenario(page, "markdown", title);
+  try {
+    await expect(page.getByTestId("copy-answer")).toBeVisible();
+    const code = page.getByTestId("code-block").first();
+    await code.hover();
+    await code.getByTestId("code-block-quote").click();
+    const editor = page.getByTestId("composer-input");
+    const quote = editor.getByTestId("draft-result");
+    await expect(quote).toBeVisible();
+    const input = editor.locator("textarea");
+    await input.focus();
+    await page.keyboard.press("End");
+    await page.keyboard.insertText("📎 ");
+    await input.evaluate(node => {
+      const data = new DataTransfer();
+      data.items.add(new File(["notes"], "notes.md", { type: "text/markdown" }));
+      node.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, clipboardData: data }));
+    });
+    const file = editor.getByTestId(/^inline-attachment-/);
+    await expect(file).toBeVisible();
+    await page.keyboard.insertText(" after");
+    const checkOrder = async () => {
+      await expect(editor).toContainText("after");
+      await expect(file).toBeVisible();
+      const tail = editor.locator("span").filter({ hasText: /after/ }).first();
+      await expect(tail).toBeVisible();
+      const box = await file.boundingBox();
+      expect(box!.x + box!.width).toBeLessThanOrEqual((await tail.boundingBox())!.x);
+    };
+    await checkOrder();
+    await quote.click({ button: "right" });
+    await page.getByTestId("result-snapshot").click();
+    await page.getByTestId("result-remove").click();
+    await expect(quote).toHaveCount(0);
+    await checkOrder();
+  } finally {
+    await archiveThread(page, title);
+  }
 });
 
 test("a result points to the selected block when the language occurs twice", async ({ page }) => {

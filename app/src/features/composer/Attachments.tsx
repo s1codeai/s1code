@@ -20,8 +20,12 @@ type DraftItem = AttachmentView & { thumbnail: Signal<string | null | undefined>
 export function draftMedia(key: () => string | null | undefined) {
   return computed<DraftItem[]>((previous) => {
     const attachments = draftAttachments(key());
-    if (previous && attachments.length === previous.length && attachments.every((item, i) => item.id === previous[i]?.id)) return previous;
-    return attachments.map((item) => previous?.find((old) => old.id === item.id) ?? { ...item, thumbnail: signal<string | null>() });
+    if (previous && attachments.length === previous.length
+      && attachments.every((item, i) => item.id === previous[i]?.id && item.offset === previous[i]?.offset)) return previous;
+    return attachments.map((item) => {
+      const old = previous?.find((entry) => entry.id === item.id);
+      return { ...item, thumbnail: old?.thumbnail ?? signal<string | null>() };
+    });
   });
 }
 
