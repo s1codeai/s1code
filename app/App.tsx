@@ -9,6 +9,7 @@ import { restoreSeen } from "./src/features/sidebar/view";
 import { watchApprovals, watchDeliveryFailures, watchFinished, watchGuideNotifications } from "./src/features/shell/notify";
 import { setWindowFocused } from "./src/lib/windowFocus";
 import { Shell } from "./src/features/shell/Shell";
+import { installTray } from "./src/features/shell/lifecycle";
 import { restoreDrafts } from "./src/shared/drafts";
 import { restoreLocale } from "./src/i18n/locale";
 import { restorePersisted } from "./src/lib/persisted";
@@ -29,12 +30,14 @@ watchDeliveryFailures(() => windowOpen.set(true));
 
 if (isAvailable) {
   Application.setQuitMode("explicit");
-  Application.on("reopen", () => {
+  const showMain = () => {
     windowOpen.set(true);
     const main = Window.get("main");
     main?.show();
     main?.focus();
-  });
+  };
+  Application.on("reopen", showMain);
+  installTray(showMain);
   watchApprovals(() => windowOpen.set(true));
   watchFinished(() => windowOpen.set(true));
 }

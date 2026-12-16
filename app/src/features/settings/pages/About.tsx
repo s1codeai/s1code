@@ -25,6 +25,7 @@ import { appUpdateLabel, appVersions, checkFailures, updateChannel } from "../..
 import { formatAge } from "../../../i18n/format";
 import { openWelcome } from "../../welcome/Welcome";
 import { CopyButton } from "../../../shared/CopyButton";
+import { canStopLocal, desktopExit, quitApp, quitCompletely } from "../../shell/lifecycle";
 
 function diagnostics(): string {
   const build = appBuildInfo();
@@ -44,7 +45,8 @@ function diagnostics(): string {
     if (daemon.shellPath) lines.push(`PATH ${daemon.shellPath}`);
   }
   for (const env of environments()) {
-    lines.push(`machine ${environmentName(env)} (${env.envId}) ${env.connection} daemon ${updateMachine(env.envId)?.current ?? "-"}`);
+    const reason = env.error ?? env.failure ?? env.restoreError;
+    lines.push(`machine ${environmentName(env)} (${env.envId}) ${env.connection} daemon ${updateMachine(env.envId)?.current ?? "-"}${reason ? ` (${reason})` : ""}`);
     for (const agent of agentsIn(env.envId)) {
       lines.push(`  ${agent.agentId} ${agent.status} ${agent.version ?? "-"} ${agent.command}`);
     }
@@ -57,6 +59,8 @@ const channel = settingText("updates.channel");
 const setup = settingText("welcome.reopenTitle", { keywords: ["welcome", "onboarding", "install", "import"] });
 const copy = settingText("settings.about.copy", { keywords: ["diagnostics", "bug", "report", "daemon", "version"] });
 const logs = settingText("settings.about.logs", { keywords: ["log", "daemon", "debug"] });
+const quit = settingText("desktop.quit", { keywords: ["exit"] });
+const quitAll = settingText("desktop.quitAll", { keywords: ["daemon", "exit"] });
 
 const localLog = () => currentDaemonInfo()?.logPath ?? null;
 
@@ -66,6 +70,7 @@ export const aboutRows = () => [
   ...(localEnvironment() ? [setup] : []),
   copy,
   ...(localLog() ? [logs] : []),
+  ...(desktopExit ? [quit, quitAll] : []),
 ];
 
 function offerStatus(): Status | null {
@@ -194,6 +199,16 @@ export function AboutPage() {
           )}
         </If>
       </SettingGroup>
+      <If when={desktopExit}>
+        <SettingGroup>
+          <Row entry={quit} description={t("desktop.quitHint")}>
+            <Button variant="outline" label={quit.label()} disabled={quitCompletely.busy()} onPress={quitApp} testID="quit-app" />
+          </Row>
+          <Row entry={quitAll} description={canStopLocal() ? t("desktop.quitAllHint") : t("desktop.quitAllUnavailable")}>
+            <Button variant="outline" label={quitAll.label()} disabled={!canStopLocal()} busy={quitCompletely.busy()} onPress={() => void quitCompletely()} testID="quit-completely" />
+          </Row>
+        </SettingGroup>
+      </If>
     </View>
   );
 }

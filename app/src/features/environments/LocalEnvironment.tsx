@@ -2,6 +2,8 @@ import { platform, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { desktopText } from "../../i18n/locale";
 import { askConfirm } from "../../shared/confirm";
+import { connectionDetail } from "../../shared/connection";
+import { localEnvironment } from "../../store/session";
 import { reportAsync } from "../../shared/feedback";
 import { localEnvironmentEnabled, setLocalEnvironmentEnabled } from "../../store/environments";
 import { Button } from "../../ui/Button";
@@ -13,11 +15,26 @@ import { currentDaemonInfo } from "../settings/daemon";
 import { setSettingsOpen } from "../../shared/dialogs";
 import { openSetting } from "../settings/navigation";
 import { Row, settingText } from "../settings/rows";
-import { openPairDialog } from "./actions";
+import { openPairDialog, retry } from "./actions";
 
 export const localEnvironmentEntry = settingText("settings.env.local", { keywords: ["local", "remote", "this computer", "daemon"] });
 
 export const localEnvironmentAvailable = () => platform.os !== "web";
+
+export function LocalConnectionIssue() {
+  return (
+    <If when={localEnvironment()}>
+      {(env) => (
+        <View class="flex-row items-center gap-2" testID="local-connection-issue">
+          <Txt tone="warning" size="small" grow shrink>{connectionDetail(env())}</Txt>
+          <If when={localEnvironmentAvailable() && env().connection === "offline"}>
+            <Button variant="outline" label={t("remote.retry")} onPress={() => retry(env())} testID="local-retry" />
+          </If>
+        </View>
+      )}
+    </If>
+  );
+}
 
 const changing = signal(false);
 

@@ -15,7 +15,7 @@ import { openPairDialog } from "../../environments/actions";
 import { useCloudEnvironments } from "../../environments/CloudRows";
 import { MachineMenuItems } from "../../environments/EnvironmentDetails";
 import { EnvironmentsSection, remoteEntry } from "../../environments/EnvironmentsSection";
-import { LocalEnvironmentGroup, localEnvironmentAvailable, localEnvironmentEntry } from "../../environments/LocalEnvironment";
+import { LocalConnectionIssue, LocalEnvironmentGroup, localEnvironmentAvailable, localEnvironmentEntry } from "../../environments/LocalEnvironment";
 import { MachineUpdateButton, UpdateSubtitle } from "../../updates/SettingsUpdates";
 import { useRelayAvailability } from "../../environments/map/relayAvailability";
 
@@ -61,7 +61,7 @@ function LocalDetails() {
           <MenuItem
             icon="refresh"
             label={t("settings.env.restart")}
-            disabled={!isLive() || restartingDaemon() || Boolean(restartUnavailable())}
+            disabled={!isLive() || !localOnline() || restartingDaemon() || Boolean(restartUnavailable())}
             description={restartUnavailable() ? failureText(restartUnavailable()) : undefined}
             onSelect={restartLocalDaemon}
             testID="env-restart"
@@ -76,6 +76,9 @@ function LocalDetails() {
           </If>
         </Menu>
       </Row>
+      <If when={localEnvironment()?.connection === "offline"}>
+        <LocalConnectionIssue />
+      </If>
       <SwitchRow
         entry={rows.keepAwake}
         description={t("settings.env.keepAwakeHint")}

@@ -99,6 +99,8 @@ test("About copies diagnostics in place without a runtime error", async ({ page 
   await page.getByTestId("settings-nav-about").click();
   const copy = page.getByTestId("about-copy");
   await expect(copy).toBeVisible();
+  await expect(page.getByTestId("quit-app")).toHaveCount(0);
+  await expect(page.getByTestId("quit-completely")).toHaveCount(0);
   await copy.click();
   await expect(copy).toHaveAccessibleName("Copied");
   expect(errors).toEqual([]);

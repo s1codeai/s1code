@@ -891,6 +891,7 @@ pub enum Connection {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum OfflineReason {
     DaemonUnreachable,
+    DaemonBusy,
     DaemonMissing,
     DaemonStartFailed,
     DaemonStartTimeout,
