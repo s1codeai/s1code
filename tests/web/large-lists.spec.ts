@@ -82,9 +82,10 @@ async function manyChats(page: Page, group: "normal" | "archived" | "pinned" | "
       const seed = frame.result?.threads?.find((thread: { title: string }) => thread.title === seededThread);
       if (seed) {
         seq = frame.result.env_seq;
+        const lastMessage = seed.latest_user_message_at ?? seed.created_at;
         const chats = Array.from({ length: 200 }, (_, index) => ({
           ...seed, thread_id: `thr_extra_${index}`, title: `Extra chat ${index}`, updated_at: seed.updated_at - index - 1,
-          created_at: seed.created_at - index - 1, latest_user_message_at: seed.updated_at - index - 1,
+          created_at: seed.created_at - index - 1, latest_user_message_at: lastMessage - index - 1,
           archived: group === "archived",
           organization: group === "pinned" ? { pinned_at: seed.updated_at - index } : {},
           parent_thread_id: group === "children" ? seed.thread_id : undefined,
