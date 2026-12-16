@@ -64,6 +64,14 @@ test("a reading keeps the last small step of a scroll the list does not report",
   expect(readingOffset(510, undefined, scroll(588))).toBe(510);
 });
 
+test("a visible row keeps the last scroll step even if the previous layout was never sampled", () => {
+  const last = { offset: 520, event: scroll(600, 1032) };
+  expect(readingOffset(510, last, scroll(588), 508)).toBe(508);
+  expect(readingOffset(510, undefined, scroll(588), 508)).toBe(508);
+  expect(readingOffset(510, last, scroll(588), 300)).toBe(510);
+  expect(readingOffset(510, { offset: 520, event: scroll(600) }, scroll(588), 510)).toBe(510);
+});
+
 test("long navigation jumps only animate the approach and reduced motion lands directly", () => {
   const requests: unknown[] = [];
   const record = (value: unknown) => requests.push(value);

@@ -3,7 +3,7 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 
-use crate::{colors, item_pages, live_tests, stale_copy, test_ids};
+use crate::{align, colors, item_pages, live_tests, stale_copy, test_ids};
 
 pub const OXLINT_VERSION: &str = "1.94.0";
 const CONFIG: &str = "app/.oxlintrc.json";
@@ -61,6 +61,10 @@ pub fn run(root: &Path) -> Result<bool> {
     for problem in &colors {
         eprintln!("{problem}");
     }
+    let lines = align::check(root)?;
+    for problem in &lines {
+        eprintln!("{problem}");
+    }
     let pages = item_pages::check(root)?;
     for problem in &pages {
         eprintln!("{problem}");
@@ -76,6 +80,7 @@ pub fn run(root: &Path) -> Result<bool> {
     let passed = status.success()
         && live.is_empty()
         && colors.is_empty()
+        && lines.is_empty()
         && pages.is_empty()
         && ids.is_empty()
         && copy.is_empty();
@@ -89,6 +94,12 @@ pub fn run(root: &Path) -> Result<bool> {
         eprintln!(
             "lint-app: {} color or radius role problem(s); see docs/FRONTEND.md §7",
             colors.len()
+        );
+    }
+    if !lines.is_empty() {
+        eprintln!(
+            "lint-app: {} text alignment problem(s); see docs/FRONTEND.md §7",
+            lines.len()
         );
     }
     Ok(passed)

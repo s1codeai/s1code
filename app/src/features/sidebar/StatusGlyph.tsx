@@ -12,7 +12,7 @@ type Mark = { glyph: GlyphKind; pulse?: boolean } | { icon: IconName; tone: Tone
 const states: Record<RowState, { mark: Mark; label: () => string }> = {
   attention: { mark: { glyph: "warning" }, label: () => t("state.attention") },
   error: { mark: { glyph: "destructive" }, label: () => t("state.error") },
-  unread: { mark: { glyph: "focus" }, label: () => t("state.unread") },
+  unread: { mark: { glyph: "fresh" }, label: () => t("state.unread") },
   working: { mark: { glyph: "focus", pulse: true }, label: () => t("state.working") },
   waiting: { mark: { icon: "background-waiting", tone: "3" }, label: () => t("state.waiting") },
   draft: { mark: { glyph: "ring" }, label: () => t("state.draft") },

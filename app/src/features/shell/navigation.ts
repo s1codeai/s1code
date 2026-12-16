@@ -1,7 +1,8 @@
 import { signal } from "nsh";
 import { watch } from "../../lib/reactive";
 import { threadOf } from "../../store/session";
-import { currentEnvId, currentThreadId, forgePage, isComposingNew, openThread, startNewThread } from "../../store/selection";
+import { currentEnvId, currentThreadId, draftSession, forgePage, isComposingNew, openThread } from "../../store/selection";
+import { returnToNewChat } from "../newthread/drafts";
 import { isNarrow } from "../../ui/layout";
 import { setSidebarCollapsed, sidebarCollapsed } from "../sidebar/view";
 import { back, canGoBack, canGoForward, current, emptyHistory, forward, push, type History, type Place } from "./history";
@@ -21,7 +22,7 @@ function here(): Place | null {
   const threadId = currentThreadId();
   const envId = currentEnvId();
   if (threadId !== null && envId !== null) return { kind: "thread", envId, threadId };
-  return isComposingNew() ? { kind: "new" } : null;
+  return isComposingNew() ? { kind: "new", session: draftSession() } : null;
 }
 
 export function trackPlace() {
@@ -37,7 +38,7 @@ function visit(next: History | null) {
   history.set(next);
   if (place.kind === "thread") openThread(place.threadId, place.envId);
   else if (place.kind === "forge") forgePage.set(place.page);
-  else startNewThread();
+  else returnToNewChat(place.session);
 }
 
 export const canBack = () => !settingsOpen() && canGoBack(history(), exists);

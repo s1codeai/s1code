@@ -18,7 +18,7 @@ import { Pressable } from "../../ui/Pressable";
 import { SkeletonBar, SkeletonIcon } from "../../ui/Skeleton";
 import { Tip } from "../../ui/Tip";
 import { VirtualRows } from "../../ui/VirtualRows";
-import { Txt } from "../../ui/Txt";
+import { LineMark, Txt } from "../../ui/Txt";
 import { formatAge, tn } from "../../i18n/format";
 import { openAddProject } from "../newthread/actions";
 import { openSourceControlSettings } from "../settings/SettingsView";
@@ -160,7 +160,7 @@ function Row(props: { row: ForgeEntryView; kind: ForgeListKind; selected: boolea
       onMouseMove={(event) => props.speed.move(props.row, event)}>
       <Pressable shape="fill" selected={props.selected} label={props.row.title} testID="forge-open-row" onPress={props.onSelect}>
         <View class="min-w-0 min-h-12 flex-1 flex-row items-start gap-2 px-2.5 py-2">
-          <View class="pt-0.5"><Icon name={glyph().icon} size={16} tone={glyph().tone} /></View>
+          <LineMark size="code"><Icon name={glyph().icon} size={16} tone={glyph().tone} /></LineMark>
           <View class="min-w-0 flex-1 gap-0.5">
             <View class="min-w-0 flex-row items-center gap-1.5">
               <Txt size="code" tone="3">{t("pr.number", { number: props.row.target.number })}</Txt>

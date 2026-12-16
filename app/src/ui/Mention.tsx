@@ -100,7 +100,7 @@ export function Mention(props: MentionProps) {
       <View class="pointer-events-none min-w-0 shrink">
         <Txt
           size={props.size === "small" ? "small" : labelSizes[props.place]}
-          tone="reference" weight="medium" lines={1} middle={props.kind === "file"} opticalCenter={false}
+          tone="reference" weight="medium" lines={1} middle={props.kind === "file"} inFlow
         >
           {label()}
         </Txt>

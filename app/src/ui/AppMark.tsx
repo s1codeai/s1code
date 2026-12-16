@@ -1,7 +1,8 @@
-import { Image, Text, View } from "nsh";
+import { Image, View } from "nsh";
 import { t } from "nsh/i18n";
 import inline from "../../assets/logo/mark-inline.svg";
 import mark from "../../assets/logo/mark.svg";
+import { Txt } from "./Txt";
 
 export function AppMark(props: { small?: boolean }) {
   return (
@@ -15,7 +16,7 @@ export function LogoMark(props: { testID?: string }) {
   return (
     <View testID={props.testID} accessibilityLabel={t("chrome.wordmark")} class="h-5 shrink-0 flex-row items-center self-start">
       <Image src={inline} class="mb-px mr-[2px] size-[11px] shrink-0 tint-fg-1" />
-      <Text class="shrink-0 text-[13px] leading-5 font-semibold text-fg-1">{t("chrome.wordmark.product")}</Text>
+      <Txt weight="semibold">{t("chrome.wordmark.product")}</Txt>
     </View>
   );
 }

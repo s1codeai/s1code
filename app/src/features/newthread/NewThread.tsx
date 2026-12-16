@@ -10,8 +10,10 @@ import {
   clearDraftWorkspaceSeed,
   draftAgentId,
   draftWorkspaceSeed,
+  draftSession,
   newDraftRevision,
   newThreadEnv,
+  newThreadKey as draftKey,
   newThreadProject as chosenProject,
   newThreadSelection,
   newThreadPermission,
@@ -20,8 +22,10 @@ import {
   setNewThreadTarget,
   type ProjectTarget,
 } from "../../store/selection";
-import { composerDrafts, ensureScratchProject } from "../../store/threads";
+import { ensureScratchProject } from "../../store/threads";
 import { draftAttachments, draftOf, setDraft } from "../../shared/drafts";
+import type { LaunchChoice } from "../../store/launches";
+import { watch } from "../../lib/reactive";
 import type { AgentView, EnvironmentView, ModelSelectionView, PermissionMode, ProjectView, WorkspaceRequest, WorktreeOptionsView } from "../../store/types";
 import type { IconName } from "../../ui/icons";
 import { Icon } from "../../ui/Icon";
@@ -49,14 +53,10 @@ import { Popover, popoverMargin, popoverRoom } from "../../ui/Popover";
 import { Switch } from "../../ui/Switch";
 import { Shimmer } from "../../ui/motion";
 import { launchError, modeChoice, modelChoice, planChoice, workspaceChoice } from "./choices";
+import { keepDraft } from "./drafts";
 import { startLaunch } from "./launch";
 import { LaunchFailure } from "./LaunchFailure";
 
-const checkoutUrl = () => {
-  const seed = draftWorkspaceSeed();
-  return seed && seed.projectId === chosenProject()?.projectId ? seed.request.pullRequestCheckout?.pullRequest.url : undefined;
-};
-const draftKey = () => composerDrafts.newThreadKey(newThreadEnv(), checkoutUrl());
 const draft = () => draftOf(draftKey());
 
 const starters: { id: string; icon: IconName; label: () => string; prompt: () => string }[] = [
@@ -361,27 +361,37 @@ function Compose() {
   const hasImages = () => draftAttachments(attachKey()).length > 0;
   const draftReady = () => !pendingClone(chosenProject()) && baseChosen() && (draft().trim().length > 0 || hasImages()) && (noWorkspace() || chosenProject() !== undefined) && chosenAgent() !== undefined;
   const ready = () => isLive() && canSend(chosenEnv()) && !error()?.uncertain && draftReady();
-  const submit = (change?: Partial<WorkspaceRequest>) => {
+  const target = () => (noWorkspace() ? undefined : chosenProject());
+  const choice = (): LaunchChoice | undefined => {
     const selection = chosenModel();
     const agent = chosenAgent();
-    if (!ready() || !selection || !agent) return;
-    const project = noWorkspace() ? undefined : chosenProject();
+    if (!selection || !agent) return undefined;
+    const projectId = target()?.projectId ?? null;
     const issue = draftIssue();
+    return {
+      envId: chosenEnv(),
+      key: draftKey(),
+      session: draftSession(),
+      projectId,
+      agentId: agent.agentId,
+      selection,
+      permission: chosenMode(),
+      plan: planChoice() && agent.capabilities.plan,
+      workspace: workspace(),
+      issueUrl: issue && issue.projectId === projectId ? issue.url : undefined,
+    };
+  };
+  watch(() => (draft().trim().length > 0 || hasImages() ? choice() : undefined), (written) => {
+    if (written) keepDraft(written);
+  });
+  const submit = (change?: Partial<WorkspaceRequest>) => {
+    const chosen = choice();
+    if (!ready() || !chosen) return;
     startLaunch({
-      target: project?.name ?? t("new.noWorkspace"),
+      target: target()?.name ?? t("new.noWorkspace"),
       text: draft(),
       files: draftAttachments(attachKey()),
-      choice: {
-        envId: chosenEnv(),
-        key: draftKey(),
-        projectId: project?.projectId ?? null,
-        agentId: agent.agentId,
-        selection,
-        permission: chosenMode(),
-        plan: planChoice() && agent.capabilities.plan,
-        workspace: { ...workspace(), ...change },
-        issueUrl: issue && issue.projectId === project?.projectId ? issue.url : undefined,
-      },
+      choice: { ...chosen, workspace: { ...chosen.workspace, ...change } },
     });
   };
   const choose = (selection: ModelSelectionView) => {

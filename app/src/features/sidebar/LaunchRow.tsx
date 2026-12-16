@@ -28,7 +28,7 @@ export function LaunchRow(props: { launch: Launch; motion?: Motion; grouped?: bo
             <StatusGlyph state={props.launch.problem ? "attention" : "done"} label={props.launch.problem?.text ?? launchStage(props.launch)} />
           </View>
         }
-        trailing={remote() ? <RemoteMark envId={props.launch.choice.envId} /> : undefined}
+        trailing={remote() ? <RemoteMark envIds={[props.launch.choice.envId]} /> : undefined}
         trailingLabel={isNarrow() ? undefined : <RowAge label={rowAge(props.launch.startedAt)} />}
         cursor={cursor}
         onPress={(event) => {

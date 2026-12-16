@@ -36,7 +36,7 @@ Every diagnostic names its rule and the fix, so this table only says where each 
 | `check-i18n` | User-facing literals, non-literal keys, a key missing in `en` or `zh-CN`, unused keys, `{name}` written without `%`, a `t()` or `tn()` call that does not pass every placeholder | `xtask/src/i18n/` |
 | `check-deps` | A crate edge outside `ALLOWED`; inconsistent release versions, native lints or the `nsh-core` pin | `xtask/src/check_deps.rs` |
 | `check-homes` | Code outside its registered owner, missing scan paths, invalid patterns, discarded storage failures and brittle test waits | `xtask/src/homes.rs` |
-| `lint-app` | oxlint findings, app tests outside the isolated runner, color-role violations, a missing `testID` (including Playwright’s `id(...)` helper), retired locale text in a test, an item page without its turns | `app/.oxlintrc.json`, `xtask/src/{live_tests,colors,test_ids,stale_copy,item_pages}.rs` |
+| `lint-app` | oxlint findings, app tests outside the isolated runner, color-role violations, text or icons aligned by hand, a missing `testID` (including Playwright’s `id(...)` helper), retired locale text in a test, an item page without its turns | `app/.oxlintrc.json`, `xtask/src/{live_tests,colors,align,test_ids,stale_copy,item_pages}.rs` |
 | `dev-commands` | Unsafe commands in `scripts/` and workflows, or an inconsistent workflow `NSH_VERSION` | `xtask/src/dev_commands.rs` |
 | `check-docs` | Docs in the wrong language for their reader; a repository path that does not exist | `xtask/src/{doc_lang,doc_paths}.rs` |
 | `roadmap check` | Stale generated roadmap, edits to a sealed revision | `xtask/src/roadmap/` |

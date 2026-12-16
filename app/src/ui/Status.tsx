@@ -2,7 +2,7 @@ import { View, type JSX } from "nsh";
 import { Glyph } from "./Glyph";
 import { ProgressRing } from "./motion";
 import { Tip } from "./Tip";
-import { Txt } from "./Txt";
+import { LineMark, Txt } from "./Txt";
 import type { Tone } from "./styles";
 
 export type StatusTone = "neutral" | "busy" | "warning" | "error";
@@ -51,7 +51,7 @@ export function StatusLine(props: {
         <If when={shown()}>
           {(line) => (
             <>
-              <If when={line().tone === "busy" && line().percent == null}><View class="h-[18px] justify-center"><Glyph kind="spin" /></View></If>
+              <If when={line().tone === "busy" && line().percent == null}><LineMark size="small"><Glyph kind="spin" /></LineMark></If>
               <Txt size="small" tone={tones[line().tone]} lines={clamped() ? 1 : undefined} shrink testID={line().testID}>
                 {line().text}
               </Txt>

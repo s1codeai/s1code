@@ -1,6 +1,6 @@
 import { t } from "nsh/i18n";
 import { Menu, MenuHeader, MenuIconTrigger, MenuItem, MenuSeparator, SubMenu } from "../../ui/Menu";
-import { stateLabel } from "./StatusGlyph";
+import { StatusGlyph, stateLabel } from "./StatusGlyph";
 import { filtersActive, markAllRead, resetFilters, rowStates, setSidebarView, sidebarView, toggleHidden, type Grouping, type Ordering } from "./view";
 
 const groupings: Record<Grouping, { label: () => string; testID: string }> = {
@@ -56,6 +56,7 @@ export function OptionsMenu() {
               checkable
               closeOnSelect={false}
               checked={!sidebarView().hidden.includes(state())}
+              leading={<StatusGlyph state={state()} />}
               label={stateLabel(state())}
               onSelect={() => toggleHidden(state())}
             />

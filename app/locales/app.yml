@@ -2410,6 +2410,18 @@ state.draft:
   en: "Draft"
   zh-CN: "草稿"
 
+draft.discard:
+  en: "Discard draft"
+  zh-CN: "丢弃草稿"
+
+draft.discarded:
+  en: "Draft discarded"
+  zh-CN: "草稿已丢弃"
+
+draft.undo:
+  en: "Undo"
+  zh-CN: "撤销"
+
 state.done:
   en: "Done"
   zh-CN: "已完成"

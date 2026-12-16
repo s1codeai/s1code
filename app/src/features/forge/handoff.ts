@@ -2,12 +2,13 @@ import { batch, signal } from "nsh";
 import { t } from "nsh/i18n";
 import { draftOf, requestDraftFocus, setDraft } from "../../shared/drafts";
 import { loadPullRequestActivity, loadPullRequestCheckLogs } from "../../store/forge";
-import { currentThread, openThread, startNewThread, startNewThreadFromPullRequest } from "../../store/selection";
+import { currentThread, newThreadKey, openThread, startNewThreadFromPullRequest } from "../../store/selection";
 import { threadOf, workspacesIn } from "../../store/session";
 import { composerDrafts, preparePullRequestThread, resolvePullRequest } from "../../store/threads";
 import type { ForgeTargetView, PanelCheckView, PullRequestCheckoutView, PullRequestPanelView, ReviewThreadView, ThreadView } from "../../store/types";
 import { showToast } from "../../ui/Toast";
 import { checkoutFailure } from "../newthread/checkoutFailure";
+import { resumeNewChat } from "../newthread/drafts";
 
 export type Repair = "resolve" | "findings" | { check: PanelCheckView } | { thread: ReviewThreadView };
 type Intent = { target: ForgeTargetView; url: string; head: string; panel: PullRequestPanelView; repair: Repair };
@@ -37,8 +38,8 @@ export function openReviewDraft(target: ForgeTargetView, url: string, message: s
   }
   batch(() => {
     if (checkout) startNewThreadFromPullRequest(project, checkout);
-    else startNewThread(target);
-    writeDraft(composerDrafts.newThreadKey(target.envId, checkout?.pullRequest.url), url, target.number, message);
+    else resumeNewChat(target);
+    writeDraft(newThreadKey(), url, target.number, message);
   });
   showToast(() => checkout ? t("review.worktreeReady") : t("review.addedTo", { title: project.name }),
     { tone: "success", detail: () => t("review.checkComposer") });

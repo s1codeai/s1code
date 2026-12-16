@@ -519,3 +519,29 @@ test("a late terminal snapshot from the previous panel cannot replace the reopen
   await expect(view).toContainText("current");
   await expect(view).not.toContainText("outdated");
 });
+
+test("a label keeps one baseline beside its icon in every language", async ({ page }) => {
+  const id = (name: string) => page.getByTestId(name);
+  const rows = ["nav-new", "nav-search", "nav-review", "tools-row-changes", "tools-row-files", "tools-row-terminal"];
+  const baselines = async () => Object.fromEntries(await Promise.all(rows.map(async (name) => [name, await id(name).evaluate((row) => {
+    const icon = row.querySelector("img")!.parentElement!.getBoundingClientRect();
+    const run = row.querySelector(".nsh-run")!;
+    const probe = document.createElement("span");
+    probe.style.cssText = "display:inline-block;width:0;height:0";
+    run.prepend(probe);
+    const baseline = probe.getBoundingClientRect().bottom;
+    probe.remove();
+    return baseline - (icon.top + icon.bottom) / 2;
+  })])));
+  const read = async (locale: string, label: string) => {
+    await page.addInitScript((lang) => localStorage.setItem("nsh:dev.s1code.app:locale", lang), locale);
+    await openSeededThread(page);
+    await expect(id("nav-search")).toHaveText(label);
+    await id("tools-expand").click();
+    await expect(id("tools-panel")).toBeVisible();
+    await expect.poll(async () => new Set(Object.values(await baselines())).size).toBeLessThanOrEqual(2);
+    return baselines();
+  };
+  const english = await read("en", "Search");
+  expect(await read("zh-CN", "搜索")).toEqual(english);
+});

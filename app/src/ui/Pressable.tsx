@@ -2,7 +2,7 @@ import { type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { classes, focusRing, referenceHover } from "./styles";
 
-type PressableShape = "media" | "line" | "link" | "row" | "band" | "glyph" | "inline" | "reference" | "fill" | "option" | "tile" | "dock" | "reel" | "round" | "knob" | "emote" | "chip" | "mark" | "buttonPrimary" | "buttonArrow" | "rowPrimary" | "rowArrow";
+type PressableShape = "media" | "line" | "link" | "row" | "band" | "inline" | "reference" | "fill" | "option" | "tile" | "dock" | "reel" | "round" | "knob" | "emote" | "chip" | "mark" | "buttonPrimary" | "buttonArrow" | "rowPrimary" | "rowArrow";
 
 export type PressableProps = {
   label: string;
@@ -29,7 +29,6 @@ const shapes: Record<PressableShape, string> = {
   link: "min-w-0 max-w-full shrink flex-row items-center rounded-(--radius-glyph)",
   inline: "rounded-(--radius-glyph)",
   reference: `rounded-(--radius-glyph) ${referenceHover}`,
-  glyph: "size-3.5 shrink-0 items-center justify-center rounded-(--radius-glyph)",
   fill: "h-full min-w-0 flex-1 flex-row items-center gap-1 rounded-(--radius-glyph)",
   row: "w-full rounded-(--radius-row) hover:bg-surface-2 active:bg-surface-3",
   band: "w-full hover:bg-surface-2 active:bg-surface-3",

@@ -11,7 +11,7 @@ import { InteractiveHoverCard } from "../../ui/InteractiveHoverCard";
 import { hoverWidth } from "../../ui/layout";
 import { Pressable } from "../../ui/Pressable";
 import type { Tone } from "../../ui/styles";
-import { Txt } from "../../ui/Txt";
+import { LineMark, Txt } from "../../ui/Txt";
 import { ageOf } from "../forge/PullRequestContent";
 import { issueStatus } from "../forge/IssueStatus";
 import { revealThread } from "../shell/navigation";
@@ -81,7 +81,7 @@ function Preview(props: {
 }) {
   return <Pressable shape="row" label={props.title} buttonRef={props.first} onPress={props.onOpen}>
     <View class="min-w-0 flex-row items-start gap-1.5 p-1.5">
-      <Icon name={props.icon} size={14} tone={props.tone} />
+      <LineMark size="code"><Icon name={props.icon} size={14} tone={props.tone} /></LineMark>
       <View class="min-w-0 flex-1 gap-0.5">
         <View class="min-w-0 flex-row items-center gap-1">
           <Txt size="code" tone="3">{props.number}</Txt>

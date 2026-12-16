@@ -2,6 +2,7 @@ import { batch, signal } from "nsh";
 import { Client } from "s1-native";
 import { mainFeed, sideFeed } from "./feed";
 import { launchHolding, launchOf } from "./launches";
+import { newDrafts } from "./newDrafts";
 import { threadModel } from "./models";
 import { agentsIn, allThreads, connect, defaultEnvId, environmentOf, LOCAL, NO_WORKSPACE, onThreadsArrived, scratchProjectIn, settingsIn, workspacesIn } from "./session";
 import type { ForgeListKind, ModelSelectionView, PermissionMode, ProjectGroupView, ProjectView, PullRequestCheckoutView, ThreadView, WorkspaceRequest } from "./types";
@@ -27,6 +28,8 @@ const newThreadTarget = signal<ProjectTarget>({ envId: LOCAL, projectId: null })
 const workspaceSeed = signal<{ projectId: string; request: WorkspaceRequest } | null>(null);
 const draftAgent = signal<string | null>(null);
 const draftRevision = signal(0);
+const session = signal<string | null>(null);
+export const draftSession = () => session();
 const carriedModel = signal<ModelSelectionView | undefined>(undefined);
 
 export const currentThread = mainFeed.thread;
@@ -68,6 +71,17 @@ export function newThreadProject() {
 }
 
 export const draftWorkspaceSeed = () => workspaceSeed();
+
+export function newThreadKey(): string {
+  const seed = workspaceSeed();
+  const checkout = seed && seed.projectId === newThreadProject()?.projectId ? seed.request.pullRequestCheckout?.pullRequest.url : undefined;
+  return Client.newThreadDraftKey(newThreadEnv(), checkout ?? session() ?? undefined);
+}
+
+export const composedKey = () => (currentThreadId() === null && !forgePage() && !selectedLaunch() ? newThreadKey() : null);
+
+const unusedSession = () => (newDrafts().some(({ choice }) => choice.session === session()) ? Date.now().toString(36) : session());
+
 export const clearDraftWorkspaceSeed = () => workspaceSeed.set(null);
 export const draftAgentId = () => draftAgent();
 export const newDraftRevision = () => draftRevision();
@@ -95,13 +109,14 @@ export function openThread(threadId: string, envId: string) {
   });
 }
 
-export function startNewThread(target?: ProjectTarget, providerId?: string) {
+export function startNewThread(target?: ProjectTarget, options: { providerId?: string; session?: string | null } = {}) {
   batch(() => {
+    session.set(options.session === undefined ? unusedSession() : options.session);
     forgePage.set(null);
     const thread = currentThread();
     if (target) newThreadTarget.set(target);
     carriedModel.set(thread && thread.envId === newThreadEnv() ? threadModel(thread) : undefined);
-    draftAgent.set(providerId ?? null);
+    draftAgent.set(options.providerId ?? null);
     draftRevision.update((revision) => revision + 1);
     workspaceSeed.set(null);
     clearDraftIssue();
@@ -109,9 +124,10 @@ export function startNewThread(target?: ProjectTarget, providerId?: string) {
   });
 }
 
-export function seedNewThread(target: ProjectTarget, workspace: WorkspaceRequest, issueUrl: string | undefined) {
+export function seedNewThread(target: ProjectTarget, draft: string | null, workspace: WorkspaceRequest, issueUrl: string | undefined) {
   const { projectId } = target;
   batch(() => {
+    session.set(draft);
     setNewThreadTarget(target);
     workspaceSeed.set(projectId && workspace.pullRequestCheckout ? { projectId, request: workspace } : null);
     issueSeed.set(projectId && issueUrl ? { projectId, url: issueUrl } : null);

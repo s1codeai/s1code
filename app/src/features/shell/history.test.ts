@@ -4,7 +4,7 @@ import { back, canGoBack, canGoForward, current, emptyHistory, forward, push, ty
 const a: Place = { kind: "thread", envId: "local", threadId: "a" };
 const b: Place = { kind: "thread", envId: "local", threadId: "b" };
 const c: Place = { kind: "thread", envId: "local", threadId: "c" };
-const fresh: Place = { kind: "new" };
+const fresh: Place = { kind: "new", session: null };
 const always = () => true;
 
 function walk(...places: Place[]): History {

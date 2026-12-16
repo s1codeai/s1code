@@ -1,3 +1,4 @@
+mod align;
 mod changes;
 mod check_app;
 mod check_deps;

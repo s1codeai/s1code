@@ -5,7 +5,7 @@ import type { ApprovalView, Decision } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Glyph } from "../../ui/Glyph";
 import { Icon } from "../../ui/Icon";
-import { Txt } from "../../ui/Txt";
+import { LineMark, Txt } from "../../ui/Txt";
 import { agentName } from "../../shared/names";
 import { scopedTestId, ThreadScopeContext } from "../thread/scope";
 import { approvalIcon, approvalRequest, approvalSubject } from "./approvalText";
@@ -42,7 +42,7 @@ export function ApprovalDock(props: ApprovalDockProps) {
       </View>
       <Scroll smoothWheel testID="approval-details" class="max-h-[120px]" contentClass="px-3 pb-2.5">
         <View class="min-w-0 flex-row items-start gap-2">
-          <View class="h-[19px] w-3.5 shrink-0 items-center justify-center"><Icon name={approvalIcon(props.approval)} size={14} tone="3" /></View>
+          <LineMark size="code"><Icon name={approvalIcon(props.approval)} size={14} tone="3" /></LineMark>
           <View class="min-w-0 flex-1 gap-1">
             <Txt size={props.approval.command || props.approval.path ? "code" : "ui"} testID="approval-command">
               {approvalSubject(props.approval)}

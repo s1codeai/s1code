@@ -8,7 +8,7 @@ import type { AgentKind } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { Glyph, type GlyphKind } from "../../../ui/Glyph";
 import { SettingBlock, SettingCard } from "../../../ui/Setting";
-import { Txt } from "../../../ui/Txt";
+import { LineMark, Txt } from "../../../ui/Txt";
 import { persist } from "../../../shared/feedback";
 import { baseName } from "../../thread/paths";
 import { closeSettings } from "../navigation";
@@ -22,7 +22,7 @@ function CheckRow(props: { label: string; text?: string; detail?: string | null;
   return (
     <SettingBlock>
       <View class="flex-row items-start gap-3">
-        <Glyph kind={props.glyph} />
+        <LineMark><Glyph kind={props.glyph} /></LineMark>
         <View class="min-w-0 flex-1 gap-0.5">
           <Txt weight="medium">{props.label}</Txt>
           <If when={props.text}>{(text) => <Txt tone="2">{text()}</Txt>}</If>
@@ -67,7 +67,7 @@ export function SetupCheck(props: { instance: Created; done: () => void }) {
     return current && providerSummary(current, true);
   };
   const startChat = () => {
-    startNewThread({ envId: env(), projectId: env() === newThreadEnv() ? preferredProject() : null }, props.instance.id);
+    startNewThread({ envId: env(), projectId: env() === newThreadEnv() ? preferredProject() : null }, { providerId: props.instance.id });
     closeSettings();
   };
   return (

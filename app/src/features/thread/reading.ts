@@ -22,10 +22,15 @@ export function outputFloor(last: ScrollEvent | undefined, event: ScrollEvent, h
 
 const reached = ({ offset, size, contentSize }: ScrollEvent) => Math.max(0, Math.min(offset.y, contentSize.height - size.height));
 
-export function readingOffset(measured: number, last: { offset: number; event?: ScrollEvent } | undefined, event: ScrollEvent | undefined): number {
-  if (!event || last?.event?.contentSize.height !== event.contentSize.height) return measured;
-  const moved = last.offset + reached(event) - reached(last.event);
-  return Math.abs(moved - measured) <= listSlack ? moved : measured;
+export function readingOffset(
+  measured: number,
+  last: { offset: number; event?: ScrollEvent } | undefined,
+  event: ScrollEvent | undefined,
+  shown?: number,
+): number {
+  const offset = shown ?? (event && last?.event?.contentSize.height === event.contentSize.height
+    ? last.offset + reached(event) - reached(last.event) : measured);
+  return Math.abs(offset - measured) <= listSlack ? offset : measured;
 }
 
 type Visible = { first: number; last: number };
