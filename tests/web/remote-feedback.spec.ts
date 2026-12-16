@@ -262,14 +262,13 @@ for (const width of [1200, 420]) {
     const bubble = chat.getByTestId(/^bubble-text-/).filter({ hasText: text, visible: true });
     await expect(bubble).toHaveCount(1);
     const confirm = await sent.promise;
-    const distance = async () => {
-      const tops = await answers.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().top));
-      return Math.round((await bubble.boundingBox())!.y - Math.min(...tops));
-    };
+    const placed = () => answers.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect())
+      .filter((box) => box.bottom > 0 && box.top < window.innerHeight).map((box) => box.top));
+    const distance = async () => Math.round((await bubble.boundingBox())!.y - Math.min(...await placed()));
     const before = await distance();
     if (width > 600) await expect.poll(() => footer.evaluate((node) => node.checkVisibility({ opacityProperty: true }))).toBe(false);
     confirm();
-    await expect(answers).toHaveCount(2);
+    await expect.poll(async () => (await placed()).length).toBe(2);
     expect(await distance()).toBe(before);
     await page.setViewportSize({ width: 1200, height: 800 });
     await expect(page.getByTestId("sidebar")).toBeVisible();
