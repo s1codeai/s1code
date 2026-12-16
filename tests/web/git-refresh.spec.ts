@@ -119,7 +119,7 @@ test("Pull reports an update and a branch that is already synchronized", async (
   git(root, "push", "--quiet", "origin", `${advanced}:refs/heads/main`);
   await page.reload();
   await page.getByTestId("details-changes").click();
-  await page.getByTestId("details-expand").click();
+  await page.getByTestId("toggle-workbench").click();
   const primary = page.getByTestId("changes-git-action-primary");
   await expect(primary).toHaveText("Pull");
   await primary.click();

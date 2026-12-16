@@ -79,7 +79,7 @@ test("one chat can navigate and unlink individual PRs and issues", async () => {
   await app.waitFor("id:details-links");
   await app.press("id:details-links");
   await app.waitFor("id:details-linked-summary");
-  await app.press("id:details-expand");
+  await app.press("id:details-all-links");
   await app.waitFor("id:details-card", { state: "gone" });
   await app.press("id:linked-filter-pr");
   await app.waitFor("id:linked-items >> text:Reject empty keys", { state: "gone" });

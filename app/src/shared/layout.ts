@@ -28,6 +28,18 @@ export const temporaryTools = signal(false);
 export const temporaryExpanded = signal(false);
 export const toolPanel = signal<ToolPanel | null>(null);
 
+const toolPanels: Record<ToolPanel, true> = { changes: true, links: true, crew: true, tasks: true, context: true, location: true };
+const isToolPanel = (kind: unknown): kind is ToolPanel => typeof kind === "string" && Object.hasOwn(toolPanels, kind);
+const openSections = persisted<ToolPanel[]>("tools-sections", ["changes"],
+  json<ToolPanel[]>((data) => Array.isArray(data) ? data.filter(isToolPanel) : undefined));
+
+export const sectionOpen = (kind: ToolPanel) => openSections().includes(kind);
+
+export function setSectionOpen(kind: ToolPanel, open: boolean) {
+  if (sectionOpen(kind) === open) return;
+  openSections.update((kinds) => open ? [...kinds, kind] : kinds.filter((other) => other !== kind));
+}
+
 export function dismissTools() {
   toolPanel.set(null);
   temporaryTools.set(false);

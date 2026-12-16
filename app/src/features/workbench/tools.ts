@@ -1,5 +1,5 @@
 import {
-  detailsRowVisible, dismissTools, temporaryExpanded, temporaryTools, toolPanel, toolsExpanded, toolsPreference,
+  detailsRowVisible, dismissTools, setSectionOpen, temporaryExpanded, temporaryTools, toolPanel, toolsExpanded, toolsPreference,
   type SummaryKind, type ToolPanel,
 } from "../../shared/layout";
 import { openIssue, openPullRequest, openWorkbench, toggleWorkbench, workbenchOpen } from "../../shared/panes";
@@ -24,10 +24,11 @@ export function revealContext() {
   toolPanel.set("context");
 }
 
-export function expandTools(persist: boolean, focus: ToolPanel | null) {
+export function expandTools(persist: boolean, focus: ToolPanel[]) {
+  for (const kind of focus) setSectionOpen(kind, true);
   if (persist) toolsExpanded.set(true);
   else temporaryExpanded.set(true);
-  toolPanel.set(focus);
+  toolPanel.set(null);
 }
 
 export function collapseTools() {

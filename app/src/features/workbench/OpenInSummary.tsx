@@ -11,8 +11,8 @@ import type { ThreadView } from "../../store/types";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { Txt } from "../../ui/Txt";
-import { SummaryBody, SummaryDivider, SummaryItem, SummaryLine } from "./DetailsParts";
-import { canOpenEditor, editorChoicesFor, editorLabel, hasFileManager, openInEditor, preferredEditorFor } from "./editors";
+import { SummaryBody, SummaryDivider, SummaryIcon, SummaryItem, SummaryLine } from "./DetailsParts";
+import { canOpenEditor, editorChoicesFor, editorLabel, editorsLoading, hasFileManager, openInEditor, opensLocally, preferredEditorFor } from "./editors";
 import { availableCheckout } from "./git";
 
 export function environmentLabel(thread: ThreadView) {
@@ -21,6 +21,9 @@ export function environmentLabel(thread: ThreadView) {
 
 export const opensInEditor = (thread: ThreadView) =>
   detailsRowVisible("editor") && availableCheckout(thread) !== undefined && canOpenEditor(thread);
+
+export const offersEditor = (thread: ThreadView) =>
+  opensInEditor(thread) || (detailsRowVisible("editor") && opensLocally(thread) && editorsLoading());
 
 export function branchOf(thread: ThreadView) {
   return thread.gitStatus ? thread.gitStatus.branch ?? t("envbar.detached") : thread.branch;
@@ -44,7 +47,7 @@ export function OpenInSummary(props: { thread: ThreadView }) {
           <SummaryItem label={t("details.openIn", { editor: editorLabel(editor().kind) })}
             testID={editor().kind === preferred() ? "details-editor" : `details-editor-${editor().kind}`}
             onPress={() => openInEditor(props.thread, editor().kind, undefined, true)}>
-            <Icon name="code" size={14} tone="3" />
+            <SummaryIcon><Icon name="code" size={14} tone="3" /></SummaryIcon>
             <Txt grow lines={1}>{editorLabel(editor().kind)}</Txt>
             <If when={editor().kind === preferred()}><Icon name="check" size={12} tone="2" /></If>
           </SummaryItem>
@@ -52,26 +55,26 @@ export function OpenInSummary(props: { thread: ThreadView }) {
       </Each>
       <If when={manager()}>
         <SummaryItem label={editorLabel("finder")} testID="details-location-reveal" onPress={() => openInEditor(props.thread, "finder")}>
-          <Icon name="folder" size={14} tone="3" />
+          <SummaryIcon><Icon name="folder" size={14} tone="3" /></SummaryIcon>
           <Txt grow lines={1}>{editorLabel("finder")}</Txt>
         </SummaryItem>
       </If>
       <If when={editors().length > 0 || manager()}><SummaryDivider /></If>
       <If when={!isOnline(props.thread.envId)}>
         <SummaryLine testID="details-environment-offline">
-          <EnvIndicator envId={props.thread.envId} size={14} />
+          <SummaryIcon><EnvIndicator envId={props.thread.envId} size={14} /></SummaryIcon>
           <Txt size="small" tone="warning" grow lines={1}>{connectionDetail(environmentOf(props.thread.envId))}</Txt>
         </SummaryLine>
       </If>
       <If when={isScratchThread(props.thread) ? undefined : rootOf(props.thread)} else={
         <SummaryLine>
-          <Icon name="folder-open" size={14} tone="3" />
+          <SummaryIcon><Icon name="folder-open" size={14} tone="3" /></SummaryIcon>
           <Txt size="small" tone="3" grow lines={1}>{workspaceName(projectOf(props.thread))}</Txt>
         </SummaryLine>
       }>
         {(path) => (
           <SummaryLine>
-            <Icon name="folder-open" size={14} tone="3" />
+            <SummaryIcon><Icon name="folder-open" size={14} tone="3" /></SummaryIcon>
             <View class="min-w-0 flex-1"><Txt size="small" tone="2" lines={1} middle>{shortPath(path())}</Txt></View>
             <If when={checkout()}>
               {(target) => <IconButton icon="copy" size={24} iconSize={14} label={t("workspace.copyPath")} testID="details-path-copy"
@@ -80,12 +83,16 @@ export function OpenInSummary(props: { thread: ThreadView }) {
           </SummaryLine>
         )}
       </If>
-      <If when={branchOf(props.thread)}>
+      <If when={detailsRowVisible("branch") ? branchOf(props.thread) : undefined}>
         {(name) => (
           <SummaryLine>
-            <Icon name="branch" size={14} tone="3" />
+            <SummaryIcon><Icon name="branch" size={14} tone="3" /></SummaryIcon>
             <View class="min-w-0 flex-1"><Txt size="small" tone="2" lines={1} middle>{name()}</Txt></View>
             <If when={syncText(props.thread)}>{(text) => <Txt size="small" tone="3" tabular>{text()}</Txt>}</If>
+            <If when={props.thread.gitStatus?.branch}>
+              {(branch) => <IconButton icon="copy" size={24} iconSize={14} label={t("details.copyBranch")} testID="details-copy-branch"
+                onPress={() => copyText(branch())} />}
+            </If>
           </SummaryLine>
         )}
       </If>
