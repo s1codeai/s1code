@@ -1,5 +1,5 @@
 import { RichEditor as BaseRichEditor, type RichEditorPastedFiles, type RichEditorSession } from "nsh/base";
-import { composerTextMaxHeight } from "./layout";
+import { composerLineHeight, composerTextMaxHeight } from "./layout";
 
 export {
   type RichNodeJSON,
@@ -25,7 +25,7 @@ export {
   type RichRange,
 } from "nsh/base";
 
-export type MarkdownStyle = "syntax" | "concealed" | "strong" | "emphasis" | "strike" | "code" | "heading" | "quote" | "marker" | "link" | "fence" | "cjkPunctuation";
+export type MarkdownStyle = "syntax" | "concealed" | "strong" | "emphasis" | "strike" | "code" | "heading" | "quote" | "marker" | "listIndent" | "markerGap" | "link" | "fence" | "cjkPunctuation";
 
 export const markdownWidgets = {
   quote: "mr-2 h-[18px] w-0.5 align-middle rounded-full bg-line-2",
@@ -41,8 +41,10 @@ export const markdownClasses: Record<MarkdownStyle, string> = {
   code: "rounded-(--radius-glyph) bg-surface-2 font-mono text-[14px] leading-5",
   heading: "font-semibold",
   quote: "italic text-fg-3",
-  marker: "text-fg-3",
-  link: "text-link underline",
+  marker: "tabular-nums text-fg-2",
+  listIndent: "tracking-[2px]",
+  markerGap: "tracking-[6px]",
+  link: "rounded-(--radius-glyph) text-reference hover:bg-reference-hover",
   fence: "rounded-(--radius-glyph) bg-surface-2 font-mono text-[14px] leading-5 text-fg-2",
   cjkPunctuation: "font-[family-name:PingFang_SC,Hiragino_Sans_GB,Microsoft_YaHei,Noto_Sans_CJK_SC,sans-serif]",
 };
@@ -80,13 +82,13 @@ export function RichEditor(props: RichEditorProps) {
         "min-h-12": props.roomy === true,
         "flex-1 pr-2": !props.stacked,
         "pl-2": !props.stacked && props.hasAttachmentButton,
-        "pl-3": !props.stacked && !props.hasAttachmentButton,
+        "pl-[5px]": !props.stacked && !props.hasAttachmentButton,
         "w-full": props.stacked === true,
       }}
-      style={{ maxHeight: composerTextMaxHeight() }}
+      style={{ maxHeight: props.stacked ? composerTextMaxHeight() : composerLineHeight }}
       classes={{
-        nodes: { mention: "align-middle", attachment: "align-middle" },
-        content: props.stacked ? "pl-3.5 pr-3" : undefined,
+        nodes: { mention: "align-baseline", attachment: "align-baseline" },
+        content: props.stacked ? "pl-3 pr-2" : undefined,
         placeholder: "text-fg-4",
         caret: "bg-fg-1",
         selection: "bg-focus/25",

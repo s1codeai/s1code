@@ -6,6 +6,7 @@ import { isUploading, retryUpload, uploadPercent, watchUploads } from "../../sto
 import { draftAttachments, uploadFailure } from "../../shared/drafts";
 import { sustained, watch } from "../../lib/reactive";
 import { ImagePreview } from "../../ui/ImagePreview";
+import { Mention } from "../../ui/Mention";
 import { FileIcon } from "../../ui/FileIcon";
 import { IconButton } from "../../ui/IconButton";
 import { Spinner } from "../../ui/motion";
@@ -65,12 +66,7 @@ function PreviewableImage(props: {
 
 export function InlineAttachment(props: { item: DraftItem }) {
   return (
-    <View testID={`inline-attachment-${props.item.id}`} accessibilityLabel={props.item.name} class="mx-px h-[22px] max-w-[204px] flex-row items-center gap-1 rounded-(--radius-glyph) bg-surface-2 px-1.5">
-      <If when={props.item.thumbnail()} else={<FileIcon path={props.item.name} size={14} />}>
-        {(src) => <Image src={src()} role="image" accessibilityLabel={props.item.name} class="size-4 rounded-(--radius-glyph)" style={{ objectFit: "cover" }} />}
-      </If>
-      <Txt shrink middle lines={1} opticalCenter={false}>{props.item.name}</Txt>
-    </View>
+    <Mention kind="file" label={props.item.name} thumbnail={props.item.thumbnail()} place="composer" testID={`inline-attachment-${props.item.id}`} />
   );
 }
 
@@ -189,13 +185,10 @@ export function MessageAttachments(props: { envId: string; threadId: string; att
         </View>
       </If>
       <If when={files().length > 0}>
-        <View class="max-w-full flex-row flex-wrap justify-end gap-1.5">
+        <View class="max-w-full flex-row flex-wrap justify-end gap-1">
           <Each of={files()} key={(item) => item.id}>
             {(item) => (
-              <View class="h-7 flex-row items-center gap-1.5 rounded-full border border-line-2 bg-raised px-3">
-                <Txt size="small" tone="4">{t("attachment.file")}</Txt>
-                <Txt size="small" lines={1} shrink>{item().name}</Txt>
-              </View>
+              <Mention kind="file" label={item().name} place="message" hint={{ label: item().name, detail: t("attachment.file") }} />
             )}
           </Each>
         </View>

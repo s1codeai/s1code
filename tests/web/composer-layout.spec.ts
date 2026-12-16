@@ -8,6 +8,13 @@ async function horizontalBounds(element: Locator) {
   return { left: box.x, center: box.x + box.width / 2, right: box.x + box.width };
 }
 
+async function middle(element: Locator) {
+  return element.evaluate(node => {
+    const { y, height } = node.getBoundingClientRect();
+    return y + height / 2;
+  });
+}
+
 test("the reading inset and composer overhang stay aligned across the wide breakpoint", async ({ page }) => {
   await openSeededThread(page);
   const main = page.getByTestId("main");
@@ -92,6 +99,8 @@ for (const width of [1180, 420]) {
     const permission = await horizontalBounds(page.getByTestId("permission-menu"));
     expect(composer.left).toBe(prose.left - 13);
     expect(composer.right).toBe(user.right + 13);
+    expect(placeholder.left - composer.left).toBe(44);
+    expect(composer.right - send.right).toBe(8);
     expect(permission.right).toBe(send.right);
     expect(task.left).toBe(prose.left + 32);
     expect((await horizontalBounds(typed)).left).toBe(placeholder.left);
@@ -113,14 +122,17 @@ for (const width of [1180, 420]) {
 
     await page.setViewportSize({ width, height: 720 });
     await editor.click();
+    await page.keyboard.press("End");
     await page.keyboard.press("Shift+Enter");
     await page.keyboard.insertText("Second line to expand the composer into a full-width box.");
+    await expect(editor).toContainText("Second line");
     const bar = await horizontalBounds(page.getByTestId("composer-bar"));
     const stackedEditor = await horizontalBounds(editor);
     const stackedSend = await horizontalBounds(page.getByTestId("send"));
     const stackedPermission = await horizontalBounds(page.getByTestId("permission-menu"));
     const edBox = await editor.boundingBox();
     const sendBox = await page.getByTestId("send").boundingBox();
+    expect((await horizontalBounds(typed)).left).toBe(prose.left);
     expect(stackedEditor.left).toBeGreaterThanOrEqual(bar.left);
     expect(stackedEditor.right).toBeLessThanOrEqual(bar.right - 4);
     expect(stackedEditor.right - stackedEditor.left).toBeGreaterThan((bar.right - bar.left) - 12);
@@ -154,6 +166,43 @@ test("the focused draft survives a round trip through compact and narrow layouts
   await input.press("ControlOrMeta+a");
   await input.press("Backspace");
   await expect(editor).not.toContainText("Keep my cursor");
+});
+
+test("soft wrapping moves the draft above the buttons and releases it when space returns", async ({ page }) => {
+  await openSeededThread(page);
+  const editor = page.getByTestId("composer-input");
+  const bar = page.getByTestId("composer-bar");
+  const send = page.getByTestId("send");
+  const draft = "Check the alignment of this draft as the conversation gets narrower.";
+  await editor.click();
+  await page.keyboard.insertText(draft);
+  await expect(editor).toContainText(draft);
+  await expect(bar).toHaveCSS("height", "44px");
+  const button = await send.boundingBox();
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(page.getByTestId("open-drawer")).toBeVisible();
+  await expect(editor).toHaveCSS("height", "48px");
+  expect((await send.boundingBox())?.y).toBe(button?.y);
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await expect(page.getByTestId("sidebar")).toBeVisible();
+  await expect(editor).toHaveCSS("height", "24px");
+  await expect(bar).toHaveCSS("height", "44px");
+  await expect(editor.locator("textarea")).toBeFocused();
+  await expect(editor).toContainText(draft);
+});
+
+test("a wide run and a narrow run with the same character count use their measured widths", async ({ page }) => {
+  await openSeededThread(page);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(page.getByTestId("open-drawer")).toBeVisible();
+  const editor = page.getByTestId("composer-input");
+  const bar = page.getByTestId("composer-bar");
+  await editor.click();
+  await page.keyboard.insertText("W".repeat(18));
+  await expect(bar).toHaveCSS("height", "76px");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText("i".repeat(18));
+  await expect(bar).toHaveCSS("height", "44px");
 });
 
 test("composer suggestions overlay the transcript and find workspace files before the first message", async ({ page }) => {
@@ -205,6 +254,7 @@ test("a pasted image stays mounted while typing and can be deleted at the caret"
   const checkPosition = async () => {
     await expect(inline).toHaveText("shot.png");
     const chip = await horizontalBounds(inline);
+    expect(Math.abs(await middle(inline) - await middle(editor.getByText("left", { exact: true })))).toBeLessThanOrEqual(0.6);
     expect(chip.left).toBeGreaterThanOrEqual((await horizontalBounds(editor.getByText("left", { exact: true }))).right);
     expect(chip.right).toBeLessThanOrEqual((await horizontalBounds(editor.getByText("more right", { exact: true }))).left);
   };
@@ -248,6 +298,11 @@ test("inline models and Markdown keep the same single-line baseline", async ({ p
   expect(await layout()).toEqual(initial);
   expect((await position(prefix)).y).toBe(baseline.y);
   expect((await position(model)).height).toBeLessThan(baseline.height);
+  const center = await middle(editor);
+  const add = page.getByTestId("plus-menu");
+  for (const item of [model, model.getByTestId("reference-icon-model"), model.locator("span"), prefix, add, send, frame]) {
+    expect(Math.abs(await middle(item) - center), String(item)).toBeLessThanOrEqual(0.6);
+  }
   await page.keyboard.insertText(" **bold** and `code`");
   await expect(editor.getByText("bold", { exact: true })).toHaveCSS("font-weight", "600");
   expect(await layout()).toEqual(initial);
@@ -260,7 +315,30 @@ test("inline models and Markdown keep the same single-line baseline", async ({ p
   await page.keyboard.press("Shift+Enter");
   await page.keyboard.insertText("Second line");
   await expect(editor).toContainText("Second line");
-  expect((await position(editor)).height).toBeGreaterThan(baseline.height);
+  await expect(frame).toHaveCSS("height", "100px");
+  expect((await position(editor)).height).toBe(48);
+  expect(await middle(send)).toBe(center);
+  expect(await middle(add)).toBe(center);
+  expect((await position(send)).y - (await position(editor)).y).toBe(56);
+});
+
+test("ordered list markers share columns with nested items and inline content", async ({ page }) => {
+  await openSeededThread(page);
+  const editor = page.getByTestId("composer-input");
+  await editor.click();
+  await page.keyboard.insertText("1. 第一行");
+  for (const line of ["    a. 第二行", "2. 最后一行"]) {
+    await page.keyboard.press("Shift+Enter");
+    await page.keyboard.insertText(line);
+  }
+  await expect(editor).toContainText("最后一行");
+  await expect(editor.getByText("a.", { exact: true })).toBeVisible();
+  const left = async (text: string) => (await horizontalBounds(editor.getByText(text, { exact: true }))).left;
+  const origin = await left("1.");
+  expect(await left("2.")).toBe(origin);
+  expect(Math.abs(await left("a.") - origin - 24)).toBeLessThan(1);
+  expect(Math.abs(await left("第一行") - await left("a."))).toBeLessThan(1);
+  expect(await left("最后一行")).toBe(await left("第一行"));
 });
 
 test("composer renders Markdown and reveals only the syntax being edited", async ({ page }) => {
@@ -275,6 +353,16 @@ test("composer renders Markdown and reveals only the syntax being edited", async
   await page.keyboard.press("ArrowRight");
   await expect(delimiters.first()).toHaveCSS("font-size", "15px");
   await expect(editor.locator("span").filter({ hasText: /^`$/ }).first()).toHaveCSS("font-size", "0px");
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(page.getByTestId("open-drawer")).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText("a [x](https://example.org/very-long-path-to-the-project/hello/world) b");
+  const frame = page.getByTestId("composer-bar");
+  await page.keyboard.press("Home");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowRight");
+  await expect(editor).toHaveCSS("height", "48px");
+  await page.keyboard.press("Home");
+  await expect(frame).toHaveCSS("height", "44px");
 });
 
 test("a file attachment uses its name inline, survives typing and is removed with its chip", async ({ page }) => {
@@ -290,9 +378,12 @@ test("a file attachment uses its name inline, survives typing and is removed wit
   const strip = page.getByTestId("composer-bar-attachments");
   await expect(strip).toContainText("notes.md");
   await expect(editor.getByTestId(/^inline-attachment-/)).toHaveText("notes.md");
-  await page.keyboard.insertText("!");
-  await expect(editor).toContainText("!");
-  await page.keyboard.press("Backspace");
+  await expect(editor).toHaveCSS("height", "24px");
+  await page.keyboard.insertText(" **标题** and `code`");
+  await expect(editor.getByText("标题", { exact: true })).toHaveCSS("font-weight", "600");
+  await expect(editor).toHaveCSS("height", "24px");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(editor).not.toContainText("标题");
   await page.keyboard.press("Backspace");
   await expect(strip).toHaveCount(0);
   await expect(editor).not.toContainText("notes.md");

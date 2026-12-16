@@ -232,7 +232,7 @@ test("sent messages show mentions inline and keep unknown tokens as text", async
 test("delegating from the composer inserts an editable model mention without sending", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 800, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
-  await app.type("id:composer-input", "Review parser changes.");
+  await app.type("id:composer-input", "Review parser changes. ");
   await app.press("id:plus-menu");
   await app.waitFor("id:composer-delegate");
   await app.press("id:composer-delegate");

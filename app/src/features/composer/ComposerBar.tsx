@@ -1,7 +1,7 @@
-import { computed, effect, resource, signal, untracked, View, type Bounds, type JSX, type Modifiers, type ViewRef } from "nsh";
+import { computed, effect, resource, signal, untracked, View, type JSX, type Modifiers, type Point, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
-import { nextFrame, wait } from "../../lib/timers";
+import { nextFrame, pending, wait } from "../../lib/timers";
 import { agentsIn, isOnline, projectOf, threadOf, threads, agentOf } from "../../store/session";
 import { launchOf } from "../../store/launches";
 import { composerDrafts, type AttachTarget, type ChosenFile } from "../../store/threads";
@@ -13,7 +13,7 @@ import { IconButton } from "../../ui/IconButton";
 import { Menu, MenuIconTrigger, MenuItem } from "../../ui/Menu";
 import { CapsuleControls } from "../../ui/styles";
 import { Popover } from "../../ui/Popover";
-import { RichEditor, focus, insertContent, type PastedFiles } from "../../ui/RichEditor";
+import { RichEditor, focus, type PastedFiles } from "../../ui/RichEditor";
 import { composerInset, isNarrow } from "../../ui/layout";
 import { Tip } from "../../ui/Tip";
 import { modelName } from "../../store/models";
@@ -34,11 +34,11 @@ const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
 function PlusButton(props: { testID: string; onReference: () => void; onPickImages?: () => void; onPickFiles?: () => void; onDelegate?: () => void }) {
   return (
-    <View class="size-6 shrink-0">
+    <View class="size-7 shrink-0 rounded-full bg-surface-2">
       <Menu
         label={t("composer.add")}
         placement="top"
-        trigger={<MenuIconTrigger icon="plus" size={24} iconSize={14} variant="round" hitSlop={isNarrow() ? 10 : 0} testID={props.testID} />}
+        trigger={<MenuIconTrigger icon="plus" size={28} variant="round" hitSlop={isNarrow() ? 8 : 0} testID={props.testID} />}
       >
         <If when={props.onPickFiles}>{(pick) => <MenuItem label={t("composer.addFiles")} onSelect={() => pick()()} />}</If>
         <MenuItem label={t("composer.addImages")} disabled={!props.onPickImages} onSelect={() => props.onPickImages?.()} />
@@ -84,8 +84,7 @@ function SendButton(props: {
         <IconButton
           icon={props.mode ?? "arrow-up"}
           variant="solid"
-          size={24}
-          iconSize={14}
+          size={28}
           label={label()}
           tooltip={<Tip label={label()} detail={detail()} shortcut={shortcut()} placement="top" />}
           disabled={props.disabled}
@@ -93,7 +92,7 @@ function SendButton(props: {
           testID={props.testID}
         />
       }>
-        <IconButton icon="stop" variant="solid" size={24} iconSize={14} label={t("composer.stop")} tip={{ placement: "top" }} onPress={() => props.onStop?.()} testID={props.stopTestID ?? "stop"} />
+        <IconButton icon="stop" variant="solid" size={28} label={t("composer.stop")} tip={{ placement: "top" }} onPress={() => props.onStop?.()} testID={props.stopTestID ?? "stop"} />
       </If>
     </View>
   );
@@ -138,11 +137,10 @@ export function ComposerBar(props: {
   picker: (panel: PickerPanel) => JSX.Element;
 }) {
   const draftTarget = () => (props.threadId && props.envId ? { envId: props.envId, threadId: props.threadId } : null);
-  const stacked = signal(false);
+  const wrapInset = signal<number>();
   const highlighted = signal(0);
   const bar = signal<ViewRef | null>(null);
-  const barBounds = signal<Bounds | null>(null);
-  const width = () => barBounds()?.size.width ?? 0;
+  const width = signal(0);
   const picker = (ThreadScopeContext() === mainScope ? MainPickerPanel() : null) ?? createPickerPanel();
   const attachKey = () => (props.attachments ? props.attachKey ?? null : null);
   const media = draftMedia(() => props.attachKey);
@@ -157,7 +155,8 @@ export function ComposerBar(props: {
     return action && swap && action.canSteer ? alternateMode[action.mode] : action?.mode;
   };
   const dragging = signal(false);
-  const tall = () => props.roomy === true || props.actions !== undefined || stacked() || hasAttachments();
+  const needsRows = () => props.roomy === true || props.actions !== undefined || hasAttachments() || props.draft.includes("\n");
+  const tall = () => needsRows() || wrapInset() !== undefined;
   const attachTarget = (): AttachTarget | null => {
     const key = attachKey();
     return key ? { envId: props.envId, key, allowFiles: allowFiles() } : null;
@@ -202,16 +201,25 @@ export function ComposerBar(props: {
     },
     onSend: (swap) => submit(swap),
   });
-  let wrappedAt: number | undefined;
-  effect(() => {
-    const text = props.draft;
-    editor.load(text);
-    if (text.includes("\n")) stacked.set(true);
-    else if (wrappedAt === undefined || text.length < wrappedAt || !text) {
-      wrappedAt = undefined;
-      stacked.set(false);
-    }
-  });
+  effect(() => editor.load(props.draft));
+  const resetWrap = () => wrapInset.set(undefined);
+  watch(computed(() => props.plan?.active), resetWrap);
+  watch(computed(() => props.attachments), resetWrap);
+  const reflow = pending();
+  const checkCompactFit = () => {
+    if (wrapInset() === undefined) return;
+    if (needsRows() || !props.draft) return resetWrap();
+    reflow.frame(() => {
+      const inset = wrapInset();
+      const session = editor.session;
+      if (inset === undefined || session.composing) return;
+      const first = session.coordsAtPos(1) as Point | null;
+      const last = session.coordsAtPos(session.characters("nodeSize") - 3) as Point | null;
+      if (first && last && last.y === first.y && Math.abs(last.x - first.x) <= width() - inset) resetWrap();
+    });
+  };
+  watch(width, checkCompactFit);
+  editor.session.on("revision", checkCompactFit);
   effect(() => editor.setSendKey(prefs().sendKey, canSteer()));
   const summoned = untracked(() => draftFocusRequested(draftTarget()));
   effect(() => {
@@ -256,11 +264,9 @@ export function ComposerBar(props: {
   watch(trigger, (key) => { if (key !== "mention") delegating.set(false); });
   const startDelegation = () => {
     if (!canDelegate()) return;
-    const text = `${editor.text() ? " " : ""}${t("composer.delegateDraft")} @`;
     editor.session.run(focus("end"));
     delegating.set(true);
-    editor.session.run(insertContent({ type: "text", text }));
-    editor.session.focus();
+    editor.startMention(t("composer.delegateDraft"));
   };
   const query = computed(() => editor.mention()?.query ?? "");
   const pathRequest = computed(() =>
@@ -351,7 +357,7 @@ export function ComposerBar(props: {
         ref={(view) => bar.set(view)}
         class="relative w-full rounded-(--radius-composer)"
         classList={{ "ring-2 ring-focus/50": dragging() && attachKey() !== null }}
-        onLayout={({ bounds }) => barBounds.set(bounds)}
+        onLayout={({ bounds }) => width.set(bounds.size.width)}
         onKeyDown={trackModifier}
         onKeyUp={trackModifier}
         onTouchStart={trackModifier}
@@ -381,32 +387,28 @@ export function ComposerBar(props: {
               roomy={props.roomy}
               onContentSizeChange={({ contentSize }) => {
                 if (contentSize.height > 32 && !tall() && props.draft) {
-                  wrappedAt = props.draft.length;
-                  stacked.set(true);
+                  wrapInset.set(width() - contentSize.width);
                 }
               }}
             />
           </View>
           <If when={props.attachments}>
-            <View class="absolute bottom-2 left-2 shrink-0">
+            <View class="absolute bottom-[7px] left-[7px] shrink-0">
               <PlusButton
                 testID={props.plusID}
                 onDelegate={canDelegate() ? startDelegation : undefined}
-                onReference={() => {
-                  editor.session.run(insertContent({ type: "text", text: editor.text() ? " @" : "@" }));
-                  editor.session.focus();
-                }}
+                onReference={() => editor.startMention()}
                 onPickFiles={attachKey() && allowFiles() ? () => void pick(() => composerDrafts.pickFiles(MAX_UPLOAD_BYTES)) : undefined}
                 onPickImages={attachKey() ? () => void pick(composerDrafts.pickImages) : undefined}
               />
             </View>
           </If>
           <View
-            class="min-w-0 shrink-0 flex-row items-center justify-end gap-1"
+            class="min-h-7 min-w-0 shrink-0 flex-row items-center justify-end gap-1"
             classList={{
               "max-w-[35%]": !tall(),
-              "max-w-full self-end pr-2": tall(),
-              "pl-10": tall() && props.attachments === true,
+              "max-w-full self-end pr-[7px]": tall(),
+              "pl-11": tall() && props.attachments === true,
               "pl-2": tall() && props.attachments !== true,
             }}
           >

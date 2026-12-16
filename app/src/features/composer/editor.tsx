@@ -3,6 +3,7 @@ import {
   createRichEditor,
   defineExtension,
   deleteRange,
+  insertContent,
   insertContentAt,
   Document,
   HardBreak,
@@ -35,6 +36,7 @@ type ComposerEditor = {
   mention: Signal<MentionQuery | null>;
   captured: Signal<CapturedKey>;
   text: () => string;
+  startMention: (prompt?: string) => void;
   load: (draft: string) => void;
   insertAttachments: (ids: string[]) => void;
   removeAttachment: (id: string) => void;
@@ -154,6 +156,15 @@ export function createComposerEditor(options: EditorOptions): ComposerEditor {
     mention,
     captured,
     text,
+    startMention: (prompt) => {
+      const { from } = selectionRange(session);
+      const before = from > 1 ? session.nodeAt(from - 1)?.type : undefined;
+      const separate = before === "mention" || before === "attachment"
+        || (before === "text" && /\S$/u.test(session.textBetween(from - 1, from)));
+      const prefix = prompt ? `${prompt} ` : "";
+      session.run(insertContent({ type: "text", text: `${separate ? " " : ""}${prefix}@` }));
+      session.focus();
+    },
     load: (draft) => {
       const media = options.media();
       if (loaded.text === draft && loaded.positions.length === media.length && loaded.positions.every((p, i) => p.id === media[i]?.id)) return;
