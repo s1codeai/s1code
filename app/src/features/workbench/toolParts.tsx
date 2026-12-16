@@ -1,7 +1,6 @@
 import { View, type JSX, type Signal, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
-import { DiffCounts } from "../../shared/DiffCounts";
-import { detailsRowVisible, resetDetailsRows, setDetailsRowVisible, toolPanel, type DetailsRow, type ToolPanel } from "../../shared/layout";
+import { detailsRowVisible, resetDetailsRows, sectionOpen, setDetailsRowVisible, setSectionOpen, toolPanel, type DetailsRow, type ToolPanel } from "../../shared/layout";
 import { openWorkbench } from "../../shared/panes";
 import { isOnline, LOCAL } from "../../store/session";
 import type { ThreadView } from "../../store/types";
@@ -15,7 +14,7 @@ import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { canOpenSideChat, launcherBlocked, openRecentSideChat, openRecentTerminal } from "./actions";
 import { CrewSummary } from "./AgentCrew";
-import { ChangesSummary, changeLines } from "./ChangesSummary";
+import { ChangeCounts, ChangesSummary, changeLines } from "./ChangesSummary";
 import { attentionNote, type AttentionBadge } from "./DetailsParts";
 import { editorLabel, preferredEditorFor } from "./editors";
 import { gitAttention, type GitControls } from "./GitActions";
@@ -23,7 +22,7 @@ import { quickActions } from "./gitFlow";
 import { linkedNote, LinkedSummary } from "./LinkedSummary";
 import { contextShare, limitLeft, meterLimits, meterNote, meterSpeed, meterTitle, tightestLimit } from "./meter";
 import { MeterSummary, percentText } from "./MeterSummary";
-import { environmentLabel, OpenInSummary, opensInEditor } from "./OpenInSummary";
+import { environmentLabel, offersEditor, OpenInSummary, opensInEditor } from "./OpenInSummary";
 import { TasksSummary, tasksNote } from "./TasksSummary";
 import { formatSpeed } from "../usage/usage";
 import { linksVisible, toggleDetails } from "./tools";
@@ -55,7 +54,7 @@ export function toolLabel(kind: Tool, thread: ThreadView): string {
     terminal: () => t("workbench.terminal"),
     side: () => t("workbench.sideChat"),
     context: () => meterTitle(thread),
-    location: () => opensInEditor(thread) ? t("tools.openIn") : t("details.row.location"),
+    location: () => offersEditor(thread) ? t("tools.openIn") : t("details.row.location"),
   };
   return labels[kind]();
 }
@@ -71,7 +70,7 @@ function toolIcon(kind: Tool, thread: ThreadView): IconName {
     side: () => "chat",
     context: () => "usage",
     location: () => {
-      if (opensInEditor(thread)) return "code";
+      if (offersEditor(thread)) return "code";
       return thread.envId === LOCAL ? "laptop" : "cloud";
     },
   };
@@ -211,6 +210,12 @@ export function press(kind: Tool, thread: ThreadView) {
   else toolPanel.set(toolPanel() === kind ? null : kind);
 }
 
+export function pressRow(kind: Tool, thread: ThreadView) {
+  if (blockedReason(kind, thread)) return;
+  if (isDirect(kind)) openDirect(kind, thread);
+  else setSectionOpen(kind, !sectionOpen(kind));
+}
+
 export function rowNote(kind: Tool, state: ToolsState): JSX.Element {
   const thread = state.thread;
   const status = (badge: Badge, fallback?: string) => {
@@ -221,7 +226,7 @@ export function rowNote(kind: Tool, state: ToolsState): JSX.Element {
   const notes: Record<Tool, () => JSX.Element> = {
     changes: () => {
       const lines = changeLines(thread);
-      return lines && lines.insertions + lines.deletions > 0 ? <DiffCounts added={lines.insertions} removed={lines.deletions} /> : undefined;
+      return lines && lines.insertions + lines.deletions > 0 ? <ChangeCounts thread={thread} /> : plain(toolStatus("changes", state));
     },
     links: () => status(state.links(), linkedNote(thread)),
     crew: () => status(state.crew(), state.crew().count === 1 ? t("tools.task") : t("tools.tasks", { count: state.crew().count })),
@@ -236,6 +241,7 @@ export function rowNote(kind: Tool, state: ToolsState): JSX.Element {
     },
     location: () => {
       const editor = opensInEditor(thread) ? preferredEditorFor(thread) : undefined;
+      if (!editor && offersEditor(thread)) return undefined;
       return <Txt size="small" tone={isOnline(thread.envId) ? "3" : "warning"} lines={1} shrink>
         {editor ? editorLabel(editor.kind) : environmentLabel(thread)}
       </Txt>;

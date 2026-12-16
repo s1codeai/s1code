@@ -156,6 +156,14 @@ export function GaugeArc(props: { share: number | null; level: GaugeLevel; base:
   );
 }
 
+export function GaugeRing(props: { share: number | null; level: GaugeLevel }) {
+  return (
+    <View class="relative size-4 shrink-0">
+      <GaugeArc share={props.share} level={props.level} base="fg-2" thickness={2} inset={1} />
+    </View>
+  );
+}
+
 export function MeterGlyph(props: { used: number | null; left: number | null; base: GaugeBase }) {
   return (
     <View class="relative size-[18px]">

@@ -349,7 +349,7 @@ test("collaboration opens a compact graph, then a reusable overview and a single
   expect(app.shows("id:crew-lead")).toBe(true);
   expect(app.shows("id:workbench")).toBe(false);
   await app.waitFor("id:crew-tree >> text:Approval", { timeout: 15000 });
-  await app.press("id:details-expand");
+  await app.press("id:toggle-workbench");
   await app.waitFor("id:crew-panel >> id:crew-tree");
   expect(app.shows("id:details-card")).toBe(false);
   await app.press("id:crew-tree >> text:Sandbox approvals");
@@ -365,7 +365,7 @@ test("collaboration opens a compact graph, then a reusable overview and a single
   await zh.press("id:details-crew");
   await zh.waitFor("id:crew-summary >> id:crew-tree");
   expect(zh.shows("id:crew-answer")).toBe(true);
-  await zh.press("id:details-expand");
+  await zh.press("id:toggle-workbench");
   await zh.waitFor("id:crew-panel");
   await zh.waitUntil(() => zh.texts().some((line) => line.includes("个待你处理")), { timeout: 15000 });
   expect(zh.texts()).toContain("待审批");

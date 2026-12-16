@@ -42,7 +42,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:details-links");
     await app.press("id:details-links");
     await app.waitFor("id:details-issue-row");
-    await app.press("id:details-expand");
+    await app.press("id:details-issue-row");
     await app.waitFor("id:issue-description");
     await app.waitFor(`id:issue-panel >> text:${title}`);
     await app.waitFor("id:issue-load-older");

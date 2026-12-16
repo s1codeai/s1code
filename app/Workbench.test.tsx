@@ -479,7 +479,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:new-send");
     await app.waitFor(`id:thread-title >> text:${prompt}`, { timeout: 10000 });
     await app.waitFor("text:Context: 42000 / 200000 tokens", { timeout: 15000 });
-    const summary = () => app.texts().find((text) => text.includes(" / ") && text.includes(" · "));
+    const summary = () => app.texts().find((text) => /^[\d.]+\S* \/ [\d.]+\S*$/.test(text));
     await app.press("id:toggle-details");
     await app.waitFor("id:details-card");
     await app.press("id:details-context");
@@ -504,16 +504,17 @@ for (const locale of ["en", "zh-CN"]) {
   });
 }
 
-test("thread tools stay above the composer in a short window", async () => {
-  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 420, storage: {} });
+test("a tall composer neither clips a summary card nor meets the rail", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 640, storage: {} });
   await app.waitFor("id:details-card", { timeout: 10000 });
   await app.waitFor("id:composer-bar");
+  await app.type("id:composer-input", Array.from({ length: 12 }, (_, line) => `line ${line}`).join("\n"));
   await app.press("id:details-context");
   await app.waitFor("id:details-panel");
-  for (const id of ["details-card", "details-panel"]) {
-    const box = app.layout(`id:${id}`)!;
-    expect(box.y + box.height).toBeLessThanOrEqual(app.layout("id:composer-bar")!.y);
-  }
+  const box = (id: string) => app.layout(`id:${id}`)!;
+  expect(box("details-panel-scroll").height).toBeGreaterThanOrEqual(box("context-summary").height);
+  expect(box("details-panel").y + box("details-panel").height).toBeLessThanOrEqual(640);
+  expect(box("composer-bar").x + box("composer-bar").width).toBeLessThanOrEqual(box("details-card").x);
 });
 
 test("one summary at a time, direct tools and a transient rail leave the reading pane intact", async () => {
@@ -579,7 +580,6 @@ test("the rail expands in place into one panel that stays open where it fits", a
   await app.press("id:tools-expand");
   await app.waitFor("id:tools-panel");
   expect(center("tools-collapse")).toEqual(expand);
-  await app.press("id:tools-row-changes");
   await app.waitFor("id:tools-open-changes >> id:changes-summary");
   expect(app.shows("id:details-panel")).toBe(false);
   await app.press("id:thread-title");
@@ -622,22 +622,25 @@ test("plan stays opt-in, usage limits live in the context meter, and older hidde
   await shown.waitFor("id:tasks-summary");
   expect(shown.shows("id:details-usage")).toBe(false);
   await shown.press("id:details-context");
-  await shown.waitFor("id:meter-gauges");
+  await shown.waitFor("id:context-summary");
   expect(shown.shows("id:meter-context")).toBe(true);
   expect(shown.shows("id:meter-speed")).toBe(true);
 });
 
-test("the expanded panel puts Git actions under Changes and condenses in a short window", async () => {
+test("the expanded panel keeps Git actions inside Changes and condenses in a short window", async () => {
   const tall = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 1800, height: 900, storage: { "tools-expanded": "1" } });
   await tall.waitFor("id:tools-density-full", { timeout: 10000 });
-  await tall.waitFor("id:tools-row-git");
-  expect(tall.layout("id:tools-row-git")!.y).toBeGreaterThan(tall.layout("id:tools-row-changes")!.y);
+  await tall.waitFor("id:tools-open-changes >> id:changes-summary-git");
+  await tall.press("id:tools-row-links");
+  await tall.press("id:tools-row-context");
+  await tall.waitFor("id:tools-open-context >> id:context-summary");
+  await tall.waitFor("id:tools-open-links >> id:details-linked-summary");
+  expect(tall.shows("id:changes-summary-git")).toBe(true);
+  expect(tall.storage()["tools-sections"]).toBe(JSON.stringify(["changes", "links", "context"]));
   expect(tall.shows("id:tools-direct")).toBe(false);
-  const short = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 1800, height: 400, storage: { "tools-expanded": "1" } });
+  const short = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 1800, height: 330, storage: { "tools-expanded": "1" } });
   await short.waitFor("id:tools-density-compact", { timeout: 10000 });
   expect(short.shows("id:tools-direct")).toBe(true);
-  expect(short.shows("id:tools-row-git")).toBe(false);
-  await short.press("id:tools-row-changes");
   await short.waitFor("id:tools-open-changes >> id:tools-git-action-initialize");
   await short.press("id:tools-row-files");
   await short.waitFor("id:files-panel");

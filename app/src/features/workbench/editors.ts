@@ -26,6 +26,7 @@ function isEditorKind(raw: string): raw is EditorKind {
 }
 
 const list = signal<EditorView[] | null>(null);
+const unavailable = signal(false);
 const preferred = persisted<EditorKind | null>("preferred-editor", null, {
   parse: (raw) => (isEditorKind(raw) ? raw : undefined),
   format: (kind) => kind ?? "",
@@ -33,10 +34,13 @@ const preferred = persisted<EditorKind | null>("preferred-editor", null, {
 
 export const loadEditors = task(async () => {
   if (list() !== null || !localOnline()) return;
+  unavailable.set(false);
   await editorList(LOCAL)
     .then((editors) => list.set(editors.editors))
-    .catch(() => list.set(null));
+    .catch(() => unavailable.set(true));
 });
+
+export const editorsLoading = () => list() === null && localOnline() && !unavailable();
 
 export function editorLabel(kind: EditorKind): string {
   return editorLabels[kind]();

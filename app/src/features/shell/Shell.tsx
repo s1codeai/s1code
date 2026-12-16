@@ -75,8 +75,6 @@ const computerOff = () => !localEnvironmentEnabled() && catalogReady() && enviro
 function Main(props: { covered?: boolean }) {
   const hasThread = () => currentThreadId() !== null;
   const width = signal(0);
-  const height = signal(0);
-  const composerHeight = signal(0);
   const clearance = () => {
     if (!toolsPreference() || workbenchOpen()) return 0;
     const inset = isNarrow() ? 48 : 36;
@@ -86,17 +84,14 @@ function Main(props: { covered?: boolean }) {
     <View
       testID={hasThread() ? "main" : "new-thread"}
       class={`relative h-full min-w-0 flex-1 flex-col bg-background ${readingPane}`}
-      onLayout={({ bounds }) => {
-        width.set(bounds.size.width);
-        height.set(bounds.size.height);
-      }}
+      onLayout={({ bounds }) => width.set(bounds.size.width)}
     >
       <If when={hasThread() || !computerOff()} else={<ComputerOff />}>
         <MainTitleBar besideWorkbench>
           <If when={hasThread()} else={
             <If when={selectedLaunch()}>{(launch) => <LaunchTitle launch={launch()} width={width()} />}</If>
           }>
-            <Topbar width={width()} availableHeight={height() - composerHeight()} covered={props.covered === true} />
+            <Topbar width={width()} covered={props.covered === true} />
           </If>
         </MainTitleBar>
         <If when={hasThread() || selectedLaunch() !== undefined} else={<NewThread />}>
@@ -108,7 +103,6 @@ function Main(props: { covered?: boolean }) {
             </If>
             <View
               class={`w-full shrink-0 self-center pb-3 ${composerGutter}`}
-              onLayout={({ bounds }) => composerHeight.set(bounds.size.height)}
               style={{ maxWidth: columnWidth }}
             >
               <If when={hasThread()} else={

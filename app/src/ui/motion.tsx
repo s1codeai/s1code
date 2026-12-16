@@ -274,11 +274,11 @@ export function rowMotion(entry: () => { arriving: boolean; leaving: boolean }):
 
 const floatIn: MotionSpec = { duration: 200, easing: [0.2, 0.8, 0.2, 1], keyframes: { opacity: [0, 1], scale: [0.96, 1] } };
 
-export function Float(props: { enter: boolean; leaving?: boolean; origin?: string; class?: string; testID?: string; children: JSX.Element }) {
+export function Float(props: { enter: boolean; leaving?: boolean; pressThrough?: boolean; origin?: string; class?: string; testID?: string; children: JSX.Element }) {
   const motion = createMotion({ enter: props.enter && untracked(moving) ? floatIn : undefined });
   departure(motion, () => props.leaving === true);
   return (
-    <View testID={props.testID} class={props.class} style={{ ...motion.style, transformOrigin: props.origin ?? "top right" }}>
+    <View testID={props.testID} class={props.class} style={{ ...motion.style, transformOrigin: props.origin ?? "top right", pointerEvents: props.pressThrough ? "box-none" : "auto" }}>
       {props.children}
     </View>
   );

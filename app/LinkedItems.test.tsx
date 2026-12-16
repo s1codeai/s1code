@@ -7,7 +7,7 @@ test("one PR goes to detail, a mixed pair goes to the filterable list and retain
   await app.press("id:details-links");
   await app.waitFor("id:details-pr-open >> text:Repair parser");
   expect(app.shows("id:pr-merge")).toBe(false);
-  await app.press("id:details-expand");
+  await app.press("id:toggle-workbench");
   await app.waitFor("id:pr-description");
   await app.waitFor("id:pr-merge");
   await app.waitUntil(() => app.enabled("id:pr-merge"));
@@ -49,7 +49,7 @@ test("one PR goes to detail, a mixed pair goes to the filterable list and retain
   await app.press("id:toggle-details");
   await app.press("id:details-links");
   await app.waitFor("id:details-linked-summary");
-  await app.press("id:details-expand");
+  await app.press("id:details-all-links");
   await app.waitFor("id:linked-items >> text:Reject empty keys");
   expect(app.layout("id:linked-items >> text:Reject empty keys")!.y).toBeLessThan(app.layout("id:linked-items >> text:Repair parser")!.y);
   await app.waitFor("text:2 open · 2 linked · synced just now");

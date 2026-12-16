@@ -46,7 +46,6 @@ export function createGitControls(thread: () => ThreadView): GitControls {
 }
 
 export const ThreadGit = context<GitControls | null>(null);
-export const GitInSummary = context<() => boolean>(() => false);
 
 const initTargetOf = (controls: GitControls) =>
   controls.git.choice() === "initialize" ? threadGitInitTarget(controls.thread()) : undefined;
@@ -89,7 +88,7 @@ function PushOutputDialog(props: { git: GitActionsState; open: boolean; onOpenCh
   );
 }
 
-export function GitActionButton(props: { controls: GitControls; scope: "changes" | "tools"; layout?: "button" | "row"; tight?: boolean }) {
+export function GitActionButton(props: { controls: GitControls; scope: "changes" | "tools"; layout?: "button" | "row" }) {
   const git = props.controls.git;
   const thread = () => props.controls.thread();
   const writable = () => canWriteSourceControl(thread());
@@ -141,20 +140,24 @@ export function GitActionButton(props: { controls: GitControls; scope: "changes"
     return git.choice() === "detached" ? t("git.action.detached") : t("git.menu.cleanTree");
   };
   const initTarget = () => initTargetOf(props.controls);
+  const initLabel = () => initializeGit.busy() ? t("git.action.initializing") : quick().label();
+  const initialize = () => {
+    const current = initTarget();
+    if (current && !initializeGit.busy()) void initializeGit(current);
+  };
   return (
     <>
       <If when={initTarget()}>
-        <Button icon={quick().icon} variant="outline" size={row() ? "small" : undefined} testID={id("action-initialize")}
-          disabled={initializeGit.busy()}
-          label={initializeGit.busy() ? t("git.action.initializing") : quick().label()}
-          onPress={initializeGit.busy() ? undefined : () => {
-            const current = initTarget();
-            if (current) void initializeGit(current);
-          }} />
+        <If when={row()} else={
+          <Button icon={quick().icon} variant="outline" testID={id("action-initialize")} disabled={initializeGit.busy()} label={initLabel()} onPress={initialize} />
+        }>
+          <SplitRow layout="row" icon={quick().icon} label={initLabel()} testID={id("action-initialize")} disabled={initializeGit.busy()}
+            busy={initializeGit.busy()} menuLabel={menuLabel()} menuHidden onPress={initialize}>{null}</SplitRow>
+        </If>
       </If>
       <If when={git.info()?.repo || (git.checkoutKey() && !git.info())}>
-        <View class="min-w-0 shrink flex-row items-center gap-2" classList={{ "w-full": row(), "max-w-[66%]": props.tight, "shrink-0": props.tight }} testID={id("actions")}>
-          <If when={!row() && !props.tight && result()}>
+        <View class="min-w-0 shrink flex-row items-center gap-2" classList={{ "w-full": row() }} testID={id("actions")}>
+          <If when={!row() && result()}>
             {(text) => <Txt testID={id("result")} size="small" tone="3" lines={1} shrink middle>{text()}</Txt>}
           </If>
           <SplitRow

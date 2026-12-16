@@ -20,7 +20,7 @@ import type { PullRequestDetailState } from "../forge/PullRequestDetail";
 import { failureMessage, pausedUntil } from "../forge/failures";
 import { issueStatus } from "../forge/IssueStatus";
 import { refreshGitState } from "./git";
-import { SummaryBody, SummaryItem, SummaryLine } from "./DetailsParts";
+import { SummaryBody, SummaryIcon, SummaryItem, SummaryLine } from "./DetailsParts";
 
 export function linkedNote(thread: ThreadView) {
   const prs = thread.pullRequests.length;
@@ -57,7 +57,7 @@ function PullRow(props: { thread: ThreadView; pr: PullRequestView; shown?: Shown
   const title = () => shown().title || t("pr.number", { number: props.pr.number });
   return (
     <SummaryItem label={title()} testID={props.testID} onPress={() => openPullRequest(props.thread, props.pr)}>
-      <Icon name={pullRequestIcon(shown())} size={14} tone={pullRequestTone(shown())} />
+      <SummaryIcon><Icon name={pullRequestIcon(shown())} size={14} tone={pullRequestTone(shown())} /></SummaryIcon>
       <Txt size="small" tone="3" tabular>{t("pr.number", { number: props.pr.number })}</Txt>
       <Txt grow lines={1}>{title()}</Txt>
     </SummaryItem>
@@ -168,7 +168,7 @@ function IssueRow(props: { thread: ThreadView; issue: ThreadIssueView }) {
   };
   return (
     <SummaryItem label={t("issue.open")} testID="details-issue-row" onPress={() => openIssue(props.thread, props.issue)}>
-      <Icon name={issueStatus(state()).icon} size={14} tone={issueStatus(state()).tone} />
+      <SummaryIcon><Icon name={issueStatus(state()).icon} size={14} tone={issueStatus(state()).tone} /></SummaryIcon>
       <Txt size="small" tone="3" tabular>{props.issue.displayKey}</Txt>
       <Txt grow lines={1}>{data.detail()?.title ?? props.issue.title}</Txt>
       <If when={failure()} else={<If when={state()}>{(value) => <Txt size="small" tone="3">{issueStateName(value())}</Txt>}</If>}>
@@ -206,7 +206,7 @@ export function LinkedSummary(props: { thread: ThreadView }) {
         {(issue) => <IssueRow thread={props.thread} issue={issue()} />}
       </Each>
       <SummaryItem label={count() ? t("tools.allLinks") : t("tools.addLinks")} testID="details-all-links" onPress={() => openWorkbench("linked")}>
-        <Icon name={count() ? "arrow-right" : "plus"} size={14} tone="3" />
+        <SummaryIcon><Icon name={count() ? "arrow-right" : "plus"} size={14} tone="3" /></SummaryIcon>
         <Txt size="small" tone="3" hoverTone="1" grow lines={1}>{more()}</Txt>
       </SummaryItem>
     </SummaryBody>

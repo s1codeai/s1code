@@ -2522,10 +2522,6 @@ context.tokensUsed:
   en: "%{used} tokens of context used"
   zh-CN: "上下文已用 %{used} Token"
 
-context.ofTokens:
-  en: "%{used} / %{max} tokens"
-  zh-CN: "%{used} / %{max} Token"
-
 context.compact:
   en: "Compact conversation"
   zh-CN: "压缩对话"
@@ -3204,9 +3200,6 @@ sideChat.keepRunning:
   en: "Close"
   zh-CN: "关闭"
 
-tools.open:
-  en: "Open in right sidebar"
-  zh-CN: "在右侧栏打开"
 
 tools.crew:
   en: "Subagents"
@@ -3332,25 +3325,9 @@ tools.meter:
   en: "Context & usage"
   zh-CN: "上下文与用量"
 
-tools.used:
-  en: "used"
-  zh-CN: "已用"
-
-tools.left:
-  en: "left"
-  zh-CN: "剩余"
-
-tools.tokPerSecond:
-  en: "tok/s"
-  zh-CN: "tok/s"
-
-tools.contextUsed:
-  en: "%{percent} context"
-  zh-CN: "上下文 %{percent}"
-
-tools.lastSpeed:
-  en: "Last reply · %{rate}"
-  zh-CN: "最近一次回复 · %{rate}"
+tools.limitName:
+  en: "%{window} limit"
+  zh-CN: "%{window}额度"
 
 tools.averageSpeed:
   en: "Average in this chat · %{rate}"
@@ -3359,6 +3336,10 @@ tools.averageSpeed:
 tools.noSpeed:
   en: "No timed replies from this model yet"
   zh-CN: "该模型还没有可计时的回复"
+
+tools.contextUsed:
+  en: "%{percent} context"
+  zh-CN: "上下文 %{percent}"
 
 tools.answer:
   en: "Answer"

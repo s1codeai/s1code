@@ -138,26 +138,20 @@ export function SummaryBody(props: { testID?: string; ref?: (view: ViewRef) => v
   );
 }
 
-export function SummaryFooter(props: { children: JSX.Element }) {
-  const card = () => SummaryPlacement() === "card";
-  return (
-    <View class="min-w-0 flex-row items-center gap-2 pr-1.5"
-      classList={{ "h-[38px] border-t border-line-1 pl-3": card(), "h-[34px] pl-2.5": !card() }}>
-      {props.children}
-    </View>
-  );
+export function SummaryIcon(props: { children?: JSX.Element }) {
+  return <View class="w-4 shrink-0 items-center">{props.children}</View>;
 }
 
-export function SummaryItem(props: { label: string; testID?: string; onPress: () => void; children: JSX.Element }) {
+export function SummaryItem(props: { label: string; testID?: string; disabled?: boolean; onPress: () => void; children: JSX.Element }) {
   return (
-    <Pressable shape="row" label={props.label} testID={props.testID} onPress={props.onPress}>
-      <View class="h-7 min-w-0 flex-row items-center gap-2 px-2">{props.children}</View>
+    <Pressable shape="row" label={props.label} testID={props.testID} disabled={props.disabled} onPress={props.onPress}>
+      <View class="h-7 min-w-0 flex-row items-center gap-[9px] px-2">{props.children}</View>
     </Pressable>
   );
 }
 
 export function SummaryLine(props: { children: JSX.Element; testID?: string }) {
-  return <View testID={props.testID} class="h-7 min-w-0 flex-row items-center gap-2 px-2">{props.children}</View>;
+  return <View testID={props.testID} class="h-7 min-w-0 flex-row items-center gap-[9px] px-2">{props.children}</View>;
 }
 
 export function SummaryDivider() {

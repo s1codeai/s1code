@@ -95,7 +95,7 @@ test("Git actions wait for the selected thread, worktree and reconnected session
     await id("details-changes").click();
     await expect(id("changes-summary")).toBeVisible();
     await expect(id("diff-panel")).toBeHidden();
-    await id(path ? `changes-summary-file-${path}` : "details-expand").click();
+    await id(path ? `changes-summary-file-${path}` : "toggle-workbench").click();
     await expect(id("diff-panel")).toBeVisible();
     await expect(id("details-card")).toBeHidden();
     if (path) await expect(id(`diff-file-${path}`)).toBeVisible();
