@@ -580,7 +580,7 @@ TSX 类型声明由 NSH 从 Rust 签名自动生成，不手写。`app/src/store
 | `s1code://pair` 链接 | `nsh.json` 声明应用协议，冷启动和运行时打开事件进入配对预览 |
 | 审批通知 | 窗口不在前台时，新出现的审批用 `Notifications.show` 发系统通知（id 为 `approval:<requestId>`），审批消失时收回；点通知打开窗口并跳到对应 Thread |
 | 关窗不退出 | 启动时 `Application.setQuitMode("explicit")`，窗口的 `open` 受控；Dock 的 `reopen` 重新打开窗口。托盘留到打包时再做 |
-| 单实例 | 规划：在 `nsh.json` 声明 `singleInstance`（尚未声明） |
+| 单实例 | `nsh.json` 声明 `singleInstance`。`Windows` 宿主在启动应用前读取 `nsh/app.json`，打包时同步 `schemes` 与 `singleInstance`，让重复启动和登录回调都转交给运行中的实例。`macOS` 由系统转交链接 |
 | 隐藏标题栏 | 左栏顶部留出窗口控制按钮的位置 |
 
 ---

@@ -97,6 +97,9 @@ try {
     $exeItem = Get-ChildItem -Path $stage -Filter "$name.exe" -Recurse -File | Select-Object -First 1
     if (-not $exeItem) { throw "packaged $name.exe not found under $stage" }
     $bundleDir = $exeItem.Directory.FullName
+    if (-not $WithFake) {
+        & "$PSScriptRoot\configure-windows-links.ps1" -Bundle $bundleDir
+    }
 
     Copy-Item -Path $daemonExe -Destination (Join-Path $bundleDir "s1-daemon.exe") -Force
 
