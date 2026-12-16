@@ -238,6 +238,7 @@ pub struct Prompt {
     pub wake: bool,
     pub text: String,
     pub attachments: Vec<SavedAttachment>,
+    pub audio_input: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]

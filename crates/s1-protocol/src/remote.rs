@@ -153,6 +153,8 @@ pub struct Capabilities {
     pub environment_name: bool,
     #[serde(default)]
     pub attachment_transfer: bool,
+    #[serde(default)]
+    pub attachment_handoff: bool,
     pub access_token_renewal: bool,
 }
 

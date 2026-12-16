@@ -442,20 +442,34 @@ impl Runtime {
             })
     }
 
+    fn hears_audio(&self) -> bool {
+        let Ok(thread) = self.store().thread(&self.thread_id) else {
+            return false;
+        };
+        let agents = self.shared.launcher.agents();
+        agents
+            .iter()
+            .find(|agent| agent.agent_id == thread.agent_id)
+            .and_then(|agent| agent.chosen_model(thread.model_id.as_deref(), None))
+            .is_some_and(|model| model.audio_input)
+    }
+
     fn prompt_for(&self, entry: &QueuedMessage) -> Prompt {
         let dir = self.shared.mcp.attachments.dir();
+        let saved = |attachment: &s1_protocol::attachment::Attachment| {
+            let path = crate::attachments::path_of(&dir, attachment);
+            SavedAttachment {
+                text: path.as_deref().and_then(crate::attachments::text_of),
+                path,
+                attachment: attachment.clone(),
+            }
+        };
         Prompt {
             messages: vec![entry.item_id.clone()],
             wake: crate::mcp::wake::is_wake(entry),
             text: crate::mcp::prompt::provider_text(entry, |id| self.context_thread(id)),
-            attachments: entry
-                .attachments
-                .iter()
-                .map(|attachment| SavedAttachment {
-                    path: crate::attachments::path_of(&dir, attachment),
-                    attachment: attachment.clone(),
-                })
-                .collect(),
+            attachments: entry.attachments.iter().map(saved).collect(),
+            audio_input: !entry.attachments.is_empty() && self.hears_audio(),
         }
     }
 
@@ -668,6 +682,7 @@ fn joined(prompts: Vec<Prompt>) -> Prompt {
     Prompt {
         text: texts.join("\n\n"),
         wake: prompts.iter().all(|prompt| prompt.wake),
+        audio_input: prompts.iter().any(|prompt| prompt.audio_input),
         messages: prompts
             .iter()
             .flat_map(|prompt| prompt.messages.clone())

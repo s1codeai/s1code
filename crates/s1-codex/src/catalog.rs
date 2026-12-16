@@ -96,6 +96,9 @@ pub fn model_infos(models: &[Value]) -> Vec<ModelInfo> {
             model.description = owned_text_of(entry, "description");
             model.is_default = entry["isDefault"] == true;
             model.hidden = entry["hidden"] == true;
+            model.audio_input = entry["inputModalities"]
+                .as_array()
+                .is_some_and(|kinds| kinds.iter().any(|kind| kind == "audio"));
             for item in entry["supportedReasoningEfforts"]
                 .as_array()
                 .into_iter()
@@ -214,6 +217,7 @@ mod tests {
             json!({
                 "id": "gpt-6.2-sol", "model": "gpt-6.2-sol", "displayName": "GPT-6.2-Sol",
                 "isDefault": true, "hidden": false, "defaultReasoningEffort": "low",
+                "inputModalities": ["text", "image", "audio"],
                 "supportedReasoningEfforts": [
                     { "reasoningEffort": "low", "description": "" },
                     { "reasoningEffort": "max", "description": "Think for longer" }
@@ -226,6 +230,7 @@ mod tests {
         assert_eq!(models.len(), 2);
         assert_eq!(models[0].name, "GPT-6.2-Sol");
         assert!(models[0].is_default);
+        assert!(models[0].audio_input && !models[1].audio_input);
         assert_eq!(models[0].efforts, vec!["low", "max"]);
         assert_eq!(models[0].effort_descriptions["max"], "Think for longer");
         assert_eq!(models[0].default_effort.as_deref(), Some("low"));

@@ -230,7 +230,7 @@ impl Presence {
         tokio::select! { () = overdue => (), () = stuck => () }
     }
 
-    fn arrive(&self, status: Option<&super::remote::Status>) {
+    fn arrive(&self, status: Option<&super::remote::Status>, handoff: bool) {
         if let Some(id) = status
             .and_then(|status| status.hello.as_ref())
             .and_then(|hello| hello.environment_id.as_ref())
@@ -240,7 +240,7 @@ impl Presence {
                 .unwrap_or_else(|e| e.into_inner())
                 .clone_from(id);
         }
-        self.uplink.open(status);
+        self.uplink.open(status, handoff);
         self.set(true);
     }
 
@@ -657,10 +657,12 @@ async fn run_local(
     };
     match result {
         Ok(hello) => {
+            let handoff = hello.capabilities.attachment_handoff;
             if updates.send(Update::Primary(hello)).await.is_err() {
                 return Outcome::Closed;
             }
             let mut wire = Wire::new(conn);
+            wire.handoff = handoff;
             inbox.attach(&mut wire);
             let result = wire.serve(inbox, updates, watched).await;
             if wire.reached_online {
@@ -977,6 +979,7 @@ pub(super) struct Wire {
     pub(super) descriptor_changed: Arc<tokio::sync::Notify>,
     environment_name: Option<String>,
     pub(super) remote_status: Option<super::remote::Status>,
+    handoff: bool,
 }
 
 impl Drop for Wire {
@@ -1102,6 +1105,7 @@ impl Wire {
             descriptor_changed: Default::default(),
             environment_name: None,
             remote_status: None,
+            handoff: false,
             generation: None,
             presence: None,
         }
@@ -1337,7 +1341,7 @@ impl Wire {
             self.online_since = Some(super::remote::now());
             self.reached_online = true;
             if let Some(presence) = &self.presence {
-                presence.arrive(self.remote_status.as_ref());
+                presence.arrive(self.remote_status.as_ref(), self.handoff);
             }
             let update = match self.remote_status.clone() {
                 Some(status) => Update::Remote(status),

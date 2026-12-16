@@ -679,6 +679,7 @@ mod tests {
         std::fs::write(&notes, []).unwrap();
         let saved = |name: &str, kind, mime: &str, path: PathBuf| SavedAttachment {
             path: Some(path),
+            text: None,
             attachment: Attachment {
                 kind,
                 id: name.into(),

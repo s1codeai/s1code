@@ -342,7 +342,7 @@ impl Session {
     }
 
     fn on_prompt(&mut self, prompt: Prompt) {
-        let input = wire::user_input(&prompt.text, &prompt.attachments);
+        let input = wire::user_input(&prompt);
         if let Some(turn) = self.turn.as_mut() {
             if turn.interrupting || is_compact_command(&prompt.text) {
                 return self.events.steer_rejected(prompt);

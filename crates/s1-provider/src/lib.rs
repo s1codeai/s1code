@@ -1,4 +1,5 @@
 pub mod attachment;
+pub mod audio;
 pub mod delegation;
 pub mod diff;
 pub mod driver;

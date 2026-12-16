@@ -6,7 +6,7 @@ use std::sync::Arc;
 use s1_protocol::conditional;
 use s1_protocol::ops::{
     AcpRegistryList, AcpRegistryPrepare, AgentCatalog, AgentList, AgentRefresh, AgentSessionImport,
-    AttachmentDiscard, AttachmentImageRead, AttachmentPrepare, AttachmentUpload,
+    AttachmentDiscard, AttachmentImageRead, AttachmentPrepare, AttachmentStore, AttachmentUpload,
     CheckpointRollback, DaemonInfoGet, DaemonRestart, EditorList, EditorOpen, Empty,
     GitActionInfoGet, GitCommitMessageGenerate, GitCommitsList, GitDiffGet, GitHistoryGet, GitPull,
     GitRefsList, GitRunStackedAction, GitStatusRefresh, GitSummaryGet, Hello, HtmlRenderRead,
@@ -291,6 +291,7 @@ routes! {
         MessageSend => |e, p| e.accept_message(p),
         AttachmentUpload => |e, p| e.upload_attachment(p),
         AttachmentPrepare => |e, p| e.prepare_attachment(p),
+        AttachmentStore => |e, p| e.store_attachment(p),
         AttachmentDiscard => |e, p| async move { done(e.discard_attachments(p).await) },
         GitStatusRefresh => |e, p| e.refresh_git_status(p.thread_id),
         GitActionInfoGet => |e, p| async move { e.git_action_info(&p.thread_id).await },

@@ -6,6 +6,7 @@ use crate::string_enum;
 
 pub const MAX_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
 pub const MAX_FILE_BYTES: u64 = 50 * 1024 * 1024;
+pub const MAX_UPLOAD_BYTES: u64 = 10 * 1024 * 1024 * 1024;
 pub const MAX_ATTACHMENTS: usize = 100;
 pub const MAX_TOTAL_IMAGE_BYTES: u64 = 80 * 1024 * 1024;
 pub const NATIVE_IMAGE_MIME_TYPES: [&str; 4] =
@@ -21,6 +22,7 @@ string_enum! {
 string_enum! {
     pub enum AttachmentRejection {
         UnsupportedType => "unsupported_type",
+        Folder => "folder",
         TooLarge => "too_large",
         Unreadable => "unreadable",
         Limit => "limit",
@@ -40,13 +42,11 @@ pub fn check_upload(
     if size_bytes == 0 {
         return Err(AttachmentRejection::Unreadable);
     }
-    if size_bytes > MAX_IMAGE_BYTES {
+    if size_bytes > MAX_UPLOAD_BYTES {
         return Err(AttachmentRejection::TooLarge);
     }
-    if is_native_image_mime(mime_type) {
+    if is_native_image_mime(mime_type) && size_bytes <= MAX_IMAGE_BYTES {
         Ok(AttachmentKind::Image)
-    } else if mime_type.to_ascii_lowercase().starts_with("image/") {
-        Err(AttachmentRejection::UnsupportedType)
     } else {
         Ok(AttachmentKind::File)
     }
@@ -77,6 +77,8 @@ pub struct UploadGrant {
     pub attachment: Attachment,
     pub token: String,
     pub expires_at: crate::model::Timestamp,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -199,7 +201,8 @@ impl Attachment {
     }
 
     pub fn counts_as_image(&self) -> bool {
-        self.kind == AttachmentKind::Image || is_native_image_mime(&self.mime_type)
+        self.kind == AttachmentKind::Image
+            || (is_native_image_mime(&self.mime_type) && self.size_bytes <= MAX_IMAGE_BYTES)
     }
 
     pub fn is_pdf(&self) -> bool {
@@ -277,9 +280,10 @@ mod tests {
     #[test]
     fn limits_match_t3() {
         let mut image = file("image/png", None);
-        image.size_bytes = MAX_TOTAL_IMAGE_BYTES + 1;
+        image.size_bytes = MAX_IMAGE_BYTES;
+        assert_eq!(limit_error(&vec![image.clone(); 8]), None);
         assert_eq!(
-            limit_error(&[image]),
+            limit_error(&vec![image.clone(); 9]),
             Some(
                 "Images can total up to 80 MiB per message or question response. Use smaller images or send fewer at once."
             )
@@ -287,6 +291,32 @@ mod tests {
         assert_eq!(
             limit_error(&vec![file("text/plain", None); 101]),
             Some("You can attach up to 100 files per message or question response.")
+        );
+        image.size_bytes = MAX_TOTAL_IMAGE_BYTES + 1;
+        assert_eq!(limit_error(&[image]), None);
+    }
+
+    #[test]
+    fn every_type_is_accepted_and_only_small_native_images_are_images() {
+        use AttachmentKind::{File, Image};
+        assert_eq!(check_upload("image/PNG", MAX_IMAGE_BYTES), Ok(Image));
+        assert_eq!(check_upload("image/png", MAX_IMAGE_BYTES + 1), Ok(File));
+        for mime in [
+            "image/svg+xml",
+            "image/heic",
+            "video/mp4",
+            "application/zip",
+            "",
+        ] {
+            assert_eq!(check_upload(mime, MAX_UPLOAD_BYTES), Ok(File), "{mime}");
+        }
+        assert_eq!(
+            check_upload("video/mp4", MAX_UPLOAD_BYTES + 1),
+            Err(AttachmentRejection::TooLarge)
+        );
+        assert_eq!(
+            check_upload("text/plain", 0),
+            Err(AttachmentRejection::Unreadable)
         );
     }
 }

@@ -175,24 +175,9 @@ impl Engine {
             .agents()
             .into_iter()
             .find(|agent| agent.agent_id == agent_id)?;
-        let model = match model_id.filter(|id| !id.is_empty()) {
-            Some(id) => agent.models.iter().find(|model| model.model_id == id),
-            None => {
-                let configured = self.settings().agent_or_default(agent_id).default_model;
-                agent
-                    .models
-                    .iter()
-                    .find(|model| Some(&model.model_id) == configured.as_ref())
-                    .or_else(|| {
-                        agent
-                            .models
-                            .iter()
-                            .find(|model| model.is_default && !model.hidden)
-                    })
-                    .or_else(|| agent.models.iter().find(|model| !model.hidden))
-            }
-        };
-        model
+        let configured = self.settings().agent_or_default(agent_id).default_model;
+        agent
+            .chosen_model(model_id, configured.as_deref())
             .filter(|model| model.supports_tier(&tier))
             .map(|_| tier)
     }

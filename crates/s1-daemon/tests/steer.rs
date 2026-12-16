@@ -425,6 +425,7 @@ async fn rejected_steer_is_sent_as_the_next_prompt() {
     steer.attachments = vec![s1_provider::SavedAttachment {
         attachment: serde_json::from_value(serde_json::json!({"id":"file-1","type":"file","name":"a.txt","mimeType":"text/plain","sizeBytes":1})).unwrap(),
         path: None,
+        text: None,
     }];
     driver.reject(steer.clone());
     driver.end_turn(StopReason::EndTurn);

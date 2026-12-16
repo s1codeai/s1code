@@ -59,12 +59,11 @@ impl Store {
             return Ok(Err(AttachmentRejection::Quota));
         }
         let promised: i64 = tx.query_row(
-            "SELECT COALESCE(sum(size_bytes * CASE WHEN stored_at IS NULL THEN 2 ELSE 1 END),0)
-             FROM attachment_uploads",
+            "SELECT COALESCE(sum(size_bytes),0) FROM attachment_uploads WHERE stored_at IS NULL",
             [],
             |row| row.get(0),
         )?;
-        let needed = from_db(promised).saturating_add(size.saturating_mul(2));
+        let needed = from_db(promised).saturating_add(size);
         if room.disk.is_some_and(|free| free < needed) {
             tx.commit()?;
             return Ok(Err(AttachmentRejection::DiskFull));
@@ -254,16 +253,16 @@ mod tests {
             ..ROOM
         };
         assert_eq!(
-            begin(&store, "a", &laptop, 10, 0, &disk(19)),
+            begin(&store, "a", &laptop, 10, 0, &disk(9)),
             Err(AttachmentRejection::DiskFull)
         );
-        assert_eq!(begin(&store, "a", &laptop, 10, 0, &disk(20)), Ok(()));
+        assert_eq!(begin(&store, "a", &laptop, 10, 0, &disk(10)), Ok(()));
         assert_eq!(
-            begin(&store, "b", &laptop, 10, 0, &disk(39)),
+            begin(&store, "b", &laptop, 10, 0, &disk(19)),
             Err(AttachmentRejection::DiskFull)
         );
         assert!(store.finish_upload("a", 1).unwrap());
-        assert_eq!(begin(&store, "b", &laptop, 10, 1, &disk(39)), Ok(()));
+        assert_eq!(begin(&store, "b", &laptop, 10, 1, &disk(10)), Ok(()));
     }
 
     #[test]

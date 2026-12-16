@@ -2,6 +2,7 @@ mod agy;
 pub use agy::setup as agy_setup;
 mod client_policy;
 pub mod mcp;
+mod media;
 pub mod normalize;
 mod peer;
 pub mod probe;

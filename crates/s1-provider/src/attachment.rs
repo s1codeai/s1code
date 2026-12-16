@@ -1,20 +1,40 @@
 use std::path::PathBuf;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use s1_protocol::attachment::Attachment;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SavedAttachment {
     pub attachment: Attachment,
     pub path: Option<PathBuf>,
+    pub text: Option<PathBuf>,
+}
+
+impl SavedAttachment {
+    pub fn native_image(&self) -> Option<(String, String)> {
+        let path = self
+            .path
+            .as_ref()
+            .filter(|_| self.attachment.is_native_image())?;
+        let bytes = std::fs::read(path).ok()?;
+        let mime = image_mime_from_bytes(&bytes).unwrap_or(&self.attachment.mime_type);
+        Some((mime.to_owned(), STANDARD.encode(&bytes)))
+    }
 }
 
 pub fn prompt_text(text: &str, attachments: &[SavedAttachment]) -> String {
     let mut out = text.to_owned();
     for saved in attachments {
         let attachment = &saved.attachment;
+        let extracted = saved
+            .text
+            .as_ref()
+            .map(|text| format!(" (text extracted to: {})", text.display()))
+            .unwrap_or_default();
         let context = match &saved.path {
             Some(path) => format!(
-                "[Attached {} \"{}\" is saved at: {}]",
+                "[Attached {} \"{}\" is saved at: {}{extracted}]",
                 attachment.kind,
                 attachment.name,
                 path.display()
@@ -66,6 +86,7 @@ mod tests {
                 source: None,
             },
             path: path.map(PathBuf::from),
+            text: None,
         }
     }
 
@@ -78,6 +99,14 @@ mod tests {
         assert_eq!(
             prompt_text("", &[saved(Some("/a/notes.md"))]),
             "[Attached file \"notes.md\" is saved at: /a/notes.md]"
+        );
+        let extracted = SavedAttachment {
+            text: Some("/a/notes.docx.txt".into()),
+            ..saved(Some("/a/notes.docx"))
+        };
+        assert_eq!(
+            prompt_text("", &[extracted]),
+            "[Attached file \"notes.md\" is saved at: /a/notes.docx (text extracted to: /a/notes.docx.txt)]"
         );
     }
 

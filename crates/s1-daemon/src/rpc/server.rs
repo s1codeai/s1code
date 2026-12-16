@@ -785,9 +785,11 @@ impl Client {
                             access.source_control = grants.contains(Scope::SourceControl);
                         }
                     }
-                    Principal::LocalOwner | Principal::DebugWeb => {
+                    Principal::LocalOwner => {
                         hello.capabilities.attachment_transfer = false;
+                        hello.capabilities.attachment_handoff = true;
                     }
+                    Principal::DebugWeb => hello.capabilities.attachment_transfer = false,
                 }
                 restrict(&mut hello.update);
                 serde_json::to_value(hello).map_err(RpcError::internal)

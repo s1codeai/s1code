@@ -304,6 +304,8 @@ pub struct ModelInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_service_tier: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub audio_input: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_default: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub custom: bool,
@@ -313,6 +315,23 @@ pub struct ModelInfo {
     pub more: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub legacy: bool,
+}
+
+impl AgentInfo {
+    pub fn chosen_model(&self, id: Option<&str>, configured: Option<&str>) -> Option<&ModelInfo> {
+        let named = |id: &str| self.models.iter().find(|model| model.model_id == id);
+        match id.filter(|id| !id.is_empty()) {
+            Some(id) => named(id),
+            None => configured
+                .and_then(named)
+                .or_else(|| {
+                    self.models
+                        .iter()
+                        .find(|model| model.is_default && !model.hidden)
+                })
+                .or_else(|| self.models.iter().find(|model| !model.hidden)),
+        }
+    }
 }
 
 impl ModelInfo {
@@ -445,7 +464,6 @@ impl Capabilities {
     }
 
     pub fn of(kind: AgentKind) -> Self {
-        use crate::attachment::AttachmentKind::Image;
         use PermissionMode::*;
         let native = Self::native();
         match kind {
@@ -456,17 +474,19 @@ impl Capabilities {
             },
             AgentKind::Acp | AgentKind::Dsh => Self {
                 permission_modes: native.permission_modes,
+                attachments: native.attachments,
                 ..Self::default()
             },
             AgentKind::Agy => Self {
                 permission_modes: native.permission_modes,
+                attachments: native.attachments,
                 compact: true,
                 ..Self::default()
             },
             AgentKind::Pi => Self {
                 permission_modes: vec![ApprovalRequired, AutoAcceptEdits, FullAccess],
                 steer: true,
-                attachments: vec![Image],
+                attachments: native.attachments,
                 ..Self::default()
             },
             AgentKind::Opencode => Self {
@@ -774,7 +794,7 @@ mod tests {
             plan: false,
             steer: false,
             questions: false,
-            attachments: vec![],
+            attachments: vec![File, Image],
             reports_usage: false,
             rollback: false,
             compact: false,
@@ -804,7 +824,6 @@ mod tests {
                 Capabilities {
                     permission_modes: vec![ApprovalRequired, AutoAcceptEdits, FullAccess],
                     steer: true,
-                    attachments: vec![Image],
                     ..acp
                 },
             ),

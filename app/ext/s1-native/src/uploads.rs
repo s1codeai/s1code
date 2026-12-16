@@ -1,11 +1,11 @@
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::sync::Arc;
 use std::time::Duration;
 
 use nsh_core::element::timer;
 use nsh_core::prelude::*;
 use s1_client_core::net::remote::Sending;
+use s1_client_core::source::Source;
 use s1_client_core::upload::{Fault, Held, Holder, Job, Partial, Stage, Upload, Uploads, is_local};
 use s1_client_core::{FrameChange, Link, ThreadChange};
 use s1_protocol::attachment::{Attachment, AttachmentRejection};
@@ -19,8 +19,6 @@ use crate::live::{self, Session};
 use crate::rpc::Failure;
 use crate::{actions, drafts, topics};
 
-pub type Bytes = Arc<Vec<u8>>;
-
 pub const WAITING_BYTES: u64 = 256 * 1024 * 1024;
 const RETAINED_BYTES: u64 = 64 * 1024 * 1024;
 const RETRY: Duration = Duration::from_secs(1);
@@ -28,7 +26,7 @@ const RETRY_LIMIT: u32 = 5;
 const LOST: Fault = Fault::Failed(ErrorCode::Disconnected);
 
 thread_local! {
-    static UPLOADS: RefCell<Uploads<Bytes>> = RefCell::default();
+    static UPLOADS: RefCell<Uploads<Source>> = RefCell::default();
     static RUNNING: RefCell<HashMap<String, Running>> = RefCell::default();
     static DISCARDED: RefCell<HashMap<String, Vec<String>>> = RefCell::default();
 }
@@ -53,8 +51,8 @@ pub struct UploadView {
     pub code: Option<FailureCode>,
 }
 
-impl From<&Upload<Bytes>> for UploadView {
-    fn from(upload: &Upload<Bytes>) -> Self {
+impl From<&Upload<Source>> for UploadView {
+    fn from(upload: &Upload<Source>) -> Self {
         let (stage, fault) = match &upload.stage {
             Stage::Reading => (UploadStage::Reading, None),
             Stage::Queued => (UploadStage::Queued, None),
@@ -91,22 +89,25 @@ pub fn remote_id(id: &str) -> Option<String> {
     UPLOADS.with_borrow(|uploads| uploads.remote_id(id))
 }
 
-pub fn source(id: &str) -> Option<(String, Bytes)> {
-    UPLOADS.with_borrow(|uploads| {
-        let upload = uploads.get(id)?;
+pub fn image(id: &str) -> Option<(String, Vec<u8>)> {
+    let (mime_type, source) = UPLOADS.with_borrow(|uploads| {
+        let upload = uploads
+            .get(id)
+            .filter(|upload| upload.file.is_native_image())?;
         Some((upload.file.mime_type.clone(), upload.source.clone()?))
-    })
+    })?;
+    Some((mime_type, source.read_all().ok()?))
 }
 
 pub fn admits(size_bytes: u64) -> Result<(), AttachmentRejection> {
-    let waiting = UPLOADS.with_borrow(Uploads::waiting_bytes);
+    let waiting = UPLOADS.with_borrow(|uploads| uploads.waiting_bytes(Source::in_memory));
     if waiting + size_bytes > WAITING_BYTES {
         return Err(AttachmentRejection::Backlog);
     }
     Ok(())
 }
 
-pub fn add(env_id: &str, file: Attachment, source: Option<Bytes>) -> Attachment {
+pub fn add(env_id: &str, file: Attachment, source: Option<Source>) -> Attachment {
     let now = nsh_core::time::unix_ms() as i64;
     UPLOADS.with_borrow_mut(|uploads| uploads.add(env_id, file, source, now))
 }
@@ -119,8 +120,9 @@ pub fn supply(id: &str, read: Result<Vec<u8>, AttachmentRejection>) {
     let env = UPLOADS.with_borrow_mut(|uploads| {
         let changed = match read {
             Ok(bytes) => {
-                let size = bytes.len() as u64;
-                uploads.supply(id, Arc::new(bytes), size)
+                let source = Source::from(bytes);
+                let size = source.size();
+                uploads.supply(id, source, size)
             }
             Err(reason) => uploads.unreadable(id, reason),
         };
@@ -262,7 +264,7 @@ pub fn forget(env_id: &str) {
     DISCARDED.with_borrow_mut(|waiting| waiting.remove(env_id));
 }
 
-async fn transfer(env_id: String, session: Session, job: Job<Bytes>) {
+async fn transfer(env_id: String, session: Session, job: Job<Source>) {
     let (id, attempt) = (job.id.clone(), job.attempt);
     let result = send(session, job).await;
     RUNNING.with_borrow_mut(|tasks| tasks.remove(&id));
@@ -270,7 +272,7 @@ async fn transfer(env_id: String, session: Session, job: Job<Bytes>) {
     let lost = result == Err(LOST);
     let settled = UPLOADS.with_borrow_mut(|uploads| {
         let settled = uploads.settle(&id, attempt, result);
-        uploads.trim(RETAINED_BYTES);
+        uploads.trim(RETAINED_BYTES, Source::in_memory);
         settled
     });
     if settled {
@@ -289,7 +291,7 @@ async fn transfer(env_id: String, session: Session, job: Job<Bytes>) {
     start(&env_id);
 }
 
-async fn send(session: Session, job: Job<Bytes>) -> Result<Attachment, Fault> {
+async fn send(session: Session, job: Job<Source>) -> Result<Attachment, Fault> {
     let (id, attempt) = (job.id, job.attempt);
     let sending = Sending {
         file: job.file,

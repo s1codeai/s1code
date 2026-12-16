@@ -4,6 +4,7 @@ use std::io;
 use s1_protocol::event::{DeltaChannel, StopReason, Usage};
 use s1_protocol::item::ItemStatus;
 use s1_protocol::permission::{Decision, PermissionMode};
+use s1_provider::attachment::prompt_text;
 use s1_provider::tool::ToolOutput;
 use s1_provider::{
     DriverCommand, DriverHandle, EventSink, LaunchCommand, Prompt, SessionConfig, StartError,
@@ -200,9 +201,10 @@ where
 
     async fn prompt(&mut self, prompt: Prompt) -> io::Result<()> {
         let images = encode_images(&prompt.attachments);
+        let text = prompt_text(&prompt.text, &prompt.attachments);
         if self.turn.is_some() {
             let id = self.peer.next_id("steer");
-            let payload = message("steer", &id, &prompt.text, images);
+            let payload = message("steer", &id, &text, images);
             self.steers.insert(id, prompt);
             return self.peer.send(payload).await;
         }
@@ -223,7 +225,7 @@ where
             self.applied_tier = tier;
         }
         let id = self.peer.next_id("prompt");
-        let payload = message("prompt", &id, &prompt.text, images);
+        let payload = message("prompt", &id, &text, images);
         let slash_command = prompt.text.trim_start().starts_with('/');
         self.turn_serial = self.peer.serial;
         self.turn = Some(Turn {

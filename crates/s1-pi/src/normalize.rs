@@ -1,6 +1,5 @@
 use std::collections::HashSet;
 
-use base64::Engine;
 use s1_protocol::item::{ActionCode, ItemBody};
 use s1_protocol::model::{ModelInfo, ServiceTier};
 use s1_provider::tool::{ShellCall, ToolCall, ToolOutput, shell_action};
@@ -88,17 +87,8 @@ pub(crate) fn approval_request(id: String, value: &Value) -> ApprovalRequest {
 pub fn encode_images(attachments: &[SavedAttachment]) -> Vec<Value> {
     attachments
         .iter()
-        .filter(|item| item.attachment.mime_type.starts_with("image/"))
-        .filter_map(|item| {
-            let path = item.path.as_ref()?;
-            let bytes = std::fs::read(path).ok()?;
-            let data = base64::engine::general_purpose::STANDARD.encode(bytes);
-            Some(json!({
-                "type": "image",
-                "data": data,
-                "mimeType": item.attachment.mime_type,
-            }))
-        })
+        .filter_map(SavedAttachment::native_image)
+        .map(|(mime, data)| json!({"type": "image", "data": data, "mimeType": mime}))
         .collect()
 }
 

@@ -82,8 +82,9 @@ impl DevSession {
 
     pub async fn upload(&self, sending: Sending) -> Result<Attachment, Fault> {
         let Sending { file, source, .. } = sending;
+        let bytes = source.read_all().map_err(Fault::Rejected)?;
         let (_, params) =
-            upload_params(&file.name, &file.mime_type, &source).map_err(Fault::Rejected)?;
+            upload_params(&file.name, &file.mime_type, &bytes).map_err(Fault::Rejected)?;
         Ok(self.request::<AttachmentUpload>(&params).await?)
     }
 
