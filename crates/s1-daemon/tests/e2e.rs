@@ -495,13 +495,23 @@ async fn uploaded_images_and_files_are_claimed_by_the_message_that_sends_them() 
         mime_type: mime_type.into(),
         data_base64: "cG5n".into(),
     };
-    let rejected = h
+    let drawing = h
         .client
         .request::<AttachmentUpload>(&upload("image/svg+xml"))
         .await
+        .unwrap();
+    assert_eq!(drawing.kind, s1_protocol::attachment::AttachmentKind::File);
+    let empty = AttachmentUploadParams {
+        data_base64: String::new(),
+        ..upload("image/png")
+    };
+    let rejected = h
+        .client
+        .request::<AttachmentUpload>(&empty)
+        .await
         .unwrap_err();
     assert_eq!(rejected.code, ErrorCode::AttachmentRejected);
-    assert_eq!(rejected.params["reason"], "unsupported_type");
+    assert_eq!(rejected.params["reason"], "unreadable");
     let pending = h
         .client
         .request::<AttachmentUpload>(&upload("image/png"))

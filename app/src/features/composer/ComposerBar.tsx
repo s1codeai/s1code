@@ -4,7 +4,7 @@ import { watch } from "../../lib/reactive";
 import { nextFrame, wait } from "../../lib/timers";
 import { agentsIn, isOnline, projectOf, threadOf, threads, agentOf } from "../../store/session";
 import { launchOf } from "../../store/launches";
-import { composerDrafts, type AttachTarget, type ChosenFile } from "../../store/threads";
+import { composerDrafts, MAX_MEMORY_BYTES, type AttachTarget, type Chosen } from "../../store/threads";
 import type { AttachOutcome, FollowUp, ProjectView } from "../../store/types";
 import { composerSearch, workspaceCatalog } from "../../store/workbench";
 import { Chip } from "../../ui/Chip";
@@ -29,8 +29,6 @@ import { MentionList } from "./MentionPanel";
 import { createPickerPanel, MainPickerPanel, type PickerPanel } from "./ModelPicker";
 import { mainScope, ThreadScopeContext } from "../thread/scope";
 import { modelSuggestions, pathSuggestion, slashSuggestions, threadSuggestions, type BuiltinCommand, type Suggestion } from "./mentions";
-
-const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
 function PlusButton(props: { testID: string; onReference: () => void; onPickImages?: () => void; onPickFiles?: () => void; onDelegate?: () => void }) {
   return (
@@ -173,23 +171,22 @@ export function ComposerBar(props: {
     const unread = event.tooLarge.map(({ name, mime, size }) => ({ file: null, name, type: mime, size }));
     if (unread.length) take(target, composerDrafts.attachFiles(target, unread));
   };
-  const pick = async (choose: () => Promise<ChosenFile[]>) => {
+  const pick = async (choose: () => Promise<Chosen>) => {
     const target = attachTarget();
     if (!target) return;
     const moved = launchOf(target.key)?.draftKey;
-    const files = await choose().catch(() => null);
-    if (!files) return report({ ok: false });
+    const chosen = await choose().catch(() => null);
+    if (!chosen) return report({ ok: false });
     const key = moved ? moved() : target.key;
-    if (!files.length || !key) return;
+    if (!key) return;
     const destination = { ...target, key };
-    take(destination, composerDrafts.attachFiles(destination, files));
+    for (const outcome of composerDrafts.attachChosen(destination, chosen)) take(destination, outcome);
   };
-  const dropFiles = (event: { uris: string[]; files: ChosenFile[] }) => {
+  const dropFiles = (event: Chosen) => {
     dragging.set(false);
     const target = attachTarget();
     if (!target) return;
-    if (event.uris.length) take(target, composerDrafts.attachPaths(target, event.uris));
-    if (event.files.length) take(target, composerDrafts.attachFiles(target, event.files));
+    for (const outcome of composerDrafts.attachChosen(target, event)) take(target, outcome);
   };
   const editor = createComposerEditor({
     envId: () => props.envId,
@@ -375,7 +372,7 @@ export function ComposerBar(props: {
               placeholder={props.placeholder}
               autoFocus={props.autoFocus || summoned}
               hasAttachmentButton={props.attachments === true}
-              pasteMaxSize={MAX_UPLOAD_BYTES}
+              pasteMaxSize={MAX_MEMORY_BYTES}
               onPasteFiles={attachKey() ? pasteFiles : undefined}
               stacked={tall()}
               roomy={props.roomy}
@@ -396,7 +393,7 @@ export function ComposerBar(props: {
                   editor.session.run(insertContent({ type: "text", text: editor.text() ? " @" : "@" }));
                   editor.session.focus();
                 }}
-                onPickFiles={attachKey() && allowFiles() ? () => void pick(() => composerDrafts.pickFiles(MAX_UPLOAD_BYTES)) : undefined}
+                onPickFiles={attachKey() && allowFiles() ? () => void pick(() => composerDrafts.pickFiles()) : undefined}
                 onPickImages={attachKey() ? () => void pick(composerDrafts.pickImages) : undefined}
               />
             </View>

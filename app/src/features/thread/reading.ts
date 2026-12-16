@@ -2,15 +2,25 @@ import type { ListRef, ScrollEvent } from "nsh";
 
 export const endSlack = 1;
 export const estimatedRow = 80;
+const listSlack = 2;
 
 export const distanceToEnd = (event: ScrollEvent) => event.contentSize.height - event.size.height - event.offset.y;
 
-export function followsEnd(last: ScrollEvent | undefined, event: ScrollEvent, pinned: boolean): boolean {
-  const gap = distanceToEnd(event);
-  if (!last) return gap <= endSlack;
-  if (gap <= endSlack) return pinned || (distanceToEnd(last) > endSlack && event.offset.y > last.offset.y);
+export function followsEnd(last: ScrollEvent | undefined, event: ScrollEvent, pinned: boolean, frameHeight?: number): boolean {
+  const atEnd = distanceToEnd(event) <= endSlack || (frameHeight !== undefined && event.offset.y + event.size.height >= frameHeight - endSlack);
+  if (!last) return atEnd;
+  if (atEnd) return pinned || (distanceToEnd(last) > endSlack && event.offset.y > last.offset.y);
+  if (frameHeight !== undefined) return false;
   if (event.offset.y < last.offset.y && event.contentSize.height >= last.contentSize.height - endSlack) return false;
   return pinned;
+}
+
+const reached = ({ offset, size, contentSize }: ScrollEvent) => Math.max(0, Math.min(offset.y, contentSize.height - size.height));
+
+export function readingOffset(measured: number, last: { offset: number; event?: ScrollEvent } | undefined, event: ScrollEvent | undefined): number {
+  if (!event || last?.event?.contentSize.height !== event.contentSize.height) return measured;
+  const moved = last.offset + reached(event) - reached(last.event);
+  return Math.abs(moved - measured) <= listSlack ? moved : measured;
 }
 
 type Visible = { first: number; last: number };

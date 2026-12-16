@@ -7,6 +7,7 @@ import { draftAttachments, uploadFailure } from "../../shared/drafts";
 import { sustained, watch } from "../../lib/reactive";
 import { ImagePreview } from "../../ui/ImagePreview";
 import { FileIcon } from "../../ui/FileIcon";
+import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { Spinner } from "../../ui/motion";
 import { showToast } from "../../ui/Toast";
@@ -64,12 +65,33 @@ function PreviewableImage(props: {
 }
 
 export function InlineAttachment(props: { item: DraftItem }) {
+  const uploads = watchUploads(() => [props.item.id]);
+  const upload = () => uploads()[props.item.id];
+  const uploading = sustained(() => isUploading(upload()), UPLOAD_DELAY_MS);
+  const percent = () => uploading() ? uploadPercent([upload()]) : null;
+  const testID = () => `inline-attachment-${props.item.id}`;
   return (
-    <View testID={`inline-attachment-${props.item.id}`} accessibilityLabel={props.item.name} class="mx-px h-[22px] max-w-[204px] flex-row items-center gap-1 rounded-(--radius-glyph) bg-surface-2 px-1.5">
-      <If when={props.item.thumbnail()} else={<FileIcon path={props.item.name} size={14} />}>
-        {(src) => <Image src={src()} role="image" accessibilityLabel={props.item.name} class="size-4 rounded-(--radius-glyph)" style={{ objectFit: "cover" }} />}
+    <View testID={testID()} accessibilityLabel={props.item.name} class="mx-px h-[22px] max-w-[240px] flex-row items-center gap-1 rounded-(--radius-glyph) bg-surface-2 px-1.5">
+      <If when={uploading() && !percent()} else={
+        <If when={props.item.thumbnail()} else={<FileIcon path={props.item.name} size={14} />}>
+          {(src) => <Image src={src()} role="image" accessibilityLabel={props.item.name} class="size-4 rounded-(--radius-glyph)" style={{ objectFit: "cover" }} />}
+        </If>
+      }>
+        <View testID={`${testID()}-waiting`} accessibilityLabel={t("attachment.uploading", { name: props.item.name })} class="size-4 items-center justify-center">
+          <Spinner size={14} tone="2" />
+        </View>
       </If>
       <Txt shrink middle lines={1} opticalCenter={false}>{props.item.name}</Txt>
+      <If when={percent()}>
+        {(value) => (
+          <View testID={`${testID()}-uploading`} accessibilityLabel={t("attachment.uploading", { name: props.item.name })} class="w-7 shrink-0 items-end">
+            <Txt size="kbd" tone="3" tabular>{t("attachment.percent", { percent: value() })}</Txt>
+          </View>
+        )}
+      </If>
+      <If when={upload()?.stage === "failed"}>
+        <Icon name="alert-circle" size={14} tone="warning" testID={`${testID()}-failed`} />
+      </If>
     </View>
   );
 }
@@ -193,7 +215,7 @@ export function MessageAttachments(props: { envId: string; threadId: string; att
           <Each of={files()} key={(item) => item.id}>
             {(item) => (
               <View class="h-7 flex-row items-center gap-1.5 rounded-full border border-line-2 bg-raised px-3">
-                <Txt size="small" tone="4">{t("attachment.file")}</Txt>
+                <FileIcon path={item().name} size={14} />
                 <Txt size="small" lines={1} shrink>{item().name}</Txt>
               </View>
             )}

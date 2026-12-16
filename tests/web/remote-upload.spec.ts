@@ -93,3 +93,36 @@ test("an image on its way to a paired host shows progress and outlives a broken 
     await peer.stop();
   }
 });
+
+test("a large video reports its progress beside its name and reaches a paired host whole", async ({ page }) => {
+  const peer = await startPeer();
+  try {
+    const upload = `${await newChatOn(page, peer, "attach")}/api/attachments/upload`;
+    const gate = Promise.withResolvers<void>();
+    await page.route(upload, async (route) => {
+      if (Number(route.request().headers()["x-s1-upload-offset"]) > 4_000_000) await gate.promise;
+      await route.continue();
+    });
+    const size = 12 * 1024 * 1024;
+    const editor = page.getByTestId("new-input");
+    await editor.click();
+    await page.keyboard.insertText("Summarize ");
+    await editor.locator("textarea").evaluate((input, length) => {
+      const data = new DataTransfer();
+      data.items.add(new File([new Uint8Array(length).fill(7)], "demo.mov", { type: "video/quicktime" }));
+      input.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, clipboardData: data }));
+    }, size);
+    const chip = editor.getByTestId(/^inline-attachment-[^-]+-[^-]+-[^-]+$/);
+    await expect(chip).toContainText("demo.mov");
+    await expect(chip.getByText(/^[1-9]\d?%$/)).toBeVisible();
+    await expect(page.getByTestId("new-composer-bar-attachments").getByText(/^[1-9]\d?%$/)).toBeVisible();
+    gate.resolve();
+    await expect(chip.getByText(/%$/)).toHaveCount(0);
+    await page.getByTestId("new-send").click();
+    const chat = page.getByTestId("conversation");
+    await expect(chat).toContainText(`demo.mov (video/quicktime, ${size} bytes)`);
+    expect(storedOn(peer)).toContain(digest(new Uint8Array(size).fill(7)));
+  } finally {
+    await peer.stop();
+  }
+});

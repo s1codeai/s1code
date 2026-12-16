@@ -989,10 +989,10 @@ note = "ACP 侧不按厂商分支：Agent 广告 /compact 即可用；Codex、ag
 date = "2026-12-06"
 
 [items."M9.2"]
-status = "doing"
-pr = "https://github.com/s1codeai/s1code/pull/102"
-note = "已支持粘贴、拖拽和选择图片及缩略图预览，普通文件附件仍待补齐。"
-date = "2026-12-12"
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/164"
+note = "支持任意类型文件，单个上限 10 GiB，输入框行内显示上传进度。"
+date = "2026-12-16"
 
 [items."M9.3"]
 status = "done"

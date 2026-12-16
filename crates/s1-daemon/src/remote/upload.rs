@@ -8,7 +8,7 @@ use bytes::Bytes;
 use http::{HeaderMap, Request, StatusCode, header};
 use hyper::body::Incoming;
 use s1_protocol::attachment::{
-    Attachment, AttachmentRejection, Coverage, UploadGrant, UploadReceipt,
+    Attachment, AttachmentRejection, Coverage, MAX_UPLOAD_BYTES, UploadGrant, UploadReceipt,
 };
 use s1_protocol::model::Timestamp;
 use s1_protocol::ops::AttachmentPrepareParams;
@@ -24,9 +24,10 @@ use crate::store::uploads::{NewUpload, Room, Upload};
 use crate::sync::LockExt;
 
 const BASE_TTL_MS: i64 = 600_000;
+const LONGEST_TTL_MS: i64 = 24 * 60 * 60 * 1000;
 const SLOWEST_BYTES_PER_MS: u64 = 8;
 const DEVICE_FILES: u64 = 256;
-const DEVICE_BYTES: u64 = 1024 * 1024 * 1024;
+const DEVICE_BYTES: u64 = 10 * MAX_UPLOAD_BYTES;
 const DISK_RESERVE: u64 = 64 * 1024 * 1024;
 const MAX_NAME: usize = 1024;
 const REQUESTS: usize = 16;
@@ -155,15 +156,34 @@ pub(crate) async fn prepare(
         attachment,
         token,
         expires_at,
+        path: None,
     })
 }
 
-pub(crate) async fn reserve(
+pub(crate) async fn hand_over(
     engine: &Arc<Engine>,
-    session: &str,
-    attachment: &Attachment,
-    token: Option<&str>,
-) -> Result<Timestamp, RpcError> {
+    params: AttachmentPrepareParams,
+) -> Result<UploadGrant, RpcError> {
+    let attachment =
+        attachments::pending_attachment(&params.name, &params.mime_type, params.size_bytes)
+            .map_err(rejected_attachment)?;
+    let now = engine.clock().now_ms();
+    if room(engine, &attachment)
+        .await?
+        .is_some_and(|free| free < attachment.size_bytes)
+    {
+        return Err(rejected_attachment(AttachmentRejection::DiskFull));
+    }
+    let path = partial_path(&engine.mcp().attachments.dir(), &attachment.id);
+    Ok(UploadGrant {
+        expires_at: expiry(now, &attachment),
+        token: String::new(),
+        path: Some(path.to_string_lossy().into_owned()),
+        attachment,
+    })
+}
+
+async fn room(engine: &Arc<Engine>, attachment: &Attachment) -> Result<Option<u64>, RpcError> {
     if attachment.name.len() > MAX_NAME {
         return Err(ErrorCode::InvalidParams.into());
     }
@@ -176,8 +196,22 @@ pub(crate) async fn reserve(
     })
     .await?
     .map_err(|_| rejected_attachment(AttachmentRejection::PersistFailed))?;
+    Ok(free.map(|free| free.saturating_sub(DISK_RESERVE)))
+}
+
+fn expiry(now: Timestamp, attachment: &Attachment) -> Timestamp {
+    now + (BASE_TTL_MS + (attachment.size_bytes / SLOWEST_BYTES_PER_MS) as i64).min(LONGEST_TTL_MS)
+}
+
+pub(crate) async fn reserve(
+    engine: &Arc<Engine>,
+    session: &str,
+    attachment: &Attachment,
+    token: Option<&str>,
+) -> Result<Timestamp, RpcError> {
+    let disk = room(engine, attachment).await?;
     let now = engine.clock().now_ms();
-    let expires = now + BASE_TTL_MS + (attachment.size_bytes / SLOWEST_BYTES_PER_MS) as i64;
+    let expires = expiry(now, attachment);
     engine
         .store()
         .begin_upload(
@@ -191,7 +225,7 @@ pub(crate) async fn reserve(
             &Room {
                 files: DEVICE_FILES,
                 bytes: DEVICE_BYTES,
-                disk: free.map(|free| free.saturating_sub(DISK_RESERVE)),
+                disk,
             },
         )?
         .map_err(rejected_attachment)?;
@@ -332,6 +366,9 @@ async fn accept(
             attachments::discard_pending(&dir, id);
             return Err(AuthError::Invalid.into());
         }
+        tokio::task::spawn_blocking(move || attachments::read_text(&target))
+            .await
+            .map_err(|_| AuthError::Request)?;
     }
     Ok(received)
 }

@@ -1042,6 +1042,20 @@ impl Client {
         }
     }
 
+    pub async fn pick_file_uris() -> Option<Vec<String>> {
+        #[cfg(target_arch = "wasm32")]
+        return None;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let picked = pick_paths(OpenDialog::files().multiple(true)).await;
+            let paths = picked.ok()?.unwrap_or_default();
+            let uris = paths
+                .iter()
+                .filter_map(|path| s1_client_core::attachment::uri_of_path(path));
+            Some(uris.collect())
+        }
+    }
+
     pub async fn create_project(env_id: String, workspace_root: String) -> ActionResult {
         actions::created(actions::create_project(&env_id, workspace_root).await)
     }

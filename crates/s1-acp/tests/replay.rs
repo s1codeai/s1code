@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use s1_acp::{AcpProfile, AcpProvider, session};
+use s1_protocol::attachment::{Attachment, AttachmentKind};
 use s1_protocol::event::{DeltaChannel, StopReason};
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus};
 use s1_protocol::permission::{Decision, PermissionMode};
@@ -12,7 +13,7 @@ use s1_provider::testing::install_script;
 use s1_provider::testing::{AgentEnd, pipe, ready, turn_ended, until, user_prompt};
 use s1_provider::{
     DriverCommand, DriverEvent, DriverHandle, Env, Instruction, JsonLines, LaunchCommand,
-    McpServerConfig, Provider, SessionConfig,
+    McpServerConfig, Prompt, Provider, SavedAttachment, SessionConfig,
 };
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -31,6 +32,63 @@ async fn handshake(agent: &mut AgentEnd, hello: Value, session: Value) {
     respond(agent, &initialize, hello).await;
     let new = agent.read().await;
     respond(agent, &new, session).await;
+}
+
+#[tokio::test]
+async fn attachments_are_named_by_path_and_shown_only_as_media_the_agent_accepts() {
+    let dir = tempfile::tempdir().unwrap();
+    let saved = |kind, name: &str, mime: &str, bytes: &[u8]| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        SavedAttachment {
+            attachment: Attachment {
+                kind,
+                id: name.into(),
+                name: name.into(),
+                mime_type: mime.into(),
+                size_bytes: bytes.len() as u64,
+                source: None,
+            },
+            path: Some(path),
+            text: None,
+        }
+    };
+    let attachments = vec![
+        saved(AttachmentKind::Image, "shot.png", "image/png", b"GIF89a"),
+        saved(AttachmentKind::File, "data.zip", "application/zip", b"PK"),
+    ];
+    let legacy = json!({"agentCapabilities": {"promptCapabilities": {"image": true}}});
+    let current =
+        json!({"info": {"name": "v2"}, "capabilities": {"session": {"prompt": {"image": {}}}}});
+    for (hello, sees) in [(legacy, true), (current, true), (json!({}), false)] {
+        let (mut agent, w, r) = pipe();
+        let (handle, ()) = tokio::join!(
+            session::start_io(AcpProfile::generic(), base_config(), w, r),
+            handshake(&mut agent, hello, json!({"sessionId": "s-1"}))
+        );
+        let handle = handle.unwrap();
+        handle.send(DriverCommand::Prompt(Prompt {
+            text: "Look".into(),
+            attachments: attachments.clone(),
+            ..Prompt::default()
+        }));
+        let request = agent.read().await;
+        let blocks = request["params"]["prompt"].as_array().unwrap();
+        let text = blocks[0]["text"].as_str().unwrap();
+        for saved in &attachments {
+            let path = saved.path.as_ref().unwrap().display().to_string();
+            assert!(text.contains(&format!("is saved at: {path}]")), "{text}");
+        }
+        let images: Vec<_> = blocks.iter().filter(|b| b["type"] == "image").collect();
+        if sees {
+            assert_eq!(
+                images,
+                [&json!({"type": "image", "data": "R0lGODlh", "mimeType": "image/gif"})]
+            );
+        } else {
+            assert!(images.is_empty());
+        }
+    }
 }
 
 #[tokio::test]

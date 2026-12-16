@@ -1,4 +1,5 @@
 use std::ops::Range;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -7,7 +8,7 @@ use s1_protocol::attachment::{
 };
 use s1_protocol::ops::{
     AttachmentDiscard, AttachmentDiscardParams, AttachmentPrepare, AttachmentPrepareParams,
-    AttachmentUpload, AttachmentUploadParams, RemoteEcho,
+    AttachmentStore, AttachmentStoreParams, AttachmentUpload, AttachmentUploadParams, RemoteEcho,
 };
 
 use s1_transport::pace::{Echo, Pace, Piece, SMALLEST_PIECE, Turn};
@@ -15,10 +16,12 @@ use s1_transport::pace::{Echo, Pace, Piece, SMALLEST_PIECE, Turn};
 use super::super::clock::Clock;
 use super::super::session::{Asked, SessionHandle};
 use super::*;
-use crate::attachment::upload_params;
+use crate::attachment::{check_single_message, upload_params};
+use crate::source::{Source, write_piece};
 use crate::upload::{Fault, Partial};
 
 const LANES: usize = 3;
+const COPY_PIECE: u64 = 8 * 1024 * 1024;
 const PIECE_LIMIT: Duration = Duration::from_secs(30);
 const AWAY_LIMIT: Duration = Duration::from_secs(5);
 const STRIKES: u32 = 4;
@@ -33,6 +36,7 @@ struct Road {
     id: u64,
     online: bool,
     capable: bool,
+    handoff: bool,
     origin: Option<Arc<str>>,
 }
 
@@ -104,10 +108,11 @@ impl Uplink {
         });
     }
 
-    pub(in crate::net) fn open(&self, status: Option<&Status>) {
-        let capable = status
+    pub(in crate::net) fn open(&self, status: Option<&Status>, handoff: bool) {
+        let offered = status
             .and_then(|status| status.hello.as_ref())
-            .is_some_and(|hello| hello.capabilities.attachment_transfer);
+            .map(|hello| &hello.capabilities);
+        let capable = offered.is_some_and(|offered| offered.attachment_transfer);
         let origin = status
             .filter(|_| capable)
             .and_then(|status| status.active_route.as_deref())
@@ -115,6 +120,7 @@ impl Uplink {
         self.enter(Road {
             online: true,
             capable,
+            handoff,
             origin,
             ..Road::default()
         });
@@ -254,9 +260,36 @@ struct Parcel {
     body: Vec<u8>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+async fn apart<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, AttachmentRejection> + Send + 'static,
+) -> Result<T, AttachmentRejection> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .unwrap_or(Err(AttachmentRejection::Unreadable))
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn apart<T>(
+    work: impl FnOnce() -> Result<T, AttachmentRejection>,
+) -> Result<T, AttachmentRejection> {
+    work()
+}
+
+async fn read(source: &Source, range: Range<u64>) -> Result<Vec<u8>, AttachmentRejection> {
+    match source {
+        Source::Memory(_) => source.read(range),
+        Source::Disk(_) => {
+            let source = source.clone();
+            apart(move || source.read(range)).await
+        }
+    }
+}
+
 trait Host {
     async fn prepare(&self, params: &AttachmentPrepareParams) -> Result<UploadGrant, RpcError>;
     async fn store(&self, params: &AttachmentUploadParams) -> Result<Attachment, RpcError>;
+    async fn keep(&self, params: &AttachmentStoreParams) -> Result<Attachment, RpcError>;
     async fn answers(&self) -> bool;
     fn echo(&self) -> impl Future<Output = bool>;
     async fn post(&self, parcel: Parcel) -> Result<(u16, Vec<u8>), Failure>;
@@ -271,6 +304,10 @@ impl Host for SessionHandle {
 
     async fn store(&self, params: &AttachmentUploadParams) -> Result<Attachment, RpcError> {
         self.request::<AttachmentUpload>(params).await
+    }
+
+    async fn keep(&self, params: &AttachmentStoreParams) -> Result<Attachment, RpcError> {
+        self.request::<AttachmentStore>(params).await
     }
 
     async fn answers(&self) -> bool {
@@ -382,7 +419,7 @@ impl Strikes {
 
 pub struct Sending {
     pub file: Attachment,
-    pub source: Arc<Vec<u8>>,
+    pub source: Source,
     pub partial: Option<Partial>,
     pub urgent: Arc<AtomicBool>,
 }
@@ -392,14 +429,14 @@ struct Transfer<'a, H, R> {
     uplink: &'a Uplink,
     seat: Seat<'a>,
     file: &'a Attachment,
-    source: &'a [u8],
+    source: &'a Source,
     partial: Option<Partial>,
     report: R,
 }
 
 impl<H: Host, R: FnMut(&Partial)> Transfer<'_, H, R> {
     async fn run(mut self) -> Result<Attachment, Fault> {
-        let size = self.source.len() as u64;
+        let size = self.source.size();
         check_upload(&self.file.mime_type, size).map_err(Fault::Rejected)?;
         let mut roads = self.uplink.road.subscribe();
         let (mut renewals, mut stuck) = (0, false);
@@ -411,6 +448,12 @@ impl<H: Host, R: FnMut(&Partial)> Transfer<'_, H, R> {
                     () = delay(AWAY_LIMIT) => return Err(LOST),
                 }
                 continue;
+            }
+            if road.handoff {
+                return tokio::select! {
+                    stored = self.hand_over(size) => stored,
+                    _changed = roads.changed() => Err(LOST),
+                };
             }
             let Some(origin) = road.origin.clone() else {
                 return self.whole().await;
@@ -466,8 +509,48 @@ impl<H: Host, R: FnMut(&Partial)> Transfer<'_, H, R> {
         Ok(partial)
     }
 
+    async fn hand_over(&mut self, size: u64) -> Result<Attachment, Fault> {
+        let mut partial = match self.partial.take() {
+            Some(partial) if partial.grant.path.is_some() => partial,
+            Some(_) | None => self.prepare(size).await?,
+        };
+        let path = partial.grant.path.clone().map(PathBuf::from);
+        let path = path.ok_or(Fault::Failed(ErrorCode::InvalidParams))?;
+        partial.covered = Default::default();
+        let (source, target) = (self.source.clone(), path.clone());
+        let cloned = apart(move || {
+            let _ = std::fs::remove_file(&target);
+            Ok(source.clone_to(&target))
+        });
+        if !cloned.await.map_err(Fault::Rejected)? {
+            let mut start = 0;
+            while start < size {
+                let range = start..size.min(start + COPY_PIECE);
+                let (source, target) = (self.source.clone(), path.clone());
+                let piece = range.clone();
+                apart(move || {
+                    let bytes = source.read(piece)?;
+                    write_piece(&target, start, &bytes)
+                })
+                .await
+                .map_err(Fault::Rejected)?;
+                start = range.end;
+                partial.covered.add(range);
+                (self.report)(&partial);
+            }
+        }
+        let attachment = partial.grant.attachment;
+        Ok(self
+            .host
+            .keep(&AttachmentStoreParams { attachment })
+            .await?)
+    }
+
     async fn whole(self) -> Result<Attachment, Fault> {
-        let (_, params) = upload_params(&self.file.name, &self.file.mime_type, self.source)
+        let size = self.source.size();
+        check_single_message(size).map_err(Fault::Rejected)?;
+        let bytes = read(self.source, 0..size).await.map_err(Fault::Rejected)?;
+        let (_, params) = upload_params(&self.file.name, &self.file.mime_type, &bytes)
             .map_err(Fault::Rejected)?;
         let stored = self.host.store(&params).await?;
         if let Some(partial) = &self.partial {
@@ -477,16 +560,23 @@ impl<H: Host, R: FnMut(&Partial)> Transfer<'_, H, R> {
     }
 }
 
+async fn carry<H: Host>(host: &H, source: &Source, parcel: Parcel, range: Range<u64>) -> Answer {
+    match read(source, range).await {
+        Ok(body) => Answer::of(host.post(Parcel { body, ..parcel }).await),
+        Err(reason) => Answer::Refused(reason),
+    }
+}
+
 async fn pieces<H: Host>(
     host: &H,
     seat: &Seat<'_>,
-    source: &[u8],
+    source: &Source,
     partial: &mut Partial,
     report: &mut impl FnMut(&Partial),
     road: u64,
     origin: &str,
 ) -> End {
-    let size = source.len() as u64;
+    let size = source.size();
     let clock = seat.uplink.clock;
     let mut freed = seat.uplink.freed.subscribe();
     let mut flying: Vec<Range<u64>> = Vec::new();
@@ -515,7 +605,7 @@ async fn pieces<H: Host>(
                 url: format!("{origin}{}", remote::UPLOAD),
                 token: partial.grant.token.clone(),
                 start: range.start,
-                body: source[range.start as usize..range.end as usize].to_vec(),
+                body: Vec::new(),
             };
             let (known, era) = (partial.covered.received(), strikes.era);
             let reply = host.echo();
@@ -523,7 +613,7 @@ async fn pieces<H: Host>(
             flying.push(range.clone());
             running.push(async move {
                 Landed {
-                    answer: Answer::of(host.post(parcel).await),
+                    answer: carry(host, source, parcel, range.clone()).await,
                     flight,
                     range,
                     known,
@@ -657,7 +747,7 @@ impl SessionHandle {
         };
         self.note(format_args!(
             "upload bytes={} took_ms={:.0} outcome={outcome}",
-            sending.source.len(),
+            sending.source.size(),
             clock.now()
         ));
         result
@@ -665,7 +755,7 @@ impl SessionHandle {
 
     pub fn discard_uploads(&self, ids: &[String]) -> bool {
         let road = self.uplink().road.borrow().clone();
-        if !road.capable {
+        if !road.capable && !road.handoff {
             return road.online;
         }
         let params = AttachmentDiscardParams {

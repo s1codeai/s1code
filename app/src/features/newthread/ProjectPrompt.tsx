@@ -207,10 +207,7 @@ export function ProjectPromptHost() {
       size={choosing() ? "small" : "default"}
       busy={busy()}
       dismissLabel={t("common.cancel")}
-      onOpen={() => {
-        clear();
-        if (choosing()) first?.focus();
-      }}
+      onOpen={() => { if (choosing()) first?.focus(); }}
       onOpenChange={(open) => { if (!open) close(); }}
       onSubmit={() => void submit()}
       status={<StatusLine status={errorStatus(error(), { testID: cloning() ? "clone-error" : "new-project-error" })} />}

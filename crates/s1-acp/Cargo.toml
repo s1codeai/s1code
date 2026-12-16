@@ -6,6 +6,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+base64.workspace = true
 url = "2"
 http.workspace = true
 http-body-util.workspace = true

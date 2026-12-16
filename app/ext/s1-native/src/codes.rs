@@ -291,6 +291,7 @@ mirror!(
 mirror!(
     AttachmentReason = attachment::AttachmentRejection {
         UnsupportedType,
+        Folder,
         TooLarge,
         Unreadable,
         Limit,

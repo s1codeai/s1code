@@ -421,6 +421,11 @@ pub struct AttachmentPrepareParams {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachmentStoreParams {
+    pub attachment: crate::attachment::Attachment,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AttachmentDiscardParams {
     pub attachment_ids: Vec<String>,
 }
@@ -864,6 +869,7 @@ op_table! {
     MessageSend = "message.send": MessageSendParams => MessageAccepted;
     AttachmentUpload = "attachment.upload": AttachmentUploadParams => crate::attachment::Attachment;
     AttachmentPrepare = "attachment.prepare": AttachmentPrepareParams => crate::attachment::UploadGrant;
+    AttachmentStore = "attachment.store": AttachmentStoreParams => crate::attachment::Attachment;
     AttachmentDiscard = "attachment.discard": AttachmentDiscardParams => Empty;
     AttachmentImageRead = "attachment.image.read": AttachmentImageParams => WorkspaceImageContent;
     HtmlRenderRead = "html_render.read": HtmlRenderParams => HtmlRenderContent;

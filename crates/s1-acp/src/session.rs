@@ -8,13 +8,14 @@ use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::shell::is_compact_command;
 use s1_protocol::task::{BackgroundKind, InteractionMode};
 use s1_provider::BackgroundTask;
+use s1_provider::attachment::prompt_text;
 use s1_provider::json::non_blank;
 use s1_provider::process::AgentChild;
 use s1_provider::process::agent_command;
 use s1_provider::{
     AcpInstructionState, ChildLines, DriverCommand, DriverEvent, DriverHandle, EventSink,
-    JsonLines, SessionConfig, StartError, ToolExposure, acp_prompt_with_instructions, spawn_piped,
-    start_error,
+    JsonLines, Prompt, SessionConfig, StartError, ToolExposure, acp_prompt_with_instructions,
+    spawn_piped, start_error,
 };
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufRead, AsyncWrite};
@@ -24,6 +25,7 @@ use crate::agy::mirror::{CHILD_POLL, Subagents, ToolCalls};
 use crate::agy::transcript::Profile as ChildProfile;
 use crate::client_policy::{ChangedPaths, Disposition, disposition, permission_tool};
 use crate::mcp::{AcpBridge, session_server};
+use crate::media::Media;
 use crate::normalize::{Meter, compaction_row};
 use crate::peer::{Framing, Incoming, Peer};
 use crate::profile::{AcpProfile, ClientPolicy};
@@ -144,6 +146,7 @@ struct Opened {
     can_close: bool,
     v2: bool,
     has_history: bool,
+    media: Media,
 }
 
 impl Opened {
@@ -192,6 +195,7 @@ where
         || hello["agentCapabilities"]["load_session"] == true
         || session_capability(&hello, "load");
     let can_close = session_capability(&hello, "close");
+    let media = Media::of(&hello);
 
     let mut servers = Vec::new();
     if let Some(server) = &config.mcp {
@@ -231,6 +235,7 @@ where
                     can_close,
                     v2,
                     has_history: true,
+                    media,
                 });
             }
             Err(error) => events.resume_failed(error.to_string()),
@@ -248,6 +253,7 @@ where
         can_close,
         v2,
         has_history: false,
+        media,
     })
 }
 
@@ -466,7 +472,7 @@ where
             Some(DriverCommand::Prompt(prompt)) if self.turn.is_some() => {
                 self.events.steer_rejected(prompt)
             }
-            Some(DriverCommand::Prompt(prompt)) => self.begin_turn(prompt.text).await?,
+            Some(DriverCommand::Prompt(prompt)) => self.begin_turn(prompt).await?,
             Some(DriverCommand::SetMode(next)) => self.set_mode(next).await?,
             Some(DriverCommand::SetInteractionMode(mode)) => self.interaction_mode = mode,
             Some(DriverCommand::Configure(options)) => {
@@ -508,7 +514,7 @@ where
         }
     }
 
-    async fn begin_turn(&mut self, text: String) -> io::Result<()> {
+    async fn begin_turn(&mut self, prompt: Prompt) -> io::Result<()> {
         let configured = configure_turn(
             self.peer,
             &self.opened,
@@ -533,7 +539,10 @@ where
             );
             return Ok(());
         }
-        let compacting = is_compact_command(&text) && self.opened.meta.commands.contains("compact");
+        let compacting =
+            is_compact_command(&prompt.text) && self.opened.meta.commands.contains("compact");
+        let attached = self.opened.media.blocks(&prompt.attachments);
+        let text = prompt_text(&prompt.text, &prompt.attachments);
         let model = self
             .model
             .clone()
@@ -553,6 +562,7 @@ where
             None => (text, None),
         };
         let mut prompt = vec![json!({"type": "text", "text": content})];
+        prompt.extend(attached);
         if compacting {
             self.runtime = None;
         } else {
