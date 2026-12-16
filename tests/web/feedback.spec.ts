@@ -48,7 +48,7 @@ test("a rejected write warns and the next edit saves the full draft", async ({ p
   await page.keyboard.insertText(" too");
   await page.waitForFunction((key) => JSON.parse(localStorage.getItem(key) ?? "{}")["new-thread"]?.text === "Keep this too", draftsKey);
   await page.reload();
-  await page.getByTestId("nav-new").click();
+  await page.getByTestId("draft-chat").click();
   await expect(input).toContainText("Keep this too");
 });
 
@@ -72,7 +72,7 @@ test("one unreadable draft survives editing and reloading another", async ({ pag
   const saved = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "{}"), draftsKey);
   expect(saved["remote/other"]).toEqual(unreadable);
   await page.reload();
-  await page.getByTestId("nav-new").click();
+  await page.getByTestId("draft-chat").click();
   await expect(input).toContainText("Readable again");
 });
 

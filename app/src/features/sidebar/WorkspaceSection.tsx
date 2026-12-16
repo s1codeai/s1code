@@ -27,11 +27,11 @@ import {
 import { EnvIndicator } from "../../shared/EnvIndicator";
 import { environmentName, shortPath } from "../../shared/names";
 import { currentThread, preferredGroupProject } from "../../store/selection";
-import { launchOrigin, unlistedLaunches, type Launch } from "../../store/launches";
+import { launchOrigin, unlistedLaunches, type Launch, type LaunchChoice } from "../../store/launches";
 import { saveProjectAutoPull } from "../../store/settings";
+import type { NewDraft } from "../../store/newDrafts";
 import { setProjectAgent } from "../../store/threads";
 import type { ProjectGroupView, ProjectView, ThreadView } from "../../store/types";
-import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { InlineInput } from "../../ui/InlineInput";
 import { isNarrow } from "../../ui/layout";
@@ -42,15 +42,17 @@ import { Txt } from "../../ui/Txt";
 import { VirtualRows } from "../../ui/VirtualRows";
 import { glide, rowMotion } from "../../ui/motion";
 import { openAddProject } from "../newthread/actions";
+import { listedDrafts } from "../newthread/drafts";
 import { copyText, reportAsync, reveal } from "../../shared/feedback";
 import { isRenaming, startRename } from "../../shared/rename";
 import { openRepositorySettings } from "../settings/navigation";
 import { finishWorkspaceRename, newChat, removeWorkspace } from "./actions";
+import { DraftRow } from "./DraftRow";
 import { LaunchRow } from "./LaunchRow";
 import { OptionsMenu } from "./OptionsMenu";
 import { MAX_ANIMATED_ROWS, SectionBody, SectionHeader, threadRows, type ThreadEntry } from "./SectionHeader";
-import { ThreadRow } from "./ThreadRow";
-import { childrenByParent, isFolded, isLaunch, keepOrderWhileRenaming, listed, previewThreads, PROJECT_PREVIEW_COUNT, rowKey, sidebarView, sortThreads, type ListRow } from "./view";
+import { EdgeSlot, RemoteMark, ThreadRow } from "./ThreadRow";
+import { childrenByParent, isDraft, isFolded, isLaunch, keepOrderWhileRenaming, listed, previewThreads, PROJECT_PREVIEW_COUNT, rowKey, sidebarView, sortThreads, type ListRow } from "./view";
 import { rowsMayMove } from "./shiftGuard";
 import { shortcuts } from "../../shared/shortcuts";
 
@@ -63,15 +65,23 @@ const isFoldedAway = (place: string) => place === NO_WORKSPACE
   ? !chatsOpen()
   : !sectionOpen() || (sidebarView().grouping === "workspace" && collapsed().has(place));
 
-function launchPlace({ choice: { envId, projectId }, problem }: Launch): string | null {
-  const place = projectId === null
-    ? NO_WORKSPACE
-    : projectGroups().find(({ members }) => members.some((project) => project.envId === envId && project.projectId === projectId))?.key;
-  return place === undefined || (problem && isFoldedAway(place)) ? null : place;
+type Unsent = Launch | NewDraft;
+
+const choicePlace = ({ envId, projectId }: LaunchChoice) => projectId === null
+  ? NO_WORKSPACE
+  : projectGroups().find(({ members }) => members.some((project) => project.envId === envId && project.projectId === projectId))?.key ?? null;
+
+function unsentPlace(row: Unsent): string | null {
+  const place = choicePlace(row.choice);
+  return place !== null && isLaunch(row) && row.problem && isFoldedAway(place) ? null : place;
 }
 
-const launchesAt = (place: string | null) => unlistedLaunches().filter((launch) => launchPlace(launch) === place);
-export const strayLaunches = computed(() => launchesAt(null));
+const unsent = computed<Unsent[]>(() => {
+  const drafts = sidebarView().hidden.includes("draft") ? [] : listedDrafts();
+  return [...drafts.filter(({ choice }) => choicePlace(choice) !== null || isOnline(choice.envId)), ...unlistedLaunches()];
+});
+const unsentAt = (place: string | null) => unsent().filter((row) => unsentPlace(row) === place);
+export const strayUnsent = computed(() => unsentAt(null));
 
 function ProjectAutoPullMenu(props: { project: ProjectView }) {
   const envSettings = () => settingsIn(props.project.envId);
@@ -176,15 +186,25 @@ function Family(props: { root: ThreadView; motion: Motion; arriving: boolean; su
   );
 }
 
-function Row(props: { entry: ThreadEntry<ListRow>; families: Map<string, ThreadView[]>; grouped?: boolean }) {
-  const motion = rowMotion(() => props.entry.arriving);
-  const launch = () => (isLaunch(props.entry.item) ? props.entry.item : undefined);
-  const root = () => (isLaunch(props.entry.item) ? undefined : props.entry.item);
+export function UnsentRow(props: { row: ListRow; motion?: Motion; grouped?: boolean }) {
   return (
     <>
-      <If when={launch()}>
-        {(launch) => <LaunchRow launch={launch()} motion={motion} grouped={props.grouped} />}
+      <If when={isDraft(props.row) ? props.row : undefined}>
+        {(draft) => <DraftRow draft={draft()} motion={props.motion} grouped={props.grouped} />}
       </If>
+      <If when={isLaunch(props.row) ? props.row : undefined}>
+        {(launch) => <LaunchRow launch={launch()} motion={props.motion} grouped={props.grouped} />}
+      </If>
+    </>
+  );
+}
+
+function Row(props: { entry: ThreadEntry<ListRow>; families: Map<string, ThreadView[]>; grouped?: boolean }) {
+  const motion = rowMotion(() => props.entry.arriving);
+  const root = () => (isLaunch(props.entry.item) || isDraft(props.entry.item) ? undefined : props.entry.item);
+  return (
+    <>
+      <UnsentRow row={props.entry.item} motion={motion} grouped={props.grouped} />
       <If when={root()}>
         {(root) => (
           <Family root={root()} motion={motion} arriving={props.entry.arriving}
@@ -210,15 +230,15 @@ function Rows(props: { roots: ListRow[]; all: ThreadView[]; grouped?: boolean; b
   );
 }
 
-const rootsBeside = (launches: Launch[], all: ThreadView[]) =>
-  sortThreads(all.filter((thread) => !thread.parentThreadId && !launches.some((launch) => launch.id === launchOrigin(thread))));
+const rootsBeside = (above: Unsent[], all: ThreadView[]) =>
+  sortThreads(all.filter((thread) => !thread.parentThreadId && !above.some((row) => isLaunch(row) && row.id === launchOrigin(thread))));
 
-function Threads(props: { id: string; all: ThreadView[]; launches: Launch[]; indent?: boolean; grouped?: boolean }) {
-  const roots = keepOrderWhileRenaming(() => rootsBeside(props.launches, props.all), () => props.all);
+function Threads(props: { id: string; all: ThreadView[]; above: Unsent[]; indent?: boolean; grouped?: boolean }) {
+  const roots = keepOrderWhileRenaming(() => rootsBeside(props.above, props.all), () => props.all);
   const showAll = computed(() => expanded().has(props.id));
-  const preview = computed(() => previewThreads(roots(), showAll(), currentThread, props.launches.length));
+  const preview = computed(() => previewThreads(roots(), showAll(), currentThread, props.above.filter(isLaunch).length));
   return (
-    <Rows roots={[...props.launches, ...preview().shown]} all={props.all} bulkToggle={showAll() && roots().length - PROJECT_PREVIEW_COUNT > MAX_ANIMATED_ROWS}
+    <Rows roots={[...props.above, ...preview().shown]} all={props.all} bulkToggle={showAll() && roots().length - PROJECT_PREVIEW_COUNT > MAX_ANIMATED_ROWS}
       grouped={props.grouped} empty={<EmptyRow label={t("sidebar.noChats")} indent={props.indent} />}>
       <If when={preview().hidden > 0 || preview().canShowLess}>
         <ListItem
@@ -236,15 +256,6 @@ function Threads(props: { id: string; all: ThreadView[]; launches: Launch[]; ind
 
 function machineNames(group: ProjectGroupView): string {
   return joinParts(group.targets.map((project) => environmentName(environmentOf(project.envId), project.envId)));
-}
-
-function MachineMark(props: { group: ProjectGroupView; id: string }) {
-  const offline = () => props.group.targets.some((project) => project.envId !== LOCAL && !isOnline(project.envId));
-  return (
-    <View testID={`workspace-env-${props.id}`} role="image" accessibilityLabel={t("top.environment", { name: machineNames(props.group) })} class="shrink-0">
-      <Icon name="cloud" size={14} tone={offline() ? "warning" : "3"} />
-    </View>
-  );
 }
 
 function GroupMenu(props: { group: ProjectGroupView }) {
@@ -311,10 +322,10 @@ function Workspace(props: { group: ProjectGroupView }) {
   const id = () => props.group.members.length === 1 ? representative().projectId : props.group.key;
   const open = () => !collapsed().has(props.group.key);
   const all = computed(() => listed(props.group.members.flatMap(allThreadsOf)));
-  const launches = computed(() => launchesAt(props.group.key));
+  const above = computed(() => unsentAt(props.group.key));
   const remote = () => props.group.targets.some((project) => project.envId !== LOCAL);
   const location = () => props.group.targets.length > 1 ? machineNames(props.group) : [machineNames(props.group), shortPath(representative().workspaceRoot)].join(" · ");
-  const mark = () => (remote() ? <MachineMark group={props.group} id={id()} /> : undefined);
+  const mark = () => (remote() ? <RemoteMark envIds={props.group.targets.map((project) => project.envId)} testID={`workspace-env-${id()}`} /> : undefined);
   const menuOpen = signal(false);
   const contextOpen = signal(false);
   const cardOpen = signal(false);
@@ -337,7 +348,7 @@ function Workspace(props: { group: ProjectGroupView }) {
       icon={open() ? "folder-open" : "folder"}
       hoverChevronOpen={open()}
       accessory={isNarrow() ? mark() : undefined}
-      trailing={isNarrow() ? undefined : mark()}
+      trailing={!isNarrow() && remote() ? <EdgeSlot>{mark()}</EdgeSlot> : undefined}
       actionsPinned={menuOpen()}
       editor={editor()}
       actions={
@@ -383,8 +394,8 @@ function Workspace(props: { group: ProjectGroupView }) {
           <GroupMenu group={props.group} />
         </ContextMenu>
       </If>
-      <SectionBody open={open()} count={all().length + launches().length} spaceAfter>
-        <Threads id={props.group.key} all={all()} launches={launches()} grouped indent />
+      <SectionBody open={open()} count={all().length + above().length} spaceAfter>
+        <Threads id={props.group.key} all={all()} above={above()} grouped indent />
       </SectionBody>
     </View>
   );
@@ -393,9 +404,9 @@ function Workspace(props: { group: ProjectGroupView }) {
 export function ChatsSection() {
   const scratch = () => scratchProjectIn(defaultEnvId());
   const all = computed(() => listed(scratchProjects().flatMap(allThreadsOf)));
-  const launches = computed(() => launchesAt(NO_WORKSPACE));
+  const above = computed(() => unsentAt(NO_WORKSPACE));
   return (
-    <If when={all().length + launches().length > 0}>
+    <If when={all().length + above().length > 0}>
       <View testID="chats-section" onLayout={rowsMayMove}>
         <SectionHeader
           label={t("sidebar.chats")}
@@ -413,8 +424,8 @@ export function ChatsSection() {
             />
           ) : undefined}
         />
-        <SectionBody open={chatsOpen()} count={all().length + launches().length}>
-          <Threads id={NO_WORKSPACE} all={all()} launches={launches()} />
+        <SectionBody open={chatsOpen()} count={all().length + above().length}>
+          <Threads id={NO_WORKSPACE} all={all()} above={above()} />
         </SectionBody>
       </View>
     </If>
@@ -423,9 +434,9 @@ export function ChatsSection() {
 
 function FlatList() {
   const all = computed(() => listed(allThreads().filter((thread) => !isScratchThread(thread))));
-  const launches = computed(() => projectGroups().flatMap((group) => launchesAt(group.key)));
-  const roots = keepOrderWhileRenaming(() => rootsBeside(launches(), all()), all);
-  return <Rows roots={[...launches(), ...roots()]} all={all()} empty={<EmptyRow label={t("sidebar.noChats")} />} />;
+  const above = computed(() => projectGroups().flatMap((group) => unsentAt(group.key)));
+  const roots = keepOrderWhileRenaming(() => rootsBeside(above(), all()), all);
+  return <Rows roots={[...above(), ...roots()]} all={all()} empty={<EmptyRow label={t("sidebar.noChats")} />} />;
 }
 
 export function WorkspaceSection() {
@@ -452,7 +463,7 @@ export function WorkspaceSection() {
           </>
         }
       />
-      <SectionBody open={sectionOpen()} count={projectGroups().length + allThreads().length + unlistedLaunches().length}>
+      <SectionBody open={sectionOpen()} count={projectGroups().length + allThreads().length + unsent().length}>
         <If when={workspaces().length > 0} else={
           <View class="gap-0.5">
             <EmptyRow label={t("sidebar.noWorkspaces")} />

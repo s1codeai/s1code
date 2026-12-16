@@ -14,7 +14,7 @@ export function PullRequestMark(props: { state: PullRequestMarkState; label: str
         </Swap>
       </View>
       <If when={props.state.extra > 0}>
-        <Txt size="small" opticalCenter="label" tone={props.state.tone} tabular>{t("sidebar.git.more", { count: props.state.extra })}</Txt>
+        <Txt size="small" tone={props.state.tone} tabular>{t("sidebar.git.more", { count: props.state.extra })}</Txt>
       </If>
     </View>
   );

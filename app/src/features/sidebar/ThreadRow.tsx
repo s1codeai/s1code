@@ -1,6 +1,6 @@
-import { cleanup, computed, signal, View, type Motion } from "nsh";
+import { cleanup, computed, signal, View, type JSX, type Motion } from "nsh";
 import { t } from "nsh/i18n";
-import { tn } from "../../i18n/format";
+import { joinParts, tn } from "../../i18n/format";
 import { currentEnvId, currentThreadId, forgePage, selectedLaunch } from "../../store/selection";
 import { environmentOf, isInterrupted, isLive, isScratchThread, LOCAL, threadKey } from "../../store/session";
 import type { ThreadView } from "../../store/types";
@@ -9,7 +9,6 @@ import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { InlineInput } from "../../ui/InlineInput";
 import { isNarrow } from "../../ui/layout";
-import { Pressable } from "../../ui/Pressable";
 import { ListItem } from "../../ui/ListItem";
 import { ContextMenu, Menu, MenuIconTrigger } from "../../ui/Menu";
 import { selectionCursor } from "../../ui/selectionCursor";
@@ -27,7 +26,7 @@ import { LinkedBadge } from "./LinkedBadge";
 import { PullRequestMark } from "./PullRequestMark";
 import { StatusGlyph } from "./StatusGlyph";
 import { ThreadMenu } from "./ThreadMenu";
-import { hiddenUrgency, isFolded, rowState, threadAge, toggleFolded, type RowState } from "./view";
+import { familyState, isFolded, rowState, threadAge, toggleFolded, type RowState } from "./view";
 import { pressGate, rowsMayMove, trackRow, type PressGate } from "./shiftGuard";
 
 function checkoutLabel(thread: ThreadView): string {
@@ -60,50 +59,29 @@ function childrenHint(children: ThreadView[]): string[] {
   return [waiting > 0 && tn("sidebar.subagentsWaiting", waiting), failed > 0 && tn("sidebar.subagentsFailed", failed)].filter((part): part is string => Boolean(part));
 }
 
+function pauseHint(thread: ThreadView): string | false {
+  if (thread.waitingOnUser) return t("state.needsYou");
+  return rowState(thread) === "waiting" && t("state.waiting");
+}
+
 function threadHint(thread: ThreadView, plan: boolean, children: ThreadView[]): string {
   const machine = thread.envId !== LOCAL ? environmentName(environmentOf(thread.envId), thread.envId) : undefined;
-  return [...childrenHint(children), ownHint(thread, plan), machine].filter(Boolean).join(" · ");
+  return [pauseHint(thread), ...childrenHint(children), ownHint(thread, plan), machine].filter(Boolean).join(" · ");
 }
 
-function HoverActions(props: { thread: ThreadView; gate: PressGate }) {
-  const archive = () => archiveAction(props.thread);
+function RowAction(props: { action: ReturnType<typeof pinAction>; gate: PressGate; testID: string }) {
   return (
     <IconButton
-      icon={archive().icon}
-      label={archive().label}
-      tooltip={<Tip label={archive().label} placement="top" />}
+      icon={props.action.icon}
+      label={props.action.label}
+      size={24}
+      tooltip={<Tip label={props.action.label} placement="top" />}
       onPressDown={props.gate.down}
       onPress={() => {
-        if (props.gate.take()) archive().run();
+        if (props.gate.take()) props.action.run();
       }}
-      testID={`thread-archive-${props.thread.threadId}`}
+      testID={props.testID}
     />
-  );
-}
-
-function PinMark(props: { thread: ThreadView; gate: PressGate }) {
-  const hovered = signal(false);
-  const pin = () => pinAction(props.thread);
-  return (
-    <If when={isLive()} else={
-      <View testID={`thread-pinned-${props.thread.threadId}`} accessibilityLabel={t("sidebar.pinned")}>
-        <Icon name="pin" size={14} tone="4" />
-      </View>
-    }>
-      <Pressable
-        testID={`thread-pinned-${props.thread.threadId}`}
-        label={pin().label}
-        shape="glyph"
-        tooltip={<Tip label={pin().label} placement="top" />}
-        onHoverChange={(value) => hovered.set(value)}
-        onPressDown={props.gate.down}
-        onPress={() => {
-          if (props.gate.take()) pin().run();
-        }}
-      >
-        <Icon name={hovered() ? pin().icon : "pin"} size={14} tone={hovered() ? "1" : "4"} />
-      </Pressable>
-    </If>
   );
 }
 
@@ -133,10 +111,6 @@ const urgentStates: Record<RowState, boolean> = {
   done: false,
 };
 
-function leadingState(own: RowState, hidden: RowState | null): RowState {
-  return own === "attention" || hidden === null ? own : hidden;
-}
-
 function NarrowActions(props: { thread: ThreadView; foldable: boolean }) {
   return (
     <Menu
@@ -149,19 +123,24 @@ function NarrowActions(props: { thread: ThreadView; foldable: boolean }) {
   );
 }
 
-export function RemoteMark(props: { envId: string; testID?: string }) {
+export function RemoteMark(props: { envIds: string[]; testID?: string }) {
+  const name = () => joinParts(props.envIds.map((envId) => environmentName(environmentOf(envId), envId)));
   return (
-    <View testID={props.testID} accessibilityLabel={t("top.environment", { name: environmentName(environmentOf(props.envId), props.envId) })}>
-      <Icon name="cloud" size={14} tone={isInterrupted(props.envId) ? "warning" : "4"} />
+    <View testID={props.testID} role="image" accessibilityLabel={t("top.environment", { name: name() })} class="shrink-0">
+      <Icon name="cloud" size={14} tone={props.envIds.some(isInterrupted) ? "warning" : "4"} />
     </View>
   );
 }
 
+export function EdgeSlot(props: { children: JSX.Element }) {
+  return <View class="min-w-7 items-center" classList={{ "-mr-1.5 ml-[3px]": !isNarrow() }}>{props.children}</View>;
+}
+
 export function RowAge(props: { label: string }) {
   return (
-    <View class="min-w-7 items-center" classList={{ "-mr-1.5": !isNarrow() }}>
-      <Txt testID="row-label" size="small" opticalCenter="label" tone="4" lines={1} tabular>{props.label}</Txt>
-    </View>
+    <EdgeSlot>
+      <Txt testID="row-label" size="small" tone="4" lines={1} tabular>{props.label}</Txt>
+    </EdgeSlot>
   );
 }
 
@@ -184,19 +163,19 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
   };
   const ownState = computed(() => rowState(props.thread));
   const editing = computed(() => isRenaming(threadKey(props.thread), "row"));
-  const state = computed(() => leadingState(ownState(), folded() ? hiddenUrgency(props.subthreads ?? []) : null));
+  const state = computed(() => familyState(ownState(), folded() ? props.subthreads ?? [] : []));
   const menuOpen = signal(false);
   const cardOpen = signal(false);
   const plan = () => props.thread.status === "completed" && props.thread.interactionMode === "plan" && ownState() !== "attention";
   const remote = () => !props.grouped && props.thread.envId !== LOCAL && !child();
   const pullRequests = () => (child() ? null : pullRequestMark(props.thread));
   const issue = () => (child() ? undefined : props.thread.issues[0]);
-  const hasMarks = () => props.thread.pinned || remote() || pullRequests() !== null || issue() !== undefined || props.thread.runningSubagents > 0;
+  const hasMarks = () => pullRequests() !== null || issue() !== undefined || props.thread.runningSubagents > 0;
   const shownPlan = () => plan() && state() === ownState();
   const needsYou = () => props.thread.waitingOnUser && state() === ownState();
   const actions = () => {
     if (isNarrow()) return <NarrowActions thread={props.thread} foldable={foldable()} />;
-    return isLive() ? <HoverActions thread={props.thread} gate={gate} /> : undefined;
+    return isLive() ? <RowAction action={archiveAction(props.thread)} gate={gate} testID={`thread-archive-${props.thread.threadId}`} /> : undefined;
   };
   const row = () => (
     <ListItem
@@ -236,14 +215,12 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
       }
       actions={actions()}
       actionsOverlay
+      mark={props.thread.pinned || remote() ? {
+        rest: remote() ? <RemoteMark envIds={[props.thread.envId]} testID={`thread-env-${props.thread.threadId}`} /> : undefined,
+        action: props.thread.pinned ? <RowAction action={{ ...pinAction(props.thread), icon: "pin" }} gate={gate} testID={`thread-pinned-${props.thread.threadId}`} /> : undefined,
+      } : undefined}
       trailing={hasMarks() ? (
         <View class="flex-row items-center gap-1">
-          <If when={props.thread.pinned}>
-            <PinMark thread={props.thread} gate={gate} />
-          </If>
-          <If when={remote()}>
-            <RemoteMark envId={props.thread.envId} testID={`thread-env-${props.thread.threadId}`} />
-          </If>
           <If when={pullRequests()}>
             {(mark) => (
               <LinkedBadge thread={props.thread} links={threadPullRequests(props.thread)}
@@ -257,7 +234,7 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
               label={t("issue.count", { count: props.thread.issues.length })}
               trigger={<View class="flex-row items-center gap-0.5" testID={`thread-issues-${props.thread.threadId}`}>
                 <Icon name="info" size={14} tone="2" />
-                <Txt size="small" opticalCenter="label" tone="2" tabular>{props.thread.issues.length === 1 ? issue().displayKey : `+${props.thread.issues.length}`}</Txt>
+                <Txt size="small" tone="2" tabular>{props.thread.issues.length === 1 ? issue().displayKey : `+${props.thread.issues.length}`}</Txt>
               </View>} />}
           </If>
           <If when={props.thread.runningSubagents > 0}>
@@ -268,20 +245,12 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
               tooltip={<Tip label={tn("sidebar.subagentsRunning", props.thread.runningSubagents)} />}
             >
               <Icon name="subagents" size={14} tone="3" />
-              <Txt size="small" opticalCenter="label" tone="3" tabular>{String(props.thread.runningSubagents)}</Txt>
+              <Txt size="small" tone="3" tabular>{String(props.thread.runningSubagents)}</Txt>
             </View>
           </If>
         </View>
       ) : undefined}
-      trailingLabel={
-        <If when={needsYou()} else={
-          <If when={state() === "waiting"} else={<RowAge label={threadAge(props.thread)} />}>
-            <Txt size="small" opticalCenter="label" tone="3" lines={1} testID={`thread-waiting-${props.thread.threadId}`}>{t("state.waiting")}</Txt>
-          </If>
-        }>
-          <Txt size="small" opticalCenter="label" tone="2" lines={1} testID={`thread-needs-you-${props.thread.threadId}`}>{t("state.needsYou")}</Txt>
-        </If>
-      }
+      trailingLabel={<RowAge label={threadAge(props.thread)} />}
       cursor={cursor}
       onPressDown={gate.down}
       onPress={(event) => {

@@ -1,6 +1,6 @@
 import { motionEnabled } from "./motion";
-import { pixelRatio, signal, Text, token, type AnimatedNode, type JSX } from "nsh";
-import { capDrop, capLift, type LaidLine } from "./capLift";
+import { pixelRatio, signal, Text, token, View, type AnimatedNode, type JSX } from "nsh";
+import { baselineDrop, baselineLift, type LaidLine, type TextBox } from "./baseline";
 import { classes, textTone, type Tone } from "./styles";
 
 export type TxtSize = "ui" | "nav" | "small" | "kbd" | "step" | "code" | "title" | "level" | "heading" | "hero" | "stat" | "display";
@@ -11,7 +11,7 @@ export type TxtProps = {
   color?: AnimatedNode | string;
   hoverTone?: "1" | "2";
   size?: TxtSize;
-  opticalCenter?: boolean | "label";
+  inFlow?: boolean;
   weight?: "normal" | "medium" | "semibold";
   lines?: 1 | 2 | 3;
   fade?: boolean;
@@ -27,19 +27,19 @@ export type TxtProps = {
 
 export const breath = { animationName: "pulse", animationDuration: 2400, animationTimingFunction: "ease-in-out", animationFrameRate: 24 } as const;
 
-const sizes: Record<TxtSize, string> = {
-  ui: "text-[13px] leading-[18px]",
-  nav: "text-[14px] leading-5",
-  small: "text-[12px] leading-[18px]",
-  kbd: "text-[11px] leading-4",
-  step: "leading-[22px] text-[14px]",
-  code: "font-mono text-[12px] leading-[19px]",
-  title: "text-[14px] leading-5",
-  level: "text-[15px] leading-[22px]",
-  heading: "text-[17px] leading-[22px]",
-  hero: "text-[22px] leading-7 tracking-tight",
-  stat: "text-[28px] leading-8 tracking-tight",
-  display: "text-[42px] leading-[46px] tracking-tight",
+const sizes: Record<TxtSize, TextBox & { look: string }> = {
+  ui: { font: 13, line: 18, look: "text-[13px] leading-[18px]" },
+  nav: { font: 14, line: 20, look: "text-[14px] leading-5" },
+  small: { font: 12, line: 18, look: "text-[12px] leading-[18px]" },
+  kbd: { font: 11, line: 16, look: "text-[11px] leading-4" },
+  step: { font: 14, line: 22, look: "text-[14px] leading-[22px]" },
+  code: { font: 12, line: 19, look: "font-mono text-[12px] leading-[19px]" },
+  title: { font: 14, line: 20, look: "text-[14px] leading-5" },
+  level: { font: 15, line: 22, look: "text-[15px] leading-[22px]" },
+  heading: { font: 17, line: 22, look: "text-[17px] leading-[22px]" },
+  hero: { font: 22, line: 28, look: "text-[22px] leading-7 tracking-tight" },
+  stat: { font: 28, line: 32, look: "text-[28px] leading-8 tracking-tight" },
+  display: { font: 42, line: 46, look: "text-[42px] leading-[46px] tracking-tight" },
 };
 
 const weights: Record<NonNullable<TxtProps["weight"]>, string> = {
@@ -59,23 +59,23 @@ const lineClamps: Record<1 | 2 | 3, string> = {
   3: "line-clamp-3",
 };
 
-const firstDrops: Partial<Record<TxtSize, number>> = {};
+const usualDrops: Partial<Record<TxtSize, number>> = {};
+
+export function LineMark(props: { size?: TxtSize; wide?: boolean; children: JSX.Element }) {
+  return <View class="shrink-0 items-center justify-center" classList={{ "min-w-4": props.wide === true }} style={{ height: sizes[props.size ?? "ui"].line }}>{props.children}</View>;
+}
 
 export function Txt(props: TxtProps) {
   const size = () => props.size ?? "ui";
-  const label = () => props.opticalCenter === "label";
-  const measureKey = () => label() ? `${size()}:${props.children}` : size();
-  const drop = signal(label() ? 0 : firstDrops[size()] ?? 0);
-  const measuredKey = signal<string>();
-  const measure = (event: { lines: LaidLine[] }) => {
+  const drop = signal(usualDrops[size()] ?? 0);
+  const wrappedAt = signal<TxtSize>();
+  const settle = (event: { lines: LaidLine[] }) => {
     const line = event.lines[0];
-    if (line) {
-      const measured = capDrop(line, label());
-      if (!label()) firstDrops[size()] ??= measured;
-      drop.set(measured);
-      measuredKey.set(measureKey());
-    }
-    props.onTextLayout?.(event);
+    if (!line) return;
+    const measured = baselineDrop(line, sizes[size()]);
+    usualDrops[size()] ??= measured;
+    drop.set(measured);
+    if (event.lines.length > 1) wrappedAt.set(size());
   };
   const look = () => {
     if (props.fade) return { maskImage: `linear-gradient(to right, ${token("ink")} 82%, transparent)` };
@@ -84,17 +84,20 @@ export function Txt(props: TxtProps) {
   };
   const tinted = () => props.color === undefined ? look() : { ...look(), color: props.color };
   const style = () => {
-    if (props.opticalCenter === false) return tinted();
-    const translate = capLift(drop(), pixelRatio());
+    if (props.inFlow) return tinted();
+    const translate = baselineLift(drop(), pixelRatio());
     return translate ? { ...tinted(), translate } : tinted();
   };
   return (
     <Text
       testID={props.testID}
       style={style()}
-      onTextLayout={props.opticalCenter === false || measuredKey() === measureKey() ? props.onTextLayout : measure}
+      onTextLayout={props.inFlow || wrappedAt() === size() ? props.onTextLayout : (event) => {
+        settle(event);
+        props.onTextLayout?.(event);
+      }}
       class={classes(
-        sizes[props.size ?? "ui"],
+        sizes[size()].look,
         textTone[props.tone ?? "1"],
         weights[props.weight ?? "normal"],
         props.hoverTone && hoverTones[props.hoverTone],

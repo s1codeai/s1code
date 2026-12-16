@@ -1,0 +1,292 @@
+use std::fs;
+use std::path::Path;
+use std::sync::LazyLock;
+
+use anyhow::{Context, Result};
+use fancy_regex::Regex;
+use oxc_allocator::Allocator;
+use oxc_ast::ast::{
+    JSXAttributeItem, JSXAttributeName, JSXChild, JSXElement, StringLiteral, TemplateLiteral,
+};
+use oxc_ast_visit::{Visit, walk};
+use oxc_parser::Parser;
+use oxc_span::SourceType;
+
+use crate::source::{LineIndex, files, relative};
+
+const TEXT_HOMES: [&str; 2] = ["app/src/ui/Txt.tsx", "app/src/ui/Mention.tsx"];
+const NUDGE_HOMES: [&str; 1] = ["app/src/ui/Kbd.tsx"];
+const MARKS: [&str; 8] = [
+    "Icon",
+    "Glyph",
+    "Spinner",
+    "FileIcon",
+    "AgentLogo",
+    "Chevron",
+    "StatusGlyph",
+    "MeterGlyph",
+];
+
+static NUDGE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^-?(?:translate-y|mt|mb|pt|pb|top|bottom)-(?:px|0\.5|\[[0-9.]+px\])$")
+        .expect("vertical nudge pattern")
+});
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Rule {
+    RawText,
+    Nudge,
+    LooseMark,
+}
+
+impl Rule {
+    fn id(self) -> &'static str {
+        match self {
+            Self::RawText => "raw-text",
+            Self::Nudge => "vertical-nudge",
+            Self::LooseMark => "loose-mark",
+        }
+    }
+
+    fn advice(self) -> &'static str {
+        match self {
+            Self::RawText => {
+                "Render text with Txt: it puts the baseline at one height per size in every language, and `Text` does not"
+            }
+            Self::Nudge => {
+                "Do not move one label or icon by hand: the offset only suits one language and font. Center the row with `items-center`, or wrap the icon in LineMark beside text that wraps"
+            }
+            Self::LooseMark => {
+                "A row with an icon must say how the two line up: add `items-center`, or wrap the icon in LineMark with the size of the first line when the text can wrap"
+            }
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Finding {
+    line: usize,
+    col: usize,
+    rule: Rule,
+    text: String,
+}
+
+#[derive(Default)]
+struct Classes {
+    words: Vec<String>,
+}
+
+impl Classes {
+    fn add(&mut self, text: &str) {
+        self.words
+            .extend(text.split_whitespace().map(str::to_owned));
+    }
+
+    fn has(&self, name: &str) -> bool {
+        self.words.iter().any(|word| word == name)
+    }
+}
+
+impl<'a> Visit<'a> for Classes {
+    fn visit_string_literal(&mut self, literal: &StringLiteral<'a>) {
+        self.add(literal.value.as_str().unwrap_or_default());
+    }
+
+    fn visit_template_literal(&mut self, template: &TemplateLiteral<'a>) {
+        for quasi in &template.quasis {
+            self.add(quasi.value.raw.as_str());
+        }
+        walk::walk_template_literal(self, template);
+    }
+}
+
+fn classes(element: &JSXElement<'_>) -> Classes {
+    let mut found = Classes::default();
+    for item in &element.opening_element.attributes {
+        if let JSXAttributeItem::Attribute(attribute) = item
+            && matches!(&attribute.name, JSXAttributeName::Identifier(name) if matches!(name.name.as_str(), "class" | "classList"))
+        {
+            found.visit_jsx_attribute(attribute);
+        }
+    }
+    found
+}
+
+fn name_of(element: &JSXElement<'_>) -> String {
+    element.opening_element.name.to_string()
+}
+
+fn is_mark(element: &JSXElement<'_>) -> bool {
+    MARKS.contains(&name_of(element).as_str())
+}
+
+fn holds_mark(element: &JSXElement<'_>) -> bool {
+    element.children.iter().any(|child| match child {
+        JSXChild::Element(inner) => is_mark(inner) || (name_of(inner) == "If" && holds_mark(inner)),
+        JSXChild::Text(_)
+        | JSXChild::Fragment(_)
+        | JSXChild::ExpressionContainer(_)
+        | JSXChild::Spread(_) => false,
+    })
+}
+
+fn only_child<'e, 'a>(element: &'e JSXElement<'a>) -> Option<&'e JSXElement<'a>> {
+    let mut children = element
+        .children
+        .iter()
+        .filter(|child| !matches!(child, JSXChild::Text(text) if text.value.trim().is_empty()));
+    match (children.next(), children.next()) {
+        (Some(JSXChild::Element(inner)), None) => Some(inner),
+        _ => None,
+    }
+}
+
+struct Scanner<'s> {
+    index: LineIndex<'s>,
+    path: &'s str,
+    found: Vec<Finding>,
+}
+
+impl Scanner<'_> {
+    fn push(&mut self, element: &JSXElement<'_>, rule: Rule, text: &str) {
+        let (line, col) = self
+            .index
+            .position(element.opening_element.span.start as usize);
+        self.found.push(Finding {
+            line,
+            col,
+            rule,
+            text: text.to_owned(),
+        });
+    }
+}
+
+impl<'a> Visit<'a> for Scanner<'_> {
+    fn visit_jsx_element(&mut self, element: &JSXElement<'a>) {
+        if name_of(element) == "Text" && !TEXT_HOMES.contains(&self.path) {
+            self.push(element, Rule::RawText, "<Text>");
+        }
+        let classes = classes(element);
+        if !NUDGE_HOMES.contains(&self.path)
+            && only_child(element).is_some_and(|child| is_mark(child) || name_of(child) == "Txt")
+            && let Some(word) = classes
+                .words
+                .iter()
+                .find(|word| NUDGE.is_match(word).unwrap_or(false))
+        {
+            self.push(element, Rule::Nudge, word);
+        }
+        if classes.has("flex-row") && !classes.has("items-center") && holds_mark(element) {
+            self.push(element, Rule::LooseMark, "flex-row");
+        }
+        walk::walk_jsx_element(self, element);
+    }
+}
+
+fn scan(source: &str, kind: SourceType, path: &str) -> Result<Vec<Finding>, String> {
+    let allocator = Allocator::default();
+    let parsed = Parser::new(&allocator, source, kind).parse();
+    if parsed.fatal_error || parsed.diagnostics.has_errors() {
+        return Err("syntax error".to_owned());
+    }
+    let mut scanner = Scanner {
+        index: LineIndex::new(source),
+        path,
+        found: Vec::new(),
+    };
+    scanner.visit_program(&parsed.program);
+    Ok(scanner.found)
+}
+
+pub fn check(root: &Path) -> Result<Vec<String>> {
+    let mut problems = Vec::new();
+    for path in files(&root.join("app/src"), &[]) {
+        let shown = relative(root, &path);
+        if !shown.ends_with(".tsx") || shown.ends_with(".test.tsx") {
+            continue;
+        }
+        let source =
+            fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+        match scan(&source, SourceType::tsx(), &shown) {
+            Ok(found) => problems.extend(found.into_iter().map(|finding| {
+                format!(
+                    "{shown}:{}:{}: `{}` breaks [{}]. {}.",
+                    finding.line,
+                    finding.col,
+                    finding.text,
+                    finding.rule.id(),
+                    finding.rule.advice()
+                )
+            })),
+            Err(message) => problems.push(format!("{shown}: parse error: {message}")),
+        }
+    }
+    Ok(problems)
+}
+
+#[cfg(test)]
+mod tests {
+    use oxc_span::SourceType;
+
+    use super::{Rule, scan};
+
+    fn rules(source: &str, path: &str) -> Vec<(Rule, String)> {
+        scan(source, SourceType::tsx(), path)
+            .unwrap()
+            .into_iter()
+            .map(|finding| (finding.rule, finding.text))
+            .collect()
+    }
+
+    fn feature(source: &str) -> Vec<(Rule, String)> {
+        rules(source, "app/src/features/a/Row.tsx")
+    }
+
+    #[test]
+    fn text_is_drawn_by_the_component_that_places_its_baseline() {
+        let source = "<View><Text>{label()}</Text></View>";
+        assert_eq!(feature(source), [(Rule::RawText, "<Text>".into())]);
+        assert!(rules(source, "app/src/ui/Mention.tsx").is_empty());
+        assert!(feature("<View><Txt>{label()}</Txt></View>").is_empty());
+    }
+
+    #[test]
+    fn one_label_or_icon_is_not_moved_by_hand() {
+        for (source, word) in [
+            (
+                r#"<View class="shrink-0 pt-px"><Icon name="pin" /></View>"#,
+                "pt-px",
+            ),
+            (
+                r#"<View classList={{ "-translate-y-px": low() }}><Txt>{label()}</Txt></View>"#,
+                "-translate-y-px",
+            ),
+            (
+                r#"<View class={`mt-[1.5px] ${look()}`}><Glyph kind="dot" /></View>"#,
+                "mt-[1.5px]",
+            ),
+        ] {
+            assert_eq!(feature(source), [(Rule::Nudge, word.into())]);
+        }
+        assert!(feature(r#"<View class="pt-0.5"><Txt>{a}</Txt><Txt>{b}</Txt></View>"#).is_empty());
+        assert!(feature(r#"<View class="pt-2"><Txt>{a}</Txt></View>"#).is_empty());
+        assert!(feature(r#"<View class="-mt-px">{props.children}</View>"#).is_empty());
+    }
+
+    #[test]
+    fn a_row_with_an_icon_says_how_they_line_up() {
+        for source in [
+            r#"<View class="flex-row items-start gap-2"><Icon name="pin" /><Txt>{a}</Txt></View>"#,
+            r#"<View class="flex-row gap-2"><If when={a}><Spinner /></If><Txt>{a}</Txt></View>"#,
+        ] {
+            assert_eq!(feature(source), [(Rule::LooseMark, "flex-row".into())]);
+        }
+        for source in [
+            r#"<View class="flex-row items-center"><Icon name="pin" /><Txt>{a}</Txt></View>"#,
+            r#"<View class="flex-row" classList={{ "items-center": one() }}><Icon name="pin" /></View>"#,
+            r#"<View class="flex-row items-start"><LineMark><Icon name="pin" /></LineMark><Txt>{a}</Txt></View>"#,
+        ] {
+            assert!(feature(source).is_empty());
+        }
+    }
+}

@@ -5,6 +5,7 @@ import type { AttachmentView, ModelSelectionView, PermissionMode, ThreadRef, Thr
 export type LaunchChoice = {
   envId: string;
   key: string;
+  session: string | null;
   projectId: string | null;
   agentId: string;
   selection: ModelSelectionView;

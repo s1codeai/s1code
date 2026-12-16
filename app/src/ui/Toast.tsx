@@ -15,9 +15,10 @@ export type ToastOptions = {
   detail?: () => string;
   action?: ToastAction;
   key?: string;
+  onGone?: () => void;
 };
 
-type ToastContent = { title: () => string; detail?: () => string; action?: ToastAction; tone: ToastTone };
+type ToastContent = { title: () => string; detail?: () => string; action?: ToastAction; tone: ToastTone; onGone?: () => void };
 
 const toneTimeouts: Record<ToastTone, number> = { info: 3000, success: 3000, error: 6000 };
 const toneIcons: Record<ToastTone, IconName | null> = { info: null, success: "check-circle", error: "alert-circle" };
@@ -38,7 +39,10 @@ function refresh() {
 
 function tick() {
   const step = manager.advance(expanded || !untracked(windowFocused));
-  for (const removed of step.removed) contents.delete(removed.id);
+  for (const { id } of step.removed) {
+    contents.get(id)?.onGone?.();
+    contents.delete(id);
+  }
   if (step.changed) refresh();
   if (manager.isEmpty()) ticker.cancel();
 }
@@ -51,7 +55,8 @@ export function dismissToast(id: string) {
 export function showToast(title: () => string, options: ToastOptions = {}) {
   const tone = options.tone ?? "info";
   const id = options.key ?? `${tone}:${title()}\n${options.detail?.() ?? ""}`;
-  contents.set(id, { title, detail: options.detail, action: options.action, tone });
+  contents.get(id)?.onGone?.();
+  contents.set(id, { title, detail: options.detail, action: options.action, tone, onGone: options.onGone });
   const timeout = options.action ? Math.max(ACTION_TIMEOUT, toneTimeouts[tone]) : toneTimeouts[tone];
   manager.push(id, id, { timeout });
   refresh();

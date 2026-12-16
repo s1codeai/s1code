@@ -1,7 +1,7 @@
 import { expect, test } from "nsh/test";
 import { setLocale } from "nsh/i18n";
 import type { ThreadView } from "../../store/types";
-import { childrenByParent, listed, PROJECT_PREVIEW_COUNT, previewThreads, resetFilters, rowState, rowStates, setSidebarView, sidebarNow, sortThreads, threadAge } from "./view";
+import { childrenByParent, familyState, listed, PROJECT_PREVIEW_COUNT, previewThreads, resetFilters, rowState, rowStates, setSidebarView, sidebarNow, sortThreads, threadAge } from "./view";
 
 function thread(extra: Partial<ThreadView>): ThreadView {
   return {
@@ -40,8 +40,17 @@ test("background work that does not hold leaves the row done", () => {
   expect(rowState(thread({ background: [{ taskId: "s", kind: "command", holds: false }] as ThreadView["background"] }))).toBe("done");
 });
 
-test("waiting is a filterable sidebar state", () => {
-  expect(rowStates).toContain("waiting");
+test("the status filter lists every state in the order a row picks between them", () => {
+  expect(rowStates).toEqual(["attention", "working", "error", "waiting", "unread", "draft", "done"]);
+});
+
+test("a folded parent surfaces approvals and running work, never a failed subagent", () => {
+  const child = (status: ThreadView["status"]) => thread({ status, parentThreadId: "p" });
+  expect(familyState("working", [child("failed")])).toBe("working");
+  expect(familyState("done", [child("failed"), child("interrupted")])).toBe("done");
+  expect(familyState("unread", [child("running"), child("failed")])).toBe("working");
+  expect(familyState("working", [child("running"), child("waitingApproval")])).toBe("attention");
+  expect(familyState("error", [])).toBe("error");
 });
 
 test("the default list skips state lookups and excludes pinned and archived threads", () => {

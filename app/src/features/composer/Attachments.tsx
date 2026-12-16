@@ -69,7 +69,7 @@ export function InlineAttachment(props: { item: DraftItem }) {
       <If when={props.item.thumbnail()} else={<FileIcon path={props.item.name} size={14} />}>
         {(src) => <Image src={src()} role="image" accessibilityLabel={props.item.name} class="size-4 rounded-(--radius-glyph)" style={{ objectFit: "cover" }} />}
       </If>
-      <Txt shrink middle lines={1} opticalCenter={false}>{props.item.name}</Txt>
+      <Txt shrink middle lines={1} inFlow>{props.item.name}</Txt>
     </View>
   );
 }

@@ -1306,6 +1306,10 @@ impl Client {
         actions::done(actions::launch_draft(&env_id, key, launch))
     }
 
+    pub fn draft_set_aside(key: String, id: String) {
+        drafts::launch(key, id);
+    }
+
     pub fn draft_queue(env_id: String, launch: String) -> ActionResult {
         actions::done(actions::queue_launch(&env_id, &launch))
     }

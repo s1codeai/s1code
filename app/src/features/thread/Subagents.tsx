@@ -119,7 +119,7 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
           {(summary) => (
             <If
               when={expanded()}
-              else={<Txt testID="subagent-result" size="small" tone="3" opticalCenter={!expandable()} lines={interactive() ? 1 : undefined}>{summary()}</Txt>}
+              else={<Txt testID="subagent-result" size="small" tone="3" inFlow={expandable()} lines={interactive() ? 1 : undefined}>{summary()}</Txt>}
             >
               <Markdown testID="subagent-result" size="small" text={result()} resolveImage={threadImageResolver(envId(), threadId() ?? scope.threadId())} />
             </If>

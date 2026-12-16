@@ -19,12 +19,12 @@ export const composerDrafts = {
   referenceOffsets: (threadId: string, text: string) => Client.draftReferenceOffsets(threadId, text),
   onChanged: (listener: () => void) => Client.onDraftsChanged(listener),
   launch: (envId: string, key: string, launch: string) => Client.draftLaunch(envId, key, launch),
+  setAside: (key: string, id: string) => Client.draftSetAside(key, id),
   queueLaunch: (envId: string, launch: string) => Client.draftQueue(envId, launch),
   started: (thread: ThreadRef, launch: string) => Client.draftStarted(thread.envId, thread.threadId, launch),
   returnLaunch: (launch: string) => Client.draftReturn(launch),
   rejoinLaunch: (launch: string) => Client.draftRejoin(launch),
   finishLaunch: (launch: string) => Client.draftFinish(launch),
-  newThreadKey: (envId: string, checkout?: string) => Client.newThreadDraftKey(envId, checkout),
   attachments: (key: string) => Client.draftAttachments(key),
   editAttachments: (key: string, positions: AttachmentPosition[], removed: string[]) => Client.draftEditAttachments(key, positions, removed),
   attachData: ({ envId, key, allowFiles }: AttachTarget, files: { name: string; mime: string; data: Uint8Array }[]) =>

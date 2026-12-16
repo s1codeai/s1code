@@ -2,7 +2,7 @@ import { SidebarUpdate } from "../updates/SidebarUpdate";
 import { cleanup, effect, lifecycle, signal, View, Scroll } from "nsh";
 import { t } from "nsh/i18n";
 import { allThreads, source, threadKey } from "../../store/session";
-import { currentThread, currentThreadId, forgePage, selectedLaunch } from "../../store/selection";
+import { composedKey, currentThread, forgePage } from "../../store/selection";
 import type { ThreadView } from "../../store/types";
 import { noteInput } from "../../lib/input";
 import { watch } from "../../lib/reactive";
@@ -15,17 +15,17 @@ import { ListItem, NavRows } from "../../ui/ListItem";
 import { Tip } from "../../ui/Tip";
 import { openSearch } from "../search/SearchPalette";
 import { SidebarHeader } from "../shell/Chrome";
+import { selectedDraft } from "../newthread/drafts";
 import { openForgePage } from "../shell/navigation";
 import { setDrawerOpen, setSettingsOpen } from "../../shared/dialogs";
 import { newChat } from "./actions";
 import { HostPressureButton } from "./HostPressure";
-import { LaunchRow } from "./LaunchRow";
 import { SectionBody, SectionHeader, threadRows, type ThreadEntry } from "./SectionHeader";
 import { ThreadRow } from "./ThreadRow";
-import { hiddenNavigationEntries, keepOrderWhileRenaming, markSeen, passesFilter, sidebarNow, sortThreads } from "./view";
+import { hiddenNavigationEntries, keepOrderWhileRenaming, markSeen, passesFilter, rowKey, sidebarNow, sortThreads } from "./view";
 import { rowsMayMove, setListOrigin } from "./shiftGuard";
 import { rowMotion } from "../../ui/motion";
-import { ChatsSection, strayLaunches, WorkspaceSection } from "./WorkspaceSection";
+import { ChatsSection, strayUnsent, UnsentRow, WorkspaceSection } from "./WorkspaceSection";
 import { shortcuts } from "../../shared/shortcuts";
 
 const pinnedOpen = signal(true);
@@ -75,7 +75,7 @@ export function Sidebar() {
             testID="nav-new"
             icon="new-chat"
             label={t("nav.newChat")}
-            selected={!forgePage() && !selectedLaunch() && currentThreadId() === null}
+            selected={composedKey() !== null && !selectedDraft()}
             disabled={source() === "pending"}
             hint={<Kbd keys={shortcuts.newChat} />}
             onPress={() => newChat()}
@@ -97,9 +97,9 @@ export function Sidebar() {
         </View>
         <Scroll smoothWheel class="min-h-0 flex-1" contentClass="pt-4 pb-2" onWheel={noteInput} onScrollDragStart={noteInput} onScrollDragEnd={noteInput}>
           <View ref={setListOrigin} class="w-full gap-4">
-            <If when={strayLaunches().length > 0}>
+            <If when={strayUnsent().length > 0}>
               <View class="w-full gap-0.5">
-                <Each of={strayLaunches()} key={(launch) => launch.id}>{(launch) => <LaunchRow launch={launch()} />}</Each>
+                <Each of={strayUnsent()} key={rowKey}>{(row) => <UnsentRow row={row()} />}</Each>
               </View>
             </If>
             <Pinned />

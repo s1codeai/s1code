@@ -25,6 +25,7 @@ export type ListItemProps = {
   description?: JSX.Element;
   accessory?: JSX.Element;
   focusable?: boolean;
+  mark?: { rest?: JSX.Element; action?: JSX.Element };
   trailing?: JSX.Element;
   trailingLabel?: JSX.Element;
   actions?: JSX.Element;
@@ -111,7 +112,7 @@ function Leading(props: { leading?: JSX.Element; disclosure?: Disclosure; rowHov
               accessibilityLabel={disclosure().label}
               expanded={disclosure().open}
               onPress={disclosure().onToggle}
-              class={`shrink-0 cursor-pointer items-center justify-center rounded-(--radius-glyph) hover:bg-surface-3 ${nav ? "size-[18px]" : "size-4"} ${focusRing}`}
+              class={`shrink-0 cursor-pointer items-center justify-center rounded-(--radius-glyph) ${nav ? "size-[18px]" : "size-4"} ${focusRing}`}
             >
               <Chevron open={disclosure().open} size={rowIconSize(nav)} tone="3" hoverTone="1" />
             </BaseButton>
@@ -131,7 +132,7 @@ function ListButton(props: ListItemProps) {
   const showActions = computed(() => (hovered() || focused() || isNarrow() || props.actionsPinned === true) && props.actions !== undefined);
   const hand = () => !props.disabled && props.onPress !== undefined && !props.cursor?.resting();
   const overlaid = () => props.actionsOverlay === true && !isNarrow();
-  const hasTrailing = () => props.trailing !== undefined || props.trailingLabel !== undefined;
+  const hasTrailing = () => props.mark !== undefined || props.trailing !== undefined || props.trailingLabel !== undefined;
   return (
     <View
       role="button"
@@ -168,7 +169,7 @@ function ListButton(props: ListItemProps) {
       </If>
       <Leading leading={props.leading} disclosure={props.disclosure} rowHovered={hovered()} rowFocused={focused()} />
       <If when={props.description} else={
-        <Txt size={labelSize} opticalCenter={nav ? "label" : true} grow lines={1} fade tone={props.tone ?? "2"} hoverTone="1">{props.label}</Txt>
+        <Txt size={labelSize} grow lines={1} fade tone={props.tone ?? "2"} hoverTone="1">{props.label}</Txt>
       }>
         <View class="min-w-0 flex-1">
           <View class="min-w-0 flex-row items-baseline gap-1.5">
@@ -183,6 +184,13 @@ function ListButton(props: ListItemProps) {
       </If>
       <If when={hasTrailing() && (!showActions() || overlaid())}>
         <View class="shrink-0 flex-row items-center gap-1">
+          <If when={props.mark}>
+            {(mark) => (
+              <View testID="row-mark" class="size-3.5 shrink-0 items-center justify-center">
+                <If when={showActions() && mark().action} else={mark().rest}>{(action) => action()}</If>
+              </View>
+            )}
+          </If>
           {props.trailing}
           <If when={props.trailingLabel}>
             <View classList={{ "opacity-0": showActions() }}>{props.trailingLabel}</View>

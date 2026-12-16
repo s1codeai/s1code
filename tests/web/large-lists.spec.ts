@@ -109,27 +109,28 @@ async function manyChats(page: Page, group: "normal" | "archived" | "pinned" | "
 }
 
 for (const [locale, now, minute, hour] of [["en", "now", "1m", "1h"], ["zh-CN", "刚刚", "1分", "1时"]] as const) {
-  test(`sidebar time stays close to the pin and ignores agent activity in ${locale}`, async ({ page }) => {
+  test(`sidebar time stays in place, the pin shows on hover and agent activity is ignored in ${locale}`, async ({ page }) => {
     const start = Date.now();
     await page.clock.install({ time: start });
     await page.addInitScript((lang) => localStorage.setItem("nsh:dev.s1code.app:locale", lang), locale);
     const update = await manyChats(page, "pinned");
     const row = page.getByTestId("thread-thr_extra_3");
     const pin = row.getByTestId("thread-pinned-thr_extra_3");
+    const slot = row.getByTestId("row-mark");
     const time = row.getByTestId("row-label");
     await expect(row).toBeVisible();
     update("user", start);
     await expect(row).toHaveAccessibleName("New message");
     await expect(time).toHaveText(now);
-    await expect(pin).toBeVisible();
-    const position = await pin.boundingBox();
-    if (!position) throw new Error("Missing pin");
+    await expect(pin).toHaveCount(0);
+    const position = await slot.boundingBox();
+    if (!position) throw new Error("Missing mark slot");
     const checkTime = async (label: string) => {
       await expect(time).toHaveText(label);
-      expect(await pin.boundingBox()).toEqual(position);
+      expect(await slot.boundingBox()).toEqual(position);
       const gap = (await time.boundingBox())!.x - position.x - position.width;
       expect(gap).toBeGreaterThanOrEqual(4);
-      expect(gap).toBeLessThanOrEqual(11);
+      expect(gap).toBeLessThanOrEqual(14);
     };
     await checkTime(now);
     await page.clock.fastForward(65_000);
@@ -142,6 +143,15 @@ for (const [locale, now, minute, hour] of [["en", "now", "1m", "1h"], ["zh-CN", 
     update("user", start + 3_665_000);
     await expect(row).toHaveAccessibleName("New message");
     await checkTime(now);
+    await row.hover();
+    await expect(pin).toBeVisible();
+    expect(await slot.boundingBox()).toEqual(position);
+    const button = (await pin.boundingBox())!;
+    const archive = (await page.getByTestId("thread-archive-thr_extra_3").boundingBox())!;
+    expect([button.y, button.width, button.height]).toEqual([archive.y, archive.width, archive.height]);
+    expect(button.x + button.width).toBeLessThanOrEqual(archive.x);
+    await page.getByTestId("nav-search").hover();
+    await expect(pin).toHaveCount(0);
   });
 }
 

@@ -15,7 +15,7 @@ import { iconSlot } from "./IconGroup";
 import { popupFade, popupStart } from "./motion";
 import { Tip } from "./Tip";
 import { DialogToasts } from "./Toast";
-import { Txt } from "./Txt";
+import { LineMark, Txt } from "./Txt";
 import { noteInput } from "../lib/input";
 import { watch } from "../lib/reactive";
 
@@ -424,12 +424,10 @@ function useIconSlot(marked: () => boolean): () => boolean {
 function Lead(props: MenuItemProps) {
   const reserved = useIconSlot(() => props.icon !== undefined || props.leading !== undefined);
   return (
-    <If when={props.leading === undefined} else={<View class="h-[18px] min-w-4 shrink-0 items-center justify-center">{props.leading}</View>}>
+    <If when={props.leading === undefined} else={<LineMark wide>{props.leading}</LineMark>}>
       <If when={props.icon} else={<If when={reserved()}><View class="w-4 shrink-0" /></If>}>
         {(name) => (
-          <View class="shrink-0 pt-px">
-            <Icon name={name()} tone={props.destructive ? "destructive" : "2"} />
-          </View>
+          <LineMark><Icon name={name()} tone={props.destructive ? "destructive" : "2"} /></LineMark>
         )}
       </If>
     </If>

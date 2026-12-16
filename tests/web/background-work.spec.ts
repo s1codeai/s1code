@@ -26,8 +26,8 @@ const copy = {
 const subagentBadge = (page: Page, prompt: string) =>
   page.getByRole("button", { name: prompt, exact: true }).locator('[data-testid^="thread-subagents-"]').filter({ visible: true });
 
-const waitingMark = (page: Page, prompt: string) =>
-  page.getByRole("button", { name: prompt, exact: true }).locator('[data-testid^="thread-waiting-"]').filter({ visible: true });
+const statusMark = (page: Page, prompt: string) =>
+  page.getByRole("button", { name: prompt, exact: true }).locator('[data-testid^="glyph-"]').filter({ visible: true });
 
 async function start(page: Page, locale: Locale, scenario: string, task: string) {
   const prompt = `${task} (${locale})`;
@@ -44,21 +44,21 @@ async function start(page: Page, locale: Locale, scenario: string, task: string)
   await page.locator("textarea").fill(prompt);
   await page.getByTestId("new-send").click();
   await expect(page.getByTestId("background-work")).toBeVisible({ timeout: 15000 });
-  return waitingMark(page, prompt);
+  return statusMark(page, prompt);
 }
 
 for (const locale of ["en", "zh-CN"] as const) {
   const text = copy[locale];
 
   test(`a monitor and a dev server stay visible after the turn, survive a reload and stop in ${locale}`, async ({ page }, testInfo) => {
-    const waiting = await start(page, locale, "background", "Watch CI and keep the dev server up");
+    const mark = await start(page, locale, "background", "Watch CI and keep the dev server up");
     await expect(page.getByTestId("background-work")).toContainText(text.mixed.title);
     await expect(page.getByTestId("background-work")).toContainText(text.mixed.detail);
-    await expect(waiting).toHaveText(text.waiting);
+    await expect(mark).toHaveAttribute("aria-label", text.waiting);
     await page.screenshot({ path: testInfo.outputPath("line.png") });
     await page.reload();
     await expect(page.getByTestId("background-work")).toContainText(text.mixed.title, { timeout: 20000 });
-    await expect(waiting).toHaveText(text.waiting);
+    await expect(mark).toHaveAttribute("aria-label", text.waiting);
     await page.getByTestId("background-work-details").click();
     const dialog = page.getByTestId("background-work-dialog");
     await expect(dialog.getByTestId("dialog-title")).toHaveText(text.dialog);
@@ -71,25 +71,25 @@ for (const locale of ["en", "zh-CN"] as const) {
     await dialog.getByTestId("background-work-dialog-stop").click();
     await expect(dialog).toHaveCount(0);
     await expect(page.getByTestId("background-work")).toHaveCount(0);
-    await expect(waiting).toHaveCount(0);
+    await expect(mark).not.toHaveAttribute("aria-label", text.waiting);
     await archiveThread(page, `Watch CI and keep the dev server up (${locale})`);
   });
 
   test(`lost CI work resumes once after the daemon restarts in ${locale}`, async ({ page, baseURL }) => {
-    const waiting = await start(page, locale, "background", "Continue CI after a restart");
-    await expect(waiting).toHaveText(text.waiting);
+    const mark = await start(page, locale, "background", "Continue CI after a restart");
+    await expect(mark).toHaveAttribute("aria-label", text.waiting);
     const restart = await call(baseURL ?? "", "daemon.restart");
     expect(restart.ok).toBe(true);
     await expect(page.getByText(text.resumed, { exact: true })).toBeVisible({ timeout: 20000 });
     await expect(page.getByTestId("background-work")).toHaveCount(0);
-    await expect(waiting).toHaveCount(0);
+    await expect(mark).not.toHaveAttribute("aria-label", text.waiting);
     await archiveThread(page, `Continue CI after a restart (${locale})`);
   });
 
   test(`a dev server alone runs without holding the thread in ${locale}`, async ({ page }, testInfo) => {
-    const waiting = await start(page, locale, "background-server", "Start the dev server");
+    const mark = await start(page, locale, "background-server", "Start the dev server");
     await expect(page.getByTestId("background-work")).toContainText(text.server.title);
-    await expect(waiting).toHaveCount(0);
+    await expect(mark).not.toHaveAttribute("aria-label", text.waiting);
     await page.getByTestId("background-work-details").click();
     await expect(page.getByTestId("background-work-dialog").getByText(locale === "en" ? "Running" : "运行中", { exact: true })).toBeVisible();
     await expect(page.getByTestId("background-work-dialog").getByText("Server ready", { exact: true })).toBeVisible();
@@ -101,11 +101,11 @@ for (const locale of ["en", "zh-CN"] as const) {
   });
 
   test(`a background subagent shows its progress, opens and is cancelled by Stop in ${locale}`, async ({ page }, testInfo) => {
-    const waiting = await start(page, locale, "background-subagent", "Review the parser in the background");
+    const mark = await start(page, locale, "background-subagent", "Review the parser in the background");
     await expect(page.getByTestId("background-work")).toContainText(text.subagent.title);
     await expect(page.getByTestId("background-work")).toContainText(text.subagent.detail);
     await expect(page.getByTestId("background-elapsed")).toBeVisible();
-    await expect(waiting).toHaveText(text.waiting);
+    await expect(mark).toHaveAttribute("aria-label", text.waiting);
     const badge = subagentBadge(page, `Review the parser in the background (${locale})`);
     await expect(badge).toHaveText("1");
     await expect(badge).toHaveAttribute("aria-label", text.subagent.badge);
@@ -121,7 +121,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     await expect(page.getByTestId("background-work")).toBeVisible();
     await page.getByTestId("background-work-stop").click();
     await expect(page.getByTestId("background-work")).toHaveCount(0);
-    await expect(waiting).toHaveCount(0);
+    await expect(mark).not.toHaveAttribute("aria-label", text.waiting);
     await expect(badge).toHaveCount(0);
     await archiveThread(page, `Review the parser in the background (${locale})`);
   });

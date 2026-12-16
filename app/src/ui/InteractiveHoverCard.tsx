@@ -5,7 +5,7 @@ import { latest, watch } from "../lib/reactive";
 import { pending } from "../lib/timers";
 import { popupFade, popupStart } from "./motion";
 import { hoverHeight, hoverMargin } from "./layout";
-import { focusRing, floating } from "./styles";
+import { focusRing, floating, markHover } from "./styles";
 
 export const HoverPointer = context<Signal<((point: Point) => void) | null> | null>(null);
 
@@ -116,7 +116,7 @@ export function InteractiveHoverCard(props: {
             accessibilityLabel={props.label}
             role="button"
             accessibilityState={{ expanded: visible(), hasPopup: true }}
-            class={`cursor-pointer ${props.triggerClass ?? "rounded-full hover:bg-surface-2 active:bg-surface-3 aria-expanded:bg-surface-2"} ${focusRing}`}
+            class={`cursor-pointer ${props.triggerClass ?? `${markHover} p-0.5`} ${focusRing}`}
             onPress={(event) => {
               if (event.clickCount === 0) {
                 keyboard.set(true);

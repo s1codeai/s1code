@@ -4,6 +4,7 @@ import { clamp } from "../../lib/collections";
 import { flag, json, latestWrite, loadStored, persisted, strings, writeStored, type Codec } from "../../lib/persisted";
 import { isCompact } from "../../ui/layout";
 import { isUnclaimed, launchOrigin, type Launch } from "../../store/launches";
+import type { NewDraft } from "../../store/newDrafts";
 import { approvalsFor, indexThreads, LOCAL, threadKey } from "../../store/session";
 import { currentEnvId, currentThreadId } from "../../store/selection";
 import type { ThreadStatus, ThreadView } from "../../store/types";
@@ -13,12 +14,16 @@ import { renamingId } from "../../shared/rename";
 export type Grouping = "workspace" | "none";
 export type Ordering = "updated" | "created";
 export type RowState = "attention" | "error" | "unread" | "working" | "waiting" | "draft" | "done";
-export type ListRow = ThreadView | Launch;
+export type ListRow = ThreadView | Launch | NewDraft;
 
-export const isLaunch = (row: ListRow): row is Launch => "choice" in row;
-export const rowKey = (row: ListRow) => isLaunch(row) ? row.id : launchOrigin(row) ?? threadKey(row);
+export const isLaunch = (row: ListRow): row is Launch => "draftKey" in row;
+export const isDraft = (row: ListRow): row is NewDraft => "choice" in row && !isLaunch(row);
+export function rowKey(row: ListRow): string {
+  if (isLaunch(row)) return row.id;
+  return isDraft(row) ? `draft:${row.choice.key}` : launchOrigin(row) ?? threadKey(row);
+}
 
-export const rowStates: RowState[] = ["attention", "error", "unread", "working", "waiting", "draft", "done"];
+export const rowStates: RowState[] = ["attention", "working", "error", "waiting", "unread", "draft", "done"];
 
 type SidebarView = {
   grouping: Grouping;
@@ -237,11 +242,9 @@ export function childrenByParent(all: ThreadView[]): Map<string, ThreadView[]> {
   return groups;
 }
 
-export function hiddenUrgency(children: ThreadView[]): RowState | null {
-  const states = children.map(rowState);
-  if (states.includes("attention")) return "attention";
-  if (states.includes("error")) return "error";
-  return null;
+export function familyState(own: RowState, folded: ThreadView[]): RowState {
+  const states = [own, ...folded.map(rowState)];
+  return (["attention", "working"] as const).find((state) => states.includes(state)) ?? own;
 }
 
 export function keepOrderWhileRenaming(rows: () => ThreadView[], family?: () => ThreadView[]) {
