@@ -311,10 +311,9 @@ export function StepDetail(props: { value: ItemView; withCommand?: boolean }) {
     const { itemId, status } = props.value;
     return kind() === "execCommand" && (status === "running" || id === itemId) ? itemId : null;
   });
-  const follow = () => (followed() === null ? undefined : `${output()?.head ?? ""}${output()?.tail ?? ""}`);
   return (
     <If when={kind() !== "userMsg"}>
-      <ToolDetail media={!!props.value.viewedImage || props.value.images.length > 0} follow={follow()}>
+      <ToolDetail media={!!props.value.viewedImage || props.value.images.length > 0} follow={followed() !== null}>
         <If when={kind() === "system"}>
           <Txt size="step" tone="2">{props.value.systemDetail}</Txt>
         </If>

@@ -202,7 +202,7 @@ test("a streaming command stays folded until opened, follows its output, and the
   await page.emulateMedia({ reducedMotion: "reduce" });
   await startScenario(page, "stream", "Stream the test output");
   const running = page.getByRole("button", { name: /^Running cargo/ });
-  const output = page.getByText(/batch_\d+::parser_/);
+  const output = page.getByTestId("conversation").getByText(/batch_\d+::parser_/);
   const working = page.getByTestId("working").filter({ visible: true });
   await expect(running).toHaveCount(1);
   await expect(running).toHaveAttribute("aria-expanded", "false");
@@ -220,11 +220,14 @@ test("a streaming command stays folded until opened, follows its output, and the
   await expect(running).toHaveAttribute("aria-expanded", "true");
   await expect(output.last()).toBeVisible();
   const log = page.getByTestId("stream-output");
-  const atBottom = () => page.waitForFunction(() => {
+  const atBottom = (back = 0) => page.waitForFunction((back) => {
     const node = document.querySelector('[data-testid="stream-output"]');
-    return node && node.scrollTop > 0 && node.scrollHeight - node.scrollTop - node.clientHeight < 1;
-  });
-  await atBottom();
+    if (!node || node.scrollTop <= back || node.scrollHeight - node.scrollTop - node.clientHeight >= 1) return 0;
+    const offset = node.scrollTop - back;
+    if (back) node.scrollTop = offset;
+    return offset;
+  }, back);
+  const reading = await (await atBottom(12)).jsonValue();
   const nextBatch = async () => {
     const text = await log.textContent();
     await page.waitForFunction((previous) => {
@@ -232,7 +235,6 @@ test("a streaming command stays folded until opened, follows its output, and the
       return node && node.textContent !== previous;
     }, text);
   };
-  const reading = await log.evaluate((node) => (node.scrollTop -= 12));
   await nextBatch();
   await nextBatch();
   expect(await log.evaluate((node) => node.scrollTop)).toBe(reading);
