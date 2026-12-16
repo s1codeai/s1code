@@ -23,14 +23,13 @@ type Visible = { first: number; last: number };
 type Position = { index: number; offset: number };
 
 export function jumpToMessage(list: Pick<ListRef, "scrollToIndex">, index: number, visible: Visible, height: number, animated: boolean, reading?: Position) {
-  const offset = 12;
   const outside = index < visible.first ? index - visible.first : Math.max(0, index - visible.last);
   const distance = outside * estimatedRow - (reading && index <= reading.index ? Math.max(0, reading.offset) : 0);
   if (animated && height > 0 && Math.abs(distance) > height) {
     const approach = Math.sign(distance) * Math.min(240, height / 2);
-    list.scrollToIndex({ index, viewOffset: offset + approach, animated: false });
+    list.scrollToIndex({ index, viewOffset: approach, animated: false });
   }
-  list.scrollToIndex({ index, viewOffset: offset, animated });
+  list.scrollToIndex({ index, viewOffset: 0, animated });
 }
 
 export function jumpToEnd(list: Pick<ListRef, "scrollToOffset" | "scrollToEnd">, last: ScrollEvent | undefined, animated: boolean) {

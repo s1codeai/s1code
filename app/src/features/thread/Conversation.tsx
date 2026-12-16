@@ -172,6 +172,7 @@ function Transcript() {
   const away = signal(false);
   const above = signal(false);
   const below = signal(false);
+  const atMessageStart = signal(false);
   let list: ListRef | null = null;
   let viewport = 0;
   let lastScroll: ScrollSample | undefined;
@@ -206,6 +207,7 @@ function Transcript() {
       if (!fresh() || !position) return;
       const row = items[position.index];
       if (!row) return;
+      atMessageStart.set(row.kind === "bubble" && Math.abs(position.offset) <= endSlack);
       const previous = reading?.event;
       const exact = event && previous && reading?.key === row.key && previous.contentSize.height === event.contentSize.height
         ? reading.offset + event.offset.y - previous.offset.y : position.offset;
@@ -232,6 +234,7 @@ function Transcript() {
       scrollingBack = false;
       above.set(false);
       below.set(false);
+      atMessageStart.set(false);
       away.set(false);
       pin(!restore);
     }
@@ -370,7 +373,7 @@ function Transcript() {
             navigation={navigation} visible={index() >= visible().first && index() <= visible().last} />
         )}
       </List>
-      <EdgeFade edge="top" visible={above()} testID={scopedTestId(scope, "fade-top")} />
+      <EdgeFade edge="top" visible={above() && !atMessageStart()} testID={scopedTestId(scope, "fade-top")} />
       <EdgeFade edge="bottom" visible={below()} testID={scopedTestId(scope, "fade-bottom")} />
       <If when={scope.role === "main" && !isNarrow()}>
         <NavRail anchors={anchors()} active={active()} onJump={jump} />

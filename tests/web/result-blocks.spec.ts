@@ -67,7 +67,10 @@ test("quoted results survive drafting, selection, deletion and replay", async ({
   const id = (name: string) => page.getByTestId(name).filter({ visible: true });
   await expect(id("copy-answer")).toBeVisible();
   const chips = id("draft-result");
-  const code = id("code-block").first();
+  const sourceId = await page.getByTestId(/^answer-itm_/).filter({ visible: true }).first().getAttribute("data-testid");
+  const source = id(sourceId!);
+  const code = source.getByTestId("code-block").first();
+  const diagram = source.getByTestId("mermaid-diagram").first();
   await code.hover();
   await code.getByTestId("code-block-quote").click();
   await expect(chips).toHaveCount(1);
@@ -101,9 +104,10 @@ test("quoted results survive drafting, selection, deletion and replay", async ({
   const sent = id("sent-result");
   await expect(sent).toHaveCount(2);
   await expect(chips).toHaveCount(0);
-  await expect(id("copy-answer").last()).toBeInViewport();
+  const reply = id("answer-row").filter({ hasNot: source }).getByTestId("copy-answer");
+  await expect(reply).toBeInViewport();
   await page.reload();
-  await expect(id("copy-answer").last()).toBeInViewport({ timeout: 15000 });
+  await expect(reply).toBeInViewport({ timeout: 15000 });
   await page.getByRole("button", { name: /Jump to.*Code.*Diagram/ }).click();
   await expect(sent).toHaveCount(2);
   await expect(sent.first()).toBeInViewport();
@@ -112,14 +116,30 @@ test("quoted results survive drafting, selection, deletion and replay", async ({
   await sent.first().click();
   await expect(preview).toHaveCount(0);
   await expect(code).toBeInViewport();
+  const frame = diagram.locator("iframe");
+  await expect(frame).toHaveCSS("opacity", "1");
+  const height = await diagram.evaluate(el => el.getBoundingClientRect().height);
+  const resize = async (next: number) => {
+    await frame.contentFrame().locator("html").evaluate((_, value) => {
+      (window as Window & { s1Report?: (height: number) => void }).s1Report?.(value);
+    }, next);
+    await expect(diagram).toHaveCSS("height", `${next}px`);
+  };
+  await resize(height + 120);
   await page.getByRole("button", { name: /Jump to.*Code.*Diagram/ }).click();
+  await expect(sent.first()).toBeInViewport({ ratio: 1 });
+  const target = await sent.first().boundingBox();
+  await resize(height);
+  await expect(sent.first()).toBeInViewport({ ratio: 1 });
+  expect((await sent.first().boundingBox())!.y).toBe(target!.y);
+  await expect(id("fade-top")).toHaveCSS("opacity", "0");
   await sent.first().click({ button: "right" });
   await id("result-snapshot").click();
   await expect(preview).toContainText("parse_line");
   await expect(id("result-remove")).toHaveCount(0);
   await id("dialog-close").click();
   await sent.last().click();
-  await expect(id("mermaid-block").first()).toBeInViewport();
+  await expect(diagram).toBeInViewport();
   await expect(preview).toHaveCount(0);
 });
 
