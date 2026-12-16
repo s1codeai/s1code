@@ -31,6 +31,7 @@ import { ContextRule, ExploredStep, ItemStep, ThinkingStep, WorkedStep, WorkingS
 
 type RowOf<K extends Row["kind"]> = Extract<Row, { kind: K }>;
 
+type RowViews = Map<string, () => ViewRef | undefined>;
 type Reading = { key: string; index: number; offset: number };
 const positions = new Map<string, Reading>();
 
@@ -95,12 +96,20 @@ function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row, fresh: (
 function RowView(props: {
   scope: ThreadScope;
   row: () => Row;
+  views: RowViews;
   spaceAfter: Gap;
   fresh: (key: string) => boolean;
   navigation: ReturnType<typeof resultNavigation>;
   visible: boolean;
 }) {
   let rowView: ViewRef | undefined;
+  const ref = () => rowView;
+  watch(() => props.row()?.key, (key) => {
+    if (!key) return;
+    const views = props.views;
+    views.set(key, ref);
+    return () => { if (views.get(key) === ref) views.delete(key); };
+  });
   const source = () => {
     const row = props.row();
     return row && "itemId" in row ? row.itemId : "";
@@ -173,6 +182,7 @@ function Transcript() {
   const above = signal(false);
   const below = signal(false);
   const atMessageStart = signal(false);
+  const views: RowViews = new Map();
   let list: ListRef | null = null;
   let viewport = 0;
   let lastScroll: ScrollSample | undefined;
@@ -203,12 +213,17 @@ function Transcript() {
     const fresh = measure();
     const items = untracked(rows);
     const event = lastScroll?.event;
-    void list.measureScrollPosition().then((position) => {
+    const first = items[untracked(visible).first]?.key;
+    const needsAnchor = !reading?.event || reading.key !== first || distanceToEnd(reading.event) <= endSlack
+      || reading.event.contentSize.height !== event?.contentSize.height;
+    const view = needsAnchor && !untracked(follow) && first ? views.get(first)?.() : undefined;
+    void Promise.all([list.measureScrollPosition(), view && list.measure(), view && view.measure()]).then(([position, pane, cell]) => {
       if (!fresh() || !position) return;
       const row = items[position.index];
       if (!row) return;
       atMessageStart.set(row.kind === "bubble" && Math.abs(position.offset) <= endSlack);
-      const offset = readingOffset(position.offset, reading?.key === row.key ? reading : undefined, event);
+      const shown = row.key === first && pane && cell ? pane.pagePosition.y - cell.pagePosition.y : undefined;
+      const offset = readingOffset(position.offset, reading?.key === row.key ? reading : undefined, event, shown);
       reading = { index: position.index, offset, key: row.key, event };
       if (current && !untracked(follow)) rememberRecent(positions, current, reading, 50);
     });
@@ -366,7 +381,7 @@ function Transcript() {
         class="flex-1"
       >
         {(row, index) => (
-          <RowView scope={scope} row={row} spaceAfter={rows()[index() + 1]?.gap ?? 0} fresh={fresh}
+          <RowView scope={scope} views={views} row={row} spaceAfter={rows()[index() + 1]?.gap ?? 0} fresh={fresh}
             navigation={navigation} visible={index() >= visible().first && index() <= visible().last} />
         )}
       </List>
