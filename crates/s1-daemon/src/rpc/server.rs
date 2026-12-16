@@ -14,7 +14,6 @@ use std::sync::Arc;
 use crate::sync::LockExt;
 
 use s1_protocol::ids::ThreadId;
-use s1_protocol::item::Item;
 
 use s1_protocol::ops::{
     DaemonInfoGet, DaemonReleaseGet, DaemonRestart, DaemonStop, DaemonUpdate, Empty, EnvSubscribe,
@@ -29,7 +28,7 @@ use tokio::sync::{Notify, broadcast, mpsc, oneshot};
 use tokio::task::JoinHandle;
 
 use crate::engine::Engine;
-use crate::store::{Store, StoreResult, TimelineReader};
+use crate::store::Store;
 
 tokio::task_local! { pub(crate) static SETUP_OWNER: String; }
 
@@ -352,20 +351,6 @@ fn response(id: &str, result: Result<serde_json::Value, RpcError>) -> ServerMess
     })
 }
 
-fn page_turns(
-    reader: &TimelineReader<'_>,
-    thread: &ThreadId,
-    items: Vec<Item>,
-    has_more: bool,
-) -> StoreResult<HistoryPage> {
-    let turns = reader.turns_for(thread, &items)?;
-    Ok(HistoryPage {
-        items,
-        turns,
-        has_more,
-    })
-}
-
 fn page_error(thread: &ThreadId, error: crate::store::StoreError) -> RpcError {
     if error.is_invalid_data() {
         tracing::error!(%thread, %error, "invalid timeline data");
@@ -386,7 +371,12 @@ fn history_page(store: &Store, request: &Request) -> Result<serde_json::Value, R
                 p.limit.min(200),
                 params.compact_commands,
             )?;
-            page_turns(&reader, &p.thread_id, items, has_more)
+            let turns = reader.turns_for(&p.thread_id, &items)?;
+            Ok(HistoryPage {
+                items,
+                turns,
+                has_more,
+            })
         })
         .map_err(|error| page_error(&p.thread_id, error))?;
     serde_json::to_value(page).map_err(RpcError::internal)
@@ -975,7 +965,7 @@ impl Client {
 mod admission_tests {
     use super::*;
     use crate::agent::launcher::Launcher;
-    use s1_protocol::item::ItemBody;
+    use s1_protocol::item::{Item, ItemBody};
     use s1_protocol::model::ThreadSummary;
     use s1_protocol::ops::ThreadSubscription;
     use s1_protocol::ops::{
@@ -1392,6 +1382,62 @@ mod admission_tests {
             client.untrack(&StreamId::Thread(thread.thread_id.clone()));
         }
         writer.abort();
+    }
+
+    #[test]
+    fn a_snapshot_between_turn_start_and_the_first_item_keeps_the_active_turn() {
+        use s1_protocol::event::{ThreadEvent, TurnTrigger};
+        use s1_protocol::ops::{ThreadSubscribeParams, TimelineParams};
+
+        let (engine, thread) = engine_with_a_thread();
+        let id = &thread.thread_id;
+        let turn = s1_protocol::TurnId::new();
+        let trigger = TurnTrigger::User;
+        let store = engine.store();
+        store.start_turn(id, &turn, trigger, 3).unwrap();
+        let started = ThreadEvent::TurnStarted {
+            turn_id: turn.clone(),
+            trigger,
+            at: 3,
+        };
+        let seq = store.append(id, &started, 3).unwrap();
+        let subscribe = |compact_commands| {
+            let params = TimelineParams {
+                read: ThreadSubscribeParams {
+                    thread_id: id.clone(),
+                    after_seq: None,
+                },
+                compact_commands,
+                coalesce_events: compact_commands,
+            };
+            let (reply, follow) = open_thread(&engine, params).unwrap();
+            let mut state = s1_client_core::ThreadState::new(id.clone());
+            state.apply_subscription(serde_json::from_value(reply).unwrap());
+            assert_eq!(state.last_seq, follow.cursor);
+            state
+        };
+        let mut state = subscribe(true);
+        assert_eq!(state.last_seq, seq);
+        assert!(state.item_ids().is_empty());
+        assert_eq!(state.running_turn().map(|t| &t.turn_id), Some(&turn));
+        assert_eq!(subscribe(false).turns(), state.turns());
+        assert!(store.turns_for(id, &[]).unwrap().is_empty());
+        let item = Item::new(
+            turn.clone(),
+            s1_protocol::ItemStatus::Completed,
+            ItemBody::AgentMsg {
+                text: "Ready".into(),
+            },
+            4,
+        );
+        let event = ThreadEvent::for_item(item.clone());
+        let next = store.append(id, &event, 4).unwrap();
+        state.apply(next, event);
+        let reopened = subscribe(false);
+        assert_eq!(reopened.item_ids(), state.item_ids());
+        assert_eq!(state.turns().len(), 1);
+        assert_eq!(reopened.turns(), state.turns());
+        assert_eq!(reopened.running_turn().unwrap().turn_id, item.turn_id);
     }
 
     #[tokio::test(start_paused = true)]

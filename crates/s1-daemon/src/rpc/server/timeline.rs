@@ -4,7 +4,7 @@ use s1_protocol::ops::{HistoryWindow, ThreadSubscribeParams, ThreadSubscription,
 use s1_protocol::{EventFrame, RpcError, ThreadEvent, ThreadId};
 use tokio::sync::{Notify, broadcast, mpsc};
 
-use super::{Engine, Store, StreamPacket, page_error, page_turns};
+use super::{Engine, Store, StreamPacket, page_error};
 
 const SNAPSHOT_ITEMS: u32 = 50;
 const CATCHUP_LIMIT: u32 = 2000;
@@ -57,14 +57,14 @@ pub(super) fn open_thread(
                     };
                     let (snapshot_seq, items, has_more) =
                         reader.snapshot_page(id, limit, compact)?;
-                    let page = page_turns(&reader, id, items, has_more)?;
+                    let turns = reader.snapshot_turns(id, &items)?;
                     let git_action_progress = reader.git_progress_through(id, snapshot_seq)?;
                     (
                         ThreadSubscription::Snapshot {
                             snapshot_seq,
-                            items: page.items,
-                            turns: page.turns,
-                            has_more: page.has_more,
+                            items,
+                            turns,
+                            has_more,
                             git_action_progress,
                         },
                         snapshot_seq,

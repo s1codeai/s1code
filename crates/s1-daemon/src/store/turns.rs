@@ -226,12 +226,34 @@ impl Store {
 }
 
 impl TimelineReader<'_> {
+    pub(crate) fn snapshot_turns(
+        &self,
+        thread: &ThreadId,
+        items: &[Item],
+    ) -> StoreResult<Vec<TurnSummary>> {
+        let open = recovery::open_turn(self.0, thread)?;
+        self.turn_summaries(thread, items, open.as_ref().map(|turn| &turn.id))
+    }
+
     pub(crate) fn turns_for(
         &self,
         thread: &ThreadId,
         items: &[Item],
     ) -> StoreResult<Vec<TurnSummary>> {
-        let mut ids: Vec<&str> = items.iter().map(|i| i.turn_id.as_str()).collect();
+        self.turn_summaries(thread, items, None)
+    }
+
+    fn turn_summaries(
+        &self,
+        thread: &ThreadId,
+        items: &[Item],
+        open: Option<&TurnId>,
+    ) -> StoreResult<Vec<TurnSummary>> {
+        let mut ids: Vec<&str> = items
+            .iter()
+            .map(|item| item.turn_id.as_str())
+            .chain(open.map(TurnId::as_str))
+            .collect();
         ids.sort_unstable();
         ids.dedup();
         let conn = self.0;
