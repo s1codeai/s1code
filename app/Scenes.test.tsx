@@ -63,10 +63,12 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor(`id:background-user-action >> text:${zh ? "等待你操作" : "Waiting on you"}`, { timeout: 15000 });
     await app.waitFor("id:background-user-action >> text:GitHub sign-in");
     expect(app.shows("id:background-work")).toBe(false);
-    await app.waitFor(`text:${zh ? "待你处理" : "Needs you"}`);
+    const needsYou = `label:${zh ? "待你处理" : "Needs you"}`;
+    await app.waitFor(needsYou);
+    expect(app.texts()).not.toContain(zh ? "待你处理" : "Needs you");
     await app.press("id:background-user-action-stop");
     await app.waitFor("id:background-user-action", { state: "gone" });
-    expect(app.texts()).not.toContain(zh ? "待你处理" : "Needs you");
+    await app.waitFor(needsYou, { state: "gone" });
   });
 
   test(`rich tool details in ${locale}`, async () => {
