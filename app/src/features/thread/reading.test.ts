@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import type { ScrollEvent } from "nsh";
-import { followsEnd, jumpToEnd, jumpToMessage } from "./reading";
+import { followsEnd, jumpToEnd, jumpToMessage, readingOffset } from "./reading";
 
 function scroll(y: number, height = 1000): ScrollEvent {
   return { offset: { x: 0, y }, size: { width: 400, height: 400 }, contentSize: { width: 400, height }, zoomScale: 1 };
@@ -14,6 +14,14 @@ test("a small upward scroll leaves follow until the reader returns to the end", 
   expect(followsEnd(scroll(588), scroll(600), false)).toBe(true);
   expect(followsEnd(scroll(600), scroll(600, 1032), true)).toBe(true);
   expect(followsEnd(scroll(600), scroll(600, 1000), false)).toBe(false);
+});
+
+test("a reading keeps the last small step of a scroll the list does not report", () => {
+  expect(readingOffset(510, { offset: 520, event: scroll(600) }, scroll(588))).toBe(508);
+  expect(readingOffset(510, { offset: 520, event: scroll(634) }, scroll(588))).toBe(508);
+  expect(readingOffset(510, { offset: 520, event: scroll(600, 1032) }, scroll(588))).toBe(510);
+  expect(readingOffset(300, { offset: 520, event: scroll(600) }, scroll(588))).toBe(300);
+  expect(readingOffset(510, undefined, scroll(588))).toBe(510);
 });
 
 test("long navigation jumps only animate the approach and reduced motion lands directly", () => {
