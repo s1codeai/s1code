@@ -225,6 +225,44 @@ test("a pasted image stays mounted while typing and can be deleted at the caret"
   await expect(inline).toHaveCount(0);
 });
 
+test("inline models and Markdown keep the same single-line baseline", async ({ page }) => {
+  await openSeededThread(page);
+  const editor = page.getByTestId("composer-input");
+  const frame = page.getByTestId("composer-bar");
+  const send = page.getByTestId("send");
+  const position = (element: Locator) => element.evaluate(node => {
+    const { y, height } = node.getBoundingClientRect();
+    return { y, height };
+  });
+  const layout = async () => Promise.all([frame, editor, send].map(position));
+  await editor.click();
+  await page.keyboard.insertText("Keep ");
+  await expect(editor).toContainText("Keep");
+  const initial = await layout();
+  const prefix = editor.locator("span").filter({ hasText: /^Keep\s*$/ }).first();
+  const baseline = await position(prefix);
+  await page.keyboard.insertText("@tools-rich");
+  await page.getByTestId("mention-model:fake/tools-rich").click();
+  const model = page.getByTestId("mention-chip-model:fake/tools-rich");
+  await expect(model).toBeVisible();
+  expect(await layout()).toEqual(initial);
+  expect((await position(prefix)).y).toBe(baseline.y);
+  expect((await position(model)).height).toBeLessThan(baseline.height);
+  await page.keyboard.insertText(" **bold** and `code`");
+  await expect(editor.getByText("bold", { exact: true })).toHaveCSS("font-weight", "600");
+  expect(await layout()).toEqual(initial);
+  expect((await position(prefix)).y).toBe(baseline.y);
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText("# Keep");
+  await expect(editor.getByText("Keep", { exact: true }).last()).toHaveCSS("font-weight", "600");
+  expect(await layout()).toEqual(initial);
+  expect((await position(prefix)).y).toBe(baseline.y);
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.insertText("Second line");
+  await expect(editor).toContainText("Second line");
+  expect((await position(editor)).height).toBeGreaterThan(baseline.height);
+});
+
 test("composer renders Markdown and reveals only the syntax being edited", async ({ page }) => {
   await openSeededThread(page);
   const editor = page.getByTestId("composer-input");

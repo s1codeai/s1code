@@ -28,22 +28,22 @@ export {
 export type MarkdownStyle = "syntax" | "concealed" | "strong" | "emphasis" | "strike" | "code" | "heading" | "quote" | "marker" | "link" | "fence" | "cjkPunctuation";
 
 export const markdownWidgets = {
-  quote: "mr-2 h-[18px] w-0.5 rounded-full bg-line-2",
-  bullet: "mx-1 size-1.5 rounded-full bg-fg-2",
+  quote: "mr-2 h-[18px] w-0.5 align-middle rounded-full bg-line-2",
+  bullet: "mx-1 size-1.5 align-middle rounded-full bg-fg-2",
 };
 
 export const markdownClasses: Record<MarkdownStyle, string> = {
   syntax: "text-fg-4",
-  concealed: "text-[0px] text-transparent",
+  concealed: "text-[0px] leading-[0px] text-transparent",
   strong: "font-semibold",
   emphasis: "italic",
   strike: "line-through",
-  code: "rounded-(--radius-glyph) bg-surface-2 font-mono text-[13.5px]",
-  heading: "text-[18px] font-semibold",
+  code: "rounded-(--radius-glyph) bg-surface-2 font-mono text-[14px] leading-5",
+  heading: "font-semibold",
   quote: "italic text-fg-3",
   marker: "text-fg-3",
   link: "text-link underline",
-  fence: "rounded-(--radius-glyph) bg-surface-2 font-mono text-[13.5px] text-fg-2",
+  fence: "rounded-(--radius-glyph) bg-surface-2 font-mono text-[14px] leading-5 text-fg-2",
   cjkPunctuation: "font-[family-name:PingFang_SC,Hiragino_Sans_GB,Microsoft_YaHei,Noto_Sans_CJK_SC,sans-serif]",
 };
 
@@ -85,6 +85,7 @@ export function RichEditor(props: RichEditorProps) {
       }}
       style={{ maxHeight: composerTextMaxHeight() }}
       classes={{
+        nodes: { mention: "align-middle", attachment: "align-middle" },
         content: props.stacked ? "pl-3.5 pr-3" : undefined,
         placeholder: "text-fg-4",
         caret: "bg-fg-1",

@@ -52,7 +52,7 @@ export function Mention(props: MentionProps) {
   const tint = () => (props.kind === "model" ? brand(props.agentKind) : "ink");
   const textSize = () => {
     if (small()) return "text-[12px] leading-[18px]";
-    return message() ? bodyText() : "text-[15px] leading-6";
+    return message() ? bodyText() : "text-[14px] leading-5";
   };
   const look = () => (props.kind === "pullRequest" && props.state ? stateLooks[props.state] : undefined);
   const accent = (): Tone => look()?.tone ?? "link";
