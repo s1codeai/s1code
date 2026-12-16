@@ -3,7 +3,7 @@ use std::collections::HashSet;
 
 use crate::state::{LOCAL, STATE};
 use crate::uploads;
-use crate::view::item::{AttachmentView, attachment};
+use crate::view::item::{AttachmentView, SelectionContextView, attachment, selection_contexts};
 use nsh_core::prelude::*;
 use s1_client_core::draft::{Draft, DraftStore};
 use s1_protocol::attachment::{Attachment, AttachmentRejection};
@@ -200,6 +200,20 @@ pub fn add_context(thread_id: String, json: &str) -> Option<String> {
     edit(thread_id, |draft| draft.add_context(record))
 }
 
+pub fn contexts(key: &str) -> Vec<SelectionContextView> {
+    DRAFTS.with_borrow(|drafts| {
+        let Some(draft) = drafts.get(key) else {
+            return Vec::new();
+        };
+        let context = draft.context_for(draft.text());
+        selection_contexts(context.as_ref(), draft.text())
+    })
+}
+
+pub fn remove_context(key: String, id: &str) -> bool {
+    edit(key, |draft| draft.remove_context(id))
+}
+
 pub fn reference_offsets(thread_id: &str, text: &str) -> Vec<u32> {
     DRAFTS.with_borrow(|drafts| {
         drafts
@@ -211,6 +225,37 @@ pub fn reference_offsets(thread_id: &str, text: &str) -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn result_previews_are_scoped_and_survive_draft_restore() {
+        let local = key(LOCAL, "thr_a");
+        let remote = key("remote", "thr_a");
+        let record = |text| {
+            serde_json::json!({
+                "kind":"result","version":1,"contextId":"","label":"Table",
+                "itemId":"itm_1","format":"table","text":text
+            })
+            .to_string()
+        };
+        add_context(local.clone(), &record("local table")).unwrap();
+        add_context(remote.clone(), &record("remote table")).unwrap();
+        let saved = snapshot().unwrap();
+        assert_eq!(restore(&saved), DraftRestore::Complete);
+        let preview = contexts(&remote).remove(0);
+        assert_eq!(preview.excerpt, "remote table");
+        assert_eq!(preview.title, "Table");
+        assert_eq!(preview.source_item_id.as_deref(), Some("itm_1"));
+        assert_eq!(
+            preview.result_format,
+            Some(crate::codes::ResultFormat::Table)
+        );
+        assert!(preview.range.is_empty());
+        assert_eq!(preview.offsets, [0]);
+        assert!(remove_context(remote.clone(), &preview.context_id));
+        assert!(contexts(&remote).is_empty());
+        assert_eq!(contexts(&local)[0].excerpt, "local table");
+        set_text(local, String::new());
+    }
 
     #[test]
     fn unreadable_entries_do_not_erase_other_drafts_on_the_next_edit() {

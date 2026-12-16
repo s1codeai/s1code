@@ -26,21 +26,20 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitUntil(() => app.count("id:mermaid-diagram") === 2, { timeout: 10000 });
     expect(app.count("id:mermaid-block")).toBe(2);
     expect(app.count("id:mermaid-code")).toBe(0);
-    const showCode = zh ? "显示代码" : "Show code";
     const showDiagram = zh ? "显示图表" : "Show diagram";
-    expect(app.texts().filter((text) => text === showCode).length).toBe(2);
+    expect(app.count("id:mermaid-actions")).toBe(2);
     await app.press("id:mermaid-toggle >> nth=0");
-    await app.waitFor(`id:mermaid-toggle >> text:${showDiagram}`);
+    await app.waitUntil(() => app.accessibility("id:mermaid-toggle >> nth=0")?.label === showDiagram);
     expect(app.count("id:mermaid-code")).toBe(1);
     expect(app.count("id:mermaid-diagram")).toBe(1);
-    expect(app.count("id:mermaid-enlarge")).toBe(1);
+    expect(app.count("id:mermaid-enlarge")).toBe(2);
     await app.press("id:mermaid-toggle >> nth=0");
     await app.waitUntil(() => app.count("id:mermaid-diagram") === 2);
     await app.press("id:mermaid-enlarge >> nth=0");
     await app.waitFor("id:mermaid-enlarged");
     expect(app.texts()).toContain(zh ? "图表" : "Diagram");
     await app.press("id:dialog-close");
-    await app.waitFor("id:mermaid-dialog", { state: "gone" });
+    await app.waitFor("id:mermaid-preview", { state: "gone" });
     expect(missingKeys(app.texts())).toEqual([]);
   });
 }

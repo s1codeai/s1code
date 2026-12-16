@@ -232,7 +232,7 @@ test("sent messages show mentions inline and keep unknown tokens as text", async
 test("delegating from the composer inserts an editable model mention without sending", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 800, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
-  await app.type("id:composer-input", "Review parser changes.");
+  await app.type("id:composer-input", "Review parser changes. ");
   await app.press("id:plus-menu");
   await app.waitFor("id:composer-delegate");
   await app.press("id:composer-delegate");
@@ -337,7 +337,8 @@ test("choosing a skill inserts its invocation and provider commands only appear 
   await app.waitFor("id:mention-skill-review");
   await app.keyboard.press("enter");
   await app.waitFor("id:mention-list", { state: "gone" });
-  expect(app.texts().some((text) => text.includes("/review"))).toBe(true);
+  await app.waitFor("id:mention-chip-skill:/review >> text:review");
+  await app.waitUntil(() => (app.storage()["composer-drafts"] ?? "").includes("/review"));
   for (const key of "then /") await app.type("id:composer-input", key);
   await app.waitFor("id:mention-command-model");
   expect(app.shows("id:mention-provider-compact")).toBe(false);

@@ -185,15 +185,23 @@ fn root_owners(raw: &str, port: u16, local: SocketAddr) -> Result<Vec<Holder>, T
     }
     Ok(holders)
 }
-async fn can_publish(raw: &str, port: u16, local: SocketAddr) -> Result<(), TailnetFailure> {
+async fn can_publish<Fut>(
+    raw: &str,
+    port: u16,
+    local: SocketAddr,
+    connect: impl Fn((String, u16)) -> Fut,
+) -> Result<(), TailnetFailure>
+where
+    Fut: Future<Output = io::Result<TcpStream>>,
+{
     let holders = root_owners(raw, port, local)?;
     for owner in holders {
         match owner {
             Holder::Ours => (),
             Holder::Other => return Err(TailnetFailure::PortOccupied),
             Holder::Loopback(host, port) => {
-                if !matches!(tokio::time::timeout(PROBE_TIMEOUT,TcpStream::connect((host.as_str(),port))).await,Ok(Err(e)) if e.kind()==io::ErrorKind::ConnectionRefused)
-                {
+                let result = tokio::time::timeout(PROBE_TIMEOUT, connect((host, port))).await;
+                if !matches!(result, Ok(Err(e)) if e.kind() == io::ErrorKind::ConnectionRefused) {
                     return Err(TailnetFailure::PortOccupied);
                 }
             }
@@ -399,7 +407,7 @@ where
     }
     let local = target(bind);
     let config = output(executable, &["serve", "status", "--json"], STATUS_TIMEOUT).await?;
-    can_publish(&config, port, local).await?;
+    can_publish(&config, port, local, TcpStream::connect).await?;
     persist(&origin)?;
     output(
         executable,
@@ -754,23 +762,35 @@ esac
             r#"{"Web":{"host:443":{"Handlers":{"/":{"Path":"/files"}}}}}"#,
         ] {
             assert_eq!(
-                can_publish(raw, 443, local).await,
+                can_publish(raw, 443, local, TcpStream::connect).await,
                 Err(TailnetFailure::PortOccupied)
             );
         }
         assert_eq!(
-            can_publish("{", 443, local).await,
+            can_publish("{", 443, local, TcpStream::connect).await,
             Err(TailnetFailure::InvalidStatus)
         );
         assert!(matches!(
             holder(&local.port().to_string(), local),
             Holder::Ours
         ));
-        let dead = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        let proxy = tokio::net::TcpListener::bind(("127.0.0.1", 0))
             .await
             .unwrap();
-        let stale = serde_json::json!({"Web":{"node:443":{"Handlers":{"/":{"Proxy":dead.local_addr().unwrap().port().to_string()}}}}});
-        drop(dead);
-        can_publish(&stale.to_string(), 443, local).await.unwrap();
+        let port = proxy.local_addr().unwrap().port();
+        let mapping =
+            serde_json::json!({"Web":{"node:443":{"Handlers":{"/":{"Proxy":port.to_string()}}}}})
+                .to_string();
+        assert_eq!(
+            can_publish(&mapping, 443, local, TcpStream::connect).await,
+            Err(TailnetFailure::PortOccupied)
+        );
+        can_publish(&mapping, 443, local, |(host, target)| {
+            assert_eq!(host, "127.0.0.1");
+            assert_eq!(target, port);
+            std::future::ready(Err(io::ErrorKind::ConnectionRefused.into()))
+        })
+        .await
+        .unwrap();
     }
 }

@@ -5,15 +5,16 @@ import { classes, iconSize, tintTone, type Tone } from "./styles";
 type IconLook = {
   tone?: Tone;
   color?: string;
-  hoverTone?: "1" | "2";
+  hoverTone?: "1" | "2" | "reference";
   testID?: string;
 };
 
 export type IconProps = IconLook & ({ name: IconName; size?: 14 | 16 | 18 } | { name: MicroIconName; size: 12 });
 
-const hoverTints: Record<"1" | "2", string> = {
+const hoverTints: Record<NonNullable<IconLook["hoverTone"]>, string> = {
   "1": "group-selected:tint-fg-1",
   "2": "group-selected:tint-fg-2",
+  reference: "group-hover:tint-reference",
 };
 
 export function Icon(props: IconProps) {

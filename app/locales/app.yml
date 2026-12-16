@@ -10689,10 +10689,6 @@ render.showDiagram:
   en: "Show diagram"
   zh-CN: "显示图表"
 
-render.enlarge:
-  en: "Enlarge diagram"
-  zh-CN: "放大图表"
-
 render.diagram:
   en: "Diagram"
   zh-CN: "图表"
@@ -10700,3 +10696,97 @@ render.diagram:
 render.pageUnavailable:
   en: "%{title} can't be shown here"
   zh-CN: "此处无法显示「%{title}」"
+
+step.changedFile:
+  en: "Changed %{file}"
+  zh-CN: "改动 %{file}"
+
+step.sources.one:
+  en: "%{count} source"
+  zh-CN: "%{count} 个来源"
+
+step.sources.other:
+  en: "%{count} sources"
+  zh-CN: "%{count} 个来源"
+
+explore.steps.one:
+  en: "%{count} step"
+  zh-CN: "%{count} 步"
+
+explore.steps.other:
+  en: "%{count} steps"
+  zh-CN: "%{count} 步"
+
+explore.running:
+  en: "%{count} running"
+  zh-CN: "%{count} 项进行中"
+
+detail.toolImages.one:
+  en: "Tools returned %{count} image"
+  zh-CN: "工具返回 %{count} 张图片"
+
+detail.toolImages.other:
+  en: "Tools returned %{count} images"
+  zh-CN: "工具返回 %{count} 张图片"
+
+result.enlarge:
+  en: Enlarge
+  zh-CN: 放大
+result.command:
+  en: Command
+  zh-CN: 命令
+result.output:
+  en: Command output
+  zh-CN: 命令输出
+result.offline:
+  en: Only the end of the output is available offline.
+  zh-CN: 离线时只能查看输出末尾。
+result.partial:
+  en: Showing the last lines while the output loads.
+  zh-CN: 正在载入完整输出，暂时显示末尾片段。
+result.search:
+  en: Search results
+  zh-CN: 搜索结果
+result.code:
+  en: Code
+  zh-CN: 代码
+result.codeOptions:
+  en: Code display options
+  zh-CN: 代码显示选项
+result.lineNumbers:
+  en: Show line numbers
+  zh-CN: 显示行号
+result.table:
+  en: Table
+  zh-CN: 表格
+
+result.quote:
+  en: Add to follow-up
+  zh-CN: 引用到追问
+result.remove:
+  en: Remove reference
+  zh-CN: 移除引用
+result.unsupported:
+  en: This host does not support result references. Copy the text or update the host.
+  zh-CN: 当前主机不支持结果引用，请复制为文本或更新主机。
+result.truncated:
+  en: "… Content omitted …"
+  zh-CN: "… 已省略部分内容 …"
+result.shortened:
+  en: Added an excerpt. Use the reference menu to review it before sending.
+  zh-CN: 已引用部分内容。发送前可从引用菜单核对。
+result.htmlReference:
+  en: "%{title} (HTML attachment %{id})"
+  zh-CN: "%{title}（HTML 附件 %{id}）"
+
+result.draftUnavailable:
+  en: "This conversation cannot accept an image in the draft right now."
+  zh-CN: "当前对话暂时无法向草稿添加图片。"
+
+result.imageUnsupported:
+  en: "Only embedded PNG, JPEG, GIF, and WebP images can be quoted."
+  zh-CN: "仅支持引用内嵌的 PNG、JPEG、GIF 和 WebP 图片。"
+
+result.snapshot:
+  en: View quoted content
+  zh-CN: 查看引用内容

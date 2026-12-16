@@ -11,8 +11,10 @@ import { isNarrow } from "../../ui/layout";
 import { MessageText, type MessagePart } from "../../ui/MessageText";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
-import { messageSegments, type MessageSegment } from "../composer/richDraft";
+import { ThreadCatalog } from "../composer/catalog";
+import { messageSegments, type Invocations, type MessageSegment } from "../composer/richDraft";
 import { MessageAttachments } from "../composer/Attachments";
+import { ResultChip } from "../composer/ResultChip";
 import { agentName } from "../../shared/names";
 import { openFileInWorkbench } from "../../shared/panes";
 import { fileHint, modelReference, threadHint } from "./references";
@@ -28,6 +30,10 @@ function SelectionChip(props: { segment: Extract<MessageSegment, { kind: "contex
   const terminal = () => props.segment.contextKind === "terminal";
   const review = () => props.segment.contextKind === "review-comment";
   const label = () => selectionLabel(props.segment);
+  const kind = () => {
+    if (terminal()) return "terminal";
+    return review() ? "diff" : "file";
+  };
   const start = () => props.record.lineStart;
   const end = () => props.record.lineEnd;
   const lines = () => {
@@ -40,7 +46,7 @@ function SelectionChip(props: { segment: Extract<MessageSegment, { kind: "contex
       open={open()}
       onOpenChange={(value) => open.set(value)}
       trigger={<Mention
-        kind={terminal() ? "terminal" : "file"}
+        kind={kind()}
         label={label()}
         copyText={label()}
         place="message"
@@ -71,7 +77,15 @@ function selectionLabel(segment: Extract<MessageSegment, { kind: "context" }>) {
 function part(segment: MessageSegment, records: SelectionContextView[], envId: string): MessagePart {
   if (segment.kind === "context") {
     const record = records.find((entry) => entry.contextId === segment.contextId);
+    if (record && segment.contextKind === "result") {
+      return { kind: "custom", copyText: segment.label, render: () => (
+        <ResultChip label={segment.label} contextId={segment.contextId} record={record} />
+      ) };
+    }
     if (record) return { kind: "custom", copyText: selectionLabel(segment), render: () => <SelectionChip segment={segment} record={record} /> };
+  }
+  if (segment.kind === "skill" || segment.kind === "command") {
+    return { kind: "mention", mention: segment.kind, label: segment.text, copyText: segment.text };
   }
   if (segment.kind === "thread") {
     const threadId = segment.threadId;
@@ -95,9 +109,9 @@ function part(segment: MessageSegment, records: SelectionContextView[], envId: s
   return { kind: "text", text: plainContextText(segment.text) };
 }
 
-export function messageParts(text: string, envId: string, records: SelectionContextView[] = []): MessagePart[] {
+export function messageParts(text: string, envId: string, records: SelectionContextView[] = [], tokens?: Invocations): MessagePart[] {
   const offsets = new Set(records.flatMap((record) => record.offsets));
-  return messageSegments(text, offsets).map((segment) => part(segment, records, envId));
+  return messageSegments(text, offsets, 0, tokens).map((segment) => part(segment, records, envId));
 }
 
 export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: string) => boolean }) {
@@ -112,7 +126,8 @@ export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: str
     if (spec) void motion.play(spec);
   });
   const value = () => scope.item(props.itemId);
-  const parts = computed(() => messageParts(value()?.text ?? "", scope.envId() ?? "", value()?.selectionContext));
+  const catalog = ThreadCatalog();
+  const parts = computed(() => messageParts(value()?.text ?? "", scope.envId() ?? "", value()?.selectionContext, catalog?.invocations()));
   const pending = () => value()?.status === "pending";
   const undelivered = () => {
     const item = value();

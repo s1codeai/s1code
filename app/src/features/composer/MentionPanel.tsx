@@ -1,4 +1,6 @@
 import { reviewContextLabel, terminalContextLabel } from "./contextLabel";
+import { ResultChip } from "./ResultChip";
+import { invocationKind, messageSegments } from "./richDraft";
 import { effect, List, type ListRef, View, windowSize } from "nsh";
 import { t } from "nsh/i18n";
 import { agentOf } from "../../store/session";
@@ -40,6 +42,7 @@ export function MentionList(props: { width: number; suggestions: Suggestion[]; h
               <View class="h-6 justify-center px-2"><Txt tone="3" size="small">{kinds[entry().kind].heading()}</Txt></View>
             </If>
             <ListItem
+              reference
               testID={`mention-${entry().key}`}
               label={entry().label}
               selected={props.suggestions[props.highlighted]?.key === entry().key}
@@ -61,6 +64,10 @@ export function MentionList(props: { width: number; suggestions: Suggestion[]; h
 }
 
 export function MentionChip(props: { id: string; label: string; envId: string }) {
+  const result = () => {
+    const segment = messageSegments(props.id)[0];
+    return segment?.kind === "context" && segment.contextKind === "result" ? segment.contextId : undefined;
+  };
   const terminal = () => props.id.includes("](s1-context://v1/terminal/");
   const review = () => props.id.includes("](s1-context://v1/review-comment/");
   const file = () => props.id.includes("](./") || /^\[.*\]\(s1-context:\/\/v1\/(?:mention|review-comment)\//.test(props.id);
@@ -70,7 +77,11 @@ export function MentionChip(props: { id: string; label: string; envId: string })
     return match ? agentOf(match[1], props.envId) : undefined;
   };
   const kind = (): MentionKind => {
+    const invocation = invocationKind(props.id);
+    if (invocation) return invocation;
     if (model()) return "model";
+    if (review()) return "diff";
+    if (props.id.startsWith("[#")) return "pullRequest";
     if (terminal()) return "terminal";
     return file() ? "file" : "thread";
   };
@@ -79,12 +90,10 @@ export function MentionChip(props: { id: string; label: string; envId: string })
     return review() ? reviewContextLabel(props.label) : props.label;
   };
   return (
-    <Mention
-      testID={`mention-chip-${props.id}`}
-      kind={kind()}
-      agentKind={agent()?.kind}
-      label={label()}
-      place="composer"
-    />
+    <If when={result()} else={
+      <Mention testID={`mention-chip-${props.id}`} kind={kind()} agentKind={agent()?.kind} label={label()} place="composer" />
+    }>
+      {id => <ResultChip label={props.label} contextId={id()} />}
+    </If>
   );
 }

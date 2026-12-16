@@ -46,9 +46,11 @@ test("model suggestions merge reasoning variants into one family entry", async (
   ]);
 });
 
-test("codex skills are listed without the dollar sigil but keep it in the token", async () => {
-  const [skill] = slashSuggestions({ query: "rev", atStart: true, builtins: [], commands: [], skills: [{ name: "review", invoke: "$review" }] });
-  expect([skill?.label, skill?.token]).toEqual(["review", "$review"]);
+test("skills show their name and keep the provider invocation intact", () => {
+  for (const invoke of ["/review", "$review"]) {
+    const [skill] = slashSuggestions({ query: "rev", atStart: true, builtins: [], commands: [], skills: [{ name: "review", invoke }] });
+    expect([skill?.label, skill?.token]).toEqual(["review", invoke]);
+  }
 });
 
 test("thread suggestions carry a clean context link", async () => {

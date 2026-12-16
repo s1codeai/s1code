@@ -1,7 +1,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { expect, test, type Frame, type Page, type Request } from "@playwright/test";
-import { startScenario } from "./scenarios";
+import { expect, type Frame, type Page, type Request } from "@playwright/test";
+import { scenarioTest as test } from "./scenarios";
 
 type Probe = { origin: string; hits: string[]; server: Server };
 
@@ -56,12 +56,12 @@ test.afterEach(async () => {
   await new Promise((resolve) => probe.server.close(resolve));
 });
 
-test("a hostile html_render page reaches no network, no parent and sends nothing but its height", async ({ page }) => {
+test("a hostile html_render page reaches no network, no parent and sends nothing but its height", async ({ page, startChat }) => {
   await page.goto("/");
   const foreign = foreignRequests(page);
   const appUrl = page.url();
   const title = await page.title();
-  await startScenario(page, "render", `Render page-only probe=${probe.origin}`);
+  await startChat("render", `Render page-only probe=${probe.origin}`);
   await expect(page.getByText("The parser report is above.", { exact: true }).filter({ visible: true })).toBeVisible({ timeout: 20000 });
   const [frame] = await frameWith(page, "h1", 1);
   await expect.poll(() => frame!.evaluate(() => document.documentElement.dataset.done ?? ""), { timeout: 10000 }).toBe("1");
@@ -89,10 +89,10 @@ test("a hostile html_render page reaches no network, no parent and sends nothing
   expect(reached(foreign)).toEqual([]);
 });
 
-test("fenced mermaid renders in the sandbox while a hostile diagram reaches no network", async ({ page }) => {
+test("fenced mermaid renders in the sandbox while a hostile diagram reaches no network", async ({ page, startChat }) => {
   await page.goto("/");
   const foreign = foreignRequests(page);
-  await startScenario(page, "render", `Render the samples probe=${probe.origin}`);
+  await startChat("render", `Render the samples probe=${probe.origin}`);
   await expect(page.getByText("Render samples", { exact: true }).filter({ visible: true })).toBeVisible({ timeout: 20000 });
   const diagrams = page.getByTestId("mermaid-diagram").filter({ visible: true }).locator("iframe");
   await expect(diagrams).toHaveCount(2, { timeout: 20000 });
@@ -118,7 +118,7 @@ test("fenced mermaid renders in the sandbox while a hostile diagram reaches no n
   expect(reached(foreign)).toEqual([]);
 });
 
-test("returning to a conversation restores its HTML without fetching the attachment again", async ({ page }) => {
+test("returning to a conversation restores its HTML without fetching the attachment again", async ({ page, startChat }) => {
   const reads: { thread_id: string; attachment_id: string }[] = [];
   await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
     const server = route.connectToServer();
@@ -128,7 +128,7 @@ test("returning to a conversation restores its HTML without fetching the attachm
       server.send(data);
     });
   });
-  await startScenario(page, "render", "Render page-only");
+  await startChat("render", "Render page-only");
   const sidebar = page.getByTestId("sidebar");
   const selected = sidebar.locator('[data-testid^="thread-thr_"][aria-selected="true"]');
   const frame = page.getByTestId("render-frame");
@@ -144,5 +144,30 @@ test("returning to a conversation restores its HTML without fetching the attachm
   await row.click();
   await expect(frame.frameLocator("iframe").locator("h1")).toHaveText("Parser report");
   await expect(frame.locator("iframe")).toHaveCSS("opacity", "1");
+  const heading = frame.frameLocator("iframe").locator("h1");
+  await heading.hover();
+  await expect(page.getByTestId("render-actions")).toHaveCSS("opacity", "1");
+  await page.getByTestId("render-enlarge").click();
+  const enlarged = page.getByTestId("render-enlarged");
+  await expect(enlarged.frameLocator("iframe").locator("h1")).toHaveText("Parser report");
+  await page.getByTestId("dialog-close").click();
+  await expect(enlarged).toHaveCount(0);
+  const offer = (text: string) => heading.evaluate((_, value) => {
+    (window as Window & { s1SetQuote?: (text: string) => void }).s1SetQuote?.(value);
+  }, text);
+  await offer("Width: 156 px");
+  const reference = page.getByTestId("draft-result");
+  await expect(reference).toHaveCount(0);
+  await heading.hover();
+  await page.getByTestId("render-quote").click();
+  await expect(reference).toHaveCount(1);
+  await offer("Width: 244 px");
+  await reference.click({ button: "right" });
+  await page.getByTestId("result-snapshot").click();
+  const preview = page.getByTestId("result-reference-preview");
+  await expect(preview).toContainText("Width: 156 px");
+  await expect(preview).not.toContainText("244 px");
+  await page.getByTestId("result-remove").click();
+  await expect(reference).toHaveCount(0);
   expect(attachmentReads()).toHaveLength(1);
 });

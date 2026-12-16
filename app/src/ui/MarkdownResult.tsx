@@ -1,0 +1,77 @@
+import { computed, signal, View } from "nsh";
+import { TextView, type TextViewCodeBlock, type TextViewDocument, type TextViewProps, type TextViewTable } from "nsh/base";
+import { t } from "nsh/i18n";
+import { CodeView } from "./CodeView";
+import { IconButton } from "./IconButton";
+import { Popover } from "./Popover";
+import { ResultActions } from "./Result";
+import { well } from "./styles";
+import { Switch } from "./Switch";
+import { Txt } from "./Txt";
+
+function resultTitle(label: string, detail?: string) {
+  const value = detail?.replace(/\s+/g, " ").trim();
+  if (!value) return label;
+  const short = Array.from(value).slice(0, 40).join("");
+  return `${label} · ${short}${short.length < value.length ? "…" : ""}`;
+}
+
+export function CodeResult(props: { block: TextViewCodeBlock; small: boolean }) {
+  const wrap = signal(props.block.wrap === true);
+  const numbers = signal(true);
+  const options = signal(false);
+  const title = () => resultTitle(t("result.code"), props.block.language);
+  const body = (enlarged = false) => (
+    <View class={`overflow-hidden py-2.5 ${well}`} classList={{ "pl-2": !numbers() }}>
+      <CodeView
+        text={props.block.code}
+        path={props.block.language ?? ""}
+        inline={props.small ? "small" : "body"}
+        enlarged={enlarged}
+        lineNumbers={numbers()}
+        wrap={wrap()}
+      />
+    </View>
+  );
+  return (
+    <View class="group relative my-1 w-full" testID="code-block">
+      {body()}
+      <ResultActions raised title={title()} format="code" testID="code-block" text={() => props.block.code} preview={() => body(true)} pinned={options()}>
+        <Popover open={options()} onOpenChange={options.set} align="end" offset={5}
+          trigger={<IconButton testID="code-block-options" label={t("result.codeOptions")} icon="preferences"
+            size={24} iconSize={14} selected={options()} />}>
+          <View class="min-w-[182px] gap-3 px-3 py-2.5">
+            <View class="flex-row items-center gap-5">
+              <Txt grow>{t("files.wrap")}</Txt>
+              <Switch testID="code-block-wrap" label={t("files.wrap")} checked={wrap()} onChange={wrap.set} />
+            </View>
+            <View class="flex-row items-center gap-5">
+              <Txt grow>{t("result.lineNumbers")}</Txt>
+              <Switch testID="code-block-numbers" label={t("result.lineNumbers")} checked={numbers()} onChange={numbers.set} />
+            </View>
+          </View>
+        </Popover>
+      </ResultActions>
+    </View>
+  );
+}
+
+type TableProps = Pick<TextViewProps, "classes" | "renderCustom" | "renderImage" | "onLinkPress"> & { table: TextViewTable };
+
+export function TableActions(props: TableProps) {
+  const document = (): TextViewDocument => ({ blocks: [{ type: "table", ...props.table }] });
+  const title = computed(() => {
+    const head = props.table.head.slice(0, 2);
+    return resultTitle(t("result.table"), TextView.plainText({ blocks: [{ type: "table", head }] }));
+  });
+  const preview = () => (
+    <TextView selectable document={document()} classes={{ ...props.classes,
+      tableCell: "border-line-1 px-3 py-2 text-[16px] leading-6", tableHeaderCell: "text-[15px] font-medium text-fg-2",
+    }} class="w-full"
+      onLinkPress={props.onLinkPress} renderCustom={props.renderCustom} renderImage={props.renderImage} />
+  );
+  return (
+    <ResultActions title={title()} format="table" testID="table-block"
+      text={() => TextView.plainText(document())} preview={preview} />
+  );
+}

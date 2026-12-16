@@ -95,6 +95,9 @@ const BASE_CSS =
   ":where(:focus-visible){outline:2px solid var(--ring)}:focus-visible{outline-width:2px!important;outline-offset:-2px!important}";
 
 const HEIGHT_SCRIPT =
+  "window.s1SetQuote=function(text){if(window.nsh&&typeof text==='string'&&text.length<=4096)window.nsh.postMessage(JSON.stringify({quote:text}));};" +
+  "function s1Pointer(active){if(window.nsh)window.nsh.postMessage(active?'s1-hover-in':'s1-hover-out');}" +
+  "document.addEventListener('mouseenter',function(){s1Pointer(true);});document.addEventListener('mouseleave',function(){s1Pointer(false);});" +
   "(function(){var h=-1;function p(v){var b=window.nsh;if(b&&b.postMessage)b.postMessage(JSON.stringify({height:v}));}function s(){var r=document.documentElement,v=Math.ceil(r.scrollHeight>r.clientHeight?r.scrollHeight:r.getBoundingClientRect().height);if(v===h)return;h=v;p(v);}" +
   "window.s1Report=p;" +
   "window.s1Watch=function(){if(window.ResizeObserver){var o=new ResizeObserver(s);o.observe(document.documentElement);if(document.body)o.observe(document.body);else document.addEventListener(\"DOMContentLoaded\",function(){if(document.body)o.observe(document.body);});}document.addEventListener(\"DOMContentLoaded\",s);window.addEventListener(\"load\",s);if(document.body)s();};})();";
@@ -144,7 +147,7 @@ export function mermaidDocument(code: string, library: string, appearance: Appea
   });
 }
 
-export function readHeight(data: string): number | null {
+function frameField(data: string, field: string): unknown {
   let value: unknown;
   try {
     value = JSON.parse(data);
@@ -153,8 +156,18 @@ export function readHeight(data: string): number | null {
   }
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const keys = Object.keys(value);
-  if (keys.length !== 1 || keys[0] !== "height") return null;
-  const height: unknown = (value as { height: unknown }).height;
+  if (keys.length !== 1 || keys[0] !== field) return null;
+  return (value as Record<string, unknown>)[field];
+}
+
+export function readFrameQuote(data: string): string | null {
+  if (data.length > 24_600) return null;
+  const quote = frameField(data, "quote");
+  return typeof quote === "string" && quote.length <= 4096 && quote.trim() ? quote : null;
+}
+
+export function readHeight(data: string): number | null {
+  const height = frameField(data, "height");
   return typeof height === "number" && Number.isFinite(height) && height >= 0 ? height : null;
 }
 

@@ -1,5 +1,12 @@
 import { expect, test } from "nsh/test";
-import { clampHeight, mermaidDocument, readHeight, renderDocument, RENDER_POLICY } from "./renderPage";
+import { clampHeight, mermaidDocument, readFrameQuote, readHeight, renderDocument, RENDER_POLICY } from "./renderPage";
+
+test("interactive results may offer bounded plain text but cannot issue actions", () => {
+  expect(readFrameQuote('{"quote":"Width: 225 px"}')).toBe("Width: 225 px");
+  for (const data of ['{"quote":"a","open":"file"}', '{"quote":true}', '{"quote":""}', '{"height":1}', "bad", JSON.stringify({ quote: "a".repeat(4097) })]) {
+    expect(readFrameQuote(data)).toBe(null);
+  }
+});
 
 test("a page opens with the network-blocking policy before any of its own markup", () => {
   const page = renderDocument("<!DOCTYPE html><html><head><link rel=stylesheet href=https://x.test/a.css></head><img src=https://x.test/b.png>", "dark", { watch: true });

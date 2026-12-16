@@ -7,6 +7,7 @@ import { Button } from "../../ui/Button";
 import { CodeView } from "../../ui/CodeView";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
+import { ResultPane } from "../../ui/Result";
 import { Markdown } from "../../ui/Markdown";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
 import { PanelNote } from "../../ui/PanelBar";
@@ -192,9 +193,11 @@ export function FileBody(props: { path: string; doc: FileDoc }) {
                 />
               }
             >
-              <Scroll smoothWheel class="min-h-0 flex-1" contentClass="px-5 py-4" testID="file-markdown">
-                <Markdown text={value().text} resolveImage={threadImageResolver(currentEnvId(), currentThreadId(), props.path.split("/").slice(0, -1).join("/"))} />
-              </Scroll>
+              <ResultPane scope={JSON.stringify([currentEnvId(), currentThreadId(), props.path])} copy={copyText}>
+                <Scroll smoothWheel class="min-h-0 flex-1" contentClass="px-5 py-4" testID="file-markdown">
+                  <Markdown text={value().text} resolveImage={threadImageResolver(currentEnvId(), currentThreadId(), props.path.split("/").slice(0, -1).join("/"))} />
+                </Scroll>
+              </ResultPane>
             </If>
             <If when={value().truncated}>
               <View class="shrink-0 border-t border-line-1 px-3 py-2">

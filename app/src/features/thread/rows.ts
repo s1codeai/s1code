@@ -1,4 +1,5 @@
 import type { ItemKind, ItemView, TurnView } from "../../store/types";
+import { compactPaths, relativePath } from "./paths";
 import { shownElsewhere } from "./s1tools";
 
 export function isProviderFailure(item: ItemView): boolean {
@@ -15,7 +16,7 @@ export type Row =
   | { kind: "worktreeSetup"; key: string; gap: Gap }
   | { kind: "bubble"; key: string; gap: Gap; itemId: string }
   | { kind: "worked"; key: string; gap: Gap; turnId: string; durationMs: number; open: boolean; itemIds: string[] }
-  | { kind: "step"; key: string; gap: Gap; itemId: string; nested: boolean; tail?: true }
+  | { kind: "step"; key: string; gap: Gap; itemId: string; nested: boolean; tail?: true; names?: ReadonlyMap<string, string> }
   | { kind: "delegation"; key: string; gap: Gap; itemId: string }
   | { kind: "delegates"; key: string; gap: Gap; itemIds: string[]; open: boolean }
   | { kind: "explored"; key: string; groupKey: string; gap: Gap; itemIds: string[]; open: boolean; tail?: true }
@@ -33,6 +34,7 @@ export type RowInput = {
   ids: string[];
   item: (id: string) => ItemView | undefined;
   turns: TurnView[];
+  root?: string;
   isToggled: (key: string) => boolean;
   delegationActive?: (item: ItemView) => boolean;
 };
@@ -147,6 +149,11 @@ function rowGap(previous: Row | undefined, row: RowInit, newTurn: boolean): Gap 
 class Builder {
   rows: Row[] = [];
   private firstInTurn = 0;
+  readonly root: string | undefined;
+
+  constructor(root?: string) {
+    this.root = root;
+  }
 
   startTurn() {
     this.firstInTurn = this.rows.length;
@@ -162,6 +169,22 @@ function addDelegation(builder: Builder, value: ItemView) {
   builder.add({ kind: "delegation", key: `delegate:${value.itemId}`, itemId: value.itemId });
 }
 
+export function traceNames(items: ItemView[], root?: string) {
+  const paths = items.flatMap(item => {
+    if (item.kind === "readSearch" && item.action === "read") return [item.target];
+    if (item.kind !== "editDiff") return [];
+    return item.newPath ? [item.path, item.newPath] : [item.path];
+  });
+  return compactPaths(paths.filter(Boolean).map(path => relativePath(path, root)));
+}
+
+function addSteps(builder: Builder, items: ItemView[], nested: boolean) {
+  const names = traceNames(items, builder.root);
+  for (const entry of items) {
+    builder.add({ kind: "step", key: itemKey(entry.itemId), itemId: entry.itemId, nested, names });
+  }
+}
+
 function processRows(
   builder: Builder,
   items: ItemView[],
@@ -169,6 +192,10 @@ function processRows(
   mode: "grouped" | "flat" | "delegations",
   keep: (item: ItemView) => boolean = () => true,
 ) {
+  if (mode === "flat") {
+    addSteps(builder, items, false);
+    return;
+  }
   const shown = (item: ItemView | undefined) => !!item && isDelegation(item) && (mode !== "delegations" || keep(item));
   let index = 0;
   while (index < items.length) {
@@ -186,21 +213,25 @@ function processRows(
       let end = index + 1;
       while (delegate ? shown(items[end + 1]) : traceItem(items[end + 1])) end++;
       const run = items.slice(index, end + 1);
+      if (!delegate && run.filter(item => item.kind !== "thought").length === 1) {
+        addSteps(builder, run, false);
+        index = end + 1;
+        continue;
+      }
       const key = delegate ? `delegates:${current.itemId}` : exploreKey(current.itemId);
       const open = delegate ? !isToggled(key) : isToggled(key);
       const itemIds = run.map((item) => item.itemId);
       if (delegate) builder.add({ kind: "delegates", key, itemIds, open });
       else builder.add({ kind: "explored", key, groupKey: key, itemIds, open });
       if (open) {
-        for (const entry of run) {
-          if (delegate) addDelegation(builder, entry);
-          else builder.add({ kind: "step", key: itemKey(entry.itemId), itemId: entry.itemId, nested: true });
-        }
+        if (delegate) for (const entry of run) addDelegation(builder, entry);
+        else addSteps(builder, run, true);
       }
       index = end + 1;
       continue;
     }
     if (delegate) addDelegation(builder, current);
+    else if (traceItem(current)) addSteps(builder, [current], false);
     else if (isStep[current.kind] || current.wake) {
       builder.add({ kind: "step", key: itemKey(current.itemId), itemId: current.itemId, nested: false });
     } else if (current.kind === "agentMsg" || current.kind === "sentMessage") builder.add({ kind: "text", key: `text:${current.itemId}`, itemId: current.itemId });
@@ -215,9 +246,21 @@ export function canKeepLive(item: ItemView | undefined): boolean {
   return !!item && item.status === "completed" && !failedItem(item);
 }
 
+function latestLiveStep(rows: Row[], item: RowInput["item"]) {
+  for (let index = rows.length - 1; index >= 0; index--) {
+    const row = rows[index];
+    if (row?.kind !== "step") break;
+    const value = item(row.itemId);
+    if (!value || !traceItem(value)) break;
+    if (isLive(value)) return row;
+  }
+  return undefined;
+}
+
 function showsProgress(rows: Row[], key: string, item: RowInput["item"], active: (entry: ItemView) => boolean): boolean {
   const last = rows.at(-1);
-  const row = last?.kind === "step" && last.nested ? rows.findLast(entry => entry.kind === "explored") : last;
+  const latest = latestLiveStep(rows, item);
+  const row = last?.kind === "step" && last.nested ? rows.findLast(entry => entry.kind === "explored") : latest ?? last;
   if (!row) return false;
   switch (row.kind) {
     case "text":
@@ -231,13 +274,14 @@ function showsProgress(rows: Row[], key: string, item: RowInput["item"], active:
       return true;
     }
     case "explored": {
-      const running = row.itemIds.some(id => {
+      const running = row.open ? !!latest : row.itemIds.some(id => {
         const value = item(id);
         return value && isLive(value);
       });
       if (!running && !canKeepLive(item(row.itemIds.at(-1) ?? ""))) return false;
       row.key = key;
-      row.tail = true;
+      if (!row.open) row.tail = true;
+      else if (latest) latest.tail = true;
       return true;
     }
     case "delegation": {
@@ -262,7 +306,7 @@ function showsProgress(rows: Row[], key: string, item: RowInput["item"], active:
 }
 
 export function buildRows(input: RowInput): Row[] {
-  const builder = new Builder();
+  const builder = new Builder(input.root);
   const turns = new Map(input.turns.map((turn) => [turn.turnId, turn]));
   for (const group of groupByTurn(input, turns)) {
     builder.startTurn();

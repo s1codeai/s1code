@@ -509,13 +509,21 @@ async fn side_chat_delivers_selection_to_fake_provider_and_replays_original_cont
     let parent_id = h.answered_parent().await;
     let side = h.fork(&parent_id).await.unwrap();
     h.subscribe(&side.thread_id).await;
-    let text = "Explain [parser.rs](s1-context://v1/mention/mention_parser)";
+    let text = "Explain [parser.rs](s1-context://v1/mention/mention_parser) and [Example](s1-context://v1/result/result_example)";
     let context = s1_protocol::context::MessageContext::new(vec![
         s1_protocol::context::ContextRecord::Mention {
             version: 1,
             context_id: "mention_parser".into(),
             label: "parser.rs".into(),
             path: "src/parser.rs".into(),
+        },
+        s1_protocol::context::ContextRecord::Result {
+            version: 1,
+            context_id: "result_example".into(),
+            label: "Example".into(),
+            item_id: "itm_example".into(),
+            format: s1_protocol::context::ResultFormat::Code,
+            text: "parse_line(input)".into(),
         },
     ]);
     h.client
@@ -535,10 +543,13 @@ async fn side_chat_delivers_selection_to_fake_provider_and_replays_original_cont
     let prompt = driver.prompt().await;
     assert!(
         prompt.ends_with(concat!(
-            "Explain [Mention: parser.rs; ref=mention_parser]\n\n",
+            "Explain [Mention: parser.rs; ref=mention_parser] and [Result: Example; ref=result_example]\n\n",
             "<s1_context version=\"1\">\n",
             "<context kind=\"mention\" id=\"mention_parser\">\n",
-            "path: src/parser.rs\n</context>\n</s1_context>"
+            "path: src/parser.rs\n</context>\n",
+            "<context kind=\"result\" id=\"result_example\">\n",
+            "itemId: itm_example\nformat: code\nQuoted result:\n  parse_line(input)\n",
+            "</context>\n</s1_context>"
         )),
         "{prompt}"
     );
@@ -550,7 +561,8 @@ async fn side_chat_delivers_selection_to_fake_provider_and_replays_original_cont
         Connection::new(server_io),
     ));
     let (client, _events) = DaemonClient::over(Connection::new(client_io));
-    client.hello("side-chat-reconnect").await.unwrap();
+    let hello = client.hello("side-chat-reconnect").await.unwrap();
+    assert!(hello.capabilities.result_context);
     let subscription = client
         .request::<ThreadSubscribe>(&ThreadSubscribeParams {
             thread_id: side.thread_id,

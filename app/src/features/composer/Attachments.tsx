@@ -6,6 +6,7 @@ import { isUploading, retryUpload, uploadPercent, watchUploads } from "../../sto
 import { draftAttachments, uploadFailure } from "../../shared/drafts";
 import { sustained, watch } from "../../lib/reactive";
 import { ImagePreview } from "../../ui/ImagePreview";
+import { Mention } from "../../ui/Mention";
 import { FileIcon } from "../../ui/FileIcon";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
@@ -20,8 +21,12 @@ type DraftItem = AttachmentView & { thumbnail: Signal<string | null | undefined>
 export function draftMedia(key: () => string | null | undefined) {
   return computed<DraftItem[]>((previous) => {
     const attachments = draftAttachments(key());
-    if (previous && attachments.length === previous.length && attachments.every((item, i) => item.id === previous[i]?.id)) return previous;
-    return attachments.map((item) => previous?.find((old) => old.id === item.id) ?? { ...item, thumbnail: signal<string | null>() });
+    if (previous && attachments.length === previous.length
+      && attachments.every((item, i) => item.id === previous[i]?.id && item.offset === previous[i]?.offset)) return previous;
+    return attachments.map((item) => {
+      const old = previous?.find((entry) => entry.id === item.id);
+      return { ...item, thumbnail: old?.thumbnail ?? signal<string | null>() };
+    });
   });
 }
 
@@ -69,30 +74,28 @@ export function InlineAttachment(props: { item: DraftItem }) {
   const upload = () => uploads()[props.item.id];
   const uploading = sustained(() => isUploading(upload()), UPLOAD_DELAY_MS);
   const percent = () => uploading() ? uploadPercent([upload()]) : null;
-  const testID = () => `inline-attachment-${props.item.id}`;
+  const uploadID = () => `inline-upload-${props.item.id}`;
   return (
-    <View testID={testID()} accessibilityLabel={props.item.name} class="mx-px h-[22px] max-w-[240px] flex-row items-center gap-1 rounded-(--radius-glyph) bg-surface-2 px-1.5">
-      <If when={uploading() && !percent()} else={
-        <If when={props.item.thumbnail()} else={<FileIcon path={props.item.name} size={14} />}>
-          {(src) => <Image src={src()} role="image" accessibilityLabel={props.item.name} class="size-4 rounded-(--radius-glyph)" style={{ objectFit: "cover" }} />}
-        </If>
-      }>
-        <View testID={`${testID()}-waiting`} accessibilityLabel={t("attachment.uploading", { name: props.item.name })} class="size-4 items-center justify-center">
+    <Mention
+      kind="file" label={props.item.name} thumbnail={props.item.thumbnail()} place="composer"
+      testID={`inline-attachment-${props.item.id}`}
+      leading={uploading() && !percent() ? (
+        <View testID={`${uploadID()}-waiting`} accessibilityLabel={t("attachment.uploading", { name: props.item.name })} class="size-4 items-center justify-center">
           <Spinner size={14} tone="2" />
         </View>
-      </If>
-      <Txt shrink middle lines={1} opticalCenter={false}>{props.item.name}</Txt>
+      ) : undefined}
+    >
       <If when={percent()}>
         {(value) => (
-          <View testID={`${testID()}-uploading`} accessibilityLabel={t("attachment.uploading", { name: props.item.name })} class="w-7 shrink-0 items-end">
+          <View testID={`${uploadID()}-uploading`} accessibilityLabel={t("attachment.uploading", { name: props.item.name })} class="w-7 shrink-0 items-end">
             <Txt size="kbd" tone="3" tabular>{t("attachment.percent", { percent: value() })}</Txt>
           </View>
         )}
       </If>
       <If when={upload()?.stage === "failed"}>
-        <Icon name="alert-circle" size={14} tone="warning" testID={`${testID()}-failed`} />
+        <Icon name="alert-circle" size={14} tone="warning" testID={`${uploadID()}-failed`} />
       </If>
-    </View>
+    </Mention>
   );
 }
 
@@ -211,13 +214,10 @@ export function MessageAttachments(props: { envId: string; threadId: string; att
         </View>
       </If>
       <If when={files().length > 0}>
-        <View class="max-w-full flex-row flex-wrap justify-end gap-1.5">
+        <View class="max-w-full flex-row flex-wrap justify-end gap-1">
           <Each of={files()} key={(item) => item.id}>
             {(item) => (
-              <View class="h-7 flex-row items-center gap-1.5 rounded-full border border-line-2 bg-raised px-3">
-                <FileIcon path={item().name} size={14} />
-                <Txt size="small" lines={1} shrink>{item().name}</Txt>
-              </View>
+              <Mention kind="file" label={item().name} place="message" hint={{ label: item().name }} />
             )}
           </Each>
         </View>

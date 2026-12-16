@@ -461,15 +461,73 @@ impl Draft {
         })
     }
 
+    pub fn has_results(&self) -> bool {
+        self.context
+            .as_ref()
+            .is_some_and(MessageContext::has_results)
+    }
+
+    pub fn remove_context(&mut self, id: &str) -> bool {
+        if !self.context.as_ref().is_some_and(|context| {
+            context
+                .records
+                .iter()
+                .any(|record| record.context_id() == id)
+        }) {
+            return false;
+        }
+        let mut text = String::with_capacity(self.text.len());
+        let mut cursor = 0;
+        for reference in references(&self.text)
+            .into_iter()
+            .filter(|r| r.context_id == id)
+        {
+            let range = reference.range;
+            text.push_str(&self.text[cursor..range.start]);
+            cursor = range.end;
+            if (text.is_empty() || text.ends_with(char::is_whitespace))
+                && self.text[cursor..].starts_with(' ')
+            {
+                cursor += 1;
+            }
+            let at = text.encode_utf16().count() as u32;
+            let removed = self.text[range.start..cursor].encode_utf16().count() as u32;
+            for offset in self.attachment_offsets.values_mut() {
+                *offset -= offset.saturating_sub(at).min(removed);
+            }
+        }
+        if cursor == 0 {
+            return false;
+        }
+        text.push_str(&self.text[cursor..]);
+        self.set_text(text);
+        true
+    }
+
     pub fn add_context(&mut self, mut record: ContextRecord) -> Option<String> {
         let kind = record.kind();
         let producer = match &record {
             ContextRecord::Mention { path, .. } => path.clone(),
-            _ => serde_json::to_string(&record).ok()?,
+            ContextRecord::Result {
+                item_id,
+                format,
+                text,
+                ..
+            } => {
+                use sha2::{Digest, Sha256};
+                let digest = Sha256::digest(serde_json::to_vec(&(item_id, format, text)).ok()?);
+                format!("{digest:x}")
+            }
+            ContextRecord::Terminal { .. } | ContextRecord::ReviewComment { .. } => {
+                serde_json::to_string(&record).ok()?
+            }
         };
         let id = scoped_id(kind, &producer);
         match &mut record {
-            ContextRecord::Terminal {
+            ContextRecord::Result {
+                context_id, label, ..
+            }
+            | ContextRecord::Terminal {
                 context_id, label, ..
             }
             | ContextRecord::ReviewComment {
@@ -493,11 +551,14 @@ impl Draft {
             .iter_mut()
             .find(|existing| existing.context_id() == record.context_id())
         {
+            if matches!(record, ContextRecord::Result { .. }) {
+                return Some(existing.reference());
+            }
             let link = record.reference();
             *existing = record;
             return Some(link);
         }
-        if records.len() == CONTEXT_RECORD_LIMIT {
+        if records.len() >= CONTEXT_RECORD_LIMIT {
             return None;
         }
         let link = record.reference();
@@ -820,6 +881,48 @@ mod tests {
         );
         draft.remove_attachments(&["a".into()]);
         assert!(draft.is_empty());
+    }
+
+    #[test]
+    fn result_snapshots_stay_distinct_and_removal_moves_only_later_attachments() {
+        let snapshot = |text: &str, label: &str| {
+            serde_json::from_value(serde_json::json!({
+                "kind":"result", "version":1, "contextId":"", "itemId":"itm_1",
+                "format":"output", "label":label, "text":text
+            }))
+            .unwrap()
+        };
+        let mut draft = Draft::default();
+        draft.set_text("🎨 Explain".into());
+        let first = draft.add_context(snapshot("first", "Output")).unwrap();
+        let same = draft.add_context(snapshot("first", "Other label")).unwrap();
+        assert_eq!(same, first);
+        let second = draft.add_context(snapshot("second", "Output")).unwrap();
+        assert_ne!(first, second);
+        let example = format!("`{first}`");
+        draft.set_text(format!("{}{}", draft.text(), example));
+        draft.add_attachment(image("before", 8)).unwrap();
+        draft.add_attachment(image("after", 8)).unwrap();
+        let end = draft.text().encode_utf16().count() as u32;
+        draft.position_attachments(&[("before".into(), 2), ("after".into(), end)]);
+        let mut draft: Draft =
+            serde_json::from_str(&serde_json::to_string(&draft).unwrap()).unwrap();
+        let original = draft.context_for(draft.text()).unwrap();
+        assert_eq!(original.records.len(), 2);
+        assert!(draft.remove_context(original.records[0].context_id()));
+        assert!(!draft.remove_context(original.records[0].context_id()));
+        assert_eq!(draft.text(), format!("🎨 Explain {second} {example}"));
+        assert_eq!(draft.attachment_offset("before"), Some(2));
+        assert_eq!(
+            draft.attachment_offset("after"),
+            Some(draft.text().encode_utf16().count() as u32)
+        );
+        assert_eq!(
+            draft.context_for(draft.text()).unwrap().records,
+            original.records[1..]
+        );
+        draft.set_text("Done".into());
+        assert!(draft.context_for(&second).is_none());
     }
 
     #[test]

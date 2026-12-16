@@ -16,6 +16,8 @@ import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
 import { addsToLine, backgroundLine, runningOutput, splitWork, userLine, workHeading } from "./background";
 import { StepDetail } from "./Steps";
+import { ResultContext, ResultSource } from "../../ui/Result";
+import { ShellCommand } from "./ToolDetail";
 
 const STOP_RETRY_MS = 10_000;
 const TICK_MS = 1_000;
@@ -56,7 +58,7 @@ function Section(props: { work: BackgroundWorkView; thread: ThreadView; onOpen: 
       <If when={props.work.command}>
         {(command) => (
           <View class="rounded-(--radius-row) bg-surface-2 px-2.5 py-2">
-            <Txt size="code" tone="2">{command()}</Txt>
+            <ShellCommand command={command()} />
           </View>
         )}
       </If>
@@ -88,6 +90,7 @@ export function BackgroundWorkLine() {
   const line = () => backgroundLine(split().rest);
   const forUser = () => userLine(split().user);
   const open = signal(false);
+  const results = ResultContext();
   const stopping = signal(false);
   const retry = pending();
   watch(() => work().length === 0, (empty) => {
@@ -181,7 +184,7 @@ export function BackgroundWorkLine() {
         )}
       </NoticeSlot>
       <Dialog
-        open={open()}
+        open={open() && !results?.reading()}
         title={t("background.dialogTitle")}
         dismissLabel={t("common.close")}
         testID="background-work-dialog"
@@ -198,7 +201,11 @@ export function BackgroundWorkLine() {
         <If when={thread()}>
           {(owner) => (
             <Each of={work()} key={(item) => item.taskId}>
-              {(item) => <Section work={item()} thread={owner()} onOpen={() => open.set(false)} />}
+              {(item) => (
+                <ResultSource.Provider value={() => item().itemId ?? ""}>
+                  <Section work={item()} thread={owner()} onOpen={() => open.set(false)} />
+                </ResultSource.Provider>
+              )}
             </Each>
           )}
         </If>

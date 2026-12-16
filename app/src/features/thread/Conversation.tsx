@@ -1,6 +1,10 @@
-import { cleanup, computed, List, signal, untracked, View, type ListRef, type ScrollEvent } from "nsh";
+import { cleanup, computed, List, signal, untracked, View, type ListRef, type ScrollEvent, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { moving, Pop } from "../../ui/motion";
+import { ResultLocator, ResultSource, type ResultPosition } from "../../ui/Result";
+import { resultNavigation } from "./resultNavigation";
+import { resultExcerpt } from "./ThreadResults";
+import { ChatControls } from "../../ui/styles";
 import { EdgeFade } from "./EdgeFade";
 import { FloatingIconButton } from "../../ui/IconButton";
 import { Button } from "../../ui/Button";
@@ -10,7 +14,7 @@ import { Tip } from "../../ui/Tip";
 import { errorStatus, StatusLine } from "../../ui/Status";
 import { rememberRecent } from "../../lib/collections";
 import { latest, watch } from "../../lib/reactive";
-import { threadKey } from "../../store/session";
+import { rootOf, threadKey } from "../../store/session";
 import { distanceToEnd, endSlack, estimatedRow, followsEnd, jumpToEnd, jumpToMessage, readingOffset } from "./reading";
 import { isExpanded, lastToggled } from "./expanded";
 import { AgentText } from "./AgentText";
@@ -70,7 +74,7 @@ function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row, fresh: (
     case "delegates":
       return <SubagentGroup rowKey={as<"delegates">().key} itemIds={as<"delegates">().itemIds} open={as<"delegates">().open} />;
     case "step":
-      return <ItemStep itemId={as<"step">().itemId} nested={as<"step">().nested} tail={as<"step">().tail === true} />;
+      return <ItemStep itemId={as<"step">().itemId} nested={as<"step">().nested} tail={as<"step">().tail === true} names={as<"step">().names} />;
     case "explored":
       return <ExploredStep rowKey={as<"explored">().groupKey} itemIds={as<"explored">().itemIds} open={as<"explored">().open} tail={as<"explored">().tail === true} />;
     case "text":
@@ -88,19 +92,49 @@ function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row, fresh: (
   }
 }
 
-function RowView(props: { scope: ThreadScope; row: () => Row; spaceAfter: Gap; fresh: (key: string) => boolean }) {
+function RowView(props: {
+  scope: ThreadScope;
+  row: () => Row;
+  spaceAfter: Gap;
+  fresh: (key: string) => boolean;
+  navigation: ReturnType<typeof resultNavigation>;
+  visible: boolean;
+}) {
+  let rowView: ViewRef | undefined;
+  const source = () => {
+    const row = props.row();
+    return row && "itemId" in row ? row.itemId : "";
+  };
   const kind = computed<Row["kind"]>((previous) => props.row()?.kind ?? previous ?? "working");
+  const locator = computed<ResultPosition | undefined>(() => {
+    const target = props.navigation.current();
+    if (!target || target.itemId !== source() || !props.visible) return undefined;
+    return async (format, text, view) => {
+      if (!rowView || target.format !== format) return false;
+      if (format !== "output" && format !== "html" && resultExcerpt(text(), format) !== target.excerpt) return false;
+      return props.navigation.align(target, rowView, view);
+    };
+  });
   return (
     <View
+      ref={view => { rowView = view; }}
       class={`w-full self-center ${readingGutter}`}
       style={{ maxWidth: columnWidth, paddingBottom: props.spaceAfter }}
     >
-      {() => rowBody(props.scope, kind(), props.row, props.fresh)}
+      <ResultSource.Provider value={source}>
+        <ResultLocator.Provider value={locator}>
+          {() => rowBody(props.scope, kind(), props.row, props.fresh)}
+        </ResultLocator.Provider>
+      </ResultSource.Provider>
     </View>
   );
 }
 
 export function Conversation() {
+  return <ChatControls.Provider value={true}><Transcript /></ChatControls.Provider>;
+}
+
+function Transcript() {
   const scope = ThreadScopeContext();
   const hasSetup = computed(() => Boolean(scope.thread()?.worktreeSetup));
   const rows = computed(() => {
@@ -109,6 +143,7 @@ export function Conversation() {
       ids: scope.itemIds(),
       item: scope.itemForRowLayout,
       turns,
+      root: rootOf(scope.thread()),
       isToggled: (key) => isExpanded(scope.threadId(), key),
       delegationActive: subagentActive,
     });
@@ -137,6 +172,7 @@ export function Conversation() {
   const away = signal(false);
   const above = signal(false);
   const below = signal(false);
+  const atMessageStart = signal(false);
   let list: ListRef | null = null;
   let viewport = 0;
   let lastScroll: ScrollSample | undefined;
@@ -171,6 +207,7 @@ export function Conversation() {
       if (!fresh() || !position) return;
       const row = items[position.index];
       if (!row) return;
+      atMessageStart.set(row.kind === "bubble" && Math.abs(position.offset) <= endSlack);
       const offset = readingOffset(position.offset, reading?.key === row.key ? reading : undefined, event);
       reading = { index: position.index, offset, key: row.key, event };
       if (current && !untracked(follow)) rememberRecent(positions, current, reading, 50);
@@ -194,6 +231,7 @@ export function Conversation() {
       scrollingBack = false;
       above.set(false);
       below.set(false);
+      atMessageStart.set(false);
       away.set(false);
       pin(!restore);
     }
@@ -238,12 +276,18 @@ export function Conversation() {
       track();
     });
   });
-  const jump = (anchor: Anchor) => {
-    if (!list) return;
+  const beginJump = () => {
     move();
+    measure();
     settling = false;
     scrollingBack = false;
     pin(false);
+  };
+  const navigation = resultNavigation(scope, rows, () => list, beginJump);
+  const jump = (anchor: Anchor) => {
+    if (!list) return;
+    navigation.cancel();
+    beginJump();
     jumpToMessage(list, anchor.index, visible(), viewport, moving(), reading);
   };
   cleanup(() => { move(); measure(); });
@@ -287,6 +331,7 @@ export function Conversation() {
         onLoadMoreAtStart={prefetch}
         onWheel={({ delta }) => {
           if (delta.y === 0) return;
+          navigation.cancel();
           scrollingBack = delta.y < 0;
           if (scrollingBack && above()) pin(false);
           prefetch();
@@ -320,9 +365,12 @@ export function Conversation() {
         contentClass="pt-4 pb-14"
         class="flex-1"
       >
-        {(row, index) => <RowView scope={scope} row={row} spaceAfter={rows()[index() + 1]?.gap ?? 0} fresh={fresh} />}
+        {(row, index) => (
+          <RowView scope={scope} row={row} spaceAfter={rows()[index() + 1]?.gap ?? 0} fresh={fresh}
+            navigation={navigation} visible={index() >= visible().first && index() <= visible().last} />
+        )}
       </List>
-      <EdgeFade edge="top" visible={above()} testID={scopedTestId(scope, "fade-top")} />
+      <EdgeFade edge="top" visible={above() && !atMessageStart()} testID={scopedTestId(scope, "fade-top")} />
       <EdgeFade edge="bottom" visible={below()} testID={scopedTestId(scope, "fade-bottom")} />
       <If when={scope.role === "main" && !isNarrow()}>
         <NavRail anchors={anchors()} active={active()} onJump={jump} />

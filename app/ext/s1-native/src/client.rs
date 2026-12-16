@@ -71,6 +71,7 @@ use crate::view::env::{
 };
 use crate::view::item::{
     AnswerView, AttachmentView, CommandOutputView, ItemUpdate, ItemView, SecretValueView,
+    SelectionContextView,
 };
 use crate::view::thread::{
     ApprovalView, MessageOptions, ThreadListUpdate, ThreadOptions, ThreadView, TurnView,
@@ -1252,6 +1253,18 @@ impl Client {
 
     pub fn draft_add_context(thread_id: String, json: String) -> Option<String> {
         drafts::add_context(thread_id, &json)
+    }
+
+    pub fn draft_contexts(key: String) -> Vec<SelectionContextView> {
+        drafts::contexts(&key)
+    }
+
+    pub fn draft_remove_context(key: String, context_id: String) -> bool {
+        drafts::remove_context(key, &context_id)
+    }
+
+    pub fn supports_result_context(env_id: String) -> bool {
+        actions::supports_result_context(&env_id)
     }
 
     pub fn draft_reference_offsets(thread_id: String, text: String) -> Vec<u32> {

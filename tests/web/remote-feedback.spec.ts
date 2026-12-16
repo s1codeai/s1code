@@ -245,10 +245,14 @@ for (const width of [1200, 420]) {
     const title = `A steady place at ${width}px`;
     await startScenario(page, "attach", title);
     const chat = page.getByTestId("conversation");
-    const answers = chat.getByText("No attachments or file mentions.").filter({ visible: true });
+    const answerText = "No attachments or file mentions.";
+    const answers = chat.getByText(answerText).filter({ visible: true });
     const footer = chat.getByTestId("copy-answer").filter({ visible: true });
     await expect(answers).toHaveCount(1);
     await expect(footer).toHaveCount(1);
+    const firstId = await chat.getByTestId(/^answer-itm_/).filter({ visible: true }).first().getAttribute("data-testid");
+    const first = page.getByTestId(firstId!);
+    const anchor = first.getByText(answerText).filter({ visible: true });
     await page.setViewportSize({ width, height: 800 });
     await expect(page.getByTestId(width < 600 ? "open-drawer" : "sidebar")).toBeVisible();
     const text = "Does this move?";
@@ -263,12 +267,17 @@ for (const width of [1200, 420]) {
     await expect(bubble).toHaveCount(1);
     const confirm = await sent.promise;
     const distance = async () => {
-      const tops = await answers.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().top));
-      return Math.round((await bubble.boundingBox())!.y - Math.min(...tops));
+      await expect(anchor).toBeInViewport();
+      await expect(bubble).toBeInViewport();
+      const [message, previous] = await Promise.all([bubble.boundingBox(), anchor.boundingBox()]);
+      return Math.round(message!.y - previous!.y);
     };
     const before = await distance();
     if (width > 600) await expect.poll(() => footer.evaluate((node) => node.checkVisibility({ opacityProperty: true }))).toBe(false);
     confirm();
+    const reply = chat.getByTestId("answer-row").filter({ hasNot: first, visible: true }).getByTestId("copy-answer");
+    await expect(reply).toHaveCount(1);
+    await expect(reply).toBeInViewport();
     await expect(answers).toHaveCount(2);
     expect(await distance()).toBe(before);
     await page.setViewportSize({ width: 1200, height: 800 });

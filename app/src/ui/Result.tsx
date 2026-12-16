@@ -1,0 +1,193 @@
+import { cleanup, context, keymap, Scroll, signal, View, type JSX, type ViewRef } from "nsh";
+import { t } from "nsh/i18n";
+import { nextFrame, pending } from "../lib/timers";
+import { watch } from "../lib/reactive";
+import { IconButton } from "./IconButton";
+import { ChatControls, floating } from "./styles";
+import { Txt } from "./Txt";
+
+type Area = { width: number; height: number };
+type Preview = (size: () => Area) => JSX.Element;
+type Reader = { title: string; testID: string; render: Preview; image?: boolean; trigger?: ViewRef; remove?: () => void };
+
+export type ResultFormat = "code" | "table" | "mermaid" | "command" | "output" | "diff" | "text" | "html" | "image";
+
+export type ResultQuote = { itemId: string; format: ResultFormat; title: string; value: string };
+export const ResultSource = context<() => string>(() => "");
+export type ResultPosition = (format: ResultFormat, text: () => string, view: ViewRef) => Promise<boolean>;
+export const ResultLocator = context<() => ResultPosition | undefined>(() => undefined);
+
+type ResultHost = {
+  reading: () => boolean;
+  quote?: (quote: ResultQuote) => void;
+  open: (reader: Reader) => void;
+  copy: (text: string) => void;
+};
+
+export const ResultContext = context<ResultHost | null>(null);
+
+const activeActions = signal<object | null>(null);
+
+export function trackingResultPointer() {
+  return activeActions() !== null;
+}
+
+export function clearResultPointer() {
+  activeActions.set(null);
+}
+
+export function framePointer() {
+  const token = {};
+  const hovered = () => activeActions() === token;
+  const leave = () => { if (hovered()) clearResultPointer(); };
+  cleanup(leave);
+  return { hovered, change: (over: boolean) => over ? activeActions.set(token) : leave() };
+}
+
+let dismiss: (() => void) | undefined;
+
+export function dismissResult() {
+  dismiss?.();
+}
+
+function ReaderView(props: { reader: Reader; close: () => void }) {
+  const area = signal<Area>({ width: 0, height: 0 });
+  let closeButton: ViewRef | undefined;
+  nextFrame(() => closeButton?.focus());
+  keymap.bind("escape", props.close, { when: "always", overFocused: true });
+  return (
+    <View testID={props.reader.testID} class="absolute inset-0 z-30 overflow-hidden bg-background"
+      onTouchStart={event => event.stopPropagation()}>
+      <View class="absolute inset-0" testID="result-backdrop" onPress={props.close} />
+      <View style={{ pointerEvents: "box-none" }} class="h-11 shrink-0 flex-row items-center gap-2 pl-4 pr-2">
+        <View class="flex-1" style={{ pointerEvents: "none" }}><Txt size="small" tone="3" lines={1} middle>{props.reader.title}</Txt></View>
+        <If when={props.reader.remove}>
+          {(remove) => <IconButton icon="trash" size={28} label={t("result.remove")} testID="result-remove"
+            onPress={() => { props.close(); remove()(); }} />}
+        </If>
+        <IconButton icon="close" size={28} label={t("common.close")} onPress={props.close}
+          testID="dialog-close" buttonRef={button => { closeButton = button; }} />
+      </View>
+      <View class="mx-4 mb-4 min-h-0 flex-1 items-center justify-center"
+        style={{ pointerEvents: "box-none" }} onLayout={({ bounds }) => area.set(bounds.size)}>
+        <If when={area().height > 0 && area().width > 0}>
+          <If when={props.reader.image} else={
+            <Scroll testID="result-subject" maximumZoomScale={4} smoothWheel class="max-h-full min-h-0 w-full shrink" contentClass="w-full">
+              {props.reader.render(area)}
+            </Scroll>
+          }>
+            {props.reader.render(area)}
+          </If>
+        </If>
+      </View>
+    </View>
+  );
+}
+
+export function ResultPane(props: { scope: string; quote?: ResultHost["quote"]; copy: (text: string) => void; children: JSX.Element }) {
+  const reader = signal<Reader | null>(null);
+  const clear = () => {
+    if (dismiss === clear) dismiss = undefined;
+    reader.set(null);
+  };
+  const close = () => {
+    const trigger = reader()?.trigger;
+    clear();
+    trigger?.focus();
+  };
+  const open = (next: Reader) => {
+    dismissResult();
+    dismiss = clear;
+    reader.set(next);
+  };
+  watch(() => props.scope, clear);
+  cleanup(clear);
+  return (
+    <ResultContext.Provider value={{ open, reading: () => !!reader(), quote: props.quote, copy: props.copy }}>
+      {props.children}
+      <If when={reader()}>
+        {(current) => (
+          <ChatControls.Provider value={!!props.quote}>
+            <ReaderView reader={current()} close={close} />
+          </ChatControls.Provider>
+        )}
+      </If>
+    </ResultContext.Provider>
+  );
+}
+
+type ActionProps = {
+  title: string;
+  format: ResultFormat;
+  testID: string;
+  text?: () => string;
+  quoteText?: () => string;
+  preview?: Preview;
+  children?: JSX.Element;
+  pinned?: boolean;
+  raised?: boolean;
+};
+
+export function ResultActions(props: ActionProps) {
+  const host = ResultContext();
+  const source = ResultSource();
+  const quote = () => props.quoteText ?? props.text;
+  const focus = framePointer();
+  const locate = ResultLocator();
+  const located = signal(false);
+  const reset = pending();
+  let anchor: ViewRef | undefined;
+  watch(locate, position => {
+    if (!position) return;
+    nextFrame(() => {
+      const text = quote();
+      if (!text || !anchor) return;
+      void position(props.format, text, anchor).then(found => {
+        if (!found) return;
+        located.set(true);
+        reset.after(1400, () => located.set(false));
+      });
+    });
+  });
+  const canQuote = () => !!host?.quote && !!quote() && (props.format === "image" || source().length > 0);
+  let trigger: ViewRef | undefined;
+  const enlarge = () => {
+    const render = props.preview;
+    if (render) host?.open({ title: props.title, testID: `${props.testID}-preview`, render, trigger, image: props.format === "image" });
+  };
+  return (
+    <If when={host}>
+      <If when={located()}>
+        <View testID="result-location" class="pointer-events-none absolute left-0 top-0 z-10 h-6 w-0.5 rounded-full bg-reference" />
+      </If>
+      <View class={`absolute right-1 z-10 flex-row items-center rounded-(--radius-compact) p-0.5 shadow-sm ${floating}`}
+        ref={view => { anchor = view; }}
+        onFocusIn={() => focus.change(true)}
+        onFocusOut={() => focus.change(false)}
+        classList={{
+          "top-0": !props.raised,
+          "-top-2": !!props.raised,
+          "opacity-0": !props.pinned && !focus.hovered(),
+          "group-hover:opacity-100": !trackingResultPointer(),
+        }}
+        testID={`${props.testID}-actions`}>
+        <If when={canQuote()}>
+          <IconButton icon="reply" label={t("result.quote")} size={24} iconSize={14}
+            testID={`${props.testID}-quote`}
+            onPress={() => host?.quote?.({ itemId: source(), title: props.title, format: props.format, value: quote()?.() ?? "" })} />
+        </If>
+        <If when={props.text}>
+          {(text) => (
+            <IconButton icon="copy" label={t("thread.copy")} size={24} iconSize={14}
+              testID={`${props.testID}-copy`} onPress={() => host?.copy(text()())} />
+          )}
+        </If>
+        <If when={props.preview}>
+          <IconButton icon="maximize" label={t("result.enlarge")} size={24} iconSize={14}
+            testID={`${props.testID}-enlarge`} buttonRef={button => { trigger = button; }} onPress={enlarge} />
+        </If>
+        {props.children}
+      </View>
+    </If>
+  );
+}

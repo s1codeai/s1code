@@ -1,19 +1,24 @@
-import { Text, View } from "nsh";
+import { Image, View, type JSX } from "nsh";
 import { AgentLogo, hasLogo } from "./AgentLogo";
 import { FileIcon } from "./FileIcon";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
-import { bodyText, textTone, type Tone } from "./styles";
+import { referenceHover, type Tone } from "./styles";
 import { Tip } from "./Tip";
+import { Txt, type TxtSize } from "./Txt";
 
 export type MentionPlace = "composer" | "message";
-export type MentionKind = "model" | "thread" | "file" | "terminal" | "pullRequest" | "issue";
+export type MentionKind = "model" | "thread" | "file" | "terminal" | "pullRequest" | "issue" | "skill" | "command"
+  | "code" | "table" | "diagram" | "output" | "diff" | "text" | "html";
 export type MentionState = "open" | "draft" | "merged" | "closed";
 export type MentionHint = { label: string; detail?: string };
 
 export type MentionProps = {
   kind: MentionKind;
   agentKind?: string;
+  thumbnail?: string | null;
+  leading?: JSX.Element;
+  children?: JSX.Element;
   label: string;
   place: MentionPlace;
   size?: "body" | "small";
@@ -24,12 +29,24 @@ export type MentionProps = {
   onPress?: () => void;
 };
 
-const kindIcons: Record<Exclude<MentionKind, "model">, IconName> = {
+const labelSizes: Record<MentionPlace, TxtSize> = { composer: "level", message: "nav" };
+
+const marks: Record<MentionKind, IconName | "csv" | "drawio"> = {
+  model: "model",
+  thread: "chat",
   terminal: "terminal",
   file: "file",
-  thread: "chat",
   pullRequest: "pull-request",
   issue: "pending",
+  skill: "zap",
+  command: "terminal",
+  code: "code",
+  table: "csv",
+  diagram: "drawio",
+  output: "terminal",
+  diff: "diff",
+  text: "file",
+  html: "web",
 };
 
 const stateLooks: Record<MentionState, { icon: IconName; tone: Tone }> = {
@@ -39,56 +56,56 @@ const stateLooks: Record<MentionState, { icon: IconName; tone: Tone }> = {
   closed: { icon: "pull-request", tone: "destructive" },
 };
 
-function brand(agentKind: string | undefined): "claude" | "gemini" | "deepseek" | "ink" {
-  if (agentKind === "claude") return "claude";
-  if (agentKind === "agy" || agentKind === "gemini") return "gemini";
-  if (agentKind === "dsh") return "deepseek";
-  return "ink";
+const accents: Partial<Record<MentionKind, Tone>> = {
+  code: "merged",
+  model: "link",
+  skill: "diff-orange",
+  thread: "link",
+  command: "3",
+  diff: "success",
+  html: "link",
+};
+
+function mark(props: MentionProps) {
+  const kind = props.kind;
+  const id = `reference-icon-${kind}`;
+  if (kind === "model" && props.agentKind && hasLogo(props.agentKind)) {
+    return <AgentLogo kind={props.agentKind} size={14} testID={id} />;
+  }
+  if (props.thumbnail) {
+    return <Image src={props.thumbnail} role="image" accessibilityLabel={props.label} class="size-4 rounded-(--radius-glyph)" style={{ objectFit: "cover" }} />;
+  }
+  if (kind === "file") return <FileIcon path={props.label.replace(/:\d+(?::\d+)?$/, "")} size={14} testID={id} />;
+  const icon = marks[kind];
+  if (icon === "csv" || icon === "drawio") return <FileIcon glyph={icon} size={14} testID={id} />;
+  const state = kind === "pullRequest" && props.state ? stateLooks[props.state] : undefined;
+  return <Icon name={state?.icon ?? icon} size={14} tone={state?.tone ?? accents[kind] ?? "3"} testID={id} />;
 }
 
 export function Mention(props: MentionProps) {
-  const message = () => props.place === "message";
-  const small = () => props.size === "small";
-  const tint = () => (props.kind === "model" ? brand(props.agentKind) : "ink");
-  const textSize = () => {
-    if (small()) return "text-[12px] leading-[18px]";
-    return message() ? bodyText() : "text-[15px] leading-6";
-  };
-  const look = () => (props.kind === "pullRequest" && props.state ? stateLooks[props.state] : undefined);
-  const accent = (): Tone => look()?.tone ?? "link";
-  const reference = () => message() && props.kind !== "model";
+  const label = () => props.kind === "skill" ? props.label.replace(/^[/$]/u, "") : props.label;
   return (
     <View
       testID={props.testID}
       copyText={props.copyText}
-      accessibilityLabel={props.label}
+      accessibilityLabel={label()}
       accessibilityDescription={props.hint?.detail}
       role={props.onPress ? "link" : undefined}
       onPress={props.onPress}
-      tooltip={message() && props.hint ? <Tip label={props.hint.label} detail={props.hint.detail} placement="top" /> : undefined}
-      class="group mx-px flex-row items-center gap-1"
-      classList={{ "cursor-pointer": props.onPress !== undefined }}
+      tooltip={props.place === "message" && props.hint ? <Tip label={props.hint.label} detail={props.hint.detail} placement="top" /> : undefined}
+      class={`h-5 max-w-[204px] flex-row items-center gap-0.5 rounded-(--radius-glyph) px-px ${referenceHover}`}
+      classList={{ "cursor-pointer": props.onPress !== undefined, "h-[18px]": props.size === "small" }}
     >
-      <If when={props.kind === "model" ? undefined : props.kind} else={<If when={hasLogo(props.agentKind ?? "")}><AgentLogo kind={props.agentKind ?? ""} size={small() ? 12 : 14} /></If>}>
-        {(kind) => (
-          <If when={kind() === "file"} else={<Icon name={look()?.icon ?? kindIcons[kind()]} size={14} tone={reference() ? accent() : "3"} />}>
-            <FileIcon path={props.label.replace(/:\d+(?::\d+)?$/, "")} size={14} />
-          </If>
-        )}
-      </If>
-      <Text
-        class={reference() ? `${textSize()} ${textTone[accent()]} font-medium` : textSize()}
-        classList={{
-          "underline underline-offset-[3px] decoration-transparent group-hover:decoration-current": reference(),
-          "underline underline-offset-[3px] decoration-line-2 group-hover:decoration-current": message() && !reference(),
-          "text-brand-claude": tint() === "claude",
-          "text-brand-gemini": tint() === "gemini",
-          "text-brand-deepseek": tint() === "deepseek",
-          "text-fg-1": tint() === "ink" && !reference(),
-        }}
-      >
-        {props.label}
-      </Text>
+      {() => props.leading ?? mark(props)}
+      <View class="pointer-events-none min-w-0 shrink">
+        <Txt
+          size={props.size === "small" ? "small" : labelSizes[props.place]}
+          tone="reference" weight="medium" lines={1} middle={props.kind === "file"} opticalCenter={false}
+        >
+          {label()}
+        </Txt>
+      </View>
+      {props.children}
     </View>
   );
 }
