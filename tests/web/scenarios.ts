@@ -1,5 +1,5 @@
-import { expect, type Locator, type Page } from "@playwright/test";
-import type { Snapshot } from "./checkout";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { activeThread, type Snapshot } from "./checkout";
 import { call } from "./daemon";
 
 export async function pickScenario(page: Page, model: string, trigger: "new-agent-menu" | "agent-menu" = "new-agent-menu") {
@@ -35,6 +35,21 @@ export async function startScenario(page: Page, model: string, prompt: string) {
 export const pendingChats = (page: Page) => page.getByTestId("pending-chat").filter({ visible: true });
 
 const threadRow = (page: Page, title: string) => page.getByTestId("sidebar").getByRole("button", { name: title, exact: true });
+
+export const scenarioTest = test.extend<{ startChat: (model: string, title: string) => Promise<void> }>({
+  startChat: async ({ page, baseURL }, use) => {
+    const created: string[] = [];
+    await use(async (model, title) => {
+      await startScenario(page, model, title);
+      await expect(threadRow(page, title)).toHaveAttribute("aria-selected", "true");
+      const { threadId } = await activeThread(page, baseURL!);
+      created.push(threadId);
+    });
+    for (const threadId of created) {
+      expect((await call(baseURL!, "thread.delete", { thread_id: threadId })).ok).toBe(true);
+    }
+  },
+});
 
 async function runningChats(page: Page, title: string) {
   const { result } = await call<Snapshot>(new URL(page.url()).origin, "env.subscribe");

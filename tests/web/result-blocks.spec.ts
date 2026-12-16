@@ -1,14 +1,14 @@
-import { expect, test } from "@playwright/test";
-import { archiveThread, startScenario } from "./scenarios";
+import { expect } from "@playwright/test";
+import { scenarioTest as test } from "./scenarios";
 
-test("Markdown blocks keep their own display settings, clipboard format and preview", async ({ page }) => {
+test("Markdown blocks keep their own display settings, clipboard format and preview", async ({ page, startChat }) => {
   await page.addInitScript(() => {
     if (window.top !== window) return;
     const execCommand = document.execCommand.bind(document);
     document.execCommand = (command, ...args) => command !== "copy" && execCommand(command, ...args);
     navigator.clipboard.writeText = async (text) => { document.documentElement.dataset.copied = text; };
   });
-  await startScenario(page, "markdown", "Show example code and tables");
+  await startChat("markdown", "Show example code and tables");
   await expect(page.getByTestId("copy-answer")).toBeVisible();
   await test.step("code actions stay local to a hovered block and copy the unadorned source", async () => {
     const blocks = page.getByTestId("code-block");
@@ -62,8 +62,8 @@ test("Markdown blocks keep their own display settings, clipboard format and prev
   });
 });
 
-test("quoted results survive drafting, selection, deletion and replay", async ({ page }) => {
-  await startScenario(page, "markdown", "Quote the parser results");
+test("quoted results survive drafting, selection, deletion and replay", async ({ page, startChat }) => {
+  await startChat("markdown", "Quote the parser results");
   const id = (name: string) => page.getByTestId(name).filter({ visible: true });
   await expect(id("copy-answer")).toBeVisible();
   const chips = id("draft-result");
@@ -143,50 +143,45 @@ test("quoted results survive drafting, selection, deletion and replay", async ({
   await expect(preview).toHaveCount(0);
 });
 
-test("removing a quoted result keeps an inline attachment before the following text", async ({ page }) => {
-  const title = "Remove a quote before a file";
-  await startScenario(page, "markdown", title);
-  try {
-    await expect(page.getByTestId("copy-answer")).toBeVisible();
-    const code = page.getByTestId("code-block").first();
-    await code.hover();
-    await code.getByTestId("code-block-quote").click();
-    const editor = page.getByTestId("composer-input");
-    const quote = editor.getByTestId("draft-result");
-    await expect(quote).toBeVisible();
-    const input = editor.locator("textarea");
-    await input.focus();
-    await page.keyboard.press("End");
-    await page.keyboard.insertText("📎 ");
-    await input.evaluate(node => {
-      const data = new DataTransfer();
-      data.items.add(new File(["notes"], "notes.md", { type: "text/markdown" }));
-      node.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, clipboardData: data }));
-    });
-    const file = editor.getByTestId(/^inline-attachment-/);
+test("removing a quoted result keeps an inline attachment before the following text", async ({ page, startChat }) => {
+  await startChat("markdown", "Remove a quote before a file");
+  await expect(page.getByTestId("copy-answer")).toBeVisible();
+  const code = page.getByTestId("code-block").first();
+  await code.hover();
+  await code.getByTestId("code-block-quote").click();
+  const editor = page.getByTestId("composer-input");
+  const quote = editor.getByTestId("draft-result");
+  await expect(quote).toBeVisible();
+  const input = editor.locator("textarea");
+  await input.focus();
+  await page.keyboard.press("End");
+  await page.keyboard.insertText("📎 ");
+  await input.evaluate(node => {
+    const data = new DataTransfer();
+    data.items.add(new File(["notes"], "notes.md", { type: "text/markdown" }));
+    node.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, clipboardData: data }));
+  });
+  const file = editor.getByTestId(/^inline-attachment-/);
+  await expect(file).toBeVisible();
+  await page.keyboard.insertText(" after");
+  const checkOrder = async () => {
+    await expect(editor).toContainText("after");
     await expect(file).toBeVisible();
-    await page.keyboard.insertText(" after");
-    const checkOrder = async () => {
-      await expect(editor).toContainText("after");
-      await expect(file).toBeVisible();
-      const tail = editor.locator("span").filter({ hasText: /after/ }).first();
-      await expect(tail).toBeVisible();
-      const box = await file.boundingBox();
-      expect(box!.x + box!.width).toBeLessThanOrEqual((await tail.boundingBox())!.x);
-    };
-    await checkOrder();
-    await quote.click({ button: "right" });
-    await page.getByTestId("result-snapshot").click();
-    await page.getByTestId("result-remove").click();
-    await expect(quote).toHaveCount(0);
-    await checkOrder();
-  } finally {
-    await archiveThread(page, title);
-  }
+    const tail = editor.locator("span").filter({ hasText: /after/ }).first();
+    await expect(tail).toBeVisible();
+    const box = await file.boundingBox();
+    expect(box!.x + box!.width).toBeLessThanOrEqual((await tail.boundingBox())!.x);
+  };
+  await checkOrder();
+  await quote.click({ button: "right" });
+  await page.getByTestId("result-snapshot").click();
+  await page.getByTestId("result-remove").click();
+  await expect(quote).toHaveCount(0);
+  await checkOrder();
 });
 
-test("a result points to the selected block when the language occurs twice", async ({ page }) => {
-  await startScenario(page, "markdown", "Check Rust locations");
+test("a result points to the selected block when the language occurs twice", async ({ page, startChat }) => {
+  await startChat("markdown", "Check Rust locations");
   await expect(page.getByTestId("copy-answer")).toBeVisible();
   const blocks = page.getByTestId("code-block").filter({ visible: true });
   const first = blocks.first();
@@ -210,8 +205,8 @@ test("a result points to the selected block when the language occurs twice", asy
   await expect(first).not.toBeInViewport();
 });
 
-test("a quoted diff reopens only its containing turn, group and step", async ({ page }) => {
-  await startScenario(page, "tools-rich", "Find the matching change");
+test("a quoted diff reopens only its containing turn, group and step", async ({ page, startChat }) => {
+  await startChat("tools-rich", "Find the matching change");
   const turn = page.getByTestId("worked").filter({ visible: true });
   await turn.click();
   const group = page.getByRole("button", { name: /^Changed 2 files, Ran 1 command/ });
