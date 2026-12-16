@@ -71,21 +71,13 @@ export function ToolResult(props: {
   );
 }
 
-export function ToolDetail(props: { children: JSX.Element; follow?: boolean; media?: boolean }) {
+export function ToolDetail(props: { children: JSX.Element; follow: boolean; media?: boolean }) {
   let scroll: ScrollRef | undefined;
   let last: ScrollEvent | undefined;
+  let frameHeight = 0;
   const held = signal<number | undefined>();
-  const settle = pending();
+  const follow = pending();
   const viewLimit = () => props.media ? 360 : 320;
-  const follow = ({ bounds }: { bounds: { size: { height: number } } }) => {
-    if (!props.follow || held() !== undefined || bounds.size.height <= viewLimit()) {
-      settle.cancel();
-      return;
-    }
-    settle.frame(() => {
-      if (held() === undefined && props.follow) scroll?.scrollTo({ y: bounds.size.height, animated: false });
-    });
-  };
   return (
     <View class="w-full pb-1.5 pl-8 pt-0.5">
       <Scroll
@@ -93,12 +85,22 @@ export function ToolDetail(props: { children: JSX.Element; follow?: boolean; med
         ref={(ref: ScrollRef) => (scroll = ref)}
         smoothWheel
         onScroll={(event) => {
-          if (props.follow) held.set(outputFloor(last, event, held()));
+          if (props.follow) held.set(outputFloor(last, event, held(), frameHeight));
           last = event;
         }}
         style={{ maxHeight: viewLimit() }}
       >
-        <View class="gap-2" style={{ minHeight: held() }} onLayout={follow}>{props.children}</View>
+        <View class="gap-2" style={{ minHeight: held() }} onLayout={({ bounds }) => {
+          if (!props.follow) return;
+          follow.frame(() => {
+            frameHeight = bounds.size.height;
+            if (props.follow && held() === undefined && frameHeight > viewLimit()) {
+              scroll?.scrollTo({ y: frameHeight, animated: false });
+            }
+          });
+        }}>
+          {props.children}
+        </View>
       </Scroll>
     </View>
   );

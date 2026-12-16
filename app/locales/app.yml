@@ -328,10 +328,6 @@ question.dismissed:
   en: "Dismissed"
   zh-CN: "已取消"
 
-attachment.file:
-  en: "File"
-  zh-CN: "文件"
-
 attachment.remove:
   en: "Remove %{name}"
   zh-CN: "移除 %{name}"
@@ -353,12 +349,16 @@ attachment.preview:
   zh-CN: "预览 %{name}"
 
 attachment.rejected.unsupportedType:
-  en: "%{name} is not a supported image type. Attach GIF, JPEG, PNG, or WebP images."
-  zh-CN: "%{name} 不是支持的图片格式，请添加 GIF、JPEG、PNG 或 WebP 图片。"
+  en: "The host can't receive %{name}. Update s1code there, then try again."
+  zh-CN: "主机无法接收 %{name}，请先更新主机上的 s1code。"
+
+attachment.rejected.folder:
+  en: "%{name} is a folder. Attach the files inside it instead."
+  zh-CN: "%{name} 是文件夹，请改为添加里面的文件。"
 
 attachment.rejected.tooLarge:
-  en: "%{name} is too large to attach. The limit is 10 MB per file."
-  zh-CN: "%{name} 太大，无法添加。单个文件最大 10 MB。"
+  en: "%{name} is too large to attach."
+  zh-CN: "%{name} 太大，无法添加。"
 
 attachment.rejected.unreadable:
   en: "%{name} could not be read."
@@ -10782,6 +10782,10 @@ result.htmlReference:
 result.draftUnavailable:
   en: "This conversation cannot accept an image in the draft right now."
   zh-CN: "当前对话暂时无法向草稿添加图片。"
+
+result.imageUnsupported:
+  en: "Only embedded PNG, JPEG, GIF, and WebP images can be quoted."
+  zh-CN: "仅支持引用内嵌的 PNG、JPEG、GIF 和 WebP 图片。"
 
 result.snapshot:
   en: View quoted content

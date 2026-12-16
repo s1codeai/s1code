@@ -1,22 +1,30 @@
 import { expect, test } from "nsh/test";
 import type { ScrollEvent } from "nsh";
-import { followsEnd, jumpToEnd, jumpToMessage, outputFloor } from "./reading";
+import { followsEnd, jumpToEnd, jumpToMessage, outputFloor, readingOffset } from "./reading";
 
 function scroll(y: number, height = 1000): ScrollEvent {
   return { offset: { x: 0, y }, size: { width: 400, height: 400 }, contentSize: { width: 400, height }, zoomScale: 1 };
 }
 
 test("the first layout follows output and tail truncation cannot move a paused reader", () => {
-  expect(outputFloor(undefined, scroll(0), undefined)).toBeUndefined();
+  expect(outputFloor(undefined, scroll(0), undefined, 0)).toBeUndefined();
   const end = scroll(600);
   const paused = scroll(588);
-  expect(outputFloor(undefined, paused, undefined)).toBe(1000);
-  expect(outputFloor(undefined, end, undefined)).toBeUndefined();
-  const floor = outputFloor(end, paused, undefined);
+  expect(outputFloor(undefined, paused, undefined, 1000)).toBe(1000);
+  expect(outputFloor(undefined, end, undefined, 1000)).toBeUndefined();
+  const floor = outputFloor(end, paused, undefined, 1000);
   expect(floor).toBe(1000);
-  expect(outputFloor(paused, scroll(588, 950), floor)).toBe(floor);
-  expect(outputFloor(paused, scroll(588, 1100), floor)).toBe(floor);
-  expect(outputFloor(paused, end, floor)).toBeUndefined();
+  expect(outputFloor(paused, scroll(588, 950), floor, 1000)).toBe(floor);
+  expect(outputFloor(paused, scroll(588, 1100), floor, 1000)).toBe(floor);
+  expect(outputFloor(paused, end, floor, 1000)).toBeUndefined();
+});
+
+test("an output floor honors the rendered end when scroll events arrive after another batch", () => {
+  expect(outputFloor(undefined, scroll(1), undefined, 400)).toBeUndefined();
+  const paused = scroll(589);
+  const floor = outputFloor(scroll(1, 400), paused, undefined, 1000);
+  expect(floor).toBe(1000);
+  expect(outputFloor(paused, scroll(600, 1500), floor, 1000)).toBeUndefined();
 });
 
 test("a small upward scroll leaves follow until the reader returns to the end", () => {
@@ -27,6 +35,33 @@ test("a small upward scroll leaves follow until the reader returns to the end", 
   expect(followsEnd(scroll(588), scroll(600), false)).toBe(true);
   expect(followsEnd(scroll(600), scroll(600, 1032), true)).toBe(true);
   expect(followsEnd(scroll(600), scroll(600, 1000), false)).toBe(false);
+});
+
+test("streaming output follows when its first scroll is reported after the output grows", () => {
+  expect(followsEnd(undefined, scroll(1), true, 400)).toBe(true);
+});
+
+test("streaming output ignores an offset past the old end but respects a reader scrolling up", () => {
+  expect(followsEnd(scroll(1, 400), scroll(0), true, 400)).toBe(true);
+  expect(followsEnd(scroll(601), scroll(600, 1500), true, 1000)).toBe(true);
+  expect(followsEnd(scroll(601), scroll(589), true, 1000)).toBe(false);
+  expect(followsEnd(scroll(589), scroll(589, 1500), false, 1000)).toBe(false);
+  expect(followsEnd(scroll(589, 1500), scroll(1101, 1500), false, 1500)).toBe(true);
+  expect(followsEnd(scroll(589), scroll(600, 1500), false, 1000)).toBe(true);
+  expect(followsEnd(scroll(1101, 1500), scroll(600), true, 1500)).toBe(true);
+});
+
+test("scrolling up before the output reports its new end stops following even if another batch arrives", () => {
+  expect(followsEnd(scroll(1, 400), scroll(589), true, 1000)).toBe(false);
+  expect(followsEnd(scroll(1, 400), scroll(589, 1500), true, 1000)).toBe(false);
+});
+
+test("a reading keeps the last small step of a scroll the list does not report", () => {
+  expect(readingOffset(510, { offset: 520, event: scroll(600) }, scroll(588))).toBe(508);
+  expect(readingOffset(510, { offset: 520, event: scroll(634) }, scroll(588))).toBe(508);
+  expect(readingOffset(510, { offset: 520, event: scroll(600, 1032) }, scroll(588))).toBe(510);
+  expect(readingOffset(300, { offset: 520, event: scroll(600) }, scroll(588))).toBe(300);
+  expect(readingOffset(510, undefined, scroll(588))).toBe(510);
 });
 
 test("long navigation jumps only animate the approach and reduced motion lands directly", () => {

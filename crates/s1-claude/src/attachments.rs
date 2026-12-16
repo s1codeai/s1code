@@ -340,6 +340,7 @@ mod tests {
                 source: None,
             },
             path: Some(path.to_path_buf()),
+            text: None,
         }
     }
 

@@ -160,7 +160,9 @@ async fn store(
     file.flush().await.map_err(|_| Failure::Persist)?;
     drop(file);
     let digest = hasher.finalize();
-    publish(part, target, claims.size_bytes, &digest)
+    publish(part, target, claims.size_bytes, &digest)?;
+    attachments::read_text(target);
+    Ok(())
 }
 
 fn publish(part: &Path, target: &Path, size: u64, digest: &[u8]) -> Result<(), Failure> {

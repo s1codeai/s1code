@@ -15,7 +15,7 @@ import { errorStatus, StatusLine } from "../../ui/Status";
 import { rememberRecent } from "../../lib/collections";
 import { latest, watch } from "../../lib/reactive";
 import { rootOf, threadKey } from "../../store/session";
-import { distanceToEnd, endSlack, estimatedRow, followsEnd, jumpToEnd, jumpToMessage } from "./reading";
+import { distanceToEnd, endSlack, estimatedRow, followsEnd, jumpToEnd, jumpToMessage, readingOffset } from "./reading";
 import { isExpanded, lastToggled } from "./expanded";
 import { AgentText } from "./AgentText";
 import { Bubble } from "./Bubble";
@@ -208,10 +208,7 @@ function Transcript() {
       const row = items[position.index];
       if (!row) return;
       atMessageStart.set(row.kind === "bubble" && Math.abs(position.offset) <= endSlack);
-      const previous = reading?.event;
-      const exact = event && previous && reading?.key === row.key && previous.contentSize.height === event.contentSize.height
-        ? reading.offset + event.offset.y - previous.offset.y : position.offset;
-      const offset = Math.abs(exact - position.offset) <= 2 ? exact : position.offset;
+      const offset = readingOffset(position.offset, reading?.key === row.key ? reading : undefined, event);
       reading = { index: position.index, offset, key: row.key, event };
       if (current && !untracked(follow)) rememberRecent(positions, current, reading, 50);
     });

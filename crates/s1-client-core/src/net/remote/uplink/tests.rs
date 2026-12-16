@@ -33,6 +33,8 @@ struct Ledger {
     discarded: Vec<String>,
     echoes: usize,
     clear: Option<tokio::time::Instant>,
+    folder: Option<PathBuf>,
+    kept: Vec<String>,
 }
 
 impl Ledger {
@@ -105,7 +107,16 @@ impl Host for Machine {
             attachment,
             token,
             expires_at: 1,
+            path: ledger.folder.as_ref().map(|folder| {
+                let path = folder.join(format!("{}.part", ledger.prepared));
+                path.to_string_lossy().into_owned()
+            }),
         })
+    }
+
+    async fn keep(&self, params: &AttachmentStoreParams) -> Result<Attachment, RpcError> {
+        self.ledger().kept.push(params.attachment.id.clone());
+        Ok(params.attachment.clone())
     }
 
     async fn store(&self, params: &AttachmentUploadParams) -> Result<Attachment, RpcError> {
@@ -200,12 +211,26 @@ async fn send(
     urgent: bool,
     report: impl FnMut(&Partial),
 ) -> Result<Attachment, Fault> {
+    let source = Source::from(vec![7u8; size]);
+    let seat = uplink.join(Arc::new(AtomicBool::new(urgent)));
+    transfer(uplink, host, seat, name, &source, partial, report).await
+}
+
+async fn transfer(
+    uplink: &Uplink,
+    host: &Machine,
+    seat: Seat<'_>,
+    name: &str,
+    source: &Source,
+    partial: Option<Partial>,
+    report: impl FnMut(&Partial),
+) -> Result<Attachment, Fault> {
     Transfer {
         host,
         uplink,
-        seat: uplink.join(Arc::new(AtomicBool::new(urgent))),
+        seat,
         file: &file(name),
-        source: &vec![7u8; size],
+        source,
         partial,
         report,
     }
@@ -229,6 +254,60 @@ async fn a_file_arrives_once_and_its_progress_only_moves_forward() {
     assert!(host.ledger().whole.is_empty());
     let yard = uplink.yard();
     assert!(yard.places.is_empty());
+}
+
+#[tokio::test]
+async fn a_host_on_this_machine_is_handed_the_file_itself() {
+    let dir = tempfile::tempdir().unwrap();
+    let (uplink, host) = (Uplink::default(), Machine::default());
+    host.ledger().folder = Some(dir.path().to_owned());
+    uplink.enter(Road {
+        online: true,
+        handoff: true,
+        ..Road::default()
+    });
+    let original = dir.path().join("video.mov");
+    std::fs::write(&original, vec![9u8; 64 * KIB]).unwrap();
+    let pasted = Source::from(vec![7u8; COPY_PIECE as usize + 5]);
+    let picked = Source::open(original.clone()).unwrap();
+    for (index, source) in [pasted, picked.clone()].iter().enumerate() {
+        let mut seen = Vec::new();
+        let seat = uplink.join(Arc::default());
+        let sent = transfer(&uplink, &host, seat, "a", source, None, |partial| {
+            seen.push(partial.covered.received())
+        });
+        assert_eq!(sent.await.unwrap().id, format!("pending-{}", index + 1));
+        let stored = dir.path().join(format!("{}.part", index + 1));
+        assert_eq!(std::fs::read(stored).unwrap(), source.read_all().unwrap());
+        assert_eq!(seen[0], 0);
+        if index == 0 {
+            assert_eq!(seen, [0, COPY_PIECE, COPY_PIECE + 5]);
+        }
+    }
+    assert_eq!(host.ledger().kept, ["pending-1", "pending-2"]);
+    std::fs::write(&original, "edited since").unwrap();
+    let seat = uplink.join(Arc::default());
+    let sent = transfer(&uplink, &host, seat, "a", &picked, None, |_| ()).await;
+    assert_eq!(sent, Err(Fault::Rejected(AttachmentRejection::Unreadable)));
+    let ledger = host.ledger();
+    assert!(ledger.whole.is_empty() && ledger.posts.is_empty());
+}
+
+#[tokio::test]
+async fn a_file_sent_from_disk_is_read_piece_by_piece_and_refused_once_it_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.bin");
+    std::fs::write(&path, vec![7u8; 300 * KIB]).unwrap();
+    let (uplink, host) = (online(), Machine::default());
+    let source = Source::open(path.clone()).unwrap();
+    let seat = uplink.join(Arc::default());
+    let sent = transfer(&uplink, &host, seat, "a", &source, None, |_| ()).await;
+    assert_eq!(sent.unwrap().id, "pending-1");
+    assert_eq!(host.sent(), 300 * KIB as u64);
+    std::fs::write(&path, "shorter").unwrap();
+    let seat = uplink.join(Arc::default());
+    let sent = transfer(&uplink, &host, seat, "a", &source, None, |_| ()).await;
+    assert_eq!(sent, Err(Fault::Rejected(AttachmentRejection::Unreadable)));
 }
 
 #[tokio::test(start_paused = true)]

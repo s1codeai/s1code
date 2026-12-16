@@ -7,6 +7,9 @@ import type { ActionResult, AgentView, AnswerView, ApprovalView, Decision, Deliv
 
 export type AttachTarget = { envId: string; key: string; allowFiles: boolean };
 export type ChosenFile = { file: File | null; name: string; type: string; size: number };
+export type Chosen = { uris: string[]; files: ChosenFile[] };
+
+export const MAX_MEMORY_BYTES = 256 * 1024 * 1024;
 
 export const composerDrafts = {
   key: (envId: string, threadId: string) => Client.draftKey(envId, threadId),
@@ -41,9 +44,18 @@ export const composerDrafts = {
     });
     return outcome;
   },
-  pickImages: async (): Promise<ChosenFile[]> =>
-    (await Picker.pickImages({ multiple: true })).map(({ file }) => ({ file, name: file.name, type: file.type, size: file.size })),
-  pickFiles: (maxSize: number): Promise<ChosenFile[]> => Picker.pickFiles({ multiple: true, maxSize }),
+  attachChosen: (target: AttachTarget, { uris, files }: Chosen): AttachOutcome[] => [
+    ...(uris.length ? [composerDrafts.attachPaths(target, uris)] : []),
+    ...(files.length ? [composerDrafts.attachFiles(target, files)] : []),
+  ],
+  pickImages: async (): Promise<Chosen> => ({
+    uris: [],
+    files: (await Picker.pickImages({ multiple: true })).map(({ file }) => ({ file, name: file.name, type: file.type, size: file.size })),
+  }),
+  pickFiles: async (): Promise<Chosen> => {
+    const uris = await Client.pickFileUris();
+    return uris ? { uris, files: [] } : { uris: [], files: await Picker.pickFiles({ multiple: true, maxSize: MAX_MEMORY_BYTES }) };
+  },
 };
 
 async function supplyFile(id: string, file: File | null) {

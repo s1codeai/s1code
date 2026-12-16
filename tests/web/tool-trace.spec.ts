@@ -231,8 +231,9 @@ test("a streaming command stays folded until opened, follows its output, and the
   await page.emulateMedia({ reducedMotion: "reduce" });
   await startScenario(page, "stream", "Stream the test output");
   const running = page.getByRole("button", { name: /^Running cargo/ });
-  const log = page.getByTestId("stream-output").filter({ visible: true });
-  const output = log.getByText(/batch_\d+::parser_/).filter({ visible: true });
+  const conversation = page.getByTestId("conversation");
+  const log = conversation.getByTestId("stream-output").filter({ visible: true });
+  const output = conversation.getByText(/batch_\d+::parser_/).filter({ visible: true });
   const working = page.getByTestId("working").filter({ visible: true });
   await expect(running).toHaveCount(1);
   await expect(running).toHaveAttribute("aria-expanded", "false");
@@ -243,21 +244,24 @@ test("a streaming command stays folded until opened, follows its output, and the
   const line = await running.boundingBox();
   if (!header || !line) throw new Error("Activity is missing");
   expect(Math.round(line.y - header.y - header.height)).toBe(4);
-  await expect(page.getByTestId("conversation").getByText("cargo", { exact: true }).filter({ visible: true })).toHaveCount(1);
+  await expect(conversation.getByText("cargo", { exact: true }).filter({ visible: true })).toHaveCount(1);
   const original = await running.elementHandle();
   await running.focus();
   await running.press("Enter");
   await expect(running).toHaveAttribute("aria-expanded", "true");
   await expect(output.last()).toBeVisible();
   const visible = await log.elementHandle();
-  const atBottom = () => page.waitForFunction(node =>
-    node.scrollTop > 0 && node.scrollHeight - node.scrollTop - node.clientHeight <= 1, visible);
-  await atBottom();
+  const atBottom = (back = 0) => page.waitForFunction(({ node, back }) => {
+    if (node.scrollTop <= back || node.scrollHeight - node.scrollTop - node.clientHeight >= 1) return 0;
+    const offset = node.scrollTop - back;
+    if (back) node.scrollTop = offset;
+    return offset;
+  }, { node: visible, back });
+  const reading = await (await atBottom(12)).jsonValue();
   const nextBatch = async () => {
     const text = await log.textContent();
     await page.waitForFunction(({ node, previous }) => node.textContent !== previous, { node: visible, previous: text });
   };
-  const reading = await log.evaluate((node) => (node.scrollTop -= 12));
   await nextBatch();
   await nextBatch();
   expect(await log.evaluate((node) => node.scrollTop)).toBe(reading);

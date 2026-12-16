@@ -137,7 +137,7 @@ const shot = "app/fixtures/shot.png";
 const svg = "app/fixtures/diagram.svg";
 const pixel = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="), (char) => char.charCodeAt(0));
 
-test("a pasted image is staged in the composer, sent with the message and shown in its bubble", async () => {
+test("a pasted image and drawing are staged in the composer, sent with the message and shown in its bubble", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, width: 1200, height: 800, platform: "macos", storage: {} });
   await app.waitFor("id:copy-answer", { timeout: 10000 });
   await app.paste("id:composer-input", { files: [shot] });
@@ -150,10 +150,12 @@ test("a pasted image is staged in the composer, sent with the message and shown 
   await app.press("id:dialog-close");
   await app.waitFor("id:dialog-close", { state: "gone" });
   await app.paste("id:composer-input", { files: [svg] });
-  await app.waitFor("text:diagram.svg is not a supported image type. Attach GIF, JPEG, PNG, or WebP images.");
+  await app.waitFor("id:composer-bar-attachments >> text:diagram.svg");
+  await app.waitFor("id:composer-input >> text:diagram.svg");
   await app.press("id:send");
   await app.waitFor("id:composer-bar-attachments", { state: "gone" });
   await app.waitFor("role:image[shot.png]", { timeout: 10000 });
+  await app.waitFor("id:conversation >> text:diagram.svg");
   expect(app.storage()["composer-drafts"] ?? "").not.toContain("shot.png");
 });
 

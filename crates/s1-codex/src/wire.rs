@@ -3,12 +3,14 @@ use base64::engine::general_purpose::STANDARD;
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::task::InteractionMode;
 use s1_provider::attachment::{image_mime_from_bytes, prompt_text};
-use s1_provider::{Instruction, McpServerConfig, SavedAttachment};
+use s1_provider::audio::audio_bytes;
+use s1_provider::{Instruction, McpServerConfig, Prompt, SavedAttachment};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::catalog::default_reasoning_effort;
 
+const MAX_AUDIO_BYTES: u64 = 50 * 1024 * 1024;
 pub const CLIENT_NAME: &str = "s1code";
 pub const ORIGINATOR_ENV: &str = "CODEX_INTERNAL_ORIGINATOR_OVERRIDE";
 pub const APP_SERVER_ARGS: [&str; 3] = ["app-server", "-c", "thread_unload_delay_secs=0"];
@@ -232,8 +234,9 @@ pub enum InputError {
     Unreadable(String),
 }
 
-pub fn user_input(text: &str, attachments: &[SavedAttachment]) -> Result<Vec<Value>, InputError> {
-    let mut input = text_input(&prompt_text(text, attachments));
+pub fn user_input(prompt: &Prompt) -> Result<Vec<Value>, InputError> {
+    let attachments = &prompt.attachments;
+    let mut input = text_input(&prompt_text(&prompt.text, attachments));
     for saved in attachments
         .iter()
         .filter(|saved| saved.attachment.is_native_image())
@@ -250,7 +253,25 @@ pub fn user_input(text: &str, attachments: &[SavedAttachment]) -> Result<Vec<Val
             "url": format!("data:{mime};base64,{}", STANDARD.encode(&bytes)),
         }));
     }
+    if prompt.audio_input {
+        input.extend(local_audio(attachments));
+    }
     Ok(input)
+}
+
+fn local_audio(attachments: &[SavedAttachment]) -> Vec<Value> {
+    let mut total = 0;
+    let mut input = Vec::new();
+    for saved in attachments {
+        if let (Some(size), Some(path)) = (audio_bytes(saved), &saved.path) {
+            total += size;
+            input.push(json!({"type": "localAudio", "path": path}));
+        }
+    }
+    if total > MAX_AUDIO_BYTES {
+        input.clear();
+    }
+    input
 }
 
 pub struct TurnStart<'a> {
@@ -618,8 +639,14 @@ mod tests {
                 source: None,
             },
             path: Some(path.clone()),
+            text: None,
         };
-        let input = user_input("Look", std::slice::from_ref(&saved)).unwrap();
+        let prompt = |text: &str, attachments: &[SavedAttachment]| Prompt {
+            text: text.into(),
+            attachments: attachments.to_vec(),
+            ..Prompt::default()
+        };
+        let input = user_input(&prompt("Look", std::slice::from_ref(&saved))).unwrap();
         assert_eq!(
             input,
             vec![
@@ -632,9 +659,42 @@ mod tests {
             ..saved
         };
         assert_eq!(
-            user_input("", &[missing]),
+            user_input(&prompt("", &[missing])),
             Err(InputError::Unresolved("thr-1".into()))
         );
+    }
+
+    #[test]
+    fn audio_files_go_to_models_that_hear_and_stay_paths_for_the_rest() {
+        use s1_protocol::attachment::{Attachment, AttachmentKind};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("memo.mp3");
+        std::fs::write(&path, [0xff, 0xfb, 0x90, 0]).unwrap();
+        let memo = SavedAttachment {
+            attachment: Attachment {
+                kind: AttachmentKind::File,
+                id: "thr-1".into(),
+                name: "memo.mp3".into(),
+                mime_type: "audio/mpeg".into(),
+                size_bytes: 4,
+                source: None,
+            },
+            path: Some(path.clone()),
+            text: None,
+        };
+        let mut prompt = Prompt {
+            attachments: vec![memo],
+            ..Prompt::default()
+        };
+        let text = json!({ "type": "text", "text": format!("[Attached file \"memo.mp3\" is saved at: {}]", path.display()) });
+        assert_eq!(user_input(&prompt).unwrap(), std::slice::from_ref(&text));
+        prompt.audio_input = true;
+        assert_eq!(
+            user_input(&prompt).unwrap(),
+            [text, json!({ "type": "localAudio", "path": path })]
+        );
+        std::fs::write(&path, "not audio").unwrap();
+        assert_eq!(user_input(&prompt).unwrap().len(), 1);
     }
 
     #[test]

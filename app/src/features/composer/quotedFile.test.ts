@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { MAX_UPLOAD_BYTES, quotedFile } from "./quotedFile";
+import { MAX_IMAGE_BYTES, quotedFile } from "./quotedFile";
 
 test("image quotes materialize local image bytes and preserve a matching file name", () => {
   const file = quotedFile("images/cover.JPG", "data:image/jpeg;base64,/9j/2Q==");
@@ -19,6 +19,6 @@ test("image quotes reject links, non-raster content and malformed or oversized d
   for (const value of ["", "$$#!", "AAA==", "A"]) {
     expect(quotedFile("image", `data:image/png;base64,${value}`)).toEqual({ name: "image.png", reason: "unreadable" });
   }
-  const oversized = "A".repeat(Math.ceil(MAX_UPLOAD_BYTES / 3) * 4 + 4);
+  const oversized = "A".repeat(Math.ceil(MAX_IMAGE_BYTES / 3) * 4 + 4);
   expect(quotedFile("large", `data:image/png;base64,${oversized}`)).toEqual({ name: "large.png", reason: "tooLarge" });
 });

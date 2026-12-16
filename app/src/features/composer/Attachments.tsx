@@ -8,6 +8,7 @@ import { sustained, watch } from "../../lib/reactive";
 import { ImagePreview } from "../../ui/ImagePreview";
 import { Mention } from "../../ui/Mention";
 import { FileIcon } from "../../ui/FileIcon";
+import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { Spinner } from "../../ui/motion";
 import { showToast } from "../../ui/Toast";
@@ -69,8 +70,32 @@ function PreviewableImage(props: {
 }
 
 export function InlineAttachment(props: { item: DraftItem }) {
+  const uploads = watchUploads(() => [props.item.id]);
+  const upload = () => uploads()[props.item.id];
+  const uploading = sustained(() => isUploading(upload()), UPLOAD_DELAY_MS);
+  const percent = () => uploading() ? uploadPercent([upload()]) : null;
+  const uploadID = () => `inline-upload-${props.item.id}`;
   return (
-    <Mention kind="file" label={props.item.name} thumbnail={props.item.thumbnail()} place="composer" testID={`inline-attachment-${props.item.id}`} />
+    <Mention
+      kind="file" label={props.item.name} thumbnail={props.item.thumbnail()} place="composer"
+      testID={`inline-attachment-${props.item.id}`}
+      leading={uploading() && !percent() ? (
+        <View testID={`${uploadID()}-waiting`} accessibilityLabel={t("attachment.uploading", { name: props.item.name })} class="size-4 items-center justify-center">
+          <Spinner size={14} tone="2" />
+        </View>
+      ) : undefined}
+    >
+      <If when={percent()}>
+        {(value) => (
+          <View testID={`${uploadID()}-uploading`} accessibilityLabel={t("attachment.uploading", { name: props.item.name })} class="w-7 shrink-0 items-end">
+            <Txt size="kbd" tone="3" tabular>{t("attachment.percent", { percent: value() })}</Txt>
+          </View>
+        )}
+      </If>
+      <If when={upload()?.stage === "failed"}>
+        <Icon name="alert-circle" size={14} tone="warning" testID={`${uploadID()}-failed`} />
+      </If>
+    </Mention>
   );
 }
 
@@ -192,7 +217,7 @@ export function MessageAttachments(props: { envId: string; threadId: string; att
         <View class="max-w-full flex-row flex-wrap justify-end gap-1">
           <Each of={files()} key={(item) => item.id}>
             {(item) => (
-              <Mention kind="file" label={item().name} place="message" hint={{ label: item().name, detail: t("attachment.file") }} />
+              <Mention kind="file" label={item().name} place="message" hint={{ label: item().name }} />
             )}
           </Each>
         </View>

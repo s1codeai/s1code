@@ -19,7 +19,13 @@ export function quoteImage(thread: ThreadRef, name: string, src: string): void {
   }
   if (!agentOf(target.agentId, envId)?.capabilities.attachments) return rejectAttachment("unsupportedByAgent", name);
   const file = quotedFile(name, src);
-  if ("reason" in file) return rejectAttachment(file.reason, file.name);
+  if ("reason" in file) {
+    if (file.reason === "unsupportedType") {
+      showToast(() => t("result.imageUnsupported"), { tone: "error" });
+      return;
+    }
+    return rejectAttachment(file.reason, file.name);
+  }
   const digest = crypto.createHash("sha256").update(file.data).digest("hex");
   const current = draftAttachments(key);
   if (current.some(({ id }) => quoted.get(id) === digest)) {

@@ -1,4 +1,4 @@
-import { Image, View } from "nsh";
+import { Image, View, type JSX } from "nsh";
 import { AgentLogo, hasLogo } from "./AgentLogo";
 import { FileIcon } from "./FileIcon";
 import { Icon } from "./Icon";
@@ -17,6 +17,8 @@ export type MentionProps = {
   kind: MentionKind;
   agentKind?: string;
   thumbnail?: string | null;
+  leading?: JSX.Element;
+  children?: JSX.Element;
   label: string;
   place: MentionPlace;
   size?: "body" | "small";
@@ -94,7 +96,7 @@ export function Mention(props: MentionProps) {
       class={`h-5 max-w-[204px] flex-row items-center gap-0.5 rounded-(--radius-glyph) px-px ${referenceHover}`}
       classList={{ "cursor-pointer": props.onPress !== undefined, "h-[18px]": props.size === "small" }}
     >
-      {() => mark(props)}
+      {() => props.leading ?? mark(props)}
       <View class="pointer-events-none min-w-0 shrink">
         <Txt
           size={props.size === "small" ? "small" : labelSizes[props.place]}
@@ -103,6 +105,7 @@ export function Mention(props: MentionProps) {
           {label()}
         </Txt>
       </View>
+      {props.children}
     </View>
   );
 }

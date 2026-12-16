@@ -48,6 +48,7 @@ pub(crate) const CAPABILITIES: Capabilities = Capabilities {
     reliable_dispatch: true,
     environment_sync: true,
     attachment_transfer: true,
+    attachment_handoff: false,
 };
 
 const CALLS: [&str; 4] = [TOKEN, RPC_TICKET, DESCRIPTOR, UPLOAD];

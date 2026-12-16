@@ -29,6 +29,7 @@ fn access(op: &str) -> Option<Access> {
         | DeviceRevoke::NAME
         | DaemonRestart::NAME
         | DaemonStop::NAME
+        | AttachmentStore::NAME
         | DesktopUpdateRegister::NAME
         | DesktopUpdateReport::NAME => Access::Owner,
         EnvSync::NAME

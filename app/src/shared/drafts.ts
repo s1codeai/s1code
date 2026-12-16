@@ -113,6 +113,7 @@ export function draftAttachments(key: string | null | undefined): AttachmentView
 
 const rejections: Record<AttachmentReason, (name: string) => string> = {
   unsupportedType: (name) => t("attachment.rejected.unsupportedType", { name }),
+  folder: (name) => t("attachment.rejected.folder", { name }),
   tooLarge: (name) => t("attachment.rejected.tooLarge", { name }),
   unreadable: (name) => t("attachment.rejected.unreadable", { name }),
   limit: () => t("attachment.rejected.limit"),
