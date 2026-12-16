@@ -1,5 +1,6 @@
 import { expect, test, type WebSocketRoute } from "@playwright/test";
 import { call } from "./daemon";
+import { holdUsage } from "./usage";
 
 test("narrow theme segments divide their hit areas at the gap midpoints", async ({ page }) => {
   await page.setViewportSize({ width: 400, height: 820 });
@@ -526,7 +527,7 @@ test("usage switches metrics, refreshes limits and keeps the selected period", a
   await expect(id("usage-summary-limits")).toBeVisible();
   await expect(id("usage-period")).toBeHidden();
   const overview = id("usage-summary");
-  await expect(overview.getByTestId("usage-summary-today")).toBeVisible({ timeout: 25_000 });
+  await expect(overview.getByTestId("usage-total")).toBeVisible({ timeout: 25_000 });
   await expect(overview.getByTestId("usage-calendar")).toBeVisible();
   await expect(overview.getByTestId("usage-summary-limits")).toHaveCount(0);
   const heatmap = await id("usage-calendar").boundingBox();
@@ -563,4 +564,91 @@ test("usage switches metrics, refreshes limits and keeps the selected period", a
   await expect(id("setting-locale")).toBeVisible();
   await id("settings-nav-usage").click();
   await expect(id("usage-tab-limits")).toHaveAttribute("aria-selected", "true");
+});
+
+test("usage fills its skeleton in place and keeps its figures while it reads again", async ({ page }) => {
+  const id = (key: string) => page.getByTestId(key);
+  const usage = await holdUsage(page);
+  await page.goto("/");
+  await id("nav-settings").click();
+  await id("settings-nav-usage").click();
+  const first = await usage.next();
+  await expect(id("usage-loading")).toBeVisible();
+  const skeleton = await id("usage-summary").boundingBox();
+  first.answer(12);
+  await expect(id("usage-summary-today")).toContainText("12M");
+  await expect(id("usage-loading")).toHaveCount(0);
+  expect(await id("usage-summary").boundingBox()).toEqual(skeleton);
+
+  await id("usage-refresh").click();
+  const refresh = await usage.next();
+  await expect(id("usage-summary-today")).toContainText("12M");
+  refresh.answer(14);
+  await expect(id("usage-summary-today")).toContainText("14M");
+
+  await id("usage-tab-cost").click();
+  await expect(id("usage-total-cost")).toHaveText("$14.00");
+  await id("usage-period-30").click();
+  const month = await usage.next();
+  await expect(id("usage-total-cost")).toHaveText("$14.00");
+  month.answer(90);
+  await expect(id("usage-total-cost")).toHaveText("$90.00");
+  await id("usage-period-7").click();
+  const week = await usage.next();
+  await expect(id("usage-total-cost")).toHaveText("$14.00");
+  week.answer(15);
+  await expect(id("usage-total-cost")).toHaveText("$15.00");
+  expect(usage.reads()).toBe(4);
+});
+
+test("switching usage tabs puts every card in its place in one frame", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const id = (key: string) => page.getByTestId(key);
+  const usage = await holdUsage(page);
+  await page.goto("/");
+  await id("nav-settings").click();
+  await id("settings-nav-usage").click();
+  (await usage.next()).answer(12);
+  await id("usage-tab-cost").click();
+  await expect(id("usage-total-cost")).toHaveText("$12.00");
+  for (const tab of ["tokens", "cost"]) {
+    const places = page.evaluate((shown) => new Promise<string[]>((resolve) => {
+      const find = (key: string) => document.querySelector(`[data-testid="${key}"]`);
+      const frames: string[] = [];
+      const read = () => {
+        if (find(shown)) frames.push(["usage-tokens", "usage-trend", "usage-breakdown"].map((card) => {
+          const box = find(card)!.getBoundingClientRect();
+          return `${Math.round(box.top)}+${Math.round(box.height)}`;
+        }).join(" "));
+        if (frames.length === 30) resolve([...new Set(frames)]);
+        else requestAnimationFrame(read);
+      };
+      read();
+    }), `usage-total-${tab}`);
+    await id(`usage-tab-${tab}`).click();
+    expect(await places).toHaveLength(1);
+  }
+});
+
+test("the usage trend draws the same bars after its breakdown changes and returns", async ({ page }) => {
+  const id = (key: string) => page.getByTestId(key);
+  const usage = await holdUsage(page);
+  await page.goto("/");
+  await id("nav-settings").click();
+  await id("settings-nav-usage").click();
+  (await usage.next()).answer(12);
+  await id("usage-tab-tokens").click();
+  await expect(id("usage-total-tokens")).toHaveText("12M");
+  const chart = id("usage-days");
+  const drawn = async (expected: Buffer) => (await chart.screenshot()).equals(expected);
+  let agents = await chart.screenshot();
+  await expect.poll(async () => {
+    const before = agents;
+    agents = await chart.screenshot();
+    return agents.equals(before);
+  }).toBe(true);
+  await id("usage-trend-breakdown-model").click();
+  await expect.poll(() => drawn(agents)).toBe(false);
+  await id("usage-trend-breakdown-agent").click();
+  await expect.poll(() => drawn(agents)).toBe(true);
 });

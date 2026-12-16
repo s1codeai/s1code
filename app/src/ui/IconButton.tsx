@@ -4,7 +4,7 @@ import { Icon } from "./Icon";
 import { iconSlot } from "./IconGroup";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
-import { ease, Pop, Swap } from "./motion";
+import { ease, Pop, Spinner, Swap } from "./motion";
 import { boxRadius, boxSize, classes, focusRing, floating, type IconFit, type Tone } from "./styles";
 import { Tip, type TipProps } from "./Tip";
 
@@ -16,6 +16,7 @@ type IconButtonLook = {
   variant?: IconButtonVariant;
   tone?: Tone;
   disabled?: boolean;
+  busy?: boolean;
   selected?: boolean;
   checked?: boolean;
   badge?: boolean;
@@ -41,10 +42,12 @@ export function IconButton(props: IconButtonProps) {
   const size = () => props.size ?? slot.size ?? 28;
   const restTone = () => props.tone ?? (props.selected || props.checked ? "1" : "3");
   const icon = () => (
-    <Swap value={props.icon}>
-      <View class={`transition-transform ${ease.snap}`} classList={{ "rotate-90": props.turned === true }}>
-        <Icon name={props.icon} size={props.iconSize ?? 16} tone={solid() ? "on-ink" : restTone()} hoverTone={solid() || props.tone ? undefined : "1"} />
-      </View>
+    <Swap value={props.busy ? "busy" : props.icon} kind={(next) => (next === "busy" ? "fade" : "pop")}>
+      <If when={!props.busy} else={<Spinner size={props.iconSize ?? 16} tone={solid() ? "on-ink" : restTone()} />}>
+        <View class={`transition-transform ${ease.snap}`} classList={{ "rotate-90": props.turned === true }}>
+          <Icon name={props.icon} size={props.iconSize ?? 16} tone={solid() ? "on-ink" : restTone()} hoverTone={solid() || props.tone ? undefined : "1"} />
+        </View>
+      </If>
     </Swap>
   );
   const tooltip = () => {
@@ -63,7 +66,7 @@ export function IconButton(props: IconButtonProps) {
   </If>;
   return <If when={props.checked !== undefined} else={
     <BaseButton testID={props.testID} ref={(button) => props.buttonRef?.(button)}
-      disabled={props.disabled} selected={props.selected} accessibilityLabel={props.label} tooltip={tooltip()}
+      disabled={props.disabled} busy={props.busy} selected={props.selected} accessibilityLabel={props.label} tooltip={tooltip()}
       hitSlop={hitSlop()} onPress={props.onPress} onPressDown={props.onPressDown} class={frame()}>
       {content()}
     </BaseButton>

@@ -9,6 +9,7 @@ import { Button } from "../../../ui/Button";
 import { Glyph } from "../../../ui/Glyph";
 import { Icon } from "../../../ui/Icon";
 import { SettingBlock, SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
+import { SkeletonBar, SkeletonIcon } from "../../../ui/Skeleton";
 import { Txt } from "../../../ui/Txt";
 import { targetRow } from "../navigation";
 import { Row, settingText, Target } from "../rows";
@@ -55,12 +56,12 @@ function githubAccount(github: SourceControlGitHubView) {
 function DiscoverySkeleton() {
   return (
     <View class="mx-3 min-h-11 flex-row items-center gap-3 py-2.5">
-      <View class="size-4 rounded-(--radius-row) bg-surface-3" />
+      <SkeletonIcon />
       <View class="flex-1 gap-1.5">
-        <View class="h-2 w-20 rounded-full bg-surface-3" />
-        <View class="h-2 w-32 rounded-full bg-surface-3" />
+        <SkeletonBar class="h-2 w-20" />
+        <SkeletonBar class="h-2 w-32" />
       </View>
-      <View class="h-2 w-16 rounded-full bg-surface-3" />
+      <SkeletonBar class="h-2 w-16" />
     </View>
   );
 }
