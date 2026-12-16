@@ -83,6 +83,9 @@ async function manyChats(page: Page, group: "normal" | "archived" | "pinned" | "
       if (seed) {
         seq = frame.result.env_seq;
         const lastMessage = seed.latest_user_message_at ?? seed.created_at;
+        if (group === "archived") {
+          frame.result.threads = frame.result.threads.filter((thread: { archived: boolean }) => !thread.archived);
+        }
         const chats = Array.from({ length: 200 }, (_, index) => ({
           ...seed, thread_id: `thr_extra_${index}`, title: `Extra chat ${index}`, updated_at: seed.updated_at - index - 1,
           created_at: seed.created_at - index - 1, latest_user_message_at: lastMessage - index - 1,
