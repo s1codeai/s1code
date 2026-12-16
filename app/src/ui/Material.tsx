@@ -1,7 +1,7 @@
-import { computed, reduceMotion, Shader, shadersAvailable, signal, token, untracked, View, type AnimatedNode } from "nsh";
+import { computed, Shader, shadersAvailable, signal, token, untracked, View, type AnimatedNode } from "nsh";
 import { watch } from "../lib/reactive";
 import { materialShader, MATERIALS, type MaterialName } from "./materialShader";
-import { animatedValue, crossfade } from "./motion";
+import { animatedValue, crossfade, motionEnabled } from "./motion";
 
 const materials: Record<string, MaterialName> = {
   claude: "ember",
@@ -73,7 +73,7 @@ export function Material(props: MaterialProps) {
         <Shader
           class="absolute inset-0"
           source={materialShader}
-          paused={reduceMotion()}
+          paused={!motionEnabled()}
           onReady={() => drawn.set(true)}
           uniforms={{
             material: index(),

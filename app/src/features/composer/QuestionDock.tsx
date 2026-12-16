@@ -143,7 +143,7 @@ export function QuestionDock(props: QuestionDockProps) {
             </Pressable>
           </View>
           <If when={!collapsed()}>
-            <Scroll class="max-h-[360px]" contentClass="pb-2.5 pl-[34px] pr-2.5">
+            <Scroll smoothWheel class="max-h-[360px]" contentClass="pb-2.5 pl-[34px] pr-2.5">
               <Txt size="nav" weight="medium" tone="1" testID="question-text">{question().question}</Txt>
               <If when={question().options.length > 0}>
                 <Txt size="small" tone="4" testID="question-hint">{question().multiSelect ? t("question.pickMany") : t("question.pickOne")}</Txt>

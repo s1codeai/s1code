@@ -1,10 +1,10 @@
-import { computed, reduceMotion, Scroll, signal, token, View, type ScrollRef } from "nsh";
+import { computed, Scroll, signal, token, View, type ScrollRef } from "nsh";
 import { Bar, Cell, Grid, Plot, PlotAxis } from "nsh/base/plot";
 import { SkeletonTxt } from "./Skeleton";
 import { Txt } from "./Txt";
 import { hoverWidth, isWide } from "./layout";
 import { focusRing, hintSurface } from "./styles";
-import { animatedValue, ease, moving, ProgressRing } from "./motion";
+import { ProgressRing } from "./motion";
 
 const agentColors = {
   claude: "usage-agent-claude",
@@ -43,11 +43,8 @@ export function UsageDial(props: {
   text: string;
   tone?: "warning" | "destructive";
 }) {
-  const hovered = signal(false);
-  const scale = animatedValue(() => hovered() && !reduceMotion() ? 1.08 : 1, undefined, "lively");
   return (
-    <View class="relative size-[54px] shrink-0 items-center justify-center" style={{ scale }}
-      onMouseEnter={() => hovered.set(true)} onMouseLeave={() => hovered.set(false)}>
+    <View class="relative size-[54px] shrink-0 items-center justify-center">
       <ProgressRing percent={props.remaining ?? 0} stroke={token(props.tone ?? agentColors[props.hue])}
         thickness={5} divisions={32} />
       <Txt size="small" weight="semibold" tone={props.tone ?? "1"} tabular>{props.text}</Txt>
@@ -60,7 +57,7 @@ const divisions = Array.from({ length: 19 }, (_, i) => (i + 1) * 5);
 export function UsageShare(props: UsagePaint & { share: number; model?: boolean; limit?: boolean }) {
   return (
     <View class="relative w-full overflow-hidden bg-line-1" classList={{ "rounded-full": !props.limit, "h-0.5": props.model, "h-1": !props.model && !props.limit, "h-3 rounded-(--radius-glyph)": props.limit }}>
-      <View class="h-full w-full" classList={{ "rounded-full": !props.limit, [`transition-transform ${ease.smooth}`]: moving() }}
+      <View class="h-full w-full" classList={{ "rounded-full": !props.limit }}
         style={{ translate: `${(props.share - 1) * 100}% 0`, backgroundColor: token(agentColors[props.hue]), opacity: opacity(props.tint) }} />
       <If when={props.limit}>
         <Each of={divisions}>
@@ -94,8 +91,8 @@ function ChartLegend(props: { series: TrendSeries[]; loading?: boolean; note?: s
 }
 
 const plotMotion = {
-  enter: { duration: 100, easing: "easeOut" },
-  exit: { duration: 80, easing: "easeIn" },
+  enter: { duration: 0 },
+  exit: { duration: 0 },
 } as const;
 
 const tickRoom = 1 / 15;

@@ -7,7 +7,7 @@ export type Shape = "rail" | "panel";
 
 type Stage = { to: Shape; from: Shape | null; started: boolean };
 
-const MORPH_MS = 320;
+export const MORPH_MS = 150;
 
 export function morph(target: () => Shape, measured: () => boolean) {
   const stage = signal<Stage>({ to: untracked(target), from: null, started: false });

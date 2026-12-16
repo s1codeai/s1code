@@ -1,4 +1,4 @@
-import { context } from "nsh";
+import { context, signal } from "nsh";
 import { report } from "../../shared/feedback";
 import { mainFeed, sideFeed, type ThreadFeed } from "../../store/feed";
 import { answerQuestion, answerSecret, cancelRun, declineSecret, implementPlan, sendMessage, updateModel, updatePermission } from "../../store/threads";
@@ -15,6 +15,7 @@ export type ThreadScope = {
   queued: () => ItemView[];
   item: (id: string) => ItemView | undefined;
   itemForRowLayout: (id: string) => ItemView | undefined;
+  lastSentId: () => string | undefined;
   sendMessage: (text: string, freshContext?: boolean, followUp?: FollowUp) => Promise<ActionResult>;
   cancelRun: () => Promise<ActionResult>;
   updateModel: (choice: ModelSelectionView) => Promise<ActionResult>;
@@ -29,6 +30,13 @@ export type ThreadScope = {
 const missing = (): Promise<ActionResult> => Promise.resolve({ ok: false, code: "unknownThread" });
 
 function scopeOf(role: ThreadScope["role"], feed: ThreadFeed): ThreadScope {
+  const lastSentId = signal<string>();
+  const sent = async (result: Promise<ActionResult>) => {
+    const target = feed.selection();
+    const response = await result;
+    if (response.ok && response.id && target === feed.selection()) lastSentId.set(response.id);
+    return response;
+  };
   const withThread = <A extends unknown[]>(run: (thread: ThreadRef, ...args: A) => Promise<ActionResult>) => (...args: A) => {
     const selected = feed.selection();
     return selected ? run(selected, ...args) : missing();
@@ -44,14 +52,15 @@ function scopeOf(role: ThreadScope["role"], feed: ThreadFeed): ThreadScope {
     queued: feed.queued,
     item: feed.item,
     itemForRowLayout: feed.itemForRowLayout,
+    lastSentId: () => lastSentId(),
     sendMessage: withThread(({ envId, threadId }, text: string, freshContext?: boolean, followUp?: FollowUp) =>
-      sendMessage(envId, threadId, text, { freshContext, followUp, withAttachments: true })),
+      sent(sendMessage(envId, threadId, text, { freshContext, followUp, withAttachments: true }))),
     cancelRun: withThread(({ envId, threadId }) => cancelRun(envId, threadId)),
     updateModel: withThread(({ envId, threadId }, choice: ModelSelectionView) => updateModel(envId, threadId, choice)),
     updatePermission: withThread(({ envId, threadId }, mode: PermissionMode) => updatePermission(envId, threadId, mode)),
     implementPlan(text) {
       const thread = feed.thread();
-      return thread ? implementPlan(thread, text) : missing();
+      return thread ? sent(implementPlan(thread, text)) : missing();
     },
     answerQuestion: withThread(({ envId, threadId }, requestId: string, answers: AnswerView[]) => answerQuestion(envId, threadId, requestId, answers)),
     answerSecret: withThread(({ envId, threadId }, itemId: string, values: SecretValueView[]) => answerSecret(envId, threadId, itemId, values)),

@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { Glyph, type GlyphKind } from "../../ui/Glyph";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
-import { Swap, type SwapKind } from "../../ui/motion";
+import { Swap } from "../../ui/motion";
 import type { Tone } from "../../ui/styles";
 import type { RowState } from "./view";
 
@@ -17,17 +17,6 @@ const states: Record<RowState, { mark: Mark; label: () => string }> = {
   waiting: { mark: { icon: "background-waiting", tone: "3" }, label: () => t("state.waiting") },
   draft: { mark: { glyph: "ring" }, label: () => t("state.draft") },
   done: { mark: { glyph: "idle" }, label: () => t("state.done") },
-};
-
-const arrivals: Record<GlyphKind | "icon", SwapKind> = {
-  warning: "pop",
-  destructive: "pop",
-  focus: "pop",
-  success: "pop",
-  spin: "fade",
-  ring: "fade",
-  idle: "fade",
-  icon: "fade",
 };
 
 export const stateLabel = (state: RowState) => states[state].label();
@@ -49,7 +38,7 @@ export function StatusGlyph(props: { state: RowState; plan?: boolean; needsYou?:
     return "icon" in current ? current : null;
   };
   return (
-    <Swap value={glyph() ?? icon()?.icon} identity={props.identity} kind={() => arrivals[glyph() ?? "icon"]}>
+    <Swap value={glyph() ?? icon()?.icon} identity={props.identity}>
       <If
         when={glyph()}
         else={

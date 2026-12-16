@@ -308,7 +308,7 @@ export function PullRequestCode(props: CodeProps) {
     </If>
     <ResizeSplit label={t("forge.resizeFileTree")}
       first={{ min: 145, body: () => <If when={patch().startsWith("diff --git ")} else={
-        <Scroll class="min-h-0 flex-1" contentClass="px-4 py-3">
+        <Scroll smoothWheel class="min-h-0 flex-1" contentClass="px-4 py-3">
           <If when={scoped.error()} else={<Txt tone="3" size={patch() ? "code" : "small"}>
             {scoped.loading() ? t("pr.loading") : patch() || t("pr.noChanges")}
           </Txt>}>

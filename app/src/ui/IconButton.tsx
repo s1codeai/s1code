@@ -4,7 +4,7 @@ import { Icon } from "./Icon";
 import { iconSlot } from "./IconGroup";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
-import { ease, Pop, Spinner, Swap } from "./motion";
+import { turn, Pop, Spinner, Swap } from "./motion";
 import { boxRadius, boxSize, classes, focusRing, floating, type IconFit, type Tone } from "./styles";
 import { Tip, type TipProps } from "./Tip";
 
@@ -42,9 +42,9 @@ export function IconButton(props: IconButtonProps) {
   const size = () => props.size ?? slot.size ?? 28;
   const restTone = () => props.tone ?? (props.selected || props.checked ? "1" : "3");
   const icon = () => (
-    <Swap value={props.busy ? "busy" : props.icon} kind={(next) => (next === "busy" ? "fade" : "pop")}>
+    <Swap value={props.busy ? "busy" : props.icon}>
       <If when={!props.busy} else={<Spinner size={props.iconSize ?? 16} tone={solid() ? "on-ink" : restTone()} />}>
-        <View class={`transition-transform ${ease.snap}`} classList={{ "rotate-90": props.turned === true }}>
+        <View class={turn} classList={{ "rotate-90": props.turned === true }}>
           <Icon name={props.icon} size={props.iconSize ?? 16} tone={solid() ? "on-ink" : restTone()} hoverTone={solid() || props.tone ? undefined : "1"} />
         </View>
       </If>
@@ -55,8 +55,8 @@ export function IconButton(props: IconButtonProps) {
     if (props.tooltip !== undefined || tip === false) return props.tooltip;
     return tip === undefined || tip === true ? <Tip label={props.label} /> : <Tip label={props.label} {...tip} />;
   };
-  const frame = () => classes("group shrink-0 items-center justify-center transition-colors duration-100 disabled:opacity-40",
-    focusRing, boxSize[size()], solid() ? "" : boxRadius[size()], looks[props.variant ?? "plain"]);
+  const frame = () => classes("group shrink-0 items-center justify-center disabled:opacity-40",
+    !props.disabled && "cursor-pointer", focusRing, boxSize[size()], solid() ? "" : boxRadius[size()], looks[props.variant ?? "plain"]);
   const hitSlop = () => slot.hitSlop(isNarrow() ? (44 - size()) / 2 : 0);
   const content = () => <If when={props.badge} else={icon()}>
     <View class="relative">
@@ -66,7 +66,7 @@ export function IconButton(props: IconButtonProps) {
   </If>;
   return <If when={props.checked !== undefined} else={
     <BaseButton testID={props.testID} ref={(button) => props.buttonRef?.(button)}
-      disabled={props.disabled} busy={props.busy} selected={props.selected} accessibilityLabel={props.label} tooltip={tooltip()}
+      disabled={props.disabled} busy={props.busy} expanded={props.turned} selected={props.selected} accessibilityLabel={props.label} tooltip={tooltip()}
       hitSlop={hitSlop()} onPress={props.onPress} onPressDown={props.onPressDown} class={frame()}>
       {content()}
     </BaseButton>

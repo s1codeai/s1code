@@ -6,7 +6,6 @@ import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { hoverWidth } from "./layout";
 import { focusRing } from "./styles";
-import { ease } from "./motion";
 import { Txt } from "./Txt";
 
 export type ToastTone = "info" | "success" | "error";
@@ -25,7 +24,8 @@ const toneIcons: Record<ToastTone, IconName | null> = { info: null, success: "ch
 const ACTION_TIMEOUT = 8000;
 const VISIBLE_LIMIT = 3;
 
-const manager = new ToastManager();
+const motion = { duration: 140, exitDuration: 100 };
+const manager = new ToastManager(motion);
 const entries = signal<ToastEntry[]>([]);
 const ticker = pending();
 const contents = new Map<string, ToastContent>();
@@ -85,6 +85,7 @@ function Toasts(props: { closeOnEscape: boolean }) {
   cleanup(() => (expanded = false));
   return (
     <ToastStack
+      motion={motion}
       class="w-full items-center"
       style={{ pointerEvents: "box-none" }}
       placement="bottomCenter"
@@ -104,10 +105,10 @@ function Toasts(props: { closeOnEscape: boolean }) {
               transitionStatus={entry().status}
               swipeDirection="down"
               onDismissRequest={() => dismissToast(entry().id)}
-              startingClass="opacity-0 translate-y-3 scale-[0.96]"
-              endingClass="opacity-0 scale-[0.98]"
+              startingClass="opacity-0 translate-y-1.5"
+              endingClass="opacity-0"
               style={{ maxWidth: hoverWidth(560) }}
-              class={`flex-row items-center gap-2 self-center bg-ink py-1.5 pl-[13px] shadow-lg transition ${ease.lively}`}
+              class={`flex-row items-center gap-2 self-center bg-ink py-1.5 pl-[13px] shadow-lg transition duration-100 ease-out`}
               classList={{
                 "rounded-full": !content()?.detail,
                 "rounded-(--radius-card)": Boolean(content()?.detail),

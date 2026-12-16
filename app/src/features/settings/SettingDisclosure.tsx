@@ -27,12 +27,13 @@ export function SettingDisclosure(props: {
         leading={props.leading}
         dense
         detail={props.detail && (!state.open() || props.showDetailWhenOpen) ? <Txt size="small" tone="4" lines={1}>{props.detail}</Txt> : undefined}
+        expanded={state.open()}
         onPress={state.toggle}
       >
         {props.status}
         <Chevron open={state.open()} size={14} />
       </SettingRow>
-      <If when={props.keepMounted} else={<Reveal open={state.open()} animate={state.animate()} content={<View>{props.children}</View>} />}>
+      <If when={props.keepMounted} else={<Reveal open={state.open()} content={<View>{props.children}</View>} />}>
         <View classList={{ hidden: !state.open() }}>{props.children}</View>
       </If>
     </View>

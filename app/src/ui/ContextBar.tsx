@@ -1,6 +1,5 @@
 import { Canvas, signal, token, View } from "nsh";
 import { clamp } from "../lib/collections";
-import { glide } from "./motion";
 
 export type BarTone = "chart1" | "chart2" | "chart3" | "chart4" | "muted" | "buffer" | "free";
 
@@ -93,11 +92,9 @@ export function StackedBar(props: { segments: BarSegment[]; testID?: string }) {
 
 export function LevelBar(props: { share: number; status?: boolean; testID?: string }) {
   const share = () => clamp(props.share, 0, 1);
-  const fill = glide(share, undefined, "smooth");
   return (
     <View testID={props.testID} class="h-1 w-full overflow-hidden rounded-full bg-surface-3">
       <View
-        ref={fill}
         class="h-full rounded-full"
         classList={{
           "bg-fg-3": !props.status || share() <= 0.8,

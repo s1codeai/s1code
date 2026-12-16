@@ -1,5 +1,5 @@
-import { reduceMotion, View } from "nsh";
-import { Spinner } from "./motion";
+import { View } from "nsh";
+import { motionEnabled, Spinner } from "./motion";
 import { breath } from "./Txt";
 
 export type GlyphKind = "idle" | "spin" | "warning" | "ring" | "focus" | "destructive" | "success";
@@ -28,7 +28,7 @@ export function Glyph(props: { kind: GlyphKind; pulse?: boolean; label?: string;
       {(kind) => (
         <View testID={props.testID} accessibilityLabel={props.label} class="size-3.5 shrink-0 items-center justify-center">
           <If when={props.pulse === true} else={<View class={dots[kind()]} />}>
-            <View class={`size-3 items-center justify-center rounded-full ${halos[kind()]}`} style={reduceMotion() ? undefined : breath}>
+            <View class={`size-3 items-center justify-center rounded-full ${halos[kind()]}`} style={motionEnabled() ? breath : undefined}>
               <View class={dots[kind()]} />
             </View>
           </If>

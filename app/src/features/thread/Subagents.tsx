@@ -1,4 +1,4 @@
-import { computed, signal, View } from "nsh";
+import { computed, signal, View, type PressEvent } from "nsh";
 import { t } from "nsh/i18n";
 import { formatStamp, joinParts, tn } from "../../i18n/format";
 import { approvals } from "../../store/session";
@@ -11,7 +11,8 @@ import { prefs } from "../settings/prefs";
 import { agentKind } from "../../shared/models";
 import { agentName } from "../../shared/names";
 import { isExpanded, toggleExpanded } from "./expanded";
-import { Chevron, layoutNext } from "../../ui/motion";
+import { Chevron } from "../../ui/motion";
+import { selectionCursor } from "../../ui/selectionCursor";
 import { openSideChat } from "../../shared/panes";
 import { threadImageResolver } from "./images";
 import { childFor, childStatus, delegationStatus, type SubagentStatus } from "./describe";
@@ -69,16 +70,17 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
   const expandable = () => !threadId() && truncated();
   const expanded = () => expandable() && (props.rowKey ? isExpanded(scope.threadId(), props.rowKey) : localOpen());
   const interactive = () => !!threadId() || truncated();
-  const navigate = () => {
+  const cursor = selectionCursor();
+  const navigate = (event: PressEvent) => {
     const id = threadId();
     if (!id) {
-      layoutNext();
       if (props.rowKey) toggleExpanded(scope.threadId(), props.rowKey);
       else localOpen.update((open) => !open);
       return;
     }
     const envId = child()?.envId ?? scope.envId();
     if (!envId) return;
+    cursor.confirm(event);
     openSideChat(id, envId);
     props.onNavigate?.();
   };
@@ -95,13 +97,20 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
     <View
       testID={`subagent-${props.value?.itemId ?? threadId()}`}
       class="min-h-11 w-full flex-row items-start gap-2 rounded-(--radius-row) py-1 pr-2"
-      classList={{ [`cursor-pointer ${focusRing}`]: interactive() }}
+      classList={{
+        [`hover:bg-surface-2 active:bg-surface-3 ${focusRing}`]: interactive(),
+        "cursor-pointer": interactive() && !cursor.resting(),
+        "cursor-default": cursor.resting(),
+      }}
       role={role()}
       focusable={interactive()}
       accessibilityLabel={joinParts([title(), label().text])}
       accessibilityDescription={expanded() ? result() : secondary()}
       accessibilityState={interactive() && !threadId() ? { expanded: expanded() } : undefined}
       onPress={interactive() ? navigate : undefined}
+      onMouseEnter={cursor.enter}
+      onMouseMove={cursor.move()}
+      onMouseLeave={cursor.leave}
     >
       <View class="h-9 justify-center"><Avatar agentId={agentId()} envId={envId()} status={status()} /></View>
       <View class="min-h-9 min-w-0 flex-1 justify-center">
@@ -154,7 +163,7 @@ export function SubagentGroup(props: { rowKey: string; itemIds: string[]; open: 
       focusable
       accessibilityLabel={props.open ? title() : joinParts([title(), progress()])}
       accessibilityState={{ expanded: props.open }}
-      class={`min-h-11 w-full cursor-pointer flex-row items-center gap-2 rounded-(--radius-row) py-1 pr-2 ${focusRing}`}
+      class={`min-h-11 w-full cursor-pointer flex-row items-center gap-2 rounded-(--radius-row) py-1 pr-2 hover:bg-surface-2 active:bg-surface-3 ${focusRing}`}
       onPress={() => toggleExpanded(scope.threadId(), props.rowKey)}
     >
       <View class="relative size-6 shrink-0 items-center justify-center">

@@ -7,7 +7,6 @@ import type { AgentView, ModelSelectionView, PermissionMode } from "../../store/
 import { AgentLogo } from "../../ui/AgentLogo";
 import { IconButton } from "../../ui/IconButton";
 import { MenuTrigger } from "../../ui/Menu";
-import { Swap } from "../../ui/motion";
 import { Popover, popoverMargin, popoverRoom } from "../../ui/Popover";
 import { CapsuleControls } from "../../ui/styles";
 import { Tip } from "../../ui/Tip";
@@ -213,7 +212,7 @@ function PickerBody(props: OpenPickerProps) {
       onKeyDown={(event) => {
         if (!state.searching() && typed(event)) state.change({ catalog: true, query: event.key });
       }}>
-      <Swap value={state.searching()} kind={(open) => open ? "forward" : "back"} class="min-h-0 flex-1 flex-col">
+      <View class="min-h-0 flex-1 flex-col">
         <If when={state.searching()} else={<PickerCard picker={props} state={state} />}>
           <ModelCatalog
             prefix={props.agentTestID}
@@ -223,7 +222,7 @@ function PickerBody(props: OpenPickerProps) {
             onClose={() => props.panel.set(null)}
           />
         </If>
-      </Swap>
+      </View>
     </View>
   );
 }

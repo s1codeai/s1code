@@ -447,7 +447,7 @@ export function PullRequestDetail(props: DetailProps) {
         <GuideTab writer={writer} url={props.url} target={props.target} onOpen={openCode} onAsk={review.handoff} />
       </If>
       <If when={tab() === "code"} else={
-        <If when={tab() !== "guide"}><Scroll ref={(view) => { scroller = view; }} onScroll={({ offset }) => { scrollY = offset.y; }}
+        <If when={tab() !== "guide"}><Scroll smoothWheel ref={(view) => { scroller = view; }} onScroll={({ offset }) => { scrollY = offset.y; }}
           class="min-h-0 flex-1" contentClass="gap-3 px-4 py-3">
           <If when={tab() === "summary"} else={
             <If when={review.activityValue()} else={<If when={panel() && !modern()}><PullRequestActivity read={props.read} readKey={readKey()} section="commits" /></If>}>

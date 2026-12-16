@@ -281,8 +281,8 @@ export function BranchStatus(props: { thread: ThreadView; testID: string }) {
     <If when={props.thread.branchPickerAvailable}>
       <BranchPopover thread={props.thread} placement="top" fromContext trigger={(ref) =>
         <View ref={ref} testID={props.testID} accessibilityLabel={t("branchPicker.switch")}
-          class={`${contextTriggerFrame(capsule)} hover:bg-surface-2`}
-          classList={{ "opacity-40": !canOpenBranchPicker(props.thread) }}>
+          class={contextTriggerFrame(capsule)}
+          classList={{ "opacity-40": !canOpenBranchPicker(props.thread), "cursor-pointer hover:bg-surface-2": canOpenBranchPicker(props.thread) }}>
           <Icon name="branch" size={14} tone="3" />
           <Txt size="small" shrink tone="3" lines={1} middle>{props.thread.branchPickerName ?? t("envbar.detached")}</Txt>
         </View>

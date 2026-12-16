@@ -66,7 +66,7 @@ function ProgressDetails(props: { run: UpdateRunView; label: string; slow?: RunM
       <If when={props.run.appTarget && props.run.appPercent != null && props.run.phase === "updating"}>
         <LevelBar share={(props.run.appPercent ?? 0) / 100} testID="updates-download-bar" />
       </If>
-      <Scroll class="max-h-[240px]" contentClass="gap-2">
+      <Scroll smoothWheel class="max-h-[240px]" contentClass="gap-2">
         <Each of={props.run.machines} key={(row) => row.envId}>{(row) => (
           <View class="gap-0.5" testID={`update-progress-${row().envId}`}>
             <View class="min-w-0 flex-row justify-between gap-2">

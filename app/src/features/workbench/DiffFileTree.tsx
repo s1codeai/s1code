@@ -17,7 +17,7 @@ export function DiffFileTree(props: {
   files: DiffFile[]; onPick: (path: string) => void; narrow?: boolean; leading?: boolean; fill?: boolean; accessory?: (file: DiffFile) => JSX.Element;
 }) {
   return (
-    <Scroll testID="diff-tree" class="shrink-0" classList={{
+    <Scroll smoothWheel testID="diff-tree" class="shrink-0" classList={{
       "h-full w-[180px] border-l border-line-1": !props.narrow && !props.leading && !props.fill,
       "max-h-36 border-b border-line-1 @[480px]:h-full @[480px]:max-h-none @[480px]:w-[180px] @[480px]:border-b-0 @[480px]:border-r": props.leading === true,
       "max-h-36 border-b border-line-1": props.narrow === true && !props.leading,

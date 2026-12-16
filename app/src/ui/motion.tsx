@@ -1,11 +1,10 @@
 import {
-  batch,
   Canvas,
   cleanup,
   computed,
   createAnimatedValue,
   createMotion,
-  LayoutAnimation,
+  lifecycle,
   reduceMotion,
   signal,
   token,
@@ -14,14 +13,14 @@ import {
   type AnimatedValue,
   type CanvasPaint,
   type JSX,
-  type Motion,
+  type LayoutAnimationAnimation,
   type MotionSpec,
   type ViewRef,
 } from "nsh";
 import { Collapsible } from "nsh/base";
 import { clamp } from "../lib/collections";
 import { watch } from "../lib/reactive";
-import { later } from "../lib/timers";
+import { later, pending } from "../lib/timers";
 import { Icon } from "./Icon";
 import type { Tone } from "./styles";
 
@@ -29,9 +28,6 @@ export const springs = {
   snap: { stiffness: 1219, damping: 70, mass: 1 },
   brisk: { stiffness: 685, damping: 52, mass: 1 },
   smooth: { stiffness: 386, damping: 39, mass: 1 },
-  lively: { stiffness: 342, damping: 28, mass: 1 },
-  pop: { stiffness: 439, damping: 25, mass: 1 },
-  instant: { stiffness: 100000, damping: 632, mass: 1 },
 } as const;
 
 export type SpringName = keyof typeof springs;
@@ -40,9 +36,6 @@ export const ease: Record<SpringName, string> = {
   snap: "ease-spring-[1219,70]",
   brisk: "ease-spring-[685,52]",
   smooth: "ease-spring-[386,39]",
-  lively: "ease-spring-[342,28]",
-  pop: "ease-spring-[439,25]",
-  instant: "ease-spring-[100000,632]",
 };
 
 const holds = signal(0);
@@ -53,7 +46,8 @@ export function settle(ms = 180): void {
 }
 
 const settling = () => holds() > 0;
-export const moving = () => !settling() && !reduceMotion();
+export const motionEnabled = () => !reduceMotion() && lifecycle() !== "background";
+export const moving = () => !settling() && motionEnabled();
 
 const unset = Symbol("unset");
 
@@ -83,66 +77,65 @@ function changeGate(identity: () => unknown, change: () => unknown): () => boole
   return gate;
 }
 
-export type Disclosure = {
-  open: () => boolean;
-  animate: () => boolean;
-  toggle: () => void;
-  set: (open: boolean) => void;
-};
+export const turn = "transition-transform duration-120 ease-out";
+export const popupFade = "transition-opacity duration-90 ease-out";
+export const popupStart = () => reduceMotion() ? undefined : "opacity-80";
 
-export function disclosure(initial = false): Disclosure {
+const easeOut = (duration: number): LayoutAnimationAnimation => ({
+  type: "bezier", duration, bezier: [0.165, 0.84, 0.44, 1],
+});
+
+export function disclosure(initial = false) {
   const open = signal(initial);
-  const animate = signal(false);
-  return {
-    open: () => open(),
-    animate: () => animate(),
-    toggle: () => batch(() => {
-      animate.set(true);
-      open.set(!untracked(open));
-    }),
-    set: (value) => batch(() => {
-      animate.set(false);
-      open.set(value);
-    }),
-  };
+  return { open, set: open.set, toggle: () => open.update((value) => !value) };
 }
 
-function revealSpring(open: boolean, animate: boolean) {
-  if (!animate) return springs.instant;
-  return open ? springs.smooth : springs.brisk;
-}
-
-function sequenced(open: () => boolean, animate: () => boolean): { open: () => boolean; spring: () => (typeof springs)[SpringName] } {
-  const shown = signal(untracked(open));
-  const spring = signal<(typeof springs)[SpringName]>(springs.instant);
-  watch(open, (next) => {
-    if (next === untracked(shown)) return;
-    spring.set(revealSpring(next, untracked(animate)));
-    void Promise.resolve().then(() => shown.set(next));
+export function Reveal(props: { open: boolean; animate?: boolean; content: JSX.Element; class?: string }) {
+  const mounted = signal(untracked(() => props.open));
+  const visible = signal(untracked(mounted));
+  const opened = computed<boolean>((previous) => previous || mounted());
+  const step = pending();
+  const closeMs = 150;
+  let clip: ViewRef | undefined;
+  changes(() => props.open, (open) => {
+    step.cancel();
+    if (!props.animate || !moving()) {
+      mounted.set(open);
+      visible.set(open);
+      return;
+    }
+    if (open) {
+      const expand = () => {
+        if (moving()) clip?.animateLayout(easeOut(180));
+        visible.set(true);
+      };
+      if (mounted()) expand();
+      else {
+        mounted.set(true);
+        step.frame(expand);
+      }
+    } else {
+      clip?.animateLayout(easeOut(closeMs));
+      visible.set(false);
+      step.after(closeMs, () => mounted.set(false));
+    }
   });
-  return { open: () => shown(), spring: () => spring() };
-}
-
-export function Reveal(props: { open: boolean; animate?: boolean; content: JSX.Element; children?: JSX.Element; class?: string }) {
-  const state = sequenced(() => props.open, () => props.animate === true && moving());
-  let opened = false;
-  const ever = computed(() => (opened = opened || state.open()));
   return (
-    <Collapsible
-      revealSpring={state.spring()}
-      reveal
-      open={state.open()}
-      class={props.class}
-      content={<If when={ever()}>{props.content}</If>}
+    <View
+      ref={(view) => { clip = view; }}
+      class={`overflow-hidden ${props.class ?? ""}`}
+      classList={{ "h-0 pointer-events-none": !visible() }}
+      disabled={!visible()}
+      accessibilityElementsHidden={!visible()}
     >
-      {props.children}
-    </Collapsible>
+      <Collapsible open={mounted()} content={<If when={opened()}>{props.content}</If>} />
+    </View>
   );
 }
 
 export function Chevron(props: { open: boolean; size: 12 | 14 | 16 | 18; tone?: Tone; hoverTone?: "1" | "2"; testID?: string }) {
   return (
-    <View testID={props.testID} class={`shrink-0 items-center justify-center transition-transform ${ease.snap}`} classList={{ "rotate-90": props.open }}>
+    <View testID={props.testID} class={`shrink-0 items-center justify-center ${turn}`} classList={{ "rotate-90": props.open }}>
       <If when={props.size === 12} else={<Icon name="chevron-right" size={props.size === 12 ? 14 : props.size} tone={props.tone ?? "3"} hoverTone={props.hoverTone} />}>
         <Icon name="chevron-right" size={12} tone={props.tone ?? "3"} hoverTone={props.hoverTone} />
       </If>
@@ -152,7 +145,7 @@ export function Chevron(props: { open: boolean; size: 12 | 14 | 16 | 18; tone?: 
 
 export function Spinner(props: { tone?: Tone; size?: 14 | 16; label?: string; testID?: string }) {
   return (
-    <View testID={props.testID} accessibilityLabel={props.label} class="shrink-0 items-center justify-center animate-spin">
+    <View testID={props.testID} accessibilityLabel={props.label} class="shrink-0 items-center justify-center" classList={{ "animate-spin": motionEnabled() }}>
       <Icon name="loader" size={props.size ?? 14} tone={props.tone ?? "3"} />
     </View>
   );
@@ -207,153 +200,35 @@ export function ProgressRing(props: {
   );
 }
 
-export type SwapKind = "pop" | "fade" | "rise" | "drop" | "forward" | "back";
+const fade: MotionSpec = { duration: 90, easing: "easeOut", keyframes: { opacity: [0.8, 1] } };
 
-const swaps: Record<SwapKind, MotionSpec> = {
-  pop: { duration: 280, easing: "easeOut", keyframes: { opacity: [0, 1, 1], scale: [0.55, 1.08, 1] } },
-  fade: { duration: 180, easing: "easeOut", keyframes: { opacity: [0, 1] } },
-  rise: { duration: 220, easing: [0.2, 0.8, 0.2, 1], keyframes: { opacity: [0, 1], translateY: [6, 0] } },
-  drop: { duration: 220, easing: [0.2, 0.8, 0.2, 1], keyframes: { opacity: [0, 1], translateY: [-6, 0] } },
-  forward: { duration: 280, easing: [0.2, 0.8, 0.2, 1], keyframes: { opacity: [0, 1], translateX: [26, 0] } },
-  back: { duration: 280, easing: [0.2, 0.8, 0.2, 1], keyframes: { opacity: [0, 1], translateX: [-26, 0] } },
-};
-
-export function Swap(props: { value: unknown; kind?: SwapKind | ((next: unknown, previous: unknown) => SwapKind); identity?: unknown; class?: string; children: JSX.Element }) {
+export function Swap(props: { value: unknown; identity?: unknown; class?: string; children: JSX.Element }) {
   const motion = createMotion();
   const animate = changeGate(() => props.identity, () => props.value);
-  let previous: unknown = unset;
-  watch(() => props.value, (value) => {
-    const before = previous;
-    previous = value;
-    if (before === unset || before === value || !untracked(animate)) return;
-    const kind = typeof props.kind === "function" ? props.kind(value, before) : props.kind ?? "pop";
-    void motion.play(swaps[kind]);
+  changes(() => props.value, () => {
+    if (untracked(animate)) void motion.play(fade);
+    else motion.reset();
   });
   return <View class={props.class} style={motion.style}>{props.children}</View>;
 }
 
 export function Pop(props: { class?: string; children?: JSX.Element; testID?: string }) {
-  const motion = createMotion({ enter: untracked(moving) ? swaps.pop : undefined });
+  const motion = createMotion({ enter: arrival(true) });
   return <View testID={props.testID} class={props.class} style={motion.style}>{props.children}</View>;
 }
 
-export type ArrivalKind = "drop" | "rise";
-
-const rowSpring = "brisk";
-const rowEntry = { opacity: [0, 1], translateY: [-4, 0] };
-
-const arrivals: Record<ArrivalKind, MotionSpec> = {
-  drop: { spring: springs[rowSpring], keyframes: rowEntry },
-  rise: { duration: 340, easing: [0.2, 0.8, 0.2, 1], keyframes: { opacity: [0, 1], translateY: [12, 0], scale: [0.98, 1] } },
-};
-
-export function rowReveal(open: () => boolean) {
-  const opacity = animatedValue(() => open() ? 1 : 0, undefined, rowSpring);
-  const translateY = opacity.interpolate({ inputRange: rowEntry.opacity, outputRange: rowEntry.translateY });
-  return { opacity, transform: [{ translateY }] };
+export function arrival(arriving: boolean | undefined): MotionSpec | undefined {
+  return arriving && untracked(moving) ? fade : undefined;
 }
 
-export function arrival(arriving: boolean | undefined, kind: ArrivalKind = "drop"): MotionSpec | undefined {
-  return arriving && untracked(moving) ? arrivals[kind] : undefined;
-}
-
-const leave: MotionSpec = { duration: 150, easing: "easeIn", keyframes: { opacity: [1, 0], scale: [1, 0.98] } };
-
-export function departure(motion: Motion, leaving: () => boolean): void {
-  changes(leaving, (gone) => {
-    if (!gone) motion.reset();
-    else if (untracked(moving)) void motion.play(leave);
-  });
-}
-
-const floatIn: MotionSpec = { duration: 200, easing: [0.2, 0.8, 0.2, 1], keyframes: { opacity: [0, 1], scale: [0.96, 1] } };
-
-export function Float(props: { enter: boolean; leaving?: boolean; pressThrough?: boolean; origin?: string; class?: string; testID?: string; children: JSX.Element }) {
-  const motion = createMotion({ enter: props.enter && untracked(moving) ? floatIn : undefined });
-  departure(motion, () => props.leaving === true);
+export function Float(props: { enter: boolean; pressThrough?: boolean; class?: string; testID?: string; children: JSX.Element }) {
+  const motion = createMotion({ enter: arrival(props.enter) });
   return (
-    <View testID={props.testID} class={props.class} style={{ ...motion.style, transformOrigin: props.origin ?? "top right", pointerEvents: props.pressThrough ? "box-none" : "auto" }}>
+    <View testID={props.testID} class={props.class} style={{ ...motion.style, pointerEvents: props.pressThrough ? "box-none" : "auto" }}>
       {props.children}
     </View>
   );
 }
-
-export function linger<T>(value: () => T | null, ms = 150): { shown: () => T | null; leaving: () => boolean } {
-  const shown = signal<T | null>(untracked(value));
-  const leaving = signal(false);
-  let stop: (() => void) | undefined;
-  cleanup(() => stop?.());
-  const settleTo = (next: T | null) => batch(() => {
-    leaving.set(false);
-    shown.set(next);
-  });
-  watch(value, (next) => {
-    stop?.();
-    stop = undefined;
-    if (next !== null || untracked(shown) === null) return settleTo(next);
-    if (!untracked(moving)) return settleTo(null);
-    leaving.set(true);
-    stop = later(ms, () => settleTo(null));
-  });
-  return { shown: () => shown(), leaving: () => leaving() };
-}
-
-export type Kept<T> = { item: T; leaving: boolean; arriving: boolean };
-
-type Gone<T> = { item: T; index: number; after: string | null };
-
-export function retain<T>(items: () => T[], key: (item: T) => string, identity?: () => unknown): () => Kept<T>[] {
-  const expired = signal(0);
-  const timers = new Map<string, () => void>();
-  const gone = new Map<string, Gone<T>>();
-  const seen = new Set<string>();
-  let previous: T[] = [];
-  let previousIdentity: unknown = unset;
-  cleanup(() => timers.forEach((stop) => stop()));
-  const drop = (id: string) => {
-    timers.get(id)?.();
-    timers.delete(id);
-    gone.delete(id);
-  };
-  return computed(() => {
-    expired();
-    const next = items();
-    const present = new Set(next.map(key));
-    for (const id of gone.keys()) if (present.has(id)) drop(id);
-    const currentIdentity = identity?.();
-    const animate = currentIdentity === previousIdentity && untracked(moving);
-    previousIdentity = currentIdentity;
-    previous.forEach((item, index) => {
-      const id = key(item);
-      if (present.has(id) || gone.has(id)) return;
-      if (!animate) {
-        seen.delete(id);
-        return;
-      }
-      const earlier = previous[index - 1];
-      gone.set(id, { item, index, after: earlier === undefined ? null : key(earlier) });
-      timers.set(id, later(160, () => {
-        drop(id);
-        seen.delete(id);
-        expired.set(untracked(expired) + 1);
-      }));
-    });
-    previous = next;
-    const filled = seen.size > 0;
-    const list: Kept<T>[] = next.map((item) => ({ item, leaving: false, arriving: animate && filled && !seen.has(key(item)) }));
-    for (const id of present) seen.add(id);
-    for (const entry of gone.values()) {
-      const anchor = entry.after === null ? 0 : list.findIndex((kept) => key(kept.item) === entry.after) + 1;
-      const index = entry.after !== null && anchor === 0 ? Math.min(entry.index, list.length) : anchor;
-      list.splice(index, 0, { item: entry.item, leaving: true, arriving: false });
-    }
-    return list;
-  });
-}
-
-const appear: MotionSpec = { duration: 240, easing: [0.2, 0.8, 0.2, 1], keyframes: { opacity: [0, 1], translateY: [6, 0] } };
-const vanish: MotionSpec = { duration: 120, easing: "easeIn", keyframes: { opacity: [1, 0], translateY: [0, 4] } };
-const refresh: MotionSpec = { duration: 200, easing: "easeOut", keyframes: { opacity: [0.2, 1], translateY: [3, 0] } };
 
 export function Presence<T>(props: {
   when: T | null | undefined | false | "";
@@ -363,40 +238,25 @@ export function Presence<T>(props: {
   contentClass?: string;
   children: (value: () => T) => JSX.Element;
 }) {
-  let last: T | undefined;
-  const shown = computed(() => {
-    const value = props.when;
-    if (value) last = value as T;
-    return last;
-  });
-  const open = () => Boolean(props.when);
+  const shown = () => props.when || undefined;
+  const open = () => Boolean(shown());
   const animate = changeGate(() => props.identity, open);
-  const swapping = changeGate(() => props.identity, () => props.swap);
   const motion = createMotion();
   changes(open, (visible) => {
-    if (!untracked(animate)) {
-      motion.reset();
-      return;
-    }
-    void motion.play(visible ? appear : vanish);
+    if (visible && untracked(animate)) void motion.play(fade);
+    else motion.reset();
   });
-  let previousSwap: unknown = unset;
-  watch(() => props.swap, (value) => {
-    const before = previousSwap;
-    previousSwap = value;
-    if (before === unset || before === value || !untracked(open) || !untracked(swapping)) return;
-    void motion.play(refresh);
+  changes(() => props.swap, () => {
+    if (untracked(open) && untracked(animate)) void motion.play(fade);
   });
   return (
     <Collapsible
       class={props.class}
-      revealSpring={revealSpring(open(), animate())}
-      reveal
       open={open()}
       content={
-        <View class={props.contentClass} classList={{ "pointer-events-none": !open() }} accessibilityElementsHidden={!open()} style={motion.style}>
-          <If when={shown()}>{(value) => props.children(value)}</If>
-        </View>
+        <If when={shown()}>{(value) => (
+          <View class={props.contentClass} style={motion.style}>{props.children(value)}</View>
+        )}</If>
       }
     />
   );
@@ -404,18 +264,20 @@ export function Presence<T>(props: {
 
 const layoutSpring = (spring: SpringName) => ({ type: "spring" as const, ...springs[spring] });
 
-export function glide(change: () => unknown, identity?: () => unknown, spring: SpringName = "brisk"): (view: ViewRef) => void {
+export function glide(change: () => unknown, identity?: () => unknown, motion: SpringName | number | (() => number | false) = 140): (view: ViewRef) => void {
   let target: ViewRef | undefined;
   const animate = changeGate(identity ?? (() => true), change);
   changes(change, () => {
-    if (untracked(animate)) target?.animateLayout(layoutSpring(spring));
+    if (!untracked(animate)) return;
+    const spec = typeof motion === "function" ? motion() : motion;
+    if (spec) target?.animateLayout(typeof spec === "number" ? easeOut(spec) : layoutSpring(spec));
   });
   return (view) => {
     target = view;
   };
 }
 
-export function animatedValue(value: () => number, identity?: () => unknown, spring: SpringName | (() => SpringName) = "smooth"): AnimatedValue {
+export function animatedValue(value: () => number, identity?: () => unknown, spring: SpringName | (() => SpringName | false) = "smooth"): AnimatedValue {
   let current = untracked(value);
   const node = createAnimatedValue(current);
   const animate = changeGate(identity ?? (() => true), value);
@@ -423,13 +285,14 @@ export function animatedValue(value: () => number, identity?: () => unknown, spr
     const go = untracked(animate);
     if (next === current) return;
     current = next;
-    if (go) void node.spring(next, springs[typeof spring === "function" ? spring() : spring]);
+    const curve = typeof spring === "function" ? spring() : spring;
+    if (go && curve) void node.spring(next, springs[curve]);
     else node.set(next);
   });
   return node;
 }
 
-export function crossfade<T>(value: () => T, duration = 380): { previous: () => T; progress: AnimatedValue } {
+export function crossfade<T>(value: () => T, duration = 140): { previous: () => T; progress: AnimatedValue } {
   const previous = signal(untracked(value));
   const progress = createAnimatedValue(1);
   let current = untracked(value);
@@ -445,7 +308,7 @@ export function crossfade<T>(value: () => T, duration = 380): { previous: () => 
 
 export function loopedValue(active: () => boolean, end: number, duration: number): AnimatedValue {
   const node = createAnimatedValue(0);
-  watch(computed(() => active() && !reduceMotion()), (run) => {
+  watch(computed(() => active() && motionEnabled()), (run) => {
     if (!run) return;
     void node.keyframes([0, end], { duration, easing: "linear", iterations: "infinite" });
     return () => node.set(0);
@@ -455,8 +318,6 @@ export function loopedValue(active: () => boolean, end: number, duration: number
 
 const band = 12;
 const bandMask = "linear-gradient(to right, transparent, black, transparent)";
-
-const canShimmer = () => !reduceMotion();
 
 let sweepPhase: AnimatedValue | undefined;
 let sweeps = 0;
@@ -494,20 +355,10 @@ function Sweep(props: { class?: string; children: JSX.Element }) {
 
 export function Shimmer(props: { active: boolean; value: string; class?: string; children: JSX.Element }) {
   return (
-    <If when={props.active && canShimmer()} else={props.children}>
+    <If when={props.active && motionEnabled()} else={props.children}>
       <Each of={[props.value]} key={(value) => value}>
         {() => <Sweep class={props.class}>{props.children}</Sweep>}
       </Each>
     </If>
   );
-}
-
-export function layoutNext(spring: SpringName = "smooth"): void {
-  if (!untracked(moving)) return;
-  LayoutAnimation.configureNext({
-    duration: 320,
-    update: { type: "spring", ...springs[spring] },
-    create: { type: "easeOut", property: "opacity", duration: 200, delay: 40 },
-    delete: { type: "easeIn", property: "opacity", duration: 110 },
-  });
 }

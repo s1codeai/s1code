@@ -233,7 +233,7 @@ export function CrewPanel(props: { thread: ThreadView }) {
   const graph = () => showCrewGraph(members());
   const rows = () => graph() ? [...members()].sort((a, b) => b.thread.updatedAt - a.thread.updatedAt) : members();
   return (
-    <Scroll testID="crew-panel" class="min-h-0 flex-1" contentClass="p-3">
+    <Scroll smoothWheel testID="crew-panel" class="min-h-0 flex-1" contentClass="p-3">
       <View class="px-2 pt-1.5">
         <Txt size="heading" weight="semibold">{t("tools.crew")}</Txt>
       </View>

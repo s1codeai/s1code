@@ -1,10 +1,11 @@
-import { computed, context, signal, View, type JSX, type ViewRef } from "nsh";
+import { computed, context, signal, View, type JSX, type PressEvent, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon } from "./Icon";
 import { IconGroup } from "./IconGroup";
 import { Chevron } from "./motion";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
+import type { selectionCursor } from "./selectionCursor";
 import { Txt } from "./Txt";
 import { focusRing } from "./styles";
 
@@ -40,7 +41,8 @@ export type ListItemProps = {
   disabled?: boolean;
   testID?: string;
   editor?: JSX.Element;
-  onPress?: () => void;
+  cursor?: ReturnType<typeof selectionCursor>;
+  onPress?: (event: PressEvent) => void;
   onPressDown?: () => void;
   buttonRef?: (button: ViewRef) => void;
 };
@@ -90,14 +92,14 @@ export function ListItem(props: ListItemProps) {
   );
 }
 
-function Leading(props: { leading?: JSX.Element; disclosure?: Disclosure; rowHovered: boolean }) {
+function Leading(props: { leading?: JSX.Element; disclosure?: Disclosure; rowHovered: boolean; rowFocused: boolean }) {
   const slotHovered = signal(false);
   const nav = NavRows();
   const chevron = () => {
     const disclosure = props.disclosure;
     if (!disclosure || isNarrow()) return undefined;
     const shown = disclosure.keepLeading === true ? slotHovered() : props.rowHovered;
-    return shown ? disclosure : undefined;
+    return shown || props.rowFocused ? disclosure : undefined;
   };
   return (
     <If when={props.disclosure} else={props.leading}>
@@ -107,8 +109,9 @@ function Leading(props: { leading?: JSX.Element; disclosure?: Disclosure; rowHov
             <BaseButton
               testID={disclosure().testID}
               accessibilityLabel={disclosure().label}
+              expanded={disclosure().open}
               onPress={disclosure().onToggle}
-              class={`shrink-0 items-center justify-center rounded-(--radius-glyph) ${nav ? "size-[18px]" : "size-4"} ${focusRing}`}
+              class={`shrink-0 cursor-pointer items-center justify-center rounded-(--radius-glyph) hover:bg-surface-3 ${nav ? "size-[18px]" : "size-4"} ${focusRing}`}
             >
               <Chevron open={disclosure().open} size={rowIconSize(nav)} tone="3" hoverTone="1" />
             </BaseButton>
@@ -121,26 +124,40 @@ function Leading(props: { leading?: JSX.Element; disclosure?: Disclosure; rowHov
 
 function ListButton(props: ListItemProps) {
   const hovered = signal(false);
+  const focused = signal(false);
+  const pressed = signal(false);
   const nav = NavRows();
   const labelSize = nav ? "nav" : "ui";
-  const showActions = computed(() => (hovered() || isNarrow() || props.actionsPinned === true) && props.actions !== undefined);
+  const showActions = computed(() => (hovered() || focused() || isNarrow() || props.actionsPinned === true) && props.actions !== undefined);
+  const hand = () => !props.disabled && props.onPress !== undefined && !props.cursor?.resting();
   const overlaid = () => props.actionsOverlay === true && !isNarrow();
   const hasTrailing = () => props.trailing !== undefined || props.trailingLabel !== undefined;
   return (
-    <BaseButton
+    <View
+      role="button"
       ref={props.buttonRef}
       testID={props.testID}
       disabled={props.disabled}
-      selected={props.selected}
+      accessibilityState={{ selected: props.selected, expanded: props.hoverChevronOpen }}
       focusable={props.focusable}
       accessibilityLabel={props.label}
       tooltip={props.tooltip}
       onPress={props.onPress}
-      onPressDown={props.onPressDown}
-      onMouseEnter={() => hovered.set(true)}
-      onMouseLeave={() => hovered.set(false)}
-      class={`group w-full flex-row items-center transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3 ${focusRing} disabled:opacity-40 ${props.card ? "rounded-(--radius-card) bg-surface-1 px-3" : "rounded-(--radius-row) pl-2 pr-2"}`}
-      classList={buttonLook(props, nav)}
+      onPressDown={() => { props.onPressDown?.(); pressed.set(true); }}
+      onPressUp={() => pressed.set(false)}
+      onFocusIn={() => focused.set(true)}
+      onFocusOut={() => focused.set(false)}
+      onMouseEnter={() => { props.cursor?.enter(); hovered.set(true); }}
+      onMouseMove={props.cursor?.move()}
+      onMouseLeave={() => { props.cursor?.leave(); hovered.set(false); }}
+      class={`group w-full flex-row items-center selected:bg-surface-3 ${focusRing} disabled:opacity-40 ${props.card ? "rounded-(--radius-card) bg-surface-1 px-3" : "rounded-(--radius-row) pl-2 pr-2"}`}
+      classList={{
+        ...buttonLook(props, nav),
+        "cursor-pointer": hand(),
+        "cursor-default": !hand(),
+        "hover:bg-surface-2": !pressed() && !props.disabled,
+        "bg-surface-3": pressed(),
+      }}
     >
       <If when={props.icon}>
         {(name) => (
@@ -149,7 +166,7 @@ function ListButton(props: ListItemProps) {
           </If>
         )}
       </If>
-      <Leading leading={props.leading} disclosure={props.disclosure} rowHovered={hovered()} />
+      <Leading leading={props.leading} disclosure={props.disclosure} rowHovered={hovered()} rowFocused={focused()} />
       <If when={props.description} else={
         <Txt size={labelSize} opticalCenter={nav ? "label" : true} grow lines={1} fade tone={props.tone ?? "2"} hoverTone="1">{props.label}</Txt>
       }>
@@ -178,6 +195,6 @@ function ListButton(props: ListItemProps) {
       <If when={hovered() && !isNarrow() && props.hint}>
         <View class="shrink-0 flex-row items-center">{props.hint}</View>
       </If>
-    </BaseButton>
+    </View>
   );
 }

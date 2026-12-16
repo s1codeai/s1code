@@ -1,6 +1,6 @@
 import { computed, Scroll, View, type InputRef } from "nsh";
 import { t } from "nsh/i18n";
-import { Chevron, layoutNext } from "../../ui/motion";
+import { Chevron } from "../../ui/motion";
 import { desktopText } from "../../i18n/locale";
 import { watch } from "../../lib/reactive";
 import { currentThread } from "../../store/selection";
@@ -72,13 +72,13 @@ function EntryRow(props: { thread: ThreadView; entry: WorkspaceEntryView; depth:
           shape="row"
           testID={isDir() ? `file-dir-${props.entry.path}` : `file-tree-${props.entry.path}`}
           label={props.entry.path}
+          expanded={isDir() ? props.open : undefined}
           selected={!isDir() && props.active === props.entry.path}
           onPress={() => {
             if (!isDir()) {
               openFileInWorkbench(props.entry.path);
               return;
             }
-            layoutNext();
             toggleDir(props.thread, props.entry.path);
           }}
         >
@@ -252,7 +252,7 @@ function TreePane(props: { thread: ThreadView; active: string | null; inlineSear
           <FileSearchField thread={props.thread} search={treeSearch} autoFocus />
         </View>
       </If>
-      <Scroll class="min-h-0 flex-1" contentClass="px-1.5 pb-1.5">
+      <Scroll smoothWheel class="min-h-0 flex-1" contentClass="px-1.5 pb-1.5">
         <If when={props.inlineSearch && treeSearch.query().trim()} else={<Tree thread={props.thread} active={props.active} />}>
           <FileHits thread={props.thread} search={treeSearch} />
         </If>
@@ -264,7 +264,7 @@ function TreePane(props: { thread: ThreadView; active: string | null; inlineSear
 function FilesHome(props: { thread: ThreadView; inlineSearch: boolean }) {
   const recents = () => recentFiles();
   return (
-    <Scroll testID="files-home" class="min-h-0 flex-1" contentClass="items-center px-6 pt-12 pb-6">
+    <Scroll smoothWheel testID="files-home" class="min-h-0 flex-1" contentClass="items-center px-6 pt-12 pb-6">
       <View class="w-full max-w-[420px] gap-4">
         <If when={props.inlineSearch}>
           <FileSearchField thread={props.thread} search={homeSearch} home />
@@ -418,7 +418,7 @@ export function FilesPanel(props: { path: string | null; width: number }) {
             </If>
           </View>
           <If when={fullResults()}>
-            <Scroll class="min-h-0 flex-1" contentClass="px-3 pb-2">
+            <Scroll smoothWheel class="min-h-0 flex-1" contentClass="px-3 pb-2">
               <FileHits thread={thread()} search={search()} />
             </Scroll>
           </If>

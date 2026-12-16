@@ -7,7 +7,6 @@ import type { EffortStop } from "./effort";
 
 const knob = 28;
 const inset = 12;
-const detent = 5;
 
 const moves = new Map<string, number>([
   ["ArrowRight", 1],
@@ -51,7 +50,7 @@ export function EffortSlider(props: EffortSliderProps) {
     if (props.full || fixed()) return width() - inset;
     return unset() ? width() / 2 : spot(index());
   };
-  const place = animatedValue(() => held() ?? rest(), () => width(), () => held() === null ? "lively" : "snap");
+  const place = animatedValue(() => held() ?? rest(), () => width(), () => held() === null ? "snap" : false);
   const passed = (at: number) => !unset() && (props.full || fixed() || at <= index());
   const solid = () => {
     if (fixed()) return 0.55;
@@ -62,8 +61,7 @@ export function EffortSlider(props: EffortSliderProps) {
     const near = last() < 1 ? 0 : Math.round(((at - inset) / (width() - 2 * inset)) * last());
     const stop = props.stops[near];
     if (!stop) return;
-    const off = at - spot(near);
-    held.set(spot(near) + Math.sign(off) * Math.max(0, Math.abs(off) - detent));
+    held.set(at);
     if (stop.id === aimed) return;
     aimed = stop.id;
     props.onPreview(stop.id);

@@ -1,6 +1,5 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { layoutNext } from "../../ui/motion";
 import { reportAsync } from "../../shared/feedback";
 import { retryUpdates, updateBusy, updateMachine, updates } from "../../store/updates";
 import type { AgentMaintenanceView, UpdateMachineView } from "../../store/types";
@@ -120,7 +119,7 @@ export function AgentUpdateRow(props: { machine: UpdateMachineView; agent: Agent
         <If when={progress() ? props.agent.output : undefined}>
           {(output) => (
             <View class="items-start gap-1">
-              <Button icon="chevron-right" turned={outputOpen()} label={t("updates.output")} onPress={() => { layoutNext(); outputOpen.set(!outputOpen()); }} />
+              <Button icon="chevron-right" turned={outputOpen()} label={t("updates.output")} onPress={() => outputOpen.set(!outputOpen())} />
               <If when={outputOpen()}><Txt size="code" tone="3" shrink>{output()}</Txt></If>
             </View>
           )}

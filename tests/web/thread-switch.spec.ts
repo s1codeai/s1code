@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openSeededThread } from "./checkout";
 import { pickScenario } from "./scenarios";
 
 const worked = (page: Page) => page.getByTestId("conversation").getByTestId("worked").filter({ visible: true });
@@ -35,6 +36,47 @@ test("the sidebar opens when the first conversation arrives during a press", asy
   await expect(drawer).toBeVisible();
   await drawer.getByTestId("nav-settings").click();
   await expect(page.getByTestId("settings-search")).toBeVisible();
+});
+
+test("thread clicks acknowledge the pointer until it moves and keep nested actions available", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const parent = await openSeededThread(page);
+  await expect(parent).toHaveCSS("cursor", "default");
+  const fold = parent.getByTestId(/^thread-fold-/);
+  await expect(fold).toHaveCSS("cursor", "pointer");
+  const child = page.getByTestId("sidebar").getByRole("button", { name: "Verify sidebar interactions", exact: true });
+  await child.hover();
+  await expect(child).toHaveCSS("cursor", "pointer");
+  const bounds = await child.boundingBox();
+  if (!bounds) throw new Error("Expected a visible child thread");
+  const x = bounds.x + bounds.width / 2;
+  const y = bounds.y + bounds.height / 2;
+  await page.mouse.down();
+  await page.mouse.move(x, y + bounds.height * 2);
+  await page.mouse.up();
+  await expect(page.getByTestId("side-chat")).toHaveCount(0);
+  await page.mouse.move(x, y);
+  await expect(child).toHaveCSS("cursor", "pointer");
+  await page.mouse.click(x, y);
+  await expect(page.getByTestId("side-chat-title")).toContainText("Verify sidebar interactions");
+  await expect(child).toHaveCSS("cursor", "default");
+  const archive = child.getByTestId(/^thread-archive-/);
+  await expect(archive).toHaveCSS("cursor", "pointer");
+  await page.mouse.move(x + 1, y);
+  await expect(child).toHaveCSS("cursor", "default");
+  await page.mouse.move(x + 3, y);
+  await expect(child).toHaveCSS("cursor", "pointer");
+  await page.getByTestId("close-workbench").click();
+  await expect(page.getByTestId("side-chat")).toHaveCount(0);
+  await child.focus();
+  await expect(archive).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(archive).toBeFocused();
+  await child.press("Enter");
+  await expect(page.getByTestId("side-chat")).toBeVisible();
+  await expect(child).toHaveCSS("cursor", "pointer");
+  await page.getByTestId("close-workbench").click();
+  await expect(page.getByTestId("side-chat")).toHaveCount(0);
 });
 
 test("search opens a thread that has not been loaded since the reload, and keeps it live", async ({ page }) => {

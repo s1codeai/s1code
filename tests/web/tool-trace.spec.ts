@@ -219,6 +219,27 @@ test("a streaming command stays folded until opened, follows its output, and the
   await running.press("Enter");
   await expect(running).toHaveAttribute("aria-expanded", "true");
   await expect(output.last()).toBeVisible();
+  const log = page.getByTestId("stream-output");
+  const atBottom = () => page.waitForFunction(() => {
+    const node = document.querySelector('[data-testid="stream-output"]');
+    return node && node.scrollTop > 0 && node.scrollHeight - node.scrollTop - node.clientHeight < 1;
+  });
+  await atBottom();
+  const nextBatch = async () => {
+    const text = await log.textContent();
+    await page.waitForFunction((previous) => {
+      const node = document.querySelector('[data-testid="stream-output"]');
+      return node && node.textContent !== previous;
+    }, text);
+  };
+  const reading = await log.evaluate((node) => (node.scrollTop -= 12));
+  await nextBatch();
+  await nextBatch();
+  expect(await log.evaluate((node) => node.scrollTop)).toBe(reading);
+  await log.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+  await atBottom();
+  await nextBatch();
+  await atBottom();
   await running.press("Space");
   await expect(running).toHaveAttribute("aria-expanded", "false");
   await expect(output).toHaveCount(0);

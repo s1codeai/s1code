@@ -1,6 +1,5 @@
 import { computed, signal, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
-import { layoutNext } from "../../ui/motion";
 import { desktopText } from "../../i18n/locale";
 import { toggled } from "../../lib/collections";
 import { watch } from "../../lib/reactive";
@@ -50,7 +49,6 @@ function RemoteRow(props: { env: EnvironmentView; details?: boolean }) {
             iconSize={14}
             label={open() ? t("remote.hideDetails") : t("remote.showDetails")}
             onPress={() => {
-              layoutNext();
               expanded.update((current) => toggled(current, props.env.envId));
             }}
             testID={`env-remote-toggle-${props.env.envId}`}

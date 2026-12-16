@@ -2,7 +2,7 @@ import type { ViewRef } from "nsh";
 import { inputAge, noteInput } from "../../lib/input";
 
 const MOVED_ROW_PRESS_DELAY_MS = 500;
-const OWN_INPUT_WINDOW_MS = 500;
+export const recentInput = () => inputAge() < 500;
 
 type Place = { top: number; height: number };
 
@@ -45,7 +45,7 @@ async function measure() {
   const [anchor, ...found] = await Promise.all([list.measure(), ...entries.map(([, view]) => view.measure())]);
   if (mine !== pass || !anchor) return;
   const now = Date.now();
-  const own = places.size === 0 || inputAge() < OWN_INPUT_WINDOW_MS;
+  const own = places.size === 0 || recentInput();
   const next = new Map<string, Place>();
   entries.forEach(([key], index) => {
     const spot = found[index];

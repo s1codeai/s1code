@@ -3,7 +3,7 @@ import { Popover as BasePopover } from "nsh/base";
 import { latest, watch } from "../lib/reactive";
 import { popupMargin } from "./layout";
 import { floating, InPopover } from "./styles";
-import { ease } from "./motion";
+import { popupFade, popupStart } from "./motion";
 
 const popoverGap = 8;
 const preferredMinimum = 200;
@@ -58,9 +58,8 @@ export function Popover(props: PopoverProps) {
       margin={props.margin ?? popupMargin()}
       trigger={props.trigger}
       anchor={props.anchor}
-      popupClass={`overflow-hidden ${props.soft ? "rounded-(--radius-dock)" : "rounded-(--radius-card)"} ${floating} shadow-lg transition ${ease.snap}`}
-      popupStartingClass="opacity-0 scale-[0.97]"
-      popupEndingClass="opacity-0 scale-[0.99]"
+      popupClass={`overflow-hidden ${props.soft ? "rounded-(--radius-dock)" : "rounded-(--radius-card)"} ${floating} shadow-lg ${popupFade}`}
+      popupStartingClass={popupStart()}
     >
       <InPopover.Provider value={true}>{props.children}</InPopover.Provider>
     </BasePopover>

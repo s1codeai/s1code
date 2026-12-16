@@ -27,7 +27,7 @@ export function Chip(props: {
       disabled={props.disabled}
       hitSlop={isNarrow() ? 10 : 0}
       onPress={props.onPress}
-      class={`group h-6 shrink-0 flex-row items-center gap-1 rounded-full pl-2 transition-colors duration-100 disabled:opacity-40 ${focusRing}`}
+      class={`group h-6 shrink-0 flex-row items-center gap-1 rounded-full pl-2 disabled:opacity-40 ${focusRing}`}
       classList={{
         "cursor-pointer": props.disabled !== true,
         "pr-1.5": props.trailingIcon !== undefined,

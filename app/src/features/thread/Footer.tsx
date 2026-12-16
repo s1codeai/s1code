@@ -25,7 +25,7 @@ export function Footer(props: { itemId: string; endedAt: number }) {
   const shown = () => isNarrow() || latest() || hoveredTurn() === turnKey(scope, turnId());
   return (
     <View
-      class="-ml-[5px] flex-row items-center gap-1 transition-opacity duration-150 focus-within:opacity-100"
+      class="-ml-[5px] flex-row items-center gap-1 focus-within:opacity-100"
       classList={{ "opacity-0": !shown(), "pb-5": isNarrow() && !latest() }}
       {...turnHover(scope, turnId)}
     >

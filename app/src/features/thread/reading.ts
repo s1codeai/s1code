@@ -1,0 +1,36 @@
+import type { ListRef, ScrollEvent } from "nsh";
+
+export const endSlack = 1;
+export const estimatedRow = 80;
+
+export const distanceToEnd = (event: ScrollEvent) => event.contentSize.height - event.size.height - event.offset.y;
+
+export function followsEnd(last: ScrollEvent | undefined, event: ScrollEvent, pinned: boolean): boolean {
+  const gap = distanceToEnd(event);
+  if (!last) return gap <= endSlack;
+  if (gap <= endSlack) return pinned || (distanceToEnd(last) > endSlack && event.offset.y > last.offset.y);
+  if (event.offset.y < last.offset.y && event.contentSize.height >= last.contentSize.height - endSlack) return false;
+  return pinned;
+}
+
+type Visible = { first: number; last: number };
+type Position = { index: number; offset: number };
+
+export function jumpToMessage(list: Pick<ListRef, "scrollToIndex">, index: number, visible: Visible, height: number, animated: boolean, reading?: Position) {
+  const offset = 12;
+  const outside = index < visible.first ? index - visible.first : Math.max(0, index - visible.last);
+  const distance = outside * estimatedRow - (reading && index <= reading.index ? Math.max(0, reading.offset) : 0);
+  if (animated && height > 0 && Math.abs(distance) > height) {
+    const approach = Math.sign(distance) * Math.min(240, height / 2);
+    list.scrollToIndex({ index, viewOffset: offset + approach, animated: false });
+  }
+  list.scrollToIndex({ index, viewOffset: offset, animated });
+}
+
+export function jumpToEnd(list: Pick<ListRef, "scrollToOffset" | "scrollToEnd">, last: ScrollEvent | undefined, animated: boolean) {
+  if (animated && last && distanceToEnd(last) > last.size.height) {
+    const end = last.contentSize.height - last.size.height;
+    list.scrollToOffset({ offset: end - Math.min(240, last.size.height / 2), animated: false });
+  }
+  list.scrollToEnd({ animated });
+}

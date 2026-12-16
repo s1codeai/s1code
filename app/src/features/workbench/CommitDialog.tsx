@@ -153,7 +153,7 @@ export function CommitDialog(props: { git: GitActionsState }) {
               </If>
             </View>
             <If when={git.files().length > 0}>
-              <Scroll class="max-h-[196px]">
+              <Scroll smoothWheel class="max-h-[196px]">
                 <VirtualRows each={git.files()} keyExtractor={(file) => file.path} estimatedItemSize={28} contentClass="gap-px">
                   {(file) => (
                     <View class="min-h-7 min-w-0 flex-row items-center gap-2 rounded-(--radius-row) px-2 hover:bg-surface-2">

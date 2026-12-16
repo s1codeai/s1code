@@ -1,6 +1,5 @@
 import { computed, effect, resource, signal, View, type Bounds, type JSX, type Modifiers, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
-import { Swap } from "../../ui/motion";
 import { watch } from "../../lib/reactive";
 import { nextFrame, wait } from "../../lib/timers";
 import { agentsIn, isOnline, projectOf, threads, agentOf } from "../../store/session";
@@ -83,7 +82,6 @@ function SendButton(props: {
   disabled: boolean;
   testID: string;
   stopTestID?: string;
-  identity?: unknown;
   onSend: () => void;
   onStop?: () => void;
 }) {
@@ -95,7 +93,7 @@ function SendButton(props: {
     return props.mode === "queue" ? t("composer.alternateSteer", { key }) : t("composer.alternateQueue", { key });
   };
   return (
-    <Swap value={props.stop} identity={props.identity}>
+    <View>
       <If when={props.stop} else={
         <IconButton
           icon={props.mode ?? "arrow-up"}
@@ -111,7 +109,7 @@ function SendButton(props: {
       }>
         <IconButton icon="stop" variant="solid" size={24} iconSize={14} label={t("composer.stop")} tip={{ placement: "top" }} onPress={() => props.onStop?.()} testID={props.stopTestID ?? "stop"} />
       </If>
-    </Swap>
+    </View>
   );
 }
 
@@ -430,7 +428,6 @@ export function ComposerBar(props: {
             </If>
             <If when={props.actions} else={
               <SendButton
-                identity={props.threadId}
                 stop={props.showStop === true}
                 mode={mode(alternate())}
                 canSteer={canSteer()}

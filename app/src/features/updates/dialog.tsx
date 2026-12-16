@@ -1,6 +1,6 @@
 import { computed, openUrl, Scroll, signal, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
-import { layoutNext, Swap } from "../../ui/motion";
+import { Swap } from "../../ui/motion";
 import { task } from "../../lib/reactive";
 import { tn } from "../../i18n/format";
 import { checkUpdates, startUpdates, updateBusy, updatePlan, updates } from "../../store/updates";
@@ -81,9 +81,9 @@ export function ReleaseNotes(props: { notes: string }) {
   return (
     <View class="items-start gap-1">
       <Button testID="updates-release-notes-toggle" icon="chevron-right" turned={open()} label={t("updates.releaseNotes")}
-        onPress={() => { layoutNext(); open.set(!open()); }} />
+        onPress={() => open.set(!open())} />
       <If when={open()}>
-        <Scroll class="max-h-[180px] w-full rounded-(--radius-box) border border-line-1 bg-surface-1" contentClass="p-2.5" testID="updates-release-notes">
+        <Scroll smoothWheel class="max-h-[180px] w-full rounded-(--radius-box) border border-line-1 bg-surface-1" contentClass="p-2.5" testID="updates-release-notes">
           <Markdown text={props.notes} size="small" />
         </Scroll>
       </If>
@@ -203,7 +203,7 @@ export function UpdateDialogHost() {
       }
     >
       <If when={checkStatus()}>
-        <Swap value={checkStatus()?.tone} kind="fade"><StatusLine status={checkStatus()} multiline /></Swap>
+        <Swap value={checkStatus()?.tone}><StatusLine status={checkStatus()} multiline /></Swap>
       </If>
       <If when={plan().appTarget}>
         <PlanGroup icon="arrow-down" title={appUpdateLabel(plan())} testID="updates-app-plan">
@@ -224,7 +224,7 @@ export function UpdateDialogHost() {
       </If>
       <If when={skipped().length > 0}>
         <View class="items-start gap-1">
-          <Button testID="updates-skipped" icon="chevron-right" turned={expanded()} label={t("updates.skipped", { count: skipped().length })} onPress={() => { layoutNext(); expanded.set(!expanded()); }} />
+          <Button testID="updates-skipped" icon="chevron-right" turned={expanded()} label={t("updates.skipped", { count: skipped().length })} onPress={() => expanded.set(!expanded())} />
           <If when={expanded()}>
             <Each of={skipped()} key={(row) => row.envId}>{(row) => (
               <View class="gap-1 pl-2.5">

@@ -49,7 +49,7 @@ export function UpdateNotice(props: { close: () => void; height?: number }) {
   return (
     <View class="gap-2 p-3" style={{ width: hoverWidth(290), maxHeight: props.height }} testID="updates-notice-popover">
       <Txt weight="semibold">{noticeLabel()}</Txt>
-      <Scroll class="max-h-[320px] shrink" contentClass="gap-1">
+      <Scroll smoothWheel class="max-h-[320px] shrink" contentClass="gap-1">
         <If when={!checkingUpdates()}>
           <StatusLine status={errorStatus(failures(), { testID: "updates-check-failed" })} multiline />
           <If when={!failures() && !targets() && !updates().appTarget}>

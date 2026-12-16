@@ -84,7 +84,7 @@ function IssueBody(props: { detail: IssueDetailView; writes: IssueWrites; loadOl
     older.set({ ...page, comments: [...fresh, ...(older()?.comments ?? [])] });
   });
   return (
-    <Scroll class="min-h-0 flex-1" contentClass="gap-4 px-4 py-3">
+    <Scroll smoothWheel class="min-h-0 flex-1" contentClass="gap-4 px-4 py-3">
       <ReviewEdit label={t("pr.description")} value={props.detail.body} testID="issue-description-input" multiline
         allowed={props.writes.allowed() && remote()?.canEdit === true} save={(body) => props.writes.update({ body })}>
         <If when={props.detail.body} else={<Txt size="small" tone="3">{t("pr.noDescription")}</Txt>}>

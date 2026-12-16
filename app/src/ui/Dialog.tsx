@@ -1,4 +1,4 @@
-import { keymap, Scroll, signal, View, type JSX, type ViewRef } from "nsh";
+import { keymap, reduceMotion, Scroll, signal, View, type JSX, type ViewRef } from "nsh";
 import { Dialog as BaseDialog } from "nsh/base";
 import { watch } from "../lib/reactive";
 import { Button } from "./Button";
@@ -45,7 +45,7 @@ function Content(props: DialogProps) {
         {props.meta}
       </View>
       <If when={props.children}>
-        {(body) => <Scroll class="min-h-0 shrink" contentClass="gap-3 px-4 pt-3 pb-0.5">{body()}</Scroll>}
+        {(body) => <Scroll smoothWheel class="min-h-0 shrink" contentClass="gap-3 px-4 pt-3 pb-0.5">{body()}</Scroll>}
       </If>
       <View class="shrink-0 flex-row flex-wrap items-center justify-end gap-2 px-4 pb-3.5 pt-3.5">
         <If when={props.status}>
@@ -127,7 +127,7 @@ export function Dialog(props: DialogProps) {
         <BaseDialog
           testID={props.testID}
           open={props.open}
-          animation="fade"
+          animation={reduceMotion() ? "none" : "fade"}
           role="alertdialog"
           accessibilityLabel={props.title}
           closeOnEscape={props.busy !== true}

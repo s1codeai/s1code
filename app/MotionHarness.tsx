@@ -17,7 +17,7 @@ mount(() => (
       <Button label={t("sidebar.more")} testID="toggle-details" onPress={details.toggle} />
       <Button label={t("common.done")} testID="bump" onPress={() => count.set(count() + 1)} />
       <NoticeSlot when={notice()}>{(text) => <Notice icon="branch" title={text()} testID="notice" />}</NoticeSlot>
-      <Reveal open={details.open()} animate={details.animate()} content={<Txt testID="details">{t("detail.noOutput")}</Txt>} />
+      <Reveal open={details.open()} animate content={<Txt testID="details">{t("detail.noOutput")}</Txt>} />
       <Swap value={count()}>
         <Txt testID="count">{String(count())}</Txt>
       </Swap>

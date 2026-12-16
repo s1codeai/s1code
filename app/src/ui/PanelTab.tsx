@@ -41,7 +41,7 @@ export function PanelTab(props: PanelTabProps) {
         onPress={props.onPress}
         onMouseEnter={() => hovered.set(true)}
         onMouseLeave={() => hovered.set(false)}
-        class={`group h-[26px] min-w-0 max-w-[160px] shrink-0 flex-row items-center gap-1.5 rounded-(--radius-row) pl-1.5 pr-2.5 transition-colors duration-100 hover:bg-surface-2 selected:bg-surface-3 ${focusRing}`}
+        class={`group cursor-pointer h-[26px] min-w-0 max-w-[160px] shrink-0 flex-row items-center gap-1.5 rounded-(--radius-row) pl-1.5 pr-2.5 hover:bg-surface-2 selected:bg-surface-3 ${focusRing}`}
       >
         <View class="relative size-4 shrink-0 items-center justify-center">
           <If
@@ -73,7 +73,7 @@ export function PanelTab(props: PanelTabProps) {
               onMouseEnter={() => closeHovered.set(true)}
               onMouseLeave={() => closeHovered.set(false)}
               onPress={props.onClose}
-              class="size-4 items-center justify-center rounded-(--radius-glyph) hover:bg-surface-3"
+              class="size-4 cursor-pointer items-center justify-center rounded-(--radius-glyph) hover:bg-surface-3"
             >
               <Icon name="close" size={12} tone="2" />
             </BaseButton>

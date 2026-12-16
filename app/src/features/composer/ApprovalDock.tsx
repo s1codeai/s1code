@@ -40,7 +40,7 @@ export function ApprovalDock(props: ApprovalDockProps) {
           {(title) => <View class="max-w-[40%] shrink"><Txt size="small" tone="3" lines={1}>{title()}</Txt></View>}
         </If>
       </View>
-      <Scroll testID="approval-details" class="max-h-[120px]" contentClass="px-3 pb-2.5">
+      <Scroll smoothWheel testID="approval-details" class="max-h-[120px]" contentClass="px-3 pb-2.5">
         <View class="min-w-0 flex-row items-start gap-2">
           <View class="h-[19px] w-3.5 shrink-0 items-center justify-center"><Icon name={approvalIcon(props.approval)} size={14} tone="3" /></View>
           <View class="min-w-0 flex-1 gap-1">

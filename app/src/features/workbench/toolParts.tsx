@@ -1,4 +1,4 @@
-import { View, type JSX, type Signal, type ViewRef } from "nsh";
+import { View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { detailsRowVisible, resetDetailsRows, sectionOpen, setDetailsRowVisible, setSectionOpen, toolPanel, type DetailsRow, type ToolPanel } from "../../shared/layout";
 import { openWorkbench } from "../../shared/panes";
@@ -38,8 +38,7 @@ export type ToolsState = {
   crew: () => Badge & { count: number };
   links: () => Badge;
   git: GitControls;
-  register: (kind: Tool | "expand", view: ViewRef) => void;
-  swapped: Signal<boolean>;
+  register: (kind: Tool, view: ViewRef) => void;
 };
 
 export const isDirect = (kind: Tool): kind is Direct => kind === "files" || kind === "terminal" || kind === "side";
@@ -252,7 +251,7 @@ export function rowNote(kind: Tool, state: ToolsState): JSX.Element {
 
 export function RailButton(props: {
   testID: string; label: string; hint?: string; active: boolean; disabled?: boolean; expanded?: boolean;
-  tip: boolean; register: (view: ViewRef) => void; onPress: () => void; onLayout?: (y: number) => void; onLeave?: () => void;
+  tip: boolean; register?: (view: ViewRef) => void; onPress: () => void; onLayout?: (y: number) => void; onLeave?: () => void;
   children: JSX.Element;
 }) {
   return (
@@ -260,7 +259,7 @@ export function RailButton(props: {
       accessibilityLabel={props.label} accessibilityHint={props.hint}
       accessibilityState={{ disabled: props.disabled === true, expanded: props.expanded }}
       tooltip={props.tip ? <Tip label={props.label} placement="left" /> : undefined}
-      class={`group relative shrink-0 items-center justify-center rounded-(--radius-row) transition-colors duration-100 ${focusRing}`}
+      class={`group relative shrink-0 items-center justify-center rounded-(--radius-row) ${focusRing}`}
       classList={{ "size-7": !isNarrow(), "size-11": isNarrow(), "bg-surface-3": props.active,
         "hover:bg-surface-2 active:bg-surface-3": !props.active, "opacity-40": props.disabled === true, "cursor-pointer": props.disabled !== true }}
       onLayout={({ bounds }) => props.onLayout?.(bounds.origin.y)}

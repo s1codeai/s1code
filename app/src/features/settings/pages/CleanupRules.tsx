@@ -1,6 +1,6 @@
 import { effect, signal } from "nsh";
 import { t } from "nsh/i18n";
-import { Chevron, layoutNext } from "../../../ui/motion";
+import { Chevron } from "../../../ui/motion";
 import { isOnline, settingsIn } from "../../../store/session";
 import { saveWorktreeCleanup } from "../../../store/worktrees";
 import type { ActionResult, WorktreeKeepWhen } from "../../../store/types";
@@ -99,7 +99,7 @@ export function CleanupRules(props: { envId: string; busy: boolean; run: () => v
         value={rules().storageBudgetGb} disabled={disabled()}
         save={(storageBudgetGb) => saveWorktreeCleanup(props.envId, { storageBudgetGb })} />
       <SettingRow title={t("worktree.cleanup.advanced")} testID="worktree-cleanup-advanced" dense
-        onPress={() => { layoutNext(); advanced.update((open) => !open); }}>
+        onPress={() => advanced.update((open) => !open)}>
         <Chevron open={advanced()} size={14} />
       </SettingRow>
       <If when={advanced()}>

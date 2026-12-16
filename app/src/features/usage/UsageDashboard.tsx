@@ -205,7 +205,7 @@ function AgentBreakdown(props: { row: UsageRow; metric: UsageMetric; detail: str
           </View>
         </If>
       </Pressable>
-      <Reveal open={state.open()} animate={state.animate()} content={
+      <Reveal open={state.open()} content={
         <View class="gap-2.5 pl-6 pt-3" testID={`usage-models-${usage().agentId}`}>
           <Each of={models()} key={(model) => model.modelId ?? ""}>
             {(model, index) => (

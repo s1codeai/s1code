@@ -269,7 +269,7 @@ function BranchMenu(props: {
   const fit = () => room.fit("bottom");
   return (
     <Popover open={open()} placement={fit().placement} align="end" margin={popoverMargin()} onOpenChange={(value) => open.set(value)} trigger={
-      <View ref={room.ref} testID="new-branch-menu" accessibilityLabel={t("branchPicker.switch")} class={`${contextTriggerFrame(capsule)} hover:bg-surface-2 aria-expanded:bg-surface-3`}>
+      <View ref={room.ref} testID="new-branch-menu" accessibilityLabel={t("branchPicker.switch")} class={`${contextTriggerFrame(capsule)} cursor-pointer hover:bg-surface-2 aria-expanded:bg-surface-3`}>
         <Icon name="branch" size={14} tone="3" />
         <Txt size="small" tone="3" lines={1} shrink middle>{label()}</Txt>
       </View>

@@ -18,11 +18,10 @@ import { openForgePage } from "../shell/navigation";
 import { setDrawerOpen, setSettingsOpen } from "../../shared/dialogs";
 import { newChat } from "./actions";
 import { HostPressureButton } from "./HostPressure";
-import { SectionBody, SectionHeader } from "./SectionHeader";
+import { SectionBody, SectionHeader, threadRows } from "./SectionHeader";
 import { ThreadRow } from "./ThreadRow";
 import { hiddenNavigationEntries, keepOrderWhileRenaming, markSeen, passesFilter, sidebarNow, sortThreads } from "./view";
 import { rowsMayMove, setListOrigin } from "./shiftGuard";
-import { glide, retain } from "../../ui/motion";
 import { ChatsSection, WorkspaceSection } from "./WorkspaceSection";
 import { shortcuts } from "../../shared/shortcuts";
 
@@ -30,15 +29,14 @@ const pinnedOpen = signal(true);
 
 function Pinned() {
   const pinned = () => sortThreads(allThreads().filter((thread) => thread.pinned && passesFilter(thread)), "pinned");
-  const kept = retain(keepOrderWhileRenaming(pinned), threadKey);
-  const flow = glide(() => kept().map((entry) => threadKey(entry.item)).join("\n"), undefined, "snap");
+  const { rows, flow } = threadRows(keepOrderWhileRenaming(pinned));
   return (
-    <If when={kept().length > 0}>
+    <If when={rows().length > 0}>
       <View onLayout={rowsMayMove}>
         <SectionHeader label={t("sidebar.pinned")} open={pinnedOpen()} testID="pinned-toggle" onToggle={() => pinnedOpen.set(!pinnedOpen())} />
-        <SectionBody open={pinnedOpen()} flow={flow}>
-          <VirtualRows each={kept()} keyExtractor={(entry) => threadKey(entry.item)} estimatedItemSize={isNarrow() ? 44 : 28} contentClass="gap-0.5">
-            {(entry) => <ThreadRow thread={entry().item} leaving={entry().leaving} arriving={entry().arriving} />}
+        <SectionBody open={pinnedOpen()} count={rows().length} flow={flow}>
+          <VirtualRows each={rows()} keyExtractor={(entry) => threadKey(entry.item)} estimatedItemSize={isNarrow() ? 44 : 28} contentClass="gap-0.5">
+            {(entry) => <ThreadRow thread={entry().item} arriving={entry().arriving} />}
           </VirtualRows>
         </SectionBody>
       </View>
@@ -89,7 +87,7 @@ export function Sidebar() {
               selected={forgePage() !== null} onPress={() => openForgePage(forgePage() ?? "pullRequests")} />
           </If>
         </View>
-        <Scroll class="min-h-0 flex-1" contentClass="pt-4 pb-2" onWheel={noteInput} onScrollDragStart={noteInput} onScrollDragEnd={noteInput}>
+        <Scroll smoothWheel class="min-h-0 flex-1" contentClass="pt-4 pb-2" onWheel={noteInput} onScrollDragStart={noteInput} onScrollDragEnd={noteInput}>
           <View ref={setListOrigin} class="w-full gap-4">
             <Pinned />
             <WorkspaceSection />

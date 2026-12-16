@@ -1,5 +1,6 @@
-import { effect, Scroll, View, type JSX, type ScrollRef } from "nsh";
+import { Scroll, View, type JSX, type ScrollEvent, type ScrollRef } from "nsh";
 import { t } from "nsh/i18n";
+import { watch } from "../../lib/reactive";
 import { nextFrame } from "../../lib/timers";
 import { openFileInWorkbench } from "../../shared/panes";
 import { CodeBlock } from "../../ui/CodeBlock";
@@ -7,6 +8,7 @@ import { Icon } from "../../ui/Icon";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import { well } from "../../ui/styles";
+import { followsEnd } from "./reading";
 
 const ANSI_PATTERN = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)|[@-Z\\-_])/g;
 
@@ -53,13 +55,26 @@ export function languageOf(path: string): string | undefined {
 
 export function ToolDetail(props: { children: JSX.Element; follow?: string; media?: boolean }) {
   let scroll: ScrollRef | undefined;
-  effect(() => {
-    if (props.follow === undefined) return;
-    nextFrame(() => scroll?.scrollTo({ y: 1_000_000, animated: false }));
+  let last: ScrollEvent | undefined;
+  let pinned = true;
+  watch(() => props.follow, (output) => {
+    if (output === undefined || !pinned) return;
+    nextFrame(() => {
+      if (pinned) scroll?.scrollTo({ y: 1_000_000, animated: false });
+    });
   });
   return (
     <View class="w-full pb-1.5 pl-8 pt-0.5">
-      <Scroll ref={(ref: ScrollRef) => (scroll = ref)} classList={{ "max-h-[360px]": props.media === true, "max-h-[320px]": !props.media }}>
+      <Scroll
+        testID={props.follow === undefined ? undefined : "stream-output"}
+        ref={(ref: ScrollRef) => (scroll = ref)}
+        smoothWheel
+        onScroll={(event) => {
+          pinned = followsEnd(last, event, pinned);
+          last = event;
+        }}
+        classList={{ "max-h-[360px]": props.media === true, "max-h-[320px]": !props.media }}
+      >
         <View class="gap-2">{props.children}</View>
       </Scroll>
     </View>
