@@ -49,8 +49,8 @@ const weights: Record<NonNullable<TxtProps["weight"]>, string> = {
 };
 
 const hoverTones: Record<"1" | "2", string> = {
-  "1": "group-selected:text-fg-1 group-aria-expanded:text-fg-1",
-  "2": "group-selected:text-fg-2 group-aria-expanded:text-fg-2",
+  "1": "group-selected:text-fg-1",
+  "2": "group-selected:text-fg-2",
 };
 
 const lineClamps: Record<1 | 2 | 3, string> = {

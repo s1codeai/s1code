@@ -12,8 +12,8 @@ type IconLook = {
 export type IconProps = IconLook & ({ name: IconName; size?: 14 | 16 | 18 } | { name: MicroIconName; size: 12 });
 
 const hoverTints: Record<"1" | "2", string> = {
-  "1": "group-selected:tint-fg-1 group-aria-expanded:tint-fg-1",
-  "2": "group-selected:tint-fg-2 group-aria-expanded:tint-fg-2",
+  "1": "group-selected:tint-fg-1",
+  "2": "group-selected:tint-fg-2",
 };
 
 export function Icon(props: IconProps) {

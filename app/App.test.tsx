@@ -332,7 +332,7 @@ test("a parent folds its subagents from the leading chevron without opening and 
   expect(missingKeys(app.texts())).toEqual([]);
 });
 
-test("collaboration opens a compact graph, then a reusable overview and a single approval dock in both locales", async () => {
+test("a two-line subagent summary opens the full graph and a single approval dock in both locales", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: { "details-card": "1" } });
   await app.waitFor("id:details-card", { timeout: 10000 });
   await app.press("id:nav-new");
@@ -345,12 +345,15 @@ test("collaboration opens a compact graph, then a reusable overview and a single
   await app.waitFor("id:details-crew-badge", { timeout: 15000 });
   expect(app.shows("id:crew-summary")).toBe(false);
   await app.press("id:details-crew");
-  await app.waitFor("id:crew-summary >> id:crew-tree", { timeout: 15000 });
-  expect(app.shows("id:crew-lead")).toBe(true);
+  await app.waitFor("id:crew-summary >> id:crew-answer", { timeout: 15000 });
+  await app.waitFor("id:crew-summary >> id:crew-open", { timeout: 15000 });
+  expect(app.layout("id:crew-summary")!.height).toBeLessThanOrEqual(60);
   expect(app.shows("id:workbench")).toBe(false);
-  await app.waitFor("id:crew-tree >> text:Approval", { timeout: 15000 });
   await app.press("id:toggle-workbench");
   await app.waitFor("id:crew-panel >> id:crew-tree");
+  expect(app.shows("id:crew-lead")).toBe(true);
+  await app.waitFor("id:crew-tree >> text:Approval", { timeout: 15000 });
+  await app.waitFor("id:crew-tree >> text:Needs reply", { timeout: 15000 });
   expect(app.shows("id:details-card")).toBe(false);
   await app.press("id:crew-tree >> text:Sandbox approvals");
   await app.waitFor("id:side-review-in-main");
@@ -363,9 +366,10 @@ test("collaboration opens a compact graph, then a reusable overview and a single
   const zh = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: { locale: "zh-CN", "details-card": "1" } });
   await zh.waitFor("id:details-crew", { timeout: 10000 });
   await zh.press("id:details-crew");
-  await zh.waitFor("id:crew-summary >> id:crew-tree");
-  expect(zh.shows("id:crew-answer")).toBe(true);
-  await zh.press("id:toggle-workbench");
+  await zh.waitFor("id:crew-summary >> id:crew-open");
+  await zh.waitFor("id:crew-summary >> id:crew-answer");
+  expect(zh.layout("id:crew-summary")!.height).toBeLessThanOrEqual(60);
+  await zh.press("id:crew-open");
   await zh.waitFor("id:crew-panel");
   await zh.waitUntil(() => zh.texts().some((line) => line.includes("个待你处理")), { timeout: 15000 });
   expect(zh.texts()).toContain("待审批");

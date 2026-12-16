@@ -4,6 +4,45 @@ import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { activeThread, openSeededThread, seededThread } from "./checkout";
 import { call } from "./daemon";
 
+test("an expanded workspace and tools toggle retain the idle icon tone", async ({ page }) => {
+  await openSeededThread(page);
+  const id = (name: string) => page.getByTestId(name);
+  const workspace = id("sidebar").getByRole("button", { name: "repo", exact: true });
+  const icon = (control: ReturnType<typeof id>) => control.locator("img").first().locator("..");
+  await expect(workspace).toHaveAttribute("aria-expanded", "true");
+  const idle = await icon(id("nav-search")).evaluate((el) => getComputedStyle(el).backgroundColor);
+  const expanded = await icon(workspace).evaluate((el) => getComputedStyle(el).backgroundColor);
+  await id("tools-expand").click();
+  await expect(id("tools-collapse")).toHaveAttribute("aria-expanded", "true");
+  await page.mouse.move(4, 4);
+  const collapsed = await icon(id("tools-collapse")).evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect({ folder: expanded, toggle: collapsed }).toEqual({ folder: idle, toggle: idle });
+});
+
+test("the subagent summary fits two lines and opens the full task from either surface", async ({ page }) => {
+  await openSeededThread(page);
+  const id = (name: string) => page.getByTestId(name);
+  const summary = id("crew-summary");
+  const task = summary.getByRole("button", { name: /Verify sidebar interactions/ });
+  for (const placement of ["card", "inline"]) {
+    if (placement === "inline") {
+      await id("tools-expand").click();
+      await expect(id("tools-panel")).toBeVisible();
+      if (await id("tools-row-crew").getAttribute("aria-expanded") !== "true") await id("tools-row-crew").click();
+    } else {
+      await id("details-crew").click();
+    }
+    await expect(task).toContainText("Verify sidebar interactions");
+    await expect(task).toContainText("Done");
+    await expect(task).toHaveAccessibleName(/Layout checks passed/);
+    expect(await summary.evaluate((el) => el.getBoundingClientRect().height)).toBeLessThanOrEqual(60);
+    await task.click();
+    await expect(id("side-chat-title")).toHaveText("Verify sidebar interactions");
+    await id("close-workbench").click();
+    await expect(id("side-chat")).toHaveCount(0);
+  }
+});
+
 test("thread tools separate summaries and workbench navigation", async ({ page }) => {
   await page.goto("/");
   const id = (name: string) => page.getByTestId(name);

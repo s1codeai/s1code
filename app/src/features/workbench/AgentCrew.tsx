@@ -8,6 +8,7 @@ import { AppMark } from "../../ui/AppMark";
 import { Icon } from "../../ui/Icon";
 import { PanelNote } from "../../ui/PanelBar";
 import { Pressable } from "../../ui/Pressable";
+import { Tip } from "../../ui/Tip";
 import { VirtualRows } from "../../ui/VirtualRows";
 import { Txt } from "../../ui/Txt";
 import { agentKind, threadModelLabel } from "../../shared/models";
@@ -61,38 +62,35 @@ function accessibleName(member: CrewMember) {
   return joinParts([title, threadModelLabel(member.thread), status, detail === title ? "" : detail, t("crew.openHint")].filter(Boolean));
 }
 
-function Face(props: { member: CrewMember; compact: boolean }) {
+function Face(props: { member: CrewMember }) {
   const thread = () => props.member.thread;
   return (
-    <View class="relative shrink-0 items-center justify-center rounded-full border border-line-2 bg-raised shadow-sm"
-      classList={{ "size-7": props.compact, "size-10": !props.compact, "border-warning": props.member.requests > 0 }}>
-      <AgentLogo kind={agentKind(thread().agentId, thread().envId)} size={props.compact ? 16 : 18} />
+    <View class="relative size-10 shrink-0 items-center justify-center rounded-full border border-line-2 bg-raised shadow-sm"
+      classList={{ "border-warning": props.member.requests > 0 }}>
+      <AgentLogo kind={agentKind(thread().agentId, thread().envId)} size={18} />
       <View class="absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full border-2 border-raised"
         classList={{ [crewLooks[props.member.state].dot]: true }} />
     </View>
   );
 }
 
-function CrewGraph(props: { members: CrewMember[]; compact?: boolean }) {
-  const compact = () => props.compact === true;
+function CrewGraph(props: { members: CrewMember[] }) {
   return (
     <View class="relative w-full items-center pb-1" testID="crew-tree">
       <Canvas class="absolute inset-0" draw={(cx, size) => {
-        if (!compact()) {
-          cx.fillStyle = token("line-1");
-          for (let x = size.width / 2 % 15; x < size.width; x += 15) {
-            for (let y = 6; y < size.height - 40; y += 15) {
-              cx.beginPath();
-              cx.arc(x, y, 0.8, 0, 2 * Math.PI);
-              cx.fill();
-            }
+        cx.fillStyle = token("line-1");
+        for (let x = size.width / 2 % 15; x < size.width; x += 15) {
+          for (let y = 6; y < size.height - 40; y += 15) {
+            cx.beginPath();
+            cx.arc(x, y, 0.8, 0, 2 * Math.PI);
+            cx.fill();
           }
         }
         const members = props.members;
         const start = size.width / 2;
-        const root = compact() ? 28 : 36;
-        const end = compact() ? 60 : 80;
-        cx.lineWidth = compact() ? 1.35 : 1.75;
+        const root = 36;
+        const end = 80;
+        cx.lineWidth = 1.75;
         for (const [index, member] of members.entries()) {
           const target = (index + 0.5) * size.width / members.length;
           cx.strokeStyle = member.requests > 0 ? token("warning") : token("line-2");
@@ -102,15 +100,15 @@ function CrewGraph(props: { members: CrewMember[]; compact?: boolean }) {
           cx.stroke();
         }
       }} />
-      <View testID="crew-lead" accessibilityLabel={t("crew.lead")}><AppMark small={compact()} /></View>
-      <View class="w-full flex-row" classList={{ "mt-7": compact(), "mt-10": !compact() }}>
+      <View testID="crew-lead" accessibilityLabel={t("crew.lead")}><AppMark /></View>
+      <View class="mt-10 w-full flex-row">
         <Each of={props.members} key={(member) => threadKey(member.thread)}>
           {(member) => (
             <View class="min-w-0 flex-1">
               <Pressable shape="row" label={accessibleName(member())} testID={`crew-node-${member().thread.threadId}`}
                 onPress={() => openMember(member())}>
                 <View class="w-full items-center gap-0.5 px-1 py-1">
-                  <Face member={member()} compact={compact()} />
+                  <Face member={member()} />
                   <View class="max-w-full pt-1">
                     <Txt weight="medium" size="small" lines={1}>{titleOf(member().thread)}</Txt>
                   </View>
@@ -141,7 +139,7 @@ function Branch(props: { member: CrewMember }) {
   );
 }
 
-function ProgressRow(props: { member: CrewMember; compact?: boolean; nested?: boolean }) {
+function ProgressRow(props: { member: CrewMember; nested?: boolean }) {
   const thread = () => props.member.thread;
   const waiting = () => props.member.requests > 0;
   const time = () => {
@@ -151,8 +149,7 @@ function ProgressRow(props: { member: CrewMember; compact?: boolean; nested?: bo
   return (
     <Pressable shape="row" label={accessibleName(props.member)}
       testID={`details-session-${thread().threadId}`} onPress={() => openMember(props.member)}>
-      <View class="w-full min-w-0 flex-row items-center rounded-(--radius-row) px-2"
-        classList={{ "bg-warning/10": waiting() && props.compact === true }}>
+      <View class="w-full min-w-0 flex-row items-center rounded-(--radius-row) px-2">
         <If when={props.nested}><Branch member={props.member} /></If>
         <View class="relative w-4 shrink-0 self-stretch justify-center">
           <AgentLogo kind={agentKind(thread().agentId, thread().envId)} size={16} />
@@ -163,15 +160,13 @@ function ProgressRow(props: { member: CrewMember; compact?: boolean; nested?: bo
         <View class="min-w-0 flex-1 gap-0.5 px-2 py-2.5">
           <View class="min-w-0 flex-row items-center gap-1">
             <Txt weight="semibold" grow lines={1}>{agentName(thread().agentId, thread().envId)}</Txt>
-            <If when={!props.compact}>
-              <Txt size="kbd" tone="4" lines={1} tabular>{time()}</Txt>
-            </If>
+            <Txt size="kbd" tone="4" lines={1} tabular>{time()}</Txt>
             <Txt size="kbd" tone={crewLooks[props.member.state].tone} lines={1}>{statusOf(props.member)}</Txt>
           </View>
           <If when={detailOf(props.member) !== titleOf(thread())}>
             <Txt size="small" tone="2" lines={1}>{titleOf(thread())}</Txt>
           </If>
-          <Txt tone={waiting() ? "warning" : "2"} size="small" lines={props.compact ? 2 : 3}>{detailOf(props.member)}</Txt>
+          <Txt tone={waiting() ? "warning" : "2"} size="small" lines={3}>{detailOf(props.member)}</Txt>
         </View>
         <Icon name="chevron-right" size={14} tone={waiting() ? "warning" : "4"} />
       </View>
@@ -190,41 +185,53 @@ function Counts(props: { members: CrewMember[] }) {
   );
 }
 
-export function CrewSummary(props: { thread: ThreadView }) {
-  const members = computed(() => membersOf(props.thread));
-  const graph = () => showCrewGraph(members());
-  const label = () => members().length === 1 ? t("crew.open") : t("crew.all");
-  const waiting = () => {
-    const member = featuredMember(members());
-    return member && member.requests > 0 ? member : undefined;
+function FeaturedTask(props: { member: CrewMember; single: boolean }) {
+  const thread = () => props.member.thread;
+  const title = () => titleOf(thread());
+  const detail = computed(() => detailOf(props.member));
+  const waiting = () => props.member.requests > 0;
+  const action = () => {
+    if (!waiting()) return t("crew.open");
+    return props.member.approval || thread().pendingRequest === "approval" ? t("tools.review") : t("tools.answer");
   };
   return (
-    <>
-      <SummaryBody testID="crew-summary">
-        <View class="px-1">
-          <If when={graph()}><CrewGraph compact members={members()} /></If>
-          <If when={!graph() && members().length > 1}><Counts members={members()} /></If>
-          <If when={featuredMember(members())}>
-            {(member) => <ProgressRow compact member={member()} />}
+    <Pressable shape="row" label={accessibleName(props.member)} onPress={() => openMember(props.member)}
+      testID={waiting() ? "crew-answer" : `details-session-${thread().threadId}`}
+      tooltip={<Tip placement="left" label={joinParts([action(), threadModelLabel(thread())])} detail={detail()} />}>
+      <View class="min-w-0 flex-row items-center gap-[9px] rounded-(--radius-row) px-2"
+        classList={{ "py-1.5": props.single, "h-7": !props.single, "bg-warning/10": waiting() }}>
+        <SummaryIcon><AgentLogo kind={agentKind(thread().agentId, thread().envId)} size={16} /></SummaryIcon>
+        <View class="min-w-0 flex-1 gap-0.5">
+          <View class="min-w-0 flex-row items-center gap-1">
+            <Txt weight="medium" grow lines={1}>{title()}</Txt>
+            <Txt size="kbd" tone={crewLooks[props.member.state].tone} lines={1}>{statusOf(props.member)}</Txt>
+          </View>
+          <If when={props.single}>
+            <Txt size="small" tone={waiting() ? "warning" : "3"} lines={1}>
+              {detail() === title() ? threadModelLabel(thread()) : detail()}
+            </Txt>
           </If>
         </View>
-        <If when={waiting()}>
-          {(member) => {
-            const answer = () => member().approval || member().thread.pendingRequest === "approval" ? t("tools.review") : t("tools.answer");
-            return (
-              <SummaryItem label={answer()} testID="crew-answer" onPress={() => openMember(member())}>
-                <SummaryIcon><Icon name="reply" size={14} tone="warning" /></SummaryIcon>
-                <Txt tone="warning" weight="medium" grow lines={1}>{answer()}</Txt>
-              </SummaryItem>
-            );
-          }}
-        </If>
-        <SummaryItem label={label()} testID="crew-open" onPress={() => openCrew(props.thread)}>
+        <Icon name={waiting() ? "reply" : "chevron-right"} size={14} tone={waiting() ? "warning" : "4"} />
+      </View>
+    </Pressable>
+  );
+}
+
+export function CrewSummary(props: { thread: ThreadView }) {
+  const members = computed(() => membersOf(props.thread));
+  return (
+    <SummaryBody testID="crew-summary">
+      <If when={featuredMember(members())}>
+        {(member) => <FeaturedTask member={member()} single={members().length === 1} />}
+      </If>
+      <If when={members().length > 1}>
+        <SummaryItem label={t("crew.all")} testID="crew-open" onPress={() => openCrew(props.thread)}>
           <SummaryIcon><Icon name="arrow-right" size={14} tone="3" /></SummaryIcon>
-          <Txt size="small" tone="3" hoverTone="1" grow lines={1}>{label()}</Txt>
+          <Txt size="small" tone="3" grow lines={1}>{t("crew.all")}</Txt>
         </SummaryItem>
-      </SummaryBody>
-    </>
+      </If>
+    </SummaryBody>
   );
 }
 
