@@ -2577,7 +2577,7 @@ impl Client {
     }
 
     pub fn recent_html(key: String) -> Option<String> {
-        reads::html(key)
+        reads::html(&key)
     }
 
     pub async fn html_render_read(
@@ -2586,6 +2586,9 @@ impl Client {
         attachment_id: String,
         key: String,
     ) -> Option<String> {
+        if let Some(page) = reads::html(&key) {
+            return Some(page);
+        }
         reads::load(
             &reads::PAGES,
             Some(env_id.clone()),
@@ -2747,6 +2750,25 @@ mod tests {
         let launch = |env: &str| Client::draft_launch(env.into(), id(), "launch".into()).code;
         assert_eq!(launch(FOREIGN), Some(FailureCode::UnknownEnvironment));
         assert_eq!(launch(LOCAL), Some(FailureCode::Disconnected));
+    }
+
+    #[test]
+    fn queued_html_read_reuses_a_page_completed_after_the_view_checked() {
+        let key = || serde_json::json!([LOCAL, "thread", "page"]).to_string();
+        let read = || Client::html_render_read(LOCAL.into(), "thread".into(), "page".into(), key());
+        assert_eq!(Client::recent_html(key()), None);
+        let queued = read();
+        let page = wait(reads::load(
+            &reads::PAGES,
+            Some(LOCAL.into()),
+            Some(key()),
+            async { Some("report".to_owned()) },
+            |html| html.as_ref().map(String::len),
+        ));
+        assert_eq!(Client::recent_html(key()), page);
+        assert_eq!(wait(queued), page);
+        reads::reset(LOCAL);
+        assert_eq!(wait(read()), None);
     }
 
     #[test]

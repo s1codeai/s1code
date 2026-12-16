@@ -385,8 +385,8 @@ pub async fn load_image(
     .await
 }
 
-pub fn html(key: String) -> Option<String> {
-    PAGES.with_borrow_mut(|reads| reads.get(&key, 0)?.0)
+pub fn html(key: &str) -> Option<String> {
+    PAGES.with_borrow_mut(|reads| reads.get(key, 0)?.0)
 }
 
 pub fn file(key: String) -> Option<FileTextView> {
