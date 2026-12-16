@@ -7,9 +7,9 @@ use s1_protocol::attachment::Attachment;
 use s1_protocol::ids::ClientMsgId;
 use s1_protocol::model::AgentKind;
 use s1_protocol::ops::{
-    AttachmentDiscard, AttachmentDiscardParams, AttachmentPrepare, AttachmentUpload,
-    AttachmentUploadParams, MessageAccepted, MessageSend, MessageSendParams, ProjectCreate,
-    ProjectCreateParams, ThreadCreate, ThreadCreateParams,
+    AttachmentDiscard, AttachmentDiscardParams, AttachmentPrepare, AttachmentStore,
+    AttachmentStoreParams, AttachmentUpload, AttachmentUploadParams, MessageAccepted, MessageSend,
+    MessageSendParams, ProjectCreate, ProjectCreateParams, ThreadCreate, ThreadCreateParams,
 };
 use s1_protocol::remote::UPLOAD;
 use s1_provider::fake::FakeProvider;
@@ -417,6 +417,7 @@ async fn the_old_call_gets_no_more_room_than_a_signed_upload() {
         )
         .unwrap()
         .unwrap();
+    assert!(host.engine.store().finish_upload(&full.id, now).unwrap());
     let refused = laptop.upload().await.unwrap_err();
     assert_eq!(refused.code, ErrorCode::AttachmentRejected);
     assert_eq!(refused.params["reason"], "quota");
@@ -426,6 +427,43 @@ async fn the_old_call_gets_no_more_room_than_a_signed_upload() {
     laptop.discard(&full).await;
     let kept = laptop.upload().await.unwrap();
     assert_eq!(host.stored(&kept).unwrap(), b"hello");
+}
+
+#[tokio::test]
+async fn only_the_owner_at_this_machine_hands_over_a_file_by_path() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::start(home.path(), home.path()).await;
+    let (client, conn) = tokio::io::duplex(64 * 1024);
+    tokio::spawn(server::handle_as(
+        host.engine.clone(),
+        Connection::new(conn),
+        Principal::LocalOwner,
+        std::future::pending(),
+    ));
+    let owner = DaemonClient::over(Connection::new(client)).0;
+    let hello = owner.hello("owner").await.unwrap();
+    assert!(hello.capabilities.attachment_handoff && !hello.capabilities.attachment_transfer);
+    let grant = owner
+        .request::<AttachmentPrepare>(&AttachmentPrepareParams {
+            name: "clip.mov".into(),
+            mime_type: "video/quicktime".into(),
+            size_bytes: 5,
+        })
+        .await
+        .unwrap();
+    let params = AttachmentStoreParams {
+        attachment: grant.attachment,
+    };
+    let early = owner.request::<AttachmentStore>(&params).await.unwrap_err();
+    assert_eq!(early.params["reason"], "unreadable");
+    std::fs::write(grant.path.unwrap(), b"video").unwrap();
+    let stored = owner.request::<AttachmentStore>(&params).await.unwrap();
+    assert_eq!(host.stored(&stored).unwrap(), b"video");
+
+    let guest = host.pair("laptop");
+    assert!(guest.prepare(5).await.path.is_none());
+    let refused = guest.rpc.request::<AttachmentStore>(&params).await;
+    assert_eq!(refused.unwrap_err().code, ErrorCode::LocalOwnerRequired);
 }
 
 #[tokio::test]

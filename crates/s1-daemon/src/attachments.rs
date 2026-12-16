@@ -1,3 +1,4 @@
+mod document;
 pub(crate) mod receive;
 
 use std::collections::HashMap;
@@ -26,7 +27,6 @@ pub const UPLOAD_PREFIX: &str = "/api/attachments/upload/";
 const UPLOAD_TTL_MS: i64 = 600_000;
 const OWNER_TTL_MS: i64 = (24 * 60 + 10) * 60 * 1000;
 const PENDING_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
-const PARTIAL_MAX_AGE: Duration = Duration::from_secs(60 * 60);
 const SWEEP_EVERY: Duration = Duration::from_secs(15 * 60);
 const THREAD_SEGMENT_MAX: usize = 80;
 const IMAGE_EXTENSIONS: [&str; 12] = [
@@ -289,7 +289,61 @@ pub(crate) fn store_pending(
         let _ = std::fs::remove_file(&part);
         return Err(AttachmentRejection::PersistFailed);
     }
+    read_text(&target);
     Ok(())
+}
+
+pub(crate) fn accept_partial(
+    dir: &Path,
+    attachment: &Attachment,
+) -> Result<(), AttachmentRejection> {
+    let kind = s1_protocol::attachment::check_upload(&attachment.mime_type, attachment.size_bytes)?;
+    if kind != attachment.kind || !is_pending(&attachment.id) {
+        return Err(AttachmentRejection::Unavailable);
+    }
+    let target = dir.join(relative_path(attachment));
+    let holds = |path: &Path| {
+        std::fs::symlink_metadata(path)
+            .is_ok_and(|meta| meta.is_file() && meta.len() == attachment.size_bytes)
+    };
+    let part = partial_path(dir, &attachment.id);
+    if holds(&target) {
+        let _ = std::fs::remove_file(&part);
+        return Ok(());
+    }
+    if !holds(&part) {
+        return Err(AttachmentRejection::Unreadable);
+    }
+    std::fs::rename(&part, &target).map_err(|_| AttachmentRejection::PersistFailed)?;
+    read_text(&target);
+    Ok(())
+}
+
+pub(crate) fn read_text(stored: &Path) {
+    let text = std::panic::catch_unwind(|| document::extract(stored)).unwrap_or_else(|_| {
+        tracing::warn!("reading the text of an attached document failed");
+        None
+    });
+    if let Some(text) = text
+        && let Err(error) = std::fs::write(sidecar(stored), text)
+    {
+        tracing::warn!(%error, "the text of an attached document was not saved");
+    }
+}
+
+pub(crate) fn text_of(stored: &Path) -> Option<PathBuf> {
+    Some(sidecar(stored)).filter(|text| text.exists())
+}
+
+pub(crate) fn forget(dir: &Path, attachment: &Attachment) {
+    if let Some(path) = path_of(dir, attachment) {
+        let _ = std::fs::remove_file(sidecar(&path));
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+fn link_or_copy(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::hard_link(from, to).or_else(|_| std::fs::copy(from, to).map(drop))
 }
 
 pub fn readable_by(id: &str, thread: Option<&ThreadId>) -> bool {
@@ -531,21 +585,15 @@ pub fn sweep_stale(dir: &Path, now: SystemTime) -> usize {
     let mut deleted = 0;
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        let partial = name.ends_with(".part");
-        if !partial && !id_of_entry(&name).is_some_and(is_pending) {
+        if !name.ends_with(".part") && !id_of_entry(&name).is_some_and(is_pending) {
             continue;
         }
-        let max_age = if partial {
-            PARTIAL_MAX_AGE
-        } else {
-            PENDING_MAX_AGE
-        };
         let stale = entry
             .metadata()
             .and_then(|meta| meta.modified())
             .ok()
             .and_then(|modified| now.duration_since(modified).ok())
-            .is_some_and(|age| age > max_age);
+            .is_some_and(|age| age > PENDING_MAX_AGE);
         if stale && std::fs::remove_file(entry.path()).is_ok() {
             deleted += 1;
         }
@@ -641,12 +689,12 @@ fn claim_one(
     if dir.join(relative_path(&normalized)) != planned {
         return Err(reject("attachment type does not match the upload"));
     }
-    std::fs::copy(&current, &planned).map_err(|_| ClaimError::Copy(attachment.name.clone()))?;
+    link_or_copy(&current, &planned).map_err(|_| ClaimError::Copy(attachment.name.clone()))?;
     copied.push(planned.clone());
     let text = sidecar(&current);
     if text.exists() {
         let target = sidecar(&planned);
-        std::fs::copy(&text, &target).map_err(|_| ClaimError::Copy(attachment.name.clone()))?;
+        link_or_copy(&text, &target).map_err(|_| ClaimError::Copy(attachment.name.clone()))?;
         copied.push(target);
     }
     Ok(normalized)
@@ -746,8 +794,10 @@ mod tests {
         ));
         assert!(!readable_by("../secrets", Some(&thread)));
         assert_eq!(
-            pending_attachment("a.svg", "image/svg+xml", 6),
-            Err(AttachmentRejection::UnsupportedType)
+            pending_attachment("a.svg", "image/svg+xml", 6)
+                .unwrap()
+                .kind,
+            AttachmentKind::File
         );
         assert_eq!(
             pending_attachment("a.png", "image/png", 0),
@@ -837,6 +887,47 @@ mod tests {
                 .to_string(),
             "Attachment 'notes.md' cannot be sent: attachment must be a pending upload."
         );
+    }
+
+    #[test]
+    fn a_handed_over_file_is_accepted_once_complete_and_keeps_its_text() {
+        let home = tempfile::tempdir().unwrap();
+        let dir = dir(home.path());
+        std::fs::create_dir_all(&dir).unwrap();
+        let body = br"{\rtf1 Quarterly plan}";
+        let plan = pending_attachment("plan.rtf", "application/rtf", body.len() as u64).unwrap();
+        let part = partial_path(&dir, &plan.id);
+        assert_eq!(
+            accept_partial(&dir, &plan),
+            Err(AttachmentRejection::Unreadable)
+        );
+        std::fs::write(&part, &body[..4]).unwrap();
+        assert_eq!(
+            accept_partial(&dir, &plan),
+            Err(AttachmentRejection::Unreadable)
+        );
+        std::fs::write(&part, body).unwrap();
+        accept_partial(&dir, &plan).unwrap();
+        accept_partial(&dir, &plan).unwrap();
+        assert!(!part.exists());
+        let foreign = Attachment {
+            id: plan.id.replace("pending", "thr_a"),
+            ..plan.clone()
+        };
+        assert_eq!(
+            accept_partial(&dir, &foreign),
+            Err(AttachmentRejection::Unavailable)
+        );
+
+        let thread = ThreadId::from_raw("thr_a");
+        let claimed = claim(&dir, &thread, std::slice::from_ref(&plan)).unwrap();
+        let stored = path_of(&dir, &claimed[0]).unwrap();
+        let text = text_of(&stored).unwrap();
+        assert_eq!(std::fs::read_to_string(&text).unwrap(), "Quarterly plan\n");
+        discard_pending(&dir, &plan.id);
+        assert_eq!(std::fs::read(&stored).unwrap(), body);
+        forget(&dir, &claimed[0]);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
     }
 
     #[tokio::test(start_paused = true)]

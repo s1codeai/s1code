@@ -1,8 +1,7 @@
 import { colorScheme, resource, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import mermaidUrl from "../../assets/mermaid/mermaid.tiny.txt?url";
-import { Button } from "./Button";
-import { Dialog } from "./Dialog";
+import { framePointer, ResultActions } from "./Result";
 import { IconButton } from "./IconButton";
 import { RenderFrame } from "./RenderFrame";
 import { mermaidDocument } from "./renderPage";
@@ -11,7 +10,6 @@ import { well } from "./styles";
 export const MERMAID = "mermaid";
 
 const DIAGRAM_HEIGHT = 160;
-const ENLARGED_HEIGHT = 640;
 
 let library: Promise<string> | undefined;
 
@@ -29,43 +27,45 @@ function mermaidLibrary(): Promise<string> {
 
 export function MermaidBlock(props: { code: string; streaming: boolean; codeView: (code: string) => JSX.Element }) {
   const showCode = signal(false);
+  const pointer = framePointer();
   const failed = signal<string | null>(null);
-  const enlarged = signal(false);
   const ready = () => !props.streaming && props.code.trim() !== "" && failed() !== props.code;
   const diagram = () => ready() && !showCode();
-  const loaded = resource(() => ready() && (diagram() || enlarged()), () => mermaidLibrary());
+  const loaded = resource(() => ready(), () => mermaidLibrary());
   const source = () => (loaded.error() === undefined ? loaded() : undefined);
   const page = (fill: boolean) => {
     const text = source();
     return text === undefined ? null : mermaidDocument(props.code, text, colorScheme(), fill);
   };
   const fail = () => {
-    enlarged.set(false);
     failed.set(props.code);
   };
   const code = () => props.codeView(props.code);
+  const enlarged = (size: () => { height: number }) => (
+    <If when={page(true)}>
+      {(document) => (
+        <RenderFrame
+          testID="mermaid-enlarged"
+          document={document()}
+          label={t("render.diagram")}
+          height={size().height}
+          fitHeight={size().height}
+          scrollable
+          fallback={code()}
+          onEmpty={fail}
+        />
+      )}
+    </If>
+  );
   return (
-    <View testID="mermaid-block" class="my-1 w-full gap-1">
-      <If when={ready() && loaded.error() === undefined}>
-        <View class="flex-row items-center justify-end gap-0.5">
-          <Button
-            size="small"
-            label={showCode() ? t("render.showDiagram") : t("render.showCode")}
-            testID="mermaid-toggle"
-            onPress={() => showCode.update((shown) => !shown)}
-          />
-          <If when={diagram()}>
-            <IconButton icon="maximize" size={24} iconSize={14} label={t("render.enlarge")} testID="mermaid-enlarge"
-              onPress={() => enlarged.set(true)} />
-          </If>
-        </View>
-      </If>
+    <View testID="mermaid-block" class="group relative my-1 w-full">
       <If when={diagram() && loaded.error() === undefined} else={<View testID="mermaid-code">{code()}</View>}>
         <View class={`w-full overflow-hidden ${well}`}>
           <If when={page(false)} else={<View testID="mermaid-loading" style={{ height: DIAGRAM_HEIGHT }} />}>
             {(document) => (
               <RenderFrame
                 testID="mermaid-diagram"
+                onHoverChange={pointer.change}
                 document={document()}
                 label={t("render.diagram")}
                 height={DIAGRAM_HEIGHT}
@@ -76,28 +76,16 @@ export function MermaidBlock(props: { code: string; streaming: boolean; codeView
           </If>
         </View>
       </If>
-      <Dialog
-        open={enlarged()}
-        title={t("render.diagram")}
-        dismissLabel={t("common.close")}
-        size="canvas"
-        testID="mermaid-dialog"
-        onOpenChange={(open) => enlarged.set(open)}
-      >
-        <If when={enlarged() ? page(true) : null}>
-          {(document) => (
-            <RenderFrame
-              testID="mermaid-enlarged"
-              document={document()}
-              label={t("render.diagram")}
-              height={ENLARGED_HEIGHT}
-              scrollable
-              fallback={code()}
-              onEmpty={fail}
-            />
-          )}
-        </If>
-      </Dialog>
+      <If when={!props.streaming}>
+        <ResultActions testID="mermaid" title={t("render.diagram")} format="mermaid" text={() => props.code} pinned={pointer.hovered()}
+          preview={diagram() && source() ? enlarged : code}>
+          <If when={ready() && loaded.error() === undefined}>
+            <IconButton size={24} iconSize={14} icon={showCode() ? "file-tree" : "code"}
+              label={showCode() ? t("render.showDiagram") : t("render.showCode")}
+              testID="mermaid-toggle" onPress={() => showCode.update(shown => !shown)} />
+          </If>
+        </ResultActions>
+      </If>
     </View>
   );
 }

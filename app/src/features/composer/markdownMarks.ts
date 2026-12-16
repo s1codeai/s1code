@@ -109,16 +109,20 @@ export function markdownSpans(lines: string[], offsets: number[], selection?: Ri
       inlineSpans(line.slice(marker), base + marker, out, selection);
       return;
     }
-    const list = /^(\s*)([-*+]|\d{1,9}[.)])(\s+)(\[[ xX]\]\s+)?/.exec(line);
+    const list = /^(\s*)([-*+]|\d{1,9}[.)]|(?<=\s)(?:[a-z]|[ivx]{2,5})\.)(\s+)(\[[ xX]\]\s+)?/.exec(line);
     if (list && !/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
       const [, lead = "", bullet = "", gap = ""] = list;
       const indent = lead.length;
       const marker = bullet.length;
       const from = base + indent;
       const to = from + marker;
+      if (indent && !lead.includes("\t")) out.push({ from: base, to: from, style: "listIndent" });
       if (marker === 1 && syntax(selection, from, to + gap.length) === "concealed") {
         out.push({ from, to, style: "concealed", widget: "bullet" });
       } else out.push({ from, to, style: "marker" });
+      if (marker > 1 && gap === " ") {
+        out.push({ from: to, to: to + 1, style: "markerGap" });
+      }
       if (list[4]) {
         const box = indent + marker + gap.length;
         out.push({ from: base + box, to: base + box + 3, style: "marker" });

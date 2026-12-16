@@ -21,6 +21,8 @@ pub mod pull_requests;
 pub mod read_cache;
 pub mod secret;
 pub mod side;
+#[cfg(feature = "remote")]
+pub mod source;
 pub mod store;
 pub mod thread;
 pub mod updates;

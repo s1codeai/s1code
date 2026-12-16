@@ -291,6 +291,7 @@ mirror!(
 mirror!(
     AttachmentReason = attachment::AttachmentRejection {
         UnsupportedType,
+        Folder,
         TooLarge,
         Unreadable,
         Limit,
@@ -333,6 +334,7 @@ mirror!(
         Disconnected,
         RollbackFailed,
         ContextTransferPending,
+        ResultContextUnsupported,
         AttachmentRejected,
         HasRunningChildren,
         ChildStopFailed,
@@ -746,6 +748,19 @@ mirror!(
 );
 
 mirror!(EntryKind = workbench::EntryKind { File, Dir });
+
+mirror!(
+    ResultFormat = context::ResultFormat {
+        Code,
+        Table,
+        Mermaid,
+        Command,
+        Output,
+        Diff,
+        Text,
+        Html,
+    }
+);
 
 mirror!(
     ContextKind = context::ContextKind {

@@ -71,6 +71,7 @@ use crate::view::env::{
 };
 use crate::view::item::{
     AnswerView, AttachmentView, CommandOutputView, ItemUpdate, ItemView, SecretValueView,
+    SelectionContextView,
 };
 use crate::view::thread::{
     ApprovalView, MessageOptions, ThreadListUpdate, ThreadOptions, ThreadView, TurnView,
@@ -1042,6 +1043,20 @@ impl Client {
         }
     }
 
+    pub async fn pick_file_uris() -> Option<Vec<String>> {
+        #[cfg(target_arch = "wasm32")]
+        return None;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let picked = pick_paths(OpenDialog::files().multiple(true)).await;
+            let paths = picked.ok()?.unwrap_or_default();
+            let uris = paths
+                .iter()
+                .filter_map(|path| s1_client_core::attachment::uri_of_path(path));
+            Some(uris.collect())
+        }
+    }
+
     pub async fn create_project(env_id: String, workspace_root: String) -> ActionResult {
         actions::created(actions::create_project(&env_id, workspace_root).await)
     }
@@ -1238,6 +1253,18 @@ impl Client {
 
     pub fn draft_add_context(thread_id: String, json: String) -> Option<String> {
         drafts::add_context(thread_id, &json)
+    }
+
+    pub fn draft_contexts(key: String) -> Vec<SelectionContextView> {
+        drafts::contexts(&key)
+    }
+
+    pub fn draft_remove_context(key: String, context_id: String) -> bool {
+        drafts::remove_context(key, &context_id)
+    }
+
+    pub fn supports_result_context(env_id: String) -> bool {
+        actions::supports_result_context(&env_id)
     }
 
     pub fn draft_reference_offsets(thread_id: String, text: String) -> Vec<u32> {

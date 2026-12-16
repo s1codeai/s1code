@@ -2,9 +2,11 @@ import { ImagePreview } from "./ImagePreview";
 import { computed, effect, Image, signal, untracked, View, type JSX } from "nsh";
 import { rememberRecent } from "../lib/collections";
 import { pending } from "../lib/timers";
-import { TextView, type TextViewClasses, type TextViewCustomNode, type TextViewImage } from "nsh/base";
+import { TextView, type TextViewClasses, type TextViewCodeBlock, type TextViewCustomNode, type TextViewImage, type TextViewTable } from "nsh/base";
 import { t } from "nsh/i18n";
+import { CodeResult, TableActions } from "./MarkdownResult";
 import { MERMAID, MermaidBlock } from "./Mermaid";
+import { ResultContext } from "./Result";
 import { bodyText, well } from "./styles";
 import { Txt } from "./Txt";
 
@@ -94,7 +96,7 @@ export const markdownParts: TextViewClasses = {
   strong: "text-fg-1",
   strikethrough: "text-fg-3",
   highlight: "rounded-(--radius-glyph) bg-warning/20 text-fg-1",
-  link: "text-fg-1 underline",
+  link: "rounded-(--radius-glyph) text-reference no-underline hover:bg-reference-hover",
   code: "rounded-(--radius-glyph) bg-surface-2 px-1 font-mono text-[13px] text-fg-1",
   keyboard: "rounded-(--radius-glyph) bg-surface-3 px-1.5 font-mono text-[12px] text-fg-2",
   codeBlock: `my-1 border-0 ${well}`,
@@ -106,8 +108,8 @@ export const markdownParts: TextViewClasses = {
   taskMarkerChecked: "border-ink bg-ink text-on-ink",
   blockquote: "border-l-2 border-line-2 pl-3.5 text-fg-3",
   alert: `border-0 px-3.5 py-2.5 text-prose ${well}`,
-  table: "my-1 overflow-hidden rounded-(--radius-box) border border-line-1",
-  tableScroll: "-mr-px -mb-px",
+  table: "group relative my-1 overflow-hidden rounded-(--radius-box) border border-line-1",
+  tableScroll: "-z-10 -mr-px -mb-px",
   tableGrid: "border-0",
   tableHead: "bg-surface-1",
   tableCell: "border-line-1 px-3 py-1.5 text-[14px] leading-[22px]",
@@ -120,7 +122,7 @@ export const markdownParts: TextViewClasses = {
   summaryMarker: "mr-1.5 text-fg-3",
   footnotes: "mt-2 gap-1 border-t border-line-1 pt-3 text-[13px] leading-5 text-fg-3",
   footnoteLabel: "text-fg-4",
-  footnoteReference: "text-fg-3",
+  footnoteReference: "rounded-(--radius-glyph) text-reference hover:bg-reference-hover",
   image: "rounded-(--radius-box)",
 };
 
@@ -140,12 +142,13 @@ const smallParts: TextViewClasses = {
 };
 
 function CodeFence(props: { code: string; language: string; small: boolean }) {
+  const results = ResultContext();
   return (
     <TextView
       selectable
       document={{ blocks: [{ type: "codeBlock", language: props.language, code: props.code }] }}
       class={`text-prose ${props.small ? "text-[12px] leading-[18px]" : bodyText()}`}
-      codeBlockActions={[{ id: "copy", label: t("thread.copy") }]}
+      codeBlockActions={results ? [] : [{ id: "copy", label: t("thread.copy") }]}
       classes={props.small ? { ...markdownParts, ...smallParts } : markdownParts}
     />
   );
@@ -167,6 +170,7 @@ function untimedCode(text: string): CodeSample | null {
 }
 
 export function Markdown(props: MarkdownProps) {
+  const results = ResultContext();
   const small = () => props.size === "small";
   const streaming = computed(() => props.streaming === true);
   const options = computed(() => ({ streaming: streaming() }));
@@ -184,6 +188,11 @@ export function Markdown(props: MarkdownProps) {
       codeView={(code) => <CodeFence code={code} language={MERMAID} small={small()} />} />
     : props.renderTag?.(node) ?? <View />;
   const renderCustom = computed(() => (props.renderTag || props.diagrams ? custom : undefined));
+  const code = (block: TextViewCodeBlock) => <CodeResult block={block} small={small()} />;
+  const table = (value: TextViewTable) => (
+    <TableActions table={value} classes={small() ? smallParts : markdownParts} renderCustom={renderCustom()}
+      renderImage={renderImage()} onLinkPress={({ url }) => props.onLinkPress?.(url)} />
+  );
   let latest = untracked(() => props.text);
   let shown = latest;
   const visible = signal(latest);
@@ -218,7 +227,9 @@ export function Markdown(props: MarkdownProps) {
       renderImage={renderImage()}
       onLinkPress={({ url }) => props.onLinkPress?.(url)}
       class={`text-prose ${small() ? "text-[12px] leading-[18px]" : bodyText()}`}
-      codeBlockActions={actions()}
+      codeBlockActions={results ? [] : actions()}
+      renderCodeBlock={results && !streaming() ? code : undefined}
+      renderTableActions={results && !streaming() ? table : undefined}
       classes={small() ? smallParts : markdownParts}
       streamingCaret={
         streaming() ? <View class="ml-0.5 h-[12px] w-[2px] rounded-full bg-fg-3" /> : undefined

@@ -117,12 +117,41 @@ for (const locale of ["en", "zh-CN"]) {
     await page.getByTestId("dialog-close").click();
     await expect(page.getByTestId("viewed-image-thumbnail-preview")).toHaveCount(0);
     await thumbnail.screenshot({ path: testInfo.outputPath("thumbnail.png") });
+    const toolImages = page.getByTestId("tool-images-toggle").filter({ visible: true });
+    await expect(toolImages).toHaveAttribute("aria-expanded", "false");
+    expect(reads().some(read => read.op === "tool.output.image.read")).toBe(false);
+    await toolImages.click();
+    const firstImage = page.getByTestId("tool-image-thumbnail").filter({ visible: true }).first();
+    await expect(firstImage).toBeVisible();
+    const quoted = page.getByTestId("composer-bar-attachments");
+    const addImage = page.getByTestId("tool-image-thumbnail-quote").filter({ visible: true }).first();
+    await firstImage.hover();
+    await addImage.click();
+    await expect(quoted).toBeVisible();
+    await firstImage.hover();
+    await addImage.click();
+    const remove = quoted.locator('[data-testid$="-remove"]');
+    await expect(remove).toHaveCount(1);
+    await remove.click();
+    await expect(quoted).toHaveCount(0);
+    await toolImages.click();
+    await expect(page.getByTestId("tool-image-thumbnail")).toBeHidden();
+    await expect(worked).toHaveAttribute("aria-expanded", "false");
     await expect(worked).not.toContainText(/failed|失败/i);
     await worked.click();
     await openSegments(page.getByTestId("conversation"));
     await expect(page.getByTestId("conversation").getByText(/exit 1|退出码 1|1 failed|1 项失败/)).toHaveCount(0);
+    const failure = page.getByRole("button", { name: /cargo test --color always.*(failed|失败)/ });
+    await failure.click();
+    const output = page.getByTestId("stream-output").filter({ visible: true });
+    await expect(output).toContainText("Last assertion failed");
+    await expect.poll(() => output.evaluate(node => node.scrollHeight - node.scrollTop - node.clientHeight)).toBeLessThan(2);
+    await output.hover();
+    await expect(output.getByTestId("tool-output-actions")).toBeInViewport();
+    await failure.click();
+    await expect(output).toHaveCount(0);
     const tasks = page.getByRole("button", { name: locale === "en" ? "Tasks 1/2 · Review failure" : "任务 1/2 · Review failure" });
-    const searchRow = page.getByRole("button", { name: locale === "en" ? "Searched parser documentation" : "搜索 parser documentation", exact: true });
+    const searchRow = page.getByRole("button", { name: locale === "en" ? "Searched parser documentation, 2 sources" : "搜索 parser documentation，2 个来源", exact: true });
     const imageRow = page.getByRole("button", {
       name: locale === "en" ? "Read parser-flow.svg" : "读取 parser-flow.svg",
       exact: true,
@@ -202,7 +231,9 @@ test("a streaming command stays folded until opened, follows its output, and the
   await page.emulateMedia({ reducedMotion: "reduce" });
   await startScenario(page, "stream", "Stream the test output");
   const running = page.getByRole("button", { name: /^Running cargo/ });
-  const output = page.getByText(/batch_\d+::parser_/);
+  const conversation = page.getByTestId("conversation");
+  const log = conversation.getByTestId("stream-output").filter({ visible: true });
+  const output = conversation.getByText(/batch_\d+::parser_/).filter({ visible: true });
   const working = page.getByTestId("working").filter({ visible: true });
   await expect(running).toHaveCount(1);
   await expect(running).toHaveAttribute("aria-expanded", "false");
@@ -213,26 +244,24 @@ test("a streaming command stays folded until opened, follows its output, and the
   const line = await running.boundingBox();
   if (!header || !line) throw new Error("Activity is missing");
   expect(Math.round(line.y - header.y - header.height)).toBe(4);
-  await expect(page.getByTestId("conversation").getByText("cargo", { exact: true }).filter({ visible: true })).toHaveCount(1);
+  await expect(conversation.getByText("cargo", { exact: true }).filter({ visible: true })).toHaveCount(1);
   const original = await running.elementHandle();
   await running.focus();
   await running.press("Enter");
   await expect(running).toHaveAttribute("aria-expanded", "true");
   await expect(output.last()).toBeVisible();
-  const log = page.getByTestId("stream-output");
-  const atBottom = () => page.waitForFunction(() => {
-    const node = document.querySelector('[data-testid="stream-output"]');
-    return node && node.scrollTop > 0 && node.scrollHeight - node.scrollTop - node.clientHeight < 1;
-  });
-  await atBottom();
+  const visible = await log.elementHandle();
+  const atBottom = (back = 0) => page.waitForFunction(({ node, back }) => {
+    if (node.scrollTop <= back || node.scrollHeight - node.scrollTop - node.clientHeight >= 1) return 0;
+    const offset = node.scrollTop - back;
+    if (back) node.scrollTop = offset;
+    return offset;
+  }, { node: visible, back });
+  const reading = await (await atBottom(12)).jsonValue();
   const nextBatch = async () => {
     const text = await log.textContent();
-    await page.waitForFunction((previous) => {
-      const node = document.querySelector('[data-testid="stream-output"]');
-      return node && node.textContent !== previous;
-    }, text);
+    await page.waitForFunction(({ node, previous }) => node.textContent !== previous, { node: visible, previous: text });
   };
-  const reading = await log.evaluate((node) => (node.scrollTop -= 12));
   await nextBatch();
   await nextBatch();
   expect(await log.evaluate((node) => node.scrollTop)).toBe(reading);
@@ -706,4 +735,41 @@ test("an answer image opens the original in a dismissible preview", async ({ pag
   await page.getByTestId("dialog-close").click();
   await expect(preview).toHaveCount(0);
   await expect(image).toBeVisible();
+});
+
+test("a result enlarges inside its own column and the surrounding space dismisses it", async ({ page }) => {
+  await startScenario(page, "render", "Check the image with files beside it");
+  const id = (name: string) => page.getByTestId(name).filter({ visible: true });
+  await expect(id("copy-answer")).toBeVisible();
+  await id("details-files").click();
+  await expect(id("files-panel")).toBeVisible();
+  const main = id("main");
+  const image = id("markdown-image");
+  await image.scrollIntoViewIfNeeded();
+  await id("thread-title").hover();
+  const bar = id("markdown-image-actions");
+  await expect(bar).toHaveCSS("opacity", "0");
+  await image.hover();
+  await expect(bar).toHaveCSS("opacity", "1");
+  const before = await main.boundingBox();
+  await id("markdown-image-enlarge").click();
+  const preview = id("markdown-image-preview");
+  await expect(preview).toBeVisible();
+  expect(await preview.boundingBox()).toEqual(before);
+  await expect(id("sidebar")).toBeVisible();
+  await expect(id("files-panel")).toBeVisible();
+  const body = preview.getByRole("img", { name: "Parser flow" });
+  await body.click();
+  await expect(preview).toBeVisible();
+  const box = await preview.boundingBox();
+  const close = await preview.getByTestId("dialog-close").boundingBox();
+  expect(close!.x).toBeGreaterThan(box!.x + box!.width - 60);
+  expect(close!.y).toBeLessThan(box!.y + 50);
+  await preview.click({ position: { x: 5, y: 65 } });
+  await expect(preview).toHaveCount(0);
+  await image.click();
+  await expect(preview).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(preview).toHaveCount(0);
+  await expect(image).toBeInViewport();
 });

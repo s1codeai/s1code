@@ -173,11 +173,16 @@ impl<S: Clone> Uploads<S> {
         self.entries.iter()
     }
 
-    pub fn waiting_bytes(&self) -> u64 {
+    pub fn waiting_bytes(&self, in_memory: impl Fn(&S) -> u64) -> u64 {
         self.entries
             .iter()
             .filter(|entry| entry.waits())
-            .map(|entry| entry.file.size_bytes)
+            .map(|entry| {
+                entry
+                    .source
+                    .as_ref()
+                    .map_or(entry.file.size_bytes, &in_memory)
+            })
             .sum()
     }
 
@@ -305,13 +310,16 @@ impl<S: Clone> Uploads<S> {
         true
     }
 
-    pub fn trim(&mut self, budget: u64) {
+    pub fn trim(&mut self, budget: u64, in_memory: impl Fn(&S) -> u64) {
         let mut held = 0;
         for entry in self.entries.iter_mut().rev() {
-            if entry.source.is_none() || !matches!(entry.stage, Stage::Ready(_)) {
+            let Some(source) = &entry.source else {
+                continue;
+            };
+            if !matches!(entry.stage, Stage::Ready(_)) {
                 continue;
             }
-            held += entry.file.size_bytes;
+            held += in_memory(source);
             if held > budget {
                 entry.source = None;
             }
@@ -421,6 +429,7 @@ mod tests {
                 attachment: stored(id, local),
                 token: "token".into(),
                 expires_at: 1,
+                path: None,
             },
             covered,
         }
@@ -528,20 +537,21 @@ mod tests {
         let mut uploads = Uploads::default();
         let [reading, broken, failed, done] = ["reading", "broken", "failed", "done"]
             .map(|name| uploads.add("a", file(name), None, 1));
-        assert_eq!(uploads.waiting_bytes(), 400);
+        assert_eq!(uploads.waiting_bytes(|()| 120), 400);
         uploads.unreadable(&broken.id, AttachmentRejection::Unreadable);
-        assert_eq!(uploads.waiting_bytes(), 300);
+        assert_eq!(uploads.waiting_bytes(|()| 120), 300);
         for id in [&failed.id, &done.id] {
             uploads.supply(id, (), 120);
         }
-        assert_eq!(uploads.waiting_bytes(), 340);
+        assert_eq!(uploads.waiting_bytes(|()| 120), 340);
         let job = uploads.next("a", 1).unwrap();
         let fault = Fault::Rejected(AttachmentRejection::DiskFull);
         uploads.settle(&job.id, job.attempt, Err(fault));
         let job = uploads.next("a", 1).unwrap();
-        assert_eq!(uploads.waiting_bytes(), 340);
+        assert_eq!(uploads.waiting_bytes(|()| 120), 340);
         uploads.settle(&job.id, job.attempt, Ok(stored("pending", &done)));
-        assert_eq!(uploads.waiting_bytes(), 220);
+        assert_eq!(uploads.waiting_bytes(|()| 120), 220);
+        assert_eq!(uploads.waiting_bytes(|()| 0), 100);
         uploads.sweep(|id| {
             if id == reading.id {
                 Holder::Live
@@ -549,7 +559,7 @@ mod tests {
                 Holder::Gone
             }
         });
-        assert_eq!(uploads.waiting_bytes(), 100);
+        assert_eq!(uploads.waiting_bytes(|()| 120), 100);
     }
 
     #[test]
@@ -654,7 +664,7 @@ mod tests {
             let job = uploads.next("a", 1).unwrap();
             uploads.settle(&job.id, job.attempt, Ok(stored("pending", &job.file)));
         }
-        uploads.trim(150);
+        uploads.trim(150, |()| 100);
         let kept = |file: &Attachment| uploads.get(&file.id).unwrap().source.is_some();
         assert_eq!(
             files.iter().map(kept).collect::<Vec<_>>(),

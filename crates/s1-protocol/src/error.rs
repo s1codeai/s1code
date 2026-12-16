@@ -34,6 +34,7 @@ string_enum! {
         Disconnected => "disconnected",
         RollbackFailed => "rollback_failed",
         ContextTransferPending => "context_transfer_pending",
+        ResultContextUnsupported => "result_context_unsupported",
         AttachmentRejected => "attachment_rejected",
         HasRunningChildren => "has_running_children",
         ChildStopFailed => "child_stop_failed",
@@ -97,7 +98,11 @@ impl RpcError {
 
     pub fn settles(&self, may_have_arrived: bool) -> bool {
         self.code != ErrorCode::Disconnected
-            && !(may_have_arrived && self.code == ErrorCode::ServerBusy)
+            && !(may_have_arrived
+                && matches!(
+                    self.code,
+                    ErrorCode::ServerBusy | ErrorCode::ResultContextUnsupported
+                ))
     }
 }
 
@@ -126,6 +131,7 @@ mod tests {
         for (code, first, later) in [
             (ErrorCode::Disconnected, false, false),
             (ErrorCode::ServerBusy, true, false),
+            (ErrorCode::ResultContextUnsupported, true, false),
             (ErrorCode::ThreadBusy, true, true),
         ] {
             let error = RpcError::new(code);

@@ -188,7 +188,7 @@ export function slashSuggestions(input: SlashInput): Suggestion[] {
       score,
       origin: 2,
       name: skill.name,
-      suggestion: { kind: "skill", key: "skill-" + skill.name, label: skill.invoke.replace(/^\$/, ""), detail: skill.description ?? "", token: skill.invoke },
+      suggestion: { kind: "skill", key: "skill-" + skill.name, label: skill.name, detail: skill.description ?? "", token: skill.invoke },
     });
   }
   return [...ordered(commands), ...ordered(found)];

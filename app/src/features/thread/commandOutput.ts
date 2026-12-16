@@ -1,4 +1,5 @@
 import { computed, type Accessor } from "nsh";
+import { t } from "nsh/i18n";
 import { sustained } from "../../lib/reactive";
 import { snapshotResource } from "../../lib/snapshot";
 import { isOnline } from "../../store/session";
@@ -10,7 +11,9 @@ import { ThreadScopeContext } from "./scope";
 export const isRunning = ({ status }: ItemView) => status === "pending" || status === "running";
 export const isSilent = ({ head, tail, omitted }: CommandOutputView) => !head && !tail && !omitted;
 
-export function shownOutput(value: () => ItemView): Accessor<CommandOutputView | undefined> {
+export type VisibleOutput = CommandOutputView & { partial?: string };
+
+export function shownOutput(value: () => ItemView): Accessor<VisibleOutput | undefined> {
   const scope = ThreadScopeContext();
   const envId = () => scope.envId() ?? "";
   const threadId = () => scope.threadId() ?? "";
@@ -35,6 +38,10 @@ export function shownOutput(value: () => ItemView): Accessor<CommandOutputView |
   return () => {
     const found = whole();
     if (found) return found.output;
-    return preview() === null ? undefined : { head: "", tail: value().outputTail, omitted: 0, error: read()?.error };
+    if (preview() === null) return undefined;
+    const error = read()?.error;
+    const waiting = online() ? t("result.partial") : t("result.offline");
+    const partial = error ? undefined : waiting;
+    return { head: "", tail: value().outputTail, omitted: 0, error, partial };
   };
 }

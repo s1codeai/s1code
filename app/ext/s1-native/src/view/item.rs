@@ -12,7 +12,7 @@ use s1_protocol::item::{
 use crate::bridge::{Bridge, view_from};
 use crate::codes::{
     ActionCode, ContextResetReason, DelegationStatus, ItemKind, ItemStatus, ItemUpdateKind,
-    PlanEntryStatus, SecretStatus, SystemCode,
+    PlanEntryStatus, ResultFormat, SecretStatus, SystemCode,
 };
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -128,6 +128,8 @@ view_from!(WebResult => WebResultView { title, url, snippet });
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct SelectionContextView {
     pub context_id: String,
+    pub result_format: Option<ResultFormat>,
+    pub source_item_id: Option<String>,
     pub title: String,
     pub range: String,
     pub excerpt: String,
@@ -138,7 +140,20 @@ pub struct SelectionContextView {
 
 impl From<&ContextRecord> for SelectionContextView {
     fn from(record: &ContextRecord) -> Self {
+        let mut result_format = None;
+        let mut source_item_id = None;
         let (title, range, excerpt, line_start, line_end) = match record {
+            ContextRecord::Result {
+                label,
+                format,
+                item_id,
+                text,
+                ..
+            } => {
+                result_format = Some((*format).into());
+                source_item_id = Some(item_id.clone());
+                (label.clone(), String::new(), text.clone(), None, None)
+            }
             ContextRecord::Terminal {
                 terminal_label,
                 line_start,
@@ -170,6 +185,8 @@ impl From<&ContextRecord> for SelectionContextView {
         };
         Self {
             context_id: record.context_id().to_owned(),
+            result_format,
+            source_item_id,
             title,
             range,
             excerpt,
@@ -441,7 +458,10 @@ fn user_message(
     view.wake = client_msg_id.is_some_and(|id| id.as_str().starts_with("s1-wake:"));
 }
 
-fn selection_contexts(context: Option<&MessageContext>, text: &str) -> Vec<SelectionContextView> {
+pub(crate) fn selection_contexts(
+    context: Option<&MessageContext>,
+    text: &str,
+) -> Vec<SelectionContextView> {
     let Some(context) = context else {
         return Vec::new();
     };
@@ -669,6 +689,38 @@ fn generic_preview(result: &serde_json::Value) -> String {
 mod tests {
     use super::*;
     use crate::view::thread::approval;
+
+    #[test]
+    fn result_previews_preserve_format_and_source_with_identical_labels_and_text() {
+        let preview = |format: ResultFormat, source: &str| {
+            let record = ContextRecord::Result {
+                version: 1,
+                context_id: "ref_1".into(),
+                label: "Example".into(),
+                item_id: source.into(),
+                format: format.into(),
+                text: "flowchart LR\nA --> B".into(),
+            };
+            let text = format!("Check {}", record.reference());
+            selection_contexts(Some(&MessageContext::new(vec![record])), &text).remove(0)
+        };
+        for format in [ResultFormat::Code, ResultFormat::Mermaid] {
+            for source in ["itm_1", "itm_2"] {
+                let view = preview(format, source);
+                assert_eq!(view.result_format, Some(format));
+                assert_eq!(view.source_item_id.as_deref(), Some(source));
+                assert_eq!(view.offsets, [6]);
+            }
+        }
+        let file = SelectionContextView::from(&ContextRecord::Mention {
+            version: 1,
+            context_id: "ref_2".into(),
+            label: "Diagram".into(),
+            path: "src/diagram.ts".into(),
+        });
+        assert_eq!(file.result_format, None);
+        assert_eq!(file.source_item_id, None);
+    }
 
     #[test]
     fn recorded_tools_expose_their_result_details() {

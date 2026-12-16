@@ -1,15 +1,23 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use s1_protocol::attachment::{
-    AttachmentKind, AttachmentRejection, check_upload, workspace_image_mime,
+    AttachmentKind, AttachmentRejection, MAX_IMAGE_BYTES, check_upload, workspace_image_mime,
 };
 use s1_protocol::ops::AttachmentUploadParams;
+
+pub fn check_single_message(size_bytes: u64) -> Result<(), AttachmentRejection> {
+    if size_bytes > MAX_IMAGE_BYTES {
+        return Err(AttachmentRejection::TooLarge);
+    }
+    Ok(())
+}
 
 pub fn upload_params(
     name: &str,
     mime_type: &str,
     bytes: &[u8],
 ) -> Result<(AttachmentKind, AttachmentUploadParams), AttachmentRejection> {
+    check_single_message(bytes.len() as u64)?;
     let kind = check_upload(mime_type, bytes.len() as u64)?;
     Ok((
         kind,
@@ -56,12 +64,17 @@ pub fn path_from_uri(uri: &str) -> Option<std::path::PathBuf> {
         .ok()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub fn uri_of_path(path: &std::path::Path) -> Option<String> {
+    Some(url::Url::from_file_path(path).ok()?.into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn uploads_files_and_only_supported_images_within_the_size_limit() {
+    fn one_message_carries_any_type_of_file_within_its_size_limit() {
         let (kind, file) = upload_params("notes.md", "text/markdown", b"notes").unwrap();
         assert_eq!(kind, AttachmentKind::File);
         assert_eq!(file.mime_type, "text/markdown");
@@ -69,11 +82,9 @@ mod tests {
         assert_eq!(kind, AttachmentKind::Image);
         assert_eq!(params.mime_type, "image/png");
         assert_eq!(params.data_base64, "cG5n");
-        assert_eq!(
-            upload_params("a.svg", "image/svg+xml", b"<svg/>"),
-            Err(AttachmentRejection::UnsupportedType)
-        );
-        let big = vec![0; s1_protocol::attachment::MAX_IMAGE_BYTES as usize + 1];
+        let (kind, _) = upload_params("a.svg", "image/svg+xml", b"<svg/>").unwrap();
+        assert_eq!(kind, AttachmentKind::File);
+        let big = vec![0; MAX_IMAGE_BYTES as usize + 1];
         assert_eq!(
             upload_params("big.png", "image/png", &big),
             Err(AttachmentRejection::TooLarge)
@@ -96,6 +107,7 @@ mod tests {
         let path = std::env::temp_dir().join("Shot 1.png");
         let uri = url::Url::from_file_path(&path).unwrap().to_string();
         assert!(uri.contains("Shot%201.png"), "{uri}");
+        assert_eq!(uri_of_path(&path), Some(uri.clone()));
         assert_eq!(path_from_uri(&uri), Some(path));
         assert_eq!(path_from_uri("https://example.com/a.png"), None);
     }

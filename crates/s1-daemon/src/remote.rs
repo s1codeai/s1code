@@ -42,11 +42,13 @@ use tokio_tungstenite::{
 };
 
 pub(crate) const CAPABILITIES: Capabilities = Capabilities {
+    result_context: true,
     environment_name: true,
     access_token_renewal: true,
     reliable_dispatch: true,
     environment_sync: true,
     attachment_transfer: true,
+    attachment_handoff: false,
 };
 
 const CALLS: [&str; 4] = [TOKEN, RPC_TICKET, DESCRIPTOR, UPLOAD];

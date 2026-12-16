@@ -1,10 +1,12 @@
 use std::sync::Arc;
 
 use base64::Engine as _;
-use s1_protocol::attachment::{Attachment, AttachmentRejection, UploadGrant, limit_error};
+use s1_protocol::attachment::{
+    Attachment, AttachmentRejection, MAX_IMAGE_BYTES, UploadGrant, limit_error,
+};
 use s1_protocol::ids::ThreadId;
 use s1_protocol::ops::{
-    AttachmentDiscardParams, AttachmentImageParams, AttachmentPrepareParams,
+    AttachmentDiscardParams, AttachmentImageParams, AttachmentPrepareParams, AttachmentStoreParams,
     AttachmentUploadParams, WorkspaceImageContent,
 };
 use s1_protocol::{ErrorCode, RpcError};
@@ -55,8 +57,25 @@ impl Engine {
         self: &Arc<Self>,
         params: AttachmentPrepareParams,
     ) -> Result<UploadGrant, RpcError> {
-        let session = self.caller()?.session.ok_or(ErrorCode::InvalidParams)?;
-        crate::remote::upload::prepare(self, &session, params).await
+        match self.caller()?.session {
+            Some(session) => crate::remote::upload::prepare(self, &session, params).await,
+            None => crate::remote::upload::hand_over(self, params).await,
+        }
+    }
+
+    pub(crate) async fn store_attachment(
+        self: &Arc<Self>,
+        params: AttachmentStoreParams,
+    ) -> Result<Attachment, RpcError> {
+        if self.caller()?.session.is_some() {
+            return Err(ErrorCode::LocalOwnerRequired.into());
+        }
+        let dir = self.mcp().attachments.dir();
+        blocking(move || {
+            crate::attachments::accept_partial(&dir, &params.attachment).map(|()| params.attachment)
+        })
+        .await?
+        .map_err(rejected_attachment)
     }
 
     pub(crate) async fn discard_attachments(
@@ -85,6 +104,9 @@ impl Engine {
         let mime_type = s1_protocol::attachment::workspace_image_mime(&path.to_string_lossy())
             .filter(|mime| s1_protocol::attachment::is_native_image_mime(mime))
             .ok_or_else(missing)?;
+        if !std::fs::metadata(&path).is_ok_and(|meta| meta.len() <= MAX_IMAGE_BYTES) {
+            return Err(missing());
+        }
         let bytes = std::fs::read(&path).map_err(|_| missing())?;
         Ok(WorkspaceImageContent {
             mime_type: mime_type.to_owned(),
@@ -131,9 +153,7 @@ impl Engine {
     pub(super) fn forget_claimed(&self, attachments: &[Attachment]) {
         let dir = self.mcp().attachments.dir();
         for attachment in attachments {
-            if let Some(path) = crate::attachments::path_of(&dir, attachment) {
-                let _ = std::fs::remove_file(path);
-            }
+            crate::attachments::forget(&dir, attachment);
         }
     }
 }

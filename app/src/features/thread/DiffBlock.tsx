@@ -7,6 +7,14 @@ import { VirtualRows } from "../../ui/VirtualRows";
 
 type DiffRow = { kind: "hunk" | "add" | "del" | "same"; number: string; marker: string; text: string };
 
+function header(hunk: HunkView) {
+  return t("diff.hunk", { oldStart: hunk.oldStart, oldLines: hunk.oldLines, newStart: hunk.newStart, newLines: hunk.newLines });
+}
+
+export function diffText(hunks: HunkView[]): string {
+  return hunks.flatMap(hunk => [header(hunk), ...hunk.lines]).join("\n");
+}
+
 function diffRows(hunks: HunkView[]): DiffRow[] {
   const rows: DiffRow[] = [];
   for (const hunk of hunks) {
@@ -14,7 +22,7 @@ function diffRows(hunks: HunkView[]): DiffRow[] {
       kind: "hunk",
       number: "",
       marker: "",
-      text: t("diff.hunk", { oldStart: hunk.oldStart, oldLines: hunk.oldLines, newStart: hunk.newStart, newLines: hunk.newLines }),
+      text: header(hunk),
     });
     let oldLine = hunk.oldStart;
     let newLine = hunk.newStart;

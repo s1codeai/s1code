@@ -1,14 +1,13 @@
-use std::sync::Arc;
-
 use nsh_core::prelude::*;
 use s1_client_core::attachment::{attachment_mime, data_url};
+use s1_client_core::source::Source;
 use s1_client_core::upload::is_local;
 use s1_protocol::attachment::{Attachment, AttachmentKind, AttachmentRejection, check_upload};
 use s1_protocol::ops::{AttachmentImageParams, AttachmentImageRead};
 
 use crate::codes::{AttachmentReason, FailureCode};
 use crate::rpc;
-use crate::uploads::{self, Bytes};
+use crate::uploads;
 use crate::{drafts, reads, workspace};
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -45,7 +44,7 @@ impl Intake<'_> {
         name: String,
         mime: &str,
         size_bytes: u64,
-        source: Option<Bytes>,
+        source: Option<Source>,
     ) -> Option<String> {
         let admitted = self.admit(&name, mime, size_bytes, source);
         let id = match admitted {
@@ -71,7 +70,7 @@ impl Intake<'_> {
         name: &str,
         mime: &str,
         size_bytes: u64,
-        source: Option<Bytes>,
+        source: Option<Source>,
     ) -> Result<String, AttachmentRejection> {
         let mime_type = attachment_mime(name, mime);
         let kind = check_upload(&mime_type, size_bytes)?;
@@ -87,7 +86,7 @@ impl Intake<'_> {
             source: None,
         };
         drafts::admits(self.key, std::slice::from_ref(&file))?;
-        uploads::admits(size_bytes)?;
+        uploads::admits(source.as_ref().map_or(size_bytes, Source::in_memory))?;
         let file = uploads::add(self.env_id, file, source);
         let id = file.id.clone();
         drafts::add_attachment(self.key.to_owned(), file)?;
@@ -119,7 +118,7 @@ pub fn attach(
     } in inputs
     {
         let size = data.as_ref().map_or(size as u64, |data| data.len() as u64);
-        intake.take(name, &mime, size, data.map(Arc::new));
+        intake.take(name, &mime, size, data.map(Source::from));
     }
     uploads::start(env_id);
     intake.outcome
@@ -137,29 +136,23 @@ pub fn supply(id: &str, data: Option<Vec<u8>>) {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn attach_uris(env_id: &str, key: &str, uris: &[String], allow_files: bool) -> AttachOutcome {
-    let mut intake = intake(env_id, key, allow_files);
     let paths = uris
         .iter()
         .filter_map(|uri| s1_client_core::attachment::path_from_uri(uri));
+    let mut intake = intake(env_id, key, allow_files);
     for path in paths {
         let name = s1_client_core::attachment::file_name(&path.to_string_lossy());
-        let size = match std::fs::metadata(&path) {
-            Ok(meta) if meta.is_file() => meta.len(),
-            Ok(_) | Err(_) => {
-                intake.refuse(name, AttachmentRejection::Unreadable);
-                intake.outcome.ids.push(None);
-                continue;
+        match Source::open(path) {
+            Ok(source) => {
+                intake.take(name, "", source.size(), Some(source));
             }
-        };
-        if let Some(id) = intake.take(name, "", size, None) {
-            crate::background::run(async move {
-                let read = crate::live::remote::offload(async move {
-                    tokio::task::spawn_blocking(move || std::fs::read(path).ok()).await
-                });
-                supply(&id, read.await.and_then(Result::ok).flatten());
-            });
+            Err(reason) => {
+                intake.refuse(name, reason);
+                intake.outcome.ids.push(None);
+            }
         }
     }
+    uploads::start(env_id);
     intake.outcome
 }
 
@@ -185,7 +178,7 @@ pub fn recent_image(key: String, workspace: bool) -> Option<reads::RecentImage> 
 }
 
 fn local_image(id: &str) -> Option<String> {
-    let (mime_type, bytes) = uploads::source(id)?;
+    let (mime_type, bytes) = uploads::image(id)?;
     Some(data_url(&mime_type, &bytes))
 }
 

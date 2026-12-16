@@ -23,8 +23,12 @@ test("curly quotes, ellipses and dashes next to CJK text take a CJK font", () =>
 test("block markdown styles headings, quotes, list markers and fences", () => {
   expect(styled("## 标题，带标点")).toEqual(["syntax:## ", "heading:标题，带标点"]);
   expect(styled("> quoted")).toEqual(["syntax:> ", "quote:quoted"]);
-  expect(styled("  - [x] done")).toEqual(["marker:-", "marker:[x]"]);
-  expect(styled("12. step")).toEqual(["marker:12."]);
+  expect(styled("  - [x] done")).toEqual(["listIndent:  ", "marker:-", "marker:[x]"]);
+  expect(styled("12. step")).toEqual(["marker:12.", "markerGap: "]);
+  expect(styled(`1. ${OBJECT}`)).toEqual(["marker:1.", "markerGap: "]);
+  expect(styled("    a. step")).toEqual(["listIndent:    ", "marker:a.", "markerGap: "]);
+  expect(styled("        iii. step")).toEqual(["listIndent:        ", "marker:iii.", "markerGap: "]);
+  expect(styled("a. sentence")).toEqual([]);
   expect(styled("---")).toEqual(["syntax:---"]);
   const lines = ["```ts", "const a = **1**;", "```", "after"];
   const offsets = [0, 6, 23, 27];

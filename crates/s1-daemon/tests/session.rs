@@ -1891,7 +1891,7 @@ async fn an_upload_resumes_after_a_lost_connection_and_reaches_the_chat_unchange
             size_bytes: picture.len() as u64,
             source: None,
         },
-        source: picture.clone(),
+        source: s1_client_core::source::Source::Memory(picture.clone()),
         partial: None,
         urgent: Arc::default(),
     };
@@ -1954,13 +1954,65 @@ async fn an_upload_resumes_after_a_lost_connection_and_reaches_the_chat_unchange
         (local.handle.upload_lanes(), client.handle.upload_lanes()),
         (1, 3)
     );
-    local
-        .handle
-        .upload(sending("local.png"), |_| {
-            panic!("a local file went over HTTP")
-        })
-        .await
-        .unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_large_file_on_this_machine_reaches_the_chat_unchanged() {
+    let home = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let socket = home.path().join("d.sock");
+    let (_daemon, _address) = Daemon::start_remote(&home.path().join("s1.db"), &socket);
+    let mut client = Client::connect(&socket);
+    client.until("online", |c| c.link == Link::Online).await;
+
+    let film: Vec<u8> = (0..24 << 20).map(|at: u32| (at % 251) as u8).collect();
+    let path = workspace.path().join("demo.mov");
+    std::fs::write(&path, &film).unwrap();
+    let film = Arc::new(film);
+    let sources = [
+        s1_client_core::source::Source::open(path.clone()).unwrap(),
+        s1_client_core::source::Source::Memory(film.clone()),
+    ];
+    let mut stored = Vec::new();
+    for source in sources {
+        let sending = remote::Sending {
+            file: Attachment {
+                kind: AttachmentKind::File,
+                id: "local-1".into(),
+                name: "demo.mov".into(),
+                mime_type: "video/quicktime".into(),
+                size_bytes: source.size(),
+                source: None,
+            },
+            source,
+            partial: None,
+            urgent: Arc::default(),
+        };
+        stored.push(client.handle.upload(sending, |_| ()).await.unwrap());
+    }
+
+    for attachment in stored {
+        let project = tempfile::tempdir().unwrap();
+        let thread = chat(&client, project.path()).await;
+        let sent = send_image(&mut client, &thread, attachment.clone()).await;
+        assert_ne!(sent, attachment.id);
+        let kept = find(home.path(), &sent).expect("the chat keeps the file");
+        assert!(std::fs::read(kept).unwrap() == *film);
+    }
+    assert!(std::fs::read(&path).unwrap() == *film);
+}
+
+#[cfg(unix)]
+fn find(dir: &Path, id: &str) -> Option<std::path::PathBuf> {
+    std::fs::read_dir(dir).ok()?.flatten().find_map(|entry| {
+        let path = entry.path();
+        if path.is_dir() {
+            return find(&path, id);
+        }
+        let name = entry.file_name();
+        name.to_string_lossy().starts_with(id).then_some(path)
+    })
 }
 
 #[cfg(unix)]

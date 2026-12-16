@@ -1,12 +1,13 @@
 import { t } from "nsh/i18n";
 import { formatDuration, joinParts, slot, splitAtSlot, tn } from "../../i18n/format";
 import { currentThread } from "../../store/selection";
-import { rootOf, threadOf } from "../../store/session";
+import { threadOf } from "../../store/session";
 import { plainContextText } from "../../store/threads";
 import type { ActionCode, ApprovalView, DelegationStatus, ItemView, SecretStatus, SystemCode, ThreadView } from "../../store/types";
 import { agentName } from "../../shared/names";
-import { canKeepLive, isLive } from "./rows";
+import { canKeepLive, isLive, traceNames } from "./rows";
 import { baseName, relativePath } from "./paths";
+import { externalWebLink } from "./open";
 import { s1ToolName, s1ToolText } from "./s1tools";
 
 export type TrailerTone = "4" | "warning" | "destructive";
@@ -17,6 +18,9 @@ export type StepText = {
   who?: string;
   trailer?: string;
   trailerTone?: TrailerTone;
+  duration?: string;
+  summary?: string;
+  path?: boolean;
   added?: number;
   removed?: number;
   live: boolean;
@@ -138,8 +142,10 @@ function searchTrailer(item: ItemView): string | undefined {
   return tn("step.matches", item.matches);
 }
 
-function workspacePath(path: string): string {
-  return relativePath(path, rootOf(currentThread()));
+function sourceCount(item: ItemView): string | undefined {
+  if (!item.webSearch) return undefined;
+  const urls = new Set(item.webResults.map(result => externalWebLink(result.url)).filter(Boolean));
+  return urls.size ? tn("step.sources", urls.size) : undefined;
 }
 
 function toolName(tool: string): string {
@@ -147,8 +153,7 @@ function toolName(tool: string): string {
   return mcp ? `${mcp[1]}/${mcp[2]}` : tool;
 }
 
-function editObject(item: ItemView, expanded: boolean): string {
-  const path = expanded ? workspacePath : baseName;
+function editObject(item: ItemView, path: (name: string) => string): string {
   if (item.action === "move" && item.newPath && item.newPath !== item.path) {
     return t("step.moveTarget", { from: path(item.path), to: path(item.newPath) });
   }
@@ -165,8 +170,12 @@ function planSummary(item: ItemView): string {
     : t("step.tasks", { done, total });
 }
 
-export function describeItem(item: ItemView, approval: ApprovalView | undefined, expanded = false, tail = false): StepText {
+type StepPaths = { root?: string; names?: ReadonlyMap<string, string> };
+
+export function describeItem(item: ItemView, approval: ApprovalView | undefined, expanded = false, tail = false, paths: StepPaths = {}): StepText {
   const live = !approval && (isLive(item) || (tail && canKeepLive(item)));
+  const workspacePath = (path: string) => relativePath(path, paths.root);
+  const file = (path: string) => expanded ? workspacePath(path) : paths.names?.get(workspacePath(path)) ?? baseName(path);
   if (approval && item.kind !== "execCommand") {
     return {
       verb: t("step.awaitingApproval"),
@@ -198,7 +207,8 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
       const read = item.action === "read";
       return {
         verb: actionVerb(item.action, live),
-        object: read && !expanded ? baseName(item.target) : workspacePath(item.target),
+        object: read ? file(item.target) : workspacePath(item.target),
+        path: read || item.action === "list",
         trailer: outcome ?? (read ? readTrailer(item) : searchTrailer(item)),
         trailerTone: outcomeTone,
         live,
@@ -208,7 +218,8 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
     case "editDiff":
       return {
         verb: actionVerb(item.action, live),
-        object: editObject(item, expanded),
+        object: editObject(item, file),
+        path: true,
         trailer: outcome,
         trailerTone: outcomeTone,
         added: !live && item.status === "completed" && item.action !== "move" ? item.added : undefined,
@@ -230,11 +241,14 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
         };
       }
       const cancelled = item.status === "cancelled";
+      const failed = item.status === "failed";
+      const duration = ranTrailer(item, live);
       return {
         verb: cancelled ? t("step.stopped") : actionVerb("execute", live),
         object: live ? item.program ?? t("step.commandProgram") : item.command,
-        trailer: ranTrailer(item, live),
-        trailerTone: "4",
+        trailer: failed ? outcome : duration,
+        trailerTone: outcomeTone,
+        duration: failed ? duration : undefined,
         live,
         expandable: true,
       };
@@ -260,7 +274,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
         verb: actionVerb(item.action, live),
         who: call ? toolName(item.tool) : undefined,
         object: call ? target : workspacePath(item.target),
-        trailer: outcome,
+        trailer: outcome ?? sourceCount(item),
         trailerTone: outcomeTone,
         live,
         expandable: !!item.viewedImage || item.preview.length > 0 || item.images.length > 0 || item.webResults.length > 0,
@@ -353,13 +367,13 @@ function category(item: ItemView): Category {
   }
 }
 
-function actionCount(kind: Category, items: ItemView[]): number {
+function actionCount(kind: Category, items: ItemView[], root?: string): number {
   if (kind !== "edit" && kind !== "read") return items.length;
   const files = new Set<string>();
   let unnamed = 0;
   for (const item of items) {
     const path = item.viewedImage || item.newPath || item.path || (item.target !== item.tool && item.target);
-    if (path) files.add(workspacePath(path));
+    if (path) files.add(relativePath(path, root));
     else unnamed++;
   }
   return files.size + unnamed;
@@ -372,13 +386,37 @@ export function activeItem(items: ItemView[], approval?: ApprovalView, tail = fa
     (tail && canKeepLive(last) ? last : undefined);
 }
 
-export function exploredSummary(items: ItemView[], approval?: ApprovalView, tail = false, open = false): StepText {
-  const active = activeItem(items, approval, tail);
-  const waiting = active !== undefined && active.itemId === approval?.itemId;
+export function workedSummary(items: ItemView[], root?: string): string | undefined {
+  const files = new Set<string>();
+  let commands = 0;
+  for (const item of items) {
+    if (item.kind === "execCommand" && (item.status === "completed" || item.status === "failed")) commands++;
+    if (item.kind !== "editDiff" || item.status !== "completed") continue;
+    const path = item.newPath || item.path;
+    if (path?.trim()) files.add(relativePath(path, root));
+  }
+  if (!files.size) return undefined;
+  const [only] = files;
+  const changed = files.size === 1 && only ? t("step.changedFile", { file: baseName(only) }) : tn("explore.edits", files.size);
+  return commands ? joinParts([changed, tn("explore.commands", commands)]) : changed;
+}
 
-  if (active) {
-    const label = describeItem(active, waiting ? approval : undefined, open && active.kind === "thought", tail);
+export function exploredSummary(items: ItemView[], approval?: ApprovalView, tail = false, open = false, root?: string): StepText {
+  const active = activeItem(items, approval, tail);
+  const waiting = approval !== undefined && active !== undefined && active.itemId === approval.itemId;
+
+  if (active && !open) {
+    const label = describeItem(active, waiting ? approval : undefined, false, tail, { root, names: traceNames(items, root) });
     return { ...label, expandable: true };
+  }
+  if (active && (waiting || isLive(active))) {
+    return {
+      verb: tn("explore.steps", items.length),
+      trailer: waiting ? t("step.awaitingApproval") : t("explore.running", { count: items.filter(isLive).length }),
+      trailerTone: waiting ? "warning" : "4",
+      live: false,
+      expandable: true,
+    };
   }
   const tools = items.filter((item) => item.kind !== "thought");
   const groups = new Map<Category, ItemView[]>();
@@ -393,7 +431,7 @@ export function exploredSummary(items: ItemView[], approval?: ApprovalView, tail
   const parts: string[] = [];
   let hidden = 0;
   for (const [key, group] of groups) {
-    if (shown.includes(key)) parts.push(categories[key].label(actionCount(key, group)));
+    if (shown.includes(key)) parts.push(categories[key].label(actionCount(key, group, root)));
     else hidden += group.length;
   }
   if (hidden > 0) parts.push(tn("explore.more", hidden));

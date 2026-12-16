@@ -65,7 +65,7 @@ for (const locale of locales) {
     await app.press("id:trace-segment >> nth=1");
     await app.waitFor("text:parser documentation");
     const tasks = locale === "en" ? "Tasks 1/2 · Review failure" : "任务 1/2 · Review failure";
-    const search = locale === "en" ? "Searched parser documentation" : "搜索 parser documentation";
+    const search = locale === "en" ? "Searched parser documentation, 2 sources" : "搜索 parser documentation，2 个来源";
     const image = locale === "en" ? "Read parser-flow.svg" : "读取 parser-flow.svg";
     for (const [label, detail, name] of [
       [tasks, "text:Inspect results", "tasks"],

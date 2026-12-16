@@ -37,6 +37,7 @@ export type ListItemProps = {
   disclosure?: Disclosure;
   indent?: boolean;
   dense?: boolean;
+  reference?: boolean;
   card?: boolean;
   selected?: boolean;
   disabled?: boolean;
@@ -151,13 +152,15 @@ function ListButton(props: ListItemProps) {
       onMouseEnter={() => { props.cursor?.enter(); hovered.set(true); }}
       onMouseMove={props.cursor?.move()}
       onMouseLeave={() => { props.cursor?.leave(); hovered.set(false); }}
-      class={`group w-full flex-row items-center selected:bg-surface-3 ${focusRing} disabled:opacity-40 ${props.card ? "rounded-(--radius-card) bg-surface-1 px-3" : "rounded-(--radius-row) pl-2 pr-2"}`}
+      class={`group w-full flex-row items-center ${focusRing} disabled:opacity-40 ${props.card ? "rounded-(--radius-card) bg-surface-1 px-3" : "rounded-(--radius-row) pl-2 pr-2"}`}
       classList={{
         ...buttonLook(props, nav),
         "cursor-pointer": hand(),
         "cursor-default": !hand(),
-        "hover:bg-surface-2": !pressed() && !props.disabled,
-        "bg-surface-3": pressed(),
+        "selected:bg-surface-3": !props.reference,
+        "hover:bg-surface-2": !props.reference && !pressed() && !props.disabled,
+        "bg-surface-3": !props.reference && pressed(),
+        "selected:bg-reference-hover hover:bg-reference-hover active:bg-reference-hover": props.reference && !props.disabled,
       }}
     >
       <If when={props.icon}>

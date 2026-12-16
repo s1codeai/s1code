@@ -72,6 +72,8 @@ unicode-segmentation.workspace = true
 portable-pty.workspace = true
 notify = "8.2"
 memchr = "2"
+roxmltree = "0.21"
+encoding_rs = "0.8"
 tempfile.workspace = true
 
 [target.'cfg(windows)'.dependencies]

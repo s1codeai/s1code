@@ -455,11 +455,13 @@ const approvalStates: Record<ConnectApprovalState, (device: ConnectDeviceView) =
 
 function RevokeDeviceDialog(props: { request: { envId: string; device: ConnectDeviceView } | null; host: ConnectHostState; onClose: () => void }) {
   const requireApproval = signal(true);
+  watch(() => props.request, () => requireApproval.set(true));
   const revoke = () => {
     const request = props.request;
     if (!request) return;
+    const approve = requireApproval();
     props.host.apply(revokeConnectDevice(request.envId, request.device.key).then(async (view) =>
-      view.error || !requireApproval() ? view : setConnectApproval(request.envId, true)));
+      view.error || !approve ? view : setConnectApproval(request.envId, true)));
     props.onClose();
   };
   return (
@@ -468,7 +470,6 @@ function RevokeDeviceDialog(props: { request: { envId: string; device: ConnectDe
       open={props.request !== null}
       title={t("connect.revokeTitle")}
       dismissLabel={t("common.cancel")}
-      onOpen={() => requireApproval.set(true)}
       onOpenChange={(open) => {
         if (!open) props.onClose();
       }}

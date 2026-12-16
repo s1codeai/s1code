@@ -10,7 +10,7 @@
       "radius-card": "12px",
       "radius-dock": "16px",
       "radius-bubble": "20px",
-      "radius-composer": "21px"
+      "radius-composer": "22px"
     },
     "light": {
       "ink": "rgb(28 28 30)",
@@ -39,6 +39,9 @@
       "focus": "#2f6fe4",
       "fresh": "#269664",
       "link": "#1a7fc0",
+      "reference": "#1264c8",
+      "diagram": "#009b86",
+      "reference-hover": "rgb(32 123 212 / 0.115)",
       "brand-claude": "#d97757",
       "brand-gemini": "#8e75b2",
       "brand-deepseek": "#4d6bfe",
@@ -116,6 +119,9 @@
       "focus": "#7da6ff",
       "fresh": "#5cc493",
       "link": "#72b8e8",
+      "reference": "#7dbaff",
+      "diagram": "#46d6bc",
+      "reference-hover": "rgb(78 161 255 / 0.17)",
       "brand-claude": "#e08a6d",
       "brand-gemini": "#a893c8",
       "brand-deepseek": "#6e88ff",

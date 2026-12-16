@@ -18,3 +18,8 @@ export function toggleExpanded(threadId: string | null, key: string) {
 }
 
 export const lastToggled = () => lastToggle();
+
+export function expandResult(threadId: string | null, key: string) {
+  if (!threadId || isExpanded(threadId, key)) return;
+  expanded.update(current => new Map(current).set(threadId, new Set(current.get(threadId)).add(key)));
+}
