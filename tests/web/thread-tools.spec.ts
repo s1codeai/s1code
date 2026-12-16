@@ -66,14 +66,74 @@ test("the rail expands in place and lines up with the workbench toggle", async (
   await id("tools-expand").click();
   await expect(id("tools-panel")).toBeVisible();
   expect(await center("tools-collapse")).toEqual(expand);
-  await id("tools-row-changes").click();
   await expect(id("tools-open-changes").getByTestId("changes-summary")).toBeVisible();
+  const top = (await id("tools-row-changes").boundingBox())?.y;
+  await id("tools-row-location").click();
+  await expect(id("tools-open-location").getByTestId("environment-summary")).toBeVisible();
+  await expect(id("tools-open-changes").getByTestId("changes-summary")).toBeVisible();
+  await id("tools-panel").hover();
+  await page.mouse.wheel(0, 200);
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  expect((await id("tools-row-changes").boundingBox())?.y).toBe(top);
   await id("thread-title").click();
   await expect(id("tools-panel")).toBeVisible();
   await page.reload();
   await expect(id("tools-panel")).toBeVisible();
   await id("tools-collapse").click();
   await expect(id("details-card")).toBeVisible();
+});
+
+test("the panel folds into a rail that never moves", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.setViewportSize({ width: 1800, height: 900 });
+  await openSeededThread(page);
+  const id = (name: string) => page.getByTestId(name);
+  const rail = await id("details-card").boundingBox();
+  if (!rail) throw new Error("Missing rail");
+  const fold = () => page.evaluate(() => new Promise<{ surface: number[]; rail: number[] }>((done) => {
+    const at = (name: string) => document.querySelector(`[data-testid="${name}"]`)?.getBoundingClientRect();
+    const seen = { surface: [] as number[], rail: [] as number[] };
+    const step = () => {
+      const surface = at("tools-surface");
+      const card = at("details-card");
+      if (surface) seen.surface.push(Math.round(surface.right));
+      if (card) seen.rail.push(Math.round(card.x));
+      if (card && !surface) done(seen);
+      else requestAnimationFrame(step);
+    };
+    document.querySelector<HTMLElement>('[data-testid="tools-collapse"]')?.click();
+    step();
+  }));
+  let moves = { surface: [] as number[], rail: [] as number[] };
+  await expect(async () => {
+    await id("tools-expand").click();
+    await expect(id("details-card")).toHaveCount(0);
+    moves = await fold();
+    expect(moves.surface.length, "motion starts once the opened thread settles").toBeGreaterThan(2);
+  }).toPass();
+  expect(new Set(moves.surface)).toEqual(new Set([Math.round(rail.x + rail.width)]));
+  expect(new Set(moves.rail)).toEqual(new Set([Math.round(rail.x)]));
+});
+
+test("a press anywhere around a summary card closes it", async ({ page }) => {
+  await openSeededThread(page);
+  const id = (name: string) => page.getByTestId(name);
+  await id("details-context").click();
+  await expect(id("context-summary")).toBeVisible();
+  const card = await id("details-panel").boundingBox();
+  const rail = await id("details-card").boundingBox();
+  if (!card || !rail) throw new Error("Missing tools");
+  const around = [
+    { x: card.x + 100, y: card.y - 40 },
+    { x: card.x + card.width + 4, y: card.y + 40 },
+    { x: rail.x + 10, y: rail.y + rail.height + 40 },
+  ];
+  for (const { x, y } of around) {
+    await page.mouse.click(x, y);
+    await expect(id("details-panel")).toHaveCount(0);
+    await id("details-context").click();
+    await expect(id("context-summary")).toBeVisible();
+  }
 });
 
 test("an open changes summary keeps its files while Git refreshes", async ({ page, baseURL }) => {

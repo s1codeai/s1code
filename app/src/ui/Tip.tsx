@@ -113,6 +113,16 @@ export function HintText(props: { label: string; detail?: string; detailTone?: T
   );
 }
 
+export function HintPanel(props: { placement?: "top" | "left"; width: number; children: JSX.Element }) {
+  return (
+    <BaseTooltip placement={props.placement ?? "left"} align="start" offset={12} margin={hoverMargin()} delay={300}
+      class={`rounded-(--radius-card) ${hintSurface} p-2 transition-opacity duration-100`} style={{ width: hoverWidth(props.width) }}
+      startingClass="opacity-0" endingClass="opacity-0">
+      {props.children}
+    </BaseTooltip>
+  );
+}
+
 export type HoverCardProps = {
   open: boolean;
   trigger: JSX.Element;

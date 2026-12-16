@@ -49,14 +49,18 @@ export function meterSpeed(thread: ThreadView): Speed | null {
   return modelSpeed(threadTurns(thread), selectedModel(thread));
 }
 
+function speedNote(thread: ThreadView): string | undefined {
+  const speed = meterSpeed(thread);
+  return speed ? formatSpeed(speed.last) : undefined;
+}
+
 export function meterNote(thread: ThreadView, percent: (share: number) => string): string | undefined {
   const context = contextShare(thread);
   const left = limitLeft(tightestLimit(meterLimits(thread)));
-  const speed = meterSpeed(thread);
   const parts = [
     context === null ? undefined : t("tools.contextUsed", { percent: percent(context) }),
     left === null ? undefined : t("usage.remaining", { value: Math.round(left * 100) }),
-    speed ? formatSpeed(speed.last) : undefined,
+    speedNote(thread),
   ].filter((part): part is string => part !== undefined);
   return parts.length ? parts.join(" · ") : undefined;
 }

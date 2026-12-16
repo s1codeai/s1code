@@ -8,7 +8,6 @@ import { AppMark } from "../../ui/AppMark";
 import { Icon } from "../../ui/Icon";
 import { PanelNote } from "../../ui/PanelBar";
 import { Pressable } from "../../ui/Pressable";
-import { Button } from "../../ui/Button";
 import { VirtualRows } from "../../ui/VirtualRows";
 import { Txt } from "../../ui/Txt";
 import { agentKind, threadModelLabel } from "../../shared/models";
@@ -16,7 +15,7 @@ import { agentName } from "../../shared/names";
 import { openSideChat, openWorkbench, workbenchOwner } from "../../shared/panes";
 import { approvalSubject } from "../composer/approvalText";
 import { resultPreview } from "../thread/preview";
-import { attentionNote, SummaryBody, SummaryFooter } from "./DetailsParts";
+import { SummaryBody, SummaryIcon, SummaryItem } from "./DetailsParts";
 import { crewCounts, crewDuration, crewLooks, crewMembers, crewRows, crewSummary, featuredMember, showCrewGraph, type CrewMember } from "./crew";
 
 const membersOf = (thread: ThreadView) => crewMembers(thread, allThreads(), approvals(), isOnline(thread.envId));
@@ -195,11 +194,6 @@ export function CrewSummary(props: { thread: ThreadView }) {
   const members = computed(() => membersOf(props.thread));
   const graph = () => showCrewGraph(members());
   const label = () => members().length === 1 ? t("crew.open") : t("crew.all");
-  const note = () => {
-    const status = crewSummary(members());
-    const fallback = status.count === 1 ? t("tools.task") : t("tools.tasks", { count: status.count });
-    return attentionNote(status, fallback) ?? { text: fallback, tone: "3" as const };
-  };
   const waiting = () => {
     const member = featuredMember(members());
     return member && member.requests > 0 ? member : undefined;
@@ -214,17 +208,22 @@ export function CrewSummary(props: { thread: ThreadView }) {
             {(member) => <ProgressRow compact member={member()} />}
           </If>
         </View>
-      </SummaryBody>
-      <SummaryFooter>
-        <Txt size="small" tone={note().tone} grow lines={1}>{note().text}</Txt>
-        <If when={waiting()} else={
-          <Button size="small" variant="outline" label={label()} testID="crew-open" onPress={() => openCrew(props.thread)} />
-        }>
-          {(member) => <Button size="small" variant="solid" testID="crew-answer"
-            label={member().approval || member().thread.pendingRequest === "approval" ? t("tools.review") : t("tools.answer")}
-            onPress={() => openMember(member())} />}
+        <If when={waiting()}>
+          {(member) => {
+            const answer = () => member().approval || member().thread.pendingRequest === "approval" ? t("tools.review") : t("tools.answer");
+            return (
+              <SummaryItem label={answer()} testID="crew-answer" onPress={() => openMember(member())}>
+                <SummaryIcon><Icon name="reply" size={14} tone="warning" /></SummaryIcon>
+                <Txt tone="warning" weight="medium" grow lines={1}>{answer()}</Txt>
+              </SummaryItem>
+            );
+          }}
         </If>
-      </SummaryFooter>
+        <SummaryItem label={label()} testID="crew-open" onPress={() => openCrew(props.thread)}>
+          <SummaryIcon><Icon name="arrow-right" size={14} tone="3" /></SummaryIcon>
+          <Txt size="small" tone="3" hoverTone="1" grow lines={1}>{label()}</Txt>
+        </SummaryItem>
+      </SummaryBody>
     </>
   );
 }
