@@ -327,7 +327,7 @@ test("ordered list markers share columns with nested items and inline content", 
   const editor = page.getByTestId("composer-input");
   await editor.click();
   await page.keyboard.insertText("1. 第一行");
-  for (const line of ["    a. 第二行", "2. 最后一行"]) {
+  for (const line of ["    a. 第二行", "        i. 第三行", "2. 最后一行"]) {
     await page.keyboard.press("Shift+Enter");
     await page.keyboard.insertText(line);
   }
@@ -338,6 +338,8 @@ test("ordered list markers share columns with nested items and inline content", 
   expect(await left("2.")).toBe(origin);
   expect(Math.abs(await left("a.") - origin - 24)).toBeLessThan(1);
   expect(Math.abs(await left("第一行") - await left("a."))).toBeLessThan(1);
+  expect(Math.abs(await left("i.") - origin - 48)).toBeLessThan(1);
+  expect(Math.abs(await left("第二行") - await left("i."))).toBeLessThan(1);
   expect(await left("最后一行")).toBe(await left("第一行"));
 });
 

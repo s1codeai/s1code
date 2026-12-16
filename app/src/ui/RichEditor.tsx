@@ -32,6 +32,8 @@ export const markdownWidgets = {
   bullet: "mx-1 size-1.5 align-middle rounded-full bg-fg-2",
 };
 
+const listSpace = "font-mono leading-5 tracking-[-3px]";
+
 export const markdownClasses: Record<MarkdownStyle, string> = {
   syntax: "text-fg-4",
   concealed: "text-[0px] leading-[0px] text-transparent",
@@ -41,9 +43,9 @@ export const markdownClasses: Record<MarkdownStyle, string> = {
   code: "rounded-(--radius-glyph) bg-surface-2 font-mono text-[14px] leading-5",
   heading: "font-semibold",
   quote: "italic text-fg-3",
-  marker: "tabular-nums text-fg-2",
-  listIndent: "tracking-[2px]",
-  markerGap: "tracking-[6px]",
+  marker: "font-mono leading-5 text-fg-2",
+  listIndent: listSpace,
+  markerGap: listSpace,
   link: "rounded-(--radius-glyph) text-reference hover:bg-reference-hover",
   fence: "rounded-(--radius-glyph) bg-surface-2 font-mono text-[14px] leading-5 text-fg-2",
   cjkPunctuation: "font-[family-name:PingFang_SC,Hiragino_Sans_GB,Microsoft_YaHei,Noto_Sans_CJK_SC,sans-serif]",
