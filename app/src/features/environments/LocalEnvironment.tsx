@@ -15,7 +15,7 @@ import { currentDaemonInfo } from "../settings/daemon";
 import { setSettingsOpen } from "../../shared/dialogs";
 import { openSetting } from "../settings/navigation";
 import { Row, settingText } from "../settings/rows";
-import { openPairDialog, retry } from "./actions";
+import { canRetry, openPairDialog, retry } from "./actions";
 
 export const localEnvironmentEntry = settingText("settings.env.local", { keywords: ["local", "remote", "this computer", "daemon"] });
 
@@ -27,7 +27,7 @@ export function LocalConnectionIssue() {
       {(env) => (
         <View class="flex-row items-center gap-2" testID="local-connection-issue">
           <Txt tone="warning" size="small" grow shrink>{connectionDetail(env())}</Txt>
-          <If when={localEnvironmentAvailable() && env().connection === "offline"}>
+          <If when={canRetry(env())}>
             <Button variant="outline" label={t("remote.retry")} onPress={() => retry(env())} testID="local-retry" />
           </If>
         </View>

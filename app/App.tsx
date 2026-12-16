@@ -10,6 +10,8 @@ import { watchApprovals, watchDeliveryFailures, watchFinished, watchGuideNotific
 import { setWindowFocused } from "./src/lib/windowFocus";
 import { Shell } from "./src/features/shell/Shell";
 import { installTray } from "./src/features/shell/lifecycle";
+import { watchDaemonInfo } from "./src/features/settings/daemon";
+import { cancelPendingConfirmation } from "./src/shared/confirm";
 import { restoreDrafts } from "./src/shared/drafts";
 import { restoreLocale } from "./src/i18n/locale";
 import { restorePersisted } from "./src/lib/persisted";
@@ -21,6 +23,7 @@ const windowOpen = signal(true);
 restoreLocale();
 restoreTheme();
 watchUpdateResults();
+watchDaemonInfo();
 void restorePrefs().then(() => initAppUpdater(prefs().updateChannel, { upgraded: announceUpgrade, failures: runFailures }));
 void restoreSeen();
 void Promise.all([restorePersisted(), restoreDrafts()]).then(boot);
@@ -53,7 +56,10 @@ mount(() => (
     open={windowOpen()}
     onOpenChange={(event) => {
       windowOpen.set(event.open);
-      if (!event.open) setWindowFocused(false);
+      if (!event.open) {
+        cancelPendingConfirmation();
+        setWindowFocused(false);
+      }
     }}
     onFocusChange={(event) => {
       setWindowFocused(event.focused);

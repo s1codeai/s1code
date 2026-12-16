@@ -617,7 +617,11 @@ pub async fn run_until(
         let connection = match connection {
             Ok(conn) => Ok(conn),
             Err(TransportError::Io(error)) if endpoint_absent(&error) => {
-                launch_and_connect(&config).await
+                tokio::select! {
+                    biased;
+                    () = &mut shutdown => return,
+                    connection = launch_and_connect(&config) => connection,
+                }
             }
             Err(error) => {
                 super::remote::journal::note("local", format_args!("connect failed: {error}"));
@@ -1620,6 +1624,29 @@ mod tests {
             launch_and_connect(&config).await.err(),
             Some(OfflineReason::DaemonMissing)
         );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(start_paused = true)]
+    async fn shutdown_interrupts_startup_and_releases_the_launch_lock() {
+        let home = tempfile::tempdir().unwrap();
+        let launch = DaemonLaunch::new("/usr/bin/true".into(), home.path().into());
+        let config = SessionConfig {
+            socket: home.path().join("s"),
+            launch: Some(launch.clone()),
+            client_name: "test".into(),
+            client_version: "test".into(),
+        };
+        let (_handle, inbox) = channel();
+        let (updates, _observed) = mpsc::channel(4);
+        let (shutdown, signal) = oneshot::channel();
+        let session = run_until(config, inbox, updates, async { signal.await.unwrap() });
+        tokio::pin!(session);
+        assert!(futures::poll!(&mut session).is_pending());
+        assert!(launch.reserve_start().unwrap().is_none());
+        shutdown.send(()).unwrap();
+        assert!(futures::poll!(&mut session).is_ready());
+        assert!(launch.reserve_start().unwrap().is_some());
     }
 
     #[tokio::test]

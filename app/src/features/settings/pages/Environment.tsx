@@ -9,6 +9,7 @@ import { Glyph, type GlyphKind } from "../../../ui/Glyph";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../../ui/Menu";
 import { Txt } from "../../../ui/Txt";
 import { currentDaemonInfo, restartingDaemon, restartLocalDaemon } from "../daemon";
+import { needsReconnect } from "../../../shared/connection";
 import { failureText } from "../../../shared/failures";
 import { ConnectCard } from "../../environments/Account";
 import { openPairDialog } from "../../environments/actions";
@@ -46,6 +47,7 @@ function LocalDetails() {
     <>
       <Row
         entry={rows.restart}
+        body={needsReconnect(localEnvironment()) ? <LocalConnectionIssue /> : undefined}
         title={desktopText("settings.env.thisMac")}
         detail={
           <View class="h-[18px] min-w-0 flex-row items-center gap-1">
@@ -76,9 +78,6 @@ function LocalDetails() {
           </If>
         </Menu>
       </Row>
-      <If when={localEnvironment()?.connection === "offline"}>
-        <LocalConnectionIssue />
-      </If>
       <SwitchRow
         entry={rows.keepAwake}
         description={t("settings.env.keepAwakeHint")}

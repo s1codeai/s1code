@@ -25,7 +25,7 @@ import { appUpdateLabel, appVersions, checkFailures, updateChannel } from "../..
 import { formatAge } from "../../../i18n/format";
 import { openWelcome } from "../../welcome/Welcome";
 import { CopyButton } from "../../../shared/CopyButton";
-import { canStopLocal, desktopExit, quitApp, quitCompletely } from "../../shell/lifecycle";
+import { canStopLocal, desktopExit, quitApp, quitCompletely, stoppingLocal } from "../../shell/lifecycle";
 
 function diagnostics(): string {
   const build = appBuildInfo();
@@ -202,7 +202,7 @@ export function AboutPage() {
       <If when={desktopExit}>
         <SettingGroup>
           <Row entry={quit} description={t("desktop.quitHint")}>
-            <Button variant="outline" label={quit.label()} disabled={quitCompletely.busy()} onPress={quitApp} testID="quit-app" />
+            <Button variant="outline" label={quit.label()} disabled={stoppingLocal()} onPress={quitApp} testID="quit-app" />
           </Row>
           <Row entry={quitAll} description={canStopLocal() ? t("desktop.quitAllHint") : t("desktop.quitAllUnavailable")}>
             <Button variant="outline" label={quitAll.label()} disabled={!canStopLocal()} busy={quitCompletely.busy()} onPress={() => void quitCompletely()} testID="quit-completely" />

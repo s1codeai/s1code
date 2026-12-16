@@ -1,9 +1,9 @@
-import { signal } from "nsh";
+import { computed, signal } from "nsh";
 import { daemonInfo, restartDaemon } from "../../store/settings";
-import { isLive, onLocalConnectionChanged } from "../../store/session";
+import { isLive, localOnline, onLocalConnectionChanged } from "../../store/session";
 import type { DaemonInfoView } from "../../store/types";
 import { persist } from "../../shared/feedback";
-import { latest } from "../../lib/reactive";
+import { latest, watch } from "../../lib/reactive";
 
 const info = signal<DaemonInfoView | null>(null);
 const restarting = signal(false);
@@ -11,13 +11,15 @@ const restarting = signal(false);
 export const currentDaemonInfo = () => info();
 export const restartingDaemon = () => restarting();
 
-const newest = latest();
-
-export function loadDaemonInfo() {
-  if (!isLive()) return;
-  const current = newest();
-  void daemonInfo().then((next) => {
-    if (current() && next) info.set(next);
+export function watchDaemonInfo() {
+  const newest = latest();
+  watch(computed(() => isLive() && localOnline()), (online) => {
+    const current = newest();
+    info.set(null);
+    if (!online) return;
+    void daemonInfo().then((next) => {
+      if (current()) info.set(next);
+    }).catch((error: unknown) => console.error("Could not read local daemon information", error));
   });
 }
 
@@ -31,7 +33,6 @@ export function restartLocalDaemon() {
   function finish() {
     stop();
     restarting.set(false);
-    loadDaemonInfo();
   }
   const pending = restartDaemon();
   pending.then((result) => {

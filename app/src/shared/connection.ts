@@ -87,6 +87,9 @@ const connectionStates: Record<Connection, () => string> = {
   online: () => t("connection.online"),
 };
 
+export const needsReconnect = (env: EnvironmentView | undefined) =>
+  env?.connection === "offline" || env?.connection === "reconnecting";
+
 export function connectionState(env: EnvironmentView | undefined): string {
   if (!env) return t("connection.offlineShort");
   if (env.kind === "remote" && !env.enabled) return t("remote.off");

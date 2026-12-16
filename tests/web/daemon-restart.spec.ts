@@ -12,15 +12,22 @@ const nextLiveSocket = (page: Page) =>
     });
   });
 
-test("restarting the supervised daemon brings a new process back and the page reconnects by itself", async ({ page, baseURL }) => {
+async function nextDaemonInfo(page: Page) {
+  const socket = await page.waitForEvent("websocket", isDaemonSocket);
+  await socket.waitForEvent("framesent", {
+    predicate: ({ payload }) => JSON.parse(payload.toString()).op === "daemon.info",
+  });
+}
+
+test("the app reads daemon capabilities before opening settings and refreshes them on reconnect", async ({ page, baseURL }) => {
   const origin = baseURL ?? "";
-  const connected = page.waitForEvent("websocket", isDaemonSocket);
+  const connected = nextDaemonInfo(page);
   await page.goto("/");
   await connected;
   const before = await call<Info>(origin, "daemon.info");
   expect(before.result?.restart_unavailable).toBeUndefined();
 
-  const reconnected = nextLiveSocket(page);
+  const reconnected = nextDaemonInfo(page);
   const restart = await call(origin, "daemon.restart");
   expect(restart.ok).toBe(true);
   await reconnected;
