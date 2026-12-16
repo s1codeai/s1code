@@ -1,8 +1,9 @@
 import { computed, signal } from "nsh";
 import { formatAge } from "../../i18n/format";
 import { clamp } from "../../lib/collections";
-import { flag, json, loadStored, persisted, strings, writeStoredInBackground, type Codec } from "../../lib/persisted";
+import { flag, json, latestWrite, loadStored, persisted, strings, writeStored, type Codec } from "../../lib/persisted";
 import { isCompact } from "../../ui/layout";
+import { isUnclaimed, launchOrigin, type Launch } from "../../store/launches";
 import { approvalsFor, indexThreads, LOCAL, threadKey } from "../../store/session";
 import { currentEnvId, currentThreadId } from "../../store/selection";
 import type { ThreadStatus, ThreadView } from "../../store/types";
@@ -12,6 +13,10 @@ import { renamingId } from "../../shared/rename";
 export type Grouping = "workspace" | "none";
 export type Ordering = "updated" | "created";
 export type RowState = "attention" | "error" | "unread" | "working" | "waiting" | "draft" | "done";
+export type ListRow = ThreadView | Launch;
+
+export const isLaunch = (row: ListRow): row is Launch => "choice" in row;
+export const rowKey = (row: ListRow) => isLaunch(row) ? row.id : launchOrigin(row) ?? threadKey(row);
 
 export const rowStates: RowState[] = ["attention", "error", "unread", "working", "waiting", "draft", "done"];
 
@@ -77,9 +82,11 @@ export function toggleFolded(thread: ThreadView) {
   foldedState.update((current) => (current.includes(key) ? current.filter((id) => id !== key) : [...current, key]));
 }
 
+const writeSeen = latestWrite((error) => console.error("Could not save read markers", error));
+
 function saveSeen() {
   if (!seenLoaded) return;
-  writeStoredInBackground(seenKey, JSON.stringify(seenState()));
+  void writeSeen(() => writeStored(seenKey, JSON.stringify(seenState())));
 }
 
 export function setSidebarView(change: Partial<SidebarView>) {
@@ -104,16 +111,17 @@ export const PROJECT_PREVIEW_COUNT = 7;
 
 export type ThreadPreview = { shown: ThreadView[]; hidden: number; canShowLess: boolean };
 
-export function previewThreads(roots: ThreadView[], showAll: boolean, getCurrent: () => ThreadView | undefined): ThreadPreview {
-  const excess = roots.length - PROJECT_PREVIEW_COUNT;
+export function previewThreads(roots: ThreadView[], showAll: boolean, getCurrent: () => ThreadView | undefined, launching = 0): ThreadPreview {
+  const room = Math.max(0, PROJECT_PREVIEW_COUNT - launching);
+  const excess = roots.length - room;
   if (excess <= 0) return { shown: roots, hidden: 0, canShowLess: false };
   const current = getCurrent();
   const rootId = current?.parentThreadId ?? current?.threadId;
   const extra = current && roots.find((thread, index) =>
-    index >= PROJECT_PREVIEW_COUNT && thread.envId === current.envId && thread.threadId === rootId);
+    index >= room && thread.envId === current.envId && thread.threadId === rootId);
   const hidden = excess - (extra ? 1 : 0);
   if (showAll || hidden === 0) return { shown: roots, hidden: 0, canShowLess: hidden > 0 };
-  const shown = roots.slice(0, PROJECT_PREVIEW_COUNT);
+  const shown = roots.slice(0, room);
   if (extra) shown.push(extra);
   return { shown, hidden, canShowLess: false };
 }
@@ -196,9 +204,8 @@ const sortTime: Record<Ordering | "pinned", (thread: ThreadView) => number> = {
 
 export const sidebarNow = signal(Date.now());
 
-export function threadAge(thread: ThreadView): string {
-  return formatAge(sortTime[viewState().ordering](thread), sidebarNow(), "narrow");
-}
+export const rowAge = (time: number) => formatAge(time, sidebarNow(), "narrow");
+export const threadAge = (thread: ThreadView) => rowAge(sortTime[viewState().ordering](thread));
 
 function threadOrder(ordering: Ordering | "pinned") {
   const time = sortTime[ordering];
@@ -259,4 +266,4 @@ export function passesFilter(thread: ThreadView): boolean {
   return view.hidden.length === 0 || !view.hidden.includes(rowState(thread));
 }
 
-export const listed = (threads: ThreadView[]) => threads.filter((thread) => !thread.pinned && passesFilter(thread));
+export const listed = (threads: ThreadView[]) => threads.filter((thread) => !thread.pinned && passesFilter(thread) && !isUnclaimed(thread));

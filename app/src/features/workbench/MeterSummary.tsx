@@ -2,7 +2,7 @@ import { locale, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
-import { reportAsync } from "../../shared/feedback";
+import { report as reportResult } from "../../shared/feedback";
 import { isOnline } from "../../store/session";
 import type { ContextReportView, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
@@ -204,7 +204,7 @@ export function MeterSummary(props: { thread: ThreadView }) {
           <Txt size="small" tone="3" grow lines={1}>{autoCompactText(props.thread) ?? ""}</Txt>
           <If when={compactSupported(props.thread)}>
             <Button size="small" variant="outline" label={t("tools.compact")} disabled={!compactReady(props.thread)} testID="context-compact"
-              onPress={() => reportAsync(compactThread(props.thread))} />
+              onPress={() => reportResult(compactThread(props.thread))} />
           </If>
         </SummaryFooter>
       </If>

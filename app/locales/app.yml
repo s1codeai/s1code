@@ -336,6 +336,18 @@ attachment.remove:
   en: "Remove %{name}"
   zh-CN: "移除 %{name}"
 
+attachment.uploading:
+  en: "Uploading %{name}"
+  zh-CN: "正在上传 %{name}"
+
+attachment.percent:
+  en: "%{percent}%"
+  zh-CN: "%{percent}%"
+
+attachment.retry:
+  en: "Upload %{name} again"
+  zh-CN: "重新上传 %{name}"
+
 attachment.preview:
   en: "Preview %{name}"
   zh-CN: "预览 %{name}"
@@ -356,6 +368,10 @@ attachment.rejected.limit:
   en: "A message can carry up to 100 attachments and 80 MB of images."
   zh-CN: "每条消息最多 100 个附件、图片合计 80 MB。"
 
+attachment.rejected.backlog:
+  en: "Too many attachments are waiting to upload. Try again once some have finished."
+  zh-CN: "等待上传的附件太多，等一部分传完后再添加。"
+
 attachment.rejected.unsupportedByAgent:
   en: "This agent can't receive this attachment type."
   zh-CN: "当前 Agent 不支持这种附件。"
@@ -367,6 +383,14 @@ attachment.rejected.unavailable:
 attachment.rejected.persistFailed:
   en: "%{name} could not be saved."
   zh-CN: "无法保存 %{name}。"
+
+attachment.rejected.diskFull:
+  en: "The host's disk is full. Free some space, then try again."
+  zh-CN: "主机磁盘已满，请清理空间后重试。"
+
+attachment.rejected.quota:
+  en: "Too many unsent attachments on the host. Send or remove some, then try again."
+  zh-CN: "主机上未发送的附件太多，请先发送或移除一些再重试。"
 
 plan.proposed:
   en: "Plan"
@@ -1020,6 +1044,18 @@ thread.loadFailed:
   en: "Couldn't load this chat. You can reopen it to try again."
   zh-CN: "无法加载这个对话。重新打开可重试。"
 
+thread.loadEarlier:
+  en: "Load earlier messages"
+  zh-CN: "载入更早的消息"
+
+thread.loadingEarlier:
+  en: "Loading earlier messages…"
+  zh-CN: "正在载入更早的消息…"
+
+thread.retryEarlier:
+  en: "Retry loading earlier messages"
+  zh-CN: "重试载入更早的消息"
+
 failure.unknownThread:
   en: "This chat is no longer available"
   zh-CN: "这个对话已不可用"
@@ -1430,13 +1466,81 @@ failure.checkoutBusy:
   en: "Another operation is using this checkout. Wait for it to finish and try again."
   zh-CN: "另一项操作正在使用此检出目录，请等待完成后重试。"
 
+failure.draftOccupied:
+  en: "Save or clear the current draft before restoring this message."
+  zh-CN: "请先保存或清空当前草稿，再恢复这条消息。"
+
+delivery.waiting:
+  en: "Waiting for the previous message"
+  zh-CN: "等待上一条消息"
+
+delivery.offline:
+  en: "Waiting for connection"
+  zh-CN: "等待连接恢复"
+
+delivery.uploading:
+  en: "Uploading…"
+  zh-CN: "正在上传…"
+
+delivery.uploadingPercent:
+  en: "Uploading %{percent}%"
+  zh-CN: "正在上传 %{percent}%"
+
+delivery.sending:
+  en: "Waiting for host to confirm"
+  zh-CN: "等待主机确认"
+
+delivery.accepted:
+  en: "Received by host"
+  zh-CN: "主机已接收"
+
+delivery.unconfirmed:
+  en: "Delivery unconfirmed"
+  zh-CN: "送达状态未知"
+
+delivery.rejected:
+  en: "Not sent"
+  zh-CN: "未发送"
+
+delivery.rejectedBecause:
+  en: "Not sent: %{reason}"
+  zh-CN: "未发送：%{reason}"
+
+delivery.restore:
+  en: "Return to draft"
+  zh-CN: "放回草稿"
+
+delivery.retry:
+  en: "Retry delivery"
+  zh-CN: "重新投递"
+
+delivery.configuring:
+  en: "Applying chat settings…"
+  zh-CN: "正在应用对话设置…"
+
+new.unknown:
+  en: "The host may have created this chat. Check the sidebar before starting another."
+  zh-CN: "主机可能已创建对话，请先在侧栏核对。"
+
+failure.serverBusy:
+  en: "The host is busy. Try again in a moment."
+  zh-CN: "主机繁忙，请稍后重试。"
+
 failure.threadBusy:
   en: "The chat is still running"
   zh-CN: "对话仍在运行"
 
+failure.threadChanged:
+  en: "This chat was changed on another device"
+  zh-CN: "对话已在其他设备上更改"
+
+failure.settingsUnapplied:
+  en: "The new chat settings weren't applied"
+  zh-CN: "新的对话设置没有生效"
+
 failure.attachmentRejected:
-  en: "An attached image couldn't be sent."
-  zh-CN: "有张图片发送失败。"
+  en: "An attachment couldn't be sent."
+  zh-CN: "有个附件发送失败。"
 
 failure.contextTransferPending:
   en: "A fresh session can't start while a fork or merge is still being applied. Send a message without /clear first."
@@ -4352,6 +4456,10 @@ settings.worktree.resetLocation:
 settings.worktree.invalidLocation:
   en: "Enter an absolute path or a path starting with ~/, not a filesystem root."
   zh-CN: "请输入绝对路径或以 ~/ 开头的路径，且不能是文件系统根目录。"
+system.dispatchInvalidated:
+  en: "Couldn’t verify chat settings or access. Check them before sending again."
+  zh-CN: "未能确认对话配置或访问权限，请核对后重新发送。"
+
 system.branchNotRenamed:
   en: "Branch not renamed"
   zh-CN: "分支未重命名"
@@ -4406,12 +4514,12 @@ new.worktree.creating:
 new.worktree.creatingThread:
   en: "Creating thread…"
   zh-CN: "正在创建对话…"
-new.worktree.sendingFirst:
-  en: "Sending first message…"
-  zh-CN: "正在发送第一条消息…"
 new.worktree.firstMessageFailed:
   en: "Thread created. Retry to send the first message in this thread."
   zh-CN: "对话已创建。请重试，在此对话中发送第一条消息。"
+new.launch.skipIssue:
+  en: "Continue without issue"
+  zh-CN: "不关联 Issue，继续"
 new.worktree.startFromOrigin:
   en: "Start from remote"
   zh-CN: "从远端开始"
@@ -6287,6 +6395,10 @@ settings.workspace.onEnvironment:
 env.notice:
   en: "%{name} — %{state}. Your draft stays here."
   zh-CN: "%{name} — %{state}。草稿会保留在这里。"
+
+env.noticeSending:
+  en: "%{name} — %{state}. Messages go out once it is back."
+  zh-CN: "%{name} — %{state}。消息会在恢复后送出。"
 
 editor.noRemoteEditor:
   en: "No installed editor can open remote folders over SSH"

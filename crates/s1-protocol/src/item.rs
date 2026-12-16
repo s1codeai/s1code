@@ -72,6 +72,27 @@ impl Item {
         }
     }
 
+    pub fn compact_command(&mut self) {
+        if let ItemBody::ExecCommand { output, .. } = &mut self.body
+            && output.head.len() + output.tail.len() > 2048
+        {
+            output.deferred = true;
+            let head = std::mem::take(&mut output.head);
+            if output.tail.is_empty() {
+                output.tail = head;
+            }
+            let cut = output
+                .tail
+                .ceil_char_boundary(output.tail.len().saturating_sub(384));
+            let end = &output.tail[cut..];
+            output.tail = match end.split_once('\n') {
+                Some((_, lines)) if !lines.trim().is_empty() => lines.to_owned(),
+                _ => end.to_owned(),
+            };
+            output.artifact_path = None;
+        }
+    }
+
     pub fn kind(&self) -> &'static str {
         self.body.kind()
     }
@@ -403,6 +424,8 @@ pub struct DiffHunk {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommandOutput {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deferred: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub head: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]

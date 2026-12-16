@@ -15,11 +15,10 @@ use s1_protocol::ids::{ItemId, ProjectId, RequestId, ThreadId};
 use s1_protocol::ops::{
     AgentRefresh, AgentRefreshParams, Empty, PermissionResolve, PermissionResolveParams,
     ProjectCloneCancel, ProjectCloneRetry, ProjectCloneStart, ProjectEnsureScratch, ProjectRemove,
-    ProjectUpdate, ProjectUpdateParams, ProviderRefresh, ProviderRefreshParams, QuestionAnswer,
+    ProjectUpdateParams, ProviderRefresh, ProviderRefreshParams, QuestionAnswer,
     QuestionAnswerParams, RunCancel, SecretAnswer, SecretAnswerParams, SecretReply, SettingsUpdate,
-    ThreadLinkPullRequest, ThreadMoveToWorktree, ThreadUnlinkPullRequest, ThreadUpdate,
-    ThreadUpdateParams, WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal,
-    WorktreeSetupRetry,
+    ThreadLinkPullRequest, ThreadMoveToWorktree, ThreadUnlinkPullRequest, ThreadUpdateParams,
+    WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
 };
 use s1_protocol::project_clone::{ProjectCloneActionParams, ProjectCloneStartParams};
 use s1_protocol::pull_request::{
@@ -54,8 +53,8 @@ use crate::pr_panel::{
     PullRequestStackLoad, StackPinView, StackRebaseResult,
 };
 use crate::reads::{
-    self, RecentActivity, RecentDirectory, RecentImage, RecentIssue, RecentList, RecentPanel,
-    RecentTimeline,
+    self, RecentActivity, RecentDirectory, RecentImage, RecentIssue, RecentList, RecentOutput,
+    RecentPanel, RecentTimeline,
 };
 use crate::rpc::{self, project_ref, thread_ref};
 use crate::source_control::{
@@ -65,13 +64,17 @@ use crate::source_control::{
 use crate::state::known;
 use crate::terminal::{self, TerminalChunk, TerminalListView, TerminalView};
 use crate::updates::{AppUpdateOffer, AppUpdateOp, UpdateFailureKind, UpdatesView};
+use crate::uploads::{self, UploadView};
 use crate::view::env::{
     AgentView, DaemonInfoView, EnvironmentView, ModelSelectionView, ProjectGroupView, ProjectView,
     SettingsView,
 };
-use crate::view::item::{AnswerView, AttachmentView, ItemUpdate, ItemView, SecretValueView};
+use crate::view::item::{
+    AnswerView, AttachmentView, CommandOutputView, ItemUpdate, ItemView, SecretValueView,
+};
 use crate::view::thread::{
     ApprovalView, MessageOptions, ThreadListUpdate, ThreadOptions, ThreadView, TurnView,
+    WithdrawnMessage,
 };
 use crate::workbench::{
     self, ContextReportView, EditorsView, GitActionInfoView, GitActionProgressView, GitActionView,
@@ -84,7 +87,7 @@ use crate::worktree::{
     self, WorktreeBulkEntryView, WorktreeCacheReportView, WorktreeCleanupReportView,
     WorktreeCleanupRulesView, WorktreeListView, WorktreeRemovalView,
 };
-use crate::{drafts, live, topics, updates};
+use crate::{background, drafts, live, topics, updates};
 
 use crate::connect::host_requests::{self, ConnectHostRequestView, ConnectHostRequestsView};
 use crate::connect::{
@@ -374,6 +377,7 @@ impl Client {
     }
     pub async fn restore_environments(expects_primary: Option<bool>, sys: System) -> ActionResult {
         live::configure(sys);
+        background::serve();
         if let Err(code) = crate::state::begin_discovery(expects_primary) {
             return ActionResult::failed(code);
         }
@@ -451,11 +455,14 @@ impl Client {
     pub fn cancel_pairing(attempt_id: String) {
         live::remote::cancel(&attempt_id)
     }
-    pub fn install_browser_host(#[args(request)] callback: Callback<BrowserRequest>) {
+    pub fn install_browser_host(page: String, #[args(request)] callback: Callback<BrowserRequest>) {
         #[cfg(target_arch = "wasm32")]
-        live::browser_host::install(callback);
+        {
+            live::name_page(page);
+            live::browser_host::install(callback);
+        }
         #[cfg(not(target_arch = "wasm32"))]
-        let _ = callback;
+        let _ = (page, callback);
     }
     pub fn browser_host_result(id: u32, value: Option<String>) {
         #[cfg(target_arch = "wasm32")]
@@ -700,7 +707,7 @@ impl Client {
             }),
             ..SettingsUpdateParams::default()
         };
-        actions::perform::<SettingsUpdate>(&env_id, &params).await
+        actions::done(actions::save_settings(&env_id, params).await)
     }
 
     pub fn app_version() -> String {
@@ -805,7 +812,7 @@ impl Client {
             )),
             ..SettingsUpdateParams::default()
         };
-        actions::perform::<SettingsUpdate>(&env_id, &params).await
+        actions::done(actions::save_settings(&env_id, params).await)
     }
 
     pub async fn discover_source_control(env_id: String) -> SourceControlDiscoveryView {
@@ -932,7 +939,7 @@ impl Client {
     }
 
     pub fn thread_items(env_id: String, thread_id: String) -> Vec<String> {
-        topics::item_ids(&env_id, &thread_id)
+        topics::open_items(&env_id, &thread_id)
     }
 
     pub fn on_thread_items(
@@ -996,18 +1003,14 @@ impl Client {
         topics::listen(|s| &mut s.turns, (env_id, thread_id), listener)
     }
 
-    pub fn web_opened(
-        namespace: String,
-        #[args(frame)] send: Callback<String>,
-        sys: System,
-        _cx: &mut ModuleCx,
-    ) {
+    pub fn web_opened(#[args(frame)] send: Callback<String>, sys: System, _cx: &mut ModuleCx) {
         live::configure(sys);
+        background::serve();
         live::remote::start_restore();
         #[cfg(target_arch = "wasm32")]
-        live::opened(namespace, send);
+        live::opened(send);
         #[cfg(not(target_arch = "wasm32"))]
-        let _ = (namespace, send);
+        let _ = send;
     }
 
     pub fn web_received(frame: String, _cx: &mut ModuleCx) {
@@ -1024,6 +1027,7 @@ impl Client {
 
     pub fn connect_local(sys: System, _cx: &mut ModuleCx) -> ActionResult {
         live::configure(sys);
+        background::serve();
         live::remote::start_restore();
         #[cfg(not(target_arch = "wasm32"))]
         return live::connect_local();
@@ -1049,14 +1053,11 @@ impl Client {
         title: String,
         created_at: f64,
     ) -> ActionResult {
-        let Some(session) = live::session(&env_id) else {
-            return ActionResult::failed(FailureCode::Disconnected);
-        };
         let input = ProjectCloneStartParams {
             project_id: ProjectId::from_raw(format!(
                 "{}{}",
                 ProjectId::PREFIX,
-                live::client_msg_id(&session)
+                live::client_msg_id()
             )),
             title,
             created_at: created_at as s1_protocol::Timestamp,
@@ -1097,6 +1098,20 @@ impl Client {
     pub async fn ensure_scratch_project(env_id: String) -> ActionResult {
         let project = rpc::call::<ProjectEnsureScratch>(&env_id, &Empty {}).await;
         actions::created(project.map(|project| project.project_id.to_string()))
+    }
+
+    pub fn delivering(env_id: String, thread_id: String) -> bool {
+        let id = ThreadId::from_raw(thread_id);
+        crate::state::with_store(&env_id, |store| {
+            store
+                .thread(&id)
+                .is_some_and(|thread| !thread.outbox.is_empty())
+        })
+        .unwrap_or(false)
+    }
+
+    pub fn launch_key(env_id: String) -> Option<String> {
+        actions::reliable(&env_id).then(|| live::client_msg_id().into_string())
     }
 
     pub async fn create_thread_with_options(
@@ -1213,6 +1228,10 @@ impl Client {
         drafts::text(&thread_id)
     }
 
+    pub fn draft_message(key: String) -> String {
+        drafts::message_text(&key)
+    }
+
     pub fn draft_set_text(thread_id: String, text: String) {
         drafts::set_text(thread_id, text);
     }
@@ -1225,18 +1244,106 @@ impl Client {
         drafts::reference_offsets(&thread_id, &text)
     }
 
-    pub fn draft_context(thread_id: String, text: String) -> Option<String> {
-        drafts::context(&thread_id, &text)
-    }
-
-    pub async fn send_message(
+    pub fn stage_message(
         env_id: String,
         thread_id: String,
         text: String,
         options: MessageOptions,
     ) -> ActionResult {
-        let sent = actions::send_message(&env_id, thread_id, text, options).await;
-        actions::created(sent)
+        actions::done(actions::stage_message(
+            &env_id,
+            ThreadId::from_raw(thread_id),
+            text,
+            options,
+        ))
+    }
+
+    pub fn stage_text(
+        env_id: String,
+        thread_id: String,
+        text: String,
+        options: MessageOptions,
+    ) -> ActionResult {
+        actions::done(actions::stage_text(
+            &env_id,
+            ThreadId::from_raw(thread_id),
+            text,
+            options,
+        ))
+    }
+
+    pub fn retry_message(env_id: String, thread_id: String, item_id: String) -> ActionResult {
+        actions::done(actions::retry_message(
+            &env_id,
+            ThreadId::from_raw(thread_id),
+            ItemId::from_raw(item_id),
+        ))
+    }
+
+    pub fn withdraw_message(
+        env_id: String,
+        thread_id: String,
+        item_id: String,
+    ) -> WithdrawnMessage {
+        let taken = actions::withdraw_message(
+            &env_id,
+            ThreadId::from_raw(thread_id),
+            ItemId::from_raw(item_id),
+        );
+        WithdrawnMessage {
+            fresh_context: matches!(taken, Ok(true)),
+            result: actions::done(taken),
+        }
+    }
+
+    pub fn on_delivery_failure(
+        #[args(failure)] listener: Callback<topics::DeliveryFailure>,
+    ) -> Stop {
+        topics::listen(|s| &mut s.delivery_failures, (), listener)
+    }
+
+    pub fn draft_launch(env_id: String, key: String, launch: String) -> ActionResult {
+        actions::done(actions::launch_draft(&env_id, key, launch))
+    }
+
+    pub fn draft_queue(env_id: String, launch: String) -> ActionResult {
+        actions::done(actions::queue_launch(&env_id, &launch))
+    }
+
+    pub fn draft_started(env_id: String, thread_id: String, launch: String) {
+        actions::complete_launch(&env_id, &ThreadId::from_raw(thread_id), &launch, false);
+    }
+
+    pub fn draft_return(launch: String) -> bool {
+        drafts::return_launch(&launch)
+    }
+
+    pub fn draft_rejoin(launch: String) {
+        drafts::rejoin_launch(&launch);
+    }
+
+    pub fn draft_finish(launch: String) {
+        drafts::finish_launch(&launch);
+    }
+
+    pub fn stage_initial_message(
+        env_id: String,
+        thread_id: String,
+        launch: String,
+        text: String,
+        title_seed: String,
+    ) -> ActionResult {
+        actions::done(actions::stage_initial(
+            &env_id,
+            ThreadId::from_raw(thread_id),
+            &launch,
+            text,
+            title_seed,
+        ))
+    }
+
+    pub fn on_drafts_changed(#[args(changed)] listener: Callback<bool>) -> Stop {
+        topics::listen(|s| &mut s.drafts, (), listener)
     }
 
     pub fn new_thread_draft_key(env_id: String, checkout: Option<String>) -> String {
@@ -1255,26 +1362,50 @@ impl Client {
         drafts::edit_attachments(key, positions, removed);
     }
 
-    pub async fn draft_attach_bytes(
+    pub fn draft_attach(
         env_id: String,
         key: String,
         files: Vec<AttachmentInput>,
         allow_files: bool,
     ) -> AttachOutcome {
-        attachments::attach(&env_id, &key, files, allow_files).await
+        attachments::attach(&env_id, &key, files, allow_files)
     }
 
-    pub async fn draft_attach_files(
+    pub fn draft_attach_files(
         env_id: String,
         key: String,
         uris: Vec<String>,
         allow_files: bool,
     ) -> AttachOutcome {
-        attachments::attach_uris(&env_id, &key, uris, allow_files).await
+        attachments::attach_uris(&env_id, &key, &uris, allow_files)
+    }
+
+    pub fn draft_supply(id: String, data: Option<Vec<u8>>) {
+        attachments::supply(&id, data);
+    }
+
+    pub fn upload(id: String) -> Option<UploadView> {
+        uploads::view(&id)
+    }
+
+    pub fn on_upload(id: String, #[args(upload)] listener: Callback<UploadView>) -> Stop {
+        topics::listen(|s| &mut s.upload, id, listener)
+    }
+
+    pub fn retry_upload(id: String) {
+        uploads::retry(&id);
+    }
+
+    pub fn attachment_image_key(
+        env_id: String,
+        thread_id: Option<String>,
+        attachment_id: String,
+    ) -> String {
+        reads::attachment_key(&env_id, thread_id.as_deref(), &attachment_id)
     }
 
     pub fn recent_image(key: String, workspace: bool) -> Option<RecentImage> {
-        reads::image(key, workspace)
+        attachments::recent_image(key, workspace)
     }
 
     pub async fn attachment_image_read(
@@ -1283,25 +1414,29 @@ impl Client {
         attachment_id: String,
         key: String,
     ) -> Option<String> {
-        reads::load_image(key, async move {
+        reads::load_image(env_id.clone(), key, async move {
             attachments::read_image(&env_id, thread_id, attachment_id).await
         })
         .await
     }
 
-    pub async fn send_initial_message(
-        env_id: String,
-        thread_id: String,
-        text: String,
-        title_seed: String,
-        checkout: Option<String>,
-    ) -> ActionResult {
-        actions::created(
-            actions::send_initial_message(&env_id, thread_id, text, title_seed, checkout).await,
-        )
-    }
-
     pub async fn cancel_run(env_id: String, thread_id: String) -> ActionResult {
+        let id = ThreadId::from_raw(thread_id.clone());
+        if actions::reliable(&env_id)
+            && let Some(turn_id) = crate::state::with_store(&env_id, |s| {
+                s.thread(&id)?.running_turn().map(|t| t.turn_id.clone())
+            })
+            .flatten()
+        {
+            return actions::perform::<ops::CancelTurn>(
+                &env_id,
+                &ops::CancelTurnParams {
+                    thread_id: id,
+                    turn_id,
+                },
+            )
+            .await;
+        }
         actions::perform::<RunCancel>(&env_id, &thread_ref(thread_id)).await
     }
 
@@ -1314,19 +1449,20 @@ impl Client {
             permission_mode: Some(permission_mode.into()),
             ..thread_patch(thread_id)
         };
-        actions::perform::<ThreadUpdate>(&env_id, &params).await
+        actions::done(actions::edit_thread(&env_id, &params).await)
     }
 
     pub async fn set_interaction_mode(
         env_id: String,
         thread_id: String,
         mode: InteractionMode,
+        prompt: Option<String>,
     ) -> ActionResult {
         let params = ThreadUpdateParams {
             interaction_mode: Some(mode.into()),
             ..thread_patch(thread_id)
         };
-        actions::perform::<ThreadUpdate>(&env_id, &params).await
+        actions::done(actions::edit_and_stage(&env_id, &params, prompt).await)
     }
 
     pub async fn switch_agent(
@@ -1345,7 +1481,7 @@ impl Client {
             service_tier: Some(selection.service_tier),
             ..thread_patch(thread_id)
         };
-        actions::perform::<ThreadUpdate>(&env_id, &params).await
+        actions::done(actions::edit_thread(&env_id, &params).await)
     }
 
     pub async fn update_thread_model(
@@ -1359,7 +1495,7 @@ impl Client {
             service_tier: Some(selection.service_tier),
             ..thread_patch(thread_id)
         };
-        actions::perform::<ThreadUpdate>(&env_id, &params).await
+        actions::done(actions::edit_thread(&env_id, &params).await)
     }
 
     pub async fn set_archived(env_id: String, thread_id: String, archived: bool) -> ActionResult {
@@ -1367,7 +1503,7 @@ impl Client {
             archived: Some(archived),
             ..thread_patch(thread_id)
         };
-        actions::perform::<ThreadUpdate>(&env_id, &params).await
+        actions::done(actions::edit_thread(&env_id, &params).await)
     }
 
     pub async fn set_pinned(env_id: String, thread_id: String, pinned: bool) -> ActionResult {
@@ -1375,7 +1511,7 @@ impl Client {
             pinned: Some(pinned),
             ..thread_patch(thread_id)
         };
-        actions::perform::<ThreadUpdate>(&env_id, &params).await
+        actions::done(actions::edit_thread(&env_id, &params).await)
     }
 
     pub async fn rename_thread(env_id: String, thread_id: String, title: String) -> ActionResult {
@@ -1401,7 +1537,7 @@ impl Client {
             default_agent_id: Some(agent_id),
             worktree_sparse_patterns_path: None,
         };
-        actions::perform::<ProjectUpdate>(&env_id, &params).await
+        actions::done(actions::update_project(&env_id, params).await)
     }
 
     pub async fn remove_project(env_id: String, project_id: String) -> ActionResult {
@@ -1419,17 +1555,14 @@ impl Client {
             default_agent_id: None,
             worktree_sparse_patterns_path: Some(path),
         };
-        actions::perform::<ProjectUpdate>(&env_id, &params).await
+        actions::done(actions::update_project(&env_id, params).await)
     }
 
     pub async fn load_older(env_id: String, thread_id: String) -> ActionResult {
         if !known(&env_id) {
             return ActionResult::failed(FailureCode::UnknownEnvironment);
         }
-        match live::session(&env_id) {
-            Some(session) => live::load_older(&env_id, session, thread_id).await,
-            None => ActionResult::ok(),
-        }
+        live::load_older(&env_id, thread_id).await
     }
 
     pub async fn move_to_worktree(env_id: String, thread_id: String) -> ActionResult {
@@ -1743,20 +1876,12 @@ impl Client {
         cursor: Option<String>,
         cache_key: Option<String>,
     ) -> PullRequestActivityLoad {
-        reads::load(
+        review::checked::<ops::ForgePullRequestActivity, PullRequestActivityLoad>(
+            target,
+            move |target| r::ActivityInput { target, cursor },
             &reads::ACTIVITY,
             cache_key,
-            review::read::<ops::ForgePullRequestActivity, PullRequestActivityLoad>(
-                target,
-                move |target| r::ActivityInput { target, cursor },
-            ),
-            |result| {
-                result
-                    .value
-                    .as_ref()
-                    .filter(|v| v.next_cursor.is_none())
-                    .map(|_| 1)
-            },
+            |result| result.value.as_ref().map(|_| 1),
         )
         .await
     }
@@ -1802,10 +1927,11 @@ impl Client {
     }
 
     pub async fn forge_issue_timeline(target: ForgeTargetView, key: String) -> IssueTimelineLoad {
-        reads::load(
+        review::checked::<ops::ForgeIssueTimeline, IssueTimelineLoad>(
+            target,
+            |target| target,
             &reads::TIMELINES,
             Some(key),
-            review::read::<ops::ForgeIssueTimeline, IssueTimelineLoad>(target, |target| target),
             |r| r.value.is_some().then_some(1),
         )
         .await
@@ -1831,8 +1957,13 @@ impl Client {
         RecentIssue::get(key)
     }
 
-    pub async fn forge_list(options: ForgeListOptions, more: bool, key: String) -> ForgeListView {
-        reads::load_list(options, more, key).await
+    pub async fn forge_list(
+        options: ForgeListOptions,
+        more: bool,
+        key: String,
+        #[args(page)] progress: Callback<ForgeListView>,
+    ) -> ForgeListView {
+        reads::load_list(options, more, key, progress).await
     }
 
     pub fn invalidate_forge(kind: ForgeListKind) {
@@ -1849,23 +1980,11 @@ impl Client {
         cursor: Option<String>,
         cache_key: Option<String>,
     ) -> PullRequestPanelLoad {
-        reads::load(
-            &reads::PANELS,
-            cache_key,
-            forge_list::pull_request(target, tab, cursor),
-            |result| result.panel.is_some().then_some(1),
-        )
-        .await
+        forge_list::pull_request(target, tab, cursor, cache_key).await
     }
 
     pub async fn forge_issue(target: ForgeTargetView, cache_key: Option<String>) -> IssueLoad {
-        reads::load(
-            &reads::ISSUES,
-            cache_key,
-            forge_list::issue(target),
-            |result| result.detail.is_some().then_some(1),
-        )
-        .await
+        forge_list::issue(target, cache_key).await
     }
 
     pub async fn issue_detail(
@@ -1874,13 +1993,7 @@ impl Client {
         key: IssueKeyView,
         cache_key: Option<String>,
     ) -> IssueLoad {
-        reads::load(
-            &reads::ISSUES,
-            cache_key,
-            async move { issues::load(&env_id, thread_id, key).await },
-            |result| result.detail.is_some().then_some(1),
-        )
-        .await
+        issues::load(&env_id, thread_id, key, cache_key).await
     }
 
     pub async fn issue_comments(
@@ -1925,13 +2038,7 @@ impl Client {
         cursor: Option<String>,
         cache_key: Option<String>,
     ) -> PullRequestPanelLoad {
-        reads::load(
-            &reads::PANELS,
-            cache_key,
-            async move { pr_panel::load(&env_id, thread_id, key, tab, cursor).await },
-            |result| result.panel.is_some().then_some(1),
-        )
-        .await
+        pr_panel::load(&env_id, thread_id, key, tab, cursor, cache_key).await
     }
 
     pub fn preferred_pull_request_merge_method(
@@ -2136,6 +2243,17 @@ impl Client {
         .await
     }
 
+    pub fn known_worktree_options(
+        env_id: String,
+        project_id: String,
+    ) -> Option<WorktreeOptionsView> {
+        workbench::known_worktree_options(&env_id, project_id)
+    }
+
+    pub fn starts_in_checkout(env_id: String, project_id: String) -> bool {
+        workbench::starts_in_checkout(&env_id, &ProjectId::from_raw(project_id))
+    }
+
     pub async fn project_worktree_options(
         env_id: String,
         project_id: String,
@@ -2203,7 +2321,7 @@ impl Client {
             worktree_cleanup: Some(rules.into()),
             ..SettingsUpdateParams::default()
         };
-        actions::perform::<SettingsUpdate>(&env_id, &params).await
+        actions::done(actions::save_settings(&env_id, params).await)
     }
 
     pub async fn git_action_info(env_id: String, thread_id: String) -> Option<GitActionInfoView> {
@@ -2216,7 +2334,7 @@ impl Client {
     }
 
     pub fn new_git_action_id(env_id: String) -> Option<String> {
-        live::session(&env_id).map(|session| live::client_msg_id(&session).into_string())
+        live::session(&env_id).map(|_| live::client_msg_id().into_string())
     }
 
     pub fn git_progress(env_id: String, thread_id: String) -> Vec<GitActionProgressView> {
@@ -2310,13 +2428,7 @@ impl Client {
         dir: String,
         key: String,
     ) -> WorkspaceEntriesView {
-        reads::load(
-            &reads::DIRECTORIES,
-            Some(key),
-            async move { workbench::entries(&env_id, thread_id, dir).await },
-            |view| view.error.is_none().then_some(1),
-        )
-        .await
+        workbench::entries(&env_id, thread_id, dir, key).await
     }
 
     pub async fn workspace_search(
@@ -2373,13 +2485,7 @@ impl Client {
         path: String,
         cache_key: Option<String>,
     ) -> FileTextView {
-        reads::load(
-            &reads::FILES,
-            cache_key,
-            async move { workspace::read(&env_id, thread_id, path).await },
-            |file| (file.error.is_none() && !file.binary).then_some(file.text.len()),
-        )
-        .await
+        workspace::read(&env_id, thread_id, path, cache_key).await
     }
 
     pub async fn workspace_image_read(
@@ -2388,8 +2494,40 @@ impl Client {
         path: String,
         key: String,
     ) -> Option<String> {
-        reads::load_image(key, async move {
-            workspace::read_image(&env_id, thread_id, path).await
+        workspace::read_image(&env_id, thread_id, path, key).await
+    }
+
+    pub fn recent_output(key: String) -> Option<RecentOutput> {
+        RecentOutput::get(key)
+    }
+
+    pub async fn command_output(
+        env_id: String,
+        thread_id: String,
+        item_id: String,
+        key: Option<String>,
+    ) -> CommandOutputView {
+        let params = ops::CommandOutputParams {
+            thread_id: ThreadId::from_raw(thread_id),
+            item_id: ItemId::from_raw(item_id),
+        };
+        let owner = env_id.clone();
+        let read = async move {
+            match crate::rpc::call::<ops::CommandOutputRead>(&env_id, &params).await {
+                Ok(output) => CommandOutputView {
+                    head: output.head,
+                    tail: output.tail,
+                    omitted: output.omitted_bytes as f64,
+                    error: None,
+                },
+                Err(error) => CommandOutputView {
+                    error: Some(error.code),
+                    ..Default::default()
+                },
+            }
+        };
+        reads::load(&reads::OUTPUTS, Some(owner), key, read, |output| {
+            output.error.is_none().then_some(1)
         })
         .await
     }
@@ -2401,7 +2539,7 @@ impl Client {
         index: u32,
         key: String,
     ) -> Option<String> {
-        reads::load_image(key, async move {
+        reads::load_image(env_id.clone(), key, async move {
             workspace::read_tool_image(&env_id, thread_id, item_id, index).await
         })
         .await
@@ -2419,6 +2557,7 @@ impl Client {
     ) -> Option<String> {
         reads::load(
             &reads::PAGES,
+            Some(env_id.clone()),
             Some(key),
             async move { workspace::read_html_render(&env_id, thread_id, attachment_id).await },
             |html| html.as_ref().map(String::len),
@@ -2562,44 +2701,21 @@ mod tests {
 
     #[test]
     fn message_checks_keep_their_own_order() {
-        let send = |env: &str, text: &str, context: Option<&str>| {
-            let context = context.map(str::to_owned);
-            wait(Client::send_message(
-                env.into(),
-                id(),
-                text.into(),
-                MessageOptions {
-                    fresh_context: false,
-                    draft_context: context,
-                    with_attachments: false,
-                    title_seed: None,
-                    follow_up: None,
-                },
-            ))
-            .code
+        let send = |env: &str, text: &str| {
+            Client::stage_text(env.into(), id(), text.into(), MessageOptions::default()).code
         };
-        assert_eq!(
-            send(FOREIGN, "", None),
-            Some(FailureCode::UnknownEnvironment)
-        );
-        assert_eq!(send(LOCAL, "", None), Some(FailureCode::EmptyMessage));
-        assert_eq!(
-            send(FOREIGN, "hi", Some("{")),
-            Some(FailureCode::InvalidParams)
-        );
-        assert_eq!(
-            send(FOREIGN, "hi", None),
-            Some(FailureCode::UnknownEnvironment)
-        );
-        assert_eq!(send(LOCAL, "hi", None), Some(FailureCode::Disconnected));
-        let initial = wait(Client::send_initial_message(
-            FOREIGN.into(),
-            id(),
-            "".into(),
-            "".into(),
-            None,
-        ));
-        assert_eq!(initial.code, Some(FailureCode::EmptyMessage));
+        assert_eq!(send(FOREIGN, ""), Some(FailureCode::UnknownEnvironment));
+        assert_eq!(send(LOCAL, ""), Some(FailureCode::EmptyMessage));
+        assert_eq!(send(LOCAL, "hi"), Some(FailureCode::Disconnected));
+        let initial = |env: &str| {
+            let (launch, text) = ("launch".into(), String::new());
+            Client::stage_initial_message(env.into(), id(), launch, text, String::new()).code
+        };
+        assert_eq!(initial(FOREIGN), Some(FailureCode::UnknownEnvironment));
+        assert_eq!(initial(LOCAL), Some(FailureCode::AlreadyResolved));
+        let launch = |env: &str| Client::draft_launch(env.into(), id(), "launch".into()).code;
+        assert_eq!(launch(FOREIGN), Some(FailureCode::UnknownEnvironment));
+        assert_eq!(launch(LOCAL), Some(FailureCode::Disconnected));
     }
 
     #[test]

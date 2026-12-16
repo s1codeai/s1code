@@ -12,8 +12,8 @@ use s1_provider::json::non_blank;
 use s1_provider::process::AgentChild;
 use s1_provider::process::agent_command;
 use s1_provider::{
-    AcpInstructionState, DriverCommand, DriverEvent, DriverHandle, EventSink, JsonLines,
-    SessionConfig, StartError, ToolExposure, acp_prompt_with_instructions, spawn_piped,
+    AcpInstructionState, ChildLines, DriverCommand, DriverEvent, DriverHandle, EventSink,
+    JsonLines, SessionConfig, StartError, ToolExposure, acp_prompt_with_instructions, spawn_piped,
     start_error,
 };
 use serde_json::{Value, json};
@@ -35,9 +35,18 @@ use crate::updates::{permission_event, project_update};
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
-const RESTART_FOR_MODE: &str = "ACP agent restarts to apply the permission mode";
+
+type Launched<W, R> = Result<(JsonLines<W, R>, Option<AgentChild>), StartError>;
 
 pub async fn start(profile: AcpProfile, config: SessionConfig) -> Result<DriverHandle, StartError> {
+    let agent = profile.clone();
+    start_with(profile, config, move |config| launch(&agent, config)).await
+}
+
+fn launch(
+    profile: &AcpProfile,
+    config: &SessionConfig,
+) -> Result<(ChildLines, Option<AgentChild>), StartError> {
     let mut command = agent_command(&config.program, &config.env);
     command
         .args(&profile.subcommand)
@@ -51,7 +60,7 @@ pub async fn start(profile: AcpProfile, config: SessionConfig) -> Result<DriverH
     s1_provider::process::configure_background_group(&mut command);
     let (child, io) =
         spawn_piped(&mut command).map_err(|error| start_error(&config.program, error))?;
-    start_peer(profile, config, io, Some(child)).await
+    Ok((io, Some(child)))
 }
 
 pub async fn start_io<W, R>(
@@ -64,37 +73,69 @@ where
     W: AsyncWrite + Unpin + Send + 'static,
     R: AsyncBufRead + Unpin + Send + 'static,
 {
-    start_peer(profile, config, JsonLines::new(writer, reader), None).await
+    let mut io = Some(JsonLines::new(writer, reader));
+    start_with(profile, config, move |_| {
+        let io = io
+            .take()
+            .ok_or_else(|| StartError::Failed("ACP connection closed".into()))?;
+        Ok((io, None))
+    })
+    .await
 }
 
-async fn start_peer<W, R>(
+pub async fn start_with<W, R>(
     profile: AcpProfile,
-    config: SessionConfig,
-    io: JsonLines<W, R>,
-    child: Option<AgentChild>,
+    mut config: SessionConfig,
+    mut launch: impl FnMut(&SessionConfig) -> Launched<W, R> + Send + 'static,
 ) -> Result<DriverHandle, StartError>
 where
     W: AsyncWrite + Unpin + Send + 'static,
     R: AsyncBufRead + Unpin + Send + 'static,
 {
+    let (handle, events, mut commands) = DriverHandle::channel();
+    let (mut peer, mut opened) = connect(&profile, &config, launch(&config), &events).await?;
+    tokio::spawn(async move {
+        loop {
+            let mut session = Session::new(&mut peer, &events, profile.clone(), opened, config);
+            let exit = session.run(&mut commands).await;
+            if let Err(error) = &exit {
+                events.exited(error.to_string());
+            }
+            session.end_background().await;
+            let Ok(Exit::Relaunch(next)) = exit else {
+                return;
+            };
+            peer.stop_process(CLOSE_TIMEOUT).await;
+            config = *next;
+            match connect(&profile, &config, launch(&config), &events).await {
+                Ok(next) => (peer, opened) = next,
+                Err(error) => return events.exited(error.to_string()),
+            }
+        }
+    });
+    Ok(handle)
+}
+
+async fn connect<W, R>(
+    profile: &AcpProfile,
+    config: &SessionConfig,
+    launched: Launched<W, R>,
+    events: &EventSink,
+) -> Result<(Peer<W, R>, Opened), StartError>
+where
+    W: AsyncWrite + Unpin + Send,
+    R: AsyncBufRead + Unpin + Send,
+{
+    let (io, child) = launched?;
     let mut peer = Peer::new(io, child, Framing::Strict);
-    let (handle, events, commands) = DriverHandle::channel();
     let opened = tokio::time::timeout(
         HANDSHAKE_TIMEOUT,
-        open(&mut peer, &config, profile.mcp_exposure, &events),
+        open(&mut peer, config, profile.mcp_exposure, events),
     )
     .await
     .map_err(|_| StartError::Failed("ACP handshake timed out".into()))??;
     events.ready(opened.session_id.clone());
-    tokio::spawn(async move {
-        let mut session = Session::new(&mut peer, &events, profile, opened, config);
-        let result = session.run(commands).await;
-        if let Err(error) = result {
-            events.exited(error.to_string());
-        }
-        session.end_background().await;
-    });
-    Ok(handle)
+    Ok((peer, opened))
 }
 
 struct Opened {
@@ -102,6 +143,7 @@ struct Opened {
     meta: SessionMeta,
     can_close: bool,
     v2: bool,
+    has_history: bool,
 }
 
 impl Opened {
@@ -188,6 +230,7 @@ where
                     meta: parse_session_meta(&result),
                     can_close,
                     v2,
+                    has_history: true,
                 });
             }
             Err(error) => events.resume_failed(error.to_string()),
@@ -204,6 +247,7 @@ where
         meta: parse_session_meta(&result),
         can_close,
         v2,
+        has_history: false,
     })
 }
 
@@ -295,6 +339,11 @@ enum Input {
     Tick,
 }
 
+enum Exit {
+    Closed,
+    Relaunch(Box<SessionConfig>),
+}
+
 struct Session<'a, W, R> {
     peer: &'a mut Peer<W, R>,
     events: &'a EventSink,
@@ -359,8 +408,8 @@ where
 
     async fn run(
         &mut self,
-        mut commands: mpsc::UnboundedReceiver<DriverCommand>,
-    ) -> io::Result<()> {
+        commands: &mut mpsc::UnboundedReceiver<DriverCommand>,
+    ) -> io::Result<Exit> {
         let mut ticker = tokio::time::interval(CHILD_POLL);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
@@ -386,14 +435,25 @@ where
                 Input::Command(command) => self.on_command(command).await?,
                 Input::Peer(Incoming::Frame(frame)) => self.on_frame(&frame).await?,
             };
-            if self.relaunch && self.turn.is_none() && flow.is_continue() {
-                self.end_background().await;
-                self.events.exited(RESTART_FOR_MODE);
-                return Ok(());
-            }
             if flow.is_break() {
-                return Ok(());
+                return Ok(Exit::Closed);
             }
+            if self.relaunch && self.turn.is_none() {
+                self.close().await;
+                return Ok(Exit::Relaunch(Box::new(self.next_launch())));
+            }
+        }
+    }
+
+    fn next_launch(&self) -> SessionConfig {
+        let session = &self.opened.session_id;
+        SessionConfig {
+            mode: self.mode,
+            interaction_mode: self.interaction_mode,
+            model: self.model.clone(),
+            effort: self.effort.clone(),
+            resume: self.opened.has_history.then(|| session.clone()),
+            ..self.config.clone()
         }
     }
 
@@ -403,10 +463,10 @@ where
                 self.close().await;
                 return Ok(ControlFlow::Break(()));
             }
-            Some(DriverCommand::Prompt {
-                text, attachments, ..
-            }) if self.turn.is_some() => self.events.steer_rejected(text, attachments),
-            Some(DriverCommand::Prompt { text, .. }) => self.begin_turn(text).await?,
+            Some(DriverCommand::Prompt(prompt)) if self.turn.is_some() => {
+                self.events.steer_rejected(prompt)
+            }
+            Some(DriverCommand::Prompt(prompt)) => self.begin_turn(prompt.text).await?,
             Some(DriverCommand::SetMode(next)) => self.set_mode(next).await?,
             Some(DriverCommand::SetInteractionMode(mode)) => self.interaction_mode = mode,
             Some(DriverCommand::Configure(options)) => {
@@ -517,6 +577,7 @@ where
                 }),
             )
             .await?;
+        self.opened.has_history = true;
         self.turn = Some(Turn {
             request,
             model,

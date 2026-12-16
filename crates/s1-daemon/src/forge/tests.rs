@@ -146,6 +146,47 @@ async fn branch_lookup_ignores_another_forks_main_even_if_it_is_newer() {
 }
 
 #[tokio::test]
+async fn a_large_patch_needs_one_panel_read_while_tool_output_remains_paged() {
+    let temp = tempfile::tempdir().unwrap();
+    let (_server, address, state) = fixture(temp.path()).await;
+    let forge = Forge::new(fake_path(temp.path()), Clock::default(), None);
+    forge
+        .test_transport
+        .set((address, crate::http::loopback().build().unwrap()))
+        .unwrap();
+    let repo = pull_requests::Repository::new("github.com", "s1-test/demo").unwrap();
+    open_fixture_pull(&forge, &repo.host, false).await;
+    let number = std::num::NonZeroU32::MIN;
+    let mut fixture: Value = serde_json::from_slice(&fs::read(&state).unwrap()).unwrap();
+    let patch = "+abcdefghijklmno".repeat(200_000);
+    fixture["routes"]["GET /repos/s1-test/demo/pulls/1"] = json!({ "body": patch });
+    fs::write(&state, serde_json::to_vec(&fixture).unwrap()).unwrap();
+    let panel = forge
+        .pull_request_panel(&repo, number, PullRequestPanelTab::Changes, None)
+        .await
+        .unwrap();
+    assert_eq!(panel.next_cursor, None);
+    assert_eq!(panel.patch.as_deref().map(str::len), Some(patch.len()));
+    let tool = forge
+        .read_pull_request(
+            &repo,
+            number,
+            &ReadPullRequestInput {
+                target: Default::default(),
+                include: Some(vec![PullRequestReadSection::Diff]),
+                include_resolved: None,
+                cursor: None,
+            },
+        )
+        .await
+        .unwrap()
+        .diff
+        .unwrap();
+    assert_eq!(tool.patch.len(), 32_000);
+    assert_eq!(tool.next_cursor.as_deref(), Some("diff:32000"));
+}
+
+#[tokio::test]
 async fn pull_request_review_targets_and_merge_use_the_reviewed_head() {
     let temp = tempfile::tempdir().unwrap();
     let (_server, address, state) = fixture(temp.path()).await;

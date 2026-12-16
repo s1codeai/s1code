@@ -8,7 +8,7 @@ use s1_protocol::platform::canonicalize;
 use s1_protocol::workbench::{
     ThreadSelectBranchParams, VcsCreateRefParams, VcsCreateRefResult, VcsListRefsParams,
     VcsListRefsResult, VcsRef, VcsRefFailure, VcsRefKind, VcsSwitchRefParams, VcsSwitchRefResult,
-    WorkspaceSearchRoot,
+    WorkspaceSearchRoot, fold_ref,
 };
 use s1_protocol::{ErrorCode, RpcError};
 use tokio::sync::OwnedMutexGuard;
@@ -154,10 +154,6 @@ fn remote_name<'a>(name: &str, remotes: &'a [String]) -> Option<&'a str> {
         .max_by_key(|remote| remote.len())
 }
 
-fn fold(name: &str) -> String {
-    name.to_lowercase().replace('ς', "σ")
-}
-
 fn ref_query(query: Option<&str>) -> Result<Option<String>, RpcError> {
     query
         .map(|query| {
@@ -165,7 +161,7 @@ fn ref_query(query: Option<&str>) -> Result<Option<String>, RpcError> {
             if query.is_empty() || query.encode_utf16().count() > 4_096 {
                 return Err(ErrorCode::InvalidParams.into());
             }
-            Ok(fold(query))
+            Ok(fold_ref(query))
         })
         .transpose()
 }
@@ -198,7 +194,7 @@ fn visible_refs(
                     || entry.remote_name.as_deref() == Some("origin")
                         && remote_branch(&entry.name, "origin")
                             .is_some_and(|name| local_names.contains(name)));
-            let folded = fold(&entry.name);
+            let folded = fold_ref(&entry.name);
             (matches_kind && !hidden && query.is_none_or(|query| folded.contains(query)))
                 .then_some((entry, record.last_commit, folded))
         })

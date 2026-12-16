@@ -271,3 +271,140 @@ test("a conflicting pull request offers to resolve instead of merging", async ({
   await expect(id("details-pr-resolve")).toBeVisible();
   await expect(id("details-pr-merge")).toHaveCount(0);
 });
+
+test("an issue in Linked items appears as soon as that issue is ready", async ({ page }) => {
+  const timestamp = new Date().toISOString();
+  const held = Promise.withResolvers<() => void>();
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    route.onMessage((data) => {
+      const { op, id, params } = JSON.parse(String(data));
+      if (op !== "thread.issue.get") return server.send(data);
+      const answer = () => route.send(JSON.stringify({ id, ok: true, result: {
+        display_key: `#${params.key}`, title: `Loaded issue ${params.key}`, state: { category: "open", name: "Open" },
+        author: "reporter", assignees: [], labels: [], updated_at: timestamp, comment_count: 2,
+        states: [], can_set_state: false, created_at: timestamp, body: "", comments: [], comments_truncated: false, linked_pull_requests: [],
+      } }));
+      if (params.key === "1") held.resolve(answer);
+      else answer();
+    });
+    server.onMessage((data) => {
+      const frame = JSON.parse(String(data));
+      const rows = frame.result?.threads ?? (frame.event?.type === "thread_upserted" ? [frame.event.thread] : []);
+      for (const row of rows) row.issues = ["1", "2"].map((key) => ({
+        tracker: "github", host: "github.com", scope: "example/repo", key, project_id: row.project_id, linked_at: timestamp,
+        url: `https://github.com/example/repo/issues/${key}`, display_key: `#${key}`, title: `Issue ${key}`,
+      }));
+      route.send(JSON.stringify(frame));
+    });
+  });
+  await openSeededThread(page);
+  await page.getByTestId("thread-issue-chip").click();
+  const release = await held.promise;
+  const links = page.getByTestId("linked-items");
+  await expect(links).toContainText("Loaded issue 2");
+  await expect(links).not.toContainText("Loaded issue 1");
+  release();
+  await expect(links).toContainText("Loaded issue 1");
+});
+
+test("returning to an existing terminal opens its panel before reattachment", async ({ page }) => {
+  let listings = 0;
+  let attached = 0;
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    const terminal = { terminal_id: "term_slow", thread_id: "", cwd: "/checkout" };
+    route.onMessage((data) => {
+      const { id, op, params } = JSON.parse(String(data));
+      const send = (result: unknown) => route.send(JSON.stringify({ id, ok: true, result }));
+      if (op === "terminal.list") {
+        terminal.thread_id = params.thread_id;
+        if (++listings === 1) send([terminal]);
+      } else if (op === "terminal.attach") {
+        if (++attached === 1) send({ terminal, start: 0, data: "Ready" });
+      } else if (op === "terminal.detach" || op === "terminal.resize") send({});
+      else server.send(data);
+    });
+  });
+  await openSeededThread(page);
+  const toggle = () => page.keyboard.press("ControlOrMeta+j");
+  const panel = page.getByTestId("terminal-panel");
+  await toggle();
+  await expect(panel).toBeVisible();
+  await toggle();
+  await expect(panel).toHaveCount(0);
+  await toggle();
+  await expect(panel).toBeVisible();
+  expect(listings).toBe(1);
+});
+
+test("a terminal reattaches once per connection with its last cursor", async ({ page }) => {
+  const attached: (number | null)[] = [];
+  const terminal = { terminal_id: "term_resume", thread_id: "", cwd: "/checkout" };
+  const first = Promise.withResolvers<() => Promise<void>>();
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    route.onMessage((data) => {
+      const { id, op, params } = JSON.parse(String(data));
+      const send = (result: unknown) => route.send(JSON.stringify({ id, ok: true, result }));
+      if (op === "terminal.list") {
+        terminal.thread_id = params.thread_id;
+        send([terminal]);
+      } else if (op === "terminal.attach") {
+        attached.push(params.after ?? null);
+        const start = params.after ?? 0;
+        send({ terminal, start, data: start === 0 ? "ready" : " again" });
+        first.resolve(() => route.close());
+      } else if (op === "terminal.resize" || op === "terminal.detach") send({});
+      else server.send(data);
+    });
+  });
+  await openSeededThread(page);
+  await page.keyboard.press("ControlOrMeta+j");
+  const terminalView = page.getByTestId("terminal-view");
+  const disconnect = await first.promise;
+  await expect(terminalView).toContainText("ready");
+  await disconnect();
+  await expect(terminalView).toContainText("again");
+  expect(attached).toEqual([null, 5]);
+});
+
+test("a late terminal snapshot from the previous panel cannot replace the reopened panel", async ({ page }) => {
+  const first = Promise.withResolvers<() => void>();
+  const newer = Promise.withResolvers<() => void>();
+  const terminal = { terminal_id: "term_late", thread_id: "", cwd: "/checkout" };
+  let attempts = 0;
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    route.onMessage((data) => {
+      const { id, op, params } = JSON.parse(String(data));
+      const send = (result: unknown) => route.send(JSON.stringify({ id, ok: true, result }));
+      if (op === "terminal.list") {
+        terminal.thread_id = params.thread_id;
+        send([terminal]);
+      } else if (op === "terminal.attach") {
+        if (++attempts === 1) first.resolve(() => send({ terminal, start: 0, data: "outdated snapshot", reset: true }));
+        else {
+          send({ terminal, start: 0, data: "current", reset: true });
+          newer.resolve(() => route.send(JSON.stringify({ stream: "terminal:term_late", seq: 31, event: { type: "output", data: " live" } })));
+        }
+      } else if (op === "terminal.detach" || op === "terminal.resize") send({});
+      else server.send(data);
+    });
+  });
+  await openSeededThread(page);
+  const toggle = () => page.keyboard.press("ControlOrMeta+j");
+  await toggle();
+  const late = await first.promise;
+  await toggle();
+  await expect(page.getByTestId("terminal-panel")).toHaveCount(0);
+  await toggle();
+  const view = page.getByTestId("terminal-view");
+  const update = await newer.promise;
+  await expect(view).toContainText("current");
+  late();
+  update();
+  await expect(view).toContainText("live");
+  await expect(view).toContainText("current");
+  await expect(view).not.toContainText("outdated");
+});

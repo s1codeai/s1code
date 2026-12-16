@@ -1,5 +1,5 @@
 import { signal } from "nsh";
-import { latest, task, watch } from "../../lib/reactive";
+import { latest, shareInFlight, task, watch } from "../../lib/reactive";
 import { reportAsync } from "../../shared/feedback";
 import { currentThread } from "../../store/selection";
 import type { ThreadView, GitSummaryView } from "../../store/types";
@@ -12,6 +12,17 @@ const revisions = signal(0);
 const infoRevisions = signal(0);
 const summaryTurn = latest();
 
+function checkoutState(thread: ThreadView) {
+  const status = thread.gitStatus;
+  return [thread.envId, availableCheckout(thread), status?.headSha, status?.branch,
+    status?.dirtyFiles, status?.workingTree, status?.branchChanges];
+}
+
+const readSummary = shareInFlight(
+  (thread: ThreadView) => JSON.stringify([...checkoutState(thread), thread.busy]),
+  (thread) => gitSummary(thread),
+);
+
 export function availableCheckout(thread: ThreadView | undefined) {
   if (!thread || isScratchThread(thread) || thread.worktreeRemoved || thread.worktreeSetup || thread.worktreeRecovery) return undefined;
   return rootOf(thread);
@@ -20,9 +31,7 @@ export function availableCheckout(thread: ThreadView | undefined) {
 const checkoutKey = (thread: ThreadView) => JSON.stringify([threadKey(thread), availableCheckout(thread)]);
 
 function summaryKey(thread: ThreadView) {
-  const status = thread.gitStatus;
-  return JSON.stringify([checkoutKey(thread),
-    status?.headSha, status?.branch, status?.dirtyFiles, status?.workingTree, status?.branchChanges]);
+  return JSON.stringify([threadKey(thread), ...checkoutState(thread)]);
 }
 
 export function summaryOf(thread: ThreadView | undefined) {
@@ -57,7 +66,7 @@ export function refreshGit(thread: ThreadView | undefined = currentThread()) {
   if (!isOnline(active.envId) || !availableCheckout(active)) return;
   const fresh = summaryTurn();
   const checkout = checkoutKey(active);
-  gitSummary(active)
+  readSummary(active)
     .then((view) => {
       if (!fresh()) return;
       summaries.update((current) => new Map(current).set(threadKey(thread), { checkout, view }));

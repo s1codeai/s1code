@@ -3,7 +3,7 @@ import type { Connection } from "./types";
 
 export const RECONNECT_GRACE_MS = 2_000;
 
-const recovering: Record<Connection, boolean> = {
+export const recovering: Record<Connection, boolean> = {
   available: false,
   connecting: true,
   reconnecting: true,

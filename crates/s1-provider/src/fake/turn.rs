@@ -70,10 +70,8 @@ impl Turn<'_> {
         match command {
             None | Some(DriverCommand::Shutdown) => Err(Stop::Shutdown),
             Some(DriverCommand::Interrupt) => Err(Stop::Interrupted),
-            Some(DriverCommand::Prompt {
-                text, attachments, ..
-            }) => {
-                self.emit(DriverEvent::SteerRejected { text, attachments });
+            Some(DriverCommand::Prompt(prompt)) => {
+                self.emit(DriverEvent::SteerRejected(prompt));
                 Ok(None)
             }
             other => Ok(other),

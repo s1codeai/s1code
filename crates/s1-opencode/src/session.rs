@@ -9,7 +9,7 @@ use s1_protocol::task::InteractionMode;
 use s1_provider::attachment::{SavedAttachment, prompt_text};
 use s1_provider::tool::ToolOutput;
 use s1_provider::{
-    DriverCommand, DriverHandle, EventSink, Instruction, McpServerConfig, SessionConfig,
+    DriverCommand, DriverHandle, EventSink, Instruction, McpServerConfig, Prompt, SessionConfig,
     StartError, TurnOptions,
 };
 use serde_json::{Value, json};
@@ -290,9 +290,7 @@ impl<'a> Session<'a> {
 
     async fn on_command(&mut self, command: DriverCommand) {
         match command {
-            DriverCommand::Prompt {
-                text, attachments, ..
-            } => self.prompt(text, attachments).await,
+            DriverCommand::Prompt(prompt) => self.prompt(prompt).await,
             DriverCommand::Interrupt => {
                 self.interrupt_work().await;
                 self.approvals
@@ -316,14 +314,14 @@ impl<'a> Session<'a> {
         }
     }
 
-    async fn prompt(&mut self, text: String, attachments: Vec<SavedAttachment>) {
+    async fn prompt(&mut self, prompt: Prompt) {
         let delivery = if self.busy {
             Delivery::Steer
         } else {
             self.sync_runtime().await;
             Delivery::Prompt
         };
-        let body = prompt_body(&text, &attachments, delivery).await;
+        let body = prompt_body(&prompt.text, &prompt.attachments, delivery).await;
         match self.send_prompt(body).await {
             Ok(reply) if !self.busy => {
                 self.busy = true;
@@ -331,7 +329,7 @@ impl<'a> Session<'a> {
                 self.prompt_id = reply["data"]["id"].as_str().map(str::to_owned);
             }
             Ok(_) => {}
-            Err(_) if self.busy => self.events.steer_rejected(text, attachments),
+            Err(_) if self.busy => self.events.steer_rejected(prompt),
             Err(error) => {
                 self.events.turn_ended(
                     StopReason::Failed,

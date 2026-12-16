@@ -1,11 +1,12 @@
-import { computed, keymap, resource, Scroll, signal, View, type ViewRef } from "nsh";
+import { computed, keymap, Scroll, signal, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { browseForge, recentForgeList, refreshForge } from "../../store/forge";
+import { progressiveResource } from "../../lib/snapshot";
 import { latest, task, watch } from "../../lib/reactive";
 import { searchOpen } from "../../shared/dialogs";
 import { pending } from "../../lib/timers";
 import { forgePage } from "../../store/selection";
-import { environments, workspaces } from "../../store/session";
+import { environments, projectKey, workspaces } from "../../store/session";
 import type { ForgeEntryView, ForgeListFailureReason, ForgeListKind, ForgeListOptions, ForgeListView, ForgeRepositoryView } from "../../store/types";
 import { DiffCounts } from "../../shared/DiffCounts";
 import { Button } from "../../ui/Button";
@@ -265,14 +266,14 @@ export function ForgeListPage(props: {
     return settle.cancel;
   });
   const request = computed(() => anyOnline() ? JSON.stringify([viewKey(settled()), onlineIds(),
-    workspaces().map((project) => [project.envId, project.projectId, project.workspaceRoot, project.name, project.repositoryIdentity?.canonicalKey])]) : null);
+    workspaces().map((project) => [projectKey(project), project.workspaceRoot, project.name, project.cloneStatus?.phase])]) : null);
   const generation = latest();
   let invalidating = false;
   const snapshot = computed(() => {
     const key = request();
     return key ? recentForgeList(settled().kind, key) : null;
   });
-  const result = resource(request, async (key, info) => {
+  const result = progressiveResource<{ key: string; page: ForgeListView; continuationFailed: boolean }>(request, async (key, info, show) => {
     generation();
     const options = settled();
     const pages = reading().pages;
@@ -280,7 +281,10 @@ export function ForgeListPage(props: {
     invalidating = false;
     const saved = snapshot();
     if (saved?.fresh && !info.refetching && !manual) return { key, page: saved.value, continuationFailed: false };
-    let page = await (manual ? refreshForge(options, key) : browseForge(options, key));
+    const progress = (page: ForgeListView) => {
+      if (!saved && !info.refetching) show({ key, page, continuationFailed: false });
+    };
+    let page = await (manual ? refreshForge(options, key) : browseForge(options, key, false, progress));
     const transient = page.failures.every(({ reason }) => reason === "rateLimited" || reason === "unreachable")
       && (!page.error || page.error === "disconnected" || page.error === "remoteTimeout");
     if ((info.refetching || saved) && !page.rows.length && transient && failedPage(page)) throw new ListRefreshError(page);
@@ -314,7 +318,7 @@ export function ForgeListPage(props: {
   watch(data, (page) => {
     if (!page) return;
     speed.reconcile(page.rows);
-    props.onRepositories(page.repositories);
+    if (!result.loading()) props.onRepositories(page.repositories);
     props.onRows(page.rows);
   });
   const retryMore = () => result()?.continuationFailed === true && !result.error();
@@ -331,6 +335,17 @@ export function ForgeListPage(props: {
     result.mutate({ key, page, continuationFailed });
   });
   const refresh = () => result.refetch();
+  let repositories = new Map<string, string | undefined>();
+  watch(workspaces, (projects) => {
+    const next = new Map(projects.map((project) => [projectKey(project), project.repositoryIdentity?.canonicalKey]));
+    const changed = projects.some((project) => {
+      const key = projectKey(project);
+      const previous = repositories.get(key);
+      return previous !== undefined && previous !== next.get(key);
+    });
+    repositories = next;
+    if (changed && anyOnline()) refresh();
+  });
   const live = useForgeLiveRefresh(props.kind, anyOnline, () => !result.loading() && !more.busy(), refresh);
   const manualRefresh = () => {
     if (!anyOnline() || result.loading() || more.busy()) return;

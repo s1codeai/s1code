@@ -1,3 +1,5 @@
+pub(crate) mod receive;
+
 use std::collections::HashMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -214,6 +216,19 @@ pub fn path_of(dir: &Path, attachment: &Attachment) -> Option<PathBuf> {
     Some(dir.join(relative_path(attachment)))
 }
 
+pub(crate) fn partial_path(dir: &Path, id: &str) -> PathBuf {
+    dir.join(format!("{id}.part"))
+}
+
+pub(crate) fn discard_pending(dir: &Path, id: &str) {
+    if is_pending(id)
+        && let Some(path) = path_by_id(dir, id)
+    {
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(sidecar(&path));
+    }
+}
+
 pub fn path_by_id(dir: &Path, id: &str) -> Option<PathBuf> {
     let parsed = parse_id(id)?;
     if let Some(ext) = parsed.extension {
@@ -244,23 +259,28 @@ fn pending_id(kind: AttachmentKind, name: &str) -> String {
     }
 }
 
-pub fn store_pending_upload(
-    dir: &Path,
+pub(crate) fn pending_attachment(
     name: &str,
     mime_type: &str,
-    bytes: &[u8],
+    size_bytes: u64,
 ) -> Result<Attachment, AttachmentRejection> {
-    let kind = s1_protocol::attachment::check_upload(mime_type, bytes.len() as u64)?;
-    let id = pending_id(kind, name);
-    let attachment = Attachment {
+    let kind = s1_protocol::attachment::check_upload(mime_type, size_bytes)?;
+    Ok(Attachment {
         kind,
-        id,
+        id: pending_id(kind, name),
         name: name.to_owned(),
         mime_type: mime_type.to_ascii_lowercase(),
-        size_bytes: bytes.len() as u64,
+        size_bytes,
         source: None,
-    };
-    let target = dir.join(relative_path(&attachment));
+    })
+}
+
+pub(crate) fn store_pending(
+    dir: &Path,
+    attachment: &Attachment,
+    bytes: &[u8],
+) -> Result<(), AttachmentRejection> {
+    let target = dir.join(relative_path(attachment));
     let part = dir.join(format!("{}.{}.part", attachment.id, uuid::Uuid::new_v4()));
     let written = std::fs::create_dir_all(dir)
         .and_then(|()| std::fs::write(&part, bytes))
@@ -269,7 +289,7 @@ pub fn store_pending_upload(
         let _ = std::fs::remove_file(&part);
         return Err(AttachmentRejection::PersistFailed);
     }
-    Ok(attachment)
+    Ok(())
 }
 
 pub fn readable_by(id: &str, thread: Option<&ThreadId>) -> bool {
@@ -467,17 +487,12 @@ impl Attachments {
         if state.owners.get(id).is_none_or(|entry| entry.key != owner) {
             return Err(DiscardError::NotOwner);
         }
-        if is_pending(id)
-            && let Some(path) = path_by_id(&self.dir(), id)
-        {
-            let _ = std::fs::remove_file(&path);
-            let _ = std::fs::remove_file(sidecar(&path));
-        }
+        discard_pending(&self.dir(), id);
         state.owners.remove(id);
         Ok(())
     }
 
-    fn sweep(&self, dir: &Path) {
+    pub(crate) fn sweep(&self, dir: &Path) {
         {
             let mut state = self.state.locked();
             let now = Instant::now();
@@ -712,7 +727,8 @@ mod tests {
     fn stored_images_are_pending_claimable_and_scoped_to_their_thread() {
         let home = tempfile::tempdir().unwrap();
         let dir = dir(home.path());
-        let image = store_pending_upload(&dir, "Shot.png", "image/PNG", b"png").unwrap();
+        let image = pending_attachment("Shot.png", "image/PNG", 3).unwrap();
+        store_pending(&dir, &image, b"png").unwrap();
         assert!(is_pending(&image.id));
         assert_eq!(image.mime_type, "image/png");
         assert_eq!(
@@ -730,11 +746,11 @@ mod tests {
         ));
         assert!(!readable_by("../secrets", Some(&thread)));
         assert_eq!(
-            store_pending_upload(&dir, "a.svg", "image/svg+xml", b"<svg/>"),
+            pending_attachment("a.svg", "image/svg+xml", 6),
             Err(AttachmentRejection::UnsupportedType)
         );
         assert_eq!(
-            store_pending_upload(&dir, "a.png", "image/png", b""),
+            pending_attachment("a.png", "image/png", 0),
             Err(AttachmentRejection::Unreadable)
         );
     }

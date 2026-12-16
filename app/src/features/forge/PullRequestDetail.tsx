@@ -121,7 +121,7 @@ export function usePullRequestRead(source: () => string | null, load: (key: stri
     const result = await load(key);
     if (!result.panel) throw new PanelError(result);
     return result;
-  }, scope);
+  }, { scope });
   const failure = () => {
     const error = data.error();
     return error instanceof PanelError ? error.failure : undefined;
@@ -178,26 +178,29 @@ function readMessage(online: boolean, loading: boolean) {
 function PullRequestPatch(props: {
   envId: string; read: PullRequestReader; readKey: string | null; head?: string; review: PullRequestReview; canResolve?: boolean; jump?: GuideJump;
 }) {
-  const data = resource(() => props.readKey, async (_, info) => {
-    const result = await props.read("changes");
-    const panel = result.panel;
-    if (!panel) throw new Error("Pull request diff unavailable");
-    const chunks = [panel.patch ?? ""];
+  const data = resource(() => props.readKey, async (scope, info) => {
+    const head = props.head;
+    const chunks: string[] = [];
     const cursors = new Set<string>();
-    let cursor = panel.nextCursor;
-    while (cursor && !info.signal.aborted) {
-      if (cursors.has(cursor)) throw new Error("Repeated pull request diff cursor");
-      cursors.add(cursor);
-      const next = (await props.read("changes", cursor)).panel;
-      if (!next || next.headSha !== panel.headSha) throw new Error("Pull request head changed while loading the diff");
-      chunks.push(next.patch ?? "");
-      cursor = next.nextCursor;
-    }
-    return { patch: chunks.join(""), head: panel.headSha };
+    let cursor: string | undefined;
+    do {
+      const key = JSON.stringify([scope, "changes", cursor]);
+      const saved = info.refetching ? undefined : recentPullRequest(key);
+      const result = saved?.fresh && saved.value.panel?.headSha === head
+        ? saved.value : await props.read("changes", cursor, key);
+      const panel = result.panel;
+      if (!panel) throw new Error("Pull request diff unavailable");
+      if (panel.headSha !== head) throw new Error("Pull request head changed while loading the diff");
+      chunks.push(panel.patch ?? "");
+      cursor = panel.nextCursor ?? undefined;
+      if (cursor && cursors.has(cursor)) throw new Error("Repeated pull request diff cursor");
+      if (cursor) cursors.add(cursor);
+    } while (cursor && !info.signal.aborted);
+    return { patch: chunks.join(""), head, scope };
   });
   const patch = () => {
     const value = data();
-    return props.readKey && value && !data.error() && (!props.head || value.head === props.head) ? value : undefined;
+    return value && value.scope === props.readKey && !data.error() && value.head === props.head ? value : undefined;
   };
   return (
     <If when={patch()} else={
@@ -231,7 +234,7 @@ export function PullRequestDetail(props: DetailProps) {
   const readKey = computed(() => key() ? JSON.stringify([key(), activityRevision(), panel()?.headSha]) : null);
   const writer = useGuideWriter(props, readKey, () => tab() === "guide");
   const pinned = signal<string | null>(null);
-  const codeKey = computed(() => key() && pinned() ? JSON.stringify([props.scopeKey, pinned()]) : null);
+  const codeKey = computed(() => key() && pinned() ? JSON.stringify([identity(), pinned(), panel()?.baseBranch]) : null);
   const activityKey = computed(() => codeKey() && panel()?.permissions && panel()?.headSha === pinned()
     ? JSON.stringify([codeKey(), activityRevision(), panel()?.version]) : null);
   const rejected = signal(false);

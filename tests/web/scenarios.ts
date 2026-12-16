@@ -1,4 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import type { Snapshot } from "./checkout";
+import { call } from "./daemon";
 
 export async function pickScenario(page: Page, model: string, trigger: "new-agent-menu" | "agent-menu" = "new-agent-menu") {
   await page.getByTestId("picker-open-search").click();
@@ -10,12 +12,16 @@ export async function pickScenario(page: Page, model: string, trigger: "new-agen
   await expect(page.getByTestId("picker-panel")).toBeHidden();
 }
 
-export async function startScenario(page: Page, model: string, prompt: string) {
-  await page.goto("/");
-  await page.getByTestId("nav-new").click();
+export async function chooseScenario(page: Page, model: string) {
   await page.getByTestId("new-agent-menu").click();
   await page.getByTestId("new-agent-fake").click();
   await pickScenario(page, model);
+}
+
+export async function startScenario(page: Page, model: string, prompt: string) {
+  await page.goto("/");
+  await page.getByTestId("nav-new").click();
+  await chooseScenario(page, model);
   const input = page.getByTestId("new-input");
   await input.locator("textarea").fill(prompt);
   await expect(input).toContainText(prompt);
@@ -25,10 +31,31 @@ export async function startScenario(page: Page, model: string, prompt: string) {
   await expect(page.getByTestId("conversation")).toBeVisible({ timeout: 15000 });
 }
 
+export const pendingChats = (page: Page) => page.getByTestId("pending-chat").filter({ visible: true });
+
+const threadRow = (page: Page, title: string) => page.getByTestId("sidebar").getByRole("button", { name: title, exact: true });
+
+async function runningChats(page: Page, title: string) {
+  const { result } = await call<Snapshot>(new URL(page.url()).origin, "env.subscribe");
+  return result?.threads.filter((thread) => thread.title === title && ["running", "waiting_approval"].includes(thread.status));
+}
+
 export async function archiveThread(page: Page, title: string) {
-  const row = page.getByTestId("sidebar").getByRole("button", { name: title, exact: true });
+  const row = threadRow(page, title);
   await row.click({ button: "right" });
   await page.getByTestId("thread-menu-archive").click();
+  await expect(row).toHaveCount(0);
+  const message = "an archived chat that keeps running blocks its checkout for later specs, delete it instead";
+  await expect.poll(() => runningChats(page, title), { message }).toEqual([]);
+}
+
+export async function deleteThread(page: Page, title: string) {
+  const row = threadRow(page, title);
+  await row.click({ button: "right" });
+  await page.getByTestId("thread-menu-delete").click();
+  const confirm = page.getByTestId("confirm-accept");
+  await confirm.click();
+  await expect(confirm).toHaveCount(0);
   await expect(row).toHaveCount(0);
 }
 

@@ -1,11 +1,8 @@
-use base64::Engine as _;
-use s1_protocol::attachment::{Attachment, AttachmentRejection, limit_error};
 use s1_protocol::ids::{ClientMsgId, RequestId, ThreadId};
 use s1_protocol::model::now_ms;
 use s1_protocol::ops::{
-    AttachmentImageParams, AttachmentUploadParams, HtmlRenderContent, HtmlRenderParams,
-    MessageAccepted, MessageSendParams, QuestionAnswerParams, SecretAnswerParams,
-    WorkspaceImageContent,
+    HtmlRenderContent, HtmlRenderParams, MessageAccepted, MessageSendParams, QuestionAnswerParams,
+    SecretAnswerParams,
 };
 use s1_protocol::permission::Decision;
 use s1_protocol::settings::FollowUp;
@@ -14,10 +11,6 @@ use s1_protocol::{ErrorCode, RpcError};
 use super::Engine;
 use crate::store::{Enqueued, NewMessage, PermissionStatus};
 use crate::worktree::recovery::RestoreRequest;
-
-fn rejected(reason: AttachmentRejection) -> RpcError {
-    RpcError::new(ErrorCode::AttachmentRejected).with("reason", reason.as_str())
-}
 
 impl Engine {
     pub(crate) fn mutate_queue(
@@ -141,6 +134,34 @@ impl Engine {
             s1_protocol::item::DelegationStatus::Cancelled
         };
         self.interrupt(thread_id);
+        self.stop_related(thread_id, outcome)
+    }
+
+    pub(crate) fn cancel_turn(
+        &self,
+        target: &s1_protocol::ops::CancelTurnParams,
+    ) -> Result<(), RpcError> {
+        if !self
+            .store()
+            .stop_if_current(&target.thread_id, &target.turn_id)?
+        {
+            return Ok(());
+        }
+        self.runtime(&target.thread_id)
+            .send(crate::runtime::Command::Cancel(Some(
+                target.turn_id.clone(),
+            )));
+        self.stop_related(
+            &target.thread_id,
+            s1_protocol::item::DelegationStatus::Interrupted,
+        )
+    }
+
+    fn stop_related(
+        &self,
+        thread_id: &ThreadId,
+        outcome: s1_protocol::item::DelegationStatus,
+    ) -> Result<(), RpcError> {
         self.stop_pull_request_watches(thread_id)?;
         crate::mcp::delegation::stop_children(self, thread_id, outcome).map_err(|err| {
             tracing::warn!(thread = %thread_id, "stopping delegated tasks failed: {err}");
@@ -167,6 +188,65 @@ impl Engine {
         self: &std::sync::Arc<Self>,
         params: MessageSendParams,
     ) -> Result<MessageAccepted, RpcError> {
+        self.accept_once(params, None).await
+    }
+
+    pub(crate) async fn dispatch_message(
+        self: &std::sync::Arc<Self>,
+        params: s1_protocol::ops::MessageDispatchParams,
+    ) -> Result<MessageAccepted, RpcError> {
+        let message = &params.message;
+        let _guard = self
+            .reserve_request(&format!(
+                "dispatch/{}/{}",
+                message.thread_id, message.client_msg_id
+            ))
+            .await;
+        let (digest, session) = self.command_digest(&message.client_msg_id, &params)?;
+        self.accept_once(
+            params.message,
+            Some(crate::store::Dispatch {
+                configuration: params.configuration,
+                digest,
+                session,
+            }),
+        )
+        .await
+    }
+
+    async fn accept_once(
+        self: &std::sync::Arc<Self>,
+        params: MessageSendParams,
+        dispatch: Option<crate::store::Dispatch>,
+    ) -> Result<MessageAccepted, RpcError> {
+        let thread = self.store().thread(&params.thread_id)?;
+        let existing = match &dispatch {
+            Some(receipt) => self.store().dispatch_replay(
+                &params.thread_id,
+                &params.client_msg_id,
+                &receipt.digest,
+            )?,
+            None => self
+                .store()
+                .accepted_item(&params.thread_id, &params.client_msg_id)?,
+        };
+        if let Some(item_id) = existing {
+            let queued = self
+                .store()
+                .queued(&params.thread_id)?
+                .iter()
+                .any(|e| e.item_id == item_id);
+            return Ok(MessageAccepted {
+                item_id,
+                duplicate: true,
+                queued,
+            });
+        }
+        if dispatch.as_ref().is_some_and(|receipt| {
+            thread.organization.configuration != receipt.configuration || thread.archived
+        }) {
+            return Err(ErrorCode::ThreadChanged.into());
+        }
         if params.fresh_context
             && !self
                 .store()
@@ -176,7 +256,6 @@ impl Engine {
             return Err(RpcError::new(ErrorCode::ContextTransferPending)
                 .with("thread_id", params.thread_id.to_string()));
         }
-        let thread = self.store().thread(&params.thread_id)?;
         let mode = params
             .follow_up
             .unwrap_or_else(|| self.settings().project_follow_up(&thread.project_id));
@@ -196,6 +275,7 @@ impl Engine {
         };
         let attachments = self.claim_attachments(&params.thread_id, &params.attachments)?;
         let message = NewMessage {
+            dispatch,
             own_turn: true,
             show_pending: target.is_none(),
             fresh_context: params.fresh_context,
@@ -207,6 +287,10 @@ impl Engine {
             .enqueue_for_delivery(&params.thread_id, &params.client_msg_id, message)
             .await;
         let (accepted, entry) = accepted.inspect_err(|_| self.forget_claimed(&attachments))?;
+        if accepted.duplicate {
+            self.forget_claimed(&attachments);
+            return Ok(accepted);
+        }
         if let (Some(entry), Some(target)) = (&entry, target) {
             self.steer_queued(&params.thread_id, &entry.turn_id, &target);
         }
@@ -223,44 +307,18 @@ impl Engine {
         Ok(accepted)
     }
 
-    pub(crate) fn upload_attachment(
+    pub(crate) fn command_output(
         &self,
-        params: AttachmentUploadParams,
-    ) -> Result<Attachment, RpcError> {
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(params.data_base64.as_bytes())
-            .map_err(|_| rejected(AttachmentRejection::Unreadable))?;
-        crate::attachments::store_pending_upload(
-            &self.mcp().attachments.dir(),
-            &params.name,
-            &params.mime_type,
-            &bytes,
-        )
-        .map_err(rejected)
-    }
-
-    pub(crate) fn read_attachment_image(
-        &self,
-        params: &AttachmentImageParams,
-    ) -> Result<WorkspaceImageContent, RpcError> {
-        if let Some(thread_id) = &params.thread_id {
-            self.store().thread(thread_id)?;
-        }
-        let missing = || RpcError::not_found("attachment", &params.attachment_id);
-        if !crate::attachments::readable_by(&params.attachment_id, params.thread_id.as_ref()) {
-            return Err(missing());
-        }
-        let path =
-            crate::attachments::path_by_id(&self.mcp().attachments.dir(), &params.attachment_id)
-                .ok_or_else(missing)?;
-        let mime_type = s1_protocol::attachment::workspace_image_mime(&path.to_string_lossy())
-            .filter(|mime| s1_protocol::attachment::is_native_image_mime(mime))
-            .ok_or_else(missing)?;
-        let bytes = std::fs::read(&path).map_err(|_| missing())?;
-        Ok(WorkspaceImageContent {
-            mime_type: mime_type.to_owned(),
-            data_base64: base64::engine::general_purpose::STANDARD.encode(bytes),
-        })
+        params: &s1_protocol::ops::CommandOutputParams,
+    ) -> Result<s1_protocol::item::CommandOutput, RpcError> {
+        let Some(s1_protocol::item::Item {
+            body: s1_protocol::item::ItemBody::ExecCommand { output, .. },
+            ..
+        }) = self.store().item(&params.thread_id, &params.item_id)?
+        else {
+            return Err(RpcError::not_found("command", &params.item_id));
+        };
+        Ok(output)
     }
 
     pub fn read_html_render(
@@ -279,42 +337,6 @@ impl Engine {
             next_offset: chunk.next_offset,
         })
         .ok_or_else(|| RpcError::not_found("html_render", &params.attachment_id))
-    }
-
-    fn claim_attachments(
-        &self,
-        thread_id: &ThreadId,
-        attachments: &[Attachment],
-    ) -> Result<Vec<Attachment>, RpcError> {
-        if attachments.is_empty() {
-            return Ok(Vec::new());
-        }
-        if limit_error(attachments).is_some() {
-            return Err(rejected(AttachmentRejection::Limit));
-        }
-        let thread = self.store().thread(thread_id)?;
-        let supported = self
-            .launcher()
-            .capabilities(&thread.agent_id)
-            .is_some_and(|caps| {
-                attachments
-                    .iter()
-                    .all(|item| caps.attachments.contains(&item.kind))
-            });
-        if !supported {
-            return Err(rejected(AttachmentRejection::UnsupportedByAgent));
-        }
-        crate::attachments::claim(&self.mcp().attachments.dir(), thread_id, attachments)
-            .map_err(|_| rejected(AttachmentRejection::Unavailable))
-    }
-
-    fn forget_claimed(&self, attachments: &[Attachment]) {
-        let dir = self.mcp().attachments.dir();
-        for attachment in attachments {
-            if let Some(path) = crate::attachments::path_of(&dir, attachment) {
-                let _ = std::fs::remove_file(path);
-            }
-        }
     }
 
     pub(crate) fn cancel_run(&self, thread_id: &ThreadId) -> Result<(), RpcError> {

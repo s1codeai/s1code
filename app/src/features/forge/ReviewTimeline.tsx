@@ -8,6 +8,7 @@ import { IconButton } from "../../ui/IconButton";
 import { Menu, MenuItem, MenuTrigger } from "../../ui/Menu";
 import { Markdown } from "../../ui/Markdown";
 import { Txt } from "../../ui/Txt";
+import { VirtualRows } from "../../ui/VirtualRows";
 import { openWebLink } from "../thread/open";
 import { discussionContext } from "./handoff";
 import { ageOf, reviewStatus } from "./PullRequestContent";
@@ -34,7 +35,7 @@ function ReviewComment(props: { item: ReviewCommentView; review: PullRequestRevi
 export function ReviewThread(props: { thread: ReviewThreadView; review: PullRequestReview; canResolve: boolean }) {
   const expanded = signal(false);
   const location = () => props.thread.line ? `${props.thread.path}:${props.thread.line}` : props.thread.path;
-  const reply = signal<string | null>(null);
+  const reply = props.review.replyFor(props.thread.id);
   const send = task(async () => {
     const body = reply()?.trim();
     if (body && await props.review.write((target, head) => pullRequestReplyToThread(target, head, { threadId: props.thread.id, body }))) reply.set(null);
@@ -152,26 +153,32 @@ export function ReviewTimeline(props: {
       (filter() === "comments" ? row.kind === "comment" : row.kind === "thread" && !row.item.resolved))
       .sort((a, b) => ((Date.parse(b.time) || 0) - (Date.parse(a.time) || 0)) * (order() === "newest" ? 1 : -1));
   });
+  const posted = computed(() => {
+    if (!props.postedId) return undefined;
+    const index = rows().findIndex((row) => row.id === `c-${props.postedId}`);
+    return index >= 0 ? index : undefined;
+  });
   const contents = () => <View class="group relative gap-2">
     <If when={props.summary && unresolved()}><Txt size="small" tone="warning">{t("forge.unresolvedCount", { count: unresolved() })}</Txt></If>
     <If when={props.summary ? props.review.activityValue() : null}>
       {(value) => <ReviewReactions values={value().reactions} allowed={props.review.writable()}
         save={(content, reacted) => props.review.react({ content, reacted })} />}
     </If>
-    <Each of={rows()} key={(row) => row.id}>
+    <VirtualRows each={rows()} keyExtractor={(row) => row.id} estimatedItemSize={88} contentClass="gap-2" initialScrollIndex={posted()}>
       {(row) => {
+        type Row = ReturnType<typeof rows>[number];
+        const as = <Kind extends Row["kind"]>() => row() as Extract<Row, { kind: Kind }>;
         const content = {
-          check: () => { const value = row(); return value.kind === "check" ? <CheckGroup group={value.item} /> : <></>; },
-          request: () => { const value = row(); return value.kind === "request" ? <RequestEvent item={value.item} /> : <></>; },
-          comment: () => { const value = row(); return value.kind === "comment" ? <ReviewComment item={props.review.activityValue()?.comments.find((item) => item.id === value.item.id) ?? value.item} review={props.review} /> : <></>; },
-          thread: () => { const value = row(); return value.kind === "thread" ? <ReviewThread thread={props.review.activityValue()?.threads.find((item) => item.id === value.item.id) ?? value.item} review={props.review}
-            canResolve={props.canResolve === true} /> : <></>; },
+          check: () => <CheckGroup group={as<"check">().item} />,
+          request: () => <RequestEvent item={as<"request">().item} />,
+          comment: () => <ReviewComment item={as<"comment">().item} review={props.review} />,
+          thread: () => <ReviewThread thread={as<"thread">().item} review={props.review} canResolve={props.canResolve === true} />,
           commit: () => {
-            const value = row();
-            return value.kind === "commit" ? <View class="gap-0.5">
-              <Txt weight="medium" size="small">{value.item.title}</Txt>
-              <Txt tone="3" size="small">{[value.item.sha.slice(0, 7), value.item.author, ageOf(value.time)].filter(Boolean).join(" · ")}</Txt>
-            </View> : <></>;
+            const value = () => as<"commit">().item;
+            return <View class="gap-0.5">
+              <Txt weight="medium" size="small">{value().title}</Txt>
+              <Txt tone="3" size="small">{[value().sha.slice(0, 7), value().author, ageOf(row().time)].filter(Boolean).join(" · ")}</Txt>
+            </View>;
           },
         };
         let view: ViewRef | undefined;
@@ -179,7 +186,7 @@ export function ReviewTimeline(props: {
           if (view && row().kind === "comment" && row().id === `c-${props.postedId}`) props.revealPosted?.(view);
         }}>{content[row().kind]()}</View>;
       }}
-    </Each>
+    </VirtualRows>
     <If when={!props.summary && props.review.activityValue()?.eventsTruncated}>
       <Txt tone="3" size="small">{t("review.eventsTruncated")}</Txt>
     </If>

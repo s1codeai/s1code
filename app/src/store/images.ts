@@ -3,6 +3,7 @@ import { Client } from "s1-native";
 import { snapshotResource } from "../lib/snapshot";
 import { isHostPath, isOnline, rootOf, threadOf } from "./session";
 import type { ThreadRef } from "./types";
+import { watchUploads } from "./uploads";
 
 type ImageTarget =
   | (ThreadRef & { kind: "workspace"; path: string; revision?: string })
@@ -12,7 +13,7 @@ type ImageTarget =
 function imageKey(target: ImageTarget) {
   const { kind, envId, threadId } = target;
   switch (target.kind) {
-    case "attachment": return JSON.stringify([kind, envId, threadId, target.id]);
+    case "attachment": return Client.attachmentImageKey(envId, threadId, target.id);
     case "tool": return JSON.stringify([kind, envId, threadId, target.itemId, target.index, target.updatedAt]);
     case "workspace": {
       const thread = isHostPath(target.path) ? undefined : threadOf(target.threadId, envId);
@@ -49,11 +50,22 @@ export function chatImage(source: () => ImageTarget | string | null) {
     const value = target();
     return value ? imageKey(value) : null;
   });
-  const online = computed(() => {
+  const attachment = computed(() => {
     const value = target();
-    return value && isOnline(value.envId) ? key() : null;
+    return value?.kind === "attachment" ? value.id : null;
   });
-  const image = snapshotResource<string | null>(online, (id) => Client.recentImage(id, target()?.kind === "workspace"), async (id) => {
+  const uploads = watchUploads(() => {
+    const id = attachment();
+    return id === null ? [] : [id];
+  });
+  const readable = computed(() => {
+    const value = target();
+    if (!value) return null;
+    const upload = uploads()[attachment() ?? ""];
+    if (upload?.stage === "reading") return null;
+    return upload?.local || isOnline(value.envId) ? key() : null;
+  });
+  const image = snapshotResource<string | null>(readable, (id) => Client.recentImage(id, target()?.kind === "workspace"), async (id) => {
     const value = target();
     if (!value) return null;
     return (await sharedRead(value, id)) ?? null;
@@ -61,7 +73,7 @@ export function chatImage(source: () => ImageTarget | string | null) {
   const shown = computed<{ key: string; url: string | null | undefined } | null>((previous) => {
     const id = key();
     if (!id) return null;
-    if (!online()) return previous?.key === id ? previous : null;
+    if (!readable()) return previous?.key === id ? previous : null;
     return { key: id, url: image.error() ? null : image() };
   });
   return {

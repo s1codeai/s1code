@@ -12,6 +12,7 @@ use crate::terminal::TerminalEvent;
 
 pub trait Op {
     const NAME: &'static str;
+    const VALIDATOR: Option<crate::conditional::Validator<Self::Output>> = None;
     type Params: Serialize + DeserializeOwned;
     type Output: Serialize + DeserializeOwned;
 }

@@ -121,8 +121,7 @@ pub struct TailRequest {
 #[derive(Debug)]
 pub struct Steer {
     pub uuid: String,
-    pub text: String,
-    pub attachments: Vec<s1_provider::SavedAttachment>,
+    pub prompt: s1_provider::Prompt,
 }
 
 #[derive(Debug, Default)]

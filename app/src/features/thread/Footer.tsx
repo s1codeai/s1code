@@ -21,7 +21,8 @@ export function turnHover(scope: ThreadScope, turnId: () => string | undefined) 
 export function Footer(props: { itemId: string; endedAt: number }) {
   const scope = ThreadScopeContext();
   const turnId = () => scope.item(props.itemId)?.turnId;
-  const latest = () => scope.turns().at(-1)?.turnId === turnId();
+  const followed = () => scope.item(scope.itemIds().at(-1) ?? "")?.delivery !== undefined;
+  const latest = () => !followed() && scope.turns().at(-1)?.turnId === turnId();
   const shown = () => isNarrow() || latest() || hoveredTurn() === turnKey(scope, turnId());
   return (
     <View

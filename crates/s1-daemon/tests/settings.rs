@@ -411,6 +411,78 @@ async fn custom_provider_routing_and_login_use_the_instance_configuration() {
 }
 
 #[tokio::test]
+async fn project_edits_can_use_the_event_sequence_or_the_full_legacy_reply() {
+    use s1_protocol::ops::{EditParams, EnvEdit, ProjectReceipt};
+
+    let h = harness(Duration::ZERO).await;
+    let mut events = h.engine.hub().subscribe_env();
+    let id = &h.project.project_id;
+    for receipt_only in [true, false] {
+        let name = if receipt_only {
+            "Optimistic"
+        } else {
+            "Confirmed"
+        };
+        let edit = EditParams {
+            change: ProjectUpdateParams {
+                project_id: id.clone(),
+                name: Some(name.to_owned()),
+                default_agent_id: None,
+                worktree_sparse_patterns_path: None,
+            },
+            receipt_only,
+        };
+        let ack = h
+            .client
+            .request::<EnvEdit<ProjectUpdate>>(&edit)
+            .await
+            .unwrap();
+        let event = events.try_recv().unwrap();
+        assert!(matches!(event.env_event(),
+            Some(EnvEvent::ProjectUpserted { project }) if project.project_id == *id && project.name == name));
+        match ack {
+            ProjectReceipt::Applied { applied_seq } => {
+                assert!(receipt_only);
+                assert_eq!(applied_seq, event.seq);
+            }
+            ProjectReceipt::Legacy(project) => {
+                assert!(!receipt_only);
+                assert_eq!(project.project_id, *id);
+                assert_eq!(project.name, name);
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_diff_preference_does_not_publish_the_provider_catalog() {
+    let h = harness(Duration::ZERO).await;
+    let mut events = h.engine.hub().subscribe_env();
+    let edit = s1_protocol::ops::EditParams {
+        change: serde_json::from_value(serde_json::json!({"diff":{"wrap_lines":false}})).unwrap(),
+        receipt_only: true,
+    };
+    let receipt = h
+        .client
+        .request::<s1_protocol::ops::EnvEdit<SettingsUpdate>>(&edit)
+        .await
+        .unwrap();
+    let first = events.try_recv().unwrap();
+    assert_eq!(
+        serde_json::to_value(receipt).unwrap(),
+        serde_json::json!({"applied_seq":first.seq})
+    );
+    assert!(matches!(
+        first.env_event(),
+        Some(EnvEvent::SettingsChanged { settings }) if !settings.diff.wrap_lines
+    ));
+    assert!(matches!(
+        events.try_recv(),
+        Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+    ));
+}
+
+#[tokio::test]
 async fn diff_preferences_are_patched_and_published() {
     let mut h = harness(Duration::ZERO).await;
     h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();

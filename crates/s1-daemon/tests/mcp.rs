@@ -2977,7 +2977,7 @@ impl SecretHarness {
         self.h
             .engine
             .store()
-            .update_thread(&patch, now_ms())
+            .update_thread(&patch, None, now_ms())
             .unwrap();
     }
 }

@@ -1,11 +1,14 @@
 import { Notifications } from "nsh";
 import { t } from "nsh/i18n";
 import { prefs } from "../settings/prefs";
-import { approvals, onApprovalsChanged, onThreadsChanged, settingsIn, threads } from "../../store/session";
+import { approvals, onApprovalsChanged, onThreadsChanged, settingsIn, threadKey, threadOf, threads } from "../../store/session";
+import { mainFeed, sideFeed } from "../../store/feed";
 import { openThread } from "../../store/selection";
+import { onDeliveryFailure } from "../../store/threads";
 import type { ApprovalView, ThreadStatus, ThreadView } from "../../store/types";
 import { approvalSubject } from "../composer/approvalText";
 import { agentName } from "../../shared/names";
+import { failureText } from "../../shared/failures";
 import { watchReviewGuides } from "../../store/reviewGuides";
 import { showToast } from "../../ui/Toast";
 import { guideKey, shownGuide } from "../forge/guide/writer";
@@ -64,13 +67,31 @@ export function watchApprovals(reveal: () => void) {
   }
 }
 
+export function watchDeliveryFailures(reveal: () => void) {
+  onDeliveryFailure(({ envId, threadId, result }) => {
+    if ([mainFeed, sideFeed].some((feed) => feed.envId() === envId && feed.threadId() === threadId)) return;
+    showToast(() => failureText(result.code, result.detail), {
+      tone: "error",
+      key: `delivery:${envId}/${threadId}`,
+      detail: () => threadOf(threadId, envId)?.title ?? "",
+      action: {
+        label: () => t("link.openChat"),
+        onPress: () => {
+          reveal();
+          openThread(threadId, envId);
+        },
+      },
+    });
+  });
+}
+
 const unsettled = (thread: ThreadView) => thread.busy || thread.backgroundWaiting;
 
 export function finishedThreads(previous: ThreadView[], next: ThreadView[]): ThreadView[] {
-  const pending = new Set(previous.filter(unsettled).map((thread) => thread.threadId));
+  const pending = new Set(previous.filter(unsettled).map(threadKey));
   return next.filter(
     (thread) =>
-      pending.has(thread.threadId) &&
+      pending.has(threadKey(thread)) &&
       finished.has(thread.status) &&
       (thread.status === "failed" || !thread.backgroundWaiting) &&
       !thread.parentThreadId,

@@ -6,6 +6,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use s1_protocol::ids::ItemId;
 use serde_json::Value;
 use tokio::io::{BufReader, DuplexStream, ReadHalf, WriteHalf};
 #[cfg(unix)]
@@ -14,7 +15,7 @@ use tokio::{
     net::{UnixListener, UnixStream},
 };
 
-use crate::driver::{DriverCommand, DriverEvent, DriverHandle};
+use crate::driver::{DriverCommand, DriverEvent, DriverHandle, Prompt};
 use crate::stdio::JsonLines;
 
 pub const WAIT: Duration = Duration::from_secs(15);
@@ -110,6 +111,14 @@ pub async fn until(
         if stop {
             return events;
         }
+    }
+}
+
+pub fn user_prompt(text: &str) -> Prompt {
+    Prompt {
+        messages: vec![ItemId::new()],
+        text: text.into(),
+        ..Prompt::default()
     }
 }
 

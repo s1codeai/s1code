@@ -3,7 +3,7 @@ import { inputAge, noteInput } from "../../lib/input";
 import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { windowFocused } from "../../lib/windowFocus";
-import { onThreadsChanged } from "../../store/session";
+import { onThreadsChanged, threadKey } from "../../store/session";
 
 const idle = 360_000;
 const lastRead = new Map<string, number>();
@@ -36,9 +36,9 @@ export function useForgeLiveRefresh(key: string, enabled: () => boolean, ready: 
   });
   watch(ready, (available) => { if (available && turnPending) read(true); });
   cleanup(onThreadsChanged((before, after) => {
-    const running = new Set(before.filter((thread) => thread.busy).map((thread) => JSON.stringify([thread.envId, thread.threadId])));
+    const running = new Set(before.filter((thread) => thread.busy).map(threadKey));
     if (after.some((thread) => !thread.busy && (thread.status === "completed" || thread.status === "failed")
-      && running.has(JSON.stringify([thread.envId, thread.threadId])))) read(true);
+      && running.has(threadKey(thread)))) read(true);
   }));
   return { interacted, read: () => lastRead.set(key, Date.now()) };
 }

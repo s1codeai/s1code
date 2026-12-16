@@ -164,6 +164,10 @@ pub struct VcsRef {
     pub worktree_path: Option<String>,
 }
 
+pub fn fold_ref(name: &str) -> String {
+    name.to_lowercase().replace('ς', "σ")
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VcsListRefsResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -8,9 +8,13 @@ pub fn configure(system: nsh_core::prelude::System) {
     #[cfg(not(target_arch = "wasm32"))]
     let _ = system;
 }
+use s1_client_core::net::remote::Sending;
+use s1_client_core::upload::{Fault, Partial};
 use s1_client_core::{ClientStore, Link};
+use s1_protocol::attachment::Attachment;
 use s1_protocol::ids::ThreadId;
-use s1_protocol::ops::{ThreadHistory, ThreadHistoryParams};
+use s1_protocol::ops::{HistoryWindow, ThreadHistory, ThreadHistoryParams};
+use s1_protocol::ops::{Timeline, TimelineParams};
 
 use crate::bridge::ActionResult;
 use crate::state::{STATE, replace};
@@ -43,14 +47,12 @@ pub fn local_environment_enabled() -> bool {
     })
 }
 #[cfg(target_arch = "wasm32")]
-pub use web::{client_msg_id, closed, opened, receive};
+pub use web::{client_msg_id, closed, name_page, opened, receive};
 
 #[cfg(not(target_arch = "wasm32"))]
 use native::history_failed;
 #[cfg(target_arch = "wasm32")]
 use web::history_failed;
-
-const HISTORY_PAGE: u32 = 50;
 
 #[derive(Clone)]
 pub enum Session {
@@ -91,6 +93,31 @@ impl Session {
             Self::Dev(s) => s.unwatch(id),
         }
     }
+    pub fn upload_lanes(&self) -> usize {
+        match self {
+            Self::Network(s) => s.upload_lanes(),
+            #[cfg(target_arch = "wasm32")]
+            Self::Dev(_) => 1,
+        }
+    }
+    pub async fn upload(
+        &self,
+        sending: Sending,
+        report: impl FnMut(&Partial),
+    ) -> Result<Attachment, Fault> {
+        match self {
+            Self::Network(s) => s.upload(sending, report).await,
+            #[cfg(target_arch = "wasm32")]
+            Self::Dev(s) => s.upload(sending).await,
+        }
+    }
+    pub fn discard_uploads(&self, ids: &[String]) -> bool {
+        match self {
+            Self::Network(s) => s.discard_uploads(ids),
+            #[cfg(target_arch = "wasm32")]
+            Self::Dev(_) => true,
+        }
+    }
 }
 
 pub struct Live {
@@ -99,6 +126,14 @@ pub struct Live {
     pub store: ClientStore,
     pub link: Link,
     pub session: Option<Session>,
+}
+
+impl Live {
+    pub fn enabled(&self) -> bool {
+        self.remote
+            .as_ref()
+            .is_none_or(|entry| entry.status.preferences.enabled)
+    }
 }
 
 pub fn with_live<T>(env_id: &str, f: impl FnOnce(&mut Live) -> T) -> Option<T> {
@@ -116,9 +151,18 @@ fn install(env_id: &str, live: Live) -> u64 {
     generation
 }
 
+pub fn resume(env_id: &str) {
+    crate::terminal::reattach(env_id);
+    crate::uploads::start(env_id);
+    crate::actions::resume_messages(env_id);
+}
+
 pub fn watch(env_id: &str, thread_id: &str) {
     let id = ThreadId::from_raw(thread_id);
     let resume = with_live(env_id, |live| {
+        if let Some(outbox) = live.store.pending(&id) {
+            outbox.expect_snapshot();
+        }
         let after = live
             .store
             .thread(&id)
@@ -141,13 +185,17 @@ pub fn has_more(env_id: &str, thread_id: &str) -> bool {
     with_live(env_id, |live| {
         live.store
             .thread(&ThreadId::from_raw(thread_id))
-            .is_some_and(|t| t.has_more_before)
+            .is_some_and(|t| t.has_earlier())
     })
     .unwrap_or(false)
 }
 
-pub async fn load_older(env_id: &str, session: Session, thread_id: String) -> ActionResult {
+pub async fn load_older(env_id: &str, thread_id: String) -> ActionResult {
     let id = ThreadId::from_raw(thread_id);
+    if let Some(change) = with_live(env_id, |live| live.store.reveal_earlier(&id)).flatten() {
+        publish(env_id, &change);
+        return ActionResult::ok();
+    }
     let generation = with_live(env_id, |live| live.generation);
     let before = with_live(env_id, |live| {
         live.store
@@ -159,22 +207,30 @@ pub async fn load_older(env_id: &str, session: Session, thread_id: String) -> Ac
     let Some(before_item) = before else {
         return ActionResult::ok();
     };
-    let params = ThreadHistoryParams {
-        thread_id: id.clone(),
-        before_item,
-        limit: HISTORY_PAGE,
+    let Some(session) = session(env_id) else {
+        return ActionResult::failed(s1_protocol::ErrorCode::Disconnected);
     };
-    match session.request::<ThreadHistory>(&params).await {
+    let params = TimelineParams {
+        read: ThreadHistoryParams {
+            thread_id: id.clone(),
+            before_item,
+            limit: HistoryWindow::EARLIER.items,
+        },
+        compact_commands: true,
+        coalesce_events: false,
+    };
+    match session.request::<Timeline<ThreadHistory>>(&params).await {
         Ok(page) => {
             if with_live(env_id, |live| live.generation) != generation {
                 return ActionResult::failed(s1_protocol::ErrorCode::Disconnected);
             }
-            let change = with_live(env_id, |live| {
-                live.store
-                    .prepend_history(&id, page.items, page.turns, page.has_more)
-            });
-            if let Some(change) = change {
-                publish(env_id, &change);
+            if let Some(change) = with_live(env_id, |live| {
+                live.store.prepend_history(&params.read, page)
+            }) {
+                match change {
+                    Ok(change) => publish(env_id, &change),
+                    Err(code) => return ActionResult::failed(code),
+                }
             }
             ActionResult::ok()
         }

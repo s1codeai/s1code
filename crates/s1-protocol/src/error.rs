@@ -11,7 +11,9 @@ string_enum! {
         InvalidParams => "invalid_params",
         NotFound => "not_found",
         AlreadyExists => "already_exists",
+        ServerBusy => "server_busy",
         ThreadBusy => "thread_busy",
+        ThreadChanged => "thread_changed",
         CheckoutBusy => "checkout_busy",
         GitCommitHookFailed => "git_commit_hook_failed",
         GitInitFailed => "git_init_failed",
@@ -92,6 +94,11 @@ impl RpcError {
             .get("retryable")
             .is_none_or(|value| value == true)
     }
+
+    pub fn settles(&self, may_have_arrived: bool) -> bool {
+        self.code != ErrorCode::Disconnected
+            && !(may_have_arrived && self.code == ErrorCode::ServerBusy)
+    }
 }
 
 impl From<ErrorCode> for RpcError {
@@ -112,6 +119,18 @@ mod tests {
             json,
             serde_json::json!({ "code": "thread_busy", "params": { "thread_id": "thr_1" } })
         );
+    }
+
+    #[test]
+    fn a_host_too_busy_to_look_says_nothing_about_an_earlier_attempt() {
+        for (code, first, later) in [
+            (ErrorCode::Disconnected, false, false),
+            (ErrorCode::ServerBusy, true, false),
+            (ErrorCode::ThreadBusy, true, true),
+        ] {
+            let error = RpcError::new(code);
+            assert_eq!((error.settles(false), error.settles(true)), (first, later));
+        }
     }
 
     #[test]

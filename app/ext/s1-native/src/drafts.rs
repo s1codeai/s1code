@@ -1,5 +1,8 @@
 use std::cell::RefCell;
+use std::collections::HashSet;
 
+use crate::state::{LOCAL, STATE};
+use crate::uploads;
 use crate::view::item::{AttachmentView, attachment};
 use nsh_core::prelude::*;
 use s1_client_core::draft::{Draft, DraftStore};
@@ -21,11 +24,18 @@ pub fn new_thread_key(env_id: &str, checkout: Option<&str>) -> String {
 }
 
 pub fn key(env_id: &str, thread_id: &str) -> String {
-    if env_id == crate::state::LOCAL {
+    if env_id == LOCAL {
         thread_id.to_owned()
     } else {
         format!("{env_id}/{thread_id}")
     }
+}
+
+fn env_of(key: &str) -> &str {
+    key.split_once('/')
+        .map(|(env_id, _)| env_id)
+        .filter(|env_id| *env_id != NEW_THREAD)
+        .unwrap_or(LOCAL)
 }
 
 pub fn forget(env_id: &str) {
@@ -47,15 +57,42 @@ pub enum DraftRestore {
 }
 
 pub fn restore(saved: &str) -> DraftRestore {
-    match DRAFTS.with_borrow_mut(|drafts| drafts.restore(saved)) {
-        Ok(true) => DraftRestore::Complete,
-        Ok(false) => DraftRestore::Partial,
-        Err(_) => DraftRestore::Failed,
+    let (result, files) = DRAFTS.with_borrow_mut(|drafts| {
+        let result = match drafts.restore(saved) {
+            Ok(true) => DraftRestore::Complete,
+            Ok(false) => DraftRestore::Partial,
+            Err(_) => return (DraftRestore::Failed, Vec::new()),
+        };
+        (result, drafts.take_stored())
+    });
+    for (key, file, remote) in files {
+        uploads::restore(env_of(&key), file, remote);
     }
+    result
 }
 
 pub fn snapshot() -> Option<String> {
-    DRAFTS.with_borrow(|drafts| serde_json::to_string(drafts).ok())
+    let unsent = STATE.with_borrow(|state| {
+        let mut unsent = Vec::new();
+        for (env_id, live) in &state.slots {
+            for (thread, outbox) in live.store.outboxes() {
+                let key = key(env_id, thread.as_str());
+                unsent.extend(outbox.unsent().map(|draft| (key.clone(), draft.clone())));
+            }
+        }
+        unsent
+    });
+    DRAFTS.with_borrow(|drafts| drafts.persisted(unsent, uploads::remote_id).ok())
+}
+
+pub fn holders() -> (HashSet<String>, HashSet<String>) {
+    let id = |file: &Attachment| file.id.clone();
+    DRAFTS.with_borrow(|drafts| {
+        (
+            drafts.held().map(id).collect(),
+            drafts.removed().map(id).collect(),
+        )
+    })
 }
 
 pub fn text(thread_id: &str) -> String {
@@ -66,6 +103,11 @@ pub fn text(thread_id: &str) -> String {
             .unwrap_or_default()
             .to_owned()
     })
+}
+
+pub fn message_text(key: &str) -> String {
+    let draft = draft(key);
+    draft.message_text(draft.text().to_owned())
 }
 
 pub fn set_text(thread_id: String, text: String) {
@@ -85,6 +127,7 @@ pub struct AttachmentPosition {
 pub fn edit_attachments(key: String, positions: Vec<AttachmentPosition>, removed: Vec<String>) {
     let positions: Vec<_> = positions.into_iter().map(|p| (p.id, p.offset)).collect();
     DRAFTS.with_borrow_mut(|drafts| drafts.edit_attachments(key, &positions, &removed));
+    uploads::sweep();
 }
 
 pub fn attachment_views(key: &str) -> Vec<AttachmentView> {
@@ -103,11 +146,40 @@ pub fn attachment_views(key: &str) -> Vec<AttachmentView> {
     })
 }
 
-pub fn outgoing(key: &str, text: String) -> (String, Vec<Attachment>) {
-    DRAFTS.with_borrow(|drafts| match drafts.get(key) {
-        Some(draft) => (draft.message_text(text), draft.attachments().to_vec()),
-        None => (text, Vec::new()),
-    })
+pub fn draft(key: &str) -> Draft {
+    DRAFTS.with_borrow(|drafts| drafts.get(key).cloned().unwrap_or_default())
+}
+
+pub fn replace(key: String, draft: Draft) {
+    edit(key, |current| *current = draft)
+}
+
+pub fn launch(key: String, id: String) {
+    DRAFTS.with_borrow_mut(|drafts| drafts.launch(key, id));
+}
+
+pub fn launched(id: &str) -> Option<Draft> {
+    DRAFTS.with_borrow(|drafts| drafts.launched(id).cloned())
+}
+
+pub fn queue_launch(id: &str) -> Result<(), s1_protocol::ErrorCode> {
+    DRAFTS.with_borrow_mut(|drafts| drafts.queue_launch(id))
+}
+
+pub fn complete_launch(id: &str, target: String) -> Vec<Draft> {
+    DRAFTS.with_borrow_mut(|drafts| drafts.complete_launch(id, target))
+}
+
+pub fn finish_launch(id: &str) {
+    DRAFTS.with_borrow_mut(|drafts| drafts.finish_launch(id));
+}
+
+pub fn return_launch(id: &str) -> bool {
+    DRAFTS.with_borrow_mut(|drafts| drafts.return_launch(id))
+}
+
+pub fn rejoin_launch(id: &str) {
+    DRAFTS.with_borrow_mut(|drafts| drafts.rejoin_launch(id));
 }
 
 pub fn admits(key: &str, incoming: &[Attachment]) -> Result<(), AttachmentRejection> {
@@ -123,10 +195,6 @@ pub fn add_attachment(key: String, attachment: Attachment) -> Result<(), Attachm
     edit(key, |draft| draft.add_attachment(attachment))
 }
 
-pub fn remove_attachments(key: String, ids: &[String]) {
-    edit(key, |draft| draft.remove_attachments(ids));
-}
-
 pub fn add_context(thread_id: String, json: &str) -> Option<String> {
     let record = serde_json::from_str(json).ok()?;
     edit(thread_id, |draft| draft.add_context(record))
@@ -138,11 +206,6 @@ pub fn reference_offsets(thread_id: &str, text: &str) -> Vec<u32> {
             .get(thread_id)
             .map_or_else(Vec::new, |draft| draft.reference_offsets(text))
     })
-}
-
-pub fn context(thread_id: &str, text: &str) -> Option<String> {
-    let context = DRAFTS.with_borrow(|drafts| drafts.get(thread_id)?.context_for(text))?;
-    serde_json::to_string(&context).ok()
 }
 
 #[cfg(test)]

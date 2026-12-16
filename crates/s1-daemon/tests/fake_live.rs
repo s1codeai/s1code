@@ -3798,6 +3798,7 @@ async fn git_commit_push_survives_disconnect_and_does_not_delay_sends() {
                     version: s1_protocol::PROTOCOL_VERSION,
                     client_name: "disconnect-during-push".into(),
                     client_version: "test".into(),
+                    joins_parts: false,
                 },
             )
             .unwrap(),

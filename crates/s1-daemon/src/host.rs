@@ -16,6 +16,7 @@ use crate::sync::LockExt;
 
 use pressure::{Footprint, Sample, Tracker};
 use sample::Reader;
+pub(crate) use sample::free_space;
 
 const INTERVAL: Duration = Duration::from_secs(5);
 const SAMPLE_TIMEOUT: Duration = Duration::from_secs(4);

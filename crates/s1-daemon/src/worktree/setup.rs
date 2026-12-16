@@ -9,7 +9,7 @@ use s1_protocol::{ErrorCode, RpcError};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
-use super::branch_naming::BranchNamer;
+use super::branch_naming::{BranchNamer, SuggestedBranch};
 use super::prepare::{WorkspaceError, nonempty};
 use crate::engine::Engine;
 use crate::git::repo;
@@ -39,13 +39,29 @@ impl Engine {
         strategy: WorkspaceStrategy,
         initial: Option<&str>,
     ) -> Result<(ThreadSummary, SetupTask), RpcError> {
+        self.provision_with_receipt(new, strategy, initial, None)
+    }
+
+    pub(crate) fn provision_with_receipt(
+        self: &Arc<Self>,
+        new: NewThread,
+        strategy: WorkspaceStrategy,
+        initial: Option<&str>,
+        launch: Option<crate::store::Launch<'_>>,
+    ) -> Result<(ThreadSummary, SetupTask), RpcError> {
         let thread = self.store().create_thread_at(
             new,
             now_ms(),
             None,
             None,
             BranchName::Final,
-            crate::store::ThreadInitialization::Provisioning(&strategy, initial),
+            crate::store::ThreadInitialization {
+                strategy: Some(&strategy),
+                initial,
+                launch,
+                link: None,
+                side: None,
+            },
         )?;
         let task = self.start_setup(&thread.thread_id, strategy)?;
         Ok((thread, task))
@@ -153,23 +169,50 @@ impl Engine {
             .as_deref()
             .map(|name| nonempty(name, "branch"))
             .transpose()?;
-        let project = self.store().thread(id)?.project_id;
-        let (mut tree, naming) = crate::git::process::SETUP_CANCEL
-            .scope(token.clone(), async {
-                let base = Self::resolve_worktree_base(
-                    root,
-                    &base_ref,
-                    start_from_origin.unwrap_or_else(|| self.worktree_start_from_origin()),
-                )
-                .await?;
-                self.add_worktree(root, &base, &project, branch, Some(id))
-                    .await
-            })
+        let thread = self.store().thread(id)?;
+        let initial = if branch.is_none_or(crate::git::branch_name::is_temporary) {
+            self.store().next_queued(id)?
+        } else {
+            None
+        };
+        let preparation = crate::git::process::SETUP_CANCEL.scope(token.clone(), async {
+            let base = Self::resolve_worktree_base(
+                root,
+                &base_ref,
+                start_from_origin.unwrap_or_else(|| self.worktree_start_from_origin()),
+            )
             .await?;
+            self.add_worktree(root, &base, &thread.project_id, branch, Some(id))
+                .await
+        });
+        let suggestion = async {
+            let message = initial.as_ref()?;
+            let namer = BranchNamer::for_thread(self.runtime_shared(), &thread)?;
+            let names = message.attachments.iter().map(|a| a.name.as_str());
+            Some(namer.suggest(root, &message.text, names).await)
+        };
+        tokio::pin!(preparation, suggestion);
+        let (prepared, early) = tokio::select! {
+            result=&mut preparation=>(result,None),
+            name=&mut suggestion=>(preparation.await,Some(name)),
+        };
+        let (mut tree, naming) = prepared?;
         if naming == BranchName::Temporary
-            && let Some(message) = self.store().next_queued(id)?
+            && let Some(current) = self.store().next_queued(id)?
         {
-            self.name_setup_branch(root, id, &mut tree, &message, token)
+            let planned = async {
+                if initial.as_ref() == Some(&current) {
+                    match early {
+                        Some(outcome) => outcome,
+                        None => suggestion.await,
+                    }
+                } else {
+                    let namer = BranchNamer::for_thread(self.runtime_shared(), &thread)?;
+                    let names = current.attachments.iter().map(|a| a.name.as_str());
+                    Some(namer.suggest(root, &current.text, names).await)
+                }
+            };
+            self.name_setup_branch(root, id, &mut tree, planned, token)
                 .await?;
         }
         Ok(tree)
@@ -180,13 +223,9 @@ impl Engine {
         root: &Path,
         id: &ThreadId,
         tree: &mut Worktree,
-        message: &crate::store::QueuedMessage,
+        suggestion: impl Future<Output = Option<Option<SuggestedBranch>>>,
         mut token: watch::Receiver<bool>,
     ) -> Result<(), WorkspaceError> {
-        let thread = self.store().thread(id)?;
-        let Some(namer) = BranchNamer::for_thread(self.runtime_shared(), &thread) else {
-            return Ok(());
-        };
         {
             let _active = self.worktree_setups.locked();
             if *token.borrow() {
@@ -196,10 +235,11 @@ impl Engine {
                 .set_setup(id, Some(WorktreeSetup::Naming), SetupCheckout::Kept)?;
             self.publish_setup(id)?;
         }
-        let names = message.attachments.iter().map(|item| item.name.as_str());
-        let suggested = tokio::select! {
-            name = namer.suggest(&tree.path, &message.text, names) => name,
+        let Some(suggested) = (tokio::select! {
+            name = suggestion => name,
             _ = token.wait_for(|cancel| *cancel) => None,
+        }) else {
+            return Ok(());
         };
         let Some(suggested) = suggested else {
             self.store().note_setup_naming_failure(id)?;
@@ -209,7 +249,9 @@ impl Engine {
             .await
             .map_err(WorkspaceError::Create)?;
         let _repo = self.checkout_lock(&common).lock_owned().await;
-        if let Some(name) = suggested.available(root).await {
+        if let Some(name) = suggested.available(root).await
+            && !*token.borrow()
+        {
             self.store().plan_setup_rename(tree, &name)?;
             if repo::git(&tree.path, &["branch", "-m", "--", &tree.branch, &name])
                 .await

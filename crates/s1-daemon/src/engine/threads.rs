@@ -10,14 +10,19 @@ use s1_protocol::model_selection::{ModelMemoryUpdate, ModelSelection};
 use s1_protocol::ops::{
     ThreadCreateParams, ThreadProvisionParams, ThreadUpdateParams, WorkspaceStrategy,
 };
-use s1_protocol::task::{InteractionMode, TransferKind};
+use s1_protocol::task::InteractionMode;
 use s1_protocol::workbench::ThreadForkParams;
 use s1_protocol::{ErrorCode, RpcError};
 
 use super::Engine;
 use crate::runtime::Command;
-use crate::store::{ContextTransfer, NewThread};
+use crate::store::NewThread;
 use crate::sync::LockExt;
+
+pub(crate) struct Caller {
+    pub owner: String,
+    pub session: Option<String>,
+}
 
 struct ThreadPlan {
     project: ProjectSummary,
@@ -92,7 +97,34 @@ impl Engine {
         Ok(s1_protocol::worktree::ThreadDeleted { worktree_path })
     }
 
+    pub(crate) async fn launch_side(
+        &self,
+        params: s1_protocol::ops::SideLaunchParams,
+    ) -> Result<ThreadSummary, RpcError> {
+        let command = &params.command_id;
+        let _guard = self.reserve_request(&format!("launch/{command}")).await;
+        let (digest, session) = self.command_digest(command, &params.fork)?;
+        let receipt = crate::store::Launch {
+            command,
+            digest,
+            session: session.as_deref(),
+            initial: None,
+        };
+        if let Some(thread) = self.store().launched(receipt)? {
+            return Ok(thread);
+        }
+        self.fork_once(&params.fork, Some(receipt)).await
+    }
+
     pub async fn fork_thread(&self, params: &ThreadForkParams) -> Result<ThreadSummary, RpcError> {
+        self.fork_once(params, None).await
+    }
+
+    async fn fork_once(
+        &self,
+        params: &ThreadForkParams,
+        launch: Option<crate::store::Launch<'_>>,
+    ) -> Result<ThreadSummary, RpcError> {
         let (_, _reservation) = self.reserve_thread(&params.parent_thread_id).await?;
         self.thread_workspace(&params.parent_thread_id)?;
         let parent = self.store().thread(&params.parent_thread_id)?;
@@ -112,23 +144,22 @@ impl Engine {
             .map(str::trim)
             .unwrap_or_default()
             .to_owned();
-        let thread = self.store().create_thread(
+        let source_run_id = self.store().last_run(&parent.thread_id)?;
+        let thread = self.store().create_thread_at(
             NewThread {
                 title,
                 ..NewThread::child_of(&parent, Actor::User, CreationSource::SideChat)
             },
             at,
+            parent.worktree_path.clone().filter(|path| !path.is_empty()),
+            parent.branch.clone(),
+            crate::store::BranchName::Final,
+            crate::store::ThreadInitialization {
+                launch,
+                side: Some((&parent.thread_id, source_run_id)),
+                ..Default::default()
+            },
         )?;
-        let thread = self.store().inherit_checkout(&thread.thread_id, &parent)?;
-        let source_run_id = self.store().last_run(&parent.thread_id)?;
-        self.store().insert_transfer(&ContextTransfer::pending(
-            TransferKind::SideChat,
-            &parent.thread_id,
-            &thread.thread_id,
-            source_run_id,
-            Actor::User,
-            at,
-        ))?;
         self.hub().thread_upserted(&thread);
         Ok(thread)
     }
@@ -269,20 +300,14 @@ impl Engine {
             }
             self.runtime(&params.thread_id).switch_agent(patch).await?
         } else {
-            self.shared.update_thread(&patch)?
+            self.shared
+                .update_thread(&patch, self.caller()?.session.as_deref())?
         };
-        if let Some(mode) = params
-            .permission_mode
-            .filter(|mode| *mode != before.permission_mode)
-        {
-            self.runtime(&params.thread_id)
-                .send(Command::ModeChanged(mode));
+        if thread.permission_mode != before.permission_mode {
+            self.runtime(&params.thread_id).send(Command::ModeChanged);
         }
-        if thread.interaction_mode != before.interaction_mode {
-            self.runtime(&params.thread_id)
-                .send(Command::InteractionModeChanged(thread.interaction_mode));
-        }
-        if thread.model_id != before.model_id
+        if thread.interaction_mode != before.interaction_mode
+            || thread.model_id != before.model_id
             || thread.effort != before.effort
             || thread.service_tier != before.service_tier
         {
@@ -323,7 +348,7 @@ impl Engine {
                 archived: Some(archived),
                 ..ThreadUpdateParams::new(side.thread_id)
             };
-            let side = self.shared.update_thread(&patch)?;
+            let side = self.shared.update_thread(&patch, None)?;
             if archived {
                 self.terminals.close_thread(&side.thread_id);
                 self.reload(&side.thread_id);
@@ -357,7 +382,87 @@ impl Engine {
                 .map_err(RpcError::internal)?
                 .map_err(RpcError::from);
         }
-        self.create_in_place(plan).await
+        self.create_in_place(plan, None).await
+    }
+
+    pub(crate) fn caller(&self) -> Result<Caller, RpcError> {
+        let principal = crate::rpc::server::SETUP_OWNER
+            .try_with(Clone::clone)
+            .unwrap_or_else(|_| "local".into());
+        let session = principal.strip_prefix("paired/").map(str::to_owned);
+        let owner = match session.as_deref() {
+            Some(id) => self
+                .store()
+                .command_owner(id, self.clock().now_ms())?
+                .ok_or(ErrorCode::InsufficientScope)?,
+            None => principal,
+        };
+        Ok(Caller { owner, session })
+    }
+
+    pub(crate) fn command_digest(
+        &self,
+        command: &ClientMsgId,
+        payload: &impl serde::Serialize,
+    ) -> Result<([u8; 32], Option<String>), RpcError> {
+        use sha2::{Digest, Sha256};
+        if command.as_str().is_empty() || command.as_str().len() > 256 {
+            return Err(ErrorCode::InvalidParams.into());
+        }
+        let caller = self.caller()?;
+        let digest = Sha256::digest(
+            serde_json::to_vec(&(caller.owner, payload)).map_err(RpcError::internal)?,
+        );
+        Ok((digest.into(), caller.session))
+    }
+
+    pub(crate) async fn launch_thread(
+        self: &Arc<Self>,
+        params: s1_protocol::ops::ThreadLaunchParams,
+    ) -> Result<ThreadSummary, RpcError> {
+        let key = &params.command_id;
+        let _guard = self.reserve_request(&format!("launch/{key}")).await;
+        let provision = params.provision;
+        let (digest, session) = self.command_digest(key, &provision)?;
+        let initial = provision.initial_message.as_deref();
+        if initial.is_some_and(|s| s.trim().is_empty()) {
+            return Err(ErrorCode::InvalidParams.into());
+        }
+        let receipt = crate::store::Launch {
+            command: key,
+            session: session.as_deref(),
+            digest,
+            initial,
+        };
+        if let Some(thread) = self.store().launched(receipt)? {
+            return Ok(thread);
+        }
+        let plan = self.plan_thread(provision.create)?;
+        let setup = plan.provisions_worktree();
+        let thread = if setup {
+            self.provision_with_receipt(plan.new, plan.strategy, None, Some(receipt))?
+                .0
+        } else {
+            if plan.project.is_scratch() && initial.is_some() {
+                return Err(ErrorCode::InvalidParams.into());
+            }
+            self.create_in_place(plan, Some(receipt)).await?
+        };
+        if let Some(text) = initial {
+            if provision.generate_title {
+                self.start_initial_title(
+                    &thread.thread_id,
+                    &ClientMsgId::initial(&thread.thread_id),
+                    &thread.title,
+                    text,
+                    &[],
+                );
+            }
+            if !setup {
+                self.wake(&thread.thread_id);
+            }
+        }
+        Ok(thread)
     }
 
     pub(crate) async fn provision_thread(
@@ -381,7 +486,7 @@ impl Engine {
             }
             return Ok(thread);
         }
-        self.create_in_place(plan).await
+        self.create_in_place(plan, None).await
     }
 
     fn plan_thread(&self, params: ThreadCreateParams) -> Result<ThreadPlan, RpcError> {
@@ -442,13 +547,16 @@ impl Engine {
     async fn create_in_place(
         self: &Arc<Self>,
         plan: ThreadPlan,
+        receipt: Option<crate::store::Launch<'_>>,
     ) -> Result<ThreadSummary, RpcError> {
         let ThreadPlan {
             project,
             new,
             strategy,
         } = plan;
-        let (thread, prepared) = self.create_thread_in(&project, &strategy, new).await?;
+        let (thread, prepared) = self
+            .create_placed_thread(&project, &strategy, new, receipt)
+            .await?;
         let seed = thread.title.clone();
         self.settle_thread_in(&project, thread, Some(prepared), &seed)
             .await

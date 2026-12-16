@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { activeCheckout, activeThread, git, openSeededThread } from "./checkout";
 import { call } from "./daemon";
+import { chooseScenario } from "./scenarios";
 
 test("Refresh in the Diff panel picks up a commit made outside the app", async ({ page, baseURL }) => {
   await page.goto("/");
@@ -158,8 +159,9 @@ test("Restoring local branch drift and switching intentionally through the picke
 
   await trigger.click();
   await expect(page.getByTestId("branch-picker-refresh")).toBeVisible();
-  const refresh = await page.getByTestId("branch-picker-refresh").boundingBox();
-  const mainRow = await page.getByTestId("branch-picker-ref-main").boundingBox();
+  const main = page.getByTestId("branch-picker-ref-main");
+  await expect(main).toBeVisible();
+  const [refresh, mainRow] = await Promise.all([page.getByTestId("branch-picker-refresh").boundingBox(), main.boundingBox()]);
   expect(refresh?.height).toBe(mainRow?.height);
   expect(refresh!.y).toBeGreaterThanOrEqual(mainRow!.y + mainRow!.height + 11);
   const refreshText = await page.getByTestId("branch-picker-refresh").getByText("Refresh refs").boundingBox();
@@ -263,11 +265,20 @@ test("a reopened file stays readable during revalidation and picks up external e
         return route.send(JSON.stringify({ id, ok: true, result: { root: "/repo", dir: "", entries } }));
       }
       if (op !== "workspace.file.read" || params.path !== "warm.txt") return server.send(data);
-      const reply = (text: string) => route.send(JSON.stringify({ id, ok: true, result: { text, path: params.path, size_bytes: text.length } }));
-      if (++reads === 1) reply("original text");
-      else if (reads === 2) refresh.resolve(() => reply("changed text"));
-      else if (reads === 3) route.send(JSON.stringify({ id, ok: false, error: { code: "disconnected" } }));
-      else if (reads === 4) reply("recovered text");
+      const reply = (text: string, etag?: string) => {
+        const body = { text, path: params.path, size_bytes: text.length };
+        route.send(JSON.stringify({ id, ok: true, result: etag ? { etag, body } : body }));
+      };
+      if (++reads === 1) {
+        expect(params.if_none_match).toBe("");
+        reply("original text", "version-one");
+      } else if (reads === 2) {
+        expect(params.if_none_match).toBe("version-one");
+        refresh.resolve(() => reply("changed text", "version-two"));
+      } else if (reads === 3) {
+        expect(params.if_none_match).toBe("version-two");
+        route.send(JSON.stringify({ id, ok: false, error: { code: "disconnected" } }));
+      } else if (reads === 4) reply("recovered text");
       else route.send(JSON.stringify({ id, ok: false, error: { code: "not_found" } }));
     });
   });
@@ -294,4 +305,133 @@ test("a reopened file stays readable during revalidation and picks up external e
   await id("files-refresh").click();
   await expect(id("file-read-error")).toBeVisible();
   await expect(id("file-text")).toHaveCount(0);
+});
+
+test("a branch list in Changes works while commits are still on the way", async ({ page }) => {
+  const waiting = Promise.withResolvers<void>();
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    route.onMessage((data) => {
+      const { id, op } = JSON.parse(String(data));
+      if (op === "git.commits") return waiting.resolve();
+      if (op === "git.refs") return route.send(JSON.stringify({ id, ok: true, result: {
+        default_base: "main", branches: [{ name: "independent-branch", remote: false }],
+      } }));
+      server.send(data);
+    });
+  });
+  await openSeededThread(page);
+  await page.getByTestId("toggle-workbench").click();
+  await page.getByTestId("launch-changes").click();
+  await waiting.promise;
+  await page.getByTestId("diff-base-trigger").click();
+  await expect(page.getByText("independent-branch", { exact: true })).toBeVisible();
+});
+
+test("changing the draft model and opening the palette reuse the same project refs", async ({ page }) => {
+  const reads: string[] = [];
+  const committed = Promise.withResolvers<void>();
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    let picked: string | undefined;
+    route.onMessage((data) => {
+      const { op, params, id } = JSON.parse(String(data));
+      if (op === "project.worktree.refs") reads.push(params.project_id);
+      if (op === "settings.update" && params.remember_model?.model_id === "markdown") picked = id;
+      server.send(data);
+    });
+    server.onMessage((data) => {
+      route.send(data);
+      if (picked && JSON.parse(String(data)).id === picked) committed.resolve();
+    });
+  });
+  await openSeededThread(page);
+  await page.getByTestId("nav-new").click();
+  await expect(page.getByTestId("new-worktree-mode")).toBeVisible();
+  const first = reads.length;
+  await chooseScenario(page, "markdown");
+  await committed.promise;
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(page.getByTestId("search-dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("search-dialog")).toHaveCount(0);
+  await expect(page.getByTestId("new-agent-menu")).toContainText("markdown");
+  expect(reads.length).toBe(first);
+});
+
+test("search in a complete branch picker needs no more round trips", async ({ page }) => {
+  const queries: string[] = [];
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    route.onMessage((data) => {
+      const { id, op, params } = JSON.parse(String(data));
+      if (op !== "vcs.listRefs") return server.send(data);
+      queries.push(params.query ?? "");
+      if (params.query) return;
+      const refs = ["main", "Test-Branch"].map((name) => ({ name, current: name === "main", is_default: name === "main", is_remote: false }));
+      route.send(JSON.stringify({ id, ok: true, result: { is_repo: true, has_primary_remote: true, total_count: refs.length, refs } }));
+    });
+  });
+  await openSeededThread(page);
+  await page.getByTestId("composer-branch-picker").click();
+  const branch = page.getByTestId("branch-picker-ref-Test-Branch");
+  const main = page.getByTestId("branch-picker-ref-main");
+  const query = page.getByTestId("branch-picker-commands").locator("input");
+  await expect(main).toBeVisible();
+  await query.fill("test b");
+  await expect(branch).toBeVisible();
+  await expect(main).toHaveCount(0);
+  await query.fill("main");
+  await expect(main).toBeVisible();
+  await expect(branch).toHaveCount(0);
+  await expect(page.getByTestId("branch-picker-create")).toHaveCount(0);
+  await query.fill("");
+  await expect(branch).toBeVisible();
+  expect(queries).toEqual([""]);
+  await page.getByTestId("branch-picker-refresh").click();
+  await expect(page.getByTestId("branch-picker-refresh")).toBeVisible();
+  expect(queries).toEqual(["", ""]);
+});
+
+test("a branch stays selectable during refresh and a refusal keeps the current checkout", async ({ page }) => {
+  const held = Promise.withResolvers<() => void>();
+  const refused = Promise.withResolvers<() => void>();
+  const choices: string[] = [];
+  let hold = false;
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    route.onMessage((data) => {
+      const { id, op, params } = JSON.parse(String(data));
+      if (op === "thread.select_branch") {
+        choices.push(params.ref_name);
+        refused.resolve(() => route.send(JSON.stringify({ id, ok: false, error: { code: "invalid_params", params: { reason: "ref_not_found" } } })));
+        return;
+      }
+      if (op !== "vcs.listRefs") return server.send(data);
+      const result = (names: string[]) => route.send(JSON.stringify({ id, ok: true, result: {
+        is_repo: true, has_primary_remote: true, total_count: names.length,
+        refs: names.map((name) => ({ name, current: name === "main", is_default: name === "main", is_remote: false })),
+      } }));
+      if (hold) held.resolve(() => result(["main", "updated"]));
+      else result(["main", "old"]);
+    });
+  });
+  await openSeededThread(page);
+  await page.getByTestId("composer-branch-picker").click();
+  const old = page.getByTestId("branch-picker-ref-old");
+  await expect(old).toBeVisible();
+  hold = true;
+  await page.getByTestId("branch-picker-refresh").click();
+  const finish = await held.promise;
+  await expect(old).toBeVisible();
+  await old.click();
+  await expect(old.getByTestId("branch-picker-switching")).toBeVisible();
+  (await refused.promise)();
+  await expect(page.getByText("This ref no longer exists.", { exact: true })).toBeVisible();
+  await expect(old.getByTestId("branch-picker-switching")).toHaveCount(0);
+  expect(choices).toEqual(["old"]);
+  await expect(page.getByTestId("composer-branch-picker")).toContainText("main");
+  finish();
+  await expect(page.getByTestId("branch-picker-ref-updated")).toBeVisible();
+  await expect(old).toHaveCount(0);
 });

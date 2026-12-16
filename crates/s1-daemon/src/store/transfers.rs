@@ -67,7 +67,14 @@ fn read_transfer(row: &Row<'_>) -> rusqlite::Result<ContextTransfer> {
 
 impl Store {
     pub fn insert_transfer(&self, transfer: &ContextTransfer) -> StoreResult<()> {
-        self.conn.locked().execute(
+        Self::insert_transfer_in(&self.conn.locked(), transfer)
+    }
+
+    pub(super) fn insert_transfer_in(
+        conn: &rusqlite::Connection,
+        transfer: &ContextTransfer,
+    ) -> StoreResult<()> {
+        conn.execute(
             &format!("INSERT INTO context_transfers ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"),
             params![
                 transfer.transfer_id,

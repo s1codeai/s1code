@@ -40,7 +40,8 @@ export const loaded = () => {
 };
 
 export const loading = signal(false);
-const menus = signal<{ key: string; refs: Awaited<ReturnType<typeof gitRefs>>; commits: Awaited<ReturnType<typeof gitCommits>> } | null>(null);
+type Menus = { key: string; refs?: Awaited<ReturnType<typeof gitRefs>>; commits?: Awaited<ReturnType<typeof gitCommits>> };
+const menus = signal<Menus | null>(null);
 const currentMenus = () => {
   const current = menus();
   return current?.key === menuRequest()?.comparison ? current : null;
@@ -194,12 +195,12 @@ export function menuRequest() {
 export function loadMenus(target: NonNullable<ReturnType<typeof menuRequest>>) {
   const fresh = menuLoad();
   const { thread, base, comparison } = target;
-  void Promise.all([
-    gitRefs(thread).catch((): Awaited<ReturnType<typeof gitRefs>> => ({ defaultBase: null, branches: [], error: "internal" })),
-    gitCommits(thread, base).catch((): Awaited<ReturnType<typeof gitCommits>> => ({ commits: [], error: "internal" })),
-  ]).then(([refs, commits]) => {
-    if (fresh()) menus.set({ key: comparison, refs, commits });
-  });
+  const show = (part: Omit<Menus, "key">) => {
+    if (!fresh()) return;
+    menus.update((previous) => ({ ...(previous?.key === comparison ? previous : {}), key: comparison, ...part }));
+  };
+  void gitRefs(thread).then((refs) => show({ refs }), () => show({ refs: { defaultBase: null, branches: [], error: "internal" } }));
+  void gitCommits(thread, base).then((commits) => show({ commits }), () => show({ commits: { commits: [], error: "internal" } }));
 }
 
 export function fullPatch(): string {

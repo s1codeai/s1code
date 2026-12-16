@@ -16,6 +16,7 @@ import { Menu, MenuIconTrigger, MenuItem, MenuTrigger } from "../../ui/Menu";
 import { Pressable } from "../../ui/Pressable";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
+import { VirtualRows } from "../../ui/VirtualRows";
 import { errorStatus, StatusLine } from "../../ui/Status";
 import { issueError } from "../thread/Issues";
 import { openWebLink } from "../thread/open";
@@ -142,7 +143,7 @@ function IssueBody(props: { detail: IssueDetailView; writes: IssueWrites; loadOl
           <If when={!entries().length && !props.detail.commentsTruncated}>
             <Txt size="small" tone="3">{t("issue.noActivity")}</Txt>
           </If>
-          <Each of={entries()} key={(entry) => entry.id}>
+          <VirtualRows each={entries()} keyExtractor={(entry) => entry.id} estimatedItemSize={84} contentClass="gap-2">
             {(entry) => {
               const comment = () => { const item = entry(); return item.kind === "comment" ? item.comment : null; };
               const event = () => { const item = entry(); return item.kind === "event" ? item.event : null; };
@@ -162,7 +163,7 @@ function IssueBody(props: { detail: IssueDetailView; writes: IssueWrites; loadOl
                 </View>}
               </If>;
             }}
-          </Each>
+          </VirtualRows>
       </View>
     </Scroll>
   );

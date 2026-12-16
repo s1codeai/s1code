@@ -6,7 +6,7 @@ import { prefs, restorePrefs } from "./src/features/settings/prefs";
 import { initAppUpdater } from "./src/store/updates";
 import { announceUpgrade, runFailures, watchUpdateResults } from "./src/features/updates/results";
 import { restoreSeen } from "./src/features/sidebar/view";
-import { watchApprovals, watchFinished, watchGuideNotifications } from "./src/features/shell/notify";
+import { watchApprovals, watchDeliveryFailures, watchFinished, watchGuideNotifications } from "./src/features/shell/notify";
 import { setWindowFocused } from "./src/lib/windowFocus";
 import { Shell } from "./src/features/shell/Shell";
 import { restoreDrafts } from "./src/shared/drafts";
@@ -25,6 +25,7 @@ void restoreSeen();
 void Promise.all([restorePersisted(), restoreDrafts()]).then(boot);
 
 watchGuideNotifications(() => windowOpen.set(true), isAvailable);
+watchDeliveryFailures(() => windowOpen.set(true));
 
 if (isAvailable) {
   Application.setQuitMode("explicit");

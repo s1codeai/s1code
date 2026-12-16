@@ -395,7 +395,10 @@ fn now() -> i64 {
     nsh_core::time::unix_ms() as i64
 }
 
-fn hello<'a>(state: &'a State, live: &'a Live) -> Option<&'a s1_protocol::ops::HelloResult> {
+pub(crate) fn hello<'a>(
+    state: &'a State,
+    live: &'a Live,
+) -> Option<&'a s1_protocol::ops::HelloResult> {
     live.remote
         .as_ref()
         .map_or(state.primary.as_ref(), |remote| {
@@ -1513,7 +1516,7 @@ pub fn later() {
 }
 
 fn background_update(task: impl Future<Output = ()> + 'static) {
-    nsh_core::element::Owner::detached().run(|| spawn(task));
+    crate::background::run(task);
 }
 
 fn agent_observation(env: &str, id: &str) -> core::AgentObservation {

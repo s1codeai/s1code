@@ -53,6 +53,10 @@ impl Reader {
     }
 }
 
+pub(crate) fn free_space(root: &Path) -> Option<u64> {
+    volume(root).map(|volume| volume.free)
+}
+
 fn volume(root: &Path) -> Option<Volume> {
     let path = root.ancestors().find(|path| path.is_dir())?;
     let (free, total) = filesystem_usage(path)?;

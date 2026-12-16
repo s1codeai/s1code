@@ -11,6 +11,7 @@ const texts: Record<FailureCode, (detail?: string | null) => string> = {
   alreadyResolved: permissionNotPending,
   permissionExpired: permissionNotPending,
   emptyMessage: () => t("failure.emptyMessage"),
+  draftOccupied: () => t("failure.draftOccupied"),
   unknownThread,
   notFound: unknownThread,
   disconnected: () => t("failure.disconnected"),
@@ -23,7 +24,9 @@ const texts: Record<FailureCode, (detail?: string | null) => string> = {
   checkoutBusy: () => t("failure.checkoutBusy"),
   gitCommitHookFailed: () => t("failure.gitCommitHookFailed"),
   gitInitFailed: () => t("failure.gitInitFailed"),
+  serverBusy: () => t("failure.serverBusy"),
   threadBusy: () => t("failure.threadBusy"),
+  threadChanged: (reason) => reason === "settings" ? t("failure.settingsUnapplied") : t("failure.threadChanged"),
   agentNotFound: () => t("failure.agentNotFound"),
   agentStartFailed,
   agentAuthRequired: () => t("failure.agentAuthRequired"),
@@ -38,6 +41,8 @@ const texts: Record<FailureCode, (detail?: string | null) => string> = {
     if (reason === "unsupported_by_agent") return t("attachment.rejected.unsupportedByAgent");
     if (reason === "unavailable") return t("attachment.rejected.unavailable");
     if (reason === "limit") return t("attachment.rejected.limit");
+    if (reason === "disk_full") return t("attachment.rejected.diskFull");
+    if (reason === "quota") return t("attachment.rejected.quota");
     return t("failure.attachmentRejected");
   },
   hasRunningChildren: () => t("failure.hasRunningChildren"),

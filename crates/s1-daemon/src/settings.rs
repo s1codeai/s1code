@@ -7,10 +7,8 @@ use s1_protocol::ids::ProjectId;
 use s1_protocol::model::AgentKind;
 use s1_protocol::model_selection::{ModelOptions, ModelSelection};
 use s1_protocol::settings::{
-    AgentModelPatch, AgentSettings, ChatDefaultsUpdate, GitSettings, ProjectChatDefaults,
-    ProjectSettingsOverride, ProviderInstance, ProviderInstanceMutation, RepositoryDefaultsUpdate,
-    Settings, SettingsUpdateParams, SourceControlWritingStylePatch, UsagePrice,
-    valid_provider_instance_id,
+    AgentSettings, ProviderInstance, ProviderInstanceMutation, Settings, SettingsUpdateParams,
+    UsagePrice, valid_provider_instance_id,
 };
 use s1_protocol::shell::split_words;
 use s1_protocol::worktree::WorktreeCleanupRules;
@@ -35,6 +33,7 @@ pub struct SettingsStore {
 pub struct Change {
     pub settings: Settings,
     pub relaunch: Vec<String>,
+    pub catalog: bool,
     pub maintenance: bool,
     pub cleanup: bool,
 }
@@ -217,183 +216,68 @@ impl SettingsStore {
 
 fn apply(
     next: &mut Settings,
-    params: SettingsUpdateParams,
+    mut params: SettingsUpdateParams,
     known_agent: &impl Fn(&str) -> bool,
 ) -> Result<(), RpcError> {
-    if let Some(name) = params.environment_name {
+    if let Some(name) = params.environment_name.take() {
         let name = s1_protocol::settings::environment_name(&name)
             .ok_or_else(|| invalid("environment_name"))?;
         next.environment_name = name.to_owned();
     }
-    apply_price_overrides(next, params.usage_price_overrides)?;
-    if let Some(mutation) = params.provider_instance_mutation {
+    apply_price_overrides(next, std::mem::take(&mut params.usage_price_overrides))?;
+    if let Some(mutation) = params.provider_instance_mutation.take() {
         mutate_provider(next, mutation, known_agent)?;
     }
-    if let Some(defaults) = params.defaults {
-        if let Some(id) = &defaults.agent_id {
+    if let Some(id) = params.defaults.as_ref().and_then(|d| d.agent_id.as_deref()) {
+        require_agent(next, known_agent, id)?;
+    }
+    if let Some(update) = &params.chat_defaults {
+        if update.project_id.is_some() && update.agent_id.is_some() {
+            return Err(invalid("agent_id"));
+        }
+        if let Some(Some(id)) = &update.agent_id {
             require_agent(next, known_agent, id)?;
         }
-        next.defaults = defaults;
     }
-    if let Some(update) = params.chat_defaults {
-        apply_chat_defaults(next, update, known_agent)?;
+    apply_agents(next, std::mem::take(&mut params.agents), known_agent)?;
+    if let Some(patch) = params.agent_model_patch.take() {
+        require_agent(next, known_agent, &patch.agent_id)?;
+        let agent = next.patched_agent(patch);
+        validate_agent(&agent)?;
+        next.upsert(normalize(agent));
     }
-    apply_agents(next, params.agents, known_agent)?;
-    if let Some(patch) = params.agent_model_patch {
-        apply_model_patch(next, patch, known_agent)?;
+    if let Some(update) = &params.remember_model {
+        validate_model_selection(next, known_agent, &update.selection)?;
     }
-    if let Some(update) = params.remember_model {
-        let selection = update.selection;
-        validate_model_selection(next, known_agent, &selection)?;
-        next.model_memory.remember(selection, update.options_only);
+    for selection in params
+        .source_control_writer_model_selection
+        .iter()
+        .chain(&params.text_generation_model_selection)
+        .flatten()
+    {
+        if selection.model_id.trim().is_empty() {
+            return Err(invalid("model_id"));
+        }
+        validate_model_selection(next, known_agent, selection)?;
     }
-    if let Some(enabled) = params.review_guides_enabled {
-        next.review_guides_enabled = enabled;
-    }
-    apply_writing_settings(
-        next,
-        params.source_control_writing_style,
-        params.source_control_writer_model_selection,
-        params.text_generation_model_selection,
-        known_agent,
-    )?;
-    if let Some(path) = params.add_project_base_directory {
+    if let Some(path) = params.add_project_base_directory.take() {
         if has_control(&path) {
             return Err(invalid("add_project_base_directory"));
         }
         next.add_project_base_directory = path.trim().to_owned();
     }
-    if let Some(ghq) = params.ghq_clone_layout {
-        next.ghq_clone_layout = ghq;
-    }
-    if let Some(maintenance) = params.maintenance {
-        next.maintenance = maintenance;
-    }
-    if let Some(interval) = params.automatic_git_fetch_interval {
-        next.git.automatic_git_fetch_interval = interval;
-    }
-    if let Some(diff) = params.diff {
-        next.diff.apply(diff);
-    }
-    if let Some(enabled) = params.default_auto_pull {
-        next.git.default_auto_pull = enabled;
-    }
-    if let Some(update) = params.project_auto_pull {
-        update_project_override(&mut next.git, update.project_id, |entry| {
-            entry.default_auto_pull = update.enabled;
-        });
-    }
-    if let Some(update) = params.repository_defaults {
-        apply_repository_defaults(&mut next.git, update);
-    }
-    if let Some(update) = params.branch_naming {
+    if let Some(update) = params.branch_naming.take() {
         apply_branch_naming(&mut next.git, update)?;
     }
-    if let Some(directory) = params.worktrees_directory {
+    if let Some(directory) = params.worktrees_directory.take() {
         apply_worktrees_directory(next, directory)?;
     }
-    if let Some(launch) = params.worktree_launch {
-        next.worktree_launch = launch;
-    }
-    if let Some(submodules) = params.worktree_submodules {
-        next.worktree_submodules = submodules;
-    }
-    if let Some(cleanup) = params.worktree_cleanup {
+    if let Some(cleanup) = params.worktree_cleanup.take() {
         validate_cleanup(&cleanup)?;
         next.worktree_cleanup = cleanup;
     }
+    next.apply_preferences(params);
     Ok(())
-}
-
-fn apply_chat_defaults(
-    settings: &mut Settings,
-    update: ChatDefaultsUpdate,
-    known_agent: &impl Fn(&str) -> bool,
-) -> Result<(), RpcError> {
-    let (permission, follow_up, restart, launch) = if let Some(project_id) = &update.project_id {
-        if update.agent_id.is_some() {
-            return Err(invalid("agent_id"));
-        }
-        let defaults = settings
-            .project_chat_defaults
-            .entry(project_id.clone())
-            .or_default();
-        (
-            &mut defaults.permission_mode,
-            &mut defaults.follow_up,
-            &mut defaults.continue_after_restart,
-            &mut defaults.worktree_launch,
-        )
-    } else {
-        if let Some(agent_id) = update.agent_id {
-            if let Some(id) = &agent_id {
-                require_agent(settings, known_agent, id)?;
-            }
-            settings.defaults.agent_id = agent_id;
-        }
-        (
-            &mut settings.defaults.permission_mode,
-            &mut settings.defaults.follow_up,
-            &mut settings.defaults.continue_after_restart,
-            &mut settings.worktree_launch,
-        )
-    };
-    if let Some(mode) = update.permission_mode {
-        *permission = mode;
-    }
-    if let Some(mode) = update.follow_up {
-        *follow_up = mode;
-    }
-    if let Some(enabled) = update.continue_after_restart {
-        *restart = enabled;
-    }
-    if let Some(mode) = update.mode {
-        launch.mode = mode;
-    }
-    if let Some(start_from_origin) = update.start_from_origin {
-        launch.start_from_origin = start_from_origin;
-    }
-    if let Some(project_id) = &update.project_id
-        && settings.project_chat_defaults.get(project_id) == Some(&ProjectChatDefaults::default())
-    {
-        settings.project_chat_defaults.remove(project_id);
-    }
-    Ok(())
-}
-
-fn update_project_override(
-    settings: &mut GitSettings,
-    project_id: ProjectId,
-    update: impl FnOnce(&mut ProjectSettingsOverride),
-) {
-    let entry = settings
-        .project_settings_overrides
-        .entry(project_id.clone())
-        .or_default();
-    update(entry);
-    if *entry == ProjectSettingsOverride::default() {
-        settings.project_settings_overrides.remove(&project_id);
-    }
-}
-
-fn apply_repository_defaults(settings: &mut GitSettings, update: RepositoryDefaultsUpdate) {
-    if let Some(project_id) = update.project_id {
-        update_project_override(settings, project_id, |entry| {
-            if let Some(method) = update.default_merge_method {
-                entry.default_merge_method = method;
-            }
-            if let Some(remove) = update.remove_agent_credits_on_merge {
-                entry.remove_agent_credits_on_merge = remove;
-            }
-        });
-    } else {
-        if let Some(method) = update.default_merge_method {
-            settings.default_merge_method = method.unwrap_or_default();
-        }
-        if let Some(remove) = update.remove_agent_credits_on_merge {
-            settings.remove_agent_credits_on_merge = remove.unwrap_or_default();
-        }
-    }
 }
 
 fn apply_branch_naming(
@@ -421,7 +305,7 @@ fn apply_branch_naming(
         return Err(invalid("branch_name_instructions"));
     }
     if let Some(project_id) = update.project_id {
-        update_project_override(settings, project_id, |entry| {
+        settings.update_project_override(project_id, |entry| {
             if let Some(mode) = update.mode {
                 entry.branch_naming_mode = mode;
             }
@@ -442,40 +326,6 @@ fn apply_branch_naming(
         }
         if let Some(instructions) = instructions {
             settings.branch_name_instructions = instructions.unwrap_or_default();
-        }
-    }
-    Ok(())
-}
-
-fn apply_writing_settings(
-    next: &mut Settings,
-    style: Option<SourceControlWritingStylePatch>,
-    writer: Option<Option<ModelSelection>>,
-    general: Option<Option<ModelSelection>>,
-    known_agent: &impl Fn(&str) -> bool,
-) -> Result<(), RpcError> {
-    for selection in writer.iter().chain(general.iter()).flatten() {
-        if selection.model_id.trim().is_empty() {
-            return Err(invalid("model_id"));
-        }
-        validate_model_selection(next, known_agent, selection)?;
-    }
-    if let Some(writer) = writer {
-        next.source_control_writer_model_selection = writer;
-    }
-    if let Some(general) = general {
-        next.text_generation_model_selection = general;
-    }
-    if let Some(style) = style {
-        let current = &mut next.source_control_writing_style;
-        if let Some(mode) = style.mode {
-            current.mode = mode;
-        }
-        if let Some(instructions) = style.custom_instructions {
-            current.custom_instructions = instructions.trim().to_owned();
-        }
-        if let Some(follow) = style.follow_change_request_templates {
-            current.follow_change_request_templates = follow;
         }
     }
     Ok(())
@@ -541,22 +391,6 @@ fn apply_agents(
     Ok(())
 }
 
-fn apply_model_patch(
-    next: &mut Settings,
-    patch: AgentModelPatch,
-    known_agent: &impl Fn(&str) -> bool,
-) -> Result<(), RpcError> {
-    require_agent(next, known_agent, &patch.agent_id)?;
-    let mut agent = next
-        .agent(&patch.agent_id)
-        .cloned()
-        .unwrap_or_else(|| AgentSettings::new(&patch.agent_id));
-    patch.apply(&mut agent);
-    validate_agent(&agent)?;
-    next.upsert(normalize(agent));
-    Ok(())
-}
-
 fn apply_worktrees_directory(next: &mut Settings, directory: String) -> Result<(), RpcError> {
     let directory = directory.trim().to_owned();
     if !directory.is_empty() {
@@ -619,6 +453,9 @@ fn diff(before: &Settings, next: Settings, known_agent: &impl Fn(&str) -> bool) 
         })
         .collect();
     Change {
+        catalog: before.agents != next.agents
+            || before.provider_instances != next.provider_instances
+            || before.maintenance != next.maintenance,
         maintenance: before.maintenance != next.maintenance,
         cleanup: before.worktree_cleanup != next.worktree_cleanup
             || before.worktrees_directory != next.worktrees_directory,

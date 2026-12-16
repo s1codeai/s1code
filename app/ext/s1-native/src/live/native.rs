@@ -2,7 +2,6 @@ use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use nsh_core::prelude::*;
 use s1_client_core::Link;
 use s1_client_core::net::{self, DaemonLaunch, SessionConfig};
 use s1_protocol::RpcError;
@@ -16,7 +15,7 @@ use crate::codes::FailureCode;
 use crate::state::LOCAL;
 use crate::topics::watched_threads;
 
-pub fn client_msg_id(_session: &Session) -> ClientMsgId {
+pub fn client_msg_id() -> ClientMsgId {
     ClientMsgId::new()
 }
 
@@ -135,8 +134,7 @@ fn start_session() -> ActionResult {
     for thread in watched_threads(LOCAL) {
         watch(LOCAL, &thread);
     }
-    nsh_core::element::Owner::detached()
-        .run(|| spawn(super::remote::pump(LOCAL.into(), generation, rx)));
+    crate::background::run(super::remote::pump(LOCAL.into(), generation, rx));
     ActionResult::ok()
 }
 

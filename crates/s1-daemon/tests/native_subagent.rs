@@ -5,7 +5,7 @@ use s1_client_core::net::DaemonClient;
 use s1_daemon::agent::launcher::{Launcher, Start};
 use s1_daemon::engine::Engine;
 use s1_daemon::rpc::server::handle_connection;
-use s1_daemon::store::Store;
+use s1_daemon::store::{Dispatch, NewMessage, Store};
 use s1_protocol::event::{DeltaChannel, EnvEvent, StopReason, ThreadEvent, Usage};
 use s1_protocol::ids::{ClientMsgId, ThreadId};
 use s1_protocol::item::{ActionCode, CommandOutput, DelegationStatus, ItemBody, ItemStatus};
@@ -13,13 +13,13 @@ use s1_protocol::model::{AgentKind, CreationSource};
 use s1_protocol::ops::{
     Empty, EnvSubscribe, MessageSend, MessageSendParams, PermissionResolve,
     PermissionResolveParams, ProjectCreate, ProjectCreateParams, ThreadCreate, ThreadCreateParams,
-    ThreadSubscribe, ThreadSubscribeParams,
+    ThreadSubscribe, ThreadSubscribeParams, ThreadUpdateParams,
 };
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::rpc::EventFrame;
 use s1_provider::{
     AgentRegistry, AgentSpec, ApprovalRequest, BoxFuture, DriverCommand, DriverEvent, DriverHandle,
-    Env, LaunchCommand, Provider, ProviderStatus, SessionConfig, SubagentUpdate,
+    Env, LaunchCommand, Prompt, Provider, ProviderStatus, SessionConfig, SubagentUpdate,
 };
 use s1_transport::Connection;
 use tokio::sync::mpsc;
@@ -98,11 +98,11 @@ fn driver(log: Log, source: mpsc::UnboundedSender<DriverEvents>) -> DriverHandle
         while let Some(command) = rx.recv().await {
             log.lock().unwrap().push(command.clone());
             match command {
-                DriverCommand::Prompt { text, .. } if text == "manual" => {}
-                DriverCommand::Prompt { text, .. } if text.ends_with("hold-child") => {
+                DriverCommand::Prompt(Prompt { text, .. }) if text == "manual" => {}
+                DriverCommand::Prompt(Prompt { text, .. }) if text.ends_with("hold-child") => {
                     held_child = true;
                 }
-                DriverCommand::Prompt { text, .. } if text == "monitor" => {
+                DriverCommand::Prompt(Prompt { text, .. }) if text == "monitor" => {
                     let _ = tx.send(DriverEvent::BackgroundTasks(vec![
                         s1_provider::BackgroundTask {
                             task_id: "m1".into(),
@@ -123,7 +123,7 @@ fn driver(log: Log, source: mpsc::UnboundedSender<DriverEvents>) -> DriverHandle
                 DriverCommand::Interrupt => {
                     let _ = tx.send(DriverEvent::BackgroundTasks(vec![]));
                 }
-                DriverCommand::Prompt { text, .. } if text.starts_with("background") => {
+                DriverCommand::Prompt(Prompt { text, .. }) if text.starts_with("background") => {
                     let wake = (text == "background-wake")
                         .then(|| {
                             [
@@ -181,7 +181,7 @@ fn driver(log: Log, source: mpsc::UnboundedSender<DriverEvents>) -> DriverHandle
                         }
                     }
                 }
-                DriverCommand::Prompt { text, .. } if text.starts_with("delegate") => {
+                DriverCommand::Prompt(Prompt { text, .. }) if text.starts_with("delegate") => {
                     let send = |event| {
                         let _ = tx.send(event);
                     };
@@ -221,7 +221,7 @@ fn driver(log: Log, source: mpsc::UnboundedSender<DriverEvents>) -> DriverHandle
                         always_ask: false,
                     })));
                 }
-                DriverCommand::Prompt { text, .. } => {
+                DriverCommand::Prompt(Prompt { text, .. }) => {
                     let _ = tx.send(DriverEvent::TextDone {
                         key: "follow".into(),
                         channel: DeltaChannel::Message,
@@ -510,37 +510,61 @@ async fn native_subagent_becomes_a_linked_child_thread_with_its_own_approval() {
 }
 
 #[tokio::test]
-async fn follow_ups_seed_a_native_subagent_thread_with_its_history() {
-    let mut h = harness().await;
-    let parent = h.thread.clone();
-    h.send(&parent, "delegate").await;
-    h.until_turn_ends(&parent).await;
-    let child = h.child().thread_id;
-    h.client
-        .request::<ThreadSubscribe>(&ThreadSubscribeParams {
-            thread_id: child.clone(),
-            after_seq: None,
-        })
-        .await
-        .unwrap();
-    h.send(&child, "anything else?").await;
-    h.until_turn_ends(&child).await;
-    let config = h.configs.lock().unwrap().last().unwrap().clone();
-    let prompt = h
-        .log
-        .lock()
-        .unwrap()
-        .iter()
-        .rev()
-        .find_map(|c| match c {
-            DriverCommand::Prompt { text, .. } => Some(text.clone()),
-            _ => None,
-        })
-        .unwrap();
-    assert_eq!(config.resume, None);
-    assert!(prompt.contains("review the parser"), "{prompt}");
-    assert!(prompt.contains("Parser looks fine"), "{prompt}");
-    assert!(prompt.ends_with("anything else?"), "{prompt}");
+async fn follow_ups_seed_a_native_subagent_thread_with_its_history_once() {
+    for refused_first in [false, true] {
+        let mut h = harness().await;
+        let parent = h.thread.clone();
+        h.send(&parent, "delegate").await;
+        h.until_turn_ends(&parent).await;
+        let child = h.child().thread_id;
+        h.client
+            .request::<ThreadSubscribe>(&ThreadSubscribeParams {
+                thread_id: child.clone(),
+                after_seq: None,
+            })
+            .await
+            .unwrap();
+        if refused_first {
+            let outdated = NewMessage {
+                dispatch: Some(Dispatch {
+                    configuration: h.child().organization.configuration,
+                    ..Dispatch::default()
+                }),
+                ..NewMessage::text("never delivered")
+            };
+            h.store
+                .enqueue(&child, &ClientMsgId::new(), outdated, 1)
+                .unwrap();
+            let change = ThreadUpdateParams {
+                effort: Some("high".into()),
+                ..ThreadUpdateParams::new(child.clone())
+            };
+            h.store
+                .update_thread(&change, Some("another device"), 2)
+                .unwrap();
+        }
+        h.send(&child, "anything else?").await;
+        for _ in 0..=usize::from(refused_first) {
+            h.until_turn_ends(&child).await;
+        }
+        let config = h.configs.lock().unwrap().last().unwrap().clone();
+        let prompt = h
+            .log
+            .lock()
+            .unwrap()
+            .iter()
+            .rev()
+            .find_map(|c| match c {
+                DriverCommand::Prompt(Prompt { text, .. }) => Some(text.clone()),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(config.resume, None);
+        assert_eq!(prompt.matches("review the parser").count(), 1, "{prompt}");
+        assert_eq!(prompt.matches("Parser looks fine").count(), 1, "{prompt}");
+        assert!(!prompt.contains("never delivered"), "{prompt}");
+        assert!(prompt.ends_with("anything else?"), "{prompt}");
+    }
 }
 
 #[tokio::test]
@@ -876,7 +900,7 @@ async fn restart_prompts_once_for_awaited_work_and_exit_waits_for_a_message() {
         let prompts: Vec<_> = log
             .iter()
             .filter_map(|cmd| match cmd {
-                DriverCommand::Prompt { text, .. } => Some(text.as_str()),
+                DriverCommand::Prompt(Prompt { text, .. }) => Some(text.as_str()),
                 _ => None,
             })
             .collect();
@@ -900,7 +924,7 @@ async fn an_unheld_monitor_waits_for_the_next_message_and_skips_compaction() {
     let prompts: Vec<_> = log
         .iter()
         .filter_map(|command| {
-            if let DriverCommand::Prompt { text, .. } = command {
+            if let DriverCommand::Prompt(Prompt { text, .. }) = command {
                 Some(text.as_str())
             } else {
                 None
@@ -980,7 +1004,7 @@ async fn stop_after_the_parent_turn_cancels_the_native_child() {
             .lock()
             .unwrap()
             .iter()
-            .any(|cmd| matches!(cmd,DriverCommand::Prompt{text,..} if text=="again"))
+            .any(|cmd| matches!(cmd,DriverCommand::Prompt(Prompt { text, .. }) if text=="again"))
     );
 }
 
@@ -1135,7 +1159,7 @@ async fn detached_delegations_report_failure_and_idle_stop_cancels_the_remaining
         "{:?}",
         h.log.lock().unwrap()
     );
-    assert!(h.log.lock().unwrap().iter().any(|cmd| matches!(cmd, DriverCommand::Prompt{text,..} if text.contains(failed_task.as_str()) && text.contains("[failed]"))));
+    assert!(h.log.lock().unwrap().iter().any(|cmd| matches!(cmd, DriverCommand::Prompt(Prompt { text, .. }) if text.contains(failed_task.as_str()) && text.contains("[failed]"))));
     let mut changes = h.engine.notices().subscribe();
     h.cancel(&parent).await;
     tokio::time::timeout(Duration::from_secs(5), async {

@@ -13,12 +13,41 @@ enum StoredDraft {
     Unreadable(serde_json::Value),
 }
 
+const HISTORY_BYTES: u64 = 64 * 1024 * 1024;
+
+#[derive(Clone)]
+struct Launch {
+    key: String,
+    draft: Draft,
+    queued: Vec<Draft>,
+    next: Draft,
+}
+
+impl Launch {
+    fn drafts(&self) -> impl Iterator<Item = &Draft> {
+        std::iter::once(&self.draft)
+            .chain(&self.queued)
+            .chain(std::iter::once(&self.next))
+    }
+
+    fn recover(self) -> (String, Draft) {
+        let mut draft = self.draft;
+        for message in self.queued {
+            draft.append(message);
+        }
+        draft.append(self.next);
+        (self.key, draft)
+    }
+}
+
 #[derive(Default, Deserialize, Serialize)]
 #[serde(transparent)]
 pub struct DraftStore {
     entries: BTreeMap<String, StoredDraft>,
     #[serde(skip)]
     removed: Vec<(String, Attachment)>,
+    #[serde(skip)]
+    launches: BTreeMap<String, Launch>,
 }
 
 impl DraftStore {
@@ -33,13 +62,157 @@ impl DraftStore {
     }
 
     pub fn get(&self, key: &str) -> Option<&Draft> {
+        if let Some(launch) = self.launches.get(key) {
+            return Some(&launch.next);
+        }
         match self.entries.get(key)? {
             StoredDraft::Known(draft) => Some(draft),
             StoredDraft::Unreadable(_) => None,
         }
     }
 
+    pub fn launch(&mut self, key: String, id: String) {
+        let draft = match self.entries.remove(&key) {
+            Some(StoredDraft::Known(draft)) => draft,
+            Some(unreadable @ StoredDraft::Unreadable(_)) => {
+                self.entries.insert(key.clone(), unreadable);
+                Draft::default()
+            }
+            None => Draft::default(),
+        };
+        self.launches.insert(
+            id,
+            Launch {
+                key,
+                draft,
+                queued: Vec::new(),
+                next: Draft::default(),
+            },
+        );
+    }
+
+    pub fn launched(&self, id: &str) -> Option<&Draft> {
+        self.launches.get(id).map(|launch| &launch.draft)
+    }
+
+    pub fn queue_launch(&mut self, id: &str) -> Result<(), s1_protocol::ErrorCode> {
+        use s1_protocol::ErrorCode;
+        let launch = self
+            .launches
+            .get_mut(id)
+            .ok_or(ErrorCode::AlreadyResolved)?;
+        if launch.queued.len() + 1 >= crate::outbox::MAX_PENDING {
+            return Err(ErrorCode::ServerBusy);
+        }
+        if launch.next.is_empty() {
+            return Err(ErrorCode::InvalidParams);
+        }
+        launch.queued.push(std::mem::take(&mut launch.next));
+        Ok(())
+    }
+
+    pub fn complete_launch(&mut self, id: &str, destination: String) -> Vec<Draft> {
+        let Some(launch) = self.launches.remove(id) else {
+            return Vec::new();
+        };
+        self.removed.retain(|(owner, _)| owner != id);
+        if !launch.next.is_empty() {
+            self.edit(destination, |draft| draft.append(launch.next));
+        }
+        launch.queued
+    }
+
+    pub fn finish_launch(&mut self, id: &str) -> Option<Draft> {
+        self.removed.retain(|(owner, _)| owner != id);
+        self.launches.remove(id).map(|launch| launch.draft)
+    }
+
+    pub fn return_launch(&mut self, id: &str) -> bool {
+        let Some(launch) = self.launches.get(id) else {
+            return false;
+        };
+        if self.entries.contains_key(&launch.key) {
+            return false;
+        }
+        self.removed.retain(|(owner, _)| owner != id);
+        if let Some((key, draft)) = self.launches.remove(id).map(Launch::recover)
+            && !draft.is_empty()
+        {
+            self.entries.insert(key, StoredDraft::Known(draft));
+        }
+        true
+    }
+
+    pub fn rejoin_launch(&mut self, id: &str) {
+        if let Some((key, draft)) = self.launches.remove(id).map(Launch::recover) {
+            self.edit(key, |current| current.append(draft));
+        }
+    }
+
+    pub fn held(&self) -> impl Iterator<Item = &Attachment> {
+        let entries = self.entries.values().flat_map(|entry| match entry {
+            StoredDraft::Known(draft) => draft.attachments(),
+            StoredDraft::Unreadable(_) => &[],
+        });
+        let launches = self.launches.values();
+        entries.chain(
+            launches
+                .flat_map(Launch::drafts)
+                .flat_map(Draft::attachments),
+        )
+    }
+
+    pub fn removed(&self) -> impl Iterator<Item = &Attachment> {
+        self.removed.iter().map(|(_, item)| item)
+    }
+
+    pub fn persisted(
+        &self,
+        unsent: Vec<(String, Draft)>,
+        stored: impl Fn(&str) -> Option<String>,
+    ) -> serde_json::Result<String> {
+        let launches = self.launches.values().cloned().map(Launch::recover);
+        let mut held: BTreeMap<String, Draft> = BTreeMap::new();
+        for (key, draft) in unsent.into_iter().chain(launches) {
+            held.entry(key).or_default().append(draft);
+        }
+        let mut entries = serde_json::Map::new();
+        for (key, entry) in &self.entries {
+            let value = match entry {
+                StoredDraft::Known(draft) => {
+                    let mut whole = held.remove(key).unwrap_or_default();
+                    whole.append(draft.clone());
+                    whole.stored(&stored)?
+                }
+                StoredDraft::Unreadable(value) => value.clone(),
+            };
+            entries.insert(key.clone(), value);
+        }
+        for (key, draft) in held {
+            if !entries.contains_key(&key) && !draft.is_empty() {
+                entries.insert(key, draft.stored(&stored)?);
+            }
+        }
+        serde_json::to_string(&entries)
+    }
+
+    pub fn take_stored(&mut self) -> Vec<(String, Attachment, Option<String>)> {
+        let mut files = Vec::new();
+        for (key, entry) in &mut self.entries {
+            let StoredDraft::Known(draft) = entry else {
+                continue;
+            };
+            let mut uploaded = std::mem::take(&mut draft.uploaded);
+            for item in &draft.attachments {
+                files.push((key.clone(), item.clone(), uploaded.remove(&item.id)));
+            }
+        }
+        files
+    }
+
     pub fn forget_prefix(&mut self, prefix: &str) {
+        self.launches
+            .retain(|_, launch| !launch.key.starts_with(prefix));
         self.entries.retain(|key, _| !key.starts_with(prefix));
         self.removed.retain(|(key, _)| !key.starts_with(prefix));
     }
@@ -70,10 +243,23 @@ impl DraftStore {
             draft.position_attachments(positions);
         });
         history.drain(..history.len().saturating_sub(MAX_ATTACHMENTS));
+        let mut bytes = 0;
+        let kept = history
+            .iter()
+            .rev()
+            .take_while(|(_, item)| {
+                bytes += item.size_bytes;
+                bytes <= HISTORY_BYTES
+            })
+            .count();
+        history.drain(..history.len() - kept);
         self.removed = history;
     }
 
     pub fn edit<T>(&mut self, key: String, change: impl FnOnce(&mut Draft) -> T) -> T {
+        if let Some(launch) = self.launches.get_mut(&key) {
+            return change(&mut launch.next);
+        }
         if let Some(StoredDraft::Known(draft)) = self.entries.get_mut(&key) {
             let result = change(draft);
             if draft.is_empty() {
@@ -90,7 +276,7 @@ impl DraftStore {
     }
 }
 
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Default, Deserialize, Serialize)]
 pub struct Draft {
     text: String,
     context: Option<MessageContext>,
@@ -98,9 +284,54 @@ pub struct Draft {
     attachments: Vec<Attachment>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     attachment_offsets: BTreeMap<String, u32>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    uploaded: BTreeMap<String, String>,
 }
 
 impl Draft {
+    fn stored(
+        mut self,
+        remote: &impl Fn(&str) -> Option<String>,
+    ) -> serde_json::Result<serde_json::Value> {
+        self.uploaded = self
+            .attachments
+            .iter()
+            .filter_map(|item| Some((item.id.clone(), remote(&item.id)?)))
+            .collect();
+        serde_json::to_value(self)
+    }
+
+    pub fn append(&mut self, next: Self) {
+        if next.is_empty() {
+            return;
+        }
+        if !self.text.is_empty() && !next.text.is_empty() {
+            self.text.push_str("\n\n");
+        }
+        let base = self.text.encode_utf16().count() as u32;
+        self.text.push_str(&next.text);
+        self.attachment_offsets.extend(
+            next.attachment_offsets
+                .into_iter()
+                .map(|(id, offset)| (id, base + offset)),
+        );
+        self.attachments.extend(next.attachments);
+        if let Some(added) = next.context {
+            let records = &mut self
+                .context
+                .get_or_insert_with(|| MessageContext::new(Vec::new()))
+                .records;
+            for record in added.records {
+                if !records
+                    .iter()
+                    .any(|held| held.context_id() == record.context_id())
+                {
+                    records.push(record);
+                }
+            }
+        }
+    }
+
     pub fn from_message(text: String, context: Option<MessageContext>) -> Self {
         let mut draft = Self {
             context,
@@ -112,6 +343,17 @@ impl Draft {
 
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    pub fn tail(mut self, text: &str) -> Self {
+        let lead = self.text.rfind(text).unwrap_or_default();
+        let lead = self.text[..lead].encode_utf16().count() as u32;
+        let end = text.encode_utf16().count() as u32;
+        for offset in self.attachment_offsets.values_mut() {
+            *offset = offset.saturating_sub(lead).min(end);
+        }
+        self.set_text(text.to_owned());
+        self
     }
 
     pub fn is_empty(&self) -> bool {
@@ -303,6 +545,197 @@ mod tests {
             label: "parser.rs".into(),
             path: "src/parser.rs".into(),
         }
+    }
+
+    #[test]
+    fn an_edit_before_creation_is_saved_and_returned_with_the_first_message() {
+        let mut store = DraftStore::default();
+        let key = "host/new-thread";
+        let id = "host/launch-1";
+        store.edit(key.into(), |draft| draft.set_text("Open".into()));
+        store.launch(key.into(), id.into());
+        store.edit(id.into(), |draft| {
+            draft.set_text("Next".into());
+            draft.add_attachment(image("next", 8)).unwrap();
+            draft.position_attachments(&[("next".into(), 4)]);
+        });
+        let mut restored = DraftStore::default();
+        restored
+            .restore(&store.persisted(Vec::new(), |_| None).unwrap())
+            .unwrap();
+        assert!(store.return_launch(id));
+        for drafts in [store, restored] {
+            assert!(drafts.get(id).is_none());
+            let draft = drafts.get(key).unwrap();
+            assert_eq!(draft.text(), "Open\n\nNext");
+            assert_eq!(draft.attachment_offset("next"), Some(10));
+        }
+    }
+
+    #[test]
+    fn queued_follow_ups_leave_in_order_and_only_unsubmitted_text_moves_to_the_chat_draft() {
+        let mut store = DraftStore::default();
+        let id = "host/launch-1";
+        let key = "host/new-thread";
+        store.edit(key.into(), |draft| draft.set_text("Open".into()));
+        store.launch(key.into(), id.into());
+        for text in ["more", "last"] {
+            store.edit(id.into(), |draft| {
+                draft.set_text(text.into());
+                draft.add_attachment(image(text, 8)).unwrap();
+            });
+            store.queue_launch(id).unwrap();
+            assert!(store.get(id).unwrap().is_empty());
+        }
+        store.edit(id.into(), |draft| draft.set_text("next".into()));
+        store.edit(key.into(), |draft| draft.set_text("other".into()));
+        assert_eq!(store.held().count(), 2);
+        let mut restored = DraftStore::default();
+        restored
+            .restore(&store.persisted(Vec::new(), |_| None).unwrap())
+            .unwrap();
+        assert_eq!(
+            restored.get(key).unwrap().text(),
+            "Open\n\nmore\n\nlast\n\nnext\n\nother"
+        );
+        let queued = store.complete_launch(id, "host/thread".into());
+        assert_eq!(
+            queued.iter().map(Draft::text).collect::<Vec<_>>(),
+            ["more", "last"]
+        );
+        assert_eq!(queued[1].attachments()[0].id, "last");
+        assert_eq!(store.get("host/thread").unwrap().text(), "next");
+        assert_eq!(store.get(key).unwrap().text(), "other");
+        assert!(store.complete_launch(id, "host/thread".into()).is_empty());
+        assert!(store.get(id).is_none());
+    }
+
+    #[test]
+    fn a_launch_owns_its_draft_and_two_launches_never_share_one() {
+        let mut store = DraftStore::default();
+        let key = "host/new-thread";
+        for (launch, text) in [("one", "first"), ("two", "second")] {
+            store.edit(key.into(), |draft| {
+                draft.set_text(text.into());
+                draft.add_attachment(image(text, 8)).unwrap();
+            });
+            store.launch(key.into(), launch.into());
+            assert!(store.get(key).is_none());
+        }
+        store.edit(key.into(), |draft| draft.set_text("third".into()));
+        assert_eq!(store.launched("one").unwrap().text(), "first");
+        assert_eq!(store.launched("two").unwrap().attachments()[0].id, "second");
+        assert!(!store.return_launch("one"));
+        assert_eq!(store.get(key).unwrap().text(), "third");
+        assert_eq!(store.finish_launch("two").unwrap().text(), "second");
+        assert!(store.launched("two").is_none());
+        store.edit(key.into(), |draft| draft.set_text(String::new()));
+        assert!(store.return_launch("one"));
+        assert_eq!(store.get(key).unwrap().text(), "first");
+        assert_eq!(store.get(key).unwrap().attachments()[0].id, "first");
+        assert!(!store.return_launch("one"));
+    }
+
+    #[test]
+    fn a_side_question_travels_with_its_files_and_comes_back_behind_newer_text() {
+        let mut store = DraftStore::default();
+        store.edit("t".into(), |draft| {
+            draft.set_text("/side 📷 side".into());
+            draft.add_attachment(image("shot", 8)).unwrap();
+            draft.position_attachments(&[("shot".into(), 9)]);
+        });
+        store.launch("t".into(), "side-1".into());
+        let question = store.launched("side-1").unwrap().clone().tail("📷 side");
+        assert_eq!(question.text(), "📷 side");
+        assert_eq!(question.attachment_offset("shot"), Some(3));
+        assert_eq!(
+            question.message_text("📷 side".into()),
+            "📷 `shot.png` side"
+        );
+        let only_files = store.launched("side-1").unwrap().clone().tail("");
+        assert_eq!(only_files.attachments(), question.attachments());
+        assert_eq!(only_files.attachment_offset("shot"), Some(0));
+        store.edit("t".into(), |draft| draft.set_text("newer".into()));
+        store.rejoin_launch("side-1");
+        let draft = store.get("t").unwrap();
+        assert_eq!(draft.text(), "newer\n\n/side 📷 side");
+        assert_eq!(draft.attachment_offset("shot"), Some(16));
+        assert!(store.launched("side-1").is_none());
+        store.rejoin_launch("side-1");
+        assert_eq!(store.get("t").unwrap().attachments().len(), 1);
+    }
+
+    #[test]
+    fn unsent_messages_are_saved_ahead_of_the_next_draft_with_their_files() {
+        let mut store = DraftStore::default();
+        let part = |text: &str, id: &str, at: u32| {
+            let mut draft = Draft::from_message(text.into(), None);
+            draft.add_attachment(image(id, 8)).unwrap();
+            draft.position_attachments(&[(id.into(), at)]);
+            draft
+        };
+        store.edit("t".into(), |draft| *draft = part("next", "local-2", 4));
+        let unsent = vec![
+            ("t".to_owned(), part("📷 sent", "local-1", 2)),
+            ("other".to_owned(), part("alone", "local-3", 0)),
+        ];
+        store.edit("new-thread".into(), |draft| draft.set_text("launch".into()));
+        store.launch("new-thread".into(), "l".into());
+        let saved = store
+            .persisted(unsent, |id| (id == "local-1").then(|| "pending-1".into()))
+            .unwrap();
+        assert_eq!(store.get("t").unwrap().text(), "next");
+        let mut restored = DraftStore::default();
+        assert!(restored.restore(&saved).unwrap());
+        let draft = restored.get("t").unwrap();
+        assert_eq!(draft.text(), "📷 sent\n\nnext");
+        assert_eq!(draft.attachment_offset("local-1"), Some(2));
+        assert_eq!(draft.attachment_offset("local-2"), Some(13));
+        assert_eq!(restored.get("other").unwrap().text(), "alone");
+        assert_eq!(restored.get("new-thread").unwrap().text(), "launch");
+        let files = restored.take_stored();
+        let remote = |id: &str| {
+            let found = files.iter().find(|(_, item, _)| item.id == id).unwrap();
+            (found.0.as_str(), found.2.as_deref())
+        };
+        assert_eq!(remote("local-1"), ("t", Some("pending-1")));
+        assert_eq!(remote("local-2"), ("t", None));
+        assert_eq!(remote("local-3"), ("other", None));
+        assert!(
+            !serde_json::to_string(&restored)
+                .unwrap()
+                .contains("pending-1")
+        );
+    }
+
+    #[test]
+    fn every_holder_of_a_file_is_listed_until_the_last_one_lets_go() {
+        let mut store = DraftStore::default();
+        let ids = |items: Vec<&Attachment>| -> Vec<String> {
+            items.into_iter().map(|item| item.id.clone()).collect()
+        };
+        for id in ["kept", "undone", "launched"] {
+            store.edit("a".into(), |draft| {
+                draft.add_attachment(image(id, 8)).unwrap()
+            });
+        }
+        store.edit_attachments("a".into(), &[], &["undone".into()]);
+        assert_eq!(ids(store.held().collect()), ["kept", "launched"]);
+        assert_eq!(ids(store.removed().collect()), ["undone"]);
+        store.launch("a".into(), "l".into());
+        assert_eq!(ids(store.held().collect()), ["kept", "launched"]);
+        store.finish_launch("l");
+        assert_eq!(store.held().count(), 0);
+        for n in 0..9 {
+            let id = format!("big-{n}");
+            store.edit("a".into(), |draft| {
+                draft.add_attachment(image(&id, 8 << 20)).unwrap()
+            });
+            store.edit_attachments("a".into(), &[], &[id]);
+        }
+        let removed = ids(store.removed().collect());
+        assert_eq!(removed.len(), 8);
+        assert_eq!(removed[0], "big-1");
     }
 
     #[test]

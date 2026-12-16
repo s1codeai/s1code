@@ -8,7 +8,7 @@ use s1_protocol::ops::WorkspaceStrategy;
 use s1_protocol::pull_request::{GitStatusPullRequest, ThreadPullRequestLink};
 use s1_protocol::worktree::{ExactWorktreeBase, WorktreeBaseRef};
 
-use crate::bridge::{Bridge, view_from};
+use crate::bridge::{ActionResult, Bridge, view_from};
 use crate::codes::{
     ActionCode, BackgroundKind, CreationSource, DelegationStatus, InteractionMode,
     PendingRequestKind, PermissionMode, PullRequestChecksState, PullRequestPanelStackKind,
@@ -76,17 +76,22 @@ impl TryFrom<WorkspaceRequest> for WorkspaceStrategy {
     }
 }
 
-#[derive(Debug, Clone, JsObject)]
+#[derive(Debug, Clone, Default, JsObject)]
 pub struct MessageOptions {
     pub fresh_context: bool,
-    pub draft_context: Option<String>,
-    pub with_attachments: bool,
     pub title_seed: Option<String>,
     pub follow_up: Option<crate::codes::FollowUp>,
 }
 
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct WithdrawnMessage {
+    pub result: ActionResult,
+    pub fresh_context: bool,
+}
+
 #[derive(Debug, Clone, JsObject)]
 pub struct ThreadOptions {
+    pub command_id: Option<String>,
     pub initial_message: Option<String>,
     pub workspace: Option<WorkspaceRequest>,
     pub permission_mode: PermissionMode,
@@ -267,10 +272,12 @@ impl From<s1_protocol::task::BackgroundWork> for BackgroundWorkView {
 pub struct ThreadListUpdate {
     pub reset: bool,
     pub threads: Vec<ThreadView>,
+    pub removed: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ThreadView {
+    pub configuring: bool,
     pub env_id: String,
     pub thread_id: String,
     pub project_id: String,
@@ -434,6 +441,7 @@ pub fn thread(
             .as_ref()
             .and_then(|request| request.preview.clone()),
         archived: t.archived,
+        configuring: false,
         pinned: t.organization.pinned_at.is_some(),
         pinned_at: t.organization.pinned_at.bridge(),
         creation_source: t.creation_source.into(),

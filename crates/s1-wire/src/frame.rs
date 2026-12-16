@@ -31,6 +31,7 @@ pub enum FrameKind {
     Close = 3,
     Ping = 4,
     Pong = 5,
+    Part = 6,
 }
 
 impl TryFrom<u8> for FrameKind {
@@ -43,6 +44,7 @@ impl TryFrom<u8> for FrameKind {
             3 => Ok(Self::Close),
             4 => Ok(Self::Ping),
             5 => Ok(Self::Pong),
+            6 => Ok(Self::Part),
             other => Err(WireError::UnknownKind(other)),
         }
     }
@@ -90,6 +92,14 @@ impl Frame {
         Self {
             kind: FrameKind::Data,
             session,
+            payload: payload.into(),
+        }
+    }
+
+    pub fn part(message: u64, payload: impl Into<Bytes>) -> Self {
+        Self {
+            kind: FrameKind::Part,
+            session: message,
             payload: payload.into(),
         }
     }
@@ -199,8 +209,13 @@ mod tests {
     }
 
     #[test]
-    fn control_frames_roundtrip() {
-        for frame in [Frame::ping(1), Frame::pong(1), Frame::close(9)] {
+    fn every_other_frame_roundtrips() {
+        for frame in [
+            Frame::ping(1),
+            Frame::pong(1),
+            Frame::close(9),
+            Frame::part(7, &b"half"[..]),
+        ] {
             assert_eq!(roundtrip(&frame), frame);
         }
     }

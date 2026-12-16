@@ -203,7 +203,6 @@ pub async fn update(cx: &Context<'_>, args: UpdateArgs) -> ToolResult<Project> {
                     .map(|selection| selection.map(|s| s.instance_id).unwrap_or_default()),
                 worktree_sparse_patterns_path: None,
             })
-            .await
             .map_err(|error| project_failure(error, None))?;
     }
     if settings_change {

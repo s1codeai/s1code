@@ -3,6 +3,7 @@ import { t } from "nsh/i18n";
 import { Pop } from "../../ui/motion";
 import { EdgeFade } from "./EdgeFade";
 import { FloatingIconButton } from "../../ui/IconButton";
+import { Button } from "../../ui/Button";
 import { columnWidth, isNarrow, readingGutter } from "../../ui/layout";
 import { menuSheetShown } from "../../ui/Menu";
 import { Tip } from "../../ui/Tip";
@@ -24,6 +25,24 @@ import { ContextRule, ExploredStep, ItemStep, ThinkingStep, WorkedStep, WorkingS
 type RowOf<K extends Row["kind"]> = Extract<Row, { kind: K }>;
 
 const pinSlack = 32;
+const prefetchScreens = 1.25;
+
+type ScrollSample = { y: number; remaining: number; at: number; nearStart: boolean };
+
+function historySample(y: number, height: number, content: number, previous: ScrollSample | null): ScrollSample {
+  const at = Date.now();
+  const extent = Math.max(0, content - height);
+  const elapsed = previous ? at - previous.at : 0;
+  const speed = previous && elapsed >= 8 && elapsed < 400 ? Math.max(0, (previous.y - y) * 1000 / elapsed) : 0;
+  const lead = Math.max(700, height * prefetchScreens) + speed * 0.6;
+  const distance = Math.min(lead, Math.max(2400, height * 3), extent * 0.65);
+  return { y, at, remaining: extent - y, nearStart: y <= distance };
+}
+
+function historyLabel(history: NonNullable<ReturnType<ThreadScope["history"]>>) {
+  if (history.load.busy()) return t("thread.loadingEarlier");
+  return history.failed() ? t("thread.retryEarlier") : t("thread.loadEarlier");
+}
 
 function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row, fresh: (key: string) => boolean) {
   let last = untracked(row);
@@ -62,13 +81,12 @@ function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row, fresh: (
   }
 }
 
-function RowView(props: { scope: ThreadScope; row: () => Row; fresh: (key: string) => boolean }) {
+function RowView(props: { scope: ThreadScope; row: () => Row; spaceAfter: Gap; fresh: (key: string) => boolean }) {
   const kind = computed<Row["kind"]>((previous) => props.row()?.kind ?? previous ?? "working");
-  const gap = computed<Gap>((previous) => props.row()?.gap ?? previous ?? 0);
   return (
     <View
       class={`w-full self-center ${readingGutter}`}
-      style={{ maxWidth: columnWidth, paddingTop: gap() }}
+      style={{ maxWidth: columnWidth, paddingBottom: props.spaceAfter }}
     >
       {() => rowBody(props.scope, kind(), props.row, props.fresh)}
     </View>
@@ -97,14 +115,15 @@ export function Conversation() {
   });
   const anchors = computed(() => anchorsOf(rows()));
   const bubbleKeys = () => untracked(rows).filter((row) => row.kind === "bubble").map((row) => row.key);
-  let sent = { thread: untracked(scope.threadId), loaded: untracked(rows).length > 0, keys: new Set(bubbleKeys()) };
-  watch(() => [scope.threadId(), rows()] as const, ([thread, list]) => {
+  let sent = { thread: untracked(scope.selection), loaded: untracked(rows).length > 0, keys: new Set(bubbleKeys()) };
+  watch(() => [scope.selection(), rows()] as const, ([thread, list]) => {
     if (thread !== sent.thread || !sent.loaded) sent = { thread, loaded: list.length > 0, keys: new Set(bubbleKeys()) };
   });
   const fresh = (key: string) => {
-    if (untracked(scope.threadId) !== sent.thread || !sent.loaded || sent.keys.has(key)) return false;
+    if (untracked(scope.selection) !== sent.thread || !sent.loaded || sent.keys.has(key)) return false;
     sent.keys.add(key);
-    return key === bubbleKeys().at(-1);
+    const last = untracked(rows).findLast((row) => row.kind === "bubble");
+    return last?.key === key && last.itemId === untracked(scope.itemIds).at(-1);
   };
   const visible = signal<{ first: number; last: number }>({ first: 0, last: 0 });
   const active = computed(() => activeAnchor(anchors(), visible().first, visible().last));
@@ -115,21 +134,33 @@ export function Conversation() {
   let pinned = true;
   let settling = false;
   let reading: { index: number; offset: number } | null = null;
-  let lastScroll: { y: number; height: number } | null = null;
+  let lastScroll: ScrollSample | null = null;
   const follow = signal(true);
+  let scrollingBack = false;
   const pin = (next: boolean) => {
     pinned = next;
     follow.set(next);
+  };
+  const followLatest = () => {
+    scrollingBack = false;
+    pin(true);
+  };
+  const prefetch = () => {
+    if (settling || !scrollingBack || !lastScroll?.nearStart || lastScroll.remaining <= pinSlack) return;
+    scrollingBack = false;
+    void scope.history()?.load(true);
   };
   const track = () => {
     void list?.measureScrollPosition().then((position) => {
       if (!settling) reading = position;
     });
   };
-  let lastThread = untracked(scope.threadId);
+  let lastThread = untracked(scope.selection);
+  let lastTail = untracked(scope.itemIds).at(-1);
   let lastBubble = untracked(() => rows().findLast((row) => row.kind === "bubble")?.key);
   effect(() => {
-    const thread = scope.threadId();
+    const thread = scope.selection();
+    const tail = scope.itemIds().at(-1);
     const bubble = rows().findLast((row) => row.kind === "bubble")?.key;
     if (thread !== lastThread) {
       lastThread = thread;
@@ -137,12 +168,11 @@ export function Conversation() {
       above.set(false);
       below.set(false);
       away.set(false);
-      pin(true);
+      followLatest();
     }
-    if (bubble !== lastBubble) {
-      lastBubble = bubble;
-      pin(true);
-    }
+    if (bubble !== lastBubble && tail !== lastTail) followLatest();
+    lastBubble = bubble;
+    lastTail = tail;
     void Promise.resolve().then(() => {
       if (pinned) list?.scrollToEnd({ animated: false });
       track();
@@ -165,7 +195,11 @@ export function Conversation() {
         settling = false;
       });
   });
-  const jump = (anchor: Anchor) => list?.scrollToIndex({ index: anchor.index, animated: true, viewPosition: 0, viewOffset: 12 });
+  const jump = (anchor: Anchor) => {
+    scrollingBack = false;
+    pin(false);
+    list?.scrollToIndex({ index: anchor.index, animated: true, viewPosition: 0, viewOffset: 12 });
+  };
   return (
     <View class="min-h-0 flex-1">
       <If when={scope.loadError()}>
@@ -184,7 +218,31 @@ export function Conversation() {
         initialScrollAtEnd
         maintainVisibleContentPosition={follow() ? { autoscrollToBottomThreshold: pinSlack } : undefined}
         estimatedItemSize={80}
-        onLoadMoreAtStart={() => void scope.loadOlder()}
+        header={
+          <If when={scope.history()?.available() ? scope.history() : null}>
+            {(history) => (
+              <View class={`w-full self-center flex-row items-center gap-3 pb-2 ${readingGutter}`} style={{ maxWidth: columnWidth }}>
+                <View class="h-px flex-1 bg-line-1" />
+                <Button size="small" variant="outline" testID={scopedTestId(scope, "thread-history-load")}
+                  icon={history().failed() ? "refresh" : "arrow-up"}
+                  busy={history().load.busy()}
+                  label={historyLabel(history())}
+                  disabled={history().load.busy()}
+                  onPress={() => { pin(false); void history().load(false); }} />
+                <View class="h-px flex-1 bg-line-1" />
+              </View>
+            )}
+          </If>
+        }
+        loadMoreAtStartThreshold={prefetchScreens}
+        onLoadMoreAtStart={prefetch}
+        onWheel={({ delta }) => {
+          if (delta.y === 0) return;
+          scrollingBack = delta.y < 0;
+          if (scrollingBack && above()) pin(false);
+          prefetch();
+        }}
+        onScrollDragStart={() => { if (above()) { scrollingBack = true; pin(false); } }}
         onViewableItemsChange={({ viewableItems }) => {
           if (viewableItems.length === 0) return;
           const indexes = viewableItems.map((token) => token.index);
@@ -196,15 +254,19 @@ export function Conversation() {
           track();
         }}
         onScroll={(event) => {
-          const remaining = event.contentSize.height - event.offset.y - event.size.height;
           const previous = lastScroll;
-          lastScroll = { y: event.offset.y, height: event.contentSize.height };
+          lastScroll = historySample(event.offset.y, event.size.height, event.contentSize.height, previous);
+          const { remaining, nearStart } = lastScroll;
           away.set(remaining > 240);
           if (!settling) {
-            const scrolledUp = previous !== null && event.offset.y < previous.y - 1 && event.contentSize.height >= previous.height - 1;
-            if (remaining <= pinSlack) pin(true);
-            else if (scrolledUp) pin(false);
-            else if (pinned) list?.scrollToEnd({ animated: false });
+            const scrolledUp = previous !== null && event.offset.y < previous.y - 1 && remaining > previous.remaining + 1;
+            if (remaining <= pinSlack) {
+              if (previous && previous.remaining > pinSlack) scrollingBack = false;
+              pin(true);
+            } else if (scrolledUp || (scrollingBack && nearStart && (!previous || event.offset.y <= previous.y))) {
+              pin(false);
+              prefetch();
+            } else if (pinned) list?.scrollToEnd({ animated: false });
           }
           above.set(event.offset.y > 1);
           below.set(remaining > 1);
@@ -213,7 +275,7 @@ export function Conversation() {
         contentClass="pt-4 pb-14"
         class="flex-1"
       >
-        {(row) => <RowView scope={scope} row={row} fresh={fresh} />}
+        {(row, index) => <RowView scope={scope} row={row} spaceAfter={rows()[index() + 1]?.gap ?? 0} fresh={fresh} />}
       </List>
       <EdgeFade edge="top" visible={above()} testID={scopedTestId(scope, "fade-top")} />
       <EdgeFade edge="bottom" visible={below()} testID={scopedTestId(scope, "fade-bottom")} />
@@ -228,7 +290,7 @@ export function Conversation() {
             label={t("thread.scrollToBottom")}
             tooltip={<Tip label={t("thread.scrollToBottom")} placement="top" />}
             onPress={() => {
-              pin(true);
+              followLatest();
               list?.scrollToEnd({ animated: true });
             }}
             testID={scopedTestId(scope, "scroll-bottom")}

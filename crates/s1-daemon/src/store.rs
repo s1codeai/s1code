@@ -28,6 +28,7 @@ mod history;
 mod permissions;
 mod projects;
 mod queue;
+mod readers;
 mod receipts;
 mod recovery;
 pub(crate) mod remote;
@@ -36,17 +37,20 @@ mod rollback;
 mod row;
 mod schema;
 mod tasks;
+mod thread_changes;
 mod threads;
 mod transfers;
 mod turns;
+pub(crate) mod uploads;
 pub(crate) mod worktree;
 
 pub(crate) use events::TimelinePage;
 pub(crate) use queue::QueueMutation;
-pub use queue::{Enqueued, NewMessage, Placement, QueuedMessage};
+pub use queue::{Dispatch, Enqueued, NewMessage, Placement, QueuedMessage};
+pub(crate) use readers::TimelineReader;
 pub use tasks::{DelegatedTask, TaskUpdate};
 pub use threads::UpdatedAt;
-pub(crate) use threads::{BranchName, ThreadInitialization};
+pub(crate) use threads::{BranchName, Launch, ThreadInitialization};
 pub use transfers::ContextTransfer;
 
 #[derive(Debug, thiserror::Error)]
@@ -61,6 +65,8 @@ pub enum StoreError {
     AlreadyExists,
     #[error("thread busy")]
     ThreadBusy,
+    #[error("thread changed")]
+    ThreadChanged,
     #[error("already resolved")]
     AlreadyResolved,
 }
@@ -85,6 +91,7 @@ impl From<StoreError> for RpcError {
             StoreError::NotFound(kind) => RpcError::new(ErrorCode::NotFound).with("kind", kind),
             StoreError::AlreadyExists => RpcError::new(ErrorCode::AlreadyExists),
             StoreError::ThreadBusy => RpcError::new(ErrorCode::ThreadBusy),
+            StoreError::ThreadChanged => RpcError::new(ErrorCode::ThreadChanged),
             StoreError::AlreadyResolved => RpcError::new(ErrorCode::AlreadyResolved),
             other @ (StoreError::Sql(_) | StoreError::Json(_)) => RpcError::internal(other),
         }
@@ -174,6 +181,7 @@ pub struct RecoveryReport {
 pub const MIN_SPEED_STREAM_MS: i64 = 1_000;
 
 pub struct Store {
+    readers: Vec<Mutex<Connection>>,
     conn: Mutex<Connection>,
 }
 
@@ -214,7 +222,12 @@ impl Store {
     fn from_connection(mut conn: Connection) -> StoreResult<Self> {
         schema::configure(&conn)?;
         schema::migrate(&mut conn)?;
+        let readers = readers::open(&conn).unwrap_or_else(|error| {
+            tracing::warn!(%error, "timeline readers unavailable, using the primary connection");
+            Vec::new()
+        });
         Ok(Self {
+            readers,
             conn: Mutex::new(conn),
         })
     }
@@ -240,7 +253,7 @@ const THREAD_SELECT: &str =
                 'kind', 'question', 'created_at', json_extract(payload_json, '$.created_at'))
          FROM thread_items WHERE thread_id = threads.thread_id AND kind = 'question'
            AND json_extract(payload_json, '$.status') IN ('pending', 'running')
-         ORDER BY first_seq LIMIT 1)) END, worktree_removed, worktree_recovery, worktree_setup, service_tier, local_checkout_branch, pull_requests, issues, background, latest_user_message_at
+         ORDER BY first_seq LIMIT 1)) END, worktree_removed, worktree_recovery, worktree_setup, service_tier, local_checkout_branch, pull_requests, issues, background, latest_user_message_at, organization_revision, configuration_revision
     FROM threads";
 
 const PROJECT_SELECT: &str =
@@ -295,6 +308,8 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         created_by: r.parsed(16, Actor::parse)?,
         creation_source: r.parsed(17, CreationSource::parse)?,
         organization: Organization {
+            revision: r.unsigned(40)?,
+            configuration: r.unsigned(41)?,
             pinned_at: r.get(18)?,
             pin_order_key: r.get(19)?,
             settled_override: r.parsed_opt(20, SettledOverride::parse)?,
@@ -482,6 +497,7 @@ mod tests {
                     interaction_mode: Some(InteractionMode::Plan),
                     ..patch(&thread)
                 },
+                None,
                 1,
             )
             .unwrap();
@@ -503,16 +519,16 @@ mod tests {
         set.model_id = Some("opus".into());
         set.effort = Some("max".into());
         set.service_tier = Some("fast".into());
-        let updated = store.update_thread(&set, 2).unwrap();
+        let updated = store.update_thread(&set, None, 2).unwrap();
         assert_eq!(updated.model_id.as_deref(), Some("opus"));
         assert_eq!(updated.effort.as_deref(), Some("max"));
         assert_eq!(updated.service_tier.as_deref(), Some("fast"));
-        let untouched = store.update_thread(&patch(&thread), 3).unwrap();
+        let untouched = store.update_thread(&patch(&thread), None, 3).unwrap();
         assert_eq!(untouched.model_id.as_deref(), Some("opus"));
         let mut clear = patch(&thread);
         clear.model_id = Some(String::new());
         clear.effort = Some(String::new());
-        let cleared = store.update_thread(&clear, 4).unwrap();
+        let cleared = store.update_thread(&clear, None, 4).unwrap();
         assert_eq!(cleared.model_id, None);
         assert_eq!(cleared.effort, None);
         assert_eq!(cleared.service_tier, None);
@@ -523,19 +539,19 @@ mod tests {
         let (store, thread) = setup();
         let mut pin = patch(&thread);
         pin.pinned = Some(true);
-        let pinned = store.update_thread(&pin, 5).unwrap();
+        let pinned = store.update_thread(&pin, None, 5).unwrap();
         assert_eq!(pinned.organization.pinned_at, Some(5));
         assert_eq!(pinned.updated_at, thread.updated_at);
-        let again = store.update_thread(&pin, 9).unwrap();
+        let again = store.update_thread(&pin, None, 9).unwrap();
         assert_eq!(again.organization.pinned_at, Some(5));
         let mut archive = patch(&thread);
         archive.archived = Some(true);
-        let archived = store.update_thread(&archive, 10).unwrap();
+        let archived = store.update_thread(&archive, None, 10).unwrap();
         assert!(archived.archived);
         assert_eq!(archived.organization.pinned_at, Some(5));
         let mut unpin = patch(&thread);
         unpin.pinned = Some(false);
-        let cleared = store.update_thread(&unpin, 11).unwrap();
+        let cleared = store.update_thread(&unpin, None, 11).unwrap();
         assert_eq!(cleared.organization.pinned_at, None);
         assert_eq!(store.threads().unwrap()[0].organization.pinned_at, None);
     }
@@ -560,11 +576,11 @@ mod tests {
         );
         let mut same = patch(&thread);
         same.title = Some("renamed".into());
-        store.update_thread(&same, 8).unwrap();
+        store.update_thread(&same, None, 8).unwrap();
         assert!(store.context_report(&thread.thread_id).unwrap().is_some());
         let mut switch = patch(&thread);
         switch.agent_id = Some("other".into());
-        let switched = store.update_thread(&switch, 9).unwrap();
+        let switched = store.update_thread(&switch, None, 9).unwrap();
         assert_eq!(switched.context_updated_at, None);
         assert_eq!(store.context_report(&thread.thread_id).unwrap(), None);
         assert!(matches!(
@@ -632,7 +648,7 @@ mod tests {
         let (store, thread) = setup();
         let mut update = patch(&thread);
         update.model_id = Some("model-for-batch".into());
-        store.update_thread(&update, 0).unwrap();
+        store.update_thread(&update, None, 0).unwrap();
         let id = &thread.thread_id;
         let mut items = Vec::new();
         for n in (0..12).rev() {
@@ -706,13 +722,13 @@ mod tests {
         let (store, thread) = setup();
         let mut update = patch(&thread);
         update.model_id = Some("claude-opus-5-5".into());
-        store.update_thread(&update, 2).unwrap();
+        store.update_thread(&update, None, 2).unwrap();
         let turn = TurnId::new();
         store
             .start_turn(&thread.thread_id, &turn, TurnTrigger::User, 3)
             .unwrap();
         update.model_id = Some("claude-sonnet-5-5".into());
-        store.update_thread(&update, 4).unwrap();
+        store.update_thread(&update, None, 4).unwrap();
         let resolved = store
             .end_turn(
                 &turn,
@@ -791,7 +807,7 @@ mod tests {
             .unwrap();
         let mut update = patch(&archived);
         update.archived = Some(true);
-        let archived = store.update_thread(&update, 6).unwrap();
+        let archived = store.update_thread(&update, None, 6).unwrap();
         assert_eq!(
             store
                 .listed_threads(Some(project), false)
@@ -950,11 +966,67 @@ mod tests {
         assert_eq!(types, vec![(4, "agent_msg".to_string())]);
         assert_eq!(store.thread(id).unwrap().last_seq, 4);
         assert_eq!(store.events_after(id, 0, 100).unwrap().len(), 1);
-        assert!(store.can_catch_up(id, 0, 1).unwrap());
-        assert!(!store.can_catch_up(id, 0, 0).unwrap());
-        assert!(store.can_catch_up(id, final_seq, 0).unwrap());
-        assert!(!store.can_catch_up(id, final_seq + 1, 1).unwrap());
-        assert!(!store.can_catch_up(id, u64::MAX, 1).unwrap());
+        assert!(store.replay(id, 0, 1).unwrap().is_some());
+        assert!(store.replay(id, 0, 0).unwrap().is_none());
+        assert!(store.replay(id, final_seq, 0).unwrap().is_some());
+        assert!(store.replay(id, final_seq + 1, 1).unwrap().is_none());
+        assert!(store.replay(id, u64::MAX, 1).unwrap().is_none());
+    }
+
+    #[test]
+    fn replay_budget_counts_bytes_even_for_few_events() {
+        let (store, thread) = setup();
+        let id = &thread.thread_id;
+        let item = Item::new(
+            TurnId::new(),
+            ItemStatus::Running,
+            ItemBody::AgentMsg {
+                text: "中".repeat(11000),
+            },
+            1,
+        );
+        for _ in 0..32 {
+            store
+                .append(id, &ThreadEvent::for_item(item.clone()), 1)
+                .unwrap();
+        }
+        assert!(store.replay(id, 0, 2000).unwrap().is_none());
+        assert!(store.replay(id, 31, 2000).unwrap().is_some());
+    }
+
+    #[test]
+    fn the_chat_opens_on_ten_prompts_and_pages_back_forty_at_a_time() {
+        let (store, thread) = setup();
+        let id = &thread.thread_id;
+        for n in 0..55 {
+            let turn = TurnId::new();
+            let prompt: Item = serde_json::from_value(serde_json::json!({
+                "item_id":format!("u{n}"),"turn_id":turn,"status":"completed","created_at":n,"updated_at":n,
+                "kind":"user_msg","text":format!("prompt {n}")
+            })).unwrap();
+            let answer = agent_item(&turn, "reply", ItemStatus::Completed);
+            for item in [prompt, answer] {
+                store.append(id, &ThreadEvent::for_item(item), n).unwrap();
+            }
+        }
+        let (_, first, more) = store.snapshot_page(id, 50, true).unwrap();
+        assert!(more);
+        assert_eq!(first.len(), 20);
+        assert_eq!(first[0].item_id.as_str(), "u45");
+        let (earlier, more) = store
+            .history_page(id, &first[0].item_id, 150, true)
+            .unwrap();
+        assert!(more);
+        assert_eq!(earlier.len(), 80);
+        assert_eq!(earlier[0].item_id.as_str(), "u5");
+        let (oldest, more) = store
+            .history_page(id, &earlier[0].item_id, 150, true)
+            .unwrap();
+        assert!(!more);
+        assert_eq!(oldest.len(), 10);
+        let all = [oldest, earlier, first].concat();
+        assert_eq!(all, store.timeline(id).unwrap());
+        assert_eq!(store.snapshot(id, 50).unwrap().1.len(), 50);
     }
 
     #[test]

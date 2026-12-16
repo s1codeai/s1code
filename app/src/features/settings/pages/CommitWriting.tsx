@@ -78,7 +78,7 @@ function TextModelRow(props: {
           triggerLabel={active() ? undefined : props.selection?.modelId ?? props.fallback}
           onChoose={(selection) => {
             if (!selection.modelId) return;
-            persist(save(selection));
+            return persist(save(selection));
           }}
         />
       </If>

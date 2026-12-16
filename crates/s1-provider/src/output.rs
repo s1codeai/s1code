@@ -85,6 +85,7 @@ impl HeadTail {
             head: String::from_utf8_lossy(&head_bytes).into_owned(),
             tail: String::from_utf8_lossy(&tail_bytes).into_owned(),
             omitted_bytes: self.omitted,
+            deferred: false,
             artifact_path: None,
         }
     }

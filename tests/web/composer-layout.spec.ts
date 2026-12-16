@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { openSeededThread } from "./checkout";
+import { openSeededThread, seededThread } from "./checkout";
 import { archiveThread, openSegments, startScenario, topmostWorked } from "./scenarios";
 
 async function horizontalBounds(element: Locator) {
@@ -40,6 +40,11 @@ test("the navigation preview aligns with the hovered message tick", async ({ pag
     await page.getByTestId("send").click();
     await expect(transcript.getByTestId("worked")).toHaveCount(2);
     await expect(transcript.getByTestId("working")).toHaveCount(0);
+    const rail = page.getByTestId("nav-rail").getByRole("button");
+    const ticks = await rail.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect()).map(({ x, y }) => ({ x, y })));
+    expect(ticks).toHaveLength(2);
+    expect(ticks[1].x).toBe(ticks[0].x);
+    expect(ticks[1].y).toBeGreaterThan(ticks[0].y);
     const tick = page.getByTestId("nav-rail").getByRole("button", { name: `Jump to “${prompt}”` });
     const marker = await tick.getAttribute("data-testid");
     await tick.hover();
@@ -124,6 +129,32 @@ for (const width of [1180, 420]) {
     expect(warnings).toEqual([]);
   });
 }
+
+test("the focused draft survives a round trip through compact and narrow layouts", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await openSeededThread(page);
+  const editor = page.getByTestId("composer-input");
+  const input = editor.locator("textarea");
+  await editor.click();
+  await page.keyboard.insertText("Keep my cursor");
+  await expect(input).toBeFocused();
+  await expect(editor).toContainText("Keep my cursor");
+  const original = await input.elementHandle();
+  for (const width of [780, 420, 1200]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(page.getByTestId(width < 600 ? "open-drawer" : "sidebar")).toBeVisible();
+    await expect(page.getByTestId("shell")).toHaveCSS("width", `${width}px`);
+    await expect(editor).toContainText("Keep my cursor");
+    await expect(input).toBeFocused();
+    expect(await original!.evaluate((node) => node.isConnected)).toBe(true);
+    await page.keyboard.insertText(` ${width}`);
+    await expect(editor).toContainText(String(width));
+  }
+  await expect(editor).toContainText("Keep my cursor 780 420 1200");
+  await input.press("ControlOrMeta+a");
+  await input.press("Backspace");
+  await expect(editor).not.toContainText("Keep my cursor");
+});
 
 test("composer suggestions overlay the transcript and find workspace files before the first message", async ({ page }) => {
   await openSeededThread(page);
@@ -227,4 +258,61 @@ test("a file attachment uses its name inline, survives typing and is removed wit
   await page.keyboard.press("Backspace");
   await expect(strip).toHaveCount(0);
   await expect(editor).not.toContainText("notes.md");
+});
+
+test("slash commands reuse a warm checkout but never cross a worktree move", async ({ page }) => {
+  const requested: string[] = [];
+  let move = () => {};
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    let seq = 0;
+    let selected = "";
+    let changed = false;
+    server.onMessage((data) => {
+      const frame = JSON.parse(String(data));
+      if (frame.stream === "env") frame.seq = seq = Math.max(seq + 1, frame.seq);
+      if (frame.result?.env_seq != null) {
+        seq = frame.result.env_seq;
+        const thread = frame.result.threads.find((item: { title: string }) => item.title === seededThread);
+        selected = thread.thread_id;
+        move = () => {
+          changed = true;
+          route.send(JSON.stringify({ stream: "env", seq: ++seq, event: { type: "thread_upserted", thread: {
+            ...thread, worktree_path: "/other-checkout",
+          } } }));
+        };
+      }
+      route.send(JSON.stringify(frame));
+    });
+    route.onMessage((data) => {
+      const { id, op, params } = JSON.parse(String(data));
+      if (op !== "agent.workspaceCatalog" || !params.agent_id) return server.send(data);
+      const name = selected === params.thread_id && changed ? "other-command" : "local-command";
+      if (params.thread_id === selected) requested.push(name);
+      route.send(JSON.stringify({ id, ok: true, result: {
+        agent_id: params.agent_id, cwd: changed ? "/other-checkout" : "/repo", checked_at: 1,
+        slash_commands: [{ name, description: "From this checkout" }],
+      } }));
+    });
+  });
+  const row = await openSeededThread(page);
+  const input = page.getByTestId("composer-input").locator("textarea");
+  const look = async (name: string) => {
+    await input.fill("/");
+    await expect(page.getByTestId(`mention-provider-${name}`)).toBeVisible();
+    await input.press("Escape");
+    await expect(page.getByTestId("mention-list")).toHaveCount(0);
+    await input.press("ControlOrMeta+a");
+    await input.press("Backspace");
+    await expect(page.getByTestId("composer-input")).not.toContainText("/");
+  };
+  await look("local-command");
+  await page.getByTestId("nav-review").click();
+  await expect(page.getByTestId("review-page")).toBeVisible();
+  await row.click();
+  await look("local-command");
+  expect(requested).toEqual(["local-command"]);
+  move();
+  await look("other-command");
+  expect(requested).toEqual(["local-command", "other-command"]);
 });

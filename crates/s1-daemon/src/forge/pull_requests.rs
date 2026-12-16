@@ -876,7 +876,7 @@ impl Forge {
         let mut detail = self.pull_request(repo, number, input).await?;
         let diff = if sections.contains("diff") {
             Some(
-                self.pull_request_diff(repo, number, input.cursor.as_deref())
+                self.pull_request_diff(repo, number, input.cursor.as_deref(), DiffFor::Tool)
                     .await?,
             )
         } else {
@@ -943,6 +943,7 @@ impl Forge {
         repo: &Repository,
         number: NonZeroU32,
         cursor: Option<&str>,
+        reader: DiffFor,
     ) -> Result<ReadPullRequestDiff, Error> {
         let number = number.to_string();
         let bytes = self
@@ -952,11 +953,39 @@ impl Forge {
                 "application/vnd.github.diff",
             )
             .await?;
-        diff_page(bytes, cursor)
+        diff_page(bytes, cursor, reader)
     }
 }
 
-fn diff_page(bytes: Vec<u8>, cursor: Option<&str>) -> Result<ReadPullRequestDiff, Error> {
+enum DiffFor {
+    Tool,
+    Panel,
+}
+
+fn panel_patch_bytes(patch: &str) -> usize {
+    let mut room = super::MAX_RESPONSE;
+    if patch.len() <= room / 6 {
+        return patch.len();
+    }
+    for (at, byte) in patch.bytes().enumerate() {
+        let size = match byte {
+            b'\n' | b'\r' | b'\t' | b'"' | b'\\' => 2,
+            0..=31 => 6,
+            _ => 1,
+        };
+        if size > room {
+            return patch.floor_char_boundary(at);
+        }
+        room -= size;
+    }
+    patch.len()
+}
+
+fn diff_page(
+    bytes: Vec<u8>,
+    cursor: Option<&str>,
+    reader: DiffFor,
+) -> Result<ReadPullRequestDiff, Error> {
     let patch = String::from_utf8(bytes).map_err(|_| Error::Invalid)?;
     let start = cursor
         .and_then(|cursor| cursor.strip_prefix("diff:"))
@@ -966,10 +995,17 @@ fn diff_page(bytes: Vec<u8>, cursor: Option<&str>) -> Result<ReadPullRequestDiff
     if !patch.is_char_boundary(start) {
         return Err(Error::Invalid);
     }
-    let end = patch.floor_char_boundary((start + 32_000).min(patch.len()));
+    let end = match reader {
+        DiffFor::Tool => patch.floor_char_boundary((start + 32_000).min(patch.len())),
+        DiffFor::Panel => start + panel_patch_bytes(&patch[start..]),
+    };
     let truncated = end < patch.len();
     Ok(ReadPullRequestDiff {
-        patch: patch[start..end].to_owned(),
+        patch: if start == 0 && !truncated {
+            patch
+        } else {
+            patch[start..end].to_owned()
+        },
         truncated,
         next_cursor: truncated.then(|| format!("diff:{end}")),
     })
@@ -1052,4 +1088,25 @@ fn conversation(
         truncated: next_cursor.is_some(),
         next_cursor,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escaped_patch_pages_fit_the_panel_and_resume_on_a_character_boundary() {
+        let text = format!("x{}🦀end", "\n".repeat(super::super::MAX_RESPONSE / 2 - 1));
+        let page = diff_page(text.clone().into_bytes(), None, DiffFor::Panel).unwrap();
+        assert!(page.truncated);
+        assert!(serde_json::to_vec(&page.patch).unwrap().len() <= super::super::MAX_RESPONSE + 2);
+        let tail = diff_page(
+            text.into_bytes(),
+            page.next_cursor.as_deref(),
+            DiffFor::Panel,
+        )
+        .unwrap();
+        assert_eq!(tail.patch, "🦀end");
+        assert!(!tail.truncated);
+    }
 }

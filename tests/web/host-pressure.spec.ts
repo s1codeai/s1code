@@ -1,23 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { startPeer } from "./daemon";
-
-async function pair(page: Page, link: string, name: string) {
-  await page.getByTestId("env-remote-add").click();
-  const dialog = page.getByTestId("pair-dialog");
-  await dialog.getByTestId("pair-link").locator("input").fill(link);
-  await dialog.getByTestId("pair-continue").click();
-  await expect(dialog.getByTestId("pair-preview")).toBeVisible();
-  await dialog.getByTestId("pair-device-name").locator("input").fill(name);
-  await dialog.getByTestId("pair-connect").click();
-  await expect(dialog).toBeHidden();
-}
-
-async function pairInSettings(page: Page, link: string) {
-  await page.getByTestId("sidebar").getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByRole("button", { name: "Environments", exact: true }).click();
-  await pair(page, link, "Browser fixture");
-  await page.getByTestId("settings-back").click();
-}
+import { openEnvironments, pairInSettings } from "./pairing";
 
 test("strained remote machines share one warning beside Settings and hide together", async ({ page }) => {
   const strained = await startPeer({ S1_FAKE_HOST_PRESSURE: "memory,disk" });
@@ -47,11 +30,11 @@ test("strained remote machines share one warning beside Settings and hide togeth
     await menuClosed;
     await expect(warning).toHaveCount(0);
 
-    const restored = [strainedLink, busyLink].map(link =>
-      page.waitForEvent("websocket", ws => new URL(ws.url()).host === link.host)
-        .then(ws => ws.waitForEvent("framereceived", frame => frame.payload.toString().includes('"host_pressure"'))),
-    );
-    await Promise.all([page.reload(), ...restored]);
+    await page.reload();
+    await openEnvironments(page);
+    await page.getByTestId("env-show-list").click();
+    await expect(page.getByTestId(/^env-remote-status-/)).toHaveText([/^Connected · /, /^Connected · /]);
+    await page.getByTestId("settings-back").click();
     await expect(page.getByTestId("sidebar").getByRole("button", { name: "Settings", exact: true })).toBeVisible();
     await expect(warning).toHaveCount(0);
   } finally {

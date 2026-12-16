@@ -10,9 +10,11 @@ pub(crate) use management::admin;
 pub(crate) mod permissions;
 mod site;
 mod tailscale;
+pub(crate) mod upload;
 
 use crate::engine::Engine;
 use crate::rpc::server::Principal;
+use crate::store::StoreError;
 use crate::sync::LockExt;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use bytes::Bytes;
@@ -42,7 +44,13 @@ use tokio_tungstenite::{
 pub(crate) const CAPABILITIES: Capabilities = Capabilities {
     environment_name: true,
     access_token_renewal: true,
+    reliable_dispatch: true,
+    environment_sync: true,
+    attachment_transfer: true,
 };
+
+const CALLS: [&str; 4] = [TOKEN, RPC_TICKET, DESCRIPTOR, UPLOAD];
+const PREFLIGHT_SECONDS: &str = "7200";
 
 const GRANT_MS: i64 = 300_000;
 const ACCESS_MS: i64 = 3_600_000;
@@ -69,6 +77,23 @@ pub enum AuthError {
     Store(#[from] rusqlite::Error),
 }
 
+impl From<StoreError> for AuthError {
+    fn from(error: StoreError) -> Self {
+        match error {
+            StoreError::Sql(error) => Self::Store(error),
+            StoreError::Json(_)
+            | StoreError::NotFound(_)
+            | StoreError::AlreadyExists
+            | StoreError::ThreadBusy
+            | StoreError::ThreadChanged
+            | StoreError::AlreadyResolved => {
+                tracing::error!(%error, "remote storage returned an unexpected answer");
+                Self::Unavailable
+            }
+        }
+    }
+}
+
 pub struct Origin {
     site: site::Site,
     connect: connect::Host,
@@ -82,6 +107,7 @@ pub struct Origin {
     cloud: bool,
     invalidation: watch::Sender<()>,
     sockets: std::sync::Mutex<std::collections::HashMap<String, usize>>,
+    uploads: upload::Transfers,
 }
 
 pub struct Prepared {
@@ -131,6 +157,7 @@ pub async fn prepare(
             .is_ok_and(|v| v.is_ok()),
         invalidation: watch::Sender::new(()),
         sockets: Default::default(),
+        uploads: Default::default(),
     };
     engine
         .remote
@@ -471,7 +498,7 @@ fn public(
     method: &Method,
     path: &str,
 ) -> Result<Option<Reply>, AuthError> {
-    if *method == Method::OPTIONS && [TOKEN, RPC_TICKET, DESCRIPTOR].contains(&path) {
+    if *method == Method::OPTIONS && CALLS.contains(&path) {
         let mut r = empty(StatusCode::NO_CONTENT);
         r.headers_mut().insert(
             header::ACCESS_CONTROL_ALLOW_METHODS,
@@ -487,10 +514,15 @@ fn public(
                     PROTOCOL_MAJOR,
                     EXPECTED_ENVIRONMENT,
                     MAINTENANCE,
+                    UPLOAD_OFFSET,
                 ]
                 .join(", "),
             )
             .map_err(|_| AuthError::Unavailable)?,
+        );
+        r.headers_mut().insert(
+            header::ACCESS_CONTROL_MAX_AGE,
+            header::HeaderValue::from_static(PREFLIGHT_SECONDS),
         );
         return Ok(Some(r));
     }
@@ -728,7 +760,7 @@ async fn route(
                 .callback(&engine, origin, request.into_body(), mint)
                 .await;
         }
-        if ![TOKEN, RPC_TICKET, DESCRIPTOR, SOCKET].contains(&path) {
+        if path != SOCKET && !CALLS.contains(&path) {
             return Ok(empty(StatusCode::NOT_FOUND));
         }
         Some(origin.connect.endpoint().ok_or(AuthError::Invalid)?)
@@ -737,6 +769,9 @@ async fn route(
     };
     if let Some(reply) = public(&engine, origin, method, path)? {
         return Ok(reply);
+    }
+    if *method == Method::POST && path == UPLOAD {
+        return upload::receive(&engine, origin, request).await;
     }
     let now = engine.clock().now_ms();
     let external = proof_url(&request, origin, peer, tunnel_base)?;

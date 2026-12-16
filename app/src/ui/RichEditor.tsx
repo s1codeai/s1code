@@ -66,6 +66,7 @@ export function RichEditor(props: RichEditorProps) {
   return (
     <BaseRichEditor
       autoFocus={props.autoFocus}
+      showOnlyWhenEditable={false}
       editor={props.editor}
       testID={props.testID}
       placeholder={props.placeholder}

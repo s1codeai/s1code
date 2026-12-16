@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 use s1_protocol::context::ContextReport;
 use s1_protocol::event::{DeltaChannel, StopReason, Usage};
+use s1_protocol::ids::ItemId;
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, PlanEntry, Question, SystemCode};
 use s1_protocol::model::{GitStatus, ModelInfo, UsageLimits};
 use s1_protocol::permission::{Decision, PermissionMode};
@@ -147,10 +148,7 @@ pub enum DriverEvent {
     ApprovalWithdrawn {
         request_key: String,
     },
-    SteerRejected {
-        attachments: Vec<SavedAttachment>,
-        text: String,
-    },
+    SteerRejected(Prompt),
     WakeStarted,
     TurnEnded {
         stop: StopReason,
@@ -234,13 +232,17 @@ pub struct BackgroundTask {
     pub scheduled_at: Option<i64>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Prompt {
+    pub messages: Vec<ItemId>,
+    pub wake: bool,
+    pub text: String,
+    pub attachments: Vec<SavedAttachment>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum DriverCommand {
-    Prompt {
-        wake: bool,
-        text: String,
-        attachments: Vec<SavedAttachment>,
-    },
+    Prompt(Prompt),
     Interrupt,
     SetMode(PermissionMode),
     SetInteractionMode(InteractionMode),
@@ -265,11 +267,10 @@ pub struct TurnOptions {
 
 impl DriverCommand {
     pub fn prompt(text: impl Into<String>) -> Self {
-        Self::Prompt {
-            wake: false,
+        Self::Prompt(Prompt {
             text: text.into(),
-            attachments: Vec::new(),
-        }
+            ..Prompt::default()
+        })
     }
 }
 

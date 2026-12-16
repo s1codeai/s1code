@@ -1,6 +1,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use s1_client_core::branch_picker::local_checkout_drift;
 use s1_client_core::net::DaemonClient;
 use s1_daemon::agent::launcher::{Launcher, Start};
 use s1_daemon::engine::Engine;
@@ -10,11 +11,12 @@ use s1_protocol::ErrorCode;
 use s1_protocol::event::{DeltaChannel, StopReason, ThreadEvent, Usage};
 use s1_protocol::ids::{ClientMsgId, ThreadId};
 use s1_protocol::item::{ItemBody, SystemCode};
-use s1_protocol::model::{AgentKind, CreationSource, ThreadSummary};
+use s1_protocol::model::{AgentKind, CreationSource, GitStatus, ThreadSummary};
 use s1_protocol::ops::{
-    MessageSend, MessageSendParams, ProjectCreate, ProjectCreateParams, ThreadCreate,
-    ThreadCreateParams, ThreadDelete, ThreadFork, ThreadRef, ThreadSubscribe,
-    ThreadSubscribeParams, ThreadSubscription, ThreadUpdate, ThreadUpdateParams,
+    MessageDispatch, MessageDispatchParams, MessageSend, MessageSendParams, ProjectCreate,
+    ProjectCreateParams, RunCancel, ThreadCreate, ThreadCreateParams, ThreadDelete, ThreadFork,
+    ThreadRef, ThreadSubscribe, ThreadSubscribeParams, ThreadSubscription, ThreadUpdate,
+    ThreadUpdateParams,
 };
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::rpc::EventFrame;
@@ -24,7 +26,7 @@ use s1_provider::{
     LaunchCommand, Provider, ProviderStatus, SessionConfig,
 };
 use s1_transport::Connection;
-use tokio::sync::mpsc;
+use tokio::sync::{RwLock, mpsc};
 
 struct Driver {
     commands: mpsc::UnboundedReceiver<DriverCommand>,
@@ -32,14 +34,17 @@ struct Driver {
 }
 
 impl Driver {
+    async fn next(&mut self) -> DriverCommand {
+        tokio::time::timeout(Duration::from_secs(10), self.commands.recv())
+            .await
+            .expect("timed out waiting for a driver command")
+            .expect("driver closed")
+    }
+
     async fn prompt(&mut self) -> String {
         loop {
-            let command = tokio::time::timeout(Duration::from_secs(10), self.commands.recv())
-                .await
-                .expect("timed out waiting for a prompt")
-                .expect("driver closed");
-            if let DriverCommand::Prompt { text, .. } = command {
-                return text;
+            if let DriverCommand::Prompt(prompt) = self.next().await {
+                return prompt.text;
             }
         }
     }
@@ -64,8 +69,22 @@ impl Driver {
     }
 }
 
+fn message(thread_id: &ThreadId, text: &str) -> MessageSendParams {
+    MessageSendParams {
+        follow_up: None,
+        title_seed: Some(text.into()),
+        thread_id: thread_id.clone(),
+        client_msg_id: ClientMsgId::new(),
+        text: text.into(),
+        fresh_context: false,
+        context: None,
+        attachments: Vec::new(),
+    }
+}
+
 struct ManualProvider {
     drivers: Mutex<mpsc::UnboundedSender<Driver>>,
+    starts: Arc<RwLock<()>>,
 }
 
 impl Provider for ManualProvider {
@@ -80,7 +99,11 @@ impl Provider for ManualProvider {
             commands: command_rx,
             events: event_tx,
         });
-        Box::pin(async move { Ok(DriverHandle { commands, events }) })
+        let starts = self.starts.clone();
+        Box::pin(async move {
+            drop(starts.read_owned().await);
+            Ok(DriverHandle { commands, events })
+        })
     }
 
     fn probe(&self, _command: LaunchCommand) -> BoxFuture<ProviderStatus> {
@@ -94,12 +117,14 @@ struct Harness {
     client: DaemonClient,
     events: mpsc::UnboundedReceiver<EventFrame>,
     drivers: mpsc::UnboundedReceiver<Driver>,
+    starts: Arc<RwLock<()>>,
     parent: ThreadSummary,
     _dir: tempfile::TempDir,
 }
 
 async fn harness() -> Harness {
     let (driver_tx, drivers) = mpsc::unbounded_channel();
+    let starts = Arc::new(RwLock::new(()));
     let launcher = Arc::new(
         Launcher::new(
             AgentRegistry::empty().with(AgentSpec::new("man", "Manual", AgentKind::Fake, "man")),
@@ -109,6 +134,7 @@ async fn harness() -> Harness {
             AgentKind::Fake,
             Arc::new(ManualProvider {
                 drivers: Mutex::new(driver_tx),
+                starts: starts.clone(),
             }),
         ),
     );
@@ -150,6 +176,7 @@ async fn harness() -> Harness {
         client,
         events,
         drivers,
+        starts,
         parent,
         _dir: dir,
     }
@@ -168,16 +195,7 @@ impl Harness {
 
     async fn send(&self, thread_id: &ThreadId, text: &str) {
         self.client
-            .request::<MessageSend>(&MessageSendParams {
-                follow_up: None,
-                title_seed: Some(text.into()),
-                thread_id: thread_id.clone(),
-                client_msg_id: ClientMsgId::new(),
-                text: text.into(),
-                fresh_context: false,
-                context: None,
-                attachments: Vec::new(),
-            })
+            .request::<MessageSend>(&message(thread_id, text))
             .await
             .unwrap();
     }
@@ -264,6 +282,20 @@ async fn fork_needs_a_user_message_and_inherits_the_parent() {
 }
 
 #[tokio::test]
+async fn a_new_side_chat_does_not_report_the_branch_its_parent_started_on() {
+    let mut h = harness().await;
+    let parent_id = h.answered_parent().await;
+    h.store.set_branch(&parent_id, Some("main")).unwrap();
+    let mut side = h.fork(&parent_id).await.unwrap();
+    assert_eq!(side.branch.as_deref(), Some("main"));
+    side.git_status = Some(GitStatus {
+        branch: Some("feature".into()),
+        ..Default::default()
+    });
+    assert_eq!(local_checkout_drift(&side), None);
+}
+
+#[tokio::test]
 async fn first_side_chat_prompt_carries_the_preamble_but_the_transcript_does_not() {
     let mut h = harness().await;
     let parent_id = h.answered_parent().await;
@@ -310,6 +342,69 @@ async fn first_side_chat_prompt_carries_the_preamble_but_the_transcript_does_not
 
     h.send(&side.thread_id, "And the tests?").await;
     assert_eq!(driver.prompt().await, "And the tests?");
+}
+
+#[tokio::test]
+async fn a_message_stopped_while_its_agent_starts_still_reaches_it() {
+    let mut h = harness().await;
+    let parent = h.answered_parent().await;
+    let side = h.fork(&parent).await.unwrap().thread_id;
+    let held = h.starts.clone().write_owned().await;
+    h.send(&side, "Why two helpers?").await;
+    let mut driver = h.driver().await;
+    h.client
+        .request::<RunCancel>(&ThreadRef {
+            thread_id: side.clone(),
+        })
+        .await
+        .unwrap();
+    drop(held);
+    let prompt = driver.prompt().await;
+    assert!(
+        prompt.contains("User: Refactor the parser module"),
+        "{prompt}"
+    );
+    assert!(
+        prompt.ends_with("Side chat question:\n\nWhy two helpers?"),
+        "{prompt}"
+    );
+    assert_eq!(driver.next().await, DriverCommand::Interrupt);
+}
+
+#[tokio::test]
+async fn a_refused_side_chat_message_leaves_the_context_to_the_next_one() {
+    let mut h = harness().await;
+    let parent = h.answered_parent().await;
+    let side = h.fork(&parent).await.unwrap().thread_id;
+    h.subscribe(&side).await;
+    let held = h.starts.clone().write_owned().await;
+    h.client
+        .request::<MessageDispatch>(&MessageDispatchParams {
+            configuration: 0,
+            message: message(&side, "Why two helpers?"),
+        })
+        .await
+        .unwrap();
+    let mut driver = h.driver().await;
+    let patch = ThreadUpdateParams {
+        permission_mode: Some(PermissionMode::FullAccess),
+        ..ThreadUpdateParams::new(side.clone())
+    };
+    h.store
+        .update_thread(&patch, Some("another device"), 1)
+        .unwrap();
+    drop(held);
+    h.turn_ended(&side).await;
+    h.send(&side, "Why not three?").await;
+    let prompt = driver.prompt().await;
+    assert!(
+        prompt.contains("User: Refactor the parser module"),
+        "{prompt}"
+    );
+    assert!(
+        prompt.ends_with("Side chat question:\n\nWhy not three?"),
+        "{prompt}"
+    );
 }
 
 #[derive(serde::Deserialize)]

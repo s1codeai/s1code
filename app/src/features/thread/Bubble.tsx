@@ -18,6 +18,7 @@ import { openFileInWorkbench } from "../../shared/panes";
 import { fileHint, modelReference, threadHint } from "./references";
 import { openLink } from "./open";
 import { canRewind, isRewinding, rewindTo } from "./rewind";
+import { DeliveryLine } from "./DeliveryLine";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 import { arrival } from "../../ui/motion";
 import { watch } from "../../lib/reactive";
@@ -113,6 +114,10 @@ export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: str
   const value = () => scope.item(props.itemId);
   const parts = computed(() => messageParts(value()?.text ?? "", scope.envId() ?? "", value()?.selectionContext));
   const pending = () => value()?.status === "pending";
+  const undelivered = () => {
+    const item = value();
+    return item?.delivery ? { ...item, delivery: item.delivery } : undefined;
+  };
   const rewindable = () => !pending() && canRewind(scope.thread()) && (value()?.turnId ?? "") !== "";
   const busy = () => scope.thread()?.busy === true || isRewinding(scope.threadId() ?? "");
   const rewindLabel = () => (isRewinding(scope.threadId() ?? "") ? t("rewind.inProgress") : t("rewind.entry"));
@@ -131,7 +136,7 @@ export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: str
         )}
       </If>
       <View class="w-full flex-row items-end justify-end gap-1">
-        <If when={pending()}>
+        <If when={pending() && !undelivered()}>
           <View class="shrink-0 pb-2 pr-1">
             <Txt testID={scopedTestId(scope, "pending-user-message")} size="small" tone="4">{t("delegation.queued")}</Txt>
           </View>
@@ -166,6 +171,7 @@ export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: str
           </If>
         </View>
       </View>
+      <If when={undelivered()}>{(item) => <DeliveryLine item={item()} />}</If>
     </View>
   );
 }

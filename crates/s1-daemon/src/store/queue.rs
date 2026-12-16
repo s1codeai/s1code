@@ -4,7 +4,7 @@ use s1_protocol::context::MessageContext;
 use s1_protocol::event::ThreadEvent;
 use s1_protocol::ids::{ClientMsgId, ItemId, ThreadId, TurnId};
 use s1_protocol::item::{ContextResetReason, DelegatedFrom, Item, ItemBody, ItemStatus};
-use s1_protocol::model::Timestamp;
+use s1_protocol::model::{ThreadSummary, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -127,7 +127,15 @@ pub enum Placement {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
+pub struct Dispatch {
+    pub configuration: u64,
+    pub digest: [u8; 32],
+    pub session: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct NewMessage {
+    pub dispatch: Option<Dispatch>,
     pub show_pending: bool,
     pub text: String,
     pub delegated_from: Option<DelegatedFrom>,
@@ -211,28 +219,47 @@ fn accepted_item(
     client_msg_id: &ClientMsgId,
 ) -> StoreResult<Option<ItemId>> {
     let delivered: Option<String> = conn
-        .query_row(
+        .prepare_cached(
             "SELECT item_id FROM thread_items WHERE thread_id = ?1 AND kind = 'user_msg'
                  AND json_extract(payload_json, '$.client_msg_id') = ?2",
-            params![thread.as_str(), client_msg_id.as_str()],
-            |r| r.get(0),
-        )
+        )?
+        .query_row(params![thread.as_str(), client_msg_id.as_str()], |r| {
+            r.get(0)
+        })
         .optional()?;
     if let Some(item_id) = delivered {
         return Ok(Some(ItemId::from_raw(item_id)));
     }
     let queued: Option<String> = conn
-        .query_row(
+        .prepare_cached(
             "SELECT payload_json FROM thread_queue WHERE thread_id = ?1 AND client_msg_id = ?2",
-            params![thread.as_str(), client_msg_id.as_str()],
-            |r| r.get(0),
-        )
+        )?
+        .query_row(params![thread.as_str(), client_msg_id.as_str()], |r| {
+            r.get(0)
+        })
         .optional()?;
     if let Some(json) = queued {
         let payload: QueuePayload = serde_json::from_str(&json)?;
         return Ok(Some(payload.item_id));
     }
     Ok(None)
+}
+
+fn dispatch_current(
+    conn: &rusqlite::Connection,
+    thread: &ThreadId,
+    item: &ItemId,
+) -> StoreResult<bool> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT NOT EXISTS(SELECT 1 FROM dispatches m WHERE m.item_id=?2 AND
+              (m.thread_id!=t.thread_id OR m.configuration!=t.configuration_revision OR
+               (m.session_id IS NOT NULL AND NOT EXISTS (
+                 SELECT 1 FROM auth_sessions s JOIN client_devices d ON d.device_id=s.device_id
+                 WHERE s.id=m.session_id AND s.revoked_at IS NULL AND d.revoked_at IS NULL))))
+             FROM threads t WHERE thread_id=?1",
+        )?
+        .query_row(params![thread.as_str(), item.as_str()], |r| r.get(0))?)
 }
 
 fn move_in(
@@ -302,6 +329,68 @@ impl Store {
         Ok(false)
     }
 
+    pub(crate) fn dispatch_replay(
+        &self,
+        thread: &ThreadId,
+        id: &ClientMsgId,
+        digest: &[u8; 32],
+    ) -> StoreResult<Option<ItemId>> {
+        let conn = self.conn.locked();
+        let recorded: Option<(Vec<u8>, String)> = conn
+            .prepare_cached(
+                "SELECT digest,item_id FROM dispatches WHERE thread_id=?1 AND client_msg_id=?2",
+            )?
+            .query_row(params![thread.as_str(), id.as_str()], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .optional()?;
+        let Some((old, item)) = recorded else {
+            return Ok(None);
+        };
+        if old != digest {
+            return Err(super::StoreError::AlreadyExists);
+        }
+        let active = accepted_item(&conn, thread, id)?;
+        if active.as_ref().is_none_or(|a| a.as_str() != item) {
+            return Err(super::StoreError::AlreadyResolved);
+        }
+        Ok(active)
+    }
+
+    pub(crate) fn dispatch_current(&self, thread: &ThreadId, item: &ItemId) -> StoreResult<bool> {
+        dispatch_current(&self.conn.locked(), thread, item)
+    }
+
+    pub(crate) fn dispatchable<'a>(
+        &self,
+        thread: &ThreadId,
+        messages: impl IntoIterator<Item = &'a ItemId>,
+    ) -> StoreResult<(ThreadSummary, Vec<ItemId>)> {
+        let conn = self.conn.locked();
+        let mut refused = Vec::new();
+        for item in messages {
+            if !dispatch_current(&conn, thread, item)? {
+                refused.push(item.clone());
+            }
+        }
+        Ok((super::threads::read_thread(&conn, thread)?, refused))
+    }
+
+    pub(super) fn carry_dispatches(
+        tx: &rusqlite::Transaction<'_>,
+        thread: &ThreadId,
+        session: Option<&str>,
+        configuration: u64,
+    ) -> StoreResult<()> {
+        tx.execute(
+            "UPDATE dispatches SET configuration=(SELECT configuration_revision FROM threads WHERE thread_id=?1)
+             WHERE thread_id=?1 AND configuration=?2 AND (session_id IS ?3 OR
+              (SELECT device_id FROM auth_sessions WHERE id=session_id)=(SELECT device_id FROM auth_sessions WHERE id=?3))",
+            params![thread.as_str(), row::to_db(configuration), session],
+        )?;
+        Ok(())
+    }
+
     pub(crate) fn accepted_item(
         &self,
         thread: &ThreadId,
@@ -342,6 +431,9 @@ impl Store {
         at: Timestamp,
     ) -> StoreResult<Enqueued> {
         if let Some(item) = accepted_item(tx, thread, client_msg_id)? {
+            if message.dispatch.is_some() {
+                return Err(super::StoreError::AlreadyExists);
+            }
             return Ok(Enqueued::Duplicate(item));
         }
         let entry = QueuedMessage {
@@ -362,6 +454,29 @@ impl Store {
             context: message.context,
             created_at: at,
         };
+        if let Some(Dispatch {
+            configuration,
+            digest,
+            session,
+        }) = message.dispatch
+        {
+            let inserted = tx.prepare_cached(
+                "INSERT INTO dispatches(thread_id,client_msg_id,digest,item_id,configuration,session_id)
+                 SELECT thread_id,?2,?3,?4,configuration_revision,?6 FROM threads
+                 WHERE thread_id=?1 AND configuration_revision=?5 AND archived_at IS NULL AND
+                     (?6 IS NULL OR EXISTS(SELECT 1 FROM auth_sessions s JOIN client_devices d ON d.device_id=s.device_id
+                       WHERE s.id=?6 AND s.revoked_at IS NULL AND d.revoked_at IS NULL AND s.expires_at>?7))",
+            )?.execute(params![
+                    thread.as_str(),
+                    client_msg_id.as_str(),
+                    digest,
+                    entry.item_id.as_str(),
+                    row::to_db(configuration),session,at
+                ])?;
+            if inserted == 0 {
+                return Err(super::StoreError::ThreadChanged);
+            }
+        }
         if !crate::mcp::wake::is_wake(&entry) {
             Store::dismiss_restart(tx, thread)?;
         }
@@ -615,6 +730,128 @@ mod tests {
             .thread_id
     }
 
+    #[test]
+    fn revoked_sessions_and_removed_queue_entries_cannot_resume_dispatch() {
+        let store = Store::open_in_memory().unwrap();
+        let id = thread(&store);
+        store.conn.locked().execute_batch("INSERT INTO client_devices(device_id,device_name,paired_at,last_seen_at) VALUES('d','test',1,1);
+            INSERT INTO auth_sessions(id,digest,device_id,expires_at,scopes,issued_at,client_label,last_seen_at)
+                VALUES('s','test','d',9223372036854775807,'orchestration:operate',1,'test',1);").unwrap();
+        let key = ClientMsgId::new();
+        let digest = [7; 32];
+        let message = NewMessage {
+            dispatch: Some(Dispatch {
+                configuration: 0,
+                digest,
+                session: Some("s".into()),
+            }),
+            ..NewMessage::text("hello")
+        };
+        let Enqueued::New(entry, _) = store.enqueue(&id, &key, message.clone(), 1).unwrap() else {
+            panic!()
+        };
+        assert!(store.dispatch_current(&id, &entry.item_id).unwrap());
+        assert_eq!(
+            store.dispatch_replay(&id, &key, &digest).unwrap(),
+            Some(entry.item_id.clone())
+        );
+        store
+            .conn
+            .locked()
+            .execute("UPDATE auth_sessions SET revoked_at=2 WHERE id='s'", [])
+            .unwrap();
+        assert!(!store.dispatch_current(&id, &entry.item_id).unwrap());
+        assert!(store.enqueue(&id, &ClientMsgId::new(), message, 3).is_err());
+        store.remove_queued(&entry.queue_id).unwrap();
+        assert!(matches!(
+            store.dispatch_replay(&id, &key, &digest),
+            Err(super::super::StoreError::AlreadyResolved)
+        ));
+    }
+
+    fn paired(store: &Store, device: &str, session: &str, expires: i64) {
+        let conn = store.conn.locked();
+        conn.execute(
+            "INSERT OR IGNORE INTO client_devices(device_id,device_name,paired_at,last_seen_at) VALUES(?1,'test',1,1)",
+            [device],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO auth_sessions(id,digest,device_id,expires_at,scopes,issued_at,client_label,last_seen_at)
+             VALUES(?1,?1,?2,?3,'orchestration:operate',1,'test',1)",
+            params![session, device, expires],
+        )
+        .unwrap();
+    }
+
+    fn dispatched(store: &Store, thread: &ThreadId, text: &str, session: Option<&str>) -> ItemId {
+        let message = NewMessage {
+            dispatch: Some(Dispatch {
+                configuration: store.thread(thread).unwrap().organization.configuration,
+                digest: [1; 32],
+                session: session.map(str::to_owned),
+            }),
+            ..NewMessage::text(text)
+        };
+        match store
+            .enqueue(thread, &ClientMsgId::from_raw(text), message, 1)
+            .unwrap()
+        {
+            Enqueued::New(entry, _) => entry.item_id,
+            Enqueued::Duplicate(_) => panic!("duplicate"),
+        }
+    }
+
+    #[test]
+    fn a_queued_message_outlives_the_session_that_sent_it_but_not_a_revocation() {
+        let store = Store::open_in_memory().unwrap();
+        let id = thread(&store);
+        paired(&store, "laptop", "first-hour", 2);
+        let item = dispatched(&store, &id, "overnight", Some("first-hour"));
+        assert!(store.dispatch_current(&id, &item).unwrap());
+        store
+            .conn
+            .locked()
+            .execute(
+                "UPDATE client_devices SET revoked_at=3 WHERE device_id='laptop'",
+                [],
+            )
+            .unwrap();
+        assert!(!store.dispatch_current(&id, &item).unwrap());
+    }
+
+    #[test]
+    fn a_settings_change_takes_only_the_messages_of_its_own_device_along() {
+        let store = Store::open_in_memory().unwrap();
+        let id = thread(&store);
+        paired(&store, "laptop", "first-hour", 2);
+        paired(&store, "laptop", "second-hour", i64::MAX);
+        paired(&store, "phone", "phone", i64::MAX);
+        let current = |item: &ItemId| store.dispatch_current(&id, item).unwrap();
+        let change = |effort: &str, session: Option<&str>| {
+            let patch = s1_protocol::ops::ThreadUpdateParams {
+                effort: Some(effort.into()),
+                ..s1_protocol::ops::ThreadUpdateParams::new(id.clone())
+            };
+            store.update_thread(&patch, session, 2).unwrap();
+        };
+        let local = dispatched(&store, &id, "local", None);
+        let laptop = dispatched(&store, &id, "laptop", Some("first-hour"));
+        let phone = dispatched(&store, &id, "phone", Some("phone"));
+        change("high", Some("second-hour"));
+        assert_eq!([&local, &laptop, &phone].map(current), [false, true, false]);
+        change("high", None);
+        assert_eq!([&local, &laptop, &phone].map(current), [false, true, false]);
+        change("low", None);
+        assert_eq!(
+            [&local, &laptop, &phone].map(current),
+            [false, false, false]
+        );
+        let local = dispatched(&store, &id, "local again", None);
+        change("medium", Some("unknown"));
+        assert!(!current(&local));
+    }
+
     fn push(store: &Store, thread: &ThreadId, text: &str, placement: Placement) -> QueuedMessage {
         let message = NewMessage {
             placement,
@@ -700,6 +937,7 @@ mod tests {
                     title: Some("First prompt".into()),
                     ..s1_protocol::ops::ThreadUpdateParams::new(id.clone())
                 },
+                None,
                 4,
             )
             .unwrap();

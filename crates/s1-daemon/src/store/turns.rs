@@ -221,13 +221,23 @@ impl Store {
     }
 
     pub fn turns_for(&self, thread: &ThreadId, items: &[Item]) -> StoreResult<Vec<TurnSummary>> {
+        self.read_timeline(|reader| reader.turns_for(thread, items))
+    }
+}
+
+impl TimelineReader<'_> {
+    pub(crate) fn turns_for(
+        &self,
+        thread: &ThreadId,
+        items: &[Item],
+    ) -> StoreResult<Vec<TurnSummary>> {
         let mut ids: Vec<&str> = items.iter().map(|i| i.turn_id.as_str()).collect();
         ids.sort_unstable();
         ids.dedup();
-        let conn = self.conn.locked();
+        let conn = self.0;
         if ids.len() >= BATCH_CHECKPOINT_TURNS {
             return row::list(
-                &conn,
+                conn,
                 &format!(
                     "WITH first_ready AS (
                          SELECT turn_id, min(ordinal) AS ordinal FROM checkpoints

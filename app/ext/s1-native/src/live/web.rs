@@ -4,12 +4,17 @@ use std::rc::Rc;
 
 use futures_channel::oneshot;
 use nsh_core::prelude::*;
+use s1_client_core::attachment::upload_params;
+use s1_client_core::net::remote::Sending;
+use s1_client_core::upload::Fault;
 use s1_client_core::{ClientStore, Link, OfflineReason};
+use s1_protocol::attachment::Attachment;
 use s1_protocol::ids::{ClientMsgId, ThreadId};
 use s1_protocol::ops::{
-    Empty, EnvSubscribe, Hello, HelloParams, ThreadRef, ThreadSubscribe, ThreadSubscribeParams,
-    ThreadUnsubscribe,
+    AttachmentUpload, EnvSubscribe, EnvWatch, Hello, HelloParams, ThreadRef, ThreadSubscribe,
+    ThreadSubscribeParams, ThreadUnsubscribe,
 };
+use s1_protocol::ops::{Timeline, TimelineParams};
 use s1_protocol::rpc::{Op, Request, Response, ServerMessage};
 use s1_protocol::{ErrorCode, RpcError};
 
@@ -26,9 +31,24 @@ enum Pending {
     Ignore,
 }
 
+struct Page {
+    name: String,
+    serial: u64,
+}
+
+thread_local! {
+    static PAGE: RefCell<Page> = RefCell::new(Page {
+        name: format!("{:x}", nsh_core::time::unix_ms() as u64),
+        serial: 0,
+    });
+}
+
+pub fn name_page(name: String) {
+    PAGE.with_borrow_mut(|page| page.name = name);
+}
+
 struct Wire {
     send: Callback<String>,
-    namespace: String,
     serial: Cell<u64>,
     pending: RefCell<HashMap<String, Pending>>,
 }
@@ -60,37 +80,52 @@ impl DevSession {
             .decode::<O>()
     }
 
+    pub async fn upload(&self, sending: Sending) -> Result<Attachment, Fault> {
+        let Sending { file, source, .. } = sending;
+        let (_, params) =
+            upload_params(&file.name, &file.mime_type, &source).map_err(Fault::Rejected)?;
+        Ok(self.request::<AttachmentUpload>(&params).await?)
+    }
+
     pub fn watch(&self, thread: ThreadId, after_seq: Option<u64>) {
         let params = ThreadSubscribeParams {
             thread_id: thread.clone(),
             after_seq,
         };
-        let _ = self.send::<ThreadSubscribe>(&params, Pending::Thread(thread));
+        let _ = self.send::<Timeline<ThreadSubscribe>>(
+            &TimelineParams {
+                read: params,
+                compact_commands: true,
+                coalesce_events: true,
+            },
+            Pending::Thread(thread),
+        );
     }
 
     pub fn unwatch(&self, thread: ThreadId) {
+        self.0
+            .pending
+            .borrow_mut()
+            .retain(|_, pending| !matches!(pending, Pending::Thread(id) if *id == thread));
         let params = ThreadRef { thread_id: thread };
         let _ = self.send::<ThreadUnsubscribe>(&params, Pending::Ignore);
     }
 }
 
-pub fn client_msg_id(session: &Session) -> ClientMsgId {
-    match session {
-        Session::Dev(session) => {
-            ClientMsgId::from_raw(format!("cm_{}_{}", session.0.namespace, session.next()))
-        }
-        Session::Network(handle) => handle.message_id(),
-    }
+pub fn client_msg_id() -> ClientMsgId {
+    PAGE.with_borrow_mut(|Page { name, serial }| {
+        *serial += 1;
+        ClientMsgId::from_raw(format!("{}{name}_{serial}", ClientMsgId::PREFIX))
+    })
 }
 
 pub fn history_failed(error: RpcError) -> ActionResult {
     ActionResult::failed(error.code)
 }
 
-pub fn opened(namespace: String, send: Callback<String>) {
+pub fn opened(send: Callback<String>) {
     let socket = DevSession(Rc::new(Wire {
         send,
-        namespace,
         serial: Cell::new(0),
         pending: RefCell::new(HashMap::new()),
     }));
@@ -115,6 +150,7 @@ pub fn opened(namespace: String, send: Callback<String>) {
         version: s1_protocol::version::PROTOCOL_VERSION,
         client_name: "s1code-web".into(),
         client_version: s1_protocol::update::VERSION.into(),
+        joins_parts: false,
     };
     let _ = socket.send::<Hello>(&hello, Pending::Hello);
 }
@@ -125,7 +161,7 @@ fn on_response(session: &DevSession, response: Response) -> Result<(), RpcError>
         Some(Pending::Hello) => {
             crate::state::primary(response.decode::<Hello>()?);
             crate::connect::refresh_discovery();
-            session.send::<EnvSubscribe>(&Empty {}, Pending::Snapshot)?;
+            session.send::<EnvWatch>(&EnvWatch::LIVE, Pending::Snapshot)?;
         }
         Some(Pending::Snapshot) => {
             let snapshot = response.decode::<EnvSubscribe>()?;
@@ -141,6 +177,7 @@ fn on_response(session: &DevSession, response: Response) -> Result<(), RpcError>
             if let Some(change) = change {
                 publish(LOCAL, &change);
             }
+            super::resume(LOCAL);
         }
         Some(Pending::Thread(id)) => match response.decode::<ThreadSubscribe>() {
             Ok(sub) => {

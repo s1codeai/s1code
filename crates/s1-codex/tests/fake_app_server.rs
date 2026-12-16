@@ -8,7 +8,9 @@ use s1_codex::CodexProvider;
 use s1_protocol::event::StopReason;
 use s1_protocol::item::{ItemBody, ItemStatus, SystemCode};
 use s1_protocol::permission::{Decision, PermissionMode};
-use s1_provider::testing::{Lifelines, WAIT, install_script, next, ready, turn_ended, until};
+use s1_provider::testing::{
+    Lifelines, WAIT, install_script, next, ready, turn_ended, until, user_prompt,
+};
 use s1_provider::{
     DriverCommand, DriverEvent, LaunchCommand, Provider, SessionConfig, StartError, SubagentUpdate,
 };
@@ -412,11 +414,7 @@ async fn failed_and_interrupted_steers_are_rejected_not_dropped() {
         .await
         .unwrap();
     ready(&mut handle).await;
-    handle.send(DriverCommand::Prompt {
-        wake: false,
-        text: "hang".into(),
-        attachments: Vec::new(),
-    });
+    handle.send(DriverCommand::prompt("hang"));
     until(&mut handle, |e| {
         matches!(
             e,
@@ -427,27 +425,18 @@ async fn failed_and_interrupted_steers_are_rejected_not_dropped() {
         )
     })
     .await;
-    handle.send(DriverCommand::Prompt {
-        wake: false,
-        text: "unsupported".into(),
-        attachments: Vec::new(),
-    });
-    until(
-        &mut handle,
-        |e| matches!(e, DriverEvent::SteerRejected { text, .. } if text == "unsupported"),
-    )
+    let unsupported = user_prompt("unsupported");
+    handle.send(DriverCommand::Prompt(unsupported.clone()));
+    until(&mut handle, |e| {
+        *e == DriverEvent::SteerRejected(unsupported.clone())
+    })
     .await;
     handle.send(DriverCommand::Interrupt);
-    handle.send(DriverCommand::Prompt {
-        wake: false,
-        text: "late".into(),
-        attachments: Vec::new(),
-    });
+    let late = user_prompt("late");
+    handle.send(DriverCommand::Prompt(late.clone()));
     let events = until(&mut handle, turn_ended).await;
     assert!(
-        events
-            .iter()
-            .any(|e| matches!(e, DriverEvent::SteerRejected { text, .. } if text == "late")),
+        events.contains(&DriverEvent::SteerRejected(late)),
         "{events:?}"
     );
     assert_eq!(fake.received("turn/steer").len(), 1);
