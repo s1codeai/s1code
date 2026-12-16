@@ -106,7 +106,7 @@ export function LaunchPage(props: { launch: Launch }) {
     </If>
   );
   return (
-    <Scroll class="min-h-0 flex-1" testID="launch-preview">
+    <Scroll smoothWheel class="min-h-0 flex-1" testID="launch-preview">
       <View class={`w-full self-center gap-4 pt-4 ${readingGutter}`} style={{ maxWidth: columnWidth }}>
         <LaunchBubble value={props.launch} envId={choice().envId} prefix="launch" />
         <Each of={props.launch.queued}>

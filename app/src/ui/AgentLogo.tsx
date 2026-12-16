@@ -1,4 +1,5 @@
-import { Image, reduceMotion, View, type ImageAsset } from "nsh";
+import { motionEnabled } from "./motion";
+import { Image, View, type ImageAsset } from "nsh";
 import claude from "../../assets/logos/claude.svg";
 import deepseek from "../../assets/logos/deepseek.svg";
 import geminiMono from "../../assets/logos/gemini-mono.svg";
@@ -53,7 +54,7 @@ export function AgentLogo(props: AgentLogoProps) {
     return value === 12 ? 14 : value;
   };
   const mark = () => marks[props.kind];
-  const style = () => (props.pulse === true && !reduceMotion() ? breath : undefined);
+  const style = () => (props.pulse === true && motionEnabled() ? breath : undefined);
   const tint = (found: Mark) => {
     if (props.mono) return tintTone[props.mono];
     return found.tint && brandTints[found.tint];

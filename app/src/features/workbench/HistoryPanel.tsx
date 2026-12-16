@@ -1,6 +1,6 @@
 import { Canvas, computed, List, locale, signal, token, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
-import { Chevron, layoutNext } from "../../ui/motion";
+import { Chevron } from "../../ui/motion";
 import { latest, watch } from "../../lib/reactive";
 import { copyText } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
@@ -169,7 +169,7 @@ function CommitRow(props: { item: GitHistoryCommitView; step: number; columns: n
   const info = () => props.item.commit;
   const subject = () => info().subject || t("history.noMessage");
   return (
-    <View class="min-w-0 flex-row items-stretch pr-1.5 transition-colors duration-100"
+    <View class="min-w-0 flex-row items-stretch pr-1.5"
       classList={{ "bg-surface-3": props.expanded, "hover:bg-surface-2 active:bg-surface-3": !props.expanded }}>
       <Graph row={props.item.row} step={props.step} columns={props.columns} head={props.head} />
       <InteractiveHoverCard
@@ -206,10 +206,7 @@ function CommitRow(props: { item: GitHistoryCommitView; step: number; columns: n
           testID={`history-expand-${info().short}`}
           size={24}
           iconSize={14}
-          onPress={() => {
-            layoutNext();
-            props.toggle();
-          }}
+          onPress={props.toggle}
         />
       </View>
     </View>
@@ -403,6 +400,7 @@ export function HistoryPanel(props: { active: boolean }) {
           <PanelNote centered testID="history-state" text={stateText()} />
         }>
           <List
+            smoothWheel
             testID="history-scroll"
             class="min-h-0 flex-1"
             contentClass="pb-2"
@@ -419,7 +417,7 @@ export function HistoryPanel(props: { active: boolean }) {
                   {(row) => (
                     <>
                       <Pressable label={t("history.uncommitted", { count: page()?.dirtyFiles ?? 0 })} shape="band"
-                        testID="history-uncommitted" selected={expanded()?.id === dirty.id} onPress={() => { layoutNext(); toggle(dirty); }}>
+                        testID="history-uncommitted" selected={expanded()?.id === dirty.id} onPress={() => toggle(dirty)}>
                         <View class="min-w-0 flex-row items-stretch border-b border-line-1 pr-2" style={{ height: rowHeight() }}>
                           <Graph row={row()} step={step()} columns={columns()} open />
                           <View class="min-w-0 flex-1 flex-row items-center justify-between gap-1.5 px-1.5">

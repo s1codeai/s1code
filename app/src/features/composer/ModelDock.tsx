@@ -7,7 +7,7 @@ import type { AgentView } from "../../store/types";
 import { AgentLogo } from "../../ui/AgentLogo";
 import { Icon } from "../../ui/Icon";
 import { Material, materialShade } from "../../ui/Material";
-import { ease, glide, moving } from "../../ui/motion";
+import { glide, moving } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
 import { scrollEdges } from "../../ui/scrollEdges";
 import { Txt } from "../../ui/Txt";
@@ -85,8 +85,8 @@ export function ModelDock(props: ModelDockProps) {
     const on = () => props.focus === id;
     return (
       <View
-        class={`h-full shrink-0 transition-transform ${ease.lively}`}
-        classList={{ "min-w-8": !props.compact, "min-w-6.5": props.compact, "max-w-[52px] grow basis-0": !(on() && props.named), "px-2": on() && props.named, "hover:-translate-y-0.5": !options.disabled() && !on() }}
+        class="h-full shrink-0"
+        classList={{ "min-w-8": !props.compact, "min-w-6.5": props.compact, "max-w-[52px] grow basis-0": !(on() && props.named), "px-2": on() && props.named, "rounded-(--radius-card) hover:bg-surface-2": !options.disabled() && !on() }}
         onMouseEnter={() => hover.enter(id)}
         onMouseLeave={() => hover.leave(id)}
         onFocusIn={() => {
@@ -109,8 +109,8 @@ export function ModelDock(props: ModelDockProps) {
           }}
         >
           <View class="relative size-[18px] shrink-0">
-            <View class="absolute inset-0 transition-opacity duration-200" classList={{ "opacity-0": on() }}>{art(false)}</View>
-            <View class="absolute inset-0 transition-opacity duration-200" classList={{ "opacity-0": !on() }} style={materialShade()}>{art(true)}</View>
+            <View class="absolute inset-0 transition-opacity duration-90" classList={{ "opacity-0": on() }}>{art(false)}</View>
+            <View class="absolute inset-0 transition-opacity duration-90" classList={{ "opacity-0": !on() }} style={materialShade()}>{art(true)}</View>
           </View>
           <If when={props.named && on()}>
             <View style={materialShade()}><Txt tone="on-material" weight="medium" lines={1}>{name}</Txt></View>
@@ -151,7 +151,7 @@ export function ModelDock(props: ModelDockProps) {
           </Each>
         </View>
       </Scroll>
-      <DockLabel items={labels()} target={hover.target()} open={hover.open()} center={center()} track={edges.size()} scrolled={edges.offset()} below={props.compact} testID={`${props.prefix}-dock-label`} />
+      <DockLabel items={labels()} target={hover.target()} open={hover.open()} center={center()} track={edges.size()} below={props.compact} testID={`${props.prefix}-dock-label`} />
     </View>
   );
 }

@@ -12,7 +12,6 @@ import { watch } from "../../lib/reactive";
 import { FileIcon } from "../../ui/FileIcon";
 import { Icon } from "../../ui/Icon";
 import { Pressable } from "../../ui/Pressable";
-import { glide } from "../../ui/motion";
 import { SkeletonBar, SkeletonIcon } from "../../ui/Skeleton";
 import { Txt } from "../../ui/Txt";
 import { stageTexts, worktreeMessages } from "../thread/WorktreeSetup";
@@ -114,13 +113,12 @@ export function ChangesSummary(props: { thread: ThreadView }) {
     }
     return files().length ? undefined : t("tools.noChanges");
   };
-  const flow = glide(() => note() ?? [current() ? files().length : expected(), ...visible().map((file) => file.path)].join("\n"), checkout, "smooth");
   const retryable = () => isOnline(props.thread.envId) && Boolean(summary()?.error || preview.error() || current()?.error);
   const controls = ThreadGit();
   const git = () => detailsRowVisible("git") && controls && hasGitAction(controls) ? controls : null;
   return (
     <>
-      <SummaryBody ref={flow} testID="changes-summary">
+      <SummaryBody testID="changes-summary">
         <If when={note()} else={
           <>
             <Each of={placeholders()}>

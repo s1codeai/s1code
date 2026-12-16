@@ -34,9 +34,12 @@ test("narrow theme segments divide their hit areas at the gap midpoints", async 
 });
 
 test("provider rows highlight the whole row, including the switch", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/");
   await page.getByTestId("nav-settings").click();
-  await page.getByTestId("settings-nav-providers").click();
+  const providers = page.getByTestId("settings-nav-providers");
+  await expect(providers).toHaveCSS("cursor", "pointer");
+  await providers.click();
   const row = page.getByTestId("provider-row-fake");
   const toggle = page.getByTestId("provider-toggle-fake");
   await expect(toggle).toBeVisible();
@@ -47,7 +50,36 @@ test("provider rows highlight the whole row, including the switch", async ({ pag
   expect(inner.y).toBeGreaterThanOrEqual(box.y);
   expect(inner.y + inner.height).toBeLessThanOrEqual(box.y + box.height);
   await toggle.hover();
+  await expect(toggle).toHaveCSS("cursor", "pointer");
+  await expect(row).toHaveCSS("cursor", "pointer");
   await expect(row).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await page.getByTestId("settings-nav-general").click();
+  const trigger = page.getByTestId("setting-navigation-entries");
+  await expect(trigger).toHaveCSS("cursor", "pointer");
+  await trigger.click();
+  const review = page.getByTestId("setting-navigation-review");
+  await expect(review).toHaveCSS("cursor", "pointer");
+  await page.keyboard.press("Escape");
+  await expect(review).toBeHidden();
+});
+
+test("a collapsed provider section retains its unsaved fields", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/");
+  await page.getByTestId("nav-settings").click();
+  await page.getByTestId("settings-nav-providers").click();
+  await page.getByTestId("provider-row-fake").click();
+  const disclosure = page.getByTestId("provider-environment");
+  await disclosure.click();
+  await page.getByRole("button", { name: "Add variable", exact: true }).click();
+  const draft = page.getByRole("textbox", { name: "Variable name" });
+  await draft.fill("LOCAL_DRAFT");
+  await disclosure.click();
+  await expect(draft).toBeHidden();
+  await expect(disclosure).toHaveAttribute("aria-expanded", "false");
+  await disclosure.click();
+  await expect(disclosure).toHaveAttribute("aria-expanded", "true");
+  await expect(draft).toHaveValue("LOCAL_DRAFT");
 });
 
 test("Project sparse checkout settings persist and can be cleared", async ({ page, baseURL }) => {

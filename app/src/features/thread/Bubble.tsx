@@ -53,7 +53,7 @@ function SelectionChip(props: { segment: Extract<MessageSegment, { kind: "contex
           {(range) => <Txt tone="3" size="small">{review() ? reviewContextLabel(range()) : range()}</Txt>}
         </If>
         <If when={props.record.excerpt}>
-          <Scroll class="max-h-[240px]">
+          <Scroll smoothWheel class="max-h-[240px]">
             <View selectable><Txt tone="2" size="code">{props.record.excerpt}</Txt></View>
           </Scroll>
         </If>
@@ -102,13 +102,13 @@ export function messageParts(text: string, envId: string, records: SelectionCont
 
 export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: string) => boolean }) {
   const scope = ThreadScopeContext();
-  const rise = () => arrival(props.fresh(props.rowKey), "rise");
-  const motion = createMotion({ enter: untracked(rise) });
+  const enter = () => arrival(props.fresh(props.rowKey));
+  const motion = createMotion({ enter: untracked(enter) });
   let shown = untracked(() => props.rowKey);
   watch(() => props.rowKey, (key) => {
     if (key === shown) return;
     shown = key;
-    const spec = rise();
+    const spec = enter();
     if (spec) void motion.play(spec);
   });
   const value = () => scope.item(props.itemId);
@@ -142,7 +142,7 @@ export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: str
           </View>
         </If>
         <If when={rewindable()}>
-          <View class="shrink-0 pb-1.5" classList={{ "opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100": !isNarrow() }}>
+          <View class="shrink-0 pb-1.5" classList={{ "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100": !isNarrow() }}>
             <IconButton
               icon="rename"
               iconSize={14}

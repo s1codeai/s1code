@@ -4,7 +4,7 @@ import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { rowHitSlop } from "./hitSlop";
 import { isNarrow } from "./layout";
-import { layoutNext } from "./motion";
+import { moving } from "./motion";
 import { Txt } from "./Txt";
 import { focusRing } from "./styles";
 
@@ -26,7 +26,7 @@ type Bounds = { x: number; width: number };
 const segmentGap = 2;
 const track = "relative shrink-0 flex-row rounded-(--radius-row) bg-surface-2 p-0.5";
 const thumbFace = "bottom-0.5 top-0.5 rounded-(--radius-compact) border border-line-1 bg-raised shadow-sm";
-const segment = `group h-[22px] cursor-pointer flex-row items-center justify-center gap-1 rounded-(--radius-compact) border border-transparent transition-colors duration-100 disabled:opacity-40 ${focusRing}`;
+const segment = `group h-[22px] flex-row items-center justify-center gap-1 rounded-(--radius-compact) border border-transparent disabled:opacity-40 ${focusRing}`;
 const idle = "hover:bg-surface-2 active:bg-surface-3";
 
 function segmentSlop(options: SegmentedOption[], value: string) {
@@ -50,8 +50,8 @@ export function Segmented<V extends string>(props: SegmentedProps<V>) {
         {(place) => (
           <View
             class={`absolute ${thumbFace}`}
-            classList={{ "opacity-40": props.disabled === true }}
-            style={{ left: place().x, width: place().width }}
+            classList={{ "opacity-40": props.disabled === true, "transition-transform duration-120 ease-out": moving() }}
+            style={{ left: 0, translate: `${place().x}px 0`, width: place().width }}
           />
         )}
       </If>
@@ -65,12 +65,9 @@ export function Segmented<V extends string>(props: SegmentedProps<V>) {
             tooltip={option().tooltip}
             hitSlop={segmentSlop(props.options, option().value)}
             onLayout={(event) => bounds.set({ ...bounds(), [option().value]: { x: event.bounds.origin.x, width: event.bounds.size.width } })}
-            onPress={() => {
-              if (option().value !== props.value) layoutNext("snap");
-              props.onChange(option().value);
-            }}
+            onPress={() => props.onChange(option().value)}
             class={`${segment} ${props.iconOnly ? "w-7" : "px-2.5"}`}
-            classList={{ [idle]: option().value !== props.value, "selected:border-line-1 selected:bg-raised selected:shadow-sm": thumb() === undefined }}
+            classList={{ "cursor-pointer": !props.disabled, [idle]: option().value !== props.value, "selected:border-line-1 selected:bg-raised selected:shadow-sm": thumb() === undefined }}
           >
             <If when={option().icon}>{(name) => <Icon name={name()} size={14} tone={option().value === props.value ? "1" : "3"} hoverTone="1" />}</If>
             <If when={!props.iconOnly}><SegmentLabel label={option().label} selected={option().value === props.value} /></If>
@@ -92,7 +89,7 @@ export function SegmentedTabs<V extends string>(props: Pick<SegmentedProps<V>, "
             accessibilityLabel={option().label}
             hitSlop={segmentSlop(props.options, option().value)}
             onPress={() => props.onChange(option().value)}
-            class={`${segment} px-2.5`}
+            class={`${segment} cursor-pointer px-2.5`}
             classList={{ [idle]: option().value !== props.value }}
           >
             <SegmentLabel label={option().label} selected={option().value === props.value} />

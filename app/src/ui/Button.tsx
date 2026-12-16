@@ -3,7 +3,7 @@ import { Button as BaseButton } from "nsh/base";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { Kbd } from "./Kbd";
-import { ease, Spinner, Swap } from "./motion";
+import { turn, Spinner, Swap } from "./motion";
 import { isNarrow } from "./layout";
 import { classes, focusRing } from "./styles";
 import { Txt } from "./Txt";
@@ -53,11 +53,12 @@ export function Button(props: ButtonProps) {
       disabled={props.disabled}
       selected={props.selected}
       busy={props.busy}
+      expanded={props.turned}
       ref={props.buttonRef}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       hitSlop={isNarrow() ? 8 : 0}
       onPress={props.onPress}
-      class={classes("group flex-row items-center justify-center gap-1.5 transition-colors duration-100 disabled:opacity-40", focusRing, looks[variant()], sizes[props.size ?? "regular"](variant()))}
+      class={classes("group flex-row items-center justify-center gap-1.5 disabled:opacity-40", focusRing, looks[variant()], sizes[props.size ?? "regular"](variant()))}
       classList={{
         "cursor-pointer": props.disabled !== true,
         "h-7 shrink-0": !props.wrap && props.size !== "small",
@@ -67,9 +68,9 @@ export function Button(props: ButtonProps) {
     >
       <If when={props.icon}>
         {(name) => (
-          <Swap value={props.busy ? "busy" : name()} kind={(next) => (next === "busy" ? "fade" : "pop")}>
+          <Swap value={props.busy ? "busy" : name()}>
             <If when={!props.busy} else={<Spinner tone={filled() ? "on-ink" : "3"} />}>
-              <View class={`transition-transform ${ease.snap}`} classList={{ "rotate-90": props.turned === true }}>
+              <View class={turn} classList={{ "rotate-90": props.turned === true }}>
                 <Icon name={name()} size={14} tone={filled() ? "on-ink" : "3"} hoverTone={filled() ? undefined : "1"} />
               </View>
             </If>

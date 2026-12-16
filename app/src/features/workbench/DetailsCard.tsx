@@ -16,7 +16,7 @@ import { Sheet } from "../../ui/Sheet";
 import { TitleBarClearance } from "../../ui/TitleBar";
 import { scrollEdges } from "../../ui/scrollEdges";
 import { raised, type Tone } from "../../ui/styles";
-import { animatedValue, Float, glide, linger, retain } from "../../ui/motion";
+import { Float, glide } from "../../ui/motion";
 import { Txt } from "../../ui/Txt";
 import { crewStatus } from "./AgentCrew";
 import { ChangeCounts, changesNote } from "./ChangesSummary";
@@ -31,13 +31,14 @@ import {
   crewShown, blockedReason, type Badge, type Tool, type ToolsState,
 } from "./toolParts";
 import { PANEL_WIDTH, ToolsPanel } from "./ToolsPanel";
-import { morph } from "./morph";
+import { morph, MORPH_MS } from "./morph";
 import {
   collapseTools, detailsOpen, expandTools, railPinned, toggleDetails, toggleThreadWorkbench,
 } from "./tools";
 
 const EDGE = 8;
 const RAIL_WIDTH = 36;
+const RAIL_HEADER = 30;
 const CARD_GAP = 8;
 const RIGHT_SLACK = 4;
 const WINDOW_RESERVE = 70;
@@ -73,7 +74,7 @@ function Card(props: { thread: ThreadView; kind: ToolPanel; crew: Badge & { coun
         </View>
         <If when={props.kind === "changes"}><ChangeCounts thread={props.thread} /></If>
       </View>
-      <Scroll testID="details-panel-scroll" bounces={edges.limit() > 0} class="min-h-0 shrink" contentClass="min-w-0" style={edges.style()} onLayout={edges.view} onScroll={edges.scroll}>
+      <Scroll smoothWheel testID="details-panel-scroll" bounces={edges.limit() > 0} class="min-h-0 shrink" contentClass="min-w-0" style={edges.style()} onLayout={edges.view} onScroll={edges.scroll}>
         <View class="min-w-0" onLayout={edges.content}>
           <SummaryContent thread={props.thread} kind={props.kind} />
         </View>
@@ -87,7 +88,7 @@ function Separator() {
 }
 
 function ToolRail(props: {
-  state: ToolsState; maxHeight: number; bare: boolean; expand: () => void; close: () => void; place: (kind: Tool, y: number) => void;
+  state: ToolsState; maxHeight: number; bare: boolean; close: () => void; place: (kind: Tool, y: number) => void;
 }) {
   const thread = () => props.state.thread;
   const holding = signal<boolean | null>(null);
@@ -107,7 +108,7 @@ function ToolRail(props: {
       <RailButton testID={`details-${kind}`} label={[toolLabel(kind, thread()), toolStatus(kind, props.state)].filter(Boolean).join(" · ")}
         hint={blocked() ?? undefined} active={active()} disabled={!!blocked()} expanded={isDirect(kind) ? undefined : toolPanel() === kind}
         tip={toolPanel() === null} register={(view) => props.state.register(kind, view)}
-        onLayout={(y) => props.place(kind, y)}
+        onLayout={(y) => props.place(kind, y + (isNarrow() ? 0 : RAIL_HEADER))}
         onPress={() => { if (kind !== "crew" || crewShown(props.state) || toolPanel() === "crew") press(kind, thread()); }}>
         <Glyph kind={kind} thread={thread()} tone={tone()} hover={!active()} />
         <Marker badge={toolBadge(kind, props.state)} testID={`details-${kind}-badge`} />
@@ -121,15 +122,10 @@ function ToolRail(props: {
         classList={{ "w-9": !isNarrow(), "w-[52px]": isNarrow(), [`shadow-md ${raised}`]: !props.bare, "border-transparent": props.bare }}
         onTouchStartCapture={() => holding.set(crewShown(props.state))} onTouchEnd={() => holding.set(null)} onTouchCancel={() => holding.set(null)}
         style={{ maxHeight: props.maxHeight }}>
-        <Scroll testID="details-scroll" bounces={edges.limit() > 0} scrollbar={false} class="min-h-0 shrink" style={edges.style()} onLayout={edges.view} onScroll={edges.scroll}>
+        <If when={!isNarrow()}><View class="shrink-0" style={{ height: RAIL_HEADER }} /></If>
+        <Scroll smoothWheel testID="details-scroll" bounces={edges.limit() > 0} scrollbar={false} class="min-h-0 shrink" style={edges.style()} onLayout={edges.view} onScroll={edges.scroll}>
           <View class="items-center gap-0.5 py-1" onLayout={edges.content}>
-          <If when={!isNarrow()}>
-            <RailButton testID="tools-expand" label={t("tools.expand")} active={false} tip={toolPanel() === null && !props.state.swapped()}
-              register={(view) => props.state.register("expand", view)} onPress={props.expand} onLeave={() => props.state.swapped.set(false)}>
-              <Icon name="rail-expand" size={16} tone="3" hoverTone="1" />
-            </RailButton>
-            <Separator />
-          </If>
+          <If when={!isNarrow()}><Separator /></If>
           {item("changes")}
           {item("links")}
           {item("crew")}
@@ -161,7 +157,8 @@ export function ThreadTools(props: { thread: ThreadView; width: number }) {
   const expanded = () => !isNarrow() && (temporaryExpanded() || (toolsExpanded() && fits()));
   const offsets = signal<Partial<Record<Tool, number>>>({});
   const cardHeights = signal<Partial<Record<ToolPanel, number>>>({});
-  const refs = new Map<Tool | "expand", ViewRef>();
+  const refs = new Map<Tool, ViewRef>();
+  const swapped = signal(false);
   const clearance = TitleBarClearance();
   let anchor: ViewRef | undefined;
   let summon: ViewRef | undefined;
@@ -171,7 +168,6 @@ export function ThreadTools(props: { thread: ThreadView; width: number }) {
     links: () => online() ? links() : quiet,
     git,
     register: (kind, view) => refs.set(kind, view),
-    swapped: signal(false),
   };
   const alert = (): Badge | undefined => {
     if (detailsOpen() || !online()) return undefined;
@@ -200,20 +196,12 @@ export function ThreadTools(props: { thread: ThreadView; width: number }) {
     setSectionOpen(kind, true);
     toolPanel.set(null);
   });
-  const expand = () => {
-    batch(() => {
-      state.swapped.set(true);
-      const carried = toolPanel();
-      expandTools(fits() && !temporaryTools(), carried ? [carried, ...attention()] : attention());
-    });
-  };
-  const collapse = () => {
-    batch(() => {
-      state.swapped.set(true);
-      collapseTools();
-    });
-    refs.get("expand")?.focus();
-  };
+  const togglePanel = () => batch(() => {
+    swapped.set(true);
+    if (expanded()) return collapseTools();
+    const carried = toolPanel();
+    expandTools(fits() && !temporaryTools(), carried ? [carried, ...attention()] : attention());
+  });
   const summonRail = () => {
     summoned = !detailsOpen();
     toggleDetails();
@@ -230,16 +218,13 @@ export function ThreadTools(props: { thread: ThreadView; width: number }) {
       summon?.focus();
     } else toolPanel.set(null);
   };
-  const cards = retain(() => {
+  const cards = () => {
     const kind = card();
     return kind ? [kind] : [];
-  }, (kind) => kind);
-  const overlay = linger(() => detailsOpen() ? true : null);
+  };
   const railHeight = signal(0);
   const stage = morph(() => expanded() ? "panel" : "rail", () => railHeight() > 0);
-  const surface = glide(stage.shape);
-  const railFade = animatedValue(() => stage.shape() === "rail" ? 1 : 0, undefined, () => stage.shape() === "rail" ? "brisk" : "snap");
-  const panelFade = animatedValue(() => stage.shape() === "panel" ? 1 : 0, undefined, () => stage.shape() === "panel" ? "brisk" : "snap");
+  const surface = glide(stage.shape, undefined, MORPH_MS);
   const toolsBounds = signal<Bounds | null>(null);
   const cardTop = (kind: ToolPanel) => {
     const y = offsets()[kind];
@@ -274,43 +259,54 @@ export function ThreadTools(props: { thread: ThreadView; width: number }) {
       <IconButton icon={workbenchOpen() ? "workbench-on" : "workbench"}
         label={workbenchOpen() ? t("workbench.hide") : t("workbench.show")} tip={{ shortcut: shortcuts.workbench }}
         onPress={toggleThreadWorkbench} testID={workbenchOpen() ? "close-workbench" : "toggle-workbench"} />
-      <If when={overlay.shown()}>
+      <If when={detailsOpen()}>
         <Overlay anchor={anchor} placement="bottom" align="end" offset={14} margin={EDGE} style={{ pointerEvents: "box-none" }}
           onPosition={({ bounds }) => toolsBounds.set(bounds)}
           onPressOutside={dismissible() && !dialogShown() ? dismissTools : undefined}
           onCancel={dismissible() || toolPanel() ? cancel : undefined}>
           <ThreadGit.Provider value={git}>
-            <Float enter={arrives()} leaving={overlay.leaving()} pressThrough>
+            <Float enter={arrives()} pressThrough>
               <View testID="tools-stage" class="items-end"
                 style={{ pointerEvents: "box-none", ...(stage.shows("panel") ? { width: PANEL_WIDTH, height: height() } : {}) }}>
                 <If when={stage.shows("panel")}>
                   <View ref={surface} testID="tools-surface" class={`overflow-hidden rounded-(--radius-card) shadow-md ${raised}`}
                     style={stage.shape() === "panel" ? { width: PANEL_WIDTH, maxHeight: height() } : { width: RAIL_WIDTH, height: railHeight() }}>
-                    <View classList={{ "absolute right-0 top-0": stage.shape() === "rail" }} accessibilityElementsHidden={stage.shape() === "rail"}
-                      style={{ width: PANEL_WIDTH - 2, opacity: panelFade, pointerEvents: stage.busy() ? "none" : "auto" }}>
-                      <ToolsPanel state={state} maxHeight={height() - 2} collapse={collapse} />
+                    <View disabled={!expanded()} accessibilityElementsHidden={!expanded()} style={{ width: PANEL_WIDTH - 2 }}
+                      classList={{ "absolute right-0 top-0": stage.shape() === "rail", "opacity-0 pointer-events-none": !expanded() }}>
+                      <ToolsPanel state={state} maxHeight={height() - 2} />
                     </View>
                   </View>
                 </If>
                 <If when={stage.shows("rail")}>
-                  <View classList={{ "absolute right-0 top-0": stage.busy() }} accessibilityElementsHidden={stage.shape() === "panel"}
-                    style={{ opacity: railFade, pointerEvents: stage.busy() ? "none" : "auto" }}
+                  <View disabled={expanded()} accessibilityElementsHidden={expanded()}
+                    classList={{ "absolute right-0 top-0": stage.busy(), "opacity-0 pointer-events-none": expanded() }}
                     onLayout={({ bounds }) => railHeight.set(bounds.size.height)}>
-                    <ToolRail state={state} maxHeight={height()} bare={stage.busy()} expand={expand} close={() => toolPanel.set(null)} place={place} />
+                    <ToolRail state={state} maxHeight={height()} bare={stage.busy()} close={() => toolPanel.set(null)} place={place} />
+                  </View>
+                </If>
+                <If when={!isNarrow()}>
+                  <View class="absolute right-1 top-[5px]">
+                    <ContextMenu trigger={
+                      <RailButton testID={expanded() ? "tools-collapse" : "tools-expand"} label={expanded() ? t("tools.collapse") : t("tools.expand")}
+                        active={false} tip={toolPanel() === null && !swapped()} expanded={expanded()} onPress={togglePanel} onLeave={() => swapped.set(false)}>
+                        <Icon name={expanded() ? "rail-collapse" : "rail-expand"} size={16} tone="3" hoverTone="1" />
+                      </RailButton>
+                    } onOpenChange={(open) => { if (open) toolPanel.set(null); }}>
+                      <RowsMenu />
+                    </ContextMenu>
                   </View>
                 </If>
               </View>
             </Float>
-            <Each of={cards()} key={(entry) => entry.item}>
-              {(entry) => (
+            <Each of={cards()} key={(kind) => kind}>
+              {(kind) => (
                 <If when={!isNarrow()} else={
-                  <Sheet open label={toolLabel(entry().item, props.thread)} onOpenChange={(open) => { if (!open) toolPanel.set(null); }}>{panel(entry().item)}</Sheet>
+                  <Sheet open label={toolLabel(kind(), props.thread)} onOpenChange={(open) => { if (!open) toolPanel.set(null); }}>{panel(kind())}</Sheet>
                 }>
-                  <If when={cardAnchor(entry().item)}>
+                  <If when={cardAnchor(kind())}>
                     {(at) => (
-                      <Overlay anchor={at()} placement="left" align="start" offset={CARD_GAP} margin={EDGE} accessibilityElementsHidden={entry().leaving}
-                        style={{ pointerEvents: entry().leaving ? "none" : "auto" }}>
-                        <Float enter leaving={entry().leaving || overlay.leaving()}>{panel(entry().item)}</Float>
+                      <Overlay anchor={at()} placement="left" align="start" offset={CARD_GAP} margin={EDGE}>
+                        <Float enter>{panel(kind())}</Float>
                       </Overlay>
                     )}
                   </If>

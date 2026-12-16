@@ -1,4 +1,5 @@
-import { pixelRatio, reduceMotion, signal, Text, token, type AnimatedNode, type JSX } from "nsh";
+import { motionEnabled } from "./motion";
+import { pixelRatio, signal, Text, token, type AnimatedNode, type JSX } from "nsh";
 import { capDrop, capLift, type LaidLine } from "./capLift";
 import { classes, textTone, type Tone } from "./styles";
 
@@ -48,8 +49,8 @@ const weights: Record<NonNullable<TxtProps["weight"]>, string> = {
 };
 
 const hoverTones: Record<"1" | "2", string> = {
-  "1": "group-selected:text-fg-1 group-aria-expanded:text-fg-1",
-  "2": "group-selected:text-fg-2 group-aria-expanded:text-fg-2",
+  "1": "group-selected:text-fg-1",
+  "2": "group-selected:text-fg-2",
 };
 
 const lineClamps: Record<1 | 2 | 3, string> = {
@@ -79,7 +80,7 @@ export function Txt(props: TxtProps) {
   const look = () => {
     if (props.fade) return { maskImage: `linear-gradient(to right, ${token("ink")} 82%, transparent)` };
     if (props.middle) return { textOverflow: "ellipsis-middle" as const };
-    return props.pulse === true && !reduceMotion() ? breath : undefined;
+    return props.pulse === true && motionEnabled() ? breath : undefined;
   };
   const tinted = () => props.color === undefined ? look() : { ...look(), color: props.color };
   const style = () => {

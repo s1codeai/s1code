@@ -305,7 +305,7 @@ function SideChat(props: { pane: ChatPane }) {
           <If when={siblings().length > 1} else={<Txt size="small" tone="2" lines={1} grow testID="side-chat-title">{title()}</Txt>}>
             <View class="min-w-0 flex-1 items-start">
               <Menu label={t("workbench.sideChat")} trigger={<MenuTrigger variant="toolbar" label={title()} testID="side-chat-title" />}>
-                <Scroll class="max-h-[260px]">
+                <Scroll smoothWheel class="max-h-[260px]">
                   <Each of={siblings()} key={threadKey}>
                     {(chat) => (
                       <MenuItem label={chat().title || t("sideChat.untitled")} checkable checked={chat().threadId === props.pane.threadId}

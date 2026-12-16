@@ -13,6 +13,11 @@ test("notices, reveals and swaps land in their end state with motion on", async 
   await app.press("id:toggle-details");
   await app.waitFor("id:details");
   await app.press("id:toggle-details");
+  await app.clock?.runFor(50);
+  await app.press("id:toggle-details");
+  await app.clock?.runFor(200);
+  await app.waitFor("id:details");
+  await app.press("id:toggle-details");
   await app.clock?.runFor(1000);
   await app.waitFor("id:details", { state: "gone" });
   await app.press("id:bump");

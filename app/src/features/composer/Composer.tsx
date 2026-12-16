@@ -11,7 +11,7 @@ import { pending } from "../../lib/timers";
 import { projectFollowUp } from "../../store/settings";
 import { agentsIn, approvalsFor, canSend, isOnline, projectOf, threads, agentOf } from "../../store/session";
 import { EnvironmentNotice } from "../../shared/EnvironmentNotice";
-import { stageMessage, resolveApproval, setThreadPlan, switchAgent } from "../../store/threads";
+import { resolveApproval, setThreadPlan, switchAgent } from "../../store/threads";
 import { carryIntoDraft, dropFlow, flowKey, pendingQuestion } from "./questions";
 import { createQuestionFlow } from "./questionFlow";
 import { QueuedMessages } from "./QueuedMessages";
@@ -251,7 +251,7 @@ export function Composer() {
       }
       const arm = freshArm(threadId);
       if (!target) return;
-      const result = stageMessage(target, text, { freshContext: arm !== undefined, followUp });
+      const result = scope.stageMessage(target, text, { freshContext: arm !== undefined, followUp });
       if (!result.ok) return report(result);
       draftsChanged();
       if (threadId && arm !== undefined) disarmFresh(threadId, arm);

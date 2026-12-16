@@ -3,7 +3,7 @@ import { watch } from "../lib/reactive";
 import { Tooltip as BaseTooltip } from "nsh/base";
 import { Kbd } from "./Kbd";
 import { hoverMargin, hoverWidth } from "./layout";
-import { linger } from "./motion";
+import { popupFade, popupStart } from "./motion";
 import { Txt, type TxtSize } from "./Txt";
 import { hintSurface, type Tone } from "./styles";
 
@@ -43,7 +43,7 @@ export function Tip(props: TipProps) {
       }}
       offset={6}
       delay={props.detailRow ? 600 : 450}
-      class={`flex-row items-center gap-3 rounded-(--radius-row) ${hintSurface} duration-100`}
+      class={`flex-row items-center gap-3 rounded-(--radius-row) ${hintSurface} ${popupFade}`}
       style={{ maxWidth: hoverWidth(props.maxWidth) }}
       classList={{
         hidden: suppressed(),
@@ -51,11 +51,8 @@ export function Tip(props: TipProps) {
         "px-[9px]": props.shortcut === undefined,
         "py-[5px]": !detail(),
         "py-1.5": !!detail(),
-        "transition-all": props.detailRow === true,
-        "transition-opacity": props.detailRow !== true,
       }}
-      startingClass={props.detailRow ? "opacity-0 scale-[0.98]" : "opacity-0"}
-      endingClass={props.detailRow ? "opacity-0 scale-[0.98]" : "opacity-0"}
+      startingClass={popupStart()}
     >
       <If when={!suppressed()}>
         <HintText label={props.label} detail={detail()} />
@@ -116,8 +113,8 @@ export function HintText(props: { label: string; detail?: string; detailTone?: T
 export function HintPanel(props: { placement?: "top" | "left"; width: number; children: JSX.Element }) {
   return (
     <BaseTooltip placement={props.placement ?? "left"} align="start" offset={12} margin={hoverMargin()} delay={300}
-      class={`rounded-(--radius-card) ${hintSurface} p-2 transition-opacity duration-100`} style={{ width: hoverWidth(props.width) }}
-      startingClass="opacity-0" endingClass="opacity-0">
+      class={`rounded-(--radius-card) ${hintSurface} p-2 ${popupFade}`} style={{ width: hoverWidth(props.width) }}
+      startingClass={popupStart()}>
       {props.children}
     </BaseTooltip>
   );
@@ -135,8 +132,7 @@ export type HoverCardProps = {
 };
 
 export function HoverCardTip(props: Omit<HoverCardProps, "trigger"> & { suppressed?: boolean; testID?: string }) {
-  const popup = () => props.compact ? "rounded-(--radius-row) duration-75" : "rounded-(--radius-card) duration-100";
-  const content = linger(() => props.open ? true : null);
+  const popup = () => props.compact ? "rounded-(--radius-row)" : "rounded-(--radius-card)";
   return (
     <BaseTooltip
       testID={props.testID}
@@ -147,13 +143,12 @@ export function HoverCardTip(props: Omit<HoverCardProps, "trigger"> & { suppress
       offset={props.compact ? 6 : 10}
       margin={props.compact ? 8 : hoverMargin()}
       delay={props.compact ? 0 : 550}
-      class={`${hintSurface} ${popup()} px-2.5 py-1.5 transition-opacity`}
+      class={`${hintSurface} ${popup()} px-2.5 py-1.5 ${popupFade}`}
       classList={{ hidden: props.suppressed === true }}
       style={{ maxWidth: hoverWidth() }}
-      startingClass="opacity-0"
-      endingClass="opacity-0"
+      startingClass={popupStart()}
     >
-      <If when={content.shown()}>
+      <If when={props.open}>
         <HintText label={props.title} detail={props.detail} detailTone={props.detailTone} small={props.compact} />
       </If>
     </BaseTooltip>

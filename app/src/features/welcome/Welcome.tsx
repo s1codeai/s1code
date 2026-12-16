@@ -165,7 +165,7 @@ export function WelcomePage() {
   return (
     <View testID="welcome" class="h-full flex-1 flex-col bg-background">
       <MainTitleBar />
-      <Scroll class="flex-1" contentClass="items-center px-6 pb-14 pt-8">
+      <Scroll smoothWheel class="flex-1" contentClass="items-center px-6 pb-14 pt-8">
         <View class="w-full max-w-[640px] gap-6">
           <View class="gap-3">
             <AppMark />

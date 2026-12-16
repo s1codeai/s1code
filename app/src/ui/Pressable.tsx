@@ -30,20 +30,20 @@ const shapes: Record<PressableShape, string> = {
   inline: "rounded-(--radius-glyph)",
   glyph: "size-3.5 shrink-0 items-center justify-center rounded-(--radius-glyph)",
   fill: "h-full min-w-0 flex-1 flex-row items-center gap-1 rounded-(--radius-glyph)",
-  row: "w-full rounded-(--radius-row) transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3",
-  band: "w-full transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3",
+  row: "w-full rounded-(--radius-row) hover:bg-surface-2 active:bg-surface-3",
+  band: "w-full hover:bg-surface-2 active:bg-surface-3",
   option: "h-8 w-full shrink-0 flex-row items-center gap-2 rounded-(--radius-row) px-2.5 hover:bg-surface-2",
   tile: "size-8 items-center justify-center rounded-(--radius-row) hover:bg-surface-2 selected:bg-surface-3",
   dock: "relative h-full min-w-0 flex-1 flex-row items-center justify-center gap-1.5 rounded-(--radius-card)",
   round: "size-6 shrink-0 items-center justify-center rounded-full",
-  knob: "size-7 shrink-0 items-center justify-center rounded-full bg-surface-3 transition-colors duration-200 hover:bg-surface-4 selected:bg-knob",
+  knob: "size-7 shrink-0 items-center justify-center rounded-full bg-surface-3 hover:bg-surface-4 selected:bg-knob",
   reel: "h-full shrink-0 flex-row items-center gap-[7px] px-[13px]",
   emote: "size-7 items-center justify-center rounded-(--radius-row) hover:bg-surface-2 selected:bg-surface-3",
-  chip: "h-7 flex-row items-center rounded-(--radius-row) px-2 transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3",
+  chip: "h-7 flex-row items-center rounded-(--radius-row) px-2 hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3",
   mark: "h-3 w-6 justify-center pl-1",
-  buttonPrimary: "min-w-0 shrink rounded-l-(--radius-row) transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3",
+  buttonPrimary: "min-w-0 shrink rounded-l-(--radius-row) hover:bg-surface-2 active:bg-surface-3",
   buttonArrow: "shrink-0 rounded-r-(--radius-row)",
-  rowPrimary: "min-w-0 flex-1 rounded-l-(--radius-row) transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3",
+  rowPrimary: "min-w-0 flex-1 rounded-l-(--radius-row) hover:bg-surface-2 active:bg-surface-3",
   rowArrow: "shrink-0 rounded-r-(--radius-row)",
 };
 
@@ -60,6 +60,7 @@ export function Pressable(props: PressableProps) {
       accessibilityLabel={props.label}
       accessibilityDescription={props.description}
       selected={props.selected}
+      expanded={props.expanded}
       disabled={props.disabled}
       focusable={props.focusable}
       tooltip={props.tooltip}
@@ -72,7 +73,6 @@ export function Pressable(props: PressableProps) {
         "cursor-pointer": props.disabled !== true,
         "opacity-65": detail() && props.disabled === true && !props.keepDisabledOpacity,
         "selected:bg-surface-2": highlight(),
-        "aria-expanded:opacity-100": props.expanded === true,
       }}
     >
       {props.children}

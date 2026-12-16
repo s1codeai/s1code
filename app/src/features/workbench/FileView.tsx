@@ -192,7 +192,7 @@ export function FileBody(props: { path: string; doc: FileDoc }) {
                 />
               }
             >
-              <Scroll class="min-h-0 flex-1" contentClass="px-5 py-4" testID="file-markdown">
+              <Scroll smoothWheel class="min-h-0 flex-1" contentClass="px-5 py-4" testID="file-markdown">
                 <Markdown text={value().text} resolveImage={threadImageResolver(currentEnvId(), currentThreadId(), props.path.split("/").slice(0, -1).join("/"))} />
               </Scroll>
             </If>

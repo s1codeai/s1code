@@ -4,6 +4,45 @@ import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { activeThread, openSeededThread, seededThread } from "./checkout";
 import { call } from "./daemon";
 
+test("an expanded workspace and tools toggle retain the idle icon tone", async ({ page }) => {
+  await openSeededThread(page);
+  const id = (name: string) => page.getByTestId(name);
+  const workspace = id("sidebar").getByRole("button", { name: "repo", exact: true });
+  const icon = (control: ReturnType<typeof id>) => control.locator("img").first().locator("..");
+  await expect(workspace).toHaveAttribute("aria-expanded", "true");
+  const idle = await icon(id("nav-search")).evaluate((el) => getComputedStyle(el).backgroundColor);
+  const expanded = await icon(workspace).evaluate((el) => getComputedStyle(el).backgroundColor);
+  await id("tools-expand").click();
+  await expect(id("tools-collapse")).toHaveAttribute("aria-expanded", "true");
+  await page.mouse.move(4, 4);
+  const collapsed = await icon(id("tools-collapse")).evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect({ folder: expanded, toggle: collapsed }).toEqual({ folder: idle, toggle: idle });
+});
+
+test("the subagent summary fits two lines and opens the full task from either surface", async ({ page }) => {
+  await openSeededThread(page);
+  const id = (name: string) => page.getByTestId(name);
+  const summary = id("crew-summary");
+  const task = summary.getByRole("button", { name: /Verify sidebar interactions/ });
+  for (const placement of ["card", "inline"]) {
+    if (placement === "inline") {
+      await id("tools-expand").click();
+      await expect(id("tools-panel")).toBeVisible();
+      if (await id("tools-row-crew").getAttribute("aria-expanded") !== "true") await id("tools-row-crew").click();
+    } else {
+      await id("details-crew").click();
+    }
+    await expect(task).toContainText("Verify sidebar interactions");
+    await expect(task).toContainText("Done");
+    await expect(task).toHaveAccessibleName(/Layout checks passed/);
+    expect(await summary.evaluate((el) => el.getBoundingClientRect().height)).toBeLessThanOrEqual(60);
+    await task.click();
+    await expect(id("side-chat-title")).toHaveText("Verify sidebar interactions");
+    await id("close-workbench").click();
+    await expect(id("side-chat")).toHaveCount(0);
+  }
+});
+
 test("thread tools separate summaries and workbench navigation", async ({ page }) => {
   await page.goto("/");
   const id = (name: string) => page.getByTestId(name);
@@ -90,21 +129,27 @@ test("the panel folds into a rail that never moves", async ({ page }) => {
   const id = (name: string) => page.getByTestId(name);
   const rail = await id("details-card").boundingBox();
   if (!rail) throw new Error("Missing rail");
-  const fold = () => page.evaluate(() => new Promise<{ surface: number[]; rail: number[] }>((done) => {
+  const fold = () => page.evaluate(() => new Promise<{ surface: number[]; rail: number[]; missed: number[] }>((done) => {
     const at = (name: string) => document.querySelector(`[data-testid="${name}"]`)?.getBoundingClientRect();
-    const seen = { surface: [] as number[], rail: [] as number[] };
+    const seen = { surface: [] as number[], rail: [] as number[], missed: [] as number[] };
+    const origin = at("tools-collapse");
+    if (!origin) throw new Error("Missing collapse button");
     const step = () => {
       const surface = at("tools-surface");
       const card = at("details-card");
       if (surface) seen.surface.push(Math.round(surface.right));
       if (card) seen.rail.push(Math.round(card.x));
+      if (card && surface) {
+        const hit = document.elementFromPoint(origin.x + origin.width / 2, origin.y + origin.height / 2);
+        if (!hit?.closest('[data-testid="tools-expand"]')) seen.missed.push(Math.round(surface.width));
+      }
       if (card && !surface) done(seen);
       else requestAnimationFrame(step);
     };
     document.querySelector<HTMLElement>('[data-testid="tools-collapse"]')?.click();
     step();
   }));
-  let moves = { surface: [] as number[], rail: [] as number[] };
+  let moves = { surface: [] as number[], rail: [] as number[], missed: [] as number[] };
   await expect(async () => {
     await id("tools-expand").click();
     await expect(id("details-card")).toHaveCount(0);
@@ -113,6 +158,12 @@ test("the panel folds into a rail that never moves", async ({ page }) => {
   }).toPass();
   expect(new Set(moves.surface)).toEqual(new Set([Math.round(rail.x + rail.width)]));
   expect(new Set(moves.rail)).toEqual(new Set([Math.round(rail.x)]));
+  expect(moves.missed, "the reverse action remains clickable throughout the fold").toEqual([]);
+  await id("tools-expand").press("Enter");
+  await expect(id("tools-collapse")).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(id("tools-expand")).toBeFocused();
+  await expect(id("tools-surface")).toHaveCount(0);
 });
 
 test("a press anywhere around a summary card closes it", async ({ page }) => {

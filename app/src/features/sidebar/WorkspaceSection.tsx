@@ -40,7 +40,7 @@ import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator, 
 import { HoverCard, Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { VirtualRows } from "../../ui/VirtualRows";
-import { glide, retain, rowMotion, type Kept } from "../../ui/motion";
+import { glide, rowMotion } from "../../ui/motion";
 import { openAddProject } from "../newthread/actions";
 import { copyText, reportAsync, reveal } from "../../shared/feedback";
 import { isRenaming, startRename } from "../../shared/rename";
@@ -48,13 +48,12 @@ import { openRepositorySettings } from "../settings/navigation";
 import { finishWorkspaceRename, newChat, removeWorkspace } from "./actions";
 import { LaunchRow } from "./LaunchRow";
 import { OptionsMenu } from "./OptionsMenu";
-import { SectionBody, SectionHeader } from "./SectionHeader";
+import { MAX_ANIMATED_ROWS, SectionBody, SectionHeader, threadRows, type ThreadEntry } from "./SectionHeader";
 import { ThreadRow } from "./ThreadRow";
 import { childrenByParent, isFolded, isLaunch, keepOrderWhileRenaming, listed, previewThreads, PROJECT_PREVIEW_COUNT, rowKey, sidebarView, sortThreads, type ListRow } from "./view";
 import { rowsMayMove } from "./shiftGuard";
 import { shortcuts } from "../../shared/shortcuts";
 
-const MAX_ANIMATED_ROWS = 40;
 const sectionOpen = signal(true);
 const chatsOpen = signal(true);
 const collapsed = signal<Set<string>>(new Set());
@@ -156,22 +155,20 @@ function EmptyRow(props: { label: string; indent?: boolean }) {
   );
 }
 
-function Child(props: { entry: Kept<ThreadView>; leaving: boolean; arriving: boolean; grouped?: boolean }) {
-  const leaving = () => props.entry.leaving || props.leaving;
-  const motion = rowMotion(() => ({ leaving: leaving(), arriving: props.entry.arriving || props.arriving }));
-  return <ThreadRow thread={props.entry.item} nested grouped={props.grouped} motion={motion} leaving={leaving()} />;
+function Child(props: { entry: ThreadEntry<ThreadView>; arriving: boolean; grouped?: boolean }) {
+  const motion = rowMotion(() => props.entry.arriving || props.arriving);
+  return <ThreadRow thread={props.entry.item} nested grouped={props.grouped} motion={motion} />;
 }
 
-function Family(props: { root: ThreadView; motion: Motion; leaving: boolean; arriving: boolean; subthreads: ThreadView[]; grouped?: boolean }) {
-  const kept = retain(keepOrderWhileRenaming(() => props.subthreads), threadKey);
-  const flow = glide(() => kept().map((child) => threadKey(child.item)).join("\n"), undefined, "snap");
+function Family(props: { root: ThreadView; motion: Motion; arriving: boolean; subthreads: ThreadView[]; grouped?: boolean }) {
+  const { rows, flow } = threadRows(keepOrderWhileRenaming(() => props.subthreads), threadKey);
   return (
     <View ref={flow} class="w-full" onLayout={rowsMayMove}>
-      <ThreadRow thread={props.root} motion={props.motion} leaving={props.leaving} subthreads={props.subthreads} grouped={props.grouped} />
-      <If when={kept().length > 0}>
-        <SectionBody open={!isFolded(props.root)}>
-          <VirtualRows each={kept()} keyExtractor={(child) => threadKey(child.item)} estimatedItemSize={isNarrow() ? 44 : 28} contentClass="gap-0.5">
-            {(child) => <Child entry={child()} leaving={props.leaving} arriving={props.arriving} grouped={props.grouped} />}
+      <ThreadRow thread={props.root} motion={props.motion} subthreads={props.subthreads} grouped={props.grouped} />
+      <If when={rows().length > 0}>
+        <SectionBody open={!isFolded(props.root)} count={rows().length}>
+          <VirtualRows each={rows()} keyExtractor={(child) => threadKey(child.item)} estimatedItemSize={isNarrow() ? 44 : 28} contentClass="gap-0.5">
+            {(child) => <Child entry={child()} arriving={props.arriving} grouped={props.grouped} />}
           </VirtualRows>
         </SectionBody>
       </If>
@@ -179,18 +176,18 @@ function Family(props: { root: ThreadView; motion: Motion; leaving: boolean; arr
   );
 }
 
-function Row(props: { entry: Kept<ListRow>; families: Map<string, ThreadView[]>; grouped?: boolean }) {
-  const motion = rowMotion(() => props.entry);
+function Row(props: { entry: ThreadEntry<ListRow>; families: Map<string, ThreadView[]>; grouped?: boolean }) {
+  const motion = rowMotion(() => props.entry.arriving);
   const launch = () => (isLaunch(props.entry.item) ? props.entry.item : undefined);
   const root = () => (isLaunch(props.entry.item) ? undefined : props.entry.item);
   return (
     <>
       <If when={launch()}>
-        {(launch) => <LaunchRow launch={launch()} motion={motion} leaving={props.entry.leaving} grouped={props.grouped} />}
+        {(launch) => <LaunchRow launch={launch()} motion={motion} grouped={props.grouped} />}
       </If>
       <If when={root()}>
         {(root) => (
-          <Family root={root()} motion={motion} leaving={props.entry.leaving} arriving={props.entry.arriving}
+          <Family root={root()} motion={motion} arriving={props.entry.arriving}
             subthreads={props.families.get(threadKey(root())) ?? []} grouped={props.grouped} />
         )}
       </If>
@@ -199,13 +196,12 @@ function Row(props: { entry: Kept<ListRow>; families: Map<string, ThreadView[]>;
 }
 
 function Rows(props: { roots: ListRow[]; all: ThreadView[]; grouped?: boolean; bulkToggle?: boolean; empty: JSX.Element; children?: JSX.Element }) {
-  const kept = retain(() => props.roots, rowKey, () => props.bulkToggle);
+  const { rows, flow } = threadRows(() => props.roots, rowKey, () => props.bulkToggle === true);
   const families = computed(() => childrenByParent(props.all));
-  const flow = glide(() => kept().map((entry) => rowKey(entry.item)).join("\n"), () => props.bulkToggle, "snap");
   return (
-    <If when={kept().length > 0} else={props.empty}>
+    <If when={rows().length > 0} else={props.empty}>
       <View ref={flow} class="-m-0.5 gap-0.5 overflow-hidden p-0.5" onLayout={rowsMayMove}>
-        <VirtualRows each={kept()} keyExtractor={(entry) => rowKey(entry.item)} estimatedItemSize={isNarrow() ? 44 : 28} contentClass="gap-0.5">
+        <VirtualRows each={rows()} keyExtractor={(entry) => rowKey(entry.item)} estimatedItemSize={isNarrow() ? 44 : 28} contentClass="gap-0.5">
           {(entry) => <Row entry={entry()} families={families()} grouped={props.grouped} />}
         </VirtualRows>
       </View>
@@ -387,7 +383,7 @@ function Workspace(props: { group: ProjectGroupView }) {
           <GroupMenu group={props.group} />
         </ContextMenu>
       </If>
-      <SectionBody open={open()} spaceAfter>
+      <SectionBody open={open()} count={all().length + launches().length} spaceAfter>
         <Threads id={props.group.key} all={all()} launches={launches()} grouped indent />
       </SectionBody>
     </View>
@@ -417,7 +413,7 @@ export function ChatsSection() {
             />
           ) : undefined}
         />
-        <SectionBody open={chatsOpen()}>
+        <SectionBody open={chatsOpen()} count={all().length + launches().length}>
           <Threads id={NO_WORKSPACE} all={all()} launches={launches()} />
         </SectionBody>
       </View>
@@ -433,7 +429,7 @@ function FlatList() {
 }
 
 export function WorkspaceSection() {
-  const groupsFlow = glide(() => projectGroups().map((group) => group.key).join("\n"), undefined, "snap");
+  const groupsFlow = glide(() => projectGroups().map((group) => group.key).join("\n"), undefined, 140);
   return (
     <View onLayout={rowsMayMove}>
       <SectionHeader
@@ -456,7 +452,7 @@ export function WorkspaceSection() {
           </>
         }
       />
-      <SectionBody open={sectionOpen()}>
+      <SectionBody open={sectionOpen()} count={projectGroups().length + allThreads().length + unlistedLaunches().length}>
         <If when={workspaces().length > 0} else={
           <View class="gap-0.5">
             <EmptyRow label={t("sidebar.noWorkspaces")} />

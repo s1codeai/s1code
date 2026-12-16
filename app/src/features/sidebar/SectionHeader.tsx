@@ -1,9 +1,9 @@
-import { signal, View, type JSX, type ViewRef } from "nsh";
+import { computed, signal, untracked, View, type JSX, type ViewRef } from "nsh";
 import { IconGroup } from "../../ui/IconGroup";
-import { Chevron, Reveal, rowReveal } from "../../ui/motion";
+import { Chevron, glide, moving, Reveal } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
-import { rowsMayMove } from "./shiftGuard";
+import { recentInput, rowsMayMove } from "./shiftGuard";
 
 export function SectionHeader(props: { label: string; open: boolean; testID: string; onToggle: () => void; trailing?: JSX.Element }) {
   const hovered = signal(false);
@@ -13,7 +13,7 @@ export function SectionHeader(props: { label: string; open: boolean; testID: str
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
     >
-      <Pressable testID={props.testID} label={props.label} shape="fill" onPress={props.onToggle}>
+      <Pressable testID={props.testID} label={props.label} shape="fill" expanded={props.open} onPress={props.onToggle}>
         <Txt size="nav" opticalCenter="label" tone="3" hoverTone="2" lines={1}>
           {props.label}
         </Txt>
@@ -28,15 +28,38 @@ export function SectionHeader(props: { label: string; open: boolean; testID: str
   );
 }
 
-export function SectionBody(props: { open: boolean; spaceAfter?: boolean; flow?: (view: ViewRef) => void; children: JSX.Element }) {
-  const style = rowReveal(() => props.open);
+export const MAX_ANIMATED_ROWS = 40;
+export type ThreadEntry<T> = { item: T; arriving: boolean };
+
+export function threadRows<T>(source: () => T[], key: (item: T) => string, bulk?: () => boolean) {
+  let previous = new Set<string>();
+  let expanded = false;
+  const entries = computed(() => {
+    const items = source();
+    const next = new Set<string>();
+    const large = bulk?.() === true;
+    const animate = previous.size > 0 && large === expanded && untracked(moving) && recentInput()
+      && Math.abs(previous.size - items.length) <= MAX_ANIMATED_ROWS;
+    const rows = items.map((item) => {
+      const id = key(item);
+      next.add(id);
+      return { item, arriving: animate && !previous.has(id) };
+    });
+    previous = next;
+    expanded = large;
+    return { rows, animate, keys: [...next].join("\n") };
+  });
+  const flow = glide(() => entries().keys, undefined, () => entries().animate ? 140 : false);
+  return { rows: () => entries().rows, flow };
+}
+
+export function SectionBody(props: { open: boolean; count: number; spaceAfter?: boolean; flow?: (view: ViewRef) => void; children: JSX.Element }) {
   return (
-    <Reveal open={props.open} animate class="-mx-1" content={
+    <Reveal open={props.open} animate={props.count <= MAX_ANIMATED_ROWS} class="-mx-1" content={
       <View
         ref={props.flow}
         class="w-full gap-0.5 px-1 pt-0.5"
         classList={{ "pb-2.5": props.spaceAfter === true }}
-        style={style}
         onLayout={rowsMayMove}
       >
         {props.children}

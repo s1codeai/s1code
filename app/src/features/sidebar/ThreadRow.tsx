@@ -12,6 +12,7 @@ import { isNarrow } from "../../ui/layout";
 import { Pressable } from "../../ui/Pressable";
 import { ListItem } from "../../ui/ListItem";
 import { ContextMenu, Menu, MenuIconTrigger } from "../../ui/Menu";
+import { selectionCursor } from "../../ui/selectionCursor";
 import { HoverCard, Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { agentKind, threadModelLabel } from "../../shared/models";
@@ -164,8 +165,8 @@ export function RowAge(props: { label: string }) {
   );
 }
 
-export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?: boolean; subthreads?: ThreadView[]; grouped?: boolean; leaving?: boolean }) {
-  const leaving = () => props.leaving === true;
+export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?: boolean; subthreads?: ThreadView[]; grouped?: boolean }) {
+  const cursor = selectionCursor();
   const gate = pressGate(() => threadKey(props.thread));
   let untrack: (() => void) | undefined;
   cleanup(() => untrack?.());
@@ -281,9 +282,11 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
           <Txt size="small" opticalCenter="label" tone="2" lines={1} testID={`thread-needs-you-${props.thread.threadId}`}>{t("state.needsYou")}</Txt>
         </If>
       }
+      cursor={cursor}
       onPressDown={gate.down}
-      onPress={() => {
+      onPress={(event) => {
         if (!gate.take()) return;
+        cursor.confirm(event);
         cardOpen.set(false);
         revealThread(props.thread);
         setDrawerOpen(false);
@@ -293,8 +296,6 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
   return (
     <View
       class="w-full bg-sidebar"
-      classList={{ "pointer-events-none": leaving() }}
-      accessibilityElementsHidden={leaving()}
       style={props.motion?.style}
       ref={(view) => {
         untrack?.();

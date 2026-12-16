@@ -100,7 +100,7 @@ function CandidateChoices(props: {
       text.set(value);
       debounce.after(250, () => query.set(value.trim()));
     }} />
-    <Scroll class="max-h-52" contentClass="gap-0.5">
+    <Scroll smoothWheel class="max-h-52" contentClass="gap-0.5">
       <If when={props.single}><Button size="small" label={t("forge.any")} selected={!props.picked.length}
         onPress={() => props.onChange([])} /></If>
       <Each of={options()} key={(row) => row.value}>

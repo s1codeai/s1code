@@ -1,13 +1,11 @@
 import { ContextMenu } from "../../ui/Menu";
-import { Scroll, untracked, View, type ViewRef } from "nsh";
+import { Scroll, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
-import { watch } from "../../lib/reactive";
-import { pending } from "../../lib/timers";
 import { sectionOpen, type ToolPanel } from "../../shared/layout";
 import { workspaceName } from "../../shared/names";
 import { projectOf } from "../../store/session";
 import { Icon } from "../../ui/Icon";
-import { Chevron, moving, Reveal } from "../../ui/motion";
+import { Chevron, Reveal } from "../../ui/motion";
 import { FADE, scrollEdges } from "../../ui/scrollEdges";
 import { focusRing } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
@@ -15,7 +13,7 @@ import { SummaryPlacement } from "./DetailsParts";
 import { editorLabel, openInEditor, preferredEditorFor } from "./editors";
 import { branchOf, opensInEditor } from "./OpenInSummary";
 import {
-  blockedReason, Glyph, isDirect, pressRow, RailButton, rowNote, RowsMenu, SummaryContent, toolLabel, toolShown,
+  blockedReason, Glyph, isDirect, pressRow, rowNote, RowsMenu, SummaryContent, toolLabel, toolShown,
   type Direct, type Tool, type ToolsState,
 } from "./toolParts";
 
@@ -34,40 +32,40 @@ function rowClass(open: boolean, blocked: boolean) {
   return { "hover:bg-surface-2": !open, "opacity-40": blocked, "cursor-pointer": !blocked };
 }
 
-function EditorRow(props: { state: ToolsState; open: boolean; editor: string; onEditor: () => void }) {
+function EditorRow(props: { state: ToolsState; open: boolean; editor: string; onEditor: () => void; onToggle: () => void }) {
   const thread = () => props.state.thread;
   return (
     <View class="group h-[30px] shrink-0 flex-row items-center rounded-(--radius-row)">
       <View role="button" testID="tools-open-editor" accessibilityLabel={t("details.openIn", { editor: props.editor })}
-        class={`h-[30px] min-w-0 flex-1 flex-row items-center gap-[9px] rounded-l-(--radius-row) pl-2 pr-1.5 transition-colors duration-100 ${focusRing}`}
+        class={`h-[30px] min-w-0 flex-1 flex-row items-center gap-[9px] rounded-l-(--radius-row) pl-2 pr-1.5 ${focusRing}`}
         classList={rowClass(props.open, false)} onPress={props.onEditor}>
         <Glyph kind="location" thread={thread()} tone="3" hover={false} />
         <Txt grow lines={1}>{toolLabel("location", thread())}</Txt>
         {() => rowNote("location", props.state)}
       </View>
-      <View role="button" ref={(view) => props.state.register("location", view)} testID="tools-row-location"
+      <View role="button" testID="tools-row-location"
         accessibilityLabel={t("tools.moreLocations")} accessibilityState={{ expanded: props.open }}
-        class={`h-[30px] w-[30px] shrink-0 items-center justify-center rounded-r-(--radius-row) transition-colors duration-100 ${focusRing}`}
-        classList={rowClass(props.open, false)} onPress={() => pressRow("location", thread())}>
+        class={`h-[30px] w-[30px] shrink-0 items-center justify-center rounded-r-(--radius-row) ${focusRing}`}
+        classList={rowClass(props.open, false)} onPress={props.onToggle}>
         <Chevron open={props.open} size={14} tone="4" />
       </View>
     </View>
   );
 }
 
-function PanelRow(props: { kind: Tool; state: ToolsState }) {
+function PanelRow(props: { kind: Tool; state: ToolsState; onPress: () => void }) {
   const thread = () => props.state.thread;
   const open = () => !isDirect(props.kind) && sectionOpen(props.kind);
   const blocked = () => blockedReason(props.kind, thread());
   const editor = () => props.kind === "location" && opensInEditor(thread()) ? preferredEditorFor(thread()) : undefined;
   return (
     <If when={editor()} else={
-      <View role="button" ref={(view) => props.state.register(props.kind, view)} testID={`tools-row-${props.kind}`}
+      <View role="button" testID={`tools-row-${props.kind}`}
         accessibilityLabel={toolLabel(props.kind, thread())} accessibilityHint={blocked() ?? undefined}
         accessibilityState={{ disabled: !!blocked(), expanded: isDirect(props.kind) ? undefined : open() }}
-        class={`group h-[30px] shrink-0 flex-row items-center gap-[9px] rounded-(--radius-row) px-2 transition-colors duration-100 ${focusRing}`}
+        class={`group h-[30px] shrink-0 flex-row items-center gap-[9px] rounded-(--radius-row) px-2 ${focusRing}`}
         classList={rowClass(open(), !!blocked())}
-        onPress={() => pressRow(props.kind, thread())}>
+        onPress={props.onPress}>
         <Glyph kind={props.kind} thread={thread()} tone="3" hover={false} />
         <Txt grow lines={1}>{toolLabel(props.kind, thread())}</Txt>
         {() => rowNote(props.kind, props.state)}
@@ -78,7 +76,7 @@ function PanelRow(props: { kind: Tool; state: ToolsState }) {
         </View>
       </View>
     }>
-      {(choice) => <EditorRow state={props.state} open={open()} editor={editorLabel(choice().kind)}
+      {(choice) => <EditorRow state={props.state} open={open()} editor={editorLabel(choice().kind)} onToggle={props.onPress}
         onEditor={() => openInEditor(thread(), choice().kind, undefined, true)} />}
     </If>
   );
@@ -88,19 +86,17 @@ function PanelItem(props: { kind: Tool; state: ToolsState; last?: boolean }) {
   const summary = () => isDirect(props.kind) ? undefined : props.kind;
   const open = () => !isDirect(props.kind) && sectionOpen(props.kind);
   let reach: ViewRef | undefined;
-  const reveal = pending();
-  let mounted = false;
-  watch(open, (shown) => {
-    if (shown && mounted) reveal.frame(() => reach?.reveal({ vertical: "nearest", animated: untracked(moving) }));
-    mounted = true;
-  });
+  const activate = () => {
+    pressRow(props.kind, props.state.thread);
+    if (open()) reach?.reveal({ vertical: "nearest", animated: false });
+  };
   return (
-    <View class="shrink-0 rounded-(--radius-box) transition-colors duration-150" classList={{ "bg-surface-1": open(), "mb-0.5": open() && !props.last }}>
+    <View class="shrink-0 rounded-(--radius-box)" classList={{ "bg-surface-1": open(), "mb-0.5": open() && !props.last }}>
       <View ref={(view) => { reach = view; }} class="pointer-events-none absolute left-0 w-px" style={{ top: -FADE, bottom: props.last ? 0 : -FADE }} />
-      <PanelRow kind={props.kind} state={props.state} />
+      <PanelRow kind={props.kind} state={props.state} onPress={activate} />
       <If when={summary()}>
         {(kind) => (
-          <Reveal open={open()} animate content={
+          <Reveal open={open()} content={
             <View testID={`tools-open-${kind()}`}>
               <SummaryPlacement.Provider value="inline">
                 <SummaryContent thread={props.state.thread} kind={kind()} />
@@ -121,10 +117,10 @@ function DirectStrip(props: { state: ToolsState }) {
         {(kind) => {
           const blocked = () => blockedReason(kind(), thread());
           return (
-            <View role="button" ref={(view) => props.state.register(kind(), view)} testID={`tools-row-${kind()}`}
+            <View role="button" testID={`tools-row-${kind()}`}
               accessibilityLabel={toolLabel(kind(), thread())} accessibilityHint={blocked() ?? undefined}
               accessibilityState={{ disabled: !!blocked() }}
-              class={`group h-[30px] min-w-0 flex-1 flex-row items-center justify-center gap-1.5 rounded-(--radius-row) px-1.5 transition-colors duration-100 ${focusRing}`}
+              class={`group h-[30px] min-w-0 flex-1 flex-row items-center justify-center gap-1.5 rounded-(--radius-row) px-1.5 ${focusRing}`}
               classList={rowClass(false, !!blocked())} onPress={() => pressRow(kind(), thread())}>
               <Glyph kind={kind()} thread={thread()} tone="3" hover={false} />
               <Txt size="small" tone="2" lines={1} shrink>{toolLabel(kind(), thread())}</Txt>
@@ -140,7 +136,7 @@ function PanelDivider() {
   return <View class="mx-2 my-1 h-px shrink-0 bg-line-1" />;
 }
 
-export function ToolsPanel(props: { state: ToolsState; maxHeight: number; collapse: () => void }) {
+export function ToolsPanel(props: { state: ToolsState; maxHeight: number }) {
   const thread = () => props.state.thread;
   const edges = scrollEdges();
   const shown = (kind: ToolPanel) => toolShown[kind](props.state);
@@ -161,15 +157,11 @@ export function ToolsPanel(props: { state: ToolsState; maxHeight: number; collap
   return (
     <ContextMenu trigger={
       <View testID="tools-panel" class="w-full overflow-hidden" style={{ maxHeight: props.maxHeight }}>
-        <View class="h-[37px] shrink-0 flex-row items-center gap-2 pb-[5px] pl-3 pr-[3px] pt-1">
+        <View class="h-[37px] shrink-0 flex-row items-center gap-2 pb-[5px] pl-3 pr-[39px] pt-1">
           <Icon name="branch" size={14} tone="3" />
           <View class="min-w-0 flex-1"><Txt size="small" tone="3" lines={1} middle>{heading()}</Txt></View>
-          <RailButton testID="tools-collapse" label={t("tools.collapse")} active={false} tip={!props.state.swapped()}
-            register={(view) => props.state.register("expand", view)} onPress={props.collapse} onLeave={() => props.state.swapped.set(false)}>
-            <Icon name="rail-collapse" size={16} tone="3" hoverTone="1" />
-          </RailButton>
         </View>
-        <Scroll testID="tools-scroll" bounces={edges.limit() > 0} class="min-h-0 shrink" contentClass="px-1 pb-1" style={edges.style()} onLayout={edges.view} onScroll={edges.scroll}>
+        <Scroll smoothWheel testID="tools-scroll" bounces={edges.limit() > 0} class="min-h-0 shrink" contentClass="px-1 pb-1" style={edges.style()} onLayout={edges.view} onScroll={edges.scroll}>
           <View onLayout={edges.content} testID={`tools-density-${density()}`}>
             {item("changes")}
             {item("links")}

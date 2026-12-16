@@ -60,8 +60,8 @@ export function TitleLabel(props: TitleLabelProps) {
       onPress={(event) => {
         if (event.clickCount === 2 && !props.editing) props.onDoublePress?.();
       }}
-      class="h-7 min-w-0 shrink flex-row items-center rounded-(--radius-row) px-2 transition-colors duration-100"
-      classList={{ "w-[320px] bg-surface-2": props.editing === true, "hover:bg-surface-2": props.onDoublePress !== undefined && !props.editing }}
+      class="h-7 min-w-0 shrink flex-row items-center rounded-(--radius-row) px-2"
+      classList={{ "w-[320px] bg-surface-2": props.editing === true, "cursor-pointer hover:bg-surface-2": props.onDoublePress !== undefined && !props.editing }}
     >
       <If
         when={props.editing}

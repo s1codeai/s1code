@@ -32,7 +32,7 @@ mount(() => (
       <Button label={t("delivery.retry")} testID="toggle-waiting" onPress={toggleWaiting} />
       <If when={waiting()}><Waiting since={began()} /></If>
       <NoticeSlot when={notice()}>{(text) => <Notice icon="branch" title={text()} testID="notice" />}</NoticeSlot>
-      <Reveal open={details.open()} animate={details.animate()} content={<Txt testID="details">{t("detail.noOutput")}</Txt>} />
+      <Reveal open={details.open()} animate content={<Txt testID="details">{t("detail.noOutput")}</Txt>} />
       <Swap value={count()}>
         <Txt testID="count">{String(count())}</Txt>
       </Swap>

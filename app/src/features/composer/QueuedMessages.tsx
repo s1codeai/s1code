@@ -24,7 +24,7 @@ export function QueuedMessages() {
               <Icon name="queue" size={14} tone="3" />
               <Txt size="small" tone="2" weight="medium" tabular>{t("composer.queued", { count: messages().length })}</Txt>
             </View>
-            <Scroll class="max-h-[84px] min-w-0 flex-1" contentClass="gap-1">
+            <Scroll smoothWheel class="max-h-[84px] min-w-0 flex-1" contentClass="gap-1">
               <Each of={messages()} key={(item) => item.itemId}>
                 {(item) => <Txt lines={1}>{preview(item())}</Txt>}
               </Each>

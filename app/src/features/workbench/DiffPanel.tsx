@@ -234,7 +234,7 @@ function FileHeader(props: { file: DiffFile; onToggle: () => void }) {
         </Pressable>
         <If when={folder()}>{(path) => <Txt size="small" tone="4" lines={1} shrink>{path()}</Txt>}</If>
       </View>
-      <View class="shrink-0 transition-opacity duration-100" classList={{
+      <View class="shrink-0" classList={{
         "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100": !isNarrow(),
       }}>
         <CopyIconButton size={20} iconSize={14} label={t("files.copyPath")}

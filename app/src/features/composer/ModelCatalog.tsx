@@ -9,7 +9,7 @@ import { IconButton } from "../../ui/IconButton";
 import { Kbd } from "../../ui/Kbd";
 import { ShortcutModifier } from "../../ui/keys";
 import { isNarrow } from "../../ui/layout";
-import { Chevron, layoutNext } from "../../ui/motion";
+import { Chevron } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
 import { SearchField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
@@ -167,7 +167,7 @@ export function ModelCatalog(props: ModelCatalogProps) {
           onOpen={(id) => { state.open(id); position(); }}
         />
       </View>
-      <Scroll ref={(view) => { viewport = view; }} testID="picker-models" class="min-h-0 flex-1" contentClass="gap-0.5 px-1.5 py-1.5" scrollbar={scrollbar}>
+      <Scroll smoothWheel ref={(view) => { viewport = view; }} testID="picker-models" class="min-h-0 flex-1" contentClass="gap-0.5 px-1.5 py-1.5" scrollbar={scrollbar}>
         <If when={state.browsed() && !state.browsed()?.available && !named()}>
           <PickerNote text={state.browsed()?.probePending ? t("settings.status.checking") : t("picker.agentUnavailable")} />
         </If>
@@ -185,7 +185,7 @@ export function ModelCatalog(props: ModelCatalogProps) {
         <If when={state.fold()}>
           <View class="mt-1 border-t border-line-1 pt-1">
             <Pressable testID="picker-more-models" label={t("picker.moreModels")} shape="option"
-              selected={state.moreOpen()} onPress={() => { layoutNext(); state.change({ more: !state.moreOpen() }); }}>
+              selected={state.moreOpen()} onPress={() => state.change({ more: !state.moreOpen() })}>
               <Chevron open={state.moreOpen()} size={12} tone="3" />
               <Txt grow tone="3">{t("picker.moreModels")}</Txt>
               <Txt size="small" tone="4">{String(state.more().length)}</Txt>

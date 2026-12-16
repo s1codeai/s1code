@@ -3,6 +3,7 @@ import { HoverCard as BaseHoverCard } from "nsh/base";
 import { clamp } from "../lib/collections";
 import { latest, watch } from "../lib/reactive";
 import { pending } from "../lib/timers";
+import { popupFade, popupStart } from "./motion";
 import { hoverHeight, hoverMargin } from "./layout";
 import { focusRing, floating } from "./styles";
 
@@ -93,7 +94,8 @@ export function InteractiveHoverCard(props: {
         align={props.align ?? "end"}
         offset={props.offset ?? 5}
         margin={hoverMargin()}
-        popupClass={`rounded-(--radius-card) ${floating} shadow-lg`}
+        popupClass={`rounded-(--radius-card) ${floating} shadow-lg ${popupFade}`}
+        popupStartingClass={popupStart()}
         onPosition={track() ? ({ bounds }) => {
           const fresh = newest();
           void anchor?.measure().then((found) => {
@@ -114,7 +116,7 @@ export function InteractiveHoverCard(props: {
             accessibilityLabel={props.label}
             role="button"
             accessibilityState={{ expanded: visible(), hasPopup: true }}
-            class={`cursor-pointer ${props.triggerClass ?? "rounded-full transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 aria-expanded:bg-surface-2"} ${focusRing}`}
+            class={`cursor-pointer ${props.triggerClass ?? "rounded-full hover:bg-surface-2 active:bg-surface-3 aria-expanded:bg-surface-2"} ${focusRing}`}
             onPress={(event) => {
               if (event.clickCount === 0) {
                 keyboard.set(true);
@@ -136,7 +138,7 @@ export function InteractiveHoverCard(props: {
           </View>
         }
       >
-        <Scroll testID={props.cardID} class="min-h-0 min-w-0" style={{ maxHeight: Math.min(hoverHeight(), props.maxHeight ?? Infinity) }}>
+        <Scroll smoothWheel testID={props.cardID} class="min-h-0 min-w-0" style={{ maxHeight: Math.min(hoverHeight(), props.maxHeight ?? Infinity) }}>
           {props.children(() => leave(untracked(keyboard)), (button) => { first = button; })}
         </Scroll>
       </BaseHoverCard>

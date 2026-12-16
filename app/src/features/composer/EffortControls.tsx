@@ -1,4 +1,4 @@
-import { Canvas, signal, token, View } from "nsh";
+import { Canvas, token, View } from "nsh";
 import { t } from "nsh/i18n";
 import { tierLabel } from "../../shared/models";
 import type { ModelView } from "../../store/types";
@@ -42,8 +42,6 @@ export function SpeedButton(props: { model?: ModelView; kind?: string; tier: str
 }
 
 export function ResetButton(props: { disabled: boolean; onPress: () => void }) {
-  const turns = signal(0);
-  const turn = animatedValue(() => turns(), undefined, "smooth");
   return (
     <Pressable
       testID="picker-reset"
@@ -51,14 +49,9 @@ export function ResetButton(props: { disabled: boolean; onPress: () => void }) {
       label={t("picker.reset")}
       disabled={props.disabled}
       tooltip={<Tip label={t("picker.reset")} placement="top" />}
-      onPress={() => {
-        turns.set(turns() + 1);
-        props.onPress();
-      }}
+      onPress={props.onPress}
     >
-      <View style={{ transform: [{ rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "-360deg"], extrapolate: "extend" }) }] }}>
-        <Icon name="reset" size={16} tone="3" hoverTone="1" />
-      </View>
+      <Icon name="reset" size={16} tone="3" hoverTone="1" />
     </Pressable>
   );
 }
@@ -115,7 +108,7 @@ export function LevelTitle(props: { text: string; kind?: string; energy: number;
   const color = () => heat.interpolate({ inputRange: [0, 1], outputRange: [token("fg-3"), materialAccent(props.kind)] });
   return (
     <View class="absolute inset-x-[60px] inset-y-0 items-center justify-center">
-      <Swap value={props.text} kind="rise">
+      <Swap value={props.text}>
         <View testID="picker-level" tooltip={<Tip label={props.text} detail={props.description} suppressed={!props.description} maxWidth={420} placement="top" />}>
           <Txt size={props.quiet ? "ui" : "level"} weight={props.quiet ? "normal" : "semibold"} color={color()} lines={1}>{props.text}</Txt>
         </View>

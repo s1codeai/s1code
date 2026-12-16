@@ -1,6 +1,6 @@
-import { computed, effect, List, signal, untracked, View, type ListRef } from "nsh";
+import { cleanup, computed, List, signal, untracked, View, type ListRef, type ScrollEvent } from "nsh";
 import { t } from "nsh/i18n";
-import { Pop } from "../../ui/motion";
+import { moving, Pop } from "../../ui/motion";
 import { EdgeFade } from "./EdgeFade";
 import { FloatingIconButton } from "../../ui/IconButton";
 import { Button } from "../../ui/Button";
@@ -8,7 +8,10 @@ import { columnWidth, isNarrow, readingGutter } from "../../ui/layout";
 import { menuSheetShown } from "../../ui/Menu";
 import { Tip } from "../../ui/Tip";
 import { errorStatus, StatusLine } from "../../ui/Status";
-import { watch } from "../../lib/reactive";
+import { rememberRecent } from "../../lib/collections";
+import { latest, watch } from "../../lib/reactive";
+import { threadKey } from "../../store/session";
+import { distanceToEnd, endSlack, estimatedRow, followsEnd, jumpToEnd, jumpToMessage } from "./reading";
 import { isExpanded, lastToggled } from "./expanded";
 import { AgentText } from "./AgentText";
 import { Bubble } from "./Bubble";
@@ -24,19 +27,23 @@ import { ContextRule, ExploredStep, ItemStep, ThinkingStep, WorkedStep, WorkingS
 
 type RowOf<K extends Row["kind"]> = Extract<Row, { kind: K }>;
 
-const pinSlack = 32;
+type Reading = { key: string; index: number; offset: number };
+const positions = new Map<string, Reading>();
+
+const prefetchEndSlack = 32;
 const prefetchScreens = 1.25;
 
-type ScrollSample = { y: number; remaining: number; at: number; nearStart: boolean };
+type ScrollSample = { event: ScrollEvent; at: number; nearStart: boolean };
 
-function historySample(y: number, height: number, content: number, previous: ScrollSample | null): ScrollSample {
+function historySample(event: ScrollEvent, previous?: ScrollSample): ScrollSample {
   const at = Date.now();
-  const extent = Math.max(0, content - height);
+  const height = event.size.height;
+  const extent = Math.max(0, event.contentSize.height - height);
   const elapsed = previous ? at - previous.at : 0;
-  const speed = previous && elapsed >= 8 && elapsed < 400 ? Math.max(0, (previous.y - y) * 1000 / elapsed) : 0;
+  const speed = previous && elapsed >= 8 && elapsed < 400 ? Math.max(0, (previous.event.offset.y - event.offset.y) * 1000 / elapsed) : 0;
   const lead = Math.max(700, height * prefetchScreens) + speed * 0.6;
   const distance = Math.min(lead, Math.max(2400, height * 3), extent * 0.65);
-  return { y, at, remaining: extent - y, nearStart: y <= distance };
+  return { event, at, nearStart: event.offset.y <= distance };
 }
 
 function historyLabel(history: NonNullable<ReturnType<ThreadScope["history"]>>) {
@@ -131,75 +138,118 @@ export function Conversation() {
   const above = signal(false);
   const below = signal(false);
   let list: ListRef | null = null;
-  let pinned = true;
+  let viewport = 0;
+  let lastScroll: ScrollSample | undefined;
+  let reading: (Reading & { event?: ScrollEvent }) | undefined;
+  let restore: Reading | undefined;
   let settling = false;
-  let reading: { index: number; offset: number } | null = null;
-  let lastScroll: ScrollSample | null = null;
+  const measure = latest();
+  const move = latest();
   const follow = signal(true);
+  let current: string | undefined;
   let scrollingBack = false;
   const pin = (next: boolean) => {
-    pinned = next;
+    if (untracked(follow) === next) return;
     follow.set(next);
+    if (next && current) positions.delete(current);
   };
   const followLatest = () => {
     scrollingBack = false;
     pin(true);
   };
   const prefetch = () => {
-    if (settling || !scrollingBack || !lastScroll?.nearStart || lastScroll.remaining <= pinSlack) return;
+    if (settling || !scrollingBack || !lastScroll?.nearStart || distanceToEnd(lastScroll.event) <= prefetchEndSlack) return;
     scrollingBack = false;
     void scope.history()?.load(true);
   };
   const track = () => {
-    void list?.measureScrollPosition().then((position) => {
-      if (!settling) reading = position;
+    if (settling || !list) return;
+    const fresh = measure();
+    const items = untracked(rows);
+    const event = lastScroll?.event;
+    void list.measureScrollPosition().then((position) => {
+      if (!fresh() || !position) return;
+      const row = items[position.index];
+      if (!row) return;
+      const previous = reading?.event;
+      const exact = event && previous && reading?.key === row.key && previous.contentSize.height === event.contentSize.height
+        ? reading.offset + event.offset.y - previous.offset.y : position.offset;
+      const offset = Math.abs(exact - position.offset) <= 2 ? exact : position.offset;
+      reading = { index: position.index, offset, key: row.key, event };
+      if (current && !untracked(follow)) rememberRecent(positions, current, reading, 50);
     });
   };
-  let lastThread = untracked(scope.selection);
-  let lastTail = untracked(scope.itemIds).at(-1);
-  let lastBubble = untracked(() => rows().findLast((row) => row.kind === "bubble")?.key);
-  effect(() => {
-    const thread = scope.selection();
-    const tail = scope.itemIds().at(-1);
-    const bubble = rows().findLast((row) => row.kind === "bubble")?.key;
-    if (thread !== lastThread) {
-      lastThread = thread;
-      lastScroll = null;
+  const place = (index: number, offset: number) => list?.scrollToIndex({ index, viewOffset: -offset, animated: false });
+  let lastSent = untracked(scope.localSends);
+  let lastCount = 0;
+  let lastKey: string | undefined;
+  watch(() => [scope.selection(), rows(), scope.localSends()] as const, ([selection, items, sends]) => {
+    const id = selection ? `${scope.role}/${threadKey(selection)}` : undefined;
+    const changed = current !== id;
+    if (changed) {
+      current = id;
+      move();
+      measure();
+      settling = false;
+      restore = id ? positions.get(id) : undefined;
+      reading = restore;
+      lastScroll = undefined;
+      scrollingBack = false;
       above.set(false);
       below.set(false);
       away.set(false);
+      pin(!restore);
+    }
+    const sentHere = sends !== lastSent;
+    lastSent = sends;
+    if (sentHere) {
+      restore = undefined;
       followLatest();
     }
-    if (bubble !== lastBubble && tail !== lastTail) followLatest();
-    lastBubble = bubble;
-    lastTail = tail;
+    const tail = items.at(-1)?.key;
+    const changedRows = items.length !== lastCount || tail !== lastKey;
+    lastCount = items.length;
+    lastKey = tail;
+    if (!items.length || (!changed && !changedRows && !sentHere)) return;
+    const saved = restore;
+    restore = undefined;
+    const index = saved ? items.findIndex((item) => item.key === saved.key) : -1;
+    if (saved && index < 0) followLatest();
+    if (settling || (!saved && !follow())) return;
+    const fresh = move();
     void Promise.resolve().then(() => {
-      if (pinned) list?.scrollToEnd({ animated: false });
+      if (!fresh()) return;
+      if (saved && index >= 0) place(index, saved.offset);
+      else if (follow()) list?.scrollToEnd({ animated: false });
       track();
     });
   });
   const seen = untracked(() => lastToggled()?.serial ?? 0);
   watch(lastToggled, (toggle) => {
-    if (!toggle || toggle.serial <= seen || toggle.threadId !== scope.threadId()) return;
+    if (!list || !toggle || toggle.serial <= seen || toggle.threadId !== scope.threadId()) return;
     const kept = reading;
+    const fresh = move();
+    measure();
     settling = true;
     pin(false);
-    void list
-      ?.measureScrollPosition()
-      .then((after) => {
-        const moved = kept && after && (after.index !== kept.index || Math.abs(after.offset - kept.offset) > 1);
-        if (kept && moved) list?.scrollToIndex({ index: kept.index, viewOffset: -kept.offset, viewPosition: 0, animated: false });
-        return list?.measureScrollPosition();
-      })
-      .finally(() => {
-        settling = false;
-      });
+    void list.measureScrollPosition().then((after) => {
+      if (!fresh()) return;
+      if (kept && after && (kept.index !== after.index || Math.abs(after.offset - kept.offset) > endSlack)) {
+        place(kept.index, kept.offset);
+      }
+      settling = false;
+      track();
+    });
   });
   const jump = (anchor: Anchor) => {
+    if (!list) return;
+    move();
+    settling = false;
     scrollingBack = false;
     pin(false);
-    list?.scrollToIndex({ index: anchor.index, animated: true, viewPosition: 0, viewOffset: 12 });
+    jumpToMessage(list, anchor.index, visible(), viewport, moving(), reading);
   };
+  cleanup(() => { move(); measure(); });
   return (
     <View class="min-h-0 flex-1">
       <If when={scope.loadError()}>
@@ -215,9 +265,11 @@ export function Conversation() {
         each={rows()}
         keyExtractor={(row) => row.key}
         scrollbar={!menuSheetShown()}
+        smoothWheel
         initialScrollAtEnd
-        maintainVisibleContentPosition={follow() ? { autoscrollToBottomThreshold: pinSlack } : undefined}
-        estimatedItemSize={80}
+        onLayout={({ bounds }) => { viewport = bounds.size.height; }}
+        maintainVisibleContentPosition={follow() ? { autoscrollToBottomThreshold: endSlack } : undefined}
+        estimatedItemSize={estimatedRow}
         header={
           <If when={scope.history()?.available() ? scope.history() : null}>
             {(history) => (
@@ -228,7 +280,7 @@ export function Conversation() {
                   busy={history().load.busy()}
                   label={historyLabel(history())}
                   disabled={history().load.busy()}
-                  onPress={() => { pin(false); void history().load(false); }} />
+                  onPress={() => { scrollingBack = false; pin(false); void history().load(false); }} />
                 <View class="h-px flex-1 bg-line-1" />
               </View>
             )}
@@ -251,22 +303,18 @@ export function Conversation() {
           visible.set({ first, last });
           if (first > 0) above.set(true);
           if (last < rows().length - 1) below.set(true);
-          track();
+          if (!lastScroll) track();
         }}
         onScroll={(event) => {
           const previous = lastScroll;
-          lastScroll = historySample(event.offset.y, event.size.height, event.contentSize.height, previous);
-          const { remaining, nearStart } = lastScroll;
+          lastScroll = historySample(event, previous);
+          const remaining = distanceToEnd(event);
           away.set(remaining > 240);
           if (!settling) {
-            const scrolledUp = previous !== null && event.offset.y < previous.y - 1 && remaining > previous.remaining + 1;
-            if (remaining <= pinSlack) {
-              if (previous && previous.remaining > pinSlack) scrollingBack = false;
-              pin(true);
-            } else if (scrolledUp || (scrollingBack && nearStart && (!previous || event.offset.y <= previous.y))) {
-              pin(false);
-              prefetch();
-            } else if (pinned) list?.scrollToEnd({ animated: false });
+            const next = followsEnd(previous?.event, event, untracked(follow));
+            pin(next);
+            if (next && remaining <= endSlack) scrollingBack = false;
+            if (!previous || event.offset.y <= previous.event.offset.y) prefetch();
           }
           above.set(event.offset.y > 1);
           below.set(remaining > 1);
@@ -290,8 +338,11 @@ export function Conversation() {
             label={t("thread.scrollToBottom")}
             tooltip={<Tip label={t("thread.scrollToBottom")} placement="top" />}
             onPress={() => {
+              if (!list) return;
+              move();
+              settling = false;
               followLatest();
-              list?.scrollToEnd({ animated: true });
+              jumpToEnd(list, lastScroll?.event, moving());
             }}
             testID={scopedTestId(scope, "scroll-bottom")}
           />

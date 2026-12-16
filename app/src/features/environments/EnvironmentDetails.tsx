@@ -1,6 +1,6 @@
 import { signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
-import { Chevron, layoutNext } from "../../ui/motion";
+import { Chevron } from "../../ui/motion";
 import { connectionDetail, failureDetail } from "../../shared/connection";
 import { copyText } from "../../shared/feedback";
 import { environmentName } from "../../shared/names";
@@ -129,7 +129,7 @@ export function RemoteBody(props: { env: EnvironmentView }) {
       </View>
       <Diagnosis env={props.env} />
       <View class="gap-1">
-        <Pressable shape="chip" label={t("remote.advanced")} expanded={advanced()} onPress={() => { layoutNext(); advanced.update((open) => !open); }} testID={`env-advanced-${props.env.envId}`}>
+        <Pressable shape="chip" label={t("remote.advanced")} expanded={advanced()} onPress={() => advanced.update((open) => !open)} testID={`env-advanced-${props.env.envId}`}>
           <View class="flex-row items-center gap-1">
             <Txt size="small" tone="3">{t("remote.advanced")}</Txt>
             <Chevron open={advanced()} size={12} tone="3" />

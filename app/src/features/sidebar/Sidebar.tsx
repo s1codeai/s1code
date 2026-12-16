@@ -20,31 +20,30 @@ import { setDrawerOpen, setSettingsOpen } from "../../shared/dialogs";
 import { newChat } from "./actions";
 import { HostPressureButton } from "./HostPressure";
 import { LaunchRow } from "./LaunchRow";
-import { SectionBody, SectionHeader } from "./SectionHeader";
+import { SectionBody, SectionHeader, threadRows, type ThreadEntry } from "./SectionHeader";
 import { ThreadRow } from "./ThreadRow";
 import { hiddenNavigationEntries, keepOrderWhileRenaming, markSeen, passesFilter, sidebarNow, sortThreads } from "./view";
 import { rowsMayMove, setListOrigin } from "./shiftGuard";
-import { glide, retain, rowMotion, type Kept } from "../../ui/motion";
+import { rowMotion } from "../../ui/motion";
 import { ChatsSection, strayLaunches, WorkspaceSection } from "./WorkspaceSection";
 import { shortcuts } from "../../shared/shortcuts";
 
 const pinnedOpen = signal(true);
 
-function PinnedRow(props: { entry: Kept<ThreadView> }) {
-  const motion = rowMotion(() => props.entry);
-  return <ThreadRow thread={props.entry.item} motion={motion} leaving={props.entry.leaving} />;
+function PinnedRow(props: { entry: ThreadEntry<ThreadView> }) {
+  const motion = rowMotion(() => props.entry.arriving);
+  return <ThreadRow thread={props.entry.item} motion={motion} />;
 }
 
 function Pinned() {
   const pinned = () => sortThreads(allThreads().filter((thread) => thread.pinned && passesFilter(thread)), "pinned");
-  const kept = retain(keepOrderWhileRenaming(pinned), threadKey);
-  const flow = glide(() => kept().map((entry) => threadKey(entry.item)).join("\n"), undefined, "snap");
+  const { rows, flow } = threadRows(keepOrderWhileRenaming(pinned), threadKey);
   return (
-    <If when={kept().length > 0}>
+    <If when={rows().length > 0}>
       <View onLayout={rowsMayMove}>
         <SectionHeader label={t("sidebar.pinned")} open={pinnedOpen()} testID="pinned-toggle" onToggle={() => pinnedOpen.set(!pinnedOpen())} />
-        <SectionBody open={pinnedOpen()} flow={flow}>
-          <VirtualRows each={kept()} keyExtractor={(entry) => threadKey(entry.item)} estimatedItemSize={isNarrow() ? 44 : 28} contentClass="gap-0.5">
+        <SectionBody open={pinnedOpen()} count={rows().length} flow={flow}>
+          <VirtualRows each={rows()} keyExtractor={(entry) => threadKey(entry.item)} estimatedItemSize={isNarrow() ? 44 : 28} contentClass="gap-0.5">
             {(entry) => <PinnedRow entry={entry()} />}
           </VirtualRows>
         </SectionBody>
@@ -96,7 +95,7 @@ export function Sidebar() {
               selected={forgePage() !== null} onPress={() => openForgePage(forgePage() ?? "pullRequests")} />
           </If>
         </View>
-        <Scroll class="min-h-0 flex-1" contentClass="pt-4 pb-2" onWheel={noteInput} onScrollDragStart={noteInput} onScrollDragEnd={noteInput}>
+        <Scroll smoothWheel class="min-h-0 flex-1" contentClass="pt-4 pb-2" onWheel={noteInput} onScrollDragStart={noteInput} onScrollDragEnd={noteInput}>
           <View ref={setListOrigin} class="w-full gap-4">
             <If when={strayLaunches().length > 0}>
               <View class="w-full gap-0.5">

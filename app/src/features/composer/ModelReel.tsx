@@ -1,6 +1,6 @@
 import { computed, PanResponder, signal, View, type KeyEvent, type ViewRef, type WheelEvent } from "nsh";
 import { AgentLogo } from "../../ui/AgentLogo";
-import { animatedValue, Swap } from "../../ui/motion";
+import { animatedValue } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
 import { focusRing } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
@@ -33,13 +33,14 @@ export function ModelReel(props: ModelReelProps) {
     const id = props.selected ?? props.items[0]?.id;
     return id === undefined ? undefined : spots()[key(id)];
   });
+  const dragging = signal(false);
   let shown = 0;
   const target = computed(() => {
     const found = centre();
     if (found && width()) shown = width() / 2 - found.x - found.width / 2;
     return shown + pull();
   });
-  const offset = animatedValue(target, () => `${props.tab}\n${width()}\n${centre() !== undefined}`, "lively");
+  const offset = animatedValue(target, () => `${props.tab}\n${width()}\n${centre() !== undefined}`, () => dragging() ? false : "snap");
   let turned = 0;
   let until = 0;
   const wheel = (event: WheelEvent) => {
@@ -53,10 +54,14 @@ export function ModelReel(props: ModelReelProps) {
     until = now + lock;
   };
   let moved = 0;
-  const settle = () => pull.set(0);
+  const settle = () => {
+    dragging.set(false);
+    pull.set(0);
+  };
   const drag = PanResponder.create({
     onMoveShouldSetPanResponder: (_, gesture) => Math.abs(gesture.dx) > 6 && Math.abs(gesture.dx) > Math.abs(gesture.dy),
     onPanResponderGrant: () => {
+      dragging.set(true);
       moved = 0;
     },
     onPanResponderMove: (_, gesture) => {
@@ -65,7 +70,7 @@ export function ModelReel(props: ModelReelProps) {
         moved += steps * stride;
         props.onStep(-steps);
       }
-      pull.set((gesture.dx - moved) * 0.6);
+      pull.set(gesture.dx - moved);
     },
     onPanResponderRelease: settle,
     onPanResponderTerminate: settle,
@@ -89,7 +94,7 @@ export function ModelReel(props: ModelReelProps) {
       accessibilityLabel={props.label}
     >
       <View class="relative h-full overflow-hidden" style={{ maskImage: edge }} onLayout={({ bounds }) => width.set(bounds.size.width)}>
-        <Swap value={props.tab} kind="rise" class="absolute inset-y-0 left-0">
+        <View class="absolute inset-y-0 left-0">
           <View class="h-full flex-row" style={{ transform: [{ translateX: offset }] }}>
             <Each of={props.items} key={(item) => key(item.id)}>
               {(item) => {
@@ -106,7 +111,7 @@ export function ModelReel(props: ModelReelProps) {
               }}
             </Each>
           </View>
-        </Swap>
+        </View>
       </View>
     </View>
   );

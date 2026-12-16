@@ -987,13 +987,40 @@ const HOMES: &[Home] = &[
         fix: "schedule with `nextFrame`, `wait`, or `pending()`, which cancel with their owner",
     },
     Home {
+        name: "selection-cursor",
+        pattern: r"\bfunction selectionCursor\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/selectionCursor.ts"],
+        fix: "use selectionCursor for mouse feedback after a successful thread selection",
+    },
+    Home {
+        name: "thread-row-motion",
+        pattern: r"\bfunction threadRows\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/features/sidebar/SectionHeader.tsx"],
+        fix: "use threadRows to animate local sidebar changes",
+    },
+    Home {
+        name: "conversation-scroll",
+        pattern: r"\bfunction (?:followsEnd|jumpToMessage|jumpToEnd)\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/features/thread/reading.ts"],
+        fix: "use the shared follow and jump rules from thread/reading",
+    },
+    Home {
         name: "motion-primitives",
         pattern: r"\b(Collapsible|LayoutAnimation|ShaderEffect|animateLayout|createAnimatedValue)\b",
         scan: APP,
         extensions: TSX,
         code: Code::All,
         homes: &["app/src/ui/motion.tsx"],
-        fix: "use `Reveal`, `Presence`, `layoutNext`, `glide`, `animatedValue` or `Shimmer` from `ui/motion`, which hold the settling gate and reduced motion",
+        fix: "use `Reveal`, `Presence`, `glide`, `animatedValue` or `Shimmer` from `ui/motion`, which hold the settling gate and reduced motion",
     },
     Home {
         name: "material-shader",
@@ -1394,6 +1421,21 @@ mod tests {
     #[test]
     fn regression_rules_separate_failures_from_intentional_operations() {
         for (name, bad, good) in [
+            (
+                "selection-cursor",
+                "function selectionCursor() {}",
+                "const cursor = selectionCursor()",
+            ),
+            (
+                "thread-row-motion",
+                "function threadRows(items) {}",
+                "threadRows(pinned)",
+            ),
+            (
+                "conversation-scroll",
+                "function followsEnd(previous, next) {}",
+                "followsEnd(last, event, pinned)",
+            ),
             (
                 "recent-views",
                 "function rememberRecent<T>() {}",

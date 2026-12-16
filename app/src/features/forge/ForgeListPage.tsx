@@ -415,7 +415,7 @@ export function ForgeListPage(props: {
       <If when={pendingList()} else={
         <If when={showList()} else={<EmptyList kind={props.kind} state={state()} query={settled().query} failure={data()?.failures[0]}
           refresh={manualRefresh} clearSearch={() => update({ query: "" })} showProjects={() => update({ excludedProjects: [] })} />}>
-          <Scroll class="min-h-0 flex-1" contentClass="gap-0 px-4 pb-4" testID="forge-scroll"
+          <Scroll smoothWheel class="min-h-0 flex-1" contentClass="gap-0 px-4 pb-4" testID="forge-scroll"
             onMouseUp={(event) => void speed.finish(event)} onMouseLeave={speed.leave}
             contentOffset={{ y: reading().offset }}
             onScroll={(event) => { if (forgePage() === initial.kind) reading().offset = Math.max(0, event.offset.y); }}>

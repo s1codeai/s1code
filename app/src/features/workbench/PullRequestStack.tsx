@@ -139,7 +139,7 @@ export function PullRequestStack(props: {
             variant="outline" disabled={!props.writable || run.busy()} busy={run.busy()} onPress={rebase} />
         </If>
       </View>
-      <Scroll class="max-h-28" contentClass="gap-0.5">
+      <Scroll smoothWheel class="max-h-28" contentClass="gap-0.5">
         <Each of={props.stack.layers} key={(layer) => layer.number}>
           {(layer) => <StackRow layer={layer()} active={layer().number === props.pr.number} open={() => openLayer(layer().number)} />}
         </Each>

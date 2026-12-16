@@ -61,7 +61,7 @@ export function GuideTab(props: TourProps) {
   };
   return (
     <If when={writer.guide()} else={
-      <Scroll class="min-h-0 flex-1" contentClass="items-center gap-2 px-4 py-10">
+      <Scroll smoothWheel class="min-h-0 flex-1" contentClass="items-center gap-2 px-4 py-10">
         <If when={writer.error()} else={
           <If when={!writer.loading() || writer.running()} else={<Txt tone="3">{t("pr.loading")}</Txt>}>
             <Txt weight="medium">{heading()}</Txt>
@@ -132,9 +132,9 @@ function Tour(props: TourProps & { guide: ReviewGuideView }) {
   return (
     <View class="min-h-0 min-w-0 flex-1 flex-row">
       <If when={isWide() && steps().length > 0}>
-        <Scroll class="w-[216px] shrink-0 border-r border-line-1" contentClass="px-3 py-4">{rail()}</Scroll>
+        <Scroll smoothWheel class="w-[216px] shrink-0 border-r border-line-1" contentClass="px-3 py-4">{rail()}</Scroll>
       </If>
-      <Scroll ref={(ref) => { scroll = ref; }} class="min-h-0 min-w-0 flex-1" contentClass="gap-4 px-4 py-3">
+      <Scroll smoothWheel ref={(ref) => { scroll = ref; }} class="min-h-0 min-w-0 flex-1" contentClass="gap-4 px-4 py-3">
         <View class="flex-row flex-wrap items-center gap-1">
           <If when={steps().length > 0}>
             <Button size="small" label={t("guide.stop", { current: position() + 1, total: steps().length })}
