@@ -9,7 +9,7 @@ import { openUsageSettings, searchOpen, setSearchOpen, setSettingsOpen } from ".
 import { openWorkbench, toggleWorkbenchMaximized, workbenchOpen } from "../../shared/panes";
 import { shortcuts } from "../../shared/shortcuts";
 import { currentThread, currentThreadId, isComposingNew, newThreadProject, preferredGroupProject, startNewThread, startNewThreadHere } from "../../store/selection";
-import { LOCAL, agentsIn, environmentOf, environments, isLive, projectGroups, projectOf, source, threadKey, threads } from "../../store/session";
+import { LOCAL, agentsIn, environmentOf, environments, gitWorktreeOf, isLive, projectGroups, projectOf, source, threadKey, threads } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { CommandPalette, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
@@ -113,7 +113,8 @@ function worktreeCommands(active: ThreadView | undefined): PaletteCommand[] {
     icon: "branch",
     run() {
       const thread = currentThread();
-      if (thread?.worktreePath) openWorktreeSettings(thread.envId, thread.worktreePath);
+      const path = gitWorktreeOf(thread);
+      if (thread && path) openWorktreeSettings(thread.envId, path);
     },
   };
   const move: PaletteCommand = {
@@ -137,7 +138,7 @@ function worktreeCommands(active: ThreadView | undefined): PaletteCommand[] {
       disabled: !canOpenBranchPicker(active),
       run: () => openBranchPicker(active),
     }] : []),
-    ...(active?.worktreePath ? [manage] : []),
+    ...(gitWorktreeOf(active) ? [manage] : []),
     ...(active && hasLocalCheckout(active) ? [move] : []),
   ];
 }

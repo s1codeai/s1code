@@ -426,7 +426,9 @@ PYTHON
 esac
 mkdir -p "$root/app/shots"
 cd "$root"
-S1_HOME="$work/home" S1_SOCKET="$socket" nsh test "$file" "${target[@]+"${target[@]}"}"
+filter=()
+[ -n "${S1_TEST_FILTER:-}" ] && filter=(--filter "$S1_TEST_FILTER")
+S1_HOME="$work/home" S1_SOCKET="$socket" nsh test "$file" "${target[@]+"${target[@]}"}" "${filter[@]+"${filter[@]}"}"
 if [ "$file" = "app/visual/project-repository.test.tsx" ]; then
   for locale in en zh-CN; do
     git --git-dir="$work/repo-$locale.git" rev-parse --verify refs/heads/main >/dev/null

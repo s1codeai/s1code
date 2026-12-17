@@ -397,6 +397,15 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:chats-section >> text:Generated Title", { timeout: 10000 });
     await app.waitFor("id:thread-title >> text:Generated Title");
     expect(app.shows(`id:chats-section >> text:${zh ? "对话" : "Chats"}`)).toBe(true);
+    const row = "id:chats-section >> text:Generated Title >> nth=0";
+    await app.hover(row);
+    await app.waitFor(`id:thread-hint-detail >> text:${none}`);
+    expect(app.texts().some((line) => line.includes(zh ? "未知分支" : "Unknown branch"))).toBe(false);
+    await app.rightClick(row);
+    await app.waitFor("id:thread-menu-archive");
+    expect(app.shows("id:thread-menu-worktree-settings")).toBe(false);
+    await app.keyboard.press("escape");
+    await app.waitFor("id:thread-menu-archive", { state: "gone" });
     await app.waitFor("id:details-location", { timeout: 10000 });
     await app.press("id:details-location");
     await app.waitFor(`id:environment-summary >> text:${none}`);
