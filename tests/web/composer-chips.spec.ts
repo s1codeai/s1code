@@ -109,7 +109,7 @@ test("stopping the turn under an open question moves the unsent answer into the 
 
 test("a refused decision leaves the approval open and the next one confirms it", async ({ page, startChat }) => {
   const decisions = await refuse(page, "permission.resolve");
-  await startChat("approvals", "Refuse the decision once");
+  await startChat("parser", "Refuse the decision once");
   const allow = page.getByTestId("approval-once");
   await expect(allow).toBeEnabled({ timeout: 15000 });
   await allow.click();
