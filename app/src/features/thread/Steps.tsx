@@ -4,9 +4,13 @@ import { t } from "nsh/i18n";
 import { formatDuration, formatElapsed, tn } from "../../i18n/format";
 import { pending } from "../../lib/timers";
 import { failureText } from "../../shared/failures";
-import { approvals, approvalsFor, rootOf } from "../../store/session";
+import { titleFrom } from "../../store/threads";
+import { MessageAttachments } from "../composer/Attachments";
+import { AgentLogo } from "../../ui/AgentLogo";
+import { modelName } from "../../store/models";
+import { agentOf, approvals, approvalsFor, rootOf } from "../../store/session";
 import { chatImage } from "../../store/images";
-import type { ContextResetReason, ItemKind, ItemView, PlanEntryStatus } from "../../store/types";
+import type { ContextResetReason, ItemKind, ItemView, ModelSelectionView, PlanEntryStatus } from "../../store/types";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Pressable } from "../../ui/Pressable";
@@ -410,6 +414,9 @@ export function ItemStep(props: { itemId: string; nested: boolean; tail: boolean
               open={shown()}
               onToggle={text().expandable ? () => toggleExpanded(scope.threadId(), key()) : undefined}
             />
+            <If when={!shown() && (current().viewedImage || current().images.length > 0)}>
+              <FoldedImages items={[current()]} rowKey={key()} />
+            </If>
             <If when={shown()}><StepDetail value={current()} /></If>
           </View>
         );
@@ -450,7 +457,12 @@ export function ExploredStep(props: { rowKey: string; itemIds: string[]; open: b
 
 const turnHeader = "w-full flex-row items-center gap-2.5";
 
-export function WorkedStep(props: { rowKey: string; durationMs: number; open: boolean; itemIds: string[] }) {
+export function MediaStep(props: { rowKey: string; itemIds: string[] }) {
+  const scope = ThreadScopeContext();
+  return <FoldedImages items={stepItems(props.itemIds, scope.item)} rowKey={props.rowKey} />;
+}
+
+export function WorkedStep(props: { rowKey: string; durationMs: number; stopped: boolean; open: boolean; itemIds: string[] }) {
   const scope = ThreadScopeContext();
   const values = computed(() => stepItems(props.itemIds, scope.item));
   const summary = computed(() => props.open ? undefined : workedSummary(values(), rootOf(scope.thread())));
@@ -459,22 +471,22 @@ export function WorkedStep(props: { rowKey: string; durationMs: number; open: bo
       <View class={turnHeader}>
         <StepLine
           testID={scopedTestId(scope, "worked")}
-          text={{ verb: t("step.worked"), object: formatDuration(props.durationMs), summary: summary(), live: false, expandable: true }}
-          disclosure
+          text={{ verb: props.stopped ? t("step.stopped") : t("step.worked"), object: formatDuration(props.durationMs), summary: summary(), live: false, expandable: props.itemIds.length > 0 }}
+          disclosure={props.itemIds.length > 0}
           open={props.open}
-          onToggle={() => toggleExpanded(scope.threadId(), props.rowKey)}
+          onToggle={props.itemIds.length ? () => toggleExpanded(scope.threadId(), props.rowKey) : undefined}
         />
         <View class="h-px min-w-0 flex-1 bg-line-1" />
       </View>
-      <If when={!props.open}><FoldedImages items={values()} rowKey={props.rowKey} /></If>
     </View>
   );
 }
 
-export function ThinkingStep() {
+export function ThinkingStep(props: { compacting: boolean }) {
   const scope = ThreadScopeContext();
   return (
-    <StepLine testID={scopedTestId(scope, "thinking")} icon="chat" active text={{ verb: t("step.thinking"), live: true, expandable: false }} />
+    <StepLine testID={scopedTestId(scope, props.compacting ? "compacting" : "thinking")} icon="chat" active
+      text={{ verb: props.compacting ? t("step.compacting") : t("step.thinking"), live: true, expandable: false }} />
   );
 }
 
@@ -504,16 +516,98 @@ const resetTexts: Record<ContextResetReason, () => string> = {
   resumeFailed: () => t("thread.newContextResumeFailed"),
 };
 
+function HandoffDetails(props: { itemId: string; sameAgent: boolean }) {
+  const scope = ThreadScopeContext();
+  const summary = computed(() => {
+    const ids = scope.itemIds();
+    const paths = new Set<string>();
+    let request: ItemView | undefined;
+    for (let index = ids.indexOf(props.itemId) - 1; index >= 0; index--) {
+      const id = ids[index];
+      const item = id && scope.itemForRowLayout(id);
+      if (!item || (item.kind === "contextReset" && !item.handoffFrom)) break;
+      if (item.kind === "editDiff" && paths.size < 3) paths.add(relativePath(item.newPath ?? item.path, rootOf(scope.thread())));
+      if (item.kind === "userMsg" && !item.wake && item.text.trim().toLowerCase() !== "/compact") {
+        request = item;
+        break;
+      }
+    }
+    return {
+      text: titleFrom(request?.text ?? "", scope.envId() ?? ""),
+      files: [...paths].reverse(),
+      attachments: request?.attachments.slice(0, 3) ?? [],
+    };
+  });
+  return (
+    <View class="max-w-full flex-row items-center gap-3 self-center pt-2" testID={scopedTestId(scope, "handoff-details")}>
+      <If when={summary().attachments.length > 0}>
+        <View class="max-w-[110px]">
+          <MessageAttachments envId={scope.envId() ?? ""} threadId={scope.threadId() ?? ""} attachments={summary().attachments}
+            testID={scopedTestId(scope, "handoff-attachments")} />
+        </View>
+      </If>
+      <View class="min-w-0 shrink gap-1">
+        <Each of={summary().files}>
+          {(path) => (
+            <View class="flex-row items-center gap-1">
+              <Icon name="file" size={14} tone="3" />
+              <Txt size="small" tone="3" lines={1} shrink>{path()}</Txt>
+            </View>
+          )}
+        </Each>
+        <Txt size="small" tone="3" lines={2}>{summary().text || (props.sameAgent ? t("thread.continued") : t("thread.recentContext"))}</Txt>
+      </View>
+    </View>
+  );
+}
+
 export function ContextRule(props: { itemId: string }) {
   const scope = ThreadScopeContext();
-  const reason = () => scope.item(props.itemId)?.resetReason ?? "userRequested";
+  const value = () => scope.item(props.itemId);
+  const reason = () => value()?.resetReason ?? "userRequested";
+  const key = () => `rule:${props.itemId}`;
+  const open = () => isExpanded(scope.threadId(), key());
+  const handoff = computed(() => {
+    const from = value()?.handoffFrom;
+    const to = value()?.handoffTo;
+    if (!from || !to) return undefined;
+    const model = (choice: ModelSelectionView) => {
+      const agent = agentOf(choice.agentId, scope.envId() ?? "");
+      return { agent, name: modelName(agent, choice.modelId) || agent?.name || choice.agentId };
+    };
+    const before = model(from), after = model(to);
+    return { models: [before, after], label: t("thread.modelHandoff", { from: before.name, to: after.name }) };
+  });
   return (
-    <View class="flex-row items-center gap-3">
-      <View class="h-px flex-1 bg-line-1" />
-      <Txt size="small" tone="4">
-        {resetTexts[reason()]()}
-      </Txt>
-      <View class="h-px flex-1 bg-line-1" />
+    <View class="w-full">
+      <View class="flex-row items-center gap-3">
+        <View class="h-px flex-1 bg-line-1" />
+        <If when={handoff()} else={<Txt size="small" tone="4">{resetTexts[reason()]()}</Txt>}>
+          {(pair) => (
+            <Pressable shape="link" expanded={open()} testID={scopedTestId(scope, "model-handoff")}
+              label={pair().label}
+              onPress={() => toggleExpanded(scope.threadId(), key())}>
+              <View class="min-w-0 shrink flex-row items-center gap-2 py-1">
+                <Each of={pair().models} key="index">
+                  {(model, index) => (
+                    <>
+                      <If when={index() > 0}><Icon name="arrow-right" size={14} tone="3" /></If>
+                      <View class="min-w-0 shrink flex-row items-center gap-1.5">
+                        <If when={model().agent}>{(agent) => <AgentLogo kind={agent().kind} size={14} />}</If>
+                        <Txt size="small" tone="3" lines={1} shrink>{model().name}</Txt>
+                      </View>
+                    </>
+                  )}
+                </Each>
+              </View>
+            </Pressable>
+          )}
+        </If>
+        <View class="h-px flex-1 bg-line-1" />
+      </View>
+      <If when={handoff() && open()}>
+        <HandoffDetails itemId={props.itemId} sameAgent={value()?.handoffFrom?.agentId === value()?.handoffTo?.agentId} />
+      </If>
     </View>
   );
 }

@@ -47,7 +47,7 @@ pub(super) fn read_thread(conn: &Connection, id: &ThreadId) -> StoreResult<Threa
         .ok_or(StoreError::NotFound("thread"))
 }
 
-fn patch_thread(
+pub(super) fn patch_thread(
     conn: &Connection,
     patch: &ThreadUpdateParams,
     pin_only: bool,
@@ -444,7 +444,7 @@ impl Store {
             let tx = conn.transaction()?;
             let configuration = configuration_in(&tx, &patch.thread_id)?;
             patch_thread(&tx, patch, false, at)?;
-            Self::carry_dispatches(&tx, &patch.thread_id, session, configuration)?;
+            Self::carry_dispatches(&tx, &patch.thread_id, session, configuration, None)?;
             tx.commit()?;
         } else {
             let pin_only =

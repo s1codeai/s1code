@@ -3,7 +3,7 @@ import { Picker } from "nsh";
 import { currentEnvId, currentThreadId, newThreadEnv, preferredProject, setNewThreadTarget, setPreferredProject, startNewThread } from "./selection";
 import { modelFamilyName, modelOf } from "./models";
 import { agentOf, LOCAL, NO_WORKSPACE, settingsIn } from "./session";
-import type { ActionResult, AgentView, AnswerView, ApprovalView, Decision, DeliveryFailure, MessageOptions, ModelSelectionView, PermissionMode, ProjectView, PullRequestCheckoutMode, PullRequestMergeMethod, PullRequestPanelTab, PullRequestView, SecretValueView, StackPinView, ThreadIssueView, ThreadRef, ThreadView, WorkspaceRequest } from "./types";
+import type { ActionResult, AnswerView, ApprovalView, Decision, DeliveryFailure, MessageOptions, PermissionMode, ProjectView, PullRequestCheckoutMode, PullRequestMergeMethod, PullRequestPanelTab, PullRequestView, QueueAction, SecretValueView, StackPinView, ThreadIssueView, ThreadRef, ThreadView, WorkspaceRequest } from "./types";
 
 export type AttachTarget = { envId: string; key: string; allowFiles: boolean };
 export type ChosenFile = { file: File | null; name: string; type: string; size: number };
@@ -120,8 +120,6 @@ export const markPullRequestReady = (thread: ThreadRef, pr: PullRequestView, ver
 export const setThreadPlan = (thread: ThreadView, plan: boolean) =>
   Client.setInteractionMode(thread.envId, thread.threadId, plan ? "plan" : "default");
 
-export const updateModel = (envId: string, threadId: string, choice: ModelSelectionView) =>
-  Client.updateThreadModel(envId, threadId, choice);
 export const updatePermission = (envId: string, threadId: string, mode: PermissionMode) => Client.updateThread(envId, threadId, mode);
 export const cancelRun = (envId: string, threadId: string) => Client.cancelRun(envId, threadId);
 export const answerQuestion = (envId: string, threadId: string, requestId: string, answers: AnswerView[]) =>
@@ -143,8 +141,8 @@ export const workspaceFileRead = (thread: ThreadRef, path: string, key?: string)
 
 type SendOptions = Partial<Omit<MessageOptions, "titleSeed">>;
 
-const messageOptions = (envId: string, text: string, { freshContext = false, followUp }: SendOptions): MessageOptions =>
-  ({ freshContext, followUp, titleSeed: titleFrom(text, envId) });
+const messageOptions = (envId: string, text: string, { freshContext = false, followUp, selection }: SendOptions): MessageOptions =>
+  ({ freshContext, followUp, selection, titleSeed: titleFrom(text, envId) });
 
 export const stageMessage = ({ envId, threadId }: ThreadRef, text: string, options: SendOptions = {}) =>
   Client.stageMessage(envId, threadId, text, messageOptions(envId, text, options));
@@ -153,14 +151,11 @@ export const stageText = ({ envId, threadId }: ThreadRef, text: string) =>
   Client.stageText(envId, threadId, text, messageOptions(envId, text, {}));
 
 export const isDelivering = (thread: ThreadRef) => Client.delivering(thread.envId, thread.threadId);
+export const updateQueued = (thread: ThreadRef, itemId: string, action: QueueAction, text?: string) =>
+  Client.updateQueued(thread.envId, thread.threadId, itemId, action, text);
 export const retryMessage = (thread: ThreadRef, itemId: string) => Client.retryMessage(thread.envId, thread.threadId, itemId);
 export const withdrawMessage = (thread: ThreadRef, itemId: string) => Client.withdrawMessage(thread.envId, thread.threadId, itemId);
 export const onDeliveryFailure = (listener: (failure: DeliveryFailure) => void) => Client.onDeliveryFailure(listener);
-
-export function switchAgent(thread: ThreadView, agent: AgentView, mode: PermissionMode, choice: ModelSelectionView) {
-  const interaction = agent.capabilities.plan ? thread.interactionMode : "default";
-  return Client.switchAgent(thread.envId, thread.threadId, mode, interaction, choice);
-}
 
 export async function implementPlan(thread: ThreadView, text: string): Promise<ActionResult> {
   return thread.interactionMode === "plan"

@@ -144,6 +144,18 @@ thread.filesChanged.other:
   en: "%{count} files changed"
   zh-CN: "%{count} 个文件已更改"
 
+thread.modelHandoff:
+  en: "Handoff from %{from} to %{to}"
+  zh-CN: "从 %{from} 交接给 %{to}"
+
+thread.continued:
+  en: "Same conversation"
+  zh-CN: "沿用原对话"
+
+thread.recentContext:
+  en: "Recent context"
+  zh-CN: "近期上下文"
+
 thread.newContext:
   en: "New context"
   zh-CN: "新上下文"
@@ -315,10 +327,6 @@ question.noneSelected:
 question.reply:
   en: "Answer"
   zh-CN: "回答提问"
-
-question.answered:
-  en: "Answered"
-  zh-CN: "已回答"
 
 question.dismissed:
   en: "Dismissed"
@@ -604,6 +612,18 @@ delegation.dispatched:
   en: "dispatched"
   zh-CN: "已派发"
 
+queue.pending:
+  en: "pending"
+  zh-CN: "待发送"
+
+queue.edit:
+  en: "Edit queued message"
+  zh-CN: "编辑待发消息"
+
+queue.remove:
+  en: "Remove queued message"
+  zh-CN: "移除待发消息"
+
 delegation.queued:
   en: "queued"
   zh-CN: "排队中"
@@ -768,14 +788,6 @@ approval.allowOnce:
   en: "Allow once"
   zh-CN: "允许一次"
 
-approval.allowed:
-  en: "Allowed"
-  zh-CN: "已允许"
-
-approval.denied:
-  en: "Denied"
-  zh-CN: "已拒绝"
-
 approval.afterReconnect:
   en: "Available after reconnect"
   zh-CN: "重连后可用"
@@ -808,8 +820,8 @@ composer.skills:
   en: "Skills"
   zh-CN: "技能"
 composer.cmd.model:
-  en: "Switch the model for this chat"
-  zh-CN: "切换本对话的模型"
+  en: "Choose a model for the next message"
+  zh-CN: "选择下一条消息使用的模型"
 composer.cmd.plan:
   en: "Plan first, without changing files"
   zh-CN: "先出计划，不改动文件"
@@ -817,11 +829,8 @@ composer.cmd.default:
   en: "Leave plan mode"
   zh-CN: "退出计划模式"
 composer.cmd.side:
-  en: "Ask a side question in a new side chat"
-  zh-CN: "在新的侧聊里问个旁支问题"
-composer.cmd.btw:
-  en: "Same as /side"
-  zh-CN: "同 /side"
+  en: "Open a side chat on the right"
+  zh-CN: "在右侧打开侧聊"
 composer.cmd.settings:
   en: "Open settings"
   zh-CN: "打开设置"
@@ -956,13 +965,9 @@ agent.childLocked:
   en: "A delegated chat keeps its assigned agent"
   zh-CN: "子对话使用委派时指定的 Agent"
 
-agent.busyLocked:
-  en: "Switch agents after the current turn finishes"
-  zh-CN: "当前轮次结束后可以切换 Agent"
-
 agent.switchNote:
-  en: "The next message starts a new context with this agent"
-  zh-CN: "下一条消息将由此 Agent 开启新的上下文"
+  en: "Takes over when you send"
+  zh-CN: "发送后接手"
 
 more.rename:
   en: "Rename"
@@ -6354,10 +6359,6 @@ settings.workspace.onEnvironment:
   en: "%{env} · %{path}"
   zh-CN: "%{env} · %{path}"
 
-env.reconnecting:
-  en: "Reconnecting to %{name}"
-  zh-CN: "正在重连 %{name}"
-
 env.offline:
   en: "%{name} is offline"
   zh-CN: "%{name} 离线"
@@ -6369,10 +6370,6 @@ env.back:
 env.notice:
   en: "%{name} — %{state}. Your draft stays here."
   zh-CN: "%{name} — %{state}。草稿会保留在这里。"
-
-env.noticeSending:
-  en: "%{name} — %{state}. Messages go out once it is back."
-  zh-CN: "%{name} — %{state}。消息会在恢复后送出。"
 
 editor.noRemoteEditor:
   en: "No installed editor can open remote folders over SSH"

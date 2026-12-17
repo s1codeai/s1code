@@ -4,8 +4,13 @@ import { reviewContextLabel, terminalContextLabel, terminalRange, terminalTitle 
 import { computed, createMotion, Scroll, signal, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { openThread } from "../../store/selection";
-import { plainContextText } from "../../store/threads";
-import type { ItemView, SelectionContextView } from "../../store/types";
+import { plainContextText, updateQueued } from "../../store/threads";
+import { agentOf, isOnline } from "../../store/session";
+import { report } from "../../shared/feedback";
+import { TextField } from "../../ui/TextField";
+import { sideQuestion } from "../composer/mentions";
+import { isClearCommand } from "../composer/fresh";
+import type { ItemView, QueueAction, SelectionContextView } from "../../store/types";
 import { IconButton } from "../../ui/IconButton";
 import { isNarrow } from "../../ui/layout";
 import { MessageText, type MessagePart } from "../../ui/MessageText";
@@ -23,7 +28,7 @@ import { canRewind, isRewinding, rewindTo } from "./rewind";
 import { DeliveryLine } from "./DeliveryLine";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 import { arrival } from "../../ui/motion";
-import { watch } from "../../lib/reactive";
+import { task, watch } from "../../lib/reactive";
 
 function SelectionChip(props: { segment: Extract<MessageSegment, { kind: "context" }>; record: SelectionContextView }) {
   const open = signal(false);
@@ -196,24 +201,69 @@ export function QueuedBubble(props: { itemId: string }) {
   const value = computed<ItemView | undefined>((previous) => scope.queued().find((item) => item.itemId === props.itemId) ?? previous);
   const catalog = ThreadCatalog();
   const parts = computed(() => messageParts(value()?.text ?? "", scope.envId() ?? "", value()?.selectionContext, catalog?.invocations()));
+  const edit = signal<string>();
+  const thread = scope.thread;
+  const online = () => isOnline(scope.envId() ?? "");
+  const busy = () => thread()?.busy === true;
+  const canSteer = () => {
+    const current = thread();
+    return current?.status === "running" && agentOf(current.agentId, current.envId)?.capabilities.steer
+      && value()?.text.trim().toLowerCase() !== "/compact";
+  };
+  const act = task(async (action: QueueAction) => {
+    const target = scope.selection();
+    const itemId = props.itemId;
+    if (!target || !online()) return;
+    const result = await updateQueued(target, itemId, action, action === "edit" ? edit() : undefined).catch(() => ({ ok: false }));
+    if (!result.ok) report(result);
+    else if (props.itemId === itemId) edit.set(undefined);
+  });
+  const invalid = () => {
+    const text = edit()?.trim() ?? "";
+    return !text || sideQuestion(text) !== null || isClearCommand(text) || text.toLowerCase() === "/compact";
+  };
+  watch(() => props.itemId, () => edit.set(undefined));
+  const disabled = () => !online() || act.busy();
   return (
-    <View testID={scopedTestId(scope, "queued-message")} class="w-full flex-row items-end justify-end gap-1">
-      <View class="shrink-0 pb-2 pr-1"><Txt size="small" tone="4">{t("delegation.queued")}</Txt></View>
-      <View class="max-w-[86%] shrink items-end gap-1 opacity-60">
-        <If when={(value()?.attachments.length ?? 0) > 0}>
-          <MessageAttachments
-            envId={scope.envId() ?? ""}
-            threadId={scope.threadId() ?? ""}
-            attachments={value()?.attachments ?? []}
-            testID={scopedTestId(scope, `attachments-${props.itemId}`)}
-          />
-        </If>
-        <If when={(value()?.text ?? "").length > 0}>
-          <View class="max-w-full rounded-(--radius-bubble) bg-bubble px-3 py-2">
-            <MessageText parts={parts()} onLinkPress={openLink} />
-          </View>
-        </If>
-      </View>
+    <View testID={scopedTestId(scope, "queued-message")} class="group w-full flex-row items-end justify-end gap-1">
+      <If when={edit() !== undefined} else={
+        <View class="shrink-0 flex-row items-center pb-1.5" classList={{ "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100": !isNarrow() && busy() }}>
+          <If when={!busy() || canSteer()}>
+            <IconButton testID={scopedTestId(scope, "queue-send")} icon={busy() ? "steer" : "arrow-up"} size={24}
+              label={busy() ? t("composer.steerMessage") : t("composer.send")} disabled={disabled()} onPress={() => void act(busy() ? "steer" : "send")} />
+          </If>
+          <If when={value()?.text && value()?.text.trim().toLowerCase() !== "/compact"}>
+            <IconButton testID={scopedTestId(scope, "queue-edit")} icon="rename" size={24}
+              label={t("queue.edit")} disabled={disabled()} onPress={() => edit.set(value()?.text)} />
+          </If>
+          <IconButton testID={scopedTestId(scope, "queue-remove")} icon="trash" size={24}
+            label={t("queue.remove")} disabled={disabled()} onPress={() => void act("remove")} />
+        </View>
+      }>
+        <TextField value={edit() ?? ""} label={t("queue.edit")} placeholder="" width="full" testID={scopedTestId(scope, "queue-input")}
+          autoFocus disabled={disabled()} onEdit={edit.set} submitOnly onCommit={() => { if (!invalid()) void act("edit"); }} />
+        <IconButton label={t("common.done")} icon="check" size={24} testID={scopedTestId(scope, "queue-save")}
+          disabled={disabled() || invalid()} onPress={() => void act("edit")} />
+        <IconButton label={t("common.cancel")} icon="close" size={24} disabled={act.busy()} onPress={() => edit.set(undefined)} />
+      </If>
+      <If when={edit() === undefined}>
+        <View class="shrink-0 pb-2 pr-1"><Txt size="small" tone="4">{busy() ? t("delegation.queued") : t("queue.pending")}</Txt></View>
+        <View class="min-w-0 max-w-[86%] shrink items-end gap-1 opacity-60">
+          <If when={(value()?.attachments.length ?? 0) > 0}>
+            <MessageAttachments
+              envId={scope.envId() ?? ""}
+              threadId={scope.threadId() ?? ""}
+              attachments={value()?.attachments ?? []}
+              testID={scopedTestId(scope, `attachments-${props.itemId}`)}
+            />
+          </If>
+          <If when={(value()?.text ?? "").length > 0}>
+            <View class="max-w-full rounded-(--radius-bubble) bg-bubble px-3 py-2">
+              <MessageText parts={parts()} onLinkPress={openLink} />
+            </View>
+          </If>
+        </View>
+      </If>
     </View>
   );
 }

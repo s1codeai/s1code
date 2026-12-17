@@ -380,6 +380,7 @@ async fn a_refused_side_chat_message_leaves_the_context_to_the_next_one() {
     let held = h.starts.clone().write_owned().await;
     h.client
         .request::<MessageDispatch>(&MessageDispatchParams {
+            transition: None,
             configuration: 0,
             message: message(&side, "Why two helpers?"),
         })

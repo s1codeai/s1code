@@ -15,6 +15,14 @@ export type Suggestion =
   | { kind: "model"; key: string; label: string; detail: string; agentKind: string; token: string }
   | { kind: "thread" | "file" | "skill" | "command"; key: string; label: string; detail: string; token: string; run?: () => void };
 
+export const sideCommands = ["/side", "/btw", "/sidechat"] as const;
+
+export function sideQuestion(text: string): string | null {
+  const trimmed = text.trim();
+  const command = trimmed.split(/\s/, 1)[0]?.toLowerCase();
+  return command && sideCommands.some(token => token === command) ? trimmed.slice(command.length).trim() : null;
+}
+
 const MODEL_LIMIT = 8;
 const THREAD_LIMIT = 5;
 

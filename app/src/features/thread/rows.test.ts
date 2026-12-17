@@ -389,3 +389,83 @@ test("a rendered page stays out of the folded work and sits above the final repl
   const live = buildRows(input(null)).map((row) => row.kind);
   expect(live.slice(0, 3)).toEqual(["working", "step", "render"]);
 });
+
+test("steers split work in place and keep adjacent messages together", () => {
+  const items = ["userMsg", "execCommand", "agentMsg", "userMsg", "userMsg", "readSearch", "agentMsg"].map((kind, index) =>
+    ({ kind, itemId: String(index), turnId: "t", createdAt: index * 100, status: "completed" } as ItemView));
+  for (const endedAt of [null, 800]) {
+    const rows = buildRows({
+      ids: items.map(i => i.itemId), item: id => items[Number(id)],
+      turns: [{ turnId: "t", startedAt: 0, endedAt } as TurnView], isToggled: () => false,
+    });
+    expect(rows.flatMap(row => row.kind === "bubble" || row.kind === "text" ? [row.itemId] : [])).toEqual(["0", "2", "3", "4", "6"]);
+    expect(rows.filter(row => row.kind === "worked" || row.kind === "working").map(row => row.kind)).toEqual(["worked", endedAt ? "worked" : "working"]);
+    expect(new Set(rows.map(row => row.key)).size).toBe(rows.length);
+  }
+});
+
+test("settling or folding a turn never relocates a caption, page, image, or sent message", () => {
+  const kinds = ["userMsg", "readSearch", "agentMsg", "htmlRender", "sentMessage", "agentMsg", "generic", "proposedPlan", "agentMsg"];
+  const items = kinds.map((kind, i) => ({ kind, itemId: String(i), turnId: "t", status: "completed", viewedImage: i === 6 ? "sun.png" : null } as ItemView));
+  for (const endedAt of [null, 100]) for (const open of [false, true]) {
+    const rows = buildRows({
+      ids: items.map(i => i.itemId), item: id => items[Number(id)],
+      turns: [{ turnId: "t", startedAt: 0, endedAt } as TurnView], isToggled: () => open,
+    });
+    expect(rows.flatMap(row => "itemId" in row && row.itemId !== "1" ? [row.itemId] : [])).toEqual(["0", "2", "3", "4", "5", "6", "7", "8"]);
+  }
+});
+
+test("a compact command and its receipt occupy one position even after folding", () => {
+  const items = [
+    { itemId: "0", kind: "userMsg", text: "/compact", turnId: "t" } as ItemView,
+    { itemId: "1", kind: "generic", tool: "context_compaction", text: "", turnId: "t", status: "completed" } as ItemView,
+  ];
+  for (const endedAt of [null, 100]) {
+    const rows = buildRows({
+      ids: ["0", "1"], item: id => items[Number(id)],
+      turns: [{ turnId: "t", startedAt: 0, endedAt } as TurnView], isToggled: () => false,
+    });
+    expect(rows.map(row => "itemId" in row ? row.itemId : row.kind)).toEqual(["1"]);
+  }
+});
+
+test("manual compression has one progress line before the provider reports it", () => {
+  const command = { kind: "userMsg", itemId: "cmd", turnId: "t", text: " /COMPACT " } as ItemView;
+  const input = {
+    ids: ["cmd"], item: () => command,
+    turns: [{ turnId: "t", startedAt: 1, endedAt: null } as TurnView], isToggled: () => false,
+  };
+  expect(buildRows(input).map(row => row.kind)).toEqual(["compacting"]);
+  expect(buildRows({ ...input, item: () => ({ ...command, text: "/compact the spacing" }) }).map(row => row.kind))
+    .toEqual(["bubble", "working", "thinking"]);
+});
+
+test("a progress note before a provider error stays in the trace", () => {
+  const items = [
+    { kind: "agentMsg", text: "Starting the next request.", itemId: "note", turnId: "t" } as ItemView,
+    { kind: "system", systemCode: "agentError", itemId: "failure", turnId: "t" } as ItemView,
+  ];
+  const rows = buildRows({
+    ids: ["note", "failure"], item: id => items.find(i => i.itemId === id),
+    turns: [{ turnId: "t", startedAt: 0, endedAt: 50 } as TurnView], isToggled: () => false,
+  });
+  expect(rows.map(row => row.key)).toEqual(["turn:t", "step:failure"]);
+});
+
+test("a standalone HTML result keeps its list slot without an empty work summary", () => {
+  for (const kinds of [["userMsg", "htmlRender"], ["userMsg", "htmlRender", "agentMsg"]]) {
+    const items = kinds.map((kind, i) =>
+      ({ kind, itemId: String(i), turnId: "t", status: "completed" } as ItemView));
+    const rows = (endedAt: number | null) => buildRows({
+      ids: items.map(item => item.itemId), item: id => items[Number(id)],
+      turns: [{ turnId: "t", startedAt: 0, endedAt } as TurnView], isToggled: () => false,
+    });
+    const live = rows(null);
+    const done = rows(50);
+    expect(live[1]?.kind).toBe("working");
+    expect(done[1]).toMatchObject({ kind: "renderGap", gap: 0 });
+    expect(done[2]).toMatchObject({ kind: "render", gap: 24 });
+    expect(done.map(row => row.key)).toEqual(live.slice(0, -1).map(row => row.key));
+  }
+});

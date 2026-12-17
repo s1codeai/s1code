@@ -144,6 +144,7 @@ impl Outbox {
         &mut self,
         message: MessageSendParams,
         basis: Basis,
+        transition: Option<s1_protocol::ops::ModelTransition>,
         original: Draft,
         at: i64,
     ) -> Result<ThreadChange, ErrorCode> {
@@ -172,6 +173,7 @@ impl Outbox {
         self.pending.push(Submission {
             request: MessageDispatchParams {
                 configuration: basis.configuration,
+                transition,
                 message,
             },
             change: basis.change,
@@ -193,7 +195,7 @@ impl Outbox {
         {
             return ThreadChange::default();
         }
-        let Ok(change) = self.stage(message, Basis::default(), Draft::default(), at) else {
+        let Ok(change) = self.stage(message, Basis::default(), None, Draft::default(), at) else {
             return ThreadChange::default();
         };
         if let Some(entry) = self.pending.last_mut() {
@@ -487,7 +489,7 @@ mod tests {
             configuration: 1,
             ..Basis::default()
         };
-        outbox.stage(message, basis, draft, 0).unwrap();
+        outbox.stage(message, basis, None, draft, 0).unwrap();
     }
 
     fn stage(outbox: &mut Outbox, key: &str) {

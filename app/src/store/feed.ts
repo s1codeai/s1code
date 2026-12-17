@@ -30,7 +30,8 @@ function historyFor(thread: ThreadRef, ids: () => string[]) {
     if (!result.ok) failed.set(true);
     else remaining = automatic ? remaining - 1 : 0;
   });
-  return { available, failed, load };
+  const canPrefetch = () => available() && !load.busy() && !failed() && remaining > 0;
+  return { available, failed, load, canPrefetch };
 }
 
 function threadFeed() {

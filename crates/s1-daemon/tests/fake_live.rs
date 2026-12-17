@@ -2018,7 +2018,8 @@ fn user_resets(store: &Store, thread: &ThreadId) -> usize {
             matches!(
                 item.body,
                 ItemBody::ContextReset {
-                    reason: ContextResetReason::UserRequested
+                    reason: ContextResetReason::UserRequested,
+                    ..
                 }
             )
         })
@@ -2467,7 +2468,8 @@ async fn fake_context_usage_grows_compacts_and_resets_across_turns() {
         ThreadEvent::ContextReset {
             item: Item {
                 body: ItemBody::ContextReset {
-                    reason: ContextResetReason::UserRequested
+                    reason: ContextResetReason::UserRequested,
+                    ..
                 },
                 ..
             }

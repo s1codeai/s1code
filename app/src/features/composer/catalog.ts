@@ -1,6 +1,7 @@
 import { computed, context, resource } from "nsh";
 import { isOnline, threadOf } from "../../store/session";
 import type { ProjectView } from "../../store/types";
+import { sideCommands } from "./mentions";
 import { workspaceCatalog } from "../../store/workbench";
 import type { InvocationKind, Invocations } from "./richDraft";
 
@@ -27,7 +28,7 @@ export function composerCatalog(target: () => CatalogTarget | undefined) {
     const names = new Map<string, InvocationKind>();
     for (const command of view()?.commands ?? []) names.set("/" + command.name, "command");
     for (const skill of view()?.skills ?? []) names.set(skill.invoke, "skill");
-    for (const token of ["/side", "/btw", "/compact"]) names.set(token, "command");
+    for (const token of [...sideCommands, "/compact"]) names.set(token, "command");
     return names;
   });
   return { view, loading: load.loading, invocations };

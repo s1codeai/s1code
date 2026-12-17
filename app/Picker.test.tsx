@@ -305,7 +305,7 @@ for (const locale of ["en", "zh-CN"]) {
     expect(app.shows("id:mention-command-model")).toBe(true);
     expect(app.shows("id:mention-command-side")).toBe(false);
     const texts = app.texts();
-    expect(texts).toContain(locale === "en" ? "Switch the model for this chat" : "切换本对话的模型");
+    expect(texts).toContain(locale === "en" ? "Choose a model for the next message" : "选择下一条消息使用的模型");
     expect(texts).toContain("Summarize the conversation and reduce context usage");
     expect(texts.filter((text) => text.startsWith("en.") || text.startsWith("zh-CN."))).toEqual([]);
     await app.press("id:mention-command-plan");

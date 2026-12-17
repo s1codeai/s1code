@@ -15,6 +15,8 @@ use crate::sync::LockExt;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct QueuedMessage {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition: Option<Box<QueuedTransition>>,
     pub queue_id: String,
     pub thread_id: ThreadId,
     pub client_msg_id: Option<ClientMsgId>,
@@ -33,11 +35,20 @@ pub struct QueuedMessage {
 pub(crate) enum QueueMutation<'a> {
     Edit(&'a QueuedMessage, &'a str),
     Remove(&'a str),
+    Resume(&'a str),
     Move(&'a str, Option<&'a str>),
     Clear,
 }
 
 impl QueuedMessage {
+    pub(crate) fn transfers_history(&self) -> bool {
+        !self.fresh_context
+            && self
+                .transition
+                .as_ref()
+                .is_some_and(|change| change.handoff.from.agent_id != change.handoff.to.agent_id)
+    }
+
     pub(crate) fn is_user_authored(&self) -> bool {
         self.delegated_from.is_none() && !crate::mcp::wake::is_wake(self)
     }
@@ -83,7 +94,7 @@ pub(super) fn pending_messages(
     let rows = row::list(
         conn,
         &format!(
-            "SELECT {COLUMNS} FROM thread_queue WHERE thread_id=?1 AND (kind='follow_up' OR client_msg_id=?2) ORDER BY position, rowid"
+            "SELECT {COLUMNS} FROM thread_queue WHERE thread_id=?1 AND (kind IN ('follow_up','held') OR client_msg_id=?2) ORDER BY position, rowid"
         ),
         params![thread.as_str(), ClientMsgId::initial(thread).as_str()],
         QueueRow::read,
@@ -95,6 +106,8 @@ pub(super) fn pending_messages(
 
 #[derive(Serialize, Deserialize)]
 struct QueuePayload {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    transition: Option<Box<QueuedTransition>>,
     item_id: ItemId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     turn_id: Option<TurnId>,
@@ -133,8 +146,24 @@ pub struct Dispatch {
     pub session: Option<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct QueuedTransition {
+    pub handoff: s1_protocol::item::ModelHandoff,
+    pub replace_turn: Option<TurnId>,
+    pub permission: s1_protocol::permission::PermissionMode,
+    pub interaction: s1_protocol::task::InteractionMode,
+}
+
+impl QueuedTransition {
+    pub fn changes_model(&self) -> bool {
+        let pair = &self.handoff;
+        pair.from.agent_id != pair.to.agent_id || pair.from.model_id != pair.to.model_id
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NewMessage {
+    pub transition: Option<Box<QueuedTransition>>,
     pub dispatch: Option<Dispatch>,
     pub show_pending: bool,
     pub text: String,
@@ -180,6 +209,7 @@ impl QueueRow {
     fn into_entry(self) -> StoreResult<QueuedMessage> {
         let payload: QueuePayload = serde_json::from_str(&self.payload_json)?;
         Ok(QueuedMessage {
+            transition: payload.transition,
             turn_id: payload
                 .turn_id
                 .unwrap_or_else(|| TurnId::from_raw(self.queue_id.clone())),
@@ -201,6 +231,7 @@ impl QueueRow {
 
 fn payload_of(entry: &QueuedMessage) -> QueuePayload {
     QueuePayload {
+        transition: entry.transition.clone(),
         item_id: entry.item_id.clone(),
         turn_id: Some(entry.turn_id.clone()),
         text: entry.text.clone(),
@@ -381,12 +412,17 @@ impl Store {
         thread: &ThreadId,
         session: Option<&str>,
         configuration: u64,
+        applying: Option<&ItemId>,
     ) -> StoreResult<()> {
         tx.execute(
             "UPDATE dispatches SET configuration=(SELECT configuration_revision FROM threads WHERE thread_id=?1)
-             WHERE thread_id=?1 AND configuration=?2 AND (session_id IS ?3 OR
+             WHERE thread_id=?1 AND configuration=?2
+             AND (item_id=?4 OR NOT EXISTS (
+               SELECT 1 FROM thread_queue q WHERE q.thread_id=?1 AND q.client_msg_id=dispatches.client_msg_id
+               AND json_type(q.payload_json, '$.transition') IS NOT NULL))
+             AND (session_id IS ?3 OR
               (SELECT device_id FROM auth_sessions WHERE id=session_id)=(SELECT device_id FROM auth_sessions WHERE id=?3))",
-            params![thread.as_str(), row::to_db(configuration), session],
+            params![thread.as_str(), row::to_db(configuration), session, applying.map(ItemId::as_str)],
         )?;
         Ok(())
     }
@@ -397,6 +433,102 @@ impl Store {
         client_msg_id: &ClientMsgId,
     ) -> StoreResult<Option<ItemId>> {
         accepted_item(&self.conn.locked(), thread, client_msg_id)
+    }
+
+    pub(super) fn hold_follow_ups(
+        tx: &rusqlite::Transaction<'_>,
+        thread: &ThreadId,
+    ) -> StoreResult<()> {
+        tx.execute(
+            "UPDATE thread_queue SET kind='held' WHERE thread_id=?1 AND kind='follow_up'
+             AND json_type(payload_json, '$.transition') IS NULL AND json_type(payload_json, '$.delegated_from') IS NULL",
+            [thread.as_str()],
+        )?;
+        Ok(())
+    }
+
+    fn reserve_transition(
+        tx: &rusqlite::Transaction<'_>,
+        thread: &ThreadId,
+        change: &QueuedTransition,
+    ) -> StoreResult<()> {
+        let in_flight: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM thread_queue WHERE thread_id=?1 AND json_type(payload_json, '$.transition') IS NOT NULL)",
+            [thread.as_str()], |r| r.get(0))?;
+        if in_flight {
+            return Err(super::StoreError::ThreadBusy);
+        }
+        if !change.changes_model() {
+            return Ok(());
+        }
+        Self::hold_follow_ups(tx, thread)?;
+        if let Some(open) = super::recovery::open_turn(tx, thread)? {
+            if Some(&open.id) != change.replace_turn.as_ref() {
+                return Err(super::StoreError::ThreadChanged);
+            }
+            tx.execute(
+                "UPDATE turns SET stop_requested=1 WHERE turn_id=?1",
+                [open.id.as_str()],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn start_selected_turn(
+        &self,
+        entry: &QueuedMessage,
+        change: &QueuedTransition,
+        at: Timestamp,
+    ) -> StoreResult<Option<ThreadSummary>> {
+        use s1_protocol::ops::ThreadUpdateParams;
+        let mut conn = self.conn.locked();
+        let tx = conn.transaction()?;
+        let id = &entry.thread_id;
+        let queued: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM thread_queue WHERE thread_id=?1 AND queue_id=?2)",
+            params![id.as_str(), entry.queue_id],
+            |r| r.get(0),
+        )?;
+        if !queued {
+            return Err(super::StoreError::ThreadChanged);
+        }
+        let current = super::threads::read_thread(&tx, id)?;
+        let config = current.organization.configuration;
+        let selected = &change.handoff.to;
+        let apply = dispatch_current(&tx, id, &entry.item_id)?
+            && !current.archived
+            && change.handoff.from == (&current).into();
+        if apply {
+            let patch = ThreadUpdateParams {
+                agent_id: Some(selected.agent_id.clone()),
+                model_id: Some(selected.model_id.clone()),
+                effort: Some(selected.options.effort.clone().unwrap_or_default()),
+                service_tier: Some(selected.options.service_tier.clone().unwrap_or_default()),
+                interaction_mode: Some(change.interaction),
+                permission_mode: Some(change.permission),
+                ..ThreadUpdateParams::new(id.clone())
+            };
+            let session: Option<String> = tx.query_row(
+                "SELECT session_id FROM dispatches WHERE item_id=?1",
+                [entry.item_id.as_str()],
+                |r| r.get(0),
+            )?;
+            super::threads::patch_thread(&tx, &patch, false, at)?;
+            Self::carry_dispatches(&tx, id, session.as_deref(), config, Some(&entry.item_id))?;
+        }
+        Self::insert_turn(
+            &tx,
+            id,
+            &entry.turn_id,
+            s1_protocol::event::TurnTrigger::User,
+            at,
+            0,
+        )?;
+        let updated = apply
+            .then(|| super::threads::read_thread(&tx, id))
+            .transpose()?;
+        tx.commit()?;
+        Ok(updated)
     }
 
     pub fn enqueue_message(
@@ -436,7 +568,11 @@ impl Store {
             }
             return Ok(Enqueued::Duplicate(item));
         }
+        if let Some(change) = &message.transition {
+            Self::reserve_transition(tx, thread, change)?;
+        }
         let entry = QueuedMessage {
+            transition: message.transition,
             queue_id: format!(
                 "que_{}",
                 ItemId::new().as_str().trim_start_matches(ItemId::PREFIX)
@@ -536,7 +672,9 @@ impl Store {
     }
 
     pub fn next_queued(&self, thread: &ThreadId) -> StoreResult<Option<QueuedMessage>> {
-        Ok(self.queued(thread)?.into_iter().next())
+        self.conn.locked().prepare_cached(&format!(
+            "SELECT {COLUMNS} FROM thread_queue WHERE thread_id=?1 AND kind!='held' ORDER BY position,rowid LIMIT 1"
+        ))?.query_row([thread.as_str()], QueueRow::read).optional()?.map(QueueRow::into_entry).transpose()
     }
 
     pub fn queued_run(
@@ -572,6 +710,10 @@ impl Store {
                     ],
                 )?
             }
+            QueueMutation::Resume(id) => tx.execute(
+                "UPDATE thread_queue SET kind='follow_up' WHERE thread_id=?1 AND queue_id=?2 AND kind='held'",
+                params![thread.as_str(), id],
+            )?,
             QueueMutation::Remove(id) => tx.execute(
                 "DELETE FROM thread_queue WHERE thread_id=?1 AND queue_id=?2",
                 params![thread.as_str(), id],
@@ -672,6 +814,12 @@ impl Store {
             |row| row.get(0),
         )?;
         let reset = entry.fresh_context || changed_agent;
+        let handoff = entry
+            .transition
+            .as_ref()
+            .filter(|t| !entry.fresh_context && t.changes_model())
+            .map(|t| Box::new(t.handoff.clone()));
+        let boundary = reset || handoff.is_some();
         tx.execute(
             "UPDATE threads SET context_agent_id = agent_id,
              agent_session_id = CASE WHEN ?2 THEN NULL ELSE agent_session_id END
@@ -679,12 +827,13 @@ impl Store {
             params![thread, reset],
         )?;
         let mut items = Vec::new();
-        if reset {
+        if boundary {
             items.push(Item::new(
                 turn.clone(),
                 ItemStatus::Completed,
                 ItemBody::ContextReset {
                     reason: ContextResetReason::UserRequested,
+                    handoff,
                 },
                 at,
             ));
@@ -703,7 +852,7 @@ impl Store {
             "DELETE FROM thread_queue WHERE queue_id = ?1",
             [&entry.queue_id],
         )?;
-        bump_thread(&tx, &entry.thread_id, first_seq + u64::from(reset), at)?;
+        bump_thread(&tx, &entry.thread_id, first_seq + u64::from(boundary), at)?;
         tx.commit()?;
         Ok(events)
     }

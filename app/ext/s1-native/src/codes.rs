@@ -688,6 +688,28 @@ mirror!(
     }
 );
 
+use s1_protocol::{event, ops};
+
+mirror!(
+    QueueAction = ops::QueueAction {
+        Edit,
+        Remove,
+        Send,
+        Steer
+    }
+);
+
+mirror!(
+    StopReason = event::StopReason {
+        EndTurn,
+        MaxTokens,
+        MaxTurnRequests,
+        Refusal,
+        Cancelled,
+        Failed,
+    }
+);
+
 mirror!(
     ContextResetReason = item::ContextResetReason {
         UserRequested,

@@ -132,7 +132,7 @@ impl Store {
     pub(crate) fn pending_turn(&self, thread: &ThreadId) -> StoreResult<Option<TurnTrigger>> {
         let (restart, queued): (bool, bool) = self.conn.locked().query_row(
             "SELECT EXISTS(SELECT 1 FROM background_losses WHERE thread_id=?1 AND restart_source IS NOT NULL),
-                    EXISTS(SELECT 1 FROM thread_queue WHERE thread_id=?1)",
+                    EXISTS(SELECT 1 FROM thread_queue WHERE thread_id=?1 AND kind!='held')",
             [thread.as_str()],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
@@ -148,8 +148,15 @@ impl Store {
         thread: &ThreadId,
         turn: &s1_protocol::TurnId,
     ) -> StoreResult<bool> {
-        Ok(self.conn.locked().execute("UPDATE turns SET stop_requested=1 WHERE thread_id=?1 AND turn_id=?2 AND ended_at IS NULL AND rolled_back_at IS NULL",
-            params![thread.as_str(),turn.as_str()])?!=0)
+        let mut conn = self.conn.locked();
+        let tx = conn.transaction()?;
+        let current = tx.execute("UPDATE turns SET stop_requested=1 WHERE thread_id=?1 AND turn_id=?2 AND ended_at IS NULL AND rolled_back_at IS NULL",
+            params![thread.as_str(), turn.as_str()])? != 0;
+        if current {
+            Self::hold_follow_ups(&tx, thread)?;
+        }
+        tx.commit()?;
+        Ok(current)
     }
 
     pub(crate) fn request_stop(&self, thread: &ThreadId) -> StoreResult<()> {

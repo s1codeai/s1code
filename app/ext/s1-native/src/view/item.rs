@@ -258,6 +258,8 @@ pub struct ItemView {
     pub system_code: Option<SystemCode>,
     pub system_detail: Option<String>,
     pub reset_reason: Option<ContextResetReason>,
+    pub handoff_from: Option<super::env::ModelSelectionView>,
+    pub handoff_to: Option<super::env::ModelSelectionView>,
     pub secret: Option<SecretRequestView>,
     pub html_render: Option<HtmlRenderView>,
     pub created_at: f64,
@@ -343,7 +345,13 @@ pub fn item(i: &Item) -> ItemView {
             result,
             ..
         } => generic_tool(&mut view, tool, target.as_ref(), result.as_ref()),
-        ItemBody::ContextReset { reason } => view.reset_reason = Some((*reason).into()),
+        ItemBody::ContextReset { reason, handoff } => {
+            view.reset_reason = Some((*reason).into());
+            if let Some(transfer) = handoff {
+                view.handoff_from = Some(transfer.from.clone().into());
+                view.handoff_to = Some(transfer.to.clone().into());
+            }
+        }
         ItemBody::System { code, params } => {
             view.system_code = Some(system_code(*code, params));
             view.system_detail = system_detail(params);

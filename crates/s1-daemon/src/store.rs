@@ -46,7 +46,7 @@ pub(crate) mod worktree;
 
 pub(crate) use events::TimelinePage;
 pub(crate) use queue::QueueMutation;
-pub use queue::{Dispatch, Enqueued, NewMessage, Placement, QueuedMessage};
+pub use queue::{Dispatch, Enqueued, NewMessage, Placement, QueuedMessage, QueuedTransition};
 pub(crate) use readers::TimelineReader;
 pub use tasks::{DelegatedTask, TaskUpdate};
 pub use threads::UpdatedAt;

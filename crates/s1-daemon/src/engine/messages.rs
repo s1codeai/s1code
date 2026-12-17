@@ -25,6 +25,17 @@ impl Engine {
         Ok(count)
     }
 
+    pub(crate) async fn update_queued(
+        &self,
+        update: s1_protocol::ops::QueueUpdateParams,
+    ) -> Result<(), RpcError> {
+        let thread = self.store().thread(&update.thread_id)?;
+        if thread.archived {
+            return Err(ErrorCode::ThreadBusy.into());
+        }
+        self.runtime(&update.thread_id).update_queued(update).await
+    }
+
     pub fn send_message(
         &self,
         thread_id: &ThreadId,
@@ -188,7 +199,7 @@ impl Engine {
         self: &std::sync::Arc<Self>,
         params: MessageSendParams,
     ) -> Result<MessageAccepted, RpcError> {
-        self.accept_once(params, None).await
+        self.accept_once(params, None, None).await
     }
 
     pub(crate) async fn dispatch_message(
@@ -205,6 +216,7 @@ impl Engine {
         let (digest, session) = self.command_digest(&message.client_msg_id, &params)?;
         self.accept_once(
             params.message,
+            params.transition,
             Some(crate::store::Dispatch {
                 configuration: params.configuration,
                 digest,
@@ -214,9 +226,70 @@ impl Engine {
         .await
     }
 
+    fn prepare_selection(
+        &self,
+        thread: &s1_protocol::model::ThreadSummary,
+        change: s1_protocol::ops::ModelTransition,
+    ) -> Result<Box<crate::store::QueuedTransition>, RpcError> {
+        use s1_protocol::task::InteractionMode;
+        let mut to = change.selection;
+        if thread.parent_thread_id.is_some() && thread.agent_id != to.agent_id {
+            return Err(ErrorCode::InvalidParams.into());
+        }
+        let caps = self
+            .launcher()
+            .capabilities(&to.agent_id)
+            .ok_or_else(|| RpcError::new(ErrorCode::AgentNotFound))?;
+        if !self.launcher().is_enabled(&to.agent_id) {
+            return Err(ErrorCode::AgentDisabled.into());
+        }
+        to.options.service_tier =
+            self.valid_service_tier(&to.agent_id, Some(&to.model_id), to.options.service_tier);
+        Ok(Box::new(crate::store::QueuedTransition {
+            permission: caps.narrow(thread.permission_mode),
+            interaction: if caps.plan {
+                thread.interaction_mode
+            } else {
+                InteractionMode::Default
+            },
+            replace_turn: change.replace_turn,
+            handoff: s1_protocol::item::ModelHandoff {
+                from: thread.into(),
+                to,
+            },
+        }))
+    }
+
+    fn follow_up_target(
+        &self,
+        thread: &s1_protocol::model::ThreadSummary,
+        params: &MessageSendParams,
+    ) -> Result<Option<s1_protocol::ids::TurnId>, RpcError> {
+        let mode = params
+            .follow_up
+            .unwrap_or_else(|| self.settings().project_follow_up(&thread.project_id));
+        if params.fresh_context
+            || (params.attachments.is_empty()
+                && s1_protocol::shell::is_compact_command(&params.text))
+            || mode != FollowUp::Steer
+            || !self
+                .launcher()
+                .capabilities(&thread.agent_id)
+                .is_some_and(|caps| caps.steer)
+        {
+            return Ok(None);
+        }
+        Ok(self
+            .store()
+            .open_turn(&params.thread_id)?
+            .filter(|turn| !turn.stop_requested)
+            .map(|turn| turn.id))
+    }
+
     async fn accept_once(
         self: &std::sync::Arc<Self>,
         params: MessageSendParams,
+        transition: Option<s1_protocol::ops::ModelTransition>,
         dispatch: Option<crate::store::Dispatch>,
     ) -> Result<MessageAccepted, RpcError> {
         let thread = self.store().thread(&params.thread_id)?;
@@ -256,25 +329,25 @@ impl Engine {
             return Err(RpcError::new(ErrorCode::ContextTransferPending)
                 .with("thread_id", params.thread_id.to_string()));
         }
-        let mode = params
-            .follow_up
-            .unwrap_or_else(|| self.settings().project_follow_up(&thread.project_id));
-        let target = if !params.fresh_context
-            && mode == FollowUp::Steer
-            && self
-                .launcher()
-                .capabilities(&thread.agent_id)
-                .is_some_and(|caps| caps.steer)
-        {
-            self.store()
-                .open_turn(&params.thread_id)?
-                .filter(|turn| !turn.stop_requested)
-                .map(|turn| turn.id)
-        } else {
+        let transition = transition
+            .map(|change| self.prepare_selection(&thread, change))
+            .transpose()?;
+        let switching = transition
+            .as_ref()
+            .is_some_and(|change| change.changes_model());
+        let target = if transition.is_some() {
             None
+        } else {
+            self.follow_up_target(&thread, &params)?
         };
         let attachments = self.claim_attachments(&params.thread_id, &params.attachments)?;
         let message = NewMessage {
+            transition,
+            placement: if switching {
+                crate::store::Placement::Front
+            } else {
+                crate::store::Placement::Back
+            },
             dispatch,
             own_turn: true,
             show_pending: target.is_none(),
@@ -290,6 +363,14 @@ impl Engine {
         if accepted.duplicate {
             self.forget_claimed(&attachments);
             return Ok(accepted);
+        }
+        if let Some(queued) = &entry
+            && let Some(change) = &queued.transition
+            && change.changes_model()
+            && let Some(turn) = &change.replace_turn
+        {
+            self.runtime(&params.thread_id)
+                .send(crate::runtime::Command::Cancel(Some(turn.clone())));
         }
         if let (Some(entry), Some(target)) = (&entry, target) {
             self.steer_queued(&params.thread_id, &entry.turn_id, &target);

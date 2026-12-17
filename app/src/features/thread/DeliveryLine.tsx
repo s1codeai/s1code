@@ -52,10 +52,10 @@ export function DeliveryLine(props: { item: ItemView & { delivery: Delivery } })
     return t("delivery.rejected");
   };
   const texts: Record<Delivery, () => string> = {
-    waiting: () => (online() ? turn() : t("delivery.offline")),
-    uploading: () => (online() ? progress() : t("delivery.offline")),
+    waiting: turn,
+    uploading: progress,
     uploadFailed: uploadProblem,
-    sending: () => (online() ? t("delivery.sending") : t("delivery.offline")),
+    sending: () => t("delivery.sending"),
     accepted: () => t("delivery.accepted"),
     unconfirmed: () => t("delivery.unconfirmed"),
     rejected: () => t("delivery.rejectedBecause", { reason: failureText(props.item.failure, props.item.failureDetail) }),
@@ -69,7 +69,7 @@ export function DeliveryLine(props: { item: ItemView & { delivery: Delivery } })
     else report(result);
   };
   return (
-    <If when={state().stuck || routine()}>
+    <If when={online() ? state().stuck || routine() : state().stuck && state().restore}>
       <View
         class="min-h-6 max-w-full flex-row flex-wrap items-center justify-end gap-1.5"
         classList={{ "-mr-2": retryable() || state().restore }}

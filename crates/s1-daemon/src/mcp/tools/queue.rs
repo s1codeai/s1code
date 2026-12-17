@@ -581,6 +581,7 @@ mod tests {
     #[test]
     fn queued_text_is_cut_at_whole_graphemes_like_t3() {
         let entry = QueuedMessage {
+            transition: None,
             queue_id: "q".into(),
             thread_id: ThreadId::new(),
             client_msg_id: None,
