@@ -44,7 +44,8 @@ function diagnostics(): string {
     if (daemon.shellPath) lines.push(`PATH ${daemon.shellPath}`);
   }
   for (const env of environments()) {
-    lines.push(`machine ${environmentName(env)} (${env.envId}) ${env.connection} daemon ${updateMachine(env.envId)?.current ?? "-"}`);
+    const reason = env.error ?? env.failure ?? env.restoreError;
+    lines.push(`machine ${environmentName(env)} (${env.envId}) ${env.connection} daemon ${updateMachine(env.envId)?.current ?? "-"}${reason ? ` (${reason})` : ""}`);
     for (const agent of agentsIn(env.envId)) {
       lines.push(`  ${agent.agentId} ${agent.status} ${agent.version ?? "-"} ${agent.command}`);
     }

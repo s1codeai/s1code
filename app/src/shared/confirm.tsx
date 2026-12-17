@@ -21,7 +21,7 @@ type Pending = ConfirmRequest & { resolve: (choice: ConfirmChoice) => void };
 const pending = signal<Pending | null>(null);
 
 export function askChoice(request: ConfirmRequest): Promise<ConfirmChoice> {
-  pending()?.resolve("cancel");
+  cancelPendingConfirmation();
   return new Promise((resolve) => pending.set({ ...request, resolve }));
 }
 
@@ -31,6 +31,10 @@ export async function askConfirm(request: ConfirmRequest): Promise<boolean> {
 
 export async function confirmIf(enabled: boolean, request: ConfirmRequest): Promise<boolean> {
   return enabled ? askConfirm(request) : true;
+}
+
+export function cancelPendingConfirmation() {
+  if (pending()) settle("cancel");
 }
 
 function settle(choice: ConfirmChoice) {

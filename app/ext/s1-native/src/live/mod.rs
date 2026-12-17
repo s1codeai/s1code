@@ -28,7 +28,10 @@ mod native;
 mod web;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use native::{client_msg_id, connect_local, local_enabled, set_local_enabled};
+pub use native::{
+    client_msg_id, connect_local, local_enabled, retry_local, set_local_enabled,
+    stop_local_for_quit,
+};
 
 #[cfg(target_arch = "wasm32")]
 pub fn local_enabled() -> Result<bool, crate::codes::FailureCode> {

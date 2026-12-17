@@ -9,13 +9,14 @@ import { Glyph, type GlyphKind } from "../../../ui/Glyph";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../../ui/Menu";
 import { Txt } from "../../../ui/Txt";
 import { currentDaemonInfo, restartingDaemon, restartLocalDaemon } from "../daemon";
+import { needsReconnect } from "../../../shared/connection";
 import { failureText } from "../../../shared/failures";
 import { ConnectCard } from "../../environments/Account";
 import { openPairDialog } from "../../environments/actions";
 import { useCloudEnvironments } from "../../environments/CloudRows";
 import { MachineMenuItems } from "../../environments/EnvironmentDetails";
 import { EnvironmentsSection, remoteEntry } from "../../environments/EnvironmentsSection";
-import { LocalEnvironmentGroup, localEnvironmentAvailable, localEnvironmentEntry } from "../../environments/LocalEnvironment";
+import { LocalConnectionIssue, LocalEnvironmentGroup, localEnvironmentAvailable, localEnvironmentEntry } from "../../environments/LocalEnvironment";
 import { MachineUpdateButton, UpdateSubtitle } from "../../updates/SettingsUpdates";
 import { useRelayAvailability } from "../../environments/map/relayAvailability";
 
@@ -46,6 +47,7 @@ function LocalDetails() {
     <>
       <Row
         entry={rows.restart}
+        body={needsReconnect(localEnvironment()) ? <LocalConnectionIssue /> : undefined}
         title={desktopText("settings.env.thisMac")}
         detail={
           <View class="h-[18px] min-w-0 flex-row items-center gap-1">
@@ -61,7 +63,7 @@ function LocalDetails() {
           <MenuItem
             icon="refresh"
             label={t("settings.env.restart")}
-            disabled={!isLive() || restartingDaemon() || Boolean(restartUnavailable())}
+            disabled={!isLive() || !localOnline() || restartingDaemon() || Boolean(restartUnavailable())}
             description={restartUnavailable() ? failureText(restartUnavailable()) : undefined}
             onSelect={restartLocalDaemon}
             testID="env-restart"
