@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { connect } from "node:net";
@@ -7,7 +7,7 @@ import { activeThread, openSeededThread } from "./checkout";
 import { call, startPeer } from "./daemon";
 import { newChatOn } from "./pairing";
 import { hostThatLeaves } from "./outage";
-import { startScenario, deleteThread } from "./scenarios";
+import { scenarioTest as test } from "./scenarios";
 
 const server = createServer((req, res) => {
   res.setHeader("Content-Type", "text/html; charset=utf-8");
@@ -147,10 +147,9 @@ test("browser settings persist a named profile, link handling, project overrides
   await expect(staging).toHaveCount(0);
 });
 
-test("a real page receives input, survives hiding and sends a selection without consuming the composer draft", async ({ page }) => {
-  const title = "Review the browser selection";
+test("a real page receives input, survives hiding and sends a selection without consuming the composer draft", async ({ page, startChat }) => {
   const id = (key: string) => page.getByTestId(key);
-  await startScenario(page, "attach", title);
+  await startChat("attach", "Review the browser selection");
   await expect(id("conversation")).toContainText("No attachments or file mentions.");
   await openPage(page);
   const surface = id("browser-surface");
@@ -179,13 +178,11 @@ test("a real page receives input, survives hiding and sends a selection without 
   await id("browser-fit").click();
   await expect(id("browser-status")).toBeHidden();
   await id("close-workbench").click();
-  await deleteThread(page, title);
 });
 
-test("focused browser shortcuts, rapid edits and scaled area notes stay inside the page", async ({ page }) => {
-  const title = "Check focus in the browser";
+test("focused browser shortcuts, rapid edits and scaled area notes stay inside the page", async ({ page, startChat }) => {
   const id = (key: string) => page.getByTestId(key);
-  await startScenario(page, "attach", title);
+  await startChat("attach", "Check focus in the browser");
   await openPage(page);
   const surface = id("browser-surface");
   await surface.click({ position: { x: 54, y: 94 } });
@@ -224,13 +221,11 @@ test("focused browser shortcuts, rapid edits and scaled area notes stay inside t
   await id("browser-note-submit").click();
   await expect(id("conversation")).toContainText("selection-1.png");
   await id("close-workbench").click();
-  await deleteThread(page, title);
 });
 
-test("one comment keeps colored inline picks, text order, undo and separate screenshots", async ({ page }) => {
+test("one comment keeps colored inline picks, text order, undo and separate screenshots", async ({ page, startChat }) => {
   const id = (key: string) => page.getByTestId(key);
-  const title = "Compare two elements";
-  await startScenario(page, "attach", title);
+  await startChat("attach", "Compare two elements");
   await openPage(page);
   await pickButton(page, "Click me");
   const note = id("browser-note");
@@ -266,7 +261,6 @@ test("one comment keeps colored inline picks, text order, undo and separate scre
   await expect(id("browser-pin-1")).toHaveCount(0);
   await expect(id("browser-pick-border")).toHaveCount(0);
   await id("close-workbench").click();
-  await deleteThread(page, title);
 });
 
 async function delayFirstSelection(page: Page) {
@@ -285,11 +279,10 @@ async function delayFirstSelection(page: Page) {
   return held;
 }
 
-test("a delayed inspection keeps subsequent picks in the order they were made", async ({ page }) => {
-  const title = "Pick across latency";
+test("a delayed inspection keeps subsequent picks in the order they were made", async ({ page, startChat }) => {
   const held = await delayFirstSelection(page);
   const id = (key: string) => page.getByTestId(key);
-  await startScenario(page, "attach", title);
+  await startChat("attach", "Pick across latency");
   await openPage(page);
   await id("browser-annotate").click();
   await expect(id("browser-done")).toBeVisible();
@@ -309,14 +302,12 @@ test("a delayed inspection keeps subsequent picks in the order they were made", 
   await id("browser-note-dismiss").click();
   await id("browser-done").click();
   await id("close-workbench").click();
-  await deleteThread(page, title);
 });
 
-test("canceling a delayed pick cannot insert it into the next annotation", async ({ page }) => {
+test("canceling a delayed pick cannot insert it into the next annotation", async ({ page, startChat }) => {
   const id = (key: string) => page.getByTestId(key);
-  const title = "Cancel a pending screenshot";
   const held = await delayFirstSelection(page);
-  await startScenario(page, "attach", title);
+  await startChat("attach", "Cancel a pending screenshot");
   await openPage(page);
   await id("browser-annotate").click();
   await expect(id("browser-surface")).toBeFocused();
@@ -334,13 +325,11 @@ test("canceling a delayed pick cannot insert it into the next annotation", async
   await expect(id("browser-note")).toHaveCount(0);
   await id("browser-done").click();
   await id("close-workbench").click();
-  await deleteThread(page, title);
 });
 
-test("adjusting the selection before a click captures the displayed ancestor", async ({ page }) => {
-  const title = "Pick a button around a label";
+test("adjusting the selection before a click captures the displayed ancestor", async ({ page, startChat }) => {
   const id = (key: string) => page.getByTestId(key);
-  await startScenario(page, "attach", title);
+  await startChat("attach", "Pick a button around a label");
   await openPage(page, "anchors");
   await id("browser-annotate").click();
   await expect(id("browser-surface")).toBeFocused();
@@ -354,13 +343,11 @@ test("adjusting the selection before a click captures the displayed ancestor", a
   await id("browser-note-dismiss").click();
   await id("browser-done").click();
   await id("close-workbench").click();
-  await deleteThread(page, title);
 });
 
-test("batch pins reopen comments and the review list can edit, renumber and clear", async ({ page }) => {
+test("batch pins reopen comments and the review list can edit, renumber and clear", async ({ page, startChat }) => {
   const id = (key: string) => page.getByTestId(key);
-  const title = "Revisit a batch";
-  await startScenario(page, "attach", title);
+  await startChat("attach", "Revisit a batch");
   await openPage(page);
   await pickButton(page, "Click me");
   await page.keyboard.insertText("Spacing");
@@ -407,13 +394,11 @@ test("batch pins reopen comments and the review list can edit, renumber and clea
   await id("browser-done").click();
   await expect(id("browser-annotate")).toBeVisible();
   await id("close-workbench").click();
-  await deleteThread(page, title);
 });
 
-test("annotation shortcuts adjust the target, let Space operate the page and preserve pin alignment", async ({ page }) => {
-  const title = "Use the page during review";
+test("annotation shortcuts adjust the target, let Space operate the page and preserve pin alignment", async ({ page, startChat }) => {
   const id = (key: string) => page.getByTestId(key);
-  await startScenario(page, "attach", title);
+  await startChat("attach", "Use the page during review");
   await openPage(page, "anchors");
   const surface = id("browser-surface");
   const point = { x: 96, y: 292 };
@@ -457,18 +442,28 @@ test("annotation shortcuts adjust the target, let Space operate the page and pre
   await id("browser-notes-clear").click();
   await expect(id("browser-send-all")).toBeHidden();
   await id("close-workbench").click();
-  await deleteThread(page, title);
 });
 
-test("a narrow panel annotates the current page frame without stretching the last desktop frame", async ({ page, baseURL }) => {
+test("a narrow panel annotates the current page frame without stretching the last desktop frame", async ({ page, baseURL, startChat }) => {
   const stale = Promise.withResolvers<void>();
+  const resized = Promise.withResolvers<() => void>();
   let hold = false;
   await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
     const server = route.connectToServer();
     let heldFrame: string | Buffer | undefined;
+    let resizeId: string | undefined;
+    const deferred: (string | Buffer)[] = [];
     server.onMessage(data => {
       const frame = JSON.parse(String(data));
-      if (hold && frame.event?.type === "paint") {
+      if (resizeId && frame.id === resizeId) {
+        route.send(data);
+        resized.resolve(() => {
+          resizeId = undefined;
+          for (const packet of deferred) route.send(packet);
+        });
+      } else if (resizeId && (frame.event?.type === "page" || frame.event?.type === "paint")) {
+        deferred.push(data);
+      } else if (hold && frame.event?.type === "paint") {
         heldFrame = data;
         stale.resolve();
       } else route.send(data);
@@ -480,34 +475,38 @@ test("a narrow panel annotates the current page frame without stretching the las
         route.send(heldFrame);
         heldFrame = undefined;
       }
+      if (frame.op === "browser.act" && frame.params.action.type === "resize" && frame.params.action.width === 390) {
+        resizeId = frame.id;
+      }
       server.send(data);
     });
   });
-  const title = "Resize before picking";
   const id = (key: string) => page.getByTestId(key);
-  await startScenario(page, "attach", title);
+  await startChat("attach", "Resize before picking");
   const { threadId } = await activeThread(page, baseURL!);
   await openPage(page, "anchors");
   const surface = id("browser-surface");
-  const sizes = async () => {
-    const list = await call<{ tabs: { width: number; height: number; document: number }[] }>(baseURL!, "browser.list", { thread_id: threadId });
-    return { page: list.result?.tabs[0], frame: await surface.evaluate((el) => {
-      const image = el.querySelector("img")!;
-      const box = el.getBoundingClientRect();
-      return [box.width, box.height, image.naturalWidth, image.naturalHeight];
-    }) };
-  };
   hold = true;
   await surface.click({ position: { x: 68, y: 280 } });
   await stale.promise;
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(surface).toHaveCSS("width", "390px");
+  const publish = await resized.promise;
+  const list = await call<{ tabs: { width: number; height: number }[] }>(baseURL!, "browser.list", { thread_id: threadId });
+  const live = list.result!.tabs[0]!;
+  expect(live.width).toBe(390);
+  await expect(id("browser-annotate")).toBeDisabled();
+  publish();
   await expect(id("browser-annotate")).toBeEnabled();
   await id("browser-annotate").click();
   await expect(id("browser-done")).toBeVisible();
   await expect(surface).toBeFocused();
-  const { frame, page: live } = await sizes();
-  expect(frame).toEqual([live!.width, live!.height, live!.width, live!.height]);
+  const frame = await surface.evaluate((el) => {
+    const image = el.querySelector("img")!;
+    const box = el.getBoundingClientRect();
+    return [box.width, box.height, image.naturalWidth, image.naturalHeight];
+  });
+  expect(frame).toEqual([live.width, live.height, live.width, live.height]);
   await surface.click({ position: { x: 72, y: 300 } });
   await expect(id("browser-chip-1")).toHaveText("span");
   await expect(id("browser-selected-1")).toHaveCSS("width", "200px");
@@ -523,13 +522,11 @@ test("a narrow panel annotates the current page frame without stretching the las
   await id("browser-done").click();
   await id("close-workbench").click();
   await page.setViewportSize({ width: 1200, height: 800 });
-  await deleteThread(page, title);
 });
 
-test("intentional annotation line breaks survive sending and replay", async ({ page }) => {
-  const title = "Two lines in a comment";
+test("intentional annotation line breaks survive sending and replay", async ({ page, startChat }) => {
   const id = (key: string) => page.getByTestId(key);
-  await startScenario(page, "attach", title);
+  await startChat("attach", "Two lines in a comment");
   await openPage(page);
   await pickButton(page, "Click me");
   await page.keyboard.insertText("Above");
@@ -543,12 +540,10 @@ test("intentional annotation line breaks survive sending and replay", async ({ p
   await page.reload();
   await expect(body).toContainText("Above");
   await expect(body).toHaveCSS("height", "48px");
-  await deleteThread(page, title);
 });
 
-test("a pointer move between two wheel events preserves the entire scroll distance", async ({ page }) => {
-  const title = "Trackpad scroll";
-  await startScenario(page, "attach", title);
+test("a pointer move between two wheel events preserves the entire scroll distance", async ({ page, startChat }) => {
+  await startChat("attach", "Trackpad scroll");
   await openPage(page, "motion");
   const surface = page.getByTestId("browser-surface");
   await surface.evaluate((node) => {
@@ -561,12 +556,10 @@ test("a pointer move between two wheel events preserves the entire scroll distan
   });
   await expect(page.getByTestId(/^tab-browser-web_[A-Z0-9]+$/)).toContainText("Moved 65");
   await page.getByTestId("close-workbench").click();
-  await deleteThread(page, title);
 });
 
-test("a native dropdown exposes its choices and updates the page title", async ({ page }) => {
-  const title = "Select language";
-  await startScenario(page, "attach", title);
+test("a native dropdown exposes its choices and updates the page title", async ({ page, startChat }) => {
+  await startChat("attach", "Select language");
   await openPage(page);
   await page.getByTestId("browser-surface").click({ position: { x: 85, y: 364 } });
   await expect(page.getByTestId("browser-option-1")).toBeDisabled();
@@ -575,10 +568,9 @@ test("a native dropdown exposes its choices and updates the page title", async (
   await page.getByTestId("browser-option-2").click();
   await expect(page.getByTestId(/^tab-browser-web_[A-Z0-9]+$/)).toContainText("中文");
   await page.getByTestId("close-workbench").click();
-  await deleteThread(page, title);
 });
 
-test("reconnecting during manual control restores the painted page without replaying input", async ({ page }) => {
+test("reconnecting during manual control restores the painted page without replaying input", async ({ page, startChat }) => {
   const events: string[] = [];
   const clicks: string[] = [];
   const host = await hostThatLeaves(page, ({ op, params }) => {
@@ -586,9 +578,8 @@ test("reconnecting during manual control restores the painted page without repla
     const action = params.action as { type: string; phase: string } | undefined;
     if (op === "browser.act" && action?.type === "pointer" && action.phase === "down") clicks.push(String(params.tab_id));
   });
-  const title = "Resume a shared browser";
   const id = (key: string) => page.getByTestId(key);
-  await startScenario(page, "attach", title);
+  await startChat("attach", "Resume a shared browser");
   await openPage(page);
   await id("browser-more").click();
   await id("browser-claim").click();
@@ -609,13 +600,11 @@ test("reconnecting during manual control restores the painted page without repla
   expect([...new Set(events)]).toEqual(clicks);
   await id("browser-note-dismiss").click();
   await id("close-workbench").click();
-  await deleteThread(page, title);
 });
 
-test("a chat server suggestion, prompt, diagnostics and batch selection all use the visible tab", async ({ page }) => {
-  const title = `Review probe=${url}`;
+test("a chat server suggestion, prompt, diagnostics and batch selection all use the visible tab", async ({ page, startChat }) => {
   const id = (key: string) => page.getByTestId(key);
-  await startScenario(page, "browser", title);
+  await startChat("browser", `Review probe=${url}`);
   await expect(id("conversation")).toContainText("Open preview");
   await id("details-browser").click();
   await id("browser-server-0").click();
@@ -654,13 +643,11 @@ test("a chat server suggestion, prompt, diagnostics and batch selection all use 
   await id("browser-reference").click();
   await expectPage(page);
   await id("close-workbench").click();
-  await deleteThread(page, title);
 });
 
-test("agent links and an automatic preview use one shared page across reload", async ({ page, baseURL }) => {
-  const title = `open probe=${url}`;
+test("agent links and an automatic preview use one shared page across reload", async ({ page, baseURL, startChat }) => {
   const id = (key: string) => page.getByTestId(key);
-  await startScenario(page, "browser", title);
+  await startChat("browser", `open probe=${url}`);
   await expect(id("conversation")).toContainText("Open preview");
   await expect(id("browser-mini")).toBeVisible({ timeout: 12000 });
   await id("conversation").getByRole("link", { name: "Open preview", exact: true }).click();
@@ -681,7 +668,6 @@ test("agent links and an automatic preview use one shared page across reload", a
   expect((await list()).map(tab => tab.tab_id)).toEqual(tabs.map(tab => tab.tab_id));
   await id("browser-note-dismiss").click();
   await id("close-workbench").click();
-  await deleteThread(page, title);
 });
 
 test("the paired host owns its loopback page and its stream", async ({ page, baseURL }) => {
@@ -723,9 +709,8 @@ if (process.env.S1_BROWSER_BENCH) {
   for (const scale of [1, 2]) {
     test.describe(`browser at ${scale}x`, () => {
       test.use({ deviceScaleFactor: scale });
-      test("paint latency and scrolling", async ({ page }) => {
-        const title = `Measure preview ${scale}x`;
-        await startScenario(page, "attach", title);
+      test("paint latency and scrolling", async ({ page, startChat }) => {
+        await startChat("attach", `Measure preview ${scale}x`);
         await openPage(page, "measure");
         const surface = page.getByTestId("browser-surface");
         const samples = await page.evaluateHandle(() => {
@@ -783,7 +768,6 @@ if (process.env.S1_BROWSER_BENCH) {
         expect(result.count).toBe(30);
         expect(result.frames).toBeGreaterThan(1);
         await page.getByTestId("close-workbench").click();
-        await deleteThread(page, title);
       });
     });
   }
@@ -791,10 +775,10 @@ if (process.env.S1_BROWSER_BENCH) {
 
 test.describe("High-density browser surfaces", () => {
   test.use({ deviceScaleFactor: 2 });
-  test("switching between independent tabs keeps their pages actionable", async ({ page }) => {
+  test("switching between independent tabs keeps their pages actionable", async ({ page, startChat }) => {
     const title = "Open a few tabs";
     const id = (key: string) => page.getByTestId(key);
-    await startScenario(page, "attach", title);
+    await startChat("attach", title);
     await openPage(page);
     const tabs = page.getByTestId(/^tab-browser-web_[A-Z0-9]+$/);
     await id("browser-surface").click({ position: { x: 36, y: 286 } });
@@ -834,6 +818,5 @@ test.describe("High-density browser surfaces", () => {
     await expect(id("browser-location")).toHaveAccessibleName(url);
     await expect(id("browser-keyboard")).toBeAttached();
     await id("close-workbench").click();
-    await deleteThread(page, title);
   });
 });

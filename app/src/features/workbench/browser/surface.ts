@@ -146,28 +146,37 @@ export type BrowserFeed = ReturnType<typeof browserFeed>;
 
 export function followSize(feed: BrowserFeed, box: Accessor<Size>) {
   const resize = pending();
+  const size = computed(() => ({
+    width: Math.min(3840, Math.round(box().width)),
+    height: Math.min(2160, Math.round(box().height)),
+  }));
+  const aligned = computed(() => {
+    const page = feed.page();
+    const { width, height } = size();
+    return !!page && page.width === Math.round(width * 100 / page.zoom)
+      && page.height === Math.round(height * 100 / page.zoom) && page.pixelRatio === browserPixelRatio();
+  });
   const desired = computed(() => {
     const page = feed.page();
-    const { width, height } = box();
+    const { width, height } = size();
     return page && !page.loading && feed.allow() && !noteDraft(feed.pane.id).picking && page.viewport === "fill" && width >= 160 && height >= 120
-      ? [Math.round(width), Math.round(height), page.zoom, browserPixelRatio()].join("/") : "";
+      ? [width, height, page.zoom, browserPixelRatio()].join("/") : "";
+  });
+  watch(aligned, (matches) => {
+    if (matches) feed.fitting.set(false);
   });
   watch(desired, (key) => {
     resize.cancel();
-    feed.fitting.set(false);
     const page = feed.page();
-    if (!page || !key) return;
-    const width = Math.round(box().width);
-    const height = Math.round(box().height);
-    if (page.width === Math.round(width * 100 / page.zoom) && page.height === Math.round(height * 100 / page.zoom)
-      && page.pixelRatio === browserPixelRatio()) return;
+    if (!page || !key || aligned()) {
+      feed.fitting.set(false);
+      return;
+    }
+    const { width, height } = size();
     feed.fitting.set(true);
     const apply = async () => {
-      try {
-        await feed.run({ type: "resize", width, height, viewport: "fill", zoom: page.zoom }, true);
-      } finally {
-        if (key === desired()) feed.fitting.set(false);
-      }
+      const reply = await feed.run({ type: "resize", width, height, viewport: "fill", zoom: page.zoom }, true);
+      if ((!reply || reply.error) && key === desired()) feed.fitting.set(false);
     };
     if (feed.shown()) resize.after(68, () => void apply());
     else resize.frame(() => void apply());

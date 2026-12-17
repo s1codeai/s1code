@@ -16,8 +16,8 @@ use crate::sync::LockExt;
 
 use s1_protocol::ids::ThreadId;
 use s1_protocol::ops::{
-    BrowserAct, BrowserAttach, BrowserClose, BrowserDetach, BrowserOpen, BrowserUnwatch,
-    BrowserWatch,
+    BrowserAct, BrowserAttach, BrowserClose, BrowserDetach, BrowserInspect, BrowserOpen,
+    BrowserUnwatch, BrowserWatch,
 };
 tokio::task_local! { pub(crate) static BROWSER_VIEWER: uuid::Uuid; }
 
@@ -68,9 +68,9 @@ impl SendOrder {
                 let id = s1_protocol::ids::TerminalId::from_raw(id("terminal_id")?);
                 (StreamId::Terminal(id), true)
             }
-            BrowserAct::NAME | BrowserClose::NAME => {
+            BrowserAct::NAME | BrowserClose::NAME | BrowserInspect::NAME => {
                 let tab = s1_protocol::ids::BrowserId::from_raw(id("tab_id")?);
-                (StreamId::Browser(tab), true)
+                (StreamId::Browser(tab), request.op != BrowserInspect::NAME)
             }
             _unordered => return None,
         };
@@ -1277,6 +1277,26 @@ mod admission_tests {
             }
             writer.abort();
         }
+    }
+
+    #[tokio::test]
+    async fn browser_inspection_observes_earlier_input_without_delaying_later_input() {
+        let mut order = SendOrder::default();
+        let mut reserve = |op: &str, tab: &str| {
+            let req = request(op, serde_json::json!({"tab_id":tab}));
+            Box::pin(order.reserve(&req).unwrap())
+        };
+        let input = reserve(BrowserAct::NAME, "a").await;
+        let mut inspect = reserve(BrowserInspect::NAME, "a");
+        let mut next = reserve(BrowserAct::NAME, "a");
+        let mut context = Context::from_waker(Waker::noop());
+        assert!(inspect.as_mut().poll(&mut context).is_pending());
+        assert!(next.as_mut().poll(&mut context).is_pending());
+        let mut other = reserve(BrowserInspect::NAME, "b");
+        assert!(other.as_mut().poll(&mut context).is_ready());
+        drop(input);
+        assert!(inspect.await.is_none());
+        assert!(next.as_mut().poll(&mut context).is_ready());
     }
 
     #[tokio::test]
