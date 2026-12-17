@@ -1,8 +1,6 @@
-use std::{future::Future, time::Duration};
+use std::{collections::BTreeMap, future::Future, time::Duration};
 
-use futures::{
-    FutureExt, Stream, StreamExt, channel::oneshot, future::join_all, pin_mut, select_biased,
-};
+use futures::{FutureExt, Stream, StreamExt, future::join_all, pin_mut, select_biased};
 use s1_protocol::{
     ErrorCode,
     ops::HelloResult,
@@ -17,7 +15,6 @@ use s1_protocol::{
 use super::{AppUpdate, DaemonAction, DaemonTarget, MachinePlan, Plan};
 
 pub const RECONNECT_TIMEOUT: Duration = Duration::from_secs(32 * 60);
-pub const RESTART_DELAY: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Problem {
@@ -52,28 +49,11 @@ impl From<s1_protocol::RpcError> for Problem {
     }
 }
 
-pub async fn check_release<T, F>(
-    hosts: impl IntoIterator<Item = T>,
-    query: impl Fn(T) -> F,
-) -> Result<Option<s1_protocol::update::DaemonRelease>, Problem>
-where
-    F: Future<Output = Result<Option<s1_protocol::update::DaemonRelease>, s1_protocol::RpcError>>,
-{
-    let mut result = Err(Problem::Rpc(ErrorCode::Disconnected));
-    for host in hosts {
-        match query(host).await {
-            Ok(Some(release)) => return Ok(Some(release)),
-            Ok(None) => result = Ok(None),
-            Err(error) => result = result.map_err(|_| Problem::from(error)),
-        }
-    }
-    result
-}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Progress {
     Agents,
     Waiting,
+    Ready,
     Downloading,
     Restarting,
     Done,
@@ -84,7 +64,7 @@ impl Progress {
     pub fn active(self) -> bool {
         matches!(
             self,
-            Self::Agents | Self::Waiting | Self::Downloading | Self::Restarting
+            Self::Agents | Self::Waiting | Self::Ready | Self::Downloading | Self::Restarting
         )
     }
 }
@@ -147,12 +127,8 @@ impl MachineRun {
                 observed_daemon_progress(self.matching(observed))
                     .filter(|progress| progress.active())
             }
-            Progress::Downloading | Progress::Restarting => Some(self.progress),
+            Progress::Ready | Progress::Downloading | Progress::Restarting => Some(self.progress),
         }
-    }
-
-    pub fn retryable(&self) -> bool {
-        self.target.is_some() && self.daemon_failure.is_some()
     }
 }
 
@@ -170,7 +146,7 @@ pub fn observed_daemon_progress(observed: Option<&DaemonUpdateState>) -> Option<
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RunPhase {
     Updating,
-    Countdown,
+    Ready,
     Installing,
     Finished,
 }
@@ -178,10 +154,8 @@ pub enum RunPhase {
 #[derive(Clone, Debug)]
 pub struct Run {
     pub phase: RunPhase,
-    pub restart_at: Option<i64>,
     pub machines: Vec<MachineRun>,
     pub app_percent: Option<u8>,
-    pub postponed: bool,
     pub app_failure: Option<Problem>,
 }
 
@@ -190,9 +164,8 @@ pub enum Event<'a> {
     AgentsFinished(&'a str, u32, Vec<(String, Problem)>),
     DaemonFinished(&'a str, Result<bool, Problem>),
     AppProgress(Option<u8>),
-    Countdown,
+    Ready,
     Installing,
-    Postponed,
     Finished(Option<Problem>),
 }
 
@@ -200,7 +173,6 @@ impl Run {
     pub fn new(plan: &Plan, now: i64) -> Self {
         Self {
             phase: RunPhase::Updating,
-            restart_at: None,
             machines: plan
                 .machines
                 .iter()
@@ -210,11 +182,7 @@ impl Run {
                     label: machine.label.clone(),
                     target: machine.daemon.clone(),
                     started_at: now,
-                    progress: if machine.agents.iter().any(|agent| agent.one_click) {
-                        Progress::Agents
-                    } else {
-                        Progress::Waiting
-                    },
+                    progress: Progress::Waiting,
                     agents_updated: 0,
                     agent_failures: Vec::new(),
                     daemon_updated: false,
@@ -222,7 +190,6 @@ impl Run {
                 })
                 .collect(),
             app_percent: None,
-            postponed: false,
             app_failure: None,
         }
     }
@@ -239,13 +206,14 @@ impl Run {
             }
             Event::AgentsFinished(id, updated, failure) => {
                 if let Some(machine) = self.machine_mut(id) {
-                    machine.agents_updated = updated;
+                    machine.agents_updated += updated;
                     machine.agent_failures = failure;
-                    machine.progress = if machine.target.is_some() {
-                        Progress::Waiting
-                    } else {
-                        settled(machine)
-                    };
+                    machine.progress =
+                        if machine.target.is_some() && machine.agent_failures.is_empty() {
+                            Progress::Waiting
+                        } else {
+                            settled(machine)
+                        };
                     machine.started_at = now;
                 }
             }
@@ -260,31 +228,18 @@ impl Run {
             Event::AppProgress(percent) => {
                 self.app_percent = percent;
             }
-            Event::Countdown => {
-                self.phase = RunPhase::Countdown;
-                self.restart_at = Some(now + RESTART_DELAY.as_millis() as i64);
-            }
-            Event::Installing => {
-                self.phase = RunPhase::Installing;
-                self.restart_at = None;
-            }
-            Event::Finished(failure) => {
-                self.phase = RunPhase::Finished;
-                self.restart_at = None;
-                if failure.is_some() {
-                    self.app_failure = failure;
+            Event::Ready => {
+                self.phase = RunPhase::Ready;
+                for machine in &mut self.machines {
+                    if machine.progress == Progress::Waiting {
+                        machine.progress = Progress::Ready;
+                    }
                 }
             }
-            Event::Postponed => {
-                self.postponed = true;
-                self.machines.retain_mut(|machine| {
-                    if !machine.progress.active() {
-                        return true;
-                    }
-                    machine.target = None;
-                    machine.progress = settled(machine);
-                    machine.agents_updated > 0 || !machine.agent_failures.is_empty()
-                });
+            Event::Installing => self.phase = RunPhase::Installing,
+            Event::Finished(failure) => {
+                self.phase = RunPhase::Finished;
+                self.app_failure = failure;
             }
         }
     }
@@ -293,29 +248,19 @@ impl Run {
         self.machines.iter_mut().find(|machine| machine.id == id)
     }
 
-    pub fn retry(&mut self, now: i64, env: Option<&str>) -> Vec<(String, DaemonTarget)> {
-        if self.phase != RunPhase::Finished {
-            return Vec::new();
+    pub fn resume(&mut self, now: i64) {
+        self.phase = RunPhase::Updating;
+        if self.app_failure.take().is_some() {
+            self.app_percent = None;
         }
-        let targets: Vec<_> = self
-            .machines
-            .iter_mut()
-            .filter(|machine| machine.retryable() && env.is_none_or(|id| id == machine.id))
-            .filter_map(|machine| {
-                machine.daemon_failure = None;
-                machine.progress = Progress::Waiting;
-                machine.started_at = now;
-                machine
-                    .target
-                    .clone()
-                    .map(|target| (machine.id.clone(), target))
-            })
-            .collect();
-        if !targets.is_empty() {
-            self.postponed = false;
-            self.phase = RunPhase::Updating;
+        for row in &mut self.machines {
+            if row.progress == Progress::Failed {
+                row.progress = Progress::Waiting;
+                row.daemon_failure = None;
+                row.agent_failures.clear();
+                row.started_at = now;
+            }
         }
-        targets
     }
 
     pub fn failed(&self) -> bool {
@@ -486,7 +431,6 @@ pub trait UpdateHost {
         update_id: Option<&str>,
     ) -> impl Future<Output = Result<(), Problem>>;
     fn event(&self, event: Event<'_>);
-    fn restart_now(&self) -> impl Future<Output = bool>;
     fn download_app(&self, app: &AppUpdate) -> impl Future<Output = Result<(), Problem>> {
         let _ = app;
         std::future::ready(Err(Problem::Rpc(ErrorCode::UpdateUnsupported)))
@@ -519,6 +463,7 @@ async fn update_daemon(
     host: &impl UpdateHost,
     id: &str,
     target: &DaemonTarget,
+    prepared: Option<DesktopUpdateId>,
 ) -> Result<bool, Problem> {
     let before = host.handshake(id);
     match target.action {
@@ -541,9 +486,15 @@ async fn update_daemon(
                 .map(|()| true)
         }
         DaemonAction::UpdateDesktop => {
-            host.event(Event::Progress(id, Progress::Downloading));
-            let prepared = prepare_desktop(host, id, target).await?;
-            commit_desktop(host, id, prepared, target).await
+            if before.online
+                && before
+                    .hello
+                    .as_ref()
+                    .is_some_and(|h| h.daemon_version == target.version)
+            {
+                return Ok(false);
+            }
+            commit_desktop(host, id, prepared.ok_or(Problem::InvalidReply)?, target).await
         }
         DaemonAction::RestartBundled => {
             host.event(Event::Progress(id, Progress::Restarting));
@@ -596,7 +547,10 @@ async fn stage_daemon(
 ) -> Result<Option<DesktopUpdateId>, Problem> {
     match target.action {
         DaemonAction::Update if target.staging => {
-            let _stage = host.daemon(id, params(target, true)).await;
+            let staged = host.daemon(id, params(target, true)).await?;
+            if !staged.staged_only || staged.target_version != target.version {
+                return Err(Problem::InvalidReply);
+            }
             Ok(None)
         }
         DaemonAction::UpdateDesktop => prepare_desktop(host, id, target).await.map(Some),
@@ -604,10 +558,13 @@ async fn stage_daemon(
     }
 }
 
-async fn update_agents(host: &impl UpdateHost, machine: &MachinePlan) {
+async fn update_agents(host: &impl UpdateHost, machine: &mut MachinePlan) {
     let env = &machine.id;
-    let targets = machine.agents.iter().filter(|agent| agent.one_click);
-    let outcomes = join_all(targets.clone().map(|agent| async {
+    if machine.agents.is_empty() {
+        return;
+    }
+    host.event(Event::Progress(env, Progress::Agents));
+    let outcomes = join_all(machine.agents.iter().map(|agent| async {
         let id = &agent.id;
         let before = host.agent_observation(env, id);
         let result = host.agent(env, id).await.map_err(Problem::Rpc)?;
@@ -623,108 +580,165 @@ async fn update_agents(host: &impl UpdateHost, machine: &MachinePlan) {
         host.wait_agent(env, id, before).await
     }))
     .await;
-    if !outcomes.is_empty() {
-        let updated = outcomes
-            .iter()
-            .filter(|outcome| **outcome == Ok(true))
-            .count() as u32;
-        host.event(Event::AgentsFinished(
-            env,
-            updated,
-            targets
-                .zip(outcomes)
-                .filter_map(|(agent, result)| result.err().map(|error| (agent.id.clone(), error)))
-                .collect(),
-        ));
-    }
+    let updated = outcomes
+        .iter()
+        .filter(|outcome| **outcome == Ok(true))
+        .count() as u32;
+    let failures: Vec<_> = machine
+        .agents
+        .iter()
+        .zip(outcomes)
+        .filter_map(|(agent, result)| result.err().map(|error| (agent.id.clone(), error)))
+        .collect();
+    machine
+        .agents
+        .retain(|agent| failures.iter().any(|(id, _)| id == &agent.id));
+    host.event(Event::AgentsFinished(env, updated, failures));
 }
 
-pub async fn execute(host: &impl UpdateHost, plan: &Plan) {
-    let mut staging = Vec::new();
-    let mut remotes = Vec::new();
-    let mut bundled = Vec::new();
-    for machine in &plan.machines {
-        if let Some(target) = &machine.daemon {
-            match target.action {
-                DaemonAction::Update | DaemonAction::UpdateDesktop => {
-                    let (send, receive) = oneshot::channel();
-                    staging.push(async move {
-                        let result = stage_daemon(host, &machine.id, target).await;
-                        let _receiver = send.send(result);
-                    });
-                    remotes.push(async move {
-                        let result = match receive.await {
-                            Ok(Ok(Some(prepared))) => {
-                                commit_desktop(host, &machine.id, prepared, target).await
-                            }
-                            Ok(Ok(None)) => update_daemon(host, &machine.id, target).await,
-                            Ok(Err(error)) => Err(error),
-                            Err(_) => Err(Problem::InvalidReply),
-                        };
-                        host.event(Event::DaemonFinished(&machine.id, result));
-                    });
-                }
-                DaemonAction::RestartBundled => bundled.push((machine.id.as_str(), target)),
-            }
+pub struct Batch {
+    plan: Plan,
+    staged: BTreeMap<String, Option<DesktopUpdateId>>,
+    app_ready: bool,
+}
+
+impl Batch {
+    pub fn new(mut plan: Plan) -> Self {
+        plan.app = plan.app.filter(|app| app.can_install);
+        for machine in &mut plan.machines {
+            machine.agents.retain(|agent| agent.one_click);
+        }
+        Self {
+            plan,
+            staged: BTreeMap::new(),
+            app_ready: false,
         }
     }
-    let fleet = async {
-        join_all(
-            plan.machines
+
+    pub fn restart_ids(&self) -> impl Iterator<Item = &str> {
+        self.plan
+            .machines
+            .iter()
+            .filter(|machine| machine.daemon.is_some() || machine.restarts_with_app)
+            .map(|machine| machine.id.as_str())
+    }
+
+    pub fn interrupted(&self, live: &Plan) -> u32 {
+        self.restart_ids()
+            .filter_map(|id| live.machines.iter().find(|row| row.id == id))
+            .map(|row| row.running)
+            .sum()
+    }
+
+    pub fn needs_restart(&self) -> bool {
+        self.plan.app.is_some()
+            || self
+                .plan
+                .machines
                 .iter()
+                .any(|machine| machine.daemon.is_some())
+    }
+
+    pub async fn prepare(&mut self, host: &impl UpdateHost) -> Event<'static> {
+        if !self.needs_restart() {
+            return self.install(host).await;
+        }
+        let targets = self.plan.machines.iter().filter_map(|machine| {
+            let target = machine.daemon.as_ref()?;
+            let id = &machine.id;
+            if self.staged.contains_key(id) {
+                host.event(Event::Progress(id, Progress::Ready));
+                return None;
+            }
+            Some(async move {
+                host.event(Event::Progress(id, Progress::Downloading));
+                let result = stage_daemon(host, id, target).await;
+                match &result {
+                    Ok(_) => host.event(Event::Progress(id, Progress::Ready)),
+                    Err(error) => host.event(Event::DaemonFinished(id, Err(error.clone()))),
+                }
+                (id, result)
+            })
+        });
+        let download = async {
+            if !self.app_ready
+                && let Some(app) = &self.plan.app
+            {
+                host.download_app(app).await?;
+            }
+            Ok(())
+        };
+        let (staged, app) = futures::join!(join_all(targets), download);
+        self.app_ready = app.is_ok();
+        let mut failed = false;
+        for (id, result) in staged {
+            if let Ok(token) = result {
+                self.staged.insert(id.clone(), token);
+            } else {
+                failed = true;
+            }
+        }
+        if failed || app.is_err() {
+            Event::Finished(app.err())
+        } else {
+            Event::Ready
+        }
+    }
+
+    pub async fn install(&mut self, host: &impl UpdateHost) -> Event<'static> {
+        if self.needs_restart()
+            && (!self.app_ready
+                || self.plan.machines.iter().any(|machine| {
+                    machine.daemon.is_some() && !self.staged.contains_key(&machine.id)
+                }))
+        {
+            return Event::Finished(Some(Problem::InvalidReply));
+        }
+        join_all(
+            self.plan
+                .machines
+                .iter_mut()
                 .map(|machine| update_agents(host, machine)),
         )
         .await;
-        join_all(remotes).await;
-    };
-    let installable_app = plan.app.as_ref().filter(|app| app.can_install);
-    let download = async {
-        if let Some(app) = installable_app {
-            host.download_app(app).await
-        } else {
-            Ok(())
-        }
-    };
-    let (_, _, mut app_result) = futures::join!(join_all(staging), fleet, download);
-    let needs_restart = !bundled.is_empty() || installable_app.is_some() && app_result.is_ok();
-    if needs_restart && confirm_restart(host).await {
-        run_daemons(host, &bundled).await;
-        if let Some(app) = installable_app
-            && app_result.is_ok()
+        if self
+            .plan
+            .machines
+            .iter()
+            .any(|machine| !machine.agents.is_empty())
         {
-            app_result = host.install_app(app).await;
+            return Event::Finished(None);
         }
+        for bundled in [false, true] {
+            let jobs = self.plan.machines.iter_mut().filter_map(|machine| {
+                let target = machine.daemon.clone()?;
+                if (target.action == DaemonAction::RestartBundled) != bundled {
+                    return None;
+                }
+                let prepared = self.staged.remove(&machine.id);
+                Some(async move {
+                    let result = match prepared {
+                        Some(token) => update_daemon(host, &machine.id, &target, token).await,
+                        None => Err(Problem::InvalidReply),
+                    };
+                    let installed = result.is_ok();
+                    host.event(Event::DaemonFinished(&machine.id, result));
+                    if installed {
+                        machine.daemon = None;
+                    }
+                    installed
+                })
+            });
+            if join_all(jobs).await.contains(&false) {
+                return Event::Finished(None);
+            }
+        }
+        let failure = if let Some(app) = &self.plan.app {
+            self.app_ready = false;
+            host.install_app(app).await.err()
+        } else {
+            None
+        };
+        Event::Finished(failure)
     }
-    host.event(Event::Finished(app_result.err()));
-}
-
-async fn confirm_restart(host: &impl UpdateHost) -> bool {
-    host.event(Event::Countdown);
-    if host.restart_now().await {
-        host.event(Event::Installing);
-        true
-    } else {
-        host.event(Event::Postponed);
-        false
-    }
-}
-
-async fn run_daemons(host: &impl UpdateHost, targets: &[(&str, &DaemonTarget)]) {
-    join_all(targets.iter().map(|(id, target)| async {
-        let result = update_daemon(host, id, target).await;
-        host.event(Event::DaemonFinished(id, result));
-    }))
-    .await;
-}
-
-pub async fn retry_daemons(host: &impl UpdateHost, targets: &[(&str, &DaemonTarget)]) {
-    let (bundled, remotes): (Vec<_>, Vec<_>) = targets
-        .iter()
-        .copied()
-        .partition(|(_, target)| target.action == DaemonAction::RestartBundled);
-    run_daemons(host, &remotes).await;
-    if !bundled.is_empty() && confirm_restart(host).await {
-        run_daemons(host, &bundled).await;
-    }
-    host.event(Event::Finished(None));
 }

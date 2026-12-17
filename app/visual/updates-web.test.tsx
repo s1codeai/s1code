@@ -1,21 +1,29 @@
-import { expect, open, test } from "nsh/test";
+import { expect, open, test, type App } from "nsh/test";
+
+async function restartPreparedUpdate(app: App) {
+  await app.press("id:web-finish-download");
+  await app.waitFor("id:updates-ready");
+  await app.press("id:sidebar-updates");
+  await app.waitFor("id:confirm-dialog >> text:1 running thread will be interrupted.");
+  await app.press("id:confirm-cancel");
+  await app.waitFor("id:confirm-dialog", { state: "gone" });
+  await app.press("id:sidebar-updates");
+  await app.waitFor("id:confirm-accept");
+  await app.press("id:confirm-accept");
+  await app.waitUntil(() => app.accessibility("id:sidebar-updates")?.label === "Restarting…");
+}
 
 test("Web shows only fleet offers and confirms daemon completion after a fresh handshake", async () => {
   const app = await open("./UpdatesHarness.tsx", { reducedMotion: true, platform: "web", width: 1100, height: 750, storage: { locale: "en" } });
   expect(app.shows("id:sidebar-updates")).toBe(false);
   await app.press("id:web-connect-daemon");
   await app.waitFor("id:sidebar-updates");
-  expect(app.shows("id:updates-version-skew")).toBe(false);
+  expect(app.shows("id:confirm-dialog")).toBe(false);
   await app.waitFor("id:update-available-local");
-  expect(app.enabled("id:update-machine-local")).toBe(true);
+  expect(app.enabled("id:environments-update-all")).toBe(true);
   expect(app.shows("id:web-composer-update")).toBe(false);
   await app.press("id:sidebar-updates");
-  await app.waitFor("id:updates-notice-popover");
-  await app.waitFor("id:updates-notice-popover >> text:0.0.9 → 0.2.0");
-  await app.waitFor("id:updates-interruption >> text:1 running thread will be interrupted.");
-  await app.press("id:updates-notice-start");
-  await app.waitFor("id:updates-notice-popover", { state: "gone" });
-  expect(app.shows("id:updates-dialog")).toBe(false);
+  expect(app.shows("id:confirm-dialog")).toBe(false);
   await app.waitUntil(() => app.accessibility("id:sidebar-updates")?.label === "Downloading…");
   expect(app.shows("id:updates-button-progress")).toBe(true);
   const unknown = app.layout("id:sidebar-updates");
@@ -27,9 +35,9 @@ test("Web shows only fleet offers and confirms daemon completion after a fresh h
   const ring = app.layout("id:updates-button-progress");
   const button = app.layout("id:sidebar-updates");
   if (!ring || !button) throw new Error("Missing update icon or download progress");
-  expect(ring.width).toBe(button.width);
+  expect(ring.width).toBe(button.height);
   expect(ring.height).toBe(button.height);
-  expect(ring.x).toBe(button.x);
+  expect(ring.x + ring.width).toBe(button.x + button.width);
   expect(ring.y).toBe(button.y);
   await app.screenshot("app/shots/updates-after-icon-progress-web.png");
   await app.press("id:sidebar-updates");
@@ -37,38 +45,32 @@ test("Web shows only fleet offers and confirms daemon completion after a fresh h
   expect(app.texts().some((text) => text.includes("64%"))).toBe(true);
   await app.keyboard.press("escape");
   await app.waitFor("id:updates-progress-popover", { state: "gone" });
-  expect(app.shows("id:sidebar-updates-badge")).toBe(false);
-  await app.press("id:web-finish-download");
-  await app.waitUntil(() => app.accessibility("id:sidebar-updates")?.label === "Restarting…");
+  await restartPreparedUpdate(app);
   expect(app.shows("id:updates-button-progress")).toBe(true);
   expect(app.layout("id:sidebar-updates")).toEqual(unknown);
   await app.waitFor("id:web-composer-update");
   expect(app.texts()).toContain("This Mac · Restarting…");
   await app.press("id:web-finish-restart");
-  await app.waitFor("text:Updated 1 daemon.");
+  await app.waitFor("text:Updated 1 environment.");
   await app.waitFor("id:web-composer-update", { state: "gone" });
   await app.waitFor("id:updates-capsule", { state: "gone" });
-  expect(app.shows("id:updates-version-skew")).toBe(false);
-  expect(app.shows("id:sidebar-updates")).toBe(false);
+  expect(app.shows("id:confirm-dialog")).toBe(false);
+  await app.waitFor("id:sidebar-updates", { state: "gone" });
 }, 60000);
 
 test("Web confirms a remote desktop update and follows its download and exact-version reconnect", async () => {
   const app = await open("./UpdatesHarness.tsx", { reducedMotion: true, platform: "web", width: 1100, height: 750,
     storage: { locale: "en", updatesDesktopFixture: "1" } });
   await app.press("id:web-connect-desktop");
-  await app.waitFor("id:update-machine-local");
-  await app.press("id:update-machine-local");
-  await app.waitFor("id:update-plan-local >> text:s1code on This Mac");
-  await app.waitFor("id:update-plan-local >> text:0.0.9 → 0.2.0");
-  await app.waitFor("id:updates-interruption >> text:1 running thread will be interrupted.");
-  await app.press("id:updates-confirm");
+  await app.waitFor("id:environments-update-all");
+  await app.press("id:environments-update-all");
+  expect(app.shows("id:confirm-dialog")).toBe(false);
   await app.waitUntil(() => app.accessibility("id:sidebar-updates")?.label === "Downloading…");
   await app.press("id:web-download-progress");
   await app.waitUntil(() => app.accessibility("id:sidebar-updates")?.label?.includes("64%") === true);
-  await app.press("id:web-finish-download");
-  await app.waitUntil(() => app.accessibility("id:sidebar-updates")?.label === "Restarting…");
-  expect(app.shows("id:toast >> text:Updated 1 s1code desktop app.")).toBe(false);
+  await restartPreparedUpdate(app);
+  expect(app.shows("id:toast >> text:Updated 1 environment.")).toBe(false);
   await app.press("id:web-finish-restart");
-  await app.waitFor("text:Updated 1 s1code desktop app.");
+  await app.waitFor("text:Updated 1 environment.");
   await app.waitFor("id:updates-capsule", { state: "gone" });
 }, 60000);

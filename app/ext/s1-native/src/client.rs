@@ -746,8 +746,8 @@ impl Client {
         updates::selected_view(selection.into(), env.as_deref(), agent.as_deref())
     }
 
-    pub fn check_updates(selection: UpdateSelection, refresh_agents: bool, _cx: &mut ModuleCx) {
-        updates::check(selection.into(), refresh_agents);
+    pub fn check_updates(_cx: &mut ModuleCx) {
+        updates::check();
     }
 
     pub fn start_updates(
@@ -755,22 +755,21 @@ impl Client {
         env: Option<String>,
         agent: Option<String>,
         keys: Vec<String>,
-        interrupted: u32,
         _cx: &mut ModuleCx,
     ) -> ActionResult {
-        updates::start(selection, env, agent, &keys, interrupted)
+        updates::start(selection, env, agent, &keys)
     }
 
-    pub fn retry_updates(env: Option<String>, _cx: &mut ModuleCx) -> ActionResult {
-        updates::retry(env)
+    pub fn retry_updates(id: u32, _cx: &mut ModuleCx) -> ActionResult {
+        updates::resume(id, None)
+    }
+
+    pub fn install_updates(id: u32, interrupted: u32, _cx: &mut ModuleCx) -> ActionResult {
+        updates::resume(id, Some(interrupted))
     }
 
     pub fn dismiss_updates(_cx: &mut ModuleCx) {
         updates::dismiss();
-    }
-
-    pub fn later_updates(_cx: &mut ModuleCx) {
-        updates::later();
     }
 
     pub fn detach_updates(_cx: &mut ModuleCx) {

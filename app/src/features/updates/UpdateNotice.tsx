@@ -1,87 +1,77 @@
-import { computed, Scroll, View } from "nsh";
+import { computed, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
-import { task } from "../../lib/reactive";
+import { requestUpdates } from "./actions";
 import { LOCAL } from "../../store/session";
 import { checkUpdates, updateBusy, updates } from "../../store/updates";
 import { Button } from "../../ui/Button";
 import { hoverWidth } from "../../ui/layout";
 import { errorStatus, StatusLine } from "../../ui/Status";
 import { Txt } from "../../ui/Txt";
-import { AppUpdateDetails, ReleaseNotes, submitUpdates } from "./dialog";
-import { dismissUpdateNotice, machineNotice, updateNoticeShown } from "./notice";
-import { appUpdateLabel, appVersions, checkFailures, machineActionLabel, skipText, updateMachineName, updateTargetName } from "./presentation";
+import { AppUpdateDetails, ReleaseNotes, UpdatePlan } from "./dialog";
+import { dismissUpdateNotice, updateNoticeShown, versionMismatch } from "./notice";
+import { checkFailures, skipText, updateMachineName } from "./presentation";
 import { checkingUpdates, noticeTargets } from "./progress";
-
-export function noticeLabel() {
-  if (checkingUpdates()) return t("updates.checking");
-  const view = updates();
-  const targets = noticeTargets();
-  if (!targets.length) return t("updates.check");
-  if (!view.hasUpdates && !view.appTarget) return t("updates.view");
-  if (targets.length === 1) {
-    if (view.hasAgents) return t("updates.updateAgents");
-    if (view.appTarget) return t("updates.noticeVersion", { item: appUpdateLabel(view), version: view.appTarget });
-    return machineActionLabel(view.machines);
-  }
-  return t("updates.everything");
-}
-
-function VersionRow(props: { name: string; versions: string; detail?: string }) {
-  return (
-    <View class="min-w-0">
-      <View class="min-w-0 flex-row flex-wrap justify-between gap-x-2">
-        <Txt size="small" weight="medium" shrink>{props.name}</Txt>
-        <Txt size="small" tone="3" tabular shrink>{props.versions}</Txt>
-      </View>
-      <If when={props.detail}>{(detail) => <Txt size="small" tone="warning">{detail()}</Txt>}</If>
-    </View>
-  );
-}
+import { UpdateHeading } from "./UpdatePreview";
 
 export function UpdateNotice(props: { close: () => void; height?: number }) {
   const failures = computed(() => checkFailures(updates()).join(" "));
   const canRun = () => !checkingUpdates() && !updateBusy() && updates().hasUpdates;
-  const submit = task(async () => {
-    if (canRun() && await submitUpdates(updates(), { selection: "everything" })) props.close();
-  });
+  const submit = () => {
+    if (!canRun()) return;
+    void requestUpdates();
+    props.close();
+  };
   const targets = () => noticeTargets().length > 0;
+  const expanded = signal(true);
+  const skipped = computed(() => updates().machines.filter((row) =>
+    (row.skip && !(row.envId === LOCAL && updates().appCanInstall)) || row.agents.some((agent) => agent.latest && !agent.oneClick)));
   return (
-    <View class="gap-2 p-3" style={{ width: hoverWidth(290), maxHeight: props.height }} testID="updates-notice-popover">
-      <Txt weight="semibold">{noticeLabel()}</Txt>
-      <Scroll smoothWheel class="max-h-[320px] shrink" contentClass="gap-1">
+    <View class="gap-3.5 p-4" style={{ width: hoverWidth(376), maxHeight: props.height }} testID="updates-notice-popover">
+      <If when={checkingUpdates()} else={<UpdateHeading />}>
+        <Txt weight="semibold">{t("updates.checking")}</Txt>
+      </If>
+      <Scroll smoothWheel class="min-h-0 max-h-[352px] shrink" contentClass="gap-3">
         <If when={!checkingUpdates()}>
           <StatusLine status={errorStatus(failures(), { testID: "updates-check-failed" })} multiline />
           <If when={!failures() && !targets() && !updates().appTarget}>
             <Txt size="small" tone="3" testID="updates-current">{t("updates.current")}</Txt>
           </If>
         </If>
-        <If when={updates().appTarget}>
-          <VersionRow name={t("settings.about.product")} versions={appVersions(updates())} />
-          <AppUpdateDetails view={updates()} />
+        <If when={updates().appNotes?.trim()}>{(notes) => <ReleaseNotes notes={notes()} />}</If>
+        <UpdatePlan rows={updates().machines} />
+        <If when={updates().appTarget}><AppUpdateDetails view={updates()} /></If>
+        <If when={versionMismatch()}>
+          {(machine) => (
+            <Txt testID="updates-version-skew" size="small" tone="warning">{t("updates.versionSkew", {
+              machine: updateMachineName(machine().envId, machine().label),
+              server: machine().current ?? "—", client: updates().appVersion,
+            })}</Txt>
+          )}
         </If>
-        <Each of={updates().machines} key={(machine) => machine.envId}>{(machine) => (
-          <>
-            <If when={machineNotice(machine())}>
-              <VersionRow name={updateTargetName(machine())}
-                versions={t("updates.versions", { current: machine().current ?? "—", target: machine().target ?? "—" })}
-                detail={machine().skip ? skipText(machine()) : undefined} />
+        <If when={skipped().length > 0}>
+          <View class="items-start gap-1">
+            <Button testID="updates-skipped" icon="chevron-right" turned={expanded()} label={t("updates.skipped", { count: skipped().length })} onPress={() => expanded.set(!expanded())} />
+            <If when={expanded()}>
+              <Each of={skipped()} key={(row) => row.envId}>{(row) => (
+                <View class="gap-1 pl-2.5">
+                  <Txt size="small" weight="medium">{updateMachineName(row().envId, row().label)}</Txt>
+                  <If when={row().skip}><Txt size="small" tone="3">{skipText(row())}</Txt></If>
+                  <Each of={row().agents.filter((agent) => agent.latest && !agent.oneClick)} key={(agent) => agent.agentId}>{(agent) => (
+                    <Txt size="small" tone="3">{t("updates.agentSkipped", { agent: agent().name })}</Txt>
+                  )}</Each>
+                </View>
+              )}</Each>
             </If>
-            <Each of={machine().agents.filter((agent) => agent.oneClick)} key={(agent) => agent.agentId}>{(agent) => (
-              <VersionRow name={machine().envId === LOCAL ? agent().name : t("updates.agentMachine", {
-                name: agent().name, machine: updateMachineName(machine().envId, machine().label),
-              })} versions={t("updates.versions", { current: agent().current ?? "—", target: agent().latest ?? "—" })} />
-            )}</Each>
-          </>
-        )}</Each>
-        <If when={updates().appNotes}>{(notes) => <ReleaseNotes notes={notes()} />}</If>
+          </View>
+        </If>
       </Scroll>
       <If when={updates().interrupted > 0}>
         <Txt testID="updates-interruption" size="small" tone="warning">{tn("updates.interrupted", updates().interrupted)}</Txt>
       </If>
-      <View class="flex-row flex-wrap justify-end gap-1.5">
+      <View class="flex-row flex-wrap justify-end gap-1.5" classList={{ "border-t border-line-1 pt-3": targets() || !!failures() }}>
         <If when={!checkingUpdates() && failures()}>
-          <Button testID="updates-recheck" icon="refresh" label={t("updates.retry")} onPress={() => checkUpdates("everything", true)} />
+          <Button testID="updates-recheck" icon="refresh" label={t("updates.retry")} onPress={() => checkUpdates()} />
         </If>
         <If when={updateNoticeShown()}>
           <Button testID="updates-dismiss-notice" label={t("updates.dismissNotice")} onPress={() => {
@@ -90,8 +80,8 @@ export function UpdateNotice(props: { close: () => void; height?: number }) {
           }} />
         </If>
         <If when={targets()}>
-          <Button testID="updates-notice-start" variant="outline" icon="arrow-down" label={t("updates.updateAll")}
-            disabled={!canRun()} busy={submit.busy()} onPress={submit} />
+          <Button testID="updates-notice-start" variant="update" round icon="arrow-down" label={t("updates.updateAll")}
+            disabled={!canRun()} busy={requestUpdates.busy()} onPress={submit} />
         </If>
       </View>
     </View>

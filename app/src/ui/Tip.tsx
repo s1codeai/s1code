@@ -110,9 +110,9 @@ export function HintText(props: { label: string; detail?: string; small?: boolea
   );
 }
 
-export function HintPanel(props: { placement?: "top" | "left"; width: number; children: JSX.Element }) {
+export function HintPanel(props: { placement?: "top" | "left"; align?: "start" | "center" | "end"; width: number; children: JSX.Element }) {
   return (
-    <BaseTooltip placement={props.placement ?? "left"} align="start" offset={12} margin={hoverMargin()} delay={300}
+    <BaseTooltip placement={props.placement ?? "left"} align={props.align ?? "start"} offset={12} margin={hoverMargin()} delay={300}
       class={`rounded-(--radius-card) ${hintSurface} p-2 ${popupFade}`} style={{ width: hoverWidth(props.width) }}
       startingClass={popupStart()}>
       {props.children}

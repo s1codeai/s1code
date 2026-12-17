@@ -1,27 +1,31 @@
-import { computed, Scroll, signal, View } from "nsh";
+import { computed, Scroll, signal, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { formatDuration, joinParts } from "../../i18n/format";
 import { dismissToast } from "../../ui/Toast";
-import { detachUpdates, dismissUpdates, laterUpdates } from "../../store/updates";
+import { detachUpdates, dismissUpdates, updates } from "../../store/updates";
 import type { UpdateRunView } from "../../store/types";
 import { Button } from "../../ui/Button";
-import { IconButton } from "../../ui/IconButton";
-import type { IconName } from "../../ui/icons";
+import { ContextMenu, MenuItem } from "../../ui/Menu";
+import { Tip } from "../../ui/Tip";
+import { UpdateButton } from "../../ui/UpdateButton";
+import { hoverMargin, hoverWidth } from "../../ui/layout";
 import { LevelBar } from "../../ui/ContextBar";
-import { Pop, ProgressRing } from "../../ui/motion";
-import { floating, type Tone } from "../../ui/styles";
+import { Pop } from "../../ui/motion";
+import { floating } from "../../ui/styles";
 import { Popover, popoverRoom } from "../../ui/Popover";
 import { errorStatus, StatusLine, warningStatus, type Status } from "../../ui/Status";
 import { Txt } from "../../ui/Txt";
-import { requestUpdates } from "./dialog";
-import { noticeLabel, UpdateNotice } from "./UpdateNotice";
-import { updateNoticeShown } from "./notice";
+import { updateAction } from "./actions";
+import { ReleaseNotes } from "./dialog";
+import { UpdateNotice } from "./UpdateNotice";
+import { canPreviewUpdates, UpdateHeading, UpdatePreview } from "./UpdatePreview";
+import { dismissUpdateNotice, updateNoticeShown } from "./notice";
 import {
-  activeMachines, checkingUpdates, noticeTargets, runClock, runLabel, runPercent, runText, slowMachine,
+  checkingUpdates, noticeTargets, runClock, runLabel, runPercent, runText, slowMachine,
   visibleUpdateRun, type RunMachine,
 } from "./progress";
 import { progressText, updateFailure, updateMachineName } from "./presentation";
-import { failureToast } from "./results";
+import { failureToast, justUpdated } from "./results";
 
 export { visibleUpdateRun } from "./progress";
 
@@ -35,10 +39,10 @@ export function FloatingUpdate(props: { shown: boolean }) {
   );
 }
 
-function ProgressDetails(props: { run: UpdateRunView; label: string; slow?: RunMachine; now: number; close: () => void }) {
+function ProgressDetails(props: { height?: number; run: UpdateRunView; label: string; slow?: RunMachine; now: number; close: () => void }) {
   const rowProgress = (row: RunMachine) => {
     const text = progressText(row.progress);
-    if (row.progress === "done" || row.progress === "failed" || row.progress === "waiting") return text;
+    if (row.progress === "done" || row.progress === "failed" || row.progress === "waiting" || row.progress === "ready") return text;
     const detail = row.percent != null && row.progress === "downloading"
       ? t("updates.percent", { percent: row.percent })
       : formatDuration(Math.max(0, props.now - row.startedAt));
@@ -60,13 +64,19 @@ function ProgressDetails(props: { run: UpdateRunView; label: string; slow?: RunM
     };
   };
   return (
-    <View class="w-[290px] gap-2 p-3" testID="updates-progress-popover">
-      <Txt weight="semibold">{props.label}</Txt>
+    <View class="gap-3 p-4" style={{ width: hoverWidth(376), maxHeight: props.height }} testID="updates-progress-popover">
+      <If when={props.run.phase === "ready"} else={<Txt weight="semibold">{props.label}</Txt>}>
+        <UpdateHeading />
+        <If when={props.run.interrupted > 0}><Txt tone="warning" size="small">{props.label}</Txt></If>
+      </If>
       <StatusLine status={runStatus()} testID="updates-run-status" multiline />
       <If when={props.run.appTarget && props.run.appPercent != null && props.run.phase === "updating"}>
         <LevelBar share={(props.run.appPercent ?? 0) / 100} testID="updates-download-bar" />
       </If>
-      <Scroll smoothWheel class="max-h-[240px]" contentClass="gap-2">
+      <Scroll smoothWheel class="min-h-0 max-h-[352px] shrink" contentClass="gap-3">
+        <If when={props.run.phase === "ready" ? updates().appNotes?.trim() : undefined}>
+          {(notes) => <ReleaseNotes notes={notes()} />}
+        </If>
         <Each of={props.run.machines} key={(row) => row.envId}>{(row) => (
           <View class="gap-0.5" testID={`update-progress-${row().envId}`}>
             <View class="min-w-0 flex-row justify-between gap-2">
@@ -81,9 +91,12 @@ function ProgressDetails(props: { run: UpdateRunView; label: string; slow?: RunM
           </View>
         )}</Each>
       </Scroll>
-      <If when={props.run.phase === "countdown"}>
-        <View class="flex-row justify-end">
-          <Button testID="updates-later" variant="outline" label={t("updates.later")} onPress={laterUpdates} />
+      <If when={props.run.phase === "ready"}>
+        <View class="flex-row justify-end border-t border-line-1 pt-3">
+          <Button testID="updates-install" variant="update" round icon="refresh" label={t("updates.restartAndUpdate")} onPress={() => {
+            props.close();
+            updateAction().press?.();
+          }} />
         </View>
       </If>
       <If when={props.run.canDetach && props.slow?.progress === "agents" && !props.run.detached}>
@@ -93,10 +106,13 @@ function ProgressDetails(props: { run: UpdateRunView; label: string; slow?: RunM
       </If>
       <If when={props.run.phase === "finished"}>
         <View class="flex-row justify-end gap-1.5">
-          <Button testID="updates-dismiss" label={t("updates.dismiss")} onPress={dismissUpdates} />
+          <Button testID="updates-dismiss" label={t("updates.dismiss")} onPress={() => {
+            props.close();
+            dismissUpdates();
+          }} />
           <Button testID="updates-retry" variant="outline" icon="refresh" label={t("updates.retry")} onPress={() => {
             props.close();
-            requestUpdates("failed");
+            updateAction().press?.();
           }} />
         </View>
       </If>
@@ -104,78 +120,83 @@ function ProgressDetails(props: { run: UpdateRunView; label: string; slow?: RunM
   );
 }
 
-function UpdateControl(props: { closeDrawer?: () => void }) {
+export function UpdateDetails(props: { close: () => void; height?: number }) {
+  const now = runClock();
+  const slow = (run: UpdateRunView) => slowMachine(run, now());
+  return (
+    <If when={visibleUpdateRun()} else={<UpdateNotice close={props.close} height={props.height} />}>
+      {(run) => <ProgressDetails height={props.height} run={run()} now={now()} slow={slow(run())} label={runLabel(run(), now(), slow(run()))} close={props.close} />}
+    </If>
+  );
+}
+
+function UpdateControl() {
   const now = runClock();
   const shown = signal(false);
+  const menu = signal(false);
+  const anchor = signal<ViewRef | null>(null);
   const room = popoverRoom(shown);
   const fit = () => room.fit("top");
-  const phase = computed(() => visibleUpdateRun()?.phase);
-  const slow = computed(() => {
-    const run = visibleUpdateRun();
-    return run ? slowMachine(run, now()) : undefined;
-  });
-  const label = () => {
-    const run = visibleUpdateRun();
-    return run ? runLabel(run, now(), slow()) : noticeLabel();
-  };
+  const action = computed(updateAction);
+  const phase = () => visibleUpdateRun()?.phase;
   const percent = () => {
     const run = visibleUpdateRun();
     return run ? runPercent(run) : undefined;
   };
-  const active = () => phase() === "updating" || phase() === "installing" || (!visibleUpdateRun() && checkingUpdates());
-  const icon = (): IconName => {
+  const completed = () => !phase() && justUpdated();
+  const label = () => completed() ? t("updates.progress.done") : action().label;
+  const detail = () => {
     const run = visibleUpdateRun();
-    if (!run) return checkingUpdates() ? "refresh" : "arrow-down";
-    if (run.phase === "finished") return "alert-circle";
-    if (run.phase === "countdown" || run.phase === "installing") return "refresh";
-    const machines = activeMachines(run);
-    return machines.length > 0 && machines.every((row) => row.progress === "restarting") ? "refresh" : "arrow-down";
+    if (run) return runText(run, now(), slowMachine(run, now()));
+    return completed() ? label() : joinParts(noticeTargets()) || label();
   };
-  const tone = (): Tone | undefined => {
-    if (phase() === "finished") return "destructive";
-    if (phase() === "countdown" || slow()) return "warning";
-    return undefined;
-  };
-  const buttonLabel = () => {
-    const run = visibleUpdateRun();
-    return run ? runText(run, now(), slow()) : label();
-  };
-  const close = () => {
-    shown.set(false);
-    props.closeDrawer?.();
+  const tooltip = () => {
+    if (shown() || menu() || completed()) return undefined;
+    if (canPreviewUpdates()) return <UpdatePreview sidebar />;
+    return <Tip placement="top" label={detail()} />;
   };
   const change = (open: boolean) => {
     if (open && phase() === "finished") dismissToast(failureToast);
     shown.set(open);
   };
+  const close = () => change(false);
+  const press = () => {
+    const run = action().press;
+    if (run) {
+      close();
+      run();
+    } else change(!shown());
+  };
   return (
     <View class="relative shrink-0 self-center" testID={visibleUpdateRun() ? "updates-capsule" : undefined}>
-      <Popover open={shown()} onOpenChange={change} placement={fit().placement} align="end"
-        trigger={
-          <IconButton
-            buttonRef={room.ref}
-            testID="sidebar-updates"
-            icon={icon()}
-            tone={tone()}
-            label={buttonLabel()}
-            selected={shown()}
-            badge={!visibleUpdateRun() && !checkingUpdates()}
-            tip={shown() ? false : { placement: "top", detail: visibleUpdateRun() ? undefined : joinParts(noticeTargets()) }}
-          />
-        }>
-        <If when={visibleUpdateRun()} else={<UpdateNotice close={close} height={fit().height} />}>{(run) => (
-          <ProgressDetails run={run()} now={now()} slow={slow()} label={label()} close={close} />
-        )}</If>
+      <ContextMenu onOpenChange={menu.set} trigger={
+        <View testID={phase() === "ready" ? "updates-ready" : undefined}>
+          <UpdateButton label={label()} detail={detail()} tooltip={tooltip()} icon={completed() ? "check" : action().icon}
+            active={phase() === "updating" || phase() === "installing" || checkingUpdates()}
+            ready={phase() === "ready"} failed={phase() === "finished"} completed={completed()}
+            percent={percent()}
+            buttonRef={(view) => { room.ref(view); anchor.set(view); }} onPress={press} />
+        </View>
+      }>
+        <MenuItem icon="info" label={t("updates.details")} onSelect={() => change(true)} testID="updates-show-details" />
+        <If when={!visibleUpdateRun() && updateNoticeShown()}>
+          <MenuItem label={t("updates.dismissNotice")} onSelect={dismissUpdateNotice} />
+        </If>
+        <If when={phase() === "finished"}>
+          <MenuItem label={t("updates.dismiss")} onSelect={dismissUpdates} />
+        </If>
+      </ContextMenu>
+      <Popover open={shown()} onOpenChange={change} placement={fit().placement} align="end" margin={hoverMargin()} anchor={anchor()}>
+        <UpdateDetails close={close} height={fit().height} />
       </Popover>
-      <If when={active()}><ProgressRing testID="updates-button-progress" percent={percent()} /></If>
     </View>
   );
 }
 
-export function SidebarUpdate(props: { closeDrawer: () => void }) {
+export function SidebarUpdate() {
   return (
-    <If when={visibleUpdateRun() || updateNoticeShown()}>
-      <UpdateControl closeDrawer={props.closeDrawer} />
+    <If when={visibleUpdateRun() || updateNoticeShown() || justUpdated()}>
+      <UpdateControl />
     </If>
   );
 }
