@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { openSegments, pickScenario, startScenario, topmostWorked } from "./scenarios";
+import { archiveThread, openSegments, pickScenario, startScenario, topmostWorked } from "./scenarios";
 
 async function selectedChat(page: Page) {
   const row = page.getByTestId("sidebar").locator('[data-testid^="thread-thr_"][aria-selected="true"]');
@@ -463,6 +463,26 @@ async function expandWorked(worked: Locator) {
   await worked.click();
 }
 
+test("tool rows stay neutral under the pointer and a chat that fits shows no edge fades", async ({ page }) => {
+  const title = "Open a short trace";
+  await startScenario(page, "tools", title);
+  try {
+    const worked = page.getByTestId("worked");
+    await worked.click();
+    const segment = page.getByTestId("trace-segment").filter({ visible: true }).first();
+    await segment.click();
+    const step = page.getByTestId(/^step-/).filter({ visible: true }).first();
+    await step.hover();
+    await expect(step).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await segment.click();
+    await worked.click();
+    await expect(worked).toHaveAttribute("aria-expanded", "false");
+    for (const edge of ["fade-top", "fade-bottom"]) await expect(page.getByTestId(edge)).toHaveCSS("opacity", "0");
+  } finally {
+    await archiveThread(page, title);
+  }
+});
+
 test("short delegated results are readable without a disclosure", async ({ page }) => {
   await startScenario(page, "tools", "Review parser cases");
   const convo = page.getByTestId("conversation");
@@ -694,8 +714,8 @@ test("picker favorites share state with the agent list and follow visible shortc
   await expect(trigger).not.toContainText("profile");
   await page.keyboard.press("Escape");
 
-  await expect(page.getByTestId("permission-menu")).toBeVisible();
   await trigger.click();
+  await expect(page.getByTestId("permission-menu")).toBeVisible();
   await expect(page.getByTestId("picker-speed")).toBeDisabled();
   await openSearch.click();
   await page.getByTestId("agent-favorites").click();

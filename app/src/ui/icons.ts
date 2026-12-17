@@ -64,7 +64,6 @@ import railExpand from "../../assets/icons/rail-expand.svg";
 import refresh from "../../assets/icons/refresh.svg";
 import rename from "../../assets/icons/rename.svg";
 import reply from "../../assets/icons/reply.svg";
-import reset from "../../assets/icons/reset.svg";
 import search from "../../assets/icons/search.svg";
 import settings from "../../assets/icons/settings.svg";
 import shield from "../../assets/icons/shield.svg";
@@ -159,7 +158,6 @@ export const icons = {
   refresh,
   rename,
   reply,
-  reset,
   search,
   settings,
   shield,

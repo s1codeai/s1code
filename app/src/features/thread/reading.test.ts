@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import type { ScrollEvent } from "nsh";
-import { followsEnd, jumpToEnd, jumpToMessage, outputFloor, readingOffset } from "./reading";
+import type { Row } from "./rows";
+import { followsEnd, jumpToEnd, jumpToMessage, openingRowSize, outputFloor, readingOffset } from "./reading";
 
 function scroll(y: number, height = 1000): ScrollEvent {
   return { offset: { x: 0, y }, size: { width: 400, height: 400 }, contentSize: { width: 400, height }, zoomScale: 1 };
@@ -91,4 +92,16 @@ test("long navigation jumps only animate the approach and reduced motion lands d
   expect(requests.splice(0)).toEqual([{ offset: 400, animated: false }, { animated: true }]);
   jumpToEnd(list, scroll(0), false);
   expect(requests).toEqual([{ animated: false }]);
+});
+
+test("opening estimates allow for long replies without inflating short chat tails", () => {
+  const turn = [
+    { kind: "bubble", itemId: "prompt", key: "prompt", gap: 0 },
+    { kind: "worked", key: "work", gap: 12, turnId: "turn", durationMs: 1, open: false, itemIds: [] },
+    { kind: "text", itemId: "reply", key: "reply", gap: 12 },
+  ] satisfies [Row, Row, Row];
+  const long = () => "x".repeat(2400);
+  expect(openingRowSize(turn, long)).toBe(240);
+  expect(openingRowSize(turn, () => "Done")).toBe(80);
+  expect(openingRowSize([...turn, ...Array.from({ length: 50 }, () => turn[0])], long)).toBe(80);
 });

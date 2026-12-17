@@ -2806,10 +2806,6 @@ picker.models:
   en: "Models"
   zh-CN: "模型"
 
-picker.reset:
-  en: "Reset to default"
-  zh-CN: "恢复默认"
-
 picker.persistentHint:
   en: "Keeps working on long-running tasks"
   zh-CN: "持续处理长时间任务"

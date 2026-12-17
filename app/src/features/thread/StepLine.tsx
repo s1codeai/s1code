@@ -7,7 +7,7 @@ import type { IconName } from "../../ui/icons";
 import { Txt } from "../../ui/Txt";
 import { Chevron, Shimmer } from "../../ui/motion";
 import type { StepText } from "./describe";
-import { focusRing, referenceHover, type Tone } from "../../ui/styles";
+import { focusRing, type Tone } from "../../ui/styles";
 
 export type StepLineProps = {
   text: StepText;
@@ -60,7 +60,7 @@ function Line(props: StepLineProps) {
         {(icon) => (
           <View class="h-[22px] w-6 shrink-0 items-center justify-center">
             <If when={props.text.mark === "s1"} else={
-              <Icon name={icon()} size={16} tone={iconTone()} hoverTone={props.onToggle && !props.text.waiting ? "reference" : undefined} />
+              <Icon name={icon()} size={16} tone={iconTone()} />
             }>
               <ToolMark />
             </If>
@@ -131,7 +131,7 @@ export function StepLine(props: StepLineProps) {
         <View
           role="button"
           focusable
-          class={`group self-start max-w-full cursor-pointer rounded-(--radius-glyph) ${referenceHover} ${focusRing}`}
+          class={`group self-start max-w-full cursor-pointer rounded-(--radius-glyph) ${focusRing}`}
           testID={props.testID}
           accessibilityLabel={label()}
           accessibilityState={{ expanded: props.open === true }}

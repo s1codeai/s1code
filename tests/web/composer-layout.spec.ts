@@ -96,12 +96,12 @@ for (const width of [1180, 420]) {
     const task = await horizontalBounds(transcript.getByText("Verify sidebar interactions", { exact: true }).first());
     const user = await horizontalBounds(transcript.getByTestId(/^bubble-itm_/).first());
     const send = await horizontalBounds(page.getByTestId("send"));
-    const permission = await horizontalBounds(page.getByTestId("permission-menu"));
+    const model = await horizontalBounds(page.getByTestId("agent-menu"));
     expect(composer.left).toBe(prose.left - 13);
     expect(composer.right).toBe(user.right + 13);
     expect(placeholder.left - composer.left).toBe(44);
     expect(composer.right - send.right).toBe(8);
-    expect(permission.right).toBe(send.right);
+    expect(model.right).toBe(send.right);
     expect(task.left).toBe(prose.left + 32);
     expect((await horizontalBounds(typed)).left).toBe(placeholder.left);
     await page.setViewportSize({ width, height: 480 });
@@ -129,7 +129,7 @@ for (const width of [1180, 420]) {
     const bar = await horizontalBounds(page.getByTestId("composer-bar"));
     const stackedEditor = await horizontalBounds(editor);
     const stackedSend = await horizontalBounds(page.getByTestId("send"));
-    const stackedPermission = await horizontalBounds(page.getByTestId("permission-menu"));
+    const stackedModel = await horizontalBounds(page.getByTestId("agent-menu"));
     const edBox = await editor.boundingBox();
     const sendBox = await page.getByTestId("send").boundingBox();
     expect((await horizontalBounds(typed)).left).toBe(prose.left);
@@ -137,7 +137,7 @@ for (const width of [1180, 420]) {
     expect(stackedEditor.right).toBeLessThanOrEqual(bar.right - 4);
     expect(stackedEditor.right - stackedEditor.left).toBeGreaterThan((bar.right - bar.left) - 12);
     expect((edBox?.y ?? 0) + (edBox?.height ?? 0)).toBeLessThanOrEqual(sendBox?.y ?? 0);
-    expect(stackedPermission.right).toBe(stackedSend.right);
+    expect(stackedModel.right).toBe(stackedSend.right);
     expect(warnings).toEqual([]);
   });
 }
@@ -189,6 +189,18 @@ test("soft wrapping moves the draft above the buttons and releases it when space
   await expect(bar).toHaveCSS("height", "44px");
   await expect(editor.locator("textarea")).toBeFocused();
   await expect(editor).toContainText(draft);
+});
+
+test("a single-line draft leaves nothing to scroll whatever its Markdown", async ({ page }) => {
+  await openSeededThread(page);
+  const editor = page.getByTestId("composer-input");
+  for (const draft of ["Plain 你好", "Mixed **bold** and `code`", "1. First item", "- Bullet", "# Heading"]) {
+    await editor.locator("textarea").fill(draft);
+    await expect(page.getByTestId("composer-bar")).toHaveCSS("height", "44px");
+    await expect.poll(() => editor.evaluate((node) => [...node.querySelectorAll("*")]
+      .filter((part) => part.tagName !== "TEXTAREA" && /auto|scroll/.test(getComputedStyle(part).overflowY))
+      .map((part) => part.scrollHeight - part.clientHeight)), draft).toEqual([0]);
+  }
 });
 
 test("a wide run and a narrow run with the same character count use their measured widths", async ({ page }) => {

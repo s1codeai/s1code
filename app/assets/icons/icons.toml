@@ -385,12 +385,6 @@ family = "ai"
 micro = false
 
 [[icon]]
-name = "reset"
-meaning = "恢复默认"
-family = "action"
-micro = false
-
-[[icon]]
 name = "zap"
 meaning = "快速模式"
 family = "object"

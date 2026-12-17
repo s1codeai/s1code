@@ -1,4 +1,4 @@
-import { computed, effect, resource, signal, untracked, View, type JSX, type Modifiers, type Point, type ViewRef } from "nsh";
+import { computed, effect, resource, Scroll, signal, untracked, View, type JSX, type Modifiers, type Point, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { nextFrame, pending, wait } from "../../lib/timers";
@@ -356,7 +356,9 @@ export function ComposerBar(props: {
         </Popover>
         <Frame kind={tall() ? "composer-stacked" : "composer"} testID={props.barID}>
           <DraftAttachments envId={props.envId} items={media()} onRemove={editor.removeAttachment} testID={`${props.barID}-attachments`} />
-          <View
+          <Scroll
+            bounces={false}
+            scrollbar={false}
             class="min-w-0"
             classList={{ "flex-1": !tall(), "mb-2 w-full pr-1": tall() }}
             style={tall() ? undefined : { marginLeft: props.attachments ? 28 : 0 }}
@@ -377,7 +379,7 @@ export function ComposerBar(props: {
                 }
               }}
             />
-          </View>
+          </Scroll>
           <If when={props.attachments}>
             <View class="absolute bottom-[7px] left-[7px] shrink-0">
               <PlusButton

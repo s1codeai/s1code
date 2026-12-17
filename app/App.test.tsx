@@ -20,11 +20,12 @@ test("a completed fake turn ends with a collapsed turn and the answer, without a
   expect(texts).not.toContain("1 file changed");
   expect(app.count("id:file-list")).toBe(0);
   expect(app.count("id:working")).toBe(0);
-  const permission = app.layout("id:permission-menu")!;
+  const model = app.layout("id:agent-menu")!;
   const controls = app.layout("id:composer-controls")!;
   const bar = app.layout("id:composer-bar")!;
-  expect(controls.x + controls.width - (permission.x + permission.width)).toBeLessThanOrEqual(10);
+  expect(controls.x + controls.width - (model.x + model.width)).toBeLessThanOrEqual(10);
   expect(controls.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+  expect(app.shows("id:permission-menu")).toBe(false);
   expect(texts).not.toContain("Approvals");
   expect(texts.some((text) => text.includes("Fixed."))).toBe(true);
   expect(texts).not.toContain("Allow once");

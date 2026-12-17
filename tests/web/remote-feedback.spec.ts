@@ -71,14 +71,14 @@ test("a new chat opens in the place its launch was shown and leaves the caret in
   const places = async (...parts: Locator[]) => Promise.all(parts.map((part) => part.boundingBox()));
   const held = "A chat that waits for its host";
   await begin(held);
-  const launch = [page.getByTestId("launch-title"), page.getByTestId("launch-bubble-text"), page.getByTestId("launch-composer-bar"), page.getByTestId("launch-agent-menu"), page.getByTestId("permission-menu")];
+  const launch = [page.getByTestId("launch-title"), page.getByTestId("launch-bubble-text"), page.getByTestId("launch-composer-bar"), page.getByTestId("launch-agent-menu")];
   for (const part of launch) await expect(part).toBeVisible();
   await expect(launch[0]).toHaveAccessibleName(held);
   const before = await places(...launch);
   await expect.poll(() => gates.length).toBe(1);
   gates[0].resolve();
   await expect(said(held)).toHaveCount(1);
-  const chat = [page.getByTestId("thread-title"), said(held), page.getByTestId("composer-bar"), page.getByTestId("agent-menu"), page.getByTestId("permission-menu")];
+  const chat = [page.getByTestId("thread-title"), said(held), page.getByTestId("composer-bar"), page.getByTestId("agent-menu")];
   expect(await places(...chat)).toEqual(before);
   hold = false;
   const quick = "A chat whose host answers at once";
@@ -537,26 +537,38 @@ test("a message sent right after a settings change shows at once and never runs 
   const editor = page.getByTestId("composer-input");
   const permission = page.getByTestId("permission-menu");
   const bubble = (text: string) => chat.getByText(text, { exact: true }).filter({ visible: true });
+  const withPicker = async <T,>(use: () => Promise<T>) => {
+    await page.getByTestId("agent-menu").click();
+    await expect(page.getByTestId("picker-card")).toBeVisible();
+    const result = await use();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("picker-card")).toBeHidden();
+    return result;
+  };
   const choose = async (mode: string) => {
     const change = nextChange();
-    await permission.click();
-    await page.getByTestId(`permission-${mode}`).click();
+    await withPicker(async () => {
+      await permission.click();
+      await page.getByTestId(`permission-${mode}`).click();
+      await expect(page.getByTestId(`permission-${mode}`)).toBeHidden();
+    });
     return change;
   };
+  const showsPermission = (name: string | RegExp) => withPicker(() => expect(permission).toHaveAccessibleName(name));
   const say = async (text: string) => {
     await editor.locator("textarea").fill(text);
     await editor.locator("textarea").press("Enter");
     await expect(bubble(text)).toHaveCount(1);
     await expect(editor).not.toContainText(text);
   };
-  const before = await permission.getAttribute("aria-label");
+  const before = await withPicker(() => permission.getAttribute("aria-label"));
 
   const refused = await choose("autoAcceptEdits");
-  await expect(permission).toHaveAccessibleName(/Auto-edit/);
+  await showsPermission(/Auto-edit/);
   await say("Use the new permission");
   await expect(page.getByTestId(/^delivery-/).filter({ visible: true })).toContainText("Waiting for host to confirm");
   refused.refuse();
-  await expect(permission).toHaveAccessibleName(before ?? "");
+  await showsPermission(before ?? "");
   await expect(page.getByTestId(/^delivery-/)).toContainText("Not sent: The new chat settings weren't applied");
   await page.getByRole("button", { name: "Return to draft" }).click();
   await expect(editor).toContainText("Use the new permission");
@@ -571,7 +583,7 @@ test("a message sent right after a settings change shows at once and never runs 
   await expect(page.getByTestId(/^bubble-local/)).toHaveCount(0);
   await expect(page.getByTestId(/^delivery-/)).toHaveCount(0);
   expect(sent).toEqual(["change", "change", "Use it this time"]);
-  await expect(permission).toHaveAccessibleName(/Auto-edit/);
+  await showsPermission(/Auto-edit/);
 
   await archiveThread(page, title);
 });

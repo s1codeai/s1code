@@ -41,21 +41,6 @@ export function SpeedButton(props: { model?: ModelView; kind?: string; tier: str
   );
 }
 
-export function ResetButton(props: { disabled: boolean; onPress: () => void }) {
-  return (
-    <Pressable
-      testID="picker-reset"
-      shape="emote"
-      label={t("picker.reset")}
-      disabled={props.disabled}
-      tooltip={<Tip label={t("picker.reset")} placement="top" />}
-      onPress={props.onPress}
-    >
-      <Icon name="reset" size={16} tone="3" hoverTone="1" />
-    </Pressable>
-  );
-}
-
 function RunningLoop() {
   const dash = loopedValue(() => true, -16, 1000);
   return (

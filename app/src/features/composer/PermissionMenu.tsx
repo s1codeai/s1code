@@ -20,13 +20,13 @@ export function PermissionMenu(props: PermissionMenuProps) {
   const shown = () => supportedMode(props.modes.filter(within), props.mode);
   const label = () => [t("composer.permission"), permissionLabel(shown())].join(", ");
   const none = () => (
-    <Pressable testID="permission-menu" shape="round" label={t("composer.permission")} disabled
+    <Pressable testID="permission-menu" shape="emote" label={t("composer.permission")} disabled
       tooltip={<Tip label={t("picker.noPermission")} placement="top" />} onPress={() => {}}>
-      <Icon name="shield" size={14} tone="3" />
+      <Icon name="shield" size={16} tone="3" />
     </Pressable>
   );
   return (
-    <View class="size-6 shrink-0">
+    <View class="size-7 shrink-0">
       <If when={props.modes.length > 0} else={none()}><Menu
         label={t("composer.permission")}
         align="end"
@@ -36,11 +36,9 @@ export function PermissionMenu(props: PermissionMenuProps) {
           <MenuIconTrigger
             testID="permission-menu"
             icon={permissionIcons[shown()]}
-            size={24}
-            iconSize={14}
-            variant="round"
+            size={28}
             label={label()}
-            hitSlop={isNarrow() ? 10 : 0}
+            hitSlop={isNarrow() ? 8 : 0}
             tooltip={<Tip label={permissionLabel(shown())} placement="top" />}
           />
         }
