@@ -119,8 +119,14 @@ for (const locale of ["en", "zh-CN"]) {
       if (shot === "web-search") {
         expect(app.texts()).toContain("Convert a source line into a key and value.");
         expect(app.texts()).toContain(locale === "en" ? "Search result" : "搜索结果");
-        await app.press("role:button[Parser documentation]");
+        const external = locale === "en" ? "Open in system browser" : "在系统浏览器中打开";
+        const panel = locale === "en" ? "Open in side panel" : "在右侧面板打开";
+        await app.rightClick("role:button[Parser documentation]");
+        await app.waitFor(`role:menuitem[${external}]`);
+        expect(app.enabled(`role:menuitem[${panel}]`)).toBe(true);
+        await app.press(`role:menuitem[${external}]`);
         await app.waitUntil(() => app.openedUrls().includes("https://example.com/parser"));
+        await app.waitFor(`role:menuitem[${external}]`, { state: "gone" });
       }
       await capture(shot);
       await app.press(row);
