@@ -1,6 +1,7 @@
-import type { JSX } from "nsh";
+import type { JSX, Modifiers } from "nsh";
 import { TextView, type TextViewDocument, type TextViewInline } from "nsh/base";
 import { bodyText } from "./styles";
+import { HOST_LINK, routeLinks, type MessageLinks } from "./MessageLinks";
 import { markdownParts } from "./Markdown";
 import { Mention, type MentionHint, type MentionKind } from "./Mention";
 
@@ -38,7 +39,7 @@ function messageDocument(parts: MessagePart[]): TextViewDocument {
   return { blocks: [{ type: "paragraph", content }] };
 }
 
-export function MessageText(props: { parts: MessagePart[]; testID?: string; onLinkPress?: (url: string) => void }) {
+export function MessageText(props: { parts: MessagePart[]; testID?: string; hostLinks?: MessageLinks; onLinkPress?: (url: string, modifiers: Modifiers) => void }) {
   const mention = (index: string | undefined) => {
     const part = props.parts[Number(index)];
     return part?.kind === "text" ? undefined : part;
@@ -47,11 +48,12 @@ export function MessageText(props: { parts: MessagePart[]; testID?: string; onLi
     <TextView
       testID={props.testID}
       selectable
-      document={messageDocument(props.parts)}
+      document={routeLinks(messageDocument(props.parts), props.hostLinks)}
       class={`text-fg-1 ${bodyText()}`}
       classes={{ ...markdownParts, root: "text-fg-1", paragraph: "text-fg-1" }}
-      onLinkPress={({ url }) => props.onLinkPress?.(url)}
-      renderCustom={(node) => (
+      onLinkPress={({ url, modifiers }) => props.onLinkPress?.(url, modifiers)}
+      renderCustom={(node) => node.name === HOST_LINK && props.hostLinks && node.attributes?.url
+        ? props.hostLinks.render(node.attributes.url, node.text ?? node.attributes.url) : (
         <If when={mention(node.attributes?.index)}>
           {(part) => {
             const value = part();

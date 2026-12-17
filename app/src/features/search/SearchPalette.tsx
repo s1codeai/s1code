@@ -21,7 +21,10 @@ import { openPairDialog } from "../environments/actions";
 import { localEnvironmentAvailable, localEnvironmentEntry } from "../environments/LocalEnvironment";
 import { canOpenPullRequestThread, openPullRequestThread } from "../newthread/PullRequestThreadDialog";
 import { draftGitTarget } from "../newthread/git";
+import { annotateCurrent, openRecentBrowser } from "../workbench/browser/state";
+import { activeWorkbenchPane } from "../../shared/panes";
 import { openProviderSettings, openSourceControlSettings } from "../settings/SettingsView";
+import { browserSettingsPage, browserSettingsRows } from "../settings/pages/Browser";
 import { diffSettingsPage, diffSettingsRows } from "../settings/pages/Diffs";
 import { sourceControlRows } from "../settings/pages/SourceControl";
 import { submodulesEntry } from "../settings/pages/Workspaces";
@@ -176,16 +179,21 @@ function appCommands(): PaletteCommand[] {
   ];
 }
 
-function diffSettings(): PaletteCommand[] {
-  const group = t("settings.page.diffs");
-  return (hasQuery() ? [diffSettingsPage, ...diffSettingsRows()] : []).map((entry) => ({
-    id: `setting:${entry.id}`, label: entry.label(), group, icon: "diff",
+function panelSettings(): PaletteCommand[] {
+  if (!hasQuery()) return [];
+  const panels = [
+    { name: "diffs", page: diffSettingsPage, rows: diffSettingsRows, icon: "diff" },
+    { name: "browser", page: browserSettingsPage, rows: browserSettingsRows, icon: "web" },
+  ] as const;
+  return panels.flatMap(({ name, page, rows, icon }) => [page, ...rows()].map((entry) => ({
+    id: `setting:${entry.id}`, label: entry.label(), group: page.label(), icon,
     keywords: (["en", "zh-CN"] as const).flatMap(entry.terms),
     run: () => {
       setSettingsOpen(true);
-      openSetting("diffs", entry === diffSettingsPage ? undefined : entry.id);
+      if (entry === page) openSetting(name);
+      else openSettingEntry(name, entry);
     },
-  }));
+  })));
 }
 
 function workbenchCommands(active: ThreadView | undefined): PaletteCommand[] {
@@ -207,9 +215,12 @@ function workbenchCommands(active: ThreadView | undefined): PaletteCommand[] {
     { id: "action:details", label: detailsOpen() ? t("details.hide") : t("details.show"), group, shortcut: shortcuts.details, icon: "details", run: toggleDetails },
     { id: "action:maximize", label: t("workbench.maximize"), group, shortcut: shortcuts.maximize, icon: "maximize", run: toggleWorkbenchMaximized },
     ...(active && compactSupported(active) ? [compact] : []),
+    ...(active ? [{ id: "action:browser", label: t("browser.recent"), group, icon: "web" as const, disabled: launcherBlocked("browser") !== null,
+      run: () => void openRecentBrowser(active) }] : []),
+    ...(activeWorkbenchPane()?.kind === "browser" ? [{ id: "action:annotate", label: t("browser.annotate"), group, icon: "rename" as const, run: annotateCurrent }] : []),
     ...launcherEntries().map((entry): PaletteCommand => ({
       id: `action:launch-${entry.kind}`,
-      label: entry.label(),
+      label: entry.kind === "browser" ? t("browser.newTab") : entry.label(),
       group,
       shortcut: entry.shortcut,
       disabled: launcherBlocked(entry.kind) !== null,
@@ -288,7 +299,7 @@ function gitCommands(active: ThreadView | undefined, draft: GitInitTarget | unde
 function paletteCommands(draft: GitInitTarget | undefined, chats: PaletteCommand[]): PaletteCommand[] {
   const active = currentThread();
   return [
-    ...appCommands(), ...gitSettings(), ...gitCommands(active, draft), ...diffSettings(),
+    ...appCommands(), ...gitSettings(), ...gitCommands(active, draft), ...panelSettings(),
     ...chats, ...workspaceCommands(), ...workbenchCommands(active), ...providerCommands(),
   ];
 }

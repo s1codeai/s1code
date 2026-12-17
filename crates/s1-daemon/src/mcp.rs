@@ -71,8 +71,12 @@ impl Mcp {
 
     pub fn mount(&self, thread: &ThreadSummary, kind: AgentKind) -> Option<Mount> {
         let url = self.endpoint()?.to_owned();
-        let mut capabilities: BTreeSet<Capability> =
-            [Capability::Orchestration, Capability::Worktree].into();
+        let mut capabilities: BTreeSet<Capability> = [
+            Capability::Orchestration,
+            Capability::Worktree,
+            Capability::Browser,
+        ]
+        .into();
         if roster::offers_background_wait(kind) {
             capabilities.insert(Capability::BackgroundWait);
         }

@@ -130,6 +130,7 @@ pub struct SelectionContextView {
     pub context_id: String,
     pub result_format: Option<ResultFormat>,
     pub source_item_id: Option<String>,
+    pub browser_tab_id: Option<String>,
     pub title: String,
     pub range: String,
     pub excerpt: String,
@@ -142,6 +143,7 @@ impl From<&ContextRecord> for SelectionContextView {
     fn from(record: &ContextRecord) -> Self {
         let mut result_format = None;
         let mut source_item_id = None;
+        let mut browser_tab_id = None;
         let (title, range, excerpt, line_start, line_end) = match record {
             ContextRecord::Result {
                 label,
@@ -153,6 +155,16 @@ impl From<&ContextRecord> for SelectionContextView {
                 result_format = Some((*format).into());
                 source_item_id = Some(item_id.clone());
                 (label.clone(), String::new(), text.clone(), None, None)
+            }
+            ContextRecord::Browser {
+                label,
+                tab_id,
+                text,
+                ..
+            } => {
+                browser_tab_id = Some(tab_id.clone());
+                let (range, excerpt) = s1_client_core::browser::note_preview(text);
+                (label.clone(), range, excerpt, None, None)
             }
             ContextRecord::Terminal {
                 terminal_label,
@@ -187,6 +199,7 @@ impl From<&ContextRecord> for SelectionContextView {
             context_id: record.context_id().to_owned(),
             result_format,
             source_item_id,
+            browser_tab_id,
             title,
             range,
             excerpt,
@@ -227,6 +240,7 @@ pub struct ItemView {
     pub files: Option<u32>,
     pub preview: String,
     pub push_hook_approval_unavailable: bool,
+    pub browser_tab_id: Option<String>,
     pub tool: String,
     pub images: Vec<ImageView>,
     pub viewed_image: Option<String>,
@@ -564,13 +578,15 @@ fn generic_tool(
         view.web_results = WebResult::from_array(&result["web_results"]).bridge();
         if view.web_results.is_empty() {
             view.preview = generic_preview(result);
-            view.push_hook_approval_unavailable =
-                serde_json::from_str::<serde_json::Value>(&view.preview).is_ok_and(|error| {
-                    use s1_protocol::pull_request::tools::PullRequestForgeFailureCode;
-                    error["_tag"] == "PullRequestForgeError"
-                        && error["code"]
-                            == PullRequestForgeFailureCode::PushHookApprovalUnavailable.as_str()
-                });
+            if let Ok(data) = serde_json::from_str::<serde_json::Value>(&view.preview) {
+                use s1_protocol::pull_request::tools::PullRequestForgeFailureCode;
+                view.push_hook_approval_unavailable = data["_tag"] == "PullRequestForgeError"
+                    && data["code"]
+                        == PullRequestForgeFailureCode::PushHookApprovalUnavailable.as_str();
+                if tool.contains("preview_") {
+                    view.browser_tab_id = data["tabId"].as_str().map(str::to_owned);
+                }
+            }
         }
         view.images = result_images(result);
     }

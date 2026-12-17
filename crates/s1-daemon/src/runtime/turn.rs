@@ -689,6 +689,9 @@ impl Runtime {
         {
             tracing::error!(thread = %self.thread_id, %error, "background note delivery save failed");
         }
+        if let Some(engine) = self.shared.engine.upgrade() {
+            engine.browsers.release_agent(&self.thread_id);
+        }
         self.capture_checkpoint(turn);
         let shared = self.shared.clone();
         let thread = self.thread_id.clone();

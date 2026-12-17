@@ -17,6 +17,8 @@ import { openSideChat } from "../../shared/panes";
 import { threadImageResolver } from "./images";
 import { childFor, childStatus, delegationStatus, type SubagentStatus } from "./describe";
 import { resultPreview } from "./preview";
+import { openLink } from "./open";
+import { remoteLinks } from "./WebLinks";
 import { ThreadScopeContext } from "./scope";
 import { focusRing, rowHover } from "../../ui/styles";
 
@@ -121,7 +123,8 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
               when={expanded()}
               else={<Txt testID="subagent-result" size="small" tone="3" inFlow={expandable()} lines={interactive() ? 1 : undefined}>{summary()}</Txt>}
             >
-              <Markdown testID="subagent-result" size="small" text={result()} resolveImage={threadImageResolver(envId(), threadId() ?? scope.threadId())} />
+              <Markdown testID="subagent-result" size="small" text={result()} hostLinks={remoteLinks(child() ?? scope.selection())}
+                onLinkPress={(url, modifiers) => openLink(url, modifiers, child() ?? scope.thread())} resolveImage={threadImageResolver(envId(), threadId() ?? scope.threadId())} />
             </If>
           )}
         </If>

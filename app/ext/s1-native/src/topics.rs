@@ -39,7 +39,7 @@ impl<K, T> Default for Keyed<K, T> {
 }
 
 impl<K: Eq + Hash + Clone, T: CallbackArgs + Clone + 'static> Keyed<K, T> {
-    fn add(&mut self, key: K, listener: Callback<T>) -> u64 {
+    pub(crate) fn add(&mut self, key: K, listener: Callback<T>) -> u64 {
         self.next += 1;
         self.items
             .entry(key)
@@ -48,7 +48,7 @@ impl<K: Eq + Hash + Clone, T: CallbackArgs + Clone + 'static> Keyed<K, T> {
         self.next
     }
 
-    fn remove(&mut self, key: &K, id: u64) {
+    pub(crate) fn remove(&mut self, key: &K, id: u64) {
         if let Some(list) = self.items.get_mut(key) {
             list.retain(|(entry, _)| *entry != id);
             if list.is_empty() {
@@ -61,11 +61,11 @@ impl<K: Eq + Hash + Clone, T: CallbackArgs + Clone + 'static> Keyed<K, T> {
         self.items.keys()
     }
 
-    fn has(&self, key: &K) -> bool {
+    pub(crate) fn has(&self, key: &K) -> bool {
         self.items.contains_key(key)
     }
 
-    fn post(&self, key: &K, build: impl FnOnce() -> T) {
+    pub(crate) fn post(&self, key: &K, build: impl FnOnce() -> T) {
         let Some(((_, last), others)) = self.items.get(key).and_then(|list| list.split_last())
         else {
             return;

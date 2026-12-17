@@ -2,6 +2,7 @@ pub mod acp_registry;
 pub mod attachment;
 pub mod background;
 pub mod branch_picker;
+pub mod browser;
 pub mod change;
 pub mod draft;
 pub mod env;

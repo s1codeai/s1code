@@ -166,6 +166,25 @@ impl Bulk {
         }
     }
 
+    pub(super) async fn picture(&self, frame: EventFrame, budget: OwnedSemaphorePermit) -> bool {
+        let message = ServerMessage::Event(frame);
+        match self.flow.pack(&message).await {
+            Ok(message) => self
+                .sender
+                .send(Parcel {
+                    message,
+                    budget,
+                    priority: Priority::Background,
+                })
+                .await
+                .is_ok(),
+            Err(error) => {
+                tracing::error!(%error,"encoding browser frame failed");
+                false
+            }
+        }
+    }
+
     pub(super) async fn send(&self, message: ServerMessage, history: bool) {
         let message = match self.flow.pack(&message).await {
             Ok(message) => message,
@@ -387,6 +406,7 @@ impl Outbox {
             None => Priority::Control,
             Some(StreamId::Env | StreamId::Thread(_)) => Priority::Stream,
             Some(StreamId::Terminal(_)) => Priority::Terminal,
+            Some(StreamId::Browser(_) | StreamId::BrowserTabs(_)) => Priority::Background,
         };
         self.post(message, priority, stream, None).await
     }

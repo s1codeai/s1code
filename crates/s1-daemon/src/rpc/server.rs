@@ -1,3 +1,4 @@
+mod browser;
 mod desktop;
 mod timeline;
 
@@ -14,6 +15,11 @@ use std::sync::Arc;
 use crate::sync::LockExt;
 
 use s1_protocol::ids::ThreadId;
+use s1_protocol::ops::{
+    BrowserAct, BrowserAttach, BrowserClose, BrowserDetach, BrowserInspect, BrowserOpen,
+    BrowserUnwatch, BrowserWatch,
+};
+tokio::task_local! { pub(crate) static BROWSER_VIEWER: uuid::Uuid; }
 
 use s1_protocol::ops::{
     DaemonInfoGet, DaemonReleaseGet, DaemonRestart, DaemonStop, DaemonUpdate, Empty, EnvSubscribe,
@@ -62,6 +68,10 @@ impl SendOrder {
                 let id = s1_protocol::ids::TerminalId::from_raw(id("terminal_id")?);
                 (StreamId::Terminal(id), true)
             }
+            BrowserAct::NAME | BrowserClose::NAME | BrowserInspect::NAME => {
+                let tab = s1_protocol::ids::BrowserId::from_raw(id("tab_id")?);
+                (StreamId::Browser(tab), request.op != BrowserInspect::NAME)
+            }
             _unordered => return None,
         };
         self.0
@@ -101,6 +111,10 @@ pub(crate) const SESSION_OPS: &[&str] = &[
     ThreadUnsubscribe::NAME,
     TerminalAttach::NAME,
     TerminalDetach::NAME,
+    BrowserAttach::NAME,
+    BrowserDetach::NAME,
+    BrowserWatch::NAME,
+    BrowserUnwatch::NAME,
     ThreadHistory::NAME,
 ];
 
@@ -248,6 +262,7 @@ pub(crate) async fn handle(
     if let Some(owner) = client.desktop_owner {
         client.engine.unregister_desktop_update(owner);
     }
+    client.engine.browsers.release(client.viewer);
     drop(client);
     if tokio::time::timeout(REPLY_FLUSH_GRACE, &mut writer_task)
         .await
@@ -279,6 +294,7 @@ fn start_client(
     let writer_task = tokio::spawn(Outbox::new(writer, flow.clone()).run(engine.clone(), lines));
     let lagged = Arc::new(Notify::new());
     let client = Client {
+        viewer: uuid::Uuid::new_v4(),
         engine,
         out,
         handoffs,
@@ -308,6 +324,7 @@ fn start_client(
 }
 
 struct Client {
+    viewer: uuid::Uuid,
     bulk: Arc<Bulk>,
     flow: Arc<Flow>,
     engine: Arc<Engine>,
@@ -470,23 +487,25 @@ impl Client {
             )
     }
 
-    async fn on_request(&mut self, request: Request) {
+    fn authorize_request(&self, request: &Request) -> Result<bool, RpcError> {
         if !self.permits_op(&request.op) {
-            self.reply(
-                &request.id,
-                Err(RpcError::new(ErrorCode::HandshakeRequired)),
-            )
-            .await;
-            return;
+            return Err(ErrorCode::HandshakeRequired.into());
         }
-        let redact = match &self.principal {
-            Principal::LocalOwner | Principal::DebugWeb => false,
+        match &self.principal {
+            Principal::LocalOwner | Principal::DebugWeb => Ok(false),
             Principal::PairedClient { grants, .. } => {
-                if let Err(error) = crate::remote::permissions::authorize(grants, &request) {
-                    self.reply(&request.id, Err(error)).await;
-                    return;
-                }
-                !grants.contains(s1_protocol::remote::Scope::Providers)
+                crate::remote::permissions::authorize(grants, request)?;
+                Ok(!grants.contains(s1_protocol::remote::Scope::Providers))
+            }
+        }
+    }
+
+    async fn on_request(&mut self, request: Request) {
+        let redact = match self.authorize_request(&request) {
+            Ok(redact) => redact,
+            Err(error) => {
+                self.reply(&request.id, Err(error)).await;
+                return;
             }
         };
         match request.op.as_str() {
@@ -554,6 +573,10 @@ impl Client {
                 });
                 self.reply(&request.id, result).await;
             }
+            BrowserAttach::NAME
+            | BrowserDetach::NAME
+            | BrowserWatch::NAME
+            | BrowserUnwatch::NAME => self.browser_stream(&request).await,
             TerminalAttach::NAME => self.terminal_attach(&request).await,
             TerminalDetach::NAME => {
                 let result = request.params::<TerminalDetach>().map(|p| {
@@ -659,6 +682,8 @@ impl Client {
                 | s1_protocol::ops::MessageDispatch::NAME
                 | s1_protocol::ops::ThreadUpdate::NAME
                 | s1_protocol::ops::TerminalList::NAME
+                | BrowserAct::NAME
+                | BrowserOpen::NAME
                 | s1_protocol::ops::TerminalOpen::NAME
                 | s1_protocol::ops::TerminalWrite::NAME
                 | s1_protocol::ops::TerminalResize::NAME
@@ -692,6 +717,7 @@ impl Client {
         let operations = operations.clone();
         let bulk = Arc::downgrade(&self.bulk);
         let ordered = self.order.reserve(&request);
+        let viewer = self.viewer;
         let received = std::time::Instant::now();
         tokio::spawn(async move {
             let _queued = queued;
@@ -716,7 +742,9 @@ impl Client {
                     .await
                     .and_then(|v| v)
             } else {
-                SETUP_OWNER.scope(owner, engine.handle(&request)).await
+                BROWSER_VIEWER
+                    .scope(viewer, SETUP_OWNER.scope(owner, engine.handle(&request)))
+                    .await
             };
             drop(_daemon);
             drop(turn);
@@ -780,6 +808,8 @@ impl Client {
                 match &self.principal {
                     Principal::PairedClient { grants, .. } => {
                         hello.settings_write = grants.contains(Scope::Settings);
+                        hello.capabilities.browser = grants.contains(Scope::BrowserRead)
+                            && grants.contains(Scope::BrowserOperate);
                         if let Some(access) = &mut hello.forge_access {
                             access.manage_links = grants.contains(Scope::Operate);
                             access.source_control = grants.contains(Scope::SourceControl);
@@ -1247,6 +1277,26 @@ mod admission_tests {
             }
             writer.abort();
         }
+    }
+
+    #[tokio::test]
+    async fn browser_inspection_observes_earlier_input_without_delaying_later_input() {
+        let mut order = SendOrder::default();
+        let mut reserve = |op: &str, tab: &str| {
+            let req = request(op, serde_json::json!({"tab_id":tab}));
+            Box::pin(order.reserve(&req).unwrap())
+        };
+        let input = reserve(BrowserAct::NAME, "a").await;
+        let mut inspect = reserve(BrowserInspect::NAME, "a");
+        let mut next = reserve(BrowserAct::NAME, "a");
+        let mut context = Context::from_waker(Waker::noop());
+        assert!(inspect.as_mut().poll(&mut context).is_pending());
+        assert!(next.as_mut().poll(&mut context).is_pending());
+        let mut other = reserve(BrowserInspect::NAME, "b");
+        assert!(other.as_mut().poll(&mut context).is_ready());
+        drop(input);
+        assert!(inspect.await.is_none());
+        assert!(next.as_mut().poll(&mut context).is_ready());
     }
 
     #[tokio::test]

@@ -45,7 +45,7 @@ Every diagnostic names its rule and the fix, so this table only says where each 
 
 Production clippy is a second pass over library and binary targets only, so tests stay free to use `unwrap()` and long scenarios. Its lints live in `scripts/clippy-production.sh`, which `xtask` and CI both call: no function over 100 lines, no `unwrap()`, and no `_` arm that stands for a single enum variant. Select the targets the package has. Run `scripts/clippy-production.sh -p xtask --bins` for the runner, `scripts/clippy-production.sh -p s1-client-core --lib` for a library or both flags for a package with both targets. For the bridge use `scripts/clippy-production.sh --manifest-path app/ext/s1-native/Cargo.toml --target-dir app/target --lib`.
 
-The copy check uses the merge base with `origin/main` locally. On a pull request the lint job fetches the merge commit and both parents, then passes the base SHA in `S1_LINT_BASE`. A missing explicit base fails the check. In a checkout without an upstream, use `S1_LINT_BASE=<commit-sha> cargo xtask lint-app` to check a specific change.
+The copy check uses the merge base with `origin/main` locally. On a pull request, `Lint` uses the checked-out merge commit’s first parent as `S1_LINT_BASE`, matching `Changes`. If the base branch advances while the job queues, the event’s original SHA can be absent from the shallow checkout. A missing explicit base fails the check. In a checkout without an upstream, use `S1_LINT_BASE=<commit-sha> cargo xtask lint-app` to check a specific change.
 
 Generated files are never edited by hand:
 
@@ -79,7 +79,7 @@ Standing exceptions:
 - The app jobs run `target/debug/xtask` instead of `cargo xtask`: `cargo run` changes the environment its child inherits (on Linux it prepends Cargo's library directories to `LD_LIBRARY_PATH`), and every Cargo build that `xtask` then starts misses the cache (the first daemon build in a shard took 50 s).
 - CI builds without debug info (`CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_PROFILE_TEST_DEBUG=0`): smaller caches and faster links.
 - Every job that builds the same units must invoke Cargo with the same package selection and features as the warm job, or the cache misses: `-p` versus `--workspace` changes feature unification.
-- The `Browser test` shards start the daemon build in the background so it overlaps with `npm ci` and the browser install; `scripts/web-daemon.mjs` then waits on Cargo's lock instead of building again.
+- The `Browser test` shards start the daemon build alongside `npm ci` and the Playwright browser install. `scripts/web-daemon.mjs` then waits on Cargo's lock. Playwright drives the workbench with its cached shell. For the local and paired preview daemons, CI first renders a small page in the runner's system Chrome with its sandbox enabled and passes that executable through `S1_BROWSER_EXECUTABLE`. A launch failure appears in the Chrome step with its stderr, before the panel tests run.
 - No macOS runners: hosted macOS arm64 runners repeatedly failed to pick up jobs. NSH's headless test runner depends on no platform crate, so `check-app` gives the same result on Linux.
 - `.github/workflows/agent-context-budget.yml` compares the byte counts of the injected orchestration prompts and tool catalog with the merge base and requires the `agent-context-increase` label on growth.
 
@@ -143,6 +143,10 @@ The client's wasm dependency graph must not contain `wasm-bindgen` (ARCHITECTURE
 - `dev.log` mentions an internal `open in a browser` port. Ignore it; that page cannot reach the daemon.
 - `scripts/web.sh <port> [--fixture schema-v7]` is the disposable variant that `tests/web` uses. Send `SIGUSR1` to its printed PID to cut daemon connections; send it again to resume.
 - `t3.json` registers `Dev`, `Stop Dev`, and a `Setup Worktree` action (`scripts/setup-worktree.sh`: toolchain check, `cargo fetch --locked`, port claim; it builds nothing).
+
+On macOS the daemon uses `chrome-headless-shell` from PATH or, on first open, installs a pinned Chrome for Testing shell under its own `tools/chrome-headless-shell` directory. The archive is verified with SHA-256 before extraction. Linux and Windows hosts prefer an installed Chromium browser and also have a pinned fallback. Update the version and all archive checksums together in `crates/s1-daemon/src/browser/runtime.rs`. The host still needs the browser's system libraries and sandbox support. For offline tests or a custom installation, point `S1_BROWSER_EXECUTABLE` at the absolute executable path. Pointing this override at a full macOS app can bring back a brief Dock icon. The Fake `browser` scenario accepts `probe=http://127.0.0.1:<port>` for an existing local site. Add `open` to make the agent open it through MCP. Use an isolated fixture and a port assigned by the OS for tests.
+
+Run `cargo test -p s1-daemon --test browser --test mcp browser -- --include-ignored --nocapture` for live CDP, input, recording, takeover and MCP timing. Run `S1_BROWSER_BENCH=1 npm --prefix tests/web test -- browser.spec.ts` to include pointer-to-decoded-frame samples and scrolling at 1× and 2×. The measurements use a local fixture and exclude model time.
 
 ### 5.3 Native Builds
 

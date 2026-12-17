@@ -1,5 +1,7 @@
 import { colorScheme, computed, resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { IconButton } from "../../ui/IconButton";
+import { openRenderedPage, type WorkbenchPane } from "../../shared/panes";
 import { rememberRecent } from "../../lib/collections";
 import { watch } from "../../lib/reactive";
 import { isOnline } from "../../store/session";
@@ -12,26 +14,21 @@ import { scopedTestId, ThreadScopeContext } from "./scope";
 
 const heights = new Map<string, number>();
 
-export function HtmlRenderBlock(props: { itemId: string }) {
-  const scope = ThreadScopeContext();
-  const pointer = framePointer();
-  const snapshot = signal<{ key: string; text: string } | null>(null);
-  const render = () => scope.item(props.itemId)?.htmlRender ?? null;
+function useHtml(envId: () => string | null, threadId: () => string | null, attachmentId: () => string | undefined) {
   const identity = computed(() => {
-    const env = scope.envId();
-    const thread = scope.threadId();
-    const id = render()?.attachmentId;
+    const env = envId();
+    const thread = threadId();
+    const id = attachmentId();
     return env && thread && id ? JSON.stringify([env, thread, id]) : null;
   });
-  const height = () => heights.get(identity() ?? "") ?? render()?.height ?? 0;
-  const online = computed(() => isOnline(scope.envId() ?? ""));
+  const online = computed(() => isOnline(envId() ?? ""));
   const page = resource(identity, (key) => {
     const saved = recentHtml(key);
     if (saved != null) return { key, html: saved };
     if (!online()) return null;
-    const env = scope.envId();
-    const thread = scope.threadId();
-    const id = render()?.attachmentId;
+    const env = envId();
+    const thread = threadId();
+    const id = attachmentId();
     if (!env || !thread || !id) throw new Error("HTML attachment unavailable");
     return htmlRenderRead(env, thread, id, key).then((html) => {
       if (html == null) throw new Error("HTML attachment unavailable");
@@ -45,6 +42,29 @@ export function HtmlRenderBlock(props: { itemId: string }) {
     const current = page();
     return current && current.key === identity() ? renderDocument(current.html, colorScheme(), { watch: true }) : null;
   });
+  return { identity, page, document };
+}
+
+export function HtmlRenderPanel(props: { pane: Extract<WorkbenchPane, { kind: "render" }> }) {
+  const { page, document } = useHtml(() => props.pane.envId, () => props.pane.threadId, () => props.pane.attachmentId);
+  const height = signal(0);
+  const unavailable = () => <Txt size="small" tone="3">{t("render.pageUnavailable", { title: props.pane.title })}</Txt>;
+  return (
+    <View testID="render-panel" class="min-h-0 min-w-0 flex-1" onLayout={({ bounds }) => height.set(bounds.size.height)}>
+      <If when={height() > 0 ? document() : null} else={<If when={page.error()}>{unavailable()}</If>}>
+        {(html) => <RenderFrame testID="render-panel-frame" document={html()} label={props.pane.title} height={height()} fitHeight={height()} scrollable fallback={unavailable()} />}
+      </If>
+    </View>
+  );
+}
+
+export function HtmlRenderBlock(props: { itemId: string }) {
+  const scope = ThreadScopeContext();
+  const pointer = framePointer();
+  const snapshot = signal<{ key: string; text: string } | null>(null);
+  const render = () => scope.item(props.itemId)?.htmlRender ?? null;
+  const { identity, page, document } = useHtml(scope.envId, scope.threadId, () => render()?.attachmentId);
+  const height = () => heights.get(identity() ?? "") ?? render()?.height ?? 0;
   const title = () => render()?.title ?? "";
   const quote = () => {
     const source = t("result.htmlReference", { title: title(), id: render()?.attachmentId ?? "" });
@@ -92,7 +112,14 @@ export function HtmlRenderBlock(props: { itemId: string }) {
               preview={size => (
                 <RenderFrame testID={scopedTestId(scope, "render-enlarged")} document={html()} label={title()}
                   height={size().height} fitHeight={size().height} scrollable fallback={unavailable()} />
-              )} />
+              )}>
+                <IconButton icon="workbench" label={t("browser.openPanel")} size={24} iconSize={14} testID={scopedTestId(scope, "render-open-panel")}
+                  onPress={() => {
+                    const ref = scope.selection();
+                    const id = render()?.attachmentId;
+                    if (ref && id) openRenderedPage(ref, id, title());
+                  }} />
+            </ResultActions>
           </>
         )}
       </If>

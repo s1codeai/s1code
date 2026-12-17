@@ -63,6 +63,7 @@ impl Engine {
         for side in self.store().side_chats(thread_id)? {
             self.stop_runtime(&side.thread_id).await;
             self.terminals.close_thread(&side.thread_id);
+            self.browsers.close_thread(&side.thread_id);
             self.titles().cancel(&side.thread_id);
             self.store().delete_thread(&side.thread_id)?;
             self.hub().publish_env(&EnvEvent::ThreadRemoved {
@@ -71,6 +72,7 @@ impl Engine {
         }
         self.stop_runtime(thread_id).await;
         self.terminals.close_thread(thread_id);
+        self.browsers.close_thread(thread_id);
         let (_, _reservation) = self.reserve_thread(thread_id).await?;
         let thread = self.store().thread(thread_id)?;
         self.titles().cancel(thread_id);
@@ -300,6 +302,7 @@ impl Engine {
         }
         if thread.archived {
             self.terminals.close_thread(&thread.thread_id);
+            self.browsers.close_thread(&thread.thread_id);
             if !before.archived {
                 self.reload(&thread.thread_id);
                 self.request_worktree_cleanup();
@@ -336,6 +339,7 @@ impl Engine {
             let side = self.shared.update_thread(&patch, None)?;
             if archived {
                 self.terminals.close_thread(&side.thread_id);
+                self.browsers.close_thread(&side.thread_id);
                 self.reload(&side.thread_id);
             }
             self.hub().thread_upserted(&side);

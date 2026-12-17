@@ -335,6 +335,15 @@ mirror!(
         RollbackFailed,
         ContextTransferPending,
         ResultContextUnsupported,
+        BrowserUnavailable,
+        BrowserInstallFailed,
+        BrowserClosed,
+        BrowserControlled,
+        BrowserStale,
+        BrowserTimeout,
+        BrowserFailed,
+        BrowserBlocked,
+        BrowserProfileInUse,
         AttachmentRejected,
         HasRunningChildren,
         ChildStopFailed,
@@ -553,6 +562,52 @@ mirror!(
         Custom,
     }
 );
+
+use s1_protocol::browser as browsing;
+mirror!(
+    BrowserViewport = browsing::Viewport {
+        Fill,
+        Phone,
+        Tablet,
+        Desktop
+    }
+);
+mirror!(
+    BrowserAppearance = browsing::Appearance {
+        System,
+        Light,
+        Dark
+    }
+);
+mirror!(
+    BrowserOwner = browsing::Owner {
+        Available,
+        Agent,
+        You,
+        Viewer
+    }
+);
+mirror!(BrowserFrameRate = browsing::FrameRate { Fps30, Fps60 });
+mirror!(
+    BrowserLogKind = browsing::LogKind {
+        Console,
+        Warning,
+        Error,
+        Network
+    }
+);
+mirror!(
+    BrowserSearch = browsing::SearchEngine {
+        Google,
+        DuckDuckGo,
+        Bing,
+        Brave,
+        Kagi,
+        Ecosia,
+        Custom
+    }
+);
+mirror!(BrowserLinkTarget = browsing::LinkTarget { App, System });
 
 mirror!(DiffLayout = settings::DiffLayout { Stacked, Split });
 

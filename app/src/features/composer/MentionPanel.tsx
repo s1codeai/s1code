@@ -81,6 +81,7 @@ export function MentionChip(props: { id: string; label: string; envId: string })
     if (invocation) return invocation;
     if (model()) return "model";
     if (review()) return "diff";
+    if (props.id.includes("](s1-context://v1/browser/")) return "html";
     if (props.id.startsWith("[#")) return "pullRequest";
     if (terminal()) return "terminal";
     return file() ? "file" : "thread";

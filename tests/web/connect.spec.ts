@@ -90,7 +90,7 @@ const allScopes = [
   "orchestration:read", "orchestration:operate", "settings:write", "providers:manage",
   "relay:read", "relay:write", "relay:configure", "access:read", "access:write",
   "environment:maintain", "diagnostics:read", "terminal:read", "terminal:operate",
-  "source-control:write", "filesystem:read", "filesystem:write",
+  "preview:read", "preview:operate", "source-control:write", "filesystem:read", "filesystem:write",
 ];
 
 test("S1 Connect shows the switch as linking while the relay registers the machine", async ({ page }) => {

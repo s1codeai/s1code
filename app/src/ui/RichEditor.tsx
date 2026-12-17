@@ -54,7 +54,8 @@ export const markdownClasses: Record<MarkdownStyle, string> = {
 export type RichEditorProps = {
   editor: RichEditorSession;
   placeholder: string;
-  hasAttachmentButton: boolean;
+  hasAttachmentButton?: boolean;
+  annotation?: boolean;
   stacked?: boolean;
   roomy?: boolean;
   autoFocus?: boolean;
@@ -78,18 +79,19 @@ export function RichEditor(props: RichEditorProps) {
       onContentSizeChange={props.onContentSizeChange}
       pasteMaxSize={props.pasteMaxSize}
       onPasteFiles={({ paste }) => props.onPasteFiles?.(paste)}
-      class="min-w-0 text-[15px] leading-6 text-fg-1"
+      class={props.annotation ? "min-w-0 text-[14px] leading-[22px] text-fg-1" : "min-w-0 text-[15px] leading-6 text-fg-1"}
       classList={{
-        "min-h-6": props.roomy !== true,
+        "min-h-[22px] flex-1": props.annotation === true,
+        "min-h-6": !props.annotation && props.roomy !== true,
         "min-h-12": props.roomy === true,
-        "flex-1 pr-2": !props.stacked,
+        "flex-1 pr-2": !props.annotation && !props.stacked,
         "pl-2": !props.stacked && props.hasAttachmentButton,
-        "pl-[5px]": !props.stacked && !props.hasAttachmentButton,
+        "pl-[5px]": !props.annotation && !props.stacked && !props.hasAttachmentButton,
         "w-full": props.stacked === true,
       }}
-      style={{ maxHeight: props.stacked ? composerTextMaxHeight() : composerLineHeight }}
+      style={props.annotation ? { maxHeight: 110 } : { maxHeight: props.stacked ? composerTextMaxHeight() : composerLineHeight }}
       classes={{
-        nodes: { mention: "align-baseline", attachment: "align-baseline" },
+        nodes: { mention: "align-baseline", attachment: props.annotation ? "align-middle" : "align-baseline" },
         content: props.stacked ? "overflow-hidden pl-3 pr-2" : "overflow-hidden",
         placeholder: "text-fg-4",
         caret: "bg-fg-1",

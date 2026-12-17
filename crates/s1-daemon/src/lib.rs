@@ -2,6 +2,7 @@ pub mod agent;
 mod atomic_file;
 pub mod attachments;
 pub mod awake;
+mod browser;
 pub mod checkpoint;
 pub mod clock;
 pub mod engine;

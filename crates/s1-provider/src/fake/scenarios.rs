@@ -167,6 +167,11 @@ pub(super) const SCENARIOS: &[Scenario] = &[
         &[Display(Sample::ToolsRich)],
     ),
     scenario(
+        "browser",
+        "Open a loopback site from a message or the shared browser",
+        &[Display(Sample::Browser)],
+    ),
+    scenario(
         "render",
         "Inspect fenced HTML and Mermaid as untrusted content",
         &[Display(Sample::Render)],

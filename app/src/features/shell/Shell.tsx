@@ -1,5 +1,5 @@
 import { FloatingUpdate, visibleUpdateRun } from "../updates/SidebarUpdate";
-import { keymap, lifecycle, signal, View, type MouseEvent, type Point } from "nsh";
+import { computed, keymap, lifecycle, signal, View, type MouseEvent, type Point } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { trackSettling } from "./settling";
@@ -25,6 +25,8 @@ import { Sidebar } from "../sidebar/Sidebar";
 import { setSidebarWidth, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, sidebarCollapsed, sidebarWidth } from "../sidebar/view";
 import { Conversation } from "../thread/Conversation";
 import { Topbar } from "../thread/Topbar";
+import { trackBrowser, floatingPane } from "../workbench/browser/state";
+import { BrowserOpening, FloatingBrowser } from "../workbench/browser/FloatingBrowser";
 import { Workbench } from "../workbench/Workbench";
 import { currentThreadId, forgePage, selectedLaunch, startNewThreadHere, unwatchSubagent, watchSubagent } from "../../store/selection";
 import { catalogReady, environments, localOnline, source } from "../../store/session";
@@ -130,6 +132,7 @@ export function Shell() {
   trackAutoPull();
   trackContext();
   watch(workbenchOwner, restoreWorkbenchForThread);
+  trackBrowser();
   watch(() => settingsOpen() || !!forgePage() || drawerOpen(), (covered) => {
     if (covered) dismissTools();
   });
@@ -278,11 +281,18 @@ function Content() {
   const beside = () => workbenchOpen() && wide();
   const overlay = () => workbenchOpen() && !wide();
   const maximized = () => beside() && workbenchIsMaximized();
+  const opening = computed<{ owner: string; browser: boolean } | null>((last) => {
+    const owner = workbenchOwner();
+    if (!owner || !workbenchOpen()) return null;
+    if (owner === last?.owner) return last;
+    const kind = activeWorkbenchPane()?.kind;
+    return { owner, browser: kind === "browser" || kind === "render" };
+  });
   const full = () => isNarrow() || workbenchIsMaximized();
   return (
     <View testID="split-area" class="relative h-full min-w-0 flex-1 flex-row" onLayout={({ bounds }) => width.set(bounds.size.width)}>
       <Split
-        size={workbenchWidthValue()}
+        size={workbenchWidthValue(opening()?.browser)}
         minSize={workbenchMinWidth}
         maxSize={Math.min(workbenchMaxWidth(), Math.max(workbenchMinWidth, width() - 361))}
         label={t("workbench.resize")}
@@ -299,6 +309,8 @@ function Content() {
           </If>
         }
       />
+      <BrowserOpening />
+      <If when={!isNarrow() ? floatingPane() : null}>{(pane) => <FloatingBrowser pane={pane()} />}</If>
       <If when={overlay()}>
         <View
           testID="workbench-pane"

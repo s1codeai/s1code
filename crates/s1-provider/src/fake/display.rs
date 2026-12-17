@@ -35,6 +35,7 @@ pub(super) enum Sample {
     Render,
     Context,
     Attach,
+    Browser,
 }
 
 impl Turn<'_> {
@@ -42,6 +43,7 @@ impl Turn<'_> {
         match sample {
             Sample::ToolsRich => self.tools_rich_sample().await,
             Sample::Render => self.render_sample().await,
+            Sample::Browser => self.browser_sample().await,
             Sample::Context => self.context_sample().await,
             Sample::Attach
                 if self.variant == Some(Variant::Demo) && self.attachments.is_empty() =>
@@ -160,6 +162,27 @@ impl Turn<'_> {
         self.probe_origin()
             .unwrap_or("https://example.invalid")
             .to_owned()
+    }
+
+    async fn browser_sample(&mut self) -> Result<(), Stop> {
+        if !self.attachments.is_empty() {
+            return self.attachment_list_sample().await;
+        }
+        let Some(url) = self
+            .probe_origin()
+            .and_then(s1_protocol::browser::web_url)
+            .filter(s1_protocol::browser::is_loopback)
+        else {
+            return self.message("Pass probe=http://127.0.0.1:<port> for a preview. Add open to share the browser.").await;
+        };
+        if self.prompt.split_whitespace().any(|part| part == "open") {
+            self.mcp_call("preview_open", json!({"url":url.as_str()}))
+                .await?;
+        }
+        self.message(&format!(
+            "Ready to review. [Open preview]({url})\n\n{url}\n\n`{url}`"
+        ))
+        .await
     }
 
     async fn render_sample(&mut self) -> Result<(), Stop> {

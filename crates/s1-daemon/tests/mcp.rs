@@ -1,4 +1,8 @@
+#[path = "mcp/browser.rs"]
+mod browser;
 mod common;
+#[path = "common/browser.rs"]
+mod preview_server;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;

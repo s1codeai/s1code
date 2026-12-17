@@ -82,9 +82,13 @@ jobs:
           name: rust
           path: target
           toolchain: ${{ steps.toolchain.outputs.cachekey }}
-      - run: cargo xtask lint
-        env:
-          S1_LINT_BASE: ${{ github.event.pull_request.base.sha }}
+      - name: Lint
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            S1_LINT_BASE=$(git rev-parse --verify HEAD^1)
+            export S1_LINT_BASE
+          fi
+          cargo xtask lint
       - name: Daemon links no OpenSSL
         run: |
           deps=$(cargo tree --locked --color never --target x86_64-unknown-linux-musl -p s1-daemon -e normal,build --prefix none)
@@ -334,6 +338,15 @@ jobs:
       - if: steps.browsers.outputs.cache-hit != 'true'
         run: npx playwright install --only-shell chromium
         working-directory: tests/web
+      - name: Verify system Chrome for browser previews
+        shell: bash
+        run: |
+          chrome="$(command -v google-chrome || command -v google-chrome-stable)"
+          "$chrome" --version
+          timeout 30s "$chrome" --headless=new --no-first-run --disable-background-networking \
+            --user-data-dir="$RUNNER_TEMP/preview-check" --dump-dom 'data:text/html,<p>preview-ready</p>' \
+            | grep -F '<p>preview-ready</p>'
+          echo "S1_BROWSER_EXECUTABLE=$chrome" >> "$GITHUB_ENV"
       - run: npx playwright test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
         working-directory: tests/web
         env:

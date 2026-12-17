@@ -16,6 +16,7 @@ import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { ROUTINE_DELAY_MS } from "../thread/DeliveryLine";
 import { canOpenSideChat, launcherBlocked, openRecentSideChat, openRecentTerminal, startingSideChat } from "./actions";
+import { openRecentBrowser } from "./browser/state";
 import { CrewSummary } from "./AgentCrew";
 import { ChangeCounts, ChangesSummary, changeLines } from "./ChangesSummary";
 import { attentionNote, type AttentionBadge } from "./DetailsParts";
@@ -30,7 +31,7 @@ import { TasksSummary, tasksNote } from "./TasksSummary";
 import { formatSpeed } from "../usage/usage";
 import { linksVisible, toggleDetails } from "./tools";
 
-export type Direct = "files" | "terminal" | "side";
+export type Direct = "files" | "terminal" | "browser" | "side";
 export type Tool = ToolPanel | Direct;
 export type Badge = AttentionBadge & { ready?: boolean };
 
@@ -44,7 +45,7 @@ export type ToolsState = {
   register: (kind: Tool, view: ViewRef) => void;
 };
 
-export const isDirect = (kind: Tool): kind is Direct => kind === "files" || kind === "terminal" || kind === "side";
+export const isDirect = (kind: Tool): kind is Direct => kind === "files" || kind === "terminal" || kind === "browser" || kind === "side";
 
 export function toolLabel(kind: Tool, thread: ThreadView): string {
   const labels: Record<Tool, () => string> = {
@@ -54,6 +55,7 @@ export function toolLabel(kind: Tool, thread: ThreadView): string {
     tasks: () => t("tools.plan"),
     files: () => t("workbench.files"),
     terminal: () => t("workbench.terminal"),
+    browser: () => t("browser.title"),
     side: () => t("workbench.sideChat"),
     context: () => meterTitle(thread),
     location: () => offersEditor(thread) ? t("tools.openIn") : t("details.row.location"),
@@ -69,6 +71,7 @@ function toolIcon(kind: Tool, thread: ThreadView): IconName {
     tasks: () => "plan",
     files: () => "folder",
     terminal: () => "terminal",
+    browser: () => "web",
     side: () => "chat",
     context: () => "usage",
     location: () => {
@@ -197,13 +200,14 @@ export function SummaryContent(props: { thread: ThreadView; kind: ToolPanel }) {
 
 export function blockedReason(kind: Tool, thread: ThreadView) {
   if (kind === "side" && !canOpenSideChat(thread)) return launcherBlocked("side");
-  return kind === "terminal" ? launcherBlocked("terminal") : null;
+  return kind === "terminal" || kind === "browser" ? launcherBlocked(kind) : null;
 }
 
 function openDirect(kind: Direct, thread: ThreadView) {
   const open: Record<Direct, () => void> = {
     files: () => openWorkbench("files"),
     terminal: () => void openRecentTerminal(thread),
+    browser: () => void openRecentBrowser(thread),
     side: () => void openRecentSideChat(thread),
   };
   open[kind]();
@@ -238,6 +242,7 @@ export function rowNote(kind: Tool, state: ToolsState): JSX.Element {
     tasks: () => plain(tasksNote(thread)),
     files: () => undefined,
     terminal: () => undefined,
+    browser: () => undefined,
     side: () => undefined,
     context: () => {
       const share = contextShare(thread);

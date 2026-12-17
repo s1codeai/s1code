@@ -90,6 +90,12 @@ pr = "https://github.com/s1codeai/s1code/pull/31"
 note = "PR 18 只插入 @path 引用；行号范围与片段未随消息发送。"
 date = "2026-12-04"
 
+[items."M12.13"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/175"
+note = "已验证本机与配对环境、浏览器标注和真实 `Codex` 调用，原生桌面窗口未单独运行。"
+date = "2026-12-17"
+
 [items."M12.2"]
 status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/18"

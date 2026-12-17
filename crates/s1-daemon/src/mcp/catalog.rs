@@ -26,6 +26,9 @@ pub fn definitions() -> &'static [Tool] {
 }
 
 fn visible_to(name: &str, scope: &Scope) -> bool {
+    if ToolName::parse(name).is_some_and(ToolName::preview) {
+        return scope.has(Capability::Browser);
+    }
     if ToolName::parse(name).is_some_and(ToolName::issue) {
         return scope.has(Capability::Issues);
     }
@@ -164,7 +167,8 @@ mod tests {
             .map(|tool| tool.name.as_ref())
             .collect();
         assert_eq!(names.len(), definitions().len());
-        assert_eq!(definitions().len(), 70);
+        assert!(names.contains("preview_open"));
+        assert!(names.contains("preview_act"));
     }
 
     #[test]

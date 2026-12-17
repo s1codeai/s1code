@@ -47,7 +47,7 @@
     },
     "tokenType": "DPoP",
     "expiresIn": 3600,
-    "scope": "orchestration:read orchestration:operate settings:write providers:manage relay:read relay:write access:read access:write environment:maintain diagnostics:read terminal:read terminal:operate source-control:write filesystem:read filesystem:write"
+    "scope": "orchestration:read orchestration:operate settings:write providers:manage relay:read relay:write access:read access:write environment:maintain diagnostics:read terminal:read terminal:operate preview:read preview:operate source-control:write filesystem:read filesystem:write"
   },
   "revoke": {
     "ticketStatus": 401,

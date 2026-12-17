@@ -1,5 +1,6 @@
+import { HOST_LINK, routeLinks, type MessageLinks } from "./MessageLinks";
 import { ImagePreview } from "./ImagePreview";
-import { computed, effect, Image, signal, untracked, View, type JSX } from "nsh";
+import { computed, effect, Image, signal, untracked, View, type JSX, type Modifiers } from "nsh";
 import { rememberRecent } from "../lib/collections";
 import { pending } from "../lib/timers";
 import { TextView, type TextViewClasses, type TextViewCodeBlock, type TextViewCustomNode, type TextViewImage, type TextViewTable } from "nsh/base";
@@ -23,7 +24,8 @@ export type MarkdownProps = {
   streaming?: boolean;
   size?: "body" | "small";
   testID?: string;
-  onLinkPress?: (url: string) => void;
+  onLinkPress?: (url: string, modifiers: Modifiers) => void;
+  hostLinks?: MessageLinks;
   tags?: string[];
   renderTag?: (node: TextViewCustomNode) => JSX.Element;
   resolveImage?: MarkdownImageResolver;
@@ -183,20 +185,31 @@ export function Markdown(props: MarkdownProps) {
     const resolve = props.resolveImage;
     return resolve ? (image: TextViewImage) => <MarkdownImage image={image} resolve={resolve} /> : undefined;
   });
-  const custom = (node: TextViewCustomNode) => node.name === MERMAID
-    ? <MermaidBlock code={node.text ?? ""} streaming={streaming()}
-      codeView={(code) => <CodeFence code={code} language={MERMAID} small={small()} />} />
-    : props.renderTag?.(node) ?? <View />;
-  const renderCustom = computed(() => (props.renderTag || props.diagrams ? custom : undefined));
+  const custom = (node: TextViewCustomNode) => {
+    if (node.name === HOST_LINK && node.attributes?.url && props.hostLinks) {
+      return props.hostLinks.render(node.attributes.url, node.text ?? node.attributes.url);
+    }
+    if (node.name === MERMAID) {
+      return <MermaidBlock code={node.text ?? ""} streaming={streaming()}
+        codeView={(code) => <CodeFence code={code} language={MERMAID} small={small()} />} />;
+    }
+    return props.renderTag?.(node) ?? <View />;
+  };
+  const renderCustom = computed(() => (props.renderTag || props.diagrams || props.hostLinks ? custom : undefined));
   const code = (block: TextViewCodeBlock) => <CodeResult block={block} small={small()} />;
   const table = (value: TextViewTable) => (
     <TableActions table={value} classes={small() ? smallParts : markdownParts} renderCustom={renderCustom()}
-      renderImage={renderImage()} onLinkPress={({ url }) => props.onLinkPress?.(url)} />
+      renderImage={renderImage()} onLinkPress={({ url, modifiers }) => props.onLinkPress?.(url, modifiers)} />
   );
   let latest = untracked(() => props.text);
   let shown = latest;
   const visible = signal(latest);
   const markdown = computed(() => props.transformText ? props.transformText(visible()) : visible());
+  const routed = computed(() => {
+    const links = props.hostLinks;
+    if (!links || !markdown().includes(":")) return null;
+    return routeLinks(TextView.parse(markdown(), options(), extensions()), links);
+  });
   const sample = signal<CodeSample | null>(null);
   const frame = pending();
   const show = () => {
@@ -220,12 +233,13 @@ export function Markdown(props: MarkdownProps) {
     <TextView
       testID={props.testID}
       selectable
-      markdown={markdown()}
+      markdown={routed() ? undefined : markdown()}
+      document={routed()}
       options={options()}
       extensions={extensions()}
       renderCustom={renderCustom()}
       renderImage={renderImage()}
-      onLinkPress={({ url }) => props.onLinkPress?.(url)}
+      onLinkPress={({ url, modifiers }) => props.onLinkPress?.(url, modifiers)}
       class={`text-prose ${small() ? "text-[12px] leading-[18px]" : bodyText()}`}
       codeBlockActions={results ? [] : actions()}
       renderCodeBlock={results && !streaming() ? code : undefined}

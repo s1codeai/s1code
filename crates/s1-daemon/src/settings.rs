@@ -219,6 +219,9 @@ fn apply(
     mut params: SettingsUpdateParams,
     known_agent: &impl Fn(&str) -> bool,
 ) -> Result<(), RpcError> {
+    if let Some(patch) = params.browser.take() {
+        next.browser.apply(patch).map_err(invalid)?;
+    }
     if let Some(name) = params.environment_name.take() {
         let name = s1_protocol::settings::environment_name(&name)
             .ok_or_else(|| invalid("environment_name"))?;

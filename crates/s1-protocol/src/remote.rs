@@ -72,6 +72,7 @@ crate::string_enum! {
         Read=>"orchestration:read", Operate=>"orchestration:operate", Settings=>"settings:write", Providers=>"providers:manage",
         RelayRead=>"relay:read", RelayWrite=>"relay:write",RelayConfigure=>"relay:configure",AccessRead=>"access:read", AccessWrite=>"access:write",
         Maintain=>"environment:maintain", Diagnostics=>"diagnostics:read", TerminalRead=>"terminal:read", TerminalOperate=>"terminal:operate",
+        BrowserRead=>"preview:read", BrowserOperate=>"preview:operate",
         SourceControl=>"source-control:write", FilesRead=>"filesystem:read", FilesWrite=>"filesystem:write",
     }
 }
@@ -145,6 +146,8 @@ impl Grants {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Capabilities {
+    #[serde(default)]
+    pub browser: bool,
     #[serde(default)]
     pub result_context: bool,
     #[serde(default)]

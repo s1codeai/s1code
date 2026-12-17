@@ -34,6 +34,9 @@ use crate::actions::{self, thread_patch};
 use crate::attachments::{self, AttachOutcome, AttachmentInput};
 use crate::branches::{self, BranchActionView, BranchPickerView};
 use crate::bridge::ActionResult;
+use crate::browser::{
+    self, BrowserHit, BrowserLogsView, BrowserPoint, BrowserRect, BrowserTarget, BrowserUpdate,
+};
 use crate::codes::{
     Decision, EditorKind, FailureCode, FollowUp, InteractionMode, PermissionMode,
     RegistryDistribution, RegistryFailure,
@@ -2634,6 +2637,82 @@ impl Client {
             |html| html.as_ref().map(String::len),
         )
         .await
+    }
+
+    pub fn browser_notes(
+        target: BrowserTarget,
+        notes: Vec<crate::browser::BrowserNoteInput>,
+        options: MessageOptions,
+    ) -> ActionResult {
+        let result = browser::stage_notes(target, notes, options);
+        if result.is_err() {
+            crate::uploads::sweep();
+        }
+        actions::done(result)
+    }
+
+    pub fn supports_browser(env_id: String) -> bool {
+        actions::capabilities(&env_id).browser
+    }
+
+    pub async fn browser_open(
+        env_id: String,
+        thread_id: String,
+        address: String,
+        profile: Option<String>,
+        width: u32,
+        height: u32,
+        pixel_ratio: u32,
+    ) -> BrowserUpdate {
+        browser::open(
+            &env_id,
+            thread_id,
+            address,
+            profile,
+            width,
+            height,
+            pixel_ratio,
+        )
+        .await
+    }
+
+    pub async fn browser_list(env_id: String, thread_id: String) -> BrowserUpdate {
+        browser::list(&env_id, thread_id).await
+    }
+
+    pub async fn browser_close(env_id: String, thread_id: String, tab_id: String) -> ActionResult {
+        browser::close(&env_id, thread_id, tab_id).await
+    }
+
+    pub async fn browser_act(target: BrowserTarget, action: String) -> browser::BrowserReply {
+        browser::act(target, action).await
+    }
+
+    pub async fn browser_inspect(
+        target: BrowserTarget,
+        point: Option<BrowserPoint>,
+        region: Option<BrowserRect>,
+        capture: bool,
+        ancestor: u32,
+    ) -> BrowserHit {
+        browser::inspect(target, point, region, capture, ancestor).await
+    }
+
+    pub async fn browser_logs(
+        env_id: String,
+        thread_id: String,
+        tab_id: String,
+    ) -> BrowserLogsView {
+        browser::logs(&env_id, thread_id, tab_id).await
+    }
+
+    pub fn on_browser(
+        env_id: String,
+        thread_id: String,
+        tab_id: Option<String>,
+        #[args(update)] listener: Callback<BrowserUpdate>,
+    ) -> Stop {
+        browser::subscribe(env_id, thread_id, tab_id, listener)
     }
 
     pub async fn terminal_open(

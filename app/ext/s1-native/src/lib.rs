@@ -5,6 +5,7 @@ mod attachments;
 mod background;
 mod branches;
 mod bridge;
+mod browser;
 mod client;
 mod clock;
 mod codes;

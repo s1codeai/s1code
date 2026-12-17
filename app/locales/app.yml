@@ -10772,3 +10772,539 @@ result.imageUnsupported:
 result.snapshot:
   en: View quoted content
   zh-CN: 查看引用内容
+
+browser.title:
+  en: "Browser"
+  zh-CN: "浏览器"
+
+browser.unavailable:
+  en: "Chrome or Chromium is required on this machine."
+  zh-CN: "这台机器需要安装 Chrome 或 Chromium。"
+
+browser.unsupported:
+  en: "Update the host or check browser access for this device."
+  zh-CN: "请更新主机或检查这台设备的浏览器权限。"
+
+browser.closed:
+  en: "This tab has closed."
+  zh-CN: "标签页已关闭。"
+
+browser.controlled:
+  en: "Take control before interacting with this tab."
+  zh-CN: "请先接管这个标签页。"
+
+browser.stale:
+  en: "The page changed. Select the element again."
+  zh-CN: "页面已变化，请重新选择元素。"
+
+browser.timeout:
+  en: "The browser did not respond in time."
+  zh-CN: "浏览器响应超时。"
+
+browser.failed:
+  en: "The browser could not complete this action."
+  zh-CN: "浏览器未能完成此操作。"
+
+browser.blocked:
+  en: "Browser access is restricted."
+  zh-CN: "浏览器访问受限。"
+
+browser.profileInUse:
+  en: "Close the tabs using this profile first."
+  zh-CN: "请先关闭使用此配置的标签页。"
+
+browser.profileDefault:
+  en: "Default"
+  zh-CN: "默认"
+
+browser.private:
+  en: "Incognito"
+  zh-CN: "无痕浏览"
+
+browser.phone:
+  en: "Phone"
+  zh-CN: "手机"
+
+browser.tablet:
+  en: "Tablet"
+  zh-CN: "平板"
+
+browser.desktop:
+  en: "Desktop"
+  zh-CN: "桌面"
+
+browser.fit:
+  en: "Fit to panel"
+  zh-CN: "适应面板"
+
+browser.advanced:
+  en: "Advanced"
+  zh-CN: "高级"
+
+browser.accessGroup:
+  en: "Agent access"
+  zh-CN: "智能体访问权限"
+
+browser.access:
+  en: "Allow agents to use the browser"
+  zh-CN: "智能体浏览器访问"
+
+browser.accessHint:
+  en: "Share browser tabs with agents in this workspace. Projects can override this."
+  zh-CN: "允许智能体操作共享浏览器。项目可以覆盖此设置。"
+
+browser.projectAccessHint:
+  en: "This project can override the machine default."
+  zh-CN: "此项目可单独设置，重置后沿用机器默认值。"
+
+browser.browsing:
+  en: "Browsing"
+  zh-CN: "浏览"
+
+browser.profiles:
+  en: "Browser profiles"
+  zh-CN: "浏览器配置"
+
+browser.profilesHint:
+  en: "Profiles keep sign-ins separate. Incognito tabs discard data on close."
+  zh-CN: "各配置分别保存登录状态。关闭所有无痕标签页后清除数据。"
+
+browser.addProfile:
+  en: "Add profile"
+  zh-CN: "添加浏览器配置"
+
+browser.renameProfile:
+  en: "Rename profile"
+  zh-CN: "重命名浏览器配置"
+
+browser.profileName:
+  en: "Profile name"
+  zh-CN: "配置名称"
+
+browser.setDefault:
+  en: "Make default"
+  zh-CN: "设为默认"
+
+browser.removeProfile:
+  en: "Remove profile"
+  zh-CN: "移除浏览器配置"
+
+browser.removeConfirm:
+  en: "Remove “%{name}” and its browsing data from this machine?"
+  zh-CN: "移除“%{name}”并清除此配置在这台机器上的浏览数据？"
+
+browser.profileNameInvalid:
+  en: "Use a unique name of up to 48 characters."
+  zh-CN: "请填写不重复的配置名称，最多 48 个字符。"
+
+browser.links:
+  en: "Open links in"
+  zh-CN: "链接打开方式"
+
+browser.linksHint:
+  en: "For chat and terminal links. Hold ⌘ or Ctrl to open externally."
+  zh-CN: "适用于对话和终端。按住 ⌘ 或 Ctrl 点击可在外部打开。"
+
+browser.external:
+  en: "System browser"
+  zh-CN: "系统浏览器"
+
+browser.floating:
+  en: "Auto-show floating preview"
+  zh-CN: "自动显示浮动预览"
+
+browser.floatingHint:
+  en: "Show a mini preview for agent tabs and when the panel is hidden."
+  zh-CN: "智能体打开网页或收起浏览器面板时，显示小窗预览。"
+
+browser.searchEngine:
+  en: "Search engine"
+  zh-CN: "搜索引擎"
+
+browser.searchHint:
+  en: "Used when the address bar contains a search query."
+  zh-CN: "在地址栏输入搜索词时使用。"
+
+browser.custom:
+  en: "Custom"
+  zh-CN: "自定义"
+
+browser.searchUrl:
+  en: "Search URL"
+  zh-CN: "搜索网址"
+
+browser.searchUrlHint:
+  en: "Use %s for the query in an HTTP or HTTPS URL."
+  zh-CN: "请在 HTTP 或 HTTPS 网址中用 %s 代替搜索词。"
+
+browser.viewport:
+  en: "Default viewport"
+  zh-CN: "默认视口"
+
+browser.zoom:
+  en: "Default zoom"
+  zh-CN: "默认缩放比例"
+
+browser.appearance:
+  en: "Page appearance"
+  zh-CN: "网页外观"
+
+browser.recordingGroup:
+  en: "Recording"
+  zh-CN: "录制"
+
+browser.frameRate:
+  en: "Recording frame rate"
+  zh-CN: "浏览器录屏帧率"
+
+browser.frameRateHint:
+  en: "30 fps uses less CPU and storage. 60 fps captures smoother motion."
+  zh-CN: "30 fps 更节省 CPU 和存储空间，60 fps 更流畅。"
+
+browser.fps:
+  en: "%{rate} fps"
+  zh-CN: "%{rate} fps"
+
+browser.showKeys:
+  en: "Show keystrokes in recordings"
+  zh-CN: "在录屏中显示按键"
+
+browser.showKeysHint:
+  en: "Show individual keys and shortcuts, except in password fields."
+  zh-CN: "在新录制的视频中显示按键和快捷键，密码输入框除外。"
+
+browser.showClicks:
+  en: "Show clicks in recordings"
+  zh-CN: "在录屏中显示鼠标点击"
+
+browser.showClicksHint:
+  en: "Highlight pointer presses in new recordings."
+  zh-CN: "在新录制的视频中高亮鼠标点击。"
+
+browser.saved:
+  en: "Save"
+  zh-CN: "保存"
+
+browser.profileMenu:
+  en: "Manage %{name}"
+  zh-CN: "管理%{name}"
+
+browser.address:
+  en: "Search or enter an address"
+  zh-CN: "搜索或输入网址"
+
+browser.keyboard:
+  en: "Type on the page"
+  zh-CN: "在网页中输入"
+
+browser.openUrl:
+  en: "Open %{url}"
+  zh-CN: "打开 %{url}"
+
+browser.openPanel:
+  en: "Open in side panel"
+  zh-CN: "在右侧面板打开"
+
+browser.opening:
+  en: "Opening browser…"
+  zh-CN: "正在打开浏览器…"
+
+browser.back:
+  en: "Back"
+  zh-CN: "后退"
+
+browser.forward:
+  en: "Forward"
+  zh-CN: "前进"
+
+browser.refresh:
+  en: "Reload"
+  zh-CN: "重新加载"
+
+browser.hardReload:
+  en: "Reload without cache"
+  zh-CN: "忽略缓存并刷新"
+
+browser.stop:
+  en: "Stop loading"
+  zh-CN: "停止加载"
+
+browser.annotate:
+  en: "Annotate"
+  zh-CN: "标注"
+
+browser.done:
+  en: "Exit annotation mode"
+  zh-CN: "退出标注"
+
+browser.pickHint:
+  en: "Click or drag to select · Hold Space to use page · ↑↓ to adjust"
+  zh-CN: "点选或拖动框选 · 按住空格操作网页 · ↑↓ 调整层级"
+
+browser.batchHint:
+  en: "Hold Space to use page · Esc to cancel"
+  zh-CN: "按住空格操作网页 · Esc 退出"
+
+browser.moreHint:
+  en: "Click to add or remove · Esc to cancel"
+  zh-CN: "继续点选添加或移除 · Esc 取消"
+
+browser.touchHint:
+  en: "Tap or drag to select"
+  zh-CN: "点选或拖动框选"
+
+browser.smallHint:
+  en: "Hold Space to interact"
+  zh-CN: "按住空格操作网页"
+
+browser.bypassHint:
+  en: "Release Space to resume selection"
+  zh-CN: "松开空格继续标注"
+
+browser.feedback:
+  en: "What should change?"
+  zh-CN: "希望这里怎么改？"
+
+browser.send:
+  en: "Send note"
+  zh-CN: "发送标注"
+
+browser.save:
+  en: "Save note"
+  zh-CN: "保存标注"
+
+browser.sendAll:
+  en: "Send %{count} edits"
+  zh-CN: "发送 %{count} 条标注"
+
+browser.sendShort:
+  en: "Send"
+  zh-CN: "发送"
+
+browser.edits:
+  en: "%{count} edits"
+  zh-CN: "%{count} 条标注"
+
+browser.oneEdit:
+  en: "1 edit"
+  zh-CN: "1 条标注"
+
+browser.editing:
+  en: "Edit note %{number}"
+  zh-CN: "编辑标注 %{number}"
+
+browser.region:
+  en: "Area"
+  zh-CN: "选区"
+
+browser.viewNotes:
+  en: "Review notes"
+  zh-CN: "查看标注"
+
+browser.moreNotes:
+  en: "Add another note"
+  zh-CN: "继续标注"
+
+browser.clear:
+  en: "Clear all"
+  zh-CN: "全部清空"
+
+browser.deleteNote:
+  en: "Remove note %{number}"
+  zh-CN: "删除标注 %{number}"
+
+browser.batch:
+  en: "Batch edits"
+  zh-CN: "批量修改"
+
+browser.noImages:
+  en: "This agent will receive text and dimensions only."
+  zh-CN: "此智能体仅接收文字与尺寸。"
+
+browser.confirmClose:
+  en: "Close browser tab?"
+  zh-CN: "关闭浏览器标签页？"
+
+browser.confirmCloseHint:
+  en: "Unsent notes and an unfinished recording will be discarded."
+  zh-CN: "未发送的标注和未完成的录制将丢失。"
+
+browser.take:
+  en: "Take control"
+  zh-CN: "接管"
+
+browser.release:
+  en: "Release"
+  zh-CN: "交还"
+
+browser.agent:
+  en: "Agent is using this tab"
+  zh-CN: "智能体正在操作"
+
+browser.viewer:
+  en: "In use on another device"
+  zh-CN: "其他设备正在操作"
+
+browser.you:
+  en: "You have control"
+  zh-CN: "你正在操作"
+
+browser.offline:
+  en: "Connection lost. Input is paused."
+  zh-CN: "连接中断，已暂停输入。"
+
+browser.restoring:
+  en: "Restoring page…"
+  zh-CN: "正在恢复页面…"
+
+browser.reopen:
+  en: "Open a new tab"
+  zh-CN: "打开新标签页"
+
+browser.loadFailed:
+  en: "This page couldn’t load"
+  zh-CN: "无法载入此页面"
+
+browser.loadHint:
+  en: "Check the address and make sure the server is running on %{machine}."
+  zh-CN: "检查网址，并确认服务正在%{machine}上运行。"
+
+browser.newTitle:
+  en: "New tab"
+  zh-CN: "新标签页"
+
+browser.newHint:
+  en: "Enter a URL or choose a page from this chat."
+  zh-CN: "输入网址，或选择此对话中的网页。"
+
+browser.devices:
+  en: "Viewport"
+  zh-CN: "视口"
+
+browser.tools:
+  en: "Developer tools"
+  zh-CN: "开发工具"
+
+browser.network:
+  en: "Network"
+  zh-CN: "网络"
+
+browser.console:
+  en: "Console"
+  zh-CN: "控制台"
+
+browser.noLogs:
+  en: "No entries yet"
+  zh-CN: "暂无记录"
+
+browser.more:
+  en: "Browser options"
+  zh-CN: "浏览器选项"
+
+browser.copy:
+  en: "Copy URL"
+  zh-CN: "复制网址"
+
+browser.externalOpen:
+  en: "Open in system browser"
+  zh-CN: "在系统浏览器中打开"
+
+browser.capture:
+  en: "Add screenshot to chat"
+  zh-CN: "将截图加入对话"
+
+browser.startRecording:
+  en: "Start recording"
+  zh-CN: "开始录制"
+
+browser.stopRecording:
+  en: "Stop recording"
+  zh-CN: "停止录制"
+
+browser.recordingSaved:
+  en: "Recording saved"
+  zh-CN: "录制已保存"
+
+browser.newProfile:
+  en: "New tab with profile"
+  zh-CN: "使用配置打开新标签页"
+
+browser.settings:
+  en: "Browser settings"
+  zh-CN: "浏览器设置"
+
+browser.alert:
+  en: "Page dialog"
+  zh-CN: "页面对话框"
+
+browser.accept:
+  en: "OK"
+  zh-CN: "确定"
+
+browser.hidePreview:
+  en: "Hide preview"
+  zh-CN: "隐藏预览"
+
+browser.expandPreview:
+  en: "Show in side panel"
+  zh-CN: "在右侧面板显示"
+
+browser.resetZoom:
+  en: "Actual size"
+  zh-CN: "实际大小"
+
+browser.zoomIn:
+  en: "Zoom in"
+  zh-CN: "放大"
+
+browser.zoomOut:
+  en: "Zoom out"
+  zh-CN: "缩小"
+
+browser.agentCursor:
+  en: "Agent"
+  zh-CN: "智能体"
+
+browser.measure:
+  en: "%{tag}  %{width} × %{height}"
+  zh-CN: "%{tag}  %{width} × %{height}"
+
+browser.newTab:
+  en: "New browser tab"
+  zh-CN: "新建浏览器标签页"
+
+browser.recent:
+  en: "Open browser"
+  zh-CN: "打开浏览器"
+
+browser.fromChat:
+  en: "Development servers from this chat"
+  zh-CN: "此对话中的开发服务器"
+
+s1tool.open.live:
+  en: "Opening"
+  zh-CN: "正在打开"
+
+s1tool.open.done:
+  en: "Opened"
+  zh-CN: "已打开"
+
+s1tool.object.browser:
+  en: "the browser"
+  zh-CN: "浏览器"
+
+s1tool.object.tab:
+  en: "a browser tab"
+  zh-CN: "浏览器标签页"
+
+browser.reply:
+  en: "Enter a response"
+  zh-CN: "输入回复"
+
+browser.preparing:
+  en: "Preparing the browser. The first launch may need a download."
+  zh-CN: "正在准备浏览器，首次启动可能需要下载组件。"
+
+browser.installFailed:
+  en: "The host couldn’t download or verify the headless browser. Check its connection and try again."
+  zh-CN: "主机无法下载或校验无头浏览器。请检查网络连接后重试。"

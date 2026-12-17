@@ -224,6 +224,9 @@ pub fn receive(text: &str) {
             }
         }
         Ok(ServerMessage::Event(frame)) => {
+            if crate::browser::on_frame(LOCAL, &frame) {
+                return;
+            }
             crate::terminal::on_frame(LOCAL, &frame);
             if let Some(change) = with_live(LOCAL, |live| live.store.apply_frame(&frame)) {
                 publish(LOCAL, &change);

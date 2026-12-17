@@ -84,6 +84,15 @@ test("a hostile html_render page reaches no network, no parent and sends nothing
   const box = await (await frame!.frameElement()).boundingBox();
   expect(box!.height).toBeGreaterThanOrEqual(80);
   expect(box!.height).toBeLessThan(2000);
+  const heading = page.getByTestId("render-frame").frameLocator("iframe").locator("h1");
+  await heading.hover();
+  await expect(page.getByTestId("render-actions")).toHaveCSS("opacity", "1");
+  await page.getByTestId("render-open-panel").click();
+  const output = page.getByTestId("render-panel-frame").frameLocator("iframe");
+  await expect(output.locator("h1")).toHaveText("Parser report");
+  await expect(output.locator("html")).toHaveAttribute("data-done", "1");
+  await expect(output.locator("html")).toHaveAttribute("data-blocked", /page-fetch/);
+  expect(await output.locator("html").evaluate(() => window.origin)).toBe("null");
   expect(page.url()).toBe(appUrl);
   expect(await page.title()).toBe(title);
   expect(probe.hits).toEqual([]);
@@ -220,14 +229,21 @@ test("a loaded HTML result stays in place and keeps its state across a reconnect
   await expect(page.getByTestId("copy-answer")).toBeVisible();
   await heading.evaluate(element => { element.dataset.selected = "Pairs"; });
   expect((await frame.boundingBox())!.y).toBeLessThan((await answer.boundingBox())!.y);
+  await heading.hover();
+  await page.getByTestId("render-open-panel").click();
+  const panel = page.getByTestId("render-panel-frame").frameLocator("iframe").locator("h1");
+  await expect(panel).toHaveText("Parser report");
+  await panel.evaluate(element => { element.dataset.selected = "Keys"; });
   await host.leave();
   try {
     await expect(page.getByTestId("thread-env")).toHaveAccessibleDescription(/Reconnecting/);
     await expect(heading).toHaveAttribute("data-selected", "Pairs");
+    await expect(panel).toHaveAttribute("data-selected", "Keys");
   } finally {
     host.comeBack();
   }
   await expect(page.getByTestId("thread-env")).toHaveAccessibleDescription("", { timeout: 20000 });
   await expect(heading).toHaveAttribute("data-selected", "Pairs");
+  await expect(panel).toHaveAttribute("data-selected", "Keys");
   expect(reads).toBe(1);
 });

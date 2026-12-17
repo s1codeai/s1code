@@ -14,6 +14,8 @@ export type WorkbenchPane =
   | { id: `pr:${string}`; kind: "pr"; url: string; number: number; stackAnchor?: string; issueAnchor?: string }
   | { id: `issue:${string}`; kind: "issue"; url: string; displayKey: string }
   | { id: `file:${string}`; kind: "file"; path: string; preview: boolean }
+  | { id: `render:${string}`; kind: "render"; envId: string; threadId: string; attachmentId: string; title: string }
+  | { id: `web:${string}`; kind: "browser"; envId: string; threadId: string; tabId: string }
   | { id: `term:${string}`; kind: "terminal"; terminalId: string }
   | { id: `chat:${string}`; kind: "chat"; envId: string; threadId: string };
 
@@ -112,6 +114,9 @@ function readPane(data: unknown): WorkbenchPane | undefined {
   if (kind === "issue" && isText(pane.url) && isText(pane.displayKey)) {
     return { id: `issue:${pane.url}`, kind, url: pane.url, displayKey: pane.displayKey };
   }
+  if (kind === "render" && isText(pane.envId) && isText(pane.threadId) && isText(pane.attachmentId) && isText(pane.title)) {
+    return { id: `render:${pane.attachmentId}`, kind, envId: pane.envId, threadId: pane.threadId, attachmentId: pane.attachmentId, title: pane.title };
+  }
   if (kind === "file" && isText(pane.path) && typeof pane.preview === "boolean") return { id: `file:${pane.path}`, kind, path: pane.path, preview: pane.preview };
   if (kind === "chat" && isText(pane.envId) && isText(pane.threadId)) return { id: `chat:${pane.threadId}`, kind, envId: pane.envId, threadId: pane.threadId };
   return undefined;
@@ -141,7 +146,7 @@ function readSavedWorkbenches(data: unknown): Map<string, ThreadWorkbenchState> 
 }
 
 function storable(state: ThreadWorkbenchState): ThreadWorkbenchState {
-  const panes = state.panes.filter((pane) => pane.kind !== "terminal");
+  const panes = state.panes.filter((pane) => pane.kind !== "terminal" && pane.kind !== "browser");
   const activeId = panes.some((pane) => pane.id === state.activeId) ? state.activeId : panes[0]?.id ?? null;
   return { ...state, panes, activeId, chatFocus: state.chatFocus.filter((id) => id.startsWith("chat:")), open: state.open && panes.length > 0, maximized: state.maximized && panes.length > 0 };
 }
@@ -174,7 +179,7 @@ function recordChatFocus(historical: string[], id: string): string[] {
 }
 
 function focusPane(id: string | null) {
-  if (id && panesSignal().some((pane) => pane.id === id && (pane.kind === "chat" || pane.kind === "terminal"))) {
+  if (id && panesSignal().some((pane) => pane.id === id && (pane.kind === "chat" || pane.kind === "terminal" || pane.kind === "browser"))) {
     chatFocus.update((historical) => recordChatFocus(historical, id));
   }
   activePaneId.set(id);
@@ -333,6 +338,28 @@ export function pinPane(id: string) {
   saveThreadWorkbench();
 }
 
+export function openRenderedPage(thread: ThreadRef, attachmentId: string, title: string) {
+  openWorkbenchPane({ id: `render:${attachmentId}`, kind: "render", envId: thread.envId, threadId: thread.threadId, attachmentId, title });
+}
+
+export type BrowserPane = Extract<WorkbenchPane, { kind: "browser" }>;
+
+export function browserPane(ref: ThreadRef, tabId: string): BrowserPane {
+  return { id: `web:${ref.envId}:${tabId}`, kind: "browser", tabId, envId: ref.envId, threadId: ref.threadId };
+}
+
+export function putBrowserPane(pane: BrowserPane, focus: boolean, siblings?: BrowserPane[]) {
+  if (siblings?.length) {
+    const ids = new Set(panesSignal().map((entry) => entry.id));
+    const missing = siblings.filter((entry) => !ids.has(entry.id));
+    if (missing.length) panesSignal.set([...panesSignal(), ...missing]);
+  }
+  if (focus) return openWorkbenchPane(pane);
+  if (panesSignal().some((entry) => entry.id === pane.id)) return;
+  panesSignal.set(insertPane(panesSignal(), pane, activePaneId()));
+  saveThreadWorkbench();
+}
+
 export function openTerminalPane(terminalId: string) {
   openWorkbenchPane({ id: `term:${terminalId}`, kind: "terminal", terminalId });
 }
@@ -359,12 +386,12 @@ export function selectWorkbenchPane(id: string) {
 function remember(panes: WorkbenchPane[]) {
   const threadId = workbenchOwner();
   if (!threadId) return;
-  const kept = panes.filter((pane) => pane.kind !== "terminal");
+  const kept = panes.filter((pane) => pane.kind !== "terminal" && pane.kind !== "browser");
   if (kept.length === 0) return;
   closedPanes.update((current) => [...current, ...kept.map((pane) => ({ threadId, pane }))].slice(-MAX_CLOSED));
 }
 
-function removePanes(ids: Set<string>) {
+export function removePanes(ids: Set<string>) {
   const panes = panesSignal();
   const removed = panes.filter((pane) => ids.has(pane.id));
   if (removed.length === 0) return;
@@ -395,21 +422,6 @@ function removePanes(ids: Set<string>) {
 export function closeWorkbenchPane(id?: string) {
   const target = id ?? activePaneId();
   if (target) removePanes(new Set([target]));
-}
-
-export function closeOtherPanes(id: string) {
-  removePanes(new Set(panesSignal().filter((pane) => pane.id !== id).map((pane) => pane.id)));
-}
-
-export function closePanesRightOf(id: string) {
-  const panes = panesSignal();
-  const index = panes.findIndex((pane) => pane.id === id);
-  if (index === -1) return;
-  removePanes(new Set(panes.slice(index + 1).map((pane) => pane.id)));
-}
-
-export function closeAllPanes() {
-  removePanes(new Set(panesSignal().map((pane) => pane.id)));
 }
 
 export function reopenClosedPane() {

@@ -19,6 +19,7 @@ pub enum Capability {
     BackgroundWait,
     PullRequests,
     Issues,
+    Browser,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

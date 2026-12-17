@@ -93,7 +93,10 @@ describe("daemon Connect wire contract", () => {
       expect(issued.credential).toBe(fixture.mint.response.credential);
       expect(fixture.exchange.form.subject_token).toBe(issued.credential);
       expect(fixture.exchange.tokenType).toBe("DPoP");
-      expect(fixture.exchange.scope.split(" ").every(Schema.is(AuthEnvironmentScope))).toBe(true);
+      const grants = fixture.exchange.scope.split(" ");
+      expect(grants.every(Schema.is(AuthEnvironmentScope))).toBe(true);
+      expect(grants).toContain("preview:read");
+      expect(grants).toContain("preview:operate");
       expect(fixture.revoke).toEqual({ ticketStatus: 401, code: "invalid_credential" });
       expect(issued.exp).toBe(Math.floor(Date.parse(fixture.mint.response.expiresAt) / 1000));
     }).pipe(Effect.provide(Signature.layerWebCrypto), Effect.provide(SecureRandom.layerWebCrypto)),

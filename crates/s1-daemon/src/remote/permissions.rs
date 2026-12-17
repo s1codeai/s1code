@@ -114,6 +114,14 @@ fn access(op: &str) -> Option<Access> {
 fn terminal_access(op: &str) -> Option<Access> {
     use Scope::*;
     Some(match op {
+        BrowserOpen::NAME | BrowserAct::NAME | BrowserClose::NAME => Access::Scope(BrowserOperate),
+        BrowserList::NAME
+        | BrowserWatch::NAME
+        | BrowserUnwatch::NAME
+        | BrowserAttach::NAME
+        | BrowserDetach::NAME
+        | BrowserInspect::NAME
+        | BrowserLogs::NAME => Access::Scope(BrowserRead),
         ProviderSetupTerminal::NAME
         | TerminalOpen::NAME
         | TerminalWrite::NAME
@@ -247,6 +255,9 @@ pub(crate) fn authorize(grants: &Grants, request: &Request) -> Result<(), RpcErr
         }
         Some(Access::Settings) => {
             let patch = request.params::<SettingsUpdate>()?;
+            if patch.browser.is_some() {
+                need(Scope::BrowserOperate)?;
+            }
             let provider = !patch.agents.is_empty()
                 || patch.agent_model_patch.is_some()
                 || patch.provider_instance_mutation.is_some();
@@ -300,6 +311,11 @@ mod tests {
             (GitDiffGet::NAME, Scope::FilesRead),
             (EditorOpen::NAME, Scope::Operate),
             (WorktreeSetupCancel::NAME, Scope::Operate),
+            (BrowserAttach::NAME, Scope::BrowserRead),
+            (BrowserInspect::NAME, Scope::BrowserRead),
+            (BrowserAct::NAME, Scope::BrowserOperate),
+            (BrowserOpen::NAME, Scope::BrowserOperate),
+            (BrowserClose::NAME, Scope::BrowserOperate),
             (TerminalAttach::NAME, Scope::TerminalRead),
             (TerminalWrite::NAME, Scope::TerminalOperate),
             (AccessGet::NAME, Scope::AccessRead),
@@ -312,6 +328,34 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn old_pairings_and_read_only_observers_cannot_change_browser_access() {
+        use s1_protocol::browser::BrowserPatch;
+        use s1_protocol::settings::SettingsUpdateParams;
+        let patch = Request::new::<SettingsUpdate>(
+            "settings",
+            &SettingsUpdateParams {
+                browser: Some(BrowserPatch::AgentAccess { enabled: true }),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        for grants in [
+            Grants::parse(
+                "orchestration:read orchestration:operate terminal:operate settings:write",
+            )
+            .unwrap(),
+            Grants::parse("settings:write preview:read").unwrap(),
+            Grants::parse("preview:read preview:operate").unwrap(),
+        ] {
+            assert_eq!(
+                authorize(&grants, &patch).unwrap_err().code,
+                ErrorCode::InsufficientScope
+            );
+        }
+        assert!(authorize(&Grants::standard(), &patch).is_ok());
+    }
+
     #[test]
     fn every_operation_has_a_remote_policy() {
         for op in NAMES {
