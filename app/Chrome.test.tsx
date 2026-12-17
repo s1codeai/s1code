@@ -169,6 +169,20 @@ test("the title opens the thread menu on right click and the topbar shows icon-o
   expect(app.shows("id:toggle-details")).toBe(false);
 });
 
+test("marking the open chat unread lasts after leaving it", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  await app.press("id:sidebar >> text:fix parser");
+  await app.waitFor("id:thread-title >> text:fix parser");
+  await app.rightClick("id:thread-title");
+  await app.press("id:thread-menu-unread >> text:Mark as Unread");
+  await app.waitFor("id:thread-menu-unread", { state: "gone" });
+  await app.press("id:nav-new");
+  await app.waitFor("id:new-input");
+  await app.rightClick("id:sidebar >> text:fix parser");
+  await app.waitFor("id:thread-menu-unread >> text:Mark as Read");
+});
+
 test("the narrow drawer keeps every thread action on its row menu", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 420, height: 820, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });

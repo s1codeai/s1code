@@ -545,3 +545,25 @@ test("a label keeps one baseline beside its icon in every language", async ({ pa
   const english = await read("en", "Search");
   expect(await read("zh-CN", "搜索")).toEqual(english);
 });
+
+test("a short tools panel fades only its hidden end and leaves the scroll bar unfaded", async ({ page }) => {
+  await openSeededThread(page);
+  await page.setViewportSize({ width: 1200, height: 330 });
+  const id = (name: string) => page.getByTestId(name);
+  await id("tools-expand").click();
+  const scroll = id("tools-scroll");
+  await expect(scroll).toBeVisible();
+  const state = () => scroll.evaluate((node) => {
+    const all = [node, ...node.querySelectorAll("*")];
+    const box = all.find((entry) => entry.scrollHeight > entry.clientHeight + 1 && getComputedStyle(entry).overflowY !== "visible");
+    const masked = all.find((entry) => getComputedStyle(entry).maskImage !== "none");
+    const alphas = masked ? [...getComputedStyle(masked).maskImage.matchAll(/rgba?\(([^)]*)\)/g)].map(([, inner]) => Number(inner.split(",")[3] ?? 1)) : [];
+    const strength = (alpha: number | undefined) => alpha === undefined ? 0 : Math.round((1 - alpha) * 100) / 100;
+    return { hidden: box ? box.scrollHeight - box.clientHeight : 0, scrollMasked: getComputedStyle(node).maskImage !== "none", start: strength(alphas[0]), end: strength(alphas.at(-1)) };
+  });
+  await expect.poll(async () => (await state()).hidden).toBeGreaterThan(24);
+  await expect.poll(state).toMatchObject({ scrollMasked: false, start: 0, end: 1 });
+  await scroll.hover();
+  await page.mouse.wheel(0, 2000);
+  await expect.poll(state).toMatchObject({ scrollMasked: false, start: 1, end: 0 });
+});

@@ -11,7 +11,7 @@ export function snapshotResource<T>(
   { scope, inTurn = false }: { scope?: () => string; inTurn?: boolean } = {},
 ) {
   let running: Resource<Settled<T>> | undefined;
-  const selected = computed<Selected<T> | null>((held) => {
+  const selected = computed<Selected<T> | null>((held: Selected<T> | null | undefined) => {
     const key = source();
     if (key === null) return null;
     const identity = scope?.() ?? key;

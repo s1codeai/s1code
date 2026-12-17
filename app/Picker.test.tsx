@@ -258,6 +258,7 @@ test("model mentions in the composer show the logo and display name", async () =
   await app.press("id:mention-model:fake/tools-rich");
   await app.waitFor("id:mention-chip-model:fake/tools-rich");
   expect(app.texts()).toContain("tools-rich");
+  expect(app.accessibility("id:composer-input >> role:textbox")?.value).toBe("Ask tools-rich ");
 });
 
 for (const locale of ["en", "zh-CN"]) {

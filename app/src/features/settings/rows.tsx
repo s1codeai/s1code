@@ -1,16 +1,14 @@
 import { View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
-import { desktopText, translate } from "../../i18n/locale";
-import { persist, reveal } from "../../shared/feedback";
+import { translate } from "../../i18n/locale";
+import { persist } from "../../shared/feedback";
 import type { ActionResult } from "../../store/types";
 import { IconButton } from "../../ui/IconButton";
 import { Select, type SelectOption } from "../../ui/Select";
 import { SettingRow, type SettingRowProps } from "../../ui/Setting";
 import type { Status } from "../../ui/Status";
 import { Switch } from "../../ui/Switch";
-import { Txt } from "../../ui/Txt";
 import { focusOnRequest, targetRow } from "./navigation";
-import { CopyIconButton } from "../../shared/CopyButton";
 
 export type SettingsLocale = "en" | "zh-CN";
 
@@ -23,9 +21,11 @@ export type SettingEntry = {
   open?: () => void;
 };
 
+type SettingAlias = string | ((locale: SettingsLocale) => string);
+
 export function settingText(
   key: string,
-  options: { scope?: string; context?: string; label?: string; args?: Record<string, string>; aliases?: string[]; keywords?: string[]; projectScoped?: boolean; open?: () => void } = {},
+  options: { scope?: string; context?: string; label?: string; args?: Record<string, string>; aliases?: SettingAlias[]; keywords?: string[]; projectScoped?: boolean; open?: () => void } = {},
 ): SettingEntry {
   return {
     id: options.scope ? `${key}-${options.scope}` : key,
@@ -33,7 +33,7 @@ export function settingText(
     context: options.context,
     projectScoped: options.projectScoped,
     open: options.open,
-    terms: (locale) => [translate(key, { ...options.args, locale }), ...(options.aliases ?? []).map((alias) => translate(alias, { locale })), ...(options.keywords ?? [])],
+    terms: (locale) => [translate(key, { ...options.args, locale }), ...(options.aliases ?? []).map((alias) => typeof alias === "string" ? translate(alias, { locale }) : alias(locale)), ...(options.keywords ?? [])],
   };
 }
 
@@ -140,16 +140,3 @@ export function Target(props: { entry: SettingEntry; shrink?: boolean; children:
   );
 }
 
-export function PathRow(props: { entry: SettingEntry; path: string; display?: string; testID?: string; reveal?: boolean }) {
-  return (
-    <Row dense entry={props.entry} testID={props.testID}>
-      <View class="max-w-[340px] shrink">
-        <Txt size="code" tone="3" shrink lines={1} middle>{props.display ?? props.path}</Txt>
-      </View>
-      <CopyIconButton size={26} iconSize={14} label={t("settings.env.copy")} tip={{ placement: "top" }} text={() => props.path} />
-      <If when={props.reveal !== false}>
-        <IconButton icon="external" size={26} iconSize={14} label={desktopText("settings.env.reveal")} tip={{ placement: "top" }} onPress={() => reveal(props.path)} />
-      </If>
-    </Row>
-  );
-}

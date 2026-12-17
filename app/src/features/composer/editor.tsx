@@ -77,7 +77,7 @@ function inlineNodes(options: EditorOptions) {
   return [
     defineExtension({
       name: "mention",
-      node: { ...atom, attrs: { id, label: { default: null }, mentionSuggestionChar: { default: "@" } } },
+      node: { ...atom, attrs: { id, label: { default: null }, mentionSuggestionChar: { default: "@" } }, renderText: "{label}" },
       addNodeView,
     }),
     attachmentExtension(addNodeView()),

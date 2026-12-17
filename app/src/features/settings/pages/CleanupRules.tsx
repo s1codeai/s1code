@@ -1,5 +1,6 @@
-import { effect, signal } from "nsh";
+import { signal } from "nsh";
 import { t } from "nsh/i18n";
+import { watch } from "../../../lib/reactive";
 import { Chevron } from "../../../ui/motion";
 import { isOnline, settingsIn } from "../../../store/session";
 import { saveWorktreeCleanup } from "../../../store/worktrees";
@@ -43,7 +44,9 @@ function RetentionRule(props: {
   const draft = signal(false);
   const unit = () => retentionUnits[props.unit];
   const enabled = () => props.value != null || draft();
-  effect(() => { if (props.value != null) draft.set(false); });
+  watch(() => props.value != null, (saved) => {
+    if (saved) draft.set(false);
+  });
   const save = (value: string) => {
     const days = Number(value.trim());
     if (!value.trim() || !Number.isInteger(days) || days < props.minimum || days > unit().max) {

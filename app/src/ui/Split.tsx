@@ -32,7 +32,7 @@ export function LeadingSplit(props: LeadingSplitProps) {
       testID={props.testID}
       axis="horizontal"
       class="h-full min-w-0 flex-1"
-      handleClass="w-px bg-transparent group-hover:bg-line-2 group-active:bg-line-2"
+      handleClass="w-px bg-transparent group-hover:bg-line-2 group-active:bg-line-2 group-focus-visible:bg-focus"
       handleAccessibilityLabel={props.label}
       onResize={(event) => {
         if (!props.visible) return;
@@ -56,7 +56,7 @@ export function Split(props: SplitProps) {
     <BaseGroup
       axis="horizontal"
       class="h-full min-w-0 flex-1"
-      handleClass="w-px bg-line-1 group-hover:bg-line-2 group-active:bg-line-2"
+      handleClass="w-px bg-line-1 group-hover:bg-line-2 group-active:bg-line-2 group-focus-visible:bg-focus"
       handleAccessibilityLabel={props.label}
       onResize={(event) => {
         if (!firstVisible() || !secondVisible() || maximized()) return;

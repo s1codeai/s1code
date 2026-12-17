@@ -197,10 +197,13 @@ export function usePullRequestReview(options: {
     const viewer = permissions()?.viewer?.toLowerCase();
     const head = detail.expectedHeadSha();
     if (!viewer || !head) return false;
-    return approvedHead() === head || activityValue()?.comments.filter((comment) =>
+    if (approvedHead() === head) return true;
+    const reviews = activityValue()?.comments.filter((comment) =>
       comment.kind === "review" && comment.author?.toLowerCase() === viewer && comment.commitSha === head
-      && ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].includes(comment.reviewState ?? ""))
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.reviewState === "APPROVED";
+      && ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].includes(comment.reviewState ?? "")) ?? [];
+    const newest = reviews.reduce<(typeof reviews)[number] | undefined>((found, review) =>
+      !found || Date.parse(review.createdAt) > Date.parse(found.createdAt) ? review : found, undefined);
+    return newest?.reviewState === "APPROVED";
   };
   const reviewOpen = () => panel()?.state === "open" && !panel()?.isDraft;
   const canApprove = () => permission() && reviewOpen() && permissions()?.canApprove === true;

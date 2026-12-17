@@ -12,6 +12,7 @@ $ProgressPreference = "SilentlyContinue"
 if ($Format -eq "exe") { $Format = "setup" }
 if ($SigningThumbprint -and $Format -ne "setup") { throw "Use -Format exe with -SigningThumbprint" }
 if ($SignCert -and $Format -ne "msix") { throw "Use -SignCert for MSIX or -SigningThumbprint for EXE" }
+if ($WithFake -and $Format -eq "msix") { throw "The demo cannot be an MSIX: its manifest would declare the s1code:// scheme from app/nsh.json and take the production app's links" }
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location $root
@@ -97,8 +98,11 @@ try {
     $exeItem = Get-ChildItem -Path $stage -Filter "$name.exe" -Recurse -File | Select-Object -First 1
     if (-not $exeItem) { throw "packaged $name.exe not found under $stage" }
     $bundleDir = $exeItem.Directory.FullName
-    if (-not $WithFake) {
-        & "$PSScriptRoot\configure-windows-links.ps1" -Bundle $bundleDir
+    if ($WithFake) {
+        $appJson = Join-Path $bundleDir "nsh\app.json"
+        $app = Get-Content -LiteralPath $appJson -Raw -Encoding UTF8 | ConvertFrom-Json
+        $app.PSObject.Properties.Remove("schemes")
+        [IO.File]::WriteAllText($appJson, ($app | ConvertTo-Json -Depth 100 -Compress))
     }
 
     Copy-Item -Path $daemonExe -Destination (Join-Path $bundleDir "s1-daemon.exe") -Force

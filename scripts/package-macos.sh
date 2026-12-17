@@ -65,9 +65,9 @@ if [[ "$notarize" == true && "$identity" == - ]]; then
   exit 2
 fi
 sign_args=(--force --sign "$identity" --timestamp=none)
+package_args+=(--sign "$identity")
 if [[ "$identity" != - ]]; then
   sign_args=(--force --sign "$identity" --timestamp --options runtime)
-  package_args+=(--sign "$identity")
 fi
 
 out="$root/target/macos"

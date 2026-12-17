@@ -8,6 +8,8 @@ import type { CommandOutputView, ItemView } from "../../store/types";
 import { ROUTINE_DELAY_MS } from "./DeliveryLine";
 import { ThreadScopeContext } from "./scope";
 
+type Whole = { place: string; output: CommandOutputView };
+
 export const isRunning = ({ status }: ItemView) => status === "pending" || status === "running";
 export const isSilent = ({ head, tail, omitted }: CommandOutputView) => !head && !tail && !omitted;
 
@@ -25,7 +27,7 @@ export function shownOutput(value: () => ItemView): Accessor<VisibleOutput | und
     (key) => commandOutput(envId(), threadId(), value().itemId, isRunning(value()) ? undefined : key),
     { scope: place, inTurn: true },
   );
-  const whole = computed<{ place: string; output: CommandOutputView } | null>((previous) => {
+  const whole = computed<Whole | null>((previous: Whole | null | undefined) => {
     const { outputDeferred, outputHead: head, outputTail: tail, omittedBytes: omitted } = value();
     const output = outputDeferred ? read() : { head, tail, omitted };
     if (output && !output.error) return { place: place(), output };
@@ -34,7 +36,7 @@ export function shownOutput(value: () => ItemView): Accessor<VisibleOutput | und
   });
   const coming = computed(() => whole() === null && online() && !read()?.error);
   const overdue = sustained(coming, ROUTINE_DELAY_MS);
-  const preview = computed<string | null>((shown) => (shown === place() || overdue() || !coming() ? place() : null));
+  const preview = computed<string | null>((shown: string | null | undefined) => (shown === place() || overdue() || !coming() ? place() : null));
   return () => {
     const found = whole();
     if (found) return found.output;

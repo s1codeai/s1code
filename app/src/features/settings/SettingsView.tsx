@@ -2,6 +2,7 @@ import { sidebarWidth } from "../sidebar/view";
 import { computed, effect, keymap, Scroll, View, type JSX, type KeyEvent, type ScrollRef, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { listKeys, moveInList, revealAndFocus } from "../../lib/input";
+import { watch } from "../../lib/reactive";
 import { SidebarHeader } from "../shell/Chrome";
 import type { IconName } from "../../ui/icons";
 import { IconButton } from "../../ui/IconButton";
@@ -279,8 +280,8 @@ function Content() {
 }
 
 export function SettingsView() {
-  effect(() => {
-    if (showWorktreeSettingsFirst() || usageSettingsFocus()) narrowNav.set(false);
+  watch(() => showWorktreeSettingsFirst() || usageSettingsFocus(), (focused) => {
+    if (focused) narrowNav.set(false);
   });
   keymap.bind(shortcuts.close, () => {
     if (query()) updateSearch("");

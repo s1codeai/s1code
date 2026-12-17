@@ -122,7 +122,7 @@ export function ModelDock(props: ModelDockProps) {
   return (
     <View class="relative z-10 shrink-0">
       <Scroll horizontal ref={(view) => { scroll = view; }} testID={`${props.prefix}-dock`} scrollbar={false} class="shrink-0" classList={{ "h-10": !props.compact, "h-8": props.compact }}
-        style={edges.style()} onLayout={edges.view} onScroll={edges.scroll}>
+        fadingEdgeLength={edges.fade()} onLayout={edges.view} onScroll={edges.scroll}>
         <View class={`relative h-full min-w-full shrink-0 flex-row justify-center pt-0.5 ${props.compact ? "gap-0.5" : "gap-1"}`} onLayout={edges.content} panActivation={{ activeOffsetY: 1 }} onWheel={wheel}>
           <If when={place()}>
             {(spot) => (

@@ -256,9 +256,10 @@ test("a pasted image stays mounted while typing and can be deleted at the caret"
   const image = strip.getByRole("img", { name: "shot.png" });
   await expect(image).toBeVisible();
   const inline = editor.getByTestId(/^inline-attachment-/);
-  await expect(inline.getByRole("img", { name: "shot.png" })).toBeVisible();
+  const inlineImage = inline.getByRole("img", { name: "shot.png", includeHidden: true });
+  await expect(inlineImage).toBeVisible();
   const initial = await image.elementHandle();
-  const initialInline = await inline.getByRole("img", { name: "shot.png" }).elementHandle();
+  const initialInline = await inlineImage.elementHandle();
   await page.keyboard.insertText("more ");
   await expect(editor).toContainText("more ");
   expect(await initial.evaluate(node => node.isConnected)).toBe(true);

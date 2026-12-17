@@ -1,7 +1,8 @@
 import { HOST_LINK, routeLinks, type MessageLinks } from "./MessageLinks";
 import { ImagePreview } from "./ImagePreview";
-import { computed, effect, Image, signal, untracked, View, type JSX, type Modifiers } from "nsh";
+import { computed, Image, signal, untracked, View, type JSX, type Modifiers } from "nsh";
 import { rememberRecent } from "../lib/collections";
+import { watch } from "../lib/reactive";
 import { pending } from "../lib/timers";
 import { TextView, type TextViewClasses, type TextViewCodeBlock, type TextViewCustomNode, type TextViewImage, type TextViewTable } from "nsh/base";
 import { t } from "nsh/i18n";
@@ -221,9 +222,9 @@ export function Markdown(props: MarkdownProps) {
     if (code) sample.set(code);
     frame.frame(show);
   };
-  effect(() => {
-    latest = props.text;
-    if (!streaming()) {
+  watch(() => [props.text, streaming()] as const, ([text, live]) => {
+    latest = text;
+    if (!live) {
       frame.cancel();
       sample.set(null);
     }

@@ -1,4 +1,4 @@
-import { effect, signal, View } from "nsh";
+import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { desktopText } from "../../../i18n/locale";
 import { latest, task, watch } from "../../../lib/reactive";
@@ -156,10 +156,8 @@ function MachineWorktrees(props: { envId: string }) {
       if (fresh()) listStatus.set("error");
     }
   };
-  effect(() => {
-    worktreeCleanupReport();
-    const directory = settingsIn(envId).worktreesDirectory;
-    if (online() && typeof directory === "string") void refresh();
+  watch(() => [worktreeCleanupReport(), settingsIn(envId), online()] as const, ([, current, connected]) => {
+    if (connected && typeof current.worktreesDirectory === "string") void refresh();
     else {
       listRequest();
       listStatus.set("error");
