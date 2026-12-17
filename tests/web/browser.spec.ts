@@ -189,6 +189,28 @@ test("a real page receives input, survives hiding and sends a selection without 
   await id("close-workbench").click();
 });
 
+test("a queued browser annotation keeps its reference and screenshot alongside queue actions", async ({ page, startChat }) => {
+  const id = (key: string) => page.getByTestId(key);
+  await startChat("steer", "Queue a browser annotation");
+  await expect(id("conversation")).toContainText("Send a follow-up prompt");
+  await openPage(page);
+  await pickButton(page, "Click me");
+  await id("browser-note-input").locator("textarea").fill("Move the button");
+  await id("browser-note-submit").click();
+  const queued = id("queued-message").filter({ hasText: "Move the button", visible: true });
+  await expect(queued.getByTestId("selection-context-chip")).toHaveText("1 · button");
+  const screenshot = queued.getByRole("img", { name: "selection-1.png" });
+  await expect(screenshot).toBeVisible();
+  const box = (await screenshot.boundingBox())!;
+  expect(box.width / box.height).toBeCloseTo(2, 1);
+  await queued.hover();
+  await expect(queued.getByTestId("queue-edit")).toBeEnabled();
+  await queued.getByTestId("queue-remove").click();
+  await expect(queued).toHaveCount(0);
+  await id("stop").click();
+  await expect(id("stop")).toBeHidden();
+});
+
 test("focused browser shortcuts, rapid edits and scaled area notes stay inside the page", async ({ page, startChat }) => {
   const id = (key: string) => page.getByTestId(key);
   await startChat("attach", "Check focus in the browser");

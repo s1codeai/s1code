@@ -229,14 +229,21 @@ test("a loaded HTML result stays in place and keeps its state across a reconnect
   await expect(page.getByTestId("copy-answer")).toBeVisible();
   await heading.evaluate(element => { element.dataset.selected = "Pairs"; });
   expect((await frame.boundingBox())!.y).toBeLessThan((await answer.boundingBox())!.y);
+  await heading.hover();
+  await page.getByTestId("render-open-panel").click();
+  const panel = page.getByTestId("render-panel-frame").frameLocator("iframe").locator("h1");
+  await expect(panel).toHaveText("Parser report");
+  await panel.evaluate(element => { element.dataset.selected = "Keys"; });
   await host.leave();
   try {
     await expect(page.getByTestId("thread-env")).toHaveAccessibleDescription(/Reconnecting/);
     await expect(heading).toHaveAttribute("data-selected", "Pairs");
+    await expect(panel).toHaveAttribute("data-selected", "Keys");
   } finally {
     host.comeBack();
   }
   await expect(page.getByTestId("thread-env")).toHaveAccessibleDescription("", { timeout: 20000 });
   await expect(heading).toHaveAttribute("data-selected", "Pairs");
+  await expect(panel).toHaveAttribute("data-selected", "Keys");
   expect(reads).toBe(1);
 });
