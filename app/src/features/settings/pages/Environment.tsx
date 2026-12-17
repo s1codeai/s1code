@@ -1,4 +1,4 @@
-import { platform, View } from "nsh";
+import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { desktopText } from "../../../i18n/locale";
 import { Row, settingText, SwitchRow, Target } from "../rows";
@@ -21,7 +21,7 @@ import { UpdateSubtitle } from "../../updates/SettingsUpdates";
 import { useRelayAvailability } from "../../environments/map/relayAvailability";
 
 const rows = {
-  restart: settingText("settings.env.restart", { aliases: [platform.os === "windows" ? "env.thisPC" : "settings.env.thisMac"] }),
+  restart: settingText("settings.env.restart", { aliases: [(locale) => desktopText("settings.env.thisMac", locale)] }),
   keepAwake: settingText("settings.env.keepAwake"),
   addRemote: settingText("remote.add", { aliases: ["settings.group.remote", "remote.pair.title"], keywords: ["pair", "tailscale", "remote", "s1 connect"] }),
 };

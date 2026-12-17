@@ -1,5 +1,5 @@
 import { SidebarUpdate } from "../updates/SidebarUpdate";
-import { cleanup, effect, lifecycle, signal, View, Scroll } from "nsh";
+import { cleanup, lifecycle, signal, View, Scroll } from "nsh";
 import { t } from "nsh/i18n";
 import { allThreads, source, threadKey } from "../../store/session";
 import { composedKey, currentThread, forgePage } from "../../store/selection";
@@ -62,8 +62,7 @@ export function Sidebar() {
     return clock.cancel;
   });
   cleanup(() => setListOrigin(null));
-  effect(() => {
-    const current = currentThread();
+  watch(currentThread, (current) => {
     if (current) markSeen(current);
   });
   return (

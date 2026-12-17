@@ -119,8 +119,8 @@ function RowView(props: {
     const row = props.row();
     return row && "itemId" in row ? row.itemId : "";
   };
-  const kind = computed<Row["kind"]>((previous) => props.row()?.kind ?? previous ?? "working");
-  const locator = computed<ResultPosition | undefined>(() => {
+  const kind = computed<Row["kind"]>((previous: Row["kind"] | undefined) => props.row()?.kind ?? previous ?? "working");
+  const locator = computed((): ResultPosition | undefined => {
     const target = props.navigation.current();
     if (!target || target.itemId !== source() || !props.visible) return undefined;
     return async (format, text, view) => {

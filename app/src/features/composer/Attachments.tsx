@@ -19,7 +19,7 @@ const UPLOAD_DELAY_MS = 150;
 type DraftItem = AttachmentView & { thumbnail: Signal<string | null | undefined> };
 
 export function draftMedia(key: () => string | null | undefined) {
-  return computed<DraftItem[]>((previous) => {
+  return computed<DraftItem[]>((previous: DraftItem[] | undefined) => {
     const attachments = draftAttachments(key());
     if (previous && attachments.length === previous.length
       && attachments.every((item, i) => item.id === previous[i]?.id && item.offset === previous[i]?.offset)) return previous;

@@ -209,7 +209,7 @@ const HOMES: &[Home] = &[
         extensions: TSX,
         code: Code::All,
         homes: &["app/src/ui/scrollEdges.ts"],
-        fix: "fade the ends of a scroll view with scrollEdges from app/src/ui/scrollEdges.ts",
+        fix: "measure a scroll view and fade its ends with scrollEdges from app/src/ui/scrollEdges.ts (a Scroll takes fadingEdgeLength={edges.fade()})",
     },
     Home {
         name: "scrolling-label",

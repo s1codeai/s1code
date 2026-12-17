@@ -1,6 +1,6 @@
 import { showWorktreeSettingsFirst } from "../../../shared/dialogs";
 import { isRenaming, startRename } from "../../../shared/rename";
-import { computed, platform, View } from "nsh";
+import { computed, View } from "nsh";
 import { t } from "nsh/i18n";
 import { desktopText } from "../../../i18n/locale";
 import { Row, SelectRow, settingText, SwitchRow, Target } from "../rows";
@@ -37,7 +37,7 @@ const workspaceEntry = (project: ProjectView) => settingText("settings.workspace
   context: project.name,
   aliases: [
     "settings.workspace.rename",
-    platform.os === "windows" ? "files.revealInExplorer" : "settings.workspace.reveal",
+    (locale) => desktopText("settings.workspace.reveal", locale),
     "settings.workspace.remove",
   ],
   keywords: [project.name],

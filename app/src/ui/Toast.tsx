@@ -22,6 +22,7 @@ type ToastContent = { title: () => string; detail?: () => string; action?: Toast
 
 const toneTimeouts: Record<ToastTone, number> = { info: 3000, success: 3000, error: 6000 };
 const toneIcons: Record<ToastTone, IconName | null> = { info: null, success: "check-circle", error: "alert-circle" };
+const toneRoles: Record<ToastTone, "status" | "alert"> = { info: "status", success: "status", error: "alert" };
 const ACTION_TIMEOUT = 8000;
 const VISIBLE_LIMIT = 3;
 
@@ -107,6 +108,7 @@ function Toasts(props: { closeOnEscape: boolean }) {
           return (
             <BaseToast
               testID="toast"
+              role={toneRoles[content()?.tone ?? "info"]}
               transitionStatus={entry().status}
               swipeDirection="down"
               onDismissRequest={() => dismissToast(entry().id)}

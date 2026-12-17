@@ -104,6 +104,10 @@ env.thisPC:
   en: "This PC"
   zh-CN: "此电脑"
 
+env.thisComputer:
+  en: "This Computer"
+  zh-CN: "这台电脑"
+
 top.openSidebar:
   en: "Open sidebar"
   zh-CN: "打开左栏"
@@ -1821,7 +1825,7 @@ settings.env.restart:
 
 settings.env.reveal:
   en: "Show in Finder"
-  zh-CN: "在 Finder 中显示"
+  zh-CN: "在访达中显示"
 
 settings.env.thisMac:
   en: "This Mac"
@@ -2341,7 +2345,7 @@ settings.workspace.rename:
 
 settings.workspace.reveal:
   en: "Show in Finder"
-  zh-CN: "在 Finder 中显示"
+  zh-CN: "在访达中显示"
 
 settings.workspacesHint:
   en: "Folders s1code can start chats in"
@@ -3614,6 +3618,10 @@ editor.explorer:
   en: "File Explorer"
   zh-CN: "文件资源管理器"
 
+editor.fileManager:
+  en: "File Manager"
+  zh-CN: "文件管理器"
+
 editor.terminal:
   en: "Terminal"
   zh-CN: "终端"
@@ -3853,6 +3861,10 @@ files.revealInFinder:
 files.revealInExplorer:
   en: "Show in File Explorer"
   zh-CN: "在文件资源管理器中显示"
+
+files.revealInFileManager:
+  en: "Show in File Manager"
+  zh-CN: "在文件管理器中显示"
 
 files.copyPath:
   en: "Copy path"
@@ -5913,6 +5925,10 @@ settings.provider.detected:
 
 settings.provider.detectedOnPC:
   en: "Detected on this PC"
+  zh-CN: "本机已检测到"
+
+settings.provider.detectedOnComputer:
+  en: "Detected on this computer"
   zh-CN: "本机已检测到"
 
 settings.provider.notInstalledGroup:

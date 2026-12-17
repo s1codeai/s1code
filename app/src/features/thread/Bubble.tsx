@@ -209,7 +209,7 @@ export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: str
 
 export function QueuedBubble(props: { itemId: string }) {
   const scope = ThreadScopeContext();
-  const value = computed<ItemView | undefined>((previous) => scope.queued().find((item) => item.itemId === props.itemId) ?? previous);
+  const value = computed<ItemView | undefined>((previous: ItemView | undefined) => scope.queued().find((item) => item.itemId === props.itemId) ?? previous);
   const catalog = ThreadCatalog();
   const parts = computed(() => messageParts(value()?.text ?? "", scope.envId() ?? "", value()?.selectionContext, catalog?.invocations()));
   const edit = signal<string>();

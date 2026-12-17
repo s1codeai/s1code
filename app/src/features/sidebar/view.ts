@@ -249,7 +249,7 @@ export function familyState(own: RowState, folded: ThreadView[]): RowState {
 }
 
 export function keepOrderWhileRenaming(rows: () => ThreadView[], family?: () => ThreadView[]) {
-  return computed<ThreadView[]>((previous) => {
+  return computed<ThreadView[]>((previous: ThreadView[] | undefined) => {
     const next = rows();
     const id = renamingId("row");
     if (!id || !previous || !(family?.() ?? next).some((thread) => threadKey(thread) === id)) return next;

@@ -68,6 +68,7 @@ test("settings save without a toast and a rejected value shows an error toast", 
   await app.type(field, "soon\n");
   await app.waitFor("id:toast-icon-error");
   expect(app.count("id:toast")).toBe(1);
+  expect(app.accessibility("id:toast")?.role).toBe("alert");
   await app.keyboard.press("escape");
   await app.waitFor("id:toast", { state: "gone" });
 });
@@ -78,12 +79,23 @@ test("a toast stays visible over an open dialog and Escape closes the dialog fir
   await app.rightClick("id:sidebar >> text:fix parser");
   await app.press("id:thread-menu-copy");
   await app.waitFor("id:toast >> text:Copied");
+  expect(app.accessibility("id:toast")?.role).toBe("status");
   await app.keyboard.press("mod+k");
   await app.waitFor("id:search-dialog");
   expect(app.shows("id:toast")).toBe(true);
   await app.keyboard.press("escape");
   await app.waitFor("id:search-dialog", { state: "gone" });
   expect(app.shows("id:toast")).toBe(true);
+});
+
+test("a workspace the file manager cannot show reports it once", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  await app.rightClick("id:sidebar >> label:sandbox");
+  await app.press("id:workspace-menu-reveal");
+  await app.waitFor("id:toast >> text:Couldn't show this location");
+  expect(app.count("id:toast")).toBe(1);
+  expect(app.accessibility("id:toast")?.role).toBe("alert");
 });
 
 test("the About page copies diagnostics in place", async () => {

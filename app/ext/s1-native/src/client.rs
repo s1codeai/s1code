@@ -924,24 +924,10 @@ impl Client {
         actions::restart_daemon(&env_id).await
     }
 
-    pub fn reveal_path(path: String) -> bool {
-        #[cfg(target_os = "macos")]
-        return std::process::Command::new("open")
-            .arg("-R")
-            .arg(&path)
-            .spawn()
-            .is_ok();
+    pub async fn reveal_path(path: String) -> bool {
         #[cfg(windows)]
-        return std::process::Command::new("explorer.exe")
-            .arg("/select,")
-            .arg(path.replace('/', "\\"))
-            .spawn()
-            .is_ok();
-        #[cfg(not(any(target_os = "macos", windows)))]
-        {
-            let _ = path;
-            false
-        }
+        let path = path.replace('/', "\\");
+        nsh_core::prelude::reveal_path(path).await.is_ok()
     }
 
     pub fn approvals() -> Vec<ApprovalView> {

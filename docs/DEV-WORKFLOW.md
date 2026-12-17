@@ -94,12 +94,11 @@ PR 里写清触发条件、修复前后的行为变化和验证范围。如果�
 | 改了 `locales/app.yml` 没刷新 | NSH 的限制：随便保存一个 TSX 文件，或 `./scripts/dev.sh restart` |
 | 日志里出现另一个 `open in a browser` 地址 | 那是 NSH 的内部端口，连不上 Daemon，忽略它 |
 | 原生窗口顶部出现 `Update ready · Reload` | NSH 0.9.0 起桌面宿主不再每次保存都重载：点它或按 `⌘R` 应用最新构建。Web 预览仍然即存即更新 |
-| cargo 提示 `patch ... was not used in the crate graph` | 预期内的提示，来自根 `.cargo/config.toml` 里把 `nsh-testing` 及其依赖的 NSH crate 指向 `v0.9.0` tag 的补丁，原因与移除时机见 [DEVELOPMENT.md](./DEVELOPMENT.md) §5.1 |
 
 
 ## 发布
 
-`release.yml` 在推送 `vX.Y.Z` 标签时发布稳定版（标签版本必须与 `Cargo.toml` 和 `app/nsh.json` 一致），在默认分支手动触发或由 `nightly.yml` 触发时发布 `X.Y.Z-nightly.YYYYMMDD.N` 预发行版，发布后只保留最近八个夜间版。两个通道都使用各自的 `v<版本>` 标签，应用用 `nsh 0.9.0` 的 `source: "runtime"` 读取所选通道的签名清单。发布不重跑测试：开始构建前等待这个提交在 `ci.yml` 上的运行，没有成功的就不发。
+`release.yml` 在推送 `vX.Y.Z` 标签时发布稳定版（标签版本必须与 `Cargo.toml` 和 `app/nsh.json` 一致），在默认分支手动触发或由 `nightly.yml` 触发时发布 `X.Y.Z-nightly.YYYYMMDD.N` 预发行版，发布后只保留最近八个夜间版。两个通道都使用各自的 `v<版本>` 标签，应用用 NSH 更新器的 `source: "runtime"` 读取所选通道的签名清单。发布不重跑测试：开始构建前等待这个提交在 `ci.yml` 上的运行，没有成功的就不发。
 
 `nightly.yml` 决定什么时候自动发夜间版：`main` 的 CI 每次通过后检查一次，距上一个夜间版开始不足三小时、没有新提交或最新提交的 CI 是红的就跳过。失败的发布不算数，下一次 CI 通过会重试。不以定时器为主，是因为 GitHub 的 `schedule` 没有准点保证，本仓库实测晚 14 到 17 小时，也可能整次丢弃；每三小时的 `schedule` 只用来补发三小时窗口内最后合入、之后再没有 CI 触发的提交。手动触发 `release.yml` 不受这些条件限制。
 
@@ -143,7 +142,7 @@ Apple 签名与公证（`release.yml` 必需，缺任何一项直接失败）：
 
 ### 应用更新签名
 
-在受控机器上用 `nsh 0.9.0` 生成三套密钥。用离线的 `root.secret` 为 `release.pub` 签发允许发布 `dev.s1code.app` 的证书，证书到期前重新签发。
+在受控机器上用与 `NSH_VERSION` 相同版本的 `nsh` 生成三套密钥。用离线的 `root.secret` 为 `release.pub` 签发允许发布 `dev.s1code.app` 的证书，证书到期前重新签发。
 
 ```bash
 mkdir -p keys

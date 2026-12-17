@@ -116,7 +116,7 @@ export function PullRequestCode(props: CodeProps) {
   const folded = signal(false);
   const scope = signal<string | null>(null);
   const commits = computed(() => (props.review.activityValue()?.commits ?? []).slice()
-    .sort((a, b) => b.committedAt.localeCompare(a.committedAt)));
+    .sort((a, b) => Date.parse(b.committedAt) - Date.parse(a.committedAt)));
   const view = signal<DiffViewRef | null>(null);
   const scoped = resource(computed(() => {
     const target = props.review.target();

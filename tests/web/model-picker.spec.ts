@@ -165,7 +165,8 @@ test("a crowded provider row scrolls under faded edges and keeps the chosen one 
     const last = id(`new-agent-crowd-${names.length - 1}`);
     const edges = () => dock.evaluate((node) => {
       const box = [node, ...node.querySelectorAll("*")].find((entry) => entry.scrollWidth > entry.clientWidth + 1 && getComputedStyle(entry).overflowX !== "visible")!;
-      const fades = getComputedStyle(node).maskImage.match(/rgba\(0, 0, 0, 0\)/g)?.length ?? 0;
+      const masked = [node, ...node.querySelectorAll("*")].find((entry) => getComputedStyle(entry).maskImage !== "none");
+      const fades = masked ? getComputedStyle(masked).maskImage.match(/rgba\(0, 0, 0, 0\)/g)?.length ?? 0 : 0;
       return { offset: Math.round(box.scrollLeft), limit: box.scrollWidth - box.clientWidth, bar: box.offsetHeight - box.clientHeight, fades };
     });
     await expect(last).toBeEnabled();

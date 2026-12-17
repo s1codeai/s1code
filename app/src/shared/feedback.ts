@@ -65,5 +65,7 @@ export function copyFeedback(): CopyFeedback {
 }
 
 export function reveal(path: string) {
-  if (!revealPath(path)) showToast(() => t("toast.revealFailed"), { tone: "error" });
+  void revealPath(path).then((shown) => {
+    if (!shown) showToast(() => t("toast.revealFailed"), { tone: "error" });
+  });
 }

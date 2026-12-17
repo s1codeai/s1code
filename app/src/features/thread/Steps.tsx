@@ -371,7 +371,7 @@ export function StepDetail(props: { value: ItemView; withCommand?: boolean }) {
   const scope = ThreadScopeContext();
   const kind = () => props.value.kind;
   const output = shownOutput(() => props.value);
-  const followed = computed<string | null>((id) => {
+  const followed = computed<string | null>((id: string | null | undefined) => {
     const { itemId, status } = props.value;
     return kind() === "execCommand" && (status === "running" || status === "failed" || id === itemId) ? itemId : null;
   });

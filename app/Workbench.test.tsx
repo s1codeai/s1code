@@ -338,8 +338,9 @@ async function openParserFile(app: App) {
 }
 
 async function selectParserFile(app: App) {
-  await app.waitFor("id:file-text");
-  await app.type("id:file-text", "");
+  const line = "id:file-text >> text:fn parse_line(line: &str) -> Option<(&str, &str)> {";
+  await app.waitFor(line);
+  await app.press(line);
   await app.keyboard.press("mod+a");
   await app.waitUntil(() => app.accessibility("id:file-more-trigger")?.description === "Lines 1–4 selected");
 }

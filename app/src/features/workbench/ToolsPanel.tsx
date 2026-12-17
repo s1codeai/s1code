@@ -161,8 +161,8 @@ export function ToolsPanel(props: { state: ToolsState; maxHeight: number }) {
           <Icon name="branch" size={14} tone="3" />
           <View class="min-w-0 flex-1"><Txt size="small" tone="3" lines={1} middle>{heading()}</Txt></View>
         </View>
-        <Scroll smoothWheel testID="tools-scroll" bounces={edges.limit() > 0} class="min-h-0 shrink" contentClass="px-1 pb-1" style={edges.style()} onLayout={edges.view} onScroll={edges.scroll}>
-          <View onLayout={edges.content} testID={`tools-density-${density()}`}>
+        <Scroll smoothWheel testID="tools-scroll" bounces={edges.limit() > 0} class="min-h-0 shrink" fadingEdgeLength={edges.fade()} onLayout={edges.view}>
+          <View class="px-1 pb-1" onLayout={edges.content} testID={`tools-density-${density()}`}>
             {item("changes")}
             {item("links")}
             {item("crew")}

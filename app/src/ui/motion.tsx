@@ -93,7 +93,7 @@ export function disclosure(initial = false) {
 export function Reveal(props: { open: boolean; animate?: boolean; content: JSX.Element; class?: string }) {
   const mounted = signal(untracked(() => props.open));
   const visible = signal(untracked(mounted));
-  const opened = computed<boolean>((previous) => previous || mounted());
+  const opened = computed<boolean>((previous: boolean | undefined) => previous || mounted());
   const step = pending();
   const closeMs = 150;
   let clip: ViewRef | undefined;

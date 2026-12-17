@@ -5,6 +5,8 @@ import { isHostPath, isOnline, rootOf, threadOf } from "./session";
 import type { ThreadRef } from "./types";
 import { watchUploads } from "./uploads";
 
+type Shown = { key: string; url: string | null | undefined };
+
 type ImageTarget =
   | (ThreadRef & { kind: "workspace"; path: string; revision?: string })
   | (ThreadRef & { kind: "tool"; itemId: string; index: number; updatedAt: number })
@@ -70,7 +72,7 @@ export function chatImage(source: () => ImageTarget | string | null) {
     if (!value) return null;
     return (await sharedRead(value, id)) ?? null;
   });
-  const shown = computed<{ key: string; url: string | null | undefined } | null>((previous) => {
+  const shown = computed<Shown | null>((previous: Shown | null | undefined) => {
     const id = key();
     if (!id) return null;
     if (!readable()) return previous?.key === id ? previous : null;

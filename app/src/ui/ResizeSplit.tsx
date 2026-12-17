@@ -13,7 +13,7 @@ export function ResizeSplit(props: { label: string; first: Pane; second: Pane })
   return (
     <ResizablePanelGroup axis="horizontal" class="min-h-0 min-w-0 flex-1"
       handleAccessibilityLabel={props.label}
-      handleClass="w-px bg-line-1 group-hover:w-1 group-hover:bg-line-2 group-active:w-1 group-active:bg-focus">
+      handleClass="w-px bg-line-1 group-hover:w-1 group-hover:bg-line-2 group-active:w-1 group-active:bg-focus group-focus-visible:w-1 group-focus-visible:bg-focus">
       <ResizablePanel minSize={props.first.min} size={props.first.size?.()} visible={props.first.visible?.() ?? true}
         onResize={({ size }) => props.first.onResize?.(size)}>
         {props.first.body()}

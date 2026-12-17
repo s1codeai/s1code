@@ -71,6 +71,8 @@ import { HoverPointer } from "../../ui/InteractiveHoverCard";
 import { clearResultPointer, dismissResult, trackingResultPointer } from "../../ui/Result";
 import { ThreadResults } from "../thread/ThreadResults";
 
+type Opening = { owner: string; browser: boolean };
+
 const computerOff = () => !localEnvironmentEnabled() && catalogReady() && environments().length === 0;
 
 function Main(props: { covered?: boolean }) {
@@ -281,7 +283,7 @@ function Content() {
   const beside = () => workbenchOpen() && wide();
   const overlay = () => workbenchOpen() && !wide();
   const maximized = () => beside() && workbenchIsMaximized();
-  const opening = computed<{ owner: string; browser: boolean } | null>((last) => {
+  const opening = computed<Opening | null>((last: Opening | null | undefined) => {
     const owner = workbenchOwner();
     if (!owner || !workbenchOpen()) return null;
     if (owner === last?.owner) return last;

@@ -1064,8 +1064,9 @@ dependencies = [
 
 [[package]]
 name = "nsh-core"
-version = "0.9.0"
-source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e2a258a017920ed63a90526a589d1e6623241469dc7a0820b21a0141696b1252"
 dependencies = [
  "cap-std",
  "crc32fast",
@@ -1093,8 +1094,9 @@ dependencies = [
 
 [[package]]
 name = "nsh-macros"
-version = "0.9.0"
-source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cc4b36a34613dc181cca4d455e55d4fc0d8cf7b6558e8447eabe577e1392c7dc"
 dependencies = [
  "imagesize",
  "proc-macro2",
@@ -2795,53 +2797,3 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
-
-[[patch.unused]]
-name = "nsh-base"
-version = "0.9.0"
-source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
-
-[[patch.unused]]
-name = "nsh-bundler"
-version = "0.9.0"
-source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
-
-[[patch.unused]]
-name = "nsh-dev"
-version = "0.9.0"
-source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
-
-[[patch.unused]]
-name = "nsh-engine"
-version = "0.9.0"
-source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
-
-[[patch.unused]]
-name = "nsh-gpu"
-version = "0.9.0"
-source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
-
-[[patch.unused]]
-name = "nsh-i18n"
-version = "0.9.0"
-source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
-
-[[patch.unused]]
-name = "nsh-js"
-version = "0.9.0"
-source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
-
-[[patch.unused]]
-name = "nsh-package"
-version = "0.9.0"
-source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
-
-[[patch.unused]]
-name = "nsh-testing"
-version = "0.9.0"
-source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"
-
-[[patch.unused]]
-name = "nsh-updater"
-version = "0.9.0"
-source = "git+https://github.com/longbridge/nsh?tag=v0.9.0#24aaed6cad66d4456cbaae5145694dd9c1aafae0"

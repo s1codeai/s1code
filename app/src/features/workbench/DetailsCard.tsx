@@ -75,7 +75,7 @@ function Card(props: { thread: ThreadView; kind: ToolPanel; crew: Badge & { coun
         </View>
         <If when={props.kind === "changes"}><ChangeCounts thread={props.thread} /></If>
       </View>
-      <Scroll smoothWheel testID="details-panel-scroll" bounces={edges.limit() > 0} class="min-h-0 shrink" contentClass="min-w-0" style={edges.style()} onLayout={edges.view} onScroll={edges.scroll}>
+      <Scroll smoothWheel testID="details-panel-scroll" bounces={edges.limit() > 0} class="min-h-0 shrink" contentClass="min-w-0" fadingEdgeLength={edges.fade()} onLayout={edges.view}>
         <View class="min-w-0" onLayout={edges.content}>
           <SummaryContent thread={props.thread} kind={props.kind} />
         </View>
@@ -124,7 +124,7 @@ function ToolRail(props: {
         onTouchStartCapture={() => holding.set(crewShown(props.state))} onTouchEnd={() => holding.set(null)} onTouchCancel={() => holding.set(null)}
         style={{ maxHeight: props.maxHeight }}>
         <If when={!isNarrow()}><View class="shrink-0" style={{ height: RAIL_HEADER }} /></If>
-        <Scroll smoothWheel testID="details-scroll" bounces={edges.limit() > 0} scrollbar={false} class="min-h-0 shrink" style={edges.style()} onLayout={edges.view} onScroll={edges.scroll}>
+        <Scroll smoothWheel testID="details-scroll" bounces={edges.limit() > 0} scrollbar={false} class="min-h-0 shrink" fadingEdgeLength={edges.fade()} onLayout={edges.view}>
           <View class="items-center gap-0.5 py-1" onLayout={edges.content}>
           <If when={!isNarrow()}><Separator /></If>
           {item("changes")}

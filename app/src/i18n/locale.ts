@@ -1,6 +1,6 @@
 import { platform, signal } from "nsh";
 import { readStored, writeStored } from "../lib/persisted";
-import { setLocale, t } from "nsh/i18n";
+import { setLocale, t, type LocaleTag } from "nsh/i18n";
 
 const dynamicT = t as (key: string, options?: Record<string, unknown>) => string;
 
@@ -8,23 +8,32 @@ export function translate(key: string, options?: Record<string, unknown>) {
   return dynamicT(key, options);
 }
 
-const thisPC = () => t("env.thisPC");
-const revealInExplorer = () => t("files.revealInExplorer");
+type Desktop = "windows" | "linux" | "mac";
+type Label = (options?: { locale: LocaleTag }) => string;
+
+const desktops: Record<typeof platform.os, Desktop> = { windows: "windows", linux: "linux", macos: "mac", web: "mac", ios: "mac", android: "mac" };
+const thisPC: Label = (options) => t("env.thisPC", options);
+const thisComputer: Label = (options) => t("env.thisComputer", options);
+const revealInExplorer: Label = (options) => t("files.revealInExplorer", options);
+const revealInFileManager: Label = (options) => t("files.revealInFileManager", options);
 
 const desktopLabels = {
-  "env.local": [thisPC, () => t("env.local")],
-  "details.thisMac": [thisPC, () => t("details.thisMac")],
-  "settings.env.thisMac": [thisPC, () => t("settings.env.thisMac")],
-  "settings.provider.detected": [() => t("settings.provider.detectedOnPC"), () => t("settings.provider.detected")],
-  "editor.finder": [() => t("editor.explorer"), () => t("editor.finder")],
-  "files.revealInFinder": [revealInExplorer, () => t("files.revealInFinder")],
-  "settings.env.reveal": [revealInExplorer, () => t("settings.env.reveal")],
-  "settings.workspace.reveal": [revealInExplorer, () => t("settings.workspace.reveal")],
-} satisfies Record<string, readonly [windows: () => string, other: () => string]>;
+  "env.local": { windows: thisPC, linux: thisComputer, mac: (options) => t("env.local", options) },
+  "details.thisMac": { windows: thisPC, linux: thisComputer, mac: (options) => t("details.thisMac", options) },
+  "settings.env.thisMac": { windows: thisPC, linux: thisComputer, mac: (options) => t("settings.env.thisMac", options) },
+  "settings.provider.detected": {
+    windows: (options) => t("settings.provider.detectedOnPC", options),
+    linux: (options) => t("settings.provider.detectedOnComputer", options),
+    mac: (options) => t("settings.provider.detected", options),
+  },
+  "editor.finder": { windows: (options) => t("editor.explorer", options), linux: (options) => t("editor.fileManager", options), mac: (options) => t("editor.finder", options) },
+  "files.revealInFinder": { windows: revealInExplorer, linux: revealInFileManager, mac: (options) => t("files.revealInFinder", options) },
+  "settings.env.reveal": { windows: revealInExplorer, linux: revealInFileManager, mac: (options) => t("settings.env.reveal", options) },
+  "settings.workspace.reveal": { windows: revealInExplorer, linux: revealInFileManager, mac: (options) => t("settings.workspace.reveal", options) },
+} satisfies Record<string, Record<Desktop, Label>>;
 
-export function desktopText(key: keyof typeof desktopLabels): string {
-  const [windows, other] = desktopLabels[key];
-  return platform.os === "windows" ? windows() : other();
+export function desktopText(key: keyof typeof desktopLabels, locale?: LocaleTag): string {
+  return desktopLabels[key][desktops[platform.os]](locale && { locale });
 }
 
 export type LocaleChoice = "en" | "zh-CN" | "system";
