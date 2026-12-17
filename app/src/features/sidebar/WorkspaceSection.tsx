@@ -37,7 +37,7 @@ import { InlineInput } from "../../ui/InlineInput";
 import { isNarrow } from "../../ui/layout";
 import { ListItem } from "../../ui/ListItem";
 import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator, SubMenu } from "../../ui/Menu";
-import { HoverCard, Tip } from "../../ui/Tip";
+import { HintText, HoverCard, Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { VirtualRows } from "../../ui/VirtualRows";
 import { glide, rowMotion } from "../../ui/motion";
@@ -382,8 +382,7 @@ function Workspace(props: { group: ProjectGroupView }) {
           trigger={
             <If when={remote()} else={row()}>
               <HoverCard
-                title={props.group.name}
-                detail={location()}
+                content={() => <HintText label={props.group.name} detail={location()} />}
                 open={cardOpen() && !menuOpen() && !contextOpen()}
                 onOpenChange={(open) => cardOpen.set(open)}
                 trigger={row()}

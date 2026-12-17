@@ -97,14 +97,14 @@ export function ClipText(props: ClipTextProps) {
   );
 }
 
-export function HintText(props: { label: string; detail?: string; detailTone?: Tone; small?: boolean }) {
+export function HintText(props: { label: string; detail?: string; small?: boolean }) {
   return (
     <View testID="hint-text" class="min-w-0 shrink gap-0.5">
       <Txt size={props.small ? "small" : "ui"} weight={props.detail ? "medium" : "normal"} lines={props.detail ? 1 : 2}>
         {props.label}
       </Txt>
       <If when={props.detail}>
-        {(detail) => <Txt size="small" tone={props.detailTone ?? "2"} lines={1} tabular>{detail()}</Txt>}
+        {(detail) => <Txt size="small" tone="2" lines={1} tabular>{detail()}</Txt>}
       </If>
     </View>
   );
@@ -123,9 +123,9 @@ export function HintPanel(props: { placement?: "top" | "left"; width: number; ch
 export type HoverCardProps = {
   open: boolean;
   trigger: JSX.Element;
-  title: string;
-  detail?: string;
-  detailTone?: Tone;
+  content: () => JSX.Element;
+  width?: number;
+  dense?: boolean;
   compact?: boolean;
   placement?: "left" | "right";
   onOpenChange: (open: boolean) => void;
@@ -142,15 +142,13 @@ export function HoverCardTip(props: Omit<HoverCardProps, "trigger"> & { suppress
       align="start"
       offset={props.compact ? 6 : 10}
       margin={props.compact ? 8 : hoverMargin()}
-      delay={props.compact ? 0 : 550}
-      class={`${hintSurface} ${popup()} px-2.5 py-1.5 ${popupFade}`}
-      classList={{ hidden: props.suppressed === true }}
-      style={{ maxWidth: hoverWidth() }}
+      delay={props.compact ? 0 : 500}
+      class={`${hintSurface} ${popup()} px-2.5 ${popupFade}`}
+      classList={{ hidden: props.suppressed === true, "py-1": props.dense === true, "py-1.5": !props.dense }}
+      style={{ maxWidth: hoverWidth(), width: props.width ? hoverWidth(props.width) : undefined }}
       startingClass={popupStart()}
     >
-      <If when={props.open}>
-        <HintText label={props.title} detail={props.detail} detailTone={props.detailTone} small={props.compact} />
-      </If>
+      <If when={props.open}>{props.content()}</If>
     </BaseTooltip>
   );
 }

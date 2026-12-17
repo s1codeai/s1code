@@ -3,8 +3,8 @@ import { expect, open, test } from "nsh/test";
 const unmarked = ["plain", "clean", "dirty", "ahead", "setup", "problem", "closed"];
 const counted = { "open-many": "+2", mixed: "+2", "merged-many": "+2", "merged-closed": "+1" };
 const hints = {
-  en: { mixed: "3 pull requests · 1 open, 2 merged", dirty: "3 uncommitted files · dirty" },
-  "zh-CN": { mixed: "3 个拉取请求 · 1 个打开，2 个已合并", dirty: "3 个文件未提交 · dirty" },
+  en: { mixed: "3 PRs", dirty: "3 files" },
+  "zh-CN": { mixed: "3 个拉取请求", dirty: "3 个文件" },
 };
 
 for (const locale of ["en", "zh-CN"] as const) {

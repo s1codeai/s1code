@@ -29,9 +29,10 @@ export function formatElapsed(ms: number): string {
   return formatSeconds(Math.max(0, Math.floor(ms / 1000)));
 }
 
-export function formatAge(fromMs: number, nowMs: number, style: "long" | "short" | "narrow" = "long"): string {
+export function formatAge(fromMs: number, nowMs: number, style: "long" | "short" | "narrow" | "ago" = "long"): string {
   const seconds = Math.max(0, Math.floor((nowMs - fromMs) / 1000));
-  if (seconds < 60) return style === "long" ? t("time.justNow") : t("time.now");
+  if (seconds < 60) return style === "long" || style === "ago" ? t("time.justNow") : t("time.now");
+  if (style === "ago") return t("time.ago", { time: formatAge(fromMs, nowMs) });
   const narrow = style === "narrow";
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return narrow ? t("time.narrowMinutes", { n: minutes }) : t("time.minutesAgo", { n: minutes });

@@ -29,10 +29,13 @@ export function branchOf(thread: ThreadView) {
   return thread.gitStatus ? thread.gitStatus.branch ?? t("envbar.detached") : thread.branch;
 }
 
-export function syncText(thread: ThreadView) {
+export function syncText(thread: ThreadView, compact = false): string {
   const status = thread.gitStatus;
-  if (!status?.hasUpstream) return undefined;
-  return [t("envbar.gitAhead", { count: status.ahead }), t("envbar.gitBehind", { count: status.behind })].join(" ");
+  if (!status || (!compact && !status.hasUpstream)) return "";
+  return [
+    (!compact || status.ahead > 0) && t("envbar.gitAhead", { count: status.ahead }),
+    (!compact || status.behind > 0) && t("envbar.gitBehind", { count: status.behind }),
+  ].filter(Boolean).join(" ");
 }
 
 export function OpenInSummary(props: { thread: ThreadView }) {

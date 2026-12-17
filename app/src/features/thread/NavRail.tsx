@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { item } from "../../store/selection";
 import { plainContextText } from "../../store/threads";
 import { readingRail } from "../../ui/layout";
-import { HoverCardTip } from "../../ui/Tip";
+import { HintText, HoverCardTip } from "../../ui/Tip";
 import { NavTick } from "./NavTick";
 import { Pressable } from "../../ui/Pressable";
 import { plainMarkdown } from "./preview";
@@ -58,7 +58,8 @@ function Bar(props: { anchor: Anchor; active: boolean; distance: number; onJump:
       testID={`nav-mark-${props.anchor.itemId}`}
       label={t("thread.jumpTo", { text: plain(user(), 60) })}
       shape="mark"
-      tooltip={<HoverCardTip compact testID="nav-preview" title={plain(user(), 120)} detail={reply()} open={open()} onOpenChange={(next) => open.set(next)} />}
+      tooltip={<HoverCardTip compact testID="nav-preview" open={open()} onOpenChange={(next) => open.set(next)}
+        content={() => <HintText small label={plain(user(), 120)} detail={reply()} />} />}
       onPress={() => {
         open.set(false);
         props.onJump(props.anchor);
