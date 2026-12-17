@@ -223,6 +223,65 @@ test("focused browser shortcuts, rapid edits and scaled area notes stay inside t
   await id("close-workbench").click();
 });
 
+test("a pending native input reset cannot resend text after a remote backspace or focus change", async ({ page, startChat }) => {
+  await startChat("attach", "Keep edits across a delayed keyboard reset");
+  await openPage(page);
+  await page.getByTestId("browser-surface").click({ position: { x: 54, y: 94 } });
+  const keyboard = page.getByTestId("browser-keyboard").locator("input");
+  await expect(keyboard).toBeFocused();
+  await keyboard.evaluate((field: HTMLInputElement) => {
+    const { get } = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!;
+    Object.defineProperty(field, "value", {
+      configurable: true, get,
+      set() { field.dataset.reset = "deferred"; },
+    });
+  });
+  await page.keyboard.insertText("hello");
+  await expect(keyboard).toHaveAttribute("data-reset", "deferred");
+  await keyboard.evaluate((field: HTMLInputElement) => field.setSelectionRange(field.value.length, field.value.length));
+  await page.keyboard.press("Backspace");
+  await page.keyboard.insertText("验");
+  await keyboard.blur();
+  await keyboard.focus();
+  await keyboard.evaluate((field: HTMLInputElement) => {
+    Reflect.deleteProperty(field, "value");
+    field.setSelectionRange(field.value.length, field.value.length);
+  });
+  await page.keyboard.insertText("证");
+  await pickButton(page, "hell验证");
+});
+
+test("browser input forwards only committed compositions and preserves repeated text", async ({ page, startChat }) => {
+  const inserted: string[] = [];
+  page.on("websocket", (socket) => {
+    if (!socket.url().includes("/s1-dev/socket")) return;
+    socket.on("framesent", ({ payload }) => {
+      const { op, params } = JSON.parse(String(payload));
+      if (op === "browser.act" && params.action.type === "text") inserted.push(params.action.text);
+    });
+  });
+  await startChat("attach", "Compose in the browser");
+  await openPage(page);
+  await page.getByTestId("browser-surface").click({ position: { x: 54, y: 94 } });
+  const keyboard = page.getByTestId("browser-keyboard").locator("input");
+  await expect(keyboard).toBeFocused();
+  const cdp = await page.context().newCDPSession(page);
+  const compose = (text: string) => cdp.send("Input.imeSetComposition", {
+    text, selectionStart: text.length, selectionEnd: text.length,
+  });
+  await compose("cancel");
+  await compose("");
+  await compose("z");
+  await compose("zhong");
+  await cdp.send("Input.insertText", { text: "中" });
+  await expect(keyboard).not.toHaveValue(/中/);
+  await page.keyboard.insertText("中");
+  await page.keyboard.type("aa");
+  await page.keyboard.insertText("🙂");
+  await pickButton(page, "中中aa🙂");
+  expect(inserted.join("")).toBe("中中aa🙂");
+});
+
 test("one comment keeps colored inline picks, text order, undo and separate screenshots", async ({ page, startChat }) => {
   const id = (key: string) => page.getByTestId(key);
   await startChat("attach", "Compare two elements");

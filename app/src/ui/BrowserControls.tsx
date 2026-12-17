@@ -71,15 +71,34 @@ export function BrowserAddress(props: {
   );
 }
 
+const inputMarkers = ["\u200b", "\u2060"] as const;
+
 export function BrowserKeyboard(props: {
   inputRef: (input: ViewRef) => void;
   text: (value: string) => void;
   press: (name: string, mask: number) => void;
   copy: (cut: boolean) => void;
 }) {
-  const buffer = signal("");
+  const buffer = signal<string>(inputMarkers[0]);
   const focused = signal(false);
   const clear = pending();
+  let composing = false;
+  let sent = { marker: "", length: 0 };
+  const reset = () => buffer.set(sent.marker === inputMarkers[0] ? inputMarkers[1] : inputMarkers[0]);
+  const forward = (value: string, allowDelete: boolean) => {
+    const marker = inputMarkers.find((prefix) => value.startsWith(prefix)) ?? "";
+    const start = marker === sent.marker ? sent.length : marker.length;
+    if (value.length > start) props.text(value.slice(start));
+    else if (allowDelete && (!value || value.length < start)) props.press("Backspace", 0);
+    sent = { marker, length: value.length };
+    clear.frame(reset);
+  };
+  const blur = () => {
+    focused.set(false);
+    clear.cancel();
+    composing = false;
+    reset();
+  };
   watch(focused, (active) => {
     if (!active) return;
     const bindings: Record<string, () => void> = {};
@@ -99,16 +118,16 @@ export function BrowserKeyboard(props: {
     <BaseInput ref={props.inputRef} testID="browser-keyboard" accessibilityLabel={t("browser.keyboard")}
       class="absolute left-0 top-0 size-1 opacity-0" caret={false} value={buffer()} autoComplete="off"
       autoCorrect={false} autoCapitalize="none" submitBehavior="submit" onFocus={() => focused.set(true)}
-      onBlur={() => { focused.set(false); buffer.set(""); }}
+      onBlur={blur}
+      onCompositionChange={(event) => {
+        if (composing === event.composing) return;
+        composing = event.composing;
+        if (composing) clear.cancel();
+        else forward(buffer(), false);
+      }}
       onChange={({ value }) => {
-        const previous = buffer();
         buffer.set(value);
-        if (value.length < previous.length && previous.startsWith(value)) props.press("Backspace", 0);
-        else {
-          const text = value.startsWith(previous) ? value.slice(previous.length) : value;
-          if (text) props.text(text);
-        }
-        clear.frame(() => buffer.set(""));
+        if (!composing) forward(value, true);
       }}
       onSubmit={() => props.press("Enter", 0)} />
   );
