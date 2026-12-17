@@ -20,13 +20,18 @@ pub struct BranchEntryView {
 
 impl From<&VcsRef> for BranchEntryView {
     fn from(entry: &VcsRef) -> Self {
+        let worktree_path = if entry.current {
+            None
+        } else {
+            entry.worktree_path.clone()
+        };
         Self {
             name: entry.name.clone(),
             current: entry.current,
             default_branch: entry.is_default,
             remote: entry.is_remote == Some(true),
-            other_worktree: !entry.current && entry.worktree_path.is_some(),
-            worktree_path: entry.worktree_path.clone().filter(|_| !entry.current),
+            other_worktree: worktree_path.is_some(),
+            worktree_path,
         }
     }
 }
@@ -172,4 +177,35 @@ async fn pick_branch(
         session.request::<ThreadSelectBranch>(&params).await?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn worktree_path_identifies_other_checkouts_only() {
+        let mut reference = VcsRef {
+            name: "feature".into(),
+            is_remote: None,
+            remote_name: None,
+            upstream_ref: None,
+            current: true,
+            is_default: false,
+            worktree_path: Some("/workspace/feature".into()),
+        };
+        let current = BranchEntryView::from(&reference);
+        assert!(!current.other_worktree);
+        assert_eq!(current.worktree_path, None);
+
+        reference.current = false;
+        let other = BranchEntryView::from(&reference);
+        assert!(other.other_worktree);
+        assert_eq!(other.worktree_path.as_deref(), Some("/workspace/feature"));
+
+        reference.worktree_path = None;
+        let unclaimed = BranchEntryView::from(&reference);
+        assert!(!unclaimed.other_worktree);
+        assert_eq!(unclaimed.worktree_path, None);
+    }
 }

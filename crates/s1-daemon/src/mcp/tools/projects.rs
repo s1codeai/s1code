@@ -158,6 +158,7 @@ pub async fn create(cx: &Context<'_>, args: CreateArgs) -> ToolResult<Project> {
             .engine
             .create_named_project(ProjectCreateNewParams {
                 name: args.title.into_string(),
+                path: None,
             })
             .await
             .map_err(ToolError::from)?;

@@ -2,14 +2,15 @@ use nsh_core::prelude::*;
 use s1_protocol::ops::{
     Empty, ProjectCreateNew, ProjectCreateNewParams, SourceControlAppAccessGet,
     SourceControlDiscover, SourceControlLookupRepository, SourceControlPublishPreviewGet,
-    SourceControlPublishRepository, SourceControlSignInCancel, SourceControlSignInStart,
-    SourceControlSignInWait, SourceControlSignOut,
+    SourceControlPublishRepository, SourceControlSearchRepositories, SourceControlSignInCancel,
+    SourceControlSignInStart, SourceControlSignInWait, SourceControlSignOut,
 };
 use s1_protocol::source_control::{
     SourceControlAppAccessInput, SourceControlDiscoveryFields, SourceControlDiscoveryResult,
     SourceControlDiscoveryStatus, SourceControlProviderKind, SourceControlPublishPreviewInput,
     SourceControlPublishRepositoryInput, SourceControlRepositoryInfo,
-    SourceControlRepositoryLookupInput, SourceControlSignInFailure, SourceControlSignInInput,
+    SourceControlRepositoryLookupInput, SourceControlRepositoryMatch,
+    SourceControlRepositorySearchInput, SourceControlSignInFailure, SourceControlSignInInput,
 };
 
 use crate::codes::{
@@ -217,6 +218,60 @@ pub async fn lookup(env_id: &str, repository: String) -> RepositoryLookupView {
     .await
 }
 
+#[derive(Clone, Debug, JsObject)]
+pub struct RepositoryMatchView {
+    pub name_with_owner: String,
+    pub url: String,
+    pub ssh_url: String,
+    pub private: bool,
+    pub mine: bool,
+}
+
+impl From<SourceControlRepositoryMatch> for RepositoryMatchView {
+    fn from(repository: SourceControlRepositoryMatch) -> Self {
+        Self {
+            name_with_owner: repository.name_with_owner,
+            url: repository.url,
+            ssh_url: repository.ssh_url,
+            private: repository.private,
+            mine: repository.mine,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, JsObject)]
+pub struct RepositorySearchView {
+    pub repositories: Vec<RepositoryMatchView>,
+    pub error: Option<FailureCode>,
+    pub reason: Option<String>,
+}
+
+impl Fallible for RepositorySearchView {
+    fn failed(error: Failure) -> Self {
+        Self {
+            error: Some(error.code),
+            reason: error.text("reason").map(str::to_owned),
+            ..Self::default()
+        }
+    }
+}
+
+pub async fn search_repositories(env_id: &str, query: String) -> RepositorySearchView {
+    let input = SourceControlRepositorySearchInput {
+        provider: SourceControlProviderKind::GitHub,
+        query,
+    };
+    rpc::read::<SourceControlSearchRepositories, _>(env_id, &input, |result| RepositorySearchView {
+        repositories: result
+            .repositories
+            .into_iter()
+            .map(RepositoryMatchView::from)
+            .collect(),
+        ..Default::default()
+    })
+    .await
+}
+
 #[derive(Clone, Debug, Default, JsObject)]
 pub struct NewProjectView {
     pub project_id: Option<String>,
@@ -224,12 +279,21 @@ pub struct NewProjectView {
     pub commit_error: Option<FailureCode>,
     pub commit_reason: Option<String>,
     pub error: Option<FailureCode>,
+    pub reason: Option<String>,
 }
 
-fallible!(NewProjectView);
+impl Fallible for NewProjectView {
+    fn failed(error: Failure) -> Self {
+        Self {
+            error: Some(error.code),
+            reason: error.text("reason").map(str::to_owned),
+            ..Self::default()
+        }
+    }
+}
 
-pub async fn create_project(env_id: &str, name: String) -> NewProjectView {
-    rpc::read::<ProjectCreateNew, _>(env_id, &ProjectCreateNewParams { name }, |project| {
+pub async fn create_project(env_id: &str, name: String, path: Option<String>) -> NewProjectView {
+    rpc::read::<ProjectCreateNew, _>(env_id, &ProjectCreateNewParams { name, path }, |project| {
         let failure = project.commit_error.map(Failure::from);
         NewProjectView {
             project_id: Some(project.project_id.to_string()),
@@ -238,7 +302,7 @@ pub async fn create_project(env_id: &str, name: String) -> NewProjectView {
             commit_reason: failure
                 .as_ref()
                 .and_then(|error| error.text("reason").map(str::to_owned)),
-            error: None,
+            ..Default::default()
         }
     })
     .await

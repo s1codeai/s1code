@@ -736,6 +736,8 @@ class GitHubHandler(BaseHTTPRequestHandler):
         operation = payload.get("operationName") if url.path == "/graphql" else None
         route = routes.get(f"{key} {operation}", routes.get(key))
         if route is not None:
+            if "query" in route and parse_qs(url.query) != route["query"]:
+                raise FixtureError(422, "Unexpected fixture query")
             repo.values.update(route.get("set", {}))
             body = repo.values[route["from"]] if "from" in route else route.get("body")
             return route.get("status", 200), body, route.get("headers")

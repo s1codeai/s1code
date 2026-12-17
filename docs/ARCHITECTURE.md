@@ -290,6 +290,8 @@ Thread 流的订阅规则：
 
 `thread.create` 与 `s1_thread_launch` 共用工作区准备逻辑：项目目录、已登记的 worktree，或从基准 ref 新建的 worktree。
 
+添加项目的目录浏览由目标环境的 Daemon 处理。`filesystem.browse` 需要 `filesystem:read` 权限，`~` 指向该 Daemon 用户的主目录。`sourceControl.searchRepositories` 使用该环境已有的 GitHub 凭据。`projects.createNew` 可指定尚未创建的目录或空目录。省略路径时，Daemon 在 `addProjectBaseDirectory` 下按项目名称分配唯一目录，设置为空时使用该用户的主目录。
+
 - **崩溃安全**：创建时 Daemon 先记录创建意图与锁标记，线程、分支和路径写入同一条数据库记录后才释放。重启时恢复已登记的检出，未登记的中断创建出现在 worktree 管理列表。
 - **临时分支命名**：新建 worktree 的分支在首轮启动驱动前命名。固定模式为临时名与生成名应用配置前缀。语义和自定义模式使用通用文本生成模型，可回落至线程 Agent 自带的文本模型。自定义分支名经过 Git 校验，冲突、生成失败或超时会保留临时分支并在线程里提示。
 - **审阅差异**。上游每次返回整份差异。面板按传输容量交付，避免客户端每取一小页就重新向上游下载全文。`MCP` 工具仍按上下文预算分页。面板按环境、目标仓库、项目、基线分支、提交和分页游标复用近期读取，切换提交或重新授权后重新读取。

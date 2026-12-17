@@ -8,21 +8,21 @@ use s1_protocol::ops::{
     AcpRegistryList, AcpRegistryPrepare, AgentCatalog, AgentList, AgentRefresh, AgentSessionImport,
     AttachmentDiscard, AttachmentImageRead, AttachmentPrepare, AttachmentStore, AttachmentUpload,
     CheckpointRollback, DaemonInfoGet, DaemonRestart, EditorList, EditorOpen, Empty,
-    GitActionInfoGet, GitCommitMessageGenerate, GitCommitsList, GitDiffGet, GitHistoryGet, GitPull,
-    GitRefsList, GitRunStackedAction, GitStatusRefresh, GitSummaryGet, Hello, HtmlRenderRead,
-    MessageSend, PermissionResolve, ProjectCloneCancel, ProjectCloneRetry, ProjectCloneStart,
-    ProjectCreate, ProjectCreateNew, ProjectEnsureScratch, ProjectRemove, ProjectUpdate,
-    ProjectWorktreeRefsGet, ProviderAuthCancel, ProviderAuthComplete, ProviderAuthRespond,
-    ProviderAuthStart, ProviderAuthState, ProviderInstallCancel, ProviderInstallStart,
-    ProviderInstallState, ProviderLogin, ProviderRefresh, ProviderSetupTerminal, QuestionAnswer,
-    QueueUpdate, RunCancel, SecretAnswer, SettingsGet, SettingsUpdate, TerminalClose, TerminalList,
-    TerminalOpen, TerminalResize, TerminalWrite, ThreadContextGet, ThreadCreate, ThreadDelete,
-    ThreadFork, ThreadMoveToWorktree, ThreadProvision, ThreadSelectBranch, ThreadUpdate,
-    ToolOutputImageRead, UsageSummaryGet, VcsCreateRef, VcsInit, VcsListRefs, VcsSwitchRef,
-    WorkspaceEntriesList, WorkspaceFileRead, WorkspaceImageRead, WorkspaceSearchQuery,
-    WorktreeBulkPreview, WorktreeBulkRemove, WorktreeCleanup, WorktreeClearCaches, WorktreeList,
-    WorktreeRefresh, WorktreeRemove, WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal,
-    WorktreeSetupRetry,
+    FilesystemBrowse, GitActionInfoGet, GitCommitMessageGenerate, GitCommitsList, GitDiffGet,
+    GitHistoryGet, GitPull, GitRefsList, GitRunStackedAction, GitStatusRefresh, GitSummaryGet,
+    Hello, HtmlRenderRead, MessageSend, PermissionResolve, ProjectCloneCancel, ProjectCloneRetry,
+    ProjectCloneStart, ProjectCreate, ProjectCreateNew, ProjectEnsureScratch, ProjectRemove,
+    ProjectUpdate, ProjectWorktreeRefsGet, ProviderAuthCancel, ProviderAuthComplete,
+    ProviderAuthRespond, ProviderAuthStart, ProviderAuthState, ProviderInstallCancel,
+    ProviderInstallStart, ProviderInstallState, ProviderLogin, ProviderRefresh,
+    ProviderSetupTerminal, QuestionAnswer, QueueUpdate, RunCancel, SecretAnswer, SettingsGet,
+    SettingsUpdate, TerminalClose, TerminalList, TerminalOpen, TerminalResize, TerminalWrite,
+    ThreadContextGet, ThreadCreate, ThreadDelete, ThreadFork, ThreadMoveToWorktree,
+    ThreadProvision, ThreadSelectBranch, ThreadUpdate, ToolOutputImageRead, UsageSummaryGet,
+    VcsCreateRef, VcsInit, VcsListRefs, VcsSwitchRef, WorkspaceEntriesList, WorkspaceFileRead,
+    WorkspaceImageRead, WorkspaceSearchQuery, WorktreeBulkPreview, WorktreeBulkRemove,
+    WorktreeCleanup, WorktreeClearCaches, WorktreeList, WorktreeRefresh, WorktreeRemove,
+    WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
 };
 use s1_protocol::ops::{AgentUpdate, DaemonReleaseGet, DaemonUpdate};
 use s1_protocol::ops::{
@@ -41,10 +41,10 @@ use s1_protocol::ops::{
     GitPreparePullRequestThread, GitResolvePullRequest, PullRequestPanelAct, PullRequestPanelGet,
     PullRequestPanelStackGet, PullRequestStackGet, PullRequestStackRebase,
     SourceControlAppAccessGet, SourceControlDiscover, SourceControlLookupRepository,
-    SourceControlPublishPreviewGet, SourceControlPublishRepository, SourceControlSignInCancel,
-    SourceControlSignInStart, SourceControlSignInWait, SourceControlSignOut, ThreadIssueGet,
-    ThreadIssueSetState, ThreadLinkIssue, ThreadLinkPullRequest, ThreadUnlinkIssue,
-    ThreadUnlinkPullRequest,
+    SourceControlPublishPreviewGet, SourceControlPublishRepository,
+    SourceControlSearchRepositories, SourceControlSignInCancel, SourceControlSignInStart,
+    SourceControlSignInWait, SourceControlSignOut, ThreadIssueGet, ThreadIssueSetState,
+    ThreadLinkIssue, ThreadLinkPullRequest, ThreadUnlinkIssue, ThreadUnlinkPullRequest,
 };
 use s1_protocol::rpc::{Op, Request};
 use s1_protocol::{ErrorCode, RpcError};
@@ -217,6 +217,13 @@ routes! {
         HtmlRenderRead => |e: &Engine, p| e.read_html_render(&p),
     }
     detached {
+        FilesystemBrowse => |_e, p| crate::workbench::browse::browse(p),
+        SourceControlSearchRepositories => |e, p| async move {
+            match p.provider {
+                s1_protocol::source_control::SourceControlProviderKind::GitHub => e.forge()
+                    .search_repositories(&p.query).await.map_err(|error| error.rpc("source_control_repository")),
+            }
+        },
         AgentCatalog => |e, p| e.agent_catalog(p),
         AgentSessionImport => |e, p| e.import_sessions(p),
         AgentUpdate => |e, p| e.update_agent(p),

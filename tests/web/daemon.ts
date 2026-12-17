@@ -18,6 +18,9 @@ export async function startPeer(extra: Record<string, string> = {}, supervised =
   const socket = join(home, "d.sock");
   const binary = resolve("../../target/debug/s1-daemon");
   const env = { ...process.env, S1_HOME: home, S1_SOCKET: socket, S1_FAKE_AGENT: "1", S1_LOG: "info", S1_REMOTE_BIND: "127.0.0.1:0", ...extra };
+  writeFileSync(join(home, "settings.json"), JSON.stringify({
+    add_project_base_directory: join(home, "projects"),
+  }));
   mkdirSync(join(home, "web"));
   writeFileSync(join(home, "web/index.html"), "<!doctype html><title>s1code fixture</title>");
   const peer = spawn(binary, ["--socket", socket, "serve", ...(supervised ? ["--supervised"] : [])], { env, stdio: ["ignore", "pipe", "pipe"] });

@@ -11,18 +11,19 @@ use s1_protocol::git_action::{
 use s1_protocol::ids::{ProjectId, ThreadId, TurnId};
 use s1_protocol::model::{ProviderSkill, WorkspaceCatalog, WorkspaceCatalogParams};
 use s1_protocol::ops::{
-    AgentWorkspaceCatalog, CheckpointRollback, EditorList, EditorOpen, Empty, GitActionInfoGet,
-    GitCommitMessageGenerate, GitCommitsList, GitDiffGet, GitPull, GitRefsList,
+    AgentWorkspaceCatalog, CheckpointRollback, EditorList, EditorOpen, Empty, FilesystemBrowse,
+    GitActionInfoGet, GitCommitMessageGenerate, GitCommitsList, GitDiffGet, GitPull, GitRefsList,
     GitRunStackedAction, GitStatusRefresh, GitSummaryGet, ProjectRef, ProjectWorktreeRefsGet,
     ThreadContextGet, UsageBucket, UsageDay, UsageSourceStatus, UsageSummary, UsageSummaryGet,
     UsageSummaryParams, WorkspaceEntriesList, WorkspaceSearchQuery,
 };
 use s1_protocol::settings::ThreadEnvMode;
 use s1_protocol::workbench::{
-    DiffStat, EditorInfo, EditorOpenParams, GitCommit, GitCommitMessageParams, GitCommitsParams,
-    GitDiff, GitDiffFile, GitDiffParams, GitPullResult, GitRef, GitRefs, GitSummary,
-    WorkspaceEntries, WorkspaceEntriesParams, WorkspaceEntry, WorkspaceSearch, WorkspaceSearchHit,
-    WorkspaceSearchKind, WorkspaceSearchParams, WorkspaceSearchRoot,
+    DiffStat, EditorInfo, EditorOpenParams, FilesystemBrowseParams, GitCommit,
+    GitCommitMessageParams, GitCommitsParams, GitDiff, GitDiffFile, GitDiffParams, GitPullResult,
+    GitRef, GitRefs, GitSummary, WorkspaceEntries, WorkspaceEntriesParams, WorkspaceEntry,
+    WorkspaceSearch, WorkspaceSearchHit, WorkspaceSearchKind, WorkspaceSearchParams,
+    WorkspaceSearchRoot,
 };
 
 use crate::actions;
@@ -34,6 +35,52 @@ use crate::codes::{
 use crate::drafts;
 use crate::rpc::{self, Failure, Fallible, fallible, thread_ref};
 use crate::state::with_store;
+
+#[derive(Clone, Debug, JsObject)]
+pub struct FolderEntryView {
+    pub name: String,
+    pub full_path: String,
+    pub repository: bool,
+}
+
+#[derive(Clone, Debug, Default, JsObject)]
+pub struct FolderBrowseView {
+    pub parent_path: Option<String>,
+    pub entries: Vec<FolderEntryView>,
+    pub error: Option<FailureCode>,
+    pub reason: Option<String>,
+}
+
+impl Fallible for FolderBrowseView {
+    fn failed(error: Failure) -> Self {
+        Self {
+            error: Some(error.code),
+            reason: error.text("reason").map(str::to_owned),
+            ..Self::default()
+        }
+    }
+}
+
+pub async fn browse_folders(env_id: &str, partial_path: String) -> FolderBrowseView {
+    let params = FilesystemBrowseParams {
+        partial_path,
+        cwd: None,
+    };
+    rpc::read::<FilesystemBrowse, _>(env_id, &params, |result| FolderBrowseView {
+        parent_path: Some(result.parent_path),
+        entries: result
+            .entries
+            .into_iter()
+            .map(|entry| FolderEntryView {
+                name: entry.name,
+                full_path: entry.full_path,
+                repository: entry.repository,
+            })
+            .collect(),
+        ..Default::default()
+    })
+    .await
+}
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct WorktreeOptionsView {

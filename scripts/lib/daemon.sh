@@ -25,6 +25,17 @@ start_daemon() {
   cargo build -q -p s1-daemon --features dev-ws,fake-agent --manifest-path "$root/Cargo.toml"
   export S1_FAKE_AGENT="${1:-1}"
   mkdir -p "$work/home"
+  python3 - "$work/home/settings.json" "$work/projects" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+settings = json.loads(path.read_text()) if path.exists() else {}
+if "add_project_base_directory" not in settings:
+    settings["add_project_base_directory"] = sys.argv[2]
+    path.write_text(json.dumps(settings) + "\n")
+PYTHON
   "$daemon" --home "$work/home" --socket "$socket" serve >"$work/daemon.log" 2>&1 &
   daemon_pid=$!
   for _ in $(seq 1 50); do
