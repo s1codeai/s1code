@@ -107,6 +107,7 @@ impl Tab {
         if !ZOOM_LEVELS.contains(&zoom) || !(1..=2).contains(&pixel_ratio) {
             return Err(ErrorCode::InvalidParams.into());
         }
+        let _viewport = self.viewport.lock().await;
         let (w, h) = viewport.size(width, height);
         let scale = f64::from(zoom) / 100.;
         let density = f64::from(pixel_ratio)

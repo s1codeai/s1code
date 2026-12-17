@@ -2,7 +2,6 @@ import { keymap, openUrl, platform, View } from "nsh";
 import { t } from "nsh/i18n";
 import { task, watch } from "../../../lib/reactive";
 import { appearanceOptions, browserProfiles, viewportOptions, zoomLevels } from "../../../shared/browser";
-import { Txt } from "../../../ui/Txt";
 import { attachToDraft, requestDraftFocus, threadDraftKey } from "../../../shared/drafts";
 import { setSettingsOpen } from "../../../shared/dialogs";
 import { copyText, report, reveal } from "../../../shared/feedback";
@@ -11,7 +10,9 @@ import { browserInspect } from "../../../store/browser";
 import { agentOf, environmentOf, LOCAL, settingsIn, threadOf } from "../../../store/session";
 import { composerDrafts } from "../../../store/threads";
 import type { BrowserPageView, BrowserViewport } from "../../../store/types";
+import { AnnotationHint } from "../../../ui/Annotation";
 import { BrowserAddress } from "../../../ui/BrowserControls";
+import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
 import { isNarrow } from "../../../ui/layout";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator, SubMenu } from "../../../ui/Menu";
@@ -20,7 +21,8 @@ import { showToast } from "../../../ui/Toast";
 import { setSettingsTarget } from "../../environments/target";
 import { openSetting } from "../../settings/navigation";
 import { loopbackLink } from "../../thread/open";
-import { AnnotateButton, type Notes } from "./Annotations";
+import { BatchEdits } from "./BatchEdits";
+import type { Notes } from "./picking";
 import { newBrowser } from "./state";
 import type { BrowserFeed, Size } from "./surface";
 
@@ -85,6 +87,15 @@ export function Toolbar(props: Props) {
   const compact = () => props.width < 450 || isNarrow();
   const tiny = () => props.width < 410 || isNarrow();
   const pending = () => props.notes.draft().pending.length > 0;
+  const picking = props.notes.active;
+  const pickDisabled = () => empty() || blocked() || !feed.ready();
+  const hint = () => {
+    if (props.notes.bypass()) return t("browser.bypassHint");
+    if (isNarrow()) return t("browser.touchHint");
+    if (editing()) return t("browser.moreHint");
+    if (props.width < 500) return t("browser.smallHint");
+    return pending() || props.width < 560 ? t("browser.batchHint") : t("browser.pickHint");
+  };
   const settings = () => settingsIn(envId).browser;
   const { capture, recording, resize, zoom, images } = controls(props);
   const refresh = () => {
@@ -105,31 +116,39 @@ export function Toolbar(props: Props) {
   );
   return (
     <PanelBar testID="browser-toolbar">
-      <IconButton label={t("browser.back")} icon="arrow-left" testID="browser-back" disabled={blocked() || !page().canGoBack}
-        onPress={() => void feed.run({ type: "history", action: "back" })} />
-      <If when={!isNarrow() && props.width >= 340}>
-        <IconButton label={t("browser.forward")} icon="arrow-right" testID="browser-forward" disabled={blocked() || !page().canGoForward}
-          onPress={() => void feed.run({ type: "history", action: "forward" })} />
-      </If>
-      <IconButton label={page().loading ? t("browser.stop") : t("browser.refresh")} icon={page().loading ? "close" : "refresh"}
-        testID="browser-refresh" disabled={blocked() || empty()} onPress={refresh} />
-      <If when={props.notes.draft().picking && feed.allow()} else={
+      <If when={picking()} else={<>
+        <IconButton label={t("browser.back")} icon="arrow-left" testID="browser-back" disabled={blocked() || !page().canGoBack}
+          onPress={() => void feed.run({ type: "history", action: "back" })} />
+        <If when={!isNarrow() && props.width >= 340}>
+          <IconButton label={t("browser.forward")} icon="arrow-right" testID="browser-forward" disabled={blocked() || !page().canGoForward}
+            onPress={() => void feed.run({ type: "history", action: "forward" })} />
+        </If>
+        <IconButton label={page().loading ? t("browser.stop") : t("browser.refresh")} icon={page().loading ? "close" : "refresh"}
+          testID="browser-refresh" disabled={blocked() || empty()} onPress={refresh} />
         <BrowserAddress url={page().url} disabled={blocked()} focus={(activate) => { location = activate; }}
           remote={envId !== LOCAL ? environmentName(environmentOf(envId), envId) : undefined}
           navigate={(address) => void feed.run({ type: "navigate", address })} />
-      }>
-        <View class="min-w-0 flex-1 flex-row items-center gap-1 rounded-(--radius-row) bg-focus/10 pl-2">
-          <Txt size="small" tone="2" grow lines={1}>{t("browser.pickHint")}</Txt>
-          <IconButton icon="close" size={24} iconSize={14} label={t("browser.done")} testID="browser-done"
-            disabled={editing()} onPress={props.notes.toggle} />
-        </View>
+      </>}>
+        <View class="absolute inset-0 bg-focus/10 pointer-events-none" />
+        <IconButton icon="close" tone="focus" size={24} iconSize={14} label={t("browser.done")} testID="browser-done" onPress={props.notes.toggle} />
+        <AnnotationHint label={hint()} compact={compact()} />
       </If>
       <If when={page().recording}>
         <IconButton label={t("browser.stopRecording")} icon="stop" tone="destructive" testID="browser-end-recording"
           busy={recording.busy()} disabled={blocked()} onPress={() => void recording()} />
       </If>
-      <AnnotateButton notes={props.notes} compact={compact()} disabled={empty() || blocked() || (!feed.ready() && !props.notes.draft().picking)} />
-      <If when={!tiny() && !pending()}>
+      <If when={pending()} else={
+        <If when={!picking()}>
+          <If when={compact()} else={
+            <Button size="small" label={t("browser.annotate")} icon="rename" testID="browser-annotate" disabled={pickDisabled()} onPress={props.notes.toggle} />
+          }>
+            <IconButton icon="rename" label={t("browser.annotate")} testID="browser-annotate" disabled={pickDisabled()} onPress={props.notes.toggle} />
+          </If>
+        </If>
+      }>
+        <BatchEdits notes={props.notes} disabled={blocked() || props.notes.busy()} />
+      </If>
+      <If when={!tiny() && (!pending() || picking())}>
         <View class="mx-0.5 h-4 w-px shrink-0 bg-line-2" />
         <Menu label={t("browser.devices")} align="end" width="narrow"
           trigger={<MenuIconTrigger icon="laptop" active={page().viewport !== "fill"} testID="browser-viewport" />}>
@@ -152,7 +171,7 @@ export function Toolbar(props: Props) {
               testID={`browser-open-${profile().id}`} onSelect={() => void newBrowser(feed.pane, "", profile().id)} />}
           </Each>
         </SubMenu>
-        <If when={tiny() || pending()}>
+        <If when={tiny() || (pending() && !picking())}>
           <SubMenu label={t("browser.devices")} icon="laptop" testID="browser-devices-more" width="narrow">{viewports()}</SubMenu>
           <MenuItem icon="terminal" label={t("browser.tools")} testID="browser-devtools-more" disabled={empty()} onSelect={props.toggleDebug} />
         </If>

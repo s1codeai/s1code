@@ -1,24 +1,12 @@
 use s1_protocol::browser::{InspectParams, Inspection, Point, Rect};
 use s1_protocol::{ErrorCode, RpcError};
-use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::tab::{Actor, Tab};
 use crate::sync::LockExt;
 
-#[derive(Deserialize)]
-struct Hit {
-    tag: String,
-    name: String,
-    selector: String,
-    styles: String,
-    rect: Rect,
-    scroll_x: f64,
-    scroll_y: f64,
-}
-
-const PICK: &str = r#"({x,y})=>{
+const PICK: &str = r#"({x,y,levels})=>{
     let node = document.elementFromPoint(x,y);
     while (node && node.shadowRoot) {
         const next = node.shadowRoot.elementFromPoint(x,y);
@@ -26,8 +14,31 @@ const PICK: &str = r#"({x,y})=>{
         node = next;
     }
     if (!node) return null;
+    const parent = el => el.parentElement ?? el.getRootNode().host;
+    let ancestor = 0;
+    while (ancestor < levels && parent(node) && parent(node) !== document.documentElement) {
+        node = parent(node);
+        ancestor++;
+    }
     const rect = node.getBoundingClientRect();
     const style = getComputedStyle(node);
+    let fixed = false, left = rect.left, top = rect.top, right = rect.right, bottom = rect.bottom;
+    for (let el=node; el; el=parent(el)) {
+        const css = getComputedStyle(el);
+        if (el !== node && el !== document.body && el !== document.documentElement &&
+            (css.overflowX !== "visible" || css.overflowY !== "visible")) {
+            const bounds = el.getBoundingClientRect();
+            if (css.overflowX !== "visible") {
+                left = Math.max(left, bounds.left + el.clientLeft);
+                right = Math.min(right, bounds.left + el.clientLeft + el.clientWidth);
+            }
+            if (css.overflowY !== "visible") {
+                top = Math.max(top, bounds.top + el.clientTop);
+                bottom = Math.min(bottom, bounds.top + el.clientTop + el.clientHeight);
+            }
+        }
+        if (css.position === "fixed") {fixed=true;break}
+    }
     const privateNode = node.matches('input,textarea,select,iframe') || node.isContentEditable;
     const tag = node.localName;
     const name = (node.getAttribute('aria-label') || node.getAttribute('alt') ||
@@ -37,7 +48,7 @@ const PICK: &str = r#"({x,y})=>{
     const styles = ['font-size','font-weight','line-height','color','background-color','padding','margin']
         .map(key=>key+': '+style.getPropertyValue(key)).join('; ');
     return {tag:tag.slice(0,48),name,selector:selector.slice(0,160),styles:styles.slice(0,500),
-        rect:{x:rect.x,y:rect.y,width:rect.width,height:rect.height},scroll_x:scrollX,scroll_y:scrollY};
+        rect:{x:left,y:top,width:right-left,height:bottom-top},scroll_x:scrollX,scroll_y:scrollY,fixed,ancestor};
 }"#;
 
 impl Tab {
@@ -108,83 +119,75 @@ impl Tab {
         let page = self.snapshot();
         let width = f64::from(page.width);
         let height = f64::from(page.height);
-        let (tag, name, selector, styles, rect, scroll_x, scroll_y) = match (p.point, p.region) {
+        let mut hit: Inspection = match (p.point, p.region) {
             (Some(point), None) => {
                 self.check_point(point)?;
-                let result = self.isolated(p.document, PICK, json!(point)).await?;
-                let hit: Hit =
-                    serde_json::from_value(result).map_err(|_| ErrorCode::BrowserStale)?;
-                (
-                    hit.tag,
-                    hit.name,
-                    hit.selector,
-                    hit.styles,
-                    hit.rect,
-                    hit.scroll_x,
-                    hit.scroll_y,
-                )
+                let pick = json!({"x":point.x, "y":point.y, "levels":p.ancestor.min(32)});
+                let result = self.isolated(p.document, PICK, pick).await?;
+                serde_json::from_value(result).map_err(|_| ErrorCode::BrowserStale)?
             }
             (None, region) => {
                 let offset = self
                     .isolated(p.document, "()=>({x:scrollX,y:scrollY})", Value::Null)
                     .await?;
                 let pos: Point = serde_json::from_value(offset).map_err(RpcError::internal)?;
-                let tag = if region.is_some() {
-                    "region"
-                } else {
-                    "viewport"
-                };
-                (
-                    tag.into(),
-                    String::new(),
-                    String::new(),
-                    String::new(),
-                    region.unwrap_or(Rect {
+                Inspection {
+                    rect: region.unwrap_or(Rect {
                         x: 0.,
                         y: 0.,
                         width,
                         height,
                     }),
-                    pos.x,
-                    pos.y,
-                )
+                    tag: if region.is_some() {
+                        "region"
+                    } else {
+                        "viewport"
+                    }
+                    .into(),
+                    name: String::new(),
+                    selector: String::new(),
+                    styles: String::new(),
+                    scroll_x: pos.x,
+                    scroll_y: pos.y,
+                    fixed: false,
+                    ancestor: 0,
+                    png: None,
+                }
             }
             (Some(_), Some(_)) => return Err(ErrorCode::InvalidParams.into()),
         };
-        let rect = bounded(rect, width, height, 0.)?;
-        let png = if p.capture {
-            let clip = bounded(rect, width, height, 4.)?;
+        hit.rect = bounded(hit.rect, width, height, 0.)?;
+        if p.capture {
+            let clip = bounded(hit.rect, width, height, 4.)?;
             let data = self.screenshot().await?;
-            let data = if p.point.is_some() || p.region.is_some() {
+            hit.png = Some(if p.point.is_some() || p.region.is_some() {
                 crate::engine::blocking(move || crop(&data, clip, width, height)).await??
             } else {
                 data
-            };
+            });
             self.check_document(p.document)?;
-            Some(data)
-        } else {
-            None
-        };
+        }
         self.control(Actor::Viewer(viewer))?;
-        Ok(Inspection {
-            rect,
-            tag,
-            name,
-            selector,
-            styles,
-            scroll_x,
-            scroll_y,
-            png,
-        })
+        Ok(hit)
+    }
+
+    pub(super) async fn capture(&self, params: Value) -> Result<String, RpcError> {
+        let _viewport = self.viewport.lock().await;
+        let mut value = self.session.call("Page.captureScreenshot", params).await?;
+        match value["data"].take() {
+            Value::String(data) => Ok(data),
+            _other => Err(ErrorCode::BrowserFailed.into()),
+        }
     }
 
     pub(super) async fn screenshot(&self) -> Result<String, RpcError> {
-        let params = json!({"format":"png","fromSurface":true});
-        let mut value = self.session.call("Page.captureScreenshot", params).await?;
-        match value["data"].take() {
-            Value::String(data) if data.len() <= 12 * 1024 * 1024 => Ok(data),
-            _other => Err(ErrorCode::AttachmentRejected.into()),
+        let data = self
+            .capture(json!({"format":"png","fromSurface":true}))
+            .await?;
+        if data.len() > 12 * 1024 * 1024 {
+            return Err(ErrorCode::AttachmentRejected.into());
         }
+        Ok(data)
     }
 }
 
@@ -247,6 +250,55 @@ fn bounded(rect: Rect, width: f64, height: f64, padding: f64) -> Result<Rect, Rp
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    #[ignore = "requires an installed Chromium browser"]
+    async fn captures_do_not_restore_the_previous_viewport() {
+        use crate::browser::{Browser, Browsers, ProfileDir, ProfileKey};
+        use s1_protocol::browser::{BrowserSettings, INCOGNITO, OpenParams, Viewport};
+
+        let dir = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let host = std::sync::Arc::new(Browsers::default());
+        let binary = host.runtime.prepare(home.path()).await.unwrap();
+        let browser = Browser::launch(ProfileDir::Private(dir), &binary)
+            .await
+            .unwrap();
+        let params = OpenParams {
+            thread_id: "test".into(),
+            profile: Some(INCOGNITO.into()),
+            address: String::new(),
+            width: 691,
+            height: 839,
+            pixel_ratio: 1,
+        };
+        let key = ProfileKey {
+            project: "project".into(),
+            profile: INCOGNITO.into(),
+            private: Some(params.thread_id.clone()),
+        };
+        let tab = Tab::new(
+            &host,
+            browser.new_page().await.unwrap(),
+            key,
+            params,
+            &BrowserSettings::default(),
+            false,
+        );
+        tab.initialize(None).await.unwrap();
+        let viewport = || tab.session.evaluate("[innerWidth,innerHeight]", None);
+        assert_eq!(viewport().await.unwrap(), json!([691, 839]));
+        let (captured, resized) = tokio::join!(biased;
+            tab.screenshot(),
+            tab.resize(Viewport::Fill, 390, 755, 100, 1),
+        );
+        captured.unwrap();
+        resized.unwrap();
+        let current = viewport().await.unwrap();
+        tab.session.close().await.unwrap();
+        browser.shutdown().await;
+        assert_eq!(current, json!([390, 755]));
+    }
 
     #[test]
     fn clip_does_not_cross_the_viewport_edges() {

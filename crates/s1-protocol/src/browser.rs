@@ -219,6 +219,8 @@ pub struct InspectParams {
     pub point: Option<Point>,
     pub region: Option<Rect>,
     pub capture: bool,
+    #[serde(default)]
+    pub ancestor: u8,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -230,6 +232,10 @@ pub struct Inspection {
     pub styles: String,
     pub scroll_x: f64,
     pub scroll_y: f64,
+    #[serde(default)]
+    pub fixed: bool,
+    #[serde(default)]
+    pub ancestor: u8,
     pub png: Option<String>,
 }
 
@@ -241,6 +247,10 @@ pub enum Event {
     },
     Paint {
         jpeg: String,
+        #[serde(default)]
+        frame_id: Option<u64>,
+        #[serde(default)]
+        scroll: Option<Point>,
         document: u64,
         width: u32,
         height: u32,

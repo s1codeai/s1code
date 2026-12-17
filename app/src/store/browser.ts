@@ -55,8 +55,8 @@ export const browserOpen = (ref: ThreadRef, address: string, width: number, heig
 export const browserList = (ref: ThreadRef) => Client.browserList(ref.envId, ref.threadId);
 export const browserClose = (ref: ThreadRef, tabId: string) => Client.browserClose(ref.envId, ref.threadId, tabId);
 export const browserAct = (target: BrowserTarget, action: BrowserAction) => Client.browserAct(target, JSON.stringify(action.type === "resize" ? { ...action, pixel_ratio: browserPixelRatio() } : action));
-export const browserInspect = (target: BrowserTarget, point: BrowserPoint | null, region: BrowserRect | null, capture: boolean) =>
-  Client.browserInspect(target, point, region, capture);
+export const browserInspect = (target: BrowserTarget, point: BrowserPoint | null, region: BrowserRect | null, capture: boolean, ancestor = 0) =>
+  Client.browserInspect(target, point, region, capture, ancestor);
 export const browserLogs = (ref: ThreadRef, tabId: string) => Client.browserLogs(ref.envId, ref.threadId, tabId);
 
 export function listenBrowser(ref: ThreadRef, tabId: string | null, receive: (update: BrowserUpdate) => void) {

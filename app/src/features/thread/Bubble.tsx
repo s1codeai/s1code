@@ -114,9 +114,14 @@ function part(segment: MessageSegment, records: SelectionContextView[], envId: s
   return { kind: "text", text: plainContextText(segment.text) };
 }
 
+function browserNote(records: SelectionContextView[] = []) {
+  return records.length > 0 && records.every((record) => !!record.browserTabId);
+}
+
 export function messageParts(text: string, envId: string, records: SelectionContextView[] = [], tokens?: Invocations): MessagePart[] {
   const offsets = new Set(records.flatMap((record) => record.offsets));
-  return messageSegments(text, offsets, 0, tokens).map((segment) => part(segment, records, envId));
+  const content = browserNote(records) && text.endsWith("\n") ? text.slice(0, -1) : text;
+  return messageSegments(content, offsets, 0, tokens).map((segment) => part(segment, records, envId));
 }
 
 export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: string) => boolean }) {
@@ -181,6 +186,7 @@ export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: str
               envId={scope.thread()?.envId ?? ""}
               threadId={scope.threadId() ?? ""}
               attachments={value()?.attachments ?? []}
+              selections={browserNote(value()?.selectionContext)}
               testID={scopedTestId(scope, `attachments-${props.itemId}`)}
             />
           </If>
@@ -210,6 +216,7 @@ export function QueuedBubble(props: { itemId: string }) {
             envId={scope.envId() ?? ""}
             threadId={scope.threadId() ?? ""}
             attachments={value()?.attachments ?? []}
+            selections={browserNote(value()?.selectionContext)}
             testID={scopedTestId(scope, `attachments-${props.itemId}`)}
           />
         </If>

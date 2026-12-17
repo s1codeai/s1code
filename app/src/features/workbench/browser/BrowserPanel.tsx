@@ -14,10 +14,10 @@ import { Dialog } from "../../../ui/Dialog";
 import { Icon } from "../../../ui/Icon";
 import { IconButton } from "../../../ui/IconButton";
 import { PanelBar } from "../../../ui/PanelBar";
-import { Spinner } from "../../../ui/motion";
+import { PickBorder, Spinner } from "../../../ui/motion";
 import { Txt } from "../../../ui/Txt";
 import { TextField } from "../../../ui/TextField";
-import { annotations, type Notes } from "./Annotations";
+import { annotations, type Notes } from "./picking";
 import { Screen } from "./Screen";
 import { Toolbar } from "./Toolbar";
 import { browserFeed, type BrowserFeed, type Size } from "./surface";
@@ -185,6 +185,7 @@ export function BrowserPanel(props: { pane: BrowserPane; width: number }) {
             </View>
             <If when={tools() && page().owner !== "viewer"}><Diagnostics page={page()} feed={feed} close={() => tools.set(false)} /></If>
             <PageDialog feed={feed} page={page()} />
+            <If when={notes.active()}><PickBorder /></If>
           </>
         )}
       </If>

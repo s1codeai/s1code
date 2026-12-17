@@ -142,6 +142,7 @@ pub struct BrowserUpdate {
     pub tabs: Option<Vec<BrowserPageView>>,
     pub show: Option<String>,
     pub picture: Option<Vec<u8>>,
+    pub scroll: Option<BrowserPoint>,
     pub pointer: Option<BrowserPoint>,
     pub error: Option<FailureCode>,
 }
@@ -169,6 +170,7 @@ impl From<Change> for BrowserUpdate {
     fn from(change: Change) -> Self {
         Self {
             page: change.page.bridge(),
+            scroll: change.picture.as_ref().and_then(|p| p.scroll).bridge(),
             picture: change.picture.map(|p| p.bytes),
             pointer: change.pointer.bridge(),
             ..Self::default()
@@ -189,6 +191,9 @@ pub struct BrowserHit {
     pub selector: String,
     pub context: String,
     pub rect: Option<BrowserRect>,
+    pub scroll: Option<BrowserPoint>,
+    pub fixed: bool,
+    pub ancestor: u32,
     pub png: Option<Vec<u8>>,
     pub error: Option<FailureCode>,
 }
@@ -312,6 +317,7 @@ pub async fn inspect(
     point: Option<BrowserPoint>,
     region: Option<BrowserRect>,
     capture: bool,
+    ancestor: u32,
 ) -> BrowserHit {
     let tab_id = BrowserId::from(target.tab_id);
     let key = (target.env_id.clone(), StreamId::Browser(tab_id.clone()));
@@ -338,6 +344,7 @@ pub async fn inspect(
             height: r.height,
         }),
         capture,
+        ancestor: ancestor.min(32) as u8,
     };
     let mut hit = match rpc::call::<BrowserInspect>(&target.env_id, &params).await {
         Ok(hit) => hit,
@@ -353,6 +360,12 @@ pub async fn inspect(
         name: hit.name,
         selector: hit.selector,
         rect: Some(hit.rect.into()),
+        scroll: Some(BrowserPoint {
+            x: hit.scroll_x,
+            y: hit.scroll_y,
+        }),
+        fixed: hit.fixed,
+        ancestor: u32::from(hit.ancestor),
         png,
         error: None,
     }
@@ -539,11 +552,17 @@ pub fn forget(env: &str) {
 }
 
 #[derive(Clone, Debug, JsObject)]
-pub struct BrowserNoteInput {
+pub struct BrowserNoteTarget {
+    pub offset: u32,
     pub label: String,
     pub context: String,
-    pub text: String,
     pub png: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Debug, JsObject)]
+pub struct BrowserNoteInput {
+    pub text: String,
+    pub selections: Vec<BrowserNoteTarget>,
 }
 
 pub fn stage_notes(
@@ -552,9 +571,9 @@ pub fn stage_notes(
     options: crate::view::thread::MessageOptions,
 ) -> Result<(), rpc::Failure> {
     use crate::uploads;
+    use s1_client_core::browser::{NoteTarget, append_note};
     use s1_client_core::draft::Draft;
     use s1_protocol::attachment::{Attachment, check_upload};
-    use s1_protocol::context::ContextRecord;
 
     let key = (
         target.env_id.clone(),
@@ -570,34 +589,46 @@ pub fn stage_notes(
         return Err(FailureCode::BrowserClosed.into());
     }
     let mut draft = Draft::default();
+    let mut images = Vec::new();
     let rejected = |_| FailureCode::AttachmentRejected;
     for (index, note) in notes.into_iter().enumerate() {
-        let row = ContextRecord::Browser {
-            version: 1,
-            context_id: String::new(),
-            tab_id: target.tab_id.clone(),
-            label: note.label,
-            text: note.context,
-        };
-        if note.text.trim().is_empty() || draft.add_context(row).is_none() {
-            return Err(FailureCode::InvalidParams.into());
-        }
-        draft.set_text(format!("{}{}\n", draft.text(), note.text.trim()));
-        if let Some(png) = note.png {
-            let size_bytes = png.len() as u64;
-            let file = Attachment {
-                kind: check_upload("image/png", size_bytes).map_err(rejected)?,
-                id: String::new(),
-                name: format!("selection-{}.png", index + 1),
-                mime_type: "image/png".into(),
-                size_bytes,
-                source: None,
+        let multi = note.selections.len() > 1;
+        let selections = note.selections.into_iter().enumerate().map(|(i, pick)| {
+            let number = if multi {
+                format!("{}.{}", index + 1, i + 1)
+            } else {
+                (index + 1).to_string()
             };
-            uploads::admits(size_bytes).map_err(rejected)?;
-            draft
-                .add_attachment(uploads::add(&target.env_id, file, Some(png.into())))
-                .map_err(rejected)?;
-        }
+            if let Some(png) = pick.png {
+                images.push((format!("selection-{number}.png"), png));
+            }
+            NoteTarget {
+                offset: pick.offset,
+                label: format!("{number} · {}", pick.label),
+                context: pick.context,
+            }
+        });
+        append_note(&mut draft, &target.tab_id, &note.text, selections)
+            .map_err(|_| FailureCode::InvalidParams)?;
+    }
+    let mut files = Vec::with_capacity(images.len());
+    for (name, png) in &images {
+        let size_bytes = png.len() as u64;
+        files.push(Attachment {
+            kind: check_upload("image/png", size_bytes).map_err(rejected)?,
+            id: String::new(),
+            name: name.clone(),
+            mime_type: "image/png".into(),
+            size_bytes,
+            source: None,
+        });
+    }
+    draft.admits(&files).map_err(rejected)?;
+    uploads::admits(files.iter().map(|file| file.size_bytes).sum()).map_err(rejected)?;
+    for (file, (_, png)) in files.into_iter().zip(images) {
+        draft
+            .add_attachment(uploads::add(&target.env_id, file, Some(png.into())))
+            .map_err(rejected)?;
     }
     crate::actions::stage_separate(&target.env_id, target.thread_id.into(), draft, options)
 }

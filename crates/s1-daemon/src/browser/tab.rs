@@ -1,5 +1,5 @@
 use std::collections::VecDeque;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex, Weak};
 
 use s1_protocol::browser::{BrowserSettings, LogLine, OpenParams, Owner, Page, Point};
@@ -64,7 +64,9 @@ impl State {
 }
 
 pub(crate) struct Paint {
+    pub frame_id: u64,
     pub jpeg: String,
+    pub scroll: Option<Point>,
     pub document: u64,
     pub width: u32,
     pub height: u32,
@@ -78,6 +80,7 @@ pub(crate) struct Tab {
     pub(super) session: Session,
     pub(crate) state: watch::Sender<State>,
     pub(super) paint: watch::Sender<Option<Arc<Paint>>>,
+    pub(super) next_frame: AtomicU64,
     pub(crate) pointer: watch::Sender<Option<Point>>,
     pub(super) recording: Mutex<Option<super::recording::Recording>>,
     pub(super) logs: Mutex<VecDeque<LogLine>>,
@@ -85,6 +88,7 @@ pub(crate) struct Tab {
     pub(super) automation: tokio::sync::Mutex<()>,
     pub(super) created_by_agent: bool,
     pub(super) screen: tokio::sync::Mutex<bool>,
+    pub(super) viewport: tokio::sync::Mutex<()>,
     pub(super) motion: watch::Sender<u64>,
     pub(super) refreshing: AtomicBool,
     pub(super) history: Mutex<(Option<i64>, Option<i64>)>,
@@ -145,6 +149,7 @@ impl Tab {
             })
             .0,
             paint: watch::channel(None).0,
+            next_frame: AtomicU64::new(1),
             pointer: watch::channel(None).0,
             recording: Mutex::default(),
             logs: Mutex::default(),
@@ -152,6 +157,7 @@ impl Tab {
             automation: tokio::sync::Mutex::const_new(()),
             created_by_agent: agent,
             screen: tokio::sync::Mutex::const_new(false),
+            viewport: tokio::sync::Mutex::const_new(()),
             motion: watch::channel(0).0,
             refreshing: AtomicBool::new(false),
             history: Mutex::default(),

@@ -11020,8 +11020,28 @@ browser.done:
   zh-CN: "退出标注"
 
 browser.pickHint:
-  en: "Select an element or drag over an area"
-  zh-CN: "点选元素或拖动框选区域"
+  en: "Click or drag to select · Hold Space to use page · ↑↓ to adjust"
+  zh-CN: "点选或拖动框选 · 按住空格操作网页 · ↑↓ 调整层级"
+
+browser.batchHint:
+  en: "Hold Space to use page · Esc to cancel"
+  zh-CN: "按住空格操作网页 · Esc 退出"
+
+browser.moreHint:
+  en: "Click to add or remove · Esc to cancel"
+  zh-CN: "继续点选添加或移除 · Esc 取消"
+
+browser.touchHint:
+  en: "Tap or drag to select"
+  zh-CN: "点选或拖动框选"
+
+browser.smallHint:
+  en: "Hold Space to interact"
+  zh-CN: "按住空格操作网页"
+
+browser.bypassHint:
+  en: "Release Space to resume selection"
+  zh-CN: "松开空格继续标注"
 
 browser.feedback:
   en: "What should change?"
@@ -11036,8 +11056,24 @@ browser.save:
   zh-CN: "保存标注"
 
 browser.sendAll:
-  en: "Send %{count}"
-  zh-CN: "发送 %{count}"
+  en: "Send %{count} edits"
+  zh-CN: "发送 %{count} 条标注"
+
+browser.sendShort:
+  en: "Send"
+  zh-CN: "发送"
+
+browser.edits:
+  en: "%{count} edits"
+  zh-CN: "%{count} 条标注"
+
+browser.oneEdit:
+  en: "1 edit"
+  zh-CN: "1 条标注"
+
+browser.editing:
+  en: "Edit note %{number}"
+  zh-CN: "编辑标注 %{number}"
 
 browser.region:
   en: "Area"

@@ -366,3 +366,31 @@ export function Shimmer(props: { active: boolean; value: string; class?: string;
     </If>
   );
 }
+
+export function PickBorder() {
+  const reveal = createAnimatedValue(0);
+  if (untracked(motionEnabled)) void reveal.timing(1, { duration: 480, easing: "easeOut" });
+  else reveal.set(1);
+  return <Canvas testID="browser-pick-border" class="absolute inset-0 z-30 pointer-events-none"
+    draw={(cx, { width, height }) => {
+      if (width < 24 || height < 24) return;
+      const half = width / 2;
+      const length = width + height;
+      cx.lineWidth = 2;
+      cx.strokeStyle = token("pick-edge");
+      cx.setLineDash([length, length]);
+      cx.lineDashOffset = reveal.interpolate({ inputRange: [0, 1], outputRange: [length, 0] });
+      for (const side of [-1, 1]) {
+        const x = side === 1 ? width - 1 : 1;
+        cx.beginPath();
+        cx.moveTo(half, 1);
+        cx.lineTo(x - side * 7, 1);
+        cx.quadraticCurveTo(x, 1, x, 8);
+        cx.lineTo(x, height - 10);
+        cx.quadraticCurveTo(x, height - 1, x - side * 9, height - 1);
+        cx.lineTo(half, height - 1);
+        cx.stroke();
+      }
+    }}
+  />;
+}

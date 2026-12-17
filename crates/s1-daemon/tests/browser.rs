@@ -153,6 +153,7 @@ fn pick(page: &Page) -> InspectParams {
         point: Some(Point { x: 50., y: 45. }),
         region: None,
         capture: true,
+        ancestor: 0,
     }
 }
 
@@ -197,6 +198,13 @@ async fn browser_live_input_handoff_resize_and_recording() {
         .await
         .unwrap();
     assert_eq!(hit.name, "Click me");
+    assert_eq!(hit.ancestor, 0);
+    let mut outer = pick(&page);
+    outer.capture = false;
+    outer.ancestor = 2;
+    let parent = h.client.request::<BrowserInspect>(&outer).await.unwrap();
+    assert_eq!((parent.tag.as_str(), parent.ancestor), ("body", 1));
+    assert!(parent.png.is_none() && !parent.fixed);
     assert_eq!(hit.tag, "button");
     assert_eq!(hit.rect.width, 200.);
     assert!(hit.png.unwrap().starts_with("iVBOR"));

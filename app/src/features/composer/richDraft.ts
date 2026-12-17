@@ -154,6 +154,15 @@ export function draftToDoc(
   tokens?: Invocations,
 ): RichNodeJSON {
   const ranges = protectedRanges(text, tokens);
+  return inlineDocument(text, positions, (slice, offset) =>
+    lineNodes(segments(slice, contextOffsets, offset, tokens, ranges), modelLabel));
+}
+
+export function inlineDocument(
+  text: string,
+  positions: AttachmentPosition[],
+  nodes: (slice: string, offset: number) => RichNodeJSON[] = (slice) => slice ? [{ type: "text", text: slice }] : [],
+): RichNodeJSON {
   let offset = 0;
   let index = 0;
   return {
@@ -162,7 +171,7 @@ export function draftToDoc(
       const content: RichNodeJSON[] = [];
       const end = offset + line.length;
       const append = (to: number) => {
-        content.push(...lineNodes(segments(text.slice(offset, to), contextOffsets, offset, tokens, ranges), modelLabel));
+        content.push(...nodes(text.slice(offset, to), offset));
         offset = to;
       };
       while (index < positions.length) {

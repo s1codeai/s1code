@@ -6,7 +6,7 @@ import { browserAct, browserPixelRatio, browserTarget, listenBrowser, supportsBr
 import { isOnline } from "../../../store/session";
 import type { BrowserPageView, BrowserPoint, BrowserRect, FailureCode } from "../../../store/types";
 import { report } from "../../../shared/feedback";
-import { browserPage, noteDraft } from "./state";
+import { browserPage, noteDraft, type BrowserMark } from "./state";
 
 export type Size = { width: number; height: number };
 export function fit(space: Size, viewport: Size, inset: number): BrowserRect {
@@ -27,6 +27,17 @@ export function displayRect(rect: BrowserRect, size: Size, page: Size) {
   return { left: rect.x * x, top: rect.y * y, width: rect.width * x, height: rect.height * y };
 }
 
+export function relativeMark(mark: BrowserMark, page: Size & { document: number }, scroll?: BrowserPoint) {
+  const { hit } = mark;
+  if (!hit.rect || mark.document !== page.document) return;
+  const dx = hit.scroll && scroll && !hit.fixed ? hit.scroll.x - scroll.x : 0;
+  const dy = hit.scroll && scroll && !hit.fixed ? hit.scroll.y - scroll.y : 0;
+  const x = hit.rect.x + dx;
+  const y = hit.rect.y + dy;
+  if (x >= page.width || y >= page.height || x + hit.rect.width <= 0 || y + hit.rect.height <= 0) return;
+  return { ...hit.rect, x, y, point: { x: mark.point.x + dx, y: mark.point.y + dy } };
+}
+
 export const modifierMask = (keys?: Modifiers) =>
   (keys?.alt ? 1 : 0) | (keys?.control ? 2 : 0) | (keys?.platform ? 4 : 0) | (keys?.shift ? 8 : 0);
 
@@ -42,14 +53,15 @@ export function browserFeed(pane: BrowserPane) {
   const present = pending();
   const fade = pending();
   let drawing: string | undefined;
-  let queued: { picture: Uint8Array; document: number } | undefined;
-  let loading: number | undefined;
+  const scroll = signal<BrowserPoint | undefined>(undefined);
+  let queued: { picture: Uint8Array; document: number; scroll?: BrowserPoint } | undefined;
+  let loading: { document: number; scroll?: BrowserPoint } | undefined;
   const locked = computed(() => !!noteDraft(pane.id).edit && !!shown() && stamp() === meta()?.document);
   const draw = () => {
     if (drawing || !queued || locked()) return;
-    const { picture, document } = queued;
+    const { picture, document, scroll } = queued;
     queued = undefined;
-    loading = document;
+    loading = { document, scroll };
     drawing = URL.createObjectURL(new Blob([picture], { type: "image/jpeg" }));
     frame.set(drawing);
   };
@@ -59,8 +71,11 @@ export function browserFeed(pane: BrowserPane) {
   const loaded = () => {
     if (!drawing) return;
     const previous = shown();
-    shown.set(drawing);
-    stamp.set(loading);
+    batch(() => {
+      shown.set(drawing);
+      stamp.set(loading?.document);
+      scroll.set(loading?.scroll);
+    });
     drawing = undefined;
     if (previous) URL.revokeObjectURL(previous);
     if (queued) present.frame(draw);
@@ -94,7 +109,7 @@ export function browserFeed(pane: BrowserPane) {
       }
       const current = meta();
       if (update.picture && current) {
-        queued = { picture: update.picture, document: current.document };
+        queued = { picture: update.picture, document: current.document, scroll: update.scroll ?? undefined };
         if (!present.waiting()) draw();
       }
       if (update.pointer) {
@@ -124,7 +139,7 @@ export function browserFeed(pane: BrowserPane) {
     if (code && !(quiet && (code === "browserStale" || code === "browserControlled" || code === "disconnected"))) report({ ok: false, code });
     return result;
   };
-  return { pane, page, allow, ready, fitting, online, active, issue, pointer, target, frame, shown, loaded, failed, run };
+  return { pane, page, allow, ready, fitting, online, active, issue, pointer, target, frame, shown, loaded, failed, run, scroll };
 }
 
 export type BrowserFeed = ReturnType<typeof browserFeed>;

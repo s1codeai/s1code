@@ -6,12 +6,13 @@ use s1_protocol::{ErrorCode, RpcError};
 pub struct Surface {
     page: Option<Page>,
     pending: Option<Picture>,
-    painted: u64,
+    painted: (u64, u64),
 }
 
 #[derive(Debug, PartialEq)]
 pub struct Picture {
     pub document: u64,
+    pub scroll: Option<Point>,
     pub width: u32,
     pub height: u32,
     pub bytes: Vec<u8>,
@@ -55,11 +56,14 @@ impl Surface {
             }
             Event::Paint {
                 jpeg,
+                frame_id,
+                scroll,
                 document,
                 width,
                 height,
             } => {
-                if self.painted >= seq
+                let order = (document, frame_id.unwrap_or(seq));
+                if self.painted >= order
                     || self
                         .page
                         .as_ref()
@@ -72,11 +76,12 @@ impl Surface {
                     .map_err(|_| ErrorCode::BrowserFailed)?;
                 let pic = Picture {
                     document,
+                    scroll,
                     width,
                     height,
                     bytes,
                 };
-                self.painted = seq;
+                self.painted = order;
                 if !self.page.as_ref().is_some_and(|p| p.document == document) {
                     self.pending = Some(pic);
                     return Ok(None);
@@ -114,6 +119,68 @@ pub fn context(url: &str, width: u32, height: u32, hit: &Inspection) -> String {
         "tag":hit.tag,"selector":hit.selector,"name":hit.name,"styles":hit.styles,
     });
     evidence.to_string()
+}
+
+pub struct NoteTarget {
+    pub offset: u32,
+    pub label: String,
+    pub context: String,
+}
+
+pub fn append_note(
+    draft: &mut crate::draft::Draft,
+    tab_id: &str,
+    text: &str,
+    selections: impl IntoIterator<Item = NoteTarget>,
+) -> Result<(), ErrorCode> {
+    use s1_protocol::context::{ContextRecord, truncate_utf16};
+
+    if text.trim().is_empty() {
+        return Err(ErrorCode::InvalidParams);
+    }
+    let mut tail = text;
+    let mut previous = 0;
+    let mut message = String::new();
+    let mut output = draft.text().to_owned();
+    for selection in selections {
+        let units = selection
+            .offset
+            .checked_sub(previous)
+            .ok_or(ErrorCode::InvalidParams)?;
+        let before = truncate_utf16(tail, units as usize);
+        if before.encode_utf16().count() != units as usize {
+            return Err(ErrorCode::InvalidParams);
+        }
+        tail = &tail[before.len()..];
+        previous = selection.offset;
+        let link = draft
+            .add_context(ContextRecord::Browser {
+                version: 1,
+                context_id: String::new(),
+                tab_id: tab_id.to_owned(),
+                label: selection.label,
+                text: selection.context,
+            })
+            .ok_or(ErrorCode::InvalidParams)?;
+        message.push_str(before);
+        if !message.is_empty() && !message.ends_with(char::is_whitespace) {
+            message.push(' ');
+        }
+        message.push_str(&link);
+        if !tail.is_empty() && !tail.starts_with(char::is_whitespace) {
+            message.push(' ');
+        }
+    }
+    if message.is_empty() {
+        return Err(ErrorCode::InvalidParams);
+    }
+    message.push_str(tail);
+    if !output.is_empty() {
+        output.push('\n');
+    }
+    output.push_str(message.trim());
+    draft.set_text(output);
+    Ok(())
 }
 
 pub fn note_preview(text: &str) -> (String, String) {
@@ -169,7 +236,9 @@ mod tests {
     fn a_delayed_picture_cannot_replace_a_new_document() {
         let mut feed = Surface::default();
         let picture = |document, byte: u8| Event::Paint {
+            frame_id: None,
             jpeg: STANDARD.encode([byte]),
+            scroll: Some(Point { x: 0., y: 24. }),
             document,
             width: 640,
             height: 480,
@@ -179,7 +248,9 @@ mod tests {
             .apply(1, Event::Page { page: state(4) })
             .unwrap()
             .unwrap();
-        assert_eq!(first.picture.unwrap().bytes, [8]);
+        let initial = first.picture.unwrap();
+        assert_eq!(initial.bytes, [8]);
+        assert_eq!(initial.scroll.unwrap().y, 24.);
         feed.apply(3, Event::Page { page: state(5) }).unwrap();
         assert!(feed.apply(4, picture(4, 7)).unwrap().is_none());
         assert_eq!(
@@ -192,6 +263,69 @@ mod tests {
             [9]
         );
         assert!(feed.apply(5, picture(5, 6)).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_late_frame_from_the_old_subscription_cannot_block_the_resized_page() {
+        let mut feed = Surface::default();
+        let paint = |document, byte: u8| Event::Paint {
+            frame_id: Some(u64::from(byte)),
+            jpeg: STANDARD.encode([byte]),
+            scroll: None,
+            document,
+            width: 640,
+            height: 480,
+        };
+        feed.apply(12, paint(4, 8)).unwrap();
+        feed.apply(1, Event::Page { page: state(4) }).unwrap();
+        assert!(feed.apply(2, paint(4, 8)).unwrap().is_none());
+        let fresh = feed.apply(3, paint(4, 9)).unwrap();
+        assert_eq!(fresh.unwrap().picture.unwrap().bytes, [9]);
+        assert!(feed.apply(13, paint(4, 8)).unwrap().is_none());
+        feed.apply(4, Event::Page { page: state(5) }).unwrap();
+        let current = feed.apply(5, paint(5, 10)).unwrap();
+        assert_eq!(current.unwrap().picture.unwrap().bytes, [10]);
+    }
+
+    #[test]
+    fn note_text_preserves_inline_targets_and_never_appends_an_empty_line() {
+        let mut draft = crate::draft::Draft::default();
+        let mark = |offset, label: &str| NoteTarget {
+            offset,
+            label: label.into(),
+            context: format!("Context {label}"),
+        };
+        append_note(&mut draft, "web_1", "test  ", [mark(0, "1 · div")]).unwrap();
+        let first = draft.context_for(draft.text()).unwrap().records[0].reference();
+        assert_eq!(draft.text(), format!("{first} test"));
+        append_note(
+            &mut draft,
+            "web_1",
+            "🎨同色\n小一点",
+            [
+                mark(2, "2.1 · div"),
+                mark(2, "2.2 · h1"),
+                mark(4, "2.3 · area"),
+            ],
+        )
+        .unwrap();
+        let context = draft.context_for(draft.text()).unwrap();
+        let [a, b, c, d] = &context.records[..] else {
+            panic!("missing annotation context")
+        };
+        assert_eq!(
+            draft.text(),
+            format!(
+                "{} test\n🎨 {} {} 同色 {}\n小一点",
+                a.reference(),
+                b.reference(),
+                c.reference(),
+                d.reference()
+            )
+        );
+        let invalid = append_note(&mut draft, "web_1", "🎨", [mark(1, "3 · div")]);
+        assert_eq!(invalid, Err(ErrorCode::InvalidParams));
+        assert!(append_note(&mut draft, "web_1", "x", []).is_err());
     }
 
     #[test]
@@ -209,6 +343,8 @@ mod tests {
             styles: String::new(),
             scroll_x: 0.,
             scroll_y: 45.,
+            fixed: false,
+            ancestor: 0,
             png: None,
         };
         let evidence = context("https://example.org/docs?q=token#secret", 640, 480, &hit);

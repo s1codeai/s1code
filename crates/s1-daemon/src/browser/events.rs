@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use s1_protocol::browser::{LogKind, LogLine, web_url};
+use s1_protocol::browser::{LogKind, LogLine, Point, web_url};
 use s1_protocol::{ErrorCode, RpcError};
 use serde_json::{Value, json};
 use tokio::sync::watch;
@@ -24,19 +24,9 @@ fn clean_title(title: &str) -> String {
 }
 
 impl EventSink for Tab {
-    fn event(self: Arc<Self>, method: &str, mut params: Value) {
+    fn event(self: Arc<Self>, method: &str, params: Value) {
         match method {
-            "Page.screencastFrame" => {
-                if let Err(error) = self.session.post(
-                    "Page.screencastFrameAck",
-                    json!({"sessionId":params["sessionId"]}),
-                ) {
-                    tracing::debug!(tab=%self.id, %error, "browser frame acknowledgement failed");
-                }
-                if let Value::String(jpeg) = params["data"].take() {
-                    self.paint(jpeg, false);
-                }
-            }
+            "Page.screencastFrame" => self.screencast_frame(params),
             "Page.frameNavigated" if params["frame"]["parentId"].is_null() => {
                 if let Some(id) = params["frame"]["id"].as_str() {
                     *self.main_frame.locked() = id.to_owned();
@@ -138,6 +128,23 @@ impl EventSink for Tab {
 }
 
 impl Tab {
+    fn screencast_frame(&self, mut params: Value) {
+        if let Err(error) = self.session.post(
+            "Page.screencastFrameAck",
+            json!({"sessionId":params["sessionId"]}),
+        ) {
+            tracing::debug!(tab=%self.id, %error, "browser frame acknowledgement failed");
+        }
+        if let Value::String(jpeg) = params["data"].take() {
+            let meta = &params["metadata"];
+            let scroll = meta["scrollOffsetX"]
+                .as_f64()
+                .zip(meta["scrollOffsetY"].as_f64())
+                .map(|(x, y)| Point { x, y });
+            self.paint(jpeg, false, scroll);
+        }
+    }
+
     fn dialog_opened(&self, params: &Value) {
         let bounded = |field: &str, length| {
             params[field]
@@ -288,7 +295,7 @@ impl Tab {
         );
     }
 
-    fn paint(&self, jpeg: String, still: bool) {
+    fn paint(&self, jpeg: String, still: bool, scroll: Option<Point>) {
         if jpeg.len() > MAX_JPEG || self.paint.receiver_count() == 0 {
             return;
         }
@@ -298,16 +305,17 @@ impl Tab {
             return;
         }
         let changed = self.paint.send_if_modified(|prior| {
-            if prior
-                .as_ref()
-                .is_some_and(|p| p.document == page.document && p.jpeg == jpeg)
-            {
+            let previous = prior.as_ref().filter(|p| p.document == page.document);
+            let scroll = scroll.or_else(|| previous.and_then(|p| p.scroll));
+            if previous.is_some_and(|p| p.scroll == scroll && p.jpeg == jpeg) {
                 return false;
             }
             *prior = Some(Arc::new(Paint {
+                frame_id: self.next_frame.fetch_add(1, Ordering::Relaxed),
                 width: page.width,
                 height: page.height,
                 document: page.document,
+                scroll,
                 jpeg,
             }));
             true
@@ -334,17 +342,13 @@ impl Tab {
 
     async fn still(&self, document: u64) -> Result<(), RpcError> {
         let activity = *self.motion.borrow();
-        let mut value = self
-            .session
-            .call(
-                "Page.captureScreenshot",
-                json!({"format":"jpeg","quality":92,"fromSurface":true}),
-            )
+        let jpeg = self
+            .capture(json!({"format":"jpeg","quality":92,"fromSurface":true}))
             .await?;
         let unchanged =
             self.state.borrow().page.document == document && *self.motion.borrow() == activity;
-        if unchanged && let Value::String(jpeg) = value["data"].take() {
-            self.paint(jpeg, true);
+        if unchanged {
+            self.paint(jpeg, true, None);
         }
         Ok(())
     }

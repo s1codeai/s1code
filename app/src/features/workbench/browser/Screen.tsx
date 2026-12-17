@@ -1,4 +1,4 @@
-import { Image, signal, View, type GestureResponderEvent, type Point, type ViewRef, type WheelEvent } from "nsh";
+import { computed, Image, signal, View, type GestureResponderEvent, type Point, type ViewRef, type WheelEvent } from "nsh";
 import { t } from "nsh/i18n";
 import { copyText } from "../../../shared/feedback";
 import { pending } from "../../../lib/timers";
@@ -9,7 +9,9 @@ import { ContextMenu, MenuItem } from "../../../ui/Menu";
 import { BrowserKeyboard } from "../../../ui/BrowserControls";
 import { Spinner } from "../../../ui/motion";
 import { Txt } from "../../../ui/Txt";
-import { SelectionMarks, NoteEditor, type Notes } from "./Annotations";
+import { Pins, SelectionMarks } from "./Annotations";
+import { NoteEditor } from "./NoteEditor";
+import type { Notes } from "./picking";
 import { fit, pagePoint, followSize, modifierMask, type Size, type BrowserFeed } from "./surface";
 
 type Motion = Extract<BrowserAction, { type: "wheel" | "pointer" }>;
@@ -20,7 +22,7 @@ function gestures(feed: BrowserFeed, notes: Notes, map: (point: Point) => Browse
   let pendingWheel: Extract<Motion, { type: "wheel" }> | undefined;
   let finger: { from: BrowserPoint; last: BrowserPoint; scrolled: boolean } | undefined;
   let keyboard: ViewRef | undefined;
-  const picking = () => notes.draft().picking;
+  const picking = notes.picking;
   const editing = () => !!notes.draft().edit;
   const menu = signal<{ choices: BrowserChoices; point: BrowserPoint } | null>(null);
   watch(feed.ready, (ready) => {
@@ -66,11 +68,11 @@ function gestures(feed: BrowserFeed, notes: Notes, map: (point: Point) => Browse
   };
   const tap = (e: GestureResponderEvent) => map({ x: e.locationX, y: e.locationY });
   const start = (event: GestureResponderEvent) => {
-    if (!feed.ready() || editing()) return;
+    if (!feed.ready()) return;
     const point = tap(event);
     flush();
     if (picking()) return notes.start(point);
-    keyboard?.focus();
+    if (!notes.active()) keyboard?.focus();
     if (event.pointerType === "touch") {
       finger = { from: point, last: point, scrolled: false };
       return;
@@ -78,7 +80,7 @@ function gestures(feed: BrowserFeed, notes: Notes, map: (point: Point) => Browse
     send({ type: "pointer", phase: "down", point, button: "left", buttons: 1, count: 1, modifiers: modifierMask(event.modifiers) });
   };
   const move = (event: GestureResponderEvent) => {
-    if (!feed.ready() || editing()) return;
+    if (!feed.ready()) return;
     const point = tap(event);
     if (picking()) return notes.move(point);
     if (finger) {
@@ -93,7 +95,7 @@ function gestures(feed: BrowserFeed, notes: Notes, map: (point: Point) => Browse
     const point = tap(event);
     flush();
     if (picking()) return cancelled ? notes.clear() : notes.end(point);
-    if (!cancelled && !editing() && feed.ready()) keyboard?.focus();
+    if (!cancelled && !editing() && !notes.active() && feed.ready()) keyboard?.focus();
     if (finger) {
       const skip = cancelled || finger.scrolled;
       finger = undefined;
@@ -103,7 +105,7 @@ function gestures(feed: BrowserFeed, notes: Notes, map: (point: Point) => Browse
     send({ type: "pointer", phase: "up", point, button: "left", buttons: 0, count: 1, modifiers: modifierMask(event.modifiers) });
   };
   const hover = (position: Point) => {
-    if (!feed.ready() || editing()) return;
+    if (!feed.ready()) return;
     if (picking()) return notes.move(map(position));
     queue({ type: "pointer", phase: "move", point: map(position), button: "none", buttons: 0, count: 0, modifiers: 0 });
   };
@@ -117,26 +119,29 @@ function gestures(feed: BrowserFeed, notes: Notes, map: (point: Point) => Browse
 
 export function Screen(props: { feed: BrowserFeed; page: BrowserPageView; notes: Notes; area: () => Size; setArea: (value: Size) => void }) {
   const { feed, notes } = props;
-  const picking = () => notes.draft().picking;
-  const locked = () => !!notes.draft().edit;
+  const picking = notes.picking;
+  const keys = () => notes.active() && !notes.draft().edit;
   const box = () => fit(props.area(), props.page, props.page.viewport === "fill" ? 0 : 12);
   const input = gestures(feed, notes, (position) => pagePoint(position, box(), props.page));
   followSize(feed, props.area);
-  watch(() => props.page.document, () => notes.clear());
+  watch(computed(() => props.page.document), () => notes.clear());
   return (
     <View testID="browser-stage" class="relative min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden bg-sidebar"
       onLayout={({ bounds }) => props.setArea(bounds.size)}>
       <View class="relative overflow-hidden" testID="browser-surface" accessibilityState={{ busy: !feed.ready() }}
+        ref={notes.screen} focusable={keys()} captureKeys={keys() ? ["space", "ArrowUp", "ArrowDown"] : "none"}
+        onKeyDown={(event) => notes.key(event, true)} onKeyUp={(event) => notes.key(event, false)}
+        onBlur={() => notes.bypass.set(false)}
         classList={{ "cursor-crosshair": picking(), "rounded-(--radius-glyph) shadow-md": props.page.viewport !== "fill" }}
         style={{ width: box().width, height: box().height }}
         onTouchStart={input.start} onTouchMove={input.move} onTouchEnd={(e) => input.end(e)} onTouchCancel={(e) => input.end(e, true)}
         onMouseMove={(event) => { if (!event.pressedButton) input.hover(event.position); }}
-        onMouseLeave={() => { if (!locked()) notes.hover.set(undefined); }}
+        onMouseLeave={notes.leave}
         onWheel={input.wheel}>
         <View class="absolute inset-0" style={{ pointerEvents: "none" }}>
           <If when={feed.frame()}>
             {(src) => <Image testID="browser-frame" src={src()} placeholder={feed.shown()} class="h-full w-full"
-              fadeDuration={0} style={{ objectFit: "fill" }} onLoad={feed.loaded} onError={feed.failed} />}
+              fadeDuration={0} style={{ objectFit: "contain" }} onLoad={feed.loaded} onError={feed.failed} />}
           </If>
           <If when={!feed.shown()}>
             <View class="absolute inset-0 items-center justify-center bg-background"><Spinner /></View>
@@ -152,10 +157,11 @@ export function Screen(props: { feed: BrowserFeed; page: BrowserPageView; notes:
               </View>
             )}
           </If>
-          <SelectionMarks notes={notes} page={props.page} size={box()} />
+          <SelectionMarks feed={feed} notes={notes} page={props.page} size={box()} />
         </View>
       </View>
-      <If when={feed.ready() && !picking() && !locked()}>
+      <Pins feed={feed} notes={notes} page={props.page} size={box()} frame={box()} />
+      <If when={feed.ready() && !notes.active()}>
         <BrowserKeyboard inputRef={input.focus} copy={input.copy} press={(key, modifiers) => input.send({ type: "press", key, modifiers })} text={(text) => input.send({ type: "text", text })} />
       </If>
       <If when={feed.ready() && !picking() ? input.menu() : null}>

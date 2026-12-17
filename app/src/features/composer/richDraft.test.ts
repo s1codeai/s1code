@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { editorDraft, docToDraft, draftToDoc, mentionId, mentionText, messageSegments } from "./richDraft";
+import { editorDraft, docToDraft, draftToDoc, inlineDocument, mentionId, mentionText, messageSegments } from "./richDraft";
 
 const label = (instanceId: string, model: string) => `${instanceId}:${model}`;
 
@@ -101,4 +101,12 @@ test("only catalog invocations become chips, preserving commands, skills and lit
   const sent = messageSegments(draft, undefined, 0, tokens);
   expect(sent.filter(s => s.kind === "skill" || s.kind === "command").map(s => s.text)).toEqual(["/compact", "/review", "$inspect"]);
   expect(sent.map(s => s.text).join("")).toBe(draft);
+});
+
+test("annotation chips round-trip at the caret without treating typed examples as mentions", () => {
+  const text = "图🎨[a](./a)\n$plan";
+  const positions = [{ id: "1", offset: 3 }, { id: "3", offset: 3 }, { id: "2", offset: text.length }];
+  const doc = inlineDocument(text, positions);
+  expect(doc.content?.[0]?.content?.map(node => node.type)).toEqual(["text", "attachment", "attachment", "text"]);
+  expect(editorDraft(doc)).toEqual({ text, positions });
 });

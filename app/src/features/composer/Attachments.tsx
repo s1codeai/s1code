@@ -191,12 +191,19 @@ export function DraftAttachments(props: { envId: string; items: DraftItem[]; tes
   );
 }
 
-export function MessageAttachments(props: { envId: string; threadId: string; attachments: AttachmentView[]; testID: string }) {
+export function MessageAttachments(props: { envId: string; threadId: string; attachments: AttachmentView[]; selections?: boolean; testID: string }) {
   const images = () => props.attachments.filter((item) => item.kind === "image");
   const files = () => props.attachments.filter((item) => item.kind !== "image");
   const single = () => images().length === 1;
+  const preview = () => {
+    if (props.selections) return single() ? "aspect-[2/1] w-full rounded-(--radius-box)" : "h-14 w-[84px] rounded-(--radius-row)";
+    return single() ? "aspect-[4/3] w-full rounded-(--radius-box)" : "h-[90px] w-[120px] rounded-(--radius-box)";
+  };
   return (
-    <View class="max-w-full items-end gap-1.5" classList={{ "w-[256px]": single() && files().length === 0 }} testID={props.testID}>
+    <View class="max-w-full items-end gap-1.5" classList={{
+      "w-[256px]": single() && !props.selections && files().length === 0,
+      "w-48": single() && props.selections && files().length === 0,
+    }} testID={props.testID}>
       <If when={images().length > 0}>
         <View classList={{ "w-[256px] max-w-full": single(), "max-w-[320px] flex-row flex-wrap justify-end gap-1.5": !single() }}>
           <Each of={images()} key={(item) => item.id}>
@@ -205,8 +212,8 @@ export function MessageAttachments(props: { envId: string; threadId: string; att
                 envId={props.envId}
                 threadId={props.threadId}
                 attachment={item()}
-                class={single() ? "aspect-[4/3] w-full rounded-(--radius-box)" : "h-[90px] w-[120px] rounded-(--radius-box)"}
-                fit={single() ? "contain" : "cover"}
+                class={preview()}
+                fit={single() || props.selections ? "contain" : "cover"}
                 testID={`${props.testID}-${item().id}`}
               />
             )}

@@ -12,6 +12,16 @@ import { startScenario, deleteThread } from "./scenarios";
 const server = createServer((req, res) => {
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader("Content-Security-Policy", "frame-ancestors 'none'");
+  if (req.url === "/anchors") {
+    res.end(`<!doctype html><title>Browser fixture</title><style>
+      body{height:2100px;padding-top:260px;margin:0}
+      button{display:block;width:220px;height:64px;padding:0}
+      span{display:block;width:200px;line-height:42px}
+    </style>
+    <button id="save" onclick="document.body.style.background='aliceblue';document.title='Interacted'"><span class="text">Save</span></button>
+    <script>addEventListener("scroll", () => document.title = "Scrolled " + scrollY)</script>`);
+    return;
+  }
   if (req.url === "/motion") {
     res.end(`<!doctype html><title>Browser fixture</title><script>
       let delta = 0, moved = false;
@@ -89,7 +99,8 @@ async function pickButton(page: Page, name: string) {
   await page.getByTestId("browser-annotate").click();
   await expect(page.getByTestId("browser-done")).toBeVisible();
   await page.getByTestId("browser-surface").click({ position: { x: 74, y: 36 } });
-  await expect(page.getByTestId("browser-note")).toContainText(name);
+  await expect(page.getByTestId("browser-chip-1")).toHaveAttribute("aria-label", `button · ${name}`);
+  await expect(page.getByTestId("browser-note-input").locator("textarea")).toBeFocused();
 }
 
 test("browser settings persist a named profile, link handling, project overrides and recording defaults", async ({ page, baseURL }) => {
@@ -158,6 +169,8 @@ test("a real page receives input, survives hiding and sends a selection without 
   await id("browser-note-input").locator("textarea").fill("Move the button");
   await id("browser-note-submit").click();
   await expect(id("conversation")).toContainText("Move the button");
+  const line = page.locator('[data-testid^="bubble-text-"]').filter({ hasText: "Move the button" });
+  await expect(line).toHaveCSS("height", "24px");
   await expect(id("conversation")).toContainText("selection-1.png");
   await expect(id("composer-input")).toContainText("Keep this draft");
   await id("browser-viewport").click();
@@ -206,11 +219,330 @@ test("focused browser shortcuts, rapid edits and scaled area notes stay inside t
   await page.mouse.move(x + 145, y + 83, { steps: 5 });
   await page.mouse.up();
   await expect(id("browser-note")).toContainText("Area");
-  await expect(id("browser-selection")).toHaveCSS("width", "145px");
+  await expect(id("browser-selected-1")).toHaveCSS("width", "145px");
   await id("browser-note-input").locator("textarea").fill("Adjust this area");
   await id("browser-note-submit").click();
   await expect(id("conversation")).toContainText("selection-1.png");
   await id("close-workbench").click();
+  await deleteThread(page, title);
+});
+
+test("one comment keeps colored inline picks, text order, undo and separate screenshots", async ({ page }) => {
+  const id = (key: string) => page.getByTestId(key);
+  const title = "Compare two elements";
+  await startScenario(page, "attach", title);
+  await openPage(page);
+  await pickButton(page, "Click me");
+  const note = id("browser-note");
+  const size = (await note.boundingBox())!;
+  expect(size.width).toBe(320);
+  expect(size.height).toBeLessThanOrEqual(76);
+  await page.keyboard.insertText("Align ");
+  await expect(note).toContainText("Align");
+  await id("browser-surface").click({ position: { x: 68, y: 232 } });
+  await expect(id("browser-chip-2")).toHaveAttribute("aria-label", "button · Prompt");
+  await expect(id("browser-selected-2")).toBeVisible();
+  const color = (key: string) => id(key).evaluate(el => getComputedStyle(el).backgroundColor);
+  expect(await color("browser-selected-1")).not.toBe(await color("browser-selected-2"));
+  expect(await color("browser-chip-1")).not.toBe(await color("browser-chip-2"));
+  await page.keyboard.press("Backspace");
+  await expect(id("browser-selected-2")).toHaveCount(0);
+  await expect(id("browser-chip-2")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(id("browser-chip-2")).toBeVisible();
+  await expect(id("browser-selected-2")).toBeVisible();
+  await page.keyboard.insertText("同高");
+  await expect(note).toContainText("同高");
+  await page.keyboard.press("Enter");
+  await expect(note).toBeHidden();
+  const body = page.locator('[data-testid^="bubble-text-"]').filter({ hasText: "同高" });
+  await expect(body).toContainText("Align");
+  await expect(body.getByTestId("selection-context-chip")).toHaveText(["1.1 · button", "1.2 · button"]);
+  await expect(id("conversation")).toContainText("selection-1.1.png");
+  await expect(id("conversation")).toContainText("selection-1.2.png");
+  const shots = id("conversation").locator('[data-testid^="attachments-"][data-testid$="-image"] img');
+  await expect(shots).toHaveCount(2);
+  await expect(shots.first()).toHaveCSS("object-fit", "contain");
+  await expect(id("browser-pin-1")).toHaveCount(0);
+  await expect(id("browser-pick-border")).toHaveCount(0);
+  await id("close-workbench").click();
+  await deleteThread(page, title);
+});
+
+async function delayFirstSelection(page: Page) {
+  const held = Promise.withResolvers<() => void>();
+  let hold = true;
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const host = route.connectToServer();
+    route.onMessage((data) => {
+      const { op, params } = JSON.parse(String(data));
+      if (hold && op === "browser.inspect" && params.capture) {
+        hold = false;
+        held.resolve(() => host.send(data));
+      } else host.send(data);
+    });
+  });
+  return held;
+}
+
+test("a delayed inspection keeps subsequent picks in the order they were made", async ({ page }) => {
+  const title = "Pick across latency";
+  const held = await delayFirstSelection(page);
+  const id = (key: string) => page.getByTestId(key);
+  await startScenario(page, "attach", title);
+  await openPage(page);
+  await id("browser-annotate").click();
+  await expect(id("browser-done")).toBeVisible();
+  const surface = id("browser-surface");
+  await surface.click({ position: { x: 54, y: 33 } });
+  const release = await held.promise;
+  await surface.click({ position: { x: 48, y: 256 } });
+  release();
+  await expect(id("browser-chip-1")).toHaveAttribute("aria-label", "button · Click me");
+  await expect(id("browser-chip-2")).toHaveAttribute("aria-label", "button · Prompt");
+  await expect(id("browser-note-input").locator("textarea")).toBeFocused();
+  await page.keyboard.insertText("Keep both");
+  await expect(id("browser-note")).toContainText("Keep both");
+  await surface.click({ position: { x: 54, y: 33 } });
+  await expect(id("browser-chip-1")).toHaveCount(0);
+  await expect(id("browser-chip-2")).toBeVisible();
+  await id("browser-note-dismiss").click();
+  await id("browser-done").click();
+  await id("close-workbench").click();
+  await deleteThread(page, title);
+});
+
+test("canceling a delayed pick cannot insert it into the next annotation", async ({ page }) => {
+  const id = (key: string) => page.getByTestId(key);
+  const title = "Cancel a pending screenshot";
+  const held = await delayFirstSelection(page);
+  await startScenario(page, "attach", title);
+  await openPage(page);
+  await id("browser-annotate").click();
+  await expect(id("browser-surface")).toBeFocused();
+  await id("browser-surface").click({ position: { x: 54, y: 33 } });
+  const release = await held.promise;
+  await page.keyboard.press("Escape");
+  await expect(id("browser-annotate")).toBeVisible();
+  await id("browser-annotate").click();
+  await expect(id("browser-done")).toBeVisible();
+  await id("browser-surface").click({ position: { x: 32, y: 232 } });
+  release();
+  await expect(id("browser-chip-1")).toHaveAttribute("aria-label", "button · Prompt");
+  await expect(id("browser-chip-2")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(id("browser-note")).toHaveCount(0);
+  await id("browser-done").click();
+  await id("close-workbench").click();
+  await deleteThread(page, title);
+});
+
+test("adjusting the selection before a click captures the displayed ancestor", async ({ page }) => {
+  const title = "Pick a button around a label";
+  const id = (key: string) => page.getByTestId(key);
+  await startScenario(page, "attach", title);
+  await openPage(page, "anchors");
+  await id("browser-annotate").click();
+  await expect(id("browser-surface")).toBeFocused();
+  const position = { x: 88, y: 290 };
+  await id("browser-surface").hover({ position });
+  await expect(id("browser-selection-label")).toHaveText("span .text");
+  await page.keyboard.press("ArrowUp");
+  await expect(id("browser-selection-label")).toHaveText("button #save");
+  await id("browser-surface").click({ position });
+  await expect(id("browser-chip-1")).toHaveText("button");
+  await id("browser-note-dismiss").click();
+  await id("browser-done").click();
+  await id("close-workbench").click();
+  await deleteThread(page, title);
+});
+
+test("batch pins reopen comments and the review list can edit, renumber and clear", async ({ page }) => {
+  const id = (key: string) => page.getByTestId(key);
+  const title = "Revisit a batch";
+  await startScenario(page, "attach", title);
+  await openPage(page);
+  await pickButton(page, "Click me");
+  await page.keyboard.insertText("Spacing");
+  await id("browser-note-batch").click();
+  await expect(id("browser-note-batch")).toBeChecked();
+  await id("browser-note-submit").click();
+  const first = id("browser-pin-1");
+  await expect(first).toHaveText("1");
+  await expect(id("browser-selected-1")).toHaveCount(0);
+  await expect(id("browser-note-count")).toHaveText("1");
+  expect((await first.boundingBox())!.width).toBeLessThanOrEqual(28);
+  await id("browser-surface").click({ position: { x: 68, y: 232 } });
+  await expect(id("browser-note-input").locator("textarea")).toBeFocused();
+  await page.keyboard.insertText("Color");
+  await expect(id("browser-note")).toContainText("Color");
+  await page.keyboard.press("Enter");
+  await expect(id("browser-note-count")).toHaveText("2");
+  await expect(id("browser-pin-2")).toBeVisible();
+  await first.click();
+  await expect(id("browser-note")).toContainText("Spacing");
+  await expect(id("browser-note-input").locator("textarea")).toBeFocused();
+  await page.keyboard.insertText(" revised");
+  await expect(id("browser-note")).toContainText("Spacing revised");
+  await id("browser-note-submit").click();
+  await expect(id("browser-note")).toHaveCount(0);
+  await expect(id("browser-note-count")).toHaveText("2");
+  await id("browser-pending").click();
+  await expect(id("browser-edit-list")).toContainText("2 edits");
+  await expect(id("browser-note-thumbnail")).toHaveCount(2);
+  await expect(id("browser-edit-1")).toContainText("Spacing revised");
+  await id("browser-edit-2").click();
+  await expect(id("browser-note")).toContainText("Color");
+  await page.keyboard.press("Escape");
+  await expect(id("browser-note")).toHaveCount(0);
+  await id("browser-pending").click();
+  await id("browser-edit-1").hover();
+  await id("browser-remove-1").click();
+  await expect(id("browser-edit-1")).toContainText("Color");
+  await expect(id("browser-note-count")).toHaveText("1");
+  await expect(id("browser-pin-2")).toHaveCount(0);
+  await id("browser-notes-clear").click();
+  await expect(id("browser-pending")).toHaveCount(0);
+  await expect(first).toHaveCount(0);
+  await id("browser-done").click();
+  await expect(id("browser-annotate")).toBeVisible();
+  await id("close-workbench").click();
+  await deleteThread(page, title);
+});
+
+test("annotation shortcuts adjust the target, let Space operate the page and preserve pin alignment", async ({ page }) => {
+  const title = "Use the page during review";
+  const id = (key: string) => page.getByTestId(key);
+  await startScenario(page, "attach", title);
+  await openPage(page, "anchors");
+  const surface = id("browser-surface");
+  const point = { x: 96, y: 292 };
+  await id("browser-annotate").click();
+  await expect(id("browser-pick-border")).toBeVisible();
+  await expect(surface).toBeFocused();
+  await surface.hover({ position: point });
+  await expect(id("browser-selection-label")).toContainText("span");
+  await page.keyboard.press("ArrowUp");
+  await expect(id("browser-selection-label")).toContainText("button");
+  await page.keyboard.press("ArrowDown");
+  await expect(id("browser-selection-label")).toContainText("span");
+  await page.keyboard.down("Space");
+  await expect(id("browser-toolbar")).toContainText("Release Space");
+  await expect(id("browser-selection")).toHaveCount(0);
+  await surface.click({ position: point });
+  await expect(page.getByTestId(/^tab-browser-web_/)).toContainText("Interacted");
+  await page.keyboard.up("Space");
+  await expect(id("browser-toolbar")).toContainText("Hold Space");
+  await surface.click({ position: point });
+  await expect(id("browser-chip-1")).toHaveText("span");
+  await id("browser-note-input").locator("textarea").fill("Check alignment");
+  await id("browser-note-batch").click();
+  await id("browser-note-submit").click();
+  const pin = id("browser-pin-1");
+  await expect(pin).toBeVisible();
+  const start = (await pin.boundingBox())!;
+  await expect(surface).toBeFocused();
+  await page.keyboard.down("Space");
+  await expect(id("browser-toolbar")).toContainText("Release Space");
+  await surface.hover({ position: { x: 380, y: 400 } });
+  await page.mouse.wheel(0, 108);
+  await expect(page.getByTestId(/^tab-browser-web_/)).toContainText("Scrolled");
+  await page.keyboard.up("Space");
+  await expect(pin).toBeVisible();
+  await expect(pin.locator("..")).toHaveCSS("top", `${Math.round(start.y - (await surface.boundingBox())!.y) - 108}px`);
+  await page.keyboard.press("Escape");
+  await expect(id("browser-pick-border")).toBeHidden();
+  await expect(id("browser-panel")).toBeVisible();
+  await id("browser-pending").click();
+  await id("browser-notes-clear").click();
+  await expect(id("browser-send-all")).toBeHidden();
+  await id("close-workbench").click();
+  await deleteThread(page, title);
+});
+
+test("a narrow panel annotates the current page frame without stretching the last desktop frame", async ({ page, baseURL }) => {
+  const stale = Promise.withResolvers<void>();
+  let hold = false;
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    let heldFrame: string | Buffer | undefined;
+    server.onMessage(data => {
+      const frame = JSON.parse(String(data));
+      if (hold && frame.event?.type === "paint") {
+        heldFrame = data;
+        stale.resolve();
+      } else route.send(data);
+    });
+    route.onMessage(data => {
+      const frame = JSON.parse(String(data));
+      if (frame.op === "browser.attach" && heldFrame) {
+        hold = false;
+        route.send(heldFrame);
+        heldFrame = undefined;
+      }
+      server.send(data);
+    });
+  });
+  const title = "Resize before picking";
+  const id = (key: string) => page.getByTestId(key);
+  await startScenario(page, "attach", title);
+  const { threadId } = await activeThread(page, baseURL!);
+  await openPage(page, "anchors");
+  const surface = id("browser-surface");
+  const sizes = async () => {
+    const list = await call<{ tabs: { width: number; height: number; document: number }[] }>(baseURL!, "browser.list", { thread_id: threadId });
+    return { page: list.result?.tabs[0], frame: await surface.evaluate((el) => {
+      const image = el.querySelector("img")!;
+      const box = el.getBoundingClientRect();
+      return [box.width, box.height, image.naturalWidth, image.naturalHeight];
+    }) };
+  };
+  hold = true;
+  await surface.click({ position: { x: 68, y: 280 } });
+  await stale.promise;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(surface).toHaveCSS("width", "390px");
+  await expect(id("browser-annotate")).toBeEnabled();
+  await id("browser-annotate").click();
+  await expect(id("browser-done")).toBeVisible();
+  await expect(surface).toBeFocused();
+  const { frame, page: live } = await sizes();
+  expect(frame).toEqual([live!.width, live!.height, live!.width, live!.height]);
+  await surface.click({ position: { x: 72, y: 300 } });
+  await expect(id("browser-chip-1")).toHaveText("span");
+  await expect(id("browser-selected-1")).toHaveCSS("width", "200px");
+  const editor = (await id("browser-note").boundingBox())!;
+  expect(editor.x).toBeGreaterThanOrEqual(8);
+  expect(editor.x + editor.width).toBeLessThanOrEqual(382);
+  await id("browser-note-input").locator("textarea").fill("Narrow note");
+  await id("browser-note-batch").click();
+  await id("browser-note-submit").click();
+  await id("browser-pending").click();
+  await expect(id("browser-edit-1")).toBeInViewport();
+  await id("browser-notes-clear").click();
+  await id("browser-done").click();
+  await id("close-workbench").click();
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await deleteThread(page, title);
+});
+
+test("intentional annotation line breaks survive sending and replay", async ({ page }) => {
+  const title = "Two lines in a comment";
+  const id = (key: string) => page.getByTestId(key);
+  await startScenario(page, "attach", title);
+  await openPage(page);
+  await pickButton(page, "Click me");
+  await page.keyboard.insertText("Above");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.insertText("Below");
+  await expect(id("browser-note-input")).toContainText("Below");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  const body = page.locator('[data-testid^="bubble-text-"]').filter({ hasText: "Below" });
+  await expect(body).toHaveCSS("height", "48px");
+  await expect(id("conversation")).toContainText("selection-1.png");
+  await page.reload();
+  await expect(body).toContainText("Above");
+  await expect(body).toHaveCSS("height", "48px");
   await deleteThread(page, title);
 });
 
@@ -303,10 +635,12 @@ test("a chat server suggestion, prompt, diagnostics and batch selection all use 
   await pickButton(page, "Click me");
   await id("browser-note-batch").click();
   await id("browser-note-input").locator("textarea").fill("First note");
-  await id("browser-note-submit").click();
+  await id("browser-note-input").locator("textarea").press("Enter");
   await expect(id("browser-send-all")).toBeVisible();
+  await expect(id("browser-pin-1")).toHaveText("1");
+  await expect(id("browser-selection")).toHaveCount(0);
   await id("browser-surface").click({ position: { x: 46, y: 228 } });
-  await expect(id("browser-note")).toContainText("测试账号");
+  await expect(id("browser-chip-1")).toHaveAttribute("aria-label", "button · 测试账号");
   await id("browser-note-input").locator("textarea").fill("Second note");
   await id("browser-note-submit").click();
   await expect(id("browser-note")).toHaveCount(0);

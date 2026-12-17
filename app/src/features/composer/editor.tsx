@@ -1,4 +1,4 @@
-import { signal, type Signal } from "nsh";
+import { signal, type JSX, type Signal } from "nsh";
 import {
   createRichEditor,
   defineExtension,
@@ -56,8 +56,14 @@ export type EditorOptions = {
 
 const triggers = ["mention", "slash"] as const;
 
+const atom = { group: "inline", inline: true, atom: true, selectable: false };
+export function attachmentExtension(render: (props: RichNodeViewProps) => JSX.Element) {
+  return defineExtension({
+    name: "attachment", node: { ...atom, attrs: { id: { default: null } } }, addNodeView: () => render,
+  });
+}
+
 function inlineNodes(options: EditorOptions) {
-  const node = { group: "inline", inline: true, atom: true, selectable: false };
   const id = { default: null };
   const addNodeView = () => (props: RichNodeViewProps) => (
     <If when={props.node.type === "mention"} else={
@@ -71,16 +77,28 @@ function inlineNodes(options: EditorOptions) {
   return [
     defineExtension({
       name: "mention",
-      node: { ...node, attrs: { id, label: { default: null }, mentionSuggestionChar: { default: "@" } } },
+      node: { ...atom, attrs: { id, label: { default: null }, mentionSuggestionChar: { default: "@" } } },
       addNodeView,
     }),
-    defineExtension({ name: "attachment", node: { ...node, attrs: { id } }, addNodeView }),
+    attachmentExtension(addNodeView()),
   ];
 }
 
-function selectionRange(session: RichEditorSession): RichRange {
+export function selectionRange(session: RichEditorSession): RichRange {
   const { anchor = 1, head = anchor } = session.selection;
   return { from: Math.min(anchor, head), to: Math.max(anchor, head) };
+}
+
+export function removeInline(session: RichEditorSession, id: string) {
+  let pos = 1;
+  for (const block of session.getJSON().content ?? []) {
+    for (const node of block.content ?? []) {
+      if (node.type === "attachment" && node.attrs?.id === id) return session.run(deleteRange({ from: pos, to: pos + 1 }));
+      pos += node.text?.length ?? 1;
+    }
+    pos += 2;
+  }
+  return false;
 }
 
 function samePositions(a: AttachmentPosition[], b: AttachmentPosition[]) {
@@ -183,18 +201,7 @@ export function createComposerEditor(options: EditorOptions): ComposerEditor {
       session.focus();
     },
     removeAttachment: (id) => {
-      let pos = 1;
-      for (const block of session.getJSON().content ?? []) {
-        for (const node of block.content ?? []) {
-          if (node.type === "attachment" && node.attrs?.id === id) {
-            session.run(deleteRange({ from: pos, to: pos + 1 }));
-            sync();
-            return;
-          }
-          pos += node.text?.length ?? 1;
-        }
-        pos += 2;
-      }
+      if (removeInline(session, id)) sync();
     },
     choose: (entry) => {
       const active = mention();

@@ -2656,8 +2656,9 @@ impl Client {
         point: Option<BrowserPoint>,
         region: Option<BrowserRect>,
         capture: bool,
+        ancestor: u32,
     ) -> BrowserHit {
-        browser::inspect(target, point, region, capture).await
+        browser::inspect(target, point, region, capture, ancestor).await
     }
 
     pub async fn browser_logs(

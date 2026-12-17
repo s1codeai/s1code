@@ -11,10 +11,18 @@ import {
 import { browserClose, browserList, browserOpen, listenBrowser, supportsBrowser } from "../../../store/browser";
 import { currentThread } from "../../../store/selection";
 import { isOnline, settingsIn, threadKey } from "../../../store/session";
-import type { BrowserHit, BrowserPageView, ThreadRef } from "../../../store/types";
+import type { BrowserHit, BrowserPageView, BrowserPoint, ThreadRef } from "../../../store/types";
 
-export type BrowserNote = { hit: BrowserHit; text: string; document: number };
-export type BrowserDraft = { pending: BrowserNote[]; edit?: BrowserNote; batch: boolean; picking: boolean };
+export type BrowserMark = {
+  id: string;
+  hit: BrowserHit;
+  point: BrowserPoint;
+  document: number;
+  offset: number;
+  tint: number;
+};
+export type BrowserNote = { marks: BrowserMark[]; text: string };
+export type BrowserDraft = { pending: BrowserNote[]; edit?: BrowserNote & { index?: number }; batch: boolean; picking: boolean };
 const drafts = signal(new Map<string, BrowserDraft>());
 export const noteDraft = (id: string): BrowserDraft => drafts().get(id) ?? { pending: [], batch: false, picking: false };
 export function changeDraft(id: string, change: Partial<BrowserDraft>) {
@@ -184,7 +192,8 @@ export function annotateCurrent() {
   const pane = paneFor(activeWorkbenchPane());
   if (!pane) return;
   const draft = noteDraft(pane.id);
-  changeDraft(pane.id, { picking: !draft.picking });
+  if (draft.edit) changeDraft(pane.id, { edit: undefined });
+  else changeDraft(pane.id, { picking: !draft.picking });
 }
 
 export async function closeBrowsers(panes: BrowserPane[]) {

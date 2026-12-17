@@ -148,7 +148,9 @@ async fn forward(tab: Arc<Tab>, viewer: Uuid, out: mpsc::Sender<StreamPacket>, b
             continue;
         }
         let event = Event::Paint {
+            frame_id: Some(image.frame_id),
             jpeg: image.jpeg.clone(),
+            scroll: image.scroll,
             document: image.document,
             width: image.width,
             height: image.height,
