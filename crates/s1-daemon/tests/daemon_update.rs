@@ -117,6 +117,58 @@ async fn start_ready(home: &Path, socket: &Path, args: &[&str]) -> Child {
 }
 
 #[tokio::test]
+async fn desktop_disconnect_keeps_work_alive_and_complete_quit_stops_only_the_local_daemon() {
+    use s1_client_core::net::stop_local_for_quit;
+
+    let root = tempfile::tempdir_in("/tmp").unwrap();
+    let local = root.path().join("local");
+    let other = root.path().join("other");
+    fs::create_dir(&local).unwrap();
+    fs::create_dir(&other).unwrap();
+    let socket = local.join("d.sock");
+    let other_socket = other.join("d.sock");
+    let args = &["serve", "--supervised"];
+    let mut child = start_ready(&local, &socket, args).await;
+    let mut peer = start_ready(&other, &other_socket, args).await;
+    let mut connection = s1_transport::connect_local(&socket).await.unwrap();
+    let mut remote = s1_transport::connect_local(&other_socket).await.unwrap();
+    for conn in [&mut connection, &mut remote] {
+        assert!(request::<Hello>(conn, hello(PROTOCOL_VERSION)).await.ok);
+    }
+    drop(connection);
+    let mut reopened = s1_transport::connect_local(&socket).await.unwrap();
+    assert!(
+        request::<Hello>(&mut reopened, hello(PROTOCOL_VERSION))
+            .await
+            .ok
+    );
+    let info = request::<DaemonInfoGet>(&mut reopened, Empty {})
+        .await
+        .decode::<DaemonInfoGet>()
+        .unwrap();
+    assert_eq!(Some(info.pid), child.id());
+    drop(reopened);
+    stop_local_for_quit(&socket).await.unwrap();
+    assert!(
+        tokio::time::timeout(DEADLINE, child.wait())
+            .await
+            .unwrap()
+            .unwrap()
+            .success()
+    );
+    assert!(s1_transport::connect_local(&socket).await.is_err());
+    assert!(request::<DaemonInfoGet>(&mut remote, Empty {}).await.ok);
+    assert!(request::<DaemonStop>(&mut remote, Empty {}).await.ok);
+    assert!(
+        tokio::time::timeout(DEADLINE, peer.wait())
+            .await
+            .unwrap()
+            .unwrap()
+            .success()
+    );
+}
+
+#[tokio::test]
 async fn daemon_stop_acknowledges_then_exits_successfully() {
     for args in [&["serve"][..], &["serve", "--supervised"]] {
         let home = tempfile::Builder::new()

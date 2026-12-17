@@ -12,7 +12,6 @@ import { SettingCard, SettingRow, SettingsHeader } from "../../ui/Setting";
 import { TitleBar } from "../../ui/TitleBar";
 import { VirtualRows } from "../../ui/VirtualRows";
 import { Txt } from "../../ui/Txt";
-import { localOnline } from "../../store/session";
 import { settingsTarget, setSettingsTarget } from "../environments/target";
 import { shortcuts } from "../../shared/shortcuts";
 import { setSettingsOpen, settingsPage, showWorktreeSettingsFirst, usageSettingsFocus, type SettingsPage } from "../../shared/dialogs";
@@ -20,7 +19,6 @@ import { AboutPage, aboutRows } from "./pages/About";
 import { ArchivedPage, archivedRows } from "./pages/Archived";
 import { ChatPage, chatRows } from "./pages/Chat";
 import { DiffsPage, diffSettingsPage, diffSettingsRows } from "./pages/Diffs";
-import { loadDaemonInfo } from "./daemon";
 import { EnvironmentPage, environmentRows } from "./pages/Environment";
 import { SharingPage, sharingRows } from "./pages/Sharing";
 import { GeneralPage, generalRows } from "./pages/General";
@@ -279,10 +277,6 @@ function Content() {
 }
 
 export function SettingsView() {
-  const online = computed(() => localOnline());
-  effect(() => {
-    if (online()) loadDaemonInfo();
-  });
   effect(() => {
     if (showWorktreeSettingsFirst() || usageSettingsFocus()) narrowNav.set(false);
   });

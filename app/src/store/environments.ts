@@ -30,3 +30,4 @@ export const setTailscaleServe = (envId: string, enabled: boolean, port?: number
 export const setNetworkAccess = (envId: string, enabled: boolean): Promise<ActionResult> => Client.setNetworkAccess(envId, enabled);
 export const localEnvironmentEnabled = (): boolean => Client.localEnvironmentEnabled();
 export const setLocalEnvironmentEnabled = (enabled: boolean): Promise<ActionResult> => Client.setLocalEnvironmentEnabled(enabled);
+export const stopLocalForQuit = (): Promise<ActionResult> => Client.stopLocalForQuit();

@@ -9,6 +9,9 @@ import { restoreSeen } from "./src/features/sidebar/view";
 import { watchApprovals, watchDeliveryFailures, watchFinished, watchGuideNotifications } from "./src/features/shell/notify";
 import { setWindowFocused } from "./src/lib/windowFocus";
 import { Shell } from "./src/features/shell/Shell";
+import { installTray } from "./src/features/shell/lifecycle";
+import { watchDaemonInfo } from "./src/features/settings/daemon";
+import { cancelPendingConfirmation } from "./src/shared/confirm";
 import { restoreDrafts } from "./src/shared/drafts";
 import { restoreLocale } from "./src/i18n/locale";
 import { restorePersisted } from "./src/lib/persisted";
@@ -20,6 +23,7 @@ const windowOpen = signal(true);
 restoreLocale();
 restoreTheme();
 watchUpdateResults();
+watchDaemonInfo();
 void restorePrefs().then(() => initAppUpdater(prefs().updateChannel, { upgraded: announceUpgrade, failures: runFailures }));
 void restoreSeen();
 void Promise.all([restorePersisted(), restoreDrafts()]).then(boot);
@@ -29,12 +33,14 @@ watchDeliveryFailures(() => windowOpen.set(true));
 
 if (isAvailable) {
   Application.setQuitMode("explicit");
-  Application.on("reopen", () => {
+  const showMain = () => {
     windowOpen.set(true);
     const main = Window.get("main");
     main?.show();
     main?.focus();
-  });
+  };
+  Application.on("reopen", showMain);
+  installTray(showMain);
   watchApprovals(() => windowOpen.set(true));
   watchFinished(() => windowOpen.set(true));
 }
@@ -50,7 +56,10 @@ mount(() => (
     open={windowOpen()}
     onOpenChange={(event) => {
       windowOpen.set(event.open);
-      if (!event.open) setWindowFocused(false);
+      if (!event.open) {
+        cancelPendingConfirmation();
+        setWindowFocused(false);
+      }
     }}
     onFocusChange={(event) => {
       setWindowFocused(event.focused);

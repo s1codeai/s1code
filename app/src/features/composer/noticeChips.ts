@@ -5,12 +5,12 @@ import { connectionDetail } from "../../shared/connection";
 import { failureText } from "../../shared/failures";
 import { environmentName } from "../../shared/names";
 import { activeSideChat, openSideChat } from "../../shared/panes";
-import { allThreads, approvalsFor, canSend, descendantsOf, environmentOf, hasApproval, isInterrupted, isOnline, LOCAL } from "../../store/session";
+import { allThreads, approvalsFor, canSend, descendantsOf, environmentOf, hasApproval, isInterrupted, isOnline } from "../../store/session";
 import { recovering } from "../../store/recovery";
 import type { ThreadView, WorktreeRecovery } from "../../store/types";
 import { restoreWorktree } from "../../store/worktrees";
 import { DONE_MS, type NoticeChip } from "../../ui/NoticeChips";
-import { retry } from "../environments/actions";
+import { canRetry, retry } from "../environments/actions";
 import { ROUTINE_DELAY_MS } from "../thread/DeliveryLine";
 import { worktreeMessages } from "../thread/WorktreeSetup";
 import { isSideChat } from "../workbench/actions";
@@ -40,10 +40,6 @@ const clause = (text: string) => text.replace(/[.。…]+$/, "");
 
 export function environmentChip(envId: () => string | undefined, identity: () => unknown, testID: string): Accessor<NoticeChip | undefined> {
   const back = moment<string>(DONE_MS);
-  const env = () => {
-    const id = envId();
-    return id ? environmentOf(id) : undefined;
-  };
   const down = computed(() => {
     const id = envId();
     return id !== undefined && isInterrupted(id);
@@ -59,9 +55,10 @@ export function environmentChip(envId: () => string | undefined, identity: () =>
     const text = back.value();
     if (text) return { id: "environment", state: "done", label: text, testID };
     if (!id || !down()) return undefined;
-    const name = environmentName(env(), id);
-    const words = { name, state: clause(connectionDetail(env())) };
-    const connection = env()?.connection;
+    const env = environmentOf(id);
+    const name = environmentName(env, id);
+    const words = { name, state: clause(connectionDetail(env)) };
+    const connection = env?.connection;
     const trying = connection !== undefined && recovering[connection];
     return {
       id: "environment",
@@ -71,10 +68,7 @@ export function environmentChip(envId: () => string | undefined, identity: () =>
       tip: canSend(id) ? t("env.noticeSending", words) : t("env.notice", words),
       testID,
       disabled: connection === "connecting",
-      onPress: id === LOCAL || !connection ? undefined : () => {
-        const current = env();
-        if (current) retry(current);
-      },
+      onPress: env && canRetry(env) ? () => retry(env) : undefined,
     };
   };
 }

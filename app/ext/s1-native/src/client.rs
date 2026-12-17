@@ -373,6 +373,13 @@ impl Client {
         live::set_local_enabled(enabled).await
     }
 
+    pub async fn stop_local_for_quit() -> ActionResult {
+        #[cfg(not(target_arch = "wasm32"))]
+        return live::stop_local_for_quit().await;
+        #[cfg(target_arch = "wasm32")]
+        ActionResult::failed(FailureCode::Unsupported)
+    }
+
     pub async fn refresh_environments() -> ActionResult {
         live::remote::reconcile(true).await
     }
@@ -485,6 +492,10 @@ impl Client {
         live::remote::network(online);
     }
     pub fn retry_environment(env_id: String) -> ActionResult {
+        #[cfg(not(target_arch = "wasm32"))]
+        if env_id == crate::state::LOCAL {
+            return live::retry_local();
+        }
         live::remote::retry(&env_id)
     }
     pub async fn forget_environment(env_id: String) -> ActionResult {

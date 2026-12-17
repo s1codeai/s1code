@@ -2,6 +2,7 @@ import { Scroll, signal, untracked, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
 import { task, watch } from "../../lib/reactive";
+import { needsReconnect } from "../../shared/connection";
 import { failureText } from "../../shared/failures";
 import { persist } from "../../shared/feedback";
 import {
@@ -13,7 +14,8 @@ import {
   readImportSelection,
   saveImportSelection,
 } from "../../store/onboarding";
-import { agents, LOCAL } from "../../store/session";
+import { agents, LOCAL, localEnvironment, localOnline } from "../../store/session";
+import { LocalConnectionIssue } from "../environments/LocalEnvironment";
 import type { AgentView, ProjectCandidateView, SessionScanView } from "../../store/types";
 import { AppMark } from "../../ui/AppMark";
 import { Button } from "../../ui/Button";
@@ -48,7 +50,7 @@ const rank = (agent: AgentView) => {
   return FIRST_CLASS.length + order[agent.status];
 };
 
-const ordered = () => [...agents()].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+const ordered = () => (localOnline() ? [...agents()] : []).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 
 function Section(props: { label: string; children: JSX.Element; testID?: string }) {
   return (
@@ -129,7 +131,7 @@ export function WelcomePage() {
   const selection = signal<Set<string>>(new Set());
   const scan = signal<SessionScanView | null>(null);
   const failure = signal<string | null>(null);
-  const ready = () => agents().filter((agent) => agent.status === "ready").length;
+  const ready = () => localOnline() ? agents().filter((agent) => agent.status === "ready").length : 0;
   const firstNeedingWork = () => ordered().find((agent) => agent.status !== "ready" && agent.status !== "checking")?.agentId;
   const finish = task(async () => {
     failure.set(null);
@@ -177,7 +179,8 @@ export function WelcomePage() {
             </View>
           </View>
           <Section label={t("welcome.agents")} testID="welcome-agents">
-            <If when={ordered().length > 0} else={<Txt tone="3">{t("welcome.agent.checking")}</Txt>}>
+            <If when={!needsReconnect(localEnvironment())} else={<LocalConnectionIssue />}>
+              <If when={ordered().length === 0}><Txt tone="3">{t("welcome.agent.checking")}</Txt></If>
               <Each of={ordered()} key={(agent) => agent.agentId}>
                 {(agent) => <AgentSetupRow agent={agent()} primary={agent().agentId === firstNeedingWork()} />}
               </Each>

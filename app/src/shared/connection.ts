@@ -25,9 +25,10 @@ const transportNames: Record<Transport, (env: EnvironmentView) => string> = {
 const offlineTexts: Record<OfflineReason, (env: EnvironmentView) => string> = {
   daemonMissing: () => t("connection.daemonMissing"),
   daemonStartFailed: () => t("connection.daemonStartFailed"),
-  daemonStartTimeout: () => t("connection.daemonStartFailed"),
+  daemonStartTimeout: () => t("connection.daemonStartTimeout"),
+  daemonBusy: () => t("connection.daemonBusy"),
   rejected: (env) => (env.rejection === "protocolMismatch" ? t("connection.protocolMismatch") : t("connection.offline")),
-  daemonUnreachable: () => t("connection.offline"),
+  daemonUnreachable: () => t("connection.daemonUnreachable"),
   disconnected: () => t("connection.offline"),
 };
 
@@ -85,6 +86,9 @@ const connectionStates: Record<Connection, () => string> = {
   offline: () => t("connection.offlineShort"),
   online: () => t("connection.online"),
 };
+
+export const needsReconnect = (env: EnvironmentView | undefined) =>
+  env?.connection === "offline" || env?.connection === "reconnecting";
 
 export function connectionState(env: EnvironmentView | undefined): string {
   if (!env) return t("connection.offlineShort");
