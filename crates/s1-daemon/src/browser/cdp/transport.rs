@@ -247,16 +247,15 @@ impl Transport {
     ) -> io::Result<()> {
         use futures_util::{SinkExt, StreamExt};
         use tokio_tungstenite::tungstenite::Message;
-        let (mut write, mut read) = self.socket.split();
         loop {
             tokio::select! {
                 status = self.child.wait() => return status.map(|_| ()),
                 msg = input.recv() => {
                     let Some(data) = msg else { return Ok(()) };
                     let text = String::from_utf8(data).map_err(io::Error::other)?;
-                    write.send(Message::text(text)).await.map_err(io::Error::other)?;
+                    self.socket.send(Message::text(text)).await.map_err(io::Error::other)?;
                 },
-                msg = read.next() => {
+                msg = self.socket.next() => {
                     let Some(msg) = msg else { return Ok(()) };
                     let msg = msg.map_err(io::Error::other)?;
                     if msg.is_text() && msg.len() <= MAX_MESSAGE {
