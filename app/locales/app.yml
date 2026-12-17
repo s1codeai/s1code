@@ -1089,6 +1089,10 @@ time.hoursMinutes:
   en: "%{h}h %{m}m"
   zh-CN: "%{h} 小时 %{m} 分"
 
+time.ago:
+  en: "%{time} ago"
+  zh-CN: "%{time}前"
+
 time.justNow:
   en: "Just now"
   zh-CN: "刚刚"
@@ -1437,6 +1441,38 @@ connection.daemonMissing:
 connection.daemonStartFailed:
   en: "Could not start s1-daemon"
   zh-CN: "无法启动 s1-daemon"
+
+connection.daemonStartTimeout:
+  en: "Timed out waiting for the local daemon to start."
+  zh-CN: "等待本机 Daemon 启动超时。"
+
+connection.daemonBusy:
+  en: "Another process is using the local environment. Check for another copy of s1code."
+  zh-CN: "本地环境正被其他进程占用，请检查是否还在运行另一份 s1code。"
+
+connection.daemonUnreachable:
+  en: "Cannot connect to the local daemon."
+  zh-CN: "无法连接本机 Daemon。"
+
+desktop.show:
+  en: "Show s1code"
+  zh-CN: "显示 s1code"
+
+desktop.quit:
+  en: "Quit s1code"
+  zh-CN: "退出 s1code"
+
+desktop.quitAll:
+  en: "Quit completely"
+  zh-CN: "完全退出"
+
+desktop.quitAllTitle:
+  en: "Stop local tasks and quit?"
+  zh-CN: "停止本机任务并退出？"
+
+desktop.quitAllBody:
+  en: "This stops active agents and closes terminals on this computer. Other devices will lose access to this daemon. Tasks on remote computers will continue."
+  zh-CN: "将停止本机正在运行的智能体并关闭终端，其他设备也将与本机 Daemon 断开。远程电脑上的任务会继续运行。"
 
 connection.protocolMismatch:
   en: "Incompatible protocol versions. Update the older client or daemon on its machine."
@@ -5097,18 +5133,27 @@ host.hideHour:
 host.hideTomorrow:
   en: "Until tomorrow"
   zh-CN: "到明天"
-sidebar.checkoutLocation:
-  en: "%{checkout} · %{path}"
-  zh-CN: "%{checkout} · %{path}"
 sidebar.checkoutMismatch:
   en: "Expected %{expected} · Checked out %{actual}"
   zh-CN: "预期 %{expected} · 当前检出 %{actual}"
+sidebar.git.mismatch:
+  en: "Wrong branch"
+  zh-CN: "分支不符"
 sidebar.checkoutShared:
   en: "%{branch} · Shared by %{count} threads"
   zh-CN: "%{branch} · %{count} 个对话共用"
 sidebar.git.setup:
-  en: "Setting up the worktree"
-  zh-CN: "正在准备 worktree"
+  en: "Setting up"
+  zh-CN: "准备中"
+sidebar.git.unavailable:
+  en: "Checkout failed"
+  zh-CN: "检出异常"
+sidebar.git.unknown:
+  en: "Status unknown"
+  zh-CN: "状态未知"
+sidebar.git.prState:
+  en: "%{state} %{number}"
+  zh-CN: "%{state} %{number}"
 sidebar.git.pullRequest:
   en: "Pull request #%{number} · %{state}"
   zh-CN: "拉取请求 #%{number} · %{state}"
@@ -5128,10 +5173,10 @@ sidebar.git.more:
   en: "+%{count}"
   zh-CN: "+%{count}"
 sidebar.subagentsWaiting.one:
-  en: "%{count} subagent waiting for approval"
+  en: "%{count} pending approval"
   zh-CN: "%{count} 个子任务等待审批"
 sidebar.subagentsWaiting.other:
-  en: "%{count} subagents waiting for approval"
+  en: "%{count} pending approval"
   zh-CN: "%{count} 个子任务等待审批"
 sidebar.subagentsFailed.one:
   en: "%{count} subagent failed"
@@ -5145,18 +5190,6 @@ sidebar.subagentsRunning.one:
 sidebar.subagentsRunning.other:
   en: "%{count} subagents running"
   zh-CN: "%{count} 个子任务运行中"
-sidebar.git.ahead.one:
-  en: "%{count} unpushed commit"
-  zh-CN: "%{count} 个提交未推送"
-sidebar.git.ahead.other:
-  en: "%{count} unpushed commits"
-  zh-CN: "%{count} 个提交未推送"
-sidebar.git.dirty.one:
-  en: "%{count} uncommitted file"
-  zh-CN: "%{count} 个文件未提交"
-sidebar.git.dirty.other:
-  en: "%{count} uncommitted files"
-  zh-CN: "%{count} 个文件未提交"
 worktree.checkedBase:
   en: "Compared with %{ref}"
   zh-CN: "与 %{ref} 对比"

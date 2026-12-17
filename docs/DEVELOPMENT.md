@@ -71,7 +71,7 @@ Standing exceptions:
 | `App static` | the app or crates it runs changed | `xtask check-app static` |
 | `App test 1/3`–`3/3` | same as `App static` | `xtask check-app tests K/3`, files spread by size; keep each live file to a few hundred lines so no shard waits on one file |
 | `Browser test 1/3`–`3/3` | the app, `tests/web`, or its scripts changed | `playwright test --shard K/3` |
-| `Windows clippy`, `Windows test 1/3`–`3/3` | Rust crates, `s1-native`, `xtask`, or the Windows packaging script changed | Windows clippy; workspace tests split `--lib --bins` / `--test 'f*'` / `--test '[!f]*'`, since `fake_live` alone runs for 90 s |
+| `Windows clippy`, `Windows test 1/3`–`3/3` | Rust crates, `s1-native`, `xtask`, `app/nsh.json` or Windows packaging scripts changed | Windows clippy, installer and protocol metadata checks, workspace tests split `--lib --bins` / `--test 'f*'` / `--test '[!f]*'`, since `fake_live` alone runs for 90 s |
 | `Warm cache Linux`, `Warm cache Windows` | pushes and manual runs | Build every unit the other jobs build and save the shared caches |
 
 - Cargo output is cached with `.github/actions/cargo-cache`, workspace crates included, keyed by the commit that built it. Cargo judges path crates by mtime and checkout stamps every file with the current time, so after a restore the action sets every tracked file to an old time and touches only the files that differ from the cached commit. A second family restored in the same job adds its own diff, and if any diff fails every file keeps the current time and Cargo rebuilds all workspace crates.

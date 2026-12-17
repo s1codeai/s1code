@@ -212,6 +212,15 @@ const HOMES: &[Home] = &[
         fix: "fade the ends of a scroll view with scrollEdges from app/src/ui/scrollEdges.ts",
     },
     Home {
+        name: "scrolling-label",
+        pattern: r"\bfunction ScrollingLabel\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/ListItem.tsx"],
+        fix: "use ListItem's scrollLabel for an overflowing row title",
+    },
+    Home {
         name: "image-preview",
         pattern: r#"t\("attachment\.preview""#,
         scan: APP,
@@ -381,6 +390,24 @@ const HOMES: &[Home] = &[
         code: Code::All,
         homes: &["crates/s1-protocol/src/platform.rs"],
         fix: "use the Windows process flags in s1_protocol::platform",
+    },
+    Home {
+        name: "daemon-ownership-locks",
+        pattern: r#""(?:daemon|(?:run/)?serve|service-launcher)\.lock""#,
+        scan: PLATFORM_RUST,
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-protocol/src/platform.rs"],
+        fix: "use the daemon ownership lock names in s1_protocol::platform",
+    },
+    Home {
+        name: "desktop-exit",
+        pattern: r"\b(?:Application\.quit|Tray\.set)\s*\(",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/features/shell/lifecycle.ts"],
+        fix: "use the desktop lifecycle actions in features/shell/lifecycle",
     },
     Home {
         name: "windows-taskkill",
@@ -1443,6 +1470,11 @@ mod tests {
                 "selection-cursor",
                 "function selectionCursor() {}",
                 "const cursor = selectionCursor()",
+            ),
+            (
+                "scrolling-label",
+                "function ScrollingLabel() {}",
+                "<ListItem scrollLabel={open()} />",
             ),
             (
                 "thread-row-motion",

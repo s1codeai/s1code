@@ -74,12 +74,10 @@ impl Engine {
                                 || engine.publish_agents(),
                             ).await;
                             engine.launcher().forget_catalogs();
-                            let ids = engine.launcher().maintenance_siblings(spec.kind).into_iter()
-                                .map(|(id, _)| {
-                                    maintenance.forget(&id);
-                                    id
-                                })
-                                .collect::<Vec<_>>();
+                            let ids = engine.launcher().maintenance_siblings(spec.kind);
+                            for id in &ids {
+                                maintenance.forget(id);
+                            }
                             engine.run_provider_checks(Some(ids)).await;
                             result
                         } => result

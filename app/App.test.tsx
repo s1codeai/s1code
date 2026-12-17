@@ -318,7 +318,7 @@ test("a parent folds its subagents from the leading chevron without opening and 
   await app.hover("id:sidebar >> text:fix parser");
   await app.waitFor(`${parent} >> label:Needs attention`);
   await app.hover(`${parent} >> text:Delegate the review`);
-  await app.waitUntil(() => app.texts().some((line) => line.startsWith("2 subagents waiting for approval · ")));
+  await app.waitFor("id:hint-text >> text:2 pending approval");
   expect(app.shows(`${parent} >> label:Needs attention`)).toBe(true);
   expect(app.shows("label:Expand subagents")).toBe(false);
   await app.hover(`${parent} >> id:row-leading`);

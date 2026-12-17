@@ -1,5 +1,6 @@
 import { platform, signal, UrlScheme } from "nsh";
 import { t } from "nsh/i18n";
+import { needsReconnect } from "../../shared/connection";
 import { askConfirm } from "../../shared/confirm";
 import { copyText, report, reportAsync } from "../../shared/feedback";
 import { environmentName } from "../../shared/names";
@@ -45,6 +46,9 @@ export function receivePairingLinks(): () => void {
   if (page) void receivePairingUrl(page);
   return UrlScheme.on("open", (open) => void receivePairingUrl(open.url));
 }
+
+export const canRetry = (env: EnvironmentView) =>
+  env.kind === "remote" || (platform.os !== "web" && needsReconnect(env));
 
 export function retry(env: EnvironmentView) {
   report(retryEnvironment(env.envId));

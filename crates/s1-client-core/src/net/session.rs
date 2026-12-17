@@ -195,6 +195,8 @@ pub(super) struct Presence {
     environment: std::sync::Mutex<String>,
     online: std::sync::atomic::AtomicBool,
     changed: tokio::sync::Notify,
+    #[cfg(not(target_arch = "wasm32"))]
+    retry_local: tokio::sync::Notify,
     slow: tokio::sync::Notify,
     pulse: std::sync::Mutex<Pulse>,
     applied: std::sync::Mutex<Watched>,
@@ -337,6 +339,11 @@ fn interactive(op: &str) -> bool {
 }
 
 impl SessionHandle {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn retry_local(&self) {
+        self.presence.retry_local.notify_one();
+    }
+
     pub fn applied(&self, thread: &ThreadId, seq: u64) {
         if let Some(cursor) = self
             .presence
@@ -609,7 +616,17 @@ pub async fn run_until(
         };
         let connection = match connection {
             Ok(conn) => Ok(conn),
-            Err(_) => launch_and_connect(&config).await,
+            Err(TransportError::Io(error)) if endpoint_absent(&error) => {
+                tokio::select! {
+                    biased;
+                    () = &mut shutdown => return,
+                    connection = launch_and_connect(&config) => connection,
+                }
+            }
+            Err(error) => {
+                super::remote::journal::note("local", format_args!("connect failed: {error}"));
+                Err(OfflineReason::DaemonUnreachable)
+            }
         };
         let outcome = match connection {
             Ok(conn) => tokio::select! {
@@ -723,8 +740,10 @@ fn backoff(failures: u32) -> Duration {
 #[cfg(not(target_arch = "wasm32"))]
 async fn wait(delay: Duration, inbox: &mut SessionInbox, watched: &mut Watched) -> bool {
     let deadline = Instant::now() + delay;
+    let presence = inbox.presence.clone();
     loop {
         tokio::select! {
+            _ = presence.retry_local.notified() => return true,
             _ = tokio::time::sleep_until(deadline) => return true,
             closed=inbox.disconnected(watched)=>if closed{return false},
         }
@@ -732,14 +751,32 @@ async fn wait(delay: Duration, inbox: &mut SessionInbox, watched: &mut Watched) 
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+fn endpoint_absent(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+    )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 async fn launch_and_connect(config: &SessionConfig) -> Result<Connection, OfflineReason> {
     let Some(launch) = &config.launch else {
         return Err(OfflineReason::DaemonUnreachable);
     };
+    let _guard = launch
+        .reserve_start()
+        .map_err(|error| {
+            super::remote::journal::note("local", format_args!("launch lock failed: {error}"));
+            OfflineReason::DaemonStartFailed
+        })?
+        .ok_or(OfflineReason::DaemonBusy)?;
     if !launch.program.is_file() {
         return Err(OfflineReason::DaemonMissing);
     }
-    spawn_daemon(launch, &config.socket).map_err(|_| OfflineReason::DaemonStartFailed)?;
+    spawn_daemon(launch, &config.socket).map_err(|error| {
+        super::remote::journal::note("local", format_args!("spawn failed: {error}"));
+        OfflineReason::DaemonStartFailed
+    })?;
     let deadline = Instant::now() + START_TIMEOUT;
     while Instant::now() < deadline {
         tokio::time::sleep(POLL).await;
@@ -752,18 +789,22 @@ async fn launch_and_connect(config: &SessionConfig) -> Result<Connection, Offlin
 
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn stop_local_daemon(socket: &std::path::Path) -> Result<(), RpcError> {
+    request_local_stop(socket, false).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn stop_local_for_quit(socket: &std::path::Path) -> Result<(), RpcError> {
+    request_local_stop(socket, true).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn request_local_stop(socket: &std::path::Path, require_ack: bool) -> Result<(), RpcError> {
     use s1_protocol::ops::DaemonStop;
-    use std::io::ErrorKind;
 
     let stop = async {
         let mut conn = match connect_local(socket).await {
             Ok(conn) => conn,
-            Err(TransportError::Io(error))
-                if matches!(
-                    error.kind(),
-                    ErrorKind::NotFound | ErrorKind::ConnectionRefused
-                ) =>
-            {
+            Err(TransportError::Io(error)) if !require_ack && endpoint_absent(&error) => {
                 return Ok(());
             }
             Err(_) => return Err(ErrorCode::Disconnected.into()),
@@ -784,7 +825,7 @@ pub async fn stop_local_daemon(socket: &std::path::Path) -> Result<(), RpcError>
         let request = Request::new::<DaemonStop>("stop", &Empty {}).map_err(RpcError::internal)?;
         match exchange(&mut conn, &request).await?.decode::<DaemonStop>() {
             Ok(_) => Ok(()),
-            Err(error) if error.code == ErrorCode::StopUnsupported => Ok(()),
+            Err(error) if !require_ack && error.code == ErrorCode::StopUnsupported => Ok(()),
             Err(error) => Err(error),
         }
     };
@@ -1549,6 +1590,65 @@ mod tests {
         }
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn retry_skips_backoff_without_replacing_the_session() {
+        let (handle, mut inbox) = channel();
+        let now = Instant::now();
+        handle.retry_local();
+        assert!(wait(MAX_BACKOFF, &mut inbox, &mut Watched::new()).await);
+        assert_eq!(Instant::now(), now);
+    }
+
+    #[tokio::test]
+    async fn a_live_owner_without_a_socket_blocks_launch_until_it_releases_the_home() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir(home.path().join("run")).unwrap();
+        let owner =
+            std::fs::File::create(home.path().join(s1_protocol::platform::DAEMON_LOCK)).unwrap();
+        owner.try_lock().unwrap();
+        let config = SessionConfig {
+            socket: home.path().join("run/daemon.sock"),
+            launch: Some(DaemonLaunch::new(
+                home.path().join("missing"),
+                home.path().into(),
+            )),
+            client_name: "test".into(),
+            client_version: "test".into(),
+        };
+        assert_eq!(
+            launch_and_connect(&config).await.err(),
+            Some(OfflineReason::DaemonBusy)
+        );
+        drop(owner);
+        assert_eq!(
+            launch_and_connect(&config).await.err(),
+            Some(OfflineReason::DaemonMissing)
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(start_paused = true)]
+    async fn shutdown_interrupts_startup_and_releases_the_launch_lock() {
+        let home = tempfile::tempdir().unwrap();
+        let launch = DaemonLaunch::new("/usr/bin/true".into(), home.path().into());
+        let config = SessionConfig {
+            socket: home.path().join("s"),
+            launch: Some(launch.clone()),
+            client_name: "test".into(),
+            client_version: "test".into(),
+        };
+        let (_handle, inbox) = channel();
+        let (updates, _observed) = mpsc::channel(4);
+        let (shutdown, signal) = oneshot::channel();
+        let session = run_until(config, inbox, updates, async { signal.await.unwrap() });
+        tokio::pin!(session);
+        assert!(futures::poll!(&mut session).is_pending());
+        assert!(launch.reserve_start().unwrap().is_none());
+        shutdown.send(()).unwrap();
+        assert!(futures::poll!(&mut session).is_ready());
+        assert!(launch.reserve_start().unwrap().is_some());
+    }
+
     #[tokio::test]
     async fn stopping_a_local_session_prevents_reconnect_with_handles_outstanding() {
         let home = tempfile::tempdir().unwrap();
@@ -1596,10 +1696,19 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let socket = home.path().join("s");
         assert!(stop_local_daemon(&socket).await.is_ok());
+        assert_eq!(
+            stop_local_for_quit(&socket).await.unwrap_err().code,
+            ErrorCode::Disconnected
+        );
         let listener = s1_transport::LocalListener::bind(&socket).await.unwrap();
-        for (code, expected) in [
-            (ErrorCode::StopUnsupported, Ok(())),
-            (ErrorCode::UnknownOp, Err(ErrorCode::UnknownOp)),
+        for (strict, code, expected) in [
+            (false, ErrorCode::StopUnsupported, Ok(())),
+            (
+                true,
+                ErrorCode::StopUnsupported,
+                Err(ErrorCode::StopUnsupported),
+            ),
+            (false, ErrorCode::UnknownOp, Err(ErrorCode::UnknownOp)),
         ] {
             let serve = async {
                 let mut conn = listener.accept().await.unwrap();
@@ -1620,7 +1729,7 @@ mod tests {
                 .await
                 .unwrap();
             };
-            let ((), result) = tokio::join!(serve, stop_local_daemon(&socket));
+            let ((), result) = tokio::join!(serve, request_local_stop(&socket, strict));
             assert_eq!(result.map_err(|e| e.code), expected);
         }
     }

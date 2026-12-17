@@ -5,6 +5,7 @@
   "build": 1,
   "icon": "assets/logo/app-icon-macos.png",
   "schemes": ["s1code"],
+  "singleInstance": true,
   "theme": "theme.json",
   "locales": ["en", "zh-CN"],
   "dependencies": {

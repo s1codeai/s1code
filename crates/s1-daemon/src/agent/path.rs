@@ -32,12 +32,15 @@ pub(crate) fn find_executable(program: &str, path_env: Option<&str>) -> Option<P
             .then(|| std::path::absolute(path).ok())
             .flatten();
     }
-    path_env
-        .into_iter()
-        .flat_map(std::env::split_paths)
-        .map(|directory| directory.join(program))
-        .find(|candidate| is_executable_file(candidate))
-        .and_then(|found| std::path::absolute(found).ok())
+    executables(program, path_env?).next()
+}
+
+#[cfg(not(windows))]
+pub(super) fn executables(program: &str, path: &str) -> impl Iterator<Item = PathBuf> {
+    std::env::split_paths(path)
+        .map(move |directory| directory.join(program))
+        .filter(|candidate| is_executable_file(candidate))
+        .filter_map(|found| std::path::absolute(found).ok())
 }
 
 #[cfg(windows)]
