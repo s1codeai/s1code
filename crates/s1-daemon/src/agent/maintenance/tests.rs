@@ -165,6 +165,30 @@ esac"#,
 }
 
 #[tokio::test]
+async fn a_shim_does_not_make_homebrew_mise_the_agent_to_upgrade() {
+    let root = tempfile::tempdir().unwrap();
+    let home = canonicalize(root.path()).unwrap();
+    let mise = home.join("brew/Cellar/mise/2026.9.4/bin/mise");
+    script(&mise, "exit 1");
+    script(
+        &home.join("brew/bin/brew"),
+        &format!("echo '{}'", home.join("brew").display()),
+    );
+    for kind in [AgentKind::Dsh, AgentKind::Agy] {
+        let shim = home.join("mise/shims").join(kind.as_str());
+        link(&shim, &mise);
+        let command = LaunchCommand {
+            program: shim.display().to_string(),
+            env: env(&home),
+            ..LaunchCommand::default()
+        };
+        let installation = Installation::resolve(kind, &command, None, false).await;
+        assert_eq!(installation.method, InstallMethod::Mise, "{kind}");
+        assert!(installation.action.is_none(), "{kind}");
+    }
+}
+
+#[tokio::test]
 async fn maintenance_unproven_paths_and_package_generation_stay_manual() {
     let root = tempfile::tempdir().unwrap();
     let command = root.path().join("custom/pi");
@@ -330,7 +354,7 @@ esac"#
     }
 
     async fn request(&self) -> Request {
-        let target = self.launcher.maintenance_target("codex").unwrap();
+        let target = self.launcher.maintenance_target("codex").await.unwrap();
         let current = std::fs::read_to_string(self.path("version")).unwrap();
         let inspection = self
             .maintenance
@@ -483,7 +507,7 @@ async fn maintenance_queues_behind_machine_lock() {
 async fn maintenance_waits_for_work_from_an_alias_and_queues_new_work() {
     let fixture = Fixture::new(r#"printf '2.0.0\n' > "$HOME/version""#, true);
     let request = fixture.request().await;
-    let target = fixture.launcher.maintenance_target("codex").unwrap();
+    let target = fixture.launcher.maintenance_target("codex").await.unwrap();
     let alias = fixture.path("bin/codex-alias");
     link(&alias, &fixture.path("bin/codex"));
     let alias = LaunchCommand {

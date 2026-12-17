@@ -18,6 +18,7 @@ use self::install::{Binary, Installation, Source};
 use self::latest::{Cache, Endpoints, Found};
 use crate::sync::LockExt;
 
+pub(crate) use install::resolve_provider;
 pub(crate) use runner::{Request, Target};
 
 const CAPABILITY_TTL: Duration = Duration::from_secs(3600);

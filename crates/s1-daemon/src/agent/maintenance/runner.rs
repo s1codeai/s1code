@@ -172,7 +172,7 @@ impl Maintenance {
 
         let original = request.previous.action.as_ref().ok_or(NotUpdatable)?;
         let _coordinator = self.coordinate(request.kind, &original.lock).await?;
-        let sharing = sharing_installation(launcher, &request);
+        let sharing = sharing_installation(launcher, &request).await;
         let mut installation = self
             .exclusive(
                 id,
@@ -182,6 +182,7 @@ impl Maintenance {
             .await;
         let selected = launcher
             .maintenance_target(id)
+            .await
             .filter(|target| target.kind == request.kind)
             .ok_or(InstallationChanged)?;
         let binary = Binary::find(&selected.command);
@@ -221,7 +222,7 @@ impl Maintenance {
             return Ok(AgentUpdateStatus::Unchanged);
         }
 
-        confirm_target(launcher, id, &selected, &fresh)?;
+        confirm_target(launcher, id, &selected, &fresh).await?;
         let launch = update_command(&fresh, found.as_ref()).ok_or(NotUpdatable)?;
         let revision = self
             .revision
@@ -292,23 +293,24 @@ fn lock_error(error: std::io::Error) -> AgentUpdateFailure {
     AgentUpdateFailure::CommandFailed { exit_code: None }
 }
 
-fn sharing_installation(launcher: &Launcher, request: &Request) -> Vec<String> {
-    launcher
-        .maintenance_siblings(request.kind)
-        .into_iter()
-        .filter_map(|(sibling, command)| {
-            let binary = Binary::find(&command)?;
-            request
-                .previous
-                .binary
-                .as_ref()?
-                .shares_installation(&binary)
-                .then_some(sibling)
-        })
-        .collect()
+async fn sharing_installation(launcher: &Launcher, request: &Request) -> Vec<String> {
+    let Some(previous) = &request.previous.binary else {
+        return Vec::new();
+    };
+    let mut sharing = Vec::new();
+    for id in launcher.maintenance_siblings(request.kind) {
+        if let Some(target) = launcher.maintenance_target(&id).await
+            && target.kind == request.kind
+            && let Some(binary) = Binary::find(&target.command)
+            && previous.shares_installation(&binary)
+        {
+            sharing.push(id);
+        }
+    }
+    sharing
 }
 
-fn confirm_target(
+async fn confirm_target(
     launcher: &Launcher,
     id: &str,
     selected: &Target,
@@ -316,6 +318,7 @@ fn confirm_target(
 ) -> Result<(), AgentUpdateFailure> {
     let confirmed = launcher
         .maintenance_target(id)
+        .await
         .filter(|target| target.kind == selected.kind)
         .ok_or(AgentUpdateFailure::InstallationChanged)?;
     if confirmed.command.program != selected.command.program

@@ -15,11 +15,13 @@ use s1_provider::{
 
 use s1_protocol::shell::split_words;
 
-use crate::agent::maintenance::{Maintenance, Request, Target, Work};
+use crate::agent::maintenance::{Maintenance, Request, Target, Work, resolve_provider};
 use crate::agent::path::{agent_home, prepend_path};
 use crate::settings::SettingsStore;
 use crate::sync::LockExt;
 
+#[cfg(all(test, unix))]
+mod mise_tests;
 mod models;
 mod probe;
 
@@ -230,7 +232,7 @@ impl Launcher {
         LaunchCommand { program, args, env }
     }
 
-    pub(crate) fn command(
+    pub(crate) fn configured_command(
         &self,
         spec: &AgentSpec,
         settings: &Settings,
@@ -288,7 +290,7 @@ impl Launcher {
         Ok(command)
     }
 
-    pub fn login(&self, id: &str) -> Result<LaunchCommand, s1_protocol::RpcError> {
+    pub async fn login(&self, id: &str) -> Result<LaunchCommand, s1_protocol::RpcError> {
         use s1_protocol::{ErrorCode, RpcError};
         let settings = self.settings.get();
         let spec = self
@@ -310,30 +312,28 @@ impl Launcher {
                 return Err(RpcError::new(ErrorCode::InvalidParams).with("field", "driver"));
             }
         };
-        let mut command = self.command(&spec, &settings).map_err(|_| {
+        let mut command = self.configured_command(&spec, &settings).map_err(|_| {
             RpcError::new(ErrorCode::InvalidParams).with("field", "shadow_home_path")
         })?;
         command.args = args.iter().map(|arg| (*arg).to_owned()).collect();
-        Ok(command)
+        resolve_provider(command)
+            .await
+            .map_err(|_| RpcError::new(ErrorCode::AgentStartFailed).with("agent_id", id))
     }
 
     pub fn start(&self, agent_id: &str, mut config: SessionConfig) -> Option<Start> {
         let settings = self.settings.get();
         let spec = self.spec_with_settings(agent_id, &settings)?;
         let provider = self.provider(&spec)?;
-        let effective = match self.command(&spec, &settings) {
-            Ok(command) => command,
-            Err(error) => {
-                return Some(Box::pin(async move {
-                    Err(StartError::Failed(error.to_string()))
-                }));
-            }
-        };
-        config.env = effective.env;
-        config.program = effective.program;
-        config.args = effective.args;
+        let command = self.configured_command(&spec, &settings);
         config.auto_compact = settings.agent_or_default(agent_id).auto_compact;
-        Some(provider.start(config))
+        Some(Box::pin(async move {
+            let command = resolve_provider(command?).await?;
+            config.env = command.env;
+            config.program = command.program;
+            config.args = command.args;
+            provider.start(config).await
+        }))
     }
 
     pub fn text_generator(
@@ -345,7 +345,7 @@ impl Launcher {
         Some((
             spec.kind,
             self.provider(&spec)?,
-            self.command(&spec, &settings).ok()?,
+            self.configured_command(&spec, &settings).ok()?,
         ))
     }
 
@@ -371,6 +371,7 @@ impl Launcher {
         };
         let cwd = cwd.to_path_buf();
         cell.get_or_init(|| async {
+            let command = resolve_provider(command).await.ok()?;
             let _work = self.maintenance.work(agent_id, Some(&command)).await;
             provider.workspace_catalog(command, cwd).await
         })
@@ -382,26 +383,27 @@ impl Launcher {
         self.catalogs.locked().clear();
     }
 
-    pub(crate) fn maintenance_target(&self, id: &str) -> Option<Target> {
+    pub(crate) async fn maintenance_target(&self, id: &str) -> Option<Target> {
         let settings = self.settings.get();
         let spec = self.spec_with_settings(id, &settings)?;
         let agent = settings.agent_or_default(id);
         if !agent.enabled {
             return None;
         }
+        let command = self.configured_command(&spec, &settings).ok()?;
         Some(Target {
             kind: spec.kind,
-            command: self.command(&spec, &settings).ok()?,
+            command: resolve_provider(command).await.ok()?,
             custom: agent.binary().is_some() || spec.command != spec.kind.as_str(),
         })
     }
 
-    pub(crate) fn maintenance_siblings(&self, kind: AgentKind) -> Vec<(String, LaunchCommand)> {
+    pub(crate) fn maintenance_siblings(&self, kind: AgentKind) -> Vec<String> {
         let settings = self.settings.get();
         self.specs(&settings)
             .into_iter()
             .filter(|spec| spec.kind == kind && settings.agent_or_default(&spec.id).enabled)
-            .filter_map(|spec| Some((spec.id.clone(), self.command(&spec, &settings).ok()?)))
+            .map(|spec| spec.id)
             .collect()
     }
 
@@ -427,7 +429,7 @@ impl Launcher {
     }
 
     pub(crate) async fn provider_work(&self, id: &str) -> Work {
-        let target = self.maintenance_target(id);
+        let target = self.maintenance_target(id).await;
         self.maintenance
             .work(id, target.as_ref().map(|target| &target.command))
             .await
@@ -644,13 +646,13 @@ mod tests {
         .collect()
     }
 
-    #[test]
-    fn provider_account_login_and_reconfiguration_clear_old_limits() {
+    #[tokio::test]
+    async fn provider_account_login_and_reconfiguration_clear_old_limits() {
         let launcher = Launcher::new(
             AgentRegistry::empty().with(AgentSpec::new("agy", "Gemini", AgentKind::Agy, "agy")),
             Env::new(),
         );
-        assert_eq!(launcher.login("agy").unwrap().args, ["login"]);
+        assert_eq!(launcher.login("agy").await.unwrap().args, ["login"]);
         launcher.record_limits(
             "agy",
             UsageLimits::from_windows(Some("old".into()), vec![], 7),

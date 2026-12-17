@@ -324,7 +324,19 @@ async fn custom_provider_routing_and_login_use_the_instance_configuration() {
     instance.display_name = Some("Work account".into());
     #[cfg(unix)]
     {
-        instance.config.binary_path = Some("/bin/echo".into());
+        let home = h._dir.path();
+        let shims = home.join("mise/shims");
+        let bin = home.join("bin");
+        std::fs::create_dir_all(&shims).unwrap();
+        std::fs::create_dir(&bin).unwrap();
+        let mise = s1_provider::testing::install_script(&bin, "mise", "#!/bin/sh\nexit 1\n");
+        std::os::unix::fs::symlink(mise, shims.join("work-codex")).unwrap();
+        std::os::unix::fs::symlink("/bin/echo", bin.join("work-codex")).unwrap();
+        instance.config.binary_path = Some("work-codex".into());
+        instance.environment.insert(
+            "PATH".into(),
+            format!("{}:{}", shims.display(), bin.display()),
+        );
     }
     #[cfg(windows)]
     {
