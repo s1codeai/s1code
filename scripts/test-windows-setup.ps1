@@ -6,6 +6,11 @@ $unpacked = Join-Path $env:RUNNER_TEMP "s1code update"
 $scheme = "HKCU:\Software\Classes\s1code"
 if (Test-Path $scheme) { throw "Refusing to replace a registered protocol in a test" }
 Expand-Archive -LiteralPath $Archive -DestinationPath $unpacked
+$app = Get-Content -Raw -LiteralPath "$unpacked\s1code\nsh\app.json" | ConvertFrom-Json
+if ($app.id -cne "dev.s1code.app" -or $app.singleInstance -isnot [bool] -or !$app.singleInstance -or
+    $app.schemes -isnot [array] -or $app.schemes -cnotcontains "s1code") {
+    throw "Windows app metadata must forward s1code:// links to the running instance"
+}
 $silent = @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART")
 $result = Start-Process $Setup -ArgumentList ($silent + ('/DIR="' + $install + '"')) -Wait -PassThru
 if ($result.ExitCode -ne 0) { throw "Installation failed: $($result.ExitCode)" }

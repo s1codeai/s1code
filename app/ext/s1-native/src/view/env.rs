@@ -643,6 +643,7 @@ pub struct ProjectCloneView {
 pub(crate) fn offline(reason: Offline) -> (OfflineReason, Option<FailureCode>) {
     match reason {
         Offline::DaemonUnreachable => (OfflineReason::DaemonUnreachable, None),
+        Offline::DaemonBusy => (OfflineReason::DaemonBusy, None),
         Offline::DaemonMissing => (OfflineReason::DaemonMissing, None),
         Offline::DaemonStartFailed => (OfflineReason::DaemonStartFailed, None),
         Offline::DaemonStartTimeout => (OfflineReason::DaemonStartTimeout, None),

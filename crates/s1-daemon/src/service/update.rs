@@ -149,7 +149,7 @@ mod portable {
     pub fn serve_lock(home: &Path, _service: bool) -> Result<File> {
         let dir = home.join("run");
         fs::create_dir_all(&dir)?;
-        let path = dir.join("serve.lock");
+        let path = home.join(s1_protocol::platform::DAEMON_LOCK);
         let file = File::options()
             .create(true)
             .truncate(false)

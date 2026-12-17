@@ -138,10 +138,29 @@ fn start_session() -> ActionResult {
     ActionResult::ok()
 }
 
+pub fn retry_local() -> ActionResult {
+    if let Some(Session::Network(session)) = super::session(LOCAL) {
+        session.retry_local();
+        ActionResult::ok()
+    } else {
+        connect_local()
+    }
+}
+
+#[derive(Clone, Copy)]
+enum LocalChange {
+    SetEnabled(bool),
+    Quit,
+}
+
+pub async fn stop_local_for_quit() -> ActionResult {
+    change_local_environment(LocalChange::Quit, apply_change, start_session, || {}).await
+}
+
 pub async fn set_local_enabled(enabled: bool) -> ActionResult {
     change_local_environment(
-        enabled,
-        change_enabled(enabled),
+        LocalChange::SetEnabled(enabled),
+        apply_change,
         start_session,
         nsh_core::element::desktop::restart,
     )
@@ -149,15 +168,20 @@ pub async fn set_local_enabled(enabled: bool) -> ActionResult {
 }
 
 async fn change_local_environment(
-    enabled: bool,
-    apply: impl Future<Output = Result<(), FailureCode>>,
+    change: LocalChange,
+    apply: impl AsyncFnOnce(LocalChange) -> Result<(), FailureCode>,
     restore_session: impl FnOnce() -> ActionResult,
     restart: impl FnOnce(),
 ) -> ActionResult {
     let switch = SWITCH.with(Clone::clone);
     let _guard = switch.lock().await;
     match local_enabled() {
-        Ok(current) if current == enabled => return ActionResult::ok(),
+        Ok(current) if matches!(change, LocalChange::SetEnabled(next) if current == next) => {
+            return ActionResult::ok();
+        }
+        Ok(false) if matches!(change, LocalChange::Quit) => {
+            return ActionResult::failed(FailureCode::Unsupported);
+        }
         Err(error) => return ActionResult::failed(error),
         Ok(_) => (),
     }
@@ -169,7 +193,7 @@ async fn change_local_environment(
             eprintln!("local session exited unexpectedly: {error}");
         }
     }
-    if let Err(code) = apply.await {
+    if let Err(code) = apply(change).await {
         if had_session {
             let restored = restore_session();
             if !restored.ok {
@@ -178,17 +202,24 @@ async fn change_local_environment(
         }
         return ActionResult::failed(code);
     }
-    ENABLED.set(Some(enabled));
-    restart();
+    if let LocalChange::SetEnabled(enabled) = change {
+        ENABLED.set(Some(enabled));
+        restart();
+    }
     ActionResult::ok()
 }
 
-async fn change_enabled(enabled: bool) -> Result<(), FailureCode> {
+async fn apply_change(change: LocalChange) -> Result<(), FailureCode> {
     let home = net::application_home().ok_or(FailureCode::HomeUnknown)?;
     let socket = socket(&home);
     super::remote::worker()
         .map_err(super::remote::code)?
         .spawn(net::with_application_home(home, async move {
+            let LocalChange::SetEnabled(enabled) = change else {
+                return net::stop_local_for_quit(&socket)
+                    .await
+                    .map_err(|error| FailureCode::from(error.code));
+            };
             if !enabled {
                 net::stop_local_daemon(&socket)
                     .await
@@ -207,7 +238,30 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn quitting_does_not_disable_the_next_local_start_or_restart_the_app() {
+        let home = tempfile::tempdir().unwrap();
+        net::with_application_home(home.path().to_owned(), async {
+            let result = change_local_environment(
+                LocalChange::Quit,
+                async |_| Ok(()),
+                || panic!("quit must not start a replacement"),
+                || panic!("quit must not restart the application"),
+            )
+            .await;
+            assert!(result.ok && local_enabled().unwrap());
+            assert!(!home.path().join("environments/local.json").exists());
+        })
+        .await;
+    }
+
+    #[tokio::test]
     async fn a_refused_stop_releases_the_old_session_before_restoring_it() {
+        for change in [LocalChange::Quit, LocalChange::SetEnabled(false)] {
+            check_refused_stop(change).await;
+        }
+    }
+
+    async fn check_refused_stop(change: LocalChange) {
         let home = tempfile::tempdir().unwrap();
         net::with_application_home(home.path().to_owned(), async {
             let (shutdown, stopping) = oneshot::channel();
@@ -222,8 +276,8 @@ mod tests {
             TASK.replace(Some(LocalTask { shutdown, finished }));
             let restored = Cell::new(false);
             let result = change_local_environment(
-                false,
-                async {
+                change,
+                async |_| {
                     assert!(retired.load(std::sync::atomic::Ordering::Acquire));
                     Err(FailureCode::UnknownOp)
                 },
@@ -271,12 +325,16 @@ mod tests {
             );
             assert!(set_local_enabled(false).await.ok);
             assert!(!net::default_socket_path(home.path()).exists());
-            let result =
-                change_local_environment(true, change_enabled(true), start_session, || {
+            let result = change_local_environment(
+                LocalChange::SetEnabled(true),
+                apply_change,
+                start_session,
+                || {
                     assert!(net::remote::local_enabled().unwrap());
                     assert!(local_enabled().unwrap());
-                })
-                .await;
+                },
+            )
+            .await;
             assert!(result.ok && net::remote::local_enabled().unwrap());
         })
         .await;

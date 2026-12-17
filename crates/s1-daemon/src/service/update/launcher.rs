@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
 use nix::fcntl::{Flock, FlockArg};
-use s1_protocol::platform::canonicalize;
+use s1_protocol::platform::{SERVICE_LAUNCHER_LOCK as LAUNCHER_LOCK, canonicalize};
 use s1_protocol::update::{DaemonUpdateFailure as Failure, RollbackReason, UpdateOutcomeStatus};
 use tokio::process::Child;
 use tokio::signal::unix::{Signal, SignalKind, signal};
@@ -26,7 +26,6 @@ use crate::{process, store::Store};
 
 const STOP_GRACE: Duration = Duration::from_secs(25);
 const PREPARED_TIMEOUT: Duration = Duration::from_secs(90);
-const LAUNCHER_LOCK: &str = "service-launcher.lock";
 const RESPONSE_GRACE: Duration = Duration::from_secs(5);
 
 pub fn preflight(database: &Path, protocol: u32) -> Result<()> {
@@ -60,7 +59,7 @@ pub fn serve_lock(home: &Path, service: bool) -> Result<impl Drop> {
         );
         Some(launcher)
     };
-    lock(&home.join("daemon.lock")).context("daemon owns this data home")
+    lock(&home.join(s1_protocol::platform::DAEMON_LOCK)).context("daemon owns this data home")
 }
 
 pub(in crate::service) fn launcher_path(home: &Path) -> PathBuf {

@@ -1,4 +1,5 @@
-use std::fs::OpenOptions;
+use std::fs::{File, OpenOptions, TryLockError};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -13,6 +14,45 @@ impl DaemonLaunch {
     pub fn new(program: PathBuf, home: PathBuf) -> Self {
         let log = home.join("logs").join("daemon.log");
         Self { program, home, log }
+    }
+
+    pub(super) fn reserve_start(&self) -> io::Result<Option<File>> {
+        std::fs::create_dir_all(&self.home)?;
+        let guard = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(self.home.join("client-launch.lock"))?;
+        if !try_exclusive(&guard)? || occupied(&self.home.join(s1_protocol::platform::DAEMON_LOCK))?
+        {
+            return Ok(None);
+        }
+        #[cfg(unix)]
+        if occupied(
+            &self
+                .home
+                .join("runtime")
+                .join(s1_protocol::platform::SERVICE_LAUNCHER_LOCK),
+        )? {
+            return Ok(None);
+        }
+        Ok(Some(guard))
+    }
+}
+
+fn occupied(path: &Path) -> io::Result<bool> {
+    match File::open(path) {
+        Ok(file) => Ok(!try_exclusive(&file)?),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+fn try_exclusive(file: &File) -> io::Result<bool> {
+    match file.try_lock() {
+        Ok(()) => Ok(true),
+        Err(TryLockError::WouldBlock) => Ok(false),
+        Err(TryLockError::Error(error)) => Err(error),
     }
 }
 
@@ -112,6 +152,32 @@ pub fn spawn_daemon(launch: &DaemonLaunch, socket: &Path) -> std::io::Result<()>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn simultaneous_clients_reserve_only_one_start_per_home() {
+        let home = tempfile::tempdir().unwrap();
+        let launch = DaemonLaunch::new("test".into(), home.path().into());
+        let guard = launch.reserve_start().unwrap().unwrap();
+        assert!(launch.reserve_start().unwrap().is_none());
+        drop(guard);
+        assert!(launch.reserve_start().unwrap().is_some());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_restarting_service_owns_the_gap_between_daemons() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir(home.path().join("runtime")).unwrap();
+        let owner = File::create(
+            home.path()
+                .join("runtime")
+                .join(s1_protocol::platform::SERVICE_LAUNCHER_LOCK),
+        )
+        .unwrap();
+        owner.try_lock().unwrap();
+        let launch = DaemonLaunch::new("test".into(), home.path().into());
+        assert!(launch.reserve_start().unwrap().is_none());
+    }
 
     #[test]
     fn first_existing_candidate_wins() {

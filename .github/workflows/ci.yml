@@ -46,7 +46,7 @@ jobs:
           APP_PATHS: ^(xtask/src/(main|check_app|live_tests|test_ids|source)\.rs$|scripts/(shots\.sh|clippy-production\.sh)$|crates/(s1-claude|s1-codex)/tests/support/)
           BROWSER_PATHS: ^(tests/web/|scripts/(web\.sh|web-daemon\.mjs|seed-development\.sh)$)
           SCRIPTS_PATHS: ^(scripts/|tests/connect/|crates/|Cargo\.(toml|lock)$|\.cargo/config\.toml$)
-          WINDOWS_PATHS: ^(crates/|Cargo\.(toml|lock)$|\.cargo/config\.toml$|app/ext/s1-native/|scripts/.*windows.*\.(ps1|iss)$|xtask/)
+          WINDOWS_PATHS: ^(crates/|Cargo\.(toml|lock)$|\.cargo/config\.toml$|app/nsh\.json$|app/ext/s1-native/|scripts/.*windows.*\.(ps1|iss)$|xtask/)
         run: |
           files=""
           known=false
@@ -376,9 +376,11 @@ jobs:
         run: |
           $bundle = Join-Path $env:RUNNER_TEMP "fixture\s1code"
           New-Item -ItemType Directory -Path "$bundle\nsh\assets" -Force | Out-Null
-          foreach ($file in "s1code.exe", "s1-daemon.exe", "LICENSE.txt", "nsh\app.json", "nsh\assets\nsh-updater.json", "nsh\bundle.nshc") {
+          foreach ($file in "s1code.exe", "s1-daemon.exe", "LICENSE.txt", "nsh\assets\nsh-updater.json", "nsh\bundle.nshc") {
             Set-Content "$bundle\$file" -Value $file
           }
+          Set-Content "$bundle\nsh\app.json" -Value '{"name":"s1code","id":"dev.s1code.app","version":"1.2.3"}'
+          & scripts/configure-windows-links.ps1 -Bundle $bundle
           & scripts/windows-setup.ps1 -Bundle $bundle -Version "1.2.3"
           & scripts/test-windows-setup.ps1 -Setup "$env:RUNNER_TEMP\fixture\s1code-windows-x64-setup.exe" -Archive "$env:RUNNER_TEMP\fixture\s1code-1.2.3-windows-x86_64.zip"
       - id: toolchain

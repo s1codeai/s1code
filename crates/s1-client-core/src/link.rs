@@ -3,6 +3,7 @@ use s1_protocol::ErrorCode;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OfflineReason {
     DaemonUnreachable,
+    DaemonBusy,
     DaemonMissing,
     DaemonStartFailed,
     DaemonStartTimeout,

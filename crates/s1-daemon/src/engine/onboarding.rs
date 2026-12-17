@@ -1,4 +1,5 @@
 use super::Engine;
+use crate::agent::maintenance::resolve_provider;
 use crate::agent::path::{agent_home, find_executable_in_env};
 use crate::sync::LockExt;
 use s1_protocol::onboarding::*;
@@ -29,7 +30,7 @@ impl Driver {
         let spec = launcher.spec(id).ok_or(ErrorCode::AgentNotFound)?;
         let settings = engine.settings();
         let launch = launcher
-            .command(&spec, &settings)
+            .configured_command(&spec, &settings)
             .map_err(RpcError::internal)?;
         let (script, methods) = Self::setup(spec.kind);
         let script = script.filter(|_| {
@@ -86,8 +87,9 @@ impl Driver {
     }
 
     async fn installed(&self) -> Option<(String, String)> {
-        let path = find_executable_in_env(&self.launch.program, &self.launch.env)?;
-        let version = s1_provider::cli_version(&self.launch).await?;
+        let launch = resolve_provider(self.launch.clone()).await.ok()?;
+        let path = find_executable_in_env(&launch.program, &launch.env)?;
+        let version = s1_provider::cli_version(&launch).await?;
         Some((path.to_string_lossy().into_owned(), version))
     }
 
@@ -126,12 +128,13 @@ impl Driver {
         cx: &mut AuthContext,
     ) -> Option<()> {
         let cwd = tempfile::tempdir().ok()?;
+        let launch = resolve_provider(self.launch.clone()).await.ok()?;
         match self.kind {
             AgentKind::Claude => {
-                s1_claude::setup::authenticate(&self.launch, method, mode, cwd.path(), cx).await
+                s1_claude::setup::authenticate(&launch, method, mode, cwd.path(), cx).await
             }
-            AgentKind::Codex => s1_codex::setup::authenticate(&self.launch, method, mode, cx).await,
-            AgentKind::Agy => s1_acp::agy_setup::authenticate(&self.launch, cwd.path(), cx).await,
+            AgentKind::Codex => s1_codex::setup::authenticate(&launch, method, mode, cx).await,
+            AgentKind::Agy => s1_acp::agy_setup::authenticate(&launch, cwd.path(), cx).await,
             AgentKind::Pi
             | AgentKind::Opencode
             | AgentKind::Acp
@@ -343,7 +346,7 @@ impl Engine {
                 (driver.launch.env, input)
             }
             TerminalStep::TerminalSignIn => {
-                let launch = self.launcher().login(id)?;
+                let launch = self.launcher().login(id).await?;
                 let input = std::iter::once(launch.program)
                     .chain(launch.args)
                     .map(|arg| {

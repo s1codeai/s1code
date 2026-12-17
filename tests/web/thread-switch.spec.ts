@@ -116,8 +116,10 @@ test("a sidebar preview fits the title and metadata in two lines and yields to r
   await input.press("Enter");
   const row = page.getByTestId("sidebar").getByRole("button", { name: title, exact: true });
   await row.hover();
-  const preview = page.getByText(/Fake Agent · tools/).filter({ visible: true });
+  const preview = page.getByTestId("thread-hint-detail");
   await expect(preview).toBeVisible();
+  await expect(page.getByTestId("thread-hint-status")).toBeVisible();
+  await expect(row.getByTestId("scrolling-label")).toHaveCount(0);
   await expect(page.getByText(/final result$/).filter({ visible: true })).toHaveCount(0);
   const text = page.getByTestId("hint-text");
   await expect(text).toContainText("Review the parser output");
@@ -154,6 +156,65 @@ function includeHistoryChats(threads: FixtureThread[] | undefined, chats: { id: 
     threads.push({ ...seed, thread_id: id, title, created_at: at, updated_at: at, latest_user_message_at: at });
   }
 }
+
+test("sidebar titles scroll only within the hovered row and reset on leave", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const title = "Review the final parser changes";
+  const short = "Short note";
+  const branch = "feature/long-branch-name-for-the-sidebar/keep-this-tail";
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    server.onMessage((data) => {
+      const frame = JSON.parse(String(data));
+      const threads = frame.result?.threads;
+      if (threads) {
+        includeHistoryChats(threads, [{ id: "thr_preview_long", title }, { id: "thr_preview_short", title: short }]);
+        for (const row of threads) {
+          if (!row.thread_id.startsWith("thr_preview_")) continue;
+          const dirty = row.title === title;
+          row.branch = branch;
+          row.git_status = { branch, dirty_files: dirty ? 2 : 0, working_tree: { insertions: dirty ? 284 : 0, deletions: dirty ? 37 : 0 } };
+        }
+      }
+      route.send(JSON.stringify(frame));
+    });
+  });
+  await page.goto("/");
+  const sidebar = page.getByTestId("sidebar");
+  const row = sidebar.getByRole("button", { name: title, exact: true });
+  const compact = sidebar.getByRole("button", { name: short, exact: true });
+  await row.hover();
+  const archive = row.getByTestId(/^thread-archive-/);
+  const before = await archive.boundingBox();
+  const detail = page.getByTestId("thread-hint-detail");
+  await expect(detail).toContainText(/feature.*….*tail/);
+  await expect(detail).toContainText("+284");
+  await expect(detail).toContainText("−37");
+  const bar = detail.getByTestId("diff-bar");
+  await expect(bar).toHaveCSS("width", "22px");
+  const [age, status, changes, meter] = await Promise.all([
+    row.getByTestId("row-label"), page.getByTestId("thread-hint-status"), detail, bar,
+  ].map((locator) => locator.boundingBox()));
+  expect(status!.y + status!.height / 2).toBe(age!.y + age!.height / 2);
+  expect(status!.x + status!.width).toBe(meter!.x + meter!.width);
+  expect(meter!.y + meter!.height / 2).toBe(changes!.y + changes!.height / 2);
+  const label = row.getByTestId("scrolling-label");
+  await expect(label).toHaveText(title);
+  await page.waitForFunction((track) => {
+    const box = track.getBoundingClientRect();
+    const clip = track.parentElement!.getBoundingClientRect();
+    return box.left < clip.left && Math.abs(box.right - clip.right) < 0.5;
+  }, await label.elementHandle());
+  expect(await archive.boundingBox()).toEqual(before);
+  await compact.hover();
+  await expect(label).toHaveCount(0);
+  await expect(detail).toContainText("Clean");
+  await expect(detail.getByTestId("diff-bar")).toHaveCount(0);
+  const still = compact.getByTestId("scrolling-label");
+  await expect(still).toBeVisible();
+  expect(await still.evaluate((track) => track.getBoundingClientRect().left - track.parentElement!.getBoundingClientRect().left)).toBe(0);
+  await expect(row).toContainText("Review the final");
+});
 
 test("an earlier chat waiting on its history never locks the next chat's history", async ({ page }) => {
   const history: string[] = [];

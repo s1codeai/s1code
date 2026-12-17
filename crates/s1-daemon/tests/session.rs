@@ -75,6 +75,49 @@ impl Daemon {
 }
 
 #[tokio::test]
+async fn desktop_reconnects_to_an_existing_owner_once_its_socket_is_ready() {
+    use s1_client_core::net::{DaemonLaunch, with_application_home};
+
+    let home = tempfile::tempdir().unwrap();
+    let _owner = s1_daemon::service::update::serve_lock(home.path(), false).unwrap();
+    let socket = home.path().join("d.sock");
+    let config = SessionConfig {
+        socket: socket.clone(),
+        launch: Some(DaemonLaunch::new(
+            home.path().join("missing"),
+            home.path().into(),
+        )),
+        client_name: "desktop".into(),
+        client_version: "0".into(),
+    };
+    let (handle, inbox) = channel();
+    let (tx, updates) = mpsc::channel(128);
+    let session = tokio::spawn(with_application_home(
+        home.path().into(),
+        run(config, inbox, tx),
+    ));
+    let mut client = Client::with_updates(handle, updates);
+    client
+        .until("busy", |c| {
+            c.link == Link::Offline(OfflineReason::DaemonBusy)
+        })
+        .await;
+    let _daemon = Daemon::start(&home.path().join("db"), &socket);
+    client.handle.retry_local();
+    client.until("online", |c| c.link == Link::Online).await;
+    assert!(
+        client
+            .store
+            .env()
+            .agents()
+            .iter()
+            .any(|agent| agent.agent_id == "fake")
+    );
+    drop(client);
+    session.await.unwrap();
+}
+
+#[tokio::test]
 async fn local_session_works_while_a_saved_remote_port_is_occupied() {
     let home = tempfile::tempdir().unwrap();
     let occupied = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
