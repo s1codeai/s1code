@@ -45,7 +45,7 @@ Every diagnostic names its rule and the fix, so this table only says where each 
 
 Production clippy is a second pass over library and binary targets only, so tests stay free to use `unwrap()` and long scenarios. Its lints live in `scripts/clippy-production.sh`, which `xtask` and CI both call: no function over 100 lines, no `unwrap()`, and no `_` arm that stands for a single enum variant. Select the targets the package has. Run `scripts/clippy-production.sh -p xtask --bins` for the runner, `scripts/clippy-production.sh -p s1-client-core --lib` for a library or both flags for a package with both targets. For the bridge use `scripts/clippy-production.sh --manifest-path app/ext/s1-native/Cargo.toml --target-dir app/target --lib`.
 
-The copy check uses the merge base with `origin/main` locally. On a pull request the lint job fetches the merge commit and both parents, then passes the base SHA in `S1_LINT_BASE`. A missing explicit base fails the check. In a checkout without an upstream, use `S1_LINT_BASE=<commit-sha> cargo xtask lint-app` to check a specific change.
+The copy check uses the merge base with `origin/main` locally. On a pull request, `Lint` uses the checked-out merge commit’s first parent as `S1_LINT_BASE`, matching `Changes`. If the base branch advances while the job queues, the event’s original SHA can be absent from the shallow checkout. A missing explicit base fails the check. In a checkout without an upstream, use `S1_LINT_BASE=<commit-sha> cargo xtask lint-app` to check a specific change.
 
 Generated files are never edited by hand:
 
