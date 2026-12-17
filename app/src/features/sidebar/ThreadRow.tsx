@@ -2,7 +2,7 @@ import { cleanup, computed, signal, View, type JSX, type Motion } from "nsh";
 import { t } from "nsh/i18n";
 import { joinParts, tn } from "../../i18n/format";
 import { currentEnvId, currentThreadId, forgePage, selectedLaunch } from "../../store/selection";
-import { environmentOf, isInterrupted, isLive, isScratchThread, LOCAL, threadKey } from "../../store/session";
+import { environmentOf, isInterrupted, isLive, LOCAL, threadKey } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { AgentLogo, type LogoTone } from "../../ui/AgentLogo";
 import { Icon } from "../../ui/Icon";
@@ -14,60 +14,21 @@ import { ContextMenu, Menu, MenuIconTrigger } from "../../ui/Menu";
 import { selectionCursor } from "../../ui/selectionCursor";
 import { HoverCard, Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
-import { agentKind, threadModelLabel } from "../../shared/models";
+import { agentKind } from "../../shared/models";
 import { environmentName, threadTitle } from "../../shared/names";
 import { revealThread } from "../shell/navigation";
 import { activeSideChat } from "../../shared/panes";
 import { isRenaming } from "../../shared/rename";
 import { setDrawerOpen } from "../../shared/dialogs";
 import { archiveAction, finishThreadRename, pinAction } from "./actions";
-import { checkoutMismatch, gitHintKind, gitHintLabel, pullRequestMark, pullRequestsLabel, threadPullRequests } from "./gitHint";
+import { pullRequestMark, pullRequestsLabel, threadPullRequests } from "./gitHint";
 import { LinkedBadge } from "./LinkedBadge";
 import { PullRequestMark } from "./PullRequestMark";
 import { StatusGlyph } from "./StatusGlyph";
+import { ThreadHint } from "./ThreadHint";
 import { ThreadMenu } from "./ThreadMenu";
 import { familyState, isFolded, rowState, threadAge, toggleFolded, type RowState } from "./view";
 import { pressGate, rowsMayMove, trackRow, type PressGate } from "./shiftGuard";
-
-function checkoutLabel(thread: ThreadView): string {
-  if (thread.worktreeSetup === "failed") return t("worktree.setup.failed");
-  if (thread.worktreeRecovery) return t("thread.worktreeUnavailable");
-  const verified = thread.gitStatus;
-  const expected = thread.branch;
-  if (expected && checkoutMismatch(thread)) {
-    return t("sidebar.checkoutMismatch", { expected, actual: verified?.branch ?? t("envbar.detached") });
-  }
-  const branch = verified?.branch ?? expected ?? t("worktree.branchUnknown");
-  return thread.worktreeMembers > 1
-    ? t("sidebar.checkoutShared", { branch, count: thread.worktreeMembers })
-    : branch;
-}
-
-function ownHint(thread: ThreadView, plan: boolean): string {
-  const kind = gitHintKind(thread);
-  if (kind === "problem") return checkoutLabel(thread);
-  if (plan) return t("sidebar.planReady");
-  if (kind) return gitHintLabel(thread, kind, checkoutLabel(thread));
-  return [threadModelLabel(thread), isScratchThread(thread) && t("new.noWorkspace")].filter(Boolean).join(" · ");
-}
-
-function childrenHint(children: ThreadView[]): string[] {
-  const states = children.map(rowState);
-  const count = (state: RowState) => states.filter((entry) => entry === state).length;
-  const waiting = count("attention");
-  const failed = count("error");
-  return [waiting > 0 && tn("sidebar.subagentsWaiting", waiting), failed > 0 && tn("sidebar.subagentsFailed", failed)].filter((part): part is string => Boolean(part));
-}
-
-function pauseHint(thread: ThreadView): string | false {
-  if (thread.waitingOnUser) return t("state.needsYou");
-  return rowState(thread) === "waiting" && t("state.waiting");
-}
-
-function threadHint(thread: ThreadView, plan: boolean, children: ThreadView[]): string {
-  const machine = thread.envId !== LOCAL ? environmentName(environmentOf(thread.envId), thread.envId) : undefined;
-  return [pauseHint(thread), ...childrenHint(children), ownHint(thread, plan), machine].filter(Boolean).join(" · ");
-}
 
 function RowAction(props: { action: ReturnType<typeof pinAction>; gate: PressGate; testID: string }) {
   return (
@@ -183,6 +144,7 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
       label={threadTitle(props.thread)}
       indent={props.nested === true}
       dense
+      scrollLabel={cardOpen() && !menuOpen()}
       editor={
         editing() ? (
           <InlineInput
@@ -280,9 +242,9 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
         }}
         trigger={
           <HoverCard
-            title={threadTitle(props.thread)}
-            detail={threadHint(props.thread, plan(), props.subthreads ?? [])}
-            detailTone={gitHintKind(props.thread) === "problem" ? "warning" : "2"}
+            dense
+            width={316}
+            content={() => <ThreadHint thread={props.thread} plan={plan()} subthreads={props.subthreads} />}
             open={cardOpen() && !menuOpen()}
             onOpenChange={(open) => cardOpen.set(open)}
             trigger={row()}

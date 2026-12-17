@@ -67,3 +67,28 @@ test("the branch pull request stands in only while open on the expected checkout
   expect(threadPullRequests(thread({ ...worktree({ pr: branchOpen }), worktreePath: undefined }))).toEqual([]);
   expect(gitHintKind(thread(worktree({ pr: branchMerged })))).toBe("clean");
 });
+
+test("the sidebar prefers uncommitted work over sync counts and linked pull requests", () => {
+  const checkout = { ...worktree({ dirtyFiles: 2, workingTree: { insertions: 284, deletions: 37 }, ahead: 2 }), pullRequests: pullRequests([open]) };
+  expect(gitHintKind(thread(checkout))).toBe("dirty");
+  expect(gitHintKind(thread({ ...checkout, worktreePath: undefined }))).toBe("dirty");
+  expect(gitHintKind(thread({ ...worktree({ ahead: 2 }), pullRequests: pullRequests([open]) }))).toBe("sync");
+  expect(gitHintKind(thread(worktree({ behind: 3 })))).toBe("sync");
+  expect(gitHintKind(thread(worktree({ ahead: 2, behind: 3 })))).toBe("sync");
+});
+
+test("the sidebar distinguishes clean, unknown and file-only changes", () => {
+  expect(gitHintKind(thread({}))).toBeNull();
+  expect(gitHintKind(thread({ ...worktree(), gitStatus: null }))).toBe("unknown");
+  expect(gitHintKind(thread({ ...worktree(), worktreePath: undefined }))).toBe("clean");
+  expect(gitHintKind(thread(worktree({ dirtyFiles: 2, workingTree: { insertions: 0, deletions: 0 } })))).toBe("files");
+  expect(gitHintKind(thread(worktree({ dirtyFiles: 1 })))).toBe("files");
+  expect(gitHintKind(thread(worktree({ dirtyFiles: 1, workingTree: { insertions: 0, deletions: 8 } })))).toBe("dirty");
+});
+
+test("worktree problems take precedence over stale Git details", () => {
+  const checkout = { ...worktree({ dirtyFiles: 2 }), pullRequests: pullRequests([open]) };
+  expect(gitHintKind(thread({ ...checkout, worktreeRemoved: true }))).toBe("problem");
+  expect(gitHintKind(thread({ ...checkout, worktreeSetup: "creating" }))).toBe("setup");
+  expect(gitHintKind(thread({ ...checkout, branch: "unexpected" }))).toBe("problem");
+});

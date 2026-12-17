@@ -212,6 +212,15 @@ const HOMES: &[Home] = &[
         fix: "fade the ends of a scroll view with scrollEdges from app/src/ui/scrollEdges.ts",
     },
     Home {
+        name: "scrolling-label",
+        pattern: r"\bfunction ScrollingLabel\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/ListItem.tsx"],
+        fix: "use ListItem's scrollLabel for an overflowing row title",
+    },
+    Home {
         name: "image-preview",
         pattern: r#"t\("attachment\.preview""#,
         scan: APP,
@@ -1443,6 +1452,11 @@ mod tests {
                 "selection-cursor",
                 "function selectionCursor() {}",
                 "const cursor = selectionCursor()",
+            ),
+            (
+                "scrolling-label",
+                "function ScrollingLabel() {}",
+                "<ListItem scrollLabel={open()} />",
             ),
             (
                 "thread-row-motion",
