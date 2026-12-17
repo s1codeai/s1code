@@ -104,10 +104,13 @@ test("sidebar age follows the selected time even when a chat is pinned or stream
   try {
     setLocale("en");
     expect(threadAge(chat)).toBe("now");
+    expect(threadAge(chat, "ago")).toBe("Just now");
     sidebarNow.set(now + 1);
     expect(threadAge(chat)).toBe("1m");
+    expect(threadAge(chat, "ago")).toBe("1m ago");
     setLocale("zh-CN");
     expect(threadAge(chat)).toBe("1分");
+    expect(threadAge(chat, "ago")).toBe("1 分钟前");
     expect(threadAge({ ...chat, latestUserMessageAt: now - 3_600_000 })).toBe("1时");
     expect(threadAge({ ...chat, latestUserMessageAt: null })).toBe("1天");
     setSidebarView({ ordering: "created" });

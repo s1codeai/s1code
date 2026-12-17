@@ -9,6 +9,7 @@ use s1_provider::{LaunchCommand, Provider, TextError, TextRequest};
 use serde_json::{Value, json};
 
 use crate::agent::launcher::Launcher;
+use crate::agent::maintenance::resolve_provider;
 
 pub(crate) struct TextGenerator {
     provider: Arc<dyn Provider>,
@@ -86,14 +87,14 @@ impl TextGenerator {
         prompt: String,
         schema: Value,
     ) -> Result<Value, TextError> {
-        let _work = self
-            .maintenance
-            .work(&self.agent_id, Some(&self.command))
-            .await;
+        let command = resolve_provider(self.command)
+            .await
+            .map_err(|error| TextError::new(error.to_string()))?;
+        let _work = self.maintenance.work(&self.agent_id, Some(&command)).await;
         self.provider
             .generate(TextRequest {
-                program: self.command.program,
-                env: self.command.env,
+                program: command.program,
+                env: command.env,
                 cwd,
                 prompt,
                 schema,

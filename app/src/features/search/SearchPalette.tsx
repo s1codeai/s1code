@@ -1,5 +1,5 @@
-import { requestUpdates } from "../updates/dialog";
-import { checkUpdates, updateBusy, updates } from "../../store/updates";
+import { updateAction } from "../updates/actions";
+import { updates } from "../../store/updates";
 import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
@@ -162,13 +162,17 @@ function appCommands(): PaletteCommand[] {
     }] : []),
     { id: "action:browse-prs", label: t("forge.pullRequests"), group, icon: "pull-request", run: () => openForgePage("pullRequests") },
     { id: "action:browse-issues", label: t("forge.issues"), group, icon: "info", run: () => openForgePage("issues") },
-    updates().hasUpdates
-      ? { id: "action:check-updates", label: t("updates.everything"), keywords: [t("updates.check")], group, icon: "arrow-down", disabled: updateBusy(), run: () => requestUpdates() }
-      : { id: "action:check-updates", label: t("updates.check"), keywords: [t("updates.everything")], group, icon: "refresh", disabled: updateBusy(), run: () => {
-        openSetting("about");
-        setSettingsOpen(true);
-        checkUpdates("everything", true);
-      } },
+    {
+      id: "action:check-updates", label: updateAction().label, keywords: [t("updates.check"), t("updates.everything"), t("updates.updateAll")],
+      group, icon: updateAction().icon, run: () => {
+        const action = updateAction();
+        if (!action.press || (!updates().run && !updates().hasUpdates)) {
+          openSetting("about");
+          setSettingsOpen(true);
+        }
+        action.press?.();
+      },
+    },
     { id: "action:settings", label: t("nav.settings"), group, icon: "settings", run: () => setSettingsOpen(true) },
     { id: "action:usage", label: t("usage.open"), group, icon: "usage", run: () => openUsageSettings("tokens") },
     { id: "action:providers", label: t("settings.page.providers"), group, icon: "settings", run: () => openProviderSettings() },

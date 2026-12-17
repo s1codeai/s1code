@@ -18,7 +18,7 @@ import { CloudRow } from "./CloudRow";
 import { RemoteActions, RemoteBody, RemoveUnlinked } from "./EnvironmentDetails";
 import { EnvironmentsMap } from "./map/EnvironmentsMap";
 import { relayStatus, type RelayAvailability } from "./map/relayAvailability";
-import { FleetUpdateButton, MachineUpdateButton, UpdateSubtitle } from "../updates/SettingsUpdates";
+import { FleetUpdateButton, UpdateSubtitle } from "../updates/SettingsUpdates";
 import { RemoteStatus } from "./RemoteStatus";
 
 type Mode = "map" | "list";
@@ -40,7 +40,6 @@ function RemoteRow(props: { env: EnvironmentView; details?: boolean }) {
     >
       <RemoveUnlinked env={props.env} />
       <RemoteActions env={props.env} details={props.details}>
-        <MachineUpdateButton envId={props.env.envId} />
         <If when={!props.details}>
           <IconButton
             icon="chevron-right"

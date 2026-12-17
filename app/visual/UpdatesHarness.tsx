@@ -2,10 +2,11 @@ import { mount, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { Window } from "nsh/desktop";
 import { webOpened, webReceived, webClosed } from "../src/store/web";
-import { UpdateDialogHost, UpdatePlan } from "../src/features/updates/dialog";
+import { ConfirmHost } from "../src/shared/confirm";
+import { UpdatePlan } from "../src/features/updates/dialog";
 import { SidebarUpdate } from "../src/features/updates/SidebarUpdate";
 import { watchUpdateResults } from "../src/features/updates/results";
-import { AgentUpdateRow, ComposerUpdateStatus, MachineUpdateButton, UpdateSubtitle } from "../src/features/updates/SettingsUpdates";
+import { AgentUpdateRow, ComposerUpdateStatus, FleetUpdateButton, UpdateSubtitle } from "../src/features/updates/SettingsUpdates";
 import { restoreLocale } from "../src/i18n/locale";
 import { readStored } from "../src/lib/persisted";
 import { LOCAL } from "../src/store/session";
@@ -30,7 +31,7 @@ const exampleAgents: AgentMaintenanceView[] = [
 ];
 
 const agentOnly: UpdateMachineView = {
-  envId: "agent-only", label: "Build machine", agents: exampleAgents, running: 4, mismatch: false, updateAvailable: false, retry: false,
+  envId: "agent-only", label: "Build machine", agents: exampleAgents, running: 4, mismatch: false, updateAvailable: false,
 };
 
 const restart: UpdateMachineView = {
@@ -129,8 +130,9 @@ function connect() {
         webClosed();
         break;
       case "daemon.update": {
-        if (request.params.stage_only) {
-          reply({ target_version: request.params.target_version, staged_only: true });
+        if (!request.params.stage_only) {
+          reply({ target_version: request.params.target_version, staged_only: false, update_id: "update-1" });
+          webClosed();
           break;
         }
         let sequence = 1;
@@ -142,8 +144,7 @@ function connect() {
         downloadProgress();
         finishDownload = () => {
           updateVersion = request.params.target_version;
-          reply({ target_version: updateVersion, staged_only: false, update_id: "update-1" });
-          webClosed();
+          reply({ target_version: updateVersion, staged_only: true });
         };
         break;
       }
@@ -172,12 +173,12 @@ function WebFixture() {
         connect();
       }} />
       <View class="w-[250px]">
-        <SidebarUpdate closeDrawer={() => {}} />
+        <SidebarUpdate />
       </View>
       <UpdateSubtitle envId={LOCAL} version />
-      <MachineUpdateButton envId={LOCAL} />
+      <FleetUpdateButton />
       <ComposerUpdateStatus envId={LOCAL} testID="web-composer-update" />
-      <UpdateDialogHost />
+      <ConfirmHost />
       <ToastHost />
     </View>
   );

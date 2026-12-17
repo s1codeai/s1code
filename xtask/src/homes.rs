@@ -212,6 +212,15 @@ const HOMES: &[Home] = &[
         fix: "fade the ends of a scroll view with scrollEdges from app/src/ui/scrollEdges.ts",
     },
     Home {
+        name: "scrolling-label",
+        pattern: r"\bfunction ScrollingLabel\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/ListItem.tsx"],
+        fix: "use ListItem's scrollLabel for an overflowing row title",
+    },
+    Home {
         name: "image-preview",
         pattern: r#"t\("attachment\.preview""#,
         scan: APP,
@@ -507,12 +516,12 @@ const HOMES: &[Home] = &[
     },
     Home {
         name: "update-submission",
-        pattern: r"\bstartUpdates\s*\(",
+        pattern: r"\b(?:start|install|retry)Updates\s*\(",
         scan: APP,
         extensions: TSX,
         code: Code::All,
-        homes: &["app/src/features/updates/dialog.tsx"],
-        fix: "submit the confirmed plan through submitUpdates to preserve its target keys and interruption count",
+        homes: &["app/src/features/updates/actions.ts"],
+        fix: "use updateAction or requestUpdates to validate update targets and confirm interruptions before activation",
     },
     Home {
         name: "app-updater-bridge",
@@ -1499,6 +1508,11 @@ mod tests {
                 "const cursor = selectionCursor()",
             ),
             (
+                "scrolling-label",
+                "function ScrollingLabel() {}",
+                "<ListItem scrollLabel={open()} />",
+            ),
+            (
                 "thread-row-motion",
                 "function threadRows(items) {}",
                 "threadRows(pinned)",
@@ -1605,8 +1619,18 @@ mod tests {
             ),
             (
                 "update-submission",
-                "await Client.startUpdates(scope, env, agent, keys, count)",
-                "await submitUpdates(plan, request)",
+                "await Client.startUpdates(scope, env, agent, keys)",
+                "await requestUpdates()",
+            ),
+            (
+                "update-submission",
+                "Client.installUpdates(id, count)",
+                "updateAction().press?.()",
+            ),
+            (
+                "update-submission",
+                "retryUpdates(id)",
+                "updateAction().press?.()",
             ),
             (
                 "popover-content",

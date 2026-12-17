@@ -1087,11 +1087,7 @@ mirror!(WorktreeCleanupTrigger = worktree::WorktreeCleanupTrigger { Automatic, M
 mirror!(
     UpdateSelection = updates::Selection {
         Everything,
-        Failed,
-        App,
         Agents,
-        Daemons,
-        Machine,
         Agent
     }
 );
@@ -1114,6 +1110,7 @@ mirror!(
     UpdateProgress = updates::Progress {
         Agents,
         Waiting,
+        Ready,
         Downloading,
         Restarting,
         Done,
@@ -1123,7 +1120,7 @@ mirror!(
 mirror!(
     UpdateRunPhase = updates::RunPhase {
         Updating,
-        Countdown,
+        Ready,
         Installing,
         Finished
     }

@@ -1,8 +1,10 @@
-import { computed, context, signal, View, type JSX, type PressEvent, type ViewRef } from "nsh";
+import { computed, context, createMotion, signal, View, type JSX, type PressEvent, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
+import { watch } from "../lib/reactive";
 import { Icon } from "./Icon";
 import { IconGroup } from "./IconGroup";
-import { Chevron } from "./motion";
+import { Chevron, motionEnabled } from "./motion";
+import { scrollEdges } from "./scrollEdges";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
 import type { selectionCursor } from "./selectionCursor";
@@ -30,6 +32,7 @@ export type ListItemProps = {
   trailingLabel?: JSX.Element;
   actions?: JSX.Element;
   actionsOverlay?: boolean;
+  scrollLabel?: boolean;
   actionsPinned?: boolean;
   tooltip?: JSX.Element;
   tone?: "1" | "2" | "3";
@@ -124,6 +127,30 @@ function Leading(props: { leading?: JSX.Element; disclosure?: Disclosure; rowHov
   );
 }
 
+function ScrollingLabel(props: Pick<ListItemProps, "label" | "tone"> & { size: "nav" | "ui" }) {
+  const edges = scrollEdges("horizontal", 12);
+  const motion = createMotion();
+  const ended = signal(false);
+  watch(computed(edges.limit), (distance) => {
+    ended.set(false);
+    if (distance <= 0.5) return;
+    void motion.play({
+      keyframes: { translateX: [0, -distance] },
+      duration: Math.max(480, Math.round(distance * 1000 / 32)),
+      easing: "linear",
+    }).then(({ finished }) => { if (finished) ended.set(true); });
+    return () => motion.reset();
+  });
+  return (
+    <View class="min-w-0 flex-1 flex-row overflow-hidden whitespace-nowrap" onLayout={edges.view}
+      style={edges.style(ended() ? edges.limit() : edges.limit() / 2)}>
+      <View class="shrink-0 flex-row" testID="scrolling-label" onLayout={edges.content} style={motion.style}>
+        <Txt size={props.size} tone={props.tone ?? "2"} hoverTone="1">{props.label.replace(/[\r\n]+/g, " ")}</Txt>
+      </View>
+    </View>
+  );
+}
+
 function ListButton(props: ListItemProps) {
   const hovered = signal(false);
   const focused = signal(false);
@@ -172,7 +199,11 @@ function ListButton(props: ListItemProps) {
       </If>
       <Leading leading={props.leading} disclosure={props.disclosure} rowHovered={hovered()} rowFocused={focused()} />
       <If when={props.description} else={
-        <Txt size={labelSize} grow lines={1} fade tone={props.tone ?? "2"} hoverTone="1">{props.label}</Txt>
+        <If when={props.scrollLabel && hovered() && motionEnabled()} else={
+          <Txt size={labelSize} grow lines={1} fade tone={props.tone ?? "2"} hoverTone="1">{props.label}</Txt>
+        }>
+          <ScrollingLabel label={props.label} size={labelSize} tone={props.tone} />
+        </If>
       }>
         <View class="min-w-0 flex-1">
           <View class="min-w-0 flex-row items-baseline gap-1.5">

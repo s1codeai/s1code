@@ -109,7 +109,7 @@ test("Web shows provider versions without offering a desktop install", async ({ 
   const id = (key: string) => page.getByTestId(key);
   await page.goto("/");
   const update = id("sidebar-updates");
-  await expect(id("sidebar-updates-badge")).toBeVisible();
+  await expect(update).toBeVisible();
   await expect(update).toHaveText("");
   await expect(update).toHaveAccessibleName(/Update/);
   const sidebar = await id("sidebar").boundingBox();
@@ -119,18 +119,106 @@ test("Web shows provider versions without offering a desktop install", async ({ 
   expect(button.y).toBeCloseTo(settings.y);
   expect(button.width).toBeCloseTo(settings.width);
   expect(sidebar.x + sidebar.width - button.x - button.width).toBeCloseTo(settings.x - sidebar.x);
-  await update.click();
+  await update.hover();
+  await expect(id("updates-action-label")).toHaveText("Update all");
+  await expect(id("updates-preview")).toContainText("Fake Agent");
+  await expect(id("updates-preview")).toContainText("1.0.0 → 1.1.0");
+  await expect(id("updates-highlights")).toHaveCount(0);
+  await update.click({ button: "right" });
+  await expect(id("updates-preview")).toBeHidden();
+  await id("updates-show-details").click();
   const notice = id("updates-notice-popover");
   await expect(notice).toContainText("Fake Agent");
   await expect(notice).toContainText("1.0.0 → 1.1.0");
   await expect(notice).not.toContainText("s1code");
   await expect(id("updates-notice-start")).toBeEnabled({ timeout: 20000 });
-  await expect(id("updates-dialog")).toHaveCount(0);
+  await expect(id("confirm-dialog")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(notice).toHaveCount(0);
   await id("nav-settings").click();
   await id("settings-nav-providers").click();
   await expect(id("agents-update-all")).toBeEnabled();
+});
+
+test("pending updates show localized highlights on hover without changing the click action", async ({ page }) => {
+  const id = (key: string) => page.getByTestId(key);
+  await page.addInitScript(() => {
+    localStorage.setItem("nsh:dev.s1code.app:locale", "zh-CN");
+    const notes = [
+      "## 更新说明",
+      "* 重连后保留草稿 by @example in https://github.com/example/app/pull/45",
+      "* 记住窗口布局",
+      "* 优化滚动",
+      "* 恢复未读标记",
+      "* 修复文件预览",
+    ].join("\n");
+    localStorage.setItem("nsh:dev.s1code.app:app-updater-fixture",
+      JSON.stringify({ stable: { version: "9.1.0", notesByLocale: { "zh-CN": notes, en: "Other locale" } } }));
+  });
+  await page.goto("/");
+  const update = id("sidebar-updates");
+  const preview = id("updates-preview");
+  await update.hover();
+  await expect(preview).toContainText("9.1.0");
+  await expect(preview).toContainText("重连后保留草稿");
+  await expect(preview).not.toContainText("@example");
+  await expect(preview).not.toContainText("修复文件预览");
+  await expect(preview).toContainText("还有 1 项变化");
+  await expect(id("updates-notice-popover")).toHaveCount(0);
+  await id("nav-search").hover();
+  await expect(preview).toBeHidden();
+  await update.hover();
+  await expect(preview).toBeVisible();
+  await update.click({ button: "right" });
+  await id("updates-show-details").click();
+  await expect(id("updates-release-notes")).toContainText("修复文件预览");
+  await expect(id("updates-release-notes")).toContainText("#45");
+  await page.keyboard.press("Escape");
+  await expect(id("updates-notice-popover")).toBeHidden();
+  await update.hover();
+  await expect(preview).toBeVisible();
+  await update.click();
+  await expect(id("updates-ready")).toBeVisible();
+  await expect(id("confirm-dialog")).toHaveCount(0);
+  await id("nav-settings").click();
+  await id("settings-nav-about").click();
+  await id("about-check-updates").hover();
+  await expect(preview).toContainText("重连后保留草稿");
+  await expect(preview).toContainText("已就绪");
+  await id("about-update-details").click();
+  await expect(id("updates-release-notes")).toContainText("修复文件预览");
+  await expect(preview).toBeHidden();
+});
+
+test("a prepared update waits across settings and can be activated once from search", async ({ page }) => {
+  const id = (key: string) => page.getByTestId(key);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.addInitScript(() => {
+    localStorage.setItem("nsh:dev.s1code.app:app-updater-fixture", JSON.stringify({ stable: { version: "9.1.0" } }));
+  });
+  await page.clock.install();
+  await page.goto("/");
+  await id("nav-settings").click();
+  await id("settings-nav-about").click();
+  const action = id("about-check-updates");
+  await expect(action).toHaveText("Update all");
+  await action.click();
+  await expect(action).toHaveText("Restart and update");
+  await page.clock.fastForward(60_000);
+  await expect(action).toHaveText("Restart and update");
+  await expect(id("updates-floating")).toHaveCount(0);
+  await id("settings-nav-environment").click();
+  await expect(id("environments-update-all")).toHaveText("Restart and update");
+  await expect(page.getByTestId(/^update-machine-/)).toHaveCount(0);
+  await id("settings-back").click();
+  await expect(id("sidebar-updates")).toHaveAccessibleName("Restart and update");
+  await expect(id("updates-action-label").locator("span")).toHaveCSS("color", "rgb(255, 255, 255)");
+  await expect(id("sidebar-updates").locator("img").locator("..")).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await id("nav-search").click();
+  await id("search-command").getByRole("textbox").fill("Check for updates");
+  await id("search-dialog").getByText("Restart and update", { exact: true }).click();
+  await expect(id("toast")).toContainText("Updated s1code to 9.1.0.");
+  await expect(id("confirm-dialog")).toHaveCount(0);
 });
 
 test("a check with no offers can retry in About without adding a sidebar button", async ({ page }) => {

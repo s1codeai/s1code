@@ -4,10 +4,10 @@ use std::path::{Path, PathBuf};
 use s1_protocol::model::AgentKind;
 use s1_protocol::platform::canonicalize;
 use s1_protocol::update::InstallMethod;
-use s1_provider::{Env, LaunchCommand};
+use s1_provider::{Env, LaunchCommand, StartError};
 use serde::Deserialize;
 
-use super::process::probe;
+use super::process::{probe, probe_output};
 use crate::agent::path::{find_executable_in_env, is_executable_file};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -275,6 +275,77 @@ struct MiseInstall {
     active: Option<bool>,
 }
 
+async fn mise_which(mise: &Path, name: &str, env: &Env) -> Result<Option<PathBuf>, StartError> {
+    let mut offline = env.clone();
+    offline.insert("MISE_OFFLINE".into(), "1".into());
+    let failed = || StartError::Failed(format!("mise which {name}"));
+    let (code, output) = probe_output(mise, &["which", name], &offline)
+        .await
+        .ok_or_else(failed)?;
+    if code == 1 {
+        return Ok(None);
+    }
+    let path = Path::new(output.trim());
+    if code != 0 || !path.is_absolute() {
+        return Err(failed());
+    }
+    Ok(canonicalize(path)
+        .ok()
+        .filter(|target| !target.ends_with("mise") && is_executable_file(target)))
+}
+
+#[cfg(unix)]
+async fn next_executable(name: &str, env: &Env, inactive: &Path) -> Result<PathBuf, StartError> {
+    let missing = || StartError::NotInstalled(name.to_owned());
+    let path = env.get("PATH").ok_or_else(missing)?;
+    for candidate in crate::agent::path::executables(name, path) {
+        let Ok(real) = canonicalize(&candidate) else {
+            continue;
+        };
+        if real != inactive
+            && (!real.ends_with("mise") || mise_which(&real, name, env).await?.is_some())
+        {
+            return Ok(candidate);
+        }
+    }
+    Err(missing())
+}
+
+pub(crate) async fn resolve_provider(command: LaunchCommand) -> Result<LaunchCommand, StartError> {
+    #[cfg(unix)]
+    if let Some(binary) = Binary::find(&command)
+        && binary.real.ends_with("mise")
+        && let Some(name) = binary.resolved.file_name().and_then(|name| name.to_str())
+        && name != "mise"
+        && !name.starts_with('-')
+        && mise_which(&binary.real, name, &command.env)
+            .await?
+            .is_none()
+    {
+        if command.program != name {
+            return Err(StartError::NotInstalled(command.program));
+        }
+        let next = next_executable(name, &command.env, &binary.real).await?;
+        return Ok(LaunchCommand {
+            program: next.to_string_lossy().into_owned(),
+            ..command
+        });
+    }
+    Ok(command)
+}
+
+async fn mise_tool_name(mise: &Path, root: &Path, env: &Env) -> Option<String> {
+    let output = probe(mise, &["ls", "--json", "--installed"], env, &[0]).await?;
+    let tools: std::collections::BTreeMap<String, Vec<MiseInstall>> =
+        serde_json::from_str(&output).ok()?;
+    tools.into_iter().find_map(|(name, entries)| {
+        entries
+            .iter()
+            .any(|entry| entry.install_path == root)
+            .then_some(name)
+    })
+}
+
 async fn mise_install(installation: &mut Installation, tool_name: &str, can_upgrade: bool) -> bool {
     let Some(binary) = &installation.binary else {
         return false;
@@ -307,16 +378,20 @@ async fn mise_install(installation: &mut Installation, tool_name: &str, can_upgr
 
     installation.method = InstallMethod::Mise;
     installation.source = Source::None;
+    if !can_upgrade {
+        return true;
+    }
     let env = &installation.env;
-    let mise = tool("mise", env).or_else(|| shim.then(|| binary.real.clone()));
+    let mise = if shim {
+        Some(binary.real.clone())
+    } else {
+        tool("mise", env)
+    };
     let Some(mise) = mise else { return true };
     if shim && binary.resolved.file_name().and_then(|name| name.to_str()) != Some(tool_name) {
         return true;
     }
-    let Some(active) = probe(&mise, &["which", tool_name], env, &[0])
-        .await
-        .and_then(|text| canonicalize(text.trim()).ok())
-    else {
+    let Ok(Some(active)) = mise_which(&mise, tool_name, env).await else {
         return true;
     };
     let Some(list) = probe(
@@ -342,7 +417,6 @@ async fn mise_install(installation: &mut Installation, tool_name: &str, can_upgr
     if actual != &active
         || entry.active != Some(true)
         || entry.requested_version.as_deref() != Some("latest")
-        || !can_upgrade
         || !(shim
             || root
                 .parent()
@@ -350,19 +424,8 @@ async fn mise_install(installation: &mut Installation, tool_name: &str, can_upgr
     {
         return true;
     }
-    let configured = probe(&mise, &["ls", "--json", "--installed"], env, &[0])
+    let configured = mise_tool_name(&mise, &entry.install_path, env)
         .await
-        .and_then(|text| {
-            serde_json::from_str::<std::collections::BTreeMap<String, Vec<MiseInstall>>>(&text).ok()
-        })
-        .and_then(|tools| {
-            tools.into_iter().find_map(|(name, entries)| {
-                entries
-                    .iter()
-                    .any(|candidate| candidate.install_path == entry.install_path)
-                    .then_some(name)
-            })
-        })
         .unwrap_or_else(|| tool_name.to_owned());
     if configured.starts_with('-') {
         return true;
@@ -652,28 +715,19 @@ impl Installation {
             manual_command: None,
             env: command.env.clone(),
         };
-        let mise = match kind {
-            AgentKind::Claude => Some(("claude", true)),
-            AgentKind::Codex => Some(("codex", true)),
-            AgentKind::Pi => Some(("pi", true)),
-            AgentKind::Opencode => Some((
-                "opencode",
-                version.is_some_and(|version| version.major >= 2),
-            )),
-            AgentKind::Acp | AgentKind::Agy | AgentKind::Dsh | AgentKind::Fake => None,
+        let can_upgrade = match kind {
+            AgentKind::Claude | AgentKind::Codex | AgentKind::Pi => true,
+            AgentKind::Opencode => version.is_some_and(|version| version.major >= 2),
+            AgentKind::Agy | AgentKind::Dsh => false,
+            AgentKind::Acp | AgentKind::Fake => return installation,
         };
-        if let Some((tool, can_upgrade)) = mise
-            && mise_install(&mut installation, tool, can_upgrade).await
-        {
+        if mise_install(&mut installation, kind.as_str(), can_upgrade).await {
             return installation;
         }
         let Some(binary) = installation.binary.clone() else {
             return installation;
         };
         let env = &installation.env;
-        if matches!(kind, AgentKind::Acp | AgentKind::Fake) {
-            return installation;
-        }
         if binary
             .paths()
             .iter()

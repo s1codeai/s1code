@@ -1,13 +1,12 @@
 import { t } from "nsh/i18n";
-import { joinParts, tn } from "../../i18n/format";
-import { shortPath } from "../../shared/names";
+import { joinParts } from "../../i18n/format";
 import type { PullRequestView, ThreadView } from "../../store/types";
 import type { Tone } from "../../ui/styles";
 import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 
 export type PullRequestMarkState = { icon: ReturnType<typeof pullRequestIcon>; tone: Tone; extra: number };
 
-export type GitHintKind = "setup" | "problem" | "pr" | "ahead" | "dirty" | "clean";
+export type GitHintKind = "setup" | "problem" | "pr" | "sync" | "dirty" | "files" | "clean" | "unknown";
 
 type PullRequestBucket = "open" | "merged" | "closed";
 
@@ -49,33 +48,17 @@ export function pullRequestsLabel(pullRequests: PullRequestView[]): string {
   return t("sidebar.git.pullRequests", { count: pullRequests.length, states: joinParts(states) });
 }
 
-function unpushed(thread: ThreadView): number {
-  const status = thread.gitStatus;
-  if (!status) return 0;
-  if (status.hasUpstream) return status.ahead;
-  const lines = status.branchChanges?.lines;
-  return lines && lines.insertions + lines.deletions > 0 ? Math.max(status.ahead, 1) : 0;
-}
-
 export function gitHintKind(thread: ThreadView): GitHintKind | null {
   const setup = thread.worktreeSetup;
-  if (setup && setup !== "failed" && setup !== "cancelled" && setup !== "sparsePatternsUnavailable") return "setup";
-  if (thread.worktreeRecovery || setup === "failed" || (thread.worktreePath && checkoutMismatch(thread))) return "problem";
+  if (thread.worktreeRemoved || thread.worktreeRecovery || setup === "failed") return "problem";
+  if (setup && setup !== "cancelled" && setup !== "sparsePatternsUnavailable") return "setup";
+  if (thread.worktreePath && checkoutMismatch(thread)) return "problem";
+  const status = thread.gitStatus;
+  const lines = status?.workingTree;
+  if (lines && lines.insertions + lines.deletions > 0) return "dirty";
+  if (status && status.dirtyFiles > 0) return "files";
+  if (status && (status.ahead > 0 || status.behind > 0)) return "sync";
   if (threadPullRequests(thread).length > 0) return "pr";
-  if (!thread.worktreePath) return null;
-  if (unpushed(thread) > 0) return "ahead";
-  if ((thread.gitStatus?.dirtyFiles ?? 0) > 0) return "dirty";
-  return "clean";
-}
-
-export function gitHintLabel(thread: ThreadView, kind: GitHintKind, checkout: string): string {
-  const labels: Record<GitHintKind, () => string> = {
-    setup: () => t("sidebar.git.setup"),
-    problem: () => checkout,
-    pr: () => pullRequestsLabel(threadPullRequests(thread)),
-    ahead: () => [tn("sidebar.git.ahead", unpushed(thread)), checkout].join(" · "),
-    dirty: () => [tn("sidebar.git.dirty", thread.gitStatus?.dirtyFiles ?? 0), checkout].join(" · "),
-    clean: () => t("sidebar.checkoutLocation", { checkout, path: shortPath(thread.worktreePath ?? "").split(/[\\/]/).slice(-3).join("/") }),
-  };
-  return labels[kind]();
+  if (status) return "clean";
+  return thread.worktreePath || thread.branch ? "unknown" : null;
 }

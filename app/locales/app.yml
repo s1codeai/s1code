@@ -1084,6 +1084,10 @@ time.hoursMinutes:
   en: "%{h}h %{m}m"
   zh-CN: "%{h} 小时 %{m} 分"
 
+time.ago:
+  en: "%{time} ago"
+  zh-CN: "%{time}前"
+
 time.justNow:
   en: "Just now"
   zh-CN: "刚刚"
@@ -5124,18 +5128,27 @@ host.hideHour:
 host.hideTomorrow:
   en: "Until tomorrow"
   zh-CN: "到明天"
-sidebar.checkoutLocation:
-  en: "%{checkout} · %{path}"
-  zh-CN: "%{checkout} · %{path}"
 sidebar.checkoutMismatch:
   en: "Expected %{expected} · Checked out %{actual}"
   zh-CN: "预期 %{expected} · 当前检出 %{actual}"
+sidebar.git.mismatch:
+  en: "Wrong branch"
+  zh-CN: "分支不符"
 sidebar.checkoutShared:
   en: "%{branch} · Shared by %{count} threads"
   zh-CN: "%{branch} · %{count} 个对话共用"
 sidebar.git.setup:
-  en: "Setting up the worktree"
-  zh-CN: "正在准备 worktree"
+  en: "Setting up"
+  zh-CN: "准备中"
+sidebar.git.unavailable:
+  en: "Checkout failed"
+  zh-CN: "检出异常"
+sidebar.git.unknown:
+  en: "Status unknown"
+  zh-CN: "状态未知"
+sidebar.git.prState:
+  en: "%{state} %{number}"
+  zh-CN: "%{state} %{number}"
 sidebar.git.pullRequest:
   en: "Pull request #%{number} · %{state}"
   zh-CN: "拉取请求 #%{number} · %{state}"
@@ -5155,10 +5168,10 @@ sidebar.git.more:
   en: "+%{count}"
   zh-CN: "+%{count}"
 sidebar.subagentsWaiting.one:
-  en: "%{count} subagent waiting for approval"
+  en: "%{count} pending approval"
   zh-CN: "%{count} 个子任务等待审批"
 sidebar.subagentsWaiting.other:
-  en: "%{count} subagents waiting for approval"
+  en: "%{count} pending approval"
   zh-CN: "%{count} 个子任务等待审批"
 sidebar.subagentsFailed.one:
   en: "%{count} subagent failed"
@@ -5172,18 +5185,6 @@ sidebar.subagentsRunning.one:
 sidebar.subagentsRunning.other:
   en: "%{count} subagents running"
   zh-CN: "%{count} 个子任务运行中"
-sidebar.git.ahead.one:
-  en: "%{count} unpushed commit"
-  zh-CN: "%{count} 个提交未推送"
-sidebar.git.ahead.other:
-  en: "%{count} unpushed commits"
-  zh-CN: "%{count} 个提交未推送"
-sidebar.git.dirty.one:
-  en: "%{count} uncommitted file"
-  zh-CN: "%{count} 个文件未提交"
-sidebar.git.dirty.other:
-  en: "%{count} uncommitted files"
-  zh-CN: "%{count} 个文件未提交"
 worktree.checkedBase:
   en: "Compared with %{ref}"
   zh-CN: "与 %{ref} 对比"
@@ -8819,10 +8820,6 @@ updates.view:
   en: "View updates"
   zh-CN: "查看更新"
 
-updates.remoteApps:
-  en: "Remote s1code apps"
-  zh-CN: "远端 s1code 应用"
-
 updates.updateAll:
   en: "Update all"
   zh-CN: "全部更新"
@@ -8863,37 +8860,13 @@ updates.availableItems:
   en: "Updates available: %{items}"
   zh-CN: "可更新：%{items}"
 
-updates.updateApp:
-  en: "Update s1code"
-  zh-CN: "更新 s1code"
-
 updates.updateAgents:
   en: "Update providers"
   zh-CN: "更新提供方"
 
-updates.updateAgent:
-  en: "Update provider"
-  zh-CN: "更新提供方"
-
-updates.updateMachines:
-  en: "Update machines"
-  zh-CN: "更新环境"
-
 updates.machines:
   en: "Machines"
   zh-CN: "运行环境"
-
-updates.updateDaemons:
-  en: "Update daemons"
-  zh-CN: "更新系统服务"
-
-updates.updateDaemon:
-  en: "Update daemon"
-  zh-CN: "更新系统服务"
-
-updates.system:
-  en: "System services · Daemon"
-  zh-CN: "系统服务 · Daemon"
 
 updates.providers:
   en: "Provider CLIs"
@@ -8939,10 +8912,6 @@ updates.partial:
   en: "Some updates failed"
   zh-CN: "部分更新失败"
 
-updates.postponed:
-  en: "Restart postponed. You can resume from Updates."
-  zh-CN: "已推迟重启，可从更新入口继续。"
-
 updates.appInstalled:
   en: "Updated s1code to %{version}."
   zh-CN: "s1code 已更新至 %{version}。"
@@ -8954,10 +8923,6 @@ updates.failure.wrongAppVersion:
 updates.group:
   en: "Updates"
   zh-CN: "更新"
-
-updates.checkFailed:
-  en: "Could not check daemon releases. %{reason}"
-  zh-CN: "无法检查 Daemon 发布版本。%{reason}"
 
 updates.current:
   en: "Nothing to update."
@@ -8976,8 +8941,32 @@ updates.daemonVersion:
   zh-CN: "Daemon %{version}"
 
 updates.appPlan:
-  en: "s1code will restart after the updates finish. You can postpone the restart."
-  zh-CN: "更新完成后 s1code 将自动重启，可在倒计时期间推迟。"
+  en: "After downloading, choose when to restart and update all environments."
+  zh-CN: "下载完成后，由你决定何时重启并更新所有环境。"
+
+updates.progress.ready:
+  en: "Ready"
+  zh-CN: "已就绪"
+
+updates.ready:
+  en: "Ready to restart"
+  zh-CN: "已就绪，等待你重启"
+
+updates.restartAndUpdate:
+  en: "Restart and update"
+  zh-CN: "重启并更新"
+
+updates.restartTitle:
+  en: "Restart and interrupt running threads?"
+  zh-CN: "要重启并中断运行中的对话吗？"
+
+updates.restartAnyway:
+  en: "Restart anyway"
+  zh-CN: "仍然重启"
+
+updates.details:
+  en: "Update details"
+  zh-CN: "更新详情"
 
 updates.agentSkipped:
   en: "%{agent} needs a manual update or is already updating."
@@ -8998,14 +8987,6 @@ updates.interrupted.one:
 updates.interrupted.other:
   en: "%{count} running threads will be interrupted."
   zh-CN: "将中断 %{count} 个运行中的对话。"
-
-updates.later:
-  en: "Later"
-  zh-CN: "稍后"
-
-updates.retryFailed:
-  en: "Retry failed updates"
-  zh-CN: "重试失败的更新"
 
 updates.retry:
   en: "Retry"
@@ -9031,10 +9012,6 @@ updates.restartBundled:
   en: "Restart the local daemon to use %{target}."
   zh-CN: "重启本机 Daemon 以使用 %{target}。"
 
-updates.restartIn:
-  en: "Restart in %{seconds}s"
-  zh-CN: "%{seconds} 秒后重启"
-
 updates.copyCommand:
   en: "Copy update command"
   zh-CN: "复制更新命令"
@@ -9051,21 +9028,13 @@ updates.resultAgents.other:
   en: "%{count} providers"
   zh-CN: "%{count} 个提供方"
 
-updates.resultDaemons.one:
-  en: "%{count} daemon"
-  zh-CN: "%{count} 个系统服务"
+updates.resultEnvironments.one:
+  en: "%{count} environment"
+  zh-CN: "%{count} 个环境"
 
-updates.resultDaemons.other:
-  en: "%{count} daemons"
-  zh-CN: "%{count} 个系统服务"
-
-updates.resultDesktops.one:
-  en: "%{count} s1code desktop app"
-  zh-CN: "%{count} 个 s1code 桌面应用"
-
-updates.resultDesktops.other:
-  en: "%{count} s1code desktop apps"
-  zh-CN: "%{count} 个 s1code 桌面应用"
+updates.resultEnvironments.other:
+  en: "%{count} environments"
+  zh-CN: "%{count} 个环境"
 
 updates.resultUpdated:
   en: "Updated %{targets}."
@@ -9088,8 +9057,8 @@ updates.machinesFailed:
   zh-CN: "%{count} 台更新失败"
 
 updates.progressCount:
-  en: "%{done} of %{total} updated"
-  zh-CN: "%{total} 台中已更新 %{done} 台"
+  en: "%{done} of %{total} ready"
+  zh-CN: "%{total} 台中已有 %{done} 台就绪"
 
 updates.slow:
   en: "%{status} · %{time}. This is taking longer than usual."
@@ -9150,6 +9119,26 @@ updates.channelUnavailable:
 updates.channelHint:
   en: "Switching channels never downgrades; it takes effect on the next newer release."
   zh-CN: "切换通道不会降级，将在目标通道出现更高版本时生效。"
+
+updates.previewHint:
+  en: "Right-click for update details"
+  zh-CN: "右键查看更新详情"
+
+updates.moreChanges.one:
+  en: "%{count} more change"
+  zh-CN: "还有 %{count} 项变化"
+
+updates.moreChanges.other:
+  en: "%{count} more changes"
+  zh-CN: "还有 %{count} 项变化"
+
+updates.moreTargets.one:
+  en: "%{count} more update"
+  zh-CN: "另有 %{count} 项更新"
+
+updates.moreTargets.other:
+  en: "%{count} more updates"
+  zh-CN: "另有 %{count} 项更新"
 
 updates.releaseNotes:
   en: "Release notes"

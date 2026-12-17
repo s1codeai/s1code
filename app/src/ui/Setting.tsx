@@ -153,17 +153,17 @@ export function SettingHeroRow(props: {
   children?: JSX.Element;
 }) {
   return (
-    <View testID={props.testID} class="mx-3 flex-row items-center gap-3 border-t border-line-1 py-3.5">
+    <View testID={props.testID} class="mx-3 flex-row flex-wrap items-center gap-3 border-t border-line-1 py-3.5">
       {props.leading}
-      <View class="min-w-0 flex-1 gap-0.5">
+      <View class="min-w-[160px] flex-1 gap-0.5">
         <View class="min-w-0 flex-row items-center gap-2">
           <Txt weight="medium" lines={1} shrink>{props.title}</Txt>
           {props.titleTrailing}
         </View>
-        <StatusLine status={props.status} hint={props.description} />
+        <StatusLine status={props.status} hint={props.description} multiline={isNarrow()} />
       </View>
       <If when={props.children}>
-        <View class="shrink-0 flex-row items-center gap-1.5">{props.children}</View>
+        <View class="ml-auto shrink-0 flex-row items-center gap-1.5">{props.children}</View>
       </If>
     </View>
   );

@@ -7,7 +7,7 @@ import { updates } from "../../store/updates";
 import type { UpdateRunView } from "../../store/types";
 import type { Status } from "../../ui/Status";
 import { machineNotice } from "./notice";
-import { appUpdateLabel, desktopTarget, progressText, updateMachineName } from "./presentation";
+import { appUpdateLabel, progressText, updateMachineName } from "./presentation";
 import { runFailures } from "./results";
 
 export type RunMachine = UpdateRunView["machines"][number];
@@ -19,15 +19,14 @@ export const visibleUpdateRun = () => {
   return run && (run.phase !== "finished" || run.failed) ? run : undefined;
 };
 
-export const checkingUpdates = () => updates().loadingAgents || updates().loadingApp || updates().loadingRelease;
+export const checkingUpdates = () => updates().loadingAgents || updates().loadingApp;
 
 export function noticeTargets(): string[] {
   const view = updates();
   const machines = view.machines.filter(machineNotice);
   return [
     view.appTarget && (view.appCanInstall || view.appUrl) ? t("updates.noticeVersion", { item: appUpdateLabel(view), version: view.appTarget }) : "",
-    machines.some(desktopTarget) ? t("updates.remoteApps") : "",
-    machines.some((machine) => !desktopTarget(machine)) ? t("updates.system") : "",
+    machines.length ? tn("updates.summaryMachines", machines.length) : "",
     view.hasAgents ? t("updates.providers") : "",
   ].filter(Boolean);
 }
@@ -48,7 +47,7 @@ export function updateSummary(): string {
 }
 
 export function activeMachines(run: UpdateRunView): RunMachine[] {
-  return run.machines.filter((row) => row.progress !== "done" && row.progress !== "failed");
+  return run.machines.filter((row) => row.progress !== "done" && row.progress !== "failed" && row.progress !== "ready");
 }
 
 export function runClock() {
@@ -56,7 +55,7 @@ export function runClock() {
   const clock = pending();
   const phase = computed(() => visibleUpdateRun()?.phase);
   watch(phase, (value) => {
-    if (!value || value === "finished") return;
+    if (!value || value === "finished" || value === "ready") return;
     now.set(Date.now());
     clock.every(1_000, () => now.set(Date.now()));
     return clock.cancel;
@@ -71,17 +70,20 @@ export function slowMachine(run: UpdateRunView, now: number): RunMachine | undef
 }
 
 export function runLabel(run: UpdateRunView, now: number, slow?: RunMachine): string {
-  if (run.phase === "countdown" && run.restartAt) {
-    return t("updates.restartIn", { seconds: Math.max(0, Math.ceil((run.restartAt - now) / 1_000)) });
+  if (run.phase === "ready") return run.interrupted ? tn("updates.interrupted", run.interrupted) : t("updates.ready");
+  if (run.phase === "installing") {
+    const active = activeMachines(run);
+    if (active.some((row) => row.progress === "agents")) return progressText("agents");
+    return progressText("restarting");
   }
-  if (run.phase === "installing") return t("updates.progress.restarting");
   if (slow) return updateMachineName(slow.envId, slow.label);
   if (run.phase === "updating") {
-    const active = activeMachines(run);
+    const active = activeMachines(run).filter((row) => row.progress !== "waiting");
     const [first] = active;
-    if (first && active.length === 1 && first.progress !== "waiting") return progressText(first.progress);
+    if (first && active.length === 1) return progressText(first.progress);
+    if (first && active.every((row) => row.progress === "agents")) return progressText("agents");
     if (!active.length && run.appTarget) return progressText("downloading");
-    return t("updates.progressCount", { done: run.done, total: run.machines.length });
+    return t("updates.progressCount", { done: run.machines.filter((row) => row.progress === "ready").length, total: run.machines.length });
   }
   const failed = run.machines.filter((row) => row.progress === "failed");
   const [only] = failed;
@@ -92,7 +94,7 @@ export function runLabel(run: UpdateRunView, now: number, slow?: RunMachine): st
 
 export function runPercent(run: UpdateRunView): number | undefined {
   if (run.phase !== "updating") return undefined;
-  const active = activeMachines(run);
+  const active = activeMachines(run).filter((row) => row.progress !== "waiting");
   if (active.length === 0) return run.appPercent ?? undefined;
   const [only] = active;
   return active.length === 1 && only?.progress === "downloading" ? only.percent ?? undefined : undefined;
@@ -116,6 +118,6 @@ export function runStatus(run: UpdateRunView, now: number): Status {
       testID: "updates-run-line",
     };
   }
-  if (run.phase === "countdown") return { tone: "warning", text: runLabel(run, now), testID: "updates-run-line" };
+  if (run.phase === "ready") return { tone: run.interrupted ? "warning" : "neutral", text: runLabel(run, now), testID: "updates-run-line" };
   return { tone: "busy", text: runText(run, now), percent: runPercent(run), testID: "updates-run-line" };
 }

@@ -7,11 +7,11 @@ use s1_protocol::model::{
 use s1_provider::{BoxFuture, LaunchCommand, ProviderStatus};
 
 use super::{Launcher, Limits};
-use crate::agent::maintenance::Inspection;
+use crate::agent::maintenance::{Inspection, resolve_provider};
 use crate::agent::path::{agent_home, find_executable_in_env};
 use crate::sync::LockExt;
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(super) struct Probe {
     pub(super) status: ProviderStatus,
     pub(super) checked_at: Timestamp,
@@ -182,7 +182,7 @@ impl Launcher {
                 }
                 let inspection = previous.and_then(|p| p.inspection.clone());
                 let provider = self.provider(&spec)?;
-                let command = self.command(&spec, &settings);
+                let command = self.configured_command(&spec, &settings);
                 let shadow_home = settings
                     .provider_instances
                     .get(&spec.id)
@@ -194,40 +194,47 @@ impl Launcher {
                 let maintenance = self.maintenance.clone();
                 let agent_id = spec.id.clone();
                 Some((spec.id, async move {
-                    match command {
-                        Ok(command) => {
-                            let _work = maintenance.work(&agent_id, Some(&command)).await;
-                            let location = ProbeLocation::read(kind, &command);
-                            let status = provider.probe(command.clone()).await;
-                            let inspection = if limits_only.is_some() {
-                                inspection
-                            } else if status.installed {
-                                Some(
-                                    maintenance
-                                        .inspect(
-                                            &agent_id,
-                                            kind,
-                                            &command,
-                                            status.version.as_deref(),
-                                            custom,
-                                            checks,
-                                        )
-                                        .await,
-                                )
-                            } else {
-                                None
-                            };
-                            (status, false, location, inspection)
-                        }
+                    let command = match command {
+                        Ok(command) => command,
                         Err(error) => {
                             tracing::warn!(%error, "cannot prepare provider command");
-                            (
-                                ProviderStatus::default(),
-                                shadow_home,
-                                ProbeLocation::default(),
-                                None,
-                            )
+                            return Probe {
+                                shadow_home_invalid: shadow_home,
+                                ..Probe::default()
+                            };
                         }
+                    };
+                    let Ok(command) = resolve_provider(command).await.inspect_err(|error| {
+                        tracing::warn!(%agent_id, %error, "cannot resolve provider executable");
+                    }) else {
+                        return Probe::default();
+                    };
+                    let _work = maintenance.work(&agent_id, Some(&command)).await;
+                    let location = ProbeLocation::read(kind, &command);
+                    let status = provider.probe(command.clone()).await;
+                    let inspection = if limits_only.is_some() {
+                        inspection
+                    } else if status.installed {
+                        Some(
+                            maintenance
+                                .inspect(
+                                    &agent_id,
+                                    kind,
+                                    &command,
+                                    status.version.as_deref(),
+                                    custom,
+                                    checks,
+                                )
+                                .await,
+                        )
+                    } else {
+                        None
+                    };
+                    Probe {
+                        status,
+                        location,
+                        inspection,
+                        ..Probe::default()
                     }
                 }))
             })
@@ -242,17 +249,11 @@ impl Launcher {
                 .collect();
             let mut changed = false;
             for (id, handle) in handles {
-                let Ok((status, shadow_error, location, inspection)) = handle.await else {
+                let Ok(mut probe) = handle.await else {
                     statuses.locked().clear_pending(&id, generation);
                     continue;
                 };
-                let probe = Probe {
-                    status,
-                    checked_at: now_ms(),
-                    shadow_home_invalid: shadow_error,
-                    location,
-                    inspection,
-                };
+                probe.checked_at = now_ms();
                 changed |= statuses.locked().settle(id, generation, probe, &limits);
             }
             changed
