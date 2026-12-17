@@ -5,6 +5,7 @@ import type { QuestionOptionView, QuestionView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Glyph } from "../../ui/Glyph";
 import { Icon } from "../../ui/Icon";
+import { Swap } from "../../ui/motion";
 import { IconButton } from "../../ui/IconButton";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
@@ -19,6 +20,7 @@ export type QuestionDockProps = {
   flow: QuestionFlow;
   agent: string;
   disabled: boolean;
+  onFold: () => void;
 };
 
 function OptionMark(props: { multi: boolean; selected: boolean }) {
@@ -93,11 +95,9 @@ export function QuestionDock(props: QuestionDockProps) {
     shown.set(question);
     page.set({ index: props.flow.index(), count: props.flow.questions().length });
   });
-  const collapsedId = signal<string>();
-  const collapsed = () => collapsedId() !== undefined && collapsedId() === shown()?.id;
   const shortcuts = () => {
     const question = props.flow.active();
-    return question && !props.disabled && !collapsed() && scope.role === "main" ? Math.min(question.options.length, SHORTCUT_LIMIT) : 0;
+    return question && !props.disabled && scope.role === "main" ? Math.min(question.options.length, SHORTCUT_LIMIT) : 0;
   };
   watch(shortcuts, (count) => {
     if (count === 0) return;
@@ -113,78 +113,82 @@ export function QuestionDock(props: QuestionDockProps) {
       held();
     };
   });
-  const summary = () => {
-    const question = shown();
-    if (!question) return "";
-    return collapsed() ? question.question : questionTopic(question.header);
-  };
   return (
     <If when={shown()}>
       {(question) => (
         <Frame kind="dock-flush" testID={scopedTestId(scope, "question-dock")}>
-          <View class="w-full overflow-hidden rounded-t-(--radius-dock)" classList={{ "rounded-b-(--radius-dock)": collapsed() }}>
+          <View class="w-full overflow-hidden rounded-t-(--radius-dock)">
             <Pressable
               shape="row"
-              label={collapsed() ? t("question.expand") : t("question.collapse")}
-              expanded={!collapsed()}
+              label={t("question.collapse")}
+              expanded
               highlightSelected={false}
-              onPress={() => collapsedId.set(collapsed() ? undefined : question().id)}
+              onPress={props.onFold}
               testID="question-toggle"
             >
               <View class="min-h-9 w-full flex-row items-center gap-2 pl-3 pr-2.5">
                 <Glyph kind="focus" />
                 <Txt weight="medium" lines={1}>{t("question.asking", { agent: props.agent })}</Txt>
-                <Txt tone="3" lines={1} grow testID="question-summary">{summary()}</Txt>
+                <Txt tone="3" lines={1} grow testID="question-summary">{questionTopic(question().header)}</Txt>
                 <If when={page().count > 1}>
                   <Progress index={page().index} count={page().count} />
                 </If>
-                <Icon name={collapsed() ? "chevron-right" : "chevron-down"} size={14} tone="3" hoverTone="1" />
+                <Icon name="chevron-down" size={14} tone="3" hoverTone="1" />
               </View>
             </Pressable>
           </View>
-          <If when={!collapsed()}>
-            <Scroll smoothWheel class="max-h-[360px]" contentClass="pb-2.5 pl-[34px] pr-2.5">
-              <Txt size="nav" weight="medium" tone="1" testID="question-text">{question().question}</Txt>
-              <If when={question().options.length > 0}>
-                <Txt size="small" tone="4" testID="question-hint">{question().multiSelect ? t("question.pickMany") : t("question.pickOne")}</Txt>
-                <View class="-ml-[32px] mt-2 gap-px">
-                  <Each of={question().options} key={(option) => option.label}>
-                    {(option, index) => (
-                      <OptionRow
-                        question={question()}
-                        option={option()}
-                        index={index()}
-                        draft={props.flow.draft()}
-                        disabled={props.disabled}
-                        onChoose={props.flow.choose}
-                      />
-                    )}
-                  </Each>
-                </View>
-              </If>
-            </Scroll>
-          </If>
+          <Scroll smoothWheel class="max-h-[360px]" contentClass="pb-2.5 pl-[34px] pr-2.5">
+            <Txt size="nav" weight="medium" tone="1" testID="question-text">{question().question}</Txt>
+            <If when={question().options.length > 0}>
+              <Txt size="small" tone="4" testID="question-hint">{question().multiSelect ? t("question.pickMany") : t("question.pickOne")}</Txt>
+              <View class="-ml-[32px] mt-2 gap-px">
+                <Each of={question().options} key={(option) => option.label}>
+                  {(option, index) => (
+                    <OptionRow
+                      question={question()}
+                      option={option()}
+                      index={index()}
+                      draft={props.flow.draft()}
+                      disabled={props.disabled}
+                      onChoose={props.flow.choose}
+                    />
+                  )}
+                </Each>
+              </View>
+            </If>
+          </Scroll>
         </Frame>
       )}
     </If>
   );
 }
 
-export function QuestionActions(props: { flow: QuestionFlow; disabled: boolean; stop?: { testID: string; onPress: () => void } }) {
+export function QuestionActions(props: {
+  flow: QuestionFlow;
+  disabled: boolean;
+  busy: boolean;
+  failed?: string;
+  stop?: { testID: string; onPress: () => void };
+}) {
   return (
     <View class="flex-row items-center gap-1.5">
       <If when={props.flow.index() > 0}>
-        <Button variant="outline" label={t("question.previous")} disabled={props.disabled} onPress={props.flow.back} testID="question-back" />
+        <Button round label={t("question.previous")} disabled={props.disabled} onPress={props.flow.back} testID="question-back" />
       </If>
-      <Button
-        variant="solid"
-        label={props.flow.primaryLabel()}
-        disabled={props.disabled || !props.flow.ready()}
-        onPress={props.flow.advance}
-        testID="question-submit"
-      />
+      <Swap value={props.flow.primaryLabel()}>
+        <Button
+          round
+          variant="solid"
+          label={props.flow.primaryLabel()}
+          busy={props.busy}
+          failed={props.failed}
+          disabled={props.disabled || !props.flow.ready()}
+          onPress={props.flow.advance}
+          testID="question-submit"
+        />
+      </Swap>
       <If when={props.stop}>
-        {(stop) => <IconButton icon="stop" variant="solid" size={24} iconSize={14} label={t("composer.stop")} tip={{ placement: "top" }} onPress={stop().onPress} testID={stop().testID} />}
+        {(stop) => <IconButton icon="stop" variant="solid" size={28} label={t("composer.stop")} tip={{ placement: "top" }} onPress={stop().onPress} testID={stop().testID} />}
       </If>
     </View>
   );

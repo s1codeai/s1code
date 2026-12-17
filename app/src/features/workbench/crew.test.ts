@@ -51,7 +51,7 @@ test("crew keeps live descendants when their parent is archived and uses current
   expect(rows.map((row) => [row.thread.threadId, row.progress])).toEqual([["g1", "Reading the parser"]]);
 });
 
-test("a subagent waiting on the user reads as waiting without counting a request", () => {
+test("a child waiting on the user reads as waiting without counting a request", () => {
   const root = thread("root", undefined);
   const child = thread("c1", "root", { status: "completed", waitingOnUser: true, background: [] });
   const [member] = crewMembers(root, [root, child], [], true);

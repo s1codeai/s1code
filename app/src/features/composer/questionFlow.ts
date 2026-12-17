@@ -11,7 +11,6 @@ export type QuestionFlowOptions = {
   item: () => ItemView | undefined;
   key: () => string | undefined;
   locked: () => boolean;
-  busy: () => boolean;
   onSubmit: (key: string, answers: AnswerView[]) => void;
   onDisplace: (text: string) => void;
 };
@@ -62,11 +61,7 @@ export function createQuestionFlow(options: QuestionFlowOptions) {
   };
   const type = (text: string) => setDraft(typeAnswer(draft(), text));
   const ready = () => !options.locked() && (isLast() ? complete() : canAdvance());
-  const primaryLabel = () => {
-    if (options.busy()) return t("question.submitting");
-    if (!isLast()) return t("question.next");
-    return index() > 0 ? t("question.submitAll") : t("question.submit");
-  };
+  const primaryLabel = () => isLast() ? t("question.submit") : t("question.next");
   const placeholder = () => (active()?.options.length ? t("question.other") : t("question.answer"));
   return { questions, index, active, draft, isLast, ready, choose, type, back, advance, primaryLabel, placeholder };
 }

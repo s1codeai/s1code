@@ -56,3 +56,21 @@ export function sustained(source: () => boolean, ms: number, since: () => number
   });
   return () => shown();
 }
+
+export type Moment<T> = { value: Accessor<T | undefined>; show: (value: T) => void; clear: () => void };
+
+export function moment<T>(ms: number): Moment<T> {
+  const shown = signal<T | undefined>(undefined);
+  const timer = pending();
+  return {
+    value: () => shown(),
+    show(value) {
+      shown.set(value);
+      timer.after(ms, () => shown.set(undefined));
+    },
+    clear() {
+      timer.cancel();
+      shown.set(undefined);
+    },
+  };
+}

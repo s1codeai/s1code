@@ -152,8 +152,8 @@ test("Restoring local branch drift and switching intentionally through the picke
   await expect(trigger).toContainText("web-picker-branch");
   await page.getByTestId("composer-input").click();
   await page.keyboard.insertText("Continue on the original branch");
-  await expect(page.getByTestId("branch-drift")).toContainText("Branch changed from main");
-  await page.getByTestId("branch-drift-restore").click();
+  await expect(page.getByTestId("branch-drift")).toHaveText("Switch back to main");
+  await page.getByTestId("branch-drift").click();
   await expect(trigger).toContainText("main");
   await expect(page.getByTestId("branch-drift")).toHaveCount(0);
 

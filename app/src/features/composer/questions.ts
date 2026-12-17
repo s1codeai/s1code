@@ -25,6 +25,10 @@ export function dropFlow(key: string) {
   flows.set(next);
 }
 
+export function flowText(key: string): string {
+  return Object.values(flowOf(key).drafts).map((draft) => draft.custom.trim()).filter(Boolean).join("\n\n");
+}
+
 export function draftFor(flow: Flow, question: QuestionView | undefined): Draft {
   return (question && flow.drafts[question.id]) || emptyDraft;
 }

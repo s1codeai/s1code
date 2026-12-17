@@ -213,17 +213,17 @@ test("a blocked send shows exactly once and a second draft stays editable", asyn
   await page.keyboard.insertText("Still editing");
   expect(sent).toEqual(["First waiting message"]);
   gate.resolve();
-  const queue = page.getByTestId("queued-messages");
-  await expect(queue).toContainText("Second waiting message");
-  await expect(queue).toContainText("First waiting message");
+  const queue = page.getByTestId("queued-message").filter({ visible: true });
+  await expect(queue).toContainText(["First waiting message", "Second waiting message"]);
   await expect(chat.getByTestId(/^bubble-local/).filter({ visible: true })).toHaveCount(0);
   await expect(page.getByTestId("composer-input")).toContainText("Still editing");
   expect(sent).toEqual(["First waiting message", "Second waiting message"]);
   await input.press("ControlOrMeta+a");
   await input.press("Backspace");
   const stop = page.getByTestId("stop");
-  for (const message of sent) {
+  for (const [index, message] of sent.entries()) {
     await stop.click();
+    await expect(queue).toHaveCount(sent.length - index - 1);
     await expect(chat.getByText(message, { exact: true }).filter({ visible: true })).toHaveCount(1);
   }
   await stop.click();
@@ -369,7 +369,7 @@ test("a message taken back after a clear still asks for a fresh session", async 
   await restore.click();
   await expect(editor).toContainText("Start over with this");
   await expect(notice).toBeVisible();
-  await page.getByTestId("fresh-session-keep").click();
+  await page.getByTestId("fresh-session").click();
   await page.getByTestId("send").click();
   await restore.click();
   await expect(editor).toContainText("Start over with this");
@@ -476,7 +476,6 @@ test("a model pick survives closing the picker before the host answers and rever
   const refuse = await held.promise;
   await expect(picker).toContainText("markdown");
   await page.getByTestId("composer-input").locator("textarea").fill("Still typing");
-  await expect(page.getByTestId("configuring")).toBeVisible();
   await expect(picker).toContainText("markdown");
   refuse();
   await expect(picker).toContainText("attach");
@@ -555,12 +554,10 @@ test("a message sent right after a settings change shows at once and never runs 
   const refused = await choose("autoAcceptEdits");
   await expect(permission).toHaveAccessibleName(/Auto-edit/);
   await say("Use the new permission");
-  await expect(page.getByTestId("configuring")).toBeVisible();
-  await expect(page.getByTestId(/^delivery-/)).toContainText("Waiting for host to confirm");
+  await expect(page.getByTestId(/^delivery-/).filter({ visible: true })).toContainText("Waiting for host to confirm");
   refused.refuse();
   await expect(permission).toHaveAccessibleName(before ?? "");
   await expect(page.getByTestId(/^delivery-/)).toContainText("Not sent: The new chat settings weren't applied");
-  await expect(page.getByTestId("configuring")).toHaveCount(0);
   await page.getByRole("button", { name: "Return to draft" }).click();
   await expect(editor).toContainText("Use the new permission");
   expect(sent).toEqual(["change"]);
@@ -576,18 +573,6 @@ test("a message sent right after a settings change shows at once and never runs 
   expect(sent).toEqual(["change", "change", "Use it this time"]);
   await expect(permission).toHaveAccessibleName(/Auto-edit/);
 
-  const flashed = await page.evaluateHandle(() => {
-    const seen = { notice: false };
-    const look = () => { seen.notice ||= document.querySelector('[data-testid="configuring"]') !== null; };
-    new MutationObserver(look).observe(document.body, { childList: true, subtree: true, attributes: true });
-    return seen;
-  });
-  await permission.click();
-  await page.getByTestId("permission-approvalRequired").click();
-  await expect(permission).toHaveAccessibleName(before ?? "");
-  await say("Ask me first again");
-  await expect(page.getByTestId(/^bubble-local/)).toHaveCount(0);
-  expect(await flashed.evaluate((seen) => seen.notice)).toBe(false);
   await archiveThread(page, title);
 });
 

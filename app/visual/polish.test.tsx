@@ -97,7 +97,7 @@ test("polished chat ui against an isolated daemon", async () => {
   await app.hover("id:nav-settings");
   await app.screenshot(`${shots}-20-subagents-dark.png`);
   await app.setColorScheme("light");
-  const completed = () => app.shows("text:Waiting · Sandbox questions");
+  const completed = () => app.shows("text:Answer Sandbox questions");
   const ready = () => app.shows("id:approval-once") && app.enabled("id:approval-once");
   await app.waitUntil(() => completed() || ready());
   while (!completed()) {
