@@ -28,6 +28,15 @@ pub(super) async fn probe(
     env: &Env,
     codes: &[i32],
 ) -> Option<String> {
+    let (code, output) = probe_output(program, args, env).await?;
+    codes.contains(&code).then_some(output)
+}
+
+pub(super) async fn probe_output(
+    program: &Path,
+    args: &[&str],
+    env: &Env,
+) -> Option<(i32, String)> {
     let launch = LaunchCommand {
         program: program.to_str()?.to_owned(),
         args: args.iter().map(|arg| (*arg).to_owned()).collect(),
@@ -43,9 +52,7 @@ pub(super) async fn probe(
             return None;
         }
         let code = child.0.wait().await.ok()?.code()?;
-        codes
-            .contains(&code)
-            .then(|| String::from_utf8_lossy(&output).into_owned())
+        Some((code, String::from_utf8_lossy(&output).into_owned()))
     })
     .await
     .ok()
