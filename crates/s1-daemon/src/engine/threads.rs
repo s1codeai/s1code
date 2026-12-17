@@ -166,7 +166,7 @@ impl Engine {
         Ok(thread)
     }
 
-    fn valid_service_tier(
+    pub(super) fn valid_service_tier(
         &self,
         agent_id: &str,
         model_id: Option<&str>,
@@ -184,7 +184,7 @@ impl Engine {
             .map(|_| tier)
     }
 
-    fn remember_thread_selection(&self, thread: &ThreadSummary, options_only: bool) {
+    pub(crate) fn remember_thread_selection(&self, thread: &ThreadSummary, options_only: bool) {
         let Some(agent) = self
             .agents()
             .into_iter()

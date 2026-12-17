@@ -58,13 +58,14 @@ fn access(op: &str) -> Option<Access> {
         | ThreadCreate::NAME
         | SideLaunch::NAME
         | ThreadLaunch::NAME
-        | MessageDispatch::NAME
         | ThreadProvision::NAME
         | ThreadFork::NAME
         | ThreadUpdate::NAME
         | ThreadDelete::NAME
         | ThreadMoveToWorktree::NAME
         | MessageSend::NAME
+        | MessageDispatch::NAME
+        | QueueUpdate::NAME
         | AttachmentUpload::NAME
         | AttachmentPrepare::NAME
         | AttachmentDiscard::NAME
@@ -72,7 +73,11 @@ fn access(op: &str) -> Option<Access> {
         | CancelTurn::NAME
         | PermissionResolve::NAME
         | QuestionAnswer::NAME
-        | SecretAnswer::NAME => Access::Scope(Operate),
+        | SecretAnswer::NAME
+        | EditorOpen::NAME
+        | WorktreeSetupCancel::NAME
+        | WorktreeSetupRetry::NAME
+        | WorktreeSetupLocal::NAME => Access::Scope(Operate),
         AgentUpdate::NAME
         | AgentRefresh::NAME
         | ProviderInstallStart::NAME
@@ -98,16 +103,6 @@ fn access(op: &str) -> Option<Access> {
         | GitCommitsList::NAME
         | GitActionInfoGet::NAME
         | WorktreeBulkPreview::NAME => Access::Scope(FilesRead),
-        EditorOpen::NAME
-        | WorktreeSetupCancel::NAME
-        | WorktreeSetupRetry::NAME
-        | WorktreeSetupLocal::NAME => Access::Scope(Operate),
-        GitCommitMessageGenerate::NAME
-        | GitPull::NAME
-        | CheckpointRollback::NAME
-        | WorktreeRemove::NAME
-        | WorktreeRestore::NAME
-        | WorktreeBulkRemove::NAME => Access::Scope(SourceControl),
         _unknown => {
             return terminal_access(op)
                 .or_else(|| maintenance_access(op))
@@ -157,6 +152,12 @@ fn maintenance_access(op: &str) -> Option<Access> {
 fn source_control_access(op: &str) -> Option<Access> {
     use Scope::*;
     Some(match op {
+        GitCommitMessageGenerate::NAME
+        | GitPull::NAME
+        | CheckpointRollback::NAME
+        | WorktreeRemove::NAME
+        | WorktreeRestore::NAME
+        | WorktreeBulkRemove::NAME => Access::Scope(SourceControl),
         GitHistoryGet::NAME
         | VcsListRefs::NAME
         | GitResolvePullRequest::NAME

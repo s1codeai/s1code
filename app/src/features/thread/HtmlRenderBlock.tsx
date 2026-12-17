@@ -3,6 +3,7 @@ import { t } from "nsh/i18n";
 import { IconButton } from "../../ui/IconButton";
 import { openRenderedPage, type WorkbenchPane } from "../../shared/panes";
 import { rememberRecent } from "../../lib/collections";
+import { watch } from "../../lib/reactive";
 import { isOnline } from "../../store/session";
 import { htmlRenderRead, recentHtml } from "../../store/threads";
 import { RenderFrame } from "../../ui/RenderFrame";
@@ -20,12 +21,11 @@ function useHtml(envId: () => string | null, threadId: () => string | null, atta
     const id = attachmentId();
     return env && thread && id ? JSON.stringify([env, thread, id]) : null;
   });
-  const page = resource(() => {
-    const key = identity();
-    return key && isOnline(envId() ?? "") ? key : null;
-  }, (key) => {
+  const online = computed(() => isOnline(envId() ?? ""));
+  const page = resource(identity, (key) => {
     const saved = recentHtml(key);
     if (saved != null) return { key, html: saved };
+    if (!online()) return null;
     const env = envId();
     const thread = threadId();
     const id = attachmentId();
@@ -34,6 +34,9 @@ function useHtml(envId: () => string | null, threadId: () => string | null, atta
       if (html == null) throw new Error("HTML attachment unavailable");
       return { key, html };
     });
+  });
+  watch(online, (ready) => {
+    if (ready && identity() && !page.loading() && page()?.key !== identity()) page.refetch();
   });
   const document = computed(() => {
     const current = page();

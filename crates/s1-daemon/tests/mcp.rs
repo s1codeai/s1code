@@ -1672,7 +1672,7 @@ async fn thread_management_tools_follow_t3() {
 
 #[tokio::test]
 async fn worktree_tools_follow_t3() {
-    let h = paced_harness(Duration::from_millis(300), PermissionMode::AutoAcceptEdits).await;
+    let h = paced_harness(Duration::ZERO, PermissionMode::AutoAcceptEdits).await;
     let root = std::path::PathBuf::from(
         &h.engine
             .store()
@@ -1746,6 +1746,16 @@ async fn worktree_tools_follow_t3() {
     .await;
     assert_eq!(taken["_tag"], "WorktreeMcpFailure");
     assert_eq!(taken["code"], "invalid_request");
+    let mut permissions = h.engine.hub().subscribe_env();
+    until_published(&mut permissions, || {
+        h.engine
+            .store()
+            .pending_permissions()
+            .unwrap()
+            .iter()
+            .any(|pending| pending.thread_id == h.thread.thread_id)
+    })
+    .await;
     let hooked = home.path().join("hook-ran");
     for name in ["post-checkout", "reference-transaction"] {
         let hook = format!("#!/bin/sh\necho {name} >> '{}'\n", hooked.display());
@@ -1820,7 +1830,6 @@ async fn worktree_tools_follow_t3() {
     )
     .await;
     assert_eq!(stop["message"], "This workflow is no longer running.");
-    let mut permissions = h.engine.hub().subscribe_env();
     for permission in h.engine.store().pending_permissions().unwrap() {
         h.engine
             .resolve_permission(

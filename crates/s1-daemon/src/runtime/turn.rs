@@ -70,16 +70,20 @@ impl Runtime {
         mut next: Next,
         checkout: tokio::sync::OwnedMutexGuard<()>,
     ) -> bool {
+        let selected = matches!(&next, Next::Queued(entry) if entry.transition.is_some());
         if let Next::Queued(entry) = &mut next {
             entry.fresh_context &= self.can_dispatch(&entry.item_id);
         }
-        let Some((turn_id, trigger, at)) = self.prepare_turn(&next) else {
+        let Some((turn_id, trigger, at)) = self.prepare_turn(&mut next) else {
             if let Next::Rejected(prompts) = next {
                 self.rejected = prompts;
             }
             return false;
         };
         self.announce_turn(&turn_id, trigger, at);
+        let selection_refused =
+            selected && matches!(&next, Next::Queued(entry) if entry.transition.is_none());
+        let transfer = matches!(&next, Next::Queued(entry) if entry.transfers_history());
         let mut prompts = match next {
             Next::Restart(turn) => {
                 self.system_item(&turn_id, SystemCode::RestartContinuation, Map::new());
@@ -106,6 +110,11 @@ impl Runtime {
         self.turn = Some(turn_id.clone());
         self.output_window = None;
         drop(checkout);
+        if selection_refused {
+            self.reject_dispatch(&turn_id);
+            self.end_turn(StopReason::Failed, None, Usage::default());
+            return true;
+        }
         if self.admit(&turn_id, &mut prompts).is_none() {
             return true;
         }
@@ -146,9 +155,29 @@ impl Runtime {
         );
         let mut prompt = joined(prompts);
         prompt.text = self.with_transferred_context(&turn_id, prompt.text);
+        if transfer && !self.add_handoff_context(&turn_id, &mut prompt) {
+            return false;
+        }
         self.follow(settings);
         self.send_initial_prompt(prompt);
         false
+    }
+
+    fn add_handoff_context(&mut self, turn: &TurnId, prompt: &mut Prompt) -> bool {
+        match crate::mcp::context_transfer::handoff_context(self.store(), &self.thread_id, turn) {
+            Ok(history) => {
+                prompt.text.insert_str(0, &history);
+                true
+            }
+            Err(error) => {
+                self.end_turn(
+                    StopReason::Failed,
+                    Some((SystemCode::AgentError, error.to_string())),
+                    Usage::default(),
+                );
+                false
+            }
+        }
     }
 
     fn with_transferred_context(&self, turn: &TurnId, text: String) -> String {
@@ -167,6 +196,15 @@ impl Runtime {
         }
     }
 
+    fn reject_dispatch(&self, turn: &TurnId) {
+        tracing::warn!(thread = %self.thread_id, "dispatch no longer valid");
+        self.system_item(
+            turn,
+            SystemCode::AgentError,
+            Map::from_iter([("error".into(), json!("dispatch_invalidated"))]),
+        );
+    }
+
     fn admit(&mut self, turn: &TurnId, prompts: &mut Vec<Prompt>) -> Option<DriverSettings> {
         let messages = prompts.iter().flat_map(|prompt| &prompt.messages);
         let (thread, refused) = match self.store().dispatchable(&self.thread_id, messages) {
@@ -182,12 +220,7 @@ impl Runtime {
             }
         };
         if !refused.is_empty() {
-            tracing::warn!(thread = %self.thread_id, "dispatch no longer valid");
-            self.system_item(
-                turn,
-                SystemCode::AgentError,
-                Map::from_iter([("error".into(), json!("dispatch_invalidated"))]),
-            );
+            self.reject_dispatch(turn);
             prompts.retain(|prompt| prompt.messages.iter().all(|id| !refused.contains(id)));
         }
         if prompts.is_empty() {
@@ -197,32 +230,62 @@ impl Runtime {
         Some(DriverSettings::from(&thread))
     }
 
-    fn prepare_turn(&mut self, next: &Next) -> Option<(TurnId, TurnTrigger, Timestamp)> {
+    fn prepare_turn(&mut self, next: &mut Next) -> Option<(TurnId, TurnTrigger, Timestamp)> {
         let (turn_id, fresh, schema) = match next {
             Next::Restart(turn) => return Some((turn.id.clone(), TurnTrigger::Restart, turn.at)),
             Next::Queued(entry) => (
                 entry.turn_id.clone(),
                 entry.fresh_context,
-                entry.output_schema.as_ref(),
+                entry.output_schema.clone(),
             ),
             Next::Rejected(..) => (TurnId::new(), false, None),
         };
-        if fresh {
-            self.reset_driver();
-        }
         if let Err(error) = self.seed_own_history() {
             tracing::warn!(thread = %self.thread_id, %error, "subagent history seed failed");
         }
         let at = now_ms();
-        if let Err(err) = self
-            .store()
-            .start_turn(&self.thread_id, &turn_id, TurnTrigger::User, at)
-            .and_then(|()| self.store().record_turn_request(&turn_id, fresh, schema))
-        {
+        let started = match next {
+            Next::Queued(entry) if entry.transition.is_some() => self.start_selected(entry, at),
+            Next::Queued(_) | Next::Rejected(_) | Next::Restart(_) => {
+                self.store()
+                    .start_turn(&self.thread_id, &turn_id, TurnTrigger::User, at)
+            }
+        };
+        let fresh = fresh && matches!(next, Next::Queued(entry) if entry.fresh_context);
+        if let Err(err) = started.and_then(|()| {
+            self.store()
+                .record_turn_request(&turn_id, fresh, schema.as_ref())
+        }) {
             tracing::error!(thread = %self.thread_id, "turn insert failed: {err}");
             return None;
         }
+        if fresh {
+            self.reset_driver();
+        }
         Some((turn_id, TurnTrigger::User, at))
+    }
+
+    fn start_selected(
+        &mut self,
+        entry: &mut QueuedMessage,
+        at: Timestamp,
+    ) -> crate::store::StoreResult<()> {
+        let Some(change) = &entry.transition else {
+            return Err(crate::store::StoreError::ThreadChanged);
+        };
+        if let Some(thread) = self.store().start_selected_turn(entry, change, at)? {
+            if change.handoff.from.agent_id != thread.agent_id && !entry.fresh_context {
+                self.reset_driver();
+            }
+            self.shared.hub.thread_upserted(&thread);
+            if let Some(engine) = self.shared.engine.upgrade() {
+                engine.remember_thread_selection(&thread, !change.changes_model());
+            }
+        } else {
+            entry.transition = None;
+            entry.fresh_context = false;
+        }
+        Ok(())
     }
 
     fn send_initial_prompt(&mut self, mut prompt: Prompt) {
@@ -283,7 +346,9 @@ impl Runtime {
         let installation_revision = work.revision();
         self.provider_work = Some(work);
         if let Some(conn) = &self.conn {
-            if conn.installation_revision == installation_revision {
+            if conn.agent_id == thread.agent_id
+                && conn.installation_revision == installation_revision
+            {
                 return Ok(());
             }
             self.drop_conn(Some(LossCause::Exit));
@@ -415,6 +480,75 @@ impl Runtime {
         }
     }
 
+    pub(super) fn update_queued(
+        &mut self,
+        update: s1_protocol::ops::QueueUpdateParams,
+    ) -> Result<(), RpcError> {
+        use crate::store::QueueMutation;
+        use s1_protocol::ops::QueueAction;
+        let entry = self
+            .store()
+            .queued(&self.thread_id)?
+            .into_iter()
+            .find(|e| {
+                e.item_id == update.item_id
+                    && e.is_user_authored()
+                    && e.transition.is_none()
+                    && e.client_msg_id.as_ref()
+                        != Some(&s1_protocol::ids::ClientMsgId::initial(&self.thread_id))
+            })
+            .ok_or_else(|| RpcError::new(ErrorCode::AlreadyResolved))?;
+        let engine = self
+            .shared
+            .engine
+            .upgrade()
+            .ok_or_else(|| RpcError::new(ErrorCode::Internal))?;
+        let mutation = match update.action {
+            QueueAction::Edit => {
+                let text = update
+                    .text
+                    .as_deref()
+                    .filter(|text| {
+                        !text.trim().is_empty()
+                            && text.chars().count() <= 100_000
+                            && !maintenance_command(text)
+                    })
+                    .ok_or_else(|| RpcError::new(ErrorCode::InvalidParams))?;
+                QueueMutation::Edit(&entry, text)
+            }
+            QueueAction::Remove => QueueMutation::Remove(&entry.queue_id),
+            QueueAction::Send => {
+                if self.turn.is_some() {
+                    return Err(ErrorCode::ThreadBusy.into());
+                }
+                if !self.can_dispatch(&entry.item_id) {
+                    return Err(ErrorCode::ThreadChanged.into());
+                }
+                QueueMutation::Resume(&entry.queue_id)
+            }
+            QueueAction::Steer => {
+                if self.interrupting
+                    || self.turn.is_none()
+                    || self.turn != update.target
+                    || self.conn.as_ref().is_none_or(|conn| !conn.steer)
+                    || entry.fresh_context
+                    || maintenance_command(&entry.text)
+                {
+                    return Err(ErrorCode::ThreadBusy.into());
+                }
+                if !self.can_dispatch(&entry.item_id) {
+                    return Err(ErrorCode::ThreadChanged.into());
+                }
+                self.steer_queued(&entry.turn_id);
+                return Ok(());
+            }
+        };
+        if engine.mutate_queue(&self.thread_id, mutation)? == 0 {
+            return Err(ErrorCode::AlreadyResolved.into());
+        }
+        Ok(())
+    }
+
     pub(super) fn steer_queued(&mut self, queued: &TurnId) {
         let Some(turn_id) = self.turn.clone() else {
             return;
@@ -423,10 +557,10 @@ impl Runtime {
             return;
         }
         match self.store().queued_run(&self.thread_id, queued) {
-            Ok(Some(entry)) => {
+            Ok(Some(entry)) if entry.transition.is_none() => {
                 self.deliver_into_turn(entry, &turn_id);
             }
-            Ok(None) => {}
+            Ok(None | Some(_)) => {}
             Err(err) => tracing::error!(thread = %self.thread_id, "queue read failed: {err}"),
         }
     }

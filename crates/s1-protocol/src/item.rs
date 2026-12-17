@@ -24,6 +24,12 @@ string_enum! {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelHandoff {
+    pub from: crate::model_selection::ModelSelection,
+    pub to: crate::model_selection::ModelSelection,
+}
+
 pub const COMPACTION_TOOL: &str = "context_compaction";
 
 pub fn is_web_search_tool(tool: &str) -> bool {
@@ -191,6 +197,8 @@ pub enum ItemBody {
     },
     ContextReset {
         reason: ContextResetReason,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        handoff: Option<Box<ModelHandoff>>,
     },
     System {
         code: SystemCode,

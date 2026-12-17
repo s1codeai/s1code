@@ -1,7 +1,7 @@
 import { context, signal } from "nsh";
 import { mainFeed, sideFeed, type ThreadFeed } from "../../store/feed";
-import { answerQuestion, answerSecret, cancelRun, declineSecret, implementPlan, stageMessage, updateModel, updatePermission } from "../../store/threads";
-import type { ActionResult, AnswerView, ItemView, ModelSelectionView, PermissionMode, SecretValueView, ThreadRef, ThreadView, TurnView } from "../../store/types";
+import { answerQuestion, answerSecret, cancelRun, declineSecret, implementPlan, stageMessage, updatePermission } from "../../store/threads";
+import type { ActionResult, AnswerView, ItemView, PermissionMode, SecretValueView, ThreadRef, ThreadView, TurnView } from "../../store/types";
 
 export type ThreadScope = {
   role: "main" | "side";
@@ -18,7 +18,6 @@ export type ThreadScope = {
   localSends: () => number;
   stageMessage: typeof stageMessage;
   cancelRun: () => Promise<ActionResult>;
-  updateModel: (choice: ModelSelectionView) => Promise<ActionResult>;
   updatePermission: (mode: PermissionMode) => Promise<ActionResult>;
   implementPlan: (text: string) => Promise<ActionResult>;
   answerQuestion: (requestId: string, answers: AnswerView[]) => Promise<ActionResult>;
@@ -52,9 +51,11 @@ function scopeOf(role: ThreadScope["role"], feed: ThreadFeed): ThreadScope {
     item: feed.item,
     itemForRowLayout: feed.itemForRowLayout,
     localSends,
-    stageMessage: (target, text, options) => sent(stageMessage(target, text, options)),
+    stageMessage: (target, text, options) => {
+      const result = stageMessage(target, text, options);
+      return options?.followUp === "queue" ? result : sent(result);
+    },
     cancelRun: withThread(({ envId, threadId }) => cancelRun(envId, threadId)),
-    updateModel: withThread(({ envId, threadId }, choice: ModelSelectionView) => updateModel(envId, threadId, choice)),
     updatePermission: withThread(({ envId, threadId }, mode: PermissionMode) => updatePermission(envId, threadId, mode)),
     async implementPlan(text) {
       const target = feed.selection();

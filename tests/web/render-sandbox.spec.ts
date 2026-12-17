@@ -2,6 +2,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, type Frame, type Page, type Request } from "@playwright/test";
 import { scenarioTest as test } from "./scenarios";
+import { hostThatLeaves } from "./outage";
 
 type Probe = { origin: string; hits: string[]; server: Server };
 
@@ -179,4 +180,63 @@ test("returning to a conversation restores its HTML without fetching the attachm
   await page.getByTestId("result-remove").click();
   await expect(reference).toHaveCount(0);
   expect(attachmentReads()).toHaveLength(1);
+});
+
+test("finishing a page-only turn keeps the interactive frame and leaves no empty work summary", async ({ page, startChat }) => {
+  const finished = Promise.withResolvers<() => void>();
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    const waiting: (string | Buffer)[] = [];
+    let heldStream: string | undefined;
+    server.onMessage((data) => {
+      const frame = JSON.parse(String(data));
+      if (!heldStream && frame.event?.type === "turn_ended") {
+        heldStream = frame.stream;
+        finished.resolve(() => {
+          heldStream = undefined;
+          for (const message of waiting) route.send(message);
+        });
+      }
+      if (heldStream && frame.stream === heldStream) waiting.push(data);
+      else route.send(data);
+    });
+  });
+  await startChat("render", "Keep the page-only result in place");
+  const release = await finished.promise;
+  const frame = page.getByTestId("render-frame");
+  const heading = frame.frameLocator("iframe").locator("h1");
+  await expect(page.getByTestId("working")).toBeVisible();
+  await expect(heading).toHaveText("Parser report");
+  await heading.evaluate(element => { element.dataset.selected = "Pairs"; });
+  release();
+  await expect(page.getByTestId("copy-answer")).toBeVisible();
+  await expect(page.getByTestId("worked")).toHaveCount(0);
+  await expect(frame).toHaveCount(1);
+  await expect(heading).toHaveAttribute("data-selected", "Pairs");
+});
+
+test("a loaded HTML result stays in place and keeps its state across a reconnect", async ({ page, startChat }) => {
+  let reads = 0;
+  const host = await hostThatLeaves(page, ({ op }) => {
+    if (op === "html_render.read") reads++;
+  });
+  await startChat("render", "Keep this page-only report");
+  const frame = page.getByTestId("render-frame");
+  const heading = frame.frameLocator("iframe").locator("h1");
+  const answer = page.getByText("The parser report is above.", { exact: true }).filter({ visible: true });
+  await expect(heading).toHaveText("Parser report");
+  await expect(answer).toBeVisible();
+  await expect(page.getByTestId("copy-answer")).toBeVisible();
+  await heading.evaluate(element => { element.dataset.selected = "Pairs"; });
+  expect((await frame.boundingBox())!.y).toBeLessThan((await answer.boundingBox())!.y);
+  await host.leave();
+  try {
+    await expect(page.getByTestId("thread-env")).toHaveAccessibleDescription(/Reconnecting/);
+    await expect(heading).toHaveAttribute("data-selected", "Pairs");
+  } finally {
+    host.comeBack();
+  }
+  await expect(page.getByTestId("thread-env")).toHaveAccessibleDescription("", { timeout: 20000 });
+  await expect(heading).toHaveAttribute("data-selected", "Pairs");
+  expect(reads).toBe(1);
 });

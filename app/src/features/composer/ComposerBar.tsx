@@ -29,7 +29,7 @@ import { createComposerEditor } from "./editor";
 import { MentionList } from "./MentionPanel";
 import { createPickerPanel, MainPickerPanel, type PickerPanel } from "./ModelPicker";
 import { mainScope, ThreadScopeContext } from "../thread/scope";
-import { modelSuggestions, pathSuggestion, slashSuggestions, threadSuggestions, type BuiltinCommand, type Suggestion } from "./mentions";
+import { modelSuggestions, pathSuggestion, sideCommands, sideQuestion, slashSuggestions, threadSuggestions, type BuiltinCommand, type Suggestion } from "./mentions";
 
 function PlusButton(props: { testID: string; onReference: () => void; onPickImages?: () => void; onPickFiles?: () => void; onDelegate?: () => void }) {
   return (
@@ -285,8 +285,9 @@ export function ComposerBar(props: {
         builtins.push({ name: "compact", detail: t("composer.cmd.compact"), token: "/compact", atStartOnly: true });
       }
       if (props.sideCommand) {
-        builtins.push({ name: "side", detail: t("composer.cmd.side"), token: "/side", atStartOnly: true });
-        builtins.push({ name: "btw", detail: t("composer.cmd.btw"), token: "/btw", atStartOnly: true });
+        for (const token of sideCommands) {
+          builtins.push({ name: token.slice(1), detail: t("composer.cmd.side"), token, atStartOnly: true });
+        }
       }
       builtins.push({ name: "settings", detail: t("composer.cmd.settings"), token: "", atStartOnly: true, run: () => openSettings() });
       const found = catalog();
@@ -307,7 +308,11 @@ export function ComposerBar(props: {
   const choose = (entry: Suggestion) => {
     editor.choose(entry);
     highlighted.set(0);
-    if (entry.kind === "command") entry.run?.();
+    if (entry.kind === "command") {
+      if (props.sideCommand && sideQuestion(entry.token) === "" && sideQuestion(editor.text()) === "") {
+        props.onSend(editor.text());
+      } else entry.run?.();
+    }
   };
   const listOpen = () => suggestions().length > 0;
   const submit = (swap = false) => {

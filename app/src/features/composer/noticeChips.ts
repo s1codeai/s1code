@@ -5,7 +5,7 @@ import { connectionDetail } from "../../shared/connection";
 import { failureText } from "../../shared/failures";
 import { environmentName } from "../../shared/names";
 import { activeSideChat, openSideChat } from "../../shared/panes";
-import { allThreads, approvalsFor, canSend, descendantsOf, environmentOf, hasApproval, isInterrupted, isOnline } from "../../store/session";
+import { allThreads, approvalsFor, descendantsOf, environmentOf, hasApproval, isInterrupted, isOnline } from "../../store/session";
 import { recovering } from "../../store/recovery";
 import type { ThreadView, WorktreeRecovery } from "../../store/types";
 import { restoreWorktree } from "../../store/worktrees";
@@ -42,7 +42,9 @@ export function environmentChip(envId: () => string | undefined, identity: () =>
   const back = moment<string>(DONE_MS);
   const down = computed(() => {
     const id = envId();
-    return id !== undefined && isInterrupted(id);
+    if (id === undefined || !isInterrupted(id)) return false;
+    const connection = environmentOf(id)?.connection;
+    return connection === undefined || !recovering[connection];
   });
   let last = { identity: identity(), down: down() };
   watch(() => ({ identity: identity(), down: down() }), (next) => {
@@ -57,17 +59,13 @@ export function environmentChip(envId: () => string | undefined, identity: () =>
     if (!id || !down()) return undefined;
     const env = environmentOf(id);
     const name = environmentName(env, id);
-    const words = { name, state: clause(connectionDetail(env)) };
-    const connection = env?.connection;
-    const trying = connection !== undefined && recovering[connection];
     return {
       id: "environment",
-      state: trying ? "busy" : "warning",
+      state: "warning",
       icon: "alert-circle",
-      label: trying ? t("env.reconnecting", { name }) : t("env.offline", { name }),
-      tip: canSend(id) ? t("env.noticeSending", words) : t("env.notice", words),
+      label: t("env.offline", { name }),
+      tip: t("env.notice", { name, state: clause(connectionDetail(env)) }),
       testID,
-      disabled: connection === "connecting",
       onPress: env && canRetry(env) ? () => retry(env) : undefined,
     };
   };

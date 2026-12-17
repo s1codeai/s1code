@@ -78,6 +78,7 @@ impl TryFrom<WorkspaceRequest> for WorkspaceStrategy {
 
 #[derive(Debug, Clone, Default, JsObject)]
 pub struct MessageOptions {
+    pub selection: Option<super::env::ModelSelectionView>,
     pub fresh_context: bool,
     pub title_seed: Option<String>,
     pub follow_up: Option<crate::codes::FollowUp>,
@@ -342,6 +343,7 @@ pub struct ApprovalView {
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct TurnView {
+    pub stop_reason: Option<crate::codes::StopReason>,
     pub turn_id: String,
     pub started_at: f64,
     pub ended_at: Option<f64>,
@@ -354,6 +356,7 @@ pub struct TurnView {
 }
 
 view_from!(TurnState => TurnView {
+    stop_reason,
     turn_id,
     started_at,
     ended_at,

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { archiveThread, startScenario } from "./scenarios";
+import { archiveThread, pickScenario, startScenario } from "./scenarios";
 
 test("a draft replaces Stop, survives queueing and can steer past the queue", async ({ page }) => {
   const prompt = "Wait here";
@@ -75,6 +75,10 @@ test("steering by default still allows individual queued messages with a modifie
   await expect(queue).toContainText("Check this last");
   await expect(chat).toContainText("Check this later");
   await id("stop").click();
+  await expect(id("stop")).toHaveCount(0);
+  await expect(queue).toContainText("Check this last");
+  await expect(queue).toContainText("pending");
+  await queue.getByTestId("queue-send").click();
   await expect(chat).toContainText("Check this last");
   await expect(queue).toHaveCount(0);
   await id("stop").click();
@@ -85,4 +89,112 @@ test("steering by default still allows individual queued messages with a modifie
   await row.click();
   await id("setting-follow-up-queue").click();
   await expect(row).toContainText("Queue");
+});
+
+test("a model preview stays local until Send replaces the running turn", async ({ page }) => {
+  const sent: { text: string; transition?: { selection: { model_id: string }; replace_turn?: string } }[] = [];
+  const changes: unknown[] = [];
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    route.onMessage((data) => {
+      const { op, params } = JSON.parse(String(data));
+      if (op === "message.dispatch") sent.push(params);
+      if (op === "thread.update" && params.model_id) changes.push(params);
+      server.send(data);
+    });
+  });
+  const prompt = "Interrupt only after sending";
+  await startScenario(page, "steer", prompt);
+  const chat = page.getByTestId("conversation");
+  await expect(chat).toContainText("Send a follow-up prompt");
+  const picker = page.getByTestId("agent-menu");
+  await picker.click();
+  await pickScenario(page, "attach", "agent-menu");
+  await expect(page.getByTestId("stop")).toBeVisible();
+  await expect(chat.getByTestId("model-handoff")).toHaveCount(0);
+  const next = "Use this model";
+  await page.getByTestId("composer-input").locator("textarea").fill(next);
+  await expect(page.getByTestId("send")).toHaveAccessibleName("Send");
+  expect(changes).toEqual([]);
+  expect(sent).toEqual([]);
+  await page.keyboard.press("Enter");
+  await expect(chat).toContainText("No attachments or file mentions.");
+  await expect(chat).toContainText("Stopped");
+  await expect(chat.getByTestId("model-handoff").filter({ visible: true })).toHaveCount(1);
+  expect(sent).toEqual([expect.objectContaining({ text: next, transition: expect.objectContaining({
+    selection: expect.objectContaining({ model_id: "attach" }), replace_turn: expect.any(String),
+  }) })]);
+  await page.reload();
+  await expect(chat).toContainText("Stopped");
+  const handoff = chat.getByTestId("model-handoff").filter({ visible: true });
+  await expect(handoff).toHaveCount(1);
+  await expect(handoff).toHaveAttribute("aria-expanded", "false");
+  await handoff.click();
+  const details = chat.getByTestId("handoff-details").filter({ visible: true });
+  await expect(details).toContainText(prompt);
+  await expect(details).not.toContainText(next);
+  await handoff.click();
+  await expect(details).toHaveCount(0);
+  await archiveThread(page, prompt);
+});
+
+test("a sidechat slash command opens the workbench without steering the running chat", async ({ page }) => {
+  const prompt = "Keep the main conversation running";
+  await startScenario(page, "steer", prompt);
+  const editor = page.getByTestId("composer-input").locator("textarea");
+  const chat = page.getByTestId("conversation");
+  await expect(chat).toContainText("Send a follow-up prompt");
+  await editor.fill("/sidechat");
+  await page.keyboard.press("Enter");
+  const side = page.getByTestId("workbench").getByTestId("side-chat");
+  await expect(side).toBeVisible();
+  await expect(side.getByTestId("side-chat-context")).toHaveText("Context from the main chat");
+  await expect(chat).not.toContainText("/sidechat");
+  await expect(page.getByTestId("stop")).toBeVisible();
+  await page.getByTestId("close-workbench").click();
+  await editor.fill("/btw Is this a side question?");
+  await page.keyboard.press("Enter");
+  await expect(side.getByTestId(/bubble-text-/).filter({ visible: true })).toHaveText("Is this a side question?");
+  await expect(chat).not.toContainText("Is this a side question?");
+  await expect(page.getByTestId("stop")).toBeVisible();
+  await side.getByTestId("side-stop").click();
+  await page.getByTestId("close-workbench").click();
+  await page.getByTestId("stop").click();
+  await expect(page.getByTestId("stop")).toBeHidden();
+  await archiveThread(page, prompt);
+});
+
+test("editing, removing and inserting queued bubbles leaves the next draft alone", async ({ page }) => {
+  const prompt = "Revise two queued prompts";
+  await startScenario(page, "steer", prompt);
+  const id = (name: string) => page.getByTestId(name);
+  const chat = id("conversation");
+  const editor = id("composer-input").locator("textarea");
+  const queue = id("queued-message").filter({ visible: true });
+  await expect(chat).toContainText("Send a follow-up prompt");
+  for (const text of ["Keep this", "Remove this"]) {
+    await editor.fill(text);
+    const send = id("send");
+    await expect(send).toHaveAccessibleName(/^(Queue|Steer) message$/);
+    if (await send.getAttribute("aria-label") === "Steer message") await send.click({ modifiers: ["ControlOrMeta"] });
+    else await send.click();
+    await expect(queue.filter({ hasText: text })).toHaveCount(1);
+  }
+  await editor.fill("Unrelated draft");
+  await queue.last().hover();
+  await queue.last().getByTestId("queue-remove").click();
+  await expect(queue).toHaveCount(1);
+  await queue.hover();
+  await queue.getByTestId("queue-edit").click();
+  await queue.getByRole("textbox").fill("Updated request");
+  await queue.getByTestId("queue-save").click();
+  await expect(queue).toContainText("Updated request");
+  await queue.hover();
+  await queue.getByTestId("queue-send").click();
+  await expect(chat).toContainText("Following the updated request: Updated request");
+  await expect(queue).toHaveCount(0);
+  await expect(editor).toHaveValue("Unrelated draft");
+  await expect(chat).not.toContainText("Remove this");
+  await editor.fill("");
+  await archiveThread(page, prompt);
 });

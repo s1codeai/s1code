@@ -35,7 +35,7 @@ impl From<TurnSummary> for TurnState {
             trigger: t.trigger,
             started_at: t.started_at,
             ended_at: t.ended_at,
-            stop_reason: None,
+            stop_reason: t.stop_reason,
             context_tokens: t.context_tokens,
             context_window: t.context_window,
             output_tokens: t.output_tokens,
@@ -916,6 +916,7 @@ mod tests {
         let old = TurnId::from_raw("trn_1");
         let new = TurnId::from_raw("trn_2");
         let summary = |turn: &TurnId, at: i64| TurnSummary {
+            stop_reason: None,
             turn_id: turn.clone(),
             trigger: TurnTrigger::User,
             started_at: at,
@@ -997,6 +998,7 @@ mod tests {
             snapshot_seq: 4,
             items: vec![msg("itm_a", &old, "a")],
             turns: vec![TurnSummary {
+                stop_reason: None,
                 turn_id: old.clone(),
                 trigger: TurnTrigger::User,
                 started_at: 1,
@@ -1116,6 +1118,7 @@ mod tests {
                 .turns()
                 .iter()
                 .map(|turn| TurnSummary {
+                    stop_reason: None,
                     turn_id: turn.turn_id.clone(),
                     trigger: TurnTrigger::User,
                     started_at: turn.started_at,

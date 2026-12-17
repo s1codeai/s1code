@@ -153,6 +153,8 @@ pub struct Capabilities {
     #[serde(default)]
     pub reliable_dispatch: bool,
     #[serde(default)]
+    pub model_transition: bool,
+    #[serde(default)]
     pub environment_sync: bool,
     #[serde(default)]
     pub environment_name: bool,

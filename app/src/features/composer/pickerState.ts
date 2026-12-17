@@ -1,10 +1,12 @@
 import { cleanup, computed, signal, untracked, type Signal } from "nsh";
 import { watch } from "../../lib/reactive";
+import { rememberRecent } from "../../lib/collections";
+import { threadKey } from "../../store/session";
 import { pending } from "../../lib/timers";
 import { persist } from "../../shared/feedback";
 import { agentSettings, saveAgentSettings } from "../../store/settings";
-import { pickerSelection, visibleModels, type SelectionResolver } from "../../store/models";
-import type { AgentView, ModelSelectionView, ModelView } from "../../store/types";
+import { pickerSelection, threadModel, visibleModels, type SelectionResolver } from "../../store/models";
+import type { AgentView, ModelSelectionView, ModelView, ThreadView } from "../../store/types";
 import { defaultVariant, includesModel, modelChoices, modelMatchRank, type ModelChoice } from "./modelChoices";
 
 export type PickerNavigation = { tab?: string; query?: string; more?: boolean; catalog?: boolean };
@@ -38,6 +40,25 @@ function agentRows(agent: AgentView, envId: string): ModelRow[] {
 
 const same = (left: ModelSelectionView, right: ModelSelectionView | undefined | null) =>
   left.agentId === right?.agentId && left.modelId === right.modelId && left.effort === right.effort && left.serviceTier === right.serviceTier;
+
+const nextModels = signal(new Map<string, ModelSelectionView>());
+
+export function pendingModel(thread: ThreadView | undefined) {
+  if (!thread) return undefined;
+  const choice = nextModels().get(threadKey(thread));
+  return choice && !same(choice, threadModel(thread)) ? choice : undefined;
+}
+
+export function selectNextModel(thread: ThreadView, choice?: ModelSelectionView) {
+  const key = threadKey(thread);
+  nextModels.update(current => {
+    if (!choice && !current.has(key)) return current;
+    const next = new Map(current);
+    if (!choice || same(choice, threadModel(thread))) next.delete(key);
+    else rememberRecent(next, key, choice, 50);
+    return next;
+  });
+}
 
 export type CommitTiming = "now" | "soon" | "held";
 
@@ -76,7 +97,7 @@ function selectionDraft(props: PickerSource) {
       draft.set(next);
       if (timing === "held") return;
       props.preview(next);
-      if (timing === "now") return send(next);
+      if (timing === "now" || props.switchingContext) return send(next);
       const { envId, owner } = props;
       unsent = () => {
         unsent = undefined;
@@ -94,6 +115,7 @@ export type PickerSource = {
   panel: PickerPanel;
   selection?: ModelSelectionView;
   agentLockReason?: string;
+  switchingContext?: boolean;
   resolveSelection?: SelectionResolver;
   owner?: string;
   preview: (selection: ModelSelectionView | null) => void;

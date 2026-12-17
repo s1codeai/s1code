@@ -160,12 +160,30 @@ impl ClientStore {
         original: Draft,
         at: i64,
     ) -> Result<ThreadChange, ErrorCode> {
+        self.stage_with_selection(message, original, None, at)
+    }
+
+    pub fn stage_with_selection(
+        &mut self,
+        message: MessageSendParams,
+        original: Draft,
+        selection: Option<s1_protocol::model_selection::ModelSelection>,
+        at: i64,
+    ) -> Result<ThreadChange, ErrorCode> {
         let id = message.thread_id.clone();
         if self.env.thread(&id).is_some_and(|thread| thread.archived) {
             return Err(ErrorCode::ThreadBusy);
         }
         let basis = self.env.basis(&id).unwrap_or_default();
-        self.outbox(&id).stage(message, basis, original, at)
+        let transition = selection.map(|selection| s1_protocol::ops::ModelTransition {
+            selection,
+            replace_turn: self
+                .thread(&id)
+                .and_then(ThreadState::running_turn)
+                .map(|t| t.turn_id.clone()),
+        });
+        self.outbox(&id)
+            .stage(message, basis, transition, original, at)
     }
 
     pub fn next_delivery(

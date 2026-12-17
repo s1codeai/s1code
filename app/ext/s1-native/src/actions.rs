@@ -457,7 +457,12 @@ fn stage(
     message.follow_up = options.follow_up.map(Into::into);
     let change = live::with_live(env_id, |l| {
         l.store
-            .stage(message, original, nsh_core::time::unix_ms() as i64)
+            .stage_with_selection(
+                message,
+                original,
+                options.selection.map(Into::into),
+                nsh_core::time::unix_ms() as i64,
+            )
             .map_err(FailureCode::from)
     })
     .ok_or(FailureCode::Disconnected)??;
@@ -532,6 +537,7 @@ pub fn stage_initial(
             .stage(
                 message,
                 Basis::default(),
+                None,
                 original,
                 nsh_core::time::unix_ms() as i64,
             )
@@ -578,6 +584,9 @@ async fn dispatch(
             .is_some_and(|ctx| ctx.has_results())
     {
         return Err(ErrorCode::ResultContextUnsupported.into());
+    }
+    if request.transition.is_some() && !(host.model_transition && host.reliable_dispatch) {
+        return Err(ErrorCode::ProtocolMismatch.into());
     }
     if host.reliable_dispatch {
         session.request_resilient::<MessageDispatch>(request).await

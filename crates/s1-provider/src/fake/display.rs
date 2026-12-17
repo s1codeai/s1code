@@ -230,6 +230,7 @@ impl Turn<'_> {
                     ItemStatus::Completed,
                     ItemBody::ContextReset {
                         reason: ContextResetReason::UserRequested,
+                        handoff: None,
                     },
                 );
             }

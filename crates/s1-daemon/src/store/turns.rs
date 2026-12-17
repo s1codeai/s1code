@@ -5,7 +5,7 @@ const RUN_SELECT: &str =
             output_json FROM turns";
 const SUMMARY_COLUMNS: &str =
     "t.turn_id, t.trigger, t.started_at, t.ended_at, t.context_tokens, t.context_window,
-     t.output_tokens, t.stream_ms, t.model_id";
+     t.output_tokens, t.stream_ms, t.model_id, t.stop_reason";
 const BATCH_CHECKPOINT_TURNS: usize = 8;
 
 fn run_from_row(r: &Row<'_>) -> rusqlite::Result<RunRow> {
@@ -313,6 +313,7 @@ fn turn_summary_from_row(r: &Row<'_>) -> rusqlite::Result<TurnSummary> {
         output_tokens: count(6)?,
         stream_ms: count(7)?,
         model_id: r.get(8)?,
-        checkpoint_files: r.json_opt(9)?,
+        stop_reason: r.parsed_opt(9, StopReason::parse)?,
+        checkpoint_files: r.json_opt(10)?,
     })
 }

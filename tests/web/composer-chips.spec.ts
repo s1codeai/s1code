@@ -118,6 +118,6 @@ test("a refused decision leaves the approval open and the next one confirms it",
   await expect(allow).toHaveAccessibleDescription(/The host is busy/);
   decisions.refuse = false;
   await allow.click();
-  await expect(page.getByTestId("question-chip")).toHaveText("Allowed");
+  await expect(page.getByTestId("approval-dock")).toHaveCount(0);
   await expect(page.getByTestId("question-chip")).toHaveCount(0);
 });
