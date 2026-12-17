@@ -177,11 +177,19 @@ test("finishing a page-only turn keeps the interactive frame and leaves no empty
   const finished = Promise.withResolvers<() => void>();
   await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
     const server = route.connectToServer();
-    server.onMessage(data => {
+    const waiting: (string | Buffer)[] = [];
+    let heldStream: string | undefined;
+    server.onMessage((data) => {
       const frame = JSON.parse(String(data));
-      if (frame.event?.type === "turn_ended") {
-        finished.resolve(() => route.send(data));
-      } else route.send(data);
+      if (!heldStream && frame.event?.type === "turn_ended") {
+        heldStream = frame.stream;
+        finished.resolve(() => {
+          heldStream = undefined;
+          for (const message of waiting) route.send(message);
+        });
+      }
+      if (heldStream && frame.stream === heldStream) waiting.push(data);
+      else route.send(data);
     });
   });
   await startChat("render", "Keep the page-only result in place");
