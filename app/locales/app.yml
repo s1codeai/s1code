@@ -1453,21 +1453,9 @@ desktop.quit:
   en: "Quit s1code"
   zh-CN: "退出 s1code"
 
-desktop.quitHint:
-  en: "Leave the daemon and active tasks running in the background."
-  zh-CN: "保留后台运行的 Daemon 和任务。"
-
 desktop.quitAll:
   en: "Quit completely"
   zh-CN: "完全退出"
-
-desktop.quitAllHint:
-  en: "Stop the local daemon and its tasks, then quit s1code."
-  zh-CN: "停止本机 Daemon 及其任务，然后退出 s1code。"
-
-desktop.quitAllUnavailable:
-  en: "Requires a connection to the local daemon managed by this app."
-  zh-CN: "需要连接由本应用管理的本机 Daemon。"
 
 desktop.quitAllTitle:
   en: "Stop local tasks and quit?"

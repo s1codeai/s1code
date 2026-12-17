@@ -9,8 +9,9 @@ import { stopLocalForQuit } from "../../store/environments";
 import { localOnline } from "../../store/session";
 import { currentDaemonInfo } from "../settings/daemon";
 
-export const desktopExit = isAvailable && (platform.os === "windows" || platform.os === "macos");
-export function canStopLocal() {
+const desktopExit = isAvailable && (platform.os === "windows" || platform.os === "macos");
+
+function canStopLocal() {
   const info = currentDaemonInfo();
   return desktopExit && localOnline() && info !== null && !info.stopUnavailable;
 }
@@ -23,8 +24,6 @@ const stopAndQuit = task(async () => {
     return result;
   }));
 });
-
-export const stoppingLocal = stopAndQuit.busy;
 
 export const quitCompletely = task(async () => {
   if (!canStopLocal()) return;
@@ -46,7 +45,7 @@ export function installTray(show: () => void) {
     quit: t("desktop.quit"),
     stop: t("desktop.quitAll"),
     available: canStopLocal(),
-    stopping: stoppingLocal(),
+    stopping: stopAndQuit.busy(),
     busy: quitCompletely.busy(),
   }), (state) => {
     Tray.set({

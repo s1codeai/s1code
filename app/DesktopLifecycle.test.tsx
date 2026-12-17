@@ -3,7 +3,7 @@ import { local } from "./EnvironmentFixtures";
 import { wide } from "./LiveTestKit";
 
 for (const platform of ["macos", "windows", "web"] as const) {
-  test(`desktop exit choices on ${platform}`, async () => {
+  test(`About omits exit actions and search entries on ${platform}`, async () => {
     const locale = platform === "windows" ? "zh-CN" : "en";
     const app = await open("./App.tsx", { reducedMotion: true, platform, ...wide, storage: { locale } });
     await app.waitFor("id:nav-settings");
@@ -11,31 +11,34 @@ for (const platform of ["macos", "windows", "web"] as const) {
     await app.waitFor("id:settings-nav-about");
     await app.press("id:settings-nav-about");
     await app.waitFor("id:about-copy");
-    if (platform === "web") {
-      expect(app.shows("id:quit-app")).toBe(false);
-      expect(app.shows("id:quit-completely")).toBe(false);
-      return;
-    }
-    await app.waitUntil(() => app.enabled("id:quit-completely"));
-    await app.press("id:quit-completely");
-    await app.waitFor("id:confirm-cancel");
-    expect(app.quit()).toBe(false);
-    await app.press("id:confirm-cancel");
-    await app.waitFor("id:confirm-dialog", { state: "gone" });
-    expect(app.quit()).toBe(false);
-    await app.press("id:quit-completely");
-    await app.waitFor("id:confirm-dialog");
-    await app.window("main").pressClose();
-    expect(app.windowIds()).toEqual([]);
-    expect(app.quit()).toBe(false);
-    await app.reopen();
-    await app.waitFor("id:about-copy");
-    expect(app.shows("id:confirm-dialog")).toBe(false);
-    await app.waitUntil(() => app.enabled("id:quit-app"));
-    await app.press("id:quit-app");
-    await app.waitUntil(() => app.quit());
+    const quitLabels = locale === "zh-CN" ? ["退出 s1code", "完全退出"] : ["Quit s1code", "Quit completely"];
+    for (const label of quitLabels) expect(app.texts()).not.toContain(label);
+    await app.type("id:settings-search", locale === "zh-CN" ? "退出" : "quit");
+    await app.waitFor("id:settings-results");
+    for (const label of quitLabels) expect(app.texts()).not.toContain(label);
   });
 }
+
+test("cancelling complete quit or closing its window keeps the app running", async () => {
+  const app = await open("./DesktopLifecycleHarness.tsx", { reducedMotion: true, platform: "windows", ...wide, storage: {} });
+  await app.waitFor("text:fix parser");
+  await app.keyboard.press("mod+shift+2");
+  await app.waitFor("id:confirm-cancel");
+  expect(app.quit()).toBe(false);
+  await app.press("id:confirm-cancel");
+  await app.waitFor("id:confirm-dialog", { state: "gone" });
+  expect(app.quit()).toBe(false);
+  await app.keyboard.press("mod+shift+2");
+  await app.waitFor("id:confirm-dialog");
+  await app.window("main").pressClose();
+  expect(app.windowIds()).toEqual([]);
+  expect(app.quit()).toBe(false);
+  await app.reopen();
+  await app.waitFor("text:fix parser");
+  expect(app.shows("id:confirm-dialog")).toBe(false);
+  await app.keyboard.press("mod+shift+1");
+  await app.waitUntil(() => app.quit());
+});
 
 for (const connection of ["connecting", "offline", "reconnecting"] as const) {
   test(`local recovery during ${connection}`, async () => {
@@ -87,22 +90,21 @@ for (const platform of ["windows", "macos", "web"] as const) {
 
 for (const mode of ["unknown", "service"] as const) {
   test(`complete quit stays unavailable for a daemon with ${mode} capabilities`, async () => {
-    const app = await open("./App.tsx", {
-      reducedMotion: true, platform: "macos", ...wide, storage: {},
+    const app = await open("./DesktopLifecycleHarness.tsx", {
+      reducedMotion: true, platform: "windows", ...wide, storage: {},
       modules: { "s1-native": { "Client.daemonInfo": () => mode === "unknown" ? null : { stopUnavailable: "stopUnsupported" } } },
     });
     await app.waitFor("text:fix parser");
-    await app.press("id:nav-settings");
-    await app.waitFor("id:settings-nav-about");
-    await app.press("id:settings-nav-about");
-    await app.waitFor("id:quit-completely");
-    expect(app.enabled("id:quit-completely")).toBe(false);
-    expect(app.enabled("id:quit-app")).toBe(true);
+    await app.keyboard.press("mod+shift+2");
+    expect(app.shows("id:confirm-dialog")).toBe(false);
+    expect(app.quit()).toBe(false);
+    await app.keyboard.press("mod+shift+1");
+    await app.waitUntil(() => app.quit());
   });
 }
 
 test("complete quit requests a local stop and exits after confirmation", async () => {
-  const app = await open("./App.tsx", { reducedMotion: true, platform: "windows", ...wide, storage: {} });
+  const app = await open("./DesktopLifecycleHarness.tsx", { reducedMotion: true, platform: "windows", ...wide, storage: {} });
   await app.waitFor("text:fix parser");
   await app.press("id:nav-settings");
   await app.waitFor("id:settings-nav-about");
@@ -110,8 +112,7 @@ test("complete quit requests a local stop and exits after confirmation", async (
   await app.waitFor("id:about-copy");
   await app.press("id:about-copy");
   await app.waitUntil(() => app.clipboard()?.includes("  fake ready") === true);
-  await app.waitUntil(() => app.enabled("id:quit-completely"));
-  await app.press("id:quit-completely");
+  await app.keyboard.press("mod+shift+2");
   await app.waitFor("id:confirm-accept");
   await app.press("id:confirm-accept");
   await app.waitUntil(() => app.quit());
