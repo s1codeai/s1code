@@ -16,7 +16,7 @@ import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Kbd } from "../../ui/Kbd";
 import { Txt } from "../../ui/Txt";
-import { openCloneProject, openNewProject, pickProject } from "../newthread/actions";
+import { openAddProject, pickProject } from "../newthread/actions";
 import { openPairDialog } from "../environments/actions";
 import { localEnvironmentAvailable, localEnvironmentEntry } from "../environments/LocalEnvironment";
 import { canOpenPullRequestThread, openPullRequestThread } from "../newthread/PullRequestThreadDialog";
@@ -148,7 +148,7 @@ function appCommands(): PaletteCommand[] {
   return [
     { id: "action:new", label: t("nav.newChat"), group, shortcut: shortcuts.newChat, disabled: source() === "pending", icon: "new-chat", run: startNewThreadHere },
     { id: "action:open", label: t("sidebar.openWorkspace"), group, disabled: !isLive(), icon: "workspace-add", run: () => pickProject() },
-    { id: "action:new-project", label: t("new.createProject"), keywords: [t("new.addProject")], group, disabled: !isLive(), icon: "workspace-add", run: openNewProject },
+    { id: "action:new-project", label: t("new.createProject"), keywords: [t("new.addProject")], group, disabled: !isLive(), icon: "workspace-add", run: openAddProject },
     { id: "action:pair-environment", label: t("remote.add"), group, icon: "plus", run: openPairDialog },
     ...(localEnvironmentAvailable() ? [{
       id: "action:local-environment",
@@ -275,7 +275,7 @@ function gitCommands(active: ThreadView | undefined, draft: GitInitTarget | unde
   const prProject = active ? projectOf(active) : newThreadProject();
   const actions: PaletteCommand[] = [
     { id: "action:clone-project", label: t("clone.title"), keywords: ["git clone", "GitHub", t("new.addProject"), t("clone.url")],
-      group, disabled: !isLive(), icon: "branch", run: openCloneProject },
+      group, disabled: !isLive(), icon: "branch", run: openAddProject },
   ];
   if (active?.gitStatus || summaryOf(active)?.repo) {
     actions.push({ id: "action:git-changes", label: t("search.gitChanges"), keywords: ["git diff", "commit", "提交"],

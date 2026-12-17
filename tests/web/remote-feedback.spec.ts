@@ -163,8 +163,7 @@ test("a chat that opens behind a dialog leaves the caret in the dialog", async (
   await page.getByTestId("new-send").click();
   const open = await started.promise;
   await page.getByTestId("nav-add-project").click();
-  await page.getByTestId("project-clone-option").click();
-  const url = page.getByTestId("clone-url").locator("input");
+  const url = page.getByTestId("add-project-search").getByRole("textbox");
   await expect(url).toBeFocused();
   await page.keyboard.insertText("https://example.invalid/");
   open();
@@ -172,7 +171,9 @@ test("a chat that opens behind a dialog leaves the caret in the dialog", async (
   await expect(page.getByTestId("composer-input")).toBeVisible();
   await page.keyboard.insertText("parser.git");
   await expect(url).toHaveValue("https://example.invalid/parser.git");
-  await page.getByRole("alertdialog", { name: "Clone repository" }).getByTestId("dialog-close").click();
+  await page.keyboard.press("Escape");
+  await expect(url).toHaveValue("");
+  await page.keyboard.press("Escape");
   await expect(url).toHaveCount(0);
   await expect(page.getByTestId("composer-input")).not.toContainText("parser.git");
   await deleteThread(page, text);

@@ -1,10 +1,10 @@
 import { View, type JSX } from "nsh";
-import { Command, Dialog as BaseDialog, type CommandEntry, type CommandItem } from "nsh/base";
+import { Command, Dialog as BaseDialog, type CommandEntry, type CommandGroup, type CommandItem } from "nsh/base";
 import { Icon } from "./Icon";
 import { floating } from "./styles";
 import { DialogToasts } from "./Toast";
 
-export type { CommandEntry, CommandItem };
+export type { CommandEntry, CommandGroup, CommandItem };
 
 const anchoredListHeight = 248;
 
@@ -22,9 +22,12 @@ export type CommandPaletteProps = {
   loading?: boolean;
   anchored?: boolean;
   maxHeight?: number;
+  header?: JSX.Element;
   footer?: JSX.Element;
   searchPrefix?: JSX.Element;
   renderItem: (entry: CommandEntry) => JSX.Element;
+  renderGroup?: (group: CommandGroup) => JSX.Element;
+  onHighlightChange?: (id: string | null) => void;
   onOpenChange: (open: boolean) => void;
   onQueryChange: (query: string) => void;
   onSelect: (id: string) => void;
@@ -51,7 +54,10 @@ export function CommandPalette(props: CommandPaletteProps) {
         groupClass="px-2 pt-2.5 pb-1 text-[12px] leading-[18px] text-fg-3"
         searchPrefix={props.searchPrefix ?? <Icon name="search" tone="3" />}
         empty={<View class="items-center py-7">{props.empty}</View>}
+        header={props.header}
         renderItem={props.renderItem}
+        renderGroup={props.renderGroup}
+        onHighlightChange={(event) => props.onHighlightChange?.(event.highlighted)}
         onQueryChange={(event) => props.onQueryChange(event.query)}
         onSelect={(event) => props.onSelect(event.id)}
         onCancel={() => props.onOpenChange(false)}

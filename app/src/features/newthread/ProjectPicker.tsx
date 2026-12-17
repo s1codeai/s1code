@@ -1,4 +1,5 @@
 import { computed, signal, View, type JSX } from "nsh";
+import { later } from "../../lib/timers";
 import { t } from "nsh/i18n";
 import { allThreadsOf, environmentOf, environments, isLive, LOCAL, projectKey, workspacesIn } from "../../store/session";
 import type { EnvironmentView, ProjectView, ThreadView } from "../../store/types";
@@ -65,14 +66,14 @@ function rowLabel(row: Row): string {
   return (labels[row.kind] as (value: Row) => string)(row);
 }
 
-function PickerRow(props: { icon?: IconName; leading?: JSX.Element; label: string; detail?: string; nested?: boolean; tone?: "1" | "3"; checked?: boolean; trailing?: JSX.Element; testID?: string }) {
+export function PickerRow(props: { icon?: IconName; leading?: JSX.Element; label: string; detail?: string; nested?: boolean; tone?: "1" | "3"; checked?: boolean; trailing?: JSX.Element; testID?: string }) {
   return (
     <View testID={props.testID} class="h-8 w-full min-w-0 flex-row items-center gap-2" classList={{ "pl-6": props.nested === true }}>
       <If when={props.leading} else={<If when={props.icon}>{(name) => <Icon name={name()} size={16} tone="3" />}</If>}>
         {(leading) => leading()}
       </If>
       <Txt grow lines={1} middle tone={props.tone ?? "1"}>{props.label}</Txt>
-      <If when={props.detail}>{(detail) => <Txt size="small" tone="3" lines={1} shrink>{detail()}</Txt>}</If>
+      <If when={props.detail}>{(detail) => <View class="min-w-0 max-w-[55%] shrink-0"><Txt size="small" tone="3" lines={1} middle>{detail()}</Txt></View>}</If>
       <If when={props.checked}><Icon name="check" size={14} tone="2" /></If>
       {props.trailing}
     </View>
@@ -94,10 +95,15 @@ export function ProjectPicker(props: {
   const room = popoverRoom(open);
   const fit = () => room.fit("top");
   const capsule = CapsuleControls();
+  let afterClose: (() => void) | undefined;
   const close = () => {
     open.set(false);
     query.set("");
     mode.set("projects");
+  };
+  const closeThen = (run: () => void) => {
+    afterClose = run;
+    close();
   };
   const machines = computed(() => machineOrder(environments()));
   const projects = computed(() => machines().flatMap((env) => workspacesIn(env.envId)));
@@ -180,25 +186,17 @@ export function ProjectPicker(props: {
         close();
       },
       machine: (value) => {
-        if (value.adds) {
-          close();
-          props.onAdd(value.env.envId);
-        } else expanded.set(expanded() === value.env.envId ? null : value.env.envId);
+        if (value.adds) closeThen(() => props.onAdd(value.env.envId));
+        else expanded.set(expanded() === value.env.envId ? null : value.env.envId);
       },
-      add: (value) => {
-        close();
-        props.onAdd(value.envId);
-      },
+      add: (value) => closeThen(() => props.onAdd(value.envId)),
       offline: () => offlineOpen.set(!offlineOpen()),
       place: (value) => {
         if (mode() !== "places") return;
         props.onChoose({ envId: value.env.envId, projectId: null });
         close();
       },
-      pair: () => {
-        close();
-        openPairDialog();
-      },
+      pair: () => closeThen(openPairDialog),
     };
     (actions[row.kind] as (value: Row) => void)(row);
   };
@@ -257,7 +255,12 @@ export function ProjectPicker(props: {
     </>
   );
   return (
-    <Popover open={open()} placement={fit().placement} align="start" margin={popoverMargin()} onOpenChange={(value) => (value ? open.set(true) : close())} trigger={
+    <Popover open={open()} placement={fit().placement} align="start" margin={popoverMargin()} onOpenChange={(value) => (value ? open.set(true) : close())}
+      onClose={() => {
+        const run = afterClose;
+        afterClose = undefined;
+        if (run) later(0, run);
+      }} trigger={
       <View ref={room.ref} testID="new-project-menu" accessibilityLabel={t("new.project")}
         class={`${contextTriggerFrame(capsule)} cursor-pointer hover:bg-surface-2 aria-expanded:bg-surface-3`}>
         <PlaceContent envId={props.envId} scratch={props.scratch} name={props.scratch ? t("new.noWorkspace") : (props.project?.name ?? t("new.project"))} />
@@ -281,7 +284,7 @@ export function ProjectPicker(props: {
             placeholder={mode() === "places" ? t("new.scratchPlace") : t("new.searchProjects")}
             accessibilityLabel={t("new.project")}
             searchPrefix={mode() === "places"
-              ? <IconButton icon="arrow-left" size={20} iconSize={14} label={t("picker.back")} testID="new-place-back" onPress={() => mode.set("projects")} />
+              ? <IconButton icon="arrow-left" size={20} iconSize={14} label={t("picker.back")} testID="new-places-back" onPress={() => mode.set("projects")} />
               : undefined}
             empty={<Txt tone="3">{mode() === "places" ? t("new.noMatchingMachines") : t("new.noMatchingProjects")}</Txt>}
             footer={mode() === "projects" ? footer() : undefined}

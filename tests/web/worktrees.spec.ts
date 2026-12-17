@@ -108,10 +108,10 @@ test("the new chat strip switches the checkout branch and the Worktree toggle pi
 
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
-  await expect(branch).toContainText("From main");
+  await expect(branch).toContainText(/From (origin\/)?main/);
   await branch.click();
   await picker.getByTestId("branch-picker-ref-alternate").first().click();
-  await expect(branch).toContainText("From alternate");
+  await expect(branch).toContainText(/From (origin\/)?alternate/);
   await branch.click();
   const origin = page.getByTestId("new-worktree-origin");
   await expect(origin).toBeVisible();
@@ -142,7 +142,7 @@ test("picking a branch that lives in another worktree turns the Worktree toggle 
     const picker = page.getByTestId("new-branch-picker");
     await picker.getByRole("textbox").fill("web/existing");
     const row = picker.getByTestId("branch-picker-ref-web/existing").first();
-    await expect(row).toContainText("worktree");
+    await expect(row).toContainText("Worktree");
     await row.click();
     await expect(picker).toHaveCount(0);
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
