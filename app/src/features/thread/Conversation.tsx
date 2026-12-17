@@ -84,6 +84,8 @@ function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row, fresh: (
       return <PlanCard itemId={as<"plan">().itemId} />;
     case "render":
       return <HtmlRenderBlock itemId={as<"render">().itemId} />;
+    case "renderGap":
+      return null;
     case "media":
       return <MediaStep rowKey={as<"media">().key} itemIds={as<"media">().itemIds} />;
     case "working":

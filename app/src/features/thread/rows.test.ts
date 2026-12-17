@@ -453,16 +453,19 @@ test("a progress note before a provider error stays in the trace", () => {
   expect(rows.map(row => row.key)).toEqual(["turn:t", "step:failure"]);
 });
 
-test("a standalone HTML result keeps its list position when the running header and thinking tail settle", () => {
-  const items = ["userMsg", "htmlRender", "agentMsg"].map((kind, i) =>
-    ({ kind, itemId: String(i), turnId: "t", status: "completed" } as ItemView));
-  const rows = (endedAt: number | null) => buildRows({
-    ids: ["0", "1", "2"], item: id => items[Number(id)],
-    turns: [{ turnId: "t", startedAt: 0, endedAt } as TurnView], isToggled: () => false,
-  });
-  const live = rows(null);
-  const done = rows(50);
-  expect(live.at(-1)?.kind).toBe("thinking");
-  expect(done.map(row => row.key)).toEqual(live.slice(0, -1).map(row => row.key));
-  expect(done[2]?.kind).toBe("render");
+test("a standalone HTML result keeps its list slot without an empty work summary", () => {
+  for (const kinds of [["userMsg", "htmlRender"], ["userMsg", "htmlRender", "agentMsg"]]) {
+    const items = kinds.map((kind, i) =>
+      ({ kind, itemId: String(i), turnId: "t", status: "completed" } as ItemView));
+    const rows = (endedAt: number | null) => buildRows({
+      ids: items.map(item => item.itemId), item: id => items[Number(id)],
+      turns: [{ turnId: "t", startedAt: 0, endedAt } as TurnView], isToggled: () => false,
+    });
+    const live = rows(null);
+    const done = rows(50);
+    expect(live[1]?.kind).toBe("working");
+    expect(done[1]).toMatchObject({ kind: "renderGap", gap: 0 });
+    expect(done[2]).toMatchObject({ kind: "render", gap: 24 });
+    expect(done.map(row => row.key)).toEqual(live.slice(0, -1).map(row => row.key));
+  }
 });

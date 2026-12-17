@@ -24,6 +24,7 @@ export type Row =
   | { kind: "text"; key: string; gap: Gap; itemId: string; footer?: TurnFooter }
   | { kind: "plan"; key: string; gap: Gap; itemId: string }
   | { kind: "render"; key: string; gap: Gap; itemId: string }
+  | { kind: "renderGap"; key: string; gap: Gap }
   | { kind: "media"; key: string; gap: Gap; itemId: string; itemIds: string[] }
   | { kind: "working"; key: string; gap: Gap; startedAt: number }
   | { kind: "thinking" | "compacting"; key: string; gap: Gap }
@@ -144,11 +145,11 @@ function endsWithFooter(row: Row): boolean {
 
 function rowGap(previous: Row | undefined, row: RowInit, newTurn: boolean): Gap {
   const { kind } = row;
-  if (!previous) return 0;
+  if (!previous || kind === "renderGap") return 0;
   if (kind === "rule") return 24;
   if (previous.kind === "rule") return 16;
   if (newTurn) return endsWithFooter(previous) ? 4 : 32;
-  if (previous.kind === "bubble") return kind === "bubble" ? 8 : 24;
+  if (previous.kind === "bubble" || previous.kind === "renderGap") return kind === "bubble" ? 8 : 24;
   const activity = kind === "step" || kind === "explored" || kind === "thinking" || kind === "compacting";
   if (row.kind === "text" && row.footer) return 16;
   if (kind === "plan" || kind === "render" || previous.kind === "render") return 16;
@@ -315,6 +316,7 @@ function showsProgress(rows: Row[], key: string, item: RowInput["item"], active:
     case "worked":
     case "plan":
     case "render":
+    case "renderGap":
     case "media":
     case "working":
     case "thinking":
@@ -361,12 +363,13 @@ function settled(
   }
   const work = items.filter(i => !shown.has(i));
   const stopped = finalSegment && turn.stopReason === "cancelled";
-  const fold = stopped || items.some(i => i.kind === "htmlRender") || work.some(i => !active(i));
+  const fold = stopped || work.some(i => !active(i));
   const open = fold && input.isToggled(key);
   if (fold) builder.add({
     kind: "worked", key, turnId: turn.turnId, itemIds: work.map(i => i.itemId),
     durationMs: Math.max(0, ended - started), stopped, open,
   });
+  else if (items.some(i => i.kind === "htmlRender")) builder.add({ kind: "renderGap", key });
   const mode = work.every(traceItem) ? "flat" : "grouped";
   let from = 0;
   for (let i = 0; i <= items.length; i++) {
