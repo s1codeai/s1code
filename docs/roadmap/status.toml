@@ -92,6 +92,7 @@ date = "2026-12-04"
 
 [items."M12.13"]
 status = "doing"
+note = "s1code/agent-browser-panel"
 date = "2026-12-17"
 
 [items."M12.2"]
