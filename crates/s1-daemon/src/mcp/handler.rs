@@ -101,7 +101,9 @@ impl ServerHandler for Handler {
         _request: Option<PaginatedRequestParams>,
         context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, McpError> {
-        let scope = self.github_scope(scope_of(&context)?).await;
+        let scope = self
+            .github_scope(self.preview_scope(scope_of(&context)?))
+            .await;
         let mut cx = Context::new(&self.engine, &scope);
         cx.exposure = exposure_of(&context)?;
         Ok(ListToolsResult::with_all_items(exposure::listed(
@@ -140,8 +142,9 @@ impl Handler {
         let scope = scope_of(context)?;
         let scope = match tools::ToolName::parse(name) {
             Some(tool) if tool.pull_request() || tool.issue() || tool == ToolName::ToolSearch => {
-                self.github_scope(scope).await
+                self.github_scope(self.preview_scope(scope)).await
             }
+            Some(tool) if tool.preview() => self.preview_scope(scope),
             _ => scope,
         };
         let (Some(tool), Some(definition)) =
@@ -187,6 +190,16 @@ impl Handler {
             tracing::debug!("tool list change notice failed: {error}");
         }
         let result = match outcome {
+            Ok(mut value) if tool == ToolName::PreviewSnapshot => {
+                let image = value
+                    .as_object_mut()
+                    .and_then(|result| result.remove("image"));
+                let mut result = CallToolResult::structured(value);
+                if let Some(Value::String(image)) = image {
+                    result.content.push(ContentBlock::image(image, "image/png"));
+                }
+                result
+            }
             Ok(value) => CallToolResult::structured(value),
             Err(CallError::InputRequired(input)) => return Ok(input.into()),
             Err(CallError::Arguments(message)) => invalid_arguments(definition, &message),
@@ -200,6 +213,28 @@ impl Handler {
             }
         };
         Ok(result.into())
+    }
+
+    fn preview_scope(&self, mut scope: Scope) -> Scope {
+        if scope.has(Capability::Browser)
+            && !(self
+                .engine
+                .store()
+                .thread(&scope.thread_id)
+                .is_ok_and(|thread| {
+                    !thread.archived
+                        && thread.agent_id == scope.agent_id
+                        && self
+                            .engine
+                            .settings()
+                            .browser
+                            .allows_agent(&thread.project_id)
+                })
+                && crate::browser::automation::available())
+        {
+            scope.capabilities.remove(&Capability::Browser);
+        }
+        scope
     }
 
     async fn github_scope(&self, mut scope: Scope) -> Scope {

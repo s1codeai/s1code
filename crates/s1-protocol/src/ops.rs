@@ -931,6 +931,16 @@ op_table! {
     WorktreeClearCaches = "worktree.clear_caches": WorktreeCacheTarget => WorktreeCacheReport;
     WorktreeCleanup = "worktree.cleanup": Empty => WorktreeCleanupReport;
 
+    BrowserOpen = "browser.open": crate::browser::OpenParams => crate::browser::Page;
+    BrowserList = "browser.list": ThreadRef => crate::browser::PageList;
+    BrowserWatch = "browser.watch": ThreadRef => crate::browser::PageList;
+    BrowserUnwatch = "browser.unwatch": ThreadRef => Empty;
+    BrowserAttach = "browser.attach": crate::browser::Tab => crate::browser::Page;
+    BrowserDetach = "browser.detach": crate::browser::Tab => Empty;
+    BrowserAct = "browser.act": crate::browser::Command => crate::browser::CommandResult;
+    BrowserInspect = "browser.inspect": crate::browser::InspectParams => crate::browser::Inspection;
+    BrowserLogs = "browser.logs": crate::browser::Tab => Vec<crate::browser::LogLine>;
+    BrowserClose = "browser.close": crate::browser::Tab => Empty;
     TerminalOpen = "terminal.open": TerminalOpenParams => TerminalSummary;
     TerminalList = "terminal.list": ThreadRef => Vec<TerminalSummary>;
     TerminalWrite = "terminal.write": TerminalWriteParams => Empty;

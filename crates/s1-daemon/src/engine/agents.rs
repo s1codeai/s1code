@@ -203,8 +203,20 @@ impl Engine {
         self: &Arc<Self>,
         mut params: SettingsUpdateParams,
     ) -> Result<(Settings, u64), RpcError> {
+        use s1_protocol::browser::BrowserPatch;
         self.attach_registry_launch(&mut params).await?;
+        let removal = match params.browser.as_ref() {
+            Some(BrowserPatch::RemoveProfile { id }) => {
+                Some((id.clone(), self.browsers.reserve_profile(id).await?))
+            }
+            _other => None,
+        };
         let projects = [
+            if let Some(BrowserPatch::ProjectAccess { project_id, .. }) = &params.browser {
+                Some(project_id)
+            } else {
+                None
+            },
             params
                 .chat_defaults
                 .as_ref()
@@ -252,6 +264,10 @@ impl Engine {
             change,
             checked != settings.maintenance.agent_update_checks(),
         );
+        self.browsers.apply_settings(&settings.browser);
+        if let Some((id, _guard)) = removal {
+            self.browsers.remove_profile_data(&self.home(), &id);
+        }
         Ok((settings, seq))
     }
 

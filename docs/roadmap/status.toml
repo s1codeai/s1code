@@ -90,6 +90,10 @@ pr = "https://github.com/s1codeai/s1code/pull/31"
 note = "PR 18 只插入 @path 引用；行号范围与片段未随消息发送。"
 date = "2026-12-04"
 
+[items."M12.13"]
+status = "doing"
+date = "2026-12-17"
+
 [items."M12.2"]
 status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/18"

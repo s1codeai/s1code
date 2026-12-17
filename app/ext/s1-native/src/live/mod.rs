@@ -152,6 +152,7 @@ fn install(env_id: &str, live: Live) -> u64 {
 }
 
 pub fn resume(env_id: &str) {
+    crate::browser::reattach(env_id);
     crate::terminal::reattach(env_id);
     crate::uploads::start(env_id);
     crate::actions::resume_messages(env_id);

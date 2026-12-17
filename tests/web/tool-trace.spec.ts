@@ -173,7 +173,7 @@ for (const locale of ["en", "zh-CN"]) {
         await expect.soft(detail.getByText(url, { exact: true })).toBeVisible();
         await page.context().route(url, route => route.fulfill({ body: "Parser reference" }));
         const popup = page.context().waitForEvent("page");
-        await detail.getByRole("button", { name: "Parser documentation" }).click();
+        await detail.getByRole("button", { name: "Parser documentation" }).click({ modifiers: ["Control"] });
         const result = await popup;
         await result.waitForURL(url);
         await result.close();

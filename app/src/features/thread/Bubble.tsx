@@ -19,6 +19,7 @@ import { agentName } from "../../shared/names";
 import { openFileInWorkbench } from "../../shared/panes";
 import { fileHint, modelReference, threadHint } from "./references";
 import { openLink } from "./open";
+import { BrowserReference, remoteLinks } from "./WebLinks";
 import { canRewind, isRewinding, rewindTo } from "./rewind";
 import { DeliveryLine } from "./DeliveryLine";
 import { scopedTestId, ThreadScopeContext } from "./scope";
@@ -32,6 +33,7 @@ function SelectionChip(props: { segment: Extract<MessageSegment, { kind: "contex
   const label = () => selectionLabel(props.segment);
   const kind = () => {
     if (terminal()) return "terminal";
+    if (props.segment.contextKind === "browser") return "html";
     return review() ? "diff" : "file";
   };
   const start = () => props.record.lineStart;
@@ -57,6 +59,9 @@ function SelectionChip(props: { segment: Extract<MessageSegment, { kind: "contex
         <Txt tone="1" size="small">{terminal() ? terminalTitle(props.record.title) : props.record.title}</Txt>
         <If when={props.record.range || lines()}>
           {(range) => <Txt tone="3" size="small">{review() ? reviewContextLabel(range()) : range()}</Txt>}
+        </If>
+        <If when={props.record.browserTabId}>
+          {(tab) => <BrowserReference tabId={tab()} onOpen={() => open.set(false)} />}
         </If>
         <If when={props.record.excerpt}>
           <Scroll smoothWheel class="max-h-[240px]">
@@ -181,7 +186,7 @@ export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: str
           </If>
           <If when={(value()?.text ?? "").length > 0}>
             <View testID={scopedTestId(scope, `bubble-${props.itemId}`)} class="max-w-full rounded-(--radius-bubble) bg-bubble px-3 py-2">
-              <MessageText parts={parts()} onLinkPress={openLink} testID={scopedTestId(scope, `bubble-text-${props.itemId}`)} />
+              <MessageText parts={parts()} hostLinks={remoteLinks(scope.selection())} onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread())} testID={scopedTestId(scope, `bubble-text-${props.itemId}`)} />
             </View>
           </If>
         </View>
@@ -210,7 +215,7 @@ export function QueuedBubble(props: { itemId: string }) {
         </If>
         <If when={(value()?.text ?? "").length > 0}>
           <View class="max-w-full rounded-(--radius-bubble) bg-bubble px-3 py-2">
-            <MessageText parts={parts()} onLinkPress={openLink} />
+            <MessageText parts={parts()} hostLinks={remoteLinks(scope.selection())} onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread())} />
           </View>
         </If>
       </View>

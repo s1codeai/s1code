@@ -166,6 +166,32 @@ const LINK = /\[([^[\]\n]{1,512})\]\(<?([^()\s<>]+)>?\)|<?(https?:\/\/[\w.-]+\/[
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
 const CODE_SPAN = /`+[^`]*`+/g;
 
+const SERVER = /(?:[\w-]+\.)*localhost:\d{1,5}|(?:127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\]):\d{1,5}/i;
+const ENDPOINT = new RegExp(`^(?:https?://)?(?:${SERVER.source})(?:[/?#][^\\s<>\x60]*)?$`, "i");
+const IN_TEXT = new RegExp(`${CODE_SPAN.source}|(?<![\\w./@-])(?:${SERVER.source})(?!\\d)(?:[/?#][^\\s<>"'\x60，。；！？”）]*)?`, "gi");
+const OUTPUT = new RegExp(`\\bhttps?://[^\\s<>"'\x60\\u0000-\\u001f]+|(?<![\\w./@-])(?:${SERVER.source})(?!\\d)(?:[/?#][^\\s<>"'\x60]*)?`, "gi");
+
+export function localAddress(text: string) {
+  if (!ENDPOINT.test(text)) return null;
+  const address = /^https?:/i.test(text) ? text : `http://${text}`;
+  try {
+    return new URL(address).hostname ? address : null;
+  } catch {
+    return null;
+  }
+}
+
+function trimEnd(text: string) {
+  return text.replace(/[.,;!?，。；！？”）)\]}]+$/, "");
+}
+
+export function* webAddresses(text: string) {
+  for (const match of text.matchAll(OUTPUT)) {
+    const address = trimEnd(match[0]);
+    yield localAddress(address) ?? address;
+  }
+}
+
 function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
@@ -194,8 +220,13 @@ function tagLink(match: RegExpExecArray, root: string | undefined): string | nul
 }
 
 function tagCode(text: string, root: string | undefined): string {
-  return text.replace(CODE_SPAN, (span: string) => {
-    const path = inlineCodeFilePath(span.replace(/^`+|`+$/g, ""));
+  return text.replace(IN_TEXT, (span: string) => {
+    const quoted = span.startsWith("`");
+    const code = quoted ? span.replace(/^`+|`+$/g, "") : trimEnd(span);
+    const address = localAddress(code);
+    if (address) return `<${address}>${quoted ? "" : span.slice(code.length)}`;
+    if (!quoted) return span;
+    const path = inlineCodeFilePath(code);
     if (!path || !fileTarget(path, root)) return span;
     return `<${LINK_TAG} kind="file" href="${encodeURIComponent(path)}">${escapeHtml(path)}</${LINK_TAG}>`;
   });
@@ -220,7 +251,7 @@ function tagLine(line: string, root: string | undefined): string {
   return result + tagCode(line.slice(from), root);
 }
 
-const mayHaveLink = (text: string) => text.includes("](") || text.includes("http") || text.includes("`");
+const mayHaveLink = (text: string) => text.includes("](") || text.includes("http") || text.includes("`") || (text.includes(":") && SERVER.test(text));
 
 function tagLines(markdown: string, root: string | undefined, fence: string | null) {
   const text = markdown

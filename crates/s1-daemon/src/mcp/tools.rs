@@ -8,6 +8,7 @@ mod issues;
 pub mod launch;
 pub mod manage;
 pub mod messaging;
+mod preview;
 pub mod projects;
 pub mod pull_requests;
 pub mod queue;
@@ -100,12 +101,30 @@ s1_protocol::string_enum! {
         ReadPullRequestGuide => "read_pull_request_guide",
         SendToUser => "send_to_user",
         RequestSecret => "request_secret",
+        PreviewOpen => "preview_open",
+        PreviewStatus => "preview_status",
+        PreviewSnapshot => "preview_snapshot",
+        PreviewNavigate => "preview_navigate",
+        PreviewAct => "preview_act",
+        PreviewWaitFor => "preview_wait_for",
         HtmlRender => "html_render",
         ToolSearch => "tool_search",
     }
 }
 
 impl ToolName {
+    pub fn preview(self) -> bool {
+        matches!(
+            self,
+            Self::PreviewOpen
+                | Self::PreviewStatus
+                | Self::PreviewSnapshot
+                | Self::PreviewNavigate
+                | Self::PreviewAct
+                | Self::PreviewWaitFor
+        )
+    }
+
     pub fn issue(self) -> bool {
         matches!(
             self,
@@ -389,6 +408,18 @@ pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         ToolName::ReadPullRequestGuide => encode(guides::read(cx, decode(args)?).await),
         ToolName::SendToUser => encode(user::send_to_user(cx, decode(args)?).await),
         ToolName::RequestSecret => encode(user::request_secret(cx, decode(args)?).await),
+        ToolName::PreviewOpen => preview::open(cx, decode(args)?).await.map_err(Into::into),
+        ToolName::PreviewStatus => preview::status(cx, decode(args)?).map_err(Into::into),
+        ToolName::PreviewSnapshot => preview::snapshot(cx, decode(args)?)
+            .await
+            .map_err(Into::into),
+        ToolName::PreviewNavigate => preview::navigate(cx, decode(args)?)
+            .await
+            .map_err(Into::into),
+        ToolName::PreviewAct => preview::act(cx, decode(args)?).await.map_err(Into::into),
+        ToolName::PreviewWaitFor => preview::wait_for(cx, decode(args)?)
+            .await
+            .map_err(Into::into),
         ToolName::HtmlRender => encode(html::render(cx, decode(args)?).await),
         ToolName::ToolSearch => encode(super::exposure::search(cx, decode(args)?)),
     }

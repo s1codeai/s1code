@@ -762,6 +762,12 @@ pub struct ConnectSettings {}
 pub struct Settings {
     #[serde(
         default,
+        deserialize_with = "crate::browser::read_settings",
+        skip_serializing_if = "is_default"
+    )]
+    pub browser: crate::browser::BrowserSettings,
+    #[serde(
+        default,
         deserialize_with = "deserialize_environment_name",
         skip_serializing_if = "String::is_empty"
     )]
@@ -959,6 +965,8 @@ impl Settings {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettingsUpdateParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub browser: Option<crate::browser::BrowserPatch>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

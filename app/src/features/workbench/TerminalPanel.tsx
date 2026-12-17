@@ -1,3 +1,4 @@
+import { outputLinks, WebLinks } from "../thread/WebLinks";
 import { Clipboard, effect, platform, signal, View, type Point } from "nsh";
 import { t } from "nsh/i18n";
 import type { MenuItem as NativeMenuItem } from "nsh/desktop";
@@ -89,7 +90,16 @@ export function TerminalPanel(props: { envId: string; threadId: string; terminal
     return swap && swap.from === props.terminalId ? swap.to : props.terminalId;
   };
 
+  const urls = signal<string[]>([]);
+  let tail = "";
   const feed = terminalFeed(terminalId, {
+    onOutput(data, reset) {
+      const text = (reset ? "" : tail) + data;
+      const matches = outputLinks(text.slice(-16384));
+      tail = text.slice(Math.max(text.lastIndexOf("\n") + 1, text.length - 2048));
+      if (reset || matches.length) urls.update((current) =>
+        [...new Set([...matches, ...(reset ? [] : current.filter((url) => !matches.some((m) => m.startsWith(url))))])].slice(0, 5));
+    },
     onExit: (code) => exit.set({ code }),
     onReset: resetSelection,
     onAttach(id) {
@@ -171,6 +181,7 @@ export function TerminalPanel(props: { envId: string; threadId: string; terminal
 
   return (
     <View testID="terminal-panel" class="min-h-0 min-w-0 flex-1 flex-col bg-background" classList={{ relative: web }}>
+      <WebLinks prefix="terminal" thread={props} urls={urls()} />
       {web ? terminal() : undefined}
       <ContextMenu
         open={web ? webMenuOpen() : undefined}

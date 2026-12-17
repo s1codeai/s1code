@@ -69,6 +69,7 @@ impl ClientMsgId {
         Self::from_raw(format!("cm_initial_{thread}"))
     }
 }
+prefixed_id!(BrowserId, "web_");
 prefixed_id!(TerminalId, "term_");
 
 #[cfg(test)]

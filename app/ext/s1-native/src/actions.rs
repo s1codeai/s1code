@@ -244,7 +244,7 @@ fn preview_initial(env_id: &str, message: MessageSendParams) {
     }
 }
 
-fn capabilities(env_id: &str) -> s1_protocol::remote::Capabilities {
+pub(crate) fn capabilities(env_id: &str) -> s1_protocol::remote::Capabilities {
     crate::state::STATE.with_borrow(|s| {
         s.slots
             .get(env_id)
@@ -415,7 +415,16 @@ pub fn stage_text(
     text: String,
     options: MessageOptions,
 ) -> Result<(), Failure> {
-    stage(env_id, &id, Draft::from_message(text, None), options)?;
+    stage_separate(env_id, id, Draft::from_message(text, None), options)
+}
+
+pub fn stage_separate(
+    env_id: &str,
+    id: ThreadId,
+    draft: Draft,
+    options: MessageOptions,
+) -> Result<(), Failure> {
+    stage(env_id, &id, draft, options)?;
     deliver_later(env_id.to_owned(), id);
     Ok(())
 }

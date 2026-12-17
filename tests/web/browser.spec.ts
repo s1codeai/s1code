@@ -1,0 +1,505 @@
+import { expect, test, type Page } from "@playwright/test";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import { connect } from "node:net";
+import { framedSession } from "../connect/session.mjs";
+import { activeThread, openSeededThread } from "./checkout";
+import { call, startPeer } from "./daemon";
+import { newChatOn } from "./pairing";
+import { hostThatLeaves } from "./outage";
+import { startScenario, deleteThread } from "./scenarios";
+
+const server = createServer((req, res) => {
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.setHeader("Content-Security-Policy", "frame-ancestors 'none'");
+  if (req.url === "/motion") {
+    res.end(`<!doctype html><title>Browser fixture</title><script>
+      let delta = 0, moved = false;
+      const report = () => { document.title = (moved ? "Moved " : "Still ") + delta; };
+      addEventListener("wheel", event => { delta += event.deltaY; report() });
+      addEventListener("mousemove", () => { moved = true; report() });
+    </script>`);
+    return;
+  }
+  if (req.url === "/measure") {
+    res.end(`<!doctype html><meta charset="utf-8"><title>Browser fixture</title>
+      <style>body{margin:0}button{display:block;width:200px;height:70px}main{height:5000px;width:280px;background:repeating-linear-gradient(15deg,#123,#abc 17px,#fff 60px)}</style>
+      <button onclick="document.body.style.background = document.body.style.background === 'blue' ? 'red' : 'blue'">Toggle</button>
+      <button onclick="start()">Scroll</button><main></main>
+      <script>
+      function start() {
+        document.body.style.background = "black";
+        const move = () => {
+          if (scrollY >= 3060) { document.body.style.background="lime"; return }
+          scrollBy(0,30);
+          requestAnimationFrame(move);
+        };
+        requestAnimationFrame(move)
+      }
+      </script>`);
+    return;
+  }
+  res.end(`<!doctype html><meta charset="utf-8"><title>${req.url === "/next" ? "Next page" : "Browser fixture"}</title>
+    <style>body{margin:0}button,input,a{display:block;margin:0;box-sizing:border-box;width:260px;height:68px;font:22px sans-serif}</style>
+    <button onclick="this.textContent='Clicked';document.body.style.background='orange'">Click me</button>
+    <input aria-label="Name" oninput="document.querySelector('button').textContent=this.value">
+    <a href="/next">Next page</a>
+    <button onclick="this.textContent=prompt('Display name', 'Guest') ?? 'Dismissed'">Prompt</button>
+    <a href="/next" target="_blank">Popup</a>
+    <select aria-label="Language" style="width:200px;height:58px" onchange="document.title=this.value">
+      <option>English</option><optgroup disabled label="Locked"><option>Unavailable</option></optgroup>
+      <option hidden>Internal</option><option>中文</option>
+    </select>
+    <script>console.log("preview ready")</script>`);
+});
+
+let url: string;
+test.beforeAll(async () => {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("No fixture address");
+  url = `http://127.0.0.1:${address.port}/`;
+});
+test.afterAll(async () => {
+  server.close();
+  await once(server, "close");
+});
+
+async function openPage(page: Page, path = "") {
+  const id = (key: string) => page.getByTestId(key);
+  await id("details-browser").click();
+  const address = id("browser-address").locator("input");
+  await expect(address).toBeVisible({ timeout: 12000 });
+  await address.fill(url + path);
+  await address.press("Enter");
+  await expectPage(page);
+}
+
+async function expectPage(page: Page) {
+  const id = (key: string) => page.getByTestId(key);
+  await expect(id("browser-location")).toContainText(new URL(url).host, { timeout: 12000 });
+  await expect(page.getByTestId(/^tab-browser-web_/)).toContainText("Browser fixture");
+  await expect(id("browser-frame")).toBeVisible();
+  await expect(id("browser-annotate")).toBeEnabled();
+  await expect(id("browser-keyboard")).toBeAttached();
+}
+
+async function pickButton(page: Page, name: string) {
+  await page.getByTestId("browser-annotate").click();
+  await expect(page.getByTestId("browser-done")).toBeVisible();
+  await page.getByTestId("browser-surface").click({ position: { x: 74, y: 36 } });
+  await expect(page.getByTestId("browser-note")).toContainText(name);
+}
+
+test("browser settings persist a named profile, link handling, project overrides and recording defaults", async ({ page, baseURL }) => {
+  const id = (key: string) => page.getByTestId(key);
+  await openSeededThread(page);
+  const { project } = await activeThread(page, baseURL!);
+  await id("nav-settings").click();
+  await id("settings-nav-browser").click();
+  const access = id("setting-browser-access");
+  await expect(access).toBeChecked();
+  await id("settings-browser-project").click();
+  await id(`settings-browser-project-${project.project_id}`).click();
+  await expect(id("browser-profile-add")).toBeHidden();
+  await access.click();
+  await expect(access).not.toBeChecked();
+  await id("settings-row-browser.access-reset").click();
+  await expect(access).toBeChecked();
+  await id("settings-browser-project").click();
+  await id("settings-browser-project-default").click();
+  await id("browser-profile-add").click();
+  await id("browser-editor-input").locator("input").fill("Staging");
+  await id("browser-editor-save").click();
+  const staging = id("settings-page-browser").getByText("Staging", { exact: true });
+  await expect(staging).toBeVisible();
+  await id("setting-browser-fps").click();
+  await id("setting-browser-fps-fps60").click();
+  await expect(id("setting-browser-fps")).toContainText("60 fps");
+  await id("setting-browser-links").click();
+  await id("setting-browser-links-system").click();
+  await expect(id("setting-browser-links")).toContainText("System browser");
+  await page.reload();
+  await id("nav-settings").click();
+  await id("settings-nav-browser").click();
+  await expect(staging).toBeVisible();
+  await expect(id("setting-browser-fps")).toContainText("60 fps");
+  await expect(id("setting-browser-links")).toContainText("System browser");
+  await id("settings-row-browser.links-reset").click();
+  await id("setting-browser-fps").click();
+  await id("setting-browser-fps-fps30").click();
+  await expect(id("setting-browser-fps")).toContainText("30 fps");
+  await page.getByTestId(/^browser-profile-[0-9A-Z]{26}$/).click();
+  await id("browser-profile-remove").click();
+  await id("confirm-accept").click();
+  await expect(staging).toHaveCount(0);
+});
+
+test("a real page receives input, survives hiding and sends a selection without consuming the composer draft", async ({ page }) => {
+  const title = "Review the browser selection";
+  const id = (key: string) => page.getByTestId(key);
+  await startScenario(page, "attach", title);
+  await expect(id("conversation")).toContainText("No attachments or file mentions.");
+  await openPage(page);
+  const surface = id("browser-surface");
+  await surface.click({ position: { x: 74, y: 36 } });
+  await pickButton(page, "Clicked");
+  await id("browser-note-dismiss").click();
+  await id("browser-done").click();
+  await surface.click({ position: { x: 61, y: 98 } });
+  await page.keyboard.insertText("中文输入");
+  await id("close-workbench").click();
+  await expect(id("browser-mini")).toBeVisible();
+  await id("browser-mini-expand").click();
+  await expect(id("browser-frame")).toBeVisible();
+  await id("composer-input").locator("textarea").fill("Keep this draft");
+  await pickButton(page, "中文输入");
+  await id("browser-note-input").locator("textarea").fill("Move the button");
+  await id("browser-note-submit").click();
+  await expect(id("conversation")).toContainText("Move the button");
+  await expect(id("conversation")).toContainText("selection-1.png");
+  await expect(id("composer-input")).toContainText("Keep this draft");
+  await id("browser-viewport").click();
+  await id("browser-viewport-phone").click();
+  await expect(id("browser-status")).toContainText("390 × 844");
+  await id("browser-fit").click();
+  await expect(id("browser-status")).toBeHidden();
+  await id("close-workbench").click();
+  await deleteThread(page, title);
+});
+
+test("focused browser shortcuts, rapid edits and scaled area notes stay inside the page", async ({ page }) => {
+  const title = "Check focus in the browser";
+  const id = (key: string) => page.getByTestId(key);
+  await startScenario(page, "attach", title);
+  await openPage(page);
+  const surface = id("browser-surface");
+  await surface.click({ position: { x: 54, y: 94 } });
+  await page.keyboard.insertText("中文");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.type("hello");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.insertText("验");
+  await pickButton(page, "中hell验文");
+  await id("browser-note-dismiss").click();
+  await id("browser-done").click();
+  await surface.click({ position: { x: 54, y: 94 } });
+  await expect(id("browser-keyboard").locator("input")).toBeFocused();
+  await page.keyboard.press("ControlOrMeta+l");
+  const address = id("browser-address").locator("input");
+  await expect(address).toBeFocused();
+  await expect(address).toHaveValue(url);
+  await address.press("Escape");
+  await expect(id("browser-location")).toBeVisible();
+  await id("browser-viewport").click();
+  await id("browser-viewport-phone").click();
+  await expect(id("browser-status")).toContainText("390 × 844");
+  await expect(id("browser-keyboard")).toBeAttached();
+  await id("browser-annotate").click();
+  await expect(id("browser-done")).toBeVisible();
+  const box = (await surface.boundingBox())!;
+  const x = box.x + 14;
+  const y = box.y + 16;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 145, y + 83, { steps: 5 });
+  await page.mouse.up();
+  await expect(id("browser-note")).toContainText("Area");
+  await expect(id("browser-selection")).toHaveCSS("width", "145px");
+  await id("browser-note-input").locator("textarea").fill("Adjust this area");
+  await id("browser-note-submit").click();
+  await expect(id("conversation")).toContainText("selection-1.png");
+  await id("close-workbench").click();
+  await deleteThread(page, title);
+});
+
+test("a pointer move between two wheel events preserves the entire scroll distance", async ({ page }) => {
+  const title = "Trackpad scroll";
+  await startScenario(page, "attach", title);
+  await openPage(page, "motion");
+  const surface = page.getByTestId("browser-surface");
+  await surface.evaluate((node) => {
+    const rect = node.getBoundingClientRect();
+    const point = { bubbles: true, cancelable: true, clientX: rect.left + 85, clientY: rect.top + 50 };
+    node.dispatchEvent(new WheelEvent("wheel", { ...point, deltaY: 37 }));
+    node.dispatchEvent(new PointerEvent("pointermove", { ...point, pointerType: "mouse" }));
+    node.dispatchEvent(new MouseEvent("mousemove", point));
+    node.dispatchEvent(new WheelEvent("wheel", { ...point, deltaY: 28 }));
+  });
+  await expect(page.getByTestId(/^tab-browser-web_[A-Z0-9]+$/)).toContainText("Moved 65");
+  await page.getByTestId("close-workbench").click();
+  await deleteThread(page, title);
+});
+
+test("a native dropdown exposes its choices and updates the page title", async ({ page }) => {
+  const title = "Select language";
+  await startScenario(page, "attach", title);
+  await openPage(page);
+  await page.getByTestId("browser-surface").click({ position: { x: 85, y: 364 } });
+  await expect(page.getByTestId("browser-option-1")).toBeDisabled();
+  await expect(page.getByTestId("browser-option-2")).toContainText("中文");
+  await expect(page.getByTestId("browser-option-3")).toHaveCount(0);
+  await page.getByTestId("browser-option-2").click();
+  await expect(page.getByTestId(/^tab-browser-web_[A-Z0-9]+$/)).toContainText("中文");
+  await page.getByTestId("close-workbench").click();
+  await deleteThread(page, title);
+});
+
+test("reconnecting during manual control restores the painted page without replaying input", async ({ page }) => {
+  const events: string[] = [];
+  const clicks: string[] = [];
+  const host = await hostThatLeaves(page, ({ op, params }) => {
+    if (op === "browser.attach") events.push(String(params.tab_id));
+    const action = params.action as { type: string; phase: string } | undefined;
+    if (op === "browser.act" && action?.type === "pointer" && action.phase === "down") clicks.push(String(params.tab_id));
+  });
+  const title = "Resume a shared browser";
+  const id = (key: string) => page.getByTestId(key);
+  await startScenario(page, "attach", title);
+  await openPage(page);
+  await id("browser-more").click();
+  await id("browser-claim").click();
+  await expect(id("browser-release")).toBeVisible();
+  await expect(id("browser-keyboard")).toBeAttached();
+  await id("browser-surface").click({ position: { x: 45, y: 26 } });
+  await pickButton(page, "Clicked");
+  await id("browser-note-dismiss").click();
+  await id("browser-done").click();
+  await host.leave();
+  await expect(id("browser-status")).toContainText("Connection lost. Input is paused.");
+  await expect(id("browser-annotate")).toBeDisabled();
+  host.comeBack();
+  await expect(id("browser-keyboard")).toBeAttached({ timeout: 18000 });
+  await expect(id("browser-release")).toHaveCount(0);
+  await pickButton(page, "Clicked");
+  expect(events.length).toBeGreaterThan(1);
+  expect([...new Set(events)]).toEqual(clicks);
+  await id("browser-note-dismiss").click();
+  await id("close-workbench").click();
+  await deleteThread(page, title);
+});
+
+test("a chat server suggestion, prompt, diagnostics and batch selection all use the visible tab", async ({ page }) => {
+  const title = `Review probe=${url}`;
+  const id = (key: string) => page.getByTestId(key);
+  await startScenario(page, "browser", title);
+  await expect(id("conversation")).toContainText("Open preview");
+  await id("details-browser").click();
+  await id("browser-server-0").click();
+  await expectPage(page);
+  await id("browser-surface").click({ position: { x: 46, y: 228 } });
+  const input = id("browser-prompt").locator("input");
+  await expect(input).toHaveValue("Guest");
+  await input.fill("测试账号");
+  await id("browser-alert-accept").click();
+  await expect(input).toHaveCount(0);
+  await id("browser-devtools").click();
+  await expect(id("browser-diagnostics")).toContainText("preview ready");
+  await id("browser-network").click();
+  await expect(id("browser-diagnostics")).toContainText(new URL(url).host);
+  await id("browser-hide-tools").click();
+  await expect(id("browser-keyboard")).toBeAttached();
+  await pickButton(page, "Click me");
+  await id("browser-note-batch").click();
+  await id("browser-note-input").locator("textarea").fill("First note");
+  await id("browser-note-submit").click();
+  await expect(id("browser-send-all")).toBeVisible();
+  await id("browser-surface").click({ position: { x: 46, y: 228 } });
+  await expect(id("browser-note")).toContainText("测试账号");
+  await id("browser-note-input").locator("textarea").fill("Second note");
+  await id("browser-note-submit").click();
+  await expect(id("browser-note")).toHaveCount(0);
+  await id("browser-send-all").click();
+  await expect(id("conversation")).toContainText("First note");
+  await expect(id("conversation")).toContainText("Second note");
+  await expect(id("conversation")).toContainText("selection-2.png");
+  await id("close-workbench").click();
+  await id("selection-context-chip").filter({ visible: true }).last().click();
+  await expect(id("selection-context-preview")).toContainText("260 × 68");
+  await id("browser-reference").click();
+  await expectPage(page);
+  await id("close-workbench").click();
+  await deleteThread(page, title);
+});
+
+test("agent links and an automatic preview use one shared page across reload", async ({ page, baseURL }) => {
+  const title = `open probe=${url}`;
+  const id = (key: string) => page.getByTestId(key);
+  await startScenario(page, "browser", title);
+  await expect(id("conversation")).toContainText("Open preview");
+  await expect(id("browser-mini")).toBeVisible({ timeout: 12000 });
+  await id("conversation").getByRole("link", { name: "Open preview", exact: true }).click();
+  await expectPage(page);
+  const { threadId } = await activeThread(page, baseURL!);
+  const list = async () => (await call<{ tabs: { tab_id: string; url: string }[] }>(baseURL!, "browser.list", { thread_id: threadId })).result!.tabs;
+  const tabs = await list();
+  expect(tabs.map(tab => tab.url)).toEqual([url]);
+  await id("browser-surface").click({ position: { x: 74, y: 36 } });
+  await pickButton(page, "Clicked");
+  await id("browser-note-dismiss").click();
+  await id("browser-done").click();
+  await page.reload();
+  await expect(id("conversation")).toContainText("Open preview");
+  if (!await id("browser-panel").isVisible()) await id("details-browser").click();
+  await expectPage(page);
+  await pickButton(page, "Clicked");
+  expect((await list()).map(tab => tab.tab_id)).toEqual(tabs.map(tab => tab.tab_id));
+  await id("browser-note-dismiss").click();
+  await id("close-workbench").click();
+  await deleteThread(page, title);
+});
+
+test("the paired host owns its loopback page and its stream", async ({ page, baseURL }) => {
+  const peer = await startPeer();
+  const socket = connect(peer.socket);
+  try {
+    await once(socket, "connect");
+    const host = framedSession((data: Buffer) => socket.write(data));
+    socket.on("data", host.receive);
+    await host.call("hello", { version: { major: 1, minor: 0 }, client_name: "browser-test", client_version: "0" });
+    await newChatOn(page, peer, "browser");
+    await host.call("settings.update", { browser: { kind: "link_target", target: "system" } });
+    const title = `Remote probe=${url}`;
+    await page.getByTestId("new-input").locator("textarea").fill(title);
+    await page.getByTestId("new-send").click();
+    const preview = page.getByTestId("conversation").getByRole("link", { name: "Open preview", exact: true });
+    await expect(preview).not.toHaveAttribute("href", url);
+    const outside = page.context().pages().length;
+    await preview.click({ modifiers: ["Control"] });
+    await expectPage(page);
+    expect(page.context().pages().length).toBe(outside);
+    const { threads } = await host.call("env.subscribe");
+    const { thread_id } = threads.find((thread: { title: string }) => thread.title === title);
+    const remote = await host.call("browser.list", { thread_id });
+    expect(remote.tabs.some((tab: { url: string }) => tab.url === url)).toBe(true);
+    const local = await call<{ tabs: unknown[] }>(baseURL!, "browser.list", { thread_id });
+    expect(local.result?.tabs).toEqual([]);
+    await page.getByTestId("browser-surface").click({ position: { x: 74, y: 36 } });
+    await pickButton(page, "Clicked");
+    await page.getByTestId("browser-note-dismiss").click();
+    await host.call("browser.close", { thread_id, tab_id: remote.tabs[0].tab_id });
+  } finally {
+    socket.destroy();
+    await peer.stop();
+  }
+});
+
+if (process.env.S1_BROWSER_BENCH) {
+  for (const scale of [1, 2]) {
+    test.describe(`browser at ${scale}x`, () => {
+      test.use({ deviceScaleFactor: scale });
+      test("paint latency and scrolling", async ({ page }) => {
+        const title = `Measure preview ${scale}x`;
+        await startScenario(page, "attach", title);
+        await openPage(page, "measure");
+        const surface = page.getByTestId("browser-surface");
+        const samples = await page.evaluateHandle(() => {
+          const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+          const times: number[] = [];
+          const sources = new Set<string>();
+          let started = 0, began = 0, frames = 0, stopped = 0;
+          let done: (() => void) | undefined;
+          const tick = (index: number) => new Promise<void>(resolve => {
+            if (index < times.length || stopped) resolve();
+            else done = resolve;
+          });
+          let click = false;
+          const down = () => { started = performance.now(); click = true; };
+          const loaded = (event: Event) => {
+            const img = event.target;
+            if (!(img instanceof HTMLImageElement) || !img.closest('[data-testid="browser-frame"]')) return;
+            if (sources.has(img.currentSrc)) return;
+            sources.add(img.currentSrc);
+            ctx.drawImage(img, img.naturalWidth * .9, img.naturalHeight * .36, 1, 1, 0, 0, 1, 1);
+            const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+            const now = performance.now();
+            if (times.length < 30) {
+              const right = times.length % 2 === 0 ? r < 20 && b > 230 : r > 230 && b < 20;
+              if (!click || !right || g > 20) return;
+              times.push(now - started);
+              click = false;
+              done?.();
+            } else if (r < 20 && g < 20 && b < 20) {
+              if (!began) began = now;
+              frames++;
+            } else if (r < 20 && g > 230 && b < 20 && began) {
+              stopped = now;
+              done?.();
+            }
+          };
+          document.addEventListener("pointerdown", down, true);
+          document.addEventListener("load", loaded, true);
+          return { tick, finish() {
+            document.removeEventListener("pointerdown", down, true);
+            document.removeEventListener("load", loaded, true);
+            times.sort((a,b) => a-b);
+            return { count: times.length, p50: times[14], p95: times[28], slowest: times[29], frames, fps: 1000 * frames / (stopped - began) };
+          }};
+        });
+        await surface.scrollIntoViewIfNeeded();
+        const bounds = await surface.boundingBox();
+        if (!bounds) throw new Error("missing browser surface");
+        for (let i=0; i<31; i++) {
+          await page.mouse.click(bounds.x + 54, bounds.y + (i === 30 ? 102 : 36));
+          await samples.evaluate((sample, index) => sample.tick(index), i);
+        }
+        const result = await samples.evaluate(sample => sample.finish());
+        console.log("pointerdown to decoded UI frame", scale, result);
+        expect(result.count).toBe(30);
+        expect(result.frames).toBeGreaterThan(1);
+        await page.getByTestId("close-workbench").click();
+        await deleteThread(page, title);
+      });
+    });
+  }
+}
+
+test.describe("High-density browser surfaces", () => {
+  test.use({ deviceScaleFactor: 2 });
+  test("switching between independent tabs keeps their pages actionable", async ({ page }) => {
+    const title = "Open a few tabs";
+    const id = (key: string) => page.getByTestId(key);
+    await startScenario(page, "attach", title);
+    await openPage(page);
+    const tabs = page.getByTestId(/^tab-browser-web_[A-Z0-9]+$/);
+    await id("browser-surface").click({ position: { x: 36, y: 286 } });
+    await expect(tabs).toHaveCount(2);
+    await expect(id("browser-location")).toContainText("/next");
+    await expect(tabs.last()).toContainText("Next page");
+    await tabs.last().click({ button: "right" });
+    await id("tab-menu-close").click();
+    await expect(tabs).toHaveCount(1);
+    await expect(id("browser-location")).toHaveAccessibleName(url);
+    for (let index = 1; index <= 8; index++) {
+      await id("workbench-add-trigger").click();
+      await id("add-browser").click();
+      const input = id("browser-address").locator("input");
+      await expect(input).toBeVisible();
+      await input.fill(`${url}preview-${index}`);
+      await input.press("Enter");
+      await expect(id("browser-location")).toContainText(`/preview-${index}`);
+      await expect(id("browser-keyboard")).toBeAttached();
+      await expect(tabs).toHaveCount(index + 1);
+      await id("browser-surface").click({ position: { x: 60, y: 159 } });
+      await expect(id("browser-location")).toContainText("/next");
+      await expect(id("browser-back")).toBeEnabled();
+      await id("browser-back").click();
+      await expect(id("browser-location")).toContainText(`/preview-${index}`);
+      await expect(id("browser-forward")).toBeEnabled();
+      await expect(id("browser-keyboard")).toBeAttached();
+    }
+    await tabs.first().click();
+    await expect(id("browser-location")).toHaveAccessibleName(url);
+    await expect(id("browser-keyboard")).toBeAttached();
+    await page.reload();
+    await expect(id("conversation")).toContainText(title);
+    await id("details-browser").click();
+    await expect(tabs).toHaveCount(9);
+    await tabs.first().click();
+    await expect(id("browser-location")).toHaveAccessibleName(url);
+    await expect(id("browser-keyboard")).toBeAttached();
+    await id("close-workbench").click();
+    await deleteThread(page, title);
+  });
+});

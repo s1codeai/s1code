@@ -5,6 +5,7 @@ import { Mention, type MentionKind } from "../../ui/Mention";
 import { createLinkTagger, fileTarget, LINK_TAG, threadTarget } from "./links";
 import { Footer, turnHover } from "./Footer";
 import { threadImageResolver } from "./images";
+import { remoteLinks } from "./WebLinks";
 import { openLink } from "./open";
 import { safeDecode } from "./paths";
 import { fileHint, forgeReference, threadHint } from "./references";
@@ -39,7 +40,7 @@ export function LinkReference(props: { node: MarkdownTag; root: string | undefin
       size={props.size}
       copyText={forge() ? url() : label()}
       hint={hint()}
-      onPress={() => openLink(url())}
+      onPress={(event) => openLink(url(), event?.modifiers, scope.thread())}
     />
   );
 }
@@ -57,7 +58,8 @@ export function AgentText(props: { itemId: string; footer?: TurnFooter }) {
           text={value()?.text ?? ""}
           transformText={(text) => tagInternalLinks(text, root(), streaming())}
           streaming={streaming()}
-          onLinkPress={openLink}
+          hostLinks={remoteLinks(scope.selection())}
+          onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread())}
           tags={[LINK_TAG]}
           diagrams
           resolveImage={threadImageResolver(scope.envId(), scope.threadId(), undefined, props.itemId)}

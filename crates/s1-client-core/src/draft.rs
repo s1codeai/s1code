@@ -518,13 +518,16 @@ impl Draft {
                 let digest = Sha256::digest(serde_json::to_vec(&(item_id, format, text)).ok()?);
                 format!("{digest:x}")
             }
-            ContextRecord::Terminal { .. } | ContextRecord::ReviewComment { .. } => {
-                serde_json::to_string(&record).ok()?
-            }
+            ContextRecord::Browser { .. }
+            | ContextRecord::Terminal { .. }
+            | ContextRecord::ReviewComment { .. } => serde_json::to_string(&record).ok()?,
         };
         let id = scoped_id(kind, &producer);
         match &mut record {
-            ContextRecord::Result {
+            ContextRecord::Browser {
+                context_id, label, ..
+            }
+            | ContextRecord::Result {
                 context_id, label, ..
             }
             | ContextRecord::Terminal {

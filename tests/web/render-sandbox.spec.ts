@@ -83,6 +83,15 @@ test("a hostile html_render page reaches no network, no parent and sends nothing
   const box = await (await frame!.frameElement()).boundingBox();
   expect(box!.height).toBeGreaterThanOrEqual(80);
   expect(box!.height).toBeLessThan(2000);
+  const heading = page.getByTestId("render-frame").frameLocator("iframe").locator("h1");
+  await heading.hover();
+  await expect(page.getByTestId("render-actions")).toHaveCSS("opacity", "1");
+  await page.getByTestId("render-open-panel").click();
+  const output = page.getByTestId("render-panel-frame").frameLocator("iframe");
+  await expect(output.locator("h1")).toHaveText("Parser report");
+  await expect(output.locator("html")).toHaveAttribute("data-done", "1");
+  await expect(output.locator("html")).toHaveAttribute("data-blocked", /page-fetch/);
+  expect(await output.locator("html").evaluate(() => window.origin)).toBe("null");
   expect(page.url()).toBe(appUrl);
   expect(await page.title()).toBe(title);
   expect(probe.hits).toEqual([]);

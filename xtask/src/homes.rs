@@ -1198,6 +1198,15 @@ const HOMES: &[Home] = &[
         fix: "reuse StepDetail from Steps.tsx to show command output and follow a running item",
     },
     Home {
+        name: "browser-client",
+        pattern: r"\bClient\.(?:browser(?!Host)[A-Z]\w+|onBrowser|supportsBrowser)\(",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/store/browser.ts"],
+        fix: "use the thread-scoped browser operations in store/browser.ts",
+    },
+    Home {
         name: "terminal-stream",
         pattern: r"\bClient\.onTerminal\(",
         scan: APP,
@@ -1463,6 +1472,16 @@ mod tests {
                 "skeleton",
                 "<View class={`h-2 rounded-full bg-surface-3 ${width()}`} />",
                 "<View class=\"h-1 rounded-full bg-surface-3\"><View class={fill()} /></View>",
+            ),
+            (
+                "browser-client",
+                "Client.onBrowser(env, id, tab, receive)",
+                "listenBrowser(thread, tab, receive)",
+            ),
+            (
+                "browser-client",
+                "Client.browserOpen(env, id, url)",
+                "Client.browserHostResult(id, value)",
             ),
             (
                 "chat-image",

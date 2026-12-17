@@ -134,6 +134,7 @@ function ToolRail(props: {
           <If when={top()}><Separator /></If>
           {button("files")}
           {button("terminal")}
+          {button("browser")}
           {button("side")}
           <If when={info()}><Separator /></If>
           {item("context")}

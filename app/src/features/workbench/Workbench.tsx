@@ -21,11 +21,8 @@ import { copyText } from "../../shared/feedback";
 import {
   activeWorkbenchPane,
   canReopenPane,
-  closeAllPanes,
   closeWorkbenchPane,
   forgetPane,
-  closeOtherPanes,
-  closePanesRightOf,
   hideWorkbench,
   openSideChat,
   openWorkbench,
@@ -48,6 +45,9 @@ import { closePane, isSideChat, launch, launcherBlocked, launcherEntries, launch
 import { describePane, paneBadge, terminalNumber, type ChatPane, type TerminalPane } from "./tabs";
 import { DiffPanel } from "./DiffPanel";
 import { HistoryPanel } from "./HistoryPanel";
+import { HtmlRenderPanel } from "../thread/HtmlRenderBlock";
+import { BrowserPanel } from "./browser/BrowserPanel";
+import { browserEscape, browserPage, closePaneGroup } from "./browser/state";
 import { FilesPanel } from "./FilesPanel";
 import { TerminalPanel } from "./TerminalPanel";
 import { pullRequestTone } from "../thread/PullRequests";
@@ -139,6 +139,7 @@ function tabTone(pane: WorkbenchPane) {
 }
 
 function tabTip(pane: WorkbenchPane) {
+  if (pane.kind === "browser") return browserPage(pane)?.url || t("browser.title");
   if (pane.kind === "pr" || pane.kind === "issue") return pane.url;
   return filePane(pane)?.path ?? (chatPane(pane) ? describePane(pane).label : undefined);
 }
@@ -173,13 +174,13 @@ function TabMenu(props: { pane: WorkbenchPane }) {
         <MenuSeparator />
       </If>
       <MenuItem label={t("workbench.close")} testID="tab-menu-close" onSelect={() => void closePane(props.pane)} />
-      <MenuItem label={t("workbench.closeOthers")} disabled={workbenchPanes().length < 2} onSelect={() => closeOtherPanes(props.pane.id)} />
+      <MenuItem label={t("workbench.closeOthers")} disabled={workbenchPanes().length < 2} onSelect={() => void closePaneGroup("others", props.pane.id)} />
       <MenuItem
         label={t("workbench.closeRight")}
         disabled={workbenchPanes().findIndex((pane) => pane.id === props.pane.id) === workbenchPanes().length - 1}
-        onSelect={() => closePanesRightOf(props.pane.id)}
+        onSelect={() => void closePaneGroup("right", props.pane.id)}
       />
-      <MenuItem label={t("workbench.closeAll")} onSelect={closeAllPanes} />
+      <MenuItem label={t("workbench.closeAll")} onSelect={() => void closePaneGroup("all", props.pane.id)} />
     </>
   );
 }
@@ -382,7 +383,7 @@ function trackLinkedTargets() {
 export function Workbench(props: { overlay?: boolean }) {
   trackLinkedTargets();
   keymap.bind(shortcuts.close, () => {
-    if (cancelReviewConfirmation()) return;
+    if (cancelReviewConfirmation() || browserEscape()) return;
     if (workbenchIsMaximized()) toggleWorkbenchMaximized();
     else hideWorkbench();
   }, { when: "notEditing" });
@@ -412,6 +413,12 @@ export function Workbench(props: { overlay?: boolean }) {
                 </>
               )}
             </If>
+            <Each of={workbenchPanes().flatMap((entry) => entry.id === pane().id && entry.kind === "render" ? [entry] : [])} key={(entry) => entry.id}>
+              {(result) => <HtmlRenderPanel pane={result()} />}
+            </Each>
+            <Each of={workbenchPanes().flatMap((entry) => entry.id === pane().id && entry.kind === "browser" ? [entry] : [])} key={(entry) => entry.id}>
+              {(browser) => <BrowserPanel pane={browser()} width={width()} />}
+            </Each>
             <Each of={workbenchPanes().filter(isTerminalPane)} key={(candidate) => candidate.id}>
               {(terminal) => (
                 <If when={terminal().id === pane().id}>

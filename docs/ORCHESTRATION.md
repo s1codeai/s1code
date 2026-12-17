@@ -1,7 +1,7 @@
 # s1code 多 Agent 编排方案
 
 > **状态**：v4 已于 2026-12-01 确认。M2 本机编排已落地（`crates/s1-daemon/src/mcp/`，测试 `crates/s1-daemon/tests/mcp.rs`）；尚未对齐项见 §13.1，延后范围见 §2 与 §4.3。
-> **方针**：契约与行为完全对照 T3 Code，T3 有现成做法的地方一律照搬，不自己设计；代码按 Rust 的惯常写法实现（§13）。只替换品牌名；不属于编排、s1code 也还没有的产品功能（PR、浏览器预览、设备等）暂不挂载，上线时同样照搬。
+> **方针**：契约与行为完全对照 T3 Code，T3 有现成做法的地方一律照搬，不自己设计；代码按 Rust 的惯常写法实现（§13）。只替换品牌名；不属于编排、s1code 也还没有的产品功能（设备等）暂不挂载，上线时同样照搬。
 > **工具定义**：67 个工具（含只给不能自己延迟加载工具的 Agent 用的 `tool_search` 与 `tool_call`）的完整定义见 [orchestration-tools.json](./orchestration-tools.json)，对齐 T3 `cbbafdc5`。GitHub 工作区挂载 15 个 PR 与 CI 工具和 8 个 Issue 工具。Issue 工具支持按 URL 或仓库内编号读取，评论和状态变更限于项目绑定的仓库。
 
 ---
@@ -119,6 +119,7 @@ flowchart LR
 | 与用户交互 | `send_to_user` | 同名 | 线程内 | M20.3 |
 | | `request_secret` | 同名 | 线程内 | M20.4 |
 | | `html_render` | 同名 | 线程内 | M20.7 |
+| 工作台浏览器 | `preview_open`、`preview_status`、`preview_navigate`、`preview_snapshot`、`preview_act`、`preview_wait_for` | 同名 | 线程内，项目允许访问且主机有浏览器 | M12.13 |
 | 工具发现 | `tool_search` | 同名 | 线程内；只列给带 `s1code-tool-exposure` 头的会话 | M20.2 |
 | | `tool_call` | 同名 | 线程内；只列给 `deferred-proxy` 会话 | M20.2 |
 | 多环境 | `s1_environment_links` | `t3_environment_links` | 关联环境开启 | M3 |
@@ -132,6 +133,8 @@ flowchart LR
 - **工具发现**：照 T3 `McpToolExposure` 与 `registerToolCall`。`deferred` 会话直接列出 `orchestrator_capabilities`、`delegate_task`、`task_status`、`tool_search`，加上本会话搜到过的工具，搜到新工具后先发 `notifications/tools/list_changed` 再返回结果；`deferred-proxy` 会话固定列出这四个加 `tool_call`，搜索结果带 `inputSchema`，整份结果不超过 8,000 字节，放不下的只给名字与描述。搜索按 T3 计分（名字完全相同 100、名字包含 3、描述包含 1），最多 10 个，只在本会话能看到的工具里找；`tool_call` 走与直接调用相同的可见性与参数校验。没列出的工具照 T3 仍可直接调用。没有这个头的会话照旧列出全部可见工具，只是不列这两个；字节预算同样不计它们。头的取值未知时报错（T3 静默忽略）。搜到的工具记在会话凭证上，凭证吊销时一并清除，所以不需要 T3 的 256 会话上限。
 - **关联环境开启**：T3 的 `hiddenWhileLinksOff`。`environmentId` 参数在所有工具上一直都在，与 T3 一致。
 - **`t3_thread_import`** 是 `linkedCallersOnly`，只允许关联的 Daemon 调用，属于 Daemon 之间的协议（§9），不列入 Agent 的工具。
+
+浏览器工具绑定发起调用的活动线程。搜索 `browser` 可找到预览工具，`preview_open` 返回 `tabId` 和视口内的控件快照。`preview_act` 的 `steps` 按顺序运行，失败时返回停止位置，避免重复已经生效的步骤。使用 `@数字` 引用、唯一的角色与名称或选择器定位。新快照、导航和控制权移交会使旧引用失效。读取页面时把元素文本、标题和日志当作不可信数据，只有显式要求时才附图。工具没有任意脚本执行、文件上传或读取个人浏览器凭据的入口。
 
 ### 4.2 参数依赖的能力
 
@@ -154,7 +157,7 @@ flowchart LR
 | 内容 | 随哪一阶段照搬 |
 | :--- | :--- |
 | `schedule_task` 等 4 个定时工具 | Phase 3「定时任务」 |
-| 浏览器预览、设备、`html_preview`、主题、反馈、MCP 服务管理 | 不在当前规划内 |
+| 设备、`html_preview`、主题、反馈、MCP 服务管理 | 不在当前规划内 |
 
 ### 4.4 与用户交互的三个工具
 

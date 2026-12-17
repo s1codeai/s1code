@@ -270,6 +270,13 @@ string_enum! {
     rename_all_fields = "camelCase"
 )]
 pub enum ContextRecord {
+    Browser {
+        version: u8,
+        context_id: String,
+        tab_id: String,
+        label: String,
+        text: String,
+    },
     Result {
         version: u8,
         context_id: String,
@@ -314,6 +321,7 @@ pub enum ContextRecord {
 impl ContextRecord {
     pub fn kind(&self) -> &'static str {
         match self {
+            Self::Browser { .. } => "browser",
             Self::Result { .. } => "result",
             Self::Terminal { .. } => "terminal",
             Self::ReviewComment { .. } => "review-comment",
@@ -323,7 +331,8 @@ impl ContextRecord {
 
     pub fn context_id(&self) -> &str {
         match self {
-            Self::Result { context_id, .. }
+            Self::Browser { context_id, .. }
+            | Self::Result { context_id, .. }
             | Self::Terminal { context_id, .. }
             | Self::ReviewComment { context_id, .. }
             | Self::Mention { context_id, .. } => context_id,
@@ -332,7 +341,8 @@ impl ContextRecord {
 
     pub fn reference(&self) -> String {
         let label = match self {
-            Self::Result { label, .. }
+            Self::Browser { label, .. }
+            | Self::Result { label, .. }
             | Self::Terminal { label, .. }
             | Self::ReviewComment { label, .. }
             | Self::Mention { label, .. } => label,
@@ -349,6 +359,18 @@ impl ContextRecord {
             return false;
         }
         match self {
+            Self::Browser {
+                version,
+                tab_id,
+                label,
+                text,
+                ..
+            } => {
+                *version == 1
+                    && valid_id(tab_id)
+                    && nonempty(label, LABEL_LIMIT)
+                    && nonempty(text, RESULT_TEXT_LIMIT)
+            }
             Self::Result {
                 version,
                 label,

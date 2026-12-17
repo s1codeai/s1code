@@ -102,3 +102,20 @@ test("pull request and issue links become tagged references, bare or labelled", 
   expect(tagInternalLinks("`https://github.com/a/b/pull/3` and https://github.com/a/b/tree/main", "/repo"))
     .toBe("`https://github.com/a/b/pull/3` and https://github.com/a/b/tree/main");
 });
+
+test("server addresses are actionable in prose and code spans without rewriting commands or fenced samples", () => {
+  const text = [
+    "Visit localhost:3456/demo, then `127.0.0.1:3456/x`.",
+    "运行：localhost:5173/path?lang=zh，或打开 `http://[::1]:8080/`。",
+    "`curl localhost:4567` and https://localhost:7890/",
+    "```sh",
+    "echo localhost:8080",
+    "```",
+    "`localhost:70000` and [link](https://foo.invalid/localhost:9876)",
+  ];
+  expect(tagInternalLinks(text.join("\n"), "/repo").split("\n")).toEqual([
+    "Visit <http://localhost:3456/demo>, then <http://127.0.0.1:3456/x>.",
+    "运行：<http://localhost:5173/path?lang=zh>，或打开 <http://[::1]:8080/>。",
+    ...text.slice(2),
+  ]);
+});

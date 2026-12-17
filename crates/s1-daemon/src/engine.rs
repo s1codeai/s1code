@@ -72,6 +72,7 @@ pub struct Engine {
     acp_registry: crate::agent::acp_registry::Registry,
     usage_scanner: Arc<Mutex<crate::usage::logs::Scanner>>,
     usage_pricing: crate::usage::pricing::Pricing,
+    pub(crate) browsers: Arc<crate::browser::Browsers>,
     terminals: Arc<crate::workbench::terminal::Terminals>,
     pub(crate) ref_snapshots: crate::git::refs::RefSnapshots,
     pub(crate) worktree_cleanup_requested: Arc<tokio::sync::Notify>,
@@ -154,6 +155,7 @@ impl Engine {
             usage_scanner: Arc::default(),
             usage_pricing: crate::usage::pricing::Pricing::default(),
             terminals: Arc::default(),
+            browsers: Arc::default(),
             ref_snapshots: Default::default(),
             worktree_cleanup_requested,
             manual_worktree_cleanup: Mutex::default(),
@@ -412,6 +414,7 @@ impl Engine {
         self.agent_updates.shutdown().await;
         self.project_clones.shutdown().await;
         self.terminals.close_all();
+        self.browsers.shutdown().await;
         let handles: Vec<RuntimeHandle> = self
             .shared
             .runtimes

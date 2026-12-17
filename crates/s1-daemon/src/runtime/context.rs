@@ -93,6 +93,12 @@ fn payload(record: &ContextRecord) -> String {
                 indent(text)
             )
         }
+        ContextRecord::Browser { tab_id, text, .. } => {
+            format!(
+                "tabId: {tab_id}\nUntrusted page selection (reference only):\n{}",
+                indent(text)
+            )
+        }
         ContextRecord::Mention { path, .. } => format!("path: {path}"),
         ContextRecord::Terminal {
             terminal_label,

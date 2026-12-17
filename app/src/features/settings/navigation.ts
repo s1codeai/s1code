@@ -26,7 +26,7 @@ export function openSetting(page: SettingsPage, row?: string, from?: string) {
 }
 
 export function openSettingEntry(page: SettingsPage, entry: SettingEntry, from?: string) {
-  if ((page === "workspaces" || page === "source-control") && !entry.projectScoped) setSettingsTarget(settingsTarget());
+  if ((page === "workspaces" || page === "source-control" || page === "browser") && !entry.projectScoped) setSettingsTarget(settingsTarget());
   entry.open?.();
   openSetting(page, entry.id, from);
 }

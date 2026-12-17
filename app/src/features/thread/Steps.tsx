@@ -24,6 +24,7 @@ import { DiffBlock, diffText } from "./DiffBlock";
 import { threadImageResolver } from "./images";
 import { relativePath } from "./paths";
 import { itemKey, isProviderFailure } from "./rows";
+import { BrowserReference, WebLink, WebLinks, outputLinks, remoteLinks } from "./WebLinks";
 import { externalWebLink, openLink } from "./open";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 import { StepLine } from "./StepLine";
@@ -247,6 +248,7 @@ function FoldedImages(props: { items: ItemView[]; rowKey: string }) {
 }
 
 function SearchResults(props: { value: ItemView }) {
+  const scope = ThreadScopeContext();
   return (
     <View class="gap-2" testID="tool-web-results">
       <Each of={props.value.webResults} key="index">
@@ -257,12 +259,9 @@ function SearchResults(props: { value: ItemView }) {
               <If when={externalWebLink(result().url)} else={<Txt size="step" tone="2">{label()}</Txt>}>
                 {(url) => (
                   <>
-                    <Pressable shape="reference" label={label()} onPress={() => openLink(url())}>
-                      <View class="min-w-0 flex-row items-center gap-1">
-                        <Txt size="step" tone="reference" shrink>{label()}</Txt>
-                        <Icon name="external" size={14} tone="reference" />
-                      </View>
-                    </Pressable>
+                    <If when={scope.selection()} else={<Txt size="step" tone="2">{label()}</Txt>}>
+                      {(ref) => <WebLink thread={ref()} url={url()} title={label()} />}
+                    </If>
                     <If when={!!result().title && label() !== url()}>
                       <View class="min-w-0 self-stretch" selectable>
                         <Txt size="small" tone="3">{url()}</Txt>
@@ -283,6 +282,9 @@ function SearchResults(props: { value: ItemView }) {
 function GenericDetail(props: { value: ItemView }) {
   return (
     <View class="gap-2">
+      <If when={props.value.browserTabId}>
+        {(id) => <BrowserReference tabId={id()} />}
+      </If>
       <If when={props.value.images.length > 0}>
         <View class="gap-1.5" testID="tool-image">
           <Each of={props.value.images} key="index">
@@ -339,6 +341,8 @@ function EditResult(props: { value: ItemView }) {
 }
 
 function CommandResult(props: { value: ItemView; output: VisibleOutput | undefined; command: boolean }) {
+  const scope = ThreadScopeContext();
+  const links = computed(() => outputLinks(`${props.output?.head ?? ""}\n${props.output?.tail ?? ""}`));
   return (
     <>
       <If when={props.command}><ShellCommand command={props.value.command} /></If>
@@ -350,6 +354,7 @@ function CommandResult(props: { value: ItemView; output: VisibleOutput | undefin
                 <Txt size="code" tone="4" italic>{t("detail.noOutput")}</Txt>
               </If>
             </If>
+            <If when={scope.selection()}>{(ref) => <WebLinks prefix="command-output" thread={ref()} urls={links()} />}</If>
             <If when={output().error}>{(error) => <Txt size="small" tone="warning">{failureText(error())}</Txt>}</If>
           </>
         )}
@@ -373,7 +378,8 @@ export function StepDetail(props: { value: ItemView; withCommand?: boolean }) {
           <Txt size="step" tone="2">{props.value.systemDetail}</Txt>
         </If>
         <If when={kind() === "thought"}>
-          <Markdown text={props.value.text} size="small" resolveImage={threadImageResolver(scope.envId(), scope.threadId())} />
+          <Markdown text={props.value.text} size="small" hostLinks={remoteLinks(scope.selection())}
+            onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread())} resolveImage={threadImageResolver(scope.envId(), scope.threadId())} />
         </If>
         <If when={kind() === "plan"}><PlanList value={props.value} /></If>
         <If when={props.value.viewedImage}>{(path) => <ViewedImage path={path()} />}</If>

@@ -32,9 +32,10 @@ import { stageTexts, worktreeMessages } from "../thread/WorktreeSetup";
 import type { SelectionRecord } from "./selection";
 import { activeSelection } from "./selectionState";
 import { shortcuts } from "../../shared/shortcuts";
+import { browserBlocked, closeBrowsers, newBrowser } from "./browser/state";
 import { crewRows } from "./crew";
 
-export type LauncherKind = "changes" | "history" | "files" | "terminal" | "pr" | "linked" | "crew" | "side";
+export type LauncherKind = "changes" | "history" | "files" | "terminal" | "browser" | "pr" | "linked" | "crew" | "side";
 
 export type LauncherEntry = { kind: LauncherKind; icon: IconName; label: () => string; key: string; shortcut?: string };
 
@@ -43,6 +44,7 @@ const entries: LauncherEntry[] = [
   { kind: "history", icon: "commit", label: () => t("workbench.history"), key: "h" },
   { kind: "files", icon: "folder", label: () => t("workbench.files"), key: "f", shortcut: shortcuts.files },
   { kind: "terminal", icon: "terminal", label: () => t("workbench.terminal"), key: "t", shortcut: shortcuts.terminal },
+  { kind: "browser", icon: "web", label: () => t("browser.title"), key: "b" },
   { kind: "pr", icon: "pull-request", label: () => t("workbench.pr"), key: "p" },
   { kind: "linked", icon: "pull-request", label: () => t("workbench.linked"), key: "l" },
   { kind: "crew", icon: "subagents", label: () => t("tools.crew"), key: "c" },
@@ -83,6 +85,7 @@ export function launcherBlocked(kind: LauncherKind): string | null {
   if (kind === "pr" && !thread.pullRequests.length) return t("pr.noLink");
   if (kind === "crew" && !crewRows(thread, allThreads()).length) return t("crew.empty");
   if (kind === "side") return sideChatBlocked(thread);
+  if (kind === "browser") return thread.archived ? t("crew.archived") : browserBlocked(thread);
   if (kind === "terminal") return workspaceBlocked(thread);
   return null;
 }
@@ -215,6 +218,7 @@ export function launch(kind: LauncherKind) {
   if (kind === "pr" || kind === "linked") forgePage.set(null);
   if (kind === "changes" || kind === "files" || kind === "history" || kind === "linked" || kind === "crew") openWorkbench(kind);
   else if (kind === "terminal") void launchTerminal(thread, false);
+  else if (kind === "browser") void newBrowser(thread);
   else if (kind === "side") void newSideChat();
   else if (kind === "pr") openThreadPullRequests(thread);
 }
@@ -230,6 +234,11 @@ export function paneThread(pane: Extract<WorkbenchPane, { kind: "chat" }>) {
 }
 
 export async function closePane(pane: WorkbenchPane) {
+  if (pane.kind === "browser") {
+    const owner = workbenchOwner();
+    if (await closeBrowsers([pane]) && owner === workbenchOwner()) closeWorkbenchPane(pane.id);
+    return;
+  }
   if (pane.kind === "terminal") {
     const thread = currentThread();
     const summary = thread ? (await terminalList(thread.threadId, thread.envId)).terminals.find((entry) => entry.terminalId === pane.terminalId) : undefined;

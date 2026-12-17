@@ -1,5 +1,6 @@
 pub mod acp_registry;
 pub mod attachment;
+pub mod browser;
 pub mod checkpoint;
 pub mod conditional;
 pub mod connect;

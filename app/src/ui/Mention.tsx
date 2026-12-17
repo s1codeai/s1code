@@ -1,4 +1,4 @@
-import { Image, View, type JSX } from "nsh";
+import { Image, View, type JSX, type PressEvent } from "nsh";
 import { AgentLogo, hasLogo } from "./AgentLogo";
 import { FileIcon } from "./FileIcon";
 import { Icon } from "./Icon";
@@ -26,7 +26,7 @@ export type MentionProps = {
   hint?: MentionHint;
   state?: MentionState;
   testID?: string;
-  onPress?: () => void;
+  onPress?: (event: PressEvent) => void;
 };
 
 const labelSizes: Record<MentionPlace, TxtSize> = { composer: "level", message: "nav" };

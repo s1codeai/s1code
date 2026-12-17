@@ -24,7 +24,7 @@ export type Density = "full" | "compact" | "essential";
 const ROW = 30;
 const DIVIDER = 9;
 const CHROME = 41;
-const DIRECT: Direct[] = ["files", "terminal", "side"];
+const DIRECT: Direct[] = ["files", "terminal", "browser", "side"];
 const TOP: ToolPanel[] = ["changes", "links", "crew", "tasks"];
 const INFO: ToolPanel[] = ["context", "location"];
 

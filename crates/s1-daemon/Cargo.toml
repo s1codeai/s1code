@@ -54,6 +54,7 @@ flate2.workspace = true
 regex = "1"
 tar = "0.4"
 zip = { version = "4.6", default-features = false, features = ["deflate"] }
+png = "0.18"
 qrcode = { version = "0.14", default-features = false }
 subtle = "2"
 ring = "0.17"
@@ -77,6 +78,7 @@ encoding_rs = "0.8"
 tempfile.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+futures-util = { version = "0.3", features = ["sink"] }
 file-id.workspace = true
 fs4.workspace = true
 

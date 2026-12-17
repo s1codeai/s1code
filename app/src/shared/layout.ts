@@ -14,7 +14,7 @@ type RowOverrides = Partial<Record<DetailsRow, boolean>>;
 const DEFAULT_WORKBENCH_WIDTH = 540;
 const MIN_WORKBENCH_WIDTH = 360;
 const MIN_CONVERSATION_WIDTH = 360;
-const workbenchWidth = persisted("workbench-width", DEFAULT_WORKBENCH_WIDTH, number((width) => Math.max(MIN_WORKBENCH_WIDTH, Math.round(width))));
+const workbenchWidth = persisted("workbench-width", 0, number((width) => Math.max(MIN_WORKBENCH_WIDTH, Math.round(width))));
 const fileTree = persisted("files-tree-open", true, flag);
 export const toolsPreference = persisted("details-card", true, flag);
 export const toolsExpanded = persisted("tools-expanded", false, flag);
@@ -46,7 +46,7 @@ export function dismissTools() {
   temporaryExpanded.set(false);
 }
 
-export const workbenchWidthValue = () => workbenchWidth();
+export const workbenchWidthValue = (browser = false) => workbenchWidth() || (browser ? Math.max(DEFAULT_WORKBENCH_WIDTH, Math.round(windowSize().width * 0.492)) : DEFAULT_WORKBENCH_WIDTH);
 export const workbenchMinWidth = MIN_WORKBENCH_WIDTH;
 
 export const workbenchMaxWidth = () =>

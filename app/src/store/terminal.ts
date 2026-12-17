@@ -35,6 +35,7 @@ export type TerminalFeedOptions = {
   onAttach?: (id: string) => void;
   onReset?: () => void;
   closeOnDispose?: boolean;
+  onOutput?: (text: string, reset: boolean) => void;
 };
 
 export type TerminalFeed = {
@@ -48,6 +49,7 @@ export function terminalFeed(id: () => string, options: TerminalFeedOptions, env
   let attached: TerminalRef | undefined;
 
   const show = (data: string, reset: boolean) => {
+    options.onOutput?.(data, reset);
     if (!attached) {
       if (reset) buffered = [];
       buffered.push(data);

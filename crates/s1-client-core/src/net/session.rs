@@ -1313,7 +1313,7 @@ impl Wire {
                         self.env_seq = self.env_seq.max(seq);
                         None
                     }
-                    StreamId::Terminal(_) => None,
+                    StreamId::Terminal(_) | StreamId::Browser(_) | StreamId::BrowserTabs(_) => None,
                 };
                 if !deliver(updates, Update::Event(frame)).await {
                     return Ok(false);

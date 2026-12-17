@@ -20,9 +20,9 @@ export type MentionAttrs = { id: string; label: string };
 
 const THREAD_ID = "thread:";
 const CONTEXT_HREF = "s1-context://v1/thread/";
-export type SelectionKind = "review-comment" | "terminal" | "mention" | "result";
+export type SelectionKind = "review-comment" | "terminal" | "mention" | "result" | "browser";
 
-const TOKENS = /model:([^\s/]+)\/(\S+)|\[([^[\]\n]{0,512})\]\(s1-context:\/\/v1\/(thread|review-comment|terminal|mention|result)\/([A-Za-z0-9_-]{1,128})\)|\[([^[\]\n]{1,512})\]\(\.\/([^)\s]{1,1024})\)|(?<!\S)([/$][\p{L}\p{N}_.:-]+)(?=$|[\s,，。!?！？;；])/gu;
+const TOKENS = /model:([^\s/]+)\/(\S+)|\[([^[\]\n]{0,512})\]\(s1-context:\/\/v1\/(thread|review-comment|terminal|mention|result|browser)\/([A-Za-z0-9_-]{1,128})\)|\[([^[\]\n]{1,512})\]\(\.\/([^)\s]{1,1024})\)|(?<!\S)([/$][\p{L}\p{N}_.:-]+)(?=$|[\s,，。!?！？;；])/gu;
 
 export function mentionId(token: string): string {
   const thread = /^\[[^[\]\n]*\]\(s1-context:\/\/v1\/thread\/([A-Za-z0-9_-]+)\)$/.exec(token);
@@ -106,7 +106,7 @@ function segments(text: string, contextOffsets: ReadonlySet<number> | undefined,
       out.push({ kind: "file", text: source, path: safeDecode(path), label });
     } else if (kind === "thread") {
       out.push({ kind: "thread", text: source, threadId: contextId, title });
-    } else if (kind === "review-comment" || kind === "terminal" || kind === "mention" || kind === "result") {
+    } else if (kind === "review-comment" || kind === "terminal" || kind === "mention" || kind === "result" || kind === "browser") {
       out.push({ kind: "context", text: source, contextKind: kind, contextId, label: title });
     }
     cursor = start + source.length;

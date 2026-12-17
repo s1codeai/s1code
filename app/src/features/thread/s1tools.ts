@@ -4,6 +4,7 @@ import type { ItemView } from "../../store/types";
 type Verb = { live: () => string; done: () => string };
 
 const verbs = {
+  open: { live: () => t("s1tool.open.live"), done: () => t("s1tool.open.done") },
   get: { live: () => t("s1tool.get.live"), done: () => t("s1tool.get.done") },
   delegate: { live: () => t("s1tool.delegate.live"), done: () => t("s1tool.delegate.done") },
   cancel: { live: () => t("s1tool.cancel.live"), done: () => t("s1tool.cancel.done") },
@@ -58,6 +59,8 @@ const objects = {
   userMessage: () => t("s1tool.object.userMessage"),
   secret: () => t("s1tool.object.secret"),
   page: () => t("s1tool.object.page"),
+  browser: () => t("s1tool.object.browser"),
+  tab: () => t("s1tool.object.tab"),
 } satisfies Record<string, () => string>;
 
 type Presentation = { verb: keyof typeof verbs; object: keyof typeof objects };
@@ -99,6 +102,12 @@ const tools: Record<string, Presentation> = {
   send_to_user: { verb: "send", object: "userMessage" },
   request_secret: { verb: "ask", object: "secret" },
   html_render: { verb: "show", object: "page" },
+  preview_open: { verb: "open", object: "tab" },
+  preview_status: { verb: "check", object: "browser" },
+  preview_navigate: { verb: "open", object: "page" },
+  preview_act: { verb: "use", object: "browser" },
+  preview_snapshot: { verb: "read", object: "page" },
+  preview_wait_for: { verb: "wait", object: "page" },
 };
 
 const standalone = new Set(["send_to_user", "request_secret", "html_render"]);

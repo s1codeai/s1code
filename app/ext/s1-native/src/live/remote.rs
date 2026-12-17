@@ -539,6 +539,7 @@ pub async fn forget(id: String) -> ActionResult {
 }
 
 fn uninstall(id: &str) {
+    crate::browser::forget(id);
     crate::terminal::forget(id);
     crate::drafts::forget(id);
     let previous = topics::previous_threads(id);
@@ -668,6 +669,9 @@ pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::Receiver<Upd
                     Update::Refresh(s, removed) => live.store.refresh_env(*s, removed),
                     Update::Subscribed(thread, s) => live.store.apply_subscription(thread, s),
                     Update::Event(frame) => {
+                        if crate::browser::on_frame(&id, &frame) {
+                            continue;
+                        }
                         crate::terminal::on_frame(&id, &frame);
                         live.store.apply_frame(&frame)
                     }

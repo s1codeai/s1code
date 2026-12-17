@@ -5,6 +5,7 @@ export type SettingsPage =
   | "providers"
   | "source-control"
   | "diffs"
+  | "browser"
   | "chat"
   | "workspaces"
   | "archived"
