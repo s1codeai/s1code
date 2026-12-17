@@ -192,6 +192,10 @@ pub enum Command {
         by: Option<String>,
         reply: oneshot::Sender<Result<(), RpcError>>,
     },
+    UpdateQueued {
+        update: s1_protocol::ops::QueueUpdateParams,
+        reply: oneshot::Sender<Result<(), RpcError>>,
+    },
     SwitchAgent {
         patch: ThreadUpdateParams,
         reply: oneshot::Sender<Result<ThreadSummary, RpcError>>,
@@ -291,6 +295,14 @@ impl RuntimeHandle {
             reply,
         })
         .await
+    }
+
+    pub async fn update_queued(
+        &self,
+        update: s1_protocol::ops::QueueUpdateParams,
+    ) -> Result<(), RpcError> {
+        self.ask(|reply| Command::UpdateQueued { update, reply })
+            .await
     }
 
     pub async fn switch_agent(&self, patch: ThreadUpdateParams) -> Result<ThreadSummary, RpcError> {
@@ -625,6 +637,10 @@ impl Runtime {
                 reply,
             } => {
                 let result = self.resolve(&request_id, decision, by.as_deref());
+                let _ = reply.send(result);
+            }
+            Command::UpdateQueued { update, reply } => {
+                let result = self.update_queued(update);
                 let _ = reply.send(result);
             }
             Command::SwitchAgent { patch, reply } => {

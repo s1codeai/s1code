@@ -1,6 +1,7 @@
 import { colorScheme, computed, resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { rememberRecent } from "../../lib/collections";
+import { watch } from "../../lib/reactive";
 import { isOnline } from "../../store/session";
 import { htmlRenderRead, recentHtml } from "../../store/threads";
 import { RenderFrame } from "../../ui/RenderFrame";
@@ -23,12 +24,11 @@ export function HtmlRenderBlock(props: { itemId: string }) {
     return env && thread && id ? JSON.stringify([env, thread, id]) : null;
   });
   const height = () => heights.get(identity() ?? "") ?? render()?.height ?? 0;
-  const page = resource(() => {
-    const key = identity();
-    return key && isOnline(scope.envId() ?? "") ? key : null;
-  }, (key) => {
+  const online = computed(() => isOnline(scope.envId() ?? ""));
+  const page = resource(identity, (key) => {
     const saved = recentHtml(key);
     if (saved != null) return { key, html: saved };
+    if (!online()) return null;
     const env = scope.envId();
     const thread = scope.threadId();
     const id = render()?.attachmentId;
@@ -37,6 +37,9 @@ export function HtmlRenderBlock(props: { itemId: string }) {
       if (html == null) throw new Error("HTML attachment unavailable");
       return { key, html };
     });
+  });
+  watch(online, (ready) => {
+    if (ready && identity() && !page.loading() && page()?.key !== identity()) page.refetch();
   });
   const document = computed(() => {
     const current = page();

@@ -223,7 +223,11 @@ test("a blocked send shows exactly once and a second draft stays editable", asyn
   const stop = page.getByTestId("stop");
   for (const [index, message] of sent.entries()) {
     await stop.click();
+    await expect(stop).toBeHidden();
+    await expect(queue).toHaveCount(sent.length - index);
+    await queue.filter({ hasText: message }).getByTestId("queue-send").click();
     await expect(queue).toHaveCount(sent.length - index - 1);
+    await expect(stop).toBeVisible();
     await expect(chat.getByText(message, { exact: true }).filter({ visible: true })).toHaveCount(1);
   }
   await stop.click();
@@ -457,13 +461,13 @@ test("a refused chat without a workspace returns with the model it was written f
   await expect(page.getByTestId("new-agent-menu")).toContainText("attach");
 });
 
-test("a model pick survives closing the picker before the host answers and reverts on refusal", async ({ page }) => {
+test("a model pick stays in the composer and a refused dispatch keeps the original message", async ({ page }) => {
   const held = Promise.withResolvers<() => void>();
   await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
     const server = route.connectToServer();
     route.onMessage((data) => {
       const { id, op, params } = JSON.parse(String(data));
-      if (op !== "thread.update" || params.model_id !== "markdown") return server.send(data);
+      if (op !== "message.dispatch" || params.transition?.selection.model_id !== "markdown") return server.send(data);
       held.resolve(() => route.send(JSON.stringify({ id, ok: false, error: { code: "server_busy" } })));
     });
   });
@@ -473,13 +477,17 @@ test("a model pick survives closing the picker before the host answers and rever
   const picker = page.getByTestId("agent-menu");
   await picker.click();
   await pickScenario(page, "markdown", "agent-menu");
-  const refuse = await held.promise;
   await expect(picker).toContainText("markdown");
+  await page.getByTestId("composer-input").locator("textarea").fill("Use the chosen model");
+  await page.getByTestId("send").click();
+  const refuse = await held.promise;
   await page.getByTestId("composer-input").locator("textarea").fill("Still typing");
   await expect(picker).toContainText("markdown");
   refuse();
-  await expect(picker).toContainText("attach");
+  await expect(page.getByTestId("conversation").getByTestId(/^delivery-/)).toContainText("Not sent");
+  await expect(picker).toContainText("markdown");
   await expect(page.getByTestId("composer-input")).toContainText("Still typing");
+  await page.getByRole("button", { name: "Return to draft" }).click();
   await archiveThread(page, title);
 });
 

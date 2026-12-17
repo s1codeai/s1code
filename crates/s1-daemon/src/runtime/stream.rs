@@ -215,6 +215,7 @@ impl Runtime {
             ItemStatus::Completed,
             ItemBody::ContextReset {
                 reason: ContextResetReason::ResumeFailed,
+                handoff: None,
             },
             now_ms(),
         );

@@ -141,6 +141,7 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
     };
     let dispatch = plan_dispatch(cx, &caller, &target, &plan)?;
     let message = NewMessage {
+        transition: None,
         dispatch: None,
         text: args.message.as_str().to_owned(),
         delegated_from: Some(delegated_from(&caller)),

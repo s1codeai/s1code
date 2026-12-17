@@ -1,16 +1,12 @@
 import { computed, signal, type Accessor } from "nsh";
 import { t } from "nsh/i18n";
 import { moment, sustained, task, watch } from "../../lib/reactive";
-import { connectionDetail } from "../../shared/connection";
 import { failureText } from "../../shared/failures";
-import { environmentName } from "../../shared/names";
 import { activeSideChat, openSideChat } from "../../shared/panes";
-import { allThreads, approvalsFor, canSend, descendantsOf, environmentOf, hasApproval, isInterrupted, isOnline, LOCAL } from "../../store/session";
-import { recovering } from "../../store/recovery";
+import { allThreads, approvalsFor, descendantsOf, hasApproval, isOnline } from "../../store/session";
 import type { ThreadView, WorktreeRecovery } from "../../store/types";
 import { restoreWorktree } from "../../store/worktrees";
 import { DONE_MS, type NoticeChip } from "../../ui/NoticeChips";
-import { retry } from "../environments/actions";
 import { ROUTINE_DELAY_MS } from "../thread/DeliveryLine";
 import { worktreeMessages } from "../thread/WorktreeSetup";
 import { isSideChat } from "../workbench/actions";
@@ -34,49 +30,6 @@ function attempt(identity: () => unknown, run: () => Promise<Problem | null>) {
     if (!found) done.show(true);
   });
   return { start: () => void start(), busy: start.busy, problem: () => problem(), done: () => done.value() === true };
-}
-
-const clause = (text: string) => text.replace(/[.。…]+$/, "");
-
-export function environmentChip(envId: () => string | undefined, identity: () => unknown, testID: string): Accessor<NoticeChip | undefined> {
-  const back = moment<string>(DONE_MS);
-  const env = () => {
-    const id = envId();
-    return id ? environmentOf(id) : undefined;
-  };
-  const down = computed(() => {
-    const id = envId();
-    return id !== undefined && isInterrupted(id);
-  });
-  let last = { identity: identity(), down: down() };
-  watch(() => ({ identity: identity(), down: down() }), (next) => {
-    if (next.identity !== last.identity || next.down) back.clear();
-    else if (last.down && isOnline(envId() ?? "")) back.show(t("env.back"));
-    last = next;
-  });
-  return () => {
-    const id = envId();
-    const text = back.value();
-    if (text) return { id: "environment", state: "done", label: text, testID };
-    if (!id || !down()) return undefined;
-    const name = environmentName(env(), id);
-    const words = { name, state: clause(connectionDetail(env())) };
-    const connection = env()?.connection;
-    const trying = connection !== undefined && recovering[connection];
-    return {
-      id: "environment",
-      state: trying ? "busy" : "warning",
-      icon: "alert-circle",
-      label: trying ? t("env.reconnecting", { name }) : t("env.offline", { name }),
-      tip: canSend(id) ? t("env.noticeSending", words) : t("env.notice", words),
-      testID,
-      disabled: connection === "connecting",
-      onPress: id === LOCAL || !connection ? undefined : () => {
-        const current = env();
-        if (current) retry(current);
-      },
-    };
-  };
 }
 
 const repairable: Record<WorktreeRecovery, boolean> = {

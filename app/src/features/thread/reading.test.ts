@@ -97,7 +97,7 @@ test("long navigation jumps only animate the approach and reduced motion lands d
 test("opening estimates allow for long replies without inflating short chat tails", () => {
   const turn = [
     { kind: "bubble", itemId: "prompt", key: "prompt", gap: 0 },
-    { kind: "worked", key: "work", gap: 12, turnId: "turn", durationMs: 1, open: false, itemIds: [] },
+    { kind: "worked", key: "work", gap: 12, turnId: "turn", durationMs: 1, stopped: false, open: false, itemIds: [] },
     { kind: "text", itemId: "reply", key: "reply", gap: 12 },
   ] satisfies [Row, Row, Row];
   const long = () => "x".repeat(2400);

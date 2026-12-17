@@ -407,3 +407,37 @@ test("a late subscription failure and a small upward scroll do not disturb a new
   expect(requests).toEqual(["msg_0"]);
   await expect(id("thread-history-load")).toBeDisabled();
 });
+
+test("a folded recent page fills the viewport without an initial scroll", async ({ page }) => {
+  const name = "Short recent window";
+  const thread = "thr_one_row";
+  const requests: string[] = [];
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    server.onMessage((data) => {
+      const frame = JSON.parse(String(data));
+      includeHistoryChats(frame.result?.threads, [{ id: thread, title: name }]);
+      route.send(JSON.stringify(frame));
+    });
+    const item = (n: number) => ({
+      item_id: "itm_" + n, turn_id: "trn_" + n, status: "completed", kind: "user_msg",
+      text: "Short message " + n, created_at: n, updated_at: n,
+    });
+    route.onMessage((data) => {
+      const { id, op, params } = JSON.parse(String(data));
+      if (params?.thread_id !== thread) return server.send(data);
+      const send = (result: object) => route.send(JSON.stringify({ id, ok: true, result }));
+      if (op === "thread.subscribe") return send({ mode: "snapshot", snapshot_seq: 1, items: [item(5)], turns: [], has_more: true });
+      if (op === "thread.history") {
+        requests.push(params.before_item);
+        return send({ items: [item(5 - requests.length)], turns: [], has_more: true });
+      }
+      server.send(data);
+    });
+  });
+  await page.goto("/");
+  await page.getByTestId("sidebar").getByRole("button", { name, exact: true }).click();
+  await expect(page.getByTestId("bubble-text-itm_1").filter({ visible: true })).toBeInViewport();
+  await expect(page.getByTestId("thread-history-load")).toBeEnabled();
+  expect(requests).toEqual(["itm_5", "itm_4", "itm_3", "itm_2"]);
+});

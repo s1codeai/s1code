@@ -141,6 +141,8 @@ pub struct ThreadSubscribeParams {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TurnSummary {
     pub turn_id: TurnId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop_reason: Option<crate::event::StopReason>,
     pub trigger: TurnTrigger,
     pub started_at: Timestamp,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -664,8 +666,37 @@ pub struct ThreadLaunchParams {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MessageDispatchParams {
     pub configuration: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition: Option<ModelTransition>,
     #[serde(flatten)]
     pub message: MessageSendParams,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelTransition {
+    pub selection: crate::model_selection::ModelSelection,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replace_turn: Option<TurnId>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QueueAction {
+    Edit,
+    Remove,
+    Send,
+    Steer,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct QueueUpdateParams {
+    pub thread_id: ThreadId,
+    pub item_id: ItemId,
+    pub action: QueueAction,
+    #[serde(default)]
+    pub text: Option<String>,
+    #[serde(default)]
+    pub target: Option<TurnId>,
 }
 
 use crate::onboarding as welcome;
@@ -856,6 +887,7 @@ op_table! {
     SideLaunch = "thread.launchSide": SideLaunchParams => ThreadSummary;
     ThreadLaunch = "thread.launch": ThreadLaunchParams => ThreadSummary;
     MessageDispatch = "message.dispatch": MessageDispatchParams => MessageAccepted;
+    QueueUpdate = "message.queue.update": QueueUpdateParams => Empty;
     ThreadProvision = "thread.provision": ThreadProvisionParams => ThreadSummary;
     ThreadFork = "thread.fork": ThreadForkParams => ThreadSummary;
     ThreadUpdate = "thread.update": ThreadUpdateParams => ThreadSummary;

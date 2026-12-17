@@ -514,7 +514,9 @@ for (const locale of ["en", "zh-CN"]) {
     const compact = zh ? "压缩对话" : "Compact conversation";
     await app.type("id:search-command", compact);
     await app.press(`id:search-dialog >> text:${compact}`);
-    await app.waitFor("text:/compact");
+    const receipt = zh ? "已压缩对话" : "Compacted conversation";
+    await app.waitFor(`text:${receipt}`);
+    expect(app.texts().filter(text => text === receipt || text === "/compact")).toEqual([receipt]);
     await app.press("id:details-context");
     await app.waitFor("id:context-summary");
     await app.waitUntil(() => {

@@ -451,6 +451,31 @@ impl Store {
         )
     }
 
+    pub(crate) fn visit_handoff_items(
+        &self,
+        thread: &ThreadId,
+        current: &TurnId,
+        mut include: impl FnMut(&Item) -> bool,
+    ) -> StoreResult<()> {
+        let conn = self.conn.locked();
+        let mut stmt = conn.prepare(
+            "SELECT i.payload_json FROM thread_items i
+             JOIN turns t ON t.turn_id=i.turn_id AND t.thread_id=i.thread_id
+             WHERE i.thread_id=?1 AND i.turn_id!=?2 AND t.rolled_back_at IS NULL
+             AND i.kind IN ('user_msg','agent_msg','sent_message','edit_diff','proposed_plan','context_reset')
+             ORDER BY i.first_seq DESC",
+        )?;
+        let mut rows = stmt.query(params![thread.as_str(), current.as_str()])?;
+        while let Some(row) = rows.next()? {
+            let item: Item = row.json(0)?;
+            if matches!(item.body, ItemBody::ContextReset { handoff: None, .. }) || !include(&item)
+            {
+                break;
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn visit_side_chat_messages(
         &self,
         transfer: &ContextTransfer,

@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { modelSuggestions, pathSuggestion, slashSuggestions, threadSuggestions, type SlashInput } from "./mentions";
+import { modelSuggestions, pathSuggestion, sideQuestion, slashSuggestions, threadSuggestions, type SlashInput } from "./mentions";
 
 const agents = [
   {
@@ -118,3 +118,11 @@ test("slash suggestions rank names before descriptions and keep mid-message choi
   expect(slashSuggestions({ ...slash, atStart: false }).map((entry) => entry.key)).toEqual(["command-model", "skill-pdf-tools", "skill-review"]);
 });
 
+
+test("side chat commands match a whole leading token and keep the prompt intact", () => {
+  for (const command of ["/sidechat", "/btw", "/side", "/SideChat"]) {
+    expect(sideQuestion(command)).toBe("");
+    expect(sideQuestion(`  ${command} first line\n  second  `)).toBe("first line\n  second");
+  }
+  for (const text of ["use /btw", "/sidechats", "/side/file", "`/sidechat`"]) expect(sideQuestion(text)).toBe(null);
+});

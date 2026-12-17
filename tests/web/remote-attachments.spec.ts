@@ -180,11 +180,11 @@ test("a failed upload keeps the message whole and a retry sends it once with the
   }
 });
 
-test("a model picked while a picture uploads is the one that reads it", async ({ page }) => {
+test("the model is fixed at Send even if the picker changes during upload", async ({ page }) => {
   const uploads = held();
   const sent = await intercept(page, (frame, wire) => frame.op === "attachment.upload" ? uploads.add(wire) : wire.forward());
   const chat = "A model change during an upload";
-  await startScenario(page, "markdown", chat);
+  await startScenario(page, "attach", chat);
   const transcript = page.getByTestId("conversation");
   await expect(page.getByTestId("stop")).toHaveCount(0);
   const editor = page.getByTestId("composer-input");
@@ -195,7 +195,7 @@ test("a model picked while a picture uploads is the one that reads it", async ({
   await page.getByTestId("send").click();
   await expect(said(page, "Read it with the other model")).toHaveCount(1);
   await page.getByTestId("agent-menu").click();
-  await pickScenario(page, "attach", "agent-menu");
+  await pickScenario(page, "markdown", "agent-menu");
   expect(sent).toEqual([]);
   late.forward();
   await expect(transcript).toContainText("late.png (image/png");

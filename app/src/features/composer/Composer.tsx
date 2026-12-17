@@ -1,16 +1,16 @@
 import { ComposerUpdateStatus } from "../updates/SettingsUpdates";
 import { threadModel } from "../../store/models";
-import type { ActionResult, Decision, FollowUp, ModelSelectionView } from "../../store/types";
+import type { ActionResult, FollowUp, ModelSelectionView } from "../../store/types";
 import { NoticeSlot } from "../../ui/Notice";
-import { DONE_MS, NoticeChips, type NoticeChip } from "../../ui/NoticeChips";
+import { NoticeChips, type NoticeChip } from "../../ui/NoticeChips";
 import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { moment, task, watch } from "../../lib/reactive";
+import { task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { projectFollowUp } from "../../store/settings";
 import { agentsIn, approvalsFor, canSend, isInterrupted, isOnline, projectOf, threads, agentOf } from "../../store/session";
 import { failureText } from "../../shared/failures";
-import { resolveApproval, setThreadPlan, switchAgent } from "../../store/threads";
+import { resolveApproval, setThreadPlan } from "../../store/threads";
 import { carryIntoDraft, dropFlow, flowKey, flowText, pendingQuestion } from "./questions";
 import { createQuestionFlow } from "./questionFlow";
 import { QuestionActions, QuestionDock } from "./QuestionDock";
@@ -20,13 +20,14 @@ import { hideWorkbench } from "../../shared/panes";
 import { draftAttachments, draftOf, draftsChanged, setDraft, threadDraftKey } from "../../shared/drafts";
 import { BackgroundStatus, userActionChip } from "../thread/BackgroundWork";
 import { mainScope, scopedTestId, ThreadScopeContext } from "../thread/scope";
-import { askInSideChat, launcherBlocked, sideQuestion } from "../workbench/actions";
+import { sideQuestion } from "./mentions";
+import { askInSideChat, launcherBlocked } from "../workbench/actions";
 import { ApprovalDock } from "./ApprovalDock";
 import { pendingSecret, SecretDock } from "./SecretDock";
-import { supportedMode } from "./permission";
+import { pendingModel, selectNextModel } from "./pickerState";
 import { ComposerBar } from "./ComposerBar";
 import { armFresh, disarmFresh, freshArm, isClearCommand } from "./fresh";
-import { branchChip, environmentChip, waitingChip, worktreeChip } from "./noticeChips";
+import { branchChip, waitingChip, worktreeChip } from "./noticeChips";
 import { ModelPicker, type PickerPanel } from "./ModelPicker";
 import { BranchStatus } from "../workbench/BranchPicker";
 
@@ -34,12 +35,6 @@ export { permissionHint, permissionLabel, permissionModes } from "./permission";
 
 const REQUEST_SWAP_DELAY_MS = 500;
 const TYPING_MS = 1_500;
-
-const decided: Record<Decision, () => string> = {
-  allowOnce: () => t("approval.allowed"),
-  allowSession: () => t("approval.allowed"),
-  deny: () => t("approval.denied"),
-};
 
 type Scope = ReturnType<typeof ThreadScopeContext>;
 
@@ -63,16 +58,12 @@ function createRequests(scope: Scope) {
   });
   const choice = signal<string>();
   const refusal = signal<{ id: string; choice: string; reason: string }>();
-  const settled = moment<string>(DONE_MS);
-  const decision = task(async (id: string, picked: string, run: () => Promise<ActionResult>, done: string) => {
+  const decision = task(async (id: string, picked: string, run: () => Promise<ActionResult>) => {
     refusal.set(undefined);
     choice.set(picked);
-    const thread = scope.threadId();
     const result = await run().catch((): ActionResult => ({ ok: false }));
     if (!result.ok) refusal.set({ id, choice: picked, reason: failureText(result.code, result.detail) });
-    else if (thread === scope.threadId()) settled.show(done);
   });
-  watch(scope.threadId, settled.clear);
   const deciding = (picked: string) => decision.busy() && choice() === picked;
   const refused = (id: string, picked: string) => {
     const value = refusal();
@@ -84,8 +75,8 @@ function createRequests(scope: Scope) {
     if (question() && current.pendingRequestId !== id) return true;
     return currentId() !== id || readyId() !== id || decision.busy();
   };
-  const submit = (id: string, picked: string, run: () => Promise<ActionResult>, done: string) => {
-    if (!locked(id)) void decision(id, picked, run, done);
+  const submit = (id: string, picked: string, run: () => Promise<ActionResult>) => {
+    if (!locked(id)) void decision(id, picked, run);
   };
   const questionKey = computed(() => {
     const entry = question();
@@ -117,7 +108,7 @@ function createRequests(scope: Scope) {
         const result = await scope.answerQuestion(entry.requestId, answers);
         if (result.ok) dropFlow(key);
         return result;
-      }, t("question.answered"));
+      });
     },
     onDisplace: (text) => displace(text),
   });
@@ -148,7 +139,7 @@ function createRequests(scope: Scope) {
   };
   const typed = () => { typedAt = Date.now(); };
   const left = () => flow.questions().length - flow.index();
-  return { open, fold, unfold, typed, left, settled: settled.value, deciding, refused, mainApproval, sideApproval, question, secret, currentId, locked, submit, flow, questionLocked, freshAvailable };
+  return { open, fold, unfold, typed, left, deciding, refused, mainApproval, sideApproval, question, secret, currentId, locked, submit, flow, questionLocked, freshAvailable };
 }
 
 type Requests = ReturnType<typeof createRequests>;
@@ -170,7 +161,7 @@ function Dock(props: { requests: Requests }) {
               disabled={requests.locked(entry().requestId)}
               deciding={requests.deciding}
               refused={(choice) => requests.refused(entry().requestId, choice)}
-              onDecide={(choice) => requests.submit(entry().requestId, choice, () => resolveApproval(entry(), choice), decided[choice]())}
+              onDecide={(choice) => requests.submit(entry().requestId, choice, () => resolveApproval(entry(), choice))}
             />}
           </Each>
         )}
@@ -214,18 +205,11 @@ function ThreadPicker(props: { panel: PickerPanel }) {
   };
   const selection = () => {
     const current = thread();
-    return current ? threadModel(current) : undefined;
+    return current ? pendingModel(current) ?? threadModel(current) : undefined;
   };
   const choose = (choice: ModelSelectionView) => {
     const current = thread();
-    const next = current && agentOf(choice.agentId, current.envId);
-    if (!current || !next) return;
-    if (current.agentId === choice.agentId) return reportAsync(scope.updateModel(choice));
-    return reportAsync(switchAgent(current, next, supportedMode(next.capabilities.permissionModes, current.permissionMode), choice));
-  };
-  const lockReason = () => {
-    if (thread()?.parentThreadId) return t("agent.childLocked");
-    return thread()?.busy ? t("agent.busyLocked") : undefined;
+    if (current) selectNextModel(current, choice);
   };
   return (
     <ModelPicker
@@ -238,7 +222,7 @@ function ThreadPicker(props: { panel: PickerPanel }) {
       selection={selection()}
       permission={thread()?.permissionMode ?? "approvalRequired"}
       permissionCeiling={parent()?.permissionMode}
-      agentLockReason={lockReason()}
+      agentLockReason={thread()?.parentThreadId ? t("agent.childLocked") : undefined}
       switchingContext
       onChoose={choose}
       onPermission={(mode) => {
@@ -270,7 +254,12 @@ export function Composer() {
     return threadId && envId ? { envId, threadId } : null;
   };
   const draft = () => draftOf(draftTarget());
-  const attachments = () => agent()?.capabilities.attachments === true;
+  const attachments = () => {
+    const thread = scope.thread();
+    const next = pendingModel(thread);
+    const target = thread && next ? agentOf(next.agentId, thread.envId) : agent();
+    return target?.capabilities.attachments === true;
+  };
   const hasImages = () => draftAttachments(threadDraftKey(draftTarget())).length > 0;
   const sendable = (text: string) => text.trim().length > 0 || hasImages();
   const deliver = task(async (text: string, followUp?: FollowUp) => {
@@ -291,10 +280,12 @@ export function Composer() {
       }
       const arm = freshArm(threadId);
       if (!target) return;
-      const result = scope.stageMessage(target, text, { freshContext: arm !== undefined, followUp });
+      const compact = isCompact(text);
+      const selection = compact ? undefined : pendingModel(scope.thread());
+      const result = scope.stageMessage(target, text, { freshContext: !compact && arm !== undefined, followUp, selection });
       if (!result.ok) return report(result);
       draftsChanged();
-      if (threadId && arm !== undefined) disarmFresh(threadId, arm);
+      if (!compact && threadId && arm !== undefined) disarmFresh(threadId, arm);
     } catch {
       report({ ok: false });
     }
@@ -302,10 +293,17 @@ export function Composer() {
   const send = (text: string, followUp?: FollowUp) => {
     if (!setup() && !blocked() && reachable() && sendable(text)) void deliver(text, followUp);
   };
+  const isCompact = (text: string) => text.trim().toLowerCase() === "/compact" && !hasImages();
+  watch(scope.thread, (thread) => {
+    if (thread && !pendingModel(thread)) selectNextModel(thread);
+  });
   const followUp = computed(() => {
     const thread = scope.thread();
     if (!thread?.busy || isClearCommand(draft()) || (scope === mainScope && sideQuestion(draft()) !== null)) return undefined;
-    const canSteer = agent()?.capabilities.steer === true && freshArm(thread.threadId) === undefined;
+    const next = pendingModel(thread);
+    const compact = isCompact(draft());
+    if (!compact && next && (next.agentId !== thread.agentId || next.modelId !== thread.modelId)) return undefined;
+    const canSteer = !compact && !next && agent()?.capabilities.steer === true && freshArm(thread.threadId) === undefined;
     const mode: FollowUp = canSteer ? projectFollowUp(thread) : "queue";
     return { mode, canSteer };
   });
@@ -316,15 +314,12 @@ export function Composer() {
   };
   const id = (name: string) => scopedTestId(scope, name);
   const identity = scope.threadId;
-  const offline = environmentChip(() => scope.thread()?.envId, identity, id("env-notice"));
   const worktree = worktreeChip(scope.thread, identity, id("worktree-restore"));
   const drift = branchChip(scope.thread, identity, draft, id("branch-drift"));
   const docked = () => requests.mainApproval() !== undefined || requests.open() || requests.secret() !== undefined;
   const waiting = waitingChip(scope.thread, docked);
   const questionChip = (): NoticeChip | undefined => {
-    const settled = requests.settled();
     const base = { id: "question", testID: id("question-chip") };
-    if (settled) return { ...base, state: "done", label: settled };
     if (!requests.question() || requests.open()) return undefined;
     return { ...base, state: "reply", label: t("question.reply"), note: requests.left() > 1 ? String(requests.left()) : undefined, onPress: requests.unfold };
   };
@@ -333,10 +328,9 @@ export function Composer() {
     : undefined;
   const chips = computed((): NoticeChip[] => {
     const main = scope === mainScope;
-    const environment = offline();
-    if (environment && environment.state !== "done") return [environment];
+    if (isInterrupted(scope.envId() ?? "")) return [];
     const asks = docked() ? [] : [questionChip(), sideApprovalChip(), main ? waiting.chip() : undefined, main ? userActionChip() : undefined];
-    return [environment, ...asks, worktree(), docked() ? undefined : drift()].filter((chip) => chip !== undefined);
+    return [...asks, worktree(), docked() ? undefined : drift()].filter((chip) => chip !== undefined);
   });
   const fresh = () => !requests.currentId() && freshArm(scope.threadId()) !== undefined;
   return (

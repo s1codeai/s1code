@@ -11,6 +11,7 @@ import { forkThread } from "../../store/workbench";
 import { askChoice, askConfirm } from "../../shared/confirm";
 import { report, reportAsync } from "../../shared/feedback";
 import {
+  activeSideChat,
   activeWorkbenchPane,
   closeWorkbenchPane,
   forgetPane,
@@ -193,6 +194,9 @@ export async function askInSideChat(question: string) {
     const staged = silent ? { ok: true } : stageInitialMessage({ envId: thread.envId, threadId }, held, question);
     report(staged);
     asked = staged.ok;
+    if (silent && asked && workbenchOwner() === threadKey(thread) && activeSideChat()?.threadId === threadId) {
+      requestDraftFocus({ envId: thread.envId, threadId });
+    }
   } finally {
     if (asked) composerDrafts.finishLaunch(held);
     else composerDrafts.rejoinLaunch(held);
@@ -269,12 +273,6 @@ export async function closePane(pane: WorkbenchPane) {
     }
   }
   closeWorkbenchPane(pane.id);
-}
-
-export function sideQuestion(text: string): string | null {
-  const match = /^\/(side|btw)(?:\s+([\s\S]*))?$/.exec(text.trim());
-  if (!match) return null;
-  return (match[2] ?? "").trim();
 }
 
 function addSelection(target: ThreadRef, record: SelectionRecord) {

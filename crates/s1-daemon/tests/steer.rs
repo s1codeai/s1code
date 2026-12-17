@@ -122,7 +122,9 @@ async fn harness(steer: bool) -> Harness {
     let starts = Arc::new(Semaphore::new(1));
     let launcher = Arc::new(
         Launcher::new(
-            AgentRegistry::empty().with(AgentSpec::new("man", "Manual", AgentKind::Fake, "man")),
+            AgentRegistry::empty()
+                .with(AgentSpec::new("man", "Manual", AgentKind::Fake, "man"))
+                .with(AgentSpec::new("alt", "Alternate", AgentKind::Fake, "alt")),
             Env::new(),
         )
         .with_provider(
@@ -229,6 +231,7 @@ impl Harness {
     ) -> Result<MessageAccepted, s1_protocol::RpcError> {
         self.client
             .request::<MessageDispatch>(&MessageDispatchParams {
+                transition: None,
                 configuration,
                 message: MessageSendParams {
                     follow_up: None,
@@ -857,4 +860,168 @@ async fn guarded_dispatch_refuses_settings_changed_on_another_device() {
         ErrorCode::ThreadChanged
     );
     assert!(h.engine.store().queued(&h.thread).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn selected_send_interrupts_only_its_observed_turn_and_replays_once() {
+    let mut h = harness(true).await;
+    h.send("first").await;
+    let mut driver = h.driver().await;
+    driver.prompted("first").await;
+    let first = h.turn_started().await;
+    let mut req = request::<MessageDispatch>(
+        "switch",
+        serde_json::json!({
+            "thread_id":h.thread, "client_msg_id":"cm_switch", "configuration":0,
+            "text":"next", "follow_up":"steer",
+            "transition":{"selection":{"agent_id":"man","model_id":"second"},"replace_turn": first}
+        }),
+    );
+    let result = h.engine.handle(&req).await.unwrap();
+    assert_eq!(driver.next().await, DriverCommand::Interrupt);
+    assert_eq!(h.engine.store().thread(&h.thread).unwrap().model_id, None);
+    driver.end_turn(StopReason::Cancelled);
+    assert!(
+        matches!(driver.next().await, DriverCommand::Configure(options) if options.model.as_deref() == Some("second"))
+    );
+    driver.prompted("next").await;
+    let second = h.user_msg_turn("next").await;
+    assert_ne!(first, second);
+    let retried = h.engine.handle(&req).await.unwrap();
+    assert_eq!(retried["item_id"], result["item_id"]);
+    assert_eq!(retried["duplicate"], true);
+    req.params["client_msg_id"] = "cm_late".into();
+    req.params["configuration"] = h
+        .engine
+        .store()
+        .thread(&h.thread)
+        .unwrap()
+        .organization
+        .configuration
+        .into();
+    req.params["transition"]["selection"]["model_id"] = "other".into();
+    assert_eq!(
+        h.engine.handle(&req).await.unwrap_err().code,
+        ErrorCode::ThreadChanged
+    );
+    assert!(h.engine.store().queued(&h.thread).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_user_can_edit_and_deliver_a_paused_follow_up_without_resending_it() {
+    let mut h = harness(true).await;
+    h.send("first").await;
+    let mut driver = h.driver().await;
+    driver.prompted("first").await;
+    let first = h.turn_started().await;
+    h.send_with("held", Some(FollowUp::Queue)).await;
+    let entry = h.engine.store().next_queued(&h.thread).unwrap().unwrap();
+    let thread_id = h.thread.clone();
+    let change = |action: &str| Request {
+        op: "message.queue.update".into(),
+        id: action.into(),
+        params: serde_json::json!({"thread_id":thread_id,"item_id":entry.item_id,"action":action,"text":"revised"}),
+    };
+    h.engine.handle(&change("edit")).await.unwrap();
+    h.client
+        .request::<s1_protocol::ops::CancelTurn>(&s1_protocol::ops::CancelTurnParams {
+            thread_id: h.thread.clone(),
+            turn_id: first,
+        })
+        .await
+        .unwrap();
+    assert_eq!(driver.next().await, DriverCommand::Interrupt);
+    driver.end_turn(StopReason::Cancelled);
+    h.event(|event| matches!(event, ThreadEvent::TurnEnded { .. }))
+        .await;
+    assert!(h.engine.store().next_queued(&h.thread).unwrap().is_none());
+    h.engine.handle(&change("send")).await.unwrap();
+    driver.prompted("revised").await;
+    assert_eq!(h.user_msg_turn("revised").await, entry.turn_id);
+    assert_eq!(
+        h.engine.handle(&change("send")).await.unwrap_err().code,
+        ErrorCode::AlreadyResolved
+    );
+}
+
+#[tokio::test]
+async fn changing_agent_carries_history_only_after_the_last_explicit_clear() {
+    let mut h = harness(false).await;
+    h.send("before clear").await;
+    let mut driver = h.driver().await;
+    driver.prompted("before clear").await;
+    driver.end_turn(StopReason::EndTurn);
+    h.event(|event| matches!(event, ThreadEvent::TurnEnded { .. }))
+        .await;
+    h.dispatch("remember this", 0, true).await;
+    let mut driver = h.driver().await;
+    driver.prompted("remember this").await;
+    let first = h.user_msg_turn("remember this").await;
+    let req = request::<MessageDispatch>(
+        "handoff",
+        serde_json::json!({
+            "thread_id":h.thread, "client_msg_id":"cm_handoff", "configuration":0,
+            "text":"continue here",
+            "transition":{"selection":{"agent_id":"alt","model_id":"new"},"replace_turn": first}
+        }),
+    );
+    h.engine.handle(&req).await.unwrap();
+    assert_eq!(driver.next().await, DriverCommand::Interrupt);
+    driver.end_turn(StopReason::Cancelled);
+    let mut other = h.driver().await;
+    let DriverCommand::Prompt(prompt) = other.next().await else {
+        panic!("missing handoff prompt")
+    };
+    assert!(!prompt.text.contains("before clear"));
+    assert_eq!(prompt.text.matches("remember this").count(), 1);
+    assert_eq!(prompt.text.matches("continue here").count(), 1);
+    assert!(prompt.text.ends_with("continue here"));
+    let items = h.items().await;
+    assert_eq!(items.iter().filter(|i| matches!(&i.body, ItemBody::ContextReset { handoff: Some(pair), .. } if pair.from.agent_id == "man" && pair.to.agent_id == "alt")).count(), 1);
+    assert!(
+        matches!(&items.last().unwrap().body, ItemBody::UserMsg { text, .. } if text == "continue here")
+    );
+}
+
+#[tokio::test]
+async fn changing_permission_during_a_handoff_never_restores_the_old_permission() {
+    let mut h = harness(true).await;
+    h.send("start").await;
+    let mut driver = h.driver().await;
+    driver.prompted("start").await;
+    let first = h.turn_started().await;
+    let req = request::<MessageDispatch>(
+        "switch",
+        serde_json::json!({
+            "thread_id":h.thread, "client_msg_id":"cm_pending", "configuration":0, "text":"next",
+            "transition":{"selection":{"agent_id":"man","model_id":"other"},"replace_turn": first}
+        }),
+    );
+    h.engine.handle(&req).await.unwrap();
+    assert_eq!(driver.next().await, DriverCommand::Interrupt);
+    h.fence(PermissionMode::ApprovalRequired).await;
+    driver.end_turn(StopReason::Cancelled);
+    h.turn_failed().await;
+    let thread = h.engine.store().thread(&h.thread).unwrap();
+    assert_eq!(thread.permission_mode, PermissionMode::ApprovalRequired);
+    assert_eq!(thread.model_id, None);
+    assert!(
+        !h.items()
+            .await
+            .iter()
+            .any(|item| matches!(item.body, ItemBody::ContextReset { .. }))
+    );
+}
+
+#[tokio::test]
+async fn compression_never_steers_into_an_unfinished_answer() {
+    let mut h = harness(true).await;
+    h.send("start").await;
+    let mut driver = h.driver().await;
+    driver.prompted("start").await;
+    let first = h.turn_started().await;
+    h.send_with("/compact", Some(FollowUp::Steer)).await;
+    driver.end_turn(StopReason::EndTurn);
+    driver.prompted("/compact").await;
+    assert_ne!(first, h.user_msg_turn("/compact").await);
 }

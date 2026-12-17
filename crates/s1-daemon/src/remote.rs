@@ -46,6 +46,7 @@ pub(crate) const CAPABILITIES: Capabilities = Capabilities {
     environment_name: true,
     access_token_renewal: true,
     reliable_dispatch: true,
+    model_transition: true,
     environment_sync: true,
     attachment_transfer: true,
     attachment_handoff: false,

@@ -370,7 +370,8 @@ fn assert_context_boundary(events: &[ThreadEvent], sent: &MessageAccepted) {
     assert!(matches!(
         reset.body,
         ItemBody::ContextReset {
-            reason: ContextResetReason::UserRequested
+            reason: ContextResetReason::UserRequested,
+            ..
         }
     ));
     let Some(ThreadEvent::UserMsg { item }) = boundary.next() else {
