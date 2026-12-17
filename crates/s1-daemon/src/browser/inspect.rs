@@ -253,7 +253,7 @@ mod tests {
 
     #[tokio::test]
     #[ignore = "requires an installed Chromium browser"]
-    async fn captures_do_not_restore_the_previous_viewport() {
+    async fn captures_preserve_input_coordinates_and_viewport_changes() {
         use crate::browser::{Browser, Browsers, ProfileDir, ProfileKey};
         use s1_protocol::browser::{BrowserSettings, INCOGNITO, OpenParams, Viewport};
 
@@ -270,7 +270,7 @@ mod tests {
             address: String::new(),
             width: 691,
             height: 839,
-            pixel_ratio: 1,
+            pixel_ratio: 2,
         };
         let key = ProfileKey {
             project: "project".into(),
@@ -288,6 +288,20 @@ mod tests {
         tab.initialize(None).await.unwrap();
         let viewport = || tab.session.evaluate("[innerWidth,innerHeight]", None);
         assert_eq!(viewport().await.unwrap(), json!([691, 839]));
+        tab.session
+            .evaluate(
+                "addEventListener('click', e => window.hit = [e.clientX, e.clientY])",
+                None,
+            )
+            .await
+            .unwrap();
+        let (captured, clicked) = tokio::join!(biased;
+            tab.screenshot(),
+            tab.click(Point { x: 60., y: 170. }),
+        );
+        captured.unwrap();
+        clicked.unwrap();
+        let hit = tab.session.evaluate("window.hit", None).await.unwrap();
         let (captured, resized) = tokio::join!(biased;
             tab.screenshot(),
             tab.resize(Viewport::Fill, 390, 755, 100, 1),
@@ -297,6 +311,7 @@ mod tests {
         let current = viewport().await.unwrap();
         tab.session.close().await.unwrap();
         browser.shutdown().await;
+        assert_eq!(hit, json!([60, 170]));
         assert_eq!(current, json!([390, 755]));
     }
 

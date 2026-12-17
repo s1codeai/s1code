@@ -391,6 +391,11 @@ impl Tab {
             _other => return Err(ErrorCode::InvalidParams.into()),
         };
         self.record_input(input).await;
+        let _viewport = if matches!(input, Action::Pointer { .. } | Action::Wheel { .. }) {
+            Some(self.viewport.lock().await)
+        } else {
+            None
+        };
         let mut state = self.state.subscribe();
         tokio::select! {
             biased;

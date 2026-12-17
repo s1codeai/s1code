@@ -739,6 +739,7 @@ test("agent links and an automatic preview use one shared page across reload", a
 });
 
 test("the paired host owns its loopback page and its stream", async ({ page, baseURL }) => {
+  page.setDefaultTimeout(15000);
   const peer = await startPeer();
   const socket = connect(peer.socket);
   try {
@@ -748,12 +749,16 @@ test("the paired host owns its loopback page and its stream", async ({ page, bas
     const request = (op: string, params: object = {}) =>
       test.step(`Paired host: ${op}`, () => host.call(op, params), { timeout: 15000 });
     await request("hello", { version: { major: 1, minor: 0 }, client_name: "browser-test", client_version: "0" });
-    await test.step("Pair the browser host and select the test agent", () => newChatOn(page, peer, "browser"));
     await request("settings.update", { browser: { kind: "link_target", target: "system" } });
+    await test.step("Pair the configured host and select the test agent", () => newChatOn(page, peer, "browser"), { timeout: 20000 });
     const title = `Remote probe=${url}`;
-    await page.getByTestId("new-input").locator("textarea").fill(title);
+    const input = page.getByTestId("new-input");
+    await input.locator("textarea").fill(title);
+    await expect(input).toContainText(title);
+    await expect(page.getByTestId("new-send")).toBeEnabled();
     await page.getByTestId("new-send").click();
     const preview = page.getByTestId("conversation").getByRole("link", { name: "Open preview", exact: true });
+    await expect(preview).toBeVisible({ timeout: 15000 });
     await expect(preview).not.toHaveAttribute("href", url);
     const outside = page.context().pages().length;
     await preview.click({ modifiers: ["Control"] });
@@ -763,7 +768,8 @@ test("the paired host owns its loopback page and its stream", async ({ page, bas
     const { thread_id } = threads.find((thread: { title: string }) => thread.title === title);
     const remote = await request("browser.list", { thread_id });
     expect(remote.tabs.some((tab: { url: string }) => tab.url === url)).toBe(true);
-    const local = await call<{ tabs: unknown[] }>(baseURL!, "browser.list", { thread_id });
+    const local = await test.step("Check the viewer has no local tab", () =>
+      call<{ tabs: unknown[] }>(baseURL!, "browser.list", { thread_id }), { timeout: 15000 });
     expect(local.result?.tabs).toEqual([]);
     await page.getByTestId("browser-surface").click({ position: { x: 74, y: 36 } });
     await pickButton(page, "Clicked");
@@ -883,6 +889,9 @@ test.describe("High-density browser surfaces", () => {
       await expect(tabs).toHaveCount(index + 1);
       await follow("Next page", 170);
       await expect(id("browser-location")).toContainText("/next");
+      await expect(tabs.last()).toContainText("Next page");
+      await expect(id("browser-refresh")).toHaveAccessibleName("Reload");
+      await expect(id("browser-keyboard")).toBeAttached();
       await expect(id("browser-back")).toBeEnabled();
       await id("browser-back").click();
       await expect(id("browser-location")).toContainText(`/preview-${index}`);
