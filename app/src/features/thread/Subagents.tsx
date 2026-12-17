@@ -18,7 +18,7 @@ import { threadImageResolver } from "./images";
 import { childFor, childStatus, delegationStatus, type SubagentStatus } from "./describe";
 import { resultPreview } from "./preview";
 import { ThreadScopeContext } from "./scope";
-import { focusRing, referenceHover } from "../../ui/styles";
+import { focusRing, rowHover } from "../../ui/styles";
 
 function providerId(fallbackAgentId: string, value?: ItemView, child?: ThreadView): string {
   return child?.agentId || value?.agentId || (value?.kind === "generic" ? fallbackAgentId : "") || "";
@@ -98,7 +98,7 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
       testID={`subagent-${props.value?.itemId ?? threadId()}`}
       class="min-h-11 w-full flex-row items-start gap-2 rounded-(--radius-row) py-1 pr-2"
       classList={{
-        [`${referenceHover} ${focusRing}`]: interactive(),
+        [`${rowHover} ${focusRing}`]: interactive(),
         "cursor-pointer": interactive() && !cursor.resting(),
         "cursor-default": cursor.resting(),
       }}
@@ -163,7 +163,7 @@ export function SubagentGroup(props: { rowKey: string; itemIds: string[]; open: 
       focusable
       accessibilityLabel={props.open ? title() : joinParts([title(), progress()])}
       accessibilityState={{ expanded: props.open }}
-      class={`min-h-11 w-full cursor-pointer flex-row items-center gap-2 rounded-(--radius-row) py-1 pr-2 ${referenceHover} ${focusRing}`}
+      class={`min-h-11 w-full cursor-pointer flex-row items-center gap-2 rounded-(--radius-row) py-1 pr-2 ${rowHover} ${focusRing}`}
       onPress={() => toggleExpanded(scope.threadId(), props.rowKey)}
     >
       <View class="relative size-6 shrink-0 items-center justify-center">

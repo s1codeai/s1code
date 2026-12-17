@@ -76,7 +76,7 @@ test("browsing another provider in the catalog never retargets the active model"
   expect(app.shows("id:picker-card >> text:ACP Model")).toBe(true);
 });
 
-test("a custom level, fast mode, and reset keep their own state", async () => {
+test("a custom level and fast mode keep their own state", async () => {
   const app = await open("./PickerHarness.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale: "en" } });
   await app.waitFor("id:harness-menu-logo", { timeout: 10000 });
   await app.press("id:harness-menu");
@@ -85,7 +85,6 @@ test("a custom level, fast mode, and reset keep their own state", async () => {
   await app.submit("id:picker-search");
   await app.waitFor("id:harness-menu >> text:Research Preview");
   await app.waitFor("id:picker-level >> text:Default");
-  expect(app.enabled("id:picker-reset")).toBe(false);
   await pressLevel(app, "deep");
   await app.waitFor("id:harness-menu >> text:Think longer");
   expect(app.accessibility("id:picker-effort")?.value).toBe("Think longer");
@@ -96,11 +95,10 @@ test("a custom level, fast mode, and reset keep their own state", async () => {
   await app.waitFor("id:harness-menu-fast");
   expect(app.accessibility("id:harness-menu")?.label).toBe("Research Preview, Think longer, Fast");
   expect(app.shows("id:harness-menu >> text:Think longer")).toBe(true);
-  await app.press("id:picker-reset");
-  await app.waitFor("id:harness-menu >> text:Default");
-  expect(app.accessibility("id:picker-speed")?.selected).toBe(false);
+  await app.press("id:picker-speed");
+  await app.waitUntil(() => app.accessibility("id:picker-speed")?.selected === false);
+  expect(app.shows("id:harness-menu >> text:Think longer")).toBe(true);
   expect(app.shows("id:harness-menu-fast")).toBe(false);
-  expect(app.enabled("id:picker-reset")).toBe(false);
 });
 
 test("the persistent button returns to the level it replaced", async () => {
@@ -197,24 +195,28 @@ test("the card's star keeps the current model as a favorite without moving the r
   await dismissPicker(app);
 });
 
-test("the permission icon sits right of the model and keeps a child within its parent's tier", async () => {
+test("permission lives in the picker right of speed and keeps a child within its parent's tier", async () => {
   const app = await open("./PickerHarness.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale: "en" } });
   await app.waitFor("id:harness-menu-logo", { timeout: 10000 });
-  const model = app.layout("id:harness-menu")!;
+  expect(app.shows("id:permission-menu")).toBe(false);
+  await app.press("id:harness-menu");
+  await app.waitFor("id:picker-card");
+  const speed = app.layout("id:picker-speed")!;
   const permission = app.layout("id:permission-menu")!;
-  expect(permission.x).toBe(model.x + model.width + 4);
+  expect(permission.x).toBe(speed.x + speed.width + 2);
+  expect(permission.y).toBe(speed.y);
   expect(permission.width).toBe(permission.height);
   expect(app.accessibility("id:permission-menu")?.label).toBe("Permission, Ask every time");
   expect(app.viewStyle("id:permission-menu")?.backgroundColor).toBeFalsy();
   await app.press("id:permission-menu");
   await app.waitFor("id:permission-autoAcceptEdits");
-  expect(app.shows("id:picker-panel")).toBe(false);
   expect(app.enabled("id:permission-autoAcceptEdits")).toBe(true);
   expect(app.enabled("id:permission-fullAccess")).toBe(false);
   expect(app.texts()).toContain("Can't go broader than the parent chat");
   await app.press("id:permission-autoAcceptEdits");
   await app.waitFor("id:permission-autoAcceptEdits", { state: "gone" });
   await app.waitUntil(() => app.accessibility("id:permission-menu")?.label?.includes("Ask every time") === false);
+  expect(app.shows("id:picker-card")).toBe(true);
 });
 
 test("sent messages show mentions inline and keep unknown tokens as text", async () => {
@@ -268,7 +270,6 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:new-agent-menu");
     await app.waitFor("id:new-agent-fake");
     expect(app.shows("id:new-agent-fake-claude")).toBe(false);
-    await dismissPicker(app);
     await app.press("id:permission-menu");
     for (const mode of ["approvalRequired", "autoAcceptEdits", "auto", "fullAccess"]) {
       expect(app.enabled(`id:permission-${mode}`)).toBe(true);

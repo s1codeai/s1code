@@ -90,7 +90,7 @@ export function RichEditor(props: RichEditorProps) {
       style={{ maxHeight: props.stacked ? composerTextMaxHeight() : composerLineHeight }}
       classes={{
         nodes: { mention: "align-baseline", attachment: "align-baseline" },
-        content: props.stacked ? "pl-3 pr-2" : undefined,
+        content: props.stacked ? "overflow-hidden pl-3 pr-2" : "overflow-hidden",
         placeholder: "text-fg-4",
         caret: "bg-fg-1",
         selection: "bg-focus/25",

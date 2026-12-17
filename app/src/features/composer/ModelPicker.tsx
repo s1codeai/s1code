@@ -12,7 +12,7 @@ import { CapsuleControls } from "../../ui/styles";
 import { Tip } from "../../ui/Tip";
 import { favoriteIcon } from "../settings/favoriteIcon";
 import { effortEnergy, effortState } from "./effort";
-import { fastTier, fastTiers, LevelTitle, PersistentButton, ResetButton, SpeedButton } from "./EffortControls";
+import { fastTier, fastTiers, LevelTitle, PersistentButton, SpeedButton } from "./EffortControls";
 import { EffortSlider } from "./EffortSlider";
 import { ModelCatalog } from "./ModelCatalog";
 import { ModelDock } from "./ModelDock";
@@ -85,14 +85,6 @@ function PickerCard(props: { picker: OpenPickerProps; state: PickerState }) {
     resume = effort().level;
     choose("persistent");
   };
-  const pristine = () => effort().level === effort().fallback && quick() === 0;
-  const reset = () => {
-    const selection = state.current();
-    if (!selection) return;
-    const serviceTier = quick() ? "default" : selection.serviceTier;
-    const variant = effort().variants.find((entry) => entry.level === effort().fallback);
-    state.choose({ ...selection, modelId: variant?.modelId ?? selection.modelId, effort: variant ? selection.effort : effort().fallback, serviceTier });
-  };
   const items = computed(() => {
     const rows = state.wheel().map((row) => ({
       id: rowKey(row),
@@ -127,14 +119,23 @@ function PickerCard(props: { picker: OpenPickerProps; state: PickerState }) {
           }}
         />
         <View class="flex-1" />
-        <If when={!!props.picker.onPermission}>
-          <SpeedButton model={effort().model} kind={kind()} tier={tier()} disabled={disabled()}
-            onChoose={(serviceTier) => {
-              const selection = state.current();
-              if (selection) state.choose({ ...selection, serviceTier });
-            }} />
+        <If when={props.picker.onPermission}>
+          {(allow) => (
+            <>
+              <SpeedButton model={effort().model} kind={kind()} tier={tier()} disabled={disabled()}
+                onChoose={(serviceTier) => {
+                  const selection = state.current();
+                  if (selection) state.choose({ ...selection, serviceTier });
+                }} />
+              <PermissionMenu
+                modes={state.active()?.capabilities.permissionModes ?? []}
+                mode={props.picker.permission ?? "approvalRequired"}
+                ceiling={props.picker.permissionCeiling}
+                onChoose={(mode) => allow()(mode)}
+              />
+            </>
+          )}
         </If>
-        <ResetButton disabled={disabled() || pristine()} onPress={reset} />
       </View>
       <View class="-mx-2 mb-3 mt-2">
         <ModelReel
@@ -274,16 +275,6 @@ export function ModelPicker(props: ModelPickerProps) {
       >
         <If when={open()}><PickerBody {...props} panel={panel} room={fit().height} selection={selection()} preview={preview.set} /></If>
       </Popover>
-      <If when={props.onPermission}>
-        {(choose) => (
-          <PermissionMenu
-            modes={agent()?.capabilities.permissionModes ?? []}
-            mode={props.permission ?? "approvalRequired"}
-            ceiling={props.permissionCeiling}
-            onChoose={(mode) => choose()(mode)}
-          />
-        )}
-      </If>
     </View>
   );
 }

@@ -4,7 +4,6 @@ import { moving, Pop } from "../../ui/motion";
 import { ResultLocator, ResultSource, type ResultPosition } from "../../ui/Result";
 import { resultNavigation } from "./resultNavigation";
 import { resultExcerpt } from "./ThreadResults";
-import { ChatControls } from "../../ui/styles";
 import { EdgeFade } from "./EdgeFade";
 import { FloatingIconButton } from "../../ui/IconButton";
 import { Button } from "../../ui/Button";
@@ -15,7 +14,7 @@ import { errorStatus, StatusLine } from "../../ui/Status";
 import { rememberRecent } from "../../lib/collections";
 import { latest, watch } from "../../lib/reactive";
 import { rootOf, threadKey } from "../../store/session";
-import { distanceToEnd, endSlack, estimatedRow, followsEnd, jumpToEnd, jumpToMessage, readingOffset } from "./reading";
+import { distanceToEnd, endSlack, estimatedRow, openingRowSize, followsEnd, jumpToEnd, jumpToMessage, readingOffset } from "./reading";
 import { isExpanded, lastToggled } from "./expanded";
 import { AgentText } from "./AgentText";
 import { Bubble } from "./Bubble";
@@ -140,10 +139,6 @@ function RowView(props: {
 }
 
 export function Conversation() {
-  return <ChatControls.Provider value={true}><Transcript /></ChatControls.Provider>;
-}
-
-function Transcript() {
   const scope = ThreadScopeContext();
   const hasSetup = computed(() => Boolean(scope.thread()?.worktreeSetup));
   const rows = computed(() => {
@@ -230,6 +225,7 @@ function Transcript() {
   };
   const place = (index: number, offset: number) => list?.scrollToIndex({ index, viewOffset: -offset, animated: false });
   let lastSent = untracked(scope.localSends);
+  const rowSize = signal(estimatedRow);
   let lastCount = 0;
   let lastKey: string | undefined;
   watch(() => [scope.selection(), rows(), scope.localSends()] as const, ([selection, items, sends]) => {
@@ -250,6 +246,7 @@ function Transcript() {
       away.set(false);
       pin(!restore);
     }
+    if (changed || !lastCount) rowSize.set(openingRowSize(items, (key) => scope.itemForRowLayout(key)?.text));
     const sentHere = sends !== lastSent;
     lastSent = sends;
     if (sentHere) {
@@ -325,7 +322,7 @@ function Transcript() {
         initialScrollAtEnd
         onLayout={({ bounds }) => { viewport = bounds.size.height; }}
         maintainVisibleContentPosition={follow() ? { autoscrollToBottomThreshold: endSlack } : undefined}
-        estimatedItemSize={estimatedRow}
+        estimatedItemSize={rowSize()}
         header={
           <If when={scope.history()?.available() ? scope.history() : null}>
             {(history) => (
@@ -358,8 +355,11 @@ function Transcript() {
           const first = Math.min(...indexes);
           const last = Math.max(...indexes);
           visible.set({ first, last });
+          const event = lastScroll?.event;
           if (first > 0) above.set(true);
+          else if (!event || event.offset.y <= endSlack) above.set(false);
           if (last < rows().length - 1) below.set(true);
+          else if (!event || distanceToEnd(event) <= endSlack) below.set(false);
           if (!lastScroll) track();
         }}
         onScroll={(event) => {

@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { nextFrame, pending } from "../lib/timers";
 import { watch } from "../lib/reactive";
 import { IconButton } from "./IconButton";
-import { ChatControls, floating } from "./styles";
+import { floating } from "./styles";
 import { Txt } from "./Txt";
 
 type Area = { width: number; height: number };
@@ -107,9 +107,7 @@ export function ResultPane(props: { scope: string; quote?: ResultHost["quote"]; 
       {props.children}
       <If when={reader()}>
         {(current) => (
-          <ChatControls.Provider value={!!props.quote}>
-            <ReaderView reader={current()} close={close} />
-          </ChatControls.Provider>
+          <ReaderView reader={current()} close={close} />
         )}
       </If>
     </ResultContext.Provider>

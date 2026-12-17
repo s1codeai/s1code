@@ -52,16 +52,24 @@ test("an unsent chat becomes its own row once it is left and survives a reload",
 
 test("each unsent chat keeps its own permission and a fresh one starts from the defaults", async ({ page }) => {
   const permission = page.getByTestId("permission-menu").filter({ visible: true });
+  const picker = page.getByTestId("new-agent-menu");
   await page.getByTestId("nav-new").click();
+  await picker.click();
   const initial = await permission.getAttribute("aria-label");
   await permission.click();
   await page.getByRole("menuitemradio", { name: "Full access" }).click();
   await expect(permission).not.toHaveAttribute("aria-label", initial ?? "");
   const chosen = await permission.getAttribute("aria-label");
+  await page.keyboard.press("Escape");
+  await expect(permission).toBeHidden();
   await input(page).locator("textarea").fill("Run everything");
   await page.getByTestId("nav-new").click();
+  await picker.click();
   await expect(permission).toHaveAttribute("aria-label", initial ?? "");
+  await page.keyboard.press("Escape");
+  await expect(permission).toBeHidden();
   await rows(page).click();
+  await picker.click();
   await expect(permission).toHaveAttribute("aria-label", chosen ?? "");
 });
 

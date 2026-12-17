@@ -3,16 +3,16 @@ import { expect, test, type Page } from "@playwright/test";
 import { call } from "./daemon";
 import { pickScenario } from "./scenarios";
 
-test("a narrow permission menu opens from its own icon beside the model", async ({ page }) => {
+test("a narrow permission menu opens inside the picker and leaves it open", async ({ page }) => {
   await page.setViewportSize({ width: 400, height: 820 });
   await page.goto("/");
+  await expect(page.getByTestId("permission-menu")).toHaveCount(0);
+  await page.getByTestId("agent-menu").click();
   await page.getByTestId("permission-menu").click();
-  await expect(page.getByTestId("picker-panel")).toBeHidden();
   const mode = page.getByTestId("permission-approvalRequired");
   await expect(mode).toBeInViewport({ ratio: 1 });
   await mode.click();
   await expect(mode).toBeHidden();
-  await page.getByTestId("agent-menu").click();
   await expect(page.getByTestId("picker-card")).toBeInViewport({ ratio: 1 });
 });
 
@@ -71,8 +71,6 @@ test("a long Claude catalog reopens at the selected model and preserves its own 
     await id("picker-open-search").click();
     await expect(older).toBeInViewport({ ratio: 1 });
     await id("picker-back").click();
-    await id("picker-reset").click();
-    await expect(picker).toContainText("Default");
   });
 });
 

@@ -68,6 +68,7 @@ test("wide approval in both languages", async () => {
   const app = await settle(wide, {});
   await ask(app);
   await app.screenshot(`${shots}-05-wide-light-en-approval.png`);
+  await app.press("id:agent-menu");
   await app.press("id:permission-menu");
   await app.waitFor("id:permission-autoAcceptEdits");
   await app.screenshot(`${shots}-06-wide-light-en-menu.png`);
@@ -113,6 +114,7 @@ test("compact and narrow", async () => {
   await ask(phoneZh);
   await phoneZh.setColorScheme("dark");
   await phoneZh.screenshot(`${shots}-16-narrow-dark-zh-approval.png`);
+  await phoneZh.press("id:agent-menu");
   await phoneZh.press("id:permission-menu");
   await phoneZh.waitFor("id:permission-autoAcceptEdits");
   await phoneZh.screenshot(`${shots}-17-narrow-dark-zh-menu-sheet.png`);
