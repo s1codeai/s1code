@@ -735,12 +735,19 @@ test("a chat server suggestion, prompt, diagnostics and batch selection all use 
   await id("close-workbench").click();
 });
 
+async function completedPreviewLink(page: Page) {
+  const answer = page.getByTestId("conversation").getByTestId("answer-row").filter({ has: page.getByTestId("copy-answer") });
+  const link = answer.getByRole("link", { name: "Open preview", exact: true });
+  await expect(link).toBeVisible({ timeout: 15000 });
+  return link;
+}
+
 test("agent links and an automatic preview use one shared page across reload", async ({ page, baseURL, startChat }) => {
   const id = (key: string) => page.getByTestId(key);
   await startChat("browser", `open probe=${url}`);
-  await expect(id("conversation")).toContainText("Open preview");
+  const preview = await completedPreviewLink(page);
   await expect(id("browser-mini")).toBeVisible({ timeout: 12000 });
-  await id("conversation").getByRole("link", { name: "Open preview", exact: true }).click();
+  await preview.click();
   await expectPage(page);
   const { threadId } = await activeThread(page, baseURL!);
   const list = async () => (await call<{ tabs: { tab_id: string; url: string }[] }>(baseURL!, "browser.list", { thread_id: threadId })).result!.tabs;
@@ -779,8 +786,7 @@ test("the paired host owns its loopback page and its stream", async ({ page, bas
     await expect(input).toContainText(title);
     await expect(page.getByTestId("new-send")).toBeEnabled();
     await page.getByTestId("new-send").click();
-    const preview = page.getByTestId("conversation").getByRole("link", { name: "Open preview", exact: true });
-    await expect(preview).toBeVisible({ timeout: 15000 });
+    const preview = await completedPreviewLink(page);
     await expect(preview).not.toHaveAttribute("href", url);
     const outside = page.context().pages().length;
     await preview.click({ modifiers: ["Control"] });
