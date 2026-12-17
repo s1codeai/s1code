@@ -547,8 +547,8 @@ test("a label keeps one baseline beside its icon in every language", async ({ pa
 });
 
 test("a short tools panel fades only its hidden end and leaves the scroll bar unfaded", async ({ page }) => {
-  await page.setViewportSize({ width: 1200, height: 330 });
   await openSeededThread(page);
+  await page.setViewportSize({ width: 1200, height: 330 });
   const id = (name: string) => page.getByTestId(name);
   await id("tools-expand").click();
   const scroll = id("tools-scroll");
@@ -561,7 +561,7 @@ test("a short tools panel fades only its hidden end and leaves the scroll bar un
     const strength = (alpha: number | undefined) => alpha === undefined ? 0 : Math.round((1 - alpha) * 100) / 100;
     return { hidden: box ? box.scrollHeight - box.clientHeight : 0, scrollMasked: getComputedStyle(node).maskImage !== "none", start: strength(alphas[0]), end: strength(alphas.at(-1)) };
   });
-  expect((await state()).hidden).toBeGreaterThan(24);
+  await expect.poll(async () => (await state()).hidden).toBeGreaterThan(24);
   await expect.poll(state).toMatchObject({ scrollMasked: false, start: 0, end: 1 });
   await scroll.hover();
   await page.mouse.wheel(0, 2000);
