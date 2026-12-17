@@ -535,7 +535,7 @@ test("delegated results expand in place and keep their state when the right pane
   await expect(task).toHaveAttribute("aria-expanded", "true");
 });
 
-test("a subagent group keeps its header in place and opens each child thread", async ({ page }, testInfo) => {
+test("a delegation group keeps its header in place and opens each child thread", async ({ page }, testInfo) => {
   await startScenario(page, "worktree", "Review both sandbox edits");
   const convo = page.getByTestId("conversation");
   const group = convo.getByTestId("subagent-group");

@@ -63,8 +63,6 @@ import { trackGit } from "../workbench/git";
 import { trackAutoPull } from "../workbench/gitFlow";
 import { trackDiffDefaults } from "../workbench/diff";
 import { trackProactivePanels } from "../workbench/proactivePanels";
-import { WaitingBanner } from "../workbench/WaitingBanner";
-import { BackgroundWorkLine } from "../thread/BackgroundWork";
 import { mainFeed, sideFeed } from "../../store/feed";
 import { ShortcutModifier, trackShortcutModifier } from "../../ui/keys";
 import { ownInput } from "../../lib/input";
@@ -111,8 +109,6 @@ function Main(props: { covered?: boolean }) {
                 <If when={hasThread()} else={
                   <If when={selectedLaunch()}>{(launch) => <LaunchComposer launch={launch()} />}</If>
                 }>
-                  <WaitingBanner />
-                  <BackgroundWorkLine />
                   <Composer />
                 </If>
               </View>

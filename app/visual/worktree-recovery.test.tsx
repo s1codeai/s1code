@@ -24,7 +24,7 @@ for (const action of ["Recovery", "Terminal"]) {
       await app.press("id:confirm-accept");
       await app.waitFor(`id:managed-worktree-${path}`, { state: "gone" });
       await app.press("id:settings-back");
-      await app.waitFor("id:worktree-removed");
+      expect(app.shows("id:worktree-restore")).toBe(false);
 
       if (action === "Terminal") {
         await app.keyboard.press("mod+j");
@@ -35,7 +35,6 @@ for (const action of ["Recovery", "Terminal"]) {
       await app.type("id:composer-input", "Keep this draft");
       await app.keyboard.press("enter");
       await app.waitFor("text:Keep this draft", { timeout: 20000 });
-      await app.waitFor("id:worktree-removed", { state: "gone" });
       await app.waitFor("id:thread-title");
       await app.screenshot(`app/shots/worktree-auto-send-${locale}.png`);
     });

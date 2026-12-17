@@ -26,7 +26,7 @@ function toggleWaiting() {
 mount(() => (
   <Window id="motion" title={t("app.title")}>
     <View class="w-full gap-2 p-4">
-      <Button label={t("branchPicker.restore")} testID="toggle-notice" onPress={() => notice.set(notice() ? undefined : t("branchPicker.changed", { branch: "main" }))} />
+      <Button label={t("branchPicker.restore", { branch: "main" })} testID="toggle-notice" onPress={() => notice.set(notice() ? undefined : t("branchPicker.changed", { branch: "main" }))} />
       <Button label={t("sidebar.more")} testID="toggle-details" onPress={details.toggle} />
       <Button label={t("common.done")} testID="bump" onPress={() => count.set(count() + 1)} />
       <Button label={t("delivery.retry")} testID="toggle-waiting" onPress={toggleWaiting} />

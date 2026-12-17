@@ -1,34 +1,33 @@
-import { signal, View } from "nsh";
+import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatElapsed } from "../../i18n/format";
-import { watch } from "../../lib/reactive";
+import { moment, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
+import { agentName } from "../../shared/names";
 import { openSideChat } from "../../shared/panes";
 import { mainFeed } from "../../store/feed";
 import { currentThread } from "../../store/selection";
+import { allThreads, descendantsOf, isOnline } from "../../store/session";
 import { cancelRun } from "../../store/threads";
 import type { BackgroundWorkView, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
-import { Notice, NoticeSlot } from "../../ui/Notice";
+import { Icon } from "../../ui/Icon";
+import { isNarrow } from "../../ui/layout";
+import { contextTriggerFrame } from "../../ui/Menu";
+import { Spinner, Swap } from "../../ui/motion";
+import { DONE_MS, type NoticeChip } from "../../ui/NoticeChips";
+import { Popover, popoverMargin } from "../../ui/Popover";
 import { Pressable } from "../../ui/Pressable";
-import { showToast } from "../../ui/Toast";
-import { Txt } from "../../ui/Txt";
-import { addsToLine, backgroundLine, runningOutput, splitWork, userLine, workHeading } from "./background";
-import { StepDetail } from "./Steps";
 import { ResultContext, ResultSource } from "../../ui/Result";
+import { Txt } from "../../ui/Txt";
+import { isSideChat } from "../workbench/actions";
+import { backgroundEntries, entriesLabel, runningOutput, splitWork, workHeading, workName, type BackgroundEntry } from "./background";
+import { StepDetail } from "./Steps";
 import { ShellCommand } from "./ToolDetail";
 
 const STOP_RETRY_MS = 10_000;
 const TICK_MS = 1_000;
-
-function Action(props: { label: string; testID: string; disabled?: boolean; onPress: () => void }) {
-  return (
-    <Pressable shape="chip" label={props.label} testID={props.testID} disabled={props.disabled} onPress={props.onPress}>
-      <Txt size="small" tone={props.disabled ? "4" : "1"} hoverTone="1">{props.label}</Txt>
-    </Pressable>
-  );
-}
 
 function Elapsed(props: { since: number }) {
   const now = signal(Date.now());
@@ -83,127 +82,149 @@ function Section(props: { work: BackgroundWorkView; thread: ThreadView; onOpen: 
   );
 }
 
-export function BackgroundWorkLine() {
+export const backgroundDetails = signal(false);
+
+function EntryRow(props: { entry: BackgroundEntry; agent: string; live: boolean; onPress: () => void }) {
+  return (
+    <Pressable shape="row" label={props.entry.name} testID={`background-row-${props.entry.id}`} onPress={props.onPress}>
+      <View class="min-h-8 w-full flex-row items-center gap-2 px-2 py-1">
+        <If when={props.live} else={<Icon name="background-waiting" size={14} tone="3" />}><Spinner /></If>
+        <View class="min-w-0 flex-1">
+          <Txt tone="2" hoverTone="1" lines={1}>{props.entry.name}</Txt>
+          <If when={props.entry.detail}>{(detail) => <Txt size="small" tone="3" lines={1}>{detail()}</Txt>}</If>
+        </View>
+        <If when={props.entry.asking} else={<If when={props.live ? props.entry.since : undefined}>{(since) => <Elapsed since={since()} />}</If>}>
+          <Txt size="small" tone="3">{t("background.asking", { agent: props.agent })}</Txt>
+        </If>
+      </View>
+    </Pressable>
+  );
+}
+
+export function BackgroundStatus(props: { askedFor?: string }) {
   const thread = () => currentThread();
+  const live = () => isOnline(thread()?.envId ?? "");
   const work = () => thread()?.background ?? [];
-  const split = () => splitWork(work());
-  const line = () => backgroundLine(split().rest);
-  const forUser = () => userLine(split().user);
-  const open = signal(false);
+  const asking = computed(() => {
+    const parent = thread();
+    if (!parent?.busy) return [];
+    return descendantsOf(parent, allThreads())
+      .filter((child) => child.pendingRequest === "question" && !child.archived && !isSideChat(child))
+      .map((child) => ({ threadId: child.threadId, title: child.title || t("chip.subagent") }));
+  });
+  const entries = computed(() => backgroundEntries(splitWork(work()).rest, asking()).filter((entry) => !props.askedFor || entry.childThreadId !== props.askedFor));
+  const only = () => entries().length === 1 ? entries()[0] : undefined;
+  const agent = () => agentName(thread()?.agentId ?? "", thread()?.envId ?? "");
+  const listed = signal(false);
   const results = ResultContext();
   const stopping = signal(false);
+  const refused = signal(false);
+  const stopped = moment<true>(DONE_MS);
   const retry = pending();
+  const settle = () => {
+    stopping.set(false);
+    retry.cancel();
+  };
   watch(() => work().length === 0, (empty) => {
     if (!empty) return;
-    stopping.set(false);
-    open.set(false);
-    retry.cancel();
+    if (stopping()) stopped.show(true);
+    settle();
+    refused.set(false);
+    backgroundDetails.set(false);
   });
-  watch(() => thread()?.threadId, () => {
-    stopping.set(false);
-    retry.cancel();
+  watch(() => entries().length === 0, (empty) => { if (empty) listed.set(false); });
+  const threadId = computed(() => thread()?.threadId);
+  watch(threadId, () => {
+    settle();
+    refused.set(false);
+    stopped.clear();
+    listed.set(false);
+    backgroundDetails.set(false);
   });
+  const fail = () => {
+    settle();
+    refused.set(true);
+  };
   const stop = () => {
     const current = thread();
     if (!current || stopping()) return;
+    refused.set(false);
     stopping.set(true);
-    retry.after(STOP_RETRY_MS, () => stopping.set(false));
-    cancelRun(current.envId, current.threadId)
-      .then((result) => {
-        if (result.ok) return;
-        stopping.set(false);
-        showToast(() => t("background.stopFailed"), { tone: "error" });
-      })
-      .catch(() => {
-        stopping.set(false);
-        showToast(() => t("background.stopFailed"), { tone: "error" });
-      });
+    retry.after(STOP_RETRY_MS, fail);
+    cancelRun(current.envId, current.threadId).then((result) => { if (!result.ok) fail(); }).catch(fail);
   };
-  const single = () => (split().rest.length === 1 ? split().rest[0] : undefined);
-  const clipped = signal(false);
-  const seen = signal<string | undefined>(undefined);
-  watch(() => {
-    const only = single();
-    if (!only?.itemId || addsToLine(only)) return undefined;
-    return seen() === only.itemId ? only.itemId : commandOutput(only)?.itemId;
-  }, (id) => seen.set(id));
-  const details = () => {
-    const only = single();
-    return !only || addsToLine(only) || clipped() || (!!only.itemId && seen() === only.itemId);
-  };
-  const subagents = () => split().rest.some((item) => item.kind === "subagent");
-  const stopAction = (testID: string) => (
-    <Action
-      label={stopping() ? t("background.stopping") : t("background.stop")}
+  const stopButton = (testID: string) => (
+    <Button
+      size="small"
+      label={work().length > 1 ? t("background.stopAll") : t("background.stop")}
+      failed={refused() ? t("background.stopFailed") : undefined}
+      busy={stopping()}
+      disabled={stopping() || !live()}
       testID={testID}
-      disabled={stopping()}
       onPress={stop}
     />
   );
+  const label = () => {
+    if (stopped.value()) return t("background.stopped");
+    return stopping() ? t("background.stopping") : entriesLabel(entries());
+  };
+  const open = (entry: BackgroundEntry) => {
+    const owner = thread();
+    listed.set(false);
+    if (owner && entry.childThreadId) openSideChat(entry.childThreadId, owner.envId, owner.threadId);
+    else backgroundDetails.set(true);
+  };
+  const mark = () => {
+    if (stopped.value()) return "done";
+    return live() ? "running" : "offline";
+  };
   return (
     <>
-      <NoticeSlot when={forUser()} identity={thread()?.threadId}>
-        {(current) => (
-          <Notice
-            glyph="focus"
-            title={current().title}
-            detail={current().detail ?? undefined}
-            tip
-            label={current().title}
-            testID="background-user-action"
-            actions={
-              <>
-                <Action label={t("background.details")} testID="background-user-action-details" onPress={() => open.set(true)} />
-                <If when={split().rest.length === 0}>{stopAction("background-user-action-stop")}</If>
-              </>
-            }
-          />
-        )}
-      </NoticeSlot>
-      <NoticeSlot when={line()} identity={thread()?.threadId}>
-        {(current) => (
-          <Notice
-            icon={subagents() ? "background-waiting" : "terminal"}
-            title={current().title}
-            titleTone="2"
-            onTitleClipped={(value) => clipped.set(value)}
-            detail={current().detail ?? undefined}
-            tip
-            label={current().title}
-            testID="background-work"
-            actions={
-              <>
-                <If when={single()?.startedAt}>{(since) => <Elapsed since={since()} />}</If>
-                <If when={details()}>
-                  <Action label={t("background.details")} testID="background-work-details" onPress={() => open.set(true)} />
+      <If when={entries().length > 0 || stopped.value()}>
+        <Popover open={listed()} placement="top" margin={popoverMargin()} onOpenChange={(next) => listed.set(next && entries().length > 0)} trigger={
+          <View testID="background-work" accessibilityLabel={t("background.dialogTitle")} accessibilityHint={label()}
+            class={`cursor-pointer hover:bg-surface-2 ${contextTriggerFrame(true)}`}>
+            <Swap value={`${mark()}\n${label()}`} identity={thread()?.threadId} class="min-w-0 flex-row items-center gap-1.5">
+              <If when={mark() !== "running"} else={<Spinner />}>
+                <Icon name={mark() === "done" ? "check" : "background-waiting"} size={14} tone={mark() === "done" ? "success" : "3"} />
+              </If>
+              <Txt size="small" shrink tone="3" lines={1}>{label()}</Txt>
+            </Swap>
+            <If when={!stopping() && live() ? only() : undefined}>
+              {(entry) => (
+                <If when={entry().asking} else={<If when={isNarrow() ? undefined : entry().since}>{(since) => <Elapsed since={since()} />}</If>}>
+                  <Txt size="small" tone="4" lines={1}>{t("background.asking", { agent: agent() })}</Txt>
                 </If>
-                {stopAction("background-work-stop")}
-              </>
-            }
-          />
-        )}
-      </NoticeSlot>
+              )}
+            </If>
+          </View>
+        }>
+          <View class="w-[300px]" testID="background-work-list">
+            <View class="gap-px p-1">
+              <Each of={entries()} key={(entry) => entry.id}>
+                {(entry) => <EntryRow entry={entry()} agent={agent()} live={live()} onPress={() => open(entry())} />}
+              </Each>
+            </View>
+            <If when={work().length > 0}>
+              <View class="flex-row items-center justify-end border-t border-line-1 p-1">{stopButton("background-work-stop")}</View>
+            </If>
+          </View>
+        </Popover>
+      </If>
       <Dialog
-        open={open() && !results?.reading()}
+        open={backgroundDetails() && !results?.reading()}
         title={t("background.dialogTitle")}
         dismissLabel={t("common.close")}
         testID="background-work-dialog"
-        onOpenChange={(next) => open.set(next)}
-        actions={
-          <Button
-            label={stopping() ? t("background.stopping") : t("background.stop")}
-            disabled={stopping()}
-            testID="background-work-dialog-stop"
-            onPress={stop}
-          />
-        }
+        onOpenChange={(next) => backgroundDetails.set(next)}
+        actions={stopButton("background-work-dialog-stop")}
       >
         <If when={thread()}>
           {(owner) => (
             <Each of={work()} key={(item) => item.taskId}>
               {(item) => (
                 <ResultSource.Provider value={() => item().itemId ?? ""}>
-                  <Section work={item()} thread={owner()} onOpen={() => open.set(false)} />
+                  <Section work={item()} thread={owner()} onOpen={() => backgroundDetails.set(false)} />
                 </ResultSource.Provider>
               )}
             </Each>
@@ -212,4 +233,18 @@ export function BackgroundWorkLine() {
       </Dialog>
     </>
   );
+}
+
+export function userActionChip(): NoticeChip | undefined {
+  const waiting = splitWork(currentThread()?.background ?? []).user;
+  const [first] = waiting;
+  if (!first) return undefined;
+  return {
+    id: "user-action",
+    state: "reply",
+    label: t("background.waitingOnYou"),
+    note: waiting.length > 1 ? String(waiting.length) : workName(first),
+    testID: "background-user-action",
+    onPress: () => backgroundDetails.set(true),
+  };
 }

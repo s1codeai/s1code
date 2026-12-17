@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import type { ItemView, TurnView } from "../../store/types";
-import { buildRows } from "./rows";
+import { buildRows, queuedRows } from "./rows";
 import { activeAnchor } from "./NavRail";
 
 test("navigation prefers the first visible prompt and otherwise keeps the preceding one", () => {
@@ -23,6 +23,13 @@ test("a local bubble keeps its row when the host assigns an item and turn", () =
   })[0];
   expect(row("local/cm_a")?.key).toBe("bubble:cm_a");
   expect(row("itm_real")?.key).toBe("bubble:cm_a");
+});
+
+test("queued messages follow the conversation in order and stay together", () => {
+  const queued = ["first", "second"].map((itemId) => ({ itemId }) as ItemView);
+  expect(queuedRows(queued, true).map((row) => [row.key, row.gap])).toEqual([["queued:first", 24], ["queued:second", 8]]);
+  expect(queuedRows(queued, false)[0]?.gap).toBe(8);
+  expect(queuedRows([], true)).toEqual([]);
 });
 
 test("a direct answer has no empty disclosure", () => {

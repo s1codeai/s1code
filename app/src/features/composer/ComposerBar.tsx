@@ -97,6 +97,8 @@ function SendButton(props: {
   );
 }
 
+const ANSWER_ROW_MIN = 560;
+
 type PlanControl = { active: boolean; onChange: (plan: boolean) => void };
 
 export function ComposerBar(props: {
@@ -110,6 +112,7 @@ export function ComposerBar(props: {
   sideCommand?: boolean;
   delegate?: boolean;
   onClear?: () => void;
+  fresh?: { testID: string; onKeep: () => void };
   inputID: string;
   barID: string;
   plusID: string;
@@ -154,7 +157,7 @@ export function ComposerBar(props: {
     return action && swap && action.canSteer ? alternateMode[action.mode] : action?.mode;
   };
   const dragging = signal(false);
-  const needsRows = () => props.roomy === true || props.actions !== undefined || hasAttachments() || props.draft.includes("\n");
+  const needsRows = () => props.roomy === true || (props.actions !== undefined && width() < ANSWER_ROW_MIN) || hasAttachments() || props.draft.includes("\n");
   const tall = () => needsRows() || wrapInset() !== undefined;
   const attachTarget = (): AttachTarget | null => {
     const key = attachKey();
@@ -397,6 +400,18 @@ export function ComposerBar(props: {
               "pl-2": tall() && props.attachments !== true,
             }}
           >
+            <If when={props.fresh}>
+              {(fresh) => (
+                <Chip
+                  testID={fresh().testID}
+                  label={t("composer.fresh")}
+                  accessibilityLabel={t("composer.fresh.keep")}
+                  trailingIcon="close"
+                  tooltip={<Tip label={t("composer.fresh.title")} detail={t("composer.fresh.detail")} placement="top" />}
+                  onPress={fresh().onKeep}
+                />
+              )}
+            </If>
             <If when={props.plan?.active}>
               <Chip
                 testID={props.planID ?? "plan-mode"}
@@ -432,7 +447,7 @@ export function ComposerBar(props: {
         </Frame>
         <If when={props.controlsBelow}>
           <View testID={props.controlsID} class="mt-1 h-6 w-full flex-row items-center justify-end gap-1" style={{ paddingHorizontal: composerInset }}>
-            <View class="min-w-0 flex-1 flex-row">
+            <View class="min-w-0 flex-1 flex-row gap-1">
               {props.statusLeading}
             </View>
             <View class="min-w-0 shrink">

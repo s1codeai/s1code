@@ -17,13 +17,13 @@ import { rootOf, threadKey } from "../../store/session";
 import { distanceToEnd, endSlack, estimatedRow, openingRowSize, followsEnd, jumpToEnd, jumpToMessage, readingOffset } from "./reading";
 import { isExpanded, lastToggled } from "./expanded";
 import { AgentText } from "./AgentText";
-import { Bubble } from "./Bubble";
+import { Bubble, QueuedBubble } from "./Bubble";
 import { WorktreeSetup } from "./WorktreeSetup";
 import { PlanCard } from "./PlanCard";
 import { HtmlRenderBlock } from "./HtmlRenderBlock";
 import { activeAnchor, anchorsOf, NavRail, type Anchor } from "./NavRail";
 import { subagentActive } from "./describe";
-import { buildRows, type Gap, type Row } from "./rows";
+import { buildRows, queuedRows, type Gap, type Row } from "./rows";
 import { scopedTestId, ThreadScopeContext, type ThreadScope } from "./scope";
 import { SubagentGroup, SubagentRow } from "./Subagents";
 import { ContextRule, ExploredStep, ItemStep, ThinkingStep, WorkedStep, WorkingStep } from "./Steps";
@@ -67,6 +67,8 @@ function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row, fresh: (
       return <WorktreeSetup />;
     case "bubble":
       return <Bubble itemId={as<"bubble">().itemId} rowKey={as<"bubble">().key} fresh={fresh} />;
+    case "queued":
+      return <QueuedBubble itemId={as<"queued">().itemId} />;
     case "worked":
       return <WorkedStep rowKey={as<"worked">().key} itemIds={as<"worked">().itemIds} durationMs={as<"worked">().durationMs} open={as<"worked">().open} />;
     case "delegation":
@@ -157,7 +159,7 @@ export function Conversation() {
         kind: "worktreeSetup", key: "worktree-setup", gap: bubble < 0 ? 0 : 12,
       });
     }
-    return timeline;
+    return [...timeline, ...queuedRows(scope.queued(), timeline.length > 0)];
   });
   const anchors = computed(() => anchorsOf(rows()));
   const bubbleKeys = () => untracked(rows).filter((row) => row.kind === "bubble").map((row) => row.key);

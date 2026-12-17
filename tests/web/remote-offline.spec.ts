@@ -51,7 +51,10 @@ test("a message written while the host is away leaves once when it is back", asy
   const chat = page.getByTestId("conversation");
   await expect(chat).toContainText("No attachments or file mentions.");
   await host.leave();
-  await expect(page.getByTestId("env-notice")).toContainText("This Mac — Reconnecting. Messages go out once it is back.");
+  const notice = page.getByTestId("env-notice");
+  await expect(notice).toHaveText("Reconnecting to This Mac");
+  await notice.hover();
+  await expect(page.getByText("This Mac — Reconnecting. Messages go out once it is back.", { exact: true })).toBeVisible();
   const text = "Written during the outage";
   await page.getByTestId("composer-input").locator("textarea").fill(text);
   await page.getByTestId("send").click();

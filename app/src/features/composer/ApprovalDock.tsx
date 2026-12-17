@@ -14,6 +14,8 @@ import { Frame } from "./Frame";
 export type ApprovalDockProps = {
   approval: ApprovalView;
   disabled: boolean;
+  deciding: (decision: Decision) => boolean;
+  refused: (decision: Decision) => string | undefined;
   onDecide: (decision: Decision) => void;
 };
 
@@ -60,20 +62,22 @@ export function ApprovalDock(props: ApprovalDockProps) {
         <View class="px-3 pb-2 pl-[34px]"><Txt size="small" tone="warning" testID="approval-offline">{t("approval.afterReconnect")}</Txt></View>
       </If>
       <View class="flex-row items-center gap-1.5 border-t border-line-1 p-1.5">
-        <Button label={t("approval.deny")} disabled={locked()} onPress={() => decide("deny")} testID="approval-deny" />
+        <Button label={t("approval.deny")} busy={props.deciding("deny")} failed={props.refused("deny")} disabled={locked()} onPress={() => decide("deny")} testID="approval-deny" />
         <View class="min-w-0 flex-1 flex-row items-center justify-end">
           <If when={offersSession()}>
             <Button
               wrap
               label={extendedScope() ? t("approval.allowSessionShort") : sessionLabel()}
               accessibilityLabel={sessionLabel()}
+              busy={props.deciding("allowSession")}
+              failed={props.refused("allowSession")}
               disabled={locked()}
               onPress={() => decide("allowSession")}
               testID="approval-session"
             />
           </If>
         </View>
-        <Button variant="solid" label={t("approval.allowOnce")} disabled={locked()} onPress={() => decide("allowOnce")} testID="approval-once" />
+        <Button variant="solid" label={t("approval.allowOnce")} busy={props.deciding("allowOnce")} failed={props.refused("allowOnce")} disabled={locked()} onPress={() => decide("allowOnce")} testID="approval-once" />
       </View>
     </Frame>
   );

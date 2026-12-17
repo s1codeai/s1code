@@ -5,7 +5,7 @@ import { computed, createMotion, Scroll, signal, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { openThread } from "../../store/selection";
 import { plainContextText } from "../../store/threads";
-import type { SelectionContextView } from "../../store/types";
+import type { ItemView, SelectionContextView } from "../../store/types";
 import { IconButton } from "../../ui/IconButton";
 import { isNarrow } from "../../ui/layout";
 import { MessageText, type MessagePart } from "../../ui/MessageText";
@@ -187,6 +187,33 @@ export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: str
         </View>
       </View>
       <If when={undelivered()}>{(item) => <DeliveryLine item={item()} />}</If>
+    </View>
+  );
+}
+
+export function QueuedBubble(props: { itemId: string }) {
+  const scope = ThreadScopeContext();
+  const value = computed<ItemView | undefined>((previous) => scope.queued().find((item) => item.itemId === props.itemId) ?? previous);
+  const catalog = ThreadCatalog();
+  const parts = computed(() => messageParts(value()?.text ?? "", scope.envId() ?? "", value()?.selectionContext, catalog?.invocations()));
+  return (
+    <View testID={scopedTestId(scope, "queued-message")} class="w-full flex-row items-end justify-end gap-1">
+      <View class="shrink-0 pb-2 pr-1"><Txt size="small" tone="4">{t("delegation.queued")}</Txt></View>
+      <View class="max-w-[86%] shrink items-end gap-1 opacity-60">
+        <If when={(value()?.attachments.length ?? 0) > 0}>
+          <MessageAttachments
+            envId={scope.envId() ?? ""}
+            threadId={scope.threadId() ?? ""}
+            attachments={value()?.attachments ?? []}
+            testID={scopedTestId(scope, `attachments-${props.itemId}`)}
+          />
+        </If>
+        <If when={(value()?.text ?? "").length > 0}>
+          <View class="max-w-full rounded-(--radius-bubble) bg-bubble px-3 py-2">
+            <MessageText parts={parts()} onLinkPress={openLink} />
+          </View>
+        </If>
+      </View>
     </View>
   );
 }

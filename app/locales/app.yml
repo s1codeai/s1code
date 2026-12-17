@@ -280,10 +280,6 @@ question.collapse:
   en: "Hide the question and its options"
   zh-CN: "收起问题和选项"
 
-question.expand:
-  en: "Show the question and its options"
-  zh-CN: "展开问题和选项"
-
 question.other:
   en: "Or write your own answer"
   zh-CN: "或写下你自己的回答"
@@ -305,24 +301,24 @@ question.previous:
   zh-CN: "上一题"
 
 question.next:
-  en: "Next question"
+  en: "Next"
   zh-CN: "下一题"
 
 question.submit:
-  en: "Submit answer"
-  zh-CN: "提交回答"
-
-question.submitAll:
-  en: "Submit answers"
-  zh-CN: "提交全部回答"
-
-question.submitting:
-  en: "Submitting…"
-  zh-CN: "正在提交…"
+  en: "Submit"
+  zh-CN: "提交"
 
 question.noneSelected:
   en: "None selected"
   zh-CN: "未选择"
+
+question.reply:
+  en: "Answer"
+  zh-CN: "回答提问"
+
+question.answered:
+  en: "Answered"
+  zh-CN: "已回答"
 
 question.dismissed:
   en: "Dismissed"
@@ -772,6 +768,14 @@ approval.allowOnce:
   en: "Allow once"
   zh-CN: "允许一次"
 
+approval.allowed:
+  en: "Allowed"
+  zh-CN: "已允许"
+
+approval.denied:
+  en: "Denied"
+  zh-CN: "已拒绝"
+
 approval.afterReconnect:
   en: "Available after reconnect"
   zh-CN: "重连后可用"
@@ -824,6 +828,10 @@ composer.cmd.settings:
 composer.cmd.clear:
   en: "Start a fresh session; earlier messages stay visible"
   zh-CN: "开启新会话；之前的消息仍然可见"
+composer.fresh:
+  en: "New session"
+  zh-CN: "新会话"
+
 composer.fresh.title:
   en: "Your next message starts a fresh session"
   zh-CN: "下一条消息将开启新会话"
@@ -867,10 +875,6 @@ composer.alternateQueue:
 composer.alternateSteer:
   en: "%{key}-click to steer instead"
   zh-CN: "按住 %{key} 点击可改为插话"
-
-composer.queued:
-  en: "%{count} queued"
-  zh-CN: "已排队 %{count} 条"
 
 composer.send:
   en: "Send"
@@ -1513,10 +1517,6 @@ delivery.restore:
 delivery.retry:
   en: "Retry delivery"
   zh-CN: "重新投递"
-
-delivery.configuring:
-  en: "Applying chat settings…"
-  zh-CN: "正在应用对话设置…"
 
 new.unknown:
   en: "The host may have created this chat. Check the sidebar before starting another."
@@ -3172,6 +3172,10 @@ terminal.closeAction:
   en: "Close terminal"
   zh-CN: "关闭终端"
 
+workbench.creatingSideChat:
+  en: "Creating side chat"
+  zh-CN: "正在创建侧聊"
+
 sideChat.untitled:
   en: "Side chat"
   zh-CN: "侧聊"
@@ -3865,73 +3869,29 @@ settings.key.reopenPane:
   en: "Reopen closed tab"
   zh-CN: "重新打开已关闭的标签"
 
-background.waiting:
-  en: "Waiting · %{label}"
-  zh-CN: "等待 · %{label}"
-
-background.running:
-  en: "Running · %{label}"
-  zh-CN: "运行中 · %{label}"
-
 background.waitingOnYou:
   en: "Waiting on you"
   zh-CN: "等待你操作"
 
-background.waitingOn:
-  en: "Waiting on %{work}"
-  zh-CN: "等待 %{work}"
+waiting.answer:
+  en: "Answer %{title}"
+  zh-CN: "回答 %{title}"
 
-background.runningWork:
-  en: "Running %{work}"
-  zh-CN: "正在运行 %{work}"
+waiting.review:
+  en: "Review %{title}"
+  zh-CN: "处理 %{title}"
 
-background.lone.subagent:
-  en: "a subagent"
-  zh-CN: "1 个子任务"
-
-background.lone.command:
-  en: "a command"
-  zh-CN: "1 个命令"
-
-background.lone.monitor:
-  en: "a monitor"
-  zh-CN: "1 个监控"
-
-background.lone.backgroundTask:
-  en: "a background task"
-  zh-CN: "1 个后台任务"
-
-background.count.subagent.one:
-  en: "%{count} subagent"
-  zh-CN: "%{count} 个子任务"
-
-background.count.subagent.other:
-  en: "%{count} subagents"
-  zh-CN: "%{count} 个子任务"
-
-background.count.command.one:
-  en: "%{count} command"
-  zh-CN: "%{count} 个命令"
-
-background.count.command.other:
-  en: "%{count} commands"
-  zh-CN: "%{count} 个命令"
-
-background.count.monitor.one:
-  en: "%{count} monitor"
-  zh-CN: "%{count} 个监控"
-
-background.count.monitor.other:
-  en: "%{count} monitors"
-  zh-CN: "%{count} 个监控"
-
-background.count.backgroundTask.one:
+background.count.one:
   en: "%{count} background task"
   zh-CN: "%{count} 个后台任务"
 
-background.count.backgroundTask.other:
+background.count.other:
   en: "%{count} background tasks"
   zh-CN: "%{count} 个后台任务"
+
+background.asking:
+  en: "waiting for %{agent}"
+  zh-CN: "等 %{agent} 回答"
 
 background.noun.subagent:
   en: "Subagent"
@@ -3949,36 +3909,28 @@ background.noun.backgroundTask:
   en: "Background task"
   zh-CN: "后台任务"
 
-background.separator:
-  en: ", "
-  zh-CN: "、"
-
-background.last:
-  en: " and "
-  zh-CN: "、"
-
 background.pullRequest:
   en: "Watching pull request #%{number}"
   zh-CN: "监控拉取请求 #%{number}"
-
-background.pullRequests:
-  en: "Watching pull requests %{numbers}"
-  zh-CN: "监控拉取请求 %{numbers}"
 
 background.scheduledWakeup:
   en: "Scheduled wakeup"
   zh-CN: "定时唤醒"
 
-background.details:
-  en: "Details"
-  zh-CN: "详情"
-
 background.stop:
   en: "Stop"
   zh-CN: "停止"
 
+background.stopAll:
+  en: "Stop all"
+  zh-CN: "全部停止"
+
+background.stopped:
+  en: "Stopped"
+  zh-CN: "已停止"
+
 background.stopping:
-  en: "Stopping..."
+  en: "Stopping…"
   zh-CN: "正在停止…"
 
 background.stopFailed:
@@ -3996,30 +3948,6 @@ background.statusRunning:
 background.openSubagent:
   en: "Open subagent"
   zh-CN: "打开子任务"
-
-waiting.open:
-  en: "Open"
-  zh-CN: "打开"
-
-waiting.sideChat:
-  en: "Side chat “%{title}” needs you"
-  zh-CN: "侧聊「%{title}」等待你的处理"
-
-waiting.subagent:
-  en: "Subagent “%{title}” needs you"
-  zh-CN: "子任务「%{title}」等待你的处理"
-
-waiting.subagentInput:
-  en: "Subagent “%{title}” needs input"
-  zh-CN: "子任务「%{title}」需要回答"
-
-waiting.sideChatInput:
-  en: "Side chat “%{title}” needs input"
-  zh-CN: "侧聊「%{title}」需要回答"
-
-waiting.openQuestion:
-  en: "Open question"
-  zh-CN: "打开提问"
 
 terminal.label:
   en: "Terminal"
@@ -4902,6 +4830,18 @@ thread.worktreeBranchInUse:
 thread.worktreeRestoreFailed:
   en: "Couldn't restore the worktree. Check the folder and Git status, then retry."
   zh-CN: "无法恢复 Worktree。请检查目录和 Git 状态后重试。"
+worktree.restoring:
+  en: "Restoring worktree"
+  zh-CN: "正在恢复 Worktree"
+
+worktree.restored:
+  en: "Worktree restored"
+  zh-CN: "Worktree 已恢复"
+
+worktree.missing:
+  en: "Worktree missing"
+  zh-CN: "Worktree 已丢失"
+
 thread.restoreWorktree:
   en: "Restore worktree"
   zh-CN: "恢复 Worktree"
@@ -6381,6 +6321,18 @@ settings.workspace.onEnvironment:
   en: "%{env} · %{path}"
   zh-CN: "%{env} · %{path}"
 
+env.reconnecting:
+  en: "Reconnecting to %{name}"
+  zh-CN: "正在重连 %{name}"
+
+env.offline:
+  en: "%{name} is offline"
+  zh-CN: "%{name} 离线"
+
+env.back:
+  en: "Reconnected"
+  zh-CN: "已重新连上"
+
 env.notice:
   en: "%{name} — %{state}. Your draft stays here."
   zh-CN: "%{name} — %{state}。草稿会保留在这里。"
@@ -7562,17 +7514,21 @@ branchPicker.retry:
   en: "Retry loading refs"
   zh-CN: "重试加载分支"
 
+branchPicker.restoring:
+  en: "Switching to %{branch}"
+  zh-CN: "正在切回 %{branch}"
+
+branchPicker.restored:
+  en: "Back on %{branch}"
+  zh-CN: "已切回 %{branch}"
+
 branchPicker.changed:
   en: "Branch changed from %{branch}"
   zh-CN: "已从 %{branch} 切换到其他分支"
 
 branchPicker.restore:
-  en: "Restore branch"
-  zh-CN: "切回原分支"
-
-branchPicker.dismiss:
-  en: "Dismiss branch change notice"
-  zh-CN: "关闭分支变化提示"
+  en: "Switch back to %{branch}"
+  zh-CN: "切回 %{branch}"
 
 branchPicker.error.exists:
   en: "A branch with this name already exists."
