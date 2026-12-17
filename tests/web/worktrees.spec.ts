@@ -1,4 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { git, type Snapshot } from "./checkout";
+import { call } from "./daemon";
 import { pickScenario } from "./scenarios";
 
 async function openWorktrees(page: Page) {
@@ -78,32 +83,32 @@ test("cancelling worktree removal after deleting its thread preserves the checko
   await expect(page.getByTestId(`managed-worktree-${path}`)).toBeVisible();
 });
 
-test("the new chat strip switches the checkout branch and picks a worktree base from searchable refs", async ({ page }) => {
+test("the new chat strip switches the checkout branch and the Worktree toggle picks a base from searchable refs", async ({ page }) => {
   const checkout = 20000;
   await page.goto("/");
   await page.getByTestId("nav-new").click();
-  const mode = page.getByTestId("new-worktree-mode");
+  const toggle = page.getByTestId("new-worktree-toggle");
   const branch = page.getByTestId("new-branch-menu");
   const picker = page.getByTestId("new-branch-picker");
-  await expect(mode).toContainText("Current checkout");
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
   await expect(branch).toHaveText("main");
   await branch.click();
   await expect(picker.getByTestId("branch-picker-ref-main").first()).toContainText("current");
   const [box, anchor] = await Promise.all([picker.boundingBox(), branch.boundingBox()]);
-  expect(Math.round(box!.y - anchor!.y - anchor!.height)).toBe(9);
+  expect(Math.round(anchor!.y - box!.y - box!.height)).toBe(9);
   await expect(page.getByTestId("new-worktree-origin")).toHaveCount(0);
   await picker.getByTestId("branch-picker-ref-alternate").first().click();
   await expect(picker).toHaveCount(0, { timeout: checkout });
   await expect(branch).toHaveText("alternate");
-  await expect(page.getByTestId("new-worktree-loading")).toHaveCount(0);
-  await expect(mode).toBeVisible();
+  await expect(page.getByTestId("new-git-loading")).toHaveCount(0);
+  await expect(toggle).toBeVisible();
   await branch.click();
   await picker.getByTestId("branch-picker-ref-main").first().click();
   await expect(branch).toHaveText("main", { timeout: checkout });
 
-  await mode.click();
-  await page.getByTestId("new-mode-worktree").click();
-  await expect(mode).toContainText("New worktree");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(branch).toContainText("From main");
   await branch.click();
   await picker.getByTestId("branch-picker-ref-alternate").first().click();
   await expect(branch).toContainText("From alternate");
@@ -115,7 +120,39 @@ test("the new chat strip switches the checkout branch and picks a worktree base 
   await expect(branch).not.toHaveText(before);
   await page.keyboard.press("Escape");
   await expect(picker).toHaveCount(0);
-  await mode.click();
-  await page.getByTestId("new-mode-root").click();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
   await expect(branch).toHaveText("main");
+});
+
+test("picking a branch that lives in another worktree turns the Worktree toggle on for that worktree", async ({ page, baseURL }) => {
+  const snapshot = await call<Snapshot>(baseURL ?? "", "env.subscribe");
+  const root = snapshot.result?.projects.find((project) => project.workspace_root.endsWith("/repo"))?.workspace_root;
+  if (!root) throw new Error("no repo project");
+  const place = mkdtempSync(join(tmpdir(), "s1-existing-"));
+  const path = join(place, "existing");
+  git(root, "worktree", "add", "-b", "web/existing", path, "main");
+  try {
+    await page.goto("/");
+    await page.getByTestId("nav-new").click();
+    const toggle = page.getByTestId("new-worktree-toggle");
+    const branch = page.getByTestId("new-branch-menu");
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await branch.click();
+    const picker = page.getByTestId("new-branch-picker");
+    await picker.getByRole("textbox").fill("web/existing");
+    const row = picker.getByTestId("branch-picker-ref-web/existing").first();
+    await expect(row).toContainText("worktree");
+    await row.click();
+    await expect(picker).toHaveCount(0);
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await expect(branch).toHaveText("web/existing");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await expect(branch).toHaveText("main");
+  } finally {
+    git(root, "worktree", "remove", "--force", path);
+    git(root, "branch", "-D", "web/existing");
+    rmSync(place, { recursive: true, force: true });
+  }
 });

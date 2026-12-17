@@ -2,7 +2,7 @@ import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { pickerSelection } from "../../store/models";
 import { rememberModel } from "../../store/settings";
-import { agentsIn, canSend, environmentOf, environments, isLive, isOnline, NO_WORKSPACE, projectKey, workspacesIn } from "../../store/session";
+import { agentsIn, canSend, isLive, NO_WORKSPACE, projectKey } from "../../store/session";
 import {
   clearDraftAgent,
   clearDraftIssue,
@@ -26,25 +26,22 @@ import { ensureScratchProject } from "../../store/threads";
 import { draftAttachments, draftOf, setDraft } from "../../shared/drafts";
 import type { LaunchChoice } from "../../store/launches";
 import { watch } from "../../lib/reactive";
-import type { AgentView, EnvironmentView, ModelSelectionView, PermissionMode, ProjectView, WorkspaceRequest, WorktreeOptionsView } from "../../store/types";
+import type { AgentView, BranchEntryView, ModelSelectionView, PermissionMode, ProjectView, WorkspaceRequest, WorktreeOptionsView } from "../../store/types";
 import type { IconName } from "../../ui/icons";
 import { Icon } from "../../ui/Icon";
 import { ListItem } from "../../ui/ListItem";
-import { composerInset, readingGutter } from "../../ui/layout";
-import { contextTriggerFrame, Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
+import { columnWidth, composerGutter, composerInset } from "../../ui/layout";
+import { contextTriggerFrame, Menu, MenuItem, MenuTrigger } from "../../ui/Menu";
 import { CapsuleControls } from "../../ui/styles";
 import { Button } from "../../ui/Button";
 import { Txt } from "../../ui/Txt";
 import { ComposerBar } from "../composer/ComposerBar";
-import { connectionDetail } from "../../shared/connection";
 import { supportedMode } from "../composer/permission";
 import { ModelPicker } from "../composer/ModelPicker";
 import { reportAsync } from "../../shared/feedback";
-import { EnvIndicator } from "../../shared/EnvIndicator";
+import { ContextToggle } from "../../ui/ContextToggle";
 import { addProjectIn } from "./actions";
-import { openPairDialog } from "../environments/actions";
-import { environmentName } from "../../shared/names";
-import { initializeGit } from "../workbench/git";
+import { initializeGit, type GitInitTarget } from "../workbench/git";
 import { CloneProgress, pendingClone } from "./CloneProgress";
 import { createNewThreadGitOptions } from "./git";
 import { applyBranch, RefPalette } from "../workbench/BranchPicker";
@@ -53,17 +50,32 @@ import { Popover, popoverMargin, popoverRoom } from "../../ui/Popover";
 import { Switch } from "../../ui/Switch";
 import { Shimmer } from "../../ui/motion";
 import { launchError, modeChoice, modelChoice, planChoice, workspaceChoice } from "./choices";
+import { ProjectPicker, type ProjectChoice } from "./ProjectPicker";
+import { BranchSlot, StatusDivider } from "../composer/PlaceLabel";
 import { keepDraft } from "./drafts";
 import { startLaunch } from "./launch";
 import { LaunchFailure } from "./LaunchFailure";
 
 const draft = () => draftOf(draftKey());
 
-const starters: { id: string; icon: IconName; label: () => string; prompt: () => string }[] = [
-  { id: "explain", icon: "search", label: () => t("new.starter.explain"), prompt: () => t("new.starter.explainPrompt") },
-  { id: "review", icon: "diff", label: () => t("new.starter.review"), prompt: () => t("new.starter.reviewPrompt") },
-  { id: "tests", icon: "check-circle", label: () => t("new.starter.tests"), prompt: () => t("new.starter.testsPrompt") },
-];
+type Starter = { id: string; icon: IconName; label: () => string; prompt: () => string };
+type PlaceKind = "repository" | "folder" | "none";
+
+const starters: Record<PlaceKind, Starter[]> = {
+  repository: [
+    { id: "explain", icon: "search", label: () => t("new.starter.explain"), prompt: () => t("new.starter.explainPrompt") },
+    { id: "review", icon: "diff", label: () => t("new.starter.review"), prompt: () => t("new.starter.reviewPrompt") },
+    { id: "tests", icon: "check-circle", label: () => t("new.starter.tests"), prompt: () => t("new.starter.testsPrompt") },
+  ],
+  folder: [
+    { id: "folder", icon: "search", label: () => t("new.starter.folder"), prompt: () => t("new.starter.folderPrompt") },
+    { id: "duplicates", icon: "check-circle", label: () => t("new.starter.duplicates"), prompt: () => t("new.starter.duplicatesPrompt") },
+  ],
+  none: [
+    { id: "research", icon: "search", label: () => t("new.starter.research"), prompt: () => t("new.starter.researchPrompt") },
+    { id: "tidy", icon: "chat", label: () => t("new.starter.tidy"), prompt: () => t("new.starter.tidyPrompt") },
+  ],
+};
 
 const chosenEnv = newThreadEnv;
 const draftTarget = () => {
@@ -72,7 +84,6 @@ const draftTarget = () => {
 };
 
 const envAgents = () => agentsIn(chosenEnv());
-const envOnline = () => isOnline(chosenEnv());
 
 function chosenMode(): PermissionMode {
   const picked = modeChoice();
@@ -98,98 +109,15 @@ function chooseNoWorkspace(envId: string) {
   }));
 }
 
-function EnvironmentProjects(props: { env: EnvironmentView }) {
-  const envId = () => props.env.envId;
-  const here = () => chosenEnv() === envId();
-  const online = () => props.env.connection === "online";
-  return (
-    <>
-      <MenuNote
-        testID={`new-env-${envId()}`}
-        leading={<EnvIndicator envId={envId()} />}
-        text={environmentName(props.env)}
-        detail={online() ? undefined : connectionDetail(props.env)}
-      />
-      <Each of={workspacesIn(envId())} key={projectKey}>
-        {(project) => (
-          <MenuItem
-            checkable
-            checked={here() && !noWorkspace() && chosenProject()?.projectId === project().projectId}
-            label={project().name}
-            onSelect={() => setNewThreadTarget({ envId: envId(), projectId: project().projectId })}
-          />
-        )}
-      </Each>
-      <MenuItem
-        testID={`new-no-workspace-${envId()}`}
-        checkable
-        checked={here() && noWorkspace()}
-        label={t("new.noWorkspace")}
-        disabled={!isLive() || !online()}
-        onSelect={() => chooseNoWorkspace(envId())}
-      />
-      <MenuItem
-        testID={`new-add-project-${envId()}`}
-        icon="workspace-add"
-        disabled={!isLive() || !online()}
-        label={t("new.addProject")}
-        onSelect={() => addProjectIn(envId())}
-      />
-    </>
-  );
+function choosePlace(choice: ProjectChoice) {
+  if (choice.projectId === null) chooseNoWorkspace(choice.envId);
+  else setNewThreadTarget({ envId: choice.envId, projectId: choice.projectId });
 }
 
 function chosenAgent(): AgentView | undefined {
   const id = chosenModel()?.agentId;
   return envAgents().find((agent) => agent.agentId === id);
 }
-
-function WorkspaceMenu() {
-  return (
-    <Menu
-      label={t("new.project")}
-      align="start"
-      placement="bottom"
-      trigger={
-        <MenuTrigger
-          variant="context"
-          testID="new-project-menu"
-          leading={
-            <View class="shrink-0">
-              <EnvIndicator envId={chosenEnv()} />
-            </View>
-          }
-          label={noWorkspace() ? t("new.noWorkspace") : (chosenProject()?.name ?? t("new.project"))}
-          detail={envOnline() ? undefined : connectionDetail(environmentOf(chosenEnv()))}
-          detailTone="warning"
-        />
-      }
-    >
-      <Each of={environments()} key={(env) => env.envId}>
-        {(env, index) => (
-          <>
-            <If when={index() > 0}><MenuSeparator /></If>
-            <EnvironmentProjects env={env()} />
-          </>
-        )}
-      </Each>
-      <MenuSeparator />
-      <MenuItem testID="new-add-environment" icon="plus" label={t("remote.add")} onSelect={openPairDialog} />
-    </Menu>
-  );
-}
-
-const modeLabels: Record<WorkspaceRequest["mode"], () => string> = {
-  worktree: () => t("new.worktree.new"),
-  existingWorktree: () => t("new.worktree.currentWorktree"),
-  root: () => t("new.worktree.current"),
-};
-
-const modeIcons: Record<WorkspaceRequest["mode"], IconName> = {
-  root: "folder",
-  worktree: "worktree",
-  existingWorktree: "worktree",
-};
 
 function ContextLabel(props: { icon: IconName; label: string; loading?: boolean; testID?: string }) {
   const capsule = CapsuleControls();
@@ -203,30 +131,8 @@ function ContextLabel(props: { icon: IconName; label: string; loading?: boolean;
   );
 }
 
-function WorkspaceModeMenu(props: { options: WorktreeOptionsView; workspace: WorkspaceRequest; onChange: (request: WorkspaceRequest) => void }) {
-  const mode = () => props.workspace.mode;
-  return (
-    <Menu label={t("new.worktree.workspace")} align="start" placement="bottom"
-      trigger={<MenuTrigger variant="context" testID="new-worktree-mode" icon={modeIcons[mode()]} label={modeLabels[mode()]()} />}
-    >
-      <MenuNote text={t("new.worktree.workspace")} />
-      <MenuItem testID="new-mode-root" icon={modeIcons.root} checkable checked={mode() === "root"} label={modeLabels.root()}
-        onSelect={() => props.onChange({ mode: "root" })} />
-      <MenuItem testID="new-mode-worktree" icon={modeIcons.worktree} checkable checked={mode() === "worktree"} label={modeLabels.worktree()}
-        disabled={props.options.branches.length === 0}
-        onSelect={() => props.onChange({
-          mode: "worktree", baseRef: props.options.baseRef, startFromOrigin: props.options.startFromOrigin,
-        })} />
-      <If when={props.options.previousPath}>
-        {(path) => <MenuItem testID="new-mode-existing" icon="history" checkable checked={mode() === "existingWorktree"}
-          label={t("new.worktree.previous")} description={props.options.previousBranch ?? undefined}
-          onSelect={() => props.onChange({
-            mode: "existingWorktree", path: path(), branch: props.options.previousBranch, startFromOrigin: false,
-          })} />}
-      </If>
-    </Menu>
-  );
-}
+const existingWorktree = (entry: BranchEntryView | undefined): WorkspaceRequest | undefined =>
+  entry?.worktreePath ? { mode: "existingWorktree", path: entry.worktreePath, branch: entry.name, startFromOrigin: false } : undefined;
 
 function BranchMenu(props: {
   project: ProjectView;
@@ -239,6 +145,7 @@ function BranchMenu(props: {
   const capsule = CapsuleControls();
   const base = () => props.workspace.mode === "worktree" ? props.workspace : undefined;
   const label = () => {
+    if (props.workspace.mode === "existingWorktree") return props.workspace.branch ?? t("envbar.detached");
     const request = base();
     if (!request) return props.options.currentBranch ?? t("envbar.detached");
     const branch = request.baseRef;
@@ -246,21 +153,35 @@ function BranchMenu(props: {
     const fromRemote = request.startFromOrigin && !branch.remote;
     return fromRemote ? t("new.worktree.fromRemote", { branch: branch.name }) : t("new.worktree.from", { branch: branch.name });
   };
-  const choose = async (name: string, create: boolean, remote: boolean) => {
+  const choose = async (name: string, create: boolean, remote: boolean, entry?: BranchEntryView) => {
     const request = base();
     if (request) {
       props.onChange({ ...request, baseRef: { name, remote } });
+      return true;
+    }
+    const existing = create ? undefined : existingWorktree(entry);
+    if (existing) {
+      props.onChange(existing);
+      return true;
+    }
+    if (props.workspace.mode === "existingWorktree") {
+      props.onChange({ mode: "worktree", baseRef: { name, remote }, startFromOrigin: props.options.startFromOrigin });
       return true;
     }
     const switched = await applyBranch(() => pickProjectBranch(props.project, name, create));
     if (switched) props.onSwitched();
     return switched;
   };
+  const chosen = (entry: BranchEntryView) => {
+    const request = props.workspace;
+    if (request.mode === "worktree") return entry.name === request.baseRef?.name && entry.remote === request.baseRef?.remote;
+    return request.mode === "existingWorktree" && !entry.remote && entry.name === request.branch;
+  };
   const offersOrigin = () => base() !== undefined && props.options.hasRemote;
   const room = popoverRoom(open);
-  const fit = () => room.fit("bottom");
+  const fit = () => room.fit("top");
   return (
-    <Popover open={open()} placement={fit().placement} align="end" margin={popoverMargin()} onOpenChange={(value) => open.set(value)} trigger={
+    <Popover open={open()} placement={fit().placement} align="start" margin={popoverMargin()} onOpenChange={(value) => open.set(value)} trigger={
       <View ref={room.ref} testID="new-branch-menu" accessibilityLabel={t("branchPicker.switch")} class={`${contextTriggerFrame(capsule)} cursor-pointer hover:bg-surface-2 aria-expanded:bg-surface-3`}>
         <Icon name="branch" size={14} tone="3" />
         <Txt size="small" tone="3" lines={1} shrink middle>{label()}</Txt>
@@ -273,9 +194,9 @@ function BranchMenu(props: {
           load={(query, more, refresh) => loadProjectBranches(props.project, query, more, refresh)}
           onChoose={choose}
           locked={false}
-          creatable={base() === undefined}
+          creatable={props.workspace.mode === "root"}
           project={props.project}
-          selected={base() ? (entry) => entry.name === base()?.baseRef?.name && entry.remote === base()?.baseRef?.remote : undefined}
+          selected={props.workspace.mode === "root" ? undefined : chosen}
           footer={offersOrigin() ? <>
             <Txt size="small" tone="2" grow lines={1}>{t("new.worktree.startFromOrigin")}</Txt>
             <Switch testID="new-worktree-origin" label={t("new.worktree.startFromOrigin")} checked={base()?.startFromOrigin ?? false}
@@ -294,30 +215,41 @@ function BranchMenu(props: {
   );
 }
 
-function WorkspaceControls(props: {
-  project: ProjectView;
-  options: WorktreeOptionsView;
-  workspace: WorkspaceRequest;
-  onChange: (request: WorkspaceRequest) => void;
-  onSwitched: () => void;
-}) {
+function WorktreeToggle(props: { options: WorktreeOptionsView; workspace: WorkspaceRequest; onChange: (request: WorkspaceRequest) => void }) {
+  const unborn = () => props.options.branches.length === 0;
+  const tip = () => {
+    if (unborn()) return t("new.worktree.noCommitsTip");
+    const tips: Record<WorkspaceRequest["mode"], () => string> = {
+      root: () => t("new.worktree.offTip"),
+      worktree: () => t("new.worktree.onTip"),
+      existingWorktree: () => t("new.worktree.existingTip"),
+    };
+    return tips[props.workspace.mode]();
+  };
   return (
-    <>
-      <WorkspaceModeMenu options={props.options} workspace={props.workspace} onChange={props.onChange} />
-      <View class="min-w-2 flex-1" />
-      <If when={props.workspace.mode === "existingWorktree"} else={
-        <BranchMenu project={props.project} options={props.options} workspace={props.workspace} onChange={props.onChange} onSwitched={props.onSwitched} />
-      }>
-        <ContextLabel testID="new-existing-branch" icon="branch" label={props.workspace.branch ?? t("envbar.detached")} />
-      </If>
-    </>
+    <ContextToggle testID="new-worktree-toggle" icon="worktree" label={t("new.worktree.toggle")}
+      pressed={props.workspace.mode !== "root"} disabled={unborn()} tip={tip()}
+      onChange={(pressed) => props.onChange(pressed
+        ? { mode: "worktree", baseRef: props.options.baseRef, startFromOrigin: props.options.startFromOrigin }
+        : { mode: "root" })} />
   );
 }
 
-function Starters(props: { onPick: (prompt: string) => void }) {
+function PlainFolder(props: { target: GitInitTarget }) {
+  return (
+    <Menu label={t("new.git.notUsing")} align="start" placement="top"
+      trigger={<MenuTrigger variant="context" testID="new-git-menu" icon="folder" label={t("new.git.notUsing")} />}>
+      <MenuItem testID="new-git-initialize" icon="branch" disabled={initializeGit.busy()}
+        label={initializeGit.busy() ? t("git.action.initializing") : t("git.action.initialize")}
+        onSelect={() => void initializeGit(props.target)} />
+    </Menu>
+  );
+}
+
+function Starters(props: { kind: PlaceKind; onPick: (prompt: string) => void }) {
   return (
     <View testID="new-starters" class="px-[7px] pt-2">
-      <Each of={starters} key={(starter) => starter.id}>
+      <Each of={starters[props.kind]} key={(starter) => starter.id}>
         {(starter) => (
           <ListItem
             testID={"new-starter-" + starter().id}
@@ -354,6 +286,10 @@ function Compose() {
       clearDraftWorkspaceSeed();
       workspaceChoice.set({ target: draftTarget(), request });
     }
+  };
+  const placeKind = (): PlaceKind => {
+    if (noWorkspace()) return "none";
+    return initTarget() ? "folder" : "repository";
   };
   const baseChosen = () => workspace().mode !== "worktree" || workspace().baseRef != null;
   const attachments = () => chosenAgent()?.capabilities.attachments === true;
@@ -403,7 +339,7 @@ function Compose() {
   };
   return (
     <View class="relative w-full gap-2">
-      <View class="pb-4">
+      <View class="pb-4" style={{ paddingHorizontal: composerInset }}>
         <Txt testID="new-title" size="hero" weight="semibold">
           {t("new.title")}
         </Txt>
@@ -449,6 +385,39 @@ function Compose() {
         disabled={!ready()}
         onChange={(value, edit) => setDraft(draftKey(), value, edit)}
         onSend={() => submit()}
+        controlsBelow
+        controlsTestID="new-status-line"
+        statusLeading={
+          <>
+            <ProjectPicker envId={chosenEnv()} project={chosenProject()} scratch={noWorkspace()} onChoose={choosePlace} onAdd={addProjectIn} />
+            <If when={noWorkspace() ? undefined : chosenProject()}>
+              {(project) => (
+                <If when={options()?.repository ? options() : undefined} else={
+                  <>
+                    <If when={optionsExpected() && options() === undefined}>
+                      <StatusDivider />
+                      <ContextLabel testID="new-git-loading" icon="branch" label={t("branchPicker.loading")} loading />
+                    </If>
+                    <If when={initTarget()}>
+                      {(target) => <>
+                        <StatusDivider />
+                        <PlainFolder target={target()} />
+                      </>}
+                    </If>
+                  </>
+                }>
+                  {(available) => <>
+                    <StatusDivider />
+                    <BranchSlot>
+                      <BranchMenu project={project()} options={available()} workspace={workspace()} onChange={chooseWorkspace} onSwitched={refetch} />
+                    </BranchSlot>
+                    <WorktreeToggle options={available()} workspace={workspace()} onChange={chooseWorkspace} />
+                  </>}
+                </If>
+              )}
+            </If>
+          </>
+        }
         picker={(panel) => (
           <ModelPicker
             panel={panel}
@@ -464,26 +433,6 @@ function Compose() {
           />
         )}
       />
-      <CapsuleControls.Provider value={true}>
-        <View testID="new-status-line" class="h-6 flex-row items-center gap-1" style={{ paddingHorizontal: composerInset - 6 }}>
-          <WorkspaceMenu />
-          <If when={options()?.repository ? options() : undefined} else={
-            <If when={optionsExpected() && options() === undefined}>
-              <View class="mx-0.5 h-3.5 w-px shrink-0 bg-line-2" />
-              <ContextLabel testID="new-worktree-loading" icon={modeIcons[workspace().mode]} label={modeLabels[workspace().mode]()} loading />
-            </If>
-          }>
-            {(available) => (
-              <If when={chosenProject()}>
-                {(project) => <>
-                  <View class="mx-0.5 h-3.5 w-px shrink-0 bg-line-2" />
-                  <WorkspaceControls project={project()} options={available()} workspace={workspace()} onChange={chooseWorkspace} onSwitched={refetch} />
-                </>}
-              </If>
-            )}
-          </If>
-        </View>
-      </CapsuleControls.Provider>
       <View class="absolute left-0 right-0 top-full gap-2 pt-2">
         <If when={optionsExpected() && options() === null}>
           <View class="flex-row flex-wrap items-center gap-2 px-[15px]">
@@ -494,18 +443,6 @@ function Compose() {
             </If>
           </View>
         </If>
-        <If when={initTarget()}>
-          {(target) => (
-            <View class="flex-row flex-wrap items-center gap-2 px-[15px]">
-              <Txt size="small" tone="3">{t("new.git.notRepository")}</Txt>
-              <Button testID="new-git-initialize" label={initializeGit.busy() ? t("git.action.initializing") : t("git.action.initialize")}
-                disabled={initializeGit.busy()} onPress={() => void initializeGit(target())} />
-            </View>
-          )}
-        </If>
-        <If when={options()?.repository && options()?.branches.length === 0}>
-          <View class="px-[15px]"><Txt size="small" tone="3">{t("new.worktree.noCommits")}</Txt></View>
-        </If>
         <If when={error()}>
           {(problem) => (
             <View class="px-[15px]">
@@ -513,8 +450,8 @@ function Compose() {
             </View>
           )}
         </If>
-        <If when={draft().length === 0 && !noWorkspace()}>
-          <Starters onPick={(text) => insertion.set({ id: (insertion()?.id ?? 0) + 1, text })} />
+        <If when={draft().length === 0}>
+          <Starters kind={placeKind()} onPick={(text) => insertion.set({ id: (insertion()?.id ?? 0) + 1, text })} />
         </If>
       </View>
     </View>
@@ -523,8 +460,8 @@ function Compose() {
 
 export function NewThread() {
   return (
-    <View class={`flex-1 items-center justify-center pb-16 ${readingGutter}`}>
-      <View class="w-full max-w-[640px]">
+    <View class={`flex-1 justify-center pb-16 ${composerGutter}`}>
+      <View class="w-full self-center" style={{ maxWidth: columnWidth }}>
         <Compose />
       </View>
     </View>

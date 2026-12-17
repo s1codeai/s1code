@@ -44,18 +44,18 @@ for (const locale of ["en", "zh-CN"]) {
     const folder = `plain-new-${locale}`;
     await search(folder);
     await app.press(`id:search-dialog >> text:${zh ? `在 ${folder} 中新建对话` : `New chat in ${folder}`}`);
-    await app.waitFor("id:new-git-initialize");
-    expect(app.shows(`id:new-git-initialize >> text:${label}`)).toBe(true);
+    await app.waitFor(`id:new-git-menu >> text:${zh ? "未使用 Git" : "Not using Git"}`);
     await shot("new-before");
     await app.press("id:nav-search");
     await app.waitFor(`id:search-dialog >> text:${label}`);
     await app.keyboard.press("escape");
     await app.waitFor("id:search-dialog", { state: "gone" });
+    await app.press("id:new-git-menu");
+    await app.waitFor(`id:new-git-initialize >> text:${label}`);
     await app.press("id:new-git-initialize");
-    await app.waitFor("id:new-git-initialize", { state: "gone" });
-    await app.waitFor(`text:${zh
-      ? "创建首个 Git 提交后即可使用 Worktree。你可以先在当前检出目录开始。"
-      : "Create an initial Git commit to use a worktree. You can start in the current checkout."}`);
+    await app.waitFor("id:new-git-menu", { state: "gone" });
+    await app.waitFor("id:new-worktree-toggle");
+    expect(app.enabled("id:new-worktree-toggle")).toBe(false);
     await shot("new-after");
   });
 }

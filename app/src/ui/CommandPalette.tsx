@@ -23,6 +23,7 @@ export type CommandPaletteProps = {
   anchored?: boolean;
   maxHeight?: number;
   footer?: JSX.Element;
+  searchPrefix?: JSX.Element;
   renderItem: (entry: CommandEntry) => JSX.Element;
   onOpenChange: (open: boolean) => void;
   onQueryChange: (query: string) => void;
@@ -48,7 +49,7 @@ export function CommandPalette(props: CommandPaletteProps) {
         listStyle={{ maxHeight: Math.min(props.anchored ? anchoredListHeight : 362, Math.max(0, (props.maxHeight ?? Infinity) - (props.footer ? 84 : 44))) }}
         itemClass="cursor-pointer disabled:cursor-default rounded-(--radius-row) px-2 focus:bg-surface-2 disabled:opacity-40"
         groupClass="px-2 pt-2.5 pb-1 text-[12px] leading-[18px] text-fg-3"
-        searchPrefix={<Icon name="search" tone="3" />}
+        searchPrefix={props.searchPrefix ?? <Icon name="search" tone="3" />}
         empty={<View class="items-center py-7">{props.empty}</View>}
         renderItem={props.renderItem}
         onQueryChange={(event) => props.onQueryChange(event.query)}

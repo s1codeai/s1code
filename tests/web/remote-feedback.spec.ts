@@ -451,7 +451,7 @@ test("a refused chat without a workspace returns with the model it was written f
   await page.goto("/");
   await page.getByTestId("nav-new").click();
   await page.getByTestId("new-project-menu").click();
-  await page.getByTestId("new-no-workspace-local").click();
+  await page.getByTestId("new-no-workspace").click();
   await chooseScenario(page, "attach");
   const text = "Keep the model I picked";
   await page.getByTestId("new-input").locator("textarea").fill(text);
@@ -614,7 +614,7 @@ test("a new chat in the current checkout does not wait for the branch list", asy
   await chooseScenario(page, "attach");
   const text = "Start before the branches are known";
   await page.getByTestId("new-input").locator("textarea").fill(text);
-  await expect(page.getByTestId("new-worktree-loading")).toBeVisible();
+  await expect(page.getByTestId("new-git-loading")).toBeVisible();
   const send = page.getByTestId("new-send");
   await expect(send).toBeEnabled();
   try {
@@ -653,7 +653,7 @@ test("a new chat meant for its own worktree asks before it uses the current chec
     await page.getByTestId("new-input").locator("textarea").fill(text);
     await expect(page.getByText("Couldn't load worktree options.")).toBeVisible();
     await expect(page.getByTestId("new-send")).toBeDisabled();
-    await page.getByRole("button", { name: "Current checkout" }).click();
+    await page.getByRole("button", { name: "Use your folder" }).click();
     await expect(page.getByTestId("new-send")).toBeEnabled();
     await page.getByTestId("new-send").click();
     await expect(page.getByTestId("conversation").getByTestId(/^bubble-text-/)).toHaveText(text);

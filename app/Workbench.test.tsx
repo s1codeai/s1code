@@ -466,6 +466,8 @@ test("the first-message title, search result and jump label show context labels"
   await app.press("id:picker-open-search");
   await app.type("id:picker-search", "profile");
   await app.press("id:model-profile");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:model-profile", { state: "gone" });
   const prompt = "Review [parser.rs +6](s1-context://v1/review-comment/ctx_parser)";
   const label = "Review parser.rs +6";
   await app.type("id:new-input", prompt);
@@ -497,6 +499,8 @@ for (const locale of ["en", "zh-CN"]) {
     await app.type("id:picker-search", "context");
     await app.waitFor("id:model-context", { timeout: 10000 });
     await app.press("id:model-context");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:model-context", { state: "gone" });
     await app.type("id:new-input", prompt);
     await app.press("id:new-send");
     await app.waitFor(`id:thread-title >> text:${prompt}`, { timeout: 10000 });
@@ -682,6 +686,8 @@ for (const locale of ["en", "zh-CN"]) {
     await app.type("id:picker-search", "context");
     await app.waitFor("id:model-context", { timeout: 10000 });
     await app.press("id:model-context");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:model-context", { state: "gone" });
     await app.type("id:new-input", prompt);
     await app.press("id:new-send");
     await app.waitFor("text:Context: 42000 / 200000 tokens", { timeout: 15000 });

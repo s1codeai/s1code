@@ -47,7 +47,7 @@ test("pairing through the dialog adds a remote environment that restores after r
     await expect(page.getByText(/^Connected to /)).toBeVisible();
 
     await page.getByTestId("new-project-menu").click();
-    const remoteItem = page.getByTestId(/^new-env-(?!local$)/);
+    const remoteItem = page.getByTestId(/^new-(machine|add-project)-(?!local$)/);
     await expect(remoteItem).toHaveCount(1);
     await page.keyboard.press("Escape");
 

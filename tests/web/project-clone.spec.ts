@@ -34,5 +34,5 @@ test("clones a project through the command palette with the configured destinati
   await id("clone-submit").click();
   await expect(id("project-prompt")).toBeHidden();
   await expect(id("new-project-menu").filter({ visible: true }).last()).toContainText("web-clone");
-  await expect(id("new-worktree-mode").filter({ visible: true }).last()).toBeVisible();
+  await expect(id("new-worktree-toggle").filter({ visible: true }).last()).toBeVisible();
 });

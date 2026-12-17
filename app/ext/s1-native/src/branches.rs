@@ -15,6 +15,7 @@ pub struct BranchEntryView {
     pub default_branch: bool,
     pub remote: bool,
     pub other_worktree: bool,
+    pub worktree_path: Option<String>,
 }
 
 impl From<&VcsRef> for BranchEntryView {
@@ -25,6 +26,7 @@ impl From<&VcsRef> for BranchEntryView {
             default_branch: entry.is_default,
             remote: entry.is_remote == Some(true),
             other_worktree: !entry.current && entry.worktree_path.is_some(),
+            worktree_path: entry.worktree_path.clone().filter(|_| !entry.current),
         }
     }
 }
