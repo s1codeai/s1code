@@ -216,7 +216,7 @@ export function ContextMenu(props: ContextMenuProps) {
     <TriggerContext.Provider value={{ open: () => props.open ?? open() }}>
       <BaseContextMenu
         open={props.open}
-        class={props.trigger === undefined ? "absolute left-0 top-0" : undefined}
+        class={props.anchorPoint !== undefined ? "absolute left-0 top-0" : undefined}
         offset={2}
         margin={popupMargin()}
         trigger={props.trigger ?? <View class="absolute size-0" style={{ left: props.anchorPoint?.x, top: props.anchorPoint?.y, pointerEvents: "none" }} />}

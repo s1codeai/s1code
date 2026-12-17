@@ -152,6 +152,27 @@ test("the narrow layout moves the sidebar into a drawer", async () => {
   await app.waitFor("id:settings-row-settings.key.toggleTerminal");
 });
 
+test("the desktop terminal displays shell output on open and after expanding again", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale: "en" } });
+  await app.waitFor("id:worked", { timeout: 10000 });
+  await app.keyboard.press("mod+j");
+  await app.waitFor("id:terminal-view");
+  await app.type("id:terminal-view", "printf 'first-%s\\n' output");
+  await app.keyboard.press("enter");
+  const output = "id:terminal-view >> text:first-output";
+  await app.waitFor(output);
+  await app.keyboard.press("mod+j");
+  await app.waitFor("id:terminal-panel", { state: "gone" });
+  await app.keyboard.press("mod+j");
+  await app.waitFor(output);
+  await app.type("id:terminal-view", "printf 'next-%s\\n' output; exit");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:terminal-view >> text:next-output");
+  await app.waitFor("id:terminal-exited");
+  await app.keyboard.press("mod+w");
+  await app.waitFor("id:terminal-panel", { state: "gone" });
+});
+
 test("the compact layout keeps a narrower sidebar and the workbench overlays", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 760, height: 800, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
