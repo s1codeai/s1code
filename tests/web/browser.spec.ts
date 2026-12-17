@@ -60,7 +60,14 @@ const server = createServer((req, res) => {
       <option>English</option><optgroup disabled label="Locked"><option>Unavailable</option></optgroup>
       <option hidden>Internal</option><option>中文</option>
     </select>
-    <script>console.log("preview ready")</script>`);
+    <script>
+      console.log("preview ready");
+      if (location.pathname.startsWith("/preview-")) {
+        for (const link of document.links) {
+          link.onpointermove = () => document.title = "Over " + link.textContent;
+        }
+      }
+    </script>`);
 });
 
 let url: string;
@@ -72,8 +79,10 @@ test.beforeAll(async () => {
   url = `http://127.0.0.1:${address.port}/`;
 });
 test.afterAll(async () => {
+  const closed = once(server, "close");
   server.close();
-  await once(server, "close");
+  server.closeAllConnections();
+  await closed;
 });
 
 async function openPage(page: Page, path = "") {
@@ -736,9 +745,11 @@ test("the paired host owns its loopback page and its stream", async ({ page, bas
     await once(socket, "connect");
     const host = framedSession((data: Buffer) => socket.write(data));
     socket.on("data", host.receive);
-    await host.call("hello", { version: { major: 1, minor: 0 }, client_name: "browser-test", client_version: "0" });
-    await newChatOn(page, peer, "browser");
-    await host.call("settings.update", { browser: { kind: "link_target", target: "system" } });
+    const request = (op: string, params: object = {}) =>
+      test.step(`Paired host: ${op}`, () => host.call(op, params), { timeout: 15000 });
+    await request("hello", { version: { major: 1, minor: 0 }, client_name: "browser-test", client_version: "0" });
+    await test.step("Pair the browser host and select the test agent", () => newChatOn(page, peer, "browser"));
+    await request("settings.update", { browser: { kind: "link_target", target: "system" } });
     const title = `Remote probe=${url}`;
     await page.getByTestId("new-input").locator("textarea").fill(title);
     await page.getByTestId("new-send").click();
@@ -748,19 +759,23 @@ test("the paired host owns its loopback page and its stream", async ({ page, bas
     await preview.click({ modifiers: ["Control"] });
     await expectPage(page);
     expect(page.context().pages().length).toBe(outside);
-    const { threads } = await host.call("env.subscribe");
+    const { threads } = await request("env.subscribe");
     const { thread_id } = threads.find((thread: { title: string }) => thread.title === title);
-    const remote = await host.call("browser.list", { thread_id });
+    const remote = await request("browser.list", { thread_id });
     expect(remote.tabs.some((tab: { url: string }) => tab.url === url)).toBe(true);
     const local = await call<{ tabs: unknown[] }>(baseURL!, "browser.list", { thread_id });
     expect(local.result?.tabs).toEqual([]);
     await page.getByTestId("browser-surface").click({ position: { x: 74, y: 36 } });
     await pickButton(page, "Clicked");
     await page.getByTestId("browser-note-dismiss").click();
-    await host.call("browser.close", { thread_id, tab_id: remote.tabs[0].tab_id });
+    await page.getByTestId("browser-done").click();
+    await expect(page.getByTestId("browser-done")).toBeHidden();
+    await page.goto("about:blank");
+    await request("browser.close", { thread_id, tab_id: remote.tabs[0].tab_id });
+    expect((await request("browser.list", { thread_id })).tabs).toEqual([]);
   } finally {
     socket.destroy();
-    await peer.stop();
+    await test.step("Stop the paired daemon", () => peer.stop(), { timeout: 15000 });
   }
 });
 
@@ -838,16 +853,25 @@ test.describe("High-density browser surfaces", () => {
     const title = "Open a few tabs";
     const id = (key: string) => page.getByTestId(key);
     await startChat("attach", title);
-    await openPage(page);
+    await openPage(page, "preview-0");
     const tabs = page.getByTestId(/^tab-browser-web_[A-Z0-9]+$/);
-    await id("browser-surface").click({ position: { x: 36, y: 286 } });
+    const follow = async (label: string, y: number) => {
+      await expect(id("browser-refresh")).toHaveAccessibleName("Reload");
+      await expect(tabs.last()).toContainText("Browser fixture");
+      await expect(id("browser-keyboard")).toBeAttached();
+      const position = { x: 60, y };
+      await id("browser-surface").hover({ position });
+      await expect(tabs.last()).toContainText(`Over ${label}`);
+      await id("browser-surface").click({ position });
+    };
+    await follow("Popup", 306);
     await expect(tabs).toHaveCount(2);
     await expect(id("browser-location")).toContainText("/next");
     await expect(tabs.last()).toContainText("Next page");
     await tabs.last().click({ button: "right" });
     await id("tab-menu-close").click();
     await expect(tabs).toHaveCount(1);
-    await expect(id("browser-location")).toHaveAccessibleName(url);
+    await expect(id("browser-location")).toHaveAccessibleName(`${url}preview-0`);
     for (let index = 1; index <= 8; index++) {
       await id("workbench-add-trigger").click();
       await id("add-browser").click();
@@ -856,9 +880,8 @@ test.describe("High-density browser surfaces", () => {
       await input.fill(`${url}preview-${index}`);
       await input.press("Enter");
       await expect(id("browser-location")).toContainText(`/preview-${index}`);
-      await expect(id("browser-keyboard")).toBeAttached();
       await expect(tabs).toHaveCount(index + 1);
-      await id("browser-surface").click({ position: { x: 60, y: 159 } });
+      await follow("Next page", 170);
       await expect(id("browser-location")).toContainText("/next");
       await expect(id("browser-back")).toBeEnabled();
       await id("browser-back").click();
@@ -867,14 +890,14 @@ test.describe("High-density browser surfaces", () => {
       await expect(id("browser-keyboard")).toBeAttached();
     }
     await tabs.first().click();
-    await expect(id("browser-location")).toHaveAccessibleName(url);
+    await expect(id("browser-location")).toHaveAccessibleName(`${url}preview-0`);
     await expect(id("browser-keyboard")).toBeAttached();
     await page.reload();
     await expect(id("conversation")).toContainText(title);
     await id("details-browser").click();
     await expect(tabs).toHaveCount(9);
     await tabs.first().click();
-    await expect(id("browser-location")).toHaveAccessibleName(url);
+    await expect(id("browser-location")).toHaveAccessibleName(`${url}preview-0`);
     await expect(id("browser-keyboard")).toBeAttached();
     await id("close-workbench").click();
   });
