@@ -1,6 +1,6 @@
 import { describe, expect, test } from "nsh/test";
 import type { ItemView, QuestionView } from "../../store/types";
-import { answered, answerSummary, answerValues, carryIntoDraft, collectAnswers, isSelected, pendingQuestion, questionTopic, toggleOption, typeAnswer } from "./questions";
+import { answered, answerSummary, answerValues, carryIntoDraft, collectAnswers, dropFlow, flowText, isSelected, pendingQuestion, questionTopic, setFlow, toggleOption, typeAnswer } from "./questions";
 
 const single: QuestionView = {
   id: "Which db?",
@@ -50,6 +50,13 @@ describe("question answers", () => {
     expect(carryIntoDraft("", " typed ")).toBe("typed");
     expect(carryIntoDraft("draft  ", "typed")).toBe("draft\n\ntyped");
     expect(carryIntoDraft("draft", " ")).toBe("draft");
+  });
+
+  test("typed answers of a withdrawn request are collected in order without picked options", () => {
+    setFlow("gone", { index: 1, drafts: { a: { selected: [], custom: " First " }, b: { selected: ["SQLite"], custom: "" }, c: { selected: [], custom: "Last" } } });
+    expect(flowText("gone")).toBe("First\n\nLast");
+    dropFlow("gone");
+    expect(flowText("gone")).toBe("");
   });
 
   test("generic headers are not topics", () => {

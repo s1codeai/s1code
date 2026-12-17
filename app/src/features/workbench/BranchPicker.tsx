@@ -6,8 +6,6 @@ import { failureText } from "../../shared/failures";
 import { canWriteSourceControl, isOnline, projectOf, threadKey, threadOf } from "../../store/session";
 import type { BranchActionView, BranchEntryView, BranchFailure, BranchPickerView, ProjectView, ThreadRef, ThreadView } from "../../store/types";
 import { loadBranchPicker, pickBranch } from "../../store/workbench";
-import { Button } from "../../ui/Button";
-import { Notice, NoticeSlot } from "../../ui/Notice";
 import { CommandPalette, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
@@ -52,16 +50,23 @@ export function requestAnchoredBranchPicker(thread: ThreadView) {
   if (canOpenBranchPicker(thread)) contextTarget.set({ envId: thread.envId, threadId: thread.threadId });
 }
 
-export async function applyBranch(run: () => Promise<BranchActionView>): Promise<boolean> {
+async function branchProblem(run: () => Promise<BranchActionView>): Promise<(() => string) | null> {
   try {
     const action = await run();
-    if (!action.error) return true;
-    showToast(action.reason ? branchFailures[action.reason] : () => failureText(action.error), { tone: "error" });
+    if (!action.error) return null;
+    return action.reason ? branchFailures[action.reason] : () => failureText(action.error);
   } catch {
-    showToast(() => t("failure.generic"), { tone: "error" });
+    return () => t("failure.generic");
   }
-  return false;
 }
+
+export async function applyBranch(run: () => Promise<BranchActionView>): Promise<boolean> {
+  const problem = await branchProblem(run);
+  if (problem) showToast(problem, { tone: "error" });
+  return problem === null;
+}
+
+export const switchBranch = (thread: ThreadRef, name: string) => branchProblem(() => pickBranch(thread, name, false));
 
 const choose = (thread: ThreadRef, name: string, create: boolean) => applyBranch(() => pickBranch(thread, name, create));
 
@@ -308,36 +313,5 @@ export function BranchStatus(props: { thread: ThreadView; testID: string }) {
         </View>
       } />
     </If>
-  );
-}
-
-export function BranchDrift(props: { thread: ThreadView; draft: string }) {
-  const revealed = signal("");
-  const dismissed = signal("");
-  const drift = () => props.thread.branchDrift;
-  const key = () => {
-    const value = drift();
-    return value ? JSON.stringify([props.thread.threadId, value.previous, value.current]) : "";
-  };
-  watch(() => [key(), props.draft.trim()] as const, ([value, draft]) => {
-    if (value && draft) revealed.set(value);
-    else if (revealed() !== value) revealed.set("");
-  });
-  const restore = task(async () => {
-    const previous = drift()?.previous;
-    if (previous) await choose(props.thread, previous, false);
-  });
-  return (
-    <NoticeSlot when={key() && key() === revealed() && key() !== dismissed() ? drift() : null} identity={props.thread.threadId}>
-      {(branch) => (
-        <Notice
-          icon="branch"
-          title={t("branchPicker.changed", { branch: branch().previous })}
-          testID="branch-drift"
-          actions={<Button label={t("branchPicker.restore")} testID="branch-drift-restore" disabled={!canOpenBranchPicker(props.thread)} busy={restore.busy()} onPress={() => void restore()} />}
-          dismiss={{ label: t("branchPicker.dismiss"), onPress: () => dismissed.set(key()) }}
-        />
-      )}
-    </NoticeSlot>
   );
 }

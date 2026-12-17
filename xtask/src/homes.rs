@@ -1122,6 +1122,15 @@ const HOMES: &[Home] = &[
         fix: "show content above the composer with `NoticeSlot` and `Notice` from `ui/Notice`",
     },
     Home {
+        name: "composer-chips",
+        pattern: r"\bfunction\s+(NoticeChips?|StatusChips?)\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/NoticeChips.tsx"],
+        fix: "show a short state above the composer with `NoticeChips` from `ui/NoticeChips`",
+    },
+    Home {
         name: "file-panel-state",
         pattern: r"\bfunction\s+FilePanel(?:Loading|Error)\b",
         scan: APP,

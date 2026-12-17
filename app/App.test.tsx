@@ -463,8 +463,8 @@ for (const locale of ["en", "zh-CN"]) {
     await app.type("id:composer-input", "/clear");
     await app.press("id:send");
     await app.waitFor("id:fresh-session");
-    expect(app.texts()).toContain(zh ? "下一条消息将开启新会话" : "Your next message starts a fresh session");
-    await app.press("id:fresh-session-keep");
+    expect(app.texts()).toContain(zh ? "新会话" : "New session");
+    await app.press("id:fresh-session");
     await app.waitFor("id:fresh-session", { state: "gone" });
     await app.type("id:composer-input", "/clear");
     await app.press("id:send");
@@ -503,7 +503,7 @@ for (const locale of ["en", "zh-CN"]) {
 }
 
 for (const locale of ["en", "zh-CN"]) {
-  test(`a subagent question shows a banner that opens the child in ${locale}`, async () => {
+  test(`a delegated question the parent leaves unanswered opens the child in ${locale}`, async () => {
     const zh = locale === "zh-CN";
     const prompt = zh ? "委派并等待提问" : "Delegate and wait for a question";
     const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: { locale } });
@@ -515,8 +515,15 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:model-delegate");
     await app.type("id:new-input", prompt);
     await app.press("id:new-send");
-    await app.waitFor(`id:child-waiting >> text:${zh ? "子任务「Sandbox questions」需要回答" : "Subagent “Sandbox questions” needs input"}`, { timeout: 15000 });
-    expect(app.texts()).toContain(zh ? "打开提问" : "Open question");
+    const ready = () => app.shows("id:approval-once") && app.enabled("id:approval-once");
+    const waiting = () => app.shows(`id:child-waiting >> text:${zh ? "回答 Sandbox questions" : "Answer Sandbox questions"}`);
+    await app.waitUntil(ready, { timeout: 15000 });
+    expect(app.shows("id:child-waiting")).toBe(false);
+    while (!waiting()) {
+      await app.press("id:approval-once");
+      await app.waitUntil(() => waiting() || ready(), { timeout: 15000 });
+    }
+    await app.waitFor("id:background-work", { state: "gone" });
     await app.press("id:child-waiting");
     await app.waitFor("id:side-question-dock", { timeout: 10000 });
     expect(missingKeys(app.texts())).toEqual([]);
@@ -587,7 +594,7 @@ test("a question pages through numbered options and submits every answer", async
   await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
   await askQuestion(app, "Review parser cases");
   const first = app.texts();
-  for (const expected of ["Cases", "Which parser cases should we investigate?", "Choose any that apply", "Unicode", "Non-ASCII fields", "Whitespace", "Padded fields", "Next question"]) {
+  for (const expected of ["Cases", "Which parser cases should we investigate?", "Choose any that apply", "Unicode", "Non-ASCII fields", "Whitespace", "Padded fields", "Next"]) {
     expect(first).toContain(expected);
   }
   expect(app.accessibility("id:question-progress")?.label).toBe("1/2");
@@ -604,7 +611,7 @@ test("a question pages through numbered options and submits every answer", async
   await app.press("id:question-submit");
   await app.waitFor("id:question-dock >> text:What else should the tests cover?");
   expect(app.accessibility("id:question-progress")?.label).toBe("2/2");
-  expect(app.texts()).toContain("Submit answers");
+  expect(app.texts()).toContain("Submit");
   expect(app.enabled("id:question-submit")).toBe(false);
   await app.press("id:question-back");
   await app.waitFor("id:question-dock >> text:Which parser cases should we investigate?");

@@ -15,6 +15,7 @@ export type TurnFooter = { itemId: string; endedAt: number };
 export type Row =
   | { kind: "worktreeSetup"; key: string; gap: Gap }
   | { kind: "bubble"; key: string; gap: Gap; itemId: string }
+  | { kind: "queued"; key: string; gap: Gap; itemId: string }
   | { kind: "worked"; key: string; gap: Gap; turnId: string; durationMs: number; open: boolean; itemIds: string[] }
   | { kind: "step"; key: string; gap: Gap; itemId: string; nested: boolean; tail?: true; names?: ReadonlyMap<string, string> }
   | { kind: "delegation"; key: string; gap: Gap; itemId: string }
@@ -29,6 +30,12 @@ export type Row =
 
 type Without<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 type RowInit = Without<Row, "gap">;
+
+export function queuedRows(queued: ItemView[], follows: boolean): Row[] {
+  return queued.map((item, index) => ({
+    kind: "queued", key: `queued:${item.itemId}`, gap: index === 0 && follows ? 24 : 8, itemId: item.itemId,
+  }));
+}
 
 export type RowInput = {
   ids: string[];
@@ -295,6 +302,7 @@ function showsProgress(rows: Row[], key: string, item: RowInput["item"], active:
       });
     case "worktreeSetup":
     case "bubble":
+    case "queued":
     case "worked":
     case "plan":
     case "render":

@@ -22,6 +22,11 @@ fn fragments(text: &str) -> impl Iterator<Item = &str> {
         })
         .map(str::trim)
         .filter(|fragment| fragment.chars().count() >= SHORTEST)
+        .filter(move |fragment| *fragment == text || !plain_word(fragment))
+}
+
+fn plain_word(fragment: &str) -> bool {
+    fragment.chars().all(|c| c.is_ascii_lowercase())
 }
 
 pub fn retired(before: &[String], now: &[String]) -> BTreeSet<String> {
@@ -108,6 +113,13 @@ mod tests {
         let now = texts(&["Connected", "Pull request merged", "Keep me"]);
         let found: Vec<_> = retired(&before, &now).into_iter().collect();
         assert_eq!(found, ["Connected via", "Setting saved"]);
+    }
+
+    #[test]
+    fn a_lowercase_word_beside_a_value_is_not_copy() {
+        let before = texts(&["%{count} monitor", "%{count} items queued", "archived"]);
+        let found: Vec<_> = retired(&before, &[]).into_iter().collect();
+        assert_eq!(found, ["archived", "items queued"]);
     }
 
     #[test]
