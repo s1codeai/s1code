@@ -1,12 +1,16 @@
 import { computed, signal, type Accessor } from "nsh";
 import { t } from "nsh/i18n";
 import { moment, sustained, task, watch } from "../../lib/reactive";
+import { connectionDetail } from "../../shared/connection";
 import { failureText } from "../../shared/failures";
+import { environmentName } from "../../shared/names";
 import { activeSideChat, openSideChat } from "../../shared/panes";
-import { allThreads, approvalsFor, descendantsOf, hasApproval, isOnline } from "../../store/session";
+import { allThreads, approvalsFor, descendantsOf, environmentOf, hasApproval, isInterrupted, isOnline } from "../../store/session";
+import { recovering } from "../../store/recovery";
 import type { ThreadView, WorktreeRecovery } from "../../store/types";
 import { restoreWorktree } from "../../store/worktrees";
 import { DONE_MS, type NoticeChip } from "../../ui/NoticeChips";
+import { canRetry, retry } from "../environments/actions";
 import { ROUTINE_DELAY_MS } from "../thread/DeliveryLine";
 import { worktreeMessages } from "../thread/WorktreeSetup";
 import { isSideChat } from "../workbench/actions";
@@ -30,6 +34,41 @@ function attempt(identity: () => unknown, run: () => Promise<Problem | null>) {
     if (!found) done.show(true);
   });
   return { start: () => void start(), busy: start.busy, problem: () => problem(), done: () => done.value() === true };
+}
+
+const clause = (text: string) => text.replace(/[.。…]+$/, "");
+
+export function environmentChip(envId: () => string | undefined, identity: () => unknown, testID: string): Accessor<NoticeChip | undefined> {
+  const back = moment<string>(DONE_MS);
+  const down = computed(() => {
+    const id = envId();
+    if (id === undefined || !isInterrupted(id)) return false;
+    const connection = environmentOf(id)?.connection;
+    return connection === undefined || !recovering[connection];
+  });
+  let last = { identity: identity(), down: down() };
+  watch(() => ({ identity: identity(), down: down() }), (next) => {
+    if (next.identity !== last.identity || next.down) back.clear();
+    else if (last.down && isOnline(envId() ?? "")) back.show(t("env.back"));
+    last = next;
+  });
+  return () => {
+    const id = envId();
+    const text = back.value();
+    if (text) return { id: "environment", state: "done", label: text, testID };
+    if (!id || !down()) return undefined;
+    const env = environmentOf(id);
+    const name = environmentName(env, id);
+    return {
+      id: "environment",
+      state: "warning",
+      icon: "alert-circle",
+      label: t("env.offline", { name }),
+      tip: t("env.notice", { name, state: clause(connectionDetail(env)) }),
+      testID,
+      onPress: env && canRetry(env) ? () => retry(env) : undefined,
+    };
+  };
 }
 
 const repairable: Record<WorktreeRecovery, boolean> = {

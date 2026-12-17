@@ -6359,6 +6359,18 @@ settings.workspace.onEnvironment:
   en: "%{env} · %{path}"
   zh-CN: "%{env} · %{path}"
 
+env.offline:
+  en: "%{name} is offline"
+  zh-CN: "%{name} 离线"
+
+env.back:
+  en: "Reconnected"
+  zh-CN: "已重新连上"
+
+env.notice:
+  en: "%{name} — %{state}. Your draft stays here."
+  zh-CN: "%{name} — %{state}。草稿会保留在这里。"
+
 editor.noRemoteEditor:
   en: "No installed editor can open remote folders over SSH"
   zh-CN: "没有已安装的编辑器能通过 SSH 打开远程文件夹"
