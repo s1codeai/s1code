@@ -18,17 +18,30 @@ export function desktopTarget(machine: UpdateMachineView) {
   return machine.action === "updateDesktop" || machine.skip === "updateOnThatMachine" || machine.skip === "desktopUpdatesDisabled";
 }
 
-export function machineActionLabel(machines: UpdateMachineView[], single = false) {
-  if (machines.some((machine) => machine.action === "updateDesktop")) {
-    if (machines.some((machine) => machine.action && machine.action !== "updateDesktop")) return t("updates.updateMachines");
-    return t("updates.updateApp");
-  }
-  return single ? t("updates.updateDaemon") : t("updates.updateDaemons");
-}
-
 export function updateTargetName(machine: UpdateMachineView): string {
   const name = updateMachineName(machine.envId, machine.label);
   return desktopTarget(machine) ? t("updates.desktopOnMachine", { machine: name }) : name;
+}
+
+export function planItems(rows: UpdateMachineView[]) {
+  return rows.flatMap((machine) => {
+    const name = updateMachineName(machine.envId, machine.label);
+    const agents = machine.agents.filter((agent) => agent.oneClick).map((agent) => ({
+      id: JSON.stringify([machine.envId, agent.agentId]),
+      icon: "agent" as const,
+      name: machine.envId === LOCAL ? agent.name : t("updates.agentMachine", { name: agent.name, machine: name }),
+      versions: t("updates.versions", { current: agent.current ?? "—", target: agent.latest ?? "—" }),
+      machine,
+    }));
+    if (!machine.action && machine.progress !== "ready") return agents;
+    return [{
+      id: JSON.stringify([machine.envId]),
+      icon: "laptop" as const,
+      name: updateTargetName(machine),
+      versions: t("updates.versions", { current: machine.current ?? "—", target: machine.target ?? "—" }),
+      machine,
+    }, ...agents];
+  });
 }
 
 export const updateChannel = (channel: UpdateChannel) => channels[channel]();
@@ -55,6 +68,7 @@ export function skipText(machine: UpdateMachineView): string {
 const progress: Record<UpdateProgress, () => string> = {
   agents: () => t("updates.progress.agents"),
   waiting: () => t("updates.progress.waiting"),
+  ready: () => t("updates.progress.ready"),
   downloading: () => t("updates.progress.downloading"),
   restarting: () => t("updates.progress.restarting"),
   done: () => t("updates.progress.done"),
@@ -126,7 +140,6 @@ export function updateFailure(failure: UpdateFailureView): string {
 export function checkFailures(view: UpdatesView): string[] {
   return [
     view.appFailure && t("updates.appCheckFailed", { reason: updateFailure(view.appFailure) }),
-    view.releaseFailure && t("updates.checkFailed", { reason: updateFailure(view.releaseFailure) }),
     view.agentFailure && t("updates.providerCheckFailed", { reason: updateFailure(view.agentFailure) }),
   ].filter((text): text is string => Boolean(text));
 }

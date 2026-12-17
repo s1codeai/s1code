@@ -2,11 +2,11 @@ import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { Row, SelectRow, settingText } from "../rows";
 import { setPref } from "../prefs";
-import { agentsIn, environments, localEnvironment } from "../../../store/session";
+import { agentsIn, environments, localEnvironment, LOCAL } from "../../../store/session";
 import {
-  appBuildInfo, checkUpdates, displayAppVersion, laterUpdates, setUpdateChannel, updateBusy, updateMachine, updates,
+  appBuildInfo, displayAppVersion, setUpdateChannel, updateMachine, updates,
 } from "../../../store/updates";
-import type { UpdateChannel, UpdateRunView } from "../../../store/types";
+import type { UpdateChannel, UpdateMachineView } from "../../../store/types";
 import { desktopText } from "../../../i18n/locale";
 import { AppMark } from "../../../ui/AppMark";
 import { Button } from "../../../ui/Button";
@@ -18,10 +18,13 @@ import { environmentName } from "../../../shared/names";
 import { currentDaemonInfo } from "../daemon";
 import { closeSettings } from "../navigation";
 import { reportAsync, reveal } from "../../../shared/feedback";
-import { UpdateNotice } from "../../updates/UpdateNotice";
-import { requestUpdates } from "../../updates/dialog";
+import { canPreviewUpdates, UpdatePreview } from "../../updates/UpdatePreview";
+import { UpdateDetails } from "../../updates/SidebarUpdate";
+import { updateAction } from "../../updates/actions";
+import { IconButton } from "../../../ui/IconButton";
+import { machineNotice } from "../../updates/notice";
 import { checkingUpdates, noticeTargets, runClock, runStatus, updateSummary, visibleUpdateRun } from "../../updates/progress";
-import { appUpdateLabel, appVersions, checkFailures, updateChannel } from "../../updates/presentation";
+import { appUpdateLabel, appVersions, checkFailures, progressText, skipText, updateChannel, updateMachineName } from "../../updates/presentation";
 import { formatAge } from "../../../i18n/format";
 import { openWelcome } from "../../welcome/Welcome";
 import { CopyButton } from "../../../shared/CopyButton";
@@ -95,28 +98,58 @@ function AppUpdateButton() {
   const shown = signal(false);
   const room = popoverRoom(shown);
   const fit = () => room.fit("bottom");
-  const available = () => noticeTargets().length > 0;
-  const label = () => {
-    if (checkingUpdates()) return t("updates.checkingShort");
-    return available() ? t("updates.view") : t("updates.check");
-  };
-  const change = (open: boolean) => {
-    shown.set(open);
-    if (open && !available() && !checkingUpdates()) checkUpdates("everything", true);
+  const action = () => updateAction();
+  const available = () => !!visibleUpdateRun() || noticeTargets().length > 0;
+  const preview = () => !shown() && canPreviewUpdates() ? <UpdatePreview /> : undefined;
+  const press = () => {
+    if (!available() || !action().press) shown.set(true);
+    action().press?.();
   };
   return (
-    <Popover open={shown()} onOpenChange={change} placement={fit().placement} align="end"
-      trigger={<Button testID="about-check-updates" buttonRef={room.ref} variant="outline"
-        icon={available() ? "arrow-down" : "refresh"} label={label()} selected={shown()} />}>
-      <UpdateNotice close={() => shown.set(false)} height={fit().height} />
-    </Popover>
+    <>
+      <Popover open={shown()} onOpenChange={shown.set} placement={fit().placement} align="end" trigger={
+        <IconButton buttonRef={room.ref} testID="about-update-details" icon="info" label={t("updates.details")} selected={shown()} tip={shown() ? false : undefined} tooltip={preview()} />
+      }>
+        <UpdateDetails close={() => shown.set(false)} height={fit().height} />
+      </Popover>
+      <Button testID="about-check-updates" variant={visibleUpdateRun()?.phase === "ready" ? "update" : "outline"}
+        icon={action().icon} label={action().label} tooltip={preview()} disabled={(!!visibleUpdateRun() && !action().press) || checkingUpdates()} onPress={press} />
+    </>
   );
 }
 
-function runAction(run: UpdateRunView) {
-  if (run.phase === "countdown") return { label: t("updates.later"), press: laterUpdates };
-  if (run.phase === "finished") return { label: t("updates.retry"), press: () => requestUpdates("failed") };
-  return { label: t("updates.updating"), press: undefined };
+function EnvironmentUpdates() {
+  const localApp = (row: UpdateMachineView) => row.envId === LOCAL && !!updates().appTarget && updates().appCanInstall;
+  const rows = () => updates().machines.filter((machine) => localApp(machine) || machineNotice(machine)
+    || visibleUpdateRun()?.machines.some((row) => row.envId === machine.envId));
+  const status = (machine: UpdateMachineView) => {
+    const run = visibleUpdateRun();
+    if (localApp(machine)) {
+      if (!run) return appVersions(updates());
+      if (run.appError) return progressText("failed");
+      if (run.phase === "ready") return progressText("ready");
+      if (run.phase === "updating" && run.appTarget) return run.appPercent == null
+        ? progressText("downloading") : t("updates.percent", { percent: run.appPercent });
+    }
+    const active = run?.machines.find((row) => row.envId === machine.envId);
+    if (active) return active.progress === "downloading" && active.percent != null
+      ? t("updates.percent", { percent: active.percent }) : progressText(active.progress);
+    if (localApp(machine)) return appVersions(updates());
+    if (machine.skip) return skipText(machine);
+    return t("updates.versions", { current: machine.current ?? "—", target: machine.target ?? "—" });
+  };
+  return (
+    <If when={rows().length > 0}>
+      <View class="mx-3 gap-2 border-t border-line-1 py-2.5" testID="about-update-machines" accessibilityLabel={t("updates.machines")}>
+        <Each of={rows()} key={(row) => row.envId}>{(row) => (
+          <View class="min-w-0 flex-row items-center justify-between gap-2">
+            <Txt size="small" tone="2" shrink lines={1}>{updateMachineName(row().envId, row().label)}</Txt>
+            <Txt size="small" tone="3" shrink lines={1} tabular>{status(row())}</Txt>
+          </View>
+        )}</Each>
+      </View>
+    </If>
+  );
 }
 
 function AppRow() {
@@ -135,15 +168,15 @@ function AppRow() {
       testID="about-app"
       leading={<AppMark />}
       title={t("settings.about.product")}
-      titleTrailing={<Txt size="code" tone="3" lines={1} testID="about-version">{displayAppVersion()}</Txt>}
+      titleTrailing={
+        <Txt size="code" tone="3" lines={1} shrink testID="about-version">
+          {visibleUpdateRun()?.appTarget ? appVersions(updates()) : displayAppVersion()}
+        </Txt>
+      }
       description={description()}
       status={appStatus(now())}
     >
-      <If when={visibleUpdateRun()} else={<AppUpdateButton />}>{(run) => (
-        <Button testID="about-check-updates" variant="outline"
-          icon={run().phase === "finished" ? "refresh" : undefined}
-          label={runAction(run()).label} disabled={!runAction(run()).press} onPress={() => runAction(run()).press?.()} />
-      )}</If>
+      <AppUpdateButton />
     </SettingHeroRow>
   );
 }
@@ -154,10 +187,11 @@ export function AboutPage() {
       <SettingsHeader title={t("settings.page.about")} />
       <SettingGroup>
         <AppRow />
+        <EnvironmentUpdates />
         <SelectRow
           entry={channel}
           value={updates().channel}
-          disabled={!updates().canSwitchChannel || updateBusy() || updates().loadingApp}
+          disabled={!updates().canSwitchChannel || !!visibleUpdateRun() || updates().loadingApp}
           description={updates().canSwitchChannel ? t("updates.channelHint") : t("updates.channelUnavailable")}
           testID="about-update-channel"
           options={[

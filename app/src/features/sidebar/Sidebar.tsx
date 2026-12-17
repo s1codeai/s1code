@@ -121,7 +121,7 @@ export function Sidebar() {
             />
             <HostPressureButton />
           </View>
-          <SidebarUpdate closeDrawer={() => setDrawerOpen(false)} />
+          <SidebarUpdate />
         </View>
       </View>
     </NavRows.Provider>

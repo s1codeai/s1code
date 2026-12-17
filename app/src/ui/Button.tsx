@@ -9,7 +9,7 @@ import { classes, focusRing, type Tone } from "./styles";
 import { Tip } from "./Tip";
 import { Txt } from "./Txt";
 
-export type ButtonVariant = "solid" | "ghost" | "outline" | "danger";
+export type ButtonVariant = "solid" | "ghost" | "outline" | "danger" | "update";
 export type ButtonSize = "regular" | "small";
 
 export type ButtonProps = {
@@ -29,11 +29,13 @@ export type ButtonProps = {
   buttonRef?: (button: ViewRef) => void;
   testID?: string;
   accessibilityLabel?: string;
+  tooltip?: JSX.Element;
   onPress?: () => void;
 };
 
 const looks: Record<ButtonVariant, string> = {
   solid: "bg-ink hover:opacity-90 active:opacity-75",
+  update: "bg-update-fill hover:opacity-90 active:opacity-75",
   danger: "bg-destructive-fill/90 hover:bg-destructive-fill/95 active:bg-destructive-fill",
   ghost: "hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3",
   outline: "border border-line-2 bg-raised hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3",
@@ -41,7 +43,7 @@ const looks: Record<ButtonVariant, string> = {
 
 const failedLook = "bg-destructive/10 hover:bg-destructive/15 active:bg-destructive/20";
 
-const pads: Record<ButtonVariant, string> = { solid: "px-3.5", danger: "px-3.5", ghost: "px-2.5", outline: "px-3" };
+const pads: Record<ButtonVariant, string> = { solid: "px-3.5", update: "px-3.5", danger: "px-3.5", ghost: "px-2.5", outline: "px-3" };
 
 const sizes: Record<ButtonSize, (variant: ButtonVariant, round: boolean) => string> = {
   regular: (variant, round) => `${round ? "rounded-full" : "rounded-(--radius-row)"} ${pads[variant]}`,
@@ -50,12 +52,13 @@ const sizes: Record<ButtonSize, (variant: ButtonVariant, round: boolean) => stri
 
 export function Button(props: ButtonProps) {
   const variant = () => props.variant ?? "ghost";
-  const filled = () => variant() === "solid" || variant() === "danger";
+  const filled = () => variant() === "solid" || variant() === "danger" || variant() === "update";
   const overlaid = () => props.busy === true && !icon();
   const failed = () => props.failed !== undefined && props.busy !== true;
   const icon = () => failed() ? "alert-circle" : props.icon;
   const tone = (): Tone => {
     if (failed()) return "destructive";
+    if (variant() === "update") return "on-material";
     return filled() ? "on-ink" : "2";
   };
   const iconTone = (): Tone => failed() || filled() ? tone() : "3";
@@ -69,7 +72,7 @@ export function Button(props: ButtonProps) {
       ref={props.buttonRef}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       accessibilityDescription={props.failed}
-      tooltip={failed() ? <Tip label={props.failed ?? ""} placement="top" /> : undefined}
+      tooltip={failed() ? <Tip label={props.failed ?? ""} placement="top" /> : props.tooltip}
       hitSlop={isNarrow() ? 8 : 0}
       onPress={props.onPress}
       class={classes("group flex-row items-center justify-center gap-1.5 disabled:opacity-40", focusRing, failed() ? failedLook : looks[variant()], sizes[props.size ?? "regular"](variant(), props.round === true))}
@@ -83,7 +86,7 @@ export function Button(props: ButtonProps) {
       <If when={icon()}>
         {(name) => (
           <Swap value={props.busy ? "busy" : name()}>
-            <If when={!props.busy} else={<Spinner tone={filled() ? "on-ink" : "3"} />}>
+            <If when={!props.busy} else={<Spinner tone={iconTone()} />}>
               <View class={turn} classList={{ "rotate-90": props.turned === true }}>
                 <Icon name={name()} size={14} tone={iconTone()} hoverTone={filled() || failed() ? undefined : "1"} />
               </View>
@@ -100,7 +103,7 @@ export function Button(props: ButtonProps) {
         </View>
         <If when={overlaid()}>
           <View class="absolute inset-0 items-center justify-center">
-            <Spinner tone={filled() ? "on-ink" : "3"} />
+            <Spinner tone={iconTone()} />
           </View>
         </If>
       </View>

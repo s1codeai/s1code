@@ -1,4 +1,3 @@
-import { UpdateDialogHost } from "../updates/dialog";
 import { FloatingUpdate, visibleUpdateRun } from "../updates/SidebarUpdate";
 import { keymap, lifecycle, signal, View, type MouseEvent, type Point } from "nsh";
 import { t } from "nsh/i18n";
@@ -21,7 +20,7 @@ import { SearchPalette, toggleSearch } from "../search/SearchPalette";
 import { BranchPickerHost } from "../workbench/BranchPicker";
 import { PullRequestThreadHost } from "../newthread/PullRequestThreadDialog";
 import { SettingsView } from "../settings/SettingsView";
-import { closeSettings } from "../settings/navigation";
+import { closeSettings, narrowNav, query } from "../settings/navigation";
 import { Sidebar } from "../sidebar/Sidebar";
 import { setSidebarWidth, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, sidebarCollapsed, sidebarWidth } from "../sidebar/view";
 import { Conversation } from "../thread/Conversation";
@@ -55,7 +54,7 @@ import {
   workbenchOpen,
 } from "../../shared/panes";
 import { dismissTools, toolsPreference, setWorkbenchWidth, workbenchMaxWidth, workbenchMinWidth, workbenchWidthValue } from "../../shared/layout";
-import { drawerOpen, openSettings, setDrawerOpen, settingsOpen } from "../../shared/dialogs";
+import { drawerOpen, openSettings, setDrawerOpen, settingsOpen, settingsPage } from "../../shared/dialogs";
 import { closePane, newSideChatFromSelection, toggleLauncherKind } from "../workbench/actions";
 import { toggleDetails, toggleThreadWorkbench } from "../workbench/tools";
 import { trackContext } from "../workbench/context";
@@ -121,7 +120,10 @@ function Main(props: { covered?: boolean }) {
 }
 
 export function Shell() {
-  const floatingUpdates = () => settingsOpen() || welcomeVisible() || (isNarrow() ? !drawerOpen() : sidebarCollapsed());
+  const floatingUpdates = () => {
+    if (settingsOpen()) return (settingsPage() !== "about" && settingsPage() !== "environment") || (isNarrow() && narrowNav()) || !!query();
+    return welcomeVisible() || (isNarrow() ? !drawerOpen() : sidebarCollapsed());
+  };
   trackSettling();
   trackPlace();
   trackGit();
@@ -189,7 +191,6 @@ export function Shell() {
         </If>
       </If>
       <SearchPalette />
-      <UpdateDialogHost />
       <FloatingUpdate shown={floatingUpdates()} />
       <BranchPickerHost />
       <PullRequestThreadHost />

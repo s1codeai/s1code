@@ -16,7 +16,7 @@ import { useCloudEnvironments } from "../../environments/CloudRows";
 import { MachineMenuItems } from "../../environments/EnvironmentDetails";
 import { EnvironmentsSection, remoteEntry } from "../../environments/EnvironmentsSection";
 import { LocalEnvironmentGroup, localEnvironmentAvailable, localEnvironmentEntry } from "../../environments/LocalEnvironment";
-import { MachineUpdateButton, UpdateSubtitle } from "../../updates/SettingsUpdates";
+import { UpdateSubtitle } from "../../updates/SettingsUpdates";
 import { useRelayAvailability } from "../../environments/map/relayAvailability";
 
 const rows = {
@@ -55,7 +55,6 @@ function LocalDetails() {
           </View>
         }
       >
-        <MachineUpdateButton envId={LOCAL} />
         <Menu label={t("remote.more")} align="end" width="narrow"
           trigger={<MenuIconTrigger icon="more" size={26} iconSize={14} label={t("remote.more")} testID="env-local-menu" />}>
           <MenuItem

@@ -114,7 +114,7 @@ test("usage opens on the machine picked elsewhere and keeps its totals until a d
   }
 });
 
-test("a paired desktop joining the update plan can be updated from the sidebar without a second confirmation", async ({ page }) => {
+test("the sidebar prepares all environments and About activates the same update on demand", async ({ page }) => {
   const peer = await startPeer({ S1_TEST_RELEASE_VERSION: "9.0.0" }, true);
   const id = (key: string) => page.getByTestId(key);
   const socket = connect(peer.socket);
@@ -125,6 +125,9 @@ test("a paired desktop joining the update plan can be updated from the sidebar w
     const hello = await host.call("hello", { version: { major: 1, minor: 0 }, client_name: "desktop", client_version: "0" });
     await host.call("env.subscribe");
     const phase = (name: string) => host.event((frame) => frame.event?.desktop?.update?.phase === name);
+    await page.addInitScript(() => {
+      localStorage.setItem("nsh:dev.s1code.app:app-updater-fixture", JSON.stringify({ stable: { version: "9.0.0" } }));
+    });
     await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
       const server = route.connectToServer();
       route.onMessage((data) => {
@@ -149,7 +152,7 @@ test("a paired desktop joining the update plan can be updated from the sidebar w
     await expect(page.getByTestId(/^env-remote-status-/)).toHaveText(/^Connected · /);
     await id("settings-nav-about").click();
     await expect(id("about-app-update-available")).toBeVisible();
-    await id("about-check-updates").click();
+    await id("about-update-details").click();
     const notice = id("updates-notice-popover");
     await expect(notice).toContainText("Open s1code on that machine");
     await host.call("desktopUpdate.register", { version: hello.daemon_version, capability: "available" });
@@ -161,17 +164,24 @@ test("a paired desktop joining the update plan can be updated from the sidebar w
     await page.keyboard.press("Escape");
     await expect(notice).toBeHidden();
     await id("settings-nav-environment").click();
-    await expect(id("environments-update-all")).toHaveText("Update s1code");
+    await expect(id("environments-update-all")).toHaveText("Update all");
     await id("settings-back").click();
     await id("sidebar-updates").click();
-    await expect(notice).toContainText("s1code on ");
-    await id("updates-notice-start").click();
-    await expect(id("updates-dialog")).toHaveCount(0);
+    await expect(notice).toHaveCount(0);
+    await expect(id("confirm-dialog")).toHaveCount(0);
     const { update_id, target_version } = (await phase("checking")).event.desktop.update;
     expect(target_version).toBe("9.0.0");
     await host.call("desktopUpdate.report", { update_id, phase: "downloading", progress_percent: 64 });
     await expect(id("sidebar-updates")).toHaveAccessibleName(/64%/);
     await host.call("desktopUpdate.report", { update_id, phase: "ready" });
+    await expect(id("updates-ready")).toBeVisible();
+    await id("nav-settings").click();
+    await id("settings-nav-about").click();
+    await expect(id("about-check-updates")).toHaveText("Restart and update");
+    await expect(id("updates-floating")).toHaveCount(0);
+    await expect(id("about-update-machines")).toContainText("Ready");
+    await id("about-check-updates").click();
+    await expect(id("confirm-dialog")).toHaveCount(0);
     expect((await phase("installing")).event.desktop.update.update_id).toBe(update_id);
     await host.call("desktopUpdate.report", { update_id, phase: "failed", failure: "install_failed" });
     await expect(id("toast").filter({ hasText: "The update could not be installed." })).toBeVisible();

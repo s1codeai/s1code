@@ -1,31 +1,38 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { reportAsync } from "../../shared/feedback";
-import { retryUpdates, updateBusy, updateMachine, updates } from "../../store/updates";
+import { updateBusy, updateMachine, updates } from "../../store/updates";
 import type { AgentMaintenanceView, UpdateMachineView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Notice, NoticeSlot } from "../../ui/Notice";
 import { Txt } from "../../ui/Txt";
 import { SettingBlock, SettingGroup } from "../../ui/Setting";
 import { busyStatus, errorStatus, StatusLine, warningStatus, type Status } from "../../ui/Status";
-import { requestUpdates } from "./dialog";
-import { agentProgress, machineActionLabel, progressText, skipText, updateFailure, updateMachineName } from "./presentation";
+import { canPreviewUpdates, UpdatePreview } from "./UpdatePreview";
+import { requestUpdates, updateAction } from "./actions";
+import { agentProgress, progressText, skipText, updateFailure, updateMachineName } from "./presentation";
 import { CopyButton } from "../../shared/CopyButton";
 
 export function FleetUpdateButton(props: { providerEnv?: string }) {
-  const available = () => props.providerEnv
-    ? updateMachine(props.providerEnv)?.agents.some((agent) => agent.oneClick)
-    : updates().hasDaemons;
+  const action = () => updateAction();
   return (
-    <If when={available()}>
-      <Button testID={props.providerEnv ? "agents-update-all" : "environments-update-all"}
-        label={props.providerEnv ? t("updates.updateAll") : machineActionLabel(updates().machines)} icon="arrow-down"
-        variant="outline" disabled={updateBusy()} onPress={() => requestUpdates(props.providerEnv ? "agents" : "daemons", props.providerEnv)} />
+    <If when={props.providerEnv} else={
+      <If when={updates().hasUpdates || updates().run}>
+        <Button testID="environments-update-all" variant="outline" label={action().label} icon={action().icon}
+          tooltip={canPreviewUpdates() ? <UpdatePreview /> : undefined} disabled={!action().press} onPress={() => action().press?.()} />
+      </If>
+    }>
+      {(id) => (
+        <If when={updateMachine(id())?.agents.some((agent) => agent.oneClick)}>
+          <Button testID="agents-update-all" label={t("updates.updateAgents")} icon="arrow-down" variant="outline"
+            disabled={updateBusy()} onPress={() => void requestUpdates("agents", id())} />
+        </If>
+      )}
     </If>
   );
 }
 
 export function machineUpdateStatus(machine: UpdateMachineView): Status | null {
+  if (machine.progress === "ready") return { tone: "neutral", text: progressText("ready") };
   if (machine.progress === "downloading") return { ...busyStatus(progressText(machine.progress)), percent: machine.percent };
   if (machine.progress === "restarting" || machine.progress === "waiting") return busyStatus(progressText(machine.progress));
   if (machine.failure) return errorStatus(updateFailure(machine.failure), { testID: `update-failure-${machine.envId}` });
@@ -51,33 +58,6 @@ export function UpdateSubtitle(props: { envId: string; version?: boolean }) {
         <Txt size="small" tone="4">{t("list.dot")}</Txt>
         <StatusLine status={status()} hint={hint()} />
       </View>
-    </If>
-  );
-}
-
-function retryMachine(machine: UpdateMachineView) {
-  if (machine.action === "updateDesktop") requestUpdates("machine", machine.envId);
-  else reportAsync(retryUpdates(machine.envId));
-}
-
-function machineButtonLabel(machine: UpdateMachineView) {
-  if (machine.action === "restartBundled") return t("updates.restart");
-  return machine.action === "updateDesktop" ? t("updates.updateApp") : t("updates.confirm");
-}
-
-export function MachineUpdateButton(props: { envId: string }) {
-  return (
-    <If when={updateMachine(props.envId)}>
-      {(machine) => (
-        <If when={machine().retry} else={
-          <If when={machine().action}>
-            <Button variant="outline" icon="arrow-down" label={machineButtonLabel(machine())}
-              disabled={updateBusy()} onPress={() => requestUpdates("machine", props.envId)} testID={`update-machine-${props.envId}`} />
-          </If>
-        }>
-          <Button variant="outline" label={t("updates.retry")} onPress={() => retryMachine(machine())} testID={`retry-update-${props.envId}`} />
-        </If>
-      )}
     </If>
   );
 }
@@ -113,7 +93,7 @@ export function AgentUpdateRow(props: { machine: UpdateMachineView; agent: Agent
             </If>
           }>
             <Button variant="outline" label={props.agent.status === "failed" ? t("updates.retry") : t("updates.confirm")} disabled={updateBusy()}
-              onPress={() => requestUpdates("agent", props.machine.envId, props.agent.agentId)} testID={`update-agent-start-${props.agent.agentId}`} />
+              onPress={() => void requestUpdates("agent", props.machine.envId, props.agent.agentId)} testID={`update-agent-start-${props.agent.agentId}`} />
           </If>
         </View>
         <If when={progress() ? props.agent.output : undefined}>
@@ -167,8 +147,8 @@ export function ComposerUpdateStatus(props: { envId?: string; identity?: unknown
           })}
           detail={failureText(row().machine.failure)}
           testID={props.testID}
-          actions={row().machine.retry && props.envId ? (
-            <Button label={t("updates.retry")} onPress={() => retryMachine(row().machine)} />
+          actions={row().machine.failure && updates().run?.failed ? (
+            <Button label={t("updates.retry")} onPress={() => updateAction().press?.()} />
           ) : undefined}
         />
       )}

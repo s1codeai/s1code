@@ -489,12 +489,12 @@ const HOMES: &[Home] = &[
     },
     Home {
         name: "update-submission",
-        pattern: r"\bstartUpdates\s*\(",
+        pattern: r"\b(?:start|install|retry)Updates\s*\(",
         scan: APP,
         extensions: TSX,
         code: Code::All,
-        homes: &["app/src/features/updates/dialog.tsx"],
-        fix: "submit the confirmed plan through submitUpdates to preserve its target keys and interruption count",
+        homes: &["app/src/features/updates/actions.ts"],
+        fix: "use updateAction or requestUpdates to validate update targets and confirm interruptions before activation",
     },
     Home {
         name: "app-updater-bridge",
@@ -1526,8 +1526,18 @@ mod tests {
             ),
             (
                 "update-submission",
-                "await Client.startUpdates(scope, env, agent, keys, count)",
-                "await submitUpdates(plan, request)",
+                "await Client.startUpdates(scope, env, agent, keys)",
+                "await requestUpdates()",
+            ),
+            (
+                "update-submission",
+                "Client.installUpdates(id, count)",
+                "updateAction().press?.()",
+            ),
+            (
+                "update-submission",
+                "retryUpdates(id)",
+                "updateAction().press?.()",
             ),
             (
                 "popover-content",

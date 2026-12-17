@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
-use super::{Progress, Run, observed_daemon_progress};
+use super::{Progress, observed_daemon_progress};
 use s1_protocol::model::AgentInfo;
 use s1_protocol::ops::HelloResult;
 use s1_protocol::update::{
-    AgentUpdateStatus, DaemonInstallation, DaemonRelease, DaemonUpdatePhase, DaemonUpdateState,
+    AgentUpdateStatus, DaemonInstallation, DaemonUpdatePhase, DaemonUpdateState,
     DesktopUpdateCapability, DesktopUpdatePhase, DesktopUpdateStatus, ProtocolMismatchData,
     ReleaseChannel, UpdateCapabilities, VersionStatus,
 };
@@ -161,51 +161,8 @@ pub struct Plan {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Selection {
     Everything,
-    Failed,
-    App,
     Agents,
-    Daemons,
-    Machine,
     Agent,
-}
-
-#[derive(Default)]
-pub struct Scope {
-    pub app: bool,
-    pub daemons: bool,
-    pub providers: bool,
-}
-
-impl Selection {
-    pub fn scope(self, previous: Option<&Run>) -> Scope {
-        match self {
-            Self::Everything => Scope {
-                app: true,
-                daemons: true,
-                providers: true,
-            },
-            Self::App => Scope {
-                app: true,
-                ..Scope::default()
-            },
-            Self::Agents | Self::Agent => Scope {
-                providers: true,
-                ..Scope::default()
-            },
-            Self::Daemons | Self::Machine => Scope {
-                daemons: true,
-                ..Scope::default()
-            },
-            Self::Failed => previous.map_or_else(Scope::default, |run| Scope {
-                app: run.app_failure.is_some(),
-                daemons: run.machines.iter().any(|row| row.daemon_failure.is_some()),
-                providers: run
-                    .machines
-                    .iter()
-                    .any(|row| !row.agent_failures.is_empty()),
-            }),
-        }
-    }
 }
 
 impl MachinePlan {
@@ -215,44 +172,24 @@ impl MachinePlan {
 }
 
 impl Plan {
-    pub fn select(
-        &self,
-        selection: Selection,
-        env: Option<&str>,
-        agent: Option<&str>,
-        previous: Option<&Run>,
-    ) -> Self {
-        let scope = selection.scope(previous);
-        let mut plan = self.clone();
-        if !scope.app {
-            plan.app = None;
+    pub fn select(mut self, selection: Selection, env: Option<&str>, agent: Option<&str>) -> Self {
+        if selection == Selection::Everything {
+            return self;
         }
-        if matches!(selection, Selection::Machine | Selection::Agent)
-            || selection == Selection::Agents && env.is_some()
-        {
-            plan.machines
-                .retain(|machine| Some(machine.id.as_str()) == env);
-        }
-        for machine in &mut plan.machines {
-            machine.restarts_with_app &= scope.app;
-            let retry = selection == Selection::Failed;
-            let failed = previous
-                .filter(|_| retry)
-                .and_then(|run| run.machines.iter().find(|row| row.id == machine.id));
-            if !scope.daemons || retry && !failed.is_some_and(|row| row.daemon_failure.is_some()) {
-                machine.daemon = None;
-                machine.skip = None;
+        self.app = None;
+        self.machines
+            .retain(|machine| Some(machine.id.as_str()) == env);
+        for machine in &mut self.machines {
+            machine.restarts_with_app = false;
+            machine.daemon = None;
+            machine.skip = None;
+            if selection == Selection::Agent {
+                machine
+                    .agents
+                    .retain(|candidate| Some(candidate.id.as_str()) == agent);
             }
-            machine.agents.retain(|candidate| {
-                scope.providers
-                    && (selection != Selection::Agent || Some(candidate.id.as_str()) == agent)
-                    && (!retry
-                        || failed.is_some_and(|row| {
-                            row.agent_failures.iter().any(|(id, _)| id == &candidate.id)
-                        }))
-            });
         }
-        plan
+        self
     }
 
     pub fn update_keys(&self) -> Vec<String> {
@@ -287,16 +224,6 @@ impl Plan {
 
     pub fn has_updates(&self) -> bool {
         !self.update_keys().is_empty()
-    }
-
-    pub fn needs_confirmation(&self, local: &str) -> bool {
-        self.interrupted() > 0
-            || !self.has_updates()
-            || self.app.as_ref().is_some_and(|app| !app.can_install)
-            || self.machines.iter().any(|machine| {
-                machine.id != local
-                    && (machine.actionable() || machine.skip.is_some() && machine.update_available)
-            })
     }
 
     pub fn interrupted(&self) -> u32 {
@@ -351,7 +278,6 @@ pub fn plan(
     app_version: &str,
     selected_channel: ReleaseChannel,
     app: Option<AppUpdate>,
-    release: Option<&DaemonRelease>,
     machines: &[Machine<'_>],
 ) -> Plan {
     let release_channel = selected_channel;
@@ -366,17 +292,10 @@ pub fn plan(
     let app_replaces_bundle = app
         .as_ref()
         .is_some_and(|update| update.can_install && update.kind == AppUpdateKind::App);
-    let baseline = app
+    let target = app
         .as_ref()
-        .filter(|update| update.can_install && update.kind == AppUpdateKind::App)
+        .filter(|_| app_replaces_bundle)
         .map_or(app_version, |update| &update.version);
-    let target = release
-        .filter(|r| {
-            r.channel == release_channel
-                && channel(&r.version) == release_channel
-                && behind(baseline, &r.version)
-        })
-        .map_or(baseline, |r| &r.version);
     let mut rows: Vec<_> = machines
         .iter()
         .map(|machine| {
