@@ -334,7 +334,12 @@ jobs:
       - if: steps.browsers.outputs.cache-hit != 'true'
         run: npx playwright install --only-shell chromium
         working-directory: tests/web
-      - run: npx playwright test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - name: Run browser tests with the cached Chromium shell
+        run: |
+          shell=("$HOME"/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell)
+          test -x "${shell[0]}"
+          export S1_BROWSER_EXECUTABLE="${shell[0]}"
+          npx playwright test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
         working-directory: tests/web
         env:
           NSH_VERBOSE: "1"
