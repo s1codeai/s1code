@@ -90,6 +90,51 @@ pub(super) fn patch_thread(
 }
 
 impl Store {
+    pub(crate) fn native_child(
+        &self,
+        parent: &ThreadSummary,
+        launch_key: &str,
+        title: String,
+        model: Option<String>,
+        at: Timestamp,
+    ) -> StoreResult<ThreadSummary> {
+        let id = parent.thread_id.as_str();
+        let mut conn = self.conn.locked();
+        let tx = conn.transaction()?;
+        let session: Option<String> = tx.query_row(
+            "SELECT agent_session_id FROM threads WHERE thread_id = ?1",
+            [id],
+            |row| row.get(0),
+        )?;
+        if let Some(child) = tx.query_row(
+            "SELECT child_thread_id FROM native_children WHERE parent_thread_id=?1 AND agent_id=?2
+             AND session_id=?3 AND launch_key=?4",
+            params![id,parent.agent_id,session,launch_key], |row| row.get::<_,String>(0),
+        ).optional()? {
+            return read_thread(&tx, &ThreadId::from(child));
+        }
+        let new = NewThread {
+            title,
+            model_id: model.or(parent.model_id.clone()),
+            effort: None,
+            service_tier: None,
+            ..NewThread::child_of(parent, Actor::Agent, CreationSource::Provider)
+        };
+        let mut child = new.summary(ThreadId::new(), at);
+        child.worktree_path.clone_from(&parent.worktree_path);
+        child.branch.clone_from(&parent.branch);
+        insert_thread(&tx, &child, BranchName::Final, None)?;
+        if let Some(session) = session {
+            tx.execute(
+                "INSERT INTO native_children(parent_thread_id,agent_id,session_id,launch_key,child_thread_id)
+                 VALUES(?1,?2,?3,?4,?5)",
+                params![id,parent.agent_id,session,launch_key,child.thread_id.as_str()],
+            )?;
+        }
+        tx.commit()?;
+        Ok(child)
+    }
+
     pub fn create_thread(&self, new: NewThread, at: Timestamp) -> StoreResult<ThreadSummary> {
         self.create_thread_at(
             new,

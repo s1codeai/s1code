@@ -1093,6 +1093,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "nsh-dev"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3928d00248499170333a52ca42b0376e0405dd6b9a3f8fd581dbf730803f058a"
+dependencies = [
+ "base64 0.22.1",
+ "dunce",
+ "log",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "nsh-macros"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1622,6 +1635,7 @@ dependencies = [
  "futures",
  "futures-channel",
  "nsh-core",
+ "nsh-dev",
  "objc2",
  "qrcode",
  "s1-client-core",

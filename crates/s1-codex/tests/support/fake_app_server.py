@@ -170,14 +170,27 @@ def scenario(thread_id, turn_id, prompt):
         notify("serverRequest/resolved", {"threadId": thread_id, "requestId": request_id})
         notify("item/completed", dict(base, item=command_item(item_id, "declined"), completedAtMs=3))
         finish(thread_id, turn_id)
-    elif prompt in ("subagent", "subagent-approve", "background-child", "background-child-completes", "background-child-fails"):
+    elif prompt in ("subagent", "subagent-approve", "background-child", "background-child-completes",
+                    "background-child-fails", "resume-child", "resume-approve", "resume-background",
+                    "resume-interrupted"):
         child, child_turn = "child-" + turn_id, "child-turn-" + turn_id
+        resumed = prompt.startswith("resume-")
+        if resumed:
+            child = "existing-child"
         child_base = {"threadId": child, "turnId": child_turn}
         activity = {"type": "subAgentActivity", "agentThreadId": child, "agentPath": "/root/say_hello"}
-        started = dict(activity, id="call-" + turn_id, kind="started", model="gpt-child")
-        notify("item/started", dict(base, item=started, startedAtMs=1))
+        started = dict(activity, id="call-" + turn_id, kind="interacted" if resumed else "started", model="gpt-child")
+        if not resumed:
+            notify("item/started", dict(base, item=started, startedAtMs=1))
         notify("item/completed", dict(base, item=started, completedAtMs=1))
+        if prompt == "resume-interrupted":
+            finish(thread_id, turn_id)
+            notify("item/completed", dict(base, item=dict(activity, id="cancel", kind="interrupted")))
+            return
         notify("turn/started", {"threadId": child, "turn": turn_obj(child_turn, started=1)})
+        if resumed:
+            reply = dict(activity, id="reply", agentThreadId=thread_id, agentPath="/root", kind="interacted")
+            notify("item/completed", dict(child_base, item=reply, completedAtMs=1))
         ask = {"type": "userMessage", "id": "ask-" + child_turn, "clientId": None,
                "content": [{"type": "text", "text": "say hello", "text_elements": []}]}
         notify("item/started", dict(child_base, item=ask, startedAtMs=1))
@@ -192,21 +205,25 @@ def scenario(thread_id, turn_id, prompt):
             agent_message(child, child_turn, "msg-" + child_turn, "Hello.")
             finish(child, child_turn)
             notify("thread/closed", {"threadId": child})
+            if prompt == "resume-approve":
+                return
             done = dict(activity, id="subagent-completed-" + child_turn, kind="completed")
             notify("item/completed", dict(base, item=done, completedAtMs=2))
             agent_message(thread_id, turn_id, "msg-" + turn_id, "child said Hello.")
             finish(thread_id, turn_id)
 
-        if prompt.startswith("background-child"):
+        if prompt.startswith("background-child") or prompt == "resume-background":
             finish(thread_id, turn_id)
             if prompt == "background-child-completes":
                 agent_message(child, child_turn, "late-reply", "Hello.")
                 finish(child, child_turn)
             elif prompt == "background-child-fails":
                 finish(child, child_turn, "failed", {"message":"Child failed"})
-        elif prompt == "subagent-approve":
+        elif prompt in ("subagent-approve", "resume-approve"):
             server_request("item/commandExecution/requestApproval",
                            approval_params(child, child_turn, "child-exec"), finish_child)
+            if prompt == "resume-approve":
+                finish(thread_id, turn_id)
         else:
             finish_child()
     elif prompt == "hang":

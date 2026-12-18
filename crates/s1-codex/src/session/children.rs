@@ -10,13 +10,32 @@ use crate::wire;
 pub(super) struct Child {
     pub(super) key: String,
     pub(super) items: Items,
-    pub(super) turn: Option<String>,
+    run: ChildRun,
+}
+
+enum ChildRun {
+    Pending,
+    Running(String),
+    Idle,
+}
+
+impl Child {
+    pub(super) fn active(&self) -> bool {
+        !matches!(self.run, ChildRun::Idle)
+    }
+
+    fn turn(&self) -> Option<&str> {
+        match &self.run {
+            ChildRun::Running(id) => Some(id),
+            ChildRun::Pending | ChildRun::Idle => None,
+        }
+    }
 }
 
 impl Session {
     pub(super) fn interrupt_children(&self) {
         for (thread, child) in &self.children {
-            if let Some(turn) = &child.turn {
+            if let Some(turn) = child.turn() {
                 let params = wire::turn_interrupt_params(thread, turn);
                 let server = self.server.clone();
                 tokio::spawn(async move {
@@ -35,7 +54,6 @@ impl Session {
         if spawn.thread == self.native_id || self.children.contains_key(&spawn.thread) {
             return;
         }
-        self.server.adopt(&spawn.thread, &self.native_id);
         out.push(DriverEvent::Subagent {
             key: spawn.key.clone(),
             update: SubagentUpdate::Started {
@@ -48,44 +66,74 @@ impl Session {
             Child {
                 key: spawn.key,
                 items: Items::new(self.config.cwd.clone()),
-                turn: None,
+                run: ChildRun::Pending,
             },
         );
     }
 
+    pub(super) fn settle_pending_child(&mut self, item: &Value) {
+        let Some(thread) = item["agentThreadId"].as_str() else {
+            return;
+        };
+        if item["type"] != "subAgentActivity"
+            || !self
+                .children
+                .get(thread)
+                .is_some_and(|child| matches!(child.run, ChildRun::Pending))
+        {
+            return;
+        }
+        let stop = match item["kind"].as_str() {
+            Some("interrupted") => StopReason::Cancelled,
+            Some("completed") => StopReason::EndTurn,
+            _ => return,
+        };
+        self.finish_child(thread, None, stop);
+    }
+
     pub(super) fn on_child(&mut self, thread: &str, method: &str, params: &Value) {
+        if method == "serverRequest/resolved" {
+            if let Some(id) = params.get("requestId") {
+                self.on_resolved(&approval::id_key(id));
+            }
+            return;
+        }
+        if params["item"]["type"] == "subAgentActivity"
+            && params["item"]["agentThreadId"] == self.native_id
+        {
+            return;
+        }
+        if matches!(method, "turn/completed" | "thread/closed") {
+            let stop = match (method, params["turn"]["status"].as_str()) {
+                ("thread/closed", _) | (_, Some("interrupted")) => StopReason::Cancelled,
+                (_, Some("failed")) => StopReason::Failed,
+                _ => StopReason::EndTurn,
+            };
+            self.finish_child(thread, wire::id_in(params, "turn"), stop);
+            return;
+        }
         let mut out = Vec::new();
         self.items.on_child(thread, method, params, &mut out);
+        let mut inner = Vec::new();
         let Some(child) = self.children.get_mut(thread) else {
             return;
         };
         let key = child.key.clone();
-        let mut inner = Vec::new();
         let item = params.get("item");
         match method {
-            "thread/closed" => child.turn = None,
             "turn/started" => {
-                child.turn = wire::id_in(params, "turn").map(str::to_owned);
-            }
-            "turn/completed" => {
-                child.turn = None;
-                let stop = match params
-                    .get("turn")
-                    .and_then(|t| t.get("status"))
-                    .and_then(Value::as_str)
-                {
-                    Some("interrupted") => StopReason::Cancelled,
-                    Some("failed") => StopReason::Failed,
-                    _ => StopReason::EndTurn,
-                };
-                let mut cancelled = Vec::new();
-                child.items.cancel_running(None, &mut cancelled);
-                inner.extend(cancelled);
-                inner.push(DriverEvent::TurnEnded {
-                    stop,
-                    failure: None,
-                    usage: Usage::default(),
-                });
+                if let Some(id) = wire::id_in(params, "turn") {
+                    if !child.active() {
+                        out.push(DriverEvent::Subagent {
+                            key: key.clone(),
+                            update: SubagentUpdate::Started {
+                                title: None,
+                                model: None,
+                            },
+                        });
+                    }
+                    child.run = ChildRun::Running(id.to_owned());
+                }
             }
             "item/started" | "item/completed"
                 if item.and_then(|i| i.get("type")).and_then(Value::as_str)
@@ -107,6 +155,27 @@ impl Session {
         self.emit_all(out);
     }
 
+    pub(super) fn finish_child(&mut self, thread: &str, turn: Option<&str>, stop: StopReason) {
+        let Some(child) = self.children.get_mut(thread) else {
+            return;
+        };
+        if !child.active()
+            || child
+                .turn()
+                .zip(turn)
+                .is_some_and(|(active, done)| active != done)
+        {
+            return;
+        }
+        child.run = ChildRun::Idle;
+        let mut inner = Vec::new();
+        child.items.cancel_running(None, &mut inner);
+        child.items.prune();
+        self.withdraw_approvals(Some(thread), &mut inner);
+        inner.push(DriverEvent::turn_ended(stop, None, Usage::default()));
+        self.emit_for(Some(thread), inner);
+    }
+
     pub(super) fn on_child_request(
         &mut self,
         thread: &str,
@@ -124,7 +193,7 @@ impl Session {
         let ctx = Context {
             turn: Some(ActiveTurn {
                 mode,
-                native_id: child.turn.as_deref(),
+                native_id: child.turn(),
             }),
             cwd: &self.config.cwd,
             items: &child.items,

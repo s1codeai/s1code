@@ -195,7 +195,11 @@ mod tests {
     use super::*;
     use crate::shell_env::inherited;
     use std::process::Stdio;
-    use tokio::io::{AsyncBufReadExt, BufReader};
+    use tokio::io::{AsyncBufReadExt, BufReader, Lines};
+    use tokio::process::ChildStdout;
+
+    const JOB_ARGS: [&str; 3] = ["--exact", "process::tests::job_fixture", "--nocapture"];
+    const WORKER_READY: &str = "descendant ready";
 
     #[tokio::test]
     async fn launches_a_cmd_shim_from_its_path() {
@@ -224,40 +228,46 @@ mod tests {
         match std::env::var("S1_JOB_FIXTURE").as_deref() {
             Ok("leader") => {
                 let mut worker = std::process::Command::new(std::env::current_exe().unwrap())
-                    .args(["--exact", "process::tests::job_fixture", "--nocapture"])
+                    .args(JOB_ARGS)
                     .env("S1_JOB_FIXTURE", "worker")
                     .spawn()
                     .unwrap();
-                writeln!(io::stdout(), "descendant:{}", worker.id()).unwrap();
                 let _ = worker.try_wait().unwrap();
             }
             Ok("worker") => {
+                let mut output = io::stdout().lock();
+                writeln!(output, "{WORKER_READY}").unwrap();
+                output.flush().unwrap();
                 std::sync::Barrier::new(2).wait();
             }
             _ => {}
         }
     }
 
+    async fn descendant_output(child: &mut AgentChild) -> Lines<BufReader<ChildStdout>> {
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while let Some(line) = lines.next_line().await.unwrap() {
+                if line.ends_with(WORKER_READY) {
+                    return lines;
+                }
+            }
+            panic!("fixture exited before its descendant was ready");
+        })
+        .await
+        .expect("timed out waiting for the descendant to hold stdout")
+    }
+
     #[tokio::test]
     async fn dropping_the_watch_closes_output_held_by_an_orphaned_descendant() {
         let mut command = Command::new(std::env::current_exe().unwrap());
         command
-            .args(["--exact", "process::tests::job_fixture", "--nocapture"])
+            .args(JOB_ARGS)
             .env("S1_JOB_FIXTURE", "leader")
             .stdin(Stdio::null())
             .stdout(Stdio::piped());
         let (mut child, watch) = spawn_watched(&mut command).unwrap();
-        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-        tokio::time::timeout(Duration::from_secs(10), async {
-            while let Some(line) = lines.next_line().await.unwrap() {
-                if line.contains("descendant:") {
-                    return;
-                }
-            }
-            panic!("fixture exited before starting its descendant");
-        })
-        .await
-        .unwrap();
+        let mut lines = descendant_output(&mut child).await;
         assert!(
             tokio::time::timeout(Duration::from_secs(5), child.wait_for_leader())
                 .await
@@ -277,21 +287,17 @@ mod tests {
     async fn stopping_a_shim_closes_the_output_held_by_its_descendant() {
         let dir = tempfile::tempdir().unwrap();
         let shim = dir.path().join("fixture.cmd");
-        std::fs::write(
-            &shim,
-            "@echo off\r\npowershell.exe -NoProfile -Command \"Write-Output ready; [Console]::In.ReadLine()\"\r\n",
-        )
-        .unwrap();
+        std::fs::write(&shim, "@echo off\r\n\"%S1_JOB_EXE%\" %*\r\n").unwrap();
         let mut command = agent_command(shim.to_str().unwrap(), &inherited());
         command
-            .kill_on_drop(true)
-            .stdin(Stdio::piped())
+            .args(JOB_ARGS)
+            .env("S1_JOB_EXE", std::env::current_exe().unwrap())
+            .env("S1_JOB_FIXTURE", "worker")
+            .stdin(Stdio::null())
             .stdout(Stdio::piped());
         let mut child = spawn_agent(&mut command).unwrap();
-        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-        let ready = tokio::time::timeout(Duration::from_secs(10), lines.next_line()).await;
+        let mut lines = descendant_output(&mut child).await;
         stop_group(&mut child, Duration::ZERO).await;
-        assert_eq!(ready.unwrap().unwrap().as_deref(), Some("ready"));
         assert!(
             tokio::time::timeout(Duration::from_secs(5), lines.next_line())
                 .await

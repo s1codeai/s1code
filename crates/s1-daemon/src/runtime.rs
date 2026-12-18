@@ -38,7 +38,7 @@ use tokio::time::Instant;
 use crate::agent::launcher::Launcher;
 use crate::rpc::hub::Hub;
 use crate::store::background::{BackgroundNote, LossCause, RestartTurn, maintenance_command};
-use crate::store::{ContextTransfer, NewThread, PermissionStatus, QueuedMessage, Store};
+use crate::store::{ContextTransfer, PermissionStatus, QueuedMessage, Store};
 use crate::sync::LockExt;
 
 const DELTA_FLUSH: Duration = Duration::from_millis(50);
@@ -218,6 +218,7 @@ pub enum Command {
     Reload,
     Mirror {
         parent: ThreadId,
+        parent_item: Option<ItemId>,
         proxy: Option<mpsc::UnboundedSender<DriverCommand>>,
         update: SubagentUpdate,
     },
@@ -390,6 +391,7 @@ pub fn spawn(shared: Shared, thread_id: ThreadId) -> RuntimeHandle {
         subagents: HashMap::new(),
         proxy: None,
         mirroring: false,
+        mirror_item: None,
         last_message: None,
     };
     tokio::spawn(runtime.run());
@@ -478,6 +480,7 @@ struct Runtime {
     subagents: HashMap<String, ThreadId>,
     proxy: Option<mpsc::UnboundedSender<DriverCommand>>,
     mirroring: bool,
+    mirror_item: Option<ItemId>,
     last_message: Option<String>,
 }
 
@@ -658,9 +661,10 @@ impl Runtime {
             }
             Command::Mirror {
                 parent,
+                parent_item,
                 proxy,
                 update,
-            } => self.on_mirror(parent, proxy, update),
+            } => self.on_mirror(parent, parent_item, proxy, update),
             Command::AnswerQuestion {
                 request_id,
                 answers,

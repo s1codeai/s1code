@@ -79,8 +79,8 @@ impl PendingApproval {
 }
 
 impl Session {
-    pub(super) fn withdraw_pending(&mut self) {
-        for pending in std::mem::take(&mut self.pending) {
+    pub(super) fn withdraw_pending(&mut self, owner: Option<&str>) {
+        for pending in self.pending.extract_if(.., |p| p.owner.as_deref() == owner) {
             self.events.emit(owned(
                 pending.owner.as_deref(),
                 DriverEvent::ApprovalWithdrawn {
@@ -88,7 +88,10 @@ impl Session {
                 },
             ));
         }
-        for question in std::mem::take(&mut self.questions) {
+        for question in self
+            .questions
+            .extract_if(.., |p| p.owner.as_deref() == owner)
+        {
             self.events.emit(owned(
                 question.owner.as_deref(),
                 DriverEvent::QuestionWithdrawn {
@@ -153,7 +156,8 @@ impl Session {
             .to_owned();
         let input = request.get("input").cloned().unwrap_or(Value::Null);
         let raw = parse_can_use_tool(line);
-        if self.turn.is_none() {
+        let owner = self.subagents.owner_of(&tool_use_id);
+        if self.turn.is_none() && owner.is_none() {
             self.write(plain_deny(request_id, NO_ACTIVE_TURN_MESSAGE, &tool_use_id));
             return;
         }
@@ -170,7 +174,6 @@ impl Session {
         } else {
             ItemStatus::Running
         };
-        let owner = self.subagents.owner_of(&tool_use_id);
         self.show_requested_tool(owner.as_deref(), &tool_use_id, &tool_name, &input, status);
         match tool_name.as_str() {
             "AskUserQuestion" => {
