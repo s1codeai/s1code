@@ -17,7 +17,7 @@ import { Sheet } from "../../ui/Sheet";
 import { TitleBarClearance } from "../../ui/TitleBar";
 import { scrollEdges } from "../../ui/scrollEdges";
 import { raised, type Tone } from "../../ui/styles";
-import { Float, glide } from "../../ui/motion";
+import { Float } from "../../ui/motion";
 import { Txt } from "../../ui/Txt";
 import { crewStatus } from "./AgentCrew";
 import { ChangeCounts, changesNote } from "./ChangesSummary";
@@ -32,7 +32,6 @@ import {
   crewShown, blockedReason, type Badge, type Tool, type ToolsState,
 } from "./toolParts";
 import { PANEL_WIDTH, ToolsPanel } from "./ToolsPanel";
-import { morph, MORPH_MS } from "./morph";
 import {
   collapseTools, detailsOpen, expandTools, railPinned, toggleDetails, toggleThreadWorkbench,
 } from "./tools";
@@ -85,20 +84,14 @@ function Card(props: { thread: ThreadView; kind: ToolPanel; crew: Badge & { coun
   );
 }
 
-function Separator() {
-  return <View class="my-[3px] h-px w-4 shrink-0 self-center bg-line-1" />;
-}
-
 function ToolRail(props: {
-  state: ToolsState; maxHeight: number; bare: boolean; close: () => void; place: (kind: Tool, y: number) => void;
+  state: ToolsState; maxHeight: number; close: () => void; place: (kind: Tool, y: number) => void;
 }) {
   const thread = () => props.state.thread;
   const holding = signal<boolean | null>(null);
   const edges = scrollEdges();
   const showCrew = () => holding() ?? crewShown(props.state);
   const shown = (kind: ToolPanel) => kind === "crew" ? showCrew() : toolShown[kind](props.state);
-  const top = () => shown("changes") || shown("links") || shown("crew") || shown("tasks");
-  const info = () => shown("context") || shown("location");
   const button = (kind: Tool) => {
     const active = () => !isDirect(kind) && toolPanel() === kind;
     const blocked = () => blockedReason(kind, thread());
@@ -121,23 +114,20 @@ function ToolRail(props: {
   return (
     <ContextMenu trigger={
       <View testID="details-card" class="overflow-hidden rounded-(--radius-card) border"
-        classList={{ "w-9": !isNarrow(), "w-[52px]": isNarrow(), [`shadow-md ${raised}`]: !props.bare, "border-transparent": props.bare }}
+        classList={{ "w-9": !isNarrow(), "w-[52px]": isNarrow(), [`shadow-md ${raised}`]: isNarrow(), "border-transparent": !isNarrow() }}
         onTouchStartCapture={() => holding.set(crewShown(props.state))} onTouchEnd={() => holding.set(null)} onTouchCancel={() => holding.set(null)}
         style={{ maxHeight: props.maxHeight }}>
         <If when={!isNarrow()}><View class="shrink-0" style={{ height: RAIL_HEADER }} /></If>
         <Scroll smoothWheel testID="details-scroll" bounces={edges.limit() > 0} scrollbar={false} class="min-h-0 shrink" fadingEdgeLength={edges.fade()} onLayout={edges.view}>
-          <View class="items-center gap-0.5 py-1" onLayout={edges.content}>
-          <If when={!isNarrow()}><Separator /></If>
+          <View class="items-center py-1" onLayout={edges.content}>
           {item("changes")}
           {item("links")}
           {item("crew")}
           {item("tasks")}
-          <If when={top()}><Separator /></If>
           {button("files")}
           {button("terminal")}
           {button("browser")}
           {button("side")}
-          <If when={info()}><Separator /></If>
           {item("context")}
           {item("location")}
           </View>
@@ -226,9 +216,6 @@ export function ThreadTools(props: { thread: ThreadView; width: number }) {
     const kind = card();
     return kind ? [kind] : [];
   };
-  const railHeight = signal(0);
-  const stage = morph(() => expanded() ? "panel" : "rail", () => railHeight() > 0);
-  const surface = glide(stage.shape, undefined, MORPH_MS);
   const toolsBounds = signal<Bounds | null>(null);
   const cardTop = (kind: ToolPanel) => {
     const y = offsets()[kind];
@@ -271,22 +258,15 @@ export function ThreadTools(props: { thread: ThreadView; width: number }) {
           <ThreadGit.Provider value={git}>
             <Float enter={arrives()} pressThrough>
               <View testID="tools-stage" class="items-end"
-                style={{ pointerEvents: "box-none", ...(stage.shows("panel") ? { width: PANEL_WIDTH, height: height() } : {}) }}>
-                <If when={stage.shows("panel")}>
-                  <View ref={surface} testID="tools-surface" class={`overflow-hidden rounded-(--radius-card) shadow-md ${raised}`}
-                    style={stage.shape() === "panel" ? { width: PANEL_WIDTH, maxHeight: height() } : { width: RAIL_WIDTH, height: railHeight() }}>
-                    <View disabled={!expanded()} accessibilityElementsHidden={!expanded()} style={{ width: PANEL_WIDTH - 2 }}
-                      classList={{ "absolute right-0 top-0": stage.shape() === "rail", "opacity-0 pointer-events-none": !expanded() }}>
-                      <ToolsPanel state={state} maxHeight={height() - 2} />
-                    </View>
+                style={{ pointerEvents: "box-none", ...(expanded() ? { width: PANEL_WIDTH, height: height() } : {}) }}>
+                <If when={expanded()}>
+                  <View testID="tools-surface" class={`overflow-hidden rounded-(--radius-card) shadow-md ${raised}`}
+                    style={{ width: PANEL_WIDTH, maxHeight: height() }}>
+                    <ToolsPanel state={state} maxHeight={height() - 2} />
                   </View>
                 </If>
-                <If when={stage.shows("rail")}>
-                  <View disabled={expanded()} accessibilityElementsHidden={expanded()}
-                    classList={{ "absolute right-0 top-0": stage.busy(), "opacity-0 pointer-events-none": expanded() }}
-                    onLayout={({ bounds }) => railHeight.set(bounds.size.height)}>
-                    <ToolRail state={state} maxHeight={height()} bare={stage.busy()} close={() => toolPanel.set(null)} place={place} />
-                  </View>
+                <If when={!expanded()}>
+                  <ToolRail state={state} maxHeight={height()} close={() => toolPanel.set(null)} place={place} />
                 </If>
                 <If when={!isNarrow()}>
                   <View class="absolute right-1 top-[5px]">

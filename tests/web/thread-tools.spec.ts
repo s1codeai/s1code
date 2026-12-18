@@ -121,43 +121,27 @@ test("the rail expands in place and lines up with the workbench toggle", async (
   await expect(id("details-card")).toBeVisible();
 });
 
-test("the panel folds into a rail that never moves", async ({ page }) => {
+test("the panel and the rail swap in place without a fold", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.setViewportSize({ width: 1800, height: 900 });
   await openSeededThread(page);
   const id = (name: string) => page.getByTestId(name);
   const rail = await id("details-card").boundingBox();
   if (!rail) throw new Error("Missing rail");
-  const fold = () => page.evaluate(() => new Promise<{ surface: number[]; rail: number[]; missed: number[] }>((done) => {
-    const at = (name: string) => document.querySelector(`[data-testid="${name}"]`)?.getBoundingClientRect();
-    const seen = { surface: [] as number[], rail: [] as number[], missed: [] as number[] };
-    const origin = at("tools-collapse");
-    if (!origin) throw new Error("Missing collapse button");
-    const step = () => {
-      const surface = at("tools-surface");
-      const card = at("details-card");
-      if (surface) seen.surface.push(Math.round(surface.right));
-      if (card) seen.rail.push(Math.round(card.x));
-      if (card && surface) {
-        const hit = document.elementFromPoint(origin.x + origin.width / 2, origin.y + origin.height / 2);
-        if (!hit?.closest('[data-testid="tools-expand"]')) seen.missed.push(Math.round(surface.width));
-      }
-      if (card && !surface) done(seen);
-      else requestAnimationFrame(step);
-    };
+  await id("tools-expand").click();
+  await expect(id("details-card")).toHaveCount(0);
+  const surface = await id("tools-surface").boundingBox();
+  if (!surface) throw new Error("Missing panel");
+  expect(Math.round(surface.x + surface.width)).toBe(Math.round(rail.x + rail.width));
+  const swap = await page.evaluate(() => new Promise<{ surface: boolean; rail: boolean }>((done) => {
     document.querySelector<HTMLElement>('[data-testid="tools-collapse"]')?.click();
-    step();
+    requestAnimationFrame(() => requestAnimationFrame(() => done({
+      surface: document.querySelector('[data-testid="tools-surface"]') !== null,
+      rail: document.querySelector('[data-testid="details-card"]') !== null,
+    })));
   }));
-  let moves = { surface: [] as number[], rail: [] as number[], missed: [] as number[] };
-  await expect(async () => {
-    await id("tools-expand").click();
-    await expect(id("details-card")).toHaveCount(0);
-    moves = await fold();
-    expect(moves.surface.length, "motion starts once the opened thread settles").toBeGreaterThan(2);
-  }).toPass();
-  expect(new Set(moves.surface)).toEqual(new Set([Math.round(rail.x + rail.width)]));
-  expect(new Set(moves.rail)).toEqual(new Set([Math.round(rail.x)]));
-  expect(moves.missed, "the reverse action remains clickable throughout the fold").toEqual([]);
+  expect(swap).toEqual({ surface: false, rail: true });
+  expect(Math.round((await id("details-card").boundingBox())?.x ?? 0)).toBe(Math.round(rail.x));
   await id("tools-expand").press("Enter");
   await expect(id("tools-collapse")).toBeFocused();
   await page.keyboard.press("Space");
