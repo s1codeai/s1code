@@ -301,7 +301,7 @@ export function BranchPopover(props: { thread: ThreadView; trigger: (ref: (view:
   );
 }
 
-export function BranchStatus(props: { thread: ThreadView; testID: string; leading?: JSX.Element }) {
+export function BranchStatus(props: { thread: ThreadView; testID: string; slotted?: boolean }) {
   const capsule = CapsuleControls();
   const trigger = () => (
     <BranchPopover thread={props.thread} placement="top" fromContext trigger={(ref) =>
@@ -315,8 +315,8 @@ export function BranchStatus(props: { thread: ThreadView; testID: string; leadin
   );
   return (
     <If when={props.thread.branchPickerAvailable}>
-      <If when={props.leading} else={trigger()}>
-        {(leading) => <>{leading()}<BranchSlot>{trigger()}</BranchSlot></>}
+      <If when={props.slotted} else={trigger()}>
+        <BranchSlot>{trigger()}</BranchSlot>
       </If>
     </If>
   );

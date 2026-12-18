@@ -176,14 +176,7 @@ function MachineMenu(props: { envId: string; onChoose: (envId: string) => void; 
           <CommandPalette open anchored testID="add-project-machines" listTestID="add-project-machine-list" items={items()} query={query()}
             placeholder={t("addProject.searchMachines")} accessibilityLabel={t("addProject.machine")}
             empty={<Txt tone="3">{t("new.noMatchingMachines")}</Txt>}
-            footer={
-              <View testID="add-project-pair" role="button" focusable accessibilityLabel={t("remote.add")}
-                class="-mx-2 h-8 min-w-0 flex-1 cursor-pointer flex-row items-center gap-2 rounded-(--radius-row) px-2 hover:bg-surface-2"
-                onPress={() => { pairing = true; open.set(false); }}>
-                <Icon name="plus" size={16} tone="3" />
-                <Txt grow lines={1} tone="2">{t("remote.add")}</Txt>
-              </View>
-            }
+            action={{ icon: "plus", label: t("remote.add"), testID: "add-project-pair", onPress: () => { pairing = true; open.set(false); } }}
             onOpenChange={(value) => { if (!value) open.set(false); }}
             onQueryChange={(value) => query.set(value)}
             renderItem={(entry) => {

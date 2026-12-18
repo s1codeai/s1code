@@ -30,7 +30,7 @@ import { armFresh, disarmFresh, freshArm, isClearCommand } from "./fresh";
 import { branchChip, machineChip, waitingChip, worktreeChip } from "./noticeChips";
 import { ModelPicker, type PickerPanel } from "./ModelPicker";
 import { BranchStatus } from "../workbench/BranchPicker";
-import { PlaceLabel, StatusDivider } from "./PlaceLabel";
+import { PlaceLabel } from "./PlaceLabel";
 
 export { permissionHint, permissionLabel, permissionModes } from "./permission";
 
@@ -416,7 +416,7 @@ export function Composer(props: { opening?: { draftKey: string; focus: boolean; 
                   <If when={scope === mainScope}>
                     <PlaceLabel testID={id("composer-place")} envId={thread().envId} name={workspaceName(projectOf(thread()))} scratch={isScratchThread(thread())} />
                   </If>
-                  <BranchStatus thread={thread()} testID={id("composer-branch-picker")} leading={scope === mainScope ? <StatusDivider /> : undefined} />
+                  <BranchStatus thread={thread()} testID={id("composer-branch-picker")} slotted={scope === mainScope} />
                 </>}
               </If>
               <If when={scope === mainScope}><BackgroundStatus askedFor={waiting.threadId()} /></If>

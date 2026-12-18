@@ -161,7 +161,7 @@ export function Conversation() {
     if (hasSetup()) {
       const bubble = timeline.findIndex((row) => row.kind === "bubble");
       timeline.splice(bubble < 0 ? timeline.length : bubble + 1, 0, {
-        kind: "worktreeSetup", key: "worktree-setup", gap: bubble < 0 ? 0 : 12,
+        kind: "worktreeSetup", key: "worktree-setup", gap: bubble < 0 ? 0 : 4,
       });
     }
     return [...timeline, ...queuedRows(scope.queued(), timeline.length > 0)];

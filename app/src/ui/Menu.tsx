@@ -327,8 +327,7 @@ export function MenuTrigger(props: MenuTriggerProps) {
       {props.trailing}
       <If when={props.detail}>
         {(detail) => (
-          <View class="min-w-0 flex-row items-center" classList={{ "max-w-[96px] shrink": picker() }}>
-            <If when={picker()}><View class="ml-0.5 mr-1.5 h-3 w-px shrink-0 bg-line-2" /></If>
+          <View class="min-w-0 flex-row items-center" classList={{ "ml-1 max-w-[96px] shrink": picker() }}>
             <Txt size={warning() ? "small" : "ui"} tone={props.detailTone ?? "3"} lines={1} shrink testID={props.detailTestID}>
               {detail()}
             </Txt>
