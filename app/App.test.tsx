@@ -739,3 +739,24 @@ test("declining a secret card closes it and the request reads as declined", asyn
   await app.waitFor("text:Declined");
   expect(missingKeys(app.texts())).toEqual([]);
 });
+
+test("a subagent approval leads the expanded panel with deny and view behind its menu", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 1800, height: 900, storage: { "tools-expanded": "1" } });
+  await app.waitFor("id:tools-panel", { timeout: 10000 });
+  await app.press("id:nav-new");
+  await app.press("id:new-agent-menu");
+  await app.press("id:picker-open-search");
+  await app.type("id:picker-search", "delegate");
+  await app.press("id:model-delegate");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:model-delegate", { state: "gone" });
+  await app.type("id:new-input", "Coordinate the crew");
+  await app.press("id:new-send");
+  await app.waitFor("id:tools-next >> text:Allow once: Sandbox approvals", { timeout: 15000 });
+  expect(app.shows("id:tools-git-action-primary")).toBe(false);
+  await app.press("id:tools-next-menu");
+  await app.waitFor("id:tools-next-crew-deny");
+  await app.press("id:tools-next-crew-view");
+  await app.waitFor("id:side-review-in-main");
+  expect(missingKeys(app.texts())).toEqual([]);
+});

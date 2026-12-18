@@ -2,7 +2,7 @@ import { type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { classes, focusRing, referenceHover } from "./styles";
 
-type PressableShape = "media" | "line" | "link" | "row" | "band" | "inline" | "reference" | "fill" | "option" | "tile" | "dock" | "reel" | "round" | "knob" | "emote" | "chip" | "mark" | "buttonPrimary" | "buttonArrow" | "rowPrimary" | "rowArrow";
+type PressableShape = "media" | "line" | "link" | "row" | "band" | "inline" | "reference" | "fill" | "option" | "tile" | "dock" | "reel" | "round" | "knob" | "emote" | "chip" | "mark" | "buttonPrimary" | "buttonArrow" | "rowPrimary" | "rowArrow" | "nextPrimary" | "nextArrow";
 
 export type PressableProps = {
   label: string;
@@ -45,9 +45,11 @@ const shapes: Record<PressableShape, string> = {
   buttonArrow: "shrink-0 rounded-r-(--radius-row)",
   rowPrimary: "min-w-0 flex-1 rounded-l-(--radius-row) hover:bg-surface-2 active:bg-surface-3",
   rowArrow: "shrink-0 rounded-r-(--radius-row)",
+  nextPrimary: "min-w-0 flex-1 hover:bg-surface-3 active:bg-surface-3",
+  nextArrow: "shrink-0",
 };
 
-const split = new Set<PressableShape>(["buttonPrimary", "buttonArrow", "rowPrimary", "rowArrow"]);
+const split = new Set<PressableShape>(["buttonPrimary", "buttonArrow", "rowPrimary", "rowArrow", "nextPrimary", "nextArrow"]);
 
 export function Pressable(props: PressableProps) {
   const detail = () => props.shape !== undefined && split.has(props.shape);

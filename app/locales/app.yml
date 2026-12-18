@@ -3382,6 +3382,54 @@ tools.allLinks:
   en: "View all linked items"
   zh-CN: "查看全部关联项"
 
+tools.allowTask:
+  en: "Allow once: %{task}"
+  zh-CN: "允许一次：%{task}"
+
+tools.answerTask:
+  en: "Answer: %{task}"
+  zh-CN: "回答：%{task}"
+
+tools.reviewTask:
+  en: "Review: %{task}"
+  zh-CN: "审批：%{task}"
+
+tools.viewRequest:
+  en: "View request"
+  zh-CN: "查看请求"
+
+tools.nextOptions:
+  en: "Other actions"
+  zh-CN: "其他操作"
+
+tools.allPullRequests:
+  en: "All %{count} PRs"
+  zh-CN: "全部 %{count} 个 PR"
+
+tools.allIssues:
+  en: "All %{count} issues"
+  zh-CN: "全部 %{count} 个议题"
+
+tools.next.resolve:
+  en: "Resolve conflicts in #%{number}"
+  zh-CN: "解决 #%{number} 的冲突"
+
+tools.next.fix:
+  en: "Fix checks in #%{number}"
+  zh-CN: "修复 #%{number} 的检查"
+
+tools.next.ready:
+  en: "Mark #%{number} ready"
+  zh-CN: "将 #%{number} 标为就绪"
+
+tools.next.merge:
+  en: "Merge #%{number}"
+  zh-CN: "合并 #%{number}"
+
+crew.allCount:
+  en: "All %{count} subagents"
+  zh-CN: "全部 %{count} 个子任务"
+
 tools.addLinks:
   en: "Link a PR or issue"
   zh-CN: "关联 PR 或议题"
