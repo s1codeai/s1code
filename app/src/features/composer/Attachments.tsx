@@ -146,7 +146,7 @@ function DraftAttachment(props: { envId: string; item: DraftItem; upload: Upload
           testID={props.testID}
         >
           <If when={uploading()}>
-            <View class="absolute inset-x-0 bottom-0 bg-raised/85 py-0.5" style={{ pointerEvents: "none" }}>{progress()}</View>
+            <View class="absolute inset-x-0 bottom-0 bg-raised/85 py-0.5 pointer-events-none">{progress()}</View>
           </If>
         </PreviewableImage>
       </If>

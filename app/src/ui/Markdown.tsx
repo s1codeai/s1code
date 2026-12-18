@@ -75,8 +75,8 @@ function MarkdownImage(props: { image: TextViewImage; resolve: MarkdownImageReso
           src={url()}
           role="image"
           accessibilityLabel={props.image.alt ?? ""}
-          class="max-w-full rounded-(--radius-box)"
-          style={{ ...imageStyle(props.image, size()), objectFit: "contain" }}
+          class="max-w-full rounded-(--radius-box) object-contain"
+          style={imageStyle(props.image, size())}
           onLoad={({ size }) => measure(size)}
           onError={() => failed.set(url())}
         />

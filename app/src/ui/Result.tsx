@@ -61,7 +61,7 @@ function ReaderView(props: { reader: Reader; close: () => void }) {
       onTouchStart={event => event.stopPropagation()}>
       <View class="absolute inset-0" testID="result-backdrop" onPress={props.close} />
       <View style={{ pointerEvents: "box-none" }} class="h-11 shrink-0 flex-row items-center gap-2 pl-4 pr-2">
-        <View class="flex-1" style={{ pointerEvents: "none" }}><Txt size="small" tone="3" lines={1} middle>{props.reader.title}</Txt></View>
+        <View class="flex-1 pointer-events-none"><Txt size="small" tone="3" lines={1} middle>{props.reader.title}</Txt></View>
         <If when={props.reader.remove}>
           {(remove) => <IconButton icon="trash" size={28} label={t("result.remove")} testID="result-remove"
             onPress={() => { props.close(); remove()(); }} />}

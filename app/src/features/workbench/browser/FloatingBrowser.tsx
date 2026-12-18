@@ -24,7 +24,7 @@ function Mini(props: { pane: BrowserPane }) {
           <If when={feed.frame()}>
             {(frame) => (
               <Image src={frame()} placeholder={feed.shown()} onLoad={feed.loaded} onError={feed.failed} fadeDuration={0}
-                class="h-full w-full" style={{ objectFit: "contain" }} />
+                class="h-full w-full object-contain" />
             )}
           </If>
         </Pressable>

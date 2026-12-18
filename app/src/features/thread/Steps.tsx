@@ -177,8 +177,7 @@ function OutputImage(props: { source: ImageSource; label: string; description?: 
             role="image"
             accessibilityLabel={props.label}
             accessibilityDescription={props.description}
-            class="h-full w-full rounded-(--radius-glyph)"
-            style={{ objectFit: "contain" }}
+            class="h-full w-full rounded-(--radius-glyph) object-contain"
           />
         )}
       </ImagePreview>

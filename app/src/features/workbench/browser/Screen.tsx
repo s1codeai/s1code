@@ -137,10 +137,10 @@ export function Screen(props: { feed: BrowserFeed; page: BrowserPageView; notes:
         onMouseMove={(event) => { if (!event.pressedButton) input.hover(event.position); }}
         onMouseLeave={notes.leave}
         onWheel={input.wheel}>
-        <View class="absolute inset-0" style={{ pointerEvents: "none" }}>
+        <View class="absolute inset-0 pointer-events-none">
           <If when={feed.frame()}>
-            {(src) => <Image testID="browser-frame" src={src()} placeholder={feed.shown()} class="h-full w-full"
-              fadeDuration={0} style={{ objectFit: "contain" }} onLoad={feed.loaded} onError={feed.failed} />}
+            {(src) => <Image testID="browser-frame" src={src()} placeholder={feed.shown()} class="h-full w-full object-contain"
+              fadeDuration={0} onLoad={feed.loaded} onError={feed.failed} />}
           </If>
           <If when={props.page.owner === "agent" ? feed.pointer() : undefined}>
             {(pointer) => (

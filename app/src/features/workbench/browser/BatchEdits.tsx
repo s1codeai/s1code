@@ -16,7 +16,7 @@ function Preview(props: { png: Uint8Array }) {
   cleanup(() => URL.revokeObjectURL(source));
   return (
     <View class="h-[18px] w-[26px] shrink-0 overflow-hidden rounded-(--radius-glyph) border border-line-2 bg-surface-1">
-      <Image testID="browser-note-thumbnail" src={source} class="h-full w-full" style={{ objectFit: "contain" }} />
+      <Image testID="browser-note-thumbnail" src={source} class="h-full w-full object-contain" />
     </View>
   );
 }
