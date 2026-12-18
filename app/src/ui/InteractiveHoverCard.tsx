@@ -7,6 +7,7 @@ import { popupFade, popupStart } from "./motion";
 import { hoverHeight, hoverMargin } from "./layout";
 import { focusRing, floating, markHover } from "./styles";
 import { scrollbarTheme } from "./scrollbar";
+import { outerHoverClaim } from "./Tip";
 
 export const HoverPointer = context<Signal<((point: Point) => void) | null> | null>(null);
 
@@ -58,6 +59,7 @@ export function InteractiveHoverCard(props: {
     keyboard.set(false);
     pinned.set(false);
     open.set(false);
+    syncOuter();
   }
 
   function leave(restoreFocus: boolean) {
@@ -66,6 +68,8 @@ export function InteractiveHoverCard(props: {
   }
 
   const visible = () => open() && (keyboard() || pinned() || props.hover !== false);
+  const claimOuter = outerHoverClaim();
+  const syncOuter = () => claimOuter(untracked(visible));
   const track = () => props.hoverCorridor && pointer;
   const inCorridor = (point: Point) => corridor && withinCorridor(point, corridor.trigger, corridor.card);
   const checkPointer = (point: Point) => {
@@ -106,8 +110,10 @@ export function InteractiveHoverCard(props: {
           });
         } : undefined}
         onOpenChange={(event) => {
-          if (event.open) open.set(true);
-          else if (event.reason !== "hover") leave(event.reason === "cancel" && (focusWithin || untracked(keyboard)));
+          if (event.open) {
+            open.set(true);
+            syncOuter();
+          } else if (event.reason !== "hover") leave(event.reason === "cancel" && (focusWithin || untracked(keyboard)));
           else if (!untracked(keyboard) && !untracked(pinned) && !(position && inCorridor(position))) close();
         }}
         trigger={
@@ -122,6 +128,7 @@ export function InteractiveHoverCard(props: {
               if (event.clickCount === 0) {
                 keyboard.set(true);
                 open.set(true);
+                syncOuter();
                 focusFrame.frame(() => first?.focus());
               } else if (props.onPointerPress) {
                 close();
@@ -131,6 +138,7 @@ export function InteractiveHoverCard(props: {
                 else {
                   pinned.set(true);
                   open.set(true);
+                  syncOuter();
                 }
               }
             }}

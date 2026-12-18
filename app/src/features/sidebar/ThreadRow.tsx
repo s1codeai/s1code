@@ -57,7 +57,7 @@ function ChildMark(props: { thread: ThreadView }) {
   const kind = () => agentKind(props.thread.agentId, props.thread.envId);
   return (
     <If when={state() !== "attention"} else={<StatusGlyph state="attention" needsYou={props.thread.waitingOnUser} testID={`glyph-${props.thread.threadId}`} />}>
-      <AgentLogo kind={kind()} mono={markTone(state())} pulse={state() === "working"} testID={`glyph-${props.thread.threadId}`} />
+      <AgentLogo kind={kind()} size={14} mono={markTone(state())} pulse={state() === "working"} testID={`glyph-${props.thread.threadId}`} />
     </If>
   );
 }

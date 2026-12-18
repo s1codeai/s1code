@@ -8053,6 +8053,10 @@ pr.targetChanged:
   en: "PR changed. Review the latest details."
   zh-CN: "拉取请求已变化，请重新核对。"
 
+pr.inMergeQueue:
+  en: "In merge queue"
+  zh-CN: "合并队列中"
+
 pr.queued:
   en: "Queued on GitHub. Refresh to check progress."
   zh-CN: "已在 GitHub 排队，请刷新查看进度。"
