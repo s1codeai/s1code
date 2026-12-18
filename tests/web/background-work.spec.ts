@@ -7,6 +7,7 @@ type Locale = "en" | "zh-CN";
 const copy = {
   en: {
     waiting: "Waiting",
+    working: "Working",
     resumed: "Resumed after the daemon restarted",
     dialog: "Background work",
     several: "2 background tasks",
@@ -16,6 +17,7 @@ const copy = {
   },
   "zh-CN": {
     waiting: "等待",
+    working: "进行中",
     resumed: "守护进程重启后已继续对话",
     dialog: "后台工作",
     several: "2 个后台任务",
@@ -112,7 +114,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     const mark = await start(page, locale, "background-subagent", "Review the parser in the background");
     await expect(page.getByTestId("background-work")).toContainText("Parser reviewer");
     await expect(page.getByTestId("background-elapsed")).toBeVisible();
-    await expect(mark).toHaveAttribute("aria-label", text.waiting);
+    await expect(mark).toHaveAttribute("aria-label", text.working);
     const badge = subagentBadge(page, `Review the parser in the background (${locale})`);
     await expect(badge).toHaveText("1");
     await expect(badge).toHaveAttribute("aria-label", text.badge);
@@ -127,6 +129,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     await page.getByTestId("background-work").click();
     await page.getByTestId("background-work-stop").click();
     await expect(page.getByTestId("background-work")).toHaveCount(0);
+    await expect(mark).not.toHaveAttribute("aria-label", text.working);
     await expect(mark).not.toHaveAttribute("aria-label", text.waiting);
     await expect(badge).toHaveCount(0);
     await archiveThread(page, `Review the parser in the background (${locale})`);

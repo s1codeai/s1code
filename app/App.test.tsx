@@ -290,7 +290,7 @@ for (const locale of ["en", "zh-CN"]) {
   });
 }
 
-test("a parent folds its subagents from the leading chevron without opening and keeps urgent children visible", async () => {
+test("a parent starts with its subagents folded, keeps urgent children visible, and unfolds from the leading chevron", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.press("id:nav-new");
@@ -302,31 +302,28 @@ test("a parent folds its subagents from the leading chevron without opening and 
   await app.waitFor("id:model-delegate", { state: "gone" });
   await app.type("id:new-input", "Delegate the review");
   await app.press("id:new-send");
-  await app.waitFor("id:sidebar >> text:Sandbox approvals", { timeout: 15000 });
-  await app.waitFor("id:sidebar >> label:Needs attention", { timeout: 15000 });
+  const parent = "id:sidebar >> label:Delegate the review";
+  await app.waitFor(`${parent} >> label:Needs attention`, { timeout: 15000 });
+  expect(app.shows("id:sidebar >> text:Sandbox approvals")).toBe(false);
   await app.press("id:nav-search");
   await app.type("id:search-command", "fix parser");
   await app.press("id:search-dialog >> text:fix parser");
   await app.waitFor("id:thread-title >> text:fix parser");
-  expect(app.shows("label:Collapse subagents")).toBe(false);
-  const parent = "id:sidebar >> label:Delegate the review";
-  await app.hover(`${parent} >> id:row-leading`);
-  await app.press("label:Collapse subagents");
-  await app.waitFor("id:sidebar >> text:Sandbox approvals", { state: "gone" });
-  expect(app.shows("id:thread-title >> text:fix parser")).toBe(true);
-  await app.waitUntil(() => JSON.parse(app.storage()["sidebar.folded"] ?? "[]").length === 1);
-  await app.hover("id:sidebar >> text:fix parser");
-  await app.waitFor(`${parent} >> label:Needs attention`);
   await app.hover(`${parent} >> text:Delegate the review`);
   await app.waitFor("id:hint-text >> text:2 pending approval");
-  expect(app.shows(`${parent} >> label:Needs attention`)).toBe(true);
   expect(app.shows("label:Expand subagents")).toBe(false);
   await app.hover(`${parent} >> id:row-leading`);
-  await app.waitFor("label:Expand subagents");
+  await app.press("label:Expand subagents");
+  await app.waitFor("id:sidebar >> text:Sandbox approvals");
+  expect(app.shows("id:thread-title >> text:fix parser")).toBe(true);
+  await app.waitUntil(() => JSON.parse(app.storage()["sidebar.expanded"] ?? "[]").length === 1);
+  await app.rightClick("id:sidebar >> text:Delegate the review");
+  await app.press("id:thread-menu-fold");
+  await app.waitFor("id:sidebar >> text:Sandbox approvals", { state: "gone" });
+  await app.waitUntil(() => JSON.parse(app.storage()["sidebar.expanded"] ?? "[]").length === 0);
   await app.rightClick("id:sidebar >> text:Delegate the review");
   await app.press("id:thread-menu-fold");
   await app.waitFor("id:sidebar >> text:Sandbox approvals");
-  await app.waitUntil(() => JSON.parse(app.storage()["sidebar.folded"] ?? "[]").length === 0);
   await app.press("id:sidebar >> text:Sandbox approvals");
   await app.waitFor("id:side-chat");
   await app.waitFor("id:side-composer");
@@ -584,6 +581,9 @@ test("a queued approval waits for a fresh decision", async () => {
   await app.type("id:new-input", "Review the pending requests");
   await app.press("id:new-send");
   await app.waitFor("id:conversation >> text:echo fake-inbox", { timeout: 15000 });
+  await app.hover("id:sidebar >> label:Review the pending requests >> id:row-leading");
+  await app.waitFor("label:Expand subagents", { timeout: 15000 });
+  await app.press("label:Expand subagents");
   await app.waitFor("label:Inbox child approval >> label:Needs attention", { timeout: 15000 });
   const child = "id:approval-dock >> text:Inbox child approval";
   const childFirst = app.shows(child);

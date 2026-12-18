@@ -60,14 +60,14 @@ function viewFrom(data: unknown): SidebarView {
   };
 }
 
-function foldedFrom(data: unknown): string[] {
+function expandedFrom(data: unknown): string[] {
   return Array.isArray(data) ? data.filter((entry): entry is string => typeof entry === "string") : [];
 }
 
 const viewState = persisted("sidebar.view", defaultView, json(viewFrom, defaultView));
 const seenState = signal<Seen>({ since: Date.now(), threads: {} });
 const collapsedState = persisted("sidebar.collapsed", false, flag);
-const foldedState = persisted<string[]>("sidebar.folded", [], json(foldedFrom, []));
+const expandedState = persisted<string[]>("sidebar.expanded", [], json(expandedFrom, []));
 const widthState = persisted<number | null>("sidebar.width", null, widthCodec);
 let seenLoaded = false;
 
@@ -80,11 +80,11 @@ export const setSidebarCollapsed = (collapsed: boolean) => collapsedState.set(co
 
 const sidebarThreadKey = (thread: ThreadView) => thread.envId === LOCAL ? thread.threadId : threadKey(thread);
 
-export const isFolded = (thread: ThreadView) => foldedState().includes(sidebarThreadKey(thread));
+export const isFolded = (thread: ThreadView) => !expandedState().includes(sidebarThreadKey(thread));
 
 export function toggleFolded(thread: ThreadView) {
   const key = sidebarThreadKey(thread);
-  foldedState.update((current) => (current.includes(key) ? current.filter((id) => id !== key) : [...current, key]));
+  expandedState.update((current) => (current.includes(key) ? current.filter((id) => id !== key) : [...current, key]));
 }
 
 const writeSeen = latestWrite((error) => console.error("Could not save read markers", error));
