@@ -48,7 +48,8 @@ import { Checkbox } from "../../../ui/Checkbox";
 import { Dialog } from "../../../ui/Dialog";
 import { Glyph, type GlyphKind } from "../../../ui/Glyph";
 import { Segmented } from "../../../ui/Segmented";
-import { SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
+import { SettingBlock, SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
+import { SkeletonBar } from "../../../ui/Skeleton";
 import { Switch } from "../../../ui/Switch";
 import { TextField } from "../../../ui/TextField";
 import { Pressable } from "../../../ui/Pressable";
@@ -549,65 +550,65 @@ export function SharingPage() {
   return (
     <View testID="settings-page-sharing">
       <SettingsHeader title={t("settings.page.sharing")} titleTrailing={<SettingsScope machineTestID="sharing-target" />} />
-      <If when={current()} else={<SettingGroup><Row entry={rows.target} title={access.loading() ? t("sharing.loading") : failureText(null)} /></SettingGroup>}>
-        {(view) => (
-          <If when={!view().error} else={
-            <SettingGroup>
-              <Row entry={rows.target} title={failureText(view().error)} description={t("sharing.noAccessHint")} testID="sharing-no-access" />
-            </SettingGroup>
-          }>
-            <SettingGroup label={t("sharing.reach", { name: machineName() })} testID="sharing-machine">
-              <If when={targetEnv() === LOCAL ? view().networkAccess : undefined}>
-                {(network) => <NetworkRow envId={targetEnv()} access={network()} machine={machineName()} />}
-              </If>
-              <If when={view().canConfigureServe}>
-                <Row entry={rows.tailscale} description={t("sharing.tailscaleHint")} leading={<Glyph kind={tailnetServed() ? "success" : "ring"} />}>
-                  <Switch
-                    testID="sharing-tailscale"
-                    label={rows.tailscale.label()}
-                    checked={tailnetServed()}
-                    onChange={(checked) => after(setTailscaleServe(targetEnv(), checked))}
-                  />
-                </Row>
-              </If>
-              <ConnectRows envId={targetEnv()} host={host} />
-            </SettingGroup>
-            <Target entry={rows.clients}>
-            <SettingGroup
-              label={t("sharing.clients")}
-              testID="sharing-clients"
-              trailing={
-                <>
-                  <If when={others().length > 0}>
-                    <Target entry={rows.revokeOthers}>
-                      <Button label={rows.revokeOthers.label()} onPress={() => after(revokeOtherClients(targetEnv()))} testID="sharing-revoke-others" />
-                    </Target>
-                  </If>
-                  <Target entry={rows.create}>
-                    <Button variant="outline" icon="plus" label={rows.create.label()} onPress={() => creating.set(targetEnv())} testID="sharing-create" />
-                  </Target>
-                </>
-              }
-            >
-              <If when={count() > 0} else={<SettingRow title={t("sharing.noClients")} description={t("sharing.noClientsHint")} testID="sharing-clients-empty" />}>
-                <Each of={connectDevices.pending()} key={(device) => device.key}>
-                  {(device) => <ConnectDeviceRow envId={targetEnv()} device={device()} host={host} revoke={connectDevices.revoke} />}
-                </Each>
-                <Each of={view().links} key={(link) => link.id}>
-                  {(link) => <LinkRow envId={targetEnv()} link={link()} />}
-                </Each>
-                <Each of={view().clients} key={(client) => client.id}>
-                  {(client) => <ClientRow envId={targetEnv()} client={client()} />}
-                </Each>
-                <Each of={connectDevices.approved()} key={(device) => device.key}>
-                  {(device) => <ConnectDeviceRow envId={targetEnv()} device={device()} host={host} revoke={connectDevices.revoke} />}
-                </Each>
-              </If>
-            </SettingGroup>
-            </Target>
-            <RevokeDeviceDialog request={connectDevices.revoking()} host={host} onClose={() => connectDevices.revoking.set(null)} />
+      <If when={access.loading() || (current() && !current()?.error)} else={
+        <SettingGroup>
+          <Row entry={rows.target} title={failureText(current()?.error)} description={t("sharing.noAccessHint")} testID="sharing-no-access" />
+        </SettingGroup>
+      }>
+        <SettingGroup label={t("sharing.reach", { name: machineName() })} testID="sharing-machine">
+          <If when={targetEnv() === LOCAL ? current()?.networkAccess : undefined}>
+            {(network) => <NetworkRow envId={targetEnv()} access={network()} machine={machineName()} />}
           </If>
-        )}
+          <If when={current()?.canConfigureServe}>
+            <Row entry={rows.tailscale} description={t("sharing.tailscaleHint")} leading={<Glyph kind={tailnetServed() ? "success" : "ring"} />}>
+              <Switch
+                testID="sharing-tailscale"
+                label={rows.tailscale.label()}
+                checked={tailnetServed()}
+                onChange={(checked) => after(setTailscaleServe(targetEnv(), checked))}
+              />
+            </Row>
+          </If>
+          <If when={current()} else={<SettingRow title={t("connect.title")} />}>
+            <ConnectRows envId={targetEnv()} host={host} />
+          </If>
+        </SettingGroup>
+        <Target entry={rows.clients}>
+          <SettingGroup
+            label={t("sharing.clients")}
+            testID="sharing-clients"
+            trailing={
+              <>
+                <If when={others().length > 0}>
+                  <Target entry={rows.revokeOthers}>
+                    <Button label={rows.revokeOthers.label()} onPress={() => after(revokeOtherClients(targetEnv()))} testID="sharing-revoke-others" />
+                  </Target>
+                </If>
+                <Target entry={rows.create}>
+                  <Button variant="outline" icon="plus" label={rows.create.label()} disabled={!current()} onPress={() => creating.set(targetEnv())} testID="sharing-create" />
+                </Target>
+              </>
+            }
+          >
+            <If when={access.loading()}><SettingBlock><SkeletonBar class="h-2 w-36" /></SettingBlock></If>
+            <If when={current() && count() === 0}><SettingRow title={t("sharing.noClients")} description={t("sharing.noClientsHint")} testID="sharing-clients-empty" /></If>
+            <If when={current() && count() > 0}>
+              <Each of={connectDevices.pending()} key={(device) => device.key}>
+                {(device) => <ConnectDeviceRow envId={targetEnv()} device={device()} host={host} revoke={connectDevices.revoke} />}
+              </Each>
+              <Each of={current()?.links ?? []} key={(link) => link.id}>
+                {(link) => <LinkRow envId={targetEnv()} link={link()} />}
+              </Each>
+              <Each of={current()?.clients ?? []} key={(client) => client.id}>
+                {(client) => <ClientRow envId={targetEnv()} client={client()} />}
+              </Each>
+              <Each of={connectDevices.approved()} key={(device) => device.key}>
+                {(device) => <ConnectDeviceRow envId={targetEnv()} device={device()} host={host} revoke={connectDevices.revoke} />}
+              </Each>
+            </If>
+          </SettingGroup>
+        </Target>
+        <RevokeDeviceDialog request={connectDevices.revoking()} host={host} onClose={() => connectDevices.revoking.set(null)} />
       </If>
       <If when={creating()}>
         {(envId) => <CreateLinkDialog envId={envId()} onClose={() => creating.set(null)} />}

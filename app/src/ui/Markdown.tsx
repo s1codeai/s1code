@@ -10,7 +10,6 @@ import { CodeResult, TableActions } from "./MarkdownResult";
 import { MERMAID, MermaidBlock } from "./Mermaid";
 import { ResultContext } from "./Result";
 import { bodyText, well } from "./styles";
-import { Txt } from "./Txt";
 
 export type MarkdownTag = TextViewCustomNode;
 
@@ -68,22 +67,21 @@ function MarkdownImage(props: { image: TextViewImage; resolve: MarkdownImageReso
     return url === failed() ? null : url;
   };
   return (
-    <If when={shown()} else={<If when={shown() === null}><Txt size="small" tone="4">{props.image.alt || t("detail.imageUnavailable")}</Txt></If>}>
+    <ImagePreview src={shown()} name={props.image.alt ?? ""} unavailable={props.image.alt ?? undefined} testID="markdown-image"
+      placeholder={<View class="max-w-full rounded-(--radius-box) bg-surface-1" style={imageStyle(props.image, size())} />}>
       {(url) => (
-        <ImagePreview src={url()} name={props.image.alt ?? ""} testID="markdown-image">
-          <Image
-            testID="markdown-image"
-            src={url()}
-            role="image"
-            accessibilityLabel={props.image.alt ?? ""}
-            class="max-w-full rounded-(--radius-box)"
-            style={{ ...imageStyle(props.image, size()), objectFit: "contain" }}
-            onLoad={({ size }) => measure(size)}
-            onError={() => failed.set(url())}
-          />
-        </ImagePreview>
+        <Image
+          testID="markdown-image"
+          src={url()}
+          role="image"
+          accessibilityLabel={props.image.alt ?? ""}
+          class="max-w-full rounded-(--radius-box)"
+          style={{ ...imageStyle(props.image, size()), objectFit: "contain" }}
+          onLoad={({ size }) => measure(size)}
+          onError={() => failed.set(url())}
+        />
       )}
-    </If>
+    </ImagePreview>
   );
 }
 

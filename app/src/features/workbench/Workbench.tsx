@@ -28,8 +28,6 @@ import {
   openWorkbench,
   pinPane,
   paneViewKey,
-  replacePane,
-  terminalPane,
   reopenClosedPane,
   selectWorkbenchPane,
   toggleWorkbenchMaximized,
@@ -435,10 +433,6 @@ export function Workbench(props: { overlay?: boolean }) {
                     threadId={currentThread()?.threadId ?? ""}
                     pane={terminal()}
                     terminalNumber={terminalNumber(terminal().id)}
-                    onReopen={(next) => {
-                      const owner = workbenchOwner();
-                      if (owner) replacePane(owner, terminal().id, terminalPane(next.terminalId));
-                    }}
                   />
                 </If>
               )}

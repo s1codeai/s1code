@@ -5,7 +5,7 @@ import { agentOf, allThreads, isOnline, threadKey, threadOf } from "../../store/
 import { cancelRun, composerDrafts, deleteThread, isDelivering, stageInitialMessage } from "../../store/threads";
 import { currentThread, forgePage } from "../../store/selection";
 import type { ThreadRef, ThreadView } from "../../store/types";
-import { openTerminal, terminalClose, terminalList, terminalWrite } from "../../store/terminal";
+import { openTerminal, pendingTerminalInput, terminalClose, terminalList } from "../../store/terminal";
 import { forkThread } from "../../store/workbench";
 import { askChoice, askConfirm } from "../../shared/confirm";
 import { report, reportAsync } from "../../shared/feedback";
@@ -91,21 +91,23 @@ export function launcherBlocked(kind: LauncherKind): string | null {
   return null;
 }
 
-async function launchTerminal(thread: ThreadView, reuse: boolean) {
+async function launchTerminal(thread: ThreadView, mode: "recent" | "new" | Extract<WorkbenchPane, { kind: "terminal" }>) {
   const owner = threadKey(thread);
   if (owner !== workbenchOwner() || launcherBlocked("terminal")) return;
-  if (reuse) {
+  if (mode === "recent") {
     const recent = recentPaneIds().find((id) => workbenchPanes().some((pane) => pane.kind === "terminal" && pane.id === id));
     if (recent) return selectWorkbenchPane(recent);
   }
-  let input = "";
-  const opening = startWorkbenchPane(owner, { kind: "terminal", terminalId: null, write: (text) => { input += text; } });
+  const input = pendingTerminalInput(thread.envId);
+  const previous = typeof mode === "string" ? undefined : mode;
+  const opening = startWorkbenchPane(owner, { kind: "terminal", terminalId: null, write: input.write }, previous?.id);
   const attach = (id: string) => {
     if (!opening.finish(terminalPane(id))) return false;
-    if (input) void reportAsync(terminalWrite(id, input, thread.envId));
+    const sent = input.flush(id);
+    if (sent) void reportAsync(sent);
     return true;
   };
-  if (reuse) {
+  if (mode === "recent") {
     const list = await terminalList(thread.threadId, thread.envId);
     if (!opening.present()) return;
     if (list.error) {
@@ -120,13 +122,19 @@ async function launchTerminal(thread: ThreadView, reuse: boolean) {
   }
   const summary = await openTerminal(thread.threadId, thread.envId);
   if (summary.error || !summary.terminalId) {
-    if (opening.finish()) report({ ok: false, code: summary.error ?? "internal" });
+    if (opening.finish(previous)) report({ ok: false, code: summary.error ?? "internal" });
     return;
   }
   if (!attach(summary.terminalId)) void reportAsync(terminalClose(summary.terminalId, thread.envId));
 }
 
-export const openRecentTerminal = (thread: ThreadView) => launchTerminal(thread, true);
+export const openRecentTerminal = (thread: ThreadView) => launchTerminal(thread, "recent");
+
+export function reopenTerminal() {
+  const thread = currentThread();
+  const pane = activeWorkbenchPane();
+  if (thread && pane?.kind === "terminal" && pane.terminalId) void launchTerminal(thread, pane);
+}
 
 function sideChatOf(thread: ThreadView | undefined, parent: ThreadView) {
   return thread?.envId === parent.envId && thread.parentThreadId === parent.threadId && isSideChat(thread) && !thread.archived;
@@ -250,7 +258,7 @@ export function launch(kind: LauncherKind) {
   if (!thread) return;
   if (kind === "pr" || kind === "linked") forgePage.set(null);
   if (kind === "changes" || kind === "files" || kind === "history" || kind === "linked" || kind === "crew") openWorkbench(kind);
-  else if (kind === "terminal") void launchTerminal(thread, false);
+  else if (kind === "terminal") void launchTerminal(thread, "new");
   else if (kind === "browser") void newBrowser(thread);
   else if (kind === "side") void newSideChat();
   else if (kind === "pr") openThreadPullRequests(thread);

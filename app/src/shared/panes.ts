@@ -47,7 +47,8 @@ const panesSignal = signal<WorkbenchPane[]>([]);
 const activePaneId = signal<string | null>(null);
 const chatFocus = signal<string[]>([]);
 const panelOpen = signal(false);
-const workbenchFile = signal<string | null>(null);
+type ChangeTarget = string | { firstConflict: true };
+const workbenchFile = signal<ChangeTarget | null>(null);
 const fileTargets = signal<Map<string, number>>(new Map());
 const workbenchMaximized = signal(false);
 const fileBack = signal<FileStop[]>([]);
@@ -232,7 +233,7 @@ const simplePanes = {
   crew: { id: "crew", kind: "crew" },
 } as const satisfies Record<string, WorkbenchPane>;
 
-export function openWorkbench(kind: keyof typeof simplePanes, file?: string) {
+export function openWorkbench(kind: keyof typeof simplePanes, file?: ChangeTarget) {
   if (kind === "changes") workbenchFile.set(file ?? null);
   openWorkbenchPane(simplePanes[kind]);
 }
@@ -432,7 +433,7 @@ export function removePanes(ids: Set<string>) {
 
 export const paneViewKey = (pane: WorkbenchPane) => "viewKey" in pane ? pane.viewKey ?? pane.id : pane.id;
 
-export function replacePane(owner: string, id: string, target?: WorkbenchPane, siblings: BrowserPane[] = []) {
+function replacePane(owner: string, id: string, target?: WorkbenchPane, siblings: BrowserPane[] = []) {
   const state = workbenchByThread().get(owner);
   const from = state?.panes.find((entry) => entry.id === id);
   if (!state || !from) return false;
@@ -440,7 +441,8 @@ export function replacePane(owner: string, id: string, target?: WorkbenchPane, s
     putTabs(owner, withoutPanes(state, new Set([id])));
     return true;
   }
-  const to = target.kind === "browser" || target.kind === "terminal" ? { ...target, viewKey: paneViewKey(from) } : target;
+  const to = target.kind === "browser" || (target.kind === "terminal" && target.terminalId !== null)
+    ? { ...target, viewKey: paneViewKey(from) } : target;
   const existing = new Set(state.panes.map((pane) => pane.id));
   const replacements = (siblings.length ? siblings : [target])
     .filter((pane) => !existing.has(pane.id))
@@ -454,9 +456,10 @@ export function replacePane(owner: string, id: string, target?: WorkbenchPane, s
 
 let nextOpening = 0;
 
-export function startWorkbenchPane(owner: string, opening: Opening) {
+export function startWorkbenchPane(owner: string, opening: Opening, replaceId?: string) {
   const id = `pending:${++nextOpening}` as const;
-  openWorkbenchPane({ ...opening, id }, owner);
+  if (replaceId) replacePane(owner, replaceId, { ...opening, id });
+  else openWorkbenchPane({ ...opening, id }, owner);
   return {
     present: () => workbenchByThread().get(owner)?.panes.some((pane) => pane.id === id) === true,
     finish: (pane?: WorkbenchPane, siblings?: BrowserPane[]) => replacePane(owner, id, pane, siblings),

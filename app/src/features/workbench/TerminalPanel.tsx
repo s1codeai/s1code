@@ -2,15 +2,15 @@ import { outputLinks, WebLinks } from "../thread/WebLinks";
 import { Clipboard, effect, platform, signal, View, type Point } from "nsh";
 import { t } from "nsh/i18n";
 import type { MenuItem as NativeMenuItem } from "nsh/desktop";
-import { latest, task } from "../../lib/reactive";
+import { latest } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
-import { openTerminal, terminalFeed, terminalResize, terminalWrite } from "../../store/terminal";
-import type { TerminalView } from "../../store/types";
+import { terminalFeed, terminalResize, terminalWrite } from "../../store/terminal";
+import { launcherBlocked, reopenTerminal } from "./actions";
 import { Button } from "../../ui/Button";
 import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
 import { Terminal } from "../../ui/Terminal";
 import { Txt } from "../../ui/Txt";
-import { copyFailed, copyText, report } from "../../shared/feedback";
+import { copyFailed, copyText } from "../../shared/feedback";
 import { showToast } from "../../ui/Toast";
 import { SelectionMenu, selectionActions } from "./SelectionMenu";
 import { terminalRecord, type SelectionRecord } from "./selection";
@@ -19,7 +19,7 @@ import type { TerminalPane } from "./tabs";
 
 type Exit = { code: number | null };
 
-export function TerminalPanel(props: { envId: string; threadId: string; pane: TerminalPane; terminalNumber: number; onReopen: (terminal: TerminalView) => void }) {
+export function TerminalPanel(props: { envId: string; threadId: string; pane: TerminalPane; terminalNumber: number }) {
   const exit = signal<Exit | null>(null);
   const selection = signal<SelectionRecord | null>(null);
   const actionSelection = signal<SelectionRecord | null>(null);
@@ -152,17 +152,6 @@ export function TerminalPanel(props: { envId: string; threadId: string; pane: Te
     ];
   };
 
-  const reopen = task(async () => {
-    const opened = await openTerminal(props.threadId, props.envId);
-    if (opened.error) {
-      report({ ok: false, code: opened.error });
-      return;
-    }
-    resetSelection();
-    feed.view()?.reset();
-    props.onReopen(opened);
-  });
-
   const terminal = () => (
     <View
       class="min-h-0 min-w-0 flex-1 flex-col"
@@ -224,7 +213,7 @@ export function TerminalPanel(props: { envId: string; threadId: string; pane: Te
             <Txt size="small" tone="3" grow>
               {ended().code === null ? t("terminal.ended") : t("terminal.exited", { code: String(ended().code) })}
             </Txt>
-            <Button label={t("terminal.reopen")} variant="outline" icon="refresh" busy={reopen.busy()} testID="terminal-reopen" onPress={() => void reopen()} />
+            <Button label={t("terminal.reopen")} variant="outline" icon="refresh" disabled={!!launcherBlocked("terminal")} testID="terminal-reopen" onPress={reopenTerminal} />
           </View>
         )}
       </If>

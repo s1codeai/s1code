@@ -1,6 +1,8 @@
 import { cleanup, openUrl, platform, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { providerSummary } from "../settings/providers/status";
+import { installGuides } from "../settings/providers/DriverTiles";
+import { openProviderSettings } from "../settings/providers/selection";
 import { failureText } from "../../shared/failures";
 import { reportAsync } from "../../shared/feedback";
 import {
@@ -17,6 +19,7 @@ import {
   turnOnProvider,
 } from "../../store/onboarding";
 import { LOCAL } from "../../store/session";
+import { agentSettings } from "../../store/settings";
 import type { AgentKind, AgentStatus, AgentView, AuthPhase, AuthView, FailureCode, InstallPhase, InstallView, SetupFailure } from "../../store/types";
 import { AgentLogo } from "../../ui/AgentLogo";
 import { Button } from "../../ui/Button";
@@ -29,7 +32,6 @@ import { CopyButton } from "../../shared/CopyButton";
 
 export const FIRST_CLASS: AgentKind[] = ["claude", "codex", "agy"];
 
-const builtInInstall = (kind: AgentKind) => FIRST_CLASS.includes(kind);
 const builtInSignIn = (kind: AgentKind) => FIRST_CLASS.includes(kind);
 const terminalSignIn = (kind: AgentKind) => kind === "pi" || kind === "opencode";
 
@@ -130,7 +132,7 @@ function AuthPanel(props: { agent: AgentView; view: AuthView }) {
 export function AgentSetupRow(props: { agent: AgentView; primary: boolean }) {
   const install = signal<InstallView | null>(null);
   const auth = signal<AuthView | null>(null);
-  const terminal = signal<string | null>(null);
+  const terminal = signal(false);
   const failure = signal<string | null>(null);
   const agentHint = () => {
     const phase = install()?.phase;
@@ -181,11 +183,9 @@ export function AgentSetupRow(props: { agent: AgentView; primary: boolean }) {
       await refreshProviders(LOCAL);
     }
   };
-  const runTerminal = async (step: "terminalInstall" | "terminalSignIn") => {
+  const runTerminal = () => {
     failure.set(null);
-    const view = await providerSetupTerminal(LOCAL, props.agent.agentId, step);
-    if (view.error) failure.set(failureText(view.error));
-    else terminal.set(view.terminalId);
+    terminal.set(true);
   };
   const cancel = () => {
     const installing = install();
@@ -194,23 +194,32 @@ export function AgentSetupRow(props: { agent: AgentView; primary: boolean }) {
     if (signing?.flowId) void reportSetup(cancelProviderAuth(LOCAL, props.agent.agentId, signing.flowId));
     install.set(null);
     auth.set(null);
-    terminal.set(null);
+    terminal.set(false);
   };
-  const busy = () => install() !== null || auth() !== null || terminal() !== null;
+  const busy = () => install() !== null || auth() !== null || terminal();
   const action = () => {
     const kind = props.agent.kind;
     const variant = props.primary ? "solid" : "outline";
     switch (props.agent.status) {
       case "disabled":
         return <Button variant={variant} label={t("welcome.agent.turnOn")} onPress={() => void turnOnProvider(LOCAL, props.agent.agentId, kind)} testID={`welcome-turn-on-${props.agent.agentId}`} />;
-      case "notInstalled":
-        return builtInInstall(kind)
-          ? <Button variant={variant} label={t("welcome.agent.install")} onPress={() => void runInstall()} testID={`welcome-install-${props.agent.agentId}`} />
-          : <Button variant="outline" icon="terminal" label={t("welcome.agent.install")} onPress={() => void runTerminal("terminalInstall")} testID={`welcome-install-${props.agent.agentId}`} />;
+      case "notInstalled": {
+        const agentId = props.agent.agentId;
+        const testID = `welcome-install-${agentId}`;
+        if (kind === "fake") return;
+        if (kind === "acp" || agentSettings(agentId, LOCAL).binaryPath.trim()) {
+          return <Button variant="outline" label={t("settings.provider.locate")} testID={testID}
+            onPress={() => openProviderSettings({ envId: LOCAL, agentId, action: "locate" })} />;
+        }
+        return FIRST_CLASS.includes(kind)
+          ? <Button variant={variant} label={t("welcome.agent.install")} onPress={() => void runInstall()} testID={testID} />
+          : <Button variant="outline" icon="external" label={t("settings.provider.installGuide")} testID={testID}
+              onPress={() => void openUrl(installGuides[kind])} />;
+      }
       case "unauthenticated":
         if (builtInSignIn(kind)) return <Button variant={variant} label={t("welcome.agent.signInAction")} onPress={() => void runAuth()} testID={`welcome-sign-in-${props.agent.agentId}`} />;
         return terminalSignIn(kind)
-          ? <Button variant={variant} icon="terminal" label={t("welcome.agent.signInAction")} onPress={() => void runTerminal("terminalSignIn")} testID={`welcome-sign-in-${props.agent.agentId}`} />
+          ? <Button variant={variant} icon="terminal" label={t("welcome.agent.signInAction")} onPress={runTerminal} testID={`welcome-sign-in-${props.agent.agentId}`} />
           : undefined;
       case "checking":
       case "ready":
@@ -236,10 +245,14 @@ export function AgentSetupRow(props: { agent: AgentView; primary: boolean }) {
       </View>
       <If when={auth()}>{(view) => <AuthPanel agent={props.agent} view={view()} />}</If>
       <If when={terminal()}>
-        {(id) => <LoginTerminal id={id()} envId={LOCAL} onExit={() => {
-          terminal.set(null);
-          void refreshProviders(LOCAL);
-        }} />}
+        <LoginTerminal envId={LOCAL} open={() => providerSetupTerminal(LOCAL, props.agent.agentId, "terminalSignIn")}
+          onError={(code) => {
+            failure.set(failureText(code));
+            terminal.set(false);
+          }} onExit={() => {
+            terminal.set(false);
+            void refreshProviders(LOCAL);
+          }} />
       </If>
     </View>
   );

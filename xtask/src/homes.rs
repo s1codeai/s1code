@@ -1271,12 +1271,21 @@ const HOMES: &[Home] = &[
     },
     Home {
         name: "terminal-stream",
-        pattern: r"\bClient\.onTerminal\(",
+        pattern: r"\b(?:Client\.onTerminal\(|function\s+pendingTerminalInput\b)",
         scan: APP,
         extensions: TSX,
         code: Code::All,
         homes: &["app/src/store/terminal.ts"],
-        fix: "show terminal output through `terminalFeed(id, options)`",
+        fix: "use terminalFeed and pendingTerminalInput from store/terminal",
+    },
+    Home {
+        name: "workbench-terminal-open",
+        pattern: r"\bopenTerminal\(",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/features/workbench/actions.ts"],
+        fix: "open and restart terminal panes through the workbench actions",
     },
     Home {
         name: "thread-model-display",
@@ -1511,6 +1520,16 @@ mod tests {
     #[test]
     fn regression_rules_separate_failures_from_intentional_operations() {
         for (name, bad, good) in [
+            (
+                "terminal-stream",
+                "function pendingTerminalInput(env) {}",
+                "const input = pendingTerminalInput(env)",
+            ),
+            (
+                "workbench-terminal-open",
+                "await openTerminal(thread, env)",
+                "reopenTerminal()",
+            ),
             (
                 "workbench-opening",
                 "function startWorkbenchPane() {}",

@@ -88,40 +88,42 @@ export function HtmlRenderBlock(props: { itemId: string }) {
         }
       >
         {(html) => (
-          <>
-            <RenderFrame
-              testID={scopedTestId(scope, "render-frame")}
-              onHoverChange={pointer.change}
-              onQuoteChange={text => {
-                const key = identity();
-                snapshot.set(key && text ? { key, text } : null);
-              }}
-              document={html()}
-              label={title()}
-              height={height()}
-              onHeight={(value) => {
-                const key = identity();
-                if (key) rememberRecent(heights, key, value, 200);
-              }}
-              fitHeight={RENDER_MAX_FIT_HEIGHT}
-              scrollable
-              fallback={unavailable()}
-            />
-            <ResultActions title={title()} format="html" testID={scopedTestId(scope, "render")} pinned={pointer.hovered()}
-              quoteText={quote}
-              preview={size => (
-                <RenderFrame testID={scopedTestId(scope, "render-enlarged")} document={html()} label={title()}
-                  height={size().height} fitHeight={size().height} scrollable fallback={unavailable()} />
-              )}>
-                <IconButton icon="workbench" label={t("browser.openPanel")} size={24} iconSize={14} testID={scopedTestId(scope, "render-open-panel")}
-                  onPress={() => {
-                    const ref = scope.selection();
-                    const id = render()?.attachmentId;
-                    if (ref && id) openRenderedPage(ref, id, title());
-                  }} />
-            </ResultActions>
-          </>
+          <RenderFrame
+            testID={scopedTestId(scope, "render-frame")}
+            onHoverChange={pointer.change}
+            onQuoteChange={text => {
+              const key = identity();
+              snapshot.set(key && text ? { key, text } : null);
+            }}
+            document={html()}
+            label={title()}
+            height={height()}
+            onHeight={(value) => {
+              const key = identity();
+              if (key) rememberRecent(heights, key, value, 200);
+            }}
+            fitHeight={RENDER_MAX_FIT_HEIGHT}
+            scrollable
+            fallback={unavailable()}
+          />
         )}
+      </If>
+      <If when={identity() && !page.error()}>
+        <ResultActions title={title()} format="html" testID={scopedTestId(scope, "render")} pinned={pointer.hovered()}
+          quoteText={quote}
+          preview={size => (
+            <If when={document()} else={<If when={page.error()}>{unavailable()}</If>}>
+              {(html) => <RenderFrame testID={scopedTestId(scope, "render-enlarged")} document={html()} label={title()}
+                height={size().height} fitHeight={size().height} scrollable fallback={unavailable()} />}
+            </If>
+          )}>
+          <IconButton icon="workbench" label={t("browser.openPanel")} size={24} iconSize={14} testID={scopedTestId(scope, "render-open-panel")}
+            onPress={() => {
+              const ref = scope.selection();
+              const id = render()?.attachmentId;
+              if (ref && id) openRenderedPage(ref, id, title());
+            }} />
+        </ResultActions>
       </If>
     </View>
   );

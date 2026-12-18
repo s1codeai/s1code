@@ -1,11 +1,11 @@
-import { resource, signal } from "nsh";
+import { computed, resource, signal } from "nsh";
 import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { visibleTimer } from "../../lib/windowFocus";
 import { canWriteSourceControl, environmentOf, isLive, isOnline, LOCAL, rootOf, workspacesIn } from "../../store/session";
 import { currentThread } from "../../store/selection";
-import type { ThreadView, GitActionInfoView, GitActionProgressView, GitActionView, GitDiffFileView, GitPullResultView, GitPullStatus, GitQuickAction, GitStackedActionOptions } from "../../store/types";
+import type { ThreadView, GitActionInfoView, GitActionProgressView, GitActionView, GitPullResultView, GitPullStatus, GitQuickAction, GitStackedActionOptions } from "../../store/types";
 import { gitActionInfo, gitCommitMessage, gitDiff, gitProgress, gitPull, gitRunStackedAction, newGitActionId, onGitAutoPull, onGitProgress } from "../../store/workbench";
 import type { IconName } from "../../ui/icons";
 import { showToast } from "../../ui/Toast";
@@ -198,12 +198,25 @@ export function createGitActions(thread: () => ThreadView) {
     elapsed.set(0);
     elapsedTimer.every(1000, () => elapsed.set(Math.floor((Date.now() - started) / 1000)));
   };
-  const files = signal<GitDiffFileView[]>([]);
   const selected = signal<string[]>([]);
   const message = signal("");
   const result = signal<GitActionView | null>(null);
   const confirmedDefault = signal(false);
   const retryBranch = signal<string | null>(null);
+  const preview = resource(computed(() => retryBranch() ? null : target()), async (dialog) => ({
+    dialog, diff: await gitDiff(dialog.thread, { scope: "uncommitted", ignoreWhitespace: false, statOnly: true }),
+  }));
+  const diff = computed(() => {
+    const value = preview();
+    return value && value.dialog === target() ? value.diff : undefined;
+  });
+  const files = () => diff()?.files ?? [];
+  const fileError = () => {
+    if (preview.error()) return failureText(null);
+    const code = diff()?.error;
+    return code ? failureText(code) : null;
+  };
+  watch(diff, (view) => selected.set(view?.files.map((file) => file.path) ?? []));
   const lastPush = signal<{ key: string; actionId: string; output: GitActionView } | null>(null);
   const currentPush = () => lastPush()?.key === checkoutKey() ? lastPush() : null;
   const output = () => currentPush()?.output;
@@ -257,7 +270,8 @@ export function createGitActions(thread: () => ThreadView) {
   const hasCommitSelection = () => {
     const review = target();
     const current = info();
-    return Boolean(review && current?.canCommit && current.branch === review.info.branch && isCurrent(review.key))
+    return Boolean(diff() && !fileError() && review && current?.canCommit && current.branch === review.info.branch
+      && current.merging === review.info.merging && isCurrent(review.key))
       && !current?.unresolvedConflicts && !review?.info.unresolvedConflicts
       && result()?.reason !== "index_sync_failed" && result()?.reason !== "commit_result_unknown"
       && (selected().length > 0 || review?.info.merging === true);
@@ -266,24 +280,16 @@ export function createGitActions(thread: () => ThreadView) {
   const canCommitSelection = () => hasCommitSelection() && (message().trim().length > 0 || info()?.canGenerate === true);
   const canSubmit = () => !busy() && canCommitSelection();
 
-  const loadFiles = async (action: CommitAction) => {
+  const openCommit = () => {
     const current = checkout();
     const options = info();
-    if (!options?.canCommit || !isCurrent(current.key)) return;
-    const diff = await gitDiff(current.thread, { scope: "uncommitted", ignoreWhitespace: false, statOnly: true });
-    if (!isCurrent(current.key)) return;
-    if (diff.error) {
-      showToast(() => failureText(diff.error), { tone: "error" });
-      return;
-    }
-    if (info() !== options) return;
-    files.set(diff.files);
-    selected.set(diff.files.map((file) => file.path));
+    if (!options?.canCommit || !isCurrent(current.key) || activeProgress()) return;
+    actionIds.set([]);
     result.set(null);
     message.set("");
     confirmedDefault.set(false);
     retryBranch.set(null);
-    target.set({ ...current, info: options, action });
+    target.set({ ...current, info: options, action: "commit" });
   };
 
   const generate = async () => {
@@ -469,13 +475,10 @@ export function createGitActions(thread: () => ThreadView) {
     if (action === "diverged") return openWorkbench("history");
     if (action === "detached") return openBranchPicker(thread());
     if (action === "conflicts") {
-      const { key, thread: active } = checkout();
-      const diff = await gitDiff(active, { scope: "uncommitted", ignoreWhitespace: false, statOnly: true });
-      if (key !== checkoutKey() || ready !== info()) return;
       requestDiffScope("uncommitted");
-      return openWorkbench("changes", diff.files.find((file) => file.status === "conflicted")?.path);
+      return openWorkbench("changes", { firstConflict: true });
     }
-    if (action === "commit" && (!ready.canGenerate || ready.merging)) return loadFiles(action);
+    if (action === "commit" && (!ready.canGenerate || ready.merging)) return openCommit();
     if (action === "commit" || action === "commitPush" || action === "commitPushPr") return quickCommit(action, ready);
     if (action === "push") return publishOnly("push");
     if (action === "createPr" || action === "pushCreatePr") return publishOnly("createPr");
@@ -510,6 +513,9 @@ export function createGitActions(thread: () => ThreadView) {
     target,
     dialogInfo,
     files,
+    fileError,
+    readingFiles: preview.loading,
+    retryFiles: preview.refetch,
     selected,
     message,
     result,
@@ -524,7 +530,7 @@ export function createGitActions(thread: () => ThreadView) {
     allSelected,
     canSubmit,
     canGenerateMessage,
-    commitOnly: () => work(() => loadFiles("commit")),
+    commitOnly: () => { if (!busy()) openCommit(); },
     pushOnly: () => work(() => publishOnly("push")),
     createPr: () => work(() => publishOnly("createPr")),
     generate: () => work(generate),

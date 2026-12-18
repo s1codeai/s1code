@@ -399,9 +399,8 @@ impl Client {
         live::configure(sys);
         live::remote::preview(raw_link, None, None).await
     }
-    pub async fn open_pairing_url(raw: String, sys: System) -> Option<IncomingPairing> {
-        live::configure(sys);
-        live::remote::open_incoming(raw).await
+    pub fn open_pairing_url(raw: String) -> Option<IncomingPairing> {
+        live::remote::open_incoming(&raw)
     }
     pub async fn preview_pairing(
         address_or_link: String,

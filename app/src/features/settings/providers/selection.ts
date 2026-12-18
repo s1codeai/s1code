@@ -1,5 +1,7 @@
 import { signal } from "nsh";
-import { targetRow } from "../navigation";
+import { setSettingsOpen } from "../../../shared/dialogs";
+import { setSettingsTarget } from "../../environments/target";
+import { openSetting, targetRow } from "../navigation";
 import type { SettingEntry } from "../rows";
 
 export type ProviderAction = "signIn" | "locate";
@@ -17,6 +19,15 @@ export function addProvider() {
 export function selectProvider(id: string, action?: ProviderAction) {
   targetRow.set(null);
   providerPage.set({ type: "detail", id, action });
+}
+
+export function openProviderSettings(target?: { envId: string; agentId: string; action?: ProviderAction }) {
+  if (target) {
+    setSettingsTarget(target.envId);
+    selectProvider(target.agentId, target.action);
+  } else showProviders();
+  openSetting("providers");
+  setSettingsOpen(true);
 }
 
 export function forProvider(agent: { agentId: string; name: string }, entry: SettingEntry): SettingEntry {
