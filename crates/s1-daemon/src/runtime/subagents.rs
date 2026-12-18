@@ -52,11 +52,9 @@ impl Runtime {
         if !known && self.tools.contains_key(&key) {
             self.emit_tool(&key);
         }
-        if matches!(update, SubagentUpdate::Started { .. }) {
-            return;
-        }
         handle(&self.shared, &child).send(Command::Mirror {
             parent: self.thread_id.clone(),
+            parent_item: self.tools.get(&key).map(|tool| tool.item_id.clone()),
             proxy: self.conn.as_ref().map(|c| c.commands.clone()),
             update,
         });
@@ -70,27 +68,25 @@ impl Runtime {
         if let Some(child) = self.subagents.get(key) {
             return Some(child.clone());
         }
-        let (title, model) = match update {
-            SubagentUpdate::Started { title, model } => (title.clone(), model.clone()),
-            SubagentUpdate::Prompt(_) | SubagentUpdate::Event(_) => (None, None),
+        let (launch, title, model) = match update {
+            SubagentUpdate::Started { title, model } => (key, title.clone(), model.clone()),
+            SubagentUpdate::Resumed { launch_key } => (launch_key.as_str(), None, None),
+            SubagentUpdate::Prompt(_) | SubagentUpdate::Event(_) => (key, None, None),
         };
-        let parent = self.store().thread(&self.thread_id).ok()?;
+        if let Some(child) = self.subagents.get(launch).cloned() {
+            self.subagents.insert(key.to_owned(), child.clone());
+            return Some(child);
+        }
         let title = title
             .or_else(|| match self.tools.get(key).map(|t| &t.body) {
                 Some(ItemBody::Generic { target, .. }) => target.clone(),
                 _ => None,
             })
             .unwrap_or_default();
-        let created = self.store().create_thread(
-            NewThread {
-                title,
-                model_id: model.or(parent.model_id.clone()),
-                effort: None,
-                service_tier: None,
-                ..NewThread::child_of(&parent, Actor::Agent, CreationSource::Provider)
-            },
-            now_ms(),
-        );
+        let created = self.store().thread(&self.thread_id).and_then(|parent| {
+            self.store()
+                .native_child(&parent, launch, title, model, now_ms())
+        });
         let child = match created {
             Ok(child) => child,
             Err(err) => {
@@ -98,10 +94,11 @@ impl Runtime {
                 return None;
             }
         };
-        let placed = self.store().inherit_checkout(&child.thread_id, &parent);
-        self.shared
-            .hub
-            .thread_upserted(placed.as_ref().unwrap_or(&child));
+        self.shared.hub.thread_upserted(&child);
+        if launch != key {
+            self.subagents
+                .insert(launch.to_owned(), child.thread_id.clone());
+        }
         self.subagents
             .insert(key.to_owned(), child.thread_id.clone());
         Some(child.thread_id)
@@ -115,7 +112,7 @@ impl Runtime {
         body: &ItemBody,
     ) -> ItemBody {
         let ItemBody::Generic {
-            action: ActionCode::Delegate,
+            action: ActionCode::Call | ActionCode::Delegate,
             target,
             result,
             ..
@@ -158,7 +155,11 @@ impl Runtime {
         else {
             return;
         };
-        let mut item = match self.store().latest_delegation(&parent, &self.thread_id) {
+        let row = match self.mirror_item.take() {
+            Some(id) => self.store().item(&parent, &id),
+            None => self.store().latest_delegation(&parent, &self.thread_id),
+        };
+        let mut item = match row {
             Ok(Some(item)) => item,
             Ok(None) => return,
             Err(error) => {
@@ -174,16 +175,21 @@ impl Runtime {
             | StopReason::MaxTurnRequests
             | StopReason::Refusal => (ItemStatus::Completed, DelegationStatus::Completed),
         };
-        if let ItemBody::Delegation {
+        let ItemBody::Delegation {
             task_status,
             conclusion,
+            child_thread_id,
             ..
         } = &mut item.body
-        {
-            *task_status = settled;
-            if message.is_some() {
-                *conclusion = message;
-            }
+        else {
+            return;
+        };
+        if child_thread_id.as_ref() != Some(&self.thread_id) {
+            return;
+        }
+        *task_status = settled;
+        if message.is_some() {
+            *conclusion = message;
         }
         item.status = status;
         item.updated_at = now_ms();
@@ -210,6 +216,7 @@ impl Runtime {
             if let Some(runtime) = self.shared.runtimes.locked().get(&child) {
                 runtime.send(Command::Mirror {
                     parent: self.thread_id.clone(),
+                    parent_item: None,
                     proxy: None,
                     update: SubagentUpdate::Event(Box::new(ended.clone())),
                 });
@@ -220,6 +227,7 @@ impl Runtime {
     pub(super) fn on_mirror(
         &mut self,
         parent: ThreadId,
+        parent_item: Option<ItemId>,
         proxy: Option<mpsc::UnboundedSender<DriverCommand>>,
         update: SubagentUpdate,
     ) {
@@ -230,9 +238,11 @@ impl Runtime {
             self.proxy = proxy;
         }
         match update {
-            SubagentUpdate::Started { .. } => {}
+            SubagentUpdate::Started { .. } | SubagentUpdate::Resumed { .. } => {
+                self.begin_mirror(parent_item);
+            }
             SubagentUpdate::Prompt(text) => {
-                self.begin_mirror();
+                self.begin_mirror(parent_item);
                 self.mirror_prompt(parent, text);
             }
             SubagentUpdate::Event(event) => match *event {
@@ -257,16 +267,19 @@ impl Runtime {
                 | DriverEvent::Context(_)
                 | DriverEvent::Question { .. }
                 | DriverEvent::QuestionWithdrawn { .. }) => {
-                    self.begin_mirror();
+                    self.begin_mirror(parent_item);
                     self.on_driver_event(event);
                 }
             },
         }
     }
 
-    pub(super) fn begin_mirror(&mut self) {
+    fn begin_mirror(&mut self, parent_item: Option<ItemId>) {
         if self.open_driver_turn() {
             self.mirroring = true;
+            self.mirror_item = parent_item;
+        } else if self.mirroring && self.mirror_item.is_none() {
+            self.mirror_item = parent_item;
         }
     }
 

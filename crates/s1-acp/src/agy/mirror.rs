@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use s1_protocol::event::{StopReason, Usage};
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus};
+use s1_protocol::model::{Timestamp, parse_timestamp};
 use s1_provider::json::owned_text_of;
 use s1_provider::{DriverEvent, EventSink, SubagentUpdate};
 use serde_json::Value;
@@ -62,6 +63,9 @@ struct Launch {
     said: HashSet<String>,
     owned: HashSet<String>,
     report: Option<String>,
+    resumed_at: Option<Timestamp>,
+    instructed_at: Option<Timestamp>,
+    sent: Vec<String>,
 }
 
 impl Launch {
@@ -76,6 +80,9 @@ impl Launch {
             said: HashSet::new(),
             owned: HashSet::new(),
             report: None,
+            resumed_at: None,
+            instructed_at: None,
+            sent: Vec::new(),
         }
     }
 
@@ -88,6 +95,10 @@ impl Launch {
             match entry {
                 Entry::Prompt { key, text } => {
                     if self.said.insert(key) {
+                        if let Some(index) = self.sent.iter().position(|p| p == &text) {
+                            self.sent.remove(index);
+                            continue;
+                        }
                         events.emit(DriverEvent::Subagent {
                             key: self.key.clone(),
                             update: SubagentUpdate::Prompt(text),
@@ -221,8 +232,69 @@ impl Subagents {
         !self.launches.is_empty()
     }
 
+    pub(crate) fn owns_tool(&self, id: &str) -> bool {
+        id.split_once(':')
+            .is_some_and(|(child, _)| self.owners.contains_key(child))
+    }
+
     fn launch_mut(&mut self, key: &str) -> Option<&mut Launch> {
         self.launches.iter_mut().find(|launch| launch.key == key)
+    }
+
+    pub(crate) fn follow_up(&mut self, id: &str, update: &Value, events: &EventSink) {
+        if update["status"] != "completed"
+            || update["_meta"]["is_mcp_tool_call"] == true
+            || !(update["name"] == "send_message"
+                || matches!(
+                    update["title"].as_str(),
+                    Some("Run send_message" | "Running send_message" | "Run send_message?")
+                ))
+        {
+            return;
+        }
+        let input = &update["rawInput"];
+        let Some(child) = input["Recipient"]
+            .as_str()
+            .or_else(|| input["recipient"].as_str())
+            .filter(|id| transcript::is_native_id(id) && self.claimed.contains(*id))
+        else {
+            return;
+        };
+        let Some(brain) = self.profile.as_mut().and_then(|p| p.brain(&self.parent)) else {
+            return;
+        };
+        let Some(sent) = transcript::follow_up(&brain, &self.parent, child, id) else {
+            return;
+        };
+        let launch = if let Some(active) = self
+            .launches
+            .iter_mut()
+            .find(|l| l.child.as_deref() == Some(child))
+        {
+            active
+        } else {
+            let mut launch = Launch::new(id, None);
+            launch.child = Some(child.to_owned());
+            launch.resumed_at = Some(sent.at);
+            self.owners.insert(child.to_owned(), id.to_owned());
+            events.emit(DriverEvent::Subagent {
+                key: id.to_owned(),
+                update: SubagentUpdate::Resumed {
+                    launch_key: sent.launch_key,
+                },
+            });
+            self.launches.push_mut(launch)
+        };
+        if launch.instructed_at.is_some_and(|at| at >= sent.at) {
+            return;
+        }
+        launch.instructed_at = Some(sent.at);
+        launch.report = None;
+        launch.sent.push(sent.text.clone());
+        events.emit(DriverEvent::Subagent {
+            key: launch.key.clone(),
+            update: SubagentUpdate::Prompt(sent.text),
+        });
     }
 
     pub(crate) fn launch(&mut self, id: &str, update: &Value, events: &EventSink) {
@@ -254,7 +326,7 @@ impl Subagents {
         if let Some(key) = self.owners.get(child) {
             return Some(key.clone());
         }
-        if self.claimed.contains(child) {
+        if !transcript::is_native_id(child) || self.claimed.contains(child) {
             return None;
         }
         let open = |launch: &&mut Launch| launch.child.is_none();
@@ -347,25 +419,45 @@ impl Subagents {
             let Some(child) = launch.child.clone() else {
                 continue;
             };
-            let steps = transcript::read_steps(&transcript::transcript_path(&brain, &child));
+            if launch.instructed_at.is_some() && transcript::killed(&brain, &parent, &child) {
+                settled.push((launch.key.clone(), StopReason::Cancelled));
+                continue;
+            }
+            let mut steps = transcript::read_steps(&transcript::transcript_path(&brain, &child));
+            if let Some(start) = launch.resumed_at {
+                steps.retain(|step| {
+                    step.created_at.as_deref().and_then(parse_timestamp) >= Some(start)
+                });
+            }
             let projection = transcript::project(&child, &parent, &steps);
             launch.apply(projection.entries, events);
-            if projection.report.is_some() {
-                launch.report = projection.report;
-            }
+            launch.report = projection.report;
             let asking = self.requests.values().any(|owner| *owner == launch.key);
-            if projection.settled
+            if (projection.settled || (steps.is_empty() && launch.resumed_at.is_some()))
                 && !asking
-                && let Some(content) = transcript::reported(&brain, &parent, &child)
+                && let Some(content) =
+                    transcript::reported(&brain, &parent, &child, launch.instructed_at)
             {
-                if launch.report.is_none() {
+                if launch.report.is_none() || launch.instructed_at.is_some() && content.is_some() {
+                    if steps.is_empty()
+                        && let Some(text) = &content
+                    {
+                        launch.send(
+                            events,
+                            DriverEvent::TextDone {
+                                key: format!("{}:report", launch.key),
+                                channel: s1_protocol::event::DeltaChannel::Message,
+                                text: Some(text.clone()),
+                            },
+                        );
+                    }
                     launch.report = content;
                 }
-                settled.push(launch.key.clone());
+                settled.push((launch.key.clone(), StopReason::EndTurn));
             }
         }
-        for key in settled {
-            self.complete(&key, StopReason::EndTurn, tools, events);
+        for (key, stop) in settled {
+            self.complete(&key, stop, tools, events);
         }
     }
 
@@ -374,6 +466,10 @@ impl Subagents {
             return;
         };
         let launch = self.launches.remove(index);
+        self.requests.retain(|_, owner| owner != key);
+        if let Some(child) = &launch.child {
+            self.owners.remove(child);
+        }
         let cancelled = stop == StopReason::Cancelled;
         let stop = if cancelled {
             StopReason::Cancelled
@@ -403,14 +499,17 @@ impl Subagents {
         let keys: Vec<String> = self
             .launches
             .iter()
+            .filter(|launch| stop != StopReason::EndTurn || launch.instructed_at.is_none())
             .map(|launch| launch.key.clone())
             .collect();
         for key in keys {
             self.complete(&key, stop, tools, events);
         }
-        self.owners.clear();
-        self.requests.clear();
-        self.aliases.clear();
+        if self.launches.is_empty() {
+            self.owners.clear();
+            self.requests.clear();
+            self.aliases.clear();
+        }
     }
 }
 
@@ -476,6 +575,83 @@ mod tests {
             DriverEvent::Tool { key, .. } | DriverEvent::Approval(ApprovalRequest { tool_key: Some(key), .. })
                 if key.contains(':')
         )));
+    }
+
+    #[test]
+    fn a_delivered_follow_up_reopens_the_child_until_a_new_report_arrives() {
+        let base = tempfile::tempdir().unwrap();
+        let brain = base.path().join("antigravity-acp/brain");
+        let system = |id: &str| brain.join(id).join(".system_generated");
+        for path in [
+            "parent/.system_generated/subagents",
+            "parent/.system_generated/messages",
+            "child/.system_generated/messages",
+            "child/.system_generated/logs",
+        ] {
+            std::fs::create_dir_all(brain.join(path)).unwrap();
+        }
+        std::fs::write(
+            system("parent").join("subagents/child.json"),
+            r#"{"conversationId":"child","state":"SUBAGENT_STATE_ALIVE"}"#,
+        )
+        .unwrap();
+        for (key, name, content, at) in [
+            ("start", "invoke_subagent", "Check", "10:00:00"),
+            ("again", "send_message", "Retest", "10:04:00"),
+        ] {
+            let message = json!({"sender":"parent","recipient":"child","timestamp":format!("2026-12-06T{at}Z"),"content":content,
+                "sourceMetadata":{"tool":{"conversationId":"parent","toolCall":{"id":key,"name":name}}}});
+            std::fs::write(
+                system("child").join(format!("messages/{key}.json")),
+                message.to_string(),
+            )
+            .unwrap();
+        }
+        let report = |name: &str, at: &str| {
+            std::fs::write(system("parent").join(format!("messages/{name}.json")),json!({
+                "sender":"child","recipient":"parent","content":name,"timestamp":format!("2026-12-06T{at}Z")
+            }).to_string()).unwrap();
+        };
+        report("old", "10:01:00");
+        let log = system("child").join("logs/transcript.jsonl");
+        let old = json!({"step_index":1,"type":"PLANNER_RESPONSE","created_at":"2026-12-06T10:01:00Z","content":"old"});
+        std::fs::write(&log, old.to_string()).unwrap();
+        let mut agents = Subagents::new("parent", Profile::at(vec![base.path().into()]));
+        let (tx, mut events) = EventSink::channel();
+        let mut tools = HashMap::new();
+        let send = json!({"sessionUpdate":"tool_call","toolCallId":"again","name":"send_message",
+            "status":"completed","kind":"other","rawInput":{"Recipient":"child","Message":"Retest"}});
+        emit_update(&send, &tx, &mut tools, &mut agents);
+        agents.finish(StopReason::EndTurn, &tools, &tx);
+        assert!(agents.active());
+        let new = json!({"step_index":3,"type":"PLANNER_RESPONSE","created_at":"2026-12-06T10:05:00Z","content":"new"});
+        std::fs::write(&log, format!("{old}\n{new}\n")).unwrap();
+        agents.poll(&tools, &tx);
+        assert!(agents.active());
+        report("new", "10:05:01");
+        agents.poll(&tools, &tx);
+        assert!(!agents.active());
+        let updates: Vec<_> = std::iter::from_fn(|| events.try_recv().ok())
+            .filter_map(|e| match e {
+                DriverEvent::Subagent { key, update } if key == "again" => Some(update),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            matches!(updates.first(),Some(SubagentUpdate::Resumed{launch_key}) if launch_key=="start")
+        );
+        assert!(updates.contains(&SubagentUpdate::Prompt("Retest".into())));
+        let text: Vec<_> = updates
+            .iter()
+            .filter_map(|u| match u {
+                SubagentUpdate::Event(e) => match &**e {
+                    DriverEvent::TextDone { text, .. } => text.as_deref(),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        assert_eq!(text, ["new"]);
     }
 
     #[test]

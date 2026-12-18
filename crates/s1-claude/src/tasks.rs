@@ -197,15 +197,43 @@ pub struct TaskState {
     pub store: Option<PathBuf>,
 }
 
-pub fn task_store_dir(env: &Env, cwd: &Path, session_id: &str) -> Option<PathBuf> {
-    let config_dir = match env
+pub fn session_file(
+    root: &Path,
+    session_id: &str,
+    task_id: &str,
+    file: impl Fn(PathBuf) -> PathBuf,
+) -> Option<PathBuf> {
+    for id in [session_id, task_id] {
+        if id.is_empty()
+            || !id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+        {
+            return None;
+        }
+    }
+    let entries = std::fs::read_dir(root).ok()?;
+    for entry in entries.flatten() {
+        let candidate = file(entry.path().join(session_id));
+        if candidate.exists() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+pub fn config_dir(env: &Env, cwd: &Path) -> Option<PathBuf> {
+    match env
         .get("CLAUDE_CONFIG_DIR")
         .map(|d| d.trim())
         .filter(|d| !d.is_empty())
     {
-        Some(dir) => cwd.join(dir),
-        None => PathBuf::from(s1_provider::shell_env::home_from_env(env)?).join(".claude"),
-    };
+        Some(dir) => Some(cwd.join(s1_provider::expand_home(dir, env))),
+        None => Some(PathBuf::from(s1_provider::shell_env::home_from_env(env)?).join(".claude")),
+    }
+}
+
+pub fn task_store_dir(env: &Env, cwd: &Path, session_id: &str) -> Option<PathBuf> {
     let list_id = env
         .get("CLAUDE_CODE_TASK_LIST_ID")
         .map(|v| v.trim().to_owned())
@@ -221,7 +249,7 @@ pub fn task_store_dir(env: &Env, cwd: &Path, session_id: &str) -> Option<PathBuf
             }
         })
         .collect();
-    Some(config_dir.join("tasks").join(sanitized))
+    Some(config_dir(env, cwd)?.join("tasks").join(sanitized))
 }
 
 pub fn fresh_tasks(config: &SessionConfig, session_id: &str) -> TaskState {

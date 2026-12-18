@@ -191,6 +191,9 @@ impl ToolView<'_> {
                 ActionCode::Delegate,
                 input_str(self.input, &["description", "subagent_type", "prompt"]),
             ),
+            "sendmessage" => {
+                self.generic(ActionCode::Call, input_str(self.input, &["summary", "to"]))
+            }
             _ => self.generic(
                 ActionCode::Call,
                 input_str(

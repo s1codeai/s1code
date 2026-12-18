@@ -12,7 +12,7 @@ use s1_protocol::task::InteractionMode;
 use s1_provider::json::str_of;
 use s1_provider::{
     DriverCommand, DriverEvent, DriverHandle, EventSink, Prompt, SessionConfig, StartError,
-    TurnOptions, expand_home,
+    SubagentUpdate, TurnOptions, expand_home,
 };
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -221,7 +221,7 @@ impl Session {
             retired: Vec::new(),
             next_generation: 0,
             turn: None,
-            subagents: crate::subagent::Subagents::new(&config.cwd),
+            subagents: crate::subagent::Subagents::new(&config.cwd, &config.env),
             pending: Vec::new(),
             questions: Vec::new(),
             tasks,
@@ -239,6 +239,15 @@ impl Session {
         let events = self.subagents.close_before_turn_end(events);
         let mut ended = false;
         for event in events {
+            if let DriverEvent::Subagent {
+                key,
+                update: SubagentUpdate::Event(inner),
+            } = &event
+                && matches!(**inner, DriverEvent::TurnEnded { .. })
+            {
+                self.withdraw_pending(Some(key));
+                self.arm_idle();
+            }
             if matches!(event, DriverEvent::TurnEnded { .. }) {
                 ended = true;
             }
@@ -280,9 +289,7 @@ impl Session {
     fn cancel_subagents(&mut self) {
         let mut out = Vec::new();
         self.subagents.cancel_all(&mut out);
-        for event in out {
-            self.events.emit(event);
-        }
+        self.emit_all(out);
     }
 
     fn spawn_process(&mut self, resume: bool) -> std::io::Result<()> {
@@ -578,6 +585,7 @@ impl Session {
     }
 
     fn reset_session(&mut self) {
+        self.subagents = crate::subagent::Subagents::new(&self.config.cwd, &self.config.env);
         self.session_id = uuid_v4();
         self.has_turns = false;
         self.attachment_budget = Budget::default();
@@ -722,7 +730,7 @@ impl Session {
     }
 
     fn fail_hard(&mut self, detail: String) -> Flow {
-        self.withdraw_pending();
+        self.withdraw_pending(None);
         if let Some(mut turn) = self.turn.take() {
             for steer in std::mem::take(&mut turn.pending_steers) {
                 self.events.steer_rejected(steer.prompt);
@@ -799,7 +807,7 @@ impl Session {
     fn after_turn(&mut self) {
         self.turn = None;
         self.tails.retain(|key, _| self.detached.contains_key(key));
-        self.withdraw_pending();
+        self.withdraw_pending(None);
         self.request_context();
         self.arm_idle();
     }
@@ -933,7 +941,7 @@ impl Session {
             if self.background.clear() {
                 self.events.emit(DriverEvent::BackgroundTasks(Vec::new()));
             }
-            self.withdraw_pending();
+            self.withdraw_pending(None);
             if self.turn.is_some() {
                 self.finish_turn(StopReason::Cancelled, None, Usage::default());
             }
@@ -941,7 +949,7 @@ impl Session {
         }
         match self.classify_exit(&process, exit) {
             ExitClass::ResumeFailed(detail) => {
-                self.withdraw_pending();
+                self.withdraw_pending(None);
                 self.events.resume_failed(detail);
                 self.reset_session();
                 if let Err(error) = self.spawn_process(false) {

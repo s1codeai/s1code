@@ -898,7 +898,7 @@ mod tests {
             Self {
                 turn: Turn::new(Content::Text("prompt".into()), Path::new(CWD)),
                 tasks: TaskState::default(),
-                subagents: Subagents::new(Path::new(CWD)),
+                subagents: Subagents::new(Path::new(CWD), &Default::default()),
                 out: Vec::new(),
             }
         }
@@ -1362,7 +1362,7 @@ mod tests {
         );
         assert!(f.subagents.is_empty());
 
-        let mut subagents = Subagents::new(Path::new(CWD));
+        let mut subagents = Subagents::new(Path::new(CWD), &Default::default());
         let mut turn = Turn::new(Content::Text("p".into()), Path::new(CWD));
         let mut tasks = TaskState::default();
         let mut out = Vec::new();

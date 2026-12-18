@@ -123,6 +123,41 @@ fn driver(log: Log, source: mpsc::UnboundedSender<DriverEvents>) -> DriverHandle
                 DriverCommand::Interrupt => {
                     let _ = tx.send(DriverEvent::BackgroundTasks(vec![]));
                 }
+                DriverCommand::Prompt(Prompt { text, .. }) if text == "revise" => {
+                    for (key, prompt, reply) in [
+                        ("again", "Retest", "One error"),
+                        ("last", "Fix it", "Fixed"),
+                    ] {
+                        let _ = tx.send(DriverEvent::tool(
+                            key,
+                            ItemStatus::Completed,
+                            ItemBody::generic(
+                                ActionCode::Call,
+                                "SendMessage",
+                                Some(prompt.into()),
+                                None,
+                            ),
+                        ));
+                        for update in [
+                            SubagentUpdate::Resumed {
+                                launch_key: "sub".into(),
+                            },
+                            SubagentUpdate::Prompt(prompt.into()),
+                            SubagentUpdate::Event(Box::new(DriverEvent::TextDone {
+                                key: "reply".into(),
+                                channel: DeltaChannel::Message,
+                                text: Some(reply.into()),
+                            })),
+                            SubagentUpdate::Event(Box::new(ended(StopReason::EndTurn))),
+                        ] {
+                            let _ = tx.send(DriverEvent::Subagent {
+                                key: key.into(),
+                                update,
+                            });
+                        }
+                    }
+                    let _ = tx.send(ended(StopReason::EndTurn));
+                }
                 DriverCommand::Prompt(Prompt { text, .. }) if text.starts_with("background") => {
                     let wake = (text == "background-wake")
                         .then(|| {
@@ -565,6 +600,128 @@ async fn follow_ups_seed_a_native_subagent_thread_with_its_history_once() {
         assert!(!prompt.contains("never delivered"), "{prompt}");
         assert!(prompt.ends_with("anything else?"), "{prompt}");
     }
+}
+
+#[tokio::test]
+async fn immediate_follow_ups_settle_their_own_rows_in_one_child() {
+    let mut h = harness_for(AgentKind::Claude).await;
+    let parent = h.thread.clone();
+    h.send(&parent, "background").await;
+    h.until_turn_ends(&parent).await;
+    let child = h.child().thread_id;
+    h.until_row(&child, DelegationStatus::Completed).await;
+    h.engine.shutdown().await;
+    h.engine.recover().unwrap();
+    h.send(&parent, "revise").await;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let frame = h.events.recv().await.unwrap();
+            if let Some((id, ThreadEvent::Item { item })) = frame.thread_event()
+                && id == parent
+                && matches!(&item.body,ItemBody::Delegation{conclusion:Some(t),..} if t=="Fixed")
+            {
+                break;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    let reports: Vec<_> = h
+        .store
+        .timeline(&parent)
+        .unwrap()
+        .into_iter()
+        .filter_map(|item| match item.body {
+            ItemBody::Delegation {
+                child_thread_id,
+                conclusion,
+                ..
+            } => {
+                assert_eq!(child_thread_id.as_ref(), Some(&child));
+                conclusion
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(reports, ["Background review done", "One error", "Fixed"]);
+    let prompts: Vec<_> = h
+        .store
+        .timeline(&child)
+        .unwrap()
+        .into_iter()
+        .filter_map(|item| match item.body {
+            ItemBody::UserMsg { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(prompts, ["review in the background", "Retest", "Fix it"]);
+}
+
+#[tokio::test]
+async fn a_child_stopped_before_any_output_settles_the_parent_row() {
+    let mut h = harness().await;
+    let parent = h.thread.clone();
+    h.send(&parent, "manual").await;
+    let tx = h.next_driver().await;
+    tx.send(DriverEvent::WakeStarted).unwrap();
+    tx.send(DriverEvent::tool(
+        "sub",
+        ItemStatus::Running,
+        delegate(None),
+    ))
+    .unwrap();
+    tx.send(DriverEvent::Subagent {
+        key: "sub".into(),
+        update: SubagentUpdate::Started {
+            title: Some("Reviewer".into()),
+            model: None,
+        },
+    })
+    .unwrap();
+    tx.send(ended(StopReason::EndTurn)).unwrap();
+    h.until_turn_ends(&parent).await;
+    let child = h.child().thread_id;
+    tx.send(DriverEvent::subagent("sub", ended(StopReason::Cancelled)))
+        .unwrap();
+    h.until_row(&child, DelegationStatus::Cancelled).await;
+    assert!(h.store.thread(&parent).unwrap().background.is_empty());
+}
+
+#[tokio::test]
+async fn a_native_child_keeps_its_history_when_the_driver_reconnects() {
+    let mut h = harness().await;
+    let parent = h.thread.clone();
+    h.send(&parent, "background").await;
+    h.until_turn_ends(&parent).await;
+    let first = h.child();
+    h.until_row(&first.thread_id, DelegationStatus::Completed)
+        .await;
+    h.engine.shutdown().await;
+    h.engine.recover().unwrap();
+    h.send(&parent, "background").await;
+    h.until_turn_ends(&parent).await;
+    let linked: Vec<_> = h
+        .store
+        .timeline(&parent)
+        .unwrap()
+        .into_iter()
+        .filter_map(|item| match item.body {
+            ItemBody::Delegation {
+                child_thread_id, ..
+            } => child_thread_id,
+            _ => None,
+        })
+        .collect();
+    assert_eq!(linked, [first.thread_id.clone(), first.thread_id.clone()]);
+    h.until_row(&first.thread_id, DelegationStatus::Completed)
+        .await;
+    let runs = h.store.runs(&first.thread_id).unwrap();
+    assert_eq!(runs.len(), 2);
+    assert!(
+        runs.iter()
+            .all(|r| r.stop_reason == Some(StopReason::EndTurn))
+    );
+    assert!(h.store.thread(&parent).unwrap().background.is_empty());
 }
 
 #[tokio::test]

@@ -390,6 +390,11 @@ const MIGRATIONS: &[(i64, Step)] = &[
         expires_at INTEGER NOT NULL, stored_at INTEGER);
         CREATE INDEX attachment_uploads_by_session ON attachment_uploads(session_id);")),
     (43, Step::Run(identify_standard_access)),
+    (44, Step::Sql("CREATE TABLE native_children (
+        parent_thread_id TEXT NOT NULL REFERENCES threads(thread_id) ON DELETE CASCADE,
+        agent_id TEXT NOT NULL, session_id TEXT NOT NULL, launch_key TEXT NOT NULL,
+        child_thread_id TEXT NOT NULL UNIQUE REFERENCES threads(thread_id) ON DELETE CASCADE,
+        PRIMARY KEY(parent_thread_id,agent_id,session_id,launch_key));")),
 ];
 
 fn identify_standard_access(tx: &Transaction) -> rusqlite::Result<()> {

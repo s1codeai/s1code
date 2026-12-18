@@ -182,6 +182,9 @@ pub enum SubagentUpdate {
         title: Option<String>,
         model: Option<String>,
     },
+    Resumed {
+        launch_key: String,
+    },
     Prompt(String),
     Event(Box<DriverEvent>),
 }

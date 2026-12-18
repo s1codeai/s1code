@@ -229,14 +229,6 @@ impl AppServer {
         state.children.retain(|_, parent| parent != thread_id);
     }
 
-    pub fn adopt(&self, child: &str, parent: &str) {
-        if child != parent {
-            self.lock()
-                .children
-                .insert(child.to_owned(), parent.to_owned());
-        }
-    }
-
     pub fn mark_closing(&self, thread_id: &str) {
         let (tx, _) = watch::channel(false);
         self.lock().closings.insert(thread_id.to_owned(), tx);
@@ -459,9 +451,11 @@ impl AppServer {
             {
                 let _ = closing.send(true);
             }
-            if let Some(parent) = &thread_id {
+            if let Some(parent) = &thread_id
+                && state.routes.contains_key(parent)
+            {
                 for spawn in crate::normalize::Items::spawned(method, &params) {
-                    if spawn.thread != *parent {
+                    if !state.routes.contains_key(&spawn.thread) {
                         state.children.insert(spawn.thread, parent.clone());
                     }
                 }

@@ -32,18 +32,10 @@ impl Session {
 
     pub(super) fn release_items(&mut self) {
         let mut out = Vec::new();
-        for (_, child) in self.children.drain() {
-            if child.turn.is_some() {
-                self.events.subagent(
-                    &child.key,
-                    DriverEvent::turn_ended(
-                        s1_protocol::event::StopReason::Cancelled,
-                        None,
-                        Default::default(),
-                    ),
-                );
-            }
+        for thread in self.children.keys().cloned().collect::<Vec<_>>() {
+            self.finish_child(&thread, None, s1_protocol::event::StopReason::Cancelled);
         }
+        self.children.clear();
         self.items.cancel_running(None, &mut out);
         self.emit_all(out);
         self.publish_background();

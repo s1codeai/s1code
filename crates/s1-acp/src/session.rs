@@ -481,7 +481,7 @@ where
             }
             Some(DriverCommand::Interrupt) => {
                 self.cancel_turn().await?;
-                if self.turn.is_none() && !self.detached.is_empty() {
+                if self.turn.is_none() && (!self.detached.is_empty() || self.subagents.active()) {
                     self.close().await;
                     self.end_background().await;
                     self.events.exited("ACP session stopped");
@@ -498,6 +498,10 @@ where
     }
 
     async fn end_background(&mut self) {
+        if self.subagents.active() {
+            self.subagents
+                .finish(StopReason::Cancelled, &self.tools, self.events);
+        }
         if !self.detached.is_empty() {
             self.peer.stop_process(CLOSE_TIMEOUT).await;
             self.publish(Vec::new());
@@ -658,7 +662,13 @@ where
         let ours = params["sessionId"] == self.opened.session_id;
         let turn_result = match frame["method"].as_str() {
             Some("session/update") if ours => self.on_update(&params["update"]),
-            Some("session/request_permission") if ours && self.turn.is_some() => {
+            Some("session/request_permission")
+                if ours
+                    && (self.turn.is_some()
+                        || permission_tool(params, &frame["id"])["toolCallId"]
+                            .as_str()
+                            .is_some_and(|id| self.subagents.owns_tool(id))) =>
+            {
                 self.on_permission_request(frame).await?;
                 None
             }
@@ -861,6 +871,7 @@ where
         self.tools.retain(|_, tool| pending_call(tool));
         self.publish(tasks);
         self.events.turn_ended(stop, failure, usage);
-        self.approvals.clear();
+        self.approvals
+            .retain(|key, _| self.subagents.requests.contains_key(key));
     }
 }
