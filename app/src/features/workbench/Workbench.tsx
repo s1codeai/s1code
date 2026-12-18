@@ -52,7 +52,7 @@ import { FilesPanel } from "./FilesPanel";
 import { TerminalPanel } from "./TerminalPanel";
 import { pullRequestTone } from "../thread/PullRequests";
 import { PullRequestPanel } from "./PullRequestPanel";
-import { ThreadTools } from "./DetailsCard";
+import { ThreadTools, WorkbenchToggle } from "./DetailsCard";
 import { CrewPanel } from "./AgentCrew";
 import { LinkedItemsPanel } from "./LinkedItemsPanel";
 import { IssuePanel } from "./IssuePanel";
@@ -198,7 +198,6 @@ function LaunchItems(props: { testPrefix: string }) {
           <MenuItem
             label={entry().label()}
             icon={entry().icon}
-            description={launcherBlocked(entry().kind) ?? undefined}
             disabled={launcherBlocked(entry().kind) !== null}
             testID={`${props.testPrefix}-${entry().kind}`}
             trailing={<Kbd keys={entry().key.toUpperCase()} />}
@@ -243,7 +242,7 @@ function Strip(props: { overlay: boolean }) {
           </Each>
           <Menu
             label={t("workbench.openPanel")}
-            width="narrow"
+            width="default"
             trigger={<MenuIconTrigger icon="plus" size={26} testID="workbench-add-trigger" />}
           >
             <LaunchItems testPrefix="add" />
@@ -256,8 +255,8 @@ function Strip(props: { overlay: boolean }) {
           onPress={toggleWorkbenchMaximized}
           testID="maximize-workbench"
         />
-        <If when={props.overlay || workbenchIsMaximized() ? currentThread() : undefined}>
-          {(thread) => <ThreadTools thread={thread()} width={0} />}
+        <If when={props.overlay || workbenchIsMaximized() ? currentThread() : undefined} else={<WorkbenchToggle />}>
+          {(thread) => <ThreadTools thread={thread()} width={0} workbenchToggle />}
         </If>
       </TitleBar>
     </View>
