@@ -50,7 +50,7 @@ import { Switch } from "../../ui/Switch";
 import { glide, Shimmer } from "../../ui/motion";
 import { launchError, modeChoice, modelChoice, planChoice, workspaceChoice } from "./choices";
 import { ProjectPicker, type ProjectChoice } from "./ProjectPicker";
-import { BranchSlot, StatusDivider } from "../composer/PlaceLabel";
+import { BranchSlot } from "../composer/PlaceLabel";
 import { keepDraft } from "./drafts";
 import { startLaunch } from "./launch";
 import { LaunchFailure } from "./LaunchFailure";
@@ -354,19 +354,14 @@ function Compose() {
                 <If when={options()?.repository ? options() : undefined} else={
                   <>
                     <If when={optionsExpected() && options() === undefined}>
-                      <StatusDivider />
                       <ContextLabel testID="new-git-loading" icon="branch" label={t("branchPicker.loading")} loading />
                     </If>
                     <If when={initTarget()}>
-                      {(target) => <>
-                        <StatusDivider />
-                        <PlainFolder target={target()} />
-                      </>}
+                      {(target) => <PlainFolder target={target()} />}
                     </If>
                   </>
                 }>
                   {(available) => <>
-                    <StatusDivider />
                     <BranchSlot>
                       <BranchMenu project={project()} options={available()} workspace={workspace()} onChange={chooseWorkspace} onSwitched={refetch} />
                     </BranchSlot>

@@ -4,6 +4,8 @@ import type { ActionResult, ThreadView, WorktreeRecovery, WorktreeSetup as Setup
 import { cancelSetup, retrySetup, useLocalCheckout } from "../../store/worktrees";
 import { Button } from "../../ui/Button";
 import { Txt } from "../../ui/Txt";
+import { Shimmer } from "../../ui/motion";
+import type { Tone } from "../../ui/styles";
 import { reportAsync } from "../../shared/feedback";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 
@@ -35,17 +37,21 @@ export function WorktreeSetup() {
     const thread = scope.thread();
     if (thread) reportAsync(action(thread));
   };
+  const tone = (stage: SetupStage): Tone => (stage === "failed" || stage === "sparsePatternsUnavailable" ? "warning" : "3");
   return (
     <If when={setup()}>
       {(stage) => (
-        <View class="flex-row flex-wrap items-center gap-2" testID={id("worktree-setup")}>
-          <Txt tone="2" testID={id("worktree-setup-stage")}>{stageTexts[stage()]()}</Txt>
+        <View class="-mr-2 min-h-6 max-w-full flex-row flex-wrap items-center justify-end gap-1.5 self-end" testID={id("worktree-setup")}>
+          <Shimmer active={!stopped()} value={stage()} class="min-w-0 shrink"
+            glow={<Txt size="small" tone="1" lines={1} shrink>{stageTexts[stage()]()}</Txt>}>
+            <Txt size="small" tone={tone(stage())} lines={1} shrink testID={id("worktree-setup-stage")}>{stageTexts[stage()]()}</Txt>
+          </Shimmer>
           <If
             when={stopped()}
-            else={<Button testID={id("setup-cancel")} variant="outline" label={t("common.cancel")} disabled={stage() === "cancelling"} onPress={act(cancelSetup)} />}
+            else={<Button size="small" testID={id("setup-cancel")} label={t("common.cancel")} disabled={stage() === "cancelling"} onPress={act(cancelSetup)} />}
           >
-            <Button testID={id("setup-retry")} label={t("new.worktree.retry")} variant="outline" onPress={act(retrySetup)} />
-            <Button testID={id("setup-local")} label={t("worktree.setup.local")} variant="outline" onPress={act(useLocalCheckout)} />
+            <Button size="small" testID={id("setup-retry")} label={t("new.worktree.retry")} onPress={act(retrySetup)} />
+            <Button size="small" testID={id("setup-local")} label={t("worktree.setup.local")} onPress={act(useLocalCheckout)} />
           </If>
         </View>
       )}

@@ -1,12 +1,16 @@
-import { View, type JSX } from "nsh";
+import { signal, View, type JSX } from "nsh";
 import { Command, Dialog as BaseDialog, type CommandEntry, type CommandGroup, type CommandItem } from "nsh/base";
 import { Icon } from "./Icon";
+import type { IconName } from "./icons";
 import { floating } from "./styles";
 import { DialogToasts } from "./Toast";
+import { Txt } from "./Txt";
 
 export type { CommandEntry, CommandGroup, CommandItem };
 
 const anchoredListHeight = 248;
+
+export type PaletteAction = { icon: IconName; label: string; testID: string; onPress: () => void };
 
 export type CommandPaletteProps = {
   open: boolean;
@@ -24,6 +28,7 @@ export type CommandPaletteProps = {
   maxHeight?: number;
   header?: JSX.Element;
   footer?: JSX.Element;
+  action?: PaletteAction;
   searchPrefix?: JSX.Element;
   renderItem: (entry: CommandEntry) => JSX.Element;
   renderGroup?: (group: CommandGroup) => JSX.Element;
@@ -34,6 +39,7 @@ export type CommandPaletteProps = {
 };
 
 export function CommandPalette(props: CommandPaletteProps) {
+  const onAction = signal(false);
   const list = (
       <Command
         testID={props.listTestID}
@@ -49,8 +55,8 @@ export function CommandPalette(props: CommandPaletteProps) {
         searchBarClass="h-11 flex-row items-center gap-2 border-b border-line-1 px-3.5"
         searchClass="flex-1 text-[14px] leading-5 text-fg-1 placeholder:text-fg-4 caret-fg-1"
         listClass="p-1"
-        listStyle={{ maxHeight: Math.min(props.anchored ? anchoredListHeight : 362, Math.max(0, (props.maxHeight ?? Infinity) - (props.footer ? 84 : 44))) }}
-        itemClass="cursor-pointer disabled:cursor-default rounded-(--radius-row) px-2 focus:bg-surface-2 disabled:opacity-40"
+        listStyle={{ maxHeight: Math.min(props.anchored ? anchoredListHeight : 362, Math.max(0, (props.maxHeight ?? Infinity) - (props.footer || props.action ? 84 : 44))) }}
+        itemClass={`cursor-pointer disabled:cursor-default rounded-(--radius-row) px-2 disabled:opacity-40 ${onAction() ? "" : "focus:bg-surface-2"}`}
         groupClass="px-2 pt-2.5 pb-1 text-[12px] leading-[18px] text-fg-3"
         searchPrefix={props.searchPrefix ?? <Icon name="search" tone="3" />}
         empty={<View class="items-center py-7">{props.empty}</View>}
@@ -68,6 +74,18 @@ export function CommandPalette(props: CommandPaletteProps) {
       {list}
       <If when={props.footer}>
         {(footer) => <View class="h-10 flex-row items-center gap-2 border-t border-line-1 px-3.5">{footer()}</View>}
+      </If>
+      <If when={props.action}>
+        {(action) => (
+          <View class="border-t border-line-1 p-1">
+            <View testID={action().testID} role="button" focusable accessibilityLabel={action().label}
+              class="h-8 min-w-0 cursor-pointer flex-row items-center gap-2 rounded-(--radius-row) px-2 hover:bg-surface-2 active:bg-surface-3"
+              onMouseEnter={() => onAction.set(true)} onMouseLeave={() => onAction.set(false)} onPress={action().onPress}>
+              <Icon name={action().icon} size={16} tone="3" />
+              <Txt grow lines={1} tone="2">{action().label}</Txt>
+            </View>
+          </View>
+        )}
       </If>
     </>
   );

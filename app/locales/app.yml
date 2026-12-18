@@ -1238,9 +1238,6 @@ addProject.action.signIn:
   zh-CN: "登录"
 
 
-new.placeOn:
-  en: "%{name} · %{env}"
-  zh-CN: "%{name} · %{env}"
 
 new.recent:
   en: "Recent"

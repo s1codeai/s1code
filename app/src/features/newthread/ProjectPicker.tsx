@@ -14,7 +14,6 @@ import { contextTriggerFrame } from "../../ui/Menu";
 import { Popover, popoverMargin, popoverRoom } from "../../ui/Popover";
 import { CapsuleControls } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
-import { placeLabel } from "../composer/PlaceLabel";
 
 const EXPANDED_ROWS = 12;
 const RECENT_COUNT = 5;
@@ -221,14 +220,6 @@ export function ProjectPicker(props: {
     };
     return (views[row.kind] as (value: Row) => JSX.Element)(row);
   };
-  const footer = () => (
-    <View testID="new-add-project" role="button" focusable accessibilityLabel={t("new.addProjectMenu")}
-      class="-mx-2 h-8 min-w-0 flex-1 cursor-pointer flex-row items-center gap-2 rounded-(--radius-row) px-2 hover:bg-surface-2"
-      onPress={() => closeThen(() => props.onAdd(props.envId))}>
-      <Icon name="workspace-add" size={16} tone="3" />
-      <Txt grow lines={1}>{t("new.addProjectMenu")}</Txt>
-    </View>
-  );
   const clearable = () => !props.scratch && props.project !== undefined;
   return (
     <View class="group relative min-w-0 shrink flex-row">
@@ -244,7 +235,7 @@ export function ProjectPicker(props: {
             <EnvIndicator envId={props.envId} />
           </View>
           <Txt size="small" tone="3" lines={1} shrink middle>
-            {placeLabel(props.envId, clearable() ? props.project?.name ?? "" : t("new.chooseWorkspace"))}
+            {clearable() ? props.project?.name ?? "" : t("new.chooseWorkspace")}
           </Txt>
           <If when={reachable(props.envId) || !isLive() ? undefined : environmentOf(props.envId)}>
             {(env) => <Txt size="small" tone="warning" lines={1} shrink>{connectionDetail(env())}</Txt>}
@@ -266,7 +257,7 @@ export function ProjectPicker(props: {
               placeholder={t("new.searchProjects")}
               accessibilityLabel={t("new.project")}
               empty={<Txt tone="3">{t("new.noMatchingProjects")}</Txt>}
-              footer={footer()}
+              action={{ icon: "workspace-add", label: t("new.addProjectMenu"), testID: "new-add-project", onPress: () => closeThen(() => props.onAdd(props.envId)) }}
               onOpenChange={(value) => {
                 if (!value) close();
               }}
