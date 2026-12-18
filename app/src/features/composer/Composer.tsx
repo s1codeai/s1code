@@ -1,4 +1,3 @@
-import { ComposerUpdateStatus } from "../updates/SettingsUpdates";
 import { threadModel } from "../../store/models";
 import type { ActionResult, FollowUp, ModelSelectionView } from "../../store/types";
 import { NoticeSlot } from "../../ui/Notice";
@@ -28,7 +27,7 @@ import { pendingSecret, SecretDock } from "./SecretDock";
 import { pendingModel, selectNextModel } from "./pickerState";
 import { ComposerBar } from "./ComposerBar";
 import { armFresh, disarmFresh, freshArm, isClearCommand } from "./fresh";
-import { branchChip, environmentChip, waitingChip, worktreeChip } from "./noticeChips";
+import { branchChip, machineChip, waitingChip, worktreeChip } from "./noticeChips";
 import { ModelPicker, type PickerPanel } from "./ModelPicker";
 import { BranchStatus } from "../workbench/BranchPicker";
 import { PlaceLabel, StatusDivider } from "./PlaceLabel";
@@ -319,7 +318,7 @@ export function Composer(props: { opening?: { draftKey: string; focus: boolean; 
   const identity = scope.threadId;
   const worktree = worktreeChip(scope.thread, identity, id("worktree-restore"));
   const drift = branchChip(scope.thread, identity, draft, id("branch-drift"));
-  const offline = environmentChip(() => scope.thread()?.envId, identity, id("env-notice"));
+  const machine = machineChip(() => scope.thread()?.envId, identity, id("env-notice"));
   const docked = () => requests.mainApproval() !== undefined || requests.open() || requests.secret() !== undefined;
   const waiting = waitingChip(scope.thread, docked);
   const questionChip = (): NoticeChip | undefined => {
@@ -332,9 +331,10 @@ export function Composer(props: { opening?: { draftKey: string; focus: boolean; 
     : undefined;
   const chips = computed((): NoticeChip[] => {
     const main = scope === mainScope;
-    const environment = offline();
-    if (environment && environment.state !== "done") return [environment];
-    if (isInterrupted(scope.envId() ?? "")) return [];
+    const environment = machine();
+    const down = isInterrupted(scope.envId() ?? "");
+    if (environment && (environment.state === "warning" || down)) return [environment];
+    if (down) return [];
     const asks = docked() ? [] : [questionChip(), sideApprovalChip(), main ? waiting.chip() : undefined, main ? userActionChip() : undefined];
     return [environment, ...asks, worktree(), docked() ? undefined : drift()].filter((chip) => chip !== undefined);
   });
@@ -348,7 +348,6 @@ export function Composer(props: { opening?: { draftKey: string; focus: boolean; 
         </View>
       </View>
       <Dock requests={requests} />
-      <ComposerUpdateStatus envId={scope.thread()?.envId} identity={scope.threadId()} testID={id("composer-update-status")} />
       <View class="w-full">
         <ComposerBar
           envId={props.opening?.envId ?? scope.thread()?.envId ?? scope.envId() ?? ""}

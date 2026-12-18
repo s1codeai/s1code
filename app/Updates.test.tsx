@@ -36,7 +36,7 @@ test("sidebar details and About share an offer, even after dismissing a notice",
   await app.waitFor("id:updates-notice-popover >> text:Fake Agent");
   await app.waitFor("id:updates-notice-popover >> text:1.0.0 → 1.1.0");
   expect(app.shows("id:confirm-dialog")).toBe(false);
-  expect(app.shows("id:composer-update-status")).toBe(false);
+  expect(app.shows("id:env-notice")).toBe(false);
   await app.keyboard.press("escape");
   await app.waitFor("id:updates-notice-popover", { state: "gone" });
 

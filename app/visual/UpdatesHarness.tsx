@@ -6,7 +6,9 @@ import { ConfirmHost } from "../src/shared/confirm";
 import { UpdatePlan } from "../src/features/updates/dialog";
 import { SidebarUpdate } from "../src/features/updates/SidebarUpdate";
 import { watchUpdateResults } from "../src/features/updates/results";
-import { AgentUpdateRow, ComposerUpdateStatus, FleetUpdateButton, UpdateSubtitle } from "../src/features/updates/SettingsUpdates";
+import { AgentUpdateRow, FleetUpdateButton, UpdateSubtitle } from "../src/features/updates/SettingsUpdates";
+import { machineChip } from "../src/features/composer/noticeChips";
+import { NoticeChips } from "../src/ui/NoticeChips";
 import { restoreLocale } from "../src/i18n/locale";
 import { readStored } from "../src/lib/persisted";
 import { LOCAL } from "../src/store/session";
@@ -38,6 +40,11 @@ const restart: UpdateMachineView = {
   ...agentOnly, envId: LOCAL, label: "Fixture", agents: [], running: 2, current: "0.0.9", target: "0.2.0", action: "update", updateAvailable: true,
 };
 
+function MachineChip() {
+  const chip = machineChip(() => LOCAL, () => LOCAL, "web-machine-chip");
+  return <NoticeChips testID="web-composer-update" chips={[chip()].filter((entry) => entry !== undefined)} />;
+}
+
 function VisualFixture() {
   const plan = signal(visualFixture() === "plan");
   return (
@@ -63,6 +70,7 @@ let current = "0.0.9";
 let updateVersion: string | undefined;
 let committed = false;
 let finishDownload: (() => void) | undefined;
+let failDownload: (() => void) | undefined;
 let downloadProgress: ((percent?: number) => void) | undefined;
 
 function connect() {
@@ -146,6 +154,14 @@ function connect() {
           updateVersion = request.params.target_version;
           reply({ target_version: updateVersion, staged_only: true });
         };
+        failDownload = () => {
+          webReceived(JSON.stringify({
+            stream: "env", seq: ++sequence, event: { type: "daemon_update_changed", update: {
+              target_version: request.params.target_version, phase: "failed", failure: { code: "download_failed" },
+            } },
+          }));
+          webReceived(JSON.stringify({ id: request.id, ok: false, error: { code: "internal" } }));
+        };
         break;
       }
       default:
@@ -166,6 +182,7 @@ function WebFixture() {
       <Button label={t("updates.check")} testID={desktopFixture() ? "web-connect-desktop" : "web-connect-daemon"} onPress={connect} />
       <Button label={t("updates.percent", { percent: 64 })} testID="web-download-progress" onPress={() => downloadProgress?.(64)} />
       <Button label={t("updates.confirm")} testID="web-finish-download" onPress={() => finishDownload?.()} />
+      <Button label={t("updates.retry")} testID="web-fail-download" onPress={() => failDownload?.()} />
       <Button label={t("updates.restart")} testID="web-finish-restart" onPress={() => {
         if (!updateVersion) return;
         current = updateVersion;
@@ -177,7 +194,7 @@ function WebFixture() {
       </View>
       <UpdateSubtitle envId={LOCAL} version />
       <FleetUpdateButton />
-      <ComposerUpdateStatus envId={LOCAL} testID="web-composer-update" />
+      <MachineChip />
       <ConfirmHost />
       <ToastHost />
     </View>
