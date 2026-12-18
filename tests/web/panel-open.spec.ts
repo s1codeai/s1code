@@ -1,0 +1,241 @@
+import { expect, test, type Page } from "@playwright/test";
+import { openSeededThread } from "./checkout";
+
+type Request = { op: string; params: Record<string, unknown> };
+type Reply = (result: unknown) => void;
+
+async function intercept(page: Page, handle: (request: Request, reply: Reply, forward: () => void) => void, agents?: object[]) {
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    if (agents) server.onMessage((data) => {
+      const frame = JSON.parse(String(data));
+      if (frame.result?.env_seq != null) frame.result.agents = agents;
+      if (frame.event?.agents) frame.event.agents = agents;
+      route.send(JSON.stringify(frame));
+    });
+    route.onMessage((data) => {
+      const request = JSON.parse(String(data));
+      const reply = (result: unknown) => route.send(JSON.stringify({ id: request.id, ok: true, result }));
+      handle(request, reply, () => server.send(data));
+    });
+  });
+}
+
+const gitInfo = {
+  repo: true, branch: "topic", dirty_files: 1, ahead: 0, behind: 0, has_upstream: false, has_remote: false,
+  is_default_branch: false, ahead_of_default: 0, can_generate: false, merging: false, busy: false,
+};
+
+test("the commit dialog accepts a message while waiting for files and ignores a closed request", async ({ page }) => {
+  const first = Promise.withResolvers<Reply>();
+  const second = Promise.withResolvers<Reply>();
+  let requests = 0;
+  await intercept(page, ({ op, params }, reply, forward) => {
+    if (op === "git.action.info") reply(gitInfo);
+    else if (op === "git.diff" && params.stat_only) (requests++ ? second : first).resolve(reply);
+    else forward();
+  });
+  const id = (key: string) => page.getByTestId(key);
+  await openSeededThread(page);
+  await id("toggle-workbench").click();
+  await id("launch-changes").click();
+  const commit = id("changes-git-action-primary");
+  await expect(commit).toHaveText("Commit");
+  await commit.click();
+  const stale = await first.promise;
+  const dialog = id("git-commit-dialog");
+  await expect(dialog).toBeVisible();
+  await id("dialog-close").click();
+  await expect(dialog).toBeHidden();
+  await commit.click();
+  const current = await second.promise;
+  const message = id("git-commit-message").locator("textarea");
+  await message.fill("Keep this subject");
+  await expect(id("git-commit-confirm")).toBeDisabled();
+  const diff = (path: string) => ({ files: [{ path, status: "modified", additions: 1, deletions: 0 }], patch: "" });
+  stale(diff("old.txt"));
+  current(diff("current.txt"));
+  await expect(id("git-include-current.txt")).toBeVisible();
+  await expect(id("git-include-old.txt")).toHaveCount(0);
+  await expect(message).toHaveValue("Keep this subject");
+  await expect(id("git-commit-confirm")).toBeEnabled();
+  await id("dialog-close").click();
+});
+
+test("view conflicts opens the diff immediately and uses its own file list", async ({ page }) => {
+  const pending = Promise.withResolvers<Reply>();
+  const requests: boolean[] = [];
+  let clicked = false;
+  await intercept(page, ({ op, params }, reply, forward) => {
+    if (op === "git.action.info") reply({ ...gitInfo, merging: true, unresolved_conflicts: true });
+    else if (op === "git.diff" && !clicked && params.stat_only) {
+      reply({ files: [{ path: "conflict.txt", status: "conflicted", additions: 1, deletions: 0 }], patch: "" });
+    } else if (op === "git.diff" && clicked) {
+      requests.push(!!params.stat_only);
+      pending.resolve(reply);
+    } else forward();
+  });
+  await openSeededThread(page);
+  await page.getByTestId("details-changes").click();
+  await expect(page.getByTestId("changes-summary-file-conflict.txt")).toBeVisible();
+  const action = page.getByTestId("tools-git-action-primary");
+  await expect(action).toHaveText("View conflicts");
+  clicked = true;
+  await action.click();
+  const send = await pending.promise;
+  await expect(page.getByTestId("diff-panel")).toBeVisible();
+  expect(requests).toEqual([false]);
+  send({ files: [{ path: "conflict.txt", status: "conflicted", additions: 1, deletions: 0 }],
+    patch: "diff --git a/conflict.txt b/conflict.txt\n--- a/conflict.txt\n+++ b/conflict.txt\n@@ -0,0 +1 @@\n+change\n" });
+  await expect(page.getByTestId("diff-file-conflict.txt")).toBeVisible();
+});
+
+test("reviewing worktrees opens immediately but only the current preview enables removal", async ({ page }) => {
+  const first = Promise.withResolvers<Reply>();
+  const second = Promise.withResolvers<Reply>();
+  let previews = 0;
+  let removals = 0;
+  await intercept(page, ({ op }, reply, forward) => {
+    if (op === "worktree.list") reply({ worktrees: [{
+      project_id: "prj_test", project_name: "Test repository", path: "/fixture/topic", branch: "topic", threads: [], orphan: true,
+    }] });
+    else if (op === "worktree.bulk_preview") (previews++ ? second : first).resolve(reply);
+    else if (op === "worktree.bulk_remove") { removals++; reply([]); }
+    else forward();
+  });
+  const id = (key: string) => page.getByTestId(key);
+  await openSeededThread(page);
+  await id("nav-settings").click();
+  await id("settings-nav-workspaces").click();
+  const review = id("worktree-bulk-prj_test");
+  await review.click();
+  const stale = await first.promise;
+  const dialog = id("worktree-bulk-dialog");
+  await expect(dialog).toBeVisible();
+  await expect(id("worktree-bulk-confirm")).toBeDisabled();
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await dialog.getByTestId("dialog-close").click();
+  await expect(dialog).toBeHidden();
+  await review.click();
+  const current = await second.promise;
+  stale([{ path: "/fixture/old", branch: "old", ticket: "old" }]);
+  current([{ path: "/fixture/topic", branch: "topic", ticket: "current" }]);
+  await expect(id("worktree-bulk-confirm")).toBeEnabled();
+  await expect(dialog).toContainText("topic");
+  await expect(dialog).not.toContainText("old");
+  expect(removals).toBe(0);
+});
+
+test("sharing opens its local controls without presenting an unchecked client list as empty", async ({ page }) => {
+  const access = Promise.withResolvers<() => void>();
+  await intercept(page, ({ op }, _reply, forward) => {
+    if (op === "remote.access") access.resolve(forward);
+    else forward();
+  });
+  await openSeededThread(page);
+  await page.getByTestId("nav-settings").click();
+  await page.getByTestId("settings-nav-sharing").click();
+  const read = await access.promise;
+  await expect(page.getByTestId("sharing-machine")).toBeVisible();
+  await expect(page.getByTestId("sharing-clients")).toBeVisible();
+  await expect(page.getByTestId("sharing-clients-empty")).toHaveCount(0);
+  await expect(page.getByTestId("sharing-create")).toBeDisabled();
+  read();
+  await expect(page.getByTestId("sharing-no-access")).toBeVisible();
+  await expect(page.getByTestId("sharing-create")).toHaveCount(0);
+});
+
+test("restarting an exited terminal immediately accepts input in the same tab", async ({ page }) => {
+  const open = Promise.withResolvers<Reply>();
+  const written = Promise.withResolvers<unknown>();
+  const exited = { terminal_id: "term_old", thread_id: "", cwd: "/checkout" };
+  const next = { ...exited, terminal_id: "term_new" };
+  await intercept(page, ({ op, params }, reply, forward) => {
+    if (op === "terminal.list") {
+      next.thread_id = exited.thread_id = String(params.thread_id);
+      reply([exited]);
+    } else if (op === "terminal.attach") {
+      const old = params.terminal_id === exited.terminal_id;
+      reply({ terminal: old ? { ...exited, exited: 0 } : next, start: 0, data: old ? "Old output" : "Fresh shell" });
+    } else if (op === "terminal.open") open.resolve(reply);
+    else if (op === "terminal.write") {
+      written.resolve(params);
+      reply({});
+    } else if (op === "terminal.detach" || op === "terminal.resize") reply({});
+    else forward();
+  });
+  await openSeededThread(page);
+  await page.getByTestId("details-terminal").click();
+  await page.getByTestId("terminal-reopen").click();
+  const resolve = await open.promise;
+  await expect(page.getByTestId("terminal-exited")).toHaveCount(0);
+  await expect(page.getByTestId("terminal-view")).not.toContainText("Old output");
+  await page.keyboard.press("x");
+  resolve(next);
+  await expect(page.getByTestId("terminal-view")).toContainText("Fresh shell");
+  expect(await written.promise).toMatchObject({ terminal_id: next.terminal_id, data: "x" });
+});
+
+test("welcome offers local setup guidance for drivers without an installer", async ({ page }) => {
+  const requests: string[] = [];
+  const kinds = ["opencode", "pi", "dsh", "acp", "claude", "codex", "agy"];
+  await intercept(page, ({ op }, _reply, forward) => {
+    if (op === "provider.setup.terminal" || op === "provider.install.start") requests.push(op);
+    else forward();
+  }, kinds.map(kind => ({ agent_id: kind, name: kind, kind, available: false, status: "not_installed" })));
+  const id = (key: string) => page.getByTestId(key);
+  await openSeededThread(page);
+  await id("nav-settings").click();
+  await id("settings-nav-about").click();
+  await id("about-open-welcome").click();
+  for (const kind of ["opencode", "pi", "dsh"]) await expect(id(`welcome-install-${kind}`)).toHaveText("Install guide");
+  for (const kind of ["claude", "codex", "agy"]) await expect(id(`welcome-install-${kind}`)).toHaveText("Install");
+  await id("welcome-install-acp").click();
+  await expect(id("provider-detail-acp")).toBeVisible();
+  await expect(id("provider-runtime")).toHaveAttribute("aria-expanded", "true");
+  expect(requests).toEqual([]);
+});
+
+test("setup terminals keep input on the right session when another setup is cancelled", async ({ page }) => {
+  const first = Promise.withResolvers<Reply>();
+  const signIn = Promise.withResolvers<Reply>();
+  const closed = Promise.withResolvers<string>();
+  const received = Promise.withResolvers<unknown>();
+  const terminal = { thread_id: "", terminal_id: "term_login", cwd: "/fixture" };
+  await intercept(page, ({ op, params }, reply, forward) => {
+    if (op === "provider.setup.terminal") (params.instance_id === "opencode" ? first : signIn).resolve(reply);
+    else if (op === "terminal.close") {
+      closed.resolve(String(params.terminal_id));
+      reply({});
+    } else if (op === "terminal.write") {
+      received.resolve(params);
+      reply({});
+    } else if (op === "terminal.attach") reply({ terminal, start: 0, data: "Sign-in prompt" });
+    else if (op === "terminal.resize" || op === "terminal.detach") reply({});
+    else forward();
+  }, [
+    { agent_id: "pi", name: "pi", kind: "pi", available: false, status: "unauthenticated" },
+    { agent_id: "opencode", name: "OpenCode", kind: "opencode", available: false, status: "unauthenticated" },
+  ]);
+  const id = (key: string) => page.getByTestId(key);
+  await openSeededThread(page);
+  await id("nav-settings").click();
+  await id("settings-nav-about").click();
+  await id("about-open-welcome").click();
+  await id("welcome-sign-in-opencode").click();
+  const cancelled = await first.promise;
+  await expect(id("provider-login-terminal")).toBeVisible();
+  await id("welcome-cancel-opencode").click();
+  await expect(id("provider-login-terminal")).toBeHidden();
+  await id("welcome-sign-in-pi").click();
+  const login = await signIn.promise;
+  await expect(id("provider-login-terminal")).toBeVisible();
+  await page.keyboard.press("x");
+  cancelled({ ...terminal, terminal_id: "term_cancelled" });
+  expect(await closed.promise).toBe("term_cancelled");
+  login(terminal);
+  await expect(id("provider-login-terminal")).toContainText("Sign-in prompt");
+  expect(await received.promise).toMatchObject({ terminal_id: terminal.terminal_id, data: "x" });
+  await id("welcome-cancel-pi").click();
+  await expect(id("provider-login-terminal")).toBeHidden();
+});

@@ -1,5 +1,4 @@
 from contextlib import contextmanager
-from http.server import HTTPServer
 import json
 from pathlib import Path
 import runpy
@@ -8,6 +7,7 @@ import subprocess
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
@@ -18,21 +18,18 @@ PULL = f"{API}/pulls/1"
 TOKEN = "s1-test-github-token"
 HEAD = "c" * 40
 HTTP = build_opener(ProxyHandler({}))
+GitHubServer = runpy.run_path(str(SCRIPTS / "fake-github.py"))["GitHubServer"]
 
 
 class FakeGitHubTest(unittest.TestCase):
     @contextmanager
     def fixture(self):
-        handler = runpy.run_path(str(SCRIPTS / "fake-github.py"))["GitHubHandler"]
-        with tempfile.TemporaryDirectory() as directory, HTTPServer(("127.0.0.1", 0), handler) as server:
-            state = Path(directory) / "state.json"
-            shutil.copyfile(FIXTURES / "state.json", state)
-            server.state_path = state
-            origin = f"http://127.0.0.1:{server.server_port}"
+        with tempfile.TemporaryDirectory() as directory, GitHubServer(Path(directory) / "state.json") as server:
+            shutil.copyfile(FIXTURES / "state.json", server.state_path)
             worker = threading.Thread(target=server.serve_forever)
             worker.start()
             try:
-                yield origin, state
+                yield server.origin, server.state_path
             finally:
                 server.shutdown()
                 worker.join(timeout=5)
@@ -58,6 +55,11 @@ class FakeGitHubTest(unittest.TestCase):
         with error.exception as response:
             self.assertEqual(response.code, code)
             return response.headers
+
+    def test_loopback_server_starts_without_a_hostname_lookup(self):
+        with patch("socket.getfqdn", side_effect=AssertionError("unexpected hostname lookup")):
+            with self.fixture() as (origin, _):
+                self.assertEqual(self.request(origin, "/user")["login"], "s1-test")
 
     def test_rest_and_graphql_share_the_pull_request_and_actions(self):
         with self.fixture() as (origin, state):

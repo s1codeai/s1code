@@ -419,6 +419,78 @@ test("an issue in Linked items appears as soon as that issue is ready", async ({
   await expect(links).toContainText("Loaded issue 1");
 });
 
+test("the terminal opens before listing or creating a shell and keeps early input", async ({ page }) => {
+  const list = Promise.withResolvers<() => void>();
+  const open = Promise.withResolvers<() => void>();
+  const written = Promise.withResolvers<string>();
+  const terminal = { terminal_id: "term_new", thread_id: "", cwd: "/checkout" };
+  const operations: string[] = [];
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    route.onMessage((data) => {
+      const { id, op, params } = JSON.parse(String(data));
+      if (!op?.startsWith("terminal.")) return server.send(data);
+      operations.push(op);
+      const send = (result: unknown) => route.send(JSON.stringify({ id, ok: true, result }));
+      if (op === "terminal.list") list.resolve(() => send([]));
+      else if (op === "terminal.open") {
+        terminal.thread_id = params.thread_id;
+        open.resolve(() => send(terminal));
+      } else if (op === "terminal.attach") send({ terminal, start: 0, data: "Ready" });
+      else {
+        if (op === "terminal.write") written.resolve(params.terminal_id + "/" + params.data);
+        send({});
+      }
+    });
+  });
+  await openSeededThread(page);
+  await page.getByTestId("details-terminal").click();
+  const listed = await list.promise;
+  const view = page.getByTestId("terminal-view");
+  await expect(view).toBeVisible();
+  listed();
+  const opened = await open.promise;
+  await page.keyboard.press("x");
+  await page.keyboard.press("ControlOrMeta+j");
+  await expect(view).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+j");
+  await expect(view).toBeVisible();
+  expect(operations).toEqual(["terminal.list", "terminal.open"]);
+  opened();
+  await expect(view).toContainText("Ready");
+  expect(await written.promise).toBe("term_new/x");
+  expect(operations.filter((op) => op === "terminal.attach")).toHaveLength(1);
+});
+
+test("closing a pending terminal keeps the next tab selected and releases the late shell", async ({ page }) => {
+  const open = Promise.withResolvers<() => void>();
+  const close = Promise.withResolvers<string>();
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    route.onMessage((data) => {
+      const { id, op, params } = JSON.parse(String(data));
+      const send = (result: unknown) => route.send(JSON.stringify({ id, ok: true, result }));
+      if (op === "terminal.open") open.resolve(() => send({ terminal_id: "term_late", thread_id: params.thread_id, cwd: "/checkout" }));
+      else if (op === "terminal.close") {
+        close.resolve(params.terminal_id);
+        send({});
+      } else server.send(data);
+    });
+  });
+  await openSeededThread(page);
+  await page.getByTestId("details-files").click();
+  await page.getByTestId("workbench-add-trigger").click();
+  await page.getByTestId("add-terminal").click();
+  const opened = await open.promise;
+  await expect(page.getByTestId("terminal-panel")).toBeVisible();
+  await page.getByTestId(/^tab-terminal-/).first().hover();
+  await page.getByTestId(/^tab-terminal-.*-close$/).click();
+  await expect(page.getByTestId("tab-files")).toHaveAttribute("aria-selected", "true");
+  opened();
+  expect(await close.promise).toBe("term_late");
+  await expect(page.getByTestId("terminal-panel")).toHaveCount(0);
+});
+
 test("returning to an existing terminal opens its panel before reattachment", async ({ page }) => {
   let listings = 0;
   let attached = 0;

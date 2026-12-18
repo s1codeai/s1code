@@ -41,8 +41,9 @@ export function relativeMark(mark: BrowserMark, page: Size & { document: number 
 export const modifierMask = (keys?: Modifiers) =>
   (keys?.alt ? 1 : 0) | (keys?.control ? 2 : 0) | (keys?.platform ? 4 : 0) | (keys?.shift ? 8 : 0);
 
-export function browserFeed(pane: BrowserPane) {
-  const meta = signal<BrowserPageView | undefined>(browserPage(pane));
+export function browserFeed(pane: Accessor<BrowserPane>) {
+  const { envId } = pane();
+  const meta = signal<BrowserPageView | undefined>(browserPage(pane()));
   const issue = signal<FailureCode | undefined>(undefined);
   const pointer = signal<BrowserPoint | undefined>(undefined);
   const active = signal(false);
@@ -56,7 +57,7 @@ export function browserFeed(pane: BrowserPane) {
   const scroll = signal<BrowserPoint | undefined>(undefined);
   let queued: { picture: Uint8Array; document: number; scroll?: BrowserPoint } | undefined;
   let loading: { document: number; scroll?: BrowserPoint } | undefined;
-  const locked = computed(() => !!noteDraft(pane.id).edit && !!shown() && stamp() === meta()?.document);
+  const locked = computed(() => !!noteDraft(pane().id).edit && !!shown() && stamp() === meta()?.document);
   const draw = () => {
     if (drawing || !queued || locked()) return;
     const { picture, document, scroll } = queued;
@@ -87,13 +88,19 @@ export function browserFeed(pane: BrowserPane) {
     frame.set(shown());
     issue.set("browserFailed");
   };
-  const online = computed(() => isOnline(pane.envId) && supportsBrowser(pane.envId));
-  watch(online, (connected) => {
+  const online = computed(() => isOnline(envId) && supportsBrowser(envId));
+  const address = pane().submitted ?? signal<string>();
+  watch(computed(() => online() ? pane().tabId : null), (tabId) => {
     active.set(false);
-    if (!connected) return;
+    if (!tabId) {
+      if (!online()) address.set(undefined);
+      return;
+    }
     issue.set(undefined);
-    return listenBrowser(pane, pane.tabId, (update) => {
+    meta.set(browserPage(pane()));
+    return listenBrowser(pane(), tabId, (update) => {
       if (update.error) {
+        address.set(undefined);
         issue.set(update.error);
         active.set(false);
         return;
@@ -127,9 +134,10 @@ export function browserFeed(pane: BrowserPane) {
   const page = () => meta();
   const target = () => {
     const p = page();
-    return p && active() && online() ? browserTarget(pane.envId, p) : undefined;
+    return p && active() && online() ? browserTarget(envId, p) : undefined;
   };
-  const allow = () => active() && online() && (page()?.owner === "available" || page()?.owner === "you");
+  const canNavigate = () => online() && !issue() && (!page() || page()?.owner === "available" || page()?.owner === "you");
+  const allow = () => active() && canNavigate();
   const ready = () => allow() && !fitting() && !!shown() && stamp() === page()?.document;
   const run = async (action: BrowserAction, quiet = false) => {
     const dest = target();
@@ -139,7 +147,19 @@ export function browserFeed(pane: BrowserPane) {
     if (code && !(quiet && (code === "browserStale" || code === "browserControlled" || code === "disconnected"))) report({ ok: false, code });
     return result;
   };
-  return { pane, page, allow, ready, fitting, online, active, issue, pointer, target, frame, shown, loaded, failed, run, scroll };
+  const navigate = (url: string) => {
+    if (!canNavigate()) return;
+    if (allow()) void run({ type: "navigate", address: url });
+    else address.set(url);
+  };
+  watch(active, (attached) => {
+    const url = address();
+    if (!attached || !url) return;
+    address.set(undefined);
+    if (allow()) void run({ type: "navigate", address: url });
+    else report({ ok: false, code: "browserControlled" });
+  });
+  return { get pane() { return pane(); }, page, allow, ready, fitting, online, active, issue, pointer, target, frame, shown, loaded, failed, run, scroll, canNavigate, navigate, address };
 }
 
 export type BrowserFeed = ReturnType<typeof browserFeed>;
@@ -159,8 +179,8 @@ export function followSize(feed: BrowserFeed, box: Accessor<Size>) {
   const desired = computed(() => {
     const page = feed.page();
     const { width, height } = size();
-    return page && !page.loading && feed.allow() && !noteDraft(feed.pane.id).picking && page.viewport === "fill" && width >= 160 && height >= 120
-      ? [width, height, page.zoom, browserPixelRatio()].join("/") : "";
+    return page && feed.allow() && !noteDraft(feed.pane.id).picking && page.viewport === "fill" && width >= 160 && height >= 120
+      ? [width, height, page.zoom, browserPixelRatio(), page.loading].join("/") : "";
   });
   watch(aligned, (matches) => {
     if (matches) feed.fitting.set(false);
@@ -174,6 +194,7 @@ export function followSize(feed: BrowserFeed, box: Accessor<Size>) {
     }
     const { width, height } = size();
     feed.fitting.set(true);
+    if (page.loading) return;
     const apply = async () => {
       const reply = await feed.run({ type: "resize", width, height, viewport: "fill", zoom: page.zoom }, true);
       if ((!reply || reply.error) && key === desired()) feed.fitting.set(false);

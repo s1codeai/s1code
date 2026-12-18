@@ -8,7 +8,7 @@ const title = "Validate the marker";
 const sha = "a".repeat(40);
 const job = "https://github.com/example/repo/actions/runs/21/job/42";
 
-async function fixture(page: Page, baseURL: string, mode: "ready" | "draft" | "conflict" | "stack" | "missing" | "watch" | "hold" | "skip" | "slow" | "offHead" | "reuse" | "reading" | "grouping" | "validate" = "ready") {
+async function fixture(page: Page, baseURL: string, mode: "ready" | "draft" | "conflict" | "stack" | "missing" | "watch" | "hold" | "skip" | "slow" | "opening" | "offHead" | "reuse" | "reading" | "grouping" | "validate" = "ready") {
   const env = await call<{ projects: { project_id: string; name: string }[] }>(baseURL, "env.subscribe");
   const project = env.result?.projects.find(({ name }) => name === "repo")!;
   const repository = { project_id: project.project_id, project_name: project.name, host: "github.com", name: "example/repo" };
@@ -104,7 +104,7 @@ async function fixture(page: Page, baseURL: string, mode: "ready" | "draft" | "c
       } else if (op === "sourceControl.pullRequest.get" || op === "pull_request.panel") {
         if (params.tab === "description") state.descriptions++;
         if (mode === "missing") return fail("not-found");
-        if (mode === "slow" && actions.length && params.tab === "description") {
+        if ((mode === "opening" || (mode === "slow" && actions.length)) && params.tab === "description") {
           checkoutStarted.resolve();
           await checkoutGate.promise;
         }
@@ -202,12 +202,22 @@ async function fixture(page: Page, baseURL: string, mode: "ready" | "draft" | "c
   const open = async () => {
     await id("nav-review").click();
     await page.getByRole("button", { name: title, exact: true }).click();
-    if (mode !== "missing") await expect(id("pr-status-summary")).toBeVisible();
+    if (mode !== "missing" && mode !== "opening") await expect(id("pr-status-summary")).toBeVisible();
   };
   await page.goto("/");
   await expect(id("thread-title")).toBeVisible();
   return { state, id, open, actions, started: checkoutStarted.promise, push: () => push(), release: () => checkoutGate.resolve() };
 }
+
+test("the checkout command is available before PR details arrive", async ({ page, baseURL }) => {
+  const { open, started, release, id } = await fixture(page, baseURL!, "opening");
+  await open();
+  await started;
+  await expect(page.getByRole("button", { name: "Copy checkout command" })).toHaveText("gh pr checkout 9");
+  await expect(id("pr-merge")).toHaveCount(0);
+  release();
+  await expect(id("pr-status-summary")).toBeVisible();
+});
 
 test("ready and draft update the same primary button, menu and list", async ({ page, baseURL }) => {
   const { open, id, actions } = await fixture(page, baseURL!, "draft");

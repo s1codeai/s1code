@@ -277,6 +277,60 @@ test("two new chats start in parallel and a refused one returns to the composer"
   await deleteThread(page, "Parallel chat two");
 });
 
+test("the side chat opens before the fork and keeps its own draft when the host replies", async ({ page }) => {
+  const starts = held();
+  const sent = await intercept(page, (frame, wire) => frame.op === "thread.launchSide" ? starts.add(wire) : wire.forward());
+  const parent = "Write while starting a side chat";
+  await startScenario(page, "attach", parent);
+  await expect(page.getByTestId("conversation")).toContainText("No attachments or file mentions.");
+  await page.getByTestId("composer-input").locator("textarea").fill("Main draft");
+  await page.getByTestId("details-side").click();
+  const fork = await starts.next();
+  const input = page.getByTestId("side-composer-input");
+  await expect(page.getByTestId("side-chat-context")).toBeVisible();
+  await input.locator("textarea").fill("Side draft");
+  await expect(input).toContainText("Side draft");
+  await expect(page.getByTestId("side-send")).toBeDisabled();
+  fork.forward();
+  await expect(page.getByTestId("side-send")).toBeEnabled();
+  await expect(input.locator("textarea")).toBeFocused();
+  await expect(input).toContainText("Side draft");
+  await expect(page.getByTestId("composer-input")).toContainText("Main draft");
+  expect(sent).toEqual([]);
+  await page.getByTestId("side-send").click();
+  await expect(page.getByTestId("side-chat")).toContainText("No attachments or file mentions.");
+  await archiveThread(page, parent);
+});
+
+test("a late side chat stays behind the selected tab and keeps the draft from a refused fork", async ({ page }) => {
+  const starts = held();
+  await intercept(page, (frame, wire) => frame.op === "thread.launchSide" ? starts.add(wire) : wire.forward());
+  const parent = "Retry a slow side chat";
+  await startScenario(page, "attach", parent);
+  await expect(page.getByTestId("conversation")).toContainText("No attachments or file mentions.");
+  const input = page.getByTestId("side-composer-input");
+  await page.getByTestId("details-side").click();
+  const refused = await starts.next();
+  await input.locator("textarea").fill("Keep this unsent question");
+  await expect(input).toContainText("Keep this unsent question");
+  refused.refuse("server_busy");
+  await expect(page.getByTestId("side-chat")).toHaveCount(0);
+  await page.getByTestId("details-side").click();
+  const retry = await starts.next();
+  await expect(input).toContainText("Keep this unsent question");
+  await page.getByTestId("workbench-add-trigger").click();
+  await page.getByTestId("add-files").click();
+  const files = page.getByTestId("tab-files");
+  await expect(files).toHaveAttribute("aria-selected", "true");
+  retry.forward();
+  const side = page.getByTestId(/^tab-chat-thr_[0-9A-Z]+$/);
+  await expect(side).toBeVisible();
+  await expect(files).toHaveAttribute("aria-selected", "true");
+  await side.click();
+  await expect(input).toContainText("Keep this unsent question");
+  await archiveThread(page, parent);
+});
+
 test("a side question leaves the composer at once, comes back when refused and takes its image along", async ({ page }) => {
   const starts = held();
   const sent = await intercept(page, (frame, wire) => frame.op === "thread.launchSide" ? starts.add(wire) : wire.forward());
@@ -297,9 +351,11 @@ test("a side question leaves the composer at once, comes back when refused and t
     return start;
   };
   const busy = await ask();
+  await expect(page.getByTestId("side-composer-input")).toBeVisible();
   await editor.click();
   await page.keyboard.insertText("A newer thought");
   busy.refuse("server_busy");
+  await expect(page.getByTestId("side-chat")).toHaveCount(0);
   await expect(editor).toContainText(`/side ${question}`);
   await expect(editor).toContainText("A newer thought");
   await expect(strip.getByRole("img", { name: "detail.png" })).toBeVisible();

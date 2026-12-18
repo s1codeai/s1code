@@ -13,6 +13,18 @@ export const terminalWrite = (id: string, data: string, envId: string) => Client
 export const terminalResize = (id: string, cols: number, rows: number, envId: string) => Client.terminalResize(envId, id, cols, rows);
 export const terminalClose = (id: string, envId: string) => Client.terminalClose(envId, id);
 
+export function pendingTerminalInput(envId: string) {
+  let input = "";
+  return {
+    write(text: string) { input += text; },
+    flush(id: string) {
+      const text = input;
+      input = "";
+      return text ? terminalWrite(id, text, envId) : undefined;
+    },
+  };
+}
+
 function terminalAttach(
   id: string,
   onData: (data: string, reset: boolean) => void,
@@ -43,7 +55,7 @@ export type TerminalFeed = {
   view: () => TerminalRef | undefined;
 };
 
-export function terminalFeed(id: () => string, options: TerminalFeedOptions, envId: string): TerminalFeed {
+export function terminalFeed(id: () => string | null, options: TerminalFeedOptions, envId: string): TerminalFeed {
   const view = signal<TerminalRef | undefined>(undefined);
   let buffered: string[] = [];
   let attached: TerminalRef | undefined;
@@ -63,6 +75,7 @@ export function terminalFeed(id: () => string, options: TerminalFeedOptions, env
   };
 
   watch(id, (current) => {
+    if (!current) return;
     options.onAttach?.(current);
     const stop = terminalAttach(current, show, options.onExit, envId);
     return () => {

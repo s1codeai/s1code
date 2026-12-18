@@ -389,7 +389,7 @@ export function PullRequestDetail(props: DetailProps) {
           <Txt size="small" tone="3" grow shrink lines={1}>
             {[panel()?.author ?? props.author, ageOf(panel()?.updatedAt ?? props.updatedAt)].filter(Boolean).join(" · ")}
           </Txt>
-          <If when={panel()}><CopyDetail text={`gh pr checkout ${props.target.number}`} label={t("forge.copyCheckout")} /></If>
+          <CopyDetail text={`gh pr checkout ${props.target.number}`} label={t("forge.copyCheckout")} />
         </View>
         <If when={panel()}>
           {(value) => <View class="min-w-0 flex-row items-center gap-1"

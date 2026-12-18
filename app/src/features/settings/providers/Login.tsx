@@ -1,10 +1,10 @@
-import { cleanup, signal, View } from "nsh";
+import { resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../../lib/reactive";
 import { refreshProvider, providerLogin } from "../../../store/settings";
 import { settingsTarget as env } from "../../environments/target";
-import type { AgentKind } from "../../../store/types";
-import { terminalClose, terminalFeed, terminalResize, terminalWrite } from "../../../store/terminal";
+import type { AgentKind, FailureCode, TerminalView } from "../../../store/types";
+import { pendingTerminalInput, terminalClose, terminalFeed, terminalResize, terminalWrite } from "../../../store/terminal";
 import { Button } from "../../../ui/Button";
 import { Terminal } from "../../../ui/Terminal";
 import { Txt } from "../../../ui/Txt";
@@ -13,60 +13,48 @@ import { report, reportAsync } from "../../../shared/feedback";
 export const supportsLogin = (kind: AgentKind) => kind !== "acp" && kind !== "dsh" && kind !== "fake";
 
 export function ProviderLogin(props: { id: string; kind: AgentKind; label?: string; autoStart?: boolean; onRunning?: (running: boolean) => void; onClose?: () => void }) {
-  const active = signal("");
-  const loginEnv = signal(env());
-  const launching = signal(false);
+  const active = signal<string | null>(null);
   const exit = signal<number | null>(null);
-  const unmounted = new AbortController();
-  const mounted = () => !unmounted.signal.aborted;
-  cleanup(() => unmounted.abort());
-
-  const launch = async () => {
-    launching.set(true);
+  const launch = () => {
+    if (active()) return;
+    exit.set(null);
+    active.set(env());
     props.onRunning?.(true);
-    const envId = env();
-    loginEnv.set(envId);
-    try {
-      const terminal = await providerLogin(props.id, envId);
-      if (terminal.error) {
-        if (mounted()) {
-          props.onRunning?.(false);
-          report({ ok: false, code: terminal.error });
-        }
-      } else if (!mounted()) {
-        void reportAsync(terminalClose(terminal.terminalId, envId));
-      } else {
-        exit.set(null);
-        active.set(terminal.terminalId);
-      }
-    } finally {
-      if (mounted()) launching.set(false);
-    }
+  };
+  const close = () => {
+    active.set(null);
+    props.onRunning?.(false);
+    props.onClose?.();
   };
 
   watch(() => props.autoStart && supportsLogin(props.kind), (start) => {
-    if (start) void launch();
+    if (start) launch();
   });
 
   return (
     <View class="gap-2">
       <If when={supportsLogin(props.kind)} else={<Txt tone="3">{props.kind === "dsh" ? t("settings.provider.deepSeekAuth") : t("settings.provider.externalAuth")}</Txt>}>
-        <If when={active()} else={<View class="flex-row"><Button icon="terminal" variant="outline" busy={launching()} label={props.label ?? t("settings.provider.signIn")} onPress={() => void launch()} /></View>}>
-          {(id) => (
+        <If when={active()} else={<View class="flex-row"><Button icon="terminal" variant="outline" label={props.label ?? t("settings.provider.signIn")} onPress={launch} /></View>}>
+          {(envId) => (
             <>
               <If when={props.kind === "pi"}>
                 <Txt size="small" tone="3">{t("settings.provider.piAuth")}</Txt>
               </If>
-              <LoginTerminal id={id()} envId={loginEnv()} onExit={(code) => {
-                exit.set(code ?? -1);
-                props.onRunning?.(false);
-                void reportAsync(refreshProvider(props.id, loginEnv()));
-              }} />
+              <LoginTerminal envId={envId()} open={() => providerLogin(props.id, envId())}
+                onError={(code) => {
+                  active.set(null);
+                  props.onRunning?.(false);
+                  report({ ok: false, code });
+                }} onExit={(code) => {
+                  exit.set(code ?? -1);
+                  props.onRunning?.(false);
+                  void reportAsync(refreshProvider(props.id, envId()));
+                }} />
               <If when={exit() !== null}>
                 <Txt size="small" tone="3">{t("terminal.exited", { code: String(exit()) })}</Txt>
               </If>
               <View class="flex-row">
-                <Button label={t("common.close")} onPress={() => { active.set(""); props.onRunning?.(false); props.onClose?.(); }} />
+                <Button label={t("common.close")} onPress={close} testID="provider-login-close" />
               </View>
             </>
           )}
@@ -76,8 +64,33 @@ export function ProviderLogin(props: { id: string; kind: AgentKind; label?: stri
   );
 }
 
-export function LoginTerminal(props: { id: string; envId: string; onExit: (code: number | null) => void }) {
-  const feed = terminalFeed(() => props.id, { onExit: (code) => props.onExit(code), closeOnDispose: true }, props.envId);
+export function LoginTerminal(props: {
+  envId: string;
+  open: () => Promise<TerminalView>;
+  onExit: (code: number | null) => void;
+  onError: (code: FailureCode) => void;
+}) {
+  const envId = props.envId;
+  const input = pendingTerminalInput(envId);
+  const session = resource(() => envId, async (_, { signal }) => {
+    const opened = await props.open();
+    if (signal.aborted && opened.terminalId) void reportAsync(terminalClose(opened.terminalId, envId));
+    return opened;
+  });
+  watch(() => session.error() ? "internal" as const : session()?.error, (error) => {
+    if (error) props.onError(error);
+  });
+  const id = () => session()?.terminalId || null;
+  let size: { cols: number; rows: number } | undefined;
+  const feed = terminalFeed(id, {
+    onExit: (code) => props.onExit(code),
+    closeOnDispose: true,
+    onAttach(terminalId) {
+      if (size) void terminalResize(terminalId, size.cols, size.rows, envId);
+      const sent = input.flush(terminalId);
+      if (sent) void reportAsync(sent);
+    },
+  }, envId);
   watch(feed.view, (view) => view?.focus());
   return (
     <View class="h-[200px] min-w-0 bg-background">
@@ -85,8 +98,16 @@ export function LoginTerminal(props: { id: string; envId: string; onExit: (code:
         testID="provider-login-terminal"
         label={t("settings.provider.authentication")}
         terminalRef={feed.ref}
-        onData={(data) => { void terminalWrite(props.id, data, props.envId); }}
-        onResize={(cols, rows) => { void terminalResize(props.id, cols, rows, props.envId); }}
+        onData={(data) => {
+          const current = id();
+          if (current) void terminalWrite(current, data, envId);
+          else input.write(data);
+        }}
+        onResize={(cols, rows) => {
+          size = { cols, rows };
+          const current = id();
+          if (current) void terminalResize(current, cols, rows, envId);
+        }}
       />
     </View>
   );

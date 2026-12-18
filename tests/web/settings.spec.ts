@@ -1,5 +1,6 @@
-import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
+import { expect, test, type Page, type WebSocket, type WebSocketRoute } from "@playwright/test";
 import { call } from "./daemon";
+import { clickAndWaitForHistory } from "./scenarios";
 import { holdUsage } from "./usage";
 
 const appConnection = (page: Page) => page.waitForEvent("websocket", (socket) => socket.url().includes("/s1-dev/socket"));
@@ -131,18 +132,29 @@ test("Worktree submodule mode is searchable and persists across reloads", async 
     await id("search-dialog").getByText("Submodules", { exact: true }).click();
   };
   const setting = id("setting-worktree-submodules");
+  const choose = async (socket: WebSocket, mode: "topLevel" | "none") => {
+    await setting.click();
+    const value = mode === "topLevel" ? "top-level" : "none";
+    await Promise.all([
+      socket.waitForEvent("framereceived", ({ payload }) => {
+        const { event } = JSON.parse(String(payload));
+        return event?.type === "settings_changed" && event.settings.worktree_submodules === value;
+      }),
+      clickAndWaitForHistory(id(`setting-worktree-submodules-${mode}`)),
+    ]);
+  };
   try {
+    const connected = appConnection(page);
     await page.goto("/");
     await openSetting();
     await expect(setting).toContainText("Recursive");
-    await setting.click();
-    await id("setting-worktree-submodules-topLevel").click();
+    await choose(await connected, "topLevel");
     await expect(setting).toContainText("Top level only");
+    const reconnected = appConnection(page);
     await page.reload();
     await openSetting();
     await expect(setting).toContainText("Top level only");
-    await setting.click();
-    await id("setting-worktree-submodules-none").click();
+    await choose(await reconnected, "none");
     await expect(setting).toContainText("Skip");
   } finally {
     expect((await call(origin, "settings.update", { worktree_submodules: "recursive" })).ok).toBe(true);
@@ -260,7 +272,7 @@ test("repository defaults override and inherit across a reload", async ({ page, 
       return event?.type === "settings_changed"
         && event.settings.project_settings_overrides?.[project.project_id]?.remove_agent_credits_on_merge === false;
     });
-    await id("setting-project-remove-agent-credits-off").click();
+    await clickAndWaitForHistory(id("setting-project-remove-agent-credits-off"));
     await expect(credits).toHaveText("Off");
     await saved;
     await page.reload();

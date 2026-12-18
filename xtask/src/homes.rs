@@ -266,6 +266,15 @@ const HOMES: &[Home] = &[
         fix: "use the model picker and panel state from features/composer/ModelPicker.tsx",
     },
     Home {
+        name: "workbench-opening",
+        pattern: r"\bfunction\s+(?:startWorkbenchPane|replacePane)\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/shared/panes.ts"],
+        fix: "open and resolve workbench tabs through shared/panes",
+    },
+    Home {
         name: "thread-tools",
         pattern: r"\bfunction\s+(?:expandSummary|toggleThreadWorkbench|toggleDetails|revealContext|expandTools|collapseTools)\b",
         scan: APP,
@@ -915,6 +924,15 @@ const HOMES: &[Home] = &[
         fix: "use seededThread, openSeededThread or selectSeededThread from ./checkout",
     },
     Home {
+        name: "web-overlay-history",
+        pattern: r"\bfunction\s+clickAndWaitForHistory\b",
+        scan: &["tests/web"],
+        extensions: TSX,
+        code: Code::All,
+        homes: &["tests/web/scenarios.ts"],
+        fix: "use clickAndWaitForHistory from ./scenarios when dismissing an overlay before reload",
+    },
+    Home {
         name: "web-transcript",
         pattern: r"\bfunction\s+(?:topmostWorked|openSegments)\b",
         scan: &["tests/web"],
@@ -1280,12 +1298,21 @@ const HOMES: &[Home] = &[
     },
     Home {
         name: "terminal-stream",
-        pattern: r"\bClient\.onTerminal\(",
+        pattern: r"\b(?:Client\.onTerminal\(|function\s+pendingTerminalInput\b)",
         scan: APP,
         extensions: TSX,
         code: Code::All,
         homes: &["app/src/store/terminal.ts"],
-        fix: "show terminal output through `terminalFeed(id, options)`",
+        fix: "use terminalFeed and pendingTerminalInput from store/terminal",
+    },
+    Home {
+        name: "workbench-terminal-open",
+        pattern: r"\bopenTerminal\(",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/features/workbench/actions.ts"],
+        fix: "open and restart terminal panes through the workbench actions",
     },
     Home {
         name: "thread-model-display",
@@ -1521,6 +1548,21 @@ mod tests {
     fn regression_rules_separate_failures_from_intentional_operations() {
         for (name, bad, good) in [
             (
+                "terminal-stream",
+                "function pendingTerminalInput(env) {}",
+                "const input = pendingTerminalInput(env)",
+            ),
+            (
+                "workbench-terminal-open",
+                "await openTerminal(thread, env)",
+                "reopenTerminal()",
+            ),
+            (
+                "workbench-opening",
+                "function startWorkbenchPane() {}",
+                "const opening = startWorkbenchPane(owner, pane)",
+            ),
+            (
                 "selection-cursor",
                 "function selectionCursor() {}",
                 "const cursor = selectionCursor()",
@@ -1679,6 +1721,11 @@ mod tests {
                 "draft-store",
                 "struct DraftStore {}",
                 "let saved = DraftStore::default();",
+            ),
+            (
+                "web-overlay-history",
+                "function clickAndWaitForHistory(item) {}",
+                "await clickAndWaitForHistory(item)",
             ),
             (
                 "web-transcript",

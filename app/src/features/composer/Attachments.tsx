@@ -50,20 +50,18 @@ function PreviewableImage(props: {
   watch(image, (url) => { if (url !== undefined) props.thumbnail?.set(url); });
   return (
     <View class={`items-center justify-center overflow-hidden bg-surface-1 ${props.class}`}>
-      <If when={src()} else={<If when={src() === null}><Txt size="small" tone="4">{t("detail.imageUnavailable")}</Txt></If>}>
+      <ImagePreview name={props.attachment.name} src={src()} testID={props.testID} triggerID={props.testID} fill>
         {(found) => (
-          <ImagePreview name={props.attachment.name} src={found()} testID={props.testID} triggerID={props.testID} fill>
-            <Image
-              testID={`${props.testID}-image`}
-              src={found()}
-              role="image"
-              accessibilityLabel={props.attachment.name}
-              class="h-full w-full"
-              style={{ objectFit: props.fit }}
-            />
-          </ImagePreview>
+          <Image
+            testID={`${props.testID}-image`}
+            src={found()}
+            role="image"
+            accessibilityLabel={props.attachment.name}
+            class="h-full w-full"
+            style={{ objectFit: props.fit }}
+          />
         )}
-      </If>
+      </ImagePreview>
       {props.children}
     </View>
   );

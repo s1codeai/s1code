@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { startPeer } from "./daemon";
 import { openEnvironments, pairInSettings } from "./pairing";
+import { clickAndWaitForHistory } from "./scenarios";
 
 test("strained remote machines share one warning beside Settings and hide together", async ({ page }) => {
   const strained = await startPeer({ S1_FAKE_HOST_PRESSURE: "memory,disk" });
@@ -25,9 +26,7 @@ test("strained remote machines share one warning beside Settings and hide togeth
     await expect(page.getByTestId(/^host-pressure-machine-/)).toHaveCount(2);
     await expect(page.getByTestId("host-pressure-summary")).toContainText("Machine overloaded");
     await expect(page.getByTestId("host-pressure-summary")).toContainText("2.1 GB free");
-    const menuClosed = page.waitForEvent("framenavigated", frame => frame === page.mainFrame());
-    await page.getByTestId("host-pressure-hide-untilClear").click();
-    await menuClosed;
+    await clickAndWaitForHistory(page.getByTestId("host-pressure-hide-untilClear"));
     await expect(warning).toHaveCount(0);
 
     await page.reload();

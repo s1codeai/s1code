@@ -299,8 +299,13 @@ export function DiffPanel(props: { width: number }) {
     lastMenuKey = target.key;
     loadMenus(target);
   });
+  const targetPath = () => {
+    const file = selectedFile();
+    if (!file || typeof file === "string") return file;
+    return scope() === "uncommitted" ? loaded()?.files.find((entry) => entry.status === "conflicted")?.path ?? null : null;
+  };
   watch(() => ({
-    target: selectedFile(), patch: fullPatch(), ref: view(), key: diffScopeKey(), collapsed: diffSettings().filesCollapsed,
+    target: targetPath(), patch: fullPatch(), ref: view(), key: diffScopeKey(), collapsed: diffSettings().filesCollapsed,
   }), ({ target, patch, ref, key, collapsed }) => {
     const fresh = fileListLoad();
     if (key !== fileScope || collapsed !== defaultCollapsed) {

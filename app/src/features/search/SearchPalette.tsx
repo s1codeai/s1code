@@ -23,7 +23,8 @@ import { canOpenPullRequestThread, openPullRequestThread } from "../newthread/Pu
 import { draftGitTarget } from "../newthread/git";
 import { annotateCurrent, openRecentBrowser } from "../workbench/browser/state";
 import { activeWorkbenchPane } from "../../shared/panes";
-import { openProviderSettings, openSourceControlSettings } from "../settings/SettingsView";
+import { openSourceControlSettings } from "../settings/SettingsView";
+import { openProviderSettings } from "../settings/providers/selection";
 import { browserSettingsPage, browserSettingsRows } from "../settings/pages/Browser";
 import { diffSettingsPage, diffSettingsRows } from "../settings/pages/Diffs";
 import { sourceControlRows } from "../settings/pages/SourceControl";

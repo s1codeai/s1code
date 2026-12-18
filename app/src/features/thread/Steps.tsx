@@ -178,21 +178,19 @@ function OutputImage(props: { source: ImageSource; label: string; description?: 
       class="min-w-0 justify-center"
       classList={{ "h-[120px] w-[168px] shrink-0 rounded-(--radius-box) bg-surface-1 p-2": props.thumbnail === true, "h-[256px] w-full": !props.thumbnail }}
     >
-      <If when={src()} else={<If when={src() === null}><Txt size="small" tone="4">{t("detail.imageUnavailable")}</Txt></If>}>
+      <ImagePreview src={src()} name={props.label} testID={scopedTestId(scope, props.testID)} fill>
         {(image) => (
-          <ImagePreview src={image()} name={props.label} testID={scopedTestId(scope, props.testID)} fill>
-            <Image
-              testID={scopedTestId(scope, props.testID)}
-              src={image()}
-              role="image"
-              accessibilityLabel={props.label}
-              accessibilityDescription={props.description}
-              class="h-full w-full rounded-(--radius-glyph)"
-              style={{ objectFit: "contain" }}
-            />
-          </ImagePreview>
+          <Image
+            testID={scopedTestId(scope, props.testID)}
+            src={image()}
+            role="image"
+            accessibilityLabel={props.label}
+            accessibilityDescription={props.description}
+            class="h-full w-full rounded-(--radius-glyph)"
+            style={{ objectFit: "contain" }}
+          />
         )}
-      </If>
+      </ImagePreview>
     </View>
   );
 }

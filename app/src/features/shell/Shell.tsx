@@ -26,7 +26,7 @@ import { setSidebarWidth, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, sidebarCollapsed
 import { Conversation } from "../thread/Conversation";
 import { Topbar } from "../thread/Topbar";
 import { trackBrowser, floatingPane } from "../workbench/browser/state";
-import { BrowserOpening, FloatingBrowser } from "../workbench/browser/FloatingBrowser";
+import { FloatingBrowser } from "../workbench/browser/FloatingBrowser";
 import { Workbench } from "../workbench/Workbench";
 import { currentThreadId, forgePage, selectedLaunch, startNewThreadHere, unwatchSubagent, watchSubagent } from "../../store/selection";
 import { catalogReady, environments, localOnline, source } from "../../store/session";
@@ -309,7 +309,6 @@ function Content() {
           </If>
         }
       />
-      <BrowserOpening />
       <If when={!isNarrow() ? floatingPane() : null}>{(pane) => <FloatingBrowser pane={pane()} />}</If>
       <If when={overlay()}>
         <View

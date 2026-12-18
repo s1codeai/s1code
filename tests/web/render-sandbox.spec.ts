@@ -247,3 +247,27 @@ test("a loaded HTML result stays in place and keeps its state across a reconnect
   await expect(panel).toHaveAttribute("data-selected", "Keys");
   expect(reads).toBe(1);
 });
+
+test("a pending HTML result opens in the workbench and shares its first read", async ({ page, startChat }) => {
+  const held = Promise.withResolvers<() => void>();
+  let reads = 0;
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    route.onMessage((data) => {
+      if (JSON.parse(String(data)).op === "html_render.read" && ++reads === 1) held.resolve(() => server.send(data));
+      else server.send(data);
+    });
+  });
+  await startChat("render", "Open the page-only report before it arrives");
+  const read = await held.promise;
+  await page.getByTestId("render-loading").hover();
+  const open = page.getByTestId("render-open-panel");
+  await expect(open).toBeVisible();
+  await open.click();
+  await expect(page.getByTestId("render-panel")).toBeVisible();
+  read();
+  for (const id of ["render-frame", "render-panel-frame"]) {
+    await expect(page.getByTestId(id).frameLocator("iframe").locator("h1")).toHaveText("Parser report");
+  }
+  expect(reads).toBe(1);
+});
