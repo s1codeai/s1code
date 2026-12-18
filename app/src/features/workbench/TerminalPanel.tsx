@@ -15,11 +15,11 @@ import { showToast } from "../../ui/Toast";
 import { SelectionMenu, selectionActions } from "./SelectionMenu";
 import { terminalRecord, type SelectionRecord } from "./selection";
 import { trackSelection } from "./selectionState";
+import type { TerminalPane } from "./tabs";
 
 type Exit = { code: number | null };
 
-export function TerminalPanel(props: { envId: string; threadId: string; terminalId: string; terminalNumber: number; onReopen?: (terminal: TerminalView) => void }) {
-  const replaced = signal<{ from: string; to: string } | null>(null);
+export function TerminalPanel(props: { envId: string; threadId: string; pane: TerminalPane; terminalNumber: number; onReopen: (terminal: TerminalView) => void }) {
   const exit = signal<Exit | null>(null);
   const selection = signal<SelectionRecord | null>(null);
   const actionSelection = signal<SelectionRecord | null>(null);
@@ -41,7 +41,7 @@ export function TerminalPanel(props: { envId: string; threadId: string; terminal
   const clearFrame = pending();
   const pressFrame = pending();
   let actionPress: { openedMenu: boolean } | null = null;
-  trackSelection(() => `term:${props.terminalId}`, selection);
+  trackSelection(() => props.pane.id, selection);
 
   const select = (text: string, start?: number | null) => {
     const fresh = selectionTurn();
@@ -59,8 +59,9 @@ export function TerminalPanel(props: { envId: string; threadId: string; terminal
     actionPress = null;
     actionSelection.set(null);
     feed.view()?.text().then((snapshot) => {
-      if (!fresh()) return;
-      const record = terminalRecord(terminalId(), props.terminalNumber, text, snapshot, start);
+      const id = terminalId();
+      if (!fresh() || !id) return;
+      const record = terminalRecord(id, props.terminalNumber, text, snapshot, start);
       selection.set(record);
       actionSelection.set(record);
     }).catch(() => {});
@@ -84,11 +85,7 @@ export function TerminalPanel(props: { envId: string; threadId: string; terminal
     });
   };
   let size: { cols: number; rows: number } | null = null;
-
-  const terminalId = () => {
-    const swap = replaced();
-    return swap && swap.from === props.terminalId ? swap.to : props.terminalId;
-  };
+  const terminalId = () => props.pane.terminalId;
 
   const urls = signal<string[]>([]);
   let tail = "";
@@ -115,12 +112,15 @@ export function TerminalPanel(props: { envId: string; threadId: string; terminal
 
   const send = (data: string) => {
     if (exit() !== null) return;
-    void terminalWrite(terminalId(), data, props.envId);
+    const pane = props.pane;
+    if (pane.terminalId === null) pane.write(data);
+    else void terminalWrite(pane.terminalId, data, props.envId);
   };
 
   const resize = (cols: number, rows: number) => {
     size = { cols, rows };
-    if (exit() === null) void terminalResize(terminalId(), cols, rows, props.envId);
+    const id = terminalId();
+    if (id && exit() === null) void terminalResize(id, cols, rows, props.envId);
   };
 
   const copyAll = () => {
@@ -160,8 +160,7 @@ export function TerminalPanel(props: { envId: string; threadId: string; terminal
     }
     resetSelection();
     feed.view()?.reset();
-    replaced.set({ from: props.terminalId, to: opened.terminalId });
-    props.onReopen?.(opened);
+    props.onReopen(opened);
   });
 
   const terminal = () => (

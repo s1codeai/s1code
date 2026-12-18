@@ -3217,10 +3217,6 @@ terminal.closeAction:
   en: "Close terminal"
   zh-CN: "关闭终端"
 
-workbench.creatingSideChat:
-  en: "Creating side chat"
-  zh-CN: "正在创建侧聊"
-
 sideChat.untitled:
   en: "Side chat"
   zh-CN: "侧聊"
@@ -11021,10 +11017,6 @@ browser.openPanel:
   en: "Open in side panel"
   zh-CN: "在右侧面板打开"
 
-browser.opening:
-  en: "Opening browser…"
-  zh-CN: "正在打开浏览器…"
-
 browser.back:
   en: "Back"
   zh-CN: "后退"
@@ -11169,10 +11161,6 @@ browser.offline:
   en: "Connection lost. Input is paused."
   zh-CN: "连接中断，已暂停输入。"
 
-browser.restoring:
-  en: "Restoring page…"
-  zh-CN: "正在恢复页面…"
-
 browser.reopen:
   en: "Open a new tab"
   zh-CN: "打开新标签页"
@@ -11184,14 +11172,6 @@ browser.loadFailed:
 browser.loadHint:
   en: "Check the address and make sure the server is running on %{machine}."
   zh-CN: "检查网址，并确认服务正在%{machine}上运行。"
-
-browser.newTitle:
-  en: "New tab"
-  zh-CN: "新标签页"
-
-browser.newHint:
-  en: "Enter a URL or choose a page from this chat."
-  zh-CN: "输入网址，或选择此对话中的网页。"
 
 browser.devices:
   en: "Viewport"
@@ -11293,10 +11273,6 @@ browser.recent:
   en: "Open browser"
   zh-CN: "打开浏览器"
 
-browser.fromChat:
-  en: "Development servers from this chat"
-  zh-CN: "此对话中的开发服务器"
-
 s1tool.open.live:
   en: "Opening"
   zh-CN: "正在打开"
@@ -11316,10 +11292,6 @@ s1tool.object.tab:
 browser.reply:
   en: "Enter a response"
   zh-CN: "输入回复"
-
-browser.preparing:
-  en: "Preparing the browser. The first launch may need a download."
-  zh-CN: "正在准备浏览器，首次启动可能需要下载组件。"
 
 browser.installFailed:
   en: "The host couldn’t download or verify the headless browser. Check its connection and try again."

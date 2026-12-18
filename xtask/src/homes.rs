@@ -266,6 +266,15 @@ const HOMES: &[Home] = &[
         fix: "use the model picker and panel state from features/composer/ModelPicker.tsx",
     },
     Home {
+        name: "workbench-opening",
+        pattern: r"\bfunction\s+(?:startWorkbenchPane|replacePane)\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/shared/panes.ts"],
+        fix: "open and resolve workbench tabs through shared/panes",
+    },
+    Home {
         name: "thread-tools",
         pattern: r"\bfunction\s+(?:expandSummary|toggleThreadWorkbench|toggleDetails|revealContext|expandTools|collapseTools)\b",
         scan: APP,
@@ -1502,6 +1511,11 @@ mod tests {
     #[test]
     fn regression_rules_separate_failures_from_intentional_operations() {
         for (name, bad, good) in [
+            (
+                "workbench-opening",
+                "function startWorkbenchPane() {}",
+                "const opening = startWorkbenchPane(owner, pane)",
+            ),
             (
                 "selection-cursor",
                 "function selectionCursor() {}",

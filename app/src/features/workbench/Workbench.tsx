@@ -27,7 +27,9 @@ import {
   openSideChat,
   openWorkbench,
   pinPane,
-  replaceTerminalPane,
+  paneViewKey,
+  replacePane,
+  terminalPane,
   reopenClosedPane,
   selectWorkbenchPane,
   toggleWorkbenchMaximized,
@@ -70,6 +72,10 @@ function filePane(pane: WorkbenchPane) {
 
 function chatPane(pane: WorkbenchPane) {
   return pane.kind === "chat" ? pane : null;
+}
+
+function openChatInMain(pane: ChatPane) {
+  if (pane.threadId) openThread(pane.threadId, pane.envId);
 }
 
 function Unlinked(props: { text: string }) {
@@ -157,7 +163,7 @@ function TabMenu(props: { pane: WorkbenchPane }) {
   return (
     <>
       <If when={chatPane(props.pane)}>
-        {(pane) => <MenuItem label={t("workbench.openInMain")} onSelect={() => openThread(pane().threadId, pane().envId)} />}
+        {(pane) => <MenuItem label={t("workbench.openInMain")} disabled={!pane().threadId} onSelect={() => openChatInMain(pane())} />}
       </If>
       <If when={filePane(props.pane)}>
         {(pane) => (
@@ -295,6 +301,8 @@ function Launcher() {
 
 function SideChat(props: { pane: ChatPane }) {
   const thread = () => paneThread(props.pane);
+  const opening = () => props.pane.threadId === null ? props.pane : undefined;
+  const side = () => !!opening() || isSideChat(thread());
   const siblings = () => isSideChat(thread()) ? sideChats(currentThread()) : [];
   const title = () => describePane(props.pane).label;
   return (
@@ -319,7 +327,7 @@ function SideChat(props: { pane: ChatPane }) {
                 </Menu>
               </View>
             </If>
-            <If when={isSideChat(thread())}>
+            <If when={side()}>
               <IconButton
                 icon="reply"
                 size={24}
@@ -331,19 +339,19 @@ function SideChat(props: { pane: ChatPane }) {
                 testID="side-chat-bring-back"
               />
             </If>
-            <If when={!isSideChat(thread())}>
+            <If when={!side()}>
               <IconButton
                 icon="external"
                 size={24}
                 iconSize={14}
                 label={t("workbench.openInMain")}
                 tip
-                onPress={() => openThread(props.pane.threadId, props.pane.envId)}
+                onPress={() => openChatInMain(props.pane)}
                 testID="side-chat-open-main"
               />
             </If>
           </PanelBar>
-          <If when={isSideChat(thread())}>
+          <If when={side()}>
             <View class="shrink-0 flex-row items-center gap-2 px-4 pt-3" testID="side-chat-context">
               <View class="h-px flex-1 bg-line-1" />
               <Txt size="small" tone="4">
@@ -354,7 +362,7 @@ function SideChat(props: { pane: ChatPane }) {
           </If>
           <Conversation />
           <View class={`w-full shrink-0 self-center pb-3 ${composerGutter}`} style={{ maxWidth: columnWidth }}>
-            <Composer />
+            <Composer opening={opening()} />
           </View>
         </ThreadResults>
       </View>
@@ -416,18 +424,21 @@ export function Workbench(props: { overlay?: boolean }) {
             <Each of={workbenchPanes().flatMap((entry) => entry.id === pane().id && entry.kind === "render" ? [entry] : [])} key={(entry) => entry.id}>
               {(result) => <HtmlRenderPanel pane={result()} />}
             </Each>
-            <Each of={workbenchPanes().flatMap((entry) => entry.id === pane().id && entry.kind === "browser" ? [entry] : [])} key={(entry) => entry.id}>
+            <Each of={workbenchPanes().flatMap((entry) => entry.id === pane().id && entry.kind === "browser" ? [entry] : [])} key={paneViewKey}>
               {(browser) => <BrowserPanel pane={browser()} width={width()} />}
             </Each>
-            <Each of={workbenchPanes().filter(isTerminalPane)} key={(candidate) => candidate.id}>
+            <Each of={workbenchPanes().filter(isTerminalPane)} key={paneViewKey}>
               {(terminal) => (
                 <If when={terminal().id === pane().id}>
                   <TerminalPanel
                     envId={currentThread()?.envId ?? LOCAL}
                     threadId={currentThread()?.threadId ?? ""}
-                    terminalId={terminal().terminalId}
-                    terminalNumber={terminalNumber(terminal().terminalId)}
-                    onReopen={(next) => replaceTerminalPane(terminal().terminalId, next.terminalId)}
+                    pane={terminal()}
+                    terminalNumber={terminalNumber(terminal().id)}
+                    onReopen={(next) => {
+                      const owner = workbenchOwner();
+                      if (owner) replacePane(owner, terminal().id, terminalPane(next.terminalId));
+                    }}
                   />
                 </If>
               )}

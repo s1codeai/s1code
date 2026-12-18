@@ -1,11 +1,11 @@
 import { computed, signal, untracked, windowSize } from "nsh";
 import { t } from "nsh/i18n";
-import { shareInFlight, watch } from "../../../lib/reactive";
+import { watch } from "../../../lib/reactive";
 import { askConfirm } from "../../../shared/confirm";
-import { report } from "../../../shared/feedback";
+import { report, reportAsync } from "../../../shared/feedback";
 import { workbenchWidthValue } from "../../../shared/layout";
 import {
-  activeWorkbenchPane, browserPane, putBrowserPane, recentPaneIds, removePanes, workbenchActiveId, workbenchOpen,
+  activeWorkbenchPane, browserPane, putBrowserPane, recentPaneIds, removePanes, startWorkbenchPane, workbenchActiveId, workbenchOpen,
   workbenchOwner, workbenchPanes, type BrowserPane, type WorkbenchPane,
 } from "../../../shared/panes";
 import { browserClose, browserList, browserOpen, listenBrowser, supportsBrowser } from "../../../store/browser";
@@ -37,14 +37,14 @@ function discardDraft(id: string) {
 }
 
 const pages = signal(new Map<string, BrowserPageView>());
+let watched: { key: string; tabs: BrowserPageView[] } | undefined;
 const hiddenPreview = signal<string | null>(null);
 const floating = signal<BrowserPane | null>(null);
-const starting = signal(new Set<string>());
-export const startingBrowser = (ref: ThreadRef) => starting().has(threadKey(ref));
 export const browserPage = (pane: BrowserPane) => pages().get(pane.id);
+const browserAddress = (pane: BrowserPane) => pane.tabId === null ? pane.address : browserPage(pane)?.url;
 export const browserLabel = (pane: BrowserPane) => {
   const page = browserPage(pane);
-  return page?.title || page?.url || t("browser.title");
+  return page?.title || browserAddress(pane) || t("browser.title");
 };
 
 export function paneFor(pane: WorkbenchPane | null): BrowserPane | null {
@@ -98,10 +98,18 @@ export function trackBrowser() {
     const thread = currentThread();
     if (!thread || !key) return;
     const ref = { envId: thread.envId, threadId: thread.threadId };
-    return listenBrowser(ref, null, (update) => {
-      if (update.tabs) mergeTabs(ref, update.tabs, update.show);
+    const stop = listenBrowser(ref, null, (update) => {
+      if (update.error) watched = undefined;
+      if (update.tabs) {
+        watched = { key, tabs: update.tabs };
+        mergeTabs(ref, update.tabs, update.show);
+      }
       if (update.error && update.error !== "disconnected") report({ ok: false, code: update.error });
     });
+    return () => {
+      watched = undefined;
+      stop?.();
+    };
   });
   watch(workbenchOwner, () => {
     floating.set(null);
@@ -129,53 +137,51 @@ export function showBrowser(pane: BrowserPane) {
   putBrowserPane(pane, true);
 }
 
-const launch = shareInFlight(
-  (ref: ThreadRef, address: string, profile?: string) => JSON.stringify([threadKey(ref), address, profile]),
-  async (ref, address, profile) => {
-    const owner = workbenchOwner();
-    if (!owner) return;
-    const key = threadKey(ref);
-    starting.update((entries) => new Set(entries).add(key));
-    try {
-      const result = await browserOpen(ref, address, workbenchWidthValue(true), Math.max(240, windowSize().height - 80), profile);
-      if (result.error) {
-        report({ ok: false, code: result.error });
-        return;
-      }
-      if (!result.page) return;
-      const pane = learn(ref, result.page);
-      if (workbenchOwner() === owner) showBrowser(pane);
-    } finally {
-      starting.update((entries) => {
-        const next = new Set(entries);
-        next.delete(key);
-        return next;
-      });
+async function launch(ref: ThreadRef, address: string, reuse: boolean, profile?: string) {
+  const owner = workbenchOwner();
+  if (!owner) return;
+  if (reuse) {
+    const existing = workbenchPanes().flatMap((pane) =>
+      pane.kind === "browser" && threadKey(pane) === threadKey(ref) && (!pane.tabId || browserPage(pane)) ? [pane] : []);
+    const latest = recentPaneIds().map((id) => existing.find((pane) => pane.id === id)).find(Boolean);
+    const found = address ? existing.find((pane) => browserAddress(pane) === address) : latest ?? existing[0];
+    if (found) return showBrowser(found);
+  }
+  const submitted = signal<string>();
+  const opening = startWorkbenchPane(owner, { kind: "browser", envId: ref.envId, threadId: ref.threadId, tabId: null, address, submitted });
+  if (reuse) {
+    const list = watched?.key === threadKey(ref) ? watched : await browserList(ref);
+    if (!opening.present()) return;
+    if ("error" in list && list.error) {
+      opening.finish();
+      return report({ ok: false, code: list.error });
     }
-  },
-);
-
-export function newBrowser(ref: ThreadRef, address = "", profile?: string) {
-  return launch(ref, address, profile);
+    const tabs = list.tabs?.filter((page) => page.threadId === ref.threadId) ?? [];
+    const live = tabs.findLast((page) => !address || page.url === address);
+    if (live) {
+      if (list !== watched) mergeTabs(ref, tabs);
+      opening.finish({ ...learn(ref, live), submitted }, tabs.map((page) => browserPane(ref, page.tabId)));
+      return;
+    }
+  }
+  const result = await browserOpen(ref, address, workbenchWidthValue(true), Math.max(240, windowSize().height - 80), profile);
+  if (result.error || !result.page) {
+    if (opening.finish()) report({ ok: false, code: result.error ?? "internal" });
+    return;
+  }
+  if (!opening.present()) {
+    void reportAsync(browserClose(ref, result.page.tabId));
+    return;
+  }
+  opening.finish({ ...learn(ref, result.page), submitted });
 }
 
-export async function openRecentBrowser(ref: ThreadRef, address?: string) {
-  const owner = workbenchOwner();
-  const existing = workbenchPanes().flatMap((pane) =>
-    pane.kind === "browser" && threadKey(pane) === threadKey(ref) && browserPage(pane) ? [pane] : []);
-  const latest = recentPaneIds().map((id) => existing.find((pane) => pane.id === id)).find(Boolean);
-  const found = address ? existing.find((pane) => browserPage(pane)?.url === address) : latest ?? existing[0];
-  if (found) return showBrowser(found);
-  const list = await browserList(ref);
-  if (owner !== workbenchOwner()) return;
-  if (list.error) return report({ ok: false, code: list.error });
-  const live = list.tabs?.findLast((page) => !address || page.url === address);
-  if (live) {
-    const siblings = list.tabs?.filter((page) => page.threadId === ref.threadId).map((page) => browserPane(ref, page.tabId));
-    mergeTabs(ref, list.tabs ?? []);
-    return putBrowserPane(learn(ref, live), true, siblings);
-  }
-  await newBrowser(ref, address);
+export function newBrowser(ref: ThreadRef, address = "", profile?: string) {
+  return launch(ref, address, false, profile);
+}
+
+export function openRecentBrowser(ref: ThreadRef, address = "") {
+  return launch(ref, address, true);
 }
 
 export function browserEscape() {
@@ -190,7 +196,7 @@ export function browserEscape() {
 
 export function annotateCurrent() {
   const pane = paneFor(activeWorkbenchPane());
-  if (!pane) return;
+  if (!pane?.tabId) return;
   const draft = noteDraft(pane.id);
   if (draft.edit) changeDraft(pane.id, { edit: undefined });
   else changeDraft(pane.id, { picking: !draft.picking });
@@ -209,6 +215,7 @@ export async function closeBrowsers(panes: BrowserPane[]) {
     destructive: true,
   })) return false;
   for (const pane of panes) {
+    if (!pane.tabId) continue;
     const result = await browserClose(pane, pane.tabId);
     if (!result.ok && result.code !== "browserClosed") {
       report(result);

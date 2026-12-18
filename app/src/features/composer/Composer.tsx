@@ -8,6 +8,7 @@ import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { projectFollowUp } from "../../store/settings";
+import { currentThread } from "../../store/selection";
 import { agentsIn, approvalsFor, canSend, isInterrupted, isOnline, projectOf, threads, agentOf } from "../../store/session";
 import { failureText } from "../../shared/failures";
 import { resolveApproval, setThreadPlan } from "../../store/threads";
@@ -196,19 +197,20 @@ function Dock(props: { requests: Requests }) {
   );
 }
 
-function ThreadPicker(props: { panel: PickerPanel }) {
+function ThreadPicker(props: { panel: PickerPanel; opening?: boolean }) {
   const scope = ThreadScopeContext();
-  const thread = () => scope.thread();
+  const thread = () => props.opening ? currentThread() : scope.thread();
   const parent = () => {
     const id = thread()?.parentThreadId;
     return id ? threads().find((candidate) => candidate.threadId === id && candidate.envId === scope.envId()) : undefined;
   };
   const selection = () => {
     const current = thread();
-    return current ? pendingModel(current) ?? threadModel(current) : undefined;
+    if (!current) return;
+    return props.opening ? threadModel(current) : pendingModel(current) ?? threadModel(current);
   };
   const choose = (choice: ModelSelectionView) => {
-    const current = thread();
+    const current = scope.thread();
     if (current) selectNextModel(current, choice);
   };
   return (
@@ -226,13 +228,13 @@ function ThreadPicker(props: { panel: PickerPanel }) {
       switchingContext
       onChoose={choose}
       onPermission={(mode) => {
-        if (mode !== thread()?.permissionMode) reportAsync(scope.updatePermission(mode));
+        if (!props.opening && mode !== thread()?.permissionMode) reportAsync(scope.updatePermission(mode));
       }}
     />
   );
 }
 
-export function Composer() {
+export function Composer(props: { opening?: { draftKey: string; focus: boolean; envId: string } }) {
   const scope = ThreadScopeContext();
   const requests = createRequests(scope);
   const answering = requests.open;
@@ -253,7 +255,7 @@ export function Composer() {
     const envId = scope.envId();
     return threadId && envId ? { envId, threadId } : null;
   };
-  const draft = () => draftOf(draftTarget());
+  const draft = () => draftOf(props.opening?.draftKey ?? draftTarget());
   const attachments = () => {
     const thread = scope.thread();
     const next = pendingModel(thread);
@@ -291,7 +293,7 @@ export function Composer() {
     }
   });
   const send = (text: string, followUp?: FollowUp) => {
-    if (!setup() && !blocked() && reachable() && sendable(text)) void deliver(text, followUp);
+    if (!props.opening && !setup() && !blocked() && reachable() && sendable(text)) void deliver(text, followUp);
   };
   const isCompact = (text: string) => text.trim().toLowerCase() === "/compact" && !hasImages();
   watch(scope.thread, (thread) => {
@@ -343,7 +345,8 @@ export function Composer() {
       <NoticeChips chips={chips()} identity={scope.threadId()} testID={id("notice-chips")} />
       <View class="w-full">
         <ComposerBar
-          envId={scope.thread()?.envId ?? scope.envId() ?? ""}
+          envId={props.opening?.envId ?? scope.thread()?.envId ?? scope.envId() ?? ""}
+          autoFocus={props.opening?.focus}
           project={projectOf(scope.thread())}
           threadId={scope.threadId()}
           agentId={scope.thread()?.agentId}
@@ -379,12 +382,12 @@ export function Composer() {
           onChange={(value, edit) => {
             if (answering()) return requests.flow.type(value);
             requests.typed();
-            setDraft(draftTarget(), value, edit);
+            setDraft(props.opening?.draftKey ?? draftTarget(), value, edit);
           }}
           placeholder={answering() ? requests.flow.placeholder() : placeholder()}
           followUp={answering() ? undefined : followUp()}
           showStop={busy() && !sendable(draft())}
-          disabled={answering() ? requests.questionLocked() : !sendable(draft()) || deliver.busy() || !!setup() || blocked() || !reachable()}
+          disabled={!!props.opening || (answering() ? requests.questionLocked() : !sendable(draft()) || deliver.busy() || !!setup() || blocked() || !reachable())}
           onSend={(text, mode) => (answering() ? requests.flow.advance() : send(text, mode))}
           actions={answering() ? () => (
             <QuestionActions
@@ -396,7 +399,11 @@ export function Composer() {
             />
           ) : undefined}
           onStop={() => reportAsync(scope.cancelRun())}
-          picker={(panel) => <ThreadPicker panel={panel} />}
+          picker={(panel) => (
+            <View class="min-w-0 shrink" style={{ pointerEvents: props.opening ? "none" : "auto" }} accessibilityState={{ disabled: !!props.opening }}>
+              <ThreadPicker panel={panel} opening={!!props.opening} />
+            </View>
+          )}
           statusLeading={
             <>
               <If when={scope.thread()}>

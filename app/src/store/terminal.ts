@@ -43,7 +43,7 @@ export type TerminalFeed = {
   view: () => TerminalRef | undefined;
 };
 
-export function terminalFeed(id: () => string, options: TerminalFeedOptions, envId: string): TerminalFeed {
+export function terminalFeed(id: () => string | null, options: TerminalFeedOptions, envId: string): TerminalFeed {
   const view = signal<TerminalRef | undefined>(undefined);
   let buffered: string[] = [];
   let attached: TerminalRef | undefined;
@@ -63,6 +63,7 @@ export function terminalFeed(id: () => string, options: TerminalFeedOptions, env
   };
 
   watch(id, (current) => {
+    if (!current) return;
     options.onAttach?.(current);
     const stop = terminalAttach(current, show, options.onExit, envId);
     return () => {

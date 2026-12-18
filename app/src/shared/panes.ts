@@ -1,11 +1,17 @@
-import { signal } from "nsh";
+import { batch, signal, type Signal } from "nsh";
 import { dismissTools } from "./layout";
 import { json, persisted } from "../lib/persisted";
 import { currentEnvId, currentThreadId } from "../store/selection";
 import { LOCAL, threadKey } from "../store/session";
 import type { PullRequestView, ThreadIssueView, ThreadRef, ThreadView } from "../store/types";
 
+type Opening =
+  | { kind: "browser"; tabId: null; envId: string; threadId: string; address: string; submitted: Signal<string | undefined> }
+  | { kind: "terminal"; terminalId: null; write: (text: string) => void }
+  | { kind: "chat"; threadId: null; envId: string; draftKey: string; focus: boolean };
+
 export type WorkbenchPane =
+  | (Opening & { id: `pending:${number}` })
   | { id: "changes"; kind: "changes" }
   | { id: "files"; kind: "files" }
   | { id: "history"; kind: "history" }
@@ -15,8 +21,8 @@ export type WorkbenchPane =
   | { id: `issue:${string}`; kind: "issue"; url: string; displayKey: string }
   | { id: `file:${string}`; kind: "file"; path: string; preview: boolean }
   | { id: `render:${string}`; kind: "render"; envId: string; threadId: string; attachmentId: string; title: string }
-  | { id: `web:${string}`; kind: "browser"; envId: string; threadId: string; tabId: string }
-  | { id: `term:${string}`; kind: "terminal"; terminalId: string }
+  | { id: `web:${string}`; kind: "browser"; envId: string; threadId: string; tabId: string; viewKey?: string; submitted?: Signal<string | undefined> }
+  | { id: `term:${string}`; kind: "terminal"; terminalId: string; viewKey?: string }
   | { id: `chat:${string}`; kind: "chat"; envId: string; threadId: string };
 
 type FileStop = string | null;
@@ -73,7 +79,7 @@ export const activeWorkbenchPane = (): WorkbenchPane | null => {
 
 export const activeSideChat = (): ThreadRef | null => {
   const pane = activeWorkbenchPane();
-  return pane?.kind === "chat" ? { envId: pane.envId, threadId: pane.threadId } : null;
+  return pane?.kind === "chat" && pane.threadId ? { envId: pane.envId, threadId: pane.threadId } : null;
 };
 
 export const recentPaneIds = () => chatFocus();
@@ -145,8 +151,12 @@ function readSavedWorkbenches(data: unknown): Map<string, ThreadWorkbenchState> 
   return entries.every((entry) => entry !== undefined) ? new Map(entries) : undefined;
 }
 
+function durable(pane: WorkbenchPane) {
+  return pane.kind !== "terminal" && pane.kind !== "browser" && (pane.kind !== "chat" || pane.threadId !== null);
+}
+
 function storable(state: ThreadWorkbenchState): ThreadWorkbenchState {
-  const panes = state.panes.filter((pane) => pane.kind !== "terminal" && pane.kind !== "browser");
+  const panes = state.panes.filter(durable);
   const activeId = panes.some((pane) => pane.id === state.activeId) ? state.activeId : panes[0]?.id ?? null;
   return { ...state, panes, activeId, chatFocus: state.chatFocus.filter((id) => id.startsWith("chat:")), open: state.open && panes.length > 0, maximized: state.maximized && panes.length > 0 };
 }
@@ -155,16 +165,17 @@ function snapshot(): ThreadWorkbenchState {
   return { panes: panesSignal(), activeId: activePaneId(), chatFocus: chatFocus(), open: panelOpen(), maximized: workbenchMaximized(), back: fileBack(), forward: fileForward(), recent: fileRecent() };
 }
 
-function saveThreadWorkbench() {
-  dismissTools();
-  const threadId = displayedOwner;
-  if (!threadId) return;
-  const state = snapshot();
+function saveWorkbench(threadId: string, state: ThreadWorkbenchState) {
   workbenchByThread.update((current) => {
     const next = new Map(current);
     next.delete(threadId);
     return next.set(threadId, state);
   });
+}
+
+function saveThreadWorkbench() {
+  dismissTools();
+  if (displayedOwner) saveWorkbench(displayedOwner, snapshot());
 }
 
 function insertPane(panes: WorkbenchPane[], pane: WorkbenchPane, after: string | null): WorkbenchPane[] {
@@ -348,32 +359,23 @@ export function browserPane(ref: ThreadRef, tabId: string): BrowserPane {
   return { id: `web:${ref.envId}:${tabId}`, kind: "browser", tabId, envId: ref.envId, threadId: ref.threadId };
 }
 
-export function putBrowserPane(pane: BrowserPane, focus: boolean, siblings?: BrowserPane[]) {
-  if (siblings?.length) {
-    const ids = new Set(panesSignal().map((entry) => entry.id));
-    const missing = siblings.filter((entry) => !ids.has(entry.id));
-    if (missing.length) panesSignal.set([...panesSignal(), ...missing]);
-  }
+export function putBrowserPane(pane: BrowserPane, focus: boolean) {
   if (focus) return openWorkbenchPane(pane);
   if (panesSignal().some((entry) => entry.id === pane.id)) return;
   panesSignal.set(insertPane(panesSignal(), pane, activePaneId()));
   saveThreadWorkbench();
 }
 
-export function openTerminalPane(terminalId: string) {
-  openWorkbenchPane({ id: `term:${terminalId}`, kind: "terminal", terminalId });
+export function terminalPane(terminalId: string): WorkbenchPane {
+  return { id: `term:${terminalId}`, kind: "terminal", terminalId };
 }
 
-export function replaceTerminalPane(oldId: string, newId: string) {
-  const from = `term:${oldId}`;
-  const to: WorkbenchPane = { id: `term:${newId}`, kind: "terminal", terminalId: newId };
-  panesSignal.set(panesSignal().map((pane) => (pane.id === from ? to : pane)));
-  if (activePaneId() === from) activePaneId.set(to.id);
-  saveThreadWorkbench();
+export function sideChatPane(threadId: string, envId: string): WorkbenchPane {
+  return { id: `chat:${threadId}`, kind: "chat", envId, threadId };
 }
 
 export function openSideChat(threadId: string, envId: string, parentThreadId?: string | null) {
-  openWorkbenchPane({ id: `chat:${threadId}`, kind: "chat", envId, threadId }, parentThreadId ? threadKey({ envId, threadId: parentThreadId }) : null);
+  openWorkbenchPane(sideChatPane(threadId, envId), parentThreadId ? threadKey({ envId, threadId: parentThreadId }) : null);
 }
 
 export function selectWorkbenchPane(id: string) {
@@ -386,37 +388,79 @@ export function selectWorkbenchPane(id: string) {
 function remember(panes: WorkbenchPane[]) {
   const threadId = workbenchOwner();
   if (!threadId) return;
-  const kept = panes.filter((pane) => pane.kind !== "terminal" && pane.kind !== "browser");
+  const kept = panes.filter(durable);
   if (kept.length === 0) return;
   closedPanes.update((current) => [...current, ...kept.map((pane) => ({ threadId, pane }))].slice(-MAX_CLOSED));
 }
 
+function putTabs(owner: string, state: ThreadWorkbenchState) {
+  batch(() => {
+    if (displayedOwner === owner) {
+      panesSignal.set(state.panes);
+      activePaneId.set(state.activeId);
+      chatFocus.set(state.chatFocus);
+      panelOpen.set(state.open);
+      workbenchMaximized.set(state.maximized);
+    }
+    saveWorkbench(owner, state);
+  });
+}
+
+function withoutPanes(state: ThreadWorkbenchState, ids: Set<string>): ThreadWorkbenchState {
+  const panes = state.panes.filter((pane) => !ids.has(pane.id));
+  let activeId = state.activeId;
+  if (activeId === null || ids.has(activeId)) {
+    const index = state.panes.findIndex((pane) => pane.id === activeId);
+    const before = state.panes.slice(0, Math.max(index, 0)).findLast((pane) => !ids.has(pane.id));
+    activeId = (before ?? panes[0])?.id ?? null;
+  }
+  const focus = state.chatFocus.filter((id) => !ids.has(id));
+  return {
+    ...state, panes, activeId, chatFocus: activeId && focus.includes(activeId) ? recordChatFocus(focus, activeId) : focus,
+    open: state.open && !!activeId, maximized: state.maximized && !!activeId,
+  };
+}
+
 export function removePanes(ids: Set<string>) {
-  const panes = panesSignal();
-  const removed = panes.filter((pane) => ids.has(pane.id));
-  if (removed.length === 0) return;
+  const owner = displayedOwner;
+  const removed = panesSignal().filter((pane) => ids.has(pane.id));
+  if (!owner || removed.length === 0) return;
   remember(removed);
-  chatFocus.update((historical) => historical.filter((id) => !ids.has(id)));
-  const next = panes.filter((pane) => !ids.has(pane.id));
-  const active = activePaneId();
-  const first = next[0];
-  if (!first) {
-    panesSignal.set([]);
-    activePaneId.set(null);
-    panelOpen.set(false);
-    workbenchMaximized.set(false);
-    saveThreadWorkbench();
-    return;
+  dismissTools();
+  putTabs(owner, withoutPanes(snapshot(), ids));
+}
+
+export const paneViewKey = (pane: WorkbenchPane) => "viewKey" in pane ? pane.viewKey ?? pane.id : pane.id;
+
+export function replacePane(owner: string, id: string, target?: WorkbenchPane, siblings: BrowserPane[] = []) {
+  const state = workbenchByThread().get(owner);
+  const from = state?.panes.find((entry) => entry.id === id);
+  if (!state || !from) return false;
+  if (!target) {
+    putTabs(owner, withoutPanes(state, new Set([id])));
+    return true;
   }
-  let nextActive = active;
-  if (active === null || ids.has(active)) {
-    const index = panes.findIndex((pane) => pane.id === active);
-    const before = panes.slice(0, Math.max(index, 0)).reverse().find((pane) => !ids.has(pane.id));
-    nextActive = (before ?? first).id;
-  }
-  panesSignal.set(next);
-  focusPane(nextActive);
-  saveThreadWorkbench();
+  const to = target.kind === "browser" || target.kind === "terminal" ? { ...target, viewKey: paneViewKey(from) } : target;
+  const existing = new Set(state.panes.map((pane) => pane.id));
+  const replacements = (siblings.length ? siblings : [target])
+    .filter((pane) => !existing.has(pane.id))
+    .map((pane) => pane.id === to.id ? to : pane);
+  const panes = state.panes.flatMap((pane) => pane.id === id ? replacements : [pane]);
+  const activeId = state.activeId === id ? to.id : state.activeId;
+  const chatFocus = [...new Set(state.chatFocus.map((entry) => entry === id ? to.id : entry))];
+  putTabs(owner, { ...state, panes, activeId, chatFocus });
+  return true;
+}
+
+let nextOpening = 0;
+
+export function startWorkbenchPane(owner: string, opening: Opening) {
+  const id = `pending:${++nextOpening}` as const;
+  openWorkbenchPane({ ...opening, id }, owner);
+  return {
+    present: () => workbenchByThread().get(owner)?.panes.some((pane) => pane.id === id) === true,
+    finish: (pane?: WorkbenchPane, siblings?: BrowserPane[]) => replacePane(owner, id, pane, siblings),
+  };
 }
 
 export function closeWorkbenchPane(id?: string) {

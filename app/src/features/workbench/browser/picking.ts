@@ -27,8 +27,8 @@ function region(start: BrowserPoint, end: BrowserPoint): BrowserRect | null {
 }
 
 function feedback(feed: BrowserFeed) {
-  const id = feed.pane.id;
-  const draft = () => noteDraft(id);
+  const id = () => feed.pane.id;
+  const draft = () => noteDraft(id());
   const supportsImages = () => {
     const thread = threadOf(feed.pane.threadId, feed.pane.envId);
     return thread && agentOf(thread.agentId, feed.pane.envId)?.capabilities.attachments;
@@ -43,23 +43,23 @@ function feedback(feed: BrowserFeed) {
       })),
     })));
     if (!result.ok) return report(result);
-    changeDraft(id, { picking: false, pending: [], edit: undefined });
+    changeDraft(id(), { picking: false, pending: [], edit: undefined });
   };
   const save = () => {
     const { edit, batch, pending } = draft();
     if (!edit?.text.trim() || !edit.marks.length || !feed.allow()) return;
     const note = { marks: edit.marks, text: edit.text };
     if (edit.index !== undefined) {
-      changeDraft(id, { pending: pending.map((item, i) => i === edit.index ? note : item), edit: undefined });
-    } else if (batch) changeDraft(id, { pending: [...pending, note], edit: undefined });
+      changeDraft(id(), { pending: pending.map((item, i) => i === edit.index ? note : item), edit: undefined });
+    } else if (batch) changeDraft(id(), { pending: [...pending, note], edit: undefined });
     else send([...pending, note]);
   };
   const revise = (index: number) => {
     const note = draft().pending[index];
-    if (note && !draft().edit && feed.allow()) changeDraft(id, { picking: true, edit: { ...note, index } });
+    if (note && !draft().edit && feed.allow()) changeDraft(id(), { picking: true, edit: { ...note, index } });
   };
   const remove = (index: number) => {
-    if (!draft().edit) changeDraft(id, { pending: draft().pending.filter((_, i) => i !== index) });
+    if (!draft().edit) changeDraft(id(), { pending: draft().pending.filter((_, i) => i !== index) });
   };
   return { id, draft, supportsImages, send, save, revise, remove };
 }
@@ -170,7 +170,7 @@ export function annotations(feed: BrowserFeed) {
         point: area ? { x: area.x + area.width / 2, y: area.y + area.height / 2 } : point,
       };
       if (draft().edit) insert?.(mark);
-      else changeDraft(id, { edit: { marks: [mark], text: "" } });
+      else changeDraft(id(), { edit: { marks: [mark], text: "" } });
     }
   });
   const end = (point: BrowserPoint) => {
@@ -189,7 +189,7 @@ export function annotations(feed: BrowserFeed) {
   };
   const toggle = () => {
     clear();
-    changeDraft(id, { picking: !draft().picking, edit: undefined });
+    changeDraft(id(), { picking: !draft().picking, edit: undefined });
   };
   const mode = computed(() => {
     if (!active()) return "off";
@@ -212,7 +212,7 @@ export function annotations(feed: BrowserFeed) {
       if (event.key === "ArrowDown") picks.adjust(-1);
     }
   };
-  return { ...actions, ...picks, active, picking, bypass, highlighted, clear, toggle, bind, key, end, busy: select.busy,
+  return { ...actions, get id() { return id(); }, ...picks, active, picking, bypass, highlighted, clear, toggle, bind, key, end, busy: select.busy,
     screen: (ref: ViewRef) => { screen = ref; } };
 }
 

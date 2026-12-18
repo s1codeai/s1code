@@ -1,7 +1,6 @@
 import { View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { detailsRowVisible, resetDetailsRows, sectionOpen, setDetailsRowVisible, setSectionOpen, toolPanel, type DetailsRow, type ToolPanel } from "../../shared/layout";
-import { sustained } from "../../lib/reactive";
 import { openWorkbench } from "../../shared/panes";
 import { isOnline, LOCAL } from "../../store/session";
 import type { ThreadView } from "../../store/types";
@@ -11,11 +10,9 @@ import type { IconName } from "../../ui/icons";
 import { isNarrow } from "../../ui/layout";
 import { MenuItem, MenuSeparator } from "../../ui/Menu";
 import { focusRing, type Tone } from "../../ui/styles";
-import { Spinner } from "../../ui/motion";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
-import { ROUTINE_DELAY_MS } from "../thread/DeliveryLine";
-import { canOpenSideChat, launcherBlocked, openRecentSideChat, openRecentTerminal, startingSideChat } from "./actions";
+import { canOpenSideChat, launcherBlocked, openRecentSideChat, openRecentTerminal } from "./actions";
 import { openRecentBrowser } from "./browser/state";
 import { CrewSummary } from "./AgentCrew";
 import { ChangeCounts, ChangesSummary, changeLines } from "./ChangesSummary";
@@ -169,12 +166,9 @@ export function Marker(props: { badge?: Badge; testID: string }) {
 export function Glyph(props: { kind: Tool; thread: ThreadView; tone: Tone; hover: boolean }) {
   const used = () => props.kind === "context" ? contextShare(props.thread) : null;
   const left = () => props.kind === "context" ? limitLeft(tightestLimit(meterLimits(props.thread))) : null;
-  const creating = sustained(() => props.kind === "side" && startingSideChat(props.thread), ROUTINE_DELAY_MS);
   return (
     <If when={used() !== null || left() !== null} else={
-      <If when={creating()} else={<Icon name={toolIcon(props.kind, props.thread)} size={16} tone={props.tone} hoverTone={props.hover ? "1" : undefined} />}>
-        <Spinner size={16} label={t("workbench.creatingSideChat")} />
-      </If>
+      <Icon name={toolIcon(props.kind, props.thread)} size={16} tone={props.tone} hoverTone={props.hover ? "1" : undefined} />
     }>
       <MeterGlyph used={used()} left={left()} base={props.tone === "1" ? "fg-1" : "fg-2"} />
     </If>
