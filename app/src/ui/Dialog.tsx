@@ -8,6 +8,7 @@ import { Txt } from "./Txt";
 import { floating } from "./styles";
 import { DialogToasts } from "./Toast";
 import { ownInput } from "../lib/input";
+import { scrollbarTheme } from "./scrollbar";
 
 export type DialogSize = "small" | "default" | "wide" | "canvas";
 
@@ -45,7 +46,7 @@ function Content(props: DialogProps) {
         {props.meta}
       </View>
       <If when={props.children}>
-        {(body) => <Scroll smoothWheel class="min-h-0 shrink" contentClass="gap-3 px-4 pt-3 pb-0.5">{body()}</Scroll>}
+        {(body) => <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 shrink" contentClass="gap-3 px-4 pt-3 pb-0.5">{body()}</Scroll>}
       </If>
       <View class="shrink-0 flex-row flex-wrap items-center justify-end gap-2 px-4 pb-3.5 pt-3.5">
         <If when={props.status}>

@@ -9,6 +9,7 @@ import { Pressable } from "../../../ui/Pressable";
 import { Txt } from "../../../ui/Txt";
 import type { Notes } from "./picking";
 import { changeDraft } from "./state";
+import { scrollbarTheme } from "../../../ui/scrollbar";
 
 function Preview(props: { png: Uint8Array }) {
   const source = URL.createObjectURL(new Blob([props.png], { type: "image/png" }));
@@ -34,7 +35,7 @@ function EditList(props: { notes: Notes; close: () => void }) {
         <Txt size="nav" tone="2" grow>{summary()}</Txt>
         <Button label={t("browser.clear")} size="small" testID="browser-notes-clear" onPress={clear} />
       </View>
-      <Scroll smoothWheel style={{ maxHeight: Math.min(290, windowSize().height * 0.48) }}>
+      <Scroll scrollbar={scrollbarTheme} smoothWheel style={{ maxHeight: Math.min(290, windowSize().height * 0.48) }}>
         <Each of={rows()} key={(note) => note}>
           {(note, i) => (
             <View class="group flex-row items-center gap-1 rounded-(--radius-compact) pl-1.5 pr-0.5 hover:bg-surface-2"

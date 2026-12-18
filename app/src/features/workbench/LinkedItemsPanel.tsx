@@ -27,6 +27,7 @@ import { failureMessage, pausedUntil } from "../forge/failures";
 import { issueStatus } from "../forge/IssueStatus";
 import { ageOf } from "../forge/PullRequestContent";
 import { issueReadKey, issueStateName } from "./IssuePanel";
+import { scrollbarTheme } from "../../ui/scrollbar";
 
 type Link = ThreadIssueView | PullRequestView;
 
@@ -251,7 +252,7 @@ export function LinkedItemsPanel(props: { thread: ThreadView }) {
       }>
         <Each of={[active()]} key={(value) => value}>
           {(scope) => (
-            <List smoothWheel each={links()} keyExtractor={(link) => `${threadKey(props.thread)}:${link.url}`}
+            <List scrollbar={scrollbarTheme} smoothWheel each={links()} keyExtractor={(link) => `${threadKey(props.thread)}:${link.url}`}
               contentOffset={{ y: position.offsets[scope()] }}
               onScroll={({ offset }) => { position.offsets[scope()] = Math.max(0, offset.y); }}
               class="min-h-0 flex-1" contentClass="pb-2" estimatedItemSize={70}>

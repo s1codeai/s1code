@@ -26,6 +26,7 @@ import {
 } from "./progress";
 import { progressText, updateFailure, updateMachineName } from "./presentation";
 import { failureToast, justUpdated } from "./results";
+import { scrollbarTheme } from "../../ui/scrollbar";
 
 export { visibleUpdateRun } from "./progress";
 
@@ -73,7 +74,7 @@ function ProgressDetails(props: { height?: number; run: UpdateRunView; label: st
       <If when={props.run.appTarget && props.run.appPercent != null && props.run.phase === "updating"}>
         <LevelBar share={(props.run.appPercent ?? 0) / 100} testID="updates-download-bar" />
       </If>
-      <Scroll smoothWheel class="min-h-0 max-h-[352px] shrink" contentClass="gap-3">
+      <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 max-h-[352px] shrink" contentClass="gap-3">
         <If when={props.run.phase === "ready" ? updates().appNotes?.trim() : undefined}>
           {(notes) => <ReleaseNotes notes={notes()} />}
         </If>

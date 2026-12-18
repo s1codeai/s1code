@@ -24,6 +24,9 @@ tokio = { version = "1", features = ["sync"] }
 s1-client-core = { path = "../../../crates/s1-client-core", features = ["net"] }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "net", "io-util", "macros"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "0.6.5", features = ["disable-encoding-assertions"] }
+
 [dev-dependencies]
 tempfile = "3"
 

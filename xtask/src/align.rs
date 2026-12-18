@@ -37,6 +37,7 @@ enum Rule {
     RawText,
     Nudge,
     LooseMark,
+    PlatformScrollbar,
 }
 
 impl Rule {
@@ -45,6 +46,7 @@ impl Rule {
             Self::RawText => "raw-text",
             Self::Nudge => "vertical-nudge",
             Self::LooseMark => "loose-mark",
+            Self::PlatformScrollbar => "platform-scrollbar",
         }
     }
 
@@ -58,6 +60,9 @@ impl Rule {
             }
             Self::LooseMark => {
                 "A row with an icon must say how the two line up: add `items-center`, or wrap the icon in LineMark with the size of the first line when the text can wrap"
+            }
+            Self::PlatformScrollbar => {
+                "Give every Scroll and List its bar: `scrollbar={scrollbarTheme}` or `pinnedScrollbar` from app/src/ui/scrollbar.ts, or `false`. The platform indicator is too strong, and `Scrollbar.setTheme` also reaches NSH's own inputs, which leaves `@container` classes stale after a resize"
             }
         }
     }
@@ -114,6 +119,16 @@ fn classes(element: &JSXElement<'_>) -> Classes {
 
 fn name_of(element: &JSXElement<'_>) -> String {
     element.opening_element.name.to_string()
+}
+
+fn names_scrollbar(element: &JSXElement<'_>) -> bool {
+    element.opening_element.attributes.iter().any(|item| match item {
+        JSXAttributeItem::Attribute(attribute) => {
+            matches!(&attribute.name, JSXAttributeName::Identifier(name) if name.name == "scrollbar")
+                && attribute.value.is_some()
+        }
+        JSXAttributeItem::SpreadAttribute(_) => true,
+    })
 }
 
 fn is_mark(element: &JSXElement<'_>) -> bool {
@@ -179,6 +194,10 @@ impl<'a> Visit<'a> for Scanner<'_> {
         if classes.has("flex-row") && !classes.has("items-center") && holds_mark(element) {
             self.push(element, Rule::LooseMark, "flex-row");
         }
+        let name = name_of(element);
+        if matches!(name.as_str(), "Scroll" | "List") && !names_scrollbar(element) {
+            self.push(element, Rule::PlatformScrollbar, &format!("<{name}>"));
+        }
         walk::walk_jsx_element(self, element);
     }
 }
@@ -240,6 +259,24 @@ mod tests {
 
     fn feature(source: &str) -> Vec<(Rule, String)> {
         rules(source, "app/src/features/a/Row.tsx")
+    }
+
+    #[test]
+    fn scroll_views_name_the_app_bar_instead_of_the_platform_indicator() {
+        for source in [
+            "<Scroll class=\"flex-1\">{rows()}</Scroll>",
+            "<List each={rows()} scrollbar>{(row) => <Row row={row} />}</List>",
+        ] {
+            assert_eq!(feature(source).len(), 1, "{source}");
+            assert_eq!(feature(source)[0].0, Rule::PlatformScrollbar);
+        }
+        for source in [
+            "<Scroll scrollbar={scrollbarTheme}>{rows()}</Scroll>",
+            "<List each={rows()} scrollbar={shown() ? scrollbarTheme : false}>{(row) => <Row row={row} />}</List>",
+            "<Scroll {...props}>{rows()}</Scroll>",
+        ] {
+            assert!(feature(source).is_empty(), "{source}");
+        }
     }
 
     #[test]

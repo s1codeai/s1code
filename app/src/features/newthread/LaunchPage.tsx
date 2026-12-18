@@ -21,6 +21,7 @@ import { ROUTINE_DELAY_MS } from "../thread/DeliveryLine";
 import { openLink } from "../thread/open";
 import { advanceLaunch, isReturnable, launchStage, queueLaunch, reopenLaunch, typingElsewhere } from "./launch";
 import { LaunchFailure } from "./LaunchFailure";
+import { scrollbarTheme } from "../../ui/scrollbar";
 
 export function LaunchTitle(props: { launch: Launch; width: number }) {
   return (
@@ -106,7 +107,7 @@ export function LaunchPage(props: { launch: Launch }) {
     </If>
   );
   return (
-    <Scroll smoothWheel class="min-h-0 flex-1" testID="launch-preview">
+    <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 flex-1" testID="launch-preview">
       <View class={`w-full self-center gap-4 pt-4 ${readingGutter}`} style={{ maxWidth: columnWidth }}>
         <LaunchBubble value={props.launch} envId={choice().envId} prefix="launch" />
         <Each of={props.launch.queued}>

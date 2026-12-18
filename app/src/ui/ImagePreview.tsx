@@ -2,13 +2,14 @@ import { Image, Scroll, signal, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { Pressable } from "./Pressable";
 import { ResultActions, ResultContext } from "./Result";
+import { scrollbarTheme } from "./scrollbar";
 
 type Dimensions = { width: number; height: number };
 
 function LargeImage(props: { src: string; name: string; area: Dimensions }) {
   const ratio = signal(1);
   return (
-    <Scroll testID="result-subject" maximumZoomScale={4} centerContent style={{
+    <Scroll scrollbar={scrollbarTheme} testID="result-subject" maximumZoomScale={4} centerContent style={{
       width: Math.min(props.area.width, props.area.height * ratio()),
       height: Math.min(props.area.height, props.area.width / ratio()),
     }}>

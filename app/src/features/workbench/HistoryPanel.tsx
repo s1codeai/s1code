@@ -25,6 +25,7 @@ import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequest
 import { baseName } from "../thread/paths";
 import { commit, requestDiffScope } from "./diff";
 import { gitInfoRevision } from "./git";
+import { scrollbarTheme } from "../../ui/scrollbar";
 
 const colors = ["chart-1", "chart-4", "chart-2", "chart-3"] as const;
 const refIcons: Record<GitHistoryRefKind, IconName> = { branch: "branch", remote: "cloud", tag: "pin" };
@@ -399,7 +400,7 @@ export function HistoryPanel(props: { active: boolean }) {
         <If when={page()?.repo} else={
           <PanelNote centered testID="history-state" text={stateText()} />
         }>
-          <List
+          <List scrollbar={scrollbarTheme}
             smoothWheel
             testID="history-scroll"
             class="min-h-0 flex-1"

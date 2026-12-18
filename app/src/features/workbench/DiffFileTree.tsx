@@ -4,6 +4,7 @@ import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import { VirtualRows } from "../../ui/VirtualRows";
 import type { Tone } from "../../ui/styles";
+import { scrollbarTheme } from "../../ui/scrollbar";
 
 const fileMarks: Record<DiffFile["status"], { letter: string; tone: Tone }> = {
   added: { letter: "A", tone: "success" },
@@ -17,7 +18,7 @@ export function DiffFileTree(props: {
   files: DiffFile[]; onPick: (path: string) => void; narrow?: boolean; leading?: boolean; fill?: boolean; accessory?: (file: DiffFile) => JSX.Element;
 }) {
   return (
-    <Scroll smoothWheel testID="diff-tree" class="shrink-0" classList={{
+    <Scroll scrollbar={scrollbarTheme} smoothWheel testID="diff-tree" class="shrink-0" classList={{
       "h-full w-[180px] border-l border-line-1": !props.narrow && !props.leading && !props.fill,
       "max-h-36 border-b border-line-1 @[480px]:h-full @[480px]:max-h-none @[480px]:w-[180px] @[480px]:border-b-0 @[480px]:border-r": props.leading === true,
       "max-h-36 border-b border-line-1": props.narrow === true && !props.leading,

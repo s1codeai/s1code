@@ -11,20 +11,13 @@ import { ShortcutModifier } from "../../ui/keys";
 import { isNarrow } from "../../ui/layout";
 import { Chevron } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
+import { pinnedScrollbar } from "../../ui/scrollbar";
 import { SearchField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
 import { favoriteIcon } from "../settings/favoriteIcon";
 import { ModelDock } from "./ModelDock";
 import { PickerNote, PickerRow } from "./PickerParts";
 import { favoritesTab, rowKey, type ModelRow, type PickerState } from "./pickerState";
-
-const scrollbar = {
-  mode: "always",
-  vertical: {
-    class: "absolute inset-y-0 right-0 w-2 px-0.5 py-1",
-    thumbClass: "rounded-full bg-track hover:bg-fg-4",
-  },
-} as const;
 
 function LevelMark(props: { row: ModelRow }) {
   const levels = () => props.row.choice.variants.length
@@ -167,7 +160,7 @@ export function ModelCatalog(props: ModelCatalogProps) {
           onOpen={(id) => { state.open(id); position(); }}
         />
       </View>
-      <Scroll smoothWheel ref={(view) => { viewport = view; }} testID="picker-models" class="min-h-0 flex-1" contentClass="gap-0.5 px-1.5 py-1.5" scrollbar={scrollbar}>
+      <Scroll smoothWheel ref={(view) => { viewport = view; }} testID="picker-models" class="min-h-0 flex-1" contentClass="gap-0.5 px-1.5 py-1.5" scrollbar={pinnedScrollbar}>
         <If when={state.browsed() && !state.browsed()?.available && !named()}>
           <PickerNote text={state.browsed()?.probePending ? t("settings.status.checking") : t("picker.agentUnavailable")} />
         </If>

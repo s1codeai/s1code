@@ -14,6 +14,7 @@ import { Icon } from "../../ui/Icon";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
+import { scrollbarTheme } from "../../ui/scrollbar";
 
 export function usePullRequestStack(props: { thread: ThreadView; pr: PullRequestView }) {
   const source = computed(() => isOnline(props.thread.envId) ? JSON.stringify([
@@ -139,7 +140,7 @@ export function PullRequestStack(props: {
             variant="outline" disabled={!props.writable || run.busy()} busy={run.busy()} onPress={rebase} />
         </If>
       </View>
-      <Scroll smoothWheel class="max-h-28" contentClass="gap-0.5">
+      <Scroll scrollbar={scrollbarTheme} smoothWheel class="max-h-28" contentClass="gap-0.5">
         <Each of={props.stack.layers} key={(layer) => layer.number}>
           {(layer) => <StackRow layer={layer()} active={layer().number === props.pr.number} open={() => openLayer(layer().number)} />}
         </Each>

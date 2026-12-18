@@ -15,6 +15,7 @@ import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
 import { ForgePopup } from "./ForgePopup";
 import { ReviewSection } from "./ReviewSection";
+import { scrollbarTheme } from "../../ui/scrollbar";
 
 export function ReviewEdit(props: {
   label: string; value: string; allowed: boolean; testID: string; multiline?: boolean; section?: { open: boolean; toggle: () => void }; children: JSX.Element;
@@ -100,7 +101,7 @@ function CandidateChoices(props: {
       text.set(value);
       debounce.after(250, () => query.set(value.trim()));
     }} />
-    <Scroll smoothWheel class="max-h-52" contentClass="gap-0.5">
+    <Scroll scrollbar={scrollbarTheme} smoothWheel class="max-h-52" contentClass="gap-0.5">
       <If when={props.single}><Button size="small" label={t("forge.any")} selected={!props.picked.length}
         onPress={() => props.onChange([])} /></If>
       <Each of={options()} key={(row) => row.value}>

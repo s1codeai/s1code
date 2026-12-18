@@ -1,4 +1,5 @@
 import { List, type JSX } from "nsh";
+import { scrollbarTheme } from "./scrollbar";
 
 const indexKey = (_item: unknown, index: number) => String(index);
 
@@ -12,7 +13,7 @@ export function VirtualRows<T>(props: {
 }) {
   const key = props.keyExtractor;
   return (
-    <List viewport="parent" class="w-full" each={props.each} keyExtractor={key === "index" ? indexKey : key}
+    <List scrollbar={scrollbarTheme} viewport="parent" class="w-full" each={props.each} keyExtractor={key === "index" ? indexKey : key}
       estimatedItemSize={props.estimatedItemSize} initialScrollIndex={props.initialScrollIndex} contentClass={props.contentClass}>
       {(row) => key === "index" ? props.children(row) : (
         <Each of={[row()]} key={key}>

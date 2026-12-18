@@ -27,6 +27,7 @@ import { rowsMayMove, setListOrigin } from "./shiftGuard";
 import { rowMotion } from "../../ui/motion";
 import { ChatsSection, strayUnsent, UnsentRow, WorkspaceSection } from "./WorkspaceSection";
 import { shortcuts } from "../../shared/shortcuts";
+import { scrollbarTheme } from "../../ui/scrollbar";
 
 const pinnedOpen = signal(true);
 
@@ -94,7 +95,7 @@ export function Sidebar() {
               selected={forgePage() !== null} onPress={() => openForgePage(forgePage() ?? "pullRequests")} />
           </If>
         </View>
-        <Scroll smoothWheel class="min-h-0 flex-1" contentClass="pt-4 pb-2" onWheel={noteInput} onScrollDragStart={noteInput} onScrollDragEnd={noteInput}>
+        <Scroll scrollbar={scrollbarTheme} smoothWheel class="-mx-2 min-h-0 flex-1" contentClass="px-2 pt-4 pb-2" onWheel={noteInput} onScrollDragStart={noteInput} onScrollDragEnd={noteInput}>
           <View ref={setListOrigin} class="w-full gap-4">
             <If when={strayUnsent().length > 0}>
               <View class="w-full gap-0.5">

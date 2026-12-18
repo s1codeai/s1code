@@ -6,6 +6,7 @@ import { pending } from "../lib/timers";
 import { popupFade, popupStart } from "./motion";
 import { hoverHeight, hoverMargin } from "./layout";
 import { focusRing, floating, markHover } from "./styles";
+import { scrollbarTheme } from "./scrollbar";
 
 export const HoverPointer = context<Signal<((point: Point) => void) | null> | null>(null);
 
@@ -138,7 +139,7 @@ export function InteractiveHoverCard(props: {
           </View>
         }
       >
-        <Scroll smoothWheel testID={props.cardID} class="min-h-0 min-w-0" style={{ maxHeight: Math.min(hoverHeight(), props.maxHeight ?? Infinity) }}>
+        <Scroll scrollbar={scrollbarTheme} smoothWheel testID={props.cardID} class="min-h-0 min-w-0" style={{ maxHeight: Math.min(hoverHeight(), props.maxHeight ?? Infinity) }}>
           {props.children(() => leave(untracked(keyboard)), (button) => { first = button; })}
         </Scroll>
       </BaseHoverCard>

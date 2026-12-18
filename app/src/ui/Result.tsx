@@ -5,6 +5,7 @@ import { watch } from "../lib/reactive";
 import { IconButton } from "./IconButton";
 import { floating } from "./styles";
 import { Txt } from "./Txt";
+import { scrollbarTheme } from "./scrollbar";
 
 type Area = { width: number; height: number };
 type Preview = (size: () => Area) => JSX.Element;
@@ -72,7 +73,7 @@ function ReaderView(props: { reader: Reader; close: () => void }) {
         style={{ pointerEvents: "box-none" }} onLayout={({ bounds }) => area.set(bounds.size)}>
         <If when={area().height > 0 && area().width > 0}>
           <If when={props.reader.image} else={
-            <Scroll testID="result-subject" maximumZoomScale={4} smoothWheel class="max-h-full min-h-0 w-full shrink" contentClass="w-full">
+            <Scroll scrollbar={scrollbarTheme} testID="result-subject" maximumZoomScale={4} smoothWheel class="max-h-full min-h-0 w-full shrink" contentClass="w-full">
               {props.reader.render(area)}
             </Scroll>
           }>

@@ -44,6 +44,7 @@ import {
   updateSearch,
 } from "./navigation";
 import { settingText, type SettingEntry, type SettingsLocale } from "./rows";
+import { scrollbarTheme } from "../../ui/scrollbar";
 
 type Group = "app" | "agents" | "code" | "connections" | "more";
 
@@ -150,7 +151,7 @@ function Nav(props: { compact?: boolean }) {
         <ListItem testID="settings-back" icon="arrow-left" label={t("settings.back")} tone="3" onPress={closeSettings} />
         <View class="h-1.5" />
         <Search />
-        <Scroll smoothWheel class="flex-1">
+        <Scroll scrollbar={scrollbarTheme} smoothWheel class="flex-1">
           <If when={props.compact && searching()} else={
             <View class="gap-0.5">
               <Each of={sections} key={(section) => section.page}>
@@ -263,7 +264,7 @@ function Content() {
           <Txt tone="2" lines={1}>{section()?.label()}</Txt>
         </If>
       </TitleBar>
-      <Scroll smoothWheel ref={(view) => (scroll = view)} testID="settings-page-scroll" class="flex-1" contentClass="items-center pb-12">
+      <Scroll scrollbar={scrollbarTheme} smoothWheel ref={(view) => (scroll = view)} testID="settings-page-scroll" class="flex-1" contentClass="items-center pb-12">
         <View
           testID="settings-content"
           class="w-full"

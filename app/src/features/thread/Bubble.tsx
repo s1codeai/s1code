@@ -30,6 +30,7 @@ import { DeliveryLine } from "./DeliveryLine";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 import { arrival } from "../../ui/motion";
 import { task, watch } from "../../lib/reactive";
+import { scrollbarTheme } from "../../ui/scrollbar";
 
 function SelectionChip(props: { segment: Extract<MessageSegment, { kind: "context" }>; record: SelectionContextView }) {
   const open = signal(false);
@@ -69,7 +70,7 @@ function SelectionChip(props: { segment: Extract<MessageSegment, { kind: "contex
           {(tab) => <BrowserReference tabId={tab()} onOpen={() => open.set(false)} />}
         </If>
         <If when={props.record.excerpt}>
-          <Scroll smoothWheel class="max-h-[240px]">
+          <Scroll scrollbar={scrollbarTheme} smoothWheel class="max-h-[240px]">
             <View selectable><Txt tone="2" size="code">{props.record.excerpt}</Txt></View>
           </Scroll>
         </If>

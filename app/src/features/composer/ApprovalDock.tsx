@@ -10,6 +10,7 @@ import { agentName } from "../../shared/names";
 import { scopedTestId, ThreadScopeContext } from "../thread/scope";
 import { approvalIcon, approvalRequest, approvalSubject } from "./approvalText";
 import { Frame } from "./Frame";
+import { scrollbarTheme } from "../../ui/scrollbar";
 
 export type ApprovalDockProps = {
   approval: ApprovalView;
@@ -42,7 +43,7 @@ export function ApprovalDock(props: ApprovalDockProps) {
           {(title) => <View class="max-w-[40%] shrink"><Txt size="small" tone="3" lines={1}>{title()}</Txt></View>}
         </If>
       </View>
-      <Scroll smoothWheel testID="approval-details" class="max-h-[120px]" contentClass="px-3 pb-2.5">
+      <Scroll scrollbar={scrollbarTheme} smoothWheel testID="approval-details" class="max-h-[120px]" contentClass="px-3 pb-2.5">
         <View class="min-w-0 flex-row items-start gap-2">
           <LineMark size="code"><Icon name={approvalIcon(props.approval)} size={14} tone="3" /></LineMark>
           <View class="min-w-0 flex-1 gap-1">

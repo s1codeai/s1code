@@ -13,6 +13,7 @@ import { VirtualRows } from "../../ui/VirtualRows";
 import { fileTotals } from "./diff";
 import { DiffCounts } from "../../shared/DiffCounts";
 import { errorText, type GitActionsState } from "./gitFlow";
+import { scrollbarTheme } from "../../ui/scrollbar";
 
 export function CommandOutput(props: { result: GitActionView }) {
   return (
@@ -153,7 +154,7 @@ export function CommitDialog(props: { git: GitActionsState }) {
               </If>
             </View>
             <If when={git.files().length > 0}>
-              <Scroll smoothWheel class="max-h-[196px]">
+              <Scroll scrollbar={scrollbarTheme} smoothWheel class="max-h-[196px]">
                 <VirtualRows each={git.files()} keyExtractor={(file) => file.path} estimatedItemSize={28} contentClass="gap-px">
                   {(file) => (
                     <View class="min-h-7 min-w-0 flex-row items-center gap-2 rounded-(--radius-row) px-2 hover:bg-surface-2">
