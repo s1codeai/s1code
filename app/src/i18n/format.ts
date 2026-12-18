@@ -13,8 +13,12 @@ function pad(value: number): string {
 
 export function formatDuration(ms: number): string {
   if (ms < 1000) return t("time.milliseconds", { ms: Math.max(0, Math.round(ms)) });
-  if (ms < 9950) return t("time.seconds", { s: (ms / 1000).toFixed(1) });
+  if (ms < 9950) return t("time.seconds", { s: Math.round(ms / 100) / 10 });
   return formatSeconds(Math.round(ms / 1000));
+}
+
+export function formatWholeSeconds(ms: number): string {
+  return formatSeconds(Math.max(0, Math.round(ms / 1000)));
 }
 
 function formatSeconds(total: number): string {

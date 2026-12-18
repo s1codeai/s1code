@@ -1,5 +1,5 @@
 import { t } from "nsh/i18n";
-import { formatDuration, joinParts, slot, splitAtSlot, tn } from "../../i18n/format";
+import { formatDuration, formatWholeSeconds, joinParts, slot, splitAtSlot, tn } from "../../i18n/format";
 import { currentThread } from "../../store/selection";
 import { threadOf } from "../../store/session";
 import { plainContextText } from "../../store/threads";
@@ -26,7 +26,6 @@ export type StepText = {
   live: boolean;
   waiting?: boolean;
   expandable: boolean;
-  mark?: "s1";
 };
 
 type Verb = { live: () => string; done: () => string };
@@ -160,14 +159,11 @@ function editObject(item: ItemView, path: (name: string) => string): string {
   return path(item.newPath ?? item.path);
 }
 
-function planSummary(item: ItemView): string {
+function planText(item: ItemView): StepText {
   const done = item.entries.filter((entry) => entry.status === "completed").length;
-  const total = item.entries.length;
   const current = item.entries.find(entry => entry.status === "inProgress") ??
     item.entries.find(entry => entry.status === "pending");
-  return current
-    ? t("step.tasksCurrent", { done, total, current: current.content })
-    : t("step.tasks", { done, total });
+  return { verb: t("step.tasks", { done, total: item.entries.length }), object: current?.content, live: false, expandable: item.entries.length > 0 };
 }
 
 type StepPaths = { root?: string; names?: ReadonlyMap<string, string> };
@@ -193,14 +189,11 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
         const preview = expanded ? "" : thoughtLine(item.text);
         return { verb: t("step.thinking"), object: preview || undefined, live: true, expandable: item.text.length > 0 };
       }
-      if (item.durationMs != null && item.durationMs >= 1000) {
-        return { verb: t("step.thought"), object: formatDuration(item.durationMs), live: false, expandable: item.text.length > 0 };
-      }
-      const brief = splitAtSlot(t("step.thoughtBriefly", { sep: slot }));
-      return { verb: brief.before, object: brief.after || undefined, live: false, expandable: item.text.length > 0 };
+      const duration = item.durationMs != null && item.durationMs >= 500 ? formatWholeSeconds(item.durationMs) : undefined;
+      return { verb: t("step.thought"), object: duration, live: false, expandable: item.text.length > 0 };
     }
     case "plan":
-      return { verb: planSummary(item), live: false, expandable: item.entries.length > 0 };
+      return planText(item);
     case "system":
       return { verb: systemText(item.systemCode), live: false, expandable: !!item.systemDetail };
     case "readSearch": {
@@ -262,7 +255,6 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
           trailerTone: outcomeTone,
           live,
           expandable: !!item.viewedImage || item.preview.length > 0 || item.images.length > 0 || item.webResults.length > 0,
-          mark: "s1",
         };
       }
       if (item.tool === "context_compaction") {
@@ -379,7 +371,7 @@ function actionCount(kind: Category, items: ItemView[], root?: string): number {
   return files.size + unnamed;
 }
 
-export function activeItem(items: ItemView[], approval?: ApprovalView, tail = false): ItemView | undefined {
+function activeItem(items: ItemView[], approval?: ApprovalView, tail = false): ItemView | undefined {
   const waiting = approval && items.find((item) => item.itemId === approval.itemId);
   const last = items.at(-1);
   return waiting ?? items.findLast(item => item.kind !== "plan" && isLive(item)) ??

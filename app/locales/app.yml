@@ -176,13 +176,13 @@ step.worked:
   en: "Worked for"
   zh-CN: "用时"
 
+step.working:
+  en: "Working for"
+  zh-CN: "已用时"
+
 step.thought:
   en: "Thought"
   zh-CN: "已思考"
-
-step.thoughtBriefly:
-  en: "Thought%{sep}briefly"
-  zh-CN: "已思考%{sep}"
 
 step.thinking:
   en: "Thinking"
@@ -192,9 +192,17 @@ step.tasks:
   en: "Tasks %{done}/%{total}"
   zh-CN: "任务 %{done}/%{total}"
 
-step.tasksCurrent:
-  en: "Tasks %{done}/%{total} · %{current}"
-  zh-CN: "任务 %{done}/%{total} · %{current}"
+step.taskDone:
+  en: "Done"
+  zh-CN: "已完成"
+
+step.taskActive:
+  en: "In progress"
+  zh-CN: "进行中"
+
+step.taskPending:
+  en: "To do"
+  zh-CN: "待办"
 
 step.read:
   en: "Read"

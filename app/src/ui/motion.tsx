@@ -320,48 +320,50 @@ export function loopedValue(active: () => boolean, end: number, duration: number
   return node;
 }
 
-const band = 12;
-const bandMask = "linear-gradient(to right, transparent, black, transparent)";
+const band = 72;
+const cycle = 2200;
+const bandMask = () =>
+  `linear-gradient(to right, transparent 0%, ${token("shine-soft")} 15%, ${token("shine-mid")} 35%, ${token("ink")} 50%, ${token("shine-mid")} 65%, ${token("shine-soft")} 85%, transparent 100%)`;
 
 let sweepPhase: AnimatedValue | undefined;
 let sweeps = 0;
 
 function sharedPhase(): AnimatedValue {
   const phase = (sweepPhase ??= createAnimatedValue(0));
-  if (sweeps++ === 0) void phase.keyframes([0, 1.45], { duration: 2400, easing: "linear", iterations: "infinite", frameRate: 30 });
+  if (sweeps++ === 0) void phase.keyframes([0, 1], { duration: cycle, easing: "linear", iterations: "infinite", frameRate: 60 });
   cleanup(() => {
     if (--sweeps === 0) void phase.stop();
   });
   return phase;
 }
 
-function Sweep(props: { class?: string; children: JSX.Element }) {
+function Sweep(props: { class?: string; glow: JSX.Element; children: JSX.Element }) {
   const width = signal(0);
   const phase = sharedPhase();
-  const offset = computed(() => phase.interpolate({ inputRange: [0, 1], outputRange: [-band, width()] }));
+  const offset = computed(() => phase.interpolate({ inputRange: [0, 1], outputRange: [-band, width() + band] }));
   return (
     <View class={props.class}>
-      <View class="min-w-0 opacity-50" onLayout={(event) => width.set(event.bounds.size.width)}>
+      <View class="min-w-0" onLayout={(event) => width.set(event.bounds.size.width)}>
         {props.children}
       </View>
       <View
         accessibilityElementsHidden
         class="pointer-events-none absolute inset-y-0 left-0 overflow-hidden"
-        style={{ width: band, maskImage: bandMask, transform: [{ translateX: offset() }] }}
+        style={{ width: band, maskImage: bandMask(), transform: [{ translateX: offset() }] }}
       >
         <View class="absolute inset-y-0 left-0" style={{ width: width(), transform: [{ translateX: offset().mul(-1) }] }}>
-          {props.children}
+          {props.glow}
         </View>
       </View>
     </View>
   );
 }
 
-export function Shimmer(props: { active: boolean; value: string; class?: string; children: JSX.Element }) {
+export function Shimmer(props: { active: boolean; value: string; class?: string; glow: JSX.Element; children: JSX.Element }) {
   return (
     <If when={props.active && motionEnabled()} else={props.children}>
       <Each of={[props.value]} key={(value) => value}>
-        {() => <Sweep class={props.class}>{props.children}</Sweep>}
+        {() => <Sweep class={props.class} glow={props.glow}>{props.children}</Sweep>}
       </Each>
     </If>
   );
