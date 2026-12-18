@@ -29,7 +29,6 @@ import { watch } from "../../lib/reactive";
 import type { AgentView, BranchEntryView, ModelSelectionView, PermissionMode, ProjectView, WorkspaceRequest, WorktreeOptionsView } from "../../store/types";
 import type { IconName } from "../../ui/icons";
 import { Icon } from "../../ui/Icon";
-import { ListItem } from "../../ui/ListItem";
 import { columnWidth, composerGutter, composerInset } from "../../ui/layout";
 import { contextTriggerFrame, Menu, MenuItem, MenuTrigger } from "../../ui/Menu";
 import { CapsuleControls } from "../../ui/styles";
@@ -48,7 +47,7 @@ import { applyBranch, RefPalette } from "../workbench/BranchPicker";
 import { loadProjectBranches, pickProjectBranch } from "../../store/workbench";
 import { Popover, popoverMargin, popoverRoom } from "../../ui/Popover";
 import { Switch } from "../../ui/Switch";
-import { Shimmer } from "../../ui/motion";
+import { glide, Shimmer } from "../../ui/motion";
 import { launchError, modeChoice, modelChoice, planChoice, workspaceChoice } from "./choices";
 import { ProjectPicker, type ProjectChoice } from "./ProjectPicker";
 import { BranchSlot, StatusDivider } from "../composer/PlaceLabel";
@@ -57,25 +56,6 @@ import { startLaunch } from "./launch";
 import { LaunchFailure } from "./LaunchFailure";
 
 const draft = () => draftOf(draftKey());
-
-type Starter = { id: string; icon: IconName; label: () => string; prompt: () => string };
-type PlaceKind = "repository" | "folder" | "none";
-
-const starters: Record<PlaceKind, Starter[]> = {
-  repository: [
-    { id: "explain", icon: "search", label: () => t("new.starter.explain"), prompt: () => t("new.starter.explainPrompt") },
-    { id: "review", icon: "diff", label: () => t("new.starter.review"), prompt: () => t("new.starter.reviewPrompt") },
-    { id: "tests", icon: "check-circle", label: () => t("new.starter.tests"), prompt: () => t("new.starter.testsPrompt") },
-  ],
-  folder: [
-    { id: "folder", icon: "search", label: () => t("new.starter.folder"), prompt: () => t("new.starter.folderPrompt") },
-    { id: "duplicates", icon: "check-circle", label: () => t("new.starter.duplicates"), prompt: () => t("new.starter.duplicatesPrompt") },
-  ],
-  none: [
-    { id: "research", icon: "search", label: () => t("new.starter.research"), prompt: () => t("new.starter.researchPrompt") },
-    { id: "tidy", icon: "chat", label: () => t("new.starter.tidy"), prompt: () => t("new.starter.tidyPrompt") },
-  ],
-};
 
 const chosenEnv = newThreadEnv;
 const draftTarget = () => {
@@ -150,8 +130,7 @@ function BranchMenu(props: {
     if (!request) return props.options.currentBranch ?? t("envbar.detached");
     const branch = request.baseRef;
     if (!branch) return t("new.worktree.selectRef");
-    const fromRemote = request.startFromOrigin && !branch.remote;
-    return fromRemote ? t("new.worktree.fromRemote", { branch: branch.name }) : t("new.worktree.from", { branch: branch.name });
+    return request.startFromOrigin && !branch.remote ? t("new.worktree.latest", { branch: branch.name }) : branch.name;
   };
   const choose = async (name: string, create: boolean, remote: boolean, entry?: BranchEntryView) => {
     const request = base();
@@ -183,7 +162,7 @@ function BranchMenu(props: {
   return (
     <Popover open={open()} placement={fit().placement} align="start" margin={popoverMargin()} onOpenChange={(value) => open.set(value)} trigger={
       <View ref={room.ref} testID="new-branch-menu" accessibilityLabel={t("branchPicker.switch")} class={`${contextTriggerFrame(capsule)} cursor-pointer hover:bg-surface-2 aria-expanded:bg-surface-3`}>
-        <Icon name="branch" size={14} tone="3" />
+        <Icon name={props.workspace.mode === "root" ? "branch" : "worktree"} size={14} tone="3" />
         <Txt size="small" tone="3" lines={1} shrink middle>{label()}</Txt>
       </View>
     }>
@@ -227,7 +206,7 @@ function WorktreeToggle(props: { options: WorktreeOptionsView; workspace: Worksp
     return tips[props.workspace.mode]();
   };
   return (
-    <ContextToggle testID="new-worktree-toggle" icon="worktree" label={t("new.worktree.toggle")}
+    <ContextToggle testID="new-worktree-toggle" label={t("new.worktree.toggle")}
       pressed={props.workspace.mode !== "root"} disabled={unborn()} tip={tip()}
       onChange={(pressed) => props.onChange(pressed
         ? { mode: "worktree", baseRef: props.options.baseRef, startFromOrigin: props.options.startFromOrigin }
@@ -246,30 +225,12 @@ function PlainFolder(props: { target: GitInitTarget }) {
   );
 }
 
-function Starters(props: { kind: PlaceKind; onPick: (prompt: string) => void }) {
-  return (
-    <View testID="new-starters" class="px-[7px] pt-2">
-      <Each of={starters[props.kind]} key={(starter) => starter.id}>
-        {(starter) => (
-          <ListItem
-            testID={"new-starter-" + starter().id}
-            icon={starter().icon}
-            label={starter().label()}
-            onPress={() => props.onPick(starter().prompt())}
-          />
-        )}
-      </Each>
-    </View>
-  );
-}
-
 function Compose() {
   const error = () => {
     const problem = launchError();
     if (problem?.key !== draftKey()) return null;
     return problem.uncertain && problem.revision !== newDraftRevision() ? null : problem;
   };
-  const insertion = signal<{ id: number; text: string } | undefined>(undefined);
   const { options, prefersWorktree, initTarget, expected: optionsExpected, refetch } = createNewThreadGitOptions();
   const workspace = (): WorkspaceRequest => {
     const seed = draftWorkspaceSeed();
@@ -287,10 +248,7 @@ function Compose() {
       workspaceChoice.set({ target: draftTarget(), request });
     }
   };
-  const placeKind = (): PlaceKind => {
-    if (noWorkspace()) return "none";
-    return initTarget() ? "folder" : "repository";
-  };
+  const flow = glide(() => JSON.stringify(workspace()), draftTarget, 180);
   const baseChosen = () => workspace().mode !== "worktree" || workspace().baseRef != null;
   const attachments = () => chosenAgent()?.capabilities.attachments === true;
   const attachKey = draftKey;
@@ -339,7 +297,7 @@ function Compose() {
   };
   return (
     <View class="relative w-full gap-2">
-      <View class="pb-4" style={{ paddingHorizontal: composerInset }}>
+      <View class="items-center pb-4" style={{ paddingHorizontal: composerInset }}>
         <Txt testID="new-title" size="hero" weight="semibold">
           {t("new.title")}
         </Txt>
@@ -381,15 +339,15 @@ function Compose() {
         placeholder={t("new.placeholder")}
         autoFocus
         roomy
-        insertion={insertion()}
         disabled={!ready()}
         onChange={(value, edit) => setDraft(draftKey(), value, edit)}
         onSend={() => submit()}
         controlsBelow
         controlsTestID="new-status-line"
         statusLeading={
-          <>
-            <ProjectPicker envId={chosenEnv()} project={chosenProject()} scratch={noWorkspace()} onChoose={choosePlace} onAdd={addProjectIn} />
+          <View ref={flow} class="min-w-0 flex-1 flex-row items-center gap-1">
+            <ProjectPicker envId={chosenEnv()} project={chosenProject()} scratch={noWorkspace()} onChoose={choosePlace}
+              onClear={() => chooseNoWorkspace(chosenEnv())} onAdd={addProjectIn} />
             <If when={noWorkspace() ? undefined : chosenProject()}>
               {(project) => (
                 <If when={options()?.repository ? options() : undefined} else={
@@ -416,7 +374,7 @@ function Compose() {
                 </If>
               )}
             </If>
-          </>
+          </View>
         }
         picker={(panel) => (
           <ModelPicker
@@ -449,9 +407,6 @@ function Compose() {
               <LaunchFailure problem={problem()} disabled={!ready()} onRetry={() => submit()} onUseLocalBase={() => submit({ startFromOrigin: false })} />
             </View>
           )}
-        </If>
-        <If when={draft().length === 0}>
-          <Starters kind={placeKind()} onPick={(text) => insertion.set({ id: (insertion()?.id ?? 0) + 1, text })} />
         </If>
       </View>
     </View>

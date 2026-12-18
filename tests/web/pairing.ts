@@ -25,8 +25,7 @@ export async function newChatOn(page: Page, peer: Peer, scenario: string) {
   await pairInSettings(page, href);
   await page.getByTestId("nav-new").click();
   await page.getByTestId("new-project-menu").click();
-  await page.getByTestId("new-no-workspace-place").click();
-  await page.getByTestId(/^new-place-(?!local$)/).click();
+  await page.getByTestId(/^new-machine-(?!local$)/).click();
   await chooseScenario(page, scenario);
   return origin;
 }

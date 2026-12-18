@@ -1229,9 +1229,6 @@ addProject.action.signIn:
   en: "Sign in"
   zh-CN: "登录"
 
-new.addProjectOn:
-  en: "Add project on %{env}"
-  zh-CN: "添加项目到 %{env}"
 
 new.placeOn:
   en: "%{name} · %{env}"
@@ -1257,13 +1254,7 @@ new.noMatchingProjects:
   en: "No matching projects"
   zh-CN: "没有匹配的项目"
 
-new.chooseScratchPlace:
-  en: "Choose a machine for chats without a workspace"
-  zh-CN: "选择无工作区对话所在的机器"
 
-new.scratchPlace:
-  en: "Chat without a workspace on…"
-  zh-CN: "无工作区，在哪台机器上聊"
 
 new.noMatchingMachines:
   en: "No matching machines"
@@ -1507,61 +1498,19 @@ new.title:
   en: "What should we work on?"
   zh-CN: "这次要做什么？"
 
-new.starter.explain:
-  en: "Explain this codebase"
-  zh-CN: "讲解这个代码库"
 
-new.starter.explainPrompt:
-  en: "Give me a tour of this codebase: what it does, how it is structured, and where the main entry points are."
-  zh-CN: "带我了解这个代码库：它做什么、整体结构如何、主要入口在哪里。"
 
-new.starter.review:
-  en: "Review my uncommitted changes"
-  zh-CN: "审查未提交的改动"
 
-new.starter.reviewPrompt:
-  en: "Review my uncommitted changes. Point out bugs, risky edits, and anything that looks unfinished."
-  zh-CN: "审查我未提交的改动，指出其中的缺陷、有风险的修改和看起来没做完的地方。"
 
-new.starter.tests:
-  en: "Fix failing tests"
-  zh-CN: "修复失败的测试"
 
-new.starter.testsPrompt:
-  en: "Run the test suite, find what fails, and fix the cause."
-  zh-CN: "运行测试，找出失败的用例并修复根因。"
 
-new.starter.folder:
-  en: "Explain what's in this folder"
-  zh-CN: "讲讲这个文件夹里有什么"
 
-new.starter.folderPrompt:
-  en: "Look through this folder and tell me what is in it and how it is organised."
-  zh-CN: "看一遍这个文件夹，告诉我里面有什么、是怎么组织的。"
 
-new.starter.duplicates:
-  en: "Find duplicate content"
-  zh-CN: "找出重复内容"
 
-new.starter.duplicatesPrompt:
-  en: "Find files or passages in this folder that repeat each other and suggest what to merge."
-  zh-CN: "找出这个文件夹里重复的文件或段落，并建议哪些可以合并。"
 
-new.starter.research:
-  en: "Look something up with sources"
-  zh-CN: "查一个问题并给出来源"
 
-new.starter.researchPrompt:
-  en: "Help me research a question and cite where each answer comes from."
-  zh-CN: "帮我查一个问题，并注明每条答案的来源。"
 
-new.starter.tidy:
-  en: "Tidy up some text"
-  zh-CN: "整理一段文字"
 
-new.starter.tidyPrompt:
-  en: "I'll paste some text. Tidy it into clear, short points."
-  zh-CN: "我会贴一段文字，请把它整理成简洁清楚的几条要点。"
 
 new.noAgents:
   en: "No agent available"
@@ -1570,6 +1519,15 @@ new.noAgents:
 new.noWorkspace:
   en: "No workspace"
   zh-CN: "无工作区"
+new.chooseWorkspace:
+  en: "Choose workspace"
+  zh-CN: "选择工作区"
+new.clearWorkspace:
+  en: "Clear workspace"
+  zh-CN: "清除工作区"
+new.addProjectMenu:
+  en: "Add project…"
+  zh-CN: "添加项目…"
 
 connection.connecting:
   en: "Connecting…"
@@ -4586,12 +4544,6 @@ new.worktree.new:
 new.worktree.selectRef:
   en: "Select ref"
   zh-CN: "选择引用"
-new.worktree.from:
-  en: "From %{branch}"
-  zh-CN: "从 %{branch}"
-new.worktree.fromRemote:
-  en: "From %{branch} (remote)"
-  zh-CN: "从 %{branch}（远端）创建"
 new.worktree.optionsFailed:
   en: "Couldn't load worktree options. You can still work in your folder."
   zh-CN: "无法加载 Worktree 选项。你仍可直接在当前文件夹里改。"
@@ -4631,6 +4583,9 @@ new.worktree.newOnBranch:
 new.worktree.toggle:
   en: "Worktree"
   zh-CN: "Worktree"
+new.worktree.latest:
+  en: "%{branch} (latest)"
+  zh-CN: "%{branch}（最新）"
 new.worktree.offTip:
   en: "Works in your folder"
   zh-CN: "直接改你的文件夹"

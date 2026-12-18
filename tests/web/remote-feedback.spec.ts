@@ -452,7 +452,7 @@ test("a refused chat without a workspace returns with the model it was written f
   await page.goto("/");
   await page.getByTestId("nav-new").click();
   await page.getByTestId("new-project-menu").click();
-  await page.getByTestId("new-no-workspace").click();
+  await page.getByTestId("new-machine-local").click();
   await chooseScenario(page, "attach");
   const text = "Keep the model I picked";
   await page.getByTestId("new-input").locator("textarea").fill(text);

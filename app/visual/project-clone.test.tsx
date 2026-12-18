@@ -27,7 +27,7 @@ for (const locale of ["en", "zh-CN"]) {
       await app.press("id:nav-new");
       await app.waitFor("id:new-project-menu");
       await app.press("id:new-project-menu");
-      await app.press("id:new-add-project-local");
+      await app.press("id:new-add-project");
     }
     await app.waitFor("id:add-project");
     await app.type("id:add-project-search", `file://${source}`);
