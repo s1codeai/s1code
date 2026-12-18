@@ -22,6 +22,19 @@ export type TipProps = {
 
 const NestedTip = context<Signal<TipProps | null> | null>(null);
 
+export function outerHoverClaim(): (shown: boolean) => void {
+  const nested = NestedTip();
+  const claim: TipProps = { label: "" };
+  const release = () => {
+    if (nested?.() === claim) nested.set(null);
+  };
+  if (nested) cleanup(release);
+  return (shown) => {
+    if (shown) nested?.set(claim);
+    else release();
+  };
+}
+
 export function Tip(props: TipProps) {
   const nested = NestedTip();
   const release = () => {

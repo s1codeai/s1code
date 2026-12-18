@@ -122,6 +122,24 @@ const HOMES: &[Home] = &[
         fix: "use HistoryWindow from s1_protocol::ops for both cached and remote pages",
     },
     Home {
+        name: "claude-session-files",
+        pattern: r"\bfn (?:config_dir|session_file)\b",
+        scan: &["crates/s1-claude/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-claude/src/tasks.rs"],
+        fix: "resolve Claude config and session files through crate::tasks",
+    },
+    Home {
+        name: "native-child",
+        pattern: r"\bfn native_child\b|(?i:\bINSERT INTO native_children\b)",
+        scan: &["crates/s1-daemon/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-daemon/src/store/threads.rs"],
+        fix: "use Store::native_child to bind a provider launch to its child thread",
+    },
+    Home {
         name: "timeline-reader",
         pattern: r"\b(?:struct TimelineReader|fn read_timeline)\b",
         scan: &["crates/s1-daemon/src"],
@@ -1668,6 +1686,16 @@ mod tests {
                 "history-window",
                 "struct HistoryWindow {}",
                 "let size = HistoryWindow::RECENT.items;",
+            ),
+            (
+                "claude-session-files",
+                "fn session_file(root: &Path) {}",
+                "crate::tasks::session_file(root, session, agent, path)",
+            ),
+            (
+                "native-child",
+                "INSERT INTO native_children VALUES (1)",
+                "store.native_child(parent, key, title, model, at)",
             ),
             (
                 "timeline-reader",

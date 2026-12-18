@@ -357,7 +357,9 @@ impl Items {
         };
         let model = owned_text_of(item, "model");
         match str_of(item, "type") {
-            Some("subAgentActivity") if str_of(item, "kind") == Some("started") => {
+            Some("subAgentActivity")
+                if matches!(str_of(item, "kind"), Some("started" | "interacted")) =>
+            {
                 owned_text_of(item, "agentThreadId")
                     .map(|thread| Spawn {
                         key: format!("subagent:{thread}"),
@@ -438,10 +440,14 @@ impl Items {
             Tool::new(turn_id, Kind::Other(body), vec![key.clone()])
         });
         tool.status = status;
-        if let Kind::Other(ItemBody::Generic { target, .. }) = &mut tool.kind
-            && target.is_none()
-        {
-            *target = name;
+        if let Kind::Other(ItemBody::Generic { target, result, .. }) = &mut tool.kind {
+            if status == ItemStatus::Running && tool.turn_id != turn_id {
+                tool.turn_id = turn_id.to_owned();
+                *result = None;
+            }
+            if target.is_none() {
+                *target = name;
+            }
         }
         self.emit(&key, true, out);
     }

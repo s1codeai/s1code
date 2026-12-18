@@ -483,6 +483,28 @@ mod tests {
         (store, thread)
     }
 
+    #[test]
+    fn native_child_bindings_are_scoped_to_the_parent_and_its_provider_session() {
+        let (store, parent) = setup();
+        let other = store
+            .create_thread(fixtures::new_thread(parent.project_id.clone()), 2)
+            .unwrap();
+        let launch = |parent: &ThreadSummary, session: &str| {
+            store
+                .set_agent_session(&parent.thread_id, Some(session))
+                .unwrap();
+            store
+                .native_child(parent, "call", "Reviewer".into(), None, 3)
+                .unwrap()
+                .thread_id
+        };
+        let first = launch(&parent, "session");
+        assert_ne!(launch(&other, "session"), first);
+        assert_ne!(launch(&parent, "another"), first);
+        assert_eq!(launch(&parent, "session"), first);
+        assert_eq!(store.agent_session(&first).unwrap(), None);
+    }
+
     fn patch(thread: &ThreadSummary) -> ThreadUpdateParams {
         ThreadUpdateParams::new(thread.thread_id.clone())
     }

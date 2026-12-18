@@ -73,6 +73,9 @@ test("polished chat ui against an isolated daemon", async () => {
   await app.type("id:new-input", "Delegate the review");
   await app.waitUntil(() => app.enabled("id:new-send"));
   await app.press("id:new-send");
+  await app.waitFor("id:sidebar >> label:Delegate the review", { timeout: 15000 });
+  await app.hover("id:sidebar >> label:Delegate the review >> id:row-leading");
+  await app.press("label:Expand subagents");
   await app.waitFor("id:sidebar >> text:Sandbox approvals", { timeout: 15000 });
   await app.waitFor("id:sidebar >> text:Sandbox questions", { timeout: 15000 });
   await app.waitFor("id:child-waiting", { timeout: 15000 });

@@ -156,6 +156,19 @@ while True:
         answers = reply.get("updatedInput", {}).get("answers", {})
         out({"type": "user", "message": {"role": "user", "content": [{"tool_use_id": "toolu_ask", "type": "tool_result", "content": json.dumps(answers), "is_error": False}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "u-ask"})
         result("answered")
+    elif text == "hold-resume":
+        init()
+        message = {"to": "a97", "message": "Review again", "summary": "Review"}
+        out({"type": "assistant", "message": {"id": "resume-call", "content": [
+            {"type": "tool_use", "id": "send", "name": "SendMessage", "input": message}]}})
+        out({"type": "system", "subtype": "task_started", "task_type": "local_agent",
+             "task_id": "a97", "tool_use_id": "send", "is_backgrounded": True, "prompt": message["message"]})
+        out({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "send"}]},
+             "tool_use_result": {"success": True, "resumedAgentId": "a97"}})
+        result("resumed")
+        hold_gate()
+        out({"type": "system", "subtype": "task_notification", "task_id": "a97",
+             "tool_use_id": "send", "status": "completed", "summary": "reviewed"})
     elif text in ("delegate", "hold-agent"):
         init()
         agent = {"description": "Say pong", "prompt": "Reply with pong.", "subagent_type": "general-purpose"}

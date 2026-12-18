@@ -44,27 +44,9 @@ pub fn task_output_root(env: &Env, cwd: &Path) -> PathBuf {
 }
 
 fn locate(root: &Path, session_id: &str, task_id: &str) -> Option<PathBuf> {
-    for id in [session_id, task_id] {
-        if id.is_empty()
-            || !id
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
-        {
-            return None;
-        }
-    }
-    let entries = std::fs::read_dir(root).ok()?;
-    for entry in entries.flatten() {
-        let candidate = entry
-            .path()
-            .join(session_id)
-            .join("tasks")
-            .join(format!("{task_id}.output"));
-        if candidate.exists() {
-            return Some(candidate);
-        }
-    }
-    None
+    crate::tasks::session_file(root, session_id, task_id, |path| {
+        path.join("tasks").join(format!("{task_id}.output"))
+    })
 }
 
 #[derive(Default)]

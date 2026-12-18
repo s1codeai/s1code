@@ -100,8 +100,12 @@ fn emit_tool(update: &Value, events: &EventSink, tools: &mut ToolCalls, subagent
         return;
     };
     let stored = tools.entry(id.into()).or_default();
+    let completed = stored.get("status").is_some_and(|s| s == "completed");
     stored.extend(fields.clone());
     let update = Value::Object(stored.clone());
+    if subagents.mirrors() && !completed {
+        subagents.follow_up(id, &update, events);
+    }
     if subagents.mirrors() && is_launch(&update) {
         subagents.launch(id, &update, events);
         let status = if update["status"] == "failed" {

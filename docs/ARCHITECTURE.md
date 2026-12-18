@@ -433,13 +433,13 @@ Claude 换档时带 `--resume` 重启进程（T3 的做法），Codex 在下一�
 
 ### 9.3 原生子 Agent
 
-照 T3：Agent 自己开的子 Agent（Codex 的 `subAgentActivity` / `spawnAgent`、Claude 的 `Agent` / `Task`、Gemini 的 `invoke_subagent`）也得到一个子 Thread。驱动把子 Agent 的事件包成 `DriverEvent::Subagent { key, update }`，`key` 等于父对话里那一行委派条目的 key；`update` 依次是 `Started`（标题与模型）、`Prompt`（子 Agent 收到的任务）与 `Event`（子 Agent 自己的文本、工具、计划、审批与轮次结束）。
+照 `T3`，Agent 自己开的子 Agent 也得到一个子 Thread。驱动把子 Agent 的事件包成 `DriverEvent::Subagent { key, update }`，其中 `key` 对应父对话里的本次委派条目。首次调用发出 `Started`。追问另有调用标识时，驱动通过 `Resumed` 指明首次调用。之后的 `Prompt` 与 `Event` 把任务、文本、工具、计划和审批写入子线程。
 
-- Daemon 第一次见到某个 `key` 时在父对话下建子 Thread（`creation_source = provider`，沿用父对话的 Agent、权限档位与工作目录），把父对话那一行改写为带 `child_thread_id` 的委派条目，再把 `Event` 回放成子 Thread 的一轮「镜像轮次」。子 Agent 的审批落在子 Thread 上，答复经父对话的驱动回给 Agent；子 Agent 结束时，用它最后一段回答更新父对话那一行的结果与状态。后台子 Agent 可以在父对话这一轮结束后才收尾。
-- 各 Agent 能拿到的信息不同：
-  - Codex 在同一连接上推送子线程的全部事件。multi-agent v2 拒绝直接向子线程输入（`direct app-server input is not allowed for multi-agent v2 sub-agents`），子 Thread 因此不记原生线程 id。子 Agent 收到的任务在模型层是加密的，子 Thread 只有任务名、没有任务原文。
-  - Claude 从带 `parent_tool_use_id` 的 sidechain 帧还原子 Agent 的文本与工具。同步运行的子 Agent 不单独发出最终文本，驱动用 `task_notification` 的 `summary` 或 `Agent` 工具结果里的 `tool_use_result.content` 补上（通知先到）；`can_use_tool` 不标明来源，驱动按 `tool_use_id` 属于哪个子 Agent 把审批路由到子 Thread。
-  - Gemini（agy）的 ACP 只转发需要审批的子 Agent 调用（带 `<子会话 id>:` 前缀）。照 T3，驱动另外读 agy 落盘的子会话：父会话 `brain/<id>/.system_generated/subagents/` 给出子会话 id，子会话 `logs/transcript.jsonl` 给出思考、工具与回报，父会话 `messages/` 收件箱表明子 Agent 已回报。驱动在子 Agent 运行期间每秒读一次，与 ACP 转发的同一调用按工具名和参数合并成一行；子 Agent 回报（`send_message`）后停下即提前收尾，回报作为子 Thread 的最终回答和父对话那一行的结论，回报之后不再调用工具的收尾步骤不显示。
+- `Daemon` 按父线程、提供方实例、原生会话和首次调用标识保存关联，重连后仍能续写同一子线程。子线程沿用父对话的 Agent、权限档位和工作目录。每轮镜像记住对应的父条目，避免相邻追问的结果互相覆盖。
+- 子 Agent 的审批落在子线程上，答复经父对话的驱动回给 Agent。父轮结束后，后台子 Agent 继续接收事件和审批，直到它自己结束或被停止。工具确认收到追问只代表派发成功。
+- `Codex` 在同一连接上推送子线程事件。空闲释放后，已有子线程可能只发来 `interacted`，驱动据此重建路由。子线程给父线程发消息时，路由方向不变。`multi-agent v2` 拒绝从外部直接向子线程输入，原生线程标识只用于关联。只有提供方传来了明文 `userMessage`，子线程才会显示任务原文。
+- `Claude` 的 `SendMessage` 可以在后台恢复已结束的子 Agent。新一轮的启动与结束通知引用这次发送，文本与工具帧的 `parent_tool_use_id` 仍引用首次调用。驱动按 `task_id` 关联两者，重连后可从子会话元数据找回首次调用。排队回执只给正在运行的子 Agent 追加消息。同步调用缺少最终文本时，用 `task_notification` 的 `summary` 或 `tool_use_result.content` 补上。审批按工具调用标识路由。
+- `Gemini`（`agy`）的 `ACP` 只转发需要审批的子 Agent 调用（带 `<子会话 id>:` 前缀）。驱动读取 `agy` 落盘的子会话记录、`logs/transcript.jsonl` 和双方的 `messages/` 收件箱。子 Agent 运行期间每秒读一次，按工具名和参数合并重复调用。收到 `send_message` 的成功回执后，用子会话收件箱确认追问和首次调用，只接受追问之后的回报，避免用上一轮的回报提前结束。
 - 三家的原生子会话都不能从外部续接（T3 把这类子对话设为只读）。子 Thread 被追问时，Daemon 先把它自己的历史作为上下文交给新会话（与分叉相同的上下文转交），再发送这条消息。
 
 ---

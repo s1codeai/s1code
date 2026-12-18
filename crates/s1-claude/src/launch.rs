@@ -29,15 +29,8 @@ const MANAGED_SETTINGS: &str = if cfg!(target_os = "macos") {
 };
 
 pub fn auto_mode_disabled(env: &Env, cwd: &Path) -> bool {
-    let config_dir = env
-        .get("CLAUDE_CONFIG_DIR")
-        .filter(|dir| !dir.is_empty())
-        .map(|dir| PathBuf::from(expand_home(dir, env)))
-        .or_else(|| {
-            s1_provider::shell_env::home_from_env(env).map(|home| Path::new(home).join(".claude"))
-        });
     let mut sources = vec![PathBuf::from(MANAGED_SETTINGS)];
-    if let Some(dir) = config_dir {
+    if let Some(dir) = crate::tasks::config_dir(env, cwd) {
         sources.push(dir.join("settings.json"));
     }
     sources.push(cwd.join(".claude").join("settings.json"));

@@ -313,7 +313,10 @@ test("linked issues recover the source from the new snapshot even when the URL i
   });
   await page.goto("/");
   await page.getByTestId("sidebar").locator('[data-testid^="thread-issues-"]').first().hover();
-  await expect(page.getByText(/example\/repo.*3 小时.*7 条评论/)).toBeVisible();
+  const card = page.getByTestId("linked-preview");
+  await expect(card).toContainText("example/repo");
+  await expect(card).toContainText("3 小时");
+  await expect(card).toContainText("7 条评论");
   await page.getByTestId("thread-issue-chip").click();
   const links = page.getByTestId("linked-items");
   await expect(links).toContainText("由你关联");

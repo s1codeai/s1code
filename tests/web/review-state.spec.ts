@@ -206,7 +206,7 @@ async function fixture(page: Page, baseURL: string, mode: "ready" | "draft" | "c
   };
   await page.goto("/");
   await expect(id("thread-title")).toBeVisible();
-  return { state, id, open, actions, started: checkoutStarted.promise, push: () => push(), release: () => checkoutGate.resolve() };
+  return { state, snapshot, id, open, actions, started: checkoutStarted.promise, push: () => push(), release: () => checkoutGate.resolve() };
 }
 
 test("the checkout command is available before PR details arrive", async ({ page, baseURL }) => {
@@ -453,10 +453,39 @@ test("the list checks card repairs just the selected job", async ({ page, baseUR
   expect(state.sent).toBe(0);
 });
 
-test("the sidebar PR card shows the comment count from the snapshot", async ({ page, baseURL }) => {
-  const { id } = await fixture(page, baseURL!, "watch");
-  await id("sidebar").locator('[data-testid^="thread-pull-requests-"]').first().hover();
-  await expect(page.getByText(/example\/repo.*4 comments/)).toBeVisible();
+test("the sidebar PR card names the state, checks, review and comments from the snapshot", async ({ page, baseURL }, testInfo) => {
+  const { id, snapshot, push, state } = await fixture(page, baseURL!, "watch");
+  const card = id("linked-preview");
+  const stateWord = card.getByTestId("linked-preview-state");
+  const show = async (shot: string) => {
+    await id("sidebar").locator('[data-testid^="thread-pull-requests-"]').first().hover();
+    await expect(card).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath(`${shot}.png`) });
+  };
+  const update = async (change: () => void, signal: string) => {
+    await page.mouse.move(600, 400);
+    await expect(card).toHaveCount(0);
+    change();
+    push();
+    await show(signal);
+  };
+  await show("open-failing");
+  await expect(stateWord).toHaveText("Open");
+  await expect(card).toContainText("#9");
+  await expect(card).toContainText("example/repo");
+  await expect(card).toContainText("Checks · Failed");
+  await expect(card).toContainText("4 comments");
+  await update(() => Object.assign(snapshot, { mergeability: "conflicting", review_decision: "changes-requested" }), "conflicts");
+  await expect(card).toContainText("Merge conflicts");
+  await expect(card).toContainText("Checks · Failed");
+  await expect(card).toContainText("Changes requested");
+  await update(() => Object.assign(snapshot, { mergeability: "mergeable", is_draft: true, checks_state: "pending", review_decision: null }), "draft");
+  await expect(stateWord).toHaveText("Draft");
+  await expect(card).toContainText("Checks · Pending");
+  await update(() => Object.assign(snapshot, { state: "merged", is_draft: false, merged_at: snapshot.updated_at }), "merged");
+  await expect(stateWord).toHaveText("Merged");
+  await expect(card.getByTestId("linked-preview-signal")).toHaveText("4 comments");
+  expect(state.descriptions).toBe(0);
 });
 
 test("the thread summary repairs all failures and unresolved discussions on the PR checkout", async ({ page, baseURL }) => {

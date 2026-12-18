@@ -443,6 +443,8 @@ test("linked items belong to the current chat and survive reload", async ({ page
   await id("workbench-add-trigger").click();
   await id("add-changes").click();
   await expect(id("diff-panel")).toBeVisible();
+  await row.hover();
+  await row.getByTestId(/^thread-fold-/).click();
   const child = id("sidebar").getByRole("button", { name: "Verify sidebar interactions", exact: true });
   await child.click({ button: "right" });
   await id("thread-menu-linked").click();

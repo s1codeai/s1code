@@ -44,6 +44,7 @@ test("thread clicks acknowledge the pointer until it moves and keep nested actio
   await expect(parent).toHaveCSS("cursor", "default");
   const fold = parent.getByTestId(/^thread-fold-/);
   await expect(fold).toHaveCSS("cursor", "pointer");
+  await fold.click();
   const child = page.getByTestId("sidebar").getByRole("button", { name: "Verify sidebar interactions", exact: true });
   await child.hover();
   await expect(child).toHaveCSS("cursor", "pointer");
@@ -501,4 +502,42 @@ test("a folded recent page fills the viewport without an initial scroll", async 
   await expect(page.getByTestId("bubble-text-itm_1").filter({ visible: true })).toBeInViewport();
   await expect(page.getByTestId("thread-history-load")).toBeEnabled();
   expect(requests).toEqual(["itm_5", "itm_4", "itm_3", "itm_2"]);
+});
+
+test("the sidebar list fades only the edge with rows hidden past it", async ({ page }, testInfo) => {
+  await openSeededThread(page);
+  await page.setViewportSize({ width: 1200, height: 300 });
+  const scroll = page.getByTestId("sidebar-scroll");
+  const state = () => scroll.evaluate((node) => {
+    const all = [node, ...node.querySelectorAll("*")];
+    const box = all.find((entry) => entry.scrollHeight > entry.clientHeight + 1 && getComputedStyle(entry).overflowY !== "visible");
+    const masked = all.find((entry) => getComputedStyle(entry).maskImage !== "none");
+    const alphas = masked ? [...getComputedStyle(masked).maskImage.matchAll(/rgba?\(([^)]*)\)/g)].map(([, inner]) => Number(inner.split(",")[3] ?? 1)) : [];
+    const strength = (alpha: number | undefined) => alpha === undefined ? 0 : Math.round((1 - alpha) * 100) / 100;
+    return { hidden: box ? box.scrollHeight - box.clientHeight : 0, scrollMasked: getComputedStyle(node).maskImage !== "none", start: strength(alphas[0]), end: strength(alphas.at(-1)) };
+  });
+  await expect.poll(async () => (await state()).hidden).toBeGreaterThan(40);
+  await expect.poll(state).toMatchObject({ scrollMasked: false, start: 0, end: 1 });
+  await page.screenshot({ path: testInfo.outputPath("sidebar-fade-top.png") });
+  await scroll.hover();
+  await page.mouse.wheel(0, 2000);
+  await expect.poll(state).toMatchObject({ scrollMasked: false, start: 1, end: 0 });
+  await page.mouse.move(800, 150);
+  await page.screenshot({ path: testInfo.outputPath("sidebar-fade-bottom.png") });
+});
+
+test("the pointer keeps the hand between a workspace row and its chats", async ({ page }) => {
+  await openSeededThread(page);
+  const folder = page.locator('[data-testid^="workspace-"][role="button"]').first();
+  const box = await folder.boundingBox();
+  if (!box) throw new Error("Expected a visible workspace row");
+  const x = box.x + box.width / 2;
+  const cursorAt = (y: number) => page.evaluate(([px, py]) => {
+    const element = document.elementFromPoint(px, py);
+    return element ? getComputedStyle(element).cursor : "none";
+  }, [x, y]);
+  for (let y = box.y + 1; y < box.y + box.height + 30; y += 1) {
+    await page.mouse.move(x, y);
+    expect(await cursorAt(y)).toBe("pointer");
+  }
 });

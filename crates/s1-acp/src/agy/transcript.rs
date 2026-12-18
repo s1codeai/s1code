@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use s1_protocol::event::DeltaChannel;
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus};
+use s1_protocol::model::{Timestamp, parse_timestamp};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -122,6 +123,7 @@ fn read_small<T: for<'de> Deserialize<'de>>(path: &Path) -> Option<T> {
 #[serde(rename_all = "camelCase")]
 struct RecordFile {
     conversation_id: String,
+    state: Option<String>,
     #[serde(default)]
     subagent_descriptor: Option<Descriptor>,
     #[serde(default)]
@@ -173,6 +175,7 @@ pub fn records(brain: &Path, parent: &str) -> Vec<Record> {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct InboxMessage {
+    timestamp: Option<String>,
     #[serde(default)]
     sender: Option<String>,
     #[serde(default)]
@@ -186,16 +189,76 @@ struct InboxMessage {
 struct SourceMetadata {
     #[serde(default)]
     conversation_id: Option<String>,
+    tool: Option<Value>,
 }
 
-pub fn reported(brain: &Path, parent: &str, child: &str) -> Option<Option<String>> {
-    json_files(&system_dir(brain, parent).join("messages"))
-        .iter()
-        .filter_map(|path| read_small::<InboxMessage>(path))
+fn inbox(brain: &Path, id: &str) -> impl Iterator<Item = InboxMessage> {
+    json_files(&system_dir(brain, id).join("messages"))
+        .into_iter()
+        .filter_map(|path| read_small(&path))
+}
+
+pub fn killed(brain: &Path, parent: &str, child: &str) -> bool {
+    let path = system_dir(brain, parent)
+        .join("subagents")
+        .join(format!("{child}.json"));
+    read_small::<RecordFile>(&path)
+        .is_some_and(|record| record.state.as_deref() == Some("SUBAGENT_STATE_KILLED"))
+}
+
+pub struct FollowUp {
+    pub launch_key: String,
+    pub at: Timestamp,
+    pub text: String,
+}
+
+pub fn follow_up(brain: &Path, parent: &str, child: &str, id: &str) -> Option<FollowUp> {
+    let mut launch = None;
+    let mut instruction = None;
+    for message in inbox(brain, child).filter(|message| message.sender.as_deref() == Some(parent)) {
+        let Some(tool) = message.source_metadata.and_then(|meta| meta.tool) else {
+            continue;
+        };
+        if tool["conversationId"]
+            .as_str()
+            .is_some_and(|sender| sender != parent)
+        {
+            continue;
+        }
+        let call = &tool["toolCall"];
+        match call["name"].as_str() {
+            Some("invoke_subagent" | "start_subagent") => {
+                launch = call["id"].as_str().map(str::to_owned)
+            }
+            Some("send_message") if call["id"] == id => {
+                instruction = Some((parse_timestamp(&message.timestamp?)?, message.content?));
+            }
+            _ => {}
+        }
+    }
+    let (at, text) = instruction?;
+    Some(FollowUp {
+        launch_key: launch?,
+        at,
+        text,
+    })
+}
+
+pub fn reported(
+    brain: &Path,
+    parent: &str,
+    child: &str,
+    after: Option<Timestamp>,
+) -> Option<Option<String>> {
+    inbox(brain, parent)
         .filter_map(|message| {
+            let at = message.timestamp.as_deref().and_then(parse_timestamp);
+            if after.is_some() && at <= after {
+                return None;
+            }
             let sender = message.sender.as_deref()?;
             if sender == child {
-                return Some(message.content);
+                return Some((at, message.content));
             }
             let from_child = sender == "system"
                 && message
@@ -203,14 +266,16 @@ pub fn reported(brain: &Path, parent: &str, child: &str) -> Option<Option<String
                     .as_ref()
                     .and_then(|meta| meta.conversation_id.as_deref())
                     == Some(child);
-            from_child.then_some(None)
+            from_child.then_some((at, None))
         })
-        .reduce(|first, next| first.or(next))
+        .max_by_key(|(time, content)| (content.is_some(), *time))
+        .map(|(_, content)| content)
 }
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Step {
     pub step_index: u64,
+    pub created_at: Option<String>,
     #[serde(rename = "type")]
     pub kind: String,
     #[serde(default)]
@@ -468,6 +533,7 @@ fn step_key(child: &str, index: u64, part: &str) -> String {
 }
 
 fn push_prompt(projection: &mut Projection, child: &str, step: &Step, text: String) {
+    projection.report = None;
     projection.entries.push(Entry::Prompt {
         key: step_key(child, step.step_index, "prompt"),
         text,

@@ -28,6 +28,7 @@ import { rowMotion } from "../../ui/motion";
 import { ChatsSection, strayUnsent, UnsentRow, WorkspaceSection } from "./WorkspaceSection";
 import { shortcuts } from "../../shared/shortcuts";
 import { scrollbarTheme } from "../../ui/scrollbar";
+import { scrollEdges } from "../../ui/scrollEdges";
 
 const pinnedOpen = signal(true);
 
@@ -53,7 +54,10 @@ function Pinned() {
   );
 }
 
+const LIST_FADE = 40;
+
 export function Sidebar() {
+  const edges = scrollEdges("vertical", LIST_FADE);
   const clock = pending();
   const tick = () => sidebarNow.set(Date.now());
   watch(lifecycle, (phase) => {
@@ -95,7 +99,8 @@ export function Sidebar() {
               selected={forgePage() !== null} onPress={() => openForgePage(forgePage() ?? "pullRequests")} />
           </If>
         </View>
-        <Scroll scrollbar={scrollbarTheme} smoothWheel class="-mx-2 min-h-0 flex-1" contentClass="px-2 pt-4 pb-2" onWheel={noteInput} onScrollDragStart={noteInput} onScrollDragEnd={noteInput}>
+        <Scroll testID="sidebar-scroll" scrollbar={scrollbarTheme} smoothWheel class="-mx-2 min-h-0 flex-1" contentClass="px-2 pt-4 pb-2"
+          fadingEdgeLength={edges.fade()} onLayout={edges.view} onWheel={noteInput} onScrollDragStart={noteInput} onScrollDragEnd={noteInput}>
           <View ref={setListOrigin} class="w-full gap-4">
             <If when={strayUnsent().length > 0}>
               <View class="w-full gap-0.5">

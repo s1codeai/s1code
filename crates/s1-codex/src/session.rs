@@ -248,8 +248,7 @@ impl Session {
         }
         let activity = Activity {
             busy: self.turn.is_some() || !self.approvals.is_empty() || !self.questions.is_empty(),
-            pinned: self.items.has_running()
-                || self.children.values().any(|child| child.turn.is_some()),
+            pinned: self.items.has_running() || self.children.values().any(Child::active),
         };
         if activity != self.activity {
             self.activity = activity;
@@ -629,6 +628,9 @@ impl Session {
             self.adopt(spawn, &mut out);
         }
         self.emit_all(out);
+        if method == "item/completed" {
+            self.settle_pending_child(&params["item"]);
+        }
         match method {
             "turn/started" => {
                 if let Some(turn_id) = wire::id_in(params, "turn") {
@@ -782,20 +784,22 @@ impl Session {
         }
     }
 
-    fn withdraw_approvals(&mut self, out: &mut Vec<DriverEvent>) {
-        let mut questions: Vec<String> = self.questions.drain().map(|(key, _)| key).collect();
-        questions.sort();
-        out.extend(
-            questions
-                .into_iter()
-                .map(|request_key| DriverEvent::QuestionWithdrawn { request_key }),
-        );
-        let mut keys: Vec<String> = self.approvals.keys().cloned().collect();
+    fn withdraw_approvals(&mut self, child: Option<&str>, out: &mut Vec<DriverEvent>) {
+        let mut keys: Vec<_> = self
+            .questions
+            .keys()
+            .chain(self.approvals.keys())
+            .filter(|key| self.child_requests.get(*key).map(String::as_str) == child)
+            .cloned()
+            .collect();
         keys.sort();
         for key in keys {
-            if let Some(pending) = self.approvals.remove(&key) {
-                if let Some(item_id) = &pending.item_id {
-                    self.items.set_approval(item_id, Approval::Dropped, out);
+            self.child_requests.remove(&key);
+            if self.questions.remove(&key).is_some() {
+                out.push(DriverEvent::QuestionWithdrawn { request_key: key });
+            } else if let Some(pending) = self.approvals.remove(&key) {
+                if let (Some(item_id), Some(items)) = (&pending.item_id, self.items_of(child)) {
+                    items.set_approval(item_id, Approval::Dropped, out);
                 }
                 out.push(DriverEvent::ApprovalWithdrawn { request_key: key });
             }
@@ -837,7 +841,7 @@ impl Session {
         {
             self.items.cancel_running(Some(turn_id), &mut out);
         }
-        self.withdraw_approvals(&mut out);
+        self.withdraw_approvals(None, &mut out);
         self.publish_background();
         self.close_turn(turn, stop, failure, &mut out);
         self.items.prune();
@@ -917,7 +921,7 @@ impl Session {
     fn on_exited(&mut self, detail: String) {
         let mut out = Vec::new();
         self.items.cancel_running(None, &mut out);
-        self.withdraw_approvals(&mut out);
+        self.withdraw_approvals(None, &mut out);
         if let Some(turn) = self.turn.take() {
             let failure = Some((SystemCode::AgentExited, detail.clone()));
             self.close_turn(turn, StopReason::Failed, failure, &mut out);

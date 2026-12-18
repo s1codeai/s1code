@@ -551,6 +551,75 @@ async fn native_subagent_streams_into_its_own_child_events() {
 }
 
 #[tokio::test]
+async fn interacted_reattaches_an_existing_child_and_never_adopts_the_root() {
+    let fake = fake();
+    let provider = CodexProvider::new();
+    let mut handle = provider
+        .start(fake.config(PermissionMode::Auto, Some("existing-parent")))
+        .await
+        .unwrap();
+    ready(&mut handle).await;
+    for _ in 0..2 {
+        handle.send(DriverCommand::prompt("resume-child"));
+        let events = until(&mut handle, turn_ended).await;
+        let child = child_events(&events);
+        assert!(matches!(
+            child.first(),
+            Some((_, SubagentUpdate::Started { .. }))
+        ));
+        assert!(
+            child.iter().any(|(key, u)| key == "subagent:existing-child"
+                && matches!(u, SubagentUpdate::Prompt(text) if text == "say hello")),
+            "{events:?}"
+        );
+        assert!(child.iter().any(|(_, u)| matches!(child_event(u),
+            Some(DriverEvent::TextDone {text:Some(text), ..}) if text == "Hello.")));
+        assert!(!child.iter().any(|(_, u)| matches!(child_event(u),
+            Some(DriverEvent::Tool {key, ..}) if key == "subagent:existing-parent")));
+        assert!(matches!(
+            child.last().and_then(|(_, u)| child_event(u)),
+            Some(DriverEvent::TurnEnded {
+                stop: StopReason::EndTurn,
+                ..
+            })
+        ));
+    }
+    provider.shutdown().await;
+}
+
+#[tokio::test]
+async fn resumed_child_approval_stays_answerable_after_the_parent_turn() {
+    let fake = fake();
+    let provider = CodexProvider::new();
+    let mut handle = provider
+        .start(fake.config(PermissionMode::ApprovalRequired, Some("parent")))
+        .await
+        .unwrap();
+    ready(&mut handle).await;
+    handle.send(DriverCommand::prompt("resume-approve"));
+    let parent = until(&mut handle, turn_ended).await;
+    assert!(
+        !parent
+            .iter()
+            .any(|event| matches!(event, DriverEvent::ApprovalWithdrawn { .. }))
+    );
+    let request_key = child_events(&parent)
+        .iter()
+        .find_map(|(_, update)| match child_event(update) {
+            Some(DriverEvent::Approval(ask)) => Some(ask.request_key.clone()),
+            _ => None,
+        })
+        .unwrap();
+    handle.send(DriverCommand::Answer {
+        request_key,
+        decision: Decision::AllowOnce,
+    });
+    let late = until(&mut handle, |e|matches!(e,DriverEvent::Subagent{update,..} if child_event(update).is_some_and(turn_ended))).await;
+    assert!(child_events(&late).iter().any(|(_,u)|matches!(child_event(u),Some(DriverEvent::TextDone{text:Some(t),..}) if t=="Hello.")));
+    provider.shutdown().await;
+}
+
+#[tokio::test]
 async fn native_subagent_approval_is_asked_on_the_child_and_answered() {
     let fake = fake();
     let provider = CodexProvider::new();
@@ -1118,23 +1187,28 @@ async fn idle_stop_routes_to_a_still_running_native_child() {
         .await
         .unwrap();
     ready(&mut handle).await;
-    handle.send(DriverCommand::prompt("background-child"));
-    let events = until(&mut handle, turn_ended).await;
-    assert!(
-        !events
-            .iter()
-            .any(|event| matches!(event, DriverEvent::BackgroundTasks(_)))
-    );
-    tokio::time::pause();
-    tokio::time::advance(Duration::from_secs(61)).await;
-    tokio::time::resume();
-    handle.send(DriverCommand::Interrupt);
-    until(&mut handle, |event| matches!(event, DriverEvent::Subagent{update, ..}
+    for (prompt, child, turn) in [
+        ("background-child", "child-turn-2", "child-turn-turn-2"),
+        ("resume-background", "existing-child", "child-turn-turn-3"),
+    ] {
+        handle.send(DriverCommand::prompt(prompt));
+        let events = until(&mut handle, turn_ended).await;
+        assert!(
+            !events
+                .iter()
+                .any(|event| matches!(event, DriverEvent::BackgroundTasks(_)))
+        );
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(61)).await;
+        tokio::time::resume();
+        handle.send(DriverCommand::Interrupt);
+        until(&mut handle, |event| matches!(event, DriverEvent::Subagent{update, ..}
         if matches!(child_event(update), Some(DriverEvent::TurnEnded {stop:StopReason::Cancelled, ..})))).await;
-    assert_eq!(
-        fake.received("turn/interrupt")[0]["params"],
-        json!({"threadId":"child-turn-2","turnId":"child-turn-turn-2"})
-    );
+        assert_eq!(
+            fake.received("turn/interrupt").last().unwrap()["params"],
+            json!({"threadId":child,"turnId":turn})
+        );
+    }
     provider.shutdown().await;
 }
 
@@ -1150,6 +1224,7 @@ async fn native_child_reports_completion_or_failure_after_the_root_turn() {
     for (prompt, expected) in [
         ("background-child-completes", StopReason::EndTurn),
         ("background-child-fails", StopReason::Failed),
+        ("resume-interrupted", StopReason::Cancelled),
     ] {
         handle.send(DriverCommand::prompt(prompt));
         let root = until(&mut handle, turn_ended).await;

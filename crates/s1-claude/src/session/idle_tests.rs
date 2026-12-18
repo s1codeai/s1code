@@ -12,6 +12,163 @@ fn assistant(content: Value) -> Value {
     json!({"type": "assistant", "message": {"id": "msg", "content": content}, "parent_tool_use_id": null})
 }
 
+fn send_message(session: &mut Session, id: &str, message: &str) {
+    session.on_message(&assistant(json!([{
+        "type":"tool_use","id":id,"name":"SendMessage",
+        "input":{"to":"a97","summary":"Review again","message":message}
+    }])));
+}
+
+fn receipt(id: &str, result: Value) -> Value {
+    json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":id}]},
+        "tool_use_result":result})
+}
+
+#[test]
+fn resumed_agent_survives_the_parent_and_routes_launch_frames_to_the_new_call() {
+    use s1_provider::SubagentUpdate;
+    let (mut session, mut handle) = session();
+    let finish = json!({"type":"result","subtype":"success","is_error":false,"result":"done"});
+    session.turn = Some(Turn::new(Content::default(), &session.config.cwd));
+    session.on_message(&assistant(
+        json!([{"type":"tool_use","id":"launch","name":"Agent",
+        "input":{"description":"Review","run_in_background":false}}]),
+    ));
+    let initial = json!({"type":"system","subtype":"task_notification","tool_use_id":"launch",
+        "task_id":"a97","status":"completed","summary":"First review"});
+    session.on_message(&initial);
+    session.on_message(&receipt(
+        "launch",
+        json!({"agentId":"a97","status":"completed"}),
+    ));
+    session.on_message(&finish);
+    assert!(!session.holds_background());
+    while handle.events.try_recv().is_ok() {}
+
+    session.turn = Some(Turn::new(Content::default(), &session.config.cwd));
+    send_message(&mut session, "resume", "Check the fix");
+    let started = json!({"type":"system","subtype":"task_started","task_type":"local_agent",
+        "task_id":"a97","tool_use_id":"resume","is_backgrounded":true,"prompt":"Check the fix"});
+    session.on_message(&started);
+    session.on_message(&receipt(
+        "resume",
+        json!({"success":true,"resumedAgentId":"a97"}),
+    ));
+    session.on_message(&started);
+    session.on_message(&finish);
+    assert!(session.turn.is_none() && session.holds_background());
+
+    session.turn = Some(Turn::new(Content::default(), &session.config.cwd));
+    send_message(&mut session, "queued", "Also check tests");
+    session.on_message(&receipt(
+        "queued",
+        json!({"success":true,"queuedForAgent":true,"pin":{"id":"a97"}}),
+    ));
+    session.on_message(&finish);
+    session.on_message(&initial);
+    assert!(session.holds_background());
+    session.on_message(&json!({"type":"assistant","parent_tool_use_id":"launch",
+        "message":{"id":"report","content":[{"type":"text","text":"Fixed"}]}}));
+    session.on_message(
+        &json!({"type":"system","subtype":"task_notification","task_id":"a97",
+        "tool_use_id":"resume","status":"completed","summary":"Fixed"}),
+    );
+    assert!(!session.holds_background());
+    let events: Vec<_> = std::iter::from_fn(|| handle.events.try_recv().ok()).collect();
+    let updates: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            DriverEvent::Subagent { key, update } => {
+                assert_eq!(key, "resume");
+                Some(update)
+            }
+            _ => None,
+        })
+        .collect();
+    let prompts: Vec<_> = updates
+        .iter()
+        .filter_map(|u| match u {
+            SubagentUpdate::Prompt(text) => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(prompts, ["Check the fix", "Also check tests"]);
+    assert!(updates.iter().any(|u| matches!(u, SubagentUpdate::Event(e) if matches!(&**e,DriverEvent::Text {delta,..} if delta=="Fixed"))));
+    assert!(
+        matches!(updates.last(), Some(SubagentUpdate::Event(e)) if matches!(**e,DriverEvent::TurnEnded {stop:StopReason::EndTurn,..}))
+    );
+}
+
+#[test]
+fn a_cold_resume_routes_the_original_agent_tools_and_idle_approvals() {
+    use s1_provider::SubagentUpdate;
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = SessionConfig::new("thread", dir.path(), "claude");
+    config.env.insert("CLAUDE_CONFIG_DIR".into(), "cfg".into());
+    let meta = dir.path().join("cfg/projects/example/session/subagents");
+    std::fs::create_dir_all(&meta).unwrap();
+    std::fs::write(
+        meta.join("agent-a97.meta.json"),
+        r#"{"toolUseId":"launch"}"#,
+    )
+    .unwrap();
+    let (mut handle, events, commands) = DriverHandle::channel();
+    let mut session = Session::new(config, events, commands);
+    session.turn = Some(Turn::new(Content::default(), &session.config.cwd));
+    send_message(&mut session, "resume", "Please retest");
+    session.on_message(
+        &json!({"type":"system","subtype":"task_started","task_type":"local_agent",
+        "session_id":"session","task_id":"a97","tool_use_id":"resume","is_backgrounded":true}),
+    );
+    session.on_message(&receipt(
+        "resume",
+        json!({"success":true,"resumedAgentId":"a97"}),
+    ));
+    session.on_message(
+        &json!({"type":"result","subtype":"success","is_error":false,"result":"waiting"}),
+    );
+    session.on_message(&json!({"type":"assistant","parent_tool_use_id":"launch",
+        "message":{"id":"child","content":[{"type":"tool_use","id":"test","name":"Bash","input":{"command":"cargo test"}}]}}));
+    session.on_can_use_tool(
+        "ask",
+        &json!({"tool_name":"Bash","tool_use_id":"test","input":{"command":"cargo test"}}),
+        "",
+    );
+    let events: Vec<_> = std::iter::from_fn(|| handle.events.try_recv().ok()).collect();
+    assert!(events.iter().any(|e|matches!(e,DriverEvent::Subagent{key,update:SubagentUpdate::Resumed {launch_key}} if key=="resume" && launch_key=="launch")));
+    assert!(events.iter().any(|e|matches!(e,DriverEvent::Subagent{key,update:SubagentUpdate::Event(inner)} if key=="resume" && matches!(**inner,DriverEvent::Approval(_)))));
+    session.on_message(
+        &json!({"type":"system","subtype":"task_notification","task_id":"a97","status":"stopped"}),
+    );
+    assert!(session.pending.is_empty());
+    assert!(!session.holds_background());
+}
+
+#[test]
+fn only_a_confirmed_resume_pins_the_cli_and_stop_releases_it() {
+    let (mut session, _handle) = session();
+    session.turn = Some(Turn::new(Content::default(), &session.config.cwd));
+    for (id, result) in [
+        ("other", json!({"success":true})),
+        ("queued", json!({"success":true,"queuedForAgent":true})),
+        ("failed", json!({"success":false,"resumedAgentId":"a97"})),
+    ] {
+        send_message(&mut session, id, "Check it");
+        session.on_message(&receipt(id, result));
+        assert!(!session.holds_background());
+    }
+    send_message(&mut session, "sent", "Check it");
+    session.on_message(&receipt(
+        "sent",
+        json!({"success":true,"resumedAgentId":"a97"}),
+    ));
+    session
+        .on_message(&json!({"type":"result","subtype":"success","is_error":false,"result":"done"}));
+    assert!(session.holds_background());
+    session.on_interrupt();
+    assert!(!session.holds_background());
+}
+
 #[test]
 fn a_background_agent_holds_the_process_until_its_notification() {
     let (mut session, mut handle) = session();
@@ -180,6 +337,7 @@ async fn idle_timer_rearms_for_each_hold_and_releases_the_cli_after_the_last_one
             Some((Command, Some("sleep 5 && date"), true, None)),
         ),
         ("agent", None),
+        ("resume", None),
         ("wakeup", Some((BackgroundTask, None, false, Some(1)))),
         ("cron", None),
     ] {

@@ -106,6 +106,11 @@ async function manyChats(page: Page, group: "normal" | "archived" | "pinned" | "
     });
   });
   await page.goto("/");
+  if (group === "children") {
+    const parent = page.getByTestId("sidebar").getByRole("button", { name: seededThread, exact: true });
+    await parent.getByTestId("row-leading").hover();
+    await parent.getByTestId(/^thread-fold-/).click();
+  }
   return (source: "agent" | "user", at?: number) => {
     if (!update) throw new Error("The thread snapshot has not arrived");
     update(source, at);

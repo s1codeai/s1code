@@ -355,13 +355,27 @@ fn versions(root: &Path) -> Result<(String, Vec<String>)> {
     let mut found = vec![(native, native_version)];
     found.extend(app_versions(root)?);
     let mut problems = version_problems(&release, &found);
-    let core = manifest_value(root, native, &["dependencies", "nsh-core"])?;
-    if core.as_str() != Some(&format!("={NSH_VERSION}")) {
-        problems.push(format!(
-            "{native}: pin nsh-core to ={NSH_VERSION} to match xtask/src/check_app.rs"
-        ));
-    }
+    problems.extend(nsh_pins(root, native)?);
     Ok((release, problems))
+}
+
+fn nsh_pins(root: &Path, native: &str) -> Result<Vec<String>> {
+    let common = manifest_value(root, native, &["dependencies"])?;
+    let web = manifest_value(
+        root,
+        native,
+        &["target", r#"cfg(target_arch = "wasm32")"#, "dependencies"],
+    )?;
+    let pin = format!("={NSH_VERSION}");
+    let mut problems = Vec::new();
+    for (name, deps) in [("nsh-core", common), ("nsh-dev", web)] {
+        if deps.get(name).and_then(toml::Value::as_str) != Some(&pin) {
+            problems.push(format!(
+                "{native}: pin {name} to {pin} to match xtask/src/check_app.rs"
+            ));
+        }
+    }
+    Ok(problems)
 }
 
 pub fn run(root: &Path) -> Result<bool> {
@@ -549,6 +563,30 @@ mod tests {
                 .iter()
                 .all(|edge| edge.manifest == "app/ext/s1-native/Cargo.toml")
         );
+    }
+
+    #[test]
+    fn the_web_runtime_needs_an_exact_protocol_pin_in_regular_wasm_dependencies() {
+        let dir = tempfile::tempdir().unwrap();
+        let version = super::NSH_VERSION;
+        for (web, valid) in [
+            (String::new(), false),
+            (format!("nsh-dev = \"{version}\""), false),
+            (format!("nsh-dev = \"={version}\""), true),
+        ] {
+            let manifest = format!(
+                r#"[dependencies]
+nsh-core = "={version}"
+[dev-dependencies]
+nsh-dev = "={version}"
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+{web}
+"#
+            );
+            std::fs::write(dir.path().join("Cargo.toml"), manifest).unwrap();
+            let problems = super::nsh_pins(dir.path(), "Cargo.toml").unwrap();
+            assert_eq!(problems.is_empty(), valid, "{web}: {problems:?}");
+        }
     }
 
     #[test]
