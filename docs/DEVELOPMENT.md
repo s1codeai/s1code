@@ -34,7 +34,7 @@ Every diagnostic names its rule and the fix, so this table only says where each 
 | `cargo fmt --check` | Unformatted Rust in the workspace or `app/ext/s1-native` | `rustfmt.toml` |
 | `check-comments` | Any comment in code, config, or a docs code block | `xtask/src/comments/` |
 | `check-i18n` | User-facing literals, non-literal keys, a key missing in `en` or `zh-CN`, unused keys, `{name}` written without `%`, a `t()` or `tn()` call that does not pass every placeholder | `xtask/src/i18n/` |
-| `check-deps` | A crate edge outside `ALLOWED`; inconsistent release versions, native lints or the `nsh-core` pin | `xtask/src/check_deps.rs` |
+| `check-deps` | A crate edge outside `ALLOWED` or a mismatch in release versions, native lints, or the `nsh-core` and `nsh-dev` pins | `xtask/src/check_deps.rs` |
 | `check-homes` | Code outside its registered owner, missing scan paths, invalid patterns, discarded storage failures and brittle test waits | `xtask/src/homes.rs` |
 | `lint-app` | oxlint findings, app tests outside the isolated runner, color-role violations, text or icons aligned by hand, a missing `testID` (including Playwright’s `id(...)` helper), retired locale text in a test, an item page without its turns | `app/.oxlintrc.json`, `xtask/src/{live_tests,colors,align,test_ids,stale_copy,item_pages}.rs` |
 | `dev-commands` | Unsafe commands in `scripts/` and workflows, or an inconsistent workflow `NSH_VERSION` | `xtask/src/dev_commands.rs` |
@@ -115,7 +115,9 @@ S1_FAKE_AGENT=1 ./target/debug/s1-daemon serve
 | Node.js | Same-origin Web daemon proxy | — |
 | Google Chrome | `--target web` | — |
 
-There are three lockfiles. The root `Cargo.lock` serves the workspace. `app/ext/s1-native/Cargo.lock` serves `cargo` commands run inside that crate. `app/.nsh/rust/Cargo.lock` is the one the NSH host workspace builds releases from; it is tracked because regenerating it resolves to the latest versions. The bridge pins `nsh-core` and `serde_json` with `=`. Compare the resolved versions of these crates and `serde` across the three lockfiles after an upgrade. The lint checks the NSH version in the manifest and workflow settings. It cannot predict a fresh dependency resolution.
+The repository tracks three lockfiles. The root `Cargo.lock` serves the workspace, `app/ext/s1-native/Cargo.lock` serves the bridge, and `app/.nsh/rust/Cargo.lock` serves the generated host workspace. The bridge pins `nsh-core` and `serde_json` with `=`. Compare their resolved versions and `serde` across the three lockfiles after an upgrade.
+
+NSH resolves the Web development runtime in a separate generated workspace under `app/.nsh/rust-describe`. A fresh checkout can pick up a newer `nsh-dev` with protocol variants the installed `nsh-testing` cannot handle. Keep the bridge's regular `wasm32` dependency on `nsh-dev` pinned to the exact NSH version. A dev-dependency or an inactive optional dependency leaves the generated workspace free to resolve a different version.
 
 The Web client is a development surface only: release archives and the macOS app do not ship it. A QR invitation opens the daemon’s `/pair` page, which offers the installed app. To make a development daemon also serve the Web client, run `./scripts/package-web.sh target/site` and set `S1_WEB_ROOT` to `target/site/s1code` as an absolute path.
 
