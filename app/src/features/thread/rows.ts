@@ -248,6 +248,7 @@ function processRows(
       continue;
     }
     if (delegate) addDelegation(builder, current);
+    else if (compaction(current) && current.status === "completed") builder.add({ kind: "rule", key: `rule:${current.itemId}`, itemId: current.itemId });
     else if (traceItem(current)) addSteps(builder, [current], false);
     else if (isStep[current.kind] || current.wake) {
       builder.add({ kind: "step", key: itemKey(current.itemId), itemId: current.itemId, nested: false });

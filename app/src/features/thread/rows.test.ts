@@ -427,7 +427,14 @@ test("a compact command and its receipt occupy one position even after folding",
       turns: [{ turnId: "t", startedAt: 0, endedAt } as TurnView], isToggled: () => false,
     });
     expect(rows.map(row => "itemId" in row ? row.itemId : row.kind)).toEqual(["1"]);
+    expect(rows.map(row => row.kind)).toEqual(["rule"]);
   }
+  const running = { ...items[1], status: "running" } as ItemView;
+  const live = buildRows({
+    ids: ["0", "1"], item: id => (id === "1" ? running : items[0]),
+    turns: [{ turnId: "t", startedAt: 0, endedAt: null } as TurnView], isToggled: () => false,
+  });
+  expect(live.map(row => row.kind)).toEqual(["step"]);
 });
 
 test("manual compression has one progress line before the provider reports it", () => {
