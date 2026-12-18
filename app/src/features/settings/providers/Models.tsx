@@ -2,7 +2,7 @@ import { computed, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { Row, SelectRow, settingText, Target } from "../rows";
 import { agentSettings, refreshProvider, saveAgentSettings, type ModelTier } from "../../../store/settings";
-import { isLive } from "../../../store/session";
+import { hasPermission } from "../../../store/session";
 import { settingsTarget as env } from "../../environments/target";
 import type { AgentView, ModelView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
@@ -109,7 +109,7 @@ function ModelRow(props: { agent: AgentView; model: ModelView }) {
       editor={editing() ? (
         <View class="flex-row">
           <TextField width="full" autoFocus label={t("settings.provider.modelName")} placeholder={props.model.modelId}
-            value={props.model.name} onCommit={rename} />
+            value={props.model.name} disabled={!hasPermission(env(), "providersManage")} onCommit={rename} />
         </View>
       ) : undefined}
       detail={
@@ -131,14 +131,14 @@ function ModelRow(props: { agent: AgentView; model: ModelView }) {
     >
       <IconButton icon={favoriteIcon(favorite())} size={26} iconSize={14}
         label={favorite() ? t("settings.provider.unfavorite") : t("settings.provider.favorite")}
-        disabled={!isLive()} onPress={saveFavorite} />
+        disabled={!hasPermission(env(), "providersManage")} onPress={saveFavorite} />
       <If when={props.model.custom}>
-        <IconButton icon="rename" size={26} iconSize={14} label={t("settings.provider.modelName")} disabled={!isLive()} onPress={() => editing.update((open) => !open)} />
-        <IconButton icon="trash" size={26} iconSize={14} label={t("settings.model.remove")} onPress={removeCustom} />
+        <IconButton icon="rename" size={26} iconSize={14} label={t("settings.provider.modelName")} disabled={!hasPermission(env(), "providersManage")} onPress={() => editing.update((open) => !open)} />
+        <IconButton icon="trash" size={26} iconSize={14} label={t("settings.model.remove")} disabled={!hasPermission(env(), "providersManage")} onPress={removeCustom} />
       </If>
       <Segmented
         label={t("settings.model.visible", { model: displayModelName(props.model) })}
-        disabled={!isLive()}
+        disabled={!hasPermission(env(), "providersManage")}
         value={tier()}
         options={[
           { value: "main", label: t("settings.model.main"), testID: `model-${props.agent.agentId}-${props.model.modelId}-main` },
@@ -157,7 +157,7 @@ export function ProviderModelList(props: { agent: AgentView }) {
   const shown = () =>
     props.agent.models.filter((model) => !needle() || model.modelId.toLowerCase().includes(needle()) || displayModelName(model).toLowerCase().includes(needle()));
   const exact = () => props.agent.models.some((model) => model.modelId.toLowerCase() === needle());
-  const canAdd = () => needle().length > 0 && !exact() && !/\s/.test(query().trim());
+  const canAdd = () => hasPermission(env(), "providersManage") && needle().length > 0 && !exact() && !/\s/.test(query().trim());
   const older = () => {
     const pinned = agentSettings(props.agent.agentId, env()).favoriteModels;
     return props.agent.models.filter((model) => model.legacy && !model.hidden && !model.more && !pinned.includes(model.modelId));
@@ -184,8 +184,8 @@ export function ProviderModelList(props: { agent: AgentView }) {
               onChange={(value) => query.set(value)}
               onSubmit={add}
             />
-            <Button label={t("settings.model.newestOnly")} variant="outline" testID="models-newest-only" disabled={!older().length || !isLive()} onPress={newestOnly} />
-            <IconButton icon="refresh" size={26} iconSize={14} label={t("settings.model.refresh")} onPress={() => persist(refreshProvider(props.agent.agentId, env()))} />
+            <Button label={t("settings.model.newestOnly")} variant="outline" testID="models-newest-only" disabled={!older().length || !hasPermission(env(), "providersManage")} onPress={newestOnly} />
+            <IconButton icon="refresh" size={26} iconSize={14} label={t("settings.model.refresh")} disabled={!hasPermission(env(), "providersManage")} onPress={() => persist(refreshProvider(props.agent.agentId, env()))} />
           </View>
         </Target>
         <Each of={shown()} key={(model) => model.modelId}>
@@ -217,7 +217,7 @@ export function ProviderDefaults(props: { agent: AgentView; children?: JSX.Eleme
           entry={entries().default}
           testID={`agent-${id()}-default-model`}
           value={config().defaultModel}
-          disabled={!isLive()}
+          disabled={!hasPermission(env(), "providersManage")}
           options={modelOptions(props.agent, config().defaultModel)}
           save={(value) => {
             const levels = effortsFor(props.agent, configuredModel(props.agent, value));
@@ -230,7 +230,7 @@ export function ProviderDefaults(props: { agent: AgentView; children?: JSX.Eleme
             entry={entries().effort}
             testID={`agent-${id()}-default-effort`}
             value={levels().byModel ? currentModel() : config().defaultEffort}
-            disabled={!isLive()}
+            disabled={!hasPermission(env(), "providersManage")}
             options={levels().options}
             save={(value) => saveAgentSettings(id(), levels().byModel
               ? { defaultModel: value, defaultEffort: "" } : { defaultEffort: value }, env())}

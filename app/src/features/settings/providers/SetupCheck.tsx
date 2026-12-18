@@ -1,7 +1,7 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { refreshProvider } from "../../../store/settings";
-import { agentOf, isOnline } from "../../../store/session";
+import { agentOf, hasPermission } from "../../../store/session";
 import { settingsTarget as env } from "../../environments/target";
 import { newThreadEnv, preferredProject, startNewThread } from "../../../store/selection";
 import type { AgentKind } from "../../../store/types";
@@ -37,7 +37,7 @@ export function SetupCheck(props: { instance: Created; done: () => void }) {
   const agent = () => agentOf(props.instance.id, env());
   const waiting = () => {
     const current = agent();
-    return !isOnline(env()) || !current || providerChecking(current);
+    return !hasPermission(env(), "providersManage") || !current || providerChecking(current);
   };
   const installed = () => !!agent()?.health?.installed;
   const signedIn = () => agent()?.health?.authStatus === "authenticated";

@@ -1,5 +1,5 @@
 import { t } from "nsh/i18n";
-import { scopedSettings, settingsOnline, settingsProjectId, settingsTarget } from "../../environments/target";
+import { scopedSettings, settingsWritable, settingsProjectId, settingsTarget } from "../../environments/target";
 import { saveProjectAutoPull, updateSettingsIn } from "../../../store/settings";
 import type { DefaultPullRequestMergeMethod } from "../../../store/types";
 import { SettingGroup } from "../../../ui/Setting";
@@ -55,15 +55,15 @@ export function RepositoryDefaults() {
     <SettingGroup label={t("settings.repository.title")}>
       <If when={settingsProjectId()} else={
         <SwitchRow entry={autoPull} description={t("settings.autoPullHint")} testID="settings-auto-pull"
-          checked={scopedSettings().defaultAutoPull} disabled={!settingsOnline()}
+          checked={scopedSettings().defaultAutoPull} disabled={!settingsWritable()}
           save={(checked) => updateSettingsIn(settingsTarget(), { default_auto_pull: checked })} />
       }>
         {(id) => <SelectRow entry={autoPull} description={t("settings.repository.projectAutoPullHint")}
-          testID="settings-project-auto-pull" value={booleanChoice(autoPullOverride())} disabled={!settingsOnline()}
+          testID="settings-project-auto-pull" value={booleanChoice(autoPullOverride())} disabled={!settingsWritable()}
           options={repositoryChoices(scopedSettings().defaultAutoPull)} save={(value) => saveProjectAutoPull(id(), choiceValue(value), settingsTarget())} />}
       </If>
       <SelectRow<DefaultPullRequestMergeMethod | "inherit"> entry={mergeMethod} description={t("settings.repository.mergeMethodHint")}
-        testID="setting-default-merge-method" disabled={!settingsOnline()}
+        testID="setting-default-merge-method" disabled={!settingsWritable()}
         value={settingsProjectId() ? override()?.defaultMergeMethod ?? "inherit" : scopedSettings().defaultMergeMethod}
         options={[
           ...(settingsProjectId() ? [inheritedOption("inherit" as const, methodLabels[scopedSettings().defaultMergeMethod]())] : []),
@@ -72,12 +72,12 @@ export function RepositoryDefaults() {
         save={(value) => save({ default_merge_method: wireMethods[value] })} />
       <If when={settingsProjectId()} else={
         <SwitchRow entry={agentCredits} description={t("settings.repository.agentCreditsHint")} testID="setting-remove-agent-credits"
-          checked={scopedSettings().removeAgentCreditsOnMerge} disabled={!settingsOnline()}
+          checked={scopedSettings().removeAgentCreditsOnMerge} disabled={!settingsWritable()}
           save={(checked) => save({ remove_agent_credits_on_merge: checked })} />
       }>
         <SelectRow entry={agentCredits} description={t("settings.repository.agentCreditsHint")}
           testID="setting-project-remove-agent-credits" value={booleanChoice(override()?.removeAgentCreditsOnMerge)}
-          disabled={!settingsOnline()} options={repositoryChoices(scopedSettings().removeAgentCreditsOnMerge)}
+          disabled={!settingsWritable()} options={repositoryChoices(scopedSettings().removeAgentCreditsOnMerge)}
           save={(value) => save({ remove_agent_credits_on_merge: choiceValue(value) })} />
       </If>
     </SettingGroup>

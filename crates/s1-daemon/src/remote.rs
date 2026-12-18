@@ -337,14 +337,9 @@ impl Origin {
             + options
                 .ttl_seconds
                 .map_or(GRANT_MS, |n| i64::from(n) * 1000);
-        let label = options
-            .label
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
         let id = engine.store().grant(
             &dpop::digest(&code),
-            label,
+            options,
             grants,
             now,
             expires_at,

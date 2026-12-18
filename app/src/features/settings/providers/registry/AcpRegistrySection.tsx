@@ -1,7 +1,7 @@
 import { openUrl, resource, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { acpRegistrySearch, acpRegistryPrepare, providerUsesRegistryAgent } from "../../../../store/settings";
-import { isOnline } from "../../../../store/session";
+import { hasPermission } from "../../../../store/session";
 import { settingsTarget as env } from "../../../environments/target";
 import type { RegistryAgentView, RegistryCatalogView, RegistryFailure } from "../../../../store/types";
 import { Button } from "../../../../ui/Button";
@@ -38,7 +38,7 @@ export function AcpRegistrySection(props: {
   const confirmation = signal<RegistryAgentView | null>(null);
   const preparing = signal<string | null>(null);
   const failure = signal<RegistryFailure | null>(null);
-  const search = resource(() => props.active && isOnline(env()) && { text: query() }, ({ text }) => acpRegistrySearch(text, env()));
+  const search = resource(() => props.active && hasPermission(env(), "providersManage") && { text: query() }, ({ text }) => acpRegistrySearch(text, env()));
   const catalog = (): RegistryCatalogView | null => search() ?? null;
 
   const results = () => catalog()?.agents ?? [];
@@ -100,22 +100,22 @@ export function AcpRegistrySection(props: {
             <Button icon="terminal" label={t("settings.registry.custom")} disabled={!!preparing()}
               testID="provider-registry-custom" onPress={props.onCustom} />
           </View>
-          <If when={isOnline(env()) && catalog() === null}>
+          <If when={hasPermission(env(), "providersManage") && catalog() === null}>
             <RegistryLine><Txt tone="3" size="small" pulse>{t("settings.registry.loading")}</Txt></RegistryLine>
           </If>
-          <If when={isOnline(env()) ? catalog()?.error : undefined}>{(error) => (
+          <If when={hasPermission(env(), "providersManage") ? catalog()?.error : undefined}>{(error) => (
             <RegistryLine>
               <View class="min-w-0 flex-1"><StatusLine status={errorStatus(failureLabel(error()))} /></View>
               <Button label={t("settings.registry.retry")} onPress={reload} />
             </RegistryLine>
           )}</If>
-          <If when={isOnline(env()) && !catalog()?.error && catalog() && !results().length}>
+          <If when={hasPermission(env(), "providersManage") && !catalog()?.error && catalog() && !results().length}>
             <RegistryLine><Txt tone="3" size="small">{t("settings.registry.empty")}</Txt></RegistryLine>
           </If>
           <If when={confirmation()} else={
             <>
               <Each of={visible()} key={(agent) => agent.agentId}>{(agent) => (
-                <RegistryRow agent={agent()} preparing={preparing()} online={isOnline(env())} choose={() => {
+                <RegistryRow agent={agent()} preparing={preparing()} online={hasPermission(env(), "providersManage")} choose={() => {
                   if (agent().availability === "installed") void prepare(agent(), false);
                   else { failure.set(null); confirmation.set(agent()); }
                 }} />
@@ -136,7 +136,7 @@ export function AcpRegistrySection(props: {
                 <Button label={t("common.cancel")} disabled={!!preparing()}
                   testID="provider-registry-cancel-install" onPress={() => { confirmation.set(null); failure.set(null); }} />
                 <Button label={preparing() ? t("settings.registry.installing") : t("settings.provider.install")}
-                  busy={!!preparing()} disabled={!!preparing() || !isOnline(env())} variant="solid"
+                  busy={!!preparing()} disabled={!!preparing() || !hasPermission(env(), "providersManage")} variant="solid"
                   testID="provider-registry-install" onPress={() => void prepare(agent(), true)} />
               </View>
             </View>

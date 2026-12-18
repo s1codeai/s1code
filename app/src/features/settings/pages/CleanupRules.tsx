@@ -2,7 +2,7 @@ import { signal } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../../lib/reactive";
 import { Chevron } from "../../../ui/motion";
-import { isOnline, settingsIn } from "../../../store/session";
+import { hasPermission, settingsIn } from "../../../store/session";
 import { saveWorktreeCleanup } from "../../../store/worktrees";
 import type { ActionResult, WorktreeKeepWhen } from "../../../store/types";
 import { Button } from "../../../ui/Button";
@@ -77,7 +77,7 @@ function RetentionRule(props: {
 
 export function CleanupRules(props: { envId: string; busy: boolean; run: () => void }) {
   const rules = () => settingsIn(props.envId).worktreeCleanup;
-  const disabled = () => !isOnline(props.envId) || props.busy;
+  const disabled = () => !hasPermission(props.envId, "settingsWrite") || props.busy;
   const advanced = signal(false);
   return (
     <Target entry={cleanupEntry}>
@@ -125,7 +125,7 @@ export function CleanupRules(props: { envId: string; busy: boolean; run: () => v
       </SettingRow>
       </If>
       <SettingRow title={t("worktree.cleanup.deleteNow")}>
-        <Button variant="outline" testID="worktree-cleanup-run" disabled={disabled() || !rules().enabled}
+        <Button variant="outline" testID="worktree-cleanup-run" disabled={props.busy || !hasPermission(props.envId, "maintain") || !rules().enabled}
           label={props.busy ? t("worktree.cleanup.deleting") : t("worktree.cleanup.deleteNow")} onPress={props.run} />
       </SettingRow>
     </SettingGroup>

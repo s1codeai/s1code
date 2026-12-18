@@ -2,7 +2,7 @@ import { signal, View } from "nsh";
 import { task } from "../../lib/reactive";
 import { t } from "nsh/i18n";
 import { environmentName } from "../../shared/names";
-import { settingsIn } from "../../store/session";
+import { hasPermission, settingsIn } from "../../store/session";
 import { updateSettingsIn } from "../../store/settings";
 import type { EnvironmentView, SettingsView } from "../../store/types";
 import { Button } from "../../ui/Button";
@@ -107,7 +107,7 @@ function UsagePriceEditor(props: { machine: EnvironmentView }) {
       error.set(true);
     }
   });
-  const busy = () => props.machine.connection !== "online" || savePrice.busy();
+  const busy = () => !hasPermission(props.machine.envId, "settingsWrite") || savePrice.busy();
   function save() {
     const current = draft();
     const parsed = current && parse(current);

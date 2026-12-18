@@ -141,6 +141,7 @@ mod tests {
             );
         }
         primary(s1_protocol::ops::HelloResult {
+            session_access: None,
             machine_label: None,
             capabilities: Default::default(),
             forge_access: None,

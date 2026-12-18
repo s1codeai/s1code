@@ -19,6 +19,7 @@ use super::*;
 
 fn hello(version: &str) -> HelloResult {
     HelloResult {
+        session_access: None,
         daemon_version: version.to_owned(),
         daemon_name: "Host".into(),
         machine_label: None,

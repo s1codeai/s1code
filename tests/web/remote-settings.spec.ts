@@ -6,6 +6,73 @@ import { startPeer } from "./daemon";
 import { pairFromEnvironments } from "./pairing";
 import { holdUsage } from "./usage";
 
+test("read-only connections explain browser access without suggesting another update", async ({ page }) => {
+  const peer = await startPeer();
+  const id = (key: string) => page.getByTestId(key);
+  try {
+    await page.goto("/");
+    await id("nav-settings").click();
+    await id("settings-nav-environment").click();
+    await pairFromEnvironments(page, peer.invitation("orchestration:read").href);
+    await id("settings-nav-sharing").click();
+    await id("sharing-target").click();
+    await page.getByTestId(/^sharing-target-(?!local$)/).click();
+    await expect(page.getByTestId(/^env-permissions-/)).toContainText("Read only");
+    await expect(id("sharing-no-access")).toBeVisible();
+    await expect(id("sharing-create")).toHaveCount(0);
+    await id("settings-nav-browser").click();
+    await expect(id("setting-browser-access")).toBeDisabled();
+    await expect(id("settings-page-browser")).toContainText("This connection doesn't have browser access.");
+  } finally {
+    await peer.stop();
+  }
+});
+
+test("remote access separates browsing, settings changes and device administration", async ({ page }) => {
+  const peer = await startPeer();
+  const id = (key: string) => page.getByTestId(key);
+  try {
+    const scopes = ["orchestration:read", "access:read", "preview:read", "preview:operate"];
+    await page.goto("/");
+    await id("nav-settings").click();
+    await id("settings-nav-environment").click();
+    await pairFromEnvironments(page, peer.invitation(...scopes).href);
+    await id("env-show-list").click();
+    const row = page.getByTestId(/^env-remote-toggle-/);
+    const envId = (await row.getAttribute("data-testid"))!.slice("env-remote-toggle-".length);
+    await row.click();
+    await expect(id(`env-remote-body-${envId}`)).toContainText("Custom");
+    await id(`env-permissions-${envId}`).click();
+    await expect(id(`env-remote-body-${envId}`)).toContainText(/Browser\s*Allowed/);
+    await expect(id(`env-remote-body-${envId}`)).toContainText(/Change settings\s*Not granted/);
+    const enabled = id(`env-remote-switch-${envId}`);
+    await enabled.click();
+    await expect(id(`env-remote-body-${envId}`)).toContainText("Connect to see permissions");
+    await enabled.click();
+    await expect(id(`env-permissions-${envId}`)).toContainText("Custom");
+    await id(`env-remote-menu-${envId}`).click();
+    await id(`env-remote-sharing-${envId}`).click();
+    await expect(id("sharing-clients")).toContainText("Browser fixture (this device)");
+    await expect(id("sharing-machine")).toHaveCount(0);
+    await expect(id("sharing-create")).toHaveCount(0);
+    await expect(page.getByTestId(/^sharing-client-revoke-/)).toHaveCount(0);
+    await id("settings-nav-browser").click();
+    await expect(id("setting-browser-access")).toBeDisabled();
+    await expect(id("settings-page-browser")).toContainText("You can browse");
+    await id("settings-nav-chat").click();
+    await expect(id("setting-follow-up")).toBeDisabled();
+    await id("settings-nav-providers").click();
+    await expect(id("provider-add")).toBeDisabled();
+    await id("providers-target").click();
+    await id("providers-target-local").click();
+    await expect(id("provider-add")).toBeEnabled();
+    await id("settings-nav-browser").click();
+    await expect(id("setting-browser-access")).toBeEnabled();
+  } finally {
+    await peer.stop();
+  }
+});
+
 test("remote environments can be renamed, switched off and shared from Settings", async ({ page }) => {
   const peer = await startPeer();
   try {
@@ -46,6 +113,8 @@ test("remote environments can be renamed, switched off and shared from Settings"
     await page.getByTestId("sharing-target").click();
     await page.getByRole("menuitemradio", { name: "Build box" }).click();
     await expect(page.getByTestId("sharing-clients")).toContainText("Browser fixture (this device)");
+    await expect(page.getByTestId(`env-permissions-${envId}`)).toContainText("Standard");
+    await expect(page.getByTestId(/^sharing-client-revoke-/)).toHaveCount(0);
     await page.getByTestId("sharing-create").click();
     await page.getByTestId("sharing-label").locator("input").fill("Phone");
     await page.getByTestId("sharing-create-link").click();

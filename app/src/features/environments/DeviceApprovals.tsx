@@ -4,7 +4,7 @@ import { watch } from "../../lib/reactive";
 import { failureText } from "../../shared/failures";
 import { environmentName } from "../../shared/names";
 import { approveConnectDevice, connectHost, denyConnectDevice, waitConnectHost } from "../../store/connect";
-import { environmentOf, environments } from "../../store/session";
+import { environmentOf, environments, hasPermission } from "../../store/session";
 import type { ConnectDeviceView, ConnectHostView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { raised } from "../../ui/styles";
@@ -40,7 +40,9 @@ function follow(envId: string): () => void {
   };
 }
 
-const onlineIds = () => environments().filter((env) => env.connection === "online").map((env) => env.envId).sort().join("\n");
+const onlineIds = () => environments()
+  .filter((env) => hasPermission(env.envId, "relayRead") && (!env.permissions?.level || env.permissions.accessWrite))
+  .map((env) => env.envId).sort().join("\n");
 
 const requests = (): Request[] =>
   Object.entries(hosts()).flatMap(([envId, view]) =>

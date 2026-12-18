@@ -9,7 +9,7 @@ export type Peer = {
   socket: string;
   command: (...args: string[]) => string;
   run: (...args: string[]) => Promise<string>;
-  invitation: () => URL;
+  invitation: (...scopes: string[]) => URL;
   stop: () => Promise<void>;
 };
 
@@ -45,8 +45,8 @@ export async function startPeer(extra: Record<string, string> = {}, supervised =
   }
   const command = (...args: string[]) => execFileSync(binary, ["--socket", socket, ...args], { env, encoding: "utf8" });
   const run = async (...args: string[]) => (await promisify(execFile)(binary, ["--socket", socket, ...args], { env, encoding: "utf8" })).stdout;
-  const invitation = () => {
-    const line = command("pair").split("\n").find((entry) => entry.startsWith("Pairing URL: "));
+  const invitation = (...scopes: string[]) => {
+    const line = command("pair", ...scopes.flatMap((scope) => ["--scope", scope])).split("\n").find((entry) => entry.startsWith("Pairing URL: "));
     expect(line).toBeDefined();
     return new URL(line!.slice("Pairing URL: ".length));
   };

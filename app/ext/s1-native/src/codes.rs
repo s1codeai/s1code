@@ -11,7 +11,7 @@ use crate::bridge::Bridge;
 
 use s1_client_core::onboarding as first_run;
 use s1_client_core::updates;
-use s1_protocol::{onboarding, update};
+use s1_protocol::{onboarding, remote, update};
 
 macro_rules! mirror {
     ($(#[$meta:meta])* $name:ident = $module:ident::$source:ident { $($(#[$attr:meta])* $variant:ident),+ $(,)? }) => {
@@ -48,6 +48,14 @@ macro_rules! mirror {
         }
     };
 }
+
+mirror!(
+    AccessLevel = remote::AccessLevel {
+        ReadOnly,
+        Standard,
+        Custom
+    }
+);
 
 use s1_client_core::outbox;
 mirror!(
