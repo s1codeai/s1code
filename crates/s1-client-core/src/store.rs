@@ -18,6 +18,7 @@ use crate::env::{EnvChange, EnvState};
 use crate::outbox::Outbox;
 use crate::side::SideLaunches;
 use crate::thread::{ThreadChange, ThreadState};
+use crate::thread_cache::CachedThread;
 use crate::upload::Held;
 use crate::workspace::{WorktreeOptions, worktree_options};
 
@@ -307,19 +308,48 @@ impl ClientStore {
         FrameChange { threads, env }
     }
 
+    pub fn removed_threads(&self, frame: &EventFrame) -> Vec<ThreadId> {
+        frame
+            .env_event()
+            .map(|event| self.removed_by(&event))
+            .unwrap_or_default()
+    }
+
+    fn removed_by(&self, event: &EnvEvent) -> Vec<ThreadId> {
+        match event {
+            EnvEvent::ThreadRemoved { thread_id } => vec![thread_id.clone()],
+            EnvEvent::ProjectRemoved { project_id } => self
+                .env
+                .threads()
+                .filter(|t| &t.project_id == project_id)
+                .map(|t| t.thread_id.clone())
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn cached_thread(&self, id: &ThreadId) -> Option<CachedThread> {
+        self.threads.get(id)?.cached()
+    }
+
+    pub fn restore_cached(&mut self, cached: CachedThread) -> Option<FrameChange> {
+        let id = cached.thread_id.clone();
+        if self
+            .threads
+            .get(&id)
+            .is_some_and(|state| state.last_seq > 0)
+        {
+            return None;
+        }
+        let change = self.apply_subscription(id.clone(), cached.into_subscription());
+        self.open_timeline(&id);
+        Some(change)
+    }
+
     pub fn apply_frame(&mut self, frame: &EventFrame) -> FrameChange {
         let mut change = FrameChange::default();
         if let Some(env_event) = frame.env_event() {
-            let removed: Vec<ThreadId> = match &env_event {
-                EnvEvent::ThreadRemoved { thread_id } => vec![thread_id.clone()],
-                EnvEvent::ProjectRemoved { project_id } => self
-                    .env
-                    .threads()
-                    .filter(|t| &t.project_id == project_id)
-                    .map(|t| t.thread_id.clone())
-                    .collect(),
-                _ => Vec::new(),
-            };
+            let removed = self.removed_by(&env_event);
             change.env = self.env.apply(frame.seq, env_event);
             if change.env.thread_list {
                 for thread_id in removed {
@@ -555,6 +585,55 @@ mod tests {
 
     fn status(store: &ClientStore, thread: &ThreadId) -> ThreadStatus {
         store.status(store.env().thread(thread).unwrap())
+    }
+
+    #[test]
+    fn a_settled_thread_round_trips_through_its_cache_and_a_busy_one_is_never_cached() {
+        let thread = ThreadId::from_raw("thr_1");
+        let mut store = ClientStore::default();
+        store.apply_frame(&turn(&thread, 1, None));
+        store.apply_frame(&delta(&thread, 2, "Hello"));
+        assert!(store.cached_thread(&thread).is_none());
+        store.apply_frame(&turn(&thread, 3, Some(StopReason::EndTurn)));
+        let cached = store.cached_thread(&thread).unwrap();
+        assert_eq!(cached.last_seq, 3);
+        let bytes = cached.clone().encode().unwrap();
+        let decoded = CachedThread::decode(&bytes, &thread).unwrap();
+
+        let mut fresh = ClientStore::default();
+        let restored = fresh.restore_cached(decoded).unwrap();
+        assert!(restored.thread(&thread).is_some());
+        let state = fresh.thread(&thread).unwrap();
+        assert_eq!(state.last_seq, 3);
+        assert_eq!(state.visible_ids(), &[ItemId::from_raw("itm_a")]);
+        assert_eq!(state.turns().len(), 1);
+        assert!(state.running_turn().is_none());
+        assert!(fresh.restore_cached(cached).is_none());
+
+        let long = ThreadId::from_raw("thr_long");
+        let turn_id = TurnId::from_raw("trn_long");
+        let items = (0..200)
+            .map(|n| Item {
+                item_id: ItemId::from_raw(format!("itm_{n}")),
+                turn_id: turn_id.clone(),
+                status: ItemStatus::Completed,
+                body: ItemBody::AgentMsg { text: "x".into() },
+                created_at: 1,
+                updated_at: 1,
+            })
+            .collect();
+        let mut opened = ClientStore::default();
+        opened.restore_cached(CachedThread {
+            version: crate::thread_cache::VERSION,
+            thread_id: long.clone(),
+            last_seq: 9,
+            has_more_before: false,
+            items,
+            turns: Vec::new(),
+        });
+        assert_eq!(opened.thread(&long).unwrap().visible_ids().len(), 75);
+        assert!(opened.reveal_earlier(&long).is_some());
+        assert_eq!(opened.thread(&long).unwrap().visible_ids().len(), 200);
     }
 
     #[test]

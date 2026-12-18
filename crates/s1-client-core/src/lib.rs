@@ -26,6 +26,7 @@ pub mod side;
 pub mod source;
 pub mod store;
 pub mod thread;
+pub mod thread_cache;
 pub mod updates;
 pub mod upload;
 pub mod usage;

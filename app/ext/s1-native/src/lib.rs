@@ -28,6 +28,7 @@ mod rpc;
 mod source_control;
 mod state;
 mod terminal;
+mod thread_cache;
 mod topics;
 mod updates;
 mod uploads;

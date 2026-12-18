@@ -162,26 +162,31 @@ pub fn resume(env_id: &str) {
 }
 
 pub fn watch(env_id: &str, thread_id: &str) {
-    let id = ThreadId::from_raw(thread_id);
+    crate::thread_cache::open(env_id, ThreadId::from_raw(thread_id), subscribe);
+}
+
+fn subscribe(env_id: &str, id: &ThreadId) {
     let resume = with_live(env_id, |live| {
-        if let Some(outbox) = live.store.pending(&id) {
+        if let Some(outbox) = live.store.pending(id) {
             outbox.expect_snapshot();
         }
         let after = live
             .store
-            .thread(&id)
+            .thread(id)
             .map(|t| t.last_seq)
             .filter(|seq| *seq > 0);
         (live.session.clone(), after)
     });
     if let Some((Some(session), after)) = resume {
-        session.watch(id, after);
+        session.watch(id.clone(), after);
     }
 }
 
 pub fn unwatch(env_id: &str, thread_id: &str) {
+    let id = ThreadId::from_raw(thread_id);
+    crate::thread_cache::save(env_id, &id);
     if let Some(session) = session(env_id) {
-        session.unwatch(ThreadId::from_raw(thread_id));
+        session.unwatch(id);
     }
 }
 

@@ -12,6 +12,7 @@ use s1_protocol::ops::{HistoryWindow, ThreadSubscription, TurnSummary};
 use crate::change::{ItemDelta, advance, merge_unique};
 use crate::git_progress::GitActionProgressState;
 use crate::outbox::{Claimed, Outbox};
+use crate::thread_cache::{self, CachedThread};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct TurnState {
@@ -26,6 +27,24 @@ pub struct TurnState {
     pub stream_ms: Option<u64>,
     pub model_id: Option<String>,
     pub checkpoint_files: Option<Vec<CheckpointFile>>,
+}
+
+impl TurnState {
+    fn summary(&self) -> TurnSummary {
+        TurnSummary {
+            turn_id: self.turn_id.clone(),
+            stop_reason: self.stop_reason,
+            trigger: self.trigger,
+            started_at: self.started_at,
+            ended_at: self.ended_at,
+            context_tokens: self.context_tokens,
+            context_window: self.context_window,
+            output_tokens: self.output_tokens,
+            stream_ms: self.stream_ms,
+            model_id: self.model_id.clone(),
+            checkpoint_files: self.checkpoint_files.clone(),
+        }
+    }
 }
 
 impl From<TurnSummary> for TurnState {
@@ -259,6 +278,25 @@ impl ThreadState {
 
     pub fn pending_permissions(&self) -> &[PendingPermission] {
         &self.permissions
+    }
+
+    pub fn cached(&self) -> Option<CachedThread> {
+        let thread_id = self.thread_id.clone()?;
+        let busy = self.running_turn().is_some()
+            || !self.permissions.is_empty()
+            || !self.queued.is_empty()
+            || self.git_progress.iter().any(|action| action.running);
+        if busy || self.last_seq == 0 || self.order.is_empty() {
+            return None;
+        }
+        Some(CachedThread {
+            version: thread_cache::VERSION,
+            thread_id,
+            last_seq: self.last_seq,
+            has_more_before: self.has_more_before,
+            items: self.items().cloned().collect(),
+            turns: self.turns.iter().map(TurnState::summary).collect(),
+        })
     }
 
     pub fn running_turn(&self) -> Option<&TurnState> {
