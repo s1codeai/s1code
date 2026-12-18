@@ -1270,6 +1270,19 @@ const HOMES: &[Home] = &[
         fix: "reuse StepDetail from Steps.tsx to show command output and follow a running item",
     },
     Home {
+        name: "transcript-object-row",
+        pattern: r"\bfunction (?:ObjectRow|SubagentRow|TasksRow)\b",
+        scan: &["app/src/features/thread"],
+        extensions: TSX,
+        code: Code::All,
+        homes: &[
+            "app/src/features/thread/ObjectRow.tsx",
+            "app/src/features/thread/Subagents.tsx",
+            "app/src/features/thread/Steps.tsx",
+        ],
+        fix: "build a trace row that carries a mark on ObjectRow, as the subagent and tasks rows do",
+    },
+    Home {
         name: "browser-capture",
         pattern: r#""Page\.captureScreenshot""#,
         scan: &["crates/s1-daemon/src/browser"],
@@ -1575,6 +1588,11 @@ mod tests {
                 "selection-cursor",
                 "function selectionCursor() {}",
                 "const cursor = selectionCursor()",
+            ),
+            (
+                "transcript-object-row",
+                "function ObjectRow() {}",
+                "<ObjectRow title={title()} />",
             ),
             (
                 "scrolling-label",

@@ -161,16 +161,20 @@ test("a live segment keeps the latest success between calls and never animates a
   expect(exploredSummary(items).verb).toBe("Read 1 file, Ran 1 command");
 });
 
-test("thought formatting preserves English briefly and stays concise in zh-CN", () => {
-  const brief = { kind: "thought", status: "completed", text: "notes", durationMs: 300 } as ItemView;
-  const timed = { kind: "thought", status: "completed", text: "notes", durationMs: 3200 } as ItemView;
+test("a finished thought reads in whole seconds and drops the duration under half a second", () => {
+  const thought = (durationMs: number | null) => ({ kind: "thought", status: "completed", text: "notes", durationMs } as ItemView);
   withLocale("en", () => {
-    expect(describeItem(brief, undefined)).toMatchObject({ verb: "Thought", object: "briefly" });
-    expect(describeItem(timed, undefined)).toMatchObject({ verb: "Thought", object: "3.2s" });
+    expect(describeItem(thought(null), undefined)).toMatchObject({ verb: "Thought", object: undefined });
+    expect(describeItem(thought(300), undefined)).toMatchObject({ verb: "Thought", object: undefined });
+    expect(describeItem(thought(700), undefined)).toMatchObject({ verb: "Thought", object: "1s" });
+    expect(describeItem(thought(7040), undefined)).toMatchObject({ verb: "Thought", object: "7s" });
+    expect(describeItem(thought(7800), undefined)).toMatchObject({ verb: "Thought", object: "8s" });
+    expect(describeItem(thought(18200), undefined)).toMatchObject({ verb: "Thought", object: "18s" });
+    expect(describeItem(thought(77000), undefined)).toMatchObject({ verb: "Thought", object: "1m 17s" });
   });
   withLocale("zh-CN", () => {
-    expect(describeItem(brief, undefined)).toMatchObject({ verb: "已思考", object: undefined });
-    expect(describeItem(timed, undefined)).toMatchObject({ verb: "已思考", object: "3.2 秒" });
+    expect(describeItem(thought(300), undefined)).toMatchObject({ verb: "已思考", object: undefined });
+    expect(describeItem(thought(3200), undefined)).toMatchObject({ verb: "已思考", object: "3 秒" });
   });
 });
 
@@ -252,17 +256,17 @@ test("dispatch completion and task completion have distinct states", () => {
   expect(childStatus({ kind: "delegation", taskStatus: "completed" } as ItemView, { status: "running" } as ThreadView)).toBe("completed");
 });
 
-test("s1 orchestration tools read as one sentence with the S1 mark", () => {
+test("s1 orchestration tools read as one sentence without the tool name", () => {
   const item = { kind: "generic", tool: "orchestrator_capabilities", target: "s1code", status: "completed", preview: "", images: [], webResults: [] } as unknown as ItemView;
   const text = describeItem(item, undefined);
-  expect([text.verb, text.object, text.mark]).toEqual(["Got orchestration capabilities", undefined, "s1"]);
+  expect([text.verb, text.object]).toEqual(["Got orchestration capabilities", undefined]);
   const claude = { ...item, tool: "s1_thread_list", target: "s1code", status: "running" } as ItemView;
   expect(describeItem(claude, undefined).verb).toBe("Listing chats");
   const browser = { ...item, tool: "mcp__s1code__preview_open" };
   withLocale("en", () => expect(describeItem(browser, undefined).verb).toBe("Opened a browser tab"));
   withLocale("zh-CN", () => expect(describeItem(browser, undefined).verb).toBe("已打开浏览器标签页"));
   const other = { ...item, tool: "lookup", target: "docs" } as ItemView;
-  expect(describeItem(other, undefined).mark).toBeUndefined();
+  expect(describeItem(other, undefined)).toMatchObject({ verb: "Called", who: "lookup", object: "docs" });
 });
 
 test("only running subagents count as active", () => {

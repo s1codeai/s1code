@@ -163,7 +163,7 @@ for (const locale of ["en", "zh-CN"]) {
     await expect(output.getByTestId("tool-output-actions")).toBeInViewport();
     await failure.click();
     await expect(output).toHaveCount(0);
-    const tasks = page.getByRole("button", { name: locale === "en" ? "Tasks 1/2 · Review failure" : "任务 1/2 · Review failure" });
+    const tasks = page.getByRole("button", { name: locale === "en" ? "Tasks 1/2, Review failure" : "任务 1/2，Review failure" });
     const searchRow = page.getByRole("button", { name: locale === "en" ? "Searched parser documentation, 2 sources" : "搜索 parser documentation，2 个来源", exact: true });
     const imageRow = page.getByRole("button", {
       name: locale === "en" ? "Read parser-flow.svg" : "读取 parser-flow.svg",
@@ -252,7 +252,7 @@ test("a streaming command stays folded until opened, follows its output, and the
   await expect(running).toHaveAttribute("aria-expanded", "false");
   await expect(output).toHaveCount(0);
   await expect(working).toBeVisible();
-  await expect(working).toContainText(/Working\s*·\s*\d+/);
+  await expect(working).toContainText(/Working for\s*\d+/);
   const header = await working.boundingBox();
   const line = await running.boundingBox();
   if (!header || !line) throw new Error("Activity is missing");
@@ -510,7 +510,7 @@ test("short delegated results are readable without a disclosure", async ({ page 
   await expect(convo.getByRole("button", { name: /Review parser cases, completed/ })).toHaveCount(0);
 });
 
-test("delegated results expand in place and keep their state when the right panel opens", async ({ page }, testInfo) => {
+test("delegated results expand below their row and keep their state when the right panel opens", async ({ page }, testInfo) => {
   await startScenario(page, "tools-rich", "Review parser cases");
   const transcript = page.getByTestId("conversation");
   const worked = transcript.getByTestId("worked");
@@ -533,9 +533,9 @@ test("delegated results expand in place and keep their state when the right pane
   await expect(transcript.getByText(/^Reviewed all three cases\./).filter({ visible: true })).toHaveCount(1);
   expect(await title.boundingBox()).toEqual(titleBefore);
   const expanded = await result.boundingBox();
-  expect(expanded?.x).toBe(previewBefore.x);
-  expect(expanded?.y).toBe(previewBefore.y);
-  expect(expanded?.height).toBeGreaterThan(previewBefore.height);
+  if (!titleBefore || !expanded) throw new Error("Expanded result missing");
+  expect(expanded.y).toBeGreaterThanOrEqual(titleBefore.y + titleBefore.height);
+  expect(expanded.height).toBeGreaterThan(previewBefore.height);
   await page.mouse.move(1, 1);
   await page.screenshot({ path: testInfo.outputPath("subagent-full-result.png") });
   await worked.click();

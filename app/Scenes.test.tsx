@@ -102,7 +102,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:trace-segment >> nth=0");
     await app.press("id:trace-segment >> nth=1");
 
-    const tasks = locale === "en" ? "Tasks 1/2 · Review failure" : "任务 1/2 · Review failure";
+    const tasks = locale === "en" ? "Tasks 1/2" : "任务 1/2";
     const read = locale === "en" ? "Read parser-flow.svg" : "读取 parser-flow.svg";
     const views = [
       [`text:${tasks}`, "text:Inspect results", "tasks"],

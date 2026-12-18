@@ -80,8 +80,9 @@ export function ToolDetail(props: { children: JSX.Element; follow: boolean; medi
   const follow = pending();
   const viewLimit = () => props.media ? 360 : 320;
   return (
-    <View class="w-full pb-1.5 pl-8 pt-0.5">
+    <View class="w-full pb-1.5 pt-0.5">
       <Scroll scrollbar={scrollbarTheme}
+        class="rounded-(--radius-box)"
         testID={props.follow ? "stream-output" : undefined}
         ref={(ref: ScrollRef) => (scroll = ref)}
         smoothWheel
@@ -140,9 +141,9 @@ export function FileHeader(props: { path: string; label: string; canOpen: boolea
   );
 }
 
-export function FileFrame(props: { children: JSX.Element; testID?: string }) {
+export function DetailFrame(props: { children: JSX.Element; testID?: string; padded?: boolean }) {
   return (
-    <View testID={props.testID} class={`w-full overflow-hidden ${well}`}>
+    <View testID={props.testID} class={`w-full overflow-hidden ${well}`} classList={{ "gap-2 px-3 py-2": props.padded === true }}>
       {props.children}
     </View>
   );

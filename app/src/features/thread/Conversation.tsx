@@ -76,7 +76,7 @@ function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row, fresh: (
     case "delegates":
       return <SubagentGroup rowKey={as<"delegates">().key} itemIds={as<"delegates">().itemIds} open={as<"delegates">().open} />;
     case "step":
-      return <ItemStep itemId={as<"step">().itemId} nested={as<"step">().nested} tail={as<"step">().tail === true} names={as<"step">().names} />;
+      return <ItemStep itemId={as<"step">().itemId} tail={as<"step">().tail === true} names={as<"step">().names} />;
     case "explored":
       return <ExploredStep rowKey={as<"explored">().groupKey} itemIds={as<"explored">().itemIds} open={as<"explored">().open} tail={as<"explored">().tail === true} />;
     case "text":

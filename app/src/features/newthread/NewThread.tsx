@@ -104,7 +104,8 @@ function ContextLabel(props: { icon: IconName; label: string; loading?: boolean;
   return (
     <View testID={props.testID} class={contextTriggerFrame(capsule)}>
       <Icon name={props.icon} size={14} tone="3" />
-      <Shimmer active={props.loading === true} value={props.label} class="min-w-0 shrink">
+      <Shimmer active={props.loading === true} value={props.label} class="min-w-0 shrink"
+        glow={<Txt size="small" tone="1" lines={1} shrink middle>{props.label}</Txt>}>
         <Txt size="small" tone="3" lines={1} shrink middle>{props.label}</Txt>
       </Shimmer>
     </View>

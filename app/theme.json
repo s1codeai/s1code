@@ -14,6 +14,8 @@
     },
     "light": {
       "ink": "rgb(28 28 30)",
+      "shine-soft": "rgb(28 28 30 / 0.12)",
+      "shine-mid": "rgb(28 28 30 / 0.55)",
       "on-ink": "#fafafa",
       "background": "#fafafa",
       "sidebar": "#efeeed",
@@ -113,6 +115,8 @@
     },
     "dark": {
       "ink": "rgb(238 238 240)",
+      "shine-soft": "rgb(238 238 240 / 0.12)",
+      "shine-mid": "rgb(238 238 240 / 0.55)",
       "on-ink": "#151516",
       "background": "#151516",
       "sidebar": "#0f0f10",
