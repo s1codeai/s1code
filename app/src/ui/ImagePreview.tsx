@@ -3,6 +3,7 @@ import { t } from "nsh/i18n";
 import { Pressable } from "./Pressable";
 import { ResultActions, ResultContext } from "./Result";
 import { scrollbarTheme } from "./scrollbar";
+import { Txt } from "./Txt";
 
 type Dimensions = { width: number; height: number };
 
@@ -21,31 +22,42 @@ function LargeImage(props: { src: string; name: string; area: Dimensions }) {
 }
 
 export function ImagePreview(props: {
-  src: string;
+  src: string | null | undefined;
   name: string;
   testID: string;
   triggerID?: string;
   fill?: boolean;
-  children: JSX.Element;
+  placeholder?: JSX.Element;
+  unavailable?: string;
+  children: (src: () => string) => JSX.Element;
 }) {
   const host = ResultContext();
   let trigger: ViewRef | undefined;
   const name = () => props.name || t("detail.image");
-  const render = (area: () => Dimensions) => <LargeImage src={props.src} name={name()} area={area()} />;
+  const unavailable = () => <Txt size="small" tone="4">{props.unavailable || t("detail.imageUnavailable")}</Txt>;
+  const render = (area: () => Dimensions) => (
+    <If when={props.src} else={<If when={props.src === null}>{unavailable()}</If>}>
+      {(src) => <LargeImage src={src()} name={name()} area={area()} />}
+    </If>
+  );
   return (
-    <View class={props.fill ? "group relative h-full w-full" : "group relative max-w-full self-start"}>
-      <Pressable
-        label={t("attachment.preview", { name: name() })}
-        shape={props.fill ? "media" : "line"}
-        testID={props.triggerID ?? `${props.testID}-open`}
-        buttonRef={button => { trigger = button; }}
-        onPress={() => host?.open({ title: name(), testID: `${props.testID}-preview`, render, trigger, image: true })}
-      >
-        {props.children}
-      </Pressable>
-      <If when={!props.triggerID}>
-        <ResultActions testID={props.testID} title={name()} format="image" quoteText={() => props.src} preview={render} />
-      </If>
-    </View>
+    <If when={props.src !== null} else={unavailable()}>
+      <View class={props.fill ? "group relative h-full w-full" : "group relative max-w-full self-start"}>
+        <Pressable
+          label={t("attachment.preview", { name: name() })}
+          shape={props.fill ? "media" : "line"}
+          testID={props.triggerID ?? `${props.testID}-open`}
+          buttonRef={button => { trigger = button; }}
+          onPress={() => host?.open({ title: name(), testID: `${props.testID}-preview`, render, trigger, image: true })}
+        >
+          <If when={props.src} else={props.placeholder ?? <View class="h-full w-full rounded-(--radius-glyph) bg-surface-1" />}>
+            {(src) => props.children(src)}
+          </If>
+        </Pressable>
+        <If when={!props.triggerID}>
+          <ResultActions testID={props.testID} title={name()} format="image" quoteText={props.src ? () => props.src ?? "" : undefined} preview={render} />
+        </If>
+      </View>
+    </If>
   );
 }

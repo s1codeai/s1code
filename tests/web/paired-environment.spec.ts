@@ -47,7 +47,7 @@ test("pairing through the dialog adds a remote environment that restores after r
     await expect(page.getByText(/^Connected to /)).toBeVisible();
 
     await page.getByTestId("new-project-menu").click();
-    const remoteItem = page.getByTestId(/^new-env-(?!local$)/);
+    const remoteItem = page.getByTestId(/^new-(machine|add-project)-(?!local$)/);
     await expect(remoteItem).toHaveCount(1);
     await page.keyboard.press("Escape");
 
@@ -100,4 +100,24 @@ test("a page served over plain HTTP connects without the calls browsers keep for
   });
   await openSeededThread(page);
   await expect(page.getByTestId("composer-input")).toBeVisible();
+});
+
+test("an incoming pairing link opens and clears the URL before the host descriptor arrives", async ({ page }) => {
+  const started = Promise.withResolvers<() => Promise<void>>();
+  await page.route("**/.well-known/s1/environment", route => {
+    started.resolve(() => route.fulfill({ status: 503 }));
+  });
+  await page.goto("/#token=ABCD2345EFGH");
+  const fail = await started.promise;
+  const dialog = page.getByTestId("pair-dialog");
+  await expect(dialog).toBeVisible();
+  expect(new URL(page.url()).hash).toBe("");
+  await expect(dialog.getByTestId("pair-connect")).toBeDisabled();
+  await expect(dialog.getByTestId("pair-device-name").locator("input")).toBeEditable();
+  await dialog.getByTestId("pair-cancel").click();
+  await expect(dialog).toBeHidden();
+  await fail();
+  await page.getByTestId("nav-settings").click();
+  await expect(page.getByTestId("settings-nav-general")).toBeVisible();
+  await expect(dialog).toBeHidden();
 });

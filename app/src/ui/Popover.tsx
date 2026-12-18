@@ -45,6 +45,7 @@ export type PopoverProps = {
   soft?: boolean;
   children: JSX.Element;
   onOpenChange: (open: boolean) => void;
+  onClose?: () => void;
 };
 
 export function Popover(props: PopoverProps) {
@@ -52,6 +53,7 @@ export function Popover(props: PopoverProps) {
     <BasePopover
       open={props.open}
       onOpenChange={(event) => props.onOpenChange(event.open)}
+      onClose={props.onClose}
       placement={props.placement ?? "bottom"}
       align={props.align ?? "start"}
       offset={props.offset ?? popoverGap}

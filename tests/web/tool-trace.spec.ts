@@ -23,8 +23,9 @@ function imageReads(page: Page) {
   };
 }
 
-test("late Git status does not reload an absolute Markdown image", async ({ page }) => {
+test("an image can open before its first read and late Git status does not reload it", async ({ page }) => {
   const publishStatus = new Map<string, () => void>();
+  const firstRead = Promise.withResolvers<() => void>();
   const reads: string[] = [];
   await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
     const server = route.connectToServer();
@@ -33,6 +34,7 @@ test("late Git status does not reload an absolute Markdown image", async ({ page
       const { op, params } = JSON.parse(String(data));
       if (op === "workspace.image.read" && params.path.endsWith("/parser-flow.svg")) {
         reads.push(params.thread_id);
+        if (reads.length === 1) return firstRead.resolve(() => server.send(data));
       }
       server.send(data);
     });
@@ -53,6 +55,17 @@ test("late Git status does not reload an absolute Markdown image", async ({ page
     });
   });
   await startScenario(page, "render", "Render the samples");
+  const load = await firstRead.promise;
+  const open = page.getByRole("button", { name: "Preview Parser flow", exact: true });
+  await expect(open).toBeVisible();
+  await open.click();
+  const preview = page.getByTestId("markdown-image-preview");
+  await expect(preview).toBeVisible();
+  await expect(open.locator("..").getByTestId("markdown-image-quote")).toHaveCount(0);
+  load();
+  await expect(preview.getByRole("img", { name: "Parser flow" })).toBeVisible();
+  await preview.getByTestId("dialog-close").click();
+  await expect(preview).toBeHidden();
   const image = page.getByTestId("markdown-image").filter({ visible: true });
   await expect(image).toHaveAccessibleName("Parser flow");
   await expect(page.getByTestId("copy-answer")).toBeVisible();
@@ -748,6 +761,8 @@ test("an answer image opens the original in a dismissible preview", async ({ pag
   const image = page.getByTestId("markdown-image").filter({ visible: true });
   await expect(page.getByTestId("copy-answer")).toBeVisible();
   await expect(image).toBeVisible();
+  await image.scrollIntoViewIfNeeded();
+  await expect(page.getByTestId("render-frame").locator("iframe")).toHaveCSS("opacity", "1");
   await image.click();
   const preview = page.getByTestId("markdown-image-preview");
   await expect(preview).toBeVisible();

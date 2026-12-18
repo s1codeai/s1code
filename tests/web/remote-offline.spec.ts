@@ -14,7 +14,7 @@ test("a chat started while the host is away can be edited again and begins by it
   });
   await openSeededThread(page);
   await page.getByTestId("nav-new").click();
-  const workspace = page.getByTestId("new-worktree-mode");
+  const workspace = page.getByTestId("new-worktree-toggle");
   await expect(workspace).toBeVisible();
   await host.leave();
   await expect(page.getByTestId("new-project-menu")).toContainText("Reconnecting");

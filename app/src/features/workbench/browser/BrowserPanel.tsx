@@ -14,7 +14,7 @@ import { Dialog } from "../../../ui/Dialog";
 import { Icon } from "../../../ui/Icon";
 import { IconButton } from "../../../ui/IconButton";
 import { PanelBar } from "../../../ui/PanelBar";
-import { PickBorder, Spinner } from "../../../ui/motion";
+import { PickBorder } from "../../../ui/motion";
 import { Txt } from "../../../ui/Txt";
 import { TextField } from "../../../ui/TextField";
 import { annotations, type Notes } from "./picking";
@@ -110,10 +110,9 @@ function ServerLinks(props: { feed: BrowserFeed }) {
   return (
     <If when={urls().length > 0}>
       <View class="mt-2 max-w-full items-center gap-1">
-        <Txt size="small" tone="3">{t("browser.fromChat")}</Txt>
         <Each of={urls()} key={(url) => url}>
           {(url, index) => <Button label={url().replace(/^https?:\/\//, "")} size="small" icon="web" testID={`browser-server-${index()}`}
-            disabled={!props.feed.allow()} onPress={() => void props.feed.run({ type: "navigate", address: url() })} />}
+            disabled={!props.feed.canNavigate()} onPress={() => props.feed.navigate(url())} />}
         </Each>
       </View>
     </If>
@@ -141,7 +140,7 @@ function PageDialog(props: { page: BrowserPageView; feed: BrowserFeed }) {
 }
 
 export function BrowserPanel(props: { pane: BrowserPane; width: number }) {
-  const feed = browserFeed(props.pane);
+  const feed = browserFeed(() => props.pane);
   const notes = annotations(feed);
   const tools = signal(false);
   const focused = signal(false);
@@ -150,12 +149,12 @@ export function BrowserPanel(props: { pane: BrowserPane; width: number }) {
   return (
     <View class="relative min-h-0 min-w-0 flex-1 overflow-hidden" testID="browser-panel"
       onFocusIn={() => focused.set(true)} onFocusOut={() => focused.set(false)}>
-      <If when={feed.page()} else={<View class="flex-1 items-center justify-center"><Spinner label={t("browser.restoring")} /></View>}>
-        {(page) => (
-          <>
-            <Toolbar feed={feed} focused={focused()} width={props.width} notes={notes} page={page()} area={area()} debug={tools()} toggleDebug={() => tools.update((value) => !value)} />
-            <BrowserStatus feed={feed} notes={notes} page={page()} />
-            <View class="relative min-h-0 min-w-0 flex-1 overflow-hidden">
+      <Toolbar feed={feed} focused={focused()} width={props.width} notes={notes} page={feed.page()} area={area()} debug={tools()} toggleDebug={() => tools.update((value) => !value)} />
+      <If when={feed.page()}>{(page) => <BrowserStatus feed={feed} notes={notes} page={page()} />}</If>
+      <View class="relative min-h-0 min-w-0 flex-1 overflow-hidden">
+        <If when={feed.page()}>
+          {(page) => (
+            <>
               <Screen feed={feed} notes={notes} page={page()} area={area} setArea={area.set} />
               <If when={page().owner === "viewer"}>
                 <View class="absolute inset-0 items-center justify-center gap-2 bg-background">
@@ -163,27 +162,30 @@ export function BrowserPanel(props: { pane: BrowserPane; width: number }) {
                   <Txt tone="3">{t("browser.viewer")}</Txt>
                 </View>
               </If>
-              <If when={page().owner !== "viewer" && (!page().url || !!page().failure)}>
-                <View class="absolute inset-0 items-center justify-center gap-2 bg-background px-6" testID="browser-message">
-                  <Icon name={page().failure ? "alert-circle" : "web"} size={18} tone="3" />
-                  <Txt weight="medium">{page().failure ? t("browser.loadFailed") : t("browser.newTitle")}</Txt>
-                  <Txt tone="3" size="small">{page().failure ? t("browser.loadHint", { machine: machine() }) : t("browser.newHint")}</Txt>
-                  <If when={!page().failure}><ServerLinks feed={feed} /></If>
-                  <If when={page().failure}>
-                    {(reason) => (
-                      <>
-                        <Txt size="code" tone="3" lines={1}>{reason()}</Txt>
-                        <Button label={t("browser.refresh")} icon="refresh" variant="outline" disabled={!feed.allow()}
-                          onPress={() => void feed.run({ type: "navigate", address: page().url })} />
-                      </>
-                    )}
-                  </If>
-                </View>
+              <If when={page().owner !== "viewer" && page().failure}>
+                {(reason) => (
+                  <View class="absolute inset-0 items-center justify-center gap-2 bg-background px-6" testID="browser-message">
+                    <Icon name="alert-circle" size={18} tone="3" />
+                    <Txt weight="medium">{t("browser.loadFailed")}</Txt>
+                    <Txt tone="3" size="small">{t("browser.loadHint", { machine: machine() })}</Txt>
+                    <Txt size="code" tone="3" lines={1}>{reason()}</Txt>
+                    <Button label={t("browser.refresh")} icon="refresh" variant="outline" disabled={!feed.allow()}
+                      onPress={() => feed.navigate(page().url)} />
+                  </View>
+                )}
               </If>
-              <If when={page().loading && page().url}>
-                <View class="absolute left-0 right-0 top-0 h-0.5 bg-focus/40" style={{ pointerEvents: "none" }} />
-              </If>
-            </View>
+            </>
+          )}
+        </If>
+        <If when={!feed.page()?.url && !feed.page()?.failure && feed.page()?.owner !== "viewer"}>
+          <View class="absolute inset-0 items-center justify-center bg-background px-6">
+            <If when={!feed.address() && (props.pane.tabId !== null || !props.pane.address)}><ServerLinks feed={feed} /></If>
+          </View>
+        </If>
+      </View>
+      <If when={feed.page()}>
+        {(page) => (
+          <>
             <If when={tools() && page().owner !== "viewer"}><Diagnostics page={page()} feed={feed} close={() => tools.set(false)} /></If>
             <PageDialog feed={feed} page={page()} />
             <If when={notes.active()}><PickBorder /></If>

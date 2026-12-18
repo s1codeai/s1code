@@ -29,7 +29,7 @@ import { ShortcutsPage, shortcutsRows } from "./pages/Shortcuts";
 import { SourceControlPage, sourceControlRows } from "./pages/SourceControl";
 import { UsagePage, usageRows } from "./pages/Usage";
 import { WorkspacesPage, workspacesRows } from "./pages/Workspaces";
-import { providerPage, selectProvider, showProviders } from "./providers/selection";
+import { providerPage, showProviders } from "./providers/selection";
 import {
   backToSettingsNav,
   closeSettings,
@@ -88,15 +88,6 @@ const groupStarts = new Map(sections.flatMap((section, index) => (
 const searching = () => query().trim().length > 0;
 const resultID = (row: SettingEntry) => `settings-result-${row.id}`;
 const normalize = (text: string) => text.normalize("NFKC").toLowerCase().trim();
-
-export function openProviderSettings(target?: { envId: string; agentId: string }) {
-  if (target) {
-    setSettingsTarget(target.envId);
-    selectProvider(target.agentId);
-  } else showProviders();
-  openSetting("providers");
-  setSettingsOpen(true);
-}
 
 export function openSourceControlSettings() {
   setSettingsTarget(settingsTarget());

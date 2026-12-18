@@ -1,6 +1,9 @@
+use std::collections::HashSet;
+
 use reqwest::{Method, Url};
 use s1_protocol::source_control::{
     SourceControlProviderKind, SourceControlPublishPreview, SourceControlRepositoryInfo,
+    SourceControlRepositoryMatch, SourceControlRepositorySearchResult,
     SourceControlRepositoryVisibility,
 };
 use serde::Deserialize;
@@ -15,6 +18,21 @@ struct RepositoryResponse {
     html_url: String,
     ssh_url: String,
 }
+
+#[derive(Deserialize)]
+struct SearchRepositoryResponse {
+    #[serde(flatten)]
+    repository: RepositoryResponse,
+    private: bool,
+    pushed_at: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct SearchResponse {
+    items: Vec<SearchRepositoryResponse>,
+}
+
+const SEARCH_LIMIT: usize = 8;
 
 pub(super) fn selector(input: &str, default: &GitHubHost) -> Option<Repository> {
     if input.contains("://") {
@@ -42,8 +60,7 @@ pub(super) fn selector(input: &str, default: &GitHubHost) -> Option<Repository> 
     }
 }
 
-fn info(host: &GitHubHost, response: &[u8]) -> Result<SourceControlRepositoryInfo, Error> {
-    let raw: RepositoryResponse = serde_json::from_slice(response).map_err(|_| Error::Invalid)?;
+fn info(host: &GitHubHost, raw: RepositoryResponse) -> Result<SourceControlRepositoryInfo, Error> {
     let repo = Repository::new(host.as_str(), &raw.full_name).ok_or(Error::Invalid)?;
     let web = Url::parse(&raw.html_url).map_err(|_| Error::Invalid)?;
     let ssh_prefix = format!("git@{host}:", host = host.as_str());
@@ -136,7 +153,110 @@ impl Forge {
                 },
             )
             .await?;
-        info(&repo.host, &data)
+        info(
+            &repo.host,
+            serde_json::from_slice(&data).map_err(|_| Error::Invalid)?,
+        )
+    }
+
+    pub(crate) async fn search_repositories(
+        &self,
+        query: &str,
+    ) -> Result<SourceControlRepositorySearchResult, Error> {
+        let query = query.trim().to_lowercase();
+        let mut repositories = Vec::new();
+        if query.is_empty() {
+            return Ok(SourceControlRepositorySearchResult { repositories });
+        }
+        let host = self.repository_host()?;
+        if let Some((owner, prefix)) = query.split_once('/').filter(|(owner, prefix)| {
+            Repository::new(host.as_str(), &format!("{owner}/placeholder")).is_some()
+                && prefix.len() <= 100
+                && prefix
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+        }) {
+            let qualifier = if prefix.is_empty() {
+                format!("user:{owner}")
+            } else {
+                format!("user:{owner} {prefix} in:name")
+            };
+            let items = self
+                .search_repository_index(&host, &qualifier, true)
+                .await?;
+            repositories = repository_matches(&host, items, false, |item_owner, name, _private| {
+                item_owner.eq_ignore_ascii_case(owner) && name.to_lowercase().starts_with(prefix)
+            })
+            .take(SEARCH_LIMIT)
+            .collect::<Result<_, _>>()?;
+        } else {
+            let items = self.viewer_repositories(&host).await?;
+            let viewer = repository_matches(&host, items, true, |_owner, name, _private| {
+                name.to_lowercase().contains(&query)
+            });
+            let mut seen = HashSet::new();
+            append_unique(&mut repositories, &mut seen, viewer)?;
+            if repositories.len() < SEARCH_LIMIT {
+                let items = self
+                    .search_repository_index(&host, &format!("{query} in:name"), false)
+                    .await?;
+                let public =
+                    repository_matches(&host, items, false, |_owner, _name, private| !private);
+                append_unique(&mut repositories, &mut seen, public)?;
+            }
+        }
+        Ok(SourceControlRepositorySearchResult { repositories })
+    }
+
+    async fn viewer_repositories(
+        &self,
+        host: &GitHubHost,
+    ) -> Result<Vec<SearchRepositoryResponse>, Error> {
+        let data = self
+            .rest(
+                host,
+                RestRequest {
+                    priority: Priority::Interactive,
+                    query: &[
+                        ("affiliation", "owner,collaborator,organization_member"),
+                        ("sort", "pushed"),
+                        ("per_page", "100"),
+                    ],
+                    ..RestRequest::get(&["user", "repos"])
+                },
+            )
+            .await?;
+        serde_json::from_slice(&data).map_err(|_| Error::Invalid)
+    }
+
+    async fn search_repository_index(
+        &self,
+        host: &GitHubHost,
+        query: &str,
+        pushed: bool,
+    ) -> Result<Vec<SearchRepositoryResponse>, Error> {
+        let mut params = vec![("q", query), ("per_page", "100")];
+        if pushed {
+            params.extend([("sort", "updated"), ("order", "desc")]);
+        }
+        let data = self
+            .rest(
+                host,
+                RestRequest {
+                    priority: Priority::Interactive,
+                    query: &params,
+                    ..RestRequest::get(&["search", "repositories"])
+                },
+            )
+            .await?;
+        let mut response: SearchResponse =
+            serde_json::from_slice(&data).map_err(|_| Error::Invalid)?;
+        if pushed {
+            response
+                .items
+                .sort_by(|left, right| right.pushed_at.cmp(&left.pushed_at));
+        }
+        Ok(response.items)
     }
 
     fn publish_destination(
@@ -203,8 +323,53 @@ impl Forge {
             body: Some(&json!({ "name": name, "private": visibility == SourceControlRepositoryVisibility::Private })),
             priority: Priority::Interactive,
         }, "application/vnd.github+json", CredentialChoice::Pinned(&personal)).await?;
-        info(&host, &data)
+        info(
+            &host,
+            serde_json::from_slice(&data).map_err(|_| Error::Invalid)?,
+        )
     }
+}
+
+fn repository_matches<'a>(
+    host: &'a GitHubHost,
+    items: Vec<SearchRepositoryResponse>,
+    mine: bool,
+    include: impl Fn(&str, &str, bool) -> bool + 'a,
+) -> impl Iterator<Item = Result<SourceControlRepositoryMatch, Error>> + 'a {
+    items.into_iter().filter_map(move |item| {
+        let Some((owner, name)) = item.repository.full_name.split_once('/') else {
+            return Some(Err(Error::Invalid));
+        };
+        if !include(owner, name, item.private) {
+            return None;
+        }
+        Some(
+            info(host, item.repository).map(|repository| SourceControlRepositoryMatch {
+                name_with_owner: repository.name_with_owner,
+                url: repository.url,
+                ssh_url: repository.ssh_url,
+                private: item.private,
+                mine,
+            }),
+        )
+    })
+}
+
+fn append_unique(
+    results: &mut Vec<SourceControlRepositoryMatch>,
+    seen: &mut HashSet<String>,
+    items: impl IntoIterator<Item = Result<SourceControlRepositoryMatch, Error>>,
+) -> Result<(), Error> {
+    for item in items {
+        let item = item?;
+        if seen.insert(item.name_with_owner.to_ascii_lowercase()) {
+            results.push(item);
+            if results.len() == SEARCH_LIMIT {
+                break;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn valid_bare_name(name: &str) -> bool {

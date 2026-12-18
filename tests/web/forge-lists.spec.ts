@@ -1,6 +1,7 @@
 import { expect, test, type WebSocketRoute } from "@playwright/test";
 import { openSeededThread, seededThread, selectSeededThread } from "./checkout";
 import { call } from "./daemon";
+import { clickAndWaitForHistory } from "./scenarios";
 
 test("Review shows checks, opens peer tabs, and renders a paged PR diff", async ({ page, baseURL }) => {
   const env = await call<{ projects: { project_id: string; name: string }[] }>(baseURL ?? "", "env.subscribe");
@@ -422,7 +423,7 @@ test("linked items belong to the current chat and survive reload", async ({ page
   await expect(id("linked-items-empty")).toBeVisible();
   await id("linked-add-issue").click();
   await expect(id("thread-issue-dialog")).toBeVisible();
-  await id("dialog-close").click();
+  await clickAndWaitForHistory(id("dialog-close"));
   await expect(id("thread-issue-dialog")).toHaveCount(0);
   await page.reload();
   await selectSeededThread(page);

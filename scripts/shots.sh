@@ -426,12 +426,14 @@ PYTHON
 esac
 mkdir -p "$root/app/shots"
 cd "$root"
-S1_HOME="$work/home" S1_SOCKET="$socket" nsh test "$file" "${target[@]+"${target[@]}"}"
+filter=()
+[ -n "${S1_TEST_FILTER:-}" ] && filter=(--filter "$S1_TEST_FILTER")
+S1_HOME="$work/home" S1_SOCKET="$socket" nsh test "$file" "${target[@]+"${target[@]}"}" "${filter[@]+"${filter[@]}"}"
 if [ "$file" = "app/visual/project-repository.test.tsx" ]; then
   for locale in en zh-CN; do
     git --git-dir="$work/repo-$locale.git" rev-parse --verify refs/heads/main >/dev/null
     suffix="$(printf '%s' "$locale" | tr '[:upper:]' '[:lower:]')"
-    [ "$(git -C "$work/home/projects/parser-$suffix" log -1 --format=%s)" = "Initial commit" ]
+    [ "$(git -C "$work/clones/parser-$suffix" log -1 --format=%s)" = "Initial commit" ]
     git -C "$work/clones/demo-$suffix" rev-parse --verify HEAD >/dev/null
   done
 fi

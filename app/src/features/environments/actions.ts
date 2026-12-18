@@ -7,6 +7,7 @@ import { environmentName } from "../../shared/names";
 import {
   forgetEnvironment,
   openPairingUrl,
+  previewPairing,
   removeEnvironmentRoute,
   reorderEnvironmentRoutes,
   retryEnvironment,
@@ -19,7 +20,7 @@ import { isUnlinked } from "./presentation";
 
 export type PairRequest = {
   route?: { envId: string; name: string };
-  preview?: PairingPreview;
+  incoming?: Promise<PairingPreview>;
 };
 
 export const pairRequest = signal<PairRequest | null>(null);
@@ -34,17 +35,17 @@ export function openAddRoute(env: EnvironmentView) {
   pairRequest.set({ route: { envId: env.envId, name: environmentName(env) } });
 }
 
-async function receivePairingUrl(raw: string) {
-  const incoming = await openPairingUrl(raw);
+function receivePairingUrl(raw: string) {
+  const incoming = openPairingUrl(raw);
   if (!incoming) return;
   if (incoming.cleanUrl) UrlScheme.setUrl(incoming.cleanUrl);
-  pairRequest.set({ preview: incoming.preview });
+  pairRequest.set({ incoming: previewPairing(incoming.link) });
 }
 
 export function receivePairingLinks(): () => void {
   const page = platform.os === "web" ? UrlScheme.url() : null;
-  if (page) void receivePairingUrl(page);
-  return UrlScheme.on("open", (open) => void receivePairingUrl(open.url));
+  if (page) receivePairingUrl(page);
+  return UrlScheme.on("open", (open) => receivePairingUrl(open.url));
 }
 
 export const canRetry = (env: EnvironmentView) =>

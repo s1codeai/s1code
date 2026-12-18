@@ -26,14 +26,13 @@ import { setSidebarWidth, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, sidebarCollapsed
 import { Conversation } from "../thread/Conversation";
 import { Topbar } from "../thread/Topbar";
 import { trackBrowser, floatingPane } from "../workbench/browser/state";
-import { BrowserOpening, FloatingBrowser } from "../workbench/browser/FloatingBrowser";
+import { FloatingBrowser } from "../workbench/browser/FloatingBrowser";
 import { Workbench } from "../workbench/Workbench";
 import { currentThreadId, forgePage, selectedLaunch, startNewThreadHere, unwatchSubagent, watchSubagent } from "../../store/selection";
 import { catalogReady, environments, localOnline, source } from "../../store/session";
 import { ConfirmHost } from "../../shared/confirm";
 import { PullRequestDialogHost } from "../thread/PullRequests";
 import { IssueDialogHost } from "../thread/Issues";
-import { FolderPromptHost } from "../newthread/FolderPrompt";
 import { PairDialogHost } from "../environments/PairDialog";
 import { AccountDialog, SignInDialog } from "../environments/Account";
 import { ConnectSetupDialog } from "../environments/ConnectSetup";
@@ -41,7 +40,7 @@ import { RenameDialog } from "../environments/RenameDialog";
 import { trackFirstRun, WelcomePage, welcomeVisible } from "../welcome/Welcome";
 import { DeviceApprovalHost } from "../environments/DeviceApprovals";
 import { refreshAccount } from "../environments/accountState";
-import { ProjectPromptHost } from "../newthread/ProjectPrompt";
+import { AddProjectHost } from "../newthread/AddProject";
 import { MainTitleBar } from "./Chrome";
 import { goBack, goForward, toggleSidebar, trackPlace } from "./navigation";
 import {
@@ -201,14 +200,13 @@ export function Shell() {
       <PullRequestThreadHost />
       <PullRequestDialogHost />
       <IssueDialogHost />
-      <FolderPromptHost />
       <PairDialogHost />
       <SignInDialog />
       <AccountDialog />
       <ConnectSetupDialog />
       <RenameDialog />
       <DeviceApprovalHost />
-      <ProjectPromptHost />
+      <AddProjectHost />
       <ConfirmHost />
       <ToastHost clearFooter={!floatingUpdates() && Boolean(visibleUpdateRun())} />
     </View>
@@ -311,7 +309,6 @@ function Content() {
           </If>
         }
       />
-      <BrowserOpening />
       <If when={!isNarrow() ? floatingPane() : null}>{(pane) => <FloatingBrowser pane={pane()} />}</If>
       <If when={overlay()}>
         <View

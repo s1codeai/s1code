@@ -394,7 +394,10 @@ async fn project_summary_identifies_the_checkout_remote() {
 #[tokio::test]
 async fn new_project_keeps_the_scaffold_when_git_rejects_the_initial_commit() {
     use s1_protocol::Request;
-    use s1_protocol::ops::{ProjectCreateNew, ProjectCreateNewParams, ProjectCreateNewResult};
+    use s1_protocol::ops::{
+        ProjectCreateNew, ProjectCreateNewParams, ProjectCreateNewResult, SettingsUpdate,
+    };
+    use s1_protocol::settings::SettingsUpdateParams;
 
     let (temp, repo) = sandbox();
     s1_provider::testing::install_script(
@@ -409,10 +412,21 @@ async fn new_project_keeps_the_scaffold_when_git_rejects_the_initial_commit() {
     );
     let launcher = common::fake_launcher_with_env(Duration::ZERO, [("PATH".into(), path)].into());
     let h = Harness::with_launcher(temp, &repo, launcher).await;
+    let base = h.temp.path().join("configured-projects");
+    let update = Request::new::<SettingsUpdate>(
+        "project-base",
+        &SettingsUpdateParams {
+            add_project_base_directory: Some(base.display().to_string()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    h.engine.handle(&update).await.unwrap();
     let request = Request::new::<ProjectCreateNew>(
         "create",
         &ProjectCreateNewParams {
             name: "Café & Crème".into(),
+            path: None,
         },
     )
     .unwrap();
@@ -421,7 +435,7 @@ async fn new_project_keeps_the_scaffold_when_git_rejects_the_initial_commit() {
     let second: ProjectCreateNewResult =
         serde_json::from_value(h.engine.handle(&request).await.unwrap()).unwrap();
     let root = Path::new(&first.workspace_root);
-    assert_eq!(root.file_name().unwrap(), "cafe-creme");
+    assert_eq!(root, canonicalize(&base).unwrap().join("cafe-creme"));
     assert!(second.workspace_root.ends_with("/cafe-creme-2"));
     assert!(root.join(".git").is_dir());
     assert!(root.join("assets/icon.svg").is_file());
@@ -442,6 +456,39 @@ async fn new_project_keeps_the_scaffold_when_git_rejects_the_initial_commit() {
             .workspace_root,
         first.workspace_root
     );
+}
+
+#[tokio::test]
+async fn new_project_claims_an_exact_path_only_once() {
+    use s1_protocol::Request;
+    use s1_protocol::ops::{ProjectCreateNew, ProjectCreateNewParams, ProjectCreateNewResult};
+
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    let root = h.temp.path().join("An Exact Folder");
+    std::fs::create_dir(&root).unwrap();
+    let request = Request::new::<ProjectCreateNew>(
+        "create-at",
+        &ProjectCreateNewParams {
+            name: "Different name".into(),
+            path: Some(root.display().to_string()),
+        },
+    )
+    .unwrap();
+    let (first, second) = tokio::join!(h.engine.handle(&request), h.engine.handle(&request));
+    let (created, failure) = match (first, second) {
+        (Ok(created), Err(failure)) | (Err(failure), Ok(created)) => (created, failure),
+        outcomes => panic!("expected one project and one error: {outcomes:?}"),
+    };
+    let created: ProjectCreateNewResult = serde_json::from_value(created).unwrap();
+    assert_eq!(
+        Path::new(&created.workspace_root),
+        canonicalize(&root).unwrap()
+    );
+    assert_eq!(failure.params["reason"], "clone_destination_not_empty");
+    assert!(root.join("README.md").is_file());
+    assert!(root.join("assets/icon.svg").is_file());
+    assert!(root.join(".git").is_dir());
 }
 
 #[cfg(feature = "fake-agent")]

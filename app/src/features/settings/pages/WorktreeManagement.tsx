@@ -1,4 +1,4 @@
-import { signal, View } from "nsh";
+import { computed, resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { desktopText } from "../../../i18n/locale";
 import { latest, task, watch } from "../../../lib/reactive";
@@ -16,7 +16,6 @@ import {
 } from "../../../store/worktrees";
 import type {
   ManagedWorktreeView,
-  WorktreeBulkEntryView,
   WorktreeRemovalView,
   WorktreeCacheReportView,
   WorktreeCleanupReportView,
@@ -25,6 +24,7 @@ import type {
 import { Dialog } from "../../../ui/Dialog";
 import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
+import { SkeletonBar } from "../../../ui/Skeleton";
 import { SettingGroup, SettingRow } from "../../../ui/Setting";
 import { settingsTarget } from "../../environments/target";
 import { settingText, Target } from "../rows";
@@ -124,7 +124,7 @@ function MachineWorktrees(props: { envId: string }) {
     if (connected) return onWorktreeCleanupIn(envId, (report) => worktreeCleanupReport.set(report ?? null));
   });
   const listed = signal<WorktreeListView | null>(null);
-  const bulk = signal<{ projectId: string; entries: WorktreeBulkEntryView[]; results?: WorktreeRemovalView[] } | null>(null);
+  const bulk = signal<{ projectId: string; results?: WorktreeRemovalView[] } | null>(null);
   const cacheReport = signal<WorktreeCacheReportView | null>(null);
   const listStatus = signal<"loading" | "ready" | "error">("loading");
   const operation = task((action: () => Promise<void>) => action());
@@ -176,18 +176,23 @@ function MachineWorktrees(props: { envId: string }) {
     await refresh();
   });
 
-  const previewBulk = (projectId: string) => operation(async () => {
-    const entries = await previewBulkWorktrees(envId, projectId);
-    if (entries) bulk.set({ projectId, entries });
-    else failed();
-  });
+  const canReview = () => hasPermission(envId, "filesRead") && canWriteSourceControlIn(envId);
+  const preview = resource(computed(() => canReview() && !bulk()?.results ? bulk() : null), async (request) => ({
+    request, entries: await previewBulkWorktrees(envId, request.projectId),
+  }));
+  const entries = () => {
+    const view = preview();
+    return canReview() && !preview.loading() && !preview.error() && view?.request === bulk() ? view?.entries : undefined;
+  };
+  const canRemove = () => !busy() && entries()?.some((entry) => entry.ticket) === true;
 
   const confirmBulk = async () => {
     const pending = bulk();
-    if (!pending || pending.results) return;
+    const reviewed = entries();
+    if (!pending || pending.results || !reviewed || !canRemove()) return;
     await operation(async () => {
-      const results = await removeBulkWorktrees(envId, pending.projectId, pending.entries);
-      if (results) bulk.set({ ...pending, results });
+      const results = await removeBulkWorktrees(envId, pending.projectId, reviewed);
+      if (results && bulk() === pending) bulk.set({ ...pending, results });
       else failed();
       await refresh();
     });
@@ -241,8 +246,8 @@ function MachineWorktrees(props: { envId: string }) {
                   <Button label={t("worktree.cache.clearProject")} variant="outline" disabled={!hasPermission(envId, "maintain") || busy()
                     || !group().worktrees.some((entry) => (entry.reclaimableBytes ?? 0) > 0 && entry.cacheProtection == null)}
                     onPress={() => void clearCaches(undefined, projectId())} />
-                  <Button label={t("worktree.bulk.open")} variant="outline" disabled={!hasPermission(envId, "filesRead") || !canWriteSourceControlIn(envId) || busy()}
-                    testID={`worktree-bulk-${projectId()}`} onPress={() => void previewBulk(projectId())} />
+                  <Button label={t("worktree.bulk.open")} variant="outline" disabled={!canReview() || busy()}
+                    testID={`worktree-bulk-${projectId()}`} onPress={() => bulk.set({ projectId: projectId() })} />
                 </View>}
               </If>}>
               <Each of={group().worktrees} key={(entry) => entry.path}>
@@ -262,16 +267,20 @@ function MachineWorktrees(props: { envId: string }) {
         actions={
           <If when={!bulk()?.results}>
             <Button variant="danger" testID="worktree-bulk-confirm" label={t("worktree.remove")} keys="mod+enter"
-              disabled={!canWriteSourceControlIn(envId) || busy() || !bulk()?.entries.some((entry) => entry.ticket)}
+              disabled={!canRemove()}
               onPress={() => void confirmBulk()} />
           </If>
         }>
         <If when={bulk()?.results} else={<>
-          <If when={!bulk()?.entries.length}><Txt tone="3">{t("worktree.empty")}</Txt></If>
-          <If when={bulk()?.entries.length}>
+          <If when={preview.loading()}><SkeletonBar class="h-2 w-36" /></If>
+          <If when={!preview.loading() && !entries()}>
+            <Txt tone="warning">{online() ? t("worktree.listFailed") : t("failure.disconnected")}</Txt>
+          </If>
+          <If when={entries()?.length === 0}><Txt tone="3">{t("worktree.empty")}</Txt></If>
+          <If when={entries()?.length}>
             <Txt size="small" tone="3">{t("worktree.bulk.description")}</Txt>
             <View class="overflow-hidden rounded-(--radius-row) border border-line-1">
-              <Each of={bulk()?.entries ?? []} key={(entry) => entry.path}>
+              <Each of={entries() ?? []} key={(entry) => entry.path}>
                 {(entry) => <SettingRow title={entry().branch ?? t("worktree.branchUnknown")} description={entry().path}
                   detail={<Txt size="small" tone={entry().ticket ? "destructive" : "3"}>{entry().ticket ? t("worktree.bulk.willRemove")
                     : protectionText(entry().reason) || t("worktree.bulk.willKeep")}</Txt>} />}

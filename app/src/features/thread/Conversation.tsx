@@ -425,7 +425,7 @@ export function Conversation() {
         <NavRail anchors={anchors()} active={active()} onJump={jump} />
       </If>
       <If when={away()}>
-        <View class="absolute inset-x-0 bottom-2 z-20 items-center" style={{ pointerEvents: "box-none" }}>
+        <View class="absolute inset-x-0 z-20 items-center" style={{ pointerEvents: "box-none", bottom: 8 + scope.noticeRoom() }}>
           <Pop>
           <FloatingIconButton
             icon="arrow-down"

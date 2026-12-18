@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 import argparse
 from datetime import datetime, timezone
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler
 import json
 import shlex
 from pathlib import Path
+from socketserver import TCPServer
 from urllib.parse import parse_qs, urlsplit
 
 REPO = "s1-test/demo"
@@ -736,6 +737,8 @@ class GitHubHandler(BaseHTTPRequestHandler):
         operation = payload.get("operationName") if url.path == "/graphql" else None
         route = routes.get(f"{key} {operation}", routes.get(key))
         if route is not None:
+            if "query" in route and parse_qs(url.query) != route["query"]:
+                raise FixtureError(422, "Unexpected fixture query")
             repo.values.update(route.get("set", {}))
             body = repo.values[route["from"]] if "from" in route else route.get("body")
             return route.get("status", 200), body, route.get("headers")
@@ -828,13 +831,20 @@ class GitHubHandler(BaseHTTPRequestHandler):
     do_DELETE = dispatch
 
 
+class GitHubServer(TCPServer):
+    def __init__(self, state_path):
+        super().__init__(("127.0.0.1", 0), GitHubHandler)
+        self.state_path = state_path
+        host, port = self.server_address
+        self.origin = f"http://{host}:{port}"
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("state", type=Path)
     args = parser.parse_args()
-    with HTTPServer(("127.0.0.1", 0), GitHubHandler) as server:
-        server.state_path = args.state
-        print(f"http://127.0.0.1:{server.server_port}", flush=True)
+    with GitHubServer(args.state) as server:
+        print(server.origin, flush=True)
         server.serve_forever()
 
 

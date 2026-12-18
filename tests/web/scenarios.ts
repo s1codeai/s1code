@@ -2,6 +2,15 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { activeThread, type Snapshot } from "./checkout";
 import { call } from "./daemon";
 
+export async function clickAndWaitForHistory(item: Locator) {
+  await Promise.all([
+    item.page().evaluate(() => new Promise<void>((resolve) => {
+      window.addEventListener("popstate", () => resolve(), { once: true });
+    })),
+    item.click(),
+  ]);
+}
+
 export async function pickScenario(page: Page, model: string, trigger: "new-agent-menu" | "agent-menu" = "new-agent-menu") {
   await page.getByTestId("picker-open-search").click();
   await page.getByTestId("picker-search").locator("input").fill(model);

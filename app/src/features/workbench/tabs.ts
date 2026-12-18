@@ -11,15 +11,15 @@ export type TerminalPane = Extract<WorkbenchPane, { kind: "terminal" }>;
 
 type PaneLook = { icon: IconName; label: string; testID: string };
 
-export function terminalNumber(terminalId: string): number {
-  const index = workbenchPanes().filter((pane) => pane.kind === "terminal").findIndex((pane) => pane.kind === "terminal" && pane.terminalId === terminalId);
+export function terminalNumber(id: string): number {
+  const index = workbenchPanes().filter((pane) => pane.kind === "terminal").findIndex((pane) => pane.id === id);
   return Math.max(index, 0) + 1;
 }
 
 function chatLabel(pane: ChatPane): string {
   const thread = paneThread(pane);
   if (thread?.title) return thread.title;
-  return isSideChat(thread) ? t("sideChat.untitled") : t("chip.subagent");
+  return !pane.threadId || isSideChat(thread) ? t("sideChat.untitled") : t("chip.subagent");
 }
 
 export function describePane(pane: WorkbenchPane): PaneLook {
@@ -43,11 +43,11 @@ export function describePane(pane: WorkbenchPane): PaneLook {
     case "render":
       return { icon: "web", label: pane.title, testID: `tab-render-${pane.attachmentId}` };
     case "browser":
-      return { icon: "web", label: browserLabel(pane), testID: `tab-browser-${pane.tabId}` };
+      return { icon: "web", label: browserLabel(pane), testID: `tab-browser-${pane.tabId ?? pane.id}` };
     case "terminal":
-      return { icon: "terminal", label: t("terminal.numbered", { n: terminalNumber(pane.terminalId) }), testID: `tab-terminal-${pane.terminalId}` };
+      return { icon: "terminal", label: t("terminal.numbered", { n: terminalNumber(pane.id) }), testID: `tab-terminal-${pane.terminalId ?? pane.id}` };
     case "chat":
-      return { icon: isSideChat(paneThread(pane)) ? "chat" : "agent", label: chatLabel(pane), testID: `tab-chat-${pane.threadId}` };
+      return { icon: !pane.threadId || isSideChat(paneThread(pane)) ? "chat" : "agent", label: chatLabel(pane), testID: `tab-chat-${pane.threadId ?? pane.id}` };
   }
 }
 
@@ -55,9 +55,9 @@ export function paneBadge(pane: WorkbenchPane): "attention" | "busy" | null {
   if (pane.kind === "browser") {
     const page = browserPage(pane);
     if (page?.dialog) return "attention";
-    return page?.loading || page?.recording ? "busy" : null;
+    return page?.recording ? "busy" : null;
   }
-  if (pane.kind !== "chat") return null;
+  if (pane.kind !== "chat" || !pane.threadId) return null;
   if (paneThread(pane)?.pendingRequest || paneThread(pane)?.waitingOnUser || hasApproval(pane)) return "attention";
   return paneThread(pane)?.busy ? "busy" : null;
 }

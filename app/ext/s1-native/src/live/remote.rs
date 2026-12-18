@@ -269,18 +269,15 @@ pub async fn reconcile(force: bool) -> ActionResult {
     result.map_or_else(ActionResult::ok, ActionResult::failed)
 }
 
-#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+#[derive(Clone, JsObject)]
 pub struct IncomingPairing {
-    pub preview: PairingPreview,
+    pub link: String,
     pub clean_url: Option<String>,
 }
 
-pub async fn open_incoming(raw: String) -> Option<IncomingPairing> {
-    let (invite, clean_url) = remote::incoming_pairing(&raw)?;
-    Some(IncomingPairing {
-        preview: preview(invite, None, None).await,
-        clean_url,
-    })
+pub fn open_incoming(raw: &str) -> Option<IncomingPairing> {
+    let (link, clean_url) = remote::incoming_pairing(raw)?;
+    Some(IncomingPairing { link, clean_url })
 }
 
 pub async fn preview(

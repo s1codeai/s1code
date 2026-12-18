@@ -7,7 +7,7 @@ import { activeThread, openSeededThread } from "./checkout";
 import { call, startPeer } from "./daemon";
 import { newChatOn } from "./pairing";
 import { hostThatLeaves } from "./outage";
-import { scenarioTest as test } from "./scenarios";
+import { clickAndWaitForHistory, scenarioTest as test } from "./scenarios";
 
 const server = createServer((req, res) => {
   res.setHeader("Content-Type", "text/html; charset=utf-8");
@@ -85,6 +85,8 @@ test.afterAll(async () => {
   await closed;
 });
 
+const browserTabs = (page: Page) => page.getByTestId(/^tab-browser-web_[A-Z0-9]+$/);
+
 async function openPage(page: Page, path = "") {
   const id = (key: string) => page.getByTestId(key);
   await id("details-browser").click();
@@ -98,7 +100,7 @@ async function openPage(page: Page, path = "") {
 async function expectPage(page: Page) {
   const id = (key: string) => page.getByTestId(key);
   await expect(id("browser-location")).toContainText(new URL(url).host, { timeout: 12000 });
-  await expect(page.getByTestId(/^tab-browser-web_/)).toContainText("Browser fixture");
+  await expect(browserTabs(page)).toContainText("Browser fixture");
   await expect(id("browser-frame")).toBeVisible();
   await expect(id("browser-annotate")).toBeEnabled();
   await expect(id("browser-keyboard")).toBeAttached();
@@ -111,6 +113,67 @@ async function pickButton(page: Page, name: string) {
   await expect(page.getByTestId("browser-chip-1")).toHaveAttribute("aria-label", `button · ${name}`);
   await expect(page.getByTestId("browser-note-input").locator("textarea")).toBeFocused();
 }
+
+test("the browser accepts an address before the host opens a tab", async ({ page, startChat }) => {
+  const open = Promise.withResolvers<() => void>();
+  const attach = Promise.withResolvers<() => void>();
+  const navigations: string[] = [];
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    route.onMessage((data) => {
+      const { op, params } = JSON.parse(String(data));
+      if (op === "browser.open") return open.resolve(() => server.send(data));
+      if (op === "browser.attach") return attach.resolve(() => server.send(data));
+      if (op === "browser.act" && params.action.type === "navigate") navigations.push(params.action.address);
+      server.send(data);
+    });
+  });
+  await startChat("attach", "Open a slow browser");
+  await page.getByTestId("details-browser").click();
+  const start = await open.promise;
+  const address = page.getByTestId("browser-address").locator("input");
+  await expect(page.getByTestId("browser-toolbar")).toBeVisible();
+  await expect(address).toBeEditable();
+  await address.fill(url);
+  start();
+  const connect = await attach.promise;
+  await expect(address).toBeFocused();
+  await expect(address).toHaveValue(url);
+  await address.press("Enter");
+  await expect(address).toHaveValue(url);
+  await expect(page.getByTestId("browser-message")).toHaveCount(0);
+  connect();
+  await expectPage(page);
+  expect(navigations).toEqual([url]);
+});
+
+test("submitting an address before opening survives a tab switch without taking focus back", async ({ page, startChat }) => {
+  const open = Promise.withResolvers<() => void>();
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    route.onMessage((data) => {
+      if (JSON.parse(String(data)).op === "browser.open") open.resolve(() => server.send(data));
+      else server.send(data);
+    });
+  });
+  await startChat("attach", "Open a page in the background");
+  await page.getByTestId("details-browser").click();
+  const start = await open.promise;
+  const address = page.getByTestId("browser-address").locator("input");
+  await address.fill(url);
+  await address.press("Enter");
+  await expect(address).toHaveValue(url);
+  await page.getByTestId("workbench-add-trigger").click();
+  await page.getByTestId("add-files").click();
+  const files = page.getByTestId("tab-files");
+  await expect(files).toHaveAttribute("aria-selected", "true");
+  start();
+  const browser = browserTabs(page);
+  await expect(browser).toBeVisible();
+  await expect(files).toHaveAttribute("aria-selected", "true");
+  await browser.click();
+  await expectPage(page);
+});
 
 test("browser settings persist a named profile, link handling, project overrides and recording defaults", async ({ page, baseURL }) => {
   const id = (key: string) => page.getByTestId(key);
@@ -138,7 +201,7 @@ test("browser settings persist a named profile, link handling, project overrides
   await id("setting-browser-fps-fps60").click();
   await expect(id("setting-browser-fps")).toContainText("60 fps");
   await id("setting-browser-links").click();
-  await id("setting-browser-links-system").click();
+  await clickAndWaitForHistory(id("setting-browser-links-system"));
   await expect(id("setting-browser-links")).toContainText("System browser");
   await page.reload();
   await id("nav-settings").click();
@@ -505,7 +568,7 @@ test("annotation shortcuts adjust the target, let Space operate the page and pre
   await expect(id("browser-toolbar")).toContainText("Release Space");
   await expect(id("browser-selection")).toHaveCount(0);
   await surface.click({ position: point });
-  await expect(page.getByTestId(/^tab-browser-web_/)).toContainText("Interacted");
+  await expect(browserTabs(page)).toContainText("Interacted");
   await page.keyboard.up("Space");
   await expect(id("browser-toolbar")).toContainText("Hold Space");
   await surface.click({ position: point });
@@ -521,7 +584,7 @@ test("annotation shortcuts adjust the target, let Space operate the page and pre
   await expect(id("browser-toolbar")).toContainText("Release Space");
   await surface.hover({ position: { x: 380, y: 400 } });
   await page.mouse.wheel(0, 108);
-  await expect(page.getByTestId(/^tab-browser-web_/)).toContainText("Scrolled");
+  await expect(browserTabs(page)).toContainText("Scrolled");
   await page.keyboard.up("Space");
   await expect(pin).toBeVisible();
   await expect(pin.locator("..")).toHaveCSS("top", `${Math.round(start.y - (await surface.boundingBox())!.y) - 108}px`);
@@ -532,6 +595,28 @@ test("annotation shortcuts adjust the target, let Space operate the page and pre
   await id("browser-notes-clear").click();
   await expect(id("browser-send-all")).toBeHidden();
   await id("close-workbench").click();
+});
+
+test("a page still loading at the previous size does not briefly accept keyboard focus", async ({ page, startChat }) => {
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    server.onMessage((data) => {
+      const frame = JSON.parse(String(data));
+      if (frame.event?.page?.title === "Over Next page") {
+        frame.event.page.loading = true;
+        route.send(JSON.stringify(frame));
+      } else route.send(data);
+    });
+  });
+  await startChat("attach", "Keep the keyboard on the current viewport");
+  await openPage(page, "preview-loading");
+  await page.getByTestId("browser-surface").hover({ position: { x: 60, y: 170 } });
+  await expect(page.getByTestId("browser-refresh")).toHaveAccessibleName("Stop loading");
+  const stage = page.getByTestId("browser-stage");
+  const height = (await stage.boundingBox())!.height;
+  await page.setViewportSize({ width: 1200, height: 700 });
+  await expect(stage).toHaveCSS("height", `${height - 100}px`);
+  await expect(page.getByTestId("browser-keyboard")).toHaveCount(0);
 });
 
 test("a narrow panel annotates the current page frame without stretching the last desktop frame", async ({ page, baseURL, startChat }) => {
@@ -644,7 +729,7 @@ test("a pointer move between two wheel events preserves the entire scroll distan
     node.dispatchEvent(new MouseEvent("mousemove", point));
     node.dispatchEvent(new WheelEvent("wheel", { ...point, deltaY: 28 }));
   });
-  await expect(page.getByTestId(/^tab-browser-web_[A-Z0-9]+$/)).toContainText("Moved 65");
+  await expect(browserTabs(page)).toContainText("Moved 65");
   await page.getByTestId("close-workbench").click();
 });
 
@@ -656,7 +741,7 @@ test("a native dropdown exposes its choices and updates the page title", async (
   await expect(page.getByTestId("browser-option-2")).toContainText("中文");
   await expect(page.getByTestId("browser-option-3")).toHaveCount(0);
   await page.getByTestId("browser-option-2").click();
-  await expect(page.getByTestId(/^tab-browser-web_[A-Z0-9]+$/)).toContainText("中文");
+  await expect(browserTabs(page)).toContainText("中文");
   await page.getByTestId("close-workbench").click();
 });
 
@@ -888,7 +973,7 @@ test.describe("High-density browser surfaces", () => {
     const id = (key: string) => page.getByTestId(key);
     await startChat("attach", title);
     await openPage(page, "preview-0");
-    const tabs = page.getByTestId(/^tab-browser-web_[A-Z0-9]+$/);
+    const tabs = browserTabs(page);
     const follow = async (label: string, y: number) => {
       await expect(id("browser-refresh")).toHaveAccessibleName("Reload");
       await expect(tabs.last()).toContainText("Browser fixture");

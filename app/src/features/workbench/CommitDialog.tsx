@@ -5,6 +5,7 @@ import { Button } from "../../ui/Button";
 import { Checkbox } from "../../ui/Checkbox";
 import { Dialog, DialogNotice } from "../../ui/Dialog";
 import { Icon } from "../../ui/Icon";
+import { SkeletonBar } from "../../ui/Skeleton";
 import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
 import { tn } from "../../i18n/format";
@@ -142,10 +143,14 @@ export function CommitDialog(props: { git: GitActionsState }) {
                 <Checkbox label={t("git.action.includeAll")} checked={git.allSelected()} indeterminate={git.selected().length > 0 && !git.allSelected()} disabled={git.busy()}
                   testID="git-include-all" onChange={(checked) => git.selected.set(checked ? git.files().map((file) => file.path) : [])} />
               </If>
-              <Txt size="small" tone="3">
-                {git.files().length === 0 ? t("git.action.noChanges")
-                  : tn("git.action.fileCount", git.files().length, { selected: git.selected().length, total: git.files().length })}
-              </Txt>
+              <If when={git.readingFiles()} else={
+                <If when={!git.fileError()}>
+                  <Txt size="small" tone="3">
+                    {git.files().length === 0 ? t("git.action.noChanges")
+                      : tn("git.action.fileCount", git.files().length, { selected: git.selected().length, total: git.files().length })}
+                  </Txt>
+                </If>
+              }><SkeletonBar class="h-2 w-24" /></If>
               <If when={git.target()?.cwd} else={<View class="flex-1" />}>
                 {(root) => <Txt size="small" tone="4" grow testID="git-commit-folder" lines={1} middle>{shortPath(root())}</Txt>}
               </If>
@@ -153,6 +158,12 @@ export function CommitDialog(props: { git: GitActionsState }) {
                 <DiffCounts added={totals().added} removed={totals().removed} showZero />
               </If>
             </View>
+            <If when={git.fileError()}>
+              {(error) => <View class="flex-row items-center gap-2">
+                <Txt grow size="small" tone="warning">{error()}</Txt>
+                <Button label={t("files.retry")} disabled={git.readingFiles()} onPress={() => git.retryFiles()} />
+              </View>}
+            </If>
             <If when={git.files().length > 0}>
               <Scroll scrollbar={scrollbarTheme} smoothWheel class="max-h-[196px]">
                 <VirtualRows each={git.files()} keyExtractor={(file) => file.path} estimatedItemSize={28} contentClass="gap-px">

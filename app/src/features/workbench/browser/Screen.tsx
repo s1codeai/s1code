@@ -7,7 +7,6 @@ import type { BrowserAction } from "../../../store/browser";
 import type { BrowserChoices, BrowserPageView, BrowserPoint } from "../../../store/types";
 import { ContextMenu, MenuItem } from "../../../ui/Menu";
 import { BrowserKeyboard } from "../../../ui/BrowserControls";
-import { Spinner } from "../../../ui/motion";
 import { Txt } from "../../../ui/Txt";
 import { Pins, SelectionMarks } from "./Annotations";
 import { NoteEditor } from "./NoteEditor";
@@ -142,9 +141,6 @@ export function Screen(props: { feed: BrowserFeed; page: BrowserPageView; notes:
           <If when={feed.frame()}>
             {(src) => <Image testID="browser-frame" src={src()} placeholder={feed.shown()} class="h-full w-full"
               fadeDuration={0} style={{ objectFit: "contain" }} onLoad={feed.loaded} onError={feed.failed} />}
-          </If>
-          <If when={!feed.shown()}>
-            <View class="absolute inset-0 items-center justify-center bg-background"><Spinner /></View>
           </If>
           <If when={props.page.owner === "agent" ? feed.pointer() : undefined}>
             {(pointer) => (

@@ -13,7 +13,7 @@ import { providerChecking, providerSummary, providerVersion } from "./status";
 
 export type BuiltIn = typeof drivers[number];
 
-const installGuides: Record<BuiltIn, string> = {
+export const installGuides: Record<BuiltIn, string> = {
   claude: "https://code.claude.com/docs/en/overview",
   codex: "https://learn.chatgpt.com/docs/cli",
   agy: "https://antigravity.google/docs/cli/tutorial",
