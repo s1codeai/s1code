@@ -8,7 +8,7 @@ import { reportAsync } from "../../../shared/feedback";
 import { targetRow } from "../navigation";
 import { SettingsScope, settingsMachineChoice } from "../SettingsScope";
 import { usageSettingsRequest } from "../../../shared/dialogs";
-import { isInterrupted, settingsIn } from "../../../store/session";
+import { hasPermission, isInterrupted, settingsIn } from "../../../store/session";
 import type { UsageView } from "../../../store/types";
 import { refreshUsageLimits, usageSummary } from "../../../store/workbench";
 import { isNarrow } from "../../../ui/layout";
@@ -55,7 +55,7 @@ export function UsagePage() {
   });
 
   async function readLimits(fresh: boolean) {
-    const ids = reachable().map((env) => env.envId);
+    const ids = reachable().map((env) => env.envId).filter((id) => hasPermission(id, "providersManage"));
     now.set(Date.now());
     await Promise.all(ids.map((envId) => {
       const reply = refreshUsageLimits(envId, fresh);
@@ -167,7 +167,7 @@ export function UsagePage() {
       reachable={reachable()}
       reading={reading()}
       dimmed={dimmed()}
-      limitsLoading={reachable().some((env) => !checked().includes(env.envId))}
+      limitsLoading={reachable().some((env) => hasPermission(env.envId, "providersManage") && !checked().includes(env.envId))}
       refreshing={refresh.busy()}
       onRefresh={() => void refresh()}
       now={now()}

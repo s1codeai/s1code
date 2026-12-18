@@ -2,7 +2,7 @@ import { t } from "nsh/i18n";
 import { persist } from "../../../shared/feedback";
 import { pickerSelection, type SelectionResolver } from "../../../store/models";
 import { agentsIn } from "../../../store/session";
-import { scopedSettings, settingsOnline, settingsTarget } from "../../environments/target";
+import { scopedSettings, settingsWritable, settingsTarget } from "../../environments/target";
 import { updateSettingsIn } from "../../../store/settings";
 import type { ModelSelectionView, SourceControlWritingStyleMode } from "../../../store/types";
 import { SettingGroup } from "../../../ui/Setting";
@@ -53,7 +53,7 @@ function TextModelRow(props: {
     const agent = first();
     return agent && resolveTextModel(agent.agentId, agent.textModel ?? undefined);
   };
-  const available = () => !!first() && settingsOnline();
+  const available = () => !!first() && settingsWritable();
   const save = (selection?: ModelSelectionView) => updateSettingsIn(settingsTarget(), {
     [props.field]: selection ? {
       agent_id: selection.agentId,
@@ -65,7 +65,7 @@ function TextModelRow(props: {
     <Row
       entry={props.entry}
       description={props.description}
-      reset={{ visible: !!props.selection, disabled: !settingsOnline(), save: () => save() }}
+      reset={{ visible: !!props.selection, disabled: !settingsWritable(), save: () => save() }}
     >
       <If when={available()} else={<Txt size="small" tone="3">{props.selection?.modelId ?? props.fallback}</Txt>}>
         <ModelPicker
@@ -101,7 +101,7 @@ export function CommitWriting() {
         description={descriptions[mode()]()}
         reset={{
           visible: mode() !== "repoConventions" || !!instructions(),
-          disabled: !settingsOnline(),
+          disabled: !settingsWritable(),
           save: () => updateSettingsIn(settingsTarget(), { source_control_writing_style: { mode: "repo_conventions", custom_instructions: "" } }),
         }}
         body={mode() === "custom" ? (
@@ -112,7 +112,7 @@ export function CommitWriting() {
             label={t("settings.commit.custom")}
             placeholder={t("settings.commit.customPlaceholder")}
             value={instructions()}
-            disabled={!settingsOnline()}
+            disabled={!settingsWritable()}
             onCommit={(value) => persist(updateSettingsIn(settingsTarget(), { source_control_writing_style: { custom_instructions: value } }))}
           />
         ) : undefined}
@@ -121,7 +121,7 @@ export function CommitWriting() {
           testID="setting-commit-style"
           label={style.label()}
           value={mode()}
-          disabled={!settingsOnline()}
+          disabled={!settingsWritable()}
           options={[
             { value: "repoConventions", label: t("settings.commit.repository") },
             { value: "conventionalCommits", label: t("settings.commit.conventional") },
@@ -135,11 +135,11 @@ export function CommitWriting() {
         testID="setting-review-guides"
         description={t("settings.commit.reviewGuidesHint")}
         checked={scopedSettings().reviewGuidesEnabled}
-        disabled={!settingsOnline()}
+        disabled={!settingsWritable()}
         save={(value) => updateSettingsIn(settingsTarget(), { review_guides_enabled: value })}
         reset={{
           visible: scopedSettings().reviewGuidesEnabled,
-          disabled: !settingsOnline(),
+          disabled: !settingsWritable(),
           save: () => updateSettingsIn(settingsTarget(), { review_guides_enabled: false }),
         }}
       />
@@ -150,7 +150,7 @@ export function CommitWriting() {
           testID="setting-follow-pr-templates"
           description={t("settings.commit.followPrTemplatesHint")}
           checked={scopedSettings().followChangeRequestTemplates}
-          disabled={!settingsOnline()}
+          disabled={!settingsWritable()}
           save={(value) => updateSettingsIn(settingsTarget(), { source_control_writing_style: { follow_change_request_templates: value } })}
         />
         <TextModelRow

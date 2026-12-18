@@ -1,6 +1,7 @@
 import { computed, signal, untracked, windowSize } from "nsh";
 import { t } from "nsh/i18n";
 import { shareInFlight, watch } from "../../../lib/reactive";
+import { browserAccessHint } from "../../../shared/browser";
 import { askConfirm } from "../../../shared/confirm";
 import { report } from "../../../shared/feedback";
 import { workbenchWidthValue } from "../../../shared/layout";
@@ -8,9 +9,9 @@ import {
   activeWorkbenchPane, browserPane, putBrowserPane, recentPaneIds, removePanes, workbenchActiveId, workbenchOpen,
   workbenchOwner, workbenchPanes, type BrowserPane, type WorkbenchPane,
 } from "../../../shared/panes";
-import { browserClose, browserList, browserOpen, listenBrowser, supportsBrowser } from "../../../store/browser";
+import { browserClose, browserList, browserOpen, listenBrowser } from "../../../store/browser";
 import { currentThread } from "../../../store/selection";
-import { isOnline, settingsIn, threadKey } from "../../../store/session";
+import { settingsIn, threadKey } from "../../../store/session";
 import type { BrowserHit, BrowserPageView, BrowserPoint, ThreadRef } from "../../../store/types";
 
 export type BrowserMark = {
@@ -52,9 +53,7 @@ export function paneFor(pane: WorkbenchPane | null): BrowserPane | null {
 }
 
 export function browserBlocked(thread: ThreadRef) {
-  if (!isOnline(thread.envId)) return t("failure.disconnected");
-  if (!supportsBrowser(thread.envId)) return t("browser.unsupported");
-  return null;
+  return browserAccessHint(thread.envId);
 }
 
 function learn(ref: ThreadRef, page: BrowserPageView): BrowserPane {

@@ -1,6 +1,6 @@
 use crate::{
     bridge::Bridge,
-    codes::FailureCode,
+    codes::{AccessLevel, FailureCode},
     rpc::{self, Fallible},
     view::env::RouteNetwork,
 };
@@ -16,6 +16,7 @@ pub struct HostAccessView {
     pub network_access: NetworkAccessView,
     pub endpoints: Vec<ShareEndpointView>,
     pub can_configure_serve: bool,
+    pub can_manage_devices: bool,
     pub links: Vec<PairingLinkView>,
     pub clients: Vec<AuthorizedClientView>,
     pub scopes: Vec<String>,
@@ -55,13 +56,6 @@ pub struct PairingLinkView {
     pub access: AccessLevel,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, PropEnum)]
-pub enum AccessLevel {
-    ReadOnly,
-    Standard,
-    Custom,
-}
-
 #[derive(Clone, PartialEq, JsObject)]
 pub struct AuthorizedClientView {
     pub id: String,
@@ -80,24 +74,10 @@ impl Bridge<String> for Scope {
         self.as_str().into()
     }
 }
-fn access_level(scopes: &[Scope]) -> AccessLevel {
-    let read_only = Grants::read_only();
-    if scopes.iter().all(|scope| read_only.contains(*scope)) {
-        return AccessLevel::ReadOnly;
-    }
-    if Grants::standard()
-        .scopes()
-        .iter()
-        .all(|scope| scopes.contains(scope))
-    {
-        return AccessLevel::Standard;
-    }
-    AccessLevel::Custom
-}
 impl From<PendingLink> for PairingLinkView {
     fn from(link: PendingLink) -> Self {
         Self {
-            access: access_level(&link.scopes),
+            access: Grants::from_scopes(&link.scopes).level().into(),
             id: link.id,
             label: link.label,
             created_at: link.created_at.bridge(),
@@ -114,7 +94,7 @@ impl Bridge<PairingLinkView> for PendingLink {
 impl From<AuthorizedClient> for AuthorizedClientView {
     fn from(client: AuthorizedClient) -> Self {
         Self {
-            access: access_level(&client.scopes),
+            access: Grants::from_scopes(&client.scopes).level().into(),
             id: client.id,
             name: client.name,
             paired_at: client.paired_at.bridge(),
@@ -196,6 +176,7 @@ pub async fn snapshot(env: &str) -> HostAccessView {
                 })
                 .collect(),
             can_configure_serve: s.can_configure_serve,
+            can_manage_devices: s.scopes.contains(&Scope::AccessWrite),
             links: s.links.bridge(),
             clients: s.clients.bridge(),
             scopes: s.scopes.bridge(),

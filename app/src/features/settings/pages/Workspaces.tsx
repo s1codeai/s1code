@@ -4,7 +4,7 @@ import { computed, View } from "nsh";
 import { t } from "nsh/i18n";
 import { desktopText } from "../../../i18n/locale";
 import { Row, SelectRow, settingText, SwitchRow, Target } from "../rows";
-import { agentOf, agentsIn, environmentOf, isOnline, LOCAL, projectKey, settingsIn } from "../../../store/session";
+import { agentOf, agentsIn, environmentOf, hasPermission, LOCAL, projectKey, settingsIn } from "../../../store/session";
 import { saveWorktreesDirectory, updateSettingsIn } from "../../../store/settings";
 import { setProjectAgent, setProjectSparsePatterns } from "../../../store/threads";
 import type { FailureCode, ProjectView, WorktreeSubmodules } from "../../../store/types";
@@ -24,7 +24,7 @@ import { finishWorkspaceRename, removeWorkspace } from "../../sidebar/actions";
 import { WorktreeManagement, worktreeRows } from "./WorktreeManagement";
 import { BranchNaming, branchNamingEntry } from "./BranchNaming";
 import { openRepositorySettings, openSetting, targetRow } from "../navigation";
-import { scopedSettings, setProjectSettingsTarget, settingsOnline, settingsProject, settingsProjectId, settingsProjects, settingsTarget } from "../../environments/target";
+import { scopedSettings, setProjectSettingsTarget, settingsWritable, settingsProject, settingsProjectId, settingsProjects, settingsTarget } from "../../environments/target";
 import { StartFromOriginRow, startFromOriginEntry } from "./Chat";
 import { SettingsScope } from "../SettingsScope";
 import { SettingDisclosure } from "../SettingDisclosure";
@@ -86,7 +86,7 @@ function WorkspaceRow(props: { project: ProjectView }) {
         testID={`workspace-${props.project.projectId}-agent`}
         label={t("settings.workspace.agent")}
         value={props.project.defaultAgentId ?? ""}
-        disabled={!isOnline(props.project.envId)}
+        disabled={!hasPermission(props.project.envId, "operate")}
         options={[
           { value: "", label: fallbackAgent() ? t("settings.workspace.agentDefaultNamed", { agent: fallbackAgent() }) : t("settings.workspace.agentDefault") },
           ...agentsIn(props.project.envId)
@@ -101,7 +101,7 @@ function WorkspaceRow(props: { project: ProjectView }) {
         width="narrow"
         trigger={<MenuIconTrigger icon="more" size={26} iconSize={14} testID={`workspace-${props.project.projectId}-more`} />}
       >
-        <MenuItem label={t("settings.workspace.rename")} disabled={!isOnline(props.project.envId)} onSelect={() => startRename(projectKey(props.project), "settings")} />
+        <MenuItem label={t("settings.workspace.rename")} disabled={!hasPermission(props.project.envId, "operate")} onSelect={() => startRename(projectKey(props.project), "settings")} />
         <If when={props.project.envId === LOCAL}>
           <MenuItem label={desktopText("settings.workspace.reveal")} onSelect={() => reveal(props.project.workspaceRoot)} />
         </If>
@@ -114,7 +114,7 @@ function WorkspaceRow(props: { project: ProjectView }) {
         <MenuSeparator />
         <MenuItem
           label={t("settings.workspace.remove")}
-          disabled={!isOnline(props.project.envId)}
+          disabled={!hasPermission(props.project.envId, "operate")}
           onSelect={() => void removeWorkspace(props.project)}
           testID={`workspace-${props.project.projectId}-remove`}
         />
@@ -128,10 +128,10 @@ function SparsePatternsRow(props: { project: ProjectView }) {
   const save = (path: string | null) => setProjectSparsePatterns(props.project, path);
   return (
     <Row entry={entry()} description={t("settings.workspace.sparsePatternsHint")}
-      reset={{ visible: !!props.project.worktreeSparsePatternsPath, disabled: !settingsOnline(), save: () => save(null) }}>
+      reset={{ visible: !!props.project.worktreeSparsePatternsPath, disabled: !hasPermission(props.project.envId, "operate"), save: () => save(null) }}>
       <TextField testID="setting-worktree-sparse-patterns" label={entry().label()}
         value={props.project.worktreeSparsePatternsPath ?? ""} placeholder={t("settings.workspace.sparsePatternsPlaceholder")}
-        mono width="small" disabled={!isOnline(props.project.envId)} onCommit={(value) => persist(save(value.trim() || null))} />
+        mono width="small" disabled={!hasPermission(props.project.envId, "operate")} onCommit={(value) => persist(save(value.trim() || null))} />
     </Row>
   );
 }
@@ -140,10 +140,10 @@ function WorktreeLocation() {
   const locationFailure = (code: FailureCode | null | undefined) =>
     code === "invalidParams" ? t("settings.worktree.invalidLocation") : failureText(code);
   const commit = (value: string) => {
-    if (settingsOnline()) persist(saveWorktreesDirectory(settingsTarget(), value), locationFailure);
+    if (settingsWritable()) persist(saveWorktreesDirectory(settingsTarget(), value), locationFailure);
   };
   const reset = () => {
-    if (settingsOnline()) persist(saveWorktreesDirectory(settingsTarget(), ""), locationFailure);
+    if (settingsWritable()) persist(saveWorktreesDirectory(settingsTarget(), ""), locationFailure);
   };
   return (
     <SettingGroup label={t("settings.worktree.creation")}>
@@ -155,7 +155,7 @@ function WorktreeLocation() {
           value={scopedSettings().worktreesDirectory}
           width="small"
           mono
-          disabled={!settingsOnline()}
+          disabled={!settingsWritable()}
           onCommit={commit}
         />
         <If when={scopedSettings().worktreesDirectory !== ""}>
@@ -163,7 +163,7 @@ function WorktreeLocation() {
             label={t("settings.worktree.reset")}
             accessibilityLabel={t("settings.worktree.resetLocation")}
             testID="worktrees-location-reset"
-            disabled={!settingsOnline()}
+            disabled={!settingsWritable()}
             onPress={reset}
           />
         </If>
@@ -175,7 +175,7 @@ function WorktreeLocation() {
           description={t("settings.worktree.submodulesHint")}
           testID="setting-worktree-submodules"
           value={scopedSettings().worktreeSubmodules}
-          disabled={!settingsOnline()}
+          disabled={!settingsWritable()}
           options={[
             { value: "recursive", label: t("settings.worktree.submodulesRecursive") },
             { value: "topLevel", label: t("settings.worktree.submodulesTopLevel") },
@@ -193,11 +193,11 @@ function CloneLocation() {
     <SettingGroup label={t("clone.group")}>
       <Row entry={cloneBase} description={t("clone.baseDirectoryHint")}>
         <TextField testID="setting-clone-base" label={cloneBase.label()} placeholder={t("clone.basePlaceholder")}
-          width="small" mono value={scopedSettings().addProjectBaseDirectory} disabled={!settingsOnline()}
+          width="small" mono value={scopedSettings().addProjectBaseDirectory} disabled={!settingsWritable()}
           onCommit={(directory) => persist(updateSettingsIn(settingsTarget(), { add_project_base_directory: directory }))} />
       </Row>
       <SwitchRow entry={cloneLayout} testID="setting-clone-host-folders" description={t("clone.hostFoldersHint")}
-        checked={scopedSettings().ghqCloneLayout} disabled={!settingsOnline()}
+        checked={scopedSettings().ghqCloneLayout} disabled={!settingsWritable()}
         save={(enabled) => updateSettingsIn(settingsTarget(), { ghq_clone_layout: enabled })} />
     </SettingGroup>
   );
@@ -217,7 +217,7 @@ export function WorkspacesPage() {
         description={t("settings.workspacesHint")}
         trailing={
           <Target entry={addWorkspace}>
-            <Button variant="outline" icon="plus" label={addWorkspace.label()} disabled={!settingsOnline() || settingsProjectId() !== null} onPress={() => addProjectIn(settingsTarget())} testID="workspace-add" />
+            <Button variant="outline" icon="plus" label={addWorkspace.label()} disabled={!hasPermission(settingsTarget(), "operate") || settingsProjectId() !== null} onPress={() => addProjectIn(settingsTarget())} testID="workspace-add" />
           </Target>
         }
       />

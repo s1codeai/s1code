@@ -1,7 +1,7 @@
 import { platform, View } from "nsh";
 import { t } from "nsh/i18n";
 import { Row, SelectRow, settingText, type SettingEntry } from "../rows";
-import { agentsIn } from "../../../store/session";
+import { agentsIn, hasPermission } from "../../../store/session";
 import { saveChatDefaults, type ChatDefaultsPatch } from "../../../store/settings";
 import { setProjectAgent } from "../../../store/threads";
 import type { ActionResult, FollowUp, PermissionMode } from "../../../store/types";
@@ -13,7 +13,7 @@ import { supportedMode } from "../../composer/permission";
 import { persist } from "../../../shared/feedback";
 import { sendShortcuts } from "../../../shared/shortcuts";
 import { keyParts } from "../../../ui/keys";
-import { scopedSettings, settingsOnline, settingsProject, settingsProjectId, settingsTarget } from "../../environments/target";
+import { scopedSettings, settingsWritable, settingsProject, settingsProjectId, settingsTarget } from "../../environments/target";
 import { SettingsScope } from "../SettingsScope";
 import { defaultPrefs, prefs, setPref } from "../prefs";
 
@@ -55,6 +55,7 @@ type DefaultRowProps<V extends string> = {
   currentLabel?: (value: V) => string;
   projectValue?: V | null;
   machineOnly?: boolean;
+  writable?: boolean;
   reset?: { visible: boolean; disabled: boolean; save: () => Promise<ActionResult> };
   options: SelectOption<V>[];
   save: (value: V | null) => Promise<ActionResult>;
@@ -79,7 +80,7 @@ function DefaultRow<V extends string>(props: DefaultRowProps<V>) {
       description={props.description}
       reset={props.reset}
       effect={projectScoped() ? t("settings.scope.inherited", { value: label() }) : undefined}
-      disabled={!settingsOnline()}
+      disabled={!(props.writable ?? settingsWritable())}
       value={current()}
       options={options()}
       save={(value) => props.save(value === inherit ? null : value)}
@@ -121,6 +122,7 @@ function ChatDefaults() {
     <SettingGroup label={t("settings.group.newChats")}>
       <DefaultRow
         entry={rows.defaultAgent}
+        writable={settingsProjectId() ? hasPermission(settingsTarget(), "operate") : settingsWritable()}
         testID="setting-default-agent"
         machineValue={defaultAgent()}
         projectValue={settingsProject()?.defaultAgentId}
@@ -208,7 +210,7 @@ export function ChatPage() {
             testID="setting-follow-up"
             reset={{
               visible: settingsProjectId() === null && scopedSettings().followUp !== scopedSettings().defaultFollowUp,
-              disabled: !settingsOnline(),
+              disabled: !settingsWritable(),
               save: () => save({ follow_up: null }),
             }}
             machineValue={scopedSettings().followUp}

@@ -72,7 +72,14 @@ impl Host {
         let code = uuid::Uuid::new_v4().to_string();
         let soon = now + 60_000;
         store
-            .grant(&code, None, &Grants::standard(), now, soon, None)
+            .grant(
+                &code,
+                &Default::default(),
+                &Grants::standard(),
+                now,
+                soon,
+                None,
+            )
             .unwrap();
         let proof = |step: &str| Proof {
             key: device.into(),

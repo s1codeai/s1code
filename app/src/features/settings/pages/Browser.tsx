@@ -1,7 +1,7 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { task } from "../../../lib/reactive";
-import { appearanceOptions, browserProfiles, viewportOptions, zoomLevels } from "../../../shared/browser";
+import { appearanceOptions, browserAccessHint, browserProfiles, viewportOptions, zoomLevels } from "../../../shared/browser";
 import { askConfirm } from "../../../shared/confirm";
 import { failureText } from "../../../shared/failures";
 import { persist } from "../../../shared/feedback";
@@ -14,7 +14,7 @@ import { Menu, MenuIconTrigger, MenuItem } from "../../../ui/Menu";
 import { SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
-import { scopedSettings, settingsOnline, settingsProject, settingsProjectId, settingsTarget } from "../../environments/target";
+import { scopedSettings, settingsWritable, settingsProject, settingsProjectId, settingsTarget } from "../../environments/target";
 import { targetRow } from "../navigation";
 import { Row, SelectRow, settingText, SwitchRow } from "../rows";
 import { SettingDisclosure } from "../SettingDisclosure";
@@ -38,7 +38,7 @@ export const browserSettingsRows = () => Object.values(rows);
 
 const current = () => scopedSettings().browser;
 const defaults = () => scopedSettings().browserDefaults;
-const disabled = () => !settingsOnline() || !supportsBrowser(settingsTarget());
+const disabled = () => !settingsWritable() || !supportsBrowser(settingsTarget());
 const save = (patch: Parameters<typeof saveBrowserSettings>[1]) => saveBrowserSettings(settingsTarget(), patch);
 const reset = (visible: boolean, patch: Parameters<typeof saveBrowserSettings>[1]) => ({ visible, disabled: disabled(), save: () => save(patch) });
 
@@ -85,7 +85,7 @@ async function removeProfile(profile: BrowserProfileView) {
     body: t("browser.removeConfirm", { name: profile.name }),
     destructive: true,
   })) return;
-  if (settingsTarget() === env && current().profiles.some((p) => p.id === profile.id && p.name === profile.name)) {
+  if (!disabled() && settingsTarget() === env && current().profiles.some((p) => p.id === profile.id && p.name === profile.name)) {
     await persist(saveBrowserSettings(env, { kind: "remove_profile", id: profile.id }));
   }
 }
@@ -197,7 +197,7 @@ export function BrowserPage() {
       <SettingGroup label={t("browser.accessGroup")}>
         <If when={!missing()} else={<SettingRow title={t("settings.scope.unavailable")} />}>
           <SwitchRow entry={rows.access} testID="setting-browser-access" checked={override()?.enabled ?? current().agentAccess} disabled={disabled()}
-            description={!supportsBrowser(settingsTarget()) && settingsOnline() ? t("browser.unsupported") : hint()}
+            description={browserAccessHint(settingsTarget()) ?? (settingsWritable() ? hint() : t("browser.noSettingsAccess"))}
             reset={reset(!!override(), { kind: "project_access", project_id: settingsProjectId() ?? "", enabled: null })}
             save={(enabled) => {
               const project = settingsProjectId();

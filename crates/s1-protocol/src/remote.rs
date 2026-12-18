@@ -82,6 +82,25 @@ impl std::str::FromStr for Scope {
         Self::parse(value).ok_or_else(|| format!("unknown authorization scope {value}"))
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccessLevel {
+    ReadOnly,
+    Standard,
+    Custom,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionAccess {
+    pub level: AccessLevel,
+    pub access_read: bool,
+    pub access_write: bool,
+    pub relay_read: bool,
+    pub terminal_operate: bool,
+    pub files_read: bool,
+    pub diagnostics: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Grants(Vec<Scope>);
 impl Grants {
@@ -123,6 +142,27 @@ impl Grants {
     }
     pub fn contains(&self, scope: Scope) -> bool {
         self.0.contains(&scope)
+    }
+    pub fn level(&self) -> AccessLevel {
+        let read_only = Self::read_only();
+        if self.scopes().iter().all(|s| read_only.contains(*s)) {
+            AccessLevel::ReadOnly
+        } else if Self::standard().scopes().iter().all(|s| self.contains(*s)) {
+            AccessLevel::Standard
+        } else {
+            AccessLevel::Custom
+        }
+    }
+    pub fn access(&self) -> SessionAccess {
+        SessionAccess {
+            level: self.level(),
+            access_read: self.contains(Scope::AccessRead),
+            access_write: self.contains(Scope::AccessWrite),
+            relay_read: self.contains(Scope::RelayRead),
+            terminal_operate: self.contains(Scope::TerminalOperate),
+            files_read: self.contains(Scope::FilesRead),
+            diagnostics: self.contains(Scope::Diagnostics),
+        }
     }
     pub fn intersect(&self, requested: &Self) -> Option<Self> {
         let scopes: Vec<_> = self

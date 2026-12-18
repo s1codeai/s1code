@@ -4,6 +4,7 @@ import { formatClock } from "../../../i18n/format";
 import { task } from "../../../lib/reactive";
 import { failureText } from "../../../shared/failures";
 import { copyText, report, reportAsync } from "../../../shared/feedback";
+import { hasPermission } from "../../../store/session";
 import { cancelGitHubAppSignIn, startGitHubAppSignIn, waitGitHubAppSignIn } from "../../../store/settings";
 import type { AppDevicePromptView, AppSignInFailure, AppSignInView } from "../../../store/types";
 import { Glyph } from "../../../ui/Glyph";
@@ -111,12 +112,12 @@ export function GitHubAppSignIn(props: { envId: string; signedIn: boolean; accou
       <If when={props.signedIn} else={
         <If when={prompt()} else={
           <Button testID="github-app-sign-in" label={error() ? t("settings.githubApp.retry") : t("settings.githubApp.signIn")}
-            disabled={start.busy()} busy={start.busy()} onPress={() => void start()} />
+            disabled={!hasPermission(props.envId, "settingsWrite") || start.busy()} busy={start.busy()} onPress={() => void start()} />
         }>
           <Button testID="github-app-cancel" label={t("common.cancel")} onPress={cancel} />
         </If>
       }>
-        <Button testID="github-app-sign-out" label={t("settings.githubApp.signOut")} disabled={signOut.busy()} onPress={() => void signOut()} />
+        <Button testID="github-app-sign-out" label={t("settings.githubApp.signOut")} disabled={!hasPermission(props.envId, "settingsWrite") || signOut.busy()} onPress={() => void signOut()} />
       </If>
     </Row>
   );

@@ -1,6 +1,6 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { scopedSettings, settingsOnline, settingsTarget } from "../../environments/target";
+import { scopedSettings, settingsWritable, settingsTarget } from "../../environments/target";
 import { SettingsScope } from "../SettingsScope";
 import { saveDiffSettings } from "../../../store/settings";
 import type { DiffColorScheme, DiffSettingsView } from "../../../store/types";
@@ -25,7 +25,7 @@ export const diffSettingsRows = () => Object.values(rows);
 function reset<K extends keyof DiffSettingsView>(key: K) {
   return {
     visible: scopedSettings().diff[key] !== scopedSettings().diffDefaults[key],
-    disabled: !settingsOnline(),
+    disabled: !settingsWritable(),
     save: () => saveDiffSettings(settingsTarget(), { [key]: scopedSettings().diffDefaults[key] }),
   };
 }
@@ -39,7 +39,7 @@ function DiffSwitch(props: { field: SwitchKey; entry: SettingEntry; description:
       testID={props.testID}
       description={props.description}
       checked={scopedSettings().diff[props.field]}
-      disabled={!settingsOnline()}
+      disabled={!settingsWritable()}
       save={(value) => saveDiffSettings(settingsTarget(), { [props.field]: value })}
       reset={reset(props.field)}
     />
@@ -70,7 +70,7 @@ export function DiffsPage() {
             { value: "stacked", label: t("diff.stacked") },
             { value: "split", label: t("diff.split") },
           ]}
-          disabled={!settingsOnline()}
+          disabled={!settingsWritable()}
           save={(layout) => saveDiffSettings(settingsTarget(), { layout })}
           reset={reset("layout")}
         />
@@ -84,7 +84,7 @@ export function DiffsPage() {
             { value: "expanded", label: t("settings.diffs.expanded") },
             { value: "collapsed", label: t("settings.diffs.collapsed") },
           ]}
-          disabled={!settingsOnline()}
+          disabled={!settingsWritable()}
           save={(value) => saveDiffSettings(settingsTarget(), { filesCollapsed: value === "collapsed" })}
           reset={reset("filesCollapsed")}
         />
@@ -98,7 +98,7 @@ export function DiffsPage() {
             { value: "redGreen", label: t("settings.diffs.redGreen"), leading: () => <DiffColorSwatches scheme="redGreen" /> },
             { value: "blueOrange", label: t("settings.diffs.blueOrange"), leading: () => <DiffColorSwatches scheme="blueOrange" /> },
           ]}
-          disabled={!settingsOnline()}
+          disabled={!settingsWritable()}
           save={(colorScheme) => saveDiffSettings(settingsTarget(), { colorScheme })}
           reset={reset("colorScheme")}
         />

@@ -430,6 +430,7 @@ impl Engine {
 
     pub fn hello(&self, params: HelloParams) -> Result<HelloResult, RpcError> {
         Ok(HelloResult {
+            session_access: None,
             machine_label: Some(self.name.clone()),
             capabilities: crate::remote::CAPABILITIES,
             settings_write: true,

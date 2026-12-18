@@ -87,6 +87,8 @@ pub struct ForgeAccess {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HelloResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_access: Option<crate::remote::SessionAccess>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forge_access: Option<ForgeAccess>,
     #[serde(default)]
     pub capabilities: crate::remote::Capabilities,

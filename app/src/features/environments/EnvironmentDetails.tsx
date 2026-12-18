@@ -16,6 +16,7 @@ import type { Tone } from "../../ui/styles";
 import { copyDiagnostics, forget, moveRoute, openAddRoute, removeRoute, retry, saveSshAlias, toggleEnabled, togglePinned } from "./actions";
 import { openSharing } from "../settings/navigation";
 import { isUnlinked, routeNetworkName } from "./presentation";
+import { ConnectionPermissions } from "./Permissions";
 import { openRenameDialog } from "./RenameDialog";
 
 const hopNames: Record<ConnectionHop, () => string> = {
@@ -128,6 +129,7 @@ export function RemoteBody(props: { env: EnvironmentView }) {
         </Each>
       </View>
       <Diagnosis env={props.env} />
+      <ConnectionPermissions env={props.env} />
       <View class="gap-1">
         <Pressable shape="chip" label={t("remote.advanced")} expanded={advanced()} onPress={() => advanced.update((open) => !open)} testID={`env-advanced-${props.env.envId}`}>
           <View class="flex-row items-center gap-1">
@@ -196,8 +198,8 @@ export function MachineMenuItems(props: { env: EnvironmentView }) {
   return (
     <>
       <MenuItem icon={props.env.pinned ? "unpin" : "pin"} label={props.env.pinned ? t("env.unpin") : t("env.pin")} onSelect={() => togglePinned(props.env)} testID={`env-remote-pin-${props.env.envId}`} />
-      <MenuItem icon="rename" label={t("env.rename.action")} onSelect={() => openRenameDialog(props.env.envId)} testID={`env-remote-rename-${props.env.envId}`} />
-      <MenuItem icon="shield" label={t("settings.page.sharing")} disabled={props.env.connection !== "online"} onSelect={() => openSharing(props.env.envId)} testID={`env-remote-sharing-${props.env.envId}`} />
+      <MenuItem icon="rename" label={t("env.rename.action")} disabled={props.env.renameBlocked != null} onSelect={() => openRenameDialog(props.env.envId)} testID={`env-remote-rename-${props.env.envId}`} />
+      <MenuItem icon="shield" label={t("settings.page.sharing")} disabled={props.env.connection !== "online" || props.env.permissions?.accessRead === false} onSelect={() => openSharing(props.env.envId)} testID={`env-remote-sharing-${props.env.envId}`} />
     </>
   );
 }

@@ -1,5 +1,5 @@
 import { t } from "nsh/i18n";
-import { scopedSettings, settingsOnline, settingsTarget } from "../../environments/target";
+import { scopedSettings, settingsWritable, settingsTarget } from "../../environments/target";
 import { saveGitFetchInterval } from "../../../store/settings";
 import { persist } from "../../../shared/feedback";
 import { Button } from "../../../ui/Button";
@@ -32,7 +32,7 @@ export function GitFetchInterval() {
           value={String(scopedSettings().automaticGitFetchSeconds)}
           placeholder=""
           width="small"
-          disabled={!settingsOnline()}
+          disabled={!settingsWritable()}
           onCommit={save}
         />
         <Txt size="small" tone="3">{t("settings.gitFetchUnit")}</Txt>
@@ -40,7 +40,7 @@ export function GitFetchInterval() {
           <Txt size="small" tone="3" testID="git-fetch-off">{t("settings.autoPullOff")}</Txt>
         }>
           <Button variant="outline" label={t("settings.gitFetchTurnOff")} accessibilityLabel={t("settings.gitFetchDisable")}
-            disabled={!settingsOnline()} onPress={() => persist(saveGitFetchInterval(settingsTarget(), 0))} />
+            disabled={!settingsWritable()} onPress={() => persist(saveGitFetchInterval(settingsTarget(), 0))} />
         </If>
       </Row>
     </SettingGroup>

@@ -1,4 +1,6 @@
 import { t } from "nsh/i18n";
+import { supportsBrowser } from "../store/browser";
+import { environmentOf, isOnline } from "../store/session";
 import type { BrowserAppearance, BrowserProfileView, BrowserSettingsView, BrowserViewport } from "../store/types";
 
 export const zoomLevels = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200];
@@ -26,4 +28,10 @@ export function browserProfiles(settings: BrowserSettingsView): BrowserProfileVi
     ...settings.profiles,
     { id: "incognito", name: t("browser.private") },
   ];
+}
+
+export function browserAccessHint(envId: string): string | null {
+  if (!isOnline(envId)) return t("failure.disconnected");
+  if (supportsBrowser(envId)) return null;
+  return environmentOf(envId)?.permissions?.hostBrowser ? t("browser.noAccess") : t("browser.unsupported");
 }
