@@ -148,6 +148,8 @@ test("sharing opens its local controls without presenting an unchecked client li
 test("closing a terminal removes its tab before the host reports the foreground process", async ({ page }) => {
   const listing = Promise.withResolvers<Reply>();
   const closed = Promise.withResolvers<string>();
+  const input = Promise.withResolvers<void>();
+  const writes: { data: string; reply: Reply }[] = [];
   const terminal = { terminal_id: "term_close", thread_id: "", cwd: "/checkout" };
   await intercept(page, ({ op, params }, reply, forward) => {
     if (op === "terminal.open") {
@@ -155,6 +157,10 @@ test("closing a terminal removes its tab before the host reports the foreground 
       reply(terminal);
     } else if (op === "terminal.attach") reply({ terminal, start: 0, data: "Ready" });
     else if (op === "terminal.list") listing.resolve(reply);
+    else if (op === "terminal.write") {
+      writes.push({ data: String(params.data), reply });
+      if (writes.length === 2) input.resolve();
+    }
     else if (op === "terminal.close") {
       closed.resolve(String(params.terminal_id));
       reply({});
@@ -165,10 +171,15 @@ test("closing a terminal removes its tab before the host reports the foreground 
   await page.getByTestId("toggle-workbench").click();
   await page.getByTestId("launch-terminal").click();
   await expect(page.getByTestId("terminal-view")).toContainText("Ready");
+  await page.keyboard.press("a");
+  await page.keyboard.press("b");
+  await input.promise;
+  expect(writes.map(({ data }) => data)).toEqual(["a", "b"]);
   await page.getByTestId("tab-terminal-term_close").hover();
   await page.getByTestId("tab-terminal-term_close-close").click();
   const release = await listing.promise;
   await expect(page.getByTestId("terminal-panel")).toHaveCount(0);
+  for (const { reply } of writes) reply({});
   release([terminal]);
   expect(await closed.promise).toBe(terminal.terminal_id);
 });
