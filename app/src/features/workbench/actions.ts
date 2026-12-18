@@ -33,6 +33,7 @@ import { stageTexts, worktreeMessages } from "../thread/WorktreeSetup";
 import type { SelectionRecord } from "./selection";
 import { activeSelection } from "./selectionState";
 import { shortcuts } from "../../shared/shortcuts";
+import { nativeBrowser } from "../../store/browser";
 import { browserBlocked, closeBrowsers, newBrowser } from "./browser/state";
 import { crewRows } from "./crew";
 
@@ -55,10 +56,10 @@ const entries: LauncherEntry[] = [
 export const isSideChat = (thread: ThreadView | undefined) => thread?.creationSource === "sideChat";
 
 export function launcherEntries() {
-  return entries.filter((entry) => entry.kind !== "crew" || launcherBlocked(entry.kind) === null);
+  return entries.filter((entry) => (entry.kind !== "browser" || nativeBrowser) && (entry.kind !== "crew" || launcherBlocked(entry.kind) === null));
 }
 
-export const launcherKeys = () => Object.fromEntries(entries.map((entry) => [entry.key, () => launch(entry.kind)]));
+export const launcherKeys = () => Object.fromEntries(launcherEntries().map((entry) => [entry.key, () => launch(entry.kind)]));
 
 function workspaceBlocked(thread: ThreadView) {
   if (!isOnline(thread.envId)) return t("failure.disconnected");

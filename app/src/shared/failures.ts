@@ -13,7 +13,6 @@ const texts: Record<FailureCode, (detail?: string | null) => string> = {
   browserUnavailable: () => t("browser.unavailable"),
   browserInstallFailed: () => t("browser.installFailed"),
   browserClosed: () => t("browser.closed"),
-  browserControlled: () => t("browser.controlled"),
   browserStale: () => t("browser.stale"),
   browserTimeout: () => t("browser.timeout"),
   browserFailed: () => t("browser.failed"),

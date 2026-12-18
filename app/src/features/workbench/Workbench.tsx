@@ -422,8 +422,8 @@ export function Workbench(props: { overlay?: boolean }) {
             <Each of={workbenchPanes().flatMap((entry) => entry.id === pane().id && entry.kind === "render" ? [entry] : [])} key={(entry) => entry.id}>
               {(result) => <HtmlRenderPanel pane={result()} />}
             </Each>
-            <Each of={workbenchPanes().flatMap((entry) => entry.id === pane().id && entry.kind === "browser" ? [entry] : [])} key={paneViewKey}>
-              {(browser) => <BrowserPanel pane={browser()} width={width()} />}
+            <Each of={workbenchPanes().flatMap((entry) => entry.kind === "browser" ? [entry] : [])} key={paneViewKey}>
+              {(browser) => <BrowserPanel pane={browser()} width={width()} active={browser().id === pane().id} />}
             </Each>
             <Each of={workbenchPanes().filter(isTerminalPane)} key={paneViewKey}>
               {(terminal) => (

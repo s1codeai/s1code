@@ -1,3 +1,4 @@
+import { nativeBrowser } from "../../store/browser";
 import { ResultContext } from "../../ui/Result";
 import { batch, computed, Overlay, Scroll, signal, View, windowSize, type Bounds, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
@@ -126,7 +127,7 @@ function ToolRail(props: {
           {item("tasks")}
           {button("files")}
           {button("terminal")}
-          {button("browser")}
+          {nativeBrowser && button("browser")}
           {button("side")}
           {item("location")}
           {item("context")}

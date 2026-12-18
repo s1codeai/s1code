@@ -3,7 +3,6 @@ pub(crate) mod automation;
 mod cdp;
 mod events;
 mod inspect;
-mod recording;
 mod runtime;
 mod tab;
 
@@ -11,14 +10,15 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use s1_protocol::browser::{BrowserSettings, INCOGNITO, OpenParams, Page, PageList, Tab as Target};
+use s1_protocol::browser::{
+    BrowserSettings, BrowserSource, INCOGNITO, OpenParams, Page, PreviewNotice,
+};
 use s1_protocol::ids::BrowserId;
 use s1_protocol::{ErrorCode, ProjectId, RpcError, ThreadId};
-use tokio::sync::watch;
-use uuid::Uuid;
+use tokio::sync::broadcast;
 
 use self::cdp::{Browser, ProfileDir};
-pub(crate) use self::tab::{Actor, Tab};
+pub(crate) use self::tab::Tab;
 use crate::engine::Engine;
 use crate::sync::LockExt;
 
@@ -29,6 +29,8 @@ const MAX_PROCESSES: usize = 8;
 struct ProfileKey {
     project: ProjectId,
     profile: String,
+    source: BrowserSource,
+    value: String,
     private: Option<ThreadId>,
 }
 
@@ -39,6 +41,20 @@ fn profile_root(home: &Path, id: &str) -> PathBuf {
 }
 
 impl ProfileKey {
+    fn value(settings: &BrowserSettings) -> &str {
+        match settings.source {
+            BrowserSource::Connected => &settings.endpoint,
+            BrowserSource::Executable => &settings.executable,
+            BrowserSource::Automatic | BrowserSource::Managed | BrowserSource::Disabled => "",
+        }
+    }
+
+    fn matches(&self, settings: &BrowserSettings) -> bool {
+        settings.allows_agent(&self.project)
+            && self.source == settings.source
+            && self.value == Self::value(settings)
+    }
+
     fn dir(&self, home: &Path) -> Result<ProfileDir, RpcError> {
         if self.private.is_some() || home.as_os_str().is_empty() {
             return tempfile::Builder::new()
@@ -64,64 +80,36 @@ impl ProfileKey {
     }
 }
 
-type Presentation = Option<(Uuid, BrowserId)>;
-
 #[derive(Default)]
 pub(crate) struct Browsers {
-    runtime: runtime::Runtime,
+    runtime: tokio::sync::Mutex<()>,
     processes: tokio::sync::Mutex<HashMap<ProfileKey, Browser>>,
     tabs: Mutex<BTreeMap<BrowserId, Arc<Tab>>>,
-    watchers: Mutex<HashMap<ThreadId, watch::Sender<Presentation>>>,
+    watchers: Mutex<HashMap<ThreadId, broadcast::Sender<PreviewNotice>>>,
 }
 
 impl Browsers {
-    fn notify(&self, thread: &ThreadId, show: Option<BrowserId>) {
-        let mut watchers = self.watchers.locked();
-        if let Some(sender) = watchers.get(thread) {
-            if sender.receiver_count() == 0 {
-                watchers.remove(thread);
-            } else {
-                sender.send_modify(|last| {
-                    if let Some(id) = show {
-                        *last = Some((Uuid::new_v4(), id));
-                    }
-                });
-            }
+    pub(crate) fn notify(&self, thread: &ThreadId, notice: PreviewNotice) {
+        if let Some(sender) = self.watchers.locked().get(thread) {
+            let _ = sender.send(notice);
         }
     }
 
-    pub(crate) fn show(&self, tab: &Tab) {
-        self.notify(&tab.thread, Some(tab.id.clone()));
-    }
-
-    pub(crate) fn watch(&self, thread: &ThreadId) -> watch::Receiver<Presentation> {
+    pub(crate) fn subscribe(&self, thread: &ThreadId) -> broadcast::Receiver<PreviewNotice> {
         let mut watchers = self.watchers.locked();
         watchers.retain(|_, tx| tx.receiver_count() > 0);
         watchers
             .entry(thread.clone())
-            .or_insert_with(|| watch::channel(None).0)
+            .or_insert_with(|| broadcast::channel(32).0)
             .subscribe()
     }
 
-    pub(crate) fn pages(
-        &self,
-        thread: &ThreadId,
-        viewer: Uuid,
-        show: Option<BrowserId>,
-    ) -> PageList {
-        let tabs = self
-            .tabs
-            .locked()
-            .values()
-            .filter_map(|tab| {
-                if &tab.thread != thread {
-                    return None;
-                }
-                let page = tab.page(viewer);
-                (!page.closed).then_some(page)
-            })
-            .collect();
-        PageList { tabs, show }
+    pub(crate) fn pages(&self, thread: &ThreadId) -> Vec<Page> {
+        self.matching(|tab| &tab.thread == thread)
+            .into_iter()
+            .map(|tab| tab.snapshot())
+            .filter(|page| !page.closed)
+            .collect()
     }
 
     pub(crate) fn get(&self, thread: &ThreadId, tab: &BrowserId) -> Result<Arc<Tab>, RpcError> {
@@ -136,10 +124,6 @@ impl Browsers {
         Ok(handle)
     }
 
-    pub(crate) fn target(&self, params: &Target) -> Result<Arc<Tab>, RpcError> {
-        self.get(&params.thread_id, &params.tab_id)
-    }
-
     fn matching(&self, predicate: impl Fn(&Tab) -> bool) -> Vec<Arc<Tab>> {
         self.tabs
             .locked()
@@ -149,24 +133,14 @@ impl Browsers {
             .collect()
     }
 
-    pub(crate) fn release(&self, viewer: Uuid) {
-        for tab in self.matching(|t| t.state.borrow().holder == Some(viewer)) {
-            tab.give_up(Actor::Viewer(viewer));
-        }
-    }
-
     pub(crate) fn release_agent(&self, thread: &ThreadId) {
-        for tab in self.matching(|t| {
-            &t.thread == thread && t.state.borrow().page.owner == s1_protocol::browser::Owner::Agent
-        }) {
-            tab.give_up(Actor::Agent);
+        for tab in self.matching(|t| &t.thread == thread) {
+            tab.cancel.send_replace(());
         }
     }
 
-    pub(crate) fn apply_settings(&self, settings: &BrowserSettings) {
-        for tab in self.matching(|t| !settings.allows_agent(&t.key.project)) {
-            tab.give_up(Actor::Agent);
-        }
+    pub(crate) fn apply_settings(self: &Arc<Self>, settings: &BrowserSettings) {
+        self.close_matching(|tab| !tab.key.matches(settings));
     }
 
     pub(crate) async fn reserve_profile(&self, id: &str) -> Result<impl Drop + '_, RpcError> {
@@ -190,33 +164,22 @@ impl Browsers {
     }
 
     pub(crate) fn close_thread(self: &Arc<Self>, thread: &ThreadId) {
-        for tab in self.matching(|tab| &tab.thread == thread) {
+        self.close_matching(|tab| &tab.thread == thread);
+    }
+
+    fn close_matching(self: &Arc<Self>, matches: impl Fn(&Tab) -> bool) {
+        for tab in self.matching(matches) {
             tab.invalidate();
             let host = self.clone();
             tokio::spawn(async move {
-                if let Err(error) = host.close(tab.clone(), None).await {
+                if let Err(error) = host.close(tab.clone()).await {
                     tracing::warn!(tab=%tab.id, %error,"browser close failed");
                 }
             });
         }
     }
 
-    pub(crate) async fn close(&self, tab: Arc<Tab>, actor: Option<Actor>) -> Result<(), RpcError> {
-        let _order = tab.operation.lock().await;
-        match actor {
-            Some(Actor::Viewer(viewer)) => tab.may_view(viewer)?,
-            Some(Actor::Agent) => {
-                tab.control(Actor::Agent)?;
-                let page = tab.snapshot();
-                if !tab.created_by_agent
-                    || page.recording
-                    || page.owner != s1_protocol::browser::Owner::Agent
-                {
-                    return Err(ErrorCode::BrowserBlocked.into());
-                }
-            }
-            None => (),
-        }
+    pub(crate) async fn close(&self, tab: Arc<Tab>) -> Result<(), RpcError> {
         tab.invalidate();
         let result = tab.session.close().await;
         self.forget(&tab.id).await;
@@ -228,7 +191,6 @@ impl Browsers {
         let Some(tab) = self.tabs.locked().remove(id) else {
             return;
         };
-        self.notify(&tab.thread, None);
         if !self.tabs.locked().values().any(|t| t.key == tab.key)
             && let Some(browser) = processes.remove(&tab.key)
         {
@@ -241,6 +203,11 @@ impl Browsers {
         let tabs = std::mem::take(&mut *self.tabs.locked());
         for tab in tabs.values() {
             tab.invalidate();
+            if tab.key.source == BrowserSource::Connected
+                && let Err(error) = tab.session.close().await
+            {
+                tracing::warn!(tab=%tab.id, %error, "could not close attached browser tab");
+            }
         }
         for browser in processes.into_values() {
             browser.shutdown().await;
@@ -252,30 +219,36 @@ impl Engine {
     fn browser_target(
         &self,
         params: &OpenParams,
-        actor: Actor,
     ) -> Result<(ProfileKey, BrowserSettings, Option<url::Url>), RpcError> {
         let thread = self.store().thread(&params.thread_id)?;
         if thread.archived {
             return Err(ErrorCode::ThreadChanged.into());
         }
         let settings = self.settings().browser;
-        let agent = actor == Actor::Agent;
-        if agent && !settings.allows_agent(&thread.project_id) {
+        if !settings.allows_agent(&thread.project_id) {
             return Err(ErrorCode::BrowserBlocked.into());
         }
         let url = match params.address.trim() {
             "" => None,
-            text if agent => Some(actions::agent_url(text)?),
-            text => Some(settings.address(text).ok_or(ErrorCode::BrowserBlocked)?),
+            text => Some(actions::agent_url(text)?),
         };
-        let profile = params
-            .profile
-            .clone()
-            .unwrap_or_else(|| settings.default_profile.clone());
+        let profile = if settings.source == BrowserSource::Connected {
+            if params.profile.is_some() {
+                return Err(ErrorCode::BrowserBlocked.into());
+            }
+            INCOGNITO.into()
+        } else {
+            params
+                .profile
+                .clone()
+                .unwrap_or_else(|| settings.default_profile.clone())
+        };
         if !settings.has_profile(&profile) {
             return Err(ErrorCode::InvalidParams.into());
         }
         let key = ProfileKey {
+            source: settings.source,
+            value: ProfileKey::value(&settings).into(),
             project: thread.project_id,
             private: (profile == INCOGNITO).then(|| thread.thread_id.clone()),
             profile,
@@ -283,19 +256,13 @@ impl Engine {
         Ok((key, settings, url))
     }
 
-    pub(crate) async fn open_browser(
-        &self,
-        params: OpenParams,
-        actor: Actor,
-    ) -> Result<Page, RpcError> {
+    pub(crate) async fn open_browser(&self, params: OpenParams) -> Result<Page, RpcError> {
         let host = &self.browsers;
         let home = self.home();
-        self.browser_target(&params, actor)?;
-        let binary = host.runtime.prepare(&home).await?;
+        self.browser_target(&params)?;
         let (_, _reservation) = self.reserve_thread(&params.thread_id).await?;
         let mut processes = host.processes.lock().await;
-        let (key, settings, url) = self.browser_target(&params, actor)?;
-        let agent = actor == Actor::Agent;
+        let (key, settings, url) = self.browser_target(&params)?;
         if host.matching(|tab| tab.thread == params.thread_id).len() >= MAX_THREAD_TABS {
             return Err(ErrorCode::ServerBusy.into());
         }
@@ -304,21 +271,35 @@ impl Engine {
             if processes.len() >= MAX_PROCESSES {
                 return Err(ErrorCode::ServerBusy.into());
             }
-            let browser = Browser::launch(key.dir(&home)?, &binary).await?;
+            let browser = runtime::start(&key, &settings, &home).await?;
             processes.insert(key.clone(), browser);
         }
         let browser = processes.get(&key).ok_or(ErrorCode::BrowserClosed)?;
         let opened = async {
+            if !key.matches(&self.settings().browser) {
+                return Err(ErrorCode::BrowserBlocked.into());
+            }
             let session = browser.new_page().await?;
-            let tab = Tab::new(host, session, key.clone(), params, &settings, agent);
-            if let Err(error) = tab.initialize(url).await {
+            let tab = Tab::new(host, session, key.clone(), params, &settings);
+            let ready = tab.initialize().await.and_then(|()| {
+                let mut tabs = host.tabs.locked();
+                if !key.matches(&self.settings().browser) {
+                    return Err(ErrorCode::BrowserBlocked.into());
+                }
+                tab.available()?;
+                tabs.insert(tab.id.clone(), tab.clone());
+                Ok(())
+            });
+            if let Err(error) = ready {
                 if let Err(cleanup) = tab.session.close().await {
                     tracing::debug!(%cleanup,"browser initialization cleanup failed");
                 }
                 return Err(error);
             }
-            tab.available()?;
-            Ok(tab)
+            if let Some(url) = url {
+                tab.start_navigation(url);
+            }
+            Ok(tab.snapshot())
         }
         .await;
         if opened.is_err()
@@ -327,11 +308,7 @@ impl Engine {
         {
             browser.shutdown().await;
         }
-        let tab = opened?;
-        let page = tab.snapshot();
-        host.tabs.locked().insert(tab.id.clone(), tab);
-        host.notify(&page.thread_id, None);
-        Ok(page)
+        opened
     }
 }
 
@@ -359,14 +336,7 @@ impl Tab {
             appearance: page.appearance,
             ..BrowserSettings::default()
         };
-        let tab = Tab::new(
-            &host,
-            session,
-            self.key.clone(),
-            params,
-            &settings,
-            page.owner == s1_protocol::browser::Owner::Agent,
-        );
+        let tab = Tab::new(&host, session, self.key.clone(), params, &settings);
         if let Err(err) = self.admit_popup(&host, &tab).await {
             tracing::debug!(tab=%self.id, %err, "browser popup could not be attached");
             if let Err(error) = tab.session.close().await {
@@ -381,23 +351,17 @@ impl Tab {
         if host.matching(|t| t.thread == self.thread).len() >= MAX_THREAD_TABS {
             return Err(ErrorCode::ServerBusy.into());
         }
-        tokio::try_join!(biased; tab.initialize(None),tab.session.resume())?;
-        tab.available()?;
-        self.available()?;
+        tokio::try_join!(biased; tab.initialize(),tab.session.resume())?;
         {
             let mut tabs = host.tabs.locked();
+            tab.available()?;
+            self.available()?;
             if !tabs.contains_key(&self.id) {
                 return Err(ErrorCode::BrowserClosed.into());
             }
-            let state = self.state.borrow();
-            tab.update(|s| {
-                s.holder = state.holder;
-                s.page.owner = state.page.owner;
-            });
             tabs.insert(tab.id.clone(), tab.clone());
         }
         tab.refresh_history();
-        host.show(tab);
         Ok(())
     }
 }

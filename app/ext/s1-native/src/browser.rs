@@ -1,27 +1,19 @@
-use std::cell::RefCell;
-use std::collections::HashMap;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(not(target_arch = "wasm32"))]
+mod ports;
 
-use nsh_core::prelude::*;
-use s1_client_core::browser::{Change, Surface, context, inspection_bytes};
-use s1_protocol::browser::{
-    BrowserSettings, Choice, Choices, Command, Event, InspectParams, LogLine, OpenParams, Page,
-    PageList, Point, Profile, Rect, Tab,
-};
-use s1_protocol::ids::{BrowserId, ThreadId};
-use s1_protocol::ops::{
-    BrowserAct, BrowserAttach, BrowserClose, BrowserDetach, BrowserInspect, BrowserList,
-    BrowserLogs, BrowserOpen, BrowserUnwatch, BrowserWatch,
-};
-use s1_protocol::{ErrorCode, EventFrame, StreamId};
-
-use crate::actions::done_without_detail;
-use crate::bridge::{ActionResult, Bridge, view_from};
+use crate::bridge::{Bridge, view_from};
 use crate::codes::{
-    BrowserAppearance, BrowserFrameRate, BrowserLinkTarget, BrowserLogKind, BrowserOwner,
-    BrowserSearch, BrowserViewport, FailureCode,
+    BrowserAppearance, BrowserIssue, BrowserLinkTarget, BrowserSearch, BrowserSource,
+    BrowserViewport, FailureCode,
 };
-use crate::live;
-use crate::rpc::{self, Fallible, fallible, thread_ref};
+use crate::{live, rpc};
+use nsh_core::prelude::*;
+use s1_protocol::browser::{BrowserSettings, Inspection, Point, PreviewNotice, Profile, Rect};
+use s1_protocol::ops::{PreviewSubscribe, PreviewUnsubscribe};
+use s1_protocol::{ErrorCode, EventFrame, StreamId};
+use std::cell::RefCell;
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct BrowserProfileView {
@@ -50,9 +42,9 @@ pub struct BrowserSettingsView {
     pub viewport: BrowserViewport,
     pub zoom: f64,
     pub appearance: BrowserAppearance,
-    pub recording_fps: BrowserFrameRate,
-    pub show_keys: bool,
-    pub show_clicks: bool,
+    pub source: BrowserSource,
+    pub executable: String,
+    pub endpoint: String,
 }
 
 impl From<BrowserSettings> for BrowserSettingsView {
@@ -76,49 +68,12 @@ impl From<BrowserSettings> for BrowserSettingsView {
             viewport: s.viewport.into(),
             zoom: f64::from(s.zoom),
             appearance: s.appearance.into(),
-            recording_fps: s.recording_fps.into(),
-            show_keys: s.show_keys,
-            show_clicks: s.show_clicks,
+            source: s.source.into(),
+            executable: s.executable,
+            endpoint: s.endpoint,
         }
     }
 }
-
-#[derive(Debug, Clone, PartialEq, JsObject)]
-pub struct BrowserPageView {
-    pub thread_id: String,
-    pub tab_id: String,
-    pub profile: String,
-    pub title: String,
-    pub url: String,
-    pub loading: bool,
-    pub failure: Option<String>,
-    pub can_go_back: bool,
-    pub can_go_forward: bool,
-    pub width: u32,
-    pub height: u32,
-    pub pixel_ratio: u32,
-    pub zoom: f64,
-    pub viewport: BrowserViewport,
-    pub appearance: BrowserAppearance,
-    pub owner: BrowserOwner,
-    pub generation: f64,
-    pub document: f64,
-    pub recording: bool,
-    pub dialog: Option<String>,
-    pub prompt: Option<String>,
-    pub closed: bool,
-}
-
-view_from!(Page => BrowserPageView {
-    thread_id,tab_id,profile,title,url,loading,failure,can_go_back,can_go_forward,width,height,pixel_ratio,zoom,viewport,appearance,owner,generation,document,recording,dialog,prompt,closed
-});
-
-#[derive(Debug, Clone, PartialEq, JsObject)]
-pub struct BrowserLogView {
-    pub kind: BrowserLogKind,
-    pub text: String,
-}
-view_from!(LogLine => BrowserLogView { kind,text });
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct BrowserPoint {
@@ -137,54 +92,6 @@ pub struct BrowserRect {
 view_from!(Rect => BrowserRect {x,y,width,height});
 
 #[derive(Debug, Default, Clone, PartialEq, JsObject)]
-pub struct BrowserUpdate {
-    pub page: Option<BrowserPageView>,
-    pub tabs: Option<Vec<BrowserPageView>>,
-    pub show: Option<String>,
-    pub picture: Option<Vec<u8>>,
-    pub scroll: Option<BrowserPoint>,
-    pub pointer: Option<BrowserPoint>,
-    pub error: Option<FailureCode>,
-}
-
-impl From<PageList> for BrowserUpdate {
-    fn from(pages: PageList) -> Self {
-        Self {
-            tabs: Some(pages.tabs.bridge()),
-            show: pages.show.bridge(),
-            ..Self::default()
-        }
-    }
-}
-
-impl From<Page> for BrowserUpdate {
-    fn from(page: Page) -> Self {
-        Self {
-            page: Some(page.into()),
-            ..Self::default()
-        }
-    }
-}
-
-impl From<Change> for BrowserUpdate {
-    fn from(change: Change) -> Self {
-        Self {
-            page: change.page.bridge(),
-            scroll: change.picture.as_ref().and_then(|p| p.scroll).bridge(),
-            picture: change.picture.map(|p| p.bytes),
-            pointer: change.pointer.bridge(),
-            ..Self::default()
-        }
-    }
-}
-
-#[derive(Debug, Default, Clone, PartialEq, JsObject)]
-pub struct BrowserLogsView {
-    pub lines: Vec<BrowserLogView>,
-    pub error: Option<FailureCode>,
-}
-
-#[derive(Debug, Default, Clone, PartialEq, JsObject)]
 pub struct BrowserHit {
     pub tag: String,
     pub name: String,
@@ -197,358 +104,192 @@ pub struct BrowserHit {
     pub png: Option<Vec<u8>>,
     pub error: Option<FailureCode>,
 }
-fallible!(BrowserUpdate, BrowserLogsView, BrowserHit);
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct BrowserTarget {
     pub env_id: String,
     pub thread_id: String,
     pub tab_id: String,
-    pub generation: f64,
-    pub document: f64,
 }
 
-pub async fn open(
-    env: &str,
-    thread: String,
-    address: String,
-    profile: Option<String>,
-    width: u32,
-    height: u32,
-    pixel_ratio: u32,
-) -> BrowserUpdate {
-    rpc::read::<BrowserOpen, _>(
-        env,
-        &OpenParams {
-            thread_id: thread.into(),
-            address,
-            profile,
-            pixel_ratio,
-            width,
-            height,
-        },
-        BrowserUpdate::from,
-    )
-    .await
-}
-
-pub async fn list(env: &str, thread: String) -> BrowserUpdate {
-    rpc::read::<BrowserList, _>(env, &thread_ref(thread), BrowserUpdate::from).await
-}
-
-pub async fn close(env: &str, thread: String, tab: String) -> ActionResult {
-    done_without_detail(
-        rpc::call::<BrowserClose>(
-            env,
-            &Tab {
-                thread_id: thread.into(),
-                tab_id: tab.into(),
-            },
-        )
-        .await,
-    )
-}
-
-pub async fn logs(env: &str, thread: String, tab: String) -> BrowserLogsView {
-    rpc::read::<BrowserLogs, _>(
-        env,
-        &Tab {
-            thread_id: thread.into(),
-            tab_id: tab.into(),
-        },
-        |rows| BrowserLogsView {
-            lines: rows.bridge(),
-            error: None,
-        },
-    )
-    .await
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct BrowserNotice {
+    pub show: Option<String>,
+    pub unavailable: Option<BrowserIssue>,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
-pub struct BrowserOption {
-    pub label: String,
-    pub selected: bool,
-    pub disabled: bool,
+pub struct BrowserMapping {
+    pub local: f64,
+    pub remote: f64,
 }
-view_from!(Choice => BrowserOption{label,selected,disabled});
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
-pub struct BrowserChoices {
-    pub token: String,
-    pub options: Vec<BrowserOption>,
-}
-view_from!(Choices => BrowserChoices{token,options});
-
-#[derive(Debug, Default, Clone, PartialEq, JsObject)]
-pub struct BrowserReply {
-    pub clipboard: Option<String>,
-    pub recording_path: Option<String>,
-    pub choices: Option<BrowserChoices>,
+pub struct BrowserPorts {
+    pub mappings: Vec<BrowserMapping>,
     pub error: Option<FailureCode>,
 }
 
-fallible!(BrowserReply);
+type Key = (String, String);
 
-pub async fn act(target: BrowserTarget, action: String) -> BrowserReply {
-    let Ok(action) = serde_json::from_str(&action) else {
-        return BrowserReply {
-            error: Some(FailureCode::InvalidParams),
-            ..BrowserReply::default()
-        };
-    };
-    let cmd = Command {
-        thread_id: target.thread_id.into(),
-        tab_id: target.tab_id.into(),
-        document: target.document as u64,
-        generation: target.generation as u64,
-        action,
-    };
-    rpc::read::<BrowserAct, _>(&target.env_id, &cmd, |reply| BrowserReply {
-        clipboard: reply.clipboard,
-        recording_path: reply.recording_path,
-        choices: reply.choices.bridge(),
-        error: None,
-    })
-    .await
+thread_local! {
+    static NOTICES: RefCell<crate::topics::Keyed<Key, BrowserNotice>> = RefCell::default();
 }
 
-pub async fn inspect(
-    target: BrowserTarget,
-    point: Option<BrowserPoint>,
-    region: Option<BrowserRect>,
-    capture: bool,
-    ancestor: u32,
-) -> BrowserHit {
-    let tab_id = BrowserId::from(target.tab_id);
-    let key = (target.env_id.clone(), StreamId::Browser(tab_id.clone()));
-    let page = FEEDS.with_borrow(|feeds| {
-        feeds
-            .entries
-            .get(&key)
-            .and_then(|f| f.surface.page().cloned())
-    });
-    let Some(page) = page.filter(|p| {
-        p.document == target.document as u64 && p.thread_id.as_str() == target.thread_id
-    }) else {
-        return BrowserHit::failed(FailureCode::BrowserStale.into());
-    };
-    let params = InspectParams {
-        thread_id: target.thread_id.into(),
-        tab_id,
-        document: page.document,
-        point: point.map(|p| Point { x: p.x, y: p.y }),
-        region: region.map(|r| Rect {
-            x: r.x,
-            y: r.y,
-            width: r.width,
-            height: r.height,
-        }),
-        capture,
-        ancestor: ancestor.min(32) as u8,
-    };
-    let mut hit = match rpc::call::<BrowserInspect>(&target.env_id, &params).await {
-        Ok(hit) => hit,
-        Err(error) => return BrowserHit::failed(error),
-    };
-    let png = match inspection_bytes(hit.png.take()) {
-        Ok(png) => png,
-        Err(error) => return BrowserHit::failed(error.into()),
-    };
-    BrowserHit {
-        context: context(&page.url, page.width, page.height, &hit),
+pub fn address(env: &str, input: &str) -> Option<String> {
+    crate::state::with_store(env, |store| store.env().settings().browser.address(input))?
+        .map(Into::into)
+}
+
+pub fn inspect(address: &str, width: u32, height: u32, data: &str) -> Option<BrowserHit> {
+    if data.len() > 8192 || s1_protocol::browser::web_url(address).is_none() {
+        return None;
+    }
+    let hit: Inspection = serde_json::from_str(data).ok()?;
+    let rect = &hit.rect;
+    if hit.png.is_some()
+        || hit.tag.is_empty()
+        || hit.tag.len() > 192
+        || hit.name.len() > 480
+        || hit.selector.len() > 640
+        || hit.styles.len() > 2000
+        || !(0.0..f64::from(width)).contains(&rect.x)
+        || !(0.0..f64::from(height)).contains(&rect.y)
+        || rect.width <= 0.
+        || rect.height <= 0.
+        || rect.x + rect.width > f64::from(width) + 1.
+        || rect.y + rect.height > f64::from(height) + 1.
+    {
+        return None;
+    }
+    Some(BrowserHit {
+        context: s1_client_core::browser::context(address, width, height, &hit),
+        rect: Some(hit.rect.into()),
         tag: hit.tag,
         name: hit.name,
         selector: hit.selector,
-        rect: Some(hit.rect.into()),
+        fixed: hit.fixed,
+        ancestor: u32::from(hit.ancestor),
         scroll: Some(BrowserPoint {
             x: hit.scroll_x,
             y: hit.scroll_y,
         }),
-        fixed: hit.fixed,
-        ancestor: u32::from(hit.ancestor),
-        png,
-        error: None,
+        ..Default::default()
+    })
+}
+
+pub fn forward(env: String, port: u16, listener: Callback<BrowserPorts>) -> Stop {
+    #[cfg(not(target_arch = "wasm32"))]
+    if port != 0 && env != crate::state::LOCAL && crate::actions::capabilities(&env).preview_forward
+    {
+        return ports::subscribe(env, port, listener);
     }
-}
-
-type Key = (String, StreamId);
-
-struct Feed {
-    thread: ThreadId,
-    epoch: u64,
-    received: bool,
-    surface: Surface,
-}
-
-#[derive(Default)]
-struct Feeds {
-    serial: u64,
-    listeners: crate::topics::Keyed<Key, BrowserUpdate>,
-    entries: HashMap<Key, Feed>,
-}
-
-thread_local! {
-    static FEEDS:RefCell<Feeds> = RefCell::new(Feeds::default());
-}
-
-pub fn subscribe(
-    env: String,
-    thread: String,
-    tab: Option<String>,
-    listener: Callback<BrowserUpdate>,
-) -> Stop {
-    let thread = ThreadId::from(thread);
-    let stream = match tab {
-        Some(id) => StreamId::Browser(id.into()),
-        None => StreamId::BrowserTabs(thread.clone()),
-    };
-    let key = (env, stream);
-    let id = FEEDS.with_borrow_mut(|feeds| {
-        let id = feeds.listeners.add(key.clone(), listener);
-        feeds.entries.entry(key.clone()).or_insert_with(|| Feed {
-            thread: thread.clone(),
-            epoch: 0,
-            received: false,
-            surface: Surface::default(),
-        });
-        id
+    let _ = (env, port);
+    listener.post(BrowserPorts {
+        mappings: vec![],
+        error: Some(FailureCode::Unsupported),
     });
-    attach(key.clone());
+    Stop::new(|| {})
+}
+
+fn attach(key: Key, subscribe: bool) {
+    let Some(session) = live::session(&key.0) else {
+        return;
+    };
+    crate::background::run(async move {
+        if NOTICES.with_borrow(|topics| topics.has(&key)) != subscribe {
+            return;
+        }
+        let params = rpc::thread_ref(key.1);
+        let result = if subscribe {
+            session.request::<PreviewSubscribe>(&params).await
+        } else {
+            session.request::<PreviewUnsubscribe>(&params).await
+        };
+        if let Err(error) = result
+            && error.code != ErrorCode::Disconnected
+        {
+            eprintln!(
+                "preview notifications failed for {}: {}",
+                params.thread_id, error.code
+            );
+        }
+    });
+}
+
+pub fn subscribe(env: String, thread: String, listener: Callback<BrowserNotice>) -> Stop {
+    let key = (env, thread);
+    let (first, id) =
+        NOTICES.with_borrow_mut(|topics| (!topics.has(&key), topics.add(key.clone(), listener)));
+    if first {
+        attach(key.clone(), true);
+    }
     Stop::new(move || {
-        let last = FEEDS.with_borrow_mut(|feeds| {
-            feeds.listeners.remove(&key, id);
-            !feeds.listeners.has(&key) && feeds.entries.remove(&key).is_some()
+        let last = NOTICES.with_borrow_mut(|topics| {
+            topics.remove(&key, id);
+            !topics.has(&key)
         });
-        if last && let Some(session) = live::session(&key.0) {
-            crate::background::run(async move {
-                if FEEDS.with_borrow(|feeds| feeds.entries.contains_key(&key)) {
-                    return;
-                }
-                let result = match key.1 {
-                    StreamId::Browser(tab_id) => {
-                        session
-                            .request::<BrowserDetach>(&Tab {
-                                thread_id: thread,
-                                tab_id,
-                            })
-                            .await
-                    }
-                    StreamId::BrowserTabs(thread_id) => {
-                        session
-                            .request::<BrowserUnwatch>(&s1_protocol::ops::ThreadRef { thread_id })
-                            .await
-                    }
-                    StreamId::Env | StreamId::Terminal(_) | StreamId::Thread(_) => unreachable!(),
-                };
-                if let Err(e) = result
-                    && e.code != ErrorCode::Disconnected
-                {
-                    eprintln!("browser detach failed: {}", e.code);
-                }
-            });
+        if last {
+            attach(key, false);
         }
     })
 }
 
-fn attach(key: Key) {
-    let Some((epoch, thread)) = FEEDS.with_borrow_mut(|feeds| {
-        let feed = feeds.entries.get_mut(&key)?;
-        feeds.serial += 1;
-        feed.epoch = feeds.serial;
-        feed.received = false;
-        feed.surface = Surface::default();
-        Some((feed.epoch, feed.thread.clone()))
-    }) else {
-        return;
-    };
-    crate::background::run(async move {
-        let result = match &key.1 {
-            StreamId::Browser(tab_id) => rpc::call::<BrowserAttach>(
-                &key.0,
-                &Tab {
-                    thread_id: thread,
-                    tab_id: tab_id.clone(),
-                },
-            )
-            .await
-            .map(BrowserUpdate::from),
-            StreamId::BrowserTabs(_) => rpc::call::<BrowserWatch>(
-                &key.0,
-                &s1_protocol::ops::ThreadRef { thread_id: thread },
-            )
-            .await
-            .map(BrowserUpdate::from),
-            StreamId::Env | StreamId::Terminal(_) | StreamId::Thread(_) => unreachable!(),
-        };
-        FEEDS.with_borrow(|feeds| {
-            if feeds
-                .entries
-                .get(&key)
-                .is_some_and(|f| f.epoch == epoch && !f.received)
-            {
-                feeds
-                    .listeners
-                    .post(&key, || result.unwrap_or_else(BrowserUpdate::failed));
-            }
-        });
-    });
-}
-
 pub fn on_frame(env: &str, frame: &EventFrame) -> bool {
     use serde::Deserialize;
-    if !matches!(
-        frame.stream,
-        StreamId::BrowserTabs(_) | StreamId::Browser(_)
-    ) {
-        return false;
-    }
-    let key = (env.to_owned(), frame.stream.clone());
-    FEEDS.with_borrow_mut(|feeds| {
-        let Some(feed) = feeds.entries.get_mut(&key) else {
-            return;
-        };
-        let event = match frame.stream {
-            StreamId::BrowserTabs(_) => PageList::deserialize(&frame.event)
-                .map(|list| Some(list.into()))
-                .map_err(s1_protocol::RpcError::internal),
-            StreamId::Browser(_) => Event::deserialize(&frame.event)
-                .map_err(s1_protocol::RpcError::internal)
-                .and_then(|event| feed.surface.apply(frame.seq, event))
-                .map(|change| change.map(BrowserUpdate::from)),
-            StreamId::Env | StreamId::Thread(_) | StreamId::Terminal(_) => unreachable!(),
-        };
-        match event {
-            Ok(Some(view)) => {
-                if view.tabs.is_some() || view.page.is_some() {
-                    feed.received = true;
-                }
-                feeds.listeners.post(&key, || view);
+    match &frame.stream {
+        StreamId::ForwardPorts =>
+        {
+            #[cfg(not(target_arch = "wasm32"))]
+            match Vec::<u16>::deserialize(&frame.event) {
+                Ok(ports) => ports::update(env.to_owned(), ports),
+                Err(error) => eprintln!("invalid preview port list for {env}: {error}"),
             }
-            Ok(None) => (),
-            Err(error) => feeds
-                .listeners
-                .post(&key, || BrowserUpdate::failed(error.into())),
         }
-    });
+        StreamId::Preview(thread) => {
+            let notice = match PreviewNotice::deserialize(&frame.event) {
+                Ok(PreviewNotice::Show { url }) => BrowserNotice {
+                    show: s1_protocol::browser::web_url(&url).map(Into::into),
+                    unavailable: None,
+                },
+                Ok(PreviewNotice::Unavailable { reason }) => BrowserNotice {
+                    unavailable: Some(reason.into()),
+                    show: None,
+                },
+                Err(error) => {
+                    eprintln!("invalid preview notification for {thread}: {error}");
+                    return true;
+                }
+            };
+            NOTICES.with_borrow(|topics| {
+                topics.post(&(env.to_owned(), thread.to_string()), || notice)
+            });
+        }
+        StreamId::Env | StreamId::Thread(_) | StreamId::Terminal(_) => return false,
+    }
     true
 }
 
 pub fn reattach(env: &str) {
-    let keys = FEEDS.with_borrow(|feeds| {
-        feeds
-            .entries
+    let keys = NOTICES.with_borrow(|topics| {
+        topics
             .keys()
             .filter(|(id, _)| id == env)
             .cloned()
             .collect::<Vec<_>>()
     });
     for key in keys {
-        attach(key)
+        attach(key, true);
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    ports::resume(env);
 }
 
 pub fn forget(env: &str) {
-    FEEDS.with_borrow_mut(|feeds| feeds.entries.retain(|(id, _), _| id != env));
+    #[cfg(not(target_arch = "wasm32"))]
+    ports::disconnect(env);
+    #[cfg(target_arch = "wasm32")]
+    let _ = env;
 }
 
 #[derive(Clone, Debug, JsObject)]
@@ -575,17 +316,13 @@ pub fn stage_notes(
     use s1_client_core::draft::Draft;
     use s1_protocol::attachment::{Attachment, check_upload};
 
-    let key = (
-        target.env_id.clone(),
-        StreamId::Browser(target.tab_id.clone().into()),
-    );
-    let bound = FEEDS.with_borrow(|feeds| {
-        feeds
-            .entries
-            .get(&key)
-            .is_some_and(|feed| feed.thread.as_str() == target.thread_id)
+    let valid = crate::state::with_store(&target.env_id, |store| {
+        store
+            .env()
+            .thread(&target.thread_id.clone().into())
+            .is_some_and(|thread| !thread.archived)
     });
-    if !bound || !crate::actions::capabilities(&target.env_id).browser {
+    if valid != Some(true) || target.tab_id.is_empty() || notes.is_empty() {
         return Err(FailureCode::BrowserClosed.into());
     }
     let mut draft = Draft::default();
@@ -631,4 +368,90 @@ pub fn stage_notes(
             .map_err(rejected)?;
     }
     crate::actions::stage_separate(&target.env_id, target.thread_id.into(), draft, options)
+}
+
+#[derive(Clone, Debug, JsObject, Default, PartialEq)]
+pub struct BrowserRuntimeView {
+    pub candidates: Vec<String>,
+    pub location: Option<String>,
+    pub installed: bool,
+    pub previous_version: Option<String>,
+    pub version: String,
+    pub issue: Option<BrowserIssue>,
+    pub missing: Vec<String>,
+    pub error: Option<FailureCode>,
+}
+
+rpc::fallible!(BrowserRuntimeView);
+
+pub async fn runtime(env: String, action: String) -> BrowserRuntimeView {
+    use crate::rpc::Fallible;
+    use s1_protocol::ops::BrowserRuntime;
+    let Ok(params) = serde_json::from_str(&action) else {
+        return BrowserRuntimeView::failed(FailureCode::InvalidParams.into());
+    };
+    rpc::read::<BrowserRuntime, _>(&env, &params, |status| BrowserRuntimeView {
+        candidates: status.candidates,
+        location: status.location,
+        version: status.version,
+        installed: status.installed,
+        previous_version: status.previous_version,
+        issue: status.issue.map(Into::into),
+        missing: status.missing,
+        error: None,
+    })
+    .await
+}
+
+pub async fn snapshot(view: nsh_core::element::NodeRef, rect: BrowserRect) -> Option<Vec<u8>> {
+    #[cfg(target_os = "macos")]
+    return macos::snapshot(view, rect).await;
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (view, rect);
+        None
+    }
+}
+
+pub async fn options(
+    view: nsh_core::element::NodeRef,
+    zoom: f64,
+    appearance: BrowserAppearance,
+    refresh: bool,
+) -> bool {
+    #[cfg(target_os = "macos")]
+    return macos::options(view, zoom, appearance, refresh).await;
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (view, zoom, appearance, refresh);
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::inspect;
+    use serde_json::json;
+
+    #[test]
+    fn page_messages_cannot_attach_images_or_select_outside_the_webview() {
+        let url = "https://example.org/docs?q=private#private";
+        let mut data = json!({
+            "rect": {"x":5,"y":10,"width":40,"height":20}, "tag":"button", "name":"Save",
+            "selector":"#save", "styles":"color: blue", "scroll_x":0, "scroll_y":7,
+        });
+        let selection = inspect(url, 100, 60, &data.to_string()).unwrap();
+        assert!(selection.context.contains("https://example.org/docs"));
+        assert!(!selection.context.contains("private"));
+        assert!(selection.png.is_none());
+        assert!(inspect("file:///tmp/doc", 100, 60, &data.to_string()).is_none());
+        assert!(inspect("https://user:token@example.org", 100, 60, &data.to_string()).is_none());
+        assert!(inspect(url, 0, 60, &data.to_string()).is_none());
+        assert!(inspect(url, 100, 27, &data.to_string()).is_none());
+        data["png"] = json!("iVBORw0KGgo=");
+        assert!(inspect(url, 100, 60, &data.to_string()).is_none());
+        data["png"] = json!(null);
+        data["rect"]["x"] = json!(-1);
+        assert!(inspect(url, 100, 60, &data.to_string()).is_none());
+    }
 }

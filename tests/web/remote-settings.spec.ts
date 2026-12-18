@@ -32,7 +32,7 @@ test("remote access separates browsing, settings changes and device administrati
   const peer = await startPeer();
   const id = (key: string) => page.getByTestId(key);
   try {
-    const scopes = ["orchestration:read", "access:read", "preview:read", "preview:operate"];
+    const scopes = ["orchestration:read", "access:read", "preview:forward"];
     await page.goto("/");
     await id("nav-settings").click();
     await id("settings-nav-environment").click();
@@ -43,7 +43,7 @@ test("remote access separates browsing, settings changes and device administrati
     await row.click();
     await expect(id(`env-remote-body-${envId}`)).toContainText("Custom");
     await id(`env-permissions-${envId}`).click();
-    await expect(id(`env-remote-body-${envId}`)).toContainText(/Browser\s*Allowed/);
+    await expect(id(`env-remote-body-${envId}`)).toContainText(/Port forwarding\s*Allowed/);
     await expect(id(`env-remote-body-${envId}`)).toContainText(/Change settings\s*Not granted/);
     const enabled = id(`env-remote-switch-${envId}`);
     await enabled.click();
@@ -58,7 +58,7 @@ test("remote access separates browsing, settings changes and device administrati
     await expect(page.getByTestId(/^sharing-client-revoke-/)).toHaveCount(0);
     await id("settings-nav-browser").click();
     await expect(id("setting-browser-access")).toBeDisabled();
-    await expect(id("settings-page-browser")).toContainText("You can browse");
+    await expect(id("settings-page-browser")).toContainText("This connection doesn't have browser access.");
     await id("settings-nav-chat").click();
     await expect(id("setting-follow-up")).toBeDisabled();
     await id("settings-nav-providers").click();

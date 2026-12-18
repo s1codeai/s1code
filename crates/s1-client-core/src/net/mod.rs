@@ -2,6 +2,8 @@
 mod client;
 mod clock;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod forward;
+#[cfg(not(target_arch = "wasm32"))]
 mod launch;
 pub mod remote;
 mod session;

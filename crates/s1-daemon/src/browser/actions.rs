@@ -1,15 +1,34 @@
 use std::sync::Arc;
 
 use s1_protocol::browser::{
-    Action, Appearance, Command, CommandResult, MouseButton, Navigation, Point, PointerPhase,
-    Viewport, ZOOM_LEVELS, web_url,
+    Appearance, MouseButton, Navigation, Point, PointerPhase, Viewport, ZOOM_LEVELS, web_url,
 };
 use s1_protocol::{ErrorCode, RpcError};
 use serde_json::{Value, json};
 use url::Url;
 
-use super::tab::{Actor, Tab};
+use super::tab::Tab;
 use crate::sync::LockExt;
+
+pub(super) enum Input {
+    Pointer {
+        point: Point,
+        phase: PointerPhase,
+        button: MouseButton,
+        buttons: u8,
+        count: u8,
+        modifiers: u8,
+    },
+    Text {
+        text: String,
+    },
+    Key {
+        key: String,
+        code: String,
+        down: bool,
+        modifiers: u8,
+    },
+}
 
 const TITLE: &str = r#"(()=>{
     if (window!==window.top) return;
@@ -27,7 +46,7 @@ const TITLE: &str = r#"(()=>{
 })()"#;
 
 impl Tab {
-    pub(super) async fn initialize(self: &Arc<Self>, url: Option<Url>) -> Result<(), RpcError> {
+    pub(super) async fn initialize(self: &Arc<Self>) -> Result<(), RpcError> {
         let page = self.snapshot();
         let (tree, ..) = tokio::try_join!(
             self.session.call("Page.getFrameTree", json!({})),
@@ -52,16 +71,17 @@ impl Tab {
             ),
             self.set_appearance(page.appearance),
         )?;
-        if let Some(url) = url {
-            self.begin_navigation(&url);
-            let tab = self.clone();
-            tokio::spawn(async move {
-                if let Err(error) = tab.navigate(url).await {
-                    tracing::debug!(tab=%tab.id, %error, "browser navigation interrupted");
-                }
-            });
-        }
         Ok(())
+    }
+
+    pub(super) fn start_navigation(self: &Arc<Self>, url: Url) {
+        self.begin_navigation(&url);
+        let tab = self.clone();
+        tokio::spawn(async move {
+            if let Err(error) = tab.navigate(url).await {
+                tracing::debug!(tab=%tab.id, %error, "browser navigation interrupted");
+            }
+        });
     }
 
     fn begin_navigation(&self, url: &Url) {
@@ -74,6 +94,7 @@ impl Tab {
     }
 
     pub(super) async fn navigate(self: &Arc<Self>, url: Url) -> Result<(), RpcError> {
+        self.available()?;
         self.begin_navigation(&url);
         let reply = self
             .session
@@ -180,155 +201,8 @@ impl Tab {
         Ok(())
     }
 
-    fn check_input(&self, viewer: uuid::Uuid, cmd: &Command) -> Result<(), RpcError> {
-        self.available()?;
-        let state = self.state.borrow();
-        if state.page.generation != cmd.generation {
-            return Err(ErrorCode::BrowserStale.into());
-        }
-        if matches!(cmd.action, Action::TakeControl) {
-            if state.holder.is_some_and(|id| id != viewer) {
-                return Err(ErrorCode::BrowserControlled.into());
-            }
-            return Ok(());
-        }
-        if !state.permits(Actor::Viewer(viewer)) {
-            return Err(ErrorCode::BrowserControlled.into());
-        }
-        if state.page.document != cmd.document
-            && !matches!(
-                cmd.action,
-                Action::Release
-                    | Action::History {
-                        action: Navigation::Stop
-                    }
-                    | Action::Record { start: false }
-            )
-        {
-            return Err(ErrorCode::BrowserStale.into());
-        }
-        Ok(())
-    }
-
-    pub(crate) async fn act(
-        self: &Arc<Self>,
-        viewer: uuid::Uuid,
-        cmd: Command,
-        engine: &crate::engine::Engine,
-    ) -> Result<CommandResult, RpcError> {
-        let _guard = self.operation.lock().await;
-        self.check_input(viewer, &cmd)?;
-        let page = self.snapshot();
-        let actor = Actor::Viewer(viewer);
-        let mut result = CommandResult::default();
-        match cmd.action {
-            Action::Navigate { address } => {
-                self.navigate(
-                    engine
-                        .settings()
-                        .browser
-                        .address(&address)
-                        .ok_or(ErrorCode::BrowserBlocked)?,
-                )
-                .await?
-            }
-            Action::History { action } => self.history(action).await?,
-            Action::Resize {
-                viewport,
-                width,
-                height,
-                zoom,
-                pixel_ratio,
-            } => {
-                self.resize(viewport, width, height, zoom, pixel_ratio)
-                    .await?;
-                let page = self.snapshot();
-                if !page.url.is_empty() && page.title.is_empty() {
-                    self.refresh_history();
-                }
-            }
-            Action::Appearance { appearance } => self.set_appearance(appearance).await?,
-            Action::Release => self.give_up(actor),
-            Action::TakeControl => {
-                self.update(|s| s.give(Some(actor)));
-                self.pointer.send_replace(None);
-            }
-            Action::Dialog { accept, text } => {
-                self.session
-                    .call(
-                        "Page.handleJavaScriptDialog",
-                        json!({"accept":accept,"promptText":text.unwrap_or_default()}),
-                    )
-                    .await?;
-            }
-            Action::Copy { cut } => {
-                let selection = self
-                    .page_tool(page.document, json!({"action":"copy","cut":cut}))
-                    .await?;
-                result.clipboard = selection
-                    .as_str()
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned);
-            }
-            Action::Choose { token, index } => {
-                if self
-                    .page_tool(
-                        page.document,
-                        json!({"action":"choose","token":token,"index":index}),
-                    )
-                    .await?
-                    != true
-                {
-                    return Err(ErrorCode::BrowserStale.into());
-                }
-            }
-            Action::Press { key, modifiers } => self.press(&key, modifiers).await?,
-            Action::Record { start } => {
-                result.recording_path = self
-                    .record(start, &engine.settings().browser, &engine.home())
-                    .await?
-            }
-            input @ (Action::Pointer { .. }
-            | Action::Wheel { .. }
-            | Action::Key { .. }
-            | Action::Text { .. }) => {
-                result.choices = self.viewer_input(page.document, &input).await?;
-            }
-        }
-        Ok(result)
-    }
-
     pub(super) async fn page_tool(&self, document: u64, data: Value) -> Result<Value, RpcError> {
         self.isolated(document, "globalThis.s1Preview", data).await
-    }
-
-    async fn viewer_input(
-        &self,
-        document: u64,
-        input: &Action,
-    ) -> Result<Option<s1_protocol::browser::Choices>, RpcError> {
-        let armed = if let Action::Pointer {
-            point,
-            phase: PointerPhase::Down,
-            button: MouseButton::Left,
-            ..
-        } = input
-        {
-            self.check_point(*point)?;
-            self.page_tool(document, json!({"action":"guardSelect","point":point}))
-                .await?
-                == true
-        } else {
-            false
-        };
-        self.input(input).await?;
-        if !armed {
-            return Ok(None);
-        }
-        let value = self
-            .page_tool(document, json!({"action":"choices"}))
-            .await?;
-        serde_json::from_value(value).map_err(RpcError::internal)
     }
 
     pub(super) fn check_point(&self, point: Point) -> Result<(), RpcError> {
@@ -341,9 +215,9 @@ impl Tab {
         Ok(())
     }
 
-    pub(super) async fn input(&self, input: &Action) -> Result<(), RpcError> {
+    pub(super) async fn input(&self, input: &Input) -> Result<(), RpcError> {
         let (method, params) = match input {
-            Action::Pointer {
+            Input::Pointer {
                 phase,
                 point,
                 button,
@@ -363,23 +237,10 @@ impl Tab {
                     "buttons":buttons,"clickCount":count,"modifiers":modifiers}),
                 )
             }
-            Action::Wheel {
-                point,
-                dx,
-                dy,
-                modifiers,
-            } => {
-                self.check_point(*point)?;
-                (
-                    "Input.dispatchMouseEvent",
-                    json!({"type":"mouseWheel","x":point.x,"y":point.y,
-                    "deltaX":dx,"deltaY":dy,"modifiers":modifiers}),
-                )
-            }
-            Action::Text { text } if text.len() <= 256 * 1024 => {
+            Input::Text { text } if text.len() <= 256 * 1024 => {
                 ("Input.insertText", json!({"text":text}))
             }
-            Action::Key {
+            Input::Key {
                 key,
                 code,
                 down,
@@ -390,8 +251,7 @@ impl Tab {
             ),
             _other => return Err(ErrorCode::InvalidParams.into()),
         };
-        self.record_input(input).await;
-        let _viewport = if matches!(input, Action::Pointer { .. } | Action::Wheel { .. }) {
+        let _viewport = if matches!(input, Input::Pointer { .. }) {
             Some(self.viewport.lock().await)
         } else {
             None
@@ -411,7 +271,7 @@ impl Tab {
             key.to_owned()
         };
         for down in [true, false] {
-            self.input(&Action::Key {
+            self.input(&Input::Key {
                 key: key.to_owned(),
                 code: code.clone(),
                 modifiers,
@@ -424,7 +284,7 @@ impl Tab {
 
     pub(super) async fn click(&self, point: Point) -> Result<(), RpcError> {
         for (phase, buttons) in [(PointerPhase::Down, 1), (PointerPhase::Up, 0)] {
-            self.input(&Action::Pointer {
+            self.input(&Input::Pointer {
                 point,
                 phase,
                 button: MouseButton::Left,

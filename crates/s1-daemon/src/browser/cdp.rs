@@ -12,7 +12,7 @@ use tokio::time::timeout;
 
 use crate::sync::LockExt;
 
-pub(super) use transport::{ProfileDir, executable};
+pub(super) use transport::{ProfileDir, candidates};
 type Reply = Result<Value, RpcError>;
 const COMMAND_LIMIT: Duration = Duration::from_secs(12);
 const QUEUE: usize = 256;
@@ -134,36 +134,20 @@ pub(super) struct Browser {
     router: Arc<Router>,
     send: mpsc::Sender<Vec<u8>>,
     stopped: watch::Receiver<bool>,
+    external: Option<watch::Sender<()>>,
 }
 
 impl Browser {
     pub async fn launch(dir: ProfileDir, binary: &std::path::Path) -> Result<Self, RpcError> {
-        let router = Arc::new(Router {
-            sessions: Mutex::default(),
-            waiting: Mutex::default(),
-            counter: AtomicU64::default(),
-            opened: watch::channel(HashMap::new()).0,
-        });
-        let (send, receive) = mpsc::channel(QUEUE);
-        let (stop, stopped) = watch::channel(false);
         let transport = transport::start(&dir, binary).await.map_err(|err| {
             tracing::warn!(%err, "browser launch failed");
             ErrorCode::BrowserUnavailable
         })?;
-        let driver = router.clone();
-        tokio::spawn(async move {
-            if let Err(err) = transport.serve(&driver, receive).await {
-                tracing::debug!(%err, "browser transport ended");
-            }
-            driver.shutdown();
+        let this = Self::start(None, |router, input| async move {
+            let result = transport.serve(&router, input).await;
             drop(dir);
-            stop.send_replace(true);
+            result
         });
-        let this = Self {
-            router,
-            send,
-            stopped,
-        };
         this.call("Browser.getVersion", json!({})).await?;
         this.call("Browser.setDownloadBehavior", json!({"behavior":"deny"}))
             .await?;
@@ -175,13 +159,61 @@ impl Browser {
         .await?;
         this.call(
             "Target.setAutoAttach",
-            json!({
-                "autoAttach":true,"waitForDebuggerOnStart":true,"flatten":true,
-                "filter":pages
-            }),
+            json!({"autoAttach":true,"waitForDebuggerOnStart":true,"flatten":true,"filter":pages}),
         )
         .await?;
         Ok(this)
+    }
+
+    pub async fn connect(endpoint: &str) -> Result<Self, RpcError> {
+        let mut socket = timeout(Duration::from_secs(5), transport::connect(endpoint))
+            .await
+            .map_err(|_| ErrorCode::BrowserUnavailable)?
+            .map_err(|_| ErrorCode::BrowserUnavailable)?;
+        let (stop, mut done) = watch::channel(());
+        let this = Self::start(Some(stop), |router, input| async move {
+            tokio::select! {
+                _ = done.changed() => Ok(()),
+                result = transport::websocket(&mut socket, &router, input) => result,
+            }
+        });
+        let version = this.call("Browser.getVersion", json!({})).await?;
+        if version["protocolVersion"].as_str().is_none() {
+            return Err(ErrorCode::BrowserUnavailable.into());
+        }
+        Ok(this)
+    }
+
+    fn start<F>(
+        external: Option<watch::Sender<()>>,
+        serve: impl FnOnce(Arc<Router>, mpsc::Receiver<Vec<u8>>) -> F,
+    ) -> Self
+    where
+        F: Future<Output = std::io::Result<()>> + Send + 'static,
+    {
+        let router = Arc::new(Router {
+            sessions: Mutex::default(),
+            waiting: Mutex::default(),
+            counter: AtomicU64::default(),
+            opened: watch::channel(HashMap::new()).0,
+        });
+        let (send, receive) = mpsc::channel(QUEUE);
+        let (stop, stopped) = watch::channel(false);
+        let work = serve(router.clone(), receive);
+        let driver = router.clone();
+        tokio::spawn(async move {
+            if let Err(err) = work.await {
+                tracing::debug!(%err, "browser transport ended");
+            }
+            driver.shutdown();
+            stop.send_replace(true);
+        });
+        Self {
+            router,
+            send,
+            stopped,
+            external,
+        }
     }
 
     pub fn live(&self) -> bool {
@@ -190,7 +222,9 @@ impl Browser {
 
     pub async fn shutdown(&self) {
         let mut stopped = self.stopped.clone();
-        if self.live() {
+        if let Some(stop) = &self.external {
+            stop.send_replace(());
+        } else if self.live() {
             let _ = self.post(None, "Browser.close", json!({}));
         }
         if timeout(Duration::from_secs(4), stopped.wait_for(|done| *done))
@@ -205,19 +239,30 @@ impl Browser {
         let page = self
             .call(
                 "Target.createTarget",
-                json!({"url":"about:blank","background":false}),
+                json!({"url":"about:blank","background":self.external.is_some()}),
             )
             .await?;
         let target = page["targetId"].as_str().ok_or(ErrorCode::BrowserFailed)?;
         let mut opened = self.router.opened.subscribe();
         let attached = async {
-            let id = opened
-                .wait_for(|tabs| tabs.contains_key(target))
-                .await
-                .map_err(|_| ErrorCode::BrowserClosed)?
-                .get(target)
-                .cloned()
-                .ok_or(ErrorCode::BrowserClosed)?;
+            let id = if self.external.is_some() {
+                self.call(
+                    "Target.attachToTarget",
+                    json!({"targetId":target,"flatten":true}),
+                )
+                .await?["sessionId"]
+                    .as_str()
+                    .ok_or(ErrorCode::BrowserFailed)?
+                    .to_owned()
+            } else {
+                opened
+                    .wait_for(|tabs| tabs.contains_key(target))
+                    .await
+                    .map_err(|_| ErrorCode::BrowserClosed)?
+                    .get(target)
+                    .cloned()
+                    .ok_or(ErrorCode::BrowserClosed)?
+            };
             self.router.opened.send_modify(|tabs| {
                 tabs.remove(target);
             });
@@ -315,10 +360,6 @@ impl Session {
         Ok(())
     }
 
-    pub async fn companion(&self) -> Result<Session, RpcError> {
-        self.browser.new_page().await
-    }
-
     pub fn listen(&self, sink: Arc<dyn EventSink>) {
         self.browser
             .router
@@ -329,10 +370,6 @@ impl Session {
 
     pub async fn call(&self, method: &str, params: Value) -> Reply {
         self.browser.command(Some(&self.id), method, params).await
-    }
-
-    pub fn post(&self, method: &str, params: Value) -> Result<(), RpcError> {
-        self.browser.post(Some(&self.id), method, params)
     }
 
     pub async fn close(&self) -> Result<(), RpcError> {
@@ -367,8 +404,7 @@ mod tests {
     async fn isolated_browser_has_private_pipe_and_live_page() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().to_owned();
-        let runtime = super::super::runtime::Runtime::default();
-        let binary = runtime.prepare(&path).await.unwrap();
+        let binary = candidates().into_iter().next().unwrap();
         let browser = Browser::launch(ProfileDir::Private(dir), &binary)
             .await
             .unwrap();
@@ -382,5 +418,108 @@ mod tests {
         browser.shutdown().await;
         assert!(!browser.live());
         assert!(!path.exists());
+    }
+
+    #[tokio::test]
+    #[ignore = "requires an installed Chromium browser"]
+    async fn existing_browser_keeps_its_process_and_unrelated_targets_after_disconnect() {
+        use crate::browser::{Browsers, ProfileKey, Tab, automation};
+        use s1_protocol::browser::{BrowserSettings, BrowserSource, INCOGNITO, OpenParams};
+        use std::process::Stdio;
+        use tokio::io::{AsyncBufReadExt, BufReader};
+        let dir = tempfile::tempdir().unwrap();
+        let binary = candidates().into_iter().next().unwrap();
+        let mut child = tokio::process::Command::new(binary)
+            .arg(format!("--user-data-dir={}", dir.path().display()))
+            .args([
+                "--headless=new",
+                "--remote-debugging-address=127.0.0.1",
+                "--remote-debugging-port=0",
+                "--no-first-run",
+                "about:blank",
+            ])
+            .stdin(Stdio::null())
+            .stderr(Stdio::piped())
+            .stdout(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let mut stderr = BufReader::new(child.stderr.take().unwrap()).lines();
+        let endpoint = timeout(COMMAND_LIMIT, async {
+            while let Some(line) = stderr.next_line().await.unwrap() {
+                if let Some(url) = line.strip_prefix("DevTools listening on ") {
+                    return url.to_owned();
+                }
+            }
+            panic!("missing CDP endpoint")
+        })
+        .await
+        .unwrap();
+        let drain =
+            tokio::spawn(async move { while let Ok(Some(_line)) = stderr.next_line().await {} });
+        let port = url::Url::parse(&endpoint).unwrap().port().unwrap();
+        let existing = Browser::connect(&endpoint).await.unwrap();
+        let unrelated = existing.new_page().await.unwrap();
+        unrelated
+            .evaluate("document.title='Unrelated'", None)
+            .await
+            .unwrap();
+        let agent = Browser::connect(&format!("http://127.0.0.1:{port}"))
+            .await
+            .unwrap();
+        let preview = agent.new_page().await.unwrap();
+        preview
+            .evaluate("document.title='Agent'", None)
+            .await
+            .unwrap();
+        assert_eq!(
+            preview.evaluate("document.title", None).await.unwrap(),
+            "Agent"
+        );
+        let host = Arc::new(Browsers::default());
+        let params = OpenParams {
+            thread_id: s1_protocol::ThreadId::new(),
+            profile: None,
+            address: String::new(),
+            width: 800,
+            height: 600,
+            pixel_ratio: 1,
+        };
+        let key = ProfileKey {
+            project: s1_protocol::ProjectId::new(),
+            profile: INCOGNITO.into(),
+            source: BrowserSource::Connected,
+            value: endpoint,
+            private: Some(params.thread_id.clone()),
+        };
+        let id = preview.target.clone();
+        let tab = Tab::new(
+            &host,
+            preview,
+            key.clone(),
+            params,
+            &BrowserSettings::default(),
+        );
+        assert!(automation::status(&tab.snapshot()).get("profile").is_none());
+        host.processes.lock().await.insert(key, agent);
+        host.tabs.locked().insert(tab.id.clone(), tab);
+        host.shutdown().await;
+        let pages = existing.call("Target.getTargets", json!({})).await.unwrap();
+        assert!(
+            pages["targetInfos"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|t| t["targetId"] != id)
+        );
+        assert!(child.try_wait().unwrap().is_none());
+        assert_eq!(
+            unrelated.evaluate("document.title", None).await.unwrap(),
+            "Unrelated"
+        );
+        unrelated.close().await.unwrap();
+        existing.shutdown().await;
+        child.kill().await.unwrap();
+        drain.await.unwrap();
     }
 }

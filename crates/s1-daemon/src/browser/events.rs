@@ -1,19 +1,16 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use s1_protocol::browser::{LogKind, LogLine, Point, web_url};
-use s1_protocol::{ErrorCode, RpcError};
+use s1_protocol::browser::{LogKind, LogLine, web_url};
 use serde_json::{Value, json};
-use tokio::sync::watch;
 
 use crate::sync::LockExt;
 
 use super::cdp::EventSink;
-use super::tab::{Paint, Tab};
+use super::tab::Tab;
 
 const MAX_LOGS: usize = 160;
 const MAX_LINE: usize = 768;
-const MAX_JPEG: usize = 8 * 1024 * 1024;
 
 fn clean_title(title: &str) -> String {
     title
@@ -26,7 +23,6 @@ fn clean_title(title: &str) -> String {
 impl EventSink for Tab {
     fn event(self: Arc<Self>, method: &str, params: Value) {
         match method {
-            "Page.screencastFrame" => self.screencast_frame(params),
             "Page.frameNavigated" if params["frame"]["parentId"].is_null() => {
                 if let Some(id) = params["frame"]["id"].as_str() {
                     *self.main_frame.locked() = id.to_owned();
@@ -128,23 +124,6 @@ impl EventSink for Tab {
 }
 
 impl Tab {
-    fn screencast_frame(&self, mut params: Value) {
-        if let Err(error) = self.session.post(
-            "Page.screencastFrameAck",
-            json!({"sessionId":params["sessionId"]}),
-        ) {
-            tracing::debug!(tab=%self.id, %error, "browser frame acknowledgement failed");
-        }
-        if let Value::String(jpeg) = params["data"].take() {
-            let meta = &params["metadata"];
-            let scroll = meta["scrollOffsetX"]
-                .as_f64()
-                .zip(meta["scrollOffsetY"].as_f64())
-                .map(|(x, y)| Point { x, y });
-            self.paint(jpeg, false, scroll);
-        }
-    }
-
     fn dialog_opened(&self, params: &Value) {
         let bounded = |field: &str, length| {
             params[field]
@@ -194,7 +173,6 @@ impl Tab {
                 s.page.url = url.to_owned();
             }
         });
-        self.pointer.send_replace(None);
     }
 
     pub(super) fn refresh_history(self: &Arc<Self>) {
@@ -293,161 +271,5 @@ impl Tab {
             },
             &text,
         );
-    }
-
-    fn paint(&self, jpeg: String, still: bool, scroll: Option<Point>) {
-        if jpeg.len() > MAX_JPEG || self.paint.receiver_count() == 0 {
-            return;
-        }
-        let s = self.state.borrow();
-        let page = &s.page;
-        if page.closed || page.url.is_empty() || (!still && !s.dom_ready && page.loading) {
-            return;
-        }
-        let changed = self.paint.send_if_modified(|prior| {
-            let previous = prior.as_ref().filter(|p| p.document == page.document);
-            let scroll = scroll.or_else(|| previous.and_then(|p| p.scroll));
-            if previous.is_some_and(|p| p.scroll == scroll && p.jpeg == jpeg) {
-                return false;
-            }
-            *prior = Some(Arc::new(Paint {
-                frame_id: self.next_frame.fetch_add(1, Ordering::Relaxed),
-                width: page.width,
-                height: page.height,
-                document: page.document,
-                scroll,
-                jpeg,
-            }));
-            true
-        });
-        if !still && changed && page.pixel_ratio > 1 {
-            self.motion.send_modify(|n| *n += 1);
-        }
-    }
-
-    pub(super) async fn ensure_paint(&self) -> Result<(), RpcError> {
-        self.available()?;
-        let document = self.state.borrow().page.document;
-        if self.paint.receiver_count() == 0
-            || self
-                .paint
-                .borrow()
-                .as_ref()
-                .is_some_and(|pic| pic.document == document)
-        {
-            return Ok(());
-        }
-        self.still(document).await
-    }
-
-    async fn still(&self, document: u64) -> Result<(), RpcError> {
-        let activity = *self.motion.borrow();
-        let jpeg = self
-            .capture(json!({"format":"jpeg","quality":92,"fromSurface":true}))
-            .await?;
-        let unchanged =
-            self.state.borrow().page.document == document && *self.motion.borrow() == activity;
-        if unchanged {
-            self.paint(jpeg, true, None);
-        }
-        Ok(())
-    }
-
-    async fn start_paint(&self) -> Result<bool, RpcError> {
-        let mut active = self.screen.lock().await;
-        if *active || self.paint.receiver_count() == 0 {
-            return Ok(false);
-        }
-        let mut pages = self.state.subscribe();
-        tokio::select! {
-            result = pages.wait_for(|s| s.page.closed || (!s.page.url.is_empty() && (s.dom_ready || !s.page.loading))) => {
-                result.map_err(|_|ErrorCode::BrowserClosed)?;
-            }
-            _ = self.paint.closed() => return Ok(false),
-        }
-        self.available()?;
-        self.session.call("Page.bringToFront", json!({})).await?;
-        self.session
-            .call(
-                "Page.startScreencast",
-                json!({"format":"jpeg","quality":86,"everyNthFrame":1}),
-            )
-            .await?;
-        *active = true;
-        Ok(true)
-    }
-
-    async fn stop_paint(&self) -> bool {
-        let mut active = self.screen.lock().await;
-        if self.paint.receiver_count() > 0 {
-            return false;
-        }
-        *active = false;
-        self.paint.send_replace(None);
-        if self.available().is_ok()
-            && let Err(error) = self.session.call("Page.stopScreencast", json!({})).await
-        {
-            tracing::debug!(tab=%self.id,%error,"stopping browser stream failed");
-        }
-        true
-    }
-
-    pub(crate) fn observe(self: &Arc<Self>) -> watch::Receiver<Option<Arc<Paint>>> {
-        let receiver = self.paint.subscribe();
-        let weak = Arc::downgrade(self);
-        tokio::spawn(async move {
-            let Some(tab) = weak.upgrade() else { return };
-            match tab.start_paint().await {
-                Ok(false) => return,
-                Ok(true) => (),
-                Err(error) => {
-                    if tab.available().is_ok() {
-                        tracing::warn!(tab=%tab.id, ?error, "browser stream failed");
-                        tab.update(|s| {
-                            s.page.failure = Some(ErrorCode::BrowserFailed.as_str().into())
-                        });
-                    }
-                    return;
-                }
-            }
-            let mut pages = tab.state.subscribe();
-            pages.mark_changed();
-            let mut epoch = 0;
-            let mut motion = tab.motion.subscribe();
-            let mut sharpen = None;
-            loop {
-                tokio::select! {
-                    ()=tab.paint.closed()=>if tab.stop_paint().await {break},
-                    changed=motion.changed()=>{
-                        if changed.is_err() {break}
-                        sharpen=Some(tokio::time::Instant::now()+std::time::Duration::from_millis(150));
-                    },
-                    ()=async {
-                        if let Some(when)=sharpen { tokio::time::sleep_until(when).await }
-                        else {std::future::pending::<()>().await}
-                    }=>{
-                        sharpen=None;
-                        let page=tab.snapshot();
-                        if page.pixel_ratio>1 && !page.closed && page.dialog.is_none()
-                            && let Err(error)=tab.still(page.document).await{
-                            tracing::debug!(tab=%tab.id,%error,"browser detail refresh failed");
-                        }
-                    },
-                    change=pages.changed()=>{
-                        if change.is_err(){break}
-                        let state = pages.borrow_and_update().clone();
-                        let page=state.page;
-                        if page.closed {break}
-                        if (state.dom_ready || !page.loading) && page.dialog.is_none() && epoch!=page.document {
-                            epoch=page.document;
-                            if let Err(error)=tab.ensure_paint().await {
-                                tracing::debug!(tab=%tab.id,%error,"viewport refresh failed");
-                            }
-                        }
-                    }
-                }
-            }
-        });
-        receiver
     }
 }

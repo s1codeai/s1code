@@ -250,7 +250,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
       const s1 = s1ToolName(item.tool, item.target || undefined);
       if (s1) {
         return {
-          verb: s1ToolText(s1, live),
+          verb: s1ToolText(s1, live, item.browserShown),
           trailer: outcome,
           trailerTone: outcomeTone,
           live,

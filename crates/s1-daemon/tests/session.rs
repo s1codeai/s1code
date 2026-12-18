@@ -1033,6 +1033,36 @@ async fn failed_thread_subscription_is_reported_and_can_be_retried() {
     drop(daemon);
 }
 
+#[cfg(any(unix, feature = "fake-agent"))]
+async fn assert_forwarding_route(handle: &SessionHandle) {
+    use s1_client_core::net::forward::Forwarding;
+    use std::{collections::BTreeSet, net::Ipv4Addr};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream};
+    let server = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let port = server.local_addr().unwrap().port();
+    let mut table = Forwarding::new(handle.clone());
+    let local = table.sync(&BTreeSet::from([port]), &[]).await.unwrap()[&port];
+    assert_ne!(local, port);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let mut page = TcpStream::connect((Ipv4Addr::LOCALHOST, local))
+            .await
+            .unwrap();
+        page.write_all(b"ping").await.unwrap();
+        let (mut peer, _) = server.accept().await.unwrap();
+        let mut bytes = [0; 4];
+        peer.read_exact(&mut bytes).await.unwrap();
+        assert_eq!(&bytes, b"ping");
+        peer.write_all(b"pong").await.unwrap();
+        page.read_exact(&mut bytes).await.unwrap();
+        assert_eq!(&bytes, b"pong");
+        drop(table);
+        assert_eq!(peer.read(&mut bytes).await.unwrap(), 0);
+    })
+    .await
+    .unwrap();
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn isolated_daemons_keep_running_across_a_loopback_cut() {
@@ -1307,7 +1337,22 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         s1_protocol::remote::AccessLevel::ReadOnly
     );
     assert!(!permissions.access_write && !permissions.access_read && !permissions.relay_read);
-    assert!(!hello.settings_write && !hello.capabilities.browser);
+    assert!(
+        !hello.settings_write
+            && !hello.capabilities.preview_forward
+            && !hello.capabilities.agent_browser
+    );
+    assert_eq!(
+        reader
+            .request::<s1_protocol::ops::ForwardOpen>(&s1_protocol::browser::ForwardPort {
+                port: 1,
+                stream: 1
+            })
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::InsufficientScope
+    );
     let access = hello.forge_access.unwrap();
     assert!(!access.manage_links && !access.source_control);
     let target = s1_protocol::forge_list::ForgeListTarget {
@@ -1450,6 +1495,7 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         .until("remote online", |c| c.link == Link::Online)
         .await;
     peer.until("peer online", |c| c.link == Link::Online).await;
+    assert_forwarding_route(&remote.handle).await;
 
     let params = ProjectCreateParams {
         workspace_root: workspace.path().display().to_string(),
@@ -1574,6 +1620,7 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         remote.active_route.as_deref(),
         Some(alternate_origin.as_str())
     );
+    assert_forwarding_route(&remote.handle).await;
     assert_eq!(remote.store.env().permissions().count(), 1);
     assert_eq!(
         remote
@@ -1875,6 +1922,7 @@ async fn saved_direct_and_connect_routes_fail_over_and_resume_the_preferred_sock
                 c.active_route.as_ref() == Some(&info.connect)
             })
             .await;
+        assert_forwarding_route(&client.handle).await;
         assert_eq!(client.remote_label, "Renamed host");
         assert_eq!(remote::load().await.unwrap()[0].label, "Renamed host");
         rename("", &client.handle).await;

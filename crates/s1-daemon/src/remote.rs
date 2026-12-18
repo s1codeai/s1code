@@ -49,7 +49,8 @@ pub(crate) const CAPABILITIES: Capabilities = Capabilities {
     model_transition: true,
     environment_sync: true,
     attachment_transfer: true,
-    browser: true,
+    preview_forward: true,
+    agent_browser: true,
     attachment_handoff: false,
 };
 

@@ -168,7 +168,7 @@ pub(super) const SCENARIOS: &[Scenario] = &[
     ),
     scenario(
         "browser",
-        "Open a loopback site from a message or the shared browser",
+        "Open a loopback site from a message or the local browser",
         &[Display(Sample::Browser)],
     ),
     scenario(

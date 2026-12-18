@@ -2,7 +2,7 @@ import { t } from "nsh/i18n";
 import { hasApproval } from "../../store/session";
 import type { IconName } from "../../ui/icons";
 import { workbenchPanes, type WorkbenchPane } from "../../shared/panes";
-import { browserLabel, browserPage } from "./browser/state";
+import { browserLabel } from "./browser/state";
 import { baseName } from "../thread/paths";
 import { isSideChat, paneThread } from "./actions";
 
@@ -43,7 +43,7 @@ export function describePane(pane: WorkbenchPane): PaneLook {
     case "render":
       return { icon: "web", label: pane.title, testID: `tab-render-${pane.attachmentId}` };
     case "browser":
-      return { icon: "web", label: browserLabel(pane), testID: `tab-browser-${pane.tabId ?? pane.id}` };
+      return { icon: "web", label: browserLabel(pane), testID: `tab-browser-${pane.tabId}` };
     case "terminal":
       return { icon: "terminal", label: t("terminal.numbered", { n: terminalNumber(pane.id) }), testID: `tab-terminal-${pane.terminalId ?? pane.id}` };
     case "chat":
@@ -52,11 +52,6 @@ export function describePane(pane: WorkbenchPane): PaneLook {
 }
 
 export function paneBadge(pane: WorkbenchPane): "attention" | "busy" | null {
-  if (pane.kind === "browser") {
-    const page = browserPage(pane);
-    if (page?.dialog) return "attention";
-    return page?.recording ? "busy" : null;
-  }
   if (pane.kind !== "chat" || !pane.threadId) return null;
   if (paneThread(pane)?.pendingRequest || paneThread(pane)?.waitingOnUser || hasApproval(pane)) return "attention";
   return paneThread(pane)?.busy ? "busy" : null;

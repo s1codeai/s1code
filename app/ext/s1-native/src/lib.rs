@@ -1,5 +1,3 @@
-#[cfg(target_os = "macos")]
-use objc2 as _;
 mod access;
 mod acp_registry;
 mod actions;

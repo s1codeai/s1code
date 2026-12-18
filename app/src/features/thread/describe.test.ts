@@ -265,6 +265,8 @@ test("s1 orchestration tools read as one sentence without the tool name", () => 
   const browser = { ...item, tool: "mcp__s1code__preview_open" };
   withLocale("en", () => expect(describeItem(browser, undefined).verb).toBe("Opened a browser tab"));
   withLocale("zh-CN", () => expect(describeItem(browser, undefined).verb).toBe("已打开浏览器标签页"));
+  withLocale("en", () => expect(describeItem({ ...browser, browserShown: true }, undefined).verb).toBe("Showed a page"));
+  withLocale("zh-CN", () => expect(describeItem({ ...browser, browserShown: true }, undefined).verb).toBe("展示了页面"));
   const other = { ...item, tool: "lookup", target: "docs" } as ItemView;
   expect(describeItem(other, undefined)).toMatchObject({ verb: "Called", who: "lookup", object: "docs" });
 });

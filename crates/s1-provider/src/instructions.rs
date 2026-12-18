@@ -3,7 +3,7 @@ use s1_protocol::task::InteractionMode;
 use crate::driver::Instruction;
 use crate::exposure::ToolExposure;
 
-pub const ACP_DEFERRED_PROXY_INSTRUCTIONS: &str = "Deferred s1code tools: only core orchestration tools, `tool_search`, and `tool_call` are declared directly. For any s1code tool not declared directly (including `delegate_task` if omitted, or optional tools like `html_render`, `s1_thread_*`, `s1_project_*`, `s1_worktree_*`, pull requests, `request_secret`, etc.), call `tool_search` to get its schema and `tool_call({ name, arguments })` to run it.";
+pub const ACP_DEFERRED_PROXY_INSTRUCTIONS: &str = "Deferred s1code tools: only core orchestration tools, `tool_search`, and `tool_call` are declared directly. For any s1code tool not declared directly (including omitted `delegate_task` or optional `preview_*`, `html_render`, `s1_thread_*`, `s1_project_*`, `s1_worktree_*`, pull requests and `request_secret`), call `tool_search` to get its schema and `tool_call({ name, arguments })` to run it.";
 
 pub const ACP_DEFAULT_MODE_INSTRUCTIONS: &str = r#"## s1code interaction mode: Default
 

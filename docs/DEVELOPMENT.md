@@ -79,7 +79,7 @@ Standing exceptions:
 - The app jobs run `target/debug/xtask` instead of `cargo xtask`: `cargo run` changes the environment its child inherits (on Linux it prepends Cargo's library directories to `LD_LIBRARY_PATH`), and every Cargo build that `xtask` then starts misses the cache (the first daemon build in a shard took 50 s).
 - CI builds without debug info (`CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_PROFILE_TEST_DEBUG=0`): smaller caches and faster links.
 - Every job that builds the same units must invoke Cargo with the same package selection and features as the warm job, or the cache misses: `-p` versus `--workspace` changes feature unification.
-- The `Browser test` shards start the daemon build alongside `npm ci` and the Playwright browser install. `scripts/web-daemon.mjs` then waits on Cargo's lock. Playwright drives the workbench with its cached shell. For the local and paired preview daemons, CI first renders a small page in the runner's system Chrome with its sandbox enabled and passes that executable through `S1_BROWSER_EXECUTABLE`. A launch failure appears in the Chrome step with its stderr, before the panel tests run.
+- The `Browser test` shards start the daemon build alongside `npm ci` and the Playwright browser install. `scripts/web-daemon.mjs` then waits on Cargo's lock. Playwright drives the Web client and isolated picker fixtures with its cached shell. CI checks the runner's sandboxed Chrome and sets `S1_BROWSER_EXECUTABLE` for daemon-side agent browser discovery.
 - No macOS runners: hosted macOS arm64 runners repeatedly failed to pick up jobs. NSH's headless test runner depends on no platform crate, so `check-app` gives the same result on Linux.
 - `.github/workflows/agent-context-budget.yml` compares the byte counts of the injected orchestration prompts and tool catalog with the merge base and requires the `agent-context-increase` label on growth.
 
@@ -144,9 +144,17 @@ The client's wasm dependency graph must not contain `wasm-bindgen` (ARCHITECTURE
 - `scripts/web.sh <port> [--fixture schema-v7]` is the disposable variant that `tests/web` uses. Send `SIGUSR1` to its printed PID to cut daemon connections; send it again to resume.
 - `t3.json` registers `Dev`, `Stop Dev`, and a `Setup Worktree` action (`scripts/setup-worktree.sh`: toolchain check, `cargo fetch --locked`, port claim; it builds nothing).
 
-On macOS the daemon uses `chrome-headless-shell` from PATH or, on first open, installs a pinned Chrome for Testing shell under its own `tools/chrome-headless-shell` directory. The archive is verified with SHA-256 before extraction. Linux and Windows hosts prefer an installed Chromium browser and also have a pinned fallback. Update the version and all archive checksums together in `crates/s1-daemon/src/browser/runtime.rs`. The host still needs the browser's system libraries and sandbox support. For offline tests or a custom installation, point `S1_BROWSER_EXECUTABLE` at the absolute executable path. Pointing this override at a full macOS app can bring back a brief Dock icon. The Fake `browser` scenario accepts `probe=http://127.0.0.1:<port>` for an existing local site. Add `open` to make the agent open it through MCP. Use an isolated fixture and a port assigned by the OS for tests.
+The native workbench loads URLs in a local NSH WebView. On macOS, `s1-native` uses `xcrun swiftc` from the Xcode command line tools to build the WebKit snapshot and appearance bridge. The Web client omits the panel. Agent previews run on the thread host. Automatic discovery checks `S1_BROWSER_EXECUTABLE` and installed browsers. The optional managed download uses pinned SHA-256 checksums in `crates/s1-daemon/src/browser/runtime.rs`. Change the version and all archive checksums together. On macOS a full browser app may briefly appear in the Dock. Use an installed `chrome-headless-shell` for isolated tests. The Fake `browser` scenario accepts `probe=http://127.0.0.1:<port>` for an existing local site. Add `open` to request local display through MCP.
 
-Run `cargo test -p s1-daemon --test browser --test mcp browser -- --include-ignored --nocapture` for live CDP, input, recording, takeover and MCP timing. Run `S1_BROWSER_BENCH=1 npm --prefix tests/web test -- browser.spec.ts` to include pointer-to-decoded-frame samples and scrolling at 1× and 2×. The measurements use a local fixture and exclude model time.
+Run `cargo test -p s1-daemon --test browser` for loopback forwarding, `cargo test -p s1-daemon --test mcp browser:: -- --include-ignored` for live agent automation, and `cargo test -p s1-daemon --lib browser::cdp::tests -- --ignored` for private and attached Chromium sessions. The live tests need a browser executable. `npm --prefix tests/web test -- browser.spec.ts` exercises the injected picker and network hooks in a fixture, settings and the Web client's entry points.
+
+On macOS, the isolated WebKit fixture verifies element picking, appearance, and a cropped snapshot in a nonpersistent page. It needs a graphical session and leaves the NSH host out of the build.
+
+```sh
+fixture=$(mktemp -d)
+xcrun swiftc app/ext/s1-native/src/browser/Capture.swift app/ext/s1-native/tests/WebKitPreview.swift -o "$fixture/preview"
+node --input-type=module -e 'import {preload} from "./app/src/features/workbench/browser/inject.ts"; process.stdout.write(preload(null))' | "$fixture/preview"
+```
 
 ### 5.3 Native Builds
 

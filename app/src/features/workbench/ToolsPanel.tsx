@@ -1,3 +1,4 @@
+import { nativeBrowser } from "../../store/browser";
 import { ContextMenu } from "../../ui/Menu";
 import { computed, Scroll, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
@@ -38,7 +39,7 @@ const ROW = 30;
 const DIVIDER = 9;
 const CHROME = 41;
 const LIST_LIMIT = 4;
-const DIRECT: Direct[] = ["files", "terminal", "browser", "side"];
+const DIRECT: Direct[] = nativeBrowser ? ["files", "terminal", "browser", "side"] : ["files", "terminal", "side"];
 const INFO: ToolPanel[] = ["context", "location"];
 
 const shownCount = (count: number) => Math.min(count, LIST_LIMIT);

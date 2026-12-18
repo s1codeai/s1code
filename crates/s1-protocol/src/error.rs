@@ -29,7 +29,6 @@ string_enum! {
         BrowserUnavailable => "browser_unavailable",
         BrowserInstallFailed => "browser_install_failed",
         BrowserClosed => "browser_closed",
-        BrowserControlled => "browser_controlled",
         BrowserStale => "browser_stale",
         BrowserTimeout => "browser_timeout",
         BrowserFailed => "browser_failed",

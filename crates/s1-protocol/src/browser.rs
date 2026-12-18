@@ -1,17 +1,10 @@
+mod forward;
+pub use forward::*;
 mod settings;
 pub use settings::*;
 
 use crate::ids::{BrowserId, ThreadId};
 use serde::{Deserialize, Serialize};
-
-crate::string_enum! {
-    pub enum Owner {
-        Available => "available",
-        Agent => "agent",
-        You => "you",
-        Viewer => "viewer"
-    }
-}
 
 crate::string_enum! {
     pub enum Navigation {
@@ -60,7 +53,7 @@ pub struct LogLine {
 pub struct Page {
     pub tab_id: BrowserId,
     pub thread_id: ThreadId,
-    pub profile: String,
+    pub profile: Option<String>,
     pub title: String,
     pub url: String,
     pub loading: bool,
@@ -73,19 +66,10 @@ pub struct Page {
     pub zoom: u16,
     pub pixel_ratio: u32,
     pub appearance: Appearance,
-    pub owner: Owner,
-    pub generation: u64,
     pub document: u64,
-    pub recording: bool,
     pub dialog: Option<String>,
     pub prompt: Option<String>,
     pub closed: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PageList {
-    pub tabs: Vec<Page>,
-    pub show: Option<BrowserId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,12 +80,6 @@ pub struct OpenParams {
     pub pixel_ratio: u32,
     pub width: u32,
     pub height: u32,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Tab {
-    pub thread_id: ThreadId,
-    pub tab_id: BrowserId,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -119,111 +97,6 @@ pub struct Rect {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
-pub enum Action {
-    Navigate {
-        address: String,
-    },
-    History {
-        action: Navigation,
-    },
-    Resize {
-        viewport: Viewport,
-        width: u32,
-        height: u32,
-        zoom: u16,
-        pixel_ratio: u32,
-    },
-    Appearance {
-        appearance: Appearance,
-    },
-    TakeControl,
-    Release,
-    Pointer {
-        point: Point,
-        phase: PointerPhase,
-        button: MouseButton,
-        buttons: u8,
-        count: u8,
-        modifiers: u8,
-    },
-    Wheel {
-        point: Point,
-        dx: f64,
-        dy: f64,
-        modifiers: u8,
-    },
-    Key {
-        key: String,
-        code: String,
-        modifiers: u8,
-        down: bool,
-    },
-    Text {
-        text: String,
-    },
-    Dialog {
-        accept: bool,
-        text: Option<String>,
-    },
-    Copy {
-        cut: bool,
-    },
-    Choose {
-        token: String,
-        index: u32,
-    },
-    Press {
-        key: String,
-        modifiers: u8,
-    },
-    Record {
-        start: bool,
-    },
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Command {
-    pub tab_id: BrowserId,
-    pub thread_id: ThreadId,
-    pub generation: u64,
-    pub document: u64,
-    pub action: Action,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CommandResult {
-    pub recording_path: Option<String>,
-    pub clipboard: Option<String>,
-    pub choices: Option<Choices>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Choices {
-    pub token: String,
-    pub options: Vec<Choice>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Choice {
-    pub label: String,
-    pub selected: bool,
-    pub disabled: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct InspectParams {
-    pub thread_id: ThreadId,
-    pub tab_id: BrowserId,
-    pub document: u64,
-    pub point: Option<Point>,
-    pub region: Option<Rect>,
-    pub capture: bool,
-    #[serde(default)]
-    pub ancestor: u8,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Inspection {
     pub rect: Rect,
     pub tag: String,
@@ -237,27 +110,6 @@ pub struct Inspection {
     #[serde(default)]
     pub ancestor: u8,
     pub png: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum Event {
-    Page {
-        page: Page,
-    },
-    Paint {
-        jpeg: String,
-        #[serde(default)]
-        frame_id: Option<u64>,
-        #[serde(default)]
-        scroll: Option<Point>,
-        document: u64,
-        width: u32,
-        height: u32,
-    },
-    Pointer {
-        point: Point,
-    },
 }
 
 #[cfg(test)]
@@ -362,6 +214,10 @@ mod tests {
     #[test]
     fn malformed_persisted_settings_are_rejected() {
         for browser in [
+            serde_json::json!({"source":"unknown"}),
+            serde_json::json!({"source":"connected","endpoint":"https://example.org"}),
+            serde_json::json!({"source":"connected","endpoint":"http://alice:token@localhost:9222"}),
+            serde_json::json!({"source":"executable","executable":"relative/path"}),
             serde_json::json!({"profiles":[{"id":"../bad","name":"X"}]}),
             serde_json::json!({"default_profile":"deleted"}),
             serde_json::json!({"zoom":0}),
@@ -372,5 +228,49 @@ mod tests {
                     .is_err()
             );
         }
+    }
+
+    #[test]
+    fn legacy_personal_profiles_do_not_become_the_agent_default() {
+        let settings = serde_json::from_value::<crate::Settings>(serde_json::json!({
+            "browser":{"profiles":[{"id":"work","name":"Work"}],"default_profile":"work","recording_fps":"30"}
+        })).unwrap().browser;
+        assert_eq!(settings.default_profile, INCOGNITO);
+        assert!(settings.has_profile("work"));
+    }
+
+    #[test]
+    fn switching_sources_clears_the_connection_and_disabling_overrides_project_access() {
+        let mut settings = BrowserSettings::default();
+        let project = crate::ProjectId::from_raw("project");
+        settings
+            .apply(BrowserPatch::Source {
+                source: BrowserSource::Connected,
+                value: Some("http://localhost:9222".into()),
+            })
+            .unwrap();
+        settings
+            .apply(BrowserPatch::ProjectAccess {
+                project_id: project.clone(),
+                enabled: Some(true),
+            })
+            .unwrap();
+        settings
+            .apply(BrowserPatch::Source {
+                source: BrowserSource::Disabled,
+                value: None,
+            })
+            .unwrap();
+        assert!(!settings.allows_agent(&project));
+        assert!(settings.endpoint.is_empty());
+        assert!(
+            settings
+                .apply(BrowserPatch::Source {
+                    source: BrowserSource::Connected,
+                    value: Some("http://0.0.0.0:9222".into())
+                })
+                .is_err()
+        );
+        assert_eq!(settings.source, BrowserSource::Disabled);
     }
 }

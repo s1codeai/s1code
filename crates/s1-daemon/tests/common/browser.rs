@@ -2,7 +2,6 @@ use s1_client_core::net::DaemonClient;
 use s1_daemon::engine::Engine;
 use s1_daemon::rpc::server::handle_connection;
 use s1_protocol::EventFrame;
-use s1_protocol::browser::{Action, Command, Page};
 use s1_transport::Connection;
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -12,18 +11,15 @@ pub async fn connect(engine: Arc<Engine>) -> (DaemonClient, mpsc::UnboundedRecei
     let (client, daemon) = tokio::io::duplex(1 << 20);
     tokio::spawn(handle_connection(engine, Connection::new(daemon)));
     let (client, events) = DaemonClient::over(Connection::new(client));
-    assert!(client.hello("browser").await.unwrap().capabilities.browser);
+    assert!(
+        client
+            .hello("browser")
+            .await
+            .unwrap()
+            .capabilities
+            .agent_browser
+    );
     (client, events)
-}
-
-pub fn command(page: &Page, action: Action) -> Command {
-    Command {
-        thread_id: page.thread_id.clone(),
-        tab_id: page.tab_id.clone(),
-        generation: page.generation,
-        document: page.document,
-        action,
-    }
 }
 
 pub async fn fixture() -> String {
@@ -42,7 +38,7 @@ pub async fn fixture() -> String {
 <div style="position:relative;width:200px"><button id="covered" onclick="this.textContent='Wrong'">Covered</button><div style="position:absolute;inset:0"></div></div>
 <button id="later" onclick="requestAnimationFrame(()=>requestAnimationFrame(()=>this.textContent='Ready'))">Start</button>
 <select aria-label="Size"><option>Small</option><option value="l">Large</option></select>
-<div id="shadow"></div><a target="_blank" id="new-page" href="/new-tab">Open another page</a>
+<div id="shadow"></div><a target="_blank" rel="opener" id="new-page" href="/new-tab">Open another page</a>
 <button id="rename" onclick="document.title='Renamed'">Rename</button>
 <div style="height:1250px"></div><button id="bottom">Below viewport</button>
 <script>
@@ -57,6 +53,12 @@ pub async fn fixture() -> String {
   }
   if (location.pathname === "/store" || location.pathname === "/recall") {
     document.title = (localStorage.getItem("user") || "empty") + (document.cookie.includes("sid=ok") ? " cookie" : "");
+  }
+  if (location.pathname === "/new-tab" && window.opener) {
+    const signal = window.opener.document.createElement("button");
+    signal.id = "popup-loaded";
+    signal.textContent = "Popup loaded";
+    window.opener.document.body.prepend(signal);
   }
   console.log('ready')
   document.querySelector('#shadow').attachShadow({mode:'open'}).innerHTML='<button id="inner" onclick="this.textContent=1">Shadow</button>';

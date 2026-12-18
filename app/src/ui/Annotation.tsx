@@ -13,7 +13,9 @@ const accents = [
   { edge: "border-pick-violet bg-pick-violet/10", chip: "bg-pick-violet/15", ink: "pick-violet-ink", label: "bg-pick-violet" },
 ] as const;
 
-export const pickAccent = (tint: number) => accents[tint % accents.length] ?? accents[0];
+export const annotationColors = () => [token("pick-action"), token("pick-teal"), token("pick-rose"), token("pick-red"), token("pick-amber"), token("pick-violet")];
+
+const pickAccent = (tint: number) => accents[tint % accents.length] ?? accents[0];
 
 export function AnnotationChip(props: { tint: number; label: string; name: string; selector: string; testID: string; measure: (width: number) => void }) {
   const color = () => pickAccent(props.tint);
@@ -39,18 +41,6 @@ export function AnnotationCount(props: { count: number }) {
   return <View class="h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-on-material/25 px-0.5"
     testID="browser-note-count" style={motion.style}>
     <Txt tone="on-material" size="kbd" tabular weight="medium">{props.count}</Txt>
-  </View>;
-}
-
-export function AnnotationPin(props: { number: number; highlighted: boolean }) {
-  const intro = createMotion({ enter: untracked(motionEnabled) ? {
-    duration: 200, easing: "easeOut", keyframes: { opacity: [0, 1], scale: [0.68, 1.08, 1] },
-  } : undefined });
-  return <View style={intro.style}>
-    <View class="h-[26px] min-w-[26px] items-center justify-center rounded-full rounded-bl-(--radius-glyph) border-2 border-on-material bg-pick-action px-1 shadow-sm"
-      classList={{ "scale-110": props.highlighted, "transition-transform duration-100 ease-out hover:scale-110": motionEnabled() }}>
-      <Txt size="small" weight="medium" tabular tone="on-material">{props.number}</Txt>
-    </View>
   </View>;
 }
 

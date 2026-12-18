@@ -6,7 +6,6 @@ import { LOCAL, threadKey } from "../store/session";
 import type { PullRequestView, ThreadIssueView, ThreadRef, ThreadView } from "../store/types";
 
 type Opening =
-  | { kind: "browser"; tabId: null; envId: string; threadId: string; address: string; submitted: Signal<string | undefined> }
   | { kind: "terminal"; terminalId: null; write: (text: string) => void }
   | { kind: "chat"; threadId: null; envId: string; draftKey: string; focus: boolean };
 
@@ -21,7 +20,7 @@ export type WorkbenchPane =
   | { id: `issue:${string}`; kind: "issue"; url: string; displayKey: string }
   | { id: `file:${string}`; kind: "file"; path: string; preview: boolean }
   | { id: `render:${string}`; kind: "render"; envId: string; threadId: string; attachmentId: string; title: string }
-  | { id: `web:${string}`; kind: "browser"; envId: string; threadId: string; tabId: string; viewKey?: string; submitted?: Signal<string | undefined> }
+  | { id: `web:${string}`; kind: "browser"; envId: string; threadId: string; tabId: string; incognito: boolean; location: Signal<{ url: string; title: string }> }
   | { id: `term:${string}`; kind: "terminal"; terminalId: string; viewKey?: string }
   | { id: `chat:${string}`; kind: "chat"; envId: string; threadId: string };
 
@@ -356,8 +355,12 @@ export function openRenderedPage(thread: ThreadRef, attachmentId: string, title:
 
 export type BrowserPane = Extract<WorkbenchPane, { kind: "browser" }>;
 
-export function browserPane(ref: ThreadRef, tabId: string): BrowserPane {
-  return { id: `web:${ref.envId}:${tabId}`, kind: "browser", tabId, envId: ref.envId, threadId: ref.threadId };
+let nextTab = 0;
+
+export function browserPane(ref: ThreadRef, url: string, incognito: boolean): BrowserPane {
+  const tabId = `web_local_${Date.now()}_${++nextTab}`;
+  return { id: `web:${ref.envId}:${tabId}`, kind: "browser", tabId, envId: ref.envId, threadId: ref.threadId,
+    incognito, location: signal({ url, title: "" }) };
 }
 
 export function putBrowserPane(pane: BrowserPane, focus: boolean) {
@@ -450,7 +453,7 @@ export function removePanes(ids: Set<string>) {
 
 export const paneViewKey = (pane: WorkbenchPane) => "viewKey" in pane ? pane.viewKey ?? pane.id : pane.id;
 
-function replacePane(owner: string, id: string, target?: WorkbenchPane, siblings: BrowserPane[] = []) {
+function replacePane(owner: string, id: string, target?: WorkbenchPane) {
   const state = workbenchByThread().get(owner);
   const from = state?.panes.find((entry) => entry.id === id);
   if (!state || !from) return false;
@@ -458,12 +461,10 @@ function replacePane(owner: string, id: string, target?: WorkbenchPane, siblings
     putTabs(owner, withoutPanes(state, new Set([id])));
     return true;
   }
-  const to = target.kind === "browser" || (target.kind === "terminal" && target.terminalId !== null)
+  const to = target.kind === "terminal" && target.terminalId !== null
     ? { ...target, viewKey: paneViewKey(from) } : target;
   const existing = new Set(state.panes.map((pane) => pane.id));
-  const replacements = (siblings.length ? siblings : [target])
-    .filter((pane) => !existing.has(pane.id))
-    .map((pane) => pane.id === to.id ? to : pane);
+  const replacements = existing.has(to.id) ? [] : [to];
   const panes = state.panes.flatMap((pane) => pane.id === id ? replacements : [pane]);
   const activeId = state.activeId === id ? to.id : state.activeId;
   const chatFocus = [...new Set(state.chatFocus.map((entry) => entry === id ? to.id : entry))];
@@ -479,7 +480,7 @@ export function startWorkbenchPane(owner: string, opening: Opening, replaceId?: 
   else openWorkbenchPane({ ...opening, id }, owner);
   return {
     present: () => workbenchByThread().get(owner)?.panes.some((pane) => pane.id === id) === true,
-    finish: (pane?: WorkbenchPane, siblings?: BrowserPane[]) => replacePane(owner, id, pane, siblings),
+    finish: (pane?: WorkbenchPane) => replacePane(owner, id, pane),
   };
 }
 

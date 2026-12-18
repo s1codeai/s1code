@@ -173,10 +173,10 @@ impl Turn<'_> {
             .and_then(s1_protocol::browser::web_url)
             .filter(s1_protocol::browser::is_loopback)
         else {
-            return self.message("Pass probe=http://127.0.0.1:<port> for a preview. Add open to share the browser.").await;
+            return self.message("Pass probe=http://127.0.0.1:<port> for a preview. Add open to show the URL locally.").await;
         };
         if self.prompt.split_whitespace().any(|part| part == "open") {
-            self.mcp_call("preview_open", json!({"url":url.as_str()}))
+            self.mcp_call("preview_open", json!({"url":url.as_str(),"show":true}))
                 .await?;
         }
         self.message(&format!(

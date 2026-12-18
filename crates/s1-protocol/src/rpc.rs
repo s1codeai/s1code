@@ -106,8 +106,8 @@ pub enum StreamId {
     Env,
     Thread(ThreadId),
     Terminal(TerminalId),
-    Browser(crate::ids::BrowserId),
-    BrowserTabs(ThreadId),
+    Preview(ThreadId),
+    ForwardPorts,
 }
 
 impl fmt::Display for StreamId {
@@ -116,8 +116,8 @@ impl fmt::Display for StreamId {
             Self::Env => f.write_str("env"),
             Self::Thread(id) => write!(f, "thread:{id}"),
             Self::Terminal(id) => write!(f, "terminal:{id}"),
-            Self::Browser(id) => write!(f, "browser:{id}"),
-            Self::BrowserTabs(id) => write!(f, "browser_tabs:{id}"),
+            Self::Preview(id) => write!(f, "preview:{id}"),
+            Self::ForwardPorts => f.write_str("preview_ports"),
         }
     }
 }
@@ -132,11 +132,11 @@ impl FromStr for StreamId {
         if let Some(id) = s.strip_prefix("terminal:").filter(|id| !id.is_empty()) {
             return Ok(Self::Terminal(TerminalId::from_raw(id)));
         }
-        if let Some(id) = s.strip_prefix("browser:").filter(|id| !id.is_empty()) {
-            return Ok(Self::Browser(crate::ids::BrowserId::from_raw(id)));
+        if s == "preview_ports" {
+            return Ok(Self::ForwardPorts);
         }
-        if let Some(id) = s.strip_prefix("browser_tabs:").filter(|id| !id.is_empty()) {
-            return Ok(Self::BrowserTabs(ThreadId::from_raw(id)));
+        if let Some(id) = s.strip_prefix("preview:").filter(|id| !id.is_empty()) {
+            return Ok(Self::Preview(ThreadId::from_raw(id)));
         }
         match s.strip_prefix("thread:") {
             Some(id) if !id.is_empty() => Ok(Self::Thread(ThreadId::from_raw(id))),

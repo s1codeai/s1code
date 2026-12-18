@@ -123,8 +123,8 @@ export function s1ToolName(tool: string, server: string | undefined): string | u
   return undefined;
 }
 
-export function s1ToolText(name: string, live: boolean): string {
-  const presentation = tools[name] ?? { verb: "use", object: "tool" };
+export function s1ToolText(name: string, live: boolean, shown = false): string {
+  const presentation = name === "preview_open" && shown ? { verb: "show" as const, object: "page" as const } : tools[name] ?? { verb: "use", object: "tool" };
   const verb = verbs[presentation.verb];
   return t("s1tool.sentence", { verb: live ? verb.live() : verb.done(), object: objects[presentation.object]() });
 }
