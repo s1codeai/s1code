@@ -748,6 +748,8 @@ test("an answer image opens the original in a dismissible preview", async ({ pag
   const image = page.getByTestId("markdown-image").filter({ visible: true });
   await expect(page.getByTestId("copy-answer")).toBeVisible();
   await expect(image).toBeVisible();
+  await image.scrollIntoViewIfNeeded();
+  await expect(page.getByTestId("render-frame").locator("iframe")).toHaveCSS("opacity", "1");
   await image.click();
   const preview = page.getByTestId("markdown-image-preview");
   await expect(preview).toBeVisible();
