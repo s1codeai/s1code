@@ -924,6 +924,15 @@ const HOMES: &[Home] = &[
         fix: "use seededThread, openSeededThread or selectSeededThread from ./checkout",
     },
     Home {
+        name: "web-overlay-history",
+        pattern: r"\bfunction\s+clickAndWaitForHistory\b",
+        scan: &["tests/web"],
+        extensions: TSX,
+        code: Code::All,
+        homes: &["tests/web/scenarios.ts"],
+        fix: "use clickAndWaitForHistory from ./scenarios when dismissing an overlay before reload",
+    },
+    Home {
         name: "web-transcript",
         pattern: r"\bfunction\s+(?:topmostWorked|openSegments)\b",
         scan: &["tests/web"],
@@ -1712,6 +1721,11 @@ mod tests {
                 "draft-store",
                 "struct DraftStore {}",
                 "let saved = DraftStore::default();",
+            ),
+            (
+                "web-overlay-history",
+                "function clickAndWaitForHistory(item) {}",
+                "await clickAndWaitForHistory(item)",
             ),
             (
                 "web-transcript",

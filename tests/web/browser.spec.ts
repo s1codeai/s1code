@@ -7,7 +7,7 @@ import { activeThread, openSeededThread } from "./checkout";
 import { call, startPeer } from "./daemon";
 import { newChatOn } from "./pairing";
 import { hostThatLeaves } from "./outage";
-import { scenarioTest as test } from "./scenarios";
+import { clickAndWaitForHistory, scenarioTest as test } from "./scenarios";
 
 const server = createServer((req, res) => {
   res.setHeader("Content-Type", "text/html; charset=utf-8");
@@ -201,7 +201,7 @@ test("browser settings persist a named profile, link handling, project overrides
   await id("setting-browser-fps-fps60").click();
   await expect(id("setting-browser-fps")).toContainText("60 fps");
   await id("setting-browser-links").click();
-  await id("setting-browser-links-system").click();
+  await clickAndWaitForHistory(id("setting-browser-links-system"));
   await expect(id("setting-browser-links")).toContainText("System browser");
   await page.reload();
   await id("nav-settings").click();
