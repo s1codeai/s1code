@@ -580,7 +580,7 @@ export function ContextRule(props: { itemId: string }) {
     <View class="w-full">
       <View class="flex-row items-center gap-3">
         <View class="h-px flex-1 bg-line-1" />
-        <If when={handoff()} else={<Txt size="small" tone="4">{resetTexts[reason()]()}</Txt>}>
+        <If when={handoff()} else={<Txt size="small" tone="4">{value()?.kind === "generic" ? t("step.compacted") : resetTexts[reason()]()}</Txt>}>
           {(pair) => (
             <Pressable shape="link" expanded={open()} testID={scopedTestId(scope, "model-handoff")}
               label={pair().label}

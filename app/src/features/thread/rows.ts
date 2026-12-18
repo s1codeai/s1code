@@ -90,8 +90,8 @@ const isTrace: Record<ItemKind, boolean> = {
   sentMessage: false,
 };
 
-function compaction(item: ItemView): boolean {
-  return item.kind === "generic" && item.tool === "context_compaction";
+function compaction(item: ItemView | undefined): boolean {
+  return item?.kind === "generic" && item.tool === "context_compaction";
 }
 
 function hasImage(item: ItemView | undefined): boolean {
@@ -248,6 +248,7 @@ function processRows(
       continue;
     }
     if (delegate) addDelegation(builder, current);
+    else if (compaction(current) && current.status === "completed") builder.add({ kind: "rule", key: `rule:${current.itemId}`, itemId: current.itemId });
     else if (traceItem(current)) addSteps(builder, [current], false);
     else if (isStep[current.kind] || current.wake) {
       builder.add({ kind: "step", key: itemKey(current.itemId), itemId: current.itemId, nested: false });
@@ -396,6 +397,8 @@ function addTurn(builder: Builder, group: Group, turn: TurnView | undefined, inp
   const receipt = items.some(compaction);
   const compact = command?.text?.trim().toLowerCase() === "/compact" && !command.attachments?.length
     && (receipt || (turn && turn.endedAt == null && command === items.at(-1)));
+  const commandKey = command && `bubble:${command.clientMsgId ?? command.itemId}`;
+  const firstRow = builder.rows.length;
   let from = 0;
   let key = turnKey(group.turnId);
   let started = turn?.startedAt ?? 0;
@@ -404,7 +407,7 @@ function addTurn(builder: Builder, group: Group, turn: TurnView | undefined, inp
     if (!turn) return processRows(builder, rest, input.isToggled, "grouped");
     const end = next?.createdAt ?? turn.endedAt;
     if (end != null) return settled(builder, input, turn, key, rest, active, started, end, !next);
-    if (compact && !receipt) builder.add({ kind: "compacting", key: itemKey(command.itemId) });
+    if (compact && !receipt) builder.add({ kind: "compacting", key: commandKey ?? itemKey(command.itemId) });
     if (!compact) builder.add({ kind: "working", key, startedAt: started });
     processRows(builder, rest, input.isToggled, "grouped");
     const activity = `activity:${group.turnId}`;
@@ -426,6 +429,9 @@ function addTurn(builder: Builder, group: Group, turn: TurnView | undefined, inp
     from = index + 1;
   }
   if (from < items.length || turn && (turn.endedAt == null || turn.stopReason === "cancelled")) flush(items.length);
+  if (!compact || !commandKey) return;
+  const done = builder.rows.slice(firstRow).find(row => row.kind === "rule" && compaction(input.item(row.itemId)));
+  if (done) done.key = commandKey;
 }
 
 export function buildRows(input: RowInput): Row[] {

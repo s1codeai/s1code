@@ -132,8 +132,8 @@ test("title bars clear the Windows caption buttons only where they meet the righ
   expect(end("toggle-workbench")).toBe(clear);
   await app.press("id:toggle-workbench");
   await app.waitFor("id:workbench");
-  expect(end("maximize-workbench")).toBe(clear);
-  expect(end("close-workbench")).toBe(end("main") - 12);
+  expect(end("close-workbench")).toBe(clear);
+  expect(end("maximize-workbench")).toBeLessThan(clear);
 });
 
 test("thread tools hug the window edge past the Windows caption buttons", async () => {

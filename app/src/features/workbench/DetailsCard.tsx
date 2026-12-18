@@ -139,7 +139,15 @@ function ToolRail(props: {
   );
 }
 
-export function ThreadTools(props: { thread: ThreadView; width: number }) {
+export function WorkbenchToggle() {
+  return (
+    <IconButton icon={workbenchOpen() ? "workbench-on" : "workbench"}
+      label={workbenchOpen() ? t("workbench.hide") : t("workbench.show")} tip={{ shortcut: shortcuts.workbench }}
+      onPress={toggleThreadWorkbench} testID={workbenchOpen() ? "close-workbench" : "toggle-workbench"} />
+  );
+}
+
+export function ThreadTools(props: { thread: ThreadView; width: number; workbenchToggle: boolean }) {
   const resultPane = ResultContext();
   watch(() => localOnline() && props.thread.threadId, (ready) => { if (ready) void loadEditors(); });
   const crew = computed(() => crewStatus(props.thread));
@@ -246,9 +254,9 @@ export function ThreadTools(props: { thread: ThreadView; width: number }) {
           <Marker badge={alert()} testID="details-alert" />
         </View>
       </If>
-      <IconButton icon={workbenchOpen() ? "workbench-on" : "workbench"}
-        label={workbenchOpen() ? t("workbench.hide") : t("workbench.show")} tip={{ shortcut: shortcuts.workbench }}
-        onPress={toggleThreadWorkbench} testID={workbenchOpen() ? "close-workbench" : "toggle-workbench"} />
+      <If when={props.workbenchToggle}>
+        <WorkbenchToggle />
+      </If>
       <If when={detailsOpen() && !resultPane?.reading()}>
         <Overlay anchor={anchor} placement="bottom" align="end" offset={14} margin={EDGE} style={{ pointerEvents: "box-none" }}
           onPosition={({ bounds }) => toolsBounds.set(bounds)}

@@ -461,7 +461,7 @@ test("slash commands reuse a warm checkout but never cross a worktree move", asy
   expect(requested).toEqual(["local-command", "other-command"]);
 });
 
-test("skill chips show the name while commands keep their slash in the composer", async ({ page }) => {
+test("command and skill chips show only their names in the composer", async ({ page }) => {
   const title = "Check command and skill labels";
   await startScenario(page, "markdown", title);
   try {
@@ -471,7 +471,7 @@ test("skill chips show the name while commands keep their slash in the composer"
     await page.keyboard.insertText("/comp");
     await page.getByTestId("mention-command-compact").click();
     await expect(editor.getByTestId("reference-icon-command")).toBeVisible();
-    await expect(editor).toContainText("/compact");
+    await expect(editor.getByTestId("mention-chip-command:/compact")).toHaveText("compact");
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.press("Backspace");
     await page.keyboard.insertText("/rev");
