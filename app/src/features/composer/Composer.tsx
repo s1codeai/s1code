@@ -3,7 +3,7 @@ import { threadModel } from "../../store/models";
 import type { ActionResult, FollowUp, ModelSelectionView } from "../../store/types";
 import { NoticeSlot } from "../../ui/Notice";
 import { NoticeChips, type NoticeChip } from "../../ui/NoticeChips";
-import { computed, signal, View } from "nsh";
+import { cleanup, computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
@@ -336,11 +336,16 @@ export function Composer() {
     return [environment, ...asks, worktree(), docked() ? undefined : drift()].filter((chip) => chip !== undefined);
   });
   const fresh = () => !requests.currentId() && freshArm(scope.threadId()) !== undefined;
+  cleanup(() => scope.noticeRoom.set(0));
   return (
     <View testID={id("composer")} class="w-full self-center">
+      <View class="relative z-20 h-0 w-full">
+        <View class="pointer-events-none absolute inset-x-0 bottom-0" onLayout={({ bounds }) => scope.noticeRoom.set(bounds.size.height)}>
+          <NoticeChips chips={chips()} identity={scope.threadId()} testID={id("notice-chips")} />
+        </View>
+      </View>
       <Dock requests={requests} />
       <ComposerUpdateStatus envId={scope.thread()?.envId} identity={scope.threadId()} testID={id("composer-update-status")} />
-      <NoticeChips chips={chips()} identity={scope.threadId()} testID={id("notice-chips")} />
       <View class="w-full">
         <ComposerBar
           envId={scope.thread()?.envId ?? scope.envId() ?? ""}
