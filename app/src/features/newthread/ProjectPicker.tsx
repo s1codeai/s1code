@@ -10,6 +10,7 @@ import { openPairDialog } from "../environments/actions";
 import { CommandPalette, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
+import { placeSlot } from "../composer/PlaceLabel";
 import { contextTriggerFrame } from "../../ui/Menu";
 import { Popover, popoverMargin, popoverRoom } from "../../ui/Popover";
 import { CapsuleControls } from "../../ui/styles";
@@ -222,7 +223,7 @@ export function ProjectPicker(props: {
   };
   const clearable = () => !props.scratch && props.project !== undefined;
   return (
-    <View class="group relative min-w-0 shrink flex-row">
+    <View class={`group relative ${placeSlot}`}>
       <Popover open={open()} placement={fit().placement} align="start" margin={popoverMargin()} onOpenChange={(value) => (value ? open.set(true) : close())}
         onClose={() => {
           const run = afterClose;

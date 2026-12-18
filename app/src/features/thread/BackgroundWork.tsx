@@ -181,35 +181,37 @@ export function BackgroundStatus(props: { askedFor?: string }) {
   return (
     <>
       <If when={entries().length > 0 || stopped.value()}>
-        <Popover open={listed()} placement="top" margin={popoverMargin()} onOpenChange={(next) => listed.set(next && entries().length > 0)} trigger={
-          <View testID="background-work" accessibilityLabel={t("background.dialogTitle")} accessibilityHint={label()}
-            class={`cursor-pointer hover:bg-surface-2 ${contextTriggerFrame(true)}`}>
-            <Swap value={`${mark()}\n${label()}`} identity={thread()?.threadId} class="min-w-0 flex-row items-center gap-1.5">
-              <If when={mark() !== "running"} else={<Spinner />}>
-                <Icon name={mark() === "done" ? "check" : "background-waiting"} size={14} tone={mark() === "done" ? "success" : "3"} />
-              </If>
-              <Txt size="small" shrink tone="3" lines={1}>{label()}</Txt>
-            </Swap>
-            <If when={!stopping() && live() ? only() : undefined}>
-              {(entry) => (
-                <If when={entry().asking} else={<If when={isNarrow() ? undefined : entry().since}>{(since) => <Elapsed since={since()} />}</If>}>
-                  <Txt size="small" tone="4" lines={1}>{t("background.asking", { agent: agent() })}</Txt>
+        <View class="min-w-0 shrink flex-row">
+          <Popover open={listed()} placement="top" margin={popoverMargin()} onOpenChange={(next) => listed.set(next && entries().length > 0)} trigger={
+            <View testID="background-work" accessibilityLabel={t("background.dialogTitle")} accessibilityHint={label()}
+              class={`cursor-pointer hover:bg-surface-2 ${contextTriggerFrame(true)}`}>
+              <Swap value={`${mark()}\n${label()}`} identity={thread()?.threadId} class="min-w-0 shrink flex-row items-center gap-1.5">
+                <If when={mark() !== "running"} else={<Spinner />}>
+                  <Icon name={mark() === "done" ? "check" : "background-waiting"} size={14} tone={mark() === "done" ? "success" : "3"} />
                 </If>
-              )}
-            </If>
-          </View>
-        }>
-          <View class="w-[300px]" testID="background-work-list">
-            <View class="gap-px p-1">
-              <Each of={entries()} key={(entry) => entry.id}>
-                {(entry) => <EntryRow entry={entry()} agent={agent()} live={live()} onPress={() => open(entry())} />}
-              </Each>
+                <Txt size="small" shrink tone="3" lines={1}>{label()}</Txt>
+              </Swap>
+              <If when={!stopping() && live() ? only() : undefined}>
+                {(entry) => (
+                  <If when={entry().asking} else={<If when={isNarrow() ? undefined : entry().since}>{(since) => <Elapsed since={since()} />}</If>}>
+                    <Txt size="small" tone="4" lines={1}>{t("background.asking", { agent: agent() })}</Txt>
+                  </If>
+                )}
+              </If>
             </View>
-            <If when={work().length > 0}>
-              <View class="flex-row items-center justify-end border-t border-line-1 p-1">{stopButton("background-work-stop")}</View>
-            </If>
-          </View>
-        </Popover>
+          }>
+            <View class="w-[300px]" testID="background-work-list">
+              <View class="gap-px p-1">
+                <Each of={entries()} key={(entry) => entry.id}>
+                  {(entry) => <EntryRow entry={entry()} agent={agent()} live={live()} onPress={() => open(entry())} />}
+                </Each>
+              </View>
+              <If when={work().length > 0}>
+                <View class="flex-row items-center justify-end border-t border-line-1 p-1">{stopButton("background-work-stop")}</View>
+              </If>
+            </View>
+          </Popover>
+        </View>
       </If>
       <Dialog
         open={backgroundDetails() && !results?.reading()}

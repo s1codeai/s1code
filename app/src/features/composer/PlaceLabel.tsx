@@ -19,10 +19,14 @@ export function PlaceContent(props: { envId: string; name: string; scratch: bool
 export function PlaceLabel(props: { envId: string; name: string; scratch: boolean; testID?: string }) {
   const capsule = CapsuleControls();
   return (
-    <View testID={props.testID} class={contextTriggerFrame(capsule)}>
-      <PlaceContent envId={props.envId} name={props.name} scratch={props.scratch} />
+    <View class={placeSlot}>
+      <View testID={props.testID} class={contextTriggerFrame(capsule)}>
+        <PlaceContent envId={props.envId} name={props.name} scratch={props.scratch} />
+      </View>
     </View>
   );
 }
 
-export const BranchSlot = (props: { children: JSX.Element }) => <View class="min-w-0 max-w-[60%] shrink-0 flex-row items-center">{props.children}</View>;
+export const placeSlot = "min-w-0 max-w-[40%] shrink-0 flex-row";
+
+export const BranchSlot = (props: { children: JSX.Element }) => <View class="min-w-0 max-w-[60%] shrink flex-row items-center">{props.children}</View>;
