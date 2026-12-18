@@ -427,7 +427,7 @@ test("a compact command and its receipt occupy one position even after folding",
       turns: [{ turnId: "t", startedAt: 0, endedAt } as TurnView], isToggled: () => false,
     });
     expect(rows.map(row => "itemId" in row ? row.itemId : row.kind)).toEqual(["1"]);
-    expect(rows.map(row => row.kind)).toEqual(["rule"]);
+    expect(rows.map(row => [row.kind, row.key])).toEqual([["rule", "bubble:0"]]);
   }
   const running = { ...items[1], status: "running" } as ItemView;
   const live = buildRows({
@@ -443,7 +443,10 @@ test("manual compression has one progress line before the provider reports it", 
     ids: ["cmd"], item: () => command,
     turns: [{ turnId: "t", startedAt: 1, endedAt: null } as TurnView], isToggled: () => false,
   };
-  expect(buildRows(input).map(row => row.kind)).toEqual(["compacting"]);
+  expect(buildRows(input).map(row => [row.kind, row.key])).toEqual([["compacting", "bubble:cmd"]]);
+  const local = { ...command, clientMsgId: "local" } as ItemView;
+  expect(buildRows({ ...input, item: () => local, turns: [] }).map(row => row.key)).toEqual(["bubble:local"]);
+  expect(buildRows({ ...input, item: () => local }).map(row => row.key)).toEqual(["bubble:local"]);
   expect(buildRows({ ...input, item: () => ({ ...command, text: "/compact the spacing" }) }).map(row => row.kind))
     .toEqual(["bubble", "working", "thinking"]);
 });
