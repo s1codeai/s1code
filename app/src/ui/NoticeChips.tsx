@@ -1,6 +1,7 @@
 import { View, type JSX } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon } from "./Icon";
+import { IconButton } from "./IconButton";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
 import { motionEnabled, Presence, Spinner, Swap } from "./motion";
@@ -22,6 +23,7 @@ export type NoticeChip = {
   testID?: string;
   disabled?: boolean;
   onPress?: () => void;
+  dismiss?: { label: string; onPress: () => void };
 };
 
 type ChipLook = { frame: string; press: string; text: Tone; icon: Tone };
@@ -54,7 +56,8 @@ function Lead(props: { chip: NoticeChip }) {
 
 function Chip(props: { chip: NoticeChip }) {
   const look = () => looks[props.chip.state];
-  const frame = () => classes("pointer-events-auto h-7 min-w-0 max-w-full shrink justify-center rounded-full border pl-2 pr-3", look().frame);
+  const shell = (padding: string) => classes("pointer-events-auto h-7 min-w-0 max-w-full shrink rounded-full border", padding, look().frame);
+  const frame = () => classes(shell("pl-2 pr-3"), "justify-center");
   const tooltip = () => props.chip.tip ? <Tip label={props.chip.tip} placement="top" /> : undefined;
   const label = () => [props.chip.label, props.chip.note].filter(Boolean).join(" ");
   const content = () => (
@@ -70,9 +73,9 @@ function Chip(props: { chip: NoticeChip }) {
       </If>
     </Swap>
   );
-  return (
+  const body = (area: string) => (
     <If when={props.chip.onPress} else={
-      <View testID={props.chip.testID} accessibilityLabel={label()} tooltip={tooltip()} class={frame()}>{content()}</View>
+      <View testID={props.chip.testID} accessibilityLabel={label()} tooltip={tooltip()} class={area}>{content()}</View>
     }>
       {(press) => (
         <BaseButton
@@ -83,10 +86,21 @@ function Chip(props: { chip: NoticeChip }) {
           disabled={props.chip.disabled}
           hitSlop={isNarrow() ? 8 : 0}
           onPress={() => press()()}
-          class={classes("group disabled:opacity-40", !props.chip.disabled && "cursor-pointer", focusRing, frame(), look().press)}
+          class={classes("group disabled:opacity-40", !props.chip.disabled && "cursor-pointer", focusRing, area, look().press)}
         >
           {content()}
         </BaseButton>
+      )}
+    </If>
+  );
+  return (
+    <If when={props.chip.dismiss} else={body(frame())}>
+      {(dismiss) => (
+        <View class={classes(shell("pr-0.5"), "flex-row items-center gap-0.5")}>
+          {body("h-full min-w-0 shrink justify-center rounded-full pl-2 pr-1")}
+          <IconButton icon="close" size={20} iconSize={14} label={dismiss().label} onPress={dismiss().onPress}
+            testID={props.chip.testID ? `${props.chip.testID}-dismiss` : undefined} />
+        </View>
       )}
     </If>
   );

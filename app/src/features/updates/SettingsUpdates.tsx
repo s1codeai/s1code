@@ -3,7 +3,6 @@ import { t } from "nsh/i18n";
 import { updateBusy, updateMachine, updates } from "../../store/updates";
 import type { AgentMaintenanceView, UpdateMachineView } from "../../store/types";
 import { Button } from "../../ui/Button";
-import { Notice, NoticeSlot } from "../../ui/Notice";
 import { Txt } from "../../ui/Txt";
 import { SettingBlock, SettingGroup } from "../../ui/Setting";
 import { busyStatus, errorStatus, StatusLine, warningStatus, type Status } from "../../ui/Status";
@@ -125,33 +124,5 @@ export function AgentMaintenanceRows(props: { envId: string; agentId?: string })
         )}</Each>
       </SettingGroup>
     </If>
-  );
-}
-
-const failureText = (failure: Parameters<typeof updateFailure>[0] | null | undefined) => (failure ? updateFailure(failure) : undefined);
-
-export function ComposerUpdateStatus(props: { envId?: string; identity?: unknown; testID: string }) {
-  const current = () => {
-    const machine = props.envId ? updateMachine(props.envId) : undefined;
-    return machine?.progress === "restarting" || machine?.progress === "downloading" || machine?.progress === "failed"
-      ? { machine, progress: machine.progress }
-      : undefined;
-  };
-  return (
-    <NoticeSlot when={current()} identity={props.identity}>
-      {(row) => (
-        <Notice
-          glyph={row().progress === "failed" ? "destructive" : "spin"}
-          title={t("updates.composer", {
-            machine: updateMachineName(row().machine.envId, row().machine.label), status: progressText(row().progress),
-          })}
-          detail={failureText(row().machine.failure)}
-          testID={props.testID}
-          actions={row().machine.failure && updates().run?.failed ? (
-            <Button label={t("updates.retry")} onPress={() => updateAction().press?.()} />
-          ) : undefined}
-        />
-      )}
-    </NoticeSlot>
   );
 }

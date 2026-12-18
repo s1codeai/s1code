@@ -7,10 +7,13 @@ import { environmentName } from "../../shared/names";
 import { activeSideChat, openSideChat } from "../../shared/panes";
 import { allThreads, approvalsFor, descendantsOf, environmentOf, hasApproval, isInterrupted, isOnline } from "../../store/session";
 import { recovering } from "../../store/recovery";
-import type { ThreadView, WorktreeRecovery } from "../../store/types";
+import type { ThreadView, UpdateProgress, WorktreeRecovery } from "../../store/types";
+import { updateMachine, updates } from "../../store/updates";
 import { restoreWorktree } from "../../store/worktrees";
 import { DONE_MS, type NoticeChip } from "../../ui/NoticeChips";
 import { canRetry, retry } from "../environments/actions";
+import { updateAction } from "../updates/actions";
+import { progressText, updateFailure, updateMachineName } from "../updates/presentation";
 import { ROUTINE_DELAY_MS } from "../thread/DeliveryLine";
 import { worktreeMessages } from "../thread/WorktreeSetup";
 import { isSideChat } from "../workbench/actions";
@@ -38,7 +41,7 @@ function attempt(identity: () => unknown, run: () => Promise<Problem | null>) {
 
 const clause = (text: string) => text.replace(/[.。…]+$/, "");
 
-export function environmentChip(envId: () => string | undefined, identity: () => unknown, testID: string): Accessor<NoticeChip | undefined> {
+function environmentChip(envId: () => string | undefined, identity: () => unknown, testID: string): Accessor<NoticeChip | undefined> {
   const back = moment<string>(DONE_MS);
   const down = computed(() => {
     const id = envId();
@@ -68,6 +71,73 @@ export function environmentChip(envId: () => string | undefined, identity: () =>
       testID,
       onPress: env && canRetry(env) ? () => retry(env) : undefined,
     };
+  };
+}
+
+const updating: Record<UpdateProgress, boolean> = {
+  agents: false, waiting: false, ready: false, downloading: true, restarting: true, done: false, failed: false,
+};
+
+const dismissedFailures = signal<ReadonlySet<string>>(new Set());
+
+export function machineChip(envId: () => string | undefined, identity: () => unknown, testID: string): Accessor<NoticeChip | undefined> {
+  const connection = environmentChip(envId, identity, testID);
+  const machine = () => {
+    const id = envId();
+    return id ? updateMachine(id) : undefined;
+  };
+  const name = () => {
+    const current = machine();
+    return current ? updateMachineName(current.envId, current.label) : "";
+  };
+  const updated = moment<string>(DONE_MS);
+  let last = { identity: identity(), progress: machine()?.progress ?? undefined };
+  watch(() => ({ identity: identity(), progress: machine()?.progress ?? undefined }), (next) => {
+    if (next.identity !== last.identity) updated.clear();
+    else if (last.progress && updating[last.progress] && (!next.progress || next.progress === "done")) {
+      updated.show(t("updates.composerDone", { machine: name() }));
+    }
+    last = next;
+  });
+  const failureKey = () => `${updates().run?.id ?? 0}:${envId() ?? ""}`;
+  const failure = () => {
+    const current = machine();
+    if (current?.progress !== "failed" || dismissedFailures().has(failureKey())) return undefined;
+    return current.failure ? updateFailure(current.failure) : progressText("failed");
+  };
+  const failed = (reason: string): NoticeChip => {
+    const key = failureKey();
+    const retryRun = machine()?.failure && updates().run?.failed ? updateAction().press : undefined;
+    return {
+      id: "machine",
+      state: "failed",
+      label: t("updates.composer", { machine: name(), status: progressText("failed") }),
+      tip: reason,
+      testID,
+      onPress: retryRun,
+      dismiss: { label: t("updates.dismiss"), onPress: () => dismissedFailures.set(new Set([...dismissedFailures(), key])) },
+    };
+  };
+  return () => {
+    const current = machine();
+    if (current?.progress && updating[current.progress]) {
+      return {
+        id: "machine",
+        state: "busy",
+        label: t("updates.composer", { machine: name(), status: progressText(current.progress) }),
+        note: current.progress === "downloading" && current.percent != null ? `${Math.round(current.percent)}%` : undefined,
+        testID,
+      };
+    }
+    const link = connection();
+    const reason = failure();
+    if (link && link.state !== "done") {
+      return { ...link, id: "machine", tip: reason ? `${link.tip ?? ""} ${t("updates.lastFailed", { reason: clause(reason) })}`.trim() : link.tip };
+    }
+    const done = updated.value();
+    if (done) return { id: "machine", state: "done", label: done, testID };
+    if (link) return { ...link, id: "machine" };
+    return reason ? failed(reason) : undefined;
   };
 }
 

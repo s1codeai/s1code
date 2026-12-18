@@ -51,11 +51,26 @@ test("Web shows only fleet offers and confirms daemon completion after a fresh h
   await app.waitFor("id:web-composer-update");
   expect(app.texts()).toContain("This Mac · Restarting…");
   await app.press("id:web-finish-restart");
+  await app.waitFor("id:web-composer-update >> text:This Mac updated");
   await app.waitFor("text:Updated 1 environment.");
   await app.waitFor("id:web-composer-update", { state: "gone" });
   await app.waitFor("id:updates-capsule", { state: "gone" });
   expect(app.shows("id:confirm-dialog")).toBe(false);
   await app.waitFor("id:sidebar-updates", { state: "gone" });
+}, 60000);
+
+test("Web shows one machine chip for a download, its failure and a dismissal", async () => {
+  const app = await open("./UpdatesHarness.tsx", { reducedMotion: true, platform: "web", width: 1100, height: 750, storage: { locale: "en" } });
+  await app.press("id:web-connect-daemon");
+  await app.waitFor("id:sidebar-updates");
+  await app.press("id:sidebar-updates");
+  await app.waitFor("id:web-composer-update >> text:This Mac · Downloading…");
+  await app.press("id:web-download-progress");
+  await app.waitFor("id:web-composer-update >> text:64%");
+  await app.press("id:web-fail-download");
+  await app.waitFor("id:web-composer-update >> text:This Mac · Update failed");
+  await app.press("id:web-machine-chip-dismiss");
+  await app.waitFor("id:web-composer-update", { state: "gone" });
 }, 60000);
 
 test("Web confirms a remote desktop update and follows its download and exact-version reconnect", async () => {
