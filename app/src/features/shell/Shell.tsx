@@ -54,10 +54,10 @@ import {
   workbenchIsMaximized,
   workbenchOpen,
 } from "../../shared/panes";
-import { dismissTools, toolsPreference, setWorkbenchWidth, workbenchMaxWidth, workbenchMinWidth, workbenchWidthValue } from "../../shared/layout";
+import { dismissTools, setWorkbenchWidth, workbenchMaxWidth, workbenchMinWidth, workbenchWidthValue } from "../../shared/layout";
 import { drawerOpen, openSettings, setDrawerOpen, settingsOpen, settingsPage } from "../../shared/dialogs";
 import { closePane, newSideChatFromSelection, toggleLauncherKind } from "../workbench/actions";
-import { toggleDetails, toggleThreadWorkbench } from "../workbench/tools";
+import { toggleDetails, toggleThreadWorkbench, toolsClearance } from "../workbench/tools";
 import { trackContext } from "../workbench/context";
 import { trackGit } from "../workbench/git";
 import { trackAutoPull } from "../workbench/gitFlow";
@@ -77,11 +77,7 @@ const computerOff = () => !localEnvironmentEnabled() && catalogReady() && enviro
 function Main(props: { covered?: boolean }) {
   const hasThread = () => currentThreadId() !== null;
   const width = signal(0);
-  const clearance = () => {
-    if (!toolsPreference() || workbenchOpen()) return 0;
-    const inset = isNarrow() ? 48 : 36;
-    return Math.max(0, Math.min(inset, columnWidth + inset * 2 - width()));
-  };
+  const clearance = () => toolsClearance(width());
   return (
     <View
       testID={hasThread() ? "main" : "new-thread"}

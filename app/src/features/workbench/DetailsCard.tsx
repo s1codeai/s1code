@@ -2,7 +2,7 @@ import { ResultContext } from "../../ui/Result";
 import { batch, computed, Overlay, Scroll, signal, View, windowSize, type Bounds, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
-import { detailsRowVisible, dismissTools, setSectionOpen, temporaryExpanded, temporaryTools, toolPanel, toolsExpanded, type ToolPanel } from "../../shared/layout";
+import { detailsRowVisible, dismissTools, setSectionOpen, temporaryExpanded, temporaryTools, toolPanel, type ToolPanel } from "../../shared/layout";
 import { workbenchOpen } from "../../shared/panes";
 import { shortcuts } from "../../shared/shortcuts";
 import { isOnline, localOnline } from "../../store/session";
@@ -10,7 +10,7 @@ import type { ThreadView } from "../../store/types";
 import { tn } from "../../i18n/format";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
-import { columnWidth, isNarrow } from "../../ui/layout";
+import { isNarrow } from "../../ui/layout";
 import { ContextMenu } from "../../ui/Menu";
 import { dialogShown } from "../../ui/Dialog";
 import { Sheet } from "../../ui/Sheet";
@@ -34,6 +34,7 @@ import {
 import { PANEL_WIDTH, ToolsPanel } from "./ToolsPanel";
 import {
   collapseTools, detailsOpen, expandTools, railPinned, toggleDetails, toggleThreadWorkbench,
+  panelDocks, panelExpanded,
 } from "./tools";
 import { scrollbarTheme } from "../../ui/scrollbar";
 
@@ -113,8 +114,7 @@ function ToolRail(props: {
   const item = (kind: ToolPanel) => <If when={shown(kind)}>{button(kind)}</If>;
   return (
     <ContextMenu trigger={
-      <View testID="details-card" class="overflow-hidden rounded-(--radius-card) border"
-        classList={{ "w-9": !isNarrow(), "w-[52px]": isNarrow(), [`shadow-md ${raised}`]: isNarrow(), "border-transparent": !isNarrow() }}
+      <View testID="details-card" class="w-9 overflow-hidden"
         onTouchStartCapture={() => holding.set(crewShown(props.state))} onTouchEnd={() => holding.set(null)} onTouchCancel={() => holding.set(null)}
         style={{ maxHeight: props.maxHeight }}>
         <If when={!isNarrow()}><View class="shrink-0" style={{ height: RAIL_HEADER }} /></If>
@@ -128,8 +128,8 @@ function ToolRail(props: {
           {button("terminal")}
           {button("browser")}
           {button("side")}
-          {item("context")}
           {item("location")}
+          {item("context")}
           </View>
         </Scroll>
       </View>
@@ -147,8 +147,7 @@ export function ThreadTools(props: { thread: ThreadView; width: number }) {
   const git = createGitControls(() => props.thread);
   const online = () => isOnline(props.thread.envId);
   const height = () => Math.max(96, windowSize().height - WINDOW_RESERVE);
-  const fits = () => (props.width - columnWidth) / 2 >= PANEL_WIDTH + EDGE * 2;
-  const expanded = () => !isNarrow() && (temporaryExpanded() || (toolsExpanded() && fits()));
+  const expanded = () => panelExpanded(props.width);
   const offsets = signal<Partial<Record<Tool, number>>>({});
   const cardHeights = signal<Partial<Record<ToolPanel, number>>>({});
   const refs = new Map<Tool, ViewRef>();
@@ -194,7 +193,7 @@ export function ThreadTools(props: { thread: ThreadView; width: number }) {
     swapped.set(true);
     if (expanded()) return collapseTools();
     const carried = toolPanel();
-    expandTools(fits() && !temporaryTools(), carried ? [carried, ...attention()] : attention());
+    expandTools(panelDocks(props.width) && !temporaryTools(), carried ? [carried, ...attention()] : attention());
   });
   const summonRail = () => {
     summoned = !detailsOpen();

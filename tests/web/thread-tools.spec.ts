@@ -613,7 +613,8 @@ test("a label keeps one baseline beside its icon in every language", async ({ pa
     await page.addInitScript((lang) => localStorage.setItem("nsh:dev.s1code.app:locale", lang), locale);
     await openSeededThread(page);
     await expect(id("nav-search")).toHaveText(label);
-    await id("tools-expand").click();
+    await expect(id("tools-expand").or(id("tools-collapse"))).toBeVisible();
+    if (await id("tools-expand").isVisible()) await id("tools-expand").click();
     await expect(id("tools-panel")).toBeVisible();
     await expect.poll(async () => new Set(Object.values(await baselines())).size).toBeLessThanOrEqual(2);
     return baselines();

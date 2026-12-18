@@ -5,11 +5,26 @@ import {
 import { openIssue, openPullRequest, openWorkbench, toggleWorkbench, workbenchOpen } from "../../shared/panes";
 import { currentThread } from "../../store/selection";
 import type { ThreadView } from "../../store/types";
+import { columnWidth, isNarrow } from "../../ui/layout";
 import { openCrew } from "./AgentCrew";
 import { openChanges } from "./ChangesSummary";
+import { PANEL_WIDTH } from "./ToolsPanel";
 
 export const railPinned = () => !workbenchOpen() && toolsPreference();
 export const detailsOpen = () => temporaryTools() || railPinned();
+
+const RAIL_RESERVE = 36;
+const PANEL_RESERVE = PANEL_WIDTH + 16;
+const MIN_READING_WIDTH = 480;
+
+export const panelDocks = (width: number) => !isNarrow() && width >= MIN_READING_WIDTH + PANEL_RESERVE;
+export const panelExpanded = (width: number) => !isNarrow() && (temporaryExpanded() || (toolsExpanded() && panelDocks(width)));
+
+export function toolsClearance(width: number) {
+  if (!detailsOpen()) return 0;
+  const inset = !temporaryExpanded() && toolsExpanded() && panelDocks(width) ? PANEL_RESERVE : RAIL_RESERVE;
+  return Math.max(0, Math.min(inset, columnWidth + inset * 2 - width));
+}
 
 export function toggleDetails() {
   toolPanel.set(null);
