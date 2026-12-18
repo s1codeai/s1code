@@ -426,9 +426,26 @@ export function removePanes(ids: Set<string>) {
   const owner = displayedOwner;
   const removed = panesSignal().filter((pane) => ids.has(pane.id));
   if (!owner || removed.length === 0) return;
-  remember(removed);
-  dismissTools();
-  putTabs(owner, withoutPanes(snapshot(), ids));
+  const before = snapshot();
+  const after = withoutPanes(before, ids);
+  batch(() => {
+    remember(removed);
+    dismissTools();
+    putTabs(owner, after);
+  });
+  return (pane: WorkbenchPane) => {
+    const current = workbenchByThread().get(owner);
+    if (!current || current.panes.some((other) => other.id === pane.id)) return;
+    const panes = [...current.panes];
+    panes.splice(before.panes.indexOf(pane), 0, pane);
+    const restoreFocus = current === after && before.activeId === pane.id;
+    const activeId = restoreFocus || !current.activeId ? pane.id : current.activeId;
+    putTabs(owner, {
+      ...current, panes, activeId,
+      open: restoreFocus || current.open, maximized: restoreFocus ? before.maximized : current.maximized,
+      chatFocus: restoreFocus ? recordChatFocus(current.chatFocus, pane.id) : [...current.chatFocus, pane.id],
+    });
+  };
 }
 
 export const paneViewKey = (pane: WorkbenchPane) => "viewKey" in pane ? pane.viewKey ?? pane.id : pane.id;
@@ -487,9 +504,11 @@ export function forgetPane(id: string) {
 }
 
 export function hideWorkbench() {
-  panelOpen.set(false);
-  workbenchMaximized.set(false);
-  saveThreadWorkbench();
+  batch(() => {
+    panelOpen.set(false);
+    workbenchMaximized.set(false);
+    saveThreadWorkbench();
+  });
 }
 
 function showWorkbench() {

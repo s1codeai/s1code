@@ -22,7 +22,7 @@ export const distanceToEnd = (event: ScrollEvent) => event.contentSize.height - 
 
 export function followsEnd(last: ScrollEvent | undefined, event: ScrollEvent, pinned: boolean, frameHeight?: number): boolean {
   const atEnd = distanceToEnd(event) <= endSlack || (frameHeight !== undefined && event.offset.y + event.size.height >= frameHeight - endSlack);
-  if (!last) return atEnd;
+  if (!last) return atEnd || (pinned && frameHeight === undefined && event.offset.y <= endSlack);
   if (atEnd) return pinned || (distanceToEnd(last) > endSlack && event.offset.y > last.offset.y);
   if (frameHeight !== undefined) return false;
   if (event.offset.y < last.offset.y && event.contentSize.height >= last.contentSize.height - endSlack) return false;

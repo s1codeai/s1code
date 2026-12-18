@@ -6,7 +6,7 @@ import { askConfirm } from "../../../shared/confirm";
 import { report, reportAsync } from "../../../shared/feedback";
 import { workbenchWidthValue } from "../../../shared/layout";
 import {
-  activeWorkbenchPane, browserPane, putBrowserPane, recentPaneIds, removePanes, startWorkbenchPane, workbenchActiveId, workbenchOpen,
+  activeWorkbenchPane, browserPane, putBrowserPane, recentPaneIds, startWorkbenchPane, workbenchActiveId, workbenchOpen,
   workbenchOwner, workbenchPanes, type BrowserPane, type WorkbenchPane,
 } from "../../../shared/panes";
 import { browserClose, browserList, browserOpen, listenBrowser } from "../../../store/browser";
@@ -224,15 +224,4 @@ export async function closeBrowsers(panes: BrowserPane[]) {
     if (untracked(floating)?.id === pane.id) floating.set(null);
   }
   return true;
-}
-
-export async function closePaneGroup(kind: "others" | "right" | "all", anchor: string) {
-  const owner = workbenchOwner();
-  const panes = workbenchPanes();
-  const index = panes.findIndex((pane) => pane.id === anchor);
-  if (index < 0) return;
-  const targets = kind === "right" ? panes.slice(index + 1) : panes.filter((pane) => kind === "all" || pane.id !== anchor);
-  const browsers = targets.flatMap((pane) => pane.kind === "browser" ? [pane] : []);
-  if (browsers.length && !await closeBrowsers(browsers)) return;
-  if (owner === workbenchOwner()) removePanes(new Set(targets.map((pane) => pane.id)));
 }
