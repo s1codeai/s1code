@@ -24,23 +24,22 @@ test("the subagent summary fits two lines and opens the full task from either su
   const id = (name: string) => page.getByTestId(name);
   const summary = id("crew-summary");
   const task = summary.getByRole("button", { name: /Verify sidebar interactions/ });
-  for (const placement of ["card", "inline"]) {
-    if (placement === "inline") {
-      await id("tools-expand").click();
-      await expect(id("tools-panel")).toBeVisible();
-      if (await id("tools-row-crew").getAttribute("aria-expanded") !== "true") await id("tools-row-crew").click();
-    } else {
-      await id("details-crew").click();
-    }
-    await expect(task).toContainText("Verify sidebar interactions");
-    await expect(task).toContainText("Done");
-    await expect(task).toHaveAccessibleName(/Layout checks passed/);
-    expect(await summary.evaluate((el) => el.getBoundingClientRect().height)).toBeLessThanOrEqual(60);
-    await task.click();
-    await expect(id("side-chat-title")).toHaveText("Verify sidebar interactions");
-    await id("close-workbench").click();
-    await expect(id("side-chat")).toHaveCount(0);
-  }
+  await id("details-crew").click();
+  await expect(task).toContainText("Verify sidebar interactions");
+  await expect(task).toContainText("Done");
+  await expect(task).toHaveAccessibleName(/Layout checks passed/);
+  expect(await summary.evaluate((el) => el.getBoundingClientRect().height)).toBeLessThanOrEqual(60);
+  await task.click();
+  await expect(id("side-chat-title")).toHaveText("Verify sidebar interactions");
+  await id("close-workbench").click();
+  await expect(id("side-chat")).toHaveCount(0);
+  await id("tools-expand").click();
+  await expect(id("tools-panel")).toBeVisible();
+  const row = id("tools-panel").getByRole("button", { name: "Verify sidebar interactions", exact: true });
+  await expect(row).toContainText("Done");
+  expect(await row.evaluate((el) => el.getBoundingClientRect().height)).toBe(30);
+  await row.click();
+  await expect(id("side-chat-title")).toHaveText("Verify sidebar interactions");
 });
 
 test("thread tools separate summaries and workbench navigation", async ({ page }) => {
@@ -105,11 +104,11 @@ test("the rail expands in place and lines up with the workbench toggle", async (
   await id("tools-expand").click();
   await expect(id("tools-panel")).toBeVisible();
   expect(await center("tools-collapse")).toEqual(expand);
-  await expect(id("tools-open-changes").getByTestId("changes-summary")).toBeVisible();
+  await expect(id("tools-row-changes")).toBeVisible();
+  await expect(id("changes-summary")).toHaveCount(0);
   const top = (await id("tools-row-changes").boundingBox())?.y;
   await id("tools-row-location").click();
   await expect(id("tools-open-location").getByTestId("environment-summary")).toBeVisible();
-  await expect(id("tools-open-changes").getByTestId("changes-summary")).toBeVisible();
   await id("tools-panel").hover();
   await page.mouse.wheel(0, 200);
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
@@ -326,7 +325,7 @@ test("linked issues recover the source from the new snapshot even when the URL i
   await expect(links).not.toContainText("由你关联");
 });
 
-async function linkedPullRequest(page: Page, baseURL: string, mergeability: "mergeable" | "conflicting") {
+async function linkedPullRequest(page: Page, baseURL: string, mergeability: "mergeable" | "conflicting", others = 0) {
   const env = await call<{ projects: { project_id: string; name: string }[] }>(baseURL, "env.subscribe");
   const project = env.result?.projects.find(({ name }) => name === "repo");
   const url = "https://github.com/example/repo/pull/12";
@@ -342,7 +341,8 @@ async function linkedPullRequest(page: Page, baseURL: string, mergeability: "mer
       const threads = frame.result?.threads ?? (frame.event?.type === "thread_upserted" ? [frame.event.thread] : []);
       for (const thread of threads) {
         if (thread.project_id !== project?.project_id || thread.title !== seededThread) continue;
-        thread.pull_requests = [{ host: "github.com", repository: "example/repo", number: 12, url, source: "manual", linked_at: timestamp, snapshot }];
+        thread.pull_requests = Array.from({ length: others + 1 }, (_, index) => ({ host: "github.com", repository: "example/repo",
+          number: 12 + index, url: `https://github.com/example/repo/pull/${12 + index}`, source: "manual", linked_at: timestamp, snapshot }));
       }
       route.send(JSON.stringify(frame));
     });
@@ -384,6 +384,23 @@ test("a conflicting pull request offers to resolve instead of merging", async ({
   await id("details-links").click();
   await expect(id("details-pr-resolve")).toBeVisible();
   await expect(id("details-pr-merge")).toHaveCount(0);
+});
+
+test("the expanded panel leads with the pull request conflict and lists linked pull requests one per row", async ({ page, baseURL }) => {
+  await linkedPullRequest(page, baseURL ?? "", "conflicting", 4);
+  await openSeededThread(page);
+  const id = (name: string) => page.getByTestId(name);
+  await id("tools-expand").click();
+  await expect(id("tools-next-pr-resolve")).toHaveText("Resolve conflicts in #12");
+  await expect(id("tools-git-action-primary")).toHaveCount(0);
+  for (const number of [12, 13, 14]) await expect(id(`tools-pr-${number}`)).toHaveText(new RegExp(`#${number} Tighten the rail`));
+  await expect(id("tools-pr-15")).toHaveCount(0);
+  await expect(id("tools-pr-all")).toHaveText("All 5 PRs");
+  const lefts = await page.locator('[data-testid^="tools-pr-"], [data-testid="tools-row-changes"]').evaluateAll((rows) =>
+    rows.map((row) => [Math.round(row.getBoundingClientRect().height), Math.round(row.querySelector(".nsh-run")!.getBoundingClientRect().left)]));
+  expect(new Set(lefts.map(([height, left]) => `${height}:${left}`)).size).toBe(1);
+  await id("tools-next-menu").click();
+  await expect(id("tools-next-git")).toBeVisible();
 });
 
 test("an issue in Linked items appears as soon as that issue is ready", async ({ page }) => {
@@ -623,7 +640,7 @@ test("a label keeps one baseline beside its icon in every language", async ({ pa
 
 test("a short tools panel fades only its hidden end and leaves the scroll bar unfaded", async ({ page }) => {
   await openSeededThread(page);
-  await page.setViewportSize({ width: 1200, height: 330 });
+  await page.setViewportSize({ width: 1200, height: 260 });
   const id = (name: string) => page.getByTestId(name);
   await id("tools-expand").click();
   const scroll = id("tools-scroll");

@@ -1,4 +1,4 @@
-import { context, signal, View, type Signal } from "nsh";
+import { context, signal, View, type JSX, type Signal } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import type { GitQuickAction, ThreadView } from "../../store/types";
@@ -8,7 +8,7 @@ import { Button } from "../../ui/Button";
 import { MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
 import { Txt } from "../../ui/Txt";
 import { CommandOutput, CommitDialog, GitProgress, phaseLabels } from "./CommitDialog";
-import { SplitRow } from "./DetailsParts";
+import { SplitRow, type SplitLayout } from "./DetailsParts";
 import { initializeGit, refreshGitState, threadGitInitTarget } from "./git";
 import { createGitActions, quickActions, type GitActionsState } from "./gitFlow";
 import { PublishRepositoryDialog } from "./PublishRepositoryDialog";
@@ -53,6 +53,19 @@ const initTargetOf = (controls: GitControls) =>
 export const hasGitAction = (controls: GitControls) =>
   Boolean(initTargetOf(controls) || controls.git.info()?.repo || (controls.git.checkoutKey() && !controls.git.info()));
 
+export function gitStepReady(controls: GitControls) {
+  const { git } = controls;
+  if (initTargetOf(controls)) return true;
+  if (!hasGitAction(controls)) return false;
+  if (git.runningAction() || git.activeProgress() || git.success() || git.settling()) return true;
+  return Boolean(git.info()) && git.canPrimary();
+}
+
+export function runGitPrimary(controls: GitControls) {
+  if (controls.git.choice() === "noRemote") controls.openPublish();
+  else void controls.git.primary();
+}
+
 const readyActions = new Set<GitQuickAction>(["push", "pushCreatePr", "createPr", "pull"]);
 
 export type GitAttention = { running: boolean; conflicts: boolean; ready: GitQuickAction | null };
@@ -88,14 +101,14 @@ function PushOutputDialog(props: { git: GitActionsState; open: boolean; onOpenCh
   );
 }
 
-export function GitActionButton(props: { controls: GitControls; scope: "changes" | "tools"; layout?: "button" | "row" }) {
+export function GitActionButton(props: { controls: GitControls; scope: "changes" | "tools"; layout?: SplitLayout; more?: JSX.Element }) {
   const git = props.controls.git;
   const thread = () => props.controls.thread();
   const writable = () => canWriteSourceControl(thread());
   const quick = () => quickActions[git.choice()];
   const running = () => git.runningAction();
   const pending = () => Boolean(running() || git.activeProgress());
-  const row = () => props.layout === "row";
+  const row = () => props.layout === "row" || props.layout === "next";
   const title = () => {
     const step = git.activeProgress()?.label;
     if (step) return phaseLabels[step]();
@@ -129,6 +142,7 @@ export function GitActionButton(props: { controls: GitControls; scope: "changes"
   };
   const hasMenuContent = () => {
     const info = git.info();
+    if (props.more !== undefined) return true;
     if (!info || !writable()) return false;
     return info.canCommit || (offersPush() && info.canPush) || (offersPr() && info.canCreatePr) || offersPublish()
       || notice() !== undefined || git.output() != null;
@@ -151,8 +165,8 @@ export function GitActionButton(props: { controls: GitControls; scope: "changes"
         <If when={row()} else={
           <Button icon={quick().icon} variant="outline" testID={id("action-initialize")} disabled={initializeGit.busy()} label={initLabel()} onPress={initialize} />
         }>
-          <SplitRow layout="row" icon={quick().icon} label={initLabel()} testID={id("action-initialize")} disabled={initializeGit.busy()}
-            busy={initializeGit.busy()} menuLabel={menuLabel()} menuHidden onPress={initialize}>{null}</SplitRow>
+          <SplitRow layout={props.layout} icon={quick().icon} label={initLabel()} testID={id("action-initialize")} disabled={initializeGit.busy()}
+            busy={initializeGit.busy()} menuLabel={menuLabel()} menuHidden={props.more === undefined} onPress={initialize}>{props.more ?? null}</SplitRow>
         </If>
       </If>
       <If when={git.info()?.repo || (git.checkoutKey() && !git.info())}>
@@ -179,7 +193,7 @@ export function GitActionButton(props: { controls: GitControls; scope: "changes"
             busy={pending()}
             success={Boolean(git.success())}
             steady={git.settling()}
-            onPress={() => git.choice() === "noRemote" ? props.controls.openPublish() : void git.primary()}
+            onPress={() => runGitPrimary(props.controls)}
           >
             <MenuItem testID={id("action-commit-only")} icon="commit" label={t("git.action.commit")} disabled={git.busy() || !git.info()?.canCommit}
               hint={commitHint()}
@@ -205,6 +219,10 @@ export function GitActionButton(props: { controls: GitControls; scope: "changes"
             <If when={git.output()}>
               <MenuSeparator />
               <MenuItem testID={id("push-output")} label={t("git.action.output")} onSelect={() => props.controls.pushOutputOpen.set(true)} />
+            </If>
+            <If when={props.more}>
+              <MenuSeparator />
+              {props.more}
             </If>
           </SplitRow>
         </View>

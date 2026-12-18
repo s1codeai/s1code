@@ -142,6 +142,10 @@ export function featuredMember(members: CrewMember[]) {
   }, undefined);
 }
 
+export function byUrgency(members: CrewMember[]) {
+  return [...members].sort((a, b) => CREW_ORDER.indexOf(a.state) - CREW_ORDER.indexOf(b.state) || b.thread.updatedAt - a.thread.updatedAt);
+}
+
 export function showCrewGraph(members: CrewMember[]) {
   return members.length >= 2 && members.length <= 3 && members.every((member) => member.depth === 0);
 }

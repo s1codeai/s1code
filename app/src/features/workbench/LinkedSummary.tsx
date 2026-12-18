@@ -64,59 +64,9 @@ function PullRow(props: { thread: ThreadView; pr: PullRequestView; shown?: Shown
   );
 }
 
-type PullAction = "resolve" | "ready" | "fix" | "merge";
+export type PullAction = "resolve" | "ready" | "fix" | "merge";
 
-function PullQuickAction(props: { thread: ThreadView; pr: PullRequestView; detail: PullRequestDetailState; fix: (() => void) | null; featured: boolean }) {
-  const decisions = usePullRequestDecisions({ get thread() { return props.thread; }, get pr() { return props.pr; } }, props.detail);
-  const kind = (): PullAction | null => {
-    const panel = props.detail.panel();
-    if (!panel || panel.state !== "open" || props.thread.archived) return null;
-    if (panel.focus === "conflicts") return "resolve";
-    if (decisions.canReady()) return "ready";
-    if (props.fix) return "fix";
-    return decisions.canMerge() ? "merge" : null;
-  };
-  const busy = () => decisions.action.run.busy();
-  const labels: Record<PullAction, () => string> = {
-    resolve: () => t("pr.resolveConflicts"),
-    ready: () => busy() ? t("review.markingReady") : t("tools.markReady"),
-    fix: () => t("forge.fixFailedChecks"),
-    merge: () => {
-      if (busy()) return t("review.merging");
-      return decisions.armed("primary") ? t("pr.confirmMerge") : t("pr.merge");
-    },
-  };
-  const press: Record<PullAction, () => void> = {
-    resolve: decisions.resolve,
-    ready: decisions.ready,
-    fix: () => props.fix?.(),
-    merge: () => decisions.merge("primary"),
-  };
-  const disabled = (action: PullAction) => {
-    if (action === "merge") return !decisions.mergeTarget() || busy();
-    if (action === "ready") return !decisions.enabled();
-    return decisions.refreshing();
-  };
-  const tip = () => {
-    const target = decisions.armed("primary") ? decisions.confirm.value()?.target : undefined;
-    return target ? t("pr.confirmTarget", {
-      method: mergeLabel[target.method](), sha: target.head.slice(0, 8), base: target.pin?.base ?? props.detail.panel()?.baseBranch ?? "",
-    }) : undefined;
-  };
-  return (
-    <If when={kind()}>
-      {(action) => (
-        <View tooltip={tip() ? <Tip label={tip() ?? ""} placement="top" /> : undefined}>
-          <Button size="small" variant={action() === "merge" || action() === "ready" ? "solid" : "outline"}
-            label={labels[action()]()} busy={busy()} disabled={disabled(action())}
-            testID={props.featured ? `details-pr-${action()}` : undefined} onPress={press[action()]} />
-        </View>
-      )}
-    </If>
-  );
-}
-
-function PullWithAction(props: { thread: ThreadView; pr: PullRequestView; featured: boolean }) {
+export function pullStep(props: { thread: ThreadView; pr: PullRequestView }) {
   const data = loadPanel(props, () => "checks", () => null);
   const current = () => data()?.panel ?? props.pr;
   const focus = () => pullRequestFocus(current());
@@ -136,43 +86,115 @@ function PullWithAction(props: { thread: ThreadView; pr: PullRequestView; featur
     expectedHeadSha: () => null,
     rejectHead: () => data.refetch(),
   };
+  const decisions = usePullRequestDecisions(props, detail);
+  const kind = (): PullAction | null => {
+    const panel = detail.panel();
+    if (!panel || panel.state !== "open" || props.thread.archived) return null;
+    if (panel.focus === "conflicts") return "resolve";
+    if (decisions.canReady()) return "ready";
+    if (fix()) return "fix";
+    return decisions.canMerge() ? "merge" : null;
+  };
+  const busy = () => decisions.action.run.busy();
+  const labels: Record<PullAction, () => string> = {
+    resolve: () => t("pr.resolveConflicts"),
+    ready: () => busy() ? t("review.markingReady") : t("tools.markReady"),
+    fix: () => t("forge.fixFailedChecks"),
+    merge: () => {
+      if (busy()) return t("review.merging");
+      return decisions.armed("primary") ? t("pr.confirmMerge") : t("pr.merge");
+    },
+  };
+  const presses: Record<PullAction, () => void> = {
+    resolve: decisions.resolve,
+    ready: decisions.ready,
+    fix: () => fix()?.(),
+    merge: () => decisions.merge("primary"),
+  };
+  const disabled = (action: PullAction) => {
+    if (action === "merge") return !decisions.mergeTarget() || busy();
+    if (action === "ready") return !decisions.enabled();
+    return decisions.refreshing();
+  };
+  const tip = () => {
+    const target = decisions.armed("primary") ? decisions.confirm.value()?.target : undefined;
+    return target ? t("pr.confirmTarget", {
+      method: mergeLabel[target.method](), sha: target.head.slice(0, 8), base: target.pin?.base ?? detail.panel()?.baseBranch ?? "",
+    }) : undefined;
+  };
   const status = () => {
     const failure = data.failure();
     if (failure) return failureMessage(failure, props.pr);
     if (data.error()) return t("pr.loadFailed");
     return focus().label;
   };
+  return {
+    current, focus, closed, failing, status, kind, busy, tip, disabled,
+    armed: () => decisions.armed("primary"),
+    number: () => props.pr.number,
+    label: (action: PullAction) => labels[action](),
+    press: (action: PullAction) => presses[action](),
+  };
+}
+
+export type PullStep = ReturnType<typeof pullStep>;
+
+function PullWithAction(props: { thread: ThreadView; pr: PullRequestView; featured: boolean }) {
+  const step = pullStep(props);
   return (
     <View>
-      <PullRow thread={props.thread} pr={props.pr} shown={current()} testID={props.featured ? "details-pr-open" : undefined} />
-      <If when={!closed()}>
+      <PullRow thread={props.thread} pr={props.pr} shown={step.current()} testID={props.featured ? "details-pr-open" : undefined} />
+      <If when={!step.closed()}>
         <View class="flex-row flex-wrap items-center gap-1 pb-1.5 pl-[30px] pr-2">
-          <Chip label={status()} tone={failing() ? "destructive" : focus().tone} testID={props.featured ? "details-pr-status" : undefined}
-            onPress={() => openPullRequestAt(props.thread, props.pr, failing() ? "checks" : focus().tab)} />
+          <Chip label={step.status()} tone={step.failing() ? "destructive" : step.focus().tone} testID={props.featured ? "details-pr-status" : undefined}
+            onPress={() => openPullRequestAt(props.thread, props.pr, step.failing() ? "checks" : step.focus().tab)} />
           <View class="min-w-0 flex-1" />
-          <PullQuickAction thread={props.thread} pr={props.pr} detail={detail} fix={fix()} featured={props.featured} />
+          <If when={step.kind()}>
+            {(action) => (
+              <View tooltip={step.tip() ? <Tip label={step.tip() ?? ""} placement="top" /> : undefined}>
+                <Button size="small" variant={action() === "merge" || action() === "ready" ? "solid" : "outline"}
+                  label={step.label(action())} busy={step.busy()} disabled={step.disabled(action())}
+                  testID={props.featured ? `details-pr-${action()}` : undefined} onPress={() => step.press(action())} />
+              </View>
+            )}
+          </If>
         </View>
       </If>
     </View>
   );
 }
 
-function IssueRow(props: { thread: ThreadView; issue: ThreadIssueView }) {
+export function issueLook(props: { thread: ThreadView; issue: ThreadIssueView }) {
   const data = useIssueDetail(props);
   const state = () => data.detail()?.state;
   const failure = () => {
     const reason = data.failure();
     const retryAt = data.retryAt();
     if (retryAt) return pausedUntil(retryAt, props.issue.key.host);
-    return reason && issueError(reason);
+    return reason ? issueError(reason) : undefined;
   };
+  const stateName = () => {
+    const value = state();
+    return value ? issueStateName(value) : undefined;
+  };
+  return {
+    title: () => data.detail()?.title ?? props.issue.title,
+    icon: () => issueStatus(state()).icon,
+    tone: () => issueStatus(state()).tone,
+    failure,
+    note: () => failure() ?? stateName(),
+  };
+}
+
+function IssueRow(props: { thread: ThreadView; issue: ThreadIssueView }) {
+  const look = issueLook(props);
   return (
     <SummaryItem label={t("issue.open")} testID="details-issue-row" onPress={() => openIssue(props.thread, props.issue)}>
-      <SummaryIcon><Icon name={issueStatus(state()).icon} size={14} tone={issueStatus(state()).tone} /></SummaryIcon>
+      <SummaryIcon><Icon name={look.icon()} size={14} tone={look.tone()} /></SummaryIcon>
       <Txt size="small" tone="3" tabular>{props.issue.displayKey}</Txt>
-      <Txt grow lines={1}>{data.detail()?.title ?? props.issue.title}</Txt>
-      <If when={failure()} else={<If when={state()}>{(value) => <Txt size="small" tone="3">{issueStateName(value())}</Txt>}</If>}>
-        {(error) => <Txt size="small" tone="warning" lines={1} shrink>{error()}</Txt>}
+      <Txt grow lines={1}>{look.title()}</Txt>
+      <If when={look.note()}>
+        {(note) => <Txt size="small" tone={look.failure() ? "warning" : "3"} lines={1} shrink>{note()}</Txt>}
       </If>
     </SummaryItem>
   );

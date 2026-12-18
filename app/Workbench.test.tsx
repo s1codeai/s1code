@@ -608,10 +608,10 @@ test("the rail expands in place into one panel that stays open where it fits", a
   await app.press("id:tools-expand");
   await app.waitFor("id:tools-panel");
   expect(center("tools-collapse")).toEqual(expand);
-  await app.waitFor("id:tools-open-changes >> id:changes-summary");
+  await app.waitFor("id:tools-row-changes");
   expect(app.shows("id:details-panel")).toBe(false);
   await app.press("id:thread-title");
-  expect(app.shows("id:tools-open-changes")).toBe(true);
+  expect(app.shows("id:tools-row-changes")).toBe(true);
   expect(app.storage()["tools-expanded"]).toBe("1");
   await app.press("id:tools-row-files");
   await app.waitFor("id:files-panel");
@@ -655,21 +655,18 @@ test("plan stays opt-in, usage limits live in the context meter, and older hidde
   expect(shown.shows("id:meter-speed")).toBe(true);
 });
 
-test("the expanded panel keeps Git actions inside Changes and condenses in a short window", async () => {
+test("the expanded panel leads with one next step, opens rows in the workbench and condenses in a short window", async () => {
   const tall = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 1800, height: 900, storage: { "tools-expanded": "1" } });
   await tall.waitFor("id:tools-density-full", { timeout: 10000 });
-  await tall.waitFor("id:tools-open-changes >> id:changes-summary-git");
-  await tall.press("id:tools-row-links");
+  await tall.waitFor("id:tools-next >> id:tools-git-action-initialize");
+  expect(tall.shows("id:changes-summary")).toBe(false);
   await tall.press("id:tools-row-context");
   await tall.waitFor("id:tools-open-context >> id:context-summary");
-  await tall.waitFor("id:tools-open-links >> id:details-linked-summary");
-  expect(tall.shows("id:changes-summary-git")).toBe(true);
-  expect(tall.storage()["tools-sections"]).toBe(JSON.stringify(["changes", "links", "context"]));
   expect(tall.shows("id:tools-direct")).toBe(false);
   const short = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 1800, height: 330, storage: { "tools-expanded": "1" } });
   await short.waitFor("id:tools-density-compact", { timeout: 10000 });
   expect(short.shows("id:tools-direct")).toBe(true);
-  await short.waitFor("id:tools-open-changes >> id:tools-git-action-initialize");
+  await short.waitFor("id:tools-next >> id:tools-git-action-initialize");
   await short.press("id:tools-row-files");
   await short.waitFor("id:files-panel");
 });

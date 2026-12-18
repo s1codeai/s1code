@@ -11,7 +11,7 @@ import { Tip } from "../../ui/Tip";
 import { focusRing } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 
-function RowChevron(props: { open?: boolean; look: { size: 12 | 14; tone: "3" | "4"; zone: string } }) {
+function RowChevron(props: { open?: boolean; look: { size: 12 | 14; tone: "2" | "3" | "4"; zone: string } }) {
   return (
     <View class={`shrink-0 items-center justify-center ${props.look.zone}`}>
       <View class={turn} classList={{ "rotate-180": props.open === true }}>
@@ -24,7 +24,7 @@ function RowChevron(props: { open?: boolean; look: { size: 12 | 14; tone: "3" | 
 export type SplitRowProps = {
   icon: IconName;
   label: string;
-  layout?: "button" | "row";
+  layout?: SplitLayout;
   accessibilityLabel?: string;
   tooltip?: string;
   disabled?: boolean;
@@ -43,13 +43,21 @@ export type SplitRowProps = {
   children: JSX.Element;
 };
 
+export type SplitLayout = "button" | "row" | "next";
+
+const hoverFill = "hover:bg-surface-2 active:bg-surface-3 aria-expanded:bg-surface-2";
+
 const splitShapes = {
   button: { frame: "h-7 max-w-full shrink rounded-(--radius-row) border border-line-2 bg-raised", primary: "buttonPrimary", arrow: "buttonArrow",
-    content: "h-[26px] min-w-0 flex-row items-center gap-1.5 pl-2.5 pr-2", icon: 14, trigger: "rounded-r-(--radius-row)", divider: "",
-    chevron: { size: 12, tone: "3", zone: "h-[26px] w-7" }, label: "2" },
+    content: "h-[26px] min-w-0 flex-row items-center gap-1.5 pl-2.5 pr-2", icon: 14, iconTone: "3", trigger: `rounded-r-(--radius-row) ${hoverFill}`, divider: "",
+    chevron: { size: 12, tone: "3", zone: "h-[26px] w-7" }, label: "2", weight: undefined },
   row: { frame: "h-[30px] w-full rounded-(--radius-row)", primary: "rowPrimary", arrow: "rowArrow",
-    content: "h-[30px] min-w-0 flex-row items-center gap-[9px] px-2", icon: 16, trigger: "h-[30px] justify-center rounded-r-(--radius-row)",
-    divider: "opacity-0 group-hover:opacity-100", chevron: { size: 14, tone: "4", zone: "h-[30px] w-[30px]" }, label: "1" },
+    content: "h-[30px] min-w-0 flex-row items-center gap-[9px] px-2", icon: 16, iconTone: "3", trigger: `h-[30px] justify-center rounded-r-(--radius-row) ${hoverFill}`,
+    divider: "opacity-0 group-hover:opacity-100", chevron: { size: 14, tone: "4", zone: "h-[30px] w-[30px]" }, label: "1", weight: undefined },
+  next: { frame: "h-[30px] w-full overflow-hidden rounded-(--radius-row) bg-surface-2", primary: "nextPrimary", arrow: "nextArrow",
+    content: "h-[30px] min-w-0 flex-row items-center gap-[9px] px-2", icon: 16, iconTone: "1",
+    trigger: "h-[30px] justify-center hover:bg-surface-3 active:bg-surface-3 aria-expanded:bg-surface-3",
+    divider: "", chevron: { size: 14, tone: "2", zone: "h-[30px] w-[30px]" }, label: "1", weight: "medium" },
 } as const;
 
 const fill = (open: boolean) => open ? "bg-surface-2" : "hover:bg-surface-2";
@@ -82,13 +90,13 @@ export function SplitRow(props: SplitRowProps) {
       >
         <View class={look().content}>
           <Swap value={state()}>
-            <If when={props.busy} else={<Icon name={props.icon} size={look().icon} tone={props.success ? "success" : "3"} hoverTone="1" />}>
+            <If when={props.busy} else={<Icon name={props.icon} size={look().icon} tone={props.success ? "success" : look().iconTone} hoverTone="1" />}>
               <Glyph kind="spin" />
             </If>
           </Swap>
           <If when={props.label}>
             <Swap value={props.label} class="min-w-0 shrink">
-              <Txt tone={look().label} hoverTone="1" lines={1} shrink>{props.label}</Txt>
+              <Txt tone={look().label} weight={look().weight} hoverTone="1" lines={1} shrink>{props.label}</Txt>
             </Swap>
           </If>
           {props.detail}
@@ -100,7 +108,7 @@ export function SplitRow(props: SplitRowProps) {
           <Menu label={props.menuLabel} align="end" span={row() ? width() : undefined} onOpenChange={changeOpen}
             trigger={
               <View testID={props.triggerTestID} accessibilityLabel={props.menuLabel} tooltip={menuTip()}
-                class={`shrink-0 cursor-pointer hover:bg-surface-2 active:bg-surface-3 aria-expanded:bg-surface-2 ${look().trigger} ${focusRing} ring-inset ring-offset-1`}>
+                class={`shrink-0 cursor-pointer ${look().trigger} ${focusRing} ring-inset ring-offset-1`}>
                 <RowChevron open={open()} look={look().chevron} />
               </View>
             }>

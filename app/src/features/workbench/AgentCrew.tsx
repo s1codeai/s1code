@@ -20,7 +20,7 @@ import { SummaryBody, SummaryIcon, SummaryItem } from "./DetailsParts";
 import { crewCounts, crewDuration, crewLooks, crewMembers, crewRows, crewSummary, featuredMember, showCrewGraph, type CrewMember } from "./crew";
 import { scrollbarTheme } from "../../ui/scrollbar";
 
-const membersOf = (thread: ThreadView) => crewMembers(thread, allThreads(), approvals(), isOnline(thread.envId));
+export const membersOf = (thread: ThreadView) => crewMembers(thread, allThreads(), approvals(), isOnline(thread.envId));
 export const crewStatus = (thread: ThreadView) => crewSummary(membersOf(thread));
 
 export function openCrew(thread: ThreadView) {
@@ -32,15 +32,15 @@ export function openCrew(thread: ThreadView) {
   else openWorkbench("crew");
 }
 
-function openMember(member: CrewMember) {
+export function openMember(member: CrewMember) {
   openSideChat(member.thread.threadId, member.thread.envId);
 }
 
-function titleOf(thread: ThreadView) {
+export function titleOf(thread: ThreadView) {
   return thread.title || t("chip.subagent");
 }
 
-function statusOf(member: CrewMember) {
+export function statusOf(member: CrewMember) {
   if (member.requests > 0) {
     if (member.approval || member.thread.pendingRequest === "approval") return t("crew.state.approval");
     return t("crew.state.question");
