@@ -17,7 +17,25 @@ use crate::codes::{
 use crate::worktree::WorktreeCleanupRulesView;
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ConnectionPermissionsView {
+    pub level: Option<crate::codes::AccessLevel>,
+    pub settings_write: bool,
+    pub providers_manage: bool,
+    pub maintain: bool,
+    pub operate: bool,
+    pub browser: bool,
+    pub host_browser: bool,
+    pub access_read: bool,
+    pub access_write: bool,
+    pub relay_read: bool,
+    pub terminal_operate: bool,
+    pub files_read: bool,
+    pub diagnostics: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct EnvironmentView {
+    pub permissions: Option<ConnectionPermissionsView>,
     pub restore_error: Option<FailureCode>,
     pub diagnosis: Option<ConnectionDiagnosis>,
     pub rename_blocked: Option<RenameBlocked>,
@@ -222,6 +240,33 @@ fn recovery(failure: Option<s1_client_core::net::remote::Failure>) -> Vec<Recove
         None | Some(Failure::DaemonUpdateRequired | Failure::ClientUpdateRequired) => vec![],
     }
 }
+fn connection_permissions(
+    status: &s1_client_core::net::remote::Status,
+) -> Option<ConnectionPermissionsView> {
+    status
+        .hello
+        .as_ref()
+        .filter(|_| status.phase == s1_client_core::net::remote::Phase::Connected)
+        .map(|hello| {
+            let session = hello.session_access;
+            ConnectionPermissionsView {
+                level: session.map(|value| value.level.into()),
+                settings_write: hello.settings_write,
+                providers_manage: !hello.update.agent_update_denied,
+                maintain: !hello.update.daemon_update_denied,
+                operate: hello.forge_access.is_some_and(|value| value.manage_links),
+                browser: hello.capabilities.browser,
+                host_browser: status.host_browser,
+                access_read: session.is_none_or(|value| value.access_read),
+                access_write: session.is_some_and(|value| value.access_write),
+                relay_read: session.is_none_or(|value| value.relay_read),
+                terminal_operate: session.is_none_or(|value| value.terminal_operate),
+                files_read: session.is_none_or(|value| value.files_read),
+                diagnostics: session.is_none_or(|value| value.diagnostics),
+            }
+        })
+}
+
 pub fn remote_environment(id: &str, entry: &crate::live::remote::Entry) -> EnvironmentView {
     use s1_client_core::net::remote::{Failure, Phase};
     let status = &entry.status;
@@ -237,6 +282,7 @@ pub fn remote_environment(id: &str, entry: &crate::live::remote::Entry) -> Envir
     let failure = status.failure.map(failure_view);
 
     EnvironmentView {
+        permissions: connection_permissions(status),
         restore_error: None,
         diagnosis: Some(ConnectionDiagnosis {
             headline: phase,
@@ -677,6 +723,7 @@ pub fn environment(env_id: &str, link: &Link) -> EnvironmentView {
         }
     };
     EnvironmentView {
+        permissions: None,
         env_id: env_id.to_owned(),
         rename_blocked: Some(RenameBlocked::NotConnected),
         manage_links: true,

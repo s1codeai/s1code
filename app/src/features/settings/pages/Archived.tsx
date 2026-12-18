@@ -2,7 +2,7 @@ import { computed, View } from "nsh";
 import { t } from "nsh/i18n";
 import { Row, settingText } from "../rows";
 import { formatStamp } from "../../../i18n/format";
-import { archivedThreads, environmentOf, environments, projectOf, isOnline, threadKey } from "../../../store/session";
+import { archivedThreads, environmentOf, environments, projectOf, hasPermission, threadKey } from "../../../store/session";
 import { restoreThread } from "../../../store/threads";
 import type { ThreadView } from "../../../store/types";
 import { VirtualRows } from "../../../ui/VirtualRows";
@@ -42,7 +42,7 @@ function ArchivedRow(props: { thread: ThreadView }) {
       <Button
         variant="outline"
         label={t("settings.archived.restore")}
-        disabled={!isOnline(props.thread.envId)}
+        disabled={!hasPermission(props.thread.envId, "operate")}
         onPress={() => persist(restoreThread(props.thread))}
         testID={`archived-${props.thread.threadId}-restore`}
       />
@@ -51,7 +51,7 @@ function ArchivedRow(props: { thread: ThreadView }) {
         size={26}
         iconSize={14}
         label={t("settings.archived.delete")}
-        disabled={!isOnline(props.thread.envId)}
+        disabled={!hasPermission(props.thread.envId, "operate")}
         onPress={() => void deleteWithConfirm(props.thread)}
         testID={`archived-${props.thread.threadId}-delete`}
       />

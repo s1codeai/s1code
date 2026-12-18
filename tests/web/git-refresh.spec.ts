@@ -166,8 +166,15 @@ test("Restoring local branch drift and switching intentionally through the picke
   await expect(branch).toBeVisible();
   await expect(refreshEntry).toBeVisible();
   await expect(picker.getByRole("option", { name: "Refresh refs", exact: true })).toBeEnabled();
-  const [refresh, mainRow] = await Promise.all([refreshEntry.boundingBox(), main.boundingBox()]);
-  if (!refresh || !mainRow) throw new Error("Missing branch picker rows");
+  const { refresh, mainRow } = await picker.evaluate((popover) => {
+    const measure = (id: string) => {
+      const row = popover.querySelector(`[data-testid="${id}"]`);
+      if (!row) throw new Error(`Missing branch picker row: ${id}`);
+      const { y, height } = row.getBoundingClientRect();
+      return { y, height };
+    };
+    return { refresh: measure("branch-picker-refresh"), mainRow: measure("branch-picker-ref-main") };
+  });
   expect(refresh.height).toBe(mainRow.height);
   expect(refresh.y).toBeGreaterThanOrEqual(mainRow.y + mainRow.height + 11);
   const refreshX = await refreshEntry.getByText("Refresh refs").evaluate((label) => label.getBoundingClientRect().x);

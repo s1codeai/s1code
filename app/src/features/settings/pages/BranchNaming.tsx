@@ -1,6 +1,6 @@
 import { t } from "nsh/i18n";
 import { persist } from "../../../shared/feedback";
-import { scopedSettings, settingsOnline, settingsProjectId, settingsTarget } from "../../environments/target";
+import { scopedSettings, settingsWritable, settingsProjectId, settingsTarget } from "../../environments/target";
 import { updateSettingsIn } from "../../../store/settings";
 import type { BranchNamingMode } from "../../../store/types";
 import { Select } from "../../../ui/Select";
@@ -34,9 +34,9 @@ export function BranchNaming() {
     <SettingGroup label={t("settings.worktree.branches")}>
       <Row entry={branchNamingEntry} description={t("settings.branchNamingHint")}
         effect={mode() === "semantic" ? t("settings.branchNamingSemanticHint") : undefined}
-        reset={{ visible: settingsProjectId() ? override()?.mode != null : mode() !== "static", disabled: !settingsOnline(), save: () => save({ mode: null }) }}>
+        reset={{ visible: settingsProjectId() ? override()?.mode != null : mode() !== "static", disabled: !settingsWritable(), save: () => save({ mode: null }) }}>
         <Select<BranchNamingMode | ""> testID="setting-branch-naming-mode" label={branchNamingEntry.label()}
-          value={settingsProjectId() ? override()?.mode ?? "" : mode()} disabled={!settingsOnline()}
+          value={settingsProjectId() ? override()?.mode ?? "" : mode()} disabled={!settingsWritable()}
           options={[
             ...(settingsProjectId() ? [inheritedOption("" as const, labels[scopedSettings().branchNamingMode]())] : []),
             ...Object.entries(labels).map(([value, label]) => ({ value: value as BranchNamingMode, label: label() })),
@@ -48,18 +48,18 @@ export function BranchNaming() {
         <Row entry={prefixEntry} description={t("settings.branchNamingPrefixHint")}
           effect={settingsProjectId() && override()?.prefix == null ? t("settings.repository.inherited") : undefined}
           reset={{ visible: settingsProjectId() ? override()?.prefix != null : prefix() !== scopedSettings().defaultBranchNamePrefix,
-            disabled: !settingsOnline(), save: () => save({ prefix: null }) }}>
+            disabled: !settingsWritable(), save: () => save({ prefix: null }) }}>
           <TextField testID="setting-branch-name-prefix" width="small" label={prefixEntry.label()}
-            placeholder={t("settings.branchNamingNoPrefix")} value={prefix()} disabled={!settingsOnline()}
+            placeholder={t("settings.branchNamingNoPrefix")} value={prefix()} disabled={!settingsWritable()}
             onCommit={(value) => persist(save({ prefix: value }))} />
         </Row>
       </If>
       <If when={mode() === "custom"}>
         <Row entry={instructionsEntry} description={t("settings.branchNamingCustomHint")}
           effect={settingsProjectId() && override()?.instructions == null ? t("settings.repository.inherited") : undefined}
-          reset={{ visible: settingsProjectId() ? override()?.instructions != null : instructions() !== "", disabled: !settingsOnline(), save: () => save({ instructions: null }) }}
+          reset={{ visible: settingsProjectId() ? override()?.instructions != null : instructions() !== "", disabled: !settingsWritable(), save: () => save({ instructions: null }) }}
           body={<TextField testID="setting-branch-name-instructions" multiline width="full" label={instructionsEntry.label()}
-            placeholder={t("settings.branchNamingInstructionsPlaceholder")} value={instructions()} disabled={!settingsOnline()}
+            placeholder={t("settings.branchNamingInstructionsPlaceholder")} value={instructions()} disabled={!settingsWritable()}
             onCommit={(value) => persist(save({ instructions: value }))} />}
         />
       </If>

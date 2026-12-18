@@ -1,6 +1,6 @@
 import { openUrl, View } from "nsh";
 import { t } from "nsh/i18n";
-import { agentOf, agentsIn, isOnline } from "../../../store/session";
+import { agentOf, agentsIn, hasPermission } from "../../../store/session";
 import { settingsTarget as env } from "../../environments/target";
 import type { AgentKind, AgentView } from "../../../store/types";
 import { AgentLogo } from "../../../ui/AgentLogo";
@@ -66,7 +66,7 @@ function DriverTile(props: { kind: BuiltIn; select: (kind: BuiltIn) => void }) {
           </View>
         ) : undefined}
         trailing={trailing()}
-        disabled={!isOnline(env())} onPress={() => props.select(props.kind)} />
+        disabled={!hasPermission(env(), "providersManage")} onPress={() => props.select(props.kind)} />
     </View>
   );
 }

@@ -807,6 +807,7 @@ impl Client {
             .and_then(|mut hello| {
                 match &self.principal {
                     Principal::PairedClient { grants, .. } => {
+                        hello.session_access = Some(grants.access());
                         hello.settings_write = grants.contains(Scope::Settings);
                         hello.capabilities.browser = grants.contains(Scope::BrowserRead)
                             && grants.contains(Scope::BrowserOperate);

@@ -162,7 +162,14 @@ mod tests {
 
     fn session(store: &Store, name: &str, key: &str) -> String {
         store
-            .grant(name, None, &Grants::standard(), 0, 300_000, None)
+            .grant(
+                name,
+                &Default::default(),
+                &Grants::standard(),
+                0,
+                300_000,
+                None,
+            )
             .unwrap();
         let proof = |step: &str| Proof {
             key: key.into(),

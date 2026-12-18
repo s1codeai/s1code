@@ -1301,6 +1301,13 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
             .unwrap();
     let (reader, _frames) = s1_client_core::net::DaemonClient::over(read_wire);
     let hello = reader.hello("viewer").await.unwrap();
+    let permissions = hello.session_access.unwrap();
+    assert_eq!(
+        permissions.level,
+        s1_protocol::remote::AccessLevel::ReadOnly
+    );
+    assert!(!permissions.access_write && !permissions.access_read && !permissions.relay_read);
+    assert!(!hello.settings_write && !hello.capabilities.browser);
     let access = hello.forge_access.unwrap();
     assert!(!access.manage_links && !access.source_control);
     let target = s1_protocol::forge_list::ForgeListTarget {

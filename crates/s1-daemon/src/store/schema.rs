@@ -389,7 +389,30 @@ const MIGRATIONS: &[(i64, Step)] = &[
         attachment TEXT NOT NULL, size_bytes INTEGER NOT NULL,
         expires_at INTEGER NOT NULL, stored_at INTEGER);
         CREATE INDEX attachment_uploads_by_session ON attachment_uploads(session_id);")),
+    (43, Step::Run(identify_standard_access)),
 ];
+
+fn identify_standard_access(tx: &Transaction) -> rusqlite::Result<()> {
+    const BEFORE_BROWSER: &str = "orchestration:read orchestration:operate settings:write providers:manage relay:read relay:write access:read access:write environment:maintain diagnostics:read terminal:read terminal:operate source-control:write filesystem:read filesystem:write";
+    const WITH_BROWSER: &str = "orchestration:read orchestration:operate settings:write providers:manage relay:read relay:write access:read access:write environment:maintain diagnostics:read terminal:read terminal:operate preview:read preview:operate source-control:write filesystem:read filesystem:write";
+    const FIRST_BROWSER_RELEASE_MS: i64 = 1_797_534_669_000;
+    for (table, issued) in [
+        ("pairing_links", "created_at"),
+        ("auth_sessions", "issued_at"),
+    ] {
+        tx.execute_batch(&format!(
+            "ALTER TABLE {table} ADD COLUMN standard_access INTEGER NOT NULL DEFAULT 0;"
+        ))?;
+        tx.execute(
+            &format!(
+                "UPDATE {table} SET standard_access=1 WHERE revoked_at IS NULL AND
+                (scopes=?1 OR (scopes=?2 AND (connect_key IS NOT NULL OR {issued}<?3)))"
+            ),
+            (WITH_BROWSER, BEFORE_BROWSER, FIRST_BROWSER_RELEASE_MS),
+        )?;
+    }
+    Ok(())
+}
 
 pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
     let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
@@ -457,6 +480,110 @@ fn add_pull_request_columns(tx: &Transaction) -> rusqlite::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn standard_pairings_follow_the_host_without_reissuing_credentials() {
+        use crate::store::Store;
+        use s1_protocol::remote::{Grants, Scope};
+
+        let mut conn = Connection::open_in_memory().unwrap();
+        for (version, step) in MIGRATIONS.iter().take_while(|(v, _)| *v <= 42) {
+            apply(&mut conn, *version, step).unwrap();
+        }
+        let previous = "orchestration:read orchestration:operate settings:write providers:manage relay:read relay:write access:read access:write environment:maintain diagnostics:read terminal:read terminal:operate source-control:write filesystem:read filesystem:write";
+        let now = 1_797_551_000_000_i64;
+        let expires = now + 60_000;
+        conn.execute("INSERT INTO client_devices(device_id,device_name,paired_at,last_seen_at,proof_key) VALUES('laptop','MBP',1,1,'proof')", []).unwrap();
+        let standard = Grants::standard();
+        let read_only = Grants::read_only().encode();
+        for (name, scopes, key, issued) in [
+            ("direct", previous, None, 1),
+            ("connect", previous, Some("proof"), now),
+            ("limited", "orchestration:read settings:write", None, 1),
+            ("observer", "orchestration:read preview:read", None, now),
+            ("readonly", read_only.as_str(), Some("proof"), now),
+            ("restricted", previous, None, now),
+            ("revoked", previous, Some("proof"), 1),
+        ] {
+            conn.execute("INSERT INTO auth_sessions(id,digest,device_id,client_label,expires_at,issued_at,last_seen_at,scopes,connect_key)
+                VALUES(?1,?1,'laptop',?1,?4,?5,?5,?2,?3)", (name,scopes,key,expires,issued)).unwrap();
+            conn.execute(
+                "INSERT INTO pairing_links(id,digest,created_at,expires_at,scopes,connect_key)
+                VALUES(?1,?1,?5,?4,?2,?3)",
+                (name, scopes, key, expires, issued),
+            )
+            .unwrap();
+        }
+        conn.execute_batch(
+            "UPDATE auth_sessions SET revoked_at=1 WHERE id='revoked';
+            UPDATE pairing_links SET revoked_at=1 WHERE id='revoked';",
+        )
+        .unwrap();
+        let store = Store::from_connection(conn).unwrap();
+        let view = store.access_snapshot(None, &standard, now).unwrap();
+        let proof = |jti: String| crate::remote::Proof {
+            key: "proof".into(),
+            jti,
+            expires,
+        };
+        assert!(!view.links.iter().any(|link| link.id == "revoked"));
+        assert!(
+            store
+                .ticket(
+                    "revoked",
+                    "no",
+                    Some(&proof("no".into())),
+                    now,
+                    expires,
+                    false
+                )
+                .is_err()
+        );
+        for name in [
+            "connect",
+            "direct",
+            "limited",
+            "observer",
+            "readonly",
+            "restricted",
+        ] {
+            let session = view
+                .clients
+                .iter()
+                .find(|client| client.id == name)
+                .unwrap();
+            let link = view.links.iter().find(|link| link.id == name).unwrap();
+            assert_eq!(session.scopes, link.scopes);
+            let expected = matches!(name, "connect" | "direct");
+            assert_eq!(
+                session.scopes.contains(&Scope::BrowserOperate),
+                expected,
+                "{name}"
+            );
+            assert!(!session.scopes.contains(&Scope::RelayConfigure));
+            store
+                .ticket(
+                    name,
+                    name,
+                    Some(&proof(format!("ticket-{name}"))),
+                    now,
+                    expires,
+                    false,
+                )
+                .unwrap();
+            let admitted = store
+                .admit(name, Some(&proof(format!("socket-{name}"))), now, false)
+                .unwrap();
+            assert_eq!(admitted.grants.scopes(), session.scopes);
+            assert_eq!(admitted.grants == standard, expected);
+        }
+        assert_eq!(
+            store
+                .renew("direct", &proof("renew".into()), now, expires)
+                .unwrap(),
+            standard
+        );
+    }
 
     #[test]
     fn migration_recovers_user_sends_including_queued_follow_ups() {

@@ -223,6 +223,7 @@ impl RenameAccess {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Status {
+    pub host_browser: bool,
     pub hello: Option<std::sync::Arc<s1_protocol::ops::HelloResult>>,
     pub maintenance: Option<ProtocolMismatchData>,
     pub connection_epoch: u64,
@@ -261,6 +262,7 @@ impl Status {
         self.failed_hop = None;
         self.maintenance = None;
         self.hello = None;
+        self.host_browser = false;
     }
 
     fn retrying(&mut self, failure: Failure, blocked: bool, wait: Duration) {
@@ -464,6 +466,7 @@ impl Saved {
             label: self.label.clone(),
             rename_access: RenameAccess::HostTooOld,
             hello: None,
+            host_browser: false,
             maintenance: None,
             connection_epoch: 0,
             phase: Phase::Available,
@@ -1917,6 +1920,7 @@ impl Lease {
         learn(entry, &descriptor, &route);
         let mut wire = opening.wire();
         wire.result_context = hello.capabilities.result_context;
+        status.host_browser = descriptor.capabilities.browser;
         status.rename_access = RenameAccess::connected(&hello);
         status.hello = Some(std::sync::Arc::new(hello));
         status.connection_epoch += 1;

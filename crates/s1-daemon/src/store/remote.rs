@@ -2,7 +2,9 @@ use super::Store;
 use crate::remote::{AuthError, Proof};
 use crate::sync::LockExt;
 use rusqlite::{OptionalExtension, Transaction, params};
-use s1_protocol::remote::{AccessSnapshot, AuthorizedClient, Device, Grants, PendingLink};
+use s1_protocol::remote::{
+    AccessSnapshot, AuthorizedClient, Device, Grants, PairOptions, PendingLink,
+};
 use uuid::Uuid;
 
 pub(crate) struct Session {
@@ -20,8 +22,9 @@ pub(crate) struct Issue<'a> {
     pub now: i64,
     pub expires: i64,
 }
-fn stored(raw: String) -> Result<Grants, AuthError> {
-    Grants::parse(&raw).ok_or(AuthError::Unavailable)
+fn stored(raw: String, standard: bool) -> Result<Grants, AuthError> {
+    let scoped = Grants::parse(&raw).ok_or(AuthError::Unavailable)?;
+    Ok(if standard { Grants::standard() } else { scoped })
 }
 fn prune(tx: &Transaction<'_>, now: i64) -> Result<(), AuthError> {
     tx.execute("DELETE FROM pairing_links WHERE expires_at<=?1", [now])?;
@@ -53,19 +56,26 @@ impl Store {
     pub(crate) fn grant(
         &self,
         digest: &str,
-        label: Option<&str>,
+        options: &PairOptions,
         grants: &Grants,
         now: i64,
         expires: i64,
         connect: Option<(&str, &str, bool)>,
     ) -> Result<String, AuthError> {
+        let label = options
+            .label
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let standard =
+            options.scopes.is_empty() && !options.read_only && *grants == Grants::standard();
         let id = connect.map_or_else(|| Uuid::new_v4().to_string(), |(id, _, _)| id.to_owned());
         let connect_key = connect.map(|(_, key, _)| key);
         let approval = connect.is_some_and(|(_, _, required)| required);
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
         prune(&tx, now)?;
-        tx.execute("INSERT INTO pairing_links(id,digest,label,created_at,expires_at,scopes,connect_key,connect_approval) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)", params![id,digest,label,now,expires,grants.encode(),connect_key,approval])?;
+        tx.execute("INSERT INTO pairing_links(id,digest,label,created_at,expires_at,scopes,connect_key,connect_approval,standard_access) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)", params![id,digest,label,now,expires,grants.encode(),connect_key,approval,standard])?;
         tx.commit()?;
         Ok(id)
     }
@@ -82,11 +92,11 @@ impl Store {
         } = issue;
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
-        let (raw, connect_key,approval): (String, Option<String>,bool) = tx
+        let (raw, connect_key, approval, standard): (String, Option<String>, bool, bool) = tx
             .query_row(
-                "SELECT scopes,connect_key,connect_approval FROM pairing_links WHERE digest=?1 AND expires_at>?2 AND consumed_at IS NULL AND revoked_at IS NULL",
+                "SELECT scopes,connect_key,connect_approval,standard_access FROM pairing_links WHERE digest=?1 AND expires_at>?2 AND consumed_at IS NULL AND revoked_at IS NULL",
                 params![code, now],
-                |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)),
+                |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)),
             )
             .optional()?
             .ok_or(AuthError::Invalid)?;
@@ -105,7 +115,7 @@ impl Store {
             "UPDATE pairing_links SET consumed_at=?2 WHERE digest=?1",
             params![code, now],
         )?;
-        let allowed = stored(raw)?;
+        let allowed = stored(raw, standard)?;
         let grants = match requested {
             Some(text) => Grants::parse(text)
                 .filter(|requested| {
@@ -136,8 +146,8 @@ impl Store {
         };
 
         tx.execute(
-            "INSERT INTO auth_sessions(id,digest,device_id,expires_at,scopes,issued_at,client_label,last_seen_at,connect_key) VALUES (?1,?2,?3,?4,?5,?6,?7,?6,?8)",
-            params![Uuid::new_v4().to_string(), token, id, if connect_key.is_some(){expires.min(now+3_600_000)}else{expires},grants.encode(),now,label,connect_key],
+            "INSERT INTO auth_sessions(id,digest,device_id,expires_at,scopes,issued_at,client_label,last_seen_at,connect_key,standard_access) VALUES (?1,?2,?3,?4,?5,?6,?7,?6,?8,?9)",
+            params![Uuid::new_v4().to_string(), token, id, if connect_key.is_some(){expires.min(now+3_600_000)}else{expires},grants.encode(),now,label,connect_key,standard && requested.is_none()],
         )?;
         tx.commit()?;
         Ok(grants)
@@ -152,12 +162,12 @@ impl Store {
     ) -> Result<Grants, AuthError> {
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
-        let raw=tx.query_row(
+        let (raw, standard) = tx.query_row(
             "UPDATE auth_sessions SET expires_at=MAX(expires_at,?4) WHERE digest=?1 AND connect_key IS NULL AND expires_at>?2 AND revoked_at IS NULL AND device_id IN
-             (SELECT device_id FROM client_devices WHERE proof_key=?3 AND revoked_at IS NULL) RETURNING scopes",
-            params![digest,now,proof.key,expires],|row|row.get::<_,String>(0)
+             (SELECT device_id FROM client_devices WHERE proof_key=?3 AND revoked_at IS NULL) RETURNING scopes,standard_access",
+            params![digest,now,proof.key,expires],|row|Ok((row.get(0)?,row.get(1)?))
         ).optional()?.ok_or(AuthError::Invalid)?;
-        let grants = stored(raw)?;
+        let grants = stored(raw, standard)?;
         record(&tx, Some(proof), now)?;
         tx.commit()?;
         Ok(grants)
@@ -202,15 +212,15 @@ impl Store {
     ) -> Result<Session, AuthError> {
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
-        let (id, device, scopes) = tx.query_row(
-            "SELECT s.id,s.device_id,s.scopes FROM ws_tickets t JOIN auth_sessions s ON s.id=t.session_id
+        let (id, device, scopes, standard) = tx.query_row(
+            "SELECT s.id,s.device_id,s.scopes,s.standard_access FROM ws_tickets t JOIN auth_sessions s ON s.id=t.session_id
              JOIN client_devices d ON d.device_id=s.device_id WHERE t.digest=?1 AND t.audience=?4 AND t.expires_at>?2 AND s.expires_at>?2 AND s.revoked_at IS NULL AND d.revoked_at IS NULL AND d.proof_key IS ?3",
-            params![ticket,now,proof.map(|p|&p.key),ticket_audience(maintenance)],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))
+            params![ticket,now,proof.map(|p|&p.key),ticket_audience(maintenance)],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))
         ).optional()?.ok_or(AuthError::Invalid)?;
         let session = Session {
             id,
             device,
-            grants: stored(scopes)?,
+            grants: stored(scopes, standard)?,
         };
         record(&tx, proof, now)?;
         tx.execute(
@@ -247,7 +257,7 @@ impl Store {
             return Ok(Some((id.to_owned(), expires)));
         }
         let mut renewals = conn.prepare(
-            "SELECT s.id,s.expires_at,s.scopes FROM auth_sessions s JOIN client_devices d ON s.device_id=d.device_id
+            "SELECT s.id,s.expires_at,s.scopes,s.standard_access FROM auth_sessions s JOIN client_devices d ON s.device_id=d.device_id
              WHERE s.device_id=?1 AND d.proof_key IS NOT NULL AND s.expires_at>?2 AND s.revoked_at IS NULL
              ORDER BY s.expires_at DESC,s.id",
         )?;
@@ -256,11 +266,12 @@ impl Store {
                 r.get::<_, String>(0)?,
                 r.get::<_, i64>(1)?,
                 r.get::<_, String>(2)?,
+                r.get::<_, bool>(3)?,
             ))
         })?;
         for row in rows {
-            let (successor, expires, scopes) = row?;
-            let granted = stored(scopes)?;
+            let (successor, expires, scopes, standard) = row?;
+            let granted = stored(scopes, standard)?;
             if held.scopes().iter().all(|scope| granted.contains(*scope)) {
                 return Ok(Some((successor, expires)));
             }
@@ -279,7 +290,7 @@ impl Store {
         prune(&tx, now)?;
         let mut links = Vec::new();
         {
-            let mut q = tx.prepare("SELECT id,label,created_at,expires_at,scopes FROM pairing_links WHERE consumed_at IS NULL AND revoked_at IS NULL AND expires_at>?1 ORDER BY created_at DESC,id")?;
+            let mut q = tx.prepare("SELECT id,label,created_at,expires_at,scopes,standard_access FROM pairing_links WHERE consumed_at IS NULL AND revoked_at IS NULL AND expires_at>?1 ORDER BY created_at DESC,id")?;
             let mut rows = q.query([now])?;
             while let Some(r) = rows.next()? {
                 links.push(PendingLink {
@@ -287,13 +298,13 @@ impl Store {
                     label: r.get(1)?,
                     created_at: r.get(2)?,
                     expires_at: r.get(3)?,
-                    scopes: stored(r.get(4)?)?.scopes().to_vec(),
+                    scopes: stored(r.get(4)?, r.get(5)?)?.scopes().to_vec(),
                 });
             }
         }
         let mut clients = Vec::new();
         {
-            let mut q = tx.prepare("SELECT s.id,s.client_label,s.issued_at,s.last_seen_at,COALESCE(s.revoked_at,d.revoked_at),s.scopes FROM auth_sessions s JOIN client_devices d ON d.device_id=s.device_id WHERE s.expires_at>?1 ORDER BY s.issued_at DESC,s.id")?;
+            let mut q = tx.prepare("SELECT s.id,s.client_label,s.issued_at,s.last_seen_at,COALESCE(s.revoked_at,d.revoked_at),s.scopes,s.standard_access FROM auth_sessions s JOIN client_devices d ON d.device_id=s.device_id WHERE s.expires_at>?1 ORDER BY s.issued_at DESC,s.id")?;
             let mut rows = q.query([now])?;
             while let Some(r) = rows.next()? {
                 let id: String = r.get(0)?;
@@ -305,7 +316,7 @@ impl Store {
                     paired_at: r.get(2)?,
                     last_seen_at: r.get(3)?,
                     revoked_at: r.get(4)?,
-                    scopes: stored(r.get(5)?)?.scopes().to_vec(),
+                    scopes: stored(r.get(5)?, r.get(6)?)?.scopes().to_vec(),
                 });
             }
         }
@@ -406,12 +417,65 @@ fn ticket_audience(maintenance: bool) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_unrestricted_standard_links_pass_the_preset_to_the_session() {
+        let store = Store::open_in_memory().unwrap();
+        let standard = Grants::standard();
+        let manual = PairOptions {
+            scopes: standard.scopes().to_vec(),
+            ..PairOptions::default()
+        };
+        let defaults = PairOptions::default();
+        let limited = Grants::read_only();
+        for (name, options, allowed, requested, follows) in [
+            ("default", &defaults, &standard, None, true),
+            ("explicit", &manual, &standard, None, false),
+            ("delegated", &defaults, &limited, None, false),
+            (
+                "narrowed",
+                &defaults,
+                &standard,
+                Some("orchestration:read"),
+                false,
+            ),
+        ] {
+            store.grant(name, options, allowed, 1, 100, None).unwrap();
+            let issued = store
+                .exchange(Issue {
+                    code: name,
+                    label: name,
+                    digest: name,
+                    proof: None,
+                    requested,
+                    now: 2,
+                    expires: 100,
+                })
+                .unwrap();
+            assert_eq!(
+                issued.encode(),
+                requested.map_or_else(|| allowed.encode(), str::to_owned)
+            );
+            let inherited: bool = store
+                .conn
+                .locked()
+                .query_row(
+                    "SELECT standard_access FROM auth_sessions WHERE digest=?1",
+                    [name],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(inherited, follows, "{name}");
+        }
+    }
     #[test]
     fn sessions_on_one_proof_key_keep_their_own_names_and_activity() {
         let store = Store::open_in_memory().unwrap();
         let grants = Grants::standard();
         for (label, now) in [("Desktop", 10), ("Alternate", 20)] {
-            store.grant(label, None, &grants, now, 3000, None).unwrap();
+            store
+                .grant(label, &PairOptions::default(), &grants, now, 3000, None)
+                .unwrap();
             let proof = Proof {
                 key: "shared".into(),
                 jti: label.into(),
@@ -445,7 +509,7 @@ mod tests {
             store
                 .grant(
                     code,
-                    None,
+                    &PairOptions::default(),
                     grants,
                     now,
                     now + 300_000,
@@ -505,7 +569,9 @@ mod tests {
     fn expired_grants_and_expired_sessions_cannot_admit_a_socket() {
         let store = Store::open_in_memory().unwrap();
         let grant = Grants::standard();
-        store.grant("once", None, &grant, 0, 300_000, None).unwrap();
+        store
+            .grant("once", &PairOptions::default(), &grant, 0, 300_000, None)
+            .unwrap();
         let issue = |now| Issue {
             code: "once",
             label: "Test",
@@ -520,7 +586,14 @@ mod tests {
             Err(AuthError::Invalid)
         ));
         store
-            .grant("once", None, &grant, 300_000, 600_000, None)
+            .grant(
+                "once",
+                &PairOptions::default(),
+                &grant,
+                300_000,
+                600_000,
+                None,
+            )
             .unwrap();
         assert_eq!(store.exchange(issue(300_001)).unwrap(), grant);
         assert!(matches!(

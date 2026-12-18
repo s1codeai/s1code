@@ -1,7 +1,7 @@
 import { groupBy } from "../lib/collections";
 import { batch, computed, signal } from "nsh";
 import { Client } from "s1-native";
-import type { AgentView, ApprovalView, Connection, EnvironmentView, ProjectView, SettingsView, ThreadListUpdate, ThreadRef, ThreadView } from "./types";
+import type { AgentView, ApprovalView, Connection, ConnectionPermissionsView, EnvironmentView, ProjectView, SettingsView, ThreadListUpdate, ThreadRef, ThreadView } from "./types";
 import { later } from "../lib/timers";
 import { recovering, recoveryTracker } from "./recovery";
 import { connectWeb } from "./web";
@@ -90,14 +90,20 @@ export const environmentOf = (envId: string) => environmentsSignal().find((env) 
 export const isInterrupted = (envId: string) => recovery.interrupted(envId, environmentOf(envId)?.connection);
 export const localEnvironment = () => environmentOf(LOCAL);
 export const isOnline = (envId: string) => environmentOf(envId)?.connection === "online";
+export function hasPermission(envId: string, permission: Exclude<keyof ConnectionPermissionsView, "level" | "hostBrowser">): boolean {
+  const env = environmentOf(envId);
+  return env?.connection === "online" && (env.kind === "local" || env.permissions?.[permission] === true);
+}
 export function canSend(envId: string): boolean {
   const connection = environmentOf(envId)?.connection;
   return connection === "online" || (connection !== undefined && recovering[connection]);
 }
 export const canManageLinks = (thread: ThreadRef & { archived: boolean }) =>
   !thread.archived && isOnline(thread.envId) && environmentOf(thread.envId)?.manageLinks === true;
+export const canWriteSourceControlIn = (envId: string) =>
+  isOnline(envId) && environmentOf(envId)?.sourceControlWrite === true;
 export const canWriteSourceControl = (thread: ThreadRef & { archived: boolean }) =>
-  !thread.archived && isOnline(thread.envId) && environmentOf(thread.envId)?.sourceControlWrite === true;
+  !thread.archived && canWriteSourceControlIn(thread.envId);
 export const localOnline = () => isOnline(LOCAL);
 export const environments = () => environmentsSignal();
 export const remoteEnvironments = () => environmentsSignal().filter((env) => env.kind === "remote");

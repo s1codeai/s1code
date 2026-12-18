@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { desktopText } from "../../../i18n/locale";
 import { task, watch } from "../../../lib/reactive";
 import { saveProvider } from "../../../store/settings";
-import { agentsIn, isOnline } from "../../../store/session";
+import { agentsIn, hasPermission } from "../../../store/session";
 import { settingsTarget as env } from "../../environments/target";
 import type { AgentKind, RegistryAgentView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
@@ -65,7 +65,7 @@ export function AddProvider(props: { inline?: boolean; begin: () => void; close:
     return "";
   };
   const commandMissing = () => kind() === "acp" && !registry() && !draft().runtime.binaryPath.trim();
-  const readyToSave = () => isOnline(env()) && !saving() && !error() && !!draft().name.trim() && !commandMissing();
+  const readyToSave = () => hasPermission(env(), "providersManage") && !saving() && !error() && !!draft().name.trim() && !commandMissing();
   const finish = (created: Created) => {
     if (props.inline) props.begin();
     instance.set(created);
@@ -74,7 +74,7 @@ export function AddProvider(props: { inline?: boolean; begin: () => void; close:
   };
   const savedAttempt = () => {
     const pending = attempted();
-    if (!pending || !isOnline(env())) return null;
+    if (!pending || !hasPermission(env(), "providersManage")) return null;
     return agentsIn(env()).some((agent) => agent.agentId === pending.id && agent.kind === pending.kind && agent.name === pending.name) ? pending : null;
   };
   watch(savedAttempt, (saved) => {

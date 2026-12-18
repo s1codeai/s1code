@@ -458,6 +458,24 @@ const HOMES: &[Home] = &[
         fix: "capsule controls belong to the composer zone only; elsewhere controls take their radius from their height (docs/FRONTEND.md §7)",
     },
     Home {
+        name: "connection-permissions",
+        pattern: r"\b(?:function ConnectionPermissions|const accessNames)\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/features/environments/Permissions.tsx"],
+        fix: "reuse ConnectionPermissions and accessNames for the active connection",
+    },
+    Home {
+        name: "session-permission-check",
+        pattern: r"\b(?:function|const) hasPermission\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/store/session.ts"],
+        fix: "use hasPermission from store/session for local and remote actions",
+    },
+    Home {
         name: "settings-scope",
         pattern: r"\b(?:function SettingsScope|const setProjectSettingsTarget)\b",
         scan: APP,
@@ -1526,6 +1544,16 @@ mod tests {
                 "recent-views",
                 "function rememberRecent<T>() {}",
                 "rememberRecent(sizes, key, size, 200)",
+            ),
+            (
+                "connection-permissions",
+                "function ConnectionPermissions() {}",
+                "<ConnectionPermissions env={env()} />",
+            ),
+            (
+                "session-permission-check",
+                "function hasPermission() {}",
+                r#"hasPermission(envId, "settingsWrite")"#,
             ),
             (
                 "skeleton",

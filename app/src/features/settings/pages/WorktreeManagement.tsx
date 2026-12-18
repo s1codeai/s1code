@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { desktopText } from "../../../i18n/locale";
 import { latest, task, watch } from "../../../lib/reactive";
 import { storageSize, tn } from "../../../i18n/format";
-import { isOnline, LOCAL, settingsIn } from "../../../store/session";
+import { canWriteSourceControlIn, hasPermission, isOnline, LOCAL, settingsIn } from "../../../store/session";
 import { openThread } from "../../../store/selection";
 import {
   clearWorktreeCaches,
@@ -96,13 +96,13 @@ function WorktreeRow(props: { envId: string; entry: ManagedWorktreeView; busy: b
       <If when={(entry().reclaimableBytes ?? 0) > 0}>
         <Button variant="outline" label={t("worktree.cache.clear")}
           accessibilityLabel={cacheBlocked() ? t("worktree.cache.unavailable", { reason: cacheBlocked() ?? "" }) : undefined}
-          disabled={props.busy || entry().cacheProtection != null || !isOnline(props.envId)}
+          disabled={props.busy || entry().cacheProtection != null || !hasPermission(props.envId, "maintain")}
           testID={`clear-worktree-cache-${entry().path}`} onPress={props.clearCache} />
       </If>
       <Button variant="outline"
         testID={`${entry().removalIncomplete ? "retry-worktree" : "remove-worktree"}-${entry().path}`}
         label={entry().removalIncomplete ? t("worktree.retryRemoval") : t("worktree.remove")}
-        disabled={props.busy || (!entry().removalIncomplete && badge() != null) || !isOnline(props.envId)} onPress={props.remove} />
+        disabled={props.busy || (!entry().removalIncomplete && badge() != null) || !canWriteSourceControlIn(props.envId)} onPress={props.remove} />
     </SettingRow>
   );
 }
@@ -238,10 +238,10 @@ function MachineWorktrees(props: { envId: string }) {
             <SettingGroup label={group().projectName ?? t("worktree.unknownProject")}
               trailing={<If when={group().projectId}>
                 {(projectId) => <View class="flex-row flex-wrap gap-2">
-                  <Button label={t("worktree.cache.clearProject")} variant="outline" disabled={!online() || busy()
+                  <Button label={t("worktree.cache.clearProject")} variant="outline" disabled={!hasPermission(envId, "maintain") || busy()
                     || !group().worktrees.some((entry) => (entry.reclaimableBytes ?? 0) > 0 && entry.cacheProtection == null)}
                     onPress={() => void clearCaches(undefined, projectId())} />
-                  <Button label={t("worktree.bulk.open")} variant="outline" disabled={!online() || busy()}
+                  <Button label={t("worktree.bulk.open")} variant="outline" disabled={!hasPermission(envId, "filesRead") || !canWriteSourceControlIn(envId) || busy()}
                     testID={`worktree-bulk-${projectId()}`} onPress={() => void previewBulk(projectId())} />
                 </View>}
               </If>}>
@@ -262,7 +262,7 @@ function MachineWorktrees(props: { envId: string }) {
         actions={
           <If when={!bulk()?.results}>
             <Button variant="danger" testID="worktree-bulk-confirm" label={t("worktree.remove")} keys="mod+enter"
-              disabled={!online() || busy() || !bulk()?.entries.some((entry) => entry.ticket)}
+              disabled={!canWriteSourceControlIn(envId) || busy() || !bulk()?.entries.some((entry) => entry.ticket)}
               onPress={() => void confirmBulk()} />
           </If>
         }>

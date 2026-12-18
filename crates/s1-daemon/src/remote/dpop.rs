@@ -122,7 +122,7 @@ mod tests {
         store
             .grant(
                 "grant",
-                None,
+                &Default::default(),
                 &s1_protocol::remote::Grants::standard(),
                 now,
                 now + 300_000,
