@@ -4868,6 +4868,7 @@ dependencies = [
  "futures",
  "futures-channel",
  "nsh-core",
+ "objc2",
  "qrcode",
  "s1-client-core",
  "s1-protocol",

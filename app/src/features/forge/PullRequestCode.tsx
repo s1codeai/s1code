@@ -23,6 +23,7 @@ import { ReviewThread } from "./ReviewTimeline";
 import { ReviewInput } from "./ReviewFields";
 import { updateReviewDraft } from "./reviewDrafts";
 import { locateGuide, type GuideJump } from "./guide/position";
+import { scrollbarTheme } from "../../ui/scrollbar";
 
 function commitPatch(file: PullRequestFileView) {
   const name = (prefix: string, path: string) => /["\\\n\t]/.test(path) ? JSON.stringify(`${prefix}/${path}`) : `${prefix}/${path}`;
@@ -308,7 +309,7 @@ export function PullRequestCode(props: CodeProps) {
     </If>
     <ResizeSplit label={t("forge.resizeFileTree")}
       first={{ min: 145, body: () => <If when={patch().startsWith("diff --git ")} else={
-        <Scroll smoothWheel class="min-h-0 flex-1" contentClass="px-4 py-3">
+        <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 flex-1" contentClass="px-4 py-3">
           <If when={scoped.error()} else={<Txt tone="3" size={patch() ? "code" : "small"}>
             {scoped.loading() ? t("pr.loading") : patch() || t("pr.noChanges")}
           </Txt>}>

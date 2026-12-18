@@ -6,6 +6,7 @@ import { Button } from "../../ui/Button";
 import { Txt } from "../../ui/Txt";
 import { StackRow } from "../workbench/PullRequestStack";
 import type { DetailProps } from "./PullRequestDetail";
+import { scrollbarTheme } from "../../ui/scrollbar";
 
 export function useReviewStack(props: DetailProps, online: () => string | null, panel: () => PullRequestPanelView | undefined) {
   const stackKey = computed(() => !props.useActions && online() && panel()?.state === "open" && panel()?.headSha
@@ -33,7 +34,7 @@ export function useReviewStack(props: DetailProps, online: () => string | null, 
       <If when={stack()}>
         {(value) => <View class="shrink-0 gap-1 border-b border-line-1 px-4 py-2" testID="pr-stack">
           <Txt size="small" weight="medium">{value().kind === "native" ? t("pr.nativeStack", { base: value().base }) : t("pr.derivedStack", { base: value().base })}</Txt>
-          <Scroll smoothWheel class="max-h-28">
+          <Scroll scrollbar={scrollbarTheme} smoothWheel class="max-h-28">
             <Each of={value().layers} key={(layer) => layer.number}>
               {(layer) => <StackRow layer={layer()} active={layer().number === props.target.number} open={() => openLayer(layer().number, layer().title ?? layer().headBranch)} />}
             </Each>

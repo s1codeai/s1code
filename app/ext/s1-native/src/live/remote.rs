@@ -13,6 +13,7 @@ use s1_client_core::{
         remote::{self, Failure, Invitation, Phase, Saved, Status},
     },
 };
+use s1_protocol::update::ProtocolMismatchData;
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -82,7 +83,7 @@ pub fn code(failure: Failure) -> FailureCode {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) fn worker() -> Result<&'static tokio::runtime::Runtime, Failure> {
+pub(crate) fn worker() -> Result<&'static tokio::runtime::Runtime, Failure> {
     static RUNTIME: std::sync::OnceLock<Result<tokio::runtime::Runtime, Failure>> =
         std::sync::OnceLock::new();
     RUNTIME
@@ -532,6 +533,7 @@ pub async fn forget(id: String) -> ActionResult {
         return ActionResult::failed(code(error));
     }
     uninstall(&id);
+    crate::thread_cache::forget_environment(&id);
     ActionResult::ok()
 }
 
@@ -545,6 +547,32 @@ fn uninstall(id: &str) {
     topics::post_drafts();
     crate::uploads::sweep();
     crate::uploads::forget(id);
+}
+
+fn apply_link(
+    id: &str,
+    mismatch: &mut Option<ProtocolMismatchData>,
+    live: &mut Live,
+    link: Link,
+) -> (bool, bool) {
+    let mut changed = false;
+    if id == LOCAL
+        && !matches!(
+            link,
+            Link::Offline(
+                OfflineReason::DaemonUpdateRequired | OfflineReason::ClientUpdateRequired
+            )
+        )
+    {
+        changed |= mismatch.take().is_some();
+    }
+    let connected = link == Link::Online && live.link != Link::Online;
+    if connected {
+        live.store.expect_snapshots();
+    }
+    changed |= live.link != link;
+    live.link = link;
+    (changed, connected)
 }
 
 fn apply_remote(live: &mut Live, status: Status) -> Option<(bool, bool)> {
@@ -622,6 +650,7 @@ pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::Receiver<Upd
             let mut change = FrameChange::default();
             let mut links = false;
             let mut online = false;
+            let mut gone = Vec::new();
             for update in batch {
                 let next = match update {
                     Update::Primary(_) => {
@@ -643,33 +672,24 @@ pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::Receiver<Upd
                         continue;
                     }
                     Update::Link(link) => {
-                        if id == LOCAL
-                            && !matches!(
-                                link,
-                                Link::Offline(
-                                    OfflineReason::DaemonUpdateRequired
-                                        | OfflineReason::ClientUpdateRequired
-                                )
-                            )
-                        {
-                            links |= state.primary_mismatch.take().is_some();
-                        }
-                        if link == Link::Online && live.link != Link::Online {
-                            online = true;
-                            live.store.expect_snapshots();
-                        }
-                        links |= live.link != link;
-                        live.link = link;
+                        let (changed, connected) =
+                            apply_link(&id, &mut state.primary_mismatch, live, link);
+                        links |= changed;
+                        online |= connected;
                         continue;
                     }
                     Update::Snapshot(s) => live.store.reset_env(*s),
-                    Update::Refresh(s, removed) => live.store.refresh_env(*s, removed),
+                    Update::Refresh(s, removed) => {
+                        gone.extend(removed.iter().cloned());
+                        live.store.refresh_env(*s, removed)
+                    }
                     Update::Subscribed(thread, s) => live.store.apply_subscription(thread, s),
                     Update::Event(frame) => {
                         if crate::browser::on_frame(&id, &frame) {
                             continue;
                         }
                         crate::terminal::on_frame(&id, &frame);
+                        gone.extend(live.store.removed_threads(&frame));
                         live.store.apply_frame(&frame)
                     }
                     Update::SubscribeFailed(thread, error) => {
@@ -680,15 +700,17 @@ pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::Receiver<Upd
                 change.merge(next);
             }
             acknowledge_threads(live, &change);
-            Some((change, links, online))
+            Some((change, links, online, gone))
         });
-        let Some((change, links, online)) = applied else {
+        let Some((change, links, online, gone)) = applied else {
             break;
         };
         if links {
             topics::post_environments()
         }
         topics::publish(&id, &change);
+        crate::thread_cache::remove(&id, gone);
+        crate::thread_cache::after_change(&id, &change);
         if online {
             super::resume(&id)
         }

@@ -98,7 +98,7 @@ pub fn run(root: &Path) -> Result<bool> {
     }
     if !lines.is_empty() {
         eprintln!(
-            "lint-app: {} text alignment problem(s); see docs/FRONTEND.md §7",
+            "lint-app: {} text alignment or scroll bar problem(s); see docs/FRONTEND.md §7",
             lines.len()
         );
     }

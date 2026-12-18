@@ -9,6 +9,7 @@ import { ResultActions, type ResultFormat } from "../../ui/Result";
 import { Txt } from "../../ui/Txt";
 import { well } from "../../ui/styles";
 import { outputFloor } from "./reading";
+import { scrollbarTheme } from "../../ui/scrollbar";
 
 const ANSI_PATTERN = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)|[@-Z\\-_])/g;
 
@@ -80,7 +81,7 @@ export function ToolDetail(props: { children: JSX.Element; follow: boolean; medi
   const viewLimit = () => props.media ? 360 : 320;
   return (
     <View class="w-full pb-1.5 pl-8 pt-0.5">
-      <Scroll
+      <Scroll scrollbar={scrollbarTheme}
         testID={props.follow ? "stream-output" : undefined}
         ref={(ref: ScrollRef) => (scroll = ref)}
         smoothWheel

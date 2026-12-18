@@ -12,6 +12,7 @@ use s1_protocol::ops::{HistoryWindow, ThreadSubscription, TurnSummary};
 use crate::change::{ItemDelta, advance, merge_unique};
 use crate::git_progress::GitActionProgressState;
 use crate::outbox::{Claimed, Outbox};
+use crate::thread_cache::{self, CachedThread};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct TurnState {
@@ -26,6 +27,24 @@ pub struct TurnState {
     pub stream_ms: Option<u64>,
     pub model_id: Option<String>,
     pub checkpoint_files: Option<Vec<CheckpointFile>>,
+}
+
+impl TurnState {
+    fn summary(&self) -> TurnSummary {
+        TurnSummary {
+            turn_id: self.turn_id.clone(),
+            stop_reason: self.stop_reason,
+            trigger: self.trigger,
+            started_at: self.started_at,
+            ended_at: self.ended_at,
+            context_tokens: self.context_tokens,
+            context_window: self.context_window,
+            output_tokens: self.output_tokens,
+            stream_ms: self.stream_ms,
+            model_id: self.model_id.clone(),
+            checkpoint_files: self.checkpoint_files.clone(),
+        }
+    }
 }
 
 impl From<TurnSummary> for TurnState {
@@ -133,6 +152,7 @@ pub struct ThreadState {
     pub has_more_before: bool,
     order: Vec<ItemId>,
     hidden: usize,
+    windowed: bool,
     queued: Vec<Item>,
     items: HashMap<ItemId, Item>,
     turns: Vec<TurnState>,
@@ -189,9 +209,16 @@ impl ThreadState {
     }
 
     fn page_start(&self, end: usize, window: HistoryWindow) -> usize {
+        let widest = window.row_limit(window.items, true) as usize;
+        let holds_prompt = self.order[..end]
+            .iter()
+            .rev()
+            .take(widest)
+            .any(|id| matches!(self.items[id].body, ItemBody::UserMsg { .. }));
+        let limit = window.row_limit(window.items, holds_prompt) as usize;
         let mut turns = window.turns();
         let mut start = end;
-        for id in self.order[..end].iter().rev().take(window.items as usize) {
+        for id in self.order[..end].iter().rev().take(limit) {
             let item = &self.items[id];
             if !turns.includes(&item.turn_id) {
                 break;
@@ -203,6 +230,13 @@ impl ThreadState {
     }
 
     pub(crate) fn open_timeline(&mut self) {
+        if !self.windowed {
+            self.window_recent();
+        }
+    }
+
+    fn window_recent(&mut self) {
+        self.windowed = true;
         self.hidden = self.page_start(self.order.len(), HistoryWindow::RECENT);
     }
 
@@ -244,6 +278,25 @@ impl ThreadState {
 
     pub fn pending_permissions(&self) -> &[PendingPermission] {
         &self.permissions
+    }
+
+    pub fn cached(&self) -> Option<CachedThread> {
+        let thread_id = self.thread_id.clone()?;
+        let busy = self.running_turn().is_some()
+            || !self.permissions.is_empty()
+            || !self.queued.is_empty()
+            || self.git_progress.iter().any(|action| action.running);
+        if busy || self.last_seq == 0 || self.order.is_empty() {
+            return None;
+        }
+        Some(CachedThread {
+            version: thread_cache::VERSION,
+            thread_id,
+            last_seq: self.last_seq,
+            has_more_before: self.has_more_before,
+            items: self.items().cloned().collect(),
+            turns: self.turns.iter().map(TurnState::summary).collect(),
+        })
     }
 
     pub fn running_turn(&self) -> Option<&TurnState> {
@@ -292,6 +345,7 @@ impl ThreadState {
                     items.into_iter().partition(|item| self.is_queued(item));
                 self.queued = queued;
                 self.hidden = 0;
+                self.windowed = false;
                 self.order = items.iter().map(|i| i.item_id.clone()).collect();
                 self.items = items.into_iter().map(|i| (i.item_id.clone(), i)).collect();
                 self.turns = turns.into_iter().map(TurnState::from).collect();
@@ -468,7 +522,7 @@ impl ThreadState {
             }
             self.order.retain(|id| id != item_id);
             if self.hidden == self.order.len() {
-                self.open_timeline();
+                self.window_recent();
             }
         }
         ThreadChange {
@@ -494,7 +548,7 @@ impl ThreadState {
             .count();
         self.order.retain(|id| items.contains_key(id));
         if self.hidden == self.order.len() {
-            self.open_timeline();
+            self.window_recent();
         }
         self.turns.retain(|turn| keep(&turn.turn_id));
         ThreadChange {
@@ -776,7 +830,7 @@ mod tests {
     }
 
     #[test]
-    fn reopening_a_long_chat_exposes_cached_pages_without_losing_turns_or_live_changes() {
+    fn reopening_a_long_chat_keeps_revealed_pages_without_losing_turns_or_live_changes() {
         let mut state = ThreadState::default();
         for n in 0..110 {
             let turn = TurnId::from_raw(format!("t{n}"));
@@ -819,13 +873,58 @@ mod tests {
         assert_eq!(state.visible_ids(), state.item_ids());
         assert!(state.reveal_earlier().is_none());
         state.open_timeline();
+        assert_eq!(state.visible_ids(), state.item_ids());
         state.roll_back(
             &(99..110)
                 .map(|n| TurnId::from_raw(format!("t{n}")))
                 .collect::<Vec<_>>(),
         );
-        assert_eq!(state.visible_ids().len(), 10);
+        assert_eq!(state.visible_ids().len(), 99);
         assert_eq!(state.visible_ids().last().unwrap().as_str(), "m98");
+        state.roll_back(
+            &(0..99)
+                .map(|n| TurnId::from_raw(format!("t{n}")))
+                .collect::<Vec<_>>(),
+        );
+        assert!(state.visible_ids().is_empty());
+    }
+
+    #[test]
+    fn a_long_turn_opens_whole_while_a_promptless_chat_keeps_the_short_window() {
+        let prompt = |turn: &TurnId| {
+            let mut item = msg("prompt", turn, "");
+            item.body = ItemBody::UserMsg {
+                text: "go".into(),
+                client_msg_id: None,
+                delegated_from: None,
+                attachments: vec![],
+                context: None,
+            };
+            item
+        };
+        let turn = TurnId::from_raw("t1");
+        let mut state = ThreadState::default();
+        state.apply(1, ThreadEvent::for_item(prompt(&turn)));
+        for n in 0..200 {
+            state.apply(
+                n + 2,
+                ThreadEvent::for_item(msg(&format!("step{n}"), &turn, "x")),
+            );
+        }
+        state.open_timeline();
+        assert_eq!(state.visible_ids().len(), 201);
+        assert!(!state.has_earlier());
+
+        let mut agent = ThreadState::default();
+        for n in 0..200 {
+            agent.apply(
+                n + 1,
+                ThreadEvent::for_item(msg(&format!("step{n}"), &turn, "x")),
+            );
+        }
+        agent.open_timeline();
+        assert_eq!(agent.visible_ids().len(), 75);
+        assert!(agent.has_earlier());
     }
 
     #[test]

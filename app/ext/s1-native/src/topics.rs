@@ -159,6 +159,11 @@ fn listen_thread<T: CallbackArgs + Clone + 'static>(
     })
 }
 
+pub fn is_watched(env_id: &str, thread_id: &str) -> bool {
+    let key = (env_id.to_owned(), thread_id.to_owned());
+    SUBSCRIBERS.with_borrow(|s| s.items.has(&key) || s.git_progress.has(&key))
+}
+
 pub fn watched_threads(env_id: &str) -> Vec<String> {
     SUBSCRIBERS.with_borrow(|s| {
         s.items

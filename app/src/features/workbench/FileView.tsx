@@ -21,6 +21,7 @@ import { fileWrap, isMarkdown, markdownRendered, type FileDoc } from "./files";
 import { formatBytes } from "./fileTree";
 import { SelectionMenu } from "./SelectionMenu";
 import { mentionRecord } from "./selection";
+import { scrollbarTheme } from "../../ui/scrollbar";
 
 export function FileCrumbs(props: { path: string }) {
   const crumbs = () => props.path.replace(/^\//, "").split("/");
@@ -194,7 +195,7 @@ export function FileBody(props: { path: string; doc: FileDoc }) {
               }
             >
               <ResultPane scope={JSON.stringify([currentEnvId(), currentThreadId(), props.path])} copy={copyText}>
-                <Scroll smoothWheel class="min-h-0 flex-1" contentClass="px-5 py-4" testID="file-markdown">
+                <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 flex-1" contentClass="px-5 py-4" testID="file-markdown">
                   <Markdown text={value().text} resolveImage={threadImageResolver(currentEnvId(), currentThreadId(), props.path.split("/").slice(0, -1).join("/"))} />
                 </Scroll>
               </ResultPane>

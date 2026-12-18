@@ -12,6 +12,7 @@ import { isNarrow } from "../../ui/layout";
 import { ListItem } from "../../ui/ListItem";
 import { Txt } from "../../ui/Txt";
 import type { Suggestion } from "./mentions";
+import { scrollbarTheme } from "../../ui/scrollbar";
 
 const kinds: Record<Suggestion["kind"], { heading: () => string; icon?: IconName }> = {
   model: { heading: () => t("composer.mentionModels") },
@@ -35,7 +36,7 @@ export function MentionList(props: { width: number; suggestions: Suggestion[]; h
   });
   return (
     <View testID="mention-list" class="p-1" style={{ width: Math.min(props.width, 480), height: Math.min(windowSize().height * 0.32, props.suggestions.length * rowHeight() + groups() * 24 + 8) }}>
-      <List smoothWheel each={props.suggestions} keyExtractor={(entry) => entry.key} estimatedItemSize={rowHeight()} ref={(ref) => { list = ref; }} class="flex-1">
+      <List scrollbar={scrollbarTheme} smoothWheel each={props.suggestions} keyExtractor={(entry) => entry.key} estimatedItemSize={rowHeight()} ref={(ref) => { list = ref; }} class="flex-1">
         {(entry) => (
           <View>
             <If when={props.suggestions.find((item) => item.kind === entry().kind)?.key === entry().key}>

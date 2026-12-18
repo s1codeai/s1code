@@ -1,6 +1,7 @@
 import { cleanup, computed, List, signal, untracked, View, type ListRef, type ScrollEvent, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { moving, Pop } from "../../ui/motion";
+import { scrollbarTheme } from "../../ui/scrollbar";
 import { ResultLocator, ResultSource, type ResultPosition } from "../../ui/Result";
 import { resultNavigation } from "./resultNavigation";
 import { resultExcerpt } from "./ThreadResults";
@@ -351,7 +352,7 @@ export function Conversation() {
         }}
         each={rows()}
         keyExtractor={(row) => row.key}
-        scrollbar={!menuSheetShown()}
+        scrollbar={menuSheetShown() ? false : scrollbarTheme}
         smoothWheel
         initialScrollAtEnd
         onLayout={({ bounds }) => { viewport = bounds.size.height; fillWindow(); }}

@@ -36,6 +36,7 @@ import { morph, MORPH_MS } from "./morph";
 import {
   collapseTools, detailsOpen, expandTools, railPinned, toggleDetails, toggleThreadWorkbench,
 } from "./tools";
+import { scrollbarTheme } from "../../ui/scrollbar";
 
 const EDGE = 8;
 const RAIL_WIDTH = 36;
@@ -75,7 +76,7 @@ function Card(props: { thread: ThreadView; kind: ToolPanel; crew: Badge & { coun
         </View>
         <If when={props.kind === "changes"}><ChangeCounts thread={props.thread} /></If>
       </View>
-      <Scroll smoothWheel testID="details-panel-scroll" bounces={edges.limit() > 0} class="min-h-0 shrink" contentClass="min-w-0" fadingEdgeLength={edges.fade()} onLayout={edges.view}>
+      <Scroll scrollbar={scrollbarTheme} smoothWheel testID="details-panel-scroll" bounces={edges.limit() > 0} class="min-h-0 shrink" contentClass="min-w-0" fadingEdgeLength={edges.fade()} onLayout={edges.view}>
         <View class="min-w-0" onLayout={edges.content}>
           <SummaryContent thread={props.thread} kind={props.kind} />
         </View>

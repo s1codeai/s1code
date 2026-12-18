@@ -28,6 +28,7 @@ import { FileActions, FileBody, FileCrumbs } from "./FileView";
 import { availableCheckout, gitRevision, refreshGitState } from "./git";
 import { SelectionMenu } from "./SelectionMenu";
 import { mentionRecord } from "./selection";
+import { scrollbarTheme } from "../../ui/scrollbar";
 
 function FileMenu(props: { thread: ThreadView; path: string; dir: boolean }) {
   return (
@@ -252,7 +253,7 @@ function TreePane(props: { thread: ThreadView; active: string | null; inlineSear
           <FileSearchField thread={props.thread} search={treeSearch} autoFocus />
         </View>
       </If>
-      <Scroll smoothWheel class="min-h-0 flex-1" contentClass="px-1.5 pb-1.5">
+      <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 flex-1" contentClass="px-1.5 pb-1.5">
         <If when={props.inlineSearch && treeSearch.query().trim()} else={<Tree thread={props.thread} active={props.active} />}>
           <FileHits thread={props.thread} search={treeSearch} />
         </If>
@@ -264,7 +265,7 @@ function TreePane(props: { thread: ThreadView; active: string | null; inlineSear
 function FilesHome(props: { thread: ThreadView; inlineSearch: boolean }) {
   const recents = () => recentFiles();
   return (
-    <Scroll smoothWheel testID="files-home" class="min-h-0 flex-1" contentClass="items-center px-6 pt-12 pb-6">
+    <Scroll scrollbar={scrollbarTheme} smoothWheel testID="files-home" class="min-h-0 flex-1" contentClass="items-center px-6 pt-12 pb-6">
       <View class="w-full max-w-[420px] gap-4">
         <If when={props.inlineSearch}>
           <FileSearchField thread={props.thread} search={homeSearch} home />
@@ -418,7 +419,7 @@ export function FilesPanel(props: { path: string | null; width: number }) {
             </If>
           </View>
           <If when={fullResults()}>
-            <Scroll smoothWheel class="min-h-0 flex-1" contentClass="px-3 pb-2">
+            <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 flex-1" contentClass="px-3 pb-2">
               <FileHits thread={thread()} search={search()} />
             </Scroll>
           </If>

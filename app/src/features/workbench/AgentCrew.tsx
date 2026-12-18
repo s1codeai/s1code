@@ -18,6 +18,7 @@ import { approvalSubject } from "../composer/approvalText";
 import { resultPreview } from "../thread/preview";
 import { SummaryBody, SummaryIcon, SummaryItem } from "./DetailsParts";
 import { crewCounts, crewDuration, crewLooks, crewMembers, crewRows, crewSummary, featuredMember, showCrewGraph, type CrewMember } from "./crew";
+import { scrollbarTheme } from "../../ui/scrollbar";
 
 const membersOf = (thread: ThreadView) => crewMembers(thread, allThreads(), approvals(), isOnline(thread.envId));
 export const crewStatus = (thread: ThreadView) => crewSummary(membersOf(thread));
@@ -240,7 +241,7 @@ export function CrewPanel(props: { thread: ThreadView }) {
   const graph = () => showCrewGraph(members());
   const rows = () => graph() ? [...members()].sort((a, b) => b.thread.updatedAt - a.thread.updatedAt) : members();
   return (
-    <Scroll smoothWheel testID="crew-panel" class="min-h-0 flex-1" contentClass="p-3">
+    <Scroll scrollbar={scrollbarTheme} smoothWheel testID="crew-panel" class="min-h-0 flex-1" contentClass="p-3">
       <View class="px-2 pt-1.5">
         <Txt size="heading" weight="semibold">{t("tools.crew")}</Txt>
       </View>

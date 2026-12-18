@@ -13,6 +13,7 @@ import { dismissUpdateNotice, updateNoticeShown, versionMismatch } from "./notic
 import { checkFailures, skipText, updateMachineName } from "./presentation";
 import { checkingUpdates, noticeTargets } from "./progress";
 import { UpdateHeading } from "./UpdatePreview";
+import { scrollbarTheme } from "../../ui/scrollbar";
 
 export function UpdateNotice(props: { close: () => void; height?: number }) {
   const failures = computed(() => checkFailures(updates()).join(" "));
@@ -31,7 +32,7 @@ export function UpdateNotice(props: { close: () => void; height?: number }) {
       <If when={checkingUpdates()} else={<UpdateHeading />}>
         <Txt weight="semibold">{t("updates.checking")}</Txt>
       </If>
-      <Scroll smoothWheel class="min-h-0 max-h-[352px] shrink" contentClass="gap-3">
+      <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 max-h-[352px] shrink" contentClass="gap-3">
         <If when={!checkingUpdates()}>
           <StatusLine status={errorStatus(failures(), { testID: "updates-check-failed" })} multiline />
           <If when={!failures() && !targets() && !updates().appTarget}>

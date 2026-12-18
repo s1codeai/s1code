@@ -22,6 +22,7 @@ import { Screen } from "./Screen";
 import { Toolbar } from "./Toolbar";
 import { browserFeed, type BrowserFeed, type Size } from "./surface";
 import { newBrowser } from "./state";
+import { scrollbarTheme } from "../../../ui/scrollbar";
 
 function Diagnostics(props: { page: BrowserPageView; feed: BrowserFeed; close: () => void }) {
   const network = signal(false);
@@ -39,7 +40,7 @@ function Diagnostics(props: { page: BrowserPageView; feed: BrowserFeed; close: (
         <IconButton label={t("browser.refresh")} icon="refresh" busy={read.loading()} onPress={() => refresh.update((n) => n + 1)} />
         <IconButton label={t("common.close")} icon="close" testID="browser-hide-tools" onPress={props.close} />
       </PanelBar>
-      <Scroll smoothWheel class="min-h-0 flex-1" contentClass="px-3 py-1.5">
+      <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 flex-1" contentClass="px-3 py-1.5">
         <If when={read()?.error}>{(code) => <Txt tone="warning" size="small">{failureText(code())}</Txt>}</If>
         <If when={!read.loading() && !rows().length && !read()?.error}><Txt size="small" tone="3">{t("browser.noLogs")}</Txt></If>
         <Each of={rows()} key="index">

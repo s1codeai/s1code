@@ -285,6 +285,7 @@ pub struct ThreadHistoryParams {
 #[derive(Clone, Copy)]
 pub struct HistoryWindow {
     pub items: u32,
+    pub turn_items: u32,
     pub bytes: usize,
     prompts: usize,
 }
@@ -292,14 +293,24 @@ pub struct HistoryWindow {
 impl HistoryWindow {
     pub const RECENT: Self = Self {
         items: 75,
+        turn_items: 500,
         bytes: 1024 * 1024,
         prompts: 10,
     };
     pub const EARLIER: Self = Self {
         items: 150,
+        turn_items: 1000,
         bytes: 2 * 1024 * 1024,
         prompts: 40,
     };
+
+    pub fn row_limit(self, items: u32, holds_prompt: bool) -> u32 {
+        if holds_prompt {
+            items.max(self.turn_items)
+        } else {
+            items
+        }
+    }
 
     pub fn turns(self) -> HistoryTurns {
         HistoryTurns {

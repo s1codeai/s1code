@@ -37,6 +37,7 @@ import { PullRequestSpeedActions, usePullRequestSpeedActions } from "./PullReque
 import { boundFilterText, machineLabel, preferences, repositoryKey, viewKey } from "./preferences";
 
 import { listFailure } from "./failures";
+import { scrollbarTheme } from "../../ui/scrollbar";
 
 function rowGlyph(kind: ForgeListKind) {
   return kind === "pullRequests" ? "pull-request" : "info";
@@ -415,7 +416,7 @@ export function ForgeListPage(props: {
       <If when={pendingList()} else={
         <If when={showList()} else={<EmptyList kind={props.kind} state={state()} query={settled().query} failure={data()?.failures[0]}
           refresh={manualRefresh} clearSearch={() => update({ query: "" })} showProjects={() => update({ excludedProjects: [] })} />}>
-          <Scroll smoothWheel class="min-h-0 flex-1" contentClass="gap-0 px-4 pb-4" testID="forge-scroll"
+          <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 flex-1" contentClass="gap-0 px-4 pb-4" testID="forge-scroll"
             onMouseUp={(event) => void speed.finish(event)} onMouseLeave={speed.leave}
             contentOffset={{ y: reading().offset }}
             onScroll={(event) => { if (forgePage() === initial.kind) reading().offset = Math.max(0, event.offset.y); }}>

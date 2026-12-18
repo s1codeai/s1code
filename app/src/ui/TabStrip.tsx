@@ -3,6 +3,7 @@ import { t } from "nsh/i18n";
 import { latest, watch } from "../lib/reactive";
 import { pending } from "../lib/timers";
 import { IconButton } from "./IconButton";
+import { scrollbarTheme } from "./scrollbar";
 
 export function TabStrip(props: { selected: string | null; children: (ref: (id: string, view?: ViewRef) => void) => JSX.Element }) {
   const frame = pending();
@@ -26,7 +27,7 @@ export function TabStrip(props: { selected: string | null; children: (ref: (id: 
   };
   watch(() => `${props.selected}:${width()}:${content()}`, () => frame.frame(() => void reveal()));
   return <View class="min-w-0 flex-1 flex-row items-center">
-    <Scroll horizontal ref={(view) => { scroll = view; }} class="min-w-0 flex-1"
+    <Scroll scrollbar={scrollbarTheme} horizontal ref={(view) => { scroll = view; }} class="min-w-0 flex-1"
       onLayout={({ bounds }) => width.set(bounds.size.width)} onScroll={({ offset: next }) => offset.set(next.x)}>
       <View class="shrink-0 flex-row items-center gap-1" onLayout={({ bounds }) => content.set(bounds.size.width)}>
         {props.children((id, view) => {

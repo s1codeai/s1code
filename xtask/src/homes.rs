@@ -50,6 +50,15 @@ const HOMES: &[Home] = &[
         fix: "use ResultActions and ResultPane in app/src/ui/Result.tsx for conversation results",
     },
     Home {
+        name: "scrollbar-look",
+        pattern: r"\b(?:vertical|horizontal):\s*\{\s*class:|\bScrollbar\.setTheme\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/scrollbar.ts"],
+        fix: "use scrollbarTheme or pinnedScrollbar from app/src/ui/scrollbar.ts instead of a scrollbar look of your own",
+    },
+    Home {
         name: "latest-write",
         pattern: r"\bfunction latestWrite\b",
         scan: APP,
@@ -1581,6 +1590,11 @@ mod tests {
                 "conversation-scroll",
                 "function followsEnd(previous, next) {}",
                 "followsEnd(last, event, pinned)",
+            ),
+            (
+                "scrollbar-look",
+                "const bar = { vertical: { class: \"absolute right-0 w-2\", thumbClass: \"bg-track\" } }",
+                "<Switch thumbClass=\"bg-knob\" scrollbar={pinnedScrollbar} />",
             ),
             (
                 "recent-views",

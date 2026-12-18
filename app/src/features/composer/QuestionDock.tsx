@@ -13,6 +13,7 @@ import { scopedTestId, ThreadScopeContext } from "../thread/scope";
 import { Frame } from "./Frame";
 import type { QuestionFlow } from "./questionFlow";
 import { isSelected, questionTopic, type Draft } from "./questions";
+import { scrollbarTheme } from "../../ui/scrollbar";
 
 const SHORTCUT_LIMIT = 9;
 
@@ -137,7 +138,7 @@ export function QuestionDock(props: QuestionDockProps) {
               </View>
             </Pressable>
           </View>
-          <Scroll smoothWheel class="max-h-[360px]" contentClass="pb-2.5 pl-[34px] pr-2.5">
+          <Scroll scrollbar={scrollbarTheme} smoothWheel class="max-h-[360px]" contentClass="pb-2.5 pl-[34px] pr-2.5">
             <Txt size="nav" weight="medium" tone="1" testID="question-text">{question().question}</Txt>
             <If when={question().options.length > 0}>
               <Txt size="small" tone="4" testID="question-hint">{question().multiSelect ? t("question.pickMany") : t("question.pickOne")}</Txt>
