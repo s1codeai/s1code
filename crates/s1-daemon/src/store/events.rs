@@ -56,12 +56,12 @@ fn projected_items(
 ) -> StoreResult<(Vec<Item>, bool)> {
     let (sql, window) = match before {
         None => (
-            "SELECT payload_json, turn_id FROM thread_items WHERE thread_id = ?1
+            "SELECT payload_json, turn_id, kind FROM thread_items WHERE thread_id = ?1
                   ORDER BY first_seq DESC LIMIT ?2",
             HistoryWindow::RECENT,
         ),
         Some(_) => (
-            "SELECT payload_json, turn_id FROM thread_items WHERE thread_id = ?1 AND first_seq < ?3
+            "SELECT payload_json, turn_id, kind FROM thread_items WHERE thread_id = ?1 AND first_seq < ?3
                       ORDER BY first_seq DESC LIMIT ?2",
             HistoryWindow::EARLIER,
         ),
@@ -71,23 +71,33 @@ fn projected_items(
     } else {
         HistoryWindow::RECENT.bytes
     };
+    let widest = if compact {
+        window.row_limit(limit, true)
+    } else {
+        limit
+    };
     let mut statement = conn.prepare_cached(sql)?;
-    let count = i64::from(limit) + 1;
+    let count = i64::from(widest) + 1;
     let mut rows = match before {
         Some(seq) => statement.query(params![thread.as_str(), count, seq])?,
         None => statement.query(params![thread.as_str(), count])?,
     };
+    let mut candidates: Vec<(String, TurnId, bool)> = Vec::new();
+    while let Some(row) = rows.next()? {
+        let kind: String = row.get(2)?;
+        candidates.push((row.get(0)?, row.id::<TurnId>(1)?, kind == "user_msg"));
+    }
+    let holds_prompt = compact && candidates.iter().any(|(_, _, prompt)| *prompt);
+    let limit = window.row_limit(limit, holds_prompt) as usize;
     let mut items = Vec::new();
     let mut prompts = window.turns();
     let mut bytes = 0;
     let mut buffer = Vec::new();
-    while let Some(row) = rows.next()? {
-        if items.len() >= limit as usize
-            || (prompts.full() && !prompts.includes(&row.id::<TurnId>(1)?))
-        {
+    for (json, turn, _) in candidates {
+        if items.len() >= limit || (prompts.full() && !prompts.includes(&turn)) {
             return Ok((items, true));
         }
-        let mut item: Item = row.json(0)?;
+        let mut item: Item = serde_json::from_str(&json)?;
         tool_images::project_item(&mut item);
         if compact {
             item.compact_command();

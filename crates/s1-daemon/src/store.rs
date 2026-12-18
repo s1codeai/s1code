@@ -1030,6 +1030,39 @@ mod tests {
     }
 
     #[test]
+    fn a_long_turn_opens_whole_and_a_promptless_chat_keeps_the_short_window() {
+        let (store, thread) = setup();
+        let id = &thread.thread_id;
+        let turn = TurnId::new();
+        for n in 0..250 {
+            let item = agent_item(&turn, &format!("step {n}"), ItemStatus::Completed);
+            store.append(id, &ThreadEvent::for_item(item), n).unwrap();
+        }
+        let (_, agent_only, more) = store.snapshot_page(id, 75, true).unwrap();
+        assert!(more);
+        assert_eq!(agent_only.len(), 75);
+        let prompt: Item = serde_json::from_value(serde_json::json!({
+            "item_id":"u0","turn_id":TurnId::new(),"status":"completed","created_at":200,"updated_at":200,
+            "kind":"user_msg","text":"go"
+        }))
+        .unwrap();
+        store
+            .append(id, &ThreadEvent::for_item(prompt), 300)
+            .unwrap();
+        for n in 0..300 {
+            let item = agent_item(&turn, &format!("tool {n}"), ItemStatus::Completed);
+            store
+                .append(id, &ThreadEvent::for_item(item), 301 + n)
+                .unwrap();
+        }
+        let (_, window, more) = store.snapshot_page(id, 75, true).unwrap();
+        assert!(more);
+        assert_eq!(window.len(), 500);
+        assert!(window.iter().any(|item| item.item_id.as_str() == "u0"));
+        assert_eq!(store.snapshot(id, 75).unwrap().1.len(), 75);
+    }
+
+    #[test]
     fn snapshot_and_history_page_by_first_seq() {
         let (store, thread) = setup();
         let id = &thread.thread_id;
