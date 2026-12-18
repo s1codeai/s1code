@@ -521,7 +521,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press(`id:search-dialog >> text:${compact}`);
     const receipt = zh ? "已压缩对话" : "Compacted conversation";
     await app.waitFor(`text:${receipt}`);
-    expect(app.texts().filter(text => text === receipt || text === "/compact")).toEqual([receipt]);
+    expect(app.texts().filter(text => [receipt, "/compact", "compact"].includes(text))).toEqual([receipt]);
     await app.press("id:details-context");
     await app.waitFor("id:context-summary");
     await app.waitUntil(() => {

@@ -83,7 +83,7 @@ function mark(props: MentionProps) {
 }
 
 export function Mention(props: MentionProps) {
-  const label = () => props.kind === "skill" ? props.label.replace(/^[/$]/u, "") : props.label;
+  const label = () => props.kind === "skill" || props.kind === "command" ? props.label.replace(/^[/$]/u, "") : props.label;
   return (
     <View
       testID={props.testID}
