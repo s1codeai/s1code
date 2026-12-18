@@ -62,7 +62,7 @@ use crate::reads::{
 use crate::rpc::{self, project_ref, thread_ref};
 use crate::source_control::{
     self, AppSignInView, NewProjectView, PublishPreviewView, PublishRepositoryOptions,
-    PublishRepositoryView, RepositoryLookupView, SourceControlDiscoveryView,
+    PublishRepositoryView, RepositoryLookupView, RepositorySearchView, SourceControlDiscoveryView,
 };
 use crate::state::known;
 use crate::terminal::{self, TerminalChunk, TerminalListView, TerminalView};
@@ -81,10 +81,10 @@ use crate::view::thread::{
     WithdrawnMessage,
 };
 use crate::workbench::{
-    self, ContextReportView, EditorsView, GitActionInfoView, GitActionProgressView, GitActionView,
-    GitAutoPullView, GitCommitsView, GitDiffOptions, GitDiffView, GitRefsView,
-    GitStackedActionOptions, GitSummaryView, RollbackView, UsageView, WorkspaceCatalogView,
-    WorkspaceEntriesView, WorkspaceSearchView, WorktreeOptionsView,
+    self, ContextReportView, EditorsView, FolderBrowseView, GitActionInfoView,
+    GitActionProgressView, GitActionView, GitAutoPullView, GitCommitsView, GitDiffOptions,
+    GitDiffView, GitRefsView, GitStackedActionOptions, GitSummaryView, RollbackView, UsageView,
+    WorkspaceCatalogView, WorkspaceEntriesView, WorkspaceSearchView, WorktreeOptionsView,
 };
 use crate::workspace::{self, FileTextView};
 use crate::worktree::{
@@ -859,8 +859,20 @@ impl Client {
         source_control::lookup(&env_id, repository).await
     }
 
-    pub async fn create_named_project(env_id: String, name: String) -> NewProjectView {
-        source_control::create_project(&env_id, name).await
+    pub async fn search_source_repositories(env_id: String, query: String) -> RepositorySearchView {
+        source_control::search_repositories(&env_id, query).await
+    }
+
+    pub async fn browse_folders(env_id: String, partial_path: String) -> FolderBrowseView {
+        workbench::browse_folders(&env_id, partial_path).await
+    }
+
+    pub async fn create_named_project(
+        env_id: String,
+        name: String,
+        path: Option<String>,
+    ) -> NewProjectView {
+        source_control::create_project(&env_id, name, path).await
     }
 
     pub async fn publish_repository_preview(

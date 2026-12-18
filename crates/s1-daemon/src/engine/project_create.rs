@@ -24,15 +24,26 @@ impl Engine {
         if name.is_empty() || name.chars().count() > 200 || name.chars().any(char::is_control) {
             return Err(RpcError::new(ErrorCode::InvalidParams).with("field", "name"));
         }
-        let base = self.home().join("projects");
-        let root = claim_folder(&base, &folder_name(name)).await?;
+        let (root, claimed) = if let Some(path) = params.path.as_deref() {
+            (explicit_destination(path).await?, false)
+        } else {
+            let setting = self.settings().add_project_base_directory;
+            let home = std::env::home_dir();
+            let base = project_base_directory(&setting, home.as_deref())?;
+            (claim_folder(&base, &folder_name(name)).await?, true)
+        };
         let root_path = root.to_string_lossy().into_owned();
         let _checkout = self.checkout_lock(&root).lock_owned().await;
+        if self.store().project_at(&root_path)?.is_some() {
+            return Err(destination_not_empty());
+        }
+        let created = claimed || claim_explicit_folder(&root).await?;
         let identity = tokio::fs::symlink_metadata(&root)
             .await
             .map_err(RpcError::internal)?;
         let result = self.prepare_named_project(&root, &root_path, name).await;
         if result.is_err()
+            && created
             && self
                 .store()
                 .project_at(&root_path)
@@ -79,6 +90,83 @@ impl Engine {
     }
 }
 
+fn project_base_directory(setting: &str, home: Option<&Path>) -> Result<PathBuf, RpcError> {
+    let setting = setting.trim();
+    #[cfg(windows)]
+    let normalized = setting.replace('\\', "/");
+    #[cfg(windows)]
+    let setting = normalized.as_str();
+    let path = s1_provider::expand_home_in(setting, home.map(Path::as_os_str));
+    if path.is_absolute() {
+        return Ok(path);
+    }
+    if ["./", "../"]
+        .into_iter()
+        .any(|prefix| setting.starts_with(prefix))
+    {
+        return std::path::absolute(path).map_err(|_| destination_unavailable());
+    }
+    let home = home.ok_or_else(destination_unavailable)?;
+    Ok(home.join(path))
+}
+
+async fn explicit_destination(input: &str) -> Result<PathBuf, RpcError> {
+    let input = input.trim();
+    if input.is_empty() || input.chars().any(char::is_control) {
+        return Err(destination_unavailable());
+    }
+    let home = std::env::home_dir();
+    let expanded = s1_provider::expand_home_in(input, home.as_deref().map(Path::as_os_str));
+    let path = std::path::absolute(expanded).map_err(|_| destination_unavailable())?;
+    let parent = path.parent().ok_or_else(destination_unavailable)?;
+    let leaf = path.file_name().ok_or_else(destination_unavailable)?;
+    tokio::fs::create_dir_all(parent)
+        .await
+        .map_err(|_| destination_unavailable())?;
+    let parent = canonicalize_async(parent)
+        .await
+        .map_err(|_| destination_unavailable())?;
+    Ok(parent.join(leaf))
+}
+
+async fn claim_explicit_folder(path: &Path) -> Result<bool, RpcError> {
+    match tokio::fs::create_dir(path).await {
+        Ok(()) => return Ok(true),
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+        Err(_error) => return Err(destination_unavailable()),
+    }
+    let metadata = tokio::fs::symlink_metadata(path)
+        .await
+        .map_err(|_| destination_unavailable())?;
+    if !metadata.is_dir() {
+        return Err(destination_not_empty());
+    }
+    let mut entries = tokio::fs::read_dir(path)
+        .await
+        .map_err(|_| destination_unavailable())?;
+    if entries
+        .next_entry()
+        .await
+        .map_err(|_| destination_unavailable())?
+        .is_some()
+    {
+        return Err(destination_not_empty());
+    }
+    Ok(false)
+}
+
+fn destination_unavailable() -> RpcError {
+    RpcError::new(ErrorCode::InvalidParams)
+        .with("field", "path")
+        .with("reason", "project_destination_unavailable")
+}
+
+fn destination_not_empty() -> RpcError {
+    RpcError::new(ErrorCode::InvalidParams)
+        .with("field", "path")
+        .with("reason", "clone_destination_not_empty")
+}
+
 fn same_directory(current: &std::fs::Metadata, identity: &std::fs::Metadata) -> bool {
     #[cfg(unix)]
     {
@@ -106,8 +194,10 @@ async fn write_scaffold_file(path: &Path, text: &str) -> Result<(), RpcError> {
 async fn claim_folder(base: &Path, stem: &str) -> Result<PathBuf, RpcError> {
     tokio::fs::create_dir_all(base)
         .await
-        .map_err(RpcError::internal)?;
-    let base = canonicalize_async(base).await.map_err(RpcError::internal)?;
+        .map_err(|_| destination_unavailable())?;
+    let base = canonicalize_async(base)
+        .await
+        .map_err(|_| destination_unavailable())?;
     for attempt in 1..=100 {
         let folder = base.join(if attempt == 1 {
             stem.to_owned()
@@ -117,7 +207,7 @@ async fn claim_folder(base: &Path, stem: &str) -> Result<PathBuf, RpcError> {
         match tokio::fs::create_dir(&folder).await {
             Ok(()) => return Ok(folder),
             Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(RpcError::internal(error)),
+            Err(_error) => return Err(destination_unavailable()),
         }
     }
     Err(RpcError::new(ErrorCode::AlreadyExists).with("reason", "project_folder_names_taken"))
@@ -187,4 +277,44 @@ fn icon_svg(name: &str) -> String {
     format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\">\n  <rect width=\"64\" height=\"64\" rx=\"14\" fill=\"{background}\"/>\n  <text x=\"32\" y=\"32\" dy=\"0.35em\" text-anchor=\"middle\" font-family=\"ui-sans-serif, system-ui, -apple-system, sans-serif\" font-size=\"{size}\" font-weight=\"600\" fill=\"#ffffff\">{initials}</text>\n</svg>\n"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn project_base_accepts_home_relative_and_absolute_settings() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path();
+        for setting in ["Repos", "~/Repos", home.join("Repos").to_str().unwrap()] {
+            assert_eq!(
+                project_base_directory(setting, Some(home)).unwrap(),
+                home.join("Repos")
+            );
+        }
+        assert_eq!(project_base_directory("", Some(home)).unwrap(), home);
+    }
+
+    #[tokio::test]
+    async fn explicit_target_accepts_only_a_new_or_empty_directory() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("nested/Exact Path");
+        let path = explicit_destination(path.to_str().unwrap()).await.unwrap();
+        assert!(claim_explicit_folder(&path).await.unwrap());
+        assert!(!claim_explicit_folder(&path).await.unwrap());
+        tokio::fs::write(path.join("existing"), "keep")
+            .await
+            .unwrap();
+        let error = claim_explicit_folder(&path).await.unwrap_err();
+        assert_eq!(error.params["reason"], "clone_destination_not_empty");
+        let error = claim_explicit_folder(&path.join("existing"))
+            .await
+            .unwrap_err();
+        assert_eq!(error.params["reason"], "clone_destination_not_empty");
+        assert_eq!(
+            tokio::fs::read(path.join("existing")).await.unwrap(),
+            b"keep"
+        );
+    }
 }

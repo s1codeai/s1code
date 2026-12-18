@@ -1,5 +1,6 @@
 import { t } from "nsh/i18n";
 import { joinParts } from "../../i18n/format";
+import { gitWorktreeOf } from "../../store/session";
 import type { PullRequestView, ThreadView } from "../../store/types";
 import type { Tone } from "../../ui/styles";
 import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
@@ -16,7 +17,7 @@ export function checkoutMismatch(thread: ThreadView): boolean {
 
 export function threadPullRequests(thread: ThreadView): PullRequestView[] {
   if (thread.pullRequests.length > 0) return thread.pullRequests;
-  const onBranch = thread.worktreePath && !checkoutMismatch(thread) ? thread.gitStatus?.pr : undefined;
+  const onBranch = gitWorktreeOf(thread) && !checkoutMismatch(thread) ? thread.gitStatus?.pr : undefined;
   return onBranch?.state === "open" ? [onBranch] : [];
 }
 
@@ -52,7 +53,7 @@ export function gitHintKind(thread: ThreadView): GitHintKind | null {
   const setup = thread.worktreeSetup;
   if (thread.worktreeRemoved || thread.worktreeRecovery || setup === "failed") return "problem";
   if (setup && setup !== "cancelled" && setup !== "sparsePatternsUnavailable") return "setup";
-  if (thread.worktreePath && checkoutMismatch(thread)) return "problem";
+  if (gitWorktreeOf(thread) && checkoutMismatch(thread)) return "problem";
   const status = thread.gitStatus;
   const lines = status?.workingTree;
   if (lines && lines.insertions + lines.deletions > 0) return "dirty";
@@ -60,5 +61,5 @@ export function gitHintKind(thread: ThreadView): GitHintKind | null {
   if (status && (status.ahead > 0 || status.behind > 0)) return "sync";
   if (threadPullRequests(thread).length > 0) return "pr";
   if (status) return "clean";
-  return thread.worktreePath || thread.branch ? "unknown" : null;
+  return gitWorktreeOf(thread) || thread.branch ? "unknown" : null;
 }

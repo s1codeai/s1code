@@ -31,6 +31,27 @@ pub struct SourceControlRepositoryLookupInput {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceControlRepositorySearchInput {
+    pub provider: SourceControlProviderKind,
+    pub query: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceControlRepositoryMatch {
+    pub name_with_owner: String,
+    pub url: String,
+    pub ssh_url: String,
+    pub private: bool,
+    pub mine: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceControlRepositorySearchResult {
+    pub repositories: Vec<SourceControlRepositoryMatch>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SourceControlPublishPreviewInput {
     pub repository: String,
 }

@@ -4,9 +4,9 @@ test("Worktrees lists linked checkouts and reports why cleanup keeps them", asyn
   const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1280, height: 920, storage: { locale: "en", "details-card": "1" } });
   await app.waitFor("id:nav-new", { timeout: 20000 });
   await app.press("id:nav-new");
-  await app.waitFor("text:Current checkout");
-  await app.press("id:new-worktree-mode");
-  await app.press("id:new-mode-worktree");
+  await app.waitFor("id:new-worktree-toggle");
+  await app.press("id:new-worktree-toggle");
+  await app.waitUntil(() => app.accessibility("id:new-worktree-toggle")?.pressed === "true");
   await app.type("id:new-input", "A managed worktree");
   await app.press("id:new-send");
   await app.waitFor("id:approval-once", { timeout: 20000 });

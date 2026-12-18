@@ -1133,21 +1133,139 @@ new.addProject:
   en: "Add project"
   zh-CN: "添加项目"
 
+addProject.placeholder:
+  en: "Path, GitHub link or name"
+  zh-CN: "路径、GitHub 地址或名字"
+
+addProject.machine:
+  en: "Machine"
+  zh-CN: "机器"
+
+addProject.searchMachines:
+  en: "Search machines"
+  zh-CN: "搜索机器"
+
+addProject.noFolders:
+  en: "No folders here"
+  zh-CN: "这里没有文件夹"
+
+addProject.noRepositories:
+  en: "No repositories found"
+  zh-CN: "没有找到仓库"
+
+addProject.thisFolder:
+  en: "This folder"
+  zh-CN: "此文件夹"
+
+addProject.newProject:
+  en: "New project"
+  zh-CN: "新建项目"
+
+addProject.create:
+  en: "New project “%{name}”"
+  zh-CN: "新建「%{name}」"
+
+addProject.createIn:
+  en: "in %{path}"
+  zh-CN: "放在 %{path}"
+
+addProject.repository:
+  en: "Repository"
+  zh-CN: "仓库"
+
+addProject.github:
+  en: "GitHub"
+  zh-CN: "GitHub"
+
+addProject.added:
+  en: "Added"
+  zh-CN: "已添加"
+
+addProject.git:
+  en: "Git"
+  zh-CN: "Git"
+
+addProject.private:
+  en: "Private"
+  zh-CN: "私有"
+
+addProject.signInNeeded:
+  en: "Sign in to GitHub on %{env} to search"
+  zh-CN: "%{env} 未登录 GitHub，登录后可搜索"
+
+addProject.putIn:
+  en: "Put in %{path}"
+  zh-CN: "放到 %{path}"
+
+addProject.chooseFolder:
+  en: "Choose folder…"
+  zh-CN: "选择文件夹…"
+
+addProject.up:
+  en: "Up one level"
+  zh-CN: "上一层"
+
+addProject.into:
+  en: "Browse %{name}"
+  zh-CN: "进入 %{name}"
+
+addProject.action.add:
+  en: "Add"
+  zh-CN: "添加"
+
+addProject.action.open:
+  en: "Open"
+  zh-CN: "打开"
+
+addProject.action.clone:
+  en: "Clone"
+  zh-CN: "克隆"
+
+addProject.action.create:
+  en: "Create"
+  zh-CN: "新建"
+
+addProject.action.signIn:
+  en: "Sign in"
+  zh-CN: "登录"
+
+
+new.placeOn:
+  en: "%{name} · %{env}"
+  zh-CN: "%{name} · %{env}"
+
+new.recent:
+  en: "Recent"
+  zh-CN: "最近"
+
+new.machines:
+  en: "Machines"
+  zh-CN: "机器"
+
+new.machinesOffline:
+  en: "%{count} offline"
+  zh-CN: "%{count} 台离线"
+
+new.searchProjects:
+  en: "Search projects or machines"
+  zh-CN: "搜索项目或机器"
+
+new.noMatchingProjects:
+  en: "No matching projects"
+  zh-CN: "没有匹配的项目"
+
+
+
+new.noMatchingMachines:
+  en: "No matching machines"
+  zh-CN: "没有匹配的机器"
+
 new.createProject:
   en: "New project"
   zh-CN: "新建项目"
 
-new.openFolderOption:
-  en: "Open folder"
-  zh-CN: "打开文件夹"
 
-new.createProjectSubmit:
-  en: "Create"
-  zh-CN: "创建"
 
-new.projectName:
-  en: "Project name"
-  zh-CN: "项目名称"
 
 new.projectCommitFailed:
   en: "Project created. The initial commit failed."
@@ -1161,17 +1279,11 @@ clone.title:
   en: "Clone repository"
   zh-CN: "克隆仓库"
 
-clone.submit:
-  en: "Clone"
-  zh-CN: "克隆"
 
 clone.url:
   en: "Repository"
   zh-CN: "仓库"
 
-clone.urlPlaceholder:
-  en: "owner/repo or https://github.com/owner/repo.git"
-  zh-CN: "owner/repo 或 https://github.com/owner/repo.git"
 
 clone.destination:
   en: "Clone into"
@@ -1347,12 +1459,12 @@ clone.stage.checkout:
   zh-CN: "正在检出文件"
 
 clone.baseDirectory:
-  en: "Clone base folder"
-  zh-CN: "克隆基准目录"
+  en: "Projects folder"
+  zh-CN: "项目目录"
 
 clone.baseDirectoryHint:
-  en: "Where newly cloned repositories are saved"
-  zh-CN: "新克隆的仓库默认保存到此目录"
+  en: "Where new and cloned projects are saved"
+  zh-CN: "新建与克隆的项目默认保存到此目录"
 
 clone.basePlaceholder:
   en: "~/"
@@ -1374,21 +1486,9 @@ new.pickFolder:
   en: "Choose a workspace folder"
   zh-CN: "选择工作区文件夹"
 
-new.folderPath:
-  en: "Folder path"
-  zh-CN: "文件夹路径"
 
-new.folderPathHint:
-  en: "Enter a folder on the computer running s1code. ~ means your home folder."
-  zh-CN: "输入运行 s1code 的电脑上的文件夹路径，~ 表示主目录。"
 
-new.folderPlaceholder:
-  en: "~/code/project"
-  zh-CN: "~/code/project"
 
-new.openFolder:
-  en: "Open"
-  zh-CN: "打开"
 
 new.placeholder:
   en: "Describe a task for the agent"
@@ -1398,29 +1498,19 @@ new.title:
   en: "What should we work on?"
   zh-CN: "这次要做什么？"
 
-new.starter.explain:
-  en: "Explain this codebase"
-  zh-CN: "讲解这个代码库"
 
-new.starter.explainPrompt:
-  en: "Give me a tour of this codebase: what it does, how it is structured, and where the main entry points are."
-  zh-CN: "带我了解这个代码库：它做什么、整体结构如何、主要入口在哪里。"
 
-new.starter.review:
-  en: "Review my uncommitted changes"
-  zh-CN: "审查未提交的改动"
 
-new.starter.reviewPrompt:
-  en: "Review my uncommitted changes. Point out bugs, risky edits, and anything that looks unfinished."
-  zh-CN: "审查我未提交的改动，指出其中的缺陷、有风险的修改和看起来没做完的地方。"
 
-new.starter.tests:
-  en: "Fix failing tests"
-  zh-CN: "修复失败的测试"
 
-new.starter.testsPrompt:
-  en: "Run the test suite, find what fails, and fix the cause."
-  zh-CN: "运行测试，找出失败的用例并修复根因。"
+
+
+
+
+
+
+
+
 
 new.noAgents:
   en: "No agent available"
@@ -1429,6 +1519,15 @@ new.noAgents:
 new.noWorkspace:
   en: "No workspace"
   zh-CN: "无工作区"
+new.chooseWorkspace:
+  en: "Choose workspace"
+  zh-CN: "选择工作区"
+new.clearWorkspace:
+  en: "Clear workspace"
+  zh-CN: "清除工作区"
+new.addProjectMenu:
+  en: "Add project…"
+  zh-CN: "添加项目…"
 
 connection.connecting:
   en: "Connecting…"
@@ -4436,36 +4535,21 @@ system.branchNotRenamed:
 system.worktreeSubmodulesFailed:
   en: "Some Git submodules could not be checked out."
   zh-CN: "部分 Git 子模块无法检出。"
-new.worktree.workspace:
-  en: "Workspace"
-  zh-CN: "工作区"
 new.worktree.current:
-  en: "Current checkout"
-  zh-CN: "当前检出"
+  en: "Use your folder"
+  zh-CN: "直接用当前文件夹"
 new.worktree.new:
   en: "New worktree"
   zh-CN: "新建 Worktree"
-new.worktree.previous:
-  en: "Previous worktree"
-  zh-CN: "上一个 Worktree"
 new.worktree.selectRef:
   en: "Select ref"
   zh-CN: "选择引用"
-new.worktree.from:
-  en: "From %{branch}"
-  zh-CN: "从 %{branch} 创建"
-new.worktree.fromRemote:
-  en: "From %{branch} (remote)"
-  zh-CN: "从 %{branch}（远端）创建"
 new.worktree.optionsFailed:
-  en: "Couldn't load worktree options. You can still use the current checkout."
-  zh-CN: "无法加载 Worktree 选项。你仍可使用当前检出目录。"
+  en: "Couldn't load worktree options. You can still work in your folder."
+  zh-CN: "无法加载 Worktree 选项。你仍可直接在当前文件夹里改。"
 new.worktree.noCommits:
   en: "Create an initial Git commit to use a worktree. You can start in the current checkout."
   zh-CN: "创建首个 Git 提交后即可使用 Worktree。你可以先在当前检出目录开始。"
-new.git.notRepository:
-  en: "This folder is not a Git repository."
-  zh-CN: "此文件夹还不是 Git 仓库。"
 new.worktree.fetchFailed:
   en: "Couldn't fetch the remote base. Retry or use the local base."
   zh-CN: "无法拉取远端基准。请重试或使用本地基准。"
@@ -4496,9 +4580,30 @@ new.worktree.startFromOrigin:
 new.worktree.newOnBranch:
   en: "New thread on branch"
   zh-CN: "在此分支新建对话"
-new.worktree.currentWorktree:
-  en: "Current worktree"
-  zh-CN: "当前 Worktree"
+new.worktree.toggle:
+  en: "Worktree"
+  zh-CN: "Worktree"
+new.worktree.latest:
+  en: "%{branch} (latest)"
+  zh-CN: "%{branch}（最新）"
+new.worktree.offTip:
+  en: "Works in your folder"
+  zh-CN: "直接改你的文件夹"
+new.worktree.onTip:
+  en: "Works in a separate copy"
+  zh-CN: "另建一份，互不影响"
+new.worktree.existingTip:
+  en: "Uses this branch's worktree"
+  zh-CN: "使用这个分支已有的 Worktree"
+new.worktree.noCommitsTip:
+  en: "Available after the first commit"
+  zh-CN: "提交一次后可用"
+new.git.notUsing:
+  en: "Not using Git"
+  zh-CN: "未使用 Git"
+branchPicker.loading:
+  en: "Loading branches"
+  zh-CN: "正在读取分支"
 settings.worktree.defaultWorkspace:
   en: "Default run location"
   zh-CN: "默认运行位置"
@@ -8601,9 +8706,6 @@ forge.projects:
 forge.allProjects:
   en: "Show all workspaces"
   zh-CN: "显示所有工作区"
-new.promptOn:
-  en: "%{title} on %{env}"
-  zh-CN: "%{title}（%{env}）"
 
 forge.projectOn:
   en: "%{name} on %{env}"

@@ -16,6 +16,7 @@ import { Txt } from "../../ui/Txt";
 import { MessageAttachments } from "../composer/Attachments";
 import { ComposerBar } from "../composer/ComposerBar";
 import { ModelPicker } from "../composer/ModelPicker";
+import { PlaceLabel } from "../composer/PlaceLabel";
 import { messageParts } from "../thread/Bubble";
 import { ROUTINE_DELAY_MS } from "../thread/DeliveryLine";
 import { openLink } from "../thread/open";
@@ -44,6 +45,7 @@ export function LaunchComposer(props: { launch: Launch }) {
         disabled={!ready()}
         followUp={ready() ? { mode: "queue", canSteer: false } : undefined}
         controlsBelow
+        statusLeading={<PlaceLabel testID="launch-place" envId={choice().envId} name={props.launch.target} scratch={choice().projectId === null} />}
         envId={choice().envId}
         agentId={choice().agentId}
         plan={choice().plan ? { active: true, onChange: ignore } : undefined}

@@ -1,7 +1,7 @@
 import { t } from "nsh/i18n";
 import { openWorkbench } from "../../shared/panes";
 import { openThread, startNewThreadOnBranch } from "../../store/selection";
-import { isLive, threadKey } from "../../store/session";
+import { gitWorktreeOf, isLive, threadKey } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { MenuItem, MenuSeparator } from "../../ui/Menu";
 import { canMoveToWorktree, hasLocalCheckout, moveThreadToWorktree } from "./worktree";
@@ -60,7 +60,7 @@ export function ThreadMenu(props: { thread: ThreadView; renameIn: RenamePlace; f
             onSelect={() => showIssues(props.thread)} />
         </>
       </If>
-      <If when={props.thread.worktreePath}>
+      <If when={gitWorktreeOf(props.thread)}>
         {(path) => <MenuItem testID="thread-menu-worktree-settings" icon="branch" label={t("worktree.openManagement")}
           onSelect={() => openWorktreeSettings(props.thread.envId, path())} />}
       </If>

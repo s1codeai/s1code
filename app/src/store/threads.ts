@@ -190,8 +190,10 @@ export function cloneProject(envId: string, remote: string, destination: string,
   return Client.startProjectClone(envId, remote, destination, title, Date.now());
 }
 
-export const createNamedProject = (envId: string, name: string) => Client.createNamedProject(envId, name);
+export const createNamedProject = (envId: string, name: string, path?: string) => Client.createNamedProject(envId, name, path);
 export const lookupSourceRepository = (envId: string, repository: string) => Client.lookupSourceRepository(envId, repository);
+export const browseFolders = (envId: string, partialPath: string) => Client.browseFolders(envId, partialPath);
+export const searchSourceRepositories = (envId: string, query: string) => Client.searchSourceRepositories(envId, query);
 
 export function cancelProjectClone(project: ProjectView): Promise<ActionResult> {
   return Client.cancelProjectClone(project.envId, project.projectId);

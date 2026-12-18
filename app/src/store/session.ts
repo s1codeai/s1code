@@ -169,6 +169,10 @@ export function isScratchThread(thread: ThreadView | undefined): boolean {
   return isScratch(projectOf(thread));
 }
 
+export function gitWorktreeOf(thread: ThreadView | undefined): string | undefined {
+  return isScratchThread(thread) ? undefined : thread?.worktreePath ?? undefined;
+}
+
 export function allThreadsOf(project: Pick<ProjectView, "envId" | "projectId">): ThreadView[] {
   return threadsByProject().get(projectKey(project)) ?? [];
 }

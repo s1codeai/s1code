@@ -8,7 +8,7 @@ async function newChatInSandbox(app: App, zh: boolean) {
   await app.type("id:search-command", "sandbox");
   await app.press(`id:search-dialog >> text:${command}`);
   await app.waitFor("id:search-dialog", { state: "gone" });
-  await app.waitFor("id:new-git-initialize", { timeout: 10000 });
+  await app.waitFor("id:new-git-menu", { timeout: 10000 });
 }
 
 test("a completed fake turn ends with a collapsed turn and the answer, without a file card", async () => {
@@ -242,26 +242,24 @@ for (const platform of ["macos", "windows"] as const) {
 }
 
 for (const locale of ["en", "zh-CN"]) {
-  test(`a starter fills the roomy new chat composer in ${locale}`, async () => {
+  test(`the roomy new chat composer sits under a centred title in ${locale}`, async () => {
     const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale } });
     await app.waitFor("id:worked", { timeout: 10000 });
     await app.press("id:nav-new");
-    await app.waitFor("id:new-starters");
-    await app.waitFor("id:new-git-initialize");
+    await app.waitFor("id:new-git-menu");
     expect(app.texts()).toContain(locale === "en" ? "What should we work on?" : "这次要做什么？");
-    expect(app.texts()).toContain(locale === "en" ? "Review my uncommitted changes" : "审查未提交的改动");
+    expect(app.texts()).toContain(locale === "en" ? "Not using Git" : "未使用 Git");
     expect(missingKeys(app.texts())).toEqual([]);
     expect(app.enabled("id:new-send")).toBe(false);
     const bar = app.layout("id:new-composer-bar");
-    if (!bar) throw new Error("New chat composer missing");
+    const title = app.layout("id:new-title");
+    if (!bar || !title) throw new Error("New chat composer missing");
     expect(bar.height).toBe(100);
+    expect(Math.abs(title.x + title.width / 2 - (bar.x + bar.width / 2))).toBeLessThanOrEqual(1);
     expect(app.shows("id:new-status-line >> text:sandbox")).toBe(true);
-    await app.press("id:new-starter-review");
-    await app.waitFor("id:new-starters", { state: "gone" });
-    expect(app.enabled("id:new-send")).toBe(true);
+    await app.type("id:new-input", locale === "en" ? "Look through this folder" : "看一遍这个文件夹");
+    await app.waitUntil(() => app.enabled("id:new-send"));
     expect(app.layout("id:new-composer-bar")?.y).toBe(bar.y);
-    const prompt = locale === "en" ? "Review my uncommitted changes. Point out" : "审查我未提交的改动";
-    expect(app.texts().some((text) => text.includes(prompt))).toBe(true);
   });
 }
 
@@ -300,6 +298,8 @@ test("a parent folds its subagents from the leading chevron without opening and 
   await app.press("id:picker-open-search");
   await app.type("id:picker-search", "delegate");
   await app.press("id:model-delegate");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:model-delegate", { state: "gone" });
   await app.type("id:new-input", "Delegate the review");
   await app.press("id:new-send");
   await app.waitFor("id:sidebar >> text:Sandbox approvals", { timeout: 15000 });
@@ -341,6 +341,8 @@ test("a two-line subagent summary opens the full graph and a single approval doc
   await app.press("id:picker-open-search");
   await app.type("id:picker-search", "delegate");
   await app.press("id:model-delegate");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:model-delegate", { state: "gone" });
   await app.type("id:new-input", "Coordinate the crew");
   await app.press("id:new-send");
   await app.waitFor("id:details-crew-badge", { timeout: 15000 });
@@ -383,20 +385,33 @@ for (const locale of ["en", "zh-CN"]) {
     const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale } });
     const zh = locale === "zh-CN";
     const none = zh ? "无工作区" : "No workspace";
+    const choose = zh ? "选择工作区" : "Choose workspace";
     const prompt = zh
       ? "随便聊聊旅行计划，我想找个周末可以去的地方，最好能坐火车到达，附近有适合散步的公园。如果下雨，希望也有室内可以参观的博物馆。"
       : "Plan a weekend trip by train somewhere with a park and a museum for rainy days";
     await newChatInSandbox(app, zh);
-    await app.waitFor("id:new-starters");
-    await app.press("id:new-project-menu");
-    await app.press("id:new-no-workspace-local");
-    await app.waitFor(`id:new-status-line >> text:${none}`);
-    expect(app.shows("id:new-starters")).toBe(false);
+    await app.hover("id:new-project-menu");
+    await app.press("id:new-project-clear");
+    await app.waitFor(`id:new-status-line >> text:${choose}`);
+    expect(app.shows("id:new-project-clear")).toBe(false);
+    expect(app.shows("id:new-git-menu")).toBe(false);
+    expect(app.shows("id:new-branch-menu")).toBe(false);
     await app.type("id:new-input", prompt);
     await app.press("id:new-send");
     await app.waitFor("id:chats-section >> text:Generated Title", { timeout: 10000 });
     await app.waitFor("id:thread-title >> text:Generated Title");
+    await app.waitFor(`id:composer-place >> text:${none}`);
+    expect(app.shows("id:composer-branch-picker")).toBe(false);
     expect(app.shows(`id:chats-section >> text:${zh ? "对话" : "Chats"}`)).toBe(true);
+    const row = "id:chats-section >> text:Generated Title >> nth=0";
+    await app.hover(row);
+    await app.waitFor(`id:thread-hint-detail >> text:${none}`);
+    expect(app.texts().some((line) => line.includes(zh ? "未知分支" : "Unknown branch"))).toBe(false);
+    await app.rightClick(row);
+    await app.waitFor("id:thread-menu-archive");
+    expect(app.shows("id:thread-menu-worktree-settings")).toBe(false);
+    await app.keyboard.press("escape");
+    await app.waitFor("id:thread-menu-archive", { state: "gone" });
     await app.waitFor("id:details-location", { timeout: 10000 });
     await app.press("id:details-location");
     await app.waitFor(`id:environment-summary >> text:${none}`);
@@ -413,13 +428,13 @@ test("a new chat starts in the project of the chat being viewed", async () => {
   await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
   await app.press("id:nav-new");
   await app.press("id:new-project-menu");
-  await app.press("id:new-no-workspace-local");
-  await app.waitFor("id:new-status-line >> text:No workspace");
+  await app.press("id:new-machine-local");
+  await app.waitFor("id:new-status-line >> text:Choose workspace");
   await app.type("id:new-input", "Scratch question");
   await app.press("id:new-send");
   await app.waitFor("id:thread-title >> text:Scratch question", { timeout: 10000 });
   await app.press("id:nav-new");
-  await app.waitFor("id:new-project-menu >> text:No workspace");
+  await app.waitFor("id:new-project-menu >> text:Choose workspace");
   await app.press("id:sidebar >> text:fix parser");
   await app.waitFor("id:thread-title >> text:fix parser");
   await app.press("id:nav-new");
@@ -490,6 +505,8 @@ for (const locale of ["en", "zh-CN"]) {
     await app.type("id:picker-search", "delegate");
     await app.waitFor("id:model-delegate", { timeout: 10000 });
     await app.press("id:model-delegate");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:model-delegate", { state: "gone" });
     await app.type("id:new-input", prompt);
     await app.press("id:new-send");
     await app.waitFor("id:conversation >> text:Sandbox approvals", { timeout: 15000 });
@@ -514,6 +531,8 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:picker-open-search");
     await app.type("id:picker-search", "delegate");
     await app.press("id:model-delegate");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:model-delegate", { state: "gone" });
     await app.type("id:new-input", prompt);
     await app.press("id:new-send");
     const ready = () => app.shows("id:approval-once") && app.enabled("id:approval-once");
@@ -539,6 +558,8 @@ test("a grandchild approval docks in the root thread and is approved there", asy
   await app.press("id:picker-open-search");
   await app.type("id:picker-search", "delegate-nested");
   await app.press("id:model-delegate-nested");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:model-delegate-nested", { state: "gone" });
   await app.type("id:new-input", "Relay the review");
   await app.press("id:new-send");
   await app.waitFor("id:approval-dock >> text:Nested approvals", { timeout: 15000 });
@@ -558,6 +579,8 @@ test("a queued approval waits for a fresh decision", async () => {
   await app.type("id:picker-search", "inbox");
   await app.waitFor("id:model-inbox", { timeout: 10000 });
   await app.press("id:model-inbox");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:model-inbox", { state: "gone" });
   await app.type("id:new-input", "Review the pending requests");
   await app.press("id:new-send");
   await app.waitFor("id:conversation >> text:echo fake-inbox", { timeout: 15000 });
@@ -585,6 +608,8 @@ async function askQuestion(app: App, prompt: string) {
   await app.press("id:picker-open-search");
   await app.type("id:picker-search", "question");
   await app.press("id:model-question");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:model-question", { state: "gone" });
   await app.type("id:new-input", prompt);
   await app.press("id:new-send");
   await app.waitFor("id:question-dock", { timeout: 15000 });
@@ -658,6 +683,8 @@ async function askSecret(app: App, prompt: string) {
   await app.type("id:picker-search", "secret");
   await app.waitFor("id:model-secret", { timeout: 10000 });
   await app.press("id:model-secret");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:model-secret", { state: "gone" });
   await app.type("id:new-input", prompt);
   await app.press("id:new-send");
   await app.waitFor("id:secret-dock", { timeout: 15000 });

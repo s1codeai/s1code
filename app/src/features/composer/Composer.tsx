@@ -8,14 +8,14 @@ import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { projectFollowUp } from "../../store/settings";
-import { agentsIn, approvalsFor, canSend, isInterrupted, isOnline, projectOf, threads, agentOf } from "../../store/session";
+import { agentsIn, approvalsFor, canSend, isInterrupted, isOnline, isScratchThread, projectOf, threads, agentOf } from "../../store/session";
 import { failureText } from "../../shared/failures";
 import { resolveApproval, setThreadPlan } from "../../store/threads";
 import { carryIntoDraft, dropFlow, flowKey, flowText, pendingQuestion } from "./questions";
 import { createQuestionFlow } from "./questionFlow";
 import { QuestionActions, QuestionDock } from "./QuestionDock";
 import { report, reportAsync } from "../../shared/feedback";
-import { agentName } from "../../shared/names";
+import { agentName, workspaceName } from "../../shared/names";
 import { hideWorkbench } from "../../shared/panes";
 import { draftAttachments, draftOf, draftsChanged, setDraft, threadDraftKey } from "../../shared/drafts";
 import { BackgroundStatus, userActionChip } from "../thread/BackgroundWork";
@@ -30,6 +30,7 @@ import { armFresh, disarmFresh, freshArm, isClearCommand } from "./fresh";
 import { branchChip, environmentChip, waitingChip, worktreeChip } from "./noticeChips";
 import { ModelPicker, type PickerPanel } from "./ModelPicker";
 import { BranchStatus } from "../workbench/BranchPicker";
+import { PlaceLabel, StatusDivider } from "./PlaceLabel";
 
 export { permissionHint, permissionLabel, permissionModes } from "./permission";
 
@@ -405,13 +406,18 @@ export function Composer() {
           statusLeading={
             <>
               <If when={scope.thread()}>
-                {(thread) => <BranchStatus thread={thread()} testID={id("composer-branch-picker")} />}
+                {(thread) => <>
+                  <If when={scope === mainScope}>
+                    <PlaceLabel testID={id("composer-place")} envId={thread().envId} name={workspaceName(projectOf(thread()))} scratch={isScratchThread(thread())} />
+                  </If>
+                  <BranchStatus thread={thread()} testID={id("composer-branch-picker")} leading={scope === mainScope ? <StatusDivider /> : undefined} />
+                </>}
               </If>
               <If when={scope === mainScope}><BackgroundStatus askedFor={waiting.threadId()} /></If>
             </>
           }
           controlsBelow
-          controlsID={id("composer-controls")}
+          controlsTestID={id("composer-controls")}
         />
       </View>
     </View>

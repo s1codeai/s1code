@@ -4,9 +4,9 @@ for (const locale of ["en", "zh-CN"]) {
   test(`cancel worktree creation and continue locally in ${locale}`, async () => {
     const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1160, height: 840, storage: { locale } });
     await app.press("id:nav-new");
-    await app.waitFor("id:new-worktree-mode");
-    await app.press("id:new-worktree-mode");
-    await app.press("id:new-mode-worktree");
+    await app.waitFor("id:new-worktree-toggle");
+    await app.press("id:new-worktree-toggle");
+    await app.waitUntil(() => app.accessibility("id:new-worktree-toggle")?.pressed === "true");
     const prompt = `Provision checkout ${locale} and investigate the parser regression in escaped strings`;
     await app.type("id:new-input", prompt);
     await app.press("id:new-send");

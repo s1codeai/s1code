@@ -2438,6 +2438,16 @@ async fn project_tools_register_update_and_delete_like_t3() {
         model["message"],
         "Creating a project does not set its default model; set defaultModelSelection afterwards with s1_project_update."
     );
+    let base = real_dir(home.path(), "named-projects");
+    let update = s1_protocol::Request::new::<s1_protocol::ops::SettingsUpdate>(
+        "named-projects",
+        &s1_protocol::settings::SettingsUpdateParams {
+            add_project_base_directory: Some(base.clone()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    h.engine.handle(&update).await.unwrap();
     let titled = call(
         &h,
         &token,
@@ -2447,6 +2457,7 @@ async fn project_tools_register_update_and_delete_like_t3() {
     .await;
     let fresh = std::path::PathBuf::from(titled["workspaceRoot"].as_str().unwrap());
     assert_eq!(titled["title"], "Fresh idea", "{titled}");
+    assert_eq!(fresh, std::path::Path::new(&base).join("fresh-idea"));
     assert!(fresh.join("README.md").is_file());
     assert!(fresh.join(".git").exists());
     let titled_model = call(
