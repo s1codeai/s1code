@@ -7,7 +7,7 @@ use fancy_regex::Regex;
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     Expression, JSXAttributeItem, JSXAttributeName, JSXAttributeValue, JSXChild, JSXElement,
-    JSXExpression, ObjectPropertyKind, StringLiteral, TemplateLiteral,
+    ObjectPropertyKind, StringLiteral, TemplateLiteral,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
@@ -174,14 +174,17 @@ impl Scanner<'_> {
             let JSXAttributeItem::Attribute(attribute) = attribute else {
                 continue;
             };
-            if !matches!(&attribute.name, JSXAttributeName::Identifier(name) if name.name == "style")
-            {
+            if !attribute.is_identifier("style") {
                 continue;
             }
             let Some(JSXAttributeValue::ExpressionContainer(container)) = &attribute.value else {
                 continue;
             };
-            let JSXExpression::ObjectExpression(style) = &container.expression else {
+            let Some(Expression::ObjectExpression(style)) = container
+                .expression
+                .as_expression()
+                .map(Expression::get_inner_expression)
+            else {
                 continue;
             };
             for property in &style.properties {
@@ -333,6 +336,14 @@ mod tests {
                 r#"<View style={{ pointerEvents: `auto` }} />"#,
                 "pointer-events-auto",
             ),
+            (
+                r#"<Image style={({ objectFit: "fill" } as const)} />"#,
+                "object-fill",
+            ),
+            (
+                r#"<Image style={{ objectFit: ("scale-down" as const) }} />"#,
+                "object-scale-down",
+            ),
         ] {
             let found = feature(source);
             assert_eq!(found.len(), 1, "{source}");
@@ -343,6 +354,8 @@ mod tests {
             r#"<View style={{ pointerEvents: "box-none" }} />"#,
             r#"<View style={{ pointerEvents: active() ? "auto" : "none" }} />"#,
             r#"<View data={{ pointerEvents: "auto" }} />"#,
+            r#"<View style={{ [pointerEvents]: "none" }} />"#,
+            r#"<View style={active() ? pending : resolved} />"#,
         ] {
             assert!(feature(source).is_empty(), "{source}");
         }
