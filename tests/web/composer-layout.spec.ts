@@ -102,7 +102,7 @@ for (const width of [1180, 420]) {
     expect(placeholder.left - composer.left).toBe(44);
     expect(composer.right - send.right).toBe(8);
     expect(model.right).toBe(send.right);
-    expect(task.left).toBe(prose.left + 32);
+    expect(task.left).toBe(prose.left + 24);
     expect((await horizontalBounds(typed)).left).toBe(placeholder.left);
     await page.setViewportSize({ width, height: 480 });
     await expect.poll(() => transcript.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(80);
