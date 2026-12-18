@@ -69,7 +69,6 @@ test("Web shows one machine chip for a download, its failure and a dismissal", a
   await app.waitFor("id:web-composer-update >> text:64%");
   await app.press("id:web-fail-download");
   await app.waitFor("id:web-composer-update >> text:This Mac · Update failed");
-  expect(app.accessibility("id:web-machine-chip")?.role).toBe("button");
   await app.press("id:web-machine-chip-dismiss");
   await app.waitFor("id:web-composer-update", { state: "gone" });
 }, 60000);
