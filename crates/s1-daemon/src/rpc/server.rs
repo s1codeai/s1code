@@ -60,6 +60,7 @@ impl SendOrder {
             s1_protocol::ops::MessageSend::NAME
             | s1_protocol::ops::MessageDispatch::NAME
             | s1_protocol::ops::CheckpointRollback::NAME
+            | s1_protocol::ops::SideDiscard::NAME
             | s1_protocol::ops::ThreadUpdate::NAME => (thread("thread_id")?, true),
             s1_protocol::ops::ThreadFork::NAME | s1_protocol::ops::SideLaunch::NAME => {
                 (thread("parent_thread_id")?, false)

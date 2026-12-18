@@ -902,6 +902,7 @@ op_table! {
     ThreadCreate = "thread.create": ThreadCreateParams => ThreadSummary;
     CommandOutputRead = "command.output": CommandOutputParams => crate::item::CommandOutput;
     SideLaunch = "thread.launchSide": SideLaunchParams => ThreadSummary;
+    SideDiscard = "thread.discardUnusedSide": ThreadRef => Empty;
     ThreadLaunch = "thread.launch": ThreadLaunchParams => ThreadSummary;
     MessageDispatch = "message.dispatch": MessageDispatchParams => MessageAccepted;
     QueueUpdate = "message.queue.update": QueueUpdateParams => Empty;

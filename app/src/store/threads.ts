@@ -169,6 +169,8 @@ export async function archiveThread(thread: ThreadView): Promise<ActionResult> {
   return result;
 }
 
+export const discardUnusedSide = (thread: ThreadRef) => Client.discardUnusedSide(thread.envId, thread.threadId);
+
 export async function deleteThread(thread: ThreadView): Promise<ActionResult> {
   const result = await Client.deleteThread(thread.envId, thread.threadId);
   if (result.ok && currentThreadId() === thread.threadId && currentEnvId() === thread.envId) startNewThread();

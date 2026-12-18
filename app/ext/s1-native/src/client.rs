@@ -1586,6 +1586,12 @@ impl Client {
         actions::done(actions::rename_thread(&env_id, thread_id, title).await)
     }
 
+    pub async fn discard_unused_side(env_id: String, thread_id: String) -> ActionResult {
+        let result =
+            rpc::call::<s1_protocol::ops::SideDiscard>(&env_id, &rpc::thread_ref(thread_id)).await;
+        actions::done_without_detail(result)
+    }
+
     pub async fn delete_thread(env_id: String, thread_id: String) -> ActionResult {
         actions::delete_thread(&env_id, thread_id).await
     }

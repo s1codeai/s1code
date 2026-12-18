@@ -374,11 +374,26 @@ test("a side question leaves the composer at once, comes back when refused and t
   await archiveThread(page, parent);
 });
 
+test("closing a new side chat does not wait for host cleanup", async ({ page }) => {
+  const cleanup = held();
+  await intercept(page, (frame, wire) => frame.op === "thread.discardUnusedSide" ? cleanup.add(wire) : wire.forward());
+  await openSeededThread(page);
+  await page.getByTestId("toggle-workbench").click();
+  await page.getByTestId("launch-side").click();
+  const tab = page.getByTestId(/^tab-chat-thr_[0-9A-Z]+$/);
+  await tab.hover();
+  await page.getByTestId(/^tab-chat-thr_.*-close$/).click();
+  const request = await cleanup.next();
+  await expect(page.getByTestId("side-chat")).toHaveCount(0);
+  await expect(page.getByTestId("workbench")).toHaveCount(0);
+  request.forward();
+});
+
 test("closing a side chat before the host confirms its first message keeps the chat", async ({ page }) => {
   const messages = held();
   const removed: unknown[] = [];
   await intercept(page, (frame, wire) => {
-    if (frame.op === "thread.delete") removed.push(frame.params);
+    if (frame.op === "thread.delete" || frame.op === "thread.discardUnusedSide") removed.push(frame.params);
     if (frame.op === "message.dispatch") messages.add(wire);
     else wire.forward();
   });

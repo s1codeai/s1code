@@ -56,6 +56,7 @@ fn access(op: &str) -> Option<Access> {
         | ProjectRemove::NAME
         | ProjectEnsureScratch::NAME
         | ThreadCreate::NAME
+        | SideDiscard::NAME
         | SideLaunch::NAME
         | ThreadLaunch::NAME
         | ThreadProvision::NAME

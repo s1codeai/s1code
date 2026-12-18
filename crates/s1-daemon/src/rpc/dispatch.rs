@@ -1,4 +1,6 @@
-use s1_protocol::ops::{CancelTurn, CommandOutputRead, MessageDispatch, SideLaunch, ThreadLaunch};
+use s1_protocol::ops::{
+    CancelTurn, CommandOutputRead, MessageDispatch, SideDiscard, SideLaunch, ThreadLaunch,
+};
 use std::future::{Future, ready};
 use std::path::Path;
 use std::sync::Arc;
@@ -299,6 +301,7 @@ routes! {
         ThreadCreate => |e, p| e.create_thread(p),
         ThreadUpdate => |e, p| async move { e.update_thread_and_remember(&p).await },
         SideLaunch => |e,p| e.launch_side(p),
+        SideDiscard => |e, p| async move { done(e.discard_unused_side(&p.thread_id).await) },
         ThreadLaunch => |e, p| e.launch_thread(p),
         MessageDispatch => |e, p| e.dispatch_message(p),
         QueueUpdate => |e, p| async move { done(e.update_queued(p).await) },

@@ -514,6 +514,18 @@ impl Store {
         (changed > 0).then(|| self.thread(id)).transpose()
     }
 
+    pub(crate) fn discard_unused_side(&self, id: &ThreadId) -> StoreResult<bool> {
+        let removed = self.conn.locked().execute(
+            "DELETE FROM threads WHERE thread_id = ?1 AND creation_source = ?2
+                AND last_seq = 0 AND archived_at IS NULL AND worktree_setup IS NULL
+                AND NOT EXISTS (SELECT 1 FROM thread_queue WHERE thread_id = ?1)
+                AND NOT EXISTS (SELECT 1 FROM turns WHERE thread_id = ?1)
+                AND NOT EXISTS (SELECT 1 FROM threads WHERE parent_thread_id = ?1)",
+            params![id.as_str(), CreationSource::SideChat.as_str()],
+        )?;
+        Ok(removed > 0)
+    }
+
     pub fn delete_thread(&self, id: &ThreadId) -> StoreResult<Vec<ThreadId>> {
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;

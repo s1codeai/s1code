@@ -2,7 +2,7 @@ import { batch, signal } from "nsh";
 import { t } from "nsh/i18n";
 import type { IconName } from "../../ui/icons";
 import { agentOf, allThreads, isOnline, threadKey, threadOf } from "../../store/session";
-import { cancelRun, composerDrafts, deleteThread, isDelivering, stageInitialMessage } from "../../store/threads";
+import { cancelRun, composerDrafts, discardUnusedSide, isDelivering, stageInitialMessage } from "../../store/threads";
 import { currentThread, forgePage } from "../../store/selection";
 import type { ThreadRef, ThreadView } from "../../store/types";
 import { openTerminal, pendingTerminalInput, terminalClose, terminalList } from "../../store/terminal";
@@ -200,7 +200,7 @@ async function startSideChat(thread: ThreadView, intent: "draft" | "question" = 
   if (!opening.present() && intent === "draft") {
     setDraft(draftKey, "");
     const side = threadOf(threadId, envId);
-    if (side && emptySideChat(side) && threadKey(side) !== workbenchOwner()) void reportAsync(deleteThread(side));
+    if (side && emptySideChat(side) && threadKey(side) !== workbenchOwner()) void reportAsync(discardUnusedSide(side));
     return;
   }
   batch(() => {
@@ -350,7 +350,7 @@ async function closePanes(targets: WorkbenchPane[]) {
     if (!side || !emptySideChat(side)) continue;
     forgetPane(pane.id);
     setDraft(side, "");
-    void reportAsync(deleteThread(side));
+    void reportAsync(discardUnusedSide(side));
   }
   if (thread) await releaseTerminals(thread, targets.flatMap((pane) => pane.kind === "terminal" ? [pane] : []), restore);
 }

@@ -52,6 +52,19 @@ impl Engine {
         }
     }
 
+    pub(crate) async fn discard_unused_side(&self, thread_id: &ThreadId) -> Result<(), RpcError> {
+        let (_, _reservation) = self.reserve_thread(thread_id).await?;
+        if self.store().discard_unused_side(thread_id)? {
+            self.terminals.close_thread(thread_id);
+            self.browsers.close_thread(thread_id);
+            self.titles().cancel(thread_id);
+            self.hub().publish_env(&EnvEvent::ThreadRemoved {
+                thread_id: thread_id.clone(),
+            });
+        }
+        Ok(())
+    }
+
     pub(crate) async fn delete_thread(
         &self,
         thread_id: &ThreadId,
