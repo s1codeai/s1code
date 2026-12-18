@@ -9267,6 +9267,14 @@ updates.composer:
   en: "%{machine} · %{status}"
   zh-CN: "%{machine} · %{status}"
 
+updates.composerDone:
+  en: "%{machine} updated"
+  zh-CN: "%{machine} 已更新"
+
+updates.lastFailed:
+  en: "Last update failed: %{reason}."
+  zh-CN: "上次更新失败：%{reason}。"
+
 updates.stable:
   en: "Stable"
   zh-CN: "稳定版"
