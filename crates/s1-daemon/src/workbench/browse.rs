@@ -206,8 +206,11 @@ mod tests {
     async fn lists_folders_and_git_markers_with_case_insensitive_prefixes() {
         let temp = tempfile::tempdir().unwrap();
         let base = temp.path();
-        for name in ["zeta10", "Beta", ".config", "bad ", "alpha", "zeta2"] {
+        for name in ["zeta10", "Beta", ".config", "alpha", "zeta2"] {
             std::fs::create_dir(base.join(name)).unwrap();
+        }
+        if !cfg!(windows) {
+            std::fs::create_dir(base.join("bad ")).unwrap();
         }
         std::fs::write(base.join("Beta/.git"), "gitdir: elsewhere").unwrap();
         std::fs::write(base.join("before.txt"), "").unwrap();
