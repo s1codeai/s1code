@@ -265,6 +265,37 @@ string_enum! {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FilesystemBrowseParams {
+    pub partial_path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FilesystemBrowseEntry {
+    pub name: String,
+    pub full_path: String,
+    pub repository: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FilesystemBrowseResult {
+    pub parent_path: String,
+    pub entries: Vec<FilesystemBrowseEntry>,
+}
+
+crate::string_enum! {
+    pub enum FilesystemBrowseFailure {
+        WindowsPathUnsupported => "windows_path_unsupported",
+        CurrentProjectRequired => "current_project_required",
+        ReadDirectoryFailed => "read_directory_failed",
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkspaceEntriesParams {
     pub thread_id: ThreadId,
     #[serde(default)]

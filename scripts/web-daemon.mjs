@@ -272,7 +272,13 @@ function exitWhenWorktreeIsRemoved() {
 
 async function launch() {
   await mkdir(home, { recursive: true });
-  if (persistent) ensurePrivateDir(join(socket, ".."));
+  if (persistent) {
+    ensurePrivateDir(join(socket, ".."));
+  } else {
+    await writeFile(join(home, "settings.json"), JSON.stringify({
+      add_project_base_directory: join(homeRoot, "projects"),
+    }));
+  }
   if (await reachable(port)) throw new Error(`Port ${port} is already in use on loopback`);
   if (stopping) return;
   proxy.listen(port, host);

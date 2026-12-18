@@ -93,15 +93,13 @@ fn access(op: &str) -> Option<Access> {
         | AcpRegistryList::NAME
         | AcpRegistryPrepare::NAME => Access::Scope(Providers),
         SettingsUpdate::NAME => Access::Settings,
-        WorkspaceEntriesList::NAME
+        FilesystemBrowse::NAME
+        | WorkspaceEntriesList::NAME
         | WorkspaceSearchQuery::NAME
         | WorkspaceFileRead::NAME
         | WorkspaceImageRead::NAME
         | ToolOutputImageRead::NAME
         | AttachmentImageRead::NAME
-        | GitDiffGet::NAME
-        | GitCommitsList::NAME
-        | GitActionInfoGet::NAME
         | WorktreeBulkPreview::NAME => Access::Scope(FilesRead),
         _unknown => {
             return terminal_access(op)
@@ -184,7 +182,11 @@ fn source_control_access(op: &str) -> Option<Access> {
         | SourceControlDiscover::NAME
         | SourceControlAppAccessGet::NAME
         | SourceControlLookupRepository::NAME
+        | SourceControlSearchRepositories::NAME
         | SourceControlPublishPreviewGet::NAME => Access::Scope(Read),
+        GitDiffGet::NAME | GitCommitsList::NAME | GitActionInfoGet::NAME => {
+            Access::Scope(FilesRead)
+        }
         ProjectCreateNew::NAME
         | ForgePullRequestGenerateReviewGuide::NAME
         | ThreadLinkPullRequest::NAME
@@ -309,6 +311,8 @@ mod tests {
             (DaemonUpdate::NAME, Scope::Maintain),
             (GitRefsList::NAME, Scope::Read),
             (GitDiffGet::NAME, Scope::FilesRead),
+            (FilesystemBrowse::NAME, Scope::FilesRead),
+            (SourceControlSearchRepositories::NAME, Scope::Read),
             (EditorOpen::NAME, Scope::Operate),
             (WorktreeSetupCancel::NAME, Scope::Operate),
             (BrowserAttach::NAME, Scope::BrowserRead),

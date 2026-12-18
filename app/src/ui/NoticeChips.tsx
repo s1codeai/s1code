@@ -28,11 +28,11 @@ type ChipLook = { frame: string; press: string; text: Tone; icon: Tone };
 
 const looks: Record<ChipState, ChipLook> = {
   reply: { frame: "border-transparent bg-ink", press: "hover:opacity-85 active:opacity-75", text: "on-ink", icon: "on-ink" },
-  action: { frame: "border-line-2", press: "hover:bg-surface-2 active:bg-surface-3", text: "2", icon: "3" },
-  warning: { frame: "border-warning/35", press: "hover:bg-surface-2 active:bg-surface-3", text: "warning", icon: "warning" },
-  busy: { frame: "border-line-2", press: "hover:bg-surface-2 active:bg-surface-3", text: "3", icon: "3" },
-  failed: { frame: "border-destructive/35", press: "hover:bg-surface-2 active:bg-surface-3", text: "destructive", icon: "destructive" },
-  done: { frame: "border-line-2", press: "", text: "2", icon: "success" },
+  action: { frame: "border-line-2 bg-background", press: "hover:bg-surface-2 active:bg-surface-3", text: "2", icon: "3" },
+  warning: { frame: "border-warning/35 bg-background", press: "hover:bg-surface-2 active:bg-surface-3", text: "warning", icon: "warning" },
+  busy: { frame: "border-line-2 bg-background", press: "hover:bg-surface-2 active:bg-surface-3", text: "3", icon: "3" },
+  failed: { frame: "border-destructive/35 bg-background", press: "hover:bg-surface-2 active:bg-surface-3", text: "destructive", icon: "destructive" },
+  done: { frame: "border-line-2 bg-background", press: "", text: "2", icon: "success" },
 };
 
 const marks: Partial<Record<ChipState, IconName>> = { failed: "alert-circle", done: "check" };
@@ -54,7 +54,7 @@ function Lead(props: { chip: NoticeChip }) {
 
 function Chip(props: { chip: NoticeChip }) {
   const look = () => looks[props.chip.state];
-  const frame = () => classes("h-7 min-w-0 max-w-full shrink justify-center rounded-full border pl-2 pr-3", look().frame);
+  const frame = () => classes("pointer-events-auto h-7 min-w-0 max-w-full shrink justify-center rounded-full border pl-2 pr-3", look().frame);
   const tooltip = () => props.chip.tip ? <Tip label={props.chip.tip} placement="top" /> : undefined;
   const label = () => [props.chip.label, props.chip.note].filter(Boolean).join(" ");
   const content = () => (

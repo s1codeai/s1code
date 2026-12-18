@@ -15,6 +15,9 @@ test("developer WebSocket rejects invalid access and resumes a missed turn", { t
   const root = fileURLToPath(new URL("..", import.meta.url));
   const daemon = resolve(root, process.env.CARGO_TARGET_DIR ?? "target", "debug/s1-daemon");
   const home = await mkdtemp("/tmp/s1wstest.");
+  await writeFile(join(home, "settings.json"), JSON.stringify({
+    add_project_base_directory: join(home, "projects"),
+  }));
   const workspace = join(home, "workspace");
   await mkdir(workspace);
   const secret = randomBytes(32).toString("hex");
@@ -221,6 +224,9 @@ test("only a supervised daemon accepts a restart, and it answers before it exits
   const daemon = resolve(root, process.env.CARGO_TARGET_DIR ?? "target", "debug/s1-daemon");
   const home = await mkdtemp("/tmp/s1wsrestart.");
   t.after(() => rm(home, { recursive: true, force: true }));
+  await writeFile(join(home, "settings.json"), JSON.stringify({
+    add_project_base_directory: join(home, "projects"),
+  }));
 
   async function start(flags) {
     const secret = randomBytes(32).toString("hex");

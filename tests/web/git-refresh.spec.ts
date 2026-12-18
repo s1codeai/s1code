@@ -357,7 +357,7 @@ test("changing the draft model and opening the palette reuse the same project re
   });
   await openSeededThread(page);
   await page.getByTestId("nav-new").click();
-  await expect(page.getByTestId("new-worktree-mode")).toBeVisible();
+  await expect(page.getByTestId("new-worktree-toggle")).toBeVisible();
   const first = reads.length;
   await chooseScenario(page, "markdown");
   await committed.promise;

@@ -325,8 +325,8 @@ test("a chat with no workspace still lists the agent's commands and skills", asy
   await app.waitFor("id:composer-input", { timeout: 10000 });
   await app.press("id:nav-new");
   await app.press("id:new-project-menu");
-  await app.press("id:new-no-workspace-local");
-  await app.waitFor("id:new-status-line >> text:No workspace");
+  await app.press("id:new-machine-local");
+  await app.waitFor("id:new-status-line >> text:Choose workspace");
   await app.type("id:new-input", "/");
   await app.waitFor("id:mention-provider-compact");
   expect(app.shows("id:mention-skill-review")).toBe(true);

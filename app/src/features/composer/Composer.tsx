@@ -3,20 +3,20 @@ import { threadModel } from "../../store/models";
 import type { ActionResult, FollowUp, ModelSelectionView } from "../../store/types";
 import { NoticeSlot } from "../../ui/Notice";
 import { NoticeChips, type NoticeChip } from "../../ui/NoticeChips";
-import { computed, signal, View } from "nsh";
+import { cleanup, computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { projectFollowUp } from "../../store/settings";
 import { currentThread } from "../../store/selection";
-import { agentsIn, approvalsFor, canSend, isInterrupted, isOnline, projectOf, threads, agentOf } from "../../store/session";
+import { agentsIn, approvalsFor, canSend, isInterrupted, isOnline, isScratchThread, projectOf, threads, agentOf } from "../../store/session";
 import { failureText } from "../../shared/failures";
 import { resolveApproval, setThreadPlan } from "../../store/threads";
 import { carryIntoDraft, dropFlow, flowKey, flowText, pendingQuestion } from "./questions";
 import { createQuestionFlow } from "./questionFlow";
 import { QuestionActions, QuestionDock } from "./QuestionDock";
 import { report, reportAsync } from "../../shared/feedback";
-import { agentName } from "../../shared/names";
+import { agentName, workspaceName } from "../../shared/names";
 import { hideWorkbench } from "../../shared/panes";
 import { draftAttachments, draftOf, draftsChanged, setDraft, threadDraftKey } from "../../shared/drafts";
 import { BackgroundStatus, userActionChip } from "../thread/BackgroundWork";
@@ -31,6 +31,7 @@ import { armFresh, disarmFresh, freshArm, isClearCommand } from "./fresh";
 import { branchChip, environmentChip, waitingChip, worktreeChip } from "./noticeChips";
 import { ModelPicker, type PickerPanel } from "./ModelPicker";
 import { BranchStatus } from "../workbench/BranchPicker";
+import { PlaceLabel, StatusDivider } from "./PlaceLabel";
 
 export { permissionHint, permissionLabel, permissionModes } from "./permission";
 
@@ -338,11 +339,16 @@ export function Composer(props: { opening?: { draftKey: string; focus: boolean; 
     return [environment, ...asks, worktree(), docked() ? undefined : drift()].filter((chip) => chip !== undefined);
   });
   const fresh = () => !requests.currentId() && freshArm(scope.threadId()) !== undefined;
+  cleanup(() => scope.noticeRoom.set(0));
   return (
     <View testID={id("composer")} class="w-full self-center">
+      <View class="relative z-20 h-0 w-full">
+        <View class="pointer-events-none absolute inset-x-0 bottom-0" onLayout={({ bounds }) => scope.noticeRoom.set(bounds.size.height)}>
+          <NoticeChips chips={chips()} identity={scope.threadId()} testID={id("notice-chips")} />
+        </View>
+      </View>
       <Dock requests={requests} />
       <ComposerUpdateStatus envId={scope.thread()?.envId} identity={scope.threadId()} testID={id("composer-update-status")} />
-      <NoticeChips chips={chips()} identity={scope.threadId()} testID={id("notice-chips")} />
       <View class="w-full">
         <ComposerBar
           envId={props.opening?.envId ?? scope.thread()?.envId ?? scope.envId() ?? ""}
@@ -407,13 +413,18 @@ export function Composer(props: { opening?: { draftKey: string; focus: boolean; 
           statusLeading={
             <>
               <If when={scope.thread()}>
-                {(thread) => <BranchStatus thread={thread()} testID={id("composer-branch-picker")} />}
+                {(thread) => <>
+                  <If when={scope === mainScope}>
+                    <PlaceLabel testID={id("composer-place")} envId={thread().envId} name={workspaceName(projectOf(thread()))} scratch={isScratchThread(thread())} />
+                  </If>
+                  <BranchStatus thread={thread()} testID={id("composer-branch-picker")} leading={scope === mainScope ? <StatusDivider /> : undefined} />
+                </>}
               </If>
               <If when={scope === mainScope}><BackgroundStatus askedFor={waiting.threadId()} /></If>
             </>
           }
           controlsBelow
-          controlsID={id("composer-controls")}
+          controlsTestID={id("composer-controls")}
         />
       </View>
     </View>

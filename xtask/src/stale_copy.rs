@@ -44,9 +44,15 @@ fn joins_word(outside: Option<char>, edge: Option<char>) -> bool {
     outside.is_some_and(char::is_alphanumeric) && edge.is_some_and(char::is_alphanumeric)
 }
 
+fn calls(before: Option<char>, text: &str) -> bool {
+    text.starts_with('(') && before.is_some_and(|c| c.is_alphanumeric() || c == '_')
+}
+
 fn shows(line: &str, text: &str) -> bool {
     line.match_indices(text).any(|(at, _)| {
-        !joins_word(line[..at].chars().next_back(), text.chars().next())
+        let before = line[..at].chars().next_back();
+        !joins_word(before, text.chars().next())
+            && !calls(before, text)
             && !joins_word(
                 line[at + text.len()..].chars().next(),
                 text.chars().next_back(),
@@ -130,6 +136,18 @@ mod tests {
             stale("tests/web/a.spec.ts", source, &retired),
             [
                 "tests/web/a.spec.ts:3: the test expects \"Socket\", which app/locales/app.yml no longer has [stale-copy]. Match the new text or a testID."
+            ]
+        );
+    }
+
+    #[test]
+    fn a_call_argument_matching_a_retired_aside_is_not_copy() {
+        let retired: BTreeSet<String> = ["(remote)".to_owned()].into();
+        let source = "expect(draftOf(remote)).toBe(\"x\");\nawait expect(branch).toHaveText(\"main (remote)\");\n";
+        assert_eq!(
+            stale("app/a.test.ts", source, &retired),
+            [
+                "app/a.test.ts:2: the test expects \"(remote)\", which app/locales/app.yml no longer has [stale-copy]. Match the new text or a testID."
             ]
         );
     }

@@ -35,8 +35,9 @@ use crate::source_control::{
     SourceControlAppAccess, SourceControlAppAccessInput, SourceControlDiscoveryResult,
     SourceControlPublishPreview, SourceControlPublishPreviewInput,
     SourceControlPublishRepositoryInput, SourceControlPublishRepositoryResult,
-    SourceControlRepositoryInfo, SourceControlRepositoryLookupInput, SourceControlSignInInput,
-    SourceControlSignInPrompt, SourceControlSignInResult,
+    SourceControlRepositoryInfo, SourceControlRepositoryLookupInput,
+    SourceControlRepositorySearchInput, SourceControlRepositorySearchResult,
+    SourceControlSignInInput, SourceControlSignInPrompt, SourceControlSignInResult,
 };
 use crate::task::InteractionMode;
 use crate::terminal::{
@@ -45,12 +46,12 @@ use crate::terminal::{
 };
 use crate::version::ProtocolVersion;
 use crate::workbench::{
-    EditorInfo, EditorOpenParams, GitActionInfo, GitCommit, GitCommitMessage,
-    GitCommitMessageParams, GitCommitsParams, GitDiff, GitDiffParams, GitPullResult, GitRefs,
-    GitSummary, ProjectWorktreeRefs, ThreadForkParams, ThreadSelectBranchParams,
-    VcsCreateRefParams, VcsCreateRefResult, VcsListRefsParams, VcsListRefsResult,
-    VcsSwitchRefParams, VcsSwitchRefResult, WorkspaceEntries, WorkspaceEntriesParams,
-    WorkspaceSearch, WorkspaceSearchParams,
+    EditorInfo, EditorOpenParams, FilesystemBrowseParams, FilesystemBrowseResult, GitActionInfo,
+    GitCommit, GitCommitMessage, GitCommitMessageParams, GitCommitsParams, GitDiff, GitDiffParams,
+    GitPullResult, GitRefs, GitSummary, ProjectWorktreeRefs, ThreadForkParams,
+    ThreadSelectBranchParams, VcsCreateRefParams, VcsCreateRefResult, VcsListRefsParams,
+    VcsListRefsResult, VcsSwitchRefParams, VcsSwitchRefResult, WorkspaceEntries,
+    WorkspaceEntriesParams, WorkspaceSearch, WorkspaceSearchParams,
 };
 use crate::worktree::{
     ThreadDeleted, ThreadMoveToWorktreeParams, ThreadMovedToWorktree, WorktreeBulkEntry,
@@ -510,6 +511,8 @@ pub struct ProjectUpdateParams {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectCreateNewParams {
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -878,6 +881,7 @@ op_table! {
     ProjectWorktreeRefsGet = "project.worktree.refs": ProjectRef => ProjectWorktreeRefs;
     ProjectCreateNew = "projects.createNew": ProjectCreateNewParams => ProjectCreateNewResult;
     SourceControlLookupRepository = "sourceControl.lookupRepository": SourceControlRepositoryLookupInput => SourceControlRepositoryInfo;
+    SourceControlSearchRepositories = "sourceControl.searchRepositories": SourceControlRepositorySearchInput => SourceControlRepositorySearchResult;
     SourceControlPublishPreviewGet = "sourceControl.publishPreview": SourceControlPublishPreviewInput => SourceControlPublishPreview;
     SourceControlPublishRepository = "sourceControl.publishRepository": SourceControlPublishRepositoryInput => SourceControlPublishRepositoryResult;
     ProjectCloneStart = "projectClone.start": ProjectCloneStartParams => ProjectCloneStartResult;
@@ -914,6 +918,7 @@ op_table! {
     SecretAnswer = "secret.answer": SecretAnswerParams => Empty;
     CheckpointRollback = "checkpoint.rollback": CheckpointRollbackParams => CheckpointRollbackResult;
 
+    FilesystemBrowse = "filesystem.browse": FilesystemBrowseParams => FilesystemBrowseResult;
     WorkspaceEntriesList = "workspace.entries": WorkspaceEntriesParams => WorkspaceEntries, content;
     WorkspaceSearchQuery = "workspace.search": WorkspaceSearchParams => WorkspaceSearch;
     WorkspaceFileRead = "workspace.file.read": WorkspaceFileParams => WorkspaceFileContent, content;

@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { latest, task, watch } from "../../lib/reactive";
 import { copyText } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
-import { canWriteSourceControl, isOnline, projectOf, threadKey, threadOf } from "../../store/session";
+import { canWriteSourceControl, gitWorktreeOf, isOnline, projectOf, threadKey, threadOf } from "../../store/session";
 import type { BranchActionView, BranchEntryView, BranchFailure, BranchPickerView, ProjectView, ThreadRef, ThreadView } from "../../store/types";
 import { loadBranchPicker, pickBranch } from "../../store/workbench";
 import { CommandPalette, type CommandItem } from "../../ui/CommandPalette";
@@ -15,6 +15,7 @@ import { CapsuleControls } from "../../ui/styles";
 import { Spinner } from "../../ui/motion";
 import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
+import { BranchSlot } from "../composer/PlaceLabel";
 import { canOpenPullRequestThread, openPullRequestThread } from "../newthread/PullRequestThreadDialog";
 
 type PickerTarget = ThreadRef & { anchor: symbol | null };
@@ -109,7 +110,7 @@ export type RefPaletteProps = {
   scope: string | null;
   revision?: string;
   load: (query: string, more: boolean, refresh: boolean) => Promise<BranchPickerView | null>;
-  onChoose: (name: string, create: boolean, remote: boolean) => Promise<boolean>;
+  onChoose: (name: string, create: boolean, remote: boolean, entry?: BranchEntryView) => Promise<boolean>;
   locked: boolean;
   creatable: boolean;
   project?: ProjectView;
@@ -136,12 +137,12 @@ export function RefPalette(props: RefPaletteProps) {
   const selection = signal<string | null>(null);
   const active = latest();
   cleanup(() => { active(); });
-  const selecting = task(async (id: string, name: string, remote: boolean) => {
+  const selecting = task(async (id: string, name: string, remote: boolean, entry?: BranchEntryView) => {
     if (!props.scope || props.locked || (id === createItem && page.loading())) return;
     const current = active();
     selection.set(id);
     try {
-      if (await props.onChoose(name, id === createItem, remote) && current()) props.close();
+      if (await props.onChoose(name, id === createItem, remote, entry) && current()) props.close();
     } finally {
       if (current()) selection.set(null);
     }
@@ -225,7 +226,7 @@ export function RefPalette(props: RefPaletteProps) {
         else {
           const entry = match(id);
           const name = id === createItem ? newRef() : entry?.name;
-          if (name) void selecting(id, name, entry?.remote === true);
+          if (name) void selecting(id, name, entry?.remote === true, id === createItem ? undefined : entry);
         }
       }}
     />
@@ -300,18 +301,23 @@ export function BranchPopover(props: { thread: ThreadView; trigger: (ref: (view:
   );
 }
 
-export function BranchStatus(props: { thread: ThreadView; testID: string }) {
+export function BranchStatus(props: { thread: ThreadView; testID: string; leading?: JSX.Element }) {
   const capsule = CapsuleControls();
+  const trigger = () => (
+    <BranchPopover thread={props.thread} placement="top" fromContext trigger={(ref) =>
+      <View ref={ref} testID={props.testID} accessibilityLabel={t("branchPicker.switch")}
+        class={contextTriggerFrame(capsule)}
+        classList={{ "opacity-40": !canOpenBranchPicker(props.thread), "cursor-pointer hover:bg-surface-2": canOpenBranchPicker(props.thread) }}>
+        <Icon name={gitWorktreeOf(props.thread) ? "worktree" : "branch"} size={14} tone="3" />
+        <Txt size="small" shrink tone="3" lines={1} middle>{props.thread.branchPickerName ?? t("envbar.detached")}</Txt>
+      </View>
+    } />
+  );
   return (
     <If when={props.thread.branchPickerAvailable}>
-      <BranchPopover thread={props.thread} placement="top" fromContext trigger={(ref) =>
-        <View ref={ref} testID={props.testID} accessibilityLabel={t("branchPicker.switch")}
-          class={contextTriggerFrame(capsule)}
-          classList={{ "opacity-40": !canOpenBranchPicker(props.thread), "cursor-pointer hover:bg-surface-2": canOpenBranchPicker(props.thread) }}>
-          <Icon name="branch" size={14} tone="3" />
-          <Txt size="small" shrink tone="3" lines={1} middle>{props.thread.branchPickerName ?? t("envbar.detached")}</Txt>
-        </View>
-      } />
+      <If when={props.leading} else={trigger()}>
+        {(leading) => <>{leading()}<BranchSlot>{trigger()}</BranchSlot></>}
+      </If>
     </If>
   );
 }

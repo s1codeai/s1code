@@ -129,7 +129,7 @@ export function ComposerBar(props: {
   autoFocus?: boolean;
   statusLeading?: JSX.Element;
   controlsBelow?: boolean;
-  controlsID?: string;
+  controlsTestID?: string;
   roomy?: boolean;
   actions?: () => JSX.Element;
   insertion?: { id: number; text: string };
@@ -451,8 +451,8 @@ export function ComposerBar(props: {
           </View>
         </Frame>
         <If when={props.controlsBelow}>
-          <View testID={props.controlsID} class="mt-1 h-6 w-full flex-row items-center justify-end gap-1" style={{ paddingHorizontal: composerInset }}>
-            <View class="min-w-0 flex-1 flex-row gap-1">
+          <View testID={props.controlsTestID} class="mt-1 h-6 w-full flex-row items-center justify-end gap-1" style={{ paddingHorizontal: composerInset }}>
+            <View class="min-w-0 flex-1 flex-row items-center gap-1">
               {props.statusLeading}
             </View>
             <View class="min-w-0 shrink">
