@@ -56,12 +56,12 @@ fn projected_items(
 ) -> StoreResult<(Vec<Item>, bool)> {
     let (sql, window) = match before {
         None => (
-            "SELECT payload_json, turn_id, kind FROM thread_items WHERE thread_id = ?1
+            "SELECT payload_json, turn_id, kind, first_seq FROM thread_items WHERE thread_id = ?1
                   ORDER BY first_seq DESC LIMIT ?2",
             HistoryWindow::RECENT,
         ),
         Some(_) => (
-            "SELECT payload_json, turn_id, kind FROM thread_items WHERE thread_id = ?1 AND first_seq < ?3
+            "SELECT payload_json, turn_id, kind, first_seq FROM thread_items WHERE thread_id = ?1 AND first_seq < ?3
                       ORDER BY first_seq DESC LIMIT ?2",
             HistoryWindow::EARLIER,
         ),
@@ -82,22 +82,28 @@ fn projected_items(
         Some(seq) => statement.query(params![thread.as_str(), count, seq])?,
         None => statement.query(params![thread.as_str(), count])?,
     };
-    let mut candidates: Vec<(String, TurnId, bool)> = Vec::new();
+    let mut candidates: Vec<(String, TurnId, bool, u64)> = Vec::new();
     while let Some(row) = rows.next()? {
         let kind: String = row.get(2)?;
-        candidates.push((row.get(0)?, row.id::<TurnId>(1)?, kind == "user_msg"));
+        candidates.push((
+            row.get(0)?,
+            row.id::<TurnId>(1)?,
+            kind == "user_msg",
+            row.unsigned(3)?,
+        ));
     }
-    let holds_prompt = compact && candidates.iter().any(|(_, _, prompt)| *prompt);
+    let holds_prompt = compact && candidates.iter().any(|(_, _, prompt, _)| *prompt);
     let limit = window.row_limit(limit, holds_prompt) as usize;
     let mut items = Vec::new();
     let mut prompts = window.turns();
     let mut bytes = 0;
     let mut buffer = Vec::new();
-    for (json, turn, _) in candidates {
+    for (json, turn, _, ordinal) in candidates {
         if items.len() >= limit || (prompts.full() && !prompts.includes(&turn)) {
             return Ok((items, true));
         }
         let mut item: Item = serde_json::from_str(&json)?;
+        item.ordinal = Some(ordinal);
         tool_images::project_item(&mut item);
         if compact {
             item.compact_command();
@@ -145,7 +151,7 @@ impl TimelineReader<'_> {
         let Ok(after) = i64::try_from(after_seq) else {
             return Ok(None);
         };
-        let raw = {
+        let (raw, ordinals) = {
             let conn = self.0;
             let last: i64 = conn.query_row(
                 "SELECT last_seq FROM threads WHERE thread_id = ?1",
@@ -156,22 +162,32 @@ impl TimelineReader<'_> {
                 return Ok((after == last).then(Vec::new));
             }
             let mut select = conn.prepare_cached(
-                "SELECT seq, octet_length(payload_json), payload_json FROM thread_events
-                 WHERE thread_id = ?1 AND seq > ?2 ORDER BY seq LIMIT (?3 + 1)",
+                "SELECT e.seq, octet_length(e.payload_json), e.payload_json, i.first_seq
+                 FROM thread_events e LEFT JOIN thread_items i
+                   ON i.thread_id = e.thread_id AND i.item_id = e.item_id
+                 WHERE e.thread_id = ?1 AND e.seq > ?2 ORDER BY e.seq LIMIT (?3 + 1)",
             )?;
             let mut rows = select.query(params![thread.as_str(), after, limit])?;
             let mut bytes = 0;
             let mut raw = Vec::new();
+            let mut ordinals = Vec::new();
             while let Some(row) = rows.next()? {
                 bytes += row.unsigned(1)? as usize + 96;
                 if raw.len() == limit as usize || bytes > REPLAY_BYTES {
                     return Ok(None);
                 }
                 raw.push((row.unsigned(0)?, row.get(2)?));
+                ordinals.push(row.get::<_, Option<i64>>(3)?.map(row::from_db));
             }
-            raw
+            (raw, ordinals)
         };
-        decode_events(raw).map(Some)
+        let mut events = decode_events(raw)?;
+        for ((_, event), ordinal) in events.iter_mut().zip(ordinals) {
+            if let Some(item) = event.item_mut() {
+                item.ordinal = ordinal;
+            }
+        }
+        Ok(Some(events))
     }
 
     pub(crate) fn snapshot_page(
@@ -224,6 +240,17 @@ impl TimelineReader<'_> {
         let (mut items, has_more) = projected_items(conn, thread, Some(anchor), limit, compact)?;
         items.reverse();
         Ok((items, has_more))
+    }
+
+    pub(crate) fn item_ordinal(&self, thread: &ThreadId, item: &str) -> StoreResult<Option<u64>> {
+        Ok(self
+            .0
+            .query_row(
+                "SELECT first_seq FROM thread_items WHERE thread_id = ?1 AND item_id = ?2",
+                params![thread.as_str(), item],
+                |r| r.unsigned(0),
+            )
+            .optional()?)
     }
 }
 
@@ -380,6 +407,10 @@ impl Store {
         compact: bool,
     ) -> StoreResult<(Vec<Item>, bool)> {
         self.read_timeline(|reader| reader.history_page(thread, before_item, limit, compact))
+    }
+
+    pub(crate) fn item_ordinal(&self, thread: &ThreadId, item: &str) -> StoreResult<Option<u64>> {
+        self.read_timeline(|reader| reader.item_ordinal(thread, item))
     }
 
     pub fn item(&self, thread: &ThreadId, item_id: &ItemId) -> StoreResult<Option<Item>> {

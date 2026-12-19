@@ -841,6 +841,7 @@ fn plan_item(
         body: ItemBody::Plan { entries },
         created_at: at,
         updated_at: at,
+        ordinal: None,
     }
 }
 

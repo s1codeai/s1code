@@ -63,6 +63,8 @@ pub struct Item {
     pub body: ItemBody,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ordinal: Option<u64>,
 }
 
 impl Item {
@@ -75,6 +77,7 @@ impl Item {
             body,
             created_at: at,
             updated_at: at,
+            ordinal: None,
         }
     }
 
@@ -526,6 +529,7 @@ mod tests {
             },
             created_at: 10,
             updated_at: 11,
+            ordinal: None,
         };
         let value = serde_json::to_value(&item).unwrap();
         assert_eq!(value["kind"], "edit_diff");

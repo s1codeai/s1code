@@ -83,6 +83,7 @@ impl QueuedMessage {
                 at
             },
             updated_at: at,
+            ordinal: None,
         }
     }
 }

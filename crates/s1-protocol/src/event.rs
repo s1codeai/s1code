@@ -160,6 +160,19 @@ impl ThreadEvent {
         }
     }
 
+    pub fn item_mut(&mut self) -> Option<&mut Item> {
+        match self {
+            Self::UserMsg { item }
+            | Self::AgentMsg { item }
+            | Self::Thought { item }
+            | Self::Plan { item }
+            | Self::Item { item }
+            | Self::ContextReset { item }
+            | Self::System { item } => Some(item),
+            _ => None,
+        }
+    }
+
     pub fn item_id(&self) -> Option<&ItemId> {
         match self {
             Self::AgentDelta { item_id, .. } | Self::QueuedMessageRemoved { item_id } => {

@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use s1_protocol::ops::{HistoryWindow, ThreadSubscribeParams, ThreadSubscription, TimelineParams};
@@ -89,6 +90,9 @@ pub(super) fn open_thread(
 pub(super) struct ThreadOutput {
     out: mpsc::Sender<StreamPacket>,
     lagged: Arc<Notify>,
+    store: Arc<Store>,
+    thread: ThreadId,
+    ordinals: HashMap<String, u64>,
     compact: bool,
     combine: bool,
     pending: Option<EventFrame>,
@@ -99,11 +103,15 @@ impl ThreadOutput {
     pub(super) fn new(
         out: mpsc::Sender<StreamPacket>,
         lagged: Arc<Notify>,
+        store: Arc<Store>,
         params: &TimelineParams<ThreadSubscribeParams>,
     ) -> Self {
         Self {
             out,
             lagged,
+            store,
+            thread: params.read.thread_id.clone(),
+            ordinals: HashMap::new(),
             compact: params.compact_commands,
             combine: params.coalesce_events,
             pending: None,
@@ -144,7 +152,52 @@ impl ThreadOutput {
             item.compact_command();
             frame = EventFrame::thread(thread, frame.seq, &ThreadEvent::Item { item });
         }
+        self.place(&mut frame).await;
         self.out.send(StreamPacket::Event(frame)).await.is_ok()
+    }
+
+    async fn place(&mut self, frame: &mut EventFrame) {
+        let Some(item) = frame
+            .event
+            .get_mut("item")
+            .and_then(serde_json::Value::as_object_mut)
+        else {
+            return;
+        };
+        let Some(id) = item
+            .get("item_id")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned)
+        else {
+            return;
+        };
+        if let Some(ordinal) = item.get("ordinal").and_then(serde_json::Value::as_u64) {
+            self.ordinals.insert(id, ordinal);
+            return;
+        }
+        let ordinal = match self.ordinals.get(&id) {
+            Some(ordinal) => Some(*ordinal),
+            None => self.look_up(&id).await,
+        };
+        if let Some(ordinal) = ordinal {
+            item.insert("ordinal".into(), ordinal.into());
+            self.ordinals.insert(id, ordinal);
+        }
+    }
+
+    async fn look_up(&self, id: &str) -> Option<u64> {
+        let (store, thread, item) = (self.store.clone(), self.thread.clone(), id.to_owned());
+        match crate::engine::blocking(move || store.item_ordinal(&thread, &item)).await {
+            Ok(Ok(ordinal)) => ordinal,
+            Ok(Err(error)) => {
+                tracing::error!(thread = %self.thread, item = id, %error, "reading item position failed");
+                None
+            }
+            Err(error) => {
+                tracing::error!(thread = %self.thread, item = id, %error, "item position worker failed");
+                None
+            }
+        }
     }
 
     async fn replay(&mut self, id: &ThreadId, cursor: &mut u64, events: Replay) -> bool {
@@ -331,8 +384,8 @@ mod tests {
             compact_commands: true,
             coalesce_events: true,
         };
-        let output = ThreadOutput::new(tx, Arc::default(), &params);
         let store = Arc::new(Store::open_in_memory().unwrap());
+        let output = ThreadOutput::new(tx, Arc::default(), store.clone(), &params);
         let forwarding = tokio::spawn(forward_thread(store, id.clone(), live, 0, vec![], output));
         source.send(text(1, "First")).unwrap();
         let StreamPacket::Event(first) = received.recv().await.unwrap() else {
@@ -364,5 +417,72 @@ mod tests {
             assert_eq!(frame, expected);
         }
         assert!(received.recv().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn live_items_carry_the_position_of_their_first_event() {
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let project = store.create_project("/w", "w", None, 1).unwrap();
+        let thread = store
+            .create_thread(crate::store::fixtures::new_thread(project.project_id), 1)
+            .unwrap();
+        let id = thread.thread_id;
+        let turn = TurnId::new();
+        let mut plan = Item::new(
+            turn.clone(),
+            ItemStatus::Running,
+            ItemBody::Plan { entries: vec![] },
+            2,
+        );
+        let placed = store
+            .append(&id, &ThreadEvent::for_item(plan.clone()), 2)
+            .unwrap();
+        let answer = Item::new(
+            turn,
+            ItemStatus::Completed,
+            ItemBody::AgentMsg {
+                text: "done".into(),
+            },
+            3,
+        );
+        let cursor = store
+            .append(&id, &ThreadEvent::for_item(answer), 3)
+            .unwrap();
+        plan.status = ItemStatus::Completed;
+        let settled = store
+            .append(&id, &ThreadEvent::for_item(plan.clone()), 4)
+            .unwrap();
+        let (source, live) = broadcast::channel(4);
+        let (tx, mut received) = mpsc::channel(4);
+        let params = TimelineParams {
+            read: ThreadSubscribeParams {
+                thread_id: id.clone(),
+                after_seq: Some(cursor),
+            },
+            compact_commands: true,
+            coalesce_events: true,
+        };
+        let output = ThreadOutput::new(tx, Arc::default(), store.clone(), &params);
+        let forwarding = tokio::spawn(forward_thread(
+            store,
+            id.clone(),
+            live,
+            cursor,
+            vec![],
+            output,
+        ));
+        source
+            .send(EventFrame::thread(
+                id,
+                settled,
+                &ThreadEvent::for_item(plan),
+            ))
+            .unwrap();
+        drop(source);
+        forwarding.await.unwrap();
+        let StreamPacket::Event(frame) = received.recv().await.unwrap() else {
+            panic!("missing plan")
+        };
+        assert_eq!(frame.event["item"]["ordinal"], placed);
     }
 }

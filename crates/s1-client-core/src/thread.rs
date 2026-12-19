@@ -580,7 +580,7 @@ impl ThreadState {
         len != self.queued.len()
     }
 
-    fn upsert(&mut self, item: Item) -> ThreadChange {
+    fn upsert(&mut self, mut item: Item) -> ThreadChange {
         let echo = self.outbox.reconcile(&item);
         let replaced = echo.is_some();
         let (claimed, outbox_freed) =
@@ -602,9 +602,22 @@ impl ThreadState {
         let queue_changed =
             matches!(item.body, ItemBody::UserMsg { .. }) && self.dequeue(&item.item_id);
         let id = item.item_id.clone();
+        let known = self.items.get(&id).map(|known| known.ordinal);
+        if let Some(ordinal) = known {
+            item.ordinal = item.ordinal.or(ordinal);
+        } else if self.precedes_loaded(&item) {
+            return ThreadChange {
+                list_changed: replaced,
+                queue_changed,
+                claimed,
+                outbox_freed,
+                ..ThreadChange::default()
+            };
+        }
+        let ordinal = item.ordinal;
         let added = self.items.insert(id.clone(), item).is_none();
         if added {
-            self.order.push(id.clone());
+            self.place(id.clone(), ordinal);
         }
         ThreadChange {
             queue_changed,
@@ -612,6 +625,36 @@ impl ThreadState {
             outbox_freed,
             ..ThreadChange::item(&id, added || replaced)
         }
+    }
+
+    fn precedes_loaded(&self, item: &Item) -> bool {
+        let first = self
+            .order
+            .first()
+            .and_then(|id| self.items.get(id)?.ordinal);
+        self.has_more_before
+            && item
+                .ordinal
+                .zip(first)
+                .is_some_and(|(ordinal, first)| ordinal < first)
+    }
+
+    fn place(&mut self, id: ItemId, ordinal: Option<u64>) {
+        let at = ordinal.map_or(self.order.len(), |ordinal| {
+            self.order
+                .iter()
+                .rposition(|known| {
+                    self.items
+                        .get(known)
+                        .and_then(|item| item.ordinal)
+                        .is_none_or(|placed| placed < ordinal)
+                })
+                .map_or(0, |index| index + 1)
+        });
+        if self.hidden > 0 && at <= self.hidden {
+            self.hidden += 1;
+        }
+        self.order.insert(at, id);
     }
 
     fn append_delta(
@@ -648,6 +691,7 @@ impl ThreadState {
             body,
             created_at: 0,
             updated_at: 0,
+            ordinal: None,
         })
     }
 }
@@ -740,7 +784,53 @@ mod tests {
             body: ItemBody::AgentMsg { text: text.into() },
             created_at: 1,
             updated_at: 1,
+            ordinal: None,
         }
+    }
+
+    #[test]
+    fn an_item_learned_late_takes_the_place_its_ordinal_gives_it() {
+        let turn = TurnId::from_raw("trn_1");
+        let placed = |id: &str, ordinal| Item {
+            ordinal: Some(ordinal),
+            ..msg(id, &turn, id)
+        };
+        let ids = |state: &ThreadState| -> Vec<String> {
+            state.item_ids().iter().map(|id| id.to_string()).collect()
+        };
+        let window = |has_more| ThreadSubscription::Snapshot {
+            snapshot_seq: 30,
+            items: vec![placed("a", 10), placed("b", 20)],
+            turns: vec![],
+            has_more,
+            git_action_progress: vec![],
+        };
+        let mut state = ThreadState::default();
+        state.apply_subscription(window(true));
+        state.apply(33, ThreadEvent::for_item(placed("d", 32)));
+        state.apply(34, ThreadEvent::for_item(placed("c", 31)));
+        let settled = state.apply(35, ThreadEvent::for_item(placed("plan", 5)));
+        assert!(!settled.list_changed);
+        assert!(state.item(&ItemId::from_raw("plan")).is_none());
+        assert_eq!(ids(&state), ["a", "b", "c", "d"]);
+        state.prepend_history(vec![placed("plan", 5)], vec![], false);
+        assert_eq!(ids(&state), ["plan", "a", "b", "c", "d"]);
+        state.apply(36, ThreadEvent::for_item(msg("old-host", &turn, "")));
+        assert_eq!(ids(&state).last().map(String::as_str), Some("old-host"));
+        state.apply(37, ThreadEvent::for_item(msg("c", &turn, "unplaced")));
+        assert_eq!(
+            state.item(&ItemId::from_raw("c")).unwrap().ordinal,
+            Some(31)
+        );
+
+        let mut whole = ThreadState::default();
+        whole.apply_subscription(window(false));
+        assert!(
+            whole
+                .apply(31, ThreadEvent::for_item(placed("plan", 5)))
+                .list_changed
+        );
+        assert_eq!(ids(&whole), ["plan", "a", "b"]);
     }
 
     #[test]
