@@ -42,7 +42,6 @@ for (const locale of ["en", "zh-CN"]) {
     await app.screenshot(`app/shots/repository-publish-after-${locale}.png`);
     await app.submit("id:publish-repository-name");
     await app.waitFor("id:publish-repository-dialog", { state: "gone", timeout: 15000 });
-    await app.waitFor("id:toast-action");
     await app.screenshot(`app/shots/repository-published-after-${locale}.png`);
 
     await app.press("id:nav-add-project");

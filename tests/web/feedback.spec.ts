@@ -217,7 +217,8 @@ test("a prepared update waits across settings and can be activated once from sea
   await id("nav-search").click();
   await id("search-command").getByRole("textbox").fill("Check for updates");
   await id("search-dialog").getByText("Restart and update", { exact: true }).click();
-  await expect(id("toast")).toContainText("Updated s1code to 9.1.0.");
+  await expect(id("sidebar-updates")).not.toHaveAccessibleName("Restart and update");
+  await expect(id("toast")).toHaveCount(0);
   await expect(id("confirm-dialog")).toHaveCount(0);
 });
 

@@ -27,7 +27,6 @@ function writeDraft(key: string, url: string, number: number, message: string) {
 export function addToComposer(thread: ThreadView, url: string, number: number, message: string) {
   writeDraft(composerDrafts.key(thread.envId, thread.threadId), url, number, message);
   requestDraftFocus(thread);
-  showToast(() => t("review.addedTo", { title: thread.title }), { tone: "success", detail: () => t("review.checkComposer") });
 }
 
 export function openReviewDraft(target: ForgeTargetView, url: string, message: string, checkout?: PullRequestCheckoutView) {
@@ -41,8 +40,6 @@ export function openReviewDraft(target: ForgeTargetView, url: string, message: s
     else resumeNewChat(target);
     writeDraft(newThreadKey(), url, target.number, message);
   });
-  showToast(() => checkout ? t("review.worktreeReady") : t("review.addedTo", { title: project.name }),
-    { tone: "success", detail: () => t("review.checkComposer") });
 }
 
 function threadText(thread: ReviewThreadView) {

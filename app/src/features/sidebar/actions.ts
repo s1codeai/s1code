@@ -77,10 +77,7 @@ export async function deleteWithConfirm(thread: ThreadView) {
     action: t("worktree.remove"),
     destructive: true,
   });
-  if (!remove) {
-    showToast(() => t("worktree.keptAfterDelete"));
-    return;
-  }
+  if (!remove) return;
   const removed = await removeWorktree(worktree, thread.envId);
   if (removed?.outcome !== "removed") {
     showToast(() => removed?.detail || protectionText(removed?.reason) || t("worktree.operationFailed"), { tone: "error" });

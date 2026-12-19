@@ -223,10 +223,8 @@ test("Automatic pull respects the project override and reports the fast-forward"
 
     await menu.hover();
     await id("workspace-auto-pull-default").click();
-    const toast = id("toast");
-    await expect(toast.getByText("Pulled repo", { exact: true })).toBeVisible();
-    await expect(toast.getByText("Updated main from origin/main", { exact: true })).toBeVisible();
-    expect(git(root, "rev-parse", "HEAD")).toBe(advanced);
+    await expect.poll(() => git(root, "rev-parse", "HEAD")).toBe(advanced);
+    await expect(id("toast")).toHaveCount(0);
   } finally {
     const restored = await call(origin, "settings.update", {
       default_auto_pull: false, project_auto_pull: { project_id: project.project_id, enabled: null },

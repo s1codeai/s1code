@@ -1,7 +1,7 @@
 import { signal } from "nsh";
 import { t } from "nsh/i18n";
 import { later } from "../../lib/timers";
-import { joinParts, tn } from "../../i18n/format";
+import { joinParts } from "../../i18n/format";
 import { dismissUpdates, onUpdateRunFinished, type AppUpgrade } from "../../store/updates";
 import type { UpdateRunView } from "../../store/types";
 import { showToast } from "../../ui/Toast";
@@ -31,27 +31,11 @@ export function runFailures(run: UpdateRunView): string[] {
   return [...machines, ...app];
 }
 
-function runResult(run: UpdateRunView): string {
-  if (run.failed) return run.agentsUpdated || run.daemonsUpdated || run.desktopsUpdated ? t("updates.partial") : t("updates.progress.failed");
-  if (run.appTarget) return t("updates.appInstalled", { version: run.appTarget });
-  const environments = run.desktopsUpdated + run.daemonsUpdated;
-  if (run.agentsUpdated && environments) {
-    return t("updates.resultMixed", {
-      agents: tn("updates.resultAgents", run.agentsUpdated),
-      environments: tn("updates.resultEnvironments", environments),
-    });
-  }
-  if (run.agentsUpdated) return t("updates.resultUpdated", { targets: tn("updates.resultAgents", run.agentsUpdated) });
-  if (environments) return t("updates.resultUpdated", { targets: tn("updates.resultEnvironments", environments) });
-  return run.detached ? t("updates.detached") : t("updates.nothingInstalled");
-}
-
 export function announceUpgrade(upgrade: AppUpgrade) {
   if (!upgrade.verified) {
     showToast(() => t("updates.failure.wrongAppVersion"), { tone: "error" });
     return;
   }
-  showToast(() => t("updates.appInstalled", { version: upgrade.version }), { tone: "success" });
   if (!upgrade.failed) {
     markUpdated();
     return;
@@ -62,13 +46,8 @@ export function announceUpgrade(upgrade: AppUpgrade) {
 
 export function watchUpdateResults() {
   onUpdateRunFinished((run) => {
-    if (run.failed) {
-      showToast(() => runResult(run), { key: failureToast, tone: "error", detail: () => joinParts(runFailures(run)) });
-      return;
-    }
-    const installed = run.agentsUpdated || run.daemonsUpdated || run.desktopsUpdated || run.appTarget;
-    if (installed) markUpdated();
-    showToast(() => runResult(run), { tone: installed ? "success" : "info" });
+    if (run.failed) return;
+    if (run.agentsUpdated || run.daemonsUpdated || run.desktopsUpdated || run.appTarget) markUpdated();
     dismissUpdates();
   });
 }

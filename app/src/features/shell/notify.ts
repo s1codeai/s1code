@@ -11,7 +11,7 @@ import { agentName } from "../../shared/names";
 import { failureText } from "../../shared/failures";
 import { watchReviewGuides } from "../../store/reviewGuides";
 import { showToast } from "../../ui/Toast";
-import { guideKey, shownGuide } from "../forge/guide/writer";
+import { guideKey } from "../forge/guide/writer";
 import { requestedPullRequest } from "../forge/targets";
 import { selectSection } from "../workbench/pullRequestStatus";
 import { openForgePage } from "./navigation";
@@ -131,7 +131,7 @@ export function watchGuideNotifications(reveal: () => void, desktop: boolean) {
     const target = run.target;
     const key = guideKey(target);
     const enabled = () => settingsIn(target.envId).reviewGuidesEnabled;
-    if (!enabled() || (windowFocused() && shownGuide() === key)) return;
+    if (!enabled()) return;
     const success = run.status === "ready";
     const title = () => success ? t("guide.ready") : t("guide.failed");
     const body = () => t("forge.crumb", { repository: target.repository, key: t("pr.number", { number: target.number }) });
@@ -142,18 +142,11 @@ export function watchGuideNotifications(reveal: () => void, desktop: boolean) {
       requestedPullRequest.set({ url: `https://${target.host}/${target.repository}/pull/${target.number}`, guideTarget: target });
       openForgePage("pullRequests");
     };
-    const toast = () => showToast(title, { key: id, tone: success ? "success" : "error", detail: body,
-      action: { label: () => t("guide.open"), onPress: open } });
-    if (!desktop || windowFocused() || !prefs().notifyDone) return toast();
+    if (!desktop || windowFocused() || !prefs().notifyDone) return;
     void permitted().then(async (ok) => {
-      if (!ok) return toast();
+      if (!ok) return;
       actions.set(id, open);
-      try {
-        await Notifications.show({ id, title: title(), body: body() });
-      } catch {
-        actions.delete(id);
-        toast();
-      }
+      await Notifications.show({ id, title: title(), body: body() }).catch(() => actions.delete(id));
     });
   });
   if (desktop) Notifications.on("press", ({ id }) => {

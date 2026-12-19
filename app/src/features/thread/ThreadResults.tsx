@@ -55,7 +55,6 @@ export function ThreadResults(props: { children: JSX.Element }) {
     const label = titleLine.length > 80 ? "…" + titleLine.slice(-79).replace(/^[\uDC00-\uDFFF]/, "") : titleLine;
     const added = appendDraftContext(target, { kind: "result", version: 1, contextId: "", label, itemId, format, text });
     if (!added) return report({ ok: false, code: "invalidParams" });
-    if (text !== value) showToast(() => t("result.shortened"), { key: "result-shortened" });
     requestDraftFocus(target);
   };
   return (

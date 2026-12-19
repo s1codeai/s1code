@@ -42,8 +42,7 @@ export function copyFailed() {
 
 export function copyText(text: string) {
   void writeClipboard(text).then((ok) => {
-    if (ok) showToast(() => t("toast.copied"), { tone: "success", key: "copy" });
-    else copyFailed();
+    if (!ok) copyFailed();
   });
 }
 

@@ -147,7 +147,7 @@ export function usePullRequestSpeedActions(
     cancel();
     if (batch.length) {
       const count = results.filter(Boolean).length;
-      showToast(() => t("review.closedBatch", { count, total: batch.length }), { tone: count ? "success" : "error" });
+      if (count < batch.length) showToast(() => t("review.closedBatch", { count, total: batch.length }), { tone: "error" });
       refresh();
     }
   };

@@ -19,7 +19,7 @@ for (const locale of ["en", "zh-CN"]) {
   });
 }
 
-test("copy buttons confirm in place and repeated copies replace one toast", async () => {
+test("copies confirm in place and never raise a toast", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.hover("id:copy-answer");
@@ -28,14 +28,10 @@ test("copy buttons confirm in place and repeated copies replace one toast", asyn
   expect(app.clipboard()).toContain("Fixed.");
   expect(app.shows("id:toast")).toBe(false);
   await app.waitUntil(() => app.accessibility("id:copy-answer")?.label === "Copy", { timeout: 4000 });
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    await app.rightClick("id:sidebar >> text:fix parser");
-    await app.press("id:thread-menu-copy");
-    await app.waitFor("id:toast >> text:Copied");
-  }
-  expect(app.count("id:toast")).toBe(1);
-  expect(app.shows("id:toast-icon-success")).toBe(true);
-  expect(app.clipboard()).toBe("fix parser");
+  await app.rightClick("id:sidebar >> text:fix parser");
+  await app.press("id:thread-menu-copy");
+  await app.waitUntil(() => app.clipboard() === "fix parser");
+  expect(app.shows("id:toast")).toBe(false);
 });
 
 test("icon-only buttons and menu triggers show their label as a tooltip", async () => {

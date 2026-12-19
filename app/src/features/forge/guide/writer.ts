@@ -1,4 +1,4 @@
-import { computed, resource, signal } from "nsh";
+import { computed, resource } from "nsh";
 import { t } from "nsh/i18n";
 import { task, watch } from "../../../lib/reactive";
 import { toggleWorkbenchMaximized, workbenchIsMaximized } from "../../../shared/panes";
@@ -12,8 +12,6 @@ import { reviewEntryKey } from "../targets";
 export function guideKey(target: ForgeTargetView) {
   return reviewEntryKey({ kind: "pullRequests", target, url: "" });
 }
-
-export const shownGuide = signal<string | null>(null);
 
 const failures: Record<GuideFailure, () => string> = {
   headChanged: () => t("guide.failure.changed"),
@@ -62,10 +60,8 @@ export function useGuideWriter(
   const disabled = () => write.busy() || blocked();
   watch(computed(() => active() ? key() : null), (visible) => {
     if (!visible) return;
-    shownGuide.set(visible);
     if (props.onMaximize) props.onMaximize();
     else if (!workbenchIsMaximized()) toggleWorkbenchMaximized();
-    return () => { if (shownGuide() === visible) shownGuide.set(null); };
   });
   return { allowed, guide, failure, write, running, disabled, unavailable, stale,
     loading: data.loading, retry: data.refetch, error: () => !source() || !!current()?.error || !!data.error(),
