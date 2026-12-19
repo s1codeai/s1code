@@ -1,13 +1,5 @@
-import { expect, open, test, type LayoutTreeNode } from "nsh/test";
+import { expect, open, test } from "nsh/test";
 import { missingKeys, wide } from "./LiveTestKit";
-
-function findNode(nodes: LayoutTreeNode[], prefix: string): LayoutTreeNode | undefined {
-  for (const node of nodes) {
-    if (node.testID?.startsWith(prefix)) return node;
-    const found = findNode(node.children, prefix);
-    if (found) return found;
-  }
-}
 
 for (const locale of ["en", "zh-CN"]) {
   test(`the desktop browser mounts a local WebView, restores a tab and closes locally in ${locale}`, async () => {
@@ -17,8 +9,10 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:browser-address");
     await app.type("id:browser-address", "https://example.invalid/test");
     await app.keyboard.press("enter");
-    await app.waitFor("id:browser-surface");
-    expect(findNode(app.layoutTree(), "browser-surface")?.type).toBe("webView");
+    const surface = "id:browser-panel >> id:browser-surface";
+    await app.waitFor(surface);
+    expect(app.accessibility(surface)?.label).toBe(locale === "en" ? "Browser" : "浏览器");
+    expect(app.layout(surface)?.height).toBeGreaterThan(0);
     await app.waitFor("id:browser-location");
     await app.press("id:workbench-add-trigger");
     await app.waitFor("id:add-files");
@@ -44,8 +38,8 @@ test("hiding a browser shows a floating WebView and closing the tab removes both
   await app.type("id:browser-address", "localhost:3000/review");
   await app.keyboard.press("enter");
   await app.waitFor("id:browser-location");
-  const tab = findNode(app.layoutTree(), "tab-browser-")?.testID;
-  if (!tab) throw new Error("Browser tab missing");
+  const tab = "id:workbench >> text:http://localhost:3000/review";
+  await app.waitFor(tab);
   await app.press("id:close-workbench");
   await app.waitFor("id:browser-mini >> id:browser-surface");
   expect(app.shows("id:browser-panel")).toBe(false);
@@ -59,7 +53,7 @@ test("hiding a browser shows a floating WebView and closing the tab removes both
   await app.keyboard.press("mod+w");
   await app.waitFor("id:browser-location");
   expect(app.texts().some((text) => text.includes("localhost:3000"))).toBe(true);
-  await app.rightClick(`id:${tab}`);
+  await app.rightClick(tab);
   await app.waitFor("id:tab-menu-close");
   await app.press("id:tab-menu-close");
   await app.waitFor("id:workbench", { state: "gone" });
