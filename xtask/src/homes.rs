@@ -1393,6 +1393,15 @@ const HOMES: &[Home] = &[
         homes: &["app/src/store/session.ts"],
         fix: "ask `localOnline()`",
     },
+    Home {
+        name: "settle-state",
+        pattern: r"\bsettled_override\s*=\s*Some\(",
+        scan: &["crates/s1-daemon/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-daemon/src/engine/settle.rs"],
+        fix: "change the settled state with `settled` or `unsettle` from engine/settle.rs",
+    },
 ];
 
 static TEST_MODULE: LazyLock<Regex> = LazyLock::new(|| {
@@ -1689,6 +1698,11 @@ mod tests {
                 "history-window",
                 "struct HistoryWindow {}",
                 "let size = HistoryWindow::RECENT.items;",
+            ),
+            (
+                "settle-state",
+                "organization.settled_override = Some(SettledOverride::Active);",
+                "let organization = settled(current.organization.clone(), now);",
             ),
             (
                 "claude-session-files",

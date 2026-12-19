@@ -985,7 +985,7 @@ more.rename:
   en: "Rename"
   zh-CN: "重命名"
 
-more.archive:
+thread.markDone:
   en: "Mark as done"
   zh-CN: "标为完成"
 
@@ -1699,6 +1699,21 @@ failure.hasRunningChildren:
   en: "This chat has running subagents. Wait for them or stop them before marking it done."
   zh-CN: "这个对话还有运行中的子任务。请等它们结束或先停止，再标为完成。"
 
+failure.done.running:
+  en: "This chat is still running. Stop it before marking it done."
+  zh-CN: "这个对话还在运行。请先停止，再标为完成。"
+failure.done.pendingRequest:
+  en: "This chat is waiting for your answer. Answer it before marking it done."
+  zh-CN: "这个对话在等你回应。请先回应，再标为完成。"
+failure.done.queuedMessage:
+  en: "This chat has a queued message. Send or remove it before marking it done."
+  zh-CN: "这个对话有排队的消息。请先发送或移除，再标为完成。"
+failure.done.pullRequestWatch:
+  en: "This chat is watching a pull request. Stop watching before marking it done."
+  zh-CN: "这个对话正在监听拉取请求。请先停止监听，再标为完成。"
+failure.done.backgroundWork:
+  en: "This chat has background work running. Wait for it or stop it before marking it done."
+  zh-CN: "这个对话还有后台任务在运行。请等它们结束或先停止，再标为完成。"
 failure.childStopFailed:
   en: "Stopped this chat, but some subagents could not be stopped."
   zh-CN: "已停止这个对话，但有子任务未能停止。"
@@ -1731,11 +1746,11 @@ failure.workspaceExists:
   en: "That workspace is already open"
   zh-CN: "这个工作区已经打开了"
 
-archive.confirmTitle:
+done.confirmTitle:
   en: "Mark this chat as done?"
   zh-CN: "把这个对话标为完成？"
 
-archive.confirmBody:
+done.confirmBody:
   en: "You can put it back from Done at the bottom of the sidebar."
   zh-CN: "之后可以在左栏底部的「已完成」里放回原处。"
 
@@ -2567,7 +2582,7 @@ thread.copyTitle:
   en: "Copy title"
   zh-CN: "复制标题"
 
-thread.unarchive:
+thread.putBack:
   en: "Put back"
   zh-CN: "放回原处"
 
@@ -2643,7 +2658,7 @@ sidebar.status:
   en: "Status"
   zh-CN: "状态"
 
-sidebar.archived:
+sidebar.done:
   en: "Done"
   zh-CN: "已完成"
 
@@ -5404,8 +5419,8 @@ worktree.cleanup.afterDays:
   en: "Delete inactive worktrees"
   zh-CN: "删除不活跃的 Worktree"
 worktree.cleanup.afterSettledDays:
-  en: "Delete settled worktrees"
-  zh-CN: "删除已收尾的 Worktree"
+  en: "Delete worktrees of done chats"
+  zh-CN: "删除已完成对话的 Worktree"
 worktree.cleanup.daysHint:
   en: "Press Enter to save the number of days"
   zh-CN: "按 Enter 保存天数"
@@ -5471,8 +5486,8 @@ worktree.cleanup.inactive:
   en: "Inactive thread"
   zh-CN: "不活跃的对话"
 worktree.cleanup.settled:
-  en: "Settled thread"
-  zh-CN: "已收尾的对话"
+  en: "Done chat"
+  zh-CN: "已完成的对话"
 worktree.cleanup.merged:
   en: "Merged worktree"
   zh-CN: "已合并的 Worktree"

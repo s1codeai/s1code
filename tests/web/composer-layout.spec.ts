@@ -1,6 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
 import { openSeededThread, seededThread } from "./checkout";
-import { archiveThread, openSegments, startScenario, topmostWorked } from "./scenarios";
+import { markDone, openSegments, startScenario, topmostWorked } from "./scenarios";
 
 async function horizontalBounds(element: Locator) {
   const box = await element.boundingBox();
@@ -68,7 +68,7 @@ test("the navigation preview aligns with the hovered message tick", async ({ pag
     expect(Math.round(box.y)).toBe(Math.round(Math.min(bottom - box.height, Math.max(8, box.top))));
   } finally {
     await page.mouse.move(4, 4);
-    await archiveThread(page, title);
+    await markDone(page, title);
   }
 });
 
@@ -536,6 +536,6 @@ test("command and skill chips show only their names in the composer", async ({ p
     await expect(sent.getByTestId("reference-icon-file")).toBeVisible();
     await expect(page.getByTestId("copy-answer").last()).toBeInViewport();
   } finally {
-    await archiveThread(page, title);
+    await markDone(page, title);
   }
 });

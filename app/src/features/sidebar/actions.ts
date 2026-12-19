@@ -1,7 +1,7 @@
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
-import { allThreadsOf } from "../../store/session";
-import { deleteThread, removeProject, renameProject, renameThread, restoreThread, setPinned } from "../../store/threads";
+import { allThreadsOf, isDone } from "../../store/session";
+import { deleteThread, putBack, removeProject, renameProject, renameThread, setPinned } from "../../store/threads";
 import { startNewThread, startNewThreadHere, type ProjectTarget } from "../../store/selection";
 import type { ProjectView, ThreadView } from "../../store/types";
 import { removeWorktree } from "../../store/worktrees";
@@ -9,7 +9,7 @@ import type { IconName } from "../../ui/icons";
 import { showToast } from "../../ui/Toast";
 import { protectionText } from "../settings/worktreeProtection";
 import { prefs } from "../settings/prefs";
-import { archiveWithConfirm } from "../shell/archive";
+import { markDoneWithConfirm } from "../shell/done";
 import { askConfirm, confirmIf } from "../../shared/confirm";
 import { report, reportAsync } from "../../shared/feedback";
 import { renamed, endRename } from "../../shared/rename";
@@ -26,9 +26,9 @@ function togglePin(thread: ThreadView) {
   reportAsync(setPinned(thread, !thread.pinned));
 }
 
-function toggleArchive(thread: ThreadView) {
-  if (thread.archived) reportAsync(restoreThread(thread));
-  else void archiveWithConfirm(thread);
+function toggleDone(thread: ThreadView) {
+  if (isDone(thread)) reportAsync(putBack(thread));
+  else void markDoneWithConfirm(thread);
 }
 
 export function pinAction(thread: ThreadView): { icon: IconName; label: string; run: () => void } {
@@ -39,14 +39,14 @@ export function pinAction(thread: ThreadView): { icon: IconName; label: string; 
   };
 }
 
-export function archiveAction(thread: ThreadView): { icon: IconName; label: string; run: () => void } {
+export function doneAction(thread: ThreadView): { icon: IconName; label: string; run: () => void } {
+  const done = isDone(thread);
   return {
-    icon: thread.archived ? "reply" : "check",
-    label: thread.archived ? t("thread.unarchive") : t("more.archive"),
-    run: () => toggleArchive(thread),
+    icon: done ? "reply" : "check",
+    label: done ? t("thread.putBack") : t("thread.markDone"),
+    run: () => toggleDone(thread),
   };
 }
-
 
 export function finishThreadRename(thread: ThreadView, value: string | null) {
   endRename();

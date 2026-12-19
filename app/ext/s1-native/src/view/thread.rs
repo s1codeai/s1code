@@ -317,6 +317,7 @@ pub struct ThreadView {
     pub waiting_on_user: bool,
     pub running_subagents: u32,
     pub archived: bool,
+    pub settled: bool,
     pub pinned: bool,
     pub pinned_at: Option<f64>,
     pub creation_source: CreationSource,
@@ -444,6 +445,7 @@ pub fn thread(
             .as_ref()
             .and_then(|request| request.preview.clone()),
         archived: t.archived,
+        settled: t.organization.settled(),
         configuring: false,
         pinned: t.organization.pinned_at.is_some(),
         pinned_at: t.organization.pinned_at.bridge(),

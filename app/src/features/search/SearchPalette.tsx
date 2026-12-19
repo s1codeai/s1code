@@ -79,11 +79,11 @@ function chatCommand(thread: ThreadView, group: string): PaletteCommand {
 }
 
 function chatCommands(): PaletteCommand[] {
-  return threads().filter((thread) => thread.creationSource !== "sideChat").map((thread) => chatCommand(thread, t("search.chats")));
+  return threads().filter((thread) => thread.creationSource !== "sideChat" && !thread.settled).map((thread) => chatCommand(thread, t("search.chats")));
 }
 
 function doneCommands(): PaletteCommand[] {
-  return doneThreads(allThreads()).roots.map((thread) => chatCommand(thread, t("sidebar.archived")));
+  return doneThreads(allThreads()).roots.map((thread) => chatCommand(thread, t("sidebar.done")));
 }
 
 function workspaceCommands(): PaletteCommand[] {

@@ -44,7 +44,7 @@ test("Worktrees lists linked checkouts and reports why cleanup keeps them", asyn
   await app.press("id:worktree-cleanup-enable-inactive");
   await app.waitFor("id:worktree-cleanup-after-days", { state: "gone" });
   await app.press("id:worktree-cleanup-advanced");
-  await app.waitFor("text:Delete settled worktrees");
+  await app.waitFor("text:Delete worktrees of done chats");
   await app.press("id:worktree-cleanup-advanced");
   await app.press("id:worktree-cleanup-enable-inactive");
   await app.waitFor("id:worktree-cleanup-after-days");

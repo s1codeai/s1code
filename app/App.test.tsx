@@ -130,21 +130,29 @@ for (const locale of ["en", "zh-CN"]) {
   test(`a done chat moves to the section at the bottom and goes back in ${locale}`, async () => {
     const zh = locale === "zh-CN";
     const prompt = zh ? "标为完成再放回的对话" : "Finish this chat and put it back";
+    const markDone = `label:${zh ? "标为完成" : "Mark as done"}`;
+    const putBack = `label:${zh ? "放回原处" : "Put back"}`;
     const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale } });
     await newChatInSandbox(app, zh);
     await app.type("id:new-input", prompt);
     await app.press("id:new-send");
     await app.waitFor("id:approval-dock", { timeout: 15000 });
-    await app.press("id:approval-once");
-    await app.waitFor("id:approval-dock", { state: "gone" });
     const row = `id:sidebar >> label:${prompt}`;
     const done = `id:done-section >> label:${prompt}`;
     await app.waitFor(row);
+    const mark = async () => {
+      await app.hover(`${row} >> text:${prompt}`);
+      await app.waitFor(`${row} >> ${markDone}`);
+      await app.press(`${row} >> ${markDone}`);
+    };
+    await mark();
+    await app.waitFor(`text:${zh ? "这个对话在等你回应。请先回应，再标为完成。" : "This chat is waiting for your answer. Answer it before marking it done."}`);
+    expect(app.shows(row)).toBe(true);
+    await app.press("id:approval-once");
+    await app.waitFor("id:worked", { timeout: 15000 });
     expect(app.shows(done)).toBe(false);
     const before = await foldedSandboxCount(app);
-    await app.hover(`${row} >> text:${prompt}`);
-    await app.waitFor(`${row} >> label:${zh ? "标为完成" : "Mark as done"}`);
-    await app.press(`${row} >> label:${zh ? "标为完成" : "Mark as done"}`);
+    await mark();
     await app.waitFor(row, { state: "gone" });
     await app.waitFor("id:done-toggle-count");
     expect(countAfter(app, zh ? "已完成" : "Done")).toBeGreaterThanOrEqual(1);
@@ -159,12 +167,23 @@ for (const locale of ["en", "zh-CN"]) {
     expect(app.shows("id:done-toggle-count")).toBe(false);
     expect(app.storage()["sidebar.doneOpen"]).toBe("1");
     await app.hover(`${done} >> text:${prompt}`);
-    await app.waitFor(`${done} >> label:${zh ? "放回原处" : "Put back"}`);
+    await app.waitFor(`${done} >> ${putBack}`);
     expect(missingKeys(app.texts())).toEqual([]);
-    await app.press(`${done} >> label:${zh ? "放回原处" : "Put back"}`);
+    await app.press(`${done} >> ${putBack}`);
     await app.waitFor(done, { state: "gone" });
     await app.waitFor(row);
     expect(await foldedSandboxCount(app)).toBe(before);
+    await mark();
+    await app.waitFor(done);
+    await app.press(`${done} >> text:${prompt}`);
+    await app.waitFor("id:composer-input");
+    await app.type("id:composer-input", zh ? "再看一眼" : "One more look");
+    await app.press("id:send");
+    await app.waitFor(done, { state: "gone" });
+    await app.waitFor(row);
+    await app.waitFor("id:approval-dock", { timeout: 15000 });
+    await app.press("id:approval-once");
+    await app.waitFor("id:approval-dock", { state: "gone" });
     await app.rightClick(`${row} >> text:${prompt}`);
     await app.press("id:thread-menu-delete");
     await app.waitFor("id:confirm-dialog");
@@ -488,6 +507,14 @@ for (const locale of ["en", "zh-CN"]) {
     expect(app.shows("id:composer-branch-picker")).toBe(false);
     expect(app.shows(`id:chats-section >> text:${zh ? "对话" : "Chats"}`)).toBe(true);
     const row = "id:chats-section >> text:Generated Title >> nth=0";
+    expect(app.shows("id:chats-toggle-count")).toBe(false);
+    await app.press("id:chats-toggle");
+    await app.waitFor("id:chats-toggle-count");
+    expect(countAfter(app, zh ? "对话" : "Chats")).toBeGreaterThanOrEqual(1);
+    expect(app.shows(row)).toBe(false);
+    await app.press("id:chats-toggle");
+    await app.waitFor("id:chats-toggle-count", { state: "gone" });
+    await app.waitFor(row);
     await app.hover(row);
     await app.waitFor(`id:thread-hint-detail >> text:${none}`);
     expect(app.texts().some((line) => line.includes(zh ? "未知分支" : "Unknown branch"))).toBe(false);
@@ -578,9 +605,9 @@ for (const locale of ["en", "zh-CN"]) {
 }
 
 for (const locale of ["en", "zh-CN"]) {
-  test(`archiving a parent with running subagents explains the refusal in ${locale}`, async () => {
+  test(`marking a parent with running subagents done explains the refusal in ${locale}`, async () => {
     const zh = locale === "zh-CN";
-    const prompt = zh ? "归档前委派的任务" : "Delegate before archiving";
+    const prompt = zh ? "标为完成前委派的任务" : "Delegate before marking done";
     const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: { locale } });
     await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
     await app.press("id:nav-new");
@@ -598,7 +625,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.rightClick(`id:sidebar >> text:${prompt}`);
     await app.press("id:thread-menu-archive");
     if (app.shows("id:confirm-dialog")) await app.press("id:confirm-accept");
-    await app.waitFor(`text:${zh ? "这个对话还有运行中的子任务。请等它们结束或先停止，再标为完成。" : "This chat has running subagents. Wait for them or stop them before marking it done."}`, { timeout: 10000 });
+    await app.waitFor(`text:${zh ? "这个对话还有后台任务在运行。请等它们结束或先停止，再标为完成。" : "This chat has background work running. Wait for it or stop it before marking it done."}`, { timeout: 10000 });
     expect(app.count(`id:sidebar >> text:${prompt}`)).toBe(1);
     expect(missingKeys(app.texts())).toEqual([]);
   });

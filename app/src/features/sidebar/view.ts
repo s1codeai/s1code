@@ -5,7 +5,7 @@ import { flag, json, latestWrite, loadStored, persisted, strings, writeStored, t
 import { isCompact } from "../../ui/layout";
 import { isUnclaimed, launchOrigin, type Launch } from "../../store/launches";
 import type { NewDraft } from "../../store/newDrafts";
-import { approvalsFor, indexThreads, LOCAL, threadKey } from "../../store/session";
+import { approvalsFor, indexThreads, isDone, LOCAL, threadKey } from "../../store/session";
 import { currentEnvId, currentThreadId } from "../../store/selection";
 import type { ThreadStatus, ThreadView } from "../../store/types";
 import { draftOf } from "../../shared/drafts";
@@ -196,7 +196,7 @@ export function rowState(thread: ThreadView): RowState {
   const fromStatus = statusState[thread.status];
   if (fromStatus) return fromStatus;
   if (thread.backgroundWaiting) return "waiting";
-  if (!thread.archived && isUnread(thread)) return "unread";
+  if (!isDone(thread) && isUnread(thread)) return "unread";
   if (draftOf(thread).trim().length > 0) return "draft";
   return "done";
 }
@@ -265,7 +265,7 @@ export function keepOrderWhileRenaming(rows: () => ThreadView[], family?: () => 
 }
 
 export function passesFilter(thread: ThreadView): boolean {
-  if (thread.archived) return false;
+  if (isDone(thread)) return false;
   const hidden = viewState().hidden;
   return hidden.length === 0 || !hidden.includes(rowState(thread));
 }
@@ -274,10 +274,20 @@ export function doneThreads(all: ThreadView[]): { roots: ThreadView[]; kin: Thre
   const byKey = indexThreads(all);
   const parentOf = (thread: ThreadView) =>
     thread.parentThreadId ? byKey.get(threadKey({ envId: thread.envId, threadId: thread.parentThreadId })) : undefined;
+  const under = new Map<ThreadView, boolean>();
+  const underDone = (thread: ThreadView): boolean => {
+    const known = under.get(thread);
+    if (known !== undefined) return known;
+    under.set(thread, false);
+    const parent = parentOf(thread);
+    const result = !!parent && (isDone(parent) || underDone(parent));
+    under.set(thread, result);
+    return result;
+  };
   const roots = all
-    .filter((thread) => thread.archived && thread.creationSource !== "sideChat" && !parentOf(thread)?.archived)
+    .filter((thread) => isDone(thread) && thread.creationSource !== "sideChat" && !underDone(thread))
     .sort((a, b) => b.updatedAt - a.updatedAt || threadKey(a).localeCompare(threadKey(b)));
-  const kin = all.filter((thread) => parentOf(thread)?.archived === true);
+  const kin = all.filter(underDone);
   return { roots, kin };
 }
 

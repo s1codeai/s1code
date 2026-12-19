@@ -2,7 +2,7 @@ import { cleanup, computed, signal, View, type JSX, type Motion } from "nsh";
 import { t } from "nsh/i18n";
 import { joinParts, tn } from "../../i18n/format";
 import { currentEnvId, currentThreadId, forgePage, selectedLaunch } from "../../store/selection";
-import { environmentOf, isInterrupted, isLive, LOCAL, threadKey } from "../../store/session";
+import { environmentOf, isDone, isInterrupted, isLive, LOCAL, threadKey } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { AgentLogo, type LogoTone } from "../../ui/AgentLogo";
 import { Icon } from "../../ui/Icon";
@@ -20,7 +20,7 @@ import { revealThread } from "../shell/navigation";
 import { activeSideChat } from "../../shared/panes";
 import { isRenaming } from "../../shared/rename";
 import { setDrawerOpen } from "../../shared/dialogs";
-import { archiveAction, finishThreadRename, pinAction } from "./actions";
+import { doneAction, finishThreadRename, pinAction } from "./actions";
 import { pullRequestMark, pullRequestsLabel, threadPullRequests } from "./gitHint";
 import { LinkedBadge } from "./LinkedBadge";
 import { PullRequestMark } from "./PullRequestMark";
@@ -136,7 +136,7 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
   const needsYou = () => props.thread.waitingOnUser && state() === ownState();
   const actions = () => {
     if (isNarrow()) return <NarrowActions thread={props.thread} foldable={foldable()} />;
-    return isLive() ? <RowAction action={archiveAction(props.thread)} gate={gate} testID={`thread-archive-${props.thread.threadId}`} /> : undefined;
+    return isLive() ? <RowAction action={doneAction(props.thread)} gate={gate} testID={`thread-archive-${props.thread.threadId}`} /> : undefined;
   };
   const row = () => (
     <ListItem
@@ -155,7 +155,7 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
           />
         ) : undefined
       }
-      tone={props.thread.archived || child() ? "3" : "2"}
+      tone={isDone(props.thread) || child() ? "3" : "2"}
       selected={selected()}
       leading={
         <View class="w-[18px] shrink-0 items-center">

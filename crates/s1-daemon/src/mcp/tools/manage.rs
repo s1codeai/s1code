@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use s1_protocol::ids::{ThreadId, TurnId};
-use s1_protocol::model::{Organization, SettledOverride, ThreadSummary, Timestamp, now_ms};
+use s1_protocol::model::{Organization, SettleBlocker, ThreadSummary, Timestamp, now_ms};
 use s1_protocol::ops::ThreadUpdateParams;
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::task::InteractionMode;
@@ -17,12 +17,12 @@ use super::target::{
     validate_selection,
 };
 use super::text::first_line_title;
-use super::{Context, active_run, effective_model, last_finished_run, pending_permissions_for};
+use super::{Context, active_run, effective_model, last_finished_run};
 use crate::engine::Engine;
+use crate::engine::settle::{settled, unsettle as put_back};
 use crate::mcp::args::{RequestKey, Text};
 use crate::mcp::error::{ToolError, ToolResult, ensure_local};
 use crate::mcp::time::IsoTime;
-use crate::mcp::wake::is_wake;
 use crate::store::UpdatedAt;
 
 const SETTLE_AFTER_RUN_WAIT: Duration = Duration::from_secs(24 * 60 * 60);
@@ -192,73 +192,25 @@ pub enum OrganizeResult {
     },
 }
 
-fn has_pending_approval(engine: &Engine, thread: &ThreadId) -> ToolResult<bool> {
-    Ok(!pending_permissions_for(engine.store(), thread)?.is_empty())
-}
-
-fn has_queued_user_message(engine: &Engine, thread: &ThreadId) -> ToolResult<bool> {
-    Ok(engine
-        .store()
-        .queued(thread)?
-        .iter()
-        .any(|entry| !is_wake(entry)))
-}
-
-fn settle_blocker(engine: &Engine, thread: &ThreadSummary) -> ToolResult<Option<String>> {
-    let id = &thread.thread_id;
-    if thread.archived {
-        return Ok(Some(format!("Thread {id} is archived.")));
-    }
-    if has_pending_approval(engine, id)? {
-        return Ok(Some(format!(
-            "Thread {id} is waiting on an approval or question. Answer it before settling."
-        )));
-    }
-    if active_run(engine.store(), id)?.is_some() {
-        return Ok(Some(format!(
-            "Thread {id} is still running. Stop it before settling."
-        )));
-    }
-    if has_queued_user_message(engine, id)? {
-        return Ok(Some(format!(
+fn blocker_text(id: &ThreadId, blocker: SettleBlocker) -> String {
+    match blocker {
+        SettleBlocker::Archived => format!("Thread {id} is archived."),
+        SettleBlocker::PendingRequest => {
+            format!("Thread {id} is waiting on an approval or question. Answer it before settling.")
+        }
+        SettleBlocker::Running => {
+            format!("Thread {id} is still running. Stop it before settling.")
+        }
+        SettleBlocker::QueuedMessage => format!(
             "Thread {id} has a queued message. Send it or remove it from the queue before settling."
-        )));
-    }
-    if thread
-        .pull_requests
-        .iter()
-        .any(|link| link.watch_task().is_some())
-    {
-        return Ok(Some(format!(
-            "Thread {id} is watching a pull request. End the watch before settling."
-        )));
-    }
-    if thread
-        .pending_background(false)
-        .iter()
-        .any(s1_protocol::task::BackgroundWork::holds)
-    {
-        return Ok(Some(format!(
+        ),
+        SettleBlocker::PullRequestWatch => {
+            format!("Thread {id} is watching a pull request. End the watch before settling.")
+        }
+        SettleBlocker::BackgroundWork => format!(
             "Thread {id} is still running background agents or commands, and settling would end them. Wait for them to finish, or press Stop, then settle."
-        )));
+        ),
     }
-    Ok(None)
-}
-
-fn settled(mut organization: Organization, now: Timestamp) -> Organization {
-    let keep = organization.settled() && organization.pinned_at.is_none();
-    organization.settled_override = Some(SettledOverride::Settled);
-    organization.settled_at = if keep {
-        organization.settled_at.or(Some(now))
-    } else {
-        Some(now)
-    };
-    organization.pinned_at = None;
-    organization.pin_order_key = None;
-    organization.snoozed_until = None;
-    organization.snoozed_at = None;
-    organization.unsettled_at = None;
-    organization
 }
 
 fn retire_snooze(organization: &mut Organization, now: Timestamp) {
@@ -379,8 +331,8 @@ fn settle(
     organization: &mut Organization,
     now: Timestamp,
 ) -> ToolResult<UpdatedAt> {
-    if let Some(blocker) = settle_blocker(engine, target)? {
-        return Err(ToolError::refused(blocker));
+    if let Some(blocker) = engine.settle_blocker(target)? {
+        return Err(ToolError::refused(blocker_text(&target.thread_id, blocker)));
     }
     let changed = !(organization.settled() && organization.snoozed_until.is_none());
     *organization = settled(organization.clone(), now);
@@ -393,13 +345,7 @@ fn unsettle(
     now: Timestamp,
 ) -> ToolResult<UpdatedAt> {
     refuse_archived(target)?;
-    let already = organization.settled_override == Some(SettledOverride::Active);
-    organization.settled_override = Some(SettledOverride::Active);
-    organization.settled_at = None;
-    if !already {
-        organization.unsettled_at = Some(now);
-    }
-    Ok(bump_if(!already))
+    Ok(bump_if(put_back(organization, now)))
 }
 
 fn snooze(
@@ -419,12 +365,12 @@ fn snooze(
             "Thread {id} snooze wake time {raw} is not in the future."
         ))
     })?;
-    if has_pending_approval(engine, id)? {
+    if engine.has_pending_request(id)? {
         return Err(ToolError::refused(format!(
             "Thread {id} has a pending approval and cannot be snoozed."
         )));
     }
-    if has_queued_user_message(engine, id)? {
+    if engine.has_queued_user_message(id)? {
         return Err(ToolError::refused(format!(
             "Thread {id} has a queued run and cannot be snoozed."
         )));
@@ -465,9 +411,7 @@ fn pin(
         ));
     }
     if promoted {
-        organization.settled_override = Some(SettledOverride::Active);
-        organization.settled_at = None;
-        organization.unsettled_at = Some(now);
+        put_back(organization, now);
     }
     if organization.snoozed_until.is_some() {
         organization.snoozed_until = None;
@@ -588,12 +532,12 @@ fn settle_when_done(
     }
     if Status::of_run(finished) != Status::Completed
         || runs.len() > position + 1
-        || has_queued_user_message(engine, thread)?
+        || engine.has_queued_user_message(thread)?
     {
         return Ok(Some(()));
     }
     let current = engine.store().thread(thread)?;
-    if current.updated_at < requested_at || settle_blocker(engine, &current)?.is_some() {
+    if current.updated_at < requested_at || engine.settle_blocker(&current)?.is_some() {
         return Ok(Some(()));
     }
     let organization = settled(current.organization.clone(), engine.clock().now_ms());
@@ -705,19 +649,7 @@ mod tests {
     }
 
     #[test]
-    fn settling_clears_pins_and_snoozes_like_t3() {
-        let organization = Organization {
-            pinned_at: Some(1),
-            pin_order_key: Some("n".into()),
-            snoozed_until: Some(10),
-            snoozed_at: Some(2),
-            ..Organization::default()
-        };
-        let settled = settled(organization, 5);
-        assert!(settled.settled());
-        assert_eq!(settled.settled_at, Some(5));
-        assert_eq!(settled.pinned_at, None);
-        assert_eq!(settled.snoozed_until, None);
+    fn iso_times_parse_to_milliseconds() {
         assert_eq!(
             parse_iso("2026-12-01T00:00:00.000Z"),
             Some(1_796_083_200_000)
