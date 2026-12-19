@@ -32,13 +32,11 @@ test("Web shows only fleet offers and confirms daemon completion after a fresh h
   expect(app.layout("id:sidebar-updates")).toEqual(unknown);
   expect(app.shows("id:sidebar-updates >> text:64%")).toBe(false);
   await app.waitFor("id:updates-button-progress");
-  const ring = app.layout("id:updates-button-progress");
+  const spinner = app.layout("id:updates-button-progress");
   const button = app.layout("id:sidebar-updates");
-  if (!ring || !button) throw new Error("Missing update icon or download progress");
-  expect(ring.width).toBe(button.height);
-  expect(ring.height).toBe(button.height);
-  expect(ring.x + ring.width).toBe(button.x + button.width);
-  expect(ring.y).toBe(button.y);
+  if (!spinner || !button) throw new Error("Missing update icon or download progress");
+  expect(spinner.x + spinner.width / 2).toBe(button.x + button.width / 2);
+  expect(spinner.y + spinner.height / 2).toBe(button.y + button.height / 2);
   await app.screenshot("app/shots/updates-after-icon-progress-web.png");
   await app.press("id:sidebar-updates");
   await app.waitFor("id:update-progress-local");
@@ -52,7 +50,8 @@ test("Web shows only fleet offers and confirms daemon completion after a fresh h
   expect(app.texts()).toContain("This Mac · Restarting…");
   await app.press("id:web-finish-restart");
   await app.waitFor("id:web-composer-update >> text:This Mac updated");
-  await app.waitFor("text:Updated 1 environment.");
+  await app.waitFor("id:updates-updated >> text:Updated 1 environment");
+  expect(app.shows("id:toast")).toBe(false);
   await app.waitFor("id:web-composer-update", { state: "gone" });
   await app.waitFor("id:updates-capsule", { state: "gone" });
   expect(app.shows("id:confirm-dialog")).toBe(false);
@@ -84,8 +83,8 @@ test("Web confirms a remote desktop update and follows its download and exact-ve
   await app.press("id:web-download-progress");
   await app.waitUntil(() => app.accessibility("id:sidebar-updates")?.label?.includes("64%") === true);
   await restartPreparedUpdate(app);
-  expect(app.shows("id:toast >> text:Updated 1 environment.")).toBe(false);
+  expect(app.shows("id:updates-updated")).toBe(false);
   await app.press("id:web-finish-restart");
-  await app.waitFor("text:Updated 1 environment.");
+  await app.waitFor("id:updates-updated >> text:Updated 1 environment");
   await app.waitFor("id:updates-capsule", { state: "gone" });
 }, 60000);

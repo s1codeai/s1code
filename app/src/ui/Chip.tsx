@@ -1,10 +1,18 @@
-import { type JSX } from "nsh";
+import { View, type JSX } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon } from "./Icon";
 import type { MicroIconName } from "./icons";
 import { isNarrow } from "./layout";
 import { Txt } from "./Txt";
 import { focusRing } from "./styles";
+
+export function Tag(props: { label: string; testID?: string }) {
+  return (
+    <View class="shrink-0 rounded-full bg-surface-2 px-2 py-0.5">
+      <Txt size="kbd" weight="medium" tone="2" testID={props.testID}>{props.label}</Txt>
+    </View>
+  );
+}
 
 export function Chip(props: {
   label: string;

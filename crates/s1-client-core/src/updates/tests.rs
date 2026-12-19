@@ -447,6 +447,9 @@ impl Script {
 impl UpdateHost for Script {
     async fn agent(&self, env: &str, id: &str) -> Result<AgentUpdateResult, ErrorCode> {
         self.record(format!("agent {env}/{id}"));
+        if id == "broken" {
+            return Err(ErrorCode::UpdateFailed);
+        }
         let mut agent = agent(id, "install", true);
         agent.update = Some(update_state(AgentUpdateStatus::Queued));
         Ok(AgentUpdateResult {
@@ -516,12 +519,12 @@ impl UpdateHost for Script {
             state.phase = DesktopUpdatePhase::Failed;
             state.failure = Some(failure);
         }
-        wait_for_desktop_update(
+        wait_for_desktop_phase(
             stream::iter([(connection(1, true, "1.0.0", None), Some(state))]),
             future::pending(),
             1,
             &id,
-            DesktopUpdateWait::Phase(DesktopUpdatePhase::Ready),
+            DesktopUpdatePhase::Ready,
         )
         .await?;
         Ok(id)
@@ -538,15 +541,16 @@ impl UpdateHost for Script {
             return Err(Problem::Desktop(failure));
         }
         assert_eq!(update.update_id, env);
-        let result = wait_for_desktop_update(
+        let result = wait_for_desktop_version(
             stream::iter([
                 (connection(1, false, "1.0.0", None), None),
                 (connection(2, true, target, None), None),
             ]),
             future::pending(),
+            future::pending::<()>,
             1,
             &update,
-            DesktopUpdateWait::Version(target),
+            target,
         )
         .await;
         self.record(format!("reconnect desktop {env}"));
@@ -792,7 +796,7 @@ async fn updates_wait_for_manual_activation_before_remote_changes_and_restart_lo
 }
 
 #[tokio::test]
-async fn updates_keep_local_download_and_successes_when_a_remote_commit_fails() {
+async fn updates_install_the_app_and_other_machines_when_one_remote_commit_fails() {
     let daemon = hello("1.0.0");
     let plan = plan(
         "1.1.0",
@@ -804,13 +808,60 @@ async fn updates_keep_local_download_and_successes_when_a_remote_commit_fails() 
     let mut batch = Batch::new(plan);
     host.event(batch.prepare(&host).await);
     host.event(batch.install(&host).await);
-    assert!(host.run.borrow().failed());
-    assert!(!host.trace.borrow().iter().any(|op| op == "install app"));
+    {
+        let run = host.run.borrow();
+        assert!(run.failed());
+        let row = |id: &str| run.machines.iter().find(|row| row.id == id).unwrap();
+        assert_eq!(row("failed").progress, Progress::Failed);
+        assert_eq!(row("good").progress, Progress::Done);
+        assert!(row("good").daemon_updated);
+    }
+    assert_eq!(host.trace.borrow().last().unwrap(), "install app");
     host.trace.borrow_mut().clear();
     host.run.borrow_mut().resume(1);
     host.event(batch.prepare(&host).await);
     assert_eq!(*host.trace.borrow(), ["stage failed"]);
     assert_eq!(host.run.borrow().phase, RunPhase::Ready);
+}
+
+#[tokio::test]
+async fn updates_continue_past_a_failed_provider_and_report_it_on_its_machine() {
+    let daemon = hello("1.0.0");
+    let providers = [agent("broken", "install", true)];
+    let mut remote = machine("remote", &daemon);
+    remote.agents = &providers;
+    let plan = plan(
+        "1.1.0",
+        ReleaseChannel::Stable,
+        Some(AppUpdate::app("1.2.0")),
+        &[remote, machine("other", &daemon)],
+    );
+    let host = Script::new(&plan);
+    host.execute(plan).await;
+    assert_eq!(
+        *host.trace.borrow(),
+        [
+            "stage other",
+            "stage remote",
+            "download app",
+            "agent remote/broken",
+            "update other",
+            "reconnect other",
+            "update remote",
+            "reconnect remote",
+            "install app",
+        ]
+    );
+    let run = host.run.borrow();
+    let row = |id: &str| run.machines.iter().find(|row| row.id == id).unwrap();
+    assert_eq!(row("other").progress, Progress::Done);
+    assert_eq!(row("remote").progress, Progress::Failed);
+    assert!(row("remote").daemon_updated);
+    assert_eq!(
+        row("remote").agent_failures,
+        [("broken".to_owned(), Problem::Rpc(ErrorCode::UpdateFailed))]
+    );
+    assert_eq!(run.app_failure, None);
 }
 
 #[tokio::test]
@@ -1247,7 +1298,7 @@ async fn updates_never_retry_a_desktop_install_timeout_or_reprepare_twice() {
 }
 
 #[tokio::test]
-async fn updates_desktop_wait_matches_the_token_and_requires_the_exact_new_version() {
+async fn updates_desktop_wait_matches_the_token_and_outlasts_a_restart_on_the_old_version() {
     let id = DesktopUpdateId {
         update_id: "prepared".into(),
     };
@@ -1256,33 +1307,49 @@ async fn updates_desktop_wait_matches_the_token_and_requires_the_exact_new_versi
         channel: ReleaseChannel::Stable,
     };
     let state = desktop_state("unrelated", target, DesktopUpdatePhase::Ready);
-    let timed_out = wait_for_desktop_update(
+    let timed_out = wait_for_desktop_phase(
         stream::iter([(connection(1, true, "1.0.0", None), Some(state))]).chain(stream::pending()),
         future::ready(()),
         1,
         &id,
-        DesktopUpdateWait::Phase(DesktopUpdatePhase::Ready),
+        DesktopUpdatePhase::Ready,
     )
     .await;
     assert_eq!(
         timed_out,
         Err(Problem::Desktop(DesktopUpdateFailure::Timeout))
     );
-    let wrong_version = wait_for_desktop_update(
-        stream::iter([(connection(2, true, "1.3.0", None), None)]),
+    let restarted_twice = wait_for_desktop_version(
+        stream::iter([
+            (connection(1, false, "1.0.0", None), None),
+            (connection(2, true, "1.0.0", None), None),
+            (connection(2, false, "1.0.0", None), None),
+            (connection(3, true, "1.2.0", None), None),
+        ]),
         future::pending(),
+        future::pending::<()>,
         1,
         &id,
-        DesktopUpdateWait::Version("1.2.0"),
+        "1.2.0",
     )
     .await;
-    assert_eq!(wrong_version, Err(Problem::WrongVersion));
-    let lost = wait_for_desktop_update(
+    assert_eq!(restarted_twice, Ok(()));
+    let never_updated = wait_for_desktop_version(
+        stream::iter([(connection(2, true, "1.0.0", None), None)]).chain(stream::pending()),
+        future::pending(),
+        || future::ready(()),
+        1,
+        &id,
+        "1.2.0",
+    )
+    .await;
+    assert_eq!(never_updated, Err(Problem::WrongVersion));
+    let lost = wait_for_desktop_phase(
         stream::iter([(connection(2, true, "1.0.0", None), None)]),
         future::pending(),
         1,
         &id,
-        DesktopUpdateWait::Phase(DesktopUpdatePhase::Ready),
+        DesktopUpdatePhase::Ready,
     )
     .await;
     assert_eq!(

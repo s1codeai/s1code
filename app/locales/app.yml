@@ -9124,9 +9124,13 @@ updates.partial:
   en: "Some updates failed"
   zh-CN: "部分更新失败"
 
-updates.appInstalled:
-  en: "Updated s1code to %{version}."
-  zh-CN: "s1code 已更新至 %{version}。"
+updates.updatedTo:
+  en: "Updated to %{version}"
+  zh-CN: "已更新到 %{version}"
+
+updates.whatsNew:
+  en: "What's new"
+  zh-CN: "更新内容"
 
 updates.failure.wrongAppVersion:
   en: "s1code restarted without the expected update."
@@ -9151,10 +9155,6 @@ updates.available:
 updates.daemonVersion:
   en: "Daemon %{version}"
   zh-CN: "Daemon %{version}"
-
-updates.appPlan:
-  en: "After downloading, choose when to restart and update all environments."
-  zh-CN: "下载完成后，由你决定何时重启并更新所有环境。"
 
 updates.progress.ready:
   en: "Ready"
@@ -9249,12 +9249,12 @@ updates.resultEnvironments.other:
   zh-CN: "%{count} 个环境"
 
 updates.resultUpdated:
-  en: "Updated %{targets}."
-  zh-CN: "已更新 %{targets}。"
+  en: "Updated %{targets}"
+  zh-CN: "已更新 %{targets}"
 
 updates.resultMixed:
-  en: "Updated %{agents} and %{environments}."
-  zh-CN: "已更新 %{agents} 和 %{environments}。"
+  en: "Updated %{agents} and %{environments}"
+  zh-CN: "已更新 %{agents} 和 %{environments}"
 
 updates.resultDetail:
   en: "%{machine}: %{failure}"
@@ -9340,18 +9340,6 @@ updates.channelHint:
   en: "Switching channels never downgrades; it takes effect on the next newer release."
   zh-CN: "切换通道不会降级，将在目标通道出现更高版本时生效。"
 
-updates.previewHint:
-  en: "Right-click for update details"
-  zh-CN: "右键查看更新详情"
-
-updates.moreChanges.one:
-  en: "%{count} more change"
-  zh-CN: "还有 %{count} 项变化"
-
-updates.moreChanges.other:
-  en: "%{count} more changes"
-  zh-CN: "还有 %{count} 项变化"
-
 updates.moreTargets.one:
   en: "%{count} more update"
   zh-CN: "另有 %{count} 项更新"
@@ -9375,10 +9363,6 @@ updates.openDownload:
 updates.appDownloading:
   en: "Downloading s1code %{version}…"
   zh-CN: "正在下载 s1code %{version}…"
-
-updates.appDownloadingPercent:
-  en: "Downloading s1code %{version} (%{percent}%)…"
-  zh-CN: "正在下载 s1code %{version}（%{percent}%）…"
 
 updates.appCheckFailed:
   en: "Could not check app updates. %{reason}"

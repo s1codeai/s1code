@@ -24,8 +24,8 @@ const REPOSITORY = "s1codeai/s1code";
 const UPGRADE_MARKER_KEY = "app-upgrade-target";
 const DESKTOP_NOT_APPLIED_KEY = "desktop-update-not-applied";
 const UPGRADE_NOTICE_AGE = 10 * 60_000;
-type Upgrade = { desktop?: boolean; version: string; build?: number; at?: number; failed: boolean; failures: string[] };
-export type AppUpgrade = { version: string; verified: boolean; failed: boolean; failures: string[] };
+type Upgrade = { desktop?: boolean; version: string; build?: number; at?: number; failed: boolean; failures: string[]; notes?: string };
+export type AppUpgrade = { version: string; verified: boolean; failed: boolean; failures: string[]; notes?: string };
 export type UpgradeHooks = { upgraded: (upgrade: AppUpgrade) => void; failures: (run: UpdateRunView) => string[] };
 const upgradeMarker = json<Upgrade>((value) => {
   if (!value || typeof value !== "object" || !("version" in value) || typeof value.version !== "string") return undefined;
@@ -35,9 +35,11 @@ const upgradeMarker = json<Upgrade>((value) => {
   if (at !== undefined && typeof at !== "number") return undefined;
   const failures = "failures" in value ? value.failures : [];
   if (!Array.isArray(failures) || !failures.every((line): line is string => typeof line === "string")) return undefined;
+  const notes = "notes" in value ? value.notes : undefined;
+  if (notes !== undefined && typeof notes !== "string") return undefined;
   const partial = "partial" in value && value.partial === true;
   const desktop = "desktop" in value && value.desktop === true;
-  return { desktop, version: value.version, build, at, failed: partial || failures.length > 0, failures };
+  return { desktop, version: value.version, build, at, failed: partial || failures.length > 0, failures, notes };
 });
 let hooks: UpgradeHooks | null = null;
 const FIXTURE_KEY = "app-updater-fixture";
@@ -245,6 +247,7 @@ async function runInstall(op: AppUpdateOp) {
     await writeStored(UPGRADE_MARKER_KEY, upgradeMarker.format({
       desktop: op.desktop, version: op.releaseVersion, build: build ?? undefined, at: Date.now(),
       failed: (!op.desktop && (view.run?.failed ?? false)) || failures.length > 0, failures,
+      notes: view.appNotes ?? undefined,
     }));
     if (op.kind === "package") {
       await restartToPackage();
@@ -308,7 +311,9 @@ export async function initAppUpdater(savedChannel: UpdateChannel | null, upgrade
     }
     writeStoredInBackground(UPGRADE_MARKER_KEY, "");
     if (fresh) {
-      upgradeHooks.upgraded({ version: upgrade?.version ?? "", verified, failed: upgrade?.failed ?? false, failures: upgrade?.failures ?? [] });
+      upgradeHooks.upgraded({
+        version: upgrade?.version ?? "", verified, failed: upgrade?.failed ?? false, failures: upgrade?.failures ?? [], notes: upgrade?.notes,
+      });
     }
   }
   activeFixture = parseFixture(fixtureRaw);

@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use s1_protocol::update::{AgentUpdateFailure, AgentUpdateParams, AgentUpdateResult};
+use s1_protocol::update::{
+    AgentUpdateFailure, AgentUpdateParams, AgentUpdateResult, AgentUpdateStatus,
+};
 use s1_protocol::{ErrorCode, RpcError};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -82,6 +84,11 @@ impl Engine {
                             result
                         } => result
                     };
+                    if let Err(failure) = &result {
+                        tracing::warn!(agent_id = id, ?failure, "agent update failed");
+                    } else if result == Ok(AgentUpdateStatus::Unchanged) {
+                        tracing::info!(agent_id = id, "agent update left the version unchanged");
+                    }
                     maintenance.finish(&id, result);
                     engine.publish_agents();
                 }
@@ -99,7 +106,7 @@ mod tests {
     use super::*;
     use s1_protocol::event::EnvEvent;
     use s1_protocol::model::AgentKind;
-    use s1_protocol::update::{AgentUpdateStatus, VersionStatus};
+    use s1_protocol::update::VersionStatus;
     use s1_provider::{AgentRegistry, AgentSpec, Env, fake::FakeProvider};
 
     async fn engine() -> Arc<Engine> {
