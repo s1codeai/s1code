@@ -223,6 +223,8 @@ test("the sidebar prepares all environments and About activates the same update 
     await expect(id("about-app-update-available")).toBeVisible();
     await id("about-update-details").click();
     const notice = id("updates-notice-popover");
+    await expect(notice).not.toContainText("Open s1code on that machine");
+    await id("updates-skipped").click();
     await expect(notice).toContainText("Open s1code on that machine");
     await host.call("desktopUpdate.register", { version: hello.daemon_version, capability: "available" });
     await expect(notice).not.toContainText("Open s1code on that machine");

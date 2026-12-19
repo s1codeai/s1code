@@ -24,10 +24,10 @@ function expectAlignedIcons(app: App) {
   expectOnTrailingColumn(app, "id:updates-button-mark");
 }
 
-async function showSidebarDetails(app: App) {
-  await app.rightClick("id:sidebar-updates");
-  await app.waitFor("id:updates-show-details");
-  await app.press("id:updates-show-details");
+async function showSidebarDetails(app: App, touch = false) {
+  if (touch) await app.press("id:sidebar-updates");
+  else await app.hover("id:sidebar-updates");
+  await app.waitFor("id:updates-card");
 }
 
 async function startFromAbout(app: App) {
@@ -205,9 +205,14 @@ async function manualNightlyRestart(platform: "macos" | "windows") {
   await app.press("id:settings-back");
   await app.waitFor("id:settings", { state: "gone" });
   await showSidebarDetails(app);
-  await app.waitFor("id:updates-notice-popover");
-  await app.waitFor("id:updates-release-notes");
-  expect(app.texts().join("\n")).toContain("Delta patches enabled");
+  await app.waitFor("id:updates-highlights >> text:Delta patches enabled");
+  expect(app.shows("id:updates-release-notes")).toBe(false);
+  await app.press("id:updates-notice-notes");
+  await app.waitFor("id:whats-new-dialog >> id:updates-release-notes");
+  await app.waitFor("id:whats-new-dialog >> text:0.2.0-nightly.20261210.1");
+  await app.waitFor("id:updates-card", { state: "gone" });
+  await app.press("id:dialog-close");
+  await app.waitFor("id:whats-new-dialog", { state: "gone" });
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-about");
   await startFromAbout(app);
@@ -304,7 +309,7 @@ test("package builds are distinct from app releases and manual downloads cannot 
   await app.press("id:open-drawer");
   await app.waitFor("id:sidebar-updates");
   expectAlignedIcons(app);
-  await showSidebarDetails(app);
+  await showSidebarDetails(app, true);
   await app.waitFor("id:updates-notice-popover");
   expect(app.texts().some((text) => text.includes("界面热更新"))).toBe(true);
   expect(app.texts().some((text) => text.includes("9.2.0（构建 42）"))).toBe(true);
