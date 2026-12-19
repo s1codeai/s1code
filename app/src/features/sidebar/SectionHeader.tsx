@@ -5,7 +5,7 @@ import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import { recentInput, rowsMayMove } from "./shiftGuard";
 
-export function SectionHeader(props: { label: string; open: boolean; testID: string; onToggle: () => void; trailing?: JSX.Element }) {
+export function SectionHeader(props: { label: string; open: boolean; count: number; testID: string; onToggle: () => void; trailing?: JSX.Element }) {
   const hovered = signal(false);
   return (
     <View
@@ -17,7 +17,10 @@ export function SectionHeader(props: { label: string; open: boolean; testID: str
         <Txt size="nav" tone="3" hoverTone="2" lines={1}>
           {props.label}
         </Txt>
-        <If when={hovered() || !props.open}>
+        <If when={!props.open}>
+          <Txt testID={`${props.testID}-count`} size="nav" tone="4" lines={1} tabular>{String(props.count)}</Txt>
+        </If>
+        <If when={hovered()}>
           <Chevron open={props.open} size={18} tone="4" hoverTone="2" />
         </If>
       </Pressable>

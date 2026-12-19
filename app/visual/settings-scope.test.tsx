@@ -9,7 +9,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:settings-nav-general");
     await app.waitFor("id:settings-page-general");
     expect(app.shows("id:settings-scope")).toBe(false);
-    for (const page of ["providers", "chat", "workspaces", "source-control", "diffs", "sharing", "archived", "about"]) {
+    for (const page of ["providers", "chat", "workspaces", "source-control", "diffs", "sharing", "about"]) {
       await app.press(`id:settings-nav-${page}`);
       await app.waitFor(`id:settings-page-${page}`);
       if (page === "chat" || page === "workspaces" || page === "source-control") await app.waitFor("id:settings-scope");

@@ -242,6 +242,6 @@ test("the window chrome is translated", async () => {
   expect(missingKeys(app.texts())).toEqual([]);
   await app.keyboard.press("escape");
   await app.press("id:sidebar-options");
-  await app.waitFor("id:sidebar-archived");
+  await app.waitFor("id:sidebar-mark-read");
   expect(missingKeys(app.texts())).toEqual([]);
 });

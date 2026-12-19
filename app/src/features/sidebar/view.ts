@@ -29,7 +29,6 @@ type SidebarView = {
   grouping: Grouping;
   ordering: Ordering;
   hidden: RowState[];
-  archived: boolean;
 };
 
 type Seen = { since: number; threads: Record<string, number> };
@@ -40,7 +39,7 @@ export const hiddenNavigationEntries = persisted("hidden-navigation-entries", []
 export const SIDEBAR_MIN_WIDTH = 240;
 export const SIDEBAR_MAX_WIDTH = 480;
 
-const defaultView: SidebarView = { grouping: "workspace", ordering: "updated", hidden: [], archived: false };
+const defaultView: SidebarView = { grouping: "workspace", ordering: "updated", hidden: [] };
 
 const clampWidth = (width: number) => Math.round(clamp(width, SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH));
 
@@ -56,7 +55,6 @@ function viewFrom(data: unknown): SidebarView {
     grouping: saved.grouping === "none" ? "none" : "workspace",
     ordering: saved.ordering === "created" ? "created" : "updated",
     hidden: hidden.filter((entry): entry is RowState => rowStates.some((state) => state === entry)),
-    archived: saved.archived === true,
   };
 }
 
@@ -68,6 +66,7 @@ const viewState = persisted("sidebar.view", defaultView, json(viewFrom, defaultV
 const seenState = signal<Seen>({ since: Date.now(), threads: {} });
 const collapsedState = persisted("sidebar.collapsed", false, flag);
 const expandedState = persisted<string[]>("sidebar.expanded", [], json(expandedFrom, []));
+const doneOpenState = persisted("sidebar.doneOpen", false, flag);
 const widthState = persisted<number | null>("sidebar.width", null, widthCodec);
 let seenLoaded = false;
 
@@ -77,6 +76,8 @@ export const sidebarWidth = () => widthState() ?? (isCompact() ? SIDEBAR_MIN_WID
 
 export const setSidebarWidth = (width: number) => widthState.set(clampWidth(width));
 export const setSidebarCollapsed = (collapsed: boolean) => collapsedState.set(collapsed);
+export const doneOpen = () => doneOpenState();
+export const toggleDoneOpen = () => doneOpenState.set(!doneOpenState());
 
 const sidebarThreadKey = (thread: ThreadView) => thread.envId === LOCAL ? thread.threadId : threadKey(thread);
 
@@ -99,12 +100,11 @@ export function setSidebarView(change: Partial<SidebarView>) {
 }
 
 export function resetFilters() {
-  setSidebarView({ hidden: [], archived: false });
+  setSidebarView({ hidden: [] });
 }
 
 export function filtersActive(): boolean {
-  const view = viewState();
-  return view.hidden.length > 0 || view.archived;
+  return viewState().hidden.length > 0;
 }
 
 export function toggleHidden(state: RowState) {
@@ -196,7 +196,7 @@ export function rowState(thread: ThreadView): RowState {
   const fromStatus = statusState[thread.status];
   if (fromStatus) return fromStatus;
   if (thread.backgroundWaiting) return "waiting";
-  if (isUnread(thread)) return "unread";
+  if (!thread.archived && isUnread(thread)) return "unread";
   if (draftOf(thread).trim().length > 0) return "draft";
   return "done";
 }
@@ -265,9 +265,20 @@ export function keepOrderWhileRenaming(rows: () => ThreadView[], family?: () => 
 }
 
 export function passesFilter(thread: ThreadView): boolean {
-  const view = viewState();
-  if (thread.archived && !view.archived) return false;
-  return view.hidden.length === 0 || !view.hidden.includes(rowState(thread));
+  if (thread.archived) return false;
+  const hidden = viewState().hidden;
+  return hidden.length === 0 || !hidden.includes(rowState(thread));
+}
+
+export function doneThreads(all: ThreadView[]): { roots: ThreadView[]; kin: ThreadView[] } {
+  const byKey = indexThreads(all);
+  const parentOf = (thread: ThreadView) =>
+    thread.parentThreadId ? byKey.get(threadKey({ envId: thread.envId, threadId: thread.parentThreadId })) : undefined;
+  const roots = all
+    .filter((thread) => thread.archived && thread.creationSource !== "sideChat" && !parentOf(thread)?.archived)
+    .sort((a, b) => b.updatedAt - a.updatedAt || threadKey(a).localeCompare(threadKey(b)));
+  const kin = all.filter((thread) => parentOf(thread)?.archived === true);
+  return { roots, kin };
 }
 
 export const listed = (threads: ThreadView[]) => threads.filter((thread) => !thread.pinned && passesFilter(thread) && !isUnclaimed(thread));

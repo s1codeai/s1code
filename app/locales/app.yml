@@ -986,8 +986,8 @@ more.rename:
   zh-CN: "重命名"
 
 more.archive:
-  en: "Archive"
-  zh-CN: "归档"
+  en: "Mark as done"
+  zh-CN: "标为完成"
 
 plan.implementPrompt:
   en: "Implement the proposed plan"
@@ -1696,8 +1696,8 @@ failure.contextTransferPending:
   zh-CN: "分叉或合并的上下文尚未应用，暂时不能开启新会话。请先发送一条不带 /clear 的消息。"
 
 failure.hasRunningChildren:
-  en: "This chat has running subagents. Wait for them or stop them before archiving."
-  zh-CN: "这个对话还有运行中的子任务。请等它们结束或先停止，再归档。"
+  en: "This chat has running subagents. Wait for them or stop them before marking it done."
+  zh-CN: "这个对话还有运行中的子任务。请等它们结束或先停止，再标为完成。"
 
 failure.childStopFailed:
   en: "Stopped this chat, but some subagents could not be stopped."
@@ -1732,12 +1732,12 @@ failure.workspaceExists:
   zh-CN: "这个工作区已经打开了"
 
 archive.confirmTitle:
-  en: "Archive this chat?"
-  zh-CN: "归档这个对话？"
+  en: "Mark this chat as done?"
+  zh-CN: "把这个对话标为完成？"
 
 archive.confirmBody:
-  en: "You can restore this chat from Archived in Settings."
-  zh-CN: "归档后可从设置的「已归档」中恢复。"
+  en: "You can put it back from Done at the bottom of the sidebar."
+  zh-CN: "之后可以在左栏底部的「已完成」里放回原处。"
 
 common.cancel:
   en: "Cancel"
@@ -1839,49 +1839,25 @@ settings.agent.removeVar:
   en: "Remove variable"
   zh-CN: "删除变量"
 
-settings.archived.delete:
-  en: "Delete"
-  zh-CN: "删除"
-
-settings.archived.deleteBody:
+thread.deleteBody:
   en: "This chat and its history will be permanently deleted."
   zh-CN: "对话及其历史记录将永久删除。"
 
-settings.archived.deleteTitle:
+thread.deleteTitle:
   en: "Delete this chat?"
   zh-CN: "删除这个对话？"
-
-settings.archived.meta:
-  en: "%{workspace} · %{when}"
-  zh-CN: "%{workspace} · %{when}"
-
-settings.archived.none:
-  en: "No archived chats"
-  zh-CN: "没有已归档的对话"
-
-settings.archived.noneHint:
-  en: "Archive a chat from the sidebar to keep it here"
-  zh-CN: "在左栏归档对话后会出现在这里"
-
-settings.archived.restore:
-  en: "Restore"
-  zh-CN: "恢复"
-
-settings.archivedHint:
-  en: "Archived chats stay on their machine until you delete them"
-  zh-CN: "归档的对话保留在所在机器上，直到你删除"
 
 settings.back:
   en: "Back"
   zh-CN: "返回"
 
 settings.confirmArchive:
-  en: "Confirm before archiving"
-  zh-CN: "归档前确认"
+  en: "Confirm before marking done"
+  zh-CN: "标为完成前确认"
 
 settings.confirmArchiveHint:
-  en: "Ask before a chat moves to Archived"
-  zh-CN: "对话移入已归档之前先询问"
+  en: "Ask before a chat moves to Done"
+  zh-CN: "对话移入「已完成」之前先询问"
 
 settings.confirmDelete:
   en: "Confirm before deleting"
@@ -2163,10 +2139,6 @@ settings.page.about:
   en: "About"
   zh-CN: "关于"
 
-settings.page.archived:
-  en: "Archived"
-  zh-CN: "已归档"
-
 settings.page.chat:
   en: "Chat"
   zh-CN: "对话"
@@ -2312,8 +2284,8 @@ settings.timeFormat:
   zh-CN: "时间格式"
 
 settings.timeFormatHint:
-  en: "How timestamps appear on replies and archived chats"
-  zh-CN: "回复与已归档对话中时间的显示方式"
+  en: "How timestamps appear on replies"
+  zh-CN: "回复中时间的显示方式"
 
 settings.timeRelative:
   en: "Relative · 3m"
@@ -2572,8 +2544,8 @@ draft.undo:
   zh-CN: "撤销"
 
 state.done:
-  en: "Done"
-  zh-CN: "已完成"
+  en: "Idle"
+  zh-CN: "空闲"
 
 thread.pin:
   en: "Pin"
@@ -2596,8 +2568,8 @@ thread.copyTitle:
   zh-CN: "复制标题"
 
 thread.unarchive:
-  en: "Unarchive"
-  zh-CN: "取消归档"
+  en: "Put back"
+  zh-CN: "放回原处"
 
 thread.delete:
   en: "Delete"
@@ -2672,8 +2644,8 @@ sidebar.status:
   zh-CN: "状态"
 
 sidebar.archived:
-  en: "Archived"
-  zh-CN: "已归档"
+  en: "Done"
+  zh-CN: "已完成"
 
 sidebar.markAllRead:
   en: "Mark All as Read"
@@ -3619,8 +3591,8 @@ crew.showApprovals:
   zh-CN: "回到主对话处理审批"
 
 crew.archived:
-  en: "Restore this chat first"
-  zh-CN: "请先恢复此对话"
+  en: "Put this chat back first"
+  zh-CN: "请先把此对话放回原处"
 
 crew.state.queued:
   en: "Queued"

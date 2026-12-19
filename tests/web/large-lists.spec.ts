@@ -207,22 +207,28 @@ for (const group of ["pinned", "children"] as const) {
   });
 }
 
-test("settings search reveals the matching archived chat outside the first viewport", async ({ page }) => {
+test("a long Done list shows its count while folded, sits last and reaches its last chat", async ({ page }) => {
   await manyChats(page, "archived");
   const id = (key: string) => page.getByTestId(key);
-  await id("nav-settings").click();
-  await id("settings-nav-archived").click();
-  await expect(id("archived-thr_extra_0")).toBeInViewport();
-  await expect(id("archived-thr_extra_199")).toHaveCount(0);
-  const search = id("settings-search").getByRole("textbox");
-  await search.fill("Extra chat");
-  const results = id("settings-results");
-  await expect(results.getByText("Extra chat 0", { exact: true })).toBeInViewport();
-  await expect(results.getByText("Extra chat 199", { exact: true })).toHaveCount(0);
-  await search.fill("Extra chat 199");
-  await results.getByText("Extra chat 199", { exact: true }).click();
-  await expect(id("archived-thr_extra_199")).toBeInViewport();
-  await id("archived-thr_extra_199-delete").click();
+  const toggle = id("done-toggle");
+  await expect(id("done-toggle-count")).toHaveText("200");
+  await expect(id("thread-thr_extra_0")).toHaveCount(0);
+  const scroll = (await id("sidebar-scroll").boundingBox())!;
+  const folded = (await toggle.boundingBox())!;
+  expect(folded.y).toBeGreaterThan((await id("workspaces-toggle").boundingBox())!.y);
+  expect(folded.y + folded.height).toBeLessThanOrEqual(scroll.y + scroll.height);
+  await toggle.click();
+  await expect(id("done-toggle-count")).toHaveCount(0);
+  const last = id("thread-thr_extra_199");
+  await expect(last).toHaveCount(0);
+  await scrollToEnd(toggle);
+  await expect(last).toBeInViewport();
+  await expect(id("thread-thr_extra_100")).toHaveCount(0);
+  await last.hover();
+  await id("thread-archive-thr_extra_199").hover();
+  await expect(page.getByText("Put back", { exact: true })).toBeVisible();
+  await last.click({ button: "right" });
+  await id("thread-menu-delete").click();
   await expect(id("confirm-target")).toHaveText("Extra chat 199");
   await id("confirm-cancel").click();
   await expect(id("confirm-dialog")).toBeHidden();

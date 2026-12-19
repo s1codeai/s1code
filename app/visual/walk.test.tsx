@@ -90,7 +90,7 @@ test("wide chinese expanded and settings", async () => {
   await app.press("id:nav-settings");
   await app.waitFor("id:settings-page-general");
   await app.screenshot(`${shots}-11-wide-light-zh-settings.png`);
-  for (const page of ["providers", "chat", "workspaces", "source-control", "archived", "environment"]) {
+  for (const page of ["providers", "chat", "workspaces", "source-control", "environment"]) {
     await app.press(`id:settings-nav-${page}`);
     await app.waitFor(`id:settings-page-${page}`);
     await app.screenshot(`${shots}-11-wide-light-zh-settings-${page}.png`);

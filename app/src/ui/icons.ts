@@ -1,6 +1,5 @@
 import agent from "../../assets/icons/agent.svg";
 import alertCircle from "../../assets/icons/alert-circle.svg";
-import archive from "../../assets/icons/archive.svg";
 import arrowDown from "../../assets/icons/arrow-down.svg";
 import arrowLeft from "../../assets/icons/arrow-left.svg";
 import arrowRight from "../../assets/icons/arrow-right.svg";
@@ -75,7 +74,6 @@ import subagents from "../../assets/icons/subagents.svg";
 import terminal from "../../assets/icons/terminal.svg";
 import tool from "../../assets/icons/tool.svg";
 import trash from "../../assets/icons/trash.svg";
-import unarchive from "../../assets/icons/unarchive.svg";
 import unpin from "../../assets/icons/unpin.svg";
 import usage from "../../assets/icons/usage.svg";
 import web from "../../assets/icons/web.svg";
@@ -94,7 +92,6 @@ import microClose from "../../assets/icons/micro/close.svg";
 export const icons = {
   agent,
   "alert-circle": alertCircle,
-  archive,
   "arrow-down": arrowDown,
   "arrow-left": arrowLeft,
   "arrow-right": arrowRight,
@@ -169,7 +166,6 @@ export const icons = {
   terminal,
   tool,
   trash,
-  unarchive,
   unpin,
   usage,
   web,

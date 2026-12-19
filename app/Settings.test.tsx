@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import { missingKeys, wide } from "./LiveTestKit";
 
-const settingsPages = ["general", "providers", "usage", "chat", "workspaces", "source-control", "archived", "shortcuts", "environment", "about"];
+const settingsPages = ["general", "providers", "usage", "chat", "workspaces", "source-control", "shortcuts", "environment", "about"];
 
 for (const locale of ["en", "zh-CN"]) {
   test(`every settings page renders in ${locale}`, async () => {

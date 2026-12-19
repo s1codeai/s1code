@@ -131,9 +131,11 @@ function DraftAttachment(props: { envId: string; item: DraftItem; upload: Upload
   return (
     <View class="relative h-16" classList={{ "w-16": props.item.kind === "image" }}>
       <If when={props.item.kind === "image"} else={
-        <View class="h-16 min-w-24 max-w-[160px] items-center justify-center gap-1 rounded-(--radius-box) border border-line-2 bg-surface-1 px-2">
+        <View testID={props.testID} class="h-16 min-w-24 max-w-[160px] items-center justify-center gap-1 rounded-(--radius-box) border border-line-2 bg-surface-1 px-2">
           <If when={uploading()} else={<FileIcon path={props.item.name} />}>{progress()}</If>
-          <Txt size="small" lines={1} middle shrink>{props.item.name}</Txt>
+          <View class="w-full flex-row justify-center">
+            <Txt size="small" lines={1} middle shrink>{props.item.name}</Txt>
+          </View>
         </View>
       }>
         <PreviewableImage

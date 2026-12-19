@@ -404,6 +404,31 @@ test("a file attachment uses its name inline, survives typing and is removed wit
   await expect(editor).not.toContainText("notes.md");
 });
 
+test("a long file name is shortened inside its attachment card", async ({ page }) => {
+  await openSeededThread(page);
+  const editor = page.getByTestId("composer-input");
+  await editor.click();
+  await editor.locator("textarea").evaluate((input) => {
+    const data = new DataTransfer();
+    data.items.add(new File(["frames"], "d5cd6086b49c74ef6ca2a2be7aa033a9_raw.mp4", { type: "video/mp4" }));
+    input.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, clipboardData: data }));
+  });
+  const card = page.getByTestId("composer-bar-attachments").getByTestId(/^composer-bar-attachments-/).first();
+  await expect(card).toContainText("raw.mp4");
+  await expect(card).not.toContainText("d5cd6086b49c74ef6ca2a2be7aa033a9");
+  const outside = await card.evaluate((node) => {
+    const box = node.getBoundingClientRect();
+    return [...node.querySelectorAll("*")]
+      .filter((child) => child.children.length === 0 && child.textContent?.trim())
+      .map((child) => child.getBoundingClientRect())
+      .filter((rect) => rect.left < box.left || rect.right > box.right).length;
+  });
+  expect(outside).toBe(0);
+  expect((await card.boundingBox())!.width).toBeLessThanOrEqual(160);
+  await page.keyboard.press("Backspace");
+  await expect(card).toHaveCount(0);
+});
+
 test("slash commands reuse a warm checkout but never cross a worktree move", async ({ page }) => {
   const requested: string[] = [];
   let move = () => {};

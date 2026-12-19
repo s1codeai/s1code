@@ -10,7 +10,7 @@ import { openUsageSettings, searchOpen, setSearchOpen, setSettingsOpen } from ".
 import { openWorkbench, toggleWorkbenchMaximized, workbenchOpen } from "../../shared/panes";
 import { shortcuts } from "../../shared/shortcuts";
 import { currentThread, currentThreadId, isComposingNew, newThreadProject, preferredGroupProject, startNewThread, startNewThreadHere } from "../../store/selection";
-import { LOCAL, agentsIn, environmentOf, environments, gitWorktreeOf, isLive, projectGroups, projectOf, source, threadKey, threads } from "../../store/session";
+import { LOCAL, agentsIn, allThreads, environmentOf, environments, gitWorktreeOf, isLive, projectGroups, projectOf, source, threadKey, threads } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { CommandPalette, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
@@ -38,6 +38,7 @@ import type { SettingEntry } from "../settings/rows";
 import { report } from "../../shared/feedback";
 import { agentName, environmentName, threadTitle, workspaceName } from "../../shared/names";
 import { revealThread } from "../shell/navigation";
+import { doneThreads } from "../sidebar/view";
 import { canMoveToWorktree, hasLocalCheckout, moveThreadToWorktree } from "../sidebar/worktree";
 import { launch, launcherBlocked, launcherEntries } from "../workbench/actions";
 import { compactReady, compactSupported, compactThread } from "../workbench/compact";
@@ -61,8 +62,8 @@ export function toggleSearch() {
   else openSearch();
 }
 
-function chatCommands(): PaletteCommand[] {
-  return threads().filter((thread) => thread.creationSource !== "sideChat").map((thread) => ({
+function chatCommand(thread: ThreadView, group: string): PaletteCommand {
+  return {
     id: `thread:${threadKey(thread)}`,
     label: threadTitle(thread),
     keywords: [
@@ -70,11 +71,19 @@ function chatCommands(): PaletteCommand[] {
       ...thread.pullRequests.flatMap((pr) => [pr.repository, `#${pr.number}`, `${pr.repository}#${pr.number}`, pr.url]),
       ...thread.issues.flatMap((issue) => [issue.key.scope, issue.displayKey, `${issue.key.scope}${issue.displayKey}`, issue.url]),
     ],
-    group: t("search.chats"),
+    group,
     icon: "chat",
     thread,
     run: () => revealThread(thread),
-  }));
+  };
+}
+
+function chatCommands(): PaletteCommand[] {
+  return threads().filter((thread) => thread.creationSource !== "sideChat").map((thread) => chatCommand(thread, t("search.chats")));
+}
+
+function doneCommands(): PaletteCommand[] {
+  return doneThreads(allThreads()).roots.map((thread) => chatCommand(thread, t("sidebar.archived")));
 }
 
 function workspaceCommands(): PaletteCommand[] {
@@ -299,11 +308,11 @@ function gitCommands(active: ThreadView | undefined, draft: GitInitTarget | unde
   return [...actions, ...worktreeCommands(active), ...initializeCommand(active, draft)];
 }
 
-function paletteCommands(draft: GitInitTarget | undefined, chats: PaletteCommand[]): PaletteCommand[] {
+function paletteCommands(draft: GitInitTarget | undefined, chats: PaletteCommand[], done: PaletteCommand[]): PaletteCommand[] {
   const active = currentThread();
   return [
     ...appCommands(), ...gitSettings(), ...gitCommands(active, draft), ...panelSettings(),
-    ...chats, ...workspaceCommands(), ...workbenchCommands(active), ...providerCommands(),
+    ...chats, ...workspaceCommands(), ...workbenchCommands(active), ...providerCommands(), ...done,
   ];
 }
 
@@ -328,7 +337,8 @@ function Row(props: { command: PaletteCommand }) {
 
 export function SearchPalette() {
   const chats = computed(() => searchOpen() ? chatCommands() : []);
-  const commands = computed(() => searchOpen() ? paletteCommands(isComposingNew() ? draftGitTarget() : undefined, chats()) : []);
+  const done = computed(() => searchOpen() ? doneCommands() : []);
+  const commands = computed(() => searchOpen() ? paletteCommands(isComposingNew() ? draftGitTarget() : undefined, chats(), done()) : []);
   const byId = computed(() => new Map(commands().map((command) => [command.id, command])));
   return (
     <CommandPalette

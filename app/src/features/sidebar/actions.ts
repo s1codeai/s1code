@@ -41,7 +41,7 @@ export function pinAction(thread: ThreadView): { icon: IconName; label: string; 
 
 export function archiveAction(thread: ThreadView): { icon: IconName; label: string; run: () => void } {
   return {
-    icon: thread.archived ? "unarchive" : "archive",
+    icon: thread.archived ? "reply" : "check",
     label: thread.archived ? t("thread.unarchive") : t("more.archive"),
     run: () => toggleArchive(thread),
   };
@@ -56,10 +56,10 @@ export function finishThreadRename(thread: ThreadView, value: string | null) {
 
 export async function deleteWithConfirm(thread: ThreadView) {
   const ok = await confirmIf(prefs().confirmDelete, {
-    title: t("settings.archived.deleteTitle"),
+    title: t("thread.deleteTitle"),
     target: { icon: "chat", name: threadTitle(thread) },
-    body: t("settings.archived.deleteBody"),
-    action: t("settings.archived.delete"),
+    body: t("thread.deleteBody"),
+    action: t("thread.delete"),
     destructive: true,
   });
   if (!ok) return;

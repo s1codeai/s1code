@@ -20,7 +20,7 @@ test("confirmations identify the target and cancel safely before applying an act
   await expect(dialog).toBeHidden();
   await expect(workspace).toBeVisible();
 
-  const title = "Verify the archived confirmation target";
+  const title = "Verify the done confirmation target";
   await page.getByTestId("nav-new").click();
   await page.getByTestId("new-agent-menu").click();
   await page.getByTestId("new-agent-fake").click();
@@ -31,7 +31,6 @@ test("confirmations identify the target and cancel safely before applying an act
   const thread = sidebar.getByRole("button", { name: title, exact: true });
   const threadTestId = await thread.getAttribute("data-testid");
   if (!threadTestId?.startsWith("thread-")) throw new Error("Missing thread id");
-  const archivedId = threadTestId.replace(/^thread-/, "archived-");
   const archive = async () => {
     await page.getByTestId("thread-title").click({ button: "right" });
     await page.getByTestId("thread-menu-archive").click();
@@ -47,20 +46,21 @@ test("confirmations identify the target and cancel safely before applying an act
   await expect(page.getByTestId("new-thread")).toBeVisible();
   await expect(thread).toBeHidden();
 
-  await page.getByTestId("nav-settings").click();
-  await page.getByTestId("settings-nav-archived").click();
-  const archived = page.getByTestId(archivedId);
-  await expect(archived).toBeVisible();
-  await page.setViewportSize({ width: 420, height: 820 });
-  const remove = page.getByTestId(`${archivedId}-delete`);
-  await remove.click();
+  await page.getByTestId("done-toggle").click();
+  const done = page.getByTestId("done-section").getByTestId(threadTestId);
+  await expect(done).toBeVisible();
+  const remove = async () => {
+    await done.click({ button: "right" });
+    await page.getByTestId("thread-menu-delete").click();
+  };
+  await remove();
   await expect(target).toHaveText(title);
   await expect(dialog.getByTestId("confirm-consequence")).toContainText("permanently deleted");
   await cancel.click();
   await expect(dialog).toBeHidden();
-  await expect(archived).toBeVisible();
-  await remove.click();
+  await expect(done).toBeVisible();
+  await remove();
   await expect(cancel).toBeFocused();
   await accept.click();
-  await expect(archived).toBeHidden();
+  await expect(done).toBeHidden();
 });

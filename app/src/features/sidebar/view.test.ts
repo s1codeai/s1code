@@ -1,7 +1,7 @@
 import { expect, test } from "nsh/test";
 import { setLocale } from "nsh/i18n";
 import type { ThreadView } from "../../store/types";
-import { childrenByParent, familyState, listed, PROJECT_PREVIEW_COUNT, previewThreads, resetFilters, rowState, rowStates, setSidebarView, sidebarNow, sortThreads, threadAge } from "./view";
+import { childrenByParent, doneThreads, familyState, listed, PROJECT_PREVIEW_COUNT, previewThreads, resetFilters, rowState, rowStates, setSidebarView, sidebarNow, sortThreads, threadAge } from "./view";
 
 function thread(extra: Partial<ThreadView>): ThreadView {
   return {
@@ -68,12 +68,27 @@ test("the default list skips state lookups and excludes pinned and archived thre
   expect(reads).toBe(0);
   expect(result).toEqual([visible]);
   try {
-    setSidebarView({ archived: true, hidden: ["done"] });
-    expect(listed(rows)).toEqual([archived]);
+    setSidebarView({ hidden: ["done"] });
+    expect(listed(rows)).toEqual([]);
   } finally {
     resetFilters();
   }
   expect(listed(rows)).toEqual([visible]);
+});
+
+test("done chats list newest first, keep their subagents nested and never show as unread", () => {
+  const older = thread({ threadId: "older", archived: true, updatedAt: 1 });
+  const newer = thread({ threadId: "newer", archived: true, updatedAt: 2 });
+  const child = thread({ threadId: "child", archived: true, updatedAt: 3, parentThreadId: "newer" });
+  const orphan = thread({ threadId: "orphan", archived: true, updatedAt: 0, parentThreadId: "open" });
+  const side = thread({ threadId: "side", archived: true, updatedAt: 4, creationSource: "sideChat" });
+  const open = thread({ threadId: "open" });
+  const done = doneThreads([older, open, child, side, orphan, newer]);
+  expect(done.roots).toEqual([newer, older, orphan]);
+  expect(done.kin).toEqual([child]);
+  const later = Date.now() + 60_000;
+  expect(rowState(thread({ updatedAt: later }))).toBe("unread");
+  expect(rowState(thread({ archived: true, updatedAt: later }))).toBe("done");
 });
 
 const list = (count: number) => Array.from({ length: count }, (_, index) => thread({ threadId: `t${index}` }));

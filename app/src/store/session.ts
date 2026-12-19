@@ -138,7 +138,6 @@ const threadsByKey = computed(() => indexThreads(threadsSignal()));
 const threadsByProject = computed(() => groupBy(threadsSignal(), projectKey));
 export const allThreads = threadsSignal;
 export const threads = computed(() => threadsSignal().filter((thread) => !thread.archived));
-export const archivedThreads = () => threadsSignal().filter((thread) => thread.archived);
 
 export function threadOf(threadId: string, envId?: string): ThreadView | undefined {
   if (envId === undefined) return threadsSignal().find((thread) => thread.threadId === threadId);
