@@ -14,16 +14,18 @@ import { SearchField, TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
 import { persist } from "../../../shared/feedback";
 import { forProvider } from "./selection";
+import { initialFocusIndex, targetRow } from "../navigation";
+import { VirtualRows } from "../../../ui/VirtualRows";
 import { configuredModel, displayModelName, effortsFor, modelOf, visibleModels } from "../../../store/models";
 import { favoriteIcon } from "../favoriteIcon";
 import { effortLabel } from "../../../shared/models";
-import { defaultVariant, familyVariants, includesModel, modelChoices } from "../../composer/modelChoices";
+import { defaultVariant, modelFamily, includesModel, modelChoices } from "../../composer/modelChoices";
 
 function modelOptions(agent: AgentView, current: string): SelectOption[] {
   const list: SelectOption[] = [{ value: "", label: t("settings.model.agentDefault") }];
   const models = visibleModels(agent);
   for (const choice of modelChoices(models)) {
-    list.push({ value: includesModel(choice, current) ? current : defaultVariant(choice, models), label: choice.name });
+    list.push({ value: includesModel(choice, current) ? current : defaultVariant(choice), label: choice.name });
   }
   if (current && !list.some((option) => option.value === current)) list.push({ value: current, label: current });
   return list;
@@ -31,7 +33,7 @@ function modelOptions(agent: AgentView, current: string): SelectOption[] {
 
 function effortOptions(agent: AgentView, model: string) {
   const selected = modelOf(agent, model);
-  const variants = familyVariants(visibleModels(agent), selected);
+  const variants = modelFamily(visibleModels(agent), selected)?.variants ?? [];
   if (variants.length) return {
     byModel: true,
     options: variants.map(({ modelId, level }) => ({ value: modelId, label: effortLabel(level) })),
@@ -153,15 +155,18 @@ function ModelRow(props: { agent: AgentView; model: ModelView }) {
 
 export function ProviderModelList(props: { agent: AgentView }) {
   const query = signal("");
-  const needle = () => query().trim().toLowerCase();
-  const shown = () =>
-    props.agent.models.filter((model) => !needle() || model.modelId.toLowerCase().includes(needle()) || displayModelName(model).toLowerCase().includes(needle()));
-  const exact = () => props.agent.models.some((model) => model.modelId.toLowerCase() === needle());
+  const needle = computed(() => query().trim().toLowerCase());
+  const shown = computed(() => {
+    const term = needle();
+    return term ? props.agent.models.filter(model => model.modelId.toLowerCase().includes(term) || displayModelName(model).toLowerCase().includes(term)) : props.agent.models;
+  });
+  const initial = () => initialFocusIndex(shown(), targetRow(), model => modelEntry(props.agent, model).id);
+  const exact = () => shown().some(model => model.modelId.toLowerCase() === needle());
   const canAdd = () => hasPermission(env(), "providersManage") && needle().length > 0 && !exact() && !/\s/.test(query().trim());
-  const older = () => {
-    const pinned = agentSettings(props.agent.agentId, env()).favoriteModels;
-    return props.agent.models.filter((model) => model.legacy && !model.hidden && !model.more && !pinned.includes(model.modelId));
-  };
+  const older = computed(() => {
+    const pinned = new Set(agentSettings(props.agent.agentId, env()).favoriteModels);
+    return props.agent.models.filter(model => model.legacy && !model.hidden && !model.more && !pinned.has(model.modelId));
+  });
   const newestOnly = () => persist(saveAgentSettings(props.agent.agentId, {
     modelTiers: Object.fromEntries(older().map((model) => [model.modelId, "more"])),
   }, env()));
@@ -188,9 +193,9 @@ export function ProviderModelList(props: { agent: AgentView }) {
             <IconButton icon="refresh" size={26} iconSize={14} label={t("settings.model.refresh")} disabled={!hasPermission(env(), "providersManage")} onPress={() => persist(refreshProvider(props.agent.agentId, env()))} />
           </View>
         </Target>
-        <Each of={shown()} key={(model) => model.modelId}>
+        <VirtualRows each={shown()} keyExtractor={model => model.modelId} estimatedItemSize={57} initialScrollIndex={initial()}>
           {(model) => <ModelRow agent={props.agent} model={model()} />}
-        </Each>
+        </VirtualRows>
         <If when={canAdd()}>
           <SettingRow dense title={t("settings.model.addAs", { model: query().trim() })}>
             <Button variant="outline" icon="plus" label={t("settings.model.add")} onPress={add} testID={`models-${props.agent.agentId}-add`} />

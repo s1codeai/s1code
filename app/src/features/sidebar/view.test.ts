@@ -1,3 +1,5 @@
+import { signal } from "nsh";
+import { threadRows } from "./SectionHeader";
 import { expect, test } from "nsh/test";
 import { setLocale } from "nsh/i18n";
 import type { ThreadView } from "../../store/types";
@@ -196,4 +198,18 @@ test("a preview resolves the current child once and keeps its parent in the same
   expect(reads).toBe(1);
   expect(preview.shown).toEqual([...roots, remote]);
   expect(preview.hidden).toBe(1);
+});
+
+test("a new title only changes that sidebar entry and preserves other entries across moves", () => {
+  const a = thread({ threadId: "a" });
+  const b = thread({ threadId: "b" });
+  const list = signal([a, b]);
+  const { rows } = threadRows(list, value => value.threadId);
+  const previous = rows();
+  list.set([{ ...b, title: "Changed title" }, a]);
+  expect(rows()[0]?.item.title).toBe("Changed title");
+  expect(rows()[1] === previous[0]).toBe(true);
+  const same = rows();
+  list.set([...list()]);
+  expect(rows() === same).toBe(true);
 });

@@ -1,5 +1,6 @@
 import { AgentMaintenanceRows, FleetUpdateButton } from "../../updates/SettingsUpdates";
-import { signal, View } from "nsh";
+import { computed, signal, View } from "nsh";
+import { groupBy } from "../../../lib/collections";
 import { pending } from "../../../lib/timers";
 import { t } from "nsh/i18n";
 import { tn } from "../../../i18n/format";
@@ -257,7 +258,7 @@ function Detail(props: { agent: AgentView; action?: ProviderAction }) {
         </If>
       </ProviderDefaults>
       <SettingGroup>
-        <SettingDisclosure title={t("settings.page.models")} detail={modelSummary()} testID="provider-models" targeted={reveal(providerModelListRows(props.agent))}>
+        <SettingDisclosure title={t("settings.page.models")} detail={modelSummary()} testID="provider-models" targeted={targetRow() !== null && reveal(providerModelListRows(props.agent))}>
           <ProviderModelList agent={props.agent} />
         </SettingDisclosure>
         <SettingDisclosure title={t("settings.provider.runtime")} detail={runtimeSummary()} testID="provider-runtime"
@@ -287,10 +288,10 @@ function Overview() {
   const now = signal(Date.now());
   const checking = signal(false);
   pending().every(30_000, () => now.set(Date.now()));
-  const populated = () => groups.map((group) => ({
-    ...group,
-    agents: agentsIn(env()).filter((agent) => providerGroup(agent) === group.id),
-  })).filter((group) => group.agents.length);
+  const populated = computed(() => {
+    const byStatus = groupBy(agentsIn(env()), providerGroup);
+    return groups.map(group => ({ ...group, agents: byStatus.get(group.id) ?? [] })).filter(group => group.agents.length);
+  });
   const summary = () => {
     const groups = populated();
     return ["ready", "attention", "checking", "off"].flatMap((id) => {

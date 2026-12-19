@@ -29,6 +29,7 @@ import { SettingGroup, SettingRow } from "../../../ui/Setting";
 import { settingsTarget } from "../../environments/target";
 import { settingText, Target } from "../rows";
 import { Txt } from "../../../ui/Txt";
+import { VirtualRows } from "../../../ui/VirtualRows";
 import { showToast } from "../../../ui/Toast";
 import { askConfirm } from "../../../shared/confirm";
 import { reveal } from "../../../shared/feedback";
@@ -130,7 +131,7 @@ function MachineWorktrees(props: { envId: string }) {
   const operation = task((action: () => Promise<void>) => action());
   const busy = operation.busy;
   const failed = () => showToast(() => t("worktree.operationFailed"), { tone: "error" });
-  const groups = () => {
+  const groups = computed(() => {
     const focused = focusedWorktree();
     const current = listed()?.groups ?? [];
     if (!focused) return current;
@@ -139,7 +140,7 @@ function MachineWorktrees(props: { envId: string }) {
       return entry ? [{ ...group, worktrees: [entry, ...group.worktrees.filter((candidate) => candidate.path !== focused)] }] : [];
     });
     return target ? [target, ...current.filter((group) => group.projectId !== target.projectId)] : current;
-  };
+  });
   const listRequest = latest();
   const refresh = async (refreshSizes = false) => {
     if (!online()) return;
@@ -250,10 +251,10 @@ function MachineWorktrees(props: { envId: string }) {
                     testID={`worktree-bulk-${projectId()}`} onPress={() => bulk.set({ projectId: projectId() })} />
                 </View>}
               </If>}>
-              <Each of={group().worktrees} key={(entry) => entry.path}>
+              <VirtualRows each={group().worktrees} keyExtractor={entry => entry.path} estimatedItemSize={144}>
                 {(entry) => <WorktreeRow envId={envId} entry={entry()} busy={busy()} remove={() => void remove(entry())}
                   clearCache={() => void clearCaches(entry().path)} />}
-              </Each>
+              </VirtualRows>
             </SettingGroup>
           )}
         </Each>
@@ -280,20 +281,20 @@ function MachineWorktrees(props: { envId: string }) {
           <If when={entries()?.length}>
             <Txt size="small" tone="3">{t("worktree.bulk.description")}</Txt>
             <View class="overflow-hidden rounded-(--radius-row) border border-line-1">
-              <Each of={entries() ?? []} key={(entry) => entry.path}>
+              <VirtualRows each={entries() ?? []} keyExtractor={entry => entry.path} estimatedItemSize={88}>
                 {(entry) => <SettingRow title={entry().branch ?? t("worktree.branchUnknown")} description={entry().path}
                   detail={<Txt size="small" tone={entry().ticket ? "destructive" : "3"}>{entry().ticket ? t("worktree.bulk.willRemove")
                     : protectionText(entry().reason) || t("worktree.bulk.willKeep")}</Txt>} />}
-              </Each>
+              </VirtualRows>
             </View>
           </If>
         </>}>
           {(results) => (
             <View class="overflow-hidden rounded-(--radius-row) border border-line-1">
-              <Each of={results()} key={(entry) => entry.path}>
+              <VirtualRows each={results()} keyExtractor={entry => entry.path} estimatedItemSize={66}>
                 {(entry) => <SettingRow title={entry().path}
                   description={entry().detail || protectionText(entry().reason) || outcomes[entry().outcome]()} />}
-              </Each>
+              </VirtualRows>
             </View>
           )}
         </If>

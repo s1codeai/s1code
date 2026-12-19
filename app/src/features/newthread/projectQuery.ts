@@ -1,5 +1,23 @@
 import { platform } from "nsh";
+import { firstBy } from "../../lib/collections";
 import { settingsIn } from "../../store/session";
+import type { ProjectView } from "../../store/types";
+
+export function workspaceLookup(projects: ProjectView[]) {
+  const paths = firstBy(projects, project => project.workspaceRoot);
+  const repositories = new Map<string, ProjectView>();
+  for (const project of projects) {
+    const identity = project.repositoryIdentity;
+    if (!identity) continue;
+    for (const key of [identity.canonicalKey, identity.originKey]) {
+      if (key && !repositories.has(key)) repositories.set(key, project);
+    }
+  }
+  return {
+    folder: (path: string) => paths.get(path),
+    repository: (name: string | null) => name ? repositories.get(`github.com/${name}`.toLowerCase()) : undefined,
+  };
+}
 
 export type ProjectQuery =
   | { kind: "browse"; path: string | null }

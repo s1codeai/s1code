@@ -1,7 +1,7 @@
 import { reviewContextLabel, terminalContextLabel } from "./contextLabel";
 import { ResultChip } from "./ResultChip";
 import { invocationKind, messageSegments } from "./richDraft";
-import { effect, List, type ListRef, View, windowSize } from "nsh";
+import { computed, effect, List, type ListRef, View, windowSize } from "nsh";
 import { t } from "nsh/i18n";
 import { agentOf } from "../../store/session";
 import { AgentLogo } from "../../ui/AgentLogo";
@@ -28,18 +28,22 @@ function modelKind(entry: Suggestion) {
 
 export function MentionList(props: { width: number; suggestions: Suggestion[]; highlighted: number; onChoose: (suggestion: Suggestion) => void }) {
   let list: ListRef | undefined;
-  const groups = () => new Set(props.suggestions.map((entry) => entry.kind)).size;
+  const groups = computed(() => {
+    const first = new Map<Suggestion["kind"], string>();
+    for (const entry of props.suggestions) if (!first.has(entry.kind)) first.set(entry.kind, entry.key);
+    return first;
+  });
   const rowHeight = () => isNarrow() ? 44 : 28;
   effect(() => {
     const index = props.highlighted;
     if (index >= 0) list?.scrollToIndex({ index, viewPosition: 0.5, animated: false });
   });
   return (
-    <View testID="mention-list" class="p-1" style={{ width: Math.min(props.width, 480), height: Math.min(windowSize().height * 0.32, props.suggestions.length * rowHeight() + groups() * 24 + 8) }}>
+    <View testID="mention-list" class="p-1" style={{ width: Math.min(props.width, 480), height: Math.min(windowSize().height * 0.32, props.suggestions.length * rowHeight() + groups().size * 24 + 8) }}>
       <List scrollbar={scrollbarTheme} smoothWheel each={props.suggestions} keyExtractor={(entry) => entry.key} estimatedItemSize={rowHeight()} ref={(ref) => { list = ref; }} class="flex-1">
         {(entry) => (
           <View>
-            <If when={props.suggestions.find((item) => item.kind === entry().kind)?.key === entry().key}>
+            <If when={groups().get(entry().kind) === entry().key}>
               <View class="h-6 justify-center px-2"><Txt tone="3" size="small">{kinds[entry().kind].heading()}</Txt></View>
             </If>
             <ListItem

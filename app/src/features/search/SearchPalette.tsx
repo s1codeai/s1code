@@ -61,20 +61,33 @@ export function toggleSearch() {
   else openSearch();
 }
 
-function chatCommands(): PaletteCommand[] {
-  return threads().filter((thread) => thread.creationSource !== "sideChat").map((thread) => ({
-    id: `thread:${threadKey(thread)}`,
-    label: threadTitle(thread),
-    keywords: [
-      agentName(thread.agentId, thread.envId), workspaceName(projectOf(thread)),
-      ...thread.pullRequests.flatMap((pr) => [pr.repository, `#${pr.number}`, `${pr.repository}#${pr.number}`, pr.url]),
-      ...thread.issues.flatMap((issue) => [issue.key.scope, issue.displayKey, `${issue.key.scope}${issue.displayKey}`, issue.url]),
-    ],
-    group: t("search.chats"),
-    icon: "chat",
-    thread,
-    run: () => revealThread(thread),
-  }));
+function chatCommands(cache: WeakMap<ThreadView, PaletteCommand>): PaletteCommand[] {
+  const group = t("search.chats");
+  const commands: PaletteCommand[] = [];
+  for (const thread of threads()) {
+    if (thread.creationSource === "sideChat") continue;
+    const label = threadTitle(thread);
+    const agent = agentName(thread.agentId, thread.envId);
+    const workspace = workspaceName(projectOf(thread));
+    const previous = cache.get(thread);
+    if (previous?.group === group && previous.label === label && previous.keywords?.[0] === agent && previous.keywords[1] === workspace) {
+      commands.push(previous);
+      continue;
+    }
+    const command: PaletteCommand = {
+      id: `thread:${threadKey(thread)}`,
+      label, group, icon: "chat", thread,
+      keywords: [
+        agent, workspace,
+        ...thread.pullRequests.flatMap((pr) => [pr.repository, `#${pr.number}`, `${pr.repository}#${pr.number}`, pr.url]),
+        ...thread.issues.flatMap((issue) => [issue.key.scope, issue.displayKey, `${issue.key.scope}${issue.displayKey}`, issue.url]),
+      ],
+      run: () => revealThread(thread),
+    };
+    cache.set(thread, command);
+    commands.push(command);
+  }
+  return commands;
 }
 
 function workspaceCommands(): PaletteCommand[] {
@@ -327,7 +340,11 @@ function Row(props: { command: PaletteCommand }) {
 }
 
 export function SearchPalette() {
-  const chats = computed(() => searchOpen() ? chatCommands() : []);
+  const cache = computed(() => searchOpen() ? new WeakMap<ThreadView, PaletteCommand>() : null);
+  const chats = computed(() => {
+    const open = cache();
+    return open ? chatCommands(open) : [];
+  });
   const commands = computed(() => searchOpen() ? paletteCommands(isComposingNew() ? draftGitTarget() : undefined, chats()) : []);
   const byId = computed(() => new Map(commands().map((command) => [command.id, command])));
   return (

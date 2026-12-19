@@ -164,6 +164,24 @@ for (const [locale, now, minute, hour] of [["en", "now", "1m", "1h"], ["zh-CN", 
   });
 }
 
+test("an open chat search keeps its query and reflects a single live rename", async ({ page }) => {
+  const update = await manyChats(page);
+  await expect(page.getByTestId("thread-thr_extra_3")).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+k");
+  const query = page.getByTestId("search-command").locator("input");
+  const dialog = page.getByTestId("search-dialog");
+  await query.fill("Extra chat 3");
+  const old = dialog.getByText("Extra chat 3", { exact: true });
+  await expect(old).toBeVisible();
+  update("agent");
+  await expect(old).toHaveCount(0);
+  await expect(query).toHaveValue("Extra chat 3");
+  await query.fill("New activity");
+  await expect(dialog.getByText("New activity", { exact: true })).toBeVisible();
+  await query.fill("Extra chat 199");
+  await expect(dialog.getByText("Extra chat 199", { exact: true })).toBeVisible();
+});
+
 test("a live update keeps a sidebar rename focused and applies the new order after cancellation", async ({ page }) => {
   const update = await manyChats(page);
   await page.getByTestId(/^workspace-more-(?!menu-)/).click();
@@ -448,4 +466,88 @@ test("review restores a deep list and opens the recycled row's own issue", async
   await expect(row(150)).toBeInViewport();
   await row(150).click();
   await expect(id("forge-detail")).toContainText("Details for issue 150");
+});
+
+async function longModelList(page: Page) {
+  await page.routeWebSocket("**/s1-dev/socket?*", route => {
+    const server = route.connectToServer();
+    server.onMessage(data => {
+      const frame = JSON.parse(String(data));
+      const fake = frame.result?.agents?.find((agent: { agent_id: string }) => agent.agent_id === "fake");
+      if (fake) {
+        const extra = Array.from({ length: 200 }, (_, index) => ({
+          model_id: `catalog-${index}`, name: `Catalog choice ${index}`,
+        }));
+        fake.models.push(...extra);
+      }
+      route.send(JSON.stringify(frame));
+    });
+  });
+  await openSeededThread(page);
+}
+
+test("keyboard navigation reaches unmounted model search results in both directions", async ({ page }) => {
+  await longModelList(page);
+  const id = (key: string) => page.getByTestId(key);
+  await id("nav-new").click();
+  await id("new-agent-menu").click();
+  await id("picker-open-search").click();
+  const search = id("picker-search").locator("input");
+  await search.fill("Catalog choice");
+  const first = id("model-catalog-0");
+  const last = id("model-catalog-199");
+  await expect(first).toBeInViewport();
+  await expect(last).toHaveCount(0);
+  await search.press("ArrowUp");
+  await expect(last).toBeInViewport();
+  await expect(last).toBeFocused();
+  await expect(id("model-catalog-100")).toHaveCount(0);
+  await page.keyboard.press("Home");
+  await expect(first).toBeInViewport();
+  await expect(first).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(search).toBeFocused();
+  await search.fill("Catalog choice 199");
+  await expect(last).toBeInViewport();
+  await expect(first).toHaveCount(0);
+});
+
+test("provider settings reveal a deep model and filter without mounting the whole catalog", async ({ page }) => {
+  await longModelList(page);
+  const id = (key: string) => page.getByTestId(key);
+  await id("nav-settings").click();
+  await id("settings-search").getByRole("textbox").fill("Catalog choice 199");
+  await id("settings-results").getByText("Catalog choice 199", { exact: true }).click();
+  await expect(id("model-fake-catalog-199")).toBeInViewport();
+  await expect(id("model-fake-catalog-100")).toHaveCount(0);
+  await id("models-fake-search").locator("input").fill("Catalog choice 1");
+  await expect(id("model-fake-catalog-1")).toBeInViewport();
+  await expect(id("model-fake-catalog-0")).toHaveCount(0);
+});
+
+test("worktree settings render the viewport and retain the branch for a recycled path", async ({ page }) => {
+  const worktrees = Array.from({ length: 250 }, (_, index) => ({
+    path: `/worktrees/${index}`, branch: `topic-${index}`, project_id: "prj_many", project_name: "Test repository",
+    threads: [], orphan: true,
+  }));
+  await page.routeWebSocket("**/s1-dev/socket?*", route => {
+    const server = route.connectToServer();
+    route.onMessage(data => {
+      const { op, id } = JSON.parse(String(data));
+      if (op === "worktree.list") return route.send(JSON.stringify({ id, ok: true, result: { worktrees } }));
+      server.send(data);
+    });
+  });
+  await openSeededThread(page);
+  await page.getByTestId("nav-settings").click();
+  await page.getByTestId("settings-nav-workspaces").click();
+  await page.getByTestId("worktree-bulk-prj_many").scrollIntoViewIfNeeded();
+  const row = (n: number) => page.getByTestId(`managed-worktree-/worktrees/${n}`);
+  await expect(row(0)).toBeAttached();
+  await expect(row(249)).toHaveCount(0);
+  await page.getByTestId("settings-managed-worktrees").evaluate(el => el.scrollIntoView({ block: "end" }));
+  await expect(row(249)).toBeInViewport();
+  await expect(row(249)).toContainText("topic-249");
+  await expect(row(125)).toHaveCount(0);
+  await expect(row(249).getByTestId("remove-worktree-/worktrees/249")).toBeVisible();
 });

@@ -1,6 +1,6 @@
 import { cleanup, computed, signal, untracked, type Signal } from "nsh";
 import { watch } from "../../lib/reactive";
-import { rememberRecent } from "../../lib/collections";
+import { groupBy, rememberRecent } from "../../lib/collections";
 import { threadKey } from "../../store/session";
 import { pending } from "../../lib/timers";
 import { persist } from "../../shared/feedback";
@@ -22,7 +22,7 @@ export const rowKey = (row: ModelRow) => `${row.agent.agentId}/${row.choice.mode
 
 function agentRows(agent: AgentView, envId: string): ModelRow[] {
   const models = visibleModels(agent);
-  const favorites = agentSettings(agent.agentId, envId).favoriteModels;
+  const favorites = new Set(agentSettings(agent.agentId, envId).favoriteModels);
   const byId = new Map(models.map((model) => [model.modelId, model]));
   const choices = modelChoices(models);
   const names = new Set<string>();
@@ -32,9 +32,9 @@ function agentRows(agent: AgentView, envId: string): ModelRow[] {
     names.add(name);
   }
   return choices.map((choice) => {
-    const favoriteId = [choice.modelId, ...choice.variants.map((variant) => variant.modelId)].find((id) => favorites.includes(id));
+    const favoriteId = [choice.modelId, ...choice.variants.map((variant) => variant.modelId)].find((id) => favorites.has(id));
     const source = duplicates.has(choice.name) ? choice.modelId.split("/")[0] : undefined;
-    return { agent, model: byId.get(choice.modelId), choice, source, favoriteId: favoriteId ?? defaultVariant(choice, models), favorite: favoriteId !== undefined };
+    return { agent, model: byId.get(choice.modelId), choice, source, favoriteId: favoriteId ?? defaultVariant(choice), favorite: favoriteId !== undefined };
   }).sort((left, right) => Number(right.favorite) - Number(left.favorite));
 }
 
@@ -143,12 +143,13 @@ export function pickerState(props: PickerSource) {
 
   const searching = () => props.panel()?.catalog === true;
   const query = () => props.panel()?.query ?? "";
-  const needle = () => query().trim().toLowerCase();
+  const needle = computed(() => query().trim().toLowerCase());
   const wheelTab = () => tab() === favoritesTab && favorites().length > 0 ? favoritesTab : currentId();
-  const focus = () => searching() ? tab() ?? currentId() : wheelTab();
-  const browsed = () => agents().find((entry) => entry.agentId === focus() && selectable(entry)) ?? active();
+  const focus = computed(() => searching() ? tab() ?? currentId() : wheelTab());
+  const browsed = computed(() => agents().find((entry) => entry.agentId === focus() && selectable(entry)) ?? active());
 
-  const rowsOf = (id: string | undefined) => allRows().filter((row) => row.agent.agentId === id);
+  const rowsByAgent = computed(() => groupBy(allRows(), row => row.agent.agentId));
+  const rowsOf = (id: string | undefined) => id === undefined ? [] : rowsByAgent().get(id) ?? [];
   const main = (agent: AgentView | undefined, rows: ModelRow[]) => {
     const shown = rows.filter((row) => row.favorite || !row.model?.more);
     if (agent?.kind !== "fake" || shown.length < rows.length) return shown;

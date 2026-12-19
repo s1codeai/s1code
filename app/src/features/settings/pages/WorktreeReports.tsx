@@ -10,6 +10,7 @@ import type {
 } from "../../../store/types";
 import { SettingGroup, SettingRow } from "../../../ui/Setting";
 import { Txt } from "../../../ui/Txt";
+import { VirtualRows } from "../../../ui/VirtualRows";
 import { shortRef } from "../../../shared/names";
 import { protectionText } from "../worktreeProtection";
 
@@ -51,9 +52,9 @@ export function StorageOverview(props: { storage: WorktreeListView["storage"] })
 export function CacheReport(props: { report: WorktreeCacheReportView }) {
   return <SettingGroup label={t("worktree.cache.result")}>
     <SettingRow title={t("worktree.cache.freed", { size: storageSize(props.report.recoveredBytes) })} />
-    <Each of={props.report.entries.filter((entry) => entry.reason != null)} key={(entry) => entry.path}>
+    <VirtualRows each={props.report.entries.filter((entry) => entry.reason != null)} keyExtractor={entry => entry.path} estimatedItemSize={66}>
       {(entry) => <SettingRow title={entry().path} description={entry().detail || protectionText(entry().reason)} />}
-    </Each>
+    </VirtualRows>
   </SettingGroup>;
 }
 
@@ -82,7 +83,7 @@ export function CleanupReport(props: { report: WorktreeCleanupReportView }) {
         detail={<Txt size="small" tone="3">{t("worktree.cleanup.measurement", {
           bytes: storageSize(report().recoveredBytes), seconds: (report().durationMs / 1000).toFixed(1),
         })}</Txt>} />
-      <Each of={report().entries} key={(entry) => entry.path}>
+      <VirtualRows each={report().entries} keyExtractor={entry => entry.path} estimatedItemSize={88}>
         {(entry) => (
           <SettingRow title={entry().path}
             description={t("worktree.cleanup.detail", {
@@ -97,7 +98,7 @@ export function CleanupReport(props: { report: WorktreeCleanupReportView }) {
               </If>
             </View>} />
         )}
-      </Each>
+      </VirtualRows>
       <If when={report().caches.entries.length > 0}>
         <SettingRow title={t("worktree.cache.freed", { size: storageSize(report().caches.recoveredBytes) })} />
       </If>

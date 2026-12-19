@@ -1,9 +1,9 @@
-import { signal, View, type JSX } from "nsh";
+import { View, type JSX } from "nsh";
 import { Button as BaseButton, Tab, Tabs } from "nsh/base";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { rowHitSlop } from "./hitSlop";
-import { isNarrow } from "./layout";
+import { horizontalMeasurements, isNarrow } from "./layout";
 import { moving } from "./motion";
 import { Txt } from "./Txt";
 import { focusRing } from "./styles";
@@ -20,8 +20,6 @@ export type SegmentedProps<V extends string = string> = {
   tooltip?: JSX.Element;
   onChange: (value: V) => void;
 };
-
-type Bounds = { x: number; width: number };
 
 const segmentGap = 2;
 const track = "relative shrink-0 flex-row rounded-(--radius-row) bg-surface-2 p-0.5";
@@ -42,8 +40,8 @@ function SegmentLabel(props: { label: string; selected: boolean }) {
 }
 
 export function Segmented<V extends string>(props: SegmentedProps<V>) {
-  const bounds = signal<Record<string, Bounds>>({});
-  const thumb = () => bounds()[props.value];
+  const bounds = horizontalMeasurements();
+  const thumb = () => bounds.get(props.value);
   return (
     <View testID={props.testID} accessibilityLabel={props.label} tooltip={props.tooltip} class={track} style={{ gap: segmentGap }}>
       <If when={thumb()}>
@@ -64,7 +62,7 @@ export function Segmented<V extends string>(props: SegmentedProps<V>) {
             accessibilityLabel={option().label}
             tooltip={option().tooltip}
             hitSlop={segmentSlop(props.options, option().value)}
-            onLayout={(event) => bounds.set({ ...bounds(), [option().value]: { x: event.bounds.origin.x, width: event.bounds.size.width } })}
+            onLayout={(event) => bounds.measure(option().value, event.bounds)}
             onPress={() => props.onChange(option().value)}
             class={`${segment} ${props.iconOnly ? "w-7" : "px-2.5"}`}
             classList={{ "cursor-pointer": !props.disabled, [idle]: option().value !== props.value, "selected:border-line-1 selected:bg-raised selected:shadow-sm": thumb() === undefined }}

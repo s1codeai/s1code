@@ -437,10 +437,10 @@ export function usageHue(id: string, kind?: string): UsageHue {
   return key === "claude" || key === "codex" || key === "agy" ? key : "other";
 }
 
-export function usageRows(totals: { total: UsageTotals; agents: AgentTotals[] }, catalog: AgentView[], amount: (usage: UsageTotals) => number): UsageRow[] {
+export function usageRows(totals: { total: UsageTotals; agents: AgentTotals[] }, catalog: ReadonlyMap<string, AgentView>, amount: (usage: UsageTotals) => number): UsageRow[] {
   const rank = (left: UsageTotals, right: UsageTotals) => amount(right) - amount(left);
   return totals.agents.filter((row) => row.turns > 0).sort(rank).map((agent) => {
-    const info = catalog.find((entry) => entry.agentId === agent.agentId);
+    const info = catalog.get(agent.agentId);
     const usage = { ...agent, models: agent.models.filter((model) => model.turns > 0).sort(rank) };
     return { usage, info, hue: usageHue(agent.agentId, info?.kind), share: shareOf(amount(agent), amount(totals.total)) };
   });

@@ -49,7 +49,7 @@ export function modelSuggestions(agents: MentionAgent[], query: string): Suggest
     const agentWords = words(`${agent.name} ${agent.kind} ${agent.agentId}`);
     const visible = agent.models.filter((model) => !model.hidden && (wanted.length > 0 || !model.more));
     for (const choice of modelChoices(visible)) {
-      const model = { ...choice, modelId: defaultVariant(choice, visible) };
+      const model = { ...choice, modelId: defaultVariant(choice) };
       const haystack = words(model.name === model.modelId ? model.name : `${model.name} ${model.modelId}`).concat(agentWords);
       const matches = wanted.every((term) => haystack.some((word) => word.startsWith(term)));
       if (!matches) continue;

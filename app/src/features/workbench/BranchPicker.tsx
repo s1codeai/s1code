@@ -1,5 +1,6 @@
 import { cleanup, computed, resource, signal, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
+import { firstBy } from "../../lib/collections";
 import { latest, task, watch } from "../../lib/reactive";
 import { copyText } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
@@ -158,10 +159,11 @@ export function RefPalette(props: RefPaletteProps) {
   });
   const busy = () => props.locked || selecting.busy();
   const updating = () => busy() || page.loading();
-  const rows = () => refs()?.entries ?? [];
-  const locals = () => rows().filter((entry) => !entry.remote);
-  const remotes = () => rows().filter((entry) => entry.remote);
-  const match = (id: string) => rows().find((entry) => refId(entry) === id);
+  const rows = computed(() => refs()?.entries ?? []);
+  const locals = computed(() => rows().filter(entry => !entry.remote));
+  const remotes = computed(() => rows().filter(entry => entry.remote));
+  const byId = computed(() => firstBy(rows(), refId));
+  const match = (id: string) => byId().get(id);
   const newRef = () => props.creatable ? refs()?.createCandidate : undefined;
   const prReference = () => refs()?.pullRequestReference;
   const createLabel = () => t("branchPicker.create", { branch: newRef() ?? "" });

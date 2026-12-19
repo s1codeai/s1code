@@ -1,5 +1,6 @@
 import { computed, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
+import { firstBy } from "../../lib/collections";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
@@ -265,8 +266,9 @@ export function UsageDashboard(props: {
   period: Period;
   onPeriod: (period: Period) => void;
 }) {
+  const reachable = computed(() => new Set(props.reachable.map(machine => machine.envId)));
   const accounts = computed(() => props.machines.flatMap((env) => {
-    const offline = !props.reachable.some((machine) => machine.envId === env.envId);
+    const offline = !reachable().has(env.envId);
     return agentsIn(env.envId).map((agent) => ({ env, agent, offline }));
   }));
   const catalog = computed(() => props.machines.flatMap((env) => agentsIn(env.envId)));
@@ -287,21 +289,28 @@ export function UsageDashboard(props: {
   const breakdown = signal<UsageBreakdown>("agent");
   const series = signal("");
   const sessions = computed(() => new Map((summary()?.sessions ?? []).map((row) => [row.agentId, row.count])));
-  const sessionCount = () => [...sessions().values()].reduce((sum, count) => sum + count, 0);
+  const sessionCount = computed(() => [...sessions().values()].reduce((sum, count) => sum + count, 0));
   const modelSpeeds = computed(() => totals().agents.flatMap((agent) =>
     agent.models.filter((model) => model.speed !== null).map((model) => ({ ...model, agentId: agent.agentId })),
   ).sort((a, b) => (b.speed ?? 0) - (a.speed ?? 0)));
   const amount = (usage: UsageTotals) => metric() === "cost" ? usage.cost ?? 0 : totalTokens(usage);
-  const rows = computed(() => usageRows(totals(), catalog(), amount));
-  const agentName = (id: string) => catalog().find((agent) => agent.agentId === id)?.name ?? id;
+  const agents = computed(() => firstBy(catalog(), agent => agent.agentId));
+  const rows = computed(() => usageRows(totals(), agents(), amount));
+  const agentName = (id: string) => agents().get(id)?.name ?? id;
   const allSeries = computed(() => chartSeries(buckets(), rows(), breakdown(), agentName));
   const allSeriesLabel = () => breakdown() === "model" ? t("usage.allModels") : t("usage.allAgents");
   const seriesOptions = computed(() => [
     { value: "", label: allSeriesLabel() },
     ...allSeries().map((item) => ({ value: item.id, label: item.label, leading: () => <UsageDot hue={item.hue} tint={item.tint} /> })),
   ]);
-  const activeSeries = () => seriesOptions().some((option) => option.value === series()) ? series() : "";
-  const shownSeries = () => activeSeries() ? allSeries().filter((item) => item.id === activeSeries()) : allSeries();
+  const selectedSeries = computed(() => {
+    const id = series();
+    return id ? allSeries().find(item => item.id === id) : undefined;
+  });
+  const shownSeries = computed(() => {
+    const selected = selectedSeries();
+    return selected ? [selected] : allSeries();
+  });
   const trendBuckets = computed(() => shownSeries().flatMap((item) => item.buckets));
   const agentDetails = (id: string, fraction: number) => {
     const sessionsLabel = sessionLabel(sessions().get(id) ?? 0);
@@ -323,7 +332,7 @@ export function UsageDashboard(props: {
           series.set("");
         }}
       />
-      <Select testID="usage-trend-series" value={activeSeries()} label={t("usage.series")} options={seriesOptions()} onChange={(value) => series.set(value)} />
+      <Select testID="usage-trend-series" value={selectedSeries()?.id ?? ""} label={t("usage.series")} options={seriesOptions()} onChange={(value) => series.set(value)} />
     </View>
   );
   const limits = (compact: boolean) => (
@@ -390,7 +399,7 @@ export function UsageDashboard(props: {
                 <If when={!isWide()}>{controls()}</If>
                 <PeriodData dimmed={props.dimmed}>
                   <UsageTrend series={shownSeries()} buckets={trendBuckets()} loading={loading()} now={readAt()} days={figures()?.days ?? Number(props.period)} metric={metric()}
-                    label={seriesOptions().find((option) => option.value === activeSeries())?.label ?? allSeriesLabel()} />
+                    label={selectedSeries()?.label ?? allSeriesLabel()} />
                 </PeriodData>
               </View>
             </SettingBlock>

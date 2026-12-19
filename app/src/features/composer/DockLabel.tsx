@@ -1,3 +1,4 @@
+import { horizontalMeasurements } from "../../ui/layout";
 import { batch, signal, untracked, View } from "nsh";
 import { clamp } from "../../lib/collections";
 import { pending } from "../../lib/timers";
@@ -58,9 +59,9 @@ export function dockHover() {
 export type DockLabelItem = { id: string; text: string; note?: string };
 
 export function DockLabel(props: { items: DockLabelItem[]; target: string | undefined; open: boolean; center: number | undefined; track: number; below: boolean; testID: string }) {
-  const widths = signal<Record<string, number>>({});
+  const widths = horizontalMeasurements();
   const index = () => props.items.findIndex((item) => item.id === props.target);
-  const width = () => Math.ceil(widths()[props.target ?? ""] ?? 0) + inset;
+  const width = () => Math.ceil(widths.get(props.target)?.width ?? 0) + inset;
   const left = () => Math.round(clamp((props.center ?? 0) - width() / 2, -overhang, props.track + overhang - width()));
   const shown = () => props.open && props.center !== undefined && index() >= 0;
   return (
@@ -78,7 +79,7 @@ export function DockLabel(props: { items: DockLabelItem[]; target: string | unde
             class="absolute inset-0 flex-row items-center justify-center"
             classList={{ "opacity-0": item().id !== props.target }}
           >
-            <View class="max-w-[220px] shrink-0 flex-row items-center gap-1.5" onLayout={({ bounds }) => widths.set({ ...widths(), [item().id]: bounds.size.width })}>
+            <View class="max-w-[220px] shrink-0 flex-row items-center gap-1.5" onLayout={({ bounds }) => widths.measure(item().id, bounds)}>
               <Txt size="small" lines={1} shrink>{item().text}</Txt>
               <If when={item().note}>{(note) => <Txt size="small" tone="3" lines={1}>{note()}</Txt>}</If>
             </View>

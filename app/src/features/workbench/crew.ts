@@ -1,6 +1,7 @@
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
 import type { ApprovalView, DelegationStatus, ThreadStatus, ThreadView } from "../../store/types";
+import { threadFamilies } from "../../store/session";
 import type { Tone } from "../../ui/styles";
 
 export type CrewState = "waiting" | "blocked" | "queued" | "starting" | "running" | "failed" | "interrupted" | "done" | "stopped" | "idle";
@@ -63,25 +64,13 @@ export function crewState(thread: ThreadView, waiting: boolean): CrewState {
 }
 
 export function crewRows(root: ThreadView, all: ThreadView[]): CrewRow[] {
-  const children = new Map<string, ThreadView[]>();
-  const progress = new Map<string, string>();
-  for (const child of all) {
-    if (child.envId !== root.envId) continue;
-    for (const work of child.background ?? []) {
-      if (work.childThreadId && work.progress) progress.set(work.childThreadId, work.progress);
-    }
-    const parent = child.parentThreadId;
-    if (!parent || child.creationSource === "sideChat") continue;
-    const siblings = children.get(parent);
-    if (siblings) siblings.push(child);
-    else children.set(parent, [child]);
-  }
+  const families = threadFamilies(all);
   const rows: CrewRow[] = [];
   const seen = new Set<string>([root.threadId]);
   function visible(parent: ThreadView): ThreadView[] {
     const result: ThreadView[] = [];
-    for (const child of children.get(parent.threadId) ?? []) {
-      if (seen.has(child.threadId)) continue;
+    for (const child of families.children(parent)) {
+      if (child.creationSource === "sideChat" || seen.has(child.threadId)) continue;
       seen.add(child.threadId);
       if (child.archived) result.push(...visible(child));
       else result.push(child);
@@ -92,7 +81,7 @@ export function crewRows(root: ThreadView, all: ThreadView[]): CrewRow[] {
     const direct = visible(parent).sort((a, b) => a.createdAt - b.createdAt);
     direct.forEach((child, index) => {
       const last = index === direct.length - 1;
-      rows.push({ thread: child, depth: rails.length, rails, last, progress: progress.get(child.threadId) });
+      rows.push({ thread: child, depth: rails.length, rails, last, progress: families.progress(child) });
       walk(child, [...rails, !last]);
     });
   };

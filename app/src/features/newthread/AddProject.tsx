@@ -25,7 +25,7 @@ import { openPairDialog } from "../environments/actions";
 import { newChat } from "../sidebar/actions";
 import { addProjectTarget, choosesFolderNatively, folderFailure, pickProject } from "./actions";
 import { PickerRow } from "./ProjectPicker";
-import { classifyProjectQuery, cloneLocation, folderOf, leafOf, projectBase, remotePath, type ProjectQuery } from "./projectQuery";
+import { classifyProjectQuery, cloneLocation, folderOf, leafOf, projectBase, remotePath, workspaceLookup, type ProjectQuery } from "./projectQuery";
 
 const SEARCH_DELAY = 200;
 const NAME_REPOSITORIES = 5;
@@ -82,14 +82,6 @@ function actionLabel(row: Row): string {
   return labels[row.kind]();
 }
 
-const projectAt = (envId: string, path: string) => workspacesIn(envId).find((project) => project.workspaceRoot === path);
-
-function projectForRepository(envId: string, repository: string | null) {
-  if (!repository) return undefined;
-  const key = `github.com/${repository}`.toLowerCase();
-  return workspacesIn(envId).find((project) => [project.repositoryIdentity?.canonicalKey, project.repositoryIdentity?.originKey].includes(key));
-}
-
 function browseDirectory(query: ProjectQuery, envId: string): string {
   if (query.kind !== "browse" || !query.path) return projectBase(envId);
   return /[\\/]$/.test(query.path) ? trimSlash(query.path) : folderOf(query.path) || "/";
@@ -136,6 +128,7 @@ async function suggestAppAccess(target: AccessCheck) {
 const accessChecks = new Map<string, AccessCheck>();
 
 function afterClone(projects: ProjectView[]) {
+  if (!accessChecks.size) return;
   for (const project of projects) {
     const target = accessChecks.get(projectKey(project));
     const phase = project.cloneStatus?.phase;
@@ -195,6 +188,7 @@ function MachineMenu(props: { envId: string; onChoose: (envId: string) => void; 
 
 function AddProject(props: { envId: string; query: string }) {
   const env = signal(props.envId);
+  const existingProjects = computed(() => workspaceLookup(workspacesIn(env())));
   const query = signal(props.query);
   const settled = signal(props.query);
   const armed = signal<string | null>(null);
@@ -229,7 +223,7 @@ function AddProject(props: { envId: string; query: string }) {
     const [envId, text] = JSON.parse(key) as [string, string];
     return searchSourceRepositories(envId, text);
   });
-  const directory = () => browseDirectory(parsed(), env());
+  const directory = computed(() => browseDirectory(parsed(), env()));
   const up = () => {
     const dir = directory();
     if (parsed().kind !== "browse" || dir === "~" || dir === "/") return null;
@@ -240,10 +234,13 @@ function AddProject(props: { envId: string; query: string }) {
     if (value.kind === "name") return value.name;
     return value.kind === "browse" && value.path && !/[\\/]$/.test(value.path) ? leafOf(value.path) : "";
   };
-  const visible = () => (folders()?.entries ?? []).filter((entry) => !entry.name.startsWith(".") || typedLeaf().startsWith("."));
+  const visible = computed(() => {
+    const entries = folders()?.entries ?? [];
+    return typedLeaf().startsWith(".") ? entries : entries.filter(entry => !entry.name.startsWith("."));
+  });
   const folderRows = (group: string): Entry[] => visible().map((entry) => ({
     group,
-    row: { kind: "folder", path: entry.fullPath, name: entry.name, repository: entry.repository, into: inside(directory(), entry.name), project: projectAt(env(), entry.fullPath) },
+    row: { kind: "folder", path: entry.fullPath, name: entry.name, repository: entry.repository, into: inside(directory(), entry.name), project: existingProjects().folder(entry.fullPath) },
   }));
   const repositoryRows = (group: string, limit: number): Entry[] => {
     const result = repositories();
@@ -251,7 +248,7 @@ function AddProject(props: { envId: string; query: string }) {
     return (result?.repositories ?? []).slice(0, limit).map((repository) => ({
       group,
       row: { kind: "clone", label: repository.nameWithOwner, url: repository.sshUrl, repository: repository.nameWithOwner, lookup: false,
-        private: repository.private, project: projectForRepository(env(), repository.nameWithOwner) },
+        private: repository.private, project: existingProjects().repository(repository.nameWithOwner) },
     }));
   };
   const browseRows = (path: string | null): Entry[] => {
@@ -259,7 +256,7 @@ function AddProject(props: { envId: string; query: string }) {
     const listing = folders();
     const rows: Entry[] = [];
     if (path && /[\\/]$/.test(path) && listing?.parentPath && !listing.error) {
-      rows.push({ group: dir, row: { kind: "here", path: listing.parentPath, project: projectAt(env(), listing.parentPath) } });
+      rows.push({ group: dir, row: { kind: "here", path: listing.parentPath, project: existingProjects().folder(listing.parentPath) } });
     }
     rows.push(...folderRows(dir));
     const leaf = path ? leafOf(path) : "";
@@ -282,12 +279,12 @@ function AddProject(props: { envId: string; query: string }) {
       const typed = value.repository;
       if (typed && !rows.some((entry) => entry.row.kind === "clone" && entry.row.label.toLowerCase() === typed.toLowerCase())) {
         rows.unshift({ group: t("addProject.github"), row: { kind: "clone", label: typed, url: typed, repository: typed, lookup: true, private: false,
-          project: projectForRepository(env(), typed) } });
+          project: existingProjects().repository(typed) } });
       }
       return rows;
     },
     repository: (value) => [{ group: t("addProject.repository"), row: { kind: "clone", label: value.repository, url: value.url, repository: value.repository,
-      lookup: false, private: false, project: projectForRepository(env(), value.repository) } }],
+      lookup: false, private: false, project: existingProjects().repository(value.repository) } }],
     remote: (value) => [{ group: t("addProject.repository"), row: { kind: "clone", label: value.url, url: value.url, repository: null, lookup: false, private: false } }],
   };
   const entries = computed(() => (kinds[parsed().kind] as (value: ProjectQuery) => Entry[])(parsed()));
