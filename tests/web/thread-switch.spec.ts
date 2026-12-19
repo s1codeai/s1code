@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { openSeededThread } from "./checkout";
 import { pickScenario } from "./scenarios";
 
@@ -36,6 +36,48 @@ test("the sidebar opens when the first conversation arrives during a press", asy
   await expect(drawer).toBeVisible();
   await drawer.getByTestId("nav-settings").click();
   await expect(page.getByTestId("settings-search")).toBeVisible();
+});
+
+test("sidebar rows in chats and settings keep their color until the selection changes", async ({ page }) => {
+  const chat = await openSeededThread(page);
+  const workspace = page.getByTestId("sidebar").getByRole("button", { name: "repo", exact: true });
+  const background = (row: Locator) => row.evaluate((node) => getComputedStyle(node).backgroundColor);
+  const press = async (row: Locator, color: string) => {
+    await row.hover();
+    await expect(row).toHaveCSS("background-color", color);
+    await page.mouse.down();
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    expect(await background(row)).toBe(color);
+    await page.mouse.up();
+  };
+  await workspace.hover();
+  await expect(workspace.getByTestId(/^workspace-new-/)).toBeVisible();
+  const hover = await background(workspace);
+  const selected = await background(chat);
+  expect(hover).not.toBe(selected);
+  await press(workspace, hover);
+  await expect(chat).toBeHidden();
+  await expect(workspace).toHaveCSS("background-color", hover);
+  await workspace.click();
+  await expect(chat).toBeVisible();
+  await press(chat, selected);
+  await expect(chat).toHaveCSS("background-color", selected);
+  await page.getByTestId("nav-new").click();
+  await expect(chat).not.toHaveAttribute("aria-selected", "true");
+  await press(chat, hover);
+  await expect(chat).toHaveAttribute("aria-selected", "true");
+  await expect(chat).toHaveCSS("background-color", selected);
+
+  await page.getByTestId("nav-settings").click();
+  const general = page.getByTestId("settings-nav-general");
+  const shortcuts = page.getByTestId("settings-nav-shortcuts");
+  await general.click();
+  await expect(general).toHaveAttribute("aria-selected", "true");
+  await press(general, selected);
+  await expect(general).toHaveCSS("background-color", selected);
+  await press(shortcuts, hover);
+  await expect(shortcuts).toHaveAttribute("aria-selected", "true");
+  await expect(shortcuts).toHaveCSS("background-color", selected);
 });
 
 test("thread clicks acknowledge the pointer until it moves and keep nested actions available", async ({ page }) => {

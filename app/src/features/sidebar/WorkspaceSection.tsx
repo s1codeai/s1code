@@ -345,6 +345,7 @@ function Workspace(props: { group: ProjectGroupView }) {
     <ListItem
       testID={`workspace-${id()}`}
       label={props.group.name}
+      dense
       icon={open() ? "folder-open" : "folder"}
       hoverChevronOpen={open()}
       accessory={isNarrow() ? mark() : undefined}
