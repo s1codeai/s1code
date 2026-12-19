@@ -208,12 +208,11 @@ impl Run {
                 if let Some(machine) = self.machine_mut(id) {
                     machine.agents_updated += updated;
                     machine.agent_failures = failure;
-                    machine.progress =
-                        if machine.target.is_some() && machine.agent_failures.is_empty() {
-                            Progress::Waiting
-                        } else {
-                            settled(machine)
-                        };
+                    machine.progress = if machine.target.is_some() {
+                        Progress::Waiting
+                    } else {
+                        settled(machine)
+                    };
                     machine.started_at = now;
                 }
             }
@@ -701,14 +700,6 @@ impl Batch {
                 .map(|machine| update_agents(host, machine)),
         )
         .await;
-        if self
-            .plan
-            .machines
-            .iter()
-            .any(|machine| !machine.agents.is_empty())
-        {
-            return Event::Finished(None);
-        }
         for bundled in [false, true] {
             let jobs = self.plan.machines.iter_mut().filter_map(|machine| {
                 let target = machine.daemon.clone()?;
@@ -726,19 +717,18 @@ impl Batch {
                     if installed {
                         machine.daemon = None;
                     }
-                    installed
                 })
             });
-            if join_all(jobs).await.contains(&false) {
-                return Event::Finished(None);
-            }
+            join_all(jobs).await;
         }
-        let failure = if let Some(app) = &self.plan.app {
-            self.app_ready = false;
-            host.install_app(app).await.err()
-        } else {
-            None
+        let Some(app) = &self.plan.app else {
+            return Event::Finished(None);
         };
+        self.app_ready = false;
+        let failure = host.install_app(app).await.err();
+        if failure.is_none() {
+            self.plan.app = None;
+        }
         Event::Finished(failure)
     }
 }
