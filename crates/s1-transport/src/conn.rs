@@ -102,7 +102,7 @@ impl Incoming {
         Ok(match frame.kind {
             FrameKind::Data => Self::Message(frame.payload),
             FrameKind::Part => match parts.add(frame.session, &frame.payload)? {
-                Some(whole) => Self::Message(whole.into()),
+                Some(whole) => Self::Message(whole),
                 None => Self::Incomplete,
             },
             FrameKind::Ping => Self::Mark(Mark::Ping(frame.session)),

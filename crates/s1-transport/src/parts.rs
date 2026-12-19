@@ -72,7 +72,7 @@ fn deflate(message: &[u8]) -> Result<Vec<u8>> {
 }
 
 fn inflate(message: &[u8]) -> Result<Vec<u8>> {
-    let mut whole = Vec::with_capacity(message.len() * 4);
+    let mut whole = Vec::with_capacity((message.len() * 4).min(LARGEST_MESSAGE));
     let limit = LARGEST_MESSAGE as u64 + 1;
     DeflateDecoder::new(message)
         .take(limit)
@@ -90,27 +90,34 @@ pub(crate) struct Assembly {
 }
 
 impl Assembly {
-    pub(crate) fn add(&mut self, message: u64, part: &[u8]) -> Result<Option<Vec<u8>>> {
+    pub(crate) fn add(&mut self, message: u64, part: &Bytes) -> Result<Option<Bytes>> {
         let (flags, bytes) = part
             .split_first()
             .filter(|(flags, bytes)| **flags & !(LAST | DEFLATED) == 0 && !bytes.is_empty())
             .ok_or(Error::from(ErrorKind::InvalidData))?;
-        self.held += bytes.len();
         let crowded = self.open.len() == OPEN_MESSAGES && !self.open.contains_key(&message);
-        if self.held > LARGEST_MESSAGE || crowded {
+        if bytes.len() > LARGEST_MESSAGE - self.held || crowded {
             return Err(ErrorKind::InvalidData.into());
         }
-        let whole = self.open.entry(message).or_default();
-        whole.extend_from_slice(bytes);
         if flags & LAST == 0 {
+            self.open
+                .entry(message)
+                .or_default()
+                .extend_from_slice(bytes);
+            self.held += bytes.len();
             return Ok(None);
         }
-        let whole = self.open.remove(&message).unwrap_or_default();
-        self.held -= whole.len();
+        let whole = if let Some(mut buffer) = self.open.remove(&message) {
+            self.held -= buffer.len();
+            buffer.extend_from_slice(bytes);
+            Bytes::from(buffer)
+        } else {
+            part.slice(1..)
+        };
         if flags & DEFLATED == 0 {
             Ok(Some(whole))
         } else {
-            inflate(&whole).map(Some)
+            inflate(&whole).map(|data| Some(data.into()))
         }
     }
 }
@@ -129,6 +136,16 @@ mod tests {
     }
 
     #[test]
+    fn a_complete_frame_uses_its_payload_without_allocating_a_reassembly_buffer() {
+        let mut assembly = Assembly::default();
+        let part = Packed::plain(text(16_384)).part(0..16_384);
+        let whole = assembly.add(1, &part).unwrap().unwrap();
+        assert_eq!(whole.as_ptr(), part[1..].as_ptr());
+        assert_eq!(assembly.open.capacity(), 0);
+        assert_eq!(assembly.held, 0);
+    }
+
+    #[test]
     fn text_shrinks_and_comes_back_unchanged() {
         let message = text(200_000);
         let packed = Packed::smallest(message.clone());
@@ -136,6 +153,7 @@ mod tests {
         let mut assembly = Assembly::default();
         let whole = assembly.add(1, &packed.part(0..packed.size())).unwrap();
         assert_eq!(whole.unwrap(), message);
+        assert_eq!(assembly.open.capacity(), 0);
     }
 
     #[test]
@@ -175,10 +193,14 @@ mod tests {
     #[test]
     fn a_broken_or_endless_message_is_refused() {
         let mut assembly = Assembly::default();
-        assert!(assembly.add(1, &[]).is_err());
-        assert!(assembly.add(1, &[8, 0]).is_err());
-        assert!(assembly.add(1, &[LAST | DEFLATED, 255, 255]).is_err());
-        let part = vec![0; 16 * 1024 * 1024];
+        assert!(assembly.add(1, &Bytes::new()).is_err());
+        assert!(assembly.add(1, &Bytes::from_static(&[8, 0])).is_err());
+        assert!(
+            assembly
+                .add(1, &Bytes::from_static(&[LAST | DEFLATED, 255, 255]))
+                .is_err()
+        );
+        let part = Bytes::from(vec![0; 16 * 1024 * 1024]);
         let taken = (0..5).map(|_| assembly.add(2, &part).is_ok());
         assert_eq!(taken.filter(|taken| *taken).count(), 4);
     }
@@ -186,11 +208,18 @@ mod tests {
     #[test]
     fn messages_that_never_grow_or_never_end_are_refused() {
         let mut assembly = Assembly::default();
-        assert!(assembly.add(1, &[0]).is_err());
-        assert!(assembly.add(1, &[LAST]).is_err());
-        let opened = (0..10_000).take_while(|id| assembly.add(*id, &[0, 7]).is_ok());
+        assert!(assembly.add(1, &Bytes::from_static(&[0])).is_err());
+        assert!(assembly.add(1, &Bytes::from_static(&[LAST])).is_err());
+        let opened =
+            (0..10_000).take_while(|id| assembly.add(*id, &Bytes::from_static(&[0, 7])).is_ok());
         assert_eq!(opened.count(), OPEN_MESSAGES);
-        assert!(assembly.add(0, &[LAST, 8]).unwrap().is_some());
-        assert!(assembly.add(20_000, &[0, 7]).is_ok());
+        assert_eq!(assembly.held, OPEN_MESSAGES);
+        assert!(
+            assembly
+                .add(0, &Bytes::from_static(&[LAST, 8]))
+                .unwrap()
+                .is_some()
+        );
+        assert!(assembly.add(20_000, &Bytes::from_static(&[0, 7])).is_ok());
     }
 }
