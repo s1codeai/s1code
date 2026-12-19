@@ -193,8 +193,8 @@ impl Runtime {
         }
         item.status = status;
         item.updated_at = now_ms();
-        let event = ThreadEvent::for_item(item);
-        let appended = self.store().append(&parent, &event, now_ms());
+        let mut event = ThreadEvent::for_item(item);
+        let appended = self.store().append_live(&parent, &mut event, now_ms());
         self.publish(&parent, appended, &event, "subagent row update");
     }
 

@@ -346,13 +346,23 @@ pub(super) fn append_in(
     item: Option<&Item>,
     at: Timestamp,
 ) -> StoreResult<u64> {
+    append_positioned(tx, thread, event, item, at).map(|(seq, _)| seq)
+}
+
+fn append_positioned(
+    tx: &rusqlite::Transaction<'_>,
+    thread: &ThreadId,
+    event: &ThreadEvent,
+    item: Option<&Item>,
+    at: Timestamp,
+) -> StoreResult<(u64, Option<u64>)> {
     let seq = next_seq(tx, thread)?;
     insert_event(tx, thread, seq, event, at)?;
-    if let Some(item) = item {
-        upsert_item(tx, thread, item, seq)?;
-    }
+    let ordinal = item
+        .map(|item| upsert_item(tx, thread, item, seq))
+        .transpose()?;
     bump_thread(tx, thread, seq, at)?;
-    Ok(seq)
+    Ok((seq, ordinal))
 }
 
 pub(super) fn next_seq(tx: &rusqlite::Transaction<'_>, thread: &ThreadId) -> StoreResult<u64> {
@@ -391,22 +401,22 @@ pub(super) fn upsert_item(
     thread: &ThreadId,
     item: &Item,
     seq: u64,
-) -> StoreResult<()> {
-    tx.prepare_cached(
+) -> StoreResult<u64> {
+    let first = tx.prepare_cached(
         "INSERT INTO thread_items (thread_id, item_id, turn_id, kind, payload_json, first_seq, last_seq)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)
          ON CONFLICT(thread_id, item_id) DO UPDATE SET
-            kind = excluded.kind, payload_json = excluded.payload_json, last_seq = excluded.last_seq",
+            kind = excluded.kind, payload_json = excluded.payload_json, last_seq = excluded.last_seq RETURNING first_seq",
     )?
-    .execute(params![
+    .query_row(params![
         thread.as_str(),
         item.item_id.as_str(),
         item.turn_id.as_str(),
         item.kind(),
         serde_json::to_string(item)?,
         row::to_db(seq)
-    ])?;
-    Ok(())
+    ], |row| row.unsigned(0))?;
+    Ok(first)
 }
 
 pub(super) fn bump_thread(
@@ -982,7 +992,9 @@ mod tests {
         assert_eq!(snap_seq, 3);
         assert!(matches!(&items[0].body, ItemBody::AgentMsg { text } if text == "Hello world"));
         item.status = ItemStatus::Completed;
-        let final_seq = store.finish_message(id, &item, 4).unwrap();
+        let mut event = ThreadEvent::for_item(item);
+        let final_seq = store.append_live(id, &mut event, 4).unwrap();
+        assert_eq!(event.item().unwrap().ordinal, Some(seqs[0]));
         assert_eq!(final_seq, 4);
         let types = store.raw_event_types(id).unwrap();
         assert_eq!(types, vec![(4, "agent_msg".to_string())]);
@@ -1051,6 +1063,18 @@ mod tests {
         all.iter_mut().for_each(|item| item.ordinal = None);
         assert_eq!(all, store.timeline(id).unwrap());
         assert_eq!(store.snapshot(id, 50).unwrap().1.len(), 50);
+        store.conn.locked().execute(
+            "UPDATE thread_items SET payload_json = x'ff' WHERE thread_id = ?1 AND item_id = 'u0'",
+            [id.as_str()],
+        ).unwrap();
+        let (_, first, _) = store.snapshot_page(id, 50, true).unwrap();
+        let (earlier, _) = store
+            .history_page(id, &first[0].item_id, 150, true)
+            .unwrap();
+        let error = store
+            .history_page(id, &earlier[0].item_id, 150, true)
+            .unwrap_err();
+        assert!(error.is_invalid_data());
     }
 
     #[test]

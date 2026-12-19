@@ -540,8 +540,11 @@ impl Runtime {
             .unwrap_or(PermissionMode::ApprovalRequired)
     }
 
-    fn emit(&self, event: ThreadEvent) -> Option<u64> {
-        match self.store().append(&self.thread_id, &event, now_ms()) {
+    fn emit(&self, mut event: ThreadEvent) -> Option<u64> {
+        match self
+            .store()
+            .append_live(&self.thread_id, &mut event, now_ms())
+        {
             Ok(seq) => {
                 self.shared.hub.publish_thread(&self.thread_id, seq, &event);
                 Some(seq)

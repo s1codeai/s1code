@@ -115,8 +115,8 @@ impl Engine {
             ItemBody::system(SystemCode::WorktreeSubmodulesFailed),
             at,
         );
-        let event = ThreadEvent::System { item };
-        let seq = self.store().append(id, &event, at)?;
+        let mut event = ThreadEvent::System { item };
+        let seq = self.store().append_live(id, &mut event, at)?;
         self.hub().publish_thread(id, seq, &event);
         Ok(())
     }

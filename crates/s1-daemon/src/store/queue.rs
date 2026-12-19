@@ -844,9 +844,12 @@ impl Store {
         let first_seq = next_seq(&tx, &entry.thread_id)?;
         for (offset, item) in items.into_iter().enumerate() {
             let seq = first_seq + offset as u64;
-            upsert_item(&tx, &entry.thread_id, &item, seq)?;
-            let event = ThreadEvent::for_item(item);
+            let first = upsert_item(&tx, &entry.thread_id, &item, seq)?;
+            let mut event = ThreadEvent::for_item(item);
             insert_event(&tx, &entry.thread_id, seq, &event, at)?;
+            if let Some(item) = event.item_mut() {
+                item.ordinal = Some(first);
+            }
             events.push((seq, event));
         }
         tx.execute(
@@ -1036,7 +1039,8 @@ mod tests {
             panic!("expected a new message");
         };
         assert_eq!(last_send(), Some(1));
-        store.deliver_queued(&entry, &entry.turn_id, 2).unwrap();
+        let sent = store.deliver_queued(&entry, &entry.turn_id, 2).unwrap();
+        assert_eq!(sent[0].1.item().unwrap().ordinal, Some(sent[0].0));
         store.enqueue_message(&id, &key, "first", 3).unwrap();
         let wake = ClientMsgId::from_raw(format!("{}test", crate::mcp::wake::WAKE_CLIENT_PREFIX));
         store
