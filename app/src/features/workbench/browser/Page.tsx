@@ -1,13 +1,15 @@
-import { computed, signal, View, WebView } from "nsh";
+import { computed, platform, resource, signal, View, WebView, type WebViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../../lib/reactive";
 import { annotationColors } from "../../../ui/Annotation";
+import { safariVersion } from "../../../store/browser";
 import type { BrowserPoint } from "../../../store/types";
 import { preload } from "./inject";
 import { NoteEditor } from "./NoteEditor";
 import type { Notes } from "./picking";
 import type { BrowserNote } from "./state";
 import { fit, sameDocument, type BrowserFeed, type BrowserLog, type Size } from "./surface";
+import { browserIdentity } from "./userAgent";
 
 function point(value: unknown): value is BrowserPoint {
   return !!value && typeof value === "object" && "x" in value && "y" in value &&
@@ -69,6 +71,42 @@ const devices = {
   desktop: { width: 1440, height: 900 },
 };
 
+function BrowserView(props: { feed: BrowserFeed; notes?: Notes }) {
+  const { feed, notes } = props;
+  const node = signal<WebViewRef>();
+  const identify = browserIdentity[platform.os];
+  const agent = identify ? resource(node, async (web) => {
+    try {
+      if (!await WebView.evaluateAvailable()) return null;
+      const [{ value }, version] = await Promise.all([
+        web.evaluate("navigator.userAgent", { timeout: 2500 }),
+        platform.os === "macos" ? safariVersion() : platform.version,
+      ]);
+      return typeof value === "string" ? identify(value, version) ?? null : null;
+    } catch (error) {
+      console.warn("Could not read the native browser identity", error);
+      return null;
+    }
+  }) : () => null;
+  const ready = computed(() => agent() !== undefined);
+  watch(() => ready() && node(), (web) => {
+    if (!web) return;
+    feed.view.set(web);
+    return () => feed.view.set(undefined);
+  });
+  return (
+    <WebView testID="browser-surface" class="h-full w-full bg-background" ref={node.set}
+      accessibilityLabel={t("browser.title")} userAgent={agent() ?? undefined} src={ready() ? feed.source()?.url : undefined}
+      allowNavigation={["*"]} incognito={feed.pane.incognito} zoomable javaScriptEnabled scrollable
+      desktop={{ allowsBackForwardNavigationGestures: true }}
+      injectedJavaScriptBeforeContentLoaded={preload(feed.source()?.routes ?? null)}
+      onNavigationStateChange={feed.update} onLoadStart={feed.start}
+      onLoad={event => { feed.update(event); feed.patch({ loading: false }); }}
+      onError={({ code }) => { feed.patch({ loading: false }); feed.issue.set(code === "ERR_ACCESS_DENIED" ? "browserBlocked" : "browserFailed"); }}
+      onMessage={({ data }) => accept(feed, notes, data)} />
+  );
+}
+
 export function Page(props: { feed: BrowserFeed; notes?: Notes }) {
   const { feed, notes } = props;
   const area = signal<Size>({ width: 0, height: 0 });
@@ -94,15 +132,7 @@ export function Page(props: { feed: BrowserFeed; notes?: Notes }) {
       <If when={!!feed.source()}>
         <View class="absolute overflow-hidden bg-background"
           style={{ left: frame().x, top: frame().y, width: frame().width, height: frame().height }}>
-          <WebView testID="browser-surface" class="h-full w-full bg-background" ref={ref => feed.view.set(ref)}
-            accessibilityLabel={t("browser.title")} src={feed.source()?.url} allowNavigation={["*"]}
-            incognito={feed.pane.incognito} zoomable javaScriptEnabled scrollable
-            desktop={{ allowsBackForwardNavigationGestures: true }}
-            injectedJavaScriptBeforeContentLoaded={preload(feed.source()?.routes ?? null)}
-            onNavigationStateChange={feed.update} onLoadStart={feed.start}
-            onLoad={event => { feed.update(event); feed.patch({ loading: false }); }}
-            onError={({ code }) => { feed.patch({ loading: false }); feed.issue.set(code === "ERR_ACCESS_DENIED" ? "browserBlocked" : "browserFailed"); }}
-            onMessage={({ data }) => accept(feed, notes, data)} />
+          <BrowserView feed={feed} notes={notes} />
         </View>
       </If>
       {notes && <NoteEditor notes={notes} feed={feed} area={area()} frame={frame()} />}

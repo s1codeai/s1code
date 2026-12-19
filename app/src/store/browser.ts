@@ -9,6 +9,7 @@ import type {
 
 export const nativeBrowser = platform.os !== "web";
 export const nativeSnapshots = platform.os === "macos";
+export const safariVersion = () => Client.browserSafariVersion();
 export const browserSnapshot = (view: WebViewRef, rect: BrowserRect) => Client.browserSnapshot(view, rect);
 export const browserOptions = (view: WebViewRef, zoom: number, appearance: BrowserAppearance, refresh = false) =>
   Client.browserOptions(view, zoom, appearance, refresh);

@@ -2656,6 +2656,10 @@ impl Client {
         actions::capabilities(&env_id).agent_browser
     }
 
+    pub async fn browser_safari_version() -> Option<String> {
+        browser::safari_version().await
+    }
+
     pub async fn browser_snapshot(
         view: nsh_core::element::NodeRef,
         rect: browser::BrowserRect,

@@ -4872,6 +4872,8 @@ dependencies = [
  "nsh-dev",
  "nsh-platform-macos",
  "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
  "qrcode",
  "s1-client-core",
  "s1-protocol",

@@ -403,6 +403,16 @@ pub async fn runtime(env: String, action: String) -> BrowserRuntimeView {
     .await
 }
 
+pub async fn safari_version() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    return run_on_main_thread(macos::safari_version)
+        .await
+        .ok()
+        .flatten();
+    #[cfg(not(target_os = "macos"))]
+    None
+}
+
 pub async fn snapshot(view: nsh_core::element::NodeRef, rect: BrowserRect) -> Option<Vec<u8>> {
     #[cfg(target_os = "macos")]
     return macos::snapshot(view, rect).await;

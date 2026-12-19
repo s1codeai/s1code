@@ -27,6 +27,8 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "net", "
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "0.6.5", features = ["disable-encoding-assertions"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSWorkspace"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSBundle", "NSString", "NSURL"] }
 nsh-platform-macos = { version = "=0.10.0", default-features = false }
 base64 = "0.22"
 swift-bridge = "=0.1.59"

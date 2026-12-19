@@ -2,6 +2,8 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use nsh_core::element::NodeRef;
 use nsh_core::prelude::run_on_main_thread;
 use objc2::{MainThreadMarker, rc::Retained};
+use objc2_app_kit::NSWorkspace;
+use objc2_foundation::{NSBundle, NSString, ns_string};
 
 use super::BrowserRect;
 use crate::codes::BrowserAppearance;
@@ -26,6 +28,14 @@ mod ffi {
             refresh: bool,
         ) -> bool;
     }
+}
+
+pub(super) fn safari_version() -> Option<String> {
+    let url = NSWorkspace::sharedWorkspace()
+        .URLForApplicationWithBundleIdentifier(ns_string!("com.apple.Safari"))?;
+    let bundle = NSBundle::bundleWithURL(&url)?;
+    let version = bundle.objectForInfoDictionaryKey(ns_string!("CFBundleShortVersionString"))?;
+    Some(version.downcast_ref::<NSString>()?.to_string())
 }
 
 fn address(view: NodeRef) -> Option<(isize, usize)> {
