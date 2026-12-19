@@ -3,6 +3,7 @@ import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
 import { updates } from "../../store/updates";
 import { AppMark } from "../../ui/AppMark";
+import { Tag } from "../../ui/Chip";
 import { Icon } from "../../ui/Icon";
 import { hoverHeight } from "../../ui/layout";
 import { HintPanel } from "../../ui/Tip";
@@ -31,17 +32,13 @@ export function UpdateHeading() {
         <If when={app()}><Txt size="small" tone="3" tabular lines={2}>{version()}</Txt></If>
       </View>
       <If when={app() || visibleUpdateRun()}>
-        <View class="shrink-0 rounded-full bg-surface-2 px-2 py-0.5">
-          <Txt size="kbd" weight="medium" tone="2">
-            {visibleUpdateRun()?.phase === "ready" ? t("updates.progress.ready") : updateChannel(updates().channel)}
-          </Txt>
-        </View>
+        <Tag label={visibleUpdateRun()?.phase === "ready" ? t("updates.progress.ready") : updateChannel(updates().channel)} />
       </If>
     </View>
   );
 }
 
-export function UpdatePreview(props: { sidebar?: boolean }) {
+export function UpdatePreview(props: { action?: string }) {
   const notes = computed(() => releaseHighlights(updates().appNotes ?? ""));
   const targets = computed(() => planItems(updates().machines));
   const manual = () => updates().machines.find((row) => machineNotice(row) && row.skip);
@@ -88,8 +85,8 @@ export function UpdatePreview(props: { sidebar?: boolean }) {
         <If when={interrupted() > 0}>
           <Txt size="small" tone="warning" lines={2}>{tn("updates.interrupted", interrupted())}</Txt>
         </If>
-        <If when={props.sidebar}>
-          <Txt size="small" tone="3">{t("updates.previewHint")}</Txt>
+        <If when={props.action}>
+          {(action) => <Txt size="small" tone="3" testID="updates-preview-hint">{t("updates.previewHint", { action: action() })}</Txt>}
         </If>
       </View>
     </HintPanel>

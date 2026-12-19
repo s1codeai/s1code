@@ -9124,9 +9124,13 @@ updates.partial:
   en: "Some updates failed"
   zh-CN: "部分更新失败"
 
-updates.appInstalled:
-  en: "Updated s1code to %{version}."
-  zh-CN: "s1code 已更新至 %{version}。"
+updates.updatedTo:
+  en: "Updated to %{version}"
+  zh-CN: "已更新到 %{version}"
+
+updates.whatsNew:
+  en: "What's new"
+  zh-CN: "更新内容"
 
 updates.failure.wrongAppVersion:
   en: "s1code restarted without the expected update."
@@ -9249,12 +9253,12 @@ updates.resultEnvironments.other:
   zh-CN: "%{count} 个环境"
 
 updates.resultUpdated:
-  en: "Updated %{targets}."
-  zh-CN: "已更新 %{targets}。"
+  en: "Updated %{targets}"
+  zh-CN: "已更新 %{targets}"
 
 updates.resultMixed:
-  en: "Updated %{agents} and %{environments}."
-  zh-CN: "已更新 %{agents} 和 %{environments}。"
+  en: "Updated %{agents} and %{environments}"
+  zh-CN: "已更新 %{agents} 和 %{environments}"
 
 updates.resultDetail:
   en: "%{machine}: %{failure}"
@@ -9341,8 +9345,8 @@ updates.channelHint:
   zh-CN: "切换通道不会降级，将在目标通道出现更高版本时生效。"
 
 updates.previewHint:
-  en: "Right-click for update details"
-  zh-CN: "右键查看更新详情"
+  en: "Click: %{action} · Right-click: details"
+  zh-CN: "单击：%{action} · 右键：详情"
 
 updates.moreChanges.one:
   en: "%{count} more change"

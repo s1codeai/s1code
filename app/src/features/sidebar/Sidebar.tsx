@@ -1,4 +1,5 @@
 import { SidebarUpdate } from "../updates/SidebarUpdate";
+import { UpdatedStrip } from "../updates/Updated";
 import { cleanup, lifecycle, signal, View, Scroll } from "nsh";
 import { t } from "nsh/i18n";
 import { allThreads, source, threadKey } from "../../store/session";
@@ -112,8 +113,8 @@ export function Sidebar() {
             <ChatsSection />
           </View>
         </Scroll>
-        <View class="min-h-7 flex-row items-center justify-between">
-          <View class="flex-row items-center gap-0.5">
+        <View class="min-h-7 flex-row items-center gap-1.5 pl-[3px] pr-0.5">
+          <View class="shrink-0 flex-row items-center gap-0.5">
             <IconButton
               testID="nav-settings"
               icon="settings"
@@ -126,7 +127,10 @@ export function Sidebar() {
             />
             <HostPressureButton />
           </View>
-          <SidebarUpdate />
+          <View class="@container min-w-0 flex-1 flex-row items-center justify-end gap-1.5">
+            <UpdatedStrip />
+            <SidebarUpdate />
+          </View>
         </View>
       </View>
     </NavRows.Provider>

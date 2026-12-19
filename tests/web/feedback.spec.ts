@@ -112,15 +112,20 @@ test("Web shows provider versions without offering a desktop install", async ({ 
   await expect(update).toBeVisible();
   await expect(update).toHaveText("");
   await expect(update).toHaveAccessibleName(/Update/);
-  const sidebar = await id("sidebar").boundingBox();
   const settings = await id("nav-settings").boundingBox();
+  const glyph = await id("nav-settings").locator("img").boundingBox();
+  const leading = await id("nav-new").locator("img").first().boundingBox();
+  const trailing = await id("nav-add-project").boundingBox();
   const button = await update.boundingBox();
-  if (!sidebar || !settings || !button) throw new Error("Missing sidebar controls");
+  const mark = await id("updates-button-mark").boundingBox();
+  if (!settings || !glyph || !leading || !trailing || !button || !mark) throw new Error("Missing sidebar controls");
   expect(button.y).toBeCloseTo(settings.y);
   expect(button.width).toBeCloseTo(settings.width);
-  expect(sidebar.x + sidebar.width - button.x - button.width).toBeCloseTo(settings.x - sidebar.x);
+  expect(glyph.x + glyph.width / 2).toBeCloseTo(leading.x + leading.width / 2);
+  expect(mark.x + mark.width / 2).toBeCloseTo(trailing.x + trailing.width / 2);
+  expect(mark.y + mark.height / 2).toBeCloseTo(glyph.y + glyph.height / 2);
   await update.hover();
-  await expect(id("updates-action-label")).toHaveText("Update all");
+  await expect(id("updates-preview-hint")).toHaveText("Click: Update all · Right-click: details");
   await expect(id("updates-preview")).toContainText("Fake Agent");
   await expect(id("updates-preview")).toContainText("1.0.0 → 1.1.0");
   await expect(id("updates-highlights")).toHaveCount(0);
@@ -188,6 +193,18 @@ test("pending updates show localized highlights on hover without changing the cl
   await id("about-update-details").click();
   await expect(id("updates-release-notes")).toContainText("修复文件预览");
   await expect(preview).toBeHidden();
+  await page.keyboard.press("Escape");
+  await id("about-check-updates").click();
+  const updated = id("updates-updated");
+  await expect(updated).toContainText("已更新到 9.1.0");
+  await expect(id("toast")).toHaveCount(0);
+  await id("updates-whats-new").click();
+  const news = id("whats-new-dialog");
+  await expect(news).toContainText("修复文件预览");
+  await expect(id("whats-new-version")).toHaveText("9.1.0");
+  await expect(updated).toHaveCount(0);
+  await id("dialog-close").click();
+  await expect(news).toBeHidden();
 });
 
 test("a prepared update waits across settings and can be activated once from search", async ({ page }) => {
@@ -212,13 +229,18 @@ test("a prepared update waits across settings and can be activated once from sea
   await expect(page.getByTestId(/^update-machine-/)).toHaveCount(0);
   await id("settings-back").click();
   await expect(id("sidebar-updates")).toHaveAccessibleName("Restart and update");
-  await expect(id("updates-action-label").locator("span")).toHaveCSS("color", "rgb(255, 255, 255)");
+  await expect(id("sidebar-updates")).toHaveText("");
   await expect(id("sidebar-updates").locator("img").locator("..")).toHaveCSS("background-color", "rgb(255, 255, 255)");
   await id("nav-search").click();
   await id("search-command").getByRole("textbox").fill("Check for updates");
   await id("search-dialog").getByText("Restart and update", { exact: true }).click();
-  await expect(id("toast")).toContainText("Updated s1code to 9.1.0.");
+  await expect(id("updates-updated")).toHaveText("Updated to 9.1.0");
+  await expect(id("toast")).toHaveCount(0);
   await expect(id("confirm-dialog")).toHaveCount(0);
+  await expect(id("sidebar-updates")).toHaveCount(0);
+  await page.clock.fastForward(6_000);
+  await expect(id("updates-updated")).toHaveCount(0);
+  await expect(id("sidebar-updates")).toBeVisible();
 });
 
 test("a check with no offers can retry in About without adding a sidebar button", async ({ page }) => {

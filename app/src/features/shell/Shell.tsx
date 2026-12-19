@@ -1,4 +1,5 @@
 import { FloatingUpdate, visibleUpdateRun } from "../updates/SidebarUpdate";
+import { WhatsNewHost } from "../updates/Updated";
 import { computed, keymap, lifecycle, signal, View, type MouseEvent, type Point } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
@@ -119,9 +120,10 @@ function Main(props: { covered?: boolean }) {
 }
 
 export function Shell() {
+  const sidebarHidden = () => settingsOpen() || welcomeVisible() || (isNarrow() ? !drawerOpen() : sidebarCollapsed());
   const floatingUpdates = () => {
     if (settingsOpen()) return (settingsPage() !== "about" && settingsPage() !== "environment") || (isNarrow() && narrowNav()) || !!query();
-    return welcomeVisible() || (isNarrow() ? !drawerOpen() : sidebarCollapsed());
+    return sidebarHidden();
   };
   trackSettling();
   trackPlace();
@@ -191,7 +193,8 @@ export function Shell() {
         </If>
       </If>
       <SearchPalette />
-      <FloatingUpdate shown={floatingUpdates()} />
+      <FloatingUpdate shown={floatingUpdates()} sidebarHidden={sidebarHidden()} />
+      <WhatsNewHost />
       <BranchPickerHost />
       <PullRequestThreadHost />
       <PullRequestDialogHost />

@@ -21,21 +21,29 @@ import { UpdateNotice } from "./UpdateNotice";
 import { canPreviewUpdates, UpdateHeading, UpdatePreview } from "./UpdatePreview";
 import { dismissUpdateNotice, updateNoticeShown } from "./notice";
 import {
-  checkingUpdates, noticeTargets, runClock, runLabel, runPercent, runText, slowMachine,
+  checkingUpdates, noticeTargets, runClock, runLabel, runText, slowMachine,
   visibleUpdateRun, type RunMachine,
 } from "./progress";
 import { progressText, updateFailure, updateMachineName } from "./presentation";
-import { failureToast, justUpdated } from "./results";
+import { failureToast, updatedNotice } from "./results";
+import { UpdatedStrip } from "./Updated";
 import { scrollbarTheme } from "../../ui/scrollbar";
 
 export { visibleUpdateRun } from "./progress";
 
-export function FloatingUpdate(props: { shown: boolean }) {
+export function FloatingUpdate(props: { shown: boolean; sidebarHidden: boolean }) {
+  const button = () => props.shown && visibleUpdateRun() !== undefined;
+  const strip = () => props.sidebarHidden && updatedNotice() !== null;
   return (
-    <If when={props.shown && visibleUpdateRun()}>
-      <Pop testID="updates-floating" class={`absolute bottom-20 right-4 rounded-full p-1 shadow-md ${floating}`}>
-        <UpdateControl />
-      </Pop>
+    <If when={button() || strip()}>
+      <View class="@container absolute inset-x-4 bottom-20 flex-row items-center justify-end gap-2" style={{ pointerEvents: "box-none" }}>
+        <If when={strip()}><UpdatedStrip raised /></If>
+        <If when={button()}>
+          <Pop testID="updates-floating" class={`rounded-full p-0.5 shadow-md ${floating}`}>
+            <UpdateControl />
+          </Pop>
+        </If>
+      </View>
     </If>
   );
 }
@@ -140,21 +148,16 @@ function UpdateControl() {
   const fit = () => room.fit("top");
   const action = computed(updateAction);
   const phase = () => visibleUpdateRun()?.phase;
-  const percent = () => {
-    const run = visibleUpdateRun();
-    return run ? runPercent(run) : undefined;
-  };
-  const completed = () => !phase() && justUpdated();
-  const label = () => completed() ? t("updates.progress.done") : action().label;
+  const active = () => phase() === "updating" || phase() === "installing" || checkingUpdates();
   const detail = () => {
     const run = visibleUpdateRun();
     if (run) return runText(run, now(), slowMachine(run, now()));
-    return completed() ? label() : joinParts(noticeTargets()) || label();
+    return joinParts(noticeTargets()) || action().label;
   };
   const tooltip = () => {
-    if (shown() || menu() || completed()) return undefined;
-    if (canPreviewUpdates()) return <UpdatePreview sidebar />;
-    return <Tip placement="top" label={detail()} />;
+    if (shown() || menu()) return undefined;
+    if (canPreviewUpdates()) return <UpdatePreview action={action().label} />;
+    return active() ? <Tip placement="top" label={detail()} /> : <Tip placement="top" label={action().label} detail={detail()} />;
   };
   const change = (open: boolean) => {
     if (open && phase() === "finished") dismissToast(failureToast);
@@ -172,10 +175,8 @@ function UpdateControl() {
     <View class="relative shrink-0 self-center" testID={visibleUpdateRun() ? "updates-capsule" : undefined}>
       <ContextMenu onOpenChange={menu.set} trigger={
         <View testID={phase() === "ready" ? "updates-ready" : undefined}>
-          <UpdateButton label={label()} detail={detail()} tooltip={tooltip()} icon={completed() ? "check" : action().icon}
-            active={phase() === "updating" || phase() === "installing" || checkingUpdates()}
-            ready={phase() === "ready"} failed={phase() === "finished"} completed={completed()}
-            percent={percent()}
+          <UpdateButton label={action().label} detail={detail()} tooltip={tooltip()} icon={action().icon}
+            active={active()} failed={phase() === "finished"}
             buttonRef={(view) => { room.ref(view); anchor.set(view); }} onPress={press} />
         </View>
       }>
@@ -196,7 +197,7 @@ function UpdateControl() {
 
 export function SidebarUpdate() {
   return (
-    <If when={visibleUpdateRun() || updateNoticeShown() || justUpdated()}>
+    <If when={visibleUpdateRun() || (updateNoticeShown() && !updatedNotice())}>
       <UpdateControl />
     </If>
   );

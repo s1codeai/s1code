@@ -5,6 +5,7 @@ import { webOpened, webReceived, webClosed } from "../src/store/web";
 import { ConfirmHost } from "../src/shared/confirm";
 import { UpdatePlan } from "../src/features/updates/dialog";
 import { SidebarUpdate } from "../src/features/updates/SidebarUpdate";
+import { UpdatedStrip } from "../src/features/updates/Updated";
 import { watchUpdateResults } from "../src/features/updates/results";
 import { AgentUpdateRow, FleetUpdateButton, UpdateSubtitle } from "../src/features/updates/SettingsUpdates";
 import { machineChip } from "../src/features/composer/noticeChips";
@@ -189,7 +190,8 @@ function WebFixture() {
         committed = true;
         connect();
       }} />
-      <View class="w-[250px]">
+      <View class="@container w-[250px] flex-row items-center justify-end gap-1.5">
+        <UpdatedStrip />
         <SidebarUpdate />
       </View>
       <UpdateSubtitle envId={LOCAL} version />

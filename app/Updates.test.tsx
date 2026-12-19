@@ -2,15 +2,26 @@ import { expect, open, test, type App } from "nsh/test";
 
 const size = { width: 1200, height: 820 };
 
-function expectMirroredIcons(app: App) {
-  const sidebar = app.layout("id:sidebar");
+const centreX = (layout: { x: number; width: number }) => layout.x + layout.width / 2;
+const centreY = (layout: { y: number; height: number }) => layout.y + layout.height / 2;
+
+function expectOnTrailingColumn(app: App, target: string) {
+  const column = app.layout("id:nav-add-project");
+  const settings = app.layout("id:nav-settings");
+  const item = app.layout(target);
+  if (!column || !settings || !item) throw new Error("Missing sidebar controls");
+  expect(centreX(item)).toBe(centreX(column));
+  expect(centreY(item)).toBe(centreY(settings));
+}
+
+function expectAlignedIcons(app: App) {
   const settings = app.layout("id:nav-settings");
   const update = app.layout("id:sidebar-updates");
-  if (!sidebar || !settings || !update) throw new Error("Missing sidebar controls");
+  if (!settings || !update) throw new Error("Missing sidebar controls");
   expect(update.width).toBe(settings.width);
   expect(update.height).toBe(settings.height);
   expect(update.y).toBe(settings.y);
-  expect(sidebar.x + sidebar.width - update.x - update.width).toBe(settings.x - sidebar.x);
+  expectOnTrailingColumn(app, "id:updates-button-mark");
 }
 
 async function showSidebarDetails(app: App) {
@@ -29,7 +40,7 @@ async function startFromAbout(app: App) {
 test("sidebar details and About share an offer, even after dismissing a notice", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage: { locale: "en" } });
   await app.waitFor("id:sidebar-updates", { timeout: 20000 });
-  expectMirroredIcons(app);
+  expectAlignedIcons(app);
   expect(app.accessibility("id:sidebar-updates")?.label).toBe("Update all");
   expect(app.shows("id:sidebar-updates >> text:Update all")).toBe(false);
   await showSidebarDetails(app);
@@ -77,7 +88,11 @@ test("sidebar details and About share an offer, even after dismissing a notice",
   await app.press("id:settings-nav-about");
   await app.waitFor("id:about-check-updates >> text:Update all");
   await startFromAbout(app);
-  await app.waitFor("id:toast >> text:Updated 1 provider.", { timeout: 20000 });
+  await app.waitFor("id:updates-updated >> text:Updated 1 provider", { timeout: 20000 });
+  expect(app.shows("id:updates-whats-new")).toBe(false);
+  expect(app.shows("id:toast")).toBe(false);
+  await app.press("id:updates-updated-dismiss");
+  await app.waitFor("id:updates-updated", { state: "gone" });
   await app.press("id:settings-nav-providers");
   await app.waitFor("id:provider-row-fake");
   expect(app.shows("id:settings-agent-updates-group")).toBe(false);
@@ -120,7 +135,9 @@ test("about updates everything in place and retries a failed download from the s
   await app.waitFor("id:about-check-updates >> text:Retry");
   expect(app.shows("id:updates-floating")).toBe(false);
   await app.press("id:settings-back");
-  await app.waitFor("id:sidebar >> id:sidebar-updates >> text:Retry");
+  await app.waitFor("id:sidebar >> id:sidebar-updates");
+  expect(app.accessibility("id:sidebar-updates")?.label).toBe("Retry");
+  expectAlignedIcons(app);
   await app.press("id:sidebar-updates");
   await app.waitFor("id:nav-settings");
   await app.press("id:nav-settings");
@@ -201,9 +218,20 @@ async function manualNightlyRestart(platform: "macos" | "windows") {
   await app.waitFor("id:updates-ready");
   expect(app.accessibility("id:sidebar-updates")?.label).toBe("Restart and update");
   await app.press("id:sidebar-updates");
-  await app.waitFor("id:toast >> text:Updated s1code to 0.2.0-nightly.20261210.1.");
+  await app.waitFor("id:sidebar >> id:updates-updated");
   expect(app.shows("id:confirm-dialog")).toBe(false);
+  expect(app.shows("id:toast")).toBe(false);
   await app.waitFor("id:updates-capsule", { state: "gone" });
+  expect(app.shows("id:sidebar-updates")).toBe(false);
+  expect(app.layout("id:updates-updated")!.height).toBe(app.layout("id:nav-settings")!.height);
+  expectOnTrailingColumn(app, "id:updates-updated-dismiss");
+  await app.press("id:updates-whats-new");
+  await app.waitFor("id:whats-new-dialog >> text:Delta patches enabled");
+  await app.waitFor("id:whats-new-dialog >> text:0.2.0-nightly.20261210.1");
+  await app.waitFor("id:updates-updated", { state: "gone" });
+  await app.press("id:dialog-close");
+  await app.waitFor("id:whats-new-dialog", { state: "gone" });
+  await app.waitFor("id:sidebar-updates");
 }
 
 test("about shows download progress as a ring beside the percent on the same line", async () => {
@@ -224,6 +252,26 @@ test("about shows download progress as a ring beside the percent on the same lin
   const ring = app.layout("id:about-app >> id:status-progress-ring")!;
   expect(ring.x).toBeGreaterThanOrEqual(text.x + text.width);
   expect(Math.abs(ring.y + ring.height / 2 - (text.y + text.height / 2))).toBeLessThanOrEqual(2);
+}, 45000);
+
+test("the sidebar update button keeps its size and centers its spinner while downloading", async () => {
+  const fixture = JSON.stringify({ stable: { version: "9.1.0" }, downloadPercent: 42, holdDownload: true });
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage: {
+    locale: "en", "app-updater-fixture": fixture,
+  } });
+  await app.waitFor("id:sidebar-updates", { timeout: 20000 });
+  const rest = app.layout("id:sidebar-updates");
+  await app.press("id:sidebar-updates");
+  await app.waitUntil(() => app.accessibility("id:sidebar-updates")?.label?.includes("42%") === true);
+  await app.waitFor("id:updates-button-progress");
+  expect(app.layout("id:sidebar-updates")).toEqual(rest);
+  expectAlignedIcons(app);
+  expect(app.shows("id:sidebar-updates >> text:42%")).toBe(false);
+  const button = app.layout("id:sidebar-updates")!;
+  for (const part of [app.layout("id:updates-button-mark")!, app.layout("id:updates-button-progress")!]) {
+    expect(part.x + part.width / 2).toBe(button.x + button.width / 2);
+    expect(part.y + part.height / 2).toBe(button.y + button.height / 2);
+  }
 }, 45000);
 
 test("about keeps one status line when the nightly check fails", async () => {
@@ -255,7 +303,7 @@ test("package builds are distinct from app releases and manual downloads cannot 
   } });
   await app.press("id:open-drawer");
   await app.waitFor("id:sidebar-updates");
-  expectMirroredIcons(app);
+  expectAlignedIcons(app);
   await showSidebarDetails(app);
   await app.waitFor("id:updates-notice-popover");
   expect(app.texts().some((text) => text.includes("界面热更新"))).toBe(true);
@@ -310,12 +358,26 @@ test("the app verifies a restart before reporting success and does not repeat th
   } });
   await app.waitFor("id:toast >> text:Some updates failed");
   await app.waitFor("id:toast >> text:Build box: The download failed.");
-  expect(app.texts()).toContain(`Updated s1code to ${version}.`);
+  await app.waitFor(`id:sidebar >> id:updates-updated >> text:Updated to ${version}`);
+  expect(app.shows("id:updates-whats-new")).toBe(false);
   expect(app.storage()["app-upgrade-target"]).toBe("");
+  const noted = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage: {
+    locale: "en", "app-upgrade-target": JSON.stringify({ version, at: Date.now(), failures: [], notes: "- Faster restarts" }),
+  } });
+  await noted.waitFor("id:sidebar >> id:updates-updated");
+  expect(noted.shows("id:toast")).toBe(false);
+  await noted.press("id:nav-settings");
+  await noted.waitFor(`id:updates-updated >> text:Updated to ${version}`);
+  await noted.press("id:updates-whats-new");
+  await noted.waitFor("id:whats-new-dialog >> text:Faster restarts");
+  await noted.press("id:dialog-close");
+  await noted.waitFor("id:whats-new-dialog", { state: "gone" });
+  expect(noted.shows("id:updates-updated")).toBe(false);
   const stale = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage: {
     locale: "en", "app-upgrade-target": JSON.stringify({ version, at: Date.now() - 11 * 60_000, failures: [] }),
   } });
   await stale.waitUntil(() => stale.storage()["app-upgrade-target"] === "");
   await stale.waitFor("id:nav-settings");
   expect(stale.shows("id:toast")).toBe(false);
+  expect(stale.shows("id:updates-updated")).toBe(false);
 }, 30000);

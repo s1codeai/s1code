@@ -2,15 +2,26 @@ import { signal } from "nsh";
 import { Client, type UpdateRunView, type UpdateSelection } from "s1-native";
 
 const fleet = signal(Client.updates());
+const started = new Set<() => void>();
 const finished = new Set<(run: UpdateRunView) => void>();
+let seen = 0;
 let announced = 0;
 Client.onUpdates((view) => {
   fleet.set(view);
   const run = view.run;
+  if (run && run.id !== seen) {
+    seen = run.id;
+    for (const listener of started) listener();
+  }
   if (run?.phase !== "finished" || run.id === announced) return;
   announced = run.id;
   for (const listener of finished) listener(run);
 });
+
+export function onUpdateRunStarted(listener: () => void): () => void {
+  started.add(listener);
+  return () => started.delete(listener);
+}
 
 export function onUpdateRunFinished(listener: (run: UpdateRunView) => void): () => void {
   finished.add(listener);
