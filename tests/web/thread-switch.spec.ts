@@ -259,6 +259,52 @@ test("sidebar titles scroll only within the hovered row and reset on leave", asy
   await expect(row).toContainText("Review the final");
 });
 
+test("reopening a thread lands at the latest reply when the previous reading anchor was removed", async ({ page }) => {
+  const thread = "thr_replaced_snapshot";
+  const title = "Conversation with a replaced snapshot";
+  const refreshed = Promise.withResolvers<() => void>();
+  let opened = 0;
+  await page.routeWebSocket("**/s1-dev/socket?*", route => {
+    const server = route.connectToServer();
+    server.onMessage(data => {
+      const frame = JSON.parse(String(data));
+      includeHistoryChats(frame.result?.threads, [{ id: thread, title }]);
+      route.send(JSON.stringify(frame));
+    });
+    route.onMessage(data => {
+      const { id, op, params } = JSON.parse(String(data));
+      if (op !== "thread.subscribe" || params.thread_id !== thread) return server.send(data);
+      const generation = ++opened;
+      const items = Array.from({ length: 40 }, (_, index) => ({
+        item_id: `message_${generation}_${index}`, turn_id: `turn_${generation}_${index}`, status: "completed",
+        kind: "user_msg", text: `Snapshot ${generation} message ${index}`, created_at: index, updated_at: index,
+      }));
+      const reply = () => route.send(JSON.stringify({ id, ok: true, result: {
+        mode: "snapshot", snapshot_seq: generation, items, turns: [], has_more: false,
+      } }));
+      if (generation === 1) reply();
+      else refreshed.resolve(reply);
+    });
+  });
+  await page.goto("/");
+  const row = page.getByTestId("sidebar").getByRole("button", { name: title, exact: true });
+  const chat = page.getByTestId("conversation");
+  const reply = (generation: number, index: number) => chat.getByTestId(`bubble-text-message_${generation}_${index}`).filter({visible:true});
+  await row.click();
+  await expect(reply(1, 39)).toBeInViewport();
+  await chat.hover();
+  await page.mouse.wheel(0, -100000);
+  await expect(reply(1, 0)).toBeInViewport();
+  await expect(page.getByTestId("scroll-bottom")).toBeVisible();
+  await page.getByTestId("nav-new").click();
+  await expect(page.getByTestId("new-thread")).toBeVisible();
+  await row.click();
+  const update = await refreshed.promise;
+  update();
+  await expect(reply(2, 39)).toBeInViewport();
+  await expect(page.getByTestId("scroll-bottom")).toHaveCount(0);
+});
+
 test("an earlier chat waiting on its history never locks the next chat's history", async ({ page }) => {
   const history: string[] = [];
   const previous = Promise.withResolvers<void>();

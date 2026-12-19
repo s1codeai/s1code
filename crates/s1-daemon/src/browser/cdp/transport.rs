@@ -24,15 +24,19 @@ impl ProfileDir {
     }
 }
 
-pub(crate) fn executable() -> Option<PathBuf> {
+pub(crate) fn candidates() -> Vec<PathBuf> {
+    let mut files = Vec::new();
     if let Some(path) = std::env::var_os("S1_BROWSER_EXECUTABLE") {
-        let file = PathBuf::from(path);
-        return (file.is_absolute() && crate::agent::path::is_executable_file(&file))
-            .then_some(file);
+        files.push(PathBuf::from(path));
     }
-    system_candidates(std::env::var("PATH").ok().as_deref())
-        .into_iter()
-        .find(|path| crate::agent::path::is_executable_file(path))
+    files.extend(system_candidates(std::env::var("PATH").ok().as_deref()));
+    let mut seen = std::collections::HashSet::new();
+    files.retain(|path| {
+        path.is_absolute()
+            && crate::agent::path::is_executable_file(path)
+            && seen.insert(path.clone())
+    });
+    files
 }
 
 fn system_candidates(path_env: Option<&str>) -> Vec<PathBuf> {
@@ -43,9 +47,32 @@ fn system_candidates(path_env: Option<&str>) -> Vec<PathBuf> {
             "chrome-headless-shell",
             path_env,
         ));
+        for folder in [
+            Some(PathBuf::from("/Applications")),
+            std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Applications")),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            for app in [
+                "Google Chrome",
+                "Microsoft Edge",
+                "Chromium",
+                "Brave Browser",
+            ] {
+                candidates.push(folder.join(format!("{app}.app/Contents/MacOS/{app}")));
+            }
+        }
     }
     #[cfg(windows)]
-    let _ = path_env;
+    for name in [
+        "chrome-headless-shell.exe",
+        "chrome.exe",
+        "msedge.exe",
+        "chromium.exe",
+    ] {
+        candidates.extend(crate::agent::path::find_executable(name, path_env));
+    }
     #[cfg(windows)]
     for root in ["PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"]
         .into_iter()
@@ -114,9 +141,7 @@ pub(super) struct Transport {
     #[cfg(unix)]
     write: tokio::net::UnixStream,
     #[cfg(windows)]
-    socket: tokio_tungstenite::WebSocketStream<
-        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
-    >,
+    socket: Socket,
 }
 
 impl Transport {
@@ -243,24 +268,82 @@ impl Transport {
     async fn messages(
         &mut self,
         router: &Router,
-        mut input: mpsc::Receiver<Vec<u8>>,
+        input: mpsc::Receiver<Vec<u8>>,
     ) -> io::Result<()> {
-        use futures_util::{SinkExt, StreamExt};
-        use tokio_tungstenite::tungstenite::Message;
-        loop {
-            tokio::select! {
-                status = self.child.wait() => return status.map(|_| ()),
-                msg = input.recv() => {
-                    let Some(data) = msg else { return Ok(()) };
-                    let text = String::from_utf8(data).map_err(io::Error::other)?;
-                    self.socket.send(Message::text(text)).await.map_err(io::Error::other)?;
-                },
-                msg = self.socket.next() => {
-                    let Some(msg) = msg else { return Ok(()) };
-                    let msg = msg.map_err(io::Error::other)?;
-                    if msg.is_text() && msg.len() <= MAX_MESSAGE {
-                        router.receive(&msg.into_data())?;
-                    }
+        tokio::select! {
+            status = self.child.wait() => status.map(|_| ()),
+            result = websocket(&mut self.socket, router, input) => result,
+        }
+    }
+}
+
+type Socket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+pub(super) async fn connect(endpoint: &str) -> io::Result<Socket> {
+    use s1_protocol::browser::debug_endpoint;
+    let invalid = || io::Error::from(io::ErrorKind::InvalidInput);
+    let mut url = debug_endpoint(endpoint).ok_or_else(invalid)?;
+    if url.scheme() == "http" {
+        url.set_path("/json/version");
+        let client = crate::http::loopback().build().map_err(io::Error::other)?;
+        let mut response = crate::http::send(client.get(url.clone()))
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(io::Error::other)?;
+        let mut body = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(io::Error::other)? {
+            if body.len() + chunk.len() > 65536 {
+                return Err(invalid());
+            }
+            body.extend_from_slice(&chunk);
+        }
+        let version: serde_json::Value = serde_json::from_slice(&body)?;
+        let socket = version["webSocketDebuggerUrl"]
+            .as_str()
+            .and_then(debug_endpoint)
+            .ok_or_else(invalid)?;
+        if socket.scheme() != "ws" || socket.port() != url.port() {
+            return Err(invalid());
+        }
+        url.set_scheme("ws").map_err(|()| invalid())?;
+        url.set_path(socket.path());
+    }
+    let port = url.port().ok_or_else(invalid)?;
+    let host = if url.host_str() == Some("[::1]") {
+        std::net::IpAddr::V6(std::net::Ipv6Addr::LOCALHOST)
+    } else {
+        std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)
+    };
+    let stream = tokio::net::TcpStream::connect((host, port)).await?;
+    let (socket, _) = tokio_tungstenite::client_async(
+        url.as_str(),
+        tokio_tungstenite::MaybeTlsStream::Plain(stream),
+    )
+    .await
+    .map_err(io::Error::other)?;
+    Ok(socket)
+}
+
+pub(super) async fn websocket(
+    socket: &mut Socket,
+    router: &Router,
+    mut input: mpsc::Receiver<Vec<u8>>,
+) -> io::Result<()> {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+    loop {
+        tokio::select! {
+            msg = input.recv() => {
+                let Some(data) = msg else { return Ok(()) };
+                let text = String::from_utf8(data).map_err(io::Error::other)?;
+                socket.send(Message::text(text)).await.map_err(io::Error::other)?;
+            },
+            msg = socket.next() => {
+                let Some(msg) = msg else { return Ok(()) };
+                let msg = msg.map_err(io::Error::other)?;
+                if msg.is_text() && msg.len() <= MAX_MESSAGE {
+                    router.receive(&msg.into_data())?;
                 }
             }
         }
@@ -271,7 +354,7 @@ impl Transport {
 mod tests {
     use super::*;
     #[test]
-    fn macos_automatic_launch_never_registers_a_gui_browser() {
+    fn macos_prefers_an_installed_headless_shell_before_desktop_browsers() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().to_str();
         let program =
@@ -285,8 +368,12 @@ mod tests {
         ] {
             program(name);
         }
-        assert!(system_candidates(path).is_empty());
+        assert!(
+            system_candidates(path)
+                .iter()
+                .any(|p| p.ends_with("Google Chrome.app/Contents/MacOS/Google Chrome"))
+        );
         let shell = program("chrome-headless-shell");
-        assert_eq!(system_candidates(path), [shell]);
+        assert_eq!(system_candidates(path).first(), Some(&shell));
     }
 }

@@ -902,6 +902,7 @@ op_table! {
     ThreadCreate = "thread.create": ThreadCreateParams => ThreadSummary;
     CommandOutputRead = "command.output": CommandOutputParams => crate::item::CommandOutput;
     SideLaunch = "thread.launchSide": SideLaunchParams => ThreadSummary;
+    SideDiscard = "thread.discardUnusedSide": ThreadRef => Empty;
     ThreadLaunch = "thread.launch": ThreadLaunchParams => ThreadSummary;
     MessageDispatch = "message.dispatch": MessageDispatchParams => MessageAccepted;
     QueueUpdate = "message.queue.update": QueueUpdateParams => Empty;
@@ -981,16 +982,15 @@ op_table! {
     WorktreeClearCaches = "worktree.clear_caches": WorktreeCacheTarget => WorktreeCacheReport;
     WorktreeCleanup = "worktree.cleanup": Empty => WorktreeCleanupReport;
 
-    BrowserOpen = "browser.open": crate::browser::OpenParams => crate::browser::Page;
-    BrowserList = "browser.list": ThreadRef => crate::browser::PageList;
-    BrowserWatch = "browser.watch": ThreadRef => crate::browser::PageList;
-    BrowserUnwatch = "browser.unwatch": ThreadRef => Empty;
-    BrowserAttach = "browser.attach": crate::browser::Tab => crate::browser::Page;
-    BrowserDetach = "browser.detach": crate::browser::Tab => Empty;
-    BrowserAct = "browser.act": crate::browser::Command => crate::browser::CommandResult;
-    BrowserInspect = "browser.inspect": crate::browser::InspectParams => crate::browser::Inspection;
-    BrowserLogs = "browser.logs": crate::browser::Tab => Vec<crate::browser::LogLine>;
-    BrowserClose = "browser.close": crate::browser::Tab => Empty;
+    BrowserRuntime = "browser.runtime": crate::browser::RuntimeAction => crate::browser::RuntimeStatus;
+    PreviewSubscribe = "preview.subscribe": ThreadRef => Empty;
+    PreviewUnsubscribe = "preview.unsubscribe": ThreadRef => Empty;
+    ForwardSubscribe = "preview.forward.subscribe": Empty => Empty;
+    ForwardUnsubscribe = "preview.forward.unsubscribe": Empty => Empty;
+    ForwardOpen = "preview.forward.open": crate::browser::ForwardPort => Empty;
+    ForwardRead = "preview.forward.read": crate::browser::ForwardStream => String;
+    ForwardWrite = "preview.forward.write": crate::browser::ForwardData => Empty;
+    ForwardClose = "preview.forward.close": crate::browser::ForwardStream => Empty;
     TerminalOpen = "terminal.open": TerminalOpenParams => TerminalSummary;
     TerminalList = "terminal.list": ThreadRef => Vec<TerminalSummary>;
     TerminalWrite = "terminal.write": TerminalWriteParams => Empty;

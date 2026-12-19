@@ -2,7 +2,7 @@ import { batch, signal } from "nsh";
 import { t } from "nsh/i18n";
 import type { IconName } from "../../ui/icons";
 import { agentOf, allThreads, isOnline, threadKey, threadOf } from "../../store/session";
-import { cancelRun, composerDrafts, deleteThread, isDelivering, stageInitialMessage } from "../../store/threads";
+import { cancelRun, composerDrafts, discardUnusedSide, isDelivering, stageInitialMessage } from "../../store/threads";
 import { currentThread, forgePage } from "../../store/selection";
 import type { ThreadRef, ThreadView } from "../../store/types";
 import { openTerminal, pendingTerminalInput, terminalClose, terminalList } from "../../store/terminal";
@@ -11,7 +11,7 @@ import { askChoice, askConfirm } from "../../shared/confirm";
 import { report, reportAsync } from "../../shared/feedback";
 import {
   activeWorkbenchPane,
-  closeWorkbenchPane,
+  removePanes,
   forgetPane,
   openSideChat,
   openThreadPullRequests,
@@ -33,6 +33,7 @@ import { stageTexts, worktreeMessages } from "../thread/WorktreeSetup";
 import type { SelectionRecord } from "./selection";
 import { activeSelection } from "./selectionState";
 import { shortcuts } from "../../shared/shortcuts";
+import { nativeBrowser } from "../../store/browser";
 import { browserBlocked, closeBrowsers, newBrowser } from "./browser/state";
 import { crewRows } from "./crew";
 
@@ -55,10 +56,10 @@ const entries: LauncherEntry[] = [
 export const isSideChat = (thread: ThreadView | undefined) => thread?.creationSource === "sideChat";
 
 export function launcherEntries() {
-  return entries.filter((entry) => entry.kind !== "crew" || launcherBlocked(entry.kind) === null);
+  return entries.filter((entry) => (entry.kind !== "browser" || nativeBrowser) && (entry.kind !== "crew" || launcherBlocked(entry.kind) === null));
 }
 
-export const launcherKeys = () => Object.fromEntries(entries.map((entry) => [entry.key, () => launch(entry.kind)]));
+export const launcherKeys = () => Object.fromEntries(launcherEntries().map((entry) => [entry.key, () => launch(entry.kind)]));
 
 function workspaceBlocked(thread: ThreadView) {
   if (!isOnline(thread.envId)) return t("failure.disconnected");
@@ -91,6 +92,8 @@ export function launcherBlocked(kind: LauncherKind): string | null {
   return null;
 }
 
+const closingTerminals = new Set<string>();
+
 async function launchTerminal(thread: ThreadView, mode: "recent" | "new" | Extract<WorkbenchPane, { kind: "terminal" }>) {
   const owner = threadKey(thread);
   if (owner !== workbenchOwner() || launcherBlocked("terminal")) return;
@@ -114,7 +117,7 @@ async function launchTerminal(thread: ThreadView, mode: "recent" | "new" | Extra
       opening.finish();
       return report({ ok: false, code: list.error });
     }
-    const target = list.terminals.findLast((entry) => entry.threadId === thread.threadId && entry.exited == null);
+    const target = list.terminals.findLast((entry) => entry.threadId === thread.threadId && entry.exited == null && !closingTerminals.has(terminalKey(thread.envId, entry.terminalId)));
     if (target) {
       attach(target.terminalId);
       return;
@@ -198,7 +201,7 @@ async function startSideChat(thread: ThreadView, intent: "draft" | "question" = 
   if (!opening.present() && intent === "draft") {
     setDraft(draftKey, "");
     const side = threadOf(threadId, envId);
-    if (side && emptySideChat(side) && threadKey(side) !== workbenchOwner()) void reportAsync(deleteThread(side));
+    if (side && emptySideChat(side) && threadKey(side) !== workbenchOwner()) void reportAsync(discardUnusedSide(side));
     return;
   }
   batch(() => {
@@ -278,55 +281,89 @@ function emptySideChat(thread: ThreadView) {
   return isSideChat(thread) && !thread.hasActivity && !thread.busy && !isDelivering(thread);
 }
 
-export async function closePane(pane: WorkbenchPane) {
-  if ((pane.kind === "browser" && !pane.tabId) || (pane.kind === "terminal" && !pane.terminalId) || (pane.kind === "chat" && !pane.threadId)) {
-    closeWorkbenchPane(pane.id);
-    return;
-  }
-  if (pane.kind === "browser") {
-    const owner = workbenchOwner();
-    if (await closeBrowsers([pane]) && owner === workbenchOwner()) closeWorkbenchPane(pane.id);
-    return;
-  }
-  if (pane.kind === "terminal") {
-    const thread = currentThread();
-    const summary = thread ? (await terminalList(thread.threadId, thread.envId)).terminals.find((entry) => entry.terminalId === pane.terminalId) : undefined;
-    if (summary?.process && summary.exited == null) {
-      const ok = await askConfirm({
-        title: t("terminal.closeTitle"),
-        target: { icon: "terminal", name: summary.process },
-        body: t("terminal.closeBody"),
-        action: t("terminal.closeAction"),
-        destructive: true,
-      });
-      if (!ok) return;
+const terminalKey = (envId: string, id: string) => `${envId}/${id}`;
+
+async function releaseTerminals(thread: ThreadRef, panes: Extract<WorkbenchPane, { kind: "terminal" }>[], restore: (pane: WorkbenchPane) => void) {
+  const { envId, threadId } = thread;
+  const terminals = panes.flatMap((pane) => pane.terminalId ? [{ pane, id: pane.terminalId }] : []);
+  if (!terminals.length) return;
+  for (const { id } of terminals) closingTerminals.add(terminalKey(envId, id));
+  try {
+    const list = await terminalList(threadId, envId);
+    if (list.error) {
+      for (const { pane } of terminals) restore(pane);
+      return report({ ok: false, code: list.error });
     }
-    closeWorkbenchPane(pane.id);
-    if (thread) void reportAsync(terminalClose(pane.terminalId, thread.envId));
-    return;
-  }
-  if (pane.kind === "chat") {
-    const thread = paneThread(pane);
-    if (thread && emptySideChat(thread)) {
-      closeWorkbenchPane(pane.id);
-      forgetPane(pane.id);
-      setDraft(thread, "");
-      void reportAsync(deleteThread(thread));
-      return;
+    const closing: Promise<void>[] = [];
+    for (const { pane, id } of terminals) {
+      const summary = list.terminals.find((entry) => entry.terminalId === id);
+      if (summary?.process && summary.exited == null) {
+        const ok = threadKey(thread) === workbenchOwner() && await askConfirm({
+          title: t("terminal.closeTitle"),
+          target: { icon: "terminal", name: summary.process },
+          body: t("terminal.closeBody"),
+          action: t("terminal.closeAction"),
+          destructive: true,
+        });
+        if (!ok) {
+          restore(pane);
+          continue;
+        }
+      }
+      closing.push(terminalClose(id, envId).then((result) => {
+        if (result.ok || result.code === "notFound") return;
+        restore(pane);
+        report(result);
+      }));
     }
-    if (thread?.busy) {
-      const choice = await askChoice({
-        title: t("sideChat.closeTitle"),
-        target: { icon: "chat", name: thread.title || t("sideChat.untitled") },
-        body: t("sideChat.closeBody"),
-        action: t("sideChat.stopAndClose"),
-        secondary: t("sideChat.keepRunning"),
-      });
-      if (choice === "cancel") return;
-      if (choice === "accept") void reportAsync(cancelRun(thread.envId, thread.threadId));
-    }
+    await Promise.all(closing);
+  } finally {
+    for (const { id } of terminals) closingTerminals.delete(terminalKey(envId, id));
   }
-  closeWorkbenchPane(pane.id);
+}
+
+async function closePanes(targets: WorkbenchPane[]) {
+  const thread = currentThread();
+  const owner = workbenchOwner();
+  const stop: ThreadView[] = [];
+  const chats = targets.flatMap((pane) => pane.kind === "chat" ? [pane] : []);
+  for (const pane of chats) {
+    const side = paneThread(pane);
+    if (!side?.busy) continue;
+    const choice = await askChoice({
+      title: t("sideChat.closeTitle"),
+      target: { icon: "chat", name: side.title || t("sideChat.untitled") },
+      body: t("sideChat.closeBody"),
+      action: t("sideChat.stopAndClose"),
+      secondary: t("sideChat.keepRunning"),
+    });
+    if (choice === "cancel" || workbenchOwner() !== owner) return;
+    if (choice === "accept") stop.push(side);
+  }
+  const browsers = targets.flatMap((pane) => pane.kind === "browser" ? [pane] : []);
+  if (browsers.length && !await closeBrowsers(browsers)) return;
+  if (owner !== workbenchOwner()) return;
+  const restore = removePanes(new Set(targets.map((pane) => pane.id)));
+  if (!restore) return;
+  for (const side of stop) void reportAsync(cancelRun(side.envId, side.threadId));
+  for (const pane of chats) {
+    const side = paneThread(pane);
+    if (!side || !emptySideChat(side)) continue;
+    forgetPane(pane.id);
+    setDraft(side, "");
+    void reportAsync(discardUnusedSide(side));
+  }
+  if (thread) await releaseTerminals(thread, targets.flatMap((pane) => pane.kind === "terminal" ? [pane] : []), restore);
+}
+
+export const closePane = (pane: WorkbenchPane) => closePanes([pane]);
+
+export function closePaneGroup(kind: "others" | "right" | "all", anchor: string) {
+  const panes = workbenchPanes();
+  const index = panes.findIndex((pane) => pane.id === anchor);
+  if (index < 0) return;
+  const targets = kind === "right" ? panes.slice(index + 1) : panes.filter((pane) => kind === "all" || pane.id !== anchor);
+  return closePanes(targets);
 }
 
 function addSelection(target: ThreadRef, record: SelectionRecord) {

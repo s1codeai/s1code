@@ -72,7 +72,7 @@ crate::string_enum! {
         Read=>"orchestration:read", Operate=>"orchestration:operate", Settings=>"settings:write", Providers=>"providers:manage",
         RelayRead=>"relay:read", RelayWrite=>"relay:write",RelayConfigure=>"relay:configure",AccessRead=>"access:read", AccessWrite=>"access:write",
         Maintain=>"environment:maintain", Diagnostics=>"diagnostics:read", TerminalRead=>"terminal:read", TerminalOperate=>"terminal:operate",
-        BrowserRead=>"preview:read", BrowserOperate=>"preview:operate",
+        PreviewForward=>"preview:forward",
         SourceControl=>"source-control:write", FilesRead=>"filesystem:read", FilesWrite=>"filesystem:write",
     }
 }
@@ -187,7 +187,9 @@ impl Grants {
 #[serde(rename_all = "camelCase")]
 pub struct Capabilities {
     #[serde(default)]
-    pub browser: bool,
+    pub preview_forward: bool,
+    #[serde(default)]
+    pub agent_browser: bool,
     #[serde(default)]
     pub result_context: bool,
     #[serde(default)]

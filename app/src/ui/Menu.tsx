@@ -219,7 +219,7 @@ export function ContextMenu(props: ContextMenuProps) {
         class={props.anchorPoint !== undefined ? "absolute left-0 top-0" : undefined}
         offset={2}
         margin={popupMargin()}
-        trigger={props.trigger ?? <View class="absolute size-0" style={{ left: props.anchorPoint?.x, top: props.anchorPoint?.y, pointerEvents: "none" }} />}
+        trigger={props.trigger ?? <View class="absolute size-0 pointer-events-none" style={{ left: props.anchorPoint?.x, top: props.anchorPoint?.y }} />}
         onOpenChange={(event) => {
           open.set(event.open);
           if (!event.open) level.inPlace.set(null);

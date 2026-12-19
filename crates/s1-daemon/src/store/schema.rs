@@ -395,7 +395,34 @@ const MIGRATIONS: &[(i64, Step)] = &[
         agent_id TEXT NOT NULL, session_id TEXT NOT NULL, launch_key TEXT NOT NULL,
         child_thread_id TEXT NOT NULL UNIQUE REFERENCES threads(thread_id) ON DELETE CASCADE,
         PRIMARY KEY(parent_thread_id,agent_id,session_id,launch_key));")),
+    (45, Step::Run(retire_screen_access)),
 ];
+
+fn retire_screen_access(tx: &Transaction) -> rusqlite::Result<()> {
+    for table in ["auth_sessions", "pairing_links"] {
+        let mut read = tx.prepare(&format!("SELECT id, scopes FROM {table}"))?;
+        let rows = read.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        for row in rows {
+            let (id, scopes) = row?;
+            let remaining = scopes
+                .split_ascii_whitespace()
+                .filter(|scope| !matches!(*scope, "preview:read" | "preview:operate"))
+                .collect::<Vec<_>>()
+                .join(" ");
+            if remaining.is_empty() {
+                tx.execute(&format!("DELETE FROM {table} WHERE id=?1"), [id])?;
+            } else if remaining != scopes {
+                tx.execute(
+                    &format!("UPDATE {table} SET scopes=?1 WHERE id=?2"),
+                    (remaining, id),
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
 
 fn identify_standard_access(tx: &Transaction) -> rusqlite::Result<()> {
     const BEFORE_BROWSER: &str = "orchestration:read orchestration:operate settings:write providers:manage relay:read relay:write access:read access:write environment:maintain diagnostics:read terminal:read terminal:operate source-control:write filesystem:read filesystem:write";
@@ -559,9 +586,12 @@ mod tests {
                 .unwrap();
             let link = view.links.iter().find(|link| link.id == name).unwrap();
             assert_eq!(session.scopes, link.scopes);
+            if name == "observer" {
+                assert_eq!(session.scopes, [Scope::Read]);
+            }
             let expected = matches!(name, "connect" | "direct");
             assert_eq!(
-                session.scopes.contains(&Scope::BrowserOperate),
+                session.scopes.contains(&Scope::PreviewForward),
                 expected,
                 "{name}"
             );

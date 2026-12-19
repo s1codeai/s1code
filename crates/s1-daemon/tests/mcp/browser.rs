@@ -1,13 +1,11 @@
 use std::time::Instant;
 
 use s1_protocol::StreamId;
-use s1_protocol::browser::{Action, BrowserPatch, Owner, PageList, Tab};
-use s1_protocol::ops::{
-    BrowserAct, BrowserAttach, BrowserClose, BrowserList, BrowserWatch, SettingsUpdate, ThreadRef,
-};
+use s1_protocol::browser::{BrowserPatch, BrowserSource, PreviewNotice};
+use s1_protocol::ops::{PreviewSubscribe, SettingsUpdate, ThreadRef};
 use s1_protocol::settings::SettingsUpdateParams;
 
-use super::preview_server::{command, connect, fixture};
+use super::preview_server::{connect, fixture};
 use super::*;
 
 async fn browser_harness() -> Harness {
@@ -111,7 +109,7 @@ async fn browser_agent_uses_live_refs_and_batched_steps() {
         )
         .await;
     let opened = tool_output(&opened["result"]);
-    assert_eq!(opened["owner"], "agent", "{opened}");
+    assert!(opened.get("owner").is_none());
     let id = &opened["tabId"];
     let click = locator(&opened, "Click me");
     let name = locator(&opened, "Name");
@@ -251,7 +249,7 @@ async fn browser_updates_cannot_redirect_agent_actions_to_replaced_or_unavailabl
 
 #[tokio::test]
 #[ignore = "requires an installed Chromium browser"]
-async fn browser_shares_the_agent_tab_and_revokes_access_while_waiting() {
+async fn browser_shows_only_requested_urls_and_revokes_project_access() {
     let h = browser_harness().await;
     start_parent_turn(&h).await;
     let token = preview_token(&h);
@@ -259,121 +257,44 @@ async fn browser_shares_the_agent_tab_and_revokes_access_while_waiting() {
     let thread = ThreadRef {
         thread_id: h.thread.thread_id.clone(),
     };
-    client.request::<BrowserWatch>(&thread).await.unwrap();
+    client.request::<PreviewSubscribe>(&thread).await.unwrap();
     let address = fixture().await;
-    let page = call(&h, &token, "preview_open", json!({"url":address})).await;
-    let id = &page["tabId"];
-    let first_ref = locator(&page, "Click me");
-    tokio::time::timeout(EVENT_WAIT, async {
-        while let Some(frame) = events.recv().await {
-            if frame.stream == StreamId::BrowserTabs(thread.thread_id.clone()) {
-                let update: PageList = serde_json::from_value(frame.event).unwrap();
-                if update.show.is_some() {
-                    assert_eq!(json!(update.show), *id);
-                    return;
-                }
-            }
-        }
-        panic!("missing presentation")
-    })
-    .await
-    .unwrap();
-    let tab = Tab {
-        thread_id: h.thread.thread_id.clone(),
-        tab_id: serde_json::from_value(id.clone()).unwrap(),
-    };
-    let before = client.request::<BrowserAttach>(&tab).await.unwrap();
-    assert_eq!(before.owner, Owner::Agent);
-    client
-        .request::<BrowserAct>(&command(&before, Action::TakeControl))
-        .await
-        .unwrap();
-    let private = call(&h, &token, "preview_status", json!({"tabId":id})).await;
-    assert_eq!(private, json!({"tabId":id,"owner":"viewer"}));
-    let blocked = call(
+    let hidden = call(&h, &token, "preview_open", json!({"url":address})).await;
+    assert!(hidden["tabId"].is_string(), "{hidden}");
+    assert!(hidden.get("show").is_none());
+    let public = format!("{address}visible");
+    let shown = call(
         &h,
         &token,
-        "preview_snapshot",
-        json!({"tabId":id,"includeImage":true}),
+        "preview_open",
+        json!({"url":public,"show":true}),
     )
     .await;
-    assert_eq!(blocked["code"], "operation_failed");
-    let page = client
-        .request::<BrowserList>(&thread)
+    assert_eq!(shown["tabId"], hidden["tabId"]);
+    assert_eq!(shown["show"], true);
+    let event = tokio::time::timeout(EVENT_WAIT, events.recv())
         .await
         .unwrap()
-        .tabs
-        .remove(0);
+        .unwrap();
+    assert_eq!(event.stream, StreamId::Preview(thread.thread_id));
+    assert_eq!(
+        serde_json::from_value::<PreviewNotice>(event.event).unwrap(),
+        PreviewNotice::Show { url: public }
+    );
+    let status = call(&h, &token, "preview_status", json!({})).await;
+    assert_eq!(status["source"], "automatic");
+    assert_eq!(status["available"], true);
+    assert!(status["tabs"][0].get("owner").is_none());
     client
-        .request::<BrowserAct>(&command(&page, Action::Release))
+        .request::<SettingsUpdate>(&SettingsUpdateParams {
+            browser: Some(BrowserPatch::ProjectAccess {
+                project_id: h.thread.project_id.clone(),
+                enabled: Some(false),
+            }),
+            ..Default::default()
+        })
         .await
         .unwrap();
-    let stale = call(
-        &h,
-        &token,
-        "preview_act",
-        json!({"tabId":id,"steps":[{"action":"click","locator":first_ref}]}),
-    )
-    .await;
-    assert!(stale["message"].as_str().unwrap().contains("stale_ref"));
-    let ready = call(
-        &h,
-        &token,
-        "preview_wait_for",
-        json!({"tabId":id,"text":"Click me"}),
-    )
-    .await;
-    assert!(tree(&ready).contains("Click me"));
-    let released = call(
-        &h,
-        &token,
-        "preview_act",
-        json!({"tabId":id,"steps":[{"action":"release"}]}),
-    )
-    .await;
-    assert_eq!(released["owner"], "available");
-    let wait = call(
-        &h,
-        &token,
-        "preview_wait_for",
-        json!({"tabId":id,"locator":"#unreachable","timeoutMs":10000}),
-    );
-    let revoke = async {
-        while let Some(frame) = events.recv().await {
-            if frame.stream == StreamId::Browser(tab.tab_id.clone())
-                && frame.event["page"]["owner"] == "agent"
-                && frame.event["page"]["generation"]
-                    .as_u64()
-                    .is_some_and(|n| n > page.generation + 2)
-            {
-                let params = SettingsUpdateParams {
-                    browser: Some(BrowserPatch::ProjectAccess {
-                        project_id: h.thread.project_id.clone(),
-                        enabled: Some(false),
-                    }),
-                    ..Default::default()
-                };
-                client.request::<SettingsUpdate>(&params).await.unwrap();
-                return;
-            }
-        }
-        panic!("missing agent control")
-    };
-    let (blocked, ()) =
-        tokio::time::timeout(Duration::from_secs(3), async { tokio::join!(wait, revoke) })
-            .await
-            .unwrap();
-    assert!(
-        blocked["message"]
-            .as_str()
-            .unwrap()
-            .contains("browser_controlled"),
-        "{blocked}"
-    );
-    assert_eq!(
-        client.request::<BrowserList>(&thread).await.unwrap().tabs[0].owner,
-        Owner::Available
-    );
     assert!(
         !Exposed {
             h: &h,
@@ -385,7 +306,142 @@ async fn browser_shares_the_agent_tab_and_revokes_access_while_waiting() {
         .iter()
         .any(|name| name.starts_with("preview_"))
     );
-    client.request::<BrowserClose>(&tab).await.unwrap();
+}
+
+#[tokio::test]
+async fn browser_reports_an_unavailable_source_without_installing_or_exposing_the_path() {
+    let h = browser_harness().await;
+    start_parent_turn(&h).await;
+    let token = preview_token(&h);
+    let (client, mut events) = connect(h.engine.clone()).await;
+    let source = |source, value| SettingsUpdateParams {
+        browser: Some(BrowserPatch::Source { source, value }),
+        ..Default::default()
+    };
+    let path = h
+        ._dir
+        .path()
+        .join("missing-chromium")
+        .to_string_lossy()
+        .into_owned();
+    client
+        .request::<SettingsUpdate>(&source(BrowserSource::Executable, Some(path.clone())))
+        .await
+        .unwrap();
+    client
+        .request::<PreviewSubscribe>(&ThreadRef {
+            thread_id: h.thread.thread_id.clone(),
+        })
+        .await
+        .unwrap();
+    let result = call(
+        &h,
+        &token,
+        "preview_open",
+        json!({"url":"https://example.invalid"}),
+    )
+    .await;
+    assert_eq!(result["code"], "browser_unavailable", "{result}");
+    assert!(result["message"].as_str().unwrap().contains("invalid_path"));
+    let notice = tokio::time::timeout(EVENT_WAIT, events.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(notice.event["reason"], "invalid_path");
+    let status = call(&h, &token, "preview_status", json!({})).await;
+    assert_eq!(status["available"], false);
+    assert_eq!(status["source"], "executable");
+    assert_eq!(status["reason"], "invalid_path");
+    assert!(!status.to_string().contains(&path));
+    assert!(!h._dir.path().join(".browser-test/tools").exists());
+    client
+        .request::<SettingsUpdate>(&source(BrowserSource::Disabled, None))
+        .await
+        .unwrap();
+    assert!(
+        !Exposed {
+            h: &h,
+            token,
+            header: ""
+        }
+        .listed()
+        .await
+        .iter()
+        .any(|name| name.starts_with("preview_"))
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires an installed Chromium browser"]
+async fn browser_profiles_persist_separately_and_private_data_ends_with_the_last_tab() {
+    use s1_protocol::browser::{DEFAULT_PROFILE, INCOGNITO};
+    let h = browser_harness().await;
+    start_parent_turn(&h).await;
+    let token = preview_token(&h);
+    let (client, _events) = connect(h.engine.clone()).await;
+    let patch = |browser| SettingsUpdateParams {
+        browser: Some(browser),
+        ..Default::default()
+    };
+    let settings = client
+        .request::<SettingsUpdate>(&patch(BrowserPatch::AddProfile {
+            name: "Staging".into(),
+        }))
+        .await
+        .unwrap();
+    let id = &settings.browser.profiles[0].id;
+    let remove = patch(BrowserPatch::RemoveProfile { id: id.clone() });
+    let origin = fixture().await;
+    let open = async |profile: &str, path: &str, title: &str| {
+        let page = call(
+            &h,
+            &token,
+            "preview_open",
+            json!({"url":format!("{origin}{path}"),"profile":profile,"reuseExistingTab":false}),
+        )
+        .await;
+        assert_eq!(page["title"], title, "{page}");
+        page["tabId"].clone()
+    };
+    let close = async |tab: Value| {
+        let result = call(
+            &h,
+            &token,
+            "preview_act",
+            json!({"tabId":tab,"steps":[{"action":"close"}]}),
+        )
+        .await;
+        assert_eq!(result["closed"], true, "{result}");
+    };
+    let tab = open(id, "store", "remembered cookie").await;
+    assert_eq!(
+        client
+            .request::<SettingsUpdate>(&remove)
+            .await
+            .unwrap_err()
+            .code,
+        s1_protocol::ErrorCode::BrowserProfileInUse
+    );
+    close(tab).await;
+    let named = open(id, "recall", "remembered cookie").await;
+    let other = open(DEFAULT_PROFILE, "recall", "empty").await;
+    let private = open(INCOGNITO, "store", "remembered cookie").await;
+    let shared = open(INCOGNITO, "recall", "remembered cookie").await;
+    close(private).await;
+    close(shared).await;
+    let fresh = open(INCOGNITO, "recall", "empty").await;
+    for id in [fresh, named, other] {
+        close(id).await;
+    }
+    assert!(
+        client
+            .request::<SettingsUpdate>(&remove)
+            .await
+            .unwrap()
+            .browser
+            .profiles
+            .is_empty()
+    );
 }
 
 #[tokio::test]
@@ -398,7 +454,7 @@ async fn browser_repeated_actions_resolve_live_controls_and_redraw() {
     let start = Instant::now();
     let open = call(&h, &token, "preview_open", json!({"url":url})).await;
     let id = &open["tabId"];
-    assert_eq!(open["owner"], "agent");
+    assert!(open.get("owner").is_none());
     eprintln!("New browser and snapshot {:?}", start.elapsed());
     let mut times: [Vec<Duration>; 3] = Default::default();
     for i in 0..40 {
@@ -466,11 +522,6 @@ async fn browser_popup_keeps_the_opener_and_tracks_live_titles() {
     let h = browser_harness().await;
     start_parent_turn(&h).await;
     let token = preview_token(&h);
-    let (client, mut events) = connect(h.engine.clone()).await;
-    let thread = ThreadRef {
-        thread_id: h.thread.thread_id.clone(),
-    };
-    client.request::<BrowserWatch>(&thread).await.unwrap();
     let address = fixture().await;
     let page = call(&h, &token, "preview_open", json!({"url":address})).await;
     let id = &page["tabId"];
@@ -486,36 +537,29 @@ async fn browser_popup_keeps_the_opener_and_tracks_live_titles() {
     .await;
     assert_eq!(pressed["title"], "Renamed");
     assert_eq!(pressed["url"], address, "{pressed}");
-    let new_tab = tokio::time::timeout(EVENT_WAIT, async {
-        let mut presented = None;
-        while let Some(frame) = events.recv().await {
-            if frame.stream != StreamId::BrowserTabs(thread.thread_id.clone()) {
-                continue;
-            }
-            let pages: PageList = serde_json::from_value(frame.event).unwrap();
-            if let Some(next) = pages.show
-                && json!(next) != *id
-            {
-                presented = Some(next);
-            }
-            if pages
-                .tabs
-                .iter()
-                .any(|t| json!(t.tab_id) == *id && t.title == "Renamed" && t.url == address)
-                && let Some(new) = pages.tabs.iter().find(|t| {
-                    Some(&t.tab_id) == presented.as_ref()
-                        && t.title == "Panel fixture"
-                        && !t.loading
-                })
-            {
-                assert_eq!(new.url, format!("{address}new-tab"));
-                return new.tab_id.clone();
-            }
-        }
-        panic!("no popup")
-    })
-    .await
-    .unwrap();
+    let ready = call(
+        &h,
+        &token,
+        "preview_wait_for",
+        json!({"tabId":id,"locator":"#popup-loaded"}),
+    )
+    .await;
+    assert!(tree(&ready).contains("Popup loaded"));
+    let status = call(&h, &token, "preview_status", json!({})).await;
+    assert!(
+        status["tabs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|page| &page["tabId"] == id && page["title"] == "Renamed")
+    );
+    let new_tab = status["tabs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|page| &page["tabId"] != id)
+        .unwrap_or_else(|| panic!("missing popup {status}"))["tabId"]
+        .clone();
     let next = call(&h, &token, "preview_snapshot", json!({"tabId":new_tab})).await;
     assert!(tree(&next).contains("Click me"));
     for tab_id in [json!(new_tab), id.clone()] {

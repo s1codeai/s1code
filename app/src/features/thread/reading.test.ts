@@ -7,6 +7,12 @@ function scroll(y: number, height = 1000): ScrollEvent {
   return { offset: { x: 0, y }, size: { width: 400, height: 400 }, contentSize: { width: 400, height }, zoomScale: 1 };
 }
 
+test("a list reporting its initial top before landing at the end does not save a reading at zero", () => {
+  expect(followsEnd(undefined, scroll(0), true)).toBe(true);
+  expect(followsEnd(undefined, scroll(0), false)).toBe(false);
+  expect(followsEnd(scroll(600), scroll(0), true)).toBe(false);
+});
+
 test("the first layout follows output and tail truncation cannot move a paused reader", () => {
   expect(outputFloor(undefined, scroll(0), undefined, 0)).toBeUndefined();
   const end = scroll(600);

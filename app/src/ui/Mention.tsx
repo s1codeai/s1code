@@ -73,7 +73,7 @@ function mark(props: MentionProps) {
     return <AgentLogo kind={props.agentKind} size={14} testID={id} />;
   }
   if (props.thumbnail) {
-    return <Image src={props.thumbnail} role="image" accessibilityLabel={props.label} class="size-4 rounded-(--radius-glyph)" style={{ objectFit: "cover" }} />;
+    return <Image src={props.thumbnail} role="image" accessibilityLabel={props.label} class="size-4 rounded-(--radius-glyph) object-cover" />;
   }
   if (kind === "file") return <FileIcon path={props.label.replace(/:\d+(?::\d+)?$/, "")} size={14} testID={id} />;
   const icon = marks[kind];

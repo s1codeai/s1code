@@ -10996,33 +10996,181 @@ result.snapshot:
   en: View quoted content
   zh-CN: 查看引用内容
 
+browser.source:
+  en: "Browser source"
+  zh-CN: "浏览器来源"
+
+browser.automatic:
+  en: "Automatic"
+  zh-CN: "自动"
+
+browser.managed:
+  en: "Built-in"
+  zh-CN: "内置"
+
+browser.executable:
+  en: "Executable path"
+  zh-CN: "指定路径"
+
+browser.connected:
+  en: "Existing browser"
+  zh-CN: "连接已打开的浏览器"
+
+browser.disabled:
+  en: "Off"
+  zh-CN: "关闭"
+
+browser.notInstalled:
+  en: "No browser was found on this machine."
+  zh-CN: "这台机器上没有找到浏览器。"
+
+browser.invalidPath:
+  en: "Enter the full path to an executable browser."
+  zh-CN: "请输入浏览器可执行文件的完整路径。"
+
+browser.missingLibraries:
+  en: "Missing system libraries"
+  zh-CN: "缺少系统依赖库"
+
+browser.connectionFailed:
+  en: "Could not connect to the browser on this machine."
+  zh-CN: "无法连接这台机器上的浏览器。"
+
+browser.disabledHint:
+  en: "Agents on this machine have no browser tools."
+  zh-CN: "这台机器上的智能体不会加载浏览器工具。"
+
+browser.launchFailed:
+  en: "This browser could not start in headless mode."
+  zh-CN: "此浏览器无法以无头模式启动。"
+
+browser.endpoint:
+  en: "CDP address"
+  zh-CN: "CDP 地址"
+
+browser.path:
+  en: "Executable"
+  zh-CN: "可执行文件"
+
+browser.test:
+  en: "Test connection"
+  zh-CN: "测试连接"
+
+browser.endpointHint:
+  en: "Use a loopback HTTP address or browser WebSocket URL."
+  zh-CN: "请填写回环 HTTP 地址或浏览器的 WebSocket 网址。"
+
+browser.pathHint:
+  en: "Use a separate profile on the selected machine."
+  zh-CN: "使用所选机器上的独立配置目录。"
+
+browser.risk:
+  en: "Agents can access every site signed in to this browser."
+  zh-CN: "智能体可访问此浏览器中所有已登录的网站。"
+
+browser.detected:
+  en: "Detected browsers"
+  zh-CN: "检测到的浏览器"
+
+browser.connectedOk:
+  en: "Connection successful"
+  zh-CN: "连接成功"
+
+browser.removeEngine:
+  en: "Remove browser"
+  zh-CN: "删除内置浏览器"
+
+browser.removeEngineHint:
+  en: "Remove this download from the selected machine? Saved profiles will be kept."
+  zh-CN: "从所选机器删除已下载的浏览器？已保存的配置会保留。"
+
+browser.automaticHint:
+  en: "Find an installed browser on this machine. Nothing is downloaded."
+  zh-CN: "只查找这台机器上已安装的浏览器，不会自动下载。"
+
+browser.installed:
+  en: "Version %{version} installed"
+  zh-CN: "已安装版本 %{version}"
+
+browser.previous:
+  en: "Update %{version} to %{next} (about 110 MB)."
+  zh-CN: "从 %{version} 更新至 %{next}，约 110 MB。"
+
+browser.update:
+  en: "Update"
+  zh-CN: "更新"
+
+browser.downloadHint:
+  en: "Download about 110 MB on the selected machine."
+  zh-CN: "在所选机器上下载约 110 MB。"
+
+browser.runtime:
+  en: "Chrome Headless Shell"
+  zh-CN: "Chrome Headless Shell"
+
+browser.copyInstall:
+  en: "Copy Debian install command"
+  zh-CN: "复制 Debian 安装命令"
+
+browser.download:
+  en: "Download"
+  zh-CN: "下载"
+
+browser.configure:
+  en: "Configure"
+  zh-CN: "配置"
+
 browser.title:
   en: "Browser"
   zh-CN: "浏览器"
 
 browser.unavailable:
-  en: "Chrome or Chromium is required on this machine."
-  zh-CN: "这台机器需要安装 Chrome 或 Chromium。"
+  en: "The agent browser is unavailable. Choose a source in Settings."
+  zh-CN: "智能体浏览器不可用。请在设置中选择来源。"
 
 browser.unsupported:
-  en: "Update s1code on the host to use the browser."
-  zh-CN: "请更新主机上的 s1code 以使用浏览器。"
+  en: "Update the host to configure its agent browser."
+  zh-CN: "请更新主机上的 s1code 以配置智能体浏览器。"
 
 browser.noAccess:
   en: "This connection doesn't have browser access."
   zh-CN: "当前连接没有浏览器访问权限。"
 
 browser.noSettingsAccess:
-  en: "You can browse, but this connection can't change browser settings."
-  zh-CN: "当前连接可以浏览网页，但不能修改浏览器设置。"
+  en: "This connection cannot change the agent browser settings."
+  zh-CN: "当前连接无法修改智能体浏览器设置。"
 
 browser.closed:
   en: "This tab has closed."
   zh-CN: "标签页已关闭。"
 
-browser.controlled:
-  en: "Take control before interacting with this tab."
-  zh-CN: "请先接管这个标签页。"
+browser.desktopOnly:
+  en: "Open the desktop app to reach this remote port."
+  zh-CN: "请使用桌面应用访问此远端端口。"
+
+browser.forwardDenied:
+  en: "This connection cannot forward ports."
+  zh-CN: "当前连接没有端口转发权限。"
+
+browser.portForwarding:
+  en: "Port forwarding"
+  zh-CN: "端口转发"
+
+browser.capture:
+  en: "Attach screenshot"
+  zh-CN: "将截图添加到草稿"
+
+browser.hardReload:
+  en: "Reload from origin"
+  zh-CN: "强制刷新"
+
+browser.snapshotFailed:
+  en: "Could not capture the page."
+  zh-CN: "无法截取当前网页。"
+
+browser.forwarded:
+  en: "Forwarded to %{address}"
+  zh-CN: "已转发到 %{address}"
 
 browser.stale:
   en: "The page changed. Select the element again."
@@ -11073,24 +11221,24 @@ browser.advanced:
   zh-CN: "高级"
 
 browser.accessGroup:
-  en: "Agent access"
-  zh-CN: "智能体访问权限"
+  en: "Agent browser"
+  zh-CN: "智能体浏览器"
 
 browser.access:
   en: "Allow agents to use the browser"
   zh-CN: "智能体浏览器访问"
 
 browser.accessHint:
-  en: "Share browser tabs with agents in this workspace. Projects can override this."
-  zh-CN: "允许智能体操作共享浏览器。项目可以覆盖此设置。"
+  en: "Each project can override this machine’s default."
+  zh-CN: "各项目可以覆盖这台机器的默认设置。"
 
 browser.projectAccessHint:
   en: "This project can override the machine default."
   zh-CN: "此项目可单独设置，重置后沿用机器默认值。"
 
 browser.browsing:
-  en: "Browsing"
-  zh-CN: "浏览"
+  en: "Your browser"
+  zh-CN: "你的浏览器"
 
 browser.profiles:
   en: "Browser profiles"
@@ -11145,8 +11293,8 @@ browser.floating:
   zh-CN: "自动显示浮动预览"
 
 browser.floatingHint:
-  en: "Show a mini preview for agent tabs and when the panel is hidden."
-  zh-CN: "智能体打开网页或收起浏览器面板时，显示小窗预览。"
+  en: "Preview links in a small window when the panel is hidden."
+  zh-CN: "面板收起时用小窗预览网页。"
 
 browser.searchEngine:
   en: "Search engine"
@@ -11180,38 +11328,6 @@ browser.appearance:
   en: "Page appearance"
   zh-CN: "网页外观"
 
-browser.recordingGroup:
-  en: "Recording"
-  zh-CN: "录制"
-
-browser.frameRate:
-  en: "Recording frame rate"
-  zh-CN: "浏览器录屏帧率"
-
-browser.frameRateHint:
-  en: "30 fps uses less CPU and storage. 60 fps captures smoother motion."
-  zh-CN: "30 fps 更节省 CPU 和存储空间，60 fps 更流畅。"
-
-browser.fps:
-  en: "%{rate} fps"
-  zh-CN: "%{rate} fps"
-
-browser.showKeys:
-  en: "Show keystrokes in recordings"
-  zh-CN: "在录屏中显示按键"
-
-browser.showKeysHint:
-  en: "Show individual keys and shortcuts, except in password fields."
-  zh-CN: "在新录制的视频中显示按键和快捷键，密码输入框除外。"
-
-browser.showClicks:
-  en: "Show clicks in recordings"
-  zh-CN: "在录屏中显示鼠标点击"
-
-browser.showClicksHint:
-  en: "Highlight pointer presses in new recordings."
-  zh-CN: "在新录制的视频中高亮鼠标点击。"
-
 browser.saved:
   en: "Save"
   zh-CN: "保存"
@@ -11223,10 +11339,6 @@ browser.profileMenu:
 browser.address:
   en: "Search or enter an address"
   zh-CN: "搜索或输入网址"
-
-browser.keyboard:
-  en: "Type on the page"
-  zh-CN: "在网页中输入"
 
 browser.openUrl:
   en: "Open %{url}"
@@ -11247,10 +11359,6 @@ browser.forward:
 browser.refresh:
   en: "Reload"
   zh-CN: "重新加载"
-
-browser.hardReload:
-  en: "Reload without cache"
-  zh-CN: "忽略缓存并刷新"
 
 browser.stop:
   en: "Stop loading"
@@ -11353,36 +11461,12 @@ browser.confirmClose:
   zh-CN: "关闭浏览器标签页？"
 
 browser.confirmCloseHint:
-  en: "Unsent notes and an unfinished recording will be discarded."
-  zh-CN: "未发送的标注和未完成的录制将丢失。"
-
-browser.take:
-  en: "Take control"
-  zh-CN: "接管"
-
-browser.release:
-  en: "Release"
-  zh-CN: "交还"
-
-browser.agent:
-  en: "Agent is using this tab"
-  zh-CN: "智能体正在操作"
-
-browser.viewer:
-  en: "In use on another device"
-  zh-CN: "其他设备正在操作"
-
-browser.you:
-  en: "You have control"
-  zh-CN: "你正在操作"
+  en: "Unsent notes will be discarded."
+  zh-CN: "未发送的标注将丢失。"
 
 browser.offline:
-  en: "Connection lost. Input is paused."
-  zh-CN: "连接中断，已暂停输入。"
-
-browser.reopen:
-  en: "Open a new tab"
-  zh-CN: "打开新标签页"
+  en: "Disconnected. Port forwarding will resume on reconnect."
+  zh-CN: "连接中断，重连后将恢复端口转发。"
 
 browser.loadFailed:
   en: "This page couldn’t load"
@@ -11424,37 +11508,9 @@ browser.externalOpen:
   en: "Open in system browser"
   zh-CN: "在系统浏览器中打开"
 
-browser.capture:
-  en: "Add screenshot to chat"
-  zh-CN: "将截图加入对话"
-
-browser.startRecording:
-  en: "Start recording"
-  zh-CN: "开始录制"
-
-browser.stopRecording:
-  en: "Stop recording"
-  zh-CN: "停止录制"
-
-browser.recordingSaved:
-  en: "Recording saved"
-  zh-CN: "录制已保存"
-
-browser.newProfile:
-  en: "New tab with profile"
-  zh-CN: "使用配置打开新标签页"
-
 browser.settings:
   en: "Browser settings"
   zh-CN: "浏览器设置"
-
-browser.alert:
-  en: "Page dialog"
-  zh-CN: "页面对话框"
-
-browser.accept:
-  en: "OK"
-  zh-CN: "确定"
 
 browser.hidePreview:
   en: "Hide preview"
@@ -11475,14 +11531,6 @@ browser.zoomIn:
 browser.zoomOut:
   en: "Zoom out"
   zh-CN: "缩小"
-
-browser.agentCursor:
-  en: "Agent"
-  zh-CN: "智能体"
-
-browser.measure:
-  en: "%{tag}  %{width} × %{height}"
-  zh-CN: "%{tag}  %{width} × %{height}"
 
 browser.newTab:
   en: "New browser tab"
@@ -11507,10 +11555,6 @@ s1tool.object.browser:
 s1tool.object.tab:
   en: "a browser tab"
   zh-CN: "浏览器标签页"
-
-browser.reply:
-  en: "Enter a response"
-  zh-CN: "输入回复"
 
 browser.installFailed:
   en: "The host couldn’t download or verify the headless browser. Check its connection and try again."

@@ -6,7 +6,8 @@ use anyhow::{Context, Result};
 use fancy_regex::Regex;
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    JSXAttributeItem, JSXAttributeName, JSXChild, JSXElement, StringLiteral, TemplateLiteral,
+    Expression, JSXAttributeItem, JSXAttributeName, JSXAttributeValue, JSXChild, JSXElement,
+    ObjectPropertyKind, StringLiteral, TemplateLiteral,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
@@ -38,6 +39,7 @@ enum Rule {
     Nudge,
     LooseMark,
     PlatformScrollbar,
+    StaticUtility,
 }
 
 impl Rule {
@@ -47,6 +49,7 @@ impl Rule {
             Self::Nudge => "vertical-nudge",
             Self::LooseMark => "loose-mark",
             Self::PlatformScrollbar => "platform-scrollbar",
+            Self::StaticUtility => "static-utility",
         }
     }
 
@@ -63,6 +66,9 @@ impl Rule {
             }
             Self::PlatformScrollbar => {
                 "Give every Scroll and List its bar: `scrollbar={scrollbarTheme}` or `pinnedScrollbar` from app/src/ui/scrollbar.ts, or `false`. The platform indicator is too strong, and `Scrollbar.setTheme` also reaches NSH's own inputs, which leaves `@container` classes stale after a resize"
+            }
+            Self::StaticUtility => {
+                "Move this constant style to the indicated NSH class. Keep computed values and box-none in style"
             }
         }
     }
@@ -163,6 +169,55 @@ struct Scanner<'s> {
 }
 
 impl Scanner<'_> {
+    fn static_utilities(&mut self, element: &JSXElement<'_>) {
+        for attribute in &element.opening_element.attributes {
+            let JSXAttributeItem::Attribute(attribute) = attribute else {
+                continue;
+            };
+            if !attribute.is_identifier("style") {
+                continue;
+            }
+            let Some(JSXAttributeValue::ExpressionContainer(container)) = &attribute.value else {
+                continue;
+            };
+            let Some(Expression::ObjectExpression(style)) = container
+                .expression
+                .as_expression()
+                .map(Expression::get_inner_expression)
+            else {
+                continue;
+            };
+            for property in &style.properties {
+                let ObjectPropertyKind::ObjectProperty(property) = property else {
+                    continue;
+                };
+                let value = property.value.get_inner_expression();
+                let literal = if let Expression::StringLiteral(string) = value {
+                    string.value.as_str()
+                } else if let Expression::TemplateLiteral(template) = value {
+                    template.single_quasi().and_then(|value| value.as_str())
+                } else {
+                    None
+                };
+                let Some(value) = literal else { continue };
+                if property.key.is_specific_static_name("pointerEvents")
+                    && matches!(value, "auto" | "none")
+                {
+                    self.push(
+                        element,
+                        Rule::StaticUtility,
+                        &format!("pointer-events-{value}"),
+                    );
+                }
+                if property.key.is_specific_static_name("objectFit")
+                    && matches!(value, "contain" | "cover" | "fill" | "none" | "scale-down")
+                {
+                    self.push(element, Rule::StaticUtility, &format!("object-{value}"));
+                }
+            }
+        }
+    }
+
     fn push(&mut self, element: &JSXElement<'_>, rule: Rule, text: &str) {
         let (line, col) = self
             .index
@@ -178,6 +233,7 @@ impl Scanner<'_> {
 
 impl<'a> Visit<'a> for Scanner<'_> {
     fn visit_jsx_element(&mut self, element: &JSXElement<'a>) {
+        self.static_utilities(element);
         if name_of(element) == "Text" && !TEXT_HOMES.contains(&self.path) {
             self.push(element, Rule::RawText, "<Text>");
         }
@@ -259,6 +315,50 @@ mod tests {
 
     fn feature(source: &str) -> Vec<(Rule, String)> {
         rules(source, "app/src/features/a/Row.tsx")
+    }
+
+    #[test]
+    fn static_image_fit_and_pointer_events_use_classes() {
+        for (source, class) in [
+            (
+                r#"<Image style={{ ...size, objectFit: "contain" }} />"#,
+                "object-contain",
+            ),
+            (
+                r#"<Image style={{ "objectFit": 'cover' }} />"#,
+                "object-cover",
+            ),
+            (
+                r#"<View style={{ left: x, pointerEvents: 'none' }} />"#,
+                "pointer-events-none",
+            ),
+            (
+                r#"<View style={{ pointerEvents: `auto` }} />"#,
+                "pointer-events-auto",
+            ),
+            (
+                r#"<Image style={({ objectFit: "fill" } as const)} />"#,
+                "object-fill",
+            ),
+            (
+                r#"<Image style={{ objectFit: ("scale-down" as const) }} />"#,
+                "object-scale-down",
+            ),
+        ] {
+            let found = feature(source);
+            assert_eq!(found.len(), 1, "{source}");
+            assert_eq!(found[0].1, class);
+        }
+        for source in [
+            r#"<Image class="object-contain" style={{ width: size(), objectFit: props.fit }} />"#,
+            r#"<View style={{ pointerEvents: "box-none" }} />"#,
+            r#"<View style={{ pointerEvents: active() ? "auto" : "none" }} />"#,
+            r#"<View data={{ pointerEvents: "auto" }} />"#,
+            r#"<View style={{ [pointerEvents]: "none" }} />"#,
+            r#"<View style={active() ? pending : resolved} />"#,
+        ] {
+            assert!(feature(source).is_empty(), "{source}");
+        }
     }
 
     #[test]

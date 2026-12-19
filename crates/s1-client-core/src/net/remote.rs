@@ -1920,7 +1920,7 @@ impl Lease {
         learn(entry, &descriptor, &route);
         let mut wire = opening.wire();
         wire.result_context = hello.capabilities.result_context;
-        status.host_browser = descriptor.capabilities.browser;
+        status.host_browser = descriptor.capabilities.agent_browser;
         status.rename_access = RenameAccess::connected(&hello);
         status.hello = Some(std::sync::Arc::new(hello));
         status.connection_epoch += 1;

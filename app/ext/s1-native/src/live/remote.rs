@@ -706,6 +706,9 @@ pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::Receiver<Upd
             break;
         };
         if links {
+            if !super::with_live(&id, |live| live.link == Link::Online).unwrap_or(false) {
+                crate::browser::forget(&id);
+            }
             topics::post_environments()
         }
         topics::publish(&id, &change);

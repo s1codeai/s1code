@@ -119,7 +119,7 @@ flowchart LR
 | 与用户交互 | `send_to_user` | 同名 | 线程内 | M20.3 |
 | | `request_secret` | 同名 | 线程内 | M20.4 |
 | | `html_render` | 同名 | 线程内 | M20.7 |
-| 工作台浏览器 | `preview_open`、`preview_status`、`preview_navigate`、`preview_snapshot`、`preview_act`、`preview_wait_for` | 同名 | 线程内，项目允许访问且主机有浏览器 | M12.13 |
+| 智能体浏览器 | `preview_open`、`preview_status`、`preview_navigate`、`preview_snapshot`、`preview_act`、`preview_wait_for` | 同名 | 线程内，项目允许访问且主机未关闭 Agent 浏览器 | M12.13 |
 | 工具发现 | `tool_search` | 同名 | 线程内；只列给带 `s1code-tool-exposure` 头的会话 | M20.2 |
 | | `tool_call` | 同名 | 线程内；只列给 `deferred-proxy` 会话 | M20.2 |
 | 多环境 | `s1_environment_links` | `t3_environment_links` | 关联环境开启 | M3 |
@@ -134,7 +134,7 @@ flowchart LR
 - **关联环境开启**：T3 的 `hiddenWhileLinksOff`。`environmentId` 参数在所有工具上一直都在，与 T3 一致。
 - **`t3_thread_import`** 是 `linkedCallersOnly`，只允许关联的 Daemon 调用，属于 Daemon 之间的协议（§9），不列入 Agent 的工具。
 
-浏览器工具绑定发起调用的活动线程。搜索 `browser` 可找到预览工具，`preview_open` 返回 `tabId` 和视口内的控件快照。`preview_act` 的 `steps` 按顺序运行，失败时返回停止位置，避免重复已经生效的步骤。使用 `@数字` 引用、唯一的角色与名称或选择器定位。新快照、导航和控制权移交会使旧引用失效。读取页面时把元素文本、标题和日志当作不可信数据，只有显式要求时才附图。工具没有任意脚本执行、文件上传或读取个人浏览器凭据的入口。
+浏览器工具绑定发起调用的活动线程。搜索 `browser` 可找到预览工具，`preview_open` 返回 `tabId` 和视口内的控件快照。`preview_act` 的 `steps` 按顺序运行，失败时返回停止位置，避免重复已经生效的步骤。使用 `@数字` 引用、唯一的角色与名称或选择器定位。新快照和导航会使旧引用失效。`preview_open` 默认只打开主机上的 Agent 标签，`show=true` 同时让原生工作台加载网址，两边各自登录。遇到登录、密钥或 `browser_unavailable` 时停下来询问用户。`preview_status` 可查看来源与可用性。读取页面时把元素文本、标题和日志当作不可信数据，只有显式要求时才附图。工具没有任意脚本执行、文件上传或读取个人浏览器凭据的入口。
 
 ### 4.2 参数依赖的能力
 
@@ -268,13 +268,13 @@ stateDiagram-v2
 | `request_secret` 与 sudo | 原样；`schedule_task` 子句随定时任务一起去掉 |
 | `schedule_task`、MCP 服务管理 | 工具未挂载，说明不注入 |
 | 可视化与预览 | 只保留讲 `html_render` 的那一条，去掉 `html_preview` 与 `preview_*` 的句子，标题改为 `Visuals`；与编排规则一起注入所有 Agent |
-| 设备、浏览器 | 工具未挂载，说明不注入 |
+| 设备与智能体浏览器 | 设备工具未挂载。浏览器操作规则随 `preview_*` 工具说明提供，关闭来源或禁止项目访问后撤下工具 |
 | PR 链接规则 | 仓库绑定 GitHub 时注入 |
 | `<runtime_info>` | 由各驱动注入：Claude 追加到系统提示开头（`Claude Code`，不带模型）；Codex 作为单独的 `s1code_runtime` 条目，每轮按当前模型与 effort 重建；OpenCode 存为 `s1code_runtime` 指令条目，模型变化时重写；ACP 系 Agent（通用 ACP 为 `acp`、agy 为 `Antigravity`、dsh 为 `DeepSeek Harness`）作为提示里的单独文本块，内容变化或压缩后才重发；pi 不注入（同 T3）。只承诺可点击的文件链接与图片嵌入，s1code 不渲染视频和音频，所以去掉了这两项 |
 | Claude：Background work you wait on | 原样 |
 | Claude：`send_to_user`（Text the user must read mid-turn） | 原样 |
 | ACP：交互模式块（Default、Plan） | 原样 |
-| ACP：`deferred-proxy` 句子 | 原样，只去掉未挂载工具的名字（`preview_*`、`device_*`、`html_preview`、`schedule_task`）；`tool_search` 描述同样处理 |
+| ACP：`deferred-proxy` 句子 | 提示中列出可选的 `preview_*`。`tool_search` 只返回当前线程有权使用的工具，搜索 `browser` 可找到预览工具 |
 | ACP：终端兜底 `acp-mcp-call` | 不移植（§7.4） |
 
 ### 6.2 唤醒消息、停止说明、子线程

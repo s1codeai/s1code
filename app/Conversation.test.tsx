@@ -84,6 +84,20 @@ test("a long draft leaves the previous reply readable in a short window", async 
 
 test("a long streamed answer stays pinned to its end, and sending again brings back a reader who scrolled away", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...short, storage: {} });
+  await app.setViewport(short.width, short.height);
+  const reopen = async () => {
+    await app.press("id:nav-new");
+    await app.waitFor("id:new-input");
+    await app.press("id:nav-back");
+    await app.waitFor("id:copy-answer");
+  };
+  const atEnd = () => {
+    const last = app.count("id:copy-answer") - 1;
+    const footer = last >= 0 ? app.layout(`id:copy-answer >> nth=${last}`) : null;
+    const bar = app.layout("id:composer-bar");
+    return !!footer && !!bar && bar.y - footer.y - footer.height === 56
+      && app.viewStyle("id:fade-bottom")?.opacity === 0 && app.viewStyle("id:fade-top")?.opacity === 1;
+  };
   await app.waitFor("id:worked", { timeout: 10000 });
   await app.press("id:nav-new");
   await app.press("id:new-agent-menu");
@@ -97,11 +111,11 @@ test("a long streamed answer stays pinned to its end, and sending again brings b
   await app.waitFor("id:picker-panel", { state: "gone" });
   await app.type("id:new-input", "Render the sample");
   await app.press("id:new-send");
-  const atEnd = () => app.viewStyle("id:fade-bottom")?.opacity === 0 && app.viewStyle("id:fade-top")?.opacity === 1;
-  await app.waitFor("id:working", { timeout: 10000 });
   await app.waitFor("id:copy-answer", { timeout: 20000 });
   await app.waitUntil(atEnd);
   expect(app.count("id:working")).toBe(0);
+  await reopen();
+  await app.waitUntil(atEnd);
   const startingHeight = app.layout("id:conversation")!.height;
   await app.scroll("id:conversation", -12);
   await app.waitUntil(() => app.viewStyle("id:fade-bottom")?.opacity === 1);
@@ -111,26 +125,20 @@ test("a long streamed answer stays pinned to its end, and sending again brings b
   expect(Math.abs(top(app, "id:copy-answer") - reading)).toBeLessThan(1);
   await app.setViewport(short.width, short.height);
   await app.waitUntil(() => app.layout("id:conversation")!.height === startingHeight);
-  await app.press("id:nav-new");
-  await app.waitFor("id:new-input");
-  await app.press("id:nav-back");
-  await app.waitFor("id:copy-answer");
-  await app.waitUntil(() => app.viewStyle("id:fade-bottom")?.opacity === 1);
-  expect(Math.abs(top(app, "id:copy-answer") - reading)).toBeLessThan(1);
-  await app.scroll("id:conversation", -100000);
+  await reopen();
+  await app.waitUntil(() => app.viewStyle("id:fade-bottom")?.opacity === 1
+    && Math.abs(top(app, "id:copy-answer") - reading) < 1);
+  await app.scroll("id:conversation", -8000);
   await app.waitUntil(() => app.viewStyle("id:fade-top")?.opacity === 0 && app.viewStyle("id:fade-bottom")?.opacity === 1);
   await app.waitFor("id:scroll-bottom");
   await app.press("id:scroll-bottom");
   await app.waitUntil(atEnd);
-  const footer = app.layout("id:copy-answer")!;
-  expect(top(app, "id:composer-bar") - footer.y - footer.height).toBe(56);
-  await app.scroll("id:conversation", -100000);
+  await app.scroll("id:conversation", -400);
   await app.waitFor("id:scroll-bottom");
   await app.type("id:composer-input", "Render it again");
   await app.press("id:send");
-  await app.waitFor("id:working", { timeout: 10000 });
-  await app.waitFor("id:working", { state: "gone", timeout: 20000 });
-  await app.waitUntil(atEnd);
+  await app.waitFor("id:nav-rail >> label:/Render it again/", { timeout: 10000 });
+  await app.waitUntil(() => !app.shows("id:working") && atEnd(), { timeout: 20000 });
 });
 
 const shot = "app/fixtures/shot.png";

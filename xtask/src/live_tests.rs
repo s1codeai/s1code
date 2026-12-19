@@ -14,6 +14,7 @@ use crate::source::{LineIndex, files, relative};
 
 pub const LIVE_TESTS: &[&str] = &[
     "app/App.test.tsx",
+    "app/Browser.test.tsx",
     "app/Chrome.test.tsx",
     "app/Conversation.test.tsx",
     "app/DesktopLifecycle.test.tsx",

@@ -1,16 +1,17 @@
 use std::sync::Arc;
 
-use s1_protocol::browser::{INCOGNITO, OpenParams, Owner};
+use s1_protocol::browser::{
+    BrowserIssue, BrowserSource, INCOGNITO, OpenParams, PreviewNotice, RuntimeAction,
+};
 use s1_protocol::ids::BrowserId;
 use s1_protocol::task::InteractionMode;
 use s1_protocol::{ErrorCode, RpcError};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use uuid::Uuid;
 
 use super::Context;
+use crate::browser::Tab;
 use crate::browser::automation::{self, Session, Step, Wait};
-use crate::browser::{Actor, Tab};
 use crate::mcp::error::{FailureCode, ToolError, ToolResult};
 use crate::mcp::registry::Capability;
 
@@ -19,7 +20,7 @@ use crate::mcp::registry::Capability;
 pub(crate) struct Open {
     url: String,
     tab_id: Option<BrowserId>,
-    open: Option<bool>,
+    show: Option<bool>,
     reuse_existing_tab: Option<bool>,
     profile: Option<String>,
 }
@@ -89,19 +90,21 @@ fn problem(error: RpcError) -> ToolError {
         .and_then(Value::as_str)
         .unwrap_or(error.code.as_str());
     let message = match error.code {
-        ErrorCode::BrowserControlled => "Human control. Wait for release before using the tab.",
         ErrorCode::BrowserBlocked => "Use an allowed HTTP(S) address and profile.",
         ErrorCode::BrowserClosed => "No live tab in this thread. Check preview_status.",
         ErrorCode::BrowserInstallFailed => {
             "The project host could not install the verified headless browser. Check its network or set S1_BROWSER_EXECUTABLE."
         }
-        ErrorCode::BrowserUnavailable => {
-            "Install Chromium on the project host or set S1_BROWSER_EXECUTABLE."
-        }
+        ErrorCode::BrowserUnavailable => "Stop and ask the user to choose a browser in Settings.",
         ErrorCode::BrowserTimeout => "Check preview_status before another action.",
         _other => "Check preview_snapshot before acting again.",
     };
-    ToolError::new(FailureCode::OperationFailed, format!("{code}. {message}"))
+    let failure = if error.code == ErrorCode::BrowserUnavailable {
+        FailureCode::BrowserUnavailable
+    } else {
+        FailureCode::OperationFailed
+    };
+    ToolError::new(failure, format!("{code}. {message}"))
 }
 
 fn tab(cx: &Context<'_>, id: &BrowserId) -> ToolResult<Arc<Tab>> {
@@ -114,54 +117,84 @@ fn tab(cx: &Context<'_>, id: &BrowserId) -> ToolResult<Arc<Tab>> {
 
 async fn claim<'a>(cx: &Context<'_>, tab: &'a Arc<Tab>) -> ToolResult<Session<'a>> {
     let session = Session::claim(tab).await.map_err(problem)?;
-    if let Err(error) = check(cx, false) {
-        tab.give_up(Actor::Agent);
-        return Err(error);
-    }
+    check(cx, false)?;
     Ok(session)
 }
 
-pub(super) fn status(cx: &Context<'_>, input: Status) -> ToolResult<Value> {
+pub(super) async fn status(cx: &Context<'_>, input: Status) -> ToolResult<Value> {
     check(cx, false)?;
-    if let Some(id) = input.tab_id {
-        return Ok(automation::status(&tab(cx, &id)?.page(Uuid::nil())));
-    }
-    let tabs = cx
-        .engine
-        .browsers
-        .pages(&cx.scope.thread_id, Uuid::nil(), None);
     let settings = cx.engine.settings().browser;
-    Ok(
-        json!({"tabs":tabs.tabs.iter().map(automation::status).collect::<Vec<_>>(),
-        "profiles":settings.profiles,"defaultProfile":settings.default_profile,"privateProfile":INCOGNITO}),
-    )
+    let connected = settings.source == BrowserSource::Connected;
+    let runtime = cx
+        .engine
+        .browser_runtime(RuntimeAction::Status)
+        .await
+        .map_err(problem)?;
+    let mut issue = runtime.issue;
+    if connected
+        && cx
+            .engine
+            .browser_runtime(RuntimeAction::Test {
+                endpoint: settings.endpoint.clone(),
+            })
+            .await
+            .is_err()
+    {
+        issue = Some(BrowserIssue::ConnectionFailed);
+    }
+    let mut result = if let Some(id) = input.tab_id {
+        automation::status(&tab(cx, &id)?.snapshot())
+    } else {
+        let tabs = cx.engine.browsers.pages(&cx.scope.thread_id);
+        let mut result = json!({"tabs":tabs.iter().map(automation::status).collect::<Vec<_>>()});
+        if !connected {
+            result["profiles"] = json!(settings.profiles);
+            result["defaultProfile"] = json!(settings.default_profile);
+            result["privateProfile"] = json!(INCOGNITO);
+        }
+        result
+    };
+    result["source"] = json!(settings.source);
+    result["available"] = json!(issue.is_none());
+    if let Some(reason) = issue {
+        result["reason"] = json!(reason);
+    }
+    Ok(result)
 }
 
 pub(super) async fn open(cx: &Context<'_>, input: Open) -> ToolResult<Value> {
     check(cx, false)?;
     let thread = &cx.scope.thread_id;
     let host = &cx.engine.browsers;
-    let show = input.open.unwrap_or(true);
+    let show = input.show.unwrap_or(false);
+    let settings = cx.engine.settings().browser;
+    let connected = settings.source == BrowserSource::Connected;
+    if connected && input.profile.is_some() {
+        return Err(ToolError::invalid(
+            "A connected browser uses its own profile.",
+        ));
+    }
     let url = s1_protocol::browser::web_url(&input.url)
         .ok_or_else(|| problem(ErrorCode::BrowserBlocked.into()))?;
     let existing = if let Some(id) = input.tab_id {
-        let page = tab(cx, &id)?.page(Uuid::nil());
-        if input.profile.as_deref().is_some_and(|p| p != page.profile) {
+        let page = tab(cx, &id)?.snapshot();
+        if input
+            .profile
+            .as_deref()
+            .is_some_and(|p| Some(p) != page.profile.as_deref())
+        {
             return Err(ToolError::invalid("Open a new tab to change profile."));
         }
         Some(page)
     } else if input.reuse_existing_tab != Some(false) {
-        let profile = input.profile.as_deref().unwrap_or(INCOGNITO);
-        host.pages(thread, Uuid::nil(), None)
-            .tabs
+        let profile = input
+            .profile
+            .as_deref()
+            .unwrap_or(&settings.default_profile);
+        host.pages(thread)
             .into_iter()
             .rev()
-            .find(|p| {
-                p.owner == Owner::Agent
-                    && p.profile == profile
-                    && !p.recording
-                    && p.dialog.is_none()
-            })
+            .find(|p| (connected || p.profile.as_deref() == Some(profile)) && p.dialog.is_none())
     } else {
         None
     };
@@ -174,23 +207,35 @@ pub(super) async fn open(cx: &Context<'_>, input: Open) -> ToolResult<Value> {
         let params = OpenParams {
             thread_id: thread.clone(),
             address: url.to_string(),
-            profile: Some(input.profile.unwrap_or_else(|| INCOGNITO.into())),
+            profile: input.profile,
             width: 1280,
             height: 800,
             pixel_ratio: 1,
         };
-        let page = cx
-            .engine
-            .open_browser(params, Actor::Agent)
-            .await
-            .map_err(problem)?;
+        let page = cx.engine.open_browser(params).await.map_err(|error| {
+            if error.code == ErrorCode::BrowserUnavailable
+                && let Some(reason) = error
+                    .params
+                    .get("reason")
+                    .and_then(Value::as_str)
+                    .and_then(BrowserIssue::parse)
+            {
+                host.notify(thread, PreviewNotice::Unavailable { reason });
+            }
+            problem(error)
+        })?;
         (host.get(thread, &page.tab_id).map_err(problem)?, false)
     };
     let session = claim(cx, &target).await?;
     if show {
-        host.show(&target);
+        host.notify(
+            thread,
+            PreviewNotice::Show {
+                url: url.to_string(),
+            },
+        );
     }
-    session
+    let mut snapshot = session
         .controlled(async {
             if navigate {
                 session.navigate(url.as_str()).await?;
@@ -198,7 +243,11 @@ pub(super) async fn open(cx: &Context<'_>, input: Open) -> ToolResult<Value> {
             session.view(false, false, false).await
         })
         .await
-        .map_err(problem)
+        .map_err(problem)?;
+    if show {
+        snapshot["show"] = json!(true);
+    }
+    Ok(snapshot)
 }
 
 pub(super) async fn navigate(cx: &Context<'_>, input: Navigate) -> ToolResult<Value> {
@@ -239,10 +288,10 @@ pub(super) async fn act(cx: &Context<'_>, input: Act) -> ToolResult<Value> {
     if !(1..=20).contains(&count)
         || input.steps[..count - 1]
             .iter()
-            .any(|step| matches!(step, Step::Release | Step::Close))
+            .any(|step| matches!(step, Step::Close))
     {
         return Err(ToolError::invalid(
-            "Pass 1–20 steps. Release or close can only be last.",
+            "Pass 1–20 steps. Close can only be last.",
         ));
     }
     check(cx, input.steps.iter().any(|step| !step.passive()))?;
@@ -251,10 +300,6 @@ pub(super) async fn act(cx: &Context<'_>, input: Act) -> ToolResult<Value> {
     for (position, step) in input.steps.iter().enumerate() {
         check(cx, !step.passive())?;
         match step {
-            Step::Release => {
-                target.give_up(Actor::Agent);
-                return Ok(automation::status(&target.page(Uuid::nil())));
-            }
             Step::Close => {
                 session.close().await.map_err(problem)?;
                 return Ok(json!({"tabId":input.tab_id,"closed":true}));

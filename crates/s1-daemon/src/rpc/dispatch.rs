@@ -1,4 +1,7 @@
-use s1_protocol::ops::{CancelTurn, CommandOutputRead, MessageDispatch, SideLaunch, ThreadLaunch};
+use s1_protocol::ops::{
+    BrowserRuntime, CancelTurn, CommandOutputRead, MessageDispatch, SideDiscard, SideLaunch,
+    ThreadLaunch,
+};
 use std::future::{Future, ready};
 use std::path::Path;
 use std::sync::Arc;
@@ -50,21 +53,10 @@ use s1_protocol::rpc::{Op, Request};
 use s1_protocol::{ErrorCode, RpcError};
 use serde_json::Value;
 
-use crate::browser::Actor;
 use crate::engine::Engine;
 use crate::forge::review::{Candidates, IssueChange, PullChange};
 use crate::worktree::{MoveOrigin, SetupResume};
 use s1_protocol::forge_list::ForgeListKind;
-use s1_protocol::ops::{
-    BrowserAct, BrowserClose, BrowserInspect, BrowserList, BrowserLogs, BrowserOpen,
-};
-
-fn viewer() -> uuid::Uuid {
-    crate::rpc::server::BROWSER_VIEWER
-        .try_with(|value| *value)
-        .unwrap_or_default()
-}
-
 async fn run<'a, O, F, Fut>(
     engine: &'a Arc<Engine>,
     request: &Request,
@@ -299,6 +291,7 @@ routes! {
         ThreadCreate => |e, p| e.create_thread(p),
         ThreadUpdate => |e, p| async move { e.update_thread_and_remember(&p).await },
         SideLaunch => |e,p| e.launch_side(p),
+        SideDiscard => |e, p| async move { done(e.discard_unused_side(&p.thread_id).await) },
         ThreadLaunch => |e, p| e.launch_thread(p),
         MessageDispatch => |e, p| e.dispatch_message(p),
         QueueUpdate => |e, p| async move { done(e.update_queued(p).await) },
@@ -325,15 +318,7 @@ routes! {
         VcsSwitchRef => |e, p| e.vcs_switch_ref(p),
         VcsCreateRef => |e, p| e.vcs_create_ref(p),
         ThreadSelectBranch => |e, p| e.select_thread_branch(p),
-        BrowserOpen => |e,p| async move { e.open_browser(p, Actor::Viewer(viewer())).await },
-        BrowserList => |e,p| ready(Ok(e.browsers.pages(&p.thread_id,viewer(), None))),
-        BrowserLogs => |e,p| ready(e.browsers.target(&p).and_then(|tab| {tab.may_view(viewer())?;Ok(tab.logs())})),
-        BrowserInspect => |e,p| async move { e.browsers.get(&p.thread_id,&p.tab_id)?.inspect(&p,viewer()).await },
-        BrowserAct => |e,p| async move { e.browsers.get(&p.thread_id, &p.tab_id)?.act(viewer(),p,e).await },
-        BrowserClose => |e,p| async move {
-            let tab = e.browsers.target(&p)?;
-            done(e.browsers.close(tab,Some(Actor::Viewer(viewer()))).await)
-        },
+        BrowserRuntime => |e, p| e.browser_runtime(p),
         TerminalOpen => |e, p| e.open_terminal(p),
         TerminalList => |e, p| e.list_terminals(p),
         TerminalWrite => |e, p| async move { done(e.write_terminal(p).await) },

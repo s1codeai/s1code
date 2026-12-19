@@ -409,7 +409,7 @@ pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         ToolName::SendToUser => encode(user::send_to_user(cx, decode(args)?).await),
         ToolName::RequestSecret => encode(user::request_secret(cx, decode(args)?).await),
         ToolName::PreviewOpen => preview::open(cx, decode(args)?).await.map_err(Into::into),
-        ToolName::PreviewStatus => preview::status(cx, decode(args)?).map_err(Into::into),
+        ToolName::PreviewStatus => preview::status(cx, decode(args)?).await.map_err(Into::into),
         ToolName::PreviewSnapshot => preview::snapshot(cx, decode(args)?)
             .await
             .map_err(Into::into),

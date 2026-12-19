@@ -262,8 +262,11 @@ const HOMES: &[Home] = &[
         scan: APP,
         extensions: TSX,
         code: Code::All,
-        homes: &["app/src/ui/RenderFrame.tsx"],
-        fix: "embed web content only through RenderFrame from app/src/ui/RenderFrame.tsx, which sandboxes it",
+        homes: &[
+            "app/src/ui/RenderFrame.tsx",
+            "app/src/features/workbench/browser/Page.tsx",
+        ],
+        fix: "use RenderFrame for isolated content or the native workbench Page for browsing",
     },
     Home {
         name: "review-guide-writer",

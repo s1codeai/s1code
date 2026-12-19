@@ -25,7 +25,8 @@ export function ConnectionPermissions(props: { env: EnvironmentView }) {
         <SettingDisclosure title={t("remote.permissions")} detail={accessNames[grants().level]()} showDetailWhenOpen testID={`env-permissions-${props.env.envId}`}>
           <View class="gap-1.5 px-3 pt-1.5 pb-3">
             <Permission label={t("remote.runChats")} allowed={grants().operate} />
-            <Permission label={t("browser.title")} allowed={grants().browser} />
+            <Permission label={t("browser.portForwarding")} allowed={grants().previewForward} />
+            <Permission label={t("browser.accessGroup")} allowed={grants().browser} />
             <Permission label={t("remote.runTerminal")} allowed={grants().terminalOperate} />
             <Permission label={t("remote.viewUsage")} allowed={grants().diagnostics} />
             <Permission label={t("remote.writeSettings")} allowed={grants().settingsWrite} />

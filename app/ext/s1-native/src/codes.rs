@@ -346,7 +346,6 @@ mirror!(
         BrowserUnavailable,
         BrowserInstallFailed,
         BrowserClosed,
-        BrowserControlled,
         BrowserStale,
         BrowserTimeout,
         BrowserFailed,
@@ -588,20 +587,22 @@ mirror!(
     }
 );
 mirror!(
-    BrowserOwner = browsing::Owner {
-        Available,
-        Agent,
-        You,
-        Viewer
+    BrowserSource = browsing::BrowserSource {
+        Automatic,
+        Managed,
+        Executable,
+        Connected,
+        Disabled
     }
 );
-mirror!(BrowserFrameRate = browsing::FrameRate { Fps30, Fps60 });
 mirror!(
-    BrowserLogKind = browsing::LogKind {
-        Console,
-        Warning,
-        Error,
-        Network
+    BrowserIssue = browsing::BrowserIssue {
+        NotInstalled,
+        InvalidPath,
+        MissingLibraries,
+        ConnectionFailed,
+        Disabled,
+        LaunchFailed
     }
 );
 mirror!(

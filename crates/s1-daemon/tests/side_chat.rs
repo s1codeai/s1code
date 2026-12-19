@@ -581,6 +581,28 @@ async fn side_chat_delivers_selection_to_fake_provider_and_replays_original_cont
 }
 
 #[tokio::test]
+async fn a_delayed_panel_close_only_discards_an_unused_side_chat() {
+    use s1_protocol::ops::SideDiscard;
+    let mut h = harness().await;
+    let parent = h.answered_parent().await;
+    let idle = h.fork(&parent).await.unwrap().thread_id;
+    let active = h.fork(&parent).await.unwrap().thread_id;
+    h.send(&active, "Keep this message").await;
+    let mut driver = h.driver().await;
+    assert!(driver.prompt().await.contains("Keep this message"));
+    for thread_id in [idle.clone(), parent.clone(), active.clone()] {
+        h.client
+            .request::<SideDiscard>(&ThreadRef { thread_id })
+            .await
+            .unwrap();
+    }
+    assert!(h.store.thread(&idle).is_err());
+    assert!(h.store.thread(&parent).is_ok());
+    assert!(h.store.thread(&active).unwrap().status.is_busy());
+    driver.reply("Kept");
+}
+
+#[tokio::test]
 async fn archiving_and_deleting_the_parent_cascades_to_side_chats() {
     let mut h = harness().await;
     let parent_id = h.answered_parent().await;

@@ -1,3 +1,5 @@
+import { defaultEnvId, hasPermission, settingsIn } from "../../../store/session";
+import { AgentBrowserSource, sourceEntry } from "./AgentBrowserSource";
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { task } from "../../../lib/reactive";
@@ -5,7 +7,7 @@ import { appearanceOptions, browserAccessHint, browserProfiles, viewportOptions,
 import { askConfirm } from "../../../shared/confirm";
 import { failureText } from "../../../shared/failures";
 import { persist } from "../../../shared/feedback";
-import { saveBrowserSettings, supportsBrowser } from "../../../store/browser";
+import { nativeBrowser, saveBrowserSettings, supportsBrowser } from "../../../store/browser";
 import type { BrowserProfileView, BrowserSearch } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { Dialog, DialogField, DialogNotice } from "../../../ui/Dialog";
@@ -30,14 +32,11 @@ const rows = {
   viewport: settingText("browser.viewport", { aliases: ["browser.phone", "browser.tablet", "browser.desktop"] }),
   zoom: settingText("browser.zoom"),
   appearance: settingText("browser.appearance"),
-  rate: settingText("browser.frameRate", { keywords: ["fps"] }),
-  keys: settingText("browser.showKeys"),
-  clicks: settingText("browser.showClicks"),
+  source: sourceEntry,
 };
-export const browserSettingsRows = () => Object.values(rows);
+export const browserSettingsRows = () => nativeBrowser ? Object.values(rows) : [rows.source, rows.access, rows.profiles];
 
 const current = () => scopedSettings().browser;
-const defaults = () => scopedSettings().browserDefaults;
 const disabled = () => !settingsWritable() || !supportsBrowser(settingsTarget());
 const save = (patch: Parameters<typeof saveBrowserSettings>[1]) => saveBrowserSettings(settingsTarget(), patch);
 const reset = (visible: boolean, patch: Parameters<typeof saveBrowserSettings>[1]) => ({ visible, disabled: disabled(), save: () => save(patch) });
@@ -45,15 +44,17 @@ const reset = (visible: boolean, patch: Parameters<typeof saveBrowserSettings>[1
 type Edit = { kind: "name"; profile?: BrowserProfileView } | { kind: "search" };
 
 function Editor(props: { edit: Edit; close: () => void }) {
-  const envId = settingsTarget();
   const search = props.edit.kind === "search";
+  const target = search ? defaultEnvId : settingsTarget;
+  const envId = target();
+  const blocked = search ? () => !hasPermission(target(), "settingsWrite") : disabled;
   const profile = props.edit.kind === "name" ? props.edit.profile : undefined;
-  const value = signal(search ? current().customSearchUrl : profile?.name ?? "");
+  const value = signal(search ? settingsIn(envId).browser.customSearchUrl : profile?.name ?? "");
   const label = () => search ? t("browser.searchUrl") : t("browser.profileName");
   const error = signal("");
   const nameTitle = () => profile ? t("browser.renameProfile") : t("browser.addProfile");
   const submit = task(async () => {
-    if (disabled() || !value().trim() || settingsTarget() !== envId) return;
+    if (blocked() || !value().trim() || target() !== envId) return;
     const name = value().trim();
     const named = profile ? { kind: "rename_profile" as const, id: profile.id, name } : { kind: "add_profile" as const, name };
     const result = await saveBrowserSettings(envId, search ? { kind: "search", engine: "custom", url: name } : named);
@@ -66,12 +67,12 @@ function Editor(props: { edit: Edit; close: () => void }) {
       testID="browser-profile-editor" dismissLabel={t("common.cancel")} busy={submit.busy()} onSubmit={() => void submit()}
       onOpenChange={(open) => { if (!open) props.close(); }}
       actions={<Button label={t("browser.saved")} testID="browser-editor-save" variant="solid" onPress={() => void submit()}
-        disabled={disabled() || !value().trim()} busy={submit.busy()} />}>
+        disabled={blocked() || !value().trim()} busy={submit.busy()} />}>
       <DialogField label={label()} hint={search ? t("browser.searchUrlHint") : undefined}>
         <TextField value={value()} label={label()} placeholder={search ? "https://example.org/?q=%s" : label()} width="full" testID="browser-editor-input"
           autoFocus onEdit={(next) => { error.set(""); value.set(next); }} />
       </DialogField>
-      <If when={error()}>{(message) => <DialogNotice tone="error">{message()}</DialogNotice>}</If>
+      <If when={error()}>{(message) => <DialogNotice tone="error" title={message()} testID="browser-editor-error" />}</If>
     </Dialog>
   );
 }
@@ -136,10 +137,14 @@ const engines: Record<BrowserSearch, () => string> = {
 };
 
 function Browsing() {
+  const current = () => settingsIn(defaultEnvId()).browser;
+  const defaults = () => settingsIn(defaultEnvId()).browserDefaults;
+  const disabled = () => !hasPermission(defaultEnvId(), "settingsWrite");
+  const save = (patch: Parameters<typeof saveBrowserSettings>[1]) => saveBrowserSettings(defaultEnvId(), patch);
+  const reset = (visible: boolean, patch: Parameters<typeof saveBrowserSettings>[1]) => ({ visible, disabled: disabled(), save: () => save(patch) });
   const edit = signal<Edit | null>(null);
   return (
     <SettingGroup label={t("browser.browsing")}>
-      <Profiles edit={(next) => edit.set(next)} />
       <SelectRow entry={rows.links} description={t("browser.linksHint")} testID="setting-browser-links" disabled={disabled()}
         value={current().linkTarget} options={[{ value: "app", label: t("app.title") }, { value: "system", label: t("browser.external") }]}
         save={(target) => save({ kind: "link_target", target })}
@@ -150,7 +155,10 @@ function Browsing() {
         value={current().searchEngine} options={(Object.keys(engines) as BrowserSearch[]).map((value) => ({ value, label: engines[value]() }))}
         reset={reset(current().searchEngine !== defaults().searchEngine, { kind: "search", engine: defaults().searchEngine })}
         save={async (engine) => {
-          if (engine === "custom") return edit.set({ kind: "search" });
+          if (engine === "custom") {
+            edit.set({ kind: "search" });
+            return;
+          }
           return save({ kind: "search", engine });
         }} />
       <If when={current().searchEngine === "custom"}>
@@ -173,30 +181,19 @@ function Browsing() {
   );
 }
 
-function Recording() {
-  return (
-    <SettingGroup label={t("browser.recordingGroup")}>
-      <SelectRow entry={rows.rate} description={t("browser.frameRateHint")} testID="setting-browser-fps" disabled={disabled()}
-        value={current().recordingFps} options={[{ value: "fps30", label: t("browser.fps", { rate: "30" }) }, { value: "fps60", label: t("browser.fps", { rate: "60" }) }]}
-        save={(value) => save({ kind: "recording_fps", fps: value === "fps30" ? "30" : "60" })} />
-      <SwitchRow entry={rows.keys} description={t("browser.showKeysHint")} testID="setting-browser-keys" disabled={disabled()}
-        checked={current().showKeys} save={(enabled) => save({ kind: "show_keys", enabled })} />
-      <SwitchRow entry={rows.clicks} description={t("browser.showClicksHint")} testID="setting-browser-clicks" disabled={disabled()}
-        checked={current().showClicks} save={(enabled) => save({ kind: "show_clicks", enabled })} />
-    </SettingGroup>
-  );
-}
-
 export function BrowserPage() {
+  const edit = signal<Edit | null>(null);
   const override = () => current().projectAccess.find((row) => row.projectId === settingsProjectId());
   const missing = () => !!settingsProjectId() && !settingsProject();
   const hint = () => settingsProjectId() ? t("browser.projectAccessHint") : t("browser.accessHint");
   return (
     <View testID="settings-page-browser">
-      <SettingsHeader title={browserSettingsPage.label()} titleTrailing={<SettingsScope projectTestID="settings-browser-project" />} />
-      <SettingGroup label={t("browser.accessGroup")}>
+      <SettingsHeader title={browserSettingsPage.label()} />
+      {nativeBrowser && <Browsing />}
+      <SettingGroup label={t("browser.accessGroup")} trailing={<SettingsScope bare projectTestID="settings-browser-project" />}>
+        <If when={!settingsProjectId()}><AgentBrowserSource disabled={disabled()} /></If>
         <If when={!missing()} else={<SettingRow title={t("settings.scope.unavailable")} />}>
-          <SwitchRow entry={rows.access} testID="setting-browser-access" checked={override()?.enabled ?? current().agentAccess} disabled={disabled()}
+          <SwitchRow entry={rows.access} testID="setting-browser-access" checked={current().source !== "disabled" && (override()?.enabled ?? current().agentAccess)} disabled={disabled() || current().source === "disabled"}
             description={browserAccessHint(settingsTarget()) ?? (settingsWritable() ? hint() : t("browser.noSettingsAccess"))}
             reset={reset(!!override(), { kind: "project_access", project_id: settingsProjectId() ?? "", enabled: null })}
             save={(enabled) => {
@@ -204,8 +201,11 @@ export function BrowserPage() {
               return save(project ? { kind: "project_access", project_id: project, enabled } : { kind: "agent_access", enabled });
             }} />
         </If>
+        <If when={!settingsProjectId() && current().source !== "connected" && current().source !== "disabled"}>
+          <Profiles edit={edit.set} />
+        </If>
       </SettingGroup>
-      <If when={settingsProjectId() === null}><Browsing /><Recording /></If>
+      <If when={edit()}>{(editing) => <Editor edit={editing()} close={() => edit.set(null)} />}</If>
     </View>
   );
 }

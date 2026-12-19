@@ -261,9 +261,24 @@ fn default_shell_command(env: &Env) -> CommandBuilder {
             .unwrap_or_else(|| r"C:\Windows\System32\cmd.exe".to_owned());
         CommandBuilder::new(comspec)
     }
-    #[cfg(not(windows))]
+    #[cfg(unix)]
     {
-        let _ = env;
+        let shell = env
+            .get("SHELL")
+            .map(String::as_str)
+            .filter(|shell| !shell.trim().is_empty());
+        if let Some(shell) = shell.or_else(|| {
+            Path::new(FALLBACK_SHELL)
+                .is_file()
+                .then_some(FALLBACK_SHELL)
+        }) && Path::new(shell)
+            .file_name()
+            .is_some_and(|name| name == "zsh")
+        {
+            let mut command = CommandBuilder::new(shell);
+            command.args(["-l", "-o", "nopromptsp"]);
+            return command;
+        }
         CommandBuilder::new_default_prog()
     }
 }
@@ -644,6 +659,19 @@ async fn forward(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn zsh_login_disables_the_partial_line_marker_only_for_zsh() {
+        for shell in ["/bin/zsh", "/opt/homebrew/bin/zsh", "zsh"] {
+            let command = default_shell_command(&Env::from([("SHELL".into(), shell.into())]));
+            assert_eq!(command.get_argv(), &[shell, "-l", "-o", "nopromptsp"]);
+        }
+        for shell in ["/bin/bash", "/bin/fish", "/tmp/other-zsh"] {
+            let command = default_shell_command(&Env::from([("SHELL".into(), shell.into())]));
+            assert!(command.is_default_prog());
+        }
+    }
 
     #[test]
     fn utf8_stream_keeps_split_sequences_whole() {

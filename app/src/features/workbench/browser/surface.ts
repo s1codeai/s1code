@@ -1,12 +1,13 @@
-import { batch, cleanup, computed, signal, type Accessor, type Modifiers } from "nsh";
-import { watch } from "../../../lib/reactive";
-import { pending } from "../../../lib/timers";
+import { batch, cleanup, computed, signal, untracked, type WebViewNavigation, type WebViewRef } from "nsh";
+import { latest, watch } from "../../../lib/reactive";
 import type { BrowserPane } from "../../../shared/panes";
-import { browserAct, browserPixelRatio, browserTarget, listenBrowser, supportsBrowser, type BrowserAction } from "../../../store/browser";
-import { isOnline } from "../../../store/session";
-import type { BrowserPageView, BrowserPoint, BrowserRect, FailureCode } from "../../../store/types";
 import { report } from "../../../shared/feedback";
-import { browserPage, noteDraft, type BrowserMark } from "./state";
+import { browserAddress, browserOptions, browserSnapshot, nativeSnapshots, personalBrowser, forwardPorts } from "../../../store/browser";
+import { hasPermission, isOnline, LOCAL } from "../../../store/session";
+import type { BrowserMapping, BrowserPoint, BrowserRect, FailureCode } from "../../../store/types";
+import { externalWebLink } from "../../thread/open";
+import { loopbackLink, mappedAddress, portOf } from "./forward";
+import type { BrowserMark } from "./state";
 
 export type Size = { width: number; height: number };
 export function fit(space: Size, viewport: Size, inset: number): BrowserRect {
@@ -14,11 +15,6 @@ export function fit(space: Size, viewport: Size, inset: number): BrowserRect {
   const width = Math.round(viewport.width * scale);
   const height = Math.round(viewport.height * scale);
   return { x: Math.round((space.width - width) / 2), y: Math.round((space.height - height) / 2), width, height };
-}
-
-export function pagePoint(point: BrowserPoint, size: Size, page: Size): BrowserPoint {
-  const mapped = (value: number, from: number, to: number) => Math.max(0, Math.min(to - 1, value * to / Math.max(from, 1)));
-  return { x: mapped(point.x, size.width, page.width), y: mapped(point.y, size.height, page.height) };
 }
 
 export function displayRect(rect: BrowserRect, size: Size, page: Size) {
@@ -38,168 +34,177 @@ export function relativeMark(mark: BrowserMark, page: Size & { document: number 
   return { ...hit.rect, x, y, point: { x: mark.point.x + dx, y: mark.point.y + dy } };
 }
 
-export const modifierMask = (keys?: Modifiers) =>
-  (keys?.alt ? 1 : 0) | (keys?.control ? 2 : 0) | (keys?.platform ? 4 : 0) | (keys?.shift ? 8 : 0);
+export type BrowserLog = { kind: "error" | "console" | "network" | "warning"; text: string };
+export type BrowserPage = WebViewNavigation & Size & {
+  document: number;
+  appearance: import("../../../store/types").BrowserAppearance;
+  viewport: import("../../../store/types").BrowserViewport;
+  zoom: number;
+};
 
-export function browserFeed(pane: Accessor<BrowserPane>) {
-  const { envId } = pane();
-  const meta = signal<BrowserPageView | undefined>(browserPage(pane()));
-  const issue = signal<FailureCode | undefined>(undefined);
-  const pointer = signal<BrowserPoint | undefined>(undefined);
-  const active = signal(false);
-  const fitting = signal(false);
-  const stamp = signal<number | undefined>(undefined);
-  const frame = signal<string | undefined>(undefined);
-  const shown = signal<string | undefined>(undefined);
-  const present = pending();
-  const fade = pending();
-  let drawing: string | undefined;
-  const scroll = signal<BrowserPoint | undefined>(undefined);
-  let queued: { picture: Uint8Array; document: number; scroll?: BrowserPoint } | undefined;
-  let loading: { document: number; scroll?: BrowserPoint } | undefined;
-  const locked = computed(() => !!noteDraft(pane().id).edit && !!shown() && stamp() === meta()?.document);
-  const draw = () => {
-    if (drawing || !queued || locked()) return;
-    const { picture, document, scroll } = queued;
-    queued = undefined;
-    loading = { document, scroll };
-    drawing = URL.createObjectURL(new Blob([picture], { type: "image/jpeg" }));
-    frame.set(drawing);
+export function sameDocument(address: string | undefined, current: WebViewNavigation, message: object): WebViewNavigation | undefined {
+  if (!address || current.loading || !("url" in message) || typeof message.url !== "string" || message.url.length > 8192) return;
+  const url = externalWebLink(message.url);
+  if (!url || new URL(url).origin !== new URL(address).origin) return;
+  return {
+    url, loading: false,
+    title: "title" in message && typeof message.title === "string" ? message.title.slice(0, 256) : current.title,
+    canGoBack: "back" in message && typeof message.back === "boolean" ? message.back : current.canGoBack,
+    canGoForward: "forward" in message && typeof message.forward === "boolean" ? message.forward : current.canGoForward,
   };
-  watch(locked, (editing) => {
-    if (!editing && queued && !drawing) present.frame(draw);
+}
+
+const changedPorts = (mappings: BrowserMapping[]) => Object.fromEntries(
+  mappings.filter(({ remote, local }) => remote !== local).map(({ remote, local }) => [remote, local]),
+);
+
+type PageSource = { url: string; routes: Record<string, number> | null };
+export function pageSource(address: string, mappings: BrowserMapping[] | null, previous?: PageSource) {
+  const url = mappings ? mappedAddress(address, mappings) : address;
+  if (!url) return;
+  if (previous?.url === url && !!previous.routes === !!mappings) return previous;
+  return { url, routes: mappings ? changedPorts(mappings) : null };
+}
+
+export function crop(rect: BrowserRect, viewport: Size): BrowserRect {
+  const left = Math.max(0, rect.x - 6);
+  const top = Math.max(0, rect.y - 6);
+  const width = Math.min(viewport.width, rect.x + rect.width + 6) - left;
+  const height = Math.min(viewport.height, rect.y + rect.height + 6) - top;
+  return { x: left / viewport.width, y: top / viewport.height, width: width / viewport.width, height: height / viewport.height };
+}
+
+export function browserFeed(pane: BrowserPane) {
+  const { envId } = pane;
+  const settings = untracked(personalBrowser);
+  const page = signal<BrowserPage>({
+    ...untracked(pane.location), document: 0, loading: false, width: 0, height: 0, canGoBack: false, canGoForward: false,
+    appearance: settings.appearance, viewport: settings.viewport, zoom: settings.zoom,
   });
-  const loaded = () => {
-    if (!drawing) return;
-    const previous = shown();
-    batch(() => {
-      shown.set(drawing);
-      stamp.set(loading?.document);
-      scroll.set(loading?.scroll);
-    });
-    drawing = undefined;
-    if (previous) URL.revokeObjectURL(previous);
-    if (queued) present.frame(draw);
+  const patch = (value: Partial<BrowserPage>) => page.update((old) => ({ ...old, ...value }));
+  const source = signal<PageSource>();
+  const view = signal<WebViewRef>();
+  const scroll = signal<BrowserPoint>();
+  const logs = signal<BrowserLog[]>([]);
+  const issue = signal<FailureCode>();
+  const remote = (address: string) => envId !== LOCAL && !!address && loopbackLink(address);
+  const online = () => !remote(page().url) || isOnline(envId);
+  const address = signal(untracked(pane.location).url);
+  const route = computed(() => {
+    if (!remote(address())) return 0;
+    if (!isOnline(envId)) return "disconnected";
+    return hasPermission(envId, "previewForward") ? portOf(new URL(address())) : "insufficientScope";
+  });
+  const forwarded = signal<{ port: number; mappings: BrowserMapping[] }>();
+  const mappings = computed(() => {
+    const active = forwarded();
+    return active?.port === route() ? active.mappings : [];
+  });
+  const routes = computed(() => remote(page().url) ? changedPorts(mappings()) : null);
+  const physical = () => remote(page().url) ? mappedAddress(page().url, mappings()) : page().url;
+  const load = (url: string, retry = false) => {
+    const next = pageSource(url, remote(url) ? mappings() : null, source());
+    if (!next || (next === source() && !retry)) return;
+    issue.set(undefined);
+    patch({ loading: true });
+    if (next === source()) view()?.load({ src: next.url });
+    else source.set(next);
   };
-  const failed = () => {
-    if (!drawing) return;
-    URL.revokeObjectURL(drawing);
-    drawing = undefined;
-    frame.set(shown());
-    issue.set("browserFailed");
-  };
-  const online = computed(() => isOnline(envId) && supportsBrowser(envId));
-  const address = pane().submitted ?? signal<string>();
-  watch(computed(() => online() ? pane().tabId : null), (tabId) => {
-    active.set(false);
-    if (!tabId) {
-      if (!online()) address.set(undefined);
+  watch(route, (requested) => {
+    if (requested === "disconnected" || requested === "insufficientScope") {
+      issue.set(requested);
       return;
     }
-    issue.set(undefined);
-    meta.set(browserPage(pane()));
-    return listenBrowser(pane(), tabId, (update) => {
-      if (update.error) {
-        address.set(undefined);
-        issue.set(update.error);
-        active.set(false);
+    if (!requested) {
+      forwarded.set(undefined);
+      return;
+    }
+    if (forwarded()?.port !== requested) forwarded.set(undefined);
+    return forwardPorts(envId, requested, (ports) => {
+      if (route() !== requested) return;
+      if (ports.error) {
+        issue.set(ports.error);
         return;
       }
-      if (update.page) {
-        const next = update.page;
-        batch(() => {
-          meta.set(next);
-          if (next.closed) issue.set("browserClosed");
-          active.set(!next.closed);
-          if (next.owner !== "agent") pointer.set(undefined);
-        });
-      }
-      const current = meta();
-      if (update.picture && current) {
-        queued = { picture: update.picture, document: current.document, scroll: update.scroll ?? undefined };
-        if (!present.waiting()) draw();
-      }
-      if (update.pointer) {
-        pointer.set(update.pointer);
-        fade.after(1600, () => pointer.set(undefined));
-      }
+      const before = physical();
+      forwarded.set({ port: requested, mappings: ports.mappings });
+      const next = physical();
+      if (!next) return issue.set("browserFailed");
+      if (issue() === "disconnected" || issue() === "insufficientScope") issue.set(undefined);
+      if (!source() || before !== next) load(page().url);
     });
   });
-  cleanup(() => {
-    if (drawing) URL.revokeObjectURL(drawing);
-    const visible = shown();
-    if (visible) URL.revokeObjectURL(visible);
-    queued = undefined;
+  watch(address, (url) => {
+    if (remote(url) && !mappedAddress(url, mappings())) source.set(undefined);
+    else load(url);
   });
-  const page = () => meta();
-  const target = () => {
-    const p = page();
-    return p && active() && online() ? browserTarget(envId, p) : undefined;
+  const navigate = (text: string) => {
+    const url = browserAddress(text);
+    if (!url) return report({ ok: false, code: "browserBlocked" });
+    if (address() === url) return load(url, true);
+    batch(() => {
+      pane.location.set({ url, title: "" });
+      patch({ url, title: "", loading: true });
+      address.set(url);
+    });
   };
-  const canNavigate = () => online() && !issue() && (!page() || page()?.owner === "available" || page()?.owner === "you");
-  const allow = () => active() && canNavigate();
-  const ready = () => allow() && !fitting() && !!shown() && stamp() === page()?.document;
-  const run = async (action: BrowserAction, quiet = false) => {
-    const dest = target();
-    if (!dest) return;
-    const result = await browserAct(dest, action);
-    const code = result.error;
-    if (code && !(quiet && (code === "browserStale" || code === "browserControlled" || code === "disconnected"))) report({ ok: false, code });
-    return result;
+  const update = (nav: WebViewNavigation) => {
+    const url = externalWebLink(nav.url);
+    if (!url) return;
+    const logical = remote(url) ? mappedAddress(url, mappings(), true) : url;
+    if (!logical) return issue.set("browserBlocked");
+    const title = nav.title.slice(0, 256);
+    batch(() => {
+      if (!nav.loading && online() && issue() !== "insufficientScope") issue.set(undefined);
+      pane.location.set({ url: logical, title });
+      patch({ ...nav, url: logical, title });
+    });
   };
-  const navigate = (url: string) => {
-    if (!canNavigate()) return;
-    if (allow()) void run({ type: "navigate", address: url });
-    else address.set(url);
+  const start = (nav: WebViewNavigation) => {
+    logs.set([]);
+    scroll.set(undefined);
+    patch({ document: page().document + 1, loading: true });
+    update(nav);
   };
-  watch(active, (attached) => {
-    const url = address();
-    if (!attached || !url) return;
-    address.set(undefined);
-    if (allow()) void run({ type: "navigate", address: url });
-    else report({ ok: false, code: "browserControlled" });
-  });
-  return { get pane() { return pane(); }, page, allow, ready, fitting, online, active, issue, pointer, target, frame, shown, loaded, failed, run, scroll, canNavigate, navigate, address };
+  const ready = () => !!source() && !page().loading && !issue();
+  const target = () => ({ envId, threadId: pane.threadId, tabId: pane.tabId });
+  const inject = (method: "update" | "style" | "logs" | "capture", ...args: unknown[]) =>
+    view()?.injectJavaScript("window.__s1Panel?." + method + "(..." + JSON.stringify(args) + ")");
+  const refresh = () => {
+    if (page().loading && !issue()) view()?.stopLoading();
+    else if (issue()) load(page().url, true);
+    else view()?.reload();
+  };
+  const lifetime = latest();
+  const current = lifetime();
+  cleanup(() => lifetime());
+  const capture = async (rect: BrowserRect = { x: 0, y: 0, width: 1, height: 1 }) => {
+    const web = view();
+    const document = page().document;
+    if (!web || !nativeSnapshots || !ready() || !current()) return;
+    const valid = () => current() && document === page().document && web === view();
+    try {
+      await web.evaluate("window.__s1Panel?.capture(true);true", { timeout: 1500 });
+      if (valid()) {
+        const data = await browserSnapshot(web, rect);
+        if (valid() && data?.length) return data;
+      }
+    } catch (error) {
+      if (valid()) console.error("Browser snapshot failed", error);
+    } finally {
+      if (valid()) inject("capture", false);
+    }
+  };
+  const configure = async (zoom: number, appearance: BrowserPage["appearance"], hardReload = false) => {
+    const web = view();
+    if (!web) return;
+    if (nativeSnapshots && await browserOptions(web, zoom, appearance, hardReload)) return;
+    if (!current() || web !== view()) return;
+    if (hardReload) web.reload();
+    else inject("style", zoom, appearance);
+  };
+  return { pane, page, patch, source, view, routes, physical, inject, logs, scroll, issue, ready, target, configure, capture,
+    navigate, refresh, start, update, online, allow: () => isOnline(envId) };
 }
 
 export type BrowserFeed = ReturnType<typeof browserFeed>;
-
-export function followSize(feed: BrowserFeed, box: Accessor<Size>) {
-  const resize = pending();
-  const size = computed(() => ({
-    width: Math.min(3840, Math.round(box().width)),
-    height: Math.min(2160, Math.round(box().height)),
-  }));
-  const aligned = computed(() => {
-    const page = feed.page();
-    const { width, height } = size();
-    return !!page && page.width === Math.round(width * 100 / page.zoom)
-      && page.height === Math.round(height * 100 / page.zoom) && page.pixelRatio === browserPixelRatio();
-  });
-  const desired = computed(() => {
-    const page = feed.page();
-    const { width, height } = size();
-    return page && feed.allow() && !noteDraft(feed.pane.id).picking && page.viewport === "fill" && width >= 160 && height >= 120
-      ? [width, height, page.zoom, browserPixelRatio(), page.loading].join("/") : "";
-  });
-  watch(aligned, (matches) => {
-    if (matches) feed.fitting.set(false);
-  });
-  watch(desired, (key) => {
-    resize.cancel();
-    const page = feed.page();
-    if (!page || !key || aligned()) {
-      feed.fitting.set(false);
-      return;
-    }
-    const { width, height } = size();
-    feed.fitting.set(true);
-    if (page.loading) return;
-    const apply = async () => {
-      const reply = await feed.run({ type: "resize", width, height, viewport: "fill", zoom: page.zoom }, true);
-      if ((!reply || reply.error) && key === desired()) feed.fitting.set(false);
-    };
-    if (feed.shown()) resize.after(68, () => void apply());
-    else resize.frame(() => void apply());
-  });
-}

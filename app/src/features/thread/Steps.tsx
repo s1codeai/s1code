@@ -1,3 +1,4 @@
+import { Button } from "../../ui/Button";
 import { ImagePreview } from "../../ui/ImagePreview";
 import { computed, Image, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
@@ -28,7 +29,8 @@ import { DiffBlock, diffText } from "./DiffBlock";
 import { threadImageResolver } from "./images";
 import { relativePath } from "./paths";
 import { itemKey, isProviderFailure } from "./rows";
-import { BrowserReference, WebLink, WebLinks, outputLinks, remoteLinks } from "./WebLinks";
+import { browserSettings } from "../workbench/browser/state";
+import { WebLink, WebLinks, outputLinks, remoteLinks } from "./WebLinks";
 import { externalWebLink, openLink } from "./open";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 import { ObjectRow } from "./ObjectRow";
@@ -177,8 +179,7 @@ function OutputImage(props: { source: ImageSource; label: string; description?: 
             role="image"
             accessibilityLabel={props.label}
             accessibilityDescription={props.description}
-            class="h-full w-full rounded-(--radius-glyph)"
-            style={{ objectFit: "contain" }}
+            class="h-full w-full rounded-(--radius-glyph) object-contain"
           />
         )}
       </ImagePreview>
@@ -272,10 +273,14 @@ function SearchResults(props: { value: ItemView }) {
 }
 
 function GenericDetail(props: { value: ItemView }) {
+  const scope = ThreadScopeContext();
   return (
     <View class="gap-2">
-      <If when={props.value.browserTabId}>
-        {(id) => <BrowserReference tabId={id()} />}
+      <If when={props.value.browserUnavailable ? scope.selection() : null}>
+        {(thread) => <View class="items-start gap-1">
+          <Txt size="small" tone="3">{t("browser.unavailable")}</Txt>
+          <Button label={t("browser.settings")} size="small" icon="settings" variant="outline" onPress={() => browserSettings(thread().envId)} />
+        </View>}
       </If>
       <If when={props.value.images.length > 0}>
         <View class="gap-1.5" testID="tool-image">

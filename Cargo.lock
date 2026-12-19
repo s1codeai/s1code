@@ -2784,7 +2784,6 @@ dependencies = [
  "nix 0.32.0",
  "notify",
  "percent-encoding",
- "png",
  "portable-pty",
  "qrcode",
  "regex",

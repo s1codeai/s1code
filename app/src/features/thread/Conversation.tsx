@@ -234,7 +234,7 @@ export function Conversation() {
     void scope.history()?.load(true);
   };
   const track = () => {
-    if (settling || !list) return;
+    if (settling || restore || !list) return;
     const fresh = measure();
     const items = untracked(rows);
     const event = lastScroll?.event;
@@ -295,12 +295,16 @@ export function Conversation() {
       if (!history.load.busy()) void history.load(false);
       return;
     }
+    if (saved && index < 0) {
+      reading = undefined;
+      followLatest();
+    }
     restore = undefined;
     if (settling || (!saved && !follow())) return;
     const fresh = move();
     void Promise.resolve().then(() => {
       if (!fresh()) return;
-      if (saved) place(Math.max(index, 0), index >= 0 ? saved.offset : 0);
+      if (saved && index >= 0) place(index, saved.offset);
       else if (follow()) list?.scrollToEnd({ animated: false });
       track();
     });
@@ -325,6 +329,7 @@ export function Conversation() {
   const beginJump = () => {
     move();
     measure();
+    restore = undefined;
     settling = false;
     scrollingBack = false;
     pin(false);
@@ -401,7 +406,7 @@ export function Conversation() {
           lastScroll = historySample(event, previous);
           const remaining = distanceToEnd(event);
           away.set(remaining > 240);
-          if (!settling) {
+          if (!settling && !restore) {
             const next = followsEnd(previous?.event, event, untracked(follow));
             pin(next);
             if (next && remaining <= endSlack) scrollingBack = false;
@@ -435,6 +440,7 @@ export function Conversation() {
               if (!list) return;
               move();
               settling = false;
+              restore = undefined;
               followLatest();
               jumpToEnd(list, lastScroll?.event, moving());
             }}

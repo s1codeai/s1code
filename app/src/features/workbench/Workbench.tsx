@@ -41,13 +41,13 @@ import { sidebarCollapsed } from "../sidebar/view";
 import { Conversation } from "../thread/Conversation";
 import { sideScope, ThreadScopeContext } from "../thread/scope";
 import { ThreadResults } from "../thread/ThreadResults";
-import { closePane, isSideChat, launch, launcherBlocked, launcherEntries, launcherKeys, bringToMainChat, paneThread, sideChatAnswer, sideChats, type LauncherKind } from "./actions";
+import { closePane, closePaneGroup, isSideChat, launch, launcherBlocked, launcherEntries, launcherKeys, bringToMainChat, paneThread, sideChatAnswer, sideChats, type LauncherKind } from "./actions";
 import { describePane, paneBadge, terminalNumber, type ChatPane, type TerminalPane } from "./tabs";
 import { DiffPanel } from "./DiffPanel";
 import { HistoryPanel } from "./HistoryPanel";
 import { HtmlRenderPanel } from "../thread/HtmlRenderBlock";
 import { BrowserPanel } from "./browser/BrowserPanel";
-import { browserEscape, browserPage, closePaneGroup } from "./browser/state";
+import { browserEscape, browserPage } from "./browser/state";
 import { FilesPanel } from "./FilesPanel";
 import { TerminalPanel } from "./TerminalPanel";
 import { pullRequestTone } from "../thread/PullRequests";
@@ -422,8 +422,8 @@ export function Workbench(props: { overlay?: boolean }) {
             <Each of={workbenchPanes().flatMap((entry) => entry.id === pane().id && entry.kind === "render" ? [entry] : [])} key={(entry) => entry.id}>
               {(result) => <HtmlRenderPanel pane={result()} />}
             </Each>
-            <Each of={workbenchPanes().flatMap((entry) => entry.id === pane().id && entry.kind === "browser" ? [entry] : [])} key={paneViewKey}>
-              {(browser) => <BrowserPanel pane={browser()} width={width()} />}
+            <Each of={workbenchPanes().flatMap((entry) => entry.kind === "browser" ? [entry] : [])} key={paneViewKey}>
+              {(browser) => <BrowserPanel pane={browser()} width={width()} active={browser().id === pane().id} />}
             </Each>
             <Each of={workbenchPanes().filter(isTerminalPane)} key={paneViewKey}>
               {(terminal) => (

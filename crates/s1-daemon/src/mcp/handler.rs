@@ -217,7 +217,7 @@ impl Handler {
 
     fn preview_scope(&self, mut scope: Scope) -> Scope {
         if scope.has(Capability::Browser)
-            && !(self
+            && !self
                 .engine
                 .store()
                 .thread(&scope.thread_id)
@@ -230,7 +230,6 @@ impl Handler {
                             .browser
                             .allows_agent(&thread.project_id)
                 })
-                && crate::browser::automation::available())
         {
             scope.capabilities.remove(&Capability::Browser);
         }

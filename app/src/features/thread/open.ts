@@ -1,4 +1,6 @@
-import { openUrl, type Modifiers } from "nsh";
+import { loopbackLink, openExternal } from "../workbench/browser/forward";
+import { nativeBrowser, personalBrowser } from "../../store/browser";
+import type { Modifiers } from "nsh";
 import { t } from "nsh/i18n";
 import { report } from "../../shared/feedback";
 import type { ThreadView } from "../../store/types";
@@ -49,19 +51,13 @@ function sameTarget(source: string, target: string): boolean {
   return a.host === b.host && a.pathname.replace(/\/+$/, "").toLowerCase() === b.pathname.replace(/\/+$/, "").toLowerCase();
 }
 
-export function loopbackLink(address: string) {
-  const hostname = new URL(address).hostname.toLowerCase().replace(/\.$/, "");
-  return hostname === "localhost" || hostname.endsWith(".localhost") || /^127\.[\d.]+$/.test(hostname)
-    || hostname === "0.0.0.0" || hostname === "[::1]" || hostname === "[::]" || /^\[::ffff:7f[\da-f]{2}:[\da-f]{1,4}\]$/.test(hostname);
-}
-
 export function openWebLink(href: string, modifiers?: Modifiers, source?: ThreadView) {
   const external = externalWebLink(href);
   if (!external) return;
   const thread = forgePage() ? undefined : source ?? currentThread();
   const remoteLoopback = thread && thread.envId !== LOCAL && loopbackLink(external);
-  if ((modifiers?.platform || modifiers?.control) && !remoteLoopback) {
-    void openUrl(external);
+  if (modifiers?.platform || modifiers?.control) {
+    void openExternal(external, thread);
     return;
   }
   const pr = pullRequestFromUrl(external);
@@ -82,7 +78,7 @@ export function openWebLink(href: string, modifiers?: Modifiers, source?: Thread
       return;
     }
   }
-  if (thread && (remoteLoopback || (source && settingsIn(thread.envId).browser.linkTarget === "app"))) {
+  if (thread && nativeBrowser && (remoteLoopback || source) && personalBrowser().linkTarget === "app") {
     const blocked = browserBlocked(thread);
     if (!blocked && !thread.archived) {
       void openRecentBrowser(thread, external);
@@ -90,5 +86,5 @@ export function openWebLink(href: string, modifiers?: Modifiers, source?: Thread
     }
     if (remoteLoopback) return report({ ok: false }, () => blocked ?? t("crew.archived"));
   }
-  void openUrl(external);
+  void openExternal(external, thread);
 }

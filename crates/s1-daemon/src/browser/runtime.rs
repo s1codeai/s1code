@@ -2,8 +2,12 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use super::cdp::{self, Browser};
+use crate::engine::Engine;
+use s1_protocol::browser::{
+    BrowserIssue, BrowserSettings, BrowserSource, RuntimeAction, RuntimeStatus,
+};
 use s1_protocol::{ErrorCode, RpcError};
-use tokio::sync::OnceCell;
 
 use crate::agent::{acp_registry, path::is_executable_file};
 use crate::engine::configured_home;
@@ -47,40 +51,202 @@ fn release(os: &str, arch: &str) -> Option<Release> {
 }
 
 fn managed() -> Option<Release> {
-    if std::env::var_os("S1_BROWSER_EXECUTABLE").is_some() {
-        return None;
-    }
     release(std::env::consts::OS, std::env::consts::ARCH)
 }
 
-pub(super) fn available() -> bool {
-    managed().is_some() || super::cdp::executable().is_some()
+fn managed_binary(home: &Path) -> Option<PathBuf> {
+    let release = managed()?;
+    Some(
+        release
+            .parent(configured_home(home)?)
+            .join(VERSION)
+            .join(release.command()),
+    )
 }
 
-#[derive(Default)]
-pub(super) struct Runtime {
-    installed: OnceCell<PathBuf>,
-}
-
-impl Runtime {
-    pub(super) async fn prepare(&self, home: &Path) -> Result<PathBuf, RpcError> {
-        if let Some(file) = super::cdp::executable() {
-            return Ok(file);
-        }
-        let release = managed().ok_or(ErrorCode::BrowserUnavailable)?;
-        let home = configured_home(home).ok_or(ErrorCode::BrowserUnavailable)?;
-        self.installed
-            .get_or_try_init(|| async {
-                tokio::time::timeout(Duration::from_secs(180), release.install(home))
-                    .await
-                    .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))?
-            })
-            .await
+fn select(
+    settings: &BrowserSettings,
+    home: &Path,
+    candidates: &[PathBuf],
+) -> Result<Option<PathBuf>, BrowserIssue> {
+    let file = match settings.source {
+        BrowserSource::Automatic => candidates
+            .first()
             .cloned()
-            .map_err(|error| {
-                tracing::warn!(%error, version=VERSION, "browser runtime installation failed");
-                ErrorCode::BrowserInstallFailed.into()
-            })
+            .ok_or(BrowserIssue::NotInstalled)?,
+        BrowserSource::Managed => managed_binary(home)
+            .filter(|file| is_executable_file(file))
+            .ok_or(BrowserIssue::NotInstalled)?,
+        BrowserSource::Executable => {
+            let path = PathBuf::from(&settings.executable);
+            if !path.is_absolute() || !is_executable_file(&path) {
+                return Err(BrowserIssue::InvalidPath);
+            }
+            path
+        }
+        BrowserSource::Disabled => return Err(BrowserIssue::Disabled),
+        BrowserSource::Connected => return Ok(None),
+    };
+    Ok(Some(file))
+}
+
+pub(super) fn unavailable(reason: BrowserIssue) -> RpcError {
+    RpcError::new(ErrorCode::BrowserUnavailable).with("reason", reason.as_str())
+}
+
+pub(super) async fn start(
+    key: &super::ProfileKey,
+    settings: &BrowserSettings,
+    home: &Path,
+) -> Result<Browser, RpcError> {
+    let binary = select(settings, home, &cdp::candidates()).map_err(unavailable)?;
+    let Some(binary) = binary else {
+        return Browser::connect(&settings.endpoint)
+            .await
+            .map_err(|_| unavailable(BrowserIssue::ConnectionFailed));
+    };
+    let dir = key.dir(home)?;
+    match Browser::launch(dir, &binary).await {
+        Ok(browser) => Ok(browser),
+        Err(error) => {
+            tracing::warn!(%error, "agent browser startup failed");
+            let missing = missing_libraries(&binary).await;
+            let reason = if missing.is_empty() {
+                BrowserIssue::LaunchFailed
+            } else {
+                BrowserIssue::MissingLibraries
+            };
+            Err(unavailable(reason))
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+async fn missing_libraries(path: &Path) -> Vec<String> {
+    let mut command = tokio::process::Command::new("/usr/bin/ldd");
+    command.arg(path).kill_on_drop(true);
+    match tokio::time::timeout(Duration::from_secs(4), command.output()).await {
+        Ok(Ok(output)) => missing_names(&String::from_utf8_lossy(&output.stdout)),
+        result => {
+            tracing::debug!(?result, "browser library diagnostics unavailable");
+            Vec::new()
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn missing_libraries(_path: &Path) -> Vec<String> {
+    vec![]
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn missing_names(output: &str) -> Vec<String> {
+    output
+        .lines()
+        .filter_map(|line| line.trim().strip_suffix(" => not found"))
+        .filter(|name| {
+            name.len() <= 100
+                && name
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"._-+".contains(&c))
+        })
+        .take(32)
+        .map(str::to_owned)
+        .collect()
+}
+
+impl Engine {
+    pub(crate) async fn browser_runtime(
+        &self,
+        action: RuntimeAction,
+    ) -> Result<RuntimeStatus, RpcError> {
+        let home = self.home();
+        let tested = matches!(&action, RuntimeAction::Test { .. });
+        match action {
+            RuntimeAction::Status => (),
+            RuntimeAction::Test { endpoint } => {
+                if s1_protocol::browser::debug_endpoint(&endpoint).is_none() {
+                    return Err(ErrorCode::InvalidParams.into());
+                }
+                let browser = Browser::connect(&endpoint)
+                    .await
+                    .map_err(|_| unavailable(BrowserIssue::ConnectionFailed))?;
+                browser.shutdown().await;
+            }
+            RuntimeAction::Install => {
+                let _install = self.browsers.runtime.lock().await;
+                let release = managed().ok_or(ErrorCode::BrowserUnavailable)?;
+                let home = configured_home(&home).ok_or(ErrorCode::BrowserUnavailable)?;
+                tokio::time::timeout(Duration::from_secs(180), release.install(home))
+                    .await.map_err(|_| ErrorCode::BrowserTimeout)?
+                    .map_err(|error| {
+                        tracing::warn!(%error, version=VERSION, "browser runtime installation failed");
+                        ErrorCode::BrowserInstallFailed
+                    })?;
+            }
+            RuntimeAction::Remove => {
+                let _install = self.browsers.runtime.lock().await;
+                let guard = self.browsers.processes.lock().await;
+                let release = managed().ok_or(ErrorCode::BrowserUnavailable)?;
+                let home = configured_home(&home).ok_or(ErrorCode::BrowserUnavailable)?;
+                let folder = release.parent(home);
+                if guard.keys().any(|key| {
+                    key.source == BrowserSource::Managed
+                        || Path::new(&key.value).starts_with(&folder)
+                }) {
+                    return Err(ErrorCode::BrowserProfileInUse.into());
+                }
+                for version in release
+                    .installed_versions(home)
+                    .map_err(RpcError::internal)?
+                {
+                    std::fs::remove_dir_all(folder.join(version)).map_err(RpcError::internal)?;
+                }
+            }
+        }
+        let settings = self.settings().browser;
+        let candidates = cdp::candidates();
+        let file = managed_binary(&home);
+        let installed = file.as_ref().is_some_and(|p| is_executable_file(p));
+        let previous_version = if !installed
+            && settings.source == BrowserSource::Managed
+            && let Some(release) = managed()
+            && let Some(home) = configured_home(&home)
+        {
+            release
+                .installed_versions(home)
+                .map_err(RpcError::internal)?
+                .pop()
+        } else {
+            None
+        };
+        let selected = select(&settings, &home, &candidates);
+        let mut issue = selected.as_ref().err().copied();
+        let mut missing = vec![];
+        if let Ok(Some(path)) = selected
+            && settings.source == BrowserSource::Managed
+        {
+            missing = missing_libraries(&path).await;
+            if !missing.is_empty() {
+                issue = Some(BrowserIssue::MissingLibraries);
+            }
+        }
+        if tested {
+            issue = None;
+        }
+        Ok(RuntimeStatus {
+            source: settings.source,
+            candidates: candidates
+                .into_iter()
+                .map(|p| p.to_string_lossy().into_owned())
+                .collect(),
+            location: file.map(|p| p.to_string_lossy().into_owned()),
+            installed,
+            previous_version,
+            version: VERSION.into(),
+            issue,
+            missing,
+        })
     }
 }
 
@@ -95,6 +261,36 @@ impl Release {
 
     fn parent(&self, home: &Path) -> PathBuf {
         home.join("tools").join(BINARY).join(self.platform)
+    }
+
+    fn installed_versions(&self, home: &Path) -> io::Result<Vec<String>> {
+        let entries = match std::fs::read_dir(self.parent(home)) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(error),
+        };
+        let mut versions = Vec::new();
+        for entry in entries {
+            let entry = entry?;
+            let Ok(version) = entry.file_name().into_string() else {
+                continue;
+            };
+            if entry.file_type()?.is_dir()
+                && version.split('.').count() == 4
+                && version.split('.').all(|field| {
+                    !field.is_empty() && field.bytes().all(|byte| byte.is_ascii_digit())
+                })
+                && is_executable_file(&entry.path().join(self.command()))
+            {
+                versions.push(version);
+            }
+        }
+        versions.sort_by_cached_key(|s| {
+            s.split('.')
+                .map(|n| (n.len(), n.to_owned()))
+                .collect::<Vec<_>>()
+        });
+        Ok(versions)
     }
 
     async fn install(&self, home: &Path) -> io::Result<PathBuf> {
@@ -133,6 +329,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_explicit_install_may_download_a_managed_browser() {
+        let home = tempfile::tempdir().unwrap();
+        let mut settings = BrowserSettings::default();
+        assert_eq!(
+            select(&settings, home.path(), &[]),
+            Err(BrowserIssue::NotInstalled)
+        );
+        settings.source = BrowserSource::Managed;
+        assert_eq!(
+            select(&settings, home.path(), &[]),
+            Err(BrowserIssue::NotInstalled)
+        );
+        assert!(!home.path().join("tools").exists());
+        settings.source = BrowserSource::Disabled;
+        assert_eq!(
+            select(&settings, home.path(), &[]),
+            Err(BrowserIssue::Disabled)
+        );
+        assert_eq!(
+            missing_names("libnss3.so => not found\n x => /ok\n  libx.so => not found"),
+            ["libnss3.so", "libx.so"]
+        );
+    }
+
+    #[test]
     fn macos_releases_are_pinned_per_cpu_and_never_target_an_app_bundle() {
         let arm = release("macos", "aarch64").unwrap();
         let intel = release("macos", "x86_64").unwrap();
@@ -163,6 +384,25 @@ mod tests {
             assert_eq!(selected.command(), program);
             assert_eq!(selected.checksum.len(), 64);
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn runtime_management_only_targets_complete_version_directories() {
+        let home = tempfile::tempdir().unwrap();
+        let release = release("macos", "aarch64").unwrap();
+        let root = release.parent(home.path());
+        for name in ["98.2.0.1", "101.0.1.2", "draft", "1.0", "0.1.2.3.4"] {
+            let dir = root.join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            s1_provider::testing::install_script(&dir, BINARY, "exit 0\n");
+        }
+        std::fs::create_dir(root.join("99.0.0.0")).unwrap();
+        std::os::unix::fs::symlink(root.join("draft"), root.join("102.1.0.0")).unwrap();
+        assert_eq!(
+            release.installed_versions(home.path()).unwrap(),
+            ["98.2.0.1", "101.0.1.2"]
+        );
     }
 
     #[cfg(unix)]

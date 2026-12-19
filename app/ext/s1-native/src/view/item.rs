@@ -240,7 +240,8 @@ pub struct ItemView {
     pub files: Option<u32>,
     pub preview: String,
     pub push_hook_approval_unavailable: bool,
-    pub browser_tab_id: Option<String>,
+    pub browser_shown: bool,
+    pub browser_unavailable: bool,
     pub tool: String,
     pub images: Vec<ImageView>,
     pub viewed_image: Option<String>,
@@ -578,13 +579,21 @@ fn generic_tool(
         view.web_results = WebResult::from_array(&result["web_results"]).bridge();
         if view.web_results.is_empty() {
             view.preview = generic_preview(result);
-            if let Ok(data) = serde_json::from_str::<serde_json::Value>(&view.preview) {
+            let structured = result
+                .get("structuredContent")
+                .filter(|data| data.is_object());
+            let parsed = structured
+                .is_none()
+                .then(|| serde_json::from_str(&view.preview).ok())
+                .flatten();
+            if let Some(data) = structured.or(parsed.as_ref()) {
                 use s1_protocol::pull_request::tools::PullRequestForgeFailureCode;
                 view.push_hook_approval_unavailable = data["_tag"] == "PullRequestForgeError"
                     && data["code"]
                         == PullRequestForgeFailureCode::PushHookApprovalUnavailable.as_str();
-                if tool.contains("preview_") {
-                    view.browser_tab_id = data["tabId"].as_str().map(str::to_owned);
+                if tool.contains("preview_") || tool.ends_with("tool_call") {
+                    view.browser_shown = data["show"] == true && data["tabId"].is_string();
+                    view.browser_unavailable = data["code"] == "browser_unavailable";
                 }
             }
         }
@@ -780,13 +789,17 @@ mod tests {
     }
 
     fn generic(result: serde_json::Value) -> ItemView {
+        tool_result("lookup", result)
+    }
+
+    fn tool_result(tool: &str, result: serde_json::Value) -> ItemView {
         let item: Item = serde_json::from_value(serde_json::json!({
             "item_id": "itm_01M8RK9Z13DTFD912W65JE08KG",
             "turn_id": "trn_01M8RK9QGGYRRZPM245V44WFTP",
             "status": "completed",
             "kind": "generic",
             "action": "call",
-            "tool": "lookup",
+            "tool": tool,
             "target": "docs",
             "result": result,
             "created_at": 0,
@@ -794,6 +807,38 @@ mod tests {
         }))
         .unwrap();
         super::item(&item)
+    }
+
+    #[test]
+    fn preview_tool_cards_keep_display_intent_setup_errors_and_images() {
+        let shown = tool_result(
+            "mcp__s1code__preview_open",
+            serde_json::json!({
+                "content": [{"type": "text", "text": "Page opened"}],
+                "structuredContent": {"show": true, "tabId": "tab"}
+            }),
+        );
+        assert!(shown.browser_shown);
+        assert!(shown.preview.contains("Page opened"));
+        let failure = serde_json::json!({
+            "content": [{"type": "text", "text": "{\"code\":\"browser_unavailable\"}"}],
+            "isError": true
+        });
+        assert!(tool_result("preview_open", failure.clone()).browser_unavailable);
+        assert!(tool_result("mcp__s1code__tool_call", failure.clone()).browser_unavailable);
+        assert!(!generic(failure).browser_unavailable);
+        let snapshot = tool_result(
+            "preview_snapshot",
+            serde_json::json!({
+                "content": [
+                    {"type":"text","text":"Button"},
+                    {"type":"image","mimeType":"image/png","data":"AAAA"}
+                ]
+            }),
+        );
+        assert_eq!(snapshot.preview, "Button");
+        assert_eq!(snapshot.images[0].mime_type, "image/png");
+        assert!(!snapshot.browser_shown);
     }
 
     #[test]

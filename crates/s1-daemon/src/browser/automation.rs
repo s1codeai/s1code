@@ -3,8 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use s1_protocol::browser::{
-    Action, Appearance, MouseButton, Navigation, Owner, Page, Point, PointerPhase, Viewport,
-    web_url,
+    Appearance, MouseButton, Navigation, Page, Point, PointerPhase, Viewport, web_url,
 };
 use s1_protocol::{ErrorCode, RpcError};
 use serde::{Deserialize, Serialize};
@@ -12,13 +11,9 @@ use serde_json::{Value, json};
 use tokio::sync::MutexGuard;
 use tokio::time::{Instant, timeout, timeout_at};
 
-use super::{Actor, Tab, actions};
+use super::{Tab, actions, actions::Input};
 
 static NEXT_REF: AtomicU64 = AtomicU64::new(1);
-
-pub(crate) fn available() -> bool {
-    super::runtime::available()
-}
 
 #[derive(Deserialize, Serialize)]
 #[serde(
@@ -76,7 +71,6 @@ pub(crate) enum Step {
     Back,
     Forward,
     Reload,
-    Release,
     Close,
 }
 
@@ -84,11 +78,7 @@ impl Step {
     pub(crate) fn passive(&self) -> bool {
         matches!(
             self,
-            Self::Scroll { .. }
-                | Self::Wait(_)
-                | Self::Resize { .. }
-                | Self::Appearance { .. }
-                | Self::Release
+            Self::Scroll { .. } | Self::Wait(_) | Self::Resize { .. } | Self::Appearance { .. }
         )
     }
 }
@@ -106,7 +96,7 @@ pub(crate) struct Wait {
 
 pub(crate) struct Session<'a> {
     tab: &'a Arc<Tab>,
-    generation: u64,
+    cancel: tokio::sync::watch::Receiver<()>,
     _guard: MutexGuard<'a, ()>,
 }
 
@@ -115,10 +105,7 @@ fn failure(reason: &str) -> RpcError {
 }
 
 pub(crate) fn status(page: &Page) -> Value {
-    let mut result = json!({"tabId":page.tab_id, "owner":page.owner});
-    if page.owner == Owner::Viewer {
-        return result;
-    }
+    let mut result = json!({"tabId":page.tab_id});
     let url = web_url(&page.url).map(|mut url| {
         url.set_query(None);
         url.set_fragment(None);
@@ -126,7 +113,9 @@ pub(crate) fn status(page: &Page) -> Value {
     });
     result["url"] = json!(url);
     result["title"] = json!(page.title);
-    result["profile"] = json!(page.profile);
+    if let Some(profile) = &page.profile {
+        result["profile"] = json!(profile);
+    }
     result["loading"] = json!(page.loading);
     result["viewport"] = json!({"width":page.width,"height":page.height});
     if let Some(dialog) = &page.dialog {
@@ -142,40 +131,31 @@ pub(crate) fn status(page: &Page) -> Value {
 impl<'a> Session<'a> {
     pub(crate) async fn claim(tab: &'a Arc<Tab>) -> Result<Self, RpcError> {
         let guard = tab.automation.try_lock().map_err(|_| failure("tab_busy"))?;
-        let _order = tab.operation.lock().await;
-        tab.control(Actor::Agent)?;
-        tab.update(|s| {
-            if s.page.owner == Owner::Available {
-                s.give(Some(Actor::Agent))
-            }
-        });
+        tab.available()?;
         Ok(Self {
             tab,
-            generation: tab.state.borrow().page.generation,
+            cancel: tab.cancel.subscribe(),
             _guard: guard,
         })
     }
 
     fn check(&self) -> Result<Page, RpcError> {
-        let page = self.tab.snapshot();
-        if page.closed {
-            return Err(ErrorCode::BrowserClosed.into());
+        self.tab.available()?;
+        if self.cancel.has_changed().unwrap_or(true) {
+            return Err(ErrorCode::BrowserBlocked.into());
         }
-        if page.generation != self.generation || page.owner != Owner::Agent {
-            return Err(ErrorCode::BrowserControlled.into());
-        }
-        Ok(page)
+        Ok(self.tab.snapshot())
     }
 
     pub(crate) async fn controlled<T>(
         &self,
         work: impl Future<Output = Result<T, RpcError>>,
     ) -> Result<T, RpcError> {
-        let mut current = self.tab.state.subscribe();
+        let mut current = self.cancel.clone();
         tokio::select! {
             biased;
-            _ = current.wait_for(|s| s.page.closed || s.page.generation != self.generation || s.page.owner != Owner::Agent) => {
-                Err(ErrorCode::BrowserControlled.into())
+            _ = current.changed() => {
+                Err(ErrorCode::BrowserBlocked.into())
             }
             result = work => result,
         }
@@ -200,7 +180,7 @@ impl<'a> Session<'a> {
 
     async fn script(&self, page: &Page, mut data: Value) -> Result<Value, RpcError> {
         self.check()?;
-        data["epoch"] = json!(format!("{}:{}", page.document, self.generation));
+        data["epoch"] = json!(page.document.to_string());
         let result = self.tab.page_tool(page.document, data).await?;
         self.check()?;
         if let Some(reason) = result["error"].as_str() {
@@ -290,9 +270,8 @@ impl<'a> Session<'a> {
             _other => return Err(ErrorCode::InvalidParams.into()),
         };
         self.tab.check_point(point)?;
-        self.tab.pointer.send_replace(Some(point));
         self.tab
-            .input(&Action::Pointer {
+            .input(&Input::Pointer {
                 point,
                 phase: PointerPhase::Move,
                 button: MouseButton::None,
@@ -319,9 +298,7 @@ impl<'a> Session<'a> {
 
     pub(crate) async fn step(&self, step: &Step) -> Result<(), RpcError> {
         let page = self.ready().await?;
-        if page.dialog.is_some()
-            && !matches!(step, Step::Dialog { .. } | Step::Release | Step::Close)
-        {
+        if page.dialog.is_some() && !matches!(step, Step::Dialog { .. } | Step::Close) {
             return Err(failure("dialog_open"));
         }
         let tab = self.tab;
@@ -332,7 +309,7 @@ impl<'a> Session<'a> {
                 if text.is_empty() && matches!(step, Step::Fill { .. }) {
                     tab.press("Backspace", 0).await?;
                 } else {
-                    tab.input(&Action::Text { text: text.clone() }).await?;
+                    tab.input(&Input::Text { text: text.clone() }).await?;
                 }
             }
             Step::Select { .. } => {
@@ -374,7 +351,7 @@ impl<'a> Session<'a> {
                     )
                     .await?;
             }
-            Step::Release | Step::Close => return Err(ErrorCode::InvalidParams.into()),
+            Step::Close => return Err(ErrorCode::InvalidParams.into()),
         }
         Ok(())
     }
@@ -382,7 +359,7 @@ impl<'a> Session<'a> {
     pub(crate) async fn close(&self) -> Result<(), RpcError> {
         self.check()?;
         let host = self.tab.host.upgrade().ok_or(ErrorCode::BrowserClosed)?;
-        host.close(self.tab.clone(), Some(Actor::Agent)).await
+        host.close(self.tab.clone()).await
     }
 }
 

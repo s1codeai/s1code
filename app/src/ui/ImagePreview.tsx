@@ -16,7 +16,7 @@ function LargeImage(props: { src: string; name: string; area: Dimensions }) {
     }}>
       <Image src={props.src} accessibilityLabel={props.name} role="image"
         onLoad={({ size }) => { if (size.height && size.width) ratio.set(size.width / size.height); }}
-        class="w-full" style={{ aspectRatio: ratio(), objectFit: "contain" }} />
+        class="w-full object-contain" style={{ aspectRatio: ratio() }} />
     </Scroll>
   );
 }

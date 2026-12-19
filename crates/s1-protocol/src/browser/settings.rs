@@ -47,19 +47,62 @@ crate::string_enum! {
 }
 crate::string_enum! {
     #[derive(Default)]
-    pub enum FrameRate {
-        #[default] Fps30 => "30",
-        Fps60 => "60"
+    pub enum BrowserSource {
+        #[default] Automatic => "automatic",
+        Managed => "managed",
+        Executable => "executable",
+        Connected => "connected",
+        Disabled => "disabled"
     }
 }
 
-impl FrameRate {
-    pub fn fps(self) -> u32 {
-        match self {
-            Self::Fps30 => 30,
-            Self::Fps60 => 60,
-        }
+crate::string_enum! {
+    pub enum BrowserIssue {
+        NotInstalled => "not_installed",
+        InvalidPath => "invalid_path",
+        MissingLibraries => "missing_libraries",
+        ConnectionFailed => "connection_failed",
+        Disabled => "disabled",
+        LaunchFailed => "launch_failed"
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum RuntimeAction {
+    Status,
+    Install,
+    Remove,
+    Test { endpoint: String },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuntimeStatus {
+    pub source: BrowserSource,
+    pub candidates: Vec<String>,
+    pub location: Option<String>,
+    pub installed: bool,
+    pub previous_version: Option<String>,
+    pub version: String,
+    pub issue: Option<BrowserIssue>,
+    pub missing: Vec<String>,
+}
+
+pub fn debug_endpoint(address: &str) -> Option<Url> {
+    let url = Url::parse(address).ok()?;
+    let loopback = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    let path = (url.scheme() == "http" && url.path() == "/")
+        || (url.scheme() == "ws" && url.path().starts_with("/devtools/browser/"));
+    (loopback
+        && path
+        && url.port().is_some_and(|port| port > 0)
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none()
+        && address.len() <= 2048
+        && !address.chars().any(char::is_control))
+    .then_some(url)
 }
 
 impl Viewport {
@@ -96,9 +139,9 @@ pub struct BrowserSettings {
     pub viewport: Viewport,
     pub zoom: u16,
     pub appearance: Appearance,
-    pub recording_fps: FrameRate,
-    pub show_keys: bool,
-    pub show_clicks: bool,
+    pub source: BrowserSource,
+    pub executable: String,
+    pub endpoint: String,
 }
 
 impl Default for BrowserSettings {
@@ -107,7 +150,7 @@ impl Default for BrowserSettings {
             agent_access: true,
             project_access: BTreeMap::new(),
             profiles: vec![],
-            default_profile: DEFAULT_PROFILE.into(),
+            default_profile: INCOGNITO.into(),
             link_target: LinkTarget::App,
             floating_preview: true,
             search_engine: SearchEngine::Google,
@@ -115,9 +158,9 @@ impl Default for BrowserSettings {
             viewport: Viewport::Fill,
             zoom: 100,
             appearance: Appearance::System,
-            recording_fps: FrameRate::Fps30,
-            show_keys: false,
-            show_clicks: false,
+            source: BrowserSource::Automatic,
+            executable: String::new(),
+            endpoint: String::new(),
         }
     }
 }
@@ -164,29 +207,31 @@ pub enum BrowserPatch {
     Appearance {
         appearance: Appearance,
     },
-    RecordingFps {
-        fps: FrameRate,
-    },
-    ShowKeys {
-        enabled: bool,
-    },
-    ShowClicks {
-        enabled: bool,
+    Source {
+        source: BrowserSource,
+        value: Option<String>,
     },
 }
 
 pub fn read_settings<'de, D: Deserializer<'de>>(d: D) -> Result<BrowserSettings, D::Error> {
-    let settings = BrowserSettings::deserialize(d)?;
+    let raw = serde_json::Value::deserialize(d)?;
+    let legacy = raw.get("source").is_none() && raw.get("recording_fps").is_some();
+    let mut settings = BrowserSettings::deserialize(raw).map_err(D::Error::custom)?;
     settings.validate().map_err(D::Error::custom)?;
+    if legacy {
+        settings.default_profile = INCOGNITO.into();
+    }
     Ok(settings)
 }
 
 impl BrowserSettings {
     pub fn allows_agent(&self, project: &ProjectId) -> bool {
-        self.project_access
-            .get(project)
-            .copied()
-            .unwrap_or(self.agent_access)
+        self.source != BrowserSource::Disabled
+            && self
+                .project_access
+                .get(project)
+                .copied()
+                .unwrap_or(self.agent_access)
     }
 
     pub fn has_profile(&self, id: &str) -> bool {
@@ -194,6 +239,20 @@ impl BrowserSettings {
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {
+        if self.source == BrowserSource::Connected && debug_endpoint(&self.endpoint).is_none() {
+            return Err("endpoint");
+        }
+        if self.source == BrowserSource::Executable {
+            let bytes = self.executable.as_bytes();
+            let absolute = self.executable.starts_with('/')
+                || (bytes.len() >= 3
+                    && bytes[0].is_ascii_alphabetic()
+                    && bytes[1] == b':'
+                    && matches!(bytes[2], b'/' | b'\\'));
+            if !absolute || bytes.len() > 4096 || self.executable.chars().any(char::is_control) {
+                return Err("executable");
+            }
+        }
         if !ZOOM_LEVELS.contains(&self.zoom) {
             return Err("zoom");
         }
@@ -267,7 +326,7 @@ impl BrowserSettings {
                     .ok_or("profile")?;
                 next.profiles.remove(i);
                 if next.default_profile == id {
-                    next.default_profile = DEFAULT_PROFILE.into();
+                    next.default_profile = INCOGNITO.into();
                 }
             }
             BrowserPatch::DefaultProfile { id } => next.default_profile = id,
@@ -282,9 +341,24 @@ impl BrowserSettings {
             BrowserPatch::Viewport { viewport } => next.viewport = viewport,
             BrowserPatch::Zoom { zoom } => next.zoom = zoom,
             BrowserPatch::Appearance { appearance } => next.appearance = appearance,
-            BrowserPatch::RecordingFps { fps } => next.recording_fps = fps,
-            BrowserPatch::ShowKeys { enabled } => next.show_keys = enabled,
-            BrowserPatch::ShowClicks { enabled } => next.show_clicks = enabled,
+            BrowserPatch::Source { source, value } => {
+                next.source = source;
+                next.endpoint.clear();
+                next.executable.clear();
+                match source {
+                    BrowserSource::Executable => {
+                        next.executable = value.ok_or("executable")?.trim().into()
+                    }
+                    BrowserSource::Connected => {
+                        next.endpoint = value.ok_or("endpoint")?.trim().into()
+                    }
+                    BrowserSource::Automatic | BrowserSource::Managed | BrowserSource::Disabled => {
+                        if value.is_some() {
+                            return Err("value");
+                        }
+                    }
+                }
+            }
         }
         next.validate()?;
         *self = next;

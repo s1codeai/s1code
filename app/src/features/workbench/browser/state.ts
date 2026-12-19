@@ -1,18 +1,22 @@
-import { computed, signal, untracked, windowSize } from "nsh";
+import { computed, signal, untracked } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../../lib/reactive";
-import { browserAccessHint } from "../../../shared/browser";
 import { askConfirm } from "../../../shared/confirm";
-import { report, reportAsync } from "../../../shared/feedback";
-import { workbenchWidthValue } from "../../../shared/layout";
+import { report } from "../../../shared/feedback";
+import { setSettingsOpen } from "../../../shared/dialogs";
 import {
-  activeWorkbenchPane, browserPane, putBrowserPane, recentPaneIds, removePanes, startWorkbenchPane, workbenchActiveId, workbenchOpen,
+  activeSideChat, activeWorkbenchPane, browserPane, putBrowserPane, recentPaneIds, workbenchActiveId, workbenchOpen,
   workbenchOwner, workbenchPanes, type BrowserPane, type WorkbenchPane,
 } from "../../../shared/panes";
-import { browserClose, browserList, browserOpen, listenBrowser } from "../../../store/browser";
+import { browserAddress, personalBrowser, listenBrowser, nativeBrowser } from "../../../store/browser";
+import { sideFeed } from "../../../store/feed";
 import { currentThread } from "../../../store/selection";
-import { settingsIn, threadKey } from "../../../store/session";
-import type { BrowserHit, BrowserPageView, BrowserPoint, ThreadRef } from "../../../store/types";
+import { environmentOf, hasPermission, isOnline, LOCAL, threadKey } from "../../../store/session";
+import type { BrowserHit, BrowserPoint, ThreadRef } from "../../../store/types";
+import { showToast } from "../../../ui/Toast";
+import { setSettingsTarget } from "../../environments/target";
+import { openSetting } from "../../settings/navigation";
+import { releaseExternalPorts } from "./forward";
 
 export type BrowserMark = {
   id: string;
@@ -37,82 +41,61 @@ function discardDraft(id: string) {
   });
 }
 
-const pages = signal(new Map<string, BrowserPageView>());
-let watched: { key: string; tabs: BrowserPageView[] } | undefined;
 const hiddenPreview = signal<string | null>(null);
 const floating = signal<BrowserPane | null>(null);
-export const browserPage = (pane: BrowserPane) => pages().get(pane.id);
-const browserAddress = (pane: BrowserPane) => pane.tabId === null ? pane.address : browserPage(pane)?.url;
-export const browserLabel = (pane: BrowserPane) => {
-  const page = browserPage(pane);
-  return page?.title || browserAddress(pane) || t("browser.title");
-};
+export const browserPage = (pane: BrowserPane) => pane.location();
+export const browserLabel = (pane: BrowserPane) => pane.location().title || pane.location().url || t("browser.title");
 
 export function paneFor(pane: WorkbenchPane | null): BrowserPane | null {
   return pane?.kind === "browser" ? pane : null;
 }
 
 export function browserBlocked(thread: ThreadRef) {
-  return browserAccessHint(thread.envId);
+  if (!nativeBrowser) return t("browser.desktopOnly");
+  if (thread.envId !== LOCAL && !isOnline(thread.envId)) return t("failure.disconnected");
+  return null;
 }
 
-function learn(ref: ThreadRef, page: BrowserPageView): BrowserPane {
-  const pane = browserPane(ref, page.tabId);
-  pages.update((existing) => new Map(existing).set(pane.id, page));
-  return pane;
+export function browserSettings(envId: string) {
+  setSettingsTarget(envId);
+  openSetting("browser");
+  setSettingsOpen(true);
 }
 
-function mergeTabs(ref: ThreadRef, tabs: BrowserPageView[], show?: string | null) {
-  const here = threadKey(ref);
-  if (workbenchOwner() !== here) return;
-  const next = new Map(pages());
-  const live = new Set<string>();
-  for (const page of tabs) {
-    if (page.threadId !== ref.threadId) continue;
-    const pane = browserPane(ref, page.tabId);
-    live.add(pane.id);
-    next.set(pane.id, page);
-  }
-  for (const [id, page] of next) {
-    if (page.threadId === ref.threadId && id === browserPane(ref, page.tabId).id && !live.has(id)) next.delete(id);
-  }
-  pages.set(next);
-  const target = tabs.find((tab) => tab.tabId === show);
-  if (target) {
-    const pane = browserPane(ref, target.tabId);
-    const mini = settingsIn(ref.envId).browser.floatingPreview && !workbenchOpen();
-    putBrowserPane(pane, !mini);
-    if (mini) {
-      hiddenPreview.set(null);
-      floating.set(pane);
-    }
-  }
+function watchPreviews(selected: typeof currentThread, owner: () => string | null) {
+  const eligible = computed(() => {
+    const thread = selected();
+    if (!thread || thread.archived || !hasPermission(thread.envId, "operate")) return null;
+    if (thread.envId !== LOCAL && !environmentOf(thread.envId)?.permissions?.hostBrowser) return null;
+    return threadKey(thread) === owner() ? threadKey(thread) : null;
+  });
+  watch(eligible, (key) => {
+    const thread = selected();
+    if (!thread || !key) return;
+    return listenBrowser(thread, (notice) => {
+      if (eligible() !== key) return;
+      if (notice.unavailable) {
+        showToast(() => t("browser.unavailable"), {
+          key: "agent-browser", tone: "error",
+          action: { label: () => t("browser.settings"), onPress: () => browserSettings(thread.envId) },
+        });
+      }
+      if (notice.show) launch(thread, notice.show, false, false, personalBrowser().floatingPreview && !workbenchOpen());
+    });
+  });
 }
 
 export function trackBrowser() {
-  watch(computed(() => {
-    const thread = currentThread();
-    return thread && !thread.archived && !browserBlocked(thread) ? threadKey(thread) : null;
-  }), (key) => {
-    const thread = currentThread();
-    if (!thread || !key) return;
-    const ref = { envId: thread.envId, threadId: thread.threadId };
-    const stop = listenBrowser(ref, null, (update) => {
-      if (update.error) watched = undefined;
-      if (update.tabs) {
-        watched = { key, tabs: update.tabs };
-        mergeTabs(ref, update.tabs, update.show);
-      }
-      if (update.error && update.error !== "disconnected") report({ ok: false, code: update.error });
-    });
-    return () => {
-      watched = undefined;
-      stop?.();
-    };
+  if (!nativeBrowser) return;
+  watchPreviews(currentThread, workbenchOwner);
+  watchPreviews(sideFeed.thread, () => {
+    const side = activeSideChat();
+    return side && threadKey(side) !== workbenchOwner() ? threadKey(side) : null;
   });
   watch(workbenchOwner, () => {
     floating.set(null);
     hiddenPreview.set(null);
+    return releaseExternalPorts;
   });
   watch(workbenchOpen, (open) => {
     if (open) {
@@ -126,8 +109,8 @@ export function floatingPane() {
   if (workbenchOpen()) return null;
   const selected = workbenchPanes().find((pane) => pane.id === workbenchActiveId());
   const pane = floating() ?? paneFor(selected ?? null);
-  if (!pane || hiddenPreview() === pane.id || !settingsIn(pane.envId).browser.floatingPreview) return null;
-  return browserPage(pane)?.url ? pane : null;
+  if (!pane || hiddenPreview() === pane.id || !personalBrowser().floatingPreview) return null;
+  return browserPage(pane).url ? pane : null;
 }
 
 export const dismissPreview = (id: string) => hiddenPreview.set(id);
@@ -136,51 +119,31 @@ export function showBrowser(pane: BrowserPane) {
   putBrowserPane(pane, true);
 }
 
-async function launch(ref: ThreadRef, address: string, reuse: boolean, profile?: string) {
-  const owner = workbenchOwner();
-  if (!owner) return;
+function launch(ref: ThreadRef, address: string, reuse: boolean, incognito = false, mini = false) {
+  if (!nativeBrowser || !workbenchOwner()) return;
+  const url = address ? browserAddress(address) : "";
+  if (url == null) return report({ ok: false, code: "browserBlocked" });
   if (reuse) {
     const existing = workbenchPanes().flatMap((pane) =>
-      pane.kind === "browser" && threadKey(pane) === threadKey(ref) && (!pane.tabId || browserPage(pane)) ? [pane] : []);
+      pane.kind === "browser" && threadKey(pane) === threadKey(ref) ? [pane] : []);
     const latest = recentPaneIds().map((id) => existing.find((pane) => pane.id === id)).find(Boolean);
-    const found = address ? existing.find((pane) => browserAddress(pane) === address) : latest ?? existing[0];
+    const found = url ? existing.find((pane) => pane.location().url === url) : latest ?? existing[0];
     if (found) return showBrowser(found);
   }
-  const submitted = signal<string>();
-  const opening = startWorkbenchPane(owner, { kind: "browser", envId: ref.envId, threadId: ref.threadId, tabId: null, address, submitted });
-  if (reuse) {
-    const list = watched?.key === threadKey(ref) ? watched : await browserList(ref);
-    if (!opening.present()) return;
-    if ("error" in list && list.error) {
-      opening.finish();
-      return report({ ok: false, code: list.error });
-    }
-    const tabs = list.tabs?.filter((page) => page.threadId === ref.threadId) ?? [];
-    const live = tabs.findLast((page) => !address || page.url === address);
-    if (live) {
-      if (list !== watched) mergeTabs(ref, tabs);
-      opening.finish({ ...learn(ref, live), submitted }, tabs.map((page) => browserPane(ref, page.tabId)));
-      return;
-    }
+  const pane = browserPane(ref, url, incognito);
+  putBrowserPane(pane, !mini);
+  if (mini) {
+    hiddenPreview.set(null);
+    floating.set(pane);
   }
-  const result = await browserOpen(ref, address, workbenchWidthValue(true), Math.max(240, windowSize().height - 80), profile);
-  if (result.error || !result.page) {
-    if (opening.finish()) report({ ok: false, code: result.error ?? "internal" });
-    return;
-  }
-  if (!opening.present()) {
-    void reportAsync(browserClose(ref, result.page.tabId));
-    return;
-  }
-  opening.finish({ ...learn(ref, result.page), submitted });
 }
 
-export function newBrowser(ref: ThreadRef, address = "", profile?: string) {
-  return launch(ref, address, false, profile);
+export function newBrowser(ref: ThreadRef, address = "", incognito = false) {
+  launch(ref, address, false, incognito);
 }
 
 export function openRecentBrowser(ref: ThreadRef, address = "") {
-  return launch(ref, address, true);
+  launch(ref, address, true);
 }
 
 export function browserEscape() {
@@ -204,7 +167,7 @@ export function annotateCurrent() {
 export async function closeBrowsers(panes: BrowserPane[]) {
   const pending = panes.find((pane) => {
     const draft = noteDraft(pane.id);
-    return !!draft.edit || !!draft.pending.length || browserPage(pane)?.recording;
+    return !!draft.edit || !!draft.pending.length;
   });
   if (pending && !await askConfirm({
     title: t("browser.confirmClose"),
@@ -214,25 +177,8 @@ export async function closeBrowsers(panes: BrowserPane[]) {
     destructive: true,
   })) return false;
   for (const pane of panes) {
-    if (!pane.tabId) continue;
-    const result = await browserClose(pane, pane.tabId);
-    if (!result.ok && result.code !== "browserClosed") {
-      report(result);
-      return false;
-    }
     discardDraft(pane.id);
     if (untracked(floating)?.id === pane.id) floating.set(null);
   }
   return true;
-}
-
-export async function closePaneGroup(kind: "others" | "right" | "all", anchor: string) {
-  const owner = workbenchOwner();
-  const panes = workbenchPanes();
-  const index = panes.findIndex((pane) => pane.id === anchor);
-  if (index < 0) return;
-  const targets = kind === "right" ? panes.slice(index + 1) : panes.filter((pane) => kind === "all" || pane.id !== anchor);
-  const browsers = targets.flatMap((pane) => pane.kind === "browser" ? [pane] : []);
-  if (browsers.length && !await closeBrowsers(browsers)) return;
-  if (owner === workbenchOwner()) removePanes(new Set(targets.map((pane) => pane.id)));
 }

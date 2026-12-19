@@ -34,9 +34,7 @@ use crate::actions::{self, thread_patch};
 use crate::attachments::{self, AttachOutcome, AttachmentInput};
 use crate::branches::{self, BranchActionView, BranchPickerView};
 use crate::bridge::ActionResult;
-use crate::browser::{
-    self, BrowserHit, BrowserLogsView, BrowserPoint, BrowserRect, BrowserTarget, BrowserUpdate,
-};
+use crate::browser::{self, BrowserHit, BrowserNotice, BrowserPorts, BrowserTarget};
 use crate::codes::{
     Decision, EditorKind, FailureCode, FollowUp, InteractionMode, PermissionMode,
     RegistryDistribution, RegistryFailure,
@@ -1586,6 +1584,12 @@ impl Client {
         actions::done(actions::rename_thread(&env_id, thread_id, title).await)
     }
 
+    pub async fn discard_unused_side(env_id: String, thread_id: String) -> ActionResult {
+        let result =
+            rpc::call::<s1_protocol::ops::SideDiscard>(&env_id, &rpc::thread_ref(thread_id)).await;
+        actions::done_without_detail(result)
+    }
+
     pub async fn delete_thread(env_id: String, thread_id: String) -> ActionResult {
         actions::delete_thread(&env_id, thread_id).await
     }
@@ -2649,67 +2653,60 @@ impl Client {
     }
 
     pub fn supports_browser(env_id: String) -> bool {
-        actions::capabilities(&env_id).browser
+        actions::capabilities(&env_id).agent_browser
     }
 
-    pub async fn browser_open(
-        env_id: String,
-        thread_id: String,
+    pub async fn browser_safari_version() -> Option<String> {
+        browser::safari_version().await
+    }
+
+    pub async fn browser_snapshot(
+        view: nsh_core::element::NodeRef,
+        rect: browser::BrowserRect,
+    ) -> Option<Vec<u8>> {
+        browser::snapshot(view, rect).await
+    }
+
+    pub async fn browser_options(
+        view: nsh_core::element::NodeRef,
+        zoom: f64,
+        appearance: crate::codes::BrowserAppearance,
+        refresh: bool,
+    ) -> bool {
+        browser::options(view, zoom, appearance, refresh).await
+    }
+
+    pub async fn browser_runtime(env_id: String, action: String) -> browser::BrowserRuntimeView {
+        browser::runtime(env_id, action).await
+    }
+
+    pub fn browser_address(env_id: String, address: String) -> Option<String> {
+        browser::address(&env_id, &address)
+    }
+
+    pub fn browser_inspect(
         address: String,
-        profile: Option<String>,
-        width: u32,
-        height: u32,
-        pixel_ratio: u32,
-    ) -> BrowserUpdate {
-        browser::open(
-            &env_id,
-            thread_id,
-            address,
-            profile,
-            width,
-            height,
-            pixel_ratio,
-        )
-        .await
-    }
-
-    pub async fn browser_list(env_id: String, thread_id: String) -> BrowserUpdate {
-        browser::list(&env_id, thread_id).await
-    }
-
-    pub async fn browser_close(env_id: String, thread_id: String, tab_id: String) -> ActionResult {
-        browser::close(&env_id, thread_id, tab_id).await
-    }
-
-    pub async fn browser_act(target: BrowserTarget, action: String) -> browser::BrowserReply {
-        browser::act(target, action).await
-    }
-
-    pub async fn browser_inspect(
-        target: BrowserTarget,
-        point: Option<BrowserPoint>,
-        region: Option<BrowserRect>,
-        capture: bool,
-        ancestor: u32,
-    ) -> BrowserHit {
-        browser::inspect(target, point, region, capture, ancestor).await
-    }
-
-    pub async fn browser_logs(
-        env_id: String,
-        thread_id: String,
-        tab_id: String,
-    ) -> BrowserLogsView {
-        browser::logs(&env_id, thread_id, tab_id).await
+        width: f64,
+        height: f64,
+        selection: String,
+    ) -> Option<BrowserHit> {
+        browser::inspect(&address, width as u32, height as u32, &selection)
     }
 
     pub fn on_browser(
         env_id: String,
         thread_id: String,
-        tab_id: Option<String>,
-        #[args(update)] listener: Callback<BrowserUpdate>,
+        #[args(notice)] listener: Callback<BrowserNotice>,
     ) -> Stop {
-        browser::subscribe(env_id, thread_id, tab_id, listener)
+        browser::subscribe(env_id, thread_id, listener)
+    }
+
+    pub fn browser_forward(
+        env_id: String,
+        port: f64,
+        #[args(ports)] listener: Callback<BrowserPorts>,
+    ) -> Stop {
+        browser::forward(env_id, port as u16, listener)
     }
 
     pub async fn terminal_open(

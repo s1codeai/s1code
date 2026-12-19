@@ -1,3 +1,4 @@
+import { nativeBrowser } from "../../store/browser";
 import { updateAction } from "../updates/actions";
 import { updates } from "../../store/updates";
 import { computed, signal, View } from "nsh";
@@ -217,7 +218,7 @@ function workbenchCommands(active: ThreadView | undefined): PaletteCommand[] {
     { id: "action:details", label: detailsOpen() ? t("details.hide") : t("details.show"), group, shortcut: shortcuts.details, icon: "details", run: toggleDetails },
     { id: "action:maximize", label: t("workbench.maximize"), group, shortcut: shortcuts.maximize, icon: "maximize", run: toggleWorkbenchMaximized },
     ...(active && compactSupported(active) ? [compact] : []),
-    ...(active ? [{ id: "action:browser", label: t("browser.recent"), group, icon: "web" as const, disabled: launcherBlocked("browser") !== null,
+    ...(nativeBrowser && active ? [{ id: "action:browser", label: t("browser.recent"), group, icon: "web" as const, disabled: launcherBlocked("browser") !== null,
       run: () => void openRecentBrowser(active) }] : []),
     ...(activeWorkbenchPane()?.kind === "browser" ? [{ id: "action:annotate", label: t("browser.annotate"), group, icon: "rename" as const, run: annotateCurrent }] : []),
     ...launcherEntries().map((entry): PaletteCommand => ({

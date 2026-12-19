@@ -10,6 +10,7 @@ enum Access {
     Owner,
     Scope(Scope),
     Settings,
+    Browser,
     Connect,
 }
 
@@ -56,6 +57,7 @@ fn access(op: &str) -> Option<Access> {
         | ProjectRemove::NAME
         | ProjectEnsureScratch::NAME
         | ThreadCreate::NAME
+        | SideDiscard::NAME
         | SideLaunch::NAME
         | ThreadLaunch::NAME
         | ThreadProvision::NAME
@@ -93,6 +95,7 @@ fn access(op: &str) -> Option<Access> {
         | AcpRegistryList::NAME
         | AcpRegistryPrepare::NAME => Access::Scope(Providers),
         SettingsUpdate::NAME => Access::Settings,
+        BrowserRuntime::NAME => Access::Browser,
         FilesystemBrowse::NAME
         | WorkspaceEntriesList::NAME
         | WorkspaceSearchQuery::NAME
@@ -112,14 +115,13 @@ fn access(op: &str) -> Option<Access> {
 fn terminal_access(op: &str) -> Option<Access> {
     use Scope::*;
     Some(match op {
-        BrowserOpen::NAME | BrowserAct::NAME | BrowserClose::NAME => Access::Scope(BrowserOperate),
-        BrowserList::NAME
-        | BrowserWatch::NAME
-        | BrowserUnwatch::NAME
-        | BrowserAttach::NAME
-        | BrowserDetach::NAME
-        | BrowserInspect::NAME
-        | BrowserLogs::NAME => Access::Scope(BrowserRead),
+        PreviewSubscribe::NAME | PreviewUnsubscribe::NAME => Access::Scope(Operate),
+        ForwardSubscribe::NAME
+        | ForwardUnsubscribe::NAME
+        | ForwardOpen::NAME
+        | ForwardRead::NAME
+        | ForwardWrite::NAME
+        | ForwardClose::NAME => Access::Scope(PreviewForward),
         ProviderSetupTerminal::NAME
         | TerminalOpen::NAME
         | TerminalWrite::NAME
@@ -255,10 +257,14 @@ pub(crate) fn authorize(grants: &Grants, request: &Request) -> Result<(), RpcErr
                 A::Approve { .. } | A::Deny { .. } | A::Revoke { .. } => need(Scope::AccessWrite),
             }
         }
+        Some(Access::Browser) => {
+            need(Scope::Settings)?;
+            need(Scope::Providers)
+        }
         Some(Access::Settings) => {
             let patch = request.params::<SettingsUpdate>()?;
             if patch.browser.is_some() {
-                need(Scope::BrowserOperate)?;
+                need(Scope::Providers)?;
             }
             let provider = !patch.agents.is_empty()
                 || patch.agent_model_patch.is_some()
@@ -281,6 +287,9 @@ pub(crate) fn authorize(grants: &Grants, request: &Request) -> Result<(), RpcErr
 }
 
 pub(crate) fn redact(settings: &mut Settings) {
+    settings.browser.executable.clear();
+    settings.browser.endpoint.clear();
+    settings.browser.source = s1_protocol::browser::BrowserSource::Disabled;
     settings.agents.clear();
     settings.provider_instances.clear();
 }
@@ -315,11 +324,12 @@ mod tests {
             (SourceControlSearchRepositories::NAME, Scope::Read),
             (EditorOpen::NAME, Scope::Operate),
             (WorktreeSetupCancel::NAME, Scope::Operate),
-            (BrowserAttach::NAME, Scope::BrowserRead),
-            (BrowserInspect::NAME, Scope::BrowserRead),
-            (BrowserAct::NAME, Scope::BrowserOperate),
-            (BrowserOpen::NAME, Scope::BrowserOperate),
-            (BrowserClose::NAME, Scope::BrowserOperate),
+            (ForwardSubscribe::NAME, Scope::PreviewForward),
+            (ForwardOpen::NAME, Scope::PreviewForward),
+            (ForwardRead::NAME, Scope::PreviewForward),
+            (ForwardWrite::NAME, Scope::PreviewForward),
+            (ForwardClose::NAME, Scope::PreviewForward),
+            (PreviewSubscribe::NAME, Scope::Operate),
             (TerminalAttach::NAME, Scope::TerminalRead),
             (TerminalWrite::NAME, Scope::TerminalOperate),
             (AccessGet::NAME, Scope::AccessRead),
@@ -349,8 +359,8 @@ mod tests {
                 "orchestration:read orchestration:operate terminal:operate settings:write",
             )
             .unwrap(),
-            Grants::parse("settings:write preview:read").unwrap(),
-            Grants::parse("preview:read preview:operate").unwrap(),
+            Grants::parse("settings:write preview:forward").unwrap(),
+            Grants::parse("preview:forward providers:manage").unwrap(),
         ] {
             assert_eq!(
                 authorize(&grants, &patch).unwrap_err().code,

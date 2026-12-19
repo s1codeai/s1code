@@ -8,6 +8,7 @@ pub enum FailureCode {
     CapabilityDenied,
     ParentNotActive,
     ProviderUnavailable,
+    BrowserUnavailable,
     ModelUnavailable,
     RuntimeModeEscalationDenied,
     InteractionModeEscalationDenied,

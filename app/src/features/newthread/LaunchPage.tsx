@@ -61,7 +61,7 @@ export function LaunchComposer(props: { launch: Launch }) {
         onChange={(text, edit) => setDraft(id(), text, edit)}
         onSend={() => queueLaunch(id())}
         picker={(panel) => (
-          <View class="min-w-0 shrink" style={{ pointerEvents: "none" }} accessibilityState={{ disabled: true }}>
+          <View class="min-w-0 shrink pointer-events-none" accessibilityState={{ disabled: true }}>
             <ModelPicker
               panel={panel}
               catalog={agentsIn(choice().envId)}

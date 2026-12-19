@@ -8,8 +8,7 @@ export const AuthEnvironmentMaintainScope = "environment:maintain" as const;
 export const AuthDiagnosticsReadScope = "diagnostics:read" as const;
 export const AuthTerminalReadScope = "terminal:read" as const;
 export const AuthTerminalOperateScope = "terminal:operate" as const;
-export const AuthPreviewReadScope = "preview:read" as const;
-export const AuthPreviewOperateScope = "preview:operate" as const;
+export const AuthPreviewForwardScope = "preview:forward" as const;
 export const AuthSourceControlWriteScope = "source-control:write" as const;
 export const AuthFilesystemReadScope = "filesystem:read" as const;
 export const AuthFilesystemWriteScope = "filesystem:write" as const;
@@ -27,8 +26,7 @@ export const AuthEnvironmentScope = Schema.Literals([
   AuthDiagnosticsReadScope,
   AuthTerminalReadScope,
   AuthTerminalOperateScope,
-  AuthPreviewReadScope,
-  AuthPreviewOperateScope,
+  AuthPreviewForwardScope,
   AuthFilesystemReadScope,
   AuthFilesystemWriteScope,
   AuthSourceControlWriteScope,
