@@ -38,7 +38,7 @@ test("the sidebar opens when the first conversation arrives during a press", asy
   await expect(page.getByTestId("settings-search")).toBeVisible();
 });
 
-test("sidebar rows keep their hover or selection color until the selection changes", async ({ page }) => {
+test("sidebar rows in chats and settings keep their color until the selection changes", async ({ page }) => {
   const chat = await openSeededThread(page);
   const workspace = page.getByTestId("sidebar").getByRole("button", { name: "repo", exact: true });
   const background = (row: Locator) => row.evaluate((node) => getComputedStyle(node).backgroundColor);
@@ -67,6 +67,17 @@ test("sidebar rows keep their hover or selection color until the selection chang
   await press(chat, hover);
   await expect(chat).toHaveAttribute("aria-selected", "true");
   await expect(chat).toHaveCSS("background-color", selected);
+
+  await page.getByTestId("nav-settings").click();
+  const general = page.getByTestId("settings-nav-general");
+  const shortcuts = page.getByTestId("settings-nav-shortcuts");
+  await general.click();
+  await expect(general).toHaveAttribute("aria-selected", "true");
+  await press(general, selected);
+  await expect(general).toHaveCSS("background-color", selected);
+  await press(shortcuts, hover);
+  await expect(shortcuts).toHaveAttribute("aria-selected", "true");
+  await expect(shortcuts).toHaveCSS("background-color", selected);
 });
 
 test("thread clicks acknowledge the pointer until it moves and keep nested actions available", async ({ page }) => {

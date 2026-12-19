@@ -52,7 +52,7 @@ export type ListItemProps = {
   buttonRef?: (button: ViewRef) => void;
 };
 
-export const NavRows = context<"sidebar" | "settings" | null>(null);
+export const NavRows = context(false);
 
 const rowIconSize = (nav: boolean) => (nav ? 18 : 16);
 
@@ -76,7 +76,7 @@ function buttonLook(props: ListItemProps, nav: boolean) {
 }
 
 function EditingRow(props: ListItemProps & { editor: JSX.Element }) {
-  const nav = NavRows() !== null;
+  const nav = NavRows();
   return (
     <View
       testID={props.testID}
@@ -100,7 +100,7 @@ export function ListItem(props: ListItemProps) {
 
 function Leading(props: { leading?: JSX.Element; disclosure?: Disclosure; rowHovered: boolean; rowFocused: boolean }) {
   const slotHovered = signal(false);
-  const nav = NavRows() !== null;
+  const nav = NavRows();
   const chevron = () => {
     const disclosure = props.disclosure;
     if (!disclosure || isNarrow()) return undefined;
@@ -156,9 +156,8 @@ function ListButton(props: ListItemProps) {
   const hovered = signal(false);
   const focused = signal(false);
   const pressed = signal(false);
-  const section = NavRows();
-  const nav = section !== null;
-  const sidebarRow = () => section === "sidebar" && (props.selected !== undefined || props.hoverChevronOpen !== undefined);
+  const nav = NavRows();
+  const sidebarRow = () => nav && (props.selected !== undefined || props.hoverChevronOpen !== undefined);
   const labelSize = nav ? "nav" : "ui";
   const showActions = computed(() => (hovered() || focused() || isNarrow() || props.actionsPinned === true) && props.actions !== undefined);
   const hand = () => !props.disabled && props.onPress !== undefined && !props.cursor?.resting();

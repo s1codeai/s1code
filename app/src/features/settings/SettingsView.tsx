@@ -136,7 +136,7 @@ function Nav(props: { compact?: boolean }) {
     if (target) revealAndFocus(refs.get(target.page));
   };
   return (
-    <NavRows.Provider value="settings">
+    <NavRows.Provider value={true}>
       <View testID="settings-nav" class="h-full w-full flex-col bg-sidebar px-2 pb-2">
         <SidebarHeader settings />
         <ListItem testID="settings-back" icon="arrow-left" label={t("settings.back")} tone="3" onPress={closeSettings} />

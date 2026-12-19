@@ -71,7 +71,7 @@ export function Sidebar() {
     if (current) markSeen(current);
   });
   return (
-    <NavRows.Provider value="sidebar">
+    <NavRows.Provider value={true}>
       <View testID="sidebar" class="h-full w-full flex-col bg-sidebar px-2 pb-3">
         <SidebarHeader />
         <View class="gap-0.5 pt-2">
