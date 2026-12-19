@@ -63,8 +63,12 @@ function pullSteps(step: PullStep | null): Step[] {
   }];
 }
 
-function gitSteps(controls: GitControls): Step[] {
-  if (!detailsRowVisible("git") || !gitStepReady(controls)) return [];
+function gitSteps(controls: GitControls, showLoading: boolean): Step[] {
+  if (!detailsRowVisible("git")) return [];
+  if (!gitStepReady(controls)) {
+    const status = controls.thread().gitStatus;
+    if (!showLoading || !controls.git.loading() || !(status?.dirtyFiles || status?.ahead || status?.behind)) return [];
+  }
   const quick = quickActions[controls.git.choice()];
   return [{ id: "git", icon: quick.icon, label: quick.label(), disabled: controls.git.busy(), run: () => runGitPrimary(controls) }];
 }
@@ -84,7 +88,9 @@ function NextRow(props: { thread: ThreadView; controls: GitControls; pull: PullS
     const action = props.pull?.kind();
     const first = action && early.has(action) ? pull : [];
     const later = first.length ? [] : pull;
-    const order: [Source, Step[]][] = [["crew", crewSteps(props.thread)], ["pull", first], ["git", gitSteps(props.controls)], ["pull", later]];
+    const crew = crewSteps(props.thread);
+    const git = gitSteps(props.controls, crew.length === 0 && pull.length === 0);
+    const order: [Source, Step[]][] = [["crew", crew], ["pull", first], ["git", git], ["pull", later]];
     const filled = order.filter(([, steps]) => steps.length > 0);
     const [lead, ...after] = filled;
     const main = lead?.[1][0];

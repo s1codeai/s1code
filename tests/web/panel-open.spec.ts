@@ -4,13 +4,18 @@ import { openSeededThread } from "./checkout";
 type Request = { op: string; params: Record<string, unknown> };
 type Reply = (result: unknown) => void;
 
-async function intercept(page: Page, handle: (request: Request, reply: Reply, forward: () => void) => void, agents?: object[]) {
+async function intercept(page: Page, handle: (request: Request, reply: Reply, forward: () => void) => void, agents?: object[], dirtyFiles?: number) {
   await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
     const server = route.connectToServer();
-    if (agents) server.onMessage((data) => {
+    if (agents || dirtyFiles !== undefined) server.onMessage((data) => {
       const frame = JSON.parse(String(data));
-      if (frame.result?.env_seq != null) frame.result.agents = agents;
-      if (frame.event?.agents) frame.event.agents = agents;
+      if (agents && frame.result?.env_seq != null) frame.result.agents = agents;
+      if (agents && frame.event?.agents) frame.event.agents = agents;
+      if (dirtyFiles !== undefined) {
+        for (const thread of frame.result?.threads ?? (frame.event?.thread ? [frame.event.thread] : [])) {
+          thread.git_status = { ...thread.git_status, branch: "main", dirty_files: dirtyFiles, ahead: 0, behind: 0 };
+        }
+      }
       route.send(JSON.stringify(frame));
     });
     route.onMessage((data) => {
@@ -25,6 +30,30 @@ const gitInfo = {
   repo: true, branch: "topic", dirty_files: 1, ahead: 0, behind: 0, has_upstream: false, has_remote: false,
   is_default_branch: false, ahead_of_default: 0, can_generate: false, merging: false, busy: false,
 };
+
+for (const dirty of [false, true]) {
+  test(`a delayed Git action keeps the changes row in place on a ${dirty ? "modified" : "clean"} checkout`, async ({ page }) => {
+    await page.setViewportSize({ width: 1800, height: 900 });
+    const info = Promise.withResolvers<void>();
+    const dirtyFiles = Number(dirty);
+    await intercept(page, ({ op }, reply, forward) => {
+      if (op !== "git.action.info") return forward();
+      void info.promise.then(() => reply({ ...gitInfo, dirty_files: dirtyFiles, has_remote: true, has_upstream: true }));
+    }, undefined, dirtyFiles);
+    await openSeededThread(page);
+    await page.getByTestId("tools-expand").click();
+    const changes = page.getByTestId("tools-row-changes");
+    const primary = page.getByTestId("tools-git-action-primary");
+    await expect(changes).toBeVisible();
+    const top = (await changes.boundingBox())!.y;
+    if (dirty) await expect(primary).toBeDisabled();
+    else await expect(primary).toHaveCount(0);
+    info.resolve();
+    if (dirty) await expect(primary).toHaveText("Commit");
+    else await expect(primary).toHaveCount(0);
+    expect((await changes.boundingBox())!.y).toBe(top);
+  });
+}
 
 test("the commit dialog accepts a message while waiting for files and ignores a closed request", async ({ page }) => {
   const first = Promise.withResolvers<Reply>();

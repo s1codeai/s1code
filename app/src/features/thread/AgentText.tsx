@@ -55,6 +55,7 @@ export function AgentText(props: { itemId: string; footer?: TurnFooter }) {
     <View testID={scopedTestId(scope, "answer-row")} class="w-full gap-1" {...turnHover(scope, () => value()?.turnId)}>
       <View testID={scopedTestId(scope, `answer-${props.itemId}`)} class="w-full">
         <Markdown
+          windowed
           text={value()?.text ?? ""}
           transformText={(text) => tagInternalLinks(text, root(), streaming())}
           streaming={streaming()}

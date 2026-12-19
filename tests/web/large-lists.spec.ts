@@ -468,6 +468,102 @@ test("review restores a deep list and opens the recycled row's own issue", async
   await expect(id("forge-detail")).toContainText("Details for issue 150");
 });
 
+const longMarkdown = Array.from({ length: 320 }, (_, i) =>
+  `## Section ${i}\n\nSome **strong text** and an inline \`sample()\` followed by a list.\n\n- One\n- Two\n`,
+).join("\n");
+
+test("a long Markdown file mounts nearby sections and still exposes its source", async ({ page }) => {
+  const path = "long.md";
+  const document = "```ts\nconst answer = 42;\n```\n\n" + longMarkdown;
+  let reads = 0;
+  await page.routeWebSocket("**/s1-dev/socket?*", route => {
+    const server = route.connectToServer();
+    route.onMessage(data => {
+      const { id, op, params } = JSON.parse(String(data));
+      const send = (result: object) => route.send(JSON.stringify({ id, ok: true, result }));
+      if (op === "workspace.entries") return send({ root: "/repo", dir: "", entries: [{ name: path, path, kind: "file" }] });
+      if (op === "workspace.file.read" && params.path === path) {
+        reads++;
+        return send({ path, text: document, size_bytes: document.length });
+      }
+      server.send(data);
+    });
+  });
+  await openSeededThread(page);
+  await page.keyboard.press("ControlOrMeta+Shift+f");
+  await page.getByTestId("file-tree-long.md").click();
+  const preview = page.getByTestId("file-markdown");
+  const section = (n: number) => preview.getByText(`Section ${n}`, { exact: true });
+  await expect(section(0)).toBeInViewport();
+  await expect(section(319)).toHaveCount(0);
+  const code = preview.getByTestId("code-block");
+  const numbers = page.getByTestId("code-block-numbers");
+  await code.hover();
+  await code.getByTestId("code-block-options").click();
+  await expect(numbers).toBeChecked();
+  await numbers.click();
+  await expect(numbers).not.toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(numbers).toBeHidden();
+  await scrollToEnd(section(0));
+  await expect(section(319)).toBeInViewport();
+  await expect(section(0)).not.toBeInViewport();
+  await expect(section(160)).toHaveCount(0);
+  const panel = page.getByTestId("workbench-pane");
+  const original = await preview.elementHandle();
+  const initialReads = reads;
+  await page.setViewportSize({ width: 920, height: 670 });
+  await expect(panel).toHaveCSS("width", "320px");
+  await expect(page.getByTestId("files-tree")).toBeInViewport();
+  expect(await preview.evaluate((view, before) => view === before, original)).toBe(true);
+  expect((await preview.boundingBox())!.width).toBeGreaterThan(290);
+  await expect(section(0)).not.toBeInViewport();
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await expect(panel).toHaveCSS("width", "540px");
+  expect(await preview.evaluate((view, before) => view === before, original)).toBe(true);
+  await expect(section(0)).not.toBeInViewport();
+  expect(reads).toBe(initialReads);
+  await code.hover();
+  await code.getByTestId("code-block-options").click();
+  await expect(numbers).not.toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(numbers).toBeHidden();
+  await page.getByTestId("file-markdown-toggle").click();
+  await expect(page.getByTestId("file-text")).toContainText("Section 0");
+  await page.getByTestId("file-markdown-toggle").click();
+  await expect(section(0)).toBeInViewport();
+});
+
+test("a large answer opens at the last section and scrolls back to the prompt", async ({ page }) => {
+  await page.routeWebSocket("**/s1-dev/socket?*", route => {
+    const server = route.connectToServer();
+    server.onMessage(data => {
+      const frame = JSON.parse(String(data));
+      if (frame.result?.mode === "snapshot" && frame.result.turns?.length) {
+        const { turn_id, started_at, ended_at } = frame.result.turns[0];
+        const item = { turn_id, status: "completed", created_at: started_at, updated_at: ended_at ?? started_at };
+        frame.result.items = [
+          { ...item, item_id: "itm_start", kind: "user_msg", text: "Read every section" },
+          { ...item, item_id: "itm_long", kind: "agent_msg", text: longMarkdown },
+        ];
+      }
+      route.send(JSON.stringify(frame));
+    });
+  });
+  await page.goto("/");
+  const chat = page.getByTestId("conversation");
+  const section = (n: number) => chat.getByText(`Section ${n}`, { exact: true });
+  await expect(section(319)).toBeInViewport();
+  await expect(section(160)).toHaveCount(0);
+  await chat.hover();
+  await page.mouse.wheel(0, -100000);
+  await expect(chat.getByTestId("bubble-itm_start")).toBeInViewport();
+  await expect(section(0)).toBeInViewport();
+  await expect(section(160)).toHaveCount(0);
+  await page.getByTestId("scroll-bottom").click();
+  await expect(section(319)).toBeInViewport();
+});
+
 async function longModelList(page: Page) {
   await page.routeWebSocket("**/s1-dev/socket?*", route => {
     const server = route.connectToServer();
