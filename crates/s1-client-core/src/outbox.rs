@@ -7,7 +7,7 @@ use s1_protocol::ops::{MessageDispatchParams, MessageSendParams};
 use s1_protocol::{ErrorCode, RpcError, ThreadId};
 
 use crate::draft::Draft;
-use crate::thread::ThreadChange;
+use crate::thread::{ThreadChange, TimelineEdit};
 use crate::upload::Held;
 
 pub(crate) const MAX_PENDING: usize = 32;
@@ -169,6 +169,7 @@ impl Outbox {
         };
         let change = ThreadChange {
             list_changed: true,
+            edit: Some(TimelineEdit::Outbox),
             ..changed(&preview)
         };
         self.pending.push(Submission {

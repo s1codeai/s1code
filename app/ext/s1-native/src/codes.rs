@@ -946,12 +946,6 @@ pub enum TerminalChunkKind {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
-pub enum ItemUpdateKind {
-    Full,
-    Append,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum EnvironmentKind {
     Local,
     Remote,

@@ -1,7 +1,7 @@
 import { relativePath } from "../thread/paths";
 
 export type PatchHunk = { oldStart: number; oldLines: number; newStart: number; newLines: number; lines: string[] };
-export type PatchEdit = { path: string; turnId: string; hunks: PatchHunk[] };
+export type PatchEdit = { path: string; turnId: string; hunks: () => PatchHunk[] };
 
 export function turnPatch(edits: PatchEdit[], turnId: string | null, root?: string): string {
   const chosen = turnId === null ? edits : edits.filter((edit) => edit.turnId === turnId);
@@ -10,8 +10,8 @@ export function turnPatch(edits: PatchEdit[], turnId: string | null, root?: stri
     const path = relativePath(edit.path, root);
     const hunks = byPath.get(path);
     if (hunks) {
-      for (const hunk of edit.hunks) hunks.push(hunk);
-    } else byPath.set(path, [...edit.hunks]);
+      for (const hunk of edit.hunks()) hunks.push(hunk);
+    } else byPath.set(path, [...edit.hunks()]);
   }
   const out: string[] = [];
   for (const [path, hunks] of byPath) {
@@ -37,4 +37,8 @@ export function patchLineTotals(patch: string): { added: number; removed: number
     else if (line.startsWith("-") && !line.startsWith("---")) removed += 1;
   }
   return { added, removed };
+}
+
+export function patchChunks(patch: string) {
+  return patch.split(/(?=^diff --git )/m).filter(Boolean);
 }

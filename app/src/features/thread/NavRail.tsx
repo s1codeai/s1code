@@ -1,5 +1,6 @@
 import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { partitionPoint } from "../../lib/collections";
 import { item } from "../../store/selection";
 import { plainContextText } from "../../store/threads";
 import { readingRail } from "../../ui/layout";
@@ -13,7 +14,7 @@ export type Anchor = { index: number; itemId: string; replyId: string | null };
 
 const maxBars = 28;
 
-export function anchorsOf(rows: Row[]): Anchor[] {
+export function anchorsOf(rows: Row[], previous?: Anchor[]): Anchor[] {
   const anchors: Anchor[] = [];
   rows.forEach((row, index) => {
     const last = anchors.at(-1);
@@ -23,28 +24,34 @@ export function anchorsOf(rows: Row[]): Anchor[] {
       last.replyId = row.itemId;
     }
   });
-  return anchors;
+  if (!previous) return anchors;
+  let unchanged = previous.length === anchors.length;
+  for (const [index, anchor] of anchors.entries()) {
+    const old = previous[index];
+    if (old && old.itemId === anchor.itemId && old.index === anchor.index && old.replyId === anchor.replyId) anchors[index] = old;
+    else unchanged = false;
+  }
+  return unchanged ? previous : anchors;
 }
 
 export function activeAnchor(anchors: Anchor[], firstVisible: number, lastVisible: number): number {
-  let start = 0;
-  let end = anchors.length;
-  while (start < end) {
-    const middle = Math.floor((start + end) / 2);
-    const anchor = anchors[middle];
-    if (anchor && anchor.index < firstVisible) start = middle + 1;
-    else end = middle;
-  }
+  const start = partitionPoint(anchors, anchor => anchor.index < firstVisible);
   const next = anchors[start];
   return next && next.index <= lastVisible ? start : Math.max(0, start - 1);
 }
 
 function plain(text: string, limit: number): string {
-  for (const line of text.split("\n")) {
-    const value = plainMarkdown(line);
-    if (!value) continue;
-    const characters = Array.from(value);
-    return characters.length > limit ? `${characters.slice(0, limit - 1).join("")}…` : value;
+  let start = 0;
+  while (start < text.length) {
+    const end = text.indexOf("\n", start);
+    const value = plainMarkdown(end < 0 ? text.slice(start) : text.slice(start, end));
+    if (value) {
+      if (value.length <= limit) return value;
+      const characters = Array.from(value.slice(0, 2 * limit + 1));
+      return characters.length > limit ? `${characters.slice(0, limit - 1).join("")}…` : value;
+    }
+    if (end < 0) break;
+    start = end + 1;
   }
   return "";
 }

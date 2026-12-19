@@ -18,7 +18,7 @@ export function formatBytes(bytes: number): string {
   return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`;
 }
 
-export function flattenTree(dirs: Map<string, DirState>, open: Set<string>): TreeRow[] {
+export function flattenTree(dirs: Map<string, DirState>, open: ReadonlySet<string>): TreeRow[] {
   const rows: TreeRow[] = [];
   const walk = (dir: string, depth: number) => {
     for (const entry of dirs.get(dir)?.entries ?? []) {

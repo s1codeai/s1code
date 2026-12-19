@@ -1,8 +1,8 @@
-import type { ItemKind, ItemView, TurnView } from "../../store/types";
+import type { ItemKind, ItemLayout, TurnView } from "../../store/types";
 import { compactPaths, relativePath } from "./paths";
 import { shownElsewhere } from "./s1tools";
 
-export function isProviderFailure(item: ItemView): boolean {
+export function isProviderFailure(item: ItemLayout): boolean {
   return item.kind === "system" &&
     (item.systemCode === "agentError" || item.systemCode === "agentExited" || item.systemCode === "agentAuthRequired" ||
       item.systemCode === "agentDisabled" || item.systemCode === "agentNotFound" || item.systemCode === "agentNotInstalled");
@@ -33,7 +33,7 @@ export type Row =
 type Without<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 type RowInit = Without<Row, "gap">;
 
-export function queuedRows(queued: ItemView[], follows: boolean): Row[] {
+export function queuedRows(queued: ItemLayout[], follows: boolean): Row[] {
   return queued.map((item, index) => ({
     kind: "queued", key: `queued:${item.itemId}`, gap: index === 0 && follows ? 24 : 8, itemId: item.itemId,
   }));
@@ -41,11 +41,12 @@ export function queuedRows(queued: ItemView[], follows: boolean): Row[] {
 
 export type RowInput = {
   ids: string[];
-  item: (id: string) => ItemView | undefined;
+  appendedTo?: string[];
+  item: (id: string) => ItemLayout | undefined;
   turns: TurnView[];
   root?: string;
   isToggled: (key: string) => boolean;
-  delegationActive?: (item: ItemView) => boolean;
+  delegationActive?: (item: ItemLayout) => boolean;
 };
 
 const isStep: Record<ItemKind, boolean> = {
@@ -67,7 +68,7 @@ const isStep: Record<ItemKind, boolean> = {
   sentMessage: false,
 };
 
-function isDelegation(item: ItemView | undefined): boolean {
+function isDelegation(item: ItemLayout | undefined): boolean {
   return item?.kind === "delegation" || (item?.kind === "generic" && item.action === "delegate");
 }
 
@@ -90,24 +91,24 @@ const isTrace: Record<ItemKind, boolean> = {
   sentMessage: false,
 };
 
-function compaction(item: ItemView | undefined): boolean {
+function compaction(item: ItemLayout | undefined): boolean {
   return item?.kind === "generic" && item.tool === "context_compaction";
 }
 
-function hasImage(item: ItemView | undefined): boolean {
+export function hasImage(item: ItemLayout | undefined): boolean {
   return !!item?.viewedImage || !!item?.images?.length;
 }
 
-function traceItem(item: ItemView | undefined): boolean {
+function traceItem(item: ItemLayout | undefined): boolean {
   return !!item && !isDelegation(item) && !compaction(item) && isTrace[item.kind];
 }
 
-export function failedItem(item: ItemView): boolean {
+export function failedItem(item: ItemLayout): boolean {
   return item.status === "failed" || (item.kind === "execCommand" && item.exitCode != null && item.exitCode !== 0) ||
     (item.kind === "delegation" && item.taskStatus === "failed");
 }
 
-export function isLive(item: ItemView): boolean {
+export function isLive(item: ItemLayout): boolean {
   return item.status === "running" || item.status === "pending";
 }
 
@@ -116,25 +117,26 @@ export const itemKey = (itemId: string) => `item:${itemId}`;
 const exploreKey = (firstId: string) => `explore:${firstId}`;
 const renderKey = (itemId: string) => `render:${itemId}`;
 
-type Group = { turnId: string; items: ItemView[] };
+type Group = { start: number; turnId: string; items: ItemLayout[] };
 
-function groupByTurn(input: RowInput, turns: Map<string, TurnView>): Group[] {
-  const groups: Group[] = [];
-  let pendingReset: ItemView | undefined;
-  for (const id of input.ids) {
-    const value = input.item(id);
+function groupByTurn(input: RowInput, turns: Map<string, TurnView>, prefix?: Group[]): Group[] {
+  const groups = prefix?.slice(0, -1) ?? [];
+  let pendingReset: Group | undefined;
+  for (let start = prefix?.at(-1)?.start ?? 0; start < input.ids.length; start++) {
+    const id = input.ids[start];
+    const value = id === undefined ? undefined : input.item(id);
     if (!value) continue;
     if (value.kind === "contextReset" && value.resetReason === "userRequested" && !turns.has(value.turnId)) {
-      pendingReset = value;
+      pendingReset = { start, turnId: value.turnId, items: [value] };
       continue;
     }
     if (pendingReset) {
-      groups.push({ turnId: pendingReset.turnId, items: [pendingReset] });
+      groups.push(pendingReset);
       pendingReset = undefined;
     }
     const last = groups.at(-1);
     if (last && last.turnId === value.turnId) last.items.push(value);
-    else groups.push({ turnId: value.turnId, items: [value] });
+    else groups.push({ start, turnId: value.turnId, items: [value] });
   }
   return groups;
 }
@@ -182,11 +184,11 @@ class Builder {
   }
 }
 
-function addDelegation(builder: Builder, value: ItemView) {
+function addDelegation(builder: Builder, value: ItemLayout) {
   builder.add({ kind: "delegation", key: `delegate:${value.itemId}`, itemId: value.itemId });
 }
 
-export function traceNames(items: ItemView[], root?: string) {
+export function traceNames(items: ItemLayout[], root?: string) {
   const paths = items.flatMap(item => {
     if (item.kind === "readSearch" && item.action === "read") return [item.target];
     if (item.kind !== "editDiff") return [];
@@ -195,7 +197,7 @@ export function traceNames(items: ItemView[], root?: string) {
   return compactPaths(paths.filter(Boolean).map(path => relativePath(path, root)));
 }
 
-function addSteps(builder: Builder, items: ItemView[], nested: boolean) {
+function addSteps(builder: Builder, items: ItemLayout[], nested: boolean) {
   const names = traceNames(items, builder.root);
   for (const entry of items) {
     builder.add({ kind: "step", key: itemKey(entry.itemId), itemId: entry.itemId, nested, names });
@@ -204,16 +206,16 @@ function addSteps(builder: Builder, items: ItemView[], nested: boolean) {
 
 function processRows(
   builder: Builder,
-  items: ItemView[],
+  items: ItemLayout[],
   isToggled: (key: string) => boolean,
   mode: "grouped" | "flat" | "delegations",
-  keep: (item: ItemView) => boolean = () => true,
+  keep: (item: ItemLayout) => boolean = () => true,
 ) {
   if (mode === "flat") {
     addSteps(builder, items, false);
     return;
   }
-  const shown = (item: ItemView | undefined) => !!item && isDelegation(item) && (mode !== "delegations" || keep(item));
+  const shown = (item: ItemLayout | undefined) => !!item && isDelegation(item) && (mode !== "delegations" || keep(item));
   let index = 0;
   while (index < items.length) {
     const current = items[index];
@@ -260,7 +262,7 @@ function processRows(
   }
 }
 
-export function canKeepLive(item: ItemView | undefined): boolean {
+export function canKeepLive(item: ItemLayout | undefined): boolean {
   return !!item && item.status === "completed" && !failedItem(item);
 }
 
@@ -275,7 +277,7 @@ function latestLiveStep(rows: Row[], item: RowInput["item"]) {
   return undefined;
 }
 
-function showsProgress(rows: Row[], key: string, item: RowInput["item"], active: (entry: ItemView) => boolean): boolean {
+function showsProgress(rows: Row[], key: string, item: RowInput["item"], active: (entry: ItemLayout) => boolean): boolean {
   const last = rows.at(-1);
   const latest = latestLiveStep(rows, item);
   const row = last?.kind === "step" && last.nested ? rows.findLast(entry => entry.kind === "explored") : latest ?? last;
@@ -327,7 +329,7 @@ function showsProgress(rows: Row[], key: string, item: RowInput["item"], active:
   }
 }
 
-function foldedRows(builder: Builder, items: ItemView[], input: RowInput, active: (item: ItemView) => boolean) {
+function foldedRows(builder: Builder, items: ItemLayout[], input: RowInput, active: (item: ItemLayout) => boolean) {
   let from = 0;
   while (from < items.length) {
     const item = items[from];
@@ -345,13 +347,13 @@ function foldedRows(builder: Builder, items: ItemView[], input: RowInput, active
 }
 
 function settled(
-  builder: Builder, input: RowInput, turn: TurnView, key: string, items: ItemView[],
-  active: (item: ItemView) => boolean, started: number, ended: number, finalSegment: boolean,
+  builder: Builder, input: RowInput, turn: TurnView, key: string, items: ItemLayout[],
+  active: (item: ItemLayout) => boolean, started: number, ended: number, finalSegment: boolean,
 ) {
   const last = items.findLast(i => i.kind !== "plan" && i.kind !== "proposedPlan" && i.kind !== "htmlRender" && i.kind !== "sentMessage");
   const outcome = items.findLast(isProviderFailure) ?? (last?.kind === "system" ? last : undefined);
   const answer = items.findLast(i => i.kind === "agentMsg");
-  const shown = new Set<ItemView>();
+  const shown = new Set<ItemLayout>();
   if (answer && (answer === last || !finalSegment || turn.stopReason === "cancelled")) shown.add(answer);
   if (outcome) shown.add(outcome);
   for (const [index, item] of items.entries()) {
@@ -392,7 +394,7 @@ function settled(
 
 function addTurn(builder: Builder, group: Group, turn: TurnView | undefined, input: RowInput) {
   const items = group.items.filter(i => !shownElsewhere(i) && !(i.kind === "system" && i.systemCode === "sideChatContext"));
-  const active = (entry: ItemView) => isDelegation(entry) && (input.delegationActive ?? isLive)(entry);
+  const active = (entry: ItemLayout) => isDelegation(entry) && (input.delegationActive ?? isLive)(entry);
   const command = items.find(i => i.kind === "userMsg" && !i.wake);
   const receipt = items.some(compaction);
   const compact = command?.text?.trim().toLowerCase() === "/compact" && !command.attachments?.length
@@ -402,7 +404,7 @@ function addTurn(builder: Builder, group: Group, turn: TurnView | undefined, inp
   let from = 0;
   let key = turnKey(group.turnId);
   let started = turn?.startedAt ?? 0;
-  const flush = (until: number, next?: ItemView) => {
+  const flush = (until: number, next?: ItemLayout) => {
     const rest = items.slice(from, until);
     if (!turn) return processRows(builder, rest, input.isToggled, "grouped");
     const end = next?.createdAt ?? turn.endedAt;
@@ -434,12 +436,58 @@ function addTurn(builder: Builder, group: Group, turn: TurnView | undefined, inp
   if (done) done.key = commandKey;
 }
 
-export function buildRows(input: RowInput): Row[] {
-  const builder = new Builder(input.root);
-  const turns = new Map(input.turns.map(turn => [turn.turnId, turn]));
-  for (const group of groupByTurn(input, turns)) {
-    builder.startTurn();
-    addTurn(builder, group, turns.get(group.turnId), input);
+type TurnRows = { group: Group; turn?: TurnView; rows: Row[] };
+
+function canReuse(held: TurnRows, group: Group, turn: TurnView | undefined, input: RowInput) {
+  if (held.turn?.startedAt !== turn?.startedAt || held.turn?.endedAt !== turn?.endedAt || held.turn?.stopReason !== turn?.stopReason) return false;
+  if (held.group !== group && (held.group.items.length !== group.items.length || group.items.some((item, i) => item !== held.group.items[i]))) return false;
+  for (const row of held.rows) {
+    if (row.kind === "worked" && row.open !== input.isToggled(row.key)) return false;
+    if (row.kind === "explored" && row.open !== input.isToggled(row.groupKey)) return false;
   }
-  return builder.rows;
+  return true;
+}
+
+function appendRows(builder: Builder, rows: Row[]) {
+  const first = rows[0];
+  if (!first) return;
+  const gap = rowGap(builder.rows.at(-1), first, true);
+  builder.rows.push(first.gap === gap ? first : { ...first, gap });
+  for (let i = 1; i < rows.length; i++) {
+    const row = rows[i];
+    if (row) builder.rows.push(row);
+  }
+}
+
+export function createRowProjector() {
+  let previous: { input: RowInput; groups: Group[]; byFirst: Map<string, TurnRows> } | undefined;
+  return (input: RowInput): Row[] => {
+    const builder = new Builder(input.root);
+    const turns = new Map(input.turns.map(turn => [turn.turnId, turn]));
+    const before = previous?.input;
+    const append = before && input.appendedTo === before.ids && before.item === input.item && before.turns === input.turns;
+    const groups = groupByTurn(input, turns, append ? previous?.groups : undefined);
+    const byFirst = new Map<string, TurnRows>();
+    for (const group of groups) {
+      const key = group.items[0]?.itemId;
+      if (key === undefined) continue;
+      const turn = turns.get(group.turnId);
+      const held = before?.root === input.root ? previous?.byFirst.get(key) : undefined;
+      if (held && canReuse(held, group, turn, input)) {
+        appendRows(builder, held.rows);
+        byFirst.set(key, held);
+        continue;
+      }
+      const start = builder.rows.length;
+      builder.startTurn();
+      addTurn(builder, group, turn, input);
+      if (!group.items.some(isDelegation)) byFirst.set(key, { group, turn, rows: builder.rows.slice(start) });
+    }
+    previous = { input, groups, byFirst };
+    return builder.rows;
+  };
+}
+
+export function buildRows(input: RowInput): Row[] {
+  return createRowProjector()(input);
 }

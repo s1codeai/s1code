@@ -43,8 +43,12 @@ function createRequests(scope: Scope) {
   const approvals = computed(() => approvalsFor(scope.threadId(), scope.envId()).slice(0, 1));
   const mainApproval = () => scope.role === "main" ? approvals()[0] : undefined;
   const sideApproval = () => scope.role === "side" ? approvals()[0] : undefined;
-  const question = computed(() => approvals().length === 0 ? pendingQuestion(scope.itemIds().map(scope.itemForRowLayout)) : undefined);
-  const secret = computed(() => (approvals().length === 0 && !question() ? pendingSecret(scope.itemIds().map(scope.itemForRowLayout)) : undefined));
+  const question = computed(() => {
+    if (approvals().length > 0) return undefined;
+    const pending = pendingQuestion(scope.itemIdsOfKind("question").map(scope.layout));
+    return pending && scope.item(pending.itemId);
+  });
+  const secret = computed(() => (approvals().length === 0 && !question() ? pendingSecret(scope.itemIdsOfKind("secretRequest").map(scope.item)) : undefined));
   const freshAvailable = computed(() => scope.itemIds().length > 0 && approvals().length === 0 && question() === undefined && secret() === undefined);
   const currentId = computed(() => mainApproval()?.requestId ?? question()?.requestId ?? secret()?.itemId);
   const readyId = signal<string>();

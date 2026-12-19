@@ -1,6 +1,6 @@
 import { signal } from "nsh";
 import { t } from "nsh/i18n";
-import type { AnswerView, ItemView, QuestionView } from "../../store/types";
+import type { AnswerView, ItemLayout, ItemView, QuestionView } from "../../store/types";
 
 export type Draft = { selected: string[]; custom: string };
 export type Flow = { index: number; drafts: Record<string, Draft> };
@@ -72,7 +72,7 @@ export function questionTopic(header: string): string {
   return /^question(\s+\d+)?$/i.test(topic) ? "" : topic;
 }
 
-export function pendingQuestion(items: (ItemView | undefined)[]): ItemView | undefined {
+export function pendingQuestion(items: (ItemLayout | undefined)[]): ItemLayout | undefined {
   return items.find((value) => value?.kind === "question" && (value.status === "pending" || value.status === "running"));
 }
 

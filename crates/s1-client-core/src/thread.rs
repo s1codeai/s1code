@@ -1,4 +1,6 @@
 use std::collections::{HashMap, HashSet, VecDeque, hash_map::Entry};
+use std::ops::Range;
+use std::sync::Arc;
 
 use s1_protocol::checkpoint::{Checkpoint, CheckpointFile, CheckpointStatus};
 use s1_protocol::event::{
@@ -65,13 +67,39 @@ impl From<TurnSummary> for TurnState {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TimelineEdit {
+    Insert(Range<usize>),
+    ReplaceTail(usize),
+    Outbox,
+}
+
+impl TimelineEdit {
+    fn merge(self, next: Self) -> Option<Self> {
+        use TimelineEdit::{Insert, Outbox, ReplaceTail};
+        match (self, next) {
+            (Insert(first), Insert(next)) => (first.start..=first.end)
+                .contains(&next.start)
+                .then_some(Insert(first.start..first.end + next.len())),
+            (Outbox, Outbox) => Some(Outbox),
+            (Outbox, Insert(range)) | (Insert(range), Outbox) => Some(ReplaceTail(range.start)),
+            (Outbox, ReplaceTail(start)) | (ReplaceTail(start), Outbox) => Some(ReplaceTail(start)),
+            (ReplaceTail(start), Insert(range)) | (Insert(range), ReplaceTail(start)) => {
+                Some(ReplaceTail(start.min(range.start)))
+            }
+            (ReplaceTail(first), ReplaceTail(next)) => Some(ReplaceTail(first.min(next))),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ThreadChange {
     pub list_changed: bool,
+    pub edit: Option<TimelineEdit>,
     pub queue_changed: bool,
     pub items: Vec<ItemId>,
     pub deltas: Vec<ItemDelta>,
-    pub turns_changed: bool,
+    pub turns_from: Option<usize>,
     pub permissions_changed: bool,
     pub git_progress_changed: bool,
     pub claimed: Vec<Claimed>,
@@ -83,7 +111,7 @@ impl ThreadChange {
         !self.list_changed
             && !self.queue_changed
             && self.items.is_empty()
-            && !self.turns_changed
+            && self.turns_from.is_none()
             && !self.permissions_changed
             && !self.git_progress_changed
             && self.claimed.is_empty()
@@ -111,9 +139,21 @@ impl ThreadChange {
                 self.deltas.push(delta);
             }
         }
-        self.list_changed |= other.list_changed;
+        if other.list_changed {
+            self.edit = if self.list_changed {
+                self.edit
+                    .take()
+                    .zip(other.edit)
+                    .and_then(|(first, next)| first.merge(next))
+            } else {
+                other.edit
+            };
+            self.list_changed = true;
+        }
         self.queue_changed |= other.queue_changed;
-        self.turns_changed |= other.turns_changed;
+        if let Some(start) = other.turns_from {
+            self.turns_from = Some(start.min(self.turns_from.unwrap_or(start)));
+        }
         self.permissions_changed |= other.permissions_changed;
         self.git_progress_changed |= other.git_progress_changed;
         self.claimed.extend(other.claimed);
@@ -121,13 +161,14 @@ impl ThreadChange {
         merge_unique(&mut self.items, other.items);
     }
 
-    pub fn all(items: Vec<ItemId>) -> Self {
+    pub fn all() -> Self {
         Self {
             list_changed: true,
+            edit: None,
             queue_changed: true,
-            items,
+            items: Vec::new(),
             deltas: Vec::new(),
-            turns_changed: true,
+            turns_from: Some(0),
             permissions_changed: false,
             git_progress_changed: true,
             claimed: Vec::new(),
@@ -154,7 +195,7 @@ pub struct ThreadState {
     hidden: usize,
     windowed: bool,
     queued: Vec<Item>,
-    items: HashMap<ItemId, Item>,
+    items: HashMap<ItemId, Arc<Item>>,
     turns: Vec<TurnState>,
     permissions: Vec<PendingPermission>,
     git_progress: VecDeque<GitActionProgressState>,
@@ -244,20 +285,22 @@ impl ThreadState {
         if self.hidden == 0 {
             return None;
         }
-        self.hidden = self.page_start(self.hidden, HistoryWindow::EARLIER);
+        let before = self.hidden;
+        self.hidden = self.page_start(before, HistoryWindow::EARLIER);
         Some(ThreadChange {
             list_changed: true,
-            turns_changed: true,
+            edit: Some(TimelineEdit::Insert(0..before - self.hidden)),
+            turns_from: Some(0),
             ..ThreadChange::default()
         })
     }
 
     pub fn item(&self, id: &ItemId) -> Option<&Item> {
-        self.items.get(id)
+        self.items.get(id).map(Arc::as_ref)
     }
 
     pub fn items(&self) -> impl Iterator<Item = &Item> {
-        self.order.iter().filter_map(|id| self.items.get(id))
+        self.order.iter().filter_map(|id| self.item(id))
     }
 
     pub fn turns(&self) -> &[TurnState] {
@@ -294,7 +337,7 @@ impl ThreadState {
             thread_id,
             last_seq: self.last_seq,
             has_more_before: self.has_more_before,
-            items: self.items().cloned().collect(),
+            items: self.order.iter().map(|id| self.items[id].clone()).collect(),
             turns: self.turns.iter().map(TurnState::summary).collect(),
         })
     }
@@ -347,7 +390,10 @@ impl ThreadState {
                 self.hidden = 0;
                 self.windowed = false;
                 self.order = items.iter().map(|i| i.item_id.clone()).collect();
-                self.items = items.into_iter().map(|i| (i.item_id.clone(), i)).collect();
+                self.items = items
+                    .into_iter()
+                    .map(|i| (i.item_id.clone(), Arc::new(i)))
+                    .collect();
                 self.turns = turns.into_iter().map(TurnState::from).collect();
                 self.last_seq = snapshot_seq;
                 self.has_more_before = has_more;
@@ -358,7 +404,7 @@ impl ThreadState {
                 ThreadChange {
                     claimed,
                     outbox_freed,
-                    ..ThreadChange::all(self.order.clone())
+                    ..ThreadChange::all()
                 }
             }
         }
@@ -392,7 +438,7 @@ impl ThreadState {
         for item in items {
             if let Entry::Vacant(entry) = self.items.entry(item.item_id.clone()) {
                 self.order.push(entry.key().clone());
-                entry.insert(item);
+                entry.insert(Arc::new(item));
             }
         }
         let added_items = self.order.len() - previous_len;
@@ -402,7 +448,9 @@ impl ThreadState {
         }
         ThreadChange {
             list_changed: added_items > 0 || boundary_changed,
-            turns_changed: added_turns > 0,
+            edit: (self.hidden == 0 && (added_items > 0 || boundary_changed))
+                .then_some(TimelineEdit::Insert(0..added_items)),
+            turns_from: (added_turns > 0).then_some(0),
             ..ThreadChange::default()
         }
     }
@@ -428,7 +476,13 @@ impl ThreadState {
                 turn_id,
                 channel,
                 text,
-            } => self.append_delta(item_id, turn_id, channel, text),
+            } => {
+                let mut change = self.append_delta(item_id, turn_id, channel, text);
+                if seq == 0 {
+                    change.deltas.clear();
+                }
+                change
+            }
             ThreadEvent::Permission {
                 permission,
                 outcome,
@@ -454,7 +508,9 @@ impl ThreadState {
     }
 
     fn start_turn(&mut self, turn_id: TurnId, trigger: TurnTrigger, at: Timestamp) -> ThreadChange {
-        if !self.turns.iter().any(|t| t.turn_id == turn_id) {
+        let position = self.turns.iter().rposition(|turn| turn.turn_id == turn_id);
+        let start = position.unwrap_or(self.turns.len());
+        if position.is_none() {
             self.turns.push(TurnState {
                 turn_id,
                 trigger,
@@ -470,7 +526,7 @@ impl ThreadState {
             });
         }
         ThreadChange {
-            turns_changed: true,
+            turns_from: Some(start),
             ..ThreadChange::default()
         }
     }
@@ -482,7 +538,8 @@ impl ThreadState {
         at: Timestamp,
         usage: &Usage,
     ) -> ThreadChange {
-        if let Some(turn) = self.turns.iter_mut().find(|t| &t.turn_id == turn_id) {
+        let position = self.turns.iter().rposition(|t| &t.turn_id == turn_id);
+        if let Some(turn) = position.and_then(|i| self.turns.get_mut(i)) {
             turn.ended_at = Some(at);
             turn.stop_reason = Some(stop_reason);
             turn.context_tokens = usage.context_tokens;
@@ -492,7 +549,7 @@ impl ThreadState {
             turn.model_id.clone_from(&usage.model_id);
         }
         ThreadChange {
-            turns_changed: true,
+            turns_from: Some(position.unwrap_or_default()),
             ..ThreadChange::default()
         }
     }
@@ -527,7 +584,7 @@ impl ThreadState {
         }
         ThreadChange {
             list_changed: removed,
-            turns_changed: removed,
+            turns_from: removed.then_some(0),
             queue_changed,
             ..ThreadChange::default()
         }
@@ -553,23 +610,25 @@ impl ThreadState {
         self.turns.retain(|turn| keep(&turn.turn_id));
         ThreadChange {
             list_changed: before.0 != self.order.len(),
-            turns_changed: before.1 != self.turns.len(),
+            turns_from: (before.1 != self.turns.len()).then_some(0),
             ..ThreadChange::default()
         }
     }
 
     fn apply_checkpoint(&mut self, checkpoint: Checkpoint) -> ThreadChange {
-        let Some(turn) = checkpoint
-            .turn_id
-            .as_ref()
-            .and_then(|id| self.turns.iter_mut().find(|t| &t.turn_id == id))
-        else {
+        let Some((index, turn)) = checkpoint.turn_id.as_ref().and_then(|id| {
+            self.turns
+                .iter_mut()
+                .enumerate()
+                .rev()
+                .find(|(_, t)| &t.turn_id == id)
+        }) else {
             return ThreadChange::default();
         };
         turn.checkpoint_files =
             (checkpoint.status == CheckpointStatus::Ready).then_some(checkpoint.files);
         ThreadChange {
-            turns_changed: true,
+            turns_from: Some(index),
             ..ThreadChange::default()
         }
     }
@@ -593,6 +652,7 @@ impl ThreadState {
             }
             return ThreadChange {
                 list_changed: replaced,
+                edit: replaced.then_some(TimelineEdit::Outbox),
                 queue_changed: true,
                 claimed,
                 outbox_freed,
@@ -608,6 +668,7 @@ impl ThreadState {
         } else if self.precedes_loaded(&item) {
             return ThreadChange {
                 list_changed: replaced,
+                edit: replaced.then_some(TimelineEdit::Outbox),
                 queue_changed,
                 claimed,
                 outbox_freed,
@@ -615,11 +676,20 @@ impl ThreadState {
             };
         }
         let ordinal = item.ordinal;
-        let added = self.items.insert(id.clone(), item).is_none();
-        if added {
-            self.place(id.clone(), ordinal);
-        }
+        let added = self.items.insert(id.clone(), Arc::new(item)).is_none();
+        let at = if added {
+            self.place(id.clone(), ordinal)
+        } else {
+            None
+        };
+        let edit = match (at, replaced) {
+            (Some(index), true) => Some(TimelineEdit::ReplaceTail(index)),
+            (Some(index), false) => Some(TimelineEdit::Insert(index..index + 1)),
+            (None, true) => Some(TimelineEdit::Outbox),
+            (None, false) => None,
+        };
         ThreadChange {
+            edit,
             queue_changed,
             claimed,
             outbox_freed,
@@ -639,7 +709,7 @@ impl ThreadState {
                 .is_some_and(|(ordinal, first)| ordinal < first)
     }
 
-    fn place(&mut self, id: ItemId, ordinal: Option<u64>) {
+    fn place(&mut self, id: ItemId, ordinal: Option<u64>) -> Option<usize> {
         let at = ordinal.map_or(self.order.len(), |ordinal| {
             self.order
                 .iter()
@@ -655,6 +725,7 @@ impl ThreadState {
             self.hidden += 1;
         }
         self.order.insert(at, id);
+        at.checked_sub(self.hidden)
     }
 
     fn append_delta(
@@ -665,6 +736,7 @@ impl ThreadState {
         text: String,
     ) -> ThreadChange {
         if let Some(item) = self.items.get_mut(&item_id) {
+            let item = Arc::make_mut(item);
             if let ItemBody::AgentMsg { text: acc } | ItemBody::Thought { text: acc, .. } =
                 &mut item.body
             {
@@ -789,6 +861,86 @@ mod tests {
     }
 
     #[test]
+    fn cache_capture_shares_the_item_until_a_late_delta_updates_it() {
+        let mut state = ThreadState::new("thr_cache".into());
+        let turn = TurnId::from_raw("turn");
+        let item = msg("answer", &turn, "original");
+        let id = item.item_id.clone();
+        state.apply(1, ThreadEvent::for_item(item));
+        let snapshot = state.cached().unwrap();
+        let held: &Item = &snapshot.items[0];
+        assert!(std::ptr::eq(held, state.item(&id).unwrap()));
+        state.apply(
+            2,
+            ThreadEvent::AgentDelta {
+                item_id: id.clone(),
+                turn_id: turn,
+                channel: DeltaChannel::Message,
+                text: " text".to_owned(),
+            },
+        );
+        assert!(matches!(&held.body, ItemBody::AgentMsg { text } if text == "original"));
+        assert!(
+            matches!(&state.item(&id).unwrap().body, ItemBody::AgentMsg { text } if text == "original text")
+        );
+    }
+
+    #[test]
+    fn coalesced_insertions_describe_only_a_contiguous_span_in_the_final_order() {
+        let mut state = ThreadState::default();
+        let turn = "turn".into();
+        let mut write = |seq, ordinal| {
+            let mut item = msg(&format!("i{ordinal}"), &turn, "answer");
+            item.ordinal = Some(ordinal);
+            state.apply(seq, ThreadEvent::for_item(item))
+        };
+        write(1, 1);
+        write(2, 3);
+        let mut tail = write(3, 4);
+        tail.merge(write(4, 6));
+        tail.merge(write(5, 5));
+        tail.merge(write(6, 4));
+        assert_eq!(tail.edit, Some(TimelineEdit::Insert(2..5)));
+        tail.merge(write(7, 2));
+        assert!(tail.list_changed);
+        assert_eq!(tail.edit, None);
+        tail.merge(write(8, 7));
+        assert_eq!(tail.edit, None);
+        let mut changes = write(9, 1);
+        changes.merge(write(10, 8));
+        assert_eq!(changes.edit, Some(TimelineEdit::Insert(7..8)));
+        changes.merge(ThreadChange::all());
+        assert_eq!(changes.edit, None);
+    }
+
+    #[test]
+    fn a_batch_rewrites_only_the_affected_outbox_and_turn_suffixes() {
+        let mut change = ThreadChange {
+            list_changed: true,
+            edit: Some(TimelineEdit::Outbox),
+            turns_from: Some(12),
+            ..ThreadChange::default()
+        };
+        for (edit, turn) in [
+            (TimelineEdit::Insert(10_000..10_001), 13),
+            (TimelineEdit::ReplaceTail(9_999), 11),
+            (TimelineEdit::Outbox, 15),
+        ] {
+            change.merge(ThreadChange {
+                list_changed: true,
+                edit: Some(edit),
+                turns_from: Some(turn),
+                ..ThreadChange::default()
+            });
+        }
+        assert_eq!(change.edit, Some(TimelineEdit::ReplaceTail(9_999)));
+        assert_eq!(change.turns_from, Some(11));
+        change.merge(ThreadChange::all());
+        assert_eq!(change.edit, None);
+        assert_eq!(change.turns_from, Some(0));
+    }
+
+    #[test]
     fn an_item_learned_late_takes_the_place_its_ordinal_gives_it() {
         let turn = TurnId::from_raw("trn_1");
         let placed = |id: &str, ordinal| Item {
@@ -808,12 +960,14 @@ mod tests {
         let mut state = ThreadState::default();
         state.apply_subscription(window(true));
         state.apply(33, ThreadEvent::for_item(placed("d", 32)));
-        state.apply(34, ThreadEvent::for_item(placed("c", 31)));
+        let late = state.apply(34, ThreadEvent::for_item(placed("c", 31)));
+        assert_eq!(late.edit, Some(TimelineEdit::Insert(2..3)));
         let settled = state.apply(35, ThreadEvent::for_item(placed("plan", 5)));
         assert!(!settled.list_changed);
         assert!(state.item(&ItemId::from_raw("plan")).is_none());
         assert_eq!(ids(&state), ["a", "b", "c", "d"]);
-        state.prepend_history(vec![placed("plan", 5)], vec![], false);
+        let page = state.prepend_history(vec![placed("plan", 5)], vec![], false);
+        assert_eq!(page.edit, Some(TimelineEdit::Insert(0..1)));
         assert_eq!(ids(&state), ["plan", "a", "b", "c", "d"]);
         state.apply(36, ThreadEvent::for_item(msg("old-host", &turn, "")));
         assert_eq!(ids(&state).last().map(String::as_str), Some("old-host"));
@@ -851,6 +1005,13 @@ mod tests {
         assert_eq!(second.items, vec![id.clone()]);
         assert!(
             matches!(&state.item(&id).unwrap().body, ItemBody::AgentMsg { text } if text == "Hello")
+        );
+        let unsequenced = state.apply(0, delta("!"));
+        assert_eq!(unsequenced.items, std::slice::from_ref(&id));
+        assert_eq!(unsequenced.delta(&id), None);
+        assert_eq!(state.last_seq, 2);
+        assert!(
+            matches!(&state.item(&id).unwrap().body, ItemBody::AgentMsg { text } if text == "Hello!")
         );
         let done = state.apply(
             5,
@@ -948,12 +1109,15 @@ mod tests {
         assert_eq!(state.visible_ids()[0].as_str(), "m100");
         assert_eq!(state.item_ids().len(), 110);
         assert!(state.has_earlier());
-        state.apply(
+        let arrival = state.apply(
             221,
             ThreadEvent::for_item(msg("answer", &TurnId::from_raw("t109"), "answer")),
         );
+        assert_eq!(arrival.edit, Some(TimelineEdit::Insert(10..11)));
         assert_eq!(state.visible_ids().len(), 11);
-        assert!(state.reveal_earlier().unwrap().list_changed);
+        let earlier = state.reveal_earlier().unwrap();
+        assert!(earlier.list_changed);
+        assert_eq!(earlier.edit, Some(TimelineEdit::Insert(0..40)));
         assert_eq!(state.visible_ids()[0].as_str(), "m60");
         assert_eq!(state.visible_turns().len(), 50);
         assert!(state.reveal_earlier().is_some());
@@ -1130,7 +1294,7 @@ mod tests {
             false,
         );
         assert!(change.list_changed);
-        assert!(change.turns_changed);
+        assert!(change.turns_from.is_some());
         let turns: Vec<&str> = state.turns().iter().map(|t| t.turn_id.as_str()).collect();
         assert_eq!(turns, vec!["trn_1", "trn_2"]);
         assert_eq!(state.turns()[0].ended_at, Some(150));
@@ -1170,7 +1334,7 @@ mod tests {
                 turn_ids: vec![old, new],
             },
         );
-        assert!(change.list_changed && change.turns_changed);
+        assert!(change.list_changed && change.turns_from.is_some());
         assert_eq!(
             state.item_ids(),
             [ItemId::from_raw("itm_first"), ItemId::from_raw("itm_0")]
@@ -1267,14 +1431,14 @@ mod tests {
                 checkpoint: checkpoint(CheckpointStatus::Ready, None),
             },
         );
-        assert!(!baseline.turns_changed);
+        assert!(baseline.turns_from.is_none());
         let ready = state.apply(
             3,
             ThreadEvent::Checkpoint {
                 checkpoint: checkpoint(CheckpointStatus::Ready, Some(turn.clone())),
             },
         );
-        assert!(ready.turns_changed);
+        assert!(ready.turns_from.is_some());
         assert_eq!(state.turns()[0].checkpoint_files, Some(vec![file.clone()]));
         state.apply(
             4,
@@ -1329,7 +1493,7 @@ mod tests {
                 turn_ids: vec![dropped],
             },
         );
-        assert!(change.list_changed && change.turns_changed);
+        assert!(change.list_changed && change.turns_from.is_some());
         let ids: Vec<&str> = state.item_ids().iter().map(|id| id.as_str()).collect();
         assert_eq!(ids, ["itm_a"]);
         let turns: Vec<&str> = state.turns().iter().map(|t| t.turn_id.as_str()).collect();

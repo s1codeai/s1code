@@ -4,9 +4,10 @@ import { toggled } from "../../lib/collections";
 const expanded = signal<Map<string, Set<string>>>(new Map());
 const lastToggle = signal<{ threadId: string; key: string; serial: number } | null>(null);
 
+export const expandedKeys = (threadId: string | null) => threadId ? expanded().get(threadId) : undefined;
+
 export function isExpanded(threadId: string | null, key: string): boolean {
-  if (!threadId) return false;
-  return expanded().get(threadId)?.has(key) ?? false;
+  return expandedKeys(threadId)?.has(key) ?? false;
 }
 
 export function toggleExpanded(threadId: string | null, key: string) {

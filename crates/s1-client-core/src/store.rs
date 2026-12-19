@@ -2,7 +2,6 @@ use std::collections::BTreeMap;
 
 use s1_protocol::ErrorCode;
 use s1_protocol::attachment::Attachment;
-use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::{ItemId, ProjectId, ThreadId};
 use s1_protocol::model::{ThreadStatus, ThreadSummary};
 use s1_protocol::ops::{
@@ -249,8 +248,8 @@ impl ClientStore {
     }
 
     fn forget_thread(&mut self, thread_id: ThreadId) -> Option<(ThreadId, ThreadChange)> {
-        let state = self.threads.remove(&thread_id)?;
-        Some((thread_id, ThreadChange::all(state.item_ids().to_vec())))
+        self.threads.remove(&thread_id)?;
+        Some((thread_id, ThreadChange::all()))
     }
 
     pub fn reset_env(&mut self, snapshot: EnvSnapshot) -> FrameChange {
@@ -308,26 +307,6 @@ impl ClientStore {
         FrameChange { threads, env }
     }
 
-    pub fn removed_threads(&self, frame: &EventFrame) -> Vec<ThreadId> {
-        frame
-            .env_event()
-            .map(|event| self.removed_by(&event))
-            .unwrap_or_default()
-    }
-
-    fn removed_by(&self, event: &EnvEvent) -> Vec<ThreadId> {
-        match event {
-            EnvEvent::ThreadRemoved { thread_id } => vec![thread_id.clone()],
-            EnvEvent::ProjectRemoved { project_id } => self
-                .env
-                .threads()
-                .filter(|t| &t.project_id == project_id)
-                .map(|t| t.thread_id.clone())
-                .collect(),
-            _ => Vec::new(),
-        }
-    }
-
     pub fn cached_thread(&self, id: &ThreadId) -> Option<CachedThread> {
         self.threads.get(id)?.cached()
     }
@@ -349,15 +328,10 @@ impl ClientStore {
     pub fn apply_frame(&mut self, frame: &EventFrame) -> FrameChange {
         let mut change = FrameChange::default();
         if let Some(env_event) = frame.env_event() {
-            let removed = self.removed_by(&env_event);
             change.env = self.env.apply(frame.seq, env_event);
-            if change.env.thread_list {
-                for thread_id in removed {
-                    if self.env.thread(&thread_id).is_none()
-                        && let Some(forgotten) = self.forget_thread(thread_id)
-                    {
-                        change.threads.push(forgotten);
-                    }
+            for id in &change.env.removed_threads {
+                if let Some(forgotten) = self.forget_thread(id.clone()) {
+                    change.threads.push(forgotten);
                 }
             }
         } else if let Some((thread_id, thread_event)) = frame.thread_event() {
@@ -500,6 +474,7 @@ mod tests {
             },
         );
         assert!(replaced.thread(&thread).unwrap().list_changed);
+        assert!(replaced.thread(&thread).unwrap().items.is_empty());
         assert_eq!(store.thread(&thread).unwrap().item_ids().len(), 1);
         assert_eq!(store.thread(&thread).unwrap().last_seq, 9);
         let load = |cursor: &str| ThreadHistoryParams {
@@ -613,7 +588,7 @@ mod tests {
 
         let long = ThreadId::from_raw("thr_long");
         let turn_id = TurnId::from_raw("trn_long");
-        let items = (0..200)
+        let items: Vec<_> = (0..200)
             .map(|n| Item {
                 item_id: ItemId::from_raw(format!("itm_{n}")),
                 turn_id: turn_id.clone(),
@@ -630,7 +605,7 @@ mod tests {
             thread_id: long.clone(),
             last_seq: 9,
             has_more_before: false,
-            items,
+            items: items.into_iter().map(std::sync::Arc::new).collect(),
             turns: Vec::new(),
         });
         assert_eq!(opened.thread(&long).unwrap().visible_ids().len(), 75);
@@ -689,8 +664,9 @@ mod tests {
                 thread_id: gone.clone(),
             },
         ));
+        assert_eq!(removed.env.removed_threads, std::slice::from_ref(&gone));
         let invalidated = removed.thread(&gone).unwrap();
-        assert!(invalidated.list_changed && invalidated.turns_changed);
+        assert!(invalidated.list_changed && invalidated.turns_from.is_some());
         assert!(store.thread(&gone).is_none());
         assert!(store.thread(&kept).is_some());
 
@@ -703,6 +679,7 @@ mod tests {
             },
         ));
         assert!(change.env.permissions);
+        assert_eq!(change.env.removed_threads, [gone.clone(), kept.clone()]);
         assert!(store.thread(&gone).is_none());
         assert!(store.thread(&kept).is_none());
     }
@@ -715,12 +692,14 @@ mod tests {
         store.apply_frame(&upserted(&kept, 5, ThreadStatus::Idle));
         store.apply_frame(&turn(&kept, 1, None));
         store.apply_frame(&turn(&gone, 1, None));
-        let stale = store.apply_frame(&EventFrame::env(
+        let stale_frame = EventFrame::env(
             4,
             &EnvEvent::ThreadRemoved {
                 thread_id: kept.clone(),
             },
-        ));
+        );
+        let stale = store.apply_frame(&stale_frame);
+        assert!(stale.env.removed_threads.is_empty());
         assert!(stale.threads.is_empty());
         assert!(store.thread(&kept).is_some());
 
@@ -739,7 +718,7 @@ mod tests {
             desktop_update: None,
         });
         let pruned = reset.thread(&gone).unwrap();
-        assert!(pruned.list_changed && pruned.turns_changed);
+        assert!(pruned.list_changed && pruned.turns_from.is_some());
         assert!(reset.thread(&kept).is_none());
         assert!(store.thread(&gone).is_none());
         assert!(store.thread(&kept).is_some());

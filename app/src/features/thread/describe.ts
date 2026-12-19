@@ -3,7 +3,7 @@ import { formatDuration, formatWholeSeconds, joinParts, slot, splitAtSlot, tn } 
 import { currentThread } from "../../store/selection";
 import { threadOf } from "../../store/session";
 import { plainContextText } from "../../store/threads";
-import type { ActionCode, ApprovalView, DelegationStatus, ItemView, SecretStatus, SystemCode, ThreadView } from "../../store/types";
+import type { ActionCode, ApprovalView, DelegationStatus, ItemLayout, ItemView, SecretStatus, SystemCode, ThreadView } from "../../store/types";
 import { agentName } from "../../shared/names";
 import { canKeepLive, isLive, traceNames } from "./rows";
 import { baseName, relativePath } from "./paths";
@@ -68,13 +68,13 @@ function systemText(code: SystemCode | null | undefined): string {
   return code ? systemTexts[code]() : t("system.unknown");
 }
 
-export function childFor(item: ItemView): ThreadView | undefined {
+export function childFor(item: ItemLayout): ThreadView | undefined {
   return item.childThreadId ? threadOf(item.childThreadId) : undefined;
 }
 
 export type SubagentStatus = DelegationStatus | "dispatched";
 
-export function childStatus(item?: ItemView, child = item && childFor(item)): SubagentStatus {
+export function childStatus(item?: ItemLayout, child = item && childFor(item)): SubagentStatus {
   if (item?.status === "failed" || item?.status === "cancelled") return item.status;
   const status = item?.taskStatus;
   if (status === "completed" || status === "failed" || status === "cancelled" || status === "interrupted") return status;
@@ -89,16 +89,19 @@ export function childStatus(item?: ItemView, child = item && childFor(item)): Su
 
 const activeStatuses = new Set<SubagentStatus>(["queued", "starting", "running", "waiting"]);
 
-export function subagentActive(item: ItemView): boolean {
+export function subagentActive(item: ItemLayout): boolean {
   return activeStatuses.has(childStatus(item));
 }
 
 function firstLine(text: string): string {
-  return text.split("\n").find((line) => line.trim().length > 0)?.trim() ?? "";
+  return /\S[^\n]*/.exec(text)?.[0].trimEnd() ?? "";
 }
 
 export function thoughtLine(text: string): string {
-  const heading = Array.from(text.matchAll(/^\*\*(.+?)\*\*\s*$/gm)).at(-1)?.[1]?.trim();
+  let heading: string | undefined;
+  if (text.includes("**")) {
+    for (const match of text.matchAll(/^\*\*(.+?)\*\*\s*$/gm)) heading = match[1]?.trim();
+  }
   if (heading) return heading;
   const line = firstLine(text).replace(/^#+\s+/, "");
   return /^.+?[.!?。！？](?=\s|$)/.exec(line)?.[0] ?? line;
@@ -344,7 +347,7 @@ const categories: Record<Category, { priority: number; label: (count: number) =>
   userMsg: { priority: 2, label: count => tn("explore.messages", count) },
 };
 
-function category(item: ItemView): Category {
+function category(item: ItemLayout): Category {
   switch (item.kind) {
     case "thought": case "plan": case "question": case "system": case "userMsg": return item.kind;
     case "secretRequest": return "secret";
@@ -359,7 +362,7 @@ function category(item: ItemView): Category {
   }
 }
 
-function actionCount(kind: Category, items: ItemView[], root?: string): number {
+function actionCount(kind: Category, items: ItemLayout[], root?: string): number {
   if (kind !== "edit" && kind !== "read") return items.length;
   const files = new Set<string>();
   let unnamed = 0;
@@ -371,14 +374,14 @@ function actionCount(kind: Category, items: ItemView[], root?: string): number {
   return files.size + unnamed;
 }
 
-function activeItem(items: ItemView[], approval?: ApprovalView, tail = false): ItemView | undefined {
+function activeItem<T extends ItemLayout>(items: T[], approval?: ApprovalView, tail = false): T | undefined {
   const waiting = approval && items.find((item) => item.itemId === approval.itemId);
   const last = items.at(-1);
   return waiting ?? items.findLast(item => item.kind !== "plan" && isLive(item)) ??
     (tail && canKeepLive(last) ? last : undefined);
 }
 
-export function workedSummary(items: ItemView[], root?: string): string | undefined {
+export function workedSummary(items: ItemLayout[], root?: string): string | undefined {
   const files = new Set<string>();
   let commands = 0;
   for (const item of items) {
@@ -393,12 +396,15 @@ export function workedSummary(items: ItemView[], root?: string): string | undefi
   return commands ? joinParts([changed, tn("explore.commands", commands)]) : changed;
 }
 
-export function exploredSummary(items: ItemView[], approval?: ApprovalView, tail = false, open = false, root?: string): StepText {
+export function exploredSummary<T extends ItemLayout>(
+  items: T[], detail: (item: T) => ItemView | undefined, approval?: ApprovalView, tail = false, open = false, root?: string,
+): StepText {
   const active = activeItem(items, approval, tail);
   const waiting = approval !== undefined && active !== undefined && active.itemId === approval.itemId;
 
-  if (active && !open) {
-    const label = describeItem(active, waiting ? approval : undefined, false, tail, { root, names: traceNames(items, root) });
+  const current = active && !open ? detail(active) : undefined;
+  if (current) {
+    const label = describeItem(current, waiting ? approval : undefined, false, tail, { root, names: traceNames(items, root) });
     return { ...label, expandable: true };
   }
   if (active && (waiting || isLive(active))) {
@@ -411,7 +417,7 @@ export function exploredSummary(items: ItemView[], approval?: ApprovalView, tail
     };
   }
   const tools = items.filter((item) => item.kind !== "thought");
-  const groups = new Map<Category, ItemView[]>();
+  const groups = new Map<Category, ItemLayout[]>();
   for (const item of tools.length > 0 ? tools : items) {
     const key = category(item);
     const group = groups.get(key);

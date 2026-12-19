@@ -1,11 +1,23 @@
 import { expect, test } from "nsh/test";
 import type { ScrollEvent } from "nsh";
 import type { Row } from "./rows";
-import { followsEnd, jumpToEnd, jumpToMessage, openingRowSize, outputFloor, readingOffset } from "./reading";
+import { followsEnd, jumpToEnd, jumpToMessage, openingRowSize, outputFloor, readingOffset, shiftWithinRow } from "./reading";
 
 function scroll(y: number, height = 1000): ScrollEvent {
   return { offset: { x: 0, y }, size: { width: 400, height: 400 }, contentSize: { width: 400, height }, zoomScale: 1 };
 }
+
+test("scrolling inside one measured row needs no new measurement until its boundary or layout changes", () => {
+  const reading = { offset: 20, height: 80, event: scroll(100) };
+  expect(shiftWithinRow(reading, scroll(118))).toBe(38);
+  expect(shiftWithinRow(reading, scroll(80))).toBe(0);
+  expect(shiftWithinRow(reading, scroll(79))).toBeUndefined();
+  expect(shiftWithinRow(reading, scroll(160))).toBeUndefined();
+  expect(shiftWithinRow(reading, scroll(110, 1010))).toBeUndefined();
+  expect(shiftWithinRow(reading, { ...scroll(110), size: { width: 500, height: 400 } })).toBeUndefined();
+  expect(shiftWithinRow({ ...reading, event: scroll(600) }, scroll(590))).toBeUndefined();
+  expect(shiftWithinRow({ offset: 20 }, scroll(100))).toBeUndefined();
+});
 
 test("a list reporting its initial top before landing at the end does not save a reading at zero", () => {
   expect(followsEnd(undefined, scroll(0), true)).toBe(true);

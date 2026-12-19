@@ -15,8 +15,8 @@ import { errorStatus, StatusLine } from "../../ui/Status";
 import { rememberRecent } from "../../lib/collections";
 import { latest, watch } from "../../lib/reactive";
 import { rootOf, threadKey } from "../../store/session";
-import { distanceToEnd, endSlack, estimatedRow, openingRowSize, followsEnd, jumpToEnd, jumpToMessage, readingOffset } from "./reading";
-import { isExpanded, lastToggled } from "./expanded";
+import { distanceToEnd, endSlack, estimatedRow, openingRowSize, followsEnd, jumpToEnd, jumpToMessage, readingOffset, shiftWithinRow } from "./reading";
+import { expandedKeys, lastToggled } from "./expanded";
 import { AgentText } from "./AgentText";
 import { Bubble, QueuedBubble } from "./Bubble";
 import { WorktreeSetup } from "./WorktreeSetup";
@@ -24,7 +24,7 @@ import { PlanCard } from "./PlanCard";
 import { HtmlRenderBlock } from "./HtmlRenderBlock";
 import { activeAnchor, anchorsOf, NavRail, type Anchor } from "./NavRail";
 import { subagentActive } from "./describe";
-import { buildRows, queuedRows, type Gap, type Row } from "./rows";
+import { createRowProjector, queuedRows, type Gap, type Row } from "./rows";
 import { scopedTestId, ThreadScopeContext, type ThreadScope } from "./scope";
 import { SubagentGroup, SubagentRow } from "./Subagents";
 import { ContextRule, ExploredStep, ItemStep, MediaStep, ThinkingStep, WorkedStep, WorkingStep } from "./Steps";
@@ -32,7 +32,7 @@ import { ContextRule, ExploredStep, ItemStep, MediaStep, ThinkingStep, WorkedSte
 type RowOf<K extends Row["kind"]> = Extract<Row, { kind: K }>;
 
 type RowViews = Map<string, () => ViewRef | undefined>;
-type Reading = { key: string; index: number; offset: number };
+type Reading = { key: string; index: number; offset: number; event?: ScrollEvent; height?: number };
 const positions = new Map<string, Reading>();
 
 const prefetchScreens = 1.25;
@@ -147,26 +147,33 @@ function RowView(props: {
 
 export function Conversation() {
   const scope = ThreadScopeContext();
+  const root = computed(() => rootOf(scope.thread()));
   const hasSetup = computed(() => Boolean(scope.thread()?.worktreeSetup));
-  const rows = computed(() => {
-    const turns = scope.turns();
-    const timeline = buildRows({
-      ids: scope.itemIds(),
-      item: scope.itemForRowLayout,
-      turns,
-      root: rootOf(scope.thread()),
-      isToggled: (key) => isExpanded(scope.threadId(), key),
+  const project = createRowProjector();
+  const expanded = computed(() => expandedKeys(scope.threadId()));
+  const timeline = computed(() => {
+    const open = expanded();
+    const rows = project({
+      ...scope.rowItems(),
+      turns: scope.turns(),
+      root: root(),
+      isToggled: (key) => open?.has(key) ?? false,
       delegationActive: subagentActive,
     });
     if (hasSetup()) {
-      const bubble = timeline.findIndex((row) => row.kind === "bubble");
-      timeline.splice(bubble < 0 ? timeline.length : bubble + 1, 0, {
+      const bubble = rows.findIndex((row) => row.kind === "bubble");
+      rows.splice(bubble < 0 ? rows.length : bubble + 1, 0, {
         kind: "worktreeSetup", key: "worktree-setup", gap: bubble < 0 ? 0 : 4,
       });
     }
-    return [...timeline, ...queuedRows(scope.queued(), timeline.length > 0)];
+    return rows;
   });
-  const anchors = computed(() => anchorsOf(rows()));
+  const rows = computed(() => {
+    const history = timeline();
+    const pending = scope.queued();
+    return pending.length ? history.concat(queuedRows(pending, history.length > 0)) : history;
+  });
+  const anchors = computed<Anchor[]>((previous: Anchor[] | undefined) => anchorsOf(timeline(), previous));
   const bubbleKeys = () => untracked(rows).filter((row) => row.kind === "bubble").map((row) => row.key);
   let sent = { thread: untracked(scope.selection), loaded: untracked(rows).length > 0, keys: new Set(bubbleKeys()) };
   watch(() => [scope.selection(), rows()] as const, ([thread, list]) => {
@@ -188,7 +195,7 @@ export function Conversation() {
   let list: ListRef | null = null;
   let viewport = 0;
   let lastScroll: ScrollSample | undefined;
-  let reading: (Reading & { event?: ScrollEvent }) | undefined;
+  let reading: Reading | undefined;
   let restore: Reading | undefined;
   let settling = false;
   const measure = latest();
@@ -208,7 +215,7 @@ export function Conversation() {
   const fill = pending();
   const fillWindow = () => {
     const history = scope.history();
-    if (!history?.canPrefetch() || !follow()) return;
+    if (!history?.canPrefetch() || !follow() || visible().first > 0 || visible().last + 1 < rows().length) return;
     fill.frame(() => {
       if (!list || settling || !follow() || history !== scope.history()) return;
       const items = rows();
@@ -231,26 +238,41 @@ export function Conversation() {
   const prefetch = () => {
     if (settling || !scrollingBack || (!lastScroll?.nearStart && (lastScroll || untracked(visible).first > 0))) return;
     scrollingBack = false;
-    void scope.history()?.load(true);
+    const history = scope.history();
+    if (history?.canPrefetch()) void history.load(true);
   };
-  const track = () => {
+  const remember = (row: Row, next: Reading) => {
+    reading = next;
+    atMessageStart.set(row.kind === "bubble" && Math.abs(next.offset) <= endSlack);
+    if (current && !untracked(follow)) rememberRecent(positions, current, next, 50);
+  };
+  const track = (scrolling = false) => {
     if (settling || restore || !list) return;
-    const fresh = measure();
     const items = untracked(rows);
     const event = lastScroll?.event;
-    const first = items[untracked(visible).first]?.key;
-    const needsAnchor = !reading?.event || reading.key !== first || distanceToEnd(reading.event) <= endSlack
-      || reading.event.contentSize.height !== event?.contentSize.height;
+    const index = untracked(visible).first;
+    const top = items[index];
+    const first = top?.key;
+    if (scrolling && top && event && reading?.key === first && reading?.index === index && !untracked(follow)) {
+      const offset = shiftWithinRow(reading, event);
+      if (offset !== undefined) {
+        measure();
+        remember(top, { ...reading, offset, event });
+        return;
+      }
+    }
+    const needsAnchor = !reading?.height || !reading.event || reading.key !== first || distanceToEnd(reading.event) <= endSlack
+      || reading.event.contentSize.height !== event?.contentSize.height || reading.event.size.width !== event?.size.width;
+    const fresh = measure();
     const view = needsAnchor && !untracked(follow) && first ? views.get(first)?.() : undefined;
     void Promise.all([list.measureScrollPosition(), view && list.measure(), view && view.measure()]).then(([position, pane, cell]) => {
       if (!fresh() || !position) return;
       const row = items[position.index];
       if (!row) return;
-      atMessageStart.set(row.kind === "bubble" && Math.abs(position.offset) <= endSlack);
       const shown = row.key === first && pane && cell ? pane.pagePosition.y - cell.pagePosition.y : undefined;
       const offset = readingOffset(position.offset, reading?.key === row.key ? reading : undefined, event, shown);
-      reading = { index: position.index, offset, key: row.key, event };
-      if (current && !untracked(follow)) rememberRecent(positions, current, reading, 50);
+      const height = row.key === first && cell ? cell.bounds.size.height : undefined;
+      remember(row, { index: position.index, offset, key: row.key, event, height });
     });
   };
   const place = (index: number, offset: number) => list?.scrollToIndex({ index, viewOffset: -offset, animated: false });
@@ -276,7 +298,7 @@ export function Conversation() {
       away.set(false);
       pin(!restore);
     }
-    if (changed || !lastCount) rowSize.set(openingRowSize(items, (key) => scope.itemForRowLayout(key)?.text));
+    if (changed || !lastCount) rowSize.set(openingRowSize(items, (key) => scope.item(key)?.text));
     const sentHere = sends !== lastSent;
     lastSent = sends;
     if (sentHere) {
@@ -390,10 +412,14 @@ export function Conversation() {
         onScrollDragStart={() => { restore = undefined; if (above()) { scrollingBack = true; pin(false); } }}
         onViewableItemsChange={({ viewableItems }) => {
           if (viewableItems.length === 0) return;
-          const indexes = viewableItems.map((token) => token.index);
-          const first = Math.min(...indexes);
-          const last = Math.max(...indexes);
-          visible.set({ first, last });
+          let first = Infinity;
+          let last = 0;
+          for (const token of viewableItems) {
+            first = Math.min(first, token.index);
+            last = Math.max(last, token.index);
+          }
+          const previous = untracked(visible);
+          if (first !== previous.first || last !== previous.last) visible.set({ first, last });
           const event = lastScroll?.event;
           if (first > 0) above.set(true);
           else if (!event || event.offset.y <= endSlack) above.set(false);
@@ -414,8 +440,9 @@ export function Conversation() {
           }
           above.set(event.offset.y > 1);
           below.set(remaining > 1);
-          track();
+          track(true);
         }}
+        onScrollEnd={() => track()}
         contentClass="pt-4 pb-14"
         class="flex-1"
       >

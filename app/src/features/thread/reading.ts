@@ -36,6 +36,17 @@ export function outputFloor(last: ScrollEvent | undefined, event: ScrollEvent, h
 
 const reached = ({ offset, size, contentSize }: ScrollEvent) => Math.max(0, Math.min(offset.y, contentSize.height - size.height));
 
+export function shiftWithinRow(
+  last: { offset: number; event?: ScrollEvent; height?: number },
+  event: ScrollEvent,
+): number | undefined {
+  const before = last.event;
+  if (!before || !last.height || before.size.width !== event.size.width || before.size.height !== event.size.height ||
+    before.contentSize.height !== event.contentSize.height || distanceToEnd(before) <= endSlack) return undefined;
+  const offset = last.offset + reached(event) - reached(before);
+  return offset >= 0 && offset < last.height ? offset : undefined;
+}
+
 export function readingOffset(
   measured: number,
   last: { offset: number; event?: ScrollEvent } | undefined,

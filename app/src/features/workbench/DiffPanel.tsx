@@ -61,12 +61,13 @@ import { FilePanelError, FilePanelLoading } from "./FileView";
 import { refreshGitState } from "./git";
 import { GitActions } from "./GitActions";
 import { SelectionMenu } from "./SelectionMenu";
-import { diffRecord } from "./selection";
+import { diffSelection } from "./selection";
 import { trackSelection } from "./selectionState";
 import { CopyIconButton } from "../../shared/CopyButton";
 
 function ScopeMenu(props: { retry: () => void }) {
-  const turns = () => panelTurns();
+  const turns = computed(panelTurns);
+  const turnNumbers = computed(() => new Map(currentTurns().map((turn, index) => [turn.turnId, index + 1])));
   const commits = () => history()?.commits ?? [];
   return (
     <Menu label={t("diff.scope.label")} width="narrow" trigger={<MenuTrigger variant="toolbar" label={scopeLabel()} testID="diff-scope-trigger" />}>
@@ -81,7 +82,7 @@ function ScopeMenu(props: { retry: () => void }) {
           <Each of={[...turns()].reverse()}>
             {(id) => (
               <MenuItem
-                label={t("diff.scope.turnNumber", { n: String(currentTurns().findIndex((turn) => turn.turnId === id()) + 1) })}
+                label={t("diff.scope.turnNumber", { n: String(turnNumbers().get(id())) })}
                 checkable
                 checked={scope() === "turn" && turnId() === id()}
                 onSelect={() => requestDiffScope("turn", id())}
@@ -250,14 +251,17 @@ function FileHeader(props: { file: DiffFile; onToggle: () => void }) {
 
 export function DiffPanel(props: { width: number }) {
   const range = signal<DiffLineRange | null>(null);
-  const selection = () => {
-    const lines = range();
-    return lines ? diffRecord(fullPatch(), files().map((file) => file.path), lines) : null;
-  };
-  trackSelection(() => "changes", selection);
   const view = signal<DiffViewRef | null>(null);
   const files = signal<DiffFile[]>([]);
+  const paths = computed(() => files().map(file => file.path));
+  const record = computed(() => diffSelection(fullPatch()));
+  const selection = computed(() => {
+    const lines = range();
+    return lines ? record()(paths(), lines) : null;
+  });
+  trackSelection(() => "changes", selection);
   let lastKey = "";
+  let lastPatch = "";
   let lastMenuKey = "";
   const fileListLoad = latest();
   let fileScope: string | null = null;
@@ -285,11 +289,12 @@ export function DiffPanel(props: { width: number }) {
     ref.scrollToFile(path);
   };
   watch(diffRequest, (target) => {
-    if (!target || target.key === lastKey) return;
+    if (!target || (target.key === lastKey && target.patch === lastPatch)) return;
     lastKey = target.key;
+    lastPatch = target.patch;
     load(target.thread);
   });
-  watch(computed(fullPatch), () => range.set(null));
+  watch(fullPatch, () => range.set(null));
   const reloadMenus = () => {
     const target = menuRequest();
     if (target) loadMenus(target);
@@ -299,13 +304,15 @@ export function DiffPanel(props: { width: number }) {
     lastMenuKey = target.key;
     loadMenus(target);
   });
-  const targetPath = () => {
+  const targetPath = computed(() => {
     const file = selectedFile();
     if (!file || typeof file === "string") return file;
     return scope() === "uncommitted" ? loaded()?.files.find((entry) => entry.status === "conflicted")?.path ?? null : null;
-  };
+  });
+  const scopeKey = computed(diffScopeKey);
+  const collapsedByDefault = computed(() => diffSettings().filesCollapsed);
   watch(() => ({
-    target: targetPath(), patch: fullPatch(), ref: view(), key: diffScopeKey(), collapsed: diffSettings().filesCollapsed,
+    target: targetPath(), patch: fullPatch(), ref: view(), key: scopeKey(), collapsed: collapsedByDefault(),
   }), ({ target, patch, ref, key, collapsed }) => {
     const fresh = fileListLoad();
     if (key !== fileScope || collapsed !== defaultCollapsed) {
@@ -337,7 +344,7 @@ export function DiffPanel(props: { width: number }) {
     refreshGitState(thread);
     load(thread);
   };
-  const tooLarge = () => (loaded()?.files ?? []).filter((file) => file.tooLarge && largeFiles().get(file.path)?.kind !== "loaded");
+  const tooLarge = computed(() => (loaded()?.files ?? []).filter((file) => file.tooLarge && largeFiles().get(file.path)?.kind !== "loaded"));
   const showTree = () => tree().tree && files().length > 0;
   const narrow = () => props.width < 512;
   const allCollapsed = () => files().length > 0 && files().every((file) => file.collapsed);

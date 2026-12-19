@@ -9,8 +9,8 @@ import { PlanList } from "../thread/Steps";
 import { SummaryBody, SummaryLine } from "./DetailsParts";
 
 const currentPlan = computed(() => {
-  const value = mainFeed.itemIds().findLast((id) => mainFeed.itemForRowLayout(id)?.kind === "plan");
-  const plan = value === undefined ? undefined : mainFeed.itemForRowLayout(value);
+  const value = mainFeed.itemIdsOfKind("plan").at(-1);
+  const plan = value === undefined ? undefined : mainFeed.item(value);
   return plan?.entries.length ? plan : undefined;
 });
 

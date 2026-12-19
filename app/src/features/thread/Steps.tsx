@@ -28,7 +28,7 @@ import { CodeText, CommandOutput, DetailFrame, FileHeader, languageOf, ShellComm
 import { DiffBlock, diffText } from "./DiffBlock";
 import { threadImageResolver } from "./images";
 import { relativePath } from "./paths";
-import { itemKey, isProviderFailure } from "./rows";
+import { hasImage, itemKey, isProviderFailure } from "./rows";
 import { browserSettings } from "../workbench/browser/state";
 import { WebLink, WebLinks, outputLinks, remoteLinks } from "./WebLinks";
 import { externalWebLink, openLink } from "./open";
@@ -451,9 +451,13 @@ function stepItems(ids: string[], item: (id: string) => ItemView | undefined) {
 
 export function ExploredStep(props: { rowKey: string; itemIds: string[]; open: boolean; tail: boolean }) {
   const scope = ThreadScopeContext();
-  const values = computed(() => stepItems(props.itemIds, scope.item));
+  const values = computed(() => {
+    const lookup = scope.rowItems().item;
+    return props.itemIds.flatMap(id => lookup(id) ?? []);
+  });
+  const media = computed(() => stepItems(values().filter(hasImage).map(item => item.itemId), scope.item));
   const approval = () => approvals().find((entry) => entry.itemId != null && props.itemIds.includes(entry.itemId));
-  const text = computed(() => exploredSummary(values(), approval(), props.tail, props.open, rootOf(scope.thread())));
+  const text = computed(() => exploredSummary(values(), item => scope.item(item.itemId), approval(), props.tail, props.open, rootOf(scope.thread())));
   return (
     <View>
       <StepLine
@@ -464,7 +468,7 @@ export function ExploredStep(props: { rowKey: string; itemIds: string[]; open: b
         open={props.open}
         onToggle={() => toggleExpanded(scope.threadId(), props.rowKey)}
       />
-      <If when={!props.open}><FoldedImages items={values()} rowKey={props.rowKey} /></If>
+      <If when={!props.open}><FoldedImages items={media()} rowKey={props.rowKey} /></If>
     </View>
   );
 }
@@ -476,8 +480,12 @@ export function MediaStep(props: { rowKey: string; itemIds: string[] }) {
 
 export function WorkedStep(props: { rowKey: string; durationMs: number; stopped: boolean; open: boolean; itemIds: string[] }) {
   const scope = ThreadScopeContext();
-  const values = computed(() => stepItems(props.itemIds, scope.item));
-  const summary = computed(() => props.open ? undefined : workedSummary(values(), rootOf(scope.thread())));
+  const root = computed(() => rootOf(scope.thread()));
+  const summary = computed(() => {
+    if (props.open) return undefined;
+    const lookup = scope.rowItems().item;
+    return workedSummary(props.itemIds.flatMap(id => lookup(id) ?? []), root());
+  });
   return (
     <StepLine
       testID={scopedTestId(scope, "worked")}
@@ -522,16 +530,16 @@ const resetTexts: Record<ContextResetReason, () => string> = {
 function HandoffDetails(props: { itemId: string; sameAgent: boolean }) {
   const scope = ThreadScopeContext();
   const summary = computed(() => {
-    const ids = scope.itemIds();
+    const { ids, item: lookup } = scope.rowItems();
     const paths = new Set<string>();
     let request: ItemView | undefined;
     for (let index = ids.indexOf(props.itemId) - 1; index >= 0; index--) {
       const id = ids[index];
-      const item = id && scope.itemForRowLayout(id);
-      if (!item || (item.kind === "contextReset" && !item.handoffFrom)) break;
+      const item = id && lookup(id);
+      if (!item || (item.kind === "contextReset" && !scope.item(item.itemId)?.handoffFrom)) break;
       if (item.kind === "editDiff" && paths.size < 3) paths.add(relativePath(item.newPath ?? item.path, rootOf(scope.thread())));
       if (item.kind === "userMsg" && !item.wake && item.text.trim().toLowerCase() !== "/compact") {
-        request = item;
+        request = scope.item(item.itemId);
         break;
       }
     }
