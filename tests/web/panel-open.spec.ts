@@ -41,6 +41,13 @@ for (const dirty of [false, true]) {
       void info.promise.then(() => reply({ ...gitInfo, dirty_files: dirtyFiles, has_remote: true, has_upstream: true }));
     }, undefined, dirtyFiles);
     await openSeededThread(page);
+    const action = page.getByTestId("changes-git-action-primary");
+    if (!dirty) {
+      await page.getByTestId("toggle-workbench").click();
+      await page.getByTestId("launch-changes").click();
+      await expect(action).toHaveText("Loading Git actions…");
+      await page.getByTestId("toggle-details").click();
+    }
     await page.getByTestId("tools-expand").click();
     const changes = page.getByTestId("tools-row-changes");
     const primary = page.getByTestId("tools-git-action-primary");
@@ -50,7 +57,10 @@ for (const dirty of [false, true]) {
     else await expect(primary).toHaveCount(0);
     info.resolve();
     if (dirty) await expect(primary).toHaveText("Commit");
-    else await expect(primary).toHaveCount(0);
+    else {
+      await expect(action).toHaveText("Up to date");
+      await expect(primary).toHaveCount(0);
+    }
     expect((await changes.boundingBox())!.y).toBe(top);
   });
 }
