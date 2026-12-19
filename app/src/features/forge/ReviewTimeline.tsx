@@ -137,21 +137,27 @@ export function ReviewTimeline(props: {
   const order = signal<"newest" | "oldest">("newest");
   const filter = signal<"all" | "comments" | "unresolved">("all");
   const expanded = signal(true);
-  const unresolved = () => props.review.activityValue()?.threads.filter((thread) => !thread.resolved).length ?? 0;
-  const commentCount = () => (props.review.activityValue()?.comments.filter(meaningful).length ?? 0) + (props.review.activityValue()?.threads.length ?? 0);
-  const rows = computed(() => {
+  const unresolved = computed(() => props.review.activityValue()?.threads.filter((thread) => !thread.resolved).length ?? 0);
+  const comments = computed(() => (props.review.activityValue()?.comments ?? []).filter(meaningful));
+  const commentCount = () => comments().length + (props.review.activityValue()?.threads.length ?? 0);
+  const events = computed(() => {
     const value = props.review.activityValue();
     const timeline = props.summary ? undefined : value;
     return [
       ...(timeline?.commits ?? []).map((item) => ({ kind: "commit" as const, time: item.committedAt, id: `s-${item.sha}`, item })),
-      ...(value?.comments ?? []).filter(meaningful).map((item) => ({ kind: "comment" as const, time: item.createdAt, id: `c-${item.id}`, item })),
+      ...comments().map((item) => ({ kind: "comment" as const, time: item.createdAt, id: `c-${item.id}`, item })),
       ...(value?.threads ?? []).map((item) => ({ kind: "thread" as const, time: item.comments[0]?.createdAt ?? "",
         id: `t-${item.id}`, item })),
       ...(timeline?.reviewRequests ?? []).map((item) => ({ kind: "request" as const, time: item.createdAt, id: `r-${item.id}`, item })),
       ...checkGroups(timeline?.checkEvents ?? []).map((item) => ({ kind: "check" as const, time: item.time, id: `k-${item.id}`, item })),
-    ].filter((row) => !props.summary || filter() === "all" ||
-      (filter() === "comments" ? row.kind === "comment" : row.kind === "thread" && !row.item.resolved))
-      .sort((a, b) => ((Date.parse(b.time) || 0) - (Date.parse(a.time) || 0)) * (order() === "newest" ? 1 : -1));
+    ].map(row => ({ ...row, timestamp: Date.parse(row.time) || 0 }));
+  });
+  const rows = computed(() => {
+    const shown = props.summary ? filter() : "all";
+    const direction = order() === "newest" ? 1 : -1;
+    return events().filter(row => shown === "all" ||
+      (shown === "comments" ? row.kind === "comment" : row.kind === "thread" && !row.item.resolved))
+      .sort((a, b) => (b.timestamp - a.timestamp) * direction);
   });
   const posted = computed(() => {
     if (!props.postedId) return undefined;
