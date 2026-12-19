@@ -92,9 +92,9 @@ date = "2026-12-04"
 
 [items."M12.13"]
 status = "done"
-pr = "https://github.com/s1codeai/s1code/pull/175"
-note = "已验证本机与配对环境、浏览器标注和真实 `Codex` 调用，原生桌面窗口未单独运行。"
-date = "2026-12-17"
+pr = "https://github.com/s1codeai/s1code/pull/190"
+note = "初版见 PR #175，已验证真实 `Codex` 调用。本次核对了 `macOS` 原生窗口的本地浏览与标注、配对环境的回环转发和断线重连。"
+date = "2026-12-19"
 
 [items."M12.2"]
 status = "done"

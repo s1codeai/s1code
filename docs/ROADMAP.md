@@ -512,7 +512,7 @@ flowchart LR
 | ✅ 已完成 | `M12.10` | 终端 | [PR](https://github.com/s1codeai/s1code/pull/18) |
 | ✅ 已完成 | `M12.11` | 侧聊 | [PR](https://github.com/s1codeai/s1code/pull/31) |
 | ✅ 已完成 | `M12.12` | 选区加入对话与侧聊 | [PR](https://github.com/s1codeai/s1code/pull/31) |
-| ✅ 已完成 | `M12.13` | 工作台浏览器 | [PR](https://github.com/s1codeai/s1code/pull/175) |
+| ✅ 已完成 | `M12.13` | 工作台浏览器 | [PR](https://github.com/s1codeai/s1code/pull/190) |
 
 </details>
 
