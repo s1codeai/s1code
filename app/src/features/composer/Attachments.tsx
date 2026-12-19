@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { chatImage } from "../../store/images";
 import type { AttachmentView, UploadView } from "../../store/types";
 import { isUploading, retryUpload, uploadPercent, watchUploads } from "../../store/uploads";
-import { draftAttachments, uploadFailure } from "../../shared/drafts";
+import { draftAttachments, uploadFailure, type AttachmentRefusal } from "../../shared/drafts";
 import { sustained, watch } from "../../lib/reactive";
 import { ImagePreview } from "../../ui/ImagePreview";
 import { Mention } from "../../ui/Mention";
@@ -11,7 +11,7 @@ import { FileIcon } from "../../ui/FileIcon";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { Spinner } from "../../ui/motion";
-import { showToast } from "../../ui/Toast";
+import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 
 const UPLOAD_DELAY_MS = 150;
@@ -119,7 +119,7 @@ function UploadFailure(props: { item: DraftItem; upload: UploadView; testID: str
         label={props.upload.retryable ? t("attachment.retry", { name: props.item.name }) : reason()}
         tip={{ detail: props.upload.retryable ? reason() : undefined, placement: "top" }}
         testID={`${props.testID}-retry`}
-        onPress={() => (props.upload.retryable ? retryUpload(props.item.id) : showToast(reason, { tone: "error" }))}
+        onPress={props.upload.retryable ? () => retryUpload(props.item.id) : undefined}
       />
     </View>
   );
@@ -168,10 +168,33 @@ function DraftAttachment(props: { envId: string; item: DraftItem; upload: Upload
   );
 }
 
-export function DraftAttachments(props: { envId: string; items: DraftItem[]; testID: string; onRemove: (id: string) => void }) {
+function RefusedAttachment(props: { refusal: AttachmentRefusal; testID: string; onDismiss: () => void }) {
+  return (
+    <View class="relative h-16">
+      <View testID={props.testID} role="image" accessibilityLabel={props.refusal.text()} tooltip={<Tip label={props.refusal.text()} placement="top" />}
+        class="h-16 min-w-24 max-w-[160px] items-center justify-center gap-1 rounded-(--radius-box) border border-destructive/35 bg-surface-1 px-2">
+        <Icon name="alert-circle" size={16} tone="destructive" />
+        <Txt size="small" tone="3" lines={1} middle shrink>{props.refusal.name}</Txt>
+      </View>
+      <View class="absolute -right-1.5 -top-1.5 rounded-full bg-raised">
+        <IconButton icon="close" size={20} iconSize={14} label={t("attachment.remove", { name: props.refusal.name })} tip={false}
+          testID={`${props.testID}-dismiss`} onPress={props.onDismiss} />
+      </View>
+    </View>
+  );
+}
+
+export function DraftAttachments(props: {
+  envId: string;
+  items: DraftItem[];
+  refused: AttachmentRefusal[];
+  testID: string;
+  onRemove: (id: string) => void;
+  onDismiss: (id: number) => void;
+}) {
   const uploads = watchUploads(() => props.items.map((item) => item.id));
   return (
-    <If when={props.items.length > 0}>
+    <If when={props.items.length > 0 || props.refused.length > 0}>
       <View testID={props.testID} class="w-full flex-row flex-wrap gap-2 px-3 pb-2">
         <Each of={props.items} key={(item) => item.id}>
           {(item) => (
@@ -183,6 +206,9 @@ export function DraftAttachments(props: { envId: string; items: DraftItem[]; tes
               onRemove={() => props.onRemove(item().id)}
             />
           )}
+        </Each>
+        <Each of={props.refused} key={(refusal) => refusal.id}>
+          {(refusal) => <RefusedAttachment refusal={refusal()} testID={`${props.testID}-refused`} onDismiss={() => props.onDismiss(refusal().id)} />}
         </Each>
       </View>
     </If>

@@ -11,7 +11,6 @@ import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../
 import { Terminal } from "../../ui/Terminal";
 import { Txt } from "../../ui/Txt";
 import { copyFailed, copyText } from "../../shared/feedback";
-import { showToast } from "../../ui/Toast";
 import { SelectionMenu, selectionActions } from "./SelectionMenu";
 import { terminalRecord, type SelectionRecord } from "./selection";
 import { trackSelection } from "./selectionState";
@@ -132,7 +131,7 @@ export function TerminalPanel(props: { envId: string; threadId: string; pane: Te
       .then((text) => {
         if (text) send(text);
       })
-      .catch(() => showToast(() => t("toast.pasteFailed"), { tone: "error" }));
+      .catch((error: unknown) => console.error("Could not paste into the terminal", terminalId(), error));
   };
 
   const clear = () => {

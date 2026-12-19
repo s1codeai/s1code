@@ -1,7 +1,7 @@
 import { Notifications } from "nsh";
 import { t } from "nsh/i18n";
 import { prefs } from "../settings/prefs";
-import { approvals, onApprovalsChanged, onThreadsChanged, settingsIn, threadKey, threadOf, threads } from "../../store/session";
+import { approvals, onApprovalsChanged, onThreadsChanged, settingsIn, threadKey, threads } from "../../store/session";
 import { mainFeed, sideFeed } from "../../store/feed";
 import { openThread } from "../../store/selection";
 import { onDeliveryFailure } from "../../store/threads";
@@ -10,10 +10,10 @@ import { approvalSubject } from "../composer/approvalText";
 import { agentName } from "../../shared/names";
 import { failureText } from "../../shared/failures";
 import { watchReviewGuides } from "../../store/reviewGuides";
-import { showToast } from "../../ui/Toast";
 import { guideKey } from "../forge/guide/writer";
 import { requestedPullRequest } from "../forge/targets";
 import { selectSection } from "../workbench/pullRequestStatus";
+import { markUndelivered } from "../sidebar/view";
 import { openForgePage } from "./navigation";
 import { windowFocused } from "../../lib/windowFocus";
 
@@ -67,21 +67,10 @@ export function watchApprovals(reveal: () => void) {
   }
 }
 
-export function watchDeliveryFailures(reveal: () => void) {
+export function watchDeliveryFailures() {
   onDeliveryFailure(({ envId, threadId, result }) => {
     if ([mainFeed, sideFeed].some((feed) => feed.envId() === envId && feed.threadId() === threadId)) return;
-    showToast(() => failureText(result.code, result.detail), {
-      tone: "error",
-      key: `delivery:${envId}/${threadId}`,
-      detail: () => threadOf(threadId, envId)?.title ?? "",
-      action: {
-        label: () => t("link.openChat"),
-        onPress: () => {
-          reveal();
-          openThread(threadId, envId);
-        },
-      },
-    });
+    markUndelivered({ envId, threadId }, () => failureText(result.code, result.detail));
   });
 }
 

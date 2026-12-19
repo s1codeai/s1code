@@ -84,7 +84,6 @@ test("Web confirms a remote desktop update and follows its download and exact-ve
   await app.press("id:web-download-progress");
   await app.waitUntil(() => app.accessibility("id:sidebar-updates")?.label?.includes("64%") === true);
   await restartPreparedUpdate(app);
-  expect(app.shows("id:toast >> text:Updated 1 environment.")).toBe(false);
   await app.press("id:web-finish-restart");
   await app.waitFor("text:Updated 1 environment.");
   await app.waitFor("id:updates-capsule", { state: "gone" });

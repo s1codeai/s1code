@@ -1,10 +1,9 @@
 import { platform, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { desktopText } from "../../i18n/locale";
-import { askConfirm } from "../../shared/confirm";
+import { confirmAndRun } from "../../shared/confirm";
 import { connectionDetail } from "../../shared/connection";
 import { localEnvironment } from "../../store/session";
-import { reportAsync } from "../../shared/feedback";
 import { localEnvironmentEnabled, setLocalEnvironmentEnabled } from "../../store/environments";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
@@ -42,17 +41,20 @@ const offBody = () => (currentDaemonInfo()?.stopUnavailable ? t("settings.env.lo
 
 async function change(next: boolean) {
   const body = next ? t("settings.env.local.onBody") : offBody();
-  const accepted = await askConfirm({
+  await confirmAndRun({
     title: next ? t("settings.env.local.onTitle") : t("settings.env.local.offTitle"),
     target: { icon: "laptop", name: desktopText("settings.env.thisMac") },
     body,
     action: next ? t("settings.env.local.turnOn") : t("settings.env.local.turnOff"),
     destructive: !next,
+  }, async () => {
+    changing.set(true);
+    try {
+      return await setLocalEnvironmentEnabled(next);
+    } finally {
+      changing.set(false);
+    }
   });
-  if (!accepted) return;
-  changing.set(true);
-  await reportAsync(setLocalEnvironmentEnabled(next));
-  changing.set(false);
 }
 
 export function LocalEnvironmentGroup() {

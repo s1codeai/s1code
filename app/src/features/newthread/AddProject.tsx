@@ -7,7 +7,6 @@ import { EnvIndicator } from "../../shared/EnvIndicator";
 import { failureText } from "../../shared/failures";
 import { environmentName } from "../../shared/names";
 import { environmentOf, environments, isOnline, projectKey, workspaces, workspacesIn } from "../../store/session";
-import { githubAppAccess } from "../../store/settings";
 import { addProjectAt, browseFolders, cloneProject, createNamedProject, lookupSourceRepository, searchSourceRepositories } from "../../store/threads";
 import type { ActionResult, EnvironmentView, ProjectView } from "../../store/types";
 import { Button } from "../../ui/Button";
@@ -19,11 +18,11 @@ import { Popover, popoverMargin } from "../../ui/Popover";
 import { CapsuleControls } from "../../ui/styles";
 import { TextField } from "../../ui/TextField";
 import { errorStatus, StatusLine } from "../../ui/Status";
-import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
 import { openPairDialog } from "../environments/actions";
 import { newChat } from "../sidebar/actions";
 import { addProjectTarget, choosesFolderNatively, folderFailure, pickProject } from "./actions";
+import { checkAppAccess, watchAppAccess, type AccessCheck } from "./appAccess";
 import { PickerRow } from "./ProjectPicker";
 import { classifyProjectQuery, cloneLocation, folderOf, leafOf, projectBase, remotePath, type ProjectQuery } from "./projectQuery";
 
@@ -38,7 +37,6 @@ type Row =
   | Clone
   | { kind: "signin" };
 type Entry = { group: string; row: Row };
-type AccessCheck = { envId: string; owner: string; repository: string };
 
 const machineName = (env: EnvironmentView) => environmentName(env, env.envId);
 const placeName = (envId: string) => environmentName(environmentOf(envId), envId);
@@ -127,12 +125,6 @@ function repositoryFailure(reason?: string | null) {
   return t("repository.lookupFailed");
 }
 
-async function suggestAppAccess(target: AccessCheck) {
-  if (await githubAppAccess(target.envId, target.repository) !== "notCovered") return;
-  showToast(() => t("settings.githubApp.accessTitle", { owner: target.owner }),
-    { detail: () => t("settings.githubApp.accessDetail", { repository: target.repository }) });
-}
-
 const accessChecks = new Map<string, AccessCheck>();
 
 function afterClone(projects: ProjectView[]) {
@@ -141,12 +133,13 @@ function afterClone(projects: ProjectView[]) {
     const phase = project.cloneStatus?.phase;
     if (!target || !phase || phase === "running") continue;
     accessChecks.delete(projectKey(project));
-    if (phase === "done") void suggestAppAccess(target);
+    if (phase === "done") void checkAppAccess(projectKey(project), target);
   }
 }
 
 export function AddProjectHost() {
   watch(workspaces, afterClone);
+  watchAppAccess();
   return <If when={addProjectTarget()}>{(target) => <AddProject envId={target().envId} query={target().query} />}</If>;
 }
 
@@ -324,13 +317,7 @@ function AddProject(props: { envId: string; query: string }) {
       error.set(createFailure(result.reason, result.error));
       return;
     }
-    if (result.commitError) {
-      const reason = result.commitReason;
-      showToast(() => t("new.projectCommitFailed"), {
-        tone: "error",
-        detail: () => reason === "git_identity_missing" ? t("new.projectGitIdentity") : failureText(result.commitError),
-      });
-    }
+    if (result.commitError) console.error("Project created without its first commit", result.projectId, result.commitReason ?? result.commitError);
     finish(result.projectId);
   };
   const clone = async (row: Clone) => {

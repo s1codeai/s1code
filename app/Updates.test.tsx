@@ -19,6 +19,9 @@ async function showSidebarDetails(app: App) {
   await app.press("id:updates-show-details");
 }
 
+const downloadFailed = (app: App) => app.waitUntil(() => app.shows("id:about-app >> id:updates-run-line")
+  && app.accessibility("id:updates-run-line")?.name === "s1code: The download failed checksum verification.");
+
 async function startFromAbout(app: App) {
   await app.waitFor("id:about-check-updates >> text:Update all");
   await app.press("id:about-check-updates");
@@ -115,8 +118,7 @@ test("about updates everything in place and retries a failed download from the s
   await app.press("id:settings-nav-about");
   await app.waitFor("id:about-app-update-available");
   await startFromAbout(app);
-  await app.waitFor("id:about-app >> id:updates-run-line >> text:s1code: The download failed checksum verification.");
-  expect(app.shows("id:toast")).toBe(false);
+  await downloadFailed(app);
   await app.waitFor("id:about-check-updates >> text:Retry");
   expect(app.shows("id:updates-floating")).toBe(false);
   await app.press("id:settings-back");
@@ -254,30 +256,28 @@ test("package builds are distinct from app releases and manual downloads cannot 
   expect(manual.enabled("id:updates-notice-start")).toBe(false);
 }, 45000);
 
-test("update results are announced once and not replayed when the window reopens", async () => {
+test("a failed update stays on its About row when the window reopens", async () => {
   const fixture = JSON.stringify({ stable: { version: "9.1.0" }, downloadFailure: "checksumMismatch" });
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage: {
     locale: "en", "app-upgrade-target": "99.9.9", "app-updater-fixture": fixture,
   } });
-  await app.waitFor("id:toast >> text:s1code restarted without the expected update.");
+  await app.waitUntil(() => app.storage()["app-upgrade-target"] === "");
   await app.press("id:nav-settings");
   await app.press("id:settings-nav-about");
   await app.waitFor("id:about-app-update-available");
   await startFromAbout(app);
-  await app.waitFor("id:about-app >> id:updates-run-line >> text:s1code: The download failed checksum verification.");
-  await app.waitFor("id:toast", { state: "gone", timeout: 20000 });
+  await downloadFailed(app);
   await app.window("main").pressClose();
   expect(app.windowIds()).toEqual([]);
   await app.reopen();
-  await app.waitFor("id:about-app");
-  expect(app.shows("id:toast")).toBe(false);
+  await downloadFailed(app);
 }, 60000);
 
-test("the app verifies a restart before reporting success and does not repeat the notice", async () => {
+test("the restart marker is consumed whether or not the restart verified", async () => {
   const first = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage: {
     locale: "en", "app-upgrade-target": "99.9.9",
   } });
-  await first.waitFor("id:toast >> text:s1code restarted without the expected update.");
+  await first.waitUntil(() => first.storage()["app-upgrade-target"] === "");
   await first.press("id:nav-settings");
   await first.press("id:settings-nav-about");
   await first.waitFor("id:about-version");
@@ -285,13 +285,10 @@ test("the app verifies a restart before reporting success and does not repeat th
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage: {
     locale: "en", "app-upgrade-target": JSON.stringify({ version, at: Date.now(), failures: ["Build box: The download failed."] }),
   } });
-  await app.waitFor("id:toast >> text:Some updates failed");
-  await app.waitFor("id:toast >> text:Build box: The download failed.");
-  expect(app.storage()["app-upgrade-target"]).toBe("");
+  await app.waitUntil(() => app.storage()["app-upgrade-target"] === "");
   const stale = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage: {
     locale: "en", "app-upgrade-target": JSON.stringify({ version, at: Date.now() - 11 * 60_000, failures: [] }),
   } });
   await stale.waitUntil(() => stale.storage()["app-upgrade-target"] === "");
   await stale.waitFor("id:nav-settings");
-  expect(stale.shows("id:toast")).toBe(false);
 }, 30000);

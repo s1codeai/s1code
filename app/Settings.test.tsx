@@ -122,7 +122,7 @@ test("an unlinked relay-only environment offers removal without a reconnect spin
   expect(app.shows(row)).toBe(true);
 });
 
-test("turning a cleanup rule on saves the number it shows without a toast", async () => {
+test("turning a cleanup rule on saves the number it shows", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {} });
   await app.waitFor("id:sidebar", { timeout: 10000 });
   await app.press("id:nav-settings");
@@ -133,7 +133,6 @@ test("turning a cleanup rule on saves the number it shows without a toast", asyn
   await app.waitFor("id:settings-page-general");
   await app.press("id:settings-nav-workspaces");
   await app.waitUntil(() => app.value("id:worktree-cache-idle-days") === "8");
-  expect(app.shows("id:toast")).toBe(false);
   await app.press("id:worktree-cache-idle");
   await app.waitFor("id:worktree-cache-idle-days", { state: "gone" });
   await app.press("id:settings-nav-general");
@@ -153,7 +152,6 @@ test("client preferences persist, reset, and search jumps to a specific row", as
   await app.waitUntil(() => JSON.parse(app.storage().prefs ?? "{}").sendKey === "mod-enter");
   await app.press("id:settings-row-settings.sendKey-reset");
   await app.waitUntil(() => JSON.parse(app.storage().prefs ?? "{}").sendKey === "enter");
-  expect(app.shows("id:toast")).toBe(false);
   await app.press("id:settings-nav-shortcuts");
   await app.waitFor("id:settings-page-shortcuts");
   await app.type("id:settings-search", "keep awake");

@@ -4,7 +4,7 @@ import { joinParts, tn } from "../../i18n/format";
 import { rememberRecent } from "../../lib/collections";
 import { progressiveResource } from "../../lib/snapshot";
 import { task } from "../../lib/reactive";
-import { copyText, reportAsync } from "../../shared/feedback";
+import { copyText, report, reportAsync } from "../../shared/feedback";
 import { openIssue, openPullRequest } from "../../shared/panes";
 import { canManageLinks, isOnline, threadKey } from "../../store/session";
 import { recentIssue } from "../../store/forge";
@@ -17,7 +17,7 @@ import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
 import { Segmented } from "../../ui/Segmented";
 import { Pressable } from "../../ui/Pressable";
 import type { Tone } from "../../ui/styles";
-import { showToast } from "../../ui/Toast";
+import { pressedSlot } from "../../ui/failure";
 import { Txt } from "../../ui/Txt";
 import { issueError, showIssues } from "../thread/Issues";
 import { prState, pullRequestIcon, pullRequestTone, showPullRequests } from "../thread/PullRequests";
@@ -70,9 +70,10 @@ function LinkRow(props: { thread: ThreadView; link: Link; title: string; subtitl
     if (!canManageLinks(props.thread)) return;
     const link = props.link;
     if ("key" in link) {
+      const slot = pressedSlot();
       const result = await unlinkIssue(props.thread, link).catch(() => ({ error: "failed" as const }));
       const error = result.error;
-      if (error) showToast(() => issueError(error), { tone: "error" });
+      if (error) report({ ok: false }, () => issueError(error), slot);
     } else {
       await reportAsync(unlinkPullRequest(props.thread, link));
     }

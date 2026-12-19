@@ -8,7 +8,6 @@ import { currentThread } from "../../store/selection";
 import type { ThreadView, GitActionInfoView, GitActionProgressView, GitActionView, GitPullResultView, GitPullStatus, GitQuickAction, GitStackedActionOptions } from "../../store/types";
 import { gitActionInfo, gitCommitMessage, gitDiff, gitProgress, gitPull, gitRunStackedAction, newGitActionId, onGitAutoPull, onGitProgress } from "../../store/workbench";
 import type { IconName } from "../../ui/icons";
-import { showToast } from "../../ui/Toast";
 import { askChoice, askConfirm } from "../../shared/confirm";
 import { openPullRequest, openWorkbench } from "../../shared/panes";
 import { failureText } from "../../shared/failures";
@@ -173,6 +172,15 @@ export function createGitActions(thread: () => ThreadView) {
     feedback.set({ key, value });
     successTimer.after(10_000, () => feedback.set(null));
   };
+  const refusal = signal<{ key: string; text: () => string } | null>(null);
+  const failure = () => refusal()?.key === checkoutKey() && online() ? refusal()?.text() : undefined;
+  const showFailure = (key: string, outcome: GitActionView) => {
+    if (isCurrent(key)) refusal.set({ key, text: () => errorText(outcome) });
+  };
+  const clearFeedback = () => {
+    feedback.set(null);
+    refusal.set(null);
+  };
   const running = signal<{ key: string; action: GitQuickAction } | null>(null);
   const runningAction = () => running()?.key === checkoutKey() ? running()?.action : undefined;
   const elapsed = signal(0);
@@ -298,7 +306,7 @@ export function createGitActions(thread: () => ThreadView) {
   const runAction = async (changed: Checkout, options: Omit<GitStackedActionOptions, "cwd" | "projectId" | "actionId">) => {
     const { key } = changed;
     if (!isCurrent(key)) return null;
-    feedback.set(null);
+    clearFeedback();
     startRunning(key, options.action);
     const actionId = startProgress() ?? "";
     const outcome = await gitRunStackedAction(changed.thread, { ...options, actionId, cwd: changed.cwd });
@@ -314,9 +322,7 @@ export function createGitActions(thread: () => ThreadView) {
         description: pr.created ? undefined : () => pr.title,
       });
       openPullRequest(changed.thread, pr);
-    } else if (outcome.ok && options.action === "commit" && !outcome.commitSha) {
-      if (isCurrent(key)) showToast(() => t("git.action.error.noChanges"));
-    } else if (outcome.ok) {
+    } else if (outcome.ok && (options.action !== "commit" || outcome.commitSha)) {
       const subject = outcome.message;
       const upstream = outcome.upstreamBranch;
       showSuccess(key, {
@@ -373,10 +379,7 @@ export function createGitActions(thread: () => ThreadView) {
       if (!await confirmPush(pushed, outcome.branch)) return;
       outcome = await publishWithConfirmation(action, pushed, current.branch, true);
     }
-    if (outcome && !outcome.ok) {
-      const failure = outcome;
-      showToast(() => errorText(failure), { tone: "error" });
-    }
+    if (outcome && !outcome.ok) showFailure(pushed.key, outcome);
   };
 
   const executeCommit = async (dialog: CommitTarget, options: CommitOptions) => {
@@ -388,7 +391,7 @@ export function createGitActions(thread: () => ThreadView) {
       const branch = outcome.committedBranch;
       if (!branch) {
         if (target()) result.set(outcome);
-        else showToast(() => errorText(outcome), { tone: "error" });
+        else showFailure(key, outcome);
         return;
       }
       const nextAction = action === "commitPushPr" ? "createPr" : "push";
@@ -470,12 +473,12 @@ export function createGitActions(thread: () => ThreadView) {
       const pulled = thread();
       const key = checkoutKey();
       if (!isCurrent(key)) return;
-      feedback.set(null);
+      clearFeedback();
       startRunning(key, action);
       const outcome = await gitPull(pulled);
       refreshAfterMutation(pulled, key);
       if (!outcome.ok) {
-        showToast(() => errorText(outcome), { tone: "error" });
+        showFailure(key, outcome);
       } else if (outcome.pull) {
         showSuccess(key, pullFeedback[outcome.pull.status](outcome.pull));
       }
@@ -494,6 +497,7 @@ export function createGitActions(thread: () => ThreadView) {
     runningAction,
     elapsed,
     success,
+    failure,
     target,
     dialogInfo,
     files,

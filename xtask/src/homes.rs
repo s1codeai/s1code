@@ -1242,13 +1242,22 @@ const HOMES: &[Home] = &[
         fix: "copy with `CopyButton` / `CopyIconButton`, or `copyText` from a menu item",
     },
     Home {
-        name: "toast-manager",
-        pattern: r"\bnew ToastManager\(|\bToastStack\b",
+        name: "no-toast",
+        pattern: r#"\b(?:ToastManager|ToastStack|showToast|ToastHost)\b|\bToast\b[^\n]*\bfrom "nsh/base""#,
         scan: APP,
         extensions: TSX,
         code: Code::All,
-        homes: &["app/src/ui/Toast.tsx"],
-        fix: "show it with `showToast(title, { tone, detail, action, key })`",
+        homes: &[],
+        fix: "the app has no toasts: `report` puts the failure on the pressed control, `confirmAndRun` keeps it in the dialog, a row or chip shows lasting state",
+    },
+    Home {
+        name: "failure-slot",
+        pattern: r"\bfunction (?:failureSlot|pressing|pressedSlot|FailureMark)\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/failure.tsx"],
+        fix: "use `failureSlot`, `pressing` and `FailureMark` from app/src/ui/failure.tsx to show a failure on the control that caused it",
     },
     Home {
         name: "tooltip-primitive",
@@ -1279,7 +1288,7 @@ const HOMES: &[Home] = &[
             "app/src/features/thread/StepLine.tsx",
             "app/src/features/thread/Steps.tsx",
         ],
-        fix: "show the failure with `StatusLine` and `errorStatus` in the row's status slot, a reserved line or the dialog's `status`, or with `showToast`",
+        fix: "show the failure with `StatusLine` and `errorStatus` in the row's status slot, a reserved line or the dialog's `status`",
     },
     Home {
         name: "transcript-command-output",
@@ -1624,6 +1633,21 @@ mod tests {
                 "thread-row-motion",
                 "function threadRows(items) {}",
                 "threadRows(pinned)",
+            ),
+            (
+                "no-toast",
+                "showToast(() => failureText(result.code), { tone: \"error\" })",
+                "report(result)",
+            ),
+            (
+                "no-toast",
+                "import { Toast, ToastManager } from \"nsh/base\";",
+                "import { Button as BaseButton } from \"nsh/base\";",
+            ),
+            (
+                "failure-slot",
+                "function failureSlot() {}",
+                "const failure = failureSlot()",
             ),
             (
                 "conversation-scroll",

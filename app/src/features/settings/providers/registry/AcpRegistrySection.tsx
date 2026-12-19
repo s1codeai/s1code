@@ -8,7 +8,8 @@ import { Button } from "../../../../ui/Button";
 import { IconButton } from "../../../../ui/IconButton";
 import { SearchField } from "../../../../ui/TextField";
 import { errorStatus, StatusLine } from "../../../../ui/Status";
-import { showToast } from "../../../../ui/Toast";
+import { pressedSlot } from "../../../../ui/failure";
+import { report } from "../../../../shared/feedback";
 import { Txt } from "../../../../ui/Txt";
 
 const featured = ["cline", "github-copilot-cli", "qwen-code"];
@@ -59,6 +60,7 @@ export function AcpRegistrySection(props: {
   };
   const prepare = async (agent: RegistryAgentView, install: boolean) => {
     if (preparing()) return;
+    const slot = pressedSlot();
     failure.set(null);
     preparing.set(agent.agentId);
     props.onPreparing(true);
@@ -71,7 +73,7 @@ export function AcpRegistrySection(props: {
           reload();
         }
         if (confirmation()) failure.set(error);
-        else showToast(() => failureLabel(error), { tone: "error" });
+        else report({ ok: false }, () => failureLabel(error), slot);
         return;
       }
       confirmation.set(null);

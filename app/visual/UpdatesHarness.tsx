@@ -16,7 +16,6 @@ import type { AgentMaintenanceView, UpdateMachineView } from "../src/store/types
 import { Button } from "../src/ui/Button";
 import { Dialog } from "../src/ui/Dialog";
 import { SettingGroup } from "../src/ui/Setting";
-import { ToastHost } from "../src/ui/Toast";
 
 restoreLocale();
 watchUpdateResults();
@@ -196,7 +195,6 @@ function WebFixture() {
       <FleetUpdateButton />
       <MachineChip />
       <ConfirmHost />
-      <ToastHost />
     </View>
   );
 }

@@ -7,7 +7,8 @@ import { loadForgeStack, loadForgePullRequest, pullRequestRunAction } from "../.
 import type { ForgeEntryView, ForgeListOptions, RunActionView } from "../../store/types";
 import { Tip } from "../../ui/Tip";
 import { Button } from "../../ui/Button";
-import { showToast } from "../../ui/Toast";
+import { pressedSlot } from "../../ui/failure";
+import { report } from "../../shared/feedback";
 import { dropRowOverride, forgeRowIdentity, overlayRow, rowOverrides, setRowOverride } from "./listState";
 import { reviewMergeMethod } from "./PullRequestActions";
 import { forgeWritable, reviewWrite } from "./writes";
@@ -41,6 +42,7 @@ function mergeBlocker(row: ForgeEntryView) {
 async function perform(row: ForgeEntryView, action: Action) {
   const key = keyOf(row);
   if (working().has(key) || !forgeWritable(row.target.envId) || (action === "merge" && mergeBlocker(row))) return false;
+  const slot = pressedSlot();
   working.update((current) => new Set(current).add(key));
   try {
     const panel = !row.headSha || action === "merge" ? (await loadForgePullRequest(row.target, "description")).panel : null;
@@ -49,20 +51,21 @@ async function perform(row: ForgeEntryView, action: Action) {
     if (!sha || (action === "merge" && !mergeMethod)) throw new Error("Pull request action unavailable");
     if (action === "merge") {
       if (!panel || panel.headSha !== sha || panel.state !== "open" || panel.isDraft || panel.mergeability === "conflicting") {
-        showToast(() => t("pr.targetChanged"), { tone: "error" });
+        report({ ok: false }, () => t("pr.targetChanged"), slot);
         return false;
       }
       const membership = await loadForgeStack(row.target, panel.baseBranch, panel.headBranch);
       if (membership.error || membership.stack) {
-        showToast(() => membership.stack ? t("review.stackMergeTip") : t("review.retryStack"), { tone: "error" });
+        report({ ok: false }, () => membership.stack ? t("review.stackMergeTip") : t("review.retryStack"), slot);
         return false;
       }
     } else setRowOverride(row.url, action);
-    const ok = await reviewWrite(() => pullRequestRunAction(row.target, sha, { action, mergeMethod: mergeMethod ?? undefined }));
+    const ok = await reviewWrite(() => pullRequestRunAction(row.target, sha, { action, mergeMethod: mergeMethod ?? undefined }), undefined, slot);
     if (!ok) dropRowOverride(key);
     return ok;
-  } catch {
-    showToast(() => t("pr.loadFailed"), { tone: "error" });
+  } catch (error) {
+    console.error("Pull request action failed", row.url, error);
+    report({ ok: false }, () => t("pr.loadFailed"), slot);
     return false;
   } finally {
     working.update((current) => new Set([...current].filter((id) => id !== key)));
@@ -143,13 +146,9 @@ export function usePullRequestSpeedActions(
     if (!current?.active) return;
     const rows = groups().find((group) => group.key === current.group)?.rows ?? [];
     const batch = rows.filter((row) => current.keys.has(keyOf(row)) && canClose(row));
-    const results = await Promise.all(batch.map((row) => perform(row, "close")));
+    await Promise.all(batch.map((row) => perform(row, "close")));
     cancel();
-    if (batch.length) {
-      const count = results.filter(Boolean).length;
-      if (count < batch.length) showToast(() => t("review.closedBatch", { count, total: batch.length }), { tone: "error" });
-      refresh();
-    }
+    if (batch.length) refresh();
   };
   return { shift, sweep, visible, move, finish, single, leave, reconcile, onModifiers };
 }

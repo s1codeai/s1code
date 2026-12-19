@@ -2,8 +2,8 @@ import { open, test } from "nsh/test";
 import { showGitActions } from "./GitTestKit";
 
 const texts = {
-  en: { confirm: "text:Push to default branch?", unreachable: "text:Git could not reach the remote repository." },
-  "zh-CN": { confirm: "text:推送到默认分支？", unreachable: "text:Git 无法访问远端仓库。" },
+  en: { confirm: "text:Push to default branch?", unreachable: "Git could not reach the remote repository." },
+  "zh-CN": { confirm: "text:推送到默认分支？", unreachable: "Git 无法访问远端仓库。" },
 };
 
 for (const locale of ["en", "zh-CN"] as const) {
@@ -16,7 +16,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     await app.press("id:changes-git-action-push-only");
     await app.waitFor(text.confirm);
     await app.press("id:confirm-accept");
-    await app.waitFor(`id:toast >> ${text.unreachable}`, { timeout: 15000 });
+    await app.waitUntil(() => app.accessibility("id:changes-git-refused")?.name === text.unreachable, { timeout: 15000 });
     await app.screenshot(`app/shots/git-push-unknown-default-${locale}.png`);
   });
 }

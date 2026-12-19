@@ -1,5 +1,6 @@
 import { View, type JSX } from "nsh";
 import { Button as BaseButton } from "nsh/base";
+import { failureSlot, pressing, type FailureSlot } from "./failure";
 import { Icon } from "./Icon";
 import { IconButton } from "./IconButton";
 import type { IconName } from "./icons";
@@ -39,35 +40,41 @@ const looks: Record<ChipState, ChipLook> = {
 
 const marks: Partial<Record<ChipState, IconName>> = { failed: "alert-circle", done: "check" };
 
-function Lead(props: { chip: NoticeChip }) {
-  const icon = () => marks[props.chip.state] ?? props.chip.icon;
+function Lead(props: { chip: NoticeChip; state: ChipState }) {
+  const icon = () => marks[props.state] ?? props.chip.icon;
   return (
-    <If when={props.chip.state !== "reply"} else={
+    <If when={props.state !== "reply"} else={
       <View class="size-3.5 shrink-0 items-center justify-center">
         <View class="size-1.5 rounded-full bg-on-ink" style={motionEnabled() ? breath : undefined} />
       </View>
     }>
-      <If when={props.chip.state !== "busy"} else={<Spinner tone={looks.busy.icon} />}>
-        <If when={icon()}>{(name) => <Icon name={name()} size={14} tone={looks[props.chip.state].icon} />}</If>
+      <If when={props.state !== "busy"} else={<Spinner tone={looks.busy.icon} />}>
+        <If when={icon()}>{(name) => <Icon name={name()} size={14} tone={looks[props.state].icon} />}</If>
       </If>
     </If>
   );
 }
 
 function Chip(props: { chip: NoticeChip }) {
-  const look = () => looks[props.chip.state];
+  const failure: FailureSlot = failureSlot();
+  const state = (): ChipState => failure.text() ? "failed" : props.chip.state;
+  const look = () => looks[state()];
+  const tip = () => failure.text() ?? props.chip.tip;
   const shell = (padding: string) => classes("pointer-events-auto h-7 min-w-0 max-w-full shrink rounded-full border", padding, look().frame);
   const frame = () => classes(shell("pl-2 pr-3"), "justify-center");
-  const tooltip = () => props.chip.tip ? <Tip label={props.chip.tip} placement="top" /> : undefined;
+  const tooltip = () => {
+    const text = tip();
+    return text ? <Tip label={text} placement="top" /> : undefined;
+  };
   const label = () => [props.chip.label, props.chip.note].filter(Boolean).join(" ");
   const content = () => (
-    <Swap value={`${props.chip.state}\n${props.chip.label}`} class="min-w-0 flex-row items-center gap-1.5">
-      <Lead chip={props.chip} />
-      <Txt tone={look().text} weight={props.chip.state === "reply" ? "medium" : "normal"} lines={1} shrink>{props.chip.label}</Txt>
+    <Swap value={`${state()}\n${props.chip.label}`} class="min-w-0 flex-row items-center gap-1.5">
+      <Lead chip={props.chip} state={state()} />
+      <Txt tone={look().text} weight={state() === "reply" ? "medium" : "normal"} lines={1} shrink>{props.chip.label}</Txt>
       <If when={props.chip.note}>
         {(note) => (
-          <View class="min-w-0 shrink" classList={{ "opacity-65": props.chip.state === "reply" }}>
-            <Txt tone={props.chip.state === "reply" ? "on-ink" : "3"} lines={1} shrink tabular>{note()}</Txt>
+          <View class="min-w-0 shrink" classList={{ "opacity-65": state() === "reply" }}>
+            <Txt tone={state() === "reply" ? "on-ink" : "3"} lines={1} shrink tabular>{note()}</Txt>
           </View>
         )}
       </If>
@@ -81,11 +88,11 @@ function Chip(props: { chip: NoticeChip }) {
         <BaseButton
           testID={props.chip.testID}
           accessibilityLabel={label()}
-          accessibilityDescription={props.chip.tip}
+          accessibilityDescription={tip()}
           tooltip={tooltip()}
           disabled={props.chip.disabled}
           hitSlop={isNarrow() ? 8 : 0}
-          onPress={() => press()()}
+          onPress={() => pressing(failure, press())}
           class={classes("group disabled:opacity-40", !props.chip.disabled && "cursor-pointer", focusRing, area, look().press)}
         >
           {content()}

@@ -4,7 +4,7 @@ import { rememberRecent } from "../../../lib/collections";
 import { persisted } from "../../../lib/persisted";
 import { latest, task, watch } from "../../../lib/reactive";
 import { pending } from "../../../lib/timers";
-import { reportAsync } from "../../../shared/feedback";
+import { report, reportAsync } from "../../../shared/feedback";
 import { targetRow } from "../navigation";
 import { SettingsScope, settingsMachineChoice } from "../SettingsScope";
 import { usageSettingsRequest } from "../../../shared/dialogs";
@@ -12,7 +12,7 @@ import { hasPermission, isInterrupted, settingsIn } from "../../../store/session
 import type { UsageView } from "../../../store/types";
 import { refreshUsageLimits, usageSummary } from "../../../store/workbench";
 import { isNarrow } from "../../../ui/layout";
-import { showToast } from "../../../ui/Toast";
+import { pressedSlot } from "../../../ui/failure";
 import { targetMachines } from "../../environments/target";
 import { UsageDashboard, usageGroups, type Period, type UsageTab } from "../../usage/UsageDashboard";
 import { lostMachines, usageMachineNote, type UsageReading } from "../../usage/reading";
@@ -143,8 +143,9 @@ export function UsagePage() {
   });
 
   const refresh = task(async () => {
+    const slot = pressedSlot();
     const [answer] = await Promise.all([limitsOnly() ? null : readUsage(), showLimits() ? readLimits(true) : null]);
-    if (answer && !answer.summary) showToast(() => t("usage.unavailable"), { tone: "error" });
+    if (answer && !answer.summary) report({ ok: false }, () => t("usage.unavailable"), slot);
   });
 
   return (

@@ -43,10 +43,11 @@ test("a rejected write warns and the next edit saves the full draft", async ({ p
     };
   }, draftsKey);
   await page.keyboard.insertText("Keep this");
-  await expect(page.getByTestId("toast-icon-error")).toBeVisible();
+  await expect(page.getByTestId("new-drafts-notice")).toBeVisible();
   await expect(input).toContainText("Keep this");
   await page.keyboard.insertText(" too");
   await page.waitForFunction((key) => JSON.parse(localStorage.getItem(key) ?? "{}")["new-thread"]?.text === "Keep this too", draftsKey);
+  await expect(page.getByTestId("new-drafts-notice")).toHaveCount(0);
   await page.reload();
   await page.getByTestId("draft-chat").click();
   await expect(input).toContainText("Keep this too");
@@ -60,8 +61,8 @@ test("one unreadable draft survives editing and reloading another", async ({ pag
     }
   }, { key: draftsKey, entry: unreadable });
   await page.goto("/");
-  await expect(page.getByTestId("toast-icon-error")).toBeVisible();
   await page.getByTestId("nav-new").click();
+  await expect(page.getByTestId("new-drafts-notice")).toBeVisible();
   const input = page.getByTestId("new-input");
   await expect(input).toContainText("Readable");
   await input.click();
@@ -80,10 +81,9 @@ test("editing after a truncated draft snapshot leaves the original storage intac
   await page.setViewportSize({ width: 400, height: 800 });
   await page.addInitScript((key) => localStorage.setItem(key, "{"), draftsKey);
   await page.goto("/");
-  await expect(page.getByTestId("toast-icon-error")).toBeVisible();
-  await expect(page.getByTestId("toast")).toBeInViewport({ ratio: 1 });
   await page.getByTestId("open-drawer").click();
   await page.getByTestId("nav-new").click();
+  await expect(page.getByTestId("new-drafts-notice")).toBeInViewport({ ratio: 1 });
   const input = page.getByTestId("new-input");
   await input.click();
   await page.keyboard.insertText("Session only");
@@ -218,7 +218,6 @@ test("a prepared update waits across settings and can be activated once from sea
   await id("search-command").getByRole("textbox").fill("Check for updates");
   await id("search-dialog").getByText("Restart and update", { exact: true }).click();
   await expect(id("sidebar-updates")).not.toHaveAccessibleName("Restart and update");
-  await expect(id("toast")).toHaveCount(0);
   await expect(id("confirm-dialog")).toHaveCount(0);
 });
 

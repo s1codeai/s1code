@@ -4,8 +4,7 @@ import { t } from "nsh/i18n";
 import { agentOf } from "../../store/session";
 import type { RollbackReason, RollbackView, ThreadView } from "../../store/types";
 import { rollbackCheckpoint } from "../../store/workbench";
-import { showToast } from "../../ui/Toast";
-import { askChoice } from "../../shared/confirm";
+import { confirmAndRun } from "../../shared/confirm";
 import { failureText } from "../../shared/failures";
 import { draftsChanged } from "../../shared/drafts";
 
@@ -36,33 +35,25 @@ function mark(threadId: string, active: boolean) {
 }
 
 export async function rewindTo(thread: ThreadView, turnId: string, preview: string): Promise<boolean> {
-  if (!canRewind(thread)) {
-    showToast(() => t("rewind.unsupported"), { tone: "error" });
-    return false;
-  }
-  if (thread.busy) {
-    showToast(() => t("rewind.busy"), { tone: "error" });
-    return false;
-  }
-  if (isRewinding(thread.threadId)) return false;
+  if (!canRewind(thread) || thread.busy || isRewinding(thread.threadId)) return false;
   const isolated = thread.worktreePath != null;
-  const choice = await askChoice({
+  let refused: RollbackView | undefined;
+  const choice = await confirmAndRun({
     title: t("rewind.title"),
     target: { icon: "chat", name: preview.split("\n")[0] ?? "" },
     body: isolated ? t("rewind.bodyIsolated") : t("rewind.body"),
     action: t("rewind.keep"),
     secondary: isolated ? t("rewind.revertFiles") : undefined,
-  });
+  }, async (picked) => {
+    mark(thread.threadId, true);
+    const view = await rollbackCheckpoint(thread, turnId, picked === "secondary").catch(
+      (): RollbackView => ({ prompt: null, reason: null, backup: null, error: "internal" }),
+    );
+    mark(thread.threadId, false);
+    refused = view.error ? view : undefined;
+    return { ok: !view.error };
+  }, () => (refused ? rewindFailure(refused) : failureText(null)));
   if (choice === "cancel") return false;
-  mark(thread.threadId, true);
-  const view = await rollbackCheckpoint(thread, turnId, choice === "secondary").catch(
-    (): RollbackView => ({ prompt: null, reason: null, backup: null, error: "internal" }),
-  );
-  mark(thread.threadId, false);
-  if (view.error) {
-    showToast(() => rewindFailure(view), { tone: "error" });
-    return false;
-  }
   draftsChanged();
   return true;
 }

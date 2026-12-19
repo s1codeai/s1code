@@ -5,7 +5,6 @@ import { copyText, report } from "../../shared/feedback";
 import { isOnline, projectOf, threadKey } from "../../store/session";
 import { composerDrafts } from "../../store/threads";
 import { ResultPane, type ResultQuote } from "../../ui/Result";
-import { showToast } from "../../ui/Toast";
 import { composerCatalog, ThreadCatalog } from "../composer/catalog";
 import { quoteImage } from "./quoteImage";
 import { ThreadScopeContext } from "./scope";
@@ -37,15 +36,15 @@ export function ThreadResults(props: { children: JSX.Element }) {
     const target = scope.selection();
     return target ? threadKey(target) : "";
   };
+  const quotable = () => {
+    const thread = scope.thread();
+    return thread !== undefined && !thread.archived && thread.pendingRequest !== "question";
+  };
   const quote = ({ itemId, title, value, format }: ResultQuote) => {
     const target = scope.selection();
     if (!target || !value.trim()) return report({ ok: false, code: "invalidParams" });
     if (itemId && !scope.item(itemId)) return report({ ok: false, code: "unknownThread" });
-    const thread = scope.thread();
-    if (!thread || thread.archived || thread.pendingRequest === "question") {
-      showToast(() => t("result.draftUnavailable"), { tone: "error" });
-      return;
-    }
+    if (!quotable()) return;
     if (format === "image") return quoteImage(target, title, value);
     if (isOnline(target.envId) && !composerDrafts.supportsResult(target.envId)) {
       return report({ ok: false, code: "resultContextUnsupported" });
@@ -58,7 +57,7 @@ export function ThreadResults(props: { children: JSX.Element }) {
     requestDraftFocus(target);
   };
   return (
-    <ResultPane scope={key()} copy={copyText} quote={quote}>
+    <ResultPane scope={key()} copy={copyText} quote={quotable() ? quote : undefined}>
       <ResultJump.Provider value={destination}>
         <ThreadCatalog.Provider value={catalog}>{props.children}</ThreadCatalog.Provider>
       </ResultJump.Provider>

@@ -1,10 +1,8 @@
 import { signal } from "nsh";
 import { t } from "nsh/i18n";
 import { later } from "../../lib/timers";
-import { joinParts } from "../../i18n/format";
 import { dismissUpdates, onUpdateRunFinished, type AppUpgrade } from "../../store/updates";
 import type { UpdateRunView } from "../../store/types";
-import { showToast } from "../../ui/Toast";
 import { updateFailure, updateMachineName } from "./presentation";
 
 export const justUpdated = signal(false);
@@ -15,8 +13,6 @@ function markUpdated() {
   justUpdated.set(true);
   clearSuccess = later(1500, () => justUpdated.set(false));
 }
-
-export const failureToast = "update-failure";
 
 export function runFailures(run: UpdateRunView): string[] {
   const machines = run.machines.flatMap((row) => {
@@ -33,15 +29,11 @@ export function runFailures(run: UpdateRunView): string[] {
 
 export function announceUpgrade(upgrade: AppUpgrade) {
   if (!upgrade.verified) {
-    showToast(() => t("updates.failure.wrongAppVersion"), { tone: "error" });
+    console.error("The app restarted without the expected version", upgrade.version);
     return;
   }
-  if (!upgrade.failed) {
-    markUpdated();
-    return;
-  }
-  const detail = upgrade.failures.length ? () => joinParts(upgrade.failures) : undefined;
-  showToast(() => t("updates.partial"), { key: failureToast, tone: "error", detail });
+  if (upgrade.failed) console.error("The update finished with failures", upgrade.failures);
+  else markUpdated();
 }
 
 export function watchUpdateResults() {

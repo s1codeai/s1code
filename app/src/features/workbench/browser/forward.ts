@@ -1,6 +1,8 @@
 import { openUrl } from "nsh";
 import { t } from "nsh/i18n";
+import { failureText } from "../../../shared/failures";
 import { report } from "../../../shared/feedback";
+import { pressedSlot } from "../../../ui/failure";
 import { forwardPorts, nativeBrowser } from "../../../store/browser";
 import { hasPermission, isOnline, LOCAL } from "../../../store/session";
 import type { BrowserMapping, BrowserPorts, ThreadRef } from "../../../store/types";
@@ -64,7 +66,8 @@ export async function openExternal(address: string, thread?: ThreadRef) {
   if (!nativeBrowser) return report({ ok: false }, () => t("browser.desktopOnly"));
   if (!isOnline(thread.envId)) return report({ ok: false, code: "disconnected" });
   if (!externalAllowed(thread, address)) return report({ ok: false }, () => t("browser.forwardDenied"));
+  const slot = pressedSlot();
   const result = await external.acquire(thread.envId, address);
   if (result?.url) void openUrl(result.url);
-  else if (result?.error) report({ ok: false, code: result.error });
+  else if (result?.error) report({ ok: false, code: result.error }, failureText, slot);
 }

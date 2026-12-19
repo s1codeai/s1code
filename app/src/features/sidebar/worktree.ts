@@ -2,8 +2,7 @@ import { t } from "nsh/i18n";
 import { rootOf, isLive, isOnline } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { moveToWorktree } from "../../store/worktrees";
-import { askConfirm } from "../../shared/confirm";
-import { report } from "../../shared/feedback";
+import { confirmAndRun } from "../../shared/confirm";
 import { shortPath } from "../../shared/names";
 
 export function hasLocalCheckout(thread: ThreadView): boolean {
@@ -17,11 +16,10 @@ export function canMoveToWorktree(thread: ThreadView): boolean {
 
 export async function moveThreadToWorktree(thread: ThreadView) {
   if (!canMoveToWorktree(thread)) return;
-  const confirmed = await askConfirm({
+  await confirmAndRun({
     title: t("worktree.moveTitle"),
     target: { icon: "folder", name: shortPath(rootOf(thread) ?? "") },
     body: t("worktree.moveHint"),
     action: t("worktree.move"),
-  });
-  if (confirmed) report(await moveToWorktree(thread));
+  }, () => moveToWorktree(thread));
 }

@@ -15,7 +15,6 @@ import { Icon } from "../../ui/Icon";
 import { isNarrow } from "../../ui/layout";
 import { errorStatus, StatusLine } from "../../ui/Status";
 import { TextField } from "../../ui/TextField";
-import { showToast } from "../../ui/Toast";
 import { LineMark, Txt } from "../../ui/Txt";
 import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 
@@ -61,7 +60,6 @@ function CheckoutDialog(props: { intent: Intent }) {
         return;
       }
       startNewThreadFromPullRequest(project(), result.checkout);
-      if (!result.checkout.isOnPullRequestHead) showToast(() => t("prThread.offHead"));
       target.set(null);
     } catch {
       error.set(t("failure.generic"));
@@ -131,7 +129,9 @@ export function PullRequestThreadHost() {
   return <>
     <If when={target()}>{(intent) => <CheckoutDialog intent={intent()} />}</If>
     <If when={preparingRepair()}>{(intent) =>
-      <Dialog open title={t("review.preparing")} dismissLabel={t("common.cancel")} meta={<Spinner tone="3" />}
+      <Dialog open title={intent().failure ? t("review.prepareFailed") : t("review.preparing")}
+        dismissLabel={intent().failure ? t("common.close") : t("common.cancel")} meta={intent().failure ? undefined : <Spinner tone="3" />}
+        status={intent().failure ? <StatusLine status={errorStatus(intent().failure, { testID: "pr-preparing-failure" })} multiline /> : undefined}
         testID="pr-preparing" onOpenChange={(open) => { if (!open) preparingRepair.set(null); }}>
         <Txt tone="2" lines={2}>{intent().panel.title}</Txt>
         <Txt size="small" tone="3">{intent().panel.headBranch}</Txt>

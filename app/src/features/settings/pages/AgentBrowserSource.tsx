@@ -1,11 +1,12 @@
 import { computed, resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { task } from "../../../lib/reactive";
-import { askConfirm } from "../../../shared/confirm";
+import { confirmAndRun } from "../../../shared/confirm";
 import { failureText } from "../../../shared/failures";
 import { copyText, report } from "../../../shared/feedback";
 import { browserRuntime, saveBrowserSettings } from "../../../store/browser";
-import type { BrowserIssue, BrowserRuntimeView, BrowserSource } from "../../../store/types";
+import type { ActionResult, BrowserIssue, BrowserRuntimeView, BrowserSource } from "../../../store/types";
+import { pressedSlot } from "../../../ui/failure";
 import { Button } from "../../../ui/Button";
 import { Dialog, DialogField, DialogNotice } from "../../../ui/Dialog";
 import { Menu, MenuItem, MenuTrigger } from "../../../ui/Menu";
@@ -96,14 +97,19 @@ function Engine(props: { disabled: boolean; env: string }) {
   const status = resource(computed(() => !props.disabled && JSON.stringify([current().source, current().endpoint, current().executable])),
     () => browserRuntime(env, { action: "status" }));
   const manage = task(async (action: "install" | "remove") => {
-    if (action === "remove" && !await askConfirm({
+    const slot = pressedSlot();
+    const run = async (): Promise<ActionResult> => {
+      if (env !== settingsTarget() || props.disabled || current().source !== "managed") return { ok: true };
+      const result = await browserRuntime(env, { action });
+      if (result.error) return { ok: false, code: result.error };
+      status.refetch();
+      return { ok: true };
+    };
+    if (action === "install") return report(await run(), failureText, slot);
+    await confirmAndRun({
       title: t("browser.removeEngine"), body: t("browser.removeEngineHint"), action: t("browser.removeEngine"),
       target: { icon: "web", name: labels.managed() }, destructive: true,
-    })) return;
-    if (env !== settingsTarget() || props.disabled || current().source !== "managed") return;
-    const result = await browserRuntime(env, { action });
-    if (result.error) report({ ok: false, code: result.error });
-    else status.refetch();
+    }, run);
   });
   const hint = (state?: BrowserRuntimeView) => {
     if (state?.error) return failureText(state.error);

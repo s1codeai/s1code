@@ -2,12 +2,13 @@ import { computed, signal } from "nsh";
 import { formatAge } from "../../i18n/format";
 import { clamp } from "../../lib/collections";
 import { flag, json, latestWrite, loadStored, persisted, strings, writeStored, type Codec } from "../../lib/persisted";
+import type { FailureSlot } from "../../ui/failure";
 import { isCompact } from "../../ui/layout";
 import { isUnclaimed, launchOrigin, type Launch } from "../../store/launches";
 import type { NewDraft } from "../../store/newDrafts";
 import { approvalsFor, indexThreads, LOCAL, threadKey } from "../../store/session";
 import { currentEnvId, currentThreadId } from "../../store/selection";
-import type { ThreadStatus, ThreadView } from "../../store/types";
+import type { ThreadRef, ThreadStatus, ThreadView } from "../../store/types";
 import { draftOf } from "../../shared/drafts";
 import { renamingId } from "../../shared/rename";
 
@@ -155,7 +156,36 @@ export async function restoreSeen() {
   saveSeen();
 }
 
+type Refusal = { reason: () => string; untilSeen: boolean };
+
+const refusals = signal<Readonly<Record<string, Refusal>>>({});
+
+function refuse(thread: ThreadRef, refusal: Refusal) {
+  refusals.update((current) => ({ ...current, [threadKey(thread)]: refusal }));
+}
+
+export function markUndelivered(thread: ThreadRef, reason: () => string) {
+  refuse(thread, { reason, untilSeen: true });
+}
+
+export const refusalOf = (thread: ThreadRef) => refusals()[threadKey(thread)]?.reason();
+
+function clearRefusal(thread: ThreadRef, seen: boolean) {
+  const key = threadKey(thread);
+  const current = refusals()[key];
+  if (current && (seen || !current.untilSeen)) refusals.update(({ [key]: _, ...rest }) => rest);
+}
+
+export function threadFailure(thread: ThreadRef): FailureSlot {
+  return {
+    text: () => refusalOf(thread),
+    show: (reason) => refuse(thread, { reason, untilSeen: false }),
+    clear: () => clearRefusal(thread, false),
+  };
+}
+
 export function markSeen(thread: ThreadView) {
+  clearRefusal(thread, true);
   const seen = seenState();
   const key = sidebarThreadKey(thread);
   if (seen.threads[key] === thread.updatedAt) return;

@@ -1,7 +1,6 @@
 import { computed, Scroll, signal, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { formatDuration, joinParts } from "../../i18n/format";
-import { dismissToast } from "../../ui/Toast";
 import { detachUpdates, dismissUpdates, updates } from "../../store/updates";
 import type { UpdateRunView } from "../../store/types";
 import { Button } from "../../ui/Button";
@@ -25,7 +24,7 @@ import {
   visibleUpdateRun, type RunMachine,
 } from "./progress";
 import { progressText, updateFailure, updateMachineName } from "./presentation";
-import { failureToast, justUpdated } from "./results";
+import { justUpdated } from "./results";
 import { scrollbarTheme } from "../../ui/scrollbar";
 
 export { visibleUpdateRun } from "./progress";
@@ -156,10 +155,7 @@ function UpdateControl() {
     if (canPreviewUpdates()) return <UpdatePreview sidebar />;
     return <Tip placement="top" label={detail()} />;
   };
-  const change = (open: boolean) => {
-    if (open && phase() === "finished") dismissToast(failureToast);
-    shown.set(open);
-  };
+  const change = (open: boolean) => shown.set(open);
   const close = () => change(false);
   const press = () => {
     const run = action().press;

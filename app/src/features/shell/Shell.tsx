@@ -1,4 +1,4 @@
-import { FloatingUpdate, visibleUpdateRun } from "../updates/SidebarUpdate";
+import { FloatingUpdate } from "../updates/SidebarUpdate";
 import { computed, keymap, lifecycle, signal, View, type MouseEvent, type Point } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
@@ -7,7 +7,6 @@ import { shortcuts } from "../../shared/shortcuts";
 import { columnWidth, composerGutter, isNarrow, isWide, readingPane } from "../../ui/layout";
 import { Sheet } from "../../ui/Sheet";
 import { LeadingSplit, Split } from "../../ui/Split";
-import { ToastHost } from "../../ui/Toast";
 import { dismissReviewConfirmationOnPointer } from "../forge/confirmation";
 import { ReviewPage } from "../forge/ReviewPage";
 import { Composer } from "../composer/Composer";
@@ -204,7 +203,6 @@ export function Shell() {
       <DeviceApprovalHost />
       <AddProjectHost />
       <ConfirmHost />
-      <ToastHost clearFooter={!floatingUpdates() && Boolean(visibleUpdateRun())} />
     </View>
   );
 }

@@ -5,7 +5,8 @@ import { toggleWorkbenchMaximized, workbenchIsMaximized } from "../../../shared/
 import { generateReviewGuide, readReviewGuide, reviewGuideRuns } from "../../../store/reviewGuides";
 import { agentsIn, environmentOf, settingsIn } from "../../../store/session";
 import type { ForgeTargetView, GuideFailure } from "../../../store/types";
-import { showToast } from "../../../ui/Toast";
+import { pressedSlot } from "../../../ui/failure";
+import { report } from "../../../shared/feedback";
 import { selectSection } from "../../workbench/pullRequestStatus";
 import { reviewEntryKey } from "../targets";
 
@@ -50,10 +51,9 @@ export function useGuideWriter(
   const write = task(async () => {
     if (!allowed() || blocked()) return;
     if (!guide()) selectSection(props.scopeKey, "guide");
+    const slot = pressedSlot();
     const result = await generateReviewGuide(props.target);
-    if (result.error) {
-      showToast(() => result.reason === "no_text_generator" ? t("guide.noProvider") : t("guide.failed"), { tone: "error" });
-    }
+    if (result.error) report({ ok: false }, () => result.reason === "no_text_generator" ? t("guide.noProvider") : t("guide.failed"), slot);
     if (result.run?.status !== "running") data.refetch();
   });
   const running = () => write.busy() || writingHead();

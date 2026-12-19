@@ -1,9 +1,14 @@
 import { signal, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
+import type { ActionResult } from "../store/types";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
+import { pressedSlot } from "../ui/failure";
 import { Icon } from "../ui/Icon";
+import { errorStatus, StatusLine } from "../ui/Status";
 import { Txt } from "../ui/Txt";
+import { failureText } from "./failures";
+import { report, type FailureWording } from "./feedback";
 
 export type ConfirmRequest = {
   title: string;
@@ -16,13 +21,38 @@ export type ConfirmRequest = {
 
 export type ConfirmChoice = "accept" | "secondary" | "cancel";
 
-type Pending = ConfirmRequest & { resolve: (choice: ConfirmChoice) => void };
+type Decision = Exclude<ConfirmChoice, "cancel">;
+
+export type ConfirmedRun = (choice: Decision) => Promise<ActionResult>;
+
+type Pending = ConfirmRequest & { resolve: (choice: ConfirmChoice) => void; run?: ConfirmedRun; wording: FailureWording };
 
 const pending = signal<Pending | null>(null);
+const running = signal<Decision | null>(null);
+const refusal = signal<{ text: () => string } | null>(null);
 
 export function askChoice(request: ConfirmRequest): Promise<ConfirmChoice> {
+  return ask(request);
+}
+
+export function confirmAndRun(request: ConfirmRequest, run: ConfirmedRun, wording: FailureWording = failureText): Promise<ConfirmChoice> {
+  return ask(request, run, wording);
+}
+
+export async function confirmAndRunIf(enabled: boolean, request: ConfirmRequest, run: ConfirmedRun, wording: FailureWording = failureText): Promise<ConfirmChoice> {
+  if (enabled) return confirmAndRun(request, run, wording);
+  const slot = pressedSlot();
+  const result = await run("accept").catch((error: unknown): ActionResult => {
+    console.error("Action failed", error);
+    return { ok: false };
+  });
+  report(result, wording, slot);
+  return result.ok ? "accept" : "cancel";
+}
+
+function ask(request: ConfirmRequest, run?: ConfirmedRun, wording: FailureWording = failureText): Promise<ConfirmChoice> {
   cancelPendingConfirmation();
-  return new Promise((resolve) => pending.set({ ...request, resolve }));
+  return new Promise((resolve) => pending.set({ ...request, resolve, run, wording }));
 }
 
 export async function askConfirm(request: ConfirmRequest): Promise<boolean> {
@@ -40,7 +70,28 @@ export function cancelPendingConfirmation() {
 function settle(choice: ConfirmChoice) {
   const current = pending();
   pending.set(null);
+  running.set(null);
+  refusal.set(null);
   current?.resolve(choice);
+}
+
+async function decide(choice: Decision) {
+  const current = pending();
+  if (!current || running()) return;
+  if (!current.run) return settle(choice);
+  refusal.set(null);
+  running.set(choice);
+  const result = await current.run(choice).catch((error: unknown): ActionResult => {
+    console.error("Confirmed action failed", error);
+    return { ok: false };
+  });
+  if (pending() !== current) {
+    if (!result.ok) console.error("Confirmed action failed after its dialog closed", result.code ?? "unknown", result.detail ?? "");
+    return;
+  }
+  if (result.ok) return settle(choice);
+  running.set(null);
+  refusal.set({ text: () => current.wording(result.code, result.detail) });
 }
 
 export function ConfirmHost() {
@@ -58,20 +109,26 @@ export function ConfirmHost() {
       onOpenChange={(open) => {
         if (!open) settle("cancel");
       }}
-      onSubmit={() => settle("accept")}
-      onAlternate={() => { if (pending()?.secondary) settle("secondary"); }}
+      onSubmit={() => void decide("accept")}
+      onAlternate={() => { if (pending()?.secondary) void decide("secondary"); }}
+      status={refusal() ? <StatusLine status={errorStatus(refusal()?.text(), { testID: "confirm-refusal" })} multiline /> : undefined}
       actions={
         <>
           <If when={pending()?.secondary}>
-            {(label) => <Button variant="outline" label={label()} wrap onPress={() => settle("secondary")} testID="confirm-secondary" />}
+            {(label) => (
+              <Button variant="outline" label={label()} wrap busy={running() === "secondary"} disabled={running() !== null}
+                onPress={() => void decide("secondary")} testID="confirm-secondary" />
+            )}
           </If>
           <Button
             variant={pending()?.destructive ? "danger" : "solid"}
             label={pending()?.action ?? ""}
             wrap
             keys={pending()?.destructive ? "mod+enter" : "enter"}
+            busy={running() === "accept"}
+            disabled={running() !== null}
             buttonRef={(button) => { accept = button; }}
-            onPress={() => settle("accept")}
+            onPress={() => void decide("accept")}
             testID="confirm-accept"
           />
         </>

@@ -108,8 +108,8 @@ test("a thread guide is opt-in, opens code at the cited range and supports rewri
   await app.press("id:pr-panel-options");
   await app.waitFor("id:pr-guide-menu >> text:Rewrite guide");
   await app.press("id:pr-guide-menu");
+  await app.press("id:pr-tab-guide");
   await app.waitFor("id:pr-guide-stop >> text:Follow the parser", { timeout: 10000 });
-  expect(app.shows("id:toast")).toBe(false);
   expect(missingKeys(app.texts())).toEqual([]);
 }, 45000);
 

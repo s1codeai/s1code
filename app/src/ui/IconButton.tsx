@@ -1,5 +1,6 @@
 import { View, type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton, Checkbox as BaseCheckbox } from "nsh/base";
+import { failureSlot, pressing, type FailureSlot } from "./failure";
 import { Icon } from "./Icon";
 import { iconSlot } from "./IconGroup";
 import type { IconName } from "./icons";
@@ -23,6 +24,7 @@ type IconButtonLook = {
   turned?: boolean;
   tooltip?: JSX.Element;
   tip?: boolean | Omit<TipProps, "label">;
+  failure?: FailureSlot;
   testID?: string;
   buttonRef?: (button: ViewRef) => void;
   onPress?: () => void;
@@ -36,23 +38,34 @@ const looks: Record<IconButtonVariant, string> = {
   solid: "rounded-full bg-ink hover:opacity-85 active:opacity-75",
 };
 
+const solidFailed = "rounded-full bg-destructive/10 hover:bg-destructive/15 active:bg-destructive/20";
+
 export function IconButton(props: IconButtonProps) {
   const solid = () => props.variant === "solid";
-  const look = () => looks[props.variant ?? "plain"];
   const slot = iconSlot();
   const size = () => props.size ?? slot.size ?? 28;
-  const restTone = () => props.tone ?? (props.selected || props.checked ? "1" : "3");
+  const failure = props.failure ?? failureSlot();
+  const failed = () => failure.text() !== undefined && props.busy !== true;
+  const look = () => solid() && failed() ? solidFailed : looks[props.variant ?? "plain"];
+  const restTone = (): Tone => {
+    if (failed()) return "destructive";
+    return props.tone ?? (props.selected || props.checked ? "1" : "3");
+  };
+  const glyph = (): IconName => failed() ? "alert-circle" : props.icon;
+  const press = () => pressing(failure, () => props.onPress?.());
   const icon = () => (
-    <Swap value={props.busy ? "busy" : props.icon}>
+    <Swap value={props.busy ? "busy" : glyph()}>
       <If when={!props.busy} else={<Spinner size={props.iconSize ?? 16} tone={solid() ? "on-ink" : restTone()} />}>
         <View class={turn} classList={{ "rotate-90": props.turned === true }}>
-          <Icon name={props.icon} size={props.iconSize ?? 16} tone={solid() ? "on-ink" : restTone()} hoverTone={solid() || props.tone ? undefined : "1"} />
+          <Icon name={glyph()} size={props.iconSize ?? 16} tone={solid() && !failed() ? "on-ink" : restTone()} hoverTone={solid() || props.tone || failed() ? undefined : "1"} />
         </View>
       </If>
     </Swap>
   );
   const tooltip = () => {
     const tip = props.tip;
+    const reason = failed() ? failure.text() : undefined;
+    if (reason) return <Tip label={reason} placement="top" />;
     if (props.tooltip !== undefined || tip === false) return props.tooltip;
     return tip === undefined || tip === true ? <Tip label={props.label} /> : <Tip label={props.label} {...tip} />;
   };
@@ -67,14 +80,15 @@ export function IconButton(props: IconButtonProps) {
   </If>;
   return <If when={props.checked !== undefined} else={
     <BaseButton testID={props.testID} ref={(button) => props.buttonRef?.(button)}
-      disabled={props.disabled} busy={props.busy} expanded={props.turned} selected={props.selected} accessibilityLabel={props.label} tooltip={tooltip()}
-      hitSlop={hitSlop()} onPress={props.onPress} onPressDown={props.onPressDown} class={frame()}>
+      disabled={props.disabled} busy={props.busy} expanded={props.turned} selected={props.selected} accessibilityLabel={props.label}
+      accessibilityDescription={failed() ? failure.text() : undefined} tooltip={tooltip()}
+      hitSlop={hitSlop()} onPress={props.onPress ? press : undefined} onPressDown={props.onPressDown} class={frame()}>
       {content()}
     </BaseButton>
   }>
     <BaseCheckbox testID={props.testID} ref={(button) => props.buttonRef?.(button)}
       checked={props.checked} disabled={props.disabled} accessibilityLabel={props.label} tooltip={tooltip()}
-      hitSlop={hitSlop()} onChange={props.onPress} class={`${frame()} checked:bg-surface-3`}
+      hitSlop={hitSlop()} onChange={press} class={`${frame()} checked:bg-surface-3`}
       indicatorClass="hidden">
       {content()}
     </BaseCheckbox>

@@ -6,12 +6,11 @@ import { currentThread, newThreadKey, openThread, startNewThreadFromPullRequest 
 import { threadOf, workspacesIn } from "../../store/session";
 import { composerDrafts, preparePullRequestThread, resolvePullRequest } from "../../store/threads";
 import type { ForgeTargetView, PanelCheckView, PullRequestCheckoutView, PullRequestPanelView, ReviewThreadView, ThreadView } from "../../store/types";
-import { showToast } from "../../ui/Toast";
 import { checkoutFailure } from "../newthread/checkoutFailure";
 import { resumeNewChat } from "../newthread/drafts";
 
 export type Repair = "resolve" | "findings" | { check: PanelCheckView } | { thread: ReviewThreadView };
-type Intent = { target: ForgeTargetView; url: string; head: string; panel: PullRequestPanelView; repair: Repair };
+type Intent = { target: ForgeTargetView; url: string; head: string; panel: PullRequestPanelView; repair: Repair; failure?: string };
 export const preparingRepair = signal<Intent | null>(null);
 
 export const failingCheck = (check: PanelCheckView) => !check.placeholder &&
@@ -31,10 +30,7 @@ export function addToComposer(thread: ThreadView, url: string, number: number, m
 
 export function openReviewDraft(target: ForgeTargetView, url: string, message: string, checkout?: PullRequestCheckoutView) {
   const project = workspacesIn(target.envId).find((workspace) => workspace.projectId === target.projectId);
-  if (!project) {
-    showToast(() => t("prThread.wrongRepository"), { tone: "error" });
-    return;
-  }
+  if (!project) return;
   batch(() => {
     if (checkout) startNewThreadFromPullRequest(project, checkout);
     else resumeNewChat(target);
@@ -116,14 +112,12 @@ async function prepare(intent: Intent) {
 
 export function repairPullRequest(target: ForgeTargetView, url: string, panel: PullRequestPanelView, repair: Repair) {
   if (preparingRepair() || !panel.headSha) return;
-  const intent = { target, url, panel, repair, head: panel.headSha };
+  const intent: Intent = { target, url, panel, repair, head: panel.headSha };
   preparingRepair.set(intent);
-  void prepare(intent).catch((error: unknown) => {
-    if (preparingRepair() === intent) {
-      const detail = error instanceof Error ? error.message : t("failure.generic");
-      showToast(() => t("review.prepareFailed"), { tone: "error", detail: () => detail });
-    }
-  }).finally(() => {
+  void prepare(intent).then(() => {
     if (preparingRepair() === intent) preparingRepair.set(null);
+  }, (error: unknown) => {
+    if (preparingRepair() !== intent) return;
+    preparingRepair.set({ ...intent, failure: error instanceof Error ? error.message : t("failure.generic") });
   });
 }

@@ -2,6 +2,7 @@ import { computed, signal, type Accessor } from "nsh";
 import { t } from "nsh/i18n";
 import { moment, sustained, task, watch } from "../../lib/reactive";
 import { connectionDetail } from "../../shared/connection";
+import { dismissDraftsProblem, draftsProblem, type DraftsProblem } from "../../shared/drafts";
 import { failureText } from "../../shared/failures";
 import { environmentName } from "../../shared/names";
 import { activeSideChat, openSideChat } from "../../shared/panes";
@@ -138,6 +139,27 @@ export function machineChip(envId: () => string | undefined, identity: () => unk
     if (done) return { id: "machine", state: "done", label: done, testID };
     if (link) return { ...link, id: "machine" };
     return reason ? failed(reason) : undefined;
+  };
+}
+
+const draftProblems: Record<DraftsProblem, { label: () => string; tip: () => string }> = {
+  unavailable: { label: () => t("composer.draftsUnavailable"), tip: () => t("composer.draftsPaused") },
+  partial: { label: () => t("composer.draftsPartial"), tip: () => t("composer.draftsKept") },
+  saveFailed: { label: () => t("composer.draftSaveFailed"), tip: () => t("composer.draftSaveRetry") },
+};
+
+export function draftsChip(testID: string): NoticeChip | undefined {
+  const problem = draftsProblem();
+  if (!problem) return undefined;
+  const text = draftProblems[problem];
+  return {
+    id: "drafts",
+    state: "warning",
+    icon: "alert-circle",
+    label: text.label(),
+    tip: text.tip(),
+    testID,
+    dismiss: problem === "partial" ? { label: t("common.close"), onPress: dismissDraftsProblem } : undefined,
   };
 }
 

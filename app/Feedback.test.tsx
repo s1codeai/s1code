@@ -8,30 +8,29 @@ for (const locale of ["en", "zh-CN"]) {
       ...wide, platform: "macos", reducedMotion: true,
       storage: { locale, "composer-drafts": JSON.stringify(saved) },
     });
-    await app.waitFor("id:toast-icon-error");
-    expect(app.texts().some((text) => text.includes(locale === "en" ? "drafts" : "草稿"))).toBe(true);
     await app.waitFor("id:thread-title", { timeout: 10000 });
+    await app.waitFor(`id:drafts-notice >> text:${locale === "en" ? "Couldn’t load some drafts" : "部分草稿无法读取"}`);
     await app.press("id:nav-new");
     await app.waitUntil(() => app.value("id:new-input") === "Recovered prompt");
+    await app.press("id:new-drafts-notice-dismiss");
+    await app.waitFor("id:new-drafts-notice", { state: "gone" });
     await app.type("id:new-input", "!");
     await app.waitUntil(() => app.storage()["composer-drafts"]?.includes("!") === true);
     expect(JSON.parse(app.storage()["composer-drafts"]!)["remote/other"]).toEqual(saved["remote/other"]);
   });
 }
 
-test("copies confirm in place and never raise a toast", async () => {
+test("copies confirm in place", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.hover("id:copy-answer");
   await app.press("id:copy-answer");
   await app.waitUntil(() => app.accessibility("id:copy-answer")?.label === "Copied");
   expect(app.clipboard()).toContain("Fixed.");
-  expect(app.shows("id:toast")).toBe(false);
   await app.waitUntil(() => app.accessibility("id:copy-answer")?.label === "Copy", { timeout: 4000 });
   await app.rightClick("id:sidebar >> text:fix parser");
   await app.press("id:thread-menu-copy");
   await app.waitUntil(() => app.clipboard() === "fix parser");
-  expect(app.shows("id:toast")).toBe(false);
 });
 
 test("icon-only buttons and menu triggers show their label as a tooltip", async () => {
@@ -44,7 +43,7 @@ test("icon-only buttons and menu triggers show their label as a tooltip", async 
   expect(app.shows("text:Add")).toBe(false);
 });
 
-test("settings save without a toast and a rejected value shows an error toast", async () => {
+test("a rejected setting value turns its field red and replaces the hint with the reason", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
   await app.waitFor("id:nav-search");
   await app.keyboard.press("mod+k");
@@ -59,39 +58,92 @@ test("settings save without a toast and a rejected value shows an error toast", 
   await app.waitFor("id:settings-page-general");
   await app.press("id:settings-nav-source-control");
   await app.waitUntil(() => app.value(field) === "45");
-  expect(app.shows("id:toast")).toBe(false);
+  const row = "id:settings-row-settings.gitFetchInterval";
+  expect(app.shows(`${row} >> text:That value isn't valid`)).toBe(false);
   await app.clear(field);
   await app.type(field, "soon\n");
-  await app.waitFor("id:toast-icon-error");
-  expect(app.count("id:toast")).toBe(1);
-  expect(app.accessibility("id:toast")?.role).toBe("alert");
-  await app.keyboard.press("escape");
-  await app.waitFor("id:toast", { state: "gone" });
+  await app.waitFor(`${row} >> text:That value isn't valid`);
+  expect(app.accessibility(field)?.description).toBe("That value isn't valid");
+  expect(app.value(field)).toBe("45");
+  await app.clear(field);
+  await app.type(field, "60\n");
+  await app.waitFor(`${row} >> text:That value isn't valid`, { state: "gone" });
 });
 
-test("a toast stays visible over an open dialog and Escape closes the dialog first", async () => {
-  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
+for (const locale of ["en", "zh-CN"]) {
+  test(`a refused switch keeps its value and names the reason beside it in ${locale}`, async () => {
+    let refuse = true;
+    const app = await open("./App.tsx", {
+      reducedMotion: true, ...wide, platform: "macos", storage: { locale },
+      modules: { "s1-native": { "Client.updateSettings": async () => refuse ? { ok: false, code: "disconnected" } : { ok: true } } },
+    });
+    await app.waitFor("id:nav-settings", { timeout: 10000 });
+    await app.press("id:nav-settings");
+    await app.press("id:settings-nav-source-control");
+    const toggle = "id:settings-auto-pull";
+    await app.waitFor(toggle);
+    const value = app.accessibility(toggle)?.checked;
+    expect(app.shows(`${toggle}-failed`)).toBe(false);
+    await app.press(toggle);
+    await app.waitFor(`${toggle}-failed`);
+    expect(app.accessibility(`${toggle}-failed`)?.label).toBe(locale === "en" ? "Not connected to the daemon" : "未连接到 Daemon");
+    expect(app.accessibility(toggle)?.checked).toBe(value);
+    const row = app.layout("id:settings-row-settings.autoPull")!;
+    refuse = false;
+    await app.press(toggle);
+    await app.waitFor(`${toggle}-failed`, { state: "gone" });
+    expect(app.layout("id:settings-row-settings.autoPull")!.height).toBe(row.height);
+  });
+}
+
+test("a refused confirmed command keeps its dialog open with the reason", async () => {
+  const app = await open("./App.tsx", {
+    reducedMotion: true, ...wide, platform: "macos", storage: { locale: "en" },
+    modules: { "s1-native": { "Client.deleteThread": async () => ({ ok: false, code: "disconnected" }) } },
+  });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.rightClick("id:sidebar >> text:fix parser");
-  await app.press("id:thread-menu-copy");
-  await app.waitFor("id:toast >> text:Copied");
-  expect(app.accessibility("id:toast")?.role).toBe("status");
-  await app.keyboard.press("mod+k");
-  await app.waitFor("id:search-dialog");
-  expect(app.shows("id:toast")).toBe(true);
-  await app.keyboard.press("escape");
-  await app.waitFor("id:search-dialog", { state: "gone" });
-  expect(app.shows("id:toast")).toBe(true);
+  await app.press("id:thread-menu-delete");
+  await app.waitFor("id:confirm-dialog");
+  expect(app.shows("id:confirm-refusal")).toBe(false);
+  await app.press("id:confirm-accept");
+  await app.waitUntil(() => app.accessibility("id:confirm-refusal")?.name === "Not connected to the daemon");
+  expect(app.enabled("id:confirm-accept")).toBe(true);
+  await app.press("id:confirm-cancel");
+  await app.waitFor("id:confirm-dialog", { state: "gone" });
+  await app.waitFor("id:sidebar >> text:fix parser");
+  await app.rightClick("id:sidebar >> text:fix parser");
+  await app.press("id:thread-menu-delete");
+  await app.waitFor("id:confirm-dialog");
+  expect(app.shows("id:confirm-refusal")).toBe(false);
 });
 
-test("a workspace the file manager cannot show reports it once", async () => {
-  const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
-  await app.waitFor("text:Worked for", { timeout: 10000 });
-  await app.rightClick("id:sidebar >> label:sandbox");
-  await app.press("id:workspace-menu-reveal");
-  await app.waitFor("id:toast >> text:Couldn't show this location");
-  expect(app.count("id:toast")).toBe(1);
-  expect(app.accessibility("id:toast")?.role).toBe("alert");
+test("a refused attachment takes a tile in the composer until it is dismissed", async () => {
+  const app = await open("./App.tsx", {
+    reducedMotion: true, ...wide, platform: "macos", storage: { locale: "en" },
+    modules: { "s1-native": { "Client.draftAttach": { ids: [null], rejected: [{ reason: "tooLarge", name: "shot.png" }] } } },
+  });
+  await app.waitFor("id:copy-answer", { timeout: 10000 });
+  await app.paste("id:composer-input", { files: ["app/fixtures/shot.png"] });
+  const tile = "id:composer-bar-attachments-refused";
+  await app.waitFor(`${tile} >> text:shot.png`);
+  expect(app.accessibility(tile)?.label).toBe("shot.png is too large to attach.");
+  await app.press(`${tile}-dismiss`);
+  await app.waitFor("id:composer-bar-attachments", { state: "gone" });
+});
+
+test("a refused send marks the send button until the draft changes", async () => {
+  const app = await open("./App.tsx", {
+    reducedMotion: true, ...wide, platform: "macos", storage: { locale: "en" },
+    modules: { "s1-native": { "Client.stageMessage": { ok: false, code: "disconnected" } } },
+  });
+  await app.waitFor("id:copy-answer", { timeout: 10000 });
+  await app.type("id:composer-input", "Keep this");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.accessibility("id:send")?.description === "Not connected to the daemon");
+  await app.waitFor("id:composer-input >> text:Keep this");
+  await app.type("id:composer-input", "!");
+  await app.waitUntil(() => !app.accessibility("id:send")?.description);
 });
 
 test("the About page copies diagnostics in place", async () => {
@@ -103,28 +155,6 @@ test("the About page copies diagnostics in place", async () => {
   await app.press("id:about-copy");
   await app.waitUntil(() => app.accessibility("id:about-copy")?.label === "Copied");
   expect(app.clipboard()).not.toBe(null);
-  expect(app.shows("id:toast")).toBe(false);
-});
-
-test("a toast pauses on hover or lost focus and a new one resumes after dismissal", async () => {
-  const app = await open("./ToastHarness.tsx", { reducedMotion: true, ...wide, platform: "macos", clock: {} });
-  await app.waitFor("id:show-toast");
-  await app.press("id:show-toast");
-  await app.waitFor("id:toast");
-  await app.hover("id:toast");
-  await app.clock!.runFor(3500);
-  expect(app.shows("id:toast")).toBe(true);
-  await app.keyboard.press("escape");
-  await app.waitFor("id:toast", { state: "gone" });
-  await app.press("id:blur-window");
-  await app.press("id:show-toast");
-  await app.waitFor("id:toast");
-  await app.hover("id:focus-window");
-  await app.clock!.runFor(3500);
-  expect(app.shows("id:toast")).toBe(true);
-  await app.press("id:focus-window");
-  await app.clock!.runFor(3500);
-  await app.waitFor("id:toast", { state: "gone" });
 });
 
 test("a workbench tab hides its tooltip while its close button or context menu is in use", async () => {
