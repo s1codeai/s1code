@@ -936,8 +936,13 @@ impl Client {
         };
         let id = params.read.thread_id.clone();
         let stream = StreamId::Thread(id.clone());
-        let output = ThreadOutput::new(self.out.clone(), self.lagged.clone(), &params);
         let store = self.engine.store().clone();
+        let output = ThreadOutput::new(
+            self.out.clone(),
+            self.lagged.clone(),
+            store.clone(),
+            &params,
+        );
         let shared = self.engine.runtime_shared().clone();
         let (mut begin, ready) = oneshot::channel::<ThreadFollow>();
         let events = async move {
@@ -1513,7 +1518,13 @@ mod admission_tests {
         else {
             panic!("expected an initial snapshot");
         };
-        assert_eq!(items, [item]);
+        assert_eq!(
+            items,
+            [Item {
+                ordinal: Some(1),
+                ..item
+            }]
+        );
         assert_eq!(snapshot_seq, 1);
         client.untrack(&StreamId::Thread(thread.thread_id));
         writer.abort();

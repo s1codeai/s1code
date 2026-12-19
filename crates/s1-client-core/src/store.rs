@@ -492,6 +492,7 @@ mod tests {
                     body: ItemBody::AgentMsg { text: "b".into() },
                     created_at: 1,
                     updated_at: 1,
+                    ordinal: None,
                 }],
                 turns: vec![],
                 has_more: true,
@@ -620,6 +621,7 @@ mod tests {
                 body: ItemBody::AgentMsg { text: "x".into() },
                 created_at: 1,
                 updated_at: 1,
+                ordinal: None,
             })
             .collect();
         let mut opened = ClientStore::default();

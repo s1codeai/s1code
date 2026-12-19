@@ -43,6 +43,19 @@ test("a direct answer has no empty disclosure", () => {
   expect(rows.map((row) => row.kind)).toEqual(["text"]);
 });
 
+test("a todo list update after the answer keeps the answer out of the fold", () => {
+  const items = ["userMsg", "execCommand", "agentMsg", "plan"].map((kind, index) => ({
+    itemId: String(index), turnId: "turn", kind, status: "completed",
+  } as ItemView));
+  const rows = buildRows({
+    ids: items.map((item) => item.itemId),
+    item: (id) => items[Number(id)],
+    turns: [{ turnId: "turn", startedAt: 0, endedAt: 100 } as TurnView],
+    isToggled: () => false,
+  });
+  expect(rows.map((row) => [row.kind, "itemId" in row ? row.itemId : undefined])).toEqual([["bubble", "0"], ["worked", undefined], ["text", "2"]]);
+});
+
 test("prose separates mixed segments and failure stays in its segment", () => {
   const items = ["completed", "completed", "failed"].map((status, index) => ({
     itemId: String(index), turnId: "turn", kind: "execCommand", status,

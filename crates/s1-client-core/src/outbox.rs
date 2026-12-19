@@ -165,6 +165,7 @@ impl Outbox {
                 attachments: message.attachments.clone(),
                 context: message.context.clone(),
             },
+            ordinal: None,
         };
         let change = ThreadChange {
             list_changed: true,

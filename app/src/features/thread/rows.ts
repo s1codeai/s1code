@@ -348,7 +348,7 @@ function settled(
   builder: Builder, input: RowInput, turn: TurnView, key: string, items: ItemView[],
   active: (item: ItemView) => boolean, started: number, ended: number, finalSegment: boolean,
 ) {
-  const last = items.findLast(i => i.kind !== "proposedPlan" && i.kind !== "htmlRender" && i.kind !== "sentMessage");
+  const last = items.findLast(i => i.kind !== "plan" && i.kind !== "proposedPlan" && i.kind !== "htmlRender" && i.kind !== "sentMessage");
   const outcome = items.findLast(isProviderFailure) ?? (last?.kind === "system" ? last : undefined);
   const answer = items.findLast(i => i.kind === "agentMsg");
   const shown = new Set<ItemView>();

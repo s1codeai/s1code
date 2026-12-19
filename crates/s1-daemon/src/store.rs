@@ -1046,7 +1046,9 @@ mod tests {
             .unwrap();
         assert!(!more);
         assert_eq!(oldest.len(), 10);
-        let all = [oldest, earlier, first].concat();
+        let mut all = [oldest, earlier, first].concat();
+        assert!(all.windows(2).all(|pair| pair[0].ordinal < pair[1].ordinal));
+        all.iter_mut().for_each(|item| item.ordinal = None);
         assert_eq!(all, store.timeline(id).unwrap());
         assert_eq!(store.snapshot(id, 50).unwrap().1.len(), 50);
     }
@@ -1090,26 +1092,41 @@ mod tests {
         let id = &thread.thread_id;
         let turn = TurnId::new();
         let mut ids = Vec::new();
+        let mut seqs = Vec::new();
+        let mut first = None;
         for i in 0..5 {
             let item = agent_item(&turn, &format!("m{i}"), ItemStatus::Completed);
             ids.push(item.item_id.clone());
-            store.append(id, &ThreadEvent::for_item(item), 2).unwrap();
+            first.get_or_insert_with(|| item.clone());
+            seqs.push(store.append(id, &ThreadEvent::for_item(item), 2).unwrap());
         }
+        let ordinals = |items: &[Item]| items.iter().map(|i| i.ordinal).collect::<Vec<_>>();
         let (_, items, has_more) = store.snapshot(id, 2).unwrap();
         assert!(has_more);
         assert_eq!(
             items.iter().map(|i| &i.item_id).collect::<Vec<_>>(),
             vec![&ids[3], &ids[4]]
         );
+        assert_eq!(ordinals(&items), [Some(seqs[3]), Some(seqs[4])]);
         let (older, more) = store.history(id, &ids[3], 2).unwrap();
         assert!(more);
         assert_eq!(
             older.iter().map(|i| &i.item_id).collect::<Vec<_>>(),
             vec![&ids[1], &ids[2]]
         );
+        assert_eq!(ordinals(&older), [Some(seqs[1]), Some(seqs[2])]);
         let (oldest, more) = store.history(id, &ids[1], 5).unwrap();
         assert!(!more);
         assert_eq!(oldest.len(), 1);
+
+        let settled = first.unwrap();
+        let resettled = store
+            .append(id, &ThreadEvent::for_item(settled), 3)
+            .unwrap();
+        let replayed = store.replay(id, seqs[4], 10).unwrap().unwrap();
+        assert_eq!(replayed.len(), 1);
+        assert_eq!(replayed[0].0, resettled);
+        assert_eq!(replayed[0].1.item().unwrap().ordinal, Some(seqs[0]));
     }
 
     #[test]

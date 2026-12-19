@@ -530,6 +530,7 @@ impl Runtime {
             body,
             created_at: tool.created_at,
             updated_at: now_ms(),
+            ordinal: None,
         };
         let item_id = item.item_id.clone();
         if let Some(seq) = self.emit(ThreadEvent::for_item(item))

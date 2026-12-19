@@ -217,6 +217,7 @@ mod tests {
             },
             created_at: 1,
             updated_at: 1,
+            ordinal: None,
         });
         let wire = serde_json::to_string(project_event(&event).as_ref()).unwrap();
         assert!(wire.len() < 1024);
