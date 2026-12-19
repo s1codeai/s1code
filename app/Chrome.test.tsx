@@ -206,12 +206,14 @@ test("adjacent narrow drawer icons leave a gap and keep the sidebar icon column"
   expect(plus.x + plus.width / 2).toBe(app.layout("id:sidebar >> label:fix parser >> label:Chat actions")!.x + more.width / 2);
 });
 
-test("sidebar chat rows are a tighter tier than the navigation entries above them", async () => {
+test("workspace and chat rows share the same compact bounds below the navigation entries", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
+  const workspace = app.layout("id:sidebar >> label:sandbox")!;
+  const chat = app.layout("id:sidebar >> label:fix parser")!;
   expect(app.layout("id:nav-new")!.height).toBe(32);
-  expect(app.layout("id:sidebar >> label:sandbox")!.height).toBe(32);
-  expect(app.layout("id:sidebar >> label:fix parser")!.height).toBe(28);
+  expect(chat.height).toBe(28);
+  expect([workspace.x, workspace.width, workspace.height]).toEqual([chat.x, chat.width, chat.height]);
 });
 
 test("the title shows a static environment icon and thread tools show a read-only environment summary", async () => {

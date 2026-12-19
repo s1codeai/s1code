@@ -52,7 +52,7 @@ export type ListItemProps = {
   buttonRef?: (button: ViewRef) => void;
 };
 
-export const NavRows = context(false);
+export const NavRows = context<"sidebar" | "settings" | null>(null);
 
 const rowIconSize = (nav: boolean) => (nav ? 18 : 16);
 
@@ -76,13 +76,14 @@ function buttonLook(props: ListItemProps, nav: boolean) {
 }
 
 function EditingRow(props: ListItemProps & { editor: JSX.Element }) {
+  const nav = NavRows() !== null;
   return (
     <View
       testID={props.testID}
       class="w-full flex-row items-center rounded-(--radius-row) bg-surface-3 pl-2 pr-2"
-      classList={rowLook(NavRows(), props.indent === true, props.dense === true)}
+      classList={rowLook(nav, props.indent === true, props.dense === true)}
     >
-      <If when={props.icon}>{(name) => <Icon name={name()} size={rowIconSize(NavRows())} tone="3" />}</If>
+      <If when={props.icon}>{(name) => <Icon name={name()} size={rowIconSize(nav)} tone="3" />}</If>
       {props.leading}
       {props.editor}
     </View>
@@ -99,7 +100,7 @@ export function ListItem(props: ListItemProps) {
 
 function Leading(props: { leading?: JSX.Element; disclosure?: Disclosure; rowHovered: boolean; rowFocused: boolean }) {
   const slotHovered = signal(false);
-  const nav = NavRows();
+  const nav = NavRows() !== null;
   const chevron = () => {
     const disclosure = props.disclosure;
     if (!disclosure || isNarrow()) return undefined;
@@ -155,7 +156,9 @@ function ListButton(props: ListItemProps) {
   const hovered = signal(false);
   const focused = signal(false);
   const pressed = signal(false);
-  const nav = NavRows();
+  const section = NavRows();
+  const nav = section !== null;
+  const sidebarRow = () => section === "sidebar" && (props.selected !== undefined || props.hoverChevronOpen !== undefined);
   const labelSize = nav ? "nav" : "ui";
   const showActions = computed(() => (hovered() || focused() || isNarrow() || props.actionsPinned === true) && props.actions !== undefined);
   const hand = () => !props.disabled && props.onPress !== undefined && !props.cursor?.resting();
@@ -185,8 +188,9 @@ function ListButton(props: ListItemProps) {
         "cursor-pointer": hand(),
         "cursor-default": !hand(),
         "selected:bg-surface-3": !props.reference,
-        "hover:bg-surface-2": !props.reference && !pressed() && !props.disabled,
-        "bg-surface-3": !props.reference && pressed(),
+        "hover:bg-surface-2": !props.reference && !sidebarRow() && !pressed() && !props.disabled,
+        "bg-surface-2": !props.reference && sidebarRow() && !props.selected && !props.disabled && (hovered() || pressed()),
+        "bg-surface-3": !props.reference && !sidebarRow() && pressed(),
         "selected:bg-reference-hover hover:bg-reference-hover active:bg-reference-hover": props.reference && !props.disabled,
       }}
     >
