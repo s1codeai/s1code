@@ -57,6 +57,7 @@ export function TitleLabel(props: TitleLabelProps) {
   return (
     <View
       testID={props.testID}
+      focusable={false}
       onPress={(event) => {
         if (event.clickCount === 2 && !props.editing) props.onDoublePress?.();
       }}

@@ -1,0 +1,63 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const FOCUS = ["47, 111, 228", "125, 166, 255"];
+
+async function unmarkedStops(page: Page) {
+  const seen = new Set<string>();
+  const missing: string[] = [];
+  for (let step = 0; step < 80; step += 1) {
+    await page.keyboard.press("Tab");
+    const stop = await page.evaluate(async (focus) => {
+      await new Promise((settled) => requestAnimationFrame(() => requestAnimationFrame(settled)));
+      const element = document.activeElement as HTMLElement | null;
+      if (!element || element === document.body) return null;
+      const name = element.dataset.testid || element.getAttribute("aria-label") || element.tagName;
+      const lit = (node: Element) => {
+        const style = getComputedStyle(node);
+        return focus.some((color) => style.boxShadow.includes(color));
+      };
+      if (element.tagName === "TEXTAREA") return { name, shown: true };
+      if (element.getAttribute("role") === "slider") {
+        return { name, shown: [...element.querySelectorAll("*")].some((node) => focus.some((color) => getComputedStyle(node).backgroundColor === `rgb(${color})`)) };
+      }
+      let node: Element | null = element;
+      for (let depth = 0; node && depth < 4; depth += 1, node = node.parentElement) {
+        if (lit(node)) return { name, shown: true };
+      }
+      return { name, shown: false };
+    }, FOCUS);
+    if (!stop) continue;
+    if (seen.has(stop.name)) break;
+    seen.add(stop.name);
+    if (!stop.shown) missing.push(stop.name);
+  }
+  expect(seen.size).toBeGreaterThan(3);
+  return missing;
+}
+
+test("every Tab stop on the main, new chat and settings pages shows its focus", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByTestId("sidebar")).toBeVisible({ timeout: 20000 });
+  expect(await unmarkedStops(page)).toEqual([]);
+
+  await page.getByTestId("nav-new").click();
+  await expect(page.getByTestId("new-agent-menu")).toBeVisible();
+  expect(await unmarkedStops(page)).toEqual([]);
+
+  await page.getByTestId("nav-settings").click();
+  await expect(page.getByTestId("settings-back")).toBeVisible();
+  expect(await unmarkedStops(page)).toEqual([]);
+});
+
+test("a pressed control shows no focus ring and the keyboard brings it back", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("nav-new").click();
+  const trigger = page.getByTestId("new-agent-menu");
+  await expect(trigger).toBeVisible();
+  await trigger.click();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  await expect.poll(() => trigger.evaluate((node) => getComputedStyle(node).boxShadow)).toContain("inset");
+  await page.getByTestId("new-worktree-toggle").click();
+  await expect.poll(() => page.getByTestId("new-worktree-toggle").evaluate((node) => getComputedStyle(node).boxShadow)).toBe("none");
+});

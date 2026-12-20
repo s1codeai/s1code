@@ -9,6 +9,7 @@ import { SettingRow, type SettingRowProps } from "../../ui/Setting";
 import type { Status } from "../../ui/Status";
 import { Switch } from "../../ui/Switch";
 import { focusOnRequest, targetRow } from "./navigation";
+import { targetFocus } from "../../ui/styles";
 
 export type SettingsLocale = "en" | "zh-CN";
 
@@ -132,7 +133,7 @@ export function Target(props: { entry: SettingEntry; shrink?: boolean; children:
       ref={ref}
       focusable={targetRow() === props.entry.id}
       accessibilityLabel={props.entry.label()}
-      class="focus:ring-2 focus:ring-focus"
+      class={targetFocus}
       classList={{ "min-w-0 shrink rounded-full": props.shrink === true }}
     >
       {props.children}

@@ -1,5 +1,6 @@
 import { type JSX } from "nsh";
 import { ResizablePanel as BasePanel, ResizablePanelGroup as BaseGroup } from "nsh/base";
+import { handleFocus } from "./styles";
 
 export type SplitProps = {
   size: number;
@@ -33,7 +34,7 @@ export function LeadingSplit(props: LeadingSplitProps) {
       testID={props.testID}
       axis="horizontal"
       class="h-full min-w-0 flex-1"
-      handleClass="w-px bg-transparent group-hover:bg-line-2 group-active:bg-line-2 group-focus-visible:bg-focus"
+      handleClass={`w-px bg-transparent group-hover:bg-line-2 group-active:bg-line-2 ${handleFocus}`}
       handleAccessibilityLabel={props.label}
       onResize={(event) => {
         if (!props.visible) return;
@@ -68,7 +69,7 @@ export function Split(props: SplitProps) {
       axis="horizontal"
       class="h-full min-w-0 flex-1"
       disabled={overlay()}
-      handleClass={overlay() ? "hidden" : "w-px bg-line-1 group-hover:bg-line-2 group-active:bg-line-2 group-focus-visible:bg-focus"}
+      handleClass={overlay() ? "hidden" : `w-px bg-line-1 group-hover:bg-line-2 group-active:bg-line-2 ${handleFocus}`}
       handleAccessibilityLabel={props.label}
       onResize={(event) => {
         if (!firstVisible() || !secondVisible() || maximized() || overlay()) return;

@@ -114,7 +114,7 @@ export function SplitRow(props: SplitRowProps) {
           <Menu label={props.menuLabel} align="end" span={row() ? width() : undefined} onOpenChange={changeOpen}
             trigger={
               <View testID={props.triggerTestID} accessibilityLabel={props.menuLabel} tooltip={menuTip()}
-                class={`shrink-0 cursor-pointer ${look().trigger} ${focusRing} ring-inset ring-offset-1`}>
+                class={`shrink-0 cursor-pointer ${look().trigger} ${focusRing}`}>
                 <RowChevron open={open()} look={look().chevron} />
               </View>
             }>

@@ -2,7 +2,7 @@ import { signal, View, type JSX } from "nsh";
 import { Command, Dialog as BaseDialog, type CommandEntry, type CommandGroup, type CommandItem } from "nsh/base";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
-import { floating } from "./styles";
+import { floating, focusRing } from "./styles";
 import { Txt } from "./Txt";
 
 export type { CommandEntry, CommandGroup, CommandItem };
@@ -78,7 +78,7 @@ export function CommandPalette(props: CommandPaletteProps) {
         {(action) => (
           <View class="border-t border-line-1 p-1">
             <View testID={action().testID} role="button" focusable accessibilityLabel={action().label}
-              class="h-8 min-w-0 cursor-pointer flex-row items-center gap-2 rounded-(--radius-row) px-2 hover:bg-surface-2 active:bg-surface-3"
+              class={`h-8 min-w-0 cursor-pointer flex-row items-center gap-2 rounded-(--radius-row) px-2 hover:bg-surface-2 active:bg-surface-3 ${focusRing}`}
               onMouseEnter={() => onAction.set(true)} onMouseLeave={() => onAction.set(false)} onPress={action().onPress}>
               <Icon name={action().icon} size={16} tone="3" />
               <Txt grow lines={1} tone="2">{action().label}</Txt>

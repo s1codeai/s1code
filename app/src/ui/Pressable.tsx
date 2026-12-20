@@ -2,7 +2,7 @@ import { type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { classes, focusRing, referenceHover } from "./styles";
 
-type PressableShape = "media" | "line" | "link" | "row" | "band" | "inline" | "reference" | "fill" | "option" | "tile" | "dock" | "reel" | "round" | "knob" | "emote" | "chip" | "mark" | "buttonPrimary" | "buttonArrow" | "rowPrimary" | "rowArrow" | "nextPrimary" | "nextArrow";
+type PressableShape = "media" | "line" | "link" | "row" | "band" | "inline" | "reference" | "fill" | "option" | "tile" | "dock" | "reel" | "round" | "knob" | "emote" | "chip" | "mark" | "header" | "buttonPrimary" | "buttonArrow" | "rowPrimary" | "rowArrow" | "nextPrimary" | "nextArrow";
 
 export type PressableProps = {
   label: string;
@@ -41,6 +41,7 @@ const shapes: Record<PressableShape, string> = {
   emote: "size-7 items-center justify-center rounded-(--radius-row) hover:bg-surface-2 selected:bg-surface-3",
   chip: "h-7 flex-row items-center rounded-(--radius-row) px-2 hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3",
   mark: "h-3 w-6 justify-center pl-1",
+  header: "h-full min-w-0 flex-1 flex-row items-center gap-1 rounded-(--radius-glyph) px-1",
   buttonPrimary: "min-w-0 shrink rounded-l-(--radius-row) hover:bg-surface-2 active:bg-surface-3",
   buttonArrow: "shrink-0 rounded-r-(--radius-row)",
   rowPrimary: "min-w-0 flex-1 rounded-l-(--radius-row) hover:bg-surface-2 active:bg-surface-3",
@@ -70,7 +71,7 @@ export function Pressable(props: PressableProps) {
       onPressDown={props.onPressDown}
       onMouseEnter={props.onHoverChange && (() => props.onHoverChange?.(true))}
       onMouseLeave={props.onHoverChange && (() => props.onHoverChange?.(false))}
-      class={classes("group", disabledOpacity(), focusRing, detail() && "ring-inset ring-offset-1", shapes[props.shape ?? "line"])}
+      class={classes("group", disabledOpacity(), focusRing, shapes[props.shape ?? "line"])}
       classList={{
         "cursor-pointer": props.disabled !== true,
         "opacity-65": detail() && props.disabled === true && !props.keepDisabledOpacity,
