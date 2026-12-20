@@ -978,3 +978,180 @@ async fn reconnect_restores_background_jobs_for_the_session_and_routes_descendan
     );
     server_task.abort();
 }
+
+fn question_replay(fixture: &str) -> Vec<Value> {
+    fixture
+        .lines()
+        .map(|line| {
+            let mut event: Value = serde_json::from_str(line).unwrap();
+            for pointer in ["/data/sessionID", "/data/form/sessionID"] {
+                if let Some(session) = event.pointer_mut(pointer) {
+                    *session = json!("root");
+                }
+            }
+            event
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn questions_round_trip_through_recorded_forms() {
+    use s1_provider::testing::{ready, turn_ended, until};
+    let reply = question_replay(include_str!("fixtures/opencode-2.5.1-question-reply.jsonl"));
+    let cancel = question_replay(include_str!(
+        "fixtures/opencode-2.5.1-question-cancel.jsonl"
+    ));
+    let seen = Arc::new(Mutex::new(Vec::<(String, String, Value)>::new()));
+    let (sse, rx) = mpsc::unbounded_channel();
+    let rx = Arc::new(Mutex::new(Some(rx)));
+    let (port, server_task) = serve({
+        let seen = seen.clone();
+        move |req: Request<Incoming>| {
+            let rx = rx.clone();
+            let seen = seen.clone();
+            let sse = sse.clone();
+            let (reply, cancel) = (reply.clone(), cancel.clone());
+            async move {
+                let method = req.method().to_string();
+                let path = req.uri().path().to_owned();
+                if path == "/api/event" {
+                    let stream = futures_sse(rx.lock().unwrap().take());
+                    return Response::new(StreamBody::new(stream).boxed());
+                }
+                let query = req.uri().query().map(str::to_owned);
+                let raw = req.into_body().collect().await.unwrap().to_bytes();
+                let body = serde_json::from_slice(&raw).unwrap_or(Value::Null);
+                seen.lock().unwrap().push((
+                    method.clone(),
+                    format!("{path}?{}", query.unwrap_or_default()),
+                    body.clone(),
+                ));
+                let asked = |events: &[Value]| events.iter().position(|e| e["type"] == "form.created").unwrap();
+                let reply_form = "/api/session/root/form/frm_293f8ed63001SROhVjMqUEWfTj";
+                let cancel_form = "/api/session/root/form/frm_293f911ee001RQFkHa6VRYpYn9";
+                match (method.as_str(), path.as_str()) {
+                    ("POST", "/api/session") => {
+                        return full_json(StatusCode::OK, json!({"data": {"id": "root"}}));
+                    }
+                    ("POST", "/api/session/root/prompt") => {
+                        let events: Vec<Value> = match body["text"].as_str() {
+                            Some("Ask") => reply[..=asked(&reply)].to_vec(),
+                            Some("Skip") => cancel[..=asked(&cancel)].to_vec(),
+                            _ => {
+                                let mut form = reply[asked(&reply)].clone();
+                                form["data"]["form"]["id"] = json!("frm_elsewhere");
+                                vec![
+                                    json!({"type": "session.execution.started", "data": {"sessionID": "root"}}),
+                                    form,
+                                    json!({"type": "form.cancelled", "data": {"id": "frm_elsewhere", "sessionID": "root"}}),
+                                    json!({"type": "session.execution.succeeded", "data": {"sessionID": "root"}}),
+                                ]
+                            }
+                        };
+                        events.iter().for_each(|event| push_sse(&sse, event));
+                        return full_json(StatusCode::OK, json!({"data": {"id": "prompt"}}));
+                    }
+                    ("POST", p) if p == format!("{reply_form}/reply") => {
+                        reply[asked(&reply) + 1..].iter().for_each(|event| push_sse(&sse, event));
+                    }
+                    ("DELETE", p) if p == cancel_form => {
+                        cancel[asked(&cancel) + 1..].iter().for_each(|event| push_sse(&sse, event));
+                    }
+                    _ => {}
+                }
+                full_json(StatusCode::NO_CONTENT, json!({}))
+            }
+        }
+    })
+    .await;
+    let server = ManagedServer::from_existing(Client::new(port, String::new()), "2.5.1".into());
+    let mut handle = session::start_with_server(server.clone(), base_config())
+        .await
+        .unwrap();
+    ready(&mut handle).await;
+
+    handle.send(DriverCommand::prompt("Ask"));
+    let (request_key, questions) = loop {
+        if let DriverEvent::Question {
+            request_key,
+            tool_key,
+            questions,
+        } = next(&mut handle).await
+        {
+            assert_eq!(tool_key.as_deref(), Some("call_8e36ee1231a34d2fbb5ce69d"));
+            break (request_key, questions);
+        }
+    };
+    assert_eq!(request_key, "frm_293f8ed63001SROhVjMqUEWfTj");
+    assert_eq!(questions[0].header, "Color");
+    assert!(questions[1].multi_select);
+    handle.send(DriverCommand::AnswerQuestion {
+        request_key,
+        answers: [
+            ("q0".to_owned(), vec!["Red".to_owned()]),
+            (
+                "q1".to_owned(),
+                vec!["Small".to_owned(), "Large".to_owned()],
+            ),
+        ]
+        .into(),
+    });
+    let events = until(&mut handle, turn_ended).await;
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, DriverEvent::QuestionWithdrawn { .. }))
+    );
+    assert!(events.iter().any(|e| matches!(e, DriverEvent::TextDone { text: Some(text), .. } if text == "You chose Red and Small.")));
+    assert!(matches!(
+        events.last(),
+        Some(DriverEvent::TurnEnded {
+            stop: StopReason::EndTurn,
+            ..
+        })
+    ));
+
+    handle.send(DriverCommand::prompt("Skip"));
+    let request_key = loop {
+        if let DriverEvent::Question { request_key, .. } = next(&mut handle).await {
+            break request_key;
+        }
+    };
+    handle.send(DriverCommand::AnswerQuestion {
+        request_key,
+        answers: Default::default(),
+    });
+    let events = until(&mut handle, turn_ended).await;
+    assert!(matches!(
+        events.last(),
+        Some(DriverEvent::TurnEnded {
+            stop: StopReason::EndTurn,
+            ..
+        })
+    ));
+
+    handle.send(DriverCommand::prompt("Elsewhere"));
+    let events = until(&mut handle, turn_ended).await;
+    let asked = events.iter().position(|e| matches!(e, DriverEvent::Question { request_key, .. } if request_key == "frm_elsewhere"));
+    let withdrawn = events.iter().position(|e| matches!(e, DriverEvent::QuestionWithdrawn { request_key } if request_key == "frm_elsewhere"));
+    assert!(asked.unwrap() < withdrawn.unwrap());
+
+    let recorded = seen.lock().unwrap().clone();
+    assert!(recorded.contains(&(
+        "POST".into(),
+        "/api/session/root/form/frm_293f8ed63001SROhVjMqUEWfTj/reply?".into(),
+        json!({"answer": {"q0": "Red", "q1": ["Small", "Large"]}}),
+    )));
+    assert!(recorded.contains(&(
+        "DELETE".into(),
+        "/api/session/root/form/frm_293f911ee001RQFkHa6VRYpYn9?message=The+user+skipped+this+question.+Continue+without+an+answer.".into(),
+        Value::Null,
+    )));
+    assert!(
+        !recorded
+            .iter()
+            .any(|(_, path, _)| path.contains("frm_elsewhere"))
+    );
+    server.shutdown().await;
+    server_task.abort();
+}

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use s1_protocol::event::{StopReason, Usage};
-use s1_protocol::item::SystemCode;
+use s1_protocol::item::{Question, SystemCode};
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::shell::is_compact_command;
 use s1_protocol::task::InteractionMode;
@@ -13,6 +13,7 @@ use serde_json::Value;
 use tokio::sync::mpsc;
 
 use crate::approval::{self, ActiveTurn, Context, Pending, Plan};
+use crate::ask;
 use crate::normalize::{Approval, Items};
 use crate::pool::{Activity, Pool};
 use crate::rpc::{AppServer, Route};
@@ -159,6 +160,7 @@ struct Session {
     usage: TurnUsage,
     approvals: HashMap<String, Pending>,
     questions: HashMap<String, Value>,
+    asked: HashMap<String, Vec<Question>>,
     turn: Option<Turn>,
     finished: HashSet<String>,
     children: HashMap<String, Child>,
@@ -202,6 +204,7 @@ pub fn spawn(parts: Parts) {
         usage: TurnUsage::default(),
         approvals: HashMap::new(),
         questions: HashMap::new(),
+        asked: HashMap::new(),
         turn: None,
         finished: HashSet::new(),
         children: HashMap::new(),
@@ -622,6 +625,19 @@ impl Session {
         if Items::is_progress(method, params) {
             self.complete_retry();
         }
+        if matches!(method, "item/started" | "item/completed")
+            && let Some((key, questions)) = ask::async_questions(&params["item"])
+        {
+            if method == "item/completed" && self.turn.is_some() && !self.asked.contains_key(&key) {
+                self.asked.insert(key.clone(), questions.clone());
+                self.events.emit(DriverEvent::Question {
+                    request_key: key,
+                    tool_key: None,
+                    questions,
+                });
+            }
+            return;
+        }
         let mut out = Vec::new();
         self.items.on_notification(method, params, &mut out);
         for spawn in Items::spawned(method, params) {
@@ -832,6 +848,7 @@ impl Session {
         let Some(turn) = self.turn.take() else {
             return;
         };
+        self.asked.clear();
         if let Some(turn_id) = &turn.native_id {
             self.finished.insert(turn_id.clone());
         }
@@ -878,6 +895,15 @@ impl Session {
             self.server
                 .respond(&id, approval::question_response(answers));
         }
+        if let Some(questions) = self.asked.remove(request_key)
+            && let Some(text) = ask::reply(&questions, answers)
+            && self.turn.is_some()
+        {
+            self.on_prompt(Prompt {
+                text,
+                ..Prompt::default()
+            });
+        }
     }
 
     fn on_answer(&mut self, request_key: &str, decision: Decision) {
@@ -922,6 +948,7 @@ impl Session {
         let mut out = Vec::new();
         self.items.cancel_running(None, &mut out);
         self.withdraw_approvals(None, &mut out);
+        self.asked.clear();
         if let Some(turn) = self.turn.take() {
             let failure = Some((SystemCode::AgentExited, detail.clone()));
             self.close_turn(turn, StopReason::Failed, failure, &mut out);

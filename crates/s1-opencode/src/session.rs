@@ -16,9 +16,10 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use crate::background::{Background, interrupt};
+use crate::forms;
 use crate::http::{Client, check_response, read_location};
 use crate::normalize::{parse_model_ref, tool_body};
-use crate::permissions::{Approvals, answer_permission, cancel_form};
+use crate::permissions::{Approvals, answer_permission};
 use crate::policy::Policy;
 use crate::recovery::{Snapshot, restore, snapshot};
 use crate::server::{ManagedServer, StreamEvent};
@@ -310,7 +311,15 @@ impl<'a> Session<'a> {
                 request_key,
                 decision,
             } => self.answer(&request_key, decision).await,
-            DriverCommand::AnswerQuestion { .. } | DriverCommand::Shutdown => {}
+            DriverCommand::AnswerQuestion {
+                request_key,
+                answers,
+            } => {
+                self.approvals
+                    .answer_form(self.client, &request_key, &answers)
+                    .await
+            }
+            DriverCommand::Shutdown => {}
         }
     }
 
@@ -400,6 +409,15 @@ impl<'a> Session<'a> {
         }
     }
 
+    async fn on_form(&mut self, form: &Value) {
+        let asker = form["sessionID"].as_str().unwrap_or(self.session_id);
+        if self.busy || self.background.descendants(self.session_id).contains(asker) {
+            self.approvals.ask(self.client, &self.events, form).await;
+        } else {
+            forms::cancel(self.client, form, Some(forms::SKIPPED)).await;
+        }
+    }
+
     async fn reconcile(&mut self) -> bool {
         let recovery = tokio::time::timeout(
             RECONCILE_TIMEOUT,
@@ -447,9 +465,7 @@ impl<'a> Session<'a> {
         let pending = self.approvals.withdraw(&self.events, &children);
         self.events
             .turn_ended(stop, detail, std::mem::take(&mut self.turn.total));
-        for request in pending {
-            self.approvals.show(&self.events, &request);
-        }
+        self.approvals.show_again(&self.events, pending);
     }
 
     async fn on_event(&mut self, event: &Value) {
@@ -515,7 +531,12 @@ impl<'a> Session<'a> {
                     self.approvals.replied(&self.events, request_key);
                 }
             }
-            Some("form.created") => cancel_form(self.client, &data["form"]).await,
+            Some("form.created") => self.on_form(&data["form"]).await,
+            Some("form.replied" | "form.cancelled") => {
+                if let Some(id) = data["id"].as_str() {
+                    self.approvals.settled(&self.events, id);
+                }
+            }
             Some("session.step.ended" | "session.step.failed") if self.busy && own => {
                 self.turn.add(
                     data["assistantMessageID"].as_str(),

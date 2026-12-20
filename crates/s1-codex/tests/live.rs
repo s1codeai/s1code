@@ -157,3 +157,54 @@ async fn live_background_terminal() {
     shutdown(handle).await;
     provider.shutdown().await;
 }
+
+#[tokio::test]
+#[ignore = "uses a real Codex app-server turn"]
+async fn live_default_mode_asks_with_request_user_input() {
+    let provider = CodexProvider::new();
+    let dir = tempfile::tempdir().unwrap();
+    let mut handle = provider
+        .start(live_config("thr_live_question", dir.path()))
+        .await
+        .expect("start codex session");
+    assert!(matches!(
+        next_within(&mut handle, READY_WAIT).await,
+        DriverEvent::Ready { .. }
+    ));
+    handle.send(DriverCommand::prompt(
+        "Use the request_user_input tool to ask me one question: which color, with the options Red and Blue. Then reply with only the color I chose. Do not run any commands.",
+    ));
+    let mut asked = false;
+    let mut text = String::new();
+    loop {
+        let event = next_within(&mut handle, TURN_WAIT).await;
+        eprintln!("{event:?}");
+        match event {
+            DriverEvent::Question {
+                request_key,
+                questions,
+                ..
+            } => {
+                asked = true;
+                handle.send(DriverCommand::AnswerQuestion {
+                    request_key,
+                    answers: [(questions[0].id.clone(), vec!["Blue".to_owned()])].into(),
+                });
+            }
+            DriverEvent::Approval(request) => {
+                handle.send(DriverCommand::Answer {
+                    request_key: request.request_key,
+                    decision: Decision::Deny,
+                });
+            }
+            DriverEvent::Text { delta, .. } => text.push_str(&delta),
+            DriverEvent::TurnEnded { .. } => break,
+            DriverEvent::Exited { detail } => panic!("exited: {detail}"),
+            _ => {}
+        }
+    }
+    assert!(asked, "Default mode never asked: {text}");
+    assert!(text.contains("Blue"), "{text}");
+    handle.send(DriverCommand::Shutdown);
+    provider.shutdown().await;
+}

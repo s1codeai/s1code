@@ -24,6 +24,7 @@ use tokio::sync::mpsc;
 use crate::agy::mirror::{CHILD_POLL, Subagents, ToolCalls};
 use crate::agy::transcript::Profile as ChildProfile;
 use crate::client_policy::{ChangedPaths, Disposition, disposition, permission_tool};
+use crate::elicitation::{self, Form};
 use crate::mcp::{AcpBridge, session_server};
 use crate::media::Media;
 use crate::normalize::{Meter, compaction_row};
@@ -328,6 +329,11 @@ struct PendingApproval {
     options: Value,
 }
 
+struct PendingQuestion {
+    id: Value,
+    form: Form,
+}
+
 struct Turn {
     request: u64,
     model: Option<String>,
@@ -366,6 +372,7 @@ struct Session<'a, W, R> {
     delivered: Option<AcpInstructionState>,
     turn: Option<Turn>,
     approvals: HashMap<String, PendingApproval>,
+    questions: HashMap<String, PendingQuestion>,
     tools: ToolCalls,
     detached: Vec<BackgroundTask>,
     subagents: Subagents,
@@ -400,6 +407,7 @@ where
             delivered: None,
             turn: None,
             approvals: HashMap::new(),
+            questions: HashMap::new(),
             tools: HashMap::new(),
             detached: Vec::new(),
             subagents,
@@ -492,7 +500,18 @@ where
                 request_key,
                 decision,
             }) => self.answer(&request_key, decision).await?,
-            Some(_) => {}
+            Some(DriverCommand::AnswerQuestion {
+                request_key,
+                answers,
+            }) => {
+                self.subagents.requests.remove(&request_key);
+                if let Some(question) = self.questions.remove(&request_key) {
+                    let response = elicitation::response(&question.form, &answers);
+                    self.peer
+                        .send(json!({"id": question.id, "result": response}))
+                        .await?;
+                }
+            }
         }
         Ok(ControlFlow::Continue(()))
     }
@@ -639,6 +658,16 @@ where
             self.events
                 .emit(self.subagents.request_event(&key, withdrawn));
         }
+        for (key, question) in std::mem::take(&mut self.questions) {
+            self.peer
+                .send(json!({"id": question.id, "result": {"action": "cancel"}}))
+                .await?;
+            let withdrawn = DriverEvent::QuestionWithdrawn {
+                request_key: key.clone(),
+            };
+            self.events
+                .emit(self.subagents.request_event(&key, withdrawn));
+        }
         self.subagents.requests.clear();
         Ok(())
     }
@@ -670,6 +699,10 @@ where
                             .is_some_and(|id| self.subagents.owns_tool(id))) =>
             {
                 self.on_permission_request(frame).await?;
+                None
+            }
+            Some("elicitation/create") if ours => {
+                self.on_elicitation(frame).await?;
                 None
             }
             Some(_) => {
@@ -790,6 +823,49 @@ where
         Ok(())
     }
 
+    async fn on_elicitation(&mut self, frame: &Value) -> io::Result<()> {
+        let params = &frame["params"];
+        let tool = params["toolCallId"].as_str();
+        if self.turn.is_none() && !tool.is_some_and(|id| self.subagents.owns_tool(id)) {
+            return self
+                .peer
+                .send(json!({"id": frame["id"], "result": {"action": "cancel"}}))
+                .await;
+        }
+        let parsed = (params["mode"] == "form")
+            .then(|| {
+                elicitation::parse(
+                    &params["requestedSchema"],
+                    params["message"].as_str().unwrap_or_default(),
+                )
+            })
+            .flatten();
+        let Some((form, questions)) = parsed else {
+            return self
+                .peer
+                .send(json!({"id": frame["id"], "result": {"action": "decline"}}))
+                .await;
+        };
+        let key = frame["id"].to_string();
+        if let Some(owner) = tool.and_then(|id| self.subagents.owner(id)) {
+            self.subagents.requests.insert(key.clone(), owner);
+        }
+        self.questions.insert(
+            key.clone(),
+            PendingQuestion {
+                id: frame["id"].clone(),
+                form,
+            },
+        );
+        let event = DriverEvent::Question {
+            request_key: key.clone(),
+            tool_key: tool.map(|id| self.subagents.tool_key(id)),
+            questions,
+        };
+        self.events.emit(self.subagents.request_event(&key, event));
+        Ok(())
+    }
+
     async fn on_response(&mut self, frame: &Value) -> io::Result<Option<Value>> {
         let Some(turn) = &mut self.turn else {
             return Ok(None);
@@ -872,6 +948,8 @@ where
         self.publish(tasks);
         self.events.turn_ended(stop, failure, usage);
         self.approvals
+            .retain(|key, _| self.subagents.requests.contains_key(key));
+        self.questions
             .retain(|key, _| self.subagents.requests.contains_key(key));
     }
 }

@@ -226,6 +226,15 @@ def scenario(thread_id, turn_id, prompt):
                 finish(thread_id, turn_id)
         else:
             finish_child()
+    elif prompt == "ask-async":
+        state["async_turn"] = (thread_id, turn_id)
+        item = {"type": "agentMessage", "id": "call_ef60", "text": "Which color?\n- Red\n- Blue",
+                "phase": "final_answer", "memoryCitation": None, "delivery": "async",
+                "questions": [{"title": "Which color?", "options": ["Red", "Blue"]}]}
+        notify("item/started", dict(base, item=item, startedAtMs=1))
+        notify("item/completed", dict(base, item=item, completedAtMs=1))
+        sleep = {"type": "sleep", "id": "call_sleep", "durationMs": 60000, "startedAtMs": 1, "completedAtMs": None}
+        notify("item/started", dict(base, item=sleep, startedAtMs=1))
     elif prompt == "hang":
         notify("item/started", dict(base, item=command_item("exec-" + turn_id, "inProgress"), startedAtMs=1))
     elif prompt == "fail":
@@ -335,6 +344,17 @@ def handle(message):
         item = {"type": "contextCompaction", "id": "compact-" + turn_id}
         notify("item/started", dict(base, item=item, startedAtMs=1))
         notify("item/completed", dict(base, item=item, completedAtMs=2))
+        finish(thread_id, turn_id)
+    elif method == "turn/steer" and state.get("async_turn"):
+        thread_id, turn_id = state.pop("async_turn")
+        reply({"turnId": turn_id})
+        base = {"threadId": thread_id, "turnId": turn_id}
+        text = params["input"][0]["text"]
+        answer = {"type": "userMessage", "id": "answer", "clientId": None,
+                  "content": [{"type": "text", "text": text, "text_elements": []}]}
+        notify("item/started", dict(base, item=answer, startedAtMs=2))
+        notify("item/completed", dict(base, item=answer, completedAtMs=2))
+        agent_message(thread_id, turn_id, "msg-" + turn_id, "Blue")
         finish(thread_id, turn_id)
     elif method == "turn/interrupt":
         reply({})

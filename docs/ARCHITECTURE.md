@@ -394,6 +394,8 @@ Thread 流的订阅规则：
 | OpenCode | `s1-opencode` | 同一启动配置的 Thread 共用托管的 `opencode serve --hostname 127.0.0.1 --port <端口>`（随机 `OPENCODE_PASSWORD`），最后一个使用者释放后空闲 30 秒退出 | OpenCode 2.x HTTP + SSE。MCP 按工作目录注册，权限规则只放行当前 Thread 的托管 MCP。权限档位与 Plan 模式通过会话规则设置；只支持 OpenCode 2.x 及以上，旧版本在提供方设置中显示「此版本已不再支持，请升级到最新版本」 |
 | 通用 ACP | `s1-acp` | 按 `settings.json` 中 ACP 实例的配置启动注册表已安装版本或本机自定义命令 | 标准 ACP JSON-RPC stdio，按握手返回的能力声明协商模型、`mcpServers` 与恢复方式；MCP 优先使用 HTTP，其次 stdio，再次 ACP，以 `deferred-proxy` 暴露 |
 
+**执行中提问。** 各 Agent 的提问统一成 `Question` 条目，由 `question.answer` 作答：Claude 是 `AskUserQuestion`；Codex 在 Plan 模式是 `item/tool/requestUserInput`；默认模式通过 `features.default_mode_request_user_input` 开放（§15），Codex 0.179 把提问作为带 `questions` 的 `delivery: "async"` 消息发出并 `sleep` 等待，驱动照 T3 把它转成提问，答案按「题目 + 换行 + 答案」拼成一条消息 `turn/steer` 进当前轮；OpenCode 把 `question` 工具的表单（`form.created`）转成提问，选项回传原值，跳过或无法显示时带说明取消表单，让本轮继续；ACP 在握手中声明 `elicitation.form`，`elicitation/create` 表单按字段转成提问，`agy` 的 `q<N>_other` 这类可选补充字段并入对应题目，作为自定义回答。`dsh` 的 ACP 模式不加载提问工具，pi 没有内置提问工具，两者不支持。
+
 两个驱动与假驱动都实现 `s1-provider` 里的 `Provider` trait：Daemon 下发「发一轮 / 打断 / 换档 / 回答审批 / 关闭」，驱动上报「会话就绪 / 流式文本 / 工具条目 / 计划 / 审批请求 / 一轮结束 / 进程退出」，运行时其余部分（增量合并、落盘、本会话白名单、轮次与状态）不区分来源。
 
 **插话不丢。** 运行中或 Stop 之后才到的追加消息，驱动送不进当前轮时以 `DriverEvent::SteerRejected` 原样退回，提示自带消息身份。运行时逐条复核授权和设置，失效的单独拒收，其余合并为下一轮的提示，排在队列消息之前。
@@ -645,6 +647,7 @@ GitHub API 凭证按 [r11 M7](./roadmap/revisions/r11.toml) 的约定仅驻留�
 | 环境连接图 | 展示环境间的链接，使用中继发现状态 | 展示本应用到本机及保存环境的路由。待添加机器在页面打开或账号列表刷新时通过 `checkConnectEnvironment` 检查中继状态 | 客户端快照提供已保存路由的状态。s1code 的账号列表没有中继在线字段，也没有环境间链接功能 |
 | 本机配对管理 | CLI 发现活动实例后访问数据库 | CLI 经 Unix 套接字向当前 Daemon 申请配对码、列举或撤销设备 | 本机权限与运行实例在同一处校验 |
 | 客户端凭据存放 | 桌面安全存储与浏览器 `IndexedDB` | 原生用权限为 `0600` 的文件，Web 通过宿主适配器访问 `IndexedDB` | 两端由 Rust 管理凭据，沿用 NSH 的无绑定生成器构建流程 |
+| Codex 默认模式提问 | `request_user_input` 只在 Plan 模式提供，默认模式让模型用正文提问 | 打开 `features.default_mode_request_user_input`，默认模式的异步提问也弹出提问卡片 | 开发者于 2026-12-20 确认，避免默认模式把选项写成正文列表 |
 | `git` 进程出口 | 约定走 `VcsProcess` | lint 强制单一出口 | 机械保证环境策略不被绕过 |
 | GitHub App 会话 | 登录保存在设置，退出时清除设置里的会话 | 会话只驻留 Daemon 内存，通过 `sourceControl.signOut` 清除 | 遵守 r11 M7 的凭证驻留约定 |
 | 发布 GitHub 仓库 | 使用常规 Forge 凭证优先级 | 使用个人凭据 | `s1code-app` 没有创建仓库所需的管理权限 |
