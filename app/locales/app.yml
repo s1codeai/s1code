@@ -1708,9 +1708,6 @@ failure.done.pendingRequest:
 failure.done.queuedMessage:
   en: "This chat has a queued message. Send or remove it before marking it done."
   zh-CN: "这个对话有排队的消息。请先发送或移除，再标为完成。"
-failure.done.pullRequestWatch:
-  en: "This chat is watching a pull request. Stop watching before marking it done."
-  zh-CN: "这个对话正在监听拉取请求。请先停止监听，再标为完成。"
 failure.done.backgroundWork:
   en: "This chat has background work running. Wait for it or stop it before marking it done."
   zh-CN: "这个对话还有后台任务在运行。请等它们结束或先停止，再标为完成。"

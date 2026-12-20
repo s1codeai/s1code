@@ -115,7 +115,6 @@ string_enum! {
         PendingRequest => "pending_request",
         Running => "running",
         QueuedMessage => "queued_message",
-        PullRequestWatch => "pull_request_watch",
         BackgroundWork => "background_work",
     }
 }

@@ -59,7 +59,6 @@ const texts: Record<FailureCode, (detail?: string | null) => string> = {
     if (reason === "running") return t("failure.done.running");
     if (reason === "pending_request") return t("failure.done.pendingRequest");
     if (reason === "queued_message") return t("failure.done.queuedMessage");
-    if (reason === "pull_request_watch") return t("failure.done.pullRequestWatch");
     if (reason === "background_work") return t("failure.done.backgroundWork");
     return generic();
   },
