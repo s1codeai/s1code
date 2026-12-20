@@ -341,7 +341,7 @@ export function PullRequestDetail(props: DetailProps) {
           </View>
         </If>
         <View class="min-w-0 flex-row items-center gap-1">
-          <Pressable shape="link" label={t("pr.openOnGitHub")} testID="pr-open-web"
+          <Pressable shape="link" opensUrl label={t("pr.openOnGitHub")} testID="pr-open-web"
             tooltip={<Tip label={t("pr.openOnGitHub")} detail={props.target.repository} />} onPress={() => void openUrl(props.url)}>
             <View class="min-w-0 shrink flex-row items-center gap-1">
               <Txt size="small" tone="2" lines={1} shrink>{props.target.repository}</Txt>

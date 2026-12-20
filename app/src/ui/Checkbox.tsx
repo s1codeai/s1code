@@ -19,7 +19,6 @@ export function Checkbox(props: {
       checked={props.checked}
       indeterminate={props.indeterminate}
       disabled={props.disabled}
-      classList={{ "cursor-pointer": !props.disabled }}
       hitSlop={isNarrow() ? 12 : 4}
       class={`shrink-0 rounded-(--radius-glyph) ${focusRing} disabled:opacity-40`}
       indicatorClass="size-4 items-center justify-center rounded-(--radius-glyph) border border-line-2 bg-raised checked:border-ink checked:bg-ink"

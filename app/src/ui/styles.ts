@@ -7,8 +7,11 @@ export const InPopover = context(false);
 export type Tone = "1" | "2" | "3" | "4" | "on-ink" | "on-material" | "warning" | "success" | "destructive" | "focus" | "link" | "reference" | "merged" | "diff-blue" | "diff-orange";
 
 export const focusRing = "focus-visible:ring-2 focus-visible:ring-focus";
-export const referenceHover = "hover:bg-reference-hover active:bg-reference-hover focus-visible:bg-reference-hover";
-export const rowHover = "hover:bg-surface-2 active:bg-surface-3";
+export const referenceHover = "hover:bg-reference-hover focus-visible:bg-reference-hover";
+export const rowHover = "hover:bg-surface-2";
+export const pressScale = "transition-transform duration-150 ease-out active:scale-[0.97] motion-reduce:scale-100";
+export const linkCursor = "cursor-pointer";
+export const sheetPress = "active:bg-surface-2";
 export const raised = "border border-line-1 bg-raised";
 export const floating = "border border-line-2 bg-raised";
 export const hintSurface = `${floating} text-pretty shadow-md`;
@@ -81,7 +84,7 @@ export const boxSize: Record<20 | 24 | 26 | 28, string> = {
   28: "size-7",
 };
 
-export const markHover = "-m-0.5 rounded-(--radius-glyph) hover:bg-surface-2 active:bg-surface-3 aria-expanded:bg-surface-2";
+export const markHover = `-m-0.5 rounded-(--radius-glyph) hover:bg-surface-2 aria-expanded:bg-surface-2 ${pressScale}`;
 
 export const bodyText = () => (isCompact() ? "text-[14px] leading-[22px]" : "text-[15px] leading-6");
 

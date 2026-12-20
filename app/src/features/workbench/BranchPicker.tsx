@@ -317,7 +317,7 @@ export function BranchStatus(props: { thread: ThreadView; testID: string; slotte
     <BranchPopover thread={props.thread} placement="top" fromContext trigger={(ref) =>
       <View ref={ref} testID={props.testID} accessibilityLabel={t("branchPicker.switch")}
         class={contextTriggerFrame(capsule)}
-        classList={{ "opacity-40": !canOpenBranchPicker(props.thread), "cursor-pointer hover:bg-surface-2": canOpenBranchPicker(props.thread) }}>
+        classList={{ "opacity-40": !canOpenBranchPicker(props.thread), "hover:bg-surface-2": canOpenBranchPicker(props.thread) }}>
         <Icon name={gitWorktreeOf(props.thread) ? "worktree" : "branch"} size={14} tone="3" />
         <Txt size="small" shrink tone="3" lines={1} middle>{props.thread.branchPickerName ?? t("envbar.detached")}</Txt>
       </View>

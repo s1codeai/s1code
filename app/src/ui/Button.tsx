@@ -6,7 +6,7 @@ import { Kbd } from "./Kbd";
 import { turn, Spinner, Swap } from "./motion";
 import { isNarrow } from "./layout";
 import { failureSlot, pressing } from "./failure";
-import { classes, focusRing, type Tone } from "./styles";
+import { classes, focusRing, pressScale, type Tone } from "./styles";
 import { Tip } from "./Tip";
 import { Txt } from "./Txt";
 
@@ -35,14 +35,14 @@ export type ButtonProps = {
 };
 
 const looks: Record<ButtonVariant, string> = {
-  solid: "bg-ink hover:opacity-90 active:opacity-75",
-  update: "bg-update-fill hover:opacity-90 active:opacity-75",
-  danger: "bg-destructive-fill/90 hover:bg-destructive-fill/95 active:bg-destructive-fill",
-  ghost: "hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3",
-  outline: "border border-line-2 bg-raised hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3",
+  solid: "bg-ink hover:opacity-90",
+  update: "bg-update-fill hover:opacity-90",
+  danger: "bg-destructive-fill/90 hover:bg-destructive-fill/95",
+  ghost: "hover:bg-surface-2 selected:bg-surface-3",
+  outline: "border border-line-2 bg-raised hover:bg-surface-2 selected:bg-surface-3",
 };
 
-const failedLook = "bg-destructive/10 hover:bg-destructive/15 active:bg-destructive/20";
+const failedLook = "bg-destructive/10 hover:bg-destructive/15";
 
 const pads: Record<ButtonVariant, string> = { solid: "px-3.5", update: "px-3.5", danger: "px-3.5", ghost: "px-2.5", outline: "px-3" };
 
@@ -78,9 +78,8 @@ export function Button(props: ButtonProps) {
       tooltip={failed() ? <Tip label={reason() ?? ""} placement="top" /> : props.tooltip}
       hitSlop={isNarrow() ? 8 : 0}
       onPress={props.onPress ? () => pressing(slot, () => props.onPress?.()) : undefined}
-      class={classes("group flex-row items-center justify-center gap-1.5 disabled:opacity-40", focusRing, failed() ? failedLook : looks[variant()], sizes[props.size ?? "regular"](variant(), props.round === true))}
+      class={classes("group flex-row items-center justify-center gap-1.5 disabled:opacity-40", focusRing, pressScale, failed() ? failedLook : looks[variant()], sizes[props.size ?? "regular"](variant(), props.round === true))}
       classList={{
-        "cursor-pointer": props.disabled !== true,
         "h-7 shrink-0": !props.wrap && props.size !== "small",
         "h-6 shrink-0": !props.wrap && props.size === "small",
         "min-h-7 min-w-0 max-w-full shrink py-1 text-center": props.wrap === true,

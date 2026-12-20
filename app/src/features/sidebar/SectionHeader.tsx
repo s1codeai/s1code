@@ -66,8 +66,8 @@ export function threadRows<T>(source: () => T[], key: (item: T) => string, bulk?
 export function SectionBody(props: { open: boolean; count: number; spaceAfter?: boolean; flow?: (view: ViewRef) => void; children: JSX.Element }) {
   return (
     <Reveal open={props.open} animate={props.count <= MAX_ANIMATED_ROWS} class="-mx-1" content={
-      <View class="w-full cursor-default px-1" classList={{ "pb-2.5": props.spaceAfter === true }}>
-        <View ref={props.flow} class="w-full cursor-pointer gap-0.5 pt-0.5" onLayout={rowsMayMove}>
+      <View class="w-full px-1" classList={{ "pb-2.5": props.spaceAfter === true }}>
+        <View ref={props.flow} class="w-full gap-0.5 pt-0.5" onLayout={rowsMayMove}>
           {props.children}
         </View>
       </View>

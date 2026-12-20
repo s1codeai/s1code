@@ -151,7 +151,7 @@ function MachineMenu(props: { envId: string; onChoose: (envId: string) => void; 
         later(0, props.onPair);
       }} trigger={
       <View testID="add-project-machine" accessibilityLabel={t("addProject.machine")}
-        class={`${contextTriggerFrame(capsule)} cursor-pointer hover:bg-surface-2 aria-expanded:bg-surface-3`}>
+        class={`${contextTriggerFrame(capsule)} hover:bg-surface-2 aria-expanded:bg-surface-3`}>
         <EnvIndicator envId={props.envId} />
         <Txt size="small" tone="2" lines={1} shrink>{placeName(props.envId)}</Txt>
         <Icon name="chevron-down" size={12} tone="3" />

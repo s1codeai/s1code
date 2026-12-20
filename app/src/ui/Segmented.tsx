@@ -25,7 +25,7 @@ const segmentGap = 2;
 const track = "relative shrink-0 flex-row rounded-(--radius-row) bg-surface-2 p-0.5";
 const thumbFace = "bottom-0.5 top-0.5 rounded-(--radius-compact) border border-line-1 bg-raised shadow-sm";
 const segment = `group h-[22px] flex-row items-center justify-center gap-1 rounded-(--radius-compact) border border-transparent disabled:opacity-40 ${focusRing}`;
-const idle = "hover:bg-surface-2 active:bg-surface-3";
+const idle = "hover:bg-surface-2";
 
 function segmentSlop(options: SegmentedOption[], value: string) {
   return isNarrow() ? rowHitSlop(
@@ -65,7 +65,7 @@ export function Segmented<V extends string>(props: SegmentedProps<V>) {
             onLayout={(event) => bounds.measure(option().value, event.bounds)}
             onPress={() => props.onChange(option().value)}
             class={`${segment} ${props.iconOnly ? "w-7" : "px-2.5"}`}
-            classList={{ "cursor-pointer": !props.disabled, [idle]: option().value !== props.value, "selected:border-line-1 selected:bg-raised selected:shadow-sm": thumb() === undefined }}
+            classList={{ [idle]: option().value !== props.value, "selected:border-line-1 selected:bg-raised selected:shadow-sm": thumb() === undefined }}
           >
             <If when={option().icon}>{(name) => <Icon name={name()} size={14} tone={option().value === props.value ? "1" : "3"} hoverTone="1" />}</If>
             <If when={!props.iconOnly}><SegmentLabel label={option().label} selected={option().value === props.value} /></If>
@@ -87,7 +87,7 @@ export function SegmentedTabs<V extends string>(props: Pick<SegmentedProps<V>, "
             accessibilityLabel={option().label}
             hitSlop={segmentSlop(props.options, option().value)}
             onPress={() => props.onChange(option().value)}
-            class={`${segment} cursor-pointer px-2.5`}
+            class={`${segment} px-2.5`}
             classList={{ [idle]: option().value !== props.value }}
           >
             <SegmentLabel label={option().label} selected={option().value === props.value} />

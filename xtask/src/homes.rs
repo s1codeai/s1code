@@ -485,6 +485,24 @@ const HOMES: &[Home] = &[
         fix: "use the shared Popover so a nested menu stays above its parent on macOS",
     },
     Home {
+        name: "press-feedback",
+        pattern: r"(?<![\w:-])active:[\w\[(-]",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/styles.ts", "app/src/ui/scrollbar.ts"],
+        fix: "a press scales the control with pressScale from app/src/ui/styles.ts (sheetPress on touch sheets); never tint or fade on press (docs/FRONTEND.md §7)",
+    },
+    Home {
+        name: "link-cursor",
+        pattern: r"(?<![\w-])cursor-pointer\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/styles.ts"],
+        fix: "controls keep the arrow; only links that open a URL or a reference take linkCursor from app/src/ui/styles.ts (docs/FRONTEND.md §7)",
+    },
+    Home {
         name: "capsule-controls",
         pattern: r"\bCapsuleControls\.Provider\b",
         scan: APP,
@@ -1089,15 +1107,6 @@ const HOMES: &[Home] = &[
         fix: "schedule with `nextFrame`, `wait`, or `pending()`, which cancel with their owner",
     },
     Home {
-        name: "selection-cursor",
-        pattern: r"\bfunction selectionCursor\b",
-        scan: APP,
-        extensions: TSX,
-        code: Code::All,
-        homes: &["app/src/ui/selectionCursor.ts"],
-        fix: "use selectionCursor for mouse feedback after a successful thread selection",
-    },
-    Home {
         name: "thread-row-motion",
         pattern: r"\bfunction threadRows\b",
         scan: APP,
@@ -1660,9 +1669,19 @@ mod tests {
                 "const opening = startWorkbenchPane(owner, pane)",
             ),
             (
-                "selection-cursor",
-                "function selectionCursor() {}",
-                "const cursor = selectionCursor()",
+                "press-feedback",
+                "class=\"hover:bg-surface-2 active:bg-surface-3\"",
+                "class=\"group-active:bg-focus\" plan={{ active: true }}",
+            ),
+            (
+                "press-feedback",
+                "classList={{ \"active:opacity-75\": solid() }}",
+                "class={`motion-reduce:active:scale-100 ${pressScale}`}",
+            ),
+            (
+                "link-cursor",
+                "class=\"h-7 cursor-pointer px-2\"",
+                "class={`h-7 ${linkCursor} cursor-default px-2`}",
             ),
             (
                 "transcript-object-row",

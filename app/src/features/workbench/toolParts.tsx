@@ -8,7 +8,7 @@ import { MeterGlyph } from "../../ui/ContextBar";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { MenuItem, MenuSeparator } from "../../ui/Menu";
-import { focusRing, type Tone } from "../../ui/styles";
+import { focusRing, pressScale, type Tone } from "../../ui/styles";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { canOpenSideChat, launcherBlocked, openRecentSideChat, openRecentTerminal } from "./actions";
@@ -265,7 +265,7 @@ export function RailButton(props: {
       tooltip={props.tip ? <Tip label={props.label} placement="left" /> : undefined}
       class={`group relative size-7 shrink-0 items-center justify-center rounded-(--radius-row) ${focusRing}`}
       classList={{ "bg-surface-3": props.active,
-        "hover:bg-surface-2 active:bg-surface-3": !props.active, "opacity-40": props.disabled === true, "cursor-pointer": props.disabled !== true }}
+        "hover:bg-surface-2": !props.active, "opacity-40": props.disabled === true, [pressScale]: props.disabled !== true }}
       onLayout={({ bounds }) => props.onLayout?.(bounds.origin.y)}
       onMouseLeave={props.onLeave}
       onPress={props.onPress}>

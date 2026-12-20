@@ -156,7 +156,7 @@ function Row(props: { row: ForgeEntryView; kind: ForgeListKind; selected: boolea
     return Number.isFinite(date) ? formatAge(date, Date.now()) : "";
   };
   return (
-    <View class="min-w-0 flex-row items-center rounded-(--radius-row) hover:bg-surface-2 active:bg-surface-3"
+    <View class="min-w-0 flex-row items-center rounded-(--radius-row) hover:bg-surface-2"
       classList={{ "bg-surface-2": props.selected }} testID="forge-row"
       onMouseMove={(event) => props.speed.move(props.row, event)}>
       <Pressable shape="fill" selected={props.selected} label={props.row.title} testID="forge-open-row" onPress={props.onSelect}>

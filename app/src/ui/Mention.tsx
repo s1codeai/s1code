@@ -3,7 +3,7 @@ import { AgentLogo, hasLogo } from "./AgentLogo";
 import { FileIcon } from "./FileIcon";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
-import { referenceHover, type Tone } from "./styles";
+import { linkCursor, referenceHover, type Tone } from "./styles";
 import { Tip } from "./Tip";
 import { Txt, type TxtSize } from "./Txt";
 
@@ -94,7 +94,7 @@ export function Mention(props: MentionProps) {
       onPress={props.onPress}
       tooltip={props.place === "message" && props.hint ? <Tip label={props.hint.label} detail={props.hint.detail} placement="top" /> : undefined}
       class={`h-5 max-w-[204px] flex-row items-center gap-0.5 rounded-(--radius-glyph) px-px ${referenceHover}`}
-      classList={{ "cursor-pointer": props.onPress !== undefined, "h-[18px]": props.size === "small" }}
+      classList={{ [linkCursor]: props.onPress !== undefined, "h-[18px]": props.size === "small" }}
     >
       {() => props.leading ?? mark(props)}
       <View class="pointer-events-none min-w-0 shrink">

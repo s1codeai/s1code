@@ -34,12 +34,12 @@ test("narrow theme segments divide their hit areas at the gap midpoints", async 
   ]);
 });
 
-test("provider rows highlight the whole row, including the switch", async ({ page }) => {
+test("provider rows highlight the whole row and every control keeps the arrow", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/");
   await page.getByTestId("nav-settings").click();
   const providers = page.getByTestId("settings-nav-providers");
-  await expect(providers).toHaveCSS("cursor", "pointer");
+  await expect(providers).not.toHaveCSS("cursor", "pointer");
   await providers.click();
   const row = page.getByTestId("provider-row-fake");
   const toggle = page.getByTestId("provider-toggle-fake");
@@ -51,15 +51,23 @@ test("provider rows highlight the whole row, including the switch", async ({ pag
   expect(inner.y).toBeGreaterThanOrEqual(box.y);
   expect(inner.y + inner.height).toBeLessThanOrEqual(box.y + box.height);
   await toggle.hover();
-  await expect(toggle).toHaveCSS("cursor", "pointer");
-  await expect(row).toHaveCSS("cursor", "pointer");
+  await expect(toggle).not.toHaveCSS("cursor", "pointer");
+  await expect(row).not.toHaveCSS("cursor", "pointer");
   await expect(row).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await page.getByTestId("settings-nav-general").click();
   const trigger = page.getByTestId("setting-navigation-entries");
-  await expect(trigger).toHaveCSS("cursor", "pointer");
-  await trigger.click();
+  await expect(trigger).not.toHaveCSS("cursor", "pointer");
+  const scale = () => trigger.evaluate((node) => {
+    const style = getComputedStyle(node);
+    return style.scale !== "none" && style.scale !== "" ? style.scale : style.transform;
+  });
+  await trigger.hover();
+  await page.mouse.down();
+  await expect.poll(scale).toMatch(/0\.97/);
+  await page.mouse.up();
   const review = page.getByTestId("setting-navigation-review");
-  await expect(review).toHaveCSS("cursor", "pointer");
+  await expect(review).not.toHaveCSS("cursor", "pointer");
+  await expect.poll(scale).not.toMatch(/0\.97/);
   await page.keyboard.press("Escape");
   await expect(review).toBeHidden();
 });

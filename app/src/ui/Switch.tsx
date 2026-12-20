@@ -23,7 +23,6 @@ export function Switch(props: SwitchProps) {
         checked={props.checked}
         disabled={props.disabled}
         accessibilityLabel={props.label}
-        classList={{ "cursor-pointer": !props.disabled }}
         hitSlop={isNarrow() ? 12 : 4}
         onChange={(event) => pressing(failure, () => props.onChange(event.checked))}
         class={`shrink-0 rounded-full ${focusRing} disabled:opacity-40`}

@@ -2,7 +2,6 @@ import { View, type JSX, type PressEvent } from "nsh";
 import { Icon } from "../../ui/Icon";
 import { isNarrow } from "../../ui/layout";
 import { Chevron } from "../../ui/motion";
-import { selectionCursor } from "../../ui/selectionCursor";
 import { focusRing, rowHover } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 
@@ -21,35 +20,23 @@ export function ObjectRow(props: {
   onPress?: (event: PressEvent) => void;
   children?: JSX.Element;
 }) {
-  const cursor = selectionCursor();
   const interactive = () => !!props.onPress;
   const open = () => props.open === true;
   const role = () => {
     if (props.link) return "link";
     return interactive() ? "button" : undefined;
   };
-  const press = (event: PressEvent) => {
-    if (props.link) cursor.confirm(event);
-    props.onPress?.(event);
-  };
   return (
     <View
       testID={props.testID}
       class="-mx-2 rounded-(--radius-row) px-2 py-[3px]"
-      classList={{
-        [`group ${rowHover} ${focusRing}`]: interactive(),
-        "cursor-pointer": interactive() && !cursor.resting(),
-        "cursor-default": cursor.resting(),
-      }}
+      classList={{ [`group ${rowHover} ${focusRing}`]: interactive() }}
       role={role()}
       focusable={interactive()}
       accessibilityLabel={props.label}
       accessibilityDescription={props.description}
       accessibilityState={interactive() && !props.link ? { expanded: open() } : undefined}
-      onPress={interactive() ? press : undefined}
-      onMouseEnter={cursor.enter}
-      onMouseMove={cursor.move()}
-      onMouseLeave={cursor.leave}
+      onPress={props.onPress}
     >
       <View class="w-full flex-row items-center gap-2">
         {props.mark}

@@ -11,7 +11,7 @@ import { failureSlot, pressing, type FailureSlot } from "./failure";
 import { Icon } from "./Icon";
 import type { IconName, MicroIconName } from "./icons";
 import { hoverWidth, isNarrow, popupMargin } from "./layout";
-import { boxRadius, boxSize, CapsuleControls, classes, controlRadius, focusRing, floating, InPopover, type IconFit } from "./styles";
+import { boxRadius, boxSize, CapsuleControls, classes, controlRadius, focusRing, floating, InPopover, pressScale, sheetPress, type IconFit } from "./styles";
 import { iconSlot } from "./IconGroup";
 import { popupFade, popupStart } from "./motion";
 import { Tip } from "./Tip";
@@ -304,7 +304,7 @@ const triggerLooks: Record<MenuTriggerVariant, { frame: string; height: 24 | 28;
   },
 };
 
-export const contextTriggerFrame = (capsule: boolean) => `h-6 min-w-0 shrink flex-row items-center gap-1.5 px-1.5 ${controlRadius(24, capsule)}`;
+export const contextTriggerFrame = (capsule: boolean) => `h-6 min-w-0 shrink flex-row items-center gap-1.5 px-1.5 ${controlRadius(24, capsule)} ${pressScale}`;
 
 export function MenuTrigger(props: MenuTriggerProps) {
   const look = () => triggerLooks[props.variant];
@@ -321,7 +321,7 @@ export function MenuTrigger(props: MenuTriggerProps) {
       accessibilityLabel={picker() ? [props.label, props.detail, props.detailIcon?.label].filter(Boolean).join(", ") : undefined}
       accessibilityDescription={reason()}
       tooltip={reason() ? <Tip label={reason() ?? ""} placement="top" /> : props.tooltip}
-      class={`group cursor-pointer flex-row items-center ${look().frame} ${controlRadius(look().height, capsule)}`}
+      class={`group flex-row items-center ${look().frame} ${controlRadius(look().height, capsule)} ${pressScale}`}
       classList={{ "min-w-0 max-w-full shrink": props.truncate === true }}
     >
       <If when={reason()} else={
@@ -400,7 +400,7 @@ export function MenuIconTrigger(props: MenuIconTriggerProps) {
       tooltip={tip()}
       accessibilityDescription={reason() ?? props.description}
       hitSlop={slot.hitSlop(props.hitSlop ?? 0)}
-      class={classes("group cursor-pointer shrink-0 items-center justify-center", boxSize[props.size ?? slot.size ?? 28], variant() === "round" ? "" : boxRadius[props.size ?? slot.size ?? 28], iconTriggerLooks[variant()])}
+      class={classes("group shrink-0 items-center justify-center", pressScale, boxSize[props.size ?? slot.size ?? 28], variant() === "round" ? "" : boxRadius[props.size ?? slot.size ?? 28], iconTriggerLooks[variant()])}
       classList={{ "bg-surface-2": variant() === "plain" && props.active === true }}
     >
       <If when={reason()} else={
@@ -478,19 +478,19 @@ function ItemBody(props: MenuItemProps) {
   );
 }
 
-const rowLook = "group cursor-pointer disabled:cursor-default flex-row gap-2 rounded-(--radius-row) px-[9px] disabled:opacity-40";
+const rowLook = "group flex-row gap-2 rounded-(--radius-row) px-[9px] disabled:opacity-40";
 
 const popupRow: Record<"start" | "center", string> = {
-  start: "items-start py-1.5 hover:bg-surface-2 focus:bg-surface-2 active:bg-surface-3",
-  center: "items-center py-1.5 hover:bg-surface-2 focus:bg-surface-2 active:bg-surface-3",
+  start: "items-start py-1.5 hover:bg-surface-2 focus:bg-surface-2",
+  center: "items-center py-1.5 hover:bg-surface-2 focus:bg-surface-2",
 };
-const sheetRow = `min-h-11 items-center py-2 active:bg-surface-2 ${focusRing}`;
+const sheetRow = `min-h-11 items-center py-2 ${sheetPress} ${focusRing}`;
 
 function rowStates(sheet: () => boolean, hidden: () => boolean, align: "start" | "center", compact?: "single" | "described") {
   return {
     [popupRow[align]]: !sheet() && !compact,
-    "min-h-7 items-center py-1 hover:bg-surface-2 focus:bg-surface-2 active:bg-surface-3": !sheet() && compact === "single",
-    "min-h-11 items-center py-[3px] hover:bg-surface-2 focus:bg-surface-2 active:bg-surface-3": !sheet() && compact === "described",
+    "min-h-7 items-center py-1 hover:bg-surface-2 focus:bg-surface-2": !sheet() && compact === "single",
+    "min-h-11 items-center py-[3px] hover:bg-surface-2 focus:bg-surface-2": !sheet() && compact === "described",
     [sheetRow]: sheet(),
     hidden: hidden(),
   };
@@ -608,12 +608,12 @@ function SubTrigger(props: SubMenuProps) {
   return (
     <View
       testID={props.testID}
-      class="group cursor-pointer flex-row items-center gap-2 rounded-(--radius-row) px-[9px]"
+      class="group flex-row items-center gap-2 rounded-(--radius-row) px-[9px]"
       classList={{
         "hover:bg-surface-2 focus:bg-surface-2 aria-expanded:bg-surface-2": !sheet(),
         "py-1.5": !sheet() && !props.compact,
         "min-h-7 py-1": !sheet() && props.compact === true,
-        "min-h-11 py-2 active:bg-surface-2": sheet(),
+        [`min-h-11 py-2 ${sheetPress}`]: sheet(),
       }}
     >
       <SubRow {...props} />
@@ -625,7 +625,7 @@ function SubBack(props: { label: string; sheet: boolean }) {
   return (
     <View
       class="flex-row items-center gap-2"
-      classList={{ "min-h-11 rounded-(--radius-row) px-[9px] py-2 active:bg-surface-2": props.sheet }}
+      classList={{ [`min-h-11 rounded-(--radius-row) px-[9px] py-2 ${sheetPress}`]: props.sheet }}
     >
       <View class="w-4 shrink-0 items-center">
         <Icon name="chevron-left" size={12} tone="3" />
@@ -743,7 +743,7 @@ export function MenuHeader(props: { label: string; action?: string; testID?: str
             testID={props.testID}
             accessibilityLabel={action()}
             onPress={() => props.onAction?.()}
-            class="group cursor-pointer h-6 items-center justify-center rounded-(--radius-compact) px-1.5 hover:bg-surface-2"
+            class={`group h-6 items-center justify-center rounded-(--radius-compact) px-1.5 hover:bg-surface-2 ${pressScale}`}
           >
             <Txt size="small" tone="3" hoverTone="1">
               {action()}

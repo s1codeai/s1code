@@ -10,7 +10,7 @@ import { UpdateMark } from "../../ui/UpdateMark";
 import { hoverWidth, isNarrow } from "../../ui/layout";
 import { LevelBar } from "../../ui/ContextBar";
 import { Pop } from "../../ui/motion";
-import { floating } from "../../ui/styles";
+import { floating, pressScale } from "../../ui/styles";
 import { errorStatus, StatusLine, warningStatus, type Status } from "../../ui/Status";
 import { Txt } from "../../ui/Txt";
 import { updateAction } from "./actions";
@@ -172,7 +172,7 @@ function UpdateControl() {
           offset={8}
           delay={250}
           hoverCorridor
-          triggerClass="size-7 items-center justify-center rounded-full hover:opacity-85 active:opacity-70"
+          triggerClass={`size-7 items-center justify-center rounded-full hover:opacity-85 ${pressScale}`}
           onPointerPress={isNarrow() ? undefined : action().press}
           trigger={<UpdateMark icon={action().icon} active={active()} failed={phase() === "finished"} />}
         >

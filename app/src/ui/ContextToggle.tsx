@@ -23,7 +23,7 @@ export function ContextToggle(props: {
       accessibilityLabel={props.label}
       tooltip={props.tip ? <Tip label={props.tip} placement="top" /> : undefined}
       class={classes("shrink-0 disabled:opacity-40", contextTriggerFrame(capsule), focusRing)}
-      classList={{ "cursor-pointer hover:bg-surface-2": props.disabled !== true }}
+      classList={{ "hover:bg-surface-2": props.disabled !== true }}
       onChange={(event) => props.onChange(event.pressed)}
     >
       <View class="size-3.5 items-center justify-center rounded-(--radius-glyph) border transition-colors duration-150 ease-out"

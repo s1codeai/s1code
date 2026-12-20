@@ -6,7 +6,7 @@ import { IconButton } from "./IconButton";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
 import { motionEnabled, Presence, Spinner, Swap } from "./motion";
-import { classes, focusRing, type Tone } from "./styles";
+import { classes, focusRing, pressScale, type Tone } from "./styles";
 import { Tip } from "./Tip";
 import { breath, Txt } from "./Txt";
 
@@ -30,11 +30,11 @@ export type NoticeChip = {
 type ChipLook = { frame: string; press: string; text: Tone; icon: Tone };
 
 const looks: Record<ChipState, ChipLook> = {
-  reply: { frame: "border-transparent bg-ink", press: "hover:opacity-85 active:opacity-75", text: "on-ink", icon: "on-ink" },
-  action: { frame: "border-line-2 bg-background", press: "hover:bg-surface-2 active:bg-surface-3", text: "2", icon: "3" },
-  warning: { frame: "border-warning/35 bg-background", press: "hover:bg-surface-2 active:bg-surface-3", text: "warning", icon: "warning" },
-  busy: { frame: "border-line-2 bg-background", press: "hover:bg-surface-2 active:bg-surface-3", text: "3", icon: "3" },
-  failed: { frame: "border-destructive/35 bg-background", press: "hover:bg-surface-2 active:bg-surface-3", text: "destructive", icon: "destructive" },
+  reply: { frame: "border-transparent bg-ink", press: "hover:opacity-85", text: "on-ink", icon: "on-ink" },
+  action: { frame: "border-line-2 bg-background", press: "hover:bg-surface-2", text: "2", icon: "3" },
+  warning: { frame: "border-warning/35 bg-background", press: "hover:bg-surface-2", text: "warning", icon: "warning" },
+  busy: { frame: "border-line-2 bg-background", press: "hover:bg-surface-2", text: "3", icon: "3" },
+  failed: { frame: "border-destructive/35 bg-background", press: "hover:bg-surface-2", text: "destructive", icon: "destructive" },
   done: { frame: "border-line-2 bg-background", press: "", text: "2", icon: "success" },
 };
 
@@ -93,7 +93,7 @@ function Chip(props: { chip: NoticeChip }) {
           disabled={props.chip.disabled}
           hitSlop={isNarrow() ? 8 : 0}
           onPress={() => pressing(failure, press())}
-          class={classes("group disabled:opacity-40", !props.chip.disabled && "cursor-pointer", focusRing, area, look().press)}
+          class={classes("group disabled:opacity-40", focusRing, pressScale, area, look().press)}
         >
           {content()}
         </BaseButton>

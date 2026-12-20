@@ -13,7 +13,7 @@ import type { IconName } from "../../ui/icons";
 import { placeSlot } from "../composer/PlaceLabel";
 import { contextTriggerFrame } from "../../ui/Menu";
 import { Popover, popoverMargin, popoverRoom } from "../../ui/Popover";
-import { CapsuleControls } from "../../ui/styles";
+import { CapsuleControls, pressScale } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 
 const EXPANDED_ROWS = 12;
@@ -231,7 +231,7 @@ export function ProjectPicker(props: {
           if (run) later(0, run);
         }} trigger={
         <View ref={room.ref} testID="new-project-menu" accessibilityLabel={t("new.project")}
-          class={`${contextTriggerFrame(capsule)} cursor-pointer group-hover:bg-surface-2 aria-expanded:bg-surface-3`}>
+          class={`${contextTriggerFrame(capsule)} group-hover:bg-surface-2 aria-expanded:bg-surface-3`}>
           <View class="shrink-0" classList={{ "group-hover:opacity-0": clearable() }}>
             <EnvIndicator envId={props.envId} />
           </View>
@@ -278,7 +278,7 @@ export function ProjectPicker(props: {
       <If when={clearable()}>
         <View class="absolute inset-y-0 left-[3px] justify-center opacity-0 group-hover:opacity-100">
           <View testID="new-project-clear" role="button" accessibilityLabel={t("new.clearWorkspace")} onPress={props.onClear}
-            class="size-5 cursor-pointer items-center justify-center rounded-(--radius-glyph) hover:bg-surface-3">
+            class={`size-5 items-center justify-center rounded-(--radius-glyph) hover:bg-surface-3 ${pressScale}`}>
             <Icon name="close" size={14} tone="3" hoverTone="1" />
           </View>
         </View>

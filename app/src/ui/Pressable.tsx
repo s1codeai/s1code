@@ -1,6 +1,6 @@
 import { type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
-import { classes, focusRing, referenceHover } from "./styles";
+import { classes, focusRing, linkCursor, pressScale, referenceHover } from "./styles";
 
 type PressableShape = "media" | "line" | "link" | "row" | "band" | "inline" | "reference" | "fill" | "option" | "tile" | "dock" | "reel" | "round" | "knob" | "emote" | "chip" | "mark" | "buttonPrimary" | "buttonArrow" | "rowPrimary" | "rowArrow" | "nextPrimary" | "nextArrow";
 
@@ -15,6 +15,7 @@ export type PressableProps = {
   keepDisabledOpacity?: boolean;
   shape?: PressableShape;
   highlightSelected?: boolean;
+  opensUrl?: boolean;
   tooltip?: JSX.Element;
   testID?: string;
   buttonRef?: (button: ViewRef) => void;
@@ -28,24 +29,24 @@ const shapes: Record<PressableShape, string> = {
   line: "self-start max-w-full rounded-(--radius-glyph)",
   link: "min-w-0 max-w-full shrink flex-row items-center rounded-(--radius-glyph)",
   inline: "rounded-(--radius-glyph)",
-  reference: `rounded-(--radius-glyph) ${referenceHover}`,
+  reference: `rounded-(--radius-glyph) ${linkCursor} ${referenceHover}`,
   fill: "h-full min-w-0 flex-1 flex-row items-center gap-1 rounded-(--radius-glyph)",
-  row: "w-full rounded-(--radius-row) hover:bg-surface-2 active:bg-surface-3",
-  band: "w-full hover:bg-surface-2 active:bg-surface-3",
+  row: "w-full rounded-(--radius-row) hover:bg-surface-2",
+  band: "w-full hover:bg-surface-2",
   option: "h-8 w-full shrink-0 flex-row items-center gap-2 rounded-(--radius-row) px-2.5 hover:bg-surface-2",
-  tile: "size-8 items-center justify-center rounded-(--radius-row) hover:bg-surface-2 selected:bg-surface-3",
+  tile: `size-8 items-center justify-center rounded-(--radius-row) hover:bg-surface-2 selected:bg-surface-3 ${pressScale}`,
   dock: "relative h-full min-w-0 flex-1 flex-row items-center justify-center gap-1.5 rounded-(--radius-card)",
-  round: "size-6 shrink-0 items-center justify-center rounded-full",
-  knob: "size-7 shrink-0 items-center justify-center rounded-full bg-surface-3 hover:bg-surface-4 selected:bg-knob",
+  round: `size-6 shrink-0 items-center justify-center rounded-full ${pressScale}`,
+  knob: `size-7 shrink-0 items-center justify-center rounded-full bg-surface-3 hover:bg-surface-4 selected:bg-knob ${pressScale}`,
   reel: "h-full shrink-0 flex-row items-center gap-[7px] px-[13px]",
-  emote: "size-7 items-center justify-center rounded-(--radius-row) hover:bg-surface-2 selected:bg-surface-3",
-  chip: "h-7 flex-row items-center rounded-(--radius-row) px-2 hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3",
+  emote: `size-7 items-center justify-center rounded-(--radius-row) hover:bg-surface-2 selected:bg-surface-3 ${pressScale}`,
+  chip: `h-7 flex-row items-center rounded-(--radius-row) px-2 hover:bg-surface-2 selected:bg-surface-3 ${pressScale}`,
   mark: "h-3 w-6 justify-center pl-1",
-  buttonPrimary: "min-w-0 shrink rounded-l-(--radius-row) hover:bg-surface-2 active:bg-surface-3",
+  buttonPrimary: "min-w-0 shrink rounded-l-(--radius-row) hover:bg-surface-2",
   buttonArrow: "shrink-0 rounded-r-(--radius-row)",
-  rowPrimary: "min-w-0 flex-1 rounded-l-(--radius-row) hover:bg-surface-2 active:bg-surface-3",
+  rowPrimary: "min-w-0 flex-1 rounded-l-(--radius-row) hover:bg-surface-2",
   rowArrow: "shrink-0 rounded-r-(--radius-row)",
-  nextPrimary: "min-w-0 flex-1 hover:bg-surface-3 active:bg-surface-3",
+  nextPrimary: "min-w-0 flex-1 hover:bg-surface-3",
   nextArrow: "shrink-0",
 };
 
@@ -72,7 +73,7 @@ export function Pressable(props: PressableProps) {
       onMouseLeave={props.onHoverChange && (() => props.onHoverChange?.(false))}
       class={classes("group", disabledOpacity(), focusRing, detail() && "ring-inset ring-offset-1", shapes[props.shape ?? "line"])}
       classList={{
-        "cursor-pointer": props.disabled !== true,
+        [linkCursor]: props.opensUrl === true && props.disabled !== true,
         "opacity-65": detail() && props.disabled === true && !props.keepDisabledOpacity,
         "selected:bg-surface-2": highlight(),
       }}

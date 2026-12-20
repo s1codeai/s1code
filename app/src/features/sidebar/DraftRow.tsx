@@ -7,7 +7,6 @@ import { IconButton } from "../../ui/IconButton";
 import { isNarrow } from "../../ui/layout";
 import { ListItem } from "../../ui/ListItem";
 import { ContextMenu, MenuItem } from "../../ui/Menu";
-import { selectionCursor } from "../../ui/selectionCursor";
 import { Tip } from "../../ui/Tip";
 import { discardDraft, draftTitle, openDraft, selectedDraft } from "../newthread/drafts";
 import { StatusGlyph } from "./StatusGlyph";
@@ -16,7 +15,6 @@ import { rowAge } from "./view";
 import { rowsMayMove } from "./shiftGuard";
 
 export function DraftRow(props: { draft: NewDraft; motion?: Motion; grouped?: boolean }) {
-  const cursor = selectionCursor();
   const menuOpen = signal(false);
   const envId = () => props.draft.choice.envId;
   const discard = () => discardDraft(props.draft);
@@ -39,9 +37,7 @@ export function DraftRow(props: { draft: NewDraft; motion?: Motion; grouped?: bo
       actionsOverlay
       trailing={!props.grouped && envId() !== LOCAL ? <RemoteMark envIds={[envId()]} /> : undefined}
       trailingLabel={<RowAge label={rowAge(props.draft.startedAt)} />}
-      cursor={cursor}
-      onPress={(event) => {
-        cursor.confirm(event);
+      onPress={() => {
         setDrawerOpen(false);
         openDraft(props.draft);
       }}

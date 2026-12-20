@@ -12,7 +12,6 @@ import { InlineInput } from "../../ui/InlineInput";
 import { isNarrow } from "../../ui/layout";
 import { ListItem } from "../../ui/ListItem";
 import { ContextMenu, Menu, MenuIconTrigger } from "../../ui/Menu";
-import { selectionCursor } from "../../ui/selectionCursor";
 import { HoverCard, Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { agentKind } from "../../shared/models";
@@ -108,7 +107,6 @@ export function RowAge(props: { label: string }) {
 }
 
 export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?: boolean; subthreads?: ThreadView[]; grouped?: boolean }) {
-  const cursor = selectionCursor();
   const gate = pressGate(() => threadKey(props.thread));
   let untrack: (() => void) | undefined;
   cleanup(() => untrack?.());
@@ -225,11 +223,9 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
           )}
         </If>
       }
-      cursor={cursor}
       onPressDown={gate.down}
-      onPress={(event) => {
+      onPress={() => {
         if (!gate.take()) return;
-        cursor.confirm(event);
         cardOpen.set(false);
         revealThread(props.thread);
         setDrawerOpen(false);
