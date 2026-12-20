@@ -340,6 +340,10 @@ question.reply:
   en: "Answer"
   zh-CN: "回答提问"
 
+question.dismiss:
+  en: "Dismiss without answering"
+  zh-CN: "不回答，关闭问题"
+
 question.dismissed:
   en: "Dismissed"
   zh-CN: "已取消"

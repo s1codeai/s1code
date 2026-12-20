@@ -180,16 +180,12 @@ async fn live_default_mode_asks_with_request_user_input() {
         let event = next_within(&mut handle, TURN_WAIT).await;
         eprintln!("{event:?}");
         match event {
-            DriverEvent::Question {
-                request_key,
-                questions,
-                ..
-            } => {
+            DriverEvent::MessageQuestion { questions, .. } => {
                 asked = true;
-                handle.send(DriverCommand::AnswerQuestion {
-                    request_key,
-                    answers: [(questions[0].id.clone(), vec!["Blue".to_owned()])].into(),
-                });
+                handle.send(DriverCommand::prompt(format!(
+                    "{}\nBlue",
+                    questions[0].question
+                )));
             }
             DriverEvent::Approval(request) => {
                 handle.send(DriverCommand::Answer {

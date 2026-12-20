@@ -22,6 +22,7 @@ export type QuestionDockProps = {
   agent: string;
   disabled: boolean;
   onFold: () => void;
+  dismiss?: { busy: boolean; onPress: () => void };
 };
 
 function OptionMark(props: { multi: boolean; selected: boolean }) {
@@ -118,25 +119,44 @@ export function QuestionDock(props: QuestionDockProps) {
     <If when={shown()}>
       {(question) => (
         <Frame kind="dock-flush" testID={scopedTestId(scope, "question-dock")}>
-          <View class="w-full overflow-hidden rounded-t-(--radius-dock)">
-            <Pressable
-              shape="row"
-              label={t("question.collapse")}
-              expanded
-              highlightSelected={false}
-              onPress={props.onFold}
-              testID="question-toggle"
-            >
-              <View class="min-h-9 w-full flex-row items-center gap-2 pl-3 pr-2.5">
-                <Glyph kind="focus" />
-                <Txt weight="medium" lines={1}>{t("question.asking", { agent: props.agent })}</Txt>
-                <Txt tone="3" lines={1} grow testID="question-summary">{questionTopic(question().header)}</Txt>
-                <If when={page().count > 1}>
-                  <Progress index={page().index} count={page().count} />
-                </If>
-                <Icon name="chevron-down" size={14} tone="3" hoverTone="1" />
-              </View>
-            </Pressable>
+          <View class="w-full flex-row items-center overflow-hidden rounded-t-(--radius-dock)">
+            <View class="min-w-0 flex-1">
+              <Pressable
+                shape="row"
+                label={t("question.collapse")}
+                expanded
+                highlightSelected={false}
+                onPress={props.onFold}
+                testID="question-toggle"
+              >
+                <View class="min-h-9 w-full flex-row items-center gap-2 pl-3 pr-2.5">
+                  <Glyph kind="focus" />
+                  <Txt weight="medium" lines={1}>{t("question.asking", { agent: props.agent })}</Txt>
+                  <Txt tone="3" lines={1} grow testID="question-summary">{questionTopic(question().header)}</Txt>
+                  <If when={page().count > 1}>
+                    <Progress index={page().index} count={page().count} />
+                  </If>
+                  <Icon name="chevron-down" size={14} tone="3" hoverTone="1" />
+                </View>
+              </Pressable>
+            </View>
+            <If when={props.dismiss}>
+              {(dismiss) => (
+                <View class="pr-1.5">
+                  <IconButton
+                    icon="close"
+                    size={24}
+                    iconSize={14}
+                    label={t("question.dismiss")}
+                    tip={{ placement: "top" }}
+                    busy={dismiss().busy}
+                    disabled={props.disabled}
+                    onPress={dismiss().onPress}
+                    testID="question-dismiss"
+                  />
+                </View>
+              )}
+            </If>
           </View>
           <Scroll scrollbar={scrollbarTheme} smoothWheel class="max-h-[360px]" contentClass="pb-2.5 pl-[34px] pr-2.5">
             <Txt size="nav" weight="medium" tone="1" testID="question-text">{question().question}</Txt>

@@ -1258,28 +1258,31 @@ async fn async_questions_are_asked_and_answered_by_steering_the_turn() {
         .unwrap();
     ready(&mut handle).await;
     handle.send(DriverCommand::prompt("ask-async"));
-    let events = until(&mut handle, |e| matches!(e, DriverEvent::Question { .. })).await;
+    let events = until(&mut handle, |e| {
+        matches!(e, DriverEvent::MessageQuestion { .. })
+    })
+    .await;
+    assert!(
+        !events.iter().any(|e| matches!(
+            e,
+            DriverEvent::TextDone { key, .. } | DriverEvent::Tool { key, .. }
+                if key == "call_ef60" || key == "call_sleep"
+        )),
+        "{events:?}"
+    );
+    let Some(DriverEvent::MessageQuestion { key, questions }) = events.last() else {
+        unreachable!()
+    };
+    assert_eq!(key, "call_ef60");
+    assert_eq!(questions[0].question, "Which color?");
+    handle.send(DriverCommand::prompt("Which color?\nBlue"));
+    let events = until(&mut handle, turn_ended).await;
     assert!(
         !events
             .iter()
-            .any(|e| matches!(e, DriverEvent::TextDone { key, .. } if key == "call_ef60")),
+            .any(|e| matches!(e, DriverEvent::Tool { key, .. } if key == "call_sleep")),
         "{events:?}"
     );
-    let Some(DriverEvent::Question {
-        request_key,
-        questions,
-        ..
-    }) = events.last()
-    else {
-        unreachable!()
-    };
-    assert_eq!(request_key, "async:call_ef60");
-    assert_eq!(questions[0].question, "Which color?");
-    handle.send(DriverCommand::AnswerQuestion {
-        request_key: request_key.clone(),
-        answers: [("0".to_owned(), vec!["Blue".to_owned()])].into(),
-    });
-    let events = until(&mut handle, turn_ended).await;
     assert!(matches!(
         events.last(),
         Some(DriverEvent::TurnEnded {

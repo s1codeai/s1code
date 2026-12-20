@@ -567,6 +567,12 @@ pub struct QuestionAnswerParams {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionDismissParams {
+    pub thread_id: ThreadId,
+    pub request_id: RequestId,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SecretAnswerParams {
     pub thread_id: ThreadId,
     pub item_id: ItemId,
@@ -930,6 +936,7 @@ op_table! {
     RunCancel = "run.cancel": ThreadRef => Empty;
     PermissionResolve = "permission.resolve": PermissionResolveParams => Empty;
     QuestionAnswer = "question.answer": QuestionAnswerParams => Empty;
+    QuestionDismiss = "question.dismiss": QuestionDismissParams => Empty;
     SecretAnswer = "secret.answer": SecretAnswerParams => Empty;
     CheckpointRollback = "checkpoint.rollback": CheckpointRollbackParams => CheckpointRollbackResult;
 

@@ -78,7 +78,8 @@ function createRequests(scope: Scope) {
   const locked = (id: string) => {
     const current = scope.thread();
     if (!current || current.archived || !isOnline(current.envId)) return true;
-    if (question() && current.pendingRequestId !== id) return true;
+    const asked = question();
+    if (asked && !asked.byMessage && current.pendingRequestId !== id) return true;
     return currentId() !== id || readyId() !== id || decision.busy();
   };
   const submit = (id: string, picked: string, run: () => Promise<ActionResult>) => {
@@ -144,8 +145,13 @@ function createRequests(scope: Scope) {
     folded.set(undefined);
   };
   const typed = () => { typedAt = Date.now(); };
+  const dismissal = () => {
+    const entry = question();
+    if (!entry?.byMessage) return;
+    return { busy: deciding("dismiss"), onPress: () => submit(entry.requestId, "dismiss", () => scope.dismissQuestion(entry.requestId)) };
+  };
   const left = () => flow.questions().length - flow.index();
-  return { open, fold, unfold, typed, left, deciding, refused, mainApproval, sideApproval, question, secret, currentId, locked, submit, flow, questionLocked, freshAvailable };
+  return { open, fold, unfold, typed, dismissal, left, deciding, refused, mainApproval, sideApproval, question, secret, currentId, locked, submit, flow, questionLocked, freshAvailable };
 }
 
 type Requests = ReturnType<typeof createRequests>;
@@ -175,7 +181,7 @@ function Dock(props: { requests: Requests }) {
       <NoticeSlot when={requests.open() ? requests.question() : undefined} identity={scope.threadId()} swap={requests.question()?.requestId}>
         {(question) => (
           <Each of={[question()]} key={(entry) => entry.requestId}>
-            {() => <QuestionDock flow={requests.flow} agent={agent()} disabled={requests.questionLocked()} onFold={requests.fold} />}
+            {() => <QuestionDock flow={requests.flow} agent={agent()} disabled={requests.questionLocked()} onFold={requests.fold} dismiss={requests.dismissal()} />}
           </Each>
         )}
       </NoticeSlot>

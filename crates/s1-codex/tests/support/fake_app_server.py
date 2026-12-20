@@ -350,6 +350,8 @@ def handle(message):
         reply({"turnId": turn_id})
         base = {"threadId": thread_id, "turnId": turn_id}
         text = params["input"][0]["text"]
+        sleep = {"type": "sleep", "id": "call_sleep", "durationMs": 60000, "startedAtMs": 1, "completedAtMs": 2}
+        notify("item/completed", dict(base, item=sleep, completedAtMs=2))
         answer = {"type": "userMessage", "id": "answer", "clientId": None,
                   "content": [{"type": "text", "text": text, "text_elements": []}]}
         notify("item/started", dict(base, item=answer, startedAtMs=2))

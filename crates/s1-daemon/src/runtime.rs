@@ -210,6 +210,10 @@ pub enum Command {
         answers: BTreeMap<String, Vec<String>>,
         reply: oneshot::Sender<Result<(), RpcError>>,
     },
+    DismissQuestion {
+        request_id: RequestId,
+        reply: oneshot::Sender<Result<(), RpcError>>,
+    },
     Configure,
     ReleaseForAuth {
         instances: Vec<String>,
@@ -296,6 +300,11 @@ impl RuntimeHandle {
             reply,
         })
         .await
+    }
+
+    pub async fn dismiss_question(&self, request_id: RequestId) -> Result<(), RpcError> {
+        self.ask(|reply| Command::DismissQuestion { request_id, reply })
+            .await
     }
 
     pub async fn update_queued(
@@ -497,6 +506,7 @@ impl Runtime {
         {
             self.cwd = checkout_of(&thread, &project.workspace_root);
         }
+        self.restore_message_questions();
         loop {
             if self.turn.is_none() {
                 self.start_next().await;
@@ -674,6 +684,9 @@ impl Runtime {
                 reply,
             } => {
                 let _ = reply.send(self.answer_question(&request_id, answers));
+            }
+            Command::DismissQuestion { request_id, reply } => {
+                let _ = reply.send(self.dismiss_question(&request_id));
             }
             Command::Show { body, reply } => {
                 let _ = reply.send(self.show(body));

@@ -23,11 +23,24 @@ impl Runtime {
     }
 
     pub(super) fn on_question(&mut self, request_key: String, questions: Vec<Question>) {
-        let Some(turn) = self.turn.clone() else {
+        if self.turn.is_none() {
             self.driver(DriverCommand::AnswerQuestion {
                 request_key,
                 answers: BTreeMap::new(),
             });
+            return;
+        }
+        self.ask(request_key, questions, false);
+    }
+
+    pub(super) fn on_message_question(&mut self, key: String, questions: Vec<Question>) {
+        if self.turn.is_some() {
+            self.ask(key, questions, true);
+        }
+    }
+
+    fn ask(&mut self, request_key: String, questions: Vec<Question>, by_message: bool) {
+        let Some(turn) = self.turn.clone() else {
             return;
         };
         self.end_stream();
@@ -39,6 +52,7 @@ impl Runtime {
                 request_id: request_id.clone(),
                 questions,
                 answers: None,
+                by_message,
             },
             now_ms(),
         );
@@ -50,6 +64,25 @@ impl Runtime {
             .mcp
             .notices
             .question_asked(&self.thread_id, &request_id);
+    }
+
+    pub(super) fn restore_message_questions(&mut self) {
+        let items = match self.store().question_items(&self.thread_id) {
+            Ok(items) => items,
+            Err(error) => {
+                tracing::error!(thread = %self.thread_id, %error, "question restore failed");
+                return;
+            }
+        };
+        for item in items {
+            if let ItemBody::Question { request_id, .. } = &item.body
+                && item.body.answered_by_message()
+                && !item.status.is_terminal()
+            {
+                self.questions
+                    .insert(request_id.clone(), (String::new(), item));
+            }
+        }
     }
 
     pub(super) fn settle_question(
@@ -93,13 +126,59 @@ impl Runtime {
         request_id: &RequestId,
         answers: BTreeMap<String, Vec<String>>,
     ) -> Result<(), RpcError> {
+        let reply = match self.questions.get(request_id).map(|(_, item)| &item.body) {
+            Some(ItemBody::Question {
+                questions,
+                by_message: true,
+                ..
+            }) => Some(
+                message_reply(questions, &answers)
+                    .ok_or_else(|| RpcError::new(ErrorCode::InvalidParams))?,
+            ),
+            _ => None,
+        };
         let request_key = self
             .settle_question(request_id, ItemStatus::Completed, Some(answers.clone()))
             .ok_or_else(|| RpcError::new(ErrorCode::NotFound).with("kind", "question"))?;
-        self.driver(DriverCommand::AnswerQuestion {
-            request_key,
-            answers,
-        });
+        match reply {
+            Some(text) => self.send_reply(text),
+            None => {
+                self.driver(DriverCommand::AnswerQuestion {
+                    request_key,
+                    answers,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    fn send_reply(&mut self, text: String) {
+        let prompt = Prompt {
+            text,
+            ..Prompt::default()
+        };
+        let steers = self.turn.is_some()
+            && !self.interrupting
+            && self.conn.as_ref().is_some_and(|conn| conn.steer);
+        if steers {
+            self.driver(DriverCommand::Prompt(prompt));
+        } else {
+            self.rejected.push(prompt);
+        }
+    }
+
+    pub(super) fn dismiss_question(&mut self, request_id: &RequestId) -> Result<(), RpcError> {
+        if !self
+            .questions
+            .get(request_id)
+            .is_some_and(|(_, item)| item.body.answered_by_message())
+        {
+            return Err(RpcError::new(ErrorCode::NotFound).with("kind", "question"));
+        }
+        self.settle_question(request_id, ItemStatus::Cancelled, None);
+        if self.turn.is_none() && self.questions.is_empty() {
+            self.set_status(ThreadStatus::Completed);
+        }
         Ok(())
     }
 
@@ -296,7 +375,12 @@ impl Runtime {
     }
 
     pub(super) fn cancel_questions(&mut self) {
-        let pending: Vec<RequestId> = self.questions.keys().cloned().collect();
+        let pending: Vec<RequestId> = self
+            .questions
+            .iter()
+            .filter(|(_, (_, item))| !item.body.answered_by_message())
+            .map(|(id, _)| id.clone())
+            .collect();
         for request_id in pending {
             self.settle_question(&request_id, ItemStatus::Cancelled, None);
         }
@@ -316,4 +400,23 @@ impl Runtime {
             }
         }
     }
+}
+
+fn message_reply(
+    questions: &[Question],
+    answers: &BTreeMap<String, Vec<String>>,
+) -> Option<String> {
+    let replies: Vec<String> = questions
+        .iter()
+        .filter_map(|question| {
+            let chosen: Vec<&str> = answers
+                .get(&question.id)?
+                .iter()
+                .map(|answer| answer.trim())
+                .filter(|answer| !answer.is_empty())
+                .collect();
+            (!chosen.is_empty()).then(|| format!("{}\n{}", question.question, chosen.join(", ")))
+        })
+        .collect();
+    (!replies.is_empty()).then(|| replies.join("\n\n"))
 }

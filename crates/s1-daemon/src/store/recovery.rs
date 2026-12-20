@@ -17,8 +17,20 @@ impl Store {
                 [],
             )?
         };
+        let mut interrupted = Vec::with_capacity(threads.len());
+        for thread in threads {
+            if self.open_turn(&thread)?.is_some() || !self.awaits_reply(&thread)? {
+                interrupted.push(thread);
+            }
+        }
+        let threads = interrupted;
         for thread in &threads {
-            self.set_status(thread, ThreadStatus::Interrupted, at)?;
+            let status = if self.awaits_reply(thread)? {
+                ThreadStatus::WaitingApproval
+            } else {
+                ThreadStatus::Interrupted
+            };
+            self.set_status(thread, status, at)?;
             let open_turn = self.open_turn(thread)?.map(|turn| turn.id);
             let turn = open_turn.clone().unwrap_or_default();
             for mut item in self.unfinished_items(thread, &turn)? {
@@ -78,6 +90,13 @@ impl Store {
         Ok(report)
     }
 
+    fn awaits_reply(&self, thread: &ThreadId) -> StoreResult<bool> {
+        Ok(self
+            .question_items(thread)?
+            .iter()
+            .any(|item| !item.status.is_terminal() && item.body.answered_by_message()))
+    }
+
     pub(super) fn unfinished_items(
         &self,
         thread: &ThreadId,
@@ -88,7 +107,9 @@ impl Store {
             "SELECT payload_json FROM thread_items WHERE thread_id = ?1 AND turn_id = ?2
              ORDER BY first_seq",
             params![thread.as_str(), turn.as_str()],
-            |item: Item| (!item.status.is_terminal()).then_some(item),
+            |item: Item| {
+                (!item.status.is_terminal() && !item.body.answered_by_message()).then_some(item)
+            },
         )
     }
 

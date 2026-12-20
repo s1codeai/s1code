@@ -16,9 +16,10 @@ use s1_protocol::ops::{
     AgentRefresh, AgentRefreshParams, Empty, PermissionResolve, PermissionResolveParams,
     ProjectCloneCancel, ProjectCloneRetry, ProjectCloneStart, ProjectEnsureScratch, ProjectRemove,
     ProjectUpdateParams, ProviderRefresh, ProviderRefreshParams, QuestionAnswer,
-    QuestionAnswerParams, RunCancel, SecretAnswer, SecretAnswerParams, SecretReply, SettingsUpdate,
-    ThreadLinkPullRequest, ThreadMoveToWorktree, ThreadUnlinkPullRequest, ThreadUpdateParams,
-    WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
+    QuestionAnswerParams, QuestionDismiss, QuestionDismissParams, RunCancel, SecretAnswer,
+    SecretAnswerParams, SecretReply, SettingsUpdate, ThreadLinkPullRequest, ThreadMoveToWorktree,
+    ThreadUnlinkPullRequest, ThreadUpdateParams, WorktreeRestore, WorktreeSetupCancel,
+    WorktreeSetupLocal, WorktreeSetupRetry,
 };
 use s1_protocol::project_clone::{ProjectCloneActionParams, ProjectCloneStartParams};
 use s1_protocol::pull_request::{
@@ -1160,6 +1161,18 @@ impl Client {
                 .collect(),
         };
         actions::perform::<QuestionAnswer>(&env_id, &params).await
+    }
+
+    pub async fn dismiss_question(
+        env_id: String,
+        thread_id: String,
+        request_id: String,
+    ) -> ActionResult {
+        let params = QuestionDismissParams {
+            thread_id: ThreadId::from_raw(thread_id),
+            request_id: RequestId::from_raw(request_id),
+        };
+        actions::perform::<QuestionDismiss>(&env_id, &params).await
     }
 
     pub fn secret_ready(

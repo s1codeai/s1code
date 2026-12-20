@@ -1166,6 +1166,7 @@ mod tests {
                 request_id: RequestId::new(),
                 questions: Vec::new(),
                 answers: None,
+                by_message: false,
             },
             3,
         );
@@ -1459,6 +1460,64 @@ mod tests {
         );
         assert_eq!(store.thread(id).unwrap().status, ThreadStatus::Completed);
         assert!(store.thread(id).unwrap().background.is_empty());
+    }
+
+    #[test]
+    fn reconcile_keeps_questions_answered_by_message() {
+        let (store, thread) = setup();
+        let id = &thread.thread_id;
+        let question = |turn: &TurnId| {
+            Item::new(
+                turn.clone(),
+                ItemStatus::Pending,
+                ItemBody::Question {
+                    request_id: RequestId::new(),
+                    questions: Vec::new(),
+                    answers: None,
+                    by_message: true,
+                },
+                2,
+            )
+        };
+        let ended = TurnId::new();
+        store.start_turn(id, &ended, TurnTrigger::User, 1).unwrap();
+        let kept = question(&ended);
+        store
+            .append(id, &ThreadEvent::for_item(kept.clone()), 2)
+            .unwrap();
+        store
+            .end_turn(&ended, StopReason::EndTurn, Usage::default(), 3)
+            .unwrap();
+        store
+            .set_status(id, ThreadStatus::WaitingApproval, 3)
+            .unwrap();
+        store.reconcile(4).unwrap();
+        assert_eq!(
+            store.thread(id).unwrap().status,
+            ThreadStatus::WaitingApproval
+        );
+        assert_eq!(
+            store.item(id, &kept.item_id).unwrap().unwrap().status,
+            ItemStatus::Pending
+        );
+        let open = TurnId::new();
+        store.start_turn(id, &open, TurnTrigger::User, 5).unwrap();
+        let lost = question(&open);
+        store
+            .append(id, &ThreadEvent::for_item(lost.clone()), 6)
+            .unwrap();
+        store.reconcile(7).unwrap();
+        assert_eq!(
+            store.thread(id).unwrap().status,
+            ThreadStatus::WaitingApproval
+        );
+        assert!(store.open_turn(id).unwrap().is_none());
+        for item in [kept, lost] {
+            assert_eq!(
+                store.item(id, &item.item_id).unwrap().unwrap().status,
+                ItemStatus::Pending
+            );
+        }
     }
 
     #[test]
