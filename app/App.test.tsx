@@ -113,6 +113,7 @@ test("a folded workspace and a folded section show their count until they open a
   expect(countAfter(app, "sandbox")).toBeGreaterThanOrEqual(1);
   const name = app.layout("id:sidebar >> text:sandbox")!;
   const count = app.layout(sandboxNote)!;
+  expect(count.y + count.height / 2).toBe(name.y + name.height / 2);
   expect(count.x).toBeGreaterThan(name.x + name.width);
   expect(count.x - name.x - name.width).toBeLessThanOrEqual(12);
   await app.press("id:sidebar >> text:sandbox");
