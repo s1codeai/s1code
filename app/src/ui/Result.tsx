@@ -104,7 +104,7 @@ export function ResultPane(props: { scope: string; quote?: ResultHost["quote"]; 
   watch(() => props.scope, clear);
   cleanup(clear);
   return (
-    <ResultContext.Provider value={{ open, reading: () => !!reader(), quote: props.quote, copy: props.copy }}>
+    <ResultContext.Provider value={{ open, reading: () => !!reader(), get quote() { return props.quote; }, copy: props.copy }}>
       {props.children}
       <If when={reader()}>
         {(current) => (

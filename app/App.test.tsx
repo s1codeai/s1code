@@ -146,7 +146,12 @@ for (const locale of ["en", "zh-CN"]) {
       await app.press(`${row} >> ${markDone}`);
     };
     await mark();
-    await app.waitFor(`text:${zh ? "这个对话在等你回应。请先回应，再标为完成。" : "This chat is waiting for your answer. Answer it before marking it done."}`);
+    const reason = zh ? "这个对话在等你回应。请先回应，再标为完成。" : "This chat is waiting for your answer. Answer it before marking it done.";
+    await app.waitUntil(() => app.accessibility(`id:sidebar >> label:${reason}`)?.role === "image", { timeout: 10000 });
+    await app.hover("id:approval-dock");
+    await app.hover(`${row} >> text:${prompt}`);
+    await app.waitFor("id:thread-hint-refused");
+    expect(app.texts()).toContain(reason);
     expect(app.shows(row)).toBe(true);
     await app.press("id:approval-once");
     await app.waitFor("id:worked", { timeout: 15000 });
