@@ -1,7 +1,16 @@
 import { expect, test } from "nsh/test";
 import { completeOnboarding, prefs, prefsHydration, restorePrefs } from "../features/settings/prefs";
 import { readStored, writeStored } from "../lib/persisted";
-import { readImportSelection, saveImportSelection } from "./welcomeSelection";
+import { readImportSelection, restoreImportPaths, saveImportSelection } from "./welcomeSelection";
+
+test("Welcome restores saved checks in scan order and selects newly discovered paths unless opted out", () => {
+  const knownKeys = Array.from({ length: 5000 }, (_, i) => `/project/${i}`);
+  const fresh = ["/new", ...knownKeys.slice(1)];
+  const saved = { knownKeys, keys: ["/project/4999", "/project/0", "/project/1"], optedOut: false };
+  expect([...restoreImportPaths(fresh, saved)]).toEqual(["/new", "/project/1", "/project/4999"]);
+  expect([...restoreImportPaths(fresh, { ...saved, optedOut: true })]).toEqual([]);
+  expect([...restoreImportPaths(["/new", "/old"], null)]).toEqual(["/new", "/old"]);
+});
 
 test("restoring older preferences leaves onboarding open and completion survives a reload", async () => {
   await writeStored("prefs", JSON.stringify({ timeFormat: "24h", notifyDone: true }));

@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fs::{File, Metadata},
     io::{self, BufRead, BufReader, Read},
     path::{Path, PathBuf},
@@ -504,22 +504,22 @@ impl Engine {
                 let engine = self.clone();
                 blocking(move || {
                     let scan = scan(&engine);
-                    let projects = engine.store().projects()?;
+                    let mut projects = HashMap::new();
+                    for project in engine.store().projects()? {
+                        projects.insert(project.workspace_root, project.project_id);
+                    }
                     let mut by_root = BTreeMap::new();
                     for s in scan.sessions {
                         let path = s.checkout.root.to_string_lossy().into_owned();
                         let row = by_root
-                            .entry(path.clone())
-                            .or_insert_with(|| ProjectCandidate {
+                            .entry(path)
+                            .or_insert_with_key(|path| ProjectCandidate {
                                 title: s.checkout.root.file_name().map_or_else(
                                     || path.clone(),
                                     |s| s.to_string_lossy().into_owned(),
                                 ),
-                                project_id: projects
-                                    .iter()
-                                    .find(|p| p.workspace_root == path)
-                                    .map(|p| p.project_id.clone()),
-                                path,
+                                project_id: projects.remove(path),
+                                path: path.clone(),
                                 git: s.checkout.git.clone(),
                                 sources: Vec::new(),
                                 thread_count: 0,

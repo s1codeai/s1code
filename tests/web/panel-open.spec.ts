@@ -280,6 +280,41 @@ test("restarting an exited terminal immediately accepts input in the same tab", 
   expect(await written.promise).toMatchObject({ terminal_id: next.terminal_id, data: "x" });
 });
 
+test("Welcome only mounts nearby projects and keeps selections as their rows are recycled", async ({ page }) => {
+  const candidates = Array.from({ length: 420 }, (_, index) => ({
+    path: `/projects/sample-${index}`, title: `Sample workspace ${index + 1}`, project_id: index === 1 ? "already_imported" : null,
+    sources: ["codex"], thread_count: index + 1, last_active_at: 1700000000000 - index,
+  }));
+  await intercept(page, ({ op, params }, reply, forward) => {
+    if (op === "agent.workspaceCatalog" && params.catalog === "agent_sessions") {
+      reply({ candidates, truncated: false, scanned_at: 1700000000000 });
+    } else forward();
+  });
+  const id = (key: string) => page.getByTestId(key);
+  await openSeededThread(page);
+  await id("nav-settings").click();
+  await id("settings-nav-about").click();
+  await id("about-open-welcome").click();
+  await id("welcome-projects-find").click();
+  const row = (index: number) => id(`welcome-project-/projects/sample-${index}`);
+  const toggle = (index: number) => row(index).getByRole("checkbox");
+  await expect(row(0)).toBeInViewport();
+  await expect(row(1)).toHaveCount(0);
+  await expect(row(210)).toHaveCount(0);
+  await expect(toggle(0)).toBeChecked();
+  await toggle(0).click();
+  await expect(toggle(0)).not.toBeChecked();
+  await id("welcome-start").scrollIntoViewIfNeeded();
+  await expect(row(419)).toBeInViewport();
+  await expect(row(0)).not.toBeInViewport();
+  await expect(toggle(419)).toBeChecked();
+  await expect(row(419)).toContainText("Sample workspace 420");
+  await id("welcome-headline").scrollIntoViewIfNeeded();
+  await expect(row(0)).toBeInViewport();
+  await expect(toggle(0)).not.toBeChecked();
+  await expect(toggle(2)).toBeChecked();
+});
+
 test("welcome offers local setup guidance for drivers without an installer", async ({ page }) => {
   const requests: string[] = [];
   const kinds = ["opencode", "pi", "dsh", "acp", "claude", "codex", "agy"];

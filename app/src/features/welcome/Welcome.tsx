@@ -1,4 +1,4 @@
-import { Scroll, signal, untracked, View, type JSX } from "nsh";
+import { batch, computed, Scroll, signal, untracked, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
 import { task, watch } from "../../lib/reactive";
@@ -12,6 +12,7 @@ import {
   createWelcomeProject,
   firstRunDecision,
   readImportSelection,
+  restoreImportPaths,
   saveImportSelection,
 } from "../../store/onboarding";
 import { agents, LOCAL, localEnvironment, localOnline } from "../../store/session";
@@ -23,6 +24,7 @@ import { Checkbox } from "../../ui/Checkbox";
 import { SettingCard } from "../../ui/Setting";
 import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
+import { VirtualRows } from "../../ui/VirtualRows";
 import { errorStatus, StatusLine } from "../../ui/Status";
 import { AgentSetupRow, FIRST_CLASS } from "./AgentSetup";
 import { MainTitleBar } from "../shell/Chrome";
@@ -51,7 +53,7 @@ const rank = (agent: AgentView) => {
   return FIRST_CLASS.length + order[agent.status];
 };
 
-const ordered = () => (localOnline() ? [...agents()] : []).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+const ordered = computed(() => (localOnline() ? [...agents()] : []).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name)));
 
 function Section(props: { label: string; children: JSX.Element; testID?: string }) {
   return (
@@ -64,6 +66,8 @@ function Section(props: { label: string; children: JSX.Element; testID?: string 
 
 function Projects(props: { selection: () => Set<string>; setSelection: (next: Set<string>) => void; scan: () => SessionScanView | null; setScan: (next: SessionScanView | null) => void }) {
   const failure = signal<string | null>(null);
+  const candidates = computed(() => (props.scan()?.candidates ?? []).filter(candidate => !candidate.alreadyImported));
+  const paths = computed(() => candidates().map(candidate => candidate.path));
   const find = task(async () => {
     failure.set(null);
     const result = await agentSessionScan(LOCAL);
@@ -79,20 +83,17 @@ function Projects(props: { selection: () => Set<string>; setSelection: (next: Se
       failure.set(failureText(null));
       return;
     }
-    const fresh = result.candidates.filter((candidate) => !candidate.alreadyImported);
-    const remembered = (candidate: ProjectCandidateView) =>
-      !saved || saved.keys.includes(candidate.path) || !saved.knownKeys.includes(candidate.path);
-    const keys = saved?.optedOut ? [] : fresh.filter(remembered);
-    props.setSelection(new Set(keys.map((candidate) => candidate.path)));
-    props.setScan(result);
+    batch(() => {
+      props.setScan(result);
+      props.setSelection(restoreImportPaths(paths(), saved));
+    });
   });
-  const candidates = () => (props.scan()?.candidates ?? []).filter((candidate) => !candidate.alreadyImported);
   const toggle = (candidate: ProjectCandidateView, checked: boolean) => {
     const next = new Set(props.selection());
     if (checked) next.add(candidate.path);
     else next.delete(candidate.path);
     props.setSelection(next);
-    persist(saveImportSelection(LOCAL, { keys: [...next], knownKeys: candidates().map((item) => item.path), optedOut: next.size === 0 }));
+    persist(saveImportSelection(LOCAL, { keys: [...next], knownKeys: paths(), optedOut: next.size === 0 }));
   };
   return (
     <If when={props.scan()} else={
@@ -108,7 +109,7 @@ function Projects(props: { selection: () => Set<string>; setSelection: (next: Se
       <View class="gap-2">
         <If when={candidates().length > 0} else={<Txt tone="3" testID="welcome-projects-none">{t("welcome.projects.none")}</Txt>}>
           <SettingCard>
-            <Each of={candidates()} key={(candidate) => candidate.path}>
+            <VirtualRows each={candidates()} keyExtractor={candidate => candidate.path} estimatedItemSize={54}>
               {(candidate) => (
                 <View testID={`welcome-project-${candidate().path}`} class="mx-3 flex-row items-center gap-3 border-t border-line-1 py-2">
                   <Checkbox label={candidate().title} checked={props.selection().has(candidate().path)} onChange={(checked) => toggle(candidate(), checked)} />
@@ -119,7 +120,7 @@ function Projects(props: { selection: () => Set<string>; setSelection: (next: Se
                   <Txt size="small" tone="3">{tn("welcome.projects.threads", candidate().threadCount)}</Txt>
                 </View>
               )}
-            </Each>
+            </VirtualRows>
           </SettingCard>
         </If>
         <If when={props.scan()?.truncated}><Txt size="small" tone="warning">{t("welcome.projects.truncated")}</Txt></If>
@@ -132,8 +133,8 @@ export function WelcomePage() {
   const selection = signal<Set<string>>(new Set());
   const scan = signal<SessionScanView | null>(null);
   const failure = signal<string | null>(null);
-  const ready = () => localOnline() ? agents().filter((agent) => agent.status === "ready").length : 0;
-  const firstNeedingWork = () => ordered().find((agent) => agent.status !== "ready" && agent.status !== "checking")?.agentId;
+  const ready = computed(() => ordered().filter(agent => agent.status === "ready").length);
+  const firstNeedingWork = computed(() => ordered().find(agent => agent.status !== "ready" && agent.status !== "checking")?.agentId);
   const finish = task(async () => {
     failure.set(null);
     let imported = 0;
