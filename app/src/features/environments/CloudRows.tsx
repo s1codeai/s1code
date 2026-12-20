@@ -1,6 +1,6 @@
-import { resource, signal } from "nsh";
+import { computed, resource, signal } from "nsh";
 import { listConnectEnvironments } from "../../store/connect";
-import { environments } from "../../store/session";
+import { environmentOf } from "../../store/session";
 import type { ConnectEnvironmentView } from "../../store/types";
 import { settingText } from "../settings/rows";
 import { signedIn } from "./accountState";
@@ -14,10 +14,7 @@ export const cloudEntry = (env: ConnectEnvironmentView) => settingText("connect.
 export function useCloudEnvironments() {
   const list = resource(() => (signedIn() ? revision() : null), (current) => (current === null ? Promise.resolve(null) : listConnectEnvironments()));
   const loaded = () => (list.loading() ? undefined : list() ?? undefined);
-  const notAdded = () => {
-    const saved = new Set(environments().map((env) => env.envId));
-    return (loaded()?.environments ?? []).filter((env) => !env.currentHost && !env.paired && !saved.has(env.envId));
-  };
+  const notAdded = computed(() => (loaded()?.environments ?? []).filter(env => !env.currentHost && !env.paired && !environmentOf(env.envId)));
   const settled = () => !signedIn() || (loaded() !== undefined && !loaded()?.error);
   return { loaded, notAdded, settled };
 }

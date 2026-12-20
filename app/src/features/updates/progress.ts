@@ -21,15 +21,17 @@ export const visibleUpdateRun = () => {
 
 export const checkingUpdates = () => updates().loadingAgents || updates().loadingApp;
 
-export function noticeTargets(): string[] {
+const machineCount = computed(() => updates().machines.filter(machineNotice).length);
+
+export const noticeTargets = computed(() => {
   const view = updates();
-  const machines = view.machines.filter(machineNotice);
+  const machines = machineCount();
   return [
     view.appTarget && (view.appCanInstall || view.appUrl) ? t("updates.noticeVersion", { item: appUpdateLabel(view), version: view.appTarget }) : "",
-    machines.length ? tn("updates.summaryMachines", machines.length) : "",
+    machines ? tn("updates.summaryMachines", machines) : "",
     view.hasAgents ? t("updates.providers") : "",
   ].filter(Boolean);
-}
+});
 
 export function updateSummary(): string {
   const view = updates();
@@ -38,7 +40,7 @@ export function updateSummary(): string {
       ? t("updates.noticeVersion", { item: appUpdateLabel(view), version: view.appTarget })
       : t("updates.summaryApp", { version: view.appTarget })]
     : [];
-  const machines = view.machines.filter(machineNotice).length;
+  const machines = machineCount();
   const agents = view.machines.flatMap((machine) => machine.agents.filter((agent) => agent.oneClick));
   const providers = agents.length > 2
     ? [tn("updates.resultAgents", agents.length)]

@@ -1,4 +1,4 @@
-import { signal, View } from "nsh";
+import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { Row, SelectRow, settingText } from "../rows";
 import { setPref } from "../prefs";
@@ -8,6 +8,7 @@ import {
 } from "../../../store/updates";
 import type { UpdateChannel, UpdateMachineView } from "../../../store/types";
 import { desktopText } from "../../../i18n/locale";
+import { firstBy } from "../../../lib/collections";
 import { AppMark } from "../../../ui/AppMark";
 import { Button } from "../../../ui/Button";
 import { SettingGroup, SettingHeroRow, SettingsHeader } from "../../../ui/Setting";
@@ -121,8 +122,9 @@ function AppUpdateButton() {
 
 function EnvironmentUpdates() {
   const localApp = (row: UpdateMachineView) => row.envId === LOCAL && !!updates().appTarget && updates().appCanInstall;
-  const rows = () => updates().machines.filter((machine) => localApp(machine) || machineNotice(machine)
-    || visibleUpdateRun()?.machines.some((row) => row.envId === machine.envId));
+  const running = computed(() => firstBy(visibleUpdateRun()?.machines ?? [], row => row.envId));
+  const rows = computed(() => updates().machines.filter(machine => localApp(machine) || machineNotice(machine)
+    || running().has(machine.envId)));
   const status = (machine: UpdateMachineView) => {
     const run = visibleUpdateRun();
     if (localApp(machine)) {
@@ -132,7 +134,7 @@ function EnvironmentUpdates() {
       if (run.phase === "updating" && run.appTarget) return run.appPercent == null
         ? progressText("downloading") : t("updates.percent", { percent: run.appPercent });
     }
-    const active = run?.machines.find((row) => row.envId === machine.envId);
+    const active = running().get(machine.envId);
     if (active) return active.progress === "downloading" && active.percent != null
       ? t("updates.percent", { percent: active.percent }) : progressText(active.progress);
     if (localApp(machine)) return appVersions(updates());

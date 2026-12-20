@@ -1,5 +1,6 @@
-import { signal } from "nsh";
+import { computed, signal } from "nsh";
 import { Client, type UpdateRunView, type UpdateSelection } from "s1-native";
+import { firstBy } from "../lib/collections";
 
 const fleet = signal(Client.updates());
 const finished = new Set<(run: UpdateRunView) => void>();
@@ -22,7 +23,8 @@ export function updateBusy(): boolean {
   const run = fleet().run;
   return Boolean(run && run.phase !== "finished");
 }
-export const updateMachine = (envId: string) => fleet().machines.find((machine) => machine.envId === envId);
+const byEnvironment = computed(() => firstBy(fleet().machines, machine => machine.envId));
+export const updateMachine = (envId: string) => byEnvironment().get(envId);
 export function updatePlan(selection: UpdateSelection, envId?: string, agentId?: string) {
   const current = fleet();
   return selection === "everything" ? current : Client.updatePlan(selection, envId, agentId);

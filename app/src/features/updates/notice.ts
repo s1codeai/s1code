@@ -1,3 +1,4 @@
+import { computed } from "nsh";
 import { persisted, strings } from "../../lib/persisted";
 import { LOCAL } from "../../store/session";
 import type { UpdateMachineView } from "../../store/types";
@@ -5,8 +6,10 @@ import { updates } from "../../store/updates";
 
 const dismissed = persisted("update-notice-dismissals", [], strings);
 const ignoredVersions = persisted("version-skew-dismissals", [], strings);
+const ignored = computed(() => new Set(ignoredVersions()));
+const dismissedKeys = computed(() => new Set(dismissed()));
 const versionKey = (machine: UpdateMachineView) => JSON.stringify([machine.envId, machine.current, updates().appVersion]);
-const mismatch = (machine: UpdateMachineView) => machine.mismatch && !ignoredVersions().includes(versionKey(machine));
+const mismatch = (machine: UpdateMachineView) => machine.mismatch && !ignored().has(versionKey(machine));
 
 export function machineNotice(machine: UpdateMachineView): boolean {
   if (machine.action) return true;
@@ -15,9 +18,9 @@ export function machineNotice(machine: UpdateMachineView): boolean {
   return machine.envId !== LOCAL && machine.updateAvailable;
 }
 
-export const versionMismatch = () => updates().machines.find(mismatch);
+export const versionMismatch = computed(() => updates().machines.find(mismatch));
 
-function noticeKeys() {
+const noticeKeys = computed(() => {
   const view = updates();
   const keys = [...view.updateKeys];
   if (view.appTarget && view.appUrl && !view.appCanInstall) keys.push(JSON.stringify(["manual", view.appTarget]));
@@ -27,8 +30,8 @@ function noticeKeys() {
     }
   }
   return keys;
-}
+});
 
-export const updateNoticeShown = () => noticeKeys().some((key) => !dismissed().includes(key));
+export const updateNoticeShown = computed(() => noticeKeys().some(key => !dismissedKeys().has(key)));
 
 export const dismissUpdateNotice = () => dismissed.set(noticeKeys());

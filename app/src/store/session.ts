@@ -86,7 +86,8 @@ export const approvals = () => approvalsSignal();
 
 const recovery = recoveryTracker(later);
 
-export const environmentOf = (envId: string) => environmentsSignal().find((env) => env.envId === envId);
+const environmentsById = computed(() => firstBy(environmentsSignal(), env => env.envId));
+export const environmentOf = (envId: string) => environmentsById().get(envId);
 export const isInterrupted = (envId: string) => recovery.interrupted(envId, environmentOf(envId)?.connection);
 export const localEnvironment = () => environmentOf(LOCAL);
 export const isOnline = (envId: string) => environmentOf(envId)?.connection === "online";
@@ -106,7 +107,7 @@ export const canWriteSourceControl = (thread: ThreadRef & { archived: boolean })
   !thread.archived && canWriteSourceControlIn(thread.envId);
 export const localOnline = () => isOnline(LOCAL);
 export const environments = () => environmentsSignal();
-export const remoteEnvironments = () => environmentsSignal().filter((env) => env.kind === "remote");
+export const remoteEnvironments = computed(() => environmentsSignal().filter(env => env.kind === "remote"));
 export function defaultEnvId(): string {
   if (localEnvironment()) return LOCAL;
   const remote = remoteEnvironments();
@@ -348,9 +349,8 @@ function subscribe(envId: string) {
   startHooks(envId);
 }
 
-function syncSubscriptions(next: EnvironmentView[]) {
-  const wanted = new Set(next.map((env) => env.envId));
-  for (const env of next) if (env.envId !== LOCAL && !subscriptions.has(env.envId)) subscribe(env.envId);
+function syncSubscriptions(wanted: ReadonlyMap<string, EnvironmentView>) {
+  for (const id of wanted.keys()) if (id !== LOCAL && !subscriptions.has(id)) subscribe(id);
   for (const [envId, stop] of subscriptions) {
     if (wanted.has(envId)) continue;
     stop();
@@ -366,15 +366,15 @@ function syncSubscriptions(next: EnvironmentView[]) {
 }
 
 Client.onEnvironments((next) => {
-  const before = new Map(environmentsSignal().map((env) => [env.envId, env.connection]));
+  const before = environmentsById();
   environmentsSignal.set(next);
-  syncSubscriptions(next);
-  const present = new Set(next.map((env) => env.envId));
+  const present = environmentsById();
+  syncSubscriptions(present);
   for (const env of next) recovery.track(env.envId, env.connection);
   for (const envId of before.keys()) if (!present.has(envId)) recovery.track(envId, undefined);
-  for (const env of next) if (env.connection !== before.get(env.envId)) connectionChanged.emit(env.envId, env.connection);
+  for (const env of next) if (env.connection !== before.get(env.envId)?.connection) connectionChanged.emit(env.envId, env.connection);
 });
-syncSubscriptions(environmentsSignal());
+syncSubscriptions(environmentsById());
 for (const env of environmentsSignal()) recovery.track(env.envId, env.connection);
 Client.onProjects(LOCAL, (next) => projectsByEnv.set(LOCAL, next));
 Client.onThreads(LOCAL, (next) => receiveThreads(LOCAL, next));
