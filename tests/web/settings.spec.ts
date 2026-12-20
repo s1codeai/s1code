@@ -188,7 +188,7 @@ test("sidebar Done rules persist independently of each other and of the view", a
     await id("sidebar-status").hover();
     await id("sidebar-status-draft").click();
     await expect(id("sidebar-status")).toContainText("6 of 7");
-    await id("sidebar-filters-reset").click();
+    await clickAndWaitForHistory(id("sidebar-filters-reset"));
     await expect(menu).toBeHidden();
     const reconnected = appConnection(page);
     await page.reload();
