@@ -5,6 +5,7 @@ import {
   deleteRange,
   insertContent,
   insertContentAt,
+  insertText,
   Document,
   HardBreak,
   History,
@@ -110,11 +111,14 @@ export function createComposerEditor(options: EditorOptions): ComposerEditor {
   const modEnter = new RichEditorPlugin("send-mod-enter").captureKeys(["Mod-Enter"], () => options.onSend(enter.capturing));
   const modShiftEnter = new RichEditorPlugin("send-mod-shift-enter").captureKeys(["Mod-Shift-Enter"], () => options.onSend(true));
   const markdown = new RichEditorPlugin("markdown-preview");
+  const tab = new RichEditorPlugin("insert-tab").captureKeys(["Tab"], () => session.run(insertText("\t")));
+  tab.capturing = true;
   const keys = defineExtension({
     name: "composerKeys",
     priority: 1000,
     addProseMirrorPlugins: () => [
       ...triggers.map((key) => suggestion({ key, char: key === "mention" ? "@" : "/", captureKeys: ["ArrowUp", "ArrowDown", "Enter", "Tab"] })),
+      tab,
       enter,
       modEnter,
       modShiftEnter,

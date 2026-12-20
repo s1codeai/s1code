@@ -6,7 +6,7 @@ async function unmarkedStops(page: Page) {
   const seen = new Set<string>();
   const missing: string[] = [];
   for (let step = 0; step < 80; step += 1) {
-    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
     const stop = await page.evaluate(async (focus) => {
       await new Promise((settled) => requestAnimationFrame(() => requestAnimationFrame(settled)));
       const element = document.activeElement as HTMLElement | null;
@@ -60,4 +60,17 @@ test("a pressed control shows no focus ring and the keyboard brings it back", as
   await expect.poll(() => trigger.evaluate((node) => getComputedStyle(node).boxShadow)).toContain("inset");
   await page.getByTestId("new-worktree-toggle").click();
   await expect.poll(() => page.getByTestId("new-worktree-toggle").evaluate((node) => getComputedStyle(node).boxShadow)).toBe("none");
+});
+
+test("Tab types a tab in the composer and Shift+Tab still leaves it", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("nav-new").click();
+  const editor = page.getByTestId("new-input");
+  await editor.click();
+  await page.keyboard.insertText("a");
+  await page.keyboard.press("Tab");
+  await page.keyboard.insertText("b");
+  await expect.poll(() => editor.evaluate((node) => node.textContent ?? "")).toContain("a\tb");
+  await page.keyboard.press("Shift+Tab");
+  await expect(editor.locator("textarea")).not.toBeFocused();
 });

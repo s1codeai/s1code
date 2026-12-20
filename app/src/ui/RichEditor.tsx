@@ -11,6 +11,7 @@ export {
   History,
   insertContent,
   insertContentAt,
+  insertText,
   deleteRange,
   insertMention,
   Paragraph,

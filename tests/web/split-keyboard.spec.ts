@@ -10,9 +10,8 @@ test("the sidebar divider takes the keyboard, shows its focus and keeps the widt
     .some((entry) => ["rgb(47, 111, 228)", "rgb(125, 166, 255)"].includes(getComputedStyle(entry).backgroundColor)));
   const start = await width();
   expect(await lit()).toBe(false);
-  for (let step = 0; step < 200 && !(await divider.evaluate((node) => node === document.activeElement)); step += 1) {
-    await page.keyboard.press("Tab");
-  }
+  await page.getByTestId(/^(new-)?agent-menu$/).focus();
+  await page.keyboard.press("Tab");
   await expect(divider).toBeFocused();
   await expect.poll(lit).toBe(true);
   await page.keyboard.press("ArrowRight");
