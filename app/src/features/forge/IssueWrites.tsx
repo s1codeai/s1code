@@ -11,6 +11,7 @@ import { Spinner } from "../../ui/motion";
 import { forgeWritable, reviewWrite } from "./writes";
 import { issueDraft, setIssueDraft } from "./reviewDrafts";
 import { labelCandidate, ReviewInput } from "./ReviewFields";
+import { fieldFocus } from "../../ui/styles";
 
 export function useIssueWrites(target: () => ForgeTargetView | undefined, readKey: () => string | null, allow: () => boolean, refresh: () => void) {
   const timeline = snapshotResource(computed(() => target() ? readKey() : null), recentTimeline, (key) => {
@@ -61,7 +62,7 @@ export function IssueComposer(props: { scope: string; writes: IssueWrites }) {
     if (issueDraft(key) === original) setIssueDraft(key, "");
   });
   return <View class="shrink-0 px-4 pb-3 pt-1" testID="issue-comment-composer">
-    <View class="min-w-0 gap-1 rounded-(--radius-box) border border-line-2 bg-raised p-1.5">
+    <View class={`min-w-0 gap-1 rounded-(--radius-box) border border-line-2 bg-raised p-1.5 ${fieldFocus}`}>
       <ReviewInput label={t("review.leaveComment")} value={body()} testID="issue-comment-input" bare
         disabled={submit.busy()} onEdit={(text) => setIssueDraft(props.scope, text)} submit={() => void submit()} />
       <View class="flex-row items-center justify-end gap-1">

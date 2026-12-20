@@ -59,7 +59,7 @@ function ReaderView(props: { reader: Reader; close: () => void }) {
   return (
     <View testID={props.reader.testID} class="absolute inset-0 z-30 overflow-hidden bg-background"
       onTouchStart={event => event.stopPropagation()}>
-      <View class="absolute inset-0" testID="result-backdrop" onPress={props.close} />
+      <View class="absolute inset-0" testID="result-backdrop" focusable={false} onPress={props.close} />
       <View style={{ pointerEvents: "box-none" }} class="h-11 shrink-0 flex-row items-center gap-2 pl-4 pr-2">
         <View class="flex-1 pointer-events-none"><Txt size="small" tone="3" lines={1} middle>{props.reader.title}</Txt></View>
         <If when={props.reader.remove}>

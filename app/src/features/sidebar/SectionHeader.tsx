@@ -7,20 +7,23 @@ import { recentInput, rowsMayMove } from "./shiftGuard";
 
 export function SectionHeader(props: { label: string; open: boolean; count: number; testID: string; onToggle: () => void; trailing?: JSX.Element }) {
   const hovered = signal(false);
+  const focused = signal(false);
   return (
     <View
-      class="min-h-8 flex-row items-center pl-2 pr-2"
+      class="min-h-8 flex-row items-center pl-1 pr-2"
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
+      onFocusIn={() => focused.set(true)}
+      onFocusOut={() => focused.set(false)}
     >
-      <Pressable testID={props.testID} label={props.label} shape="fill" expanded={props.open} onPress={props.onToggle}>
+      <Pressable testID={props.testID} label={props.label} shape="header" expanded={props.open} onPress={props.onToggle}>
         <Txt size="nav" tone="3" hoverTone="2" lines={1}>
           {props.label}
         </Txt>
         <If when={!props.open}>
           <Txt testID={`${props.testID}-count`} size="nav" tone="4" lines={1} tabular>{String(props.count)}</Txt>
         </If>
-        <If when={hovered()}>
+        <If when={hovered() || focused()}>
           <Chevron open={props.open} size={18} tone="4" hoverTone="2" />
         </If>
       </Pressable>

@@ -38,6 +38,7 @@ import { boundFilterText, machineLabel, preferences, repositoryKey, viewKey } fr
 
 import { listFailure } from "./failures";
 import { scrollbarTheme } from "../../ui/scrollbar";
+import { fieldFocus } from "../../ui/styles";
 
 function rowGlyph(kind: ForgeListKind) {
   return kind === "pullRequests" ? "pull-request" : "info";
@@ -394,7 +395,7 @@ export function ForgeListPage(props: {
       onKeyDown={(event) => { live.interacted(); speed.onModifiers(event); }} onKeyUp={speed.onModifiers}
       onTouchStart={live.interacted} onMouseMove={live.interacted} onWheel={live.interacted}>
       <View class="min-w-0 gap-1.5 px-3 pb-2 pt-2">
-        <View class="min-w-0 flex-row items-center rounded-(--radius-row) border border-line-2 bg-raised px-2 py-1 focus-within:border-focus">
+        <View class={`min-w-0 flex-row items-center rounded-(--radius-row) border border-line-2 bg-raised px-2 py-1 ${fieldFocus}`}>
           <Icon name="search" size={14} tone="3" />
           <Input value={options().query} onChange={(query) => update({ query: boundFilterText(query) })}
             placeholder={props.kind === "pullRequests" ? t("forge.searchPullRequests") : t("forge.searchIssues")}
