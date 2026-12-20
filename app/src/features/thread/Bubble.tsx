@@ -28,6 +28,7 @@ import { fileHint, modelReference, threadHint } from "./references";
 import { openLink } from "./open";
 import { BrowserReference, remoteLinks } from "./WebLinks";
 import { canRewind, isRewinding, rewindTo } from "./rewind";
+import { rowText } from "./reading";
 import { DeliveryLine } from "./DeliveryLine";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 import { arrival } from "../../ui/motion";
@@ -132,7 +133,7 @@ export function messageParts(text: string, envId: string, records: SelectionCont
   return messageSegments(content, offsets, 0, tokens).map((segment) => part(segment, records, envId));
 }
 
-export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: string) => boolean }) {
+export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: string) => boolean; bound: () => boolean }) {
   const scope = ThreadScopeContext();
   const enter = () => arrival(props.fresh(props.rowKey));
   const motion = createMotion({ enter: untracked(enter) });
@@ -144,8 +145,9 @@ export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: str
     if (spec) void motion.play(spec);
   });
   const value = () => scope.item(props.itemId);
+  const text = rowText(props.bound, () => value()?.text);
   const catalog = ThreadCatalog();
-  const parts = computed(() => messageParts(value()?.text ?? "", scope.envId() ?? "", value()?.selectionContext, catalog?.invocations()));
+  const parts = computed(() => messageParts(text(), scope.envId() ?? "", value()?.selectionContext, catalog?.invocations()));
   const pending = () => value()?.status === "pending";
   const undelivered = () => {
     const item = value();
@@ -198,7 +200,7 @@ export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: str
               testID={scopedTestId(scope, `attachments-${props.itemId}`)}
             />
           </If>
-          <If when={(value()?.text ?? "").length > 0}>
+          <If when={text().length > 0}>
             <View testID={scopedTestId(scope, `bubble-${props.itemId}`)} class="max-w-full rounded-(--radius-bubble) bg-bubble px-3 py-2">
               <MessageText parts={parts()} hostLinks={remoteLinks(scope.selection())} onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread())} testID={scopedTestId(scope, `bubble-text-${props.itemId}`)} />
             </View>

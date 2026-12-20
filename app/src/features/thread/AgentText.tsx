@@ -9,6 +9,7 @@ import { remoteLinks } from "./WebLinks";
 import { openLink } from "./open";
 import { safeDecode } from "./paths";
 import { fileHint, forgeReference, threadHint } from "./references";
+import { rowText } from "./reading";
 import type { TurnFooter } from "./rows";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 
@@ -45,9 +46,10 @@ export function LinkReference(props: { node: MarkdownTag; root: string | undefin
   );
 }
 
-export function AgentText(props: { itemId: string; footer?: TurnFooter }) {
+export function AgentText(props: { itemId: string; footer?: TurnFooter; bound: () => boolean }) {
   const scope = ThreadScopeContext();
   const value = () => scope.item(props.itemId);
+  const text = rowText(props.bound, () => value()?.text);
   const root = computed(() => rootOf(scope.thread()));
   const streaming = computed(() => value()?.status === "running");
   const tagInternalLinks = createLinkTagger();
@@ -55,14 +57,15 @@ export function AgentText(props: { itemId: string; footer?: TurnFooter }) {
     <View testID={scopedTestId(scope, "answer-row")} class="w-full gap-1" {...turnHover(scope, () => value()?.turnId)}>
       <View testID={scopedTestId(scope, `answer-${props.itemId}`)} class="w-full">
         <Markdown
-          text={value()?.text ?? ""}
+          windowed
+          text={text()}
           transformText={(text) => tagInternalLinks(text, root(), streaming())}
           streaming={streaming()}
           hostLinks={remoteLinks(scope.selection())}
           onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread())}
           tags={[LINK_TAG]}
           diagrams
-          resolveImage={threadImageResolver(scope.envId(), scope.threadId(), undefined, props.itemId)}
+          resolveImage={threadImageResolver(scope.envId(), props.bound() ? scope.threadId() : null, undefined, props.itemId)}
           renderTag={(node) => <LinkReference node={node} root={root()} envId={scope.thread()?.envId ?? LOCAL} />}
         />
       </View>

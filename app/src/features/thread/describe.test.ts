@@ -2,7 +2,7 @@ import { expect, test } from "nsh/test";
 import { setLocale, t } from "nsh/i18n";
 import agyEdit from "../../../../crates/s1-acp/tests/fixtures/agy-edit.json";
 import type { ApprovalView, ItemView, ThreadView } from "../../store/types";
-import { childStatus, describeItem, exploredSummary, subagentActive, thoughtLine, workedSummary } from "./describe";
+import { childStatus, describeItem, exploredSummary as summarize, subagentActive, thoughtLine, workedSummary } from "./describe";
 import { traceNames } from "./rows";
 
 function withLocale<T>(locale: string, run: () => T): T {
@@ -17,6 +17,23 @@ function withLocale<T>(locale: string, run: () => T): T {
 function read(action: ItemView["action"], target: string, status: ItemView["status"]): ItemView {
   return { kind: "readSearch", action, target, status, preview: "", locations: [] } as unknown as ItemView;
 }
+
+function exploredSummary(items: ItemView[], approval?: ApprovalView, tail = false, open = false, root?: string) {
+  return summarize(items, item => item, approval, tail, open, root);
+}
+
+test("a folded exploration reads details only for the step it actually names", () => {
+  const items = Array.from({ length: 1000 }, (_, i) => ({ ...read("read", "src/" + i, "completed"), itemId: String(i) }));
+  let reads = 0;
+  const detail = (item: ItemView) => { reads++; return item; };
+  summarize(items, detail);
+  expect(reads).toBe(0);
+  const active = { ...read("read", "src/active.rs", "running"), itemId: "last" };
+  expect(summarize([...items, active], detail).object).toBe("active.rs");
+  expect(reads).toBe(1);
+  summarize([...items, active], detail, undefined, true, true);
+  expect(reads).toBe(1);
+});
 
 test("an active exploration names the latest running file", () => {
   const active = read("read", "/project/beta.txt", "running");

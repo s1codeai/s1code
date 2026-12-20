@@ -166,6 +166,24 @@ for (const [locale, now, minute, hour] of [["en", "now", "1m", "1h"], ["zh-CN", 
   });
 }
 
+test("an open chat search keeps its query and reflects a single live rename", async ({ page }) => {
+  const update = await manyChats(page);
+  await expect(page.getByTestId("thread-thr_extra_3")).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+k");
+  const query = page.getByTestId("search-command").locator("input");
+  const dialog = page.getByTestId("search-dialog");
+  await query.fill("Extra chat 3");
+  const old = dialog.getByText("Extra chat 3", { exact: true });
+  await expect(old).toBeVisible();
+  update("agent");
+  await expect(old).toHaveCount(0);
+  await expect(query).toHaveValue("Extra chat 3");
+  await query.fill("New activity");
+  await expect(dialog.getByText("New activity", { exact: true })).toBeVisible();
+  await query.fill("Extra chat 199");
+  await expect(dialog.getByText("Extra chat 199", { exact: true })).toBeVisible();
+});
+
 test("a live update keeps a sidebar rename focused and applies the new order after cancellation", async ({ page }) => {
   const update = await manyChats(page);
   await page.getByTestId(/^workspace-more-(?!menu-)/).click();
@@ -456,4 +474,281 @@ test("review restores a deep list and opens the recycled row's own issue", async
   await expect(row(150)).toBeInViewport();
   await row(150).click();
   await expect(id("forge-detail")).toContainText("Details for issue 150");
+});
+
+for (const layout of ["split", "stacked"]) {
+  test(`a long ${layout} diff renders the last change and returns to the first`, async ({ page }) => {
+    const path = "long.txt";
+    const count = 1600;
+    const lines = Array.from({ length: count }, (_, i) => `+addition ${i + 1}\n`).join("");
+    const patch = `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -0,0 +1,${count} @@\n${lines}`;
+    await page.routeWebSocket("**/s1-dev/socket?*", route => {
+      const server = route.connectToServer();
+      server.onMessage(data => {
+        const frame = JSON.parse(String(data));
+        if (frame.result?.env_seq != null) frame.result.settings.diff = { ...frame.result.settings.diff, layout, files_collapsed: false };
+        route.send(JSON.stringify(frame));
+      });
+      route.onMessage(data => {
+        const { id, op } = JSON.parse(String(data));
+        if (op !== "git.diff") return server.send(data);
+        const files = [{ path, status: "modified", additions: count, deletions: 0 }];
+        route.send(JSON.stringify({ id, ok: true, result: { files, patch } }));
+      });
+    });
+    await openSeededThread(page);
+    await page.getByTestId("toggle-workbench").click();
+    await page.getByTestId("launch-changes").click();
+    await expect(page.getByTestId(`diff-layout-${layout}`)).toHaveAttribute("aria-selected", "true");
+    const diff = page.getByTestId("workbench-diff");
+    const line = (n: number) => diff.getByText(`addition ${n}`, { exact: true });
+    await expect(line(1)).toBeInViewport();
+    await expect(line(800)).toHaveCount(0);
+    await scrollToEnd(line(1));
+    await expect(line(count)).toBeInViewport();
+    await expect(line(800)).toHaveCount(0);
+    await diff.hover();
+    await page.mouse.wheel(0, -1000000);
+    await expect(line(1)).toBeInViewport();
+  });
+}
+
+const longMarkdown = Array.from({ length: 320 }, (_, i) =>
+  `## Section ${i}\n\nSome **strong text** and an inline \`sample()\` followed by a list.\n\n- One\n- Two\n`,
+).join("\n");
+
+test("scrolling a large file preserves the selected range without sending the document on each frame", async ({ page }) => {
+  const path = "large.rs";
+  const text = Array.from({ length: 9000 }, (_, i) => `const ITEM_${i}: u32 = ${i};`).join("\n");
+  await page.routeWebSocket("**/s1-dev/socket?*", route => {
+    const server = route.connectToServer();
+    route.onMessage(data => {
+      const { id, op, params } = JSON.parse(String(data));
+      const send = (result: object) => route.send(JSON.stringify({ id, ok: true, result }));
+      if (op === "workspace.entries") return send({ root: "/repo", dir: "", entries: [{ name: path, path, kind: "file" }] });
+      if (op === "workspace.file.read" && params.path === path) return send({ path, text, size_bytes: text.length });
+      server.send(data);
+    });
+  });
+  await page.goto("/");
+  await expect(page.getByTestId("agent-menu")).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+Shift+f");
+  await page.getByTestId(`file-tree-${path}`).click();
+  const editor = page.getByTestId("file-text");
+  await expect(editor).toContainText("ITEM_0");
+  await editor.click({ position: { x: 130, y: 18 } });
+  await page.keyboard.press("ControlOrMeta+a");
+  const menu = page.getByTestId("file-more-trigger");
+  await expect(menu).toHaveAccessibleDescription(/Lines 1–9,?000 selected/);
+  await editor.hover();
+  await page.mouse.wheel(0, -1000000);
+  await expect(editor).toContainText("ITEM_0");
+  const repeated = await editor.evaluate(async (root, text) => {
+    const viewport = [root, ...root.querySelectorAll<HTMLElement>("*")].find(node =>
+      node.scrollHeight > node.clientHeight && ["auto", "scroll"].includes(getComputedStyle(node).overflowY));
+    if (!viewport) throw new Error("Missing file viewport");
+    const parse = JSON.parse;
+    let copies = 0;
+    JSON.parse = (source, reviver) => {
+      const value = parse(source, reviver);
+      if (source.length >= text.length && Array.isArray(value) && value.some(op => op?.[2]?.value?.[3] === text)) copies++;
+      return value;
+    };
+    try {
+      const reached = new Promise<void>(done => {
+        const changes = new MutationObserver(() => {
+          if (root.textContent?.includes("ITEM_8999")) {
+            changes.disconnect();
+            done();
+          }
+        });
+        changes.observe(root, { subtree: true, childList: true, characterData: true });
+      });
+      viewport.scrollTop = viewport.scrollHeight;
+      await reached;
+      return copies;
+    } finally {
+      JSON.parse = parse;
+    }
+  }, text);
+  expect(repeated).toBe(0);
+  await expect(menu).toHaveAccessibleDescription(/Lines 1–9,?000 selected/);
+  await page.keyboard.press("ArrowLeft");
+  await expect(menu).toHaveAccessibleDescription("");
+});
+
+test("a long Markdown file mounts nearby sections and still exposes its source", async ({ page }) => {
+  const path = "long.md";
+  const document = "```ts\nconst answer = 42;\n```\n\n" + longMarkdown;
+  let reads = 0;
+  await page.routeWebSocket("**/s1-dev/socket?*", route => {
+    const server = route.connectToServer();
+    route.onMessage(data => {
+      const { id, op, params } = JSON.parse(String(data));
+      const send = (result: object) => route.send(JSON.stringify({ id, ok: true, result }));
+      if (op === "workspace.entries") return send({ root: "/repo", dir: "", entries: [{ name: path, path, kind: "file" }] });
+      if (op === "workspace.file.read" && params.path === path) {
+        reads++;
+        return send({ path, text: document, size_bytes: document.length });
+      }
+      server.send(data);
+    });
+  });
+  await openSeededThread(page);
+  await page.keyboard.press("ControlOrMeta+Shift+f");
+  await page.getByTestId("file-tree-long.md").click();
+  const preview = page.getByTestId("file-markdown");
+  const section = (n: number) => preview.getByText(`Section ${n}`, { exact: true });
+  await expect(section(0)).toBeInViewport();
+  await expect(section(319)).toHaveCount(0);
+  const code = preview.getByTestId("code-block");
+  const numbers = page.getByTestId("code-block-numbers");
+  await code.hover();
+  await code.getByTestId("code-block-options").click();
+  await expect(numbers).toBeChecked();
+  await numbers.click();
+  await expect(numbers).not.toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(numbers).toBeHidden();
+  await scrollToEnd(section(0));
+  await expect(section(319)).toBeInViewport();
+  await expect(section(0)).not.toBeInViewport();
+  await expect(section(160)).toHaveCount(0);
+  const panel = page.getByTestId("workbench-pane");
+  const original = await preview.elementHandle();
+  const initialReads = reads;
+  await page.setViewportSize({ width: 920, height: 670 });
+  await expect(panel).toHaveCSS("width", "320px");
+  await expect(page.getByTestId("files-tree")).toBeInViewport();
+  expect(await preview.evaluate((view, before) => view === before, original)).toBe(true);
+  expect((await preview.boundingBox())!.width).toBeGreaterThan(290);
+  await expect(section(0)).not.toBeInViewport();
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await expect(panel).toHaveCSS("width", "540px");
+  expect(await preview.evaluate((view, before) => view === before, original)).toBe(true);
+  await expect(section(0)).not.toBeInViewport();
+  expect(reads).toBe(initialReads);
+  await code.hover();
+  await code.getByTestId("code-block-options").click();
+  await expect(numbers).not.toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(numbers).toBeHidden();
+  await page.getByTestId("file-markdown-toggle").click();
+  await expect(page.getByTestId("file-text")).toContainText("Section 0");
+  await page.getByTestId("file-markdown-toggle").click();
+  await expect(section(0)).toBeInViewport();
+});
+
+test("a large answer opens at the last section and scrolls back to the prompt", async ({ page }) => {
+  await page.routeWebSocket("**/s1-dev/socket?*", route => {
+    const server = route.connectToServer();
+    server.onMessage(data => {
+      const frame = JSON.parse(String(data));
+      if (frame.result?.mode === "snapshot" && frame.result.turns?.length) {
+        const { turn_id, started_at, ended_at } = frame.result.turns[0];
+        const item = { turn_id, status: "completed", created_at: started_at, updated_at: ended_at ?? started_at };
+        frame.result.items = [
+          { ...item, item_id: "itm_start", kind: "user_msg", text: "Read every section" },
+          { ...item, item_id: "itm_long", kind: "agent_msg", text: longMarkdown },
+        ];
+      }
+      route.send(JSON.stringify(frame));
+    });
+  });
+  await page.goto("/");
+  const chat = page.getByTestId("conversation");
+  const section = (n: number) => chat.getByText(`Section ${n}`, { exact: true });
+  await expect(section(319)).toBeInViewport();
+  await expect(section(160)).toHaveCount(0);
+  await chat.hover();
+  await page.mouse.wheel(0, -100000);
+  await expect(chat.getByTestId("bubble-itm_start")).toBeInViewport();
+  await expect(section(0)).toBeInViewport();
+  await expect(section(160)).toHaveCount(0);
+  await page.getByTestId("scroll-bottom").click();
+  await expect(section(319)).toBeInViewport();
+});
+
+async function longModelList(page: Page) {
+  await page.routeWebSocket("**/s1-dev/socket?*", route => {
+    const server = route.connectToServer();
+    server.onMessage(data => {
+      const frame = JSON.parse(String(data));
+      const fake = frame.result?.agents?.find((agent: { agent_id: string }) => agent.agent_id === "fake");
+      if (fake) {
+        const extra = Array.from({ length: 200 }, (_, index) => ({
+          model_id: `catalog-${index}`, name: `Catalog choice ${index}`,
+        }));
+        fake.models.push(...extra);
+      }
+      route.send(JSON.stringify(frame));
+    });
+  });
+  await openSeededThread(page);
+}
+
+test("keyboard navigation reaches unmounted model search results in both directions", async ({ page }) => {
+  await longModelList(page);
+  const id = (key: string) => page.getByTestId(key);
+  await id("nav-new").click();
+  await id("new-agent-menu").click();
+  await id("picker-open-search").click();
+  const search = id("picker-search").locator("input");
+  await search.fill("Catalog choice");
+  const first = id("model-catalog-0");
+  const last = id("model-catalog-199");
+  await expect(first).toBeInViewport();
+  await expect(last).toHaveCount(0);
+  await search.press("ArrowUp");
+  await expect(last).toBeInViewport();
+  await expect(last).toBeFocused();
+  await expect(id("model-catalog-100")).toHaveCount(0);
+  await page.keyboard.press("Home");
+  await expect(first).toBeInViewport();
+  await expect(first).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(search).toBeFocused();
+  await search.fill("Catalog choice 199");
+  await expect(last).toBeInViewport();
+  await expect(first).toHaveCount(0);
+});
+
+test("provider settings reveal a deep model and filter without mounting the whole catalog", async ({ page }) => {
+  await longModelList(page);
+  const id = (key: string) => page.getByTestId(key);
+  await id("nav-settings").click();
+  await id("settings-search").getByRole("textbox").fill("Catalog choice 199");
+  await id("settings-results").getByText("Catalog choice 199", { exact: true }).click();
+  await expect(id("model-fake-catalog-199")).toBeInViewport();
+  await expect(id("model-fake-catalog-100")).toHaveCount(0);
+  await id("models-fake-search").locator("input").fill("Catalog choice 1");
+  await expect(id("model-fake-catalog-1")).toBeInViewport();
+  await expect(id("model-fake-catalog-0")).toHaveCount(0);
+});
+
+test("worktree settings render the viewport and retain the branch for a recycled path", async ({ page }) => {
+  const worktrees = Array.from({ length: 250 }, (_, index) => ({
+    path: `/worktrees/${index}`, branch: `topic-${index}`, project_id: "prj_many", project_name: "Test repository",
+    threads: [], orphan: true,
+  }));
+  await page.routeWebSocket("**/s1-dev/socket?*", route => {
+    const server = route.connectToServer();
+    route.onMessage(data => {
+      const { op, id } = JSON.parse(String(data));
+      if (op === "worktree.list") return route.send(JSON.stringify({ id, ok: true, result: { worktrees } }));
+      server.send(data);
+    });
+  });
+  await openSeededThread(page);
+  await page.getByTestId("nav-settings").click();
+  await page.getByTestId("settings-nav-workspaces").click();
+  await page.getByTestId("worktree-bulk-prj_many").scrollIntoViewIfNeeded();
+  const row = (n: number) => page.getByTestId(`managed-worktree-/worktrees/${n}`);
+  await expect(row(0)).toBeAttached();
+  await expect(row(249)).toHaveCount(0);
+  await page.getByTestId("settings-managed-worktrees").evaluate(el => el.scrollIntoView({ block: "end" }));
+  await expect(row(249)).toBeInViewport();
+  await expect(row(249)).toContainText("topic-249");
+  await expect(row(125)).toHaveCount(0);
+  await expect(row(249).getByTestId("remove-worktree-/worktrees/249")).toBeVisible();
 });

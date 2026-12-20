@@ -1,8 +1,9 @@
-import { computed, Scroll, View, type InputRef, type KeyEvent, type ScrollRef, type ViewRef } from "nsh";
+import { cleanup, computed, keymap, Scroll, signal, untracked, View, type InputRef, type KeyEvent, type ListRef, type ScrollRef, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
 import { listKeys, moveInList, revealAndFocus } from "../../lib/input";
 import { pending } from "../../lib/timers";
+import { watch } from "../../lib/reactive";
 import { AgentLogo } from "../../ui/AgentLogo";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
@@ -14,6 +15,7 @@ import { Pressable } from "../../ui/Pressable";
 import { pinnedScrollbar } from "../../ui/scrollbar";
 import { SearchField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
+import { VirtualRows } from "../../ui/VirtualRows";
 import { favoriteIcon } from "../settings/favoriteIcon";
 import { ModelDock } from "./ModelDock";
 import { PickerNote, PickerRow } from "./PickerParts";
@@ -51,17 +53,45 @@ export function ModelCatalog(props: ModelCatalogProps) {
   let input: InputRef | undefined;
   let viewport: ScrollRef | undefined;
   const reveal = pending();
-  const position = () => reveal.frame(() => {
-    const row = !state.needle() && state.list().find(state.isSelected);
-    const button = row && buttons.get(rowKey(row));
-    if (button) button.reveal({ vertical: "nearest", animated: false });
-    else viewport?.scrollTo({ y: 0, animated: false });
-  });
+  let directList: ListRef | undefined;
+  let moreList: ListRef | undefined;
+  let requested: string | undefined;
+  const show = (entry: ModelRow, focus: boolean) => {
+    const key = rowKey(entry);
+    const button = buttons.get(key);
+    requested = undefined;
+    if (button) {
+      if (focus) revealAndFocus(button);
+      else button.reveal({ vertical: "nearest", animated: false });
+      return;
+    }
+    const direct = state.direct().indexOf(entry);
+    const list = direct < 0 ? moreList : directList;
+    const index = direct < 0 ? state.more().indexOf(entry) : direct;
+    if (!list || index < 0) return;
+    if (focus) requested = key;
+    list.scrollToIndex({ index, viewPosition: 0.5, animated: false });
+  };
+  const position = () => {
+    requested = undefined;
+    reveal.frame(() => {
+      const row = !state.needle() && state.list().find(state.isSelected);
+      if (row) show(row, false);
+      else viewport?.scrollTo({ y: 0, animated: false });
+    });
+  };
   position();
   const focusModel = (entry?: ModelRow) => {
-    if (entry) revealAndFocus(buttons.get(rowKey(entry)));
+    if (!entry) return;
+    reveal.cancel();
+    show(entry, true);
   };
-  const reachable = () => state.list().filter((entry) => state.selectable(entry.agent));
+  const reachable = computed(() => state.list().filter((entry) => state.selectable(entry.agent)));
+  const searchFocused = signal(false);
+  watch(searchFocused, focused => focused ? keymap.bind({
+    arrowdown: () => focusModel(reachable()[0]),
+    arrowup: () => focusModel(reachable().at(-1)),
+  }, { when: "always", forFocus: true }) : undefined);
   const navigate = (row: ModelRow, event: KeyEvent) => {
     const choices = reachable();
     const index = choices.findIndex((entry) => rowKey(entry) === rowKey(row));
@@ -69,6 +99,19 @@ export function ModelCatalog(props: ModelCatalogProps) {
     focusModel(moveInList(choices, index, event));
   };
   const row = (entry: () => ModelRow) => {
+    const key = rowKey(untracked(entry));
+    let current: ViewRef | undefined;
+    cleanup(() => { if (buttons.get(key) === current) buttons.delete(key); });
+    const bind = (button: ViewRef) => {
+      current = button;
+      buttons.set(key, button);
+      if (requested !== key) return;
+      reveal.frame(() => {
+        if (requested !== key || buttons.get(key) !== button) return;
+        requested = undefined;
+        revealAndFocus(button);
+      });
+    };
     const checked = () => state.isSelected(entry());
     const detail = () => {
       if (named()) return entry().agent.name;
@@ -83,7 +126,7 @@ export function ModelCatalog(props: ModelCatalogProps) {
     return (
       <View captureKeys={listKeys} onKeyDown={(event) => navigate(entry(), event)}>
         <PickerRow
-          buttonRef={(button) => buttons.set(rowKey(entry()), button)}
+          buttonRef={bind}
           testID={`model-${entry().choice.modelId}`}
           label={entry().choice.name}
           note={detail()}
@@ -113,13 +156,16 @@ export function ModelCatalog(props: ModelCatalogProps) {
       </View>
     );
   };
+  const models = (rows: () => ModelRow[], ref: (list: ListRef) => void) => (
+    <If when={rows().length > 40} else={<Each of={rows()} key={rowKey}>{row}</Each>}>
+      <VirtualRows each={rows()} listRef={ref} keyExtractor={rowKey} estimatedItemSize={isNarrow() ? 44 : 28} contentClass="gap-0.5">
+        {row}
+      </VirtualRows>
+    </If>
+  );
   return (
     <View class="min-h-0 flex-1 flex-col pt-2" testID="picker-catalog">
-      <View class="shrink-0 flex-row items-center gap-1 pl-2 pr-3" captureKeys={["ArrowUp", "ArrowDown"]}
-        onKeyDown={(event) => {
-          if (event.key === "ArrowDown") focusModel(reachable()[0]);
-          if (event.key === "ArrowUp") focusModel(reachable().at(-1));
-        }}>
+      <View class="shrink-0 flex-row items-center gap-1 pl-2 pr-3" onFocusIn={() => searchFocused.set(true)} onFocusOut={() => searchFocused.set(false)}>
         <IconButton icon="arrow-left" size={28} label={t("picker.back")} testID="picker-back" onPress={() => state.change({ catalog: false, query: undefined })} />
         <View class="min-w-0 flex-1">
           <SearchField
@@ -171,7 +217,7 @@ export function ModelCatalog(props: ModelCatalogProps) {
               if (id) state.choose(state.resolve(id, undefined, state.current()));
             }} />
         </If>
-        <Each of={state.direct()} key={rowKey}>{row}</Each>
+        {models(state.direct, ref => { directList = ref; })}
         <If when={!state.needle() && state.focus() === favoritesTab && !state.favorites().length}>
           <PickerNote text={t("picker.noFavorites")} />
         </If>
@@ -185,7 +231,7 @@ export function ModelCatalog(props: ModelCatalogProps) {
             </Pressable>
           </View>
           <If when={state.moreOpen()}>
-            <Each of={state.more()} key={rowKey}>{row}</Each>
+            {models(state.more, ref => { moreList = ref; })}
           </If>
         </If>
         <If when={state.list().length === 0 && state.query().length > 0}>

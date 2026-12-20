@@ -1,5 +1,6 @@
-import { View } from "nsh";
+import { computed, View } from "nsh";
 import { t } from "nsh/i18n";
+import { groupBy } from "../../lib/collections";
 import { EnvIndicator } from "../../shared/EnvIndicator";
 import { environmentName } from "../../shared/names";
 import { environmentOf, environments, isInterrupted, LOCAL } from "../../store/session";
@@ -11,15 +12,18 @@ import {
   setEveryMachineTarget,
   setProjectSettingsTarget,
   setSettingsTarget,
+  settingsProject,
   settingsProjectId,
   settingsProjects,
   settingsTarget,
   targetsEveryMachine,
 } from "../environments/target";
 
+const machinesByName = computed(() => groupBy(environments(), env => environmentName(env)));
+
 function machineLabel(machine: EnvironmentView): string {
   const name = environmentName(machine);
-  const duplicate = environments().some((other) => other.envId !== machine.envId && environmentName(other) === name);
+  const duplicate = machinesByName().get(name)?.some(other => other.envId !== machine.envId);
   return duplicate ? `${name} · ${machine.routes.find((route) => route.inUse)?.origin ?? machine.envId}` : name;
 }
 
@@ -51,7 +55,7 @@ export function SettingsScope(props: {
   const projectName = () => {
     const id = project();
     if (!id) return t("settings.repository.allProjects");
-    return settingsProjects().find((entry) => entry.projectId === id)?.name ?? t("settings.scope.unavailable");
+    return settingsProject()?.name ?? t("settings.scope.unavailable");
   };
   const projectChoice = () => props.projectTestID !== undefined && (settingsProjects().length > 0 || project() !== null);
   const chooseMachine = (envId: string) => {

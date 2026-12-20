@@ -66,7 +66,12 @@ test("steering by default still allows individual queued messages with a modifie
   await draft.fill("Check this last");
   await expect(send).toHaveAccessibleName("Steer message");
   await send.click({ modifiers: ["ControlOrMeta"] });
-  await expect(queue).toContainText(["Check this later", "Check this last"]);
+  await expect(queue).toHaveCount(2);
+  const earlier = queue.filter({ hasText: "Check this later" });
+  const later = queue.filter({ hasText: "Check this last" });
+  await expect(earlier).toBeInViewport();
+  await expect(later).toBeInViewport();
+  expect((await earlier.boundingBox())!.y).toBeLessThan((await later.boundingBox())!.y);
   await draft.fill("Handle this first");
   await expect(send).toHaveAccessibleName("Steer message");
   await page.keyboard.press("ControlOrMeta+Enter");

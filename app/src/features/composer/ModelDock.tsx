@@ -1,4 +1,5 @@
-import { computed, Scroll, signal, untracked, View, type JSX, type ScrollRef, type WheelEvent } from "nsh";
+import { horizontalMeasurements } from "../../ui/layout";
+import { computed, Scroll, untracked, View, type JSX, type ScrollRef, type WheelEvent } from "nsh";
 import { t } from "nsh/i18n";
 import { clamp } from "../../lib/collections";
 import { watch } from "../../lib/reactive";
@@ -30,27 +31,25 @@ export type ModelDockProps = {
   onOpen: (id: string) => void;
 };
 
-type Spot = { x: number; width: number };
-
 const peek = 40;
 
 const calm = new Map([["opencode", 0.12], ["pi", 0.2]]);
 
 export function ModelDock(props: ModelDockProps) {
-  const spots = signal<Record<string, Spot>>({});
-  const place = computed(() => props.focus === undefined ? undefined : spots()[props.focus]);
+  const spots = horizontalMeasurements();
+  const place = computed(() => spots.get(props.focus));
   const reveal = pending();
   const hover = dockHover();
   const edges = scrollEdges("horizontal", peek);
   let scroll: ScrollRef | undefined;
   const center = () => {
-    const spot = spots()[hover.target() ?? ""];
+    const spot = spots.get(hover.target());
     if (!spot) return undefined;
     const x = spot.x + spot.width / 2 - edges.offset();
     return x > 0 && x < edges.size() ? x : undefined;
   };
   const bring = (id: string, animated: boolean) => {
-    const spot = untracked(spots)[id];
+    const spot = untracked(() => spots.get(id));
     const size = untracked(edges.size);
     if (!spot || !size) return;
     const from = untracked(edges.offset);
@@ -94,7 +93,7 @@ export function ModelDock(props: ModelDockProps) {
           bring(id, moving());
         }}
         onFocusOut={hover.blur}
-        onLayout={({ bounds }) => spots.set({ ...spots(), [id]: { x: bounds.origin.x, width: bounds.size.width } })}
+        onLayout={({ bounds }) => spots.measure(id, bounds)}
       >
         <Pressable
           testID={`${props.prefix}-${id === favoritesTab ? "favorites" : id}`}

@@ -2,7 +2,7 @@ import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatStamp, joinParts, tn } from "../../i18n/format";
 import { approvals } from "../../store/session";
-import type { ItemView, ThreadView } from "../../store/types";
+import type { ItemLayout, ItemView, ThreadView } from "../../store/types";
 import { AgentLogo } from "../../ui/AgentLogo";
 import { isNarrow } from "../../ui/layout";
 import { Markdown } from "../../ui/Markdown";
@@ -41,7 +41,7 @@ const phases: Record<SubagentStatus, Phase> = {
 
 const titleTones: Record<Phase, "1" | "2" | "3"> = { pending: "2", live: "1", settled: "3" };
 
-function visibleStatus(value?: ItemView, child?: ThreadView) {
+function visibleStatus(value?: ItemLayout, child?: ThreadView) {
   if (value && approvals().some((approval) => approval.itemId === value.itemId)) return "waiting";
   return childStatus(value, child);
 }
@@ -56,7 +56,7 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
   const result = () => (props.value?.conclusion || child()?.delegationResult?.preview || props.value?.preview || "").trim();
   const preview = computed(() => resultPreview(result()));
   const secondary = () => preview().text || (agentName(agentId(), envId()) !== title() ? agentName(agentId(), envId()) : "");
-  const status = () => visibleStatus(props.value, child());
+  const status = computed(() => visibleStatus(props.value, child()));
   const label = () => delegationStatus(status());
   const phase = () => phases[status()];
   const localOpen = signal(false);
@@ -110,16 +110,17 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
 
 export function SubagentGroup(props: { rowKey: string; itemIds: string[]; open: boolean }) {
   const scope = ThreadScopeContext();
-  const values = () => props.itemIds.map((id) => scope.item(id)).filter((value): value is ItemView => !!value);
-  const progress = () => {
+  const progress = computed(() => {
     const counts = new Map<SubagentStatus, number>();
-    for (const value of values()) {
+    for (const id of props.itemIds) {
+      const value = scope.layout(id);
+      if (!value) continue;
       const status = visibleStatus(value, childFor(value));
       counts.set(status, (counts.get(status) ?? 0) + 1);
     }
     return joinParts(Array.from(counts, ([status, count]) =>
       t("delegation.statusCount", { count, status: delegationStatus(status).text })));
-  };
+  });
   return (
     <StepLine
       testID="subagent-group"

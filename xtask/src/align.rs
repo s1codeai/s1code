@@ -65,7 +65,7 @@ impl Rule {
                 "A row with an icon must say how the two line up: add `items-center`, or wrap the icon in LineMark with the size of the first line when the text can wrap"
             }
             Self::PlatformScrollbar => {
-                "Give every Scroll and List its bar: `scrollbar={scrollbarTheme}` or `pinnedScrollbar` from app/src/ui/scrollbar.ts, or `false`. The platform indicator is too strong, and `Scrollbar.setTheme` also reaches NSH's own inputs, which leaves `@container` classes stale after a resize"
+                "Give each Scroll and each List with its own viewport a bar: `scrollbar={scrollbarTheme}` or `pinnedScrollbar` from app/src/ui/scrollbar.ts, or `false`. The platform indicator is too strong, and `Scrollbar.setTheme` also reaches NSH's own inputs, which leaves `@container` classes stale after a resize"
             }
             Self::StaticUtility => {
                 "Move this constant style to the indicated NSH class. Keep computed values and box-none in style"
@@ -127,11 +127,17 @@ fn name_of(element: &JSXElement<'_>) -> String {
     element.opening_element.name.to_string()
 }
 
-fn names_scrollbar(element: &JSXElement<'_>) -> bool {
+fn names_scrollbar(element: &JSXElement<'_>, list: bool) -> bool {
     element.opening_element.attributes.iter().any(|item| match item {
         JSXAttributeItem::Attribute(attribute) => {
-            matches!(&attribute.name, JSXAttributeName::Identifier(name) if name.name == "scrollbar")
-                && attribute.value.is_some()
+            let JSXAttributeName::Identifier(name) = &attribute.name else {
+                return false;
+            };
+            name.name == "scrollbar" && attribute.value.is_some()
+                || list && name.name == "viewport" && matches!(
+                    &attribute.value,
+                    Some(JSXAttributeValue::StringLiteral(value)) if value.value.as_str() == Some("parent")
+                )
         }
         JSXAttributeItem::SpreadAttribute(_) => true,
     })
@@ -251,7 +257,7 @@ impl<'a> Visit<'a> for Scanner<'_> {
             self.push(element, Rule::LooseMark, "flex-row");
         }
         let name = name_of(element);
-        if matches!(name.as_str(), "Scroll" | "List") && !names_scrollbar(element) {
+        if matches!(name.as_str(), "Scroll" | "List") && !names_scrollbar(element, name == "List") {
             self.push(element, Rule::PlatformScrollbar, &format!("<{name}>"));
         }
         walk::walk_jsx_element(self, element);
@@ -366,6 +372,8 @@ mod tests {
         for source in [
             "<Scroll class=\"flex-1\">{rows()}</Scroll>",
             "<List each={rows()} scrollbar>{(row) => <Row row={row} />}</List>",
+            r#"<List viewport="own" each={rows()} />"#,
+            r#"<List viewport={outer() ? "parent" : "own"} each={rows()} />"#,
         ] {
             assert_eq!(feature(source).len(), 1, "{source}");
             assert_eq!(feature(source)[0].0, Rule::PlatformScrollbar);
@@ -373,6 +381,7 @@ mod tests {
         for source in [
             "<Scroll scrollbar={scrollbarTheme}>{rows()}</Scroll>",
             "<List each={rows()} scrollbar={shown() ? scrollbarTheme : false}>{(row) => <Row row={row} />}</List>",
+            r#"<List viewport="parent" each={rows()} />"#,
             "<Scroll {...props}>{rows()}</Scroll>",
         ] {
             assert!(feature(source).is_empty(), "{source}");

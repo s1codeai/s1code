@@ -170,8 +170,8 @@ test("buckets sum per agent and per local day", () => {
   expect(agents[1]?.models.map((model) => model.cost)).toEqual([0.05, null]);
   expect(agents.map((a) => a.agentId)).toEqual(["codex", "claude"]);
   expect(agents[0]!.speed).toBeNull();
-  const tokens = usageRows({ total, agents }, [], totalTokens);
-  const costs = usageRows({ total, agents }, [], (row) => row.cost ?? 0);
+  const tokens = usageRows({ total, agents }, new Map(), totalTokens);
+  const costs = usageRows({ total, agents }, new Map(), (row) => row.cost ?? 0);
   expect(chartSeries(buckets, tokens, "agent", (id) => id).map((row) => row.id)).toEqual(["codex", "claude"]);
   expect(costs.map((row) => row.usage.agentId)).toEqual(["claude", "codex"]);
   const models = chartSeries(buckets, costs, "model", (id) => id);

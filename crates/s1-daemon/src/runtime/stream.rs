@@ -405,10 +405,10 @@ impl Runtime {
         {
             self.last_message = Some(text.clone());
         }
+        let mut event = ThreadEvent::for_item(item);
         let appended = self
             .store()
-            .finish_message(&self.thread_id, &item, now_ms());
-        let event = ThreadEvent::for_item(item);
+            .append_live(&self.thread_id, &mut event, now_ms());
         self.publish(&self.thread_id, appended, &event, "finish");
     }
 

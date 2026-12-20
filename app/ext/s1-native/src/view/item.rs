@@ -3,16 +3,15 @@ use std::collections::BTreeMap;
 use nsh_core::prelude::*;
 use s1_protocol::attachment::Attachment;
 use s1_protocol::context::{ContextRecord, MessageContext};
-use s1_protocol::ids::ClientMsgId;
 use s1_protocol::item::{
-    CommandOutput, DelegatedFrom, DiffHunk, Item, ItemBody, Location, PlanEntry, Question,
-    QuestionOption, SecretDelivery, WebResult,
+    CommandOutput, DiffHunk, Item, ItemBody, Location, PlanEntry, Question, QuestionOption,
+    SecretDelivery, WebResult,
 };
 
 use crate::bridge::{Bridge, view_from};
 use crate::codes::{
-    ActionCode, ContextResetReason, DelegationStatus, ItemKind, ItemStatus, ItemUpdateKind,
-    PlanEntryStatus, ResultFormat, SecretStatus, SystemCode,
+    ActionCode, ContextResetReason, DelegationStatus, ItemKind, ItemStatus, PlanEntryStatus,
+    ResultFormat, SecretStatus, SystemCode,
 };
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -282,9 +281,68 @@ pub struct ItemView {
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
-pub struct ItemUpdate {
-    pub kind: ItemUpdateKind,
-    pub item: Option<ItemView>,
+pub struct ItemLayout {
+    pub item_id: String,
+    pub turn_id: String,
+    pub kind: ItemKind,
+    pub status: ItemStatus,
+    pub created_at: f64,
+    pub action: Option<ActionCode>,
+    pub target: String,
+    pub path: String,
+    pub new_path: Option<String>,
+    pub exit_code: Option<i32>,
+    pub viewed_image: Option<String>,
+    pub images: Vec<ImageView>,
+    pub tool: String,
+    pub web_search: bool,
+    pub task_status: Option<DelegationStatus>,
+    pub child_thread_id: Option<String>,
+    pub system_code: Option<SystemCode>,
+    pub reset_reason: Option<ContextResetReason>,
+    pub wake: bool,
+    pub client_msg_id: Option<String>,
+    pub text: String,
+    pub attachments: Vec<AttachmentView>,
+}
+
+pub fn layout(i: &Item) -> ItemLayout {
+    let view = shared_fields(i);
+    ItemLayout {
+        item_id: view.item_id,
+        turn_id: view.turn_id,
+        kind: view.kind,
+        status: view.status,
+        created_at: view.created_at,
+        action: view.action,
+        target: view.target,
+        path: view.path,
+        new_path: view.new_path,
+        exit_code: view.exit_code,
+        viewed_image: view.viewed_image,
+        images: view.images,
+        tool: view.tool,
+        web_search: view.web_search,
+        task_status: view.task_status,
+        child_thread_id: view.child_thread_id,
+        system_code: view.system_code,
+        reset_reason: view.reset_reason,
+        wake: view.wake,
+        client_msg_id: view.client_msg_id,
+        text: view.text,
+        attachments: view.attachments,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ItemSnapshot {
+    pub item: ItemView,
+    pub seq: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ItemAppend {
+    pub item_id: String,
     pub text: String,
 }
 
@@ -292,19 +350,13 @@ pub fn item(i: &Item) -> ItemView {
     let mut view = shared_fields(i);
     match &i.body {
         ItemBody::UserMsg {
-            text,
             delegated_from,
-            client_msg_id,
-            attachments,
             context,
-        } => user_message(
-            &mut view,
-            text,
-            delegated_from.as_ref(),
-            client_msg_id.as_ref(),
-            attachments,
-            context.as_ref(),
-        ),
+            ..
+        } => {
+            view.selection_context = selection_contexts(context.as_ref(), &view.text);
+            view.delegated_by = delegated_from.as_ref().map(|d| d.agent_id.clone());
+        }
         ItemBody::AgentMsg { text }
         | ItemBody::SentMessage { text }
         | ItemBody::ProposedPlan { text } => view.text = text.clone(),
@@ -323,54 +375,48 @@ pub fn item(i: &Item) -> ItemView {
             view.answers = answer_views(answers.as_ref());
         }
         ItemBody::ReadSearch {
-            target,
             locations,
             lines,
             matches,
             files,
             preview,
             ..
-        } => read_search(
-            &mut view, target, locations, *lines, *matches, *files, preview,
-        ),
+        } => read_search(&mut view, locations, *lines, *matches, *files, preview),
         ItemBody::EditDiff {
-            path,
-            new_path,
             added,
             removed,
             hunks,
             ..
-        } => edit_diff(&mut view, path, new_path.as_ref(), *added, *removed, hunks),
+        } => edit_diff(&mut view, *added, *removed, hunks),
         ItemBody::ExecCommand {
             command,
             cwd,
-            exit_code,
             duration_ms,
             output,
+            ..
         } => {
             view.cwd = cwd.clone();
-            view.exit_code = *exit_code;
             view.duration_ms = duration_ms.map(|d| d as f64);
             command_output(&mut view, command, output);
         }
-        ItemBody::Delegation { .. } => delegation(&mut view, &i.body),
-        ItemBody::Generic {
-            tool,
-            target,
-            result,
+        ItemBody::Delegation {
+            agent_id,
+            task,
+            conclusion,
             ..
-        } => generic_tool(&mut view, tool, target.as_ref(), result.as_ref()),
-        ItemBody::ContextReset { reason, handoff } => {
-            view.reset_reason = Some((*reason).into());
+        } => {
+            view.target.clone_from(task);
+            view.agent_id.clone_from(agent_id);
+            view.conclusion.clone_from(conclusion);
+        }
+        ItemBody::Generic { tool, result, .. } => generic_tool(&mut view, tool, result.as_ref()),
+        ItemBody::ContextReset { handoff, .. } => {
             if let Some(transfer) = handoff {
                 view.handoff_from = Some(transfer.from.clone().into());
                 view.handoff_to = Some(transfer.to.clone().into());
             }
         }
-        ItemBody::System { code, params } => {
-            view.system_code = Some(system_code(*code, params));
-            view.system_detail = system_detail(params);
-        }
+        ItemBody::System { params, .. } => view.system_detail = system_detail(params),
         ItemBody::SecretRequest { .. } => view.secret = secret_request(&i.body),
         ItemBody::HtmlRender {
             attachment_id,
@@ -385,25 +431,6 @@ pub fn item(i: &Item) -> ItemView {
         }
     }
     view
-}
-
-fn delegation(view: &mut ItemView, body: &ItemBody) {
-    let ItemBody::Delegation {
-        child_thread_id,
-        agent_id,
-        task,
-        task_status,
-        conclusion,
-        ..
-    } = body
-    else {
-        return;
-    };
-    view.target = task.clone();
-    view.agent_id = agent_id.clone();
-    view.task_status = Some((*task_status).into());
-    view.child_thread_id = child_thread_id.as_ref().map(ToString::to_string);
-    view.conclusion = conclusion.clone();
 }
 
 fn secret_request(body: &ItemBody) -> Option<SecretRequestView> {
@@ -445,7 +472,7 @@ fn secret_request(body: &ItemBody) -> Option<SecretRequestView> {
 }
 
 fn shared_fields(i: &Item) -> ItemView {
-    ItemView {
+    let mut view = ItemView {
         delivery: None,
         failure: None,
         failure_detail: None,
@@ -462,23 +489,63 @@ fn shared_fields(i: &Item) -> ItemView {
         created_at: i.created_at as f64,
         updated_at: i.updated_at as f64,
         ..ItemView::default()
+    };
+    match &i.body {
+        ItemBody::AgentMsg { .. }
+        | ItemBody::SentMessage { .. }
+        | ItemBody::Thought { .. }
+        | ItemBody::ProposedPlan { .. }
+        | ItemBody::Plan { .. }
+        | ItemBody::HtmlRender { .. }
+        | ItemBody::Question { .. }
+        | ItemBody::SecretRequest { .. } => {}
+        ItemBody::ExecCommand { exit_code, .. } => view.exit_code = *exit_code,
+        ItemBody::ReadSearch { target, .. } => view.target.clone_from(target),
+        ItemBody::EditDiff { path, new_path, .. } => {
+            view.path.clone_from(path);
+            view.new_path.clone_from(new_path);
+        }
+        ItemBody::Generic {
+            tool,
+            target,
+            result,
+            ..
+        } => {
+            view.web_search = s1_protocol::item::is_web_search_tool(tool);
+            if view.web_search && view.action == Some(ActionCode::Fetch) {
+                view.action = Some(ActionCode::Search);
+            }
+            view.tool.clone_from(tool);
+            view.target.clone_from(target.as_ref().unwrap_or(tool));
+            if let Some(result) = result {
+                view.images = result_images(result);
+            }
+        }
+        ItemBody::UserMsg {
+            text,
+            client_msg_id,
+            attachments,
+            ..
+        } => {
+            view.text.clone_from(text);
+            view.attachments = attachments.iter().map(attachment).collect();
+            view.client_msg_id = client_msg_id.as_ref().map(ToString::to_string);
+            view.wake = client_msg_id
+                .as_ref()
+                .is_some_and(|id| id.as_str().starts_with("s1-wake:"));
+        }
+        ItemBody::ContextReset { reason, .. } => view.reset_reason = Some((*reason).into()),
+        ItemBody::System { code, params } => view.system_code = Some(system_code(*code, params)),
+        ItemBody::Delegation {
+            child_thread_id,
+            task_status,
+            ..
+        } => {
+            view.task_status = Some((*task_status).into());
+            view.child_thread_id = child_thread_id.as_ref().map(ToString::to_string);
+        }
     }
-}
-
-fn user_message(
-    view: &mut ItemView,
-    text: &str,
-    delegated_from: Option<&DelegatedFrom>,
-    client_msg_id: Option<&ClientMsgId>,
-    attachments: &[Attachment],
-    context: Option<&MessageContext>,
-) {
-    view.text = text.to_owned();
-    view.selection_context = selection_contexts(context, text);
-    view.attachments = attachments.iter().map(attachment).collect();
-    view.delegated_by = delegated_from.map(|d| d.agent_id.clone());
-    view.client_msg_id = client_msg_id.map(ToString::to_string);
-    view.wake = client_msg_id.is_some_and(|id| id.as_str().starts_with("s1-wake:"));
+    view
 }
 
 pub(crate) fn selection_contexts(
@@ -517,14 +584,12 @@ pub fn attachment(attachment: &Attachment) -> AttachmentView {
 
 fn read_search(
     view: &mut ItemView,
-    target: &str,
     locations: &[Location],
     lines: Option<u32>,
     matches: Option<u32>,
     files: Option<u32>,
     preview: &Option<String>,
 ) {
-    view.target = target.to_owned();
     view.locations = locations.to_vec().bridge();
     view.lines = lines;
     view.matches = matches;
@@ -532,17 +597,8 @@ fn read_search(
     view.preview = preview.clone().unwrap_or_default();
 }
 
-fn edit_diff(
-    view: &mut ItemView,
-    path: &str,
-    new_path: Option<&String>,
-    added: u32,
-    removed: u32,
-    hunks: &[DiffHunk],
-) {
-    view.path = path.to_owned();
-    view.target = path.to_owned();
-    view.new_path = new_path.cloned();
+fn edit_diff(view: &mut ItemView, added: u32, removed: u32, hunks: &[DiffHunk]) {
+    view.target.clone_from(&view.path);
     view.added = added;
     view.removed = removed;
     view.hunks = hunks.to_vec().bridge();
@@ -569,12 +625,7 @@ fn answer_views(answers: Option<&BTreeMap<String, Vec<String>>>) -> Vec<AnswerVi
         .collect()
 }
 
-fn generic_tool(
-    view: &mut ItemView,
-    tool: &str,
-    target: Option<&String>,
-    result: Option<&serde_json::Value>,
-) {
+fn generic_tool(view: &mut ItemView, tool: &str, result: Option<&serde_json::Value>) {
     if let Some(result) = result {
         view.web_results = WebResult::from_array(&result["web_results"]).bridge();
         if view.web_results.is_empty() {
@@ -597,14 +648,7 @@ fn generic_tool(
                 }
             }
         }
-        view.images = result_images(result);
     }
-    view.web_search = s1_protocol::item::is_web_search_tool(tool);
-    if view.web_search && view.action == Some(ActionCode::Fetch) {
-        view.action = Some(ActionCode::Search);
-    }
-    view.tool = tool.to_owned();
-    view.target = target.cloned().unwrap_or_else(|| tool.to_owned());
 }
 
 fn system_code(
@@ -722,6 +766,23 @@ fn generic_preview(result: &serde_json::Value) -> String {
 mod tests {
     use super::*;
     use crate::view::thread::approval;
+
+    #[test]
+    fn layout_keeps_prompt_content_but_leaves_large_replies_for_the_reader() {
+        let message = |kind: &str, text: &str| {
+            serde_json::from_value::<Item>(serde_json::json!({
+                "item_id": "itm_message", "turn_id": "trn_one", "status": "completed",
+                "kind": kind, "text": text, "created_at": 1, "updated_at": 2,
+            }))
+            .unwrap()
+        };
+        let large = "abc".repeat(100_000);
+        let reply = message("agent_msg", &large);
+        let row = layout(&reply);
+        assert!(row.text.is_empty());
+        assert_eq!(item(&reply).text, large);
+        assert_eq!(layout(&message("user_msg", "/compact")).text, "/compact");
+    }
 
     #[test]
     fn result_previews_preserve_format_and_source_with_identical_labels_and_text() {

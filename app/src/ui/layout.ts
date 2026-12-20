@@ -1,4 +1,4 @@
-import { horizontalSizeClass, windowSize } from "nsh";
+import { horizontalSizeClass, signal, windowSize, type Bounds, type Signal } from "nsh";
 import { titleBar } from "nsh/desktop";
 
 export const popupMargin = () => titleBar().height;
@@ -25,4 +25,24 @@ export const readingRail = "hidden flex-col @[360px]:flex";
 export function composerTextMaxHeight(): number {
   const lines = Math.floor(windowSize().height / 3 / composerLineHeight);
   return Math.max(2, Math.min(16, lines)) * composerLineHeight;
+}
+
+type HorizontalBounds = { x: number; width: number };
+
+export function horizontalMeasurements() {
+  const values = new Map<string, Signal<HorizontalBounds | undefined>>();
+  const slot = (key: string) => {
+    let entry = values.get(key);
+    if (!entry) {
+      entry = signal<HorizontalBounds | undefined>(undefined, {
+        equals: (before, next) => before?.x === next?.x && before?.width === next?.width,
+      });
+      values.set(key, entry);
+    }
+    return entry;
+  };
+  return {
+    get: (key?: string) => key === undefined ? undefined : slot(key)(),
+    measure: (key: string, bounds: Bounds) => slot(key).set({ x: bounds.origin.x, width: bounds.size.width }),
+  };
 }

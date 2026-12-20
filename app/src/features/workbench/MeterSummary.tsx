@@ -1,4 +1,4 @@
-import { locale, signal, View, type JSX } from "nsh";
+import { computed, locale, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
@@ -40,7 +40,8 @@ function UsageRow(props: { tone: ContextTone; label: string; tokens: number; tes
 }
 
 function ContextBreakdown(props: { report: ContextReportView }) {
-  const used = () => orderedSlices(props.report.slices).filter((slice) => sectionOf(slice.kind) === "used").sort((a, b) => b.tokens - a.tokens);
+  const ordered = computed(() => orderedSlices(props.report.slices));
+  const used = computed(() => ordered().filter(slice => sectionOf(slice.kind) === "used").sort((a, b) => b.tokens - a.tokens));
   const shown = () => used().slice(0, SHOWN_KINDS);
   const rest = () => used().slice(SHOWN_KINDS).reduce((sum, slice) => sum + slice.tokens, 0);
   const free = () => Math.max(0, props.report.window - props.report.used);
@@ -52,7 +53,7 @@ function ContextBreakdown(props: { report: ContextReportView }) {
     return [
       ...measured.map((slice) => ({ key: slice.kind, tone: toneOf(slice.kind), share: slice.tokens * scale / window })),
       { key: "unattributed", tone: "muted", share: Math.max(0, usedTokens - total) / window },
-      ...orderedSlices(props.report.slices).filter((slice) => sectionOf(slice.kind) === "reserve" && slice.kind !== "freeSpace").map((slice) => ({
+      ...ordered().filter((slice) => sectionOf(slice.kind) === "reserve" && slice.kind !== "freeSpace").map((slice) => ({
         key: slice.kind, tone: toneOf(slice.kind), share: slice.tokens / window,
       })),
     ];

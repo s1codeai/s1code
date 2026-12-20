@@ -1,4 +1,4 @@
-import { signal, View } from "nsh";
+import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatStamp } from "../../i18n/format";
 import { isNarrow } from "../../ui/layout";
@@ -21,7 +21,11 @@ export function turnHover(scope: ThreadScope, turnId: () => string | undefined) 
 export function Footer(props: { itemId: string; endedAt: number }) {
   const scope = ThreadScopeContext();
   const turnId = () => scope.item(props.itemId)?.turnId;
-  const followed = () => scope.item(scope.itemIds().at(-1) ?? "")?.delivery !== undefined;
+  const followed = computed(() => {
+    const { ids, item } = scope.rowItems();
+    const id = ids.at(-1);
+    return !!id && item(id)?.kind === "userMsg" && scope.item(id)?.delivery !== undefined;
+  });
   const latest = () => !followed() && scope.turns().at(-1)?.turnId === turnId();
   const shown = () => isNarrow() || latest() || hoveredTurn() === turnKey(scope, turnId());
   return (

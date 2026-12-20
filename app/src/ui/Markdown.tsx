@@ -1,14 +1,15 @@
-import { HOST_LINK, routeLinks, type MessageLinks } from "./MessageLinks";
+import { HOST_LINK, mayHaveHostLinks, routeLinks, type MessageLinks } from "./MessageLinks";
 import { ImagePreview } from "./ImagePreview";
 import { computed, Image, signal, untracked, View, type JSX, type Modifiers } from "nsh";
 import { rememberRecent } from "../lib/collections";
 import { watch } from "../lib/reactive";
 import { pending } from "../lib/timers";
-import { TextView, type TextViewClasses, type TextViewCodeBlock, type TextViewCustomNode, type TextViewImage, type TextViewTable } from "nsh/base";
+import { TextView, type TextViewBlock, type TextViewClasses, type TextViewCodeBlock, type TextViewCustomNode, type TextViewDocument, type TextViewImage, type TextViewTable } from "nsh/base";
 import { t } from "nsh/i18n";
 import { CodeResult, TableActions } from "./MarkdownResult";
 import { MERMAID, MermaidBlock } from "./Mermaid";
 import { ResultContext } from "./Result";
+import { VirtualRows } from "./VirtualRows";
 import { bodyText, well } from "./styles";
 
 export type MarkdownTag = TextViewCustomNode;
@@ -22,6 +23,7 @@ export type MarkdownProps = {
   text: string;
   transformText?: (text: string) => string;
   streaming?: boolean;
+  windowed?: boolean;
   size?: "body" | "small";
   testID?: string;
   onLinkPress?: (url: string, modifiers: Modifiers) => void;
@@ -170,6 +172,61 @@ function untimedCode(text: string): CodeSample | null {
   return { language, code: `\n${text.slice(start, start + SAMPLE.most)}` };
 }
 
+const blockGap = 11.25;
+
+function keepsState(block: TextViewBlock): boolean {
+  switch (block.type) {
+    case "details":
+    case "custom":
+    case "codeBlock":
+    case "table":
+      return true;
+    case "blockquote":
+      return block.children.some(keepsState);
+    case "list":
+      return block.items.some(item => item.children.some(keepsState));
+    case "paragraph":
+    case "heading":
+    case "math":
+    case "rule":
+      return false;
+  }
+}
+
+type MarkdownSection = TextViewDocument | TextViewDocument[];
+
+export function markdownSections(document: TextViewDocument): MarkdownSection[] | undefined {
+  const { blocks, footnotes } = document;
+  const minimum = 48;
+  if (blocks.length < minimum || footnotes?.length) return undefined;
+  const sections: MarkdownSection[] = [];
+  let pages: TextViewDocument[] = [];
+  let fixed = 0;
+  let run = 0;
+  const flush = (until: number) => {
+    if (pages.length > 1 && until - run >= minimum) {
+      if (fixed < run) sections.push({ blocks: blocks.slice(fixed, run) });
+      sections.push(pages);
+      fixed = until;
+    }
+    pages = [];
+  };
+  for (let start = 0; start < blocks.length;) {
+    let end = Math.min(start + 8, blocks.length);
+    while (blocks[end]?.type === "heading") end++;
+    const page = blocks.slice(start, end);
+    if (page.some(keepsState)) {
+      flush(start);
+      run = end;
+    } else pages.push({ blocks: page });
+    start = end;
+  }
+  flush(blocks.length);
+  if (!sections.length) return undefined;
+  if (fixed < blocks.length) sections.push({ blocks: blocks.slice(fixed) });
+  return sections;
+}
+
 export function Markdown(props: MarkdownProps) {
   const results = ResultContext();
   const small = () => props.size === "small";
@@ -204,10 +261,15 @@ export function Markdown(props: MarkdownProps) {
   let shown = latest;
   const visible = signal(latest);
   const markdown = computed(() => props.transformText ? props.transformText(visible()) : visible());
-  const routed = computed(() => {
+  const windowed = computed(() => props.windowed && !streaming() && markdown().length >= 8192 && markdown().includes("\n"));
+  const parsed = computed(() => {
     const links = props.hostLinks;
-    if (!links || !markdown().includes(":")) return null;
+    if (!windowed() && (!links || !mayHaveHostLinks(markdown()))) return undefined;
     return routeLinks(TextView.parse(markdown(), options(), extensions()), links);
+  });
+  const sections = computed(() => {
+    const document = windowed() && parsed();
+    return document ? markdownSections(document) : undefined;
   });
   const sample = signal<CodeSample | null>(null);
   const frame = pending();
@@ -228,12 +290,12 @@ export function Markdown(props: MarkdownProps) {
     }
     if (!frame.waiting()) show();
   });
-  const text = (
+  const text = (part?: () => TextViewDocument) => (
     <TextView
-      testID={props.testID}
+      testID={part ? undefined : props.testID}
       selectable
-      markdown={routed() ? undefined : markdown()}
-      document={routed()}
+      markdown={part || parsed() ? undefined : markdown()}
+      document={part ? part() : parsed()}
       options={options()}
       extensions={extensions()}
       renderCustom={renderCustom()}
@@ -251,7 +313,23 @@ export function Markdown(props: MarkdownProps) {
   );
   return (
     <>
-      {text}
+      <If when={sections()} else={text()}>
+        {(chunks) => (
+          <View selectable testID={props.testID} class="w-full" style={{ gap: blockGap }}>
+            <Each of={chunks()}>
+              {(chunk) => {
+                const section = untracked(chunk);
+                if (!Array.isArray(section)) return text(() => section);
+                return (
+                  <VirtualRows each={section} keyExtractor="index" estimatedItemSize={480} gap={blockGap}>
+                    {(part) => text(part)}
+                  </VirtualRows>
+                );
+              }}
+            </Each>
+          </View>
+        )}
+      </If>
       <If when={sample()}>
         {(code) => <TextView class="hidden" document={{ blocks: [{ type: "codeBlock", ...code() }] }} />}
       </If>

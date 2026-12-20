@@ -25,7 +25,7 @@ import type { AttachmentPosition } from "../../store/types";
 import { InlineAttachment, type draftMedia } from "./Attachments";
 import type { Suggestion } from "./mentions";
 import { MentionChip } from "./MentionPanel";
-import { markdownDecorations } from "./markdownMarks";
+import { createMarkdownDecorations } from "./markdownMarks";
 import { attachmentNode, docToDraft, draftToDoc, editorDraft, invocationId, mentionId, mentionLabel, type Invocations } from "./richDraft";
 
 export type MentionQuery = { key: "mention" | "slash"; query: string; range: RichRange; open: boolean };
@@ -124,11 +124,14 @@ export function createComposerEditor(options: EditorOptions): ComposerEditor {
   const session = createRichEditor({
     extensions: [Document, Paragraph, richExtension("text"), HardBreak, History, ...inlineNodes(options), keys],
   });
-  const mention = signal<MentionQuery | null>(null);
+  const mention = signal<MentionQuery | null>(null, {
+    equals: (a, b) => a?.key === b?.key && a?.query === b?.query && a?.open === b?.open
+      && a?.range.from === b?.range.from && a?.range.to === b?.range.to,
+  });
   const captured = signal<CapturedKey>({ key: "", count: 0 });
   let loaded = editorDraft(session.getJSON());
   let restoredWith: Invocations | undefined;
-  let decorated = "";
+  const marks = createMarkdownDecorations();
   const text = () => docToDraft(session.getJSON());
   const sync = (doc = session.getJSON()) => {
     const next = editorDraft(doc);
@@ -139,12 +142,9 @@ export function createComposerEditor(options: EditorOptions): ComposerEditor {
     loaded = next;
     options.onChange(next.text, moved ? { positions: next.positions, removed } : undefined);
   };
-  const decorate = (doc: RichNodeJSON) => {
-    const range = selectionRange(session);
-    const shape = JSON.stringify([doc, range]);
-    if (shape === decorated) return;
-    decorated = shape;
-    session.setDecorations(markdown.key, markdownDecorations(doc, range));
+  const decorate = (doc?: RichNodeJSON) => {
+    const next = marks(selectionRange(session), doc);
+    if (next) session.setDecorations(markdown.key, next);
   };
   const counts = { mention: 0, slash: 0 };
   session.on("revision", () => {
@@ -161,10 +161,13 @@ export function createComposerEditor(options: EditorOptions): ComposerEditor {
       counts[key] = state.keyCount;
     }
     mention.set(active);
+  });
+  session.on("update", () => {
     const doc = session.getJSON();
     decorate(doc);
     sync(doc);
   });
+  session.on("selectionUpdate", () => decorate());
   return {
     session,
     mention,

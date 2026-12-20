@@ -4,6 +4,30 @@ import { splitStructured, stripAnsi } from "./ToolDetail";
 
 const tagInternalLinks = createLinkTagger();
 
+test("scanning long opaque values does not turn embedded hostnames or code samples into links", () => {
+  const value = "Data: " + "a".repeat(8192);
+  const plain = `${value}.example:42 a@localhost:1234 example.com/localhost:1234 xlocalhost:80 localhost:123456`;
+  expect(tagInternalLinks(plain, "/repo")).toBe(plain);
+  const text = `${plain} then app.localhost:4567/path and [file](./lib.ts)`;
+  expect(tagInternalLinks(text, "/repo")).toBe(`${plain} then <http://app.localhost:4567/path> and <s1link kind="file" href=".%2Flib.ts">file</s1link>`);
+  const links = Array.from({ length: 400 }, (_, n) => `\`[keep](./${n}.ts)\` [read](./${n}.ts)`).join(" ");
+  const rendered = tagInternalLinks(links, "/repo");
+  expect(rendered.match(/<s1link /g)?.length).toBe(400);
+  expect(rendered.match(/\[keep\]/g)?.length).toBe(400);
+});
+
+test("a streamed fence before the first link is still honored after edits", () => {
+  const stream = createLinkTagger();
+  const lines = ["Step: 1", "~~~sh", "localhost:3000", "~~~", "Visit localhost:3456.", "Check [file](./a.ts)"];
+  let text = "";
+  for (const line of lines) {
+    text += line + "\n";
+    expect(stream(text, "/repo", true)).toBe(tagInternalLinks(text, "/repo"));
+  }
+  const updated = text.replace("~~~sh", "Now outside");
+  expect(stream(updated, "/repo", true)).toBe(tagInternalLinks(updated, "/repo"));
+});
+
 test("streaming link markup matches full rendering across fences, rewrites and workspace changes", () => {
   const stream = createLinkTagger();
   const lines = [
@@ -70,6 +94,9 @@ test("inline code that names a file becomes a file link, other code stays code",
 test("stripAnsi removes terminal escape codes and splitStructured separates and formats JSON", () => {
   expect(stripAnsi("\u001b[32mok\u001b[0m line")).toBe("ok line");
   expect(splitStructured('{"ok":true}')).toEqual({ prose: "", json: '{\n  "ok": true\n}' });
+  expect(splitStructured('Log\n[skip]\n{"data":\n{"ok":true}\n}\n')).toEqual({ prose: "Log\n[skip]", json: '{\n  "data": {\n    "ok": true\n  }\n}' });
+  expect(splitStructured("First\n[1]\n[2]  ")).toEqual({ prose: "First\n[1]", json: "[\n  2\n]" });
+  expect(splitStructured(" \n[]\n")).toEqual({ prose: "", json: "[]" });
   expect(splitStructured("plain text\n")).toEqual({ prose: "plain text" });
   expect(splitStructured('Two matches\n\n{"results":[1]}')).toEqual({ prose: "Two matches", json: '{\n  "results": [\n    1\n  ]\n}' });
   expect(splitStructured("see [docs]\n[not json")).toEqual({ prose: "see [docs]\n[not json" });

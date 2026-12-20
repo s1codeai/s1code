@@ -6,7 +6,7 @@ import type { FailureSlot } from "../../ui/failure";
 import { isCompact } from "../../ui/layout";
 import { isUnclaimed, launchOrigin, type Launch } from "../../store/launches";
 import type { NewDraft } from "../../store/newDrafts";
-import { approvalsFor, indexThreads, isDone, LOCAL, threadKey } from "../../store/session";
+import { allThreads, approvalsFor, indexThreads, isDone, LOCAL, threadKey } from "../../store/session";
 import { currentEnvId, currentThreadId } from "../../store/selection";
 import type { ThreadRef, ThreadStatus, ThreadView } from "../../store/types";
 import { draftOf } from "../../shared/drafts";
@@ -320,5 +320,7 @@ export function doneThreads(all: ThreadView[]): { roots: ThreadView[]; kin: Thre
   const kin = all.filter(underDone);
   return { roots, kin };
 }
+
+export const doneListing = computed(() => doneThreads(allThreads()));
 
 export const listed = (threads: ThreadView[]) => threads.filter((thread) => !thread.pinned && passesFilter(thread) && !isUnclaimed(thread));

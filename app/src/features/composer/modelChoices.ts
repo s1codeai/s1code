@@ -2,12 +2,14 @@ import { displayModelName, EFFORT_LEVELS, modelVariant, type EffortLevel } from 
 
 type Model = { modelId: string; name: string; efforts?: string[]; isDefault?: boolean; custom?: boolean };
 type Variant = { level: EffortLevel; modelId: string };
-export type ModelChoice = { modelId: string; name: string; variants: Variant[] };
+export type ModelChoice = { modelId: string; name: string; variants: Variant[]; preferredId?: string };
 
 export function modelChoices(models: Model[]): ModelChoice[] {
   const choices: ModelChoice[] = [];
+  const defaults = new Set<string>();
   const families = new Map<string, ModelChoice>();
   for (const model of models) {
+    if (model.isDefault) defaults.add(model.modelId);
     const variant = modelVariant(model);
     if (!variant) {
       choices.push({ modelId: model.modelId, name: displayModelName(model), variants: [] });
@@ -23,22 +25,23 @@ export function modelChoices(models: Model[]): ModelChoice[] {
   }
   for (const choice of families.values()) {
     choice.variants.sort((a, b) => EFFORT_LEVELS.indexOf(a.level) - EFFORT_LEVELS.indexOf(b.level));
+    const preferred = choice.variants.find(variant => defaults.has(variant.modelId));
+    if (preferred) choice.preferredId = preferred.modelId;
   }
   return choices;
 }
 
-export function defaultVariant(choice: ModelChoice, models: Model[]): string {
-  const preferred = choice.variants.find((variant) => models.some((model) => model.modelId === variant.modelId && model.isDefault));
-  return (preferred ?? choice.variants.find((variant) => variant.level === "medium") ?? choice.variants[0])?.modelId ?? choice.modelId;
+export function defaultVariant(choice: ModelChoice): string {
+  return choice.preferredId ?? choice.variants.find(variant => variant.level === "medium")?.modelId ?? choice.variants[0]?.modelId ?? choice.modelId;
 }
 
 export function includesModel(choice: ModelChoice, id: string | undefined): boolean {
   return choice.modelId === id || choice.variants.some((variant) => variant.modelId === id);
 }
 
-export function familyVariants(models: Model[], model: Model | undefined): Variant[] {
-  if (!model || !modelVariant(model)) return [];
-  return modelChoices(models).find((choice) => includesModel(choice, model.modelId))?.variants ?? [];
+export function modelFamily(models: Model[], model: Model | undefined) {
+  if (!model || !modelVariant(model)) return undefined;
+  return modelChoices(models).find(choice => includesModel(choice, model.modelId));
 }
 
 export function modelMatchRank(choice: ModelChoice, query: string, source = ""): number {

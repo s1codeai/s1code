@@ -98,9 +98,9 @@ export function EnvironmentsSection(props: {
   const others = computed(() => props.remote.filter((env) => !env.pinned));
   const fallbackId = () => (props.local ? LOCAL : props.remote[0]?.envId ?? props.cloud[0]?.envId ?? LOCAL);
   const known = (id: string) => (id === LOCAL ? props.local !== undefined : props.remote.some((env) => env.envId === id) || props.cloud.some((env) => env.envId === id));
-  const activeId = () => (known(selected()) ? selected() : fallbackId());
-  const remote = () => props.remote.find((env) => env.envId === activeId());
-  const offered = () => props.cloud.find((env) => env.envId === activeId());
+  const activeId = computed(() => known(selected()) ? selected() : fallbackId());
+  const remote = computed(() => props.remote.find(env => env.envId === activeId()));
+  const offered = computed(() => props.cloud.find(env => env.envId === activeId()));
   watch(targetRow, (target) => {
     if (target && props.remote.some((env) => remoteEntry(env).id === target)) picked.set("list");
     if (target && target === "settings.env.restart") selected.set(LOCAL);

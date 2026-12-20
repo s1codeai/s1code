@@ -19,7 +19,8 @@ const install = task(async (id: number) => {
   const run = view.run;
   if (!run || run.id !== id || run.phase !== "ready") return;
   if (run.interrupted > 0) {
-    const names = view.machines.filter((machine) => machine.running > 0 && run.restartIds.includes(machine.envId))
+    const restarting = new Set(run.restartIds);
+    const names = view.machines.filter(machine => machine.running > 0 && restarting.has(machine.envId))
       .map((machine) => updateMachineName(machine.envId, machine.label));
     await confirmAndRun({
       title: t("updates.restartTitle"),

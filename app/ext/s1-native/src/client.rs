@@ -71,12 +71,11 @@ use crate::view::env::{
     SettingsView,
 };
 use crate::view::item::{
-    AnswerView, AttachmentView, CommandOutputView, ItemUpdate, ItemView, SecretValueView,
+    AnswerView, AttachmentView, CommandOutputView, ItemSnapshot, SecretValueView,
     SelectionContextView,
 };
 use crate::view::thread::{
-    ApprovalView, MessageOptions, ThreadListUpdate, ThreadOptions, ThreadView, TurnView,
-    WithdrawnMessage,
+    ApprovalView, MessageOptions, ThreadListUpdate, ThreadOptions, ThreadView, WithdrawnMessage,
 };
 use crate::workbench::{
     self, ContextReportView, EditorsView, FolderBrowseView, GitActionInfoView,
@@ -947,14 +946,14 @@ impl Client {
         topics::listen(|s| &mut s.approvals, (), listener)
     }
 
-    pub fn thread_items(env_id: String, thread_id: String) -> Vec<String> {
+    pub fn thread_items(env_id: String, thread_id: String) -> topics::TimelineUpdate {
         topics::open_items(&env_id, &thread_id)
     }
 
     pub fn on_thread_items(
         env_id: String,
         thread_id: String,
-        #[args(ids)] listener: Callback<Vec<String>>,
+        #[args(update)] listener: Callback<topics::TimelineUpdate>,
     ) -> Stop {
         topics::listen_items((env_id, thread_id), listener)
     }
@@ -971,45 +970,12 @@ impl Client {
         live::has_more(&env_id, &thread_id)
     }
 
-    pub fn item(env_id: String, thread_id: String, item_id: String) -> Option<ItemView> {
-        topics::item_view(
+    pub fn item(env_id: String, thread_id: String, item_id: String) -> Option<ItemSnapshot> {
+        topics::item_snapshot(
             &env_id,
             &ThreadId::from_raw(thread_id),
             &ItemId::from_raw(item_id),
         )
-    }
-
-    pub fn on_item(
-        env_id: String,
-        thread_id: String,
-        item_id: String,
-        #[args(update)] listener: Callback<ItemUpdate>,
-    ) -> Stop {
-        topics::listen(|s| &mut s.item, (env_id, thread_id, item_id), listener)
-    }
-
-    pub fn queued_messages(env_id: String, thread_id: String) -> Vec<ItemView> {
-        topics::queued_messages(&env_id, &thread_id)
-    }
-
-    pub fn on_queued_messages(
-        env_id: String,
-        thread_id: String,
-        #[args(messages)] listener: Callback<Vec<ItemView>>,
-    ) -> Stop {
-        topics::listen(|s| &mut s.queued, (env_id, thread_id), listener)
-    }
-
-    pub fn turns(env_id: String, thread_id: String) -> Vec<TurnView> {
-        topics::turn_list(&env_id, &thread_id)
-    }
-
-    pub fn on_turns(
-        env_id: String,
-        thread_id: String,
-        #[args(turns)] listener: Callback<Vec<TurnView>>,
-    ) -> Stop {
-        topics::listen(|s| &mut s.turns, (env_id, thread_id), listener)
     }
 
     pub fn web_opened(#[args(frame)] send: Callback<String>, sys: System, _cx: &mut ModuleCx) {

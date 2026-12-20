@@ -11,6 +11,7 @@ export type SplitProps = {
   firstVisible?: boolean;
   secondVisible?: boolean;
   maximizeSecond?: boolean;
+  overlaySecond?: "full" | "edge";
   onResize: (size: number) => void;
 };
 
@@ -52,25 +53,40 @@ export function Split(props: SplitProps) {
   const firstVisible = () => props.firstVisible ?? true;
   const secondVisible = () => props.secondVisible ?? true;
   const maximized = () => props.maximizeSecond === true;
+  const overlay = () => props.overlaySecond !== undefined;
+  const edge = () => props.overlaySecond === "edge";
+  const minSize = () => {
+    if (edge()) return 320;
+    return overlay() ? 0 : props.minSize;
+  };
+  const maxSize = () => {
+    if (edge()) return 640;
+    return overlay() || maximized() ? null : props.maxSize;
+  };
   return (
     <BaseGroup
       axis="horizontal"
       class="h-full min-w-0 flex-1"
-      handleClass="w-px bg-line-1 group-hover:bg-line-2 group-active:bg-line-2 group-focus-visible:bg-focus"
+      disabled={overlay()}
+      handleClass={overlay() ? "hidden" : "w-px bg-line-1 group-hover:bg-line-2 group-active:bg-line-2 group-focus-visible:bg-focus"}
       handleAccessibilityLabel={props.label}
       onResize={(event) => {
-        if (!firstVisible() || !secondVisible() || maximized()) return;
+        if (!firstVisible() || !secondVisible() || maximized() || overlay()) return;
         const width = event.sizes[1];
         if (width != null) props.onResize(width);
       }}
     >
-      <BasePanel minSize={360} visible={firstVisible()}>
+      <BasePanel minSize={overlay() ? 0 : 360} visible={firstVisible()}>
         {props.first}
       </BasePanel>
       <BasePanel
-        size={maximized() ? null : props.size}
-        minSize={props.minSize}
-        maxSize={maximized() ? null : props.maxSize}
+        classList={{
+          "absolute inset-y-0 right-0 z-20 w-[36%]": edge(),
+          "absolute inset-0 z-20": props.overlaySecond === "full",
+        }}
+        size={maximized() || overlay() ? null : props.size}
+        minSize={minSize()}
+        maxSize={maxSize()}
         visible={secondVisible()}
       >
         {props.second}

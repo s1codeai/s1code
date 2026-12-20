@@ -115,23 +115,23 @@ function keyOfCheckout(thread: ThreadView | undefined): string {
 }
 
 export function createGitActions(thread: () => ThreadView) {
-  const checkoutKey = () => keyOfCheckout(thread());
+  const checkoutKey = computed(() => keyOfCheckout(thread()));
   const checkout = (): Checkout => ({ key: checkoutKey(), thread: thread(), cwd: rootOf(thread()) ?? "" });
   const online = () => isOnline(thread().envId);
   const writable = () => canWriteSourceControl(thread());
   const isCurrent = (key: string) => Boolean(key) && checkoutKey() === key && keyOfCheckout(currentThread()) === key && writable();
-  const stateKey = () => {
+  const stateKey = computed(() => {
     if (!checkoutKey() || !online()) return null;
     const current = thread();
     const status = current.gitStatus;
     return JSON.stringify([checkoutKey(), current.agentId, current.busy, writable(), status?.headSha,
       status?.branch, status?.dirtyFiles, status?.ahead, status?.behind, status?.hasUpstream,
       status?.workingTree, status?.pr?.state, status?.prLookupFailed]);
-  };
-  const infoKey = () => {
+  });
+  const infoKey = computed(() => {
     const state = stateKey();
     return state ? JSON.stringify([state, gitInfoRevision()]) : null;
-  };
+  });
   const infoLoad = resource(infoKey, async (key) => ({ key, value: await gitActionInfo(thread()) }));
   const settled = signal<{ checkout: string; state: string; value: GitActionInfoView } | null>(null);
   watch(infoLoad, (loaded) => {

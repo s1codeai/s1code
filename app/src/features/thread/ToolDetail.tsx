@@ -1,4 +1,4 @@
-import { Scroll, signal, View, type JSX, type ScrollEvent, type ScrollRef } from "nsh";
+import { computed, Scroll, signal, View, type JSX, type ScrollEvent, type ScrollRef } from "nsh";
 import { t } from "nsh/i18n";
 import { pending } from "../../lib/timers";
 import { openFileInWorkbench } from "../../shared/panes";
@@ -14,7 +14,7 @@ import { scrollbarTheme } from "../../ui/scrollbar";
 const ANSI_PATTERN = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)|[@-Z\\-_])/g;
 
 export function stripAnsi(text: string): string {
-  return text.replace(ANSI_PATTERN, "");
+  return text.includes("\u001b") ? text.replace(ANSI_PATTERN, "") : text;
 }
 
 function parsedJson(text: string): string | undefined {
@@ -28,17 +28,21 @@ function parsedJson(text: string): string | undefined {
 }
 
 export function splitStructured(text: string): { prose: string; json?: string } {
-  const whole = parsedJson(text);
-  if (whole) return { prose: "", json: whole };
-  for (const match of text.matchAll(/\n[{[]/g)) {
-    const json = parsedJson(text.slice(match.index + 1));
-    if (json) return { prose: text.slice(0, match.index).trim(), json };
+  const trimmed = text.trimEnd();
+  if (trimmed.endsWith("}") || trimmed.endsWith("]")) {
+    const whole = parsedJson(trimmed);
+    if (whole) return { prose: "", json: whole };
+    const marker = trimmed.endsWith("}") ? "\n{" : "\n[";
+    for (let index = trimmed.lastIndexOf(marker); index > 0; index = trimmed.lastIndexOf(marker, index - 1)) {
+      const json = parsedJson(trimmed.slice(index + 1));
+      if (json) return { prose: trimmed.slice(0, index).trim(), json };
+    }
   }
   return { prose: text.replace(/\n$/, "") };
 }
 
 export function StructuredOutput(props: { text: string }) {
-  const parts = () => splitStructured(props.text);
+  const parts = computed(() => splitStructured(props.text));
   return (
     <>
       <If when={parts().prose.length > 0}><CodeText text={parts().prose} /></If>
@@ -150,8 +154,8 @@ export function DetailFrame(props: { children: JSX.Element; testID?: string; pad
 }
 
 export function CommandOutput(props: { head: string; tail: string; omitted: number; partial?: string }) {
-  const head = () => stripAnsi(props.head).replace(/\n$/, "");
-  const tail = () => stripAnsi(props.tail).replace(/\n$/, "");
+  const head = computed(() => stripAnsi(props.head).replace(/\n$/, ""));
+  const tail = computed(() => stripAnsi(props.tail).replace(/\n$/, ""));
   const omitted = () => props.omitted > 0 ? t("detail.omitted", { bytes: props.omitted }) : "";
   const text = () => [head(), omitted(), tail()].filter(Boolean).join("\n");
   return (

@@ -56,12 +56,12 @@ fn projected_items(
 ) -> StoreResult<(Vec<Item>, bool)> {
     let (sql, window) = match before {
         None => (
-            "SELECT payload_json, turn_id, kind, first_seq FROM thread_items WHERE thread_id = ?1
+            "SELECT payload_json, turn_id, first_seq FROM thread_items WHERE thread_id = ?1
                   ORDER BY first_seq DESC LIMIT ?2",
             HistoryWindow::RECENT,
         ),
         Some(_) => (
-            "SELECT payload_json, turn_id, kind, first_seq FROM thread_items WHERE thread_id = ?1 AND first_seq < ?3
+            "SELECT payload_json, turn_id, first_seq FROM thread_items WHERE thread_id = ?1 AND first_seq < ?3
                       ORDER BY first_seq DESC LIMIT ?2",
             HistoryWindow::EARLIER,
         ),
@@ -82,30 +82,30 @@ fn projected_items(
         Some(seq) => statement.query(params![thread.as_str(), count, seq])?,
         None => statement.query(params![thread.as_str(), count])?,
     };
-    let mut candidates: Vec<(String, TurnId, bool, u64)> = Vec::new();
-    while let Some(row) = rows.next()? {
-        let kind: String = row.get(2)?;
-        candidates.push((
-            row.get(0)?,
-            row.id::<TurnId>(1)?,
-            kind == "user_msg",
-            row.unsigned(3)?,
-        ));
-    }
-    let holds_prompt = compact && candidates.iter().any(|(_, _, prompt, _)| *prompt);
-    let limit = window.row_limit(limit, holds_prompt) as usize;
+    let mut limit = limit as usize;
+    let widest = widest as usize;
     let mut items = Vec::new();
     let mut prompts = window.turns();
     let mut bytes = 0;
     let mut buffer = Vec::new();
-    for (json, turn, _, ordinal) in candidates {
-        if items.len() >= limit || (prompts.full() && !prompts.includes(&turn)) {
+    while let Some(row) = rows.next()? {
+        if items.len() == limit {
+            if limit == widest || !has_prompt_ahead(conn, thread, row.get(2)?, widest - limit + 1)?
+            {
+                return Ok((items, true));
+            }
+            limit = widest;
+        }
+        if prompts.full() && !prompts.includes(&row.id(1)?) {
             return Ok((items, true));
         }
-        let mut item: Item = serde_json::from_str(&json)?;
-        item.ordinal = Some(ordinal);
+        let mut item: Item = serde_json::from_str(&row.get::<_, String>(0)?)?;
+        item.ordinal = Some(row.unsigned(2)?);
         tool_images::project_item(&mut item);
         if compact {
+            if matches!(item.body, ItemBody::UserMsg { .. }) {
+                limit = widest;
+            }
             item.compact_command();
             prompts.record(&item);
         }
@@ -118,6 +118,24 @@ fn projected_items(
         items.push(item);
     }
     Ok((items, false))
+}
+
+fn has_prompt_ahead(
+    conn: &Connection,
+    thread: &ThreadId,
+    through: i64,
+    remaining: usize,
+) -> StoreResult<bool> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT EXISTS(SELECT 1 FROM (
+             SELECT kind FROM thread_items WHERE thread_id = ?1 AND first_seq <= ?2
+             ORDER BY first_seq DESC LIMIT ?3
+         ) WHERE kind = 'user_msg')",
+        )?
+        .query_row(params![thread.as_str(), through, remaining as i64], |row| {
+            row.get(0)
+        })?)
 }
 
 impl TimelineReader<'_> {
@@ -329,15 +347,28 @@ impl Store {
         item: &Item,
         at: Timestamp,
     ) -> StoreResult<u64> {
-        let event = ThreadEvent::for_item(item.clone());
+        self.append_live(thread, &mut ThreadEvent::for_item(item.clone()), at)
+    }
+
+    pub(crate) fn append_live(
+        &self,
+        thread: &ThreadId,
+        event: &mut ThreadEvent,
+        at: Timestamp,
+    ) -> StoreResult<u64> {
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
-        let seq = append_in(&tx, thread, &event, Some(item), at)?;
-        tx.execute(
-            "DELETE FROM thread_events WHERE thread_id = ?1 AND item_id = ?2 AND event_type = 'agent_delta'",
-            params![thread.as_str(), item.item_id.as_str()],
-        )?;
+        let (seq, ordinal) = append_positioned(&tx, thread, event, event.item(), at)?;
+        if let ThreadEvent::AgentMsg { item } | ThreadEvent::Thought { item } = &*event {
+            tx.execute(
+                "DELETE FROM thread_events WHERE thread_id = ?1 AND item_id = ?2 AND event_type = 'agent_delta'",
+                params![thread.as_str(), item.item_id.as_str()],
+            )?;
+        }
         tx.commit()?;
+        if let Some(item) = event.item_mut() {
+            item.ordinal = ordinal;
+        }
         Ok(seq)
     }
 

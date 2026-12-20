@@ -18,19 +18,21 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   const issueUrl = "https://github.com/example/repo/issues/3";
   const issue = { display_key: "#3", title: "Review a linked pull request", state: { category: "open", name: "Open" },
     author: "reporter", assignees: ["maintainer"], labels: ["bug"], label_colors: { bug: "cc0000" }, updated_at: timestamp, comment_count: 1 };
+  const firstLineCount = 60;
+  const largeLineCount = 4308;
   const changes = [
     "diff --git a/first.txt b/first.txt",
     "--- /dev/null",
     "+++ b/first.txt",
-    "@@ -0,0 +1,60 @@",
-    ...Array.from({ length: 60 }, (_, index) => `+earlier change ${index + 1}`),
+    `@@ -0,0 +1,${firstLineCount} @@`,
+    ...Array.from({ length: firstLineCount }, (_, index) => `+earlier change ${index + 1}`),
     "diff --git a/large.txt b/large.txt",
     "new file mode 100644",
     "index 0000000..1111111",
     "--- /dev/null",
     "+++ b/large.txt",
-    "@@ -0,0 +1,4308 @@",
-    ...Array.from({ length: 4308 }, (_, index) => `+large change ${index + 1}`),
+    `@@ -0,0 +1,${largeLineCount} @@`,
+    ...Array.from({ length: largeLineCount }, (_, index) => `+large change ${index + 1}`),
     "",
   ].join("\n");
   const pages = new Map(Array.from({ length: Math.ceil(changes.length / 32000) }, (_, index) => [
@@ -240,17 +242,22 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   await expect(detail.getByText("Check 1", { exact: true })).toHaveCount(0);
   await expect(detail.getByTestId("pr-check-run").first()).toContainText(/aaaaaaaa.*12.*CI failed, then passed on rerun.*CI started/s);
   await detail.getByTestId("pr-tab-code").click();
-  await expect(detail.getByTestId("pr-changes")).toContainText("large change 1");
+  const diff = detail.getByTestId("pr-changes");
+  await expect(diff.getByText("earlier change 1", { exact: true })).toBeInViewport();
   await detail.getByTestId("pr-code-files").click();
-  await expect(detail.getByRole("button", { name: "large.txt", exact: true })).toBeVisible();
+  const largeFile = detail.getByRole("button", { name: "large.txt", exact: true });
+  await expect(largeFile).toBeVisible();
   expect(requestedCursors).toEqual([...pages.keys()]);
   await expect(detail.getByText("0 / 2 viewed")).toBeVisible();
+  await diff.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+  await expect(diff.getByText(`large change ${largeLineCount}`, { exact: true })).toBeInViewport();
   const viewedButton = detail.getByTestId("diff-tree").getByTestId("pr-file-viewed").last();
   await viewedButton.click();
   await expect(detail.getByText("1 / 2 viewed")).toBeVisible();
-  await expect(detail.getByTestId("pr-changes")).not.toContainText("large change 1");
-  await detail.getByRole("button", { name: "large.txt", exact: true }).click();
-  const firstLine = detail.getByTestId("pr-changes").getByText("large change 1", { exact: true });
+  await expect(diff).not.toContainText("large change ");
+  await expect(diff.getByText(`earlier change ${firstLineCount}`, { exact: true })).toBeInViewport();
+  await largeFile.click();
+  const firstLine = diff.getByText("large change 1", { exact: true });
   await expect(firstLine).toBeInViewport();
   savedViewed.resolve();
   await expect(viewedButton).toBeEnabled();

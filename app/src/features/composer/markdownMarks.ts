@@ -23,6 +23,7 @@ function syntax(range: RichRange | undefined, from: number, to: number): Markdow
 }
 
 function inlineSpans(line: string, base: number, out: MarkdownSpan[], selection?: RichRange) {
+  if (!/[`_*~[]/.test(line)) return;
   const taken: [number, number][] = [];
   const mark = (start: number, end: number, open: number, close: number, style: MarkdownStyle) => {
     const delimiter = syntax(selection, base + start, base + end);
@@ -170,12 +171,33 @@ export function documentLines(doc: RichNodeJSON): { lines: string[]; offsets: nu
   return { lines, offsets };
 }
 
-export function markdownDecorations(doc: RichNodeJSON, selection: RichRange): RichDecoration[] {
-  const { lines, offsets } = documentLines(doc);
+function decorations(spans: MarkdownSpan[]): RichDecoration[] {
   const result: RichDecoration[] = [];
-  for (const { from, to, style, widget } of markdownSpans(lines, offsets, selection)) {
+  for (const { from, to, style, widget } of spans) {
     if (widget) result.push({ from, kind: "widget", widget, side: -1, spec: { class: markdownWidgets[widget] } });
     result.push({ from, to, kind: "inline", attrs: { class: markdownClasses[style] } });
   }
   return result;
+}
+
+export function createMarkdownDecorations() {
+  let source: ReturnType<typeof documentLines> | undefined;
+  let selection: RichRange | undefined;
+  let previous: MarkdownSpan[] = [];
+  return (range: RichRange, doc?: RichNodeJSON): RichDecoration[] | undefined => {
+    if (doc) source = documentLines(doc);
+    if (!source || (!doc && selection?.from === range.from && selection.to === range.to)) return;
+    selection = range;
+    const next = markdownSpans(source.lines, source.offsets, range);
+    if (!next.length) {
+      source = undefined;
+      if (!previous.length) return;
+    }
+    if (!doc && next.length === previous.length && next.every(({ from, to, style, widget }, index) => {
+      const last = previous[index];
+      return last?.from === from && last.to === to && last.style === style && last.widget === widget;
+    })) return;
+    previous = next;
+    return decorations(next);
+  };
 }

@@ -164,6 +164,9 @@ impl ThreadOutput {
         else {
             return;
         };
+        if item.get("ordinal").is_some_and(serde_json::Value::is_u64) {
+            return;
+        }
         let Some(id) = item
             .get("item_id")
             .and_then(serde_json::Value::as_str)
@@ -171,10 +174,6 @@ impl ThreadOutput {
         else {
             return;
         };
-        if let Some(ordinal) = item.get("ordinal").and_then(serde_json::Value::as_u64) {
-            self.ordinals.insert(id, ordinal);
-            return;
-        }
         let ordinal = match self.ordinals.get(&id) {
             Some(ordinal) => Some(*ordinal),
             None => self.look_up(&id).await,

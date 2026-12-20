@@ -1,3 +1,4 @@
+import { horizontalMeasurements } from "../../ui/layout";
 import { computed, PanResponder, signal, View, type KeyEvent, type ViewRef, type WheelEvent } from "nsh";
 import { AgentLogo } from "../../ui/AgentLogo";
 import { animatedValue } from "../../ui/motion";
@@ -22,16 +23,14 @@ export type ModelReelProps = {
   onStep: (by: number) => void;
 };
 
-type Spot = { x: number; width: number };
-
 export function ModelReel(props: ModelReelProps) {
   const width = signal(0);
   const pull = signal(0);
-  const spots = signal<Record<string, Spot>>({});
+  const spots = horizontalMeasurements();
   const key = (id: string) => `${props.tab}\n${id}`;
   const centre = computed(() => {
     const id = props.selected ?? props.items[0]?.id;
-    return id === undefined ? undefined : spots()[key(id)];
+    return id === undefined ? undefined : spots.get(key(id));
   });
   const dragging = signal(false);
   let shown = 0;
@@ -101,7 +100,7 @@ export function ModelReel(props: ModelReelProps) {
                 const on = () => item().id === props.selected;
                 const id = key(item().id);
                 return (
-                  <View class="h-full shrink-0" onLayout={({ bounds }) => spots.set({ ...spots(), [id]: { x: bounds.origin.x, width: bounds.size.width } })}>
+                  <View class="h-full shrink-0" onLayout={({ bounds }) => spots.measure(id, bounds)}>
                     <Pressable testID={item().testID} label={item().label} shape="reel" selected={on()} focusable={false} onPress={() => props.onPick(item().id)}>
                       <If when={item().kind}>{(kind) => <AgentLogo kind={kind()} size={14} />}</If>
                       <Txt size="level" tone={on() ? "1" : "4"} hoverTone="2" weight={on() ? "semibold" : "normal"}>{item().label}</Txt>

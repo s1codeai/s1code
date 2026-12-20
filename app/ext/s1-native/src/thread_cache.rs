@@ -3,7 +3,7 @@ use s1_client_core::FrameChange;
 use s1_protocol::ids::ThreadId;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use disk::{forget_environment, open, remove, save};
+pub use disk::{forget_environment, open, save};
 
 #[cfg(target_arch = "wasm32")]
 pub fn open(env_id: &str, id: ThreadId, subscribe: fn(&str, &ThreadId)) {
@@ -14,14 +14,15 @@ pub fn open(env_id: &str, id: ThreadId, subscribe: fn(&str, &ThreadId)) {
 pub fn save(_env_id: &str, _id: &ThreadId) {}
 
 #[cfg(target_arch = "wasm32")]
-pub fn remove(_env_id: &str, _ids: Vec<ThreadId>) {}
-
-#[cfg(target_arch = "wasm32")]
 pub fn forget_environment(_env_id: &str) {}
 
 pub fn after_change(env_id: &str, change: &FrameChange) {
+    #[cfg(not(target_arch = "wasm32"))]
+    if !change.env.removed_threads.is_empty() {
+        disk::remove(env_id, &change.env.removed_threads);
+    }
     for (id, thread) in &change.threads {
-        if thread.turns_changed && crate::topics::is_watched(env_id, id.as_str()) {
+        if thread.turns_from.is_some() && crate::topics::is_watched(env_id, id.as_str()) {
             save(env_id, id);
         }
     }
@@ -98,19 +99,16 @@ mod disk {
     }
 
     pub fn save(env_id: &str, id: &ThreadId) {
-        let Some(key) = key(env_id) else {
-            return;
-        };
         let Some(cached) = live::with_live(env_id, |l| l.store.cached_thread(id)).flatten() else {
             return;
         };
-        if let Some(ticket) = thread_cache::ticket(&key, id) {
+        if let Some(ticket) = key(env_id).and_then(|key| thread_cache::ticket(&key, id)) {
             background(move || thread_cache::save(ticket, cached));
         }
     }
 
-    pub fn remove(env_id: &str, ids: Vec<ThreadId>) {
-        let Some(key) = key(env_id).filter(|_| !ids.is_empty()) else {
+    pub(super) fn remove(env_id: &str, ids: &[ThreadId]) {
+        let Some(key) = key(env_id) else {
             return;
         };
         let tickets: Vec<_> = ids

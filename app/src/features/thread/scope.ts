@@ -14,7 +14,9 @@ export type ThreadScope = {
   turns: () => TurnView[];
   queued: () => ItemView[];
   item: (id: string) => ItemView | undefined;
-  itemForRowLayout: (id: string) => ItemView | undefined;
+  layout: ThreadFeed["layout"];
+  rowItems: ThreadFeed["rowItems"];
+  itemIdsOfKind: ThreadFeed["itemIdsOfKind"];
   localSends: () => number;
   stageMessage: typeof stageMessage;
   cancelRun: () => Promise<ActionResult>;
@@ -50,7 +52,9 @@ function scopeOf(role: ThreadScope["role"], feed: ThreadFeed): ThreadScope {
     turns: feed.turns,
     queued: feed.queued,
     item: feed.item,
-    itemForRowLayout: feed.itemForRowLayout,
+    layout: feed.layout,
+    rowItems: feed.rowItems,
+    itemIdsOfKind: feed.itemIdsOfKind,
     localSends,
     stageMessage: (target, text, options) => {
       const result = stageMessage(target, text, options);

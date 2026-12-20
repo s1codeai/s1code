@@ -650,7 +650,6 @@ pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::Receiver<Upd
             let mut change = FrameChange::default();
             let mut links = false;
             let mut online = false;
-            let mut gone = Vec::new();
             for update in batch {
                 let next = match update {
                     Update::Primary(_) => {
@@ -679,17 +678,13 @@ pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::Receiver<Upd
                         continue;
                     }
                     Update::Snapshot(s) => live.store.reset_env(*s),
-                    Update::Refresh(s, removed) => {
-                        gone.extend(removed.iter().cloned());
-                        live.store.refresh_env(*s, removed)
-                    }
+                    Update::Refresh(s, removed) => live.store.refresh_env(*s, removed),
                     Update::Subscribed(thread, s) => live.store.apply_subscription(thread, s),
                     Update::Event(frame) => {
                         if crate::browser::on_frame(&id, &frame) {
                             continue;
                         }
                         crate::terminal::on_frame(&id, &frame);
-                        gone.extend(live.store.removed_threads(&frame));
                         live.store.apply_frame(&frame)
                     }
                     Update::SubscribeFailed(thread, error) => {
@@ -700,9 +695,9 @@ pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::Receiver<Upd
                 change.merge(next);
             }
             acknowledge_threads(live, &change);
-            Some((change, links, online, gone))
+            Some((change, links, online))
         });
-        let Some((change, links, online, gone)) = applied else {
+        let Some((change, links, online)) = applied else {
             break;
         };
         if links {
@@ -712,7 +707,6 @@ pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::Receiver<Upd
             topics::post_environments()
         }
         topics::publish(&id, &change);
-        crate::thread_cache::remove(&id, gone);
         crate::thread_cache::after_change(&id, &change);
         if online {
             super::resume(&id)

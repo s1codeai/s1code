@@ -23,6 +23,7 @@ pub struct EnvChange {
     pub projects: bool,
     pub reset_reads: bool,
     pub threads: Vec<ThreadId>,
+    pub removed_threads: Vec<ThreadId>,
     pub thread_list: bool,
     pub reset_threads: bool,
     pub permissions: bool,
@@ -42,6 +43,7 @@ impl EnvChange {
             projects: true,
             reset_reads: true,
             threads,
+            removed_threads: Vec::new(),
             thread_list: true,
             reset_threads: true,
             permissions: true,
@@ -71,6 +73,7 @@ impl EnvChange {
         self.daemon_update |= other.daemon_update;
         self.auto_pulls.extend(other.auto_pulls);
         merge_unique(&mut self.threads, other.threads);
+        merge_unique(&mut self.removed_threads, other.removed_threads);
     }
 }
 
@@ -557,6 +560,9 @@ impl EnvState {
     ) {
         let mut paths = BTreeSet::new();
         for (id, next) in incoming {
+            if next.is_none() {
+                change.removed_threads.push(id.clone());
+            }
             let old = self.threads.get(id);
             if old == next {
                 continue;

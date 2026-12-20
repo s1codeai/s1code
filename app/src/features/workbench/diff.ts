@@ -5,7 +5,7 @@ import { latest, watch } from "../../lib/reactive";
 import { mainFeed } from "../../store/feed";
 import { currentEnvId, currentThread, currentTurns } from "../../store/selection";
 import { isOnline, LOCAL, rootOf, settingsIn, threadKey } from "../../store/session";
-import type { DiffScope, FailureCode, GitCommitView, GitDiffOptions, GitDiffView, ItemView, ThreadView } from "../../store/types";
+import type { DiffScope, FailureCode, GitCommitView, GitDiffOptions, GitDiffView, ThreadView } from "../../store/types";
 import { gitCommits, gitDiff, gitRefs } from "../../store/workbench";
 import { gitRevision } from "./git";
 import { patchLineTotals, turnPatch, turnsWithEdits, type PatchEdit } from "./patch";
@@ -34,10 +34,10 @@ export function trackDiffDefaults() {
 }
 
 const result = signal<Loaded | null>(null);
-export const loaded = () => {
+export const loaded = computed(() => {
   const current = result();
   return current && current.key === comparisonKey() ? current.view : null;
-};
+});
 
 export const loading = signal(false);
 type Menus = { key: string; refs?: Awaited<ReturnType<typeof gitRefs>>; commits?: Awaited<ReturnType<typeof gitCommits>> };
@@ -58,12 +58,11 @@ export function requestDiffScope(next: DiffScope, turn: string | null = null) {
   turnId.set(turn);
 }
 
-const edits = computed((): PatchEdit[] => {
-  return mainFeed.itemIds()
-    .map(mainFeed.itemForRowLayout)
-    .filter((value): value is ItemView => value !== undefined && value.kind === "editDiff" && value.status === "completed")
-    .map((value) => ({ path: value.newPath ?? value.path, turnId: value.turnId, hunks: value.hunks }));
-});
+const edits = computed((): PatchEdit[] => mainFeed.itemIdsOfKind("editDiff").flatMap(id => {
+  const value = mainFeed.layout(id);
+  if (value?.status !== "completed") return [];
+  return [{ path: value.newPath ?? value.path, turnId: value.turnId, hunks: () => mainFeed.item(id)?.hunks ?? [] }];
+}));
 
 const checkoutKey = (thread: ThreadView) => JSON.stringify([threadKey(thread), rootOf(thread)]);
 export const baseFor = (thread: ThreadView) => bases().get(checkoutKey(thread));
@@ -89,22 +88,19 @@ function chosenTurn(): string | null {
   return turnId() ?? currentTurns().at(-1)?.turnId ?? null;
 }
 
-function hunkSignature(turn: string | null): string {
-  return edits()
-    .filter((edit) => edit.turnId === turn)
-    .map((edit) => `${edit.path}:${JSON.stringify(edit.hunks)}`)
-    .join(",");
-}
+export const hasCheckpoints = computed(() => currentTurns().some(turn => turn.checkpointFiles != null));
 
-export function hasCheckpoints(): boolean {
-  return currentTurns().some((turn) => turn.checkpointFiles != null);
-}
-
-export function fromHunks(): boolean {
+export const fromHunks = computed(() => {
   if (scope() !== "turn") return false;
   const chosen = chosenTurn();
-  return chosen === null || currentTurns().find((turn) => turn.turnId === chosen)?.checkpointFiles == null;
-}
+  return chosen === null || currentTurns().findLast(turn => turn.turnId === chosen)?.checkpointFiles == null;
+});
+
+const localPatch = computed(() => {
+  if (!fromHunks()) return "";
+  const chosen = chosenTurn();
+  return chosen ? turnPatch(edits(), chosen, rootOf(currentThread())) : "";
+});
 
 function request(thread: ThreadView): GitDiffOptions {
   return {
@@ -139,10 +135,9 @@ export function diffRequest() {
     comparisonKey(thread),
     isOnline(thread.envId),
     gitRevision(),
-    fromHunks() ? hunkSignature(chosenTurn()) : "",
     scope() === "turn" || scope() === "thread" ? currentTurns().map((turn) => turn.checkpointFiles?.length ?? -1) : [],
   ]);
-  return { thread, key };
+  return { thread, key, patch: localPatch() };
 }
 
 export function load(thread: ThreadView) {
@@ -158,8 +153,7 @@ export function load(thread: ThreadView) {
     loading.set(false);
   };
   if (fromHunks()) {
-    const chosen = chosenTurn();
-    finish({ ...emptyDiff(), patch: chosen ? turnPatch(edits(), chosen, rootOf(thread)) : "" });
+    finish({ ...emptyDiff(), patch: localPatch() });
     return;
   }
   loading.set(true);
@@ -203,12 +197,12 @@ export function loadMenus(target: NonNullable<ReturnType<typeof menuRequest>>) {
   void gitCommits(thread, base).then((commits) => show({ commits }), () => show({ commits: { commits: [], error: "internal" } }));
 }
 
-export function fullPatch(): string {
+export const fullPatch = computed(() => {
   const view = loaded();
   if (!view || view.error) return "";
   const added = [...largeFiles().values()].flatMap((file) => file.kind === "loaded" ? [file.patch] : []).join("");
   return view.patch + added;
-}
+});
 
 export function scopeLabel(): string {
   if (scope() === "uncommitted") return t("diff.scope.uncommitted");
@@ -237,7 +231,7 @@ export function fileTotals(files: GitDiffView["files"], selected?: ReadonlySet<s
   return { added, removed };
 }
 
-export function totals(): { added: number; removed: number } {
+export const totals = computed(() => {
   const files = loaded()?.files;
   return files?.length ? fileTotals(files) : patchLineTotals(fullPatch());
-}
+});

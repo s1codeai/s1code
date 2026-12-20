@@ -1,5 +1,5 @@
 use std::cmp::Reverse;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, BinaryHeap};
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -22,6 +22,7 @@ const MAX_SEARCH_PATHS: usize = 50_000;
 const MAX_SEARCH_LIMIT: usize = 200;
 const MAX_DEPTH: usize = 12;
 const MAX_READ_BYTES: usize = 256 * 1024;
+const BINARY_PROBE: usize = 8_000;
 
 const SKIP_DIRS: &[&str] = &[
     ".git",
@@ -68,14 +69,8 @@ pub async fn entries(root: &Path, dir: &str, git: &Git) -> Result<WorkspaceEntri
     if !path.is_dir() {
         return Err(not_found(dir));
     }
-    let mut entries = read_entries(&path, dir);
-    entries.sort_by_cached_key(|entry| {
-        (
-            entry.kind == EntryKind::File,
-            entry.name.to_lowercase(),
-            entry.name.clone(),
-        )
-    });
+    let prefix = dir.to_owned();
+    let mut entries = crate::engine::blocking(move || read_entries(&path, &prefix)).await?;
     let truncated = entries.len() > MAX_ENTRIES;
     entries.truncate(MAX_ENTRIES);
     let mut queried: Vec<String> = entries.iter().map(|e| e.path.clone()).collect();
@@ -108,38 +103,52 @@ fn read_entries(path: &Path, dir: &str) -> Vec<WorkspaceEntry> {
     let Ok(listing) = std::fs::read_dir(path) else {
         return Vec::new();
     };
-    listing
+    let mut names: BinaryHeap<_> = listing
         .flatten()
-        .filter_map(|entry| {
-            let name = entry.file_name().to_string_lossy().into_owned();
+        .enumerate()
+        .filter_map(|(index, entry)| {
+            let file_name = entry.file_name();
+            let name = file_name.to_string_lossy().into_owned();
             if name == ".git" || SKIP_FILES.contains(&name.as_str()) {
                 return None;
             }
-            let meta = std::fs::metadata(entry.path()).ok()?;
-            let kind = if meta.is_dir() {
-                EntryKind::Dir
-            } else if meta.is_file() {
-                EntryKind::File
+            let mut kind = entry.file_type().ok()?;
+            if kind.is_symlink() {
+                kind = std::fs::metadata(entry.path()).ok()?.file_type();
+            }
+            (kind.is_dir() || kind.is_file())
+                .then(|| Reverse((kind.is_file(), name.to_lowercase(), name, index, file_name)))
+        })
+        .collect();
+    std::iter::from_fn(|| names.pop())
+        .filter_map(|Reverse((file, _, name, _, file_name))| {
+            let absolute = path.join(file_name);
+            let size_bytes = if file {
+                Some(std::fs::metadata(&absolute).ok()?.len())
             } else {
-                return None;
+                None
             };
             let path = if dir.is_empty() {
                 name.clone()
             } else {
                 format!("{dir}/{name}")
             };
-            let file = kind == EntryKind::File;
             Some(WorkspaceEntry {
-                binary: file && is_likely_binary(&entry.path()),
-                size_bytes: file.then_some(meta.len()),
+                binary: file && is_likely_binary(&absolute),
+                size_bytes,
                 name,
                 path,
-                kind,
+                kind: if file {
+                    EntryKind::File
+                } else {
+                    EntryKind::Dir
+                },
                 ignored: false,
                 git: None,
                 changed_inside: false,
             })
         })
+        .take(MAX_ENTRIES + 1)
         .collect()
 }
 
@@ -359,21 +368,32 @@ pub fn read(
     }
     let size = metadata.len();
     let file = File::open(&path).map_err(|_| not_found(requested))?;
+    preview(file, requested, size)
+}
+
+fn preview(
+    mut file: impl Read,
+    requested: &str,
+    size: u64,
+) -> Result<WorkspaceFileContent, RpcError> {
     let mut bytes = Vec::with_capacity(size.min(MAX_READ_BYTES as u64 + 1) as usize);
-    file.take(MAX_READ_BYTES as u64 + 1)
+    file.by_ref()
+        .take(BINARY_PROBE as u64)
         .read_to_end(&mut bytes)
         .map_err(|_| not_found(requested))?;
+    let binary = bytes.contains(&0);
+    if !binary && bytes.len() == BINARY_PROBE {
+        file.take((MAX_READ_BYTES + 1 - BINARY_PROBE) as u64)
+            .read_to_end(&mut bytes)
+            .map_err(|_| not_found(requested))?;
+    }
     let truncated = bytes.len() > MAX_READ_BYTES || size > MAX_READ_BYTES as u64;
-    let binary = bytes.iter().take(8_000).any(|byte| *byte == 0);
-    let end = if binary {
-        bytes.len().min(MAX_READ_BYTES)
-    } else {
-        utf8_truncation_end(&bytes, MAX_READ_BYTES)
-    };
     let text = if binary {
         String::new()
     } else {
-        String::from_utf8_lossy(&bytes[..end]).into_owned()
+        bytes.truncate(utf8_truncation_end(&bytes, MAX_READ_BYTES));
+        String::from_utf8(bytes)
+            .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
     };
     Ok(WorkspaceFileContent {
         path: requested.to_owned(),
@@ -580,6 +600,48 @@ mod tests {
         assert_eq!(paths.entries[0].path, "中文");
         assert_eq!(paths.entries[0].kind, EntryKind::Dir);
         assert_eq!(paths.entries[4].path, "中文/b.md");
+    }
+
+    #[test]
+    fn binary_previews_stop_reading_at_the_probe_and_text_keeps_its_utf8_boundary() {
+        let mut reader = std::io::Cursor::new(vec![0; MAX_READ_BYTES + 2]);
+        let size = 8_000_000_000;
+        let content = preview(&mut reader, "archive.bin", size).unwrap();
+        assert!(content.binary && content.text.is_empty() && content.truncated);
+        assert_eq!(content.size_bytes, size);
+        assert_eq!(reader.position(), 8_000);
+
+        let mut text = vec![b'a'; MAX_READ_BYTES + 2];
+        text[8_000] = 0;
+        text[8_001] = 0xff;
+        let mut reader = std::io::Cursor::new(text);
+        let content = preview(&mut reader, "large.log", size).unwrap();
+        assert!(!content.binary && content.truncated);
+        assert!(content.text.contains("\0\u{FFFD}"));
+        assert_eq!(reader.position(), MAX_READ_BYTES as u64 + 1);
+    }
+
+    #[test]
+    fn only_the_first_page_and_one_extra_entry_are_materialized_in_directory_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path();
+        std::fs::create_dir(path.join("z-DIR")).unwrap();
+        for n in (0..MAX_ENTRIES + 5).rev() {
+            File::create(path.join(format!("file-{n:05}.txt"))).unwrap();
+        }
+        std::fs::write(path.join("A.txt"), "hello").unwrap();
+        File::create(path.join("a-B.png")).unwrap();
+        let rows = read_entries(path, "sub");
+        assert_eq!(rows.len(), MAX_ENTRIES + 1);
+        assert_eq!(rows[0].path, "sub/z-DIR");
+        assert_eq!(rows[1].path, "sub/a-B.png");
+        assert!(rows[1].binary);
+        assert_eq!(rows[2].path, "sub/A.txt");
+        assert_eq!(rows[2].size_bytes, Some(5));
+        assert_eq!(
+            rows.last().unwrap().name,
+            format!("file-{:05}.txt", MAX_ENTRIES - 3)
+        );
     }
 
     #[test]

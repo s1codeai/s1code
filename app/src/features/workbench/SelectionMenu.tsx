@@ -5,10 +5,11 @@ import { addToChat, addToSideChat, isSideChat, launcherBlocked } from "./actions
 import type { SelectionRecord } from "./selection";
 
 export function selectionActions(record: () => SelectionRecord | null) {
+  const disabled = !record();
   const actions = [{
     id: "add-to-chat",
     label: t("files.addToChat"),
-    disabled: !record(),
+    disabled,
     onSelect: () => {
       const value = record();
       if (value) addToChat(value);
@@ -18,7 +19,7 @@ export function selectionActions(record: () => SelectionRecord | null) {
     actions.push({
       id: "add-to-side-chat",
       label: t("context.addToSideChat"),
-      disabled: !record() || launcherBlocked("side") !== null,
+      disabled: disabled || launcherBlocked("side") !== null,
       onSelect: () => {
         const value = record();
         if (value) void addToSideChat(value);

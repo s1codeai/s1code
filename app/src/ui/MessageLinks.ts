@@ -8,6 +8,10 @@ export type MessageLinks = {
 
 export const HOST_LINK = "hostLink";
 
+export function mayHaveHostLinks(text: string) {
+  return text.includes(":") && (text.includes("]") || text.includes("<") || /https?:|www\./i.test(text));
+}
+
 export function routeLinks(doc: TextViewDocument, links?: MessageLinks) {
   if (!links) return doc;
   const content = (items: TextViewInline[]) => {

@@ -275,9 +275,11 @@ function WorkspaceContent() {
 function Content() {
   const width = signal(0);
   const wide = () => isWide() && (!width() || width() >= workbenchMinWidth + 361);
-  const beside = () => workbenchOpen() && wide();
-  const overlay = () => workbenchOpen() && !wide();
-  const maximized = () => beside() && workbenchIsMaximized();
+  const overlay = computed(() => {
+    if (!workbenchOpen() || wide()) return undefined;
+    return isNarrow() || workbenchIsMaximized() ? "full" : "edge";
+  });
+  const maximized = () => workbenchOpen() && !overlay() && workbenchIsMaximized();
   const opening = computed<Opening | null>((last: Opening | null | undefined) => {
     const owner = workbenchOwner();
     if (!owner || !workbenchOpen()) return null;
@@ -285,7 +287,6 @@ function Content() {
     const kind = activeWorkbenchPane()?.kind;
     return { owner, browser: kind === "browser" || kind === "render" };
   });
-  const full = () => isNarrow() || workbenchIsMaximized();
   return (
     <View testID="split-area" class="relative h-full min-w-0 flex-1 flex-row" onLayout={({ bounds }) => width.set(bounds.size.width)}>
       <Split
@@ -294,31 +295,20 @@ function Content() {
         maxSize={Math.min(workbenchMaxWidth(), Math.max(workbenchMinWidth, width() - 361))}
         label={t("workbench.resize")}
         firstVisible={!maximized()}
-        secondVisible={beside()}
+        secondVisible={workbenchOpen()}
+        overlaySecond={overlay()}
         maximizeSecond={maximized()}
-        first={<Main covered={overlay()} />}
+        first={<Main covered={!!overlay()} />}
         onResize={setWorkbenchWidth}
         second={
-          <If when={beside()}>
-            <View class="h-full w-full" testID="workbench-pane">
-              <Workbench />
+          <If when={workbenchOpen()}>
+            <View class="h-full w-full" classList={{ "border-l border-line-1": overlay() === "edge" }} testID="workbench-pane">
+              <Workbench overlay={!!overlay()} />
             </View>
           </If>
         }
       />
       <If when={!isNarrow() ? floatingPane() : null}>{(pane) => <FloatingBrowser pane={pane()} />}</If>
-      <If when={overlay()}>
-        <View
-          testID="workbench-pane"
-          class="h-full shrink-0"
-          classList={{
-            "absolute inset-y-0 right-0 z-20 w-[36%] min-w-[320px] max-w-[640px] border-l border-line-1": !full(),
-            "absolute inset-0 z-20": full(),
-          }}
-        >
-          <Workbench overlay />
-        </View>
-      </If>
     </View>
   );
 }

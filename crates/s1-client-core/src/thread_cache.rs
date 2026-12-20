@@ -1,4 +1,6 @@
 use std::collections::HashSet;
+use std::io::{self, Write};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
@@ -15,7 +17,7 @@ pub struct CachedThread {
     pub thread_id: ThreadId,
     pub last_seq: u64,
     pub has_more_before: bool,
-    pub items: Vec<Item>,
+    pub items: Vec<Arc<Item>>,
     pub turns: Vec<TurnSummary>,
 }
 
@@ -27,52 +29,79 @@ pub enum Rejected {
     DuplicateItem,
 }
 
+struct LimitedJson {
+    bytes: Vec<u8>,
+    limit: usize,
+}
+
+impl Write for LimitedJson {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        if data.len() > self.limit - self.bytes.len() {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
+        self.bytes.extend_from_slice(data);
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl LimitedJson {
+    fn encode(&mut self, value: &impl Serialize) -> serde_json::Result<usize> {
+        self.bytes.clear();
+        serde_json::to_writer(&mut *self, value)?;
+        Ok(self.bytes.len())
+    }
+}
+
 impl CachedThread {
     pub fn encode(self) -> Option<Vec<u8>> {
         self.encode_within(MAX_BYTES)
     }
 
     fn encode_within(mut self, max: usize) -> Option<Vec<u8>> {
-        let whole = serde_json::to_vec(&self).ok()?;
-        if whole.len() <= max {
-            return Some(whole);
+        let mut writer = LimitedJson {
+            bytes: Vec::new(),
+            limit: max,
+        };
+        match writer.encode(&self) {
+            Ok(_) => return Some(writer.bytes),
+            Err(error) if error.io_error_kind() == Some(io::ErrorKind::FileTooLarge) => {}
+            Err(_) => return None,
         }
-        let sizes = self
-            .items
-            .iter()
-            .map(|item| serde_json::to_vec(item).map(|bytes| bytes.len() + 1))
-            .collect::<Result<Vec<_>, _>>()
-            .ok()?;
-        let mut kept = whole.len().saturating_sub(sizes.iter().sum());
-        let mut start = self.items.len();
-        while start > 0 {
-            let turn = &self.items[start - 1].turn_id;
-            let first = self.items[..start]
-                .iter()
-                .rposition(|item| item.turn_id != *turn)
-                .map_or(0, |index| index + 1);
-            let group: usize = sizes[first..start].iter().sum();
-            if kept + group > max {
-                break;
+        let mut items = std::mem::take(&mut self.items);
+        let mut kept = writer.encode(&self).ok()?.saturating_sub(1);
+        let mut start = items.len();
+        'turns: while start > 0 {
+            let turn = &items[start - 1].turn_id;
+            let mut first = start;
+            while first > 0 && items[first - 1].turn_id == *turn {
+                first -= 1;
+                let len = match writer.encode(&items[first]) {
+                    Ok(len) => len,
+                    Err(error) if error.io_error_kind() == Some(io::ErrorKind::FileTooLarge) => {
+                        break 'turns;
+                    }
+                    Err(_) => return None,
+                };
+                kept += len + 1;
+                if kept > max {
+                    break 'turns;
+                }
             }
-            kept += group;
             start = first;
         }
-        if start == self.items.len() {
+        if start == items.len() {
             return None;
         }
-        self.items.drain(..start);
+        self.items = items.split_off(start);
         self.has_more_before = true;
         let turns: HashSet<&TurnId> = self.items.iter().map(|item| &item.turn_id).collect();
-        let kept_turns = self
-            .turns
-            .iter()
-            .filter(|turn| turns.contains(&turn.turn_id))
-            .cloned()
-            .collect();
-        self.turns = kept_turns;
-        let trimmed = serde_json::to_vec(&self).ok()?;
-        (trimmed.len() <= max).then_some(trimmed)
+        self.turns.retain(|turn| turns.contains(&turn.turn_id));
+        writer.encode(&self).ok()?;
+        Some(writer.bytes)
     }
 
     pub fn decode(bytes: &[u8], thread_id: &ThreadId) -> Result<Self, Rejected> {
@@ -93,7 +122,7 @@ impl CachedThread {
     pub(crate) fn into_subscription(self) -> ThreadSubscription {
         ThreadSubscription::Snapshot {
             snapshot_seq: self.last_seq,
-            items: self.items,
+            items: self.items.into_iter().map(Arc::unwrap_or_clone).collect(),
             turns: self.turns,
             has_more: self.has_more_before,
             git_action_progress: Vec::new(),
@@ -374,7 +403,11 @@ mod tests {
         let mut items = Vec::new();
         for t in 0..turns {
             for n in 0..per_turn {
-                items.push(item(&format!("m{t}-{n}"), &format!("t{t}"), text));
+                items.push(std::sync::Arc::new(item(
+                    &format!("m{t}-{n}"),
+                    &format!("t{t}"),
+                    text,
+                )));
             }
         }
         CachedThread {
@@ -406,6 +439,26 @@ mod tests {
         assert_eq!(whole.clone().encode_within(full).unwrap().len(), full);
         let one_turn = thread(1, 4, &"x".repeat(200));
         assert!(one_turn.encode_within(100).is_none());
+    }
+
+    #[test]
+    fn oversized_older_messages_do_not_discard_newer_turns_or_change_the_disk_format() {
+        let mut cached = thread(3, 2, "hello\n文");
+        let last = cached.items[4..].to_vec();
+        cached.items[1] = std::sync::Arc::new(item("oversize", "t0", &"x".repeat(16_000)));
+        cached.items[2] = std::sync::Arc::new(item("oversize2", "t1", &"y".repeat(16_000)));
+        let id = cached.thread_id.clone();
+        let encoded = cached.clone().encode_within(2048).unwrap();
+        let decoded = CachedThread::decode(&encoded, &id).unwrap();
+        assert_eq!(decoded.items, last);
+        assert_eq!(decoded.turns, [turn("t2")]);
+        assert!(decoded.has_more_before);
+        assert_eq!(
+            cached.clone().encode().unwrap(),
+            serde_json::to_vec(&cached).unwrap()
+        );
+        cached.items.reverse();
+        assert!(cached.encode_within(2048).is_none());
     }
 
     #[test]

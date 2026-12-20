@@ -1,5 +1,22 @@
 import { expect, test } from "nsh/test";
-import { classifyProjectQuery } from "./projectQuery";
+import type { ProjectView } from "../../store/types";
+import { classifyProjectQuery, workspaceLookup } from "./projectQuery";
+
+test("folder and repository suggestions share a lookup and keep the first matching checkout", () => {
+  let reads = 0;
+  const projects = Array.from({ length: 1_000 }, (_, index) => ({
+    get workspaceRoot() { reads++; return "/work/" + index; },
+    repositoryIdentity: { rootPath: "", canonicalKey: "github.com/org/repo", originKey: "github.com/fork/" + index },
+  } as ProjectView));
+  const lookup = workspaceLookup(projects);
+  const before = reads;
+  for (let i = 0; i < 100; i++) expect(lookup.folder("/work/999") === projects[999]).toBe(true);
+  expect(reads).toBe(before);
+  expect(lookup.repository("Org/Repo") === projects[0]).toBe(true);
+  expect(lookup.repository("fork/999") === projects[999]).toBe(true);
+  expect(lookup.repository("org/missing")).toBeUndefined();
+  expect(lookup.repository(null)).toBeUndefined();
+});
 
 test("GitHub links of any page resolve to their repository", () => {
   for (const link of [

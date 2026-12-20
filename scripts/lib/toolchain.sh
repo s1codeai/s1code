@@ -13,3 +13,6 @@ if ! command -v nsh >/dev/null; then
   echo "nsh is missing: install the version pinned in xtask/src/check_app.rs (see docs/DEVELOPMENT.md)" >&2
   exit 1
 fi
+export S1_NSH_REAL_CARGO="${CARGO:-cargo}"
+web_patch="$(git hash-object --no-filters "$root"/scripts/lib/{nsh-web.patch,web-cargo.sh,web-runtime.mjs} "$root/app/ext/s1-native/Cargo.toml" | git hash-object --stdin)"
+export CARGO_S1_WEB_PATCH="$web_patch"

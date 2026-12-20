@@ -625,7 +625,7 @@ test("a label keeps one baseline beside its icon in every language", async ({ pa
 
 test("a short tools panel fades only its hidden end and leaves the scroll bar unfaded", async ({ page }) => {
   await openSeededThread(page);
-  await page.setViewportSize({ width: 1200, height: 260 });
+  await page.setViewportSize({ width: 1200, height: 220 });
   const id = (name: string) => page.getByTestId(name);
   await id("tools-expand").click();
   const scroll = id("tools-scroll");

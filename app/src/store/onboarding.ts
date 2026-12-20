@@ -62,4 +62,4 @@ export async function resolveFirstRun() {
   return gate.decision;
 }
 
-export { readImportSelection, saveImportSelection } from "./welcomeSelection";
+export { readImportSelection, restoreImportPaths, saveImportSelection } from "./welcomeSelection";

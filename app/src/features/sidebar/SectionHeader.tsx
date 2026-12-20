@@ -35,22 +35,29 @@ export const MAX_ANIMATED_ROWS = 40;
 export type ThreadEntry<T> = { item: T; arriving: boolean };
 
 export function threadRows<T>(source: () => T[], key: (item: T) => string, bulk?: () => boolean) {
-  let previous = new Set<string>();
+  let previous = new Map<string, ThreadEntry<T>>();
+  let rows: ThreadEntry<T>[] = [];
   let expanded = false;
   const entries = computed(() => {
     const items = source();
-    const next = new Set<string>();
+    const next = new Map<string, ThreadEntry<T>>();
     const large = bulk?.() === true;
     const animate = previous.size > 0 && large === expanded && untracked(moving) && recentInput()
       && Math.abs(previous.size - items.length) <= MAX_ANIMATED_ROWS;
-    const rows = items.map((item) => {
+    let changed = items.length !== rows.length;
+    const fresh = items.map((item, index) => {
       const id = key(item);
-      next.add(id);
-      return { item, arriving: animate && !previous.has(id) };
+      const existing = previous.get(id);
+      const arriving = animate && !existing;
+      const row = existing && existing.item === item && existing.arriving === arriving ? existing : { item, arriving };
+      next.set(id, row);
+      changed ||= row !== rows[index];
+      return row;
     });
+    if (changed) rows = fresh;
     previous = next;
     expanded = large;
-    return { rows, animate, keys: [...next].join("\n") };
+    return { rows, animate, keys: [...next.keys()].join("\n") };
   });
   const flow = glide(() => entries().keys, undefined, () => entries().animate ? 140 : false);
   return { rows: () => entries().rows, flow };

@@ -1,4 +1,4 @@
-import { resource, signal, View } from "nsh";
+import { computed, resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
 import { loadFilterCandidates } from "../../store/forge";
@@ -194,22 +194,27 @@ export function ForgeFilters(props: {
       options.projectId || options.excludedProjects.length, options.draft != null,
       options.review, options.checks, options.author, options.assignee, options.labels.some(Boolean)].filter(Boolean).length;
   };
-  const groups = () => props.repositories.filter((repo) =>
-    (!props.options.projectId || props.options.projectId === repositoryKey(repo))
-    && !props.options.excludedProjects.includes(repositoryKey(repo)) && (!props.options.host || repo.host === props.options.host));
-  const projectOptions = () => props.repositories.map((repo) => ({ value: repositoryKey(repo), detail: repositoryLabel(repo) }));
-  const projectValue = () => {
-    const project = projectOptions().find(({ value }) => value === props.options.projectId);
-    if (project) return project.detail;
-    return props.options.excludedProjects.length ? t("forge.projectCount", { count: groups().length }) : t("forge.allProjects");
-  };
+  const groups = computed(() => {
+    const { projectId, excludedProjects, host } = props.options;
+    const excluded = new Set(excludedProjects);
+    return props.repositories.filter(repo => {
+      const key = repositoryKey(repo);
+      return (!projectId || projectId === key) && !excluded.has(key) && (!host || repo.host === host);
+    });
+  });
+  const projectValue = computed(() => {
+    const { projectId, excludedProjects } = props.options;
+    const project = projectId && props.repositories.find(repo => repositoryKey(repo) === projectId);
+    if (project) return repositoryLabel(project);
+    return excludedProjects.length ? t("forge.projectCount", { count: groups().length }) : t("forge.allProjects");
+  });
   const draftOptions = { "": () => t("forge.any"), only: () => t("forge.onlyDrafts"), hide: () => t("forge.hideDrafts") };
   const draft = () => {
     if (props.options.draft == null) return "";
     return props.options.draft ? "only" : "hide";
   };
-  const labels = () => loadedCandidates(props.rows, "labels");
-  const authors = () => loadedCandidates(props.rows, "authors");
+  const labels = computed(() => loadedCandidates(props.rows, "labels"));
+  const authors = computed(() => loadedCandidates(props.rows, "authors"));
   const clear = () => props.onChange({
     ...defaults(props.kind), query: props.options.query, sort: props.options.sort, projectId: undefined,
     host: undefined, draft: undefined, review: undefined, checks: undefined, author: undefined, assignee: undefined,
@@ -269,14 +274,22 @@ function ProjectFilter(props: {
 }) {
   const query = signal("");
   const isPR = () => props.kind === "pullRequests";
-  const repositories = () => props.repositories.filter((repo) => repositoryLabel(repo).toLowerCase().includes(query().trim().toLowerCase()));
+  const repositories = computed(() => {
+    const needle = query().trim().toLowerCase();
+    const rows: ForgeRepositoryView[] = [];
+    for (const repo of props.repositories) {
+      if (!needle || repositoryLabel(repo).toLowerCase().includes(needle)) rows.push(repo);
+      if (rows.length === 12) break;
+    }
+    return rows;
+  });
   return <>
     <View class="px-1.5 py-1"><Input value={query()} onChange={query.set}
       placeholder={t("review.findCandidates", { label: t("forge.projects") })} /></View>
     <MenuItem compact icon="folder" label={t("forge.allProjects")} checkable
       checked={isPR() ? !props.selected : !props.excluded.length}
       onSelect={() => props.onChange({ projectId: undefined, excludedProjects: [] })} />
-    <Each of={repositories().slice(0, 12)} key={repositoryKey}>
+    <Each of={repositories()} key={repositoryKey}>
       {(repo) => {
         const id = () => repositoryKey(repo());
         const included = () => !props.excluded.includes(id());

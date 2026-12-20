@@ -1,7 +1,29 @@
 import { expect, test } from "nsh/test";
 import { crop, displayRect, fit, pageSource, relativeMark, sameDocument } from "./surface";
 import { externalPorts, mappedAddress } from "./forward";
-import type { BrowserPorts } from "../../../store/types";
+import type { BrowserPorts, ItemView } from "../../../store/types";
+import { recentServerLinks } from "./BrowserPanel";
+
+test("server discovery skips unrelated details and refreshes only the output that changed", () => {
+  const ids = Array.from({ length: 100 }, (_, i) => String(i));
+  const idsRead: string[] = [];
+  let parsed = 0;
+  const output = (address: string) => ({
+    kind: "execCommand", text: "", outputHead: "",
+    get outputTail() { parsed++; return address; },
+  } as ItemView);
+  const commands = new Map([["1", output("localhost:1000")], ["44", output("localhost:3000")], ["98", output("localhost:4000")]]);
+  const recent = recentServerLinks();
+  const feed = {
+    rowItems: () => ({ ids, appendedTo: undefined, item: (id: string) => commands.get(id) ?? { kind: "editDiff" } as ItemView }),
+    item: (id: string) => { idsRead.push(id); return commands.get(id); },
+  };
+  expect(recent(feed)).toEqual(["http://localhost:4000/", "http://localhost:3000/"]);
+  expect(idsRead).toEqual(["98", "44"]);
+  commands.set("98", output("https://example.org/ localhost:5000"));
+  expect(recent(feed)).toEqual(["http://localhost:5000/", "http://localhost:3000/"]);
+  expect(parsed).toBe(3);
+});
 
 test("phone margins do not change a pointer's CSS location or selection", () => {
   const page = { width: 390, height: 844 };

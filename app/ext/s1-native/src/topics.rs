@@ -1,16 +1,17 @@
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::Hash;
 
 use nsh_core::element::CallbackArgs;
 use nsh_core::prelude::*;
 use s1_client_core::project_grouping::{ProjectMember, build_project_groups};
+use s1_client_core::thread::TimelineEdit;
 use s1_client_core::{EnvChange, FrameChange, ThreadChange};
 use s1_protocol::ids::{ItemId, ThreadId};
 use s1_protocol::settings::Settings;
 
 use crate::bridge::{ActionResult, Bridge};
-use crate::codes::{FailureCode, ItemUpdateKind};
+use crate::codes::FailureCode;
 use crate::host::HostPressureView;
 use crate::live;
 use crate::state::{LOCAL, STATE, with_store};
@@ -19,7 +20,7 @@ use crate::uploads::{self, UploadView};
 use crate::view::env::{
     self, AgentView, EnvironmentView, ProjectGroupView, ProjectView, SettingsView,
 };
-use crate::view::item::{self, ItemUpdate, ItemView};
+use crate::view::item::{self, ItemAppend, ItemLayout, ItemSnapshot, ItemView};
 use crate::view::thread::{self, ApprovalView, ThreadListUpdate, ThreadView, TurnView};
 use crate::workbench::{GitActionProgressView, GitAutoPullView};
 use crate::worktree::WorktreeCleanupReportView;
@@ -92,13 +93,10 @@ pub struct Subscribers {
     pub worktrees: Keyed<String, Option<WorktreeCleanupReportView>>,
     pub host_pressure: Keyed<String, Option<HostPressureView>>,
     pub approvals: Keyed<(), Vec<ApprovalView>>,
-    pub items: Keyed<ThreadKey, Vec<String>>,
+    pub items: Keyed<ThreadKey, TimelineUpdate>,
     pub thread_errors: Keyed<ThreadKey, FailureCode>,
-    pub turns: Keyed<ThreadKey, Vec<TurnView>>,
-    pub queued: Keyed<ThreadKey, Vec<ItemView>>,
     pub git_progress: Keyed<ThreadKey, Vec<GitActionProgressView>>,
     pub git_auto_pull: Keyed<String, GitAutoPullView>,
-    pub item: Keyed<(String, String, String), ItemUpdate>,
     pub upload: Keyed<String, UploadView>,
     pub drafts: Keyed<(), bool>,
     pub delivery_failures: Keyed<(), DeliveryFailure>,
@@ -128,7 +126,7 @@ where
     Stop::new(move || SUBSCRIBERS.with_borrow_mut(|s| topic(s).remove(&key, id)))
 }
 
-pub fn listen_items(key: ThreadKey, listener: Callback<Vec<String>>) -> Stop {
+pub fn listen_items(key: ThreadKey, listener: Callback<TimelineUpdate>) -> Stop {
     listen_thread(|s| &mut s.items, key, listener)
 }
 
@@ -366,47 +364,120 @@ pub fn approval_list() -> Vec<ApprovalView> {
     })
 }
 
-pub fn open_items(env_id: &str, thread_id: &str) -> Vec<String> {
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct TimelineUpdate {
+    pub items: Option<Vec<ItemLayout>>,
+    pub updated: Vec<ItemLayout>,
+    pub appends: Vec<ItemAppend>,
+    pub seq: f64,
+    pub insert_at: Option<u32>,
+    pub replace_tail: bool,
+    pub turns: Option<Vec<TurnView>>,
+    pub turns_from: Option<u32>,
+    pub queued: Option<Vec<ItemView>>,
+}
+
+pub fn open_items(env_id: &str, thread_id: &str) -> TimelineUpdate {
     let key = (env_id.to_owned(), thread_id.to_owned());
+    let id = ThreadId::from_raw(thread_id);
     if !SUBSCRIBERS.with_borrow(|s| s.items.has(&key)) {
-        live::with_live(env_id, |live| {
-            live.store.open_timeline(&ThreadId::from_raw(thread_id))
-        });
+        live::with_live(env_id, |live| live.store.open_timeline(&id));
     }
-    item_ids(env_id, thread_id)
+    timeline_update(env_id, &id, None)
 }
 
-fn item_ids(env_id: &str, thread_id: &str) -> Vec<String> {
-    with_store(env_id, |s| {
-        s.thread(&ThreadId::from_raw(thread_id))
-            .map(|t| {
-                t.visible_ids()
-                    .iter()
-                    .chain(t.outbox.ids())
-                    .map(ToString::to_string)
-                    .collect()
+fn timeline_update(env_id: &str, id: &ThreadId, change: Option<&ThreadChange>) -> TimelineUpdate {
+    with_store(env_id, |store| {
+        let thread = store.thread(id)?;
+        let visible = thread.visible_ids();
+        let edit = change.and_then(|c| c.edit.as_ref()).and_then(|edit| {
+            let (range, replace_tail) = match edit {
+                TimelineEdit::Insert(range) => (range.clone(), false),
+                TimelineEdit::ReplaceTail(start) => (*start..visible.len(), true),
+                TimelineEdit::Outbox => (visible.len()..visible.len(), true),
+            };
+            Some((
+                u32::try_from(range.start).ok()?,
+                visible.get(range)?,
+                replace_tail,
+            ))
+        });
+        let layout = |id: &ItemId| {
+            thread.item(id).map(item::layout).or_else(|| {
+                thread
+                    .outbox
+                    .item(id, uploads::held)
+                    .map(|pending| item::layout(pending.item))
             })
-            .unwrap_or_default()
+        };
+        let items = change.is_none_or(|c| c.list_changed).then(|| {
+            let (_, ids, tail) = edit.unwrap_or((0, visible, true));
+            let mut rows: Vec<_> = ids.iter().filter_map(layout).collect();
+            if tail {
+                rows.extend(thread.outbox.ids().filter_map(layout));
+            }
+            rows
+        });
+        let mut update = TimelineUpdate {
+            items,
+            seq: thread.last_seq as f64,
+            insert_at: edit.map(|(at, _, _)| at),
+            replace_tail: edit.is_some_and(|(_, _, tail)| tail),
+            queued: change
+                .is_none_or(|c| c.queue_changed)
+                .then(|| thread.queued_messages().iter().map(item::item).collect()),
+            ..Default::default()
+        };
+        if let Some(start) = change.map_or(Some(0), |c| c.turns_from) {
+            let visible = thread.visible_turns();
+            let hidden = thread.turns().len() - visible.len();
+            let offset = start.saturating_sub(hidden);
+            update.turns_from = u32::try_from(offset).ok().filter(|&i| i != 0);
+            update.turns = Some(
+                visible[update.turns_from.unwrap_or_default() as usize..]
+                    .to_vec()
+                    .bridge(),
+            );
+        }
+        if let Some(change) = change.filter(|c| !c.list_changed || edit.is_some()) {
+            let included: HashSet<_> = update
+                .items
+                .iter()
+                .flatten()
+                .map(|row| row.item_id.as_str())
+                .collect();
+            let deltas: HashMap<_, _> = change
+                .deltas
+                .iter()
+                .map(|d| (&d.item_id, &d.text))
+                .collect();
+            for item_id in &change.items {
+                if included.contains(item_id.as_str()) {
+                    continue;
+                }
+                if let Some(&text) = deltas.get(item_id) {
+                    update.appends.push(ItemAppend {
+                        item_id: item_id.to_string(),
+                        text: text.clone(),
+                    });
+                } else if let Some(row) = layout(item_id) {
+                    update.updated.push(row);
+                }
+            }
+        }
+        Some(update)
     })
-    .unwrap_or_default()
+    .flatten()
+    .unwrap_or_else(empty_timeline)
 }
 
-pub fn queued_messages(env_id: &str, thread_id: &str) -> Vec<ItemView> {
-    with_store(env_id, |s| {
-        s.thread(&ThreadId::from_raw(thread_id))
-            .map(|t| t.queued_messages().iter().map(item::item).collect())
-            .unwrap_or_default()
-    })
-    .unwrap_or_default()
-}
-
-pub fn turn_list(env_id: &str, thread_id: &str) -> Vec<TurnView> {
-    with_store(env_id, |s| {
-        s.thread(&ThreadId::from_raw(thread_id))
-            .map(|t| t.visible_turns().to_vec().bridge())
-            .unwrap_or_default()
-    })
-    .unwrap_or_default()
+fn empty_timeline() -> TimelineUpdate {
+    TimelineUpdate {
+        items: Some(Vec::new()),
+        turns: Some(Vec::new()),
+        queued: Some(Vec::new()),
+        ..Default::default()
+    }
 }
 
 pub fn git_progress_list(env_id: &str, thread_id: &str) -> Vec<GitActionProgressView> {
@@ -434,23 +505,33 @@ pub fn secret_fields(
     .flatten()
 }
 
-pub fn item_view(env_id: &str, thread_id: &ThreadId, item_id: &ItemId) -> Option<ItemView> {
+pub fn item_snapshot(env_id: &str, thread_id: &ThreadId, item_id: &ItemId) -> Option<ItemSnapshot> {
     with_store(env_id, |s| {
         let thread = s.thread(thread_id)?;
-        if let Some(pending) = thread.outbox.item(item_id, uploads::held) {
+        let item = if let Some(pending) = thread.outbox.item(item_id, uploads::held) {
             let failure = pending
                 .failure
                 .map(|error| crate::actions::failed(error.clone().into()));
-            return Some(ItemView {
+            ItemView {
                 delivery: Some(pending.delivery.into()),
                 failure: failure.as_ref().and_then(|result| result.code),
                 failure_detail: failure.and_then(|result| result.detail),
                 ..item::item(pending.item)
-            });
-        }
-        thread.item(item_id).map(item::item)
+            }
+        } else {
+            item::item(thread.item(item_id)?)
+        };
+        Some(ItemSnapshot {
+            item,
+            seq: thread.last_seq as f64,
+        })
     })
     .flatten()
+}
+
+#[cfg(test)]
+pub fn item_view(env_id: &str, thread_id: &ThreadId, item_id: &ItemId) -> Option<ItemView> {
+    item_snapshot(env_id, thread_id, item_id).map(|snapshot| snapshot.item)
 }
 
 fn cleanup_report(env_id: &str) -> Option<WorktreeCleanupReportView> {
@@ -504,20 +585,9 @@ pub fn post_thread_error(env_id: &str, thread_id: &ThreadId, error: &s1_protocol
     }
 }
 
-fn post_thread(
-    env_id: &str,
-    thread_id: &ThreadId,
-    ids: impl FnOnce() -> Vec<String>,
-    turns: impl FnOnce() -> Vec<TurnView>,
-) {
+fn post_thread(env_id: &str, thread_id: &ThreadId, timeline: impl FnOnce() -> TimelineUpdate) {
     let key = (env_id.to_owned(), thread_id.to_string());
-    post(|s| &s.items, &key, ids);
-    post(|s| &s.turns, &key, turns);
-    post(
-        |s| &s.queued,
-        &key,
-        || queued_messages(env_id, thread_id.as_str()),
-    );
+    post(|s| &s.items, &key, timeline);
     post(
         |s| &s.git_progress,
         &key,
@@ -541,19 +611,16 @@ fn publish_all(env_id: &str) {
     post(|s| &s.host_pressure, &env_key, || host_pressure(env_id));
     post(|s| &s.approvals, &(), approval_list);
     for thread_id in previous_threads(env_id) {
-        post_thread(
-            env_id,
-            &thread_id,
-            || item_ids(env_id, thread_id.as_str()),
-            || turn_list(env_id, thread_id.as_str()),
-        );
+        post_thread(env_id, &thread_id, || {
+            timeline_update(env_id, &thread_id, None)
+        });
     }
 }
 
 pub fn publish_reset(env_id: &str, previous: Vec<ThreadId>) {
     crate::reads::reset(env_id);
     for thread_id in previous {
-        post_thread(env_id, &thread_id, Vec::new, Vec::new);
+        post_thread(env_id, &thread_id, empty_timeline);
     }
     publish_all(env_id);
 }
@@ -562,62 +629,28 @@ pub fn previous_threads(env_id: &str) -> Vec<ThreadId> {
     with_store(env_id, |s| s.thread_ids().cloned().collect()).unwrap_or_default()
 }
 
-fn item_update(
-    env_id: &str,
-    thread_id: &ThreadId,
-    change: &ThreadChange,
-    item_id: &ItemId,
-) -> ItemUpdate {
-    match change.delta(item_id) {
-        Some(text) => ItemUpdate {
-            kind: ItemUpdateKind::Append,
-            item: None,
-            text: text.to_owned(),
-        },
-        None => ItemUpdate {
-            kind: ItemUpdateKind::Full,
-            item: item_view(env_id, thread_id, item_id),
-            text: String::new(),
-        },
-    }
-}
-
 fn publish_items(env_id: &str, change: &FrameChange) {
     for (thread_id, thread_change) in &change.threads {
         for claimed in &thread_change.claimed {
             crate::reads::claim_image(env_id, thread_id.as_str(), claimed);
         }
         let key = (env_id.to_owned(), thread_id.to_string());
-        if thread_change.list_changed {
-            post(|s| &s.items, &key, || item_ids(env_id, thread_id.as_str()));
-        }
-        if thread_change.queue_changed {
+        if thread_change.list_changed
+            || thread_change.queue_changed
+            || thread_change.turns_from.is_some()
+            || !thread_change.items.is_empty()
+        {
             post(
-                |s| &s.queued,
+                |s| &s.items,
                 &key,
-                || queued_messages(env_id, thread_id.as_str()),
+                || timeline_update(env_id, thread_id, Some(thread_change)),
             );
-        }
-        if thread_change.turns_changed {
-            post(|s| &s.turns, &key, || turn_list(env_id, thread_id.as_str()));
         }
         if thread_change.git_progress_changed {
             post(
                 |s| &s.git_progress,
                 &key,
                 || git_progress_list(env_id, thread_id.as_str()),
-            );
-        }
-        for item_id in &thread_change.items {
-            let item_key = (
-                env_id.to_owned(),
-                thread_id.to_string(),
-                item_id.to_string(),
-            );
-            post(
-                |s| &s.item,
-                &item_key,
-                || item_update(env_id, thread_id, thread_change, item_id),
             );
         }
     }
@@ -869,9 +902,116 @@ mod tests {
     }
 
     #[test]
+    fn one_new_item_in_a_long_chat_only_bridges_its_own_id() {
+        use s1_client_core::{ClientStore, Link};
+        use s1_protocol::event::{DeltaChannel, ThreadEvent};
+        use s1_protocol::rpc::EventFrame;
+
+        let env = "test-long-chat";
+        let id = ThreadId::from_raw("thr_long");
+        let mut store = ClientStore::default();
+        let append = |seq| {
+            EventFrame::thread(
+                id.clone(),
+                seq,
+                &ThreadEvent::AgentDelta {
+                    item_id: ItemId::from_raw(format!("item_{seq}")),
+                    turn_id: "turn".into(),
+                    channel: DeltaChannel::Message,
+                    text: "A reply".into(),
+                },
+            )
+        };
+        for seq in 1..=10_000 {
+            store.apply_frame(&append(seq));
+        }
+        let change = store.apply_frame(&append(10_001));
+        assert!(change.thread(&id).unwrap().list_changed);
+        crate::state::replace(
+            env,
+            live::Live {
+                store,
+                remote: None,
+                session: None,
+                generation: 0,
+                link: Link::Online,
+            },
+        );
+        let patch = timeline_update(env, &id, change.thread(&id));
+        assert!(patch.updated.is_empty() && patch.appends.is_empty());
+        let sent = patch.items.unwrap();
+        assert_eq!(patch.insert_at, Some(10_000));
+        assert!(patch.queued.is_none() && patch.turns.is_none());
+        let full = timeline_update(env, &id, None);
+        assert_eq!(full.items.unwrap().len(), 10_001);
+        assert_eq!(full.insert_at, None);
+        let staged = live::with_live(env, |live| {
+            let draft = s1_client_core::draft::Draft::from_message("more".into(), None);
+            let message = s1_client_core::outbox::draft_message(
+                id.clone(),
+                "c1".into(),
+                &draft,
+                "more".into(),
+            );
+            live.store.stage(message, draft, 1).unwrap()
+        })
+        .unwrap();
+        let pending = timeline_update(env, &id, Some(&staged));
+        assert_eq!(pending.insert_at, Some(10_001));
+        assert!(pending.replace_tail && pending.updated.is_empty());
+        assert_eq!(pending.items.unwrap().len(), 1);
+        STATE.with_borrow_mut(|state| state.slots.remove(env));
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].item_id, "item_10001");
+    }
+
+    #[test]
+    fn starting_another_turn_only_sends_the_new_summary() {
+        use s1_client_core::{ClientStore, Link};
+        use s1_protocol::event::{ThreadEvent, TurnTrigger};
+        use s1_protocol::rpc::EventFrame;
+
+        let env = "test-long-turns";
+        let id = ThreadId::from_raw("thr_long");
+        let mut store = ClientStore::default();
+        let start = |seq| {
+            EventFrame::thread(
+                id.clone(),
+                seq,
+                &ThreadEvent::TurnStarted {
+                    turn_id: format!("turn_{seq}").into(),
+                    trigger: TurnTrigger::User,
+                    at: 1,
+                },
+            )
+        };
+        for seq in 1..=500 {
+            store.apply_frame(&start(seq));
+        }
+        let change = store.apply_frame(&start(501));
+        crate::state::replace(
+            env,
+            live::Live {
+                store,
+                remote: None,
+                session: None,
+                generation: 0,
+                link: Link::Online,
+            },
+        );
+        let patch = timeline_update(env, &id, change.thread(&id));
+        let full = timeline_update(env, &id, None);
+        STATE.with_borrow_mut(|state| state.slots.remove(env));
+        assert_eq!(patch.turns_from, Some(500));
+        assert_eq!(full.turns_from, None);
+        let turns = patch.turns.unwrap();
+        assert_eq!(turns.len(), 1);
+        assert_eq!(turns, full.turns.unwrap()[500..]);
+    }
+
+    #[test]
     fn an_unwatched_thread_does_not_materialize_its_history() {
         let key = (LOCAL.to_owned(), "thr_unwatched".to_owned());
         post(|s| &s.items, &key, || panic!("unexpected item list"));
-        post(|s| &s.turns, &key, || panic!("unexpected turn list"));
     }
 }

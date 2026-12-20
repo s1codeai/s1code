@@ -2,6 +2,15 @@ import { loadStored, writeStored } from "../lib/persisted";
 import type { WelcomeImportSelection } from "./types";
 
 const selectionKey = (envId: string) => `welcome-import-selection:${envId}`;
+
+export function restoreImportPaths(paths: string[], saved: WelcomeImportSelection | null) {
+  if (!saved) return new Set(paths);
+  if (saved.optedOut) return new Set<string>();
+  const checked = new Set(saved.keys);
+  const known = new Set(saved.knownKeys);
+  return new Set(paths.filter(path => checked.has(path) || !known.has(path)));
+}
+
 export const saveImportSelection = (envId: string, selection: WelcomeImportSelection | null) =>
   writeStored(selectionKey(envId), JSON.stringify(selection));
 

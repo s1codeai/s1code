@@ -218,9 +218,16 @@ function FileSearchField(props: {
   );
 }
 
-function TreePane(props: { thread: ThreadView; active: string | null; inlineSearch: boolean; refresh: () => void }) {
+function TreePane(props: { thread: ThreadView; active: string | null; stacked: boolean; inlineSearch: boolean; refresh: () => void }) {
   return (
-    <View testID="files-tree" class="h-full shrink-0 flex-col border-l border-line-1" style={{ width: treeWidth }}>
+    <View testID="files-tree" class="shrink-0 flex-col border-line-1"
+      classList={{
+        "h-full border-l": !props.stacked,
+        "w-full border-b": props.stacked,
+        "h-36 max-h-[40%]": props.stacked && !!props.active,
+        "h-[60%]": props.stacked && !props.active,
+      }}
+      style={props.stacked ? undefined : { width: treeWidth }}>
       <If
         when={props.inlineSearch}
         else={
@@ -321,6 +328,7 @@ function FilesHome(props: { thread: ThreadView; inlineSearch: boolean }) {
 export function FilesPanel(props: { path: string | null; width: number }) {
   const doc = loadFile(() => props.path);
   const compact = () => props.width < treeWidth + workbenchMinWidth;
+  const stacked = () => props.width < 512;
   const fullSearch = () => fileTreeOpen() && compact() && (props.path === null || treeSearchOpen());
   const search = () => treeSearchOpen() ? treeSearch : homeSearch;
   const fullResults = () => fullSearch() && search().query().trim().length > 0;
@@ -330,8 +338,9 @@ export function FilesPanel(props: { path: string | null; width: number }) {
   watch(gitRevision, (revision) => {
     if (revision !== initialRevision) refreshFiles(true);
   });
-  watch(() => ({ thread: currentThread(), path: props.path }), ({ thread, path }) => {
-    if (thread && path) revealFile(thread, path);
+  watch(() => [fileCheckout(), props.path] as const, ([checkout, path]) => {
+    const thread = currentThread();
+    if (checkout && thread && path) revealFile(thread, path);
   });
   const toggleSearch = () => {
     if (fullSearch() && props.path === null) {
@@ -403,14 +412,14 @@ export function FilesPanel(props: { path: string | null; width: number }) {
               <FileSearchField thread={thread()} search={search()} home={search() === homeSearch} autoFocus={treeSearchOpen()} inputRef={(ref) => { fullSearchInput = ref; }} />
             </View>
           </If>
-          <View class="min-h-0 flex-1 flex-row" classList={{ hidden: fullResults() }}>
-            <View class="min-w-0 flex-1 flex-col">
+          <View class="min-h-0 flex-1" classList={{ hidden: fullResults(), "flex-col-reverse": stacked(), "flex-row": !stacked() }}>
+            <View class="min-h-0 min-w-0 flex-1 flex-col">
               <If when={props.path} else={<FilesHome thread={thread()} inlineSearch={!fullSearch()} />}>
                 {(path) => <FileBody path={path()} doc={doc} />}
               </If>
             </View>
             <If when={fileTreeOpen()}>
-              <TreePane thread={thread()} active={props.path} inlineSearch={!fullSearch() && treeSearchOpen()}
+              <TreePane thread={thread()} active={props.path} stacked={stacked()} inlineSearch={!fullSearch() && treeSearchOpen()}
                 refresh={() => {
                   refreshGitState();
                   if (!availableCheckout(thread())) refreshFiles(true);

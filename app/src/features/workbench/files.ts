@@ -8,11 +8,12 @@ import { recentFile, workspaceFileRead } from "../../store/threads";
 import type { FileTextView, SearchHitView, ThreadView, WorkspaceEntryView } from "../../store/types";
 import { recentDirectory, workspaceEntries, workspaceSearch } from "../../store/workbench";
 import type { DirState } from "./fileTree";
-import { fileRecord, type SelectionRecord } from "./selection";
+import { fileSelection, type SelectionRecord } from "./selection";
 import { trackSelection } from "./selectionState";
 
 export const dirs = signal<Map<string, DirState>>(new Map());
 const expanded = signal<Map<string, Set<string>>>(new Map());
+const collapsed: ReadonlySet<string> = new Set();
 export const treeSearchOpen = signal(false);
 let loadedFor: string | null = null;
 export const fileCheckout = computed(() => {
@@ -64,8 +65,8 @@ function createSearch(): Search {
 export const treeSearch = createSearch();
 export const homeSearch = createSearch();
 
-export function openSet(thread: ThreadView): Set<string> {
-  return expanded().get(threadKey(thread)) ?? new Set();
+export function openSet(thread: ThreadView): ReadonlySet<string> {
+  return expanded().get(threadKey(thread)) ?? collapsed;
 }
 
 function loadDir(thread: ThreadView, dir: string, force = false) {
@@ -116,9 +117,11 @@ export function refreshFiles(force = false) {
 
 export function toggleDir(thread: ThreadView, path: string, open?: boolean) {
   const key = threadKey(thread);
-  const current = new Set(openSet(thread));
-  const next = open ?? !current.has(path);
-  if (next === current.has(path) && (!next || dirs().get(path)?.entries)) return;
+  const prior = openSet(thread);
+  const next = open ?? !prior.has(path);
+  const directory = dirs().get(path);
+  if (next === prior.has(path) && (!next || directory?.entries || directory?.loading)) return;
+  const current = new Set(prior);
   if (next) current.add(path);
   else current.delete(path);
   expanded.update((map) => new Map(map).set(key, current));
@@ -170,14 +173,16 @@ export function loadFile(path: () => string | null): FileDoc {
     return result;
   });
   watch(request, () => range.set(null));
-  watch(computed(() => file()?.text), () => range.set(null));
+  const contents = computed(() => file()?.text);
+  const record = computed(() => fileSelection(contents() ?? ""));
+  watch(contents, () => range.set(null));
   const view = () => file() ?? null;
   const selection = () => {
     const selected = range();
     const value = view();
     const target = path();
     return selected && value && target && !(isMarkdown(target) && markdownRendered())
-      ? fileRecord(target, value.text, selected.start, selected.end)
+      ? record()(target, selected.start, selected.end)
       : null;
   };
   trackSelection(() => `file:${path() ?? ""}`, selection);

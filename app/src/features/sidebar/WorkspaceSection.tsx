@@ -2,7 +2,7 @@ import { computed, signal, View, type JSX, type Motion } from "nsh";
 import { t } from "nsh/i18n";
 import { joinParts } from "../../i18n/format";
 import { desktopText } from "../../i18n/locale";
-import { toggled } from "../../lib/collections";
+import { groupBy, toggled } from "../../lib/collections";
 import {
   agentsIn,
   allThreads,
@@ -67,9 +67,16 @@ const isFoldedAway = (place: string) => place === NO_WORKSPACE
 
 type Unsent = Launch | NewDraft;
 
+const workspacePlaces = computed(() => {
+  const byProject = new Map<string, string>();
+  for (const group of projectGroups()) {
+    for (const project of group.members) byProject.set(projectKey(project), group.key);
+  }
+  return byProject;
+});
 const choicePlace = ({ envId, projectId }: LaunchChoice) => projectId === null
   ? NO_WORKSPACE
-  : projectGroups().find(({ members }) => members.some((project) => project.envId === envId && project.projectId === projectId))?.key ?? null;
+  : workspacePlaces().get(projectKey({ envId, projectId })) ?? null;
 
 function unsentPlace(row: Unsent): string | null {
   const place = choicePlace(row.choice);
@@ -80,7 +87,8 @@ const unsent = computed<Unsent[]>(() => {
   const drafts = sidebarView().hidden.includes("draft") ? [] : listedDrafts();
   return [...drafts.filter(({ choice }) => choicePlace(choice) !== null || isOnline(choice.envId)), ...unlistedLaunches()];
 });
-const unsentAt = (place: string | null) => unsent().filter((row) => unsentPlace(row) === place);
+const unsentByPlace = computed(() => groupBy(unsent(), unsentPlace));
+const unsentAt = (place: string | null) => unsentByPlace().get(place) ?? [];
 export const strayUnsent = computed(() => unsentAt(null));
 
 function ProjectAutoPullMenu(props: { project: ProjectView }) {
@@ -230,12 +238,19 @@ export function Rows(props: { roots: ListRow[]; all: ThreadView[]; grouped?: boo
   );
 }
 
-const rootsBeside = (above: Unsent[], all: ThreadView[]) =>
-  sortThreads(all.filter((thread) => !thread.parentThreadId && !above.some((row) => isLaunch(row) && row.id === launchOrigin(thread))));
+function rootsBeside(above: Unsent[], all: ThreadView[]) {
+  const launches = new Set(above.filter(isLaunch).map(row => row.id));
+  return all.filter(thread => {
+    if (thread.parentThreadId) return false;
+    const origin = launches.size ? launchOrigin(thread) : undefined;
+    return !origin || !launches.has(origin);
+  });
+}
+
 const chatCount = (above: Unsent[], all: ThreadView[]) => above.length + rootsBeside(above, all).length;
 
 function Threads(props: { id: string; all: ThreadView[]; above: Unsent[]; indent?: boolean; grouped?: boolean }) {
-  const roots = keepOrderWhileRenaming(() => rootsBeside(props.above, props.all), () => props.all);
+  const roots = keepOrderWhileRenaming(() => sortThreads(rootsBeside(props.above, props.all)), () => props.all);
   const showAll = computed(() => expanded().has(props.id));
   const preview = computed(() => previewThreads(roots(), showAll(), currentThread, props.above.filter(isLaunch).length));
   return (
@@ -439,7 +454,7 @@ const flatAll = computed(() => listed(allThreads().filter((thread) => !isScratch
 const flatAbove = computed(() => projectGroups().flatMap((group) => unsentAt(group.key)));
 
 function FlatList() {
-  const roots = keepOrderWhileRenaming(() => rootsBeside(flatAbove(), flatAll()), flatAll);
+  const roots = keepOrderWhileRenaming(() => sortThreads(rootsBeside(flatAbove(), flatAll())), flatAll);
   return <Rows roots={[...flatAbove(), ...roots()]} all={flatAll()} empty={<EmptyRow label={t("sidebar.noChats")} />} />;
 }
 

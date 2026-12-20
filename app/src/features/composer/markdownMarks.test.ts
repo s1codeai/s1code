@@ -1,5 +1,23 @@
 import { expect, test } from "nsh/test";
-import { documentLines, markdownSpans, OBJECT, type MarkdownSpan } from "./markdownMarks";
+import { createMarkdownDecorations, documentLines, markdownSpans, OBJECT, type MarkdownSpan } from "./markdownMarks";
+
+test("plain edits and caret moves within the same markup avoid extra editor transactions", () => {
+  const decorate = createMarkdownDecorations();
+  const doc = (text: string) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
+  const at = (position: number) => ({ from: position, to: position });
+  expect(decorate(at(1))).toBeUndefined();
+  expect(decorate(at(1), doc("a plain message"))).toBeUndefined();
+  expect(decorate(at(5))).toBeUndefined();
+  const bold = doc("**bold** word");
+  expect(decorate(at(4), bold)?.length).toBe(3);
+  expect(decorate(at(5))).toBeUndefined();
+  const concealed = decorate(at(12));
+  expect(concealed?.length).toBe(3);
+  expect(decorate(at(13))).toBeUndefined();
+  expect(decorate(at(13), bold)).toEqual(concealed);
+  expect(decorate(at(1), doc("plain"))).toEqual([]);
+  expect(decorate(at(2))).toBeUndefined();
+});
 
 const styled = (line: string) =>
   markdownSpans([line], [0]).map((span: MarkdownSpan) => `${span.style}:${line.slice(span.from, span.to)}`);

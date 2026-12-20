@@ -1,7 +1,7 @@
 import { effortLabel } from "../../shared/models";
 import { modelOf, visibleModels } from "../../store/models";
 import type { AgentView, ModelSelectionView, ModelView } from "../../store/types";
-import { defaultVariant, familyVariants, modelChoices, includesModel } from "./modelChoices";
+import { defaultVariant, modelFamily } from "./modelChoices";
 
 export type EffortStop = { id: string; label: string };
 
@@ -22,10 +22,9 @@ const isDefault = (level: string) => !level || level === "default";
 
 export function effortState(agent: AgentView | undefined, selection: ModelSelectionView | undefined): EffortState {
   const model = modelOf(agent, selection?.modelId ?? "");
-  const models = visibleModels(agent);
-  const variants = familyVariants(models, model);
-  const choice = modelChoices(models).find((entry) => includesModel(entry, model?.modelId));
-  const standard = choice?.variants.length ? defaultVariant(choice, models) : undefined;
+  const choice = modelFamily(visibleModels(agent), model);
+  const variants = choice?.variants ?? [];
+  const standard = choice && defaultVariant(choice);
   const levels = variants.length ? variants.map((variant) => variant.level) : model?.efforts ?? [];
   const level = variants.find((variant) => variant.modelId === model?.modelId)?.level ?? selection?.effort ?? "";
   const described = (id: string) => model?.effortNames.find((entry) => entry.id === id)?.description ?? "";

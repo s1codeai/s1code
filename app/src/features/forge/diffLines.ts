@@ -1,3 +1,4 @@
+import { groupBy, partitionPoint } from "../../lib/collections";
 import type { DiffLineRange } from "../../ui/PatchView";
 import { diffRows } from "../workbench/selection";
 
@@ -5,8 +6,8 @@ type Side = DiffLineRange["side"];
 type Span = { file: number; first: number; index: number; count: number };
 
 function position(spans: Span[], index: number) {
-  const span = spans.find((span) => span.index <= index && index < span.index + span.count);
-  return span ? { file: span.file, line: span.first + index - span.index } : undefined;
+  const span = spans[partitionPoint(spans, entry => entry.index + entry.count <= index)];
+  return span && span.index <= index ? { file: span.file, line: span.first + index - span.index } : undefined;
 }
 
 export function diffLines(chunks: string[]) {
@@ -25,8 +26,30 @@ export function diffLines(chunks: string[]) {
     offset.old += size.old;
     offset.new += size.new;
   }
+  const byFile = {
+    old: groupBy(spans.old, span => span.file),
+    new: groupBy(spans.new, span => span.file),
+  };
+  const contexts = new Map<number, Record<Side, number[]>>();
+  function contextLines(file: number, side: Side) {
+    let lines = contexts.get(file);
+    if (!lines) {
+      const chunk = chunks[file];
+      if (!chunk) return;
+      lines = { old: [], new: [] };
+      for (const row of diffRows(chunk)) {
+        if (row.old === null || row.new === null) continue;
+        lines.old.push(row.old);
+        lines.new.push(row.new);
+      }
+      lines.old.sort((a, b) => a - b);
+      lines.new.sort((a, b) => a - b);
+      contexts.set(file, lines);
+    }
+    return lines[side];
+  }
   function index(file: number, side: Side, line: number) {
-    const span = spans[side].find((span) => span.file === file && span.first <= line && line < span.first + span.count);
+    const span = byFile[side].get(file)?.find(entry => entry.first <= line && line < entry.first + entry.count);
     return span ? span.index + line - span.first : undefined;
   }
   return {
@@ -40,23 +63,19 @@ export function diffLines(chunks: string[]) {
     },
     excerpt(file: number, range: DiffLineRange) {
       const { side } = range;
-      const chunk = chunks[file];
       const start = index(file, side, range.start);
       const end = index(file, side, range.end);
-      if (!chunk || start === undefined || end === undefined || end < start || end - start !== range.end - range.start) return;
-      const marker = side === "new" ? "+" : "-";
-      for (const row of diffRows(chunk)) {
-        const line = row[side];
-        if (line !== null && range.start <= line && line <= range.end && row.text[0] !== marker) return;
-      }
+      if (start === undefined || end === undefined || end < start || end - start !== range.end - range.start) return;
+      const context = contextLines(file, side);
+      if (!context) return;
+      const next = context[partitionPoint(context, line => line < range.start)];
+      if (next !== undefined && next <= range.end) return;
       return { side, start, end };
     },
   };
 }
 
-export function patchChunks(patch: string) {
-  return patch.split(/(?=^diff --git )/m).filter(Boolean);
-}
+export { patchChunks } from "../workbench/patch";
 
 export function isTestPath(path: string) {
   return /(^|\/)(tests?|__tests__|specs?)(\/|$)|(?:[._-](?:test|spec)s?\.[^/]+|\/test_[^/]+)$/i.test(path);

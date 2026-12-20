@@ -160,7 +160,7 @@ export function TerminalPanel(props: { envId: string; threadId: string; pane: Te
         if (button === "right") openContextAt(position);
       } : undefined}
       onContextMenu={web ? ({ position }) => openContextAt(position) : undefined}
-      onSelectionChange={({ text, start }) => select(text, start)}
+      onSelectionChange={({ text, start, dragging }) => select(dragging ? "" : text, start)}
     >
       <Terminal label={t("terminal.label")} testID="terminal-view" terminalRef={feed.ref} onData={send} onResize={resize} />
     </View>

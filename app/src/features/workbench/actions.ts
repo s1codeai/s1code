@@ -1,7 +1,7 @@
 import { batch, signal } from "nsh";
 import { t } from "nsh/i18n";
 import type { IconName } from "../../ui/icons";
-import { agentOf, allThreads, isOnline, threadKey, threadOf } from "../../store/session";
+import { agentOf, allThreads, isOnline, threadFamilies, threadKey, threadOf } from "../../store/session";
 import { cancelRun, composerDrafts, discardUnusedSide, isDelivering, stageInitialMessage } from "../../store/threads";
 import { currentThread, forgePage } from "../../store/selection";
 import type { ThreadRef, ThreadView } from "../../store/types";
@@ -148,7 +148,7 @@ function sideChatOf(thread: ThreadView | undefined, parent: ThreadView) {
 
 export function sideChats(parent: ThreadView | undefined) {
   if (!parent || isSideChat(parent)) return [];
-  return allThreads().filter((thread) => sideChatOf(thread, parent)).sort((a, b) => b.updatedAt - a.updatedAt);
+  return threadFamilies(allThreads()).children(parent).filter(thread => sideChatOf(thread, parent)).sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 function recentSideChat(parent: ThreadView, includeClosed: boolean) {
@@ -396,11 +396,14 @@ export async function addToSideChat(record: SelectionRecord, alwaysNew = false) 
 }
 
 export function sideChatAnswer(): string {
-  const answer = sideScope
-    .itemIds()
-    .map((id) => sideScope.item(id))
-    .findLast((item) => item?.kind === "agentMsg" && item.text.trim().length > 0);
-  return answer?.text.trim() ?? "";
+  const { ids, item } = sideScope.rowItems();
+  for (let index = ids.length - 1; index >= 0; index--) {
+    const id = ids[index];
+    if (!id || item(id)?.kind !== "agentMsg") continue;
+    const answer = sideScope.item(id)?.text.trim();
+    if (answer) return answer;
+  }
+  return "";
 }
 
 function quoteLead(draft: string): string {

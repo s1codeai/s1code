@@ -5,10 +5,13 @@ import { defaultEnvId, environmentOf, environments, hasPermission, isLive, LOCAL
 const chosen = signal<{ envId: string; projectId: string | null }>({ envId: LOCAL, projectId: null });
 const everyMachine = signal(false);
 
-export const settingsTarget = () => (environmentOf(chosen().envId) ? chosen().envId : defaultEnvId());
+export const settingsTarget = computed(() => environmentOf(chosen().envId) ? chosen().envId : defaultEnvId());
 export const settingsProjectId = () => chosen().projectId;
 export const settingsProjects = computed(() => workspacesIn(settingsTarget()));
-export const settingsProject = () => settingsProjects().find((project) => project.projectId === settingsProjectId());
+export const settingsProject = computed(() => {
+  const id = settingsProjectId();
+  return id === null ? undefined : settingsProjects().find(project => project.projectId === id);
+});
 export const scopedSettings = () => settingsIn(settingsTarget());
 export const settingsWritable = () => isLive() && hasPermission(settingsTarget(), "settingsWrite");
 export const setSettingsTarget = (envId: string) => chosen.set({ envId, projectId: null });

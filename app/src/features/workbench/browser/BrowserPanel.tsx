@@ -3,7 +3,8 @@ import { t } from "nsh/i18n";
 import { failureText } from "../../../shared/failures";
 import { environmentName } from "../../../shared/names";
 import type { BrowserPane } from "../../../shared/panes";
-import { mainFeed, sideFeed } from "../../../store/feed";
+import { mainFeed, sideFeed, type ThreadFeed } from "../../../store/feed";
+import type { ItemView } from "../../../store/types";
 import { outputLinks } from "../../thread/WebLinks";
 import { loopbackLink } from "./forward";
 import { environmentOf, threadKey } from "../../../store/session";
@@ -47,24 +48,41 @@ function Diagnostics(props: { feed: BrowserFeed; close: () => void }) {
   );
 }
 
+export function recentServerLinks() {
+  const byOutput = new WeakMap<ItemView, string[]>();
+  return (feed: Pick<ThreadFeed, "rowItems" | "item">) => {
+    const found = new Set<string>();
+    const { ids, item: lookup } = feed.rowItems();
+    for (let i = ids.length - 1; i >= Math.max(0, ids.length - 60); i--) {
+      const id = ids[i];
+      if (!id) continue;
+      const kind = lookup(id)?.kind;
+      if (kind !== "agentMsg" && kind !== "execCommand" && kind !== "sentMessage") continue;
+      const item = feed.item(id);
+      if (!item) continue;
+      let links = byOutput.get(item);
+      if (!links) {
+        links = outputLinks(item.text.slice(-4096) + "\n" + item.outputHead + "\n" + item.outputTail).filter(loopbackLink);
+        byOutput.set(item, links);
+      }
+      for (const url of links) {
+        found.add(url);
+        if (found.size === 4) return [...found];
+      }
+    }
+    return [...found];
+  };
+}
+
 function ServerLinks(props: { feed: BrowserFeed }) {
+  const recent = recentServerLinks();
   const urls = computed(() => {
     const key = threadKey(props.feed.pane);
     const feed = [mainFeed, sideFeed].find((candidate) => {
       const thread = candidate.selection();
       return thread && threadKey(thread) === key;
     });
-    if (!feed) return [];
-    const found = new Set<string>();
-    for (const id of feed.itemIds().slice(-60).reverse()) {
-      const item = feed.item(id);
-      if (!item || (item.kind !== "agentMsg" && item.kind !== "execCommand" && item.kind !== "sentMessage")) continue;
-      for (const url of outputLinks(item.text.slice(-4096) + "\n" + item.outputHead + "\n" + item.outputTail)) {
-        if (loopbackLink(url)) found.add(url);
-        if (found.size === 4) return [...found];
-      }
-    }
-    return [...found];
+    return feed ? recent(feed) : [];
   });
   return (
     <If when={urls().length > 0}>
@@ -102,7 +120,7 @@ export function BrowserPanel(props: { pane: BrowserPane; width: number; active: 
       </If>
       <View class="relative min-h-0 min-w-0 flex-1 overflow-hidden">
         <Page feed={feed} notes={notes} />
-        <If when={!feed.page().url}>
+        <If when={props.active && !feed.page().url}>
           <View class="absolute inset-0 items-center justify-center bg-background px-6">
             <ServerLinks feed={feed} />
           </View>

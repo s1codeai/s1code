@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { modelChoices, modelMatchRank } from "./modelChoices";
+import { defaultVariant, modelChoices, modelMatchRank } from "./modelChoices";
 
 test("agy model families expose only native variant ids in their reasoning choices", () => {
   const model = (modelId: string, name: string) => ({ modelId, name, efforts: [], serviceTiers: [], hidden: false, custom: false });
@@ -50,4 +50,16 @@ test("effort families understand alternate spelling and ignore models with expli
   expect(choices.map((choice) => choice.name)).toEqual(["Gemini 4 Neon", "Other (High)"]);
   expect(choices[0]?.variants.map((variant) => variant.level)).toEqual(["low", "xhigh"]);
   expect(choices[1]?.variants).toEqual([]);
+});
+
+test("a model family prefers the first configured native default in effort order, then medium", () => {
+  const variants = [
+    { modelId: "alpha-high", name: "Alpha (High)", isDefault: true },
+    { modelId: "alpha-medium", name: "Alpha (Medium)" },
+    { modelId: "alpha-low", name: "Alpha (Low)", isDefault: true },
+    { modelId: "beta-high", name: "Beta (High)" },
+    { modelId: "beta-medium", name: "Beta (Medium)" },
+    { modelId: "gamma", name: "Gamma" },
+  ];
+  expect(modelChoices(variants).map(defaultVariant)).toEqual(["alpha-low", "beta-medium", "gamma"]);
 });

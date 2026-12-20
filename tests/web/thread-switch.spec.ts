@@ -305,6 +305,45 @@ test("reopening a thread lands at the latest reply when the previous reading anc
   await expect(page.getByTestId("scroll-bottom")).toHaveCount(0);
 });
 
+test("a recycled conversation shows the new snapshot even when both chats use the same item ids", async ({ page }) => {
+  const names = ["Long response list", "Short response list"];
+  let generation = 0;
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    server.onMessage((data) => {
+      const frame = JSON.parse(String(data));
+      includeHistoryChats(frame.result?.threads, names.map((title, i) => ({ id: `thr_recycled_${i}`, title })));
+      route.send(JSON.stringify(frame));
+    });
+    route.onMessage((data) => {
+      const { id, op, params } = JSON.parse(String(data));
+      if (op !== "thread.subscribe" || !params.thread_id.startsWith("thr_recycled_")) return server.send(data);
+      const count = params.thread_id === "thr_recycled_0" ? 24 : 1;
+      const turns = Array.from({ length: count }, (_, i) => ({
+        turn_id: `turn_${i}`, trigger: "user", started_at: i * 2, ended_at: i * 2 + 1, stop_reason: "end_turn",
+      }));
+      const items = turns.flatMap(({ turn_id, started_at }, i) => ["user_msg", "agent_msg"].map((kind, j) => ({
+        item_id: `${kind}_${i}`, turn_id, kind, status: "completed", created_at: started_at + j, updated_at: started_at + j,
+        text: `Generation ${generation} ${kind} ${i}`,
+      })));
+      route.send(JSON.stringify({ id, ok: true, result: { mode: "snapshot", snapshot_seq: generation + 1, items, turns, has_more: false } }));
+    });
+  });
+  await openSeededThread(page);
+  const chat = page.getByTestId("conversation");
+  for (const [i, selected] of [0, 1, 0].entries()) {
+    generation = i + 1;
+    await page.getByTestId(`thread-thr_recycled_${selected}`).click();
+    const last = selected === 0 ? 23 : 0;
+    for (const kind of ["agent_msg", "user_msg"]) {
+      await expect(chat.getByText(`Generation ${i + 1} ${kind} ${last}`, { exact: true }).filter({ visible: true })).toBeInViewport();
+    }
+    for (let earlier = 1; earlier <= i; earlier++) {
+      await expect(chat.getByText(new RegExp(`^Generation ${earlier} `)).filter({ visible: true })).toHaveCount(0);
+    }
+  }
+});
+
 test("an earlier chat waiting on its history never locks the next chat's history", async ({ page }) => {
   const history: string[] = [];
   const previous = Promise.withResolvers<void>();

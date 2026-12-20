@@ -70,3 +70,18 @@ test("a partial thread update merges sorted rows without modifying the last snap
   expect(mergeThreadRows(changed, [], [], ["new"])).toEqual([b, c]);
   expect(mergeThreadRows(changed, [])).toBe(changed);
 });
+
+test("multiple family readers share the same snapshot index but discard it for the next snapshot", () => {
+  const root = thread("r");
+  const child = thread("c", "r");
+  let reads = 0;
+  const unrelated = { ...thread("u"), get parentThreadId() { reads++; return "elsewhere"; } };
+  const rows = [root, child, unrelated];
+  expect(descendantsOf(root, rows)).toEqual([child]);
+  reads = 0;
+  expect(descendantsOf(root, rows)).toEqual([child]);
+  expect(descendantsOf(child, rows)).toEqual([]);
+  expect(reads).toBe(0);
+  const next = thread("next", "c");
+  expect(descendantsOf(root, [...rows, next])).toEqual([child, next]);
+});

@@ -143,18 +143,28 @@ export function PullRequestCode(props: CodeProps) {
     return value && value.commit === scope() && !scoped.error() ? value.files.map(commitPatch).join("") : "";
   };
   const jump = () => scope() ? undefined : props.jump;
-  const chunks = computed(() => patchChunks(scope() ? scopedPatch() : props.patch).filter((chunk) => {
-    if (!hideTests()) return true;
-    const path = diffChunkPath(chunk);
-    return path === jump()?.path || !isTestPath(path);
-  }));
+  const allChunks = computed(() => patchChunks(scope() ? scopedPatch() : props.patch));
+  const chunks = computed(() => {
+    if (!hideTests()) return allChunks();
+    const target = jump()?.path;
+    return allChunks().filter(chunk => {
+      const path = diffChunkPath(chunk);
+      return path === target || !isTestPath(path);
+    });
+  });
   const patch = computed(() => chunks().join(""));
   const files = resource(computed(() => {
     const reader = view();
     const current = patch();
     return reader && current.startsWith("diff --git ") ? { reader, current } : null;
   }), ({ reader }) => reader.files());
-  const list = () => patch() && !files.loading() && !files.error() ? files() ?? [] : [];
+  const list = computed(() => patch() && !files.loading() && !files.error() ? files() ?? [] : []);
+  const fileByPath = computed(() => {
+    const positions = new Map<string, number>();
+    list().forEach((file, index) => { if (!positions.has(file.path)) positions.set(file.path, index); });
+    return positions;
+  });
+  const discussions = computed(() => new Map(props.review.activityValue()?.threads.map(thread => [thread.id, thread])));
   const index = computed(() => diffLines(chunks()));
   const located = computed(() => {
     const target = jump();
@@ -186,7 +196,8 @@ export function PullRequestCode(props: CodeProps) {
   const notes = computed(() => {
     const rows: { annotation: DiffAnnotation; content: () => JSX.Element }[] = [];
     const append = (path: string, side: DiffLineRange["side"], source: number, id: string, content: () => JSX.Element) => {
-      const file = list().findIndex((file) => file.path === path);
+      const file = fileByPath().get(path);
+      if (file === undefined) return;
       const line = index().index(file, side, source);
       if (line !== undefined) rows.push({ annotation: { id, side, line }, content });
     };
@@ -198,7 +209,7 @@ export function PullRequestCode(props: CodeProps) {
     if (!scope()) {
       for (const thread of props.review.activityValue()?.threads ?? []) {
         if (thread.line != null && !thread.outdated) append(thread.path, thread.side === "left" ? "old" : "new", thread.line,
-          thread.id, () => <ReviewThread thread={props.review.activityValue()?.threads.find((entry) => entry.id === thread.id) ?? thread}
+          thread.id, () => <ReviewThread thread={discussions().get(thread.id) ?? thread}
             review={props.review} canResolve={props.canResolve === true} />);
       }
       for (const note of props.review.draft().lines) {

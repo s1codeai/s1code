@@ -1,5 +1,5 @@
 import { t } from "nsh/i18n";
-import type { ItemView } from "../../store/types";
+import type { ItemLayout } from "../../store/types";
 
 type Verb = { live: () => string; done: () => string };
 
@@ -129,7 +129,7 @@ export function s1ToolText(name: string, live: boolean, shown = false): string {
   return t("s1tool.sentence", { verb: live ? verb.live() : verb.done(), object: objects[presentation.object]() });
 }
 
-export function shownElsewhere(item: ItemView): boolean {
+export function shownElsewhere(item: ItemLayout): boolean {
   if (item.kind !== "generic" || item.status === "failed") return false;
   const name = s1ToolName(item.tool, item.target || undefined);
   return name !== undefined && standalone.has(name);

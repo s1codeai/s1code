@@ -563,6 +563,7 @@ pub fn withdraw_message(env_id: &str, id: ThreadId, item: ItemId) -> Result<bool
         &id,
         ThreadChange {
             list_changed: true,
+            edit: Some(s1_client_core::thread::TimelineEdit::Outbox),
             ..Default::default()
         },
     );

@@ -1,7 +1,85 @@
 import { expect, test } from "nsh/test";
 import type { ItemView, TurnView } from "../../store/types";
-import { buildRows, queuedRows } from "./rows";
-import { activeAnchor } from "./NavRail";
+import { buildRows, createRowProjector, queuedRows } from "./rows";
+import { activeAnchor, anchorsOf } from "./NavRail";
+
+test("updating the live turn retains settled rows and recomputes their boundary gaps only when needed", () => {
+  const items = new Map<string, ItemView>();
+  const turns = Array.from({ length: 100 }, (_, index) => {
+    const turnId = String(index);
+    const user = { turnId, kind: "userMsg", itemId: "u" + index, text: "Question" } as ItemView;
+    const reply = { turnId, kind: "agentMsg", itemId: "a" + index, text: "Response", status: "completed" } as ItemView;
+    items.set(user.itemId, user);
+    items.set(reply.itemId, reply);
+    return { turnId, startedAt: 0, endedAt: 10 } as TurnView;
+  });
+  const input = { ids: [...items.keys()], item: (id: string) => items.get(id), turns, isToggled: () => false };
+  const project = createRowProjector();
+  const original = project(input);
+  const last = { itemId: "u100", turnId: "100", kind: "userMsg", text: "More" } as ItemView;
+  items.set(last.itemId, last);
+  const next = { ...input, ids: [...input.ids, last.itemId], appendedTo: input.ids };
+  const extended = project(next);
+  expect(extended).toEqual(buildRows(next));
+  expect(extended[0] === original[0]).toBe(true);
+  expect(extended[199] === original[199]).toBe(true);
+  expect(extended.at(-1)?.gap).toBe(4);
+  const changed = { ...next, turns: turns.map(turn => turn.turnId === "98" ? { ...turn, stopReason: "cancelled" as const } : turn) };
+  const refreshed = project(changed);
+  expect(refreshed).toEqual(buildRows(changed));
+  expect(refreshed[0] === original[0]).toBe(true);
+});
+
+test("a reused turn honors prepends, disclosure state, changed child status and late resets", () => {
+  const project = createRowProjector();
+  const items = new Map<string, ItemView>();
+  const add = (kind: ItemView["kind"], itemId: string, turnId: string) => {
+    items.set(itemId, { kind, itemId, turnId, status: "completed" } as ItemView);
+    return itemId;
+  };
+  const ids = [add("userMsg", "prompt", "t"), add("delegation", "child", "t"), add("execCommand", "tool", "t"), add("agentMsg", "answer", "t")];
+  let active = true;
+  const toggles = new Set<string>();
+  const turns = [{ turnId: "t", startedAt: 0, endedAt: 100 } as TurnView];
+  const run = (rows: string[]) => {
+    const input = {
+      ids: rows, turns, item: (id: string) => items.get(id),
+      isToggled: (key: string) => toggles.has(key), delegationActive: () => active,
+    };
+    const result = project(input);
+    expect(result).toEqual(buildRows(input));
+    return result;
+  };
+  expect(run(ids).map(row => row.kind)).toEqual(["bubble", "worked", "delegation", "text"]);
+  const earlier = [add("agentMsg", "earlier", "before"), ...ids];
+  expect(run(earlier)[1]?.gap).toBe(32);
+  active = false;
+  expect(run(earlier).map(row => row.kind)).toEqual(["text", "bubble", "worked", "text"]);
+  toggles.add("turn:t");
+  expect(run(earlier).map(row => row.kind)).toEqual(["text", "bubble", "worked", "delegation", "step", "text"]);
+  toggles.clear();
+  const reset = add("contextReset", "reset", "context");
+  items.set(reset, { ...items.get(reset), resetReason: "userRequested" } as ItemView);
+  expect(run([...earlier, reset]).at(-1)?.kind).toBe("text");
+  expect(run([...earlier, reset, add("userMsg", "next", "next")]).at(-2)?.kind).toBe("rule");
+});
+
+test("navigation preserves unchanged targets and rebinds the active reply and shifted indices", () => {
+  const rows = [
+    { kind: "bubble", key: "a", itemId: "a", gap: 0 },
+    { kind: "text", key: "b", itemId: "b", gap: 4 },
+    { kind: "bubble", key: "c", itemId: "c", gap: 4 },
+  ] as const;
+  const first = anchorsOf([...rows]);
+  const update = anchorsOf([...rows, { kind: "thinking", key: "progress", gap: 4 }], first);
+  expect(first === update).toBe(true);
+  const next = anchorsOf([...rows, { kind: "text", key: "d", itemId: "d", gap: 4 }], update);
+  expect(first[0] === next[0]).toBe(true);
+  expect(first[1]?.replyId).toBe(null);
+  expect(next[1]?.replyId).toBe("d");
+  const older = anchorsOf([{ kind: "rule", key: "start", itemId: "start", gap: 0 }, ...rows], next);
+  expect(older[0]?.index).toBe(1);
+});
 
 test("navigation prefers the first visible prompt and otherwise keeps the preceding one", () => {
   const anchors = [2, 5, 8, 14].map((index) => ({ index, itemId: String(index), replyId: null }));
