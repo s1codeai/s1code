@@ -401,6 +401,7 @@ impl Engine {
             head_ref: pull.head_branch.clone(),
             state: pull.state,
             is_draft: None,
+            merged_at: None,
             updated_at: None,
         }
         .branch_link()

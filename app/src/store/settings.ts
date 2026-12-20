@@ -65,6 +65,11 @@ export function saveDiffSettings(envId: string, patch: Partial<DiffSettingsView>
 export const saveProjectAutoPull = (projectId: string, enabled: boolean | null, envId: string) =>
   updateSettingsIn(envId, { project_auto_pull: { project_id: projectId, enabled } });
 
+export const saveAutoDone = (envId: string, change: { onMerge: boolean } | { afterDays: number | null }) =>
+  updateSettingsIn(envId, "onMerge" in change
+    ? { sidebar_auto_settle_on_merge: change.onMerge }
+    : { sidebar_auto_settle_after_days: change.afterDays });
+
 export function saveAgentSettings(agentId: string, change: AgentModelChange, envId: string): Promise<ActionResult> {
   return updateSettingsIn(envId, {
     agent_model_patch: {

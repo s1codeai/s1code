@@ -1,6 +1,6 @@
 use std::net::SocketAddr;
 
-use s1_protocol::event::ThreadEvent;
+use s1_protocol::event::{EnvEvent, ThreadEvent};
 use s1_protocol::ids::{ClientMsgId, ThreadId};
 use s1_protocol::item::ItemBody;
 use s1_protocol::model::{AgentKind, now_ms};
@@ -118,6 +118,71 @@ fn notices(engine: &Engine, thread: &ThreadId, text: &str) -> usize {
             .iter()
             .filter(|entry| entry.text.contains(text))
             .count()
+}
+
+#[tokio::test]
+async fn auto_settlement_refreshes_an_unwatched_link_and_survives_restart() {
+    let temp = tempfile::tempdir().unwrap();
+    let (_server, address, _state) = fixture(temp.path()).await;
+    let env = fake_path(temp.path());
+    let engine = watched_engine(temp.path(), address, &env).await;
+    let id = thread(&engine, temp.path());
+    let repo = pull_requests::Repository::new("github.com", "s1-test/demo").unwrap();
+    let forge = engine.forge();
+    open_fixture_pull(forge, &repo.host, false).await;
+    let pr = forge
+        .branch_pull_request(&repo, "fix/parser")
+        .await
+        .unwrap()
+        .unwrap();
+    let link = pr.branch_link().unwrap();
+    engine
+        .store()
+        .update_pull_requests(&id, |row| row.pull_requests.push(link))
+        .unwrap();
+    forge
+        .rest(
+            &repo.host,
+            RestRequest {
+                method: Method::PUT,
+                body: Some(&json!({})),
+                ..RestRequest::get(&["repos", "s1-test", "demo", "pulls", "1", "merge"])
+            },
+        )
+        .await
+        .unwrap();
+    let mut events = engine.hub().subscribe_env();
+    engine.start_auto_settlement();
+    engine
+        .update_settings(SettingsUpdateParams {
+            sidebar_auto_settle_on_merge: Some(true),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if matches!(
+                events.recv().await.unwrap().env_event(),
+                Some(EnvEvent::ThreadUpserted { .. })
+            ) && engine.store().thread(&id).unwrap().organization.settled()
+            {
+                break;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    engine.shutdown().await;
+    drop(engine);
+    let restarted = watched_engine(temp.path(), address, &env).await;
+    let saved = restarted.store().thread(&id).unwrap();
+    assert!(saved.organization.settled());
+    let snapshot = saved.pull_requests[0].snapshot.as_ref().unwrap();
+    assert_eq!(snapshot.state, PullRequestState::Merged);
+    assert!(snapshot.merged_at.is_some());
+    assert!(restarted.store().queued(&id).unwrap().is_empty());
+    restarted.shutdown().await;
 }
 
 #[tokio::test]
