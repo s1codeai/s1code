@@ -3,7 +3,7 @@ import { threadRows } from "./SectionHeader";
 import { expect, test } from "nsh/test";
 import { setLocale } from "nsh/i18n";
 import type { ThreadView } from "../../store/types";
-import { childrenByParent, familyState, listed, PROJECT_PREVIEW_COUNT, previewThreads, resetFilters, rowState, rowStates, setSidebarView, sidebarNow, sortThreads, threadAge } from "./view";
+import { childrenByParent, doneThreads, familyState, listed, PROJECT_PREVIEW_COUNT, previewThreads, resetFilters, rowState, rowStates, setSidebarView, sidebarNow, sortThreads, threadAge } from "./view";
 
 function thread(extra: Partial<ThreadView>): ThreadView {
   return {
@@ -17,6 +17,7 @@ function thread(extra: Partial<ThreadView>): ThreadView {
     createdAt: 0,
     updatedAt: 0,
     archived: false,
+    settled: false,
     ...extra,
   } as ThreadView;
 }
@@ -55,7 +56,7 @@ test("a folded parent surfaces approvals and running work, never a failed subage
   expect(familyState("error", [])).toBe("error");
 });
 
-test("the default list skips state lookups and excludes pinned and archived threads", () => {
+test("the default list skips state lookups and excludes pinned and done threads", () => {
   let reads = 0;
   const visible: ThreadView = {
     ...thread({}),
@@ -65,17 +66,35 @@ test("the default list skips state lookups and excludes pinned and archived thre
     },
   };
   const archived = thread({ archived: true, status: "failed" });
-  const rows = [visible, archived, thread({ pinned: true })];
+  const settled = thread({ settled: true, status: "failed" });
+  const rows = [visible, archived, settled, thread({ pinned: true })];
   const result = listed(rows);
   expect(reads).toBe(0);
   expect(result).toEqual([visible]);
   try {
-    setSidebarView({ archived: true, hidden: ["done"] });
-    expect(listed(rows)).toEqual([archived]);
+    setSidebarView({ hidden: ["done"] });
+    expect(listed(rows)).toEqual([]);
   } finally {
     resetFilters();
   }
   expect(listed(rows)).toEqual([visible]);
+});
+
+test("done chats list newest first, keep their subagents nested and never show as unread", () => {
+  const older = thread({ threadId: "older", archived: true, updatedAt: 1 });
+  const newer = thread({ threadId: "newer", settled: true, updatedAt: 2 });
+  const child = thread({ threadId: "child", updatedAt: 3, parentThreadId: "newer" });
+  const grandchild = thread({ threadId: "grandchild", settled: true, updatedAt: 5, parentThreadId: "child" });
+  const orphan = thread({ threadId: "orphan", settled: true, updatedAt: 0, parentThreadId: "open" });
+  const side = thread({ threadId: "side", settled: true, updatedAt: 4, creationSource: "sideChat" });
+  const open = thread({ threadId: "open" });
+  const done = doneThreads([older, open, child, side, orphan, newer, grandchild]);
+  expect(done.roots).toEqual([newer, older, orphan]);
+  expect(done.kin).toEqual([child, grandchild]);
+  const later = Date.now() + 60_000;
+  expect(rowState(thread({ updatedAt: later }))).toBe("unread");
+  expect(rowState(thread({ archived: true, updatedAt: later }))).toBe("done");
+  expect(rowState(thread({ settled: true, updatedAt: later }))).toBe("done");
 });
 
 const list = (count: number) => Array.from({ length: count }, (_, index) => thread({ threadId: `t${index}` }));

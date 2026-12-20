@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { latestWrite, loadStored, writeStored } from "../lib/persisted";
 import { composerDrafts } from "../store/threads";
 import type { AttachmentPosition, AttachmentReason, AttachmentView, AttachOutcome, ThreadRef, UploadView } from "../store/types";
-import { showToast } from "../ui/Toast";
+import { pressedSlot } from "../ui/failure";
 import { failureText } from "./failures";
 import { report } from "./feedback";
 
@@ -11,6 +11,16 @@ const draftRevision = signal(0);
 const attachmentRevision = signal(0);
 const draftFocus = signal<string | null>(null);
 const draftsKey = "composer-drafts";
+
+export type DraftsProblem = "unavailable" | "partial" | "saveFailed";
+
+const problem = signal<DraftsProblem | null>(null);
+
+export const draftsProblem = () => problem();
+
+export function dismissDraftsProblem() {
+  if (problem() === "partial") problem.set(null);
+}
 
 let savingDrafts = true;
 const save = latestWrite(saveFailed);
@@ -25,18 +35,17 @@ export async function restoreDrafts() {
     .catch(() => "failed" as const);
   if (result === "failed") {
     savingDrafts = false;
-    showToast(() => t("composer.draftsUnavailable"), { tone: "error", key: draftsKey, detail: () => t("composer.draftsPaused") });
+    problem.set("unavailable");
     return;
   }
   savingDrafts = true;
-  if (result === "partial") {
-    showToast(() => t("composer.draftsPartial"), { tone: "error", key: draftsKey, detail: () => t("composer.draftsKept") });
-  }
+  problem.set(result === "partial" ? "partial" : null);
   refreshDrafts(true);
 }
 
-function saveFailed() {
-  showToast(() => t("composer.draftSaveFailed"), { tone: "error", key: draftsKey, detail: () => t("composer.draftSaveRetry") });
+function saveFailed(error?: unknown) {
+  console.error("Could not save composer drafts", error ?? "");
+  problem.set("saveFailed");
 }
 
 function refreshDrafts(attachments: boolean) {
@@ -60,6 +69,7 @@ function saveDrafts() {
     const snapshot = composerDrafts.snapshot();
     if (snapshot == null) return saveFailed();
     await writeStored(draftsKey, snapshot);
+    if (problem() === "saveFailed") problem.set(null);
   });
 }
 
@@ -81,6 +91,7 @@ export function setDraft(target: DraftTarget | string, text: string, edit?: Atta
   if (!key) return;
   if (edit) composerDrafts.editAttachments(key, edit.positions, edit.removed);
   composerDrafts.setText(key, text);
+  if (!text) dropRefusals(key);
   draftsChanged(!text || edit !== undefined);
 }
 
@@ -129,16 +140,41 @@ export function uploadFailure(upload: UploadView, name: string): string {
   return upload.reason ? rejections[upload.reason](name) : failureText(upload.code);
 }
 
-export function rejectAttachment(reason: AttachmentReason, name: string) {
-  showToast(() => rejections[reason](name), { tone: "error" });
+export type AttachmentRefusal = { id: number; name: string; text: () => string };
+
+const refusals = signal<Readonly<Record<string, AttachmentRefusal[]>>>({});
+let refusalId = 0;
+
+export function refusedAttachments(key: string | null | undefined): AttachmentRefusal[] {
+  return key ? refusals()[key] ?? [] : [];
 }
 
-export function attachToDraft(outcome: AttachOutcome, insert: (added: string[]) => void) {
-  const added = outcome.ids.filter((id) => id !== null);
-  if (added.length) {
-    insert(added);
-    draftsChanged();
+function dropRefusals(key: string) {
+  if (!(key in refusals())) return;
+  refusals.update(({ [key]: _, ...rest }) => rest);
+}
+
+export function dismissRefusal(key: string, id: number) {
+  const left = refusedAttachments(key).filter((entry) => entry.id !== id);
+  if (left.length) refusals.update((current) => ({ ...current, [key]: left }));
+  else dropRefusals(key);
+}
+
+export function rejectAttachment(key: string, reason: AttachmentReason, name: string) {
+  refusalId += 1;
+  const entry = { id: refusalId, name, text: () => rejections[reason](name) };
+  refusals.update((current) => ({ ...current, [key]: [...(current[key] ?? []), entry] }));
+}
+
+export function attachToDraft(key: string, outcomes: readonly AttachOutcome[], insert: (added: string[]) => void, slot = pressedSlot()) {
+  dropRefusals(key);
+  for (const outcome of outcomes) {
+    const added = outcome.ids.filter((id) => id !== null);
+    if (added.length) {
+      insert(added);
+      draftsChanged();
+    }
+    for (const rejected of outcome.rejected) rejectAttachment(key, rejected.reason, rejected.name);
+    if (outcome.code) report({ ok: false, code: outcome.code }, failureText, slot);
   }
-  for (const rejected of outcome.rejected) rejectAttachment(rejected.reason, rejected.name);
-  if (outcome.code) report({ ok: false, code: outcome.code });
 }

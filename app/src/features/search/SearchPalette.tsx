@@ -35,7 +35,9 @@ import { openForgePage } from "../shell/navigation";
 import { openSetting, openSettingEntry } from "../settings/navigation";
 import type { SettingsPage } from "../../shared/dialogs";
 import type { SettingEntry } from "../settings/rows";
+import { failureText } from "../../shared/failures";
 import { report } from "../../shared/feedback";
+import { doneListing, threadFailure } from "../sidebar/view";
 import { agentName, environmentName, threadTitle, workspaceName } from "../../shared/names";
 import { revealThread } from "../shell/navigation";
 import { canMoveToWorktree, hasLocalCheckout, moveThreadToWorktree } from "../sidebar/worktree";
@@ -61,11 +63,9 @@ export function toggleSearch() {
   else openSearch();
 }
 
-function chatCommands(cache: WeakMap<ThreadView, PaletteCommand>): PaletteCommand[] {
-  const group = t("search.chats");
+function chatCommands(cache: WeakMap<ThreadView, PaletteCommand>, items: ThreadView[], group: string): PaletteCommand[] {
   const commands: PaletteCommand[] = [];
-  for (const thread of threads()) {
-    if (thread.creationSource === "sideChat") continue;
+  for (const thread of items) {
     const label = threadTitle(thread);
     const agent = agentName(thread.agentId, thread.envId);
     const workspace = workspaceName(projectOf(thread));
@@ -223,7 +223,7 @@ function workbenchCommands(active: ThreadView | undefined): PaletteCommand[] {
     icon: "collapse-all",
     run() {
       const thread = currentThread();
-      if (thread) report(compactThread(thread));
+      if (thread) report(compactThread(thread), failureText, threadFailure(thread));
     },
   };
   return [
@@ -312,11 +312,11 @@ function gitCommands(active: ThreadView | undefined, draft: GitInitTarget | unde
   return [...actions, ...worktreeCommands(active), ...initializeCommand(active, draft)];
 }
 
-function paletteCommands(draft: GitInitTarget | undefined, chats: PaletteCommand[]): PaletteCommand[] {
+function paletteCommands(draft: GitInitTarget | undefined, chats: PaletteCommand[], done: PaletteCommand[]): PaletteCommand[] {
   const active = currentThread();
   return [
     ...appCommands(), ...gitSettings(), ...gitCommands(active, draft), ...panelSettings(),
-    ...chats, ...workspaceCommands(), ...workbenchCommands(active), ...providerCommands(),
+    ...chats, ...workspaceCommands(), ...workbenchCommands(active), ...providerCommands(), ...done,
   ];
 }
 
@@ -343,9 +343,15 @@ export function SearchPalette() {
   const cache = computed(() => searchOpen() ? new WeakMap<ThreadView, PaletteCommand>() : null);
   const chats = computed(() => {
     const open = cache();
-    return open ? chatCommands(open) : [];
+    if (!open) return [];
+    const active = threads().filter(thread => thread.creationSource !== "sideChat" && !thread.settled);
+    return chatCommands(open, active, t("search.chats"));
   });
-  const commands = computed(() => searchOpen() ? paletteCommands(isComposingNew() ? draftGitTarget() : undefined, chats()) : []);
+  const done = computed(() => {
+    const open = cache();
+    return open ? chatCommands(open, doneListing().roots, t("sidebar.done")) : [];
+  });
+  const commands = computed(() => searchOpen() ? paletteCommands(isComposingNew() ? draftGitTarget() : undefined, chats(), done()) : []);
   const byId = computed(() => new Map(commands().map((command) => [command.id, command])));
   return (
     <CommandPalette

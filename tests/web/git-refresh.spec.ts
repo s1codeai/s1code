@@ -109,8 +109,18 @@ test("diff preferences update an open panel and the layout persists", async ({ p
   }
 });
 
-test("Pull reports an update and a branch that is already synchronized", async ({ page, baseURL }) => {
+test("Pull names a refusal beside its button, then reports an update and a synchronized branch", async ({ page, baseURL }) => {
   const origin = baseURL ?? "";
+  let refuse = true;
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    route.onMessage((data) => {
+      const { id, op } = JSON.parse(String(data));
+      if (op !== "git.pull" || !refuse) return server.send(data);
+      refuse = false;
+      route.send(JSON.stringify({ id, ok: false, error: { code: "server_busy" } }));
+    });
+  });
   await page.goto("/");
   const root = await activeCheckout(page, origin);
   git(root, "add", "--", ".");
@@ -124,7 +134,11 @@ test("Pull reports an update and a branch that is already synchronized", async (
   const primary = page.getByTestId("changes-git-action-primary");
   await expect(primary).toHaveText("Pull");
   await primary.click();
+  await expect(page.getByTestId("changes-git-refused")).toContainText("The host is busy");
+  await expect(primary).toHaveText("Pull");
+  await primary.click();
   await expect(primary.getByText("Pulled", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("changes-git-refused")).toHaveCount(0);
   await expect(page.getByTestId("changes-git-result")).toContainText("Updated main from");
 
   const settings = await call(origin, "settings.update", { automatic_git_fetch_interval: 0 });
@@ -223,10 +237,7 @@ test("Automatic pull respects the project override and reports the fast-forward"
 
     await menu.hover();
     await id("workspace-auto-pull-default").click();
-    const toast = id("toast");
-    await expect(toast.getByText("Pulled repo", { exact: true })).toBeVisible();
-    await expect(toast.getByText("Updated main from origin/main", { exact: true })).toBeVisible();
-    expect(git(root, "rev-parse", "HEAD")).toBe(advanced);
+    await expect.poll(() => git(root, "rev-parse", "HEAD")).toBe(advanced);
   } finally {
     const restored = await call(origin, "settings.update", {
       default_auto_pull: false, project_auto_pull: { project_id: project.project_id, enabled: null },

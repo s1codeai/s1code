@@ -225,14 +225,12 @@ test("global search opens the Git fetch interval setting and saves changes", asy
   await input.fill("0");
   await input.press("Enter");
   await expect(id("git-fetch-off")).toBeVisible();
-  await expect(id("toast")).toHaveCount(0);
   await page.reload();
   await openFetchSetting();
   await expect(input).toHaveValue("0");
   await input.fill("30");
   await input.press("Enter");
   await expect(id("git-fetch-off")).toBeHidden();
-  await expect(id("toast")).toHaveCount(0);
 });
 
 test("repository defaults override and inherit across a reload", async ({ page, baseURL }) => {
@@ -451,7 +449,7 @@ test("follow-up settings reset across clients and provider search focuses the ma
     await id("setting-follow-up").filter({ visible: true }).last().click();
     await id("setting-follow-up-steer").click();
     await expect(otherFollowUp).toContainText("Steer");
-    await expect(id("toast")).toBeHidden();
+    await expect(id("setting-follow-up-failed")).toHaveCount(0);
     await other.route("**/s1-dev/ticket", async (route) => {
       await resume.promise;
       await route.continue();

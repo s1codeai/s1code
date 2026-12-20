@@ -1,6 +1,5 @@
 import { context, Scroll, signal, untracked, View, type Bounds, type JSX, type Point, type Signal, type ViewRef } from "nsh";
 import { HoverCard as BaseHoverCard } from "nsh/base";
-import { clamp } from "../lib/collections";
 import { latest, watch } from "../lib/reactive";
 import { pending } from "../lib/timers";
 import { popupFade, popupStart } from "./motion";
@@ -11,16 +10,26 @@ import { outerHoverClaim } from "./Tip";
 
 export const HoverPointer = context<Signal<((point: Point) => void) | null> | null>(null);
 
-function withinCorridor(point: Point, trigger: Bounds, card: Bounds): boolean {
-  const top = card.origin.y < trigger.origin.y ? card : trigger;
-  const bottom = top === card ? trigger : card;
-  const topEdge = top.origin.y + top.size.height;
-  const bottomEdge = bottom.origin.y;
-  if (point.y < top.origin.y || point.y > bottomEdge + bottom.size.height) return false;
-  const progress = clamp((point.y - topEdge) / Math.max(1, bottomEdge - topEdge), 0, 1);
-  const x = top.origin.x + progress * (bottom.origin.x - top.origin.x);
-  const width = top.size.width + progress * (bottom.size.width - top.size.width);
-  return point.x >= x && point.x <= x + width;
+type Span = { y: number; left: number; right: number };
+
+function contains(box: Bounds, point: Point): boolean {
+  return point.x >= box.origin.x && point.x <= box.origin.x + box.size.width
+    && point.y >= box.origin.y && point.y <= box.origin.y + box.size.height;
+}
+
+function between(point: Point, from: Span, to: Span): boolean {
+  const progress = (point.y - from.y) / (to.y - from.y || 1);
+  if (progress < 0 || progress > 1) return false;
+  return point.x >= from.left + progress * (to.left - from.left) && point.x <= from.right + progress * (to.right - from.right);
+}
+
+function withinCorridor(point: Point, exit: Point | null, trigger: Bounds, card: Bounds): boolean {
+  if (contains(trigger, point) || contains(card, point)) return true;
+  const above = card.origin.y < trigger.origin.y;
+  const edge = { y: above ? card.origin.y + card.size.height : card.origin.y, left: card.origin.x, right: card.origin.x + card.size.width };
+  const near = { y: above ? trigger.origin.y : trigger.origin.y + trigger.size.height, left: trigger.origin.x, right: trigger.origin.x + trigger.size.width };
+  const apex = exit ?? { x: trigger.origin.x + trigger.size.width / 2, y: trigger.origin.y + trigger.size.height / 2 };
+  return between(point, near, edge) || between(point, { y: apex.y, left: apex.x, right: apex.x }, edge);
 }
 
 export function InteractiveHoverCard(props: {
@@ -48,6 +57,7 @@ export function InteractiveHoverCard(props: {
   let focusWithin = false;
   let corridor: { trigger: Bounds; card: Bounds } | null = null;
   let position: Point | null = null;
+  let exit: Point | null = null;
   const newest = latest();
   const focusFrame = pending();
 
@@ -56,6 +66,7 @@ export function InteractiveHoverCard(props: {
     newest();
     corridor = null;
     position = null;
+    exit = null;
     keyboard.set(false);
     pinned.set(false);
     open.set(false);
@@ -71,10 +82,12 @@ export function InteractiveHoverCard(props: {
   const claimOuter = outerHoverClaim();
   const syncOuter = () => claimOuter(untracked(visible));
   const track = () => props.hoverCorridor && pointer;
-  const inCorridor = (point: Point) => corridor && withinCorridor(point, corridor.trigger, corridor.card);
+  const inCorridor = (point: Point) => corridor && withinCorridor(point, exit, corridor.trigger, corridor.card);
   const checkPointer = (point: Point) => {
     position = point;
-    if (corridor && !inCorridor(point)) close();
+    if (!corridor) return;
+    if (contains(corridor.trigger, point)) exit = point;
+    else if (!inCorridor(point)) close();
   };
   watch(() => visible() && !keyboard() && !pinned() && track(), (active) => {
     if (!active) return;

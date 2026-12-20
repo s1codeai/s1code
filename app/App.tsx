@@ -29,7 +29,7 @@ void restoreSeen();
 void Promise.all([restorePersisted(), restoreDrafts()]).then(boot);
 
 watchGuideNotifications(() => windowOpen.set(true), isAvailable);
-watchDeliveryFailures(() => windowOpen.set(true));
+watchDeliveryFailures();
 
 if (isAvailable) {
   Application.setQuitMode("explicit");

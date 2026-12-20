@@ -6,9 +6,8 @@ for (const locale of ["en", "zh-CN"]) {
     const mixed = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 820,
       storage: { locale, "app-updater-fixture": offer } });
     await mixed.waitFor("id:sidebar-updates", { timeout: 20000 });
-    await mixed.rightClick("id:sidebar-updates");
-    await mixed.waitFor("id:updates-show-details");
-    await mixed.press("id:updates-show-details");
+    await mixed.hover("id:sidebar-updates");
+    await mixed.waitFor("id:updates-card");
     await mixed.waitFor("id:updates-notice-popover >> text:Fake Agent");
     expect(mixed.texts().some((text) => text.includes("0.2.0"))).toBe(true);
     expect(mixed.shows("id:confirm-dialog")).toBe(false);
@@ -42,9 +41,8 @@ for (const locale of ["en", "zh-CN"]) {
     await app.type("id:new-input", "Check the parser again");
     await app.press("id:new-send");
     await app.waitFor("id:approval-dock", { timeout: 15000 });
-    await app.rightClick("id:sidebar-updates");
-    await app.waitFor("id:updates-show-details");
-    await app.press("id:updates-show-details");
+    await app.hover("id:sidebar-updates");
+    await app.waitFor("id:updates-card");
     await app.waitFor("id:updates-notice-popover >> text:1.0.0 → 1.1.0");
     expect(app.texts()).toContain(locale === "en" ? "Update all" : "全部更新");
     await shot("notice");
@@ -64,9 +62,8 @@ for (const locale of ["en", "zh-CN"]) {
     expect(app.shows("id:updates-retry")).toBe(false);
     expect(app.shows("id:updates-button-progress")).toBe(false);
     await shot("failed-button");
-    await app.rightClick("id:sidebar-updates");
-    await app.waitFor("id:updates-show-details");
-    await app.press("id:updates-show-details");
+    await app.hover("id:sidebar-updates");
+    await app.waitFor("id:updates-card");
     await app.waitFor("id:update-progress-local");
     await app.waitFor("id:updates-retry");
     await shot("capsule");
@@ -78,7 +75,6 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:nav-settings");
     await app.press("id:settings-nav-environment");
     await app.waitFor("id:env-status");
-    await app.waitFor("id:toast", { state: "gone" });
     await shot("environments");
     await app.press("id:env-show-list");
     await app.waitFor("id:env-list >> id:env-status");

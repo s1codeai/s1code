@@ -25,8 +25,8 @@ import { SettingBlock, SettingGroup, SettingRow, SettingsHeader } from "../../..
 import { Switch } from "../../../ui/Switch";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
-import { askConfirm } from "../../../shared/confirm";
-import { persist, report } from "../../../shared/feedback";
+import { confirmAndRun } from "../../../shared/confirm";
+import { persist } from "../../../shared/feedback";
 import { configuredModel, modelFamilyName, modelOf, modelVariant } from "../../../store/models";
 import { effortLabel } from "../../../shared/models";
 import { targetRow } from "../navigation";
@@ -160,16 +160,17 @@ function Detail(props: { agent: AgentView; action?: ProviderAction }) {
   const verb = () => props.agent.health?.authStatus === "authenticated" ? t("settings.provider.switchAccount") : t("settings.provider.signIn");
   const remove = async () => {
     const name = props.agent.name;
-    if (!await askConfirm({
+    await confirmAndRun({
       title: t("settings.provider.remove"),
       target: { icon: "terminal", name },
       body: t("settings.provider.removeHint"),
       action: t("settings.provider.remove"),
       destructive: true,
-    })) return;
-    const result = await removeProvider(id(), env());
-    if (result.ok) showProviders();
-    else report(result);
+    }, async () => {
+      const result = await removeProvider(id(), env());
+      if (result.ok) showProviders();
+      return result;
+    });
   };
   const modelSummary = () => {
     const models = props.agent.models;

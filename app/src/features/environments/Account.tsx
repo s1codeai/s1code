@@ -1,7 +1,7 @@
 import { openUrl, resource, signal, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge, formatDuration, tn } from "../../i18n/format";
-import { askConfirm } from "../../shared/confirm";
+import { confirmAndRun } from "../../shared/confirm";
 import { connectConfigured } from "../../shared/connectConfig";
 import { reportAsync } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
@@ -158,14 +158,13 @@ export function SignInDialog() {
 
 function RegisteredRow(props: { env: ConnectEnvironmentView }) {
   const deregister = async () => {
-    const accepted = await askConfirm({
+    await confirmAndRun({
       title: t("connect.deregisterTitle"),
       target: { icon: "cloud", name: props.env.label },
       body: t("connect.deregisterBody"),
       action: t("connect.deregister"),
       destructive: true,
-    });
-    if (accepted) reportAsync(unlinkDiscoveredEnvironment(props.env.envId).then((result) => {
+    }, () => unlinkDiscoveredEnvironment(props.env.envId).then((result) => {
       refreshList();
       return result;
     }));

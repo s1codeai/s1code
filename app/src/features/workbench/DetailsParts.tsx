@@ -36,6 +36,7 @@ export type SplitRowProps = {
   triggerTestID?: string;
   busy?: boolean;
   success?: boolean;
+  failed?: boolean;
   steady?: boolean;
   detail?: JSX.Element;
   onPress: () => void;
@@ -74,7 +75,12 @@ export function SplitRow(props: SplitRowProps) {
   const menuTip = () => props.menuTooltip && !open() ? <Tip label={props.menuTooltip} /> : undefined;
   const state = () => {
     if (props.busy) return "busy";
+    if (props.failed) return "failed";
     return props.success ? "success" : props.icon;
+  };
+  const iconTone = () => {
+    if (props.failed) return "destructive";
+    return props.success ? "success" : look().iconTone;
   };
   return (
     <View class={`group flex-row items-center ${look().frame} ${row() ? fill(open()) : ""}`}
@@ -90,7 +96,7 @@ export function SplitRow(props: SplitRowProps) {
       >
         <View class={look().content}>
           <Swap value={state()}>
-            <If when={props.busy} else={<Icon name={props.icon} size={look().icon} tone={props.success ? "success" : look().iconTone} hoverTone="1" />}>
+            <If when={props.busy} else={<Icon name={props.failed ? "alert-circle" : props.icon} size={look().icon} tone={iconTone()} hoverTone={props.failed ? undefined : "1"} />}>
               <Glyph kind="spin" />
             </If>
           </Swap>

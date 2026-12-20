@@ -22,7 +22,6 @@ import { AppMark } from "../../ui/AppMark";
 import { Button } from "../../ui/Button";
 import { Checkbox } from "../../ui/Checkbox";
 import { SettingCard } from "../../ui/Setting";
-import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
 import { VirtualRows } from "../../ui/VirtualRows";
 import { errorStatus, StatusLine } from "../../ui/Status";
@@ -137,7 +136,6 @@ export function WelcomePage() {
   const firstNeedingWork = computed(() => ordered().find(agent => agent.status !== "ready" && agent.status !== "checking")?.agentId);
   const finish = task(async () => {
     failure.set(null);
-    let imported = 0;
     let skipped = 0;
     for (const path of untracked(selection)) {
       const created = await createWelcomeProject(LOCAL, path);
@@ -146,7 +144,6 @@ export function WelcomePage() {
         continue;
       }
       const result = await agentSessionImport(LOCAL, created.id, path);
-      imported += result.importedCount;
       skipped += result.skippedCount + (result.error ? 1 : 0);
     }
     try {
@@ -158,8 +155,7 @@ export function WelcomePage() {
     await saveImportSelection(LOCAL, null).catch((error: unknown) => console.error("Could not clear import selection", error));
     dismissed.set(true);
     reopened.set(false);
-    if (imported > 0) showToast(() => tn("welcome.imported", imported), { tone: "success" });
-    if (skipped > 0) showToast(() => t("welcome.importPartial"), { tone: "error" });
+    if (skipped > 0) console.error("Some conversations could not be imported", skipped);
   });
   const startLabel = () => {
     if (finish.busy()) return selection().size > 0 ? t("welcome.importing") : t("welcome.starting");

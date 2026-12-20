@@ -10,7 +10,6 @@ const pages = [
   ["workspaces", "id:workspace-add"],
   ["source-control", "id:settings-source-control-git"],
   ["diffs", "id:setting-diff-layout"],
-  ["archived", "id:settings-page-archived"],
   ["shortcuts", "id:settings-page-shortcuts"],
   ["environment", "id:env-status"],
   ["sharing", "id:sharing-machine"],

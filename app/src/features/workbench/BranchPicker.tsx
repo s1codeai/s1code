@@ -2,7 +2,7 @@ import { cleanup, computed, resource, signal, View, type JSX, type ViewRef } fro
 import { t } from "nsh/i18n";
 import { firstBy } from "../../lib/collections";
 import { latest, task, watch } from "../../lib/reactive";
-import { copyText } from "../../shared/feedback";
+import { copyText, report } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
 import { canWriteSourceControl, gitWorktreeOf, isOnline, projectOf, threadKey, threadOf } from "../../store/session";
 import type { BranchActionView, BranchEntryView, BranchFailure, BranchPickerView, ProjectView, ThreadRef, ThreadView } from "../../store/types";
@@ -14,7 +14,8 @@ import { Popover, popoverMargin, popoverRoom, type PopoverSide } from "../../ui/
 import { ContextMenu, contextTriggerFrame, MenuItem } from "../../ui/Menu";
 import { CapsuleControls } from "../../ui/styles";
 import { Spinner } from "../../ui/motion";
-import { showToast } from "../../ui/Toast";
+import { failureSlot, pressedSlot, pressing, type FailureSlot } from "../../ui/failure";
+import { errorStatus, StatusLine } from "../../ui/Status";
 import { Txt } from "../../ui/Txt";
 import { BranchSlot } from "../composer/PlaceLabel";
 import { canOpenPullRequestThread, openPullRequestThread } from "../newthread/PullRequestThreadDialog";
@@ -62,9 +63,9 @@ async function branchProblem(run: () => Promise<BranchActionView>): Promise<(() 
   }
 }
 
-export async function applyBranch(run: () => Promise<BranchActionView>): Promise<boolean> {
+export async function applyBranch(run: () => Promise<BranchActionView>, slot: FailureSlot | null = pressedSlot()): Promise<boolean> {
   const problem = await branchProblem(run);
-  if (problem) showToast(problem, { tone: "error" });
+  if (problem) report({ ok: false }, problem, slot);
   return problem === null;
 }
 
@@ -136,6 +137,10 @@ export function RefPalette(props: RefPaletteProps) {
   });
   const refs = () => !page.error() && page()?.search === search() ? page()?.value : undefined;
   const selection = signal<string | null>(null);
+  const refusal = failureSlot();
+  const footer = () => refusal.text()
+    ? <StatusLine status={errorStatus(refusal.text(), { testID: "branch-picker-refused" })} />
+    : props.footer;
   const active = latest();
   cleanup(() => { active(); });
   const selecting = task(async (id: string, name: string, remote: boolean, entry?: BranchEntryView) => {
@@ -151,10 +156,10 @@ export function RefPalette(props: RefPaletteProps) {
   const loadMore = task(async () => {
     const current = key();
     if (!current) return;
+    const slot = pressedSlot();
     const next = await props.load(query(), true, false);
     if (current !== key()) return;
-    if (!next) showToast(() => failureText(null), { tone: "error" });
-    else if (next.error) showToast(() => failureText(next.error), { tone: "error" });
+    if (!next || next.error) report({ ok: false, code: next?.error }, failureText, slot);
     else page.mutate({ search: search(), value: next });
   });
   const busy = () => props.locked || selecting.busy();
@@ -206,9 +211,12 @@ export function RefPalette(props: RefPaletteProps) {
       placeholder={t("branchPicker.search")}
       accessibilityLabel={t("branchPicker.switch")}
       empty={<Txt tone={refs()?.invalidQuery ? "warning" : "3"}>{emptyText()}</Txt>}
-      footer={props.footer}
+      footer={footer()}
       onOpenChange={(open) => { if (!open) props.close(); }}
-      onQueryChange={(value) => query.set(value)}
+      onQueryChange={(value) => {
+        refusal.clear();
+        query.set(value);
+      }}
       renderItem={(item) => (
         <If when={match(item.id)} else={actionRow(item.id)}>
           {(entry) => <BranchRow entry={entry()} selected={props.selected?.(entry()) === true} pending={selection() === item.id} />}
@@ -216,7 +224,7 @@ export function RefPalette(props: RefPaletteProps) {
       )}
       onSelect={(id) => {
         if (id === refreshItem) page.refetch();
-        else if (id === moreItem) void loadMore();
+        else if (id === moreItem) pressing(refusal, () => void loadMore());
         else if (id === prItem) {
           const source = props.project;
           if (source && prReference()) {
@@ -228,7 +236,7 @@ export function RefPalette(props: RefPaletteProps) {
         else {
           const entry = match(id);
           const name = id === createItem ? newRef() : entry?.name;
-          if (name) void selecting(id, name, entry?.remote === true, id === createItem ? undefined : entry);
+          if (name) pressing(refusal, () => void selecting(id, name, entry?.remote === true, id === createItem ? undefined : entry));
         }
       }}
     />

@@ -2,15 +2,16 @@ import { computed, View } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
 import { updates } from "../../store/updates";
-import { AppMark } from "../../ui/AppMark";
+import { Tag } from "../../ui/Chip";
 import { Icon } from "../../ui/Icon";
-import { hoverHeight } from "../../ui/layout";
 import { HintPanel } from "../../ui/Tip";
-import { LineMark, Txt } from "../../ui/Txt";
-import { appUpdateLabel, appVersions, planItems, updateChannel, updateMachineName } from "./presentation";
+import { Txt } from "../../ui/Txt";
 import { machineNotice } from "./notice";
+import { appUpdateLabel, appVersions, planItems, updateChannel, updateMachineName } from "./presentation";
 import { checkingUpdates, noticeTargets, visibleUpdateRun } from "./progress";
 import { releaseHighlights } from "./releaseNotes";
+
+const HIGHLIGHTS = 3;
 
 export function canPreviewUpdates() {
   const run = visibleUpdateRun();
@@ -19,59 +20,49 @@ export function canPreviewUpdates() {
 
 export function UpdateHeading() {
   const app = () => updates().appTarget;
-  const version = () => appVersions(updates());
   const title = () => updates().appKind === "package" || updates().appShell ? appUpdateLabel(updates()) : t("settings.about.product");
   return (
-    <View class="min-w-0 flex-row items-center gap-2.5">
-      <If when={app()} else={<Icon name="arrow-down" size={16} tone="2" />}>
-        <AppMark small />
-      </If>
-      <View class="min-w-0 flex-1 gap-0.5">
-        <Txt size="title" weight="semibold" lines={1}>{app() ? title() : t("updates.details")}</Txt>
-        <If when={app()}><Txt size="small" tone="3" tabular lines={2}>{version()}</Txt></If>
-      </View>
+    <View class="min-w-0 flex-row items-center gap-2" testID="updates-heading">
+      <Txt weight="semibold" lines={1} shrink={!!app()} grow={!app()}>{app() ? title() : t("updates.details")}</Txt>
+      <If when={app()}><Txt size="small" tone="3" tabular lines={1} grow>{appVersions(updates())}</Txt></If>
       <If when={app() || visibleUpdateRun()}>
-        <View class="shrink-0 rounded-full bg-surface-2 px-2 py-0.5">
-          <Txt size="kbd" weight="medium" tone="2">
-            {visibleUpdateRun()?.phase === "ready" ? t("updates.progress.ready") : updateChannel(updates().channel)}
-          </Txt>
-        </View>
+        <Tag label={visibleUpdateRun()?.phase === "ready" ? t("updates.progress.ready") : updateChannel(updates().channel)} />
       </If>
     </View>
   );
 }
 
-export function UpdatePreview(props: { sidebar?: boolean }) {
-  const notes = computed(() => releaseHighlights(updates().appNotes ?? ""));
-  const targets = computed(() => planItems(updates().machines));
-  const manual = () => updates().machines.find((row) => machineNotice(row) && row.skip);
+export function UpdateHighlights() {
+  const lines = computed(() => releaseHighlights(updates().appNotes ?? "").slice(0, HIGHLIGHTS));
+  return (
+    <If when={lines().length}>
+      <View class="gap-1" testID="updates-highlights">
+        <Each of={lines()} key={(_, index) => index}>{(line) => (
+          <View class="min-w-0 flex-row items-center gap-2">
+            <View class="size-3.5 shrink-0 items-center justify-center"><View class="size-1 rounded-full bg-fg-4" /></View>
+            <Txt size="small" tone="2" grow lines={1}>{line()}</Txt>
+          </View>
+        )}</Each>
+      </View>
+    </If>
+  );
+}
 
-  const compact = () => hoverHeight() < 400;
-  const highlights = () => notes().slice(0, compact() ? 2 : 4);
-  const limit = () => compact() ? 1 : 2;
-  const rows = () => targets().slice(0, notes().length ? limit() : 5);
-  const omitted = () => notes().length - highlights().length;
+const PREVIEW_ROWS = 4;
+
+export function UpdatePreview() {
+  const targets = computed(() => planItems(updates().machines));
+  const rows = () => targets().slice(0, PREVIEW_ROWS);
   const remaining = () => targets().length - rows().length;
   const interrupted = () => visibleUpdateRun()?.interrupted ?? updates().interrupted;
+  const manual = () => targets().length || updates().appTarget ? undefined : updates().machines.find((row) => machineNotice(row) && row.skip);
   return (
-    <HintPanel width={356} placement="top" align="center">
-      <View class="min-w-0 gap-3 overflow-hidden p-1.5" style={{ maxHeight: hoverHeight() }} testID="updates-preview">
+    <HintPanel width={320} placement="top" align="center">
+      <View class="min-w-0 gap-2.5 p-1" testID="updates-preview">
         <UpdateHeading />
-        <If when={highlights().length}>
-          <View class="gap-1.5" testID="updates-highlights">
-            <Each of={highlights()} key={(_, index) => index}>{(line) => (
-              <View class="min-w-0 flex-row gap-2">
-                <LineMark><View class="size-1 rounded-full bg-fg-4" /></LineMark>
-                <Txt tone="2" grow lines={compact() ? 1 : 2}>{line()}</Txt>
-              </View>
-            )}</Each>
-            <If when={omitted() > 0}>
-              <Txt size="small" tone="3">{tn("updates.moreChanges", omitted())}</Txt>
-            </If>
-          </View>
-        </If>
+        <UpdateHighlights />
         <If when={rows().length}>
-          <View class="gap-1.5 border-t border-line-1 pt-2.5">
+          <View class="gap-1 border-t border-line-1 pt-2.5">
             <Each of={rows()} key={(row) => row.id}>{(row) => (
               <View class="min-w-0 flex-row items-center gap-2">
                 <Icon name={row().icon} size={14} tone="3" />
@@ -82,14 +73,11 @@ export function UpdatePreview(props: { sidebar?: boolean }) {
             <If when={remaining() > 0}><Txt size="small" tone="3">{tn("updates.moreTargets", remaining())}</Txt></If>
           </View>
         </If>
-        <If when={!targets().length && !updates().appTarget ? manual() : undefined}>
+        <If when={manual()}>
           {(row) => <Txt size="small" tone="2" lines={2}>{updateMachineName(row().envId, row().label)}</Txt>}
         </If>
         <If when={interrupted() > 0}>
           <Txt size="small" tone="warning" lines={2}>{tn("updates.interrupted", interrupted())}</Txt>
-        </If>
-        <If when={props.sidebar}>
-          <Txt size="small" tone="3">{t("updates.previewHint")}</Txt>
         </If>
       </View>
     </HintPanel>

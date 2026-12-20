@@ -38,3 +38,54 @@ test("clones a project through the command palette with the configured destinati
   await expect(id("new-project-menu").filter({ visible: true }).last()).toContainText("web-clone");
   await expect(id("new-worktree-toggle").filter({ visible: true }).last()).toBeVisible();
 });
+
+test("a GitHub clone the app cannot read points to the install page from the new chat", async ({ page, context }) => {
+  let repository = "";
+  await context.route("https://github.com/**", (route) => route.fulfill({ contentType: "text/html", body: "" }));
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    route.onMessage((data) => {
+      const frame = JSON.parse(String(data));
+      if (frame.op === "sourceControl.appAccess") {
+        route.send(JSON.stringify({ id: frame.id, ok: true, result: { status: "not-covered" } }));
+        return;
+      }
+      if (frame.op === "projectClone.start") frame.params.remoteUrl = `file://${repository}`;
+      server.send(JSON.stringify(frame));
+    });
+  });
+  await page.goto("/");
+  const id = (key: string) => page.getByTestId(key);
+  await id("nav-settings").click();
+  await id("settings-nav-workspaces").click();
+  const source = id("settings-page-workspaces").getByText(/\/repo$/).first();
+  await expect(source).toBeVisible();
+  repository = (await source.textContent()) ?? "";
+  if (!repository) throw new Error("Missing sandbox repository path");
+  await id("settings-back").click();
+  await expect(id("settings")).toBeHidden();
+
+  await id("nav-search").click();
+  await id("search-command").getByRole("textbox").fill("clone repository");
+  await id("search-dialog").getByText("Clone repository", { exact: true }).click();
+  await id("add-project-search").getByRole("textbox").fill("https://github.com/org/repo");
+  await expect(id("add-project-clone-org/repo")).toBeVisible();
+  await id("add-project-destination-edit").click();
+  await id("add-project-destination").getByRole("textbox").fill(`${repository.slice(0, -"/repo".length)}/app-access-clone`);
+  await id("add-project-submit").click();
+  await expect(id("add-project")).toBeHidden();
+  await expect(id("new-project-menu").filter({ visible: true }).last()).toContainText("app-access-clone");
+
+  const chip = id("github-app-access").filter({ visible: true });
+  await expect(chip).toContainText("Give s1code-app access to org");
+  const opened = page.waitForEvent("popup");
+  await chip.click();
+  await (await opened).waitForURL(/github\.com\/apps\/s1code-app\/installations\/new/);
+  await id("github-app-access-dismiss").filter({ visible: true }).click();
+  await expect(id("github-app-access")).toHaveCount(0);
+
+  await id("sidebar").getByRole("button", { name: "app-access-clone", exact: true }).click({ button: "right" });
+  await id("workspace-menu-remove").click();
+  await id("confirm-accept").click();
+  await expect(id("sidebar").getByRole("button", { name: "app-access-clone", exact: true })).toHaveCount(0);
+});

@@ -1,17 +1,16 @@
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
-import { allThreadsOf } from "../../store/session";
-import { deleteThread, removeProject, renameProject, renameThread, restoreThread, setPinned } from "../../store/threads";
+import { allThreadsOf, isDone } from "../../store/session";
+import { deleteThread, putBack, removeProject, renameProject, renameThread, setPinned } from "../../store/threads";
 import { startNewThread, startNewThreadHere, type ProjectTarget } from "../../store/selection";
 import type { ProjectView, ThreadView } from "../../store/types";
 import { removeWorktree } from "../../store/worktrees";
 import type { IconName } from "../../ui/icons";
-import { showToast } from "../../ui/Toast";
 import { protectionText } from "../settings/worktreeProtection";
 import { prefs } from "../settings/prefs";
-import { archiveWithConfirm } from "../shell/archive";
-import { askConfirm, confirmIf } from "../../shared/confirm";
-import { report, reportAsync } from "../../shared/feedback";
+import { markDoneWithConfirm } from "../shell/done";
+import { confirmAndRun, confirmAndRunIf } from "../../shared/confirm";
+import { reportAsync } from "../../shared/feedback";
 import { renamed, endRename } from "../../shared/rename";
 import { setDrawerOpen } from "../../shared/dialogs";
 import { threadTitle } from "../../shared/names";
@@ -26,9 +25,9 @@ function togglePin(thread: ThreadView) {
   reportAsync(setPinned(thread, !thread.pinned));
 }
 
-function toggleArchive(thread: ThreadView) {
-  if (thread.archived) reportAsync(restoreThread(thread));
-  else void archiveWithConfirm(thread);
+function toggleDone(thread: ThreadView) {
+  if (isDone(thread)) reportAsync(putBack(thread));
+  else void markDoneWithConfirm(thread);
 }
 
 export function pinAction(thread: ThreadView): { icon: IconName; label: string; run: () => void } {
@@ -39,14 +38,14 @@ export function pinAction(thread: ThreadView): { icon: IconName; label: string; 
   };
 }
 
-export function archiveAction(thread: ThreadView): { icon: IconName; label: string; run: () => void } {
+export function doneAction(thread: ThreadView): { icon: IconName; label: string; run: () => void } {
+  const done = isDone(thread);
   return {
-    icon: thread.archived ? "unarchive" : "archive",
-    label: thread.archived ? t("thread.unarchive") : t("more.archive"),
-    run: () => toggleArchive(thread),
+    icon: done ? "reply" : "check",
+    label: done ? t("thread.putBack") : t("thread.markDone"),
+    run: () => toggleDone(thread),
   };
 }
-
 
 export function finishThreadRename(thread: ThreadView, value: string | null) {
   endRename();
@@ -55,36 +54,31 @@ export function finishThreadRename(thread: ThreadView, value: string | null) {
 }
 
 export async function deleteWithConfirm(thread: ThreadView) {
-  const ok = await confirmIf(prefs().confirmDelete, {
-    title: t("settings.archived.deleteTitle"),
+  let worktree: string | null | undefined;
+  const choice = await confirmAndRunIf(prefs().confirmDelete, {
+    title: t("thread.deleteTitle"),
     target: { icon: "chat", name: threadTitle(thread) },
-    body: t("settings.archived.deleteBody"),
-    action: t("settings.archived.delete"),
+    body: t("thread.deleteBody"),
+    action: t("thread.delete"),
     destructive: true,
+  }, async () => {
+    const deleted = await deleteThread(thread);
+    worktree = deleted.id;
+    return deleted;
   });
-  if (!ok) return;
-  const deleted = await deleteThread(thread);
-  if (!deleted.ok) {
-    report(deleted);
-    return;
-  }
-  const worktree = deleted.id;
-  if (!worktree) return;
-  const remove = await askConfirm({
+  const path = worktree;
+  if (choice === "cancel" || !path) return;
+  await confirmAndRun({
     title: t("worktree.alsoRemove"),
-    target: { icon: "branch", name: worktree },
+    target: { icon: "branch", name: path },
     body: t("worktree.alsoRemoveHint"),
     action: t("worktree.remove"),
     destructive: true,
-  });
-  if (!remove) {
-    showToast(() => t("worktree.keptAfterDelete"));
-    return;
-  }
-  const removed = await removeWorktree(worktree, thread.envId);
-  if (removed?.outcome !== "removed") {
-    showToast(() => removed?.detail || protectionText(removed?.reason) || t("worktree.operationFailed"), { tone: "error" });
-  }
+  }, async () => {
+    const removed = await removeWorktree(path, thread.envId);
+    if (removed?.outcome === "removed") return { ok: true };
+    return { ok: false, detail: removed?.detail || protectionText(removed?.reason) || null };
+  }, (_, detail) => detail || t("worktree.operationFailed"));
 }
 
 export function finishWorkspaceRename(project: ProjectView, value: string | null) {
@@ -94,12 +88,11 @@ export function finishWorkspaceRename(project: ProjectView, value: string | null
 }
 
 export async function removeWorkspace(project: ProjectView) {
-  const ok = await askConfirm({
+  await confirmAndRun({
     title: t("settings.workspace.removeTitle"),
     target: { icon: "folder", name: project.name },
     body: tn("settings.workspace.removeBody", allThreadsOf(project).length),
     action: t("settings.workspace.remove"),
     destructive: true,
-  });
-  if (ok) reportAsync(removeProject(project));
+  }, () => removeProject(project));
 }

@@ -123,7 +123,7 @@ family = "navigation"
 
 [[icon]]
 name = "reply"
-meaning = "带回主对话"
+meaning = "带回主对话或放回原处"
 family = "navigation"
 
 [[icon]]
@@ -144,7 +144,7 @@ micro = true
 
 [[icon]]
 name = "check"
-meaning = "已选中"
+meaning = "已选中或完成"
 family = "action"
 micro = true
 
@@ -161,16 +161,6 @@ family = "action"
 [[icon]]
 name = "trash"
 meaning = "删除"
-family = "action"
-
-[[icon]]
-name = "archive"
-meaning = "归档"
-family = "action"
-
-[[icon]]
-name = "unarchive"
-meaning = "取消归档"
 family = "action"
 
 [[icon]]

@@ -16,7 +16,7 @@ export function EnvironmentEditor(props: { values: Variables; disabled?: boolean
   const add = () => {
     const name = key().trim();
     if (!valid(name)) {
-      report({ ok: false, code: "invalidParams" });
+      report({ ok: false }, () => t("settings.agent.envKeyInvalid"));
       return;
     }
     props.save([...props.values, { key: name, value: value() }]);
@@ -26,7 +26,7 @@ export function EnvironmentEditor(props: { values: Variables; disabled?: boolean
   };
   const replace = (name: string, change: Partial<Variables[number]>) => {
     if (change.key !== undefined && change.key !== name && !valid(change.key)) {
-      report({ ok: false, code: "invalidParams" });
+      report({ ok: false }, () => t("settings.agent.envKeyInvalid"));
       return;
     }
     props.save(props.values.map((pair) => pair.key === name ? { ...pair, ...change } : pair));

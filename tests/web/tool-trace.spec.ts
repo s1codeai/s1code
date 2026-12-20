@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { archiveThread, openSegments, pickScenario, startScenario, topmostWorked } from "./scenarios";
+import { markDone, openSegments, pickScenario, startScenario, topmostWorked } from "./scenarios";
 
 async function selectedChat(page: Page) {
   const row = page.getByTestId("sidebar").locator('[data-testid^="thread-thr_"][aria-selected="true"]');
@@ -492,7 +492,7 @@ test("tool rows stay neutral under the pointer and a chat that fits shows no edg
     await expect(worked).toHaveAttribute("aria-expanded", "false");
     for (const edge of ["fade-top", "fade-bottom"]) await expect(page.getByTestId(edge)).toHaveCSS("opacity", "0");
   } finally {
-    await archiveThread(page, title);
+    await markDone(page, title);
   }
 });
 

@@ -2,9 +2,9 @@ import { platform } from "nsh";
 import { Application, isAvailable, Tray } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { desktopText } from "../../i18n/locale";
+import { signal } from "nsh";
 import { task, watch } from "../../lib/reactive";
-import { askConfirm } from "../../shared/confirm";
-import { reportAsync } from "../../shared/feedback";
+import { confirmAndRun } from "../../shared/confirm";
 import { stopLocalForQuit } from "../../store/environments";
 import { localOnline } from "../../store/session";
 import { currentDaemonInfo } from "../settings/daemon";
@@ -18,24 +18,28 @@ function canStopLocal() {
 
 export const quitApp = () => Application.quit();
 
-const stopAndQuit = task(async () => {
-  await reportAsync(stopLocalForQuit().then((result) => {
-    if (result.ok) quitApp();
-    return result;
-  }));
-});
+const stopping = signal(false);
 
 export const quitCompletely = task(async () => {
   if (!canStopLocal()) return;
   const daemon = currentDaemonInfo();
-  const confirmed = await askConfirm({
+  await confirmAndRun({
     title: t("desktop.quitAllTitle"),
     target: { icon: "laptop", name: desktopText("settings.env.thisMac") },
     body: t("desktop.quitAllBody"),
     action: t("desktop.quitAll"),
     destructive: true,
+  }, async () => {
+    if (!canStopLocal() || currentDaemonInfo() !== daemon) return { ok: true };
+    stopping.set(true);
+    try {
+      const result = await stopLocalForQuit();
+      if (result.ok) quitApp();
+      return result;
+    } finally {
+      stopping.set(false);
+    }
   });
-  if (confirmed && canStopLocal() && currentDaemonInfo() === daemon) await stopAndQuit();
 });
 
 export function installTray(show: () => void) {
@@ -45,7 +49,7 @@ export function installTray(show: () => void) {
     quit: t("desktop.quit"),
     stop: t("desktop.quitAll"),
     available: canStopLocal(),
-    stopping: stopAndQuit.busy(),
+    stopping: stopping(),
     busy: quitCompletely.busy(),
   }), (state) => {
     Tray.set({

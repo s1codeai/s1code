@@ -3,7 +3,7 @@ import { openSeededThread } from "./checkout";
 import { startPeer } from "./daemon";
 import { hostThatLeaves } from "./outage";
 import { newChatOn, openEnvironments } from "./pairing";
-import { archiveThread, deleteThread, pendingChats, startScenario } from "./scenarios";
+import { markDone, deleteThread, pendingChats, startScenario } from "./scenarios";
 
 const waiting = "Waiting for connection";
 
@@ -65,7 +65,7 @@ test("a message written while the host is away leaves once when it is back", asy
   await expect.poll(() => sent).toEqual([text]);
   await expect(chat.getByTestId(/^delivery-/)).toHaveCount(0);
   await expect(bubble).toHaveCount(1);
-  await archiveThread(page, title);
+  await markDone(page, title);
 });
 
 test("a message cut off on its way cannot be taken back and arrives once when the host returns", async ({ page }) => {
@@ -91,7 +91,7 @@ test("a message cut off on its way cannot be taken back and arrives once when th
   await expect(chat.getByTestId(/^delivery-/)).toHaveCount(0);
   await expect(chat.getByTestId(/^bubble-text-/).filter({ hasText: text, visible: true })).toHaveCount(1);
   expect(new Set(sent).size).toBe(1);
-  await archiveThread(page, title);
+  await markDone(page, title);
 });
 
 test("a chat waiting for a paired host goes away when that host is removed", async ({ page }) => {

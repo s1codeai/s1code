@@ -3,16 +3,15 @@ import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { visibleTimer } from "../../lib/windowFocus";
-import { canWriteSourceControl, environmentOf, isLive, isOnline, LOCAL, rootOf, workspacesIn } from "../../store/session";
+import { canWriteSourceControl, isLive, isOnline, rootOf } from "../../store/session";
 import { currentThread } from "../../store/selection";
 import type { ThreadView, GitActionInfoView, GitActionProgressView, GitActionView, GitPullResultView, GitPullStatus, GitQuickAction, GitStackedActionOptions } from "../../store/types";
 import { gitActionInfo, gitCommitMessage, gitDiff, gitProgress, gitPull, gitRunStackedAction, newGitActionId, onGitAutoPull, onGitProgress } from "../../store/workbench";
 import type { IconName } from "../../ui/icons";
-import { showToast } from "../../ui/Toast";
 import { askChoice, askConfirm } from "../../shared/confirm";
 import { openPullRequest, openWorkbench } from "../../shared/panes";
 import { failureText } from "../../shared/failures";
-import { environmentName, shortPath, shortRef } from "../../shared/names";
+import { shortPath, shortRef } from "../../shared/names";
 import { availableCheckout, gitInfoRevision, refreshGit, refreshGitState } from "./git";
 import { canOpenBranchPicker, openBranchPicker } from "./BranchPicker";
 import { requestDiffScope } from "./diff";
@@ -84,18 +83,9 @@ export function errorText(result: GitActionView): string {
 
 type ActionFeedback = { title: () => string; description?: () => string };
 
-type PulledProject = { name: string; env?: string };
-
-function pulledTitle(project?: PulledProject) {
-  if (!project) return t("git.action.pulled");
-  return project.env
-    ? t("git.action.autoPulledOn", { project: project.name, env: project.env })
-    : t("git.action.autoPulled", { project: project.name });
-}
-
-const pullFeedback: Record<GitPullStatus, (result: GitPullResultView, project?: PulledProject) => ActionFeedback> = {
-  pulled: ({ refName, upstreamRef }, project) => ({
-    title: () => pulledTitle(project),
+const pullFeedback: Record<GitPullStatus, (result: GitPullResultView) => ActionFeedback> = {
+  pulled: ({ refName, upstreamRef }) => ({
+    title: () => t("git.action.pulled"),
     description: () => upstreamRef
       ? t("git.action.pulledFrom", { ref: refName, upstream: upstreamRef })
       : t("git.action.pulledFromUpstream", { ref: refName }),
@@ -106,14 +96,7 @@ const pullFeedback: Record<GitPullStatus, (result: GitPullResultView, project?: 
 export function trackAutoPull() {
   watch(isLive, (live) => {
     if (!live) return;
-    return onGitAutoPull((envId, { projectId, result }) => {
-      const project = workspacesIn(envId).find((workspace) => workspace.projectId === projectId);
-      const pulled = project && {
-        name: project.name,
-        env: envId === LOCAL ? undefined : environmentName(environmentOf(envId), envId),
-      };
-      const feedback = pullFeedback[result.status](result, pulled);
-      showToast(feedback.title, { tone: "success", detail: feedback.description, key: `auto-pull:${envId}/${projectId}` });
+    return onGitAutoPull((envId, { projectId }) => {
       const thread = currentThread();
       if (thread?.envId === envId && thread.projectId === projectId && !thread.worktreePath) refreshGitState(thread);
     });
@@ -188,6 +171,15 @@ export function createGitActions(thread: () => ThreadView) {
     if (!isCurrent(key)) return;
     feedback.set({ key, value });
     successTimer.after(10_000, () => feedback.set(null));
+  };
+  const refusal = signal<{ key: string; text: () => string } | null>(null);
+  const failure = () => refusal()?.key === checkoutKey() && online() ? refusal()?.text() : undefined;
+  const showFailure = (key: string, outcome: GitActionView) => {
+    if (isCurrent(key)) refusal.set({ key, text: () => errorText(outcome) });
+  };
+  const clearFeedback = () => {
+    feedback.set(null);
+    refusal.set(null);
   };
   const running = signal<{ key: string; action: GitQuickAction } | null>(null);
   const runningAction = () => running()?.key === checkoutKey() ? running()?.action : undefined;
@@ -314,7 +306,7 @@ export function createGitActions(thread: () => ThreadView) {
   const runAction = async (changed: Checkout, options: Omit<GitStackedActionOptions, "cwd" | "projectId" | "actionId">) => {
     const { key } = changed;
     if (!isCurrent(key)) return null;
-    feedback.set(null);
+    clearFeedback();
     startRunning(key, options.action);
     const actionId = startProgress() ?? "";
     const outcome = await gitRunStackedAction(changed.thread, { ...options, actionId, cwd: changed.cwd });
@@ -330,9 +322,7 @@ export function createGitActions(thread: () => ThreadView) {
         description: pr.created ? undefined : () => pr.title,
       });
       openPullRequest(changed.thread, pr);
-    } else if (outcome.ok && options.action === "commit" && !outcome.commitSha) {
-      if (isCurrent(key)) showToast(() => t("git.action.error.noChanges"));
-    } else if (outcome.ok) {
+    } else if (outcome.ok && (options.action !== "commit" || outcome.commitSha)) {
       const subject = outcome.message;
       const upstream = outcome.upstreamBranch;
       showSuccess(key, {
@@ -389,10 +379,7 @@ export function createGitActions(thread: () => ThreadView) {
       if (!await confirmPush(pushed, outcome.branch)) return;
       outcome = await publishWithConfirmation(action, pushed, current.branch, true);
     }
-    if (outcome && !outcome.ok) {
-      const failure = outcome;
-      showToast(() => errorText(failure), { tone: "error" });
-    }
+    if (outcome && !outcome.ok) showFailure(pushed.key, outcome);
   };
 
   const executeCommit = async (dialog: CommitTarget, options: CommitOptions) => {
@@ -404,7 +391,7 @@ export function createGitActions(thread: () => ThreadView) {
       const branch = outcome.committedBranch;
       if (!branch) {
         if (target()) result.set(outcome);
-        else showToast(() => errorText(outcome), { tone: "error" });
+        else showFailure(key, outcome);
         return;
       }
       const nextAction = action === "commitPushPr" ? "createPr" : "push";
@@ -486,12 +473,12 @@ export function createGitActions(thread: () => ThreadView) {
       const pulled = thread();
       const key = checkoutKey();
       if (!isCurrent(key)) return;
-      feedback.set(null);
+      clearFeedback();
       startRunning(key, action);
       const outcome = await gitPull(pulled);
       refreshAfterMutation(pulled, key);
       if (!outcome.ok) {
-        showToast(() => errorText(outcome), { tone: "error" });
+        showFailure(key, outcome);
       } else if (outcome.pull) {
         showSuccess(key, pullFeedback[outcome.pull.status](outcome.pull));
       }
@@ -510,6 +497,7 @@ export function createGitActions(thread: () => ThreadView) {
     runningAction,
     elapsed,
     success,
+    failure,
     target,
     dialogInfo,
     files,

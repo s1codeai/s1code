@@ -10,7 +10,6 @@ import { Icon } from "../../ui/Icon";
 import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
 import { errorStatus, StatusLine } from "../../ui/Status";
-import { showToast } from "../../ui/Toast";
 import { defaultDeviceName, pairRequest, receivePairingLinks } from "./actions";
 
 type Preview = PairingPreview & { attemptId: string };
@@ -82,11 +81,8 @@ export function PairDialogHost() {
       error.set(failureText(result.code));
       return;
     }
-    const name = attempt.label ?? attempt.origin ?? "";
-    const added = route();
     preview.set(null);
     pairRequest.set(null);
-    showToast(() => (added ? t("remote.route.added", { name }) : t("remote.pair.connected", { name })), { tone: "success" });
   });
   const busy = connect.busy;
   const back = () => {

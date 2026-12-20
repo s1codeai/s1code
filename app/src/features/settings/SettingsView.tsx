@@ -17,7 +17,6 @@ import { settingsTarget, setSettingsTarget } from "../environments/target";
 import { shortcuts } from "../../shared/shortcuts";
 import { setSettingsOpen, settingsPage, showWorktreeSettingsFirst, usageSettingsFocus, type SettingsPage } from "../../shared/dialogs";
 import { AboutPage, aboutRows } from "./pages/About";
-import { ArchivedPage, archivedRows } from "./pages/Archived";
 import { BrowserPage, browserSettingsPage, browserSettingsRows } from "./pages/Browser";
 import { ChatPage, chatRows } from "./pages/Chat";
 import { DiffsPage, diffSettingsPage, diffSettingsRows } from "./pages/Diffs";
@@ -77,7 +76,6 @@ const sections: Section[] = [
   { page: "diffs", group: "code", icon: "diff", label: diffSettingsPage.label, rows: diffSettingsRows, view: () => <DiffsPage /> },
   { page: "environment", group: "connections", icon: "laptop", label: settingText("settings.page.environment").label, rows: environmentRows, view: () => <EnvironmentPage /> },
   { page: "sharing", group: "connections", icon: "shield", label: settingText("settings.page.sharing").label, rows: sharingRows, view: () => <SharingPage /> },
-  { page: "archived", group: "more", icon: "archive", label: settingText("settings.page.archived").label, rows: archivedRows, view: () => <ArchivedPage /> },
   { page: "about", group: "more", icon: "info", label: settingText("settings.page.about").label, rows: aboutRows, view: () => <AboutPage /> },
 ];
 

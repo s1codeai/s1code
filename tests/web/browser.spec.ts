@@ -67,7 +67,7 @@ test("agent browser sources are explicit, removable and keep the connected brows
   await expect(id("browser-runtime-action")).toContainText("Download");
   await choose("connected");
   await expect(id("browser-connection-risk")).toContainText("every site signed in");
-  expect(await id("toast-icon-error").count()).toBe(0);
+  expect(await id("setting-browser-source-failed").count()).toBe(0);
   const entry = id("browser-source-input").locator("input");
   await entry.fill("http://example.org:9222");
   await id("browser-test").click();

@@ -9,7 +9,6 @@ import { Checkbox } from "../../ui/Checkbox";
 import { Dialog } from "../../ui/Dialog";
 import { SettingCard, SettingRow } from "../../ui/Setting";
 import { Switch } from "../../ui/Switch";
-import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
 import { StatusLine } from "../../ui/Status";
 import { openAccount } from "./Account";
@@ -61,7 +60,6 @@ export function ConnectSetupDialog() {
           return;
         }
       }
-      showToast(() => t("connect.setup.enabled"), { tone: "success" });
     }
     step.set("devices");
   });

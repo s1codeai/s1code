@@ -15,6 +15,7 @@ import { carryIntoDraft, dropFlow, flowKey, flowText, pendingQuestion } from "./
 import { createQuestionFlow } from "./questionFlow";
 import { QuestionActions, QuestionDock } from "./QuestionDock";
 import { report, reportAsync } from "../../shared/feedback";
+import { pressedSlot } from "../../ui/failure";
 import { agentName, workspaceName } from "../../shared/names";
 import { hideWorkbench } from "../../shared/panes";
 import { draftAttachments, draftOf, draftsChanged, setDraft, threadDraftKey } from "../../shared/drafts";
@@ -27,7 +28,7 @@ import { pendingSecret, SecretDock } from "./SecretDock";
 import { pendingModel, selectNextModel } from "./pickerState";
 import { ComposerBar } from "./ComposerBar";
 import { armFresh, disarmFresh, freshArm, isClearCommand } from "./fresh";
-import { branchChip, machineChip, waitingChip, worktreeChip } from "./noticeChips";
+import { branchChip, draftsChip, machineChip, waitingChip, worktreeChip } from "./noticeChips";
 import { ModelPicker, type PickerPanel } from "./ModelPicker";
 import { BranchStatus } from "../workbench/BranchPicker";
 import { PlaceLabel } from "./PlaceLabel";
@@ -274,7 +275,8 @@ export function Composer(props: { opening?: { draftKey: string; focus: boolean; 
     const side = scope === mainScope ? sideQuestion(text) : null;
     try {
       if (side !== null) {
-        void askInSideChat(side).catch(() => report({ ok: false }));
+        const slot = pressedSlot();
+        void askInSideChat(side).catch(() => report({ ok: false }, failureText, slot));
         return;
       }
       if (threadId && isClearCommand(text)) {
@@ -340,7 +342,7 @@ export function Composer(props: { opening?: { draftKey: string; focus: boolean; 
     if (environment && (environment.state === "warning" || down)) return [environment];
     if (down) return [];
     const asks = docked() ? [] : [questionChip(), sideApprovalChip(), main ? waiting.chip() : undefined, main ? userActionChip() : undefined];
-    return [environment, ...asks, worktree(), docked() ? undefined : drift()].filter((chip) => chip !== undefined);
+    return [environment, ...asks, worktree(), docked() ? undefined : drift(), draftsChip(id("drafts-notice"))].filter((chip) => chip !== undefined);
   });
   const fresh = () => !requests.currentId() && freshArm(scope.threadId()) !== undefined;
   cleanup(() => scope.noticeRoom.set(0));

@@ -8,16 +8,19 @@ import { pendingTerminalInput, terminalClose, terminalFeed, terminalResize, term
 import { Button } from "../../../ui/Button";
 import { Terminal } from "../../../ui/Terminal";
 import { Txt } from "../../../ui/Txt";
-import { report, reportAsync } from "../../../shared/feedback";
+import { failureText } from "../../../shared/failures";
+import { reportAsync } from "../../../shared/feedback";
 
 export const supportsLogin = (kind: AgentKind) => kind !== "acp" && kind !== "dsh" && kind !== "fake";
 
 export function ProviderLogin(props: { id: string; kind: AgentKind; label?: string; autoStart?: boolean; onRunning?: (running: boolean) => void; onClose?: () => void }) {
   const active = signal<string | null>(null);
   const exit = signal<number | null>(null);
+  const failure = signal<FailureCode | null>(null);
   const launch = () => {
     if (active()) return;
     exit.set(null);
+    failure.set(null);
     active.set(env());
     props.onRunning?.(true);
   };
@@ -34,7 +37,8 @@ export function ProviderLogin(props: { id: string; kind: AgentKind; label?: stri
   return (
     <View class="gap-2">
       <If when={supportsLogin(props.kind)} else={<Txt tone="3">{props.kind === "dsh" ? t("settings.provider.deepSeekAuth") : t("settings.provider.externalAuth")}</Txt>}>
-        <If when={active()} else={<View class="flex-row"><Button icon="terminal" variant="outline" label={props.label ?? t("settings.provider.signIn")} onPress={launch} /></View>}>
+        <If when={active()} else={<View class="flex-row"><Button icon="terminal" variant="outline" label={props.label ?? t("settings.provider.signIn")}
+          failed={failure() ? failureText(failure()) : undefined} onPress={launch} /></View>}>
           {(envId) => (
             <>
               <If when={props.kind === "pi"}>
@@ -44,7 +48,7 @@ export function ProviderLogin(props: { id: string; kind: AgentKind; label?: stri
                 onError={(code) => {
                   active.set(null);
                   props.onRunning?.(false);
-                  report({ ok: false, code });
+                  failure.set(code);
                 }} onExit={(code) => {
                   exit.set(code ?? -1);
                   props.onRunning?.(false);

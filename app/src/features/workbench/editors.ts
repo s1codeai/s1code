@@ -7,7 +7,6 @@ import type { ThreadView, EditorKind, EditorView } from "../../store/types";
 import { editorList, editorOpen } from "../../store/workbench";
 import { reportAsync, reveal } from "../../shared/feedback";
 import { absolutePath, environmentOf, LOCAL, localOnline, rootOf } from "../../store/session";
-import { showToast } from "../../ui/Toast";
 
 const editorLabels: Record<EditorKind, () => string> = {
   cursor: () => t("editor.cursor"),
@@ -126,10 +125,7 @@ function openRemote(thread: ThreadView, kind: EditorKind | undefined, path: stri
   const choices = editorChoicesFor(thread);
   const chosen = choices.find((editor) => editor.kind === (kind ?? preferred())) ?? choices[0];
   const scheme = chosen ? remoteSchemes[chosen.kind] : null;
-  if (!ssh || !chosen || !scheme) {
-    showToast(() => (ssh ? t("editor.noRemoteEditor") : t("editor.noSsh")), { tone: "error" });
-    return;
-  }
+  if (!ssh || !chosen || !scheme) return;
   void openUrl(remoteUrl(scheme, ssh, path ? absolutePath(thread, path) : (rootOf(thread) ?? ""), path !== undefined));
 }
 

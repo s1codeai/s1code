@@ -71,12 +71,12 @@ pub(super) async fn prepare(
     if id.update_id.is_empty() {
         return Err(Problem::InvalidReply);
     }
-    core::wait_for_desktop_update(
+    core::wait_for_desktop_phase(
         observations(|| observation(env)),
         nsh_core::element::timer(DESKTOP_PREPARE_TIMEOUT),
         epoch,
         &id,
-        core::DesktopUpdateWait::Phase(Phase::Ready),
+        Phase::Ready,
     )
     .await?;
     Ok(id)
@@ -94,12 +94,13 @@ pub(super) async fn commit(env: &str, id: DesktopUpdateId, target: &str) -> Resu
             ) => {}
         Err(error) => return Err(error.into()),
     }
-    core::wait_for_desktop_update(
+    core::wait_for_desktop_version(
         observations(|| observation(env)),
         nsh_core::element::timer(core::RECONNECT_TIMEOUT),
+        || nsh_core::element::timer(DESKTOP_INSTALL_TIMEOUT),
         epoch,
         &id,
-        core::DesktopUpdateWait::Version(target),
+        target,
     )
     .await
 }
@@ -293,12 +294,12 @@ async fn drive(epoch: u64, update: &DesktopUpdateState) -> Result<(), Failure> {
         update_id: update.update_id.clone(),
     };
     host_stage(epoch, update, DESKTOP_READY_TTL, async {
-        core::wait_for_desktop_update(
+        core::wait_for_desktop_phase(
             observations(|| observation(LOCAL)),
             std::future::pending(),
             epoch,
             &id,
-            core::DesktopUpdateWait::Phase(Phase::Installing),
+            Phase::Installing,
         )
         .await
         .map_err(|error| operation_failure(error, Failure::InstallFailed))

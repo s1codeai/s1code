@@ -1530,9 +1530,17 @@ impl Client {
         actions::done(actions::edit_thread(&env_id, &params).await)
     }
 
-    pub async fn set_archived(env_id: String, thread_id: String, archived: bool) -> ActionResult {
+    pub async fn set_done(env_id: String, thread_id: String, done: bool) -> ActionResult {
+        let id = ThreadId::from_raw(thread_id.clone());
+        let archived = crate::state::with_store(&env_id, |store| {
+            store
+                .env()
+                .thread(&id)
+                .is_some_and(|thread| thread.archived)
+        });
         let params = ThreadUpdateParams {
-            archived: Some(archived),
+            settled: Some(done),
+            archived: (!done && archived == Some(true)).then_some(false),
             ..thread_patch(thread_id)
         };
         actions::done(actions::edit_thread(&env_id, &params).await)

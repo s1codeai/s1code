@@ -15,6 +15,7 @@ import {
   onWorktreeCleanupIn,
 } from "../../../store/worktrees";
 import type {
+  ActionResult,
   ManagedWorktreeView,
   WorktreeRemovalView,
   WorktreeCacheReportView,
@@ -30,9 +31,9 @@ import { settingsTarget } from "../../environments/target";
 import { settingText, Target } from "../rows";
 import { Txt } from "../../../ui/Txt";
 import { VirtualRows } from "../../../ui/VirtualRows";
-import { showToast } from "../../../ui/Toast";
-import { askConfirm } from "../../../shared/confirm";
-import { reveal } from "../../../shared/feedback";
+import { pressedSlot, type FailureSlot } from "../../../ui/failure";
+import { confirmAndRun } from "../../../shared/confirm";
+import { report, reveal, type FailureWording } from "../../../shared/feedback";
 import { focusedWorktree, setSettingsOpen } from "../../../shared/dialogs";
 import { shortRef, threadTitle } from "../../../shared/names";
 import { protectionText } from "../worktreeProtection";
@@ -130,7 +131,7 @@ function MachineWorktrees(props: { envId: string }) {
   const listStatus = signal<"loading" | "ready" | "error">("loading");
   const operation = task((action: () => Promise<void>) => action());
   const busy = operation.busy;
-  const failed = () => showToast(() => t("worktree.operationFailed"), { tone: "error" });
+  const failed = (slot: FailureSlot | null) => report({ ok: false }, () => t("worktree.operationFailed"), slot);
   const groups = computed(() => {
     const focused = focusedWorktree();
     const current = listed()?.groups ?? [];
@@ -166,14 +167,16 @@ function MachineWorktrees(props: { envId: string }) {
   });
 
   const run = () => operation(async () => {
-    if (!await runWorktreeCleanup(envId)) failed();
+    const slot = pressedSlot();
+    if (!await runWorktreeCleanup(envId)) failed(slot);
     await refresh();
   });
 
   const clearCaches = (path?: string, projectId?: string) => operation(async () => {
-    const report = await clearWorktreeCaches(envId, path, projectId);
-    if (report) cacheReport.set(report);
-    else failed();
+    const slot = pressedSlot();
+    const cleared = await clearWorktreeCaches(envId, path, projectId);
+    if (cleared) cacheReport.set(cleared);
+    else failed(slot);
     await refresh();
   });
 
@@ -192,27 +195,31 @@ function MachineWorktrees(props: { envId: string }) {
     const reviewed = entries();
     if (!pending || pending.results || !reviewed || !canRemove()) return;
     await operation(async () => {
+      const slot = pressedSlot();
       const results = await removeBulkWorktrees(envId, pending.projectId, reviewed);
       if (results && bulk() === pending) bulk.set({ ...pending, results });
-      else failed();
+      else failed(slot);
       await refresh();
     });
   };
 
   const remove = (entry: ManagedWorktreeView) => operation(async () => {
-    const confirmed = entry.removalIncomplete || await askConfirm({
+    const slot = pressedSlot();
+    const wording: FailureWording = (_, detail) => detail || t("worktree.operationFailed");
+    const run = async (): Promise<ActionResult> => {
+      const result = await removeWorktree(entry.path, envId);
+      await refresh();
+      if (result?.outcome === "removed") return { ok: true };
+      return { ok: false, detail: result?.detail || protectionText(result?.reason) || null };
+    };
+    if (entry.removalIncomplete) return report(await run(), wording, slot);
+    await confirmAndRun({
       title: t("worktree.removeTitle"),
       target: { icon: "folder", name: entry.path },
       body: t("worktree.removeHint"),
       action: t("worktree.remove"),
       destructive: true,
-    });
-    if (!confirmed) return;
-    const result = await removeWorktree(entry.path, envId);
-    if (!result) failed();
-    else if (result.detail) showToast(() => result.detail ?? t("worktree.operationFailed"), { tone: "error" });
-    else if (result.reason) showToast(() => protectionText(result.reason) ?? t("worktree.operationFailed"), { tone: "error" });
-    await refresh();
+    }, run, wording);
   });
 
   const budgetReport = () => {
@@ -299,14 +306,14 @@ function MachineWorktrees(props: { envId: string }) {
           )}
         </If>
       </Dialog>
-      <If when={cacheReport()}>{(report) => <CacheReport report={report()} />}</If>
+      <If when={cacheReport()}>{(shown) => <CacheReport report={shown()} />}</If>
       <If when={listed()?.buildCacheDirectories.length}>
         <SettingGroup><SettingRow title={t("worktree.cache.directoryTitle")} description={t("worktree.cache.directories", {
           directories: listed()?.buildCacheDirectories.join(", ") ?? "",
         })} /></SettingGroup>
       </If>
       <CleanupRules envId={envId} busy={busy()} run={() => void run()} />
-      <If when={worktreeCleanupReport() ?? listed()?.lastRun}>{(report) => <CleanupReport report={report()} />}</If>
+      <If when={worktreeCleanupReport() ?? listed()?.lastRun}>{(shown) => <CleanupReport report={shown()} />}</If>
       <If when={budgetReport()}>
         {(budget) => <BudgetReport budget={budget()} />}
       </If>

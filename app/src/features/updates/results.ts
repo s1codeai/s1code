@@ -1,22 +1,38 @@
 import { signal } from "nsh";
 import { t } from "nsh/i18n";
 import { later } from "../../lib/timers";
-import { joinParts, tn } from "../../i18n/format";
-import { dismissUpdates, onUpdateRunFinished, type AppUpgrade } from "../../store/updates";
+import { tn } from "../../i18n/format";
+import { dismissUpdates, onUpdateRunFinished, onUpdateRunStarted, updates, type AppUpgrade } from "../../store/updates";
 import type { UpdateRunView } from "../../store/types";
-import { showToast } from "../../ui/Toast";
 import { updateFailure, updateMachineName } from "./presentation";
 
-export const justUpdated = signal(false);
-let clearSuccess: (() => void) | undefined;
+export type UpdatedNotice = { label: () => string; version?: string; notes?: string };
+export type WhatsNew = { version?: string; notes: string };
 
-function markUpdated() {
-  clearSuccess?.();
-  justUpdated.set(true);
-  clearSuccess = later(1500, () => justUpdated.set(false));
+const NOTICE_TIME = 6000;
+export const updatedNotice = signal<UpdatedNotice | null>(null);
+export const whatsNew = signal<WhatsNew | null>(null);
+let expire: (() => void) | undefined;
+
+export function dismissUpdated() {
+  expire?.();
+  expire = undefined;
+  updatedNotice.set(null);
 }
 
-export const failureToast = "update-failure";
+function announceUpdated(notice: UpdatedNotice) {
+  dismissUpdated();
+  const notes = notice.notes?.trim() || undefined;
+  updatedNotice.set({ ...notice, notes });
+  if (!notes) expire = later(NOTICE_TIME, dismissUpdated);
+}
+
+export function openWhatsNew() {
+  const notice = updatedNotice();
+  if (!notice?.notes) return;
+  whatsNew.set({ version: notice.version, notes: notice.notes });
+  dismissUpdated();
+}
 
 export function runFailures(run: UpdateRunView): string[] {
   const machines = run.machines.flatMap((row) => {
@@ -31,9 +47,8 @@ export function runFailures(run: UpdateRunView): string[] {
   return [...machines, ...app];
 }
 
-function runResult(run: UpdateRunView): string {
-  if (run.failed) return run.agentsUpdated || run.daemonsUpdated || run.desktopsUpdated ? t("updates.partial") : t("updates.progress.failed");
-  if (run.appTarget) return t("updates.appInstalled", { version: run.appTarget });
+function installedLabel(run: UpdateRunView): string {
+  if (run.appTarget) return t("updates.updatedTo", { version: run.appTarget });
   const environments = run.desktopsUpdated + run.daemonsUpdated;
   if (run.agentsUpdated && environments) {
     return t("updates.resultMixed", {
@@ -41,34 +56,28 @@ function runResult(run: UpdateRunView): string {
       environments: tn("updates.resultEnvironments", environments),
     });
   }
-  if (run.agentsUpdated) return t("updates.resultUpdated", { targets: tn("updates.resultAgents", run.agentsUpdated) });
-  if (environments) return t("updates.resultUpdated", { targets: tn("updates.resultEnvironments", environments) });
-  return run.detached ? t("updates.detached") : t("updates.nothingInstalled");
+  return t("updates.resultUpdated", {
+    targets: run.agentsUpdated ? tn("updates.resultAgents", run.agentsUpdated) : tn("updates.resultEnvironments", environments),
+  });
 }
 
 export function announceUpgrade(upgrade: AppUpgrade) {
   if (!upgrade.verified) {
-    showToast(() => t("updates.failure.wrongAppVersion"), { tone: "error" });
+    console.error("The app restarted without the expected version", upgrade.version);
     return;
   }
-  showToast(() => t("updates.appInstalled", { version: upgrade.version }), { tone: "success" });
-  if (!upgrade.failed) {
-    markUpdated();
-    return;
-  }
-  const detail = upgrade.failures.length ? () => joinParts(upgrade.failures) : undefined;
-  showToast(() => t("updates.partial"), { key: failureToast, tone: "error", detail });
+  announceUpdated({ label: () => t("updates.updatedTo", { version: upgrade.version }), version: upgrade.version, notes: upgrade.notes });
+  if (upgrade.failed) console.error("The update finished with failures", upgrade.failures);
 }
 
 export function watchUpdateResults() {
+  onUpdateRunStarted(dismissUpdated);
   onUpdateRunFinished((run) => {
-    if (run.failed) {
-      showToast(() => runResult(run), { key: failureToast, tone: "error", detail: () => joinParts(runFailures(run)) });
-      return;
+    if (run.failed) return;
+    if (run.appTarget || run.agentsUpdated || run.daemonsUpdated || run.desktopsUpdated) {
+      const notes = run.appTarget ? updates().appNotes : undefined;
+      announceUpdated({ label: () => installedLabel(run), version: run.appTarget ?? undefined, notes: notes ?? undefined });
     }
-    const installed = run.agentsUpdated || run.daemonsUpdated || run.desktopsUpdated || run.appTarget;
-    if (installed) markUpdated();
-    showToast(() => runResult(run), { tone: installed ? "success" : "info" });
     dismissUpdates();
   });
 }

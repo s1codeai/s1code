@@ -10,6 +10,7 @@ function thread(threadId: string, parentThreadId: string | undefined, extra: Par
     status: "idle",
     busy: false,
     archived: false,
+    settled: false,
     creationSource: "mcp",
     createdAt: Number(threadId.replace(/\D/g, "") || 0),
     ...extra,

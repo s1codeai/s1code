@@ -65,13 +65,13 @@ async function runningChats(page: Page, title: string) {
   return result?.threads.filter((thread) => thread.title === title && ["running", "waiting_approval"].includes(thread.status));
 }
 
-export async function archiveThread(page: Page, title: string) {
+export async function markDone(page: Page, title: string) {
   const row = threadRow(page, title);
+  const message = "a chat that is still running cannot be marked done, stop it or delete it instead";
+  await expect.poll(() => runningChats(page, title), { message }).toEqual([]);
   await row.click({ button: "right" });
   await page.getByTestId("thread-menu-archive").click();
   await expect(row).toHaveCount(0);
-  const message = "an archived chat that keeps running blocks its checkout for later specs, delete it instead";
-  await expect.poll(() => runningChats(page, title), { message }).toEqual([]);
 }
 
 export async function deleteThread(page: Page, title: string) {

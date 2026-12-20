@@ -1,4 +1,5 @@
 import { SidebarUpdate } from "../updates/SidebarUpdate";
+import { UpdatedStrip } from "../updates/Updated";
 import { cleanup, lifecycle, signal, View, Scroll } from "nsh";
 import { t } from "nsh/i18n";
 import { allThreads, source, threadKey } from "../../store/session";
@@ -26,6 +27,7 @@ import { hiddenNavigationEntries, keepOrderWhileRenaming, markSeen, passesFilter
 import { rowsMayMove, setListOrigin } from "./shiftGuard";
 import { rowMotion } from "../../ui/motion";
 import { ChatsSection, strayUnsent, UnsentRow, WorkspaceSection } from "./WorkspaceSection";
+import { DoneSection } from "./DoneSection";
 import { shortcuts } from "../../shared/shortcuts";
 import { scrollbarTheme } from "../../ui/scrollbar";
 import { scrollEdges } from "../../ui/scrollEdges";
@@ -43,7 +45,7 @@ function Pinned() {
   return (
     <If when={rows().length > 0}>
       <View onLayout={rowsMayMove}>
-        <SectionHeader label={t("sidebar.pinned")} open={pinnedOpen()} testID="pinned-toggle" onToggle={() => pinnedOpen.set(!pinnedOpen())} />
+        <SectionHeader label={t("sidebar.pinned")} open={pinnedOpen()} count={rows().length} testID="pinned-toggle" onToggle={() => pinnedOpen.set(!pinnedOpen())} />
         <SectionBody open={pinnedOpen()} count={rows().length} flow={flow}>
           <VirtualRows each={rows()} keyExtractor={(entry) => threadKey(entry.item)} estimatedItemSize={isNarrow() ? 44 : 28} contentClass="gap-0.5">
             {(entry) => <PinnedRow entry={entry()} />}
@@ -55,6 +57,7 @@ function Pinned() {
 }
 
 const LIST_FADE = 40;
+const LIST_PADDING = 24;
 
 export function Sidebar() {
   const edges = scrollEdges("vertical", LIST_FADE);
@@ -101,19 +104,22 @@ export function Sidebar() {
         </View>
         <Scroll testID="sidebar-scroll" scrollbar={scrollbarTheme} smoothWheel class="-mx-2 min-h-0 flex-1" contentClass="px-2 pt-4 pb-2"
           fadingEdgeLength={edges.fade()} onLayout={edges.view} onWheel={noteInput} onScrollDragStart={noteInput} onScrollDragEnd={noteInput}>
-          <View ref={setListOrigin} class="w-full gap-4">
-            <If when={strayUnsent().length > 0}>
-              <View class="w-full gap-0.5">
-                <Each of={strayUnsent()} key={rowKey}>{(row) => <UnsentRow row={row()} />}</Each>
-              </View>
-            </If>
-            <Pinned />
-            <WorkspaceSection />
-            <ChatsSection />
+          <View ref={setListOrigin} class="w-full justify-between gap-4" style={{ minHeight: Math.max(0, Math.floor(edges.size()) - LIST_PADDING) }}>
+            <View class="w-full gap-4">
+              <If when={strayUnsent().length > 0}>
+                <View class="w-full gap-0.5">
+                  <Each of={strayUnsent()} key={rowKey}>{(row) => <UnsentRow row={row()} />}</Each>
+                </View>
+              </If>
+              <Pinned />
+              <WorkspaceSection />
+              <ChatsSection />
+            </View>
+            <DoneSection />
           </View>
         </Scroll>
-        <View class="min-h-7 flex-row items-center justify-between">
-          <View class="flex-row items-center gap-0.5">
+        <View class="min-h-7 flex-row items-center gap-1.5 pl-[3px] pr-0.5">
+          <View class="shrink-0 flex-row items-center gap-0.5">
             <IconButton
               testID="nav-settings"
               icon="settings"
@@ -126,7 +132,10 @@ export function Sidebar() {
             />
             <HostPressureButton />
           </View>
-          <SidebarUpdate />
+          <View class="@container min-w-0 flex-1 flex-row items-center justify-end gap-1.5">
+            <UpdatedStrip />
+            <SidebarUpdate />
+          </View>
         </View>
       </View>
     </NavRows.Provider>

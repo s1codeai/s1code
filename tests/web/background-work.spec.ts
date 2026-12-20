@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { call } from "./daemon";
-import { archiveThread, pickScenario } from "./scenarios";
+import { markDone, pickScenario } from "./scenarios";
 
 type Locale = "en" | "zh-CN";
 
@@ -79,7 +79,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     await expect(dialog).toHaveCount(0);
     await expect(page.getByTestId("background-work")).toHaveCount(0);
     await expect(mark).not.toHaveAttribute("aria-label", text.waiting);
-    await archiveThread(page, `Watch CI and keep the dev server up (${locale})`);
+    await markDone(page, `Watch CI and keep the dev server up (${locale})`);
   });
 
   test(`lost CI work resumes once after the daemon restarts in ${locale}`, async ({ page, baseURL }) => {
@@ -90,7 +90,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     await expect(page.getByText(text.resumed, { exact: true })).toBeVisible({ timeout: 20000 });
     await expect(page.getByTestId("background-work")).toHaveCount(0);
     await expect(mark).not.toHaveAttribute("aria-label", text.waiting);
-    await archiveThread(page, `Continue CI after a restart (${locale})`);
+    await markDone(page, `Continue CI after a restart (${locale})`);
   });
 
   test(`a dev server alone runs without holding the thread in ${locale}`, async ({ page }, testInfo) => {
@@ -107,7 +107,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     await page.getByTestId("background-work-stop").click();
     await expect(page.getByTestId("background-work")).toContainText(text.stopped);
     await expect(page.getByTestId("background-work")).toHaveCount(0);
-    await archiveThread(page, `Start the dev server (${locale})`);
+    await markDone(page, `Start the dev server (${locale})`);
   });
 
   test(`a background subagent shows its progress, opens and is cancelled by Stop in ${locale}`, async ({ page }, testInfo) => {
@@ -132,6 +132,6 @@ for (const locale of ["en", "zh-CN"] as const) {
     await expect(mark).not.toHaveAttribute("aria-label", text.working);
     await expect(mark).not.toHaveAttribute("aria-label", text.waiting);
     await expect(badge).toHaveCount(0);
-    await archiveThread(page, `Review the parser in the background (${locale})`);
+    await markDone(page, `Review the parser in the background (${locale})`);
   });
 }

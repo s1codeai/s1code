@@ -13,9 +13,9 @@ import { ResizeSplit } from "../../ui/ResizeSplit";
 import { TabStrip } from "../../ui/TabStrip";
 import { TitleBar } from "../../ui/TitleBar";
 import { Sheet } from "../../ui/Sheet";
-import { showToast } from "../../ui/Toast";
 
 import { MainTitleBar } from "../shell/Chrome";
+import { openExternal } from "../workbench/browser/forward";
 import { leaveForgePage, openForgePage } from "../shell/navigation";
 import { pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 import { ForgeDetail } from "./Details";
@@ -38,7 +38,7 @@ export function ReviewPage(props: { kind: ForgeListKind }) {
   const listRevision = signal(0);
   const detailRevision = signal(0);
   const repositories = signal<ForgeRepositoryView[] | null>(null);
-  const requestLink = signal<{ url: string; title?: string } | null>(null);
+  const requestLink = signal<{ url: string; title?: string; external: boolean } | null>(null);
   const selected = computed(() => tabs().entries.find((entry) => reviewEntryKey(entry) === tabs().selected));
   const visible = () => collapsed() ? undefined : selected();
   const expanded = () => maximized() && !!visible();
@@ -107,7 +107,7 @@ export function ReviewPage(props: { kind: ForgeListKind }) {
     if (repository) return { ...reference, envId: repository.envId, projectId: repository.projectId };
   }
 
-  function follow(url: string, title?: string, context?: ForgeTargetView) {
+  function follow(url: string, title?: string, context?: ForgeTargetView, external = false) {
     const target = pullRequestTarget(url, context) ?? listedTarget(url);
     if (target) {
       requestLink.set(null);
@@ -115,10 +115,10 @@ export function ReviewPage(props: { kind: ForgeListKind }) {
       return true;
     }
     if (!repositories()) {
-      requestLink.set({ url, title });
+      requestLink.set({ url, title, external });
       return true;
     }
-    showToast(() => t("forge.notFound"), { tone: "error" });
+    if (external) void openExternal(url);
     return false;
   }
 
@@ -140,8 +140,8 @@ export function ReviewPage(props: { kind: ForgeListKind }) {
     if (!pending) return;
     requestLink.set(null);
     const target = pullRequestTarget(pending.url) ?? listedTarget(pending.url);
-    if (target) pick({ kind: "pullRequests", target, ...pending });
-    else showToast(() => t("forge.notFound"), { tone: "error" });
+    if (target) pick({ kind: "pullRequests", target, url: pending.url, title: pending.title });
+    else if (pending.external) void openExternal(pending.url);
   }
 
   watch(requestedPullRequest, (link) => {
@@ -150,7 +150,7 @@ export function ReviewPage(props: { kind: ForgeListKind }) {
     if (link.guideTarget) {
       pick({ kind: "pullRequests", target: link.guideTarget, url: link.url });
       maximized.set(true);
-    } else follow(link.url);
+    } else follow(link.url, undefined, undefined, true);
   });
 
   const toggle = () => {

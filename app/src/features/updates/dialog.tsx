@@ -18,17 +18,19 @@ export function ReleaseNotes(props: { notes: string }) {
   );
 }
 
-export function AppUpdateDetails(props: { view: UpdatesView }) {
+export function ManualAppUpdate(props: { view: UpdatesView }) {
   return (
-    <>
-      <Txt size="small" tone="3">
-        {props.view.appCanInstall ? t("updates.appPlan") : t("updates.appManual", { version: props.view.appTarget ?? "—" })}
-      </Txt>
-      <If when={props.view.appCanInstall ? undefined : props.view.appUrl}>
-        {(url) => <View class="items-start"><Button testID="updates-download-manual" variant="outline"
-          icon="external" label={t("updates.openDownload")} onPress={() => void openUrl(url())} /></View>}
-      </If>
-    </>
+    <If when={props.view.appTarget && !props.view.appCanInstall ? props.view.appTarget : undefined}>
+      {(version) => (
+        <>
+          <Txt size="small" tone="3">{t("updates.appManual", { version: version() })}</Txt>
+          <If when={props.view.appUrl}>
+            {(url) => <View class="items-start"><Button testID="updates-download-manual" variant="outline"
+              icon="external" label={t("updates.openDownload")} onPress={() => void openUrl(url())} /></View>}
+          </If>
+        </>
+      )}
+    </If>
   );
 }
 

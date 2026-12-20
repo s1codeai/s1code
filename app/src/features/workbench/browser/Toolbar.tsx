@@ -65,7 +65,7 @@ export function Toolbar(props: Props) {
     const data = await feed.capture();
     if (!data) return report({ ok: false }, () => t("browser.snapshotFailed"));
     const attached = composerDrafts.attachData({ key, envId, allowFiles: false }, [{ name: "screenshot.png", mime: "image/png", data }]);
-    attachToDraft(attached, () => requestDraftFocus(feed.pane));
+    attachToDraft(key, [attached], () => requestDraftFocus(feed.pane));
   });
   const refresh = () => { if (!editing() && !empty()) feed.refresh(); };
   let location: (() => void) | undefined;

@@ -6,7 +6,9 @@ import { t } from "nsh/i18n";
 import { openThread } from "../../store/selection";
 import { plainContextText, updateQueued } from "../../store/threads";
 import { agentOf, isOnline } from "../../store/session";
+import { failureText } from "../../shared/failures";
 import { report } from "../../shared/feedback";
+import { pressedSlot } from "../../ui/failure";
 import { TextField } from "../../ui/TextField";
 import { sideQuestion } from "../composer/mentions";
 import { isClearCommand } from "../composer/fresh";
@@ -182,7 +184,7 @@ export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: str
               size={24}
               label={rewindLabel()}
               disabled={busy()}
-              tooltip={<Tip label={rewindLabel()} placement="bottom" />}
+              tooltip={<Tip label={scope.thread()?.busy ? t("rewind.busy") : rewindLabel()} placement="bottom" />}
               onPress={rewind}
               testID={scopedTestId(scope, `rewind-${props.itemId}`)}
             />
@@ -228,8 +230,9 @@ export function QueuedBubble(props: { itemId: string }) {
     const target = scope.selection();
     const itemId = props.itemId;
     if (!target || !online()) return;
+    const slot = pressedSlot();
     const result = await updateQueued(target, itemId, action, action === "edit" ? edit() : undefined).catch(() => ({ ok: false }));
-    if (!result.ok) report(result);
+    if (!result.ok) report(result, failureText, slot);
     else if (props.itemId === itemId) edit.set(undefined);
   });
   const invalid = () => {

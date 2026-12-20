@@ -3,7 +3,6 @@ import { t } from "nsh/i18n";
 import { progressiveResource } from "../../lib/snapshot";
 import { task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
-import { showToast } from "../../ui/Toast";
 import { repairPullRequest, type Repair } from "./handoff";
 import { askConfirm } from "../../shared/confirm";
 import { loadPullRequestActivity, loadPullRequestLabelCandidates, loadPullRequestReviewerCandidates, pullRequestComment,
@@ -106,7 +105,7 @@ export function usePullRequestReview(options: {
   };
   const writing = signal(false);
   const actionPending = signal<Action | null>(null);
-  const feedback = signal<"sending" | "refreshing" | "failed" | "rejected" | "confirmed" | null>(null);
+  const feedback = signal<"sending" | "refreshing" | "failed" | "rejected" | "unverified" | "confirmed" | null>(null);
   const canRepair = () => Boolean(options.handoff && panel()?.headSha && !detail.headChanged() && !detail.refreshing());
   const repair = (intent: Repair) => {
     const value = panel();
@@ -154,6 +153,7 @@ export function usePullRequestReview(options: {
     const ok = await reviewWrite(() => pullRequestRunAction(target, head, { action, mergeMethod }), detail.rejectHead);
     if (!ok) {
       actionPending.set(null);
+      if (!detail.headChanged()) feedback.set("rejected");
       return;
     }
     detail.refresh();
@@ -169,7 +169,7 @@ export function usePullRequestReview(options: {
     } else if (Date.now() >= until || detail.headChanged()) {
       actionPending.set(null);
       verifyUntil.set(0);
-      showToast(() => t("pr.verifyOutcome"), { tone: "error" });
+      feedback.set("unverified");
     } else verifyTimer.after(1500, detail.refresh);
     return verifyTimer.cancel;
   });
@@ -344,10 +344,10 @@ export function usePullRequestReview(options: {
     feedback: () => <If when={feedback() || activity.error()}>
       <View class="flex-row items-center gap-1 px-4" testID="pr-write-feedback">
         <If when={feedback() === "failed" || activity.error()} else={
-          <If when={feedback() === "rejected"} else={
+          <If when={feedback() === "rejected" || feedback() === "unverified"} else={
             <Txt size="small" tone="3">{feedback() === "confirmed" ? t("review.saved") : t("review.saving")}</Txt>
           }>
-            <Txt size="small" tone="warning">{t("review.retryWrite")}</Txt>
+            <Txt size="small" tone="warning">{feedback() === "unverified" ? t("pr.verifyOutcome") : t("review.retryWrite")}</Txt>
           </If>
         }>
           <Txt size="small" tone="warning">{t("review.refreshFailed")}</Txt>

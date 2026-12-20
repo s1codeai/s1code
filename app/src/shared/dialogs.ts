@@ -8,7 +8,6 @@ export type SettingsPage =
   | "browser"
   | "chat"
   | "workspaces"
-  | "archived"
   | "usage"
   | "shortcuts"
   | "environment"

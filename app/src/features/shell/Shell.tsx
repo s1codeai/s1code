@@ -1,4 +1,5 @@
-import { FloatingUpdate, visibleUpdateRun } from "../updates/SidebarUpdate";
+import { FloatingUpdate } from "../updates/SidebarUpdate";
+import { WhatsNewHost } from "../updates/Updated";
 import { computed, keymap, lifecycle, signal, View, type MouseEvent, type Point } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
@@ -7,7 +8,6 @@ import { shortcuts } from "../../shared/shortcuts";
 import { columnWidth, composerGutter, isNarrow, isWide, readingPane } from "../../ui/layout";
 import { Sheet } from "../../ui/Sheet";
 import { LeadingSplit, Split } from "../../ui/Split";
-import { ToastHost } from "../../ui/Toast";
 import { dismissReviewConfirmationOnPointer } from "../forge/confirmation";
 import { ReviewPage } from "../forge/ReviewPage";
 import { Composer } from "../composer/Composer";
@@ -119,9 +119,10 @@ function Main(props: { covered?: boolean }) {
 }
 
 export function Shell() {
+  const sidebarHidden = () => settingsOpen() || welcomeVisible() || (isNarrow() ? !drawerOpen() : sidebarCollapsed());
   const floatingUpdates = () => {
     if (settingsOpen()) return (settingsPage() !== "about" && settingsPage() !== "environment") || (isNarrow() && narrowNav()) || !!query();
-    return welcomeVisible() || (isNarrow() ? !drawerOpen() : sidebarCollapsed());
+    return sidebarHidden();
   };
   trackSettling();
   trackPlace();
@@ -191,7 +192,8 @@ export function Shell() {
         </If>
       </If>
       <SearchPalette />
-      <FloatingUpdate shown={floatingUpdates()} />
+      <FloatingUpdate shown={floatingUpdates()} sidebarHidden={sidebarHidden()} />
+      <WhatsNewHost />
       <BranchPickerHost />
       <PullRequestThreadHost />
       <PullRequestDialogHost />
@@ -204,7 +206,6 @@ export function Shell() {
       <DeviceApprovalHost />
       <AddProjectHost />
       <ConfirmHost />
-      <ToastHost clearFooter={!floatingUpdates() && Boolean(visibleUpdateRun())} />
     </View>
   );
 }

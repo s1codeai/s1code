@@ -2,9 +2,10 @@ import { cleanup, computed, signal, View, type JSX, type Motion } from "nsh";
 import { t } from "nsh/i18n";
 import { joinParts, tn } from "../../i18n/format";
 import { currentEnvId, currentThreadId, forgePage, selectedLaunch } from "../../store/selection";
-import { environmentOf, isInterrupted, isLive, LOCAL, threadKey } from "../../store/session";
+import { environmentOf, isDone, isInterrupted, isLive, LOCAL, threadKey } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { AgentLogo, type LogoTone } from "../../ui/AgentLogo";
+import { pressing } from "../../ui/failure";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { InlineInput } from "../../ui/InlineInput";
@@ -20,17 +21,17 @@ import { revealThread } from "../shell/navigation";
 import { activeSideChat } from "../../shared/panes";
 import { isRenaming } from "../../shared/rename";
 import { setDrawerOpen } from "../../shared/dialogs";
-import { archiveAction, finishThreadRename, pinAction } from "./actions";
+import { doneAction, finishThreadRename, pinAction } from "./actions";
 import { pullRequestMark, pullRequestsLabel, threadPullRequests } from "./gitHint";
 import { LinkedBadge } from "./LinkedBadge";
 import { PullRequestMark } from "./PullRequestMark";
 import { StatusGlyph } from "./StatusGlyph";
 import { ThreadHint } from "./ThreadHint";
 import { ThreadMenu } from "./ThreadMenu";
-import { familyState, isFolded, rowState, threadAge, toggleFolded, type RowState } from "./view";
+import { familyState, isFolded, refusalOf, rowState, threadAge, threadFailure, toggleFolded, type RowState } from "./view";
 import { pressGate, rowsMayMove, trackRow, type PressGate } from "./shiftGuard";
 
-function RowAction(props: { action: ReturnType<typeof pinAction>; gate: PressGate; testID: string }) {
+function RowAction(props: { thread: ThreadView; action: ReturnType<typeof pinAction>; gate: PressGate; testID: string }) {
   return (
     <IconButton
       icon={props.action.icon}
@@ -39,7 +40,7 @@ function RowAction(props: { action: ReturnType<typeof pinAction>; gate: PressGat
       tooltip={<Tip label={props.action.label} placement="top" />}
       onPressDown={props.gate.down}
       onPress={() => {
-        if (props.gate.take()) props.action.run();
+        if (props.gate.take()) pressing(threadFailure(props.thread), props.action.run);
       }}
       testID={props.testID}
     />
@@ -77,6 +78,7 @@ function NarrowActions(props: { thread: ThreadView; foldable: boolean }) {
     <Menu
       label={t("thread.more")}
       width="narrow"
+      failure={threadFailure(props.thread)}
       trigger={<MenuIconTrigger icon="more" variant="row" testID={`thread-more-${props.thread.threadId}`} />}
     >
       <ThreadMenu thread={props.thread} renameIn="row" foldable={props.foldable} />
@@ -136,7 +138,7 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
   const needsYou = () => props.thread.waitingOnUser && state() === ownState();
   const actions = () => {
     if (isNarrow()) return <NarrowActions thread={props.thread} foldable={foldable()} />;
-    return isLive() ? <RowAction action={archiveAction(props.thread)} gate={gate} testID={`thread-archive-${props.thread.threadId}`} /> : undefined;
+    return isLive() ? <RowAction thread={props.thread} action={doneAction(props.thread)} gate={gate} testID={`thread-archive-${props.thread.threadId}`} /> : undefined;
   };
   const row = () => (
     <ListItem
@@ -155,7 +157,7 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
           />
         ) : undefined
       }
-      tone={props.thread.archived || child() ? "3" : "2"}
+      tone={isDone(props.thread) || child() ? "3" : "2"}
       selected={selected()}
       leading={
         <View class="w-[18px] shrink-0 items-center">
@@ -179,7 +181,7 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
       actionsOverlay
       mark={props.thread.pinned || remote() ? {
         rest: remote() ? <RemoteMark envIds={[props.thread.envId]} testID={`thread-env-${props.thread.threadId}`} /> : undefined,
-        action: props.thread.pinned ? <RowAction action={{ ...pinAction(props.thread), icon: "pin" }} gate={gate} testID={`thread-pinned-${props.thread.threadId}`} /> : undefined,
+        action: props.thread.pinned ? <RowAction thread={props.thread} action={{ ...pinAction(props.thread), icon: "pin" }} gate={gate} testID={`thread-pinned-${props.thread.threadId}`} /> : undefined,
       } : undefined}
       trailing={hasMarks() ? (
         <View class="flex-row items-center gap-1">
@@ -212,7 +214,17 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
           </If>
         </View>
       ) : undefined}
-      trailingLabel={<RowAge label={threadAge(props.thread)} />}
+      trailingLabel={
+        <If when={refusalOf(props.thread)} else={<RowAge label={threadAge(props.thread)} />}>
+          {(reason) => (
+            <EdgeSlot>
+              <View testID={`thread-refused-${props.thread.threadId}`} role="image" accessibilityLabel={reason()}>
+                <Icon name="alert-circle" size={14} tone="destructive" />
+              </View>
+            </EdgeSlot>
+          )}
+        </If>
+      }
       cursor={cursor}
       onPressDown={gate.down}
       onPress={(event) => {
@@ -236,6 +248,7 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
     >
     <If when={!isNarrow()} else={row()}>
       <ContextMenu
+        failure={threadFailure(props.thread)}
         onOpenChange={(open) => {
           menuOpen.set(open);
           if (open) cardOpen.set(false);

@@ -6,6 +6,7 @@ import { canWriteSourceControl, isOnline, rootOf } from "../../store/session";
 import { Dialog } from "../../ui/Dialog";
 import { Button } from "../../ui/Button";
 import { MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
+import { errorStatus, StatusLine } from "../../ui/Status";
 import { Txt } from "../../ui/Txt";
 import { CommandOutput, CommitDialog, GitProgress, phaseLabels } from "./CommitDialog";
 import { SplitRow, type SplitLayout } from "./DetailsParts";
@@ -57,7 +58,7 @@ export function gitStepReady(controls: GitControls) {
   const { git } = controls;
   if (initTargetOf(controls)) return true;
   if (!hasGitAction(controls)) return false;
-  if (git.runningAction() || git.activeProgress() || git.success() || git.settling()) return true;
+  if (git.runningAction() || git.activeProgress() || git.success() || git.failure() || git.settling()) return true;
   return Boolean(git.info()) && git.canPrimary();
 }
 
@@ -119,10 +120,12 @@ export function GitActionButton(props: { controls: GitControls; scope: "changes"
     return git.success()?.title() ?? (git.loading() ? t("git.action.loading") : quick().label());
   };
   const result = () => running() ? undefined : git.success()?.description?.() || undefined;
+  const refused = () => pending() ? undefined : git.failure();
   const id = (name: string) => `${props.scope}-git-${name}`;
   const hint = () => {
     if (pending()) return undefined;
     if (git.busy()) return t("git.action.busy");
+    if (refused()) return refused();
     if (git.success()) return result();
     if (git.loading()) return undefined;
     if (!isOnline(thread().envId)) return t("failure.disconnected");
@@ -170,9 +173,13 @@ export function GitActionButton(props: { controls: GitControls; scope: "changes"
         </If>
       </If>
       <If when={git.info()?.repo || (git.checkoutKey() && !git.info())}>
-        <View class="min-w-0 shrink flex-row items-center gap-2" classList={{ "w-full": row() }} testID={id("actions")}>
-          <If when={!row() && result()}>
-            {(text) => <Txt testID={id("result")} size="small" tone="3" lines={1} shrink middle>{text()}</Txt>}
+        <View class="min-w-0 shrink" classList={{ "w-full gap-1": row(), "flex-row items-center gap-2": !row() }} testID={id("actions")}>
+          <If when={row() ? undefined : refused()} else={
+            <If when={!row() && result()}>
+              {(text) => <Txt testID={id("result")} size="small" tone="3" lines={1} shrink middle>{text()}</Txt>}
+            </If>
+          }>
+            {(text) => <View class="min-w-0 shrink"><StatusLine status={errorStatus(text(), { testID: id("refused") })} /></View>}
           </If>
           <SplitRow
             layout={props.layout}
@@ -192,6 +199,7 @@ export function GitActionButton(props: { controls: GitControls; scope: "changes"
             triggerTestID={id("action-menu")}
             busy={pending()}
             success={Boolean(git.success())}
+            failed={Boolean(refused())}
             steady={git.settling()}
             onPress={() => runGitPrimary(props.controls)}
           >
@@ -225,6 +233,9 @@ export function GitActionButton(props: { controls: GitControls; scope: "changes"
               {props.more}
             </If>
           </SplitRow>
+          <If when={row() ? refused() : undefined}>
+            {(text) => <View class="min-w-0 px-2"><StatusLine status={errorStatus(text(), { testID: id("refused") })} multiline /></View>}
+          </If>
         </View>
       </If>
     </>
