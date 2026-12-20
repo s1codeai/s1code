@@ -1,9 +1,13 @@
-import type { ListRef, ScrollEvent } from "nsh";
+import { computed, type ListRef, type ScrollEvent } from "nsh";
 import type { Row } from "./rows";
 
 export const endSlack = 1;
 export const estimatedRow = 80;
 const listSlack = 2;
+
+export function rowText(bound: () => boolean, read: () => string | undefined) {
+  return computed<string>((previous: string | undefined) => bound() ? read() ?? "" : previous ?? "");
+}
 
 export function openingRowSize(rows: readonly Row[], text: (id: string) => string | undefined) {
   const charsPerLine = 60;

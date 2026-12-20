@@ -1108,12 +1108,12 @@ const HOMES: &[Home] = &[
     },
     Home {
         name: "conversation-scroll",
-        pattern: r"\bfunction (?:followsEnd|jumpToMessage|jumpToEnd)\b",
+        pattern: r"\bfunction (?:followsEnd|jumpToMessage|jumpToEnd|rowText)\b",
         scan: APP,
         extensions: TSX,
         code: Code::All,
         homes: &["app/src/features/thread/reading.ts"],
-        fix: "use the shared follow and jump rules from thread/reading",
+        fix: "use the shared scrolling and recycled row helpers from thread/reading",
     },
     Home {
         name: "motion-primitives",
@@ -1665,6 +1665,11 @@ mod tests {
                 "conversation-scroll",
                 "function followsEnd(previous, next) {}",
                 "followsEnd(last, event, pinned)",
+            ),
+            (
+                "conversation-scroll",
+                "function rowText(bound, read) {}",
+                "const text = rowText(bound, read)",
             ),
             (
                 "scrollbar-look",

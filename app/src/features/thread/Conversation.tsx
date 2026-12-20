@@ -55,7 +55,7 @@ function historyLabel(history: NonNullable<ReturnType<ThreadScope["history"]>>) 
   return history.failed() ? t("thread.retryEarlier") : t("thread.loadEarlier");
 }
 
-function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row, fresh: (key: string) => boolean) {
+function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row, fresh: (key: string) => boolean, bound: () => boolean) {
   let last = untracked(row);
   const as = <K extends Row["kind"]>() => {
     const value = row();
@@ -66,7 +66,7 @@ function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row, fresh: (
     case "worktreeSetup":
       return <WorktreeSetup />;
     case "bubble":
-      return <Bubble itemId={as<"bubble">().itemId} rowKey={as<"bubble">().key} fresh={fresh} />;
+      return <Bubble itemId={as<"bubble">().itemId} rowKey={as<"bubble">().key} fresh={fresh} bound={bound} />;
     case "queued":
       return <QueuedBubble itemId={as<"queued">().itemId} />;
     case "worked":
@@ -80,7 +80,7 @@ function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row, fresh: (
     case "explored":
       return <ExploredStep rowKey={as<"explored">().groupKey} itemIds={as<"explored">().itemIds} open={as<"explored">().open} tail={as<"explored">().tail === true} />;
     case "text":
-      return <AgentText itemId={as<"text">().itemId} footer={as<"text">().footer} />;
+      return <AgentText itemId={as<"text">().itemId} footer={as<"text">().footer} bound={bound} />;
     case "plan":
       return <PlanCard itemId={as<"plan">().itemId} />;
     case "render":
@@ -106,6 +106,7 @@ function RowView(props: {
   spaceAfter: Gap;
   fresh: (key: string) => boolean;
   navigation: ReturnType<typeof resultNavigation>;
+  bound: boolean;
   visible: boolean;
 }) {
   let rowView: ViewRef | undefined;
@@ -138,7 +139,7 @@ function RowView(props: {
     >
       <ResultSource.Provider value={source}>
         <ResultLocator.Provider value={locator}>
-          {() => rowBody(props.scope, kind(), props.row, props.fresh)}
+          {() => rowBody(props.scope, kind(), props.row, props.fresh, () => props.bound)}
         </ResultLocator.Provider>
       </ResultSource.Provider>
     </View>
@@ -448,7 +449,7 @@ export function Conversation() {
       >
         {(row, index) => (
           <RowView scope={scope} views={views} row={row} spaceAfter={rows()[index() + 1]?.gap ?? 0} fresh={fresh}
-            navigation={navigation} visible={index() >= visible().first && index() <= visible().last} />
+            navigation={navigation} bound={index() < rows().length} visible={index() >= visible().first && index() <= visible().last} />
         )}
       </List>
       <EdgeFade edge="top" visible={above() && !atMessageStart()} testID={scopedTestId(scope, "fade-top")} />

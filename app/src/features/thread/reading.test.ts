@@ -1,11 +1,37 @@
 import { expect, test } from "nsh/test";
-import type { ScrollEvent } from "nsh";
+import { batch, signal, type ScrollEvent } from "nsh";
 import type { Row } from "./rows";
-import { followsEnd, jumpToEnd, jumpToMessage, openingRowSize, outputFloor, readingOffset, shiftWithinRow } from "./reading";
+import { followsEnd, jumpToEnd, jumpToMessage, openingRowSize, outputFloor, readingOffset, rowText, shiftWithinRow } from "./reading";
 
 function scroll(y: number, height = 1000): ScrollEvent {
   return { offset: { x: 0, y }, size: { width: 400, height: 400 }, contentSize: { width: 400, height }, zoomScale: 1 };
 }
+
+test("a recycled row past the end keeps its text until rebound, including a missing or empty replacement", () => {
+  const bound = signal(true);
+  const body = signal<string | undefined>("First");
+  let reads = 0;
+  const text = rowText(bound, () => {
+    reads++;
+    return body();
+  });
+  expect(text()).toBe("First");
+  batch(() => { body.set(undefined); bound.set(false); });
+  expect(text()).toBe("First");
+  body.set("Second");
+  expect(text()).toBe("First");
+  expect(reads).toBe(1);
+  bound.set(true);
+  expect(text()).toBe("Second");
+  body.set("Restored after reconnect");
+  expect(text()).toBe("Restored after reconnect");
+  body.set("");
+  expect(text()).toBe("");
+  body.set("Third");
+  expect(text()).toBe("Third");
+  body.set(undefined);
+  expect(text()).toBe("");
+});
 
 test("scrolling inside one measured row needs no new measurement until its boundary or layout changes", () => {
   const reading = { offset: 20, height: 80, event: scroll(100) };
