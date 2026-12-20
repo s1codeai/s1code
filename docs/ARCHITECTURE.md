@@ -580,6 +580,7 @@ TSX 类型声明由 NSH 从 Rust 签名自动生成，不手写。`app/src/store
 
 - Web 目标迭代最快，但它是 NSH 里与原生差异最大的目标（布局由 Taffy 计算后绝对定位、文字由浏览器度量、原生组件为空），日常开发停在 Web；只有窗口、焦点、快捷键、输入法与打包相关改动才做原生核对。命令见 [DEV-WORKFLOW.md](./DEV-WORKFLOW.md)。
 - 浏览器端的 Rust 编译为单线程 wasm。远程会话复用原生端的配对、选路、退避和帧同步逻辑，通过 NSH 提供的 HTTP、WebSocket 和计时器访问浏览器。Web 开发环境的本机入口继续走 §6.1 的开发用 WebSocket。
+- `NSH 0.10.1` 的编辑器滚动会改变选区矩形。原生辅助功能需要这些坐标，`Web` 的无障碍属性只编码数值与正文。项目的 `Web` 构建保留引擎中的选区，但仅在浏览器可见的属性改变时才重发正文。源码和差异视图沿用框架的逐行回收模式，避免一次替换整屏造成长帧。构建方式见 [开发手册](./DEVELOPMENT.md)。
 - 客户端的 wasm 依赖图里不能出现 `wasm-bindgen`，否则 NSH 要求装同版本的 `wasm-bindgen-cli`。`s1-protocol` 的 id 生成（`ulid` 在 wasm 上会带入 `web-time` → `wasm-bindgen`）因此放在默认 feature `ids` 后面，客户端侧以 `default-features = false` 引用。
 
 ### 13.6 自建组件层

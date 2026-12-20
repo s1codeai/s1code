@@ -308,7 +308,7 @@ async function launch() {
   } while (upstream.web === 8790 || upstream.web === port);
   const web = child("nsh", ["run", "--target", "web", "--port", String(upstream.web)], {
     cwd: join(root, "app"),
-    env,
+    env: { ...env, CARGO: join(root, "scripts/lib/web-cargo.sh") },
   });
   console.log(`S1 web development proxy ${origin}/ (PID ${process.pid}, data ${home})`);
   if (!persistent) return Promise.race([daemonFailure, web.closed]);

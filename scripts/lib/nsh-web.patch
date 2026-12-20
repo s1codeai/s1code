@@ -1,0 +1,134 @@
+diff --git a/crates/nsh-core/src/props.rs b/crates/nsh-core/src/props.rs
+--- a/crates/nsh-core/src/props.rs
++++ b/crates/nsh-core/src/props.rs
+@@ -272,6 +272,15 @@
+     pub text_selection_rects: Arc<[crate::geometry::Bounds<crate::geometry::Points>]>,
+ }
+
++impl AccessibilityValue {
++    pub(crate) fn same_web_value(&self, next: &Self) -> bool {
++        self.min == next.min
++            && self.max == next.max
++            && self.now == next.now
++            && self.text == next.text
++    }
++}
++
+ /// How changes of an element are announced (Android `accessibilityLiveRegion`).
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, PropEnum)]
+ pub enum LiveRegion {
+@@ -1063,3 +1072,48 @@
+         delete: Some(LayoutTransition::new(LayoutCurve::Linear, 700.0)),
+     };
+ }
++
++#[cfg(test)]
++mod web_accessibility_tests {
++    use super::*;
++
++    #[test]
++    fn only_web_visible_value_fields_require_a_new_web_mount() {
++        let current = AccessibilityValue {
++            text: Some("document text".into()),
++            text_selection: Some((0, 0)),
++            ..AccessibilityValue::default()
++        };
++        let next = AccessibilityValue {
++            text_selection: Some((4, 7)),
++            text_selection_rects: vec![Default::default()].into(),
++            ..current.clone()
++        };
++        assert_ne!(current, next);
++        assert!(current.same_web_value(&next));
++        assert!(!current.same_web_value(&AccessibilityValue {
++            text: Some("changed".into()),
++            ..next.clone()
++        }));
++        assert!(!current.same_web_value(&AccessibilityValue {
++            text: None,
++            ..next.clone()
++        }));
++        for changed in [
++            AccessibilityValue {
++                now: Some(1.0),
++                ..next.clone()
++            },
++            AccessibilityValue {
++                min: Some(1.0),
++                ..next.clone()
++            },
++            AccessibilityValue {
++                max: Some(1.0),
++                ..next.clone()
++            },
++        ] {
++            assert!(!current.same_web_value(&changed));
++        }
++    }
++}
+diff --git a/crates/nsh-core/src/core/props.rs b/crates/nsh-core/src/core/props.rs
+--- a/crates/nsh-core/src/core/props.rs
++++ b/crates/nsh-core/src/core/props.rs
+@@ -2138,6 +2138,11 @@
+                 let props = node.props.get_or_insert_default();
+                 let a = &mut props.accessibility;
+                 let before = a.clone();
++                let same_web_value = cfg!(all(target_arch = "wasm32", target_os = "unknown"))
++                    && matches!(
++                        (&before.value, &prop),
++                        (Some(old), AccessibilityProp::Value(Some(next))) if old.same_web_value(next)
++                    );
+                 match prop {
+                     AccessibilityProp::Accessible(v) => a.accessible = v,
+                     AccessibilityProp::Label(v) => a.label = v,
+@@ -2162,7 +2167,7 @@
+                 }
+                 let states = classes::accessibility_states(&a.state);
+                 let states_changed = states != classes::accessibility_states(&before.state);
+-                if *a != before {
++                if !same_web_value && *a != before {
+                     flags |= if label_only {
+                         dirty::LABEL
+                     } else {
+diff --git a/crates/nsh-base/src/window.rs b/crates/nsh-base/src/window.rs
+--- a/crates/nsh-base/src/window.rs
++++ b/crates/nsh-base/src/window.rs
+@@ -55,6 +55,14 @@
+ }
+
+ impl RowWindow {
++    pub(crate) fn text() -> Self {
++        if cfg!(all(target_arch = "wasm32", target_os = "unknown")) {
++            Self::following(MIN_AHEAD)
++        } else {
++            Self::default()
++        }
++    }
++
+     /// A window keeping `margin` items made past the viewport's edges and
+     /// making `ahead` ahead of it when it moves, at least (a window of
+     /// columns, which are wide, reaches less far than one of rows).
+diff --git a/crates/nsh-base/src/editor/controller.rs b/crates/nsh-base/src/editor/controller.rs
+--- a/crates/nsh-base/src/editor/controller.rs
++++ b/crates/nsh-base/src/editor/controller.rs
+@@ -268,7 +268,7 @@
+             content_height: signal(px(0.0)),
+             autoscroll: Rc::default(),
+             touch: super::touch::Touch::new(),
+-            rows_window: Default::default(),
++            rows_window: crate::window::RowWindow::text(),
+             completion: super::completion::Completion::new(),
+             definition: super::definition::Definition::new(),
+             owner: Owner::current(),
+diff --git a/crates/nsh-base/src/diff/controller.rs b/crates/nsh-base/src/diff/controller.rs
+--- a/crates/nsh-base/src/diff/controller.rs
++++ b/crates/nsh-base/src/diff/controller.rs
+@@ -1364,7 +1364,7 @@
+             hscroll: [element_ref(), element_ref()],
+             hscroll_x: Rc::default(),
+             nav: Rc::default(),
+-            rows_window: Default::default(),
++            rows_window: crate::window::RowWindow::text(),
+             pending_jump: Rc::default(),
+         };
+         // Before the texts: with the built-in highlighting off they are

@@ -121,6 +121,8 @@ NSH resolves the Web development runtime in a separate generated workspace under
 
 The Web client is a development surface only: release archives and the macOS app do not ship it. A QR invitation opens the daemon’s `/pair` page, which offers the installed app. To make a development daemon also serve the Web client, run `./scripts/package-web.sh target/site` and set `S1_WEB_ROOT` to `target/site/s1code` as an absolute path.
 
+The Web preview, browser tests and Web package use `scripts/lib/web-cargo.sh` for NSH's Cargo calls. Only the WebAssembly build uses `scripts/lib/nsh-web.patch`. Cargo resolves the locked sources, and the Web build applies the patch to copies under `app/target`. The installed SDK, Cargo registry and native build keep their original sources. When upgrading NSH, recheck the browser's accessibility fields and the editor and diff row windows. Remove the corresponding patch once the upstream runtime covers it. Keep the extra Cargo config after the build subcommand alongside NSH's own target config.
+
 The client's wasm dependency graph must not contain `wasm-bindgen` (ARCHITECTURE §13.5). Verify with `cargo tree -p s1-client-core --target wasm32-unknown-unknown`.
 
 ### 5.2 The Daily Preview

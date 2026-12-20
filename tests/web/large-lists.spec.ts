@@ -468,9 +468,106 @@ test("review restores a deep list and opens the recycled row's own issue", async
   await expect(id("forge-detail")).toContainText("Details for issue 150");
 });
 
+for (const layout of ["split", "stacked"]) {
+  test(`a long ${layout} diff renders the last change and returns to the first`, async ({ page }) => {
+    const path = "long.txt";
+    const count = 1600;
+    const lines = Array.from({ length: count }, (_, i) => `+addition ${i + 1}\n`).join("");
+    const patch = `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -0,0 +1,${count} @@\n${lines}`;
+    await page.routeWebSocket("**/s1-dev/socket?*", route => {
+      const server = route.connectToServer();
+      server.onMessage(data => {
+        const frame = JSON.parse(String(data));
+        if (frame.result?.env_seq != null) frame.result.settings.diff = { ...frame.result.settings.diff, layout, files_collapsed: false };
+        route.send(JSON.stringify(frame));
+      });
+      route.onMessage(data => {
+        const { id, op } = JSON.parse(String(data));
+        if (op !== "git.diff") return server.send(data);
+        const files = [{ path, status: "modified", additions: count, deletions: 0 }];
+        route.send(JSON.stringify({ id, ok: true, result: { files, patch } }));
+      });
+    });
+    await openSeededThread(page);
+    await page.getByTestId("toggle-workbench").click();
+    await page.getByTestId("launch-changes").click();
+    await expect(page.getByTestId(`diff-layout-${layout}`)).toHaveAttribute("aria-selected", "true");
+    const diff = page.getByTestId("workbench-diff");
+    const line = (n: number) => diff.getByText(`addition ${n}`, { exact: true });
+    await expect(line(1)).toBeInViewport();
+    await expect(line(800)).toHaveCount(0);
+    await scrollToEnd(line(1));
+    await expect(line(count)).toBeInViewport();
+    await expect(line(800)).toHaveCount(0);
+    await diff.hover();
+    await page.mouse.wheel(0, -1000000);
+    await expect(line(1)).toBeInViewport();
+  });
+}
+
 const longMarkdown = Array.from({ length: 320 }, (_, i) =>
   `## Section ${i}\n\nSome **strong text** and an inline \`sample()\` followed by a list.\n\n- One\n- Two\n`,
 ).join("\n");
+
+test("scrolling a large file preserves the selected range without sending the document on each frame", async ({ page }) => {
+  const path = "large.rs";
+  const text = Array.from({ length: 9000 }, (_, i) => `const ITEM_${i}: u32 = ${i};`).join("\n");
+  await page.routeWebSocket("**/s1-dev/socket?*", route => {
+    const server = route.connectToServer();
+    route.onMessage(data => {
+      const { id, op, params } = JSON.parse(String(data));
+      const send = (result: object) => route.send(JSON.stringify({ id, ok: true, result }));
+      if (op === "workspace.entries") return send({ root: "/repo", dir: "", entries: [{ name: path, path, kind: "file" }] });
+      if (op === "workspace.file.read" && params.path === path) return send({ path, text, size_bytes: text.length });
+      server.send(data);
+    });
+  });
+  await page.goto("/");
+  await expect(page.getByTestId("agent-menu")).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+Shift+f");
+  await page.getByTestId(`file-tree-${path}`).click();
+  const editor = page.getByTestId("file-text");
+  await expect(editor).toContainText("ITEM_0");
+  await editor.click({ position: { x: 130, y: 18 } });
+  await page.keyboard.press("ControlOrMeta+a");
+  const menu = page.getByTestId("file-more-trigger");
+  await expect(menu).toHaveAccessibleDescription(/Lines 1–9,?000 selected/);
+  await editor.hover();
+  await page.mouse.wheel(0, -1000000);
+  await expect(editor).toContainText("ITEM_0");
+  const repeated = await editor.evaluate(async (root, text) => {
+    const viewport = [root, ...root.querySelectorAll<HTMLElement>("*")].find(node =>
+      node.scrollHeight > node.clientHeight && ["auto", "scroll"].includes(getComputedStyle(node).overflowY));
+    if (!viewport) throw new Error("Missing file viewport");
+    const parse = JSON.parse;
+    let copies = 0;
+    JSON.parse = (source, reviver) => {
+      const value = parse(source, reviver);
+      if (source.length >= text.length && Array.isArray(value) && value.some(op => op?.[2]?.value?.[3] === text)) copies++;
+      return value;
+    };
+    try {
+      const reached = new Promise<void>(done => {
+        const changes = new MutationObserver(() => {
+          if (root.textContent?.includes("ITEM_8999")) {
+            changes.disconnect();
+            done();
+          }
+        });
+        changes.observe(root, { subtree: true, childList: true, characterData: true });
+      });
+      viewport.scrollTop = viewport.scrollHeight;
+      await reached;
+      return copies;
+    } finally {
+      JSON.parse = parse;
+    }
+  }, text);
+  expect(repeated).toBe(0);
+  await expect(menu).toHaveAccessibleDescription(/Lines 1–9,?000 selected/);
+  await page.keyboard.press("ArrowLeft");
+  await expect(menu).toHaveAccessibleDescription("");
+});
 
 test("a long Markdown file mounts nearby sections and still exposes its source", async ({ page }) => {
   const path = "long.md";
