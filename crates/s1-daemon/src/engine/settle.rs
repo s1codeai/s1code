@@ -5,6 +5,8 @@ use s1_protocol::model::{
 use s1_protocol::ops::ThreadUpdateParams;
 use s1_protocol::{ErrorCode, RpcError};
 
+mod automatic;
+
 use super::Engine;
 use crate::mcp::tools::{active_run, pending_permissions_for};
 use crate::mcp::wake::is_wake;
@@ -140,33 +142,4 @@ impl Engine {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn settling_clears_pins_and_snoozes_like_t3() {
-        let organization = Organization {
-            pinned_at: Some(1),
-            pin_order_key: Some("n".into()),
-            snoozed_until: Some(10),
-            snoozed_at: Some(2),
-            ..Organization::default()
-        };
-        let settled = settled(organization, 5);
-        assert!(settled.settled());
-        assert_eq!(settled.settled_at, Some(5));
-        assert_eq!(settled.pinned_at, None);
-        assert_eq!(settled.snoozed_until, None);
-    }
-
-    #[test]
-    fn putting_a_settled_thread_back_records_when_once() {
-        let mut organization = settled(Organization::default(), 5);
-        assert!(unsettle(&mut organization, 7));
-        assert!(!organization.settled());
-        assert_eq!(organization.settled_at, None);
-        assert_eq!(organization.unsettled_at, Some(7));
-        assert!(!unsettle(&mut organization, 9));
-        assert_eq!(organization.unsettled_at, Some(7));
-    }
-}
+mod tests;

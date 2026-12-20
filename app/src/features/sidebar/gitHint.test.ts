@@ -92,3 +92,14 @@ test("worktree problems take precedence over stale Git details", () => {
   expect(gitHintKind(thread({ ...checkout, worktreeSetup: "creating" }))).toBe("setup");
   expect(gitHintKind(thread({ ...checkout, branch: "unexpected" }))).toBe("problem");
 });
+
+test("a retired checkout keeps the merged badge in the thread preview", () => {
+  const retired = { ...worktree(), worktreeRemoved: true, gitStatus: null, pullRequests: pullRequests([merged]) };
+  expect(gitHintKind(thread(retired))).toBe("pr");
+  expect(gitHintKind(thread({ ...retired, worktreeRecovery: "restorable" }))).toBe("pr");
+  expect(gitHintKind(thread({ ...retired, worktreeRecovery: "missing", pullRequests: pullRequests([merged, merged]) }))).toBe("pr");
+  expect(gitHintKind(thread({ ...retired, pullRequests: pullRequests([merged, open]) }))).toBe("problem");
+  expect(gitHintKind(thread({ ...retired, worktreeRecovery: "failed" }))).toBe("problem");
+  expect(gitHintKind(thread({ ...retired, worktreeSetup: "failed" }))).toBe("problem");
+  expect(gitHintKind(thread({ ...worktree(), branch: "unexpected", pullRequests: pullRequests([merged]) }))).toBe("problem");
+});

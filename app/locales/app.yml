@@ -2584,7 +2584,7 @@ sidebar.options:
   zh-CN: "视图选项"
 
 sidebar.grouping:
-  en: "Grouping"
+  en: "Group by"
   zh-CN: "分组"
 
 sidebar.grouping.workspace:
@@ -2596,7 +2596,7 @@ sidebar.grouping.none:
   zh-CN: "不分组"
 
 sidebar.ordering:
-  en: "Ordering"
+  en: "Sort by"
   zh-CN: "排序"
 
 sidebar.ordering.updated:
@@ -2611,13 +2611,13 @@ sidebar.show.all:
   en: "All"
   zh-CN: "全部"
 
-sidebar.filters:
-  en: "Filters"
-  zh-CN: "筛选"
+sidebar.show.count:
+  en: "%{shown} of %{total}"
+  zh-CN: "%{shown} / %{total}"
 
 sidebar.reset:
-  en: "Reset"
-  zh-CN: "重置"
+  en: "Reset view"
+  zh-CN: "重置视图"
 
 sidebar.status:
   en: "Status"
@@ -2626,6 +2626,38 @@ sidebar.status:
 sidebar.done:
   en: "Done"
   zh-CN: "已完成"
+
+sidebar.autoDone:
+  en: "Move to Done"
+  zh-CN: "移入已完成"
+
+sidebar.autoDone.merge:
+  en: "When PR merges"
+  zh-CN: "PR 合并时"
+
+sidebar.autoDone.byTime:
+  en: "By inactivity"
+  zh-CN: "按闲置时间"
+
+sidebar.autoDone.days.one:
+  en: "After %{count} day"
+  zh-CN: "%{count} 天后"
+
+sidebar.autoDone.days.other:
+  en: "After %{count} days"
+  zh-CN: "%{count} 天后"
+
+sidebar.autoDone.both:
+  en: "Merge or %{days}d"
+  zh-CN: "合并或 %{days} 天后"
+
+sidebar.autoDone.mergeOnly:
+  en: "On merge"
+  zh-CN: "PR 合并时"
+
+sidebar.autoDone.never:
+  en: "Never"
+  zh-CN: "从不"
 
 sidebar.markAllRead:
   en: "Mark All as Read"

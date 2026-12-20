@@ -361,7 +361,7 @@ function Workspace(props: { group: ProjectGroupView }) {
     <ListItem
       testID={`workspace-${id()}`}
       label={props.group.name}
-      note={open() ? undefined : String(chatCount(above(), all()))}
+      foldedCount={chatCount(above(), all())}
       dense
       icon={open() ? "folder-open" : "folder"}
       hoverChevronOpen={open()}

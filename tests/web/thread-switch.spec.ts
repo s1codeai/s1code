@@ -38,6 +38,37 @@ test("the sidebar opens when the first conversation arrives during a press", asy
   await expect(page.getByTestId("settings-search")).toBeVisible();
 });
 
+test("sidebar counts slide and fade as a unit without moving the label", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await openSeededThread(page);
+  const sidebar = page.getByTestId("sidebar");
+  const workspace = sidebar.getByRole("button", { name: "repo", exact: true });
+  const section = sidebar.getByTestId("workspaces-toggle");
+  const toggle = async (button: Locator, label: string, count: string) => {
+    const name = button.getByText(label, { exact: true });
+    const note = button.getByTestId(count);
+    await button.hover();
+    const before = await name.boundingBox();
+    await button.evaluate((node, id) => {
+      node.addEventListener("transitionrun", (event) => {
+        if (!(event instanceof TransitionEvent) || !(event.target instanceof Element)) return;
+        if (!event.target.querySelector(`[data-testid="${id}"]`)) return;
+        node.setAttribute(`data-animated-${event.propertyName}`, "true");
+      });
+    }, count);
+    await button.click();
+    await expect(button).toHaveAttribute("data-animated-transform", "true");
+    await expect(button).toHaveAttribute("data-animated-opacity", "true");
+    await expect(note).toBeVisible();
+    expect(await name.boundingBox()).toEqual(before);
+    await button.click();
+    await expect(note).toHaveCount(0);
+    expect(await name.boundingBox()).toEqual(before);
+  };
+  await toggle(workspace, "repo", "row-note");
+  await toggle(section, "Workspaces", "workspaces-toggle-count");
+});
+
 test("sidebar rows in chats and settings keep their color until the selection changes", async ({ page }) => {
   const chat = await openSeededThread(page);
   const workspace = page.getByTestId("sidebar").getByRole("button", { name: "repo", exact: true });
