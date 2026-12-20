@@ -1,6 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
 import { openSeededThread, seededThread } from "./checkout";
-import { archiveThread, openSegments, startScenario, topmostWorked } from "./scenarios";
+import { markDone, openSegments, startScenario, topmostWorked } from "./scenarios";
 
 async function horizontalBounds(element: Locator) {
   const box = await element.boundingBox();
@@ -68,7 +68,7 @@ test("the navigation preview aligns with the hovered message tick", async ({ pag
     expect(Math.round(box.y)).toBe(Math.round(Math.min(bottom - box.height, Math.max(8, box.top))));
   } finally {
     await page.mouse.move(4, 4);
-    await archiveThread(page, title);
+    await markDone(page, title);
   }
 });
 
@@ -404,6 +404,31 @@ test("a file attachment uses its name inline, survives typing and is removed wit
   await expect(editor).not.toContainText("notes.md");
 });
 
+test("a long file name is shortened inside its attachment card", async ({ page }) => {
+  await openSeededThread(page);
+  const editor = page.getByTestId("composer-input");
+  await editor.click();
+  await editor.locator("textarea").evaluate((input) => {
+    const data = new DataTransfer();
+    data.items.add(new File(["frames"], "d5cd6086b49c74ef6ca2a2be7aa033a9_raw.mp4", { type: "video/mp4" }));
+    input.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, clipboardData: data }));
+  });
+  const card = page.getByTestId("composer-bar-attachments").getByTestId(/^composer-bar-attachments-/).first();
+  await expect(card).toContainText("raw.mp4");
+  await expect(card).not.toContainText("d5cd6086b49c74ef6ca2a2be7aa033a9");
+  const outside = await card.evaluate((node) => {
+    const box = node.getBoundingClientRect();
+    return [...node.querySelectorAll("*")]
+      .filter((child) => child.children.length === 0 && child.textContent?.trim())
+      .map((child) => child.getBoundingClientRect())
+      .filter((rect) => rect.left < box.left || rect.right > box.right).length;
+  });
+  expect(outside).toBe(0);
+  expect((await card.boundingBox())!.width).toBeLessThanOrEqual(160);
+  await page.keyboard.press("Backspace");
+  await expect(card).toHaveCount(0);
+});
+
 test("slash commands reuse a warm checkout but never cross a worktree move", async ({ page }) => {
   const requested: string[] = [];
   let move = () => {};
@@ -511,6 +536,6 @@ test("command and skill chips show only their names in the composer", async ({ p
     await expect(sent.getByTestId("reference-icon-file")).toBeVisible();
     await expect(page.getByTestId("copy-answer").last()).toBeInViewport();
   } finally {
-    await archiveThread(page, title);
+    await markDone(page, title);
   }
 });

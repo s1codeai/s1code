@@ -21,6 +21,7 @@ export type Disclosure = {
 
 export type ListItemProps = {
   label: string;
+  note?: string;
   icon?: IconName;
   hoverChevronOpen?: boolean;
   leading?: JSX.Element;
@@ -203,7 +204,14 @@ function ListButton(props: ListItemProps) {
       <Leading leading={props.leading} disclosure={props.disclosure} rowHovered={hovered()} rowFocused={focused()} />
       <If when={props.description} else={
         <If when={props.scrollLabel && hovered() && motionEnabled()} else={
-          <Txt size={labelSize} grow lines={1} fade tone={props.tone ?? "2"} hoverTone="1">{props.label}</Txt>
+          <If when={props.note} else={<Txt size={labelSize} grow lines={1} fade tone={props.tone ?? "2"} hoverTone="1">{props.label}</Txt>}>
+            {(note) => (
+              <View class="min-w-0 flex-1 flex-row items-center gap-2">
+                <Txt size={labelSize} shrink lines={1} tone={props.tone ?? "2"} hoverTone="1">{props.label}</Txt>
+                <Txt testID="row-note" size={labelSize} tone="4" lines={1} tabular>{note()}</Txt>
+              </View>
+            )}
+          </If>
         }>
           <ScrollingLabel label={props.label} size={labelSize} tone={props.tone} />
         </If>

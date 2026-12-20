@@ -6,6 +6,7 @@ mod onboarding;
 mod project_clones;
 mod project_create;
 mod projects;
+pub(crate) mod settle;
 mod threads;
 mod updates;
 mod workbench;

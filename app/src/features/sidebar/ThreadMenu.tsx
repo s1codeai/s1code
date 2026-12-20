@@ -10,7 +10,7 @@ import { openWorktreeSettings } from "../environments/target";
 import { startRename, type RenamePlace } from "../../shared/rename";
 import { showPullRequests } from "../thread/PullRequests";
 import { showIssues } from "../thread/Issues";
-import { archiveAction, deleteWithConfirm, pinAction } from "./actions";
+import { deleteWithConfirm, doneAction, pinAction } from "./actions";
 import { isFolded, isUnread, markSeen, markUnread, toggleFolded } from "./view";
 import { canOpenBranchPicker, requestAnchoredBranchPicker } from "../workbench/BranchPicker";
 import { revealThread } from "../shell/navigation";
@@ -84,10 +84,10 @@ function ThreadRemoveItems(props: { thread: ThreadView }) {
     <>
       <MenuItem
         testID="thread-menu-archive"
-        icon={archiveAction(props.thread).icon}
-        label={archiveAction(props.thread).label}
+        icon={doneAction(props.thread).icon}
+        label={doneAction(props.thread).label}
         disabled={!isLive()}
-        onSelect={() => archiveAction(props.thread).run()}
+        onSelect={() => doneAction(props.thread).run()}
       />
       <MenuItem
         testID="thread-menu-delete"

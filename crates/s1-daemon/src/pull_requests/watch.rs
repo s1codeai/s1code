@@ -805,7 +805,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_watch_blocks_settlement_even_between_check_runs() {
+    async fn settling_ends_a_watch_in_any_check_state() {
         use crate::mcp::{Capability, tools};
         use s1_protocol::event::TurnTrigger;
         use s1_protocol::ids::TurnId;
@@ -831,12 +831,10 @@ mod tests {
         let identity = Repository::new("github.com", "s1-test/demo")
             .unwrap()
             .identity(std::num::NonZeroU32::MIN);
-        let mut events = engine.hub().subscribe_env();
         engine
             .set_pull_request_watch(&id, identity.clone(), true, None, None)
             .unwrap();
-        let added = crate::rpc::hub::next_thread_upsert(&mut events, &id);
-        assert!(added.pending_background(false)[0].awaited);
+        assert!(store.thread(&id).unwrap().pending_background(false)[0].awaited);
         let assert_view = async |awaited: Option<bool>| {
             let status = if awaited == Some(true) {
                 "waiting"
@@ -877,7 +875,26 @@ mod tests {
                 assert_eq!(view["status"], status);
             }
         };
+        let organize = async |action: &str| {
+            tools::call(
+                &cx,
+                tools::ToolName::ThreadOrganize,
+                args(json!({"action":action,"threadId":id})),
+            )
+            .await
+            .unwrap()
+        };
+        let assert_ended = || {
+            let saved = store.thread(&id).unwrap();
+            assert!(saved.organization.settled());
+            assert!(saved.pull_requests[0].watch.is_none());
+            assert!(saved.pull_requests[0].ended_watch.is_some());
+            assert!(saved.pending_background(false).is_empty());
+        };
         for (checking, merged) in [(true, false), (false, false), (false, true)] {
+            engine
+                .set_pull_request_watch(&id, identity.clone(), true, None, None)
+                .unwrap();
             store
                 .update_pull_requests(&id, |thread| {
                     let link = &mut thread.pull_requests[0];
@@ -891,32 +908,22 @@ mod tests {
                 })
                 .unwrap();
             assert_view(Some(checking || merged)).await;
-            let settle = tools::call(
-                &cx,
-                tools::ToolName::ThreadOrganize,
-                args(json!({"action":"settle","threadId":id})),
-            )
-            .await;
-            assert!(
-                matches!(settle, Err(tools::CallError::Failed(_))),
-                "{settle:?}"
-            );
-            assert!(!store.thread(&id).unwrap().organization.settled());
+            assert!(organize("settle").await["sequence"].is_number());
+            assert_ended();
+            assert_view(None).await;
+            organize("unsettle").await;
         }
-        engine.stop_run(&id).unwrap();
-        let ended = crate::rpc::hub::next_thread_upsert(&mut events, &id);
-        assert!(ended.pending_background(false).is_empty());
-        assert!(ended.pull_requests[0].ended_watch.is_some());
-        assert_view(None).await;
-        let settled = tools::call(
-            &cx,
-            tools::ToolName::ThreadOrganize,
-            args(json!({"action":"settle","threadId":id})),
-        )
-        .await
-        .unwrap();
-        assert!(settled["sequence"].is_number());
-        assert!(store.thread(&id).unwrap().organization.settled());
+        engine
+            .set_pull_request_watch(&id, identity, true, None, None)
+            .unwrap();
+        engine
+            .update_thread(&s1_protocol::ops::ThreadUpdateParams {
+                settled: Some(true),
+                ..s1_protocol::ops::ThreadUpdateParams::new(id.clone())
+            })
+            .await
+            .unwrap();
+        assert_ended();
     }
 
     #[tokio::test]

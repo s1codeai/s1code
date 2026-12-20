@@ -260,6 +260,7 @@ impl Engine {
                     .with("count", running));
             }
         }
+        let settling = self.settle_change(params, &before)?;
         let agent_id = params.agent_id.as_deref().unwrap_or(&before.agent_id);
         if params.permission_mode.is_some()
             || params.interaction_mode.is_some()
@@ -302,6 +303,10 @@ impl Engine {
         } else {
             self.shared
                 .update_thread(&patch, self.caller()?.session.as_deref())?
+        };
+        let thread = match settling {
+            Some(settle) => self.write_settled(&thread, settle)?,
+            None => thread,
         };
         if thread.permission_mode != before.permission_mode {
             self.runtime(&params.thread_id).send(Command::ModeChanged);

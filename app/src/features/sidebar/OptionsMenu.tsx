@@ -63,13 +63,6 @@ export function OptionsMenu() {
           )}
         </Each>
       </SubMenu>
-      <MenuItem
-        testID="sidebar-archived"
-        checkable
-        checked={sidebarView().archived}
-        label={t("sidebar.archived")}
-        onSelect={() => setSidebarView({ archived: !sidebarView().archived })}
-      />
       <MenuSeparator />
       <MenuItem testID="sidebar-mark-read" label={t("sidebar.markAllRead")} onSelect={markAllRead} />
     </Menu>

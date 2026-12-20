@@ -47,7 +47,7 @@ test("Worktrees is reachable from search and a retention switch saves the days i
 
   const advanced = page.getByTestId("worktree-cleanup-advanced");
   await advanced.click();
-  await expect(page.getByText("Delete settled worktrees", { exact: true })).toBeVisible();
+  await expect(page.getByText("Delete worktrees of done chats", { exact: true })).toBeVisible();
 });
 
 test("cancelling worktree removal after deleting its thread preserves the checkout", async ({ page }, testInfo) => {

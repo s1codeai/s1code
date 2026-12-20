@@ -33,7 +33,7 @@ pub fn failed(failure: Failure) -> ActionResult {
         failure.text("repository")
     } else if matches!(
         failure.code,
-        FailureCode::AttachmentRejected | FailureCode::ThreadChanged
+        FailureCode::AttachmentRejected | FailureCode::ThreadChanged | FailureCode::SettleBlocked
     ) {
         failure.text("reason")
     } else {

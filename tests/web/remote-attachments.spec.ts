@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { openSeededThread, seededThread } from "./checkout";
-import { archiveThread, chooseScenario, deleteThread, pendingChats, pickScenario, startScenario } from "./scenarios";
+import { markDone, chooseScenario, deleteThread, pendingChats, pickScenario, startScenario } from "./scenarios";
 
 type Frame = { id: string; op: string; params: Record<string, unknown> };
 type Sent = { key: unknown; text: unknown; files: string[] };
@@ -98,7 +98,7 @@ test("a message sent during an upload leaves with its own image and the next one
   await expect(strip.getByRole("img", { name: "third.png" })).toBeVisible();
   await strip.getByRole("button", { name: "Remove third.png" }).click();
   await clear(page, editor);
-  await archiveThread(page, chat);
+  await markDone(page, chat);
 });
 
 test("a new chat keeps its image through a slow upload and never touches the next draft", async ({ page }) => {
@@ -143,7 +143,7 @@ test("a new chat keeps its image through a slow upload and never touches the nex
   await clear(page, editor);
   await original.click();
   await expect(page.getByTestId("thread-title")).toHaveAccessibleName(seededThread);
-  await archiveThread(page, "Generated Title");
+  await markDone(page, "Generated Title");
 });
 
 test("a failed upload keeps the message whole and a retry sends it once with the image", async ({ page }) => {
@@ -176,7 +176,7 @@ test("a failed upload keeps the message whole and a retry sends it once with the
     await expect(chat.getByRole("button", { name: "Retry delivery" })).toHaveCount(0);
     await expect(shown(page, "fragile.png")).toHaveCount(1);
   } finally {
-    await archiveThread(page, title);
+    await markDone(page, title);
   }
 });
 
@@ -201,7 +201,7 @@ test("the model is fixed at Send even if the picker changes during upload", asyn
   await expect(transcript).toContainText("late.png (image/png");
   await expect(transcript.getByTestId(/^delivery-/)).toHaveCount(0);
   expect(sent.map(({ files }) => files)).toEqual([["late.png"]]);
-  await archiveThread(page, chat);
+  await markDone(page, chat);
 });
 
 test("a dropped connection resumes the upload and delivers the waiting message by itself", async ({ page }) => {
@@ -220,7 +220,7 @@ test("a dropped connection resumes the upload and delivers the waiting message b
   (await uploads.next()).forward();
   await expect.poll(() => sent.map(({ files }) => files)).toEqual([["resume.png"]]);
   await expect(said(page, "Survive the reconnect")).toHaveCount(1);
-  await archiveThread(page, chat);
+  await markDone(page, chat);
 });
 
 test("a stored file that expired on the host is sent again under the same message", async ({ page }) => {
@@ -242,7 +242,7 @@ test("a stored file that expired on the host is sent again under the same messag
   expect(sent[0].key).toBeTruthy();
   expect(sent[1].key).toEqual(sent[0].key);
   await expect(said(page, "Use the fresh copy")).toHaveCount(1);
-  await archiveThread(page, chat);
+  await markDone(page, chat);
 });
 
 test("two new chats start in parallel and a refused one returns to the composer", async ({ page }) => {
@@ -299,7 +299,7 @@ test("the side chat opens before the fork and keeps its own draft when the host 
   expect(sent).toEqual([]);
   await page.getByTestId("side-send").click();
   await expect(page.getByTestId("side-chat")).toContainText("No attachments or file mentions.");
-  await archiveThread(page, parent);
+  await markDone(page, parent);
 });
 
 test("a late side chat stays behind the selected tab and keeps the draft from a refused fork", async ({ page }) => {
@@ -328,7 +328,7 @@ test("a late side chat stays behind the selected tab and keeps the draft from a 
   await expect(files).toHaveAttribute("aria-selected", "true");
   await side.click();
   await expect(input).toContainText("Keep this unsent question");
-  await archiveThread(page, parent);
+  await markDone(page, parent);
 });
 
 test("a side question leaves the composer at once, comes back when refused and takes its image along", async ({ page }) => {
@@ -371,7 +371,7 @@ test("a side question leaves the composer at once, comes back when refused and t
   expect(sent[0].text).not.toContain("/side");
   await expect(editor).toContainText("Meanwhile in the main chat");
   await clear(page, editor);
-  await archiveThread(page, parent);
+  await markDone(page, parent);
 });
 
 test("closing a new side chat does not wait for host cleanup", async ({ page }) => {
@@ -413,7 +413,7 @@ test("closing a side chat before the host confirms its first message keeps the c
   await page.getByTestId("details-side").click();
   await expect(side.getByTestId(/bubble-text-/)).toHaveText(question);
   expect(removed).toEqual([]);
-  await archiveThread(page, parent);
+  await markDone(page, parent);
 });
 
 test("a follow-up written during launch keeps its own upload and leaves the later draft intact", async ({ page }) => {

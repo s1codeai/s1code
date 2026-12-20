@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { archiveThread, pickScenario, startScenario } from "./scenarios";
+import { markDone, pickScenario, startScenario } from "./scenarios";
 
 test("a draft replaces Stop, survives queueing and can steer past the queue", async ({ page }) => {
   const prompt = "Wait here";
@@ -35,7 +35,7 @@ test("a draft replaces Stop, survives queueing and can steer past the queue", as
   await stop.click();
   await expect(stop).toBeHidden();
   await expect(send).toHaveAccessibleName("Send");
-  await archiveThread(page, prompt);
+  await markDone(page, prompt);
 });
 
 test("steering by default still allows individual queued messages with a modified send key", async ({ page }) => {
@@ -83,7 +83,7 @@ test("steering by default still allows individual queued messages with a modifie
   await expect(queue).toHaveCount(0);
   await id("stop").click();
   await expect(id("stop")).toBeHidden();
-  await archiveThread(page, prompt);
+  await markDone(page, prompt);
   await id("nav-settings").click();
   await id("settings-nav-chat").click();
   await row.click();
@@ -135,7 +135,7 @@ test("a model preview stays local until Send replaces the running turn", async (
   await expect(details).not.toContainText(next);
   await handoff.click();
   await expect(details).toHaveCount(0);
-  await archiveThread(page, prompt);
+  await markDone(page, prompt);
 });
 
 test("a sidechat slash command opens the workbench without steering the running chat", async ({ page }) => {
@@ -161,7 +161,7 @@ test("a sidechat slash command opens the workbench without steering the running 
   await page.getByTestId("close-workbench").click();
   await page.getByTestId("stop").click();
   await expect(page.getByTestId("stop")).toBeHidden();
-  await archiveThread(page, prompt);
+  await markDone(page, prompt);
 });
 
 test("editing, removing and inserting queued bubbles leaves the next draft alone", async ({ page }) => {
@@ -196,5 +196,5 @@ test("editing, removing and inserting queued bubbles leaves the next draft alone
   await expect(editor).toHaveValue("Unrelated draft");
   await expect(chat).not.toContainText("Remove this");
   await editor.fill("");
-  await archiveThread(page, prompt);
+  await markDone(page, prompt);
 });

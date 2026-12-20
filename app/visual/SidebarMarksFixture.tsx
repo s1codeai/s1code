@@ -66,6 +66,7 @@ const threads = samples.map(([id, title, extra], index) => ({
   worktreeMembers: 1,
   pullRequests: [],
   archived: false,
+  settled: false,
   updatedAt: Date.now() - (index + 1) * 3_600_000,
   ...extra,
 }) as ThreadView);

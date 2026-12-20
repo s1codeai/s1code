@@ -1,7 +1,7 @@
 import { expect, test, type Locator } from "@playwright/test";
 import { openSeededThread, seededThread } from "./checkout";
 import { call } from "./daemon";
-import { archiveThread, chooseScenario, deleteThread, pendingChats, pickScenario, startScenario } from "./scenarios";
+import { markDone, chooseScenario, deleteThread, pendingChats, pickScenario, startScenario } from "./scenarios";
 
 test("launch paints the local message before dispatch and a late receipt cannot steal navigation", async ({ page }) => {
   const gate = Promise.withResolvers<void>();
@@ -44,7 +44,7 @@ test("launch paints the local message before dispatch and a late receipt cannot 
   await expect(pendingChats(page)).toHaveCount(0);
   await expect(page.getByTestId("thread-title")).toHaveAccessibleName(seededThread);
   expect(sent).toEqual([text]);
-  await archiveThread(page, text);
+  await markDone(page, text);
 });
 
 test("a new chat opens in the place its launch was shown and leaves the caret in the composer", async ({ page }) => {
@@ -143,7 +143,7 @@ test("a new chat takes its place in the list at once and confirming it moves not
   const seen = await page.evaluate(() => (window as never as { seen: { rows: number; places: string[] } }).seen);
   expect(seen.rows).toBe(1);
   expect(seen.places).toHaveLength(2);
-  await archiveThread(page, text);
+  await markDone(page, text);
 });
 
 test("a chat that opens behind a dialog leaves the caret in the dialog", async ({ page }) => {
@@ -233,7 +233,7 @@ test("a blocked send shows exactly once and a second draft stays editable", asyn
   }
   await stop.click();
   await expect(stop).toBeHidden();
-  await archiveThread(page, "Hold the first turn");
+  await markDone(page, "Hold the first turn");
 });
 
 for (const width of [1200, 420]) {
@@ -287,7 +287,7 @@ for (const width of [1200, 420]) {
     expect(await distance()).toBe(before);
     await page.setViewportSize({ width: 1200, height: 800 });
     await expect(page.getByTestId("sidebar")).toBeVisible();
-    await archiveThread(page, title);
+    await markDone(page, title);
   });
 }
 
@@ -381,7 +381,7 @@ test("a message taken back after a clear still asks for a fresh session", async 
   await expect(notice).toHaveCount(0);
   expect(fresh).toEqual([true, undefined]);
   await editor.locator("textarea").fill("");
-  await archiveThread(page, chat);
+  await markDone(page, chat);
 });
 
 test("a chat whose creation went unanswered keeps its page and retries under the same identity", async ({ page }) => {
@@ -489,7 +489,7 @@ test("a model pick stays in the composer and a refused dispatch keeps the origin
   await expect(picker).toContainText("markdown");
   await expect(page.getByTestId("composer-input")).toContainText("Still typing");
   await page.getByRole("button", { name: "Return to draft" }).click();
-  await archiveThread(page, title);
+  await markDone(page, title);
 });
 
 test("a model favorite can be added and removed before either settings receipt", async ({ page }) => {
@@ -594,7 +594,7 @@ test("a message sent right after a settings change shows at once and never runs 
   expect(sent).toEqual(["change", "change", "Use it this time"]);
   await showsPermission(/Auto-edit/);
 
-  await archiveThread(page, title);
+  await markDone(page, title);
 });
 
 test("a new chat in the current checkout does not wait for the branch list", async ({ page, baseURL }) => {
@@ -629,7 +629,7 @@ test("a new chat in the current checkout does not wait for the branch list", asy
   await expect(page.getByTestId("conversation").getByTestId(/^bubble-text-/)).toHaveText(text);
   expect(launched).toHaveLength(1);
   expect(launched[0]).not.toContain("worktree");
-  await archiveThread(page, text);
+  await markDone(page, text);
 });
 
 test("a new chat meant for its own worktree asks before it uses the current checkout", async ({ page, baseURL }) => {
@@ -663,7 +663,7 @@ test("a new chat meant for its own worktree asks before it uses the current chec
   }
   expect(launched).toHaveLength(1);
   expect(launched[0]).not.toContain("worktree");
-  await archiveThread(page, text);
+  await markDone(page, text);
 });
 
 test("a chat started from an issue stays on its launch page until its first message is in line", async ({ page, baseURL }) => {
@@ -719,7 +719,7 @@ test("a chat started from an issue stays on its launch page until its first mess
   confirm();
   await expect(page.getByTestId("conversation").getByTestId(/^bubble-text-/)).toHaveText(text);
   expect(sent).toEqual([text]);
-  await archiveThread(page, text);
+  await markDone(page, text);
 });
 
 test("a new chat accepts follow-ups before launch and keeps a further draft", async ({ page }) => {
@@ -817,13 +817,13 @@ test("implementing a plan puts its prompt in the conversation before permission 
   await deleteThread(page, title);
 });
 
-test("a late archive receipt leaves another selected chat alone", async ({ page }) => {
+test("a late done receipt leaves another selected chat alone", async ({ page }) => {
   const held = Promise.withResolvers<() => void>();
   await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
     const server = route.connectToServer();
     route.onMessage((data) => {
       const { op, params } = JSON.parse(String(data));
-      if (op === "thread.update" && params.archived) return held.resolve(() => server.send(data));
+      if (op === "thread.update" && params.settled) return held.resolve(() => server.send(data));
       server.send(data);
     });
   });
@@ -834,10 +834,10 @@ test("a late archive receipt leaves another selected chat alone", async ({ page 
   const previous = sidebar.getByRole("button", { name: title, exact: true });
   await previous.click({ button: "right" });
   await page.getByTestId("thread-menu-archive").click();
-  const archive = await held.promise;
+  const finish = await held.promise;
   await sidebar.getByRole("button", { name: seededThread, exact: true }).click();
   await expect(page.getByTestId("thread-title")).toHaveAccessibleName(seededThread);
-  archive();
+  finish();
   await expect(previous).toHaveCount(0);
   await expect(page.getByTestId("thread-title")).toHaveAccessibleName(seededThread);
 });

@@ -730,6 +730,7 @@ async fn model_memory_and_independent_thread_tiers_survive_reconnect() {
             archived: None,
             interaction_mode: None,
             pinned: None,
+            settled: None,
         })
         .await
         .unwrap();
