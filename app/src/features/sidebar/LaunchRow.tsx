@@ -6,7 +6,6 @@ import { forgePage, selectedLaunch, showLaunch } from "../../store/selection";
 import { LOCAL } from "../../store/session";
 import { isNarrow } from "../../ui/layout";
 import { ListItem } from "../../ui/ListItem";
-import { selectionCursor } from "../../ui/selectionCursor";
 import { launchStage, reopenLaunch } from "../newthread/launch";
 import { StatusGlyph } from "./StatusGlyph";
 import { RemoteMark, RowAge } from "./ThreadRow";
@@ -14,7 +13,6 @@ import { rowAge } from "./view";
 import { rowsMayMove } from "./shiftGuard";
 
 export function LaunchRow(props: { launch: Launch; motion?: Motion; grouped?: boolean }) {
-  const cursor = selectionCursor();
   const remote = () => !props.grouped && props.launch.choice.envId !== LOCAL;
   return (
     <View class="w-full bg-sidebar" style={props.motion?.style} onLayout={rowsMayMove}>
@@ -30,9 +28,7 @@ export function LaunchRow(props: { launch: Launch; motion?: Motion; grouped?: bo
         }
         trailing={remote() ? <RemoteMark envIds={[props.launch.choice.envId]} /> : undefined}
         trailingLabel={isNarrow() ? undefined : <RowAge label={rowAge(props.launch.startedAt)} />}
-        cursor={cursor}
-        onPress={(event) => {
-          cursor.confirm(event);
+        onPress={() => {
           const { id, problem } = props.launch;
           setDrawerOpen(false);
           if (!problem || !reopenLaunch(id)) showLaunch(id);

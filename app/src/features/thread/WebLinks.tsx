@@ -6,7 +6,7 @@ import type { MessageLinks } from "../../ui/MessageLinks";
 import { ThreadScopeContext } from "./scope";
 import { Button } from "../../ui/Button";
 import { ContextMenu, MenuItem } from "../../ui/Menu";
-import { focusRing, referenceHover } from "../../ui/styles";
+import { focusRing, linkCursor, referenceHover } from "../../ui/styles";
 import { LOCAL, threadOf } from "../../store/session";
 import { browserBlocked, browserLabel, paneFor, openRecentBrowser, showBrowser } from "../workbench/browser/state";
 import { t } from "nsh/i18n";
@@ -69,7 +69,7 @@ export function WebLink(props: { thread: ThreadRef; url: string; title?: string;
     <ContextMenu trigger={
       <View testID={props.testID} role={props.inline ? "link" : "button"} focusable copyText={props.inline ? props.title : undefined}
         accessibilityLabel={props.title ?? t("browser.openUrl", { url: props.url })}
-        class={`min-w-0 cursor-pointer flex-row items-center gap-1.5 rounded-(--radius-glyph) ${referenceHover} ${focusRing}`}
+        class={`min-w-0 ${linkCursor} flex-row items-center gap-1.5 rounded-(--radius-glyph) ${referenceHover} ${focusRing}`}
         classList={{ "h-7 max-w-[280px] px-2": !props.title, "max-w-full shrink": !!props.title }}
         onPress={(event) => {
           const context = thread();

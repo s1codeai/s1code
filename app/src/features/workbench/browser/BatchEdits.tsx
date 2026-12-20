@@ -84,14 +84,14 @@ export function BatchEdits(props: { notes: Notes; disabled: boolean }) {
     <View class="h-6 shrink-0 flex-row items-center rounded-full bg-pick-action">
       <Pressable shape="inline" disabled={props.disabled} label={items().length === 1 ? t("browser.send") : t("browser.sendAll", { count: items().length })}
         testID="browser-send-all" onPress={() => notes.send(items())}>
-        <View class="h-6 flex-row items-center gap-1 rounded-l-full pl-1 pr-2.5 hover:bg-on-material/10 active:bg-scrim">
+        <View class="h-6 flex-row items-center gap-1 rounded-l-full pl-1 pr-2.5 hover:bg-on-material/10">
           <AnnotationCount count={items().length} />
           <Txt size="nav" weight="medium" tone="on-material">{t("browser.sendShort")}</Txt>
         </View>
       </Pressable>
       <View class="h-5 w-px bg-scrim" />
       <Popover open={open()} onOpenChange={change} placement="bottom" align="end" offset={9}
-        trigger={<IconButton label={t("browser.viewNotes")} tone="on-material" size={24} icon="chevron-down" iconSize={14}
+        trigger={<IconButton opensPopup label={t("browser.viewNotes")} tone="on-material" size={24} icon="chevron-down" iconSize={14}
           testID="browser-pending" selected={open()} disabled={props.disabled} />}>
         <EditList notes={notes} close={() => change(false)} />
       </Popover>

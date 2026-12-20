@@ -276,7 +276,7 @@ export function IssueDetail(props: {
           </View>
         </If>
         <View class="min-w-0 flex-row flex-wrap items-center gap-1">
-          <Pressable shape="link" label={t("pr.openOnGitHub")} onPress={() => openWeb(props.url)}
+          <Pressable shape="link" opensUrl label={t("pr.openOnGitHub")} onPress={() => openWeb(props.url)}
             tooltip={<Tip label={props.reference} detail={t("pr.openOnGitHub")} />}>
             <View class="min-w-0 shrink flex-row items-center gap-1">
               <Txt size="small" tone="2" lines={1} shrink>{props.reference}</Txt>

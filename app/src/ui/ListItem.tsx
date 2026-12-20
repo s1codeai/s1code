@@ -7,7 +7,6 @@ import { Chevron, motionEnabled } from "./motion";
 import { scrollEdges } from "./scrollEdges";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
-import type { selectionCursor } from "./selectionCursor";
 import { Txt } from "./Txt";
 import { focusRing } from "./styles";
 
@@ -47,7 +46,6 @@ export type ListItemProps = {
   disabled?: boolean;
   testID?: string;
   editor?: JSX.Element;
-  cursor?: ReturnType<typeof selectionCursor>;
   onPress?: (event: PressEvent) => void;
   onPressDown?: () => void;
   buttonRef?: (button: ViewRef) => void;
@@ -118,7 +116,7 @@ function Leading(props: { leading?: JSX.Element; disclosure?: Disclosure; rowHov
               accessibilityLabel={disclosure().label}
               expanded={disclosure().open}
               onPress={disclosure().onToggle}
-              class={`shrink-0 cursor-pointer items-center justify-center rounded-(--radius-glyph) ${nav ? "size-[18px]" : "size-4"} ${focusRing}`}
+              class={`shrink-0 items-center justify-center rounded-(--radius-glyph) ${nav ? "size-[18px]" : "size-4"} ${focusRing}`}
             >
               <Chevron open={disclosure().open} size={rowIconSize(nav)} tone="3" hoverTone="1" />
             </BaseButton>
@@ -161,7 +159,6 @@ function ListButton(props: ListItemProps) {
   const sidebarRow = () => nav && (props.selected !== undefined || props.hoverChevronOpen !== undefined);
   const labelSize = nav ? "nav" : "ui";
   const showActions = computed(() => (hovered() || focused() || isNarrow() || props.actionsPinned === true) && props.actions !== undefined);
-  const hand = () => !props.disabled && props.onPress !== undefined && !props.cursor?.resting();
   const overlaid = () => props.actionsOverlay === true && !isNarrow();
   const hasTrailing = () => props.mark !== undefined || props.trailing !== undefined || props.trailingLabel !== undefined;
   return (
@@ -179,19 +176,15 @@ function ListButton(props: ListItemProps) {
       onPressUp={() => pressed.set(false)}
       onFocusIn={() => focused.set(true)}
       onFocusOut={() => focused.set(false)}
-      onMouseEnter={() => { props.cursor?.enter(); hovered.set(true); }}
-      onMouseMove={props.cursor?.move()}
-      onMouseLeave={() => { props.cursor?.leave(); hovered.set(false); }}
+      onMouseEnter={() => hovered.set(true)}
+      onMouseLeave={() => hovered.set(false)}
       class={`group w-full flex-row items-center ${focusRing} disabled:opacity-40 ${props.card ? "rounded-(--radius-card) bg-surface-1 px-3" : "rounded-(--radius-row) pl-2 pr-2"}`}
       classList={{
         ...buttonLook(props, nav),
-        "cursor-pointer": hand(),
-        "cursor-default": !hand(),
         "selected:bg-surface-3": !props.reference,
-        "hover:bg-surface-2": !props.reference && !sidebarRow() && !pressed() && !props.disabled,
+        "hover:bg-surface-2": !props.reference && !sidebarRow() && !props.disabled,
         "bg-surface-2": !props.reference && sidebarRow() && !props.selected && !props.disabled && (hovered() || pressed()),
-        "bg-surface-3": !props.reference && !sidebarRow() && pressed(),
-        "selected:bg-reference-hover hover:bg-reference-hover active:bg-reference-hover": props.reference && !props.disabled,
+        "selected:bg-reference-hover hover:bg-reference-hover": props.reference && !props.disabled,
       }}
     >
       <If when={props.icon}>

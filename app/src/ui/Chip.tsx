@@ -4,7 +4,7 @@ import { Icon } from "./Icon";
 import type { MicroIconName } from "./icons";
 import { isNarrow } from "./layout";
 import { Txt } from "./Txt";
-import { focusRing } from "./styles";
+import { focusRing, pressScale } from "./styles";
 
 export function Tag(props: { label: string; testID?: string }) {
   return (
@@ -35,13 +35,12 @@ export function Chip(props: {
       disabled={props.disabled}
       hitSlop={isNarrow() ? 10 : 0}
       onPress={props.onPress}
-      class={`group h-6 shrink-0 flex-row items-center gap-1 rounded-full pl-2 disabled:opacity-40 ${focusRing}`}
+      class={`group h-6 shrink-0 flex-row items-center gap-1 rounded-full pl-2 disabled:opacity-40 ${focusRing} ${pressScale}`}
       classList={{
-        "cursor-pointer": props.disabled !== true,
         "pr-1.5": props.trailingIcon !== undefined,
         "pr-2": props.trailingIcon === undefined,
-        "bg-surface-2 hover:bg-surface-3 active:bg-surface-4": !destructive(),
-        "bg-destructive/10 hover:bg-destructive/20 active:bg-destructive/20": destructive(),
+        "bg-surface-2 hover:bg-surface-3": !destructive(),
+        "bg-destructive/10 hover:bg-destructive/20": destructive(),
       }}
     >
       <Txt size="small" weight={destructive() ? "medium" : "normal"} tone={destructive() ? "destructive" : "2"} hoverTone={destructive() ? undefined : "1"}>{props.label}</Txt>

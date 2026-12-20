@@ -165,7 +165,7 @@ function WorkspaceMenu(props: { project: ProjectView; inGroup?: boolean }) {
 
 function EmptyRow(props: { label: string; indent?: boolean }) {
   return (
-    <View class="h-7 cursor-default justify-center" classList={{ "pl-9 pr-2": props.indent === true, "px-2": props.indent !== true }}>
+    <View class="h-7 justify-center" classList={{ "pl-9 pr-2": props.indent === true, "px-2": props.indent !== true }}>
       <Txt size="nav" tone="4" lines={1}>
         {props.label}
       </Txt>

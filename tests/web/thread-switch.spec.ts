@@ -80,16 +80,16 @@ test("sidebar rows in chats and settings keep their color until the selection ch
   await expect(shortcuts).toHaveCSS("background-color", selected);
 });
 
-test("thread clicks acknowledge the pointer until it moves and keep nested actions available", async ({ page }) => {
+test("sidebar rows keep the arrow, ignore a press dragged away and keep nested actions available", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const parent = await openSeededThread(page);
-  await expect(parent).toHaveCSS("cursor", "default");
+  await expect(parent).not.toHaveCSS("cursor", "pointer");
   const fold = parent.getByTestId(/^thread-fold-/);
-  await expect(fold).toHaveCSS("cursor", "pointer");
+  await expect(fold).not.toHaveCSS("cursor", "pointer");
   await fold.click();
   const child = page.getByTestId("sidebar").getByRole("button", { name: "Verify sidebar interactions", exact: true });
   await child.hover();
-  await expect(child).toHaveCSS("cursor", "pointer");
+  await expect(child).not.toHaveCSS("cursor", "pointer");
   const bounds = await child.boundingBox();
   if (!bounds) throw new Error("Expected a visible child thread");
   const x = bounds.x + bounds.width / 2;
@@ -98,17 +98,11 @@ test("thread clicks acknowledge the pointer until it moves and keep nested actio
   await page.mouse.move(x, y + bounds.height * 2);
   await page.mouse.up();
   await expect(page.getByTestId("side-chat")).toHaveCount(0);
-  await page.mouse.move(x, y);
-  await expect(child).toHaveCSS("cursor", "pointer");
   await page.mouse.click(x, y);
   await expect(page.getByTestId("side-chat-title")).toContainText("Verify sidebar interactions");
-  await expect(child).toHaveCSS("cursor", "default");
+  await expect(child).not.toHaveCSS("cursor", "pointer");
   const archive = child.getByTestId(/^thread-archive-/);
-  await expect(archive).toHaveCSS("cursor", "pointer");
-  await page.mouse.move(x + 1, y);
-  await expect(child).toHaveCSS("cursor", "default");
-  await page.mouse.move(x + 3, y);
-  await expect(child).toHaveCSS("cursor", "pointer");
+  await expect(archive).not.toHaveCSS("cursor", "pointer");
   await page.getByTestId("close-workbench").click();
   await expect(page.getByTestId("side-chat")).toHaveCount(0);
   await child.focus();
@@ -117,7 +111,6 @@ test("thread clicks acknowledge the pointer until it moves and keep nested actio
   await expect(archive).toBeFocused();
   await child.press("Enter");
   await expect(page.getByTestId("side-chat")).toBeVisible();
-  await expect(child).toHaveCSS("cursor", "pointer");
   await page.getByTestId("close-workbench").click();
   await expect(page.getByTestId("side-chat")).toHaveCount(0);
 });
@@ -653,7 +646,7 @@ test("the sidebar list fades only the edge with rows hidden past it", async ({ p
   await page.screenshot({ path: testInfo.outputPath("sidebar-fade-bottom.png") });
 });
 
-test("the pointer keeps the hand between a workspace row and its chats", async ({ page }) => {
+test("the pointer keeps the arrow between a workspace row and its chats", async ({ page }) => {
   await openSeededThread(page);
   const folder = page.locator('[data-testid^="workspace-"][role="button"]').first();
   const box = await folder.boundingBox();
@@ -665,6 +658,6 @@ test("the pointer keeps the hand between a workspace row and its chats", async (
   }, [x, y]);
   for (let y = box.y + 1; y < box.y + box.height + 30; y += 1) {
     await page.mouse.move(x, y);
-    expect(await cursorAt(y)).toBe("pointer");
+    expect(["auto", "default"]).toContain(await cursorAt(y));
   }
 });

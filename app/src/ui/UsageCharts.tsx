@@ -275,7 +275,7 @@ export function CalendarGrid(props: {
             onLayout={() => scroll?.scrollTo({ x: Math.max(0, plotWidth() + 32 - width()), animated: false })}>
             <Plot<CalendarCell>
               testID={props.testID}
-              class={`w-full cursor-pointer rounded-(--radius-glyph) ${focusRing}`}
+              class={`w-full rounded-(--radius-glyph) ${focusRing}`}
               style={{ height: rowHeight() * 7 }}
               data={props.cells}
               xScale={{ type: "band", domain: columns(), paddingInner: 0.16 }}

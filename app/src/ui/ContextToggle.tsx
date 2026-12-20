@@ -2,7 +2,7 @@ import { View } from "nsh";
 import { Toggle } from "nsh/base";
 import { Icon } from "./Icon";
 import { contextTriggerFrame } from "./Menu";
-import { CapsuleControls, classes } from "./styles";
+import { CapsuleControls, classes, pressScale } from "./styles";
 import { Tip } from "./Tip";
 import { Txt } from "./Txt";
 
@@ -22,8 +22,8 @@ export function ContextToggle(props: {
       disabled={props.disabled}
       accessibilityLabel={props.label}
       tooltip={props.tip ? <Tip label={props.tip} placement="top" /> : undefined}
-      class={classes("shrink-0 disabled:opacity-40", contextTriggerFrame(capsule))}
-      classList={{ "cursor-pointer hover:bg-surface-2": props.disabled !== true }}
+      class={classes("shrink-0 disabled:opacity-40", contextTriggerFrame(capsule), pressScale)}
+      classList={{ "hover:bg-surface-2": props.disabled !== true }}
       onChange={(event) => props.onChange(event.pressed)}
     >
       <View class="size-3.5 items-center justify-center rounded-(--radius-glyph) border transition-colors duration-150 ease-out"

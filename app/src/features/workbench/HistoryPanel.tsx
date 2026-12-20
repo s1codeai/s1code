@@ -171,7 +171,7 @@ function CommitRow(props: { item: GitHistoryCommitView; step: number; columns: n
   const subject = () => info().subject || t("history.noMessage");
   return (
     <View class="min-w-0 flex-row items-stretch pr-1.5"
-      classList={{ "bg-surface-3": props.expanded, "hover:bg-surface-2 active:bg-surface-3": !props.expanded }}>
+      classList={{ "bg-surface-3": props.expanded, "hover:bg-surface-2": !props.expanded }}>
       <Graph row={props.item.row} step={props.step} columns={props.columns} head={props.head} />
       <InteractiveHoverCard
         label={t("history.commitDetails", { subject: subject() })}

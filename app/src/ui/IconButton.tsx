@@ -6,7 +6,7 @@ import { iconSlot } from "./IconGroup";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
 import { turn, Pop, Spinner, Swap } from "./motion";
-import { boxRadius, boxSize, classes, focusRing, floating, type IconFit, type Tone } from "./styles";
+import { boxRadius, boxSize, classes, focusRing, floating, pressScale, type IconFit, type Tone } from "./styles";
 import { Tip, type TipProps } from "./Tip";
 
 type IconButtonVariant = "plain" | "solid" | "soft";
@@ -22,6 +22,7 @@ type IconButtonLook = {
   checked?: boolean;
   badge?: boolean;
   turned?: boolean;
+  opensPopup?: boolean;
   tooltip?: JSX.Element;
   tip?: boolean | Omit<TipProps, "label">;
   failure?: FailureSlot;
@@ -34,12 +35,12 @@ type IconButtonLook = {
 export type IconButtonProps = IconButtonLook & IconFit;
 
 const looks: Record<IconButtonVariant, string> = {
-  plain: "hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3",
-  solid: "rounded-full bg-ink hover:opacity-85 active:opacity-75",
-  soft: "rounded-full bg-surface-2 hover:bg-surface-3 active:bg-surface-4",
+  plain: "hover:bg-surface-2 selected:bg-surface-3",
+  solid: "rounded-full bg-ink hover:opacity-85",
+  soft: "rounded-full bg-surface-2 hover:bg-surface-3",
 };
 
-const solidFailed = "rounded-full bg-destructive/10 hover:bg-destructive/15 active:bg-destructive/20";
+const solidFailed = "rounded-full bg-destructive/10 hover:bg-destructive/15";
 
 export function IconButton(props: IconButtonProps) {
   const solid = () => props.variant === "solid";
@@ -72,7 +73,7 @@ export function IconButton(props: IconButtonProps) {
     return tip === undefined || tip === true ? <Tip label={props.label} /> : <Tip label={props.label} {...tip} />;
   };
   const frame = () => classes("group shrink-0 items-center justify-center disabled:opacity-40",
-    !props.disabled && "cursor-pointer", focusRing, boxSize[size()], variant() === "plain" && boxRadius[size()], look());
+    focusRing, !props.opensPopup && pressScale, boxSize[size()], variant() === "plain" && boxRadius[size()], look());
   const hitSlop = () => slot.hitSlop(isNarrow() ? (44 - size()) / 2 : 0);
   const content = () => <If when={props.badge} else={icon()}>
     <View class="relative">

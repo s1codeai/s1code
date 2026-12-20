@@ -184,7 +184,7 @@ export function BackgroundStatus(props: { askedFor?: string }) {
         <View class="min-w-0 shrink flex-row">
           <Popover open={listed()} placement="top" margin={popoverMargin()} onOpenChange={(next) => listed.set(next && entries().length > 0)} trigger={
             <View testID="background-work" accessibilityLabel={t("background.dialogTitle")} accessibilityHint={label()}
-              class={`cursor-pointer hover:bg-surface-2 ${contextTriggerFrame(true)}`}>
+              class={`hover:bg-surface-2 ${contextTriggerFrame(true)}`}>
               <Swap value={`${mark()}\n${label()}`} identity={thread()?.threadId} class="min-w-0 shrink flex-row items-center gap-1.5">
                 <If when={mark() !== "running"} else={<Spinner />}>
                   <Icon name={mark() === "done" ? "check" : "background-waiting"} size={14} tone={mark() === "done" ? "success" : "3"} />

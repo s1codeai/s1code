@@ -125,8 +125,7 @@ export function SettingRow(props: SettingRowProps) {
           expanded={props.expanded}
           accessibilityLabel={props.title}
           onPress={press()}
-          class={`group w-full hover:bg-surface-2 active:bg-surface-3 disabled:opacity-40 ${focusRing}`}
-          classList={{ "cursor-pointer": props.disabled !== true }}
+          class={`group w-full hover:bg-surface-2 disabled:opacity-40 ${focusRing}`}
         >
           <View class="mx-3 border-t border-line-1">{content()}</View>
         </BaseButton>

@@ -1,4 +1,4 @@
-import { expect, test, type Page, type WebSocket, type WebSocketRoute } from "@playwright/test";
+import { expect, test, type Locator, type Page, type WebSocket, type WebSocketRoute } from "@playwright/test";
 import { call } from "./daemon";
 import { clickAndWaitForHistory } from "./scenarios";
 import { holdUsage } from "./usage";
@@ -34,12 +34,12 @@ test("narrow theme segments divide their hit areas at the gap midpoints", async 
   ]);
 });
 
-test("provider rows highlight the whole row, including the switch", async ({ page }) => {
+test("provider rows highlight the whole row and every control keeps the arrow", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/");
   await page.getByTestId("nav-settings").click();
   const providers = page.getByTestId("settings-nav-providers");
-  await expect(providers).toHaveCSS("cursor", "pointer");
+  await expect(providers).not.toHaveCSS("cursor", "pointer");
   await providers.click();
   const row = page.getByTestId("provider-row-fake");
   const toggle = page.getByTestId("provider-toggle-fake");
@@ -51,17 +51,49 @@ test("provider rows highlight the whole row, including the switch", async ({ pag
   expect(inner.y).toBeGreaterThanOrEqual(box.y);
   expect(inner.y + inner.height).toBeLessThanOrEqual(box.y + box.height);
   await toggle.hover();
-  await expect(toggle).toHaveCSS("cursor", "pointer");
-  await expect(row).toHaveCSS("cursor", "pointer");
+  await expect(toggle).not.toHaveCSS("cursor", "pointer");
+  await expect(row).not.toHaveCSS("cursor", "pointer");
   await expect(row).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await page.getByTestId("settings-nav-general").click();
   const trigger = page.getByTestId("setting-navigation-entries");
-  await expect(trigger).toHaveCSS("cursor", "pointer");
+  await expect(trigger).not.toHaveCSS("cursor", "pointer");
   await trigger.click();
   const review = page.getByTestId("setting-navigation-review");
-  await expect(review).toHaveCSS("cursor", "pointer");
+  await expect(review).not.toHaveCSS("cursor", "pointer");
   await page.keyboard.press("Escape");
   await expect(review).toBeHidden();
+});
+
+test("a press scales buttons, leaves menu triggers still and stretches the switch thumb", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/");
+  await page.getByTestId("nav-settings").click();
+  await page.getByTestId("settings-nav-providers").click();
+  const transformOf = (target: Locator) => target.evaluate((node) => getComputedStyle(node).transform);
+  const thumbOf = (target: Locator) => target.evaluate((node) =>
+    Array.from(node.querySelectorAll("*"), (child) => getComputedStyle(child).transform).find((value) => value !== "none") ?? "none");
+  const holdAndLeave = async (target: Locator, read: () => Promise<string>, expected: RegExp) => {
+    const box = await target.boundingBox();
+    if (!box) throw new Error("missing control geometry");
+    await target.hover();
+    await page.mouse.down();
+    await expect.poll(read).toMatch(expected);
+    await page.mouse.move(box.x - 60, box.y - 60);
+    await page.mouse.up();
+  };
+  const add = page.getByTestId("provider-add");
+  await holdAndLeave(add, () => transformOf(add), /^matrix\(0\.97, 0, 0, 0\.97/);
+  const toggle = page.getByTestId("provider-toggle-fake");
+  await holdAndLeave(toggle, () => thumbOf(toggle), /^matrix\(1\.1, 0, 0, 1,/);
+  await page.getByTestId("settings-nav-general").click();
+  const trigger = page.getByTestId("setting-navigation-entries");
+  await trigger.hover();
+  await page.mouse.down();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  expect(await transformOf(trigger)).toBe("none");
+  await page.mouse.up();
+  await expect(page.getByTestId("setting-navigation-review")).toBeVisible();
+  await page.keyboard.press("Escape");
 });
 
 test("a collapsed provider section retains its unsaved fields", async ({ page }) => {

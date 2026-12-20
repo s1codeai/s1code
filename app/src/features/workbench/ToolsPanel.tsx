@@ -46,7 +46,7 @@ const shownCount = (count: number) => Math.min(count, LIST_LIMIT);
 const capped = <T,>(items: T[]) => items.length > LIST_LIMIT ? items.slice(0, LIST_LIMIT - 1) : items;
 
 function rowClass(open: boolean, blocked: boolean) {
-  return { "hover:bg-surface-2": !open, "opacity-40": blocked, "cursor-pointer": !blocked };
+  return { "hover:bg-surface-2": !open, "opacity-40": blocked };
 }
 
 function Row(props: {
@@ -54,7 +54,7 @@ function Row(props: {
 }) {
   return (
     <View role="button" testID={props.testID} accessibilityLabel={props.label} accessibilityHint={props.hint}
-      class={`group h-[30px] shrink-0 cursor-pointer flex-row items-center gap-[9px] rounded-(--radius-row) px-2 hover:bg-surface-2 ${focusRing}`}
+      class={`group h-[30px] shrink-0 flex-row items-center gap-[9px] rounded-(--radius-row) px-2 hover:bg-surface-2 ${focusRing}`}
       onPress={props.onPress}>
       <View class="w-4 shrink-0 items-center">{props.icon}</View>
       <Txt grow lines={1} tone={props.quiet ? "3" : undefined}>{props.label}</Txt>

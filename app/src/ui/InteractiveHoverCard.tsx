@@ -136,7 +136,7 @@ export function InteractiveHoverCard(props: {
             accessibilityLabel={props.label}
             role="button"
             accessibilityState={{ expanded: visible(), hasPopup: true }}
-            class={`cursor-pointer ${props.triggerClass ?? `${markHover} p-0.5`} ${focusRing}`}
+            class={`${props.triggerClass ?? `${markHover} p-0.5`} ${focusRing}`}
             onPress={(event) => {
               if (event.clickCount === 0) {
                 keyboard.set(true);
