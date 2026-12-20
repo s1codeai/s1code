@@ -215,7 +215,7 @@ export function ReviewReactions(props: {
     </Each>
     <If when={props.allowed}>
       <Popover open={open()} onOpenChange={open.set} align="end" placement="top"
-        trigger={<Button size="small" label="" accessibilityLabel={t("review.addReaction")} icon="plus" />}>
+        trigger={<Button opensPopup size="small" label="" accessibilityLabel={t("review.addReaction")} icon="plus" />}>
         <View class="flex-row items-center gap-0.5 p-1" testID="review-reaction-picker">
           <Each of={reactionKinds} key={(value) => value}>
             {(value) => <Pressable shape="emote" label={reactions[value()].label()} tooltip={<Tip label={reactions[value()].label()} />}

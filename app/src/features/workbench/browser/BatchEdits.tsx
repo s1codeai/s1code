@@ -91,7 +91,7 @@ export function BatchEdits(props: { notes: Notes; disabled: boolean }) {
       </Pressable>
       <View class="h-5 w-px bg-scrim" />
       <Popover open={open()} onOpenChange={change} placement="bottom" align="end" offset={9}
-        trigger={<IconButton label={t("browser.viewNotes")} tone="on-material" size={24} icon="chevron-down" iconSize={14}
+        trigger={<IconButton opensPopup label={t("browser.viewNotes")} tone="on-material" size={24} icon="chevron-down" iconSize={14}
           testID="browser-pending" selected={open()} disabled={props.disabled} />}>
         <EditList notes={notes} close={() => change(false)} />
       </Popover>

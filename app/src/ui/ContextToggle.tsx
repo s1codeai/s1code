@@ -2,7 +2,7 @@ import { View } from "nsh";
 import { Toggle } from "nsh/base";
 import { Icon } from "./Icon";
 import { contextTriggerFrame } from "./Menu";
-import { CapsuleControls, classes, focusRing } from "./styles";
+import { CapsuleControls, classes, focusRing, pressScale } from "./styles";
 import { Tip } from "./Tip";
 import { Txt } from "./Txt";
 
@@ -22,7 +22,7 @@ export function ContextToggle(props: {
       disabled={props.disabled}
       accessibilityLabel={props.label}
       tooltip={props.tip ? <Tip label={props.tip} placement="top" /> : undefined}
-      class={classes("shrink-0 disabled:opacity-40", contextTriggerFrame(capsule), focusRing)}
+      class={classes("shrink-0 disabled:opacity-40", contextTriggerFrame(capsule), focusRing, pressScale)}
       classList={{ "hover:bg-surface-2": props.disabled !== true }}
       onChange={(event) => props.onChange(event.pressed)}
     >

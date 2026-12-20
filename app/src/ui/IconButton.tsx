@@ -22,6 +22,7 @@ type IconButtonLook = {
   checked?: boolean;
   badge?: boolean;
   turned?: boolean;
+  opensPopup?: boolean;
   tooltip?: JSX.Element;
   tip?: boolean | Omit<TipProps, "label">;
   failure?: FailureSlot;
@@ -72,7 +73,7 @@ export function IconButton(props: IconButtonProps) {
     return tip === undefined || tip === true ? <Tip label={props.label} /> : <Tip label={props.label} {...tip} />;
   };
   const frame = () => classes("group shrink-0 items-center justify-center disabled:opacity-40",
-    focusRing, pressScale, boxSize[size()], variant() === "plain" && boxRadius[size()], look());
+    focusRing, !props.opensPopup && pressScale, boxSize[size()], variant() === "plain" && boxRadius[size()], look());
   const hitSlop = () => slot.hitSlop(isNarrow() ? (44 - size()) / 2 : 0);
   const content = () => <If when={props.badge} else={icon()}>
     <View class="relative">

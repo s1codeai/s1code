@@ -85,7 +85,7 @@ export const boxSize: Record<20 | 24 | 26 | 28, string> = {
   28: "size-7",
 };
 
-export const markHover = `-m-0.5 rounded-(--radius-glyph) hover:bg-surface-2 aria-expanded:bg-surface-2 ${pressScale}`;
+export const markHover = "-m-0.5 rounded-(--radius-glyph) hover:bg-surface-2 aria-expanded:bg-surface-2";
 
 export const bodyText = () => (isCompact() ? "text-[14px] leading-[22px]" : "text-[15px] leading-6");
 

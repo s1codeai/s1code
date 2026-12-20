@@ -304,7 +304,7 @@ const triggerLooks: Record<MenuTriggerVariant, { frame: string; height: 24 | 28;
   },
 };
 
-export const contextTriggerFrame = (capsule: boolean) => `h-6 min-w-0 shrink flex-row items-center gap-1.5 px-1.5 ${controlRadius(24, capsule)} ${pressScale}`;
+export const contextTriggerFrame = (capsule: boolean) => `h-6 min-w-0 shrink flex-row items-center gap-1.5 px-1.5 ${controlRadius(24, capsule)}`;
 
 export function MenuTrigger(props: MenuTriggerProps) {
   const look = () => triggerLooks[props.variant];
@@ -321,7 +321,7 @@ export function MenuTrigger(props: MenuTriggerProps) {
       accessibilityLabel={picker() ? [props.label, props.detail, props.detailIcon?.label].filter(Boolean).join(", ") : undefined}
       accessibilityDescription={reason()}
       tooltip={reason() ? <Tip label={reason() ?? ""} placement="top" /> : props.tooltip}
-      class={`group flex-row items-center ${look().frame} ${controlRadius(look().height, capsule)} ${pressScale}`}
+      class={`group flex-row items-center ${look().frame} ${controlRadius(look().height, capsule)}`}
       classList={{ "min-w-0 max-w-full shrink": props.truncate === true }}
     >
       <If when={reason()} else={
@@ -400,7 +400,7 @@ export function MenuIconTrigger(props: MenuIconTriggerProps) {
       tooltip={tip()}
       accessibilityDescription={reason() ?? props.description}
       hitSlop={slot.hitSlop(props.hitSlop ?? 0)}
-      class={classes("group shrink-0 items-center justify-center", pressScale, boxSize[props.size ?? slot.size ?? 28], variant() === "round" ? "" : boxRadius[props.size ?? slot.size ?? 28], iconTriggerLooks[variant()])}
+      class={classes("group shrink-0 items-center justify-center", boxSize[props.size ?? slot.size ?? 28], variant() === "round" ? "" : boxRadius[props.size ?? slot.size ?? 28], iconTriggerLooks[variant()])}
       classList={{ "bg-surface-2": variant() === "plain" && props.active === true }}
     >
       <If when={reason()} else={

@@ -27,6 +27,7 @@ export type ButtonProps = {
   failed?: string;
   round?: boolean;
   turned?: boolean;
+  opensPopup?: boolean;
   buttonRef?: (button: ViewRef) => void;
   testID?: string;
   accessibilityLabel?: string;
@@ -78,7 +79,7 @@ export function Button(props: ButtonProps) {
       tooltip={failed() ? <Tip label={reason() ?? ""} placement="top" /> : props.tooltip}
       hitSlop={isNarrow() ? 8 : 0}
       onPress={props.onPress ? () => pressing(slot, () => props.onPress?.()) : undefined}
-      class={classes("group flex-row items-center justify-center gap-1.5 disabled:opacity-40", focusRing, pressScale, failed() ? failedLook : looks[variant()], sizes[props.size ?? "regular"](variant(), props.round === true))}
+      class={classes("group flex-row items-center justify-center gap-1.5 disabled:opacity-40", focusRing, !props.opensPopup && pressScale, failed() ? failedLook : looks[variant()], sizes[props.size ?? "regular"](variant(), props.round === true))}
       classList={{
         "h-7 shrink-0": !props.wrap && props.size !== "small",
         "h-6 shrink-0": !props.wrap && props.size === "small",

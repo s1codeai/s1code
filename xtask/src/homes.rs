@@ -517,6 +517,15 @@ const HOMES: &[Home] = &[
         fix: "the hand belongs to links only: use Mention, WebLinks, Pressable shape=\"reference\" or Pressable opensUrl instead of putting linkCursor on a control (docs/FRONTEND.md §7)",
     },
     Home {
+        name: "popup-trigger-press",
+        pattern: r"<(?:Popover|Menu)\b(?:(?!<[A-Z])[\s\S])*?trigger=\{\s*(?:\([^)]*\)\s*=>\s*)?<(?:IconButton|Button)\b(?![^>]*\bopensPopup\b)",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &[],
+        fix: "a button that opens a menu or popover does not scale on press (T3 skips aria-haspopup): pass opensPopup (docs/FRONTEND.md §7)",
+    },
+    Home {
         name: "capsule-controls",
         pattern: r"\bCapsuleControls\.Provider\b",
         scan: APP,
@@ -1691,6 +1700,16 @@ mod tests {
                 "press-feedback",
                 "classList={{ \"active:opacity-75\": solid() }}",
                 "class={`motion-reduce:active:scale-100 ${pressScale}`}",
+            ),
+            (
+                "popup-trigger-press",
+                "<Popover open={open()} onOpenChange={(v) => open.set(v)} trigger={<IconButton label={t(\"a\")} icon=\"info\" />}>",
+                "<Popover open={open()} trigger={<IconButton opensPopup label={t(\"a\")} icon=\"info\" />}><IconButton label=\"b\" icon=\"x\" /></Popover>",
+            ),
+            (
+                "popup-trigger-press",
+                "<Menu label={l} trigger={(ref) => <Button size=\"small\" label=\"\" />}>",
+                "<ContextMenu trigger={<Button label=\"a\" />}>",
             ),
             (
                 "link-cursor-use",
