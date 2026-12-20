@@ -12,6 +12,7 @@ export const rowHover = "hover:bg-surface-2";
 export const pressScale = "transition-transform duration-150 ease-out active:scale-[0.97] motion-reduce:scale-100";
 export const linkCursor = "cursor-pointer";
 export const sheetPress = "active:bg-surface-2";
+export const thumbPress = "active:scale-x-110 active:delay-100 motion-reduce:scale-100";
 export const raised = "border border-line-1 bg-raised";
 export const floating = "border border-line-2 bg-raised";
 export const hintSurface = `${floating} text-pretty shadow-md`;

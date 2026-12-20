@@ -503,6 +503,20 @@ const HOMES: &[Home] = &[
         fix: "controls keep the arrow; only links that open a URL or a reference take linkCursor from app/src/ui/styles.ts (docs/FRONTEND.md §7)",
     },
     Home {
+        name: "link-cursor-use",
+        pattern: r"\blinkCursor\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &[
+            "app/src/ui/styles.ts",
+            "app/src/ui/Pressable.tsx",
+            "app/src/ui/Mention.tsx",
+            "app/src/features/thread/WebLinks.tsx",
+        ],
+        fix: "the hand belongs to links only: use Mention, WebLinks, Pressable shape=\"reference\" or Pressable opensUrl instead of putting linkCursor on a control (docs/FRONTEND.md §7)",
+    },
+    Home {
         name: "capsule-controls",
         pattern: r"\bCapsuleControls\.Provider\b",
         scan: APP,
@@ -1677,6 +1691,11 @@ mod tests {
                 "press-feedback",
                 "classList={{ \"active:opacity-75\": solid() }}",
                 "class={`motion-reduce:active:scale-100 ${pressScale}`}",
+            ),
+            (
+                "link-cursor-use",
+                "class={`h-7 ${linkCursor} px-2`}",
+                "<Pressable shape=\"link\" opensUrl label={label()} />",
             ),
             (
                 "link-cursor",

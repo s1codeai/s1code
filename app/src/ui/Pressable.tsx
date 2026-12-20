@@ -42,11 +42,11 @@ const shapes: Record<PressableShape, string> = {
   emote: `size-7 items-center justify-center rounded-(--radius-row) hover:bg-surface-2 selected:bg-surface-3 ${pressScale}`,
   chip: `h-7 flex-row items-center rounded-(--radius-row) px-2 hover:bg-surface-2 selected:bg-surface-3 ${pressScale}`,
   mark: "h-3 w-6 justify-center pl-1",
-  buttonPrimary: "min-w-0 shrink rounded-l-(--radius-row) hover:bg-surface-2",
+  buttonPrimary: `min-w-0 shrink rounded-l-(--radius-row) hover:bg-surface-2 ${pressScale}`,
   buttonArrow: "shrink-0 rounded-r-(--radius-row)",
-  rowPrimary: "min-w-0 flex-1 rounded-l-(--radius-row) hover:bg-surface-2",
+  rowPrimary: `min-w-0 flex-1 rounded-l-(--radius-row) hover:bg-surface-2 ${pressScale}`,
   rowArrow: "shrink-0 rounded-r-(--radius-row)",
-  nextPrimary: "min-w-0 flex-1 hover:bg-surface-3",
+  nextPrimary: `min-w-0 flex-1 hover:bg-surface-3 ${pressScale}`,
   nextArrow: "shrink-0",
 };
 
