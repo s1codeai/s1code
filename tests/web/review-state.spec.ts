@@ -84,6 +84,9 @@ async function fixture(page: Page, baseURL: string, mode: "ready" | "draft" | "c
           push = () => {
             head = "b".repeat(40);
             watch.head_sha = head;
+            if (snapshot.state === "merged") {
+              Object.assign(thread, { worktree_removed: true, worktree_recovery: "restorable", git_status: null });
+            }
             route.send(JSON.stringify({ stream: "env", seq: ++seq, event: { type: "thread_upserted", thread } }));
           };
         }
@@ -485,6 +488,9 @@ test("the sidebar PR card names the state, checks, review and comments from the 
   await update(() => Object.assign(snapshot, { state: "merged", is_draft: false, merged_at: snapshot.updated_at }), "merged");
   await expect(stateWord).toHaveText("Merged");
   await expect(card.getByTestId("linked-preview-signal")).toHaveText("4 comments");
+  await id("sidebar").getByRole("button", { name: seededThread, exact: true }).hover();
+  await expect(card).toBeHidden();
+  await expect(id("thread-hint-detail")).toContainText("Merged #9");
   expect(state.descriptions).toBe(0);
 });
 

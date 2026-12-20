@@ -51,9 +51,14 @@ export function pullRequestsLabel(pullRequests: PullRequestView[]): string {
 
 export function gitHintKind(thread: ThreadView): GitHintKind | null {
   const setup = thread.worktreeSetup;
-  if (thread.worktreeRemoved || thread.worktreeRecovery || setup === "failed") return "problem";
+  if (setup === "failed") return "problem";
   if (setup && setup !== "cancelled" && setup !== "sparsePatternsUnavailable") return "setup";
   if (gitWorktreeOf(thread) && checkoutMismatch(thread)) return "problem";
+  const recovery = thread.worktreeRecovery;
+  if (thread.worktreeRemoved || recovery) {
+    const retired = !recovery || recovery === "missing" || recovery === "restorable";
+    return retired && pullRequestMark(thread)?.icon === "merged" ? "pr" : "problem";
+  }
   const status = thread.gitStatus;
   const lines = status?.workingTree;
   if (lines && lines.insertions + lines.deletions > 0) return "dirty";

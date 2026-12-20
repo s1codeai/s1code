@@ -51,6 +51,7 @@ function pullHint(thread: ThreadView) {
     return badge(t("pr.chipCount", { count: links.length }), mark?.tone, mark?.icon ?? "pull-request");
   }
   const number = t("pr.number", { number: first.number });
+  if (first.state === "merged") return badge(t("sidebar.git.prState", { state: prState(first), number }), pullRequestTone(first), pullRequestIcon(first));
   if (first.state === "closed" || first.isDraft) return badge(t("sidebar.git.prState", { state: prState(first), number }));
   return badge(number, pullRequestTone(first), pullRequestIcon(first));
 }
