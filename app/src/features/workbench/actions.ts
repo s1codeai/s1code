@@ -8,7 +8,9 @@ import type { ThreadRef, ThreadView } from "../../store/types";
 import { openTerminal, pendingTerminalInput, terminalClose, terminalList } from "../../store/terminal";
 import { forkThread } from "../../store/workbench";
 import { askChoice, askConfirm } from "../../shared/confirm";
+import { failureText } from "../../shared/failures";
 import { report, reportAsync } from "../../shared/feedback";
+import { pressedSlot } from "../../ui/failure";
 import {
   activeWorkbenchPane,
   removePanes,
@@ -97,6 +99,7 @@ const closingTerminals = new Set<string>();
 async function launchTerminal(thread: ThreadView, mode: "recent" | "new" | Extract<WorkbenchPane, { kind: "terminal" }>) {
   const owner = threadKey(thread);
   if (owner !== workbenchOwner() || launcherBlocked("terminal")) return;
+  const slot = pressedSlot();
   if (mode === "recent") {
     const recent = recentPaneIds().find((id) => workbenchPanes().some((pane) => pane.kind === "terminal" && pane.id === id));
     if (recent) return selectWorkbenchPane(recent);
@@ -115,7 +118,7 @@ async function launchTerminal(thread: ThreadView, mode: "recent" | "new" | Extra
     if (!opening.present()) return;
     if (list.error) {
       opening.finish();
-      return report({ ok: false, code: list.error });
+      return report({ ok: false, code: list.error }, failureText, slot);
     }
     const target = list.terminals.findLast((entry) => entry.threadId === thread.threadId && entry.exited == null && !closingTerminals.has(terminalKey(thread.envId, entry.terminalId)));
     if (target) {
@@ -125,7 +128,7 @@ async function launchTerminal(thread: ThreadView, mode: "recent" | "new" | Extra
   }
   const summary = await openTerminal(thread.threadId, thread.envId);
   if (summary.error || !summary.terminalId) {
-    if (opening.finish(previous)) report({ ok: false, code: summary.error ?? "internal" });
+    if (opening.finish(previous)) report({ ok: false, code: summary.error ?? "internal" }, failureText, slot);
     return;
   }
   if (!attach(summary.terminalId)) void reportAsync(terminalClose(summary.terminalId, thread.envId));
@@ -171,10 +174,11 @@ async function createSideChat(thread: ThreadView): Promise<string | undefined> {
   const key = threadKey(thread);
   if (startingSideChat(thread)) return;
   startingSideChats.update((current) => new Set(current).add(key));
+  const slot = pressedSlot();
   try {
     const result = await forkThread(thread);
     if (!result.ok || !result.id) {
-      report(result);
+      report(result, failureText, slot);
       return undefined;
     }
     return result.id;
@@ -232,13 +236,14 @@ export async function askInSideChat(question: string) {
   const held = `side-${++questions}`;
   const taken = composerDrafts.launch(thread.envId, key, held);
   if (!taken.ok) return report(taken);
+  const slot = pressedSlot();
   draftsChanged();
   let asked = false;
   try {
     const threadId = await startSideChat(thread, silent ? "draft" : "question");
     if (!threadId) return;
     const staged = silent ? { ok: true } : stageInitialMessage({ envId: thread.envId, threadId }, held, question);
-    report(staged);
+    report(staged, failureText, slot);
     asked = staged.ok;
   } finally {
     if (asked) composerDrafts.finishLaunch(held);
@@ -288,11 +293,12 @@ async function releaseTerminals(thread: ThreadRef, panes: Extract<WorkbenchPane,
   const terminals = panes.flatMap((pane) => pane.terminalId ? [{ pane, id: pane.terminalId }] : []);
   if (!terminals.length) return;
   for (const { id } of terminals) closingTerminals.add(terminalKey(envId, id));
+  const slot = pressedSlot();
   try {
     const list = await terminalList(threadId, envId);
     if (list.error) {
       for (const { pane } of terminals) restore(pane);
-      return report({ ok: false, code: list.error });
+      return report({ ok: false, code: list.error }, failureText, slot);
     }
     const closing: Promise<void>[] = [];
     for (const { pane, id } of terminals) {
@@ -313,7 +319,7 @@ async function releaseTerminals(thread: ThreadRef, panes: Extract<WorkbenchPane,
       closing.push(terminalClose(id, envId).then((result) => {
         if (result.ok || result.code === "notFound") return;
         restore(pane);
-        report(result);
+        report(result, failureText, slot);
       }));
     }
     await Promise.all(closing);

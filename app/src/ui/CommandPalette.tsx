@@ -3,7 +3,6 @@ import { Command, Dialog as BaseDialog, type CommandEntry, type CommandGroup, ty
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { floating } from "./styles";
-import { DialogToasts } from "./Toast";
 import { Txt } from "./Txt";
 
 export type { CommandEntry, CommandGroup, CommandItem };
@@ -101,7 +100,6 @@ export function CommandPalette(props: CommandPaletteProps) {
         backdropClass="bg-scrim"
       >
         {body}
-        <If when={props.open}><DialogToasts /></If>
       </BaseDialog>
     }>
       <View testID={props.testID} class="w-[320px] max-w-full">{body}</View>

@@ -376,7 +376,6 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
     await page.mouse.down();
     await page.mouse.move(destination.x + destination.width / 2, destination.y + destination.height / 2, { steps: 8 });
     await page.mouse.up();
-    await expect(page.getByText("Closed 2 of 2", { exact: true })).toBeVisible();
     await expect(rows).toHaveCount(0);
     expect([...closedPullRequests].sort()).toEqual([2, 4]);
   } finally {

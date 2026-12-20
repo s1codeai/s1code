@@ -51,7 +51,6 @@ test("Web shows only fleet offers and confirms daemon completion after a fresh h
   await app.press("id:web-finish-restart");
   await app.waitFor("id:web-composer-update >> text:This Mac updated");
   await app.waitFor("id:updates-updated >> text:Updated 1 environment");
-  expect(app.shows("id:toast")).toBe(false);
   await app.waitFor("id:web-composer-update", { state: "gone" });
   await app.waitFor("id:updates-capsule", { state: "gone" });
   expect(app.shows("id:confirm-dialog")).toBe(false);

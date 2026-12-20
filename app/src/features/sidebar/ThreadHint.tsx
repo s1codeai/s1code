@@ -9,12 +9,13 @@ import type { ThreadView } from "../../store/types";
 import { AgentLogo } from "../../ui/AgentLogo";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
+import { errorStatus, StatusLine } from "../../ui/Status";
 import type { Tone } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 import { branchOf, syncText } from "../workbench/OpenInSummary";
 import { checkoutMismatch, gitHintKind, pullRequestMark, threadPullRequests, type GitHintKind } from "./gitHint";
-import { rowState, threadAge } from "./view";
+import { refusalOf, rowState, threadAge } from "./view";
 
 type HintProps = { thread: ThreadView; plan: boolean; subthreads?: ThreadView[] };
 
@@ -136,7 +137,11 @@ export function ThreadHint(props: HintProps) {
           <Txt testID="thread-hint-status" size="small" tone={status().tone} lines={1} tabular>{status().text}</Txt>
         </View>
       </View>
-      <View testID="thread-hint-detail" class="flex-row items-center gap-3">{details(props.thread)}</View>
+      <If when={refusalOf(props.thread)} else={
+        <View testID="thread-hint-detail" class="flex-row items-center gap-3">{details(props.thread)}</View>
+      }>
+        {(reason) => <StatusLine status={errorStatus(reason(), { testID: "thread-hint-refused" })} multiline />}
+      </If>
     </View>
   );
 }

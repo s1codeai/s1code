@@ -567,7 +567,10 @@ test("off-head preparation never writes a repair task", async ({ page, baseURL }
   const { id, open, state } = await fixture(page, baseURL!, "offHead");
   await open();
   await id("pr-fix-check").first().click();
-  await expect(id("toast")).toContainText("Could not prepare");
+  await expect(id("pr-preparing")).toContainText("Could not prepare");
+  await expect(id("pr-preparing-failure")).toContainText("different commit");
+  await id("dialog-close").click();
+  await expect(id("pr-preparing")).toHaveCount(0);
   await expect(id("pr-description")).toBeVisible();
   expect(state.sent).toBe(0);
 });

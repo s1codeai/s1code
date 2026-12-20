@@ -86,6 +86,117 @@ test("the sidebar lists workspaces with their chats and folds them", async () =>
   expect(missingKeys(app.texts())).toEqual([]);
 });
 
+const sandboxNote = "id:sidebar >> label:sandbox >> id:row-note";
+
+function countAfter(app: App, label: string) {
+  const texts = app.texts();
+  const at = texts.findIndex((text, index) => text === label && /^\d+$/.test(texts[index + 1] ?? ""));
+  return at < 0 ? null : Number(texts[at + 1]);
+}
+
+async function foldedSandboxCount(app: App) {
+  await app.press("id:sidebar >> text:sandbox");
+  await app.waitFor(sandboxNote);
+  const count = countAfter(app, "sandbox");
+  await app.press("id:sidebar >> text:sandbox");
+  await app.waitFor(sandboxNote, { state: "gone" });
+  return count;
+}
+
+test("a folded workspace and a folded section show their count until they open again", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {} });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  expect(app.shows(sandboxNote)).toBe(false);
+  expect(app.shows("id:workspaces-toggle-count")).toBe(false);
+  await app.press("id:sidebar >> text:sandbox");
+  await app.waitFor(sandboxNote);
+  expect(countAfter(app, "sandbox")).toBeGreaterThanOrEqual(1);
+  const name = app.layout("id:sidebar >> text:sandbox")!;
+  const count = app.layout(sandboxNote)!;
+  expect(count.x).toBeGreaterThan(name.x + name.width);
+  expect(count.x - name.x - name.width).toBeLessThanOrEqual(12);
+  await app.press("id:sidebar >> text:sandbox");
+  await app.waitFor(sandboxNote, { state: "gone" });
+  await app.press("id:workspaces-toggle");
+  await app.waitFor("id:workspaces-toggle-count");
+  expect(countAfter(app, "Workspaces")).toBeGreaterThanOrEqual(1);
+  expect(app.shows("id:sidebar >> text:sandbox")).toBe(false);
+  await app.press("id:workspaces-toggle");
+  await app.waitFor("id:workspaces-toggle-count", { state: "gone" });
+  await app.waitFor("id:sidebar >> text:sandbox");
+});
+
+for (const locale of ["en", "zh-CN"]) {
+  test(`a done chat moves to the section at the bottom and goes back in ${locale}`, async () => {
+    const zh = locale === "zh-CN";
+    const prompt = zh ? "标为完成再放回的对话" : "Finish this chat and put it back";
+    const markDone = `label:${zh ? "标为完成" : "Mark as done"}`;
+    const putBack = `label:${zh ? "放回原处" : "Put back"}`;
+    const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale } });
+    await newChatInSandbox(app, zh);
+    await app.type("id:new-input", prompt);
+    await app.press("id:new-send");
+    await app.waitFor("id:approval-dock", { timeout: 15000 });
+    const row = `id:sidebar >> label:${prompt}`;
+    const done = `id:done-section >> label:${prompt}`;
+    await app.waitFor(row);
+    const mark = async () => {
+      await app.hover(`${row} >> text:${prompt}`);
+      await app.waitFor(`${row} >> ${markDone}`);
+      await app.press(`${row} >> ${markDone}`);
+    };
+    await mark();
+    const reason = zh ? "这个对话在等你回应。请先回应，再标为完成。" : "This chat is waiting for your answer. Answer it before marking it done.";
+    await app.waitUntil(() => app.accessibility(`id:sidebar >> label:${reason}`)?.role === "image", { timeout: 10000 });
+    await app.hover("id:approval-dock");
+    await app.hover(`${row} >> text:${prompt}`);
+    await app.waitFor("id:thread-hint-refused");
+    expect(app.texts()).toContain(reason);
+    expect(app.shows(row)).toBe(true);
+    await app.press("id:approval-once");
+    await app.waitFor("id:worked", { timeout: 15000 });
+    expect(app.shows(done)).toBe(false);
+    const before = await foldedSandboxCount(app);
+    await mark();
+    await app.waitFor(row, { state: "gone" });
+    await app.waitFor("id:done-toggle-count");
+    expect(countAfter(app, zh ? "已完成" : "Done")).toBeGreaterThanOrEqual(1);
+    expect(await foldedSandboxCount(app)).toBe(before! - 1);
+    const scroll = app.layout("id:sidebar-scroll")!;
+    const header = app.layout("id:done-toggle")!;
+    expect(header.y).toBeGreaterThan(app.layout("id:workspaces-toggle")!.y);
+    expect(header.y + header.height).toBeLessThanOrEqual(scroll.y + scroll.height);
+    expect(header.y + header.height).toBeGreaterThan(scroll.y + scroll.height - 16);
+    await app.press("id:done-toggle");
+    await app.waitFor(done);
+    expect(app.shows("id:done-toggle-count")).toBe(false);
+    expect(app.storage()["sidebar.doneOpen"]).toBe("1");
+    await app.hover(`${done} >> text:${prompt}`);
+    await app.waitFor(`${done} >> ${putBack}`);
+    expect(missingKeys(app.texts())).toEqual([]);
+    await app.press(`${done} >> ${putBack}`);
+    await app.waitFor(done, { state: "gone" });
+    await app.waitFor(row);
+    expect(await foldedSandboxCount(app)).toBe(before);
+    await mark();
+    await app.waitFor(done);
+    await app.press(`${done} >> text:${prompt}`);
+    await app.waitFor("id:composer-input");
+    await app.type("id:composer-input", zh ? "再看一眼" : "One more look");
+    await app.press("id:send");
+    await app.waitFor(done, { state: "gone" });
+    await app.waitFor(row);
+    await app.waitFor("id:approval-dock", { timeout: 15000 });
+    await app.press("id:approval-once");
+    await app.waitFor("id:approval-dock", { state: "gone" });
+    await app.rightClick(`${row} >> text:${prompt}`);
+    await app.press("id:thread-menu-delete");
+    await app.waitFor("id:confirm-dialog");
+    await app.press("id:confirm-accept");
+    await app.waitFor(row, { state: "gone" });
+  });
+}
+
 test("Review switches lists and returns to the chat from either segment", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale: "en" } });
   await app.waitFor("id:thread-title", { timeout: 10000 });
@@ -123,18 +234,18 @@ test("hovering a row reveals its actions and a right click opens its menu", asyn
 
 const centre = (layout: { x: number; width: number } | null) => layout!.x + layout!.width / 2;
 
-test("hovering a chat overlays archive on its time and the sidebar icons share two columns", async () => {
+test("hovering a chat overlays mark as done on its time and the sidebar icons share two columns", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   const row = "id:sidebar >> label:fix parser";
   const title = app.layout(`${row} >> text:fix parser`)!;
   const time = app.layout(`${row} >> id:row-label`)!;
   await app.hover(`${row} >> text:fix parser`);
-  await app.waitFor(`${row} >> label:Archive`);
+  await app.waitFor(`${row} >> label:Mark as done`);
   expect(app.shows(`${row} >> label:Pin`)).toBe(false);
   expect(app.layout(`${row} >> text:fix parser`)!.width).toBe(title.width);
   expect(app.layout(`${row} >> id:row-label`)!.x).toBe(time.x);
-  const archive = app.layout(`${row} >> label:Archive`)!;
+  const archive = app.layout(`${row} >> label:Mark as done`)!;
   expect(archive.x).toBeLessThanOrEqual(time.x);
   expect(archive.x + archive.width).toBeGreaterThanOrEqual(time.x + time.width);
   const outer = centre(app.layout("id:nav-add-project"));
@@ -148,7 +259,7 @@ test("hovering a chat overlays archive on its time and the sidebar icons share t
   await app.press("id:thread-menu-pin");
   await app.waitFor("id:pinned-toggle");
   await app.hover(`${row} >> text:fix parser`);
-  await app.waitFor(`${row} >> label:Archive`);
+  await app.waitFor(`${row} >> label:Mark as done`);
   await app.press(`${row} >> label:Unpin`);
   await app.waitFor("id:pinned-toggle", { state: "gone" });
 });
@@ -401,6 +512,14 @@ for (const locale of ["en", "zh-CN"]) {
     expect(app.shows("id:composer-branch-picker")).toBe(false);
     expect(app.shows(`id:chats-section >> text:${zh ? "对话" : "Chats"}`)).toBe(true);
     const row = "id:chats-section >> text:Generated Title >> nth=0";
+    expect(app.shows("id:chats-toggle-count")).toBe(false);
+    await app.press("id:chats-toggle");
+    await app.waitFor("id:chats-toggle-count");
+    expect(countAfter(app, zh ? "对话" : "Chats")).toBeGreaterThanOrEqual(1);
+    expect(app.shows(row)).toBe(false);
+    await app.press("id:chats-toggle");
+    await app.waitFor("id:chats-toggle-count", { state: "gone" });
+    await app.waitFor(row);
     await app.hover(row);
     await app.waitFor(`id:thread-hint-detail >> text:${none}`);
     expect(app.texts().some((line) => line.includes(zh ? "未知分支" : "Unknown branch"))).toBe(false);
@@ -491,9 +610,9 @@ for (const locale of ["en", "zh-CN"]) {
 }
 
 for (const locale of ["en", "zh-CN"]) {
-  test(`archiving a parent with running subagents explains the refusal in ${locale}`, async () => {
+  test(`marking a parent with running subagents done explains the refusal in ${locale}`, async () => {
     const zh = locale === "zh-CN";
-    const prompt = zh ? "归档前委派的任务" : "Delegate before archiving";
+    const prompt = zh ? "标为完成前委派的任务" : "Delegate before marking done";
     const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: { locale } });
     await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
     await app.press("id:nav-new");
@@ -510,8 +629,11 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor(`id:sidebar >> text:${prompt}`);
     await app.rightClick(`id:sidebar >> text:${prompt}`);
     await app.press("id:thread-menu-archive");
-    if (app.shows("id:confirm-dialog")) await app.press("id:confirm-accept");
-    await app.waitFor(`text:${zh ? "这个对话还有运行中的子任务。请等它们结束或先停止，再归档。" : "This chat has running subagents. Wait for them or stop them before archiving."}`, { timeout: 10000 });
+    expect(app.shows("id:confirm-dialog")).toBe(false);
+    const reason = zh ? "这个对话还有后台任务在运行。请等它们结束或先停止，再标为完成。" : "This chat has background work running. Wait for it or stop it before marking it done.";
+    await app.waitUntil(() => app.accessibility(`id:sidebar >> label:${reason}`)?.role === "image", { timeout: 10000 });
+    await app.hover(`id:sidebar >> text:${prompt}`);
+    await app.waitFor(`text:${reason}`);
     expect(app.count(`id:sidebar >> text:${prompt}`)).toBe(1);
     expect(missingKeys(app.texts())).toEqual([]);
   });

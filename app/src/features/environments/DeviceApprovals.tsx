@@ -8,7 +8,8 @@ import { environmentOf, environments, hasPermission } from "../../store/session"
 import type { ConnectDeviceView, ConnectHostView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { raised } from "../../ui/styles";
-import { showToast } from "../../ui/Toast";
+import { pressedSlot } from "../../ui/failure";
+import { report } from "../../shared/feedback";
 import { Txt } from "../../ui/Txt";
 import { openSharing } from "../settings/navigation";
 
@@ -56,12 +57,12 @@ export function DeviceApprovalHost() {
     return () => stops.forEach((stop) => stop());
   });
   const first = () => requests()[0];
-  const failed = (text: string) => showToast(() => text, { tone: "error", key: "connect-approval" });
   const decide = (request: Request, pending: Promise<ConnectHostView>) => {
+    const slot = pressedSlot();
     pending.then((view) => {
-      if (view.error) failed(failureText(view.error));
+      if (view.error) report({ ok: false, code: view.error }, failureText, slot);
       else hosts.update((current) => ({ ...current, [request.envId]: view }));
-    }).catch(() => failed(failureText(null)));
+    }).catch(() => report({ ok: false }, failureText, slot));
   };
   const review = (request: Request) => {
     dismissed.update((current) => new Set([...current, `${request.envId}:${request.device.key}`]));

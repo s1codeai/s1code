@@ -617,6 +617,7 @@ impl Store {
         if !crate::mcp::wake::is_wake(&entry) {
             Store::dismiss_restart(tx, thread)?;
         }
+        super::threads::resume_settled(tx, thread, at)?;
         if entry.is_user_authored() {
             tx.execute(
                 "UPDATE threads SET latest_user_message_at = ?2 WHERE thread_id = ?1",

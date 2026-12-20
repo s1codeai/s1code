@@ -14,7 +14,9 @@ import { SettingBlock, SettingCard, SettingsHeader } from "../../../ui/Setting";
 import { errorStatus, StatusLine } from "../../../ui/Status";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
+import { failureText } from "../../../shared/failures";
 import { report } from "../../../shared/feedback";
+import { pressedSlot } from "../../../ui/failure";
 import { accountHint, accountLabel, anotherAccountHome, defaultDraft, runtimeFor, suggestedId, type Draft } from "./draft";
 import { DriverTiles, driverMissing, firstInstance, type BuiltIn } from "./DriverTiles";
 import { EnvironmentEditor } from "./EnvironmentEditor";
@@ -83,6 +85,7 @@ export function AddProvider(props: { inline?: boolean; begin: () => void; close:
   const create = task(async () => {
     const current = draft();
     const created = { id: id(), kind: kind(), name: current.name.trim() };
+    const slot = pressedSlot();
     attempted.set(created);
     const result = await saveProvider("create", created.id, created.kind, {
       ...runtimeFor(created.id, created.kind, current), displayName: created.name, env: current.env,
@@ -90,7 +93,7 @@ export function AddProvider(props: { inline?: boolean; begin: () => void; close:
     if (result.ok) finish(created);
     else if (!instance()) {
       if (result.code !== "disconnected") attempted.set(null);
-      report(result);
+      report(result, failureText, slot);
     }
   });
   const saving = create.busy;

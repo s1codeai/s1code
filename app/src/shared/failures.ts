@@ -55,6 +55,13 @@ const texts: Record<FailureCode, (detail?: string | null) => string> = {
     return t("failure.attachmentRejected");
   },
   hasRunningChildren: () => t("failure.hasRunningChildren"),
+  settleBlocked: (reason) => {
+    if (reason === "running") return t("failure.done.running");
+    if (reason === "pending_request") return t("failure.done.pendingRequest");
+    if (reason === "queued_message") return t("failure.done.queuedMessage");
+    if (reason === "background_work") return t("failure.done.backgroundWork");
+    return generic();
+  },
   childStopFailed: () => t("failure.childStopFailed"),
   agentStopped: () => t("failure.agentStopped"),
   invalidParams: generic,

@@ -1242,13 +1242,22 @@ const HOMES: &[Home] = &[
         fix: "copy with `CopyButton` / `CopyIconButton`, or `copyText` from a menu item",
     },
     Home {
-        name: "toast-manager",
-        pattern: r"\bnew ToastManager\(|\bToastStack\b",
+        name: "no-toast",
+        pattern: r#"\b(?:ToastManager|ToastStack|showToast|ToastHost)\b|\bToast\b[^\n]*\bfrom "nsh/base""#,
         scan: APP,
         extensions: TSX,
         code: Code::All,
-        homes: &["app/src/ui/Toast.tsx"],
-        fix: "show it with `showToast(title, { tone, detail, action, key })`",
+        homes: &[],
+        fix: "the app has no toasts: `report` puts the failure on the pressed control, `confirmAndRun` keeps it in the dialog, a row or chip shows lasting state",
+    },
+    Home {
+        name: "failure-slot",
+        pattern: r"\bfunction (?:failureSlot|pressing|pressedSlot|FailureMark)\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/failure.tsx"],
+        fix: "use `failureSlot`, `pressing` and `FailureMark` from app/src/ui/failure.tsx to show a failure on the control that caused it",
     },
     Home {
         name: "tooltip-primitive",
@@ -1279,7 +1288,7 @@ const HOMES: &[Home] = &[
             "app/src/features/thread/StepLine.tsx",
             "app/src/features/thread/Steps.tsx",
         ],
-        fix: "show the failure with `StatusLine` and `errorStatus` in the row's status slot, a reserved line or the dialog's `status`, or with `showToast`",
+        fix: "show the failure with `StatusLine` and `errorStatus` in the row's status slot, a reserved line or the dialog's `status`",
     },
     Home {
         name: "transcript-command-output",
@@ -1392,6 +1401,15 @@ const HOMES: &[Home] = &[
         code: Code::All,
         homes: &["app/src/store/session.ts"],
         fix: "ask `localOnline()`",
+    },
+    Home {
+        name: "settle-state",
+        pattern: r"\bsettled_override\s*=\s*Some\(",
+        scan: &["crates/s1-daemon/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-daemon/src/engine/settle.rs"],
+        fix: "change the settled state with `settled` or `unsettle` from engine/settle.rs",
     },
 ];
 
@@ -1626,6 +1644,21 @@ mod tests {
                 "threadRows(pinned)",
             ),
             (
+                "no-toast",
+                "showToast(() => failureText(result.code), { tone: \"error\" })",
+                "report(result)",
+            ),
+            (
+                "no-toast",
+                "import { Toast, ToastManager } from \"nsh/base\";",
+                "import { Button as BaseButton } from \"nsh/base\";",
+            ),
+            (
+                "failure-slot",
+                "function failureSlot() {}",
+                "const failure = failureSlot()",
+            ),
+            (
                 "conversation-scroll",
                 "function followsEnd(previous, next) {}",
                 "followsEnd(last, event, pinned)",
@@ -1689,6 +1722,11 @@ mod tests {
                 "history-window",
                 "struct HistoryWindow {}",
                 "let size = HistoryWindow::RECENT.items;",
+            ),
+            (
+                "settle-state",
+                "organization.settled_override = Some(SettledOverride::Active);",
+                "let organization = settled(current.organization.clone(), now);",
             ),
             (
                 "claude-session-files",

@@ -4,7 +4,7 @@ import { mainFeed, sideFeed } from "./feed";
 import { launchHolding, launchOf } from "./launches";
 import { newDrafts } from "./newDrafts";
 import { threadModel } from "./models";
-import { agentsIn, allThreads, connect, defaultEnvId, environmentOf, LOCAL, NO_WORKSPACE, onThreadsArrived, scratchProjectIn, settingsIn, workspacesIn } from "./session";
+import { agentsIn, allThreads, connect, defaultEnvId, environmentOf, isDone, LOCAL, NO_WORKSPACE, onThreadsArrived, scratchProjectIn, settingsIn, workspacesIn } from "./session";
 import type { ForgeListKind, ModelSelectionView, PermissionMode, ProjectGroupView, ProjectView, PullRequestCheckoutView, ThreadView, WorkspaceRequest } from "./types";
 
 export const forgePage = signal<ForgeListKind | null>(null);
@@ -187,7 +187,7 @@ export function startNewThreadFromIssue(project: ProjectView, url: string) {
 
 function selectDefault() {
   if (mainFeed.selection() || composingNew() || forgePage()) return;
-  const first = allThreads().find((thread) => !thread.parentThreadId && !thread.archived);
+  const first = allThreads().find((thread) => !thread.parentThreadId && !isDone(thread));
   if (first) openThread(first.threadId, first.envId);
 }
 

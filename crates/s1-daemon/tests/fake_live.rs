@@ -2161,6 +2161,7 @@ fn archive_params(thread: &ThreadId) -> s1_protocol::ops::ThreadUpdateParams {
         agent_id: None,
         interaction_mode: None,
         pinned: None,
+        settled: None,
     }
 }
 
@@ -2201,6 +2202,140 @@ async fn archiving_a_parent_with_running_subagents_is_refused_with_a_typed_code(
         .await
         .unwrap();
     assert!(archived.archived);
+}
+
+fn done_params(thread: &ThreadId, settled: bool) -> s1_protocol::ops::ThreadUpdateParams {
+    s1_protocol::ops::ThreadUpdateParams {
+        settled: Some(settled),
+        ..s1_protocol::ops::ThreadUpdateParams::new(thread.clone())
+    }
+}
+
+#[tokio::test]
+async fn a_done_chat_is_settled_not_archived_and_goes_back_on_request_pin_or_new_message() {
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    let store = h.engine.store();
+    let pin = s1_protocol::ops::ThreadUpdateParams {
+        pinned: Some(true),
+        ..s1_protocol::ops::ThreadUpdateParams::new(h.thread.clone())
+    };
+    h.engine.update_thread(&pin).await.unwrap();
+    let mut events = h.engine.hub().subscribe_env();
+    let done = h
+        .engine
+        .update_thread(&done_params(&h.thread, true))
+        .await
+        .unwrap();
+    assert!(done.organization.settled());
+    assert!(done.organization.settled_at.is_some());
+    assert_eq!(done.organization.pinned_at, None);
+    assert!(!done.archived);
+    let published = loop {
+        if let Some(EnvEvent::ThreadUpserted { thread }) = next(&mut events).await.env_event()
+            && thread.thread_id == h.thread
+        {
+            break thread;
+        }
+    };
+    assert!(published.organization.settled());
+
+    let back = h
+        .engine
+        .update_thread(&done_params(&h.thread, false))
+        .await
+        .unwrap();
+    assert!(!back.organization.settled());
+    assert!(back.organization.unsettled_at.is_some());
+    let unchanged = h
+        .engine
+        .update_thread(&done_params(&h.thread, false))
+        .await
+        .unwrap();
+    assert_eq!(unchanged.organization, back.organization);
+
+    h.engine
+        .update_thread(&done_params(&h.thread, true))
+        .await
+        .unwrap();
+    let pinned = h.engine.update_thread(&pin).await.unwrap();
+    assert!(!pinned.organization.settled());
+    assert!(pinned.organization.pinned_at.is_some());
+
+    h.engine
+        .update_thread(&done_params(&h.thread, true))
+        .await
+        .unwrap();
+    h.run("render").await;
+    let resumed = store.thread(&h.thread).unwrap().organization;
+    assert_eq!(resumed.settled_override, None);
+    assert_eq!(resumed.settled_at, None);
+    assert!(resumed.unsettled_at.is_some());
+}
+
+#[tokio::test]
+async fn a_chat_with_unfinished_work_refuses_done_with_a_typed_reason() {
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    let store = h.engine.store();
+    let refused = |thread: ThreadId, reason: &'static str| {
+        let engine = h.engine.clone();
+        async move {
+            let error = engine
+                .update_thread(&done_params(&thread, true))
+                .await
+                .unwrap_err();
+            assert_eq!(error.code, ErrorCode::SettleBlocked);
+            assert_eq!(error.params["thread_id"], thread.as_str());
+            assert_eq!(error.params["reason"], reason);
+            assert!(
+                !engine
+                    .store()
+                    .thread(&thread)
+                    .unwrap()
+                    .organization
+                    .settled()
+            );
+        }
+    };
+    h.select("inbox").await;
+    h.send("Please run the selected scenario.");
+    let waiting = h
+        .until(|| store.pending_permissions().unwrap().into_iter().next())
+        .await
+        .thread_id;
+    refused(waiting, "pending_request").await;
+
+    let idle = store
+        .create_thread(
+            NewThread {
+                project_id: store.thread(&h.thread).unwrap().project_id,
+                parent_thread_id: None,
+                title: "Idle".into(),
+                agent_id: "fake".into(),
+                model_id: None,
+                effort: None,
+                service_tier: None,
+                permission_mode: PermissionMode::ApprovalRequired,
+                interaction_mode: Default::default(),
+                created_by: Default::default(),
+                creation_source: Default::default(),
+            },
+            now_ms(),
+        )
+        .unwrap()
+        .thread_id;
+    store
+        .enqueue_message(&idle, &ClientMsgId::new(), "later", now_ms())
+        .unwrap();
+    refused(idle.clone(), "queued_message").await;
+    let archived = h
+        .engine
+        .update_thread(&archive_params(&idle))
+        .await
+        .unwrap();
+    assert!(archived.archived);
+    refused(idle, "archived").await;
 }
 
 #[tokio::test]

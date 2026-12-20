@@ -17,6 +17,8 @@ import { VirtualRows } from "../../../ui/VirtualRows";
 import { TextField } from "../../../ui/TextField";
 import { addProjectIn } from "../../newthread/actions";
 import { persist, reveal } from "../../../shared/feedback";
+import { failureSlot } from "../../../ui/failure";
+import { errorStatus } from "../../../ui/Status";
 import { failureText } from "../../../shared/failures";
 import { environmentName, shortPath } from "../../../shared/names";
 import { InlineInput } from "../../../ui/InlineInput";
@@ -137,6 +139,7 @@ function SparsePatternsRow(props: { project: ProjectView }) {
 }
 
 function WorktreeLocation() {
+  const refused = failureSlot();
   const locationFailure = (code: FailureCode | null | undefined) =>
     code === "invalidParams" ? t("settings.worktree.invalidLocation") : failureText(code);
   const commit = (value: string) => {
@@ -147,7 +150,7 @@ function WorktreeLocation() {
   };
   return (
     <SettingGroup label={t("settings.worktree.creation")}>
-      <Row entry={location} description={t("settings.worktree.locationHint")}>
+      <Row entry={location} description={t("settings.worktree.locationHint")} status={errorStatus(refused.text())}>
         <TextField
           testID="worktrees-location"
           label={t("settings.worktree.location")}
@@ -156,6 +159,7 @@ function WorktreeLocation() {
           width="small"
           mono
           disabled={!settingsWritable()}
+          failure={refused}
           onCommit={commit}
         />
         <If when={scopedSettings().worktreesDirectory !== ""}>

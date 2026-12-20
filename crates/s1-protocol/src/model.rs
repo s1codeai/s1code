@@ -109,6 +109,16 @@ string_enum! {
     }
 }
 
+string_enum! {
+    pub enum SettleBlocker {
+        Archived => "archived",
+        PendingRequest => "pending_request",
+        Running => "running",
+        QueuedMessage => "queued_message",
+        BackgroundWork => "background_work",
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Organization {
     #[serde(default)]

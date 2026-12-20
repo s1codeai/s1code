@@ -11,9 +11,9 @@ import { SettingGroup, SettingRow } from "../../../ui/Setting";
 import { Switch } from "../../../ui/Switch";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
-import { warningStatus } from "../../../ui/Status";
-import { showToast } from "../../../ui/Toast";
-import { persist } from "../../../shared/feedback";
+import { errorStatus, warningStatus } from "../../../ui/Status";
+import { failureSlot } from "../../../ui/failure";
+import { persist, report } from "../../../shared/feedback";
 import { settingText, Target } from "../rows";
 
 export const cleanupEntry = settingText("worktree.cleanup.label", {
@@ -42,6 +42,7 @@ function RetentionRule(props: {
   save: (value: number | null) => Promise<ActionResult>;
 }) {
   const draft = signal(false);
+  const refused = failureSlot();
   const unit = () => retentionUnits[props.unit];
   const enabled = () => props.value != null || draft();
   watch(() => props.value != null, (saved) => {
@@ -50,7 +51,7 @@ function RetentionRule(props: {
   const save = (value: string) => {
     const days = Number(value.trim());
     if (!value.trim() || !Number.isInteger(days) || days < props.minimum || days > unit().max) {
-      showToast(unit().invalid, { tone: "error" });
+      report({ ok: false }, unit().invalid);
       return;
     }
     persist(props.save(days));
@@ -64,11 +65,11 @@ function RetentionRule(props: {
     persist(pending);
   };
   return (
-    <SettingRow title={props.label} description={enabled() ? unit().hint() : unit().offHint()}>
+    <SettingRow title={props.label} description={enabled() ? unit().hint() : unit().offHint()} status={errorStatus(refused.text())}>
       <If when={enabled()} else={<Txt size="small" tone="3">{t("worktree.cleanup.off")}</Txt>}>
         <TextField testID={props.fieldTestID}
           width="small" label={props.label} value={String(props.value ?? unit().fallback)} placeholder=""
-          disabled={props.disabled} autoFocus={draft()} submitOnly onCommit={save} />
+          disabled={props.disabled} autoFocus={draft()} submitOnly failure={refused} onCommit={save} />
       </If>
       <Switch testID={props.switchTestID} label={props.label} checked={enabled()} disabled={props.disabled} onChange={toggle} />
     </SettingRow>

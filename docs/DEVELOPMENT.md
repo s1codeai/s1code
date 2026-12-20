@@ -212,7 +212,7 @@ Pick the lowest layer that reproduces the issue.
 
 | Behavior | Fastest proof |
 | :--- | :--- |
-| Archive, navigation, i18n | `cargo xtask test-app app/App.test.tsx` |
+| Done section, navigation, i18n | `cargo xtask test-app app/App.test.tsx` |
 | Approvals, reconnect, crash recovery | `cargo test -p s1-daemon --test session` and `./scripts/live-e2e.sh` |
 | Orchestration and `/mcp` tools | `cargo test -p s1-daemon --test mcp` |
 | Settings persistence and hot reload | `cargo test -p s1-daemon --test settings` |

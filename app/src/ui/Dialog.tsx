@@ -6,7 +6,6 @@ import { isNarrow } from "./layout";
 import { Sheet } from "./Sheet";
 import { Txt } from "./Txt";
 import { floating } from "./styles";
-import { DialogToasts } from "./Toast";
 import { ownInput } from "../lib/input";
 import { scrollbarTheme } from "./scrollbar";
 
@@ -139,7 +138,6 @@ export function Dialog(props: DialogProps) {
           backdropClass="bg-scrim"
         >
           <Content {...props} onOpenChange={change} />
-          <If when={props.open}><DialogToasts /></If>
         </BaseDialog>
       }
     >

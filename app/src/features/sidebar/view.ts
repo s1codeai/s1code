@@ -2,12 +2,13 @@ import { computed, signal } from "nsh";
 import { formatAge } from "../../i18n/format";
 import { clamp } from "../../lib/collections";
 import { flag, json, latestWrite, loadStored, persisted, strings, writeStored, type Codec } from "../../lib/persisted";
+import type { FailureSlot } from "../../ui/failure";
 import { isCompact } from "../../ui/layout";
 import { isUnclaimed, launchOrigin, type Launch } from "../../store/launches";
 import type { NewDraft } from "../../store/newDrafts";
-import { approvalsFor, indexThreads, LOCAL, threadKey } from "../../store/session";
+import { approvalsFor, indexThreads, isDone, LOCAL, threadKey } from "../../store/session";
 import { currentEnvId, currentThreadId } from "../../store/selection";
-import type { ThreadStatus, ThreadView } from "../../store/types";
+import type { ThreadRef, ThreadStatus, ThreadView } from "../../store/types";
 import { draftOf } from "../../shared/drafts";
 import { renamingId } from "../../shared/rename";
 
@@ -29,7 +30,6 @@ type SidebarView = {
   grouping: Grouping;
   ordering: Ordering;
   hidden: RowState[];
-  archived: boolean;
 };
 
 type Seen = { since: number; threads: Record<string, number> };
@@ -40,7 +40,7 @@ export const hiddenNavigationEntries = persisted("hidden-navigation-entries", []
 export const SIDEBAR_MIN_WIDTH = 240;
 export const SIDEBAR_MAX_WIDTH = 480;
 
-const defaultView: SidebarView = { grouping: "workspace", ordering: "updated", hidden: [], archived: false };
+const defaultView: SidebarView = { grouping: "workspace", ordering: "updated", hidden: [] };
 
 const clampWidth = (width: number) => Math.round(clamp(width, SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH));
 
@@ -56,7 +56,6 @@ function viewFrom(data: unknown): SidebarView {
     grouping: saved.grouping === "none" ? "none" : "workspace",
     ordering: saved.ordering === "created" ? "created" : "updated",
     hidden: hidden.filter((entry): entry is RowState => rowStates.some((state) => state === entry)),
-    archived: saved.archived === true,
   };
 }
 
@@ -68,6 +67,7 @@ const viewState = persisted("sidebar.view", defaultView, json(viewFrom, defaultV
 const seenState = signal<Seen>({ since: Date.now(), threads: {} });
 const collapsedState = persisted("sidebar.collapsed", false, flag);
 const expandedState = persisted<string[]>("sidebar.expanded", [], json(expandedFrom, []));
+const doneOpenState = persisted("sidebar.doneOpen", false, flag);
 const widthState = persisted<number | null>("sidebar.width", null, widthCodec);
 let seenLoaded = false;
 
@@ -77,6 +77,8 @@ export const sidebarWidth = () => widthState() ?? (isCompact() ? SIDEBAR_MIN_WID
 
 export const setSidebarWidth = (width: number) => widthState.set(clampWidth(width));
 export const setSidebarCollapsed = (collapsed: boolean) => collapsedState.set(collapsed);
+export const doneOpen = () => doneOpenState();
+export const toggleDoneOpen = () => doneOpenState.set(!doneOpenState());
 
 const sidebarThreadKey = (thread: ThreadView) => thread.envId === LOCAL ? thread.threadId : threadKey(thread);
 
@@ -99,12 +101,11 @@ export function setSidebarView(change: Partial<SidebarView>) {
 }
 
 export function resetFilters() {
-  setSidebarView({ hidden: [], archived: false });
+  setSidebarView({ hidden: [] });
 }
 
 export function filtersActive(): boolean {
-  const view = viewState();
-  return view.hidden.length > 0 || view.archived;
+  return viewState().hidden.length > 0;
 }
 
 export function toggleHidden(state: RowState) {
@@ -155,7 +156,36 @@ export async function restoreSeen() {
   saveSeen();
 }
 
+type Refusal = { reason: () => string; untilSeen: boolean };
+
+const refusals = signal<Readonly<Record<string, Refusal>>>({});
+
+function refuse(thread: ThreadRef, refusal: Refusal) {
+  refusals.update((current) => ({ ...current, [threadKey(thread)]: refusal }));
+}
+
+export function markUndelivered(thread: ThreadRef, reason: () => string) {
+  refuse(thread, { reason, untilSeen: true });
+}
+
+export const refusalOf = (thread: ThreadRef) => refusals()[threadKey(thread)]?.reason();
+
+function clearRefusal(thread: ThreadRef, seen: boolean) {
+  const key = threadKey(thread);
+  const current = refusals()[key];
+  if (current && (seen || !current.untilSeen)) refusals.update(({ [key]: _, ...rest }) => rest);
+}
+
+export function threadFailure(thread: ThreadRef): FailureSlot {
+  return {
+    text: () => refusalOf(thread),
+    show: (reason) => refuse(thread, { reason, untilSeen: false }),
+    clear: () => clearRefusal(thread, false),
+  };
+}
+
 export function markSeen(thread: ThreadView) {
+  clearRefusal(thread, true);
   const seen = seenState();
   const key = sidebarThreadKey(thread);
   if (seen.threads[key] === thread.updatedAt) return;
@@ -196,7 +226,7 @@ export function rowState(thread: ThreadView): RowState {
   const fromStatus = statusState[thread.status];
   if (fromStatus) return fromStatus;
   if (thread.backgroundWaiting) return "waiting";
-  if (isUnread(thread)) return "unread";
+  if (!isDone(thread) && isUnread(thread)) return "unread";
   if (draftOf(thread).trim().length > 0) return "draft";
   return "done";
 }
@@ -265,9 +295,30 @@ export function keepOrderWhileRenaming(rows: () => ThreadView[], family?: () => 
 }
 
 export function passesFilter(thread: ThreadView): boolean {
-  const view = viewState();
-  if (thread.archived && !view.archived) return false;
-  return view.hidden.length === 0 || !view.hidden.includes(rowState(thread));
+  if (isDone(thread)) return false;
+  const hidden = viewState().hidden;
+  return hidden.length === 0 || !hidden.includes(rowState(thread));
+}
+
+export function doneThreads(all: ThreadView[]): { roots: ThreadView[]; kin: ThreadView[] } {
+  const byKey = indexThreads(all);
+  const parentOf = (thread: ThreadView) =>
+    thread.parentThreadId ? byKey.get(threadKey({ envId: thread.envId, threadId: thread.parentThreadId })) : undefined;
+  const under = new Map<ThreadView, boolean>();
+  const underDone = (thread: ThreadView): boolean => {
+    const known = under.get(thread);
+    if (known !== undefined) return known;
+    under.set(thread, false);
+    const parent = parentOf(thread);
+    const result = !!parent && (isDone(parent) || underDone(parent));
+    under.set(thread, result);
+    return result;
+  };
+  const roots = all
+    .filter((thread) => isDone(thread) && thread.creationSource !== "sideChat" && !underDone(thread))
+    .sort((a, b) => b.updatedAt - a.updatedAt || threadKey(a).localeCompare(threadKey(b)));
+  const kin = all.filter(underDone);
+  return { roots, kin };
 }
 
 export const listed = (threads: ThreadView[]) => threads.filter((thread) => !thread.pinned && passesFilter(thread) && !isUnclaimed(thread));

@@ -1,7 +1,7 @@
 import { platform, signal, UrlScheme } from "nsh";
 import { t } from "nsh/i18n";
 import { needsReconnect } from "../../shared/connection";
-import { askConfirm } from "../../shared/confirm";
+import { confirmAndRun } from "../../shared/confirm";
 import { copyText, report, reportAsync } from "../../shared/feedback";
 import { environmentName } from "../../shared/names";
 import {
@@ -74,14 +74,13 @@ export function moveRoute(env: EnvironmentView, route: RouteView, offset: -1 | 1
 }
 
 export async function removeRoute(env: EnvironmentView, route: RouteView) {
-  const accepted = await askConfirm({
+  await confirmAndRun({
     title: t("remote.route.removeTitle"),
     target: { icon: "cloud", name: route.origin },
     body: t("remote.route.removeBody", { name: environmentName(env) }),
     action: t("remote.route.remove"),
     destructive: true,
-  });
-  if (accepted) reportAsync(removeEnvironmentRoute(env.envId, route.id));
+  }, () => removeEnvironmentRoute(env.envId, route.id));
 }
 
 export function copyDiagnostics(env: EnvironmentView) {
@@ -118,12 +117,11 @@ export async function forget(env: EnvironmentView) {
   const relay = env.routes.some((route) => route.connect);
   const unlinked = isUnlinked(env) && relay && env.routes.every((route) => route.connect);
   const body = relay ? t("remote.forget.relayBody") : t("remote.forget.body");
-  const accepted = await askConfirm({
+  await confirmAndRun({
     title: t("remote.forget.title", { name }),
     target: { icon: "cloud", name },
     body: unlinked ? t("remote.forget.unlinkedBody") : body,
     action: t("remote.forget.action"),
     destructive: true,
-  });
-  if (accepted) reportAsync(forgetEnvironment(env.envId));
+  }, () => forgetEnvironment(env.envId));
 }

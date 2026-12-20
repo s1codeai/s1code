@@ -215,7 +215,7 @@ function Row(props: { entry: ThreadEntry<ListRow>; families: Map<string, ThreadV
   );
 }
 
-function Rows(props: { roots: ListRow[]; all: ThreadView[]; grouped?: boolean; bulkToggle?: boolean; empty: JSX.Element; children?: JSX.Element }) {
+export function Rows(props: { roots: ListRow[]; all: ThreadView[]; grouped?: boolean; bulkToggle?: boolean; empty?: JSX.Element; children?: JSX.Element }) {
   const { rows, flow } = threadRows(() => props.roots, rowKey, () => props.bulkToggle === true);
   const families = computed(() => childrenByParent(props.all));
   return (
@@ -232,6 +232,7 @@ function Rows(props: { roots: ListRow[]; all: ThreadView[]; grouped?: boolean; b
 
 const rootsBeside = (above: Unsent[], all: ThreadView[]) =>
   sortThreads(all.filter((thread) => !thread.parentThreadId && !above.some((row) => isLaunch(row) && row.id === launchOrigin(thread))));
+const chatCount = (above: Unsent[], all: ThreadView[]) => above.length + rootsBeside(above, all).length;
 
 function Threads(props: { id: string; all: ThreadView[]; above: Unsent[]; indent?: boolean; grouped?: boolean }) {
   const roots = keepOrderWhileRenaming(() => rootsBeside(props.above, props.all), () => props.all);
@@ -345,6 +346,7 @@ function Workspace(props: { group: ProjectGroupView }) {
     <ListItem
       testID={`workspace-${id()}`}
       label={props.group.name}
+      note={open() ? undefined : String(chatCount(above(), all()))}
       dense
       icon={open() ? "folder-open" : "folder"}
       hoverChevronOpen={open()}
@@ -411,6 +413,7 @@ export function ChatsSection() {
         <SectionHeader
           label={t("sidebar.chats")}
           open={chatsOpen()}
+          count={chatCount(above(), all())}
           testID="chats-toggle"
           onToggle={() => chatsOpen.set(!chatsOpen())}
           trailing={workspaces().length > 0 ? (
@@ -432,11 +435,12 @@ export function ChatsSection() {
   );
 }
 
+const flatAll = computed(() => listed(allThreads().filter((thread) => !isScratchThread(thread))));
+const flatAbove = computed(() => projectGroups().flatMap((group) => unsentAt(group.key)));
+
 function FlatList() {
-  const all = computed(() => listed(allThreads().filter((thread) => !isScratchThread(thread))));
-  const above = computed(() => projectGroups().flatMap((group) => unsentAt(group.key)));
-  const roots = keepOrderWhileRenaming(() => rootsBeside(above(), all()), all);
-  return <Rows roots={[...above(), ...roots()]} all={all()} empty={<EmptyRow label={t("sidebar.noChats")} />} />;
+  const roots = keepOrderWhileRenaming(() => rootsBeside(flatAbove(), flatAll()), flatAll);
+  return <Rows roots={[...flatAbove(), ...roots()]} all={flatAll()} empty={<EmptyRow label={t("sidebar.noChats")} />} />;
 }
 
 export function WorkspaceSection() {
@@ -446,6 +450,7 @@ export function WorkspaceSection() {
       <SectionHeader
         label={t("sidebar.workspaces")}
         open={sectionOpen()}
+        count={sidebarView().grouping === "workspace" ? projectGroups().length : chatCount(flatAbove(), flatAll())}
         testID="workspaces-toggle"
         onToggle={() => sectionOpen.set(!sectionOpen())}
         trailing={

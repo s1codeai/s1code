@@ -7,7 +7,8 @@ import { task } from "../../lib/reactive";
 import { linkIssue, unlinkIssue } from "../../store/threads";
 import { canManageLinks } from "../../store/session";
 import type { ThreadView } from "../../store/types";
-import { showToast } from "../../ui/Toast";
+import { pressedSlot } from "../../ui/failure";
+import { report } from "../../shared/feedback";
 import { Menu, MenuIconTrigger, MenuItem } from "../../ui/Menu";
 import { IconButton } from "../../ui/IconButton";
 import { issueError } from "../thread/Issues";
@@ -38,11 +39,12 @@ export function IssueLinkButton(props: { thread: ThreadView; url: string }) {
 
 async function changeIssueLink(thread: ThreadView, url: string) {
   if (!canManageLinks(thread)) return;
+  const slot = pressedSlot();
   const current = thread.issues.find((link) => link.url.toLowerCase() === url.toLowerCase());
   const result = await (current ? unlinkIssue(thread, current) : linkIssue(thread, url))
     .catch(() => ({ error: "failed" as const }));
   const error = result.error;
-  if (error) showToast(() => issueError(error), { tone: "error" });
+  if (error) report({ ok: false }, () => issueError(error), slot);
 }
 
 export function IssueLinkMenu(props: { candidates: ThreadView[]; url: string }) {

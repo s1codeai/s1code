@@ -11,7 +11,6 @@ import { Button } from "../../ui/Button";
 import { Dialog, DialogField, DialogNotice } from "../../ui/Dialog";
 import { Segmented } from "../../ui/Segmented";
 import { TextField } from "../../ui/TextField";
-import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
 import { errorStatus, StatusLine, type Status } from "../../ui/Status";
 import { CopyButton } from "../../shared/CopyButton";
@@ -105,14 +104,6 @@ export function PublishRepositoryDialog(props: {
     if (props.target !== target) return;
     if (outcome.error) error.set(publishFailure(outcome.error, outcome.reason));
     if (outcome.status === "pushed" && !outcome.error) {
-      const name = outcome.repository?.nameWithOwner ?? repository().trim();
-      const branch = outcome.branch ?? "";
-      const url = outcome.repository?.url ?? outcome.repositoryUrl;
-      showToast(() => t("repository.publishedToast", { repository: name }), {
-        tone: "success",
-        detail: () => t("repository.publishedDetail", { branch }),
-        action: url ? { label: () => t("repository.open"), onPress: () => void openUrl(url) } : undefined,
-      });
       props.onClose();
       return;
     }

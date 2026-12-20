@@ -1,7 +1,7 @@
 import { Notifications } from "nsh";
 import { t } from "nsh/i18n";
 import { prefs } from "../settings/prefs";
-import { approvals, onApprovalsChanged, onThreadsChanged, settingsIn, threadKey, threadOf, threads } from "../../store/session";
+import { approvals, onApprovalsChanged, onThreadsChanged, settingsIn, threadKey, threads } from "../../store/session";
 import { mainFeed, sideFeed } from "../../store/feed";
 import { openThread } from "../../store/selection";
 import { onDeliveryFailure } from "../../store/threads";
@@ -10,10 +10,10 @@ import { approvalSubject } from "../composer/approvalText";
 import { agentName } from "../../shared/names";
 import { failureText } from "../../shared/failures";
 import { watchReviewGuides } from "../../store/reviewGuides";
-import { showToast } from "../../ui/Toast";
-import { guideKey, shownGuide } from "../forge/guide/writer";
+import { guideKey } from "../forge/guide/writer";
 import { requestedPullRequest } from "../forge/targets";
 import { selectSection } from "../workbench/pullRequestStatus";
+import { markUndelivered } from "../sidebar/view";
 import { openForgePage } from "./navigation";
 import { windowFocused } from "../../lib/windowFocus";
 
@@ -67,21 +67,10 @@ export function watchApprovals(reveal: () => void) {
   }
 }
 
-export function watchDeliveryFailures(reveal: () => void) {
+export function watchDeliveryFailures() {
   onDeliveryFailure(({ envId, threadId, result }) => {
     if ([mainFeed, sideFeed].some((feed) => feed.envId() === envId && feed.threadId() === threadId)) return;
-    showToast(() => failureText(result.code, result.detail), {
-      tone: "error",
-      key: `delivery:${envId}/${threadId}`,
-      detail: () => threadOf(threadId, envId)?.title ?? "",
-      action: {
-        label: () => t("link.openChat"),
-        onPress: () => {
-          reveal();
-          openThread(threadId, envId);
-        },
-      },
-    });
+    markUndelivered({ envId, threadId }, () => failureText(result.code, result.detail));
   });
 }
 
@@ -131,7 +120,7 @@ export function watchGuideNotifications(reveal: () => void, desktop: boolean) {
     const target = run.target;
     const key = guideKey(target);
     const enabled = () => settingsIn(target.envId).reviewGuidesEnabled;
-    if (!enabled() || (windowFocused() && shownGuide() === key)) return;
+    if (!enabled()) return;
     const success = run.status === "ready";
     const title = () => success ? t("guide.ready") : t("guide.failed");
     const body = () => t("forge.crumb", { repository: target.repository, key: t("pr.number", { number: target.number }) });
@@ -142,18 +131,11 @@ export function watchGuideNotifications(reveal: () => void, desktop: boolean) {
       requestedPullRequest.set({ url: `https://${target.host}/${target.repository}/pull/${target.number}`, guideTarget: target });
       openForgePage("pullRequests");
     };
-    const toast = () => showToast(title, { key: id, tone: success ? "success" : "error", detail: body,
-      action: { label: () => t("guide.open"), onPress: open } });
-    if (!desktop || windowFocused() || !prefs().notifyDone) return toast();
+    if (!desktop || windowFocused() || !prefs().notifyDone) return;
     void permitted().then(async (ok) => {
-      if (!ok) return toast();
+      if (!ok) return;
       actions.set(id, open);
-      try {
-        await Notifications.show({ id, title: title(), body: body() });
-      } catch {
-        actions.delete(id);
-        toast();
-      }
+      await Notifications.show({ id, title: title(), body: body() }).catch(() => actions.delete(id));
     });
   });
   if (desktop) Notifications.on("press", ({ id }) => {

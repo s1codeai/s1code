@@ -79,7 +79,7 @@ export function startsInCheckout({ envId, projectId }: ProjectView) {
 
 export const knownWorktreeOptions = (project: ProjectView) => Client.knownWorktreeOptions(project.envId, project.projectId) ?? undefined;
 
-export const restoreThread = (thread: ThreadView) => Client.setArchived(thread.envId, thread.threadId, false);
+export const putBack = (thread: ThreadView) => Client.setDone(thread.envId, thread.threadId, false);
 export const setPinned = (thread: ThreadView, pinned: boolean) => Client.setPinned(thread.envId, thread.threadId, pinned);
 export const renameThread = (thread: ThreadView, title: string) => Client.renameThread(thread.envId, thread.threadId, title);
 export const linkPullRequest = (thread: ThreadRef, url: string) => Client.linkPullRequest(thread.envId, thread.threadId, url);
@@ -163,8 +163,8 @@ export async function implementPlan(thread: ThreadView, text: string): Promise<A
     : stageText(thread, text);
 }
 
-export async function archiveThread(thread: ThreadView): Promise<ActionResult> {
-  const result = await Client.setArchived(thread.envId, thread.threadId, true);
+export async function markDone(thread: ThreadView): Promise<ActionResult> {
+  const result = await Client.setDone(thread.envId, thread.threadId, true);
   if (result.ok && currentThreadId() === thread.threadId && currentEnvId() === thread.envId) startNewThread();
   return result;
 }

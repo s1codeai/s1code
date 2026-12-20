@@ -89,6 +89,25 @@ pub(super) fn patch_thread(
     Ok(())
 }
 
+pub(super) fn resume_settled(
+    conn: &Connection,
+    thread: &ThreadId,
+    at: Timestamp,
+) -> StoreResult<()> {
+    conn.prepare_cached(
+        "UPDATE threads SET
+            unsettled_at = CASE WHEN settled_override = ?3 THEN ?2 ELSE unsettled_at END,
+            settled_override = NULL, settled_at = NULL, updated_at = ?2
+         WHERE thread_id = ?1 AND settled_override IS NOT NULL",
+    )?
+    .execute(params![
+        thread.as_str(),
+        at,
+        SettledOverride::Settled.as_str()
+    ])?;
+    Ok(())
+}
+
 impl Store {
     pub(crate) fn native_child(
         &self,

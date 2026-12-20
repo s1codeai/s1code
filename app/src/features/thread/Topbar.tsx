@@ -10,6 +10,7 @@ import { EnvIndicator } from "../../shared/EnvIndicator";
 import { isRenaming, startRename } from "../../shared/rename";
 import { finishThreadRename } from "../sidebar/actions";
 import { ThreadMenu } from "../sidebar/ThreadMenu";
+import { threadFailure } from "../sidebar/view";
 import { threadTitle } from "../../shared/names";
 import { PullRequestChip } from "./PullRequests";
 import { ThreadTools } from "../workbench/DetailsCard";
@@ -38,7 +39,7 @@ function ThreadTitle(props: { thread: ThreadView }) {
   );
   return (
     <If when={!isNarrow() && !editing()} else={label()}>
-      <ContextMenu trigger={label()}>
+      <ContextMenu failure={threadFailure(props.thread)} trigger={label()}>
         <ThreadMenu thread={props.thread} renameIn="title" />
       </ContextMenu>
     </If>

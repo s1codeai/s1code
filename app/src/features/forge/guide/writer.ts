@@ -1,19 +1,18 @@
-import { computed, resource, signal } from "nsh";
+import { computed, resource } from "nsh";
 import { t } from "nsh/i18n";
 import { task, watch } from "../../../lib/reactive";
 import { toggleWorkbenchMaximized, workbenchIsMaximized } from "../../../shared/panes";
 import { generateReviewGuide, readReviewGuide, reviewGuideRuns } from "../../../store/reviewGuides";
 import { agentsIn, environmentOf, settingsIn } from "../../../store/session";
 import type { ForgeTargetView, GuideFailure } from "../../../store/types";
-import { showToast } from "../../../ui/Toast";
+import { pressedSlot } from "../../../ui/failure";
+import { report } from "../../../shared/feedback";
 import { selectSection } from "../../workbench/pullRequestStatus";
 import { reviewEntryKey } from "../targets";
 
 export function guideKey(target: ForgeTargetView) {
   return reviewEntryKey({ kind: "pullRequests", target, url: "" });
 }
-
-export const shownGuide = signal<string | null>(null);
 
 const failures: Record<GuideFailure, () => string> = {
   headChanged: () => t("guide.failure.changed"),
@@ -52,20 +51,17 @@ export function useGuideWriter(
   const write = task(async () => {
     if (!allowed() || blocked()) return;
     if (!guide()) selectSection(props.scopeKey, "guide");
+    const slot = pressedSlot();
     const result = await generateReviewGuide(props.target);
-    if (result.error) {
-      showToast(() => result.reason === "no_text_generator" ? t("guide.noProvider") : t("guide.failed"), { tone: "error" });
-    }
+    if (result.error) report({ ok: false }, () => result.reason === "no_text_generator" ? t("guide.noProvider") : t("guide.failed"), slot);
     if (result.run?.status !== "running") data.refetch();
   });
   const running = () => write.busy() || writingHead();
   const disabled = () => write.busy() || blocked();
   watch(computed(() => active() ? key() : null), (visible) => {
     if (!visible) return;
-    shownGuide.set(visible);
     if (props.onMaximize) props.onMaximize();
     else if (!workbenchIsMaximized()) toggleWorkbenchMaximized();
-    return () => { if (shownGuide() === visible) shownGuide.set(null); };
   });
   return { allowed, guide, failure, write, running, disabled, unavailable, stale,
     loading: data.loading, retry: data.refetch, error: () => !source() || !!current()?.error || !!data.error(),

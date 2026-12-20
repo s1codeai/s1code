@@ -353,6 +353,7 @@ mirror!(
         BrowserProfileInUse,
         AttachmentRejected,
         HasRunningChildren,
+        SettleBlocked,
         ChildStopFailed,
         InsufficientScope,
         TailnetUnavailable,

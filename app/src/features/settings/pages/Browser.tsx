@@ -4,7 +4,7 @@ import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { task } from "../../../lib/reactive";
 import { appearanceOptions, browserAccessHint, browserProfiles, viewportOptions, zoomLevels } from "../../../shared/browser";
-import { askConfirm } from "../../../shared/confirm";
+import { confirmAndRun } from "../../../shared/confirm";
 import { failureText } from "../../../shared/failures";
 import { persist } from "../../../shared/feedback";
 import { nativeBrowser, saveBrowserSettings, supportsBrowser } from "../../../store/browser";
@@ -79,16 +79,17 @@ function Editor(props: { edit: Edit; close: () => void }) {
 
 async function removeProfile(profile: BrowserProfileView) {
   const env = settingsTarget();
-  if (!await askConfirm({
+  await confirmAndRun({
     title: t("browser.removeProfile"),
     action: t("browser.removeProfile"),
     target: { icon: "web", name: profile.name },
     body: t("browser.removeConfirm", { name: profile.name }),
     destructive: true,
-  })) return;
-  if (!disabled() && settingsTarget() === env && current().profiles.some((p) => p.id === profile.id && p.name === profile.name)) {
-    await persist(saveBrowserSettings(env, { kind: "remove_profile", id: profile.id }));
-  }
+  }, async () => {
+    const present = current().profiles.some((p) => p.id === profile.id && p.name === profile.name);
+    if (disabled() || settingsTarget() !== env || !present) return { ok: true };
+    return saveBrowserSettings(env, { kind: "remove_profile", id: profile.id });
+  });
 }
 
 function Profiles(props: { edit: (edit: Edit) => void }) {

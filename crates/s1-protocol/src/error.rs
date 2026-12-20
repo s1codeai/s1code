@@ -45,6 +45,7 @@ string_enum! {
         ResultContextUnsupported => "result_context_unsupported",
         AttachmentRejected => "attachment_rejected",
         HasRunningChildren => "has_running_children",
+        SettleBlocked => "settle_blocked",
         ChildStopFailed => "child_stop_failed",
         InsufficientScope => "insufficient_scope",
         TailnetUnavailable => "tailnet_unavailable",

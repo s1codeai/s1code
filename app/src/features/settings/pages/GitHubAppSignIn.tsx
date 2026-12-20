@@ -4,6 +4,7 @@ import { formatClock } from "../../../i18n/format";
 import { task } from "../../../lib/reactive";
 import { failureText } from "../../../shared/failures";
 import { copyText, report, reportAsync } from "../../../shared/feedback";
+import { pressedSlot } from "../../../ui/failure";
 import { hasPermission } from "../../../store/session";
 import { cancelGitHubAppSignIn, startGitHubAppSignIn, waitGitHubAppSignIn } from "../../../store/settings";
 import type { AppDevicePromptView, AppSignInFailure, AppSignInView } from "../../../store/types";
@@ -15,7 +16,7 @@ import { Row, settingText } from "../rows";
 import { CopyButton } from "../../../shared/CopyButton";
 
 export const githubAppEntry = settingText("settings.githubApp.name", { aliases: ["settings.githubApp.signIn"], keywords: ["GitHub", "device code"] });
-const githubAppInstallUrl = "https://github.com/apps/s1code-app/installations/new";
+export const githubAppInstallUrl = "https://github.com/apps/s1code-app/installations/new";
 
 const signInErrors: Record<AppSignInFailure, () => string> = {
   unsupported: () => t("settings.githubApp.unsupported"),
@@ -78,9 +79,10 @@ export function GitHubAppSignIn(props: { envId: string; signedIn: boolean; accou
   });
   const cancel = () => reportAsync(cancelGitHubAppSignIn(props.envId, false));
   const signOut = task(async () => {
+    const slot = pressedSlot();
     const result = await cancelGitHubAppSignIn(props.envId, true);
     if (result.ok) props.onChanged();
-    else report(result);
+    else report(result, failureText, slot);
   });
   const summary = () => {
     if (props.signedIn) {

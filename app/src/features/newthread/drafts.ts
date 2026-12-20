@@ -5,7 +5,6 @@ import type { LaunchChoice } from "../../store/launches";
 import { newDrafts, saveNewDrafts, type NewDraft } from "../../store/newDrafts";
 import { composedKey, draftSession, startNewThread, type ProjectTarget } from "../../store/selection";
 import { composerDrafts, titleFrom } from "../../store/threads";
-import { showToast } from "../../ui/Toast";
 import { restoreChoices } from "./choices";
 
 const firstVisit = signal<string | null>(null);
@@ -68,19 +67,7 @@ export function discardDraft(draft: NewDraft) {
   batch(() => {
     composerDrafts.setAside(key, id);
     if (composedKey() === key) startNewThread();
+    composerDrafts.finishLaunch(id);
     draftsChanged();
-  });
-  const restore = () => batch(() => {
-    if (!composerDrafts.returnLaunch(id)) composerDrafts.rejoinLaunch(id);
-    draftsChanged();
-    put(draft);
-  });
-  showToast(() => t("draft.discarded"), {
-    key: "draft-discarded",
-    action: { label: () => t("draft.undo"), onPress: restore },
-    onGone: () => {
-      composerDrafts.finishLaunch(id);
-      draftsChanged();
-    },
   });
 }

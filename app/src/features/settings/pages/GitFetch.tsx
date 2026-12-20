@@ -1,11 +1,12 @@
 import { t } from "nsh/i18n";
 import { scopedSettings, settingsWritable, settingsTarget } from "../../environments/target";
 import { saveGitFetchInterval } from "../../../store/settings";
-import { persist } from "../../../shared/feedback";
+import { persist, report } from "../../../shared/feedback";
 import { Button } from "../../../ui/Button";
 import { SettingGroup } from "../../../ui/Setting";
 import { TextField } from "../../../ui/TextField";
-import { showToast } from "../../../ui/Toast";
+import { failureSlot } from "../../../ui/failure";
+import { errorStatus } from "../../../ui/Status";
 import { Txt } from "../../../ui/Txt";
 import { Row, settingText } from "../rows";
 
@@ -15,17 +16,18 @@ export const gitFetchIntervalEntry = settingText("settings.gitFetchInterval", {
 });
 
 export function GitFetchInterval() {
+  const refused = failureSlot();
   const save = (value: string) => {
     const seconds = Number(value.trim());
     if (!value.trim() || !Number.isInteger(seconds) || seconds < 0 || seconds > 4_294_967_295) {
-      showToast(() => t("failure.invalidSetting"), { tone: "error" });
+      report({ ok: false }, () => t("failure.invalidSetting"));
       return;
     }
     persist(saveGitFetchInterval(settingsTarget(), seconds));
   };
   return (
     <SettingGroup label={t("settings.backgroundActivity")}>
-      <Row entry={gitFetchIntervalEntry} description={t("settings.gitFetchHint")}>
+      <Row entry={gitFetchIntervalEntry} description={t("settings.gitFetchHint")} status={errorStatus(refused.text())}>
         <TextField
           testID="setting-git-fetch-interval"
           label={t("settings.gitFetchSeconds")}
@@ -33,6 +35,7 @@ export function GitFetchInterval() {
           placeholder=""
           width="small"
           disabled={!settingsWritable()}
+          failure={refused}
           onCommit={save}
         />
         <Txt size="small" tone="3">{t("settings.gitFetchUnit")}</Txt>

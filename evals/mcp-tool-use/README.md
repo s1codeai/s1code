@@ -17,10 +17,11 @@
 | `cases/background-wait.ndjson` | 4 | 4 | — |
 | `cases/side-chats.ndjson` | 2 | 2 | — |
 | `cases/project-clone.ndjson` | — | 1 | s1code 自己的「克隆后用 `s1_project_create` 登记」契约，T3 没有对应用例 |
+| `cases/thread-done.ndjson` | — | 3 | s1code 自己的「标为完成就是 `settle`」契约：界面上叫 Done，T3 没有对应用例 |
 | `templates/claude.json.gz` | — | — | T3 `templates/claude.json.gz`：一轮真实 Claude Code 请求的裁剪抓包（harness 系统提示与原生工具） |
 | `templates/codex.json.gz` | — | — | T3 的 Codex 抓包，留给日后移植 Codex 路径，执行器目前不读 |
 
-共 198 条，其中 2 条是 Codex 用例（`setup.harness: "codex"`），Claude 执行器跳过。
+共 201 条，其中 2 条是 Codex 用例（`setup.harness: "codex"`），Claude 执行器跳过。
 
 整文件不移植：`agent-feedback`（19，反馈工具）、`browser-routing`（14，预览与浏览器）、`device-manager`（21，设备）、`themes`（7，主题工具）、`visual-preview`（39，`html_render` 与预览）、`projects`（2：`archive-project-not-delete` 依赖 `s1_project_update` 的 `archived`，ARCHITECTURE §15 已决定不做；`project-mcp-server-off` 依赖 MCP 服务器管理）。
 
@@ -51,7 +52,7 @@ cargo xtask mcp-tool-use --model claude-opus-5-5 --out target/mcp-tool-use/opus
 - `--out` 目录里写两个文件：`results.jsonl` 每个样本一行（各项检查、工具调用、关联的 PR、密钥诊断、文本、停止原因、模型调用次数、token 用量、对话记录），`summary.md` 汇总通过率、出错样本、按用例 / kind / pattern 分组的表，以及 token 与费用估算。
 - 429、529 和其他 5xx 按 T3 的做法退避重试，最多约 4 分钟。仍失败的样本在 `results.jsonl` 里带 `error`，不计入任何通过率，在汇总里单独列出；它花掉的 token 照算。
 
-**费用**：会调用付费模型，跑之前先确认。T3 的记录（2026-11-10，当时 83 条）：全量 3 个样本，Sonnet 约 25 美元，Opus 约 45 美元，含 Haiku 扮演的 shell。按每条用例每个样本约 0.10 / 0.18 美元估算，现在的 196 条全量 3 个样本约 60 / 105 美元。先用 `--dry-run` 和 `--case <id> --samples 1` 试一个用例。
+**费用**：会调用付费模型，跑之前先确认。T3 的记录（2026-11-10，当时 83 条）：全量 3 个样本，Sonnet 约 25 美元，Opus 约 45 美元，含 Haiku 扮演的 shell。按每条用例每个样本约 0.10 / 0.18 美元估算，现在的 199 条全量 3 个样本约 60 / 107 美元。先用 `--dry-run` 和 `--case <id> --samples 1` 试一个用例。
 
 | 参数 | 含义 |
 | :--- | :--- |
