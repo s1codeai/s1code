@@ -1,3 +1,4 @@
+import { partitionPoint } from "../../lib/collections";
 import { isHostPath, LOCAL } from "../../store/session";
 import type { ThreadRef } from "../../store/types";
 import { issueFromUrl, pullRequestFromUrl } from "../forge/targets";
@@ -168,8 +169,9 @@ const CODE_SPAN = /`+[^`]*`+/g;
 
 const SERVER = /(?:[\w-]+\.)*localhost:\d{1,5}|(?:127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\]):\d{1,5}/i;
 const ENDPOINT = new RegExp(`^(?:https?://)?(?:${SERVER.source})(?:[/?#][^\\s<>\x60]*)?$`, "i");
-const IN_TEXT = new RegExp(`${CODE_SPAN.source}|(?<![\\w./@-])(?:${SERVER.source})(?!\\d)(?:[/?#][^\\s<>"'\x60，。；！？”）]*)?`, "gi");
-const OUTPUT = new RegExp(`\\bhttps?://[^\\s<>"'\x60\\u0000-\\u001f]+|(?<![\\w./@-])(?:${SERVER.source})(?!\\d)(?:[/?#][^\\s<>"'\x60]*)?`, "gi");
+const BARE_SERVER = new RegExp(`(?<![\\w./@-])(?:${SERVER.source})(?!\\d)`, "i");
+const IN_TEXT = new RegExp(`${CODE_SPAN.source}|${BARE_SERVER.source}(?:[/?#][^\\s<>"'\x60，。；！？”）]*)?`, "gi");
+const OUTPUT = new RegExp(`\\bhttps?://[^\\s<>"'\x60\\u0000-\\u001f]+|${BARE_SERVER.source}(?:[/?#][^\\s<>"'\x60]*)?`, "gi");
 
 export function localAddress(text: string) {
   if (!ENDPOINT.test(text)) return null;
@@ -234,7 +236,10 @@ function tagCode(text: string, root: string | undefined): string {
 
 function tagLine(line: string, root: string | undefined): string {
   const spans = [...line.matchAll(CODE_SPAN)].map((span) => [span.index, span.index + span[0].length] as const);
-  const insideCode = (at: number) => spans.some(([start, end]) => at > start && at < end);
+  const insideCode = (at: number) => {
+    const span = spans[partitionPoint(spans, ([, end]) => end <= at)];
+    return span !== undefined && span[0] < at;
+  };
   const pattern = new RegExp(LINK.source, "g");
   let result = "";
   let from = 0;
@@ -251,7 +256,7 @@ function tagLine(line: string, root: string | undefined): string {
   return result + tagCode(line.slice(from), root);
 }
 
-const mayHaveLink = (text: string) => text.includes("](") || text.includes("http") || text.includes("`") || (text.includes(":") && SERVER.test(text));
+const mayHaveLink = (text: string) => text.includes("](") || text.includes("http") || text.includes("`") || (text.includes(":") && BARE_SERVER.test(text));
 
 function tagLines(markdown: string, root: string | undefined, fence: string | null) {
   const text = markdown
@@ -273,9 +278,11 @@ function tagLines(markdown: string, root: string | undefined, fence: string | nu
 export function createLinkTagger() {
   let prefix: { source: string; root: string | undefined; text: string; fence: string | null } | undefined;
   return (markdown: string, root: string | undefined, streaming = false) => {
-    if (!streaming || (prefix && (prefix.root !== root || !markdown.startsWith(prefix.source)))) prefix = undefined;
-    if (!mayHaveLink(markdown)) return markdown;
-    if (!streaming) return tagLines(markdown, root, null).text;
+    if (!streaming) {
+      prefix = undefined;
+      return mayHaveLink(markdown) ? tagLines(markdown, root, null).text : markdown;
+    }
+    if (prefix && (prefix.root !== root || !markdown.startsWith(prefix.source))) prefix = undefined;
     const start = prefix?.source.length ?? 0;
     const end = markdown.lastIndexOf("\n") + 1;
     if (end > start) {
@@ -283,6 +290,7 @@ export function createLinkTagger() {
       prefix = { source: markdown.slice(0, end), root, text: (prefix?.text ?? "") + block.text, fence: block.fence };
     }
     const tail = markdown.slice(end);
-    return (prefix?.text ?? "") + (mayHaveLink(tail) ? tagLines(tail, root, prefix?.fence ?? null).text : tail);
+    const tagged = !prefix?.fence && mayHaveLink(tail) ? tagLines(tail, root, null).text : tail;
+    return (prefix?.text ?? "") + tagged;
   };
 }

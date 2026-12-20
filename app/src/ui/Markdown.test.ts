@@ -1,6 +1,17 @@
 import { expect, test } from "nsh/test";
 import type { TextViewBlock, TextViewDocument } from "nsh/base";
 import { markdownSections } from "./Markdown";
+import { mayHaveHostLinks } from "./MessageLinks";
+
+test("only potential Markdown links need the application-side link routing pass", () => {
+  expect(mayHaveHostLinks("Result: ready.\n\n" + "Data: a string without a link.\n".repeat(400))).toBe(false);
+  expect(mayHaveHostLinks("const value: u32 = 0;")).toBe(false);
+  for (const text of [
+    "Visit http://localhost:4567 now", "Visit WWW.localhost:3456", "<HTTP://127.0.0.1:1200>",
+    "[open](//[::1]:3000)", "[host][ref]\n\n[ref]: http://localhost", "[open](localhost:4321)",
+    "Check [host](http&colon;//localhost:2345)", "<localhost:3456>",
+  ]) expect(mayHaveHostLinks(text)).toBe(true);
+});
 
 const block = (n: number): TextViewBlock => ({ type: "paragraph", content: [{ type: "text", text: String(n) }] });
 const longText = (): TextViewDocument => ({ blocks: Array.from({ length: 100 }, (_, n) => block(n)) });

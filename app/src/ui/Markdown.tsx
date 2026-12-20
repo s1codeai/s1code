@@ -1,4 +1,4 @@
-import { HOST_LINK, routeLinks, type MessageLinks } from "./MessageLinks";
+import { HOST_LINK, mayHaveHostLinks, routeLinks, type MessageLinks } from "./MessageLinks";
 import { ImagePreview } from "./ImagePreview";
 import { computed, Image, signal, untracked, View, type JSX, type Modifiers } from "nsh";
 import { rememberRecent } from "../lib/collections";
@@ -264,7 +264,7 @@ export function Markdown(props: MarkdownProps) {
   const windowed = computed(() => props.windowed && !streaming() && markdown().length >= 8192 && markdown().includes("\n"));
   const parsed = computed(() => {
     const links = props.hostLinks;
-    if (!windowed() && (!links || !markdown().includes(":"))) return undefined;
+    if (!windowed() && (!links || !mayHaveHostLinks(markdown()))) return undefined;
     return routeLinks(TextView.parse(markdown(), options(), extensions()), links);
   });
   const sections = computed(() => {
