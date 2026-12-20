@@ -90,6 +90,55 @@ diff --git a/crates/nsh-core/src/core/props.rs b/crates/nsh-core/src/core/props.
                      flags |= if label_only {
                          dirty::LABEL
                      } else {
+diff --git a/crates/nsh-core/src/core/apply.rs b/crates/nsh-core/src/core/apply.rs
+--- a/crates/nsh-core/src/core/apply.rs
++++ b/crates/nsh-core/src/core/apply.rs
+@@ -508,6 +508,12 @@
+                         .and_then(|l| l.outer)
+                         .map_or(key, |outer| outer.view);
+                     self.cancel_key_edge(view);
++                    if matches!(
++                        command,
++                        Command::ScrollTo { .. } | Command::ScrollToEnd { .. }
++                    ) {
++                        self.edge_released(key);
++                    }
+                 }
+                 self.commands.push((id, command));
+                 Ok(())
+diff --git a/crates/nsh-core/src/core/tests/scroll.rs b/crates/nsh-core/src/core/tests/scroll.rs
+--- a/crates/nsh-core/src/core/tests/scroll.rs
++++ b/crates/nsh-core/src/core/tests/scroll.rs
+@@ -3910,6 +3910,29 @@
+ }
+
+ #[test]
++fn app_scroll_wins_when_a_pinned_document_grows_in_the_same_commit() {
++    for animated in [true, false] {
++        let (mut c, last) = pinned_at_end();
++        apply(
++            &mut c,
++            vec![
++                style_op(last, &[("height", StyleValue::Number(300.0))]),
++                Op::Command {
++                    id: 2,
++                    command: Command::ScrollTo {
++                        x: Points::ZERO,
++                        y: Points(42.0),
++                        animated,
++                    },
++                },
++            ],
++        );
++        let batch = c.commit().expect("scroll and layout");
++        assert_eq!(scrolled_from(&batch, 0.0), 42.0);
++    }
++}
++
++#[test]
+ fn an_apps_scroll_to_releases_the_edge_pin() {
+     let (mut c, last) = pinned_at_end();
+     c.apply(Op::Command {
 diff --git a/crates/nsh-base/src/window.rs b/crates/nsh-base/src/window.rs
 --- a/crates/nsh-base/src/window.rs
 +++ b/crates/nsh-base/src/window.rs
