@@ -33,14 +33,17 @@ import { columnWidth, composerGutter, composerInset } from "../../ui/layout";
 import { contextTriggerFrame, Menu, MenuItem, MenuTrigger } from "../../ui/Menu";
 import { CapsuleControls } from "../../ui/styles";
 import { Button } from "../../ui/Button";
+import { NoticeChips, type NoticeChip } from "../../ui/NoticeChips";
 import { Txt } from "../../ui/Txt";
 import { ComposerBar } from "../composer/ComposerBar";
+import { draftsChip } from "../composer/noticeChips";
 import { supportedMode } from "../composer/permission";
 import { ModelPicker } from "../composer/ModelPicker";
 import { reportAsync } from "../../shared/feedback";
 import { ContextToggle } from "../../ui/ContextToggle";
 import { addProjectIn } from "./actions";
 import { initializeGit, type GitInitTarget } from "../workbench/git";
+import { appAccessChip } from "./appAccess";
 import { CloneProgress, pendingClone } from "./CloneProgress";
 import { createNewThreadGitOptions } from "./git";
 import { applyBranch, RefPalette } from "../workbench/BranchPicker";
@@ -296,6 +299,10 @@ function Compose() {
     clearDraftAgent();
     reportAsync(rememberModel(selection, optionsOnly, chosenEnv()));
   };
+  const notices = (): NoticeChip[] => {
+    const project = chosenProject();
+    return [draftsChip("new-drafts-notice"), appAccessChip(project ? projectKey(project) : undefined)].filter((chip) => chip !== undefined);
+  };
   return (
     <View class="relative w-full gap-2">
       <View class="items-center pb-4" style={{ paddingHorizontal: composerInset }}>
@@ -304,6 +311,9 @@ function Compose() {
         </Txt>
       </View>
       <If when={chosenProject()}>{(project) => <CloneProgress project={project()} />}</If>
+      <If when={notices().length > 0}>
+        <View class="-mb-2"><NoticeChips chips={notices()} identity={draftKey()} testID="new-notice-chips" /></View>
+      </If>
       <If when={workspace().pullRequestCheckout}>
         {(checkout) => (
           <View class="min-w-0 flex-row items-center gap-2 px-4 pb-1" testID="pr-thread-draft">

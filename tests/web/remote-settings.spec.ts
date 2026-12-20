@@ -255,7 +255,7 @@ test("the sidebar prepares all environments and About activates the same update 
     await expect(id("confirm-dialog")).toHaveCount(0);
     expect((await phase("installing")).event.desktop.update.update_id).toBe(update_id);
     await host.call("desktopUpdate.report", { update_id, phase: "failed", failure: "install_failed" });
-    await expect(id("toast").filter({ hasText: "The update could not be installed." })).toBeVisible();
+    await expect(page.getByText(/The update could not be installed\./).first()).toBeVisible();
   } finally {
     socket.destroy();
     await peer.stop();

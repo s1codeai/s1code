@@ -18,9 +18,11 @@ import { composerInset, isNarrow } from "../../ui/layout";
 import { Tip } from "../../ui/Tip";
 import { modelName } from "../../store/models";
 import { prefs } from "../settings/prefs";
-import { type AttachmentEdit, attachToDraft, draftFocusRequested, draftReferenceOffsets, takeDraftFocus } from "../../shared/drafts";
+import { type AttachmentEdit, attachToDraft, dismissRefusal, draftFocusRequested, draftReferenceOffsets, refusedAttachments, takeDraftFocus } from "../../shared/drafts";
 import { openSettings } from "../../shared/dialogs";
+import { failureText } from "../../shared/failures";
 import { report } from "../../shared/feedback";
+import { failureSlot, pressedSlot, pressing, type FailureSlot } from "../../ui/failure";
 import { keyParts, ShortcutModifier, trackShortcutModifier } from "../../ui/keys";
 import { alternateSendShortcuts, sendShortcuts } from "../../shared/shortcuts";
 import { draftMedia, DraftAttachments } from "./Attachments";
@@ -65,6 +67,7 @@ function SendButton(props: {
   alternate: boolean;
   canSteer: boolean;
   disabled: boolean;
+  failure: FailureSlot;
   testID: string;
   stopTestID?: string;
   onSend: () => void;
@@ -87,6 +90,7 @@ function SendButton(props: {
           label={label()}
           tooltip={<Tip label={label()} detail={detail()} shortcut={shortcut()} placement="top" />}
           disabled={props.disabled}
+          failure={props.failure}
           onPress={props.onSend}
           testID={props.testID}
         />
@@ -146,7 +150,8 @@ export function ComposerBar(props: {
   const picker = (ThreadScopeContext() === mainScope ? MainPickerPanel() : null) ?? createPickerPanel();
   const attachKey = () => (props.attachments ? props.attachKey ?? null : null);
   const media = draftMedia(() => props.attachKey);
-  const hasAttachments = () => media().length > 0;
+  const refused = () => refusedAttachments(props.attachKey);
+  const hasAttachments = () => media().length > 0 || refused().length > 0;
   const allowFiles = () => agentOf(props.agentId, props.envId)?.capabilities.fileAttachments === true;
   const modifier = ShortcutModifier();
   const trackModifier = (event: { modifiers: Modifiers }) => trackShortcutModifier(modifier, event);
@@ -163,44 +168,49 @@ export function ComposerBar(props: {
     const key = attachKey();
     return key ? { envId: props.envId, key, allowFiles: allowFiles() } : null;
   };
-  const take = (target: AttachTarget, outcome: AttachOutcome) => attachToDraft(outcome, (ids) => {
+  const take = (target: AttachTarget, outcomes: readonly AttachOutcome[], slot = pressedSlot()) => attachToDraft(target.key, outcomes, (ids) => {
     if (props.attachKey === target.key) editor.insertAttachments(ids);
-  });
+  }, slot);
   const pasteFiles = (event: PastedFiles) => {
     const target = attachTarget();
     if (!target) return;
-    if (event.files.length) take(target, composerDrafts.attachData(target, event.files));
-    if (event.uris.length) take(target, composerDrafts.attachPaths(target, event.uris));
     const unread = event.tooLarge.map(({ name, mime, size }) => ({ file: null, name, type: mime, size }));
-    if (unread.length) take(target, composerDrafts.attachFiles(target, unread));
+    take(target, [
+      ...(event.files.length ? [composerDrafts.attachData(target, event.files)] : []),
+      ...(event.uris.length ? [composerDrafts.attachPaths(target, event.uris)] : []),
+      ...(unread.length ? [composerDrafts.attachFiles(target, unread)] : []),
+    ]);
   };
   const pick = async (choose: () => Promise<Chosen>) => {
     const target = attachTarget();
     if (!target) return;
     const moved = launchOf(target.key)?.draftKey;
+    const slot = pressedSlot();
     const chosen = await choose().catch(() => null);
-    if (!chosen) return report({ ok: false });
+    if (!chosen) return report({ ok: false }, failureText, slot);
     const key = moved ? moved() : target.key;
     if (!key) return;
     const destination = { ...target, key };
-    for (const outcome of composerDrafts.attachChosen(destination, chosen)) take(destination, outcome);
+    take(destination, composerDrafts.attachChosen(destination, chosen), slot);
   };
   const dropFiles = (event: Chosen) => {
     dragging.set(false);
     const target = attachTarget();
     if (!target) return;
-    for (const outcome of composerDrafts.attachChosen(target, event)) take(target, outcome);
+    take(target, composerDrafts.attachChosen(target, event));
   };
   const shared = ThreadCatalog();
   const local = composerCatalog(() => shared && props.threadId ? undefined : props);
   const source = () => shared && props.threadId ? shared : local;
   const catalog = () => source().view();
+  const refusedSend = failureSlot();
   const editor = createComposerEditor({
     envId: () => props.envId,
     modelLabel: (id, model) => modelName(agentOf(id, props.envId), model),
     contextOffsets: (text) => draftReferenceOffsets(draftTarget(), text),
     media,
     onChange: (text, edit) => {
+      refusedSend.clear();
       props.onChange(text, props.attachKey ? edit : undefined);
       highlighted.set(0);
     },
@@ -319,7 +329,7 @@ export function ComposerBar(props: {
     if (editor.session.composing) return;
     const entry = suggestions()[highlighted()];
     if (entry) choose(entry);
-    else if (!props.disabled) props.onSend(editor.text(), mode(swap));
+    else if (!props.disabled) pressing(refusedSend, () => props.onSend(editor.text(), mode(swap)));
   };
   watch(searchedPaths, (found) => {
     if (found && !suggestions().length) editor.closeList();
@@ -360,7 +370,8 @@ export function ComposerBar(props: {
           <MentionList width={width()} suggestions={suggestions()} highlighted={highlighted()} onChoose={choose} />
         </Popover>
         <Frame kind={tall() ? "composer-stacked" : "composer"} testID={props.barID}>
-          <DraftAttachments envId={props.envId} items={media()} onRemove={editor.removeAttachment} testID={`${props.barID}-attachments`} />
+          <DraftAttachments envId={props.envId} items={media()} refused={refused()} onRemove={editor.removeAttachment}
+            onDismiss={(id) => { if (props.attachKey) dismissRefusal(props.attachKey, id); }} testID={`${props.barID}-attachments`} />
           <Scroll
             bounces={false}
             scrollbar={false}
@@ -440,6 +451,7 @@ export function ComposerBar(props: {
                 canSteer={canSteer()}
                 alternate={alternate()}
                 disabled={props.disabled}
+                failure={refusedSend}
                 testID={props.sendID}
                 stopTestID={props.stopID}
                 onSend={() => submit(alternate())}

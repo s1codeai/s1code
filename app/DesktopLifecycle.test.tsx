@@ -66,7 +66,7 @@ for (const connection of ["connecting", "offline", "reconnecting"] as const) {
     if (connection === "connecting") return;
     if (connection === "offline") await app.waitFor("text:Cannot connect to the local daemon.");
     await app.press("id:local-retry");
-    await app.waitFor("id:toast-icon-error");
+    await app.waitUntil(() => app.accessibility("id:local-retry")?.description === "Not connected to the daemon");
   });
 }
 
@@ -84,7 +84,7 @@ for (const platform of ["windows", "macos", "web"] as const) {
     expect(app.accessibility("id:env-notice")?.role === "button").toBe(platform !== "web");
     if (platform === "web") return;
     await app.press("id:env-notice");
-    await app.waitFor("id:toast-icon-error");
+    await app.waitUntil(() => app.accessibility("id:env-notice")?.description === "Not connected to the daemon");
   });
 }
 

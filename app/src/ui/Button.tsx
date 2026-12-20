@@ -5,6 +5,7 @@ import type { IconName } from "./icons";
 import { Kbd } from "./Kbd";
 import { turn, Spinner, Swap } from "./motion";
 import { isNarrow } from "./layout";
+import { failureSlot, pressing } from "./failure";
 import { classes, focusRing, type Tone } from "./styles";
 import { Tip } from "./Tip";
 import { Txt } from "./Txt";
@@ -53,8 +54,10 @@ const sizes: Record<ButtonSize, (variant: ButtonVariant, round: boolean) => stri
 export function Button(props: ButtonProps) {
   const variant = () => props.variant ?? "ghost";
   const filled = () => variant() === "solid" || variant() === "danger" || variant() === "update";
+  const slot = failureSlot();
+  const reason = () => props.failed ?? slot.text();
   const overlaid = () => props.busy === true && !icon();
-  const failed = () => props.failed !== undefined && props.busy !== true;
+  const failed = () => reason() !== undefined && props.busy !== true;
   const icon = () => failed() ? "alert-circle" : props.icon;
   const tone = (): Tone => {
     if (failed()) return "destructive";
@@ -71,10 +74,10 @@ export function Button(props: ButtonProps) {
       expanded={props.turned}
       ref={props.buttonRef}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
-      accessibilityDescription={props.failed}
-      tooltip={failed() ? <Tip label={props.failed ?? ""} placement="top" /> : props.tooltip}
+      accessibilityDescription={reason()}
+      tooltip={failed() ? <Tip label={reason() ?? ""} placement="top" /> : props.tooltip}
       hitSlop={isNarrow() ? 8 : 0}
-      onPress={props.onPress}
+      onPress={props.onPress ? () => pressing(slot, () => props.onPress?.()) : undefined}
       class={classes("group flex-row items-center justify-center gap-1.5 disabled:opacity-40", focusRing, failed() ? failedLook : looks[variant()], sizes[props.size ?? "regular"](variant(), props.round === true))}
       classList={{
         "cursor-pointer": props.disabled !== true,

@@ -1,8 +1,6 @@
 import { computed, Scroll, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { formatDuration, joinParts } from "../../i18n/format";
-import { watch } from "../../lib/reactive";
-import { dismissToast } from "../../ui/Toast";
 import { detachUpdates, dismissUpdates, updates } from "../../store/updates";
 import type { UpdateRunView } from "../../store/types";
 import { Button } from "../../ui/Button";
@@ -24,7 +22,7 @@ import {
   visibleUpdateRun, type RunMachine,
 } from "./progress";
 import { progressText, updateFailure, updateMachineName } from "./presentation";
-import { failureToast, updatedNotice, whatsNew } from "./results";
+import { updatedNotice, whatsNew } from "./results";
 import { UpdatedStrip } from "./Updated";
 import { scrollbarTheme } from "../../ui/scrollbar";
 
@@ -145,9 +143,6 @@ function ProgressDetails(props: { height?: number; run: UpdateRunView; label: st
 export function UpdateDetails(props: { close: () => void; first?: (button: ViewRef) => void; height?: number }) {
   const now = runClock();
   const slow = (run: UpdateRunView) => slowMachine(run, now());
-  watch(() => visibleUpdateRun()?.phase === "finished", (failed) => {
-    if (failed) dismissToast(failureToast);
-  });
   const first = (button: ViewRef) => props.first?.(button);
   return (
     <If when={visibleUpdateRun()} else={<UpdateNotice close={props.close} first={first} height={props.height} />}>

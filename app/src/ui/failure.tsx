@@ -1,0 +1,53 @@
+import { signal, View } from "nsh";
+import { Icon } from "./Icon";
+import { Tip } from "./Tip";
+
+export type FailureSlot = {
+  text: () => string | undefined;
+  show: (text: () => string) => void;
+  clear: () => void;
+};
+
+let pressed: FailureSlot | null = null;
+
+export function failureSlot(): FailureSlot {
+  const shown = signal<{ text: () => string } | null>(null);
+  return {
+    text: () => shown()?.text(),
+    show: (text) => shown.set({ text }),
+    clear: () => shown.set(null),
+  };
+}
+
+export function pressedSlot(): FailureSlot | null {
+  return pressed;
+}
+
+export function pressing(slot: FailureSlot, run: () => void) {
+  const outer = pressed;
+  pressed = slot;
+  slot.clear();
+  try {
+    run();
+  } finally {
+    pressed = outer;
+  }
+}
+
+export function FailureMark(props: { slot: FailureSlot; testID?: string }) {
+  return (
+    <If when={props.slot.text()}>
+      {(text) => (
+        <View
+          testID={props.testID ?? "failure-mark"}
+          role="image"
+          accessibilityLabel={text()}
+          tooltip={<Tip label={text()} placement="top" />}
+          class="size-3.5 shrink-0 items-center justify-center"
+        >
+          <Icon name="alert-circle" size={14} tone="destructive" />
+        </View>
+      )}
+    </If>
+  );
+}

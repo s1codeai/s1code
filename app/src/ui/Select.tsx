@@ -1,4 +1,5 @@
 import { View, type JSX } from "nsh";
+import { FailureMark, failureSlot, pressing } from "./failure";
 import { Icon } from "./Icon";
 import { Menu, MenuItem, MenuNote, MenuSeparator } from "./Menu";
 import { Txt } from "./Txt";
@@ -49,7 +50,10 @@ export function Select<V extends string>(props: SelectProps<V>) {
   const current = () => props.options.find((option) => option.value === props.value) ?? props.options[0];
   const text = () => current()?.short ?? current()?.label ?? "";
   const explained = () => props.options.some((option) => option.description !== undefined);
+  const failure = failureSlot();
   return (
+    <View class="shrink-0 flex-row items-center gap-1.5">
+    <FailureMark slot={failure} testID={props.testID ? `${props.testID}-failed` : undefined} />
     <If when={!props.disabled} else={<SelectTrigger text={text()} leading={current()?.leading} testID={props.testID} disabled />}>
       <Menu
         label={props.label}
@@ -68,7 +72,7 @@ export function Select<V extends string>(props: SelectProps<V>) {
               leading={option().leading?.()}
               description={option().description ?? option().detail}
               onSelect={() => {
-                if (option().value !== props.value) props.onChange(option().value);
+                if (option().value !== props.value) pressing(failure, () => props.onChange(option().value));
               }}
             />
           )}
@@ -83,5 +87,6 @@ export function Select<V extends string>(props: SelectProps<V>) {
         </If>
       </Menu>
     </If>
+    </View>
   );
 }

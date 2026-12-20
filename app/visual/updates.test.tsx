@@ -75,7 +75,6 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:nav-settings");
     await app.press("id:settings-nav-environment");
     await app.waitFor("id:env-status");
-    await app.waitFor("id:toast", { state: "gone" });
     await shot("environments");
     await app.press("id:env-show-list");
     await app.waitFor("id:env-list >> id:env-status");

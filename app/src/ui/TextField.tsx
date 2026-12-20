@@ -1,6 +1,8 @@
 import { signal, View, type InputRef, type JSX } from "nsh";
 import { Input as BaseInput } from "nsh/base";
+import { failureSlot, pressing, type FailureSlot } from "./failure";
 import { Icon } from "./Icon";
+import { Tip } from "./Tip";
 
 export type TextFieldProps = {
   value: string;
@@ -15,12 +17,14 @@ export type TextFieldProps = {
   testID?: string;
   submitOnly?: boolean;
   autoFocus?: boolean;
+  failure?: FailureSlot;
   onCommit?: (value: string) => void;
   onEdit?: (value: string) => void;
 };
 
 export function TextField(props: TextFieldProps) {
   const draft = signal<string | null>(null);
+  const failure = props.failure ?? failureSlot();
   const submitBehavior = () => {
     if (props.multiline) return "newline";
     return props.submitOnly ? "submit" : "blurAndSubmit";
@@ -28,7 +32,7 @@ export function TextField(props: TextFieldProps) {
   const commit = (submit = false) => {
     const next = submit && props.submitOnly ? (draft() ?? props.value) : draft();
     draft.set(null);
-    if (next !== null && (next !== props.value || (submit && props.submitOnly)) && (submit || !props.submitOnly)) props.onCommit?.(next);
+    if (next !== null && (next !== props.value || (submit && props.submitOnly)) && (submit || !props.submitOnly)) pressing(failure, () => props.onCommit?.(next));
   };
   return (
     <BaseInput
@@ -36,6 +40,8 @@ export function TextField(props: TextFieldProps) {
       value={draft() ?? props.value}
       placeholder={props.placeholder}
       accessibilityLabel={props.label}
+      accessibilityDescription={failure.text()}
+      tooltip={failure.text() ? <Tip label={failure.text() ?? ""} placement="top" /> : undefined}
       readonly={props.disabled}
       multiline={props.multiline}
       masked={props.masked}
@@ -44,6 +50,7 @@ export function TextField(props: TextFieldProps) {
       autoCorrect={false}
       submitBehavior={submitBehavior()}
       onChange={({ value }) => {
+        failure.clear();
         if (props.onEdit) props.onEdit(value);
         else draft.set(value);
       }}
@@ -51,7 +58,9 @@ export function TextField(props: TextFieldProps) {
       onBlur={() => commit()}
       class="min-w-0 px-[9px] text-fg-1 placeholder:text-fg-4 caret-fg-1 selection:bg-focus/25"
       classList={{
-        "rounded-(--radius-row) border border-line-2 bg-raised focus:border-fg-4": props.variant !== "bare",
+        "rounded-(--radius-row) border bg-raised": props.variant !== "bare",
+        "border-line-2 focus:border-fg-4": props.variant !== "bare" && !failure.text(),
+        "border-destructive": props.variant !== "bare" && Boolean(failure.text()),
         "h-7": !props.multiline,
         "min-h-24 max-h-48 py-2": props.multiline === true,
         "font-mono text-[12px]": props.mono === true,

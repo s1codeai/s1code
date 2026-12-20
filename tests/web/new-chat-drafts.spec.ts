@@ -81,16 +81,16 @@ test("back returns to the unsent chat that was left", async ({ page }) => {
   await expect(rows(page)).toHaveAttribute("aria-selected", "true");
 });
 
-test("a discarded draft can be brought back, then leaves for good", async ({ page }) => {
+test("a discarded draft leaves for good from its row and from its menu", async ({ page }) => {
   await write(page, "Maybe not");
   await selectSeededThread(page);
   await rows(page).hover();
   await page.getByTestId("draft-discard").click();
   await expect(rows(page)).toHaveCount(0);
-  await page.getByTestId("toast-action").click();
-  await expect(rows(page)).toContainText("Maybe not");
+  await write(page, "Not this either");
+  await selectSeededThread(page);
   await rows(page).click();
-  await expect(input(page)).toContainText("Maybe not");
+  await expect(input(page)).toContainText("Not this either");
   await rows(page).click({ button: "right" });
   await page.getByTestId("draft-menu-discard").click();
   await expect(rows(page)).toHaveCount(0);

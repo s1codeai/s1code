@@ -7,6 +7,7 @@ import {
   MenuSeparator as BaseMenuSeparator,
   Submenu as BaseSubmenu,
 } from "nsh/base";
+import { failureSlot, pressing, type FailureSlot } from "./failure";
 import { Icon } from "./Icon";
 import type { IconName, MicroIconName } from "./icons";
 import { hoverWidth, isNarrow, popupMargin } from "./layout";
@@ -14,7 +15,6 @@ import { boxRadius, boxSize, CapsuleControls, classes, controlRadius, focusRing,
 import { iconSlot } from "./IconGroup";
 import { popupFade, popupStart } from "./motion";
 import { Tip } from "./Tip";
-import { DialogToasts } from "./Toast";
 import { LineMark, Txt } from "./Txt";
 import { noteInput } from "../lib/input";
 import { watch } from "../lib/reactive";
@@ -143,7 +143,17 @@ function trackSheet(shown: () => boolean) {
   });
 }
 
-const TriggerContext = context<{ label?: string; open: () => boolean }>({ open: () => false });
+type MenuFailure = { failure: () => FailureSlot | null; claim: () => FailureSlot | null };
+
+const TriggerContext = context<{ label?: string; open: () => boolean } & MenuFailure>({ open: () => false, failure: () => null, claim: () => null });
+
+function menuFailure(given: () => FailureSlot | undefined): MenuFailure {
+  let own: FailureSlot | null = null;
+  return {
+    failure: () => given() ?? own,
+    claim: () => (given() ? null : (own ??= failureSlot())),
+  };
+}
 
 export type MenuProps = {
   trigger: JSX.Element;
@@ -152,6 +162,7 @@ export type MenuProps = {
   placement?: "top" | "bottom";
   width?: MenuWidth;
   span?: number;
+  failure?: FailureSlot;
   onOpenChange?: (open: boolean) => void;
   children: JSX.Element;
 };
@@ -169,7 +180,7 @@ export function Menu(props: MenuProps) {
   const level = levelOf(sheet);
   trackSheet(() => open() && sheet());
   return (
-    <TriggerContext.Provider value={{ label: props.label, open }}>
+    <TriggerContext.Provider value={{ label: props.label, open, ...menuFailure(() => props.failure) }}>
       <BaseMenu
         presentation={sheet() ? "sheet" : "popover"}
         onOpenChange={(event) => {
@@ -194,7 +205,6 @@ export function Menu(props: MenuProps) {
       >
         <LevelContext.Provider value={level}>
           <LevelBox level={level} width={props.width ?? "default"} span={span()}>{props.children}</LevelBox>
-          <If when={sheet()}><DialogToasts /></If>
         </LevelContext.Provider>
       </BaseMenu>
     </TriggerContext.Provider>
@@ -205,6 +215,7 @@ export type ContextMenuProps = {
   trigger?: JSX.Element;
   anchorPoint?: Point | null;
   open?: boolean;
+  failure?: FailureSlot;
   children: JSX.Element;
   onOpenChange?: (open: boolean) => void;
 };
@@ -213,7 +224,7 @@ export function ContextMenu(props: ContextMenuProps) {
   const open = signal(false);
   const level = levelOf(() => false);
   return (
-    <TriggerContext.Provider value={{ open: () => props.open ?? open() }}>
+    <TriggerContext.Provider value={{ open: () => props.open ?? open(), ...menuFailure(() => props.failure) }}>
       <BaseContextMenu
         open={props.open}
         class={props.anchorPoint !== undefined ? "absolute left-0 top-0" : undefined}
@@ -301,16 +312,23 @@ export function MenuTrigger(props: MenuTriggerProps) {
   const warning = () => props.detailTone === "warning";
   const picker = () => props.variant === "picker";
   const capsule = CapsuleControls();
+  const refused = TriggerContext().claim();
+  const reason = () => refused?.text();
   return (
     <View
       ref={props.ref}
       testID={props.testID}
       accessibilityLabel={picker() ? [props.label, props.detail, props.detailIcon?.label].filter(Boolean).join(", ") : undefined}
-      tooltip={props.tooltip}
+      accessibilityDescription={reason()}
+      tooltip={reason() ? <Tip label={reason() ?? ""} placement="top" /> : props.tooltip}
       class={`group cursor-pointer flex-row items-center ${look().frame} ${controlRadius(look().height, capsule)}`}
       classList={{ "min-w-0 max-w-full shrink": props.truncate === true }}
     >
-      <If when={props.icon}>{(name) => <Icon name={name()} size={14} tone={props.iconTone ?? "3"} hoverTone="1" />}</If>
+      <If when={reason()} else={
+        <If when={props.icon}>{(name) => <Icon name={name()} size={14} tone={props.iconTone ?? "3"} hoverTone="1" />}</If>
+      }>
+        <Icon name="alert-circle" size={14} tone="destructive" />
+      </If>
       {props.leading}
       <If when={props.label}>
         <View class="min-w-0 shrink" classList={{ "hidden @[450px]:flex": props.compactLabel !== undefined }}>
@@ -366,27 +384,33 @@ export function MenuIconTrigger(props: MenuIconTriggerProps) {
   const menu = TriggerContext();
   const label = () => props.label ?? menu.label;
   const slot = iconSlot();
+  const refused = menu.claim();
+  const reason = () => refused?.text();
   const tone = () => props.tone ?? (props.active === true ? "1" : "3");
   const hoverTone = () => props.tone ? undefined : "1";
   const tip = () => {
-    const text = label();
+    const text = reason() ?? label();
     if (menu.open()) return undefined;
-    return props.tooltip ?? (text ? <Tip label={text} /> : undefined);
+    return (reason() ? undefined : props.tooltip) ?? (text ? <Tip label={text} /> : undefined);
   };
   return (
     <View
       testID={props.testID}
       accessibilityLabel={label()}
       tooltip={tip()}
-      accessibilityDescription={props.description}
+      accessibilityDescription={reason() ?? props.description}
       hitSlop={slot.hitSlop(props.hitSlop ?? 0)}
       class={classes("group cursor-pointer shrink-0 items-center justify-center", boxSize[props.size ?? slot.size ?? 28], variant() === "round" ? "" : boxRadius[props.size ?? slot.size ?? 28], iconTriggerLooks[variant()])}
       classList={{ "bg-surface-2": variant() === "plain" && props.active === true }}
     >
-      <If when={props.iconSize === 12 ? props.icon : undefined} else={
-        <Icon name={props.icon} size={props.iconSize === 14 ? 14 : 16} tone={tone()} hoverTone={hoverTone()} />
+      <If when={reason()} else={
+        <If when={props.iconSize === 12 ? props.icon : undefined} else={
+          <Icon name={props.icon} size={props.iconSize === 14 ? 14 : 16} tone={tone()} hoverTone={hoverTone()} />
+        }>
+          {(micro) => <Icon name={micro()} size={12} tone={tone()} hoverTone={hoverTone()} />}
+        </If>
       }>
-        {(micro) => <Icon name={micro()} size={12} tone={tone()} hoverTone={hoverTone()} />}
+        <Icon name="alert-circle" size={14} tone="destructive" />
       </If>
     </View>
   );
@@ -474,6 +498,7 @@ function rowStates(sheet: () => boolean, hidden: () => boolean, align: "start" |
 
 export function MenuItem(props: MenuItemProps) {
   const level = LevelContext();
+  const menu = TriggerContext();
   const hidden = covered(level);
   const compact = () => {
     if (!props.compact) return undefined;
@@ -492,7 +517,9 @@ export function MenuItem(props: MenuItemProps) {
       closeOnSelect={props.closeOnSelect}
       onSelect={() => {
         noteInput();
-        props.onSelect?.();
+        const slot = menu.failure();
+        if (slot) pressing(slot, () => props.onSelect?.());
+        else props.onSelect?.();
       }}
       accessibilityLabel={props.label}
       accessibilityDescription={props.description}

@@ -13,7 +13,6 @@ import { sideFeed } from "../../../store/feed";
 import { currentThread } from "../../../store/selection";
 import { environmentOf, hasPermission, isOnline, LOCAL, threadKey } from "../../../store/session";
 import type { BrowserHit, BrowserPoint, ThreadRef } from "../../../store/types";
-import { showToast } from "../../../ui/Toast";
 import { setSettingsTarget } from "../../environments/target";
 import { openSetting } from "../../settings/navigation";
 import { releaseExternalPorts } from "./forward";
@@ -74,12 +73,6 @@ function watchPreviews(selected: typeof currentThread, owner: () => string | nul
     if (!thread || !key) return;
     return listenBrowser(thread, (notice) => {
       if (eligible() !== key) return;
-      if (notice.unavailable) {
-        showToast(() => t("browser.unavailable"), {
-          key: "agent-browser", tone: "error",
-          action: { label: () => t("browser.settings"), onPress: () => browserSettings(thread.envId) },
-        });
-      }
       if (notice.show) launch(thread, notice.show, false, false, personalBrowser().floatingPreview && !workbenchOpen());
     });
   });

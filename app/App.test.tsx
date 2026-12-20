@@ -624,8 +624,11 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor(`id:sidebar >> text:${prompt}`);
     await app.rightClick(`id:sidebar >> text:${prompt}`);
     await app.press("id:thread-menu-archive");
-    if (app.shows("id:confirm-dialog")) await app.press("id:confirm-accept");
-    await app.waitFor(`text:${zh ? "这个对话还有后台任务在运行。请等它们结束或先停止，再标为完成。" : "This chat has background work running. Wait for it or stop it before marking it done."}`, { timeout: 10000 });
+    expect(app.shows("id:confirm-dialog")).toBe(false);
+    const reason = zh ? "这个对话还有后台任务在运行。请等它们结束或先停止，再标为完成。" : "This chat has background work running. Wait for it or stop it before marking it done.";
+    await app.waitUntil(() => app.accessibility(`id:sidebar >> label:${reason}`)?.role === "image", { timeout: 10000 });
+    await app.hover(`id:sidebar >> text:${prompt}`);
+    await app.waitFor(`text:${reason}`);
     expect(app.count(`id:sidebar >> text:${prompt}`)).toBe(1);
     expect(missingKeys(app.texts())).toEqual([]);
   });

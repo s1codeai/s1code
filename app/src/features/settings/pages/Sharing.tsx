@@ -2,7 +2,7 @@ import { Image, resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { Chevron } from "../../../ui/motion";
 import { formatAge, formatDuration } from "../../../i18n/format";
-import { askConfirm } from "../../../shared/confirm";
+import { confirmAndRun } from "../../../shared/confirm";
 import { reportAsync } from "../../../shared/feedback";
 import { failureText } from "../../../shared/failures";
 import { environmentName } from "../../../shared/names";
@@ -87,11 +87,15 @@ const revision = signal(0);
 
 const refresh = () => revision.update((value) => value + 1);
 
-function after(pending: Promise<ActionResult>) {
-  reportAsync(pending.then((result) => {
+function refreshed(pending: Promise<ActionResult>): Promise<ActionResult> {
+  return pending.then((result) => {
     refresh();
     return result;
-  }));
+  });
+}
+
+function after(pending: Promise<ActionResult>) {
+  reportAsync(refreshed(pending));
 }
 
 function EndpointShare(props: { endpoint: PairingEndpointView; code: string | null | undefined; first: boolean }) {
@@ -262,14 +266,13 @@ function LinkRow(props: { envId: string; manage: boolean; link: PairingLinkView 
 
 function ClientRow(props: { envId: string; manage: boolean; client: AuthorizedClientView }) {
   const revoke = async () => {
-    const accepted = await askConfirm({
+    await confirmAndRun({
       title: t("sharing.revokeTitle"),
       target: { icon: "cloud", name: props.client.name },
       body: t("sharing.revokeBody"),
       action: t("sharing.revoke"),
       destructive: true,
-    });
-    if (accepted) after(revokeAuthorizedClient(props.envId, props.client.id));
+    }, () => refreshed(revokeAuthorizedClient(props.envId, props.client.id)));
   };
   const seen = () => (props.client.connected ? t("sharing.connected") : t("sharing.lastSeen", { age: formatAge(props.client.lastSeenAt, Date.now()) }));
   return (
@@ -421,13 +424,12 @@ function ConnectRows(props: { envId: string; host: ConnectHostState }) {
 
 function NetworkRow(props: { envId: string; access: NetworkAccessView; machine: string }) {
   const change = async (enabled: boolean) => {
-    const accepted = await askConfirm({
+    await confirmAndRun({
       title: enabled ? t("sharing.networkOnTitle") : t("sharing.networkOffTitle"),
       target: { icon: "laptop", name: props.machine },
       body: enabled ? t("sharing.networkOnBody") : t("sharing.networkOffBody"),
       action: enabled ? t("sharing.networkOn") : t("sharing.networkOff"),
-    });
-    if (accepted) after(setNetworkAccess(props.envId, enabled));
+    }, () => refreshed(setNetworkAccess(props.envId, enabled)));
   };
   return (
     <Row

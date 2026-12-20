@@ -35,7 +35,9 @@ import { openForgePage } from "../shell/navigation";
 import { openSetting, openSettingEntry } from "../settings/navigation";
 import type { SettingsPage } from "../../shared/dialogs";
 import type { SettingEntry } from "../settings/rows";
+import { failureText } from "../../shared/failures";
 import { report } from "../../shared/feedback";
+import { threadFailure } from "../sidebar/view";
 import { agentName, environmentName, threadTitle, workspaceName } from "../../shared/names";
 import { revealThread } from "../shell/navigation";
 import { doneThreads } from "../sidebar/view";
@@ -219,7 +221,7 @@ function workbenchCommands(active: ThreadView | undefined): PaletteCommand[] {
     icon: "collapse-all",
     run() {
       const thread = currentThread();
-      if (thread) report(compactThread(thread));
+      if (thread) report(compactThread(thread), failureText, threadFailure(thread));
     },
   };
   return [
