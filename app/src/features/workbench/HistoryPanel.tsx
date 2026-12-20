@@ -181,7 +181,7 @@ function CommitRow(props: { item: GitHistoryCommitView; step: number; columns: n
         placement="left"
         align="start"
         hover={!props.expanded}
-        triggerClass="min-w-0 rounded-(--radius-glyph) ring-inset"
+        triggerClass="min-w-0 rounded-(--radius-glyph)"
         onPointerPress={props.toggle}
         trigger={
           <View class="min-w-0 flex-row items-center gap-1.5 px-1.5" style={{ height: rowHeight() }}>

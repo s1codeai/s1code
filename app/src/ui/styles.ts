@@ -6,7 +6,10 @@ export const InPopover = context(false);
 
 export type Tone = "1" | "2" | "3" | "4" | "on-ink" | "on-material" | "warning" | "success" | "destructive" | "focus" | "link" | "reference" | "merged" | "diff-blue" | "diff-orange";
 
-export const focusRing = "focus-visible:ring-2 focus-visible:ring-focus";
+export const focusRing = "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus";
+export const targetFocus = "focus:ring-2 focus:ring-inset focus:ring-focus";
+export const fieldFocus = "focus-within:border-focus focus-within:ring-[3px] focus-within:ring-inset focus-within:ring-focus/24";
+export const handleFocus = "group-focus-visible:w-1 group-focus-visible:bg-focus";
 export const referenceHover = "hover:bg-reference-hover focus-visible:bg-reference-hover";
 export const rowHover = "hover:bg-surface-2";
 export const pressScale = "transition-transform duration-150 ease-out active:scale-[0.97] motion-reduce:scale-100";

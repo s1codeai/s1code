@@ -15,6 +15,7 @@ import { fileTotals } from "./diff";
 import { DiffCounts } from "../../shared/DiffCounts";
 import { errorText, type GitActionsState } from "./gitFlow";
 import { scrollbarTheme } from "../../ui/scrollbar";
+import { fieldFocus } from "../../ui/styles";
 
 export function CommandOutput(props: { result: GitActionView }) {
   return (
@@ -123,7 +124,7 @@ export function CommitDialog(props: { git: GitActionsState }) {
     >
       <If when={git.retryBranch()} else={
         <>
-          <View class="min-w-0 rounded-(--radius-box) border border-line-2 bg-raised">
+          <View class={`min-w-0 rounded-(--radius-box) border border-line-2 bg-raised ${fieldFocus}`}>
             <View class="min-w-0 flex-row">
               <TextField testID="git-commit-message" value={git.message()} disabled={git.busy()} multiline width="full" variant="bare" autoFocus
                 label={t("git.action.message")}

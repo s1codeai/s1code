@@ -14,6 +14,7 @@ import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
 import { errorStatus, StatusLine, type Status } from "../../ui/Status";
 import { CopyButton } from "../../shared/CopyButton";
+import { fieldFocus } from "../../ui/styles";
 
 type PublishTarget = { envId: string; cwd: string };
 type Readiness =
@@ -184,7 +185,7 @@ export function PublishRepositoryDialog(props: {
       }>
       <If when={!result()}>
         <DialogField label={t("repository.stepRepository")}>
-          <View class="min-w-0 flex-1 flex-row items-center overflow-hidden rounded-(--radius-row) border border-line-2 bg-raised">
+          <View class={`min-w-0 flex-1 flex-row items-center overflow-hidden rounded-(--radius-row) border border-line-2 bg-raised ${fieldFocus}`}>
             <View class="shrink-0 flex-row items-center self-stretch pl-[9px]">
               <Txt size="code" tone="4">{t("repository.githubHost")}</Txt>
             </View>

@@ -267,17 +267,8 @@ export function ThreadTools(props: { thread: ThreadView; width: number; workbenc
             <Float enter={arrives()} pressThrough>
               <View testID="tools-stage" class="items-end"
                 style={{ pointerEvents: "box-none", ...(expanded() ? { width: PANEL_WIDTH, height: height() } : {}) }}>
-                <If when={expanded()}>
-                  <View testID="tools-surface" class={`overflow-hidden rounded-(--radius-card) shadow-md ${raised}`}
-                    style={{ width: PANEL_WIDTH, maxHeight: height() }}>
-                    <ToolsPanel state={state} maxHeight={height() - 2} />
-                  </View>
-                </If>
-                <If when={!expanded()}>
-                  <ToolRail state={state} maxHeight={height()} close={() => toolPanel.set(null)} place={place} />
-                </If>
                 <If when={!isNarrow()}>
-                  <View class="absolute right-1 top-[5px]">
+                  <View class="absolute right-1 top-[5px] z-10">
                     <ContextMenu trigger={
                       <RailButton testID={expanded() ? "tools-collapse" : "tools-expand"} label={expanded() ? t("tools.collapse") : t("tools.expand")}
                         active={false} tip={toolPanel() === null && !swapped()} expanded={expanded()} onPress={togglePanel} onLeave={() => swapped.set(false)}>
@@ -287,6 +278,15 @@ export function ThreadTools(props: { thread: ThreadView; width: number; workbenc
                       <RowsMenu />
                     </ContextMenu>
                   </View>
+                </If>
+                <If when={expanded()}>
+                  <View testID="tools-surface" class={`overflow-hidden rounded-(--radius-card) shadow-md ${raised}`}
+                    style={{ width: PANEL_WIDTH, maxHeight: height() }}>
+                    <ToolsPanel state={state} maxHeight={height() - 2} />
+                  </View>
+                </If>
+                <If when={!expanded()}>
+                  <ToolRail state={state} maxHeight={height()} close={() => toolPanel.set(null)} place={place} />
                 </If>
               </View>
             </Float>

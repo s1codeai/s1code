@@ -6,7 +6,10 @@ use std::sync::LazyLock;
 use anyhow::{Context, Result};
 use fancy_regex::Regex;
 use oxc_allocator::Allocator;
-use oxc_ast::ast::{ObjectProperty, StringLiteral, TemplateLiteral};
+use oxc_ast::ast::{
+    JSXAttributeItem, JSXAttributeName, JSXAttributeValue, JSXElementName, JSXExpression,
+    JSXOpeningElement, ObjectProperty, StringLiteral, TemplateLiteral,
+};
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
 use oxc_span::SourceType;
@@ -16,6 +19,15 @@ use crate::source::{LineIndex, files, relative};
 
 const THEME: &str = "app/theme.json";
 const MARKDOWN: &str = "app/src/ui/Markdown.tsx";
+const STYLES: &str = "app/src/ui/styles.ts";
+const FOCUS_STATES: [&str; 3] = ["focus", "focus-visible", "focus-within"];
+const FOCUS_UTILITIES: [&str; 3] = ["ring", "outline", "border"];
+const FOCUS_STYLES: [&str; 4] = [
+    "focusRing",
+    "fieldFocus",
+    "targetFocus",
+    "contextTriggerFrame",
+];
 const COLOR_PREFIXES: [&str; 4] = ["text-", "tint-", "caret-", "placeholder-"];
 const RADIUS_SIDES: [&str; 14] = [
     "t", "b", "l", "r", "s", "e", "tl", "tr", "bl", "br", "ss", "se", "es", "ee",
@@ -39,6 +51,8 @@ pub enum Rule {
     KeycapOutsideKbd,
     UsagePaletteOutsideCharts,
     RadiusLiteral,
+    FocusStyle,
+    FocusStopUnstyled,
 }
 
 impl Rule {
@@ -51,6 +65,8 @@ impl Rule {
             Self::FeatureStyleColor => "feature-style-color",
             Self::ProseOutsideMarkdown => "prose-class",
             Self::RadiusLiteral => "radius-token",
+            Self::FocusStyle => "focus-style",
+            Self::FocusStopUnstyled => "focus-stop-style",
         }
     }
 
@@ -77,6 +93,12 @@ impl Rule {
             Self::RadiusLiteral => {
                 "Corner radius comes only from the `radius-*` tokens in app/theme.json: write `rounded-(--radius-<token>)`, `rounded-full` or `rounded-none` (sides allowed), and pick the token by the rules in docs/FRONTEND.md §7"
             }
+            Self::FocusStyle => {
+                "Focus indicators come only from app/src/ui/styles.ts: use `focusRing` for controls, `fieldFocus` for text field frames and `targetFocus` for a row the app focuses on request (docs/FRONTEND.md §7)"
+            }
+            Self::FocusStopUnstyled => {
+                "A View that takes presses or sets `focusable` is a Tab stop: add `focusRing` (or `fieldFocus`) to its classes, or set `focusable={false}` when the keyboard reaches the action elsewhere"
+            }
         }
     }
 }
@@ -87,6 +109,7 @@ pub struct Scope {
     pub markdown: bool,
     pub kbd: bool,
     pub usage_charts: bool,
+    pub styles: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -162,6 +185,10 @@ impl Scanner<'_> {
         for (at, word) in words(text) {
             let at = start + at;
             let class = utility(word);
+            if !self.scope.styles && focus_indicator(word) {
+                self.push(at, Rule::FocusStyle, word);
+                continue;
+            }
             if class == "rounded" || class.starts_with("rounded-") {
                 if !radius_allowed(class, self.tokens) {
                     self.push(at, Rule::RadiusLiteral, word);
@@ -205,6 +232,20 @@ impl<'a> Visit<'a> for Scanner<'_> {
             self.check_text(quasi.span.start as usize, quasi.span.end as usize);
         }
         walk::walk_template_literal(self, template);
+    }
+
+    fn visit_jsx_opening_element(&mut self, element: &JSXOpeningElement<'a>) {
+        if is_view(element) && focus_stop(element) {
+            let start = element.span.start as usize;
+            let styled = self
+                .source
+                .get(start..element.span.end as usize)
+                .is_some_and(|text| FOCUS_STYLES.iter().any(|name| text.contains(name)));
+            if !styled {
+                self.push(start, Rule::FocusStopUnstyled, "<View");
+            }
+        }
+        walk::walk_jsx_opening_element(self, element);
     }
 
     fn visit_object_property(&mut self, property: &ObjectProperty<'a>) {
@@ -256,6 +297,44 @@ fn utility(word: &str) -> &str {
         }
     }
     word[cut..].trim_start_matches('!')
+}
+
+fn focus_indicator(word: &str) -> bool {
+    let class = utility(word);
+    let variants = &word[..word.len() - class.len()];
+    variants
+        .split(':')
+        .any(|variant| FOCUS_STATES.contains(&variant))
+        && FOCUS_UTILITIES
+            .iter()
+            .any(|name| class == *name || class.starts_with(&format!("{name}-")))
+}
+
+fn is_view(element: &JSXOpeningElement) -> bool {
+    matches!(&element.name, JSXElementName::IdentifierReference(name) if name.name == "View")
+}
+
+fn focus_stop(element: &JSXOpeningElement) -> bool {
+    let mut presses = false;
+    let mut focusable = None;
+    for item in &element.attributes {
+        let JSXAttributeItem::Attribute(attribute) = item else {
+            continue;
+        };
+        let JSXAttributeName::Identifier(name) = &attribute.name else {
+            continue;
+        };
+        if name.name == "onPress" {
+            presses = true;
+        } else if name.name == "focusable" {
+            focusable = Some(!matches!(
+                &attribute.value,
+                Some(JSXAttributeValue::ExpressionContainer(container))
+                    if matches!(&container.expression, JSXExpression::BooleanLiteral(value) if !value.value)
+            ));
+        }
+    }
+    focusable.unwrap_or(presses)
 }
 
 fn radius_allowed(class: &str, tokens: &BTreeSet<String>) -> bool {
@@ -344,6 +423,7 @@ pub fn check(root: &Path) -> Result<Vec<String>> {
             markdown: shown == MARKDOWN,
             kbd: shown == "app/src/ui/Kbd.tsx",
             usage_charts: shown == "app/src/ui/UsageCharts.tsx",
+            styles: shown == STYLES,
         };
         match scan(&source, kind, scope, &tokens) {
             Ok(found) => problems.extend(found.into_iter().map(|finding| {
@@ -375,18 +455,21 @@ mod tests {
         markdown: false,
         kbd: false,
         usage_charts: false,
+        styles: false,
     };
     const UI: Scope = Scope {
         feature: false,
         markdown: false,
         kbd: false,
         usage_charts: false,
+        styles: false,
     };
     const MARKDOWN: Scope = Scope {
         feature: false,
         markdown: true,
         kbd: false,
         usage_charts: false,
+        styles: false,
     };
 
     fn tokens() -> BTreeSet<String> {
@@ -545,6 +628,71 @@ mod tests {
         );
         assert_eq!(rules(source, MARKDOWN), vec![]);
         assert_eq!(rules(r#"<View class="md:bg-prose/80" />;"#, UI).len(), 1);
+    }
+
+    #[test]
+    fn focus_indicators_come_from_styles() {
+        for (source, class) in [
+            (
+                r#"<View class="focus-visible:ring-2" />;"#,
+                "focus-visible:ring-2",
+            ),
+            (
+                r#"<View class="focus:border-fg-4" />;"#,
+                "focus:border-fg-4",
+            ),
+            (
+                r#"<View class="focus-within:ring-inset" />;"#,
+                "focus-within:ring-inset",
+            ),
+            (
+                r#"<View class="hover:focus-visible:outline-2" />;"#,
+                "hover:focus-visible:outline-2",
+            ),
+        ] {
+            assert_eq!(
+                rules(source, UI),
+                vec![(Rule::FocusStyle, class.to_owned())],
+                "{source}"
+            );
+            assert_eq!(
+                rules(source, Scope { styles: true, ..UI }),
+                vec![],
+                "{source}"
+            );
+        }
+        for source in [
+            r#"<View class="focus:bg-surface-2 focus-within:opacity-100" />;"#,
+            r#"<View class="group-focus-visible:bg-focus group-focus-within:opacity-0" />;"#,
+            r#"<View class="ring-2 border-line-2" />;"#,
+        ] {
+            assert_eq!(rules(source, UI), vec![], "{source}");
+        }
+    }
+
+    #[test]
+    fn focus_stops_show_their_focus() {
+        for source in [
+            r#"<View onPress={go} class="px-2" />;"#,
+            r#"<View focusable class="px-2" />;"#,
+            r#"<View focusable={open()} />;"#,
+        ] {
+            assert_eq!(
+                rules(source, FEATURE),
+                vec![(Rule::FocusStopUnstyled, "<View".to_owned())],
+                "{source}"
+            );
+        }
+        for source in [
+            r#"<View onPress={go} class={`px-2 ${focusRing}`} />;"#,
+            r#"<View focusable class={contextTriggerFrame(true)} />;"#,
+            r#"<View onPress={go} focusable={false} />;"#,
+            r#"<View focusable={false} />;"#,
+            r#"<View class="px-2" />;"#,
+            r#"<Pressable onPress={go} />;"#,
+        ] {
+            assert_eq!(rules(source, FEATURE), vec![], "{source}");
+        }
     }
 
     #[test]

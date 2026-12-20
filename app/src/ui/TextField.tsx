@@ -2,6 +2,7 @@ import { signal, View, type InputRef, type JSX } from "nsh";
 import { Input as BaseInput } from "nsh/base";
 import { failureSlot, pressing, type FailureSlot } from "./failure";
 import { Icon } from "./Icon";
+import { fieldFocus } from "./styles";
 import { Tip } from "./Tip";
 
 export type TextFieldProps = {
@@ -59,7 +60,7 @@ export function TextField(props: TextFieldProps) {
       class="min-w-0 px-[9px] text-fg-1 placeholder:text-fg-4 caret-fg-1 selection:bg-focus/25"
       classList={{
         "rounded-(--radius-row) border bg-raised": props.variant !== "bare",
-        "border-line-2 focus:border-fg-4": props.variant !== "bare" && !failure.text(),
+        [`border-line-2 ${fieldFocus}`]: props.variant !== "bare" && !failure.text(),
         "border-destructive": props.variant !== "bare" && Boolean(failure.text()),
         "h-7": !props.multiline,
         "min-h-24 max-h-48 py-2": props.multiline === true,
@@ -93,7 +94,7 @@ export function SearchField(props: SearchFieldProps) {
     <View
       class="min-w-0 flex-row items-center"
       classList={{
-        "h-7 flex-1 gap-[7px] rounded-(--radius-row) border border-line-2 bg-raised pl-[9px]": !underline() && !plain(),
+        [`h-7 flex-1 gap-[7px] rounded-(--radius-row) border border-line-2 bg-raised pl-[9px] ${fieldFocus}`]: !underline() && !plain(),
         "h-9 shrink-0 gap-2 border-b border-line-1 px-1": underline(),
         "h-9 flex-1 gap-2 px-1": plain(),
       }}

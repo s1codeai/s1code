@@ -5,6 +5,7 @@ import { watch } from "../lib/reactive";
 import { Txt } from "./Txt";
 import { Icon } from "./Icon";
 import { Tip } from "./Tip";
+import { fieldFocus, focusRing } from "./styles";
 
 export function BrowserAddress(props: {
   url: string;
@@ -22,6 +23,7 @@ export function BrowserAddress(props: {
     return { host: url.host, path };
   });
   let input: InputRef | undefined;
+  const editing = () => draft() !== null || !props.url;
   const activate = () => {
     if (props.disabled) return;
     const text = props.url;
@@ -50,10 +52,10 @@ export function BrowserAddress(props: {
           </View>
         )}
       </If>
-      <View class="h-7 min-w-0 flex-1 flex-row items-center rounded-(--radius-row) hover:bg-surface-1"
-        classList={{ "bg-surface-2 ring-1 ring-focus": focused() }}>
-        <If when={draft() !== null || !props.url} else={
-          <View role="button" focusable testID="browser-location" class="h-full min-w-0 flex-1 cursor-text flex-row items-center px-2"
+      <View class="h-7 min-w-0 flex-1 flex-row items-center rounded-(--radius-row) border border-transparent hover:bg-surface-1"
+        classList={{ "bg-surface-2": focused(), [fieldFocus]: editing() }}>
+        <If when={editing()} else={
+          <View role="button" focusable testID="browser-location" class={`h-full min-w-0 flex-1 cursor-text flex-row items-center rounded-(--radius-row) px-2 ${focusRing}`}
             accessibilityLabel={props.url} tooltip={<Tip label={props.url} />} onPress={activate}>
             <Txt tone="2" shrink lines={1}>{parts()?.host ?? ""}</Txt>
             <If when={parts()?.path}>{(path) => <Txt tone="4" lines={1} shrink>{path()}</Txt>}</If>

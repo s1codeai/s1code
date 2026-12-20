@@ -116,7 +116,7 @@ export function StepLine(props: StepLineProps) {
         <View
           role="button"
           focusable
-          class={`group self-start max-w-full rounded-(--radius-glyph) ${focusRing}`}
+          class={`group -mx-1 self-start max-w-full rounded-(--radius-glyph) px-1 ${focusRing}`}
           testID={props.testID}
           accessibilityLabel={label()}
           accessibilityState={{ expanded: props.open === true }}
