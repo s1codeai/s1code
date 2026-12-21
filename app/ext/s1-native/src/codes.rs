@@ -1111,13 +1111,6 @@ mirror!(
 mirror!(WorktreeCleanupTrigger = worktree::WorktreeCleanupTrigger { Automatic, Manual });
 
 mirror!(
-    UpdateSelection = updates::Selection {
-        Everything,
-        Agents,
-        Agent
-    }
-);
-mirror!(
     UpdateSkip = updates::Skip {
         TurnedOff,
         ConnectionError,
@@ -1134,7 +1127,6 @@ mirror!(
 );
 mirror!(
     UpdateProgress = updates::Progress {
-        Agents,
         Waiting,
         Ready,
         Downloading,

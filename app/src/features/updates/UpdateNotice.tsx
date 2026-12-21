@@ -10,14 +10,14 @@ import { errorStatus, StatusLine } from "../../ui/Status";
 import { Txt } from "../../ui/Txt";
 import { ManualAppUpdate, UpdatePlan } from "./dialog";
 import { dismissUpdateNotice, updateNoticeShown, versionMismatch } from "./notice";
-import { checkFailures, skipText, updateMachineName } from "./presentation";
+import { checkFailure, skipText, updateMachineName } from "./presentation";
 import { checkingUpdates, noticeTargets } from "./progress";
 import { whatsNew } from "./results";
 import { UpdateHeading, UpdateHighlights } from "./UpdatePreview";
 import { scrollbarTheme } from "../../ui/scrollbar";
 
 export function UpdateNotice(props: { close: () => void; first: (button: ViewRef) => void; height?: number }) {
-  const failures = computed(() => checkFailures(updates()).join(" "));
+  const failures = computed(() => checkFailure(updates()));
   const canRun = () => !checkingUpdates() && !updateBusy() && updates().hasUpdates;
   const submit = () => {
     if (!canRun()) return;
@@ -31,8 +31,7 @@ export function UpdateNotice(props: { close: () => void; first: (button: ViewRef
     whatsNew.set({ version: updates().appTarget ?? undefined, notes: text });
     props.close();
   };
-  const skipped = computed(() => updates().machines.filter((row) =>
-    (row.skip && !(row.envId === LOCAL && updates().appCanInstall)) || row.agents.some((agent) => agent.latest && !agent.oneClick)));
+  const skipped = computed(() => updates().machines.filter((row) => row.skip && !(row.envId === LOCAL && updates().appCanInstall)));
   return (
     <View class="gap-3 p-3.5" style={{ maxHeight: props.height }} testID="updates-notice-popover">
       <If when={checkingUpdates()} else={<UpdateHeading />}>
@@ -63,10 +62,7 @@ export function UpdateNotice(props: { close: () => void; first: (button: ViewRef
               <Each of={skipped()} key={(row) => row.envId}>{(row) => (
                 <View class="gap-1 pl-2.5">
                   <Txt size="small" weight="medium">{updateMachineName(row().envId, row().label)}</Txt>
-                  <If when={row().skip}><Txt size="small" tone="3">{skipText(row())}</Txt></If>
-                  <Each of={row().agents.filter((agent) => agent.latest && !agent.oneClick)} key={(agent) => agent.agentId}>{(agent) => (
-                    <Txt size="small" tone="3">{t("updates.agentSkipped", { agent: agent().name })}</Txt>
-                  )}</Each>
+                  <Txt size="small" tone="3">{skipText(row())}</Txt>
                 </View>
               )}</Each>
             </If>

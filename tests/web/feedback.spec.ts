@@ -105,41 +105,21 @@ test("About copies diagnostics in place without a runtime error", async ({ page 
   expect(errors).toEqual([]);
 });
 
-test("Web shows provider versions without offering a desktop install", async ({ page }) => {
+test("provider updates stay on the Providers page and add no sidebar button", async ({ page }) => {
   const id = (key: string) => page.getByTestId(key);
   await page.goto("/");
-  const update = id("sidebar-updates");
-  await expect(update).toBeVisible();
-  await expect(update).toHaveText("");
-  await expect(update).toHaveAccessibleName(/Update/);
-  const settings = await id("nav-settings").boundingBox();
-  const glyph = await id("nav-settings").locator("img").boundingBox();
-  const leading = await id("nav-new").locator("img").first().boundingBox();
-  const trailing = await id("nav-add-project").boundingBox();
-  const button = await update.boundingBox();
-  const mark = await id("updates-button-mark").boundingBox();
-  if (!settings || !glyph || !leading || !trailing || !button || !mark) throw new Error("Missing sidebar controls");
-  expect(button.y).toBeCloseTo(settings.y);
-  expect(button.width).toBeCloseTo(settings.width);
-  expect(glyph.x + glyph.width / 2).toBeCloseTo(leading.x + leading.width / 2);
-  expect(mark.x + mark.width / 2).toBeCloseTo(trailing.x + trailing.width / 2);
-  expect(mark.y + mark.height / 2).toBeCloseTo(glyph.y + glyph.height / 2);
-  await update.hover();
-  const notice = id("updates-notice-popover");
-  await expect(notice).toContainText("Fake Agent");
-  await expect(notice).toContainText("1.0.0 → 1.1.0");
-  await expect(notice).not.toContainText("s1code");
-  await expect(id("updates-highlights")).toHaveCount(0);
-  await expect(id("updates-notice-notes")).toHaveCount(0);
-  await expect(id("updates-notice-start")).toBeEnabled({ timeout: 20000 });
-  await expect(id("confirm-dialog")).toHaveCount(0);
-  await update.click({ button: "right" });
-  await expect(page.getByRole("menu")).toHaveCount(0);
-  await id("nav-search").hover();
-  await expect(notice).toHaveCount(0);
+  await expect(id("conversation")).toBeVisible();
   await id("nav-settings").click();
+  await expect(id("settings-nav-providers")).toContainText("1");
   await id("settings-nav-providers").click();
+  await expect(id("update-agent-local-fake")).toContainText("1.0.0 → 1.1.0");
   await expect(id("agents-update-all")).toBeEnabled();
+  await id("settings-nav-about").click();
+  await expect(id("about-check-updates")).toHaveText("Check for updates");
+  await expect(id("about-app-update-available")).toHaveCount(0);
+  await id("settings-back").click();
+  await expect(id("nav-settings")).toBeVisible();
+  await expect(id("sidebar-updates")).toHaveCount(0);
 });
 
 test("pending updates show localized highlights on hover without changing the click action", async ({ page }) => {
@@ -161,8 +141,26 @@ test("pending updates show localized highlights on hover without changing the cl
   const update = id("sidebar-updates");
   const card = id("updates-notice-popover");
   const news = id("whats-new-dialog");
+  await expect(update).toBeVisible();
+  await expect(update).toHaveText("");
+  await expect(update).toHaveAccessibleName("全部更新");
+  const settings = await id("nav-settings").boundingBox();
+  const glyph = await id("nav-settings").locator("img").boundingBox();
+  const leading = await id("nav-new").locator("img").first().boundingBox();
+  const trailing = await id("nav-add-project").boundingBox();
+  const button = await update.boundingBox();
+  const mark = await id("updates-button-mark").boundingBox();
+  if (!settings || !glyph || !leading || !trailing || !button || !mark) throw new Error("Missing sidebar controls");
+  expect(button.y).toBeCloseTo(settings.y);
+  expect(button.width).toBeCloseTo(settings.width);
+  expect(glyph.x + glyph.width / 2).toBeCloseTo(leading.x + leading.width / 2);
+  expect(mark.x + mark.width / 2).toBeCloseTo(trailing.x + trailing.width / 2);
+  expect(mark.y + mark.height / 2).toBeCloseTo(glyph.y + glyph.height / 2);
+  await update.click({ button: "right" });
+  await expect(page.getByRole("menu")).toHaveCount(0);
   await update.hover();
   await expect(card).toContainText("9.1.0");
+  await expect(card).not.toContainText("Fake Agent");
   await expect(id("updates-highlights")).toContainText("重连后保留草稿");
   await expect(card).not.toContainText("@example");
   await expect(card).not.toContainText("恢复未读标记");
@@ -246,43 +244,26 @@ test("a prepared update waits across settings and can be activated once from sea
   await expect(id("sidebar-updates")).toBeVisible();
 });
 
-test("a check with no offers can retry in About without adding a sidebar button", async ({ page }) => {
+test("a failed check can retry in About without adding a sidebar button", async ({ page }) => {
   const id = (key: string) => page.getByTestId(key);
-  const resume = Promise.withResolvers<void>();
-  let failed = false;
-  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
-    const server = route.connectToServer();
-    server.onMessage((data) => {
-      const frame = JSON.parse(String(data));
-      if (frame.result?.daemon_version) frame.result.update = {};
-      route.send(JSON.stringify(frame));
-    });
-    route.onMessage(async (data) => {
-      const { id, op } = JSON.parse(String(data));
-      if (op === "daemon.release") route.send(JSON.stringify({ id, ok: true, result: null }));
-      else if (op !== "agent.refresh") server.send(data);
-      else if (!failed) {
-        failed = true;
-        route.send(JSON.stringify({ id, ok: false, error: { code: "disconnected" } }));
-      } else {
-        await resume.promise;
-        route.send(JSON.stringify({ id, ok: true, result: [] }));
-      }
-    });
+  await page.addInitScript(() => {
+    localStorage.setItem("nsh:dev.s1code.app:app-updater-fixture",
+      JSON.stringify({ stable: null, checkFailure: { stable: "checkFailed" } }));
   });
   await page.goto("/");
   await expect(id("conversation")).toBeVisible();
   await id("nav-settings").click();
   await id("settings-nav-about").click();
+  await expect(id("about-app-update-failure")).toContainText("Could not check app updates.");
   await id("about-check-updates").click();
   const notice = id("updates-notice-popover");
-  await expect(notice).toContainText("Could not check provider updates.");
+  await expect(notice).toContainText("Could not check app updates. Could not reach the update server.");
+  await expect(notice).not.toContainText("provider");
   await id("updates-recheck").click();
-  await expect(notice).toContainText("Checking for updates");
+  await expect(notice).toContainText("Could not check app updates.");
   await page.keyboard.press("Escape");
   await expect(notice).toBeHidden();
   await id("settings-back").click();
   await expect(id("nav-settings")).toBeVisible();
   await expect(id("sidebar-updates")).toHaveCount(0);
-  resume.resolve();
 });

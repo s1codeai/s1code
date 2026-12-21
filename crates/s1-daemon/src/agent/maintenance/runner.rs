@@ -179,7 +179,7 @@ impl Maintenance {
                 request.previous.binary.as_ref(),
                 sharing.iter().cloned(),
             )
-            .await;
+            .await?;
         let selected = launcher
             .maintenance_target(id)
             .await

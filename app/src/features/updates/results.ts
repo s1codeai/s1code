@@ -37,9 +37,7 @@ export function openWhatsNew() {
 export function runFailures(run: UpdateRunView): string[] {
   const machines = run.machines.flatMap((row) => {
     const machine = updateMachineName(row.envId, row.label);
-    return [row.daemonError, row.agentError].flatMap((failure) => (
-      failure ? [t("updates.resultDetail", { machine, failure: updateFailure(failure) })] : []
-    ));
+    return row.daemonError ? [t("updates.resultDetail", { machine, failure: updateFailure(row.daemonError) })] : [];
   });
   const app = run.appError
     ? [t("updates.resultDetail", { machine: t("settings.about.product"), failure: updateFailure(run.appError) })]
@@ -49,16 +47,7 @@ export function runFailures(run: UpdateRunView): string[] {
 
 function installedLabel(run: UpdateRunView): string {
   if (run.appTarget) return t("updates.updatedTo", { version: run.appTarget });
-  const environments = run.desktopsUpdated + run.daemonsUpdated;
-  if (run.agentsUpdated && environments) {
-    return t("updates.resultMixed", {
-      agents: tn("updates.resultAgents", run.agentsUpdated),
-      environments: tn("updates.resultEnvironments", environments),
-    });
-  }
-  return t("updates.resultUpdated", {
-    targets: run.agentsUpdated ? tn("updates.resultAgents", run.agentsUpdated) : tn("updates.resultEnvironments", environments),
-  });
+  return t("updates.resultUpdated", { targets: tn("updates.resultEnvironments", run.desktopsUpdated + run.daemonsUpdated) });
 }
 
 export function announceUpgrade(upgrade: AppUpgrade) {
@@ -74,7 +63,7 @@ export function watchUpdateResults() {
   onUpdateRunStarted(dismissUpdated);
   onUpdateRunFinished((run) => {
     if (run.failed) return;
-    if (run.appTarget || run.agentsUpdated || run.daemonsUpdated || run.desktopsUpdated) {
+    if (run.appTarget || run.daemonsUpdated || run.desktopsUpdated) {
       const notes = run.appTarget ? updates().appNotes : undefined;
       announceUpdated({ label: () => installedLabel(run), version: run.appTarget ?? undefined, notes: notes ?? undefined });
     }

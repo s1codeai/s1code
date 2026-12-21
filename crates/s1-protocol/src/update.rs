@@ -75,6 +75,7 @@ pub enum AgentUpdateFailure {
     },
     StillOutdated,
     Interrupted,
+    Busy,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

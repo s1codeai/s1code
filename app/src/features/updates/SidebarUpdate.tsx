@@ -1,7 +1,7 @@
 import { computed, Scroll, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { formatDuration, joinParts } from "../../i18n/format";
-import { detachUpdates, dismissUpdates, updates } from "../../store/updates";
+import { dismissUpdates, updates } from "../../store/updates";
 import type { UpdateRunView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Chip } from "../../ui/Chip";
@@ -95,8 +95,9 @@ function ProgressDetails(props: { height?: number; run: UpdateRunView; label: st
               <If when={row().progress === "downloading" && row().percent != null}>
                 <LevelBar share={(row().percent ?? 0) / 100} />
               </If>
-              <StatusLine multiline status={errorStatus([row().daemonError, row().agentError]
-                .flatMap((failure) => failure ? [updateFailure(failure)] : []).join(" "))} />
+              <If when={row().daemonError}>
+                {(failure) => <StatusLine multiline status={errorStatus(updateFailure(failure()))} />}
+              </If>
             </View>
           )}</Each>
         </Scroll>
@@ -117,11 +118,6 @@ function ProgressDetails(props: { height?: number; run: UpdateRunView; label: st
             props.close();
             updateAction().press?.();
           }} />
-        </View>
-      </If>
-      <If when={props.run.canDetach && props.slow?.progress === "agents" && !props.run.detached}>
-        <View class="flex-row justify-end">
-          <Button testID="updates-detach" variant="outline" label={t("updates.detach")} onPress={detachUpdates} />
         </View>
       </If>
       <If when={props.run.phase === "finished"}>

@@ -3,16 +3,19 @@ import { joinParts, tn } from "../../i18n/format";
 import { task } from "../../lib/reactive";
 import { confirmAndRun } from "../../shared/confirm";
 import { reportAsync } from "../../shared/feedback";
-import { checkUpdates, currentUpdates, installUpdates, retryUpdates, startUpdates, updateBusy, updatePlan, updates } from "../../store/updates";
-import type { UpdateSelection } from "../../store/types";
+import { checkUpdates, currentUpdates, installUpdates, retryUpdates, startUpdates, updateAgents, updateBusy, updates } from "../../store/updates";
 import { checkingUpdates, noticeTargets, visibleUpdateRun } from "./progress";
 import { updateMachineName } from "./presentation";
 
-export const requestUpdates = task(async (selection: UpdateSelection = "everything", envId?: string, agentId?: string) => {
+export const requestUpdates = task(async () => {
   if (updateBusy()) return;
-  const plan = updatePlan(selection, envId, agentId);
-  if (plan.hasUpdates) await reportAsync(startUpdates(selection, envId ?? null, agentId ?? null, plan.updateKeys));
+  const plan = updates();
+  if (plan.hasUpdates) await reportAsync(startUpdates(plan.updateKeys));
 });
+
+export function updateProviders(envId?: string, agentId?: string) {
+  void reportAsync(updateAgents(envId ?? null, agentId ?? null));
+}
 
 const install = task(async (id: number) => {
   const view = currentUpdates();

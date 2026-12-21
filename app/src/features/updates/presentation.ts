@@ -24,24 +24,11 @@ export function updateTargetName(machine: UpdateMachineView): string {
 }
 
 export function planItems(rows: UpdateMachineView[]) {
-  return rows.flatMap((machine) => {
-    const name = updateMachineName(machine.envId, machine.label);
-    const agents = machine.agents.filter((agent) => agent.oneClick).map((agent) => ({
-      id: JSON.stringify([machine.envId, agent.agentId]),
-      icon: "agent" as const,
-      name: machine.envId === LOCAL ? agent.name : t("updates.agentMachine", { name: agent.name, machine: name }),
-      versions: t("updates.versions", { current: agent.current ?? "—", target: agent.latest ?? "—" }),
-      machine,
-    }));
-    if (!machine.action && machine.progress !== "ready") return agents;
-    return [{
-      id: JSON.stringify([machine.envId]),
-      icon: "laptop" as const,
-      name: updateTargetName(machine),
-      versions: t("updates.versions", { current: machine.current ?? "—", target: machine.target ?? "—" }),
-      machine,
-    }, ...agents];
-  });
+  return rows.filter((machine) => machine.action || machine.progress === "ready").map((machine) => ({
+    name: updateTargetName(machine),
+    versions: t("updates.versions", { current: machine.current ?? "—", target: machine.target ?? "—" }),
+    machine,
+  }));
 }
 
 export const updateChannel = (channel: UpdateChannel) => channels[channel]();
@@ -66,7 +53,6 @@ export function skipText(machine: UpdateMachineView): string {
 }
 
 const progress: Record<UpdateProgress, () => string> = {
-  agents: () => t("updates.progress.agents"),
   waiting: () => t("updates.progress.waiting"),
   ready: () => t("updates.progress.ready"),
   downloading: () => t("updates.progress.downloading"),
@@ -77,16 +63,26 @@ const progress: Record<UpdateProgress, () => string> = {
 
 export const progressText = (value: UpdateProgress) => progress[value]();
 
-const agentStatus: Record<AgentMaintenanceStatus, UpdateProgress | null> = {
+export type AgentStep = "waiting" | "updating" | "failed";
+
+const agentSteps: Record<AgentMaintenanceStatus, AgentStep | null> = {
   idle: null,
   queued: "waiting",
-  running: "agents",
+  running: "updating",
   succeeded: null,
   failed: "failed",
   unchanged: null,
 };
 
-export const agentProgress = (status?: AgentMaintenanceStatus | null) => status ? agentStatus[status] : null;
+export const agentStep = (status?: AgentMaintenanceStatus | null) => status ? agentSteps[status] : null;
+
+const agentStepTexts: Record<AgentStep, () => string> = {
+  waiting: () => t("updates.progress.waiting"),
+  updating: () => t("updates.updating"),
+  failed: () => t("updates.progress.failed"),
+};
+
+export const agentStepText = (step: AgentStep) => agentStepTexts[step]();
 
 const failures: Record<UpdateFailureKind, () => string> = {
   rpc: () => t("updates.failure.generic"),
@@ -95,6 +91,7 @@ const failures: Record<UpdateFailureKind, () => string> = {
   commandFailed: () => t("updates.failure.commandFailed"),
   stillOutdated: () => t("updates.failure.stillOutdated"),
   interrupted: () => t("updates.failure.interrupted"),
+  busy: () => t("updates.failure.busy"),
   desktopInterrupted: () => t("updates.failure.desktopInterrupted"),
   desktopWrongVersion: () => t("updates.failure.desktopWrongVersion"),
   desktopNotApplied: () => t("updates.failure.desktopNotApplied"),
@@ -137,11 +134,8 @@ export function updateFailure(failure: UpdateFailureView): string {
   return failure.rollback ? t("updates.failure.detail", { message, detail: rollbacks[failure.rollback]() }) : message;
 }
 
-export function checkFailures(view: UpdatesView): string[] {
-  return [
-    view.appFailure && t("updates.appCheckFailed", { reason: updateFailure(view.appFailure) }),
-    view.agentFailure && t("updates.providerCheckFailed", { reason: updateFailure(view.agentFailure) }),
-  ].filter((text): text is string => Boolean(text));
+export function checkFailure(view: UpdatesView): string {
+  return view.appFailure ? t("updates.appCheckFailed", { reason: updateFailure(view.appFailure) }) : "";
 }
 
 export function appUpdateLabel(view: UpdatesView): string {

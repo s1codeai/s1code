@@ -14,16 +14,13 @@ use nsh_core::prelude::*;
 use s1_client_core::{
     Link, OfflineReason,
     net::{SessionHandle, remote::Failure},
-    updates::{
-        self as core, Connection, Event, Handshake, Plan, Problem, Progress, Run, RunPhase,
-        Selection,
-    },
+    updates::{self as core, Connection, Event, Handshake, Plan, Problem, Progress, Run, RunPhase},
 };
 use s1_protocol::{
     ErrorCode, Op, RpcError,
-    ops::{AgentRefresh, AgentUpdate, DaemonRestart, DaemonUpdate, Empty},
+    ops::{AgentUpdate, DaemonRestart, DaemonUpdate, Empty},
     update::{
-        AgentUpdateFailure, AgentUpdateParams, AgentUpdateResult, DaemonInstallation,
+        AgentUpdateFailure, AgentUpdateParams, AgentUpdateState, DaemonInstallation,
         DaemonUpdateAccepted, DaemonUpdateFailure, DaemonUpdateParams, DesktopUpdateFailure,
         DesktopUpdateId, DesktopUpdateState, DesktopUpdateTarget, ProtocolMismatchData,
         ReleaseChannel, RollbackReason,
@@ -35,7 +32,7 @@ use crate::{
     bridge::ActionResult,
     codes::{
         AgentMaintenanceStatus, AppUpdateKind, FailureCode, UpdateChannel, UpdateDaemonAction,
-        UpdateProgress, UpdateRunPhase, UpdateSelection, UpdateSkip,
+        UpdateProgress, UpdateRunPhase, UpdateSkip,
     },
     live::Live,
     state::{LOCAL, STATE, State},
@@ -64,6 +61,7 @@ pub enum UpdateFailureKind {
     CommandFailed,
     StillOutdated,
     Interrupted,
+    Busy,
     DesktopInterrupted,
     DesktopWrongVersion,
     DesktopNotApplied,
@@ -127,6 +125,7 @@ impl From<Problem> for UpdateFailureView {
                 }
                 AgentUpdateFailure::StillOutdated => Kind::StillOutdated,
                 AgentUpdateFailure::Interrupted => Kind::Interrupted,
+                AgentUpdateFailure::Busy => Kind::Busy,
             },
             Problem::Daemon(failure) => match failure {
                 DaemonUpdateFailure::NotSupported { installation: _ } => Kind::NotSupported,
@@ -226,7 +225,6 @@ pub struct UpdateRunMachineView {
     pub started_at: f64,
     pub percent: Option<u32>,
     pub daemon_error: Option<UpdateFailureView>,
-    pub agent_error: Option<UpdateFailureView>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PropEnum)]
@@ -267,14 +265,11 @@ pub struct UpdateRunView {
     pub interrupted: u32,
     pub failed: bool,
     pub done: u32,
-    pub agents_updated: u32,
     pub daemons_updated: u32,
     pub desktops_updated: u32,
     pub app_target: Option<String>,
     pub app_percent: Option<u32>,
     pub app_error: Option<UpdateFailureView>,
-    pub detached: bool,
-    pub can_detach: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, JsObject)]
@@ -296,19 +291,17 @@ pub struct UpdatesView {
     pub run: Option<UpdateRunView>,
     pub has_updates: bool,
     pub update_keys: Vec<String>,
-    pub has_agents: bool,
     pub checked_at: Option<f64>,
-    pub loading_agents: bool,
-    pub agent_failure: Option<UpdateFailureView>,
     pub loading_app: bool,
     pub connected: bool,
     pub app_failure: Option<UpdateFailureView>,
 }
 
+type AgentStarts = BTreeMap<(String, String), Option<AgentUpdateState>>;
+
 struct Fleet {
     channel: s1_protocol::update::ReleaseChannel,
-    loading_agents: bool,
-    agent_failure: Option<Problem>,
+    agent_starts: AgentStarts,
     app: Option<core::AppUpdate>,
     loading_app: bool,
     app_check: u32,
@@ -330,7 +323,6 @@ struct Fleet {
     run: Option<Run>,
     run_app_target: Option<String>,
     run_id: u32,
-    detached: bool,
     changed: watch::Sender<()>,
     pending: Option<core::Batch>,
 }
@@ -339,8 +331,7 @@ impl Default for Fleet {
     fn default() -> Self {
         Self {
             channel: core::channel(VERSION),
-            loading_agents: false,
-            agent_failure: None,
+            agent_starts: AgentStarts::new(),
             app: None,
             loading_app: false,
             app_check: 0,
@@ -362,7 +353,6 @@ impl Default for Fleet {
             run: None,
             run_app_target: None,
             run_id: 0,
-            detached: false,
             changed: watch::channel(()).0,
             pending: None,
         }
@@ -560,33 +550,35 @@ fn machine_update_result(
     (progress, failure)
 }
 
-fn machine_view(
-    machine: core::MachinePlan,
-    target: &str,
+fn starting(
+    starts: &AgentStarts,
+    env: &str,
+    agent: &str,
+    update: &Option<AgentUpdateState>,
+) -> bool {
+    starts
+        .iter()
+        .any(|((machine, id), before)| machine == env && id == agent && before == update)
+}
+
+fn agent_views(
+    machine: &core::MachinePlan,
     live: Option<&Live>,
-    run: Option<&Run>,
-) -> UpdateMachineView {
-    let env = live.map(|live| live.store.env());
-    let observed = live.and_then(live_daemon_update);
-    let desktop = live.and_then(live_desktop_update);
-    let row = run.and_then(|run| {
-        run.machines
-            .iter()
-            .find(|row| row.id == machine.id && row.target.is_some() && !row.superseded(observed))
-    });
-    let (progress, failure) = machine_update_result(row, observed, desktop);
-    let agents = env
-        .into_iter()
-        .flat_map(s1_client_core::EnvState::agents)
+    starts: &AgentStarts,
+) -> Vec<AgentMaintenanceView> {
+    live.into_iter()
+        .flat_map(|live| live.store.env().agents())
         .filter_map(|agent| {
             let candidate = machine
                 .agents
                 .iter()
                 .find(|candidate| candidate.id == agent.agent_id);
-            let update = agent.update.as_ref();
-            if candidate.is_none() && update.is_none() {
+            if candidate.is_none() && agent.update.is_none() {
                 return None;
             }
+            let starting = live.is_some_and(|live| live.link == Link::Online)
+                && starting(starts, &machine.id, &agent.agent_id, &agent.update);
+            let update = agent.update.as_ref().filter(|_| !starting);
             Some(AgentMaintenanceView {
                 agent_id: agent.agent_id.clone(),
                 name: agent.name.clone(),
@@ -596,7 +588,11 @@ fn machine_view(
                 latest: candidate.map(|target| target.latest.clone()),
                 command: candidate.and_then(|target| target.command.clone()),
                 one_click: candidate.is_some_and(|target| target.one_click),
-                status: update.map(|update| update.status.into()),
+                status: if starting {
+                    Some(AgentMaintenanceStatus::Queued)
+                } else {
+                    update.map(|update| update.status.into())
+                },
                 progress: update.and_then(|update| update.progress.clone()),
                 output: update.and_then(|update| update.output.clone()),
                 failure: update
@@ -605,7 +601,24 @@ fn machine_view(
                     .map(Into::into),
             })
         })
-        .collect();
+        .collect()
+}
+
+fn machine_view(
+    machine: core::MachinePlan,
+    target: &str,
+    live: Option<&Live>,
+    fleet: &Fleet,
+) -> UpdateMachineView {
+    let observed = live.and_then(live_daemon_update);
+    let desktop = live.and_then(live_desktop_update);
+    let row = fleet.run.as_ref().and_then(|run| {
+        run.machines
+            .iter()
+            .find(|row| row.id == machine.id && row.target.is_some() && !row.superseded(observed))
+    });
+    let (progress, failure) = machine_update_result(row, observed, desktop);
+    let agents = agent_views(&machine, live, &fleet.agent_starts);
     UpdateMachineView {
         env_id: machine.id,
         label: machine.label,
@@ -679,10 +692,6 @@ fn run_view(state: &State, fleet: &Fleet, run: &Run, plan: &Plan) -> UpdateRunVi
                     started_at: row.started_at as f64,
                     percent: update_percent(observed, desktop),
                     daemon_error: row.daemon_failure.clone().map(Into::into),
-                    agent_error: row
-                        .agent_failures
-                        .first()
-                        .map(|(_, error)| error.clone().into()),
                 }
             })
             .collect(),
@@ -691,14 +700,11 @@ fn run_view(state: &State, fleet: &Fleet, run: &Run, plan: &Plan) -> UpdateRunVi
             .as_ref()
             .map_or(0, |batch| batch.interrupted(plan)),
         failed: run.failed(),
-        agents_updated: run.machines.iter().map(|row| row.agents_updated).sum(),
         daemons_updated: updated_machines(run, false),
         desktops_updated: updated_machines(run, true),
         app_target: fleet.run_app_target.clone(),
         app_percent: run.app_percent.map(u32::from),
         app_error: run.app_failure.clone().map(Into::into),
-        detached: fleet.detached,
-        can_detach: detachable(fleet, run),
         done: run
             .machines
             .iter()
@@ -708,21 +714,12 @@ fn run_view(state: &State, fleet: &Fleet, run: &Run, plan: &Plan) -> UpdateRunVi
 }
 
 pub fn view() -> UpdatesView {
-    selected_view(Selection::Everything, None, None)
-}
-
-pub fn selected_view(selection: Selection, env: Option<&str>, agent: Option<&str>) -> UpdatesView {
     STATE.with_borrow(|state| {
         FLEET.with_borrow(|fleet| {
-            let plan = plan(state, fleet).select(selection, env, agent);
+            let plan = plan(state, fleet);
             let interrupted = plan.interrupted();
             let update_keys = plan.update_keys();
             let has_updates = !update_keys.is_empty();
-            let has_agents = plan
-                .machines
-                .iter()
-                .any(|machine| machine.agents.iter().any(|agent| agent.one_click));
-            let loading = |flag: bool| flag && !fleet.quiet;
             let run = fleet
                 .run
                 .as_ref()
@@ -752,26 +749,17 @@ pub fn selected_view(selection: Selection, env: Option<&str>, agent: Option<&str
                     .into_iter()
                     .map(|machine| {
                         let live = state.slots.get(&machine.id);
-                        machine_view(machine, &plan.target, live, fleet.run.as_ref())
+                        machine_view(machine, &plan.target, live, fleet)
                     })
                     .collect(),
                 target: plan.target,
                 run,
                 has_updates,
                 update_keys,
-                has_agents,
                 checked_at: fleet.checked_at.map(|time| time as f64),
-                loading_agents: loading(fleet.loading_agents),
-                agent_failure: (selection == Selection::Everything)
-                    .then(|| fleet.agent_failure.clone())
-                    .flatten()
-                    .map(Into::into),
-                loading_app: selection == Selection::Everything && loading(fleet.loading_app),
+                loading_app: fleet.loading_app && !fleet.quiet,
                 connected: state.slots.values().any(release_host),
-                app_failure: (selection == Selection::Everything)
-                    .then(|| fleet.app_failure.clone())
-                    .flatten()
-                    .map(Into::into),
+                app_failure: fleet.app_failure.clone().map(Into::into),
             }
         })
     })
@@ -779,7 +767,14 @@ pub fn selected_view(selection: Selection, env: Option<&str>, agent: Option<&str
 
 pub fn changed() {
     let arrived = arrived_hosts();
-    FLEET.with_borrow(|fleet| fleet.changed.send_replace(()));
+    STATE.with_borrow(|state| {
+        FLEET.with_borrow_mut(|fleet| {
+            fleet
+                .agent_starts
+                .retain(|(env, agent), before| agent_update(state, env, agent) == Some(&*before));
+            fleet.changed.send_replace(());
+        });
+    });
     topics::post_updates();
     for env in arrived {
         came_online(&env);
@@ -861,6 +856,7 @@ fn problem_from_kind(kind: UpdateFailureKind) -> Problem {
         }
         UpdateFailureKind::StillOutdated => Problem::Agent(AgentUpdateFailure::StillOutdated),
         UpdateFailureKind::Interrupted => Problem::Agent(AgentUpdateFailure::Interrupted),
+        UpdateFailureKind::Busy => Problem::Agent(AgentUpdateFailure::Busy),
         UpdateFailureKind::DesktopInterrupted => {
             Problem::Desktop(DesktopUpdateFailure::Interrupted)
         }
@@ -946,8 +942,8 @@ fn schedule_checks() {
 }
 
 async fn background_check() -> bool {
-    check_with(true, true);
-    let changes = observations(|| FLEET.with_borrow(|fleet| !checking(fleet)));
+    check_with(true);
+    let changes = observations(|| FLEET.with_borrow(|fleet| !fleet.loading_app));
     let settled = async move {
         futures::pin_mut!(changes);
         while let Some(false) = changes.next().await {}
@@ -959,19 +955,15 @@ async fn background_check() -> bool {
         () = settled => {},
         () = timeout => return true,
     }
-    FLEET.with_borrow(|fleet| fleet.app_failure.is_some() || fleet.agent_failure.is_some())
-}
-
-fn checking(fleet: &Fleet) -> bool {
-    fleet.loading_app || fleet.loading_agents
+    FLEET.with_borrow(|fleet| fleet.app_failure.is_some())
 }
 
 fn settle(fleet: &mut Fleet) {
-    if checking(fleet) {
+    if fleet.loading_app {
         return;
     }
     fleet.quiet = false;
-    if fleet.app_failure.is_none() && fleet.agent_failure.is_none() {
+    if fleet.app_failure.is_none() {
         fleet.checked_at = Some(now());
     }
 }
@@ -985,7 +977,7 @@ pub fn woke() {
 }
 
 fn came_online(_env: &str) {
-    check_with(false, true);
+    check_with(true);
 }
 
 pub fn newer_than_app(version: &str) -> bool {
@@ -1009,7 +1001,7 @@ pub fn set_channel(channel: UpdateChannel) -> ActionResult {
     });
     match changed_channel {
         Ok(changed) => {
-            check_with(false, !changed);
+            check_with(!changed);
             ActionResult::ok()
         }
         Err(code) => ActionResult::failed(code),
@@ -1192,57 +1184,16 @@ pub fn maybe_auto_restart_bundled() {
     });
 }
 
-fn refresh_providers() {
-    if FLEET.with_borrow_mut(|fleet| std::mem::replace(&mut fleet.loading_agents, true)) {
-        return;
-    }
-    let ids = STATE.with_borrow(|state| {
-        state
-            .slots
-            .iter()
-            .filter(|(_, live)| {
-                live.link == Link::Online
-                    && hello(state, live).is_some_and(|hello| !hello.update.agent_update_denied)
-            })
-            .map(|(id, _)| id.clone())
-            .collect::<Vec<_>>()
-    });
-    changed();
-    background_update(async move {
-        let refreshed = join_all(ids.iter().map(|id| async move {
-            request::<AgentRefresh>(id, &Default::default())
-                .await
-                .map_err(|error| {
-                    eprintln!("agent update check failed for {id}: {}", error.code);
-                    Problem::from(error)
-                })
-        }))
-        .fuse();
-        let timeout = nsh_core::element::timer(CHECK_TIMEOUT).fuse();
-        futures::pin_mut!(refreshed, timeout);
-        let failure = futures::select_biased! {
-            results = refreshed => results.into_iter().find_map(Result::err),
-            () = timeout => Some(Problem::Timeout),
-        };
-        FLEET.with_borrow_mut(|fleet| {
-            fleet.loading_agents = false;
-            fleet.agent_failure = failure;
-            settle(fleet);
-        });
-        changed();
-    });
-}
-
 pub fn check() {
-    check_with(true, false);
+    check_with(false);
 }
 
-fn check_with(refresh_agents: bool, quiet: bool) {
+fn check_with(quiet: bool) {
     if FLEET.with_borrow(|fleet| busy(fleet) || fleet.pending.is_some()) {
         return;
     }
     let channel = FLEET.with_borrow_mut(|fleet| {
-        fleet.quiet = if checking(fleet) {
+        fleet.quiet = if fleet.loading_app {
             fleet.quiet && quiet
         } else {
             quiet
@@ -1254,9 +1205,6 @@ fn check_with(refresh_agents: bool, quiet: bool) {
             None
         }
     });
-    if refresh_agents {
-        refresh_providers();
-    }
     if let Some(channel) = channel {
         dispatch_app_check(channel);
     } else {
@@ -1273,19 +1221,13 @@ fn busy(fleet: &Fleet) -> bool {
             .is_some_and(|run| run.phase != RunPhase::Finished)
 }
 
-pub fn start(
-    selection: UpdateSelection,
-    env: Option<String>,
-    agent: Option<String>,
-    keys: &[String],
-) -> ActionResult {
-    let selection = Selection::from(selection);
+pub fn start(keys: &[String]) -> ActionResult {
     let selected = STATE.with_borrow(|state| {
         FLEET.with_borrow(|fleet| {
-            if busy(fleet) || !fleet.quiet && checking(fleet) {
+            if busy(fleet) || !fleet.quiet && fleet.loading_app {
                 return Err(ErrorCode::AlreadyExists);
             }
-            let plan = plan(state, fleet).select(selection, env.as_deref(), agent.as_deref());
+            let plan = plan(state, fleet);
             if keys.is_empty() || plan.update_keys() != keys {
                 return Err(ErrorCode::UpdateUnsupported);
             }
@@ -1298,7 +1240,6 @@ pub fn start(
     };
     FLEET.with_borrow_mut(|fleet| {
         fleet.run_id = fleet.run_id.wrapping_add(1);
-        fleet.detached = false;
         fleet.pending = None;
         fleet.run_app_target = plan
             .app
@@ -1309,6 +1250,59 @@ pub fn start(
     });
     drive(core::Batch::new(plan), false);
     ActionResult::ok()
+}
+
+fn agent_update<'a>(
+    state: &'a State,
+    env: &str,
+    agent: &str,
+) -> Option<&'a Option<AgentUpdateState>> {
+    let live = state
+        .slots
+        .get(env)
+        .filter(|live| live.link == Link::Online)?;
+    let agents = live.store.env().agents();
+    agents
+        .iter()
+        .find(|row| row.agent_id == agent)
+        .map(|row| &row.update)
+}
+
+pub async fn update_agents(env: Option<String>, agent: Option<String>) -> ActionResult {
+    let targets = STATE.with_borrow(|state| {
+        FLEET.with_borrow_mut(|fleet| {
+            if busy(fleet) {
+                return Vec::new();
+            }
+            let targets = plan(state, fleet)
+                .agent_targets(env.as_deref(), agent.as_deref())
+                .map(|(env, agent)| (env.to_owned(), agent.to_owned()))
+                .filter(|target| !fleet.agent_starts.contains_key(target))
+                .collect::<Vec<_>>();
+            for target in &targets {
+                let before = agent_update(state, &target.0, &target.1).cloned();
+                fleet.agent_starts.insert(target.clone(), before.flatten());
+            }
+            targets
+        })
+    });
+    if targets.is_empty() {
+        return ActionResult::failed(ErrorCode::UpdateUnsupported);
+    }
+    changed();
+    let started = join_all(targets.into_iter().map(|target| async move {
+        let params = AgentUpdateParams {
+            agent_id: target.1.clone(),
+        };
+        let result = request::<AgentUpdate>(&target.0, &params).await;
+        if result.is_err() {
+            FLEET.with_borrow_mut(|fleet| fleet.agent_starts.remove(&target));
+            changed();
+        }
+        result
+    }))
+    .await;
+    crate::actions::done_without_detail(started.into_iter().collect::<Result<Vec<_>, RpcError>>())
 }
 
 fn drive(mut batch: core::Batch, install: bool) {
@@ -1332,7 +1326,7 @@ fn drive(mut batch: core::Batch, install: bool) {
         });
         changed();
         if finished {
-            check_with(false, true);
+            check_with(true);
         }
     });
 }
@@ -1388,48 +1382,8 @@ pub fn dismiss() {
     changed();
 }
 
-fn detachable(fleet: &Fleet, run: &Run) -> bool {
-    let waiting = |machine: &&core::MachineRun| machine.progress == Progress::Agents;
-    run.phase == RunPhase::Updating
-        && fleet.run_app_target.is_none()
-        && run.machines.iter().any(|machine| waiting(&machine))
-        && run
-            .machines
-            .iter()
-            .filter(waiting)
-            .all(|machine| machine.target.is_none())
-}
-
-pub fn detach() {
-    FLEET.with_borrow_mut(|fleet| {
-        let allowed = fleet.run.as_ref().is_some_and(|run| detachable(fleet, run));
-        fleet.detached |= allowed;
-    });
-    changed();
-}
-
 fn background_update(task: impl Future<Output = ()> + 'static) {
     crate::background::run(task);
-}
-
-fn agent_observation(env: &str, id: &str) -> core::AgentObservation {
-    let connection = handshake(env);
-    STATE.with_borrow(|state| {
-        let live = state.slots.get(env);
-        let enabled = live.is_some_and(|live| {
-            live.remote
-                .as_ref()
-                .is_none_or(|remote| remote.status.preferences.enabled)
-        });
-        let agent = live.and_then(|live| {
-            live.store
-                .env()
-                .agents()
-                .iter()
-                .find(|row| row.agent_id == id)
-        });
-        core::AgentObservation::from_snapshot(connection.epoch, connection.online, enabled, agent)
-    })
 }
 
 fn observations<T>(read: impl Fn() -> T) -> impl futures::Stream<Item = T> {
@@ -1443,51 +1397,9 @@ fn observations<T>(read: impl Fn() -> T) -> impl futures::Stream<Item = T> {
     current.chain(changes)
 }
 
-async fn until_detached() {
-    let changes = observations(|| FLEET.with_borrow(|fleet| fleet.detached));
-    futures::pin_mut!(changes);
-    while let Some(detached) = changes.next().await {
-        if detached {
-            return;
-        }
-    }
-    std::future::pending::<()>().await;
-}
-
 struct Host;
 
 impl core::UpdateHost for Host {
-    async fn agent(&self, env: &str, id: &str) -> Result<AgentUpdateResult, ErrorCode> {
-        request::<AgentUpdate>(
-            env,
-            &AgentUpdateParams {
-                agent_id: id.to_owned(),
-            },
-        )
-        .await
-        .map_err(|error| error.code)
-    }
-
-    fn agent_observation(&self, env: &str, id: &str) -> core::AgentObservation {
-        agent_observation(env, id)
-    }
-
-    async fn wait_agent(
-        &self,
-        env: &str,
-        id: &str,
-        previous: core::AgentObservation,
-    ) -> Result<bool, Problem> {
-        let finished =
-            core::wait_for_agent(observations(|| agent_observation(env, id)), &previous).fuse();
-        let detached = until_detached().fuse();
-        futures::pin_mut!(finished, detached);
-        futures::select_biased! {
-            result = finished => result,
-            () = detached => Ok(false),
-        }
-    }
-
     async fn daemon(
         &self,
         env: &str,
