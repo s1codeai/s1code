@@ -29,6 +29,7 @@ impl Store {
             worktree_sparse_patterns_path: None,
             created_at: at,
             updated_at: at,
+            tracked_folders: Vec::new(),
         };
         let inserted = self.conn.locked().execute(
             "INSERT INTO projects (project_id, name, workspace_root, default_agent_id, created_at, updated_at)

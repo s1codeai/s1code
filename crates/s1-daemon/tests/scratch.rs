@@ -145,6 +145,7 @@ async fn the_scratch_project_cannot_be_renamed_or_removed() {
             name: Some("Mine".into()),
             default_agent_id: None,
             worktree_sparse_patterns_path: None,
+            tracked_folders: None,
         })
         .await
         .unwrap_err();

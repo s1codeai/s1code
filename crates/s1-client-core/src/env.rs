@@ -949,6 +949,7 @@ mod tests {
             name: Some("  My project ".into()),
             default_agent_id: None,
             worktree_sparse_patterns_path: None,
+            tracked_folders: None,
         };
         let change = env.begin_project_edit(&rename).unwrap().unwrap();
         let clear = s1_protocol::ops::ProjectUpdateParams {

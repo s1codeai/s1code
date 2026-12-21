@@ -202,6 +202,7 @@ impl Peer {
                 workspace_root: root.display().to_string(),
                 name: None,
                 default_agent_id: None,
+                tracked_folders: Vec::new(),
             })
             .await
             .unwrap();

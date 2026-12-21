@@ -80,6 +80,7 @@ impl Engine {
                 workspace_root: path.to_owned(),
                 name: Some(name.to_owned()),
                 default_agent_id: None,
+                tracked_folders: Vec::new(),
             })
             .await?;
         Ok(ProjectCreateNewResult {

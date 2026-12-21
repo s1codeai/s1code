@@ -140,6 +140,7 @@ mod tests {
             worktree_sparse_patterns_path: None,
             created_at: 0,
             updated_at: 0,
+            tracked_folders: Vec::new(),
         }
     }
 

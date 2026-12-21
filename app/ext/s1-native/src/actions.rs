@@ -149,6 +149,7 @@ pub async fn create_project(env_id: &str, workspace_root: String) -> Result<Stri
         workspace_root,
         name: None,
         default_agent_id: None,
+        tracked_folders: Vec::new(),
     };
     let project = rpc::call::<ProjectCreate>(env_id, &params).await?;
     Ok(project.project_id.to_string())
@@ -164,6 +165,7 @@ pub async fn rename_project(env_id: &str, project_id: String, name: String) -> R
         name: Some(name),
         default_agent_id: None,
         worktree_sparse_patterns_path: None,
+        tracked_folders: None,
     };
     update_project(env_id, params).await
 }

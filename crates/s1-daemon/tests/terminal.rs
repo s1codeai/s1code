@@ -93,6 +93,7 @@ async fn setup() -> Harness {
             workspace_root: project_dir.path().display().to_string(),
             name: None,
             default_agent_id: None,
+            tracked_folders: Vec::new(),
         })
         .await
         .unwrap();

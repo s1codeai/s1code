@@ -141,6 +141,7 @@ async fn submodule_modes_populate_worktrees_and_protect_initialized_checkouts() 
             workspace_root: superproject.display().to_string(),
             name: None,
             default_agent_id: None,
+            tracked_folders: Vec::new(),
         })
         .await
         .unwrap();
@@ -373,6 +374,7 @@ async fn sparse_worktree_uses_the_target_ref_and_reviews_outside_its_patterns() 
             workspace_root: repo.display().to_string(),
             name: None,
             default_agent_id: None,
+            tracked_folders: Vec::new(),
         })
         .await
         .unwrap();
@@ -381,6 +383,7 @@ async fn sparse_worktree_uses_the_target_ref_and_reviews_outside_its_patterns() 
         name: None,
         default_agent_id: None,
         worktree_sparse_patterns_path: Some(Some(path.to_owned())),
+        tracked_folders: None,
     };
     let error = client
         .request::<ProjectUpdate>(&update("../sparse"))
@@ -529,6 +532,7 @@ async fn interrupted_checkout_is_reported_after_the_daemon_restarts() {
             workspace_root: repo.clone(),
             name: None,
             default_agent_id: None,
+            tracked_folders: Vec::new(),
         })
         .await
         .unwrap();

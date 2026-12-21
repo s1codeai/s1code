@@ -357,6 +357,7 @@ async fn project_summary_identifies_the_checkout_remote() {
             workspace_root: nested.to_str().unwrap().to_owned(),
             name: None,
             default_agent_id: None,
+            tracked_folders: Vec::new(),
         },
     )
     .unwrap();
@@ -427,6 +428,7 @@ async fn new_project_keeps_the_scaffold_when_git_rejects_the_initial_commit() {
         &ProjectCreateNewParams {
             name: "Café & Crème".into(),
             path: None,
+            tracked_folders: Vec::new(),
         },
     )
     .unwrap();
@@ -472,6 +474,7 @@ async fn new_project_claims_an_exact_path_only_once() {
         &ProjectCreateNewParams {
             name: "Different name".into(),
             path: Some(root.display().to_string()),
+            tracked_folders: Vec::new(),
         },
     )
     .unwrap();

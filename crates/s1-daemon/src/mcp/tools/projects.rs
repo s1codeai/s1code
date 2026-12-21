@@ -159,6 +159,7 @@ pub async fn create(cx: &Context<'_>, args: CreateArgs) -> ToolResult<Project> {
             .create_named_project(ProjectCreateNewParams {
                 name: args.title.into_string(),
                 path: None,
+                tracked_folders: Vec::new(),
             })
             .await
             .map_err(ToolError::from)?;
@@ -177,6 +178,7 @@ pub async fn create(cx: &Context<'_>, args: CreateArgs) -> ToolResult<Project> {
             workspace_root: root.as_str().to_owned(),
             name: Some(args.title.into_string()),
             default_agent_id: None,
+            tracked_folders: Vec::new(),
         })
         .await
         .map_err(|error| project_failure(error, Some(root.as_str())))?;
@@ -203,6 +205,7 @@ pub async fn update(cx: &Context<'_>, args: UpdateArgs) -> ToolResult<Project> {
                     .default_model_selection
                     .map(|selection| selection.map(|s| s.instance_id).unwrap_or_default()),
                 worktree_sparse_patterns_path: None,
+                tracked_folders: None,
             })
             .map_err(|error| project_failure(error, None))?;
     }

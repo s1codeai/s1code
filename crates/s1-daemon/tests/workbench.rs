@@ -105,6 +105,7 @@ async fn setup(init: impl FnOnce(&Path)) -> Harness {
             workspace_root: dir.path().display().to_string(),
             name: None,
             default_agent_id: None,
+            tracked_folders: Vec::new(),
         })
         .await
         .unwrap();
@@ -368,6 +369,7 @@ async fn vcs_ref_pages_search_filter_refresh_and_describe_worktrees() {
             workspace_root: root.join("src").display().to_string(),
             name: None,
             default_agent_id: None,
+            tracked_folders: Vec::new(),
         })
         .await
         .unwrap();

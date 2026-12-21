@@ -45,6 +45,7 @@ fn start(source: &Path, destination: &Path) -> ProjectCloneStartParams {
         remote_url: source.display().to_string(),
         destination_path: destination.display().to_string(),
         protocol: None,
+        tracked_folders: Vec::new(),
     }
 }
 

@@ -273,6 +273,7 @@ fn project_from_row(r: &Row<'_>) -> rusqlite::Result<ProjectSummary> {
         updated_at: r.get(5)?,
         kind: r.parsed(6, ProjectKind::parse)?,
         repository_identity: None,
+        tracked_folders: Vec::new(),
     })
 }
 

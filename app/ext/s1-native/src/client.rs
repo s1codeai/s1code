@@ -1040,6 +1040,7 @@ impl Client {
             remote_url,
             destination_path,
             protocol: None,
+            tracked_folders: Vec::new(),
         };
         match rpc::call::<ProjectCloneStart>(&env_id, &input).await {
             Ok(clone) => ActionResult::with_id(clone.project_id.to_string()),
@@ -1581,6 +1582,7 @@ impl Client {
             name: None,
             default_agent_id: Some(agent_id),
             worktree_sparse_patterns_path: None,
+            tracked_folders: None,
         };
         actions::done(actions::update_project(&env_id, params).await)
     }
@@ -1599,6 +1601,7 @@ impl Client {
             name: None,
             default_agent_id: None,
             worktree_sparse_patterns_path: Some(path),
+            tracked_folders: None,
         };
         actions::done(actions::update_project(&env_id, params).await)
     }
