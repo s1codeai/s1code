@@ -268,6 +268,7 @@ async fn drives_session_mcp_instructions_sse_tools_approvals_and_interrupt() {
 
     let mut cfg = base_config();
     cfg.resume = Some("missing".into());
+    cfg.extra_roots = vec!["/shared/docs".into(), "/shared/glob*".into()];
     let mut handle = session::start_with_server(server.clone(), cfg)
         .await
         .unwrap();
@@ -438,6 +439,8 @@ async fn drives_session_mcp_instructions_sse_tools_approvals_and_interrupt() {
             && body["permissions"].as_array().is_some_and(|rules| {
                 rules.contains(&json!({"action":"edit","effect":"deny","resource":"*"}))
                     && rules.contains(&json!({"action":"edit","effect":"allow","resource":"*"}))
+                    && rules.contains(&json!({"action":"external_directory","effect":"allow","resource":"/shared/docs/*"}))
+                    && !rules.iter().any(|rule| rule["resource"] == "/shared/glob*/*")
                     && rules.contains(
                         &json!({"action":"edit","effect":"allow","resource":".opencode/plans/*"}),
                     )

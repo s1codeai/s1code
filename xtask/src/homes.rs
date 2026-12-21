@@ -41,6 +41,15 @@ const PLATFORM_RUST: &[&str] = &["crates", "app/ext/s1-native/src"];
 
 const HOMES: &[Home] = &[
     Home {
+        name: "project-tracked-folder-validation",
+        pattern: r"\bfn validate_tracked_folders\b",
+        scan: &["crates"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-daemon/src/engine/projects.rs"],
+        fix: "validate project tracked folders through the shared engine function",
+    },
+    Home {
         name: "result-actions",
         pattern: r"\bfunction (?:ResultActions|ResultPane)\b",
         scan: APP,

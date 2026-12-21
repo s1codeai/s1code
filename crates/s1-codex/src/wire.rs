@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use s1_protocol::permission::PermissionMode;
@@ -189,7 +191,14 @@ pub struct TurnPolicy {
     pub sandbox_policy: Value,
 }
 
-pub fn turn_policy(mode: PermissionMode) -> TurnPolicy {
+pub fn turn_policy(mode: PermissionMode, extra_roots: &[PathBuf]) -> TurnPolicy {
+    let workspace_write = || {
+        if extra_roots.is_empty() {
+            json!({ "type": "workspaceWrite" })
+        } else {
+            json!({ "type": "workspaceWrite", "writableRoots": extra_roots })
+        }
+    };
     match mode {
         PermissionMode::ApprovalRequired => TurnPolicy {
             approval_policy: json!("untrusted"),
@@ -199,12 +208,12 @@ pub fn turn_policy(mode: PermissionMode) -> TurnPolicy {
         PermissionMode::AutoAcceptEdits => TurnPolicy {
             approval_policy: json!("on-request"),
             approvals_reviewer: "user",
-            sandbox_policy: json!({ "type": "workspaceWrite" }),
+            sandbox_policy: workspace_write(),
         },
         PermissionMode::Auto => TurnPolicy {
             approval_policy: json!("on-request"),
             approvals_reviewer: "auto_review",
-            sandbox_policy: json!({ "type": "workspaceWrite" }),
+            sandbox_policy: workspace_write(),
         },
         PermissionMode::FullAccess => TurnPolicy {
             approval_policy: json!({
@@ -287,6 +296,7 @@ pub struct TurnStart<'a> {
     pub service_tier: Option<&'a str>,
     pub summary: &'a str,
     pub mode: PermissionMode,
+    pub extra_roots: &'a [PathBuf],
     pub interaction_mode: InteractionMode,
     pub additional_context: Option<Value>,
 }
@@ -344,7 +354,7 @@ pub fn turn_start_params(turn: TurnStart<'_>) -> Value {
         cwd: turn.cwd,
         model: turn.model,
         summary: turn.summary,
-        policy: turn_policy(turn.mode),
+        policy: turn_policy(turn.mode, turn.extra_roots),
         effort,
         service_tier: turn.service_tier.filter(|t| !t.is_empty()),
         collaboration_mode,
@@ -465,6 +475,7 @@ mod tests {
             service_tier: None,
             summary: "auto",
             mode,
+            extra_roots: &[],
             interaction_mode,
             additional_context: None,
         })
@@ -531,6 +542,7 @@ mod tests {
             service_tier: Some("priority"),
             summary: "auto",
             mode: PermissionMode::ApprovalRequired,
+            extra_roots: &[],
             interaction_mode: InteractionMode::Default,
             additional_context: None,
         });
@@ -565,7 +577,7 @@ mod tests {
 
     #[test]
     fn auto_mode_uses_codex_auto_review_like_t3() {
-        let policy = turn_policy(PermissionMode::Auto);
+        let policy = turn_policy(PermissionMode::Auto, &[]);
         assert_eq!(policy.approval_policy, json!("on-request"));
         assert_eq!(policy.approvals_reviewer, "auto_review");
         assert_eq!(policy.sandbox_policy, json!({ "type": "workspaceWrite" }));

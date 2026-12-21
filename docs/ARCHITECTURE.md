@@ -488,8 +488,9 @@ Claude 换档时带 `--resume` 重启进程（T3 的做法），Codex 在下一�
 ### 10.2 保证范围
 
 - 四档语义在 **Agent 发起审批请求的范围内**一致：Claude 的 `can_use_tool`、Codex 的服务端审批请求只在 Agent 决定询问时出现，命令都在 Agent 自己的进程里执行，Daemon 拦不住不询问的调用。
-- 通用 ACP 与 `dsh` 照 T3 `clientPolicy.ts` 回答 `session/request_permission`：读、搜、思考类请求一律放行；逐项审批档其余请求都询问用户；自动接受编辑档只在改动路径全部可解析且位于工作目录内时放行编辑、删除、移动，其余询问；`auto` 与完全访问档全部放行。`agy` 前三档交给原生模式，`full-access` 映射到原生 `default` 并由客户端自动放行 `session/request_permission`。Agent 不发权限请求而在自己进程内直接写入时，客户端无法拦截，这与 T3 一致。
+- 通用 ACP 与 `dsh` 照 T3 `clientPolicy.ts` 回答 `session/request_permission`：读、搜、思考类请求一律放行；逐项审批档其余请求都询问用户；自动接受编辑档只在改动路径全部可解析且位于工作目录或该会话获准的跟踪目录内时放行编辑、删除、移动，其余询问；`auto` 与完全访问档全部放行。`agy` 前三档交给原生模式，`full-access` 映射到原生 `default` 并由客户端自动放行 `session/request_permission`。Agent 不发权限请求而在自己进程内直接写入时，客户端无法拦截，这与 T3 一致。
 - 执行隔离由 Agent 自己的模式加沙箱提供，例如 Codex 的 `readOnly` / `workspaceWrite`。
+- 项目根目录中的对话可使用已跟踪的外部目录。Daemon 同时传递已保存的绝对路径和解析后的真实路径，跳过已消失或已位于项目根目录内的目录。工作树对话没有额外目录。驱动沿用当前权限档位，ACP 仅在 Agent 声明 `additionalDirectories` 时向其发送目录。
 
 ### 10.3 审批
 

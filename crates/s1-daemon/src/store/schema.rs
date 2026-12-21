@@ -400,6 +400,7 @@ const MIGRATIONS: &[(i64, Step)] = &[
         thread_id TEXT NOT NULL, item_id TEXT NOT NULL, mime_type TEXT NOT NULL, data BLOB NOT NULL,
         PRIMARY KEY(thread_id, item_id),
         FOREIGN KEY(thread_id, item_id) REFERENCES thread_items(thread_id, item_id) ON DELETE CASCADE);")),
+    (47, Step::Sql("ALTER TABLE projects ADD COLUMN tracked_folders TEXT NOT NULL DEFAULT '[]';")),
 ];
 
 fn retire_screen_access(tx: &Transaction) -> rusqlite::Result<()> {
@@ -757,6 +758,14 @@ mod tests {
             assert_eq!(migrate(&mut conn).unwrap(), SCHEMA_VERSION);
             assert_eq!(migrate(&mut conn).unwrap(), SCHEMA_VERSION);
             assert_eq!(columns(&conn).unwrap(), "TEXT");
+            let folders: String = conn
+                .query_row(
+                    "SELECT tracked_folders FROM projects WHERE project_id = 'fixture-project'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(folders, "[]");
             if version == 30 {
                 let migrated_session:bool=conn.query_row("SELECT s.client_label=d.device_name AND s.last_seen_at=d.last_seen_at AND s.issued_at=d.paired_at FROM auth_sessions s JOIN client_devices d ON d.device_id=s.device_id WHERE s.id='fixture-session'",[],|r|r.get(0)).unwrap();
                 assert!(migrated_session);

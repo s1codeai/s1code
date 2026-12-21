@@ -244,14 +244,13 @@ async fn handshake_prompt_approval_and_completion() {
 async fn two_sessions_share_one_process_and_route_by_thread() {
     let fake = fake();
     let provider = CodexProvider::new();
-    let mut first = provider
-        .start(fake.config(PermissionMode::FullAccess, None))
-        .await
-        .unwrap();
-    let mut second = provider
-        .start(fake.config(PermissionMode::AutoAcceptEdits, None))
-        .await
-        .unwrap();
+    let extra_roots = vec![std::env::temp_dir().join("additional directory")];
+    let mut full = fake.config(PermissionMode::FullAccess, None);
+    full.extra_roots = extra_roots.clone();
+    let mut workspace = fake.config(PermissionMode::AutoAcceptEdits, None);
+    workspace.extra_roots = extra_roots.clone();
+    let mut first = provider.start(full).await.unwrap();
+    let mut second = provider.start(workspace).await.unwrap();
     let first_id = ready(&mut first).await;
     let second_id = ready(&mut second).await;
     assert_ne!(first_id, second_id);
@@ -283,7 +282,7 @@ async fn two_sessions_share_one_process_and_route_by_thread() {
         .map(|m| m["params"]["sandboxPolicy"].clone())
         .collect();
     assert!(policies.contains(&json!({ "type": "dangerFullAccess" })));
-    assert!(policies.contains(&json!({ "type": "workspaceWrite" })));
+    assert!(policies.contains(&json!({ "type": "workspaceWrite", "writableRoots": extra_roots })));
     provider.shutdown().await;
 }
 

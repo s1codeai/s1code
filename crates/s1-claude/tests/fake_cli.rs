@@ -79,10 +79,19 @@ fn canonical(path: &Path) -> PathBuf {
 #[tokio::test(flavor = "multi_thread")]
 async fn drives_a_fake_cli_through_text_approval_interrupt_and_mode_change() {
     let harness = Harness::new();
-    let mut handle = ClaudeProvider::new()
-        .start(harness.config(None))
-        .await
-        .expect("start");
+    let mut config = harness.config(None);
+    config.extra_roots = vec![
+        harness.dir.path().join("shared"),
+        harness.dir.path().join("more docs"),
+    ];
+    for root in &config.extra_roots {
+        std::fs::create_dir(root).unwrap();
+    }
+    let expected_dirs = std::iter::once(&harness.work)
+        .chain(&config.extra_roots)
+        .map(|path| format!("--add-dir={}", path.display()))
+        .collect::<Vec<_>>();
+    let mut handle = ClaudeProvider::new().start(config).await.expect("start");
 
     let DriverEvent::Ready { native_id } = next(&mut handle).await else {
         panic!("first event is Ready");
@@ -106,7 +115,12 @@ async fn drives_a_fake_cli_through_text_approval_interrupt_and_mode_change() {
     assert!(argv.contains(&format!("--session-id={native_id}")));
     assert!(argv.contains(&"--permission-mode=default".to_owned()));
     assert!(argv.contains(&"--permission-prompt-tool=stdio".to_owned()));
-    assert!(argv.contains(&format!("--add-dir={}", harness.work.display())));
+    let added = argv
+        .iter()
+        .filter(|arg| arg.starts_with("--add-dir="))
+        .cloned()
+        .collect::<Vec<_>>();
+    assert_eq!(added, expected_dirs);
     assert_eq!(
         canonical(Path::new(spawn["cwd"].as_str().unwrap())),
         canonical(&harness.work)

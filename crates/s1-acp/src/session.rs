@@ -208,7 +208,10 @@ where
             servers.push(wire);
         }
     }
-    let params = json!({"cwd": config.cwd, "mcpServers": servers});
+    let mut params = json!({"cwd": config.cwd, "mcpServers": servers});
+    if !config.extra_roots.is_empty() && session_capability(&hello, "additionalDirectories") {
+        params["additionalDirectories"] = json!(config.extra_roots);
+    }
 
     let resume_method = if can_resume {
         Some("session/resume")
@@ -795,7 +798,13 @@ where
             .merge(ChangedPaths::of_tool_call(&tool));
         let auto_approve = match self.profile.client_policy {
             ClientPolicy::AllModes => {
-                disposition(self.mode, &self.config.cwd, kind, &changed) == Disposition::Allow
+                disposition(
+                    self.mode,
+                    &self.config.cwd,
+                    &self.config.extra_roots,
+                    kind,
+                    &changed,
+                ) == Disposition::Allow
             }
             ClientPolicy::FullAccessOnly => self.mode == PermissionMode::FullAccess,
         };

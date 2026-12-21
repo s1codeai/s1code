@@ -391,6 +391,7 @@ impl Session {
         let spec = LaunchSpec {
             program: self.program.clone(),
             cwd: self.config.cwd.clone(),
+            extra_roots: self.config.extra_roots.clone(),
             session_id: self.session_id.clone(),
             resume,
             resume_at: self.resume_at.clone().filter(|_| resume),
