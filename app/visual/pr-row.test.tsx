@@ -27,6 +27,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     await app.waitFor("id:details-links", { state: "gone" });
     expect(app.shows("id:pr-merge")).toBe(false);
     await app.press("id:pr-panel-options");
+    await app.press("id:pr-ask-in-chat");
     await app.press("id:pr-fix-findings");
     await app.waitUntil(() => app.texts().some((line) => line.includes(copy[locale].prompt)));
     await app.press("id:close-workbench");

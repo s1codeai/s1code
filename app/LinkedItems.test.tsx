@@ -101,6 +101,7 @@ test("a thread guide is opt-in, opens code at the cited range and supports rewri
   await app.waitFor("id:pr-changes");
   await app.waitFor("text:src/parser.rs:1");
   await app.press("id:pr-panel-options");
+  await app.press("id:pr-ask-in-chat");
   await app.waitFor("id:pr-fix-findings");
   expect(app.count("id:pr-fix-findings")).toBe(1);
   await app.press("id:pr-add-to-chat");
