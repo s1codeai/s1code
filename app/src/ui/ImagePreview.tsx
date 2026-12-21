@@ -9,14 +9,18 @@ type Dimensions = { width: number; height: number };
 
 export function LargeImage(props: { src: string; name: string; area: Dimensions }) {
   const ratio = signal(1);
+  const zoomed = signal(false);
+  const fitted = () => ({
+    width: Math.min(props.area.width, props.area.height * ratio()),
+    height: Math.min(props.area.height, props.area.width / ratio()),
+  });
   return (
-    <Scroll scrollbar={scrollbarTheme} testID="result-subject" maximumZoomScale={4} centerContent style={{
-      width: Math.min(props.area.width, props.area.height * ratio()),
-      height: Math.min(props.area.height, props.area.width / ratio()),
-    }}>
+    <Scroll scrollbar={scrollbarTheme} testID="result-subject" maximumZoomScale={4} centerContent
+      style={zoomed() ? { width: props.area.width, height: props.area.height } : fitted()} contentStyle={fitted()}
+      onScroll={({ zoomScale }) => zoomed.set(zoomScale > 1.001)}>
       <Image src={props.src} accessibilityLabel={props.name} role="image"
         onLoad={({ size }) => { if (size.height && size.width) ratio.set(size.width / size.height); }}
-        class="w-full object-contain" style={{ aspectRatio: ratio() }} />
+        class="h-full w-full object-contain" />
     </Scroll>
   );
 }
