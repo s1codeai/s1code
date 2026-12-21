@@ -34,7 +34,7 @@ use crate::acp_registry::{self, RegistryCatalogView};
 use crate::actions::{self, thread_patch};
 use crate::attachments::{self, AttachOutcome, AttachmentInput};
 use crate::branches::{self, BranchActionView, BranchPickerView};
-use crate::bridge::ActionResult;
+use crate::bridge::{ActionResult, Bridge};
 use crate::browser::{self, BrowserHit, BrowserNotice, BrowserPorts, BrowserTarget};
 use crate::codes::UpdateChannel;
 use crate::codes::{
@@ -1699,12 +1699,7 @@ impl Client {
         expected_head_sha: String,
         change: RunActionView,
     ) -> ReviewWriteResult {
-        review::write_pull::<ops::ForgePullRequestRunAction, _>(
-            target,
-            expected_head_sha,
-            Ok(change.into()),
-        )
-        .await
+        review::run_action(target, expected_head_sha, change).await
     }
 
     pub async fn forge_pull_request_update(
@@ -1770,6 +1765,28 @@ impl Client {
             Ok(change.into()),
         )
         .await
+    }
+
+    pub fn preview_pull_request_reactions(
+        reactions: Vec<review::ForgeReactionView>,
+        change: SetReactionView,
+        viewer: Option<String>,
+    ) -> Vec<review::ForgeReactionView> {
+        let reactions = reactions
+            .into_iter()
+            .map(|item| r::ForgeReaction {
+                content: item.content.into(),
+                count: item.count,
+                viewer_has_reacted: item.viewer_has_reacted,
+                actors: item.actors,
+            })
+            .collect();
+        s1_client_core::pull_requests::preview_reactions(
+            reactions,
+            &change.into(),
+            viewer.as_deref(),
+        )
+        .bridge()
     }
 
     pub async fn forge_pull_request_set_reaction(
