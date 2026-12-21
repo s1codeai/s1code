@@ -18,7 +18,7 @@ use crate::pr_panel::PullRequestPanelLoad;
 use crate::review::{IssueTimelineLoad, PullRequestActivityLoad};
 use crate::rpc::{self, Failure};
 use crate::view::item::CommandOutputView;
-use crate::workbench::{WorkspaceCatalogView, WorkspaceEntriesView};
+use crate::workbench::{GitDiffView, WorkspaceCatalogView, WorkspaceEntriesView};
 use crate::workspace::FileTextView;
 
 const MIB: usize = 1024 * 1024;
@@ -114,7 +114,14 @@ pub async fn load<T: Clone + 'static>(
         name,
         request: None,
     });
-    shared(table, key, async move { Saved::new(fetch.await) }, weight).await
+    shared(
+        table,
+        key,
+        async move { Saved::new(fetch.await) },
+        weight,
+        false,
+    )
+    .await
 }
 
 pub async fn checked<O, T>(
@@ -167,7 +174,7 @@ where
         .await;
         Saved::verify(prior, result, convert)
     };
-    shared(table, Some(key), fetch, weight).await
+    shared(table, Some(key), fetch, weight, false).await
 }
 
 async fn shared<T: Clone + 'static>(
@@ -175,6 +182,7 @@ async fn shared<T: Clone + 'static>(
     key: Option<ReadKey>,
     fetch: impl Future<Output = Rc<Saved<T>>> + 'static,
     weight: impl FnOnce(&T) -> Option<usize>,
+    retain_on_error: bool,
 ) -> T {
     let Some(key) = key else {
         return Rc::unwrap_or_clone(fetch.await).value;
@@ -197,8 +205,11 @@ async fn shared<T: Clone + 'static>(
             .is_some_and(|current| current.ptr_eq(&pending))
         {
             reads.flights.remove(&key);
-            reads.entries.retain(|old| !key.replaces(old));
-            if let Some(size) = weight(&value.value) {
+            let size = weight(&value.value);
+            if size.is_some() || !retain_on_error {
+                reads.entries.retain(|old| !key.replaces(old));
+            }
+            if let Some(size) = size {
                 reads.entries.put(key, value.clone(), elapsed(), size);
             }
         }
@@ -232,6 +243,39 @@ snapshot!(RecentDirectory, DIRECTORIES, WorkspaceEntriesView, 48, 30);
 snapshot!(RecentActivity, ACTIVITY, PullRequestActivityLoad, 12, 60);
 snapshot!(RecentTimeline, TIMELINES, IssueTimelineLoad, 24, 30);
 snapshot!(RecentOutput, OUTPUTS, CommandOutputView, 64, u64::MAX);
+
+thread_local! {
+    static DIFFS: RefCell<Reads<GitDiffView>> = RefCell::new(Reads::new(24, 32 * MIB));
+}
+
+pub fn diff(key: &str) -> Option<GitDiffView> {
+    DIFFS.with_borrow_mut(|reads| reads.get(key, 0).map(|(value, _)| value))
+}
+
+pub async fn load_diff(
+    env: String,
+    key: String,
+    fetch: impl Future<Output = GitDiffView> + 'static,
+) -> GitDiffView {
+    let key = ReadKey {
+        env: Some(env),
+        name: key,
+        request: None,
+    };
+    shared(
+        &DIFFS,
+        Some(key),
+        async move { Saved::new(fetch.await) },
+        |view| {
+            view.error
+                .is_none()
+                .then(|| view.patch.len() + view.files.len() * 128)
+        },
+        true,
+    )
+    .await
+}
+
 thread_local! {
     static PULL_LIST: RefCell<Reads<ForgeListView>> = RefCell::new(Reads::new(1, 1));
     static ISSUE_LIST: RefCell<Reads<ForgeListView>> = RefCell::new(Reads::new(1, 1));
@@ -425,6 +469,7 @@ pub fn reset(env: &str) {
     clear(&OUTPUTS, Some(env));
     clear(&IMAGES, Some(env));
     clear(&FILES, Some(env));
+    clear(&DIFFS, Some(env));
     clear(&DIRECTORIES, Some(env));
     crate::forge_list::reset(env);
     clear_forge(ForgeListKind::PullRequests, Some(env));
@@ -438,6 +483,43 @@ mod tests {
 
     thread_local! {
         static VALUES: RefCell<Reads<u32>> = RefCell::new(Reads::new(4, 4));
+    }
+
+    #[test]
+    fn failed_diff_revalidation_preserves_the_previous_comparison() {
+        block_on(async {
+            let read =
+                |base: &str, view| load_diff("host".into(), base.to_owned(), async move { view });
+            read(
+                "topic",
+                GitDiffView {
+                    patch: "topic changes".into(),
+                    ..Default::default()
+                },
+            )
+            .await;
+            read(
+                "main",
+                GitDiffView {
+                    patch: "main changes".into(),
+                    ..Default::default()
+                },
+            )
+            .await;
+            let failure = read(
+                "topic",
+                GitDiffView {
+                    error: Some(FailureCode::RequestTimeout),
+                    ..Default::default()
+                },
+            )
+            .await;
+            assert_eq!(failure.error, Some(FailureCode::RequestTimeout));
+            assert_eq!(diff("topic").unwrap().patch, "topic changes");
+            assert_eq!(diff("main").unwrap().patch, "main changes");
+            reset("host");
+            assert!(diff("main").is_none());
+        });
     }
 
     #[test]
@@ -551,11 +633,19 @@ mod tests {
                 Some(previous),
                 async move { Saved::new(wait.await.unwrap()) },
                 |_| Some(1),
+                false,
             );
             pin_mut!(old);
             assert!(poll!(&mut old).is_pending());
             assert_eq!(
-                shared(&VALUES, Some(next), async { Saved::new(2) }, |_| Some(1)).await,
+                shared(
+                    &VALUES,
+                    Some(next),
+                    async { Saved::new(2) },
+                    |_| Some(1),
+                    false
+                )
+                .await,
                 2
             );
             release.send(1).unwrap();

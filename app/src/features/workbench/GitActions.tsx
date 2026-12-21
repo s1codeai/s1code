@@ -25,8 +25,8 @@ export type GitControls = {
   openPublish: () => void;
 };
 
-export function createGitControls(thread: () => ThreadView): GitControls {
-  const git = createGitActions(thread);
+export function createGitControls(thread: () => ThreadView, keepInfo = false): GitControls {
+  const git = createGitActions(thread, keepInfo);
   const writable = () => canWriteSourceControl(thread());
   const pushOutputOpen = signal(false);
   const publishTarget = signal<PublishTarget | null>(null);
@@ -102,13 +102,24 @@ function PushOutputDialog(props: { git: GitActionsState; open: boolean; onOpenCh
   );
 }
 
-export function GitActionButton(props: { controls: GitControls; scope: "changes" | "tools"; layout?: SplitLayout; more?: JSX.Element }) {
+const diffActionLabels = () => [
+  ...Object.values(quickActions).map((action) => action.label()),
+  ...Object.values(phaseLabels).map((label) => label()),
+  t("git.action.loading"), t("git.progress.pulling"), t("git.action.prCreated"), t("git.action.prExisting"),
+  t("git.action.committed"), t("git.action.committedAndPushed"), t("git.action.pushed"),
+  t("git.action.pulled"), t("git.action.pullUpToDate"), t("git.action.initializing"),
+];
+
+export function GitActionButton(props: {
+  controls: GitControls; scope: "changes" | "tools"; layout?: SplitLayout; more?: JSX.Element; disabled?: boolean; compact?: boolean;
+}) {
   const git = props.controls.git;
   const thread = () => props.controls.thread();
   const writable = () => canWriteSourceControl(thread());
   const quick = () => quickActions[git.choice()];
   const running = () => git.runningAction();
   const pending = () => Boolean(running() || git.activeProgress());
+  const diffPane = props.scope === "changes";
   const row = () => props.layout === "row" || props.layout === "next";
   const title = () => {
     const step = git.activeProgress()?.label;
@@ -123,12 +134,12 @@ export function GitActionButton(props: { controls: GitControls; scope: "changes"
   const refused = () => pending() ? undefined : git.failure();
   const id = (name: string) => `${props.scope}-git-${name}`;
   const hint = () => {
+    if (!isOnline(thread().envId)) return t("failure.disconnected");
     if (pending()) return undefined;
     if (git.busy()) return t("git.action.busy");
     if (refused()) return refused();
     if (git.success()) return result();
     if (git.loading()) return undefined;
-    if (!isOnline(thread().envId)) return t("failure.disconnected");
     if (!writable() && !git.canPrimary()) return t("sharing.access.readOnly");
     if (git.info()?.unresolvedConflicts) return t("git.action.error.unresolvedConflicts");
     if (git.info()?.merging) return t("git.action.mergeFullIndex");
@@ -151,7 +162,7 @@ export function GitActionButton(props: { controls: GitControls; scope: "changes"
       || notice() !== undefined || git.output() != null;
   };
   const menuLabel = () => t("git.action.options");
-  const refresh = () => refreshGitState(thread());
+  const refresh = () => diffPane ? git.refreshInfo() : refreshGitState(thread());
   const commitHint = () => {
     if (git.info()?.canCommit) return undefined;
     return git.choice() === "detached" ? t("git.action.detached") : t("git.menu.cleanTree");
@@ -166,7 +177,7 @@ export function GitActionButton(props: { controls: GitControls; scope: "changes"
     <>
       <If when={initTarget()}>
         <If when={row()} else={
-          <Button icon={quick().icon} variant="outline" testID={id("action-initialize")} disabled={initializeGit.busy()} label={initLabel()} onPress={initialize} />
+          <Button icon={quick().icon} variant="outline" testID={id("action-initialize")} disabled={props.disabled || initializeGit.busy()} labels={diffPane ? diffActionLabels() : undefined} label={initLabel()} onPress={initialize} />
         }>
           <SplitRow layout={props.layout} icon={quick().icon} label={initLabel()} testID={id("action-initialize")} disabled={initializeGit.busy()}
             busy={initializeGit.busy()} menuLabel={menuLabel()} menuHidden={props.more === undefined} onPress={initialize}>{props.more ?? null}</SplitRow>
@@ -174,8 +185,8 @@ export function GitActionButton(props: { controls: GitControls; scope: "changes"
       </If>
       <If when={git.info()?.repo || (git.checkoutKey() && !git.info())}>
         <View class="min-w-0 shrink" classList={{ "w-full gap-1": row(), "flex-row items-center gap-2": !row() }} testID={id("actions")}>
-          <If when={row() ? undefined : refused()} else={
-            <If when={!row() && result()}>
+          <If when={!diffPane && !row() ? refused() : undefined} else={
+            <If when={!diffPane && !row() && result()}>
               {(text) => <Txt testID={id("result")} size="small" tone="3" lines={1} shrink middle>{text()}</Txt>}
             </If>
           }>
@@ -185,16 +196,18 @@ export function GitActionButton(props: { controls: GitControls; scope: "changes"
             layout={props.layout}
             icon={git.success() ? "check" : quick().icon}
             label={title()}
-            detail={<If when={running() && git.elapsed() > 0}>
+            labels={diffPane ? diffActionLabels() : undefined}
+            compact={props.compact}
+            detail={<If when={!diffPane && running() && git.elapsed() > 0}>
               <Txt size="small" tone="3" tabular>{t("git.action.elapsed", { seconds: git.elapsed() })}</Txt>
             </If>}
             tooltip={hint()}
-            disabled={git.busy() || !git.canPrimary() || Boolean(git.success())}
+            disabled={props.disabled || !isOnline(thread().envId) || git.busy() || !git.canPrimary() || Boolean(git.success())}
             testID={id("action-primary")}
             menuLabel={menuLabel()}
-            menuTooltip={menuLabel()}
-            menuDisabled={git.busy() || !hasMenuContent()}
-            menuHidden={pending()}
+            menuTooltip={!isOnline(thread().envId) ? t("failure.disconnected") : menuLabel()}
+            menuDisabled={props.disabled || !isOnline(thread().envId) || git.busy() || !hasMenuContent()}
+            menuHidden={!diffPane && pending()}
             onMenuOpen={refresh}
             triggerTestID={id("action-menu")}
             busy={pending()}
@@ -258,11 +271,11 @@ export function GitActionDialogs(props: { controls: GitControls }) {
   );
 }
 
-export function GitActions(props: { thread: ThreadView }) {
-  const controls = createGitControls(() => props.thread);
+export function GitActions(props: { thread: ThreadView; disabled: boolean; compact: boolean }) {
+  const controls = createGitControls(() => props.thread, true);
   return (
     <>
-      <GitActionButton controls={controls} scope="changes" />
+      <GitActionButton controls={controls} scope="changes" disabled={props.disabled} compact={props.compact} />
       <GitActionDialogs controls={controls} />
     </>
   );

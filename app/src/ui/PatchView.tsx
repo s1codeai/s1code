@@ -32,6 +32,8 @@ export type PatchViewProps = {
   renderAnnotation?: (annotation: DiffAnnotation) => JSX.Element;
   renderAddAnnotation?: (range: DiffLineRange) => JSX.Element;
   renderSeparator?: (separator: DiffSeparator) => JSX.Element;
+  workbench?: boolean;
+  onContentHeight?: (height: number) => void;
 };
 
 export function PatchView(props: PatchViewProps) {
@@ -45,7 +47,8 @@ export function PatchView(props: PatchViewProps) {
       layout={props.layout}
       softWrap={props.softWrap}
       ignoreWhitespace={props.ignoreWhitespace}
-      indicators="bars"
+      indicators={props.workbench ? "classic" : "bars"}
+      onScroll={props.onContentHeight ? ({ contentSize }) => props.onContentHeight?.(contentSize.height) : undefined}
       inline="word"
       fontSize={12}
       lineHeight={20}
@@ -57,16 +60,16 @@ export function PatchView(props: PatchViewProps) {
       class="min-h-0 flex-1"
       classes={{
         lineNumber: "text-fg-4",
-        lineNumberAdded: `${textTone[colors().added.tone]} ${colors().added.word}`,
-        lineNumberDeleted: `${textTone[colors().removed.tone]} ${colors().removed.word}`,
+        lineNumberAdded: `${textTone[colors().added.tone]} ${props.workbench ? "" : colors().added.word}`,
+        lineNumberDeleted: `${textTone[colors().removed.tone]} ${props.workbench ? "" : colors().removed.word}`,
         lineAdded: colors().added.line,
         lineDeleted: colors().removed.line,
         wordAdded: colors().added.word,
         wordDeleted: colors().removed.word,
-        indicatorAdded: colors().added.indicator,
-        indicatorDeleted: colors().removed.indicator,
+        indicatorAdded: props.workbench ? textTone[colors().added.tone] : colors().added.indicator,
+        indicatorDeleted: props.workbench ? textTone[colors().removed.tone] : colors().removed.indicator,
         filler: "bg-surface-1",
-        separator: "bg-surface-1",
+        separator: props.workbench ? "bg-background" : "bg-surface-1",
         fileHeader: "border-b border-line-1 bg-background",
       }}
     />

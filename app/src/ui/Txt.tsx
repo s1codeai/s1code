@@ -16,6 +16,8 @@ export type TxtProps = {
   lines?: 1 | 2 | 3;
   fade?: boolean;
   middle?: boolean;
+  ellipsisStart?: boolean;
+  strike?: boolean;
   grow?: boolean;
   shrink?: boolean;
   pulse?: boolean;
@@ -79,6 +81,7 @@ export function Txt(props: TxtProps) {
   };
   const look = () => {
     if (props.fade) return { maskImage: `linear-gradient(to right, ${token("ink")} 82%, transparent)` };
+    if (props.ellipsisStart) return { textOverflow: "ellipsis-start" as const };
     if (props.middle) return { textOverflow: "ellipsis-middle" as const };
     return props.pulse === true && motionEnabled() ? breath : undefined;
   };
@@ -110,6 +113,7 @@ export function Txt(props: TxtProps) {
         "shrink-0": props.grow !== true && props.shrink !== true,
         "tabular-nums": props.tabular === true,
         italic: props.italic === true,
+        "line-through": props.strike === true,
       }}
     >
       {props.children}

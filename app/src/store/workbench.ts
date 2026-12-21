@@ -3,6 +3,7 @@ import { eachEnvironment } from "./session";
 import type { EditorKind, GitAutoPullView, GitStackedActionOptions, GitDiffOptions, HistoryLanesView, ProjectView, PublishRepositoryOptions, ThreadRef, ThreadView, UsageView } from "./types";
 
 export const gitSummary = (thread: ThreadRef) => Client.gitSummary(thread.envId, thread.threadId);
+export const recentGitDiff = (key: string) => Client.recentGitDiff(key);
 export const gitDiff = (thread: ThreadRef, options: GitDiffOptions) => Client.gitDiff(thread.envId, thread.threadId, options);
 export const gitHistory = (thread: ThreadRef, cursor: string | null, previous: HistoryLanesView | null) =>
   Client.gitHistory(thread.envId, thread.threadId, cursor, previous);

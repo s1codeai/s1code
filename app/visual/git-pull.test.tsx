@@ -12,10 +12,11 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press(title);
     await showGitActions(app);
     const action = "id:changes-git-action-primary";
-    await app.waitFor(`${action} >> text:${english ? "Pull" : "拉取"}`);
+    await app.waitUntil(() => app.accessibility(action)?.label === (english ? "Pull" : "拉取"));
     await app.press(action);
-    await app.waitFor(`${action} >> text:${english ? "Pulled" : "已拉取"}`);
-    await app.waitFor(`id:changes-git-result >> text:${english ? "Updated main from origin/release" : "已从 origin/release 更新 main"}`);
+    await app.waitUntil(() => app.accessibility(action)?.label === (english ? "Pulled" : "已拉取"));
+    await app.hover(action);
+    await app.waitFor(`text:${english ? "Updated main from origin/release" : "已从 origin/release 更新 main"}`);
     await app.screenshot(`app/shots/git-pull-after-${locale}.png`);
   });
 }
