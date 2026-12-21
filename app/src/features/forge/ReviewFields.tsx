@@ -97,7 +97,7 @@ function CandidateChoices(props: {
     if (query()) return t("review.noCandidates");
     return props.empty ?? t("review.noCandidates");
   };
-  return <View class="w-[240px] gap-1 p-2">
+  return <View class="gap-1 p-2">
     <Input value={text()} placeholder={t("review.findCandidates", { label: props.label })} onChange={(value) => {
       text.set(value);
       debounce.after(250, () => query.set(value.trim()));
@@ -163,7 +163,7 @@ export function ReviewPicker(props: {
     }
   };
   const picker = () => <ForgePopup label={props.filter ? shown().join(", ") || t("forge.any") : props.label}
-    icon="plus" iconOnly={!props.filter} testID={props.testID} open={open()} onOpenChange={setOpen}>
+    icon="plus" iconOnly={!props.filter} size="small" testID={props.testID} open={open()} onOpenChange={setOpen}>
     <If when={open()}>
       <CandidateChoices label={props.label} load={props.load} picked={shown()} limit={props.limit} single={props.single} empty={props.empty} loading={props.loading}
         onChange={(values) => {

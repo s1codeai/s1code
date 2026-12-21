@@ -451,7 +451,7 @@ function ReviewComposer(props: {
       } />;
   const content = () =>
     <If when={props.open}>
-      <View class="max-w-full gap-2 p-3" classList={{ "w-[290px]": !isNarrow() }} testID="pr-review-popover">
+      <View class="gap-2 p-3" testID="pr-review-popover">
         <View class="flex-row items-center justify-between gap-1">
         <Segmented<Mode> label={t("review.mode")} value={props.mode} onChange={props.onMode}
           options={[{ value: "comment", label: t("review.comment") }, { value: "review", label: t("review.modeReview"), testID: "pr-review-mode" }]} />
@@ -488,7 +488,7 @@ function ReviewComposer(props: {
     </If>;
   return <View class="shrink-0 flex-row justify-end px-4 pb-3 pt-1">
     <If when={isNarrow()} else={
-      <Popover open={props.open} onOpenChange={props.onOpen} placement="top" align="end" trigger={trigger()}>
+      <Popover open={props.open} onOpenChange={props.onOpen} placement="top" align="end" size="medium" trigger={trigger()}>
         {content()}
       </Popover>
     }>

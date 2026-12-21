@@ -42,7 +42,6 @@ export type ModelPickerProps = {
   onPermission?: (mode: PermissionMode) => void;
 };
 
-const cardWidth = 320;
 const catalogHeight = 348;
 
 function pickerName(agent: AgentView | undefined, agentId: string | undefined, model: string): string {
@@ -201,12 +200,8 @@ function PickerBody(props: OpenPickerProps) {
   keymap.bind("mod+shift+arrowup", () => state.cycle(-1), { when: "always" });
   keymap.bind("mod+shift+arrowdown", () => state.cycle(1), { when: "always" });
   const size = () => {
-    const { width, height } = windowSize();
     const inset = popoverMargin() + 1;
-    return {
-      width: Math.min(cardWidth, width - inset * 2),
-      height: state.searching() ? Math.min(catalogHeight, height - inset * 2, props.room ?? Infinity) : undefined,
-    };
+    return { height: state.searching() ? Math.min(catalogHeight, windowSize().height - inset * 2, props.room ?? Infinity) : undefined };
   };
   return (
     <View testID="picker-panel" class="min-h-0 flex-col overflow-hidden" style={size()}
@@ -258,6 +253,7 @@ export function ModelPicker(props: ModelPickerProps) {
         align="end"
         margin={popoverMargin()}
         soft
+        size="large"
         trigger={
           <MenuTrigger
             ref={room.ref}

@@ -123,6 +123,14 @@ function details(thread: ThreadView) {
       </>
     );
   }
+  if (thread.parentThreadId) {
+    return (
+      <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
+        {agent}
+        <Txt testID="thread-hint-model" grow size="small" tone="2" lines={1}>{threadModelLabel(thread)}</Txt>
+      </View>
+    );
+  }
   return <>{location(thread, null, false)}<View class="shrink-0 flex-row items-center gap-1">
     {agent}<Txt size="small" tone="3" lines={1}>{agentName(thread.agentId, thread.envId)}</Txt>
   </View></>;

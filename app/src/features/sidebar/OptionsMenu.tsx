@@ -56,11 +56,11 @@ function DoneRules(props: { envId: string }) {
 function AutoDoneMenu() {
   const multiple = () => environments().length > 1;
   return (
-    <SubMenu compact width={multiple() ? "narrow" : "compact"} label={t("sidebar.autoDone")} value={multiple() ? t("new.machines") : doneRule(defaultEnvId())} testID="sidebar-auto-done">
+    <SubMenu label={t("sidebar.autoDone")} value={multiple() ? t("new.machines") : doneRule(defaultEnvId())} testID="sidebar-auto-done">
       <If when={multiple()} else={<DoneRules envId={defaultEnvId()} />}>
         <Each of={environments()} key={(env) => env.envId}>
           {(env) => (
-            <SubMenu compact width="compact" label={environmentName(env())} value={doneRule(env().envId)} testID={`sidebar-auto-env-${env().envId}`}>
+            <SubMenu label={environmentName(env())} value={doneRule(env().envId)} testID={`sidebar-auto-env-${env().envId}`}>
               <DoneRules envId={env().envId} />
             </SubMenu>
           )}
@@ -75,12 +75,11 @@ export function OptionsMenu() {
     <Menu
       label={t("sidebar.options")}
       align="start"
-      width="narrow"
       trigger={
         <MenuIconTrigger icon="filter" active={filtersActive()} testID="sidebar-options" />
       }
     >
-      <SubMenu compact width="compact" label={t("sidebar.grouping")} value={groupings[sidebarView().grouping].label()} testID="sidebar-grouping">
+      <SubMenu label={t("sidebar.grouping")} value={groupings[sidebarView().grouping].label()} testID="sidebar-grouping">
         <Each of={groupingOrder}>
           {(grouping) => (
             <MenuItem compact
@@ -93,14 +92,14 @@ export function OptionsMenu() {
           )}
         </Each>
       </SubMenu>
-      <SubMenu compact width="compact" label={t("sidebar.ordering")} value={orderings[sidebarView().ordering]()} testID="sidebar-ordering">
+      <SubMenu label={t("sidebar.ordering")} value={orderings[sidebarView().ordering]()} testID="sidebar-ordering">
         <Each of={orderingOrder}>
           {(ordering) => (
             <MenuItem compact checkable checked={sidebarView().ordering === ordering()} label={orderings[ordering()]()} onSelect={() => setSidebarView({ ordering: ordering() })} />
           )}
         </Each>
       </SubMenu>
-      <SubMenu compact label={t("sidebar.status")} testID="sidebar-status"
+      <SubMenu label={t("sidebar.status")} testID="sidebar-status"
         value={filtersActive() ? t("sidebar.show.count", { shown: rowStates.length - sidebarView().hidden.length, total: rowStates.length }) : t("sidebar.show.all")}>
         <Each of={rowStates}>
           {(state) => (

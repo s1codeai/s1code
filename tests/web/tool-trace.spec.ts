@@ -125,6 +125,7 @@ for (const locale of ["en", "zh-CN"]) {
     const thumbnail = page.getByTestId("viewed-image-thumbnail").filter({ visible: true });
     await expect(thumbnail).toHaveCount(1);
     expect((await thumbnail.boundingBox())?.height).toBeLessThanOrEqual(160);
+    expect(reads().some(read => read.op === "tool.output.image.read")).toBe(false);
     await thumbnail.click();
     await expect(page.getByTestId("viewed-image-thumbnail-preview")).toBeVisible();
     await page.getByTestId("dialog-close").click();
@@ -132,7 +133,6 @@ for (const locale of ["en", "zh-CN"]) {
     await thumbnail.screenshot({ path: testInfo.outputPath("thumbnail.png") });
     const toolImages = page.getByTestId("tool-images-toggle").filter({ visible: true });
     await expect(toolImages).toHaveAttribute("aria-expanded", "false");
-    expect(reads().some(read => read.op === "tool.output.image.read")).toBe(false);
     await toolImages.click();
     const firstImage = page.getByTestId("tool-image-thumbnail").filter({ visible: true }).first();
     await expect(firstImage).toBeVisible();
@@ -199,7 +199,8 @@ for (const locale of ["en", "zh-CN"]) {
       }
       if (row === imageRow) {
         expect((await detail.boundingBox())?.height).toBeLessThanOrEqual(256);
-        expect(reads().filter(read => read.path === "parser-flow.svg")).toHaveLength(1);
+        expect(reads().filter(read => read.op === "tool.viewed.image.read")).toHaveLength(1);
+        expect(reads().some(read => read.path === "parser-flow.svg")).toBe(false);
       }
       await detail.scrollIntoViewIfNeeded();
       await page.screenshot({ path: testInfo.outputPath(`${image}.png`) });

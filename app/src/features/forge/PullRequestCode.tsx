@@ -271,7 +271,7 @@ export function PullRequestCode(props: CodeProps) {
   return <View class="@container min-h-0 min-w-0 flex-1" onKeyDown={modifiers} onKeyUp={modifiers}>
     <View class="shrink-0 flex-row flex-wrap items-center gap-1 border-b border-line-1 px-3 py-1">
       <If when={commits().length}>
-        <Menu label={t("review.commitScope")} width="scope" trigger={<MenuTrigger variant="control"
+        <Menu label={t("review.commitScope")} trigger={<MenuTrigger variant="control"
           label={scope()?.slice(0, 7) ?? t("review.allCommits")} testID="pr-commit-scope" />}>
           <MenuItem label={t("review.allCommits")} checkable checked={!scope()} onSelect={() => scope.set(null)} />
           <Each of={commits()} key={(commit) => commit.sha}>

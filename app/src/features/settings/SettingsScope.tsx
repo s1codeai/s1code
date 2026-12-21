@@ -2,7 +2,7 @@ import { computed, View } from "nsh";
 import { t } from "nsh/i18n";
 import { groupBy } from "../../lib/collections";
 import { EnvIndicator } from "../../shared/EnvIndicator";
-import { environmentName } from "../../shared/names";
+import { environmentName, shortPath } from "../../shared/names";
 import { environmentOf, environments, isInterrupted, LOCAL } from "../../store/session";
 import type { EnvironmentView } from "../../store/types";
 import { Icon } from "../../ui/Icon";
@@ -125,7 +125,8 @@ export function SettingsScope(props: {
                       checkable
                       checked={entry().projectId === project()}
                       label={entry().name}
-                      description={entry().workspaceRoot}
+                      path={shortPath(entry().workspaceRoot)}
+                      hint={entry().workspaceRoot}
                       onSelect={() => setProjectSettingsTarget(settingsTarget(), entry().projectId)}
                     />
                   )}

@@ -81,6 +81,13 @@ impl Item {
         }
     }
 
+    pub fn viewed_image(&self) -> Option<&str> {
+        self.body.viewed_image_path().filter(|path| {
+            self.status == ItemStatus::Completed
+                && crate::attachment::workspace_image_mime(path).is_some()
+        })
+    }
+
     pub fn compact_command(&mut self) {
         if let ItemBody::ExecCommand { output, .. } = &mut self.body
             && output.head.len() + output.tail.len() > 2048

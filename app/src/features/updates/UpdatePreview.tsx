@@ -57,7 +57,7 @@ export function UpdatePreview() {
   const interrupted = () => visibleUpdateRun()?.interrupted ?? updates().interrupted;
   const manual = () => targets().length || updates().appTarget ? undefined : updates().machines.find((row) => machineNotice(row) && row.skip);
   return (
-    <HintPanel width={320} placement="top" align="center">
+    <HintPanel size="large" placement="top" align="center">
       <View class="min-w-0 gap-2.5 p-1" testID="updates-preview">
         <UpdateHeading />
         <UpdateHighlights />

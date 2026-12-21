@@ -396,6 +396,10 @@ const MIGRATIONS: &[(i64, Step)] = &[
         child_thread_id TEXT NOT NULL UNIQUE REFERENCES threads(thread_id) ON DELETE CASCADE,
         PRIMARY KEY(parent_thread_id,agent_id,session_id,launch_key));")),
     (45, Step::Run(retire_screen_access)),
+    (46, Step::Sql("CREATE TABLE viewed_images (
+        thread_id TEXT NOT NULL, item_id TEXT NOT NULL, mime_type TEXT NOT NULL, data BLOB NOT NULL,
+        PRIMARY KEY(thread_id, item_id),
+        FOREIGN KEY(thread_id, item_id) REFERENCES thread_items(thread_id, item_id) ON DELETE CASCADE);")),
 ];
 
 fn retire_screen_access(tx: &Transaction) -> rusqlite::Result<()> {

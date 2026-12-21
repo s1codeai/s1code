@@ -293,7 +293,7 @@ export function IssueDetail(props: {
                 </>
               }>
                 <If when={refreshing()} else={
-                  <Menu label={t("issue.changeState")} width="narrow"
+                  <Menu label={t("issue.changeState")}
                     trigger={<MenuTrigger variant="control" icon={issueStatus(live().state).icon} iconTone={issueStatus(live().state).tone} label={issueStateName(live().state)} testID="issue-state-menu" />}>
                     <Each of={otherStates()} key={(option) => option.name}>
                       {(option) => <MenuItem icon={issueStatus(option()).icon}

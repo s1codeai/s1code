@@ -139,12 +139,12 @@ export function HostPressureButton() {
   return (
     <If when={strained().length > 0}>
       <Pop class="shrink-0">
-        <Menu label={label()} placement="top" align="start" width="default"
+        <Menu label={label()} placement="top" align="start" wide
           trigger={
             <MenuIconTrigger testID="sidebar-host-pressure" icon="alert-circle" tone="warning" label={label()}
               tooltip={<Tip label={label()} detail={detail(strained())} placement="top" />} />
           }>
-          <View class="px-[9px] pt-1.5 pb-2" testID="host-pressure-summary">
+          <View class="px-2 pt-1.5 pb-2" testID="host-pressure-summary">
             <If when={strained().length === 1 ? strained()[0] : undefined} else={<MachinesSummary strained={strained()} />}>
               {(entry) => <MachineSummary entry={entry()} />}
             </If>

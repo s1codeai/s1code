@@ -1,6 +1,8 @@
 import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { formatStamp, joinParts, tn } from "../../i18n/format";
+import { formatElapsed, formatStamp, joinDots, joinParts, tn } from "../../i18n/format";
+import { pending } from "../../lib/timers";
+import { HoverCard } from "../../ui/Tip";
 import { approvals } from "../../store/session";
 import type { ItemLayout, ItemView, ThreadView } from "../../store/types";
 import { AgentLogo } from "../../ui/AgentLogo";
@@ -8,7 +10,7 @@ import { isNarrow } from "../../ui/layout";
 import { Markdown } from "../../ui/Markdown";
 import { Txt } from "../../ui/Txt";
 import { prefs } from "../settings/prefs";
-import { agentKind } from "../../shared/models";
+import { agentKind, threadModelLabel } from "../../shared/models";
 import { agentName } from "../../shared/names";
 import { isExpanded, toggleExpanded } from "./expanded";
 import { openSideChat } from "../../shared/panes";
@@ -46,6 +48,27 @@ function visibleStatus(value?: ItemLayout, child?: ThreadView) {
   return childStatus(value, child);
 }
 
+function SubagentHint(props: { title: string; status: string; tone: "warning" | "destructive" | "3" | "4"; live: boolean; since?: number; agent: string; envId: string; model: string; task: string }) {
+  const now = signal(Date.now());
+  if (props.live) pending().every(1000, () => now.set(Date.now()));
+  const status = () => props.live && props.since ? joinDots([props.status, formatElapsed(now() - props.since)]) : props.status;
+  return (
+    <View testID="subagent-hint" class="min-w-0 gap-1 py-0.5">
+      <View class="flex-row items-center gap-3">
+        <Txt grow size="ui" weight="medium" lines={1}>{props.title}</Txt>
+        <Txt testID="subagent-hint-status" size="small" tone={props.tone} lines={1} tabular>{status()}</Txt>
+      </View>
+      <View class="flex-row items-center gap-1.5">
+        <AgentLogo kind={agentKind(props.agent, props.envId)} mono="3" size={14} />
+        <Txt testID="subagent-hint-model" grow size="small" tone="2" lines={1}>{props.model}</Txt>
+      </View>
+      <If when={props.task}>
+        <Txt testID="subagent-hint-task" size="small" tone="3" lines={2}>{props.task}</Txt>
+      </If>
+    </View>
+  );
+}
+
 export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowKey?: string; onNavigate?: () => void }) {
   const scope = ThreadScopeContext();
   const child = computed(() => props.thread ?? (props.value && childFor(props.value)));
@@ -81,7 +104,16 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
   };
   const timestamp = () => child()?.delegationResult?.completedAt ?? props.value?.updatedAt ?? child()?.updatedAt;
   const finishedAt = () => (status() === "completed" ? timestamp() : undefined);
-  return (
+  const model = () => {
+    const thread = child();
+    return thread ? threadModelLabel(thread) : agentName(agentId(), envId());
+  };
+  const task = () => {
+    const text = (props.value?.text ?? "").trim();
+    return text && text !== title() ? text : "";
+  };
+  const hint = signal(false);
+  const row = () => (
     <ObjectRow
       testID={`subagent-${props.value?.itemId ?? threadId()}`}
       mark={<AgentLogo kind={agentKind(agentId(), envId())} size={16} mono={phase() === "settled" ? "4" : undefined} />}
@@ -105,6 +137,15 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
           onLinkPress={(url, modifiers) => openLink(url, modifiers, child() ?? scope.thread())} resolveImage={threadImageResolver(envId(), threadId() ?? scope.threadId())} />
       </View>
     </ObjectRow>
+  );
+  return (
+    <If when={!isNarrow()} else={row()}>
+      <HoverCard dense size="large" placement="bottom" open={hint()} onOpenChange={(open) => hint.set(open)} trigger={row()}
+        content={() => (
+          <SubagentHint title={title()} status={label().text} tone={statusTone()} live={phase() !== "settled"}
+            since={child()?.createdAt ?? props.value?.createdAt} agent={agentId()} envId={envId()} model={model()} task={task()} />
+        )} />
+    </If>
   );
 }
 

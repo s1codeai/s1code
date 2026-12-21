@@ -19,7 +19,7 @@ import { Pressable } from "../../ui/Pressable";
 import { HintText, Tip } from "../../ui/Tip";
 import { VirtualRows } from "../../ui/VirtualRows";
 import { Txt } from "../../ui/Txt";
-import { hoverWidth, isNarrow } from "../../ui/layout";
+import { isNarrow } from "../../ui/layout";
 import { DiffCounts } from "../../shared/DiffCounts";
 import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 import { baseName } from "../thread/paths";
@@ -136,7 +136,7 @@ function CommitCard(props: { item: GitHistoryCommitView; subject: string; close:
     return separator ? message.slice(separator.index + separator[0].length).trimEnd() : "";
   };
   return (
-    <View class="gap-2 p-1.5" style={{ width: hoverWidth() }}>
+    <View class="gap-2 p-1.5">
       <View class="flex-row items-center gap-1">
         <View class="min-w-0 flex-1">
           <Pressable shape="row" label={t("history.commitDetails", { subject: props.subject })} buttonRef={props.first}
@@ -175,6 +175,7 @@ function CommitRow(props: { item: GitHistoryCommitView; step: number; columns: n
       <Graph row={props.item.row} step={props.step} columns={props.columns} head={props.head} />
       <InteractiveHoverCard
         label={t("history.commitDetails", { subject: subject() })}
+        size="large"
         testID={`history-commit-${info().short}`}
         cardID="history-commit-card"
         delay={320}

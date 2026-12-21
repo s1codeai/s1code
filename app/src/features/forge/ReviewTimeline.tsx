@@ -205,7 +205,7 @@ export function ReviewTimeline(props: {
     testID="pr-review-activity" open={expanded()} toggle={() => expanded.update((value) => !value)}
     actions={<View class="flex-row items-center gap-1">
       <If when={props.summary}>
-        <Menu label={t("forge.filterComments")} width="compact" align="end"
+        <Menu label={t("forge.filterComments")} align="end"
           trigger={<MenuTrigger variant="control" icon="filter" label={t("forge.filterComments")} />}>
           <Each of={filters} key={(value) => value}>{(value) => <MenuItem compact label={filterLabels[value()]()}
             checkable checked={filter() === value()} onSelect={() => filter.set(value())} />}</Each>

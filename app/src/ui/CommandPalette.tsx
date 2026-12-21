@@ -102,7 +102,7 @@ export function CommandPalette(props: CommandPaletteProps) {
         {body}
       </BaseDialog>
     }>
-      <View testID={props.testID} class="w-[320px] max-w-full">{body}</View>
+      <View testID={props.testID}>{body}</View>
     </If>
   );
 }

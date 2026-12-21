@@ -2577,6 +2577,25 @@ impl Client {
         .await
     }
 
+    pub async fn viewed_image_read(
+        env_id: String,
+        thread_id: String,
+        item_id: String,
+        key: String,
+    ) -> Option<String> {
+        let params = ops::ViewedImageParams {
+            thread_id: ThreadId::from_raw(thread_id),
+            item_id: ItemId::from_raw(item_id),
+        };
+        reads::load_image(env_id.clone(), key, async move {
+            rpc::call::<ops::ViewedImageRead>(&env_id, &params)
+                .await
+                .ok()
+                .map(workspace::image_src)
+        })
+        .await
+    }
+
     pub async fn tool_output_image_read(
         env_id: String,
         thread_id: String,

@@ -360,7 +360,7 @@ export function PullRequestDetail(props: DetailProps) {
             </Txt>
           </If>
           {props.slots.afterPrimary?.(detailState)}
-          <Menu label={t("pr.options")} align="end" width="action"
+          <Menu label={t("pr.options")} align="end" wide
             onOpenChange={(open) => { if (!open) { actions?.onMenuClose?.(); review.menuClosed(); } }}
             trigger={<MenuIconTrigger icon="more" label={t("pr.options")} testID="pr-panel-options" />}>
             {props.slots.linkMenu?.(detailState)}

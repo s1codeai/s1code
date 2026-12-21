@@ -1,4 +1,5 @@
 use super::*;
+use crate::workbench::files::{self, ImageBytes};
 
 use s1_protocol::git_action::{GitActionProgressEvent, GitActionProgressKind};
 use s1_protocol::ops::HistoryWindow;
@@ -334,11 +335,8 @@ impl Store {
         item: Option<&Item>,
         at: Timestamp,
     ) -> StoreResult<u64> {
-        let mut conn = self.conn.locked();
-        let tx = conn.transaction()?;
-        let seq = append_in(&tx, thread, event, item, at)?;
-        tx.commit()?;
-        Ok(seq)
+        self.record(thread, event, item, at, false)
+            .map(|(seq, _)| seq)
     }
 
     pub fn finish_message(
@@ -356,20 +354,83 @@ impl Store {
         event: &mut ThreadEvent,
         at: Timestamp,
     ) -> StoreResult<u64> {
+        let (seq, ordinal) = self.record(thread, event, event.item(), at, true)?;
+        if let Some(item) = event.item_mut() {
+            item.ordinal = ordinal;
+        }
+        Ok(seq)
+    }
+
+    fn record(
+        &self,
+        thread: &ThreadId,
+        event: &ThreadEvent,
+        item: Option<&Item>,
+        at: Timestamp,
+        compact_deltas: bool,
+    ) -> StoreResult<(u64, Option<u64>)> {
+        let image = self.capture_viewed_image(thread, item)?;
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
-        let (seq, ordinal) = append_positioned(&tx, thread, event, event.item(), at)?;
-        if let ThreadEvent::AgentMsg { item } | ThreadEvent::Thought { item } = &*event {
+        let position = append_positioned(&tx, thread, event, item, at)?;
+        if let Some((id, image)) = image {
+            tx.execute(
+                "INSERT INTO viewed_images (thread_id, item_id, mime_type, data) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(thread_id, item_id) DO NOTHING",
+                params![thread.as_str(), id.as_str(), image.mime_type, image.data],
+            )?;
+        }
+        if compact_deltas
+            && let ThreadEvent::AgentMsg { item } | ThreadEvent::Thought { item } = event
+        {
             tx.execute(
                 "DELETE FROM thread_events WHERE thread_id = ?1 AND item_id = ?2 AND event_type = 'agent_delta'",
                 params![thread.as_str(), item.item_id.as_str()],
             )?;
         }
         tx.commit()?;
-        if let Some(item) = event.item_mut() {
-            item.ordinal = ordinal;
+        Ok(position)
+    }
+
+    fn capture_viewed_image<'a>(
+        &self,
+        thread: &ThreadId,
+        item: Option<&'a Item>,
+    ) -> StoreResult<Option<(&'a ItemId, ImageBytes)>> {
+        let Some(item) = item else { return Ok(None) };
+        let Some(path) = item.viewed_image() else {
+            return Ok(None);
+        };
+        if self
+            .item(thread, &item.item_id)?
+            .is_some_and(|old| old.viewed_image().is_some())
+        {
+            return Ok(None);
         }
-        Ok(seq)
+        match self
+            .thread_workspace(thread)
+            .and_then(|root| files::read_image_bytes(&root, path))
+        {
+            Ok(image) => Ok(Some((&item.item_id, image))),
+            Err(error) => {
+                tracing::debug!(%thread, item = %item.item_id, code = ?error.code, "viewed image unavailable");
+                Ok(None)
+            }
+        }
+    }
+
+    pub(crate) fn viewed_image(
+        &self,
+        thread: &ThreadId,
+        item: &ItemId,
+    ) -> StoreResult<Option<ImageBytes>> {
+        self.read_timeline(|reader| {
+            Ok(reader.0.query_row(
+                "SELECT mime_type, data FROM viewed_images WHERE thread_id = ?1 AND item_id = ?2",
+                params![thread.as_str(), item.as_str()],
+                |row| Ok(ImageBytes { mime_type: row.get(0)?, data: row.get(1)? }),
+            ).optional()?)
+        })
     }
 
     pub fn compact_item_events(

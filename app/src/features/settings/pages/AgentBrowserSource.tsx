@@ -78,7 +78,7 @@ function SourceDialog(props: { kind: CustomSource; env: string; candidates: stri
           placeholder={connected ? "http://127.0.0.1:9222" : title()} onEdit={edit} />
       </DialogField>
       <If when={!connected && props.candidates.length > 0}>
-        <Menu label={t("browser.detected")} width="wide"
+        <Menu label={t("browser.detected")} wide
           trigger={<MenuTrigger variant="picker" label={t("browser.detected")} testID="browser-detected" />}>
           <Each of={props.candidates} key={(path) => path}>
             {(path) => <MenuItem label={path()} onSelect={() => edit(path())} />}

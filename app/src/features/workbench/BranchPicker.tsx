@@ -303,7 +303,7 @@ export function BranchPopover(props: { thread: ThreadView; trigger: (ref: (view:
     }
   });
   return (
-    <Popover open={active() !== null} placement={fit().placement} margin={popoverMargin()} onOpenChange={open} trigger={props.trigger(room.ref)}>
+    <Popover open={active() !== null} placement={fit().placement} size="large" margin={popoverMargin()} onOpenChange={open} trigger={props.trigger(room.ref)}>
       <If when={active()}>
         {(checkout) => <Picker checkout={checkout()} anchored maxHeight={fit().height} close={close} />}
       </If>

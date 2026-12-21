@@ -38,18 +38,7 @@ impl ThreadPlan {
 
 impl Engine {
     pub(crate) fn thread_workspace(&self, thread_id: &ThreadId) -> Result<PathBuf, RpcError> {
-        let thread = self.store().thread(thread_id)?;
-        if thread.worktree_setup.is_some() {
-            return Err(ErrorCode::ThreadBusy.into());
-        }
-        if thread.worktree_removed {
-            return Err(RpcError::not_found("worktree", thread_id));
-        }
-        let project = self.store().project(&thread.project_id)?;
-        match thread.worktree_path {
-            Some(path) if !path.is_empty() => Ok(PathBuf::from(path)),
-            _ => Ok(PathBuf::from(project.workspace_root)),
-        }
+        self.store().thread_workspace(thread_id)
     }
 
     pub(crate) async fn discard_unused_side(&self, thread_id: &ThreadId) -> Result<(), RpcError> {

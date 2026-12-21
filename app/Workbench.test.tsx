@@ -639,7 +639,7 @@ test("where the panel would cover the chat it stays open only until the next out
   expect(app.shows("id:details-card")).toBe(true);
 });
 
-test("the chat yields room to the rail and the docked panel instead of running under them", async () => {
+test("the chat yields room to the rail and the docked panel while its scroll bar stays at the edge", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
   await app.waitFor("id:tools-expand", { timeout: 10000 });
   const box = (id: string) => {
@@ -647,7 +647,9 @@ test("the chat yields room to the rail and the docked panel instead of running u
     if (!found) throw new Error(`Missing ${id}`);
     return found;
   };
+  const edge = (id: string) => box(id).x + box(id).width;
   expect(box("composer-bar").x + box("composer-bar").width).toBeLessThanOrEqual(box("details-card").x);
+  expect(edge("conversation")).toBe(edge("main"));
   expect(box("details-files").width).toBe(28);
   await app.press("id:tools-expand");
   await app.waitFor("id:tools-panel");
@@ -655,6 +657,7 @@ test("the chat yields room to the rail and the docked panel instead of running u
   expect(app.shows("id:tools-panel")).toBe(true);
   expect(app.storage()["tools-expanded"]).toBe("1");
   expect(box("composer-bar").x + box("composer-bar").width).toBeLessThanOrEqual(box("tools-surface").x);
+  expect(edge("conversation")).toBe(edge("main"));
 });
 
 test("plan stays opt-in, usage limits live in the context meter, and older hidden rows keep their meaning", async () => {
