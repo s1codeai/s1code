@@ -71,6 +71,7 @@ import sidebarOn from "../../assets/icons/sidebar-on.svg";
 import steer from "../../assets/icons/steer.svg";
 import stop from "../../assets/icons/stop.svg";
 import subagents from "../../assets/icons/subagents.svg";
+import tag from "../../assets/icons/tag.svg";
 import terminal from "../../assets/icons/terminal.svg";
 import tool from "../../assets/icons/tool.svg";
 import trash from "../../assets/icons/trash.svg";
@@ -163,6 +164,7 @@ export const icons = {
   steer,
   stop,
   subagents,
+  tag,
   terminal,
   tool,
   trash,

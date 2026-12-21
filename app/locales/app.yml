@@ -8534,9 +8534,6 @@ issue.noLink:
   en: "This issue is no longer linked to the chat."
   zh-CN: "此议题已与当前对话解除关联。"
 
-issue.loading:
-  en: "Loading issue…"
-  zh-CN: "正在加载议题…"
 
 issue.changeState:
   en: "Change issue status"

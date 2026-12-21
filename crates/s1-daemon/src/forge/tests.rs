@@ -168,23 +168,37 @@ async fn a_large_patch_needs_one_panel_read_while_tool_output_remains_paged() {
         .unwrap();
     assert_eq!(panel.next_cursor, None);
     assert_eq!(panel.patch.as_deref().map(str::len), Some(patch.len()));
-    let tool = forge
-        .read_pull_request(
-            &repo,
-            number,
-            &ReadPullRequestInput {
-                target: Default::default(),
-                include: Some(vec![PullRequestReadSection::Diff]),
-                include_resolved: None,
-                cursor: None,
-            },
-        )
-        .await
-        .unwrap()
-        .diff
-        .unwrap();
+    let read = |cursor: Option<String>| {
+        let forge = &forge;
+        let repo = &repo;
+        async move {
+            forge
+                .read_pull_request(
+                    repo,
+                    number,
+                    &ReadPullRequestInput {
+                        target: Default::default(),
+                        include: Some(vec![PullRequestReadSection::Diff]),
+                        include_resolved: None,
+                        cursor,
+                    },
+                )
+                .await
+                .map(|result| result.diff.unwrap())
+        }
+    };
+    let tool = read(None).await.unwrap();
     assert_eq!(tool.patch.len(), 32_000);
-    assert_eq!(tool.next_cursor.as_deref(), Some("diff:32000"));
+    let cursor = tool.next_cursor.unwrap();
+    assert!(cursor.starts_with("diff:32000:"));
+    fixture["routes"]["GET /repos/s1-test/demo/pulls/1"] = json!({ "body": "+changed" });
+    fs::write(&state, serde_json::to_vec(&fixture).unwrap()).unwrap();
+    let next = read(Some(cursor)).await.unwrap();
+    assert_eq!(next.patch, patch[32_000..64_000]);
+    assert_eq!(
+        read(Some("diff:32000:00000000".into())).await.err(),
+        Some(Error::Invalid)
+    );
 }
 
 #[tokio::test]

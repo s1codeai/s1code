@@ -120,7 +120,7 @@ function chipLook(chip: HistoryChip, full: boolean): ChipLook {
     case "remote":
       return { icon: "cloud", tone: "3", text: full ? chip.name : chip.label, tip: chip.name };
     case "tag":
-      return { icon: "pin", tone: "3", text: chip.name, tip: t("history.tag", { name: chip.name }) };
+      return { icon: "tag", tone: "3", text: chip.name, tip: t("history.tag", { name: chip.name }) };
     case "pr": {
       const info = { state: chip.pr.state, isDraft: chip.pr.draft };
       const state = prState(info);

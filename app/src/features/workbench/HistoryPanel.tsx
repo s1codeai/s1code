@@ -128,9 +128,6 @@ function CommitDetail(props: {
     <View testID="history-detail" class="min-w-0 flex-row items-stretch">
       <LaneRail row={props.item.row} lanes={props.lanes} />
       <View class="min-w-0 flex-1 gap-1.5 pb-2.5 pl-1 pt-1">
-        <View class="pr-2">
-          <Txt weight="semibold">{info().subject || t("history.noMessage")}</Txt>
-        </View>
         <If when={body()}>
           {(text) => <View testID="history-message" class="pr-2"><Txt size="small" tone="2">{text()}</Txt></View>}
         </If>
