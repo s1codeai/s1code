@@ -242,7 +242,6 @@ function Strip(props: { overlay: boolean }) {
           </Each>
           <Menu
             label={t("workbench.openPanel")}
-            width="default"
             trigger={<MenuIconTrigger icon="plus" size={26} testID="workbench-add-trigger" />}
           >
             <LaunchItems testPrefix="add" />

@@ -20,6 +20,12 @@ function Trigger(props: { label: string; testID: string }) {
 
 const copy = {
   longValue: "An extremely long provider name that would never fit inside any menu row at all",
+  longLabel: "Move this chat to the workspace that holds every experiment from last spring",
+  long: "Long",
+  chinese: "中文",
+  chineseClose: "关闭",
+  chineseCloseAll: "全部关闭",
+  chineseLong: "把这个对话移到保存着去年春天所有实验记录与设计草稿的那个工作区里，并且保留它原来的标题、置顶状态、未读标记和全部子对话",
   aModelNameFarTooLongForItsRow: "A model name far too long for its row",
   askDetail: "Read-only runs freely, everything else asks first",
   askEveryTime: "Ask every time",
@@ -64,7 +70,7 @@ mount(() => (
   <Window id="main" title={t("app.title")} minSize={{ width: 360, height: 480 }}>
     <View class="h-full w-full gap-3 bg-background p-4">
       <View class="flex-row flex-wrap gap-2">
-        <Menu label={copy.separators} width="narrow" trigger={<Trigger label={copy.separators} testID="rules-menu" />}>
+        <Menu label={copy.separators} trigger={<Trigger label={copy.separators} testID="rules-menu" />}>
           <If when={false}><MenuItem label={copy.never} /></If>
           <MenuSeparator testID="rule-lead" />
           <MenuItem label={copy.close} testID="rules-first" />
@@ -73,23 +79,35 @@ mount(() => (
           <MenuItem label={copy.closeAll} testID="rules-last" />
           <MenuSeparator testID="rule-trail" />
         </Menu>
-        <Menu label={copy.linked} width="narrow" trigger={<Trigger label={copy.linked} testID="icons-menu" />}>
+        <Menu label={copy.linked} trigger={<Trigger label={copy.linked} testID="icons-menu" />}>
           <MenuItem label={copy.openOnGithub} icon="external" testID="icons-open" />
           <MenuItem label={copy.copyPrLink} icon="copy" testID="icons-copy" />
           <MenuSeparator />
           <MenuItem label={copy.unlink} testID="icons-unlink" />
         </Menu>
-        <Menu label={copy.plain} width="narrow" trigger={<Trigger label={copy.plain} testID="plain-menu" />}>
+        <Menu label={copy.plain} trigger={<Trigger label={copy.plain} testID="plain-menu" />}>
           <MenuItem label={copy.first} testID="plain-first" />
           <MenuItem label={copy.second} testID="plain-second" />
         </Menu>
-        <Menu label={copy.workspace} width="narrow" trigger={<Trigger label={copy.workspace} testID="value-menu" />}>
+        <Menu label={copy.workspace} trigger={<Trigger label={copy.workspace} testID="value-menu" />}>
           <SubMenu label={copy.defaultProvider} icon="agent" value={copy.longValue} testID="value-long">
             <MenuItem label={copy.fake} />
           </SubMenu>
           <SubMenu label={copy.defaultProvider} icon="agent" value={copy.fake} testID="value-short">
             <MenuItem label={copy.fake} />
           </SubMenu>
+        </Menu>
+        <Menu label={copy.long} trigger={<Trigger label={copy.long} testID="long-menu" />}>
+          <MenuItem label={copy.longLabel} testID="long-item" />
+          <MenuItem label={copy.first} testID="long-short" />
+          <MenuItem label={copy.unlink} hint={copy.manageLinkedPullRequests} testID="long-hint" />
+        </Menu>
+        <Menu label={copy.chinese} trigger={<Trigger label={copy.chinese} testID="chinese-menu" />}>
+          <MenuItem label={copy.chineseClose} testID="chinese-close" />
+          <MenuItem label={copy.chineseCloseAll} testID="chinese-close-all" />
+        </Menu>
+        <Menu label={copy.chinese} trigger={<Trigger label={copy.chinese} testID="chinese-long-menu" />}>
+          <MenuItem label={copy.chineseLong} testID="chinese-long" />
         </Menu>
         <ContextMenu trigger={<View testID="context-target" class="h-7 px-2"><Txt>{copy.context}</Txt></View>}>
           <MenuItem label={copy.manageLinkedPullRequests} testID="context-manage" />

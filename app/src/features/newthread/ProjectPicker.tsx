@@ -224,7 +224,7 @@ export function ProjectPicker(props: {
   const clearable = () => !props.scratch && props.project !== undefined;
   return (
     <View class={`group relative ${placeSlot}`}>
-      <Popover open={open()} placement={fit().placement} align="start" margin={popoverMargin()} onOpenChange={(value) => (value ? open.set(true) : close())}
+      <Popover open={open()} placement={fit().placement} align="start" size="large" margin={popoverMargin()} onOpenChange={(value) => (value ? open.set(true) : close())}
         onClose={() => {
           const run = afterClose;
           afterClose = undefined;
@@ -244,7 +244,7 @@ export function ProjectPicker(props: {
         </View>
       }>
         <If when={open()}>
-          <View class="w-[320px] max-w-full">
+          <View>
             <CommandPalette
               open
               anchored

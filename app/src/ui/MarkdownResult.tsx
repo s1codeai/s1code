@@ -37,10 +37,10 @@ export function CodeResult(props: { block: TextViewCodeBlock; small: boolean }) 
     <View class="group relative my-1 w-full" testID="code-block">
       {body()}
       <ResultActions raised title={title()} format="code" testID="code-block" text={() => props.block.code} preview={() => body(true)} pinned={options()}>
-        <Popover open={options()} onOpenChange={options.set} align="end" offset={5}
+        <Popover open={options()} onOpenChange={options.set} align="end" size="small" offset={5}
           trigger={<IconButton opensPopup testID="code-block-options" label={t("result.codeOptions")} icon="preferences"
             size={24} iconSize={14} selected={options()} />}>
-          <View class="min-w-[182px] gap-3 px-3 py-2.5">
+          <View class="gap-3 px-3 py-2.5">
             <View class="flex-row items-center gap-5">
               <Txt grow>{t("files.wrap")}</Txt>
               <Switch testID="code-block-wrap" label={t("files.wrap")} checked={wrap()} onChange={wrap.set} />

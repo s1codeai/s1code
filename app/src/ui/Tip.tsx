@@ -2,7 +2,7 @@ import { cleanup, context, signal, View, type JSX, type Signal } from "nsh";
 import { watch } from "../lib/reactive";
 import { Tooltip as BaseTooltip } from "nsh/base";
 import { Kbd } from "./Kbd";
-import { hoverMargin, hoverWidth } from "./layout";
+import { hoverMargin, hoverWidth, panelWidth, type PanelSize } from "./layout";
 import { popupFade, popupStart } from "./motion";
 import { Txt, type TxtSize } from "./Txt";
 import { hintSurface, type Tone } from "./styles";
@@ -123,10 +123,10 @@ export function HintText(props: { label: string; detail?: string; small?: boolea
   );
 }
 
-export function HintPanel(props: { placement?: "top" | "left"; align?: "start" | "center" | "end"; width: number; children: JSX.Element }) {
+export function HintPanel(props: { placement?: "top" | "left"; align?: "start" | "center" | "end"; size: PanelSize; children: JSX.Element }) {
   return (
     <BaseTooltip placement={props.placement ?? "left"} align={props.align ?? "start"} offset={12} margin={hoverMargin()} delay={300}
-      class={`rounded-(--radius-card) ${hintSurface} p-2 ${popupFade}`} style={{ width: hoverWidth(props.width) }}
+      class={`rounded-(--radius-card) ${hintSurface} p-2 ${popupFade}`} style={{ width: panelWidth(props.size) }}
       startingClass={popupStart()}>
       {props.children}
     </BaseTooltip>
@@ -137,7 +137,7 @@ export type HoverCardProps = {
   open: boolean;
   trigger: JSX.Element;
   content: () => JSX.Element;
-  width?: number;
+  size?: PanelSize;
   dense?: boolean;
   compact?: boolean;
   placement?: "left" | "right";
@@ -158,7 +158,7 @@ export function HoverCardTip(props: Omit<HoverCardProps, "trigger"> & { suppress
       delay={props.compact ? 0 : 500}
       class={`${hintSurface} ${popup()} px-2.5 ${popupFade}`}
       classList={{ hidden: props.suppressed === true, "py-1": props.dense === true, "py-1.5": !props.dense }}
-      style={{ maxWidth: hoverWidth(), width: props.width ? hoverWidth(props.width) : undefined }}
+      style={{ maxWidth: hoverWidth(), width: props.size ? panelWidth(props.size) : undefined }}
       startingClass={popupStart()}
     >
       <If when={props.open}>{props.content()}</If>

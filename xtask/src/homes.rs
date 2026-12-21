@@ -526,6 +526,15 @@ const HOMES: &[Home] = &[
         fix: "a button that opens a menu or popover does not scale on press (T3 skips aria-haspopup): pass opensPopup (docs/FRONTEND.md §7)",
     },
     Home {
+        name: "popup-width",
+        pattern: r"\bhoverWidth\(|<(?:Popover|InteractiveHoverCard)\b(?:(?!</(?:Popover|InteractiveHoverCard)>)[\s\S])*?(?:(?<![\w-])w-\[\d{3}px\]|\bwidth:\s*(?:Math\.min\(\s*)?\d{3}\b)",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/"],
+        fix: "popup panels take a width tier: pass size=\"small\" | \"medium\" | \"large\" to Popover, InteractiveHoverCard, HintPanel or HoverCard (panelWidths in app/src/ui/layout.ts); menus fit their content (docs/FRONTEND.md §7)",
+    },
+    Home {
         name: "capsule-controls",
         pattern: r"\bCapsuleControls\.Provider\b",
         scan: APP,
@@ -1714,6 +1723,16 @@ mod tests {
                 "popup-trigger-press",
                 "<Menu label={l} trigger={(ref) => <Button size=\"small\" label=\"\" />}>",
                 "<ContextMenu trigger={<Button label=\"a\" />}>",
+            ),
+            (
+                "popup-width",
+                "<Popover open={open()} onOpenChange={open.set}>\n  <View class=\"w-[260px] gap-2 p-3\" />\n</Popover>",
+                "<Popover open={open()} size=\"medium\" onOpenChange={open.set}>\n  <View class=\"min-w-0 max-w-[96px] gap-2 p-3\" />\n</Popover>",
+            ),
+            (
+                "popup-width",
+                "<View class=\"gap-1 p-3\" style={{ width: hoverWidth(320) }} />",
+                "<InteractiveHoverCard label={label} size=\"large\" trigger={mark}>{() => <View class=\"gap-1 p-3\" />}</InteractiveHoverCard>",
             ),
             (
                 "link-cursor-use",

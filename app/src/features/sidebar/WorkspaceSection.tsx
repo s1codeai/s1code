@@ -319,7 +319,8 @@ function GroupNewChat(props: { group: ProjectGroupView; id: string; onOpenChange
               testID={`workspace-new-on-${project().envId}`}
               leading={<EnvIndicator envId={project().envId} />}
               label={environmentName(environmentOf(project().envId), project().envId)}
-              description={shortPath(project().workspaceRoot)}
+              path={shortPath(project().workspaceRoot)}
+              hint={project().workspaceRoot}
               checkable
               checked={project().envId === preferred().envId}
               disabled={!isOnline(project().envId)}
@@ -373,7 +374,6 @@ function Workspace(props: { group: ProjectGroupView }) {
           <Menu
             label={t("settings.workspace.more")}
             align="start"
-            width="narrow"
             onOpenChange={(open) => menuOpen.set(open)}
             trigger={<MenuIconTrigger icon="more" variant="row" testID={`workspace-more-menu-${id()}`} />}
           >

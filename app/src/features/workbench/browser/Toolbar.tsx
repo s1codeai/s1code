@@ -113,7 +113,7 @@ export function Toolbar(props: Props) {
       </If>
       <If when={!tiny() && (!pending() || picking())}>
         <View class="mx-0.5 h-4 w-px shrink-0 bg-line-2" />
-        <Menu label={t("browser.devices")} align="end" width="narrow"
+        <Menu label={t("browser.devices")} align="end"
           trigger={<MenuIconTrigger icon="laptop" active={viewport() !== "fill"} testID="browser-viewport" />}>
           {viewports()}
         </Menu>
@@ -131,16 +131,16 @@ export function Toolbar(props: Props) {
         </If>
         <MenuItem label={t("browser.private")} icon="web" testID="browser-open-incognito" onSelect={() => newBrowser(feed.pane, "", true)} />
         <If when={tiny() || (pending() && !picking())}>
-          <SubMenu label={t("browser.devices")} icon="laptop" testID="browser-devices-more" width="narrow">{viewports()}</SubMenu>
+          <SubMenu label={t("browser.devices")} icon="laptop" testID="browser-devices-more">{viewports()}</SubMenu>
           <MenuItem icon="terminal" label={t("browser.tools")} testID="browser-devtools-more" disabled={empty()} onSelect={props.toggleDebug} />
         </If>
-        <SubMenu label={t("browser.appearance")} width="narrow">
+        <SubMenu label={t("browser.appearance")}>
           <Each of={appearanceOptions()} key={(option) => option.value}>
             {(option) => <MenuItem label={option().label} checkable checked={page().appearance === option().value} disabled={editing()}
               onSelect={() => feed.patch({ appearance: option().value })} />}
           </Each>
         </SubMenu>
-        <SubMenu label={t("browser.zoom")} value={`${level()}%`} testID="browser-zoom" width="narrow">
+        <SubMenu label={t("browser.zoom")} value={`${level()}%`} testID="browser-zoom">
           <MenuItem label={t("browser.zoomIn")} disabled={editing() || level() === zoomLevels.at(-1)} closeOnSelect={false} onSelect={() => zoom(1)} />
           <MenuItem label={t("browser.zoomOut")} disabled={editing() || level() === zoomLevels[0]} closeOnSelect={false} onSelect={() => zoom(-1)} />
           <MenuItem label={t("browser.resetZoom")} disabled={editing() || level() === 100} onSelect={() => resize(viewport(), 100)} />

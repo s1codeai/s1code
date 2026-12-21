@@ -7,7 +7,7 @@ import { Button } from "../../ui/Button";
 import { Chip } from "../../ui/Chip";
 import { InteractiveHoverCard } from "../../ui/InteractiveHoverCard";
 import { UpdateMark } from "../../ui/UpdateMark";
-import { hoverWidth, isNarrow } from "../../ui/layout";
+import { isNarrow } from "../../ui/layout";
 import { LevelBar } from "../../ui/ContextBar";
 import { Pop } from "../../ui/motion";
 import { floating, pressScale } from "../../ui/styles";
@@ -69,7 +69,7 @@ function ProgressDetails(props: { height?: number; run: UpdateRunView; label: st
   const ready = () => props.run.phase === "ready";
   const notes = () => ready() ? updates().appNotes?.trim() || undefined : undefined;
   return (
-    <View class="gap-3 p-3.5" style={{ width: hoverWidth(320), maxHeight: props.height }} testID="updates-progress-popover">
+    <View class="gap-3 p-3.5" style={{ maxHeight: props.height }} testID="updates-progress-popover">
       <If when={ready()} else={
         <View class="min-w-0 flex-row items-center gap-2">
           <Txt weight="semibold" grow lines={1} testID={appLine() ? "updates-app-progress" : undefined}>{appLine() ?? props.label}</Txt>
@@ -166,6 +166,7 @@ function UpdateControl() {
       <View testID={phase() === "ready" ? "updates-ready" : undefined}>
         <InteractiveHoverCard
           label={active() ? detail() : action().label}
+          size="large"
           testID="sidebar-updates"
           cardID="updates-card"
           placement="top"

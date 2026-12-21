@@ -1,7 +1,7 @@
 import { View, type JSX } from "nsh";
 import { FailureMark, failureSlot, pressing } from "./failure";
 import { Icon } from "./Icon";
-import { Menu, MenuItem, MenuNote, MenuSeparator } from "./Menu";
+import { fitMenuToTrigger, Menu, MenuItem, MenuNote, MenuSeparator } from "./Menu";
 import { Txt } from "./Txt";
 import { focusRing } from "./styles";
 
@@ -26,9 +26,11 @@ export type SelectProps<V extends string = string> = {
 };
 
 export function SelectTrigger(props: { text: string; leading?: () => JSX.Element; testID?: string; disabled?: boolean }) {
+  const fit = fitMenuToTrigger();
   return (
     <View
       testID={props.testID}
+      onLayout={({ bounds }) => fit(bounds.size.width)}
       role={props.disabled === true ? "button" : undefined}
       accessibilityState={props.disabled === true ? { disabled: true } : undefined}
       class={`group h-[26px] max-w-[240px] shrink-0 flex-row items-center gap-1.5 rounded-(--radius-row) border border-line-2 bg-raised pr-[7px] pl-[9px] ${focusRing}`}
@@ -58,7 +60,7 @@ export function Select<V extends string>(props: SelectProps<V>) {
       <Menu
         label={props.label}
         align="end"
-        width={explained() ? "wide" : "narrow"}
+        wide={explained()}
         trigger={<SelectTrigger text={text()} leading={current()?.leading} testID={props.testID} />}
       >
         <Each of={props.options} key={(option) => option.value}>

@@ -31,7 +31,7 @@ export function PermissionMenu(props: PermissionMenuProps) {
         label={t("composer.permission")}
         align="end"
         placement="top"
-        width="wide"
+        wide
         trigger={
           <MenuIconTrigger
             testID="permission-menu"

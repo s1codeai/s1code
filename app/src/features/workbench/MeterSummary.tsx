@@ -113,7 +113,7 @@ function ContextRow(props: { thread: ThreadView }) {
   const breakdown = () => {
     const shown = report();
     if (!shown) return share() === null ? <Tip label={t("tools.noContext")} placement="left" /> : undefined;
-    return isNarrow() ? undefined : <HintPanel width={232}><ContextBreakdown report={shown} /></HintPanel>;
+    return isNarrow() ? undefined : <HintPanel size="small"><ContextBreakdown report={shown} /></HintPanel>;
   };
   return (
     <>

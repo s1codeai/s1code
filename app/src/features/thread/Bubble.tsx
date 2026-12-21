@@ -55,6 +55,7 @@ function SelectionChip(props: { segment: Extract<MessageSegment, { kind: "contex
   return (
     <Popover
       open={open()}
+      size="medium"
       onOpenChange={(value) => open.set(value)}
       trigger={<Mention
         kind={kind()}
@@ -64,7 +65,7 @@ function SelectionChip(props: { segment: Extract<MessageSegment, { kind: "contex
         testID="selection-context-chip"
       />}
     >
-      <View class="w-[260px] gap-2 p-3" testID="selection-context-preview">
+      <View class="gap-2 p-3" testID="selection-context-preview">
         <Txt tone="1" size="small">{terminal() ? terminalTitle(props.record.title) : props.record.title}</Txt>
         <If when={props.record.range || lines()}>
           {(range) => <Txt tone="3" size="small">{review() ? reviewContextLabel(range()) : range()}</Txt>}

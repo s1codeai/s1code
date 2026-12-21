@@ -57,7 +57,7 @@ function LocalDetails() {
           </View>
         }
       >
-        <Menu label={t("remote.more")} align="end" width="narrow"
+        <Menu label={t("remote.more")} align="end"
           trigger={<MenuIconTrigger icon="more" size={26} iconSize={14} label={t("remote.more")} testID="env-local-menu" />}>
           <MenuItem
             icon="refresh"

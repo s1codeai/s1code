@@ -144,7 +144,7 @@ function MachineMenu(props: { envId: string; onChoose: (envId: string) => void; 
   const machines = () => [...environments()].sort((a, b) => Number(online(b)) - Number(online(a)));
   const items = (): CommandItem[] => machines().map((env) => ({ id: env.envId, label: machineName(env), disabled: !online(env), checked: env.envId === props.envId }));
   return (
-    <Popover open={open()} placement="bottom" align="end" margin={popoverMargin()} onOpenChange={(value) => { open.set(value); query.set(""); }}
+    <Popover open={open()} placement="bottom" align="end" size="medium" margin={popoverMargin()} onOpenChange={(value) => { open.set(value); query.set(""); }}
       onClose={() => {
         if (!pairing) return;
         pairing = false;
@@ -158,7 +158,7 @@ function MachineMenu(props: { envId: string; onChoose: (envId: string) => void; 
       </View>
     }>
       <If when={open()}>
-        <View class="w-[260px] max-w-full">
+        <View>
           <CommandPalette open anchored testID="add-project-machines" listTestID="add-project-machine-list" items={items()} query={query()}
             placeholder={t("addProject.searchMachines")} accessibilityLabel={t("addProject.machine")}
             empty={<Txt tone="3">{t("new.noMatchingMachines")}</Txt>}

@@ -19,7 +19,8 @@ test("separators without an item on both sides collapse", async () => {
   const first = box(app, "id:rules-first");
   expect(first.y - (trigger.y + trigger.height)).toBe(6 + 1 + 4);
   const last = box(app, "id:rules-last");
-  expect(last.y - (first.y + first.height)).toBe(11);
+  expect(first.height).toBe(28);
+  expect(last.y - (first.y + first.height)).toBe(4 + 1 + 4);
 });
 
 test("items without an icon line up with icon items and plain menus stay flush", async () => {
@@ -31,7 +32,52 @@ test("items without an icon line up with icon items and plain menus stay flush",
   await app.waitFor("id:icons-unlink", { state: "gone" });
   await app.press("id:plain-menu");
   await app.waitFor("id:plain-first");
-  expect(box(app, "id:plain-first >> text:First").x - box(app, "id:plain-first").x).toBe(9);
+  expect(box(app, "id:plain-first >> text:First").x - box(app, "id:plain-first").x).toBe(8);
+});
+
+const inner = (outer: number) => outer - 2 * 5;
+
+test("menus fit their content between 160 and 320 wide", async () => {
+  const app = await harness();
+  await app.press("id:plain-menu");
+  await app.waitFor("id:plain-first");
+  expect(box(app, "id:plain-first").width).toBe(inner(160));
+  await app.keyboard.press("escape");
+  await app.waitFor("id:plain-first", { state: "gone" });
+  await app.rightClick("id:context-target");
+  await app.waitFor("id:context-manage");
+  const row = box(app, "id:context-manage");
+  expect(row.width).toBeGreaterThan(inner(160));
+  expect(row.width).toBeLessThan(inner(320));
+});
+
+test("a label past 320 stays on one line and shows in full on hover", async () => {
+  const app = await open("./MenuHarness.tsx", { reducedMotion: true, platform: "macos", width: 1000, height: 720, storage: {}, clock: {} });
+  await app.press("id:long-menu");
+  await app.waitFor("id:long-item");
+  expect(box(app, "id:long-item").width).toBe(inner(320));
+  expect(box(app, "id:long-short").width).toBe(inner(320));
+  expect(box(app, "id:long-item").height).toBe(28);
+  await app.hover("id:long-short");
+  await app.clock!.runFor(1200);
+  expect(app.count("id:hint-text")).toBe(0);
+  await app.hover("id:long-item");
+  await app.waitFor("id:hint-text >> text:Move this chat to the workspace that holds every experiment from last spring");
+  await app.hover("id:long-hint");
+  await app.waitFor("id:hint-text >> text:Manage linked pull requests");
+});
+
+test("Chinese labels follow the same widths", async () => {
+  const app = await harness();
+  await app.press("id:chinese-menu");
+  await app.waitFor("id:chinese-close-all");
+  expect(box(app, "id:chinese-close-all").width).toBe(inner(160));
+  await app.keyboard.press("escape");
+  await app.waitFor("id:chinese-close-all", { state: "gone" });
+  await app.press("id:chinese-long-menu");
+  await app.waitFor("id:chinese-long");
+  expect(box(app, "id:chinese-long").width).toBe(inner(320));
+  expect(box(app, "id:chinese-long").height).toBe(28);
 });
 
 test("a long submenu value shrinks while the label and chevron stay inside the row", async () => {
@@ -43,29 +89,31 @@ test("a long submenu value shrinks while the label and chevron stay inside the r
   expect(label.width).toBe(box(app, "id:value-short >> text:Default provider").width);
   const value = box(app, "id:value-long >> text:An extremely long provider name that would never fit inside any menu row at all");
   expect(value.x).toBeGreaterThan(label.x + label.width);
-  expect(value.x + value.width).toBeLessThanOrEqual(row.x + row.width - 9 - 12);
-  expect(row.width).toBe(220);
+  expect(value.x - (label.x + label.width)).toBeGreaterThanOrEqual(16);
+  expect(value.x + value.width).toBeLessThanOrEqual(row.x + row.width - 8 - 12);
+  expect(row.width).toBe(inner(320));
 });
 
-test("context menus share the narrow width and keep a long action on one line", async () => {
+test("context menus fit their content and keep a long action on one line", async () => {
   const app = await harness();
   await app.rightClick("id:context-target");
   await app.waitFor("id:context-manage");
-  expect(box(app, "id:context-manage").width).toBe(220);
+  const label = box(app, "id:context-manage >> text:Manage linked pull requests");
+  expect(box(app, "id:context-manage").width).toBe(label.width + 2 * 8);
   expect(box(app, "id:context-manage >> text:Manage linked pull requests").height).toBe(18);
 });
 
-test("selects widen for descriptions and show inherited values on a second line", async () => {
+test("selects widen for descriptions, never get narrower than their trigger and show inherited values on a second line", async () => {
   const app = await harness();
   await app.press("id:select-explained");
   await app.waitFor("id:select-explained-ask");
-  expect(box(app, "id:select-explained-ask").width).toBe(330);
+  expect(box(app, "id:select-explained-ask").width).toBe(inner(320));
   await app.keyboard.press("escape");
   await app.waitFor("id:select-explained-ask", { state: "gone" });
   expect(app.shows("id:select-inherited >> text:Default · Squash and merge")).toBe(true);
   await app.press("id:select-inherited");
   await app.waitFor("id:select-inherited-inherit");
-  expect(box(app, "id:select-inherited-inherit").width).toBe(220);
+  expect(box(app, "id:select-inherited-inherit").width).toBe(inner(box(app, "id:select-inherited").width));
   expect(app.shows("id:select-inherited-inherit >> text:Use default")).toBe(true);
   expect(app.shows("id:select-inherited-inherit >> text:Squash and merge")).toBe(true);
 });

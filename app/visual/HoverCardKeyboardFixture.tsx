@@ -10,7 +10,7 @@ export default function HoverCardKeyboardFixture() {
   const focused = signal(false);
   return (
     <View class="h-full w-full items-center justify-center">
-      <InteractiveHoverCard testID="keyboard-card" label={t("usage.context")} trigger={<Txt>{t("usage.context")}</Txt>}>
+      <InteractiveHoverCard testID="keyboard-card" label={t("usage.context")} size="small" trigger={<Txt>{t("usage.context")}</Txt>}>
         {(close, first) => (
           <View class="p-1" onFocusIn={() => focused.set(true)} onFocusOut={() => focused.set(false)}>
             <Pressable shape="row" label={t("usage.context")} testID="keyboard-card-action" buttonRef={first}
