@@ -641,6 +641,12 @@ pub struct WorkspaceImageContent {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ViewedImageParams {
+    pub thread_id: ThreadId,
+    pub item_id: ItemId,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ToolOutputImageParams {
     pub thread_id: ThreadId,
     pub item_id: ItemId,
@@ -938,6 +944,7 @@ op_table! {
     WorkspaceSearchQuery = "workspace.search": WorkspaceSearchParams => WorkspaceSearch;
     WorkspaceFileRead = "workspace.file.read": WorkspaceFileParams => WorkspaceFileContent, content;
     WorkspaceImageRead = "workspace.image.read": WorkspaceFileParams => WorkspaceImageContent, content;
+    ViewedImageRead = "tool.viewed.image.read": ViewedImageParams => WorkspaceImageContent;
     ToolOutputImageRead = "tool.output.image.read": ToolOutputImageParams => WorkspaceImageContent;
     EditorList = "editor.list": Empty => Vec<EditorInfo>;
     EditorOpen = "editor.open": EditorOpenParams => Empty;

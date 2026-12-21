@@ -9,6 +9,7 @@ type Shown = { key: string; url: string | null | undefined };
 
 type ImageTarget =
   | (ThreadRef & { kind: "workspace"; path: string; revision?: string })
+  | (ThreadRef & { kind: "viewed"; itemId: string })
   | (ThreadRef & { kind: "tool"; itemId: string; index: number; updatedAt: number })
   | { kind: "attachment"; envId: string; threadId: string | null; id: string };
 
@@ -16,6 +17,7 @@ function imageKey(target: ImageTarget) {
   const { kind, envId, threadId } = target;
   switch (target.kind) {
     case "attachment": return Client.attachmentImageKey(envId, threadId, target.id);
+    case "viewed": return JSON.stringify([kind, envId, threadId, target.itemId]);
     case "tool": return JSON.stringify([kind, envId, threadId, target.itemId, target.index, target.updatedAt]);
     case "workspace": {
       const thread = isHostPath(target.path) ? undefined : threadOf(target.threadId, envId);
@@ -27,6 +29,7 @@ function imageKey(target: ImageTarget) {
 function readImage(target: ImageTarget, key: string) {
   switch (target.kind) {
     case "attachment": return Client.attachmentImageRead(target.envId, target.threadId, target.id, key);
+    case "viewed": return Client.viewedImageRead(target.envId, target.threadId, target.itemId, key);
     case "tool": return Client.toolOutputImageRead(target.envId, target.threadId, target.itemId, target.index, key);
     case "workspace": return Client.workspaceImageRead(target.envId, target.threadId, target.path, key);
   }

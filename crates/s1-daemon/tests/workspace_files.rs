@@ -8,8 +8,9 @@ use s1_daemon::store::Store;
 use s1_protocol::ErrorCode;
 use s1_protocol::ids::ThreadId;
 use s1_protocol::ops::{
-    ProjectCreate, ProjectCreateParams, ThreadCreate, ThreadCreateParams, WorkspaceEntriesList,
-    WorkspaceFileParams, WorkspaceFileRead, WorkspaceImageRead,
+    ProjectCreate, ProjectCreateParams, ThreadCreate, ThreadCreateParams, ViewedImageParams,
+    ViewedImageRead, WorkspaceEntriesList, WorkspaceFileParams, WorkspaceFileRead,
+    WorkspaceImageRead,
 };
 use s1_protocol::platform::canonicalize;
 use s1_protocol::workbench::WorkspaceEntriesParams;
@@ -310,4 +311,124 @@ async fn invalid_traversal_path_returns_invalid_params() {
             .unwrap_err();
         assert_eq!(err.code, ErrorCode::InvalidParams);
     }
+}
+
+fn viewed_image(status: s1_protocol::item::ItemStatus) -> s1_protocol::item::Item {
+    use s1_protocol::ids::TurnId;
+    use s1_protocol::item::{ActionCode, Item, ItemBody};
+
+    Item::new(
+        TurnId::new(),
+        status,
+        ItemBody::Generic {
+            action: ActionCode::Read,
+            tool: "view_image".into(),
+            target: Some("shot.png".into()),
+            result: None,
+            viewed_image_path: Some("shot.png".into()),
+        },
+        1,
+    )
+}
+
+#[tokio::test]
+async fn viewed_images_preserve_each_completed_view_until_thread_deletion() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use s1_protocol::event::ThreadEvent;
+    use s1_protocol::item::{Item, ItemStatus};
+
+    let h = setup().await;
+    let thread = create_thread(&h).await.thread_id;
+    let worktree = tempfile::tempdir().unwrap();
+    h.store
+        .set_worktree(&thread, worktree.path().to_str().unwrap(), None)
+        .unwrap();
+    let path = worktree.path().join("shot.png");
+    let append = |item: &Item| {
+        h.store
+            .append(&thread, &ThreadEvent::for_item(item.clone()), 1)
+            .unwrap()
+    };
+    let read = |item: &Item| {
+        let client = &h.client;
+        let params = ViewedImageParams {
+            thread_id: thread.clone(),
+            item_id: item.item_id.clone(),
+        };
+        async move { client.request::<ViewedImageRead>(&params).await }
+    };
+
+    std::fs::write(&path, b"pending").unwrap();
+    let mut first = viewed_image(ItemStatus::Running);
+    append(&first);
+    std::fs::write(&path, b"first").unwrap();
+    first.status = ItemStatus::Completed;
+    append(&first);
+    std::fs::write(&path, b"second").unwrap();
+    let second = viewed_image(ItemStatus::Completed);
+    append(&second);
+    append(&first);
+    for (item, bytes) in [(&first, "first"), (&second, "second")] {
+        let image = read(item).await.unwrap();
+        assert_eq!(image.mime_type, "image/png");
+        assert_eq!(
+            STANDARD.decode(image.data_base64).unwrap(),
+            bytes.as_bytes()
+        );
+    }
+    std::fs::remove_file(path).unwrap();
+    assert!(read(&first).await.is_ok());
+    h.store.delete_thread(&thread).unwrap();
+    assert_eq!(read(&first).await.unwrap_err().code, ErrorCode::NotFound);
+}
+
+#[tokio::test]
+async fn viewed_image_without_snapshot_uses_the_current_file_only_for_a_successful_view() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use s1_protocol::attachment::MAX_IMAGE_BYTES;
+    use s1_protocol::event::ThreadEvent;
+    use s1_protocol::item::ItemStatus;
+
+    let h = setup().await;
+    let thread = create_thread(&h).await.thread_id;
+    let path = h.project_dir.path().join("shot.png");
+    std::fs::File::create(&path)
+        .unwrap()
+        .set_len(MAX_IMAGE_BYTES + 1)
+        .unwrap();
+    let item = viewed_image(ItemStatus::Completed);
+    let mut params = ViewedImageParams {
+        thread_id: thread.clone(),
+        item_id: item.item_id.clone(),
+    };
+    let event = ThreadEvent::for_item(item);
+    h.store.append(&thread, &event, 1).unwrap();
+    std::fs::write(&path, b"replacement").unwrap();
+    h.store.append(&thread, &event, 2).unwrap();
+    std::fs::write(&path, b"current").unwrap();
+    let image = h.client.request::<ViewedImageRead>(&params).await.unwrap();
+    assert_eq!(STANDARD.decode(image.data_base64).unwrap(), b"current");
+    params.thread_id = create_thread(&h).await.thread_id;
+    assert_eq!(
+        h.client
+            .request::<ViewedImageRead>(&params)
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::NotFound
+    );
+    let failed = viewed_image(ItemStatus::Failed);
+    params.thread_id = thread.clone();
+    params.item_id = failed.item_id.clone();
+    h.store
+        .append(&thread, &ThreadEvent::for_item(failed), 3)
+        .unwrap();
+    assert_eq!(
+        h.client
+            .request::<ViewedImageRead>(&params)
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::NotFound
+    );
 }

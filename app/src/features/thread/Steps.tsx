@@ -153,7 +153,7 @@ function ReadResult(props: { value: ItemView }) {
   );
 }
 
-type ImageSource = { path: string } | { itemId: string; index: number; updatedAt: number };
+type ImageSource = { itemId: string } | { itemId: string; index: number; updatedAt: number };
 
 function OutputImage(props: { source: ImageSource; label: string; description?: string; testID: string; thumbnail?: boolean }) {
   const scope = ThreadScopeContext();
@@ -162,8 +162,8 @@ function OutputImage(props: { source: ImageSource; label: string; description?: 
     const envId = scope.envId();
     if (!threadId || !envId) return null;
     const source = props.source;
-    return "path" in source ? { kind: "workspace", envId, threadId, path: source.path }
-      : { kind: "tool", envId, threadId, ...source };
+    return "index" in source ? { kind: "tool", envId, threadId, ...source }
+      : { kind: "viewed", envId, threadId, itemId: source.itemId };
   });
 
   return (
@@ -187,10 +187,10 @@ function OutputImage(props: { source: ImageSource; label: string; description?: 
   );
 }
 
-function ViewedImage(props: { path: string; thumbnail?: boolean }) {
+function ViewedImage(props: { itemId: string; path: string; thumbnail?: boolean }) {
   return (
     <OutputImage
-      source={{ path: props.path }}
+      source={{ itemId: props.itemId }}
       label={props.path}
       testID={props.thumbnail ? "viewed-image-thumbnail" : "viewed-image"}
       thumbnail={props.thumbnail}
@@ -200,16 +200,16 @@ function ViewedImage(props: { path: string; thumbnail?: boolean }) {
 
 function FoldedImages(props: { items: ItemView[]; rowKey: string }) {
   const scope = ThreadScopeContext();
-  const paths = computed(() => [...new Set(props.items.flatMap(item => item.viewedImage ? [item.viewedImage] : []))]);
+  const views = computed(() => props.items.flatMap(({ itemId, viewedImage }) => viewedImage ? [{ itemId, path: viewedImage }] : []));
   const sources = computed(() => props.items.flatMap(({ itemId, updatedAt, images }) =>
     images.map((image, index) => ({ itemId, updatedAt, index, mimeType: image.mimeType }))));
   const key = () => `images:${props.rowKey}`;
   const open = () => isExpanded(scope.threadId(), key());
   return (
     <>
-      <If when={paths().length > 0}>
+      <If when={views().length > 0}>
         <Scroll horizontal class="mt-1 max-h-[160px] w-full" contentClass="flex-row gap-2" scrollbar={false}>
-          <Each of={paths()}>{(path) => <ViewedImage path={path()} thumbnail />}</Each>
+          <Each of={views()} key={(view) => view.itemId}>{(view) => <ViewedImage itemId={view().itemId} path={view().path} thumbnail />}</Each>
         </Scroll>
       </If>
       <If when={sources().length > 0}>
@@ -386,7 +386,7 @@ export function StepDetail(props: { value: ItemView; withCommand?: boolean }) {
             onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread())} resolveImage={threadImageResolver(scope.envId(), scope.threadId())} />
         </If>
         <If when={kind() === "plan"}><DetailFrame testID="tool-tasks"><PlanList value={props.value} table /></DetailFrame></If>
-        <If when={props.value.viewedImage}>{(path) => <ViewedImage path={path()} />}</If>
+        <If when={props.value.viewedImage}>{(path) => <ViewedImage itemId={props.value.itemId} path={path()} />}</If>
         <If when={kind() === "readSearch" && (props.value.preview || props.value.locations.length > 0)}>
           <ReadResult value={props.value} />
         </If>
