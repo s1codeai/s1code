@@ -120,7 +120,7 @@ function usePullRequestAction(props: Target & { onChanged?: () => void }, refres
   function verified(panel: PullRequestPanelView) {
     const outcome = state();
     if (!outcome || (outcome !== "verify" && outcome !== "queued" && outcome !== "changed")) return;
-    if (panel.state === "open" && outcome === "queued" && panel.inMergeQueue !== false) return;
+    if (panel.state === "open" && outcome === "queued" && panel.inMergeQueue == null) return;
     setWriteState(key(), "completed");
   }
   return { state, target, blocked, writable, run, verified };
@@ -163,7 +163,7 @@ export function usePullRequestDecisions(props: Target & { onChanged?: () => void
   const action = usePullRequestAction(props, () => refresh(false));
   const refreshing = () => detail.refreshing() || stackData.loading();
   watch(() => !refreshing() ? panel() : undefined, (value) => {
-    if (value && !detail.readFailed?.() && !stackData.error() && (verifying() || value.state !== "open")) action.verified(value);
+    if (value && !detail.readFailed?.() && !stackData.error() && (verifying() || value.state !== "open" || value.inMergeQueue === true)) action.verified(value);
     if (!refreshing()) verifying.set(false);
   });
 
