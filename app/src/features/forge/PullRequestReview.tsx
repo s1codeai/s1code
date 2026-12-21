@@ -473,7 +473,10 @@ export function usePullRequestReview(options: {
         const reply = await apply(target, head, removed, false);
         if (reply.error) return reply;
       }
-      return added.length ? apply(target, head, added, true) : {};
+      if (!added.length) return {};
+      const reply = await apply(target, head, added, true);
+      if (reply.error && removed.length) detail.refresh();
+      return reply;
     });
 
   return {

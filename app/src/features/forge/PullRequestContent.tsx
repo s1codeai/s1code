@@ -78,7 +78,7 @@ function CheckRow(props: { check: Check; onFix?: (check: Check) => void; duratio
     if (props.duration !== undefined) return formatDuration(props.duration);
     return props.check.status === "failure" || props.check.status === "success" ? "" : state();
   };
-  return <ListItem label={props.check.name} focusable={false}
+  return <ListItem label={props.check.name} focusable={!!fix() || !!props.check.url}
     leading={<Icon name={appearance().icon} size={14} tone={appearance().tone} />}
     tooltip={<Tip label={props.check.name} detail={detail()} />} actionsOverlay
     trailingLabel={<View class="items-end" classList={{ "min-w-16": !!fix() }}>

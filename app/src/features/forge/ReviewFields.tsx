@@ -36,7 +36,7 @@ export function ReviewEdit(props: {
         testID={`${props.testID}-edit`} onPress={() => draft.set(props.value)} />
     </View>
   </If>;
-  return <If when={draft() !== null} else={
+  return <If when={draft() !== null && (!props.scope || !submit.busy())} else={
     <If when={props.section} else={
       <View class={props.multiline ? "gap-1" : "group min-h-6 min-w-0 flex-row items-center gap-1"}>
         <If when={props.multiline}>
