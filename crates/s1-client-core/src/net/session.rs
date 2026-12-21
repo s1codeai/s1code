@@ -5,7 +5,6 @@ use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering},
 };
-#[cfg(not(target_arch = "wasm32"))]
 use std::time::Duration;
 
 use s1_protocol::ids::ThreadId;
@@ -354,9 +353,11 @@ async fn within<T>(
     let Some(limit) = deadline else {
         return answered.await;
     };
-    tokio::time::timeout(limit, answered)
-        .await
-        .unwrap_or_else(|_| Err(RpcError::new(ErrorCode::RequestTimeout)))
+    tokio::select! {
+        biased;
+        result = answered => result,
+        () = super::remote::delay(limit) => Err(RpcError::new(ErrorCode::RequestTimeout)),
+    }
 }
 
 fn interactive(op: &str) -> bool {
