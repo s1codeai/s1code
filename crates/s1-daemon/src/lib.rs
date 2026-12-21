@@ -1,4 +1,5 @@
 pub mod agent;
+mod asset;
 mod atomic_file;
 pub mod attachments;
 pub mod awake;

@@ -1,4 +1,5 @@
 pub mod acp_registry;
+pub mod asset;
 pub mod attachment;
 pub mod browser;
 pub mod checkpoint;

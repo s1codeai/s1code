@@ -9,13 +9,13 @@ use std::sync::Arc;
 use s1_protocol::conditional;
 use s1_protocol::ops::{
     AcpRegistryList, AcpRegistryPrepare, AgentCatalog, AgentList, AgentRefresh, AgentSessionImport,
-    AttachmentDiscard, AttachmentImageRead, AttachmentPrepare, AttachmentStore, AttachmentUpload,
-    CheckpointRollback, DaemonInfoGet, DaemonRestart, EditorList, EditorOpen, Empty,
-    FilesystemBrowse, GitActionInfoGet, GitCommitMessageGenerate, GitCommitsList, GitDiffGet,
-    GitHistoryGet, GitPull, GitRefsList, GitRunStackedAction, GitStatusRefresh, GitSummaryGet,
-    Hello, HtmlRenderRead, MessageSend, PermissionResolve, ProjectCloneCancel, ProjectCloneRetry,
-    ProjectCloneStart, ProjectCreate, ProjectCreateNew, ProjectEnsureScratch, ProjectRemove,
-    ProjectUpdate, ProjectWorktreeRefsGet, ProviderAuthCancel, ProviderAuthComplete,
+    AssetUrl, AttachmentDiscard, AttachmentImageRead, AttachmentPrepare, AttachmentStore,
+    AttachmentUpload, CheckpointRollback, DaemonInfoGet, DaemonRestart, EditorList, EditorOpen,
+    Empty, FilesystemBrowse, GitActionInfoGet, GitCommitMessageGenerate, GitCommitsList,
+    GitDiffGet, GitHistoryGet, GitPull, GitRefsList, GitRunStackedAction, GitStatusRefresh,
+    GitSummaryGet, Hello, HtmlRenderRead, MessageSend, PermissionResolve, ProjectCloneCancel,
+    ProjectCloneRetry, ProjectCloneStart, ProjectCreate, ProjectCreateNew, ProjectEnsureScratch,
+    ProjectRemove, ProjectUpdate, ProjectWorktreeRefsGet, ProviderAuthCancel, ProviderAuthComplete,
     ProviderAuthRespond, ProviderAuthStart, ProviderAuthState, ProviderInstallCancel,
     ProviderInstallStart, ProviderInstallState, ProviderLogin, ProviderRefresh,
     ProviderSetupTerminal, QuestionAnswer, QuestionDismiss, QueueUpdate, RunCancel, SecretAnswer,
@@ -186,6 +186,7 @@ routes! {
         PermissionResolve => |e, p| async move {
             done(e.resolve_permission(p.request_id, p.decision, None).await)
         },
+        AssetUrl => |e, p| e.asset_url(p),
         WorkspaceEntriesList => |e, p| e.workspace_entries(p),
         WorkspaceSearchQuery => |e, p| e.search_workspace(p),
         EditorList => |e, _| ready(Ok(e.editors())),
@@ -358,6 +359,7 @@ pub(crate) fn slow_read(op: &str) -> bool {
                 | GitRefsList::NAME
                 | VcsListRefs::NAME
                 | GitCommitsList::NAME
+                | AssetUrl::NAME
                 | WorkspaceEntriesList::NAME
                 | WorkspaceSearchQuery::NAME
                 | ProjectWorktreeRefsGet::NAME

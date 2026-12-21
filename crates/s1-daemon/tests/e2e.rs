@@ -566,6 +566,36 @@ async fn uploaded_images_and_files_are_claimed_by_the_message_that_sends_them() 
         })
         .expect("the user message keeps its image");
     assert_eq!(sent[1].name, "notes.md");
+    let mut params = s1_protocol::asset::AssetUrlParams {
+        subject: s1_protocol::asset::AssetSubject::Attachment {
+            thread_id: Some(thread.thread_id.clone()),
+            attachment_id: sent[1].id.clone(),
+            name: sent[1].name.clone(),
+            mime_type: sent[1].mime_type.clone(),
+        },
+        purpose: s1_protocol::asset::AssetPurpose::View,
+    };
+    let file = h
+        .client
+        .request::<s1_protocol::ops::AssetUrl>(&params)
+        .await
+        .unwrap();
+    assert_eq!(file.kind, s1_protocol::asset::PreviewKind::Text);
+    assert_eq!(
+        reqwest::get(file.url).await.unwrap().bytes().await.unwrap(),
+        "png"
+    );
+    if let s1_protocol::asset::AssetSubject::Attachment { thread_id, .. } = &mut params.subject {
+        *thread_id = None;
+    }
+    assert_eq!(
+        h.client
+            .request::<s1_protocol::ops::AssetUrl>(&params)
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::NotFound
+    );
     assert!(!sent[1].id.starts_with("pending-"));
     assert!(!sent[0].id.starts_with("pending-"));
     assert_eq!(sent[0].name, "shot.png");
