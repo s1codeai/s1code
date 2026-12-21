@@ -2,8 +2,8 @@ import { Client, type AttachOutcome, type AttachmentPosition } from "s1-native";
 import { Picker } from "nsh";
 import { currentEnvId, currentThreadId, newThreadEnv, preferredProject, setNewThreadTarget, setPreferredProject, startNewThread } from "./selection";
 import { modelFamilyName, modelOf } from "./models";
-import { agentOf, LOCAL, NO_WORKSPACE, settingsIn } from "./session";
-import type { ActionResult, AnswerView, ApprovalView, Decision, DeliveryFailure, MessageOptions, PermissionMode, ProjectView, PullRequestCheckoutMode, PullRequestMergeMethod, PullRequestPanelTab, PullRequestView, QueueAction, SecretValueView, StackPinView, ThreadIssueView, ThreadRef, ThreadView, WorkspaceRequest } from "./types";
+import { agentOf, NO_WORKSPACE, settingsIn } from "./session";
+import type { ActionResult, AnswerView, ApprovalView, Decision, DeliveryFailure, MessageOptions, PermissionMode, ProjectView, PullRequestCheckoutMode, PullRequestMergeMethod, PullRequestPanelTab, PullRequestView, QueueAction, SecretValueView, StackPinView, ThreadIssueView, ThreadRef, ThreadView, TrackedFolderView, WorkspaceRequest } from "./types";
 
 export type AttachTarget = { envId: string; key: string; allowFiles: boolean };
 export type ChosenFile = { file: File | null; name: string; type: string; size: number };
@@ -70,6 +70,8 @@ export const renameProject = (project: ProjectView, name: string) => Client.rena
 export const setProjectAgent = (project: ProjectView, agentId: string) => Client.setProjectAgent(project.envId, project.projectId, agentId);
 export const setProjectSparsePatterns = (project: ProjectView, path: string | null) =>
   Client.setProjectSparsePatterns(project.envId, project.projectId, path);
+export const setProjectTrackedFolders = (project: ProjectView, folders: TrackedFolderView[]) =>
+  Client.setProjectTrackedFolders(project.envId, project.projectId, folders);
 export const removeProject = (project: ProjectView) => Client.removeProject(project.envId, project.projectId);
 export const projectWorktreeOptions = (project: ProjectView) => Client.projectWorktreeOptions(project.envId, project.projectId);
 export function startsInCheckout({ envId, projectId }: ProjectView) {
@@ -174,22 +176,20 @@ export async function deleteThread(thread: ThreadView): Promise<ActionResult> {
   return result;
 }
 
-export async function addProjectAt(path: string, envId: string): Promise<ActionResult> {
-  const result = await Client.createProject(envId, path);
+export async function addProjectAt(path: string, envId: string, name?: string, trackedFolders: TrackedFolderView[] = []): Promise<ActionResult> {
+  const result = await Client.createProject(envId, path, name ?? null, trackedFolders);
   if (result.ok && result.id) setNewThreadTarget({ envId, projectId: result.id });
   return result;
 }
 
-export async function addProject(title: string): Promise<ActionResult | null> {
-  const path = await Client.pickFolder(title);
-  return path ? addProjectAt(path, LOCAL) : null;
+export const pickLocalFolder = (title: string): Promise<string | null> => Client.pickFolder(title);
+
+export function cloneProject(envId: string, remote: string, destination: string, title: string, trackedFolders: TrackedFolderView[] = []): Promise<ActionResult> {
+  return Client.startProjectClone(envId, remote, destination, title, Date.now(), trackedFolders);
 }
 
-export function cloneProject(envId: string, remote: string, destination: string, title: string): Promise<ActionResult> {
-  return Client.startProjectClone(envId, remote, destination, title, Date.now());
-}
-
-export const createNamedProject = (envId: string, name: string, path?: string) => Client.createNamedProject(envId, name, path);
+export const createNamedProject = (envId: string, name: string, path?: string, trackedFolders: TrackedFolderView[] = []) =>
+  Client.createNamedProject(envId, name, path ?? null, trackedFolders);
 export const lookupSourceRepository = (envId: string, repository: string) => Client.lookupSourceRepository(envId, repository);
 export const browseFolders = (envId: string, partialPath: string) => Client.browseFolders(envId, partialPath);
 export const searchSourceRepositories = (envId: string, query: string) => Client.searchSourceRepositories(envId, query);

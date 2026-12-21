@@ -163,19 +163,17 @@ test("a chat that opens behind a dialog leaves the caret in the dialog", async (
   await page.getByTestId("new-send").click();
   const open = await started.promise;
   await page.getByTestId("nav-add-project").click();
-  const url = page.getByTestId("add-project-search").getByRole("textbox");
-  await expect(url).toBeFocused();
-  await page.keyboard.insertText("https://example.invalid/");
+  const name = page.getByTestId("add-project-name").getByRole("textbox");
+  await expect(name).toBeFocused();
+  await page.keyboard.insertText("Parser ");
   open();
   await expect(page.getByTestId("thread-title")).toHaveAccessibleName(text);
   await expect(page.getByTestId("composer-input")).toBeVisible();
-  await page.keyboard.insertText("parser.git");
-  await expect(url).toHaveValue("https://example.invalid/parser.git");
+  await page.keyboard.insertText("tools");
+  await expect(name).toHaveValue("Parser tools");
   await page.keyboard.press("Escape");
-  await expect(url).toHaveValue("");
-  await page.keyboard.press("Escape");
-  await expect(url).toHaveCount(0);
-  await expect(page.getByTestId("composer-input")).not.toContainText("parser.git");
+  await expect(name).toHaveCount(0);
+  await expect(page.getByTestId("composer-input")).not.toContainText("tools");
   await deleteThread(page, text);
 });
 

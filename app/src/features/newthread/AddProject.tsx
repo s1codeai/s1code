@@ -5,97 +5,43 @@ import { later, pending } from "../../lib/timers";
 import { openSettings } from "../../shared/dialogs";
 import { EnvIndicator } from "../../shared/EnvIndicator";
 import { failureText } from "../../shared/failures";
-import { environmentName } from "../../shared/names";
+import { environmentName, shortPath } from "../../shared/names";
 import { environmentOf, environments, isOnline, projectKey, workspaces, workspacesIn } from "../../store/session";
 import { addProjectAt, browseFolders, cloneProject, createNamedProject, lookupSourceRepository, searchSourceRepositories } from "../../store/threads";
-import type { ActionResult, EnvironmentView, ProjectView } from "../../store/types";
+import type { ActionResult, EnvironmentView, ProjectView, TrackedFolderView } from "../../store/types";
+import { GitHubLogo } from "../../ui/AgentLogo";
 import { Button } from "../../ui/Button";
 import { CommandPalette, type CommandItem } from "../../ui/CommandPalette";
+import { Dialog, DialogField } from "../../ui/Dialog";
 import { Icon } from "../../ui/Icon";
-import { IconButton } from "../../ui/IconButton";
 import { contextTriggerFrame } from "../../ui/Menu";
+import { PickField } from "../../ui/PickField";
 import { Popover, popoverMargin } from "../../ui/Popover";
-import { CapsuleControls } from "../../ui/styles";
-import { TextField } from "../../ui/TextField";
+import { Segmented } from "../../ui/Segmented";
 import { errorStatus, StatusLine } from "../../ui/Status";
+import { CapsuleControls, focusRing } from "../../ui/styles";
+import { TextField } from "../../ui/TextField";
+import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { openPairDialog } from "../environments/actions";
 import { newChat } from "../sidebar/actions";
-import { addProjectTarget, choosesFolderNatively, folderFailure, pickProject } from "./actions";
+import { addProjectTarget, folderFailure, type ProjectSource } from "./actions";
 import { checkAppAccess, watchAppAccess, type AccessCheck } from "./appAccess";
+import { folderChooser, listPath, trackFolder, TrackedFolderLine, trimSlash, type FolderChoice } from "./FolderChooser";
 import { PickerRow } from "./ProjectPicker";
-import { classifyProjectQuery, cloneLocation, folderOf, leafOf, projectBase, remotePath, workspaceLookup, type ProjectQuery } from "./projectQuery";
+import { classifyProjectQuery, cloneLocation, folderOf, leafOf, projectBase, remotePath, workspaceLookup } from "./projectQuery";
 
 const SEARCH_DELAY = 200;
-const NAME_REPOSITORIES = 5;
+const PATH_SEPARATOR = "/";
 
-type Clone = { kind: "clone"; label: string; url: string; repository: string | null; lookup: boolean; private: boolean; project?: ProjectView };
-type Row =
-  | { kind: "folder"; path: string; name: string; repository: boolean; into: string; project?: ProjectView }
-  | { kind: "here"; path: string; project?: ProjectView }
-  | { kind: "create"; name: string; path: string | null; where: string }
-  | Clone
-  | { kind: "signin" };
-type Entry = { group: string; row: Row };
+type Repo = { label: string; url: string; repository: string | null; lookup: boolean; private: boolean };
+type Purpose = "work" | "dest" | "extra";
+type Primary = { label: string; run?: () => Promise<void> | void };
 
 const machineName = (env: EnvironmentView) => environmentName(env, env.envId);
 const placeName = (envId: string) => environmentName(environmentOf(envId), envId);
 const online = (env: EnvironmentView) => env.connection === "online";
-const trimSlash = (path: string) => path.replace(/[\\/]+$/, "") || "/";
-const inside = (dir: string, name: string) => `${dir === "/" ? "" : dir}/${name}/`;
-
-function rowId(row: Row): string {
-  const ids: { [K in Row["kind"]]: (value: Extract<Row, { kind: K }>) => string } = {
-    folder: (value) => `folder:${value.path}`,
-    here: () => "here",
-    create: () => "create",
-    clone: (value) => `clone:${value.url}`,
-    signin: () => "signin",
-  };
-  return (ids[row.kind] as (value: Row) => string)(row);
-}
-
-function rowLabel(row: Row, envId: string): string {
-  const labels: { [K in Row["kind"]]: (value: Extract<Row, { kind: K }>) => string } = {
-    folder: (value) => value.name,
-    here: () => t("addProject.thisFolder"),
-    create: (value) => t("addProject.create", { name: value.name }),
-    clone: (value) => value.label,
-    signin: () => t("addProject.signInNeeded", { env: placeName(envId) }),
-  };
-  return (labels[row.kind] as (value: Row) => string)(row);
-}
-
-const existing = (row: Row) => ("project" in row ? row.project : undefined);
-
-function actionLabel(row: Row): string {
-  if (existing(row)) return t("addProject.action.open");
-  const labels: Record<Row["kind"], () => string> = {
-    folder: () => t("addProject.action.add"),
-    here: () => t("addProject.action.add"),
-    create: () => t("addProject.action.create"),
-    clone: () => t("addProject.action.clone"),
-    signin: () => t("addProject.action.signIn"),
-  };
-  return labels[row.kind]();
-}
-
-function browseDirectory(query: ProjectQuery, envId: string): string {
-  if (query.kind !== "browse" || !query.path) return projectBase(envId);
-  return /[\\/]$/.test(query.path) ? trimSlash(query.path) : folderOf(query.path) || "/";
-}
-
-function folderPath(query: ProjectQuery, envId: string): string | null {
-  if (query.kind === "browse") return query.path ?? projectBase(envId) + "/";
-  if (query.kind === "name") return `${projectBase(envId)}/${query.name}`;
-  return null;
-}
-
-function repositoryQuery(query: ProjectQuery): string | null {
-  if (query.kind === "owner") return query.query;
-  if (query.kind === "name") return query.name;
-  return null;
-}
+const slug = (text: string) => text.trim().replace(/[\\/:\s]+/g, "-");
 
 function cloneFailure(result: ActionResult): string {
   if (result.detail === "invalid_clone_url") return t("clone.invalidUrl");
@@ -133,7 +79,7 @@ function afterClone(projects: ProjectView[]) {
 export function AddProjectHost() {
   watch(workspaces, afterClone);
   watchAppAccess();
-  return <If when={addProjectTarget()}>{(target) => <AddProject envId={target().envId} query={target().query} />}</If>;
+  return <If when={addProjectTarget()}>{(target) => <AddProject envId={target().envId} source={target().source} />}</If>;
 }
 
 function MachineMenu(props: { envId: string; onChoose: (envId: string) => void; onPair: () => void }) {
@@ -179,122 +125,172 @@ function MachineMenu(props: { envId: string; onChoose: (envId: string) => void; 
   );
 }
 
-function AddProject(props: { envId: string; query: string }) {
-  const env = signal(props.envId);
-  const existingProjects = computed(() => workspaceLookup(workspacesIn(env())));
-  const query = signal(props.query);
-  const settled = signal(props.query);
-  const armed = signal<string | null>(null);
-  const highlighted = signal<string | null>(null);
-  const destination = signal<string | null>(null);
-  const editing = signal(false);
-  const error = signal<string | null>(null);
+function Hint(props: { tone: "error" | "neutral"; text: string; action?: { label: string; testID: string; onPress: () => void }; testID: string }) {
+  return (
+    <View class="min-w-0 flex-row items-center gap-1.5" testID={props.testID}>
+      <Icon name={props.tone === "error" ? "alert-circle" : "info"} size={14} tone={props.tone === "error" ? "destructive" : "3"} />
+      <Txt size="small" tone={props.tone === "error" ? "destructive" : "3"} lines={2} shrink>{props.text}</Txt>
+      <If when={props.action}>
+        {(action) => (
+          <View role="button" focusable testID={action().testID} accessibilityLabel={action().label} class={`rounded-(--radius-compact) ${focusRing}`} onPress={action().onPress}>
+            <Txt size="small" tone="link" lines={1}>{action().label}</Txt>
+          </View>
+        )}
+      </If>
+    </View>
+  );
+}
+
+function RepositoryPicker(props: { envId: string; repo: Repo | null; existing: (repository: string | null) => ProjectView | undefined; onChoose: (repo: Repo) => void; onSignIn: () => void }) {
+  const open = signal(false);
+  const query = signal("");
+  const settled = signal("");
   const debounce = pending();
   watch(query, (value) => {
     if (value !== settled()) debounce.after(SEARCH_DELAY, () => settled.set(value));
     return debounce.cancel;
   });
-  watch(() => [settled(), env()] as const, () => {
-    armed.set(null);
-    destination.set(null);
-    editing.set(false);
-    error.set(null);
-  });
   const parsed = computed(() => classifyProjectQuery(settled()));
-  const live = () => isOnline(env());
-  const folders = resource(() => {
-    const path = folderPath(parsed(), env());
-    return path && live() ? JSON.stringify([env(), path]) : null;
-  }, (key) => {
-    const [envId, path] = JSON.parse(key) as [string, string];
-    return browseFolders(envId, path);
-  });
-  const repositories = resource(() => {
-    const text = repositoryQuery(parsed());
-    return text && live() ? JSON.stringify([env(), text]) : null;
+  const searchText = () => {
+    const value = parsed();
+    if (value.kind === "owner") return value.query;
+    if (value.kind === "name") return value.name;
+    return null;
+  };
+  const results = resource(() => {
+    const text = searchText();
+    return open() && text && isOnline(props.envId) ? JSON.stringify([props.envId, text]) : null;
   }, (key) => {
     const [envId, text] = JSON.parse(key) as [string, string];
     return searchSourceRepositories(envId, text);
   });
-  const directory = computed(() => browseDirectory(parsed(), env()));
-  const up = () => {
-    const dir = directory();
-    if (parsed().kind !== "browse" || dir === "~" || dir === "/") return null;
-    return (folderOf(dir) || "/").replace(/[\\/]?$/, "/");
-  };
-  const typedLeaf = () => {
+  const repos = computed((): Repo[] | "signin" => {
     const value = parsed();
-    if (value.kind === "name") return value.name;
-    return value.kind === "browse" && value.path && !/[\\/]$/.test(value.path) ? leafOf(value.path) : "";
-  };
-  const visible = computed(() => {
-    const entries = folders()?.entries ?? [];
-    return typedLeaf().startsWith(".") ? entries : entries.filter(entry => !entry.name.startsWith("."));
-  });
-  const folderRows = (group: string): Entry[] => visible().map((entry) => ({
-    group,
-    row: { kind: "folder", path: entry.fullPath, name: entry.name, repository: entry.repository, into: inside(directory(), entry.name), project: existingProjects().folder(entry.fullPath) },
-  }));
-  const repositoryRows = (group: string, limit: number): Entry[] => {
-    const result = repositories();
-    if (result?.reason === "unauthenticated") return [{ group, row: { kind: "signin" } }];
-    return (result?.repositories ?? []).slice(0, limit).map((repository) => ({
-      group,
-      row: { kind: "clone", label: repository.nameWithOwner, url: repository.sshUrl, repository: repository.nameWithOwner, lookup: false,
-        private: repository.private, project: existingProjects().repository(repository.nameWithOwner) },
+    if (value.kind === "repository") return [{ label: value.repository, url: value.url, repository: value.repository, lookup: false, private: false }];
+    if (value.kind === "remote") return [{ label: value.url, url: value.url, repository: null, lookup: false, private: false }];
+    if (value.kind === "browse") return [];
+    const found = results();
+    if (found?.reason === "unauthenticated" && value.kind === "name") return "signin";
+    const list: Repo[] = (found?.repositories ?? []).map((repository) => ({
+      label: repository.nameWithOwner, url: repository.sshUrl, repository: repository.nameWithOwner, lookup: false, private: repository.private,
     }));
-  };
-  const browseRows = (path: string | null): Entry[] => {
-    const dir = directory();
-    const listing = folders();
-    const rows: Entry[] = [];
-    if (path && /[\\/]$/.test(path) && listing?.parentPath && !listing.error) {
-      rows.push({ group: dir, row: { kind: "here", path: listing.parentPath, project: existingProjects().folder(listing.parentPath) } });
+    const typed = value.kind === "owner" ? value.repository : null;
+    if (typed && !list.some((repo) => repo.label.toLowerCase() === typed.toLowerCase())) {
+      list.unshift({ label: typed, url: typed, repository: typed, lookup: true, private: false });
     }
-    rows.push(...folderRows(dir));
-    const leaf = path ? leafOf(path) : "";
-    if (path && listing && !folders.loading() && rows.length === 0 && leaf && leaf !== "~") {
-      const target = trimSlash(path);
-      rows.push({ group: t("addProject.newProject"), row: { kind: "create", name: leaf, path: target, where: folderOf(target) || "/" } });
+    return list;
+  });
+  const byId = computed(() => new Map((repos() === "signin" ? [] : repos() as Repo[]).map((repo) => [repo.url, repo])));
+  const items = (): CommandItem[] => repos() === "signin"
+    ? [{ id: "signin", label: t("addProject.signInNeeded", { env: placeName(props.envId) }) }]
+    : (repos() as Repo[]).map((repo) => ({ id: repo.url, label: repo.label }));
+  const close = () => {
+    open.set(false);
+    query.set("");
+    settled.set("");
+  };
+  return (
+    <Popover open={open()} placement="bottom" align="start" size="large" margin={popoverMargin()} onOpenChange={(value) => { if (value) open.set(true); else close(); }}
+      trigger={
+        <PickField leading={<GitHubLogo size={14} tone="3" />} testID="add-project-repository" text={props.repo?.label ?? null} placeholder={t("addProject.chooseRepository")}
+          tags={props.repo?.private ? [t("addProject.private")] : []} onPress={() => open.set(true)} />
+      }>
+      <If when={open()}>
+        <View>
+          <CommandPalette open anchored testID="add-project-repositories" listTestID="add-project-repository-search" items={items()} query={query()}
+            filterable={false} loading={query() !== settled() || results.loading()} placeholder={t("addProject.repositoryPlaceholder")}
+            accessibilityLabel={t("addProject.repository")}
+            empty={<Txt tone="3">{settled().trim() ? t("addProject.noRepositories") : t("addProject.repositoryHint")}</Txt>}
+            onOpenChange={(value) => { if (!value) close(); }}
+            onQueryChange={(value) => query.set(value)}
+            renderItem={(entry) => {
+              if (entry.id === "signin") return <PickerRow testID="add-project-signin" icon="alert-circle" label={entry.label} tone="3" />;
+              const repo = byId().get(entry.id);
+              const added = repo && props.existing(repo.repository) ? t("addProject.added") : undefined;
+              return <PickerRow testID={`add-project-clone-${entry.label}`} icon="branch" label={entry.label} detail={added ?? (repo?.private ? t("addProject.private") : undefined)} />;
+            }}
+            onSelect={(id) => {
+              if (id === "signin") {
+                close();
+                props.onSignIn();
+                return;
+              }
+              const repo = byId().get(id);
+              close();
+              if (repo) props.onChoose(repo);
+            }} />
+        </View>
+      </If>
+    </Popover>
+  );
+}
+
+function AddProject(props: { envId: string; source: ProjectSource }) {
+  const env = signal(props.envId);
+  const source = signal<ProjectSource>(props.source);
+  const name = signal<string | null>(null);
+  const folder = signal<string | null>(null);
+  const repo = signal<Repo | null>(null);
+  const parent = signal<string | null>(null);
+  const leaf = signal<string | null>(null);
+  const extras = signal<TrackedFolderView[]>([]);
+  const choosing = signal<Purpose | null>(null);
+  const error = signal<string | null>(null);
+  watch(env, () => {
+    folder.set(null);
+    parent.set(null);
+    extras.set([]);
+  });
+  watch(() => [source(), env()] as const, () => {
+    error.set(null);
+  });
+  const live = () => isOnline(env());
+  const projects = computed(() => workspaceLookup(workspacesIn(env())));
+  const cloneTarget = (value: Repo) => value.repository ?? value.url;
+  const repoName = () => {
+    const value = repo();
+    return value ? cloneLocation(cloneTarget(value), env()).name : "";
+  };
+  const autoNames: Record<ProjectSource, () => string> = {
+    folder: () => leafOf(folder() ?? ""),
+    clone: () => placeLeaf().trim(),
+    blank: () => "",
+  };
+  const shownName = () => name() ?? autoNames[source()]();
+  const defaultPlace = () => {
+    const value = repo();
+    if (source() === "clone" && value) return cloneLocation(cloneTarget(value), env()).path;
+    return `${projectBase(env())}/${slug(shownName())}`;
+  };
+  const placeParent = () => parent() ?? folderOf(defaultPlace());
+  const placeLeaf = () => leaf() ?? (source() === "clone" ? repoName() : slug(shownName()));
+  const place = () => `${trimSlash(placeParent())}/${placeLeaf().trim()}`;
+  const siblings = resource(() => {
+    if (source() === "folder" || !live()) return null;
+    return JSON.stringify([env(), placeParent()]);
+  }, (key) => {
+    const [envId, path] = JSON.parse(key) as [string, string];
+    return browseFolders(envId, listPath(path));
+  });
+  const clash = () => {
+    const wanted = placeLeaf().trim();
+    return wanted ? (siblings()?.entries ?? []).find((entry) => entry.name === wanted) : undefined;
+  };
+  const freeName = (base: string) => {
+    const taken = new Set((siblings()?.entries ?? []).map((entry) => entry.name));
+    for (let index = 2; ; index += 1) {
+      if (!taken.has(`${base}-${index}`)) return `${base}-${index}`;
     }
-    return rows;
   };
-  const kinds: { [K in ProjectQuery["kind"]]: (value: Extract<ProjectQuery, { kind: K }>) => Entry[] } = {
-    browse: (value) => browseRows(value.path),
-    name: (value) => {
-      const base = projectBase(env());
-      const rows = folderRows(base);
-      rows.push({ group: rows.length ? base : t("addProject.newProject"), row: { kind: "create", name: value.name, path: null, where: base } });
-      return [...rows, ...repositoryRows(t("addProject.github"), NAME_REPOSITORIES)];
-    },
-    owner: (value) => {
-      const rows = repositoryRows(t("addProject.github"), Number.POSITIVE_INFINITY);
-      const typed = value.repository;
-      if (typed && !rows.some((entry) => entry.row.kind === "clone" && entry.row.label.toLowerCase() === typed.toLowerCase())) {
-        rows.unshift({ group: t("addProject.github"), row: { kind: "clone", label: typed, url: typed, repository: typed, lookup: true, private: false,
-          project: existingProjects().repository(typed) } });
-      }
-      return rows;
-    },
-    repository: (value) => [{ group: t("addProject.repository"), row: { kind: "clone", label: value.repository, url: value.url, repository: value.repository,
-      lookup: false, private: false, project: existingProjects().repository(value.repository) } }],
-    remote: (value) => [{ group: t("addProject.repository"), row: { kind: "clone", label: value.url, url: value.url, repository: null, lookup: false, private: false } }],
+  const workingRoot = () => (source() === "folder" ? folder() : place());
+  const existingFolder = () => {
+    const path = folder();
+    return path ? projects().folder(path) : undefined;
   };
-  const entries = computed(() => (kinds[parsed().kind] as (value: ProjectQuery) => Entry[])(parsed()));
-  const byId = computed(() => new Map(entries().map((entry) => [rowId(entry.row), entry.row])));
-  const linked = () => {
-    const kind = parsed().kind;
-    const only = entries()[0]?.row;
-    return (kind === "repository" || kind === "remote") && only ? rowId(only) : null;
+  const existingRepo = () => {
+    const value = repo();
+    return value ? projects().repository(value.repository) : undefined;
   };
-  const armedId = () => armed() ?? linked();
-  const armedRow = () => {
-    const id = armedId();
-    return id ? byId().get(id) : undefined;
-  };
-  const target = () => armedRow() ?? (highlighted() ? byId().get(highlighted() ?? "") : undefined);
-  const cloneTarget = (row: Clone) => row.repository ?? row.url;
-  const destinationOf = (row: Clone) => destination() ?? cloneLocation(cloneTarget(row), env()).path;
   const close = () => {
     if (!run.busy()) addProjectTarget.set(null);
   };
@@ -304,12 +300,12 @@ function AddProject(props: { envId: string; query: string }) {
     newChat({ envId, projectId });
   };
   const addFolder = async (path: string) => {
-    const result = await addProjectAt(path, env());
+    const result = await addProjectAt(path, env(), name()?.trim() || undefined, extras());
     if (!result.ok || !result.id) error.set(folderFailure(result.code));
     else finish(result.id);
   };
-  const create = async (row: Extract<Row, { kind: "create" }>) => {
-    const result = await createNamedProject(env(), row.name, row.path ?? undefined);
+  const create = async () => {
+    const result = await createNamedProject(env(), shownName().trim(), place(), extras());
     if (!result.projectId) {
       error.set(createFailure(result.reason, result.error));
       return;
@@ -317,175 +313,228 @@ function AddProject(props: { envId: string; query: string }) {
     if (result.commitError) console.error("Project created without its first commit", result.projectId, result.commitReason ?? result.commitError);
     finish(result.projectId);
   };
-  const clone = async (row: Clone) => {
+  const clone = async () => {
+    const value = repo();
+    if (!value) return;
     const envId = env();
-    let url = row.url;
-    if (row.lookup && row.repository) {
-      const lookup = await lookupSourceRepository(envId, row.repository);
+    let url = value.url;
+    if (value.lookup && value.repository) {
+      const lookup = await lookupSourceRepository(envId, value.repository);
       if (!lookup.repository) {
         error.set(repositoryFailure(lookup.reason));
         return;
       }
       url = lookup.repository.sshUrl;
     }
-    const path = destinationOf(row).trim();
-    const result = await cloneProject(envId, url, path, leafOf(path));
+    const path = place();
+    const result = await cloneProject(envId, url, path, shownName().trim() || leafOf(path), extras());
     if (!result.ok || !result.id) {
       error.set(cloneFailure(result));
       return;
     }
-    const { host, segments: [owner, name, ...rest] } = remotePath(row.repository ?? url);
-    if (host?.toLowerCase() === "github.com" && owner && name && !rest.length) {
-      accessChecks.set(`${envId}/${result.id}`, { envId, owner, repository: `${owner}/${name.replace(/\.git$/, "")}` });
+    const { host, segments: [owner, repositoryName, ...rest] } = remotePath(value.repository ?? url);
+    if (host?.toLowerCase() === "github.com" && owner && repositoryName && !rest.length) {
+      accessChecks.set(`${envId}/${result.id}`, { envId, owner, repository: `${owner}/${repositoryName.replace(/\.git$/, "")}` });
       afterClone(workspaces());
     }
     finish(result.id);
   };
-  const run = task(async (row: Row) => {
+  const open = (project: ProjectView): Primary => ({ label: t("addProject.action.open"), run: () => finish(project.projectId) });
+  const primaries: Record<ProjectSource, () => Primary> = {
+    folder: () => {
+      const found = existingFolder();
+      if (found) return open(found);
+      const path = folder();
+      return { label: t("addProject.action.create"), run: path ? () => addFolder(path) : undefined };
+    },
+    clone: () => {
+      const found = existingRepo();
+      if (found) return open(found);
+      const taken = clash();
+      if (taken?.repository) return { label: t("addProject.action.addExisting"), run: () => addFolder(taken.fullPath) };
+      return { label: t("addProject.action.clone"), run: repo() && placeLeaf().trim() && !taken ? clone : undefined };
+    },
+    blank: () => ({
+      label: t("addProject.action.create"),
+      run: shownName().trim() && placeLeaf().trim() && !clash() ? create : undefined,
+    }),
+  };
+  const primary = () => primaries[source()]();
+  const run = task(async () => {
+    const action = primary().run;
+    if (!action || !live()) return;
     error.set(null);
-    const project = existing(row);
-    if (project) {
-      finish(project.projectId);
-      return;
-    }
-    const actions: { [K in Row["kind"]]: (value: Extract<Row, { kind: K }>) => Promise<void> | void } = {
-      folder: (value) => addFolder(value.path),
-      here: (value) => addFolder(value.path),
-      create,
-      clone,
-      signin: () => {
-        addProjectTarget.set(null);
-        openSettings("source-control");
-      },
-    };
     try {
-      await (actions[row.kind] as (value: Row) => Promise<void> | void)(row);
+      await action();
     } catch {
       error.set(failureText(null));
     }
   });
-  const choose = (row: Row) => {
-    if (row.kind === "clone" && !existing(row) && armedId() !== rowId(row)) {
-      armed.set(rowId(row));
-      destination.set(null);
-      editing.set(false);
-      return;
-    }
-    void run(row);
+  const addExtra = (path: string) => {
+    const next = trackFolder(extras(), workingRoot(), path);
+    if (typeof next === "string") return next;
+    extras.set(next);
   };
-  const navigate = (path: string) => {
-    debounce.cancel();
-    query.set(path);
-    settled.set(path);
+  const chooseTitles: Record<Purpose, () => string> = {
+    work: () => t("addProject.chooseWorking"),
+    dest: () => (source() === "clone" ? t("addProject.chooseCloneParent") : t("addProject.chooseLocation")),
+    extra: () => t("addProject.chooseExtra"),
   };
-  const items = (): CommandItem[] => entries().map((entry) => ({
-    id: rowId(entry.row),
-    label: rowLabel(entry.row, env()),
-    group: entry.group,
-    disabled: !live(),
-  }));
-  const emptyText = () => {
-    if (!live()) return t("failure.disconnected");
-    return parsed().kind === "owner" ? t("addProject.noRepositories") : t("addProject.noFolders");
+  const chooseLabels: Record<Purpose, () => string> = {
+    work: () => t("addProject.pickHere"),
+    dest: () => (source() === "clone" ? t("addProject.cloneHere") : t("addProject.putHere")),
+    extra: () => t("addProject.addHere"),
   };
-  const upButton = () => (
-    <If when={up()}>
-      {(parent) => <IconButton icon="arrow-left" size={20} iconSize={14} label={t("addProject.up")} testID="add-project-up" onPress={() => navigate(parent())} />}
-    </If>
-  );
-  const render = (row: Row): JSX.Element => {
-    const added = () => existing(row) ? t("addProject.added") : undefined;
-    const views: { [K in Row["kind"]]: (value: Extract<Row, { kind: K }>) => JSX.Element } = {
-      folder: (value) => (
-        <PickerRow testID={`add-project-folder-${value.name}`} icon="folder" label={value.name}
-          detail={added() ?? (value.repository ? t("addProject.git") : undefined)}
-          trailing={<IconButton icon="chevron-right" size={20} iconSize={14} label={t("addProject.into", { name: value.name })}
-            testID={`add-project-into-${value.name}`} onPress={() => navigate(value.into)} />} />
-      ),
-      here: () => <PickerRow testID="add-project-here" icon="folder-open" label={t("addProject.thisFolder")} detail={added()} />,
-      create: (value) => (
-        <PickerRow testID="add-project-create" icon="workspace-add" label={t("addProject.create", { name: value.name })}
-          detail={t("addProject.createIn", { path: value.where })} />
-      ),
-      clone: (value) => (
-        <PickerRow testID={`add-project-clone-${value.label}`} icon="branch" label={value.label}
-          detail={added() ?? (value.private ? t("addProject.private") : undefined)} checked={armedId() === rowId(value)} />
-      ),
-      signin: () => <PickerRow testID="add-project-signin" icon="alert-circle" label={rowLabel(row, env())} tone="3" />,
+  const starts: Record<Purpose, () => string> = {
+    work: () => {
+      const path = folder();
+      return path ? folderOf(path) || "/" : projectBase(env());
+    },
+    dest: () => placeParent(),
+    extra: () => projectBase(env()),
+  };
+  const picks: Record<Purpose, (path: string) => string | void> = {
+    work: (path) => {
+      folder.set(path);
+      error.set(null);
+    },
+    dest: (path) => {
+      parent.set(path);
+      error.set(null);
+    },
+    extra: addExtra,
+  };
+  const choice = computed((): FolderChoice | null => {
+    const purpose = choosing();
+    if (!purpose) return null;
+    return {
+      envId: env(),
+      start: starts[purpose](),
+      title: chooseTitles[purpose](),
+      confirm: chooseLabels[purpose](),
+      leaf: purpose === "dest" ? placeLeaf().trim() || undefined : undefined,
+      onChoose: (path) => {
+        const note = picks[purpose](path);
+        if (!note) choosing.set(null);
+        return note;
+      },
     };
-    return (views[row.kind] as (value: Row) => JSX.Element)(row);
+  });
+  const chooser = folderChooser(choice, () => choosing.set(null));
+  const sources = () => [
+    { value: "folder" as const, label: t("addProject.source.folder"), icon: "folder-open" as const, testID: "add-project-source-folder" },
+    { value: "clone" as const, label: t("addProject.source.clone"), mark: (selected: boolean) => <GitHubLogo size={14} tone={selected ? "1" : "3"} />, testID: "add-project-source-clone" },
+    { value: "blank" as const, label: t("addProject.source.blank"), icon: "folder" as const, testID: "add-project-source-blank" },
+  ];
+  const placeField = (label: string, testID: string): JSX.Element => {
+    const taken = () => clash();
+    const hint = (): JSX.Element | null => {
+      const entry = taken();
+      if (!entry) return null;
+      if (entry.repository && source() === "clone") {
+        return <Hint tone="neutral" testID="add-project-place-hint" text={t("addProject.placeRepository", { path: shortPath(entry.fullPath) })} />;
+      }
+      const alternative = freeName(placeLeaf().trim());
+      return <Hint tone="error" testID="add-project-place-hint" text={t("addProject.placeTaken")}
+        action={{ label: t("addProject.useName", { name: alternative }), testID: "add-project-place-free", onPress: () => leaf.set(alternative) }} />;
+    };
+    return (
+      <DialogField label={label} testID={testID}>
+        <View class="min-w-0 flex-1 gap-1.5">
+          <View class="min-w-0 flex-row items-center gap-1.5">
+            <PickField icon="folder" testID="add-project-place" text={shortPath(placeParent())} placeholder="" onPress={() => choosing.set("dest")} />
+            <Txt tone="4">{PATH_SEPARATOR}</Txt>
+            <TextField testID="add-project-leaf" label={t("addProject.leaf")} placeholder={t("addProject.leaf")} value={placeLeaf()} width="small"
+              onEdit={(value) => { leaf.set(value); error.set(null); }} />
+          </View>
+          <If when={hint()}>{(shown) => shown()}</If>
+        </View>
+      </DialogField>
+    );
   };
-  const destinationField = (row: Clone) => (
-    <If when={editing()} else={
-      <Button testID="add-project-destination-edit" size="small" label={t("addProject.putIn", { path: destinationOf(row) })}
-        onPress={() => { destination.set(destinationOf(row)); editing.set(true); }} />
-    }>
-      <View class="min-w-0 flex-1 flex-row">
-        <TextField testID="add-project-destination" label={t("clone.destination")} placeholder={t("clone.pathPlaceholder")} value={destinationOf(row)}
-          width="full" mono autoFocus submitOnly disabled={run.busy()} onEdit={(value) => { destination.set(value); error.set(null); }}
-          onCommit={() => void run(row)} />
-      </View>
-    </If>
+  const sourceRows: Record<ProjectSource, () => JSX.Element> = {
+    folder: () => (
+      <DialogField label={t("addProject.folder")} testID="add-project-folder-field">
+        <View class="min-w-0 flex-1 gap-1.5">
+          <PickField icon="folder" testID="add-project-folder" text={folder() ? shortPath(folder() ?? "") : null} placeholder={t("addProject.chooseFolder")}
+            tags={existingFolder() ? [t("addProject.added")] : []} onPress={() => choosing.set("work")} />
+          <If when={existingFolder()}>
+            <Hint tone="neutral" testID="add-project-folder-hint" text={t("addProject.folderAdded")} />
+          </If>
+        </View>
+      </DialogField>
+    ),
+    clone: () => (
+      <>
+        <DialogField label={t("addProject.repository")} testID="add-project-repository-field">
+          <View class="min-w-0 flex-1 gap-1.5">
+            <RepositoryPicker envId={env()} repo={repo()} existing={(repository) => projects().repository(repository)}
+              onChoose={(value) => { repo.set(value); leaf.set(null); parent.set(null); error.set(null); }}
+              onSignIn={() => { addProjectTarget.set(null); openSettings("source-control"); }} />
+            <If when={existingRepo()}>
+              <Hint tone="neutral" testID="add-project-repository-hint" text={t("addProject.repositoryAdded")} />
+            </If>
+          </View>
+        </DialogField>
+        <If when={!existingRepo()}>{placeField(t("clone.destination"), "add-project-clone-into")}</If>
+      </>
+    ),
+    blank: () => placeField(t("addProject.location"), "add-project-location"),
+  };
+  const form = () => (
+    <>
+      <Segmented fill label={t("addProject.source")} testID="add-project-source" value={source()} options={sources()}
+        onChange={(value) => source.set(value)} />
+      <DialogField label={t("addProject.name")} testID="add-project-name-field">
+        <TextField testID="add-project-name" label={t("addProject.name")} placeholder={t("addProject.namePlaceholder")} value={shownName()} width="full"
+          autoFocus onEdit={(value) => { name.set(value); error.set(null); }} />
+      </DialogField>
+      {sourceRows[source()]()}
+      <DialogField label={t("addProject.extra")} testID="add-project-extra-field">
+        <View class="min-w-0 flex-1 gap-1.5">
+          <Each of={extras()} key={(extra) => extra.path}>
+            {(extra, index) => (
+              <TrackedFolderLine folder={extra()} testID={`add-project-extra-${index()}`}
+                onRemove={() => extras.update((list) => list.filter((item) => item.path !== extra().path))} />
+            )}
+          </Each>
+          <View class="flex-row">
+            <Button size="small" variant="ghost" icon="plus" label={t("addProject.addExtra")} testID="add-project-extra-add"
+              tooltip={<Tip label={t("addProject.extraTip")} placement="top" />}
+              onPress={() => choosing.set("extra")} />
+          </View>
+        </View>
+      </DialogField>
+    </>
   );
-  const footerStart = () => {
-    const row = armedRow();
+  const statusLine = () => {
+    if (!live()) return <StatusLine status={errorStatus(t("addProject.offline", { env: placeName(env()) }), { testID: "add-project-offline" })} />;
     if (error()) return <StatusLine status={errorStatus(error(), { testID: "add-project-error" })} />;
-    if (row?.kind === "clone" && !existing(row)) return destinationField(row);
-    if (choosesFolderNatively(env())) {
-      return <Button testID="add-project-choose" size="small" label={t("addProject.chooseFolder")} onPress={() => { addProjectTarget.set(null); pickProject(env()); }} />;
-    }
-    return <View />;
+    return undefined;
   };
+  const formActions = () => (
+    <Button testID="add-project-submit" variant="solid" label={primary().label} disabled={!primary().run || !live() || run.busy()} busy={run.busy()}
+      onPress={() => void run()} />
+  );
   return (
-    <CommandPalette
+    <Dialog
       open
       testID="add-project"
-      listTestID="add-project-search"
-      items={items()}
-      query={query()}
-      filterable={false}
-      loading={query() !== settled() || folders.loading() || repositories.loading()}
-      placeholder={t("addProject.placeholder")}
-      accessibilityLabel={t("new.addProject")}
-      header={
-        <View class="h-11 flex-row items-center gap-2 border-b border-line-1 pl-3.5 pr-2">
-          <Txt weight="semibold" grow lines={1}>{t("new.addProject")}</Txt>
-          <MachineMenu envId={env()} onChoose={(envId) => env.set(envId)} onPair={() => { addProjectTarget.set(null); openPairDialog(); }} />
-        </View>
-      }
-      empty={
-        <View class="items-center gap-1">
-          {upButton()}
-          <Txt tone="3">{emptyText()}</Txt>
-        </View>
-      }
-      footer={
-        <>
-          <View class="min-w-0 flex-1 flex-row items-center">{footerStart()}</View>
-          <Button testID="add-project-submit" variant="solid" size="small" label={target() ? actionLabel(target() as Row) : t("addProject.action.add")}
-            disabled={!target() || !live() || run.busy()} busy={run.busy()} onPress={() => {
-              const row = target();
-              if (row) void run(row);
-            }} />
-        </>
-      }
-      renderGroup={(group) => (
-        <View class="min-w-0 flex-row items-center gap-1">
-          <If when={group.heading === directory()}>{upButton()}</If>
-          <Txt size="small" tone="3" lines={1} middle shrink>{group.heading}</Txt>
-        </View>
-      )}
-      onOpenChange={(open) => { if (!open) close(); }}
-      onQueryChange={(value) => query.set(value)}
-      onHighlightChange={(id) => highlighted.set(id)}
-      renderItem={(entry) => {
-        const row = byId().get(entry.id);
-        return row ? render(row) : <View />;
+      title={choice() ? chooser.title() : t("addProject.title")}
+      meta={choice() ? chooser.meta() : <MachineMenu envId={env()} onChoose={(envId) => env.set(envId)} onPair={() => { addProjectTarget.set(null); openPairDialog(); }} />}
+      dismissLabel={choice() ? t("addProject.back") : t("common.cancel")}
+      dismissTestID={choice() ? "folder-chooser-back" : "dialog-close"}
+      busy={run.busy()}
+      status={choice() ? chooser.status() : statusLine()}
+      actions={choice() ? chooser.actions() : formActions()}
+      onSubmit={() => (choice() ? chooser.submit() : void run())}
+      onOpenChange={(value) => {
+        if (value) return;
+        if (choice()) choosing.set(null);
+        else close();
       }}
-      onSelect={(id) => {
-        const row = byId().get(id);
-        if (row) choose(row);
-      }}
-    />
+    >
+      <If when={choice()} else={form()}>{chooser.body()}</If>
+    </Dialog>
   );
 }

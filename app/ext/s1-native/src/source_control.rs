@@ -1,4 +1,5 @@
 use nsh_core::prelude::*;
+use s1_protocol::model::ProjectTrackedFolder;
 use s1_protocol::ops::{
     Empty, ProjectCreateNew, ProjectCreateNewParams, SourceControlAppAccessGet,
     SourceControlDiscover, SourceControlLookupRepository, SourceControlPublishPreviewGet,
@@ -292,13 +293,18 @@ impl Fallible for NewProjectView {
     }
 }
 
-pub async fn create_project(env_id: &str, name: String, path: Option<String>) -> NewProjectView {
+pub async fn create_project(
+    env_id: &str,
+    name: String,
+    path: Option<String>,
+    tracked_folders: Vec<ProjectTrackedFolder>,
+) -> NewProjectView {
     rpc::read::<ProjectCreateNew, _>(
         env_id,
         &ProjectCreateNewParams {
             name,
             path,
-            tracked_folders: Vec::new(),
+            tracked_folders,
         },
         |project| {
             let failure = project.commit_error.map(Failure::from);

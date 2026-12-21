@@ -111,7 +111,7 @@ function EmptyList(props: {
       </If>
       <View class="flex-row flex-wrap justify-center gap-1 pt-2">
         <If when={props.state === "projects"}>
-          <Button label={t("new.addProject")} icon="plus" variant="outline" onPress={openAddProject} />
+          <Button label={t("new.addProject")} icon="plus" variant="outline" onPress={() => openAddProject()} />
         </If>
         <If when={props.state === "auth"}>
           <Button label={t("forge.signIn")} variant="outline" onPress={showSignIn} />

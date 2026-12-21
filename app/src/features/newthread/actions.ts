@@ -1,15 +1,15 @@
 import { platform, signal } from "nsh";
-import { t } from "nsh/i18n";
-import { addProject } from "../../store/threads";
 import { defaultEnvId, LOCAL } from "../../store/session";
 import type { FailureCode } from "../../store/types";
 import { failureText } from "../../shared/failures";
-import { reportAsync } from "../../shared/feedback";
+import { t } from "nsh/i18n";
 
-export const addProjectTarget = signal<{ envId: string; query: string } | null>(null);
+export type ProjectSource = "folder" | "clone" | "blank";
 
-export const addProjectIn = (envId: string, query = "") => addProjectTarget.set({ envId, query });
-export const openAddProject = () => addProjectIn(defaultEnvId());
+export const addProjectTarget = signal<{ envId: string; source: ProjectSource } | null>(null);
+
+export const addProjectIn = (envId: string, source: ProjectSource = "folder") => addProjectTarget.set({ envId, source });
+export const openAddProject = (source: ProjectSource = "folder") => addProjectIn(defaultEnvId(), source);
 
 export function folderFailure(code: FailureCode | null | undefined): string {
   if (code === "invalidParams") return t("failure.invalidFolder");
@@ -19,14 +19,3 @@ export function folderFailure(code: FailureCode | null | undefined): string {
 }
 
 export const choosesFolderNatively = (envId: string) => platform.os !== "web" && envId === LOCAL;
-
-export function pickProject(envId: string = defaultEnvId()) {
-  if (!choosesFolderNatively(envId)) {
-    addProjectIn(envId, "~/");
-    return;
-  }
-  reportAsync(
-    addProject(t("new.pickFolder")).then((result) => result ?? { ok: true }),
-    folderFailure,
-  );
-}

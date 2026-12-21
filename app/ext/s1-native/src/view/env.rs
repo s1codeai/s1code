@@ -1,6 +1,6 @@
 use nsh_core::prelude::*;
 use s1_client_core::{Link, OfflineReason as Offline};
-use s1_protocol::model::{AgentInfo, ModelInfo, ProjectSummary};
+use s1_protocol::model::{AgentInfo, ModelInfo, ProjectSummary, ProjectTrackedFolder};
 use s1_protocol::ops::DaemonInfo;
 use s1_protocol::project_clone::ProjectCloneSnapshot;
 use s1_protocol::settings::{AgentSettings, DEFAULT_BRANCH_NAME_PREFIX, DiffSettings, Settings};
@@ -663,7 +663,36 @@ pub struct ProjectView {
     pub repository_identity: Option<RepositoryIdentityView>,
     pub default_agent_id: Option<String>,
     pub worktree_sparse_patterns_path: Option<String>,
+    pub tracked_folders: Vec<TrackedFolderView>,
     pub clone_status: Option<ProjectCloneView>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct TrackedFolderView {
+    pub path: String,
+    pub name: String,
+}
+
+impl TrackedFolderView {
+    pub(crate) fn of(folders: &[ProjectTrackedFolder]) -> Vec<Self> {
+        folders
+            .iter()
+            .map(|folder| Self {
+                path: folder.path.clone(),
+                name: folder.name.clone(),
+            })
+            .collect()
+    }
+
+    pub(crate) fn into_folders(folders: Vec<Self>) -> Vec<ProjectTrackedFolder> {
+        folders
+            .into_iter()
+            .map(|folder| ProjectTrackedFolder {
+                path: folder.path,
+                name: folder.name,
+            })
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -780,6 +809,7 @@ pub fn project(
         }),
         default_agent_id: p.default_agent_id.clone(),
         worktree_sparse_patterns_path: p.worktree_sparse_patterns_path.clone(),
+        tracked_folders: TrackedFolderView::of(&p.tracked_folders),
         clone_status: clone_status.map(|status| ProjectCloneView {
             phase: status.phase.into(),
             stage: status.stage.into(),

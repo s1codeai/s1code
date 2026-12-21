@@ -932,6 +932,33 @@ mod tests {
     }
 
     #[test]
+    fn tracked_folder_edits_show_before_the_daemon_confirms_them() {
+        let mut env = EnvState::default();
+        let project: ProjectSummary = serde_json::from_value(serde_json::json!({
+            "project_id":"one", "name":"App", "workspace_root":"/work/app",
+            "created_at":1, "updated_at":1
+        }))
+        .unwrap();
+        let id = project.project_id.clone();
+        env.apply(1, EnvEvent::ProjectUpserted { project });
+        let folders = vec![s1_protocol::model::ProjectTrackedFolder {
+            path: "/work/shared".into(),
+            name: "shared".into(),
+        }];
+        let track = s1_protocol::ops::ProjectUpdateParams {
+            project_id: id.clone(),
+            name: None,
+            default_agent_id: None,
+            worktree_sparse_patterns_path: None,
+            tracked_folders: Some(folders.clone()),
+        };
+        let edit = env.begin_project_edit(&track).unwrap().unwrap();
+        assert_eq!(env.projects().next().unwrap().tracked_folders, folders);
+        assert!(env.finish_project_edit(&id, edit, None));
+        assert!(env.projects().next().unwrap().tracked_folders.is_empty());
+    }
+
+    #[test]
     fn project_edits_follow_their_workspace_through_refresh_failure_and_removal() {
         let mut env = EnvState::default();
         let mut project: ProjectSummary = serde_json::from_value(serde_json::json!({

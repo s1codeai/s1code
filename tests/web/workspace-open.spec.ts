@@ -10,15 +10,19 @@ test("opening a trimmed folder path keeps a long workspace name and shortcut ins
     const sidebar = page.getByTestId("sidebar");
     await sidebar.getByTestId("nav-add-project").click();
     const dialog = page.getByTestId("add-project");
-    const path = dialog.getByTestId("add-project-search").getByRole("textbox");
+    await dialog.getByTestId("add-project-folder").click();
+    const path = dialog.getByTestId("folder-chooser-search").getByRole("textbox");
     await expect(path).toBeFocused();
 
     await path.fill(join(folder, "missing"));
-    await expect(dialog.getByTestId("add-project-create")).toContainText("New project “missing”");
+    await expect(dialog.getByText("No matching folders")).toBeVisible();
 
     await path.fill(`  ${folder}/  `);
-    await expect(dialog.getByTestId("add-project-here")).toBeVisible();
-    await page.keyboard.press("Enter");
+    await expect(dialog.getByTestId("folder-chooser-target")).toContainText(folder.slice(-6));
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(dialog.getByTestId("add-project-folder")).toHaveAccessibleName(folder);
+    await expect(dialog.getByTestId("add-project-name").getByRole("textbox")).toHaveValue(basename(folder));
+    await page.keyboard.press("ControlOrMeta+Enter");
     await expect(dialog).toBeHidden();
     const workspace = sidebar.getByRole("button", { name: basename(folder), exact: true });
     await expect(workspace).toBeVisible();
@@ -41,8 +45,10 @@ test("the web client creates a Git project from Add project", async ({ page }) =
   await page.goto("/");
   await page.getByTestId("nav-add-project").click();
   const dialog = page.getByTestId("add-project");
-  await dialog.getByTestId("add-project-search").getByRole("textbox").fill("Web parser");
-  await dialog.getByTestId("add-project-create").click();
+  await dialog.getByTestId("add-project-source-blank").click();
+  await dialog.getByTestId("add-project-name").getByRole("textbox").fill("Web parser");
+  await expect(dialog.getByTestId("add-project-leaf").getByRole("textbox")).toHaveValue("Web-parser");
+  await dialog.getByTestId("add-project-submit").click();
   await expect(dialog).toBeHidden();
   await expect(page.getByTestId("sidebar").getByRole("button", { name: "Web parser", exact: true })).toBeVisible();
 });

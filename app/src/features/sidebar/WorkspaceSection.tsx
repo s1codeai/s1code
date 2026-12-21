@@ -32,8 +32,9 @@ import { launchOrigin, unlistedLaunches, type Launch, type LaunchChoice } from "
 import { saveProjectAutoPull } from "../../store/settings";
 import type { NewDraft } from "../../store/newDrafts";
 import { setProjectAgent } from "../../store/threads";
-import type { ProjectGroupView, ProjectView, ThreadView } from "../../store/types";
+import type { ProjectCloneView, ProjectGroupView, ProjectView, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
+import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { InlineInput } from "../../ui/InlineInput";
 import { isNarrow } from "../../ui/layout";
@@ -42,7 +43,7 @@ import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator, 
 import { HintText, HoverCard, Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { VirtualRows } from "../../ui/VirtualRows";
-import { glide, rowMotion } from "../../ui/motion";
+import { glide, rowMotion, Spinner } from "../../ui/motion";
 import { openAddProject } from "../newthread/actions";
 import { listedDrafts } from "../newthread/drafts";
 import { copyText, reportAsync, reveal } from "../../shared/feedback";
@@ -348,6 +349,13 @@ function GroupNewChat(props: { group: ProjectGroupView; id: string; onOpenChange
   );
 }
 
+const cloneMarks: Record<ProjectCloneView["phase"], ((id: string, name: string) => JSX.Element) | null> = {
+  running: (id, name) => <Spinner size={16} label={t("clone.running", { name })} testID={`workspace-cloning-${id}`} />,
+  failed: (id) => <Icon name="alert-circle" size={16} tone="destructive" testID={`workspace-clone-failed-${id}`} />,
+  done: null,
+  cancelled: null,
+};
+
 function Workspace(props: { group: ProjectGroupView }) {
   const representative = () => props.group.representative;
   const id = () => props.group.members.length === 1 ? representative().projectId : props.group.key;
@@ -357,6 +365,11 @@ function Workspace(props: { group: ProjectGroupView }) {
   const remote = () => props.group.targets.some((project) => project.envId !== LOCAL);
   const location = () => props.group.targets.length > 1 ? machineNames(props.group) : [machineNames(props.group), shortPath(representative().workspaceRoot)].join(" · ");
   const mark = () => (remote() ? <RemoteMark envIds={props.group.targets.map((project) => project.envId)} testID={`workspace-env-${id()}`} /> : undefined);
+  const clone = () => props.group.members.map((member) => member.cloneStatus?.phase).find((phase) => phase && cloneMarks[phase]);
+  const rowIcon = () => {
+    if (clone()) return undefined;
+    return open() ? "folder-open" : "folder";
+  };
   const menuOpen = signal(false);
   const contextOpen = signal(false);
   const cardKey = () => `workspace:${id()}`;
@@ -380,7 +393,8 @@ function Workspace(props: { group: ProjectGroupView }) {
       label={props.group.name}
       foldedCount={chatCount(above(), all())}
       dense
-      icon={open() ? "folder-open" : "folder"}
+      icon={rowIcon()}
+      leading={clone() ? cloneMarks[clone() ?? "done"]?.(id(), props.group.name) : undefined}
       hoverChevronOpen={open()}
       accessory={isNarrow() ? mark() : undefined}
       trailing={!isNarrow() && remote() ? <EdgeSlot>{mark()}</EdgeSlot> : undefined}
@@ -492,7 +506,7 @@ export function WorkspaceSection() {
                 icon="workspace-add"
                 label={t("new.addProject")}
                 tooltip={<Tip label={t("new.addProject")} placement="top" />}
-                onPress={openAddProject}
+                onPress={() => openAddProject()}
                 testID="nav-add-project"
               />
             </If>
@@ -504,7 +518,7 @@ export function WorkspaceSection() {
           <View class="gap-0.5">
             <EmptyRow label={t("sidebar.noWorkspaces")} />
             <If when={isLive()}>
-              <ListItem testID="empty-add-project" icon="workspace-add" label={t("new.addProject")} onPress={openAddProject} />
+              <ListItem testID="empty-add-project" icon="workspace-add" label={t("new.addProject")} onPress={() => openAddProject()} />
             </If>
           </View>
         }>
