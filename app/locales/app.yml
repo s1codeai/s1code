@@ -3132,10 +3132,6 @@ workbench.history:
   en: "Commit graph"
   zh-CN: "提交图"
 
-history.loading:
-  en: "Loading commit history…"
-  zh-CN: "正在加载提交历史…"
-
 history.notRepository:
   en: "This workspace is not a Git repository."
   zh-CN: "此工作区不是 Git 仓库。"
@@ -3152,65 +3148,105 @@ history.commitDetails:
   en: "Commit details for %{subject}"
   zh-CN: "%{subject} 的提交详情"
 
-history.authorDate:
-  en: "%{author} · %{date}"
-  zh-CN: "%{author} · %{date}"
-
 history.copySha:
   en: "Copy SHA"
   zh-CN: "复制 SHA"
 
-history.showFiles:
-  en: "Show changed files"
-  zh-CN: "显示改动的文件"
+history.currentBranch:
+  en: "Current branch"
+  zh-CN: "当前分支"
 
-history.hideFiles:
-  en: "Hide changed files"
-  zh-CN: "隐藏改动的文件"
+history.syncTip:
+  en: "%{incoming} incoming, %{outgoing} outgoing"
+  zh-CN: "传入 %{incoming}，传出 %{outgoing}"
 
-history.expandFiles:
-  en: "Show changed files for %{subject}"
-  zh-CN: "显示 %{subject} 改动的文件"
+history.uncommittedChanges:
+  en: "Uncommitted changes"
+  zh-CN: "未提交改动"
 
-history.collapseFiles:
-  en: "Hide changed files for %{subject}"
-  zh-CN: "隐藏 %{subject} 改动的文件"
+history.openUncommitted:
+  en: "Uncommitted changes, %{count} files"
+  zh-CN: "未提交改动，%{count} 个文件"
 
-history.uncommitted:
-  en: "Uncommitted changes (%{count})"
-  zh-CN: "未提交改动（%{count}）"
+history.openUncommittedTip:
+  en: "Open uncommitted changes in Diff"
+  zh-CN: "在 Diff 中打开未提交改动"
 
-history.loadingFiles:
-  en: "Loading changed files…"
-  zh-CN: "正在加载改动的文件…"
+history.fileCount.one:
+  en: "%{count} file"
+  zh-CN: "%{count} 个文件"
 
-history.noChangedFiles:
-  en: "No changed files."
-  zh-CN: "没有改动的文件。"
+history.fileCount.other:
+  en: "%{count} files"
+  zh-CN: "%{count} 个文件"
 
-history.incoming:
-  en: "%{count} incoming"
-  zh-CN: "传入 %{count}"
+history.openFileTip:
+  en: "Open this commit in Diff"
+  zh-CN: "在 Diff 中打开这个提交"
 
-history.outgoing:
-  en: "%{count} outgoing"
-  zh-CN: "传出 %{count}"
+history.notPushed:
+  en: "Not pushed"
+  zh-CN: "未推送"
+
+history.notPulled:
+  en: "Not pulled"
+  zh-CN: "未拉取"
+
+history.prNumber:
+  en: "#%{number}"
+  zh-CN: "#%{number}"
 
 history.prState:
-  en: "#%{number} · %{state}"
-  zh-CN: "#%{number} · %{state}"
+  en: "#%{number} %{state}"
+  zh-CN: "#%{number} %{state}"
+
+history.prTip:
+  en: "Pull request #%{number}, %{state}"
+  zh-CN: "拉取请求 #%{number}，%{state}"
+
+history.chatTip:
+  en: "Chat: %{title}"
+  zh-CN: "对话：%{title}"
+
+history.tag:
+  en: "Tag %{name}"
+  zh-CN: "标签 %{name}"
+
+history.branchAndRemote:
+  en: "%{name} and %{remote}"
+  zh-CN: "%{name} 和 %{remote}"
 
 history.moreBadges:
   en: "+%{count}"
   zh-CN: "+%{count}"
 
+history.moreChips:
+  en: "%{count} more"
+  zh-CN: "还有 %{count} 个"
+
 history.loadMore:
   en: "Load more commits"
   zh-CN: "加载更多提交"
 
+history.loadingMore:
+  en: "Loading commits"
+  zh-CN: "正在加载提交"
+
+history.loadMoreFailed:
+  en: "Could not load more commits. Try again"
+  zh-CN: "未能加载更多提交，再试一次"
+
+history.beginning:
+  en: "Beginning of history"
+  zh-CN: "已到历史起点"
+
 history.limit:
   en: "Showing the most recent 10,000 commits."
   zh-CN: "已显示最近 10,000 个提交。"
+
+history.retry:
+  en: "Retry"
+  zh-CN: "重试"
 
 workbench.files:
   en: "Files"

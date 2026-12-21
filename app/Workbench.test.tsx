@@ -121,7 +121,7 @@ for (const [locale, colorScheme] of [["en", "light"], ["zh-CN", "dark"]] as cons
   });
 }
 
-test("the commit card grows downward and omits a subject-only message", async () => {
+test("a commit row opens its detail inline and omits a subject-only message", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "web", storage: { locale: "en" } });
   const thread = "id:sidebar >> text:Commit graph fixture";
   await app.waitFor(thread, { timeout: 10000 });
@@ -130,15 +130,17 @@ test("the commit card grows downward and omits a subject-only message", async ()
   await app.press("id:toggle-workbench");
   await app.waitFor("id:launch-history");
   await app.press("id:launch-history");
-  const row = "id:history-scroll >> text:Seed";
+  const row = "id:history-scroll >> text:Seed >> nth=0";
   await app.waitFor(row, { timeout: 10000 });
-  await app.hover(row);
+  const before = app.layout(row)!;
+  await app.press(row);
+  await app.waitFor("id:history-detail");
   await app.waitFor("id:history-copy-sha");
-  const copy = app.layout("id:history-copy-sha")!;
-  await app.press("id:history-reveal-message");
-  await app.waitFor("id:history-message");
-  expect(app.layout("id:history-copy-sha")?.y).toBe(copy.y);
-  expect(app.shows("id:history-message >> text:Seed")).toBe(false);
+  expect(app.layout(row)?.y).toBe(before.y);
+  expect(app.shows("id:history-message")).toBe(false);
+  expect(app.shows("id:history-commit-card")).toBe(false);
+  await app.press(row);
+  await app.waitFor("id:history-detail", { state: "gone" });
 });
 
 test("the narrow layout moves the sidebar into a drawer", async () => {

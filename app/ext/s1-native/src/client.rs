@@ -2447,8 +2447,9 @@ impl Client {
         thread_id: String,
         cursor: Option<String>,
         previous: Option<HistoryLanesView>,
+        count: u32,
     ) -> GitHistoryView {
-        git_history::history(&env_id, thread_id, cursor, previous).await
+        git_history::history(&env_id, thread_id, cursor, previous, count).await
     }
 
     pub fn recent_git_diff(key: String) -> Option<GitDiffView> {
