@@ -45,7 +45,7 @@ for (const dirty of [false, true]) {
     if (!dirty) {
       await page.getByTestId("toggle-workbench").click();
       await page.getByTestId("launch-changes").click();
-      await expect(action).toHaveText("Loading Git actions…");
+      await expect(action).toHaveAccessibleName("Loading Git actions…");
       await page.getByTestId("toggle-details").click();
     }
     await page.getByTestId("tools-expand").click();
@@ -58,7 +58,7 @@ for (const dirty of [false, true]) {
     info.resolve();
     if (dirty) await expect(primary).toHaveText("Commit");
     else {
-      await expect(action).toHaveText("Up to date");
+      await expect(action).toHaveAccessibleName("Up to date");
       await expect(primary).toHaveCount(0);
     }
     expect((await changes.boundingBox())!.y).toBe(top);
@@ -79,7 +79,7 @@ test("the commit dialog accepts a message while waiting for files and ignores a 
   await id("toggle-workbench").click();
   await id("launch-changes").click();
   const commit = id("changes-git-action-primary");
-  await expect(commit).toHaveText("Commit");
+  await expect(commit).toHaveAccessibleName("Commit");
   await commit.click();
   const stale = await first.promise;
   const dialog = id("git-commit-dialog");
@@ -118,7 +118,7 @@ test("view conflicts opens the diff immediately and uses its own file list", asy
   await page.getByTestId("details-changes").click();
   await expect(page.getByTestId("changes-summary-file-conflict.txt")).toBeVisible();
   const action = page.getByTestId("tools-git-action-primary");
-  await expect(action).toHaveText("View conflicts");
+  await expect(action).toHaveAccessibleName("View conflicts");
   clicked = true;
   await action.click();
   const send = await pending.promise;

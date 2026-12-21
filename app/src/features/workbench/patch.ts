@@ -32,13 +32,52 @@ export function turnsWithEdits(edits: PatchEdit[]): Set<string> {
 export function patchLineTotals(patch: string): { added: number; removed: number } {
   let added = 0;
   let removed = 0;
-  for (const line of patch.split("\n")) {
-    if (line.startsWith("+") && !line.startsWith("+++")) added += 1;
-    else if (line.startsWith("-") && !line.startsWith("---")) removed += 1;
+  for (const chunk of patchChunks(patch)) {
+    const start = chunk.indexOf("\n@@ ");
+    if (start < 0) continue;
+    for (const line of chunk.slice(start + 1).split("\n")) {
+      if (line.startsWith("+")) added += 1;
+      else if (line.startsWith("-")) removed += 1;
+    }
   }
   return { added, removed };
 }
 
+export function hunkGaps(patch: string): number[] {
+  let end = 1;
+  return [...patch.matchAll(/^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/gm)].map((match) => {
+    const lines = Number(match[2] ?? 1);
+    const start = Number(match[1]) + (lines === 0 ? 1 : 0);
+    const gap = Math.max(0, start - end);
+    end = start + lines;
+    return gap;
+  });
+}
+
 export function patchChunks(patch: string) {
   return patch.split(/(?=^diff --git )/m).filter(Boolean);
+}
+
+function unquotePath(path: string) {
+  if (!path.startsWith('"')) return path.split("\t", 1)[0] ?? "";
+  const escaped = /^"((?:[^"\\]|\\.)*)"/.exec(path)?.[1] ?? "";
+  const escapes: Record<string, string> = { a: "\x07", b: "\b", t: "\t", n: "\n", v: "\v", f: "\f", r: "\r", '"': '"', "\\": "\\" };
+  return escaped.replace(/(?:\\[0-7]{3})+|\\./g, (token) => {
+    if (token.length === 2) return escapes[token[1] ?? ""] ?? token.slice(1);
+    const octets = [...token.matchAll(/\\([0-7]{3})/g)].map((byte) => parseInt(byte[1] ?? "0", 8));
+    return new TextDecoder().decode(Uint8Array.from(octets));
+  });
+}
+
+export function diffChunkPath(chunk: string) {
+  const meta = chunk.split("\n@@", 1)[0] ?? "";
+  const path = /^\+\+\+ (?!\/dev\/null)(.+)$/m.exec(meta)?.[1]
+    ?? /^--- (?!\/dev\/null)(.+)$/m.exec(meta)?.[1];
+  if (path) return unquotePath(path).slice(2);
+  const rename = /^(?:rename|copy) to (.+)$/m.exec(meta)?.[1];
+  if (rename) return unquotePath(rename);
+  const header = meta.split("\n", 1)[0] ?? "";
+  const quoted = / ("b\/(?:[^"\\]|\\.)*")$/.exec(header)?.[1];
+  if (quoted) return unquotePath(quoted).slice(2);
+  return header.slice(header.lastIndexOf(" b/") + 3);
 }

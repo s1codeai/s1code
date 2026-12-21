@@ -9,7 +9,7 @@ import type { ForgeTargetView, PanelCheckView, PullRequestCheckoutView, PullRequ
 import { checkoutFailure } from "../newthread/checkoutFailure";
 import { resumeNewChat } from "../newthread/drafts";
 
-export type Repair = "resolve" | "findings" | { check: PanelCheckView } | { thread: ReviewThreadView };
+export type Repair = "resolve" | "findings" | "checks" | "review" | { check: PanelCheckView } | { thread: ReviewThreadView };
 type Intent = { target: ForgeTargetView; url: string; head: string; panel: PullRequestPanelView; repair: Repair; failure?: string };
 export const preparingRepair = signal<Intent | null>(null);
 
@@ -57,11 +57,11 @@ async function repairPrompt(intent: Intent) {
   if (typeof repair === "object" && "thread" in repair) {
     return [header, safety, t("review.fixThreadPrompt", threadText(repair.thread))].join("\n");
   }
-  const job = repair === "findings" ? undefined : repair.check;
-  const failing = job ? [job] : panel.checks.filter(failingCheck);
+  const job = typeof repair === "object" ? repair.check : undefined;
+  const failing = job ? [job] : panel.checks.filter((check) => repair !== "review" && failingCheck(check));
   const [logs, activity] = await Promise.all([
     failing.length ? loadPullRequestCheckLogs(target, head, job) : undefined,
-    job ? undefined : loadPullRequestActivity(target),
+    repair === "findings" || repair === "review" ? loadPullRequestActivity(target) : undefined,
   ]);
   const lines = [header, safety, t("pr.fixPrompt")];
   for (const check of failing) {
@@ -69,7 +69,7 @@ async function repairPrompt(intent: Intent) {
     lines.push([check.name, check.url, log?.slice(-1600)].filter(Boolean).join("\n"));
   }
   if (logs?.error) lines.push(t("review.logsUnavailable"));
-  if (!job) {
+  if (repair === "findings" || repair === "review") {
     if (!activity) throw new Error(t("review.refreshFailed"));
     lines.push(...activity.threads.filter((thread) => !thread.resolved).map(discussionContext));
     if (activity.threads.some((thread) => thread.truncated)) lines.push(t("review.moreFindings"));
@@ -110,12 +110,15 @@ async function prepare(intent: Intent) {
   openReviewDraft(target, url, message, checkout);
 }
 
-export function repairPullRequest(target: ForgeTargetView, url: string, panel: PullRequestPanelView, repair: Repair) {
+export function repairPullRequest(target: ForgeTargetView, url: string, panel: PullRequestPanelView, repair: Repair, completed?: () => void) {
   if (preparingRepair() || !panel.headSha) return;
   const intent: Intent = { target, url, panel, repair, head: panel.headSha };
   preparingRepair.set(intent);
   void prepare(intent).then(() => {
-    if (preparingRepair() === intent) preparingRepair.set(null);
+    if (preparingRepair() === intent) {
+      preparingRepair.set(null);
+      completed?.();
+    }
   }, (error: unknown) => {
     if (preparingRepair() !== intent) return;
     preparingRepair.set({ ...intent, failure: error instanceof Error ? error.message : t("failure.generic") });

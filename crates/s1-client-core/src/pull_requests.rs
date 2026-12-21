@@ -1,7 +1,12 @@
 mod activity;
-pub use activity::{CheckEvent, check_events};
+mod merge;
 mod policy;
-pub use policy::{PullRequestFocus, panel_reasons, snapshot_focus};
+mod reactions;
+
+pub use activity::{CheckEvent, check_events};
+pub use merge::MergeFlight;
+pub use policy::{PullRequestFocus, can_merge, panel_reasons, snapshot_focus};
+pub use reactions::preview_reactions;
 
 use std::cmp::Reverse;
 use std::collections::HashMap;

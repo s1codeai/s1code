@@ -79,13 +79,13 @@ export function DiffsPage() {
           entry={rows.filesCollapsed}
           testID="setting-diff-file-state"
           description={t("settings.diffs.filesCollapsedHint")}
-          value={scopedSettings().diff.filesCollapsed ? "collapsed" : "expanded"}
+          value={scopedSettings().diff.filesCollapsed ? "automatic" : "expanded"}
           options={[
             { value: "expanded", label: t("settings.diffs.expanded") },
-            { value: "collapsed", label: t("settings.diffs.collapsed") },
+            { value: "automatic", label: t("settings.diffs.automatic") },
           ]}
           disabled={!settingsWritable()}
-          save={(value) => saveDiffSettings(settingsTarget(), { filesCollapsed: value === "collapsed" })}
+          save={(value) => saveDiffSettings(settingsTarget(), { filesCollapsed: value === "automatic" })}
           reset={reset("filesCollapsed")}
         />
         <DiffSwitch field="wrapLines" entry={rows.wrapLines} description={t("settings.diffs.wrapLinesHint")} testID="setting-diff-wrap" />

@@ -303,12 +303,11 @@ test("linked issues recover the source from the new snapshot even when the URL i
   await expect(line).toContainText("Parser regression");
   await expect(line.getByTestId("thread-hint-link-state")).toBeVisible();
   await page.getByTestId("thread-issue-chip").click();
-  const links = page.getByTestId("linked-items");
-  await expect(links).toContainText("由你关联");
+  const row = page.getByTestId("linked-items").getByTestId("linked-issue-3");
+  await expect(row).toHaveAccessibleName(/由你关联/);
   relinked = true;
   await socket?.close({ code: 1001 });
-  await expect(links).toContainText("由 Agent 关联", { timeout: 15000 });
-  await expect(links).not.toContainText("由你关联");
+  await expect(row).toHaveAccessibleName(/由 Agent 关联/, { timeout: 15000 });
 });
 
 async function linkedPullRequest(page: Page, baseURL: string, mergeability: "mergeable" | "conflicting", others = 0) {

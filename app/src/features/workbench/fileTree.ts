@@ -43,3 +43,19 @@ const gitLetters: Record<GitFileStatus, string> = {
 export function gitLetter(status: GitFileStatus | null): string | null {
   return status ? gitLetters[status] : null;
 }
+
+
+export type DiffTreeRow<T> = { kind: "directory"; path: string } | { kind: "file"; file: T; name: string };
+
+export function groupDiffFiles<T extends { path: string }>(files: T[]): DiffTreeRow<T>[] {
+  const folders = new Map<string, DiffTreeRow<T>[]>();
+  for (const file of files) {
+    const slash = file.path.lastIndexOf("/");
+    const folder = file.path.slice(0, Math.max(slash, 0));
+    const row: DiffTreeRow<T> = { kind: "file", file, name: file.path.slice(slash + 1) };
+    const group = folders.get(folder);
+    if (group) group.push(row);
+    else folders.set(folder, [row]);
+  }
+  return [...folders].flatMap<DiffTreeRow<T>>(([path, rows]) => path ? [{ kind: "directory", path }, ...rows] : rows);
+}

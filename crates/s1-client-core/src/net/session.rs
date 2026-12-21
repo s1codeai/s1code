@@ -5,7 +5,6 @@ use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering},
 };
-#[cfg(not(target_arch = "wasm32"))]
 use std::time::Duration;
 
 use s1_protocol::ids::ThreadId;
@@ -158,6 +157,7 @@ const RESEND_LIMIT: u32 = 2;
 const RESEND_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
 const SLOW_REPLY: std::time::Duration = std::time::Duration::from_secs(3);
 const REPLY_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
+const READ_DEADLINE: Duration = Duration::from_secs(45);
 const LONGEST_FRAME_MS: f64 = 180_000.0;
 const WORTH_NOTING_MS: f64 = 1000.0;
 
@@ -318,6 +318,48 @@ fn make_channel(generation: Option<Arc<AtomicU64>>) -> (SessionHandle, SessionIn
     )
 }
 
+fn read_deadline(op: &str) -> Option<Duration> {
+    use s1_protocol::ops::{
+        ForgeIssueGet, ForgeIssueTimeline, ForgePullRequestActivity, ForgePullRequestDiff,
+        ForgePullRequestGet, GitActionInfoGet, GitCommitsList, GitDiffGet, GitHistoryGet,
+        GitRefsList, GitSummaryGet, IssueCommentsGet, PullRequestPanelGet,
+        PullRequestPanelStackGet, ThreadIssueGet,
+    };
+    matches!(
+        op,
+        GitSummaryGet::NAME
+            | GitDiffGet::NAME
+            | GitRefsList::NAME
+            | GitCommitsList::NAME
+            | GitHistoryGet::NAME
+            | GitActionInfoGet::NAME
+            | PullRequestPanelGet::NAME
+            | PullRequestPanelStackGet::NAME
+            | ForgePullRequestGet::NAME
+            | ForgePullRequestActivity::NAME
+            | ForgePullRequestDiff::NAME
+            | ForgeIssueGet::NAME
+            | ForgeIssueTimeline::NAME
+            | IssueCommentsGet::NAME
+            | ThreadIssueGet::NAME
+    )
+    .then_some(READ_DEADLINE)
+}
+
+async fn within<T>(
+    deadline: Option<Duration>,
+    answered: impl std::future::Future<Output = Result<T, RpcError>>,
+) -> Result<T, RpcError> {
+    let Some(limit) = deadline else {
+        return answered.await;
+    };
+    tokio::select! {
+        biased;
+        answer = answered => answer,
+        () = super::remote::delay(limit) => Err(RpcError::new(ErrorCode::RequestTimeout)),
+    }
+}
+
 fn interactive(op: &str) -> bool {
     use s1_protocol::ops::{
         CancelTurn, MessageDispatch, MessageSend, PermissionResolve, RunCancel, SideLaunch,
@@ -440,7 +482,7 @@ impl SessionHandle {
             }
             result
         } else {
-            answered.await
+            within(read_deadline(O::NAME), answered).await
         };
         serde_json::from_value(result?).map_err(RpcError::internal)
     }
@@ -1477,6 +1519,20 @@ async fn deliver(tx: &mpsc::Sender<Update>, update: Update) -> bool {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unanswered_read_ends_in_a_timeout_and_writes_keep_waiting() {
+        use s1_protocol::ops::{GitDiffGet, GitRunStackedAction};
+        assert_eq!(read_deadline(GitDiffGet::NAME), Some(READ_DEADLINE));
+        assert_eq!(read_deadline(GitRunStackedAction::NAME), None);
+        let silent = futures::future::pending::<Result<(), RpcError>>();
+        let ended = within(read_deadline(GitDiffGet::NAME), silent).await;
+        assert_eq!(ended.unwrap_err().code, ErrorCode::RequestTimeout);
+        let write = within(None, futures::future::pending::<Result<(), RpcError>>());
+        tokio::pin!(write);
+        tokio::time::advance(READ_DEADLINE * 4).await;
+        assert!(futures::poll!(&mut write).is_pending());
+    }
 
     #[tokio::test]
     async fn a_reconnected_legacy_host_never_receives_a_result_snapshot() {

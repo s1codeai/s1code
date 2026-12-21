@@ -20,6 +20,7 @@ export type Disclosure = {
 
 export type ListItemProps = {
   label: string;
+  accessibilityLabel?: string;
   foldedCount?: number;
   icon?: IconName;
   hoverChevronOpen?: boolean;
@@ -170,7 +171,7 @@ function ListButton(props: ListItemProps) {
       disabled={props.disabled}
       accessibilityState={{ selected: props.selected, expanded: props.hoverChevronOpen }}
       focusable={props.focusable}
-      accessibilityLabel={props.label}
+      accessibilityLabel={props.accessibilityLabel ?? props.label}
       tooltip={props.tooltip}
       onPress={props.onPress}
       onPressDown={() => { props.onPressDown?.(); pressed.set(true); }}

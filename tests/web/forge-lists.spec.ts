@@ -237,10 +237,11 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   await expect(detail.getByTestId("pr-title")).toHaveAttribute("aria-label", longTitle);
   await detail.getByTestId("pr-tab-timeline").click();
   await expect(detail.getByTestId("pr-review-activity")).toContainText(
-    /viewer removed the review request for org\/team.*CI failed, then passed on rerun.*CI started.*Update boundary test.*CI failed.*viewer requested review from org\/team/s,
+    /viewer removed the review request for org\/team.*CI failed, then passed on rerun.*Update boundary test.*viewer requested review from org\/team/s,
   );
   await expect(detail.getByText("Check 1", { exact: true })).toHaveCount(0);
-  await expect(detail.getByTestId("pr-check-run").first()).toContainText(/aaaaaaaa.*12.*CI failed, then passed on rerun.*CI started/s);
+  await expect(detail.getByTestId("pr-check-run")).toHaveCount(1);
+  await expect(detail.getByTestId("pr-check-run")).toContainText("CI failed, then passed on rerun");
   await detail.getByTestId("pr-tab-code").click();
   const diff = detail.getByTestId("pr-changes");
   await expect(diff.getByText("earlier change 1", { exact: true })).toBeInViewport();
@@ -269,7 +270,7 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   await page.getByTestId("pr-review-submit").click();
   await expect(detail.getByTestId("pr-new-commits")).toBeVisible();
   await expect(page.getByTestId("pr-review-input").getByRole("textbox")).toHaveValue("Please clarify the parser change.");
-  await page.getByTestId("pr-review-compose").click();
+  await page.getByTestId("pr-close-composer").click();
   await detail.getByText("Load new commits", { exact: true }).click();
   await expect(detail.getByTestId("pr-new-commits")).toHaveCount(0);
   await detail.getByTestId("pr-review-compose").click();

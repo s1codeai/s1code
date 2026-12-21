@@ -1,18 +1,52 @@
-import { Scroll, View, type JSX } from "nsh";
+import { computed, Scroll, View, type JSX } from "nsh";
 import type { DiffFile } from "../../ui/PatchView";
 import { Pressable } from "../../ui/Pressable";
+import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { VirtualRows } from "../../ui/VirtualRows";
 import type { Tone } from "../../ui/styles";
+import { Icon } from "../../ui/Icon";
+import { groupDiffFiles } from "./fileTree";
 import { scrollbarTheme } from "../../ui/scrollbar";
 
-const fileMarks: Record<DiffFile["status"], { letter: string; tone: Tone }> = {
+export const fileMarks: Record<DiffFile["status"], { letter: string; tone: Tone }> = {
   added: { letter: "A", tone: "success" },
   modified: { letter: "M", tone: "warning" },
   deleted: { letter: "D", tone: "destructive" },
   renamed: { letter: "R", tone: "warning" },
   copied: { letter: "C", tone: "success" },
 };
+
+export function WorkbenchDiffFileTree(props: { files: Pick<DiffFile, "path" | "status">[]; onPick: (path: string) => void }) {
+  const rows = computed(() => groupDiffFiles(props.files));
+  return (
+    <Scroll scrollbar={scrollbarTheme} smoothWheel testID="diff-tree" class="min-h-0 flex-1">
+      <VirtualRows each={rows()} keyExtractor={(row) => row.kind === "directory" ? `dir:${row.path}` : `file:${row.file.path}`} estimatedItemSize={28}>
+        {(row) => {
+          const directory = () => { const value = row(); return value.kind === "directory" ? value.path : undefined; };
+          const item = () => { const value = row(); return value.kind === "file" ? value : undefined; };
+          return <>
+            <If when={directory()}>
+              {(path) => <View class="h-7 min-w-0 flex-row items-center gap-2 px-3">
+                <Icon name="folder" size={14} tone="4" />
+                <Txt size="small" tone="3" lines={1} middle grow>{path()}</Txt>
+              </View>}
+            </If>
+            <If when={item()}>
+              {(entry) => <Pressable shape="row" label={entry().file.path} tooltip={<Tip label={entry().file.path} />}
+                testID={`diff-tree-${entry().file.path}`} onPress={() => props.onPick(entry().file.path)}>
+                <View class="h-7 min-w-0 flex-row items-center gap-2 pl-[34px] pr-3">
+                  <Txt size="small" lines={1} middle grow>{entry().name}</Txt>
+                  <Txt size="small" tone={fileMarks[entry().file.status].tone}>{fileMarks[entry().file.status].letter}</Txt>
+                </View>
+              </Pressable>}
+            </If>
+          </>;
+        }}
+      </VirtualRows>
+    </Scroll>
+  );
+}
 
 export function DiffFileTree(props: {
   files: DiffFile[]; onPick: (path: string) => void; narrow?: boolean; leading?: boolean; fill?: boolean; accessory?: (file: DiffFile) => JSX.Element;
