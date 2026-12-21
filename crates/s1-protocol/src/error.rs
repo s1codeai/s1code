@@ -56,6 +56,7 @@ string_enum! {
         UpdateUnsupported => "update_unsupported",
         UpdateFailed => "update_failed",
         AgentStopped => "agent_stopped",
+        RequestTimeout => "request_timeout",
         Internal => "internal",
     }
 }

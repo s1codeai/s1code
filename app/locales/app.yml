@@ -1581,6 +1581,9 @@ notify.approvalBody:
 failure.disconnected:
   en: "Not connected to the daemon"
   zh-CN: "未连接到 Daemon"
+failure.requestTimeout:
+  en: "No answer in time. Try again."
+  zh-CN: "没有及时响应，请重试。"
 
 failure.gitCommitHookFailed:
   en: "Commit hook failed."
@@ -3849,6 +3852,22 @@ diff.collapseAll:
 diff.expandAll:
   en: "Expand all files"
   zh-CN: "全部展开"
+
+refresh.label:
+  en: "Refresh"
+  zh-CN: "刷新"
+
+refresh.updated:
+  en: "Updated %{age}"
+  zh-CN: "%{age}更新"
+
+refresh.failed:
+  en: "Couldn't refresh"
+  zh-CN: "刷新失败"
+
+refresh.offline:
+  en: "Offline"
+  zh-CN: "离线"
 
 diff.refresh:
   en: "Refresh"
