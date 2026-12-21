@@ -4,7 +4,7 @@ import { reviewContextLabel, terminalContextLabel, terminalRange, terminalTitle 
 import { computed, createMotion, Scroll, signal, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { openThread } from "../../store/selection";
-import { plainContextText, updateQueued } from "../../store/threads";
+import { composerDrafts, plainContextText, updateQueued } from "../../store/threads";
 import { agentOf, isOnline } from "../../store/session";
 import { failureText } from "../../shared/failures";
 import { report } from "../../shared/feedback";
@@ -15,7 +15,7 @@ import { isClearCommand } from "../composer/fresh";
 import type { ItemView, QueueAction, SelectionContextView } from "../../store/types";
 import { IconButton } from "../../ui/IconButton";
 import { isNarrow } from "../../ui/layout";
-import { MessageText, type MessagePart } from "../../ui/MessageText";
+import { MessageText, messageCopyText, type MessagePart } from "../../ui/MessageText";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { ThreadCatalog } from "../composer/catalog";
@@ -28,10 +28,16 @@ import { fileHint, modelReference, threadHint } from "./references";
 import { openLink } from "./open";
 import { BrowserReference, remoteLinks } from "./WebLinks";
 import { canRewind, isRewinding, rewindTo } from "./rewind";
+import { EditComposer } from "../composer/EditComposer";
+import { ContextMenu, MenuItem } from "../../ui/Menu";
+import { CopyIconButton } from "../../shared/CopyButton";
+import { formatStamp } from "../../i18n/format";
+import { prefs } from "../settings/prefs";
+import { setDraft } from "../../shared/drafts";
 import { rowText } from "./reading";
 import { DeliveryLine } from "./DeliveryLine";
 import { scopedTestId, ThreadScopeContext } from "./scope";
-import { arrival } from "../../ui/motion";
+import { arrival, glide, Pop } from "../../ui/motion";
 import { task, watch } from "../../lib/reactive";
 import { scrollbarTheme } from "../../ui/scrollbar";
 
@@ -133,6 +139,8 @@ export function messageParts(text: string, envId: string, records: SelectionCont
   return messageSegments(content, offsets, 0, tokens).map((segment) => part(segment, records, envId));
 }
 
+const editingMessage = signal<string | null>(null);
+
 export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: string) => boolean; bound: () => boolean }) {
   const scope = ThreadScopeContext();
   const enter = () => arrival(props.fresh(props.rowKey));
@@ -154,15 +162,45 @@ export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: str
     return item?.delivery ? { ...item, delivery: item.delivery } : undefined;
   };
   const rewindable = () => !pending() && canRewind(scope.thread()) && (value()?.turnId ?? "") !== "";
-  const busy = () => scope.thread()?.busy === true || isRewinding(scope.threadId() ?? "");
-  const rewindLabel = () => (isRewinding(scope.threadId() ?? "") ? t("rewind.inProgress") : t("rewind.entry"));
   const rewind = () => {
     const thread = scope.thread();
     const current = value();
     if (thread && current) void rewindTo(thread, current.turnId, current.text);
   };
+  const editKey = () => `${scope.role}:${scope.envId() ?? ""}:${scope.threadId() ?? ""}:${props.itemId}`;
+  const editing = () => editingMessage() === editKey();
+  const draftKey = () => composerDrafts.key(scope.envId() ?? "", `edit-${scope.threadId() ?? ""}-${props.itemId}`);
+  const copyText = () => messageCopyText(parts());
+  const editable = () => !pending() && !!scope.thread() && !scope.thread()?.archived && text().trim().length > 0;
+  const latest = () => {
+    const { ids, item } = scope.rowItems();
+    return ids.findLast((id) => item(id)?.kind === "userMsg") === props.itemId;
+  };
+  const startEdit = () => {
+    setDraft(draftKey(), copyText());
+    editingMessage.set(editKey());
+  };
+  const morph = glide(editing, undefined, 200);
+  const bubble = () => (
+    <View class="max-w-[86%] shrink items-end gap-1">
+      <If when={(value()?.attachments.length ?? 0) > 0}>
+        <MessageAttachments
+          envId={scope.thread()?.envId ?? ""}
+          threadId={scope.threadId() ?? ""}
+          attachments={value()?.attachments ?? []}
+          selections={browserNote(value()?.selectionContext)}
+          testID={scopedTestId(scope, `attachments-${props.itemId}`)}
+        />
+      </If>
+      <If when={text().length > 0}>
+        <View testID={scopedTestId(scope, `bubble-${props.itemId}`)} class="max-w-full rounded-(--radius-bubble) bg-bubble px-3 py-2">
+          <MessageText parts={parts()} hostLinks={remoteLinks(scope.selection())} onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread())} testID={scopedTestId(scope, `bubble-text-${props.itemId}`)} />
+        </View>
+      </If>
+    </View>
+  );
   return (
-    <View class="group w-full items-end gap-1" style={motion.style}>
+    <View ref={morph} class="group w-full items-end gap-1" style={motion.style}>
       <If when={value()?.delegatedBy}>
         {(agent) => (
           <Txt size="small" tone="4">
@@ -170,43 +208,38 @@ export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: str
           </Txt>
         )}
       </If>
-      <View class="w-full flex-row items-end justify-end gap-1">
-        <If when={pending() && !undelivered()}>
-          <View class="shrink-0 pb-2 pr-1">
-            <Txt testID={scopedTestId(scope, "pending-user-message")} size="small" tone="4">{t("delegation.queued")}</Txt>
+      <If when={editing()} else={
+        <>
+          <View class="w-full flex-row items-end justify-end gap-1">
+            <If when={pending() && !undelivered()}>
+              <View class="shrink-0 pb-2 pr-1">
+                <Txt testID={scopedTestId(scope, "pending-user-message")} size="small" tone="4">{t("delegation.queued")}</Txt>
+              </View>
+            </If>
+            <ContextMenu trigger={bubble()} open={rewindable() ? undefined : false}>
+              <MenuItem label={t("rewind.menu")} disabled={!rewindable() || scope.thread()?.busy === true || isRewinding(scope.threadId() ?? "")}
+                testID={scopedTestId(scope, `rewind-${props.itemId}`)} onSelect={rewind} />
+            </ContextMenu>
           </View>
-        </If>
-        <If when={rewindable()}>
-          <View class="shrink-0 pb-1.5" classList={{ "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100": !isNarrow() }}>
-            <IconButton
-              icon="rename"
-              iconSize={14}
-              size={24}
-              label={rewindLabel()}
-              disabled={busy()}
-              tooltip={<Tip label={scope.thread()?.busy ? t("rewind.busy") : rewindLabel()} placement="bottom" />}
-              onPress={rewind}
-              testID={scopedTestId(scope, `rewind-${props.itemId}`)}
-            />
-          </View>
-        </If>
-        <View class="max-w-[86%] shrink items-end gap-1">
-          <If when={(value()?.attachments.length ?? 0) > 0}>
-            <MessageAttachments
-              envId={scope.thread()?.envId ?? ""}
-              threadId={scope.threadId() ?? ""}
-              attachments={value()?.attachments ?? []}
-              selections={browserNote(value()?.selectionContext)}
-              testID={scopedTestId(scope, `attachments-${props.itemId}`)}
-            />
-          </If>
-          <If when={text().length > 0}>
-            <View testID={scopedTestId(scope, `bubble-${props.itemId}`)} class="max-w-full rounded-(--radius-bubble) bg-bubble px-3 py-2">
-              <MessageText parts={parts()} hostLinks={remoteLinks(scope.selection())} onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread())} testID={scopedTestId(scope, `bubble-text-${props.itemId}`)} />
+          <If when={!pending()}>
+            <View testID={scopedTestId(scope, `bubble-actions-${props.itemId}`)} class="-mr-[5px] flex-row items-center gap-0.5 focus-within:opacity-100"
+              classList={{ "opacity-0 group-hover:opacity-100": !isNarrow() && !latest() }}>
+              <View class="pr-1"><Txt size="small" tone="4" tabular>{formatStamp(value()?.createdAt ?? 0, prefs().timeFormat)}</Txt></View>
+              <CopyIconButton iconSize={14} size={24} label={t("thread.copy")} tip={{ placement: "bottom" }} text={copyText}
+                testID={scopedTestId(scope, `bubble-copy-${props.itemId}`)} />
+              <If when={editable()}>
+                <IconButton icon="rename" iconSize={14} size={24} label={t("edit.message")}
+                  tooltip={<Tip label={t("edit.message")} placement="bottom" />}
+                  onPress={startEdit} testID={scopedTestId(scope, `bubble-edit-${props.itemId}`)} />
+              </If>
             </View>
           </If>
-        </View>
-      </View>
+        </>
+      }>
+        <Pop class="w-full">
+          <EditComposer draftKey={draftKey()} onClose={() => editingMessage.update((current) => (current === editKey() ? null : current))} />
+        </Pop>
+      </If>
       <If when={undelivered()}>{(item) => <DeliveryLine item={item()} />}</If>
     </View>
   );

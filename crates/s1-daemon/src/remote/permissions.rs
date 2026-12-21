@@ -102,6 +102,7 @@ fn access(op: &str) -> Option<Access> {
         | WorkspaceSearchQuery::NAME
         | WorkspaceFileRead::NAME
         | WorkspaceImageRead::NAME
+        | ViewedImageRead::NAME
         | ToolOutputImageRead::NAME
         | AttachmentImageRead::NAME
         | WorktreeBulkPreview::NAME => Access::Scope(FilesRead),
@@ -322,6 +323,7 @@ mod tests {
             (GitRefsList::NAME, Scope::Read),
             (GitDiffGet::NAME, Scope::FilesRead),
             (FilesystemBrowse::NAME, Scope::FilesRead),
+            (ViewedImageRead::NAME, Scope::FilesRead),
             (SourceControlSearchRepositories::NAME, Scope::Read),
             (EditorOpen::NAME, Scope::Operate),
             (WorktreeSetupCancel::NAME, Scope::Operate),

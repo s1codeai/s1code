@@ -404,7 +404,25 @@ fn preview(
     })
 }
 
+pub(crate) struct ImageBytes {
+    pub mime_type: String,
+    pub data: Vec<u8>,
+}
+
+impl From<ImageBytes> for WorkspaceImageContent {
+    fn from(image: ImageBytes) -> Self {
+        Self {
+            mime_type: image.mime_type,
+            data_base64: STANDARD.encode(image.data),
+        }
+    }
+}
+
 pub fn read_image(root: &Path, requested: &str) -> Result<WorkspaceImageContent, RpcError> {
+    read_image_bytes(root, requested).map(Into::into)
+}
+
+pub(crate) fn read_image_bytes(root: &Path, requested: &str) -> Result<ImageBytes, RpcError> {
     let invalid = || RpcError::new(ErrorCode::InvalidParams).with("path", requested);
     workspace_image_mime(requested).ok_or_else(invalid)?;
     if is_network_path(requested) {
@@ -431,9 +449,9 @@ pub fn read_image(root: &Path, requested: &str) -> Result<WorkspaceImageContent,
     if bytes.len() as u64 > MAX_IMAGE_BYTES {
         return Err(too_large());
     }
-    Ok(WorkspaceImageContent {
+    Ok(ImageBytes {
         mime_type: mime_type.into(),
-        data_base64: STANDARD.encode(bytes),
+        data: bytes,
     })
 }
 

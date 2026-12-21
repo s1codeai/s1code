@@ -9,6 +9,7 @@ import { remoteLinks } from "./WebLinks";
 import { openLink } from "./open";
 import { safeDecode } from "./paths";
 import { fileHint, forgeReference, threadHint } from "./references";
+import { QuotableText } from "./QuotableText";
 import { rowText } from "./reading";
 import type { TurnFooter } from "./rows";
 import { scopedTestId, ThreadScopeContext } from "./scope";
@@ -56,18 +57,20 @@ export function AgentText(props: { itemId: string; footer?: TurnFooter; bound: (
   return (
     <View testID={scopedTestId(scope, "answer-row")} class="w-full gap-1" {...turnHover(scope, () => value()?.turnId)}>
       <View testID={scopedTestId(scope, `answer-${props.itemId}`)} class="w-full">
-        <Markdown
-          windowed
-          text={text()}
-          transformText={(text) => tagInternalLinks(text, root(), streaming())}
-          streaming={streaming()}
-          hostLinks={remoteLinks(scope.selection())}
-          onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread())}
-          tags={[LINK_TAG]}
-          diagrams
-          resolveImage={threadImageResolver(scope.envId(), props.bound() ? scope.threadId() : null, undefined, props.itemId)}
-          renderTag={(node) => <LinkReference node={node} root={root()} envId={scope.thread()?.envId ?? LOCAL} />}
-        />
+        <QuotableText>
+          <Markdown
+            windowed
+            text={text()}
+            transformText={(text) => tagInternalLinks(text, root(), streaming())}
+            streaming={streaming()}
+            hostLinks={remoteLinks(scope.selection())}
+            onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread())}
+            tags={[LINK_TAG]}
+            diagrams
+            resolveImage={threadImageResolver(scope.envId(), props.bound() ? scope.threadId() : null, undefined, props.itemId)}
+            renderTag={(node) => <LinkReference node={node} root={root()} envId={scope.thread()?.envId ?? LOCAL} />}
+          />
+        </QuotableText>
       </View>
       <If when={props.footer}>
         {(footer) => <Footer itemId={footer().itemId} endedAt={footer().endedAt} />}

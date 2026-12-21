@@ -3,6 +3,7 @@ import { t } from "nsh/i18n";
 import { appendDraftContext, requestDraftFocus } from "../../shared/drafts";
 import { copyText, report } from "../../shared/feedback";
 import { isOnline, projectOf, threadKey } from "../../store/session";
+import type { ThreadRef } from "../../store/types";
 import { composerDrafts } from "../../store/threads";
 import { ResultPane, type ResultQuote } from "../../ui/Result";
 import { composerCatalog, ThreadCatalog } from "../composer/catalog";
@@ -22,6 +23,23 @@ export function resultExcerpt(value: string, format: ResultQuote["format"]) {
   }
   const head = value.slice(0, keep).replace(/[\uD800-\uDBFF]$/, "");
   return head.replace(/\n[^\n]{0,256}$/, "") + "\n" + marker;
+}
+
+export function selectionTitle(value: string) {
+  const line = value.replace(/\s+/g, " ").trim();
+  return line.length > 48 ? line.slice(0, 47).replace(/[\uD800-\uDBFF]$/, "") + "…" : line;
+}
+
+export function appendQuote(target: ThreadRef, { itemId, title, value, format }: ResultQuote) {
+  if (isOnline(target.envId) && !composerDrafts.supportsResult(target.envId)) {
+    return report({ ok: false, code: "resultContextUnsupported" });
+  }
+  const text = resultExcerpt(value, format);
+  const titleLine = title.replace(/\s+/g, " ").trim();
+  const label = titleLine.length > 80 ? "…" + titleLine.slice(-79).replace(/^[\uDC00-\uDFFF]/, "") : titleLine;
+  const added = appendDraftContext(target, { kind: "result", version: 1, contextId: "", label, itemId, format, text });
+  if (!added) return report({ ok: false, code: "invalidParams" });
+  requestDraftFocus(target);
 }
 
 export function ThreadResults(props: { children: JSX.Element }) {
@@ -46,15 +64,7 @@ export function ThreadResults(props: { children: JSX.Element }) {
     if (itemId && !scope.item(itemId)) return report({ ok: false, code: "unknownThread" });
     if (!quotable()) return;
     if (format === "image") return quoteImage(target, title, value);
-    if (isOnline(target.envId) && !composerDrafts.supportsResult(target.envId)) {
-      return report({ ok: false, code: "resultContextUnsupported" });
-    }
-    const text = resultExcerpt(value, format);
-    const titleLine = title.replace(/\s+/g, " ").trim();
-    const label = titleLine.length > 80 ? "…" + titleLine.slice(-79).replace(/^[\uDC00-\uDFFF]/, "") : titleLine;
-    const added = appendDraftContext(target, { kind: "result", version: 1, contextId: "", label, itemId, format, text });
-    if (!added) return report({ ok: false, code: "invalidParams" });
-    requestDraftFocus(target);
+    appendQuote(target, { itemId, title, value, format });
   };
   return (
     <ResultPane scope={key()} copy={copyText} quote={quotable() ? quote : undefined}>

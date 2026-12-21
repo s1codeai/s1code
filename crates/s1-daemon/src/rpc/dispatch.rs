@@ -22,10 +22,10 @@ use s1_protocol::ops::{
     SettingsGet, SettingsUpdate, TerminalClose, TerminalList, TerminalOpen, TerminalResize,
     TerminalWrite, ThreadContextGet, ThreadCreate, ThreadDelete, ThreadFork, ThreadMoveToWorktree,
     ThreadProvision, ThreadSelectBranch, ThreadUpdate, ToolOutputImageRead, UsageSummaryGet,
-    VcsCreateRef, VcsInit, VcsListRefs, VcsSwitchRef, WorkspaceEntriesList, WorkspaceFileRead,
-    WorkspaceImageRead, WorkspaceSearchQuery, WorktreeBulkPreview, WorktreeBulkRemove,
-    WorktreeCleanup, WorktreeClearCaches, WorktreeList, WorktreeRefresh, WorktreeRemove,
-    WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
+    VcsCreateRef, VcsInit, VcsListRefs, VcsSwitchRef, ViewedImageRead, WorkspaceEntriesList,
+    WorkspaceFileRead, WorkspaceImageRead, WorkspaceSearchQuery, WorktreeBulkPreview,
+    WorktreeBulkRemove, WorktreeCleanup, WorktreeClearCaches, WorktreeList, WorktreeRefresh,
+    WorktreeRemove, WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
 };
 use s1_protocol::ops::{AgentUpdate, DaemonReleaseGet, DaemonUpdate};
 use s1_protocol::ops::{
@@ -205,6 +205,7 @@ routes! {
         CommandOutputRead => |e:&Engine,p| e.command_output(&p),
         WorkspaceFileRead => |e: &Engine, p| e.read_workspace_file(&p),
         WorkspaceImageRead => |e: &Engine, p| e.read_workspace_image(&p),
+        ViewedImageRead => |e: &Engine, p| e.read_viewed_image(&p),
         ToolOutputImageRead => |e: &Engine, p| e.read_tool_output_image(&p),
         AttachmentImageRead => |e: &Engine, p| e.read_attachment_image(&p),
         HtmlRenderRead => |e: &Engine, p| e.read_html_render(&p),
@@ -371,8 +372,8 @@ pub(crate) fn is_detached(op: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use s1_protocol::ops::{
-        AttachmentImageRead, HtmlRenderRead, ToolOutputImageRead, WorkspaceFileRead,
-        WorkspaceImageRead,
+        AttachmentImageRead, HtmlRenderRead, ToolOutputImageRead, ViewedImageRead,
+        WorkspaceFileRead, WorkspaceImageRead,
     };
     use s1_protocol::rpc::Op;
 
@@ -434,6 +435,7 @@ mod tests {
                 s1_protocol::ops::CommandOutputRead::NAME,
                 WorkspaceFileRead::NAME,
                 WorkspaceImageRead::NAME,
+                ViewedImageRead::NAME,
                 ToolOutputImageRead::NAME,
                 AttachmentImageRead::NAME,
                 HtmlRenderRead::NAME

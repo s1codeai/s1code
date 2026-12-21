@@ -385,14 +385,19 @@ export function addToChat(record: SelectionRecord) {
   if (thread) addSelection(thread, record);
 }
 
-export async function addToSideChat(record: SelectionRecord, alwaysNew = false) {
+export async function sideChatTarget(alwaysNew = false): Promise<ThreadRef | undefined> {
   const parent = currentThread();
   if (!parent || launcherBlocked("side")) return;
   const existing = alwaysNew ? undefined : recentSideChat(parent, false);
   const threadId = existing?.threadId ?? await startSideChat(parent);
   if (!threadId) return;
   if (existing) openSideChat(threadId, parent.envId, parent.threadId);
-  addSelection({ envId: parent.envId, threadId }, record);
+  return { envId: parent.envId, threadId };
+}
+
+export async function addToSideChat(record: SelectionRecord, alwaysNew = false) {
+  const target = await sideChatTarget(alwaysNew);
+  if (target) addSelection(target, record);
 }
 
 export function sideChatAnswer(): string {

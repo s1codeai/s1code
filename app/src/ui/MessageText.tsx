@@ -12,6 +12,10 @@ export type MessagePart =
 
 const options = { preserveLineBreaks: true, html: false, images: false };
 
+export function messageCopyText(parts: MessagePart[]): string {
+  return parts.map((part) => (part.kind === "text" ? part.text : part.copyText)).join("");
+}
+
 function messageDocument(parts: MessagePart[]): TextViewDocument {
   const first = parts[0];
   if (first?.kind === "text" && parts.length === 1) return TextView.parse(first.text, options);

@@ -91,7 +91,7 @@ function variables(appearance: Appearance): Record<string, string> {
 
 const BASE_CSS =
   "html{box-sizing:border-box;padding:8px;background:var(--background);color:var(--foreground);font-family:var(--font-sans);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;scrollbar-width:none}" +
-  "html::-webkit-scrollbar{display:none}body{margin:0}code,kbd,pre,samp{font-family:var(--font-mono)}" +
+  "html::-webkit-scrollbar{display:none}html,body{overscroll-behavior:none}body{margin:0}code,kbd,pre,samp{font-family:var(--font-mono)}" +
   ":where(:focus-visible){outline:2px solid var(--ring)}:focus-visible{outline-width:2px!important;outline-offset:-2px!important}";
 
 const HEIGHT_SCRIPT =
@@ -100,6 +100,8 @@ const HEIGHT_SCRIPT =
   "document.addEventListener('mouseenter',function(){s1Pointer(true);});document.addEventListener('mouseleave',function(){s1Pointer(false);});" +
   "(function(){var h=-1;function p(v){var b=window.nsh;if(b&&b.postMessage)b.postMessage(JSON.stringify({height:v}));}function s(){var r=document.documentElement,v=Math.ceil(r.scrollHeight>r.clientHeight?r.scrollHeight:r.getBoundingClientRect().height);if(v===h)return;h=v;p(v);}" +
   "window.s1Report=p;" +
+  "function c(e,d){for(;e&&e!==document.documentElement&&e.nodeType===1;e=e.parentElement){var y=getComputedStyle(e).overflowY;if((y==='auto'||y==='scroll')&&e.scrollHeight>e.clientHeight&&(d<0?e.scrollTop>0:e.scrollTop+e.clientHeight<e.scrollHeight-1))return true;}var r=document.scrollingElement||document.documentElement;return d<0?r.scrollTop>0:r.scrollTop+r.clientHeight<r.scrollHeight-1;}" +
+  "window.addEventListener('wheel',function(e){var b=window.nsh;if(e.ctrlKey||Math.abs(e.deltaY)<=Math.abs(e.deltaX)||c(e.target,e.deltaY))return;e.preventDefault();if(b&&b.postMessage)b.postMessage(JSON.stringify({wheel:e.deltaMode===1?e.deltaY*16:e.deltaY}));},{passive:false});" +
   "window.s1Watch=function(){if(window.ResizeObserver){var o=new ResizeObserver(s);o.observe(document.documentElement);if(document.body)o.observe(document.body);else document.addEventListener(\"DOMContentLoaded\",function(){if(document.body)o.observe(document.body);});}document.addEventListener(\"DOMContentLoaded\",s);window.addEventListener(\"load\",s);if(document.body)s();};})();";
 
 const DOCTYPE = /^\s*<!doctype[^>]*>/i;
@@ -164,6 +166,11 @@ export function readFrameQuote(data: string): string | null {
   if (data.length > 24_600) return null;
   const quote = frameField(data, "quote");
   return typeof quote === "string" && quote.length <= 4096 && quote.trim() ? quote : null;
+}
+
+export function readWheel(data: string): number | null {
+  const delta = frameField(data, "wheel");
+  return typeof delta === "number" && Number.isFinite(delta) && delta !== 0 ? Math.max(-4000, Math.min(4000, delta)) : null;
 }
 
 export function readHeight(data: string): number | null {

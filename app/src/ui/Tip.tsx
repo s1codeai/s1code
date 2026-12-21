@@ -140,7 +140,7 @@ export type HoverCardProps = {
   width?: number;
   dense?: boolean;
   compact?: boolean;
-  placement?: "left" | "right";
+  placement?: "left" | "right" | "top" | "bottom";
   onOpenChange: (open: boolean) => void;
 };
 

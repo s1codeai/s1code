@@ -1,13 +1,13 @@
 import { Image, Scroll, signal, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { Pressable } from "./Pressable";
-import { ResultActions, ResultContext } from "./Result";
+import { ResultActions, ResultContext, type ReaderPage } from "./Result";
 import { scrollbarTheme } from "./scrollbar";
 import { Txt } from "./Txt";
 
 type Dimensions = { width: number; height: number };
 
-function LargeImage(props: { src: string; name: string; area: Dimensions }) {
+export function LargeImage(props: { src: string; name: string; area: Dimensions }) {
   const ratio = signal(1);
   return (
     <Scroll scrollbar={scrollbarTheme} testID="result-subject" maximumZoomScale={4} centerContent style={{
@@ -29,6 +29,7 @@ export function ImagePreview(props: {
   fill?: boolean;
   placeholder?: JSX.Element;
   unavailable?: string;
+  gallery?: () => { start: number; list: ReaderPage[] } | undefined;
   children: (src: () => string) => JSX.Element;
 }) {
   const host = ResultContext();
@@ -48,7 +49,7 @@ export function ImagePreview(props: {
           shape={props.fill ? "media" : "line"}
           testID={props.triggerID ?? `${props.testID}-open`}
           buttonRef={button => { trigger = button; }}
-          onPress={() => host?.open({ title: name(), testID: `${props.testID}-preview`, render, trigger, image: true })}
+          onPress={() => host?.open({ title: name(), testID: `${props.testID}-preview`, render, trigger, image: true, pages: props.gallery?.() })}
         >
           <If when={props.src} else={props.placeholder ?? <View class="h-full w-full rounded-(--radius-glyph) bg-surface-1" />}>
             {(src) => props.children(src)}
