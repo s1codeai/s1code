@@ -34,34 +34,34 @@ test("checkout states alone leave the row unmarked", () => {
   expect(pullRequestMark(thread({ ...worktree(), branch: "expected" }))).toBeNull();
 });
 
-test("one pull request shows its icon without a count", () => {
-  expect(pullRequestMark(thread({ pullRequests: pullRequests([open]) }))).toEqual({ icon: "pull-request", tone: "success", extra: 0 });
-  expect(pullRequestMark(thread({ pullRequests: pullRequests([draft]) }))).toEqual({ icon: "pull-request", tone: "3", extra: 0 });
-  expect(pullRequestMark(thread({ pullRequests: pullRequests([{}]) }))).toEqual({ icon: "pull-request", tone: "3", extra: 0 });
-  expect(pullRequestMark(thread({ pullRequests: pullRequests([merged]) }))).toEqual({ icon: "merged", tone: "merged", extra: 0 });
+test("one pull request shows its state icon", () => {
+  expect(pullRequestMark(thread({ pullRequests: pullRequests([open]) }))).toEqual({ icon: "pull-request", tone: "success" });
+  expect(pullRequestMark(thread({ pullRequests: pullRequests([draft]) }))).toEqual({ icon: "pull-request", tone: "3" });
+  expect(pullRequestMark(thread({ pullRequests: pullRequests([{}]) }))).toEqual({ icon: "pull-request", tone: "3" });
+  expect(pullRequestMark(thread({ pullRequests: pullRequests([merged]) }))).toEqual({ icon: "merged", tone: "merged" });
 });
 
-test("several pull requests count the others beside one icon", () => {
-  expect(pullRequestMark(thread({ pullRequests: pullRequests([open, open, open]) }))).toEqual({ icon: "pull-request", tone: "success", extra: 2 });
-  expect(pullRequestMark(thread({ pullRequests: pullRequests([merged, merged, merged]) }))).toEqual({ icon: "merged", tone: "merged", extra: 2 });
+test("several pull requests share one icon and no count", () => {
+  expect(pullRequestMark(thread({ pullRequests: pullRequests([open, open, open]) }))).toEqual({ icon: "pull-request", tone: "success" });
+  expect(pullRequestMark(thread({ pullRequests: pullRequests([merged, merged, merged]) }))).toEqual({ icon: "merged", tone: "merged" });
 });
 
 test("an open pull request outranks merged ones", () => {
-  expect(pullRequestMark(thread({ pullRequests: pullRequests([merged, open, merged]) }))).toEqual({ icon: "pull-request", tone: "success", extra: 2 });
-  expect(pullRequestMark(thread({ pullRequests: pullRequests([merged, draft]) }))).toEqual({ icon: "pull-request", tone: "3", extra: 1 });
+  expect(pullRequestMark(thread({ pullRequests: pullRequests([merged, open, merged]) }))).toEqual({ icon: "pull-request", tone: "success" });
+  expect(pullRequestMark(thread({ pullRequests: pullRequests([merged, draft]) }))).toEqual({ icon: "pull-request", tone: "3" });
 });
 
-test("closed pull requests never lead the mark but count beside it like the summary", () => {
+test("closed pull requests never lead the mark", () => {
   expect(pullRequestMark(thread({ pullRequests: pullRequests([closed]) }))).toBeNull();
-  expect(pullRequestMark(thread({ pullRequests: pullRequests([closed, merged]) }))).toEqual({ icon: "merged", tone: "merged", extra: 1 });
-  expect(pullRequestMark(thread({ pullRequests: pullRequests([closed, open, closed]) }))).toEqual({ icon: "pull-request", tone: "success", extra: 2 });
+  expect(pullRequestMark(thread({ pullRequests: pullRequests([closed, merged]) }))).toEqual({ icon: "merged", tone: "merged" });
+  expect(pullRequestMark(thread({ pullRequests: pullRequests([closed, open, closed]) }))).toEqual({ icon: "pull-request", tone: "success" });
   expect(gitHintKind(thread({ pullRequests: pullRequests([closed]) }))).toBe("pr");
 });
 
 test("the branch pull request stands in only while open on the expected checkout", () => {
   const [branchOpen] = pullRequests([open]);
   const [branchMerged] = pullRequests([merged]);
-  expect(pullRequestMark(thread(worktree({ pr: branchOpen })))).toEqual({ icon: "pull-request", tone: "success", extra: 0 });
+  expect(pullRequestMark(thread(worktree({ pr: branchOpen })))).toEqual({ icon: "pull-request", tone: "success" });
   expect(threadPullRequests(thread(worktree({ pr: branchMerged })))).toEqual([]);
   expect(threadPullRequests(thread({ ...worktree({ pr: branchOpen }), branch: "expected" }))).toEqual([]);
   expect(threadPullRequests(thread({ ...worktree({ pr: branchOpen }), worktreePath: undefined }))).toEqual([]);

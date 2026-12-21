@@ -32,6 +32,7 @@ import { saveProjectAutoPull } from "../../store/settings";
 import type { NewDraft } from "../../store/newDrafts";
 import { setProjectAgent } from "../../store/threads";
 import type { ProjectGroupView, ProjectView, ThreadView } from "../../store/types";
+import { Button } from "../../ui/Button";
 import { IconButton } from "../../ui/IconButton";
 import { InlineInput } from "../../ui/InlineInput";
 import { isNarrow } from "../../ui/layout";
@@ -52,13 +53,13 @@ import { LaunchRow } from "./LaunchRow";
 import { OptionsMenu } from "./OptionsMenu";
 import { MAX_ANIMATED_ROWS, SectionBody, SectionHeader, threadRows, type ThreadEntry } from "./SectionHeader";
 import { EdgeSlot, RemoteMark, ThreadRow } from "./ThreadRow";
-import { childrenByParent, collapsedFolders, isDraft, isFolded, isLaunch, keepOrderWhileRenaming, listed, previewThreads, PROJECT_PREVIEW_COUNT, rowKey, sidebarView, sortThreads, type ListRow } from "./view";
+import { childrenByParent, collapsedFolders, isDraft, isFolded, isLaunch, keepOrderWhileRenaming, listed, previewThreads, PROJECT_PREVIEW_COUNT, rowKey, sidebarView, sortThreads, type ListRow, type PreviewStep, type ThreadPreview } from "./view";
 import { rowsMayMove } from "./shiftGuard";
 import { shortcuts } from "../../shared/shortcuts";
 
 const sectionOpen = signal(true);
 const chatsOpen = signal(true);
-const expanded = signal<Set<string>>(new Set());
+const previewSteps = signal<Readonly<Record<string, PreviewStep>>>({});
 
 const isFoldedAway = (place: string) => place === NO_WORKSPACE
   ? !chatsOpen()
@@ -248,22 +249,34 @@ function rootsBeside(above: Unsent[], all: ThreadView[]) {
 
 const chatCount = (above: Unsent[], all: ThreadView[]) => above.length + rootsBeside(above, all).length;
 
+function previewLabel(preview: ThreadPreview): string {
+  if (preview.next === "preview") return t("sidebar.less");
+  return preview.step === "preview" ? t("sidebar.showMore", { count: preview.hidden }) : t("sidebar.showAll", { count: preview.hidden });
+}
+
 function Threads(props: { id: string; all: ThreadView[]; above: Unsent[]; indent?: boolean; grouped?: boolean }) {
   const roots = keepOrderWhileRenaming(() => sortThreads(rootsBeside(props.above, props.all)), () => props.all);
-  const showAll = computed(() => expanded().has(props.id));
-  const preview = computed(() => previewThreads(roots(), showAll(), currentThread, props.above.filter(isLaunch).length));
+  const preview = computed(() => previewThreads(roots(), previewSteps()[props.id] ?? "preview", currentThread, props.above.filter(isLaunch).length));
+  const go = (step: PreviewStep) => previewSteps.update(({ [props.id]: _, ...rest }) => (step === "preview" ? rest : { ...rest, [props.id]: step }));
   return (
-    <Rows roots={[...props.above, ...preview().shown]} all={props.all} bulkToggle={showAll() && roots().length - PROJECT_PREVIEW_COUNT > MAX_ANIMATED_ROWS}
+    <Rows roots={[...props.above, ...preview().shown]} all={props.all} bulkToggle={preview().step === "all" && roots().length - PROJECT_PREVIEW_COUNT > MAX_ANIMATED_ROWS}
       grouped={props.grouped} empty={<EmptyRow label={t("sidebar.noChats")} indent={props.indent} />}>
-      <If when={preview().hidden > 0 || preview().canShowLess}>
-        <ListItem
-          testID={`workspace-more-${props.id}`}
-          label={preview().hidden > 0 ? t("sidebar.showMore", { count: preview().hidden }) : t("sidebar.less")}
-          indent
-          dense
-          tone="3"
-          onPress={() => expanded.update((current) => toggled(current, props.id))}
-        />
+      <If when={preview().next}>
+        {(next) => (
+          <ListItem
+            testID={`workspace-more-${props.id}`}
+            label={previewLabel(preview())}
+            indent
+            dense
+            tone="3"
+            trailing={preview().step === "more" ? (
+              <View class="-mr-1">
+                <Button size="small" label={t("sidebar.less")} testID={`workspace-less-${props.id}`} onPress={() => go("preview")} />
+              </View>
+            ) : undefined}
+            onPress={() => go(next())}
+          />
+        )}
       </If>
     </Rows>
   );

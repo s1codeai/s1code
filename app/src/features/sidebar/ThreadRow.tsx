@@ -1,6 +1,6 @@
 import { cleanup, computed, signal, View, type JSX, type Motion } from "nsh";
 import { t } from "nsh/i18n";
-import { joinParts, tn } from "../../i18n/format";
+import { joinParts } from "../../i18n/format";
 import { currentEnvId, currentThreadId, forgePage, selectedLaunch } from "../../store/selection";
 import { environmentOf, isDone, isInterrupted, isLive, LOCAL, threadKey } from "../../store/session";
 import type { ThreadView } from "../../store/types";
@@ -23,8 +23,7 @@ import { isRenaming } from "../../shared/rename";
 import { setDrawerOpen } from "../../shared/dialogs";
 import { doneAction, finishThreadRename, pinAction } from "./actions";
 import { pullRequestMark, pullRequestsLabel, threadPullRequests } from "./gitHint";
-import { LinkedBadge } from "./LinkedBadge";
-import { PullRequestMark } from "./PullRequestMark";
+import { LinkMark } from "./LinkMark";
 import { StatusGlyph } from "./StatusGlyph";
 import { ThreadHint } from "./ThreadHint";
 import { ThreadMenu } from "./ThreadMenu";
@@ -85,6 +84,21 @@ function NarrowActions(props: { thread: ThreadView; foldable: boolean }) {
   );
 }
 
+function ThreadLinks(props: { thread: ThreadView }) {
+  const pullRequests = () => threadPullRequests(props.thread);
+  return (
+    <If when={pullRequestMark(props.thread)} else={
+      <LinkMark thread={props.thread} links={props.thread.issues} label={t("issue.count", { count: props.thread.issues.length })}
+        icon="info" tone="3" testID={`thread-issues-${props.thread.threadId}`} />
+    }>
+      {(mark) => (
+        <LinkMark thread={props.thread} links={pullRequests()} label={pullRequestsLabel(pullRequests())}
+          icon={mark().icon} tone={mark().tone} testID={`thread-pull-requests-${props.thread.threadId}`} />
+      )}
+    </If>
+  );
+}
+
 export function RemoteMark(props: { envIds: string[]; testID?: string }) {
   const name = () => joinParts(props.envIds.map((envId) => environmentName(environmentOf(envId), envId)));
   return (
@@ -128,10 +142,8 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
   const menuOpen = signal(false);
   const cardOpen = signal(false);
   const plan = () => props.thread.status === "completed" && props.thread.interactionMode === "plan" && ownState() !== "attention";
-  const remote = () => !props.grouped && props.thread.envId !== LOCAL && !child();
-  const pullRequests = () => (child() ? null : pullRequestMark(props.thread));
-  const issue = () => (child() ? undefined : props.thread.issues[0]);
-  const hasMarks = () => pullRequests() !== null || issue() !== undefined || props.thread.runningSubagents > 0;
+  const linked = () => !child() && (pullRequestMark(props.thread) !== null || props.thread.issues.length > 0);
+  const remote = () => !props.grouped && props.thread.envId !== LOCAL && !child() && !linked();
   const shownPlan = () => plan() && state() === ownState();
   const needsYou = () => props.thread.waitingOnUser && state() === ownState();
   const leaving = () => isLeaving(props.thread) && isDone(props.thread);
@@ -184,37 +196,7 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
         rest: remote() ? <RemoteMark envIds={[props.thread.envId]} testID={`thread-env-${props.thread.threadId}`} /> : undefined,
         action: props.thread.pinned ? <RowAction thread={props.thread} action={{ ...pinAction(props.thread), icon: "pin" }} gate={gate} testID={`thread-pinned-${props.thread.threadId}`} /> : undefined,
       } : undefined}
-      trailing={hasMarks() ? (
-        <View class="flex-row items-center gap-1">
-          <If when={pullRequests()}>
-            {(mark) => (
-              <LinkedBadge thread={props.thread} links={threadPullRequests(props.thread)}
-                label={pullRequestsLabel(threadPullRequests(props.thread))}
-                trigger={<PullRequestMark state={mark()} label={pullRequestsLabel(threadPullRequests(props.thread))}
-                  identity={threadKey(props.thread)} testID={`thread-pull-requests-${props.thread.threadId}`} />} />
-            )}
-          </If>
-          <If when={issue()}>
-            {(issue) => <LinkedBadge thread={props.thread} links={props.thread.issues}
-              label={t("issue.count", { count: props.thread.issues.length })}
-              trigger={<View class="flex-row items-center gap-0.5" testID={`thread-issues-${props.thread.threadId}`}>
-                <Icon name="info" size={14} tone="2" />
-                <Txt size="small" tone="2" tabular>{props.thread.issues.length === 1 ? issue().displayKey : `+${props.thread.issues.length}`}</Txt>
-              </View>} />}
-          </If>
-          <If when={props.thread.runningSubagents > 0}>
-            <View
-              class="flex-row items-center gap-1"
-              testID={`thread-subagents-${props.thread.threadId}`}
-              accessibilityLabel={tn("sidebar.subagentsRunning", props.thread.runningSubagents)}
-              tooltip={<Tip label={tn("sidebar.subagentsRunning", props.thread.runningSubagents)} />}
-            >
-              <Icon name="subagents" size={14} tone="3" />
-              <Txt size="small" tone="3" tabular>{String(props.thread.runningSubagents)}</Txt>
-            </View>
-          </If>
-        </View>
-      ) : undefined}
+      trailing={linked() ? <ThreadLinks thread={props.thread} /> : undefined}
       trailingLabel={<View classList={{ "opacity-0": leaving() }}>
         <If when={refusalOf(props.thread)} else={<RowAge label={threadAge(props.thread)} />}>
           {(reason) => (

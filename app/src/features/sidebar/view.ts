@@ -118,22 +118,29 @@ export function toggleHidden(state: RowState) {
 }
 
 export const PROJECT_PREVIEW_COUNT = 7;
+export const PROJECT_PAGE_COUNT = 7;
+export const EXPAND_ALL_WITHIN = 10;
 
-export type ThreadPreview = { shown: ThreadView[]; hidden: number; canShowLess: boolean };
+export type PreviewStep = "preview" | "more" | "all";
 
-export function previewThreads(roots: ThreadView[], showAll: boolean, getCurrent: () => ThreadView | undefined, launching = 0): ThreadPreview {
+export type ThreadPreview = { shown: ThreadView[]; hidden: number; step: PreviewStep; next: PreviewStep | null };
+
+export function previewThreads(roots: ThreadView[], requested: PreviewStep, getCurrent: () => ThreadView | undefined, launching = 0): ThreadPreview {
   const room = Math.max(0, PROJECT_PREVIEW_COUNT - launching);
-  const excess = roots.length - room;
-  if (excess <= 0) return { shown: roots, hidden: 0, canShowLess: false };
   const current = getCurrent();
   const rootId = current?.parentThreadId ?? current?.threadId;
-  const extra = current && roots.find((thread, index) =>
-    index >= room && thread.envId === current.envId && thread.threadId === rootId);
-  const hidden = excess - (extra ? 1 : 0);
-  if (showAll || hidden === 0) return { shown: roots, hidden: 0, canShowLess: hidden > 0 };
-  const shown = roots.slice(0, room);
-  if (extra) shown.push(extra);
-  return { shown, hidden, canShowLess: false };
+  const kept = current ? roots.findIndex((thread) => thread.envId === current.envId && thread.threadId === rootId) : -1;
+  const hiddenPast = (limit: number) => Math.max(0, roots.length - limit - (kept >= limit ? 1 : 0));
+  const folded = hiddenPast(room);
+  if (folded === 0) return { shown: roots, hidden: 0, step: "preview", next: null };
+  const step = requested === "more" && folded <= EXPAND_ALL_WITHIN ? "all" : requested;
+  const limits: Record<PreviewStep, number> = { preview: room, more: room + PROJECT_PAGE_COUNT, all: roots.length };
+  const hidden = hiddenPast(limits[step]);
+  if (hidden === 0) return { shown: roots, hidden: 0, step, next: "preview" };
+  const shown = roots.slice(0, limits[step]);
+  const keptRoot = roots[kept];
+  if (keptRoot && kept >= limits[step]) shown.push(keptRoot);
+  return { shown, hidden, step, next: step === "preview" && folded > EXPAND_ALL_WITHIN ? "more" : "all" };
 }
 
 function parseSeen(raw: string | null): Seen {

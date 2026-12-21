@@ -5,7 +5,7 @@ import type { PullRequestView, ThreadView } from "../../store/types";
 import type { Tone } from "../../ui/styles";
 import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 
-export type PullRequestMarkState = { icon: ReturnType<typeof pullRequestIcon>; tone: Tone; extra: number };
+export type PullRequestMarkState = { icon: ReturnType<typeof pullRequestIcon>; tone: Tone };
 
 export type GitHintKind = "setup" | "problem" | "pr" | "sync" | "dirty" | "files" | "clean" | "unknown";
 
@@ -31,7 +31,7 @@ export function pullRequestMark(thread: ThreadView): PullRequestMarkState | null
   const linked = threadPullRequests(thread);
   const dominant = linked.reduce<PullRequestView | undefined>((best, pr) => (best && markRank(best) >= markRank(pr) ? best : pr), undefined);
   if (!dominant || dominant.state === "closed") return null;
-  return { icon: pullRequestIcon(dominant), tone: pullRequestTone(dominant), extra: linked.length - 1 };
+  return { icon: pullRequestIcon(dominant), tone: pullRequestTone(dominant) };
 }
 
 const bucketLabels: Record<PullRequestBucket, (count: number) => string> = {

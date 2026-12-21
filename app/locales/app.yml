@@ -73,8 +73,12 @@ sidebar.less:
   zh-CN: "收起"
 
 sidebar.showMore:
-  en: "Show %{count} more"
+  en: "Show more (%{count})"
   zh-CN: "展示更多 (%{count})"
+
+sidebar.showAll:
+  en: "Show all (%{count})"
+  zh-CN: "展开全部 (%{count})"
 
 search.placeholder:
   en: "Search chats, workspaces and actions…"
@@ -5296,9 +5300,6 @@ sidebar.git.unavailable:
 sidebar.git.unknown:
   en: "Status unknown"
   zh-CN: "状态未知"
-sidebar.git.prState:
-  en: "%{state} %{number}"
-  zh-CN: "%{state} %{number}"
 sidebar.git.pullRequest:
   en: "Pull request #%{number} · %{state}"
   zh-CN: "拉取请求 #%{number} · %{state}"
@@ -5329,6 +5330,9 @@ sidebar.subagentsFailed.one:
 sidebar.subagentsFailed.other:
   en: "%{count} subagents failed"
   zh-CN: "%{count} 个子任务失败"
+sidebar.linksMore:
+  en: "%{count} more"
+  zh-CN: "还有 %{count} 个"
 sidebar.subagentsRunning.one:
   en: "%{count} subagent running"
   zh-CN: "%{count} 个子任务运行中"
@@ -10494,10 +10498,6 @@ forge.issueActivityCount:
 forge.linkedPendingCount:
   en: "— open · %{count} linked"
   zh-CN: "开放数待同步 · 已关联 %{count} 项"
-
-forge.linkedOverflow:
-  en: "+%{count} more in Linked items"
-  zh-CN: "在关联项中查看其余 %{count} 项"
 
 forge.fixFailedChecks:
   en: "Fix checks"
