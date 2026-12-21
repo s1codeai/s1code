@@ -400,7 +400,10 @@ pub fn stage_message(
     text: String,
     options: MessageOptions,
 ) -> Result<(), Failure> {
-    let key = drafts::key(env_id, id.as_str());
+    let key = options
+        .draft_key
+        .clone()
+        .unwrap_or_else(|| drafts::key(env_id, id.as_str()));
     let mut original = drafts::draft(&key);
     original.set_text(text);
     stage(env_id, &id, original, options)?;

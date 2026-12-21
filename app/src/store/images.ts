@@ -7,7 +7,7 @@ import { watchUploads } from "./uploads";
 
 type Shown = { key: string; url: string | null | undefined };
 
-type ImageTarget =
+export type ImageTarget =
   | (ThreadRef & { kind: "workspace"; path: string; revision?: string })
   | (ThreadRef & { kind: "tool"; itemId: string; index: number; updatedAt: number })
   | { kind: "attachment"; envId: string; threadId: string | null; id: string };

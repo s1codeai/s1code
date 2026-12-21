@@ -22,6 +22,7 @@ import { Bubble, QueuedBubble } from "./Bubble";
 import { WorktreeSetup } from "./WorktreeSetup";
 import { PlanCard } from "./PlanCard";
 import { HtmlRenderBlock } from "./HtmlRenderBlock";
+import { ScrollChain } from "../../ui/RenderFrame";
 import { activeAnchor, anchorsOf, NavRail, type Anchor } from "./NavRail";
 import { subagentActive } from "./describe";
 import { createRowProjector, queuedRows, type Gap, type Row } from "./rows";
@@ -365,118 +366,135 @@ export function Conversation() {
     beginJump();
     jumpToMessage(list, anchor.index, visible(), viewport, moving(), reading);
   };
+  let chained: { offset: number; at: number } | undefined;
+  const chainWheel = (delta: number) => {
+    const event = lastScroll?.event;
+    if (!list || !event) return;
+    navigation.cancel();
+    restore = undefined;
+    scrollingBack = delta < 0;
+    if (scrollingBack) pin(false);
+    const now = Date.now();
+    const from = chained && now - chained.at < 120 ? chained.offset : event.offset.y;
+    const offset = Math.max(0, Math.min(event.contentSize.height - event.size.height, from + delta));
+    chained = { offset, at: now };
+    list.scrollToOffset({ offset, animated: false });
+    prefetch();
+  };
   cleanup(() => { move(); measure(); });
   return (
-    <View class="min-h-0 flex-1">
-      <If when={scope.loadError()}>
-        <View class={`pt-4 ${readingGutter}`}>
-          <StatusLine testID={scopedTestId(scope, "thread-load-error")} status={errorStatus(t("thread.loadFailed"))} multiline />
-        </View>
-      </If>
-      <List
-        testID={scopedTestId(scope, "conversation")}
-        ref={(node) => {
-          list = node;
-        }}
-        each={rows()}
-        keyExtractor={(row) => row.key}
-        scrollbar={menuSheetShown() ? false : scrollbarTheme}
-        smoothWheel
-        initialScrollAtEnd
-        onLayout={({ bounds }) => { viewport = bounds.size.height; fillWindow(); }}
-        maintainVisibleContentPosition={follow() ? { autoscrollToBottomThreshold: endSlack } : undefined}
-        estimatedItemSize={rowSize()}
-        header={
-          <If when={scope.history()?.available() ? scope.history() : null}>
-            {(history) => (
-              <View class="w-full items-center pb-2">
-                <IconButton size={28} testID={scopedTestId(scope, "thread-history-load")}
-                  icon={history().failed() ? "refresh" : "history"}
-                  busy={history().load.busy()}
-                  label={historyLabel(history())}
-                  disabled={history().load.busy()}
-                  onPress={() => { scrollingBack = false; pin(false); void history().load(false); }} />
-              </View>
-            )}
-          </If>
-        }
-        loadMoreAtStartThreshold={prefetchScreens}
-        onLoadMoreAtStart={prefetch}
-        onWheel={({ delta }) => {
-          if (delta.y === 0) return;
-          navigation.cancel();
-          restore = undefined;
-          scrollingBack = delta.y < 0;
-          if (scrollingBack && above()) pin(false);
-          prefetch();
-        }}
-        onScrollDragStart={() => { restore = undefined; if (above()) { scrollingBack = true; pin(false); } }}
-        onViewableItemsChange={({ viewableItems }) => {
-          if (viewableItems.length === 0) return;
-          let first = Infinity;
-          let last = 0;
-          for (const token of viewableItems) {
-            first = Math.min(first, token.index);
-            last = Math.max(last, token.index);
+    <ScrollChain.Provider value={chainWheel}>
+      <View class="min-h-0 flex-1">
+        <If when={scope.loadError()}>
+          <View class={`pt-4 ${readingGutter}`}>
+            <StatusLine testID={scopedTestId(scope, "thread-load-error")} status={errorStatus(t("thread.loadFailed"))} multiline />
+          </View>
+        </If>
+        <List
+          testID={scopedTestId(scope, "conversation")}
+          ref={(node) => {
+            list = node;
+          }}
+          each={rows()}
+          keyExtractor={(row) => row.key}
+          scrollbar={menuSheetShown() ? false : scrollbarTheme}
+          smoothWheel
+          initialScrollAtEnd
+          onLayout={({ bounds }) => { viewport = bounds.size.height; fillWindow(); }}
+          maintainVisibleContentPosition={follow() ? { autoscrollToBottomThreshold: endSlack } : undefined}
+          estimatedItemSize={rowSize()}
+          header={
+            <If when={scope.history()?.available() ? scope.history() : null}>
+              {(history) => (
+                <View class="w-full items-center pb-2">
+                  <IconButton size={28} testID={scopedTestId(scope, "thread-history-load")}
+                    icon={history().failed() ? "refresh" : "history"}
+                    busy={history().load.busy()}
+                    label={historyLabel(history())}
+                    disabled={history().load.busy()}
+                    onPress={() => { scrollingBack = false; pin(false); void history().load(false); }} />
+                </View>
+              )}
+            </If>
           }
-          const previous = untracked(visible);
-          if (first !== previous.first || last !== previous.last) visible.set({ first, last });
-          const event = lastScroll?.event;
-          if (first > 0) above.set(true);
-          else if (!event || event.offset.y <= endSlack) above.set(false);
-          if (last < rows().length - 1) below.set(true);
-          else if (!event || distanceToEnd(event) <= endSlack) below.set(false);
-          if (!lastScroll) track();
-        }}
-        onScroll={(event) => {
-          const previous = lastScroll;
-          lastScroll = historySample(event, previous);
-          const remaining = distanceToEnd(event);
-          away.set(remaining > 240);
-          if (!settling && !restore) {
-            const next = followsEnd(previous?.event, event, untracked(follow));
-            pin(next);
-            if (next && remaining <= endSlack) scrollingBack = false;
-            if (!previous || event.offset.y <= previous.event.offset.y) prefetch();
-          }
-          above.set(event.offset.y > 1);
-          below.set(remaining > 1);
-          track(true);
-        }}
-        onScrollEnd={() => track()}
-        contentClass="pt-4 pb-14"
-        class="flex-1"
-      >
-        {(row, index) => (
-          <RowView scope={scope} views={views} row={row} spaceAfter={rows()[index() + 1]?.gap ?? 0} fresh={fresh}
-            navigation={navigation} bound={index() < rows().length} visible={index() >= visible().first && index() <= visible().last} />
-        )}
-      </List>
-      <EdgeFade edge="top" visible={above() && !atMessageStart()} testID={scopedTestId(scope, "fade-top")} />
-      <EdgeFade edge="bottom" visible={below()} testID={scopedTestId(scope, "fade-bottom")} />
-      <If when={scope.role === "main" && !isNarrow()}>
-        <NavRail anchors={anchors()} active={active()} onJump={jump} />
-      </If>
-      <If when={away()}>
-        <View class="absolute inset-x-0 z-20 items-center" style={{ pointerEvents: "box-none", bottom: 8 + scope.noticeRoom() }}>
-          <Pop>
-          <FloatingIconButton
-            icon="arrow-down"
-            label={t("thread.scrollToBottom")}
-            tooltip={<Tip label={t("thread.scrollToBottom")} placement="top" />}
-            onPress={() => {
-              if (!list) return;
-              move();
-              settling = false;
-              restore = undefined;
-              followLatest();
-              jumpToEnd(list, lastScroll?.event, moving());
-            }}
-            testID={scopedTestId(scope, "scroll-bottom")}
-          />
-          </Pop>
-        </View>
-      </If>
-    </View>
+          loadMoreAtStartThreshold={prefetchScreens}
+          onLoadMoreAtStart={prefetch}
+          onWheel={({ delta }) => {
+            if (delta.y === 0) return;
+            navigation.cancel();
+            restore = undefined;
+            scrollingBack = delta.y < 0;
+            if (scrollingBack && above()) pin(false);
+            prefetch();
+          }}
+          onScrollDragStart={() => { restore = undefined; if (above()) { scrollingBack = true; pin(false); } }}
+          onViewableItemsChange={({ viewableItems }) => {
+            if (viewableItems.length === 0) return;
+            let first = Infinity;
+            let last = 0;
+            for (const token of viewableItems) {
+              first = Math.min(first, token.index);
+              last = Math.max(last, token.index);
+            }
+            const previous = untracked(visible);
+            if (first !== previous.first || last !== previous.last) visible.set({ first, last });
+            const event = lastScroll?.event;
+            if (first > 0) above.set(true);
+            else if (!event || event.offset.y <= endSlack) above.set(false);
+            if (last < rows().length - 1) below.set(true);
+            else if (!event || distanceToEnd(event) <= endSlack) below.set(false);
+            if (!lastScroll) track();
+          }}
+          onScroll={(event) => {
+            const previous = lastScroll;
+            lastScroll = historySample(event, previous);
+            const remaining = distanceToEnd(event);
+            away.set(remaining > 240);
+            if (!settling && !restore) {
+              const next = followsEnd(previous?.event, event, untracked(follow));
+              pin(next);
+              if (next && remaining <= endSlack) scrollingBack = false;
+              if (!previous || event.offset.y <= previous.event.offset.y) prefetch();
+            }
+            above.set(event.offset.y > 1);
+            below.set(remaining > 1);
+            track(true);
+          }}
+          onScrollEnd={() => track()}
+          contentClass="pt-4 pb-14"
+          class="flex-1"
+        >
+          {(row, index) => (
+            <RowView scope={scope} views={views} row={row} spaceAfter={rows()[index() + 1]?.gap ?? 0} fresh={fresh}
+              navigation={navigation} bound={index() < rows().length} visible={index() >= visible().first && index() <= visible().last} />
+          )}
+        </List>
+        <EdgeFade edge="top" visible={above() && !atMessageStart()} testID={scopedTestId(scope, "fade-top")} />
+        <EdgeFade edge="bottom" visible={below()} testID={scopedTestId(scope, "fade-bottom")} />
+        <If when={scope.role === "main" && !isNarrow()}>
+          <NavRail anchors={anchors()} active={active()} onJump={jump} />
+        </If>
+        <If when={away()}>
+          <View class="absolute inset-x-0 z-20 items-center" style={{ pointerEvents: "box-none", bottom: 8 + scope.noticeRoom() }}>
+            <Pop>
+            <FloatingIconButton
+              icon="arrow-down"
+              label={t("thread.scrollToBottom")}
+              tooltip={<Tip label={t("thread.scrollToBottom")} placement="top" />}
+              onPress={() => {
+                if (!list) return;
+                move();
+                settling = false;
+                restore = undefined;
+                followLatest();
+                jumpToEnd(list, lastScroll?.event, moving());
+              }}
+              testID={scopedTestId(scope, "scroll-bottom")}
+            />
+            </Pop>
+          </View>
+        </If>
+      </View>
+    </ScrollChain.Provider>
   );
 }

@@ -79,8 +79,8 @@ export function draftOf(target: DraftTarget | string): string {
   return key ? composerDrafts.text(key) : "";
 }
 
-export function draftReferenceOffsets(target: DraftTarget, text: string): ReadonlySet<number> {
-  const key = keyOf(target);
+export function draftReferenceOffsets(target: DraftTarget | string, text: string): ReadonlySet<number> {
+  const key = typeof target === "string" ? target : keyOf(target);
   return new Set(key ? composerDrafts.referenceOffsets(key, text) : []);
 }
 

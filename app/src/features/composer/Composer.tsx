@@ -1,5 +1,5 @@
 import { threadModel } from "../../store/models";
-import type { ActionResult, FollowUp, ModelSelectionView } from "../../store/types";
+import type { ActionResult, FollowUp, ModelSelectionView, ThreadView } from "../../store/types";
 import { NoticeSlot } from "../../ui/Notice";
 import { NoticeChips, type NoticeChip } from "../../ui/NoticeChips";
 import { cleanup, computed, signal, View } from "nsh";
@@ -26,7 +26,7 @@ import { askInSideChat, launcherBlocked } from "../workbench/actions";
 import { ApprovalDock } from "./ApprovalDock";
 import { pendingSecret, SecretDock } from "./SecretDock";
 import { pendingModel, selectNextModel } from "./pickerState";
-import { ComposerBar } from "./ComposerBar";
+import { ComposerBar, type FollowUpAction } from "./ComposerBar";
 import { armFresh, disarmFresh, freshArm, isClearCommand } from "./fresh";
 import { branchChip, draftsChip, machineChip, waitingChip, worktreeChip } from "./noticeChips";
 import { ModelPicker, type PickerPanel } from "./ModelPicker";
@@ -202,7 +202,7 @@ function Dock(props: { requests: Requests }) {
   );
 }
 
-function ThreadPicker(props: { panel: PickerPanel; opening?: boolean }) {
+export function ThreadPicker(props: { panel: PickerPanel; opening?: boolean }) {
   const scope = ThreadScopeContext();
   const thread = () => props.opening ? currentThread() : scope.thread();
   const parent = () => {
@@ -237,6 +237,20 @@ function ThreadPicker(props: { panel: PickerPanel; opening?: boolean }) {
       }}
     />
   );
+}
+
+export function followUpFor(thread: ThreadView | undefined, compact: boolean): FollowUpAction | undefined {
+  if (!thread?.busy) return undefined;
+  const next = pendingModel(thread);
+  if (!compact && next && (next.agentId !== thread.agentId || next.modelId !== thread.modelId)) return undefined;
+  const canSteer = !compact && !next && agentOf(thread.agentId, thread.envId)?.capabilities.steer === true && freshArm(thread.threadId) === undefined;
+  const mode: FollowUp = canSteer ? projectFollowUp(thread) : "queue";
+  return { mode, canSteer };
+}
+
+export function followUpPlaceholder(action: FollowUpAction | undefined) {
+  if (!action) return t("composer.followUp");
+  return action.mode === "steer" ? t("composer.steer") : t("composer.queue");
 }
 
 export function Composer(props: { opening?: { draftKey: string; focus: boolean; envId: string } }) {
@@ -306,20 +320,10 @@ export function Composer(props: { opening?: { draftKey: string; focus: boolean; 
     if (thread && !pendingModel(thread)) selectNextModel(thread);
   });
   const followUp = computed(() => {
-    const thread = scope.thread();
-    if (!thread?.busy || isClearCommand(draft()) || (scope === mainScope && sideQuestion(draft()) !== null)) return undefined;
-    const next = pendingModel(thread);
-    const compact = isCompact(draft());
-    if (!compact && next && (next.agentId !== thread.agentId || next.modelId !== thread.modelId)) return undefined;
-    const canSteer = !compact && !next && agent()?.capabilities.steer === true && freshArm(thread.threadId) === undefined;
-    const mode: FollowUp = canSteer ? projectFollowUp(thread) : "queue";
-    return { mode, canSteer };
+    if (isClearCommand(draft()) || (scope === mainScope && sideQuestion(draft()) !== null)) return undefined;
+    return followUpFor(scope.thread(), isCompact(draft()));
   });
-  const placeholder = () => {
-    const action = followUp();
-    if (!action) return t("composer.followUp");
-    return action.mode === "steer" ? t("composer.steer") : t("composer.queue");
-  };
+  const placeholder = () => followUpPlaceholder(followUp());
   const id = (name: string) => scopedTestId(scope, name);
   const identity = scope.threadId;
   const worktree = worktreeChip(scope.thread, identity, id("worktree-restore"));

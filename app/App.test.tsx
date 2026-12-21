@@ -561,16 +561,17 @@ for (const locale of ["en", "zh-CN"]) {
   test(`rewinding to a message returns its prompt to the composer in ${locale}`, async () => {
     const zh = locale === "zh-CN";
     const prompt = zh ? "回退测试的问题" : "Question to rewind";
-    const entry = `label:${zh ? "从这里编辑" : "Edit from here"}`;
+    const entry = `label:${zh ? "回退到这条消息之前" : "Rewind to before this message"}`;
     const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale } });
-    const ready = () => app.shows(entry) && app.enabled(entry);
     await newChatInSandbox(app, zh);
     await app.type("id:new-input", prompt);
     await app.press("id:new-send");
     await app.waitFor("id:approval-dock", { timeout: 15000 });
     await app.press("id:approval-once");
     await app.waitFor("id:approval-dock", { state: "gone" });
-    await app.waitUntil(ready, { timeout: 15000 });
+    await app.waitFor("id:worked", { timeout: 15000 });
+    await app.rightClick(`id:conversation >> text:${prompt}`);
+    await app.waitUntil(() => app.shows(entry) && app.enabled(entry), { timeout: 15000 });
     await app.press(entry);
     await app.waitFor("id:confirm-dialog");
     expect(app.shows("id:confirm-secondary")).toBe(false);
@@ -578,7 +579,30 @@ for (const locale of ["en", "zh-CN"]) {
     expect(missingKeys(app.texts())).toEqual([]);
     await app.press("id:confirm-accept");
     await app.waitFor(`id:composer >> text:${prompt}`, { timeout: 10000 });
-    await app.waitUntil(() => !app.shows(entry), { timeout: 10000 });
+    await app.waitFor(`id:conversation >> text:${prompt}`, { state: "gone", timeout: 10000 });
+  });
+
+  test(`editing a message opens the composer in place and sends a new message in ${locale}`, async () => {
+    const zh = locale === "zh-CN";
+    const prompt = zh ? "编辑测试的问题" : "Question to edit";
+    const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: { locale } });
+    await newChatInSandbox(app, zh);
+    await app.type("id:new-input", prompt);
+    await app.press("id:new-send");
+    await app.waitFor("id:approval-dock", { timeout: 15000 });
+    await app.press("id:approval-once");
+    await app.waitFor("id:worked", { timeout: 15000 });
+    await app.press(`id:conversation >> label:${zh ? "编辑" : "Edit"}`);
+    await app.waitFor(`id:edit-composer >> text:${prompt}`);
+    expect(app.texts()).toContain(zh ? "将作为新消息发送" : "Sends as a new message");
+    expect(missingKeys(app.texts())).toEqual([]);
+    await app.press("id:edit-cancel");
+    await app.waitFor("id:edit-composer", { state: "gone" });
+    await app.press(`id:conversation >> label:${zh ? "编辑" : "Edit"}`);
+    await app.waitFor("id:edit-composer");
+    await app.press("id:edit-send");
+    await app.waitFor("id:edit-composer", { state: "gone", timeout: 10000 });
+    await app.waitUntil(() => app.count(`id:conversation >> text:${prompt}`) === 2, { timeout: 10000 });
   });
 }
 

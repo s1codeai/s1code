@@ -52,7 +52,7 @@ function PlusButton(props: { testID: string; onReference: () => void; onPickImag
   );
 }
 
-type FollowUpAction = { mode: FollowUp; canSteer: boolean };
+export type FollowUpAction = { mode: FollowUp; canSteer: boolean };
 
 const alternateMode: Record<FollowUp, FollowUp> = { queue: "steer", steer: "queue" };
 const sendLabels: Record<FollowUp | "send", () => string> = {
@@ -124,6 +124,7 @@ export function ComposerBar(props: {
   stopID?: string;
   attachments: boolean;
   attachKey?: string | null;
+  draftKey?: string;
   draft: string;
   placeholder: string;
   followUp?: FollowUpAction;
@@ -207,7 +208,7 @@ export function ComposerBar(props: {
   const editor = createComposerEditor({
     envId: () => props.envId,
     modelLabel: (id, model) => modelName(agentOf(id, props.envId), model),
-    contextOffsets: (text) => draftReferenceOffsets(draftTarget(), text),
+    contextOffsets: (text) => draftReferenceOffsets(props.draftKey ?? draftTarget(), text),
     media,
     onChange: (text, edit) => {
       refusedSend.clear();
@@ -236,10 +237,10 @@ export function ComposerBar(props: {
   watch(width, checkCompactFit);
   editor.session.on("revision", checkCompactFit);
   effect(() => editor.setSendKey(prefs().sendKey, canSteer()));
-  const summoned = untracked(() => draftFocusRequested(draftTarget()));
+  const summoned = untracked(() => !props.draftKey && draftFocusRequested(draftTarget()));
   effect(() => {
     const target = draftTarget();
-    if (!target || !draftFocusRequested(target)) return;
+    if (props.draftKey || !target || !draftFocusRequested(target)) return;
     nextFrame(() => {
       if (takeDraftFocus(target)) editor.session.run(focus("end"));
     });

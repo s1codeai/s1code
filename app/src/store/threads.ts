@@ -141,8 +141,8 @@ export const workspaceFileRead = (thread: ThreadRef, path: string, key?: string)
 
 type SendOptions = Partial<Omit<MessageOptions, "titleSeed">>;
 
-const messageOptions = (envId: string, text: string, { freshContext = false, followUp, selection }: SendOptions): MessageOptions =>
-  ({ freshContext, followUp, selection, titleSeed: titleFrom(text, envId) });
+const messageOptions = (envId: string, text: string, { freshContext = false, followUp, selection, draftKey }: SendOptions): MessageOptions =>
+  ({ freshContext, followUp, selection, draftKey, titleSeed: titleFrom(text, envId) });
 
 export const stageMessage = ({ envId, threadId }: ThreadRef, text: string, options: SendOptions = {}) =>
   Client.stageMessage(envId, threadId, text, messageOptions(envId, text, options));

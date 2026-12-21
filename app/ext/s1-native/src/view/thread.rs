@@ -82,6 +82,7 @@ pub struct MessageOptions {
     pub fresh_context: bool,
     pub title_seed: Option<String>,
     pub follow_up: Option<crate::codes::FollowUp>,
+    pub draft_key: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
