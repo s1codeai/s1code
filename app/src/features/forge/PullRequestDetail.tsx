@@ -56,6 +56,7 @@ export type PullRequestDetailState = {
 export type PullRequestDetailSlots = {
   primary?: (state: PullRequestDetailState) => JSX.Element;
   status?: () => string | undefined;
+  statusTone?: () => "destructive" | "warning" | undefined;
   hasOutcome?: () => boolean;
   afterPrimary?: (state: PullRequestDetailState) => JSX.Element;
   actions?: (state: PullRequestDetailState) => JSX.Element;
@@ -423,6 +424,10 @@ export function PullRequestDetail(props: DetailProps) {
   const openSection = (next: PullRequestPanelTab) => next === "checks" ? revealChecks() : choose(detailTab[next]);
   const reasons = () => panel()?.reasons.slice(1) ?? [];
   const status = () => headChanged() ? t("pr.newCommits", { sha: pinned()?.slice(0, 8) ?? "" }) : (legacy() ? actions?.status?.() : undefined) ?? review.status();
+  const statusTone = () => {
+    if (headChanged()) return "warning";
+    return (legacy() ? actions?.statusTone?.() : undefined) ?? review.statusTone();
+  };
   const crumb = () => {
     const value = state();
     return value ? { icon: pullRequestIcon(value), tone: pullRequestTone(value), label: prState(value) } : undefined;
@@ -507,10 +512,9 @@ export function PullRequestDetail(props: DetailProps) {
               </Pressable>}
             </If>
           }>
-            <Icon name={review.statusFailed() || headChanged() ? "alert-circle" : "merged"} size={16}
-              tone={review.statusFailed() ? "destructive" : "3"} />
-            <Txt size="small" lines={2} shrink tone={review.statusFailed() ? "destructive" : "2"}
-              testID={review.statusFailed() ? "pr-write-feedback" : "pr-merge-target"}>{status()}</Txt>
+            <Icon name={statusTone() ? "alert-circle" : "merged"} size={16} tone={statusTone() ?? "3"} />
+            <Txt size="small" lines={2} shrink tone={statusTone() ?? "2"}
+              testID={statusTone() ? "pr-write-feedback" : "pr-merge-target"}>{status()}</Txt>
           </If>
           <If when={!status() && reasons().length}>
             <Menu label={t("pr.moreReasons")} align="start"

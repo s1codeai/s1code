@@ -509,7 +509,11 @@ export function usePullRequestReview(options: {
       if (result?.kind === "rejected") return result.message;
       return undefined;
     },
-    statusFailed: () => feedback() === "rejected" || feedback() === "unverified",
+    statusTone: () => {
+      if (feedback() === "rejected") return "destructive";
+      if (feedback() === "unverified") return "warning";
+      return undefined;
+    },
     overridesAction: () => feedback() === "unverified",
     refreshed: () => { if (feedback() === "unverified") setFeedback(options.scope()); },
     writeMenu: () => <If when={allowed() && panel()?.state === "open"}>

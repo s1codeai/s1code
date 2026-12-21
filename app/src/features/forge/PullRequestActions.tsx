@@ -79,7 +79,7 @@ export function chooseReviewMergeMethod(target: ForgeTargetView, value: PullRequ
 type WriteState = Exclude<PullRequestActionOutcome, "completed"> | "busy";
 const writes = signal(new Map<string, { status: WriteState; target?: MergeTarget }>());
 const outcomeLabel: Record<WriteState, () => string> = {
-  busy: () => t("review.merging"),
+  busy: () => t("review.markingReady"),
   queued: () => t("pr.queued"),
   verify: () => t("pr.resultUnknown"),
   changed: () => t("pr.headChanged"),
@@ -258,6 +258,11 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
         method: mergeLabel[target.method](), sha: target.head.slice(0, 8), base: target.pin?.base ?? panel()?.baseBranch ?? "",
       });
       return action.state() ? statusText() : undefined;
+    },
+    statusTone: () => {
+      if (action.state() === "failed") return "destructive";
+      if (action.state() === "verify" || action.state() === "changed") return "warning";
+      return undefined;
     },
     onMenuClose: () => { if (armed("menu")) confirm.clear(); },
     get handoff() { return props.thread.archived ? undefined : useThread; },
