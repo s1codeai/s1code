@@ -1,10 +1,13 @@
-use std::collections::HashMap;
-use std::path::Path;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 
 use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::{ProjectId, ThreadId};
-use s1_protocol::model::{ProjectSummary, RepositoryIdentity, ThreadSummary, now_ms};
+use s1_protocol::model::{
+    PROJECT_TRACKED_FOLDER_NAME_MAX, PROJECT_TRACKED_FOLDERS_MAX, ProjectSummary,
+    ProjectTrackedFolder, RepositoryIdentity, ThreadSummary, now_ms,
+};
 use s1_protocol::ops::{ProjectCreateParams, ProjectRef, ProjectUpdateParams};
 use s1_protocol::platform::canonicalize;
 use s1_protocol::workbench::ProjectWorktreeRefs;
@@ -141,7 +144,7 @@ impl Engine {
         }
     }
 
-    fn publish_project(&self, project: &ProjectSummary) {
+    pub(super) fn publish_project(&self, project: &ProjectSummary) {
         let mut known = self.repositories.known.locked();
         known.insert(
             project.project_id.clone(),
@@ -196,18 +199,39 @@ impl Engine {
         params: ProjectCreateParams,
     ) -> Result<ProjectSummary, RpcError> {
         let home = std::env::home_dir();
-        let root = canonical_dir(&params.workspace_root, home.as_deref().map(Path::as_os_str))?;
+        let root = canonical_dir(&params.workspace_root, home.as_deref().map(Path::as_os_str))?
+            .to_string_lossy()
+            .into_owned();
         let name = params.name.unwrap_or_else(|| {
             Path::new(&root)
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_else(|| root.clone())
         });
-        let identity = self.git_at(Path::new(&root)).repository_identity().await;
-        let mut project = self.store().create_project(
-            &root,
+        let tracked_folders = validate_tracked_folders(&root, params.tracked_folders)?;
+        self.create_workspace_project(
+            root,
             &name,
             params.default_agent_id.as_deref(),
+            tracked_folders,
+        )
+        .await
+    }
+
+    pub(super) async fn create_workspace_project(
+        &self,
+        root: String,
+        name: &str,
+        default_agent_id: Option<&str>,
+        tracked_folders: Vec<ProjectTrackedFolder>,
+    ) -> Result<ProjectSummary, RpcError> {
+        let identity = self.git_at(Path::new(&root)).repository_identity().await;
+        let mut project = self.store().insert_project(
+            ProjectId::new(),
+            &root,
+            name,
+            default_agent_id,
+            tracked_folders,
             now_ms(),
         )?;
         project.repository_identity = identity;
@@ -229,7 +253,9 @@ impl Engine {
             return Err(RpcError::invalid_params("name is empty"));
         }
         let existing = self.store().project(&params.project_id)?;
-        if (name.is_some() || sparse.is_some()) && existing.is_scratch() {
+        if (name.is_some() || sparse.is_some() || params.tracked_folders.is_some())
+            && existing.is_scratch()
+        {
             return Err(scratch_refused());
         }
         if let Some(agent) = params.default_agent_id.as_deref().filter(|a| !a.is_empty())
@@ -237,12 +263,23 @@ impl Engine {
         {
             return Err(RpcError::new(ErrorCode::AgentNotFound).with("agent_id", agent));
         }
+        let tracked_folders = params
+            .tracked_folders
+            .map(|folders| {
+                revalidate_tracked_folders(
+                    &existing.workspace_root,
+                    folders,
+                    &existing.tracked_folders,
+                )
+            })
+            .transpose()?;
         let mut known = self.repositories.known.locked();
         let mut project = self.store().update_project(
             &params.project_id,
             name,
             params.default_agent_id.as_deref(),
             sparse.as_ref().map(|value| value.as_deref()),
+            tracked_folders.as_deref(),
             now_ms(),
         )?;
         self.check_repository(&mut known, &mut project);
@@ -331,7 +368,88 @@ pub(super) fn scratch_refused() -> RpcError {
     RpcError::new(ErrorCode::InvalidParams).with("reason", "scratch_project")
 }
 
-fn canonical_dir(path: &str, home: Option<&std::ffi::OsStr>) -> Result<String, RpcError> {
+pub(super) fn validate_tracked_folders(
+    workspace_root: &str,
+    folders: Vec<ProjectTrackedFolder>,
+) -> Result<Vec<ProjectTrackedFolder>, RpcError> {
+    revalidate_tracked_folders(workspace_root, folders, &[])
+}
+
+fn revalidate_tracked_folders(
+    workspace_root: &str,
+    mut folders: Vec<ProjectTrackedFolder>,
+    stored: &[ProjectTrackedFolder],
+) -> Result<Vec<ProjectTrackedFolder>, RpcError> {
+    let invalid = |reason| {
+        RpcError::new(ErrorCode::InvalidParams)
+            .with("field", "trackedFolders")
+            .with("reason", reason)
+    };
+    if folders.is_empty() {
+        return Ok(folders);
+    }
+    if folders.len() > PROJECT_TRACKED_FOLDERS_MAX {
+        return Err(invalid("too_many_folders").with("max", PROJECT_TRACKED_FOLDERS_MAX));
+    }
+    let home = std::env::home_dir();
+    let home = home.as_deref().map(Path::as_os_str);
+    let root =
+        canonical_dir(workspace_root, home).unwrap_or_else(|_| PathBuf::from(workspace_root));
+    let mut seen = HashSet::new();
+    for (index, folder) in folders.iter_mut().enumerate() {
+        let name = folder.name.trim();
+        if name.is_empty() || name.chars().count() > PROJECT_TRACKED_FOLDER_NAME_MAX {
+            return Err(invalid("invalid_folder_name")
+                .with("index", index)
+                .with("max", PROJECT_TRACKED_FOLDER_NAME_MAX));
+        }
+        let path_error = |reason| {
+            invalid(reason)
+                .with("index", index)
+                .with("path", folder.path.as_str())
+        };
+        if folder.path.trim().is_empty() {
+            return Err(path_error("invalid_folder_path"));
+        }
+        let real = match canonical_dir(&folder.path, home) {
+            Ok(real) => real,
+            Err(_) if stored.iter().any(|kept| kept.path == folder.path) => {
+                if !seen.insert(PathBuf::from(&folder.path)) {
+                    return Err(path_error("duplicate_folder"));
+                }
+                folder.name = name.to_owned();
+                continue;
+            }
+            Err(_) => return Err(path_error("invalid_folder_path")),
+        };
+        if real.to_str().is_none() {
+            return Err(path_error("invalid_folder_path"));
+        }
+        if real == root {
+            return Err(path_error("workspace_root"));
+        }
+        if !seen.insert(real.clone()) {
+            return Err(path_error("duplicate_folder"));
+        }
+        let path = std::path::absolute(s1_provider::expand_home_in(&folder.path, home))
+            .map_err(|_| path_error("invalid_folder_path"))?;
+        folder.path = if path
+            .components()
+            .any(|part| part == std::path::Component::ParentDir)
+        {
+            real
+        } else {
+            path
+        }
+        .into_os_string()
+        .into_string()
+        .map_err(|_| path_error("invalid_folder_path"))?;
+        folder.name = name.to_owned();
+    }
+    Ok(folders)
+}
+
+fn canonical_dir(path: &str, home: Option<&std::ffi::OsStr>) -> Result<PathBuf, RpcError> {
     let expanded = s1_provider::expand_home_in(path, home);
     let canonical = canonicalize(expanded).map_err(|_| RpcError::not_found("directory", path))?;
     if !canonical.is_dir() {
@@ -339,7 +457,7 @@ fn canonical_dir(path: &str, home: Option<&std::ffi::OsStr>) -> Result<String, R
             "workspace_root is not a directory",
         ));
     }
-    Ok(canonical.display().to_string())
+    Ok(canonical)
 }
 
 #[cfg(test)]
@@ -349,6 +467,146 @@ mod tests {
     use crate::git::repo::git;
     use crate::store::Store;
     use s1_provider::{AgentRegistry, Env};
+
+    #[test]
+    fn tracked_folders_validate_names_paths_and_limits() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = canonicalize(tmp.path()).unwrap();
+        let root = base.join("workspace");
+        let inside = root.join("docs");
+        let outside = base.join("shared");
+        let file = base.join("file");
+        std::fs::create_dir_all(&inside).unwrap();
+        std::fs::create_dir(&outside).unwrap();
+        std::fs::write(&file, "").unwrap();
+        let root_text = root.to_str().unwrap();
+        let folder = |path: &Path, name: &str| ProjectTrackedFolder {
+            path: path.to_str().unwrap().into(),
+            name: name.into(),
+        };
+        let max_name = "界".repeat(PROJECT_TRACKED_FOLDER_NAME_MAX);
+        let valid = vec![folder(&inside, "  Docs "), folder(&outside, &max_name)];
+        let validated = validate_tracked_folders(root_text, valid).unwrap();
+        assert_eq!(
+            validated,
+            [folder(&inside, "Docs"), folder(&outside, &max_name)]
+        );
+        let long = format!("{max_name}界");
+        for (input, reason, index) in [
+            (
+                vec![folder(&outside, "Extra"); PROJECT_TRACKED_FOLDERS_MAX + 1],
+                "too_many_folders",
+                None,
+            ),
+            (vec![folder(&outside, " ")], "invalid_folder_name", Some(0)),
+            (
+                vec![folder(&outside, &long)],
+                "invalid_folder_name",
+                Some(0),
+            ),
+            (
+                vec![folder(Path::new(""), "Blank path")],
+                "invalid_folder_path",
+                Some(0),
+            ),
+            (vec![folder(&file, "File")], "invalid_folder_path", Some(0)),
+            (
+                vec![folder(&base.join("missing"), "Missing")],
+                "invalid_folder_path",
+                Some(0),
+            ),
+            (vec![folder(&root, "Workspace")], "workspace_root", Some(0)),
+            (
+                vec![folder(&outside, "First"), folder(&outside, "Second")],
+                "duplicate_folder",
+                Some(1),
+            ),
+        ] {
+            let error = validate_tracked_folders(root_text, input).unwrap_err();
+            assert_eq!(error.code, ErrorCode::InvalidParams);
+            assert_eq!(error.params["field"], "trackedFolders");
+            assert_eq!(error.params["reason"], reason);
+            assert_eq!(
+                error
+                    .params
+                    .get("index")
+                    .and_then(serde_json::Value::as_u64),
+                index
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn tracked_folder_aliases_are_kept_but_duplicate_targets_are_rejected() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = canonicalize(tmp.path()).unwrap();
+        let root = base.join("workspace");
+        let shared = base.join("shared");
+        let alias = base.join("alias");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::create_dir(&shared).unwrap();
+        std::os::unix::fs::symlink(&shared, &alias).unwrap();
+        let folder = ProjectTrackedFolder {
+            path: alias.to_str().unwrap().into(),
+            name: "Shared".into(),
+        };
+        let root = root.to_str().unwrap();
+        assert_eq!(
+            validate_tracked_folders(root, vec![folder.clone()])
+                .unwrap()
+                .as_slice(),
+            std::slice::from_ref(&folder)
+        );
+        let real = ProjectTrackedFolder {
+            path: shared.to_str().unwrap().into(),
+            ..folder.clone()
+        };
+        assert_eq!(
+            validate_tracked_folders(root, vec![folder, real])
+                .unwrap_err()
+                .params["reason"],
+            "duplicate_folder"
+        );
+    }
+
+    #[test]
+    fn an_update_keeps_saved_folders_that_went_missing_but_rejects_new_missing_ones() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = canonicalize(tmp.path()).unwrap();
+        let root = base.join("workspace");
+        let gone = base.join("gone");
+        let added = base.join("added");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::create_dir(&added).unwrap();
+        let folder = |path: &Path, name: &str| ProjectTrackedFolder {
+            path: path.to_str().unwrap().into(),
+            name: name.into(),
+        };
+        let stored = [folder(&gone, "Gone")];
+        let root = root.to_str().unwrap();
+        let wanted = vec![folder(&gone, "Gone"), folder(&added, "Added")];
+        assert_eq!(
+            revalidate_tracked_folders(root, wanted.clone(), &stored).unwrap(),
+            wanted
+        );
+        assert_eq!(
+            revalidate_tracked_folders(root, vec![folder(&gone, "Gone")], &[])
+                .unwrap_err()
+                .params["reason"],
+            "invalid_folder_path"
+        );
+        assert_eq!(
+            revalidate_tracked_folders(
+                root,
+                vec![folder(&gone, "Gone"), folder(&gone, "Again")],
+                &stored
+            )
+            .unwrap_err()
+            .params["reason"],
+            "duplicate_folder"
+        );
+    }
 
     #[tokio::test]
     async fn subscriptions_share_probes_and_refresh_changed_grouping_without_reverting_a_rename() {
@@ -391,7 +649,7 @@ mod tests {
         );
         assert!(lookup.ptr_eq(&engine.repositories.known.locked()[id].checking));
         store
-            .update_project(id, Some("new"), None, None, 2)
+            .update_project(id, Some("new"), None, None, None, 2)
             .unwrap();
         drop(held);
         let event =
@@ -436,14 +694,8 @@ mod tests {
         std::fs::create_dir(home.path().join("app")).unwrap();
         let real = canonicalize(home.path()).unwrap();
         let home_dir = Some(home.path().as_os_str());
-        assert_eq!(
-            canonical_dir("~", home_dir).unwrap(),
-            real.display().to_string()
-        );
-        assert_eq!(
-            canonical_dir("~/app", home_dir).unwrap(),
-            real.join("app").display().to_string()
-        );
+        assert_eq!(canonical_dir("~", home_dir).unwrap(), real);
+        assert_eq!(canonical_dir("~/app", home_dir).unwrap(), real.join("app"));
         assert!(canonical_dir("~other/app", home_dir).is_err());
         assert!(canonical_dir("~/app", None).is_err());
     }
@@ -455,12 +707,12 @@ mod tests {
         std::fs::create_dir(real.join("repo")).unwrap();
         std::fs::create_dir(real.join(" lead")).unwrap();
         let leading = real.join(" lead").display().to_string();
-        assert_eq!(canonical_dir(&leading, None).unwrap(), leading);
+        assert_eq!(canonical_dir(&leading, None).unwrap(), Path::new(&leading));
         #[cfg(not(windows))]
         {
             std::fs::create_dir(real.join("repo ")).unwrap();
             let spaced = real.join("repo ").display().to_string();
-            assert_eq!(canonical_dir(&spaced, None).unwrap(), spaced);
+            assert_eq!(canonical_dir(&spaced, None).unwrap(), Path::new(&spaced));
             let missing = real.join("app ").display().to_string();
             std::fs::create_dir(real.join("app")).unwrap();
             assert!(canonical_dir(&missing, None).is_err());

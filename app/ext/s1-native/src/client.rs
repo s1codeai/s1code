@@ -69,7 +69,7 @@ use crate::updates::{AppUpdateOffer, AppUpdateOp, UpdateFailureKind, UpdatesView
 use crate::uploads::{self, UploadView};
 use crate::view::env::{
     AgentView, DaemonInfoView, EnvironmentView, ModelSelectionView, ProjectGroupView, ProjectView,
-    SettingsView,
+    SettingsView, TrackedFolderView,
 };
 use crate::view::item::{
     AnswerView, AttachmentView, CommandOutputView, ItemSnapshot, SecretValueView,
@@ -854,8 +854,10 @@ impl Client {
         env_id: String,
         name: String,
         path: Option<String>,
+        tracked_folders: Vec<TrackedFolderView>,
     ) -> NewProjectView {
-        source_control::create_project(&env_id, name, path).await
+        let folders = TrackedFolderView::into_folders(tracked_folders);
+        source_control::create_project(&env_id, name, path, folders).await
     }
 
     pub async fn publish_repository_preview(
@@ -1018,8 +1020,14 @@ impl Client {
         }
     }
 
-    pub async fn create_project(env_id: String, workspace_root: String) -> ActionResult {
-        actions::created(actions::create_project(&env_id, workspace_root).await)
+    pub async fn create_project(
+        env_id: String,
+        workspace_root: String,
+        name: Option<String>,
+        tracked_folders: Vec<TrackedFolderView>,
+    ) -> ActionResult {
+        let folders = TrackedFolderView::into_folders(tracked_folders);
+        actions::created(actions::create_project(&env_id, workspace_root, name, folders).await)
     }
 
     pub async fn start_project_clone(
@@ -1028,6 +1036,7 @@ impl Client {
         destination_path: String,
         title: String,
         created_at: f64,
+        tracked_folders: Vec<TrackedFolderView>,
     ) -> ActionResult {
         let input = ProjectCloneStartParams {
             project_id: ProjectId::from_raw(format!(
@@ -1040,6 +1049,7 @@ impl Client {
             remote_url,
             destination_path,
             protocol: None,
+            tracked_folders: TrackedFolderView::into_folders(tracked_folders),
         };
         match rpc::call::<ProjectCloneStart>(&env_id, &input).await {
             Ok(clone) => ActionResult::with_id(clone.project_id.to_string()),
@@ -1581,6 +1591,7 @@ impl Client {
             name: None,
             default_agent_id: Some(agent_id),
             worktree_sparse_patterns_path: None,
+            tracked_folders: None,
         };
         actions::done(actions::update_project(&env_id, params).await)
     }
@@ -1599,6 +1610,22 @@ impl Client {
             name: None,
             default_agent_id: None,
             worktree_sparse_patterns_path: Some(path),
+            tracked_folders: None,
+        };
+        actions::done(actions::update_project(&env_id, params).await)
+    }
+
+    pub async fn set_project_tracked_folders(
+        env_id: String,
+        project_id: String,
+        folders: Vec<TrackedFolderView>,
+    ) -> ActionResult {
+        let params = ProjectUpdateParams {
+            project_id: ProjectId::from_raw(project_id),
+            name: None,
+            default_agent_id: None,
+            worktree_sparse_patterns_path: None,
+            tracked_folders: Some(TrackedFolderView::into_folders(folders)),
         };
         actions::done(actions::update_project(&env_id, params).await)
     }
@@ -2849,7 +2876,12 @@ mod tests {
         let rename = |env: &str| wait(Client::rename_thread(env.into(), id(), "  ".into()));
         assert_eq!(rename(FOREIGN).code, Some(FailureCode::UnknownEnvironment));
         assert_eq!(rename(LOCAL).code, Some(FailureCode::InvalidParams));
-        let project = wait(Client::create_project(LOCAL.into(), " ".into()));
+        let project = wait(Client::create_project(
+            LOCAL.into(),
+            " ".into(),
+            None,
+            Vec::new(),
+        ));
         assert_eq!(project.code, Some(FailureCode::InvalidParams));
         let settings = wait(Client::update_settings(LOCAL.into(), "not json".into()));
         assert_eq!(settings.code, Some(FailureCode::InvalidParams));

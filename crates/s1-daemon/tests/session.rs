@@ -252,6 +252,7 @@ async fn session_reconnects_and_catches_up_after_a_daemon_crash() {
             workspace_root: workspace.path().display().to_string(),
             name: None,
             default_agent_id: None,
+            tracked_folders: Vec::new(),
         })
         .await
         .unwrap();
@@ -525,6 +526,7 @@ async fn session_reconnect_rebuilds_the_checkout_watch() {
             workspace_root: root.display().to_string(),
             name: None,
             default_agent_id: None,
+            tracked_folders: Vec::new(),
         })
         .await
         .unwrap();
@@ -658,6 +660,7 @@ async fn model_memory_and_independent_thread_tiers_survive_reconnect() {
             workspace_root: workspace.path().display().to_string(),
             name: None,
             default_agent_id: None,
+            tracked_folders: Vec::new(),
         })
         .await
         .unwrap();
@@ -814,6 +817,7 @@ async fn tool_images_are_loaded_separately_from_live_replay_and_history() {
             workspace_root: workspace.path().display().to_string(),
             name: None,
             default_agent_id: None,
+            tracked_folders: Vec::new(),
         })
         .await
         .unwrap();
@@ -1503,6 +1507,7 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         workspace_root: workspace.path().display().to_string(),
         name: Some("Peer project".to_owned()),
         default_agent_id: None,
+        tracked_folders: Vec::new(),
     };
     let peer_project = peer.handle.request::<ProjectCreate>(&params).await.unwrap();
     let thread = peer
@@ -2123,6 +2128,7 @@ async fn chat(client: &Client, workspace: &Path) -> ThreadId {
             workspace_root: workspace.display().to_string(),
             name: None,
             default_agent_id: None,
+            tracked_folders: Vec::new(),
         })
         .await
         .unwrap();

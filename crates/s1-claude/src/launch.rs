@@ -136,6 +136,7 @@ pub fn session_environment(base: &Env, session: SessionEnv) -> Env {
 pub struct LaunchSpec {
     pub program: String,
     pub cwd: PathBuf,
+    pub extra_roots: Vec<PathBuf>,
     pub session_id: String,
     pub resume: bool,
     pub resume_at: Option<String>,
@@ -201,6 +202,11 @@ pub fn session_args(spec: &LaunchSpec) -> Vec<String> {
     }
     args.push("--include-partial-messages".into());
     args.push(format!("--add-dir={}", spec.cwd.display()));
+    args.extend(
+        spec.extra_roots
+            .iter()
+            .map(|root| format!("--add-dir={}", root.display())),
+    );
     if !spec.resume {
         args.push(format!("--session-id={}", spec.session_id));
     }
@@ -292,6 +298,7 @@ mod tests {
         LaunchSpec {
             program: "claude".into(),
             cwd: PathBuf::from("/work/repo"),
+            extra_roots: Vec::new(),
             session_id: "11111111-2222-4333-8444-555555555555".into(),
             resume,
             resume_at: None,

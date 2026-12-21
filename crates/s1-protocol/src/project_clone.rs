@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::model::ProjectTrackedFolder;
 use crate::source_control::{SourceControlProviderKind, SourceControlRepositoryInfo};
 use crate::{ProjectId, RpcError, Timestamp};
 
@@ -25,6 +26,8 @@ pub struct ProjectCloneToolInput {
     pub destination_path: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub protocol: Option<ProjectCloneProtocol>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tracked_folders: Vec<ProjectTrackedFolder>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,6 +48,8 @@ pub struct ProjectCloneStartParams {
     pub destination_path: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub protocol: Option<ProjectCloneProtocol>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tracked_folders: Vec<ProjectTrackedFolder>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

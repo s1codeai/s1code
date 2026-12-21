@@ -1,5 +1,5 @@
 use s1_protocol::ids::ProjectId;
-use s1_protocol::model::{ProjectKind, ProjectSummary};
+use s1_protocol::model::{ProjectKind, ProjectSummary, ProjectTrackedFolder};
 use s1_protocol::ops::{ProjectCreateNewParams, ProjectCreateParams, ProjectUpdateParams};
 use s1_protocol::project_clone::{ProjectCloneToolInput, ProjectCloneToolResult};
 use s1_protocol::settings::{
@@ -49,6 +49,7 @@ pub struct Project {
     default_thread_env_mode: Option<ThreadEnvMode>,
     auto_pull: bool,
     scripts: Vec<Value>,
+    tracked_folders: Vec<ProjectTrackedFolder>,
     created_at: IsoTime,
     updated_at: IsoTime,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -71,6 +72,7 @@ impl Project {
                 .default_agent_id
                 .map(|instance_id| ModelSelection { instance_id }),
             scripts: Vec::new(),
+            tracked_folders: project.tracked_folders,
             created_at: IsoTime(project.created_at),
             updated_at: IsoTime(project.updated_at),
             commit_error: None,
@@ -119,6 +121,8 @@ pub struct CreateArgs {
     title: Name,
     workspace_root: Option<Name>,
     default_model_selection: Option<ModelSelection>,
+    #[serde(default)]
+    tracked_folders: Vec<ProjectTrackedFolder>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -130,6 +134,7 @@ pub struct UpdateArgs {
     #[serde(default, deserialize_with = "nullable")]
     default_model_selection: Option<Option<ModelSelection>>,
     auto_pull: Option<bool>,
+    tracked_folders: Option<Vec<ProjectTrackedFolder>>,
     #[serde(default, deserialize_with = "nullable")]
     default_thread_env_mode: Option<Option<ThreadEnvMode>>,
 }
@@ -148,17 +153,18 @@ const NOT_FOUND: &str = "The project was not found.";
 pub async fn create(cx: &Context<'_>, args: CreateArgs) -> ToolResult<Project> {
     ensure_local(args.environment_id.as_deref())?;
     cx.environment_writer()?;
+    if args.default_model_selection.is_some() {
+        return Err(ToolError::invalid(
+            "Creating a project does not set its default model; set defaultModelSelection afterwards with s1_project_update.",
+        ));
+    }
     let Some(root) = args.workspace_root else {
-        if args.default_model_selection.is_some() {
-            return Err(ToolError::invalid(
-                "A project started from its title takes only a title; set defaultModelSelection afterwards with s1_project_update.",
-            ));
-        }
         let created = cx
             .engine
             .create_named_project(ProjectCreateNewParams {
                 name: args.title.into_string(),
                 path: None,
+                tracked_folders: args.tracked_folders,
             })
             .await
             .map_err(ToolError::from)?;
@@ -166,17 +172,13 @@ pub async fn create(cx: &Context<'_>, args: CreateArgs) -> ToolResult<Project> {
         project.commit_error = created.commit_error.as_ref().map(rpc_detail);
         return Ok(project);
     };
-    if args.default_model_selection.is_some() {
-        return Err(ToolError::invalid(
-            "Creating a project does not set its default model; set defaultModelSelection afterwards with s1_project_update.",
-        ));
-    }
     let project = cx
         .engine
         .create_project(ProjectCreateParams {
             workspace_root: root.as_str().to_owned(),
             name: Some(args.title.into_string()),
             default_agent_id: None,
+            tracked_folders: args.tracked_folders,
         })
         .await
         .map_err(|error| project_failure(error, Some(root.as_str())))?;
@@ -191,10 +193,15 @@ pub async fn update(cx: &Context<'_>, args: UpdateArgs) -> ToolResult<Project> {
         .project(&args.project_id)
         .map_err(|_| ToolError::invalid(NOT_FOUND))?;
     let settings_change = args.auto_pull.is_some() || args.default_thread_env_mode.is_some();
-    if existing.is_scratch() && (args.title.is_some() || settings_change) {
+    if existing.is_scratch()
+        && (args.title.is_some() || settings_change || args.tracked_folders.is_some())
+    {
         return Err(scratch_settings_refused());
     }
-    if args.title.is_some() || args.default_model_selection.is_some() {
+    if args.title.is_some()
+        || args.default_model_selection.is_some()
+        || args.tracked_folders.is_some()
+    {
         cx.engine
             .update_project(ProjectUpdateParams {
                 project_id: args.project_id.clone(),
@@ -203,6 +210,7 @@ pub async fn update(cx: &Context<'_>, args: UpdateArgs) -> ToolResult<Project> {
                     .default_model_selection
                     .map(|selection| selection.map(|s| s.instance_id).unwrap_or_default()),
                 worktree_sparse_patterns_path: None,
+                tracked_folders: args.tracked_folders,
             })
             .map_err(|error| project_failure(error, None))?;
     }
@@ -249,6 +257,9 @@ fn scratch_settings_refused() -> ToolError {
 
 fn project_failure(error: RpcError, workspace_root: Option<&str>) -> ToolError {
     let reason = error.params.get("reason").and_then(Value::as_str);
+    if error.params.get("field").and_then(Value::as_str) == Some("trackedFolders") {
+        return ToolError::from(error);
+    }
     if let Some(root) = workspace_root
         && (error.code == ErrorCode::NotFound || error.code == ErrorCode::InvalidParams)
     {
@@ -289,6 +300,9 @@ pub async fn clone(
 
 fn clone_failure(cx: &Context<'_>, error: RpcError) -> ToolError {
     let reason = error.params.get("reason").and_then(Value::as_str);
+    if error.params.get("field").and_then(Value::as_str) == Some("trackedFolders") {
+        return ToolError::from(error);
+    }
     let message = match reason {
         Some("environment_write_denied") => {
             return cx

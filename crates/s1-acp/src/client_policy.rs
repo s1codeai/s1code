@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
-use std::path::{Component, Path, PathBuf};
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::platform::canonicalize;
@@ -117,17 +118,18 @@ impl ChangedPaths {
         }
     }
 
-    fn stay_within(&self, cwd: &Path) -> bool {
+    fn stay_within(&self, cwd: &Path, extra_roots: &[PathBuf]) -> bool {
         let Self::Known(paths) = self else {
             return false;
         };
-        let Some(root) = canonical_for_containment(cwd) else {
-            return false;
-        };
+        let roots: Vec<_> = std::iter::once(cwd)
+            .chain(extra_roots.iter().map(PathBuf::as_path))
+            .filter_map(canonical_for_containment)
+            .collect();
         !paths.is_empty()
             && paths.iter().all(|path| {
                 canonical_for_containment(&cwd.join(path))
-                    .is_some_and(|resolved| resolved.starts_with(&root))
+                    .is_some_and(|resolved| roots.iter().any(|root| resolved.starts_with(root)))
             })
     }
 }
@@ -135,6 +137,7 @@ impl ChangedPaths {
 pub(crate) fn disposition(
     mode: PermissionMode,
     cwd: &Path,
+    extra_roots: &[PathBuf],
     kind: Option<&str>,
     changed: &ChangedPaths,
 ) -> Disposition {
@@ -145,7 +148,7 @@ pub(crate) fn disposition(
     match mode {
         PermissionMode::ApprovalRequired => Disposition::Ask,
         PermissionMode::AutoAcceptEdits => {
-            if matches!(kind, "edit" | "delete" | "move") && changed.stay_within(cwd) {
+            if matches!(kind, "edit" | "delete" | "move") && changed.stay_within(cwd, extra_roots) {
                 Disposition::Allow
             } else {
                 Disposition::Ask
@@ -176,30 +179,23 @@ fn checkable_path(value: &Value) -> Option<String> {
 }
 
 fn canonical_for_containment(path: &Path) -> Option<PathBuf> {
-    let mut normalized = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::ParentDir => {
-                if !normalized.pop() {
-                    return None;
-                }
-            }
-            Component::CurDir => {}
-            other => normalized.push(other.as_os_str()),
-        }
-    }
-    let mut existing = normalized.as_path();
+    let mut existing = path;
     let mut rest = Vec::new();
     loop {
-        if let Ok(canonical) = canonicalize(existing) {
-            return Some(
-                rest.iter()
-                    .rev()
-                    .fold(canonical, |acc, part| acc.join(part)),
-            );
+        match canonicalize(existing) {
+            Ok(mut canonical) => {
+                canonical.extend(rest.into_iter().rev());
+                return Some(canonical);
+            }
+            Err(error)
+                if error.kind() == ErrorKind::NotFound
+                    && matches!(existing.symlink_metadata(), Err(error) if error.kind() == ErrorKind::NotFound) =>
+            {
+                rest.push(existing.file_name()?);
+                existing = existing.parent()?;
+            }
+            Err(_) => return None,
         }
-        rest.push(existing.file_name()?.to_owned());
-        existing = existing.parent()?;
     }
 }
 
@@ -236,7 +232,7 @@ mod tests {
             PermissionMode::FullAccess,
         ] {
             assert_eq!(
-                disposition(mode, cwd, Some("read"), &ChangedPaths::Unknown),
+                disposition(mode, cwd, &[], Some("read"), &ChangedPaths::Unknown),
                 Disposition::Allow
             );
         }
@@ -244,13 +240,20 @@ mod tests {
             disposition(
                 PermissionMode::ApprovalRequired,
                 cwd,
+                &[],
                 Some("edit"),
                 &known(&["a.txt"])
             ),
             Disposition::Ask
         );
         assert_eq!(
-            disposition(PermissionMode::ApprovalRequired, cwd, None, &known(&[])),
+            disposition(
+                PermissionMode::ApprovalRequired,
+                cwd,
+                &[],
+                None,
+                &known(&[])
+            ),
             Disposition::Ask
         );
     }
@@ -261,29 +264,54 @@ mod tests {
         let cwd = dir.path();
         let mode = PermissionMode::AutoAcceptEdits;
         assert_eq!(
-            disposition(mode, cwd, Some("edit"), &known(&["new/dir/a.txt"])),
+            disposition(mode, cwd, &[], Some("edit"), &known(&["new/dir/a.txt"])),
             Disposition::Allow
         );
         assert_eq!(
-            disposition(mode, cwd, Some("edit"), &known(&["../escape.txt"])),
+            disposition(mode, cwd, &[], Some("edit"), &known(&["../escape.txt"])),
             Disposition::Ask
         );
         assert_eq!(
-            disposition(mode, cwd, Some("edit"), &known(&["/etc/hosts"])),
+            disposition(mode, cwd, &[], Some("edit"), &known(&["/etc/hosts"])),
             Disposition::Ask
         );
         assert_eq!(
-            disposition(mode, cwd, Some("edit"), &ChangedPaths::Unknown),
+            disposition(mode, cwd, &[], Some("edit"), &ChangedPaths::Unknown),
             Disposition::Ask
         );
         assert_eq!(
-            disposition(mode, cwd, Some("edit"), &known(&[])),
+            disposition(mode, cwd, &[], Some("edit"), &known(&[])),
             Disposition::Ask
         );
         assert_eq!(
-            disposition(mode, cwd, Some("execute"), &known(&["a.txt"])),
+            disposition(mode, cwd, &[], Some("execute"), &known(&["a.txt"])),
             Disposition::Ask
         );
+    }
+
+    #[test]
+    fn auto_accept_edits_allows_tracked_roots_and_asks_for_siblings() {
+        let temp = tempfile::tempdir().unwrap();
+        let cwd = temp.path().join("workspace");
+        let root = temp.path().join("shared");
+        std::fs::create_dir(&cwd).unwrap();
+        std::fs::create_dir(&root).unwrap();
+        let roots = [root.clone()];
+        for (path, expected) in [
+            (root.join("new/file"), Disposition::Allow),
+            (temp.path().join("shared-other/file"), Disposition::Ask),
+        ] {
+            assert_eq!(
+                disposition(
+                    PermissionMode::AutoAcceptEdits,
+                    &cwd,
+                    &roots,
+                    Some("edit"),
+                    &known(&[path.to_str().unwrap()]),
+                ),
+                expected
+            );
+        }
     }
 
     #[test]
@@ -293,6 +321,7 @@ mod tests {
                 disposition(
                     mode,
                     Path::new("/tmp"),
+                    &[],
                     Some("execute"),
                     &ChangedPaths::Unknown
                 ),

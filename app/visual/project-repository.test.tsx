@@ -45,29 +45,29 @@ for (const locale of ["en", "zh-CN"]) {
     await app.screenshot(`app/shots/repository-published-after-${locale}.png`);
 
     await app.press("id:nav-add-project");
-    await app.waitFor("id:add-project");
-    await app.type("id:add-project-search", `Parser ${locale.toLowerCase()}`);
-    await app.waitFor("id:add-project-create");
-    await app.hover("id:add-project-create");
+    await app.waitFor("id:add-project-source");
+    await app.press("id:add-project-source-blank");
+    await app.type("id:add-project-name", `Parser ${locale.toLowerCase()}`);
+    await app.waitUntil(() => app.enabled("id:add-project-submit"));
     await app.screenshot(`app/shots/repository-new-after-${locale}.png`);
-    await app.press("id:add-project-create");
+    await app.press("id:add-project-submit");
     await app.waitFor("id:add-project", { state: "gone" });
     await app.waitFor(`text:Parser ${locale.toLowerCase()}`);
 
-    const destination = "id:add-project-destination";
+    const leaf = "id:add-project-leaf";
     const suffix = locale.toLowerCase();
-    const cloneShorthand = async (folder: (path: string) => string) => {
-      await app.waitFor("id:add-project");
-      await app.type("id:add-project-search", "s1-test/demo");
+    const cloneShorthand = async (folder: string) => {
+      await app.waitFor("id:add-project-source");
+      await app.press("id:add-project-source-clone");
+      await app.press("id:add-project-repository");
+      await app.type("id:add-project-repository-search", "s1-test/demo");
       await app.press("id:add-project-clone-s1-test/demo");
-      await app.press("id:add-project-destination-edit");
-      await app.waitUntil(() => app.value(destination)?.endsWith("/demo") ?? false);
-      const path = app.value(destination) ?? "";
-      await app.clear(destination);
-      await app.type(destination, folder(path));
+      await app.waitUntil(() => app.value(leaf) === "demo");
+      await app.clear(leaf);
+      await app.type(leaf, folder);
     };
     await app.press("id:nav-add-project");
-    await cloneShorthand((path) => `${path}-${suffix}`);
+    await cloneShorthand(`demo-${suffix}`);
     await app.screenshot(`app/shots/repository-clone-shorthand-${locale}.png`);
     await app.press("id:add-project-submit");
     await app.waitFor("id:add-project", { state: "gone" });
@@ -78,7 +78,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:search-dialog");
     await app.type("id:search-command", locale === "en" ? "Clone repository" : "克隆仓库");
     await app.keyboard.press("enter");
-    await cloneShorthand((path) => `${path}-palette-${suffix}`);
+    await cloneShorthand(`demo-palette-${suffix}`);
     await app.press("id:add-project-submit");
     await app.waitFor("id:add-project", { state: "gone" });
     await app.waitFor(`text:demo-palette-${suffix}`);

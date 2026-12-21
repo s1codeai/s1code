@@ -40,7 +40,7 @@ export const turnOnProvider = (envId: string, instanceId: string, driver: AgentK
 
 export const agentSessionScan = (envId: string) => Client.agentSessionScan(envId);
 export async function createWelcomeProject(envId: string, path: string): Promise<ActionResult> {
-  const created = await Client.createProject(envId, path);
+  const created = await Client.createProject(envId, path, null, []);
   if (created.code !== "alreadyExists") return created;
   const scan = await agentSessionScan(envId);
   const id = scan.candidates.find((candidate) => candidate.path === path)?.projectId;

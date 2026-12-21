@@ -8,7 +8,7 @@ use s1_protocol::ids::{ItemId, ProjectId, RequestId, ThreadId, TurnId};
 use s1_protocol::item::{Item, ItemBody, ItemStatus, SystemCode};
 use s1_protocol::model::{
     Actor, CreationSource, GitStatus, Organization, PendingPermission, ProjectKind, ProjectSummary,
-    SettledOverride, ThreadStatus, ThreadSummary, Timestamp,
+    ProjectTrackedFolder, SettledOverride, ThreadStatus, ThreadSummary, Timestamp,
 };
 use s1_protocol::ops::{ThreadUpdateParams, TurnSummary};
 use s1_protocol::permission::PermissionMode;
@@ -259,7 +259,7 @@ const THREAD_SELECT: &str =
     FROM threads";
 
 const PROJECT_SELECT: &str =
-    "SELECT project_id, name, workspace_root, default_agent_id, created_at, updated_at, kind, worktree_sparse_patterns_path
+    "SELECT project_id, name, workspace_root, default_agent_id, created_at, updated_at, kind, worktree_sparse_patterns_path, tracked_folders
     FROM projects";
 
 fn project_from_row(r: &Row<'_>) -> rusqlite::Result<ProjectSummary> {
@@ -273,6 +273,7 @@ fn project_from_row(r: &Row<'_>) -> rusqlite::Result<ProjectSummary> {
         updated_at: r.get(5)?,
         kind: r.parsed(6, ProjectKind::parse)?,
         repository_identity: None,
+        tracked_folders: r.json(8)?,
     })
 }
 
@@ -867,12 +868,19 @@ mod tests {
     fn projects_rename_and_remove_with_threads() {
         let (store, thread) = setup();
         let renamed = store
-            .update_project(&thread.project_id, Some("renamed"), Some("codex"), None, 5)
+            .update_project(
+                &thread.project_id,
+                Some("renamed"),
+                Some("codex"),
+                None,
+                None,
+                5,
+            )
             .unwrap();
         assert_eq!(renamed.name, "renamed");
         assert_eq!(renamed.default_agent_id.as_deref(), Some("codex"));
         let cleared = store
-            .update_project(&thread.project_id, None, Some(""), None, 6)
+            .update_project(&thread.project_id, None, Some(""), None, None, 6)
             .unwrap();
         assert_eq!(cleared.name, "renamed");
         assert_eq!(cleared.default_agent_id, None);

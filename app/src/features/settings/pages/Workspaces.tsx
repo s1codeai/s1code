@@ -1,13 +1,13 @@
 import { showWorktreeSettingsFirst } from "../../../shared/dialogs";
 import { isRenaming, startRename } from "../../../shared/rename";
-import { computed, View } from "nsh";
+import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { desktopText } from "../../../i18n/locale";
 import { Row, SelectRow, settingText, SwitchRow, Target } from "../rows";
 import { agentOf, agentsIn, environmentOf, hasPermission, LOCAL, projectKey, settingsIn } from "../../../store/session";
 import { saveWorktreesDirectory, updateSettingsIn } from "../../../store/settings";
-import { setProjectAgent, setProjectSparsePatterns } from "../../../store/threads";
-import type { FailureCode, ProjectView, WorktreeSubmodules } from "../../../store/types";
+import { setProjectAgent, setProjectSparsePatterns, setProjectTrackedFolders } from "../../../store/threads";
+import type { FailureCode, ProjectView, TrackedFolderView, WorktreeSubmodules } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { Icon } from "../../../ui/Icon";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../../ui/Menu";
@@ -16,6 +16,8 @@ import { SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
 import { VirtualRows } from "../../../ui/VirtualRows";
 import { TextField } from "../../../ui/TextField";
 import { addProjectIn } from "../../newthread/actions";
+import { FolderChooserDialog, trackFolder, TrackedFolderLine, type FolderChoice } from "../../newthread/FolderChooser";
+import { folderOf } from "../../newthread/projectQuery";
 import { persist, reveal } from "../../../shared/feedback";
 import { failureSlot } from "../../../ui/failure";
 import { errorStatus } from "../../../ui/Status";
@@ -52,6 +54,14 @@ const sparsePatternsEntry = (project: ProjectView) => settingText("settings.work
   keywords: [project.name, "Git", "sparse checkout"],
 });
 
+const extraFoldersEntry = (project: ProjectView) => settingText("settings.workspace.extraFolders", {
+  scope: projectKey(project),
+  projectScoped: true,
+  open: () => setProjectSettingsTarget(project.envId, project.projectId),
+  context: project.name,
+  keywords: [project.name, "add-dir", "writable roots"],
+});
+
 const location = settingText("settings.worktree.location", { aliases: ["settings.worktree.resetLocation"] });
 const cloneBase = settingText("clone.baseDirectory");
 const cloneLayout = settingText("clone.hostFolders");
@@ -60,7 +70,7 @@ const submoduleWireValues: Record<WorktreeSubmodules, string> = {
   recursive: "recursive", topLevel: "top-level", none: "none",
 };
 
-export const workspacesRows = () => [branchNamingEntry, addWorkspace, ...settingsProjects().flatMap((project) => [workspaceEntry(project), sparsePatternsEntry(project)]), cloneBase, cloneLayout, location, startFromOriginEntry, submodulesEntry, ...worktreeRows()];
+export const workspacesRows = () => [branchNamingEntry, addWorkspace, ...settingsProjects().flatMap((project) => [workspaceEntry(project), sparsePatternsEntry(project), extraFoldersEntry(project)]), cloneBase, cloneLayout, location, startFromOriginEntry, submodulesEntry, ...worktreeRows()];
 
 function WorkspaceRow(props: { project: ProjectView }) {
   const fallbackAgent = () => agentOf(settingsIn(props.project.envId).defaultAgentId, props.project.envId)?.name ?? "";
@@ -112,6 +122,11 @@ function WorkspaceRow(props: { project: ProjectView }) {
             setProjectSettingsTarget(props.project.envId, props.project.projectId);
             openSetting("workspaces", sparsePatternsEntry(props.project).id);
           }} />
+        <MenuItem label={extraFoldersEntry(props.project).label()} testID="workspace-menu-extra-folders"
+          onSelect={() => {
+            setProjectSettingsTarget(props.project.envId, props.project.projectId);
+            openSetting("workspaces", extraFoldersEntry(props.project).id);
+          }} />
         <MenuSeparator />
         <MenuItem
           label={t("settings.workspace.remove")}
@@ -134,6 +149,44 @@ function SparsePatternsRow(props: { project: ProjectView }) {
         value={props.project.worktreeSparsePatternsPath ?? ""} placeholder={t("settings.workspace.sparsePatternsPlaceholder")}
         mono width="small" disabled={!hasPermission(props.project.envId, "operate")} onCommit={(value) => persist(save(value.trim() || null))} />
     </Row>
+  );
+}
+
+function ExtraFoldersRow(props: { project: ProjectView }) {
+  const entry = () => extraFoldersEntry(props.project);
+  const choosing = signal(false);
+  const allowed = () => hasPermission(props.project.envId, "operate");
+  const save = (folders: TrackedFolderView[]) => persist(setProjectTrackedFolders(props.project, folders));
+  const choice = (): FolderChoice | null => choosing() ? {
+    envId: props.project.envId,
+    start: folderOf(props.project.workspaceRoot) || "/",
+    title: t("addProject.chooseExtra"),
+    confirm: t("addProject.addHere"),
+    onChoose: (path) => {
+      const next = trackFolder(props.project.trackedFolders, props.project.workspaceRoot, path);
+      if (typeof next === "string") return next;
+      choosing.set(false);
+      save(next);
+    },
+  } : null;
+  return (
+    <>
+      <Row entry={entry()} description={t("addProject.extraTip")} testID={`workspace-${props.project.projectId}-extra`}
+        body={props.project.trackedFolders.length ? (
+          <View class="gap-1.5">
+            <Each of={props.project.trackedFolders} key={(folder) => folder.path}>
+              {(folder, index) => (
+                <TrackedFolderLine folder={folder()} testID={`workspace-${props.project.projectId}-extra-${index()}`} disabled={!allowed()}
+                  onRemove={() => save(props.project.trackedFolders.filter((item) => item.path !== folder().path))} />
+              )}
+            </Each>
+          </View>
+        ) : undefined}>
+        <Button variant="outline" icon="plus" label={t("addProject.addExtra")} disabled={!allowed()} testID={`workspace-${props.project.projectId}-extra-add`}
+          onPress={() => choosing.set(true)} />
+      </Row>
+      <FolderChooserDialog choice={choice()} onClose={() => choosing.set(false)} />
+    </>
   );
 }
 
@@ -233,6 +286,9 @@ export function WorkspacesPage() {
                 <WorkspaceRow project={project()} />
                 <If when={targetRow() === sparsePatternsEntry(project()).id}>
                   <SparsePatternsRow project={project()} />
+                </If>
+                <If when={settingsProjectId() !== null || project().trackedFolders.length > 0 || targetRow() === extraFoldersEntry(project()).id}>
+                  <ExtraFoldersRow project={project()} />
                 </If>
               </>
             )}

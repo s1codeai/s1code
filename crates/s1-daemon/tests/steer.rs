@@ -163,6 +163,7 @@ async fn harness(steer: bool) -> Harness {
             workspace_root: dir.path().display().to_string(),
             name: None,
             default_agent_id: None,
+            tracked_folders: Vec::new(),
         })
         .await
         .unwrap();

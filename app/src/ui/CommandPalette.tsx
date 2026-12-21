@@ -25,6 +25,7 @@ export type CommandPaletteProps = {
   loading?: boolean;
   anchored?: boolean;
   maxHeight?: number;
+  listHeight?: number;
   header?: JSX.Element;
   footer?: JSX.Element;
   action?: PaletteAction;
@@ -54,7 +55,7 @@ export function CommandPalette(props: CommandPaletteProps) {
         searchBarClass="h-11 flex-row items-center gap-2 border-b border-line-1 px-3.5"
         searchClass="flex-1 text-[14px] leading-5 text-fg-1 placeholder:text-fg-4 caret-fg-1"
         listClass="p-1"
-        listStyle={{ maxHeight: Math.min(props.anchored ? anchoredListHeight : 362, Math.max(0, (props.maxHeight ?? Infinity) - (props.footer || props.action ? 84 : 44))) }}
+        listStyle={props.listHeight !== undefined ? { height: props.listHeight } : { maxHeight: Math.min(props.anchored ? anchoredListHeight : 362, Math.max(0, (props.maxHeight ?? Infinity) - (props.footer || props.action ? 84 : 44))) }}
         itemClass={`rounded-(--radius-row) px-2 disabled:opacity-40 ${onAction() ? "" : "focus:bg-surface-2"}`}
         groupClass="px-2 pt-2.5 pb-1 text-[12px] leading-[18px] text-fg-3"
         searchPrefix={props.searchPrefix ?? <Icon name="search" tone="3" />}

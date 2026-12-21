@@ -61,8 +61,19 @@ pub struct ProjectSummary {
     pub default_agent_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree_sparse_patterns_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tracked_folders: Vec<ProjectTrackedFolder>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+pub const PROJECT_TRACKED_FOLDERS_MAX: usize = 128;
+pub const PROJECT_TRACKED_FOLDER_NAME_MAX: usize = 128;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectTrackedFolder {
+    pub path: String,
+    pub name: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

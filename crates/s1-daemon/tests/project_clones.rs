@@ -9,6 +9,7 @@ use std::time::Duration;
 use s1_daemon::engine::Engine;
 use s1_daemon::store::Store;
 use s1_protocol::event::EnvEvent;
+use s1_protocol::model::ProjectTrackedFolder;
 use s1_protocol::ops::{
     ProjectCloneCancel, ProjectCloneRetry, ProjectCloneStart, ProjectRef, ProjectRemove,
 };
@@ -45,6 +46,7 @@ fn start(source: &Path, destination: &Path) -> ProjectCloneStartParams {
         remote_url: source.display().to_string(),
         destination_path: destination.display().to_string(),
         protocol: None,
+        tracked_folders: Vec::new(),
     }
 }
 
@@ -77,7 +79,13 @@ async fn stalled_clone_is_visible_in_snapshots_and_can_be_cancelled_and_retried(
     git(&source, &["init", "--bare"]);
     std::fs::write(source.join(".s1-fake-sandbox"), b"s1-fake-sandbox-v1\n").unwrap();
     let destination = temp.path().join("clones/sandbox");
-    let params = start(&source, &destination);
+    let shared = temp.path().join("shared");
+    std::fs::create_dir(&shared).unwrap();
+    let mut params = start(&source, &destination);
+    params.tracked_folders = vec![ProjectTrackedFolder {
+        path: shared.display().to_string(),
+        name: "Shared".into(),
+    }];
     let id = &params.project_id;
     let mut env = Env::new();
     env.insert("S1_FAKE_CLONE_STALL".into(), "1".into());
@@ -107,7 +115,9 @@ async fn stalled_clone_is_visible_in_snapshots_and_can_be_cancelled_and_retried(
     let stalled = phase(&mut events, id, |snapshot| snapshot.stalled == Some(true)).await;
     let env = engine.env_snapshot(engine.hub().env_seq()).await.unwrap();
     assert_eq!(env.project_clones, [stalled]);
-    assert_eq!(engine.store().project(id).unwrap().created_at, 42);
+    let registered = engine.store().project(id).unwrap();
+    assert_eq!(registered.created_at, 42);
+    assert_eq!(registered.tracked_folders, params.tracked_folders);
 
     let action = ProjectCloneActionParams {
         project_id: id.clone(),
@@ -136,6 +146,10 @@ async fn stalled_clone_is_visible_in_snapshots_and_can_be_cancelled_and_retried(
     assert_eq!(done.percent, Some(100));
     assert!(done.sequence > cancelled.sequence);
     assert!(destination.join(".git/config").is_file());
+    assert_eq!(
+        engine.store().project(id).unwrap().tracked_folders,
+        params.tracked_folders
+    );
 }
 
 #[tokio::test]

@@ -1137,9 +1137,9 @@ new.addProject:
   en: "Add project"
   zh-CN: "添加项目"
 
-addProject.placeholder:
-  en: "Path, GitHub link or name"
-  zh-CN: "路径、GitHub 地址或名字"
+addProject.title:
+  en: "New project"
+  zh-CN: "新建项目"
 
 addProject.machine:
   en: "Machine"
@@ -1149,37 +1149,121 @@ addProject.searchMachines:
   en: "Search machines"
   zh-CN: "搜索机器"
 
-addProject.noFolders:
-  en: "No folders here"
-  zh-CN: "这里没有文件夹"
+addProject.source:
+  en: "Source"
+  zh-CN: "来源"
 
-addProject.noRepositories:
-  en: "No repositories found"
-  zh-CN: "没有找到仓库"
+addProject.source.folder:
+  en: "Existing folder"
+  zh-CN: "已有文件夹"
 
-addProject.thisFolder:
-  en: "This folder"
-  zh-CN: "此文件夹"
+addProject.source.clone:
+  en: "Clone repository"
+  zh-CN: "克隆仓库"
 
-addProject.newProject:
-  en: "New project"
-  zh-CN: "新建项目"
+addProject.source.blank:
+  en: "Blank project"
+  zh-CN: "空白项目"
 
-addProject.create:
-  en: "New project “%{name}”"
-  zh-CN: "新建「%{name}」"
+addProject.name:
+  en: "Name"
+  zh-CN: "名称"
 
-addProject.createIn:
-  en: "in %{path}"
-  zh-CN: "放在 %{path}"
+addProject.namePlaceholder:
+  en: "Project name"
+  zh-CN: "项目名称"
+
+addProject.folder:
+  en: "Folder"
+  zh-CN: "工作目录"
+
+addProject.chooseFolder:
+  en: "Choose folder…"
+  zh-CN: "选择文件夹…"
+
+addProject.folderAdded:
+  en: "This folder is already a project"
+  zh-CN: "这个文件夹已经是项目"
 
 addProject.repository:
   en: "Repository"
   zh-CN: "仓库"
 
-addProject.github:
-  en: "GitHub"
-  zh-CN: "GitHub"
+addProject.chooseRepository:
+  en: "Choose repository…"
+  zh-CN: "选择仓库…"
+
+addProject.repositoryPlaceholder:
+  en: "GitHub link, owner/repo or Git URL"
+  zh-CN: "GitHub 地址、owner/repo 或 Git URL"
+
+addProject.repositoryHint:
+  en: "Search your GitHub repositories or paste a URL"
+  zh-CN: "搜索你的 GitHub 仓库，或粘贴地址"
+
+addProject.repositoryAdded:
+  en: "This repository is already a project on this machine"
+  zh-CN: "这个仓库已经是这台机器上的项目"
+
+addProject.noRepositories:
+  en: "No repositories found"
+  zh-CN: "没有找到仓库"
+
+addProject.signInNeeded:
+  en: "Sign in to GitHub on %{env} to search"
+  zh-CN: "%{env} 未登录 GitHub，登录后可搜索"
+
+addProject.location:
+  en: "Location"
+  zh-CN: "位置"
+
+addProject.leaf:
+  en: "Folder name"
+  zh-CN: "文件夹名"
+
+addProject.placeTaken:
+  en: "This folder already exists"
+  zh-CN: "文件夹已存在"
+
+addProject.placeRepository:
+  en: "%{path} is already a Git repository"
+  zh-CN: "%{path} 已经是 Git 仓库"
+
+addProject.useName:
+  en: "Use %{name}"
+  zh-CN: "改用 %{name}"
+
+addProject.extra:
+  en: "Extra folders"
+  zh-CN: "附加目录"
+
+addProject.addExtra:
+  en: "Add folder"
+  zh-CN: "添加目录"
+
+addProject.extraTip:
+  en: "Agents can also read and write these folders"
+  zh-CN: "Agent 也可以读写这些文件夹"
+
+addProject.removeExtra:
+  en: "Remove %{name}"
+  zh-CN: "移除 %{name}"
+
+addProject.extraInside:
+  en: "Already inside the working folder"
+  zh-CN: "已经包含在工作目录里"
+
+addProject.extraAdded:
+  en: "Already added"
+  zh-CN: "已经添加过"
+
+addProject.extraFull:
+  en: "No more folders can be added"
+  zh-CN: "不能再添加更多目录"
+
+addProject.offline:
+  en: "%{env} is offline"
+  zh-CN: "%{env} 已离线"
 
 addProject.added:
   en: "Added"
@@ -1193,47 +1277,101 @@ addProject.private:
   en: "Private"
   zh-CN: "私有"
 
-addProject.signInNeeded:
-  en: "Sign in to GitHub on %{env} to search"
-  zh-CN: "%{env} 未登录 GitHub，登录后可搜索"
-
-addProject.putIn:
-  en: "Put in %{path}"
-  zh-CN: "放到 %{path}"
-
-addProject.chooseFolder:
-  en: "Choose folder…"
-  zh-CN: "选择文件夹…"
-
-addProject.up:
-  en: "Up one level"
-  zh-CN: "上一层"
-
-addProject.into:
-  en: "Browse %{name}"
-  zh-CN: "进入 %{name}"
-
-addProject.action.add:
-  en: "Add"
-  zh-CN: "添加"
-
 addProject.action.open:
-  en: "Open"
-  zh-CN: "打开"
+  en: "Open project"
+  zh-CN: "打开项目"
 
 addProject.action.clone:
   en: "Clone"
   zh-CN: "克隆"
 
 addProject.action.create:
-  en: "Create"
-  zh-CN: "新建"
+  en: "Create project"
+  zh-CN: "创建项目"
 
-addProject.action.signIn:
-  en: "Sign in"
-  zh-CN: "登录"
+addProject.action.addExisting:
+  en: "Add existing folder"
+  zh-CN: "添加已有文件夹"
 
+addProject.back:
+  en: "Back"
+  zh-CN: "返回"
 
+addProject.chooseWorking:
+  en: "Choose working folder"
+  zh-CN: "选择工作目录"
+
+addProject.chooseCloneParent:
+  en: "Choose where to clone"
+  zh-CN: "选择克隆位置"
+
+addProject.chooseLocation:
+  en: "Choose project location"
+  zh-CN: "选择项目位置"
+
+addProject.chooseExtra:
+  en: "Add an extra folder"
+  zh-CN: "添加附加目录"
+
+addProject.folders:
+  en: "Folders"
+  zh-CN: "文件夹"
+
+addProject.filter:
+  en: "Filter, or type a path"
+  zh-CN: "筛选，或输入路径"
+
+addProject.up:
+  en: "Up one level"
+  zh-CN: "上一层"
+
+addProject.pick:
+  en: "Choose"
+  zh-CN: "选择"
+
+addProject.pickHere:
+  en: "Choose this folder"
+  zh-CN: "选择此文件夹"
+
+addProject.cloneHere:
+  en: "Clone here"
+  zh-CN: "克隆到这里"
+
+addProject.putHere:
+  en: "Put it here"
+  zh-CN: "放在这里"
+
+addProject.addHere:
+  en: "Add this folder"
+  zh-CN: "添加此目录"
+
+addProject.finder:
+  en: "Choose in Finder…"
+  zh-CN: "在访达中选择…"
+
+addProject.noFolders:
+  en: "No folders here"
+  zh-CN: "这里没有文件夹"
+
+addProject.noMatch:
+  en: "No matching folders"
+  zh-CN: "没有匹配的文件夹"
+
+addProject.slow:
+  en: "Still reading folders"
+  zh-CN: "还在读取文件夹"
+
+addProject.retry:
+  en: "Retry"
+  zh-CN: "重试"
+
+addProject.readFailed:
+  en: "This folder could not be read"
+  zh-CN: "无法读取这个文件夹"
+
+addProject.typePath:
+  en: "You can still choose the path you typed"
+  zh-CN: "仍可选定你输入的路径"
 
 new.recent:
   en: "Recent"
@@ -1281,10 +1419,6 @@ clone.url:
 clone.destination:
   en: "Clone into"
   zh-CN: "克隆到"
-
-clone.pathPlaceholder:
-  en: "~/repo"
-  zh-CN: "~/repo"
 
 clone.invalidUrl:
   en: "Enter owner/repo or a Git clone URL."
@@ -1466,10 +1600,6 @@ clone.hostFoldersHint:
 clone.group:
   en: "Cloning"
   zh-CN: "克隆"
-
-new.pickFolder:
-  en: "Choose a workspace folder"
-  zh-CN: "选择工作区文件夹"
 
 
 
@@ -2397,6 +2527,10 @@ settings.workspace.removeBody.other:
 settings.workspace.removeTitle:
   en: "Remove this workspace?"
   zh-CN: "移除这个工作区？"
+
+settings.workspace.extraFolders:
+  en: "Extra folders"
+  zh-CN: "附加目录"
 
 settings.workspace.sparsePatterns:
   en: "Sparse checkout pattern file"

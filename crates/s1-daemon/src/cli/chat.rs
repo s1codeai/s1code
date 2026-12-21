@@ -113,6 +113,7 @@ async fn ensure_project(
                 workspace_root: root_str,
                 name: None,
                 default_agent_id: Some(agent.to_owned()),
+                tracked_folders: Vec::new(),
             })
             .await
             .map_err(rpc),

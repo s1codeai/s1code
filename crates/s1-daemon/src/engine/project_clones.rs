@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use s1_protocol::event::EnvEvent;
-use s1_protocol::model::ProjectSummary;
+use s1_protocol::model::{ProjectSummary, ProjectTrackedFolder};
 use s1_protocol::project_clone::{
     ProjectCloneActionParams, ProjectCloneActionResult, ProjectClonePhase, ProjectCloneSnapshot,
     ProjectCloneStage, ProjectCloneStartParams, ProjectCloneStartResult,
@@ -13,7 +13,7 @@ use s1_protocol::source_control::{SourceControlProviderKind, SourceControlReposi
 use s1_protocol::{ErrorCode, ProjectId, RpcError};
 use tokio::sync::{OwnedMutexGuard, watch};
 
-use super::Engine;
+use super::{Engine, projects::validate_tracked_folders};
 use crate::git::clone::{CloneDestination, CloneFailure, CloneRemote, parse_progress};
 use crate::git::process::{GitProcessError, SETUP_CANCEL};
 use crate::rpc::hub::Hub;
@@ -160,6 +160,7 @@ impl Engine {
         let _action = self.project_clones.action.lock().await;
         let root = destination_path(&params.destination_path)?;
         let cwd = root.to_string_lossy().into_owned();
+        let tracked_folders = validate_tracked_folders(&cwd, params.tracked_folders)?;
         let requested_id = params.project_id;
         if self
             .project_clones
@@ -177,8 +178,13 @@ impl Engine {
         }
         let (active, attempt) = self.clone_attempt(root)?;
         let mut state = self.project_clones.state.locked();
-        let project =
-            self.register_clone_project(requested_id, &cwd, &params.title, params.created_at)?;
+        let project = self.register_clone_project(
+            requested_id,
+            &cwd,
+            &params.title,
+            &tracked_folders,
+            params.created_at,
+        )?;
         let id = project.project_id.clone();
         let started_at = self.clock().now_ms();
         state.sequence += 1;
@@ -241,19 +247,36 @@ impl Engine {
         id: ProjectId,
         cwd: &str,
         title: &str,
+        tracked_folders: &[ProjectTrackedFolder],
         at: s1_protocol::Timestamp,
     ) -> Result<ProjectSummary, RpcError> {
         let title = title.trim();
         if title.is_empty() {
             return Err(RpcError::new(ErrorCode::InvalidParams).with("field", "title"));
         }
-        match self.store().insert_project(id, cwd, title, None, at) {
+        match self
+            .store()
+            .insert_project(id, cwd, title, None, tracked_folders.to_vec(), at)
+        {
             Ok(project) => Ok(project),
-            Err(crate::store::StoreError::AlreadyExists) => self
-                .store()
-                .project_at(cwd)?
-                .filter(|project| !project.is_scratch())
-                .ok_or_else(|| ErrorCode::AlreadyExists.into()),
+            Err(crate::store::StoreError::AlreadyExists) => {
+                let project = self
+                    .store()
+                    .project_at(cwd)?
+                    .filter(|project| !project.is_scratch())
+                    .ok_or_else(|| RpcError::new(ErrorCode::AlreadyExists))?;
+                if tracked_folders.is_empty() {
+                    return Ok(project);
+                }
+                Ok(self.store().update_project(
+                    &project.project_id,
+                    None,
+                    None,
+                    None,
+                    Some(tracked_folders),
+                    self.clock().now_ms(),
+                )?)
+            }
             Err(error) => Err(error.into()),
         }
     }

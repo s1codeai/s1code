@@ -410,6 +410,7 @@ pub fn spawn(shared: Shared, thread_id: ThreadId) -> RuntimeHandle {
 struct Conn {
     installation_revision: u64,
     agent_id: String,
+    extra_roots: Vec<PathBuf>,
     steer: bool,
     settings: DriverSettings,
     commands: mpsc::UnboundedSender<DriverCommand>,

@@ -3,6 +3,7 @@ use s1_client_core::outbox::Basis;
 use s1_client_core::{ClientStore, EnvChange, FrameChange, ThreadChange};
 use s1_protocol::attachment::AttachmentRejection;
 use s1_protocol::ids::{ClientMsgId, ProjectId, ThreadId};
+use s1_protocol::model::ProjectTrackedFolder;
 use s1_protocol::ops::{
     DaemonInfoGet, DaemonRestart, EditParams, EditReceipt, Empty, EnvEdit, MessageAccepted,
     MessageSend, MessageSendParams, ProjectCreate, ProjectCreateParams, ProjectUpdate,
@@ -140,15 +141,21 @@ pub async fn update_project(env_id: &str, params: ProjectUpdateParams) -> Result
     .await
 }
 
-pub async fn create_project(env_id: &str, workspace_root: String) -> Result<String, Failure> {
+pub async fn create_project(
+    env_id: &str,
+    workspace_root: String,
+    name: Option<String>,
+    tracked_folders: Vec<ProjectTrackedFolder>,
+) -> Result<String, Failure> {
     rpc::environment(env_id)?;
     if workspace_root.trim().is_empty() {
         return Err(FailureCode::InvalidParams.into());
     }
     let params = ProjectCreateParams {
         workspace_root,
-        name: None,
+        name: name.filter(|name| !name.trim().is_empty()),
         default_agent_id: None,
+        tracked_folders,
     };
     let project = rpc::call::<ProjectCreate>(env_id, &params).await?;
     Ok(project.project_id.to_string())
@@ -164,6 +171,7 @@ pub async fn rename_project(env_id: &str, project_id: String, name: String) -> R
         name: Some(name),
         default_agent_id: None,
         worktree_sparse_patterns_path: None,
+        tracked_folders: None,
     };
     update_project(env_id, params).await
 }

@@ -11,8 +11,8 @@ use crate::ids::{ClientMsgId, ItemId, ProjectId, RequestId, ThreadId, TurnId};
 use crate::item::Item;
 use crate::macros::op_table;
 use crate::model::{
-    AgentInfo, GitStatus, PendingPermission, ProjectSummary, ThreadSummary, Timestamp,
-    WorkspaceCatalog, WorkspaceCatalogParams,
+    AgentInfo, GitStatus, PendingPermission, ProjectSummary, ProjectTrackedFolder, ThreadSummary,
+    Timestamp, WorkspaceCatalog, WorkspaceCatalogParams,
 };
 use crate::permission::{Decision, PermissionMode};
 use crate::project_clone::{
@@ -356,6 +356,8 @@ pub struct ProjectCreateParams {
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_agent_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tracked_folders: Vec<ProjectTrackedFolder>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -520,6 +522,8 @@ pub struct ProjectUpdateParams {
         deserialize_with = "crate::settings::deserialize_nullable_update"
     )]
     pub worktree_sparse_patterns_path: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracked_folders: Option<Vec<ProjectTrackedFolder>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -527,6 +531,8 @@ pub struct ProjectCreateNewParams {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tracked_folders: Vec<ProjectTrackedFolder>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

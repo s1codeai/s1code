@@ -58,6 +58,7 @@ async fn harness_with_launcher(launcher: Arc<s1_daemon::agent::launcher::Launche
             workspace_root: dir.path().display().to_string(),
             name: None,
             default_agent_id: None,
+            tracked_folders: Vec::new(),
         })
         .await
         .unwrap();
@@ -441,6 +442,7 @@ async fn project_edits_can_use_the_event_sequence_or_the_full_legacy_reply() {
                 name: Some(name.to_owned()),
                 default_agent_id: None,
                 worktree_sparse_patterns_path: None,
+                tracked_folders: None,
             },
             receipt_only,
         };
@@ -952,6 +954,7 @@ async fn delete_thread_and_manage_projects() {
             name: Some(" renamed ".into()),
             default_agent_id: Some("fake".into()),
             worktree_sparse_patterns_path: None,
+            tracked_folders: None,
         })
         .await
         .unwrap();
@@ -964,6 +967,7 @@ async fn delete_thread_and_manage_projects() {
             name: None,
             default_agent_id: Some("ghost".into()),
             worktree_sparse_patterns_path: None,
+            tracked_folders: None,
         })
         .await
         .unwrap_err();

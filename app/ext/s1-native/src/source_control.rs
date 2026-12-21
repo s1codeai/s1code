@@ -1,4 +1,5 @@
 use nsh_core::prelude::*;
+use s1_protocol::model::ProjectTrackedFolder;
 use s1_protocol::ops::{
     Empty, ProjectCreateNew, ProjectCreateNewParams, SourceControlAppAccessGet,
     SourceControlDiscover, SourceControlLookupRepository, SourceControlPublishPreviewGet,
@@ -292,19 +293,32 @@ impl Fallible for NewProjectView {
     }
 }
 
-pub async fn create_project(env_id: &str, name: String, path: Option<String>) -> NewProjectView {
-    rpc::read::<ProjectCreateNew, _>(env_id, &ProjectCreateNewParams { name, path }, |project| {
-        let failure = project.commit_error.map(Failure::from);
-        NewProjectView {
-            project_id: Some(project.project_id.to_string()),
-            workspace_root: Some(project.workspace_root),
-            commit_error: failure.as_ref().map(|error| error.code),
-            commit_reason: failure
-                .as_ref()
-                .and_then(|error| error.text("reason").map(str::to_owned)),
-            ..Default::default()
-        }
-    })
+pub async fn create_project(
+    env_id: &str,
+    name: String,
+    path: Option<String>,
+    tracked_folders: Vec<ProjectTrackedFolder>,
+) -> NewProjectView {
+    rpc::read::<ProjectCreateNew, _>(
+        env_id,
+        &ProjectCreateNewParams {
+            name,
+            path,
+            tracked_folders,
+        },
+        |project| {
+            let failure = project.commit_error.map(Failure::from);
+            NewProjectView {
+                project_id: Some(project.project_id.to_string()),
+                workspace_root: Some(project.workspace_root),
+                commit_error: failure.as_ref().map(|error| error.code),
+                commit_reason: failure
+                    .as_ref()
+                    .and_then(|error| error.text("reason").map(str::to_owned)),
+                ..Default::default()
+            }
+        },
+    )
     .await
 }
 

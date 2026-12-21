@@ -932,6 +932,33 @@ mod tests {
     }
 
     #[test]
+    fn tracked_folder_edits_show_before_the_daemon_confirms_them() {
+        let mut env = EnvState::default();
+        let project: ProjectSummary = serde_json::from_value(serde_json::json!({
+            "project_id":"one", "name":"App", "workspace_root":"/work/app",
+            "created_at":1, "updated_at":1
+        }))
+        .unwrap();
+        let id = project.project_id.clone();
+        env.apply(1, EnvEvent::ProjectUpserted { project });
+        let folders = vec![s1_protocol::model::ProjectTrackedFolder {
+            path: "/work/shared".into(),
+            name: "shared".into(),
+        }];
+        let track = s1_protocol::ops::ProjectUpdateParams {
+            project_id: id.clone(),
+            name: None,
+            default_agent_id: None,
+            worktree_sparse_patterns_path: None,
+            tracked_folders: Some(folders.clone()),
+        };
+        let edit = env.begin_project_edit(&track).unwrap().unwrap();
+        assert_eq!(env.projects().next().unwrap().tracked_folders, folders);
+        assert!(env.finish_project_edit(&id, edit, None));
+        assert!(env.projects().next().unwrap().tracked_folders.is_empty());
+    }
+
+    #[test]
     fn project_edits_follow_their_workspace_through_refresh_failure_and_removal() {
         let mut env = EnvState::default();
         let mut project: ProjectSummary = serde_json::from_value(serde_json::json!({
@@ -949,17 +976,23 @@ mod tests {
             name: Some("  My project ".into()),
             default_agent_id: None,
             worktree_sparse_patterns_path: None,
+            tracked_folders: Some(vec![s1_protocol::model::ProjectTrackedFolder {
+                name: "Docs".into(),
+                path: "/docs".into(),
+            }]),
         };
         let change = env.begin_project_edit(&rename).unwrap().unwrap();
         let clear = s1_protocol::ops::ProjectUpdateParams {
             name: None,
             default_agent_id: Some(String::new()),
+            tracked_folders: Some(vec![]),
             ..rename.clone()
         };
         let agent = env.begin_project_edit(&clear).unwrap().unwrap();
         let shown = env.projects().next().unwrap();
         assert_eq!(shown.name, "My project");
         assert!(shown.default_agent_id.is_none());
+        assert!(shown.tracked_folders.is_empty());
         project.repository_identity = Some(s1_protocol::model::RepositoryIdentity {
             canonical_key: "github.com/example/repo".into(),
             root_path: project.workspace_root.clone(),
@@ -972,6 +1005,11 @@ mod tests {
         assert_eq!(shown.name, "My project");
         assert_eq!(shown.default_agent_id, project.default_agent_id);
         assert_eq!(shown.repository_identity, project.repository_identity);
+        assert_eq!(
+            shown.tracked_folders,
+            rename.tracked_folders.clone().unwrap()
+        );
+        project.tracked_folders = shown.tracked_folders.clone();
         project.name = "My project".into();
         project.updated_at = 2;
         assert!(!env.finish_project_edit(

@@ -134,6 +134,7 @@ impl LaunchTask {
             service_tier: self.service_tier.as_deref(),
             summary,
             mode: self.policy.mode,
+            extra_roots: &self.config.extra_roots,
             interaction_mode: self.policy.interaction,
             additional_context: wire::additional_context(&instructions),
         });

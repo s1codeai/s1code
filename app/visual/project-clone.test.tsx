@@ -29,12 +29,14 @@ for (const locale of ["en", "zh-CN"]) {
       await app.press("id:new-project-menu");
       await app.press("id:new-add-project");
     }
-    await app.waitFor("id:add-project");
-    await app.type("id:add-project-search", `file://${source}`);
-    await app.press("id:add-project-destination-edit");
-    await app.waitUntil(() => app.value("id:add-project-destination") === base + "/repo");
-    await app.clear("id:add-project-destination");
-    await app.type("id:add-project-destination", `${base}/clone-${locale}`);
+    await app.waitFor("id:add-project-source");
+    await app.press("id:add-project-source-clone");
+    await app.press("id:add-project-repository");
+    await app.type("id:add-project-repository-search", `file://${source}`);
+    await app.press(`id:add-project-clone-file://${source}`);
+    await app.waitUntil(() => app.value("id:add-project-leaf") === "repo");
+    await app.clear("id:add-project-leaf");
+    await app.type("id:add-project-leaf", `clone-${locale}`);
     await app.screenshot(`app/shots/project-clone-after-${locale}.png`);
     await app.press("id:add-project-submit");
     await app.waitFor("id:clone-progress");

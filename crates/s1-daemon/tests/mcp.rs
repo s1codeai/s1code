@@ -2403,12 +2403,57 @@ async fn environment_and_review_guide_tools_are_listed_for_every_thread_like_t3(
 }
 
 #[tokio::test]
+async fn project_clone_registers_the_checkout_with_tracked_folders() {
+    let h = harness().await;
+    let home = with_home(&h);
+    let token = token(&h);
+    make_live(&h, &h.thread);
+    let source = real_dir(home.path(), "source");
+    git(
+        std::path::Path::new(&source),
+        &["init", "--bare", "--quiet"],
+    )
+    .await;
+    let dest = home.path().join("checkout");
+    let tracked = json!([{"path": real_dir(home.path(), "docs"), "name": "Docs"}]);
+    let result = call(
+        &h,
+        &token,
+        "s1_project_clone",
+        json!({
+            "remoteUrl": source, "destinationPath": dest, "trackedFolders": tracked,
+        }),
+    )
+    .await;
+    let cwd = canonicalize(&dest).unwrap();
+    assert_eq!(result["cwd"], json!(cwd), "{result}");
+    let project = h
+        .engine
+        .store()
+        .projects()
+        .unwrap()
+        .into_iter()
+        .find(|project| std::path::Path::new(&project.workspace_root) == cwd)
+        .unwrap();
+    let read = call(
+        &h,
+        &token,
+        "s1_project_read",
+        json!({"projectId":project.project_id}),
+    )
+    .await;
+    assert_eq!(read["trackedFolders"], tracked);
+}
+
+#[tokio::test]
 async fn project_tools_register_update_and_delete_like_t3() {
     let h = harness().await;
     let home = with_home(&h);
     let token = token(&h);
     let root = real_dir(home.path(), "app");
-    let create = json!({"title":"App","workspaceRoot":root});
+    let shared = real_dir(home.path(), "shared");
+    let folders = json!([{"path": shared, "name": "Shared"}]);
+    let create = json!({"title":"App","workspaceRoot":root,"trackedFolders":folders});
     let idle = call(&h, &token, "s1_project_create", create.clone()).await;
     assert_eq!(idle["code"], "parent_not_active", "{idle}");
     make_live(&h, &h.thread);
@@ -2420,6 +2465,8 @@ async fn project_tools_register_update_and_delete_like_t3() {
     let id = created["id"].as_str().unwrap().to_owned();
     let read = call(&h, &token, "s1_project_read", json!({"projectId":id})).await;
     assert_eq!(read["workspaceRoot"], root.as_str());
+    assert_eq!(created["trackedFolders"], folders);
+    assert_eq!(read["trackedFolders"], folders);
 
     let again = call(&h, &token, "s1_project_create", create).await;
     assert_eq!(again["code"], "invalid_request");
@@ -2452,11 +2499,12 @@ async fn project_tools_register_update_and_delete_like_t3() {
         &h,
         &token,
         "s1_project_create",
-        json!({"title":"Fresh idea","defaultModelSelection":null}),
+        json!({"title":"Fresh idea","defaultModelSelection":null,"trackedFolders":folders}),
     )
     .await;
     let fresh = std::path::PathBuf::from(titled["workspaceRoot"].as_str().unwrap());
     assert_eq!(titled["title"], "Fresh idea", "{titled}");
+    assert_eq!(titled["trackedFolders"], folders);
     assert_eq!(fresh, std::path::Path::new(&base).join("fresh-idea"));
     assert!(fresh.join("README.md").is_file());
     assert!(fresh.join(".git").exists());
@@ -2469,14 +2517,15 @@ async fn project_tools_register_update_and_delete_like_t3() {
     .await;
     assert_eq!(
         titled_model["message"],
-        "A project started from its title takes only a title; set defaultModelSelection afterwards with s1_project_update."
+        "Creating a project does not set its default model; set defaultModelSelection afterwards with s1_project_update."
     );
 
+    let replacement = json!([{"path": real_dir(home.path(), "docs"), "name": "Docs"}]);
     let updated = call(
         &h,
         &token,
         "s1_project_update",
-        json!({"projectId":id,"title":"Renamed","autoPull":true,"defaultThreadEnvMode":"worktree","defaultModelSelection":{"instanceId":"fake"}}),
+        json!({"projectId":id,"title":"Renamed","autoPull":true,"defaultThreadEnvMode":"worktree","defaultModelSelection":{"instanceId":"fake"},"trackedFolders":replacement}),
     )
     .await;
     assert_eq!(updated["title"], "Renamed", "{updated}");
@@ -2485,6 +2534,8 @@ async fn project_tools_register_update_and_delete_like_t3() {
     assert_eq!(updated["defaultModelSelection"]["instanceId"], "fake");
     let read = call(&h, &token, "s1_project_read", json!({"projectId":id})).await;
     assert_eq!(read["title"], "Renamed");
+    assert_eq!(updated["trackedFolders"], replacement);
+    assert_eq!(read["trackedFolders"], replacement);
     assert_eq!(read["autoPull"], true);
     assert_eq!(read["defaultThreadEnvMode"], "worktree");
     let project_id = s1_protocol::ids::ProjectId::from_raw(&id);
@@ -2496,13 +2547,14 @@ async fn project_tools_register_update_and_delete_like_t3() {
         &h,
         &token,
         "s1_project_update",
-        json!({"projectId":id,"defaultModelSelection":null,"defaultThreadEnvMode":null,"autoPull":false}),
+        json!({"projectId":id,"defaultModelSelection":null,"defaultThreadEnvMode":null,"autoPull":false,"trackedFolders":[]}),
     )
     .await;
     assert_eq!(cleared["defaultModelSelection"], Value::Null, "{cleared}");
     assert_eq!(cleared["defaultThreadEnvMode"], Value::Null);
     assert_eq!(cleared["autoPull"], false);
     assert_eq!(cleared["title"], "Renamed");
+    assert_eq!(cleared["trackedFolders"], json!([]));
     let missing = call(
         &h,
         &token,

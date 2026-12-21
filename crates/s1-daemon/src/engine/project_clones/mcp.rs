@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use s1_protocol::model::ThreadSummary;
+use s1_protocol::model::{ProjectTrackedFolder, ThreadSummary};
 use s1_protocol::project_clone::{ProjectCloneToolInput, ProjectCloneToolResult};
 use s1_protocol::source_control::{
     SourceControlRepositoryInfo, SourceControlRepositoryLookupInput,
@@ -10,7 +10,7 @@ use s1_protocol::task::InteractionMode;
 use s1_protocol::{ErrorCode, PermissionMode, ProjectId, RpcError, ThreadId};
 use tokio::sync::{oneshot, watch};
 
-use super::{Attempt, destination_path, finish_clone};
+use super::{Attempt, destination_path, finish_clone, validate_tracked_folders};
 use crate::engine::Engine;
 use crate::git::clone::{CloneFailure, CloneRemote};
 use crate::git::process::{GitProcessError, SETUP_CANCEL};
@@ -27,6 +27,7 @@ impl Drop for CancelOnDrop {
 struct AgentClone {
     id: ProjectId,
     cwd: String,
+    tracked_folders: Vec<ProjectTrackedFolder>,
     repository: Option<SourceControlRepositoryInfo>,
     remote: CloneRemote,
     caller: ThreadId,
@@ -66,6 +67,7 @@ impl Engine {
                 RpcError::new(ErrorCode::AlreadyExists).with("reason", "clone_project_exists")
             );
         }
+        let tracked_folders = validate_tracked_folders(&cwd, input.tracked_folders)?;
         let (active, attempt) = self.clone_attempt(root)?;
         let _cancel = CancelOnDrop(active.cancel.clone());
         let id = ProjectId::new();
@@ -77,6 +79,7 @@ impl Engine {
         let job = AgentClone {
             id,
             cwd,
+            tracked_folders,
             repository,
             remote,
             caller: caller.clone(),
@@ -158,6 +161,28 @@ impl Engine {
                 .await
                 .map_err(CloneFailure::rpc)?;
             return Err(error);
+        }
+        if !job.tracked_folders.is_empty() {
+            let name = attempt
+                .destination
+                .path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or(&job.cwd);
+            let project = self.store().insert_project(
+                job.id.clone(),
+                &job.cwd,
+                name,
+                None,
+                job.tracked_folders.clone(),
+                self.clock().now_ms(),
+            )?;
+            self.publish_project(&project);
+            self.refresh_project_repository_identity(
+                &project.project_id,
+                &attempt.destination.path,
+            )
+            .await;
         }
         Ok(ProjectCloneToolResult {
             cwd: job.cwd.clone(),
