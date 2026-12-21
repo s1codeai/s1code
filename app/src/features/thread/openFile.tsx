@@ -63,7 +63,7 @@ export function DownloadButton(props: { subject: FileSubject; testID: string; co
 export function FileMenu(props: { subject: FileSubject; trigger: JSX.Element; failure: FailureSlot; open: () => void }) {
   return (
     <ContextMenu trigger={props.trigger} failure={props.failure}>
-      <MenuItem icon="external" label={t("files.open")} onSelect={props.open} />
+      <MenuItem icon="external" label={t("files.open")} testID="asset-open" onSelect={props.open} />
       <If when={fileKind(props.subject) === "html"}>
         <MenuItem icon="code" testID="asset-source" label={t("files.showSource")} onSelect={() => openAssetPanel(props.subject, true)} />
       </If>

@@ -16,7 +16,8 @@ import { RichEditor } from "../../ui/RichEditor";
 import { createComposerEditor } from "../composer/editor";
 import { sideQuestion } from "../composer/mentions";
 import { isClearCommand } from "../composer/fresh";
-import type { AttachmentView, ItemView, QueueAction, SelectionContextView } from "../../store/types";
+import type { AttachmentView, ItemView, PreviewKind, QueueAction, SelectionContextView } from "../../store/types";
+import { attachmentKind } from "../../store/assets";
 import { IconButton } from "../../ui/IconButton";
 import { isNarrow } from "../../ui/layout";
 import { MessageText, messageCopyText, type MessagePart } from "../../ui/MessageText";
@@ -158,9 +159,13 @@ export function messageParts(text: string, envId: string, records: SelectionCont
   return messageSegments(content, offsets, 0, tokens, names).map((segment) => part(segment, records, envId, gallery));
 }
 
+const staysInRow: Record<PreviewKind, boolean> = {
+  image: true, video: true, audio: false, pdf: false, html: false, mermaid: false, model: false, text: false, file: false,
+};
+
 export function rowAttachments(parts: MessagePart[], attachments: AttachmentView[] = []) {
   const inline = new Set(parts.flatMap(part => part.kind === "attachment" ? [part.attachmentId] : []));
-  return attachments.filter(file => file.kind === "image" || file.mimeType.startsWith("video/") || !inline.has(file.id));
+  return attachments.filter(file => staysInRow[attachmentKind(file)] || !inline.has(file.id));
 }
 
 const editingMessage = signal<string | null>(null);

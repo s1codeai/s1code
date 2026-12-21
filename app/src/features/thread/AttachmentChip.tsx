@@ -1,16 +1,14 @@
 import { Image, signal, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
-import { storageSize } from "../../i18n/format";
 import { chatImage } from "../../store/images";
 import { FileIcon } from "../../ui/FileIcon";
 import { Mention } from "../../ui/Mention";
-import { ContextMenu, MenuItem } from "../../ui/Menu";
 import { Pressable } from "../../ui/Pressable";
 import { ResultContext } from "../../ui/Result";
 import { HoverCardTip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
-import { languageOf } from "./ToolDetail";
-import { openFile, type AttachmentSubject } from "./openFile";
+import { failureSlot } from "../../ui/failure";
+import { FileMenu, openFile, typeSize, type AttachmentSubject } from "./openFile";
 
 export function AttachmentChip(props: { subject: AttachmentSubject; gallery: AttachmentSubject[] }) {
   const host = ResultContext();
@@ -18,10 +16,8 @@ export function AttachmentChip(props: { subject: AttachmentSubject; gallery: Att
   const { src } = chatImage(() => file().kind === "image" ? {
     kind: "attachment", envId: props.subject.envId, threadId: props.subject.threadId, id: file().id,
   } : null);
-  const detail = () => t("attachment.info", {
-    type: languageOf(file().name)?.toUpperCase() || file().mimeType,
-    size: storageSize(file().sizeBytes),
-  });
+  const detail = () => typeSize(file().name, file().sizeBytes, file().mimeType);
+  const failure = failureSlot();
   const hovering = signal(false);
   let trigger: ViewRef | undefined;
   const open = () => openFile({ host, subject: props.subject, gallery: props.gallery, trigger, testID: "sent-attachment" });
@@ -37,7 +33,7 @@ export function AttachmentChip(props: { subject: AttachmentSubject; gallery: Att
     </View>
   );
   return (
-    <ContextMenu trigger={
+    <FileMenu subject={props.subject} failure={failure} open={open} trigger={
       <Pressable shape="reference" label={t("attachment.open", { name: file().name })} description={detail()}
         testID="sent-attachment" buttonRef={button => { trigger = button; }} onPress={open}
         tooltip={<HoverCardTip size="small" placement="top" testID="sent-attachment-card"
@@ -48,8 +44,6 @@ export function AttachmentChip(props: { subject: AttachmentSubject; gallery: Att
           </If>}
         />
       </Pressable>
-    }>
-      <MenuItem label={t("files.open")} testID="sent-attachment-open" onSelect={open} />
-    </ContextMenu>
+    } />
   );
 }

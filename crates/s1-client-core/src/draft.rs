@@ -290,6 +290,9 @@ pub struct Draft {
     uploaded: BTreeMap<String, String>,
 }
 
+const OPENING: &str = "([{\"'“‘（「『《【";
+const CLOSING: &str = ",.;:!?)]}\"'”’…，。；：！？）」』》】、";
+
 impl Draft {
     fn stored(
         mut self,
@@ -446,7 +449,9 @@ impl Draft {
             message.push_str(before);
             tail = &tail[before.len()..];
             previous = offset;
-            if !message.is_empty() && !message.ends_with(char::is_whitespace) {
+            if !message.is_empty()
+                && !message.ends_with(|c: char| c.is_whitespace() || OPENING.contains(c))
+            {
                 message.push(' ');
             }
             let id = scoped_id(item.kind.as_str(), &item.id);
@@ -456,7 +461,9 @@ impl Draft {
                 .get_or_insert_with(|| MessageContext::new(Vec::new()))
                 .records
                 .push(record);
-            if !tail.is_empty() && !tail.starts_with(char::is_whitespace) {
+            if !tail.is_empty()
+                && !tail.starts_with(|c: char| c.is_whitespace() || CLOSING.contains(c))
+            {
                 message.push(' ');
             }
         }
@@ -963,6 +970,15 @@ mod tests {
         assert_eq!(context.records[0].attachment_id(), Some("b"));
         assert_eq!(context.records[1].attachment_id(), Some("a"));
         assert_eq!(restored.message("other".into()), ("other".into(), None));
+        let mut quoted = Draft::default();
+        quoted.set_text("See (, then.".into());
+        quoted.add_attachment(image("c", 3)).unwrap();
+        quoted.add_attachment(image("d", 3)).unwrap();
+        quoted.position_attachments(&[("c".into(), 5), ("d".into(), 6)]);
+        assert_eq!(
+            quoted.message(quoted.text().into()).0,
+            "See (![c.png](s1-context://v1/image/image_c), ![d.png](s1-context://v1/image/image_d) then."
+        );
         let only_files = restored.clone().tail("");
         assert_eq!(only_files.message("".into()), (String::new(), None));
         assert_eq!(only_files.attachments().len(), 2);

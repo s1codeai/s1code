@@ -11,10 +11,12 @@ export type AttachmentSubject = { kind: "attachment"; envId: string; threadId: s
 export type WorkspaceSubject = { kind: "workspace"; envId: string; threadId: string | null; path: string; line?: number };
 export type FileSubject = AttachmentSubject | WorkspaceSubject;
 
+export function attachmentKind(file: AttachmentView): PreviewKind {
+  return Client.previewKind(file.name, file.mimeType);
+}
+
 export function fileKind(subject: FileSubject): PreviewKind {
-  return subject.kind === "attachment"
-    ? Client.previewKind(subject.attachment.name, subject.attachment.mimeType)
-    : Client.previewKind(subject.path, null);
+  return subject.kind === "attachment" ? attachmentKind(subject.attachment) : Client.previewKind(subject.path, null);
 }
 
 export function fileKey(subject: FileSubject) {

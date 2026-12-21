@@ -372,10 +372,6 @@ attachment.preview:
   en: "Preview %{name}"
   zh-CN: "预览 %{name}"
 
-attachment.info:
-  en: "%{type} · %{size}"
-  zh-CN: "%{type} · %{size}"
-
 attachment.open:
   en: "Open %{name}"
   zh-CN: "打开 %{name}"
