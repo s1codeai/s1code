@@ -2,7 +2,6 @@ import { cleanup, context, keymap, Scroll, signal, View, type JSX, type ViewRef 
 import { t } from "nsh/i18n";
 import { nextFrame, pending } from "../lib/timers";
 import { watch } from "../lib/reactive";
-import { pressedSlot } from "./failure";
 import { IconButton } from "./IconButton";
 import { Pressable } from "./Pressable";
 import { floating } from "./styles";
@@ -16,7 +15,7 @@ type Reader = { title: string; testID: string; render: Preview; image?: boolean;
 
 export type ResultFormat = "code" | "table" | "mermaid" | "command" | "output" | "diff" | "text" | "html" | "image";
 
-export type ResultQuote = { itemId: string; format: ResultFormat; title: string; value: string };
+export type ResultQuote = { itemId: string; format: ResultFormat; title: string; value: string; materialize?: () => Promise<string> };
 export const ResultSource = context<() => string>(() => "");
 export type ResultPosition = (format: ResultFormat, text: () => string, view: ViewRef) => Promise<boolean>;
 export const ResultLocator = context<() => ResultPosition | undefined>(() => undefined);
@@ -201,17 +200,9 @@ export function ResultActions(props: ActionProps) {
   });
   const canQuote = () => !!host?.quote && !!quote() && (props.format === "image" || source().length > 0);
   let trigger: ViewRef | undefined;
-  const insert = async () => {
-    const slot = pressedSlot();
-    const entry = { itemId: source(), title: props.title, format: props.format };
-    const send = host?.quote;
-    try {
-      const value = props.materialize ? await props.materialize() : quote()?.() ?? "";
-      send?.({ ...entry, value });
-    } catch {
-      slot?.show(() => t("files.readFailed"));
-    }
-  };
+  const insert = () => host?.quote?.({
+    itemId: source(), title: props.title, format: props.format, value: quote()?.() ?? "", materialize: props.materialize,
+  });
   const enlarge = () => {
     const render = props.preview;
     if (render) host?.open({ title: props.title, testID: `${props.testID}-preview`, render, trigger, image: props.format === "image", download: props.download });
@@ -235,7 +226,7 @@ export function ResultActions(props: ActionProps) {
         <If when={canQuote()}>
           <IconButton icon="reply" label={t("result.quote")} size={24} iconSize={14}
             testID={`${props.testID}-quote`}
-            onPress={() => void insert()} />
+            onPress={insert} />
         </If>
         <If when={props.text}>
           {(text) => (

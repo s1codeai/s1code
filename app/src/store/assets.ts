@@ -72,15 +72,19 @@ export function assetResource(source: () => FileSubject | null) {
   return { value, local, loading: result.loading, retry: result.refetch, offline: () => !!env() && !isOnline(env() ?? "") };
 }
 
-declare const document: { createElement: (tag: "a") => { href: string; download: string; rel: string; click(): void } };
+declare const parent: {
+  document: { createElement: (tag: "a") => { href: string; rel: string; click(): void } };
+  fetch: typeof fetch;
+};
 
 export async function fileAction(subject: FileSubject, action: AssetAction): Promise<ActionResult> {
   if (platform.os !== "web") return Client.assetAction(input(subject), action);
   const asset = await mint(subject, true, true);
   if (!asset) return { ok: false, code: "notFound" };
-  const link = document.createElement("a");
+  const response = await parent.fetch(asset.url, { method: "HEAD" });
+  if (!response.ok || Number(response.headers.get("content-length")) !== asset.sizeBytes) return { ok: false, code: "notFound" };
+  const link = parent.document.createElement("a");
   link.href = asset.url;
-  link.download = "";
   link.rel = "noreferrer";
   link.click();
   return { ok: true };

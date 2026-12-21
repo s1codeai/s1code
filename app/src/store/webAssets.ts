@@ -16,7 +16,7 @@ interface Workers {
   addEventListener(event: "message", listener: (message: WorkerMessage) => void): void;
 }
 
-declare const navigator: { serviceWorker: Workers };
+declare const parent: { navigator: { serviceWorker: Workers } };
 declare const MessageChannel: new () => { port1: Port; port2: Port };
 
 const grants = new Map<string, { envId: string; base: string; expiresAt: number }>();
@@ -80,7 +80,7 @@ async function respond(request: AssetRequest, port: Port) {
 }
 
 async function register() {
-  const workers = navigator.serviceWorker;
+  const workers = parent.navigator.serviceWorker;
   await workers.register("/s1-dev/asset-worker.js", { scope: "/" });
   const worker = (await workers.ready).active;
   workers.addEventListener("message", ({ data, ports }) => {

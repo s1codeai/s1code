@@ -95,14 +95,14 @@ function InfoCard(props: { subject: FileSubject; asset: AssetView }) {
 
 const TEXT_LIMIT = 256 * 1024;
 
-function AssetText(props: { asset: AssetView; name: string; mermaid: boolean }) {
+function AssetText(props: { asset: AssetView; name: string; mermaid: boolean; line?: number }) {
   const text = resource(() => props.asset.url, async (url, { signal }) => {
     if (!props.asset.sizeBytes) return "";
     const reply = await fetch(url, { headers: { Range: `bytes=0-${TEXT_LIMIT - 1}` }, signal });
     if (!reply.ok) throw new Error("File preview unavailable");
     return reply.text();
   });
-  const code = (content: string) => <CodeView path={props.name} testID="file-text" text={content} wrap={false} />;
+  const code = (content: string) => <CodeView path={props.name} testID="file-text" line={props.line} text={content} wrap={false} />;
   return (
     <View class="h-full w-full min-h-0">
       <If when={text.error()} else={
@@ -139,7 +139,8 @@ function AssetBody(props: { subject: FileSubject; asset: AssetView; area: Area; 
     case "mermaid":
     case "text":
       if (props.binary) return <InfoCard subject={props.subject} asset={props.asset} />;
-      return <AssetText asset={props.asset} name={name} mermaid={kind === "mermaid"} />;
+      return <AssetText asset={props.asset} name={name} mermaid={kind === "mermaid"}
+        line={props.subject.kind === "workspace" ? props.subject.line : undefined} />;
     case "model":
     case "file":
       return <InfoCard subject={props.subject} asset={props.asset} />;
@@ -161,9 +162,9 @@ export function FilePreview(props: { subject: FileSubject; area?: Area; source?:
       onLayout={({ bounds }) => measured.set(bounds.size)}>
       <If when={failed() || asset.offline()} else={
         <If when={asset.value()} else={<SkeletonBar class="h-3 w-24" />}>
-          {(value) => <Each of={[value()]} key={(file) => file.url}>
-            {(file) => <AssetBody subject={props.subject} asset={file()} area={area()} source={props.source} binary={props.binary}
-              failed={() => failure.set(file().url)} />}
+          {(value) => <Each of={[{ asset: value(), source: props.source, binary: props.binary }]} key={(item) => JSON.stringify([item.asset.url, item.source, item.binary])}>
+            {(item) => <AssetBody subject={props.subject} asset={item().asset} area={area()} source={item().source} binary={item().binary}
+              failed={() => failure.set(item().asset.url)} />}
           </Each>}
         </If>
       }>
@@ -212,7 +213,7 @@ function page(subject: FileSubject): ReaderPage {
 }
 
 export function fileGallery(subject: FileSubject, gallery?: FileSubject[]) {
-  if (!gallery || gallery.length < 2) return;
+  if (!gallery?.length) return;
   const list = gallery.map(page);
   const start = list.findIndex((item) => item.key === fileKey(subject));
   return start < 0 ? undefined : { start, list };
