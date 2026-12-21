@@ -54,3 +54,17 @@ test("the sidebar drops a press on a row something else just moved, and only for
   await app.press("id:row-c");
   await app.waitUntil(() => app.texts().includes("c"));
 });
+
+test("a notice chip handed an equal chip again keeps its button and its press", async () => {
+  const app = await open("./MotionHarness.tsx", { reducedMotion: true, platform: "macos", clock: {}, width: 480, height: 420 });
+  await app.press("id:toggle-chip");
+  await app.waitFor("id:harness-chip");
+  await app.clock!.runFor(100);
+  const before = app.workCounts();
+  await app.clock!.runFor(1000);
+  const after = app.workCounts();
+  expect(after.ops - before.ops).toBeGreaterThan(0);
+  expect(after.mountItems - before.mountItems).toBe(0);
+  await app.press("id:harness-chip");
+  await app.waitFor("id:chip-presses >> text:1");
+});
