@@ -102,7 +102,7 @@ function IssueBody(props: { detail: IssueDetailView; writes: IssueWrites; loadOl
         </View>}
       </If>
       <If when={props.detail.labels.length || remote()?.canLabel}>
-        <ReviewPicker label={t("issue.labels")} values={props.detail.labels} colors={props.detail.labelColors} testID="issue-labels" icon="pin"
+        <ReviewPicker label={t("issue.labels")} values={props.detail.labels} colors={props.detail.labelColors} testID="issue-labels" icon="tag"
           allowed={props.writes.allowed() && remote()?.canLabel === true} load={props.writes.labels}
           save={(labels) => props.writes.update({ labels })} />
       </If>
