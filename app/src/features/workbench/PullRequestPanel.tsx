@@ -1,5 +1,4 @@
 import { computed } from "nsh";
-import { hideWorkbench, openWorkbench } from "../../shared/panes";
 import { isOnline } from "../../store/session";
 import { loadPullRequestPanel } from "../../store/threads";
 import type { PullRequestPanelTab, PullRequestView, ThreadView } from "../../store/types";
@@ -18,7 +17,11 @@ function readKey(props: Target) {
 }
 
 export function loadPanel(props: Target, tab: () => PullRequestPanelTab, cursor: () => string | null) {
-  const source = computed(() => isOnline(props.thread.envId) ? JSON.stringify([readKey(props), tab(), cursor()]) : null);
+  const source = computed(() => {
+    if (!isOnline(props.thread.envId)) return null;
+    const key = readKey(props);
+    return tab() === "description" && !cursor() ? key : JSON.stringify([key, tab(), cursor()]);
+  });
   return usePullRequestRead(source, (key) => loadPullRequestPanel(props.thread, props.pr, tab(), cursor(), key));
 }
 
@@ -34,6 +37,6 @@ export function PullRequestPanel(props: Target) {
       readKey={() => readKey(props)} read={(section, cursor, key) => loadPullRequestPanel(props.thread, props.pr, section, cursor ?? null, key)}
       slots={{ actions: () => <LinkedThreadsButton count={linked().length} url={props.pr.url} /> }}
       useActions={(state) => useThreadPullRequestActions({ get thread() { return props.thread; }, get pr() { return props.pr; }, context: "thread" }, state)}
-      onBack={() => openWorkbench("linked")} onCollapse={hideWorkbench} />
+      snapshot={props.pr} />
   );
 }

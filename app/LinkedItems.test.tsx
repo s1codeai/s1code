@@ -25,7 +25,7 @@ test("one PR goes to detail, a mixed pair goes to the filterable list and retain
   const panel = app.layout("id:pr-panel")!;
   expect(last.x + last.width).toBeLessThanOrEqual(panel.x + panel.width);
   await app.setViewport(wide.width, wide.height);
-  await app.waitFor("id:pr-panel >> text:1 of 1 passed");
+  await app.waitFor("id:pr-status-summary");
   expect(app.shows("id:pr-checks-section >> text:build")).toBe(false);
   await app.press("id:pr-open-checks");
   await app.waitFor("id:pr-checks-section >> text:build");

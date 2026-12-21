@@ -1,7 +1,8 @@
-import { computed, resource, Scroll, View } from "nsh";
+import { computed, resource, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { watch } from "../../lib/reactive";
 import { loadForgeStack } from "../../store/forge";
-import type { PullRequestPanelView } from "../../store/types";
+import type { PullRequestPanelStackView, PullRequestPanelView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Txt } from "../../ui/Txt";
 import { StackRow } from "../workbench/PullRequestStack";
@@ -12,7 +13,11 @@ export function useReviewStack(props: DetailProps, online: () => string | null, 
   const stackKey = computed(() => !props.useActions && online() && panel()?.state === "open" && panel()?.headSha
     ? JSON.stringify([props.scopeKey, panel()?.baseBranch, panel()?.headBranch, panel()?.headSha]) : null);
   const stackData = resource(stackKey, () => loadForgeStack(props.target, panel()?.baseBranch ?? "", panel()?.headBranch ?? ""));
-  const stack = () => stackKey() ? stackData()?.stack : null;
+  const held = signal<{ scope: string; stack: PullRequestPanelStackView }>();
+  watch(stackData, (reply) => {
+    if (reply?.stack && stackKey()) held.set({ scope: props.scopeKey, stack: reply.stack });
+  });
+  const stack = () => stackData()?.stack ?? (held()?.scope === props.scopeKey ? held()?.stack : undefined);
   const stackFailed = () => stackKey() && !stackData.loading() && (stackData.error() || stackData()?.error
     || stack()?.fresh === false || (props.stackMerge && !stack()));
   const blockMerge = () => Boolean(props.stackMerge || (stackKey() && (stackData.loading() || stackFailed() || stack())));
@@ -23,6 +28,7 @@ export function useReviewStack(props: DetailProps, online: () => string | null, 
   };
   return {
     blockMerge,
+    visible: () => Boolean(stack() || stackFailed() || (stackKey() && stackData.loading())),
     refresh: () => { if (stackKey()) stackData.refetch(); },
     render: () => <>
       <If when={stackKey() && stackData.loading() && !stack()}>

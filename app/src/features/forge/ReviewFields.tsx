@@ -14,6 +14,7 @@ import { TextField } from "../../ui/TextField";
 
 import { Txt } from "../../ui/Txt";
 import { ForgePopup } from "./ForgePopup";
+import { reviewEditorDraft } from "./reviewDrafts";
 import { ReviewSection } from "./ReviewSection";
 import { scrollbarTheme } from "../../ui/scrollbar";
 import { fieldFocus } from "../../ui/styles";
@@ -21,20 +22,23 @@ import { fieldFocus } from "../../ui/styles";
 export function ReviewEdit(props: {
   label: string; value: string; allowed: boolean; testID: string; multiline?: boolean; section?: { open: boolean; toggle: () => void }; children: JSX.Element;
   save: (value: string) => Promise<boolean>;
+  scope?: string; hoverEdit?: boolean;
 }) {
-  const draft = signal<string | null>(null);
+  const draft = props.scope ? reviewEditorDraft(() => props.scope ?? "", () => props.testID) : signal<string | null>(null);
   const submit = task(async () => {
     const value = draft();
     if (!props.allowed || value === null || (!props.multiline && !value.trim())) return;
     if (value === props.value || await props.save(value)) draft.set(null);
   });
   const edit = () => <If when={props.allowed}>
-    <Button size="small" icon="rename" label="" accessibilityLabel={props.label}
-      testID={`${props.testID}-edit`} onPress={() => draft.set(props.value)} />
+    <View classList={{ "opacity-0 group-hover:opacity-100 focus-within:opacity-100": props.hoverEdit === true }}>
+      <Button size="small" icon="rename" label="" accessibilityLabel={props.label}
+        testID={`${props.testID}-edit`} onPress={() => draft.set(props.value)} />
+    </View>
   </If>;
   return <If when={draft() !== null} else={
     <If when={props.section} else={
-      <View class={props.multiline ? "gap-1" : "min-w-0 flex-row items-center gap-1"}>
+      <View class={props.multiline ? "gap-1" : "group min-h-6 min-w-0 flex-row items-center gap-1"}>
         <If when={props.multiline}>
           <View class="flex-row items-center gap-1">
             <Txt size="small" tone="3" weight="medium">{props.label}</Txt>
@@ -138,7 +142,7 @@ function CandidateChoices(props: {
 
 export function ReviewPicker(props: {
   label: string; values: string[]; allowed: boolean; testID: string; load: LoadCandidates; limit?: number;
-  single?: boolean; filter?: boolean; colors?: LabelColorView[]; icon?: IconName; empty?: string; loading?: string;
+  single?: boolean; filter?: boolean; aligned?: boolean; previous?: string[]; detail?: (value: string) => string | undefined; colors?: LabelColorView[]; icon?: IconName; empty?: string; loading?: string;
   save: (values: string[], baseline: string[]) => Promise<boolean>;
 }) {
   const open = signal(false);
@@ -174,16 +178,21 @@ export function ReviewPicker(props: {
     </If>
   </ForgePopup>;
   return <If when={!props.filter} else={picker()}>
-    <View class="min-w-0 flex-row flex-wrap items-center gap-1">
-      <If when={props.icon}>{(icon) => <Icon name={icon()} size={14} tone="3" />}</If>
-      <Txt size="small" tone="3">{props.label}</Txt>
-      <Each of={shown()} key={(value) => value}>
+    <View class="min-h-7 min-w-0 flex-row items-center">
+      <View class="shrink-0 flex-row items-center gap-1" classList={{ "w-[76px]": props.aligned === true, "pr-1": !props.aligned }}>
+        <If when={props.icon}>{(icon) => <Icon name={icon()} size={14} tone="3" />}</If>
+        <Txt size="small" tone="3">{props.label}</Txt>
+      </View>
+      <View class="min-w-0 flex-1 flex-row flex-wrap items-center gap-1">
+      <Each of={[...new Set([...shown(), ...(props.previous ?? [])])]} key={(value) => value}>
         {(value) => <View class="min-w-0 shrink flex-row items-center gap-1 rounded-full bg-surface-2 px-2 py-0.5">
           <LabelDot color={props.colors?.find((item) => item.name === value())?.color} />
           <Txt tone="2" size="small" lines={1} shrink>{value()}</Txt>
+          <If when={props.detail?.(value())}>{(detail) => <Txt size="small" tone="3">{detail()}</Txt>}</If>
         </View>}
       </Each>
-      <If when={props.allowed} else={<If when={!shown().length}><Txt size="small" tone="3">{t("forge.noPickerPermission")}</Txt></If>}>{picker()}</If>
+      <If when={props.allowed} else={<If when={!shown().length}><Txt size="small" tone="3">{props.empty ?? t("forge.noPickerPermission")}</Txt></If>}>{picker()}</If>
+      </View>
     </View>
   </If>;
 }

@@ -1,6 +1,6 @@
 import { Client } from "s1-native";
 import type {
-  ForgeListView, PullRequestActivityView, ForgeFilterKind, ForgeRepositoryView, PanelCheckView, ForgeListKind, ForgeListOptions, ForgeTargetView, PullRequestPanelTab,
+  ForgeListView, ForgeReactionView, PullRequestActivityView, ForgeFilterKind, ForgeRepositoryView, PanelCheckView, ForgeListKind, ForgeListOptions, ForgeTargetView, PullRequestPanelTab,
   IssueCommentInputView,
   IssueSetStateView,
   IssueUpdateView,
@@ -50,6 +50,8 @@ export const pullRequestReplyToThread = (target: ForgeTargetView, expectedHeadSh
   Client.forgePullRequestReplyToThread(target, expectedHeadSha, change);
 export const pullRequestSetThreadResolution = (target: ForgeTargetView, expectedHeadSha: string, change: ThreadResolutionView) =>
   Client.forgePullRequestSetThreadResolution(target, expectedHeadSha, change);
+export const previewPullRequestReactions = (reactions: ForgeReactionView[], change: SetReactionView, viewer?: string) =>
+  Client.previewPullRequestReactions(reactions, change, viewer);
 export const pullRequestSetReaction = (target: ForgeTargetView, expectedHeadSha: string, change: SetReactionView) =>
   Client.forgePullRequestSetReaction(target, expectedHeadSha, change);
 export const pullRequestRequestReviewers = (target: ForgeTargetView, expectedHeadSha: string, change: RequestReviewersView) =>
@@ -73,10 +75,10 @@ export const loadPullRequestLabelCandidates = (target: ForgeTargetView, query?: 
 export const loadPullRequestFilesViewed = (target: ForgeTargetView) =>
   Client.forgePullRequestFilesViewed(target);
 export async function loadPullRequestActivity(
-  target: ForgeTargetView, signal?: { aborted: boolean }, key?: string, progress?: (value: PullRequestActivityView) => void,
+  target: ForgeTargetView, signal?: { aborted: boolean }, key?: string, progress?: (value: PullRequestActivityView) => void, revalidate = false,
 ) {
   const saved = key ? Client.recentActivity(key) : null;
-  const result = saved?.fresh && !saved.value.value?.nextCursor ? saved.value : await Client.forgePullRequestActivity(target, undefined, key);
+  const result = !revalidate && saved?.fresh && !saved.value.value?.nextCursor ? saved.value : await Client.forgePullRequestActivity(target, undefined, key);
   const value = result.value;
   if (!value) return;
   const threads = new Map(value.threads.map((item) => [item.id, item]));

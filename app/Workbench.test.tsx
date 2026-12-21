@@ -15,21 +15,28 @@ test("PR line comments preserve source coordinates across hunks, sides, and file
   expect(lines.range({ side: "old", start: 3, end: 3 })).toEqual({ file: 1, line: 3, startLine: undefined });
 });
 
-test("the PR primary control prioritizes closed state, conflicts, drafts, and auto-merge", () => {
+test("the PR primary control follows platform clearance and otherwise offers the next step", () => {
   const base: PullRequestPanelView = {
     title: "Changes", state: "open", isDraft: false, headBranch: "topic", baseBranch: "main", canMarkReady: true,
-    checks: [], mergeMethods: ["squash"], commits: [], reviews: [], reasons: [],
+    checks: [], mergeMethods: ["squash"], commits: [], reviews: [], reasons: [], canMerge: true,
   };
   const permissions: ReviewPermissionsView = {
     canEdit: true, canEditMaintainers: false, canRequestReviewers: false, canLabel: false, canResolve: false,
     canApprove: false, canDeleteBranch: false, canEnableAutoMerge: true, autoMergeEnabled: false, labels: [], labelColors: [], reviewers: [],
   };
-  expect(reviewPrimary({ ...base, state: "merged", isDraft: true }, true)).toBe("merged");
-  expect(reviewPrimary({ ...base, mergeability: "conflicting", isDraft: true }, true)).toBe("resolve");
-  expect(reviewPrimary({ ...base, isDraft: true, permissions }, true)).toBe("ready");
-  expect(reviewPrimary({ ...base, permissions: { ...permissions, autoMergeEnabled: true } }, true)).toBe("auto");
-  expect(reviewPrimary({ ...base, checksState: "pending", permissions }, true)).toBe("enableAutoMerge");
-  expect(reviewPrimary({ ...base, checksState: "passing", permissions }, true)).toBe("merge");
+  expect(reviewPrimary({ ...base, state: "merged", permissions }, false)).toBe(null);
+  expect(reviewPrimary({ ...base, state: "closed", permissions }, false)).toBe("reopen");
+  expect(reviewPrimary({ ...base, state: "merged", permissions: { ...permissions, canDeleteBranch: true } }, false)).toBe("deleteBranch");
+  expect(reviewPrimary({ ...base, canMerge: false, mergeability: "conflicting" }, false)).toBe("resolve");
+  expect(reviewPrimary({ ...base, isDraft: true, permissions }, false)).toBe("ready");
+  expect(reviewPrimary({ ...base, canMerge: false, inMergeQueue: true }, false)).toBe("disableAutoMerge");
+  expect(reviewPrimary({ ...base, canMerge: false, permissions: { ...permissions, autoMergeEnabled: true } }, false)).toBe("disableAutoMerge");
+  expect(reviewPrimary({ ...base, canMerge: false, reasons: ["pending"], permissions }, false)).toBe("enableAutoMerge");
+  expect(reviewPrimary({ ...base, canMerge: false, reasons: ["failing"], permissions }, false)).toBe("fixChecks");
+  expect(reviewPrimary({ ...base, canMerge: false, reasons: ["reviewRequired"], permissions }, true)).toBe("approve");
+  expect(reviewPrimary({ ...base, canMerge: false, reasons: ["actionRequired"], permissions }, false)).toBe("external");
+  expect(reviewPrimary({ ...base, canMerge: false, reasons: ["incomplete"], permissions }, false)).toBe("refresh");
+  expect(reviewPrimary({ ...base, reasons: ["noChecks", "noReview"], permissions }, false)).toBe("merge");
 });
 
 const geometryTolerance = 1e-8;
