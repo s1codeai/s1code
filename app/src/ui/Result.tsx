@@ -20,7 +20,7 @@ export const ResultSource = context<() => string>(() => "");
 export type ResultPosition = (format: ResultFormat, text: () => string, view: ViewRef) => Promise<boolean>;
 export const ResultLocator = context<() => ResultPosition | undefined>(() => undefined);
 
-type ResultHost = {
+export type ResultHost = {
   reading: () => boolean;
   quote?: (quote: ResultQuote) => void;
   open: (reader: Reader) => void;
