@@ -265,7 +265,13 @@ impl Engine {
         }
         let tracked_folders = params
             .tracked_folders
-            .map(|folders| validate_tracked_folders(&existing.workspace_root, folders))
+            .map(|folders| {
+                revalidate_tracked_folders(
+                    &existing.workspace_root,
+                    folders,
+                    &existing.tracked_folders,
+                )
+            })
             .transpose()?;
         let mut known = self.repositories.known.locked();
         let mut project = self.store().update_project(
@@ -364,7 +370,15 @@ pub(super) fn scratch_refused() -> RpcError {
 
 pub(super) fn validate_tracked_folders(
     workspace_root: &str,
+    folders: Vec<ProjectTrackedFolder>,
+) -> Result<Vec<ProjectTrackedFolder>, RpcError> {
+    revalidate_tracked_folders(workspace_root, folders, &[])
+}
+
+fn revalidate_tracked_folders(
+    workspace_root: &str,
     mut folders: Vec<ProjectTrackedFolder>,
+    stored: &[ProjectTrackedFolder],
 ) -> Result<Vec<ProjectTrackedFolder>, RpcError> {
     let invalid = |reason| {
         RpcError::new(ErrorCode::InvalidParams)
@@ -397,8 +411,17 @@ pub(super) fn validate_tracked_folders(
         if folder.path.trim().is_empty() {
             return Err(path_error("invalid_folder_path"));
         }
-        let real =
-            canonical_dir(&folder.path, home).map_err(|_| path_error("invalid_folder_path"))?;
+        let real = match canonical_dir(&folder.path, home) {
+            Ok(real) => real,
+            Err(_) if stored.iter().any(|kept| kept.path == folder.path) => {
+                if !seen.insert(PathBuf::from(&folder.path)) {
+                    return Err(path_error("duplicate_folder"));
+                }
+                folder.name = name.to_owned();
+                continue;
+            }
+            Err(_) => return Err(path_error("invalid_folder_path")),
+        };
         if real.to_str().is_none() {
             return Err(path_error("invalid_folder_path"));
         }
@@ -543,6 +566,44 @@ mod tests {
             validate_tracked_folders(root, vec![folder, real])
                 .unwrap_err()
                 .params["reason"],
+            "duplicate_folder"
+        );
+    }
+
+    #[test]
+    fn an_update_keeps_saved_folders_that_went_missing_but_rejects_new_missing_ones() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = canonicalize(tmp.path()).unwrap();
+        let root = base.join("workspace");
+        let gone = base.join("gone");
+        let added = base.join("added");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::create_dir(&added).unwrap();
+        let folder = |path: &Path, name: &str| ProjectTrackedFolder {
+            path: path.to_str().unwrap().into(),
+            name: name.into(),
+        };
+        let stored = [folder(&gone, "Gone")];
+        let root = root.to_str().unwrap();
+        let wanted = vec![folder(&gone, "Gone"), folder(&added, "Added")];
+        assert_eq!(
+            revalidate_tracked_folders(root, wanted.clone(), &stored).unwrap(),
+            wanted
+        );
+        assert_eq!(
+            revalidate_tracked_folders(root, vec![folder(&gone, "Gone")], &[])
+                .unwrap_err()
+                .params["reason"],
+            "invalid_folder_path"
+        );
+        assert_eq!(
+            revalidate_tracked_folders(
+                root,
+                vec![folder(&gone, "Gone"), folder(&gone, "Again")],
+                &stored
+            )
+            .unwrap_err()
+            .params["reason"],
             "duplicate_folder"
         );
     }

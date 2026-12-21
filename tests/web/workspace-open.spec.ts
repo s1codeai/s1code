@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { call } from "./daemon";
 
 test("opening a trimmed folder path keeps a long workspace name and shortcut inside the drawer tooltip", async ({ page }, testInfo) => {
   const folder = mkdtempSync(join(tmpdir(), `s1-open-${"workspace".repeat(8)}-`));
@@ -41,14 +42,27 @@ test("opening a trimmed folder path keeps a long workspace name and shortcut ins
   }
 });
 
-test("the web client creates a Git project from Add project", async ({ page }) => {
-  await page.goto("/");
-  await page.getByTestId("nav-add-project").click();
-  const dialog = page.getByTestId("add-project");
-  await dialog.getByTestId("add-project-source-blank").click();
-  await dialog.getByTestId("add-project-name").getByRole("textbox").fill("Web parser");
-  await expect(dialog.getByTestId("add-project-leaf").getByRole("textbox")).toHaveValue("Web-parser");
-  await dialog.getByTestId("add-project-submit").click();
-  await expect(dialog).toBeHidden();
-  await expect(page.getByTestId("sidebar").getByRole("button", { name: "Web parser", exact: true })).toBeVisible();
+test("the web client creates a Git project with an extra folder from Add project", async ({ page, baseURL }) => {
+  const extra = mkdtempSync(join(tmpdir(), "s1-extra-"));
+  try {
+    await page.goto("/");
+    await page.getByTestId("nav-add-project").click();
+    const dialog = page.getByTestId("add-project");
+    await dialog.getByTestId("add-project-source-blank").click();
+    await dialog.getByTestId("add-project-name").getByRole("textbox").fill("Web parser");
+    await expect(dialog.getByTestId("add-project-leaf").getByRole("textbox")).toHaveValue("Web-parser");
+    await dialog.getByTestId("add-project-extra-add").click();
+    await dialog.getByTestId("folder-chooser-search").getByRole("textbox").fill(`${extra}/`);
+    await expect(dialog.getByTestId("folder-chooser-target")).toContainText(basename(extra));
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(dialog.getByTestId("add-project-extra-0")).toContainText(basename(extra));
+    await dialog.getByTestId("add-project-submit").click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByTestId("sidebar").getByRole("button", { name: "Web parser", exact: true })).toBeVisible();
+    const snapshot = await call<{ projects: { name: string; tracked_folders?: { path: string; name: string }[] }[] }>(baseURL ?? "", "env.subscribe");
+    const folders = snapshot.result?.projects.find(({ name }) => name === "Web parser")?.tracked_folders ?? [];
+    expect(folders.map(({ path, name }) => [basename(path), name])).toEqual([[basename(extra), basename(extra)]]);
+  } finally {
+    rmSync(extra, { recursive: true, force: true });
+  }
 });

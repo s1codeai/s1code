@@ -129,7 +129,7 @@ flowchart LR
 
 - **线程内**：T3 的 `hiddenFromOutsideClients`，外部 MCP 客户端看不到。
 - **项目与环境的写操作**：照 T3 `writesEnvironment`，调用时要求调用线程有进行中的一轮（否则 `parent_not_active`），且为 Full access 与默认交互模式（否则 `capability_denied`）。`s1_project_clone` 在提供非空 `trackedFolders` 时于克隆成功后登记项目，否则由 `s1_project_create` 登记。工具与界面走同一组 Daemon 函数：项目增删改用 `project.create` / `projects.createNew` / `project.update` / `project.remove` 背后的函数，`autoPull`、`defaultThreadEnvMode` 与环境偏好用 `settings.update`，评审导览用 `sourceControl.pullRequest.reviewGuide` / `generateReviewGuide`。
-- **项目与环境字段**：只暴露 s1code 有对应功能的字段。项目没有脚本、附加目录、图标、置顶、归档与改目录，`defaultModelSelection` 只有 `instanceId`；环境没有 `backgroundActivity` 与 `machine`，`environmentId` 固定为 `local`。
+- **项目与环境字段**：只暴露 s1code 有对应功能的字段。项目没有脚本、图标、置顶、归档与改目录，`defaultModelSelection` 只有 `instanceId`；环境没有 `backgroundActivity` 与 `machine`，`environmentId` 固定为 `local`。
 - **工具发现**：照 T3 `McpToolExposure` 与 `registerToolCall`。`deferred` 会话直接列出 `orchestrator_capabilities`、`delegate_task`、`task_status`、`tool_search`，加上本会话搜到过的工具，搜到新工具后先发 `notifications/tools/list_changed` 再返回结果；`deferred-proxy` 会话固定列出这四个加 `tool_call`，搜索结果带 `inputSchema`，整份结果不超过 8,000 字节，放不下的只给名字与描述。搜索按 T3 计分（名字完全相同 100、名字包含 3、描述包含 1），最多 10 个，只在本会话能看到的工具里找；`tool_call` 走与直接调用相同的可见性与参数校验。没列出的工具照 T3 仍可直接调用。没有这个头的会话照旧列出全部可见工具，只是不列这两个；字节预算同样不计它们。头的取值未知时报错（T3 静默忽略）。搜到的工具记在会话凭证上，凭证吊销时一并清除，所以不需要 T3 的 256 会话上限。
 - **关联环境开启**：T3 的 `hiddenWhileLinksOff`。`environmentId` 参数在所有工具上一直都在，与 T3 一致。
 - **`t3_thread_import`** 是 `linkedCallersOnly`，只允许关联的 Daemon 调用，属于 Daemon 之间的协议（§9），不列入 Agent 的工具。
