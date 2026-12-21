@@ -181,7 +181,7 @@ export function BackgroundStatus(props: { askedFor?: string }) {
   return (
     <>
       <If when={entries().length > 0 || stopped.value()}>
-        <View class="min-w-0 shrink flex-row">
+        <View class="min-w-0 max-w-[240px] shrink flex-row">
           <Popover open={listed()} placement="top" margin={popoverMargin()} onOpenChange={(next) => listed.set(next && entries().length > 0)} trigger={
             <View testID="background-work" accessibilityLabel={t("background.dialogTitle")} accessibilityHint={label()}
               class={`hover:bg-surface-2 ${contextTriggerFrame(true)}`}>
