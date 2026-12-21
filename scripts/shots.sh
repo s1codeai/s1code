@@ -421,7 +421,10 @@ PYTHON
     done ;;
   app/Workbench.test.tsx)
     GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 SEED_GIT=1 seed history "Commit graph fixture"
-    seed sandbox "fix parser" ;;
+    seed sandbox "fix parser"
+    mkdir -p "$work/sandbox/docs"
+    cp "$root/scripts/sandbox-project/docs/report.html" "$work/sandbox/docs/"
+    printf '\000model' >"$work/sandbox/docs/part.glb" ;;
   *) seed sandbox "fix parser" ;;
 esac
 mkdir -p "$root/app/shots"

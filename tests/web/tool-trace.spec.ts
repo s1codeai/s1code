@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { openSeededThread } from "./checkout";
 import { markDone, openSegments, pickScenario, startScenario, topmostWorked } from "./scenarios";
 
 async function selectedChat(page: Page) {
@@ -15,6 +16,9 @@ function imageReads(page: Page) {
     socket.on("framesent", ({ payload }) => {
       const { op, params } = JSON.parse(String(payload));
       if (op?.endsWith(".image.read")) requests.push({ op, ...params });
+      if (op === "asset.url" && params.subject.kind === "workspace") {
+        requests.push({ op, path: params.subject.path, thread_id: params.subject.threadId });
+      }
     });
   });
   return async () => {
@@ -22,6 +26,19 @@ function imageReads(page: Page) {
     return { row, reads: () => requests.filter(request => threadId === request.thread_id) };
   };
 }
+
+test("the file panel isolates workspace HTML and saves the original document", async ({ page }) => {
+  await openSeededThread(page);
+  await page.keyboard.press("ControlOrMeta+Shift+f");
+  await page.getByTestId("file-dir-docs").click();
+  await page.getByTestId("file-tree-docs/report.html").click();
+  const frame = page.getByTestId("file-html").locator("iframe");
+  await expect(frame).toHaveAttribute("sandbox", /allow-scripts/);
+  await expect(frame.contentFrame().getByRole("heading", { name: "Import diagnostics" })).toBeVisible();
+  const download = page.waitForEvent("download");
+  await page.getByTestId("file-download").click();
+  expect((await download).suggestedFilename()).toBe("report.html");
+});
 
 test("an image can open before its first read and late Git status does not reload it", async ({ page }) => {
   const publishStatus = new Map<string, () => void>();
@@ -32,8 +49,8 @@ test("an image can open before its first read and late Git status does not reloa
     let seq = 0;
     route.onMessage((data) => {
       const { op, params } = JSON.parse(String(data));
-      if (op === "workspace.image.read" && params.path.endsWith("/parser-flow.svg")) {
-        reads.push(params.thread_id);
+      if (op === "asset.url" && params.purpose === "view" && params.subject.path?.endsWith("/parser-flow.svg")) {
+        reads.push(params.subject.threadId);
         if (reads.length === 1) return firstRead.resolve(() => server.send(data));
       }
       server.send(data);
@@ -64,6 +81,9 @@ test("an image can open before its first read and late Git status does not reloa
   await expect(open.locator("..").getByTestId("markdown-image-quote")).toHaveCount(0);
   load();
   await expect(preview.getByRole("img", { name: "Parser flow" })).toBeVisible();
+  const downloading = page.waitForEvent("download");
+  await preview.getByTestId("result-download").click();
+  expect((await downloading).suggestedFilename()).toBe("parser-flow.svg");
   await preview.getByTestId("dialog-close").click();
   await expect(preview).toBeHidden();
   const image = page.getByTestId("markdown-image").filter({ visible: true });

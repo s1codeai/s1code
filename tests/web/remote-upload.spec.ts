@@ -54,6 +54,20 @@ test("an image for a paired host travels in its own requests and arrives whole",
     await page.keyboard.insertText(request);
     await page.getByTestId("new-send").click();
     await expectReceived(page, peer, "noise.png", image);
+    const tile = page.getByTestId("conversation").getByRole("button", { name: "Preview noise.png" });
+    const photo = tile.locator("img").last();
+    await expect(photo).toHaveAttribute("src", /\/s1-dev\/assets\//);
+    const width = await photo.evaluate(async (node: HTMLImageElement) => {
+      await node.decode();
+      return node.naturalWidth;
+    });
+    expect(width).toBe(1024);
+    await tile.click();
+    const downloading = page.waitForEvent("download");
+    await page.getByTestId("result-download").click();
+    const downloaded = await downloading;
+    expect(downloaded.suggestedFilename()).toBe("noise.png");
+    expect(digest(readFileSync(await downloaded.path()))).toBe(digest(image));
     expect(new Set(pieces.map(({ url }) => url))).toEqual(new Set([upload]));
     expect(pieces.length).toBeGreaterThan(1);
     expect(Math.max(...pieces.map(({ offset, size }) => offset + size))).toBe(image.length);

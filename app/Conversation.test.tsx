@@ -163,7 +163,7 @@ test("a pasted image and drawing are staged in the composer, sent with the messa
   await app.press("id:send");
   await app.waitFor("id:composer-bar-attachments", { state: "gone" });
   await app.waitFor("role:image[shot.png]", { timeout: 10000 });
-  await app.waitFor("id:conversation >> text:diagram.svg");
+  await app.waitFor("id:conversation >> role:image[diagram.svg]");
   expect(app.storage()["composer-drafts"] ?? "").not.toContain("shot.png");
 });
 
@@ -220,6 +220,43 @@ test("a mixed file selection preserves file names in the sent Markdown and clear
   await app.waitFor("text:Review both notes.md shot.png today", { timeout: 10000 });
   await app.waitFor("id:new-composer-bar-attachments", { state: "gone" });
   expect(app.shows("id:new-input >> text:notes.md")).toBe(false);
+});
+
+test("a message gallery pages from a screenshot to video and audio with a download action", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, width: 1200, height: 800, platform: "macos", storage: {} });
+  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await app.press("id:nav-new");
+  await app.waitFor("id:new-input");
+  app.onPick(() => [
+    { name: "still.png", type: "image/png", data: pixel },
+    { name: "movie.mp4", type: "video/mp4", data: new Uint8Array([0, 1, 2]) },
+    { name: "sound.mp3", type: "audio/mpeg", data: new Uint8Array([1, 2, 3]) },
+  ]);
+  await app.press("id:new-plus-menu");
+  await app.press("text:Add files");
+  await app.waitFor("id:new-input >> text:sound.mp3");
+  await app.press("id:new-send");
+  const tile = "id:conversation >> label:Preview still.png";
+  await app.waitFor(tile, { timeout: 15000 });
+  await app.waitFor("id:asset-poster");
+  await app.waitFor("id:asset-audio");
+  expect(app.layout(tile)?.width).toBe(120);
+  expect(app.layout(tile)?.height).toBe(90);
+  await app.rightClick(tile);
+  await app.waitFor("id:asset-download");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:asset-download", { state: "gone" });
+  await app.press(tile);
+  await app.waitFor("id:result-download");
+  await app.waitFor("id:result-subject >> role:image[still.png]");
+  await app.keyboard.press("arrowright");
+  await app.waitFor("id:result-video");
+  await app.press("id:result-next");
+  await app.waitUntil(() => app.count("id:asset-audio") === 2);
+  await app.press("id:result-previous");
+  await app.waitFor("id:result-video");
+  await app.press("id:dialog-close");
+  await app.waitFor("id:result-video", { state: "gone" });
 });
 
 test("a new chat with only an image gets a generated title", async () => {
