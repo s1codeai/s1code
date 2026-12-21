@@ -216,12 +216,10 @@ export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: str
                 <Txt testID={scopedTestId(scope, "pending-user-message")} size="small" tone="4">{t("delegation.queued")}</Txt>
               </View>
             </If>
-            <If when={rewindable()} else={bubble()}>
-              <ContextMenu trigger={bubble()}>
-                <MenuItem label={t("rewind.menu")} disabled={scope.thread()?.busy === true || isRewinding(scope.threadId() ?? "")}
-                  testID={scopedTestId(scope, `rewind-${props.itemId}`)} onSelect={rewind} />
-              </ContextMenu>
-            </If>
+            <ContextMenu trigger={bubble()} open={rewindable() ? undefined : false}>
+              <MenuItem label={t("rewind.menu")} disabled={!rewindable() || scope.thread()?.busy === true || isRewinding(scope.threadId() ?? "")}
+                testID={scopedTestId(scope, `rewind-${props.itemId}`)} onSelect={rewind} />
+            </ContextMenu>
           </View>
           <If when={!pending()}>
             <View testID={scopedTestId(scope, `bubble-actions-${props.itemId}`)} class="-mr-[5px] flex-row items-center gap-0.5 focus-within:opacity-100"
