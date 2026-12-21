@@ -39,6 +39,7 @@ enum Step {
     Tools,
     Approvals,
     Ask,
+    AskByMessage,
     Plan,
     Workflow,
     Stream,
@@ -291,6 +292,11 @@ pub(super) const SCENARIOS: &[Scenario] = &[
         "question",
         "Answer a question or send a steer while waiting",
         &[Ask],
+    ),
+    scenario(
+        "question-message",
+        "Answer a question that waits past the end of its turn",
+        &[AskByMessage],
     ),
     scenario(
         "plan",
@@ -562,7 +568,9 @@ impl Turn<'_> {
             }
             Steer if !self.capabilities.steer => self.message("Steering is unavailable.").await,
             Plan if !self.capabilities.plan => self.message("Plan mode is unavailable.").await,
-            Ask if !self.capabilities.questions => self.message("Questions are unavailable.").await,
+            Ask | AskByMessage if !self.capabilities.questions => {
+                self.message("Questions are unavailable.").await
+            }
             Catalog => self.message(&catalog()).await,
             Sandbox(op) => self.sandbox(op).await,
             GitHub(action) => self.github(action, true).await,
@@ -576,6 +584,7 @@ impl Turn<'_> {
                     .await
             }
             Ask => self.questions(parser_questions()).await,
+            AskByMessage => self.ask_by_message().await,
             Steer => self.await_steer().await,
             Tools => self.tools(Gating::Direct, REVIEWED).await,
             Approvals => self.tools(Gating::Approved, REVIEWED).await,
@@ -744,6 +753,30 @@ impl Turn<'_> {
         let key = self.key("proposal");
         self.tool(&key, ItemStatus::Completed, ItemBody::ProposedPlan { text: "## Parser update\n1. Add a whitespace regression test.\n2. Trim both fields.\n3. Run the parser suite.".into() });
         Ok(())
+    }
+
+    async fn ask_by_message(&mut self) -> Result<(), Stop> {
+        const QUESTION: &str = "Which color should the chart use?";
+        if let Some(answer) = self.prompt.strip_prefix(QUESTION) {
+            return self.message(&format!("Answer: {}", answer.trim())).await;
+        }
+        let key = self.key("question");
+        self.emit(DriverEvent::MessageQuestion {
+            key,
+            questions: vec![Question {
+                id: "0".into(),
+                header: "Question 1".into(),
+                question: QUESTION.into(),
+                options: ["Red", "Blue"]
+                    .map(|label| QuestionOption {
+                        label: label.into(),
+                        description: label.into(),
+                    })
+                    .to_vec(),
+                multi_select: false,
+            }],
+        });
+        self.message("I will wait for your answer.").await
     }
 
     async fn await_steer(&mut self) -> Result<(), Stop> {

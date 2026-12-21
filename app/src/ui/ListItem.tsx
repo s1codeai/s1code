@@ -3,7 +3,7 @@ import { Button as BaseButton } from "nsh/base";
 import { watch } from "../lib/reactive";
 import { Icon } from "./Icon";
 import { IconGroup } from "./IconGroup";
-import { Chevron, motionEnabled } from "./motion";
+import { Chevron, FoldCount, motionEnabled } from "./motion";
 import { scrollEdges } from "./scrollEdges";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
@@ -20,7 +20,7 @@ export type Disclosure = {
 
 export type ListItemProps = {
   label: string;
-  note?: string;
+  foldedCount?: number;
   icon?: IconName;
   hoverChevronOpen?: boolean;
   leading?: JSX.Element;
@@ -34,6 +34,7 @@ export type ListItemProps = {
   actionsOverlay?: boolean;
   scrollLabel?: boolean;
   actionsPinned?: boolean;
+  holdHover?: boolean;
   tooltip?: JSX.Element;
   tone?: "1" | "2" | "3";
   hint?: JSX.Element;
@@ -177,7 +178,7 @@ function ListButton(props: ListItemProps) {
       onFocusIn={() => focused.set(true)}
       onFocusOut={() => focused.set(false)}
       onMouseEnter={() => hovered.set(true)}
-      onMouseLeave={() => hovered.set(false)}
+      onMouseLeave={() => { if (!props.holdHover) hovered.set(false); }}
       class={`group w-full flex-row items-center ${focusRing} disabled:opacity-40 ${props.card ? "rounded-(--radius-card) bg-surface-1 px-3" : "rounded-(--radius-row) pl-2 pr-2"}`}
       classList={{
         ...buttonLook(props, nav),
@@ -197,13 +198,13 @@ function ListButton(props: ListItemProps) {
       <Leading leading={props.leading} disclosure={props.disclosure} rowHovered={hovered()} rowFocused={focused()} />
       <If when={props.description} else={
         <If when={props.scrollLabel && hovered() && motionEnabled()} else={
-          <If when={props.note} else={<Txt size={labelSize} grow lines={1} fade tone={props.tone ?? "2"} hoverTone="1">{props.label}</Txt>}>
-            {(note) => (
-              <View class="min-w-0 flex-1 flex-row items-center gap-2">
-                <Txt size={labelSize} shrink lines={1} tone={props.tone ?? "2"} hoverTone="1">{props.label}</Txt>
-                <Txt testID="row-note" size={labelSize} tone="4" lines={1} tabular>{note()}</Txt>
-              </View>
-            )}
+          <If when={props.foldedCount !== undefined} else={<Txt size={labelSize} grow lines={1} fade tone={props.tone ?? "2"} hoverTone="1">{props.label}</Txt>}>
+            <View class="min-w-0 flex-1 flex-row items-center gap-2">
+              <Txt size={labelSize} shrink lines={1} tone={props.tone ?? "2"} hoverTone="1">{props.label}</Txt>
+              <FoldCount open={props.hoverChevronOpen === true}>
+                <Txt testID="row-note" size={labelSize} tone="4" lines={1} tabular>{String(props.foldedCount)}</Txt>
+              </FoldCount>
+            </View>
           </If>
         }>
           <ScrollingLabel label={props.label} size={labelSize} tone={props.tone} />

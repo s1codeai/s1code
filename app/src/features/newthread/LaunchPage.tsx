@@ -96,7 +96,7 @@ function LaunchBubble(props: { value: LaunchMessage; envId: string; prefix: stri
   );
 }
 
-export function LaunchPage(props: { launch: Launch }) {
+export function LaunchPage(props: { launch: Launch; inset?: number }) {
   const choice = () => props.launch.choice;
   const slow = sustained(() => !props.launch.problem && !props.launch.waiting, ROUTINE_DELAY_MS, () => props.launch.startedAt);
   const local = () => ({ workspace: { ...choice().workspace, startFromOrigin: false } });
@@ -109,7 +109,7 @@ export function LaunchPage(props: { launch: Launch }) {
     </If>
   );
   return (
-    <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 flex-1" testID="launch-preview">
+    <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 flex-1" contentStyle={{ paddingRight: props.inset ?? 0 }} testID="launch-preview">
       <View class={`w-full self-center gap-4 pt-4 ${readingGutter}`} style={{ maxWidth: columnWidth }}>
         <LaunchBubble value={props.launch} envId={choice().envId} prefix="launch" />
         <Each of={props.launch.queued}>

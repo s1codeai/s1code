@@ -1,6 +1,6 @@
 import { context, signal, type Signal } from "nsh";
 import { mainFeed, sideFeed, type ThreadFeed } from "../../store/feed";
-import { answerQuestion, answerSecret, cancelRun, declineSecret, implementPlan, stageMessage, updatePermission } from "../../store/threads";
+import { answerQuestion, answerSecret, cancelRun, declineSecret, dismissQuestion, implementPlan, stageMessage, updatePermission } from "../../store/threads";
 import type { ActionResult, AnswerView, ItemView, PermissionMode, SecretValueView, ThreadRef, ThreadView, TurnView } from "../../store/types";
 
 export type ThreadScope = {
@@ -23,6 +23,7 @@ export type ThreadScope = {
   updatePermission: (mode: PermissionMode) => Promise<ActionResult>;
   implementPlan: (text: string) => Promise<ActionResult>;
   answerQuestion: (requestId: string, answers: AnswerView[]) => Promise<ActionResult>;
+  dismissQuestion: (requestId: string) => Promise<ActionResult>;
   answerSecret: (itemId: string, values: SecretValueView[]) => Promise<ActionResult>;
   declineSecret: (itemId: string) => Promise<ActionResult>;
   history: ThreadFeed["history"];
@@ -70,6 +71,7 @@ function scopeOf(role: ThreadScope["role"], feed: ThreadFeed): ThreadScope {
       return target === feed.selection() ? sent(result) : result;
     },
     answerQuestion: withThread(({ envId, threadId }, requestId: string, answers: AnswerView[]) => answerQuestion(envId, threadId, requestId, answers)),
+    dismissQuestion: withThread(({ envId, threadId }, requestId: string) => dismissQuestion(envId, threadId, requestId)),
     answerSecret: withThread(({ envId, threadId }, itemId: string, values: SecretValueView[]) => answerSecret(envId, threadId, itemId, values)),
     declineSecret: withThread(({ envId, threadId }, itemId: string) => declineSecret(envId, threadId, itemId)),
     history: feed.history,

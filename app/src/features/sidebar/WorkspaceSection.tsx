@@ -52,18 +52,17 @@ import { LaunchRow } from "./LaunchRow";
 import { OptionsMenu } from "./OptionsMenu";
 import { MAX_ANIMATED_ROWS, SectionBody, SectionHeader, threadRows, type ThreadEntry } from "./SectionHeader";
 import { EdgeSlot, RemoteMark, ThreadRow } from "./ThreadRow";
-import { childrenByParent, isDraft, isFolded, isLaunch, keepOrderWhileRenaming, listed, previewThreads, PROJECT_PREVIEW_COUNT, rowKey, sidebarView, sortThreads, type ListRow } from "./view";
+import { childrenByParent, collapsedFolders, isDraft, isFolded, isLaunch, keepOrderWhileRenaming, listed, previewThreads, PROJECT_PREVIEW_COUNT, rowKey, sidebarView, sortThreads, type ListRow } from "./view";
 import { rowsMayMove } from "./shiftGuard";
 import { shortcuts } from "../../shared/shortcuts";
 
 const sectionOpen = signal(true);
 const chatsOpen = signal(true);
-const collapsed = signal<Set<string>>(new Set());
 const expanded = signal<Set<string>>(new Set());
 
 const isFoldedAway = (place: string) => place === NO_WORKSPACE
   ? !chatsOpen()
-  : !sectionOpen() || (sidebarView().grouping === "workspace" && collapsed().has(place));
+  : !sectionOpen() || (sidebarView().grouping === "workspace" && collapsedFolders().has(place));
 
 type Unsent = Launch | NewDraft;
 
@@ -336,7 +335,7 @@ function GroupNewChat(props: { group: ProjectGroupView; id: string; onOpenChange
 function Workspace(props: { group: ProjectGroupView }) {
   const representative = () => props.group.representative;
   const id = () => props.group.members.length === 1 ? representative().projectId : props.group.key;
-  const open = () => !collapsed().has(props.group.key);
+  const open = () => !collapsedFolders().has(props.group.key);
   const all = computed(() => listed(props.group.members.flatMap(allThreadsOf)));
   const above = computed(() => unsentAt(props.group.key));
   const remote = () => props.group.targets.some((project) => project.envId !== LOCAL);
@@ -361,7 +360,7 @@ function Workspace(props: { group: ProjectGroupView }) {
     <ListItem
       testID={`workspace-${id()}`}
       label={props.group.name}
-      note={open() ? undefined : String(chatCount(above(), all()))}
+      foldedCount={chatCount(above(), all())}
       dense
       icon={open() ? "folder-open" : "folder"}
       hoverChevronOpen={open()}
@@ -385,7 +384,7 @@ function Workspace(props: { group: ProjectGroupView }) {
       }
       onPress={() => {
         cardOpen.set(false);
-        collapsed.update((current) => toggled(current, props.group.key));
+        collapsedFolders.update((current) => toggled(current, props.group.key));
       }}
     />
   );

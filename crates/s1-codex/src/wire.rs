@@ -68,6 +68,10 @@ pub fn thread_config(mcp: Option<&McpServerConfig>) -> Value {
         "features.concurrent_reasoning_summaries".into(),
         json!(true),
     );
+    config.insert(
+        "features.default_mode_request_user_input".into(),
+        json!(true),
+    );
     if let Some(mcp) = mcp {
         let server = McpServerEntry {
             url: &mcp.url,
@@ -420,7 +424,8 @@ mod tests {
         let config = json!({
             "tools.update_plan.enabled": true,
             "mcp_optional_startup_grace_ms": 10000,
-            "features.concurrent_reasoning_summaries": true
+            "features.concurrent_reasoning_summaries": true,
+                "features.default_mode_request_user_input": true
         });
         assert_eq!(
             thread_start_params("/w", Some("gpt-6-luna"), None),

@@ -147,6 +147,8 @@ pub enum ItemBody {
         questions: Vec<Question>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         answers: Option<BTreeMap<String, Vec<String>>>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        by_message: bool,
     },
     ReadSearch {
         action: ActionCode,
@@ -303,6 +305,16 @@ impl WebResult {
 }
 
 impl ItemBody {
+    pub fn answered_by_message(&self) -> bool {
+        matches!(
+            self,
+            Self::Question {
+                by_message: true,
+                ..
+            }
+        )
+    }
+
     pub fn viewed_image_path(&self) -> Option<&str> {
         match self {
             Self::ReadSearch {

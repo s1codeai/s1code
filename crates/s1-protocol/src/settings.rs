@@ -758,6 +758,28 @@ pub struct DiffSettingsPatch {
 #[serde(deny_unknown_fields)]
 pub struct ConnectSettings {}
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u32")]
+pub struct AutoSettleDays(u32);
+
+impl TryFrom<u32> for AutoSettleDays {
+    type Error = &'static str;
+
+    fn try_from(days: u32) -> Result<Self, Self::Error> {
+        if matches!(days, 1 | 3 | 7 | 14 | 30) {
+            Ok(Self(days))
+        } else {
+            Err("sidebar_auto_settle_after_days")
+        }
+    }
+}
+
+impl AutoSettleDays {
+    pub fn get(self) -> u32 {
+        self.0
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
     #[serde(
@@ -790,6 +812,10 @@ pub struct Settings {
     pub providers_migrated: bool,
     #[serde(default)]
     pub maintenance: Maintenance,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sidebar_auto_settle_on_merge: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidebar_auto_settle_after_days: Option<AutoSettleDays>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub worktrees_directory: String,
     #[serde(default, skip_serializing_if = "is_default")]
@@ -986,6 +1012,14 @@ pub struct SettingsUpdateParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub maintenance: Option<Maintenance>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidebar_auto_settle_on_merge: Option<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_nullable_update"
+    )]
+    pub sidebar_auto_settle_after_days: Option<Option<AutoSettleDays>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub automatic_git_fetch_interval: Option<GitFetchInterval>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diff: Option<DiffSettingsPatch>,
@@ -1075,6 +1109,14 @@ impl Settings {
         }
         keep(&mut self.ghq_clone_layout, params.ghq_clone_layout);
         keep(&mut self.maintenance, params.maintenance);
+        keep(
+            &mut self.sidebar_auto_settle_on_merge,
+            params.sidebar_auto_settle_on_merge,
+        );
+        keep(
+            &mut self.sidebar_auto_settle_after_days,
+            params.sidebar_auto_settle_after_days,
+        );
         keep(
             &mut self.git.automatic_git_fetch_interval,
             params.automatic_git_fetch_interval,
@@ -1182,6 +1224,34 @@ impl GitSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sidebar_auto_settlement_patches_merge_and_inactivity_independently() {
+        let mut settings = Settings::default();
+        let patch = |value| serde_json::from_value::<SettingsUpdateParams>(value).unwrap();
+        settings.apply_preferences(patch(
+            serde_json::json!({"sidebar_auto_settle_on_merge": true}),
+        ));
+        for days in [1, 3, 7, 14, 30] {
+            settings.apply_preferences(patch(
+                serde_json::json!({"sidebar_auto_settle_after_days": days}),
+            ));
+            let saved = serde_json::to_value(&settings).unwrap();
+            assert_eq!(saved["sidebar_auto_settle_after_days"], days);
+            assert_eq!(saved["sidebar_auto_settle_on_merge"], true);
+            settings = serde_json::from_value(saved).unwrap();
+        }
+        let disable = patch(serde_json::json!({"sidebar_auto_settle_after_days": null}));
+        settings.apply_preferences(patch(serde_json::to_value(disable).unwrap()));
+        let saved = serde_json::to_value(settings).unwrap();
+        assert!(saved["sidebar_auto_settle_after_days"].is_null());
+        assert_eq!(saved["sidebar_auto_settle_on_merge"], true);
+        for days in [0, 2, 31] {
+            let invalid = serde_json::json!({"sidebar_auto_settle_after_days": days});
+            assert!(serde_json::from_value::<SettingsUpdateParams>(invalid.clone()).is_err());
+            assert!(serde_json::from_value::<Settings>(invalid).is_err());
+        }
+    }
 
     #[test]
     fn model_tier_patch_preserves_disjoint_preferences() {

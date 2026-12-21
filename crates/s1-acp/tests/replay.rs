@@ -1447,3 +1447,92 @@ async fn instructions_return_after_a_mode_change_a_failed_turn_or_a_compaction_l
         ]
     );
 }
+
+#[tokio::test]
+async fn replays_agy_questions_through_elicitation_forms() {
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/agy-question.json")).unwrap();
+    let (mut agent, client_w, client_r) = pipe();
+    let recorded = fixture.clone();
+    let server = tokio::spawn(async move {
+        let init = agent.read().await;
+        assert_eq!(
+            init["params"]["clientCapabilities"]["elicitation"],
+            json!({"form": {}})
+        );
+        assert_eq!(
+            init["params"]["capabilities"]["elicitation"],
+            json!({"form": {}})
+        );
+        respond(&mut agent, &init, json!({"protocolVersion": 1})).await;
+        let new = agent.read().await;
+        respond(&mut agent, &new, json!({"sessionId": "s-q"})).await;
+
+        let elicit = |id: u64, params: Value| json!({"jsonrpc": "2.0", "id": id, "method": "elicitation/create", "params": params});
+        let mut params = recorded["elicitation"].clone();
+        params["sessionId"] = json!("s-q");
+        let prompt = agent.read().await;
+        for update in recorded["updates"].as_array().unwrap().iter().take(2) {
+            agent.write(&json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "s-q", "update": update}})).await;
+        }
+        agent.write(&elicit(7, params.clone())).await;
+        let reply = agent.read().await;
+        assert_eq!(reply["id"], 7);
+        assert_eq!(reply["result"], recorded["recordedReply"]);
+        respond(&mut agent, &prompt, json!({"stopReason": "end_turn"})).await;
+
+        let prompt = agent.read().await;
+        let url = json!({"sessionId": "s-q", "mode": "url", "message": "Sign in", "url": "https://x", "elicitationId": "e"});
+        agent.write(&elicit(8, url)).await;
+        assert_eq!(agent.read().await["result"], json!({"action": "decline"}));
+        agent.write(&elicit(9, params)).await;
+        let cancel = agent.read().await;
+        assert_eq!(cancel["method"], "session/cancel");
+        let withdrawn = agent.read().await;
+        assert_eq!(withdrawn["id"], 9);
+        assert_eq!(withdrawn["result"], json!({"action": "cancel"}));
+        respond(&mut agent, &prompt, json!({"stopReason": "cancelled"})).await;
+    });
+
+    let mut handle = session::start_io(AcpProfile::agy(), base_config(), client_w, client_r)
+        .await
+        .unwrap();
+    ready(&mut handle).await;
+    handle.send(DriverCommand::prompt("Ask me"));
+    let events = until(&mut handle, |event| {
+        matches!(event, DriverEvent::Question { .. })
+    })
+    .await;
+    let Some(DriverEvent::Question {
+        request_key,
+        tool_key,
+        questions,
+    }) = events.last()
+    else {
+        unreachable!()
+    };
+    assert_eq!(request_key, "7");
+    assert_eq!(tool_key.as_deref(), Some("call_11197770700097723741"));
+    assert_eq!(questions[0].question, "Which color do you want?");
+    handle.send(DriverCommand::AnswerQuestion {
+        request_key: request_key.clone(),
+        answers: [
+            ("q1".to_owned(), vec!["Blue".to_owned()]),
+            ("q2".to_owned(), vec!["Small".to_owned()]),
+        ]
+        .into(),
+    });
+    until(&mut handle, turn_ended).await;
+
+    handle.send(DriverCommand::prompt("Ask again"));
+    until(&mut handle, |event| {
+        matches!(event, DriverEvent::Question { .. })
+    })
+    .await;
+    handle.send(DriverCommand::Interrupt);
+    let events = until(&mut handle, turn_ended).await;
+    assert!(events.contains(&DriverEvent::QuestionWithdrawn {
+        request_key: "9".into()
+    }));
+    handle.send(DriverCommand::Shutdown);
+    server.await.unwrap();
+}

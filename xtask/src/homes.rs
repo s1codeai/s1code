@@ -1149,12 +1149,12 @@ const HOMES: &[Home] = &[
     },
     Home {
         name: "motion-primitives",
-        pattern: r"\b(Collapsible|LayoutAnimation|ShaderEffect|animateLayout|createAnimatedValue)\b",
+        pattern: r"\b(Collapsible|LayoutAnimation|ShaderEffect|animateLayout|createAnimatedValue|function (?:FoldCount|revealState))\b",
         scan: APP,
         extensions: TSX,
         code: Code::All,
         homes: &["app/src/ui/motion.tsx"],
-        fix: "use `Reveal`, `Presence`, `glide`, `animatedValue` or `Shimmer` from `ui/motion`, which hold the settling gate and reduced motion",
+        fix: "use `Reveal`, `FoldCount`, `Presence`, `glide`, `animatedValue` or `Shimmer` from `ui/motion` for shared motion behavior",
     },
     Home {
         name: "material-shader",
@@ -1473,11 +1473,15 @@ const HOMES: &[Home] = &[
     Home {
         name: "settle-state",
         pattern: r"\bsettled_override\s*=\s*Some\(",
-        scan: &["crates/s1-daemon/src"],
+        scan: &[
+            "crates/s1-daemon/src",
+            "crates/s1-client-core/src",
+            "crates/s1-protocol/src",
+        ],
         extensions: RUST,
         code: Code::All,
-        homes: &["crates/s1-daemon/src/engine/settle.rs"],
-        fix: "change the settled state with `settled` or `unsettle` from engine/settle.rs",
+        homes: &["crates/s1-protocol/src/model.rs"],
+        fix: "change the settled state with `Organization::settle` or `Organization::unsettle`",
     },
 ];
 
@@ -1737,6 +1741,11 @@ mod tests {
                 "threadRows(pinned)",
             ),
             (
+                "motion-primitives",
+                "function FoldCount(props) {}",
+                "<FoldCount open={open}>{count}</FoldCount>",
+            ),
+            (
                 "no-toast",
                 "showToast(() => failureText(result.code), { tone: \"error\" })",
                 "report(result)",
@@ -1844,7 +1853,7 @@ mod tests {
             (
                 "settle-state",
                 "organization.settled_override = Some(SettledOverride::Active);",
-                "let organization = settled(current.organization.clone(), now);",
+                "organization.settle(now);",
             ),
             (
                 "claude-session-files",

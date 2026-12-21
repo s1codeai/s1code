@@ -43,8 +43,8 @@ test("confirmations identify the target and cancel safely before applying an act
   await archive();
   await accept.click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByTestId("new-thread")).toBeVisible();
   await expect(thread).toBeHidden();
+  await expect(page.getByTestId("thread-title")).not.toHaveAccessibleName(title);
 
   await page.getByTestId("done-toggle").click();
   const done = page.getByTestId("done-section").getByTestId(threadTestId);

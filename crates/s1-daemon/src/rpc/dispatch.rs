@@ -18,9 +18,9 @@ use s1_protocol::ops::{
     ProjectUpdate, ProjectWorktreeRefsGet, ProviderAuthCancel, ProviderAuthComplete,
     ProviderAuthRespond, ProviderAuthStart, ProviderAuthState, ProviderInstallCancel,
     ProviderInstallStart, ProviderInstallState, ProviderLogin, ProviderRefresh,
-    ProviderSetupTerminal, QuestionAnswer, QueueUpdate, RunCancel, SecretAnswer, SettingsGet,
-    SettingsUpdate, TerminalClose, TerminalList, TerminalOpen, TerminalResize, TerminalWrite,
-    ThreadContextGet, ThreadCreate, ThreadDelete, ThreadFork, ThreadMoveToWorktree,
+    ProviderSetupTerminal, QuestionAnswer, QuestionDismiss, QueueUpdate, RunCancel, SecretAnswer,
+    SettingsGet, SettingsUpdate, TerminalClose, TerminalList, TerminalOpen, TerminalResize,
+    TerminalWrite, ThreadContextGet, ThreadCreate, ThreadDelete, ThreadFork, ThreadMoveToWorktree,
     ThreadProvision, ThreadSelectBranch, ThreadUpdate, ToolOutputImageRead, UsageSummaryGet,
     VcsCreateRef, VcsInit, VcsListRefs, VcsSwitchRef, ViewedImageRead, WorkspaceEntriesList,
     WorkspaceFileRead, WorkspaceImageRead, WorkspaceSearchQuery, WorktreeBulkPreview,
@@ -181,6 +181,7 @@ routes! {
         CancelTurn => |e,p| ready(done(e.cancel_turn(&p))),
         RunCancel => |e, p| ready(done(e.cancel_run(&p.thread_id))),
         QuestionAnswer => |e, p| async move { done(e.answer_client_question(p).await) },
+        QuestionDismiss => |e, p| async move { done(e.dismiss_client_question(p).await) },
         SecretAnswer => |e, p| async move { done(e.answer_secret(p).await) },
         PermissionResolve => |e, p| async move {
             done(e.resolve_permission(p.request_id, p.decision, None).await)

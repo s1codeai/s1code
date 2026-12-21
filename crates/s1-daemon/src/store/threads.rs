@@ -595,7 +595,44 @@ impl Store {
         updated_at: UpdatedAt,
         at: Timestamp,
     ) -> StoreResult<ThreadSummary> {
-        self.conn.locked().execute(
+        Self::write_organization(&self.conn.locked(), thread, organization, updated_at, at)
+    }
+
+    pub(crate) fn auto_settle_if_idle(
+        &self,
+        expected: &ThreadSummary,
+        organization: &Organization,
+        activity: Timestamp,
+    ) -> StoreResult<Option<ThreadSummary>> {
+        let mut conn = self.conn.locked();
+        let tx = conn.transaction()?;
+        let id = &expected.thread_id;
+        let blocked: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM thread_queue WHERE thread_id = ?1)
+                OR EXISTS(SELECT 1 FROM pending_permissions WHERE thread_id = ?1 AND status = 'pending')
+                OR EXISTS(SELECT 1 FROM turns WHERE thread_id = ?1 AND rolled_back_at IS NULL
+                          AND (ended_at IS NULL OR ended_at > ?2))
+                OR EXISTS(SELECT 1 FROM delegated_tasks WHERE parent_thread_id = ?1
+                          AND status NOT IN ('completed', 'failed', 'interrupted', 'cancelled'))",
+            params![id.as_str(), activity],
+            |row| row.get(0),
+        )?;
+        if blocked || read_thread(&tx, id)? != *expected {
+            return Ok(None);
+        }
+        let updated = Self::write_organization(&tx, id, organization, UpdatedAt::Keep, activity)?;
+        tx.commit()?;
+        Ok(Some(updated))
+    }
+
+    fn write_organization(
+        conn: &Connection,
+        thread: &ThreadId,
+        organization: &Organization,
+        updated_at: UpdatedAt,
+        at: Timestamp,
+    ) -> StoreResult<ThreadSummary> {
+        conn.execute(
             "UPDATE threads SET pinned_at = ?2, pin_order_key = ?3, settled_override = ?4,
                  settled_at = ?5, unsettled_at = ?6, snoozed_until = ?7, snoozed_at = ?8,
                  last_snooze_wake_at = ?9, last_visited_at = ?10,
@@ -616,7 +653,7 @@ impl Store {
                 at
             ],
         )?;
-        self.thread(thread)
+        read_thread(conn, thread)
     }
 
     pub fn smallest_pin_order_key(&self) -> StoreResult<Option<String>> {

@@ -2,7 +2,7 @@ use s1_protocol::ids::{ClientMsgId, RequestId, ThreadId};
 use s1_protocol::model::now_ms;
 use s1_protocol::ops::{
     HtmlRenderContent, HtmlRenderParams, MessageAccepted, MessageSendParams, QuestionAnswerParams,
-    SecretAnswerParams,
+    QuestionDismissParams, SecretAnswerParams,
 };
 use s1_protocol::permission::Decision;
 use s1_protocol::settings::FollowUp;
@@ -431,6 +431,16 @@ impl Engine {
     ) -> Result<(), RpcError> {
         self.store().thread(&params.thread_id)?;
         self.answer_question(&params.thread_id, params.request_id, params.answers)
+            .await
+    }
+
+    pub(crate) async fn dismiss_client_question(
+        &self,
+        params: QuestionDismissParams,
+    ) -> Result<(), RpcError> {
+        self.store().thread(&params.thread_id)?;
+        self.runtime(&params.thread_id)
+            .dismiss_question(params.request_id)
             .await
     }
 

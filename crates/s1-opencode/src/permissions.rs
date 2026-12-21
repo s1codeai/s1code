@@ -1,48 +1,134 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use s1_protocol::permission::Decision;
-use s1_provider::EventSink;
+use s1_provider::{DriverEvent, EventSink};
 use serde_json::{Value, json};
 
+use crate::forms;
 use crate::http::Client;
 use crate::normalize::parse_permission;
 use crate::policy::{Policy, rule};
 use crate::recovery::Pending;
 
 #[derive(Default)]
-pub(crate) struct Approvals(HashMap<String, Value>);
+pub(crate) struct Approvals {
+    permissions: HashMap<String, Value>,
+    forms: HashMap<String, Value>,
+}
+
+pub(crate) enum Kept {
+    Permission(Value),
+    Form(Value),
+}
+
+fn asked_by(request: &Value, sessions: &HashSet<String>) -> bool {
+    request["sessionID"]
+        .as_str()
+        .is_some_and(|id| sessions.contains(id))
+}
 
 impl Approvals {
     pub fn show(&mut self, events: &EventSink, data: &Value) {
         if let Some(request) = parse_permission(data)
-            && !self.0.contains_key(&request.request_key)
+            && !self.permissions.contains_key(&request.request_key)
         {
-            self.0.insert(request.request_key.clone(), data.clone());
+            self.permissions
+                .insert(request.request_key.clone(), data.clone());
             events.approval(request);
         }
     }
 
+    pub async fn ask(&mut self, client: &Client, events: &EventSink, form: &Value) {
+        if !self.show_form(events, form) {
+            forms::cancel(client, form, Some(forms::UNSHOWN)).await;
+        }
+    }
+
+    fn show_form(&mut self, events: &EventSink, form: &Value) -> bool {
+        let Some(id) = form["id"].as_str() else {
+            return true;
+        };
+        if self.forms.contains_key(id) {
+            return true;
+        }
+        let Some(questions) = forms::questions(form) else {
+            return false;
+        };
+        self.forms.insert(id.to_owned(), form.clone());
+        events.emit(DriverEvent::Question {
+            request_key: id.to_owned(),
+            tool_key: form["metadata"]["tool"]["id"].as_str().map(str::to_owned),
+            questions,
+        });
+        true
+    }
+
     pub fn take(&mut self, request_key: &str) -> Option<Value> {
-        self.0.remove(request_key)
+        self.permissions.remove(request_key)
+    }
+
+    pub async fn answer_form(
+        &mut self,
+        client: &Client,
+        request_key: &str,
+        answers: &BTreeMap<String, Vec<String>>,
+    ) {
+        let Some(form) = self.forms.remove(request_key) else {
+            return;
+        };
+        let answer = forms::answer(&form, answers);
+        let answered = answer.values().any(|value| match value {
+            Value::Array(values) => !values.is_empty(),
+            _ => true,
+        });
+        if answered {
+            forms::reply(client, &form, answer).await;
+        } else {
+            forms::cancel(client, &form, Some(forms::SKIPPED)).await;
+        }
     }
 
     pub fn replied(&mut self, events: &EventSink, request_key: &str) {
-        if self.0.remove(request_key).is_some() {
+        if self.permissions.remove(request_key).is_some() {
             events.approval_withdrawn(request_key);
         }
     }
 
-    pub fn withdraw(&mut self, events: &EventSink, children: &HashSet<String>) -> Vec<Value> {
-        self.0
+    pub fn settled(&mut self, events: &EventSink, form_id: &str) {
+        if self.forms.remove(form_id).is_some() {
+            events.emit(DriverEvent::QuestionWithdrawn {
+                request_key: form_id.to_owned(),
+            });
+        }
+    }
+
+    pub fn withdraw(&mut self, events: &EventSink, children: &HashSet<String>) -> Vec<Kept> {
+        let mut kept: Vec<Kept> = self
+            .permissions
             .drain()
             .filter_map(|(key, request)| {
                 events.approval_withdrawn(key);
-                request["sessionID"]
-                    .as_str()
-                    .is_some_and(|id| children.contains(id))
-                    .then_some(request)
+                asked_by(&request, children).then_some(Kept::Permission(request))
             })
-            .collect()
+            .collect();
+        for (request_key, form) in self.forms.drain() {
+            events.emit(DriverEvent::QuestionWithdrawn { request_key });
+            if asked_by(&form, children) {
+                kept.push(Kept::Form(form));
+            }
+        }
+        kept
+    }
+
+    pub fn show_again(&mut self, events: &EventSink, kept: Vec<Kept>) {
+        for request in kept {
+            match request {
+                Kept::Permission(request) => self.show(events, &request),
+                Kept::Form(form) => {
+                    self.show_form(events, &form);
+                }
+            }
+        }
     }
 
     pub async fn recover_children(
@@ -51,12 +137,19 @@ impl Approvals {
         events: &EventSink,
         children: &HashSet<String>,
     ) -> std::io::Result<()> {
-        self.0.retain(|key, request| {
-            let keep = request["sessionID"]
-                .as_str()
-                .is_some_and(|id| children.contains(id));
+        self.permissions.retain(|key, request| {
+            let keep = asked_by(request, children);
             if !keep {
                 events.approval_withdrawn(key);
+            }
+            keep
+        });
+        self.forms.retain(|key, form| {
+            let keep = asked_by(form, children);
+            if !keep {
+                events.emit(DriverEvent::QuestionWithdrawn {
+                    request_key: key.clone(),
+                });
             }
             keep
         });
@@ -68,7 +161,7 @@ impl Approvals {
     }
 
     pub async fn reject(&mut self, client: &Client, events: &EventSink, root: &str) {
-        for (request_key, request) in self.0.drain() {
+        for (request_key, request) in self.permissions.drain() {
             let asker = request["sessionID"].as_str().unwrap_or(root);
             let _ = client
                 .post_json(
@@ -77,6 +170,10 @@ impl Approvals {
                 )
                 .await;
             events.approval_withdrawn(request_key);
+        }
+        for (request_key, form) in self.forms.drain() {
+            forms::cancel(client, &form, None).await;
+            events.emit(DriverEvent::QuestionWithdrawn { request_key });
         }
     }
 
@@ -87,7 +184,7 @@ impl Approvals {
         asker: &str,
         pending: &Pending,
     ) {
-        self.0.retain(|key, request| {
+        self.permissions.retain(|key, request| {
             let still_asked = pending
                 .permissions
                 .iter()
@@ -99,11 +196,25 @@ impl Approvals {
                 true
             }
         });
+        self.forms.retain(|key, form| {
+            let still_asked = pending
+                .forms
+                .iter()
+                .any(|entry| entry["id"] == key.as_str());
+            if form["sessionID"] == asker && !still_asked {
+                events.emit(DriverEvent::QuestionWithdrawn {
+                    request_key: key.clone(),
+                });
+                false
+            } else {
+                true
+            }
+        });
         for request in &pending.permissions {
             self.show(events, request);
         }
         for form in &pending.forms {
-            cancel_form(client, form).await;
+            self.ask(client, events, form).await;
         }
     }
 }
@@ -169,14 +280,4 @@ async fn explain_decline(client: &Client, session: &str, action: &str, request: 
             "resume": false
         }),
     ).await;
-}
-
-pub(crate) async fn cancel_form(client: &Client, form: &Value) {
-    if let (Some(asker), Some(id)) = (form["sessionID"].as_str(), form["id"].as_str()) {
-        let _ = client.request(
-            http::Method::DELETE,
-            &format!("/api/session/{asker}/form/{id}"),
-            Some(json!({"message": "This client cannot display the question. Continue without an answer."})),
-        ).await;
-    }
 }

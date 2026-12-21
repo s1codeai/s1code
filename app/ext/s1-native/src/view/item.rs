@@ -267,6 +267,7 @@ pub struct ItemView {
     pub request_id: String,
     pub questions: Vec<QuestionView>,
     pub answers: Vec<AnswerView>,
+    pub by_message: bool,
     pub attachments: Vec<AttachmentView>,
     pub selection_context: Vec<SelectionContextView>,
     pub system_code: Option<SystemCode>,
@@ -369,10 +370,12 @@ pub fn item(i: &Item) -> ItemView {
             request_id,
             questions,
             answers,
+            by_message,
         } => {
             view.request_id = request_id.to_string();
             view.questions = questions.clone().bridge();
             view.answers = answer_views(answers.as_ref());
+            view.by_message = *by_message;
         }
         ItemBody::ReadSearch {
             locations,

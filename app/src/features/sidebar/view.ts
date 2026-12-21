@@ -4,6 +4,8 @@ import { clamp } from "../../lib/collections";
 import { flag, json, latestWrite, loadStored, persisted, strings, writeStored, type Codec } from "../../lib/persisted";
 import type { FailureSlot } from "../../ui/failure";
 import { isCompact } from "../../ui/layout";
+import { moving, ROW_LEAVE_MS } from "../../ui/motion";
+import { later } from "../../lib/timers";
 import { isUnclaimed, launchOrigin, type Launch } from "../../store/launches";
 import type { NewDraft } from "../../store/newDrafts";
 import { allThreads, approvalsFor, indexThreads, isDone, LOCAL, threadKey } from "../../store/session";
@@ -68,6 +70,8 @@ const seenState = signal<Seen>({ since: Date.now(), threads: {} });
 const collapsedState = persisted("sidebar.collapsed", false, flag);
 const expandedState = persisted<string[]>("sidebar.expanded", [], json(expandedFrom, []));
 const doneOpenState = persisted("sidebar.doneOpen", false, flag);
+export const collapsedFolders = signal<Set<string>>(new Set());
+const leavingRows = signal<ReadonlySet<string>>(new Set());
 const widthState = persisted<number | null>("sidebar.width", null, widthCodec);
 let seenLoaded = false;
 
@@ -101,7 +105,7 @@ export function setSidebarView(change: Partial<SidebarView>) {
 }
 
 export function resetFilters() {
-  setSidebarView({ hidden: [] });
+  viewState.set(defaultView);
 }
 
 export function filtersActive(): boolean {
@@ -222,7 +226,7 @@ const statusState: Record<ThreadStatus, RowState | null> = {
 };
 
 export function rowState(thread: ThreadView): RowState {
-  if (approvalsFor(thread.threadId, thread.envId).length > 0 || thread.waitingOnUser) return "attention";
+  if (approvalsFor(thread.threadId, thread.envId).length > 0 || thread.waitingOnUser || thread.pendingRequest === "question") return "attention";
   const fromStatus = statusState[thread.status];
   if (fromStatus) return fromStatus;
   if (thread.backgroundWaiting) return "waiting";
@@ -294,8 +298,17 @@ export function keepOrderWhileRenaming(rows: () => ThreadView[], family?: () => 
   });
 }
 
+export const isLeaving = (thread: ThreadRef) => leavingRows().has(threadKey(thread));
+
+export function letLeave(thread: ThreadView) {
+  if (thread.pinned || !moving()) return;
+  const key = threadKey(thread);
+  leavingRows.update((current) => new Set(current).add(key));
+  later(ROW_LEAVE_MS, () => leavingRows.update((current) => new Set([...current].filter((entry) => entry !== key))));
+}
+
 export function passesFilter(thread: ThreadView): boolean {
-  if (isDone(thread)) return false;
+  if (isDone(thread)) return isLeaving(thread);
   const hidden = viewState().hidden;
   return hidden.length === 0 || !hidden.includes(rowState(thread));
 }

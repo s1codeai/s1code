@@ -552,6 +552,8 @@ pub struct SettingsView {
     pub keep_awake: bool,
     pub health_check_minutes: u32,
     pub agent_update_checks: bool,
+    pub sidebar_auto_settle_on_merge: bool,
+    pub sidebar_auto_settle_after_days: Option<u32>,
     pub automatic_git_fetch_seconds: f64,
     pub browser: crate::browser::BrowserSettingsView,
     pub browser_defaults: crate::browser::BrowserSettingsView,
@@ -941,6 +943,19 @@ fn project_repository_defaults(s: &Settings) -> Vec<ProjectRepositoryDefaultsVie
         .collect()
 }
 
+fn project_auto_pull_overrides(s: &Settings) -> Vec<ProjectAutoPullOverrideView> {
+    s.git
+        .project_settings_overrides
+        .iter()
+        .filter_map(|(project_id, patch)| {
+            Some(ProjectAutoPullOverrideView {
+                project_id: project_id.to_string(),
+                enabled: patch.default_auto_pull?,
+            })
+        })
+        .collect()
+}
+
 pub fn settings(s: &Settings) -> SettingsView {
     SettingsView {
         github_app_configured: s
@@ -972,6 +987,8 @@ pub fn settings(s: &Settings) -> SettingsView {
         keep_awake: s.maintenance.keep_awake,
         health_check_minutes: s.maintenance.health_check_minutes(),
         agent_update_checks: s.maintenance.agent_update_checks(),
+        sidebar_auto_settle_on_merge: s.sidebar_auto_settle_on_merge,
+        sidebar_auto_settle_after_days: s.sidebar_auto_settle_after_days.map(|days| days.get()),
         automatic_git_fetch_seconds: s.git.automatic_git_fetch_interval.0 as f64 / 1_000.0,
         diff: s.diff.into(),
         browser: s.browser.clone().into(),
@@ -981,17 +998,7 @@ pub fn settings(s: &Settings) -> SettingsView {
         default_merge_method: s.git.default_merge_method.into(),
         remove_agent_credits_on_merge: s.git.remove_agent_credits_on_merge,
         project_repository_defaults: project_repository_defaults(s),
-        project_auto_pull_overrides: s
-            .git
-            .project_settings_overrides
-            .iter()
-            .filter_map(|(project_id, patch)| {
-                Some(ProjectAutoPullOverrideView {
-                    project_id: project_id.to_string(),
-                    enabled: patch.default_auto_pull?,
-                })
-            })
-            .collect(),
+        project_auto_pull_overrides: project_auto_pull_overrides(s),
         branch_naming_mode: s.git.branch_naming_mode.into(),
         branch_name_prefix: s.git.branch_name_prefix.clone(),
         branch_name_instructions: s.git.branch_name_instructions.clone(),

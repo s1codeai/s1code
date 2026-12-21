@@ -87,6 +87,8 @@ pub struct GitStatusPullRequest {
     pub is_draft: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub merged_at: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -242,7 +244,7 @@ impl GitStatusPullRequest {
                 updated_at: self.updated_at.clone(),
                 synced_at: at,
                 closed_at: None,
-                merged_at: None,
+                merged_at: self.merged_at.clone(),
                 author: None,
                 additions: None,
                 deletions: None,

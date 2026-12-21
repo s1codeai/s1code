@@ -13,6 +13,7 @@ use serde_json::Value;
 use tokio::sync::mpsc;
 
 use crate::approval::{self, ActiveTurn, Context, Pending, Plan};
+use crate::ask;
 use crate::normalize::{Approval, Items};
 use crate::pool::{Activity, Pool};
 use crate::rpc::{AppServer, Route};
@@ -621,6 +622,15 @@ impl Session {
         }
         if Items::is_progress(method, params) {
             self.complete_retry();
+        }
+        if matches!(method, "item/started" | "item/completed")
+            && let Some((key, questions)) = ask::async_questions(&params["item"])
+        {
+            if method == "item/completed" && self.turn.is_some() {
+                self.events
+                    .emit(DriverEvent::MessageQuestion { key, questions });
+            }
+            return;
         }
         let mut out = Vec::new();
         self.items.on_notification(method, params, &mut out);

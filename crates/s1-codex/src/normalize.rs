@@ -329,6 +329,7 @@ impl Items {
             Some("commandExecution") => self.command_item(turn_id, item_id, item, out),
             Some("fileChange") => self.file_item(turn_id, item_id, item, out),
             Some("imageView") if !completed => {}
+            Some("sleep") => {}
             Some("subAgentActivity") => self.subagent_item(turn_id, item, out),
             Some(_) => {
                 if let Some((body, status)) = other_body(item) {

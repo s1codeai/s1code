@@ -135,7 +135,8 @@ async fn handshake_prompt_approval_and_completion() {
             "config": {
                 "tools.update_plan.enabled": true,
                 "mcp_optional_startup_grace_ms": 10000,
-                "features.concurrent_reasoning_summaries": true
+                "features.concurrent_reasoning_summaries": true,
+                "features.default_mode_request_user_input": true
             }
         })
     );
@@ -866,7 +867,8 @@ async fn resume_uses_exclude_turns_and_falls_back_like_t3() {
             "config": {
                 "tools.update_plan.enabled": true,
                 "mcp_optional_startup_grace_ms": 10000,
-                "features.concurrent_reasoning_summaries": true
+                "features.concurrent_reasoning_summaries": true,
+                "features.default_mode_request_user_input": true
             }
         })
     );
@@ -1243,5 +1245,52 @@ async fn native_child_reports_completion_or_failure_after_the_root_turn() {
             assert!(child_events(&late).iter().any(|(_, update)| matches!(child_event(update), Some(DriverEvent::TextDone {text:Some(text),..}) if text == "Hello.")));
         }
     }
+    provider.shutdown().await;
+}
+
+#[tokio::test]
+async fn async_questions_are_asked_and_answered_by_steering_the_turn() {
+    let fake = fake();
+    let provider = CodexProvider::new();
+    let mut handle = provider
+        .start(fake.config(PermissionMode::ApprovalRequired, None))
+        .await
+        .unwrap();
+    ready(&mut handle).await;
+    handle.send(DriverCommand::prompt("ask-async"));
+    let events = until(&mut handle, |e| {
+        matches!(e, DriverEvent::MessageQuestion { .. })
+    })
+    .await;
+    assert!(
+        !events.iter().any(|e| matches!(
+            e,
+            DriverEvent::TextDone { key, .. } | DriverEvent::Tool { key, .. }
+                if key == "call_ef60" || key == "call_sleep"
+        )),
+        "{events:?}"
+    );
+    let Some(DriverEvent::MessageQuestion { key, questions }) = events.last() else {
+        unreachable!()
+    };
+    assert_eq!(key, "call_ef60");
+    assert_eq!(questions[0].question, "Which color?");
+    handle.send(DriverCommand::prompt("Which color?\nBlue"));
+    let events = until(&mut handle, turn_ended).await;
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, DriverEvent::Tool { key, .. } if key == "call_sleep")),
+        "{events:?}"
+    );
+    assert!(matches!(
+        events.last(),
+        Some(DriverEvent::TurnEnded {
+            stop: StopReason::EndTurn,
+            ..
+        })
+    ));
+    let steer = &fake.received("turn/steer")[0]["params"];
+    assert_eq!(steer["input"][0]["text"], "Which color?\nBlue");
     provider.shutdown().await;
 }

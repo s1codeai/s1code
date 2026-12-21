@@ -4,6 +4,7 @@ import { computed, keymap, lifecycle, signal, View, type MouseEvent, type Point 
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { trackSettling } from "./settling";
+import { trackDone } from "./done";
 import { shortcuts } from "../../shared/shortcuts";
 import { columnWidth, composerGutter, isNarrow, isWide, readingPane } from "../../ui/layout";
 import { Sheet } from "../../ui/Sheet";
@@ -94,12 +95,13 @@ function Main(props: { covered?: boolean }) {
             </If>
           </MainTitleBar>
           <If when={hasThread() || selectedLaunch() !== undefined} else={<NewThread />}>
-            <View class="min-h-0 flex-1 flex-col" style={{ paddingRight: clearance() }}>
+            <View class="min-h-0 flex-1 flex-col">
               <If when={hasThread()} else={
-                <If when={selectedLaunch()}>{(launch) => <LaunchPage launch={launch()} />}</If>
+                <If when={selectedLaunch()}>{(launch) => <LaunchPage launch={launch()} inset={clearance()} />}</If>
               }>
-                <Conversation />
+                <Conversation inset={clearance()} />
               </If>
+              <View class="w-full shrink-0" style={{ paddingRight: clearance() }}>
               <View
                 class={`w-full shrink-0 self-center pb-3 ${composerGutter}`}
                 style={{ maxWidth: columnWidth }}
@@ -109,6 +111,7 @@ function Main(props: { covered?: boolean }) {
                 }>
                   <Composer />
                 </If>
+              </View>
               </View>
             </View>
           </If>
@@ -126,6 +129,7 @@ export function Shell() {
   };
   trackSettling();
   trackPlace();
+  trackDone();
   trackGit();
   trackAutoPull();
   trackContext();

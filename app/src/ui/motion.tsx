@@ -90,23 +90,20 @@ export function disclosure(initial = false) {
   return { open, set: open.set, toggle: () => open.update((value) => !value) };
 }
 
-export function Reveal(props: { open: boolean; animate?: boolean; content: JSX.Element; class?: string }) {
-  const mounted = signal(untracked(() => props.open));
+function revealState(show: () => boolean, animate: () => boolean, closeMs: number, resize?: (duration: number) => void) {
+  const mounted = signal(untracked(show));
   const visible = signal(untracked(mounted));
-  const opened = computed<boolean>((previous: boolean | undefined) => previous || mounted());
   const step = pending();
-  const closeMs = 150;
-  let clip: ViewRef | undefined;
-  changes(() => props.open, (open) => {
+  changes(show, (open) => {
     step.cancel();
-    if (!props.animate || !moving()) {
+    if (!animate()) {
       mounted.set(open);
       visible.set(open);
       return;
     }
     if (open) {
       const expand = () => {
-        if (moving()) clip?.animateLayout(easeOut(180));
+        if (moving()) resize?.(180);
         visible.set(true);
       };
       if (mounted()) expand();
@@ -115,11 +112,18 @@ export function Reveal(props: { open: boolean; animate?: boolean; content: JSX.E
         step.frame(expand);
       }
     } else {
-      clip?.animateLayout(easeOut(closeMs));
+      resize?.(closeMs);
       visible.set(false);
       step.after(closeMs, () => mounted.set(false));
     }
   });
+  return { mounted, visible };
+}
+
+export function Reveal(props: { open: boolean; animate?: boolean; content: JSX.Element; class?: string }) {
+  let clip: ViewRef | undefined;
+  const { mounted, visible } = revealState(() => props.open, () => props.animate === true && moving(), 150, (ms) => clip?.animateLayout(easeOut(ms)));
+  const opened = computed<boolean>((previous: boolean | undefined) => previous || mounted());
   return (
     <View
       ref={(view) => { clip = view; }}
@@ -130,6 +134,26 @@ export function Reveal(props: { open: boolean; animate?: boolean; content: JSX.E
     >
       <Collapsible open={mounted()} content={<If when={opened()}>{props.content}</If>} />
     </View>
+  );
+}
+
+export function FoldCount(props: { open: boolean; children: JSX.Element }) {
+  const closeMs = 180;
+  const { mounted, visible } = revealState(() => !props.open, motionEnabled, closeMs);
+  const duration = () => visible() ? 260 : closeMs;
+  return (
+    <If when={mounted()}>
+      <View class="pointer-events-none shrink-0" accessibilityElementsHidden={props.open} style={{
+        opacity: visible() ? 1 : 0,
+        transform: [{ translateX: visible() ? 0 : -7 }],
+        filter: visible() ? "none" : "blur(1.5px)",
+        transitionProperty: "opacity, transform, filter",
+        transitionDuration: motionEnabled() ? duration() : 0,
+        transitionTimingFunction: visible() ? "cubic-bezier(0.18, 0.74, 0.23, 1)" : "cubic-bezier(0.48, 0, 0.66, 0.79)",
+      }}>
+        {props.children}
+      </View>
+    </If>
   );
 }
 
@@ -223,6 +247,32 @@ export function arrival(arriving: boolean | undefined): MotionSpec | undefined {
 
 export function rowMotion(arriving: () => boolean) {
   return createMotion({ enter: arrival(untracked(arriving)) });
+}
+
+export const ROW_LEAVE_MS = 250;
+const rowLeave: MotionSpec = { duration: 150, easing: "easeOut", keyframes: { opacity: [1, 0] } };
+const rowClose: LayoutAnimationAnimation = { type: "bezier", duration: ROW_LEAVE_MS, bezier: [0.25, 0.1, 0.25, 1] };
+
+export function Leaving(props: { when: boolean; children: JSX.Element }) {
+  const motion = createMotion();
+  const gone = signal(untracked(() => props.when));
+  let view: ViewRef | undefined;
+  changes(() => props.when, (leaving) => {
+    if (leaving && moving()) {
+      view?.animateLayout(rowClose);
+      void motion.play(rowLeave);
+    } else {
+      motion.reset();
+    }
+    gone.set(leaving);
+  });
+  return (
+    <View ref={(next) => { view = next; }} class="w-full" classList={{ "z-10 h-0 pointer-events-none": gone() }} disabled={gone()} accessibilityElementsHidden={gone()}>
+      <View class="w-full" classList={{ "absolute inset-x-0 top-0": gone() }} style={motion.style}>
+        {props.children}
+      </View>
+    </View>
+  );
 }
 
 export function Float(props: { enter: boolean; pressThrough?: boolean; class?: string; testID?: string; children: JSX.Element }) {

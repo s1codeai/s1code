@@ -154,6 +154,31 @@ impl Organization {
         self.settled_override == Some(SettledOverride::Settled)
     }
 
+    pub fn settle(&mut self, now: Timestamp) {
+        let keep = self.settled() && self.pinned_at.is_none();
+        self.settled_override = Some(SettledOverride::Settled);
+        self.settled_at = if keep {
+            self.settled_at.or(Some(now))
+        } else {
+            Some(now)
+        };
+        self.pinned_at = None;
+        self.pin_order_key = None;
+        self.snoozed_until = None;
+        self.snoozed_at = None;
+        self.unsettled_at = None;
+    }
+
+    pub fn unsettle(&mut self, now: Timestamp) -> bool {
+        let already = self.settled_override == Some(SettledOverride::Active);
+        self.settled_override = Some(SettledOverride::Active);
+        self.settled_at = None;
+        if !already {
+            self.unsettled_at = Some(now);
+        }
+        !already
+    }
+
     pub fn snoozed(&self, now: Timestamp) -> bool {
         self.snoozed_until.is_some_and(|until| until > now)
     }
@@ -482,13 +507,20 @@ impl Capabilities {
                 auto_compact: false,
                 ..native
             },
-            AgentKind::Acp | AgentKind::Dsh => Self {
+            AgentKind::Acp => Self {
+                permission_modes: native.permission_modes,
+                questions: true,
+                attachments: native.attachments,
+                ..Self::default()
+            },
+            AgentKind::Dsh => Self {
                 permission_modes: native.permission_modes,
                 attachments: native.attachments,
                 ..Self::default()
             },
             AgentKind::Agy => Self {
                 permission_modes: native.permission_modes,
+                questions: true,
                 attachments: native.attachments,
                 compact: true,
                 ..Self::default()
@@ -500,7 +532,6 @@ impl Capabilities {
                 ..Self::default()
             },
             AgentKind::Opencode => Self {
-                questions: false,
                 rollback: false,
                 compact: false,
                 auto_compact: false,
@@ -820,11 +851,18 @@ mod tests {
                     ..native.clone()
                 },
             ),
-            (AgentKind::Acp, acp.clone()),
+            (
+                AgentKind::Acp,
+                Capabilities {
+                    questions: true,
+                    ..acp.clone()
+                },
+            ),
             (AgentKind::Dsh, acp.clone()),
             (
                 AgentKind::Agy,
                 Capabilities {
+                    questions: true,
                     compact: true,
                     ..acp.clone()
                 },
@@ -843,7 +881,7 @@ mod tests {
                     permission_modes: every_mode,
                     plan: true,
                     steer: true,
-                    questions: false,
+                    questions: true,
                     attachments: vec![File, Image],
                     reports_usage: true,
                     rollback: false,
