@@ -128,7 +128,7 @@ flowchart LR
 | | `s1_thread_handoff` | `t3_thread_handoff` | 关联环境开启 | M3 |
 
 - **线程内**：T3 的 `hiddenFromOutsideClients`，外部 MCP 客户端看不到。
-- **项目与环境的写操作**：照 T3 `writesEnvironment`，调用时要求调用线程有进行中的一轮（否则 `parent_not_active`），且为 Full access 与默认交互模式（否则 `capability_denied`）。`s1_project_clone` 只克隆，登记交给 `s1_project_create`。工具与界面走同一组 Daemon 函数：项目增删改用 `project.create` / `projects.createNew` / `project.update` / `project.remove` 背后的函数，`autoPull`、`defaultThreadEnvMode` 与环境偏好用 `settings.update`，评审导览用 `sourceControl.pullRequest.reviewGuide` / `generateReviewGuide`。
+- **项目与环境的写操作**：照 T3 `writesEnvironment`，调用时要求调用线程有进行中的一轮（否则 `parent_not_active`），且为 Full access 与默认交互模式（否则 `capability_denied`）。`s1_project_clone` 在提供非空 `trackedFolders` 时于克隆成功后登记项目，否则由 `s1_project_create` 登记。工具与界面走同一组 Daemon 函数：项目增删改用 `project.create` / `projects.createNew` / `project.update` / `project.remove` 背后的函数，`autoPull`、`defaultThreadEnvMode` 与环境偏好用 `settings.update`，评审导览用 `sourceControl.pullRequest.reviewGuide` / `generateReviewGuide`。
 - **项目与环境字段**：只暴露 s1code 有对应功能的字段。项目没有脚本、附加目录、图标、置顶、归档与改目录，`defaultModelSelection` 只有 `instanceId`；环境没有 `backgroundActivity` 与 `machine`，`environmentId` 固定为 `local`。
 - **工具发现**：照 T3 `McpToolExposure` 与 `registerToolCall`。`deferred` 会话直接列出 `orchestrator_capabilities`、`delegate_task`、`task_status`、`tool_search`，加上本会话搜到过的工具，搜到新工具后先发 `notifications/tools/list_changed` 再返回结果；`deferred-proxy` 会话固定列出这四个加 `tool_call`，搜索结果带 `inputSchema`，整份结果不超过 8,000 字节，放不下的只给名字与描述。搜索按 T3 计分（名字完全相同 100、名字包含 3、描述包含 1），最多 10 个，只在本会话能看到的工具里找；`tool_call` 走与直接调用相同的可见性与参数校验。没列出的工具照 T3 仍可直接调用。没有这个头的会话照旧列出全部可见工具，只是不列这两个；字节预算同样不计它们。头的取值未知时报错（T3 静默忽略）。搜到的工具记在会话凭证上，凭证吊销时一并清除，所以不需要 T3 的 256 会话上限。
 - **关联环境开启**：T3 的 `hiddenWhileLinksOff`。`environmentId` 参数在所有工具上一直都在，与 T3 一致。
@@ -441,7 +441,7 @@ T3 是 TypeScript + Effect，s1code 是 Rust。照搬的是 T3 的契约与行�
 - **M3**：关联环境与移交未实现，相关用例待功能上线后才能跑通。
 - **等待用户的后台任务**：T3 还把 `t3_background_wait`（含 `needsUserAction`）提供给 OpenCode 与 Cursor，ACP 只接受不带它的标记；s1code 只给 Claude（与开发用 Fake）。T3 会为「Needs you」发系统通知并记录标记时间以唤醒稍后提醒；s1code 对提问同样不发通知，也没有按输入唤醒稍后提醒，因此两者都未移植。
 - **shell 创建 PR 的自动关联**：只认 GitHub 的 `gh pr create` / `gh pr new`；T3 的 GitLab（`glab mr create` / `new`）与 TanStack Source（`src pr create` / `new`）不移植。命令按 `s1_protocol::shell::effective_words` 识别，所以 `rtk`、`nice` 等包装下的创建也算（T3 只认 `env`、`time`、`nohup`、`timeout`）；输出按行读取时容忍 `\r\n`。
-- **`workspaceStrategy.repositories`**：照 T3 公布，但 s1code 项目只有一个仓库，没有被跟踪的子仓库，参数被忽略。
+- **`workspaceStrategy.repositories`**：照 T3 公布，但工作树仍只为项目根目录的仓库创建，此参数暂不生效。
 - **未读引导的重投**：Claude 进程退出时，已写入但未被读取的引导（包括子任务完成唤醒）交回运行时，在下一轮作为新消息发送；这份暂存只在内存里，Daemon 重启会丢失。
 
 ### 13.2 待补齐的 T3 字段
@@ -452,7 +452,6 @@ T3 是 TypeScript + Effect，s1code 是 Rust。照搬的是 T3 的契约与行�
 | :--- | :--- | :--- |
 | `s1_project_create` | `createWorkspaceRootIfMissing` | 登记时创建不存在的目录 |
 | `s1_project_create`、`s1_project_update` | `scripts` | 项目 setup 与动作脚本 |
-| `s1_project_create`、`s1_project_update` | `trackedFolders` | 一个项目跟踪多个目录或仓库（同时让 `workspaceStrategy.repositories` 生效） |
 | `s1_project_create`、`s1_project_update` | `defaultModelSelection` 的 `model` 与 `options`（现在只认 `instanceId`） | 项目默认模型与推理档位，而不只是默认 Agent |
 | `s1_project_update` | `workspaceRoot` | 修改已登记项目的目录 |
 | `s1_project_update` | `projectIcon`、`faviconPath` | 项目图标 |

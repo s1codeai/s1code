@@ -105,6 +105,7 @@ pub(crate) struct Policy {
     agent: Option<InteractionMode>,
     agents: Value,
     pub cwd: PathBuf,
+    tracked_paths: Vec<Value>,
     pub mcp: String,
     grants: HashMap<String, Vec<Value>>,
     written: HashMap<String, Vec<Value>>,
@@ -119,6 +120,21 @@ impl Policy {
             agent: None,
             agents: Value::Null,
             cwd: config.cwd.clone(),
+            tracked_paths: config
+                .extra_roots
+                .iter()
+                .filter_map(|root| {
+                    let path = root.to_str()?;
+                    if path.contains(['*', '?']) {
+                        return None;
+                    }
+                    let resource = format!(
+                        "{}/*",
+                        path.trim_end_matches(['/', std::path::MAIN_SEPARATOR])
+                    );
+                    Some(rule("external_directory", &resource, "allow"))
+                })
+                .collect(),
             mcp: mcp_name(&config.thread_key),
             grants: HashMap::new(),
             written: HashMap::new(),
@@ -157,7 +173,8 @@ impl Policy {
     }
 
     pub fn rules(&self, grants: &[Value]) -> Vec<Value> {
-        let paths = agent_paths(&self.agents, agent_name(self.interaction), self.interaction);
+        let mut paths = agent_paths(&self.agents, agent_name(self.interaction), self.interaction);
+        paths.extend_from_slice(&self.tracked_paths);
         permissions(self.mode, self.interaction, grants, &paths, &self.mcp)
     }
 

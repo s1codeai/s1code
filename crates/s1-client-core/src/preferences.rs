@@ -24,6 +24,9 @@ impl Patch<ProjectSummary> for ProjectUpdateParams {
         if let Some(path) = &self.worktree_sparse_patterns_path {
             value.worktree_sparse_patterns_path.clone_from(path);
         }
+        if let Some(folders) = &self.tracked_folders {
+            value.tracked_folders.clone_from(folders);
+        }
     }
 }
 

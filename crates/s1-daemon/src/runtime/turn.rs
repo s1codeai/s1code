@@ -1,4 +1,31 @@
 use super::*;
+use s1_protocol::model::ProjectSummary;
+use s1_protocol::platform::canonicalize;
+
+fn session_extra_roots(project: &ProjectSummary, worktree_path: Option<&str>) -> Vec<PathBuf> {
+    if worktree_path.is_some() || project.is_scratch() || project.tracked_folders.is_empty() {
+        return Vec::new();
+    }
+    let Ok(root) = canonicalize(&project.workspace_root) else {
+        return Vec::new();
+    };
+    let mut seen = HashSet::new();
+    project
+        .tracked_folders
+        .iter()
+        .filter_map(|folder| {
+            let stored = PathBuf::from(&folder.path);
+            let real = canonicalize(&stored).ok()?;
+            (stored.is_absolute()
+                && real.is_dir()
+                && real.to_str().is_some()
+                && !real.starts_with(&root))
+            .then_some([stored, real])
+        })
+        .flatten()
+        .filter(|path| seen.insert(path.clone()))
+        .collect()
+}
 
 const CONTINUE_PROMPT: &str = "Continue where you left off. Your last turn was cut short, so a command or other action it started may have finished or may still be running. Before you repeat one that changes state, confirm it did not take effect and is not still running; if you cannot tell, say so instead of repeating it.";
 
@@ -329,7 +356,8 @@ impl Runtime {
         {
             return Err((RpcError::new(ErrorCode::ThreadBusy), SystemCode::AgentError));
         }
-        self.enter_workspace(&thread)?;
+        let project = self.enter_workspace(&thread)?;
+        let extra_roots = session_extra_roots(&project, thread.worktree_path.as_deref());
         let Some(spec) = self.shared.launcher.spec(&thread.agent_id) else {
             return Err((
                 RpcError::new(ErrorCode::AgentNotFound).with("agent_id", thread.agent_id),
@@ -348,12 +376,13 @@ impl Runtime {
         if let Some(conn) = &self.conn {
             if conn.agent_id == thread.agent_id
                 && conn.installation_revision == installation_revision
+                && conn.extra_roots == extra_roots
             {
                 return Ok(());
             }
             self.drop_conn(Some(LossCause::Exit));
         }
-        let mut config = self.session_config(&thread, spec.kind);
+        let mut config = self.session_config(&thread, spec.kind, extra_roots.clone());
         if config.mcp.is_some() {
             let has_forge = if let Some(engine) = self.shared.engine.upgrade() {
                 engine.github_repository(&thread.thread_id).await.is_some()
@@ -378,6 +407,7 @@ impl Runtime {
         self.conn = Some(Conn {
             installation_revision,
             agent_id: thread.agent_id.clone(),
+            extra_roots,
             steer: self
                 .shared
                 .launcher
@@ -391,10 +421,10 @@ impl Runtime {
         Ok(())
     }
 
-    pub(super) fn enter_workspace(
+    fn enter_workspace(
         &mut self,
         thread: &ThreadSummary,
-    ) -> Result<(), (RpcError, SystemCode)> {
+    ) -> Result<ProjectSummary, (RpcError, SystemCode)> {
         if thread.worktree_removed
             || thread
                 .worktree_path
@@ -406,15 +436,25 @@ impl Runtime {
                 SystemCode::AgentError,
             ));
         }
-        if let Some(path) = &thread.worktree_path {
-            self.cwd = PathBuf::from(path);
-        } else if let Ok(project) = self.store().project(&thread.project_id) {
-            self.cwd = PathBuf::from(project.workspace_root);
-        }
-        Ok(())
+        let project = self
+            .store()
+            .project(&thread.project_id)
+            .map_err(|error| (error.into(), SystemCode::AgentError))?;
+        self.cwd = PathBuf::from(
+            thread
+                .worktree_path
+                .as_deref()
+                .unwrap_or(&project.workspace_root),
+        );
+        Ok(project)
     }
 
-    pub(super) fn session_config(&self, thread: &ThreadSummary, kind: AgentKind) -> SessionConfig {
+    fn session_config(
+        &self,
+        thread: &ThreadSummary,
+        kind: AgentKind,
+        extra_roots: Vec<PathBuf>,
+    ) -> SessionConfig {
         let (mcp, instructions) = match self.shared.mcp.mount(thread, kind) {
             Some(mount) => (Some(mount.server), mount.instructions),
             None => (None, Vec::new()),
@@ -422,6 +462,7 @@ impl Runtime {
         SessionConfig {
             thread_key: self.thread_id.to_string(),
             cwd: self.cwd.clone(),
+            extra_roots,
             env: Env::new(),
             program: String::new(),
             args: Vec::new(),
@@ -850,4 +891,55 @@ pub(super) fn start_failure(agent_id: &str, error: &StartError) -> (RpcError, Sy
             .with("detail", error.to_string()),
         system,
     )
+}
+
+#[cfg(test)]
+mod tracked_folder_tests {
+    use super::*;
+    use s1_protocol::model::ProjectTrackedFolder;
+
+    #[test]
+    fn only_workspace_threads_get_existing_external_directories() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = canonicalize(dir.path()).unwrap();
+        let root = base.join("workspace");
+        let inside = root.join("inside");
+        let outside = base.join("workspace-sibling");
+        let file = base.join("file");
+        std::fs::create_dir_all(&inside).unwrap();
+        std::fs::create_dir(&outside).unwrap();
+        std::fs::write(&file, "").unwrap();
+        let paths = vec![outside.clone(), inside, base.join("missing"), file];
+        let expected = vec![outside.clone()];
+        #[cfg(unix)]
+        let (paths, expected) = {
+            let (mut paths, mut expected) = (paths, expected);
+            let alias = base.join("shared-link");
+            std::os::unix::fs::symlink(&outside, &alias).unwrap();
+            paths.insert(0, alias.clone());
+            expected.insert(0, alias);
+            (paths, expected)
+        };
+        let store = Store::open_in_memory().unwrap();
+        let project = store
+            .insert_project(
+                s1_protocol::ProjectId::new(),
+                root.to_str().unwrap(),
+                "Workspace",
+                None,
+                paths
+                    .into_iter()
+                    .map(|path| ProjectTrackedFolder {
+                        name: path.file_name().unwrap().to_str().unwrap().into(),
+                        path: path.to_str().unwrap().into(),
+                    })
+                    .collect(),
+                1,
+            )
+            .unwrap();
+        assert_eq!(session_extra_roots(&project, None), expected);
+        assert!(session_extra_roots(&project, Some("/worktree")).is_empty());
+        std::fs::remove_dir(&outside).unwrap();
+        assert!(session_extra_roots(&project, None).is_empty());
+    }
 }

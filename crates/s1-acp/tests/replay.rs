@@ -35,6 +35,74 @@ async fn handshake(agent: &mut AgentEnd, hello: Value, session: Value) {
 }
 
 #[tokio::test]
+async fn additional_directories_follow_agent_capabilities_on_session_setup() {
+    let recording = |text: &str| serde_json::from_str::<Value>(text).unwrap()["initialize"].clone();
+    let advertised = recording(include_str!("fixtures/opencode-turn.json"));
+    let mut load_only = advertised.clone();
+    load_only["agentCapabilities"]["sessionCapabilities"]
+        .as_object_mut()
+        .unwrap()
+        .remove("resume");
+    let agy = recording(include_str!("fixtures/agy-discovery.json"));
+    let dsh = recording(include_str!("fixtures/dsh-discovery.json"));
+    for (hello, profile, previous, method, supported) in [
+        (
+            advertised.clone(),
+            AcpProfile::generic(),
+            None,
+            "session/new",
+            true,
+        ),
+        (
+            advertised.clone(),
+            AcpProfile::generic(),
+            Some("previous"),
+            "session/resume",
+            true,
+        ),
+        (
+            load_only,
+            AcpProfile::generic(),
+            Some("previous"),
+            "session/load",
+            true,
+        ),
+        (
+            agy,
+            AcpProfile::agy(),
+            Some("previous"),
+            "session/resume",
+            false,
+        ),
+        (
+            dsh,
+            AcpProfile::dsh(),
+            Some("previous"),
+            "session/resume",
+            false,
+        ),
+    ] {
+        let (mut agent, w, r) = pipe();
+        let mut config = base_config();
+        config.extra_roots = vec![std::env::temp_dir().join("shared folder")];
+        config.resume = previous.map(str::to_owned);
+        let expected = supported.then(|| json!(config.extra_roots));
+        let (handle, ()) = tokio::join!(session::start_io(profile, config, w, r), async {
+            let initialize = agent.read().await;
+            respond(&mut agent, &initialize, hello).await;
+            let setup = agent.read().await;
+            assert_eq!(setup["method"], method);
+            assert_eq!(
+                setup["params"].get("additionalDirectories"),
+                expected.as_ref()
+            );
+            respond(&mut agent, &setup, json!({"sessionId":"current"})).await;
+        });
+        handle.unwrap();
+    }
+}
+
+#[tokio::test]
 async fn attachments_are_named_by_path_and_shown_only_as_media_the_agent_accepts() {
     let dir = tempfile::tempdir().unwrap();
     let saved = |kind, name: &str, mime: &str, bytes: &[u8]| {

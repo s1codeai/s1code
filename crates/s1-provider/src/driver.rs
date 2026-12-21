@@ -20,6 +20,7 @@ use crate::text::{TextError, TextRequest};
 pub struct SessionConfig {
     pub thread_key: String,
     pub cwd: PathBuf,
+    pub extra_roots: Vec<PathBuf>,
     pub env: Env,
     pub program: String,
     pub args: Vec<String>,
@@ -47,6 +48,7 @@ impl SessionConfig {
         Self {
             thread_key: thread_key.into(),
             cwd: cwd.into(),
+            extra_roots: Vec::new(),
             env: Env::new(),
             program: program.into(),
             args: Vec::new(),

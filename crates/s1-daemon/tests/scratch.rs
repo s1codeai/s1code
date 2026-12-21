@@ -151,6 +151,18 @@ async fn the_scratch_project_cannot_be_renamed_or_removed() {
         .unwrap_err();
     assert_eq!(renamed.code, ErrorCode::InvalidParams);
     assert_eq!(renamed.params["reason"], "scratch_project");
+    let tracked = h
+        .client
+        .request::<ProjectUpdate>(&ProjectUpdateParams {
+            project_id: project.project_id.clone(),
+            name: None,
+            default_agent_id: None,
+            worktree_sparse_patterns_path: None,
+            tracked_folders: Some(vec![]),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(tracked.params["reason"], "scratch_project");
     let removed = h
         .client
         .request::<ProjectRemove>(&ProjectRef {

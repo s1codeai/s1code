@@ -3,12 +3,13 @@ use s1_provider::canonicalize_async;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use s1_protocol::ops::{ProjectCreateNewParams, ProjectCreateNewResult, ProjectCreateParams};
+use s1_protocol::model::ProjectTrackedFolder;
+use s1_protocol::ops::{ProjectCreateNewParams, ProjectCreateNewResult};
 use s1_protocol::{ErrorCode, RpcError};
 use tokio::io::AsyncWriteExt;
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
-use super::Engine;
+use super::{Engine, projects::validate_tracked_folders};
 
 const ICON_COLORS: [&str; 15] = [
     "#dc2626", "#ea580c", "#d97706", "#16a34a", "#059669", "#0d9488", "#0891b2", "#0284c7",
@@ -41,7 +42,9 @@ impl Engine {
         let identity = tokio::fs::symlink_metadata(&root)
             .await
             .map_err(RpcError::internal)?;
-        let result = self.prepare_named_project(&root, &root_path, name).await;
+        let result = self
+            .prepare_named_project(&root, &root_path, name, params.tracked_folders)
+            .await;
         if result.is_err()
             && created
             && self
@@ -63,7 +66,9 @@ impl Engine {
         root: &Path,
         path: &str,
         name: &str,
+        tracked_folders: Vec<ProjectTrackedFolder>,
     ) -> Result<ProjectCreateNewResult, RpcError> {
+        let tracked_folders = validate_tracked_folders(path, tracked_folders)?;
         let git = self.git_at(root);
         git.initialize_project().await?;
         tokio::fs::create_dir(root.join("assets"))
@@ -76,12 +81,7 @@ impl Engine {
         write_scaffold_file(&root.join("assets/icon.svg"), &icon_svg(name)).await?;
         let commit_error = git.commit_project_scaffold().await?;
         let project = self
-            .create_project(ProjectCreateParams {
-                workspace_root: path.to_owned(),
-                name: Some(name.to_owned()),
-                default_agent_id: None,
-                tracked_folders: Vec::new(),
-            })
+            .create_workspace_project(path.to_owned(), name, None, tracked_folders)
             .await?;
         Ok(ProjectCreateNewResult {
             project_id: project.project_id,
