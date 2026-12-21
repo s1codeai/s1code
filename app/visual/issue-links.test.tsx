@@ -54,11 +54,11 @@ for (const locale of ["en", "zh-CN"]) {
     expect(app.texts().filter((line) => line.includes("Latest observation")).length).toBe(1);
     await app.screenshot(`app/shots/issue-links-after-${locale}.png`);
     await app.press("id:issue-refresh");
-    await app.waitFor("id:issue-refresh-failed");
+    await app.waitFor("id:issue-refresh-note");
     await app.waitFor("text:Original report");
     await app.waitFor("text:Latest observation");
     await app.press("id:issue-refresh");
-    await app.waitFor("id:issue-refresh-failed", { state: "gone" });
+    await app.waitFor("id:issue-refresh-note", { state: "gone" });
     await app.waitFor("id:issue-load-older");
     await app.waitFor("text:Original report", { state: "gone" });
     if (locale === "en") {

@@ -17,7 +17,8 @@ import { Kbd } from "../../ui/Kbd";
 import { PageTabs } from "../../ui/PageTabs";
 import { PanelBar } from "../../ui/PanelBar";
 import { RefreshButton } from "../../ui/RefreshButton";
-import { SkeletonBar, SkeletonIcon } from "../../ui/Skeleton";
+import { SkeletonBar } from "../../ui/Skeleton";
+import { delayedSkeleton, ReadFailure, ReadSkeleton } from "./ReadStates";
 import { Icon } from "../../ui/Icon";
 import { Pressable } from "../../ui/Pressable";
 import { Tip } from "../../ui/Tip";
@@ -154,24 +155,6 @@ export function usePullRequestRead(source: () => string | null, load: (key: stri
 
 }
 
-function PullRequestSkeleton(props: { timeline?: boolean }) {
-  return <View class="gap-1" testID="pr-loading">
-    <Each of={[36, 52, 45, 61, 38]} key={(width) => width}>
-      {(width) => <View class="h-7 flex-row items-center gap-1.5">
-        <If when={props.timeline}><SkeletonIcon /></If>
-        <View class="h-2" style={{ width: `${width()}%` }}><SkeletonBar class="h-2 w-full" /></View>
-      </View>}
-    </Each>
-  </View>;
-}
-
-function ReadFailure(props: { message: string; canRetry: boolean; retry: () => void }) {
-  return <View class="min-h-7 flex-row items-center gap-2">
-    <Txt tone="3" size="small" shrink>{props.message}</Txt>
-    <If when={props.canRetry}><Button size="small" variant="outline" label={t("forge.retry")} onPress={props.retry} /></If>
-  </View>;
-}
-
 const patchCache = new Map<string, string>();
 
 function PullRequestPatch(props: {
@@ -219,7 +202,7 @@ function PullRequestPatch(props: {
   return (
     <If when={patch()} else={
       <View class="px-3 py-2">
-        <If when={data.error() || !props.online} else={<PullRequestSkeleton />}>
+        <If when={data.error() || !props.online} else={<ReadSkeleton />}>
           <ReadFailure message={props.online ? t("pr.loadFailed") : t("pr.offline")} canRetry={props.online} retry={() => data.refetch()} />
         </If>
       </View>
@@ -242,12 +225,7 @@ export function PullRequestDetail(props: DetailProps) {
     selectSection(props.scopeKey, "changes");
   };
   const online = () => isOnline(props.target.envId);
-  const generation = signal(0);
-  watch(online, (connected) => { if (!connected) generation.update((value) => value + 1); });
-  const key = computed(() => {
-    if (!online()) return null;
-    return generation() ? JSON.stringify([props.readKey(), generation()]) : props.readKey();
-  });
+  const key = computed(() => online() ? props.readKey() : null);
   const identity = computed(() => JSON.stringify([props.scopeKey, props.target.projectId]));
   const data = usePullRequestRead(key, (id) => props.read("description", undefined, id), identity);
   const panel = () => data()?.panel ?? undefined;
@@ -256,7 +234,7 @@ export function PullRequestDetail(props: DetailProps) {
   const writer = useGuideWriter(props, readKey, () => tab() === "guide");
   const pinned = signal<string | null>(null);
   const codeKey = computed(() => pinned() ? JSON.stringify([identity(), pinned(), panel()?.baseBranch]) : null);
-  const activityKey = computed(() => online() ? JSON.stringify([identity(), generation()]) : null);
+  const activityKey = computed(() => online() ? identity() : null);
   const rejected = signal(false);
   const loadHead = signal(false);
   const watchedChange = signal<string | null>(null);
@@ -359,13 +337,7 @@ export function PullRequestDetail(props: DetailProps) {
   const checksOpen = () => checksOverride() ?? (failing() || sectionOf(props.scopeKey) === "checks");
   const stackOpen = signal(true);
   const checkScroll = pending();
-  const skeletonTimer = pending();
-  const showSkeleton = signal(false);
-  watch(() => Boolean(online() && (data.loading() || review.activity.loading())), (loading) => {
-    showSkeleton.set(false);
-    if (loading) skeletonTimer.after(150, () => showSkeleton.set(true));
-    return skeletonTimer.cancel;
-  });
+  const showSkeleton = delayedSkeleton(() => Boolean(online() && (data.loading() || review.activity.loading())));
   let section: ViewRef | undefined;
   let scroller: ScrollRef | undefined;
   let scrollY = 0;
@@ -553,7 +525,7 @@ export function PullRequestDetail(props: DetailProps) {
           class="min-h-0 flex-1" contentClass="gap-2 px-3 py-2">
           <If when={tab() === "summary"} else={
             <If when={review.activityValue()} else={
-              <If when={review.activity.error() || !online()} else={<If when={showSkeleton()}><PullRequestSkeleton timeline /></If>}>
+              <If when={review.activity.error() || !online()} else={<If when={showSkeleton()}><ReadSkeleton timeline /></If>}>
                 <ReadFailure message={online() ? t("pr.loadFailed") : t("pr.offline")} canRetry={online()} retry={() => review.activity.refetch()} />
               </If>
             }>
@@ -569,7 +541,7 @@ export function PullRequestDetail(props: DetailProps) {
               </View>
             </If>
             <If when={panel()} else={
-              <If when={data.error() || !online()} else={<If when={showSkeleton()}><PullRequestSkeleton /></If>}>
+              <If when={data.error() || !online()} else={<If when={showSkeleton()}><ReadSkeleton /></If>}>
                 <ReadFailure message={unavailable()} canRetry={online()} retry={() => refresh()} />
               </If>
             }>
