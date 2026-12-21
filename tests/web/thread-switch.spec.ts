@@ -61,7 +61,13 @@ test("sidebar counts slide and fade as a unit without moving the label", async (
     await expect(button).toHaveAttribute("data-animated-opacity", "true");
     await expect(note).toBeVisible();
     expect(await name.boundingBox()).toEqual(before);
+    await button.evaluate((node) => {
+      node.removeAttribute("data-animated-transform");
+      node.removeAttribute("data-animated-opacity");
+    });
     await button.click();
+    await expect(button).toHaveAttribute("data-animated-transform", "true");
+    await expect(button).toHaveAttribute("data-animated-opacity", "true");
     await expect(note).toHaveCount(0);
     expect(await name.boundingBox()).toEqual(before);
   };
