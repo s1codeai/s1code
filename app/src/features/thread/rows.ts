@@ -358,10 +358,13 @@ function settled(
   if (outcome) shown.add(outcome);
   for (const [index, item] of items.entries()) {
     if (item.kind === "htmlRender" || item.kind === "sentMessage" || item.kind === "proposedPlan" || compaction(item)) shown.add(item);
-    if (item.kind === "htmlRender" || hasImage(item)) {
+    if (item.kind === "htmlRender") {
       const before = items[index - 1], after = items[index + 1];
       if (before?.kind === "agentMsg") shown.add(before);
       if (after?.kind === "agentMsg") shown.add(after);
+    } else if (hasImage(item)) {
+      const before = items.findLast((entry, at) => at < index && entry.kind === "agentMsg");
+      if (before) shown.add(before);
     }
   }
   const work = items.filter(i => !shown.has(i));

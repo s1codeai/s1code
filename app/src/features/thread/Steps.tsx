@@ -1,5 +1,6 @@
 import { Button } from "../../ui/Button";
-import { ImagePreview } from "../../ui/ImagePreview";
+import { ImagePreview, LargeImage } from "../../ui/ImagePreview";
+import type { ReaderPage } from "../../ui/Result";
 import { computed, Image, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatDuration, formatElapsed, joinParts, tn } from "../../i18n/format";
@@ -10,7 +11,7 @@ import { MessageAttachments } from "../composer/Attachments";
 import { AgentLogo } from "../../ui/AgentLogo";
 import { modelName } from "../../store/models";
 import { agentOf, approvals, approvalsFor, rootOf } from "../../store/session";
-import { chatImage } from "../../store/images";
+import { chatImage, type ImageTarget } from "../../store/images";
 import type { ContextResetReason, ItemView, ModelSelectionView, PlanEntryStatus } from "../../store/types";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
@@ -153,33 +154,83 @@ function ReadResult(props: { value: ItemView }) {
   );
 }
 
-type ImageSource = { path: string } | { itemId: string; index: number; updatedAt: number };
+type ImageSource = { itemId: string } | { itemId: string; index: number; updatedAt: number };
+type ImageEntry = { key: string; label: string; description?: string; source: ImageSource };
 
-function OutputImage(props: { source: ImageSource; label: string; description?: string; testID: string; thumbnail?: boolean }) {
-  const scope = ThreadScopeContext();
-  const { src } = chatImage(() => {
-    const threadId = scope.threadId();
-    const envId = scope.envId();
-    if (!threadId || !envId) return null;
-    const source = props.source;
-    return "path" in source ? { kind: "workspace", envId, threadId, path: source.path }
-      : { kind: "tool", envId, threadId, ...source };
+const THUMB_HEIGHT = 112;
+
+function imageTarget(source: ImageSource, envId: string | null, threadId: string | null): ImageTarget | null {
+  if (!threadId || !envId) return null;
+  return "index" in source ? { kind: "tool", envId, threadId, ...source } : { kind: "viewed", envId, threadId, itemId: source.itemId };
+}
+
+function imageEntries(items: ItemView[]): ImageEntry[] {
+  return items.flatMap(({ itemId, updatedAt, images, viewedImage }) => [
+    ...(viewedImage ? [{ key: `${itemId}:viewed`, label: viewedImage, source: { itemId } }] : []),
+    ...images.map((image, index) => ({
+      key: `${itemId}:${index}`,
+      label: t("detail.toolOutputImageNumber", { index: index + 1 }),
+      description: image.mimeType,
+      source: { itemId, index, updatedAt },
+    })),
+  ]);
+}
+
+function GalleryImage(props: { target: ImageTarget | null; name: string; area?: { width: number; height: number } }) {
+  const { src } = chatImage(() => props.target);
+  return (
+    <If when={src()} else={<View class="h-full w-full bg-surface-1" />}>
+      {(url) => (
+        <If when={props.area} else={<Image src={url()} role="image" accessibilityLabel={props.name} class="h-full w-full object-cover" />}>
+          {(area) => <LargeImage src={url()} name={props.name} area={area()} />}
+        </If>
+      )}
+    </If>
+  );
+}
+
+function turnGallery(scope: ReturnType<typeof ThreadScopeContext>, turnId: string | undefined): ReaderPage[] {
+  if (!turnId) return [];
+  const envId = scope.envId();
+  const threadId = scope.threadId();
+  const { ids, item: layout } = scope.rowItems();
+  const items = ids.flatMap((id) => {
+    const value = layout(id);
+    const full = value && value.turnId === turnId && hasImage(value) ? scope.item(id) : undefined;
+    return full ? [full] : [];
   });
+  return imageEntries(items).map((entry) => {
+    const target = imageTarget(entry.source, envId, threadId);
+    return {
+      key: entry.key,
+      title: entry.label,
+      render: (area) => <GalleryImage target={target} name={entry.label} area={area()} />,
+      thumb: () => <GalleryImage target={target} name={entry.label} />,
+    };
+  });
+}
 
+function OutputImage(props: { entry: ImageEntry; testID: string; thumbnail?: boolean; gallery?: () => { start: number; list: ReaderPage[] } | undefined }) {
+  const scope = ThreadScopeContext();
+  const { src } = chatImage(() => imageTarget(props.entry.source, scope.envId(), scope.threadId()));
+  const ratio = signal(4 / 3);
   return (
     <View
       class="min-w-0 justify-center"
-      classList={{ "h-[120px] w-[168px] shrink-0 rounded-(--radius-box) bg-surface-1 p-2": props.thumbnail === true, "h-[256px] w-full": !props.thumbnail }}
+      classList={{ "shrink-0 rounded-(--radius-glyph) shadow-md": props.thumbnail === true, "h-[256px] w-full": !props.thumbnail }}
+      style={props.thumbnail ? { height: THUMB_HEIGHT, width: Math.round(THUMB_HEIGHT * ratio()) } : undefined}
     >
-      <ImagePreview src={src()} name={props.label} testID={scopedTestId(scope, props.testID)} fill>
+      <ImagePreview src={src()} name={props.entry.label} testID={scopedTestId(scope, props.testID)} fill gallery={props.gallery}>
         {(image) => (
           <Image
             testID={scopedTestId(scope, props.testID)}
             src={image()}
             role="image"
-            accessibilityLabel={props.label}
-            accessibilityDescription={props.description}
-            class="h-full w-full rounded-(--radius-glyph) object-contain"
+            accessibilityLabel={props.entry.label}
+            accessibilityDescription={props.entry.description}
+            onLoad={({ size }) => { if (size.width > 0 && size.height > 0) ratio.set(Math.min(3, Math.max(0.5, size.width / size.height))); }}
+            class="h-full w-full rounded-(--radius-glyph)"
+            classList={{ "object-cover": props.thumbnail === true, "object-contain": !props.thumbnail }}
           />
         )}
       </ImagePreview>
@@ -187,53 +238,47 @@ function OutputImage(props: { source: ImageSource; label: string; description?: 
   );
 }
 
-function ViewedImage(props: { path: string; thumbnail?: boolean }) {
+function ViewedImage(props: { itemId: string; path: string }) {
+  return <OutputImage entry={{ key: `${props.itemId}:viewed`, label: props.path, source: { itemId: props.itemId } }} testID="viewed-image" />;
+}
+
+function ImageStrip(props: { entries: ImageEntry[]; testID: string; gallery: () => ReaderPage[] }) {
+  const open = (key: string) => () => {
+    const list = props.gallery();
+    const start = list.findIndex((page) => page.key === key);
+    return start < 0 ? undefined : { start, list };
+  };
   return (
-    <OutputImage
-      source={{ path: props.path }}
-      label={props.path}
-      testID={props.thumbnail ? "viewed-image-thumbnail" : "viewed-image"}
-      thumbnail={props.thumbnail}
-    />
+    <Scroll horizontal class="mt-1 w-full" contentClass="flex-row gap-2 px-1 pb-2 pt-0.5" scrollbar={false}>
+      <Each of={props.entries} key={(entry) => entry.key}>
+        {(entry) => <OutputImage entry={entry()} testID={props.testID} thumbnail gallery={open(entry().key)} />}
+      </Each>
+    </Scroll>
   );
 }
 
 function FoldedImages(props: { items: ItemView[]; rowKey: string }) {
   const scope = ThreadScopeContext();
-  const paths = computed(() => [...new Set(props.items.flatMap(item => item.viewedImage ? [item.viewedImage] : []))]);
-  const sources = computed(() => props.items.flatMap(({ itemId, updatedAt, images }) =>
-    images.map((image, index) => ({ itemId, updatedAt, index, mimeType: image.mimeType }))));
+  const viewed = computed(() => imageEntries(props.items.map((item) => ({ ...item, images: [] }))));
+  const outputs = computed(() => imageEntries(props.items.map((item) => ({ ...item, viewedImage: undefined }))));
+  const gallery = () => turnGallery(scope, props.items[0]?.turnId);
   const key = () => `images:${props.rowKey}`;
   const open = () => isExpanded(scope.threadId(), key());
   return (
     <>
-      <If when={paths().length > 0}>
-        <Scroll horizontal class="mt-1 max-h-[160px] w-full" contentClass="flex-row gap-2" scrollbar={false}>
-          <Each of={paths()}>{(path) => <ViewedImage path={path()} thumbnail />}</Each>
-        </Scroll>
+      <If when={viewed().length > 0}>
+        <ImageStrip entries={viewed()} testID="viewed-image-thumbnail" gallery={gallery} />
       </If>
-      <If when={sources().length > 0}>
+      <If when={outputs().length > 0}>
         <StepLine
           testID={scopedTestId(scope, "tool-images-toggle")}
-          text={{ verb: tn("detail.toolImages", sources().length), live: false, expandable: true }}
+          text={{ verb: tn("detail.toolImages", outputs().length), live: false, expandable: true }}
           disclosure
           open={open()}
           onToggle={() => toggleExpanded(scope.threadId(), key())}
         />
         <If when={open()}>
-          <Scroll horizontal class="mt-1 max-h-[160px] w-full" contentClass="flex-row gap-2" scrollbar={false}>
-            <Each of={sources()} key="index">
-              {(source, index) => (
-                <OutputImage
-                  source={source()}
-                  label={t("detail.toolOutputImageNumber", { index: index() + 1 })}
-                  description={source().mimeType}
-                  testID="tool-image-thumbnail"
-                  thumbnail
-                />
-              )}
-            </Each>
-          </Scroll>
+          <ImageStrip entries={outputs()} testID="tool-image-thumbnail" gallery={gallery} />
         </If>
       </If>
     </>
@@ -287,11 +332,12 @@ function GenericDetail(props: { value: ItemView }) {
           <Each of={props.value.images} key="index">
             {(image, index) => (
               <OutputImage
-                source={{ itemId: props.value.itemId, index: index(), updatedAt: props.value.updatedAt }}
-                label={props.value.images.length === 1
-                  ? t("detail.toolOutputImage")
-                  : t("detail.toolOutputImageNumber", { index: index() + 1 })}
-                description={image().mimeType}
+                entry={{
+                  key: `${props.value.itemId}:${index()}`,
+                  source: { itemId: props.value.itemId, index: index(), updatedAt: props.value.updatedAt },
+                  label: props.value.images.length === 1 ? t("detail.toolOutputImage") : t("detail.toolOutputImageNumber", { index: index() + 1 }),
+                  description: image().mimeType,
+                }}
                 testID="tool-output-image"
               />
             )}
@@ -386,7 +432,7 @@ export function StepDetail(props: { value: ItemView; withCommand?: boolean }) {
             onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread())} resolveImage={threadImageResolver(scope.envId(), scope.threadId())} />
         </If>
         <If when={kind() === "plan"}><DetailFrame testID="tool-tasks"><PlanList value={props.value} table /></DetailFrame></If>
-        <If when={props.value.viewedImage}>{(path) => <ViewedImage path={path()} />}</If>
+        <If when={props.value.viewedImage}>{(path) => <ViewedImage itemId={props.value.itemId} path={path()} />}</If>
         <If when={kind() === "readSearch" && (props.value.preview || props.value.locations.length > 0)}>
           <ReadResult value={props.value} />
         </If>

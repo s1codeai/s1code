@@ -570,3 +570,30 @@ test("a standalone HTML result keeps its list slot without an empty work summary
     expect(done.map(row => row.key)).toEqual(live.slice(0, -1).map(row => row.key));
   }
 });
+
+test("a folded turn keeps each image after the message that preceded it", () => {
+  const items = new Map<string, ItemView>();
+  const add = (itemId: string, kind: ItemView["kind"], extra: Partial<ItemView> = {}) => {
+    items.set(itemId, { kind, itemId, turnId: "t", status: "completed", ...extra } as ItemView);
+    return itemId;
+  };
+  const ids = [
+    add("prompt", "userMsg"),
+    add("first", "agentMsg"),
+    add("shoot", "execCommand"),
+    add("look", "readSearch", { viewedImage: "shot.png" }),
+    add("second", "agentMsg"),
+    add("edit", "editDiff"),
+    add("again", "readSearch", { viewedImage: "shot.png" }),
+    add("build", "execCommand"),
+    add("answer", "agentMsg"),
+  ];
+  const turns = [{ turnId: "t", startedAt: 0, endedAt: 100 } as TurnView];
+  const rows = buildRows({ ids, turns, item: (id: string) => items.get(id), isToggled: () => false });
+  const label = (row: (typeof rows)[number]) => {
+    if (row.kind === "media") return `media:${row.itemIds.join(",")}`;
+    return row.kind === "text" ? `text:${row.itemId}` : row.kind;
+  };
+  expect(rows.map(label))
+    .toEqual(["bubble", "worked", "text:first", "media:look", "text:second", "media:again", "text:answer"]);
+});

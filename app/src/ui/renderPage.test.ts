@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { clampHeight, mermaidDocument, readFrameQuote, readHeight, renderDocument, RENDER_POLICY } from "./renderPage";
+import { clampHeight, mermaidDocument, readFrameQuote, readHeight, readWheel, renderDocument, RENDER_POLICY } from "./renderPage";
 
 test("interactive results may offer bounded plain text but cannot issue actions", () => {
   expect(readFrameQuote('{"quote":"Width: 225 px"}')).toBe("Width: 225 px");
@@ -43,4 +43,13 @@ test("the frame accepts nothing but a height and clamps it", () => {
   expect(clampHeight(120.2)).toBe(121);
   expect(clampHeight(1e9, 20_000)).toBe(20_000);
   expect(clampHeight(5000, 20_000)).toBe(5000);
+});
+
+test("the frame forwards a bounded wheel delta and nothing else", () => {
+  expect(readWheel(JSON.stringify({ wheel: 42 }))).toBe(42);
+  expect(readWheel(JSON.stringify({ wheel: -90000 }))).toBe(-4000);
+  expect(readWheel(JSON.stringify({ wheel: 0 }))).toBeNull();
+  expect(readWheel(JSON.stringify({ wheel: "1" }))).toBeNull();
+  expect(readWheel(JSON.stringify({ wheel: 1, height: 2 }))).toBeNull();
+  expect(renderDocument("<p>x</p>", "dark", { watch: true })).toContain("{passive:false}");
 });

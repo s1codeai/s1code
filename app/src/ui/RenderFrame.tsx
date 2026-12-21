@@ -1,6 +1,6 @@
-import { cleanup, computed, resource, signal, View, WebView, type JSX } from "nsh";
+import { cleanup, computed, context, resource, signal, View, WebView, type JSX } from "nsh";
 import { watch } from "../lib/reactive";
-import { clampHeight, readFrameQuote, readHeight } from "./renderPage";
+import { clampHeight, readFrameQuote, readHeight, readWheel } from "./renderPage";
 
 const UNAVAILABLE = "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM";
 
@@ -18,7 +18,10 @@ export type RenderFrameProps = {
   onQuoteChange?: (text: string | null) => void;
 };
 
+export const ScrollChain = context<((delta: number) => void) | null>(null);
+
 export function RenderFrame(props: RenderFrameProps) {
+  const chain = ScrollChain();
   const engine = resource(() => WebView.available());
   const missing = signal(false);
   const measured = signal<number | null>(null);
@@ -33,6 +36,11 @@ export function RenderFrame(props: RenderFrameProps) {
     if (data.length > 24_600) return;
     if (data === "s1-hover-in" || data === "s1-hover-out") {
       props.onHoverChange?.(data === "s1-hover-in");
+      return;
+    }
+    const wheel = readWheel(data);
+    if (wheel !== null) {
+      chain?.(wheel);
       return;
     }
     const height = readHeight(data);

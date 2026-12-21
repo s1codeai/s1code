@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use s1_protocol::ids::ThreadId;
 use s1_protocol::model::GitStatus;
 use s1_protocol::ops::{
-    ThreadRef, ToolOutputImageParams, WorkspaceFileContent, WorkspaceFileParams,
+    ThreadRef, ToolOutputImageParams, ViewedImageParams, WorkspaceFileContent, WorkspaceFileParams,
     WorkspaceImageContent,
 };
 use s1_protocol::terminal::{TerminalOpenParams, TerminalSummary, TerminalWriteParams};
@@ -153,6 +153,27 @@ impl Engine {
     ) -> Result<WorkspaceImageContent, RpcError> {
         let root = self.thread_workspace(&params.thread_id)?;
         crate::workbench::files::read_image(&root, &params.path)
+    }
+
+    pub(crate) fn read_viewed_image(
+        &self,
+        params: &ViewedImageParams,
+    ) -> Result<WorkspaceImageContent, RpcError> {
+        if let Some(image) = self
+            .store()
+            .viewed_image(&params.thread_id, &params.item_id)?
+        {
+            return Ok(image.into());
+        }
+        let item = self.store().item(&params.thread_id, &params.item_id)?;
+        let path = item
+            .as_ref()
+            .and_then(s1_protocol::item::Item::viewed_image)
+            .ok_or_else(|| RpcError::not_found("viewed image", &params.item_id))?;
+        self.read_workspace_image(&WorkspaceFileParams {
+            thread_id: params.thread_id.clone(),
+            path: path.to_owned(),
+        })
     }
 
     pub(crate) fn read_tool_output_image(

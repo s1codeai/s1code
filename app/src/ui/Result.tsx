@@ -3,13 +3,15 @@ import { t } from "nsh/i18n";
 import { nextFrame, pending } from "../lib/timers";
 import { watch } from "../lib/reactive";
 import { IconButton } from "./IconButton";
+import { Pressable } from "./Pressable";
 import { floating } from "./styles";
 import { Txt } from "./Txt";
 import { scrollbarTheme } from "./scrollbar";
 
 type Area = { width: number; height: number };
 type Preview = (size: () => Area) => JSX.Element;
-type Reader = { title: string; testID: string; render: Preview; image?: boolean; trigger?: ViewRef; remove?: () => void };
+export type ReaderPage = { key: string; title: string; render: Preview; thumb: () => JSX.Element };
+type Reader = { title: string; testID: string; render: Preview; image?: boolean; trigger?: ViewRef; remove?: () => void; pages?: { start: number; list: ReaderPage[] } };
 
 export type ResultFormat = "code" | "table" | "mermaid" | "command" | "output" | "diff" | "text" | "html" | "image";
 
@@ -53,15 +55,29 @@ export function dismissResult() {
 
 function ReaderView(props: { reader: Reader; close: () => void }) {
   const area = signal<Area>({ width: 0, height: 0 });
+  const pages = () => props.reader.pages?.list ?? [];
+  const index = signal(props.reader.pages?.start ?? 0);
+  const page = () => pages()[index()];
+  const title = () => page()?.title ?? props.reader.title;
+  const render = () => page()?.render ?? props.reader.render;
+  const turn = (step: number) => {
+    const next = index() + step;
+    if (next >= 0 && next < pages().length) index.set(next);
+  };
   let closeButton: ViewRef | undefined;
   nextFrame(() => closeButton?.focus());
   keymap.bind("escape", props.close, { when: "always", overFocused: true });
+  keymap.bind("arrowleft", () => turn(-1), { when: "always", overFocused: true });
+  keymap.bind("arrowright", () => turn(1), { when: "always", overFocused: true });
   return (
     <View testID={props.reader.testID} class="absolute inset-0 z-30 overflow-hidden bg-background"
       onTouchStart={event => event.stopPropagation()}>
       <View class="absolute inset-0" testID="result-backdrop" focusable={false} onPress={props.close} />
       <View style={{ pointerEvents: "box-none" }} class="h-11 shrink-0 flex-row items-center gap-2 pl-4 pr-2">
-        <View class="flex-1 pointer-events-none"><Txt size="small" tone="3" lines={1} middle>{props.reader.title}</Txt></View>
+        <View class="flex-1 pointer-events-none"><Txt size="small" tone="3" lines={1} middle>{title()}</Txt></View>
+        <If when={pages().length > 1}>
+          <View class="pointer-events-none pr-1"><Txt testID="result-page" size="small" tone="4" tabular>{t("result.page", { index: index() + 1, count: pages().length })}</Txt></View>
+        </If>
         <If when={props.reader.remove}>
           {(remove) => <IconButton icon="trash" size={28} label={t("result.remove")} testID="result-remove"
             onPress={() => { props.close(); remove()(); }} />}
@@ -69,18 +85,45 @@ function ReaderView(props: { reader: Reader; close: () => void }) {
         <IconButton icon="close" size={28} label={t("common.close")} onPress={props.close}
           testID="dialog-close" buttonRef={button => { closeButton = button; }} />
       </View>
-      <View class="mx-4 mb-4 min-h-0 flex-1 items-center justify-center"
-        style={{ pointerEvents: "box-none" }} onLayout={({ bounds }) => area.set(bounds.size)}>
-        <If when={area().height > 0 && area().width > 0}>
-          <If when={props.reader.image} else={
-            <Scroll scrollbar={scrollbarTheme} testID="result-subject" maximumZoomScale={4} smoothWheel class="max-h-full min-h-0 w-full shrink" contentClass="w-full">
-              {props.reader.render(area)}
-            </Scroll>
-          }>
-            {props.reader.render(area)}
+      <View class="mb-4 min-h-0 flex-1 flex-row items-center" style={{ pointerEvents: "box-none" }}>
+        <View class="w-14 shrink-0 items-center" style={{ pointerEvents: "box-none" }}>
+          <If when={pages().length > 1}>
+            <IconButton icon="chevron-left" size={28} label={t("result.previous")} testID="result-previous"
+              disabled={index() === 0} onPress={() => turn(-1)} />
           </If>
-        </If>
+        </View>
+        <View class="h-full min-h-0 min-w-0 flex-1 items-center justify-center"
+          style={{ pointerEvents: "box-none" }} onLayout={({ bounds }) => area.set(bounds.size)}>
+          <If when={area().height > 0 && area().width > 0}>
+            <If when={props.reader.image} else={
+              <Scroll scrollbar={scrollbarTheme} testID="result-subject" maximumZoomScale={4} smoothWheel class="max-h-full min-h-0 w-full shrink" contentClass="w-full">
+                {render()(area)}
+              </Scroll>
+            }>
+              {render()(area)}
+            </If>
+          </If>
+        </View>
+        <View class="w-14 shrink-0 items-center" style={{ pointerEvents: "box-none" }}>
+          <If when={pages().length > 1}>
+            <IconButton icon="chevron-right" size={28} label={t("result.next")} testID="result-next"
+              disabled={index() === pages().length - 1} onPress={() => turn(1)} />
+          </If>
+        </View>
       </View>
+      <If when={pages().length > 1}>
+        <View class="mb-4 h-11 shrink-0 flex-row justify-center gap-1.5 px-4" style={{ pointerEvents: "box-none" }} testID="result-pages">
+          <Each of={pages()} key="index">
+            {(entry, at) => (
+              <Pressable label={entry().title} shape="inline" testID={`result-page-${at()}`} onPress={() => index.set(at())}>
+                <View class="h-11 w-16 overflow-hidden rounded-(--radius-glyph)" classList={{ "opacity-40": at() !== index() }}>
+                  {entry().thumb()}
+                </View>
+              </Pressable>
+            )}
+          </Each>
+        </View>
+      </If>
     </View>
   );
 }

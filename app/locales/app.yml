@@ -4470,13 +4470,17 @@ s1tool.sentence:
   en: "%{verb} %{object}"
   zh-CN: "%{verb}%{object}"
 
-rewind.entry:
-  en: "Edit from here"
-  zh-CN: "从这里编辑"
+rewind.menu:
+  en: "Rewind to before this message"
+  zh-CN: "回退到这条消息之前"
 
-rewind.inProgress:
-  en: "Rewinding conversation"
-  zh-CN: "正在回退对话"
+edit.message:
+  en: "Edit"
+  zh-CN: "编辑"
+
+edit.sendsNew:
+  en: "Sends as a new message"
+  zh-CN: "将作为新消息发送"
 
 rewind.title:
   en: "Edit from here?"
@@ -10829,6 +10833,15 @@ detail.toolImages.other:
 result.enlarge:
   en: Enlarge
   zh-CN: 放大
+result.page:
+  en: "%{index} / %{count}"
+  zh-CN: "%{index} / %{count}"
+result.previous:
+  en: Previous
+  zh-CN: 上一张
+result.next:
+  en: Next
+  zh-CN: 下一张
 result.command:
   en: Command
   zh-CN: 命令
