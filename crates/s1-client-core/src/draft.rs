@@ -237,7 +237,9 @@ impl DraftStore {
                 if owner != &key || !positions.iter().any(|(id, _)| id == &item.id) {
                     return true;
                 }
-                draft.attachments.push(item.clone());
+                if !draft.attachments.iter().any(|file| file.id == item.id) {
+                    draft.attachments.push(item.clone());
+                }
                 false
             });
             draft.position_attachments(positions);
@@ -341,6 +343,45 @@ impl Draft {
         draft
     }
 
+    pub fn from_sent(
+        text: String,
+        context: Option<MessageContext>,
+        attachments: Vec<Attachment>,
+    ) -> Self {
+        if attachments.is_empty() {
+            return Self::from_message(text, context);
+        }
+        let mut body = String::new();
+        let mut cursor = 0;
+        let mut offset = 0;
+        let mut positions = Vec::new();
+        if let Some(context) = &context {
+            for reference in references(&text) {
+                let Some(id) = context
+                    .records
+                    .iter()
+                    .find(|record| record.context_id() == reference.context_id)
+                    .and_then(ContextRecord::attachment_id)
+                else {
+                    continue;
+                };
+                if !attachments.iter().any(|file| file.id == id) {
+                    continue;
+                }
+                let before = &text[cursor..reference.range.start];
+                body.push_str(before);
+                offset += before.encode_utf16().count() as u32;
+                positions.push((id.to_owned(), offset));
+                cursor = reference.range.end;
+            }
+        }
+        body.push_str(&text[cursor..]);
+        let mut draft = Self::from_message(body, context);
+        draft.attachments = attachments;
+        draft.position_attachments(&positions);
+        draft
+    }
+
     pub fn text(&self) -> &str {
         &self.text
     }
@@ -366,10 +407,14 @@ impl Draft {
 
     pub fn admits(&self, incoming: &[Attachment]) -> Result<(), AttachmentRejection> {
         let combined: Vec<_> = self.attachments.iter().chain(incoming).cloned().collect();
-        match limit_error(&combined) {
-            Some(_) => Err(AttachmentRejection::Limit),
-            None => Ok(()),
+        let records = self
+            .context
+            .as_ref()
+            .map_or(0, |context| context.records.len());
+        if records + combined.len() > CONTEXT_RECORD_LIMIT || limit_error(&combined).is_some() {
+            return Err(AttachmentRejection::Limit);
         }
+        Ok(())
     }
 
     pub fn add_attachment(&mut self, attachment: Attachment) -> Result<(), AttachmentRejection> {
@@ -382,9 +427,13 @@ impl Draft {
         self.attachment_offsets.get(id).copied()
     }
 
-    pub fn message_text(&self, text: String) -> String {
-        if self.attachment_offsets.is_empty() || text != self.text || text.trim().is_empty() {
-            return text;
+    pub fn message(&self, text: String) -> (String, Option<MessageContext>) {
+        let mut context = self.context_for(&text);
+        if !self.attachments.is_empty() && text.trim().is_empty() {
+            return (String::new(), None);
+        }
+        if self.attachment_offsets.is_empty() || text != self.text {
+            return (text, context);
         }
         let mut message = String::new();
         let mut tail = text.as_str();
@@ -400,15 +449,19 @@ impl Draft {
             if !message.is_empty() && !message.ends_with(char::is_whitespace) {
                 message.push(' ');
             }
-            message.push('`');
-            message.push_str(&item.name.replace(['`', '\r', '\n'], " "));
-            message.push('`');
+            let id = scoped_id(item.kind.as_str(), &item.id);
+            let record = ContextRecord::for_attachment(id, item);
+            message.push_str(&record.reference());
+            context
+                .get_or_insert_with(|| MessageContext::new(Vec::new()))
+                .records
+                .push(record);
             if !tail.is_empty() && !tail.starts_with(char::is_whitespace) {
                 message.push(' ');
             }
         }
         message.push_str(tail);
-        message
+        (message, context)
     }
 
     fn position_attachments(&mut self, positions: &[(String, u32)]) {
@@ -507,6 +560,7 @@ impl Draft {
     pub fn add_context(&mut self, mut record: ContextRecord) -> Option<String> {
         let kind = record.kind();
         let producer = match &record {
+            ContextRecord::Image(_) | ContextRecord::File(_) => return None,
             ContextRecord::Mention { path, .. } => path.clone(),
             ContextRecord::Result {
                 item_id,
@@ -524,6 +578,7 @@ impl Draft {
         };
         let id = scoped_id(kind, &producer);
         match &mut record {
+            ContextRecord::Image(_) | ContextRecord::File(_) => return None,
             ContextRecord::Browser {
                 context_id, label, ..
             }
@@ -561,7 +616,7 @@ impl Draft {
             *existing = record;
             return Some(link);
         }
-        if records.len() >= CONTEXT_RECORD_LIMIT {
+        if records.len() + self.attachments.len() >= CONTEXT_RECORD_LIMIT {
             return None;
         }
         let link = record.reference();
@@ -713,8 +768,8 @@ mod tests {
         assert_eq!(question.text(), "📷 side");
         assert_eq!(question.attachment_offset("shot"), Some(3));
         assert_eq!(
-            question.message_text("📷 side".into()),
-            "📷 `shot.png` side"
+            question.message("📷 side".into()).0,
+            "📷 ![shot.png](s1-context://v1/image/image_shot) side"
         );
         let only_files = store.launched("side-1").unwrap().clone().tail("");
         assert_eq!(only_files.attachments(), question.attachments());
@@ -844,10 +899,53 @@ mod tests {
         assert!(store.get("b").is_none());
         store.edit_attachments("a".into(), &positions, &[]);
         assert_eq!(store.get("a").unwrap().attachments()[0].id, "shot");
+        store.edit_attachments("a".into(), &[], &["shot".into()]);
+        store.edit("a".into(), |draft| {
+            draft.add_attachment(image("shot", 8)).unwrap();
+        });
+        store.edit_attachments("a".into(), &positions, &[]);
+        assert_eq!(store.get("a").unwrap().attachments(), &[image("shot", 8)]);
     }
 
     #[test]
-    fn inline_positions_survive_restore_in_editor_order_without_changing_the_prompt() {
+    fn inline_video_preserves_the_selection_and_binds_the_original_file_name() {
+        let mut draft = Draft::default();
+        let mention = draft.add_context(selection()).unwrap();
+        draft.set_text(format!("Compare 🎥 with {mention}"));
+        draft
+            .add_attachment(Attachment {
+                kind: s1_protocol::attachment::AttachmentKind::File,
+                name: "cut [2].mov".into(),
+                id: "video1".into(),
+                mime_type: "video/quicktime".into(),
+                size_bytes: 16,
+                source: None,
+            })
+            .unwrap();
+        draft.position_attachments(&[("video1".into(), 10)]);
+        let (text, context) = draft.message(draft.text().into());
+        assert_eq!(
+            text,
+            format!("Compare 🎥 [cut 2 .mov](s1-context://v1/file/file_video1) with {mention}")
+        );
+        let context = context.unwrap();
+        let refs = context.reference_offsets(&text);
+        let ContextRecord::File(file) = refs[0].0 else {
+            panic!("expected a file")
+        };
+        assert_eq!(file.name, "cut [2].mov");
+        assert_eq!(file.mime_type, "video/quicktime");
+        assert_eq!(file.size_bytes, 16);
+        assert_eq!(refs[1].0.reference(), mention);
+        let mut edit = Draft::from_sent(text, Some(context), draft.attachments);
+        edit.remove_attachments(&["video1".into()]);
+        let (text, context) = edit.message(edit.text().into());
+        assert_eq!(text, format!("Compare 🎥  with {mention}"));
+        assert_eq!(context.unwrap().records[0].reference(), mention);
+    }
+
+    #[test]
+    fn inline_positions_survive_restore_and_bind_records_in_editor_order() {
         let mut draft = Draft::default();
         draft.set_text("📷 here".into());
         draft.add_attachment(image("a", 3)).unwrap();
@@ -856,11 +954,25 @@ mod tests {
         let mut restored: Draft =
             serde_json::from_str(&serde_json::to_string(&draft).unwrap()).unwrap();
         assert_eq!(restored.text(), "📷 here");
+        let (text, context) = restored.message(restored.text().into());
         assert_eq!(
-            restored.message_text(restored.text().into()),
-            "📷 `b.png` `a.png` here"
+            text,
+            "📷 ![b.png](s1-context://v1/image/image_b) ![a.png](s1-context://v1/image/image_a) here"
         );
-        assert_eq!(restored.message_text("other".into()), "other");
+        let context = context.unwrap();
+        assert_eq!(context.records[0].attachment_id(), Some("b"));
+        assert_eq!(context.records[1].attachment_id(), Some("a"));
+        assert_eq!(restored.message("other".into()), ("other".into(), None));
+        let only_files = restored.clone().tail("");
+        assert_eq!(only_files.message("".into()), (String::new(), None));
+        assert_eq!(only_files.attachments().len(), 2);
+        let editing = Draft::from_sent(text, Some(context), restored.attachments().to_vec());
+        assert_eq!(editing.attachment_offset("b"), Some(3));
+        assert_eq!(editing.attachment_offset("a"), Some(4));
+        assert_eq!(
+            editing.message(editing.text().into()).0,
+            restored.message(restored.text().into()).0
+        );
         assert_eq!(restored.attachments()[0].id, "b");
         assert_eq!(restored.attachment_offset("b"), Some(2));
         assert_eq!(restored.attachment_offset("foreign"), None);

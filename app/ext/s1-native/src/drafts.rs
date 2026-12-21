@@ -8,6 +8,8 @@ use nsh_core::prelude::*;
 use s1_client_core::draft::{Draft, DraftStore};
 use s1_protocol::attachment::{Attachment, AttachmentRejection};
 use s1_protocol::context::MessageContext;
+use s1_protocol::ids::{ItemId, ThreadId};
+use s1_protocol::item::ItemBody;
 
 thread_local! {
     static DRAFTS: RefCell<DraftStore> = RefCell::default();
@@ -105,9 +107,45 @@ pub fn text(thread_id: &str) -> String {
     })
 }
 
-pub fn message_text(key: &str) -> String {
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct DraftMessageView {
+    pub message: String,
+    pub selection_context: Vec<SelectionContextView>,
+}
+
+pub fn message(key: &str) -> DraftMessageView {
     let draft = draft(key);
-    draft.message_text(draft.text().to_owned())
+    let (message, context) = draft.message(draft.text().to_owned());
+    DraftMessageView {
+        selection_context: selection_contexts(context.as_ref(), &message),
+        message,
+    }
+}
+
+pub fn edit_message(key: String, env_id: &str, thread_id: ThreadId, item_id: ItemId) -> bool {
+    let draft = crate::state::with_store(env_id, |store| {
+        let item = store.thread(&thread_id)?.item(&item_id)?;
+        let ItemBody::UserMsg {
+            text,
+            context,
+            attachments,
+            ..
+        } = &item.body
+        else {
+            return None;
+        };
+        Some(Draft::from_sent(
+            text.clone(),
+            context.clone(),
+            attachments.clone(),
+        ))
+    });
+    let Some(Some(draft)) = draft else {
+        return false;
+    };
+    replace(key, draft);
+    uploads::sweep();
+    true
 }
 
 pub fn set_text(thread_id: String, text: String) {

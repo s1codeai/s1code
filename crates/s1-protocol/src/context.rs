@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::attachment::{Attachment, AttachmentKind};
 use crate::model::Timestamp;
 use crate::string_enum;
 
@@ -184,6 +185,30 @@ mod message_tests {
     use serde_json::json;
 
     #[test]
+    fn attachment_records_round_trip_and_images_include_the_bang() {
+        for (kind, prefix, name, mime) in [
+            ("image", "!", "shot.png", "image/png"),
+            ("file", "", "walkthrough.mov", "video/quicktime"),
+        ] {
+            let wire = json!({"version":1,"records":[{
+                "kind":kind,"version":1,"contextId":"ref_1","label":name,
+                "attachmentId":"thr_1-copy","name":name,"mimeType":mime,"sizeBytes":7
+            }]});
+            let decoded: MessageContext = serde_json::from_value(wire.clone()).unwrap();
+            assert_eq!(serde_json::to_value(&decoded).unwrap(), wire);
+            let link = decoded.records[0].reference();
+            assert_eq!(
+                link,
+                format!("{prefix}[{name}](s1-context://v1/{kind}/ref_1)")
+            );
+            let text = format!("🎨 {link}");
+            assert_eq!(decoded.reference_offsets(&text)[0].1, 3);
+            assert_eq!(&text[references(&text)[0].range.clone()], link);
+            assert_eq!(plain_context_text(&text), format!("🎨 {name}"));
+        }
+    }
+
+    #[test]
     fn result_snapshots_round_trip_only_supported_bounded_visible_content() {
         let record = json!({
             "kind":"result","version":1,"contextId":"result_1","label":"Code",
@@ -264,12 +289,26 @@ string_enum! {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentContext {
+    pub version: u8,
+    pub context_id: String,
+    pub label: String,
+    pub attachment_id: String,
+    pub name: String,
+    pub mime_type: String,
+    pub size_bytes: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
     rename_all = "kebab-case",
     rename_all_fields = "camelCase"
 )]
 pub enum ContextRecord {
+    Image(AttachmentContext),
+    File(AttachmentContext),
     Browser {
         version: u8,
         context_id: String,
@@ -319,8 +358,37 @@ pub enum ContextRecord {
 }
 
 impl ContextRecord {
+    pub fn for_attachment(context_id: String, attachment: &Attachment) -> Self {
+        let data = AttachmentContext {
+            version: 1,
+            context_id,
+            label: sanitize_label(&attachment.name, attachment.kind.as_str()),
+            attachment_id: attachment.id.clone(),
+            name: attachment.name.clone(),
+            mime_type: attachment.mime_type.clone(),
+            size_bytes: attachment.size_bytes,
+        };
+        match attachment.kind {
+            AttachmentKind::Image => Self::Image(data),
+            AttachmentKind::File => Self::File(data),
+        }
+    }
+
+    pub fn attachment_id(&self) -> Option<&str> {
+        match self {
+            Self::Image(data) | Self::File(data) => Some(&data.attachment_id),
+            Self::Browser { .. }
+            | Self::Result { .. }
+            | Self::Terminal { .. }
+            | Self::ReviewComment { .. }
+            | Self::Mention { .. } => None,
+        }
+    }
+
     pub fn kind(&self) -> &'static str {
         match self {
+            Self::Image(_) => "image",
+            Self::File(_) => "file",
             Self::Browser { .. } => "browser",
             Self::Result { .. } => "result",
             Self::Terminal { .. } => "terminal",
@@ -331,6 +399,7 @@ impl ContextRecord {
 
     pub fn context_id(&self) -> &str {
         match self {
+            Self::Image(data) | Self::File(data) => &data.context_id,
             Self::Browser { context_id, .. }
             | Self::Result { context_id, .. }
             | Self::Terminal { context_id, .. }
@@ -341,6 +410,7 @@ impl ContextRecord {
 
     pub fn reference(&self) -> String {
         let label = match self {
+            Self::Image(data) | Self::File(data) => &data.label,
             Self::Browser { label, .. }
             | Self::Result { label, .. }
             | Self::Terminal { label, .. }
@@ -349,7 +419,15 @@ impl ContextRecord {
         };
         let kind = self.kind();
         let label = sanitize_label(label, kind);
-        format!("[{label}]({HREF_PREFIX}{kind}/{})", self.context_id())
+        let prefix = if matches!(self, Self::Image(_)) {
+            "!"
+        } else {
+            ""
+        };
+        format!(
+            "{prefix}[{label}]({HREF_PREFIX}{kind}/{})",
+            self.context_id()
+        )
     }
 
     pub fn valid(&self) -> bool {
@@ -359,6 +437,13 @@ impl ContextRecord {
             return false;
         }
         match self {
+            Self::Image(data) | Self::File(data) => {
+                data.version == 1
+                    && valid_id(&data.attachment_id)
+                    && fits(&data.label, LABEL_LIMIT)
+                    && nonempty(data.name.trim(), 255)
+                    && nonempty(data.mime_type.trim(), 100)
+            }
             Self::Browser {
                 version,
                 tab_id,
@@ -446,6 +531,17 @@ pub struct MessageContext {
 }
 
 impl MessageContext {
+    pub(crate) fn remap_attachments(&mut self, before: &[Attachment], after: &[Attachment]) {
+        for record in &mut self.records {
+            let Some(id) = record.attachment_id() else {
+                continue;
+            };
+            if let Some((_, stored)) = before.iter().zip(after).find(|(file, _)| file.id == id) {
+                *record = ContextRecord::for_attachment(record.context_id().to_owned(), stored);
+            }
+        }
+    }
+
     pub fn has_results(&self) -> bool {
         self.records
             .iter()
@@ -471,7 +567,8 @@ impl MessageContext {
                     .records
                     .iter()
                     .find(|record| record.context_id() == reference.context_id)?;
-                Some((record, offset + u32::from(text.as_bytes()[at] == b'!')))
+                let literal_bang = text.as_bytes()[at] == b'!' && reference.kind != "image";
+                Some((record, offset + u32::from(literal_bang)))
             })
             .collect()
     }

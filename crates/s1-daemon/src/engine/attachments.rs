@@ -118,11 +118,13 @@ impl Engine {
         &self,
         thread_id: &ThreadId,
         attachments: &[Attachment],
-    ) -> Result<Vec<Attachment>, RpcError> {
+    ) -> Result<(Vec<Attachment>, Vec<Attachment>), RpcError> {
         if attachments.is_empty() {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), Vec::new()));
         }
-        if limit_error(attachments).is_some() {
+        let mut resolved = crate::attachments::resolve(self.store(), thread_id, attachments)?
+            .ok_or_else(|| rejected_attachment(AttachmentRejection::Unavailable))?;
+        if limit_error(&resolved).is_some() {
             return Err(rejected_attachment(AttachmentRejection::Limit));
         }
         let thread = self.store().thread(thread_id)?;
@@ -130,7 +132,7 @@ impl Engine {
             .launcher()
             .capabilities(&thread.agent_id)
             .is_some_and(|caps| {
-                attachments
+                resolved
                     .iter()
                     .all(|item| caps.attachments.contains(&item.kind))
             });
@@ -138,7 +140,10 @@ impl Engine {
             return Err(rejected_attachment(AttachmentRejection::UnsupportedByAgent));
         }
         let caller = self.caller()?;
-        for attachment in attachments {
+        for attachment in resolved
+            .iter()
+            .filter(|file| crate::attachments::is_pending(&file.id))
+        {
             if !self
                 .store()
                 .may_claim(&attachment.id, caller.session.as_deref())?
@@ -146,8 +151,10 @@ impl Engine {
                 return Err(rejected_attachment(AttachmentRejection::Unavailable));
             }
         }
-        crate::attachments::claim(&self.mcp().attachments.dir(), thread_id, attachments)
-            .map_err(|_| rejected_attachment(AttachmentRejection::Unavailable))
+        let claimed =
+            crate::attachments::claim_new(&self.mcp().attachments.dir(), thread_id, &mut resolved)
+                .map_err(|_| rejected_attachment(AttachmentRejection::Unavailable))?;
+        Ok((resolved, claimed))
     }
 
     pub(super) fn forget_claimed(&self, attachments: &[Attachment]) {

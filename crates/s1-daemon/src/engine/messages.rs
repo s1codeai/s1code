@@ -288,7 +288,7 @@ impl Engine {
 
     async fn accept_once(
         self: &std::sync::Arc<Self>,
-        params: MessageSendParams,
+        mut params: MessageSendParams,
         transition: Option<s1_protocol::ops::ModelTransition>,
         dispatch: Option<crate::store::Dispatch>,
     ) -> Result<MessageAccepted, RpcError> {
@@ -340,7 +340,9 @@ impl Engine {
         } else {
             self.follow_up_target(&thread, &params)?
         };
-        let attachments = self.claim_attachments(&params.thread_id, &params.attachments)?;
+        let (attachments, claimed) =
+            self.claim_attachments(&params.thread_id, &params.attachments)?;
+        params.replace_attachments(attachments);
         let message = NewMessage {
             transition,
             placement: if switching {
@@ -353,15 +355,15 @@ impl Engine {
             show_pending: target.is_none(),
             fresh_context: params.fresh_context,
             context: params.context,
-            attachments: attachments.clone(),
+            attachments: params.attachments,
             ..NewMessage::text(params.text)
         };
         let accepted = self
             .enqueue_for_delivery(&params.thread_id, &params.client_msg_id, message)
             .await;
-        let (accepted, entry) = accepted.inspect_err(|_| self.forget_claimed(&attachments))?;
+        let (accepted, entry) = accepted.inspect_err(|_| self.forget_claimed(&claimed))?;
         if accepted.duplicate {
-            self.forget_claimed(&attachments);
+            self.forget_claimed(&claimed);
             return Ok(accepted);
         }
         if let Some(queued) = &entry

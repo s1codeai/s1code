@@ -30,18 +30,38 @@ pub fn upload_params(
 }
 
 pub fn attachment_mime(name: &str, reported: &str) -> String {
-    if reported.is_empty() || reported == "application/octet-stream" {
-        let mime = workspace_image_mime(name).unwrap_or_else(|| {
-            if name.to_ascii_lowercase().ends_with(".pdf") {
-                "application/pdf"
-            } else {
-                "application/octet-stream"
-            }
-        });
-        mime.to_owned()
-    } else {
-        reported.to_ascii_lowercase()
+    const TYPES: &[(&str, &str)] = &[
+        ("pdf", "application/pdf"),
+        ("avi", "video/x-msvideo"),
+        ("m2t", "video/mp2t"),
+        ("m2ts", "video/mp2t"),
+        ("m4v", "video/mp4"),
+        ("mkv", "video/x-matroska"),
+        ("mov", "video/quicktime"),
+        ("mp4", "video/mp4"),
+        ("ogv", "video/ogg"),
+        ("webm", "video/webm"),
+    ];
+    let reported = reported.to_ascii_lowercase();
+    if !matches!(
+        reported.split(';').next().unwrap_or_default().trim(),
+        "" | "application/octet-stream"
+            | "binary/octet-stream"
+            | "application/unknown"
+            | "video/mp2t"
+            | "video/vnd.dlna.mpeg-tts"
+    ) {
+        return reported;
     }
+    workspace_image_mime(name)
+        .or_else(|| {
+            let (_, extension) = name.rsplit_once('.')?;
+            TYPES
+                .iter()
+                .find_map(|(ext, mime)| ext.eq_ignore_ascii_case(extension).then_some(*mime))
+        })
+        .unwrap_or("application/octet-stream")
+        .to_owned()
 }
 
 pub fn data_url(mime_type: &str, bytes: &[u8]) -> String {
@@ -99,6 +119,15 @@ mod tests {
             "image/png"
         );
         assert_eq!(attachment_mime("a.bin", ""), "application/octet-stream");
+        assert_eq!(attachment_mime("a.MOV", ""), "video/quicktime");
+        assert_eq!(
+            attachment_mime("a.ts", "video/mp2t"),
+            "application/octet-stream"
+        );
+        assert_eq!(
+            attachment_mime("a.m4v", "application/octet-stream"),
+            "video/mp4"
+        );
         assert_eq!(file_name("/Users/me/Shot 1.png"), "Shot 1.png");
     }
 

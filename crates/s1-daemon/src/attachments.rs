@@ -619,10 +619,63 @@ pub fn same_file(path: &Path, size: u64, digest: &[u8]) -> bool {
     })
 }
 
+pub(crate) fn resolve(
+    store: &crate::store::Store,
+    thread: &ThreadId,
+    requested: &[Attachment],
+) -> crate::store::StoreResult<Option<Vec<Attachment>>> {
+    if requested.iter().all(|file| is_pending(&file.id)) {
+        return Ok(Some(requested.to_vec()));
+    }
+    let mut stored = HashMap::new();
+    for item in store.attachment_items(thread)? {
+        if let s1_protocol::item::ItemBody::UserMsg { attachments, .. } = item.body {
+            for file in attachments {
+                stored.insert(file.id.clone(), file);
+            }
+        }
+    }
+    Ok(requested
+        .iter()
+        .map(|file| {
+            if is_pending(&file.id) {
+                Some(file.clone())
+            } else {
+                stored.get(&file.id).cloned()
+            }
+        })
+        .collect())
+}
+
+pub(crate) fn claim_new(
+    dir: &Path,
+    thread: &ThreadId,
+    resolved: &mut [Attachment],
+) -> Result<Vec<Attachment>, ClaimError> {
+    let claimed = claim_selected(dir, thread, resolved, |file| is_pending(&file.id))?;
+    for (file, stored) in resolved
+        .iter_mut()
+        .filter(|file| is_pending(&file.id))
+        .zip(&claimed)
+    {
+        file.clone_from(stored);
+    }
+    Ok(claimed)
+}
+
 pub fn claim(
     dir: &Path,
     thread: &ThreadId,
     attachments: &[Attachment],
+) -> Result<Vec<Attachment>, ClaimError> {
+    claim_selected(dir, thread, attachments, |_| true)
+}
+
+fn claim_selected(
+    dir: &Path,
+    thread: &ThreadId,
+    attachments: &[Attachment],
+    select: impl Fn(&Attachment) -> bool,
 ) -> Result<Vec<Attachment>, ClaimError> {
     let mut seen = std::collections::HashSet::new();
     if !attachments
@@ -634,6 +687,7 @@ pub fn claim(
     let mut copied: Vec<PathBuf> = Vec::new();
     let result = attachments
         .iter()
+        .filter(|file| select(file))
         .map(|attachment| claim_one(dir, thread, attachment, &mut copied))
         .collect::<Result<Vec<_>, _>>();
     if result.is_err() {

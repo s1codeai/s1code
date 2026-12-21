@@ -2042,6 +2042,31 @@ async fn an_upload_resumes_after_a_lost_connection_and_reaches_the_chat_unchange
     let pending = read(None, &stored.id);
     let pending = client.handle.request::<AttachmentImageRead>(&pending).await;
     assert_eq!(pending.unwrap_err().code, ErrorCode::NotFound);
+    let existing = Attachment {
+        id: image.clone(),
+        ..stored
+    };
+    assert_eq!(
+        send_image(&mut client, &thread, existing.clone()).await,
+        image
+    );
+    let elsewhere = tempfile::tempdir().unwrap();
+    let other = chat(&client, elsewhere.path()).await;
+    let refused = client
+        .handle
+        .request::<MessageSend>(&MessageSendParams {
+            thread_id: other,
+            client_msg_id: ClientMsgId::new(),
+            text: "Reuse".into(),
+            attachments: vec![existing],
+            follow_up: None,
+            title_seed: None,
+            fresh_context: false,
+            context: None,
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::AttachmentRejected);
     let sent = read(Some(&thread), &image);
     let sent = client.handle.request::<AttachmentImageRead>(&sent).await;
     assert!(
@@ -2137,7 +2162,9 @@ async fn chat(client: &Client, workspace: &Path) -> ThreadId {
 
 #[cfg(unix)]
 async fn send_image(client: &mut Client, thread: &ThreadId, image: Attachment) -> String {
+    use s1_protocol::context::{ContextRecord, MessageContext};
     client.handle.watch(thread.clone(), None);
+    let record = ContextRecord::for_attachment("inline".into(), &image);
     let accepted = client
         .handle
         .request::<MessageSend>(&MessageSendParams {
@@ -2145,17 +2172,33 @@ async fn send_image(client: &mut Client, thread: &ThreadId, image: Attachment) -
             title_seed: None,
             thread_id: thread.clone(),
             client_msg_id: ClientMsgId::new(),
-            text: "What is this?".into(),
+            text: format!("What is this? {}", record.reference()),
             fresh_context: false,
-            context: None,
+            context: Some(MessageContext::new(vec![record])),
             attachments: vec![image],
         })
         .await
         .unwrap();
     let sent = |c: &Client| {
-        let item = c.store.thread(thread)?.item(&accepted.item_id)?;
+        let state = c.store.thread(thread)?;
+        let item = state.item(&accepted.item_id).or_else(|| {
+            state
+                .queued_messages()
+                .iter()
+                .find(|item| accepted.queued && item.item_id == accepted.item_id)
+        })?;
         match &item.body {
-            ItemBody::UserMsg { attachments, .. } => attachments.first().map(|f| f.id.clone()),
+            ItemBody::UserMsg {
+                attachments,
+                context,
+                ..
+            } => {
+                let file = attachments.first()?;
+                let record = &context.as_ref().unwrap().records[0];
+                assert_eq!(record.context_id(), "inline");
+                assert_eq!(record.attachment_id(), Some(file.id.as_str()));
+                Some(file.id.clone())
+            }
             _other => None,
         }
     };

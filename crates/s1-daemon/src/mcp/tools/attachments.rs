@@ -3,14 +3,13 @@ use s1_protocol::attachment::{
     NATIVE_IMAGE_MIME_TYPES, limit_error,
 };
 use s1_protocol::ids::{ClientMsgId, ItemId, ThreadId, TurnId};
-use s1_protocol::item::ItemBody;
-use s1_protocol::model::{ThreadStatus, ThreadSummary};
+use s1_protocol::model::ThreadStatus;
 use serde::{Deserialize, Serialize};
 
 use super::Context;
 use super::status::Status;
 use super::{active_run, delegated_from};
-use crate::attachments::{self, ClaimError, Upload, is_pending};
+use crate::attachments::{self, ClaimError, Upload};
 use crate::mcp::args::Text;
 use crate::mcp::error::{ToolError, ToolResult};
 use crate::store::NewMessage;
@@ -268,54 +267,6 @@ pub struct Sent {
     status: Status,
 }
 
-fn stored_attachments(cx: &Context<'_>, thread: &ThreadId) -> ToolResult<Vec<Attachment>> {
-    Ok(cx
-        .store()
-        .attachment_items(thread)?
-        .into_iter()
-        .filter_map(|item| {
-            let ItemBody::UserMsg { attachments, .. } = item.body else {
-                return None;
-            };
-            Some(attachments)
-        })
-        .flatten()
-        .collect())
-}
-
-fn resolve(
-    cx: &Context<'_>,
-    target: &ThreadSummary,
-    requested: &[Attachment],
-) -> ToolResult<(Vec<Attachment>, Vec<usize>)> {
-    let stored = if requested
-        .iter()
-        .all(|attachment| is_pending(&attachment.id))
-    {
-        Vec::new()
-    } else {
-        stored_attachments(cx, &target.thread_id)?
-    };
-    let mut resolved = Vec::with_capacity(requested.len());
-    let mut pending = Vec::new();
-    for (index, attachment) in requested.iter().enumerate() {
-        if is_pending(&attachment.id) {
-            pending.push(index);
-            resolved.push(attachment.clone());
-        } else if let Some(existing) = stored
-            .iter()
-            .find(|candidate| candidate.id == attachment.id)
-        {
-            resolved.push(existing.clone());
-        } else {
-            return Err(ToolError::invalid(
-                "Attachments must be pending uploads or already belong to the target thread.",
-            ));
-        }
-    }
-    Ok((resolved, pending))
-}
-
 pub async fn send_attachments(cx: &Context<'_>, args: SendArgs) -> ToolResult<Sent> {
     let caller = cx.live_caller()?;
     if args.attachments.is_empty() {
@@ -332,7 +283,13 @@ pub async fn send_attachments(cx: &Context<'_>, args: SendArgs) -> ToolResult<Se
             "Unarchive the target thread before sending attachments.",
         ));
     }
-    let (mut resolved, pending) = resolve(cx, &target, args.attachments.as_slice())?;
+    let mut resolved =
+        attachments::resolve(cx.store(), &target.thread_id, args.attachments.as_slice())?
+            .ok_or_else(|| {
+                ToolError::invalid(
+                    "Attachments must be pending uploads or already belong to the target thread.",
+                )
+            })?;
     if let Some(problem) = limit_error(&resolved) {
         return Err(ToolError::refused(problem));
     }
@@ -349,21 +306,12 @@ pub async fn send_attachments(cx: &Context<'_>, args: SendArgs) -> ToolResult<Se
             "The selected provider does not support this attachment type.",
         ));
     }
-    let mut seen = std::collections::HashSet::new();
-    if !resolved
-        .iter()
-        .all(|attachment| seen.insert(attachment.id.clone()))
-    {
-        return Err(claim_error(ClaimError::Duplicate));
-    }
-    let to_claim: Vec<Attachment> = pending
-        .iter()
-        .map(|&index| resolved[index].clone())
-        .collect();
-    let claimed = claim_pending(cx, &target.thread_id, &to_claim)?;
-    for (&index, attachment) in pending.iter().zip(claimed.iter()) {
-        resolved[index] = attachment.clone();
-    }
+    let claimed = attachments::claim_new(
+        &cx.engine.mcp().attachments.dir(),
+        &target.thread_id,
+        &mut resolved,
+    )
+    .map_err(claim_error)?;
     let steerable = active_run(cx.store(), &target.thread_id)?
         .filter(|_| {
             args.mode == AttachmentDelivery::Auto

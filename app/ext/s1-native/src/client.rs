@@ -1216,8 +1216,22 @@ impl Client {
         drafts::text(&thread_id)
     }
 
-    pub fn draft_message(key: String) -> String {
-        drafts::message_text(&key)
+    pub fn draft_message(key: String) -> drafts::DraftMessageView {
+        drafts::message(&key)
+    }
+
+    pub fn draft_edit_message(
+        key: String,
+        env_id: String,
+        thread_id: String,
+        item_id: String,
+    ) -> bool {
+        drafts::edit_message(
+            key,
+            &env_id,
+            ThreadId::from_raw(thread_id),
+            ItemId::from_raw(item_id),
+        )
     }
 
     pub fn draft_set_text(thread_id: String, text: String) {

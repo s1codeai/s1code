@@ -422,6 +422,15 @@ pub struct MessageSendParams {
     pub attachments: Vec<crate::attachment::Attachment>,
 }
 
+impl MessageSendParams {
+    pub fn replace_attachments(&mut self, files: Vec<crate::attachment::Attachment>) {
+        if let Some(context) = &mut self.context {
+            context.remap_attachments(&self.attachments, &files);
+        }
+        self.attachments = files;
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AttachmentUploadParams {
     pub name: String,
