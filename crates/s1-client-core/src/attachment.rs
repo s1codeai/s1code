@@ -1,8 +1,6 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use s1_protocol::attachment::{
-    AttachmentKind, AttachmentRejection, MAX_IMAGE_BYTES, check_upload, workspace_image_mime,
-};
+use s1_protocol::attachment::{AttachmentKind, AttachmentRejection, MAX_IMAGE_BYTES, check_upload};
 use s1_protocol::ops::AttachmentUploadParams;
 
 pub fn check_single_message(size_bytes: u64) -> Result<(), AttachmentRejection> {
@@ -30,20 +28,8 @@ pub fn upload_params(
 }
 
 pub fn attachment_mime(name: &str, reported: &str) -> String {
-    const TYPES: &[(&str, &str)] = &[
-        ("pdf", "application/pdf"),
-        ("avi", "video/x-msvideo"),
-        ("m2t", "video/mp2t"),
-        ("m2ts", "video/mp2t"),
-        ("m4v", "video/mp4"),
-        ("mkv", "video/x-matroska"),
-        ("mov", "video/quicktime"),
-        ("mp4", "video/mp4"),
-        ("ogv", "video/ogg"),
-        ("webm", "video/webm"),
-    ];
     let reported = reported.to_ascii_lowercase();
-    if !matches!(
+    if matches!(
         reported.split(';').next().unwrap_or_default().trim(),
         "" | "application/octet-stream"
             | "binary/octet-stream"
@@ -51,17 +37,10 @@ pub fn attachment_mime(name: &str, reported: &str) -> String {
             | "video/mp2t"
             | "video/vnd.dlna.mpeg-tts"
     ) {
-        return reported;
+        s1_protocol::asset::preview_type(name, "").1
+    } else {
+        reported
     }
-    workspace_image_mime(name)
-        .or_else(|| {
-            let (_, extension) = name.rsplit_once('.')?;
-            TYPES
-                .iter()
-                .find_map(|(ext, mime)| ext.eq_ignore_ascii_case(extension).then_some(*mime))
-        })
-        .unwrap_or("application/octet-stream")
-        .to_owned()
 }
 
 pub fn data_url(mime_type: &str, bytes: &[u8]) -> String {
@@ -120,10 +99,8 @@ mod tests {
         );
         assert_eq!(attachment_mime("a.bin", ""), "application/octet-stream");
         assert_eq!(attachment_mime("a.MOV", ""), "video/quicktime");
-        assert_eq!(
-            attachment_mime("a.ts", "video/mp2t"),
-            "application/octet-stream"
-        );
+        assert_eq!(attachment_mime("a.ts", "video/mp2t"), "text/plain");
+        assert_eq!(attachment_mime("a.m2ts", "video/mp2t"), "video/mp2t");
         assert_eq!(
             attachment_mime("a.m4v", "application/octet-stream"),
             "video/mp4"

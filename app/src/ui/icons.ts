@@ -26,6 +26,7 @@ import details from "../../assets/icons/details.svg";
 import diff from "../../assets/icons/diff.svg";
 import diffSplit from "../../assets/icons/diff-split.svg";
 import diffStacked from "../../assets/icons/diff-stacked.svg";
+import download from "../../assets/icons/download.svg";
 import expandAll from "../../assets/icons/expand-all.svg";
 import external from "../../assets/icons/external.svg";
 import favorite from "../../assets/icons/favorite.svg";
@@ -48,10 +49,12 @@ import minimize from "../../assets/icons/minimize.svg";
 import model from "../../assets/icons/model.svg";
 import more from "../../assets/icons/more.svg";
 import newChat from "../../assets/icons/new-chat.svg";
+import pause from "../../assets/icons/pause.svg";
 import pending from "../../assets/icons/pending.svg";
 import persistent from "../../assets/icons/persistent.svg";
 import pin from "../../assets/icons/pin.svg";
 import plan from "../../assets/icons/plan.svg";
+import play from "../../assets/icons/play.svg";
 import plus from "../../assets/icons/plus.svg";
 import preferences from "../../assets/icons/preferences.svg";
 import pull from "../../assets/icons/pull.svg";
@@ -119,6 +122,7 @@ export const icons = {
   diff,
   "diff-split": diffSplit,
   "diff-stacked": diffStacked,
+  download,
   "expand-all": expandAll,
   external,
   favorite,
@@ -141,10 +145,12 @@ export const icons = {
   model,
   more,
   "new-chat": newChat,
+  pause,
   pending,
   persistent,
   pin,
   plan,
+  play,
   plus,
   preferences,
   pull,

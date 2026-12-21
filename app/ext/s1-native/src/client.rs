@@ -32,6 +32,7 @@ use s1_protocol::worktree::ThreadMoveToWorktreeParams;
 use crate::access::{self, CreatePairingOptions, HostAccessView, IssuedPairingLink};
 use crate::acp_registry::{self, RegistryCatalogView};
 use crate::actions::{self, thread_patch};
+use crate::assets::{AssetAction, AssetInput, AssetView};
 use crate::attachments::{self, AttachOutcome, AttachmentInput};
 use crate::branches::{self, BranchActionView, BranchPickerView};
 use crate::bridge::{ActionResult, Bridge};
@@ -2554,6 +2555,57 @@ impl Client {
         line: Option<u32>,
     ) -> ActionResult {
         workbench::open_editor(&env_id, thread_id, editor, path, line).await
+    }
+
+    pub async fn web_asset_open(request: crate::assets::AssetStreamRequest) -> Option<u32> {
+        #[cfg(target_arch = "wasm32")]
+        return crate::assets::open(request).await;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = request;
+            None
+        }
+    }
+
+    pub async fn web_asset_read(id: u32) -> Option<Vec<u8>> {
+        #[cfg(target_arch = "wasm32")]
+        return crate::assets::next(id).await;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = id;
+            None
+        }
+    }
+
+    pub fn web_asset_close(id: u32) {
+        #[cfg(target_arch = "wasm32")]
+        crate::assets::close(id);
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = id;
+    }
+
+    pub fn on_asset_reset(env_id: String, #[args(reset)] listener: Callback<bool>) -> Stop {
+        topics::listen(|s| &mut s.asset_resets, env_id, listener)
+    }
+
+    pub fn preview_kind(name: String, mime_type: Option<String>) -> crate::codes::PreviewKind {
+        let (kind, _) = match mime_type {
+            Some(mime) => s1_protocol::asset::preview_type(&name, &mime),
+            None => s1_protocol::asset::workspace_preview(&name),
+        };
+        kind.into()
+    }
+
+    pub async fn asset_url(
+        input: AssetInput,
+        purpose: crate::codes::AssetPurpose,
+        refresh: bool,
+    ) -> Option<AssetView> {
+        crate::assets::view(input, purpose.into(), refresh).await
+    }
+
+    pub async fn asset_action(input: AssetInput, action: AssetAction) -> ActionResult {
+        crate::assets::action(input, action).await
     }
 
     pub fn recent_file(key: String) -> Option<FileTextView> {

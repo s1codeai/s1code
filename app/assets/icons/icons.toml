@@ -435,3 +435,18 @@ name = "usage"
 meaning = "用量统计"
 family = "navigation"
 micro = false
+
+[[icon]]
+name = "download"
+meaning = "下载文件"
+family = "action"
+
+[[icon]]
+name = "play"
+meaning = "播放媒体"
+family = "action"
+
+[[icon]]
+name = "pause"
+meaning = "暂停播放"
+family = "action"

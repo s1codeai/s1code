@@ -140,7 +140,10 @@ impl Engine {
         crate::workbench::files::read(&root, &params.path, &self.host_access(&private))
     }
 
-    fn host_access<'a>(&'a self, private: &'a Path) -> crate::workbench::files::HostAccess<'a> {
+    pub(crate) fn host_access<'a>(
+        &'a self,
+        private: &'a Path,
+    ) -> crate::workbench::files::HostAccess<'a> {
         crate::workbench::files::HostAccess {
             home: s1_provider::shell_env::home_from_env(self.shared.launcher.env()).map(Path::new),
             private: crate::engine::configured_home(private),

@@ -17,6 +17,8 @@ export type MarkdownTag = TextViewCustomNode;
 export type MarkdownImageResolver = (src: () => string) => {
   key: () => string | null;
   src: () => string | null | undefined;
+  download?: () => void;
+  materialize?: () => Promise<string>;
 };
 
 export type MarkdownProps = {
@@ -69,7 +71,7 @@ function MarkdownImage(props: { image: TextViewImage; resolve: MarkdownImageReso
     return url === failed() ? null : url;
   };
   return (
-    <ImagePreview src={shown()} name={props.image.alt ?? ""} unavailable={props.image.alt ?? undefined} testID="markdown-image"
+    <ImagePreview src={shown()} download={loaded.download} materialize={loaded.materialize} name={props.image.alt ?? ""} unavailable={props.image.alt ?? undefined} testID="markdown-image"
       placeholder={<View class="max-w-full rounded-(--radius-box) bg-surface-1" style={imageStyle(props.image, size())} />}>
       {(url) => (
         <Image

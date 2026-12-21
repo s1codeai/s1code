@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { createServer, request } from "node:http";
 
@@ -6,6 +7,7 @@ const socketPath = "/s1-dev/socket";
 const ticketPath = "/s1-dev/ticket";
 const healthPath = "/s1-dev/health";
 const ticketLifetime = 30_000;
+const assetWorker = readFileSync(new URL("./asset-worker.js", import.meta.url));
 
 export function createProxy(secret, upstream, health = async () => ({})) {
   const listenHost = () => `${loopback}:${proxy.address().port}`;
@@ -21,6 +23,14 @@ export function createProxy(secret, upstream, health = async () => ({})) {
       return;
     }
     const url = new URL(incoming.url, origin);
+    if (url.pathname === "/s1-dev/asset-worker.js" && incoming.method === "GET") {
+      response.writeHead(200, {
+        "cache-control": "no-store",
+        "content-type": "application/javascript",
+        "service-worker-allowed": "/",
+      }).end(assetWorker);
+      return;
+    }
     if (url.pathname === ticketPath) {
       if (incoming.method !== "GET" || incoming.headers["x-s1-dev"] !== "1" ||
           (incoming.headers.origin !== undefined && incoming.headers.origin !== origin)) {

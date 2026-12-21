@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::acp_registry::{AcpRegistryCatalog, AcpRegistryPrepareParams, AcpRegistryResult};
+use crate::asset::{AssetLocation, AssetUrlParams};
 use crate::checkpoint::{CheckpointRollbackParams, CheckpointRollbackResult};
 use crate::context::ThreadContext;
 use crate::event::TurnTrigger;
@@ -945,6 +946,7 @@ op_table! {
     AttachmentPrepare = "attachment.prepare": AttachmentPrepareParams => crate::attachment::UploadGrant;
     AttachmentStore = "attachment.store": AttachmentStoreParams => crate::attachment::Attachment;
     AttachmentDiscard = "attachment.discard": AttachmentDiscardParams => Empty;
+    AssetUrl = "asset.url": AssetUrlParams => AssetLocation;
     AttachmentImageRead = "attachment.image.read": AttachmentImageParams => WorkspaceImageContent;
     HtmlRenderRead = "html_render.read": HtmlRenderParams => HtmlRenderContent;
     CancelTurn = "turn.cancel": CancelTurnParams => Empty;

@@ -1,6 +1,7 @@
 import { batch, signal, type Signal } from "nsh";
 import { dismissTools } from "./layout";
 import { json, persisted } from "../lib/persisted";
+import type { FileSubject } from "../store/assets";
 import { currentEnvId, currentThreadId } from "../store/selection";
 import { LOCAL, threadKey } from "../store/session";
 import type { PullRequestView, ThreadIssueView, ThreadRef, ThreadView } from "../store/types";
@@ -18,9 +19,9 @@ export type WorkbenchPane =
   | { id: "crew"; kind: "crew" }
   | { id: `pr:${string}`; kind: "pr"; url: string; number: number; stackAnchor?: string; issueAnchor?: string }
   | { id: `issue:${string}`; kind: "issue"; url: string; displayKey: string }
-  | { id: `file:${string}`; kind: "file"; path: string; preview: boolean }
+  | { id: `file:${string}`; kind: "file"; path: string; preview: boolean; asset?: FileSubject; source?: boolean }
   | { id: `render:${string}`; kind: "render"; envId: string; threadId: string; attachmentId: string; title: string }
-  | { id: `web:${string}`; kind: "browser"; envId: string; threadId: string; tabId: string; incognito: boolean; location: Signal<{ url: string; title: string }> }
+  | { id: `web:${string}`; kind: "browser"; envId: string; threadId: string; tabId: string; incognito: boolean; asset?: FileSubject; location: Signal<{ url: string; title: string }> }
   | { id: `term:${string}`; kind: "terminal"; terminalId: string; viewKey?: string }
   | { id: `chat:${string}`; kind: "chat"; envId: string; threadId: string };
 
@@ -152,7 +153,7 @@ function readSavedWorkbenches(data: unknown): Map<string, ThreadWorkbenchState> 
 }
 
 function durable(pane: WorkbenchPane) {
-  return pane.kind !== "terminal" && pane.kind !== "browser" && (pane.kind !== "chat" || pane.threadId !== null);
+  return !(pane.kind === "file" && pane.asset) && pane.kind !== "terminal" && pane.kind !== "browser" && (pane.kind !== "chat" || pane.threadId !== null);
 }
 
 function storable(state: ThreadWorkbenchState): ThreadWorkbenchState {
@@ -252,7 +253,7 @@ export function openIssue(thread: ThreadRef, issue: ThreadIssueView) {
 }
 
 function stopOf(pane: WorkbenchPane | null): FileStop | undefined {
-  if (pane?.kind === "file") return pane.path;
+  if (pane?.kind === "file" && !pane.asset) return pane.path;
   if (pane?.kind === "files") return null;
   return undefined;
 }
@@ -320,6 +321,13 @@ export function openFileInWorkbench(path: string, line?: number, pinned = false)
   });
   recordStop(path);
   showFile(path, pinned);
+}
+
+export function openAssetPanel(asset: FileSubject, source = false) {
+  const path = asset.kind === "attachment" ? asset.attachment.name : asset.path;
+  const key = asset.kind === "attachment" ? asset.attachment.id : asset.path;
+  const id = JSON.stringify([asset.envId, asset.threadId, asset.kind, key, source]);
+  openWorkbenchPane({ id: `file:asset:${id}`, kind: "file", path, asset, source, preview: false });
 }
 
 export function fileGoBack() {

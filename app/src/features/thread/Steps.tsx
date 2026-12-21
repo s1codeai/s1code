@@ -1,6 +1,6 @@
 import { Button } from "../../ui/Button";
 import { ImagePreview, LargeImage } from "../../ui/ImagePreview";
-import type { ReaderPage } from "../../ui/Result";
+import { ResultContext, type ReaderPage } from "../../ui/Result";
 import { computed, Image, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatDuration, formatElapsed, joinParts, tn } from "../../i18n/format";
@@ -19,7 +19,7 @@ import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import { VirtualRows } from "../../ui/VirtualRows";
 import { isExpanded, toggleExpanded } from "./expanded";
-import { openFileInWorkbench } from "../../shared/panes";
+import { openFile } from "./openFile";
 import { CodeBlock } from "../../ui/CodeBlock";
 import { Markdown } from "../../ui/Markdown";
 import { answerSummary } from "../composer/questions";
@@ -108,6 +108,7 @@ function FileRead(props: { value: ItemView }) {
 
 function ReadResult(props: { value: ItemView }) {
   const scope = ThreadScopeContext();
+  const host = ResultContext();
   const root = computed(() => rootOf(scope.thread()));
   const read = () => props.value.action === "read" && props.value.preview.length > 0;
   const showLocations = () => props.value.locations.length > 0 && !read();
@@ -137,7 +138,9 @@ function ReadResult(props: { value: ItemView }) {
                     <Pressable
                       shape="reference"
                       label={label()}
-                      onPress={() => openFileInWorkbench(path(), location().line ?? undefined)}
+                      onPress={() => openFile({ host, testID: "tool-location", subject: {
+                        kind: "workspace", envId: scope.envId() ?? "", threadId: scope.threadId(), path: path(), line: location().line ?? undefined,
+                      } })}
                     >
                       <Txt size="code" tone="reference">
                         {label()}
@@ -415,6 +418,7 @@ function CommandResult(props: { value: ItemView; output: VisibleOutput | undefin
 
 export function StepDetail(props: { value: ItemView; withCommand?: boolean }) {
   const scope = ThreadScopeContext();
+  const host = ResultContext();
   const kind = () => props.value.kind;
   const output = shownOutput(() => props.value);
   const followed = computed<string | null>((id: string | null | undefined) => {
@@ -429,7 +433,7 @@ export function StepDetail(props: { value: ItemView; withCommand?: boolean }) {
         </If>
         <If when={kind() === "thought"}>
           <Markdown text={props.value.text} size="small" hostLinks={remoteLinks(scope.selection())}
-            onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread())} resolveImage={threadImageResolver(scope.envId(), scope.threadId())} />
+            onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread(), host)} resolveImage={threadImageResolver(scope.envId(), scope.threadId())} />
         </If>
         <If when={kind() === "plan"}><DetailFrame testID="tool-tasks"><PlanList value={props.value} table /></DetailFrame></If>
         <If when={props.value.viewedImage}>{(path) => <ViewedImage itemId={props.value.itemId} path={path()} />}</If>

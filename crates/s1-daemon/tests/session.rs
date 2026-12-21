@@ -1065,6 +1065,49 @@ async fn assert_forwarding_route(handle: &SessionHandle) {
 }
 
 #[cfg(unix)]
+async fn assert_remote_asset(handle: &SessionHandle, thread: &ThreadId, workspace: &Path) {
+    use s1_client_core::net::{asset, forward::Forwarding};
+    use s1_protocol::asset::{AssetPurpose, AssetSubject, AssetUrlParams};
+    let bytes = vec![37; 512 * 1024];
+    std::fs::write(workspace.join("clip.mp4"), &bytes).unwrap();
+    let mut location = handle
+        .request::<s1_protocol::ops::AssetUrl>(&AssetUrlParams {
+            subject: AssetSubject::Workspace {
+                thread_id: thread.clone(),
+                path: "clip.mp4".into(),
+            },
+            purpose: AssetPurpose::Download,
+        })
+        .await
+        .unwrap();
+    assert!(location.local_path.is_none());
+    let stream = asset::request_stream(handle, &location.url, Some("bytes=-3"), None, false)
+        .await
+        .unwrap();
+    let mut reply = Vec::new();
+    loop {
+        let chunk = stream.read().await.unwrap();
+        if chunk.is_empty() {
+            break;
+        }
+        reply.extend(chunk);
+    }
+    assert!(reply.starts_with(b"HTTP/1.1 206"));
+    assert!(reply.ends_with(b"\r\n\r\n%%%"));
+    let table = std::sync::Arc::new(tokio::sync::Mutex::new(Forwarding::new(handle.clone())));
+    let local = asset::forwarded(&location, table.clone()).await.unwrap();
+    assert_ne!(local, location.url);
+    location.url = local;
+    let saved = tempfile::tempdir().unwrap();
+    let target = saved.path().join("movie.mp4");
+    asset::save(&location, &target).await.unwrap();
+    assert_eq!(std::fs::read(&target).unwrap(), bytes);
+    location.size_bytes += 1;
+    assert!(asset::save(&location, &target).await.is_err());
+    assert_eq!(std::fs::read(&target).unwrap(), bytes);
+}
+
+#[cfg(unix)]
 #[tokio::test]
 async fn isolated_daemons_keep_running_across_a_loopback_cut() {
     if std::env::var_os("S1_TEST_REMOTE_CHILD").is_none() {
@@ -1521,6 +1564,7 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         .await
         .unwrap();
     let id = thread.thread_id;
+    assert_remote_asset(&remote.handle, &id, workspace.path()).await;
     remote.handle.watch(id.clone(), None);
     remote
         .until("initial peer thread", |c| c.store.thread(&id).is_some())

@@ -87,10 +87,10 @@ impl Engine {
             .await
     }
 
-    pub(crate) fn read_attachment_image(
+    pub(crate) fn attachment_path(
         &self,
         params: &AttachmentImageParams,
-    ) -> Result<WorkspaceImageContent, RpcError> {
+    ) -> Result<std::path::PathBuf, RpcError> {
         if let Some(thread_id) = &params.thread_id {
             self.store().thread(thread_id)?;
         }
@@ -98,9 +98,16 @@ impl Engine {
         if !crate::attachments::readable_by(&params.attachment_id, params.thread_id.as_ref()) {
             return Err(missing());
         }
-        let path =
-            crate::attachments::path_by_id(&self.mcp().attachments.dir(), &params.attachment_id)
-                .ok_or_else(missing)?;
+        crate::attachments::path_by_id(&self.mcp().attachments.dir(), &params.attachment_id)
+            .ok_or_else(missing)
+    }
+
+    pub(crate) fn read_attachment_image(
+        &self,
+        params: &AttachmentImageParams,
+    ) -> Result<WorkspaceImageContent, RpcError> {
+        let missing = || RpcError::not_found("attachment", &params.attachment_id);
+        let path = self.attachment_path(params)?;
         let mime_type = s1_protocol::attachment::workspace_image_mime(&path.to_string_lossy())
             .filter(|mime| s1_protocol::attachment::is_native_image_mime(mime))
             .ok_or_else(missing)?;

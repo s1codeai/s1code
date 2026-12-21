@@ -1,11 +1,12 @@
 import { computed, Scroll, signal, View, type JSX, type ScrollEvent, type ScrollRef } from "nsh";
 import { t } from "nsh/i18n";
 import { pending } from "../../lib/timers";
-import { openFileInWorkbench } from "../../shared/panes";
+import { openFile } from "./openFile";
+import { ThreadScopeContext } from "./scope";
 import { CodeBlock } from "../../ui/CodeBlock";
 import { Icon } from "../../ui/Icon";
 import { Pressable } from "../../ui/Pressable";
-import { ResultActions, type ResultFormat } from "../../ui/Result";
+import { ResultActions, ResultContext, type ResultFormat } from "../../ui/Result";
 import { Txt } from "../../ui/Txt";
 import { well } from "../../ui/styles";
 import { outputFloor } from "./reading";
@@ -125,6 +126,8 @@ export function ShellCommand(props: { command: string }) {
 }
 
 export function FileHeader(props: { path: string; label: string; canOpen: boolean; line?: number; trailer?: string; children?: JSX.Element }) {
+  const host = ResultContext();
+  const scope = ThreadScopeContext();
   return (
     <View class="min-w-0 flex-row items-center gap-1.5 border-b border-line-1 px-3 py-1.5">
       <Icon name="file" size={14} tone={props.canOpen ? "reference" : "3"} />
@@ -133,7 +136,9 @@ export function FileHeader(props: { path: string; label: string; canOpen: boolea
           shape="reference"
           label={t("detail.openFile", { path: props.label })}
           testID="tool-file-open"
-          onPress={() => openFileInWorkbench(props.path, props.line)}
+          onPress={() => openFile({ host, testID: "tool-file", subject: {
+            kind: "workspace", envId: scope.envId() ?? "", threadId: scope.threadId(), path: props.path, line: props.line,
+          } })}
         >
           <Txt size="small" tone="reference" lines={1} shrink middle>{props.label}</Txt>
         </Pressable>
