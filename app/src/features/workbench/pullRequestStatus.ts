@@ -59,6 +59,8 @@ const paneLabels: Partial<Record<PullRequestFocus, () => string>> = {
 
 export function pullRequestPaneFocus(pr: Pick<PullRequestView, "focus" | "checksState">) {
   const reason = pullRequestFocus(pr);
+  if (pr.focus === "merged") return { ...reason, tone: "merged" } as const;
+  if (pr.focus === "ready" && reason.tone === "3") return { ...reason, tone: "success" } as const;
   return { ...reason, label: (pr.focus ? paneLabels[pr.focus]?.() : undefined) ?? reason.label };
 }
 
