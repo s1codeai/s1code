@@ -39,22 +39,20 @@ export function UpdatePlan(props: { rows: UpdateMachineView[] }) {
   return (
     <If when={items().length}>
       <View class="gap-2.5 border-t border-line-1 pt-3">
-        <Each of={items()} key={(item) => item.id}>
-          {(item, index) => {
+        <Each of={items()} key={(item) => item.machine.envId}>
+          {(item) => {
             const row = () => item().machine;
-            const machine = () => item().icon === "laptop";
-            const first = () => items()[index() - 1]?.machine.envId !== row().envId;
             return (
-              <View class="min-w-0 gap-1" testID={first() ? `update-plan-${row().envId}` : undefined}>
+              <View class="min-w-0 gap-1" testID={`update-plan-${row().envId}`}>
                 <View class="min-w-0 flex-row items-center gap-2">
-                  <Icon name={item().icon} size={14} tone="3" />
+                  <Icon name="laptop" size={14} tone="3" />
                   <Txt size="small" weight="medium" grow lines={2}>{item().name}</Txt>
                   <Txt size="small" tone="3" shrink tabular>{item().versions}</Txt>
                 </View>
-                <If when={machine() && row().action === "restartBundled"}>
+                <If when={row().action === "restartBundled"}>
                   <Txt size="small" tone="3">{t("updates.restartBundled", { target: row().target ?? "—" })}</Txt>
                 </If>
-                <If when={machine() && row().running > 0}>
+                <If when={row().running > 0}>
                   <Txt testID={`update-plan-running-${row().envId}`} size="small" tone="warning">{tn("updates.running", row().running)}</Txt>
                 </If>
               </View>

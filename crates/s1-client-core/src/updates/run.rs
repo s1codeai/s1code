@@ -5,14 +5,13 @@ use s1_protocol::{
     ErrorCode,
     ops::HelloResult,
     update::{
-        AgentUpdateFailure, AgentUpdateResult, AgentUpdateState, AgentUpdateStatus,
-        DaemonUpdateAccepted, DaemonUpdateFailure, DaemonUpdateParams, DaemonUpdatePhase,
-        DaemonUpdateState, DesktopUpdateFailure, DesktopUpdateId, DesktopUpdateTarget,
-        RollbackReason, UpdateOutcomeStatus,
+        AgentUpdateFailure, DaemonUpdateAccepted, DaemonUpdateFailure, DaemonUpdateParams,
+        DaemonUpdatePhase, DaemonUpdateState, DesktopUpdateFailure, DesktopUpdateId,
+        DesktopUpdateTarget, RollbackReason, UpdateOutcomeStatus,
     },
 };
 
-use super::{AppUpdate, DaemonAction, DaemonTarget, MachinePlan, Plan};
+use super::{AppUpdate, DaemonAction, DaemonTarget, Plan};
 
 pub const RECONNECT_TIMEOUT: Duration = Duration::from_secs(32 * 60);
 
@@ -51,7 +50,6 @@ impl From<s1_protocol::RpcError> for Problem {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Progress {
-    Agents,
     Waiting,
     Ready,
     Downloading,
@@ -64,7 +62,7 @@ impl Progress {
     pub fn active(self) -> bool {
         matches!(
             self,
-            Self::Agents | Self::Waiting | Self::Ready | Self::Downloading | Self::Restarting
+            Self::Waiting | Self::Ready | Self::Downloading | Self::Restarting
         )
     }
 }
@@ -76,8 +74,6 @@ pub struct MachineRun {
     pub target: Option<DaemonTarget>,
     pub started_at: i64,
     pub progress: Progress,
-    pub agents_updated: u32,
-    pub agent_failures: Vec<(String, Problem)>,
     pub daemon_updated: bool,
     pub daemon_failure: Option<Problem>,
 }
@@ -123,10 +119,8 @@ impl MachineRun {
             } else {
                 Progress::Done
             }),
-            Progress::Agents | Progress::Waiting => {
-                observed_daemon_progress(self.matching(observed))
-                    .filter(|progress| progress.active())
-            }
+            Progress::Waiting => observed_daemon_progress(self.matching(observed))
+                .filter(|progress| progress.active()),
             Progress::Ready | Progress::Downloading | Progress::Restarting => Some(self.progress),
         }
     }
@@ -161,7 +155,6 @@ pub struct Run {
 
 pub enum Event<'a> {
     Progress(&'a str, Progress),
-    AgentsFinished(&'a str, u32, Vec<(String, Problem)>),
     DaemonFinished(&'a str, Result<bool, Problem>),
     AppProgress(Option<u8>),
     Ready,
@@ -176,15 +169,13 @@ impl Run {
             machines: plan
                 .machines
                 .iter()
-                .filter(|machine| machine.actionable())
+                .filter(|machine| machine.daemon.is_some())
                 .map(|machine| MachineRun {
                     id: machine.id.clone(),
                     label: machine.label.clone(),
                     target: machine.daemon.clone(),
                     started_at: now,
                     progress: Progress::Waiting,
-                    agents_updated: 0,
-                    agent_failures: Vec::new(),
                     daemon_updated: false,
                     daemon_failure: None,
                 })
@@ -204,23 +195,15 @@ impl Run {
                     machine.progress = progress;
                 }
             }
-            Event::AgentsFinished(id, updated, failure) => {
-                if let Some(machine) = self.machine_mut(id) {
-                    machine.agents_updated += updated;
-                    machine.agent_failures = failure;
-                    machine.progress = if machine.target.is_some() {
-                        Progress::Waiting
-                    } else {
-                        settled(machine)
-                    };
-                    machine.started_at = now;
-                }
-            }
             Event::DaemonFinished(id, result) => {
                 if let Some(machine) = self.machine_mut(id) {
                     machine.daemon_updated = result == Ok(true);
                     machine.daemon_failure = result.err();
-                    machine.progress = settled(machine);
+                    machine.progress = if machine.daemon_failure.is_some() {
+                        Progress::Failed
+                    } else {
+                        Progress::Done
+                    };
                     machine.started_at = now;
                 }
             }
@@ -256,7 +239,6 @@ impl Run {
             if row.progress == Progress::Failed {
                 row.progress = Progress::Waiting;
                 row.daemon_failure = None;
-                row.agent_failures.clear();
                 row.started_at = now;
             }
         }
@@ -268,14 +250,6 @@ impl Run {
                 .machines
                 .iter()
                 .any(|machine| machine.progress == Progress::Failed)
-    }
-}
-
-fn settled(machine: &MachineRun) -> Progress {
-    if machine.daemon_failure.is_some() || !machine.agent_failures.is_empty() {
-        Progress::Failed
-    } else {
-        Progress::Done
     }
 }
 
@@ -324,80 +298,7 @@ pub async fn wait_for_restart(
     }
 }
 
-#[derive(Clone, Debug)]
-pub struct AgentObservation {
-    pub epoch: u64,
-    pub online: bool,
-    pub enabled: bool,
-    pub state: Option<AgentUpdateState>,
-}
-
-impl AgentObservation {
-    pub fn from_snapshot(
-        epoch: u64,
-        online: bool,
-        enabled: bool,
-        agent: Option<&s1_protocol::model::AgentInfo>,
-    ) -> Self {
-        Self {
-            epoch,
-            online,
-            enabled: enabled && (!online || agent.is_some()),
-            state: agent.and_then(|row| row.update.clone()),
-        }
-    }
-}
-
-fn agent_result(update: &AgentUpdateState) -> Option<Result<bool, Problem>> {
-    match update.status {
-        AgentUpdateStatus::Succeeded => Some(Ok(true)),
-        AgentUpdateStatus::Unchanged => Some(Ok(false)),
-        AgentUpdateStatus::Failed => Some(Err(update
-            .failure
-            .clone()
-            .map_or(Problem::InvalidReply, Problem::Agent))),
-        AgentUpdateStatus::Idle | AgentUpdateStatus::Queued | AgentUpdateStatus::Running => None,
-    }
-}
-
-pub async fn wait_for_agent(
-    changes: impl Stream<Item = AgentObservation>,
-    previous: &AgentObservation,
-) -> Result<bool, Problem> {
-    pin_mut!(changes);
-    while let Some(current) = changes.next().await {
-        if !current.enabled {
-            return Err(Problem::Agent(AgentUpdateFailure::Interrupted));
-        }
-        if !current.online {
-            continue;
-        }
-        if let Some(state) = &current.state
-            && current.state != previous.state
-            && let Some(result) = agent_result(state)
-        {
-            return result;
-        }
-        if current.epoch != previous.epoch && current.state.is_none() {
-            return Err(Problem::Agent(AgentUpdateFailure::Interrupted));
-        }
-    }
-    Err(Problem::Rpc(ErrorCode::Disconnected))
-}
-
 pub trait UpdateHost {
-    fn agent(
-        &self,
-        env: &str,
-        id: &str,
-    ) -> impl Future<Output = Result<AgentUpdateResult, ErrorCode>>;
-    fn agent_observation(&self, env: &str, id: &str) -> AgentObservation;
-    fn wait_agent(
-        &self,
-        env: &str,
-        id: &str,
-        previous: AgentObservation,
-    ) -> impl Future<Output = Result<bool, Problem>>;
     fn daemon(
         &self,
         env: &str,
@@ -557,44 +458,6 @@ async fn stage_daemon(
     }
 }
 
-async fn update_agents(host: &impl UpdateHost, machine: &mut MachinePlan) {
-    let env = &machine.id;
-    if machine.agents.is_empty() {
-        return;
-    }
-    host.event(Event::Progress(env, Progress::Agents));
-    let outcomes = join_all(machine.agents.iter().map(|agent| async {
-        let id = &agent.id;
-        let before = host.agent_observation(env, id);
-        let result = host.agent(env, id).await.map_err(Problem::Rpc)?;
-        let update = result
-            .agents
-            .iter()
-            .find(|row| row.agent_id == *id)
-            .and_then(|row| row.update.as_ref())
-            .ok_or(Problem::InvalidReply)?;
-        if let Some(result) = agent_result(update) {
-            return result;
-        }
-        host.wait_agent(env, id, before).await
-    }))
-    .await;
-    let updated = outcomes
-        .iter()
-        .filter(|outcome| **outcome == Ok(true))
-        .count() as u32;
-    let failures: Vec<_> = machine
-        .agents
-        .iter()
-        .zip(outcomes)
-        .filter_map(|(agent, result)| result.err().map(|error| (agent.id.clone(), error)))
-        .collect();
-    machine
-        .agents
-        .retain(|agent| failures.iter().any(|(id, _)| id == &agent.id));
-    host.event(Event::AgentsFinished(env, updated, failures));
-}
-
 pub struct Batch {
     plan: Plan,
     staged: BTreeMap<String, Option<DesktopUpdateId>>,
@@ -604,9 +467,6 @@ pub struct Batch {
 impl Batch {
     pub fn new(mut plan: Plan) -> Self {
         plan.app = plan.app.filter(|app| app.can_install);
-        for machine in &mut plan.machines {
-            machine.agents.retain(|agent| agent.one_click);
-        }
         Self {
             plan,
             staged: BTreeMap::new(),
@@ -629,19 +489,7 @@ impl Batch {
             .sum()
     }
 
-    pub fn needs_restart(&self) -> bool {
-        self.plan.app.is_some()
-            || self
-                .plan
-                .machines
-                .iter()
-                .any(|machine| machine.daemon.is_some())
-    }
-
     pub async fn prepare(&mut self, host: &impl UpdateHost) -> Event<'static> {
-        if !self.needs_restart() {
-            return self.install(host).await;
-        }
         let targets = self.plan.machines.iter().filter_map(|machine| {
             let target = machine.daemon.as_ref()?;
             let id = &machine.id;
@@ -685,21 +533,15 @@ impl Batch {
     }
 
     pub async fn install(&mut self, host: &impl UpdateHost) -> Event<'static> {
-        if self.needs_restart()
-            && (!self.app_ready
-                || self.plan.machines.iter().any(|machine| {
-                    machine.daemon.is_some() && !self.staged.contains_key(&machine.id)
-                }))
+        if !self.app_ready
+            || self
+                .plan
+                .machines
+                .iter()
+                .any(|machine| machine.daemon.is_some() && !self.staged.contains_key(&machine.id))
         {
             return Event::Finished(Some(Problem::InvalidReply));
         }
-        join_all(
-            self.plan
-                .machines
-                .iter_mut()
-                .map(|machine| update_agents(host, machine)),
-        )
-        .await;
         for bundled in [false, true] {
             let jobs = self.plan.machines.iter_mut().filter_map(|machine| {
                 let target = machine.daemon.clone()?;

@@ -1,4 +1,4 @@
-import { signal, View } from "nsh";
+import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { updateBusy, updateMachine, updates } from "../../store/updates";
 import type { AgentMaintenanceView, UpdateMachineView } from "../../store/types";
@@ -7,25 +7,34 @@ import { Txt } from "../../ui/Txt";
 import { SettingBlock, SettingGroup } from "../../ui/Setting";
 import { busyStatus, errorStatus, StatusLine, warningStatus, type Status } from "../../ui/Status";
 import { canPreviewUpdates, UpdatePreview } from "./UpdatePreview";
-import { requestUpdates, updateAction } from "./actions";
-import { agentProgress, progressText, skipText, updateFailure, updateMachineName } from "./presentation";
+import { updateAction, updateProviders } from "./actions";
+import { agentStep, agentStepText, progressText, skipText, updateFailure, updateMachineName } from "./presentation";
 import { CopyButton } from "../../shared/CopyButton";
 
-export function FleetUpdateButton(props: { providerEnv?: string }) {
+export function FleetUpdateButton() {
   const action = () => updateAction();
   return (
-    <If when={props.providerEnv} else={
-      <If when={updates().hasUpdates || updates().run}>
-        <Button testID="environments-update-all" variant="outline" label={action().label} icon={action().icon}
-          tooltip={canPreviewUpdates() ? <UpdatePreview /> : undefined} disabled={!action().press} onPress={() => action().press?.()} />
-      </If>
-    }>
-      {(id) => (
-        <If when={updateMachine(id())?.agents.some((agent) => agent.oneClick)}>
-          <Button testID="agents-update-all" label={t("updates.updateAgents")} icon="arrow-down" variant="outline"
-            disabled={updateBusy()} onPress={() => void requestUpdates("agents", id())} />
-        </If>
-      )}
+    <If when={updates().hasUpdates || updates().run}>
+      <Button testID="environments-update-all" variant="outline" label={action().label} icon={action().icon}
+        tooltip={canPreviewUpdates() ? <UpdatePreview /> : undefined} disabled={!action().press} onPress={() => action().press?.()} />
+    </If>
+  );
+}
+
+function updating(agent: AgentMaintenanceView): boolean {
+  const step = agentStep(agent.status);
+  return step === "waiting" || step === "updating";
+}
+
+export const providerUpdateCount = computed(() => updates().machines
+  .reduce((count, machine) => count + machine.agents.filter((agent) => agent.latest).length, 0));
+
+export function ProviderUpdateButton() {
+  const agents = () => updates().machines.flatMap((machine) => machine.agents);
+  return (
+    <If when={agents().some((agent) => agent.oneClick || updating(agent))}>
+      <Button testID="agents-update-all" label={t("updates.updateAll")} icon="arrow-down" variant="outline"
+        disabled={updateBusy() || !agents().some((agent) => agent.oneClick && !updating(agent))} onPress={() => updateProviders()} />
     </If>
   );
 }
@@ -63,16 +72,17 @@ export function UpdateSubtitle(props: { envId: string; version?: boolean }) {
 
 export function AgentUpdateRow(props: { machine: UpdateMachineView; agent: AgentMaintenanceView; showMachine?: boolean }) {
   const outputOpen = signal(false);
-  const progress = () => agentProgress(props.agent.status);
+  const step = () => agentStep(props.agent.status);
+  const busy = () => updating(props.agent);
   const recommended = () => props.agent.latest && t("updates.available", {
     current: props.agent.current ?? "—", target: props.agent.latest,
   });
   const status = (): Status | null => {
     if (props.agent.failure) return errorStatus(updateFailure(props.agent.failure));
-    const step = progress();
-    if (!step) return null;
-    if (step === "failed") return errorStatus(progressText(step));
-    return busyStatus(props.agent.progress || progressText(step));
+    const current = step();
+    if (!current) return null;
+    if (current === "failed") return errorStatus(agentStepText(current));
+    return busyStatus(props.agent.progress || agentStepText(current));
   };
   return (
     <SettingBlock testID={`update-agent-${props.machine.envId}-${props.agent.agentId}`}>
@@ -87,15 +97,15 @@ export function AgentUpdateRow(props: { machine: UpdateMachineView; agent: Agent
             <StatusLine status={status()} hint={recommended() ?? undefined} />
           </View>
           <If when={props.agent.oneClick} else={
-            <If when={progress() === "waiting" || progress() === "agents" ? undefined : props.agent.command}>
+            <If when={busy() ? undefined : props.agent.command}>
               {(command) => <CopyButton variant="outline" label={t("updates.copyCommand")} text={command} />}
             </If>
           }>
-            <Button variant="outline" label={props.agent.status === "failed" ? t("updates.retry") : t("updates.confirm")} disabled={updateBusy()}
-              onPress={() => void requestUpdates("agent", props.machine.envId, props.agent.agentId)} testID={`update-agent-start-${props.agent.agentId}`} />
+            <Button variant="outline" label={props.agent.status === "failed" ? t("updates.retry") : t("updates.confirm")} disabled={updateBusy() || busy()}
+              onPress={() => updateProviders(props.machine.envId, props.agent.agentId)} testID={`update-agent-start-${props.machine.envId}-${props.agent.agentId}`} />
           </If>
         </View>
-        <If when={progress() ? props.agent.output : undefined}>
+        <If when={step() ? props.agent.output : undefined}>
           {(output) => (
             <View class="items-start gap-1">
               <Button icon="chevron-right" turned={outputOpen()} label={t("updates.output")} onPress={() => outputOpen.set(!outputOpen())} />
@@ -109,11 +119,15 @@ export function AgentUpdateRow(props: { machine: UpdateMachineView; agent: Agent
 }
 
 export function AgentMaintenanceRows(props: { envId: string; agentId?: string }) {
-  const rows = () => updates().machines.flatMap((machine) => {
-    if (machine.envId !== props.envId) return [];
+  const machines = () => {
+    const all = updates().machines;
+    const current = all.filter((machine) => machine.envId === props.envId);
+    return props.agentId ? current : [...current, ...all.filter((machine) => machine.envId !== props.envId)];
+  };
+  const rows = () => machines().flatMap((machine) => {
     const agentId = props.agentId;
     return machine.agents
-      .filter((agent) => (!agentId || agent.agentId === agentId) && (agent.latest || agentProgress(agent.status)))
+      .filter((agent) => (!agentId || agent.agentId === agentId) && (agent.latest || agentStep(agent.status)))
       .map((agent) => ({ machine, agent }));
   });
   return (

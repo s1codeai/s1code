@@ -533,6 +533,32 @@ async fn maintenance_waits_for_work_from_an_alias_and_queues_new_work() {
 }
 
 #[tokio::test]
+async fn maintenance_gives_up_as_busy_when_work_outlasts_the_drain() {
+    let fixture = Fixture::new(r#"printf '2.0.0\n' > "$HOME/version""#, true);
+    let request = fixture.request().await;
+    let target = fixture.launcher.maintenance_target("codex").await.unwrap();
+    let turn = fixture
+        .maintenance
+        .work("codex", Some(&target.command))
+        .await;
+    tokio::time::pause();
+    let update = fixture.run(request);
+    tokio::pin!(update);
+    pending(update.as_mut()).await;
+    let probe = fixture.maintenance.work("codex", Some(&target.command));
+    tokio::pin!(probe);
+    pending(probe.as_mut()).await;
+    tokio::time::advance(super::UPDATE_DRAIN_TIMEOUT).await;
+    assert_eq!(update.await, Err(AgentUpdateFailure::Busy));
+    tokio::time::resume();
+    assert_eq!(probe.await.revision(), turn.revision());
+    assert!(!fixture.path("installs").exists());
+    let state = fixture.maintenance.state("codex").unwrap();
+    assert_eq!(state.status, AgentUpdateStatus::Failed);
+    assert_eq!(state.failure, Some(AgentUpdateFailure::Busy));
+}
+
+#[tokio::test]
 async fn maintenance_setting_off_skips_latest_lookups_even_during_update() {
     let fixture = Fixture::new(r#"printf '2.0.0\n' > "$HOME/version""#, true);
     fixture

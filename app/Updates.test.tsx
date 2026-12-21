@@ -40,64 +40,30 @@ async function startFromAbout(app: App) {
   expect(app.shows("id:confirm-dialog")).toBe(false);
 }
 
-test("sidebar details and About share an offer, even after dismissing a notice", async () => {
+test("provider updates live on the Providers page and never raise the sidebar button", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage: { locale: "en" } });
-  await app.waitFor("id:sidebar-updates", { timeout: 20000 });
-  expectAlignedIcons(app);
-  expect(app.accessibility("id:sidebar-updates")?.label).toBe("Update all");
-  expect(app.shows("id:sidebar-updates >> text:Update all")).toBe(false);
-  await showSidebarDetails(app);
-  await app.waitFor("id:updates-notice-popover >> text:Fake Agent");
-  await app.waitFor("id:updates-notice-popover >> text:1.0.0 → 1.1.0");
-  expect(app.shows("id:confirm-dialog")).toBe(false);
-  expect(app.shows("id:env-notice")).toBe(false);
-  await app.keyboard.press("escape");
-  await app.waitFor("id:updates-notice-popover", { state: "gone" });
-
+  await app.waitFor("id:nav-settings", { timeout: 20000 });
   await app.press("id:nav-settings");
+  await app.waitFor("id:settings-nav-providers >> text:1", { timeout: 20000 });
   await app.press("id:settings-nav-about");
-  await app.waitFor("id:about-app >> text:Updates available: Fake Agent 1.1.0");
-  expect(app.shows("id:about-app-update-available")).toBe(true);
-  await app.waitFor("id:about-check-updates >> text:Update all");
+  await app.waitFor("id:about-check-updates >> text:Check for updates");
+  expect(app.shows("id:about-app-update-available")).toBe(false);
   expect(app.texts()).toContain("Channel switching is available in the installed desktop app.");
   await app.press("id:settings-nav-providers");
   await app.waitFor("id:update-agent-local-fake");
   expect(app.texts()).toContain("Update available: 1.0.0 → 1.1.0");
+  await app.waitFor("id:agents-update-all >> text:Update all");
   await app.press("id:settings-back");
   await app.waitFor("id:settings", { state: "gone" });
-
-  await showSidebarDetails(app);
-  await app.waitFor("id:updates-dismiss-notice");
-  await app.press("id:updates-dismiss-notice");
-  await app.waitFor("id:sidebar-updates", { state: "gone" });
-  const dismissed = app.storage()["update-notice-dismissals"] ?? "";
-  expect(dismissed).toContain("1.1.0");
-
-  const reopened = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage: app.storage() });
-  await reopened.waitFor("id:nav-settings");
-  await reopened.keyboard.press("mod+k");
-  await reopened.waitFor("id:search-dialog");
-  await reopened.type("id:search-command", "Update all");
-  await reopened.waitFor("id:search-dialog >> text:Update all", { timeout: 20000 });
-  expect(reopened.shows("id:sidebar-updates")).toBe(false);
-
-  const newer = await open("./App.tsx", { reducedMotion: true, platform: "macos",
-    ...size,
-    storage: { locale: "en", "update-notice-dismissals": dismissed.replace("1.1.0", "1.0.9") },
-  });
-  await newer.waitFor("id:sidebar-updates", { timeout: 20000 });
+  expect(app.shows("id:sidebar-updates")).toBe(false);
 
   await app.press("id:nav-settings");
-  await app.press("id:settings-nav-about");
-  await app.waitFor("id:about-check-updates >> text:Update all");
-  await startFromAbout(app);
-  await app.waitFor("id:updates-updated >> text:Updated 1 provider", { timeout: 20000 });
-  expect(app.shows("id:updates-whats-new")).toBe(false);
-  await app.press("id:updates-updated-dismiss");
-  await app.waitFor("id:updates-updated", { state: "gone" });
   await app.press("id:settings-nav-providers");
-  await app.waitFor("id:provider-row-fake");
-  expect(app.shows("id:settings-agent-updates-group")).toBe(false);
+  await app.press("id:update-agent-start-local-fake");
+  await app.waitFor("id:settings-agent-updates-group", { state: "gone", timeout: 20000 });
+  expect(app.shows("id:agents-update-all")).toBe(false);
+  expect(app.shows("id:settings-nav-providers >> text:1")).toBe(false);
+  expect(app.shows("id:updates-updated")).toBe(false);
   await app.press("id:provider-row-fake");
   await app.waitFor("id:provider-detail-fake");
   expect(app.shows("id:settings-agent-updates-group")).toBe(false);
@@ -110,6 +76,7 @@ test("sidebar details and About share an offer, even after dismissing a notice",
   await app.waitFor("id:updates-notice-popover", { state: "gone" });
   await app.press("id:settings-back");
   await app.waitFor("id:settings", { state: "gone" });
+  expect(app.shows("id:sidebar-updates")).toBe(false);
 
   await app.press("id:nav-search");
   await app.waitFor("id:search-dialog");
@@ -117,6 +84,53 @@ test("sidebar details and About share an offer, even after dismissing a notice",
   await app.keyboard.press("enter");
   await app.waitFor("id:about-app");
   expect(app.shows("id:confirm-dialog")).toBe(false);
+}, 60000);
+
+test("sidebar details and About share an offer, even after dismissing a notice", async () => {
+  const fixture = JSON.stringify({ stable: { version: "9.1.0" } });
+  const storage = { locale: "en", "app-updater-fixture": fixture };
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage });
+  await app.waitFor("id:sidebar-updates", { timeout: 20000 });
+  expectAlignedIcons(app);
+  expect(app.accessibility("id:sidebar-updates")?.label).toBe("Update all");
+  expect(app.shows("id:sidebar-updates >> text:Update all")).toBe(false);
+  await showSidebarDetails(app);
+  await app.waitFor("id:updates-notice-popover >> id:updates-heading >> text:s1code");
+  expect(app.texts().some((text) => text.endsWith("→ 9.1.0"))).toBe(true);
+  expect(app.shows("id:updates-notice-popover >> text:Fake Agent")).toBe(false);
+  expect(app.shows("id:confirm-dialog")).toBe(false);
+  expect(app.shows("id:env-notice")).toBe(false);
+  await app.keyboard.press("escape");
+  await app.waitFor("id:updates-notice-popover", { state: "gone" });
+
+  await app.press("id:nav-settings");
+  await app.press("id:settings-nav-about");
+  await app.waitFor("id:about-app-update-available");
+  expect(app.texts().some((text) => /^Update available: \d+\.\d+\.\d+ → 9\.1\.0$/.test(text))).toBe(true);
+  await app.waitFor("id:about-check-updates >> text:Update all");
+  await app.press("id:settings-back");
+  await app.waitFor("id:settings", { state: "gone" });
+
+  await showSidebarDetails(app);
+  await app.waitFor("id:updates-dismiss-notice");
+  await app.press("id:updates-dismiss-notice");
+  await app.waitFor("id:sidebar-updates", { state: "gone" });
+  const dismissed = app.storage()["update-notice-dismissals"] ?? "";
+  expect(dismissed).toContain("9.1.0");
+
+  const reopened = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...size, storage: app.storage() });
+  await reopened.waitFor("id:nav-settings");
+  await reopened.keyboard.press("mod+k");
+  await reopened.waitFor("id:search-dialog");
+  await reopened.type("id:search-command", "Update all");
+  await reopened.waitFor("id:search-dialog >> text:Update all", { timeout: 20000 });
+  expect(reopened.shows("id:sidebar-updates")).toBe(false);
+
+  const newer = await open("./App.tsx", { reducedMotion: true, platform: "macos",
+    ...size,
+    storage: { ...storage, "update-notice-dismissals": dismissed.replace("9.1.0", "9.0.9") },
+  });
+  await newer.waitFor("id:sidebar-updates", { timeout: 20000 });
 }, 60000);
 
 test("about updates everything in place and retries a failed download from the sidebar", async () => {

@@ -158,38 +158,24 @@ pub struct Plan {
     pub machines: Vec<MachinePlan>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Selection {
-    Everything,
-    Agents,
-    Agent,
-}
-
-impl MachinePlan {
-    pub fn actionable(&self) -> bool {
-        self.daemon.is_some() || self.agents.iter().any(|agent| agent.one_click)
-    }
-}
-
 impl Plan {
-    pub fn select(mut self, selection: Selection, env: Option<&str>, agent: Option<&str>) -> Self {
-        if selection == Selection::Everything {
-            return self;
-        }
-        self.app = None;
+    pub fn agent_targets<'a>(
+        &'a self,
+        env: Option<&'a str>,
+        agent: Option<&'a str>,
+    ) -> impl Iterator<Item = (&'a str, &'a str)> {
         self.machines
-            .retain(|machine| Some(machine.id.as_str()) == env);
-        for machine in &mut self.machines {
-            machine.restarts_with_app = false;
-            machine.daemon = None;
-            machine.skip = None;
-            if selection == Selection::Agent {
+            .iter()
+            .filter(move |machine| env.is_none_or(|id| id == machine.id))
+            .flat_map(move |machine| {
                 machine
                     .agents
-                    .retain(|candidate| Some(candidate.id.as_str()) == agent);
-            }
-        }
-        self
+                    .iter()
+                    .filter(move |target| {
+                        target.one_click && agent.is_none_or(|id| id == target.id)
+                    })
+                    .map(|target| (machine.id.as_str(), target.id.as_str()))
+            })
     }
 
     pub fn update_keys(&self) -> Vec<String> {
@@ -205,19 +191,13 @@ impl Plan {
                 },
             });
         let machines = self.machines.iter().flat_map(|machine| {
-            let daemon = machine.daemon.iter().map(|target| {
+            machine.daemon.iter().map(|target| {
                 let kind = match target.action {
                     DaemonAction::Update | DaemonAction::RestartBundled => "daemon",
                     DaemonAction::UpdateDesktop => "desktop",
                 };
                 serde_json::json!([kind, machine.id, target.version])
-            });
-            let agents = machine
-                .agents
-                .iter()
-                .filter(|agent| agent.one_click)
-                .map(|agent| serde_json::json!(["agent", machine.id, agent.id, agent.latest]));
-            daemon.chain(agents)
+            })
         });
         app.chain(machines).map(|key| key.to_string()).collect()
     }
@@ -353,10 +333,8 @@ pub fn plan(
             0
         } else if row.daemon.is_some() {
             1
-        } else if !row.agents.is_empty() {
-            2
         } else {
-            3
+            2
         };
         (rank, row.label.to_lowercase(), row.id.clone())
     });
@@ -405,7 +383,9 @@ fn daemon(
         return Err(Skip::NoPermission);
     }
     let observed = machine.daemon_update.filter(|_| !recovery);
-    if observed_daemon_progress(observed).is_some_and(Progress::active) {
+    if observed_daemon_progress(observed).is_some_and(Progress::active)
+        || !recovery && machine.agents.iter().any(updating)
+    {
         return Err(Skip::AlreadyUpdating);
     }
     if bundled {
@@ -472,6 +452,15 @@ fn desktop_daemon(
     }))
 }
 
+fn updating(agent: &AgentInfo) -> bool {
+    agent.update.as_ref().is_some_and(|update| {
+        matches!(
+            update.status,
+            AgentUpdateStatus::Queued | AgentUpdateStatus::Running
+        )
+    })
+}
+
 fn agents(machine: &Machine<'_>) -> Vec<AgentTarget> {
     if machine.connection != Connection::Connected {
         return Vec::new();
@@ -482,12 +471,7 @@ fn agents(machine: &Machine<'_>) -> Vec<AgentTarget> {
             && advisory.status == VersionStatus::BehindLatest
             && let Some(latest) = &advisory.latest_version
         {
-            let busy = agent.update.as_ref().is_some_and(|update| {
-                matches!(
-                    update.status,
-                    AgentUpdateStatus::Queued | AgentUpdateStatus::Running
-                )
-            });
+            let busy = updating(agent);
             by_driver
                 .entry(agent.kind.as_str())
                 .or_default()

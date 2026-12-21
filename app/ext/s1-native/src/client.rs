@@ -36,13 +36,13 @@ use crate::attachments::{self, AttachOutcome, AttachmentInput};
 use crate::branches::{self, BranchActionView, BranchPickerView};
 use crate::bridge::ActionResult;
 use crate::browser::{self, BrowserHit, BrowserNotice, BrowserPorts, BrowserTarget};
+use crate::codes::UpdateChannel;
 use crate::codes::{
     Decision, EditorKind, FailureCode, FollowUp, InteractionMode, PermissionMode,
     RegistryDistribution, RegistryFailure,
 };
 use crate::codes::{ForgeFilterKind, ForgeListKind};
 use crate::codes::{PullRequestMergeMethod, PullRequestPanelTab};
-use crate::codes::{UpdateChannel, UpdateSelection};
 use crate::forge_list::{
     self, ForgeListOptions, ForgeListView, ForgeRepositoryView, ForgeTargetView, ForgeThreadView,
 };
@@ -738,26 +738,16 @@ impl Client {
         topics::listen(|topics| &mut topics.updates, (), listener)
     }
 
-    pub fn update_plan(
-        selection: UpdateSelection,
-        env: Option<String>,
-        agent: Option<String>,
-    ) -> UpdatesView {
-        updates::selected_view(selection.into(), env.as_deref(), agent.as_deref())
-    }
-
     pub fn check_updates(_cx: &mut ModuleCx) {
         updates::check();
     }
 
-    pub fn start_updates(
-        selection: UpdateSelection,
-        env: Option<String>,
-        agent: Option<String>,
-        keys: Vec<String>,
-        _cx: &mut ModuleCx,
-    ) -> ActionResult {
-        updates::start(selection, env, agent, &keys)
+    pub fn start_updates(keys: Vec<String>, _cx: &mut ModuleCx) -> ActionResult {
+        updates::start(&keys)
+    }
+
+    pub async fn update_agents(env_id: Option<String>, agent_id: Option<String>) -> ActionResult {
+        updates::update_agents(env_id, agent_id).await
     }
 
     pub fn retry_updates(id: u32, _cx: &mut ModuleCx) -> ActionResult {
@@ -770,10 +760,6 @@ impl Client {
 
     pub fn dismiss_updates(_cx: &mut ModuleCx) {
         updates::dismiss();
-    }
-
-    pub fn detach_updates(_cx: &mut ModuleCx) {
-        updates::detach();
     }
 
     pub fn install_app_updater(

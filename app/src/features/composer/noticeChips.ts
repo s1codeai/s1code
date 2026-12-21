@@ -76,7 +76,7 @@ function environmentChip(envId: () => string | undefined, identity: () => unknow
 }
 
 const updating: Record<UpdateProgress, boolean> = {
-  agents: false, waiting: false, ready: false, downloading: true, restarting: true, done: false, failed: false,
+  waiting: false, ready: false, downloading: true, restarting: true, done: false, failed: false,
 };
 
 const dismissedFailures = signal<ReadonlySet<string>>(new Set());

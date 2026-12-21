@@ -7,11 +7,11 @@ use s1_protocol::{
     model::AgentInfo,
     ops::HelloResult,
     update::{
-        AgentUpdateResult, AgentUpdateState, AgentUpdateStatus, DaemonInstallation,
-        DaemonUpdateAccepted, DaemonUpdateParams, DaemonUpdatePhase, DaemonUpdateState,
-        DesktopUpdateCapability, DesktopUpdateFailure, DesktopUpdateId, DesktopUpdatePhase,
-        DesktopUpdateState, DesktopUpdateStatus, DesktopUpdateTarget, ReleaseChannel,
-        RollbackReason, UpdateCapabilities, UpdateOutcome, UpdateOutcomeStatus,
+        AgentUpdateState, AgentUpdateStatus, DaemonInstallation, DaemonUpdateAccepted,
+        DaemonUpdateParams, DaemonUpdatePhase, DaemonUpdateState, DesktopUpdateCapability,
+        DesktopUpdateFailure, DesktopUpdateId, DesktopUpdatePhase, DesktopUpdateState,
+        DesktopUpdateStatus, DesktopUpdateTarget, ReleaseChannel, RollbackReason,
+        UpdateCapabilities, UpdateOutcome, UpdateOutcomeStatus,
     },
 };
 
@@ -78,7 +78,7 @@ fn agent(id: &str, command: &str, can_update: bool) -> AgentInfo {
 }
 
 #[test]
-fn updates_plan_ranks_bundle_daemons_agent_only_and_skipped() {
+fn updates_plan_ranks_bundle_daemons_and_leaves_providers_out() {
     let old = hello("1.0.0");
     let current = hello("1.2.0");
     let mut bundle = hello("1.3.0");
@@ -104,6 +104,18 @@ fn updates_plan_ranks_bundle_daemons_agent_only_and_skipped() {
             .collect::<Vec<_>>(),
         ["This app", "Server", "Agents", "Disabled"]
     );
+    assert_eq!(
+        fleet.agent_targets(None, None).collect::<Vec<_>>(),
+        [("Agents", "Fake")]
+    );
+    assert_eq!(fleet.agent_targets(Some("Server"), None).count(), 0);
+    assert_eq!(fleet.agent_targets(None, Some("Other")).count(), 0);
+    assert!(
+        fleet
+            .update_keys()
+            .iter()
+            .all(|key| !key.contains("Agents"))
+    );
     assert!(!fleet.machines[0].mismatch);
     assert_eq!(
         fleet.machines[0].daemon.as_ref().unwrap().action,
@@ -112,12 +124,7 @@ fn updates_plan_ranks_bundle_daemons_agent_only_and_skipped() {
     assert!(fleet.machines[1].mismatch);
     assert_eq!(fleet.machines[3].skip, Some(Skip::TurnedOff));
     assert_eq!(fleet.interrupted(), 4);
-    assert_eq!(
-        fleet
-            .select(Selection::Agents, Some("Agents"), None)
-            .interrupted(),
-        0
-    );
+    assert_eq!(Run::new(&fleet, 0).machines.len(), 2);
 }
 
 #[test]
@@ -140,11 +147,11 @@ fn updates_keys_name_each_offered_target_and_skip_manual_ones() {
     );
     assert_eq!(
         fleet.update_keys(),
-        [
-            r#"["app","1.4.0"]"#,
-            r#"["daemon","Server","1.4.0"]"#,
-            r#"["agent","Server","Fake","1.1.0"]"#,
-        ]
+        [r#"["app","1.4.0"]"#, r#"["daemon","Server","1.4.0"]"#]
+    );
+    assert_eq!(
+        fleet.agent_targets(None, None).collect::<Vec<_>>(),
+        [("Server", "Fake")]
     );
     assert!(fleet.has_updates());
 
@@ -361,47 +368,6 @@ async fn updates_time_out_the_missing_outcome_without_accepting_the_version_alon
     );
 }
 
-fn update_state(status: AgentUpdateStatus) -> AgentUpdateState {
-    AgentUpdateState {
-        status,
-        started_at: None,
-        finished_at: None,
-        failure: None,
-        progress: None,
-        output: None,
-    }
-}
-
-#[tokio::test]
-async fn updates_agents_ignore_previous_terminal_state_and_rebuild_after_reconnect() {
-    let previous = AgentObservation {
-        epoch: 1,
-        online: true,
-        enabled: true,
-        state: Some(update_state(AgentUpdateStatus::Failed)),
-    };
-    let observed = |epoch, online, state| AgentObservation {
-        epoch,
-        online,
-        enabled: true,
-        state,
-    };
-    let changes = stream::iter([
-        previous.clone(),
-        observed(1, true, Some(update_state(AgentUpdateStatus::Queued))),
-        observed(1, false, None),
-        observed(2, true, Some(update_state(AgentUpdateStatus::Running))),
-        observed(2, true, Some(update_state(AgentUpdateStatus::Succeeded))),
-    ]);
-    assert_eq!(wait_for_agent(changes, &previous).await, Ok(true));
-    assert_eq!(
-        wait_for_agent(stream::iter([observed(2, true, None)]), &previous).await,
-        Err(Problem::Agent(
-            s1_protocol::update::AgentUpdateFailure::Interrupted
-        ))
-    );
-}
-
 struct Script {
     trace: RefCell<Vec<String>>,
     run: RefCell<Run>,
@@ -445,39 +411,6 @@ impl Script {
 }
 
 impl UpdateHost for Script {
-    async fn agent(&self, env: &str, id: &str) -> Result<AgentUpdateResult, ErrorCode> {
-        self.record(format!("agent {env}/{id}"));
-        if id == "broken" {
-            return Err(ErrorCode::UpdateFailed);
-        }
-        let mut agent = agent(id, "install", true);
-        agent.update = Some(update_state(AgentUpdateStatus::Queued));
-        Ok(AgentUpdateResult {
-            agents: vec![agent],
-        })
-    }
-
-    fn agent_observation(&self, _env: &str, _id: &str) -> AgentObservation {
-        AgentObservation {
-            epoch: 1,
-            online: true,
-            enabled: true,
-            state: None,
-        }
-    }
-
-    async fn wait_agent(
-        &self,
-        env: &str,
-        id: &str,
-        previous: AgentObservation,
-    ) -> Result<bool, Problem> {
-        self.record(format!("agent settled {env}/{id}"));
-        let mut change = previous.clone();
-        change.state = Some(update_state(AgentUpdateStatus::Succeeded));
-        wait_for_agent(stream::iter([change]), &previous).await
-    }
-
     async fn daemon(
         &self,
         env: &str,
@@ -784,8 +717,6 @@ async fn updates_wait_for_manual_activation_before_remote_changes_and_restart_lo
         *host.trace.borrow(),
         [
             "stage remote",
-            "agent remote/fake",
-            "agent settled remote/fake",
             "update remote",
             "reconnect remote",
             "restart local",
@@ -824,59 +755,6 @@ async fn updates_install_the_app_and_other_machines_when_one_remote_commit_fails
     assert_eq!(host.run.borrow().phase, RunPhase::Ready);
 }
 
-#[tokio::test]
-async fn updates_continue_past_a_failed_provider_and_report_it_on_its_machine() {
-    let daemon = hello("1.0.0");
-    let providers = [agent("broken", "install", true)];
-    let mut remote = machine("remote", &daemon);
-    remote.agents = &providers;
-    let plan = plan(
-        "1.1.0",
-        ReleaseChannel::Stable,
-        Some(AppUpdate::app("1.2.0")),
-        &[remote, machine("other", &daemon)],
-    );
-    let host = Script::new(&plan);
-    host.execute(plan).await;
-    assert_eq!(
-        *host.trace.borrow(),
-        [
-            "stage other",
-            "stage remote",
-            "download app",
-            "agent remote/broken",
-            "update other",
-            "reconnect other",
-            "update remote",
-            "reconnect remote",
-            "install app",
-        ]
-    );
-    let run = host.run.borrow();
-    let row = |id: &str| run.machines.iter().find(|row| row.id == id).unwrap();
-    assert_eq!(row("other").progress, Progress::Done);
-    assert_eq!(row("remote").progress, Progress::Failed);
-    assert!(row("remote").daemon_updated);
-    assert_eq!(
-        row("remote").agent_failures,
-        [("broken".to_owned(), Problem::Rpc(ErrorCode::UpdateFailed))]
-    );
-    assert_eq!(run.app_failure, None);
-}
-
-#[tokio::test]
-async fn provider_only_update_never_requires_a_restart() {
-    let daemon = hello("1.2.0");
-    let agents = [agent("fake", "install", true)];
-    let mut remote = machine("remote", &daemon);
-    remote.agents = &agents;
-    let plan = plan("1.2.0", ReleaseChannel::Stable, None, &[remote]);
-    let host = Script::new(&plan);
-    host.event(Batch::new(plan).prepare(&host).await);
-    assert_eq!(host.run.borrow().phase, RunPhase::Finished);
-    assert_eq!(host.run.borrow().machines[0].agents_updated, 1);
-}
-
 #[test]
 fn updates_preserve_typed_daemon_rpc_failures() {
     let failure = s1_protocol::update::DaemonUpdateFailure::InsufficientDisk;
@@ -911,24 +789,6 @@ fn updates_show_live_daemon_progress_after_a_previous_run_finishes() {
     assert_eq!(
         run.machines[0].daemon_progress(Some(&update)),
         Some(Progress::Downloading)
-    );
-}
-
-#[tokio::test]
-async fn updates_stop_waiting_when_the_agent_is_removed_from_a_live_snapshot() {
-    let agent = agent("test", "install", true);
-    let before = AgentObservation::from_snapshot(1, true, true, Some(&agent));
-    let offline = AgentObservation::from_snapshot(1, false, true, None);
-    assert!(offline.enabled);
-    let changes = stream::iter([
-        offline,
-        AgentObservation::from_snapshot(1, true, true, None),
-    ]);
-    assert_eq!(
-        wait_for_agent(changes, &before).await,
-        Err(Problem::Agent(
-            s1_protocol::update::AgentUpdateFailure::Interrupted
-        ))
     );
 }
 
@@ -1054,7 +914,7 @@ fn auto_restart_bundled_policy_respects_upgrade_marker_and_busy_turns() {
 }
 
 #[test]
-fn provider_updates_stay_on_the_selected_machine_and_do_not_restart_it() {
+fn provider_targets_follow_the_chosen_machine_and_stay_out_of_the_run() {
     let old = hello("1.0.0");
     let outdated = [agent("fake", "install", true)];
     let mut local = machine("local", &old);
@@ -1067,19 +927,40 @@ fn provider_updates_stay_on_the_selected_machine_and_do_not_restart_it() {
         Some(AppUpdate::app("1.2.0")),
         &[local, remote],
     );
-    let providers = fleet
-        .clone()
-        .select(Selection::Agents, Some("remote"), None);
     assert_eq!(
-        providers.update_keys(),
-        [r#"["agent","remote","fake","1.1.0"]"#]
+        fleet.agent_targets(None, None).collect::<Vec<_>>(),
+        [("local", "fake"), ("remote", "fake")]
     );
-    assert_eq!(providers.interrupted(), 0);
-    assert!(
-        !fleet
-            .select(Selection::Agents, Some("missing"), None)
-            .has_updates()
+    assert_eq!(
+        fleet
+            .agent_targets(Some("remote"), Some("fake"))
+            .collect::<Vec<_>>(),
+        [("remote", "fake")]
     );
+    assert_eq!(fleet.agent_targets(Some("missing"), None).count(), 0);
+    assert_eq!(fleet.agent_targets(None, Some("other")).count(), 0);
+    assert!(fleet.update_keys().iter().all(|key| !key.contains("agent")));
+}
+
+#[test]
+fn a_machine_installing_a_provider_waits_before_its_daemon_restarts() {
+    let old = hello("1.0.0");
+    let mut installing = agent("fake", "install", true);
+    installing.update = Some(AgentUpdateState {
+        status: AgentUpdateStatus::Running,
+        started_at: None,
+        finished_at: None,
+        failure: None,
+        progress: None,
+        output: None,
+    });
+    let agents = [installing];
+    let mut remote = machine("remote", &old);
+    remote.agents = &agents;
+    let fleet = plan("1.1.0", ReleaseChannel::Stable, None, &[remote]);
+    assert_eq!(fleet.machines[0].skip, Some(Skip::AlreadyUpdating));
+    assert!(fleet.update_keys().is_empty());
+    assert_eq!(fleet.agent_targets(None, None).count(), 0);
 }
 
 #[test]
@@ -1095,7 +976,12 @@ fn full_app_update_accounts_for_bundled_restart_without_a_second_daemon_job() {
         &[local],
     );
     assert_eq!(fleet.interrupted(), 2);
-    assert!(fleet.machines.iter().all(|machine| !machine.actionable()));
+    assert!(
+        fleet
+            .machines
+            .iter()
+            .all(|machine| machine.daemon.is_none())
+    );
     assert_eq!(fleet.update_keys(), [r#"["app","1.2.0"]"#]);
     assert!(!fleet.machines[0].update_available);
 }
@@ -1177,8 +1063,7 @@ fn updates_plan_remote_desktop_using_current_registration_and_count_running_chat
 }
 
 #[tokio::test]
-async fn updates_prepare_remote_desktops_before_providers_finish_and_reconnect_before_installing_locally()
- {
+async fn updates_prepare_remote_desktops_and_reconnect_before_installing_locally() {
     let bundled = bundled_desktop();
     let mut studio = machine("studio", &bundled);
     let providers = [agent("fake", "install", true)];
@@ -1214,8 +1099,6 @@ async fn updates_prepare_remote_desktops_before_providers_finish_and_reconnect_b
         *host.trace.borrow(),
         [
             "prepare desktop broken 1.2.0",
-            "agent studio/fake",
-            "agent settled studio/fake",
             "commit desktop broken",
             "reconnect desktop broken",
             "commit desktop studio",
@@ -1227,7 +1110,7 @@ async fn updates_prepare_remote_desktops_before_providers_finish_and_reconnect_b
 }
 
 #[tokio::test]
-async fn updates_refresh_a_desktop_preparation_that_expired_during_other_provider_work() {
+async fn updates_refresh_a_desktop_preparation_that_expired_during_other_machine_work() {
     let bundled = bundled_desktop();
     let service = hello("1.0.0");
     let mut build = machine("build", &service);
@@ -1250,8 +1133,6 @@ async fn updates_refresh_a_desktop_preparation_that_expired_during_other_provide
             "stage build",
             "prepare desktop studio 1.2.0",
             "download app",
-            "agent build/fake",
-            "agent settled build/fake",
             "update build",
             "reconnect build",
             "commit desktop studio",

@@ -25,7 +25,7 @@ import { updateAction } from "../../updates/actions";
 import { IconButton } from "../../../ui/IconButton";
 import { machineNotice } from "../../updates/notice";
 import { checkingUpdates, noticeTargets, runClock, runStatus, updateSummary, visibleUpdateRun } from "../../updates/progress";
-import { appUpdateLabel, appVersions, checkFailures, progressText, skipText, updateChannel, updateMachineName } from "../../updates/presentation";
+import { appUpdateLabel, appVersions, checkFailure, progressText, skipText, updateChannel, updateMachineName } from "../../updates/presentation";
 import { formatAge } from "../../../i18n/format";
 import { openWelcome } from "../../welcome/Welcome";
 import { CopyButton } from "../../../shared/CopyButton";
@@ -57,7 +57,7 @@ function diagnostics(): string {
   return lines.join("\n");
 }
 
-const product = settingText("settings.about.product", { aliases: ["settings.about.version", "updates.check"] });
+const product = settingText("settings.about.product", { aliases: ["settings.about.version", "updates.check", "updates.everything"] });
 const channel = settingText("updates.channel");
 const setup = settingText("welcome.reopenTitle", { keywords: ["welcome", "onboarding", "install", "import"] });
 const copy = settingText("settings.about.copy", { keywords: ["diagnostics", "bug", "report", "daemon", "version"] });
@@ -91,8 +91,8 @@ function appStatus(now: number): Status | null {
   const run = visibleUpdateRun();
   if (run) return runStatus(run, now);
   if (checkingUpdates()) return busyStatus(t("updates.checking"), { testID: "about-app-checking" });
-  const failures = checkFailures(updates());
-  if (failures.length) return errorStatus(failures.join(" "), { testID: "about-app-update-failure" });
+  const failure = checkFailure(updates());
+  if (failure) return errorStatus(failure, { testID: "about-app-update-failure" });
   return offerStatus();
 }
 

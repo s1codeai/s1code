@@ -1,4 +1,4 @@
-import { AgentMaintenanceRows, FleetUpdateButton } from "../../updates/SettingsUpdates";
+import { AgentMaintenanceRows, ProviderUpdateButton } from "../../updates/SettingsUpdates";
 import { computed, signal, View } from "nsh";
 import { groupBy } from "../../../lib/collections";
 import { pending } from "../../../lib/timers";
@@ -46,7 +46,7 @@ import { ProviderDefaults, ProviderModelList, providerModelListRows, providerMod
 const rows = {
   add: settingText("settings.provider.add"),
   healthInterval: settingText("settings.healthInterval", { aliases: ["settings.group.health"] }),
-  agentUpdateChecks: settingText("settings.agentUpdateChecks", { aliases: ["updates.everything"] }),
+  agentUpdateChecks: settingText("settings.agentUpdateChecks", { aliases: ["updates.updateAll"] }),
 };
 
 function providerRows(agent: AgentView) {
@@ -319,7 +319,7 @@ function Overview() {
           <>
             <Button variant="outline" icon="refresh" label={checkLabel()} busy={checking()} disabled={!hasPermission(env(), "providersManage") || checking()}
               onPress={checkAll} testID="providers-check-all" />
-            <FleetUpdateButton providerEnv={env()} />
+            <ProviderUpdateButton />
             <Button variant="solid" icon="plus" label={t("settings.model.add")} disabled={!hasPermission(env(), "providersManage")} onPress={addProvider} testID="provider-add" />
           </>
         }

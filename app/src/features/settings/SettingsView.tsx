@@ -29,6 +29,7 @@ import { SourceControlPage, sourceControlRows } from "./pages/SourceControl";
 import { UsagePage, usageRows } from "./pages/Usage";
 import { WorkspacesPage, workspacesRows } from "./pages/Workspaces";
 import { providerPage, showProviders } from "./providers/selection";
+import { providerUpdateCount } from "../updates/SettingsUpdates";
 import {
   backToSettingsNav,
   closeSettings,
@@ -167,6 +168,9 @@ function Nav(props: { compact?: boolean }) {
                           label={entry().label()}
                           tone="2"
                           selected={settingsPage() === entry().page && !props.compact && !searching()}
+                          trailingLabel={entry().page === "providers" && providerUpdateCount() > 0
+                            ? <Txt size="small" tone="4" lines={1} tabular>{String(providerUpdateCount())}</Txt>
+                            : undefined}
                           onPress={() => {
                             if (entry().page === "providers") showProviders();
                             openSetting(entry().page, undefined, id());

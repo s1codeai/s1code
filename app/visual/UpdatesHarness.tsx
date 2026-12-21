@@ -112,9 +112,6 @@ function connect() {
           desktop_update: desktop ? desktopCapability : undefined,
         });
         break;
-      case "agent.refresh":
-        reply([]);
-        break;
       case "daemon.release":
         reply({ version: "0.2.0", channel: "stable" });
         break;

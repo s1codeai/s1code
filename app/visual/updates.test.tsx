@@ -1,23 +1,24 @@
 import { expect, open, test } from "nsh/test";
 
 for (const locale of ["en", "zh-CN"]) {
-  test(`app and provider updates share a single button and a grouped plan in ${locale}`, async () => {
+  test(`an app update shows in the sidebar card without providers in ${locale}`, async () => {
     const offer = JSON.stringify({ stable: { kind: "package", version: "0.2.0", build: 42 } });
-    const mixed = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 820,
+    const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 820,
       storage: { locale, "app-updater-fixture": offer } });
-    await mixed.waitFor("id:sidebar-updates", { timeout: 20000 });
-    await mixed.hover("id:sidebar-updates");
-    await mixed.waitFor("id:updates-card");
-    await mixed.waitFor("id:updates-notice-popover >> text:Fake Agent");
-    expect(mixed.texts().some((text) => text.includes("0.2.0"))).toBe(true);
-    expect(mixed.shows("id:confirm-dialog")).toBe(false);
-    await mixed.setColorScheme("light");
-    await mixed.screenshot(`app/shots/updates-after-app-providers-${locale}.png`);
-    await mixed.setColorScheme("dark");
-    await mixed.screenshot(`app/shots/updates-after-app-providers-dark-${locale}.png`);
+    await app.waitFor("id:sidebar-updates", { timeout: 20000 });
+    await app.hover("id:sidebar-updates");
+    await app.waitFor("id:updates-card");
+    await app.waitFor("id:updates-notice-popover");
+    expect(app.texts().some((text) => text.includes("0.2.0"))).toBe(true);
+    expect(app.shows("id:updates-notice-popover >> text:Fake Agent")).toBe(false);
+    expect(app.shows("id:confirm-dialog")).toBe(false);
+    await app.setColorScheme("light");
+    await app.screenshot(`app/shots/updates-after-app-${locale}.png`);
+    await app.setColorScheme("dark");
+    await app.screenshot(`app/shots/updates-after-app-dark-${locale}.png`);
   }, 30000);
 
-  test(`fleet update surfaces and retained failure in ${locale}`, async () => {
+  test(`provider updates and a retained failure in ${locale}`, async () => {
     const options = { width: 1200, height: 820, storage: { locale } };
     const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", ...options });
     const shot = (name: string) => app.screenshot(`app/shots/updates-after-${name}-${locale}.png`);
@@ -25,53 +26,17 @@ for (const locale of ["en", "zh-CN"]) {
     const checkSwitch = "id:setting-agent-update-checks";
     const interval = "id:setting-health-interval";
     const failure = locale === "en" ? "The update command exited with code 7." : "更新命令退出，退出码为 7。";
-    await app.waitFor("id:sidebar-updates", { timeout: 20000 });
+    const agent = "id:update-agent-local-fake";
+    await app.waitFor("id:nav-settings", { timeout: 20000 });
     await app.setColorScheme("light");
-    await shot("sidebar");
     await app.press("id:nav-search");
     await app.waitFor("id:search-dialog");
     await app.type("id:search-command", locale === "en" ? "update" : "更新");
-    await app.waitFor(`id:search-dialog >> text:${locale === "en" ? "Update all" : "全部更新"}`);
+    await app.waitFor(`id:search-dialog >> text:${locale === "en" ? "Check for updates" : "检查更新"}`);
     await shot("search");
     await app.clear("id:search-command");
     await app.keyboard.press("escape");
     await app.waitFor("id:search-dialog", { state: "gone" });
-    await app.press("id:nav-new");
-    await app.waitFor("id:new-input");
-    await app.type("id:new-input", "Check the parser again");
-    await app.press("id:new-send");
-    await app.waitFor("id:approval-dock", { timeout: 15000 });
-    await app.hover("id:sidebar-updates");
-    await app.waitFor("id:updates-card");
-    await app.waitFor("id:updates-notice-popover >> text:1.0.0 → 1.1.0");
-    expect(app.texts()).toContain(locale === "en" ? "Update all" : "全部更新");
-    await shot("notice");
-    await app.press("id:updates-notice-start");
-    expect(app.shows("id:confirm-dialog")).toBe(false);
-    await app.waitFor("id:updates-button-progress");
-    await shot("provider-updating");
-    await app.press("id:sidebar-updates");
-    await app.waitFor("id:update-progress-local");
-    await shot("capsule-progress");
-    await app.keyboard.press("escape");
-    await app.waitFor("id:update-progress-local", { state: "gone" });
-    await app.press("id:approval-once");
-    await app.waitFor("id:approval-dock", { state: "gone" });
-    const failed = locale === "en" ? "Retry" : "重试";
-    await app.waitUntil(() => app.accessibility("id:sidebar-updates")?.label === failed);
-    expect(app.shows("id:updates-retry")).toBe(false);
-    expect(app.shows("id:updates-button-progress")).toBe(false);
-    await shot("failed-button");
-    await app.hover("id:sidebar-updates");
-    await app.waitFor("id:updates-card");
-    await app.waitFor("id:update-progress-local");
-    await app.waitFor("id:updates-retry");
-    await shot("capsule");
-    await app.setColorScheme("dark");
-    await shot("capsule-dark");
-    await app.setColorScheme("light");
-    await app.press("id:updates-dismiss");
-    await app.waitFor("id:updates-capsule", { state: "gone" });
     await app.press("id:nav-settings");
     await app.press("id:settings-nav-environment");
     await app.waitFor("id:env-status");
@@ -80,9 +45,12 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:env-list >> id:env-status");
     await shot("environment-list");
     await app.press("id:settings-nav-providers");
-    const agent = "id:update-agent-local-fake";
-    await app.waitFor(`${agent} >> text:${failure}`);
+    await app.waitFor(agent);
     await app.waitFor(`id:settings-agent-updates-group >> text:${group}`);
+    await app.waitFor("id:settings-nav-providers >> text:1");
+    await shot("agents-available");
+    await app.press("id:update-agent-start-local-fake");
+    await app.waitFor(`${agent} >> text:${failure}`);
     expect(app.shows(`${agent} >> text:fake-agent`)).toBe(false);
     await shot("agents");
     await app.setColorScheme("dark");
@@ -132,18 +100,18 @@ for (const locale of ["en", "zh-CN"]) {
     await reopened.waitFor(`${interval} >> text:${locale === "en" ? "5 min" : "5 分钟"}`);
   }, 60000);
 
-  test(`mixed restart plan and agent command progress in ${locale}`, async () => {
+  test(`restart plan and agent command progress in ${locale}`, async () => {
     const shot = (app: Awaited<ReturnType<typeof open>>, name: string) => app.screenshot(`app/shots/updates-after-${name}-${locale}.png`);
     const plan = await open("./UpdatesHarness.tsx", { reducedMotion: true, platform: "macos", width: 1000, height: 760, storage: { locale, updatesVisualFixture: "plan" } });
     await plan.waitFor(`id:update-plan-local >> text:${locale === "en" ? "2 running threads" : "2 个对话运行中"}`);
-    expect(plan.shows("id:update-plan-running-agent-only")).toBe(false);
+    expect(plan.shows("id:update-plan-agent-only")).toBe(false);
     await plan.setColorScheme("light");
-    await shot(plan, "dialog-mixed");
+    await shot(plan, "dialog-restart");
     await plan.setViewport(400, 760);
     await plan.waitUntil(() => (plan.layout("id:updates-fixture-dialog")?.width ?? 1000) <= 400);
-    await plan.waitFor("id:update-plan-agent-only >> text:1.1.0 → 1.2.0");
+    await plan.waitFor("id:update-plan-local >> text:0.0.9 → 0.2.0");
     await plan.setColorScheme("dark");
-    await shot(plan, "dialog-mixed-narrow-dark");
+    await shot(plan, "dialog-restart-narrow-dark");
 
     const agents = await open("./UpdatesHarness.tsx", { reducedMotion: true, platform: "macos", width: 760, height: 380, storage: { locale, updatesVisualFixture: "progress" } });
     await agents.waitFor("id:update-agent-agent-only-codex >> text:Waiting for the package manager");

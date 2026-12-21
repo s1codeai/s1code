@@ -19,7 +19,7 @@ export const visibleUpdateRun = () => {
   return run && (run.phase !== "finished" || run.failed) ? run : undefined;
 };
 
-export const checkingUpdates = () => updates().loadingAgents || updates().loadingApp;
+export const checkingUpdates = () => updates().loadingApp;
 
 const machineCount = computed(() => updates().machines.filter(machineNotice).length);
 
@@ -29,7 +29,6 @@ export const noticeTargets = computed(() => {
   return [
     view.appTarget && (view.appCanInstall || view.appUrl) ? t("updates.noticeVersion", { item: appUpdateLabel(view), version: view.appTarget }) : "",
     machines ? tn("updates.summaryMachines", machines) : "",
-    view.hasAgents ? t("updates.providers") : "",
   ].filter(Boolean);
 });
 
@@ -41,11 +40,7 @@ export function updateSummary(): string {
       : t("updates.summaryApp", { version: view.appTarget })]
     : [];
   const machines = machineCount();
-  const agents = view.machines.flatMap((machine) => machine.agents.filter((agent) => agent.oneClick));
-  const providers = agents.length > 2
-    ? [tn("updates.resultAgents", agents.length)]
-    : agents.map((agent) => `${agent.name} ${agent.latest ?? ""}`.trim());
-  return joinDots([...app, ...(machines ? [tn("updates.summaryMachines", machines)] : []), ...providers]);
+  return joinDots([...app, ...(machines ? [tn("updates.summaryMachines", machines)] : [])]);
 }
 
 export function activeMachines(run: UpdateRunView): RunMachine[] {
@@ -67,23 +62,18 @@ export function runClock() {
 
 export function slowMachine(run: UpdateRunView, now: number): RunMachine | undefined {
   return run.machines.find((row) => (
-    row.progress === "agents" || row.progress === "downloading" || row.progress === "restarting"
+    row.progress === "downloading" || row.progress === "restarting"
   ) && now - row.startedAt >= SLOW_AFTER);
 }
 
 export function runLabel(run: UpdateRunView, now: number, slow?: RunMachine): string {
   if (run.phase === "ready") return run.interrupted ? tn("updates.interrupted", run.interrupted) : t("updates.ready");
-  if (run.phase === "installing") {
-    const active = activeMachines(run);
-    if (active.some((row) => row.progress === "agents")) return progressText("agents");
-    return progressText("restarting");
-  }
+  if (run.phase === "installing") return progressText("restarting");
   if (slow) return updateMachineName(slow.envId, slow.label);
   if (run.phase === "updating") {
     const active = activeMachines(run).filter((row) => row.progress !== "waiting");
     const [first] = active;
     if (first && active.length === 1) return progressText(first.progress);
-    if (first && active.every((row) => row.progress === "agents")) return progressText("agents");
     if (!active.length && run.appTarget) return progressText("downloading");
     return t("updates.progressCount", { done: run.machines.filter((row) => row.progress === "ready").length, total: run.machines.length });
   }

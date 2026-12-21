@@ -63,9 +63,9 @@ export function UpdatePreview() {
         <UpdateHighlights />
         <If when={rows().length}>
           <View class="gap-1 border-t border-line-1 pt-2.5">
-            <Each of={rows()} key={(row) => row.id}>{(row) => (
+            <Each of={rows()} key={(row) => row.machine.envId}>{(row) => (
               <View class="min-w-0 flex-row items-center gap-2">
-                <Icon name={row().icon} size={14} tone="3" />
+                <Icon name="laptop" size={14} tone="3" />
                 <Txt size="small" grow lines={1}>{row().name}</Txt>
                 <Txt size="small" tone="3" shrink lines={1} tabular>{row().versions}</Txt>
               </View>

@@ -8979,10 +8979,6 @@ updates.updateAll:
   en: "Update all"
   zh-CN: "全部更新"
 
-updates.detach:
-  en: "Continue in background"
-  zh-CN: "转入后台"
-
 updates.checkingShort:
   en: "Checking…"
   zh-CN: "检查中…"
@@ -9007,17 +9003,9 @@ updates.availableItems:
   en: "Updates available: %{items}"
   zh-CN: "可更新：%{items}"
 
-updates.updateAgents:
-  en: "Update providers"
-  zh-CN: "更新提供方"
-
 updates.machines:
   en: "Machines"
   zh-CN: "运行环境"
-
-updates.providers:
-  en: "Provider CLIs"
-  zh-CN: "提供方 CLI"
 
 updates.software:
   en: "App update"
@@ -9050,10 +9038,6 @@ updates.running.one:
 updates.running.other:
   en: "%{count} running threads"
   zh-CN: "%{count} 个对话运行中"
-
-updates.providerCheckFailed:
-  en: "Could not check provider updates. %{reason}"
-  zh-CN: "无法检查提供方更新。%{reason}"
 
 updates.updatedTo:
   en: "Updated to %{version}"
@@ -9107,10 +9091,6 @@ updates.details:
   en: "Update details"
   zh-CN: "更新详情"
 
-updates.agentSkipped:
-  en: "%{agent} needs a manual update or is already updating."
-  zh-CN: "%{agent} 需要手动更新，或正在更新。"
-
 updates.agentMachine:
   en: "%{name} · %{machine}"
   zh-CN: "%{name} · %{machine}"
@@ -9159,14 +9139,6 @@ updates.output:
   en: "Update output"
   zh-CN: "更新输出"
 
-updates.resultAgents.one:
-  en: "%{count} provider"
-  zh-CN: "%{count} 个提供方"
-
-updates.resultAgents.other:
-  en: "%{count} providers"
-  zh-CN: "%{count} 个提供方"
-
 updates.resultEnvironments.one:
   en: "%{count} environment"
   zh-CN: "%{count} 个环境"
@@ -9178,10 +9150,6 @@ updates.resultEnvironments.other:
 updates.resultUpdated:
   en: "Updated %{targets}"
   zh-CN: "已更新 %{targets}"
-
-updates.resultMixed:
-  en: "Updated %{agents} and %{environments}"
-  zh-CN: "已更新 %{agents} 和 %{environments}"
 
 updates.resultDetail:
   en: "%{machine}: %{failure}"
@@ -9206,10 +9174,6 @@ updates.slow:
 updates.percent:
   en: "%{percent}%"
   zh-CN: "%{percent}%"
-
-updates.progress.agents:
-  en: "Updating providers…"
-  zh-CN: "正在更新提供方…"
 
 updates.progress.waiting:
   en: "Waiting"
@@ -9374,6 +9338,10 @@ updates.failure.desktopNotApplied:
 updates.failure.interrupted:
   en: "The agent update was interrupted."
   zh-CN: "智能体更新已中断。"
+
+updates.failure.busy:
+  en: "Running threads are using this agent. Wait for them to finish or stop them, then retry."
+  zh-CN: "有运行中的对话正在使用此智能体。请等它们结束或停止后再重试。"
 
 updates.failure.notNewer:
   en: "The requested version is already installed or older."

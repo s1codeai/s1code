@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use s1_protocol::model::AgentKind;
-use s1_protocol::update::{AgentUpdateState, VersionAdvisory, VersionStatus};
+use s1_protocol::update::{AgentUpdateFailure, AgentUpdateState, VersionAdvisory, VersionStatus};
 use s1_provider::LaunchCommand;
 use semver::Version;
 use tokio::sync::{OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock};
@@ -22,6 +22,7 @@ pub(crate) use install::resolve_provider;
 pub(crate) use runner::{Request, Target};
 
 const CAPABILITY_TTL: Duration = Duration::from_secs(3600);
+const UPDATE_DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
 
 type Gate = Arc<RwLock<u64>>;
 pub(crate) struct Work(Vec<OwnedRwLockReadGuard<u64>>);
@@ -128,7 +129,7 @@ impl Maintenance {
         agent_id: &str,
         binary: Option<&Binary>,
         siblings: impl Iterator<Item = String>,
-    ) -> Vec<OwnedRwLockWriteGuard<u64>> {
+    ) -> Result<Vec<OwnedRwLockWriteGuard<u64>>, AgentUpdateFailure> {
         let gates = {
             let mut gates = self.gates.locked();
             let mut keys = Self::keys(agent_id, binary);
@@ -137,11 +138,15 @@ impl Maintenance {
                 .map(|key| gates.entry(key).or_default().clone())
                 .collect::<Vec<_>>()
         };
-        let mut permits = Vec::new();
-        for gate in gates {
-            permits.push(gate.write_owned().await);
-        }
-        permits
+        tokio::time::timeout(UPDATE_DRAIN_TIMEOUT, async {
+            let mut permits = Vec::new();
+            for gate in gates {
+                permits.push(gate.write_owned().await);
+            }
+            permits
+        })
+        .await
+        .map_err(|_| AgentUpdateFailure::Busy)
     }
 
     fn fake_version(&self, agent_id: &str, kind: AgentKind) -> Option<Version> {
