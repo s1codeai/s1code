@@ -147,6 +147,6 @@ test("a Chinese guide can be opened from the menu and disabled while selected", 
   await app.waitFor("id:pr-description");
   expect(app.shows("id:pr-tab-guide")).toBe(false);
   await app.press("id:pr-panel-options");
-  await app.waitFor("id:pr-refresh");
+  await app.waitFor("id:pr-copy-checkout");
   expect(app.shows("id:pr-guide-menu")).toBe(false);
 }, 45000);

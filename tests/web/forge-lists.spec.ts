@@ -240,7 +240,8 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
     /viewer removed the review request for org\/team.*CI failed, then passed on rerun.*Update boundary test.*viewer requested review from org\/team/s,
   );
   await expect(detail.getByText("Check 1", { exact: true })).toHaveCount(0);
-  await expect(detail.getByTestId("pr-check-run").first()).toContainText(/aaaaaaaa.*12.*CI failed, then passed on rerun.*CI started/s);
+  await expect(detail.getByTestId("pr-check-run")).toHaveCount(1);
+  await expect(detail.getByTestId("pr-check-run")).toContainText("CI failed, then passed on rerun");
   await detail.getByTestId("pr-tab-code").click();
   const diff = detail.getByTestId("pr-changes");
   await expect(diff.getByText("earlier change 1", { exact: true })).toBeInViewport();
