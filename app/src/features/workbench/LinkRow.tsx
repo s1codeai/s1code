@@ -8,7 +8,7 @@ import { Menu, MenuIconTrigger } from "../../ui/Menu";
 import type { Tone } from "../../ui/styles";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
-import { checkLooks } from "../sidebar/LinkedBadge";
+import { checkLooks } from "../sidebar/LinkLines";
 import { pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 import { reviewDecisionLabels } from "./pullRequestStatus";
 

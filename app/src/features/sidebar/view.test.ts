@@ -3,7 +3,7 @@ import { threadRows } from "./SectionHeader";
 import { expect, test } from "nsh/test";
 import { setLocale } from "nsh/i18n";
 import type { ThreadView } from "../../store/types";
-import { childrenByParent, doneThreads, familyState, listed, PROJECT_PREVIEW_COUNT, previewThreads, resetFilters, rowState, rowStates, setSidebarView, sidebarNow, sortThreads, threadAge } from "./view";
+import { childrenByParent, doneThreads, EXPAND_ALL_WITHIN, familyState, listed, PROJECT_PAGE_COUNT, PROJECT_PREVIEW_COUNT, previewThreads, resetFilters, rowState, rowStates, setSidebarView, sidebarNow, sortThreads, threadAge } from "./view";
 
 function thread(extra: Partial<ThreadView>): ThreadView {
   return {
@@ -166,43 +166,57 @@ test("child rows sort within one environment and omit side chats", () => {
 
 test("a project lists every thread up to the preview count", () => {
   const roots = list(PROJECT_PREVIEW_COUNT);
-  expect(previewThreads(roots, false, none)).toEqual({ shown: roots, hidden: 0, canShowLess: false });
+  expect(previewThreads(roots, "preview", none)).toEqual({ shown: roots, hidden: 0, step: "preview", next: null });
 });
 
-test("threads past the preview count fold behind show more", () => {
+test("a few threads past the preview count open all at once", () => {
   const roots = list(PROJECT_PREVIEW_COUNT + 3);
-  const preview = previewThreads(roots, false, none);
-  expect(preview.shown).toEqual(roots.slice(0, PROJECT_PREVIEW_COUNT));
-  expect(preview.hidden).toBe(3);
-  expect(preview.canShowLess).toBe(false);
+  expect(previewThreads(roots, "preview", none)).toEqual({ shown: roots.slice(0, PROJECT_PREVIEW_COUNT), hidden: 3, step: "preview", next: "all" });
+  expect(previewThreads(roots, "all", none)).toEqual({ shown: roots, hidden: 0, step: "all", next: "preview" });
 });
 
-test("show all lists every thread and offers show less", () => {
-  const roots = list(PROJECT_PREVIEW_COUNT + 3);
-  expect(previewThreads(roots, true, none)).toEqual({ shown: roots, hidden: 0, canShowLess: true });
+test("a long project shows one more page before listing everything", () => {
+  const total = PROJECT_PREVIEW_COUNT + EXPAND_ALL_WITHIN + 30;
+  const roots = list(total);
+  expect(previewThreads(roots, "preview", none)).toMatchObject({ hidden: total - PROJECT_PREVIEW_COUNT, step: "preview", next: "more" });
+  const more = previewThreads(roots, "more", none);
+  expect(more.shown).toEqual(roots.slice(0, PROJECT_PREVIEW_COUNT + PROJECT_PAGE_COUNT));
+  expect(more).toMatchObject({ hidden: total - PROJECT_PREVIEW_COUNT - PROJECT_PAGE_COUNT, step: "more", next: "all" });
+  expect(previewThreads(roots, "all", none)).toEqual({ shown: roots, hidden: 0, step: "all", next: "preview" });
+});
+
+test("a project that shrank to the expand-all limit lists everything instead of another page", () => {
+  const roots = list(PROJECT_PREVIEW_COUNT + EXPAND_ALL_WITHIN);
+  expect(previewThreads(roots, "preview", none).next).toBe("all");
+  expect(previewThreads(roots, "more", none)).toEqual({ shown: roots, hidden: 0, step: "all", next: "preview" });
 });
 
 test("the open thread stays listed and is not counted as hidden", () => {
   const roots = list(PROJECT_PREVIEW_COUNT + 2);
   const open = roots[PROJECT_PREVIEW_COUNT + 1];
-  const preview = previewThreads(roots, false, () => open);
+  const preview = previewThreads(roots, "preview", () => open);
   expect(preview.shown).toEqual([...roots.slice(0, PROJECT_PREVIEW_COUNT), open]);
   expect(preview.hidden).toBe(1);
+  const long = list(PROJECT_PREVIEW_COUNT + PROJECT_PAGE_COUNT + EXPAND_ALL_WITHIN);
+  const far = long[long.length - 1];
+  const more = previewThreads(long, "more", () => far);
+  expect(more.shown).toEqual([...long.slice(0, PROJECT_PREVIEW_COUNT + PROJECT_PAGE_COUNT), far]);
+  expect(more.hidden).toBe(EXPAND_ALL_WITHIN - 1);
 });
 
 test("no show more row when only the open thread is past the preview", () => {
   const roots = list(PROJECT_PREVIEW_COUNT + 1);
   const open = roots[PROJECT_PREVIEW_COUNT];
-  expect(previewThreads(roots, false, () => open)).toEqual({ shown: roots, hidden: 0, canShowLess: false });
-  expect(previewThreads(roots, true, () => open).canShowLess).toBe(false);
+  expect(previewThreads(roots, "preview", () => open)).toEqual({ shown: roots, hidden: 0, step: "preview", next: null });
+  expect(previewThreads(roots, "all", () => open).next).toBeNull();
 });
 
 test("a chat being created takes one of the preview places", () => {
   const roots = list(PROJECT_PREVIEW_COUNT);
-  expect(previewThreads(roots, false, none, 1)).toEqual({ shown: roots.slice(0, PROJECT_PREVIEW_COUNT - 1), hidden: 1, canShowLess: false });
+  expect(previewThreads(roots, "preview", none, 1)).toEqual({ shown: roots.slice(0, PROJECT_PREVIEW_COUNT - 1), hidden: 1, step: "preview", next: "all" });
   const open = roots[PROJECT_PREVIEW_COUNT - 1];
-  expect(previewThreads(roots, false, () => open, 1)).toEqual({ shown: roots, hidden: 0, canShowLess: false });
-  expect(previewThreads(roots, false, none, PROJECT_PREVIEW_COUNT + 1).shown).toEqual([]);
+  expect(previewThreads(roots, "preview", () => open, 1)).toEqual({ shown: roots, hidden: 0, step: "preview", next: null });
+  expect(previewThreads(roots, "preview", none, PROJECT_PREVIEW_COUNT + 1).shown).toEqual([]);
 });
 
 test("a preview resolves the current child once and keeps its parent in the same environment", () => {
@@ -210,7 +224,7 @@ test("a preview resolves the current child once and keeps its parent in the same
   const local = thread({ threadId: "root" });
   const remote = thread({ threadId: "root", envId: "remote" });
   let reads = 0;
-  const preview = previewThreads([...roots, local, remote], false, () => {
+  const preview = previewThreads([...roots, local, remote], "preview", () => {
     reads++;
     return thread({ parentThreadId: "root", envId: "remote" });
   });
