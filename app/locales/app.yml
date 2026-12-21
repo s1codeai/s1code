@@ -8080,10 +8080,6 @@ pr.checksUnverified:
   en: "Checks need verification"
   zh-CN: "检查结果待核实"
 
-pr.verifyMerge:
-  en: "Verify merge requirements on GitHub"
-  zh-CN: "请在 GitHub 核实合并条件"
-
 pr.noMethod:
   en: "No merge method available"
   zh-CN: "暂无可用的合并方式"
@@ -8112,13 +8108,9 @@ pr.queued:
   en: "Queued on GitHub. Refresh to check progress."
   zh-CN: "已在 GitHub 排队，请刷新查看进度。"
 
-pr.verifyOutcome:
-  en: "Result unknown. Refresh to verify before retrying."
-  zh-CN: "结果待核实，重试前请刷新。"
-
 pr.confirmTarget:
-  en: "%{method} · %{sha} into %{base}"
-  zh-CN: "%{method} · %{sha} 合入 %{base}"
+  en: "%{method} %{sha} into %{base}"
+  zh-CN: "%{method} %{sha} 合入 %{base}"
 
 pr.noReviewDecision:
   en: "No review decision"
@@ -8194,10 +8186,6 @@ pr.noLink:
 pr.description:
   en: "Description"
   zh-CN: "描述"
-
-pr.commits:
-  en: "Commits"
-  zh-CN: "提交"
 
 pr.checks:
   en: "Checks"
@@ -8328,8 +8316,8 @@ pr.loadFailed:
   zh-CN: "无法载入拉取请求。"
 
 pr.actionFailed:
-  en: "GitHub did not complete the action. Check the current state and try again."
-  zh-CN: "GitHub 未完成操作。请查看当前状态后重试。"
+  en: "GitHub rejected the action"
+  zh-CN: "GitHub 拒绝了操作"
 
 pr.noDescription:
   en: "No description"
@@ -8394,14 +8382,6 @@ pr.dismissed:
 pr.commented:
   en: "Commented"
   zh-CN: "已评论"
-
-pr.previousPage:
-  en: "Previous page"
-  zh-CN: "上一页"
-
-pr.nextPage:
-  en: "Next page"
-  zh-CN: "下一页"
 
 prThread.open:
   en: "New chat from pull request"
@@ -9698,10 +9678,6 @@ forge.crumb:
   en: "%{repository} / %{key}"
   zh-CN: "%{repository} / %{key}"
 
-pr.branchComparison:
-  en: "%{base} ← %{head}"
-  zh-CN: "%{base} ← %{head}"
-
 settings.commit.reviewGuides:
   en: "Review guides"
   zh-CN: "评审导览"
@@ -9942,10 +9918,6 @@ review.approve:
   en: "Approve"
   zh-CN: "批准"
 
-review.youApproved:
-  en: "You approved"
-  zh-CN: "你已批准"
-
 review.confirmApprove:
   en: "Confirm approval?"
   zh-CN: "确认批准？"
@@ -10009,10 +9981,6 @@ review.maintainerEdits:
 review.reviewers:
   en: "Reviewers"
   zh-CN: "审阅人"
-
-review.button:
-  en: "Review · %{count}"
-  zh-CN: "审阅 · %{count}"
 
 review.mode:
   en: "Composer mode"
@@ -10121,10 +10089,6 @@ review.unresolve:
 review.resolve:
   en: "Resolve"
   zh-CN: "标为已解决"
-
-review.fixInThread:
-  en: "Fix in thread"
-  zh-CN: "在对话中修复"
 
 review.addToChat:
   en: "Add to chat"
@@ -10262,14 +10226,6 @@ review.refreshFailed:
   en: "Could not refresh review activity."
   zh-CN: "无法刷新审阅动态。"
 
-review.saving:
-  en: "Saving…"
-  zh-CN: "正在保存…"
-
-review.saved:
-  en: "Saved"
-  zh-CN: "已保存"
-
 review.retryStack:
   en: "Retry stack lookup"
   zh-CN: "重试查询堆叠"
@@ -10305,10 +10261,6 @@ review.skippedCount:
 review.checkingStack:
   en: "Checking stack membership…"
   zh-CN: "正在查询堆叠…"
-
-review.retryWrite:
-  en: "Could not save. Try the action again."
-  zh-CN: "保存失败，请重试。"
 
 forge.scrollTabsLeft:
   en: "Scroll tabs left"
@@ -10362,10 +10314,6 @@ forge.fixCheck:
   en: "Fix"
   zh-CN: "修复"
 
-forge.checkDetails:
-  en: "Details"
-  zh-CN: "详情"
-
 forge.useFilter:
   en: "Use %{value}"
   zh-CN: "使用 %{value}"
@@ -10398,6 +10346,10 @@ forge.noReviewers:
   en: "No one else has access to this repository"
   zh-CN: "没有其他人可以访问此仓库"
 
+forge.checkDetails:
+  en: "Details"
+  zh-CN: "详情"
+
 forge.copyPrNumber:
   en: "Copy PR number"
   zh-CN: "复制 PR 编号"
@@ -10409,22 +10361,6 @@ forge.copyCheckout:
 forge.copyHead:
   en: "Copy head branch"
   zh-CN: "复制来源分支"
-
-forge.askInThread:
-  en: "Adds this pull request to this thread’s composer."
-  zh-CN: "将此拉取请求加入当前会话的输入框。"
-
-forge.askInNewThread:
-  en: "Opens a thread that knows which pull request you mean."
-  zh-CN: "打开一个带此拉取请求引用的会话。"
-
-forge.explainInThread:
-  en: "Adds a request for an explanation to the composer."
-  zh-CN: "将讲解请求加入会话的输入框。"
-
-forge.fixInThreadDetail:
-  en: "Adds a task to investigate findings to the composer."
-  zh-CN: "将排查任务加入会话的输入框。"
 
 forge.checkoutWorktree:
   en: "In a separate worktree"
@@ -10457,30 +10393,6 @@ forge.submittingReview:
 forge.resolvedAt:
   en: "Resolved · %{path}"
   zh-CN: "已解决 · %{path}"
-
-forge.unresolvedCount:
-  en: "%{count} unresolved"
-  zh-CN: "%{count} 条未解决"
-
-forge.commentsCount:
-  en: "Comments (%{count})"
-  zh-CN: "评论（%{count}）"
-
-forge.filterComments:
-  en: "Filter"
-  zh-CN: "筛选"
-
-forge.commentsOnly:
-  en: "Comments"
-  zh-CN: "评论"
-
-forge.unresolvedOnly:
-  en: "Unresolved threads"
-  zh-CN: "未解决讨论"
-
-forge.oldestFirst:
-  en: "Oldest"
-  zh-CN: "最早"
 
 forge.issueActivityCount:
   en: "%{comments} comments · %{events} events"
@@ -11448,3 +11360,107 @@ s1tool.object.tab:
 browser.installFailed:
   en: "The host couldn’t download or verify the headless browser. Check its connection and try again."
   zh-CN: "主机无法下载或校验无头浏览器。请检查网络连接后重试。"
+
+pr.readyToMerge:
+  en: "Ready to merge"
+  zh-CN: "可合并"
+
+pr.optionalFailed:
+  en: "Optional check failed"
+  zh-CN: "可选检查失败"
+
+pr.blockedRules:
+  en: "Blocked by branch rules"
+  zh-CN: "受分支规则阻止"
+
+pr.checkingMerge:
+  en: "GitHub is still checking"
+  zh-CN: "GitHub 正在检查能否合并"
+
+pr.readOnly:
+  en: "Read only"
+  zh-CN: "只读"
+
+pr.fixFailing:
+  en: "Fix failing"
+  zh-CN: "修复失败的检查"
+
+pr.approving:
+  en: "Approving…"
+  zh-CN: "正在批准…"
+
+pr.addedToChat:
+  en: "Added to the chat"
+  zh-CN: "已添加到对话"
+
+pr.resultUnknown:
+  en: "Result unknown"
+  zh-CN: "结果未知"
+
+pr.headChanged:
+  en: "New commits were pushed"
+  zh-CN: "有新提交已推送"
+
+pr.commentOrReview:
+  en: "Comment or review"
+  zh-CN: "评论或评审"
+
+pr.pendingComments.one:
+  en: "%{count} pending comment"
+  zh-CN: "%{count} 条待提交评论"
+
+pr.pendingComments.other:
+  en: "%{count} pending comments"
+  zh-CN: "%{count} 条待提交评论"
+
+pr.askInChat:
+  en: "Ask in chat"
+  zh-CN: "在对话中询问"
+
+pr.copyBase:
+  en: "Copy base branch"
+  zh-CN: "复制目标分支"
+
+pr.moreReasons:
+  en: "More reasons"
+  zh-CN: "更多原因"
+
+pr.noWriteAccess:
+  en: "No write access"
+  zh-CN: "没有写入权限"
+
+pr.rateLimitedUntil:
+  en: "Rate limited until %{time}"
+  zh-CN: "请求受限至 %{time}"
+
+pr.checkExternal:
+  en: "Details on GitHub"
+  zh-CN: "在 GitHub 查看检查详情"
+
+pr.stack:
+  en: Stack
+  zh-CN: 堆栈
+
+pr.reasonCount:
+  en: "+%{count}"
+  zh-CN: "+%{count}"
+
+pr.workflowApproval:
+  en: "Workflow needs approval"
+  zh-CN: "工作流需要批准"
+
+pr.checksFailed:
+  en: "Checks failed"
+  zh-CN: "检查失败"
+
+pr.checksRunning:
+  en: "Checks running"
+  zh-CN: "检查正在运行"
+
+pr.checksCancelled:
+  en: "Checks cancelled"
+  zh-CN: "检查已取消"
+
+pr.notReviewed:
+  en: "Not reviewed"
+  zh-CN: "尚未评审"

@@ -1,7 +1,7 @@
 import { computed, resource, View } from "nsh";
 import { t } from "nsh/i18n";
 import { loadForgeStack } from "../../store/forge";
-import type { PullRequestPanelView } from "../../store/types";
+import type { PullRequestPanelStackView, PullRequestPanelView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Txt } from "../../ui/Txt";
 import { StackHead, StackRow } from "../workbench/PullRequestStack";
@@ -11,7 +11,14 @@ export function useReviewStack(props: DetailProps, online: () => string | null, 
   const stackKey = computed(() => !props.useActions && online() && panel()?.state === "open" && panel()?.headSha
     ? JSON.stringify([props.scopeKey, panel()?.baseBranch, panel()?.headBranch, panel()?.headSha]) : null);
   const stackData = resource(stackKey, () => loadForgeStack(props.target, panel()?.baseBranch ?? "", panel()?.headBranch ?? ""));
-  const stack = () => stackKey() ? stackData()?.stack : null;
+  const held = computed<{ scope: string; stack: PullRequestPanelStackView } | undefined>((previous) => {
+    const reply = stackData();
+    return reply?.stack && stackKey() ? { scope: props.scopeKey, stack: reply.stack } : previous;
+  });
+  const stack = () => {
+    const saved = held();
+    return stackData()?.stack ?? (saved?.scope === props.scopeKey ? saved.stack : undefined);
+  };
   const stackFailed = () => stackKey() && !stackData.loading() && (stackData.error() || stackData()?.error
     || stack()?.fresh === false || (props.stackMerge && !stack()));
   const blockMerge = () => Boolean(props.stackMerge || (stackKey() && (stackData.loading() || stackFailed() || stack())));
@@ -22,6 +29,7 @@ export function useReviewStack(props: DetailProps, online: () => string | null, 
   };
   return {
     blockMerge,
+    visible: () => Boolean(stack() || stackFailed() || (stackKey() && stackData.loading())),
     refresh: () => { if (stackKey()) stackData.refetch(); },
     render: () => <>
       <If when={stackKey() && stackData.loading() && !stack()}>

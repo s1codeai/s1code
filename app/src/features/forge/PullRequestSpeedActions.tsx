@@ -50,7 +50,7 @@ async function perform(row: ForgeEntryView, action: Action) {
     const mergeMethod = action === "merge" ? reviewMergeMethod(row.target, panel?.mergeMethods ?? []) : undefined;
     if (!sha || (action === "merge" && !mergeMethod)) throw new Error("Pull request action unavailable");
     if (action === "merge") {
-      if (!panel || panel.headSha !== sha || panel.state !== "open" || panel.isDraft || panel.mergeability === "conflicting") {
+      if (!panel?.canMerge || panel.headSha !== sha) {
         report({ ok: false }, () => t("pr.targetChanged"), slot);
         return false;
       }
@@ -60,7 +60,7 @@ async function perform(row: ForgeEntryView, action: Action) {
         return false;
       }
     } else setRowOverride(row.url, action);
-    const ok = await reviewWrite(() => pullRequestRunAction(row.target, sha, { action, mergeMethod: mergeMethod ?? undefined }), undefined, slot);
+    const ok = await reviewWrite(() => pullRequestRunAction(row.target, sha, { action, mergeMethod: mergeMethod ?? undefined, expectedVersion: action === "merge" ? panel?.version ?? undefined : undefined }), undefined, slot);
     if (!ok) dropRowOverride(key);
     return ok;
   } catch (error) {

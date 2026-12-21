@@ -282,6 +282,7 @@ impl TryFrom<ReviewLineCommentView> for ReviewLineComment {
 pub struct RunActionView {
     pub action: ReviewAction,
     pub merge_method: Option<PullRequestMergeMethod>,
+    pub expected_version: Option<String>,
 }
 
 impl From<RunActionView> for r::RunAction {
@@ -289,6 +290,7 @@ impl From<RunActionView> for r::RunAction {
         Self {
             action: v.action.into(),
             merge_method: v.merge_method.map(Into::into),
+            expected_version: v.expected_version,
         }
     }
 }
@@ -497,6 +499,39 @@ impl From<IssueSetStateView> for r::IssueSetState {
 pub struct ReviewWriteResult {
     pub error: Option<FailureCode>,
     pub reason: Option<String>,
+    pub failure: Option<crate::codes::ForgeListFailureReason>,
+    pub retry_at: Option<f64>,
+}
+
+pub async fn run_action(
+    target: ForgeTargetView,
+    expected_head_sha: String,
+    change: RunActionView,
+) -> ReviewWriteResult {
+    let _merge = if change.action == ReviewAction::Merge {
+        let Some(number) = std::num::NonZeroU32::new(target.number) else {
+            return ReviewWriteResult {
+                error: Some(FailureCode::InvalidParams),
+                ..Default::default()
+            };
+        };
+        let Some(flight) = s1_client_core::pull_requests::MergeFlight::start(
+            &target.env_id,
+            &target.host,
+            &target.repository,
+            number,
+        ) else {
+            return ReviewWriteResult {
+                error: Some(FailureCode::ServerBusy),
+                ..Default::default()
+            };
+        };
+        Some(flight)
+    } else {
+        None
+    };
+    write_pull::<ops::ForgePullRequestRunAction, _>(target, expected_head_sha, Ok(change.into()))
+        .await
 }
 
 pub async fn write_pull<O: Op<Params = r::PullRequestWrite<T>, Output = ops::Empty>, T>(
@@ -528,6 +563,17 @@ pub async fn write_issue<O: Op<Params = r::IssueWrite<T>, Output = ops::Empty>, 
     .await
 }
 
+pub async fn call_write<O: Op>(env: &str, params: &O::Params) -> Result<O::Output, rpc::Failure> {
+    use futures::FutureExt;
+    let receipt = rpc::call::<O>(env, params).fuse();
+    let deadline = nsh_core::element::timer(std::time::Duration::from_secs(60)).fuse();
+    futures::pin_mut!(receipt, deadline);
+    futures::select_biased! {
+        result = receipt => result,
+        () = deadline => Err(FailureCode::RequestTimeout.into()),
+    }
+}
+
 async fn write<O: Op<Output = ops::Empty>>(
     target: ForgeTargetView,
     kind: crate::codes::ForgeListKind,
@@ -536,7 +582,7 @@ async fn write<O: Op<Output = ops::Empty>>(
     let env = target.env_id.clone();
     let fail = |code| ReviewWriteResult {
         error: Some(code),
-        reason: None,
+        ..Default::default()
     };
     if !crate::topics::environment_list()
         .iter()
@@ -552,13 +598,21 @@ async fn write<O: Op<Output = ops::Empty>>(
         Ok(input) => input,
         Err(code) => return fail(code),
     };
-    let answer = rpc::call::<O>(&env, &input).await;
+    let answer = match kind {
+        crate::codes::ForgeListKind::PullRequests => call_write::<O>(&env, &input).await,
+        crate::codes::ForgeListKind::Issues => rpc::call::<O>(&env, &input).await,
+    };
     invalidate(kind);
     match answer {
         Ok(_) => ReviewWriteResult::default(),
         Err(failure) => ReviewWriteResult {
             error: Some(failure.code),
             reason: failure.text("reason").map(str::to_owned),
+            failure: failure
+                .text("reason")
+                .and_then(s1_protocol::source_control::SourceControlFailureReason::parse)
+                .bridge(),
+            retry_at: failure.retry_at(),
         },
     }
 }

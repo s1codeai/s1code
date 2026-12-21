@@ -31,6 +31,15 @@ pub fn snapshot_focus(snapshot: &ThreadPullRequestSnapshot) -> Option<PullReques
     reasons(snapshot, None).first().copied()
 }
 
+pub fn can_merge(panel: &PullRequestPanel) -> bool {
+    panel.platform_allows_merge == Some(true)
+        && panel.snapshot.state == State::Open
+        && !panel.snapshot.is_draft
+        && panel.in_merge_queue != Some(true)
+        && panel.head_sha.as_ref().is_some_and(|head| !head.is_empty())
+        && !panel.merge_methods.is_empty()
+}
+
 pub fn panel_reasons(panel: &PullRequestPanel) -> Vec<PullRequestFocus> {
     reasons(&panel.snapshot, Some(panel))
 }
@@ -173,6 +182,20 @@ mod tests {
             "commits": [], "reviews": []
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn platform_clearance_permits_merge_with_advisories() {
+        let mut panel = eligible();
+        panel.checks.clear();
+        panel.snapshot.checks_state = None;
+        panel.snapshot.review_decision = None;
+        assert!(can_merge(&panel));
+        panel.platform_allows_merge = Some(false);
+        assert!(!can_merge(&panel));
+        panel.platform_allows_merge = Some(true);
+        panel.in_merge_queue = Some(true);
+        assert!(!can_merge(&panel));
     }
 
     #[test]

@@ -21,7 +21,7 @@ import { diffChunkPath, diffLines, isTestPath, patchChunks } from "./diffLines";
 import type { PullRequestReview } from "./PullRequestReview";
 import { ReviewThread } from "./ReviewTimeline";
 import { ReviewInput } from "./ReviewFields";
-import { updateReviewDraft } from "./reviewDrafts";
+import { reviewEditorDraft, updateReviewDraft } from "./reviewDrafts";
 import { locateGuide, type GuideJump } from "./guide/position";
 import { scrollbarTheme } from "../../ui/scrollbar";
 
@@ -181,17 +181,18 @@ export function PullRequestCode(props: CodeProps) {
   const shift = signal(false);
   const modifiers = (event: KeyEvent) => shift.set(event.modifiers.shift);
   const anchor = signal<Anchor | null>(null);
-  const body = signal("");
+  const draft = reviewEditorDraft(props.review.scope, () => JSON.stringify([
+    "line", props.head, anchor()?.address.path, anchor()?.address.side, anchor()?.address.line, anchor()?.address.startLine,
+  ]));
+  const body = () => draft() ?? "";
   const select = (range: DiffLineRange | null) => {
     const location = range ? index().range(range) : undefined;
     const file = location ? list()[location.file] : undefined;
     if (!range || !location || !file) return;
-    const current = anchor();
     const address = { ...location, path: file.path, side: range.side };
-    if (current?.address.path !== file.path) body.set("");
     anchor.set({ range, address });
   };
-  watch(patch, () => { anchor.set(null); body.set(""); });
+  watch(patch, () => anchor.set(null));
   const selection = () => anchor();
   const notes = computed(() => {
     const rows: { annotation: DiffAnnotation; content: () => JSX.Element }[] = [];
@@ -227,7 +228,7 @@ export function PullRequestCode(props: CodeProps) {
     return rows;
   });
   const annotations = computed(() => notes().map(({ annotation }) => annotation));
-  const clear = () => { anchor.set(null); body.set(""); view()?.setSelectedLines(null); };
+  const clear = () => { draft.set(null); anchor.set(null); view()?.setSelectedLines(null); };
   const add = () => {
     const current = selection()?.address;
     const head = props.head;
@@ -249,7 +250,7 @@ export function PullRequestCode(props: CodeProps) {
   };
   function editor() {
     return <View class="gap-1 rounded-(--radius-box) border border-line-1 bg-raised p-2" testID="pr-line-editor">
-      <ReviewInput value={body()} label={t("review.leaveComment")} testID="pr-line-comment" onEdit={body.set} />
+      <ReviewInput value={body()} label={t("review.leaveComment")} testID="pr-line-comment" onEdit={draft.set} />
       <View class="flex-row flex-wrap gap-1">
         <Button size="small" label={t("common.cancel")} onPress={clear} />
         <If when={props.review.handoff}><Button size="small" label={t("review.addToAgent")} onPress={() => void addToAgent()} /></If>

@@ -25,7 +25,7 @@ test("one PR goes to detail, a mixed pair goes to the linked list and retains th
   const panel = app.layout("id:pr-panel")!;
   expect(last.x + last.width).toBeLessThanOrEqual(panel.x + panel.width);
   await app.setViewport(wide.width, wide.height);
-  await app.waitFor("id:pr-panel >> text:1 of 1 passed");
+  await app.waitFor("id:pr-status-summary");
   expect(app.shows("id:pr-checks-section >> text:build")).toBe(false);
   await app.press("id:pr-open-checks");
   await app.waitFor("id:pr-checks-section >> text:build");
@@ -98,6 +98,7 @@ test("a thread guide is opt-in, opens code at the cited range and supports rewri
   await app.waitFor("id:pr-changes");
   await app.waitFor("text:src/parser.rs:1");
   await app.press("id:pr-panel-options");
+  await app.press("id:pr-ask-in-chat");
   await app.waitFor("id:pr-fix-findings");
   expect(app.count("id:pr-fix-findings")).toBe(1);
   await app.press("id:pr-add-to-chat");
@@ -144,6 +145,6 @@ test("a Chinese guide can be opened from the menu and disabled while selected", 
   await app.waitFor("id:pr-description");
   expect(app.shows("id:pr-tab-guide")).toBe(false);
   await app.press("id:pr-panel-options");
-  await app.waitFor("id:pr-refresh");
+  await app.waitFor("id:pr-copy-checkout");
   expect(app.shows("id:pr-guide-menu")).toBe(false);
 }, 45000);

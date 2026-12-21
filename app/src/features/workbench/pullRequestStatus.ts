@@ -1,6 +1,7 @@
 import { signal } from "nsh";
 import { t } from "nsh/i18n";
 import { openPullRequest } from "../../shared/panes";
+import type { IconName } from "../../ui/icons";
 import { threadKey } from "../../store/session";
 import type {
   PullRequestChecksState, PullRequestFocus, PullRequestPanelTab, PullRequestPanelView,
@@ -19,35 +20,48 @@ export const reviewDecisionLabels: Record<PullRequestReviewDecision, () => strin
   reviewRequired: () => t("pr.reviewRequired"),
 };
 
-type Focus = { label: string; tab: PullRequestPanelTab; tone: "destructive" | "warning" | "3" };
+type Focus = { label: string; tab: PullRequestPanelTab; icon: IconName; tone: "destructive" | "warning" | "3" };
 const checks = (state: string) => t("forge.checkSummary", { state });
 const labels: Record<PullRequestFocus, () => Focus> = {
-  merged: () => ({ label: t("pr.merged"), tab: "description", tone: "3" }),
-  closed: () => ({ label: t("pr.closed"), tab: "description", tone: "3" }),
-  queued: () => ({ label: t("pr.queued"), tab: "description", tone: "3" }),
-  conflicts: () => ({ label: t("pr.conflicts"), tab: "changes", tone: "destructive" }),
-  actionRequired: () => ({ label: checks(t("pr.actionRequired")), tab: "checks", tone: "warning" }),
-  failing: () => ({ label: checks(t("pr.failing")), tab: "checks", tone: "destructive" }),
-  cancelled: () => ({ label: checks(t("pr.cancelled")), tab: "checks", tone: "warning" }),
-  changesRequested: () => ({ label: t("pr.changesRequested"), tab: "reviews", tone: "warning" }),
-  draft: () => ({ label: t("pr.draft"), tab: "description", tone: "3" }),
-  pending: () => ({ label: checks(t("pr.pending")), tab: "checks", tone: "3" }),
-  incomplete: () => ({ label: t("pr.checksIncomplete"), tab: "checks", tone: "warning" }),
-  reviewRequired: () => ({ label: t("pr.reviewRequired"), tab: "reviews", tone: "3" }),
-  noChecks: () => ({ label: t("pr.noChecks"), tab: "checks", tone: "3" }),
-  unverifiedChecks: () => ({ label: t("pr.checksUnverified"), tab: "checks", tone: "warning" }),
-  noReview: () => ({ label: t("pr.noReviewDecision"), tab: "reviews", tone: "3" }),
-  verifyMerge: () => ({ label: t("pr.verifyMerge"), tab: "description", tone: "3" }),
-  noMethod: () => ({ label: t("pr.noMethod"), tab: "description", tone: "3" }),
-  ready: () => ({ label: checks(t("pr.passing")), tab: "checks", tone: "3" }),
+  merged: () => ({ icon: "merged", label: t("pr.merged"), tab: "description", tone: "3" }),
+  closed: () => ({ icon: "stop", label: t("pr.closed"), tab: "description", tone: "3" }),
+  queued: () => ({ icon: "history", label: t("pr.queued"), tab: "description", tone: "3" }),
+  conflicts: () => ({ icon: "alert-circle", label: t("pr.conflicts"), tab: "changes", tone: "destructive" }),
+  actionRequired: () => ({ icon: "alert-circle", label: checks(t("pr.actionRequired")), tab: "checks", tone: "warning" }),
+  failing: () => ({ icon: "alert-circle", label: checks(t("pr.failing")), tab: "checks", tone: "destructive" }),
+  cancelled: () => ({ icon: "stop", label: checks(t("pr.cancelled")), tab: "checks", tone: "warning" }),
+  changesRequested: () => ({ icon: "alert-circle", label: t("pr.changesRequested"), tab: "reviews", tone: "warning" }),
+  draft: () => ({ icon: "pull-request", label: t("pr.draft"), tab: "description", tone: "3" }),
+  pending: () => ({ icon: "pending", label: checks(t("pr.pending")), tab: "checks", tone: "3" }),
+  incomplete: () => ({ icon: "alert-circle", label: t("pr.checksIncomplete"), tab: "checks", tone: "warning" }),
+  reviewRequired: () => ({ icon: "agent", label: t("pr.reviewRequired"), tab: "reviews", tone: "3" }),
+  noChecks: () => ({ icon: "info", label: t("pr.noChecks"), tab: "checks", tone: "3" }),
+  unverifiedChecks: () => ({ icon: "alert-circle", label: t("pr.checksUnverified"), tab: "checks", tone: "warning" }),
+  noReview: () => ({ icon: "agent", label: t("pr.noReviewDecision"), tab: "reviews", tone: "3" }),
+  verifyMerge: () => ({ icon: "alert-circle", label: t("pr.blockedRules"), tab: "description", tone: "3" }),
+  noMethod: () => ({ icon: "alert-circle", label: t("pr.noMethod"), tab: "description", tone: "3" }),
+  ready: () => ({ icon: "check-circle", label: t("pr.readyToMerge"), tab: "checks", tone: "3" }),
 };
 
 export function pullRequestFocus(pr: Pick<PullRequestView, "focus" | "checksState">): Focus {
   if (pr.focus === "ready" && pr.checksState && pr.checksState !== "passing") {
-    const state = [t("pr.optionalCheck"), checksStateLabel[pr.checksState]()].join(" · ");
-    return { label: checks(state), tab: "checks", tone: "warning" };
+    return { icon: "alert-circle", label: t("pr.optionalFailed"), tab: "checks", tone: "warning" };
   }
-  return pr.focus ? labels[pr.focus]() : { label: t("pr.unknown"), tab: "description", tone: "3" };
+  return pr.focus ? labels[pr.focus]() : { icon: "info", label: t("pr.unknown"), tab: "description", tone: "3" };
+}
+
+const paneLabels: Partial<Record<PullRequestFocus, () => string>> = {
+  actionRequired: () => t("pr.workflowApproval"),
+  failing: () => t("pr.checksFailed"),
+  pending: () => t("pr.checksRunning"),
+  cancelled: () => t("pr.checksCancelled"),
+};
+
+export function pullRequestPaneFocus(pr: Pick<PullRequestView, "focus" | "checksState">) {
+  const reason = pullRequestFocus(pr);
+  if (pr.focus === "merged") return { ...reason, tone: "merged" } as const;
+  if (pr.focus === "ready" && reason.tone === "3") return { ...reason, tone: "success" } as const;
+  return { ...reason, label: (pr.focus ? paneLabels[pr.focus]?.() : undefined) ?? reason.label };
 }
 
 export function pullRequestStatus(pr: PullRequestView | PullRequestPanelView) {
@@ -66,7 +80,7 @@ export function pullRequestStatus(pr: PullRequestView | PullRequestPanelView) {
 }
 
 export function pullRequestReasons(panel: PullRequestPanelView) {
-  return panel.reasons.map((reason) => labels[reason]().label).join(" · ");
+  return pullRequestFocus(panel).label;
 }
 
 type Section = PullRequestPanelTab | "guide";

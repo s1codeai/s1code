@@ -1,6 +1,6 @@
 import { t } from "nsh/i18n";
 import { formatClock } from "../../i18n/format";
-import type { ForgeListFailureReason, ForgeListView, ForgeTargetView, PullRequestPanelLoad } from "../../store/types";
+import type { ForgeListFailureReason, ForgeListView, ForgeTargetView, PullRequestPanelLoad, ReviewWriteResult } from "../../store/types";
 
 const failedLabels: Record<ForgeListFailureReason, () => string> = {
   missingTool: () => t("prThread.missingTool"),
@@ -27,4 +27,15 @@ export function failureMessage(failure: PullRequestPanelLoad, target: Pick<Forge
     return t("review.notFound", { number: target.number, repository: target.repository });
   }
   return failure.reason ? failedLabels[failure.reason]() : t("pr.loadFailed");
+}
+
+
+export function writeFailure(failure: ReviewWriteResult, target?: ForgeTargetView) {
+  if (failure.retryAt) return t("pr.rateLimitedUntil", { time: formatClock(failure.retryAt, "24h") });
+  if (failure.failure === "forbidden" || failure.error === "insufficientScope") return t("pr.noWriteAccess");
+  if (failure.failure === "unauthenticated") return t("forge.signInDetail");
+  if (target && (failure.failure === "notFound" || failure.error === "notFound")) {
+    return t("review.notFound", { number: target.number, repository: target.repository });
+  }
+  return failure.failure ? failedLabels[failure.failure]() : t("pr.actionFailed");
 }
