@@ -627,6 +627,65 @@ fn latest_greeting(batch: &[Update]) -> Option<&s1_protocol::ops::HelloResult> {
     })
 }
 
+fn apply_batch(id: &str, generation: u64, batch: Vec<Update>) -> Option<(FrameChange, bool, bool)> {
+    STATE.with_borrow_mut(|state| {
+        let live = state.slots.get_mut(id)?;
+        if live.generation != generation {
+            return None;
+        }
+        let mut change = FrameChange::default();
+        let mut links = false;
+        let mut online = false;
+        for update in batch {
+            let next = match update {
+                Update::Primary(_) => {
+                    links |= state.primary_mismatch.take().is_some();
+                    continue;
+                }
+                Update::PrimaryMismatch(data) => {
+                    links |= state.primary_mismatch.as_ref() != Some(&data);
+                    state.primary_mismatch = Some(data);
+                    continue;
+                }
+                Update::Remote(status) => {
+                    let (changed, connected) = apply_remote(live, status)?;
+                    links |= changed;
+                    if connected {
+                        online = true;
+                        live.store.expect_snapshots();
+                    }
+                    continue;
+                }
+                Update::Link(link) => {
+                    let (changed, connected) =
+                        apply_link(id, &mut state.primary_mismatch, live, link);
+                    links |= changed;
+                    online |= connected;
+                    continue;
+                }
+                Update::Snapshot(s) => live.store.reset_env(*s),
+                Update::Refresh(s, removed) => live.store.refresh_env(*s, removed),
+                Update::Subscribed(thread, s) => live.store.apply_subscription(thread, s),
+                Update::Event(frame) => {
+                    if crate::browser::on_frame(id, &frame) {
+                        continue;
+                    }
+                    crate::terminal::on_frame(id, &frame);
+                    live.store.apply_frame(&frame)
+                }
+                Update::SubscribeFailed(thread, error) => {
+                    topics::post_thread_error(id, &thread, &error);
+                    continue;
+                }
+            };
+            change.merge(next);
+        }
+        change.env.reset_reads |= online;
+        acknowledge_threads(live, &change);
+        Some((change, links, online))
+    })
+}
+
 pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::Receiver<Update>) {
     while let Some(first) = rx.recv().await {
         let mut batch = vec![first];
@@ -642,61 +701,7 @@ pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::Receiver<Upd
             crate::state::primary(hello.clone());
             crate::connect::refresh_discovery();
         }
-        let applied = STATE.with_borrow_mut(|state| {
-            let live = state.slots.get_mut(&id)?;
-            if live.generation != generation {
-                return None;
-            }
-            let mut change = FrameChange::default();
-            let mut links = false;
-            let mut online = false;
-            for update in batch {
-                let next = match update {
-                    Update::Primary(_) => {
-                        links |= state.primary_mismatch.take().is_some();
-                        continue;
-                    }
-                    Update::PrimaryMismatch(data) => {
-                        links |= state.primary_mismatch.as_ref() != Some(&data);
-                        state.primary_mismatch = Some(data);
-                        continue;
-                    }
-                    Update::Remote(status) => {
-                        let (changed, connected) = apply_remote(live, status)?;
-                        links |= changed;
-                        if connected {
-                            online = true;
-                            live.store.expect_snapshots();
-                        }
-                        continue;
-                    }
-                    Update::Link(link) => {
-                        let (changed, connected) =
-                            apply_link(&id, &mut state.primary_mismatch, live, link);
-                        links |= changed;
-                        online |= connected;
-                        continue;
-                    }
-                    Update::Snapshot(s) => live.store.reset_env(*s),
-                    Update::Refresh(s, removed) => live.store.refresh_env(*s, removed),
-                    Update::Subscribed(thread, s) => live.store.apply_subscription(thread, s),
-                    Update::Event(frame) => {
-                        if crate::browser::on_frame(&id, &frame) {
-                            continue;
-                        }
-                        crate::terminal::on_frame(&id, &frame);
-                        live.store.apply_frame(&frame)
-                    }
-                    Update::SubscribeFailed(thread, error) => {
-                        topics::post_thread_error(&id, &thread, &error);
-                        continue;
-                    }
-                };
-                change.merge(next);
-            }
-            acknowledge_threads(live, &change);
-            Some((change, links, online))
-        });
+        let applied = apply_batch(&id, generation, batch);
         let Some((change, links, online)) = applied else {
             break;
         };
@@ -724,7 +729,7 @@ mod tests {
     use super::*;
     use crate::view::thread::MessageOptions;
 
-    fn install(id: &str, store: ClientStore) {
+    fn install(id: &str, store: ClientStore) -> u64 {
         let live = Live {
             remote: None,
             generation: 0,
@@ -732,7 +737,7 @@ mod tests {
             link: Link::Connecting,
             session: None,
         };
-        crate::state::replace(id, live);
+        crate::state::replace(id, live)
     }
 
     #[test]
@@ -750,6 +755,18 @@ mod tests {
             install(id, store);
             assert!(crate::drafts::snapshot().unwrap().contains("later"));
         }
+        STATE.with_borrow_mut(|s| s.slots.remove(id));
+    }
+
+    #[test]
+    fn reconnecting_without_a_snapshot_drops_cached_reads() {
+        let id = "rejoined";
+        let generation = install(id, ClientStore::default());
+        let connect = || apply_batch(id, generation, vec![Update::Link(Link::Online)]).unwrap();
+        let (change, _, online) = connect();
+        assert!(online && change.env.reset_reads);
+        let (change, _, online) = connect();
+        assert!(!online && !change.env.reset_reads);
         STATE.with_borrow_mut(|s| s.slots.remove(id));
     }
 }
