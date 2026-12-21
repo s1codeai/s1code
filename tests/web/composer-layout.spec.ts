@@ -29,7 +29,7 @@ test("the reading inset and composer overhang stay aligned across the wide break
     await expect(page.getByTestId("sidebar")).toHaveCSS("width", `${sidebarWidth}px`);
     await expect(main).toHaveCSS("width", `${width - sidebarWidth - 1}px`);
     const user = await horizontalBounds(bubble);
-    expect((await horizontalBounds(conversation)).right - user.right).toBe(32);
+    expect((await horizontalBounds(conversation)).right).toBe((await horizontalBounds(main)).right);
     expect((await horizontalBounds(composer)).right - user.right).toBe(13);
     insets.push((await horizontalBounds(main)).right - user.right);
   }
