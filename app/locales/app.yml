@@ -73,8 +73,12 @@ sidebar.less:
   zh-CN: "收起"
 
 sidebar.showMore:
-  en: "Show %{count} more"
+  en: "Show more (%{count})"
   zh-CN: "展示更多 (%{count})"
+
+sidebar.showAll:
+  en: "Show all (%{count})"
+  zh-CN: "展开全部 (%{count})"
 
 search.placeholder:
   en: "Search chats, workspaces and actions…"
@@ -1581,6 +1585,9 @@ notify.approvalBody:
 failure.disconnected:
   en: "Not connected to the daemon"
   zh-CN: "未连接到 Daemon"
+failure.requestTimeout:
+  en: "No answer in time. Try again."
+  zh-CN: "没有及时响应，请重试。"
 
 failure.gitCommitHookFailed:
   en: "Commit hook failed."
@@ -3129,10 +3136,6 @@ workbench.history:
   en: "Commit graph"
   zh-CN: "提交图"
 
-history.loading:
-  en: "Loading commit history…"
-  zh-CN: "正在加载提交历史…"
-
 history.notRepository:
   en: "This workspace is not a Git repository."
   zh-CN: "此工作区不是 Git 仓库。"
@@ -3149,65 +3152,105 @@ history.commitDetails:
   en: "Commit details for %{subject}"
   zh-CN: "%{subject} 的提交详情"
 
-history.authorDate:
-  en: "%{author} · %{date}"
-  zh-CN: "%{author} · %{date}"
-
 history.copySha:
   en: "Copy SHA"
   zh-CN: "复制 SHA"
 
-history.showFiles:
-  en: "Show changed files"
-  zh-CN: "显示改动的文件"
+history.currentBranch:
+  en: "Current branch"
+  zh-CN: "当前分支"
 
-history.hideFiles:
-  en: "Hide changed files"
-  zh-CN: "隐藏改动的文件"
+history.syncTip:
+  en: "%{incoming} incoming, %{outgoing} outgoing"
+  zh-CN: "传入 %{incoming}，传出 %{outgoing}"
 
-history.expandFiles:
-  en: "Show changed files for %{subject}"
-  zh-CN: "显示 %{subject} 改动的文件"
+history.uncommittedChanges:
+  en: "Uncommitted changes"
+  zh-CN: "未提交改动"
 
-history.collapseFiles:
-  en: "Hide changed files for %{subject}"
-  zh-CN: "隐藏 %{subject} 改动的文件"
+history.openUncommitted:
+  en: "Uncommitted changes, %{count} files"
+  zh-CN: "未提交改动，%{count} 个文件"
 
-history.uncommitted:
-  en: "Uncommitted changes (%{count})"
-  zh-CN: "未提交改动（%{count}）"
+history.openUncommittedTip:
+  en: "Open uncommitted changes in Diff"
+  zh-CN: "在 Diff 中打开未提交改动"
 
-history.loadingFiles:
-  en: "Loading changed files…"
-  zh-CN: "正在加载改动的文件…"
+history.fileCount.one:
+  en: "%{count} file"
+  zh-CN: "%{count} 个文件"
 
-history.noChangedFiles:
-  en: "No changed files."
-  zh-CN: "没有改动的文件。"
+history.fileCount.other:
+  en: "%{count} files"
+  zh-CN: "%{count} 个文件"
 
-history.incoming:
-  en: "%{count} incoming"
-  zh-CN: "传入 %{count}"
+history.openFileTip:
+  en: "Open this commit in Diff"
+  zh-CN: "在 Diff 中打开这个提交"
 
-history.outgoing:
-  en: "%{count} outgoing"
-  zh-CN: "传出 %{count}"
+history.notPushed:
+  en: "Not pushed"
+  zh-CN: "未推送"
+
+history.notPulled:
+  en: "Not pulled"
+  zh-CN: "未拉取"
+
+history.prNumber:
+  en: "#%{number}"
+  zh-CN: "#%{number}"
 
 history.prState:
-  en: "#%{number} · %{state}"
-  zh-CN: "#%{number} · %{state}"
+  en: "#%{number} %{state}"
+  zh-CN: "#%{number} %{state}"
+
+history.prTip:
+  en: "Pull request #%{number}, %{state}"
+  zh-CN: "拉取请求 #%{number}，%{state}"
+
+history.chatTip:
+  en: "Chat: %{title}"
+  zh-CN: "对话：%{title}"
+
+history.tag:
+  en: "Tag %{name}"
+  zh-CN: "标签 %{name}"
+
+history.branchAndRemote:
+  en: "%{name} and %{remote}"
+  zh-CN: "%{name} 和 %{remote}"
 
 history.moreBadges:
   en: "+%{count}"
   zh-CN: "+%{count}"
 
+history.moreChips:
+  en: "%{count} more"
+  zh-CN: "还有 %{count} 个"
+
 history.loadMore:
   en: "Load more commits"
   zh-CN: "加载更多提交"
 
+history.loadingMore:
+  en: "Loading commits"
+  zh-CN: "正在加载提交"
+
+history.loadMoreFailed:
+  en: "Could not load more commits. Try again"
+  zh-CN: "未能加载更多提交，再试一次"
+
+history.beginning:
+  en: "Beginning of history"
+  zh-CN: "已到历史起点"
+
 history.limit:
   en: "Showing the most recent 10,000 commits."
   zh-CN: "已显示最近 10,000 个提交。"
+
+history.retry:
+  en: "Retry"
+  zh-CN: "重试"
 
 workbench.files:
   en: "Files"
@@ -3225,13 +3268,13 @@ workbench.linked:
   en: "Linked items"
   zh-CN: "关联项"
 
-workbench.linkedOffline:
-  en: "Reconnect to refresh or manage linked items."
-  zh-CN: "重新连接后可刷新或管理关联项。"
+linked.noPullRequests:
+  en: "The agent links the pull requests it opens. Add others with +."
+  zh-CN: "Agent 会关联它打开的拉取请求，其他的用 + 添加。"
 
-workbench.linkedEmpty:
-  en: "No pull requests or issues linked to this chat."
-  zh-CN: "此对话还没有关联拉取请求或议题。"
+linked.noIssues:
+  en: "Link an issue to keep its state next to this chat."
+  zh-CN: "关联议题后，它的状态会显示在这个对话旁边。"
 
 workbench.sideChat:
   en: "Side chat"
@@ -3806,6 +3849,10 @@ diff.scope.noCommits:
   en: "No commits since the base"
   zh-CN: "基准之后没有提交"
 
+diff.scopeFallback:
+  en: "Comparison unavailable"
+  zh-CN: "原对比范围不可用"
+
 diff.against:
   en: "vs"
   zh-CN: "对比"
@@ -3819,20 +3866,24 @@ diff.auto:
   zh-CN: "自动"
 
 diff.options:
-  en: "Display options"
-  zh-CN: "显示选项"
+  en: "View options"
+  zh-CN: "视图选项"
 
 diff.layout:
   en: "Layout"
   zh-CN: "布局"
 
 diff.stacked:
-  en: "Stacked"
-  zh-CN: "上下"
+  en: "Unified"
+  zh-CN: "统一视图"
 
 diff.split:
   en: "Side by side"
   zh-CN: "左右"
+
+diff.splitNeedsWidth:
+  en: "Split needs 720 px"
+  zh-CN: "左右对比需要 720 px"
 
 diff.ignoreWhitespace:
   en: "Ignore whitespace"
@@ -3850,6 +3901,22 @@ diff.expandAll:
   en: "Expand all files"
   zh-CN: "全部展开"
 
+refresh.label:
+  en: "Refresh"
+  zh-CN: "刷新"
+
+refresh.updated:
+  en: "Updated %{age}"
+  zh-CN: "%{age}更新"
+
+refresh.failed:
+  en: "Couldn't refresh"
+  zh-CN: "刷新失败"
+
+refresh.offline:
+  en: "Offline"
+  zh-CN: "离线"
+
 diff.refresh:
   en: "Refresh"
   zh-CN: "刷新"
@@ -3865,6 +3932,26 @@ diff.fileTree:
 diff.hideTree:
   en: "Hide file tree"
   zh-CN: "隐藏文件树"
+
+diff.unchangedLines.one:
+  en: "%{count} unchanged line"
+  zh-CN: "%{count} 行未改动"
+
+diff.unchangedLines.other:
+  en: "%{count} unchanged lines"
+  zh-CN: "%{count} 行未改动"
+
+diff.hunkSeparator:
+  en: "⋯"
+  zh-CN: "⋯"
+
+diff.files.one:
+  en: "%{count} file"
+  zh-CN: "%{count} 个文件"
+
+diff.files.other:
+  en: "%{count} files"
+  zh-CN: "%{count} 个文件"
 
 diff.expandFile:
   en: "Expand file"
@@ -3889,6 +3976,10 @@ diff.notRepo:
 diff.unavailable:
   en: "Couldn't load the diff"
   zh-CN: "无法加载差异"
+
+diff.missingCheckpoint:
+  en: "The checkpoint for this comparison is missing."
+  zh-CN: "此对比所需的检查点缺失。"
 
 diff.loading:
   en: "Loading diff…"
@@ -5296,9 +5387,6 @@ sidebar.git.unavailable:
 sidebar.git.unknown:
   en: "Status unknown"
   zh-CN: "状态未知"
-sidebar.git.prState:
-  en: "%{state} %{number}"
-  zh-CN: "%{state} %{number}"
 sidebar.git.pullRequest:
   en: "Pull request #%{number} · %{state}"
   zh-CN: "拉取请求 #%{number} · %{state}"
@@ -5329,6 +5417,9 @@ sidebar.subagentsFailed.one:
 sidebar.subagentsFailed.other:
   en: "%{count} subagents failed"
   zh-CN: "%{count} 个子任务失败"
+sidebar.linksMore:
+  en: "%{count} more"
+  zh-CN: "还有 %{count} 个"
 sidebar.subagentsRunning.one:
   en: "%{count} subagent running"
   zh-CN: "%{count} 个子任务运行中"
@@ -7770,8 +7861,8 @@ settings.diffs.layout:
   zh-CN: "差异布局"
 
 settings.diffs.layoutHint:
-  en: "Stacked or side by side; the diff toolbar changes it too"
-  zh-CN: "上下或左右排列，也可以在差异工具栏切换"
+  en: "Unified or side by side. You can change it in the diff toolbar."
+  zh-CN: "统一视图或左右对比，也可以在差异工具栏切换。"
 
 settings.diffs.ignoreWhitespace:
   en: "Hide whitespace changes"
@@ -7786,12 +7877,12 @@ settings.diffs.filesCollapsed:
   zh-CN: "差异文件默认状态"
 
 settings.diffs.filesCollapsedHint:
-  en: "Whether files start collapsed or expanded in a diff"
-  zh-CN: "打开差异时，文件默认折叠还是展开"
+  en: "Automatic opens up to three files, or the first file in a larger diff"
+  zh-CN: "自动模式展开不超过三个文件的差异，文件更多时仅展开第一个"
 
-settings.diffs.collapsed:
-  en: "Collapsed"
-  zh-CN: "折叠"
+settings.diffs.automatic:
+  en: "Automatic"
+  zh-CN: "自动"
 
 settings.diffs.expanded:
   en: "Expanded"
@@ -8029,10 +8120,6 @@ pr.checksUnverified:
   en: "Checks need verification"
   zh-CN: "检查结果待核实"
 
-pr.verifyMerge:
-  en: "Verify merge requirements on GitHub"
-  zh-CN: "请在 GitHub 核实合并条件"
-
 pr.noMethod:
   en: "No merge method available"
   zh-CN: "暂无可用的合并方式"
@@ -8061,13 +8148,9 @@ pr.queued:
   en: "Queued on GitHub. Refresh to check progress."
   zh-CN: "已在 GitHub 排队，请刷新查看进度。"
 
-pr.verifyOutcome:
-  en: "Result unknown. Refresh to verify before retrying."
-  zh-CN: "结果待核实，重试前请刷新。"
-
 pr.confirmTarget:
-  en: "%{method} · %{sha} into %{base}"
-  zh-CN: "%{method} · %{sha} 合入 %{base}"
+  en: "%{method} %{sha} into %{base}"
+  zh-CN: "%{method} %{sha} 合入 %{base}"
 
 pr.noReviewDecision:
   en: "No review decision"
@@ -8077,21 +8160,9 @@ pr.reviewRequired:
   en: "Review required"
   zh-CN: "待评审"
 
-pr.stackPosition:
-  en: "Stack · layer %{position}"
-  zh-CN: "原生栈 · 第 %{position} 层"
-
-pr.chainPosition:
-  en: "Branch chain · layer %{position}"
-  zh-CN: "分支链 · 第 %{position} 层"
-
 pr.manage:
   en: "Manage linked pull requests"
   zh-CN: "管理关联拉取请求"
-pr.linkedSummary:
-  en: "%{open} open · %{count} linked"
-  zh-CN: "%{open} 个打开 · %{count} 个已关联"
-
 pr.chipCount:
   en: "%{count} PRs"
   zh-CN: "%{count} 个拉取请求"
@@ -8156,10 +8227,6 @@ pr.description:
   en: "Description"
   zh-CN: "描述"
 
-pr.commits:
-  en: "Commits"
-  zh-CN: "提交"
-
 pr.checks:
   en: "Checks"
   zh-CN: "检查"
@@ -8192,17 +8259,13 @@ pr.confirmMerge:
   en: "Confirm merge"
   zh-CN: "确认合并"
 
-pr.nativeStack:
-  en: "Pull request stack · %{base}"
-  zh-CN: "拉取请求栈 · %{base}"
+pr.stackDerived:
+  en: "Branch chain"
+  zh-CN: "分支链"
 
-pr.derivedStack:
-  en: "Branch dependencies · %{base}"
-  zh-CN: "分支依赖 · %{base}"
-
-pr.stackLayer:
-  en: "#%{number} %{title}"
-  zh-CN: "#%{number} %{title}"
+pr.stackBase:
+  en: "Based on %{base}"
+  zh-CN: "基于 %{base}"
 
 pr.mergeStack:
   en: "Merge through this PR"
@@ -8289,8 +8352,8 @@ pr.loadFailed:
   zh-CN: "无法载入拉取请求。"
 
 pr.actionFailed:
-  en: "GitHub did not complete the action. Check the current state and try again."
-  zh-CN: "GitHub 未完成操作。请查看当前状态后重试。"
+  en: "GitHub rejected the action"
+  zh-CN: "GitHub 拒绝了操作"
 
 pr.noDescription:
   en: "No description"
@@ -8355,14 +8418,6 @@ pr.dismissed:
 pr.commented:
   en: "Commented"
   zh-CN: "已评论"
-
-pr.previousPage:
-  en: "Previous page"
-  zh-CN: "上一页"
-
-pr.nextPage:
-  en: "Next page"
-  zh-CN: "下一页"
 
 prThread.open:
   en: "New chat from pull request"
@@ -8440,10 +8495,6 @@ issue.manage:
   en: "Manage linked issues"
   zh-CN: "管理关联议题"
 
-issue.reference:
-  en: "%{reference} · %{state}"
-  zh-CN: "%{reference} · %{state}"
-
 issue.offline:
   en: "Reconnect to view this issue."
   zh-CN: "重新连接后可查看此议题。"
@@ -8483,9 +8534,6 @@ issue.noLink:
   en: "This issue is no longer linked to the chat."
   zh-CN: "此议题已与当前对话解除关联。"
 
-issue.loading:
-  en: "Loading issue…"
-  zh-CN: "正在加载议题…"
 
 issue.changeState:
   en: "Change issue status"
@@ -9651,14 +9699,6 @@ pr.watching:
   en: "Watching"
   zh-CN: "正在监听"
 
-pr.syncedAt:
-  en: "synced %{time} ago"
-  zh-CN: "%{time}前同步"
-
-pr.syncedJustNow:
-  en: "synced just now"
-  zh-CN: "刚刚同步"
-
 issue.activity:
   en: "Activity"
   zh-CN: "活动"
@@ -9670,10 +9710,6 @@ issue.noActivity:
 forge.crumb:
   en: "%{repository} / %{key}"
   zh-CN: "%{repository} / %{key}"
-
-pr.branchComparison:
-  en: "%{base} ← %{head}"
-  zh-CN: "%{base} ← %{head}"
 
 settings.commit.reviewGuides:
   en: "Review guides"
@@ -9915,10 +9951,6 @@ review.approve:
   en: "Approve"
   zh-CN: "批准"
 
-review.youApproved:
-  en: "You approved"
-  zh-CN: "你已批准"
-
 review.confirmApprove:
   en: "Confirm approval?"
   zh-CN: "确认批准？"
@@ -9982,10 +10014,6 @@ review.maintainerEdits:
 review.reviewers:
   en: "Reviewers"
   zh-CN: "审阅人"
-
-review.button:
-  en: "Review · %{count}"
-  zh-CN: "审阅 · %{count}"
 
 review.mode:
   en: "Composer mode"
@@ -10094,10 +10122,6 @@ review.unresolve:
 review.resolve:
   en: "Resolve"
   zh-CN: "标为已解决"
-
-review.fixInThread:
-  en: "Fix in thread"
-  zh-CN: "在对话中修复"
 
 review.addToChat:
   en: "Add to chat"
@@ -10235,14 +10259,6 @@ review.refreshFailed:
   en: "Could not refresh review activity."
   zh-CN: "无法刷新审阅动态。"
 
-review.saving:
-  en: "Saving…"
-  zh-CN: "正在保存…"
-
-review.saved:
-  en: "Saved"
-  zh-CN: "已保存"
-
 review.retryStack:
   en: "Retry stack lookup"
   zh-CN: "重试查询堆叠"
@@ -10278,10 +10294,6 @@ review.skippedCount:
 review.checkingStack:
   en: "Checking stack membership…"
   zh-CN: "正在查询堆叠…"
-
-review.retryWrite:
-  en: "Could not save. Try the action again."
-  zh-CN: "保存失败，请重试。"
 
 forge.scrollTabsLeft:
   en: "Scroll tabs left"
@@ -10335,10 +10347,6 @@ forge.fixCheck:
   en: "Fix"
   zh-CN: "修复"
 
-forge.checkDetails:
-  en: "Details"
-  zh-CN: "详情"
-
 forge.useFilter:
   en: "Use %{value}"
   zh-CN: "使用 %{value}"
@@ -10371,6 +10379,10 @@ forge.noReviewers:
   en: "No one else has access to this repository"
   zh-CN: "没有其他人可以访问此仓库"
 
+forge.checkDetails:
+  en: "Details"
+  zh-CN: "详情"
+
 forge.copyPrNumber:
   en: "Copy PR number"
   zh-CN: "复制 PR 编号"
@@ -10382,22 +10394,6 @@ forge.copyCheckout:
 forge.copyHead:
   en: "Copy head branch"
   zh-CN: "复制来源分支"
-
-forge.askInThread:
-  en: "Adds this pull request to this thread’s composer."
-  zh-CN: "将此拉取请求加入当前会话的输入框。"
-
-forge.askInNewThread:
-  en: "Opens a thread that knows which pull request you mean."
-  zh-CN: "打开一个带此拉取请求引用的会话。"
-
-forge.explainInThread:
-  en: "Adds a request for an explanation to the composer."
-  zh-CN: "将讲解请求加入会话的输入框。"
-
-forge.fixInThreadDetail:
-  en: "Adds a task to investigate findings to the composer."
-  zh-CN: "将排查任务加入会话的输入框。"
 
 forge.checkoutWorktree:
   en: "In a separate worktree"
@@ -10431,41 +10427,9 @@ forge.resolvedAt:
   en: "Resolved · %{path}"
   zh-CN: "已解决 · %{path}"
 
-forge.unresolvedCount:
-  en: "%{count} unresolved"
-  zh-CN: "%{count} 条未解决"
-
-forge.commentsCount:
-  en: "Comments (%{count})"
-  zh-CN: "评论（%{count}）"
-
-forge.filterComments:
-  en: "Filter"
-  zh-CN: "筛选"
-
-forge.commentsOnly:
-  en: "Comments"
-  zh-CN: "评论"
-
-forge.unresolvedOnly:
-  en: "Unresolved threads"
-  zh-CN: "未解决讨论"
-
-forge.oldestFirst:
-  en: "Oldest"
-  zh-CN: "最早"
-
 forge.issueActivityCount:
   en: "%{comments} comments · %{events} events"
   zh-CN: "%{comments} 条评论 · %{events} 项事件"
-
-forge.linkedPendingCount:
-  en: "— open · %{count} linked"
-  zh-CN: "开放数待同步 · 已关联 %{count} 项"
-
-forge.linkedOverflow:
-  en: "+%{count} more in Linked items"
-  zh-CN: "在关联项中查看其余 %{count} 项"
 
 forge.fixFailedChecks:
   en: "Fix checks"
@@ -11425,3 +11389,107 @@ s1tool.object.tab:
 browser.installFailed:
   en: "The host couldn’t download or verify the headless browser. Check its connection and try again."
   zh-CN: "主机无法下载或校验无头浏览器。请检查网络连接后重试。"
+
+pr.readyToMerge:
+  en: "Ready to merge"
+  zh-CN: "可合并"
+
+pr.optionalFailed:
+  en: "Optional check failed"
+  zh-CN: "可选检查失败"
+
+pr.blockedRules:
+  en: "Blocked by branch rules"
+  zh-CN: "受分支规则阻止"
+
+pr.checkingMerge:
+  en: "GitHub is still checking"
+  zh-CN: "GitHub 正在检查能否合并"
+
+pr.readOnly:
+  en: "Read only"
+  zh-CN: "只读"
+
+pr.fixFailing:
+  en: "Fix failing"
+  zh-CN: "修复失败的检查"
+
+pr.approving:
+  en: "Approving…"
+  zh-CN: "正在批准…"
+
+pr.addedToChat:
+  en: "Added to the chat"
+  zh-CN: "已添加到对话"
+
+pr.resultUnknown:
+  en: "Result unknown"
+  zh-CN: "结果未知"
+
+pr.headChanged:
+  en: "New commits were pushed"
+  zh-CN: "有新提交已推送"
+
+pr.commentOrReview:
+  en: "Comment or review"
+  zh-CN: "评论或评审"
+
+pr.pendingComments.one:
+  en: "%{count} pending comment"
+  zh-CN: "%{count} 条待提交评论"
+
+pr.pendingComments.other:
+  en: "%{count} pending comments"
+  zh-CN: "%{count} 条待提交评论"
+
+pr.askInChat:
+  en: "Ask in chat"
+  zh-CN: "在对话中询问"
+
+pr.copyBase:
+  en: "Copy base branch"
+  zh-CN: "复制目标分支"
+
+pr.moreReasons:
+  en: "More reasons"
+  zh-CN: "更多原因"
+
+pr.noWriteAccess:
+  en: "No write access"
+  zh-CN: "没有写入权限"
+
+pr.rateLimitedUntil:
+  en: "Rate limited until %{time}"
+  zh-CN: "请求受限至 %{time}"
+
+pr.checkExternal:
+  en: "Details on GitHub"
+  zh-CN: "在 GitHub 查看检查详情"
+
+pr.stack:
+  en: Stack
+  zh-CN: 堆栈
+
+pr.reasonCount:
+  en: "+%{count}"
+  zh-CN: "+%{count}"
+
+pr.workflowApproval:
+  en: "Workflow needs approval"
+  zh-CN: "工作流需要批准"
+
+pr.checksFailed:
+  en: "Checks failed"
+  zh-CN: "检查失败"
+
+pr.checksRunning:
+  en: "Checks running"
+  zh-CN: "检查正在运行"
+
+pr.checksCancelled:
+  en: "Checks cancelled"
+  zh-CN: "检查已取消"
+
+pr.notReviewed:
+  en: "Not reviewed"
+  zh-CN: "尚未评审"

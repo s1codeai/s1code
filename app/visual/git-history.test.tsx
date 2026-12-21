@@ -30,22 +30,12 @@ test("commit graph opens from the workbench, shows files, and loads an older pag
   await app.press("id:add-history");
   await app.waitFor("text:Finish the parser cleanup");
   await app.screenshot(`${shots}-linear-light.png`);
-  await app.hover("id:history-scroll >> text:Finish the parser cleanup >> nth=0");
-  await app.waitFor("id:history-commit-card");
+  await app.press("id:history-scroll >> text:Finish the parser cleanup >> nth=0");
+  await app.waitFor("id:history-detail");
   await app.waitFor("id:history-copy-sha");
-  expect(app.layout("id:hint-text")!.height).toBeLessThanOrEqual(38);
-  expect(app.shows("id:history-message")).toBe(false);
-  await app.screenshot(`${shots}-hover-light.png`);
-  await app.press("id:history-reveal-message");
   await app.waitFor("id:history-message");
   await app.waitUntil(() => app.texts().some((text) => text.includes("The thread now reports the input it could not read.")));
-  await app.waitUntil(() => app.texts().some((text) => text.includes("Morgan Chen ·")));
-  await app.screenshot(`${shots}-message-light.png`);
-  await app.press("id:history-reveal-message");
-  await app.waitFor("id:history-message", { state: "gone" });
-  await app.hover("id:history-toolbar");
-  await app.waitFor("id:history-commit-card", { state: "gone" });
-  await app.press("text:Finish the parser cleanup");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("Morgan Chen")));
   await app.waitFor("id:history-file-head.txt");
   await app.screenshot(`${shots}-expanded-light.png`);
   await app.press("id:history-file-head.txt");
@@ -74,8 +64,6 @@ test("a compact Chinese graph distinguishes merges, divergence, dirty, empty, an
   await openFromLauncher(app);
   await app.waitFor("id:history-incoming");
   await app.waitFor("id:history-outgoing");
-  await app.waitFor("text:传入 1");
-  await app.waitFor("text:传出 1");
   await app.waitFor("text:Document upstream defaults");
   await app.screenshot(`${shots}-diverged-dark.png`);
 
@@ -83,7 +71,7 @@ test("a compact Chinese graph distinguishes merges, divergence, dirty, empty, an
   await openFromLauncher(app);
   await app.waitFor("id:history-uncommitted");
   await app.press("id:history-uncommitted");
-  await app.waitFor("id:history-file-draft.md");
+  await app.waitFor("id:diff-file-draft.md");
   await app.screenshot(`${shots}-dirty-dark.png`);
 
   await showThread(app, "empty");

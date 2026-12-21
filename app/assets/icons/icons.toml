@@ -264,6 +264,11 @@ meaning = "Git 分支"
 family = "object"
 
 [[icon]]
+name = "tag"
+meaning = "标签（Git 标签、议题与 PR 标签）"
+family = "object"
+
+[[icon]]
 name = "worktree"
 meaning = "Git 工作树"
 family = "object"

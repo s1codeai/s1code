@@ -80,7 +80,7 @@ async function show(app: App, state: string, label?: string) {
 }
 
 async function settle(app: App, label: string) {
-  await app.waitFor(`id:changes-git-action-primary >> text:${label}`, { timeout: 15000 });
+  await app.waitUntil(() => app.accessibility("id:changes-git-action-primary")?.label === label, { timeout: 20000 });
 }
 
 async function check(app: App, state: string, want: Expected) {
@@ -138,7 +138,7 @@ test("git actions stay available and report on one line while a turn runs", asyn
   await app.waitFor("id:approval-dock", { timeout: 15000 });
   expect(app.enabled("id:changes-git-action-primary")).toBe(true);
   await app.press("id:changes-git-action-primary");
-  await app.waitFor("id:changes-git-action-primary >> text:Pulled", { timeout: 20000 });
+  await settle(app, "Pulled");
   expect(app.shows("id:approval-dock")).toBe(true);
   oneLine();
   await app.screenshot("app/shots/git-flow-running-pulled.png");
@@ -156,11 +156,11 @@ test("git actions stay available and report on one line while a turn runs", asyn
   await app.waitFor("text:Git action options");
   await app.screenshot("app/shots/git-flow-hover-menu.png");
   await app.press("id:changes-git-action-primary");
-  await app.waitFor("id:changes-git-action-primary >> text:Committing...", { timeout: 20000 });
-  expect(app.shows("id:changes-git-action-menu")).toBe(false);
+  await settle(app, "Committing...");
+  expect(app.enabled("id:changes-git-action-menu")).toBe(false);
   oneLine();
   await app.screenshot("app/shots/git-flow-committing.png");
-  await app.waitFor("id:changes-git-action-primary >> text:Committed", { timeout: 20000 });
+  await settle(app, "Committed");
   expect(app.shows("id:approval-dock")).toBe(true);
   oneLine();
   await app.screenshot("app/shots/git-flow-committed.png");

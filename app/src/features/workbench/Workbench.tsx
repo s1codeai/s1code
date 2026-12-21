@@ -125,7 +125,7 @@ function ForgePanel(props: { thread: ThreadView; pane: ForgePane }) {
               handoff={props.thread.archived ? undefined : (message) => addToComposer(props.thread, pane.url, pane.number, message)}
               url={pane.url} scopeKey={reviewEntryKey({ kind: "pullRequests", target: target(), url: pane.url })}
               readKey={() => JSON.stringify(target())} read={(section, cursor, key) => loadForgePullRequest(target(), section, cursor, key)}
-              onBack={() => openWorkbench("linked")} onCollapse={hideWorkbench} slots={{ closingMenu: () =>
+              slots={{ closingMenu: () =>
                 <MenuItem label={t("forge.viewAllPullRequests")} icon="arrow-right" testID="pr-view-all" onSelect={() => openForgePage("pullRequests")} />,
               }} />}
           </If>

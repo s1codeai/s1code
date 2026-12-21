@@ -27,8 +27,11 @@ const copy = {
   },
 } as const;
 
-const subagentBadge = (page: Page, prompt: string) =>
-  page.getByRole("button", { name: prompt, exact: true }).locator('[data-testid^="thread-subagents-"]').filter({ visible: true });
+async function subagentLine(page: Page, prompt: string) {
+  await page.getByTestId("sidebar").getByRole("button", { name: prompt, exact: true }).hover();
+  await expect(page.getByTestId("thread-hint-status")).toBeVisible();
+  return page.getByTestId("thread-hint-subagents");
+}
 
 const statusMark = (page: Page, prompt: string) =>
   page.getByRole("button", { name: prompt, exact: true }).locator('[data-testid^="glyph-"]').filter({ visible: true });
@@ -115,9 +118,8 @@ for (const locale of ["en", "zh-CN"] as const) {
     await expect(page.getByTestId("background-work")).toContainText("Parser reviewer");
     await expect(page.getByTestId("background-elapsed")).toBeVisible();
     await expect(mark).toHaveAttribute("aria-label", text.working);
-    const badge = subagentBadge(page, `Review the parser in the background (${locale})`);
-    await expect(badge).toHaveText("1");
-    await expect(badge).toHaveAttribute("aria-label", text.badge);
+    const subagents = await subagentLine(page, `Review the parser in the background (${locale})`);
+    await expect(subagents).toHaveText(text.badge);
     await page.screenshot({ path: testInfo.outputPath("subagent.png") });
     await page.getByTestId("background-work").click();
     const list = page.getByTestId("background-work-list");
@@ -131,7 +133,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     await expect(page.getByTestId("background-work")).toHaveCount(0);
     await expect(mark).not.toHaveAttribute("aria-label", text.working);
     await expect(mark).not.toHaveAttribute("aria-label", text.waiting);
-    await expect(badge).toHaveCount(0);
+    await expect(await subagentLine(page, `Review the parser in the background (${locale})`)).toHaveCount(0);
     await markDone(page, `Review the parser in the background (${locale})`);
   });
 }

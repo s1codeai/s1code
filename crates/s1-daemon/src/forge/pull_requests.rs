@@ -27,6 +27,8 @@ mod listing;
 mod merge_message;
 mod mutations;
 mod panel;
+mod patches;
+pub(super) use patches::Patches;
 pub(super) mod review;
 mod stack;
 mod watch;
@@ -946,15 +948,33 @@ impl Forge {
         cursor: Option<&str>,
         reader: DiffFor,
     ) -> Result<ReadPullRequestDiff, Error> {
-        let number = number.to_string();
+        let page = DiffCursor::read(cursor)?;
+        if let Some(page) = &page
+            && let Some(patch) = self.patches.get(repo, number, &page.tag)
+        {
+            return diff_page(&patch, &page.tag, page.start, reader);
+        }
         let bytes = self
             .rest_with_accept(
                 &repo.host,
-                RestRequest::get(&["repos", &repo.owner, &repo.name, "pulls", &number]),
+                RestRequest::get(&[
+                    "repos",
+                    &repo.owner,
+                    &repo.name,
+                    "pulls",
+                    &number.to_string(),
+                ]),
                 "application/vnd.github.diff",
             )
             .await?;
-        diff_page(bytes, cursor, reader)
+        let patch: std::sync::Arc<str> =
+            String::from_utf8(bytes).map_err(|_| Error::Invalid)?.into();
+        let tag = patches::tag(&patch);
+        if page.as_ref().is_some_and(|page| page.tag != tag) {
+            return Err(Error::Invalid);
+        }
+        self.patches.put(repo, number, &tag, patch.clone());
+        diff_page(&patch, &tag, page.map_or(0, |page| page.start), reader)
     }
 }
 
@@ -982,17 +1002,37 @@ fn panel_patch_bytes(patch: &str) -> usize {
     patch.len()
 }
 
+struct DiffCursor {
+    start: usize,
+    tag: String,
+}
+
+impl DiffCursor {
+    fn read(cursor: Option<&str>) -> Result<Option<Self>, Error> {
+        let Some(cursor) = cursor else {
+            return Ok(None);
+        };
+        let (start, tag) = cursor
+            .strip_prefix("diff:")
+            .and_then(|rest| rest.split_once(':'))
+            .ok_or(Error::Invalid)?;
+        let start = start.parse::<usize>().map_err(|_| Error::Invalid)?;
+        if tag.is_empty() || !tag.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(Error::Invalid);
+        }
+        Ok(Some(Self {
+            start,
+            tag: tag.to_owned(),
+        }))
+    }
+}
+
 fn diff_page(
-    bytes: Vec<u8>,
-    cursor: Option<&str>,
+    patch: &str,
+    tag: &str,
+    start: usize,
     reader: DiffFor,
 ) -> Result<ReadPullRequestDiff, Error> {
-    let patch = String::from_utf8(bytes).map_err(|_| Error::Invalid)?;
-    let start = cursor
-        .and_then(|cursor| cursor.strip_prefix("diff:"))
-        .map(|offset| offset.parse::<usize>().map_err(|_| Error::Invalid))
-        .transpose()?
-        .unwrap_or_default();
     if !patch.is_char_boundary(start) {
         return Err(Error::Invalid);
     }
@@ -1002,13 +1042,9 @@ fn diff_page(
     };
     let truncated = end < patch.len();
     Ok(ReadPullRequestDiff {
-        patch: if start == 0 && !truncated {
-            patch
-        } else {
-            patch[start..end].to_owned()
-        },
+        patch: patch[start..end].to_owned(),
         truncated,
-        next_cursor: truncated.then(|| format!("diff:{end}")),
+        next_cursor: truncated.then(|| format!("diff:{end}:{tag}")),
     })
 }
 
@@ -1098,16 +1134,32 @@ mod tests {
     #[test]
     fn escaped_patch_pages_fit_the_panel_and_resume_on_a_character_boundary() {
         let text = format!("x{}🦀end", "\n".repeat(super::super::MAX_RESPONSE / 2 - 1));
-        let page = diff_page(text.clone().into_bytes(), None, DiffFor::Panel).unwrap();
+        let tag = patches::tag(&text);
+        let page = diff_page(&text, &tag, 0, DiffFor::Panel).unwrap();
         assert!(page.truncated);
         assert!(serde_json::to_vec(&page.patch).unwrap().len() <= super::super::MAX_RESPONSE + 2);
-        let tail = diff_page(
-            text.into_bytes(),
-            page.next_cursor.as_deref(),
-            DiffFor::Panel,
-        )
-        .unwrap();
+        let next = DiffCursor::read(page.next_cursor.as_deref())
+            .unwrap()
+            .unwrap();
+        assert_eq!(next.tag, tag);
+        let tail = diff_page(&text, &next.tag, next.start, DiffFor::Panel).unwrap();
         assert_eq!(tail.patch, "🦀end");
         assert!(!tail.truncated);
+    }
+
+    #[test]
+    fn diff_cursors_carry_the_patch_they_page() {
+        assert!(DiffCursor::read(None).unwrap().is_none());
+        for cursor in [
+            "diff:10",
+            "diff:10:",
+            "diff:x:ab",
+            "diff:10:zz",
+            "page:10:ab",
+        ] {
+            assert!(DiffCursor::read(Some(cursor)).is_err(), "{cursor}");
+        }
+        let cursor = DiffCursor::read(Some("diff:10:0a1b")).unwrap().unwrap();
+        assert_eq!((cursor.start, cursor.tag.as_str()), (10, "0a1b"));
     }
 }

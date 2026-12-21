@@ -1,10 +1,11 @@
 import { View } from "nsh";
-import { motionEnabled, Spinner } from "./motion";
-import { breath } from "./Txt";
+import { haloPhase, motionEnabled, Spinner } from "./motion";
 
 export type GlyphKind = "idle" | "spin" | "warning" | "ring" | "focus" | "fresh" | "destructive" | "success";
 
-const dots: Record<Exclude<GlyphKind, "spin">, string> = {
+type DotKind = Exclude<GlyphKind, "spin">;
+
+const dots: Record<DotKind, string> = {
   idle: "size-1.5 rounded-full bg-dot",
   warning: "size-1.5 rounded-full bg-warning",
   ring: "size-1.5 rounded-full border border-fg-4",
@@ -14,26 +15,32 @@ const dots: Record<Exclude<GlyphKind, "spin">, string> = {
   success: "size-1.5 rounded-full bg-success",
 };
 
-const halos: Record<Exclude<GlyphKind, "spin">, string> = {
-  idle: "bg-dot/25",
-  warning: "bg-warning/25",
-  ring: "bg-fg-4/25",
-  focus: "bg-focus/25",
-  fresh: "bg-fresh/25",
-  destructive: "bg-destructive/25",
-  success: "bg-success/25",
+const halos: Record<DotKind, string> = {
+  idle: "bg-dot",
+  warning: "bg-warning",
+  ring: "bg-fg-4",
+  focus: "bg-focus",
+  fresh: "bg-fresh",
+  destructive: "bg-destructive",
+  success: "bg-success",
 };
+
+function Halo(props: { kind: DotKind }) {
+  const phase = haloPhase();
+  const scale = phase.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1, 2.34, 1], easing: "easeInOut" });
+  const opacity = phase.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, 0.3, 0], easing: "easeInOut" });
+  return <View class={`absolute left-1 top-1 size-1.5 rounded-full ${halos[props.kind]}`} style={{ opacity, transform: [{ scale }] }} />;
+}
 
 export function Glyph(props: { kind: GlyphKind; pulse?: boolean; label?: string; testID?: string }) {
   return (
     <If when={props.kind !== "spin" ? props.kind : undefined} else={<Spinner label={props.label} testID={props.testID} />}>
       {(kind) => (
         <View testID={props.testID} accessibilityLabel={props.label} class="size-3.5 shrink-0 items-center justify-center">
-          <If when={props.pulse === true} else={<View class={dots[kind()]} />}>
-            <View class={`size-3 items-center justify-center rounded-full ${halos[kind()]}`} style={motionEnabled() ? breath : undefined}>
-              <View class={dots[kind()]} />
-            </View>
+          <If when={props.pulse === true && motionEnabled()}>
+            <Halo kind={kind()} />
           </If>
+          <View class={dots[kind()]} />
         </View>
       )}
     </If>

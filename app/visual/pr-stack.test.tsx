@@ -56,7 +56,7 @@ test("one chat can navigate and unlink individual PRs and issues", async () => {
   await app.waitFor("id:thread-issue-dialog", { state: "gone" });
   await app.waitFor("id:thread-issue-chip >> text:2 issues");
   await app.waitFor("id:linked-items >> text:Preserve escaped delimiters");
-  await app.waitUntil(() => app.texts().some((line) => line.includes("Checks · Passed · Approved")));
+  await app.waitFor("id:linked-items >> id:linked-checks-passed");
   await app.keyboard.press("mod+k");
   await app.waitFor("id:search-dialog");
   await app.type("id:search-command", "s1-test/demo#4");
@@ -65,6 +65,7 @@ test("one chat can navigate and unlink individual PRs and issues", async () => {
   await app.waitFor("id:search-dialog", { state: "gone" });
   const watch = async (number: number, action: "watch" | "unwatch") => {
     const item = `id:pr-${action}-s1-test/demo-${number}`;
+    await app.hover(`id:linked-pr-${number}`);
     await app.press(`id:linked-options-pr-s1-test/demo-${number}`);
     await app.waitFor(item);
     await app.press(item);
@@ -81,8 +82,7 @@ test("one chat can navigate and unlink individual PRs and issues", async () => {
   await app.waitFor("id:details-linked-summary");
   await app.press("id:details-all-links");
   await app.waitFor("id:details-card", { state: "gone" });
-  await app.press("id:linked-filter-pr");
-  await app.waitFor("id:linked-items >> text:Reject empty keys", { state: "gone" });
+  await app.waitFor(`id:linked-items >> text:${second}`);
   await app.press(`id:linked-items >> text:${second}`);
   await app.waitFor(`id:pr-panel >> text:${second}`);
   await app.press("id:pr-panel-options");
@@ -94,18 +94,18 @@ test("one chat can navigate and unlink individual PRs and issues", async () => {
   await app.waitFor("id:pr-watch-s1-test/demo-2", { state: "gone" });
   await app.press("id:tab-linked");
   await app.waitFor("id:linked-items");
-  await app.waitFor("id:linked-items >> text:Reject empty keys", { state: "gone" });
-  await app.press("id:linked-filter-all");
   await app.waitFor("id:linked-items >> text:Preserve escaped delimiters");
   await app.press("id:linked-items >> text:Preserve escaped delimiters");
   await app.waitFor("id:issue-panel >> text:Preserve escaped delimiters");
   await app.press("id:tab-linked");
   await app.waitFor("id:linked-items");
+  await app.hover("id:linked-issue-4");
   await app.press("id:linked-options-issue-s1-test/demo-4");
   await app.waitFor("id:linked-unlink");
   await app.press("id:linked-unlink");
   await app.waitFor("id:linked-items >> text:Preserve escaped delimiters", { state: "gone" });
   await app.waitFor("id:linked-items >> text:Reject empty keys");
+  await app.hover("id:linked-pr-2");
   await app.press("id:linked-options-pr-s1-test/demo-2");
   await app.waitFor("id:linked-unlink");
   await app.press("id:linked-unlink");

@@ -16,7 +16,10 @@ for (const locale of ["en", "zh-CN"] as const) {
     await app.press("id:changes-git-action-push-only");
     await app.waitFor(text.confirm);
     await app.press("id:confirm-accept");
-    await app.waitUntil(() => app.accessibility("id:changes-git-refused")?.name === text.unreachable, { timeout: 15000 });
+    const action = "id:changes-git-action-primary";
+    await app.waitUntil(() => app.enabled(action), { timeout: 15000 });
+    await app.hover(action);
+    await app.waitFor(`text:${text.unreachable}`, { timeout: 15000 });
     await app.screenshot(`app/shots/git-push-unknown-default-${locale}.png`);
   });
 }

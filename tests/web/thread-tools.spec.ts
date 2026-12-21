@@ -295,18 +295,19 @@ test("linked issues recover the source from the new snapshot even when the URL i
     });
   });
   await page.goto("/");
-  await page.getByTestId("sidebar").locator('[data-testid^="thread-issues-"]').first().hover();
-  const card = page.getByTestId("linked-preview");
-  await expect(card).toContainText("example/repo");
-  await expect(card).toContainText("3 小时");
-  await expect(card).toContainText("7 条评论");
+  const mark = page.getByTestId("sidebar").locator('[data-testid^="thread-issues-"]').first();
+  const threadId = (await mark.getAttribute("data-testid"))!.slice("thread-issues-".length);
+  await page.getByTestId(`thread-${threadId}`).hover();
+  const line = page.getByTestId("thread-hint-links").getByTestId("thread-hint-link");
+  await expect(line).toContainText("#3");
+  await expect(line).toContainText("Parser regression");
+  await expect(line.getByTestId("thread-hint-link-state")).toBeVisible();
   await page.getByTestId("thread-issue-chip").click();
-  const links = page.getByTestId("linked-items");
-  await expect(links).toContainText("由你关联");
+  const row = page.getByTestId("linked-items").getByTestId("linked-issue-3");
+  await expect(row).toHaveAccessibleName(/由你关联/);
   relinked = true;
   await socket?.close({ code: 1001 });
-  await expect(links).toContainText("由 Agent 关联", { timeout: 15000 });
-  await expect(links).not.toContainText("由你关联");
+  await expect(row).toHaveAccessibleName(/由 Agent 关联/, { timeout: 15000 });
 });
 
 async function linkedPullRequest(page: Page, baseURL: string, mergeability: "mergeable" | "conflicting", others = 0) {

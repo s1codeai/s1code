@@ -1,264 +1,60 @@
-import { Canvas, computed, List, locale, signal, token, View, type ViewRef } from "nsh";
+import { computed, List, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { Chevron } from "../../ui/motion";
-import { latest, watch } from "../../lib/reactive";
+import { tn } from "../../i18n/format";
+import { moment, sustained, watch } from "../../lib/reactive";
 import { copyText } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
 import { openWorkbench } from "../../shared/panes";
 import { currentThread } from "../../store/selection";
 import { allThreadsOf, isOnline, isScratchThread, rootOf, threadKey } from "../../store/session";
-import type { FailureCode, GitCommitView, GitDiffView, GitHistoryCommitView, GitHistoryRefKind, GitHistorySync, GitHistoryView, HistoryRowView, ThreadView } from "../../store/types";
+import type { FailureCode, GitDiffView, GitHistoryCommitView, GitHistoryView, ThreadView } from "../../store/types";
 import { gitDiff, gitHistory } from "../../store/workbench";
 import { Button } from "../../ui/Button";
+import { DiffCounts } from "../../shared/DiffCounts";
 import { Icon } from "../../ui/Icon";
-import { IconButton } from "../../ui/IconButton";
-import type { IconName } from "../../ui/icons";
-import { InteractiveHoverCard } from "../../ui/InteractiveHoverCard";
 import { PanelBar, PanelNote } from "../../ui/PanelBar";
 import { Pressable } from "../../ui/Pressable";
-import { HintText, Tip } from "../../ui/Tip";
-import { VirtualRows } from "../../ui/VirtualRows";
+import { RefreshButton } from "../../ui/RefreshButton";
+import { SkeletonBar } from "../../ui/Skeleton";
+import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
-import { isNarrow } from "../../ui/layout";
-import { DiffCounts } from "../../shared/DiffCounts";
-import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
-import { baseName } from "../thread/paths";
+import { VirtualRows } from "../../ui/VirtualRows";
+import { scrollbarTheme } from "../../ui/scrollbar";
 import { commit, requestDiffScope } from "./diff";
 import { gitInfoRevision } from "./git";
-import { scrollbarTheme } from "../../ui/scrollbar";
+import { commitBody, commitDate, historyChips, type HistoryChip } from "./history";
+import {
+  Chip, CommitRow, DirtyRow, FileRow, graphWidth, GraphSkeleton, LaneRail, laneStep, LoadMoreRow, syncIcons, syncWords, type Lanes,
+} from "./HistoryParts";
 
-const colors = ["chart-1", "chart-4", "chart-2", "chart-3"] as const;
-const refIcons: Record<GitHistoryRefKind, IconName> = { branch: "branch", remote: "cloud", tag: "pin" };
-const syncIcons: Record<GitHistorySync, IconName> = { incoming: "arrow-down", outgoing: "arrow-up" };
-const laneColor = (index: number) => token(colors[index % colors.length] ?? colors[0]);
-const laneX = (column: number, step: number) => 11 + column * step;
-const laneWidth = (columns: number, step: number) => laneX(columns - 1, step) + 8;
-const rowHeight = () => isNarrow() ? 32 : 24;
-const laneStroke = 1;
-const badgeClass = "min-w-0 max-w-full shrink flex-row items-center gap-1 overflow-hidden rounded-full border border-line-1 px-1.5";
+type Loaded = { view: GitHistoryView; at: number };
 
-function Graph(props: { row: HistoryRowView; step: number; columns: number; open?: boolean; head?: boolean }) {
-  return (
-    <Canvas
-      class="shrink-0 self-stretch"
-      style={{ width: laneWidth(props.columns, props.step) }}
-      draw={(cx, size) => {
-        const x = (column: number) => laneX(column, props.step);
-        const middle = size.height / 2;
-        cx.lineWidth = laneStroke;
-        for (const edge of props.row.edges) {
-          const start = edge.kind === "outgoing" ? middle : 0;
-          const end = edge.kind === "incoming" ? middle : size.height;
-          const from = x(edge.from);
-          const to = x(edge.to);
-          const bend = (end - start) * 0.65;
-          cx.strokeStyle = laneColor(edge.color);
-          cx.beginPath();
-          cx.moveTo(from, start);
-          if (from === to) cx.lineTo(to, end);
-          else cx.bezierCurveTo(from, start + bend, to, end - bend, to, end);
-          cx.stroke();
-        }
-        const color = laneColor(props.row.color);
-        const merge = props.row.edges.filter((edge) => edge.kind === "outgoing").length > 1;
-        let radius = merge ? 5.5 : 4.5;
-        if (props.head) radius = 6;
-        cx.beginPath();
-        cx.arc(x(props.row.column), middle, radius, 0, 2 * Math.PI);
-        cx.fillStyle = props.open ? token("background") : color;
-        cx.fill();
-        if (props.open) {
-          cx.strokeStyle = color;
-          cx.stroke();
-        } else if (props.head || merge) {
-          cx.beginPath();
-          cx.arc(x(props.row.column), middle, props.head ? 3.5 : 2.5, 0, 2 * Math.PI);
-          cx.fillStyle = token("background");
-          cx.fill();
-        }
-      }}
-    />
-  );
+const keep = 12;
+const narrowWidth = 480;
+const results = signal(new Map<string, Loaded>());
+const commitFiles = signal(new Map<string, GitDiffView>());
+const generations = new Map<string, number>();
+
+function begin(key: string) {
+  const mine = (generations.get(key) ?? 0) + 1;
+  generations.set(key, mine);
+  return () => generations.get(key) === mine;
 }
 
-function Badges(props: { item: GitHistoryCommitView; inline?: boolean }) {
-  const count = () => props.item.refs.length + props.item.threads.length + props.item.pullRequests.length;
-  const limit = () => props.inline ? 2 : count();
-  const shownRefs = () => props.item.refs.slice(0, limit());
-  const shownPRs = () => props.item.pullRequests.slice(0, Math.max(0, limit() - shownRefs().length));
-  const shownThreads = () => props.item.threads.slice(0, Math.max(0, limit() - shownRefs().length - shownPRs().length));
-  return (
-    <View class="min-w-0 flex-row items-center gap-1" classList={{ "flex-wrap": !props.inline, "shrink-0 max-w-[45%]": props.inline }}>
-      <Each of={shownRefs()} key={(ref) => `${ref.kind}:${ref.name}`}>
-        {(ref) => (
-          <View class={badgeClass}
-            style={{ borderColor: ref().current ? laneColor(props.item.row.color) : undefined }}
-            classList={{ "bg-focus/15": ref().current }}>
-            <Icon name={refIcons[ref().kind]} size={14} tone={ref().current ? "1" : "3"} />
-            <Txt size="kbd" tone={ref().current ? "1" : "2"} weight={ref().current ? "semibold" : "normal"} lines={props.inline ? 1 : undefined} shrink>{ref().name}</Txt>
-          </View>
-        )}
-      </Each>
-      <Each of={shownPRs()} key={(pr) => pr.number}>
-        {(pr) => {
-          const info = () => ({ state: pr().state, isDraft: pr().draft });
-          return (
-            <View class={badgeClass}>
-              <Icon name={pullRequestIcon(info())} size={14} tone={pullRequestTone(info())} />
-              <Txt size="kbd" tone={pullRequestTone(info())} lines={props.inline ? 1 : undefined} shrink>
-                {t("history.prState", { number: pr().number, state: prState(info()) })}
-              </Txt>
-            </View>
-          );
-        }}
-      </Each>
-      <Each of={shownThreads()}>
-        {(thread) => (
-          <View class={badgeClass}>
-            <Icon name={thread().worktree ? "folder" : "chat"} size={14} tone="3" />
-            <Txt size="kbd" tone="2" lines={props.inline ? 1 : undefined} shrink>{thread().title}</Txt>
-          </View>
-        )}
-      </Each>
-      <If when={count() > limit()}>
-        <Txt size="kbd" tone="3">{t("history.moreBadges", { count: count() - limit() })}</Txt>
-      </If>
-    </View>
-  );
+function bounded<T>(source: Map<string, T>, key: string, value: T, limit: number) {
+  const next = new Map(source);
+  next.delete(key);
+  next.set(key, value);
+  while (next.size > limit) next.delete(next.keys().next().value ?? key);
+  return next;
 }
 
-function CommitCard(props: { item: GitHistoryCommitView; subject: string; close: () => void; first: (button: ViewRef) => void }) {
-  const expanded = signal(false);
-  const info = () => props.item.commit;
-  const body = () => {
-    const message = props.item.message.trimStart();
-    const separator = /\r?\n(?:[ \t]*\r?\n)+/.exec(message);
-    return separator ? message.slice(separator.index + separator[0].length).trimEnd() : "";
-  };
-  return (
-    <View class="gap-2 p-1.5">
-      <View class="flex-row items-center gap-1">
-        <View class="min-w-0 flex-1">
-          <Pressable shape="row" label={t("history.commitDetails", { subject: props.subject })} buttonRef={props.first}
-            expanded={expanded()} testID="history-reveal-message" onPress={() => expanded.set(!expanded())}>
-            <View class="flex-row items-center gap-1.5 p-1">
-              <HintText label={props.subject} detail={[info().short, info().author].join(" · ")} />
-              <Chevron open={expanded()} size={12} tone="3" />
-            </View>
-          </Pressable>
-        </View>
-        <Button variant="ghost" icon="copy" label={t("history.copySha")} testID="history-copy-sha"
-          onPress={() => { copyText(info().sha); props.close(); }} />
-      </View>
-      <If when={expanded()}>
-        <View class="gap-2 border-t border-line-1 px-1.5 pb-1.5 pt-2" testID="history-message">
-          <If when={body()}>{(text) => <Txt>{text()}</Txt>}</If>
-          <Txt size="small" tone="3">
-            {t("history.authorDate", {
-              author: info().author,
-              date: new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeStyle: "short" }).format(info().timeMs),
-            })}
-          </Txt>
-          <Badges item={props.item} />
-        </View>
-      </If>
-    </View>
-  );
+function without<T>(source: Map<string, T>, key: string) {
+  if (!source.has(key)) return source;
+  const next = new Map(source);
+  next.delete(key);
+  return next;
 }
-
-function CommitRow(props: { item: GitHistoryCommitView; step: number; columns: number; head: boolean; expanded: boolean; toggle: () => void }) {
-  const info = () => props.item.commit;
-  const subject = () => info().subject || t("history.noMessage");
-  return (
-    <View class="min-w-0 flex-row items-stretch pr-1.5"
-      classList={{ "bg-surface-3": props.expanded, "hover:bg-surface-2": !props.expanded }}>
-      <Graph row={props.item.row} step={props.step} columns={props.columns} head={props.head} />
-      <InteractiveHoverCard
-        label={t("history.commitDetails", { subject: subject() })}
-        size="large"
-        testID={`history-commit-${info().short}`}
-        cardID="history-commit-card"
-        delay={320}
-        placement="left"
-        align="start"
-        hover={!props.expanded}
-        triggerClass="min-w-0 rounded-(--radius-glyph)"
-        onPointerPress={props.toggle}
-        trigger={
-          <View class="min-w-0 flex-row items-center gap-1.5 px-1.5" style={{ height: rowHeight() }}>
-            <Txt lines={1} shrink weight={props.head ? "semibold" : "normal"}>{subject()}</Txt>
-            <Txt size="small" tone="4" lines={1} grow>{info().author}</Txt>
-            <If when={props.item.sync}>
-              {(sync) => <Icon name={syncIcons[sync()]} size={14} tone={sync() === "outgoing" ? "success" : "3"} />}
-            </If>
-            <If when={props.item.refs.length + props.item.threads.length + props.item.pullRequests.length > 0}>
-              <Badges item={props.item} inline />
-            </If>
-          </View>
-        }
-      >
-        {(close, first) => <CommitCard item={props.item} subject={subject()} close={close} first={first} />}
-      </InteractiveHoverCard>
-      <View class="shrink-0 justify-center">
-        <IconButton
-          icon="chevron-right"
-          turned={props.expanded}
-          label={props.expanded ? t("history.collapseFiles", { subject: subject() }) : t("history.expandFiles", { subject: subject() })}
-          tooltip={<Tip label={props.expanded ? t("history.hideFiles") : t("history.showFiles")} />}
-          testID={`history-expand-${info().short}`}
-          size={24}
-          iconSize={14}
-          onPress={props.toggle}
-        />
-      </View>
-    </View>
-  );
-}
-
-function ChangedFiles(props: { row: HistoryRowView; step: number; columns: number; loaded: GitDiffView | null; open: (path: string) => void }) {
-  return (
-    <View class="flex-row items-stretch bg-surface-1">
-      <Canvas class="shrink-0 self-stretch" style={{ width: laneWidth(props.columns, props.step) }} draw={(cx, size) => {
-        cx.lineWidth = laneStroke;
-        for (const [column, color] of props.row.bottom.entries()) {
-          const x = laneX(column, props.step);
-          cx.strokeStyle = laneColor(color);
-          cx.beginPath();
-          cx.moveTo(x, 0);
-          cx.lineTo(x, size.height);
-          cx.stroke();
-        }
-      }} />
-      <View class="min-w-0 flex-1 gap-0.5 pb-1 pr-2">
-        <If when={props.loaded} else={<PanelNote text={t("history.loadingFiles")} />}>
-          {(view) => (
-            <If when={view().error} else={
-              <If when={view().files.length > 0} else={<PanelNote text={t("history.noChangedFiles")} />}>
-                <VirtualRows each={view().files} keyExtractor={(file) => file.path} estimatedItemSize={28} contentClass="gap-0.5">
-                  {(file) => (
-                    <Pressable shape="row" label={file().path} testID={`history-file-${file().path}`} onPress={() => props.open(file().path)}>
-                      <View class="min-h-7 min-w-0 flex-row items-center gap-1.5 px-1.5">
-                        <Icon name="file" size={14} tone="3" />
-                        <Txt size="small" lines={1} shrink>{baseName(file().path)}</Txt>
-                        <Txt size="kbd" lines={1} tone="4" grow>{file().path.slice(0, -baseName(file().path).length)}</Txt>
-                        <DiffCounts added={file().additions} removed={file().deletions} />
-                      </View>
-                    </Pressable>
-                  )}
-                </VirtualRows>
-              </If>
-            }>
-              {(code) => <PanelNote text={failureText(code())} />}
-            </If>
-          )}
-        </If>
-      </View>
-    </View>
-  );
-}
-
-type Expansion = { id: string; commit: GitCommitView | null };
-const dirty = { id: "uncommitted", commit: null };
 
 function historyKey(thread: ThreadView) {
   const peers = allThreadsOf(thread);
@@ -268,208 +64,376 @@ function historyKey(thread: ThreadView) {
   ]);
 }
 
-export function HistoryPanel(props: { active: boolean }) {
-  const page = signal<GitHistoryView | null>(null);
-  const loading = signal(false);
-  const error = signal<FailureCode | null>(null);
-  const expanded = signal<Expansion | null>(null);
-  const files = signal<GitDiffView | null>(null);
-  const pageToken = latest();
-  const fileToken = latest();
-  const online = () => {
-    const thread = currentThread();
-    return !!thread && isOnline(thread.envId);
-  };
-  let lastKey = "";
-  let owner = "";
+function FailureLine(props: { code: FailureCode; testID: string; onRetry: () => void }) {
+  return (
+    <View testID={props.testID} class="flex-row items-center gap-2 py-2 pl-3 pr-3">
+      <Txt size="small" tone="3" lines={1} grow shrink>{failureText(props.code)}</Txt>
+      <Button variant="outline" label={t("history.retry")} testID={`${props.testID}-retry`} onPress={props.onRetry} />
+    </View>
+  );
+}
 
-  function load(more = false) {
-    const thread = currentThread();
-    if (!thread || !online() || isScratchThread(thread)) return;
-    const prior = page();
-    if (more && (loading() || !prior?.next)) return;
-    const fresh = pageToken();
-    loading.set(true);
-    error.set(null);
-    void gitHistory(thread, more ? prior?.next ?? null : null, more ? prior?.continuation ?? null : null)
+function Sha(props: { sha: string; short: string }) {
+  const copied = moment<true>(1500);
+  return (
+    <Pressable shape="inline" label={t("history.copySha")} tooltip={<Tip label={t("history.copySha")} />} testID="history-copy-sha"
+      onPress={() => { copyText(props.sha); copied.show(true); }}>
+      <View class="-ml-1 h-5 flex-row items-center gap-1 px-1">
+        <Txt size="code" tone="2">{props.short}</Txt>
+        <Icon name={copied.value() ? "check" : "copy"} size={14} tone="4" />
+      </View>
+    </Pressable>
+  );
+}
+
+function CommitFiles(props: { files: GitDiffView | null; failure: FailureCode | null; onRetry: () => void; onOpen: (path: string) => void }) {
+  const added = () => (props.files?.files ?? []).reduce((sum, file) => sum + file.additions, 0);
+  const removed = () => (props.files?.files ?? []).reduce((sum, file) => sum + file.deletions, 0);
+  return (
+    <View testID="history-files" class="-ml-3">
+      <If when={props.files} else={
+        <If when={props.failure} else={
+          <View testID="history-files-skeleton" class="h-7 flex-row items-center gap-1.5 pl-3 pr-2" accessibilityElementsHidden>
+            <SkeletonBar class="h-2.5 w-24" fill="soft" />
+          </View>
+        }>
+          {(code) => <FailureLine code={code()} testID="history-files-failed" onRetry={props.onRetry} />}
+        </If>
+      }>
+        {(loaded) => (
+          <If when={!loaded().error} else={<FailureLine code={loaded().error ?? "internal"} testID="history-files-failed" onRetry={props.onRetry} />}>
+            <View class="h-6 flex-row items-center gap-2 pl-3 pr-2">
+              <Txt size="small" tone="3">{tn("history.fileCount", loaded().files.length)}</Txt>
+              <If when={loaded().files.length > 0}>
+                <DiffCounts added={added()} removed={removed()} compact />
+              </If>
+            </View>
+            <VirtualRows each={loaded().files} keyExtractor={(file) => file.path} estimatedItemSize={28}>
+              {(file) => <FileRow file={file()} onPress={() => props.onOpen(file().path)} />}
+            </VirtualRows>
+          </If>
+        )}
+      </If>
+    </View>
+  );
+}
+
+function CommitDetail(props: {
+  item: GitHistoryCommitView; lanes: Lanes; chips: HistoryChip[]; files: GitDiffView | null; failure: FailureCode | null;
+  onRetry: () => void; onOpen: (path: string) => void;
+}) {
+  const info = () => props.item.commit;
+  const body = () => commitBody(props.item.message);
+  return (
+    <View testID="history-detail" class="min-w-0 flex-row items-stretch">
+      <LaneRail row={props.item.row} lanes={props.lanes} />
+      <View class="min-w-0 flex-1 gap-1.5 pb-2.5 pl-1 pt-1">
+        <If when={body()}>
+          {(text) => <View testID="history-message" class="pr-2"><Txt size="small" tone="2">{text()}</Txt></View>}
+        </If>
+        <View class="flex-row flex-wrap items-center gap-x-2.5 gap-y-1 pr-2">
+          <Sha sha={info().sha} short={info().short} />
+          <Txt size="small" tone="3" lines={1}>{info().author}</Txt>
+          <Txt size="small" tone="3" lines={1}>{commitDate(info().timeMs)}</Txt>
+          <If when={props.item.sync}>
+            {(sync) => (
+              <View testID={`history-sync-${sync()}`} class="flex-row items-center gap-0.5">
+                <Icon name={syncIcons[sync()]} size={14} tone="3" />
+                <Txt size="small" tone="2">{syncWords[sync()]()}</Txt>
+              </View>
+            )}
+          </If>
+        </View>
+        <If when={props.chips.length > 0}>
+          <View class="flex-row flex-wrap gap-1 pr-2">
+            <Each of={props.chips}>{(chip) => <Chip chip={chip()} full />}</Each>
+          </View>
+        </If>
+        <CommitFiles files={props.files} failure={props.failure} onRetry={props.onRetry} onOpen={props.onOpen} />
+      </View>
+    </View>
+  );
+}
+
+function Sync(props: { ahead: number; behind: number }) {
+  return (
+    <View class="shrink-0 flex-row items-center gap-1.5 px-1" tooltip={<Tip label={t("history.syncTip", { incoming: props.behind, outgoing: props.ahead })} />}>
+      <If when={props.behind > 0}>
+        <View testID="history-incoming" class="flex-row items-center gap-0.5">
+          <Icon name="arrow-down" size={14} tone="4" />
+          <Txt size="small" tone="2" tabular>{props.behind}</Txt>
+        </View>
+      </If>
+      <If when={props.ahead > 0}>
+        <View testID="history-outgoing" class="flex-row items-center gap-0.5">
+          <Icon name="arrow-up" size={14} tone="4" />
+          <Txt size="small" tone="2" tabular>{props.ahead}</Txt>
+        </View>
+      </If>
+    </View>
+  );
+}
+
+export function HistoryPanel(props: { active: boolean }) {
+  const failures = signal(new Map<string, FailureCode>());
+  const busy = signal(new Set<string>());
+  const more = signal<{ key: string; failure: FailureCode | null } | null>(null);
+  const expanded = signal<{ key: string; sha: string } | null>(null);
+  const fileFailures = signal(new Map<string, FailureCode>());
+  const width = signal(Number.POSITIVE_INFINITY);
+  const now = signal(Date.now());
+
+  const thread = () => currentThread();
+  const online = () => {
+    const current = thread();
+    return !!current && isOnline(current.envId);
+  };
+  const scratch = () => isScratchThread(thread());
+  const owner = () => {
+    const current = thread();
+    return current && !isScratchThread(current) ? threadKey(current) : null;
+  };
+  const loaded = () => {
+    const key = owner();
+    return key ? results().get(key) ?? null : null;
+  };
+  const view = () => loaded()?.view ?? null;
+  const failure = () => {
+    const key = owner();
+    return key ? failures().get(key) ?? null : null;
+  };
+  const refreshing = () => {
+    const key = owner();
+    return !!key && busy().has(key);
+  };
+  const loadingMore = () => more()?.key === owner() && more()?.failure === null;
+  const skeleton = sustained(() => owner() !== null && !view() && !failure() && online(), 150);
+  const narrow = () => width() < narrowWidth;
+
+  function setBusy(key: string, on: boolean) {
+    busy.update((current) => {
+      const next = new Set(current);
+      if (on) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }
+
+  function refresh() {
+    const current = thread();
+    if (!current || !online() || isScratchThread(current)) return;
+    const key = threadKey(current);
+    const count = results().get(key)?.view.commits.length ?? 0;
+    const fresh = begin(key);
+    begin(`${key}:more`);
+    if (more()?.key === key) more.set(null);
+    setBusy(key, true);
+    void gitHistory(current, null, null, count)
       .then((next) => {
         if (!fresh()) return;
         if (next.error) {
-          error.set(next.error);
+          failures.update((map) => bounded(map, key, next.error ?? "internal", keep));
           return;
         }
-        if (more && prior && !next.reset) {
-          page.set({ ...next, uncommitted: prior.uncommitted, commits: [...prior.commits, ...next.commits] });
-        } else {
-          page.set(next);
-          const selection = expanded();
-          if (selection && (selection.commit
-            ? !next.commits.some((item) => item.commit.sha === selection.id)
-            : !next.uncommitted)) expanded.set(null);
-        }
-        const selection = expanded();
-        if (selection && (selection.id === dirty.id || !files())) loadFiles(selection);
+        now.set(Date.now());
+        results.update((map) => bounded(map, key, { view: next, at: Date.now() }, keep));
+        failures.update((map) => without(map, key));
+        const open = expanded();
+        if (open?.key === key && !next.commits.some((item) => item.commit.sha === open.sha)) expanded.set(null);
       })
-      .catch(() => { if (fresh()) error.set("internal"); })
-      .finally(() => { if (fresh()) loading.set(false); });
+      .catch(() => { if (fresh()) failures.update((map) => bounded(map, key, "internal", keep)); })
+      .finally(() => { if (fresh()) setBusy(key, false); });
   }
 
+  function loadMore() {
+    const current = thread();
+    if (!current || !online() || isScratchThread(current)) return;
+    const key = threadKey(current);
+    const prior = results().get(key)?.view;
+    if (!prior?.next || busy().has(key) || (more()?.key === key && more()?.failure === null)) return;
+    const fresh = begin(`${key}:more`);
+    more.set({ key, failure: null });
+    void gitHistory(current, prior.next, prior.continuation, 0)
+      .then((next) => {
+        if (!fresh()) return;
+        if (next.error) {
+          more.set({ key, failure: next.error });
+          return;
+        }
+        const base = results().get(key);
+        if (!base) return;
+        const merged = next.reset ? next : { ...next, uncommitted: base.view.uncommitted, dirtyFiles: base.view.dirtyFiles, commits: [...base.view.commits, ...next.commits] };
+        results.update((map) => bounded(map, key, { view: merged, at: base.at }, keep));
+        more.set(null);
+      })
+      .catch(() => { if (fresh()) more.set({ key, failure: "internal" }); });
+  }
+
+  let lastKey = "";
   watch(() => {
-    const thread = currentThread();
-    return thread && online() && !isScratchThread(thread) ? { owner: threadKey(thread), key: historyKey(thread) } : null;
+    const current = thread();
+    return current && online() && !isScratchThread(current) ? historyKey(current) : null;
   }, (next) => {
-    if (!next) {
+    if (next === null) {
       lastKey = "";
-      pageToken();
-      fileToken();
-      loading.set(false);
       return;
     }
-    if (next.key === lastKey) return;
-    lastKey = next.key;
-    if (next.owner !== owner) {
-      owner = next.owner;
-      page.set(null);
-      expanded.set(null);
-      fileToken();
-    }
-    load();
+    if (next === lastKey) return;
+    lastKey = next;
+    refresh();
   });
 
-  function loadFiles(selection: Expansion) {
-    const thread = currentThread();
-    if (!thread || !online()) return;
-    const fresh = fileToken();
-    files.set(null);
-    void gitDiff(thread, { scope: selection.commit ? "commit" : "uncommitted", commit: selection.commit?.sha, ignoreWhitespace: false, statOnly: true })
-      .then((result) => { if (fresh()) files.set(result); })
-      .catch(() => { if (fresh()) files.set({ patch: "", files: [], truncated: false, error: "internal" }); });
+  const fileKey = (key: string, sha: string) => `${key}\n${sha}`;
+
+  function loadFiles(key: string, item: GitHistoryCommitView) {
+    const current = thread();
+    if (!current || !online() || threadKey(current) !== key) return;
+    const id = fileKey(key, item.commit.sha);
+    const fresh = begin(`files:${id}`);
+    fileFailures.update((map) => without(map, id));
+    void gitDiff(current, { scope: "commit", commit: item.commit.sha, ignoreWhitespace: false, statOnly: true })
+      .then((result) => {
+        if (!fresh()) return;
+        if (result.error) fileFailures.update((map) => bounded(map, id, result.error ?? "internal", 64));
+        else commitFiles.update((map) => bounded(map, id, result, 64));
+      })
+      .catch(() => { if (fresh()) fileFailures.update((map) => bounded(map, id, "internal", 64)); });
   }
 
-  function toggle(selection: Expansion) {
-    if (expanded()?.id === selection.id) {
+  function toggle(item: GitHistoryCommitView) {
+    const key = owner();
+    if (!key) return;
+    if (expanded()?.key === key && expanded()?.sha === item.commit.sha) {
       expanded.set(null);
-      fileToken();
       return;
     }
-    expanded.set(selection);
-    loadFiles(selection);
+    expanded.set({ key, sha: item.commit.sha });
+    if (!commitFiles().has(fileKey(key, item.commit.sha))) loadFiles(key, item);
   }
 
-  function openDiff(selection: Expansion, path: string) {
-    commit.set(selection.commit);
-    requestDiffScope(selection.commit ? "commit" : "uncommitted");
+  function openFile(item: GitHistoryCommitView, path: string) {
+    commit.set(item.commit);
+    requestDiffScope("commit");
     openWorkbench("changes", path);
   }
 
-  const columns = computed(() => (page()?.commits ?? []).reduce((max, item) => Math.max(max, item.row.columns), page()?.uncommitted?.columns ?? 1));
-  const step = computed(() => 11 * Math.min(1, 8 / columns()));
-
-  function stateText() {
-    const failure = error();
-    if (failure) return failureText(failure);
-    if (loading() || (!page() && !isScratchThread(currentThread()))) return t("history.loading");
-    return t("history.notRepository");
+  function openUncommitted() {
+    requestDiffScope("uncommitted");
+    openWorkbench("changes");
   }
 
+  const status = () => thread()?.gitStatus ?? null;
+  const branch = () => status()?.branch ?? view()?.branch ?? null;
+  const notRepository = () => scratch() || view()?.repo === false;
+  const title = () => {
+    const name = branch();
+    if (name) return name;
+    if (status()?.headSha ?? view()?.head) return t("envbar.detached");
+    return notRepository() ? t("workbench.history") : thread()?.branch ?? "";
+  };
+  const ahead = () => status()?.ahead ?? view()?.ahead ?? 0;
+  const behind = () => status()?.behind ?? view()?.behind ?? 0;
+  const lanes = computed((): Lanes => {
+    const page = view();
+    const columns = (page?.commits ?? []).reduce((max, item) => Math.max(max, item.row.columns), page?.uncommitted?.columns ?? 1);
+    return { columns, step: laneStep(columns) };
+  });
+  const headIndex = computed(() => {
+    const page = view();
+    return page?.head ? page.commits.findIndex((item) => item.commit.sha === page.head) : -1;
+  });
+  const staleSince = () => failure() && loaded() ? loaded()?.at ?? null : null;
+  const chipsOf = (item: GitHistoryCommitView) => historyChips(item, view()?.branch ?? branch());
+
   return (
-    <View testID="history-panel" class="min-h-0 flex-1" classList={{ hidden: !props.active }}>
+    <View testID="history-panel" class="min-h-0 flex-1" classList={{ hidden: !props.active }}
+      onLayout={(event) => width.set(event.bounds.size.width)}>
       <PanelBar testID="history-toolbar">
-        <Icon name="branch" size={14} tone="3" />
-        <Txt weight="medium" lines={1} grow>{page()?.branch ?? (page()?.head ? t("envbar.detached") : t("workbench.history"))}</Txt>
-        <If when={page()?.behind}>
-          {(count) => (
-            <View testID="history-incoming" class="shrink-0 flex-row items-center gap-0.5">
-              <Icon name="arrow-down" size={14} tone="3" />
-              <Txt size="kbd" tone="3">{t("history.incoming", { count: count() })}</Txt>
-            </View>
-          )}
+        <View class="size-6 shrink-0 items-center justify-center">
+          <Icon name="branch" size={14} tone="3" />
+        </View>
+        <View class="-ml-0.5 min-w-0 flex-1" tooltip={<Tip label={t("history.currentBranch")} />}>
+          <Txt testID="history-branch" weight="medium" lines={1} shrink>{title()}</Txt>
+        </View>
+        <If when={ahead() > 0 || behind() > 0}>
+          <Sync ahead={ahead()} behind={behind()} />
         </If>
-        <If when={page()?.ahead}>
-          {(count) => (
-            <View testID="history-outgoing" class="shrink-0 flex-row items-center gap-0.5">
-              <Icon name="arrow-up" size={14} tone="success" />
-              <Txt size="kbd" tone="success">{t("history.outgoing", { count: count() })}</Txt>
-            </View>
-          )}
+        <If when={!notRepository()}>
+          <RefreshButton refreshing={refreshing()} staleSince={staleSince()} offline={!online()}
+            label={t("diff.refresh")} testID="history-refresh" onPress={refresh} />
         </If>
-        <IconButton icon="refresh" size={24} iconSize={14} label={t("diff.refresh")} tip
-          disabled={loading() || !online() || isScratchThread(currentThread())}
-          onPress={() => load()} testID="history-refresh" />
       </PanelBar>
-      <If when={online()} else={<PanelNote text={failureText("disconnected")} centered />}>
-        <If when={page()?.repo} else={
-          <PanelNote centered testID="history-state" text={stateText()} />
+      <If when={view()} else={
+        <If when={scratch()} else={
+          <If when={failure()} else={
+            <If when={online()} else={<PanelNote testID="history-state" text={failureText("disconnected")} />}>
+              <If when={skeleton()}><GraphSkeleton /></If>
+            </If>
+          }>
+            {(code) => <FailureLine code={code()} testID="history-failed" onRetry={refresh} />}
+          </If>
         }>
-          <List scrollbar={scrollbarTheme}
-            smoothWheel
-            testID="history-scroll"
-            class="min-h-0 flex-1"
-            contentClass="pb-2"
-            estimatedItemSize={rowHeight()}
-            each={page()?.commits ?? []}
-            keyExtractor={(item) => item.commit.sha}
-            onScroll={(event) => {
-              const remaining = event.contentSize.height - event.offset.y - event.size.height;
-              if (props.active && remaining < 120 && !error()) load(true);
-            }}
-            header={(
-              <>
-                <If when={page()?.uncommitted}>
-                  {(row) => (
-                    <>
-                      <Pressable label={t("history.uncommitted", { count: page()?.dirtyFiles ?? 0 })} shape="band"
-                        testID="history-uncommitted" selected={expanded()?.id === dirty.id} onPress={() => toggle(dirty)}>
-                        <View class="min-w-0 flex-row items-stretch border-b border-line-1 pr-2" style={{ height: rowHeight() }}>
-                          <Graph row={row()} step={step()} columns={columns()} open />
-                          <View class="min-w-0 flex-1 flex-row items-center justify-between gap-1.5 px-1.5">
-                            <Txt lines={1} weight="medium" grow>{t("history.uncommitted", { count: page()?.dirtyFiles ?? 0 })}</Txt>
-                            <Chevron open={expanded()?.id === dirty.id} size={14} tone="3" />
-                          </View>
-                        </View>
-                      </Pressable>
-                      <If when={expanded()?.id === dirty.id}>
-                        <ChangedFiles row={row()} step={step()} columns={columns()} loaded={files()} open={(path) => openDiff(dirty, path)} />
-                      </If>
-                    </>
-                  )}
-                </If>
-                <If when={page()?.commits.length === 0}>
-                  <PanelNote text={t("history.empty")} centered testID="history-empty" />
-                </If>
-              </>
-            )}
-            footer={(
-              <>
-                <If when={error()}>
-                  {(code) => <PanelNote text={failureText(code())} centered />}
-                </If>
-                <If when={page()?.next}>
-                  <View class="items-center py-2">
-                    <Button variant="ghost" label={t("history.loadMore")} busy={loading()} testID="history-load-more" onPress={() => load(true)} />
-                  </View>
-                </If>
-                <If when={page()?.limited}>
-                  <PanelNote text={t("history.limit")} centered />
-                </If>
-              </>
-            )}
-          >
-            {(item) => {
-              const selection = () => ({ id: item().commit.sha, commit: item().commit });
-              const selected = () => expanded()?.id === selection().id;
-              return (
+          <PanelNote testID="history-state" text={t("history.notRepository")} />
+        </If>
+      }>
+        {(page) => (
+          <If when={page().repo} else={<PanelNote testID="history-state" text={t("history.notRepository")} />}>
+            <List scrollbar={scrollbarTheme}
+              smoothWheel
+              testID="history-scroll"
+              class="min-h-0 flex-1"
+              contentClass="px-1 pb-2"
+              estimatedItemSize={28}
+              each={page().commits}
+              keyExtractor={(item) => item.commit.sha}
+              onScroll={(event) => {
+                const remaining = event.contentSize.height - event.offset.y - event.size.height;
+                if (props.active && remaining < 120 && more()?.key !== owner()) loadMore();
+              }}
+              header={(
                 <>
-                  <CommitRow item={item()} step={step()} columns={columns()} head={page()?.head === selection().id}
-                    expanded={selected()} toggle={() => toggle(selection())} />
-                  <If when={selected()}>
-                    <ChangedFiles row={item().row} step={step()} columns={columns()} loaded={files()} open={(path) => openDiff(selection(), path)} />
+                  <If when={page().uncommitted}>
+                    {(row) => <DirtyRow row={row()} lanes={lanes()} files={status()?.dirtyFiles ?? page().dirtyFiles} onPress={openUncommitted} />}
+                  </If>
+                  <If when={page().commits.length === 0 && !page().uncommitted}>
+                    <PanelNote text={t("history.empty")} testID="history-empty" />
                   </If>
                 </>
-              );
-            }}
-          </List>
-        </If>
+              )}
+              footer={(
+                <>
+                  <If when={page().next}>
+                    <LoadMoreRow lanes={lanes()} busy={loadingMore()} failure={more()?.key === owner() ? more()?.failure ?? null : null} onPress={loadMore} />
+                  </If>
+                  <If when={!page().next && page().commits.length > 0}>
+                    <View class="pb-1 pr-3 pt-2.5" style={{ paddingLeft: graphWidth(lanes().columns, lanes().step) + 8 }}>
+                      <Txt testID="history-end" size="small" tone="4">{page().limited ? t("history.limit") : t("history.beginning")}</Txt>
+                    </View>
+                  </If>
+                </>
+              )}
+            >
+              {(item, index) => {
+                const key = () => owner() ?? "";
+                const open = () => expanded()?.key === key() && expanded()?.sha === item().commit.sha;
+                const id = () => fileKey(key(), item().commit.sha);
+                return (
+                  <>
+                    <CommitRow item={item()} lanes={lanes()} head={page().head === item().commit.sha}
+                      dirty={page().uncommitted && index() <= headIndex() ? page().uncommitted?.color ?? null : null}
+                      chips={chipsOf(item())} keep={narrow() ? 1 : 2} narrow={narrow()} now={now()}
+                      expanded={open()} onPress={() => toggle(item())} />
+                    <If when={open()}>
+                      <CommitDetail item={item()} lanes={lanes()} chips={chipsOf(item())}
+                        files={commitFiles().get(id()) ?? null} failure={fileFailures().get(id()) ?? null}
+                        onRetry={() => loadFiles(key(), item())} onOpen={(path) => openFile(item(), path)} />
+                    </If>
+                  </>
+                );
+              }}
+            </List>
+          </If>
+        )}
       </If>
     </View>
   );

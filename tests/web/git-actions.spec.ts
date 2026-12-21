@@ -70,7 +70,7 @@ test("Git actions wait for the selected thread, worktree and reconnected session
     await expect(id("thread-title")).toHaveText(title);
   };
   const waitForActions = async (label: string) => {
-    await expect(primary).toHaveText(label);
+    await expect(primary).toHaveAccessibleName(label);
   };
   const checkPending = async () => {
     await pending.promise;

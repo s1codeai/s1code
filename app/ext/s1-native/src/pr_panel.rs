@@ -98,6 +98,7 @@ pub struct PullRequestPanelView {
     pub head_sha: Option<String>,
     pub merge_methods: Vec<PullRequestMergeMethod>,
     pub can_mark_ready: bool,
+    pub can_merge: Option<bool>,
     pub checks: Vec<PanelCheckView>,
     pub checks_complete: Option<bool>,
     pub in_merge_queue: Option<bool>,
@@ -114,6 +115,7 @@ impl From<PullRequestPanel> for PullRequestPanelView {
     fn from(panel: PullRequestPanel) -> Self {
         let reasons = s1_client_core::pull_requests::panel_reasons(&panel);
         Self {
+            can_merge: Some(s1_client_core::pull_requests::can_merge(&panel)),
             focus: reasons.first().copied().bridge(),
             reasons: reasons.bridge(),
             version: panel.version,
@@ -239,12 +241,26 @@ pub async fn act(
     };
     let stack = matches!(action, PullRequestPanelAction::MergeStack { .. });
     let ready = matches!(action, PullRequestPanelAction::Ready);
+    let _merge = if ready {
+        None
+    } else {
+        let key = &target.key;
+        let Some(flight) = s1_client_core::pull_requests::MergeFlight::start(
+            env_id,
+            &key.host,
+            &key.repository,
+            key.number,
+        ) else {
+            return Outcome::Verify;
+        };
+        Some(flight)
+    };
     let request = PullRequestPanelActionRequest {
         target,
         action,
         expected_version: Some(version),
     };
-    let result = rpc::call::<PullRequestPanelAct>(env_id, &request).await;
+    let result = crate::review::call_write::<PullRequestPanelAct>(env_id, &request).await;
     crate::forge_list::invalidate(crate::codes::ForgeListKind::PullRequests);
     match result {
         Ok(result) if ready && !result.is_draft => Outcome::Completed,
@@ -264,6 +280,15 @@ pub async fn act(
             Outcome::Failed
         }
         Err(error) if error.code == FailureCode::InvalidParams => Outcome::Changed,
+        Err(error)
+            if error.text("reason").is_some_and(|reason| {
+                reason != "unreachable"
+                    && s1_protocol::source_control::SourceControlFailureReason::parse(reason)
+                        .is_some()
+            }) =>
+        {
+            Outcome::Failed
+        }
         Err(_) => Outcome::Verify,
     }
 }

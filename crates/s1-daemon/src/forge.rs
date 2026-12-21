@@ -265,6 +265,7 @@ pub struct Forge {
     app_access: app_access::AppAccess,
     limits: Limits,
     slots: Semaphore,
+    patches: pull_requests::Patches,
     clock: Clock,
     #[cfg(test)]
     test_transport: std::sync::OnceLock<(std::net::SocketAddr, Client)>,
@@ -294,6 +295,7 @@ impl Forge {
             env,
             limits: Limits::default(),
             slots: Semaphore::new(8),
+            patches: pull_requests::Patches::default(),
             clock,
             #[cfg(test)]
             test_transport: std::sync::OnceLock::new(),

@@ -12,9 +12,9 @@ import type { IconName } from "../../ui/icons";
 import { errorStatus, StatusLine } from "../../ui/Status";
 import type { Tone } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
-import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 import { branchOf, syncText } from "../workbench/OpenInSummary";
-import { checkoutMismatch, gitHintKind, pullRequestMark, threadPullRequests, type GitHintKind } from "./gitHint";
+import { checkoutMismatch, gitHintKind, type GitHintKind } from "./gitHint";
+import { LinkLines } from "./LinkLines";
 import { refusalOf, rowState, threadAge } from "./view";
 
 type HintProps = { thread: ThreadView; plan: boolean; subthreads?: ThreadView[] };
@@ -42,20 +42,6 @@ function badge(label: string, tone: Tone = "3", icon?: IconName) {
   );
 }
 
-function pullHint(thread: ThreadView) {
-  const links = threadPullRequests(thread);
-  const first = links[0];
-  if (!first) return null;
-  if (links.length > 1) {
-    const mark = pullRequestMark(thread);
-    return badge(t("pr.chipCount", { count: links.length }), mark?.tone, mark?.icon ?? "pull-request");
-  }
-  const number = t("pr.number", { number: first.number });
-  if (first.state === "merged") return badge(t("sidebar.git.prState", { state: prState(first), number }), pullRequestTone(first), pullRequestIcon(first));
-  if (first.state === "closed" || first.isDraft) return badge(t("sidebar.git.prState", { state: prState(first), number }));
-  return badge(number, pullRequestTone(first), pullRequestIcon(first));
-}
-
 function gitBadge(thread: ThreadView, kind: GitHintKind) {
   const status = thread.gitStatus;
   const lines = status?.workingTree;
@@ -65,7 +51,7 @@ function gitBadge(thread: ThreadView, kind: GitHintKind) {
     dirty: () => <DiffCounts compact envId={thread.envId} added={lines?.insertions ?? 0} removed={lines?.deletions ?? 0} />,
     files: () => badge(tn("tools.files", status?.dirtyFiles ?? 0), "2", "file"),
     sync: () => badge(syncText(thread, true), "2"),
-    pr: () => pullHint(thread),
+    pr: () => undefined,
     clean: () => badge(t("envbar.gitClean")),
     unknown: () => badge(t("sidebar.git.unknown")),
   };
@@ -150,6 +136,9 @@ export function ThreadHint(props: HintProps) {
         <View testID="thread-hint-detail" class="flex-row items-center gap-3">{details(props.thread)}</View>
       }>
         {(reason) => <StatusLine status={errorStatus(reason(), { testID: "thread-hint-refused" })} multiline />}
+      </If>
+      <If when={!props.thread.parentThreadId}>
+        <LinkLines thread={props.thread} />
       </If>
     </View>
   );

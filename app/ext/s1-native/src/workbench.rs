@@ -138,6 +138,7 @@ pub struct GitDiffOptions {
     pub ignore_whitespace: bool,
     pub stat_only: Option<bool>,
     pub path: Option<String>,
+    pub cache_key: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -168,6 +169,8 @@ pub struct GitDiffView {
     pub patch: String,
     pub truncated: bool,
     pub error: Option<FailureCode>,
+    pub invalid_ref: Option<String>,
+    pub loaded_at: Option<f64>,
 }
 
 view_from!(GitDiff => GitDiffView {
@@ -581,7 +584,6 @@ impl Fallible for GitActionView {
 fallible!(
     ContextReportView,
     GitSummaryView,
-    GitDiffView,
     GitRefsView,
     GitCommitsView,
     WorkspaceEntriesView,
@@ -856,7 +858,24 @@ pub async fn diff(env_id: &str, thread_id: String, options: GitDiffOptions) -> G
         stat_only: options.stat_only.unwrap_or_default(),
         path: options.path.filter(|p| !p.is_empty()),
     };
-    rpc::read::<GitDiffGet, _>(env_id, &params, GitDiffView::from).await
+    let env = env_id.to_owned();
+    let fetch = async move {
+        match rpc::call::<GitDiffGet>(&env, &params).await {
+            Ok(diff) => GitDiffView {
+                loaded_at: Some(nsh_core::time::unix_ms()),
+                ..GitDiffView::from(diff)
+            },
+            Err(error) => GitDiffView {
+                error: Some(error.code),
+                invalid_ref: error.text("ref").map(str::to_owned),
+                ..GitDiffView::default()
+            },
+        }
+    };
+    match options.cache_key {
+        Some(key) => crate::reads::load_diff(env_id.to_owned(), key, fetch).await,
+        None => fetch.await,
+    }
 }
 
 pub async fn refs(env_id: &str, thread_id: String) -> GitRefsView {

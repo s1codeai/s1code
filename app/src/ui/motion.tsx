@@ -1,5 +1,6 @@
 import {
   Canvas,
+  cleanup,
   computed,
   createAnimatedValue,
   createMotion,
@@ -393,6 +394,21 @@ function sweepPhase(width: () => number): AnimatedValue {
   });
   return phase;
 }
+
+function sharedLoop(duration: number, frameRate: number): () => AnimatedValue {
+  let node: AnimatedValue | undefined;
+  let users = 0;
+  return () => {
+    const phase = (node ??= createAnimatedValue(0));
+    if (users++ === 0) void phase.keyframes([0, 1], { duration, easing: "linear", iterations: "infinite", frameRate });
+    cleanup(() => {
+      if (--users === 0) void phase.stop();
+    });
+    return phase;
+  };
+}
+
+export const haloPhase = sharedLoop(2400, 30);
 
 function Sweep(props: { class?: string; glow: JSX.Element; children: JSX.Element }) {
   const width = signal(0);

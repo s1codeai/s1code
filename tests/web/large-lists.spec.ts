@@ -259,6 +259,10 @@ test("expanding many chats mounts nearby rows and keeps the last chat's menu att
   await manyChats(page);
   const more = page.getByTestId(/^workspace-more-(?!menu-)/);
   await more.click();
+  await expect(more).toHaveAccessibleName(/^Show all \(\d+\)$/);
+  await expect(page.getByTestId(/^workspace-less-/)).toBeVisible();
+  await more.click();
+  await expect(page.getByTestId(/^workspace-less-/)).toHaveCount(0);
   const first = page.getByTestId("thread-thr_extra_8");
   const last = page.getByTestId("thread-thr_extra_199");
   await expect(first).toBeInViewport();
@@ -356,7 +360,7 @@ for (const panel of ["changes", "history"] as const) {
       const commit = panel === "changes";
       if (commit) await id("changes-git-action-menu").click();
       expanded = true;
-      await id(commit ? "changes-git-action-commit-only" : "history-uncommitted").click();
+      await (commit ? id("changes-git-action-commit-only") : page.getByTestId(/^history-commit-/).first()).click();
       const prefix = commit ? "git-include-" : "history-file-";
       const first = id(prefix + "aux-0.txt");
       const last = id(prefix + path);
@@ -378,7 +382,7 @@ for (const panel of ["changes", "history"] as const) {
         await id("dialog-close").click();
         await expect(dialog).toBeHidden();
       } else {
-        await expect(id(`diff-file-${path}`)).toBeVisible();
+        await expect(id("diff-panel")).toBeVisible();
       }
     } finally {
       await unlink(fixture);
@@ -499,7 +503,10 @@ for (const layout of ["split", "stacked"]) {
     await openSeededThread(page);
     await page.getByTestId("toggle-workbench").click();
     await page.getByTestId("launch-changes").click();
-    await expect(page.getByTestId(`diff-layout-${layout}`)).toHaveAttribute("aria-selected", "true");
+    await page.getByTestId("maximize-workbench").click();
+    await page.getByTestId("diff-options-trigger").click();
+    await expect(page.getByTestId(`diff-layout-${layout}`)).toHaveAttribute("aria-checked", "true");
+    await page.keyboard.press("Escape");
     const diff = page.getByTestId("workbench-diff");
     const line = (n: number) => diff.getByText(`addition ${n}`, { exact: true });
     await expect(line(1)).toBeInViewport();

@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import { missingKeys, wide } from "./LiveTestKit";
 
-test("one PR goes to detail, a mixed pair goes to the filterable list and retains the selected section", async () => {
+test("one PR goes to detail, a mixed pair goes to the linked list and retains the selected section", async () => {
   const app = await open("./App.tsx", { ...wide, reducedMotion: true, platform: "macos", storage: {} });
   await app.waitFor("id:thread-pr-chip", { timeout: 10000 });
   await app.press("id:details-links");
@@ -25,7 +25,7 @@ test("one PR goes to detail, a mixed pair goes to the filterable list and retain
   const panel = app.layout("id:pr-panel")!;
   expect(last.x + last.width).toBeLessThanOrEqual(panel.x + panel.width);
   await app.setViewport(wide.width, wide.height);
-  await app.waitFor("id:pr-panel >> text:1 of 1 passed");
+  await app.waitFor("id:pr-status-summary");
   expect(app.shows("id:pr-checks-section >> text:build")).toBe(false);
   await app.press("id:pr-open-checks");
   await app.waitFor("id:pr-checks-section >> text:build");
@@ -51,19 +51,17 @@ test("one PR goes to detail, a mixed pair goes to the filterable list and retain
   await app.waitFor("id:details-linked-summary");
   await app.press("id:details-all-links");
   await app.waitFor("id:linked-items >> text:Reject empty keys");
-  expect(app.layout("id:linked-items >> text:Reject empty keys")!.y).toBeLessThan(app.layout("id:linked-items >> text:Repair parser")!.y);
-  await app.waitFor("text:2 open · 2 linked · synced just now");
-  expect(app.texts().some((text) => text.includes("Created from this thread"))).toBe(true);
-  expect(app.texts().some((text) => text.includes("#3") && text.includes("Linked by you"))).toBe(true);
-  await app.press("id:linked-filter-pr");
-  await app.waitFor("id:linked-items >> text:Reject empty keys", { state: "gone" });
+  await app.waitFor("id:linked-issue-state-open");
+  expect(app.layout("id:linked-items >> text:Repair parser")!.y).toBeLessThan(app.layout("id:linked-items >> text:Reject empty keys")!.y);
+  await app.hover("id:linked-issue-3");
+  await app.press("id:linked-options-issue-s1-test/demo-3");
+  await app.waitFor("text:Linked by you");
+  await app.keyboard.press("escape");
+  await app.waitFor("text:Linked by you", { state: "gone" });
   await app.press("id:linked-items >> text:Repair parser");
   await app.waitFor("id:pr-review-activity >> text:build passed");
   expect(app.count("id:tab-pr")).toBe(1);
   await app.press("id:tab-linked");
-  await app.waitFor("id:linked-items >> text:Repair parser");
-  expect(app.shows("id:linked-items >> text:Reject empty keys")).toBe(false);
-  await app.press("id:linked-filter-issues");
   await app.waitFor("id:linked-items >> text:Reject empty keys");
   await app.press("id:linked-items >> text:Reject empty keys");
   await app.waitFor("id:issue-panel >> text:Reject empty keys");
@@ -101,6 +99,7 @@ test("a thread guide is opt-in, opens code at the cited range and supports rewri
   await app.waitFor("id:pr-changes");
   await app.waitFor("text:src/parser.rs:1");
   await app.press("id:pr-panel-options");
+  await app.press("id:pr-ask-in-chat");
   await app.waitFor("id:pr-fix-findings");
   expect(app.count("id:pr-fix-findings")).toBe(1);
   await app.press("id:pr-add-to-chat");
@@ -147,6 +146,6 @@ test("a Chinese guide can be opened from the menu and disabled while selected", 
   await app.waitFor("id:pr-description");
   expect(app.shows("id:pr-tab-guide")).toBe(false);
   await app.press("id:pr-panel-options");
-  await app.waitFor("id:pr-refresh");
+  await app.waitFor("id:pr-copy-checkout");
   expect(app.shows("id:pr-guide-menu")).toBe(false);
 }, 45000);

@@ -242,7 +242,7 @@ export function ForgeFilters(props: {
           choose={([author]) => props.onChange({ author })} />
       </SubMenu>
     </If>
-    <SubMenu label={t("issue.labels")} icon="pin" value={props.options.labels.join(", ") || t("forge.any")} testID="forge-label">
+    <SubMenu label={t("issue.labels")} icon="tag" value={props.options.labels.join(", ") || t("forge.any")} testID="forge-label">
       <SearchFilter label={t("issue.labels")} picked={props.options.labels} limit={isPR() ? labelLimit : 20}
         candidates={labels()} freeInput={isPR()} loaded={props.rows.length}
         loadingLabel={t("review.loadingLabels")} load={(query) => filterCandidates(groups(), "labels", query)}

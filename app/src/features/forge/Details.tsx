@@ -89,7 +89,10 @@ export function ForgeDetail(props: {
     } else openReviewDraft(target, url, message);
   };
   const pullRequest = (target?: ReturnType<typeof editablePR>) => (
-    <PullRequestDetail onOpenLayer={props.onPullRequestLink} watchedHead={editablePR()?.pr.watchedHeadSha} target={props.entry.target} onMaximize={props.onMaximize} allowWrite handoff={handoff} onChanged={props.onChanged}
+    <PullRequestDetail snapshot={target?.pr ?? (props.entry.row?.pullRequestState ? {
+      state: props.entry.row.pullRequestState, isDraft: props.entry.row.draft === true,
+      checksState: props.entry.row.checks,
+    } : undefined)} onOpenLayer={props.onPullRequestLink} watchedHead={editablePR()?.pr.watchedHeadSha} target={props.entry.target} onMaximize={props.onMaximize} allowWrite handoff={handoff} onChanged={props.onChanged}
       stackMerge={Boolean(target?.pr.stackKind || props.entry.row?.stackNumber)}
       url={props.entry.url} title={props.entry.title} author={props.entry.row?.author ?? undefined}
       updatedAt={props.entry.row?.updatedAt ?? undefined} additions={props.entry.row?.additions ?? undefined}
