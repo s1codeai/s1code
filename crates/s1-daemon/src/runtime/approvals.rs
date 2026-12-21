@@ -111,6 +111,10 @@ impl Runtime {
 
     pub(super) fn settle_status(&self) {
         if self.turn.is_none() {
+            match self.store().thread(&self.thread_id) {
+                Ok(thread) => self.shared.hub.thread_upserted(&thread),
+                Err(err) => tracing::error!(thread = %self.thread_id, "thread read failed: {err}"),
+            }
             return;
         }
         if self.questions.is_empty() && self.permissions.is_empty() && self.secret_cards.is_empty()
@@ -176,9 +180,6 @@ impl Runtime {
             return Err(RpcError::new(ErrorCode::NotFound).with("kind", "question"));
         }
         self.settle_question(request_id, ItemStatus::Cancelled, None);
-        if self.turn.is_none() && self.questions.is_empty() {
-            self.set_status(ThreadStatus::Completed);
-        }
         Ok(())
     }
 

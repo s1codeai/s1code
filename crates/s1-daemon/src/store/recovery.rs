@@ -17,20 +17,8 @@ impl Store {
                 [],
             )?
         };
-        let mut interrupted = Vec::with_capacity(threads.len());
-        for thread in threads {
-            if self.open_turn(&thread)?.is_some() || !self.awaits_reply(&thread)? {
-                interrupted.push(thread);
-            }
-        }
-        let threads = interrupted;
         for thread in &threads {
-            let status = if self.awaits_reply(thread)? {
-                ThreadStatus::WaitingApproval
-            } else {
-                ThreadStatus::Interrupted
-            };
-            self.set_status(thread, status, at)?;
+            self.set_status(thread, ThreadStatus::Interrupted, at)?;
             let open_turn = self.open_turn(thread)?.map(|turn| turn.id);
             let turn = open_turn.clone().unwrap_or_default();
             for mut item in self.unfinished_items(thread, &turn)? {
@@ -88,13 +76,6 @@ impl Store {
             [at],
         )?;
         Ok(report)
-    }
-
-    fn awaits_reply(&self, thread: &ThreadId) -> StoreResult<bool> {
-        Ok(self
-            .question_items(thread)?
-            .iter()
-            .any(|item| !item.status.is_terminal() && item.body.answered_by_message()))
     }
 
     pub(super) fn unfinished_items(

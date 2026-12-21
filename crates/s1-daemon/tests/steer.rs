@@ -1079,6 +1079,11 @@ impl Harness {
     fn status(&self) -> ThreadStatus {
         self.engine.store().thread(&self.thread).unwrap().status
     }
+
+    fn pending(&self) -> Option<RequestId> {
+        let thread = self.engine.store().thread(&self.thread).unwrap();
+        thread.pending_request.map(|request| request.request_id)
+    }
 }
 
 #[tokio::test]
@@ -1108,7 +1113,8 @@ async fn a_question_answered_by_message_outlives_its_turn_and_its_answer_starts_
     driver.end_turn(StopReason::EndTurn);
     h.event(|e| matches!(e, ThreadEvent::TurnEnded { .. }))
         .await;
-    assert_eq!(h.status(), ThreadStatus::WaitingApproval);
+    assert_eq!(h.status(), ThreadStatus::Completed);
+    assert_eq!(h.pending(), Some(request.clone()));
     h.answer_blue(&request).await.unwrap();
     driver.prompted("Which color?\nBlue").await;
     assert_ne!(h.turn_started().await, first);
@@ -1133,6 +1139,7 @@ async fn a_question_answered_by_message_can_be_dismissed_and_outlives_a_stop() {
     h.dismiss(&request).await.unwrap();
     assert_eq!(h.question(ItemStatus::Cancelled).await, request);
     assert_eq!(h.status(), ThreadStatus::Completed);
+    assert_eq!(h.pending(), None);
     assert_eq!(
         h.dismiss(&request).await.unwrap_err().code,
         ErrorCode::NotFound
@@ -1151,7 +1158,8 @@ async fn a_question_answered_by_message_can_be_dismissed_and_outlives_a_stop() {
     driver.end_turn(StopReason::Cancelled);
     h.event(|e| matches!(e, ThreadEvent::TurnEnded { .. }))
         .await;
-    assert_eq!(h.status(), ThreadStatus::WaitingApproval);
+    assert_eq!(h.status(), ThreadStatus::Cancelled);
+    assert_eq!(h.pending(), Some(request.clone()));
     h.answer_blue(&request).await.unwrap();
     driver.prompted("Which color?\nBlue").await;
 }

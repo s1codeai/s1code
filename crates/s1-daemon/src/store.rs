@@ -244,16 +244,18 @@ const THREAD_SELECT: &str =
      FROM delegated_tasks WHERE child_thread_id = threads.thread_id
        AND parent_thread_id = threads.parent_thread_id ORDER BY rowid LIMIT 1),
     json_extract(context_report, '$.updated_at'),
-    CASE WHEN status = 'waiting_approval' THEN COALESCE(
+    COALESCE(
+        CASE WHEN status = 'waiting_approval' THEN
         (SELECT json_object('request_id', request_id, 'kind', 'approval', 'created_at', created_at)
          FROM pending_permissions WHERE thread_id = threads.thread_id AND status = 'pending'
-         ORDER BY created_at LIMIT 1),
+         ORDER BY created_at LIMIT 1) END,
         (SELECT json_object('request_id', json_extract(payload_json, '$.request_id'),
                 'preview', substr(json_extract(payload_json, '$.questions[0].question'), 1, 256),
                 'kind', 'question', 'created_at', json_extract(payload_json, '$.created_at'))
          FROM thread_items WHERE thread_id = threads.thread_id AND kind = 'question'
            AND json_extract(payload_json, '$.status') IN ('pending', 'running')
-         ORDER BY first_seq LIMIT 1)) END, worktree_removed, worktree_recovery, worktree_setup, service_tier, local_checkout_branch, pull_requests, issues, background, latest_user_message_at, organization_revision, configuration_revision
+           AND (threads.status = 'waiting_approval' OR json_extract(payload_json, '$.by_message'))
+         ORDER BY first_seq LIMIT 1)), worktree_removed, worktree_recovery, worktree_setup, service_tier, local_checkout_branch, pull_requests, issues, background, latest_user_message_at, organization_revision, configuration_revision
     FROM threads";
 
 const PROJECT_SELECT: &str =
@@ -1488,28 +1490,22 @@ mod tests {
         store
             .end_turn(&ended, StopReason::EndTurn, Usage::default(), 3)
             .unwrap();
-        store
-            .set_status(id, ThreadStatus::WaitingApproval, 3)
-            .unwrap();
-        store.reconcile(4).unwrap();
-        assert_eq!(
-            store.thread(id).unwrap().status,
-            ThreadStatus::WaitingApproval
-        );
-        assert_eq!(
-            store.item(id, &kept.item_id).unwrap().unwrap().status,
-            ItemStatus::Pending
-        );
+        store.set_status(id, ThreadStatus::Completed, 3).unwrap();
         let open = TurnId::new();
         store.start_turn(id, &open, TurnTrigger::User, 5).unwrap();
+        store
+            .set_status(id, ThreadStatus::WaitingApproval, 5)
+            .unwrap();
         let lost = question(&open);
         store
             .append(id, &ThreadEvent::for_item(lost.clone()), 6)
             .unwrap();
         store.reconcile(7).unwrap();
+        let summary = store.thread(id).unwrap();
+        assert_eq!(summary.status, ThreadStatus::Interrupted);
         assert_eq!(
-            store.thread(id).unwrap().status,
-            ThreadStatus::WaitingApproval
+            summary.pending_request.map(|request| request.kind),
+            Some(s1_protocol::model::PendingRequestKind::Question)
         );
         assert!(store.open_turn(id).unwrap().is_none());
         for item in [kept, lost] {

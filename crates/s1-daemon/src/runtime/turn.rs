@@ -739,17 +739,13 @@ impl Runtime {
         if std::mem::take(&mut self.reload_pending) {
             self.drop_conn(Some(LossCause::Exit));
         }
-        self.set_status(if self.questions.is_empty() {
-            match stop {
-                StopReason::Cancelled => ThreadStatus::Cancelled,
-                StopReason::Failed => ThreadStatus::Failed,
-                StopReason::EndTurn
-                | StopReason::MaxTokens
-                | StopReason::MaxTurnRequests
-                | StopReason::Refusal => ThreadStatus::Completed,
-            }
-        } else {
-            ThreadStatus::WaitingApproval
+        self.set_status(match stop {
+            StopReason::Cancelled => ThreadStatus::Cancelled,
+            StopReason::Failed => ThreadStatus::Failed,
+            StopReason::EndTurn
+            | StopReason::MaxTokens
+            | StopReason::MaxTurnRequests
+            | StopReason::Refusal => ThreadStatus::Completed,
         });
         self.shared.worktree_sizes.invalidate(&self.cwd);
         self.request_checkout_cleanup();

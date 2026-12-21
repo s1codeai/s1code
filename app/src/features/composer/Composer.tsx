@@ -78,8 +78,7 @@ function createRequests(scope: Scope) {
   const locked = (id: string) => {
     const current = scope.thread();
     if (!current || current.archived || !isOnline(current.envId)) return true;
-    const asked = question();
-    if (asked && !asked.byMessage && current.pendingRequestId !== id) return true;
+    if (question() && current.pendingRequestId !== id) return true;
     return currentId() !== id || readyId() !== id || decision.busy();
   };
   const submit = (id: string, picked: string, run: () => Promise<ActionResult>) => {
