@@ -99,6 +99,7 @@ pub struct Subscribers {
     pub git_auto_pull: Keyed<String, GitAutoPullView>,
     pub upload: Keyed<String, UploadView>,
     pub drafts: Keyed<(), bool>,
+    pub asset_resets: Keyed<String, bool>,
     pub delivery_failures: Keyed<(), DeliveryFailure>,
 }
 
@@ -618,7 +619,9 @@ fn publish_all(env_id: &str) {
 }
 
 pub fn publish_reset(env_id: &str, previous: Vec<ThreadId>) {
+    crate::assets::disconnect(env_id);
     crate::reads::reset(env_id);
+    post(|s| &s.asset_resets, &env_id.to_owned(), || true);
     for thread_id in previous {
         post_thread(env_id, &thread_id, empty_timeline);
     }
@@ -660,6 +663,7 @@ pub fn publish(env_id: &str, change: &FrameChange) {
     let env_key = env_id.to_owned();
     if change.env.reset_reads {
         crate::reads::reset(env_id);
+        post(|s| &s.asset_resets, &env_key, || true);
     }
     if change.env.projects {
         post_projects(env_id);

@@ -169,7 +169,11 @@ impl Engine {
             return Err(ErrorCode::InvalidParams.into());
         }
         let file = open(&path).map_err(|_| RpcError::not_found("file", name))?;
-        let (kind, mime) = preview_type(original, &hint);
+        let (kind, mime) = if workspace {
+            s1_protocol::asset::workspace_preview(original)
+        } else {
+            preview_type(original, &hint)
+        };
         let download = params.purpose == AssetPurpose::Download;
         let grant = Grant {
             name: name.to_owned(),

@@ -20,6 +20,10 @@ crate::string_enum! {
 
 pub const BINARY_MIME: &str = "application/octet-stream";
 
+pub fn workspace_preview(name: &str) -> (PreviewKind, String) {
+    preview_type(name, "text/plain")
+}
+
 pub fn preview_type(name: &str, mime: &str) -> (PreviewKind, String) {
     use PreviewKind::*;
     let mime = mime
@@ -49,16 +53,43 @@ pub fn preview_type(name: &str, mime: &str) -> (PreviewKind, String) {
         "opus" => Some((Audio, "audio/opus")),
         "glb" => Some((Model, "model/gltf-binary")),
         "gltf" => Some((Model, "model/gltf+json")),
-        "obj" | "stl" | "fbx" | "usdz" | "3mf" | "ply" => Some((Model, BINARY_MIME)),
-        "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "odt" | "ods" | "odp" | "rtf"
-        | "epub" | "ipynb" | "sqlite" | "sqlite3" | "db" | "otf" | "ttf" | "woff" | "woff2" => {
-            Some((File, BINARY_MIME))
-        }
+        "obj" => Some((Model, "model/obj")),
+        "stl" => Some((Model, "model/stl")),
+        "usdz" => Some((Model, "model/vnd.usdz+zip")),
+        "3mf" => Some((Model, "model/3mf")),
+        "fbx" | "ply" => Some((Model, BINARY_MIME)),
+        "doc" => Some((File, "application/msword")),
+        "docx" => Some((
+            File,
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )),
+        "xls" => Some((File, "application/vnd.ms-excel")),
+        "xlsx" => Some((
+            File,
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )),
+        "ppt" => Some((File, "application/vnd.ms-powerpoint")),
+        "pptx" => Some((
+            File,
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        )),
+        "epub" => Some((File, "application/epub+zip")),
+        "ipynb" => Some((File, "application/x-ipynb+json")),
+        "sqlite" | "sqlite3" | "db" => Some((File, "application/vnd.sqlite3")),
+        "zip" => Some((File, "application/zip")),
+        "gz" | "tgz" => Some((File, "application/gzip")),
+        "bin" if mime == "text/plain" => Some((File, BINARY_MIME)),
+        "tar" | "7z" | "rar" | "jar" | "dmg" | "exe" | "iso" | "odt" | "ods" | "odp" | "rtf"
+        | "otf" | "ttf" | "woff" | "woff2" => Some((File, BINARY_MIME)),
         "css" => Some((Text, "text/css")),
         "js" | "mjs" => Some((Text, "text/javascript")),
-        "txt" | "md" | "markdown" | "mdx" | "json" | "jsonl" | "log" | "csv" | "tsv" | "toml"
-        | "yaml" | "yml" | "ini" | "xml" | "rs" | "py" | "ts" | "tsx" | "jsx" | "c" | "h"
-        | "cpp" | "java" | "go" | "sh" | "sql" | "mod" => Some((Text, "text/plain")),
+        "md" | "markdown" | "mdx" => Some((Text, "text/markdown")),
+        "json" => Some((Text, "application/json")),
+        "csv" => Some((Text, "text/csv")),
+        "txt" | "jsonl" | "log" | "tsv" | "toml" | "yaml" | "yml" | "ini" | "xml" | "rs" | "py"
+        | "ts" | "tsx" | "jsx" | "c" | "h" | "cpp" | "java" | "go" | "sh" | "sql" | "mod" => {
+            Some((Text, "text/plain"))
+        }
         _extension => workspace_image_mime(&name).map(|mime| (Image, mime)),
     };
     if let Some((kind, mime)) = inferred {
@@ -66,6 +97,7 @@ pub fn preview_type(name: &str, mime: &str) -> (PreviewKind, String) {
     }
     let kind = match mime.as_str() {
         "application/pdf" => Pdf,
+        "application/json" | "application/xml" | "application/javascript" => Text,
         "text/html" => Html,
         "text/vnd.mermaid" => Mermaid,
         "text/rtf" => File,
@@ -146,6 +178,7 @@ mod tests {
             ("p.PNG", BINARY_MIME, Image),
             ("rec.MOV", "text/plain", Video),
             ("recording", "AuDio/MpEg; codecs=mp3", Audio),
+            ("stored.bin", "video/mp4", Video),
             ("scan", "application/pdf", Pdf),
             ("index.HTM", "", Html),
             ("flow.mmd", "text/plain", Mermaid),

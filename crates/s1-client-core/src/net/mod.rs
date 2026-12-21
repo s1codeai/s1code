@@ -1,3 +1,4 @@
+pub mod asset;
 #[cfg(not(target_arch = "wasm32"))]
 mod client;
 mod clock;
@@ -5,6 +6,7 @@ mod clock;
 pub mod forward;
 #[cfg(not(target_arch = "wasm32"))]
 mod launch;
+mod pipe;
 pub mod remote;
 mod session;
 

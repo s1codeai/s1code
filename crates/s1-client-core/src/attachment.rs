@@ -1,8 +1,6 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use s1_protocol::attachment::{
-    AttachmentKind, AttachmentRejection, MAX_IMAGE_BYTES, check_upload, workspace_image_mime,
-};
+use s1_protocol::attachment::{AttachmentKind, AttachmentRejection, MAX_IMAGE_BYTES, check_upload};
 use s1_protocol::ops::AttachmentUploadParams;
 
 pub fn check_single_message(size_bytes: u64) -> Result<(), AttachmentRejection> {
@@ -31,14 +29,7 @@ pub fn upload_params(
 
 pub fn attachment_mime(name: &str, reported: &str) -> String {
     if reported.is_empty() || reported == "application/octet-stream" {
-        let mime = workspace_image_mime(name).unwrap_or_else(|| {
-            if name.to_ascii_lowercase().ends_with(".pdf") {
-                "application/pdf"
-            } else {
-                "application/octet-stream"
-            }
-        });
-        mime.to_owned()
+        s1_protocol::asset::preview_type(name, reported).1
     } else {
         reported.to_ascii_lowercase()
     }
