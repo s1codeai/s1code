@@ -146,7 +146,7 @@ function RowView(props: {
   );
 }
 
-export function Conversation() {
+export function Conversation(props: { inset?: number }) {
   const scope = ThreadScopeContext();
   const root = computed(() => rootOf(scope.thread()));
   const hasSetup = computed(() => Boolean(scope.thread()?.worktreeSetup));
@@ -366,10 +366,11 @@ export function Conversation() {
     jumpToMessage(list, anchor.index, visible(), viewport, moving(), reading);
   };
   cleanup(() => { move(); measure(); });
+  const inset = () => props.inset ?? 0;
   return (
     <View class="min-h-0 flex-1">
       <If when={scope.loadError()}>
-        <View class={`pt-4 ${readingGutter}`}>
+        <View class={`pt-4 ${readingGutter}`} style={{ marginRight: inset() }}>
           <StatusLine testID={scopedTestId(scope, "thread-load-error")} status={errorStatus(t("thread.loadFailed"))} multiline />
         </View>
       </If>
@@ -445,6 +446,7 @@ export function Conversation() {
         }}
         onScrollEnd={() => track()}
         contentClass="pt-4 pb-14"
+        contentStyle={{ paddingRight: inset() }}
         class="flex-1"
       >
         {(row, index) => (
@@ -458,7 +460,7 @@ export function Conversation() {
         <NavRail anchors={anchors()} active={active()} onJump={jump} />
       </If>
       <If when={away()}>
-        <View class="absolute inset-x-0 z-20 items-center" style={{ pointerEvents: "box-none", bottom: 8 + scope.noticeRoom() }}>
+        <View class="absolute inset-x-0 z-20 items-center" style={{ pointerEvents: "box-none", bottom: 8 + scope.noticeRoom(), right: inset() }}>
           <Pop>
           <FloatingIconButton
             icon="arrow-down"
