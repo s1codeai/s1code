@@ -138,9 +138,8 @@ export function Reveal(props: { open: boolean; animate?: boolean; content: JSX.E
 }
 
 export function FoldCount(props: { open: boolean; children: JSX.Element }) {
-  const closeMs = 180;
-  const { mounted, visible } = revealState(() => !props.open, motionEnabled, closeMs);
-  const duration = () => visible() ? 260 : closeMs;
+  const ms = 260;
+  const { mounted, visible } = revealState(() => !props.open, motionEnabled, ms);
   return (
     <If when={mounted()}>
       <View class="pointer-events-none shrink-0" accessibilityElementsHidden={props.open} style={{
@@ -148,8 +147,8 @@ export function FoldCount(props: { open: boolean; children: JSX.Element }) {
         transform: [{ translateX: visible() ? 0 : -7 }],
         filter: visible() ? "none" : "blur(1.5px)",
         transitionProperty: "opacity, transform, filter",
-        transitionDuration: motionEnabled() ? duration() : 0,
-        transitionTimingFunction: visible() ? "cubic-bezier(0.18, 0.74, 0.23, 1)" : "cubic-bezier(0.48, 0, 0.66, 0.79)",
+        transitionDuration: motionEnabled() ? ms : 0,
+        transitionTimingFunction: "cubic-bezier(0.18, 0.74, 0.23, 1)",
       }}>
         {props.children}
       </View>
