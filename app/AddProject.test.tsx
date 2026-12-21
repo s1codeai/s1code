@@ -13,7 +13,7 @@ test("a folder row opens the folder, and only Choose picks it", async () => {
   const app = await start();
   await app.press("id:add-project-folder");
   await app.waitFor("id:folder-chooser");
-  await app.type("id:folder-chooser-search", "/");
+  await app.type("id:folder-chooser-search", "/usr");
   await app.waitFor("id:folder-chooser-row-usr", { timeout: 10000 });
   await app.press("id:folder-chooser-row-usr");
   await app.waitFor("id:folder-chooser-crumb-usr");
@@ -25,7 +25,7 @@ test("a folder row opens the folder, and only Choose picks it", async () => {
 
   await app.press("id:add-project-extra-add");
   await app.waitFor("id:folder-chooser");
-  await app.type("id:folder-chooser-search", "/");
+  await app.type("id:folder-chooser-search", "/bin");
   await app.waitFor("id:folder-chooser-row-bin", { timeout: 10000 });
   await app.press("id:folder-chooser-row-bin");
   await app.waitFor("id:folder-chooser-crumb-bin");
