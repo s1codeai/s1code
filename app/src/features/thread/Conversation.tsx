@@ -445,8 +445,7 @@ export function Conversation(props: { inset?: number }) {
           track(true);
         }}
         onScrollEnd={() => track()}
-        contentClass="pt-4 pb-14"
-        contentStyle={{ paddingRight: inset() }}
+        contentStyle={{ paddingTop: 16, paddingBottom: 56, paddingRight: inset() }}
         class="flex-1"
       >
         {(row, index) => (
