@@ -34,6 +34,7 @@ export type ListItemProps = {
   actionsOverlay?: boolean;
   scrollLabel?: boolean;
   actionsPinned?: boolean;
+  holdHover?: boolean;
   tooltip?: JSX.Element;
   tone?: "1" | "2" | "3";
   hint?: JSX.Element;
@@ -177,7 +178,7 @@ function ListButton(props: ListItemProps) {
       onFocusIn={() => focused.set(true)}
       onFocusOut={() => focused.set(false)}
       onMouseEnter={() => hovered.set(true)}
-      onMouseLeave={() => hovered.set(false)}
+      onMouseLeave={() => { if (!props.holdHover) hovered.set(false); }}
       class={`group w-full flex-row items-center ${focusRing} disabled:opacity-40 ${props.card ? "rounded-(--radius-card) bg-surface-1 px-3" : "rounded-(--radius-row) pl-2 pr-2"}`}
       classList={{
         ...buttonLook(props, nav),

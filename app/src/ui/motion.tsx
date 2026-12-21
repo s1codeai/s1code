@@ -225,6 +225,32 @@ export function rowMotion(arriving: () => boolean) {
   return createMotion({ enter: arrival(untracked(arriving)) });
 }
 
+export const ROW_LEAVE_MS = 250;
+const rowLeave: MotionSpec = { duration: 150, easing: "easeOut", keyframes: { opacity: [1, 0] } };
+const rowClose: LayoutAnimationAnimation = { type: "bezier", duration: ROW_LEAVE_MS, bezier: [0.25, 0.1, 0.25, 1] };
+
+export function Leaving(props: { when: boolean; children: JSX.Element }) {
+  const motion = createMotion();
+  const gone = signal(untracked(() => props.when));
+  let view: ViewRef | undefined;
+  changes(() => props.when, (leaving) => {
+    if (leaving && moving()) {
+      view?.animateLayout(rowClose);
+      void motion.play(rowLeave);
+    } else {
+      motion.reset();
+    }
+    gone.set(leaving);
+  });
+  return (
+    <View ref={(next) => { view = next; }} class="w-full" classList={{ "z-10 h-0 pointer-events-none": gone() }} disabled={gone()} accessibilityElementsHidden={gone()}>
+      <View class="w-full" classList={{ "absolute inset-x-0 top-0": gone() }} style={motion.style}>
+        {props.children}
+      </View>
+    </View>
+  );
+}
+
 export function Float(props: { enter: boolean; pressThrough?: boolean; class?: string; testID?: string; children: JSX.Element }) {
   const motion = createMotion({ enter: arrival(props.enter) });
   return (

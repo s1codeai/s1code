@@ -108,35 +108,64 @@ struct Edit {
 
 impl Edit {
     fn show(&self, row: &mut ThreadSummary) {
-        let patch = &self.patch;
-        if let Some(pin) = patch.pinned {
+        let ThreadUpdateParams {
+            thread_id: _,
+            title,
+            pinned,
+            archived,
+            settled,
+            permission_mode,
+            interaction_mode,
+            agent_id,
+            model_id,
+            effort,
+            service_tier,
+        } = &self.patch;
+        if let Some(pin) = pinned {
             row.organization.pinned_at = pin.then_some(self.at);
         }
-        if let Some(title) = &patch.title {
+        if let Some(title) = title {
             row.title.clone_from(title);
+        }
+        if let Some(archived) = archived {
+            row.archived = *archived;
+        }
+        match settled {
+            Some(true) if !may_refuse_settle(row) => row.organization.settle(self.at),
+            Some(false) => {
+                row.organization.unsettle(self.at);
+            }
+            Some(true) | None => {}
         }
         if self.confirmed_by_later_edit {
             return;
         }
-        if let Some(mode) = patch.permission_mode {
-            row.permission_mode = mode;
+        if let Some(mode) = permission_mode {
+            row.permission_mode = *mode;
         }
-        if let Some(mode) = patch.interaction_mode {
-            row.interaction_mode = mode;
+        if let Some(mode) = interaction_mode {
+            row.interaction_mode = *mode;
         }
-        if let Some(agent) = &patch.agent_id {
+        if let Some(agent) = agent_id {
             row.agent_id.clone_from(agent);
         }
         for (chosen, shown) in [
-            (&patch.model_id, &mut row.model_id),
-            (&patch.effort, &mut row.effort),
-            (&patch.service_tier, &mut row.service_tier),
+            (model_id, &mut row.model_id),
+            (effort, &mut row.effort),
+            (service_tier, &mut row.service_tier),
         ] {
             if let Some(value) = chosen {
                 *shown = Some(value.clone()).filter(|value| !value.is_empty());
             }
         }
     }
+}
+
+fn may_refuse_settle(row: &ThreadSummary) -> bool {
+    row.archived
+        || row.status.is_busy()
+        || row.pending_request.is_some()
+        || row.background.iter().any(|work| work.blocks_settle())
 }
 
 fn same_settings(a: &ThreadSummary, b: &ThreadSummary) -> bool {
@@ -169,6 +198,16 @@ fn name_all_settings(patch: &mut ThreadUpdateParams, shown: &ThreadSummary) {
     patch
         .service_tier
         .get_or_insert_with(|| or_none(&shown.service_tier));
+}
+
+fn take_settlement(target: &mut ThreadSummary, source: &ThreadSummary) {
+    target.archived = source.archived;
+    let (to, from) = (&mut target.organization, &source.organization);
+    to.settled_override = from.settled_override;
+    to.settled_at = from.settled_at;
+    to.unsettled_at = from.unsettled_at;
+    to.snoozed_until = from.snoozed_until;
+    to.snoozed_at = from.snoozed_at;
 }
 
 fn merge_metadata(target: &mut ThreadSummary, source: &ThreadSummary, receipt: bool) {
@@ -336,6 +375,9 @@ impl EnvState {
             });
             if let Some(thread) = self.threads.get_mut(id) {
                 merge_metadata(thread, ack, true);
+                if edit.patch.settled.is_some() || edit.patch.archived.is_some() {
+                    take_settlement(thread, ack);
+                }
             }
         }
         if edits.is_empty() {
@@ -1138,8 +1180,54 @@ mod tests {
         ] {
             env.begin_edit(&settled, 7).unwrap();
             assert!(!env.configuring(id));
-            assert_eq!(shown(&env), old);
+            assert!(same_settings(&shown(&env), &old));
         }
+    }
+
+    #[test]
+    fn done_shows_at_once_keeps_its_receipt_and_comes_back_when_refused() {
+        let mut env = EnvState::default();
+        let mut old = thread("t", None, 1);
+        old.organization.pinned_at = Some(2);
+        let id = &old.thread_id;
+        env.threads.insert(id.clone(), old.clone());
+        let shown = |env: &EnvState| env.preview(env.thread(id).unwrap()).into_owned();
+        let done = ThreadUpdateParams {
+            settled: Some(true),
+            ..ThreadUpdateParams::new(id.clone())
+        };
+
+        let refused = env.begin_edit(&done, 5).unwrap().0;
+        assert!(shown(&env).organization.settled());
+        assert_eq!(shown(&env).organization.pinned_at, None);
+        env.finish_edit(id, refused, None);
+        assert_eq!(shown(&env), old);
+
+        let accepted = env.begin_edit(&done, 6).unwrap().0;
+        let mut ack = old.clone();
+        ack.organization.settle(6);
+        ack.organization.revision = 1;
+        env.finish_edit(id, accepted, Some(&ack));
+        assert!(env.thread(id).unwrap().organization.settled());
+        assert_eq!(env.thread(id).unwrap().organization.pinned_at, None);
+
+        let mut busy = old.clone();
+        busy.status = ThreadStatus::Running;
+        env.threads.insert(id.clone(), busy.clone());
+        let waiting = env.begin_edit(&done, 7).unwrap().0;
+        assert_eq!(shown(&env), busy);
+        env.finish_edit(id, waiting, None);
+        env.threads.insert(id.clone(), ack.clone());
+
+        let put_back = ThreadUpdateParams {
+            settled: Some(false),
+            archived: Some(false),
+            ..ThreadUpdateParams::new(id.clone())
+        };
+        env.threads.get_mut(id).unwrap().archived = true;
+        env.begin_edit(&put_back, 8).unwrap();
+        assert!(!shown(&env).organization.settled());
+        assert!(!shown(&env).archived);
     }
 
     fn watched_pr() -> s1_protocol::pull_request::ThreadPullRequestLink {

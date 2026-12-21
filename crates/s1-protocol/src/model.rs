@@ -154,6 +154,31 @@ impl Organization {
         self.settled_override == Some(SettledOverride::Settled)
     }
 
+    pub fn settle(&mut self, now: Timestamp) {
+        let keep = self.settled() && self.pinned_at.is_none();
+        self.settled_override = Some(SettledOverride::Settled);
+        self.settled_at = if keep {
+            self.settled_at.or(Some(now))
+        } else {
+            Some(now)
+        };
+        self.pinned_at = None;
+        self.pin_order_key = None;
+        self.snoozed_until = None;
+        self.snoozed_at = None;
+        self.unsettled_at = None;
+    }
+
+    pub fn unsettle(&mut self, now: Timestamp) -> bool {
+        let already = self.settled_override == Some(SettledOverride::Active);
+        self.settled_override = Some(SettledOverride::Active);
+        self.settled_at = None;
+        if !already {
+            self.unsettled_at = Some(now);
+        }
+        !already
+    }
+
     pub fn snoozed(&self, now: Timestamp) -> bool {
         self.snoozed_until.is_some_and(|until| until > now)
     }

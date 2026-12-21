@@ -4,6 +4,7 @@ import { computed, keymap, lifecycle, signal, View, type MouseEvent, type Point 
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { trackSettling } from "./settling";
+import { trackDone } from "./done";
 import { shortcuts } from "../../shared/shortcuts";
 import { columnWidth, composerGutter, isNarrow, isWide, readingPane } from "../../ui/layout";
 import { Sheet } from "../../ui/Sheet";
@@ -126,6 +127,7 @@ export function Shell() {
   };
   trackSettling();
   trackPlace();
+  trackDone();
   trackGit();
   trackAutoPull();
   trackContext();

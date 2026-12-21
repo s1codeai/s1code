@@ -20,7 +20,6 @@ use super::target::{
 use super::text::first_line_title;
 use super::{Context, active_run, effective_model, last_finished_run};
 use crate::engine::Engine;
-use crate::engine::settle::unsettle as put_back;
 use crate::mcp::args::{RequestKey, Text};
 use crate::mcp::error::{ToolError, ToolResult, ensure_local};
 use crate::mcp::time::IsoTime;
@@ -340,7 +339,7 @@ fn unsettle(
     now: Timestamp,
 ) -> ToolResult<UpdatedAt> {
     refuse_archived(target)?;
-    Ok(bump_if(put_back(organization, now)))
+    Ok(bump_if(organization.unsettle(now)))
 }
 
 fn snooze(
@@ -406,7 +405,7 @@ fn pin(
         ));
     }
     if promoted {
-        put_back(organization, now);
+        organization.unsettle(now);
     }
     if organization.snoozed_until.is_some() {
         organization.snoozed_until = None;
