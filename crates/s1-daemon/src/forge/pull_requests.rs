@@ -40,7 +40,7 @@ const BRANCH_QUERY: &str =
   repository(owner: $owner, name: $name) {
     pullRequests(first: 20, headRefName: $head, orderBy: {field: UPDATED_AT, direction: DESC}) {
       pageInfo { hasNextPage }
-      nodes { number title url state isDraft isCrossRepository baseRefName headRefName updatedAt }
+      nodes { number title url state isDraft isCrossRepository baseRefName headRefName updatedAt mergedAt }
     }
   }
 }";
@@ -681,6 +681,7 @@ impl Node {
             head_ref: self.head_ref_name.clone(),
             state: read_status(self),
             is_draft: Some(self.is_draft),
+            merged_at: self.merged_at.clone(),
             updated_at: self.updated_at.clone(),
         }
     }
@@ -801,7 +802,7 @@ impl Forge {
             .await
     }
 
-    async fn pull_request_at(
+    pub(crate) async fn pull_request_at(
         &self,
         repo: &Repository,
         number: NonZeroU32,

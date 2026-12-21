@@ -3,7 +3,7 @@ import { connect } from "node:net";
 import { once } from "node:events";
 import { framedSession } from "../connect/session.mjs";
 import { startPeer } from "./daemon";
-import { pairFromEnvironments } from "./pairing";
+import { pairFromEnvironments, pairInSettings } from "./pairing";
 import { holdUsage } from "./usage";
 
 test("read-only connections explain browser access without suggesting another update", async ({ page }) => {
@@ -23,6 +23,25 @@ test("read-only connections explain browser access without suggesting another up
     await id("settings-nav-browser").click();
     await expect(id("setting-browser-access")).toBeDisabled();
     await expect(id("settings-page-browser")).toContainText("This connection doesn't have browser access.");
+  } finally {
+    await peer.stop();
+  }
+});
+
+test("sidebar Done rules respect each machine's settings permission", async ({ page }) => {
+  const peer = await startPeer();
+  const id = (key: string) => page.getByTestId(key);
+  try {
+    await page.goto("/");
+    await pairInSettings(page, peer.invitation("orchestration:read").href);
+    await id("sidebar-options").click();
+    await id("sidebar-auto-done").hover();
+    await page.getByTestId(/^sidebar-auto-env-(?!local$)/).hover();
+    await expect(id("sidebar-auto-merge")).toBeDisabled();
+    await expect(id("sidebar-auto-days-7")).toBeDisabled();
+    await id("sidebar-auto-env-local").hover();
+    await expect(id("sidebar-auto-merge")).toBeEnabled();
+    await expect(id("sidebar-auto-days-7")).toBeEnabled();
   } finally {
     await peer.stop();
   }

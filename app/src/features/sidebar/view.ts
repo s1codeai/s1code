@@ -105,7 +105,7 @@ export function setSidebarView(change: Partial<SidebarView>) {
 }
 
 export function resetFilters() {
-  setSidebarView({ hidden: [] });
+  viewState.set(defaultView);
 }
 
 export function filtersActive(): boolean {

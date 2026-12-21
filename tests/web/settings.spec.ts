@@ -155,6 +155,58 @@ test("Project sparse checkout settings persist and can be cleared", async ({ pag
   }
 });
 
+test("sidebar Done rules persist independently of each other and of the view", async ({ page, baseURL }) => {
+  const id = (key: string) => page.getByTestId(key);
+  const menu = id("sidebar-auto-done");
+  const merge = id("sidebar-auto-merge");
+  const week = id("sidebar-auto-days-7");
+  const never = id("sidebar-auto-never");
+  const change = async (socket: WebSocket, key: string, onMerge: boolean, afterDays?: number) => {
+    await Promise.all([
+      socket.waitForEvent("framereceived", ({ payload }) => {
+        const { event } = JSON.parse(String(payload));
+        return event?.type === "settings_changed"
+          && Boolean(event.settings.sidebar_auto_settle_on_merge) === onMerge
+          && event.settings.sidebar_auto_settle_after_days === afterDays;
+      }),
+      id(key).click(),
+    ]);
+  };
+  try {
+    const connected = appConnection(page);
+    await page.goto("/");
+    await id("sidebar-options").click();
+    await expect(menu).toContainText("Off");
+    await menu.hover();
+    await expect(never).toHaveAttribute("aria-checked", "true");
+    await change(await connected, "sidebar-auto-merge", true);
+    await expect(merge).toHaveAttribute("aria-checked", "true");
+    await expect(never).toHaveAttribute("aria-checked", "true");
+    await change(await connected, "sidebar-auto-days-7", true, 7);
+    await expect(week).toHaveAttribute("aria-checked", "true");
+    await expect(menu).toContainText("Merge or 7d");
+    await id("sidebar-status").hover();
+    await id("sidebar-status-draft").click();
+    await expect(id("sidebar-status")).toContainText("6 of 7");
+    await clickAndWaitForHistory(id("sidebar-filters-reset"));
+    await expect(menu).toBeHidden();
+    const reconnected = appConnection(page);
+    await page.reload();
+    await id("sidebar-options").click();
+    await expect(id("sidebar-status")).toContainText("All");
+    await expect(menu).toContainText("Merge or 7d");
+    await menu.hover();
+    await expect(merge).toHaveAttribute("aria-checked", "true");
+    await expect(week).toHaveAttribute("aria-checked", "true");
+    await change(await reconnected, "sidebar-auto-merge", false, 7);
+    await expect(menu).toContainText("After 7 days");
+    await change(await reconnected, "sidebar-auto-never", false);
+    await expect(menu).toContainText("Off");
+  } finally {
+    expect((await call(baseURL!, "settings.update", { sidebar_auto_settle_on_merge: false, sidebar_auto_settle_after_days: null })).ok).toBe(true);
+  }
+});
+
 test("Worktree submodule mode is searchable and persists across reloads", async ({ page, baseURL }) => {
   const origin = baseURL ?? "";
   const id = (key: string) => page.getByTestId(key);

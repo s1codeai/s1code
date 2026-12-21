@@ -1149,12 +1149,12 @@ const HOMES: &[Home] = &[
     },
     Home {
         name: "motion-primitives",
-        pattern: r"\b(Collapsible|LayoutAnimation|ShaderEffect|animateLayout|createAnimatedValue)\b",
+        pattern: r"\b(Collapsible|LayoutAnimation|ShaderEffect|animateLayout|createAnimatedValue|function (?:FoldCount|revealState))\b",
         scan: APP,
         extensions: TSX,
         code: Code::All,
         homes: &["app/src/ui/motion.tsx"],
-        fix: "use `Reveal`, `Presence`, `glide`, `animatedValue` or `Shimmer` from `ui/motion`, which hold the settling gate and reduced motion",
+        fix: "use `Reveal`, `FoldCount`, `Presence`, `glide`, `animatedValue` or `Shimmer` from `ui/motion` for shared motion behavior",
     },
     Home {
         name: "material-shader",
@@ -1739,6 +1739,11 @@ mod tests {
                 "thread-row-motion",
                 "function threadRows(items) {}",
                 "threadRows(pinned)",
+            ),
+            (
+                "motion-primitives",
+                "function FoldCount(props) {}",
+                "<FoldCount open={open}>{count}</FoldCount>",
             ),
             (
                 "no-toast",

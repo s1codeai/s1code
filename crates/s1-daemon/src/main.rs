@@ -451,6 +451,7 @@ async fn serve_until_shutdown(
     tracing::info!(%remote, "remote origin listening");
     engine.spawn_agent_refresh();
     engine.start_project_auto_pull();
+    engine.start_auto_settlement();
     engine.start_worktree_cleanup();
     engine.start_host_pressure();
     s1_daemon::awake::spawn(engine.clone());

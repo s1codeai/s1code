@@ -26,6 +26,8 @@ use crate::forge::{
 use crate::git::Git;
 use crate::sync::LockExt;
 
+mod settlement;
+pub(crate) use settlement::settlement_branch;
 mod stack;
 pub(crate) use stack::StackMergeSource;
 pub(crate) use stack::derived::derived_stack;
@@ -388,6 +390,23 @@ impl Engine {
         }
     }
 
+    async fn linked_pull(
+        &self,
+        key: &ThreadPullRequestKey,
+        priority: crate::forge::Priority,
+    ) -> Result<crate::forge::pull_requests::PullRequest, Error> {
+        let repo = Repository::new(&key.host, &key.repository).ok_or(Error::Invalid)?;
+        let input = ReadPullRequestInput {
+            target: Default::default(),
+            include: None,
+            include_resolved: None,
+            cursor: None,
+        };
+        self.forge()
+            .pull_request_at(&repo, key.number, &input, priority)
+            .await
+    }
+
     fn refresh_linked_pull_requests(
         self: &Arc<Self>,
         thread: ThreadId,
@@ -397,16 +416,10 @@ impl Engine {
         let engine = self.clone();
         tokio::spawn(async move {
             for key in keys {
-                let Some(repo) = Repository::new(&key.host, &key.repository) else {
-                    continue;
-                };
-                let input = ReadPullRequestInput {
-                    target: Default::default(),
-                    include: None,
-                    include_resolved: None,
-                    cursor: None,
-                };
-                match engine.forge().pull_request(&repo, key.number, &input).await {
+                match engine
+                    .linked_pull(&key, crate::forge::Priority::Interactive)
+                    .await
+                {
                     Ok(pull) => {
                         let updated = engine.store().update_pull_requests(&thread, |summary| {
                             if let Some(link) = summary.pull_requests.iter_mut().find(|link| {

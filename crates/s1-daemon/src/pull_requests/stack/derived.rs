@@ -123,6 +123,7 @@ mod tests {
             head_ref: head.into(),
             state: PullRequestState::Open,
             is_draft: None,
+            merged_at: None,
             updated_at: None,
         }
         .branch_link()
