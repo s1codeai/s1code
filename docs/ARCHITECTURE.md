@@ -648,6 +648,7 @@ GitHub API 凭证按 [r11 M7](./roadmap/revisions/r11.toml) 的约定仅驻留�
 | 本机配对管理 | CLI 发现活动实例后访问数据库 | CLI 经 Unix 套接字向当前 Daemon 申请配对码、列举或撤销设备 | 本机权限与运行实例在同一处校验 |
 | 客户端凭据存放 | 桌面安全存储与浏览器 `IndexedDB` | 原生用权限为 `0600` 的文件，Web 通过宿主适配器访问 `IndexedDB` | 两端由 Rust 管理凭据，沿用 NSH 的无绑定生成器构建流程 |
 | Codex 默认模式提问 | `request_user_input` 只在 Plan 模式提供，默认模式让模型用正文提问 | 打开 `features.default_mode_request_user_input`，默认模式的异步提问也弹出提问卡片 | 开发者于 2026-12-20 确认，避免默认模式把选项写成正文列表 |
+| OpenCode 无法显示的提问表单 | 无法转成提问的表单让本轮失败 | 带说明取消表单（`DELETE …/form/{id}?message=`），工具收到说明后本轮继续 | 开发者于 2026-12-21 确认，一个表单显示不了不该让整轮作废 |
 | `git` 进程出口 | 约定走 `VcsProcess` | lint 强制单一出口 | 机械保证环境策略不被绕过 |
 | GitHub App 会话 | 登录保存在设置，退出时清除设置里的会话 | 会话只驻留 Daemon 内存，通过 `sourceControl.signOut` 清除 | 遵守 r11 M7 的凭证驻留约定 |
 | 发布 GitHub 仓库 | 使用常规 Forge 凭证优先级 | 使用个人凭据 | `s1code-app` 没有创建仓库所需的管理权限 |
