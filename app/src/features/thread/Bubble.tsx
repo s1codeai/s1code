@@ -182,7 +182,7 @@ export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: str
   };
   const morph = glide(editing, undefined, 200);
   const bubble = () => (
-    <View class="max-w-[78%] shrink items-end gap-1">
+    <View class="max-w-[86%] shrink items-end gap-1">
       <If when={(value()?.attachments.length ?? 0) > 0}>
         <MessageAttachments
           envId={scope.thread()?.envId ?? ""}
@@ -193,7 +193,7 @@ export function Bubble(props: { itemId: string; rowKey: string; fresh: (key: str
         />
       </If>
       <If when={text().length > 0}>
-        <View testID={scopedTestId(scope, `bubble-${props.itemId}`)} class="max-w-full rounded-(--radius-bubble) bg-bubble px-3.5 py-2">
+        <View testID={scopedTestId(scope, `bubble-${props.itemId}`)} class="max-w-full rounded-(--radius-bubble) bg-bubble px-3 py-2">
           <MessageText parts={parts()} hostLinks={remoteLinks(scope.selection())} onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread())} testID={scopedTestId(scope, `bubble-text-${props.itemId}`)} />
         </View>
       </If>

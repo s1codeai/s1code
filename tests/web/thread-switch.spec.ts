@@ -578,8 +578,9 @@ test("a late subscription failure and a small upward scroll do not disturb a new
   const room = await chat.evaluate((el) => el.scrollHeight - el.clientHeight);
   expect(room).toBeGreaterThan(120);
   await chat.hover();
+  const start = await chat.evaluate((el) => el.scrollTop);
   await page.mouse.wheel(0, -Math.round(room * 0.2));
-  await page.waitForFunction((max) => document.querySelector('[data-testid="conversation"]')!.scrollTop < max * 0.9, room);
+  await page.waitForFunction(([from, step]) => document.querySelector('[data-testid="conversation"]')!.scrollTop < from - step, [start, room * 0.1]);
   await id("composer-input").locator("textarea").fill("Review a recent response");
   await expect(id("composer-input")).toContainText("Review a recent response");
   expect(requests).toEqual([]);

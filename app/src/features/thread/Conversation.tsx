@@ -311,6 +311,11 @@ export function Conversation() {
     const changedRows = items.length !== lastCount || tail !== lastKey;
     lastCount = items.length;
     lastKey = tail;
+    const anchor = reading?.key;
+    if (!changed && changedRows && !restore && anchor && !untracked(follow) && !items.some((item) => item.key === anchor)) {
+      reading = undefined;
+      followLatest();
+    }
     if (!items.length || (!changed && !changedRows && !sentHere && !restore)) return;
     const saved = restore;
     const index = saved ? items.findIndex((item) => item.key === saved.key) : -1;
