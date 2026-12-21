@@ -456,41 +456,40 @@ test("the list checks card repairs just the selected job", async ({ page, baseUR
   expect(state.sent).toBe(0);
 });
 
-test("the sidebar PR card names the state, checks, review and comments from the snapshot", async ({ page, baseURL }, testInfo) => {
+test("the sidebar row card lists the PR with its state and leading signal from the snapshot", async ({ page, baseURL }, testInfo) => {
   const { id, snapshot, push, state } = await fixture(page, baseURL!, "watch");
-  const card = id("linked-preview");
-  const stateWord = card.getByTestId("linked-preview-state");
+  const row = id("sidebar").getByRole("button", { name: seededThread, exact: true });
+  const line = id("thread-hint-links").getByTestId("thread-hint-link");
+  const stateWord = line.getByTestId("thread-hint-link-state");
+  const signal = line.getByTestId("thread-hint-link-signal");
   const show = async (shot: string) => {
-    await id("sidebar").locator('[data-testid^="thread-pull-requests-"]').first().hover();
-    await expect(card).toBeVisible();
+    await row.hover();
+    await expect(line).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath(`${shot}.png`) });
   };
-  const update = async (change: () => void, signal: string) => {
+  const update = async (change: () => void, shot: string) => {
     await page.mouse.move(600, 400);
-    await expect(card).toHaveCount(0);
+    await expect(line).toHaveCount(0);
     change();
     push();
-    await show(signal);
+    await show(shot);
   };
   await show("open-failing");
+  await expect(line).toHaveCount(1);
   await expect(stateWord).toHaveText("Open");
-  await expect(card).toContainText("#9");
-  await expect(card).toContainText("example/repo");
-  await expect(card).toContainText("Checks · Failed");
-  await expect(card).toContainText("4 comments");
+  await expect(line).toContainText("#9");
+  await expect(line).toContainText(title);
+  await expect(signal).toHaveAttribute("aria-label", "Checks · Failed");
+  await expect(id("thread-hint-detail")).not.toContainText("#9");
   await update(() => Object.assign(snapshot, { mergeability: "conflicting", review_decision: "changes-requested" }), "conflicts");
-  await expect(card).toContainText("Merge conflicts");
-  await expect(card).toContainText("Checks · Failed");
-  await expect(card).toContainText("Changes requested");
+  await expect(signal).toHaveAttribute("aria-label", "Merge conflicts");
   await update(() => Object.assign(snapshot, { mergeability: "mergeable", is_draft: true, checks_state: "pending", review_decision: null }), "draft");
   await expect(stateWord).toHaveText("Draft");
-  await expect(card).toContainText("Checks · Pending");
+  await expect(signal).toHaveAttribute("aria-label", "Checks · Pending");
   await update(() => Object.assign(snapshot, { state: "merged", is_draft: false, merged_at: snapshot.updated_at }), "merged");
   await expect(stateWord).toHaveText("Merged");
-  await expect(card.getByTestId("linked-preview-signal")).toHaveText("4 comments");
-  await id("sidebar").getByRole("button", { name: seededThread, exact: true }).hover();
-  await expect(card).toBeHidden();
-  await expect(id("thread-hint-detail")).toContainText("Merged #9");
+  await expect(signal).toHaveCount(0);
+  await expect(id("sidebar").locator('[data-testid^="thread-pull-requests-"]')).toHaveCount(1);
   expect(state.descriptions).toBe(0);
 });
 

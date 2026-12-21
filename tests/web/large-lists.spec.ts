@@ -259,6 +259,10 @@ test("expanding many chats mounts nearby rows and keeps the last chat's menu att
   await manyChats(page);
   const more = page.getByTestId(/^workspace-more-(?!menu-)/);
   await more.click();
+  await expect(more).toHaveAccessibleName(/^Show all \(\d+\)$/);
+  await expect(page.getByTestId(/^workspace-less-/)).toBeVisible();
+  await more.click();
+  await expect(page.getByTestId(/^workspace-less-/)).toHaveCount(0);
   const first = page.getByTestId("thread-thr_extra_8");
   const last = page.getByTestId("thread-thr_extra_199");
   await expect(first).toBeInViewport();
