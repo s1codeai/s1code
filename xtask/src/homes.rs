@@ -1473,11 +1473,15 @@ const HOMES: &[Home] = &[
     Home {
         name: "settle-state",
         pattern: r"\bsettled_override\s*=\s*Some\(",
-        scan: &["crates/s1-daemon/src"],
+        scan: &[
+            "crates/s1-daemon/src",
+            "crates/s1-client-core/src",
+            "crates/s1-protocol/src",
+        ],
         extensions: RUST,
         code: Code::All,
-        homes: &["crates/s1-daemon/src/engine/settle.rs"],
-        fix: "change the settled state with `settled` or `unsettle` from engine/settle.rs",
+        homes: &["crates/s1-protocol/src/model.rs"],
+        fix: "change the settled state with `Organization::settle` or `Organization::unsettle`",
     },
 ];
 
@@ -1849,7 +1853,7 @@ mod tests {
             (
                 "settle-state",
                 "organization.settled_override = Some(SettledOverride::Active);",
-                "let organization = settled(current.organization.clone(), now);",
+                "organization.settle(now);",
             ),
             (
                 "claude-session-files",

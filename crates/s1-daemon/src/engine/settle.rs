@@ -1,7 +1,5 @@
 use s1_protocol::ids::ThreadId;
-use s1_protocol::model::{
-    Organization, SettleBlocker, SettledOverride, ThreadSummary, Timestamp, now_ms,
-};
+use s1_protocol::model::{SettleBlocker, ThreadSummary, now_ms};
 use s1_protocol::ops::ThreadUpdateParams;
 use s1_protocol::{ErrorCode, RpcError};
 
@@ -11,32 +9,6 @@ use super::Engine;
 use crate::mcp::tools::{active_run, pending_permissions_for};
 use crate::mcp::wake::is_wake;
 use crate::store::{StoreResult, UpdatedAt};
-
-pub(crate) fn settled(mut organization: Organization, now: Timestamp) -> Organization {
-    let keep = organization.settled() && organization.pinned_at.is_none();
-    organization.settled_override = Some(SettledOverride::Settled);
-    organization.settled_at = if keep {
-        organization.settled_at.or(Some(now))
-    } else {
-        Some(now)
-    };
-    organization.pinned_at = None;
-    organization.pin_order_key = None;
-    organization.snoozed_until = None;
-    organization.snoozed_at = None;
-    organization.unsettled_at = None;
-    organization
-}
-
-pub(crate) fn unsettle(organization: &mut Organization, now: Timestamp) -> bool {
-    let already = organization.settled_override == Some(SettledOverride::Active);
-    organization.settled_override = Some(SettledOverride::Active);
-    organization.settled_at = None;
-    if !already {
-        organization.unsettled_at = Some(now);
-    }
-    !already
-}
 
 impl Engine {
     pub(crate) fn has_pending_request(&self, thread: &ThreadId) -> StoreResult<bool> {
@@ -68,11 +40,7 @@ impl Engine {
         if self.has_queued_user_message(id)? {
             return Ok(Some(SettleBlocker::QueuedMessage));
         }
-        if thread
-            .background
-            .iter()
-            .any(|work| work.pull_request_number.is_none() && work.holds())
-        {
+        if thread.background.iter().any(|work| work.blocks_settle()) {
             return Ok(Some(SettleBlocker::BackgroundWork));
         }
         Ok(None)
@@ -87,12 +55,11 @@ impl Engine {
         } else {
             UpdatedAt::Bump
         };
-        let thread = self.store().set_organization(
-            id,
-            &settled(organization.clone(), self.clock().now_ms()),
-            updated_at,
-            now_ms(),
-        )?;
+        let mut settled = organization.clone();
+        settled.settle(self.clock().now_ms());
+        let thread = self
+            .store()
+            .set_organization(id, &settled, updated_at, now_ms())?;
         self.hub().thread_upserted(&thread);
         self.request_worktree_cleanup();
         Ok(thread)
@@ -131,7 +98,7 @@ impl Engine {
             return self.settle(thread);
         }
         let mut organization = thread.organization.clone();
-        unsettle(&mut organization, self.clock().now_ms());
+        organization.unsettle(self.clock().now_ms());
         Ok(self.store().set_organization(
             &thread.thread_id,
             &organization,

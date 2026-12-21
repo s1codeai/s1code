@@ -7,7 +7,7 @@ use s1_protocol::pull_request::{PullRequestState, ThreadPullRequestLinkSource};
 use s1_protocol::settings::Settings;
 use tokio::sync::broadcast::error::RecvError;
 
-use super::{Engine, settled};
+use super::Engine;
 use crate::store::StoreResult;
 use crate::sync::LockExt;
 
@@ -114,12 +114,12 @@ impl Engine {
             return Ok(false);
         }
         let _guard = self.settings_updates.locked();
+        let mut settled = thread.organization.clone();
+        settled.settle(now);
         if due(thread, &self.settings(), activity, now)
-            && let Some(updated) = self.store().auto_settle_if_idle(
-                thread,
-                &settled(thread.organization.clone(), now),
-                activity,
-            )?
+            && let Some(updated) = self
+                .store()
+                .auto_settle_if_idle(thread, &settled, activity)?
         {
             self.hub().thread_upserted(&updated);
             self.request_worktree_cleanup();

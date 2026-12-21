@@ -11,6 +11,7 @@ import { IconButton } from "../../ui/IconButton";
 import { InlineInput } from "../../ui/InlineInput";
 import { isNarrow } from "../../ui/layout";
 import { ListItem } from "../../ui/ListItem";
+import { Leaving } from "../../ui/motion";
 import { ContextMenu, Menu, MenuIconTrigger } from "../../ui/Menu";
 import { HoverCard, Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
@@ -27,7 +28,7 @@ import { PullRequestMark } from "./PullRequestMark";
 import { StatusGlyph } from "./StatusGlyph";
 import { ThreadHint } from "./ThreadHint";
 import { ThreadMenu } from "./ThreadMenu";
-import { familyState, isFolded, refusalOf, rowState, threadAge, threadFailure, toggleFolded, type RowState } from "./view";
+import { familyState, isFolded, isLeaving, refusalOf, rowState, threadAge, threadFailure, toggleFolded, type RowState } from "./view";
 import { pressGate, rowsMayMove, trackRow, type PressGate } from "./shiftGuard";
 
 function RowAction(props: { thread: ThreadView; action: ReturnType<typeof pinAction>; gate: PressGate; testID: string }) {
@@ -134,7 +135,9 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
   const hasMarks = () => pullRequests() !== null || issue() !== undefined || props.thread.runningSubagents > 0;
   const shownPlan = () => plan() && state() === ownState();
   const needsYou = () => props.thread.waitingOnUser && state() === ownState();
+  const leaving = () => isLeaving(props.thread) && isDone(props.thread);
   const actions = () => {
+    if (leaving()) return undefined;
     if (isNarrow()) return <NarrowActions thread={props.thread} foldable={foldable()} />;
     return isLive() ? <RowAction thread={props.thread} action={doneAction(props.thread)} gate={gate} testID={`thread-archive-${props.thread.threadId}`} /> : undefined;
   };
@@ -177,6 +180,7 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
       }
       actions={actions()}
       actionsOverlay
+      holdHover={leaving()}
       mark={props.thread.pinned || remote() ? {
         rest: remote() ? <RemoteMark envIds={[props.thread.envId]} testID={`thread-env-${props.thread.threadId}`} /> : undefined,
         action: props.thread.pinned ? <RowAction thread={props.thread} action={{ ...pinAction(props.thread), icon: "pin" }} gate={gate} testID={`thread-pinned-${props.thread.threadId}`} /> : undefined,
@@ -212,7 +216,7 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
           </If>
         </View>
       ) : undefined}
-      trailingLabel={
+      trailingLabel={<View classList={{ "opacity-0": leaving() }}>
         <If when={refusalOf(props.thread)} else={<RowAge label={threadAge(props.thread)} />}>
           {(reason) => (
             <EdgeSlot>
@@ -222,7 +226,7 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
             </EdgeSlot>
           )}
         </If>
-      }
+      </View>}
       onPressDown={gate.down}
       onPress={() => {
         if (!gate.take()) return;
@@ -233,6 +237,7 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
     />
   );
   return (
+    <Leaving when={leaving()}>
     <View
       class="w-full bg-sidebar"
       style={props.motion?.style}
@@ -264,5 +269,6 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
       </ContextMenu>
     </If>
     </View>
+    </Leaving>
   );
 }

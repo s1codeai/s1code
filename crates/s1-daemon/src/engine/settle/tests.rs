@@ -3,6 +3,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use s1_protocol::event::{EnvEvent::ThreadUpserted, StopReason, TurnTrigger, Usage};
 use s1_protocol::ids::{ClientMsgId, TurnId};
+use s1_protocol::model::Organization;
 use s1_protocol::pull_request::{PullRequestState, ThreadPullRequestLink};
 use s1_protocol::settings::{Settings, SettingsUpdateParams};
 use s1_provider::{AgentRegistry, Env};
@@ -213,7 +214,8 @@ fn settling_clears_pins_and_snoozes_like_t3() {
         snoozed_at: Some(2),
         ..Organization::default()
     };
-    let settled = settled(organization, 5);
+    let mut settled = organization;
+    settled.settle(5);
     assert!(settled.settled());
     assert_eq!(settled.settled_at, Some(5));
     assert_eq!(settled.pinned_at, None);
@@ -222,11 +224,12 @@ fn settling_clears_pins_and_snoozes_like_t3() {
 
 #[test]
 fn putting_a_settled_thread_back_records_when_once() {
-    let mut organization = settled(Organization::default(), 5);
-    assert!(unsettle(&mut organization, 7));
+    let mut organization = Organization::default();
+    organization.settle(5);
+    assert!(organization.unsettle(7));
     assert!(!organization.settled());
     assert_eq!(organization.settled_at, None);
     assert_eq!(organization.unsettled_at, Some(7));
-    assert!(!unsettle(&mut organization, 9));
+    assert!(!organization.unsettle(9));
     assert_eq!(organization.unsettled_at, Some(7));
 }

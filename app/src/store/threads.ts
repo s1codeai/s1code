@@ -164,11 +164,7 @@ export async function implementPlan(thread: ThreadView, text: string): Promise<A
     : stageText(thread, text);
 }
 
-export async function markDone(thread: ThreadView): Promise<ActionResult> {
-  const result = await Client.setDone(thread.envId, thread.threadId, true);
-  if (result.ok && currentThreadId() === thread.threadId && currentEnvId() === thread.envId) startNewThread();
-  return result;
-}
+export const markDone = (thread: ThreadView) => Client.setDone(thread.envId, thread.threadId, true);
 
 export const discardUnusedSide = (thread: ThreadRef) => Client.discardUnusedSide(thread.envId, thread.threadId);
 

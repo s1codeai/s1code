@@ -118,6 +118,10 @@ impl BackgroundWork {
     pub fn holds(&self) -> bool {
         self.awaited || self.kind.always_holds()
     }
+
+    pub fn blocks_settle(&self) -> bool {
+        self.pull_request_number.is_none() && self.holds()
+    }
 }
 
 impl crate::model::ThreadSummary {
