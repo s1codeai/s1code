@@ -585,7 +585,7 @@ export function PullRequestDetail(props: DetailProps) {
             <If when={panel()}>
               {(value) => <ReviewSection label={t("pr.checks")} note={checksSummary(value().checks)} open={checksOpen()} toggle={() => checksOverride.set(!checksOpen())}
                 sectionRef={(view) => { section = view; }} testID="pr-checks-section">
-                <PullRequestRows panel={value()} section="checks" checkDurations={checkDurations()} onFixCheck={review.canRepair() ? (check) => review.repair({ check }) : undefined} />
+                <PullRequestRows panel={value()} section="checks" hoverTail checkDurations={checkDurations()} onFixCheck={review.canRepair() ? (check) => review.repair({ check }) : undefined} />
               </ReviewSection>}
             </If>
           </If>

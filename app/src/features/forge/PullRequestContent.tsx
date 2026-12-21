@@ -69,7 +69,7 @@ function withSkipped(summary: string, skipped: number) {
   return skipped ? t("forge.checksWithSkipped", { summary, count: skipped }) : summary;
 }
 
-function CheckRow(props: { check: Check; onFix?: (check: Check) => void; duration?: number }) {
+function CheckRow(props: { check: Check; onFix?: (check: Check) => void; hoverTail?: boolean; duration?: number }) {
   const appearance = () => checkAppearance[props.check.status];
   const state = () => props.check.placeholder ? t("pr.placeholderCheck") : checkLabel[props.check.status]();
   const detail = () => [state(), props.check.description, requirementLabel(props.check.required)].filter(Boolean).join(", ");
@@ -78,6 +78,18 @@ function CheckRow(props: { check: Check; onFix?: (check: Check) => void; duratio
     if (props.duration !== undefined) return formatDuration(props.duration);
     return props.check.status === "failure" || props.check.status === "success" ? "" : state();
   };
+  const fixButton = () => <If when={fix()}>
+    <Button size="small" variant={props.hoverTail ? "outline" : "ghost"} icon={props.hoverTail ? undefined : "tool"}
+      testID="pr-fix-check" label={t("forge.fixCheck")} onPress={() => props.onFix?.(props.check)} />
+  </If>;
+  if (!props.hoverTail) return <View class="min-h-6 min-w-0 flex-row items-center gap-1.5"
+    tooltip={<Tip label={props.check.name} detail={detail()} />}>
+    <Icon name={appearance().icon} size={14} tone={appearance().tone} />
+    <Txt size="small" grow shrink lines={1}>{props.check.name}</Txt>
+    <Txt size="small" tone={appearance().tone}>{state()}</Txt>
+    {fixButton()}
+    <If when={props.check.url}>{(url) => <Button size="small" label={t("forge.checkDetails")} onPress={() => openWeb(url())} />}</If>
+  </View>;
   return <ListItem label={props.check.name} focusable={!!fix() || !!props.check.url}
     leading={<Icon name={appearance().icon} size={14} tone={appearance().tone} />}
     tooltip={<Tip label={props.check.name} detail={detail()} />} actionsOverlay
@@ -85,16 +97,14 @@ function CheckRow(props: { check: Check; onFix?: (check: Check) => void; duratio
       <Txt size="small" tone="3" tabular>{rest()}</Txt>
     </View>}
     actions={fix() || props.check.url ? <>
-      <If when={fix()}>
-        <Button size="small" variant="outline" testID="pr-fix-check" label={t("forge.fixCheck")} onPress={() => props.onFix?.(props.check)} />
-      </If>
+      {fixButton()}
       <If when={props.check.url}>
         {(url) => <IconButton size={24} iconSize={14} icon="external" label={t("pr.checkExternal")} onPress={() => openWeb(url())} />}
       </If>
     </> : undefined} />;
 }
 
-export function PullRequestRows(props: { panel: PullRequestPanelView; section: "commits" | "checks" | "reviews"; onFixCheck?: (check: Check) => void; checkDurations?: ReadonlyMap<string, number> }) {
+export function PullRequestRows(props: { panel: PullRequestPanelView; section: "commits" | "checks" | "reviews"; onFixCheck?: (check: Check) => void; hoverTail?: boolean; checkDurations?: ReadonlyMap<string, number> }) {
   const content: Record<typeof props.section, () => JSX.Element> = {
     commits: () => <If when={props.panel.commits.length} else={<PanelEmpty text={t("diff.scope.noCommits")} />}>
       <VirtualRows each={props.panel.commits} keyExtractor={(commit) => commit.sha} estimatedItemSize={56} contentClass="gap-2">
@@ -109,10 +119,10 @@ export function PullRequestRows(props: { panel: PullRequestPanelView; section: "
     checks: () => <>
       <If when={props.panel.checksComplete !== true}><Txt tone="warning" size="small">{t("pr.checksIncomplete")}</Txt></If>
       <If when={props.panel.checksComplete && !props.panel.checks.length}><PanelEmpty text={t("pr.noChecks")} /></If>
-      <View class="-mx-2">
+      <View classList={{ "-mx-2": props.hoverTail === true }}>
       <VirtualRows each={[...props.panel.checks].sort((a, b) => Number(failingCheck(b)) - Number(failingCheck(a)) || checkAppearance[a.status].order - checkAppearance[b.status].order)}
-        keyExtractor={(check) => check.runId ?? JSON.stringify([check.name, check.url])} estimatedItemSize={28}>
-        {(check) => <CheckRow check={check()} onFix={props.onFixCheck} duration={props.checkDurations?.get(check().runId ?? "") ?? props.checkDurations?.get(check().name)} />}
+        keyExtractor={(check) => check.runId ?? JSON.stringify([check.name, check.url])} estimatedItemSize={props.hoverTail ? 28 : 26} contentClass={props.hoverTail ? undefined : "gap-1"}>
+        {(check) => <CheckRow check={check()} hoverTail={props.hoverTail} onFix={props.onFixCheck} duration={props.checkDurations?.get(check().runId ?? "") ?? props.checkDurations?.get(check().name)} />}
       </VirtualRows>
       </View>
     </>,

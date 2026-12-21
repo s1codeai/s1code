@@ -10338,6 +10338,10 @@ forge.noReviewers:
   en: "No one else has access to this repository"
   zh-CN: "没有其他人可以访问此仓库"
 
+forge.checkDetails:
+  en: "Details"
+  zh-CN: "详情"
+
 forge.copyPrNumber:
   en: "Copy PR number"
   zh-CN: "复制 PR 编号"
