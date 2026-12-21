@@ -33,6 +33,7 @@ export function LinkRow(props: LinkRowProps) {
     <View class="px-1">
       <ListItem
         label={props.title}
+        accessibilityLabel={[props.reference, props.title, props.detail].filter(Boolean).join(", ")}
         testID={props.testID}
         selected={props.current === true || held()}
         holdHover={held()}
