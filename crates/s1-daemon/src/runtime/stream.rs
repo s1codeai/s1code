@@ -11,6 +11,9 @@ impl Runtime {
             DriverEvent::QuestionWithdrawn { request_key } => {
                 self.on_question_withdrawn(&request_key)
             }
+            DriverEvent::MessageQuestion { key, questions } => {
+                self.on_message_question(key, questions)
+            }
             DriverEvent::Subagent { key, update } => self.on_subagent(key, update),
             DriverEvent::BackgroundTasks(tasks) => {
                 self.retain_commands(&tasks);

@@ -75,6 +75,7 @@ fn access(op: &str) -> Option<Access> {
         | CancelTurn::NAME
         | PermissionResolve::NAME
         | QuestionAnswer::NAME
+        | QuestionDismiss::NAME
         | SecretAnswer::NAME
         | EditorOpen::NAME
         | WorktreeSetupCancel::NAME

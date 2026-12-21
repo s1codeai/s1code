@@ -8,14 +8,16 @@ use s1_daemon::rpc::server::handle_connection;
 use s1_daemon::store::Store;
 use s1_protocol::ErrorCode;
 use s1_protocol::event::{EnvEvent, StopReason, ThreadEvent, Usage};
-use s1_protocol::ids::{ClientMsgId, ThreadId, TurnId};
-use s1_protocol::item::{Item, ItemBody};
+use s1_protocol::ids::{ClientMsgId, RequestId, ThreadId, TurnId};
+use s1_protocol::item::{Item, ItemBody, ItemStatus};
 use s1_protocol::model::AgentKind;
+use s1_protocol::model::ThreadStatus;
 use s1_protocol::ops::{
     EnvSubscribe, Hello, MessageAccepted, MessageDispatch, MessageDispatchParams, MessageSend,
-    MessageSendParams, ProjectCreate, ProjectCreateParams, RunCancel, SettingsGet, SettingsUpdate,
-    ThreadCreate, ThreadCreateParams, ThreadRef, ThreadSubscribe, ThreadSubscribeParams,
-    ThreadSubscription, ThreadUpdate, ThreadUpdateParams,
+    MessageSendParams, ProjectCreate, ProjectCreateParams, QuestionAnswer, QuestionAnswerParams,
+    QuestionDismiss, QuestionDismissParams, RunCancel, SettingsGet, SettingsUpdate, ThreadCreate,
+    ThreadCreateParams, ThreadRef, ThreadSubscribe, ThreadSubscribeParams, ThreadSubscription,
+    ThreadUpdate, ThreadUpdateParams,
 };
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::rpc::{EventFrame, Op, Request, ServerMessage};
@@ -1024,4 +1026,140 @@ async fn compression_never_steers_into_an_unfinished_answer() {
     driver.end_turn(StopReason::EndTurn);
     driver.prompted("/compact").await;
     assert_ne!(first, h.user_msg_turn("/compact").await);
+}
+
+fn color_question() -> DriverEvent {
+    DriverEvent::MessageQuestion {
+        key: "call_ef".into(),
+        questions: vec![s1_protocol::item::Question {
+            id: "0".into(),
+            header: "Question 1".into(),
+            question: "Which color?".into(),
+            options: Vec::new(),
+            multi_select: false,
+        }],
+    }
+}
+
+impl Harness {
+    async fn question(&mut self, status: ItemStatus) -> RequestId {
+        match self
+            .event(move |e| matches!(e, ThreadEvent::Item { item } if item.status == status && matches!(item.body, ItemBody::Question { by_message: true, .. })))
+            .await
+        {
+            ThreadEvent::Item { item } => match item.body {
+                ItemBody::Question { request_id, .. } => request_id,
+                _ => unreachable!(),
+            },
+            _ => unreachable!(),
+        }
+    }
+
+    async fn answer_blue(&self, request_id: &RequestId) -> Result<(), s1_protocol::RpcError> {
+        self.client
+            .request::<QuestionAnswer>(&QuestionAnswerParams {
+                thread_id: self.thread.clone(),
+                request_id: request_id.clone(),
+                answers: [("0".to_owned(), vec!["Blue".to_owned()])].into(),
+            })
+            .await
+            .map(|_| ())
+    }
+
+    async fn dismiss(&self, request_id: &RequestId) -> Result<(), s1_protocol::RpcError> {
+        self.client
+            .request::<QuestionDismiss>(&QuestionDismissParams {
+                thread_id: self.thread.clone(),
+                request_id: request_id.clone(),
+            })
+            .await
+            .map(|_| ())
+    }
+
+    fn status(&self) -> ThreadStatus {
+        self.engine.store().thread(&self.thread).unwrap().status
+    }
+
+    fn pending(&self) -> Option<RequestId> {
+        let thread = self.engine.store().thread(&self.thread).unwrap();
+        thread.pending_request.map(|request| request.request_id)
+    }
+}
+
+#[tokio::test]
+async fn a_question_answered_by_message_is_steered_into_its_turn() {
+    let mut h = harness(true).await;
+    h.send("first").await;
+    let mut driver = h.driver().await;
+    driver.prompted("first").await;
+    driver.emit(color_question());
+    let request = h.question(ItemStatus::Pending).await;
+    assert_eq!(h.status(), ThreadStatus::WaitingApproval);
+    h.answer_blue(&request).await.unwrap();
+    driver.prompted("Which color?\nBlue").await;
+    assert_eq!(h.question(ItemStatus::Completed).await, request);
+    assert_eq!(h.status(), ThreadStatus::Running);
+}
+
+#[tokio::test]
+async fn a_question_answered_by_message_outlives_its_turn_and_its_answer_starts_the_next() {
+    let mut h = harness(true).await;
+    h.send("first").await;
+    let mut driver = h.driver().await;
+    driver.prompted("first").await;
+    let first = h.turn_started().await;
+    driver.emit(color_question());
+    let request = h.question(ItemStatus::Pending).await;
+    driver.end_turn(StopReason::EndTurn);
+    h.event(|e| matches!(e, ThreadEvent::TurnEnded { .. }))
+        .await;
+    assert_eq!(h.status(), ThreadStatus::Completed);
+    assert_eq!(h.pending(), Some(request.clone()));
+    h.answer_blue(&request).await.unwrap();
+    driver.prompted("Which color?\nBlue").await;
+    assert_ne!(h.turn_started().await, first);
+    assert!(
+        !h.items().await.iter().any(
+            |item| matches!(&item.body, ItemBody::UserMsg { text, .. } if text.contains("Blue"))
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_question_answered_by_message_can_be_dismissed_and_outlives_a_stop() {
+    let mut h = harness(true).await;
+    h.send("first").await;
+    let mut driver = h.driver().await;
+    driver.prompted("first").await;
+    driver.emit(color_question());
+    let request = h.question(ItemStatus::Pending).await;
+    driver.end_turn(StopReason::EndTurn);
+    h.event(|e| matches!(e, ThreadEvent::TurnEnded { .. }))
+        .await;
+    h.dismiss(&request).await.unwrap();
+    assert_eq!(h.question(ItemStatus::Cancelled).await, request);
+    assert_eq!(h.status(), ThreadStatus::Completed);
+    assert_eq!(h.pending(), None);
+    assert_eq!(
+        h.dismiss(&request).await.unwrap_err().code,
+        ErrorCode::NotFound
+    );
+    h.send("second").await;
+    driver.prompted("second").await;
+    driver.emit(color_question());
+    let request = h.question(ItemStatus::Pending).await;
+    h.client
+        .request::<RunCancel>(&ThreadRef {
+            thread_id: h.thread.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(driver.next().await, DriverCommand::Interrupt);
+    driver.end_turn(StopReason::Cancelled);
+    h.event(|e| matches!(e, ThreadEvent::TurnEnded { .. }))
+        .await;
+    assert_eq!(h.status(), ThreadStatus::Cancelled);
+    assert_eq!(h.pending(), Some(request.clone()));
+    h.answer_blue(&request).await.unwrap();
+    driver.prompted("Which color?\nBlue").await;
 }

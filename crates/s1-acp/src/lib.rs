@@ -1,6 +1,7 @@
 mod agy;
 pub use agy::setup as agy_setup;
 mod client_policy;
+mod elicitation;
 pub mod mcp;
 mod media;
 pub mod normalize;

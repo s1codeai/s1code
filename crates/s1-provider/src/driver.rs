@@ -170,6 +170,10 @@ pub enum DriverEvent {
     QuestionWithdrawn {
         request_key: String,
     },
+    MessageQuestion {
+        key: String,
+        questions: Vec<Question>,
+    },
     Subagent {
         key: String,
         update: SubagentUpdate,

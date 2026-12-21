@@ -266,7 +266,8 @@ impl Runtime {
                 | DriverEvent::TurnEnded { .. }
                 | DriverEvent::Context(_)
                 | DriverEvent::Question { .. }
-                | DriverEvent::QuestionWithdrawn { .. }) => {
+                | DriverEvent::QuestionWithdrawn { .. }
+                | DriverEvent::MessageQuestion { .. }) => {
                     self.begin_mirror(parent_item);
                     self.on_driver_event(event);
                 }

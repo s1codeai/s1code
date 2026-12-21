@@ -88,7 +88,9 @@ impl Store {
             "SELECT payload_json FROM thread_items WHERE thread_id = ?1 AND turn_id = ?2
              ORDER BY first_seq",
             params![thread.as_str(), turn.as_str()],
-            |item: Item| (!item.status.is_terminal()).then_some(item),
+            |item: Item| {
+                (!item.status.is_terminal() && !item.body.answered_by_message()).then_some(item)
+            },
         )
     }
 

@@ -10,9 +10,9 @@ pub(crate) fn initialize(name: &str, version: &str) -> Value {
     json!({
         "protocolVersion": 2,
         "info": info,
-        "capabilities": {},
+        "capabilities": {"elicitation": {"form": {}}},
         "clientInfo": info,
-        "clientCapabilities": {}
+        "clientCapabilities": {"elicitation": {"form": {}}}
     })
 }
 

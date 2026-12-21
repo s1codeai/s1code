@@ -729,14 +729,14 @@ test("a queued approval waits for a fresh decision", async () => {
   await app.waitFor("id:approval-dock", { state: "gone" });
 });
 
-async function askQuestion(app: App, prompt: string) {
+async function askQuestion(app: App, prompt: string, model = "question") {
   await app.press("id:nav-new");
   await app.press("id:new-agent-menu");
   await app.press("id:picker-open-search");
-  await app.type("id:picker-search", "question");
-  await app.press("id:model-question");
+  await app.type("id:picker-search", model);
+  await app.press(`id:model-${model}`);
   await app.keyboard.press("escape");
-  await app.waitFor("id:model-question", { state: "gone" });
+  await app.waitFor(`id:model-${model}`, { state: "gone" });
   await app.type("id:new-input", prompt);
   await app.press("id:new-send");
   await app.waitFor("id:question-dock", { timeout: 15000 });
@@ -800,6 +800,29 @@ test("question drafts belong to the displayed request", async () => {
   await app.waitFor("id:thread-title >> text:Review second parser");
   await app.waitFor("id:question-dock >> text:What else should the tests cover?");
   await app.waitUntil(() => app.enabled("id:question-submit"));
+});
+
+test("a question answered by message outlives its turn, starts the next one, or is dismissed", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, platform: "macos", ...wide, storage: {} });
+  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await askQuestion(app, "Pick a chart color", "question-message");
+  await app.waitFor("text:I will wait for your answer.", { timeout: 15000 });
+  expect(app.shows("id:question-dock >> text:Which color should the chart use?")).toBe(true);
+  await app.waitUntil(() => app.enabled("id:question-option >> nth=1"));
+  await app.press("text:Blue");
+  await app.waitUntil(() => app.enabled("id:question-submit"));
+  await app.press("id:question-submit");
+  await app.waitFor("id:question-dock", { state: "gone" });
+  await app.waitFor("text:Answer: Blue", { timeout: 15000 });
+  await askQuestion(app, "Pick another chart color", "question-message");
+  await app.waitFor("text:I will wait for your answer.", { timeout: 15000 });
+  await app.waitUntil(() => app.enabled("id:question-dismiss"));
+  await app.press("id:question-dismiss");
+  await app.waitFor("id:question-dock", { state: "gone" });
+  await app.press("id:worked");
+  await app.waitFor("text:Dismissed");
+  expect(app.texts()).not.toContain("Answer: Blue");
+  expect(missingKeys(app.texts())).toEqual([]);
 });
 
 async function askSecret(app: App, prompt: string) {
