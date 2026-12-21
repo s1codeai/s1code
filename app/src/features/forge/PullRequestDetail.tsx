@@ -491,11 +491,11 @@ export function PullRequestDetail(props: DetailProps) {
         </View>
         <View class="h-5 min-w-0 flex-row items-center gap-1.5">
           <If when={panel()} else={<If when={showSkeleton()}><SkeletonBar class="h-2 w-40" /></If>}>
-            {(value) => <>
+            {(value) => <View class="min-w-0 flex-row items-center gap-1.5" testID="pr-branches">
               <CopyDetail text={value().headBranch} label={t("forge.copyHead")} />
               <Icon name="arrow-right" size={14} tone="3" />
               <CopyDetail text={value().baseBranch} label={t("pr.copyBase")} />
-            </>}
+            </View>}
           </If>
         </View>
       </View>

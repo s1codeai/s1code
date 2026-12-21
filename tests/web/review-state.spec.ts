@@ -212,7 +212,7 @@ async function fixture(page: Page, baseURL: string, mode: "ready" | "draft" | "c
   const open = async () => {
     await id("nav-review").click();
     await page.getByRole("button", { name: title, exact: true }).click();
-    if (mode !== "missing" && mode !== "opening") await expect(id("pr-status-summary")).toBeVisible();
+    if (mode !== "missing" && mode !== "opening") await expect(id("pr-branches")).toBeVisible();
   };
   await page.goto("/");
   await expect(id("thread-title")).toBeVisible();
