@@ -1,4 +1,4 @@
-import { context, signal, View, type JSX, type Signal } from "nsh";
+import { computed, context, signal, View, type JSX, type Signal } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import type { GitQuickAction, ThreadView } from "../../store/types";
@@ -11,7 +11,7 @@ import { Txt } from "../../ui/Txt";
 import { CommandOutput, CommitDialog, GitProgress, phaseLabels } from "./CommitDialog";
 import { SplitRow, type SplitLayout } from "./DetailsParts";
 import { initializeGit, refreshGitState, threadGitInitTarget } from "./git";
-import { createGitActions, quickActions, type GitActionsState } from "./gitFlow";
+import { createGitActions, quickActions, quickResults, type GitActionsState } from "./gitFlow";
 import { PublishRepositoryDialog } from "./PublishRepositoryDialog";
 
 type PublishTarget = { key: string; thread: ThreadView; envId: string; cwd: string };
@@ -119,21 +119,25 @@ export function GitActionButton(props: {
   };
   const title = () => {
     const action = running();
-    if (diffPane) return action ? quickActions[action].label() : quick().label();
-    const phase = step();
+    const phase = diffPane ? undefined : step();
     if (phase) return phase;
     if (action) {
-      return action === "pull" ? t("git.progress.pulling") : quickActions[action].label();
+      return action === "pull" && !diffPane ? t("git.progress.pulling") : quickActions[action].label();
     }
     return git.success()?.title() ?? (git.loading() ? t("git.action.loading") : quick().label());
   };
   const result = () => running() ? undefined : git.success()?.description?.() || undefined;
   const refused = () => pending() ? undefined : git.failure();
+  const anchor = computed<GitQuickAction>((previous) =>
+    running() ?? (previous !== undefined && (git.success() || refused()) ? previous : git.choice()));
+  const widths = () => {
+    const action = anchor();
+    return [quickActions[action].label(), ...quickResults[action](), title()];
+  };
   const id = (name: string) => `${props.scope}-git-${name}`;
   const hint = () => {
     if (!isOnline(thread().envId)) return t("failure.disconnected");
     if (pending()) return diffPane ? step() ?? (running() === "pull" ? t("git.progress.pulling") : undefined) : undefined;
-    if (diffPane && git.success()) return [git.success()?.title(), result()].filter(Boolean).join(". ");
     if (git.busy()) return t("git.action.busy");
     if (refused()) return refused();
     if (git.success()) return result();
@@ -194,7 +198,7 @@ export function GitActionButton(props: {
             layout={props.layout}
             icon={git.success() ? "check" : quick().icon}
             label={title()}
-            labels={diffPane ? [title()] : undefined}
+            labels={diffPane ? widths() : undefined}
             compact={props.compact}
             detail={<If when={!diffPane && running() && git.elapsed() > 0}>
               <Txt size="small" tone="3" tabular>{t("git.action.elapsed", { seconds: git.elapsed() })}</Txt>

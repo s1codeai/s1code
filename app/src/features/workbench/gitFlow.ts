@@ -36,6 +36,27 @@ export const quickActions: Record<GitQuickAction, QuickLook> = {
   upToDate: { icon: "check", label: () => t("git.action.inSync"), hint: () => t("git.action.upToDate"), pushHint: () => t("git.action.noCommitsToPush") },
 };
 
+const noResults = () => [];
+const prResults = () => [t("git.action.prCreated"), t("git.action.prExisting")];
+
+export const quickResults: Record<GitQuickAction, () => string[]> = {
+  unavailable: noResults,
+  initialize: noResults,
+  detached: noResults,
+  conflicts: noResults,
+  commit: () => [t("git.action.committed")],
+  commitPush: () => [t("git.action.committedAndPushed"), t("git.action.pushed")],
+  commitPushPr: () => [...prResults(), t("git.action.committedAndPushed"), t("git.action.pushed")],
+  pushCreatePr: () => [...prResults(), t("git.action.pushed")],
+  createPr: () => [...prResults(), t("git.action.pushed")],
+  push: () => [t("git.action.pushed")],
+  pull: () => [t("git.action.pulled"), t("git.action.pullUpToDate")],
+  diverged: noResults,
+  noRemote: noResults,
+  noCommitsToPush: noResults,
+  upToDate: noResults,
+};
+
 const reasonTexts = new Map<string, (result: GitActionView) => string>([
   ["no_remote", () => t("git.action.error.noRemote")],
   ["push_rejected_by_remote", () => t("git.action.error.pushRejected")],
