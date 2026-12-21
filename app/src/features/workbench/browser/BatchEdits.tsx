@@ -30,7 +30,7 @@ function EditList(props: { notes: Notes; close: () => void }) {
     changeDraft(notes.id, { pending: [] });
   };
   return (
-    <View testID="browser-edit-list" class="gap-1 bg-pick-panel p-1.5" style={{ width: Math.min(280, windowSize().width - 32) }}>
+    <View testID="browser-edit-list" class="gap-1 bg-pick-panel p-1.5">
       <View class="h-6 flex-row items-center pl-1.5">
         <Txt size="nav" tone="2" grow>{summary()}</Txt>
         <Button label={t("browser.clear")} size="small" testID="browser-notes-clear" onPress={clear} />
@@ -90,7 +90,7 @@ export function BatchEdits(props: { notes: Notes; disabled: boolean }) {
         </View>
       </Pressable>
       <View class="h-5 w-px bg-scrim" />
-      <Popover open={open()} onOpenChange={change} placement="bottom" align="end" offset={9}
+      <Popover open={open()} onOpenChange={change} placement="bottom" align="end" size="medium" offset={9}
         trigger={<IconButton opensPopup label={t("browser.viewNotes")} tone="on-material" size={24} icon="chevron-down" iconSize={14}
           testID="browser-pending" selected={open()} disabled={props.disabled} />}>
         <EditList notes={notes} close={() => change(false)} />

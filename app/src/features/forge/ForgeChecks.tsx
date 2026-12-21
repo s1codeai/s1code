@@ -7,7 +7,6 @@ import type { ForgeEntryView, PullRequestChecksState } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { InteractiveHoverCard } from "../../ui/InteractiveHoverCard";
-import { hoverWidth } from "../../ui/layout";
 import { Txt } from "../../ui/Txt";
 import { failureMessage } from "./failures";
 import { repairPullRequest } from "./handoff";
@@ -21,7 +20,7 @@ export const checksAppearance = {
 
 export function ForgeChecks(props: { row: ForgeEntryView; status: PullRequestChecksState }) {
   const style = () => checksAppearance[props.status];
-  return <InteractiveHoverCard label={style().label()} testID="forge-row-checks" cardID="forge-checks-popover"
+  return <InteractiveHoverCard label={style().label()} size="large" testID="forge-row-checks" cardID="forge-checks-popover"
     placement="bottom" align="start" offset={2} delay={180} maxHeight={190} hoverCorridor trigger={
       <View class="size-4 items-center justify-center"><Icon name={style().icon} size={14} tone={style().tone} /></View>
     }>
@@ -45,7 +44,7 @@ function RowChecks(props: { row: ForgeEntryView; label: string; first: Parameter
     const result = data();
     return result ? failureMessage(result, props.row.target) : t("pr.loadFailed");
   };
-  return <View class="gap-1 p-3" style={{ width: hoverWidth(320) }}>
+  return <View class="gap-1 p-3">
     <Txt weight="medium">{summary()}</Txt>
     <If when={data()?.panel} else={
       <View class="gap-1">

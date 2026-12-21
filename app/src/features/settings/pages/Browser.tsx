@@ -106,7 +106,7 @@ function Profiles(props: { edit: (edit: Edit) => void }) {
                 <Txt lines={1} shrink>{profile().name}</Txt>
                 <If when={selected()}><Icon name="check" size={14} tone="success" /></If>
                 <View class="flex-1" />
-                <Menu label={t("browser.profileMenu", { name: profile().name })} align="end" width="narrow"
+                <Menu label={t("browser.profileMenu", { name: profile().name })} align="end"
                   trigger={<MenuIconTrigger icon="more" testID={`browser-profile-${profile().id}`} size={26} iconSize={14} />}>
                   <MenuItem label={t("browser.setDefault")} disabled={disabled() || selected()} checked={selected()} checkable testID="browser-profile-default-action"
                     onSelect={() => persist(save({ kind: "default_profile", id: profile().id }))} />

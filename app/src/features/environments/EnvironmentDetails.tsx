@@ -68,7 +68,7 @@ function RouteLine(props: { env: EnvironmentView; route: RouteView; index: numbe
           {(text) => <Txt size="small" tone={routeTone(props.route)} lines={1} shrink>{text()}</Txt>}
         </If>
       </View>
-      <Menu label={t("remote.route.menu")} align="end" width="narrow"
+      <Menu label={t("remote.route.menu")} align="end"
         trigger={<MenuIconTrigger icon="more" size={24} iconSize={14} label={t("remote.route.menu")} testID={`env-route-menu-${props.route.id}`} />}>
         <MenuItem label={t("remote.route.moveUp")} disabled={props.index === 0} onSelect={() => moveRoute(props.env, props.route, -1)} />
         <MenuItem label={t("remote.route.moveDown")} disabled={props.index === props.env.routes.length - 1} onSelect={() => moveRoute(props.env, props.route, 1)} />
@@ -182,7 +182,7 @@ export function RemoteActions(props: { env: EnvironmentView; children?: JSX.Elem
         onChange={() => toggleEnabled(props.env)}
       />
       {props.children}
-      <Menu label={t("remote.more")} align="end" width="narrow"
+      <Menu label={t("remote.more")} align="end"
         trigger={<MenuIconTrigger icon="more" size={26} iconSize={14} label={t("remote.more")} testID={`env-remote-menu-${props.env.envId}`} />}>
         <MachineMenuItems env={props.env} />
         <MenuItem icon="plus" label={t("remote.route.add")} onSelect={() => openAddRoute(props.env)} />

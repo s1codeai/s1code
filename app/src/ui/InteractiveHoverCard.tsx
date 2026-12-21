@@ -3,7 +3,7 @@ import { HoverCard as BaseHoverCard } from "nsh/base";
 import { latest, watch } from "../lib/reactive";
 import { pending } from "../lib/timers";
 import { popupFade, popupStart } from "./motion";
-import { hoverHeight, hoverMargin } from "./layout";
+import { hoverHeight, hoverMargin, panelWidth, type PanelSize } from "./layout";
 import { focusRing, floating, markHover } from "./styles";
 import { scrollbarTheme } from "./scrollbar";
 import { outerHoverClaim } from "./Tip";
@@ -34,6 +34,7 @@ function withinCorridor(point: Point, exit: Point | null, trigger: Bounds, card:
 
 export function InteractiveHoverCard(props: {
   label: string;
+  size: PanelSize;
   testID?: string;
   cardID?: string;
   trigger: JSX.Element;
@@ -113,6 +114,7 @@ export function InteractiveHoverCard(props: {
         offset={props.offset ?? 5}
         margin={hoverMargin()}
         popupClass={`rounded-(--radius-card) ${floating} shadow-lg ${popupFade}`}
+        popupStyle={{ width: panelWidth(props.size) }}
         popupStartingClass={popupStart()}
         onPosition={track() ? ({ bounds }) => {
           const fresh = newest();

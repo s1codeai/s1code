@@ -10,7 +10,6 @@ import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { InteractiveHoverCard } from "../../ui/InteractiveHoverCard";
-import { hoverWidth } from "../../ui/layout";
 import { Pressable } from "../../ui/Pressable";
 import type { Tone } from "../../ui/styles";
 import { LineMark, Txt } from "../../ui/Txt";
@@ -32,9 +31,9 @@ export function LinkedBadge(props: { thread: ThreadView; links: Link[]; label: s
     else if ("key" in link) openIssue(props.thread, link);
     else openPullRequest(props.thread, link);
   };
-  return <InteractiveHoverCard label={props.label} trigger={props.trigger} placement="right" align="start"
+  return <InteractiveHoverCard label={props.label} size="large" trigger={props.trigger} placement="right" align="start"
     delay={200} onPointerPress={() => open(props.links.length === 1 ? props.links[0] : undefined)}>
-    {(close, first) => <View class="gap-0.5 p-1" style={{ width: hoverWidth(320) }}>
+    {(close, first) => <View class="gap-0.5 p-1">
       <Each of={props.links.slice(0, visibleCount)} key={(link) => link.url}>
         {(link) => {
           const item = link();

@@ -10,21 +10,20 @@ import {
 import { failureSlot, pressing, type FailureSlot } from "./failure";
 import { Icon } from "./Icon";
 import type { IconName, MicroIconName } from "./icons";
-import { hoverWidth, isNarrow, popupMargin } from "./layout";
+import { hoverWidth, isNarrow, menuWidths, popupMargin } from "./layout";
 import { boxRadius, boxSize, CapsuleControls, classes, controlRadius, focusRing, floating, InPopover, pressScale, sheetPress, type IconFit } from "./styles";
 import { iconSlot } from "./IconGroup";
 import { popupFade, popupStart } from "./motion";
-import { Tip } from "./Tip";
+import { ClipText, Tip } from "./Tip";
 import { LineMark, Txt } from "./Txt";
 import { noteInput } from "../lib/input";
 import { watch } from "../lib/reactive";
 
-export type MenuWidth = "default" | "wide" | "narrow" | "details" | "compact" | "action" | "scope";
-
-const menuWidths: Record<MenuWidth, number> = { default: 286, wide: 330, narrow: 220, details: 272, compact: 150, action: 300, scope: 417 };
-const popupInset = 6;
+const popupInset = 5;
 const submenuOffset = 4;
-const ruleMargin = 5;
+const ruleMargin = 4;
+
+type Fit = { wide?: boolean; minWidth?: number };
 
 type Span = { x: number; width: number };
 type Rule = { view?: ViewRef; shown: Signal<boolean> };
@@ -113,7 +112,13 @@ function placeLevel(level: Level, bounds: Bounds) {
   level.span.set({ x: bounds.origin.x, width: bounds.size.width });
 }
 
-function LevelBox(props: { level: Level; width?: MenuWidth; span?: number; measure?: boolean; children: JSX.Element }) {
+function fitStyle(fit: Fit) {
+  const most = hoverWidth(menuWidths.max) - 2 * popupInset;
+  if (fit.wide) return { width: most };
+  return { minWidth: Math.min(most, Math.max(menuWidths.min, fit.minWidth ?? 0) - 2 * popupInset), maxWidth: most };
+}
+
+function LevelBox(props: { level: Level; fit?: Fit; measure?: boolean; children: JSX.Element }) {
   let box: ViewRef | undefined;
   return (
     <View
@@ -121,7 +126,7 @@ function LevelBox(props: { level: Level; width?: MenuWidth; span?: number; measu
         box = view;
         props.level.rules.box(view);
       }}
-      style={props.width && !props.level.sheet() ? { width: props.span ? props.span - 2 * popupInset : menuWidths[props.width] } : undefined}
+      style={props.fit && !props.level.sheet() ? fitStyle(props.fit) : undefined}
       onLayout={() => {
         props.level.rules.arrange();
         if (props.measure && box) measureSpan(props.level, box);
@@ -145,7 +150,12 @@ function trackSheet(shown: () => boolean) {
 
 type MenuFailure = { failure: () => FailureSlot | null; claim: () => FailureSlot | null };
 
-const TriggerContext = context<{ label?: string; open: () => boolean } & MenuFailure>({ open: () => false, failure: () => null, claim: () => null });
+const TriggerContext = context<{ label?: string; open: () => boolean; fit: (width: number) => void } & MenuFailure>({
+  open: () => false,
+  fit: () => {},
+  failure: () => null,
+  claim: () => null,
+});
 
 function menuFailure(given: () => FailureSlot | undefined): MenuFailure {
   let own: FailureSlot | null = null;
@@ -160,8 +170,7 @@ export type MenuProps = {
   label: string;
   align?: "start" | "end";
   placement?: "top" | "bottom";
-  width?: MenuWidth;
-  span?: number;
+  wide?: boolean;
   failure?: FailureSlot;
   onOpenChange?: (open: boolean) => void;
   children: JSX.Element;
@@ -174,13 +183,11 @@ export function Menu(props: MenuProps) {
   const open = signal(false);
   const nestedPanel = platform.os === "macos" && InPopover();
   const sheet = () => isNarrow() && !nestedPanel;
-  const span = () => nestedPanel && isNarrow()
-    ? hoverWidth(props.span ?? menuWidths[props.width ?? "default"] + 2 * popupInset)
-    : props.span;
   const level = levelOf(sheet);
+  const trigger = signal(0);
   trackSheet(() => open() && sheet());
   return (
-    <TriggerContext.Provider value={{ label: props.label, open, ...menuFailure(() => props.failure) }}>
+    <TriggerContext.Provider value={{ label: props.label, open, fit: trigger.set, ...menuFailure(() => props.failure) }}>
       <BaseMenu
         presentation={sheet() ? "sheet" : "popover"}
         onOpenChange={(event) => {
@@ -204,7 +211,7 @@ export function Menu(props: MenuProps) {
         grabberClass="mx-auto mt-2 mb-1 h-1 w-[34px] rounded-full bg-line-2"
       >
         <LevelContext.Provider value={level}>
-          <LevelBox level={level} width={props.width ?? "default"} span={span()}>{props.children}</LevelBox>
+          <LevelBox level={level} fit={{ wide: props.wide, minWidth: trigger() }}>{props.children}</LevelBox>
         </LevelContext.Provider>
       </BaseMenu>
     </TriggerContext.Provider>
@@ -224,7 +231,7 @@ export function ContextMenu(props: ContextMenuProps) {
   const open = signal(false);
   const level = levelOf(() => false);
   return (
-    <TriggerContext.Provider value={{ open: () => props.open ?? open(), ...menuFailure(() => props.failure) }}>
+    <TriggerContext.Provider value={{ open: () => props.open ?? open(), fit: () => {}, ...menuFailure(() => props.failure) }}>
       <BaseContextMenu
         open={props.open}
         class={props.anchorPoint !== undefined ? "absolute left-0 top-0" : undefined}
@@ -242,7 +249,7 @@ export function ContextMenu(props: ContextMenuProps) {
         popupStartingClass={popupStart()}
       >
         <LevelContext.Provider value={level}>
-          <LevelBox level={level} width="narrow">{props.children}</LevelBox>
+          <LevelBox level={level} fit={{}}>{props.children}</LevelBox>
         </LevelContext.Provider>
       </BaseContextMenu>
     </TriggerContext.Provider>
@@ -250,6 +257,7 @@ export function ContextMenu(props: ContextMenuProps) {
 }
 
 export const menuTriggerOpen = () => TriggerContext().open();
+export const fitMenuToTrigger = () => TriggerContext().fit;
 
 type MenuTriggerVariant = "picker" | "control" | "inline" | "toolbar" | "context";
 
@@ -424,6 +432,7 @@ export type MenuItemProps = {
   destructive?: boolean;
   closeOnSelect?: boolean;
   description?: string;
+  path?: string;
   hint?: string;
   checked?: boolean;
   checkable?: boolean | "multiple";
@@ -457,15 +466,16 @@ function Lead(props: MenuItemProps) {
   );
 }
 
-function ItemBody(props: MenuItemProps) {
+function ItemBody(props: MenuItemProps & { probe: boolean; onClip: (clipped: boolean) => void }) {
   return (
     <>
-      <View class="flex-1 gap-0.5" tooltip={props.hint ? <Tip label={props.hint} placement="left" /> : undefined}>
-        <Txt tone={props.destructive ? "destructive" : "1"}>{props.label}</Txt>
+      <View class="min-w-0 flex-1 gap-0.5">
+        <ClipText text={props.label} probe={props.probe} tone={props.destructive ? "destructive" : "1"} onClip={props.onClip} />
         <If when={props.description}>{(text) => <Txt size="small" tone="3">{text()}</Txt>}</If>
+        <If when={props.path}>{(path) => <Txt size="small" tone="3" lines={1} middle>{path()}</Txt>}</If>
       </View>
       <If when={props.trailing}>
-        <View class="shrink-0 flex-row items-center gap-1.5 self-center">{props.trailing}</View>
+        <View class="shrink-0 flex-row items-center gap-1.5 self-center pl-2">{props.trailing}</View>
       </If>
       <If when={props.checkable === true || props.checkSlot === true}>
         <View class="w-3 shrink-0 items-center justify-center self-center">
@@ -478,19 +488,18 @@ function ItemBody(props: MenuItemProps) {
   );
 }
 
-const rowLook = "group flex-row gap-2 rounded-(--radius-row) px-[9px] disabled:opacity-40";
+const rowLook = "group flex-row gap-2 rounded-(--radius-row) px-2 disabled:opacity-40";
 
 const popupRow: Record<"start" | "center", string> = {
-  start: "items-start py-1.5 hover:bg-surface-2 focus:bg-surface-2",
-  center: "items-center py-1.5 hover:bg-surface-2 focus:bg-surface-2",
+  start: "min-h-7 items-start py-[5px] hover:bg-surface-2 focus:bg-surface-2",
+  center: "min-h-7 items-center py-[5px] hover:bg-surface-2 focus:bg-surface-2",
 };
 const sheetRow = `min-h-11 items-center py-2 ${sheetPress} ${focusRing}`;
 
-function rowStates(sheet: () => boolean, hidden: () => boolean, align: "start" | "center", compact?: "single" | "described") {
+function rowStates(sheet: () => boolean, hidden: () => boolean, align: "start" | "center", compact?: boolean) {
   return {
     [popupRow[align]]: !sheet() && !compact,
-    "min-h-7 items-center py-1 hover:bg-surface-2 focus:bg-surface-2": !sheet() && compact === "single",
-    "min-h-11 items-center py-[3px] hover:bg-surface-2 focus:bg-surface-2": !sheet() && compact === "described",
+    "min-h-11 items-center py-[3px] hover:bg-surface-2 focus:bg-surface-2": !sheet() && compact === true,
     [sheetRow]: sheet(),
     hidden: hidden(),
   };
@@ -500,10 +509,9 @@ export function MenuItem(props: MenuItemProps) {
   const level = LevelContext();
   const menu = TriggerContext();
   const hidden = covered(level);
-  const compact = () => {
-    if (!props.compact) return undefined;
-    return props.description ? "described" : "single";
-  };
+  const asked = signal(false);
+  const clipped = signal(false);
+  const compact = () => props.compact === true && (props.description ?? props.path) !== undefined;
   const role = () => {
     if (props.checkable === "multiple") return "menuitemcheckbox";
     return props.checkable ? "menuitemradio" : "menuitem";
@@ -522,13 +530,16 @@ export function MenuItem(props: MenuItemProps) {
         else props.onSelect?.();
       }}
       accessibilityLabel={props.label}
-      accessibilityDescription={props.description}
+      accessibilityDescription={props.description ?? props.path}
+      tooltip={props.hint
+        ? <Tip label={props.hint} placement="left" />
+        : <Tip label={props.label} placement="left" shown={[props.label]} clipped={clipped()} onOpenChange={asked.set} />}
       indicatorClass="hidden"
       class={rowLook}
       classList={rowStates(level.sheet, hidden, "start", compact())}
     >
       <Lead {...props} />
-      <ItemBody {...props} />
+      <ItemBody {...props} probe={asked()} onClip={clipped.set} />
     </BaseMenuItem>
   );
 }
@@ -546,8 +557,8 @@ export function MenuSeparator(props: { testID?: string }) {
         level.rules.arrange();
       }}
       onLayout={level.rules.arrange}
-      class="mx-[9px] bg-line-1"
-      classList={{ "my-[5px] h-px": rule.shown(), "my-0 h-0": !rule.shown(), hidden: hidden() }}
+      class="mx-2 bg-line-1"
+      classList={{ "my-1 h-px": rule.shown(), "my-0 h-0": !rule.shown(), hidden: hidden() }}
     />
   );
 }
@@ -555,7 +566,7 @@ export function MenuSeparator(props: { testID?: string }) {
 export function MenuNote(props: { text: string; tone?: "3" | "warning"; leading?: JSX.Element; detail?: string; testID?: string }) {
   const hidden = covered(LevelContext());
   return (
-    <View testID={props.testID} class="flex-row items-center gap-1.5 px-[9px] pt-1.5 pb-1" classList={{ hidden: hidden() }}>
+    <View testID={props.testID} class="flex-row items-center gap-1.5 px-2 pt-1.5 pb-1" classList={{ hidden: hidden() }}>
       <If when={props.leading}>{props.leading}</If>
       <Txt size="small" tone={props.tone ?? "3"} shrink lines={props.tone === "warning" ? undefined : 1}>
         {props.text}
@@ -569,8 +580,6 @@ export type SubMenuProps = {
   label: string;
   icon?: IconName;
   value?: string;
-  width?: MenuWidth;
-  compact?: boolean;
   dot?: boolean;
   testID?: string;
   children: JSX.Element;
@@ -586,7 +595,7 @@ function SubRow(props: SubMenuProps) {
       <Txt lines={1} shrink>
         {props.label}
       </Txt>
-      <View class="min-w-0 flex-1 flex-row justify-end">
+      <View class="min-w-0 flex-1 flex-row justify-end pl-2">
         <If when={props.value}>
           {(value) => (
             <Txt tone="3" lines={1} shrink>
@@ -608,11 +617,9 @@ function SubTrigger(props: SubMenuProps) {
   return (
     <View
       testID={props.testID}
-      class="group flex-row items-center gap-2 rounded-(--radius-row) px-[9px]"
+      class="group flex-row items-center gap-2 rounded-(--radius-row) px-2"
       classList={{
-        "hover:bg-surface-2 focus:bg-surface-2 aria-expanded:bg-surface-2": !sheet(),
-        "py-1.5": !sheet() && !props.compact,
-        "min-h-7 py-1": !sheet() && props.compact === true,
+        "min-h-7 py-[5px] hover:bg-surface-2 focus:bg-surface-2 aria-expanded:bg-surface-2": !sheet(),
         [`min-h-11 py-2 ${sheetPress}`]: sheet(),
       }}
     >
@@ -625,7 +632,7 @@ function SubBack(props: { label: string; sheet: boolean }) {
   return (
     <View
       class="flex-row items-center gap-2"
-      classList={{ [`min-h-11 rounded-(--radius-row) px-[9px] py-2 ${sheetPress}`]: props.sheet }}
+      classList={{ [`min-h-11 rounded-(--radius-row) px-2 py-2 ${sheetPress}`]: props.sheet }}
     >
       <View class="w-4 shrink-0 items-center">
         <Icon name="chevron-left" size={12} tone="3" />
@@ -639,10 +646,10 @@ function SubBack(props: { label: string; sheet: boolean }) {
 
 let nextSubMenu = 0;
 
-function fitsBeside(level: Level, width: MenuWidth): boolean {
+function fitsBeside(level: Level): boolean {
   const span = level.span();
   if (!span) return true;
-  const need = menuWidths[width] + 2 * popupInset + submenuOffset;
+  const need = hoverWidth(menuWidths.max) + submenuOffset;
   const margin = popupMargin();
   return windowSize().width - margin - (span.x + span.width) >= need || span.x - margin >= need;
 }
@@ -667,7 +674,7 @@ function InPlaceSubMenu(props: SubMenuProps & { id: number }) {
         onSelect={() => level.inPlace.set(props.id)}
         indicatorClass="hidden"
         class={rowLook}
-        classList={rowStates(level.sheet, hidden, "center", props.compact ? "single" : undefined)}
+        classList={rowStates(level.sheet, hidden, "center")}
       >
         <SubRow {...props} />
       </BaseMenuItem>
@@ -713,7 +720,7 @@ function CascadeSubMenu(props: SubMenuProps) {
       }}
     >
       <LevelContext.Provider value={inner}>
-        <LevelBox level={inner} width={level.sheet() ? undefined : props.width ?? "narrow"} measure={!level.sheet()}>{props.children}</LevelBox>
+        <LevelBox level={inner} fit={level.sheet() ? undefined : {}} measure={!level.sheet()}>{props.children}</LevelBox>
       </LevelContext.Provider>
     </BaseSubmenu>
   );
@@ -722,7 +729,7 @@ function CascadeSubMenu(props: SubMenuProps) {
 export function SubMenu(props: SubMenuProps) {
   const level = LevelContext();
   const id = ++nextSubMenu;
-  const inPlace = () => !level.sheet() && !fitsBeside(level, props.width ?? "narrow");
+  const inPlace = () => !level.sheet() && !fitsBeside(level);
   return (
     <If when={inPlace()} else={<CascadeSubMenu {...props} />}>
       <InPlaceSubMenu {...props} id={id} />
@@ -733,7 +740,7 @@ export function SubMenu(props: SubMenuProps) {
 export function MenuHeader(props: { label: string; action?: string; testID?: string; onAction?: () => void }) {
   const hidden = covered(LevelContext());
   return (
-    <View class="h-7 flex-row items-center pl-[9px] pr-1" classList={{ hidden: hidden() }}>
+    <View class="h-7 flex-row items-center pl-2 pr-1" classList={{ hidden: hidden() }}>
       <Txt size="small" tone="3" grow>
         {props.label}
       </Txt>

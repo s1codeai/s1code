@@ -77,7 +77,6 @@ function NarrowActions(props: { thread: ThreadView; foldable: boolean }) {
   return (
     <Menu
       label={t("thread.more")}
-      width="narrow"
       failure={threadFailure(props.thread)}
       trigger={<MenuIconTrigger icon="more" variant="row" testID={`thread-more-${props.thread.threadId}`} />}
     >
@@ -257,7 +256,7 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
         trigger={
           <HoverCard
             dense
-            width={316}
+            size="large"
             content={() => <ThreadHint thread={props.thread} plan={plan()} subthreads={props.subthreads} />}
             open={cardOpen() && !menuOpen()}
             onOpenChange={(open) => cardOpen.set(open)}

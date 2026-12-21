@@ -201,7 +201,7 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   await checkTrigger("Short checks list").hover();
   await expect(popover.getByText("Check 1", { exact: true })).toBeVisible();
   expect((await popover.boundingBox())!.height).toBeLessThan(190);
-  expect((await popover.boundingBox())!.width).toBeCloseTo(320, 0);
+  expect((await popover.boundingBox())!.width).toBeCloseTo(320 - 2, 0);
   await popover.hover();
   await expect(popover).toBeVisible();
   await page.keyboard.press("Escape");

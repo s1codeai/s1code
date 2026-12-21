@@ -17,7 +17,7 @@ import { dialogShown } from "../../ui/Dialog";
 import { Sheet } from "../../ui/Sheet";
 import { TitleBarClearance } from "../../ui/TitleBar";
 import { scrollEdges } from "../../ui/scrollEdges";
-import { raised, type Tone } from "../../ui/styles";
+import { floating, type Tone } from "../../ui/styles";
 import { Float } from "../../ui/motion";
 import { Txt } from "../../ui/Txt";
 import { crewStatus } from "./AgentCrew";
@@ -66,8 +66,8 @@ function Card(props: { thread: ThreadView; kind: ToolPanel; crew: Badge & { coun
   const edges = scrollEdges();
   return (
     <View testID="details-panel" class="min-h-0 overflow-hidden"
-      classList={{ [`w-[276px] rounded-(--radius-card) shadow-lg ${raised}`]: !isNarrow() }}
-      style={{ maxHeight: props.maxHeight }} onLayout={({ bounds }) => props.onSize(bounds.size.height)}>
+      classList={{ [`rounded-(--radius-card) shadow-lg ${floating}`]: !isNarrow() }}
+      style={{ width: isNarrow() ? undefined : PANEL_WIDTH, maxHeight: props.maxHeight }} onLayout={({ bounds }) => props.onSize(bounds.size.height)}>
       <View class="h-[38px] shrink-0 flex-row items-center gap-1.5 px-3">
         <Txt weight="semibold" lines={1}>{toolLabel(props.kind, props.thread)}</Txt>
         <View class="min-w-0 flex-1">
@@ -280,7 +280,7 @@ export function ThreadTools(props: { thread: ThreadView; width: number; workbenc
                   </View>
                 </If>
                 <If when={expanded()}>
-                  <View testID="tools-surface" class={`overflow-hidden rounded-(--radius-card) shadow-md ${raised}`}
+                  <View testID="tools-surface" class={`overflow-hidden rounded-(--radius-card) shadow-lg ${floating}`}
                     style={{ width: PANEL_WIDTH, maxHeight: height() }}>
                     <ToolsPanel state={state} maxHeight={height() - 2} />
                   </View>

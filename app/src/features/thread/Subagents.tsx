@@ -140,7 +140,7 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
   );
   return (
     <If when={!isNarrow()} else={row()}>
-      <HoverCard dense width={316} placement="bottom" open={hint()} onOpenChange={(open) => hint.set(open)} trigger={row()}
+      <HoverCard dense size="large" placement="bottom" open={hint()} onOpenChange={(open) => hint.set(open)} trigger={row()}
         content={() => (
           <SubagentHint title={title()} status={label().text} tone={statusTone()} live={phase() !== "settled"}
             since={child()?.createdAt ?? props.value?.createdAt} agent={agentId()} envId={envId()} model={model()} task={task()} />

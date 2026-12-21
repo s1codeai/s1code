@@ -182,7 +182,7 @@ export function BackgroundStatus(props: { askedFor?: string }) {
     <>
       <If when={entries().length > 0 || stopped.value()}>
         <View class="min-w-0 max-w-[240px] shrink flex-row">
-          <Popover open={listed()} placement="top" margin={popoverMargin()} onOpenChange={(next) => listed.set(next && entries().length > 0)} trigger={
+          <Popover open={listed()} placement="top" size="medium" margin={popoverMargin()} onOpenChange={(next) => listed.set(next && entries().length > 0)} trigger={
             <View testID="background-work" accessibilityLabel={t("background.dialogTitle")} accessibilityHint={label()}
               class={`hover:bg-surface-2 ${contextTriggerFrame(true)}`}>
               <Swap value={`${mark()}\n${label()}`} identity={thread()?.threadId} class="min-w-0 shrink flex-row items-center gap-1.5">
@@ -200,7 +200,7 @@ export function BackgroundStatus(props: { askedFor?: string }) {
               </If>
             </View>
           }>
-            <View class="w-[300px]" testID="background-work-list">
+            <View testID="background-work-list">
               <View class="gap-px p-1">
                 <Each of={entries()} key={(entry) => entry.id}>
                   {(entry) => <EntryRow entry={entry()} agent={agent()} live={live()} onPress={() => open(entry())} />}

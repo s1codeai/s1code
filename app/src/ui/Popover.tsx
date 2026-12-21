@@ -1,7 +1,7 @@
 import { signal, windowSize, type JSX, type ViewRef } from "nsh";
 import { Popover as BasePopover } from "nsh/base";
 import { latest, watch } from "../lib/reactive";
-import { popupMargin } from "./layout";
+import { panelWidth, popupMargin, type PanelSize } from "./layout";
 import { floating, InPopover } from "./styles";
 import { popupFade, popupStart } from "./motion";
 
@@ -43,6 +43,7 @@ export type PopoverProps = {
   offset?: number;
   margin?: number;
   soft?: boolean;
+  size?: PanelSize;
   children: JSX.Element;
   onOpenChange: (open: boolean) => void;
   onClose?: () => void;
@@ -61,6 +62,7 @@ export function Popover(props: PopoverProps) {
       trigger={props.trigger}
       anchor={props.anchor}
       popupClass={`overflow-hidden ${props.soft ? "rounded-(--radius-dock)" : "rounded-(--radius-card)"} ${floating} shadow-lg ${popupFade}`}
+      popupStyle={props.size ? { width: panelWidth(props.size) } : undefined}
       popupStartingClass={popupStart()}
     >
       <InPopover.Provider value={true}>{props.children}</InPopover.Provider>

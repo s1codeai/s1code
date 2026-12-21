@@ -65,7 +65,6 @@ const fill = (open: boolean) => open ? "bg-surface-2" : "hover:bg-surface-2";
 
 export function SplitRow(props: SplitRowProps) {
   const open = signal(false);
-  const width = signal(0);
   const look = () => splitShapes[props.layout ?? "button"];
   const row = () => props.layout === "row";
   const changeOpen = (next: boolean) => {
@@ -83,8 +82,7 @@ export function SplitRow(props: SplitRowProps) {
     return props.success ? "success" : look().iconTone;
   };
   return (
-    <View class={`group flex-row items-center ${look().frame} ${row() ? fill(open()) : ""}`}
-      onLayout={row() ? ({ bounds }) => width.set(bounds.size.width) : undefined}>
+    <View class={`group flex-row items-center ${look().frame} ${row() ? fill(open()) : ""}`}>
       <Pressable
         shape={look().primary}
         keepDisabledOpacity={props.busy || props.success || props.steady}
@@ -111,7 +109,7 @@ export function SplitRow(props: SplitRowProps) {
       <If when={!props.menuHidden}>
         <View class={`h-4 w-px shrink-0 bg-line-1 ${row() && open() ? "" : look().divider}`} />
         <If when={props.menuDisabled && !open()} else={
-          <Menu label={props.menuLabel} align="end" span={row() ? width() : undefined} onOpenChange={changeOpen}
+          <Menu label={props.menuLabel} align="end" onOpenChange={changeOpen}
             trigger={
               <View testID={props.triggerTestID} accessibilityLabel={props.menuLabel} tooltip={menuTip()}
                 class={`shrink-0 ${look().trigger} ${focusRing}`}>

@@ -109,7 +109,7 @@ function AppUpdateButton() {
   };
   return (
     <>
-      <Popover open={shown()} onOpenChange={shown.set} placement={fit().placement} align="end" trigger={
+      <Popover open={shown()} onOpenChange={shown.set} placement={fit().placement} align="end" size="large" trigger={
         <IconButton opensPopup buttonRef={room.ref} testID="about-update-details" icon="info" label={t("updates.details")} selected={shown()} tip={shown() ? false : undefined} tooltip={preview()} />
       }>
         <UpdateDetails close={() => shown.set(false)} height={fit().height} />

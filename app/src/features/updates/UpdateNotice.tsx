@@ -6,7 +6,6 @@ import { LOCAL } from "../../store/session";
 import { checkUpdates, updateBusy, updates } from "../../store/updates";
 import { Button } from "../../ui/Button";
 import { Chip } from "../../ui/Chip";
-import { hoverWidth } from "../../ui/layout";
 import { errorStatus, StatusLine } from "../../ui/Status";
 import { Txt } from "../../ui/Txt";
 import { ManualAppUpdate, UpdatePlan } from "./dialog";
@@ -35,7 +34,7 @@ export function UpdateNotice(props: { close: () => void; first: (button: ViewRef
   const skipped = computed(() => updates().machines.filter((row) =>
     (row.skip && !(row.envId === LOCAL && updates().appCanInstall)) || row.agents.some((agent) => agent.latest && !agent.oneClick)));
   return (
-    <View class="gap-3 p-3.5" style={{ width: hoverWidth(320), maxHeight: props.height }} testID="updates-notice-popover">
+    <View class="gap-3 p-3.5" style={{ maxHeight: props.height }} testID="updates-notice-popover">
       <If when={checkingUpdates()} else={<UpdateHeading />}>
         <Txt weight="semibold">{t("updates.checking")}</Txt>
       </If>

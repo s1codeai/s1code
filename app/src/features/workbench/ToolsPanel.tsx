@@ -30,8 +30,9 @@ import {
   type Direct, type Tool, type ToolsState,
 } from "./toolParts";
 import { scrollbarTheme } from "../../ui/scrollbar";
+import { panelWidths } from "../../ui/layout";
 
-export const PANEL_WIDTH = 300;
+export const PANEL_WIDTH = panelWidths.medium;
 
 export type Density = "full" | "compact" | "essential";
 

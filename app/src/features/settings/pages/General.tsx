@@ -84,7 +84,7 @@ export function GeneralPage() {
           save={(value) => setPref("timeFormat", value)}
         />
         <Row entry={rows.navigationEntries} description={t("settings.navigationEntriesHint")}>
-          <Menu label={t("settings.navigationEntries")} width="narrow" align="end"
+          <Menu label={t("settings.navigationEntries")} align="end"
             trigger={<SelectTrigger text={t("settings.navigationEntriesCount", { count: hiddenNavigationEntries().includes("review") ? 0 : 1 })}
               testID="setting-navigation-entries" />}>
             <MenuItem label={t("nav.review")} icon="check-circle" checkable checked={!hiddenNavigationEntries().includes("review")}
