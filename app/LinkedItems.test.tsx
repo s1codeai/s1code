@@ -51,6 +51,7 @@ test("one PR goes to detail, a mixed pair goes to the linked list and retains th
   await app.waitFor("id:details-linked-summary");
   await app.press("id:details-all-links");
   await app.waitFor("id:linked-items >> text:Reject empty keys");
+  await app.waitFor("id:linked-issue-state-open");
   expect(app.layout("id:linked-items >> text:Repair parser")!.y).toBeLessThan(app.layout("id:linked-items >> text:Reject empty keys")!.y);
   await app.hover("id:linked-issue-3");
   await app.press("id:linked-options-issue-s1-test/demo-3");

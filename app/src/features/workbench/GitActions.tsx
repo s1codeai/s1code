@@ -102,14 +102,6 @@ function PushOutputDialog(props: { git: GitActionsState; open: boolean; onOpenCh
   );
 }
 
-const diffActionLabels = () => [
-  ...Object.values(quickActions).map((action) => action.label()),
-  ...Object.values(phaseLabels).map((label) => label()),
-  t("git.action.loading"), t("git.progress.pulling"), t("git.action.prCreated"), t("git.action.prExisting"),
-  t("git.action.committed"), t("git.action.committedAndPushed"), t("git.action.pushed"),
-  t("git.action.pulled"), t("git.action.pullUpToDate"), t("git.action.initializing"),
-];
-
 export function GitActionButton(props: {
   controls: GitControls; scope: "changes" | "tools"; layout?: SplitLayout; more?: JSX.Element; disabled?: boolean; compact?: boolean;
 }) {
@@ -121,10 +113,15 @@ export function GitActionButton(props: {
   const pending = () => Boolean(running() || git.activeProgress());
   const diffPane = props.scope === "changes";
   const row = () => props.layout === "row" || props.layout === "next";
+  const step = () => {
+    const label = git.activeProgress()?.label;
+    return label ? phaseLabels[label]() : undefined;
+  };
   const title = () => {
-    const step = git.activeProgress()?.label;
-    if (step) return phaseLabels[step]();
     const action = running();
+    if (diffPane) return action ? quickActions[action].label() : quick().label();
+    const phase = step();
+    if (phase) return phase;
     if (action) {
       return action === "pull" ? t("git.progress.pulling") : quickActions[action].label();
     }
@@ -135,7 +132,8 @@ export function GitActionButton(props: {
   const id = (name: string) => `${props.scope}-git-${name}`;
   const hint = () => {
     if (!isOnline(thread().envId)) return t("failure.disconnected");
-    if (pending()) return undefined;
+    if (pending()) return diffPane ? step() ?? (running() === "pull" ? t("git.progress.pulling") : undefined) : undefined;
+    if (diffPane && git.success()) return [git.success()?.title(), result()].filter(Boolean).join(". ");
     if (git.busy()) return t("git.action.busy");
     if (refused()) return refused();
     if (git.success()) return result();
@@ -177,7 +175,7 @@ export function GitActionButton(props: {
     <>
       <If when={initTarget()}>
         <If when={row()} else={
-          <Button icon={quick().icon} variant="outline" testID={id("action-initialize")} disabled={props.disabled || initializeGit.busy()} labels={diffPane ? diffActionLabels() : undefined} label={initLabel()} onPress={initialize} />
+          <Button icon={quick().icon} variant="outline" testID={id("action-initialize")} disabled={props.disabled || initializeGit.busy()} labels={diffPane ? [quick().label(), t("git.action.initializing")] : undefined} label={initLabel()} onPress={initialize} />
         }>
           <SplitRow layout={props.layout} icon={quick().icon} label={initLabel()} testID={id("action-initialize")} disabled={initializeGit.busy()}
             busy={initializeGit.busy()} menuLabel={menuLabel()} menuHidden={props.more === undefined} onPress={initialize}>{props.more ?? null}</SplitRow>
@@ -196,7 +194,7 @@ export function GitActionButton(props: {
             layout={props.layout}
             icon={git.success() ? "check" : quick().icon}
             label={title()}
-            labels={diffPane ? diffActionLabels() : undefined}
+            labels={diffPane ? [title()] : undefined}
             compact={props.compact}
             detail={<If when={!diffPane && running() && git.elapsed() > 0}>
               <Txt size="small" tone="3" tabular>{t("git.action.elapsed", { seconds: git.elapsed() })}</Txt>

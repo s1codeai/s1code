@@ -1,4 +1,4 @@
-import { computed, openUrl, Scroll, untracked, View, type JSX } from "nsh";
+import { computed, openUrl, Scroll, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { progressiveResource } from "../../lib/snapshot";
 import { task } from "../../lib/reactive";
@@ -29,6 +29,7 @@ import { pullRequestReadKey } from "./PullRequestPanel";
 type Link = ThreadIssueView | PullRequestView;
 type PullRead = { panel?: PullRequestPanelView; failure?: PullRequestPanelLoad; staleSince: number | null };
 type Pulls = { thread: string; reads: Map<string, PullRead> };
+type Details = { thread: string; issues: Map<string, IssueLoad> };
 
 const sources: Record<NonNullable<Link["source"]>, () => string> = {
   manual: () => t("review.linkManual"),
@@ -37,6 +38,24 @@ const sources: Record<NonNullable<Link["source"]>, () => string> = {
   stack: () => t("review.linkStack"),
   stackDismissed: () => t("review.dismissedStack"),
 };
+
+const stackedOn = (below: PullRequestView | undefined, pr: PullRequestView) =>
+  below?.stackDepth != null && pr.stackDepth != null && below.stackDepth + 1 === pr.stackDepth;
+
+function baseFirst(prs: readonly PullRequestView[]) {
+  const rows: PullRequestView[] = [];
+  let chain: PullRequestView[] = [];
+  for (const pr of prs) {
+    const above = chain.at(-1);
+    if (above && stackedOn(pr, above)) chain.push(pr);
+    else {
+      rows.push(...chain.reverse());
+      chain = [pr];
+    }
+  }
+  rows.push(...chain.reverse());
+  return rows;
+}
 
 const sourceOf = (link: Link) => link.source ? sources[link.source]() : undefined;
 
@@ -127,6 +146,7 @@ function IssueRow(props: { thread: ThreadView; issue: ThreadIssueView; data?: Is
   return (
     <LinkRow
       testID={`linked-issue-${props.issue.key.key}`}
+      markID={`linked-issue-state-${state()?.category ?? "unknown"}`}
       icon={look().icon}
       tone={look().tone}
       reference={props.issue.displayKey}
@@ -177,10 +197,10 @@ export function LinkedItemsPanel(props: { thread: ThreadView }) {
   const online = () => isOnline(props.thread.envId);
   const pullQuery = computed(() => online() && props.thread.pullRequests.length > 0
     ? JSON.stringify(props.thread.pullRequests.map((pr) => pullRequestReadKey({ thread: props.thread, pr }))) : null);
-  const pullDetails = progressiveResource<Pulls>(pullQuery, async (_key, info, show): Promise<Pulls> => {
+  let lastPulls: Pulls | undefined;
+  const pullDetails = progressiveResource<Pulls>(pullQuery, async (_key, info, show) => {
     const thread = props.thread;
-    const before: Pulls | undefined = untracked(pullDetails);
-    const pulls = new Map(before?.thread === threadKey(thread) ? before.reads : []);
+    const pulls = new Map(lastPulls?.thread === threadKey(thread) ? lastPulls.reads : []);
     let left = thread.pullRequests.length;
     await Promise.all(thread.pullRequests.map(async (pr) => {
       const cacheKey = pullRequestReadKey({ thread, pr });
@@ -195,15 +215,15 @@ export function LinkedItemsPanel(props: { thread: ThreadView }) {
       left -= 1;
       if (left > 0) show({ thread: threadKey(thread), reads: new Map(pulls) });
     }));
-    return { thread: threadKey(thread), reads: pulls };
+    lastPulls = { thread: threadKey(thread), reads: pulls };
+    return lastPulls;
   });
   const query = computed(() => online() && props.thread.issues.length > 0
     ? JSON.stringify([threadKey(props.thread), props.thread.issues.map((issue) => issue.url)]) : null);
-  type Details = { thread: string; issues: Map<string, IssueLoad> };
-  const issueDetails = progressiveResource<Details>(query, async (_key, info, show): Promise<Details> => {
+  let lastIssues: Details | undefined;
+  const issueDetails = progressiveResource<Details>(query, async (_key, info, show) => {
     const thread = props.thread;
-    const before: Details | undefined = untracked(issueDetails);
-    const issues = new Map<string, IssueLoad>(before?.thread === threadKey(thread) ? before.issues : []);
+    const issues = new Map<string, IssueLoad>(lastIssues?.thread === threadKey(thread) ? lastIssues.issues : []);
     let left = thread.issues.length;
     await Promise.all(thread.issues.map(async (issue) => {
       const cacheKey = issueReadKey({ thread, issue });
@@ -215,7 +235,8 @@ export function LinkedItemsPanel(props: { thread: ThreadView }) {
       left -= 1;
       if (left > 0) show({ thread: threadKey(thread), issues: new Map(issues) });
     }));
-    return { thread: threadKey(thread), issues };
+    lastIssues = { thread: threadKey(thread), issues };
+    return lastIssues;
   });
   const currentIssues = () => {
     const result = issueDetails();
@@ -235,6 +256,7 @@ export function LinkedItemsPanel(props: { thread: ThreadView }) {
     if (pullQuery()) void pullDetails.refetch();
     if (query()) void issueDetails.refetch();
   };
+  const pulls = computed(() => baseFirst(props.thread.pullRequests));
   const repositories = () => new Set(props.thread.pullRequests.map((pr) => `${pr.host}/${pr.repository}`)).size > 1;
   const empty = () => props.thread.pullRequests.length === 0 && props.thread.issues.length === 0;
   const canManage = () => canManageLinks(props.thread);
@@ -248,10 +270,10 @@ export function LinkedItemsPanel(props: { thread: ThreadView }) {
               offline={!online()} onPress={refresh} />
           </If>} />
         <If when={props.thread.pullRequests.length} else={<Note text={t("linked.noPullRequests")} testID={empty() ? "linked-items-empty" : undefined} />}>
-          <Each of={props.thread.pullRequests} key={(pr) => pr.url}>
-            {(pr) => (
+          <Each of={pulls()} key={(pr) => pr.url}>
+            {(pr, index) => (
               <PullRow thread={props.thread} pr={pr()} repository={repositories()} read={currentPulls()?.get(pr().url)}
-                rail={(pr().stackDepth ?? 0) > 0} />
+                rail={stackedOn(pulls()[index() - 1], pr())} />
             )}
           </Each>
         </If>

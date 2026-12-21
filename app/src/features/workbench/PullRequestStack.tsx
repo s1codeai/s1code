@@ -64,9 +64,11 @@ export function StackRow(props: { layer: PullRequestStackLayerView; active: bool
 
 export function StackHead(props: { stack: PullRequestPanelStackView; action?: JSX.Element }) {
   return (
-    <View class="mt-1 h-8 flex-row items-center gap-1.5 pl-3 pr-2" testID="pr-stack-title">
-      <Txt size="small" weight="medium" tone="3">{props.stack.kind === "native" ? t("pr.stackNative") : t("pr.stackDerived")}</Txt>
-      <Txt size="small" tone="4" lines={1} shrink>{t("pr.stackBase", { base: props.stack.base })}</Txt>
+    <View class="h-8 flex-row items-center gap-1.5 pl-3 pr-2" testID="pr-stack-title">
+      <If when={props.stack.kind === "derived"}>
+        <Txt size="small" weight="medium" tone="3">{t("pr.stackDerived")}</Txt>
+      </If>
+      <Txt size="small" tone="3" lines={1} shrink>{t("pr.stackBase", { base: props.stack.base })}</Txt>
       <View class="flex-1" />
       {props.action}
     </View>

@@ -8255,16 +8255,12 @@ pr.confirmMerge:
   en: "Confirm merge"
   zh-CN: "确认合并"
 
-pr.stackNative:
-  en: "Stack"
-  zh-CN: "栈"
-
 pr.stackDerived:
   en: "Branch chain"
   zh-CN: "分支链"
 
 pr.stackBase:
-  en: "on %{base}"
+  en: "Based on %{base}"
   zh-CN: "基于 %{base}"
 
 pr.mergeStack:

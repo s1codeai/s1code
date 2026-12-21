@@ -23,6 +23,7 @@ export type LinkRowProps = {
   rail?: boolean;
   current?: boolean;
   testID?: string;
+  markID?: string;
   onPress: () => void;
 };
 
@@ -40,7 +41,7 @@ export function LinkRow(props: LinkRowProps) {
         tooltip={<Tip label={props.title} detail={props.detail} />}
         leading={(
           <View class="flex-row items-center gap-2">
-            <View class="relative size-4 items-center justify-center">
+            <View class="relative size-4 items-center justify-center" testID={props.markID}>
               <If when={props.rail}>
                 <View class="absolute -top-3 left-[7.5px] h-3 w-px bg-line-2" />
               </If>
