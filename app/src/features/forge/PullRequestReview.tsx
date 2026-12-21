@@ -641,7 +641,7 @@ function ReviewComposer(props: {
   </View>;
 }
 
-export function ReviewHandoff(props: { handoff?: Handoff; inThread?: boolean; canRepair: boolean; onRepair: () => void }) {
+export function ReviewHandoff(props: { handoff?: Handoff; canRepair: boolean; onRepair: () => void }) {
   return <If when={props.handoff}>
     <SubMenu label={t("pr.askInChat")} testID="pr-ask-in-chat">
       <MenuItem label={t("pr.askQuestion")} testID="pr-add-to-chat" onSelect={() => props.handoff?.("")} />

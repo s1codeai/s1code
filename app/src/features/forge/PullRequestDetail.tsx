@@ -248,7 +248,7 @@ export function PullRequestDetail(props: DetailProps) {
   const readKey = computed(() => key() ? JSON.stringify([key(), activityRevision(), panel()?.headSha]) : null);
   const writer = useGuideWriter(props, readKey, () => tab() === "guide");
   const pinned = signal<string | null>(null);
-  const codeKey = computed(() => pinned() ? JSON.stringify([identity(), pinned()]) : null);
+  const codeKey = computed(() => pinned() ? JSON.stringify([identity(), pinned(), panel()?.baseBranch]) : null);
   const activityKey = computed(() => online() ? JSON.stringify([identity(), generation()]) : null);
   const rejected = signal(false);
   const loadHead = signal(false);
