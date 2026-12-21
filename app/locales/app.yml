@@ -3809,6 +3809,10 @@ diff.scope.noCommits:
   en: "No commits since the base"
   zh-CN: "基准之后没有提交"
 
+diff.scopeFallback:
+  en: "Comparison unavailable"
+  zh-CN: "原对比范围不可用"
+
 diff.against:
   en: "vs"
   zh-CN: "对比"
@@ -3822,20 +3826,24 @@ diff.auto:
   zh-CN: "自动"
 
 diff.options:
-  en: "Display options"
-  zh-CN: "显示选项"
+  en: "View options"
+  zh-CN: "视图选项"
 
 diff.layout:
   en: "Layout"
   zh-CN: "布局"
 
 diff.stacked:
-  en: "Stacked"
-  zh-CN: "上下"
+  en: "Unified"
+  zh-CN: "统一视图"
 
 diff.split:
   en: "Side by side"
   zh-CN: "左右"
+
+diff.splitNeedsWidth:
+  en: "Split needs 720 px"
+  zh-CN: "左右对比需要 720 px"
 
 diff.ignoreWhitespace:
   en: "Ignore whitespace"
@@ -3885,6 +3893,26 @@ diff.hideTree:
   en: "Hide file tree"
   zh-CN: "隐藏文件树"
 
+diff.unchangedLines.one:
+  en: "%{count} unchanged line"
+  zh-CN: "%{count} 行未改动"
+
+diff.unchangedLines.other:
+  en: "%{count} unchanged lines"
+  zh-CN: "%{count} 行未改动"
+
+diff.hunkSeparator:
+  en: "⋯"
+  zh-CN: "⋯"
+
+diff.files.one:
+  en: "%{count} file"
+  zh-CN: "%{count} 个文件"
+
+diff.files.other:
+  en: "%{count} files"
+  zh-CN: "%{count} 个文件"
+
 diff.expandFile:
   en: "Expand file"
   zh-CN: "展开文件"
@@ -3908,6 +3936,10 @@ diff.notRepo:
 diff.unavailable:
   en: "Couldn't load the diff"
   zh-CN: "无法加载差异"
+
+diff.missingCheckpoint:
+  en: "The checkpoint for this comparison is missing."
+  zh-CN: "此对比所需的检查点缺失。"
 
 diff.loading:
   en: "Loading diff…"
@@ -7789,8 +7821,8 @@ settings.diffs.layout:
   zh-CN: "差异布局"
 
 settings.diffs.layoutHint:
-  en: "Stacked or side by side; the diff toolbar changes it too"
-  zh-CN: "上下或左右排列，也可以在差异工具栏切换"
+  en: "Unified or side by side. You can change it in the diff toolbar."
+  zh-CN: "统一视图或左右对比，也可以在差异工具栏切换。"
 
 settings.diffs.ignoreWhitespace:
   en: "Hide whitespace changes"
@@ -7805,12 +7837,12 @@ settings.diffs.filesCollapsed:
   zh-CN: "差异文件默认状态"
 
 settings.diffs.filesCollapsedHint:
-  en: "Whether files start collapsed or expanded in a diff"
-  zh-CN: "打开差异时，文件默认折叠还是展开"
+  en: "Automatic opens up to three files, or the first file in a larger diff"
+  zh-CN: "自动模式展开不超过三个文件的差异，文件更多时仅展开第一个"
 
-settings.diffs.collapsed:
-  en: "Collapsed"
-  zh-CN: "折叠"
+settings.diffs.automatic:
+  en: "Automatic"
+  zh-CN: "自动"
 
 settings.diffs.expanded:
   en: "Expanded"

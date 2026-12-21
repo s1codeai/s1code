@@ -27,7 +27,7 @@ test("Refresh in the Diff panel picks up a commit made outside the app", async (
   git(root, "push", "--quiet", "origin", "HEAD");
 });
 
-test("changing diff scope hides the previous patch and a failed load can be retried", async ({ page, baseURL }) => {
+test("changing diff scope keeps the previous patch through a failed refresh", async ({ page, baseURL }) => {
   const failure = Promise.withResolvers<() => void>();
   await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
     const server = route.connectToServer();
@@ -59,11 +59,13 @@ test("changing diff scope hides the previous patch and a failed load can be retr
     await id("diff-scope-trigger").click();
     await id("diff-scope-uncommitted").click();
     const fail = await failure.promise;
-    await expect(id("workbench-diff")).toHaveCount(0);
-    await expect(id("diff-loading")).toBeVisible();
+    await expect(id("workbench-diff")).toBeVisible();
+    await expect(id("diff-loading")).toHaveCount(0);
     fail();
-    await expect(id("diff-error")).toBeVisible();
-    await id("diff-retry").click();
+    await expect(id("diff-refresh-note")).toBeVisible();
+    await expect(id("workbench-diff")).toBeVisible();
+    await id("diff-refresh").click();
+    await expect(id("diff-refresh-note")).toHaveCount(0);
     await expect(id("workbench-diff")).toBeVisible();
   } finally {
     await unlink(path);
@@ -71,7 +73,7 @@ test("changing diff scope hides the previous patch and a failed load can be retr
   }
 });
 
-test("diff preferences update an open panel and the layout persists", async ({ page, baseURL }) => {
+test("diff options default to an expanded small diff and gate split on pane width", async ({ page, baseURL }) => {
   const origin = baseURL ?? "";
   const id = (name: string) => page.getByTestId(name);
   const apply = async (diff: object) => expect((await call(origin, "settings.update", { diff })).ok).toBe(true);
@@ -86,20 +88,33 @@ test("diff preferences update an open panel and the layout persists", async ({ p
     await id("nav-settings").click();
     await id("settings-search").getByRole("textbox").fill("default diff file state");
     await id("settings-result-settings.diffs.filesCollapsed").click();
-    await expect(id("setting-diff-file-state")).toHaveText("Collapsed");
+    await expect(id("setting-diff-file-state")).toHaveText("Automatic");
     await id("settings-back").click();
     await id("toggle-workbench").click();
     await id("launch-changes").click();
-    await expect(id("diff-layout-stacked")).toBeVisible();
-    await expect(id("diff-options-trigger")).toHaveCount(0);
-    await expect(id("diff-collapse-all")).toHaveAccessibleName("Expand all files");
-    await expect(line).toHaveCount(0);
-
+    await expect(line).toBeVisible();
+    const header = id(`diff-file-${path.slice(root.length + 1)}`);
+    expect((await header.boundingBox())?.height).toBe(28);
+    await id("diff-options-trigger").click();
+    await expect(id("diff-layout-split")).toBeDisabled();
+    await expect(id("diff-layout-split")).toHaveAccessibleName("Split needs 720 px");
+    await page.keyboard.press("Escape");
     await apply({ layout: "split", files_collapsed: false });
     await expect(line).toBeVisible();
-    await expect(id("diff-layout-split")).toHaveAttribute("aria-selected", "true");
+    await id("diff-options-trigger").click();
+    await expect(id("diff-layout-stacked")).toHaveAttribute("aria-checked", "true");
+    await page.keyboard.press("Escape");
+    const codeWidth = (await id("workbench-diff").boundingBox())?.width;
+    await id("diff-tree-toggle").click();
+    await expect(id("diff-tree-overlay")).toBeVisible();
+    expect((await id("workbench-diff").boundingBox())?.width).toBe(codeWidth);
+    await id("maximize-workbench").click();
+    await expect(id("diff-tree-overlay")).toHaveCount(0);
+    await expect(id("diff-tree")).toBeVisible();
+    await id("diff-options-trigger").click();
+    await expect(id("diff-layout-split")).toHaveAttribute("aria-checked", "true");
     await id("diff-layout-stacked").click();
-    await expect(id("diff-layout-stacked")).toHaveAttribute("aria-selected", "true");
+    await expect(id("diff-layout-stacked")).toHaveAttribute("aria-checked", "true");
     const saved = await call<{ diff?: { layout: string; files_collapsed: boolean } }>(origin, "settings.get");
     expect(saved.result?.diff).toMatchObject({ layout: "stacked", files_collapsed: false });
   } finally {
@@ -109,7 +124,7 @@ test("diff preferences update an open panel and the layout persists", async ({ p
   }
 });
 
-test("Pull names a refusal beside its button, then reports an update and a synchronized branch", async ({ page, baseURL }) => {
+test("Pull reports refusal and success on the action button at a fixed width", async ({ page, baseURL }) => {
   const origin = baseURL ?? "";
   let refuse = true;
   await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
@@ -132,14 +147,16 @@ test("Pull names a refusal beside its button, then reports an update and a synch
   await page.getByTestId("details-changes").click();
   await page.getByTestId("toggle-workbench").click();
   const primary = page.getByTestId("changes-git-action-primary");
-  await expect(primary).toHaveText("Pull");
+  await expect(primary).toHaveAccessibleName("Pull");
+  const width = (await primary.boundingBox())?.width;
   await primary.click();
-  await expect(page.getByTestId("changes-git-refused")).toContainText("The host is busy");
-  await expect(primary).toHaveText("Pull");
+  await expect(primary).toHaveAccessibleDescription("The host is busy. Try again in a moment.");
+  expect((await primary.boundingBox())?.width).toBe(width);
   await primary.click();
-  await expect(primary.getByText("Pulled", { exact: true })).toBeVisible();
+  await expect(primary).toHaveAccessibleName("Pulled");
   await expect(page.getByTestId("changes-git-refused")).toHaveCount(0);
-  await expect(page.getByTestId("changes-git-result")).toContainText("Updated main from");
+  await expect(page.getByTestId("changes-git-result")).toHaveCount(0);
+  expect((await primary.boundingBox())?.width).toBe(width);
 
   const settings = await call(origin, "settings.update", { automatic_git_fetch_interval: 0 });
   expect(settings.ok).toBe(true);
@@ -147,9 +164,9 @@ test("Pull names a refusal beside its button, then reports an update and a synch
     const stale = git(root, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Stale remote-tracking commit");
     git(root, "update-ref", "refs/remotes/origin/main", stale);
     await page.reload();
-    await expect(primary).toHaveText("Pull");
+    await expect(primary).toHaveAccessibleName("Pull");
     await primary.click();
-    await expect(primary).toHaveText("Already up to date");
+    await expect(primary).toHaveAccessibleName("Already up to date");
   } finally {
     const restored = await call(origin, "settings.update", { automatic_git_fetch_interval: 30000 });
     expect(restored.ok).toBe(true);
@@ -344,7 +361,9 @@ test("a branch list in Changes works while commits are still on the way", async 
   await openSeededThread(page);
   await page.getByTestId("toggle-workbench").click();
   await page.getByTestId("launch-changes").click();
+  await page.getByTestId("diff-scope-trigger").click();
   await waiting.promise;
+  await page.keyboard.press("Escape");
   await page.getByTestId("diff-base-trigger").click();
   await expect(page.getByText("independent-branch", { exact: true })).toBeVisible();
 });
@@ -455,4 +474,74 @@ test("a branch stays selectable during refresh and a refusal keeps the current c
   finish();
   await expect(page.getByTestId("branch-picker-ref-updated")).toBeVisible();
   await expect(old).toHaveCount(0);
+});
+
+test("Diff reuses cached scopes and keeps large files and collapse state during a failed refresh", async ({ page }) => {
+  const first = Promise.withResolvers<() => void>();
+  const refresh = Promise.withResolvers<() => void>();
+  const back = Promise.withResolvers<() => void>();
+  const makePatch = (path: string, label: string) =>
+    `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-before\n+${label}\n`;
+  const file = (path: string, too_large = false) => ({ path, status: "modified", additions: 1, deletions: 1, too_large });
+  const base = { base_ref: "main", files: [file("src/base.txt"), file("src/large.txt", true)], patch: makePatch("src/base.txt", "Base comparison") };
+  const uncommitted = { files: [file("src/work.txt")], patch: makePatch("src/work.txt", "Working tree comparison") };
+  const expanded = { files: [file("src/large.txt")], patch: makePatch("src/large.txt", "Manually loaded body") };
+  let stage: "first" | "refresh" | "scope" | "back" = "first";
+  let refreshReads = 0;
+  await page.routeWebSocket("**/s1-dev/socket?*", (route) => {
+    const server = route.connectToServer();
+    route.onMessage((data) => {
+      const { id, op, params } = JSON.parse(String(data));
+      if (op !== "git.diff" || params.stat_only) return server.send(data);
+      const reply = (result: object) => route.send(JSON.stringify({ id, ok: true, result }));
+      if (params.path) return reply(expanded);
+      if (params.scope === "uncommitted") return reply(uncommitted);
+      if (stage === "first") return first.resolve(() => reply(base));
+      if (stage === "refresh") {
+        refreshReads++;
+        return refresh.resolve(() => route.send(JSON.stringify({ id, ok: false, error: { code: "request_timeout" } })));
+      }
+      if (stage === "back") return back.resolve(() => reply(base));
+      reply(base);
+    });
+  });
+  await openSeededThread(page);
+  const id = (name: string) => page.getByTestId(name);
+  await id("toggle-workbench").click();
+  await id("launch-changes").click();
+  const finish = await first.promise;
+  await expect(id("diff-loading")).toBeVisible();
+  await expect(id("changes-git-action-primary")).toBeDisabled();
+  finish();
+  const large = page.getByText("Manually loaded body", { exact: true });
+  const baseToggle = id("diff-file-toggle-src/base.txt");
+  await expect(baseToggle).toHaveAccessibleName("Collapse file");
+  await baseToggle.click();
+  await expect(baseToggle).toHaveAccessibleName("Expand file");
+  await id("diff-large-src/large.txt").getByRole("button", { name: "Load diff" }).click();
+  await expect(large).toBeVisible();
+
+  stage = "refresh";
+  await id("diff-refresh").click();
+  const fail = await refresh.promise;
+  await expect(large).toBeVisible();
+  fail();
+  await expect(id("diff-refresh-note")).toBeVisible();
+  expect(refreshReads).toBe(1);
+  await expect(baseToggle).toHaveAccessibleName("Expand file");
+  await expect(large).toBeVisible();
+
+  stage = "scope";
+  await id("diff-scope-trigger").click();
+  await id("diff-scope-uncommitted").click();
+  await expect(id("diff-file-src/work.txt")).toBeVisible();
+  await expect(id("workbench-diff")).toContainText("Working tree comparison");
+  stage = "back";
+  await id("diff-scope-trigger").click();
+  await id("diff-scope-base").click();
+  const revalidate = await back.promise;
+  await expect(baseToggle).toHaveAccessibleName("Expand file");
+  await expect(large).toBeVisible();
+  revalidate();
+  await expect(id("diff-refresh-note")).toHaveCount(0);
 });

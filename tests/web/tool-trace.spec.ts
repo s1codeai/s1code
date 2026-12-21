@@ -695,8 +695,7 @@ test("shift-click in the diff gutter saves both added lines as a single context 
     return { x: pane.x + 43, y: bounds.y + bounds.height / 2 };
   };
   const expand = page.getByTestId("diff-file-toggle-fixture/modify.txt");
-  await expect(expand).toHaveAccessibleName("Expand file");
-  await expand.click();
+  await expect(expand).toHaveAccessibleName("Collapse file");
   await expect(first).toBeVisible();
   const start = await gutter(first);
   const end = await gutter(second);

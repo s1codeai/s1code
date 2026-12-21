@@ -75,14 +75,8 @@ export function diffLines(chunks: string[]) {
   };
 }
 
-export { patchChunks } from "../workbench/patch";
+export { diffChunkPath, patchChunks } from "../workbench/patch";
 
 export function isTestPath(path: string) {
   return /(^|\/)(tests?|__tests__|specs?)(\/|$)|(?:[._-](?:test|spec)s?\.[^/]+|\/test_[^/]+)$/i.test(path);
-}
-
-export function diffChunkPath(chunk: string) {
-  const header = chunk.split("\n", 1)[0] ?? "";
-  const next = /^\+\+\+ b\/(.+)$/m.exec(chunk)?.[1] ?? /^--- a\/(.+)$/m.exec(chunk)?.[1];
-  return (next ?? header.split(" b/").at(-1) ?? "").split("\t")[0] ?? "";
 }

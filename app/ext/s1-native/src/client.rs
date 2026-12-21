@@ -2434,6 +2434,10 @@ impl Client {
         git_history::history(&env_id, thread_id, cursor, previous).await
     }
 
+    pub fn recent_git_diff(key: String) -> Option<GitDiffView> {
+        reads::diff(&key)
+    }
+
     pub async fn git_diff(
         env_id: String,
         thread_id: String,

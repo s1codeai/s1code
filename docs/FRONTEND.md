@@ -378,7 +378,7 @@ Git 工作区的新对话页显示分支和 Worktree 开关。未发送的草稿
 | 对话 | `List` | 变高行，顶部对齐。主对话、侧聊和命令输出各自决定是否跟随末尾。主动向上阅读就暂停追尾，滚回底部、点回底或在本机发送后恢复。展开旧步骤时保持阅读位置。切换对话前记住稳定行键和行内偏移，异步测量只对原视图生效。向上滚动时按距离和速度预取历史，插入旧消息时保留阅读锚点。 |
 | 步骤行 | `Text` 组合 | 纯文字 |
 | Agent 正文 | `TextView` | Markdown；流式时开启 `options.streaming` 与 `streamingCaret`，`classes` 按部件给样式 |
-| 行级 Diff | 自绘的行（对话内与工作台） | `DiffView` 是滚动容器，放进列表行需要固定高度，所以对话里的内联 Diff 用自绘的行。工作台的差异面板用 `DiffView` 的 `patch` 渲染 Daemon 给的统一 diff，文件表头由应用绘制；超过 200 KB 或 1000 行的文件默认不进补丁，点「加载 Diff」单独取 |
+| 行级 Diff | 自绘的行（对话内与工作台） | `DiffView` 是滚动容器，放进列表行需要固定高度，所以对话里的内联 Diff 用自绘的行。工作台用列表绘制吸顶的文件表头，展开后用 `DiffView` 渲染单文件补丁。超过 200 KB 或 1000 行，或被总量上限略过的文件，点击「加载 Diff」单独取 |
 | 命令输出 | 等宽 `Text` + `Scroll` | 也可评估 `Terminal`（待验证） |
 | 输入框 | `Input`（`nsh/base`） | 输入法组合态用 `onCompositionChange`；macOS 中文输入法待人工确认 |
 | 搜索面板 | `Command` 放在 `Dialog` 里 | 封装在 `ui/CommandPalette.tsx`；快捷键 `mod+k` 由 `keymap.bind` 绑定 |

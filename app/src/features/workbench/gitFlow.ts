@@ -114,7 +114,7 @@ function keyOfCheckout(thread: ThreadView | undefined): string {
   return thread && cwd ? JSON.stringify([thread.envId, thread.threadId, cwd]) : "";
 }
 
-export function createGitActions(thread: () => ThreadView) {
+export function createGitActions(thread: () => ThreadView, keepInfo = false) {
   const checkoutKey = computed(() => keyOfCheckout(thread()));
   const checkout = (): Checkout => ({ key: checkoutKey(), thread: thread(), cwd: rootOf(thread()) ?? "" });
   const online = () => isOnline(thread().envId);
@@ -133,25 +133,33 @@ export function createGitActions(thread: () => ThreadView) {
     return state ? JSON.stringify([state, gitInfoRevision()]) : null;
   });
   const infoLoad = resource(infoKey, async (key) => ({ key, value: await gitActionInfo(thread()) }));
+  const needsConnectionInfo = signal(!online());
   const settled = signal<{ checkout: string; state: string; value: GitActionInfoView } | null>(null);
   watch(infoLoad, (loaded) => {
     const state = stateKey();
     if (!loaded?.value || !state || loaded.key !== infoKey()) return;
+    needsConnectionInfo.set(false);
     const current = settled();
     if (current?.state === state && JSON.stringify(current.value) === JSON.stringify(loaded.value)) return;
     settled.set({ checkout: checkoutKey(), state, value: loaded.value });
   });
   watch(online, (connected) => {
-    if (!connected) settled.set(null);
+    if (!connected) {
+      needsConnectionInfo.set(true);
+      if (!keepInfo) settled.set(null);
+    }
   });
   const shown = (): GitActionInfoView | null => {
     const current = settled();
-    if (!online() || !current || current.checkout !== checkoutKey()) return null;
-    if (!current.value.repo && infoLoad()?.key !== infoKey()) return null;
+    if ((!online() && !keepInfo) || !current || current.checkout !== checkoutKey()) return null;
+    if (!keepInfo && !current.value.repo && infoLoad()?.key !== infoKey()) return null;
     return current.value;
   };
   const failed = () => Boolean(infoKey()) && !infoLoad.loading() && (Boolean(infoLoad.error()) || (infoLoad()?.key === infoKey() && !infoLoad()?.value));
-  const info = (): GitActionInfoView | null => !failed() && settled()?.state === stateKey() ? shown() : null;
+  const info = (): GitActionInfoView | null => {
+    if (!online() || needsConnectionInfo()) return null;
+    return keepInfo || (!failed() && settled()?.state === stateKey()) ? shown() : null;
+  };
   const loading = () => Boolean(infoKey()) && shown() === null && !failed();
   const settling = () => shown() !== null && info() === null;
   const activeTarget = signal<CommitTarget | null>(null);
@@ -242,9 +250,10 @@ export function createGitActions(thread: () => ThreadView) {
   const activeProgress = () => progressRows().find((entry) => entry.running);
   const busy = () => work.busy() || Boolean(activeProgress());
 
-  const choice = () => failed() ? "unavailable" : shown()?.action ?? "unavailable";
+  const choice = () => !keepInfo && failed() ? "unavailable" : shown()?.action ?? "unavailable";
   const canPrimary = () => {
-    if (failed()) return true;
+    if (!online()) return false;
+    if (failed() && !info()) return true;
     const ready = info();
     if (!ready) return false;
     const { action } = ready;
@@ -373,7 +382,7 @@ export function createGitActions(thread: () => ThreadView) {
     const current = info();
     const pushed = checkout();
     if (!current || !(action === "push" ? current.canPush : current.canCreatePr)) return;
-    if (current.isDefaultBranch && (!await confirmPush(pushed, current.branch ?? "") || info() !== current)) return;
+    if (current.isDefaultBranch && (!await confirmPush(pushed, current.branch ?? "") || !isCurrent(pushed.key) || info()?.branch !== current.branch)) return;
     let outcome = await publishWithConfirmation(action, pushed, current.branch, current.isDefaultBranch);
     if (!current.isDefaultBranch && outcome?.reason === "default_branch_confirmation" && outcome.branch) {
       if (!await confirmPush(pushed, outcome.branch)) return;
@@ -432,7 +441,7 @@ export function createGitActions(thread: () => ThreadView) {
       action: t("git.action.commitPushTo", { branch }),
       secondary: t("git.action.onNewBranch"),
     }) : "accept";
-    if (choice === "cancel" || info() !== prepared || !canPrimary()) return;
+    if (choice === "cancel" || !isCurrent(dialog.key) || info()?.branch !== prepared.branch || !canPrimary()) return;
     await executeCommit(dialog, {
       confirmDefault: (localCommit && Boolean(prepared.branch)) || (needsConfirmation && choice === "accept"),
       featureBranch: choice === "secondary",
@@ -455,7 +464,7 @@ export function createGitActions(thread: () => ThreadView) {
   });
 
   const primary = () => work(async () => {
-    if (failed()) return refreshGitState(thread());
+    if (failed() && !info()) return refreshGitState(thread());
     const ready = info();
     if (!ready || !canPrimary()) return;
     const { action } = ready;
@@ -491,6 +500,7 @@ export function createGitActions(thread: () => ThreadView) {
 
   return {
     info,
+    refreshInfo: () => { if (online()) infoLoad.refetch(); },
     loading,
     settling,
     checkoutKey,

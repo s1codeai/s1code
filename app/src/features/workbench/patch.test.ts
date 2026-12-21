@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import { relativePath } from "../thread/paths";
-import { turnPatch, turnsWithEdits, type PatchEdit } from "./patch";
+import { diffChunkPath, hunkGaps, patchLineTotals, turnPatch, turnsWithEdits, type PatchEdit } from "./patch";
 
 const edits: PatchEdit[] = [
   { path: "/repo/src/a.ts", turnId: "t1", hunks: () => [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: ["-old", "+new"] }] },
@@ -36,4 +36,20 @@ test("helpers", () => {
   expect(relativePath("/repo/x", "/repo/")).toBe("x");
   expect(relativePath("/other/x", "/repo")).toBe("/other/x");
   expect([...turnsWithEdits(edits)]).toEqual(["t1", "t2"]);
+});
+
+test("hunk totals count changes that resemble patch headers", () => {
+  const patch = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n---old\n+++new\n";
+  expect(patchLineTotals(patch)).toEqual({ added: 1, removed: 1 });
+});
+
+test("file headers keep quoted Unicode and renamed paths", () => {
+  expect(diffChunkPath('diff --git "a/中文\\t.txt" "b/中文\\t.txt"\n--- "a/中文\\t.txt"\n+++ "b/中文\\t.txt"\n')).toBe("中文\t.txt");
+  expect(diffChunkPath('diff --git "a/\\344\\270\\255.txt" "b/\\344\\270\\255.txt"\n')).toBe("中.txt");
+  expect(diffChunkPath("diff --git a/old b/new file\nsimilarity index 100%\nrename from old\nrename to new file\n")).toBe("new file");
+});
+
+test("hunk gaps count source lines before and between hunks", () => {
+  const patch = "@@ -2,3 +2,4 @@ fn one\n@@ -9 +10 @@ fn two\n";
+  expect(hunkGaps(patch)).toEqual([1, 4]);
 });

@@ -2,6 +2,7 @@ import { context, signal, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
 import { Swap, turn } from "../../ui/motion";
+import { Button } from "../../ui/Button";
 import { Glyph } from "../../ui/Glyph";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
@@ -24,6 +25,8 @@ function RowChevron(props: { open?: boolean; look: { size: 12 | 14; tone: "2" | 
 export type SplitRowProps = {
   icon: IconName;
   label: string;
+  labels?: readonly string[];
+  compact?: boolean;
   layout?: SplitLayout;
   accessibilityLabel?: string;
   tooltip?: string;
@@ -83,6 +86,7 @@ export function SplitRow(props: SplitRowProps) {
   };
   return (
     <View class={`group flex-row items-center ${look().frame} ${row() ? fill(open()) : ""}`}>
+      <If when={props.labels} else={
       <Pressable
         shape={look().primary}
         keepDisabledOpacity={props.busy || props.success || props.steady}
@@ -106,6 +110,15 @@ export function SplitRow(props: SplitRowProps) {
           {props.detail}
         </View>
       </Pressable>
+      }>
+        {(labels) => (
+          <Button label={props.compact ? "" : props.label} accessibilityLabel={props.accessibilityLabel ?? props.label}
+            labels={props.compact ? [] : labels()} icon={props.icon} busy={props.busy}
+            failed={props.failed ? props.tooltip : undefined}
+            disabled={props.disabled} size="small" testID={props.testID}
+            tooltip={props.tooltip || props.compact ? <Tip label={props.tooltip ?? props.label} /> : undefined} onPress={props.onPress} />
+        )}
+      </If>
       <If when={!props.menuHidden}>
         <View class={`h-4 w-px shrink-0 bg-line-1 ${row() && open() ? "" : look().divider}`} />
         <If when={props.menuDisabled && !open()} else={

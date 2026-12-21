@@ -117,8 +117,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:workbench-diff");
     const line = "id:diff-line:new:7";
     const expand = "id:diff-file-toggle-src/parser.rs";
-    await app.waitUntil(() => app.accessibility(expand)?.label === (locale === "en" ? "Expand file" : "展开文件"));
-    await app.press(expand);
+    await app.waitUntil(() => app.accessibility(expand)?.label === (locale === "en" ? "Collapse file" : "折叠文件"));
     await app.waitFor(line);
     await app.drag(line, { y: 40 });
     await app.waitFor("id:diff-selection-actions");
