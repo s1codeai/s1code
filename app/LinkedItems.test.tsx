@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import { missingKeys, wide } from "./LiveTestKit";
 
-test("one PR goes to detail, a mixed pair goes to the filterable list and retains the selected section", async () => {
+test("one PR goes to detail, a mixed pair goes to the linked list and retains the selected section", async () => {
   const app = await open("./App.tsx", { ...wide, reducedMotion: true, platform: "macos", storage: {} });
   await app.waitFor("id:thread-pr-chip", { timeout: 10000 });
   await app.press("id:details-links");
@@ -51,19 +51,16 @@ test("one PR goes to detail, a mixed pair goes to the filterable list and retain
   await app.waitFor("id:details-linked-summary");
   await app.press("id:details-all-links");
   await app.waitFor("id:linked-items >> text:Reject empty keys");
-  expect(app.layout("id:linked-items >> text:Reject empty keys")!.y).toBeLessThan(app.layout("id:linked-items >> text:Repair parser")!.y);
-  await app.waitFor("text:2 open · 2 linked · synced just now");
-  expect(app.texts().some((text) => text.includes("Created from this thread"))).toBe(true);
-  expect(app.texts().some((text) => text.includes("#3") && text.includes("Linked by you"))).toBe(true);
-  await app.press("id:linked-filter-pr");
-  await app.waitFor("id:linked-items >> text:Reject empty keys", { state: "gone" });
+  expect(app.layout("id:linked-items >> text:Repair parser")!.y).toBeLessThan(app.layout("id:linked-items >> text:Reject empty keys")!.y);
+  await app.hover("id:linked-issue-3");
+  await app.press("id:linked-options-issue-s1-test/demo-3");
+  await app.waitFor("text:Linked by you");
+  await app.keyboard.press("escape");
+  await app.waitFor("text:Linked by you", { state: "gone" });
   await app.press("id:linked-items >> text:Repair parser");
   await app.waitFor("id:pr-review-activity >> text:build passed");
   expect(app.count("id:tab-pr")).toBe(1);
   await app.press("id:tab-linked");
-  await app.waitFor("id:linked-items >> text:Repair parser");
-  expect(app.shows("id:linked-items >> text:Reject empty keys")).toBe(false);
-  await app.press("id:linked-filter-issues");
   await app.waitFor("id:linked-items >> text:Reject empty keys");
   await app.press("id:linked-items >> text:Reject empty keys");
   await app.waitFor("id:issue-panel >> text:Reject empty keys");

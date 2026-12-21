@@ -1,4 +1,4 @@
-import { computed, resource, Scroll, signal, View } from "nsh";
+import { computed, resource, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
 import { openPullRequest } from "../../shared/panes";
@@ -10,11 +10,9 @@ import type {
   StackRebaseError, StackRebaseResult, ThreadView,
 } from "../../store/types";
 import { Button } from "../../ui/Button";
-import { Icon } from "../../ui/Icon";
-import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
-import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
-import { scrollbarTheme } from "../../ui/scrollbar";
+import { prState } from "../thread/PullRequests";
+import { LinkRow, PullRequestRest, pullRequestLook, type PullRequestMarks } from "./LinkRow";
 
 export function usePullRequestStack(props: { thread: ThreadView; pr: PullRequestView }) {
   const source = computed(() => isOnline(props.thread.envId) ? JSON.stringify([
@@ -46,23 +44,38 @@ const rebaseError: Record<StackRebaseError, (result: StackRebaseResult) => strin
   failed: () => t("pr.actionFailed"),
 };
 
-export function StackRow(props: { layer: PullRequestStackLayerView; active: boolean; open: () => void }) {
-  const label = () => t("pr.stackLayer", {
-    number: props.layer.number,
-    title: props.layer.title ?? props.layer.headBranch,
-  });
+export function StackRow(props: { layer: PullRequestStackLayerView; active: boolean; first: boolean; marks?: PullRequestMarks; open: () => void }) {
+  const look = () => pullRequestLook(props.layer);
   return (
-    <Pressable shape="row" label={label()} onPress={props.open} selected={props.active}
-      testID={`pr-stack-layer-${props.layer.number}`}>
-      <View class="min-h-7 min-w-0 flex-row items-center gap-2 px-2"
-        style={{ marginLeft: Math.min(props.layer.depth, 4) * 10 }}>
-        <Icon name={pullRequestIcon(props.layer)} size={14} tone={pullRequestTone(props.layer)} />
-        <Txt grow shrink lines={1} size="small" weight={props.active ? "medium" : "normal"}>{label()}</Txt>
-        <Txt size="small" tone="3">{prState(props.layer)}</Txt>
-      </View>
-    </Pressable>
+    <LinkRow
+      testID={`pr-stack-layer-${props.layer.number}`}
+      icon={look().icon}
+      tone={look().tone}
+      reference={`#${props.layer.number}`}
+      title={props.layer.title ?? props.layer.headBranch}
+      detail={[prState(props.layer), props.layer.headBranch].join(" · ")}
+      rail={!props.first}
+      current={props.active}
+      rest={<PullRequestRest pr={{ ...props.layer, ...props.marks }} />}
+      onPress={props.open}
+    />
   );
 }
+
+export function StackHead(props: { stack: PullRequestPanelStackView; action?: JSX.Element }) {
+  return (
+    <View class="mt-1 h-8 flex-row items-center gap-1.5 pl-3 pr-2" testID="pr-stack-title">
+      <Txt size="small" weight="medium" tone="3">{props.stack.kind === "native" ? t("pr.stackNative") : t("pr.stackDerived")}</Txt>
+      <Txt size="small" tone="4" lines={1} shrink>{t("pr.stackBase", { base: props.stack.base })}</Txt>
+      <View class="flex-1" />
+      {props.action}
+    </View>
+  );
+}
+
+const linkedMarks = (thread: ThreadView, pr: PullRequestView, number: number) => thread.pullRequests.find((link) =>
+  link.number === number && link.host.toLowerCase() === pr.host.toLowerCase()
+    && link.repository.toLowerCase() === pr.repository.toLowerCase());
 
 export function PullRequestStack(props: {
   thread: ThreadView;
@@ -130,28 +143,27 @@ export function PullRequestStack(props: {
     }
   }
   return (
-    <View class="shrink-0 gap-1 border-b border-line-1 px-4 py-2" testID="pr-stack">
-      <View class="min-w-0 flex-row flex-wrap items-center justify-between gap-1">
-        <Txt size="small" weight="medium" testID="pr-stack-title">
-          {props.stack.kind === "native" ? t("pr.nativeStack", { base: props.stack.base }) : t("pr.derivedStack", { base: props.stack.base })}
-        </Txt>
+    <View class="shrink-0" testID="pr-stack">
+      <StackHead stack={props.stack} action={(
         <If when={pin() || run.busy()}>
-          <Button testID="pr-stack-rebase" label={armed() ? t("pr.confirmStackRebase") : t("pr.rebaseStack")}
-            variant="outline" disabled={!props.writable || run.busy()} busy={run.busy()} onPress={rebase} />
+          <Button testID="pr-stack-rebase" size="small" variant="outline"
+            label={armed() ? t("pr.confirmStackRebase") : t("pr.rebaseStack")}
+            labels={[t("pr.rebaseStack"), t("pr.confirmStackRebase")]}
+            selected={armed()} disabled={!props.writable || run.busy()} busy={run.busy()} onPress={rebase} />
         </If>
-      </View>
-      <Scroll scrollbar={scrollbarTheme} smoothWheel class="max-h-28" contentClass="gap-0.5">
-        <Each of={props.stack.layers} key={(layer) => layer.number}>
-          {(layer) => <StackRow layer={layer()} active={layer().number === props.pr.number} open={() => openLayer(layer().number)} />}
-        </Each>
-      </Scroll>
+      )} />
+      <Each of={props.stack.layers} key={(layer) => layer.number}>
+        {(layer) => <StackRow layer={layer()} first={layer().number === props.stack.layers[0]?.number}
+          active={layer().number === props.pr.number} marks={linkedMarks(props.thread, props.pr, layer().number)}
+          open={() => openLayer(layer().number)} />}
+      </Each>
       <If when={props.stack.kind === "native" && !props.stack.fresh}>
-        <Txt size="small" tone="3">{t("pr.stackStale")}</Txt>
+        <View class="px-3 pt-1"><Txt size="small" tone="3">{t("pr.stackStale")}</Txt></View>
       </If>
       <If when={outcome()}>
-        {(result) => <Txt size="small" tone={result().error ? "destructive" : "3"}>
+        {(result) => <View class="px-3 pt-1"><Txt size="small" tone={result().error ? "destructive" : "3"}>
           {summary(result())}
-        </Txt>}
+        </Txt></View>}
       </If>
     </View>
   );

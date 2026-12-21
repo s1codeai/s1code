@@ -117,6 +117,9 @@ class PanelError extends Error {
   constructor(failure: PullRequestPanelLoad) { super("Pull request unavailable"); this.failure = failure; }
 }
 
+export const hidesPanel = (failure: PullRequestPanelLoad) => failure.reason === "forbidden" || failure.reason === "unauthenticated"
+  || failure.reason === "notFound" || failure.error === "insufficientScope" || failure.error === "notFound";
+
 export function usePullRequestRead(source: () => string | null, load: (key: string) => Promise<PullRequestPanelLoad>, scope?: () => string) {
   const data = snapshotResource(source, recentPullRequest, async (key) => {
     const result = await load(key);
@@ -129,8 +132,7 @@ export function usePullRequestRead(source: () => string | null, load: (key: stri
   };
   const current = () => {
     const rejected = failure();
-    if (rejected?.reason === "forbidden" || rejected?.reason === "unauthenticated" || rejected?.reason === "notFound"
-      || rejected?.error === "insufficientScope" || rejected?.error === "notFound") return undefined;
+    if (rejected && hidesPanel(rejected)) return undefined;
     return data();
   };
   return Object.assign(current, { loading: data.loading, refetch: data.refetch, failure, error: data.error });

@@ -1,35 +1,34 @@
-import { Canvas, computed, List, openUrl, signal, token, View } from "nsh";
+import { computed, openUrl, Scroll, untracked, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
-import { joinParts, tn } from "../../i18n/format";
-import { rememberRecent } from "../../lib/collections";
 import { progressiveResource } from "../../lib/snapshot";
 import { task } from "../../lib/reactive";
 import { copyText, report, reportAsync } from "../../shared/feedback";
 import { openIssue, openPullRequest } from "../../shared/panes";
 import { canManageLinks, isOnline, threadKey } from "../../store/session";
-import { recentIssue } from "../../store/forge";
-import { loadIssue, unlinkIssue, unlinkPullRequest } from "../../store/threads";
-import type { IssueLoad, PullRequestView, ThreadIssueView, ThreadView } from "../../store/types";
-import { Button } from "../../ui/Button";
+import { recentIssue, recentPullRequest } from "../../store/forge";
+import { loadIssue, loadPullRequestPanel, unlinkIssue, unlinkPullRequest } from "../../store/threads";
+import type { IssueLoad, PullRequestPanelLoad, PullRequestPanelView, PullRequestView, ThreadIssueView, ThreadView } from "../../store/types";
 import { Icon } from "../../ui/Icon";
-import type { IconName } from "../../ui/icons";
-import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
-import { Segmented } from "../../ui/Segmented";
-import { Pressable } from "../../ui/Pressable";
-import type { Tone } from "../../ui/styles";
+import { IconButton } from "../../ui/IconButton";
+import { MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
+import { RefreshButton } from "../../ui/RefreshButton";
 import { pressedSlot } from "../../ui/failure";
+import { scrollbarTheme } from "../../ui/scrollbar";
+import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { issueError, showIssues } from "../thread/Issues";
-import { prState, pullRequestIcon, pullRequestTone, showPullRequests } from "../thread/PullRequests";
-import { loadPanel, pullRequestStatus } from "./PullRequestPanel";
+import { showPullRequests } from "../thread/PullRequests";
 import { PullRequestWatchItem } from "../forge/PullRequestActions";
+import { hidesPanel } from "../forge/PullRequestDetail";
 import { failureMessage, pausedUntil } from "../forge/failures";
 import { issueStatus } from "../forge/IssueStatus";
-import { ageOf } from "../forge/PullRequestContent";
 import { issueReadKey, issueStateName } from "./IssuePanel";
-import { scrollbarTheme } from "../../ui/scrollbar";
+import { LinkRow, PullRequestRest, pullRequestLook } from "./LinkRow";
+import { pullRequestReadKey } from "./PullRequestPanel";
 
 type Link = ThreadIssueView | PullRequestView;
+type PullRead = { panel?: PullRequestPanelView; failure?: PullRequestPanelLoad; staleSince: number | null };
+type Pulls = { thread: string; reads: Map<string, PullRead> };
 
 const sources: Record<NonNullable<Link["source"]>, () => string> = {
   manual: () => t("review.linkManual"),
@@ -39,244 +38,231 @@ const sources: Record<NonNullable<Link["source"]>, () => string> = {
   stackDismissed: () => t("review.dismissedStack"),
 };
 
-function WatchingMark() {
-  return <Canvas class="size-3.5 shrink-0" accessibilityLabel={t("pr.watching")} testID="linked-watching" draw={(context) => {
-    context.strokeStyle = token("fg-3");
-    context.lineWidth = 1.2;
-    context.beginPath();
-    context.moveTo(1, 7);
-    context.quadraticCurveTo(7, -1, 13, 7);
-    context.quadraticCurveTo(7, 15, 1, 7);
-    context.stroke();
-    context.beginPath();
-    context.arc(7, 7, 1.6, 0, 2 * Math.PI);
-    context.stroke();
-  }} />;
-}
+const sourceOf = (link: Link) => link.source ? sources[link.source]() : undefined;
 
-
-function LinkRow(props: { thread: ThreadView; link: Link; title: string; subtitle: string; status?: string; closed?: boolean; icon: IconName; tone: Tone }) {
-  const issue = () => "key" in props.link;
-  const pr = () => "number" in props.link ? props.link : null;
-  const subtitle = () => {
-    const source = props.link.source;
-    return source ? joinParts([props.subtitle, sources[source]()]) : props.subtitle;
-  };
-  const options = () => issue() ? t("issue.options") : t("pr.options");
-  const id = () => "key" in props.link
-    ? `issue-${props.link.key.scope}-${props.link.key.key}`
-    : `pr-${props.link.repository}-${props.link.number}`;
+function linkMenu(props: { thread: ThreadView; link: Link; closed?: boolean }) {
+  const issue = "key" in props.link ? props.link : null;
+  const pr = "number" in props.link ? props.link : null;
   const unlink = task(async () => {
     if (!canManageLinks(props.thread)) return;
-    const link = props.link;
-    if ("key" in link) {
+    if (issue) {
       const slot = pressedSlot();
-      const result = await unlinkIssue(props.thread, link).catch(() => ({ error: "failed" as const }));
+      const result = await unlinkIssue(props.thread, issue).catch(() => ({ error: "failed" as const }));
       const error = result.error;
       if (error) report({ ok: false }, () => issueError(error), slot);
-    } else {
-      await reportAsync(unlinkPullRequest(props.thread, link));
+    } else if (pr) {
+      await reportAsync(unlinkPullRequest(props.thread, pr));
     }
   });
-  function open() {
-    const link = props.link;
-    if ("key" in link) openIssue(props.thread, link);
-    else openPullRequest(props.thread, link);
-  }
   const unlinkLabel = () => {
-    if (issue()) return t("issue.unlink");
-    return pr()?.source === "stack" ? t("review.dismissStack") : t("pr.unlink");
+    if (issue) return t("issue.unlink");
+    return pr?.source === "stack" ? t("review.dismissStack") : t("pr.unlink");
   };
-  const rowMenu = () => (
-    <>
-      <MenuItem label={t("pr.openOnGitHub")} icon="external" onSelect={() => void openUrl(props.link.url)} />
-      <MenuItem label={issue() ? t("issue.copyLink") : t("pr.copyLink")} icon="copy" onSelect={() => copyText(props.link.url)} />
-      <If when={pr()}>
-        {(link) => <PullRequestWatchItem thread={props.thread} pr={link()} closed={props.closed === true} />}
-      </If>
-      <MenuSeparator />
-      <MenuItem label={unlinkLabel()} testID="linked-unlink" destructive
-        disabled={!canManageLinks(props.thread) || unlink.busy()} onSelect={() => void unlink()} />
-    </>
-  );
+  const id = issue ? `issue-${issue.key.scope}-${issue.key.key}` : `pr-${pr?.repository}-${pr?.number}`;
+  return {
+    label: issue ? t("issue.options") : t("pr.options"),
+    testID: `linked-options-${id}`,
+    items: () => (
+      <>
+        <If when={sourceOf(props.link)}>{(source) => <MenuNote text={source()} />}</If>
+        <MenuItem label={t("pr.openOnGitHub")} icon="external" onSelect={() => void openUrl(props.link.url)} />
+        <MenuItem label={issue ? t("issue.copyLink") : t("pr.copyLink")} icon="copy" onSelect={() => copyText(props.link.url)} />
+        <If when={pr}>
+          {(link) => <PullRequestWatchItem thread={props.thread} pr={link()} closed={props.closed === true} />}
+        </If>
+        <MenuSeparator />
+        <MenuItem label={unlinkLabel()} icon="trash" testID="linked-unlink" destructive
+          disabled={!canManageLinks(props.thread) || unlink.busy()} onSelect={() => void unlink()} />
+      </>
+    ),
+  };
+}
+
+function PullRow(props: { thread: ThreadView; pr: PullRequestView; rail: boolean; repository: boolean; read?: PullRead }) {
+  const current = () => props.read?.panel ?? props.pr;
+  const failure = () => {
+    const rejected = props.read?.failure;
+    return rejected ? failureMessage(rejected, props.pr) : undefined;
+  };
+  const look = () => pullRequestLook(current());
   return (
-    <View style={{ marginLeft: Math.min(pr()?.stackDepth ?? 0, 4) * 10 }} class="h-[70px] min-w-0 flex-row items-center gap-1 rounded-(--radius-row) pl-2 pr-1 hover:bg-surface-2">
-      <Pressable shape="fill" label={joinParts([props.title, subtitle()])} onPress={open}>
-        <Icon name={props.icon} tone={props.tone} size={16} />
-        <View class="min-w-0 flex-1 gap-0.5 pl-1">
-          <Txt weight="medium" lines={1}>{props.title}</Txt>
-          <Txt tone="3" size="small" lines={1}>{subtitle()}</Txt>
-          <If when={props.status}>{(status) => <Txt tone="3" size="small" lines={1}>{status()}</Txt>}</If>
-        </View>
-      </Pressable>
-      <If when={pr()?.watching}>
-        <WatchingMark />
-      </If>
-      <Menu label={options()} align="end" trigger={<MenuIconTrigger icon="more" testID={`linked-options-${id()}`} />}>
-        {rowMenu()}
-      </Menu>
-    </View>
+    <LinkRow
+      testID={`linked-pr-${props.pr.number}`}
+      icon={look().icon}
+      tone={look().tone}
+      reference={props.repository ? `${props.pr.repository}#${props.pr.number}` : `#${props.pr.number}`}
+      title={current().title ?? t("pr.number", { number: props.pr.number })}
+      detail={sourceOf(props.pr)}
+      rail={props.rail}
+      rest={(
+        <If when={failure()} else={<PullRequestRest pr={{ ...current(), watching: props.pr.watching }} />}>
+          {(text) => (
+            <View class="size-4 items-center justify-center" tooltip={<Tip label={text()} />} testID="linked-read-failed">
+              <Icon name="alert-circle" size={14} tone="warning" />
+            </View>
+          )}
+        </If>
+      )}
+      menu={linkMenu({ thread: props.thread, link: props.pr, closed: current().state === "closed" || current().state === "merged" })}
+      onPress={() => openPullRequest(props.thread, props.pr)}
+    />
   );
 }
 
 function IssueRow(props: { thread: ThreadView; issue: ThreadIssueView; data?: IssueLoad }) {
   const detail = () => props.data?.detail;
-  function subtitle() {
-    const state = detail()?.state;
+  const problem = () => {
     const error = props.data?.error;
-    const reference = `${props.issue.key.scope} ${props.issue.displayKey}`;
+    if (!error) return undefined;
     const retryAt = props.data?.retryAt;
-    if (error) return t("issue.reference", { reference, state: retryAt ? pausedUntil(retryAt, props.issue.key.host) : issueError(error) });
-    return state ? t("issue.reference", { reference, state: issueStateName(state) }) : reference;
-  }
-  return <LinkRow thread={props.thread} link={props.issue} title={detail()?.title ?? props.issue.title}
-    status={detail() ? [...(detail()?.assignees ?? []), tn("issue.commentCount", detail()?.commentCount ?? 0)].join(" · ") : undefined}
-    subtitle={subtitle()} icon={issueStatus(detail()?.state).icon} tone={issueStatus(detail()?.state).tone} />;
-}
-
-function PullRow(props: { thread: ThreadView; pr: PullRequestView }) {
-  const data = loadPanel(props, () => "checks", () => null);
-  const current = () => data()?.panel ?? props.pr;
-  function status() {
-    if (current().state === "merged" || current().state === "closed") return undefined;
-    const failure = data.failure();
-    if (failure) return failureMessage(failure, props.pr);
-    if (data.error()) return t("pr.loadFailed");
-    if (data.loading() && !props.pr.checksState && !props.pr.reviewDecision) return t("pr.loading");
-    const kind = props.pr.stackKind;
-    const summary = pullRequestStatus(current());
-    if (!kind) return summary;
-    const position = (props.pr.stackDepth ?? 0) + 1;
-    return [kind === "native" ? t("pr.stackPosition", { position }) : t("pr.chainPosition", { position }), summary].join(" · ");
-  }
-  return <LinkRow thread={props.thread} link={props.pr} icon={pullRequestIcon(current())} tone={pullRequestTone(current())}
-    title={current().title ?? t("pr.number", { number: props.pr.number })} status={status()}
-    closed={current().state === "closed" || current().state === "merged"}
-    subtitle={t("pr.reference", { repository: props.pr.repository, number: props.pr.number, state: prState(current()) })} />;
-}
-
-function LinkedItem(props: { thread: ThreadView; link: Link; issueData?: IssueLoad }) {
-  const issue = () => "key" in props.link ? props.link : null;
-  const pr = () => "number" in props.link ? props.link : null;
-  const first = () => (issue() ? props.thread.issues[0] : props.thread.pullRequests[0])?.url === props.link.url;
+    return retryAt ? pausedUntil(retryAt, props.issue.key.host) : issueError(error);
+  };
+  const state = () => detail()?.state;
+  const stateName = () => {
+    const value = state();
+    return value ? issueStateName(value) : undefined;
+  };
+  const look = () => issueStatus(state());
+  const comments = () => detail()?.commentCount ?? 0;
   return (
-    <View class="px-1.5">
-      <If when={first()}>
-        <View class="flex-row items-center gap-1.5 px-2 pb-1 pt-3">
-          <Txt size="small" weight="medium" tone="2">{issue() ? t("issue.issues") : t("forge.pullRequests")}</Txt>
-          <Txt size="small" tone="3" tabular>{issue() ? props.thread.issues.length : props.thread.pullRequests.length}</Txt>
-        </View>
+    <LinkRow
+      testID={`linked-issue-${props.issue.key.key}`}
+      icon={look().icon}
+      tone={look().tone}
+      reference={props.issue.displayKey}
+      title={detail()?.title ?? props.issue.title}
+      detail={[stateName(), sourceOf(props.issue)].filter(Boolean).join(" · ") || undefined}
+      rest={(
+        <If when={problem()} else={
+          <If when={comments() > 0}>
+            <View class="flex-row items-center gap-1">
+              <Icon name="chat" size={14} tone="3" />
+              <Txt size="small" tone="3" tabular>{String(comments())}</Txt>
+            </View>
+          </If>
+        }>
+          {(text) => (
+            <View class="size-4 items-center justify-center" tooltip={<Tip label={text()} />} testID="linked-read-failed">
+              <Icon name="alert-circle" size={14} tone="warning" />
+            </View>
+          )}
+        </If>
+      )}
+      menu={linkMenu({ thread: props.thread, link: props.issue })}
+      onPress={() => openIssue(props.thread, props.issue)}
+    />
+  );
+}
+
+function SectionHead(props: { label: string; count: number; addLabel: string; addTestID: string; canAdd: boolean; onAdd: () => void; extra?: JSX.Element }) {
+  return (
+    <View class="mt-1 h-8 flex-row items-center gap-1.5 pl-3 pr-2">
+      <Txt size="small" weight="medium" tone="3">{props.label}</Txt>
+      <If when={props.count > 0}>
+        <Txt size="small" tone="4" tabular>{String(props.count)}</Txt>
       </If>
-      <If when={issue()}>{(item) => <IssueRow thread={props.thread} issue={item()} data={props.issueData} />}</If>
-      <If when={pr()}>{(item) => <PullRow thread={props.thread} pr={item()} />}</If>
+      <View class="flex-1" />
+      {props.extra}
+      <IconButton icon="plus" label={props.addLabel} size={24} iconSize={14} disabled={!props.canAdd}
+        testID={props.addTestID} onPress={props.onAdd} />
     </View>
   );
 }
 
-type Filter = "all" | "pr" | "issues";
-type LinkPosition = { filter: Filter; offsets: Record<Filter, number> };
-const positions = new Map<string, LinkPosition>();
-
-function linkPosition(thread: ThreadView) {
-  const key = threadKey(thread);
-  const saved = positions.get(key);
-  const position: LinkPosition = saved ?? { filter: "all", offsets: { all: 0, pr: 0, issues: 0 } };
-  rememberRecent(positions, key, position, 50);
-  return position;
+function Note(props: { text: string; testID?: string }) {
+  return <View class="px-3 pb-2" testID={props.testID}><Txt size="small" tone="4">{props.text}</Txt></View>;
 }
 
 export function LinkedItemsPanel(props: { thread: ThreadView }) {
-  const position = linkPosition(props.thread);
-  const filter = signal<Filter>(position.filter);
-  const both = () => props.thread.pullRequests.length > 0 && props.thread.issues.length > 0;
-  const active = () => both() ? filter() : "all";
-  const links = computed(() => {
-    const prs = active() === "issues" ? [] : props.thread.pullRequests;
-    const issues = active() === "pr" ? [] : props.thread.issues;
-    return [...issues, ...prs];
-  });
-  const query = computed(() => isOnline(props.thread.envId) && props.thread.issues.length > 0
-    ? JSON.stringify([threadKey(props.thread), props.thread.issues.map((issue) => issue.url)]) : null);
-  type Details = { key: string; issues: Map<string, IssueLoad>; syncedAt: string };
-  const issueDetails = progressiveResource<Details>(query, async (key, info, show) => {
+  const online = () => isOnline(props.thread.envId);
+  const pullQuery = computed(() => online() && props.thread.pullRequests.length > 0
+    ? JSON.stringify(props.thread.pullRequests.map((pr) => pullRequestReadKey({ thread: props.thread, pr }))) : null);
+  const pullDetails = progressiveResource<Pulls>(pullQuery, async (_key, info, show): Promise<Pulls> => {
     const thread = props.thread;
-    const issues = new Map<string, IssueLoad>();
-    const page = () => ({ key, issues, syncedAt: new Date().toISOString() });
+    const before: Pulls | undefined = untracked(pullDetails);
+    const pulls = new Map(before?.thread === threadKey(thread) ? before.reads : []);
+    let left = thread.pullRequests.length;
+    await Promise.all(thread.pullRequests.map(async (pr) => {
+      const cacheKey = pullRequestReadKey({ thread, pr });
+      const saved = recentPullRequest(cacheKey);
+      const result = saved?.fresh && !info.refetching ? saved.value
+        : await loadPullRequestPanel(thread, pr, "description", null, cacheKey).catch((): PullRequestPanelLoad => ({ error: "internal" }));
+      if (info.signal.aborted) return;
+      const held = pulls.get(pr.url);
+      const panel = result.panel ?? (hidesPanel(result) ? undefined : held?.panel ?? saved?.value.panel ?? undefined);
+      pulls.set(pr.url, result.panel ? { panel: result.panel, staleSince: null }
+        : { panel, failure: result, staleSince: held?.staleSince ?? Date.now() });
+      left -= 1;
+      if (left > 0) show({ thread: threadKey(thread), reads: new Map(pulls) });
+    }));
+    return { thread: threadKey(thread), reads: pulls };
+  });
+  const query = computed(() => online() && props.thread.issues.length > 0
+    ? JSON.stringify([threadKey(props.thread), props.thread.issues.map((issue) => issue.url)]) : null);
+  type Details = { thread: string; issues: Map<string, IssueLoad> };
+  const issueDetails = progressiveResource<Details>(query, async (_key, info, show): Promise<Details> => {
+    const thread = props.thread;
+    const before: Details | undefined = untracked(issueDetails);
+    const issues = new Map<string, IssueLoad>(before?.thread === threadKey(thread) ? before.issues : []);
+    let left = thread.issues.length;
     await Promise.all(thread.issues.map(async (issue) => {
       const cacheKey = issueReadKey({ thread, issue });
       const saved = recentIssue(cacheKey);
-      const value = saved?.fresh ? saved.value : await loadIssue(thread, issue, cacheKey).catch((): IssueLoad => ({ error: "failed" }));
+      const value = saved?.fresh && !info.refetching ? saved.value
+        : await loadIssue(thread, issue, cacheKey).catch((): IssueLoad => ({ error: "failed" }));
       if (info.signal.aborted) return;
       issues.set(issue.url, value);
-      if (issues.size < thread.issues.length) show(page());
+      left -= 1;
+      if (left > 0) show({ thread: threadKey(thread), issues: new Map(issues) });
     }));
-    return page();
+    return { thread: threadKey(thread), issues };
   });
   const currentIssues = () => {
     const result = issueDetails();
-    return result?.key === query() ? result : undefined;
+    return result?.thread === threadKey(props.thread) ? result.issues : undefined;
   };
-  const summary = () => {
-    const prs = props.thread.pullRequests;
-    const issues = props.thread.issues;
-    const loaded = currentIssues();
-    const states = issues.map((issue) => loaded?.issues.get(issue.url)?.detail?.state);
-    const open = prs.filter((pr) => pr.state === "open").length + states.filter((state) => state?.category === "open").length;
-    const count = prs.length + issues.length;
-    const syncedAt = prs.map((pr) => pr.syncedAt ?? "").concat(states.some(Boolean) ? loaded?.syncedAt ?? "" : "").sort().at(-1);
-    const time = ageOf(syncedAt);
-    const sync = time === t("time.justNow") ? t("pr.syncedJustNow") : t("pr.syncedAt", { time });
-    const ready = prs.every((pr) => !!pr.state) && states.every(Boolean);
-    return [ready ? t("pr.linkedSummary", { open, count }) : t("forge.linkedPendingCount", { count }), time ? sync : ""].filter(Boolean).join(" · ");
+  const currentPulls = () => {
+    const result = pullDetails();
+    return result?.thread === threadKey(props.thread) ? result.reads : undefined;
   };
+  const refreshing = () => pullDetails.loading() || issueDetails.loading();
+  const staleSince = () => {
+    const pulls = currentPulls();
+    const failed = props.thread.pullRequests.map((pr) => pulls?.get(pr.url)?.staleSince).filter((value): value is number => typeof value === "number");
+    return failed.length ? Math.min(...failed) : null;
+  };
+  const refresh = () => {
+    if (pullQuery()) void pullDetails.refetch();
+    if (query()) void issueDetails.refetch();
+  };
+  const repositories = () => new Set(props.thread.pullRequests.map((pr) => `${pr.host}/${pr.repository}`)).size > 1;
+  const empty = () => props.thread.pullRequests.length === 0 && props.thread.issues.length === 0;
+  const canManage = () => canManageLinks(props.thread);
   return (
-    <View class="min-h-0 min-w-0 flex-1" testID="linked-items">
-      <If when={both()}>
-        <View class="items-start px-3 pt-3">
-          <Segmented<Filter> value={active()} label={t("workbench.linked")}
-            options={[
-              { value: "all", label: t("sidebar.show.all"), testID: "linked-filter-all" },
-              { value: "pr", label: t("forge.pullRequests"), testID: "linked-filter-pr" },
-              { value: "issues", label: t("issue.issues"), testID: "linked-filter-issues" },
-            ]}
-            onChange={(value) => { position.filter = value; filter.set(value); }} />
-        </View>
-      </If>
-      <If when={!isOnline(props.thread.envId)}>
-        <View class="px-3 pt-2"><Txt size="small" tone="3">{t("workbench.linkedOffline")}</Txt></View>
-      </If>
-      <If when={links().length} else={
-        <View class="min-h-0 flex-1 items-center justify-center gap-2 px-5" testID="linked-items-empty">
-          <Icon name="pull-request" size={18} tone="3" />
-          <Txt tone="3" size="small">{t("workbench.linkedEmpty")}</Txt>
-        </View>
-      }>
-        <Each of={[active()]} key={(value) => value}>
-          {(scope) => (
-            <List scrollbar={scrollbarTheme} smoothWheel each={links()} keyExtractor={(link) => `${threadKey(props.thread)}:${link.url}`}
-              contentOffset={{ y: position.offsets[scope()] }}
-              onScroll={({ offset }) => { position.offsets[scope()] = Math.max(0, offset.y); }}
-              class="min-h-0 flex-1" contentClass="pb-2" estimatedItemSize={70}>
-              {(link) => (
-                <Each of={[link()]} key={(item) => item.url}>
-                  {(item) => <LinkedItem thread={props.thread} link={item()} issueData={currentIssues()?.issues.get(item().url)} />}
-                </Each>
-              )}
-            </List>
-          )}
-        </Each>
-      </If>
-      <View class="shrink-0 flex-row flex-wrap items-center justify-end gap-1 border-t border-line-1 px-2 py-1.5">
-        <If when={props.thread.pullRequests.length > 0 || props.thread.issues.length > 0}>
-          <Txt size="small" tone="3" grow shrink lines={1} testID="linked-open-count">
-            {summary()}
-          </Txt>
+    <View class="@container min-h-0 min-w-0 flex-1" testID="linked-items">
+      <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 flex-1" contentClass="pb-2">
+        <SectionHead label={t("forge.pullRequests")} count={props.thread.pullRequests.length} addLabel={t("pr.link")}
+          addTestID="linked-add-pr" canAdd={canManage()} onAdd={() => showPullRequests(props.thread)}
+          extra={<If when={!empty()}>
+            <RefreshButton testID="linked-refresh" refreshing={refreshing()} staleSince={staleSince()}
+              offline={!online()} onPress={refresh} />
+          </If>} />
+        <If when={props.thread.pullRequests.length} else={<Note text={t("linked.noPullRequests")} testID={empty() ? "linked-items-empty" : undefined} />}>
+          <Each of={props.thread.pullRequests} key={(pr) => pr.url}>
+            {(pr) => (
+              <PullRow thread={props.thread} pr={pr()} repository={repositories()} read={currentPulls()?.get(pr().url)}
+                rail={(pr().stackDepth ?? 0) > 0} />
+            )}
+          </Each>
         </If>
-        <Button icon="plus" label={t("issue.link")} disabled={!canManageLinks(props.thread)} testID="linked-add-issue"
-          onPress={() => showIssues(props.thread)} />
-        <Button icon="plus" label={t("pr.link")} disabled={!canManageLinks(props.thread)} testID="linked-add-pr"
-          onPress={() => showPullRequests(props.thread)} />
-      </View>
+        <SectionHead label={t("issue.issues")} count={props.thread.issues.length} addLabel={t("issue.link")}
+          addTestID="linked-add-issue" canAdd={canManage()} onAdd={() => showIssues(props.thread)} />
+        <If when={props.thread.issues.length} else={<Note text={t("linked.noIssues")} />}>
+          <Each of={props.thread.issues} key={(issue) => issue.url}>
+            {(issue) => <IssueRow thread={props.thread} issue={issue()} data={currentIssues()?.get(issue().url)} />}
+          </Each>
+        </If>
+      </Scroll>
     </View>
   );
 }

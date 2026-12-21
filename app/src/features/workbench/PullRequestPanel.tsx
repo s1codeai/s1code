@@ -22,6 +22,8 @@ export function loadPanel(props: Target, tab: () => PullRequestPanelTab, cursor:
   return usePullRequestRead(source, (key) => loadPullRequestPanel(props.thread, props.pr, tab(), cursor(), key));
 }
 
+export const pullRequestReadKey = readKey;
+
 export function PullRequestPanel(props: Target) {
   const target = () => ({
     envId: props.thread.envId, projectId: props.thread.projectId, host: props.pr.host,

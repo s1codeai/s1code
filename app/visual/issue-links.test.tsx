@@ -118,8 +118,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor(alternateState, { state: "gone" });
     await app.waitUntil(() => app.texts().includes(completed));
     await app.press("id:tab-linked");
-    const source = locale === "en" ? ", Linked by you" : "，由你关联";
-    await app.waitFor(`id:linked-items >> text:s1-test/demo #2 · ${completed}${source}`);
+    await app.waitFor("id:linked-items >> id:linked-issue-2");
     await app.press(`id:linked-items >> text:${title}`);
     await app.waitFor("id:issue-state-menu");
     await app.press("id:issue-state-menu");

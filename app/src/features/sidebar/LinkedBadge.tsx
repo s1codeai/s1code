@@ -82,7 +82,7 @@ const focusLooks: Record<PullRequestFocus, Look | null> = {
   ready: passed,
 };
 
-const checkLooks: Record<PullRequestChecksState, Look> = { passing: passed, failing: blocked, pending: waiting };
+export const checkLooks: Record<PullRequestChecksState, Look> = { passing: passed, failing: blocked, pending: waiting };
 const reviewLooks: Record<PullRequestReviewDecision, Look> = { approved: passed, changesRequested: warned, reviewRequired: waiting };
 
 function focusSignal(pr: PullRequestView): Signal | null {

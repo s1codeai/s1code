@@ -1,12 +1,11 @@
-import { computed, resource, Scroll, View } from "nsh";
+import { computed, resource, View } from "nsh";
 import { t } from "nsh/i18n";
 import { loadForgeStack } from "../../store/forge";
 import type { PullRequestPanelView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Txt } from "../../ui/Txt";
-import { StackRow } from "../workbench/PullRequestStack";
+import { StackHead, StackRow } from "../workbench/PullRequestStack";
 import type { DetailProps } from "./PullRequestDetail";
-import { scrollbarTheme } from "../../ui/scrollbar";
 
 export function useReviewStack(props: DetailProps, online: () => string | null, panel: () => PullRequestPanelView | undefined) {
   const stackKey = computed(() => !props.useActions && online() && panel()?.state === "open" && panel()?.headSha
@@ -32,18 +31,17 @@ export function useReviewStack(props: DetailProps, online: () => string | null, 
         <Button size="small" label={t("review.retryStack")} icon="refresh" onPress={() => stackData.refetch()} />
       </If>
       <If when={stack()}>
-        {(value) => <View class="shrink-0 gap-1 border-b border-line-1 px-4 py-2" testID="pr-stack">
-          <Txt size="small" weight="medium">{value().kind === "native" ? t("pr.nativeStack", { base: value().base }) : t("pr.derivedStack", { base: value().base })}</Txt>
-          <Scroll scrollbar={scrollbarTheme} smoothWheel class="max-h-28">
-            <Each of={value().layers} key={(layer) => layer.number}>
-              {(layer) => <StackRow layer={layer()} active={layer().number === props.target.number} open={() => openLayer(layer().number, layer().title ?? layer().headBranch)} />}
-            </Each>
-          </Scroll>
-          <Txt size="small" tone="3">{t("review.mergeRange", {
+        {(value) => <View class="shrink-0" testID="pr-stack">
+          <StackHead stack={value()} />
+          <Each of={value().layers} key={(layer) => layer.number}>
+            {(layer) => <StackRow layer={layer()} first={layer().number === value().layers[0]?.number}
+              active={layer().number === props.target.number} open={() => openLayer(layer().number, layer().title ?? layer().headBranch)} />}
+          </Each>
+          <View class="px-3 pt-1"><Txt size="small" tone="3">{t("review.mergeRange", {
             range: (value().kind === "native" ? value().layers.slice(0, value().layers.findIndex((layer) => layer.number === props.target.number) + 1)
               .filter((layer) => layer.state !== "merged").map((layer) => layer.number) : [props.target.number]).map((number) => `#${number}`).join(" → "),
             base: value().kind === "native" ? value().base : panel()?.baseBranch ?? value().base,
-          })}</Txt>
+          })}</Txt></View>
         </View>}
       </If>
     </>,
