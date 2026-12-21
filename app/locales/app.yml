@@ -372,6 +372,14 @@ attachment.preview:
   en: "Preview %{name}"
   zh-CN: "预览 %{name}"
 
+attachment.info:
+  en: "%{type} · %{size}"
+  zh-CN: "%{type} · %{size}"
+
+attachment.open:
+  en: "Open %{name}"
+  zh-CN: "打开 %{name}"
+
 attachment.rejected.unsupportedType:
   en: "The host can't receive %{name}. Update s1code there, then try again."
   zh-CN: "主机无法接收 %{name}，请先更新主机上的 s1code。"

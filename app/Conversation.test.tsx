@@ -187,12 +187,20 @@ test("an image staged on the new chat page can be removed, picked again and trav
   await app.waitFor("role:image[picked.png]", { timeout: 15000 });
   await app.waitFor("id:thread-title >> text:Generated Title");
   expect(app.shows(strip)).toBe(false);
+  const question = "id:conversation >> text:/What does this show/";
+  await app.waitFor(question);
+  await app.waitFor("id:sent-attachment-thumbnail");
+  const line = app.layout(question)!;
+  const thumb = app.layout("id:sent-attachment-thumbnail")!;
+  expect(thumb.width).toBe(16);
+  expect(thumb.height).toBe(16);
+  expect(Math.abs(thumb.y + thumb.height / 2 - line.y - line.height / 2)).toBeLessThanOrEqual(1);
   for (const width of [400, 320]) {
     await app.setViewport(width, 800);
     await app.waitFor("role:image[picked.png]");
     expect(app.layout("id:main")!.width).toBe(width);
     const image = app.layout("role:image[picked.png]")!;
-    const text = app.layout("text:picked.png What does this show?")!;
+    const text = app.layout(question)!;
     const composer = app.layout("id:composer-bar")!;
     expect(Math.abs(image.width - Math.min(256, (composer.width - 26) * 0.86))).toBeLessThan(1);
     expect(image.x).toBeGreaterThanOrEqual(composer.x + 13);
@@ -201,25 +209,86 @@ test("an image staged on the new chat page can be removed, picked again and trav
   }
 });
 
-test("a mixed file selection preserves file names in the sent Markdown and clears both attachment views", async () => {
+test("a mixed file selection keeps inline chips in the sent Markdown and only media in the row", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, width: 1200, height: 800, platform: "macos", storage: {} });
   await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
   await app.press("id:nav-new");
   await app.waitFor("id:new-input");
-  await app.type("id:new-input", "Review **both** ");
+  await app.type("id:new-input", "Review **these** ");
   app.onPick(() => [
     { name: "notes.md", type: "text/markdown", data: new Uint8Array([65]) },
     { name: "shot.png", type: "image/png", data: pixel },
+    { name: "clip.mov", type: "video/quicktime", data: new Uint8Array([66]) },
   ]);
   await app.press("id:new-plus-menu");
   await app.press("text:Add files");
   await app.waitFor("id:new-input >> text:notes.md");
   await app.waitFor("id:new-input >> text:shot.png");
+  await app.waitFor("id:new-input >> text:clip.mov");
   await app.type("id:new-input", " today");
   await app.press("id:new-send");
-  await app.waitFor("text:Review both notes.md shot.png today", { timeout: 10000 });
+  const chat = "id:conversation";
+  const photo = `${chat} >> role:button[Open shot.png]`;
+  await app.waitFor(photo, { timeout: 15000 });
+  await app.waitFor(`${chat} >> text:/Review these .* today/`);
+  await app.waitFor(`${chat} >> role:image[shot.png]`);
+  await app.waitFor(`${chat} >> role:button[Open clip.mov]`);
+  await app.waitFor(`${chat} >> role:button[Open notes.md]`);
+  expect(app.count(`${chat} >> id:sent-attachment`)).toBe(3);
+  expect(app.count(`${chat} >> text:notes.md`)).toBe(1);
+  expect(app.count(`${chat} >> text:clip.mov`)).toBe(2);
+  expect(app.texts().some(text => text.includes("s1-context://"))).toBe(false);
   await app.waitFor("id:new-composer-bar-attachments", { state: "gone" });
   expect(app.shows("id:new-input >> text:notes.md")).toBe(false);
+  await app.hover(`${chat} >> role:button[Open notes.md]`);
+  await app.waitFor("id:sent-attachment-card >> text:MD · 1 B");
+  await app.rightClick(photo);
+  await app.waitFor("id:sent-attachment-open");
+  await app.press("id:sent-attachment-open");
+  await app.waitFor("id:result-subject >> role:image[shot.png]");
+  await app.press("id:dialog-close");
+  await app.waitFor("id:dialog-close", { state: "gone" });
+  await app.press(photo);
+  await app.waitFor("id:result-subject >> role:image[shot.png]");
+  await app.press("id:dialog-close");
+  await app.waitFor("id:dialog-close", { state: "gone" });
+});
+
+test("editing and resending keeps the original attachment and its inline position", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, width: 1200, height: 800, platform: "macos", storage: {} });
+  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await app.press("id:nav-new");
+  await app.waitFor("id:new-input");
+  await app.type("id:new-input", "Inspect ");
+  await app.paste("id:new-input", { files: [svg] });
+  await app.waitFor("id:new-input >> text:diagram.svg");
+  await app.type("id:new-input", " please");
+  await app.press("id:new-send");
+  const chip = "id:conversation >> role:button[Open diagram.svg]";
+  await app.waitFor(chip, { timeout: 15000 });
+  await app.waitFor("id:conversation >> label:Edit");
+  await app.press("id:conversation >> label:Edit");
+  await app.waitFor("id:edit-input >> text:diagram.svg");
+  await app.waitFor("id:edit-bar-attachments >> text:diagram.svg");
+  await app.press("id:edit-send");
+  await app.waitFor("id:edit-composer", { state: "gone" });
+  await app.waitUntil(() => app.count(chip) === 2, { timeout: 10000 });
+  await app.waitFor("id:pending-user-message", { state: "gone" });
+  expect(app.count(chip)).toBe(2);
+});
+
+test("only exact inline code names belonging to this message regain attachment chips", async () => {
+  const app = await open("./App.tsx", { reducedMotion: true, width: 1200, height: 800, platform: "macos", storage: { locale: "zh-CN" } });
+  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await app.press("id:nav-new");
+  await app.waitFor("id:new-input");
+  await app.type("id:new-input", "查看 `diagram.svg` 和 `diagram.SVG`，再看 ");
+  await app.paste("id:new-input", { files: [svg] });
+  await app.waitFor("id:new-input >> text:diagram.svg");
+  await app.press("id:new-send");
+  await app.waitUntil(() => app.count("id:conversation >> role:button[打开 diagram.svg]") === 2, { timeout: 10000 });
+  expect(app.shows("id:conversation >> role:button[打开 diagram.SVG]")).toBe(false);
+  expect(app.count("id:conversation >> text:diagram.svg")).toBe(2);
 });
 
 test("a new chat with only an image gets a generated title", async () => {

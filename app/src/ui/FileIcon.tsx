@@ -38,7 +38,7 @@ function source(icon: string, scheme: Scheme): string {
 }
 
 export function FileIcon(props: ({ path: string; glyph?: never } | { glyph: "csv" | "drawio"; path?: never }) & {
-  size?: 14 | 16;
+  size?: 14 | 16 | 32;
   testID?: string;
 }) {
   return (
@@ -46,7 +46,7 @@ export function FileIcon(props: ({ path: string; glyph?: never } | { glyph: "csv
       testID={props.testID}
       src={source(props.glyph ?? fileIconName(props.path), colorScheme())}
       accessibilityElementsHidden
-      class={classes("shrink-0", iconSize[props.size ?? 16], props.glyph === "drawio" && "tint-diagram")}
+      class={classes("shrink-0", props.size === 32 ? "size-8" : iconSize[props.size ?? 16], props.glyph === "drawio" && "tint-diagram")}
     />
   );
 }

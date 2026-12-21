@@ -119,10 +119,15 @@ test("a new chat keeps its image through a slow upload and never touches the nex
   const slow = await uploads.next();
   await page.getByTestId("new-send").click();
   const early = page.getByTestId("launch-bubble");
-  await expect(early).toContainText("slow.png");
+  const chip = early.getByTestId("sent-attachment");
+  await expect(chip).toHaveAccessibleName("Open slow.png");
+  const line = await early.getByTestId("launch-bubble-text").boundingBox();
+  const bounds = await chip.boundingBox();
+  expect(Math.abs(bounds!.y + bounds!.height / 2 - line!.y - line!.height / 2)).toBeLessThanOrEqual(1);
   const promised = await early.innerText();
   (await launches.next()).forward();
   await expect(shown(page, "slow.png")).toHaveCount(1);
+  await expect(said(page, "Open the slow chat").getByTestId("sent-attachment")).toHaveAccessibleName("Open slow.png");
   expect(await said(page, "Open the slow chat").innerText()).toBe(promised);
   expect(sent).toEqual([]);
   await page.getByTestId("nav-new").click();
@@ -144,6 +149,45 @@ test("a new chat keeps its image through a slow upload and never touches the nex
   await original.click();
   await expect(page.getByTestId("thread-title")).toHaveAccessibleName(seededThread);
   await markDone(page, "Generated Title");
+});
+
+test("the queued chip still opens its own image after a reload", async ({ page }) => {
+  const title = "Inspect the queued screenshot";
+  await startScenario(page, "steer", title);
+  await expect(page.getByTestId("conversation")).toContainText("Send a follow-up prompt");
+  const input = page.getByTestId("composer-input");
+  await input.click();
+  await page.keyboard.insertText("Check this ");
+  await paste(input, "waiting.png");
+  await expect(input).toContainText("waiting.png");
+  await page.getByTestId("send").click();
+  const queue = page.getByTestId("queued-message").filter({ visible: true });
+  const chip = queue.getByTestId("sent-attachment");
+  await expect(chip).toHaveAccessibleName("Open waiting.png");
+  await page.reload();
+  await expect(chip).toHaveAccessibleName("Open waiting.png");
+  await queue.hover();
+  await queue.getByTestId("queue-edit").click();
+  const editor = queue.getByTestId("queue-input");
+  const editing = editor.getByTestId("sent-attachment");
+  await expect(editing).toBeVisible();
+  await expect(editing).toHaveText("waiting.png");
+  await expect(editing).toHaveAttribute("aria-label", "Open waiting.png");
+  await page.keyboard.insertText("Please ");
+  await expect(editor).toContainText("Please");
+  await queue.getByTestId("queue-save").click();
+  await expect(editor).toHaveCount(0);
+  await expect(queue).toContainText("Please");
+  await chip.click();
+  await expect(page.getByTestId("result-subject").getByRole("img", { name: "waiting.png" })).toBeVisible();
+  await page.getByTestId("dialog-close").click();
+  await expect(page.getByTestId("result-subject")).toBeHidden();
+  await queue.hover();
+  await queue.getByTestId("queue-remove").click();
+  await expect(queue).toHaveCount(0);
+  await page.getByTestId("stop").click();
+  await expect(page.getByTestId("stop")).toBeHidden();
+  await markDone(page, title);
 });
 
 test("a failed upload keeps the message whole and a retry sends it once with the image", async ({ page }) => {

@@ -51,6 +51,7 @@ export type EditorOptions = {
   modelLabel: (instanceId: string, model: string) => string;
   contextOffsets: (text: string) => ReadonlySet<number>;
   media: ReturnType<typeof draftMedia>;
+  renderReference?: (token: string) => JSX.Element | undefined;
   onChange: (text: string, edit?: AttachmentEdit) => void;
   onSend: (alternate: boolean) => void;
 };
@@ -72,7 +73,8 @@ function inlineNodes(options: EditorOptions) {
         {(item) => <InlineAttachment item={item()} />}
       </If>
     }>
-      <MentionChip id={String(props.node.attrs.id ?? "")} label={String(props.node.attrs.label ?? "")} envId={options.envId()} />
+      {() => options.renderReference?.(String(props.node.attrs.id)) ??
+        <MentionChip id={String(props.node.attrs.id ?? "")} label={String(props.node.attrs.label ?? "")} envId={options.envId()} />}
     </If>
   );
   return [
