@@ -154,19 +154,19 @@ function ReadResult(props: { value: ItemView }) {
   );
 }
 
-type ImageSource = { path: string } | { itemId: string; index: number; updatedAt: number };
+type ImageSource = { itemId: string } | { itemId: string; index: number; updatedAt: number };
 type ImageEntry = { key: string; label: string; description?: string; source: ImageSource };
 
 const THUMB_HEIGHT = 112;
 
 function imageTarget(source: ImageSource, envId: string | null, threadId: string | null): ImageTarget | null {
   if (!threadId || !envId) return null;
-  return "path" in source ? { kind: "workspace", envId, threadId, path: source.path } : { kind: "tool", envId, threadId, ...source };
+  return "index" in source ? { kind: "tool", envId, threadId, ...source } : { kind: "viewed", envId, threadId, itemId: source.itemId };
 }
 
 function imageEntries(items: ItemView[]): ImageEntry[] {
   return items.flatMap(({ itemId, updatedAt, images, viewedImage }) => [
-    ...(viewedImage ? [{ key: `${itemId}:viewed`, label: viewedImage, source: { path: viewedImage } }] : []),
+    ...(viewedImage ? [{ key: `${itemId}:viewed`, label: viewedImage, source: { itemId } }] : []),
     ...images.map((image, index) => ({
       key: `${itemId}:${index}`,
       label: t("detail.toolOutputImageNumber", { index: index + 1 }),
@@ -238,8 +238,8 @@ function OutputImage(props: { entry: ImageEntry; testID: string; thumbnail?: boo
   );
 }
 
-function ViewedImage(props: { path: string }) {
-  return <OutputImage entry={{ key: props.path, label: props.path, source: { path: props.path } }} testID="viewed-image" />;
+function ViewedImage(props: { itemId: string; path: string }) {
+  return <OutputImage entry={{ key: `${props.itemId}:viewed`, label: props.path, source: { itemId: props.itemId } }} testID="viewed-image" />;
 }
 
 function ImageStrip(props: { entries: ImageEntry[]; testID: string; gallery: () => ReaderPage[] }) {
@@ -432,7 +432,7 @@ export function StepDetail(props: { value: ItemView; withCommand?: boolean }) {
             onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread())} resolveImage={threadImageResolver(scope.envId(), scope.threadId())} />
         </If>
         <If when={kind() === "plan"}><DetailFrame testID="tool-tasks"><PlanList value={props.value} table /></DetailFrame></If>
-        <If when={props.value.viewedImage}>{(path) => <ViewedImage path={path()} />}</If>
+        <If when={props.value.viewedImage}>{(path) => <ViewedImage itemId={props.value.itemId} path={path()} />}</If>
         <If when={kind() === "readSearch" && (props.value.preview || props.value.locations.length > 0)}>
           <ReadResult value={props.value} />
         </If>

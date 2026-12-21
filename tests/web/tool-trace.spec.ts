@@ -199,7 +199,8 @@ for (const locale of ["en", "zh-CN"]) {
       }
       if (row === imageRow) {
         expect((await detail.boundingBox())?.height).toBeLessThanOrEqual(256);
-        expect(reads().filter(read => read.path === "parser-flow.svg")).toHaveLength(1);
+        expect(reads().filter(read => read.op === "tool.viewed.image.read")).toHaveLength(1);
+        expect(reads().some(read => read.path === "parser-flow.svg")).toBe(false);
       }
       await detail.scrollIntoViewIfNeeded();
       await page.screenshot({ path: testInfo.outputPath(`${image}.png`) });

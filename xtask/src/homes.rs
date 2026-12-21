@@ -105,7 +105,7 @@ const HOMES: &[Home] = &[
     },
     Home {
         name: "chat-image",
-        pattern: r"\bClient\.(?:workspaceImageRead|toolOutputImageRead|attachmentImageRead|recentImage)\(",
+        pattern: r"\bClient\.(?:workspaceImageRead|viewedImageRead|toolOutputImageRead|attachmentImageRead|recentImage)\(",
         scan: APP,
         extensions: TSX,
         code: Code::All,

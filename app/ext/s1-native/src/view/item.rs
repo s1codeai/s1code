@@ -481,11 +481,7 @@ fn shared_fields(i: &Item) -> ItemView {
         kind: ItemKind::from(&i.body),
         action: i.body.action().map(ActionCode::from),
         status: i.status.into(),
-        viewed_image: (i.status == s1_protocol::item::ItemStatus::Completed)
-            .then_some(i.body.viewed_image_path())
-            .flatten()
-            .filter(|path| s1_protocol::attachment::workspace_image_mime(path).is_some())
-            .map(str::to_owned),
+        viewed_image: i.viewed_image().map(str::to_owned),
         created_at: i.created_at as f64,
         updated_at: i.updated_at as f64,
         ..ItemView::default()
