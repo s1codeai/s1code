@@ -1,7 +1,9 @@
-import { Scroll, View } from "nsh";
+import { computed, Scroll, View } from "nsh";
 import { t } from "nsh/i18n";
 import { desktopText } from "../../i18n/locale";
 import { currentEnvId, currentThread, currentThreadId } from "../../store/selection";
+import { fileKind, type WorkspaceSubject } from "../../store/assets";
+import { DownloadButton, FilePreview } from "../thread/openFile";
 import { absolutePath, isHostPath } from "../../store/session";
 import { Button } from "../../ui/Button";
 import { CodeView } from "../../ui/CodeView";
@@ -22,6 +24,10 @@ import { formatBytes } from "./fileTree";
 import { SelectionMenu } from "./SelectionMenu";
 import { mentionRecord } from "./selection";
 import { scrollbarTheme } from "../../ui/scrollbar";
+
+export function workspaceFile(path: string): WorkspaceSubject {
+  return { kind: "workspace", envId: currentEnvId() ?? "", threadId: currentThreadId(), path };
+}
 
 export function FileCrumbs(props: { path: string }) {
   const crumbs = () => props.path.replace(/^\//, "").split("/");
@@ -57,6 +63,7 @@ export function FileActions(props: { path: string; doc: FileDoc }) {
   };
   return (
     <>
+      <DownloadButton subject={workspaceFile(props.path)} testID="file-download" />
       <If when={isMarkdown(props.path)}>
         <IconButton
           icon={markdownRendered() ? "code" : "file"}
@@ -145,12 +152,26 @@ export function FilePanelError(props: { text: string; testID: string; retryID: s
 }
 
 export function FileBody(props: { path: string; doc: FileDoc }) {
+  const subject = computed(() => workspaceFile(props.path));
+  const preview = () => fileKind(subject()) !== "text" || props.doc.view()?.binary;
+  return (
+    <View testID="file-viewer" class="relative min-h-0 flex-1 flex-col">
+      <If when={preview()} else={<TextFileBody path={props.path} doc={props.doc} />}>
+        <ResultPane scope={JSON.stringify(subject())} copy={copyText}>
+          <FilePreview subject={subject()} binary={props.doc.view()?.binary} />
+        </ResultPane>
+      </If>
+    </View>
+  );
+}
+
+function TextFileBody(props: { path: string; doc: FileDoc }) {
   const ready = () => {
     const current = props.doc.view();
     return current?.error ? null : current;
   };
   return (
-    <View testID="file-viewer" class="min-h-0 flex-1 flex-col">
+    <View class="min-h-0 flex-1 flex-col">
       <If when={ready() && props.doc.failed()}>
         <View class="shrink-0 flex-row items-center gap-2 px-3 py-1" testID="file-refresh-failed">
           <Txt tone="warning" size="small" shrink>{t("files.refreshFailed")}</Txt>
@@ -168,10 +189,7 @@ export function FileBody(props: { path: string; doc: FileDoc }) {
         }
       >
         {(value) => (
-          <If
-            when={!value().binary}
-            else={<PanelNote text={t("files.binaryBody")} testID="file-binary" />}
-          >
+          <>
             <If
               when={isMarkdown(props.path) && markdownRendered()}
               else={
@@ -207,7 +225,7 @@ export function FileBody(props: { path: string; doc: FileDoc }) {
                 </Txt>
               </View>
             </If>
-          </If>
+          </>
         )}
       </If>
     </View>

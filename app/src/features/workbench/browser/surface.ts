@@ -3,6 +3,7 @@ import { latest, watch } from "../../../lib/reactive";
 import type { BrowserPane } from "../../../shared/panes";
 import { report } from "../../../shared/feedback";
 import { browserAddress, browserOptions, browserSnapshot, nativeSnapshots, personalBrowser, forwardPorts } from "../../../store/browser";
+import { assetResource } from "../../../store/assets";
 import { hasPermission, isOnline, LOCAL } from "../../../store/session";
 import type { BrowserMapping, BrowserPoint, BrowserRect, FailureCode } from "../../../store/types";
 import { externalWebLink } from "../../thread/open";
@@ -148,6 +149,18 @@ export function browserFeed(pane: BrowserPane) {
       address.set(url);
     });
   };
+  const asset = pane.asset ? assetResource(() => pane.asset ?? null) : undefined;
+  if (asset) {
+    let entry = untracked(pane.location).url;
+    watch(asset.value, (value) => {
+      if (page().url !== entry) return;
+      if (value === null) return issue.set("browserFailed");
+      if (!value || value.hostUrl === entry) return;
+      entry = value.hostUrl;
+      navigate(entry);
+    });
+  }
+  const activeAsset = () => asset?.value()?.hostUrl === page().url ? pane.asset : undefined;
   const update = (nav: WebViewNavigation) => {
     const url = externalWebLink(nav.url);
     if (!url) return;
@@ -171,7 +184,8 @@ export function browserFeed(pane: BrowserPane) {
   const inject = (method: "update" | "style" | "logs" | "capture", ...args: unknown[]) =>
     view()?.injectJavaScript("window.__s1Panel?." + method + "(..." + JSON.stringify(args) + ")");
   const refresh = () => {
-    if (page().loading && !issue()) view()?.stopLoading();
+    if (asset && !asset.value()) asset.retry();
+    else if (page().loading && !issue()) view()?.stopLoading();
     else if (issue()) load(page().url, true);
     else view()?.reload();
   };
@@ -203,7 +217,7 @@ export function browserFeed(pane: BrowserPane) {
     if (hardReload) web.reload();
     else inject("style", zoom, appearance);
   };
-  return { pane, page, patch, source, view, routes, physical, inject, logs, scroll, issue, ready, target, configure, capture,
+  return { pane, page, patch, source, activeAsset, view, routes, physical, inject, logs, scroll, issue, ready, target, configure, capture,
     navigate, refresh, start, update, online, allow: () => isOnline(envId) };
 }
 

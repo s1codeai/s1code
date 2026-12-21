@@ -7,16 +7,12 @@ import type { ThreadView } from "../../store/types";
 import { openRecentBrowser, browserBlocked } from "../workbench/browser/state";
 import { currentThread, forgePage, openThread } from "../../store/selection";
 import { LOCAL, rootOf, settingsIn } from "../../store/session";
-import { openFileInWorkbench, openIssue, openPullRequest } from "../../shared/panes";
+import { openFile } from "./openFile";
+import type { ResultHost } from "../../ui/Result";
+import { openIssue, openPullRequest } from "../../shared/panes";
 import { fileTarget, localAddress, threadTarget } from "./links";
 import { openForgePage } from "../shell/navigation";
 import { pullRequestFromUrl, pullRequestTarget, requestedPullRequest } from "../forge/targets";
-
-function workspaceRoot(): string | undefined {
-  const thread = currentThread();
-  if (!thread) return undefined;
-  return rootOf(thread);
-}
 
 export function externalWebLink(href: string | null | undefined): string | undefined {
   if (!href) return undefined;
@@ -28,7 +24,7 @@ export function externalWebLink(href: string | null | undefined): string | undef
   }
 }
 
-export function openLink(url: string, modifiers?: Modifiers, source?: ThreadView) {
+export function openLink(url: string, modifiers?: Modifiers, source?: ThreadView, host: ResultHost | null = null) {
   const external = externalWebLink(url);
   if (external) {
     openWebLink(external, modifiers, source ?? currentThread());
@@ -39,8 +35,12 @@ export function openLink(url: string, modifiers?: Modifiers, source?: ThreadView
     openThread(target.threadId, target.envId);
     return;
   }
-  const file = fileTarget(url, workspaceRoot());
-  if (file) openFileInWorkbench(file.path, file.line);
+  const thread = source ?? currentThread();
+  const file = fileTarget(url, rootOf(thread));
+  if (file && thread) openFile({
+    host, testID: "file-link",
+    subject: { kind: "workspace", envId: thread.envId, threadId: thread.threadId, ...file },
+  });
 }
 
 function sameTarget(source: string, target: string): boolean {

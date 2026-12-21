@@ -16,6 +16,8 @@ import { IconButton } from "../../../ui/IconButton";
 import { isNarrow } from "../../../ui/layout";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator, SubMenu } from "../../../ui/Menu";
 import { PanelBar } from "../../../ui/PanelBar";
+import { DownloadButton } from "../../thread/openFile";
+import { openAssetPanel } from "../../../shared/panes";
 import { BatchEdits } from "./BatchEdits";
 import { openExternal } from "./forward";
 import type { Notes } from "./picking";
@@ -95,6 +97,9 @@ export function Toolbar(props: Props) {
         <BrowserAddress url={url()} disabled={editing()} focus={(activate) => { location = activate; }}
           remote={envId !== LOCAL ? environmentName(environmentOf(envId), envId) : undefined}
           navigate={feed.navigate} />
+        <If when={feed.activeAsset()}>
+          {(asset) => <DownloadButton subject={asset()} testID="browser-download" />}
+        </If>
       </>}>
         <View class="absolute inset-0 bg-focus/10 pointer-events-none" />
         <IconButton icon="close" tone="focus" size={24} iconSize={14} label={t("browser.done")} testID="browser-done" onPress={props.notes.toggle} />
@@ -120,6 +125,9 @@ export function Toolbar(props: Props) {
         <IconButton label={t("browser.tools")} icon="terminal" selected={props.debug} testID="browser-devtools" disabled={empty()} onPress={props.toggleDebug} />
       </If>
       <Menu label={t("browser.more")} align="end" trigger={<MenuIconTrigger icon="more" testID="browser-more" />}>
+        <If when={feed.activeAsset()}>
+          {(asset) => <MenuItem icon="code" label={t("files.showSource")} onSelect={() => openAssetPanel(asset(), true)} />}
+        </If>
         <MenuItem label={t("browser.externalOpen")} icon="external" disabled={!external()} testID="browser-external" onSelect={() => void openExternal(url(), feed.pane)} />
         <MenuItem label={t("browser.copy")} icon="copy" disabled={empty()} testID="browser-copy-url" onSelect={() => copyText(url())} />
         <MenuSeparator />

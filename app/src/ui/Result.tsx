@@ -2,6 +2,7 @@ import { cleanup, context, keymap, Scroll, signal, View, type JSX, type ViewRef 
 import { t } from "nsh/i18n";
 import { nextFrame, pending } from "../lib/timers";
 import { watch } from "../lib/reactive";
+import { pressedSlot } from "./failure";
 import { IconButton } from "./IconButton";
 import { Pressable } from "./Pressable";
 import { floating } from "./styles";
@@ -10,8 +11,8 @@ import { scrollbarTheme } from "./scrollbar";
 
 type Area = { width: number; height: number };
 type Preview = (size: () => Area) => JSX.Element;
-export type ReaderPage = { key: string; title: string; render: Preview; thumb: () => JSX.Element };
-type Reader = { title: string; testID: string; render: Preview; image?: boolean; trigger?: ViewRef; remove?: () => void; pages?: { start: number; list: ReaderPage[] } };
+export type ReaderPage = { key: string; title: string; render: Preview; thumb: () => JSX.Element; download?: () => void };
+type Reader = { title: string; testID: string; render: Preview; image?: boolean; download?: () => void; trigger?: ViewRef; remove?: () => void; pages?: { start: number; list: ReaderPage[] } };
 
 export type ResultFormat = "code" | "table" | "mermaid" | "command" | "output" | "diff" | "text" | "html" | "image";
 
@@ -78,6 +79,9 @@ function ReaderView(props: { reader: Reader; close: () => void }) {
         <If when={pages().length > 1}>
           <View class="pointer-events-none pr-1"><Txt testID="result-page" size="small" tone="4" tabular>{t("result.page", { index: index() + 1, count: pages().length })}</Txt></View>
         </If>
+        <If when={page()?.download ?? props.reader.download}>
+          {(download) => <IconButton icon="download" size={28} label={t("files.download")} testID="result-download" onPress={() => download()()} />}
+        </If>
         <If when={props.reader.remove}>
           {(remove) => <IconButton icon="trash" size={28} label={t("result.remove")} testID="result-remove"
             onPress={() => { props.close(); remove()(); }} />}
@@ -100,7 +104,9 @@ function ReaderView(props: { reader: Reader; close: () => void }) {
                 {render()(area)}
               </Scroll>
             }>
-              {render()(area)}
+              <Each of={[page()?.key ?? props.reader.testID]} key={(key) => key}>
+                {() => render()(area)}
+              </Each>
             </If>
           </If>
         </View>
@@ -164,6 +170,8 @@ type ActionProps = {
   testID: string;
   text?: () => string;
   quoteText?: () => string;
+  materialize?: () => Promise<string>;
+  download?: () => void;
   preview?: Preview;
   children?: JSX.Element;
   pinned?: boolean;
@@ -193,9 +201,20 @@ export function ResultActions(props: ActionProps) {
   });
   const canQuote = () => !!host?.quote && !!quote() && (props.format === "image" || source().length > 0);
   let trigger: ViewRef | undefined;
+  const insert = async () => {
+    const slot = pressedSlot();
+    const entry = { itemId: source(), title: props.title, format: props.format };
+    const send = host?.quote;
+    try {
+      const value = props.materialize ? await props.materialize() : quote()?.() ?? "";
+      send?.({ ...entry, value });
+    } catch {
+      slot?.show(() => t("files.readFailed"));
+    }
+  };
   const enlarge = () => {
     const render = props.preview;
-    if (render) host?.open({ title: props.title, testID: `${props.testID}-preview`, render, trigger, image: props.format === "image" });
+    if (render) host?.open({ title: props.title, testID: `${props.testID}-preview`, render, trigger, image: props.format === "image", download: props.download });
   };
   return (
     <If when={host}>
@@ -216,13 +235,17 @@ export function ResultActions(props: ActionProps) {
         <If when={canQuote()}>
           <IconButton icon="reply" label={t("result.quote")} size={24} iconSize={14}
             testID={`${props.testID}-quote`}
-            onPress={() => host?.quote?.({ itemId: source(), title: props.title, format: props.format, value: quote()?.() ?? "" })} />
+            onPress={() => void insert()} />
         </If>
         <If when={props.text}>
           {(text) => (
             <IconButton icon="copy" label={t("thread.copy")} size={24} iconSize={14}
               testID={`${props.testID}-copy`} onPress={() => host?.copy(text()())} />
           )}
+        </If>
+        <If when={props.download}>
+          {(download) => <IconButton icon="download" label={t("files.download")} size={24} iconSize={14}
+            testID={`${props.testID}-download`} onPress={() => download()()} />}
         </If>
         <If when={props.preview}>
           <IconButton icon="maximize" label={t("result.enlarge")} size={24} iconSize={14}

@@ -1,5 +1,6 @@
 import { colorScheme, computed, resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { DownloadButton, downloadFile, type AttachmentSubject } from "./openFile";
 import { IconButton } from "../../ui/IconButton";
 import { openRenderedPage, type WorkbenchPane } from "../../shared/panes";
 import { rememberRecent } from "../../lib/collections";
@@ -13,6 +14,12 @@ import { Txt } from "../../ui/Txt";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 
 const heights = new Map<string, number>();
+
+function htmlFile(envId: string, threadId: string, id: string, title: string): AttachmentSubject {
+  return { kind: "attachment", envId, threadId, attachment: {
+    id, kind: "file", name: `${title}.html`, mimeType: "text/html", sizeBytes: 0,
+  } };
+}
 
 function useHtml(envId: () => string | null, threadId: () => string | null, attachmentId: () => string | undefined) {
   const identity = computed(() => {
@@ -50,10 +57,13 @@ export function HtmlRenderPanel(props: { pane: Extract<WorkbenchPane, { kind: "r
   const height = signal(0);
   const unavailable = () => <Txt size="small" tone="3">{t("render.pageUnavailable", { title: props.pane.title })}</Txt>;
   return (
-    <View testID="render-panel" class="min-h-0 min-w-0 flex-1" onLayout={({ bounds }) => height.set(bounds.size.height)}>
+    <View testID="render-panel" class="relative min-h-0 min-w-0 flex-1" onLayout={({ bounds }) => height.set(bounds.size.height)}>
       <If when={height() > 0 ? document() : null} else={<If when={page.error()}>{unavailable()}</If>}>
         {(html) => <RenderFrame testID="render-panel-frame" document={html()} label={props.pane.title} height={height()} fitHeight={height()} scrollable fallback={unavailable()} />}
       </If>
+      <View class="absolute right-1 top-1 rounded-(--radius-compact) bg-raised shadow-sm">
+        <DownloadButton testID="render-panel-download" subject={htmlFile(props.pane.envId, props.pane.threadId, props.pane.attachmentId, props.pane.title)} />
+      </View>
     </View>
   );
 }
@@ -110,6 +120,7 @@ export function HtmlRenderBlock(props: { itemId: string }) {
       </If>
       <If when={identity() && !page.error()}>
         <ResultActions title={title()} format="html" testID={scopedTestId(scope, "render")} pinned={pointer.hovered()}
+          download={() => void downloadFile(htmlFile(scope.envId() ?? "", scope.threadId() ?? "", render()?.attachmentId ?? "", title()))}
           quoteText={quote}
           preview={size => (
             <If when={document()} else={<If when={page.error()}>{unavailable()}</If>}>

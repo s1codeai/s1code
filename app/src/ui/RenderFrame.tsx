@@ -20,6 +20,14 @@ export type RenderFrameProps = {
 
 export const ScrollChain = context<((delta: number) => void) | null>(null);
 
+export function AssetFrame(props: { url: string; name: string; html: boolean; onError: () => void }) {
+  return (
+    <WebView testID={props.html ? "file-html" : "file-pdf"} src={props.url} accessibilityLabel={props.name}
+      class="h-full w-full" allowNavigation={["127.0.0.1"]} incognito scrollable zoomable
+      javaScriptEnabled={props.html} onError={props.onError} />
+  );
+}
+
 export function RenderFrame(props: RenderFrameProps) {
   const chain = ScrollChain();
   const engine = resource(() => WebView.available());

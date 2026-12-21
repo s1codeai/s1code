@@ -1,12 +1,47 @@
-import { chatImage } from "../../store/images";
+import { computed } from "nsh";
+import { assetResource, fileKey, fileKind, type WorkspaceSubject } from "../../store/assets";
 import type { MarkdownImageResolver } from "../../ui/Markdown";
+import { MAX_IMAGE_BYTES } from "../composer/quotedFile";
+import { downloadFile } from "./openFile";
 import { imageSource } from "./paths";
 
 export function threadImageResolver(envId: string | null | undefined, threadId: string | null | undefined, base?: string, revision?: string): MarkdownImageResolver {
-  return (src) => chatImage(() => {
-    const source = imageSource(src(), base);
-    if (!source) return null;
-    if ("url" in source) return source.url;
-    return envId && threadId ? { kind: "workspace", envId, threadId, path: source.path, revision } : null;
-  });
+  return (src) => {
+    const source = computed(() => imageSource(src(), base));
+    const subject = computed<WorkspaceSubject | null>(() => {
+      const value = source();
+      if (!envId || !threadId || !value || !("path" in value)) return null;
+      const file = { kind: "workspace" as const, envId, threadId, path: value.path };
+      return fileKind(file) === "image" ? file : null;
+    });
+    const asset = assetResource(subject);
+    const url = () => {
+      const value = source();
+      if (value && "url" in value) return value.url;
+      if (!subject() || asset.offline()) return null;
+      const current = asset.value();
+      if (current === undefined) return undefined;
+      return current?.kind === "image" ? current.url : null;
+    };
+    const materialize = async () => {
+      const current = asset.value();
+      if (!current || current.kind !== "image" || current.sizeBytes > MAX_IMAGE_BYTES) throw new Error("Image unavailable");
+      const response = await fetch(current.url, { headers: { Range: `bytes=0-${MAX_IMAGE_BYTES - 1}` } });
+      if (!response.ok || Number(response.headers.get("content-length")) !== current.sizeBytes) throw new Error("Image unavailable");
+      const bytes = Buffer.from(await response.arrayBuffer());
+      return `data:${current.mimeType};base64,${bytes.toString("base64")}`;
+    };
+    return {
+      key: () => {
+        const current = subject();
+        return current ? JSON.stringify([fileKey(current), revision]) : null;
+      },
+      src: url,
+      get download() {
+        const current = subject();
+        return current ? () => void downloadFile(current) : undefined;
+      },
+      get materialize() { return subject() ? materialize : undefined; },
+    };
+  };
 }

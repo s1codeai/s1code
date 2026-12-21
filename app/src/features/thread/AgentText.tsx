@@ -6,6 +6,9 @@ import { createLinkTagger, fileTarget, LINK_TAG, threadTarget } from "./links";
 import { Footer, turnHover } from "./Footer";
 import { threadImageResolver } from "./images";
 import { remoteLinks } from "./WebLinks";
+import { failureSlot, FailureMark } from "../../ui/failure";
+import { ResultContext } from "../../ui/Result";
+import { FileMenu } from "./openFile";
 import { openLink } from "./open";
 import { safeDecode } from "./paths";
 import { fileHint, forgeReference, threadHint } from "./references";
@@ -16,6 +19,8 @@ import { scopedTestId, ThreadScopeContext } from "./scope";
 
 export function LinkReference(props: { node: MarkdownTag; root: string | undefined; envId: string; size?: "body" | "small" }) {
   const scope = ThreadScopeContext();
+  const host = ResultContext();
+  const failure = failureSlot();
   const url = () => safeDecode(props.node.attributes?.href ?? "");
   const label = () => props.node.text ?? "";
   const thread = () => threadTarget(url(), props.envId);
@@ -33,7 +38,7 @@ export function LinkReference(props: { node: MarkdownTag; root: string | undefin
     const path = file();
     return path ? fileHint(path.path, path.line) : undefined;
   };
-  return (
+  const mention = () => (
     <Mention
       kind={kind()}
       state={forge()?.state}
@@ -42,13 +47,22 @@ export function LinkReference(props: { node: MarkdownTag; root: string | undefin
       size={props.size}
       copyText={forge() ? url() : label()}
       hint={hint()}
-      onPress={(event) => openLink(url(), event?.modifiers, scope.thread())}
-    />
+      onPress={(event) => openLink(url(), event?.modifiers, scope.thread(), host)}
+    >
+      <FailureMark slot={failure} />
+    </Mention>
+  );
+  return (
+    <If when={file()} else={mention()}>
+      {(target) => <FileMenu subject={{ kind: "workspace", envId: props.envId, threadId: scope.threadId(), ...target() }}
+        trigger={mention()} failure={failure} open={() => openLink(url(), undefined, scope.thread(), host)} />}
+    </If>
   );
 }
 
 export function AgentText(props: { itemId: string; footer?: TurnFooter; bound: () => boolean }) {
   const scope = ThreadScopeContext();
+  const host = ResultContext();
   const value = () => scope.item(props.itemId);
   const text = rowText(props.bound, () => value()?.text);
   const root = computed(() => rootOf(scope.thread()));
@@ -64,7 +78,7 @@ export function AgentText(props: { itemId: string; footer?: TurnFooter; bound: (
             transformText={(text) => tagInternalLinks(text, root(), streaming())}
             streaming={streaming()}
             hostLinks={remoteLinks(scope.selection())}
-            onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread())}
+            onLinkPress={(url, modifiers) => openLink(url, modifiers, scope.thread(), host)}
             tags={[LINK_TAG]}
             diagrams
             resolveImage={threadImageResolver(scope.envId(), props.bound() ? scope.threadId() : null, undefined, props.itemId)}
