@@ -18,6 +18,7 @@ test("a folder row opens the folder, and only Choose picks it", async () => {
   await app.press("id:folder-chooser-row-usr");
   await app.waitFor("id:folder-chooser-crumb-usr");
   expect(app.shows("id:add-project-source")).toBe(false);
+  await app.waitUntil(() => app.enabled("id:folder-chooser-choose"), { timeout: 10000 });
   await app.press("id:folder-chooser-choose");
   await app.waitFor("id:add-project-source");
   expect(app.value("id:add-project-name")).toBe("usr");
@@ -29,6 +30,7 @@ test("a folder row opens the folder, and only Choose picks it", async () => {
   await app.waitFor("id:folder-chooser-row-bin", { timeout: 10000 });
   await app.press("id:folder-chooser-row-bin");
   await app.waitFor("id:folder-chooser-crumb-bin");
+  await app.waitUntil(() => app.enabled("id:folder-chooser-choose"), { timeout: 10000 });
   await app.press("id:folder-chooser-choose");
   await app.waitFor("id:add-project-extra-0");
   await app.press("id:add-project-extra-add");
