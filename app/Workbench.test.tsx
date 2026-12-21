@@ -138,6 +138,7 @@ test("a commit row opens its detail inline and omits a subject-only message", as
   await app.waitFor("id:history-copy-sha");
   expect(app.layout(row)?.y).toBe(before.y);
   expect(app.shows("id:history-message")).toBe(false);
+  expect(app.shows("id:history-detail >> text:Seed")).toBe(false);
   expect(app.shows("id:history-commit-card")).toBe(false);
   await app.press(row);
   await app.waitFor("id:history-detail", { state: "gone" });
