@@ -58,11 +58,12 @@ export const tintTone: Record<Tone, string> = {
   "diff-orange": "tint-diff-orange",
 };
 
-export const iconSize: Record<12 | 14 | 16 | 18, string> = {
+export const iconSize: Record<12 | 14 | 16 | 18 | 32, string> = {
   12: "size-3",
   14: "size-3.5",
   16: "size-4",
   18: "size-[18px]",
+  32: "size-8",
 };
 
 export type IconFit =
