@@ -3,6 +3,7 @@ import { t } from "nsh/i18n";
 import { joinParts } from "../../i18n/format";
 import { desktopText } from "../../i18n/locale";
 import { groupBy, toggled } from "../../lib/collections";
+import { watch } from "../../lib/reactive";
 import {
   agentsIn,
   allThreads,
@@ -54,6 +55,7 @@ import { OptionsMenu } from "./OptionsMenu";
 import { MAX_ANIMATED_ROWS, SectionBody, SectionHeader, threadRows, type ThreadEntry } from "./SectionHeader";
 import { EdgeSlot, RemoteMark, ThreadRow } from "./ThreadRow";
 import { childrenByParent, collapsedFolders, isDraft, isFolded, isLaunch, keepOrderWhileRenaming, listed, previewThreads, PROJECT_PREVIEW_COUNT, rowKey, sidebarView, sortThreads, type ListRow, type PreviewStep, type ThreadPreview } from "./view";
+import { dismissRowCard, forgetRowCard, requestRowCard, rowCardOpen } from "./rowCard";
 import { rowsMayMove } from "./shiftGuard";
 import { shortcuts } from "../../shared/shortcuts";
 
@@ -357,7 +359,9 @@ function Workspace(props: { group: ProjectGroupView }) {
   const mark = () => (remote() ? <RemoteMark envIds={props.group.targets.map((project) => project.envId)} testID={`workspace-env-${id()}`} /> : undefined);
   const menuOpen = signal(false);
   const contextOpen = signal(false);
-  const cardOpen = signal(false);
+  const cardKey = () => `workspace:${id()}`;
+  const cardOpen = () => rowCardOpen(cardKey());
+  watch(cardKey, (key) => () => forgetRowCard(key));
   const editor = () => {
     const project = props.group.members.find((member) => isRenaming(projectKey(member), "row"));
     if (!project) return undefined;
@@ -396,7 +400,7 @@ function Workspace(props: { group: ProjectGroupView }) {
         </>
       }
       onPress={() => {
-        cardOpen.set(false);
+        dismissRowCard();
         collapsedFolders.update((current) => toggled(current, props.group.key));
       }}
     />
@@ -407,14 +411,14 @@ function Workspace(props: { group: ProjectGroupView }) {
         <ContextMenu
           onOpenChange={(open) => {
             contextOpen.set(open);
-            if (open) cardOpen.set(false);
+            if (open) dismissRowCard();
           }}
           trigger={
             <If when={remote()} else={row()}>
               <HoverCard
                 content={() => <HintText label={props.group.name} detail={location()} />}
                 open={cardOpen() && !menuOpen() && !contextOpen()}
-                onOpenChange={(open) => cardOpen.set(open)}
+                onOpenChange={(open) => requestRowCard(cardKey(), open)}
                 trigger={row()}
               />
             </If>

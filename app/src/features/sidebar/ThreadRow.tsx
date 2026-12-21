@@ -14,6 +14,7 @@ import { ListItem } from "../../ui/ListItem";
 import { Leaving } from "../../ui/motion";
 import { ContextMenu, Menu, MenuIconTrigger } from "../../ui/Menu";
 import { HoverCard, Tip } from "../../ui/Tip";
+import { watch } from "../../lib/reactive";
 import { Txt } from "../../ui/Txt";
 import { agentKind } from "../../shared/models";
 import { environmentName, threadTitle } from "../../shared/names";
@@ -23,6 +24,7 @@ import { isRenaming } from "../../shared/rename";
 import { setDrawerOpen } from "../../shared/dialogs";
 import { doneAction, finishThreadRename, pinAction } from "./actions";
 import { pullRequestMark, pullRequestsLabel, threadPullRequests } from "./gitHint";
+import { dismissRowCard, forgetRowCard, requestRowCard, rowCardOpen } from "./rowCard";
 import { LinkMark } from "./LinkMark";
 import { StatusGlyph } from "./StatusGlyph";
 import { ThreadHint } from "./ThreadHint";
@@ -140,7 +142,9 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
   const editing = computed(() => isRenaming(threadKey(props.thread), "row"));
   const state = computed(() => familyState(ownState(), folded() ? props.subthreads ?? [] : []));
   const menuOpen = signal(false);
-  const cardOpen = signal(false);
+  const cardKey = () => threadKey(props.thread);
+  const cardOpen = () => rowCardOpen(cardKey());
+  watch(cardKey, (key) => () => forgetRowCard(key));
   const plan = () => props.thread.status === "completed" && props.thread.interactionMode === "plan" && ownState() !== "attention";
   const linked = () => !child() && (pullRequestMark(props.thread) !== null || props.thread.issues.length > 0);
   const remote = () => !props.grouped && props.thread.envId !== LOCAL && !child() && !linked();
@@ -211,7 +215,7 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
       onPressDown={gate.down}
       onPress={() => {
         if (!gate.take()) return;
-        cardOpen.set(false);
+        dismissRowCard();
         revealThread(props.thread);
         setDrawerOpen(false);
       }}
@@ -233,7 +237,7 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
         failure={threadFailure(props.thread)}
         onOpenChange={(open) => {
           menuOpen.set(open);
-          if (open) cardOpen.set(false);
+          if (open) dismissRowCard();
         }}
         trigger={
           <HoverCard
@@ -241,7 +245,7 @@ export function ThreadRow(props: { thread: ThreadView; motion?: Motion; nested?:
             size="large"
             content={() => <ThreadHint thread={props.thread} plan={plan()} subthreads={props.subthreads} />}
             open={cardOpen() && !menuOpen()}
-            onOpenChange={(open) => cardOpen.set(open)}
+            onOpenChange={(open) => requestRowCard(cardKey(), open)}
             trigger={row()}
           />
         }

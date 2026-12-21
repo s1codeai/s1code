@@ -10,7 +10,6 @@ import { hintSurface, type Tone } from "./styles";
 export type TipProps = {
   label: string;
   detail?: string;
-  detailRow?: boolean;
   suppressed?: boolean;
   shown?: string[];
   clipped?: boolean;
@@ -19,6 +18,8 @@ export type TipProps = {
   placement?: "top" | "bottom" | "left" | "right";
   onOpenChange?: (open: boolean) => void;
 };
+
+const HOVER_DELAY = 600;
 
 const NestedTip = context<Signal<TipProps | null> | null>(null);
 
@@ -55,7 +56,7 @@ export function Tip(props: TipProps) {
         props.onOpenChange?.(open);
       }}
       offset={6}
-      delay={props.detailRow ? 600 : 450}
+      delay={HOVER_DELAY}
       class={`flex-row items-center gap-3 rounded-(--radius-row) ${hintSurface} ${popupFade}`}
       style={{ maxWidth: hoverWidth(props.maxWidth) }}
       classList={{
@@ -125,7 +126,7 @@ export function HintText(props: { label: string; detail?: string; small?: boolea
 
 export function HintPanel(props: { placement?: "top" | "left"; align?: "start" | "center" | "end"; size: PanelSize; children: JSX.Element }) {
   return (
-    <BaseTooltip placement={props.placement ?? "left"} align={props.align ?? "start"} offset={12} margin={hoverMargin()} delay={300}
+    <BaseTooltip placement={props.placement ?? "left"} align={props.align ?? "start"} offset={12} margin={hoverMargin()} delay={HOVER_DELAY}
       class={`rounded-(--radius-card) ${hintSurface} p-2 ${popupFade}`} style={{ width: panelWidth(props.size) }}
       startingClass={popupStart()}>
       {props.children}
@@ -155,7 +156,7 @@ export function HoverCardTip(props: Omit<HoverCardProps, "trigger"> & { suppress
       align="start"
       offset={props.compact ? 6 : 10}
       margin={props.compact ? 8 : hoverMargin()}
-      delay={props.compact ? 0 : 500}
+      delay={props.compact ? 0 : HOVER_DELAY}
       class={`${hintSurface} ${popup()} px-2.5 ${popupFade}`}
       classList={{ hidden: props.suppressed === true, "py-1": props.dense === true, "py-1.5": !props.dense }}
       style={{ maxWidth: hoverWidth(), width: props.size ? panelWidth(props.size) : undefined }}
