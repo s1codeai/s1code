@@ -15,6 +15,7 @@ export type ButtonSize = "regular" | "small";
 
 export type ButtonProps = {
   label: string;
+  labels?: readonly string[];
   variant?: ButtonVariant;
   size?: ButtonSize;
   icon?: IconName;
@@ -59,7 +60,8 @@ export function Button(props: ButtonProps) {
   const reason = () => props.failed ?? slot.text();
   const overlaid = () => props.busy === true && !icon();
   const failed = () => reason() !== undefined && props.busy !== true;
-  const icon = () => failed() ? "alert-circle" : props.icon;
+  const locked = () => props.labels !== undefined;
+  const icon = () => failed() && (props.icon !== undefined || !locked()) ? "alert-circle" : props.icon;
   const tone = (): Tone => {
     if (failed()) return "destructive";
     if (variant() === "update") return "on-material";
@@ -104,6 +106,13 @@ export function Button(props: ButtonProps) {
             {props.label}
           </Txt>
         </View>
+        <Each of={props.labels ?? []}>
+          {(label) => (
+            <View class="h-0 overflow-hidden opacity-0" importantForAccessibility="no-hide-descendants">
+              <Txt size={props.size === "small" ? "small" : "ui"} weight={filled() ? "medium" : "normal"}>{label()}</Txt>
+            </View>
+          )}
+        </Each>
         <If when={overlaid()}>
           <View class="absolute inset-0 items-center justify-center">
             <Spinner tone={iconTone()} />

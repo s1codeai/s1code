@@ -28,6 +28,8 @@ import { reviewWrite } from "./writes";
 import { issueStatus } from "./IssueStatus";
 import { reviewEntryKey } from "./targets";
 import { scrollbarTheme } from "../../ui/scrollbar";
+import { RefreshButton } from "../../ui/RefreshButton";
+import { delayedSkeleton, ReadFailure, ReadSkeleton } from "./ReadStates";
 
 const stateLabels: Partial<Record<string, () => string>> = {
   Open: () => t("pr.open"),
@@ -100,7 +102,7 @@ function IssueBody(props: { detail: IssueDetailView; writes: IssueWrites; loadOl
         </View>}
       </If>
       <If when={props.detail.labels.length || remote()?.canLabel}>
-        <ReviewPicker label={t("issue.labels")} values={props.detail.labels} colors={props.detail.labelColors} testID="issue-labels" icon="pin"
+        <ReviewPicker label={t("issue.labels")} values={props.detail.labels} colors={props.detail.labelColors} testID="issue-labels" icon="tag"
           allowed={props.writes.allowed() && remote()?.canLabel === true} load={props.writes.labels}
           save={(labels) => props.writes.update({ labels })} />
       </If>
@@ -201,14 +203,18 @@ export function useIssueRead(query: () => string | null, read: (key: string) => 
     const error = data.error();
     return error instanceof IssueReadError ? error.retryAt : null;
   };
-  return { detail, failure, retryAt, loading: data.loading, refetch: data.refetch };
+  const held = computed<{ result: IssueLoad; at: number } | undefined>((previous) => {
+    const result = data();
+    if (!result?.detail) return previous;
+    return previous?.result === result ? previous : { result, at: Date.now() };
+  });
+  const staleSince = () => {
+    const saved = held();
+    return data.error() && detail() ? saved?.at ?? null : null;
+  };
+  return { detail, failure, retryAt, staleSince, loading: data.loading, refetch: data.refetch };
 }
 
-
-function IssueRefreshFailure(props: { message: string }) {
-  return <View class="px-4 py-2"><StatusLine status={errorStatus(props.message,
-    { testID: "issue-refresh-failed" })} multiline /></View>;
-}
 
 type IssueDetailState = {
   detail: () => IssueDetailView | undefined;
@@ -261,9 +267,9 @@ export function IssueDetail(props: {
     if (!online()) return t("issue.offline");
     const reset = data.retryAt();
     if (reset) return pausedUntil(reset, props.target.host);
-    const failure = data.failure();
-    return failure ? issueError(failure) : t("issue.loading");
+    return issueError(data.failure() ?? "failed");
   };
+  const showSkeleton = delayedSkeleton(() => online() && data.loading() && !detail());
   return (
     <View class="min-h-0 min-w-0 flex-1" testID="issue-panel">
       <View class="shrink-0 gap-2 border-b border-line-1 px-4 py-2">
@@ -292,12 +298,12 @@ export function IssueDetail(props: {
                   <Txt tone={issueStatus(live().state).tone} size="small">{issueStateName(live().state)}</Txt>
                 </>
               }>
-                <If when={refreshing()} else={
+                <If when={changeState.busy()} else={
                   <Menu label={t("issue.changeState")}
                     trigger={<MenuTrigger variant="control" icon={issueStatus(live().state).icon} iconTone={issueStatus(live().state).tone} label={issueStateName(live().state)} testID="issue-state-menu" />}>
                     <Each of={otherStates()} key={(option) => option.name}>
                       {(option) => <MenuItem icon={issueStatus(option()).icon}
-                        label={issueStateName(option())} disabled={refreshing()} onSelect={() => void changeState(option())} />}
+                        label={issueStateName(option())} onSelect={() => void changeState(option())} />}
                     </Each>
                   </Menu>
                 }>
@@ -307,8 +313,8 @@ export function IssueDetail(props: {
             </View>}
           </If>
           {props.slots?.actions?.(state)}
-          <IconButton icon="refresh" label={t("issue.refresh")} testID={props.onBack ? "issue-refresh" : "forge-issue-refresh"}
-            tip disabled={!online() || refreshing()} onPress={refresh} />
+          <RefreshButton label={t("issue.refresh")} testID={props.onBack ? "issue-refresh" : "forge-issue-refresh"}
+            offline={!online()} refreshing={online() && refreshing()} staleSince={data.staleSince()} onPress={refresh} />
           <Menu label={t("issue.options")} align="end"
             trigger={<MenuIconTrigger icon="more" label={t("issue.options")} testID="issue-panel-options" />}>
             <MenuItem label={t("issue.copyLink")} icon="copy" onSelect={() => copyText(props.url)} />
@@ -323,11 +329,11 @@ export function IssueDetail(props: {
           {(meta) => <Txt tone="3" size="small">{meta()}</Txt>}
         </If>
       </View>
-      <If when={detail() && data.failure()}><IssueRefreshFailure message={unavailable()} /></If>
       <If when={detail()} else={
-        <View class="items-start gap-2 px-4 py-3">
-          <Txt tone="3" size="small">{unavailable()}</Txt>
-          <If when={online() && !refreshing()}><Button label={t("forge.retry")} onPress={refresh} /></If>
+        <View class="px-4 py-2">
+          <If when={data.failure() || !online()} else={<If when={showSkeleton()}><ReadSkeleton testID="issue-loading" /></If>}>
+            <ReadFailure message={unavailable()} canRetry={online() && !refreshing()} retry={refresh} testID="issue-unavailable" />
+          </If>
         </View>
       }>
         {(live) => <IssueBody detail={live()} writes={writes} refreshing={refreshing()} loadOlder={props.loadOlder} onPullRequest={props.onPullRequest} />}

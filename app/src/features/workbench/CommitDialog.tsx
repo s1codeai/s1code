@@ -116,7 +116,7 @@ export function CommitDialog(props: { git: GitActionsState }) {
               disabled={!git.canSubmit()} onPress={onBranch} />
           </If>
           <Button variant="solid" testID="git-commit-confirm" keys="mod+enter"
-            label={confirmLabel(git)}
+            label={confirmLabel(git)} labels={[t("git.action.commit"), t("git.action.retryPr"), t("git.action.retryPush")]}
             disabled={git.retryBranch() ? git.busy() : !git.canSubmit()} busy={git.busy()}
             onPress={primary} />
         </>

@@ -153,11 +153,10 @@ impl Forge {
         expected_version: Option<&str>,
         method: PullRequestMergeMethod,
     ) -> Result<(), Error> {
-        use s1_client_core::pull_requests::{PullRequestFocus, panel_reasons};
         let current = self.panel_header(repo, pull).await?;
         if expected_version.is_some_and(|version| current.version.as_deref() != Some(version))
             || !current.merge_methods.contains(&method)
-            || panel_reasons(&current) != [PullRequestFocus::Ready]
+            || !s1_client_core::pull_requests::can_merge(&current)
         {
             return Err(Error::Invalid);
         }

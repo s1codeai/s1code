@@ -46,6 +46,7 @@ fn assemble(
         {
             if out.patch.len() + patch.len() > MAX_PATCH_BYTES {
                 out.truncated = true;
+                file.too_large = true;
             } else {
                 out.patch.push_str(patch);
             }
@@ -652,6 +653,31 @@ fn mark_review_untracked(files: &mut [GitDiffFile], untracked: &mut Vec<Untracke
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_cap_leaves_omitted_files_available_for_path_loading() {
+        let names: Vec<_> = (0..22).map(|index| format!("file-{index}.txt")).collect();
+        let statuses = names
+            .iter()
+            .map(|path| NameStatus {
+                path: path.clone(),
+                old_path: None,
+                status: GitFileStatus::Modified,
+            })
+            .collect::<Vec<_>>();
+        let files = merge_stats(&statuses, &[]);
+        let patches = files
+            .iter()
+            .map(|file| (header_for(file), "x".repeat(TOO_LARGE_PATCH_BYTES)))
+            .collect();
+        let path = names.last().unwrap();
+        let expanded = assemble(None, files.clone(), &patches, Some(path));
+        assert_eq!(expanded.patch.len(), TOO_LARGE_PATCH_BYTES);
+        let preview = assemble(None, files, &patches, None);
+        assert!(preview.truncated);
+        assert!(preview.files.last().unwrap().too_large);
+        assert!(!preview.files.first().unwrap().too_large);
+    }
 
     #[test]
     fn name_status_maps_letters_to_codes() {

@@ -364,6 +364,7 @@ mirror!(
         UpdateUnsupported,
         UpdateFailed,
         AgentStopped,
+        RequestTimeout,
         Internal,
     } + {
         Unsupported,

@@ -301,6 +301,7 @@ impl Forge {
             ReviewAction::Merge | ReviewAction::EnableAutoMerge => {
                 options.auto = input.action == ReviewAction::EnableAutoMerge;
                 options.method = input.merge_method;
+                options.expected_version = input.expected_version;
                 self.merge_pull_request(
                     repo,
                     number,

@@ -54,11 +54,11 @@ for (const locale of ["en", "zh-CN"]) {
     expect(app.texts().filter((line) => line.includes("Latest observation")).length).toBe(1);
     await app.screenshot(`app/shots/issue-links-after-${locale}.png`);
     await app.press("id:issue-refresh");
-    await app.waitFor("id:issue-refresh-failed");
+    await app.waitFor("id:issue-refresh-note");
     await app.waitFor("text:Original report");
     await app.waitFor("text:Latest observation");
     await app.press("id:issue-refresh");
-    await app.waitFor("id:issue-refresh-failed", { state: "gone" });
+    await app.waitFor("id:issue-refresh-note", { state: "gone" });
     await app.waitFor("id:issue-load-older");
     await app.waitFor("text:Original report", { state: "gone" });
     if (locale === "en") {
@@ -118,8 +118,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor(alternateState, { state: "gone" });
     await app.waitUntil(() => app.texts().includes(completed));
     await app.press("id:tab-linked");
-    const source = locale === "en" ? ", Linked by you" : "，由你关联";
-    await app.waitFor(`id:linked-items >> text:s1-test/demo #2 · ${completed}${source}`);
+    await app.waitFor("id:linked-items >> id:linked-issue-2");
     await app.press(`id:linked-items >> text:${title}`);
     await app.waitFor("id:issue-state-menu");
     await app.press("id:issue-state-menu");

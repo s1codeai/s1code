@@ -24,6 +24,7 @@ const texts: Record<FailureCode, (detail?: string | null) => string> = {
   unknownThread,
   notFound: unknownThread,
   disconnected: () => t("failure.disconnected"),
+  requestTimeout: () => t("failure.requestTimeout"),
   worktreeFetchFailed: () => t("new.worktree.fetchFailed"),
   worktreeCreateFailed: () => t("new.worktree.createFailed"),
   worktreeSparsePatternsUnavailable: () => t("worktree.setup.sparsePatternsUnavailable"),

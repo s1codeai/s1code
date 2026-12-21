@@ -46,3 +46,23 @@ export function setIssueDraft(key: string, body: string) {
     return next;
   });
 }
+
+const editDrafts = persisted<Record<string, string>>("forge-pr-editor-drafts", {}, json((data) => {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return undefined;
+  return Object.fromEntries(Object.entries(data).filter((pair): pair is [string, string] => typeof pair[1] === "string"));
+}));
+
+export function reviewEditorDraft(scope: () => string, target: () => string) {
+  const key = () => JSON.stringify([scope(), target()]);
+  return Object.assign(() => editDrafts()[key()] ?? null, {
+    set(value: string | null) {
+      const id = key();
+      editDrafts.update((saved) => {
+        const next = { ...saved };
+        if (value === null) delete next[id];
+        else next[id] = value;
+        return next;
+      });
+    },
+  });
+}

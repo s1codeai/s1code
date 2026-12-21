@@ -1372,6 +1372,7 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         change: s1_protocol::review::RunAction {
             action: s1_protocol::review::ReviewAction::Close,
             merge_method: None,
+            expected_version: None,
         },
     };
     assert_eq!(
