@@ -3,7 +3,7 @@ import { Button as BaseButton } from "nsh/base";
 import { watch } from "../lib/reactive";
 import { Icon } from "./Icon";
 import { IconGroup } from "./IconGroup";
-import { Chevron, FoldCount, motionEnabled } from "./motion";
+import { Chevron, FoldCount, HoverFade, motionEnabled } from "./motion";
 import { scrollEdges } from "./scrollEdges";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
@@ -191,8 +191,15 @@ function ListButton(props: ListItemProps) {
     >
       <If when={props.icon}>
         {(name) => (
-          <If when={hovered() && props.hoverChevronOpen !== undefined} else={<Icon name={name()} size={rowIconSize(nav)} tone="3" hoverTone="1" />}>
-            <Chevron open={props.hoverChevronOpen === true} size={rowIconSize(nav)} tone="3" hoverTone="1" />
+          <If when={props.hoverChevronOpen !== undefined} else={<Icon name={name()} size={rowIconSize(nav)} tone="3" hoverTone="1" />}>
+            <View class="relative shrink-0">
+              <HoverFade shown={!hovered()}>
+                <Icon name={name()} size={rowIconSize(nav)} tone="3" hoverTone="1" />
+              </HoverFade>
+              <HoverFade shown={hovered()} class="absolute inset-0">
+                <Chevron open={props.hoverChevronOpen === true} size={rowIconSize(nav)} tone="3" hoverTone="1" />
+              </HoverFade>
+            </View>
           </If>
         )}
       </If>
@@ -200,9 +207,9 @@ function ListButton(props: ListItemProps) {
       <If when={props.description} else={
         <If when={props.scrollLabel && hovered() && motionEnabled()} else={
           <If when={props.foldedCount !== undefined} else={<Txt size={labelSize} grow lines={1} fade tone={props.tone ?? "2"} hoverTone="1">{props.label}</Txt>}>
-            <View class="min-w-0 flex-1 flex-row items-center gap-2">
+            <View class="min-w-0 flex-1 flex-row items-center">
               <Txt size={labelSize} shrink lines={1} tone={props.tone ?? "2"} hoverTone="1">{props.label}</Txt>
-              <FoldCount open={props.hoverChevronOpen === true}>
+              <FoldCount open={props.hoverChevronOpen === true} class="pl-2">
                 <Txt testID="row-note" size={labelSize} tone="4" lines={1} tabular>{String(props.foldedCount)}</Txt>
               </FoldCount>
             </View>

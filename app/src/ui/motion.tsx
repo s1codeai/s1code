@@ -103,7 +103,7 @@ function revealState(show: () => boolean, animate: () => boolean, closeMs: numbe
     }
     if (open) {
       const expand = () => {
-        if (moving()) resize?.(180);
+        if (animate()) resize?.(180);
         visible.set(true);
       };
       if (mounted()) expand();
@@ -137,22 +137,41 @@ export function Reveal(props: { open: boolean; animate?: boolean; content: JSX.E
   );
 }
 
-export function FoldCount(props: { open: boolean; children: JSX.Element }) {
-  const ms = 260;
-  const { mounted, visible } = revealState(() => !props.open, motionEnabled, ms);
+const foldMs = 260;
+const foldCurve = [0.18, 0.74, 0.23, 1] as const;
+
+export function FoldCount(props: { open: boolean; class: string; children: JSX.Element }) {
+  let box: ViewRef | undefined;
+  const { mounted, visible } = revealState(() => !props.open, motionEnabled, foldMs, () =>
+    box?.animateLayout({ type: "bezier", duration: foldMs, bezier: [...foldCurve] }));
   return (
     <If when={mounted()}>
-      <View class="pointer-events-none shrink-0" accessibilityElementsHidden={props.open} style={{
-        opacity: visible() ? 1 : 0,
-        transform: [{ translateX: visible() ? 0 : -7 }],
-        filter: visible() ? "none" : "blur(1.5px)",
-        transitionProperty: "opacity, transform, filter",
-        transitionDuration: motionEnabled() ? ms : 0,
-        transitionTimingFunction: "cubic-bezier(0.18, 0.74, 0.23, 1)",
-      }}>
-        {props.children}
+      <View
+        ref={(view) => { box = view; }}
+        class="pointer-events-none shrink-0 flex-row"
+        classList={{ "w-0": !visible() }}
+        accessibilityElementsHidden={props.open}
+      >
+        <View class={`shrink-0 ${props.class}`} style={{
+          opacity: visible() ? 1 : 0,
+          transform: [{ translateX: visible() ? 0 : -7 }],
+          filter: visible() ? "none" : "blur(1.5px)",
+          transitionProperty: "opacity, transform, filter",
+          transitionDuration: motionEnabled() ? foldMs : 0,
+          transitionTimingFunction: `cubic-bezier(${foldCurve.join(", ")})`,
+        }}>
+          {props.children}
+        </View>
       </View>
     </If>
+  );
+}
+
+export function HoverFade(props: { shown: boolean; class?: string; testID?: string; children: JSX.Element }) {
+  return (
+    <View testID={props.testID} class={`transition-opacity ease-out ${props.class ?? ""}`} classList={{ "duration-150": props.shown, "opacity-0 duration-75": !props.shown }}>
+      {props.children}
+    </View>
   );
 }
 
