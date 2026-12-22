@@ -103,6 +103,11 @@ pub struct PullRequestPanelView {
     pub checks: Vec<PanelCheckView>,
     pub checks_complete: Option<bool>,
     pub in_merge_queue: Option<bool>,
+    pub can_wait_to_merge: Option<bool>,
+    pub can_update_branch: Option<bool>,
+    pub behind_by: Option<u32>,
+    pub commit_count: Option<u32>,
+    pub unresolved_threads: Option<u32>,
     pub focus: Option<crate::codes::PullRequestFocus>,
     pub reasons: Vec<crate::codes::PullRequestFocus>,
     pub version: Option<String>,
@@ -128,6 +133,11 @@ impl From<PullRequestPanel> for PullRequestPanelView {
             version: panel.version,
             checks_complete: panel.checks_complete,
             in_merge_queue: panel.in_merge_queue,
+            can_wait_to_merge: panel.can_wait_to_merge,
+            can_update_branch: panel.can_update_branch,
+            behind_by: panel.behind_by,
+            commit_count: panel.commit_count,
+            unresolved_threads: panel.unresolved_threads,
             permissions: panel.permissions.bridge(),
             author,
             avatar_url: avatar_url.flatten(),
@@ -240,7 +250,7 @@ pub async fn act(
     thread_id: String,
     key: PullRequestPanelKey,
     action: PullRequestPanelAction,
-    version: String,
+    version: Option<String>,
 ) -> PullRequestActionOutcome {
     use PullRequestActionOutcome as Outcome;
     use s1_protocol::pull_request::PullRequestState;
@@ -249,7 +259,8 @@ pub async fn act(
     };
     let stack = matches!(action, PullRequestPanelAction::MergeStack { .. });
     let ready = matches!(action, PullRequestPanelAction::Ready);
-    let _merge = if ready {
+    let merges = stack || matches!(action, PullRequestPanelAction::Merge { .. });
+    let _merge = if !merges {
         None
     } else {
         let key = &target.key;
@@ -266,12 +277,13 @@ pub async fn act(
     let request = PullRequestPanelActionRequest {
         target,
         action,
-        expected_version: Some(version),
+        expected_version: version,
     };
     let result = crate::review::call_write::<PullRequestPanelAct>(env_id, &request).await;
     crate::forge_list::invalidate(crate::codes::ForgeListKind::PullRequests);
     match result {
         Ok(result) if ready && !result.is_draft => Outcome::Completed,
+        Ok(_) if !merges && !ready => Outcome::Completed,
         Ok(result) if result.state == PullRequestState::Merged => Outcome::Completed,
         Ok(result) if stack && result.state == PullRequestState::Open => Outcome::Queued,
         Ok(_) => Outcome::Verify,
@@ -391,6 +403,13 @@ pub async fn read_stack(
 pub struct StackHeadView {
     pub number: u32,
     pub head_sha: String,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct MergePlanView {
+    pub method: crate::codes::PullRequestMergeMethod,
+    pub head_sha: String,
+    pub delete_branch: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]

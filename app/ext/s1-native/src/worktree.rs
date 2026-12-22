@@ -10,8 +10,8 @@ use s1_protocol::ops::{
 use s1_protocol::worktree::{
     BUILD_CACHE_DIRECTORIES, ManagedWorktree, WorktreeBudgetReport, WorktreeBulkEntry,
     WorktreeBulkParams, WorktreeCacheEntry, WorktreeCacheReport, WorktreeCacheTarget,
-    WorktreeCleanupReport, WorktreeCleanupRules, WorktreeMember, WorktreePathParams,
-    WorktreeRemoval,
+    WorktreeCleanupReport, WorktreeCleanupRules, WorktreeMember, WorktreeRemoval,
+    WorktreeRemoveParams,
 };
 
 use crate::bridge::{Bridge, view_from};
@@ -255,8 +255,16 @@ pub async fn list(env_id: &str, refresh_sizes: bool) -> Option<WorktreeListView>
     })
 }
 
-pub async fn remove(env_id: &str, path: String) -> Option<WorktreeRemovalView> {
-    let removal = rpc::call::<WorktreeRemove>(env_id, &WorktreePathParams { path }).await;
+pub async fn remove(
+    env_id: &str,
+    path: String,
+    close_sessions: bool,
+) -> Option<WorktreeRemovalView> {
+    let params = WorktreeRemoveParams {
+        path,
+        close_sessions,
+    };
+    let removal = rpc::call::<WorktreeRemove>(env_id, &params).await;
     removal.ok().map(Into::into)
 }
 

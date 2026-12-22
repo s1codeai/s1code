@@ -1,6 +1,5 @@
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 use std::time::Duration;
 
 use s1_protocol::item::{Item, ItemBody, ItemStatus};
@@ -13,11 +12,12 @@ use s1_protocol::pull_request::{
     visible_pull_requests,
 };
 use s1_protocol::{ErrorCode, RpcError, ThreadId};
-use tokio::sync::{Mutex, Notify, Semaphore};
+use tokio::sync::{Mutex, Semaphore};
 use tokio::task::JoinSet;
-use tokio::time::Instant;
 
+use super::sweep::{Cooldowns, Failed, Poller, Sweep, folded};
 use super::watch_state::{evaluate, initial, millis};
+use super::{persist_link, store_snapshot};
 use crate::engine::Engine;
 use crate::forge::{
     Error, Priority,
@@ -27,20 +27,18 @@ use crate::store::StoreResult;
 
 const SWEEP: Duration = Duration::from_secs(120);
 const GROUP_READS: usize = 4;
-const FAILURE_LIMIT: u8 = 8;
 const CLOSING: &str = "Look into each item and act on it as your task requires. Every PR still watched stays linked and watched, so do not link, watch, or list it again. End your turn when you are done, and s1code wakes you on the next change. When you hand the work back to the user, call unwatch_pull_request first.";
 const CHECKS_ALREADY_PASSED: &str = "Checks already pass on this head, so no wake will come for them. Act on that now; the watch still wakes you on later changes.";
 
 #[derive(Default)]
 pub(crate) struct WatchPoller {
     pub(crate) changes: Mutex<()>,
-    notify: Arc<Notify>,
-    started: AtomicBool,
+    poller: Poller,
 }
 
 impl WatchPoller {
     pub(crate) fn refresh(&self) {
-        self.notify.notify_one();
+        self.poller.refresh();
     }
 }
 
@@ -59,83 +57,41 @@ struct Change {
     notice: Option<String>,
 }
 
-struct Cooldown {
-    retries: u8,
-    retry_at: Instant,
+struct WatchSweep {
+    cooldowns: Cooldowns,
 }
 
-#[derive(Default)]
-struct Sweep {
-    cooldowns: HashMap<ThreadPullRequestKey, Cooldown>,
+impl Default for WatchSweep {
+    fn default() -> Self {
+        Self {
+            cooldowns: Cooldowns::new(SWEEP),
+        }
+    }
 }
 
 pub(crate) fn spawn(engine: &Arc<Engine>) {
-    if engine.pr_watches.started.swap(true, Ordering::AcqRel) {
-        return;
-    }
-    tokio::spawn(run(
-        Arc::downgrade(engine),
-        engine.pr_watches.notify.clone(),
-        engine.closing(),
-    ));
+    engine.pr_watches.poller.spawn::<WatchSweep>(engine);
 }
 
 #[cfg(all(test, unix))]
 pub(crate) async fn poll_once(engine: &Arc<Engine>) -> StoreResult<()> {
-    Sweep::default().poll(engine).await.map(|_| ())
+    WatchSweep::default().poll(engine).await.map(|_| ())
 }
 
-async fn run(
-    engine: Weak<Engine>,
-    notify: Arc<Notify>,
-    mut closing: tokio::sync::watch::Receiver<bool>,
-) {
-    let mut sweep = Sweep::default();
-    let mut next = Some(Instant::now());
-    loop {
-        tokio::select! {
-            _ = closing.changed() => break,
-            _ = next_sweep(next) => {},
-            _ = notify.notified() => {},
-        }
-        let Some(engine) = engine.upgrade() else {
-            break;
-        };
-        next = tokio::select! {
-            _ = closing.changed() => break,
-            result = sweep.poll(&engine) => match result {
-                Ok(active) => active.then(|| Instant::now() + SWEEP),
-                Err(error) => {
-                    tracing::warn!(%error, "could not sweep watched pull requests");
-                    Some(Instant::now() + SWEEP)
-                }
-            },
-        };
-    }
-}
+impl Sweep for WatchSweep {
+    const EVERY: Duration = SWEEP;
+    const SUBJECT: &'static str = "watches";
 
-async fn next_sweep(when: Option<Instant>) {
-    match when {
-        Some(when) => tokio::time::sleep_until(when).await,
-        None => std::future::pending().await,
-    }
-}
-
-impl Sweep {
     async fn poll(&mut self, engine: &Arc<Engine>) -> StoreResult<bool> {
         let mut targets = targets(engine)?;
-        self.cooldowns.retain(|key, _| targets.contains_key(key));
+        self.cooldowns.retain(|key| targets.contains_key(key));
         if targets.is_empty() {
             return Ok(false);
         }
         let permits = Arc::new(Semaphore::new(GROUP_READS));
         let mut reads = JoinSet::new();
         for (key, group) in targets.drain() {
-            if self
-                .cooldowns
-                .get(&key)
-                .is_some_and(|state| state.retry_at > Instant::now())
-            {
+            if self.cooldowns.cooling(&key) {
                 continue;
             }
             let engine = engine.clone();
@@ -167,7 +123,7 @@ impl Sweep {
             };
             match result {
                 Ok(observation) => {
-                    self.cooldowns.remove(&key);
+                    self.cooldowns.clear(&key);
                     for target in group {
                         let change = observed(engine, target, &observation);
                         changes
@@ -177,13 +133,13 @@ impl Sweep {
                     }
                 }
                 Err(error) => {
-                    if !self.back_off(engine, key, error) {
+                    let Failed::GiveUp(reads) = self.cooldowns.failed(engine, key, error) else {
                         continue;
-                    }
+                    };
                     for target in group {
                         let notice = format!(
                             "s1code stopped watching pull request #{} ({}) after {} failed reads. Check it yourself before watching again.",
-                            target.identity.key.number, target.identity.url, FAILURE_LIMIT,
+                            target.identity.key.number, target.identity.url, reads,
                         );
                         let next = target.watch.clone();
                         changes
@@ -209,42 +165,6 @@ impl Sweep {
         }
         Ok(true)
     }
-
-    fn back_off(&mut self, engine: &Engine, key: ThreadPullRequestKey, error: Error) -> bool {
-        let previous = self.cooldowns.get(&key).map_or(0, |state| state.retries);
-        let (retries, delay) = match error {
-            Error::RateLimited { retry_at } => (
-                previous,
-                Duration::from_millis(
-                    retry_at.saturating_sub(engine.clock().now_ms()).max(0) as u64
-                )
-                .clamp(SWEEP, Duration::from_secs(24 * 60 * 60)),
-            ),
-            Error::Authentication
-            | Error::CliMissing
-            | Error::CliUnauthenticated
-            | Error::Invalid
-            | Error::IssueStatusesUnavailable
-            | Error::Forbidden
-            | Error::NotFound
-            | Error::Unreachable => (
-                previous.saturating_add(1),
-                SWEEP.saturating_mul(1 << previous.min(4)),
-            ),
-        };
-        if retries >= FAILURE_LIMIT {
-            self.cooldowns.remove(&key);
-            return true;
-        }
-        self.cooldowns.insert(
-            key,
-            Cooldown {
-                retries,
-                retry_at: Instant::now() + delay,
-            },
-        );
-        false
-    }
 }
 
 fn targets(engine: &Engine) -> StoreResult<HashMap<ThreadPullRequestKey, Vec<Target>>> {
@@ -255,14 +175,14 @@ fn targets(engine: &Engine) -> StoreResult<HashMap<ThreadPullRequestKey, Vec<Tar
                 continue;
             }
             let Some(watch) = link.watch else { continue };
-            let mut key = link.identity.key.clone();
-            key.host.make_ascii_lowercase();
-            key.repository.make_ascii_lowercase();
-            groups.entry(key).or_default().push(Target {
-                thread: thread.thread_id.clone(),
-                identity: link.identity,
-                watch,
-            });
+            groups
+                .entry(folded(&link.identity.key))
+                .or_default()
+                .push(Target {
+                    thread: thread.thread_id.clone(),
+                    identity: link.identity,
+                    watch,
+                });
         }
     }
     Ok(groups)
@@ -327,29 +247,14 @@ fn apply(engine: &Engine, thread: &ThreadId, changes: Vec<Change>) -> StoreResul
                 }) else {
                     continue;
                 };
-                if let Some(mut snapshot) = change.snapshot {
-                    if let Some(old) = &link.snapshot {
-                        snapshot.synced_at.clone_from(&old.synced_at);
-                    }
-                    if let Some(pr) = thread
-                        .git_status
-                        .as_mut()
-                        .and_then(|status| status.pr.as_deref_mut())
-                        && pr
-                            .branch_link()
-                            .is_some_and(|branch| branch.identity.key.matches(&link.identity.key))
-                    {
-                        pr.state = snapshot.state;
-                        pr.is_draft = Some(snapshot.is_draft);
-                        pr.updated_at.clone_from(&snapshot.updated_at);
-                    }
-                    link.snapshot = Some(snapshot);
-                }
                 if change.end {
                     link.watch = None;
                     link.ended_watch = Some(change.next);
                 } else {
                     link.watch = Some(change.next);
+                }
+                if let Some(snapshot) = change.snapshot {
+                    store_snapshot(thread, &change.target.identity.key, snapshot);
                 }
                 if let Some(notice) = change.notice {
                     notices.push(notice);
@@ -651,26 +556,20 @@ fn change_watch(
             next,
         });
     }
-    let index = match index {
-        Some(index) => index,
-        None => {
-            thread
-                .pull_requests
-                .retain(|link| !link.identity.key.matches(&identity.key));
-            thread.pull_requests.push(ThreadPullRequestLink {
-                identity: identity.clone(),
-                repository_web_url: None,
-                source: ThreadPullRequestLinkSource::Agent,
-                linked_at: timestamp(now),
-                snapshot: None,
-                stack: None,
-                watch: None,
-                ended_watch: None,
-            });
-            thread.pull_requests.len() - 1
-        }
-    };
-    let link = &mut thread.pull_requests[index];
+    let link = persist_link(
+        thread,
+        ThreadPullRequestLink {
+            identity: identity.clone(),
+            repository_web_url: None,
+            source: ThreadPullRequestLinkSource::Agent,
+            linked_at: timestamp(now),
+            snapshot: None,
+            stack: None,
+            watch: None,
+            ended_watch: None,
+            merge_wait: None,
+        },
+    );
     if let Some(read) = read {
         link.snapshot = Some(read.snapshot.clone());
     }

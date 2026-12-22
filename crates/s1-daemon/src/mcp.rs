@@ -122,6 +122,7 @@ pub fn activate(engine: &Arc<Engine>, prepared: Prepared) -> String {
     wake::spawn(engine.clone());
     let endpoint = server::start(engine.clone(), prepared.listener, prepared.port);
     crate::pull_requests::watch::spawn(engine);
+    crate::pull_requests::merge_wait::spawn(engine);
     engine.mcp().endpoint.get_or_init(|| endpoint).clone()
 }
 

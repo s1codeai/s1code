@@ -167,6 +167,20 @@ impl Forge {
             checks_complete: Some(complete),
             platform_allows_merge,
             in_merge_queue: detail.node.is_in_merge_queue,
+            can_wait_to_merge: Some(detail.can_wait_to_merge()),
+            can_update_branch: detail.node.viewer_can_update_branch,
+            update_required: detail
+                .node
+                .merge_state_status
+                .as_deref()
+                .map(|value| value == "BEHIND"),
+            behind_by: detail.behind_by(),
+            commit_count: detail
+                .node
+                .commits
+                .as_ref()
+                .and_then(|commits| commits.total_count),
+            unresolved_threads: detail.unresolved_threads(),
             version: Some(format!("{:x}", Sha256::digest(facts))),
             patch: None,
             commits: Vec::new(),

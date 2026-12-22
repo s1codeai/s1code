@@ -132,6 +132,8 @@ pub struct ThreadPullRequestSnapshot {
     pub state: PullRequestState,
     pub title: String,
     pub head_branch: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub head_sha: Option<String>,
     pub base_branch: String,
     pub is_draft: bool,
     pub updated_at: Option<String>,
@@ -171,6 +173,8 @@ pub struct ThreadPullRequestLink {
     pub watch: Option<ThreadPullRequestWatch>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ended_watch: Option<ThreadPullRequestWatch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub merge_wait: Option<PullRequestMergeWait>,
 }
 
 impl ThreadPullRequestLink {
@@ -239,6 +243,7 @@ impl GitStatusPullRequest {
                 state: self.state,
                 title: self.title.clone(),
                 head_branch: self.head_ref.clone(),
+                head_sha: None,
                 base_branch: self.base_ref.clone(),
                 is_draft: self.is_draft.unwrap_or_default(),
                 updated_at: self.updated_at.clone(),
@@ -259,6 +264,7 @@ impl GitStatusPullRequest {
             stack: None,
             watch: None,
             ended_watch: None,
+            merge_wait: None,
         })
     }
 }
@@ -302,6 +308,25 @@ crate::string_enum! {
 
 crate::string_enum! {
     pub enum PullRequestWatchHold { Merged => "merged" }
+}
+
+crate::string_enum! {
+    pub enum PullRequestMergeStop {
+        HeadChanged => "head-changed", ChecksFailed => "checks-failed", Conflicts => "conflicts",
+        ChangesRequested => "changes-requested", Draft => "draft", Behind => "behind",
+        Rejected => "rejected",
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullRequestMergeWait {
+    pub method: PullRequestMergeMethod,
+    pub head_sha: String,
+    pub requested_at: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub delete_branch: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<PullRequestMergeStop>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

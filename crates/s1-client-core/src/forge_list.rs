@@ -261,6 +261,7 @@ fn listed_stack_members(entries: &[(String, ForgeListEntry)]) -> HashSet<String>
                 snapshot: Some(pr.snapshot.clone()),
                 watch: None,
                 ended_watch: None,
+                merge_wait: None,
                 stack: None,
             })
         })

@@ -198,8 +198,10 @@ pub struct ManagedWorktree {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WorktreePathParams {
+pub struct WorktreeRemoveParams {
     pub path: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub close_sessions: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

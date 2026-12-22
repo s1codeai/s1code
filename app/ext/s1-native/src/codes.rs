@@ -224,6 +224,18 @@ mirror!(
         StackDismissed
     }
 );
+mirror!(
+    PullRequestMergeStop = pull_request::PullRequestMergeStop {
+        HeadChanged,
+        ChecksFailed,
+        Conflicts,
+        ChangesRequested,
+        Draft,
+        Behind,
+        Rejected
+    }
+);
+mirror!(PullRequestUpdateMethod = pull_request::PullRequestUpdateMethod { Merge, Rebase });
 mirror!(PullRequestPanelStackKind = panel::PullRequestPanelStackKind { Native, Derived });
 mirror!(
     PullRequestFocus = pull_requests::PullRequestFocus {
@@ -239,6 +251,7 @@ mirror!(
         Pending,
         Incomplete,
         ReviewRequired,
+        Behind,
         NoChecks,
         UnverifiedChecks,
         NoReview,

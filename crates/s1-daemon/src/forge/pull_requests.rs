@@ -63,7 +63,7 @@ const CORE_QUERY: &str = reaction_document!("query PullRequestCore($owner: Strin
       ...ReviewReactions @include(if:$comments)
       isCrossRepository headRepositoryOwner { login }
       author { login avatarUrl ... on User { name } }
-      additions deletions changedFiles mergeable mergeStateStatus isInMergeQueue isMergeQueueEnabled reviewDecision autoMergeRequest { mergeMethod }
+      additions deletions changedFiles mergeable mergeStateStatus isInMergeQueue isMergeQueueEnabled viewerCanUpdateBranch reviewDecision autoMergeRequest { mergeMethod }
       baseRef { compare(headRef: $headRef) { behindBy } }
       reviewThreads(first: 100, after: $afterThreads) {
         pageInfo { hasNextPage endCursor }
@@ -84,6 +84,7 @@ const CORE_QUERY: &str = reaction_document!("query PullRequestCore($owner: Strin
         nodes { id body submittedAt lastEditedAt state author { login avatarUrl } commit {oid} ...ReviewReactions }
       }
       commits(last: 1) {
+        totalCount
         nodes { commit { oid statusCheckRollup { contexts(first: 100) {
           pageInfo { hasNextPage endCursor }
           nodes { __typename
@@ -256,6 +257,7 @@ struct Node {
     merge_state_status: Option<String>,
     is_in_merge_queue: Option<bool>,
     is_merge_queue_enabled: Option<bool>,
+    viewer_can_update_branch: Option<bool>,
     review_decision: Option<String>,
     additions: Option<u32>,
     deletions: Option<u32>,
@@ -274,6 +276,7 @@ struct Node {
 #[serde(rename_all = "camelCase")]
 struct Nodes<T> {
     nodes: Vec<T>,
+    total_count: Option<u32>,
     page_info: Option<Page>,
 }
 
@@ -699,6 +702,7 @@ impl Node {
             state: status.state,
             title: self.title.clone(),
             head_branch: self.head_ref_name.clone(),
+            head_sha: self.head_ref_oid.clone(),
             base_branch: self.base_ref_name.clone(),
             is_draft: self.is_draft,
             updated_at: self.updated_at.clone(),
@@ -831,7 +835,10 @@ impl Forge {
             Cow::Owned(
                 CORE_QUERY
                     .replace("isRequired(pullRequestNumber: $number)", "")
-                    .replace("isInMergeQueue isMergeQueueEnabled", ""),
+                    .replace(
+                        "isInMergeQueue isMergeQueueEnabled viewerCanUpdateBranch",
+                        "",
+                    ),
             )
         };
         let answer: DetailAnswer = self.graphql(&repo.host, priority, &GraphQlRequest {
@@ -888,16 +895,7 @@ impl Forge {
         let body = sections
             .contains("body")
             .then(|| detail.node.body.take().unwrap_or_default());
-        let unresolved_threads = detail.node.review_threads.as_ref().map_or(0, |threads| {
-            u32::try_from(
-                threads
-                    .nodes
-                    .iter()
-                    .filter(|thread| !thread.is_resolved)
-                    .count(),
-            )
-            .unwrap_or(u32::MAX)
-        });
+        let unresolved_threads = detail.unresolved_threads().unwrap_or_default();
         let unresolved_threads_truncated = detail
             .node
             .review_threads
