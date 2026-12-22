@@ -5,9 +5,8 @@ for (const locale of ["en", "zh-CN"]) {
     const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 860, storage: { locale } });
     await app.waitFor("id:worked", { timeout: 20000 });
     await app.press("id:nav-settings");
-    await app.press("id:settings-nav-workspaces");
+    await app.press("id:settings-nav-worktrees");
     await app.waitFor("id:worktrees-location");
-    expect(app.shows(locale === "en" ? "text:Worktree location" : "text:Worktree 存放位置")).toBe(true);
     expect(app.shows("id:worktrees-location-reset")).toBe(false);
     await app.type("id:worktrees-location", "/tmp");
     await app.keyboard.press("enter");

@@ -6,6 +6,7 @@ import { watch } from "../lib/reactive";
 import { pending } from "../lib/timers";
 import { TextView, type TextViewBlock, type TextViewClasses, type TextViewCodeBlock, type TextViewCustomNode, type TextViewDocument, type TextViewImage, type TextViewTable } from "nsh/base";
 import { t } from "nsh/i18n";
+import { codeText } from "./appearance";
 import { CodeResult, TableActions } from "./MarkdownResult";
 import { MERMAID, MermaidBlock } from "./Mermaid";
 import { ResultContext } from "./Result";
@@ -89,7 +90,7 @@ function MarkdownImage(props: { image: TextViewImage; resolve: MarkdownImageReso
   );
 }
 
-export const markdownParts: TextViewClasses = {
+const bodyParts: TextViewClasses = {
   root: "text-prose",
   heading: "text-fg-1 font-semibold",
   heading1: "text-[21px] leading-7 tracking-tight",
@@ -106,7 +107,6 @@ export const markdownParts: TextViewClasses = {
   keyboard: "rounded-(--radius-glyph) bg-surface-3 px-1.5 font-mono text-[12px] text-fg-2",
   codeBlock: `my-1 border-0 ${well}`,
   codeBlockHeader: "p-1.5",
-  codeBlockCode: "px-3.5 py-3 font-mono text-[13px] leading-5 text-fg-2",
   list: "gap-1",
   listMarker: "text-fg-3",
   taskMarker: "rounded-(--radius-glyph) border-line-2",
@@ -132,7 +132,7 @@ export const markdownParts: TextViewClasses = {
 };
 
 const smallParts: TextViewClasses = {
-  ...markdownParts,
+  ...bodyParts,
   root: "text-fg-2",
   heading1: "text-[14px] leading-5",
   heading2: "text-[13px] leading-5",
@@ -141,10 +141,15 @@ const smallParts: TextViewClasses = {
   heading5: "text-[12px] leading-[18px]",
   heading6: "text-[12px] leading-[18px] text-fg-3",
   code: "rounded-(--radius-glyph) bg-surface-2 px-[3px] font-mono text-[11.5px] text-fg-1",
-  codeBlockCode: "px-3 py-2.5 font-mono text-[12px] leading-[18px] text-fg-2",
   tableCell: "border-line-1 px-2.5 py-1 text-[12px] leading-[18px]",
   tableHeaderCell: "text-[12px] font-medium text-fg-2",
 };
+
+export function markdownParts(small = false): TextViewClasses {
+  return small
+    ? { ...smallParts, codeBlockCode: `px-3 py-2.5 ${codeText(12, 18)} text-fg-2` }
+    : { ...bodyParts, codeBlockCode: `px-3.5 py-3 ${codeText(13, 20)} text-fg-2` };
+}
 
 function CodeFence(props: { code: string; language: string; small: boolean }) {
   const results = ResultContext();
@@ -154,7 +159,7 @@ function CodeFence(props: { code: string; language: string; small: boolean }) {
       document={{ blocks: [{ type: "codeBlock", language: props.language, code: props.code }] }}
       class={`text-prose ${props.small ? "text-[12px] leading-[18px]" : bodyText()}`}
       codeBlockActions={results ? [] : [{ id: "copy", label: t("thread.copy") }]}
-      classes={props.small ? { ...markdownParts, ...smallParts } : markdownParts}
+      classes={markdownParts(props.small)}
     />
   );
 }
@@ -256,7 +261,7 @@ export function Markdown(props: MarkdownProps) {
   const renderCustom = computed(() => (props.renderTag || props.diagrams || props.hostLinks ? custom : undefined));
   const code = (block: TextViewCodeBlock) => <CodeResult block={block} small={small()} />;
   const table = (value: TextViewTable) => (
-    <TableActions table={value} classes={small() ? smallParts : markdownParts} renderCustom={renderCustom()}
+    <TableActions table={value} classes={markdownParts(small())} renderCustom={renderCustom()}
       renderImage={renderImage()} onLinkPress={({ url, modifiers }) => props.onLinkPress?.(url, modifiers)} />
   );
   let latest = untracked(() => props.text);
@@ -307,7 +312,7 @@ export function Markdown(props: MarkdownProps) {
       codeBlockActions={results ? [] : actions()}
       renderCodeBlock={results && !streaming() ? code : undefined}
       renderTableActions={results && !streaming() ? table : undefined}
-      classes={small() ? smallParts : markdownParts}
+      classes={markdownParts(small())}
       streamingCaret={
         streaming() ? <View class="ml-0.5 h-[12px] w-[2px] rounded-full bg-fg-3" /> : undefined
       }

@@ -7,7 +7,7 @@ import type { ProjectView, ThreadView } from "../../store/types";
 import type { IconName } from "../../ui/icons";
 import { removeCheckout } from "../settings/worktreeProtection";
 import { prefs } from "../settings/prefs";
-import { markDoneWithConfirm } from "../shell/done";
+import { markDoneWithUndo } from "../shell/done";
 import { confirmAndRun, confirmAndRunIf } from "../../shared/confirm";
 import { reportAsync } from "../../shared/feedback";
 import { renamed, endRename } from "../../shared/rename";
@@ -26,7 +26,7 @@ function togglePin(thread: ThreadView) {
 
 function toggleDone(thread: ThreadView) {
   if (isDone(thread)) reportAsync(putBack(thread));
-  else void markDoneWithConfirm(thread);
+  else markDoneWithUndo(thread);
 }
 
 export function pinAction(thread: ThreadView): { icon: IconName; label: string; run: () => void } {

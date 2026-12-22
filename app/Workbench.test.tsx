@@ -166,8 +166,8 @@ test("the narrow layout moves the sidebar into a drawer", async () => {
   await app.waitFor("id:sidebar");
   await app.press("id:nav-settings");
   await app.waitFor("id:settings-nav");
-  await app.press("id:settings-nav-providers");
-  await app.waitFor("id:settings-page-providers");
+  await app.press("id:settings-nav-agents");
+  await app.waitFor("id:settings-page-agents");
   await app.press("id:settings-narrow-back");
   await app.waitFor("id:settings-nav");
   await app.type("id:settings-search", "terminal");

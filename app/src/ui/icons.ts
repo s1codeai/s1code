@@ -1,5 +1,6 @@
 import agent from "../../assets/icons/agent.svg";
 import alertCircle from "../../assets/icons/alert-circle.svg";
+import appearance from "../../assets/icons/appearance.svg";
 import arrowDown from "../../assets/icons/arrow-down.svg";
 import arrowLeft from "../../assets/icons/arrow-left.svg";
 import arrowRight from "../../assets/icons/arrow-right.svg";
@@ -91,6 +92,7 @@ import microClose from "../../assets/icons/micro/close.svg";
 export const icons = {
   agent,
   "alert-circle": alertCircle,
+  appearance,
   "arrow-down": arrowDown,
   "arrow-left": arrowLeft,
   "arrow-right": arrowRight,

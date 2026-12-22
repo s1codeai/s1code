@@ -93,11 +93,11 @@ test("a thread guide is opt-in, opens code at the cited range and supports rewri
   await app.waitFor("id:pr-description");
   expect(app.shows("id:pr-guide")).toBe(false);
   await app.press("id:nav-settings");
-  await app.waitFor("id:settings-nav-source-control");
-  await app.press("id:settings-nav-source-control");
+  await app.waitFor("id:settings-nav-git");
+  await app.press("id:settings-nav-git");
   await app.waitFor("id:setting-review-guides");
   await app.press("id:setting-review-guides");
-  await app.waitFor("id:settings-row-settings.commit.reviewGuides-reset");
+  await app.waitUntil(() => app.accessibility("id:setting-review-guides")?.checked === "true");
   await app.press("id:settings-back");
   await app.waitFor("id:pr-guide-write");
   await app.waitUntil(() => app.enabled("id:pr-guide-write"));
@@ -135,15 +135,18 @@ test("a Chinese guide can be opened from the menu and disabled while selected", 
   const app = await open("./App.tsx", { ...wide, reducedMotion: true, platform: "macos", storage: { locale: "zh-CN" } });
   const settings = async () => {
     await app.press("id:nav-settings");
-    await app.waitFor("id:settings-nav-source-control");
-    await app.press("id:settings-nav-source-control");
+    await app.waitFor("id:settings-nav-git");
+    await app.press("id:settings-nav-git");
     await app.waitFor("id:setting-review-guides");
   };
-  const reset = "id:settings-row-settings.commit.reviewGuides-reset";
+  const guides = "id:setting-review-guides";
+  const turn = async (on: boolean) => {
+    if ((app.accessibility(guides)?.checked === "true") !== on) await app.press(guides);
+    await app.waitUntil(() => (app.accessibility(guides)?.checked === "true") === on);
+  };
   await app.waitFor("id:thread-pr-chip", { timeout: 10000 });
   await settings();
-  if (!app.shows(reset)) await app.press("id:setting-review-guides");
-  await app.waitFor(reset);
+  await turn(true);
   await app.press("id:settings-back");
   await app.waitFor("id:thread-pr-chip");
   await app.press("id:thread-pr-chip");
@@ -157,8 +160,7 @@ test("a Chinese guide can be opened from the menu and disabled while selected", 
   await app.waitFor("text:需要核对的契约");
   expect(missingKeys(app.texts())).toEqual([]);
   await settings();
-  await app.press(reset);
-  await app.waitFor(reset, { state: "gone" });
+  await turn(false);
   await app.press("id:settings-back");
   await app.waitFor("id:pr-description");
   expect(app.shows("id:pr-guide")).toBe(false);

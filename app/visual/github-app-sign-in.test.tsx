@@ -5,8 +5,7 @@ for (const locale of ["en", "zh-CN"]) {
     const app = await open("../App.tsx", { reducedMotion: true, platform: "macos", width: 1200, height: 860, storage: { locale } });
     await app.waitFor("id:sidebar", { timeout: 20000 });
     await app.press("id:nav-settings");
-    await app.press("id:settings-nav-source-control");
-    await app.press("id:settings-source-control-github");
+    await app.press("id:settings-nav-git");
     await app.waitFor("id:github-app-sign-in");
     await app.screenshot(`app/shots/github-app-home-${locale}.png`);
     await app.press("id:github-app-sign-in");

@@ -1,6 +1,6 @@
 import { signal } from "nsh";
 import { loadStored, writeStored } from "../../lib/persisted";
-import type { UpdateChannel } from "../../store/types";
+import type { DiffSettingsView, UpdateChannel } from "../../store/types";
 
 export type TimeFormat = "relative" | "12h" | "24h";
 export type SendKey = "enter" | "mod-enter";
@@ -11,8 +11,8 @@ export type Prefs = {
   sendKey: SendKey;
   notifyApproval: boolean;
   notifyDone: boolean;
-  confirmArchive: boolean;
   confirmDelete: boolean;
+  diff: DiffSettingsView | null;
   updateChannel: UpdateChannel | null;
 };
 
@@ -24,8 +24,8 @@ export const defaultPrefs: Prefs = {
   sendKey: "enter",
   notifyApproval: true,
   notifyDone: false,
-  confirmArchive: false,
   confirmDelete: true,
+  diff: null,
   updateChannel: null,
 };
 
@@ -40,6 +40,19 @@ export function setPref<K extends keyof Prefs>(key: K, value: Prefs[K]) {
 
 function pick<T>(value: unknown, allowed: readonly T[], fallback: T): T {
   return allowed.includes(value as T) ? (value as T) : fallback;
+}
+
+function parseDiff(value: unknown): DiffSettingsView | null {
+  if (!value || typeof value !== "object") return null;
+  const data = value as Partial<Record<keyof DiffSettingsView, unknown>>;
+  const { ignoreWhitespace, filesCollapsed, wrapLines, pullRequestLinksOpenInApp, proactivePanels } = data;
+  if (typeof ignoreWhitespace !== "boolean" || typeof filesCollapsed !== "boolean" || typeof wrapLines !== "boolean"
+    || typeof pullRequestLinksOpenInApp !== "boolean" || typeof proactivePanels !== "boolean") return null;
+  return {
+    layout: pick(data.layout, ["stacked", "split"] as const, "stacked"),
+    colorScheme: pick(data.colorScheme, ["redGreen", "blueOrange"] as const, "redGreen"),
+    ignoreWhitespace, filesCollapsed, wrapLines, pullRequestLinksOpenInApp, proactivePanels,
+  };
 }
 
 function parsePrefs(raw: string | null): Prefs {
@@ -59,8 +72,8 @@ function parsePrefs(raw: string | null): Prefs {
     sendKey: pick(data.sendKey, ["enter", "mod-enter"] as const, defaultPrefs.sendKey),
     notifyApproval: flag("notifyApproval"),
     notifyDone: flag("notifyDone"),
-    confirmArchive: flag("confirmArchive"),
     confirmDelete: flag("confirmDelete"),
+    diff: parseDiff(data.diff),
     updateChannel: data.updateChannel === "stable" || data.updateChannel === "nightly" ? data.updateChannel : null,
   };
 }

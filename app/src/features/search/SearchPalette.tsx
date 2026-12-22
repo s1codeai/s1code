@@ -6,11 +6,11 @@ import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
 import { detailsOpen, toggleDetails, toggleThreadWorkbench } from "../workbench/tools";
 import { openWorktreeSettings } from "../environments/target";
-import { openUsageSettings, searchOpen, setSearchOpen, setSettingsOpen } from "../../shared/dialogs";
+import { openSettings, openUsageSettings, searchOpen, setSearchOpen, setSettingsOpen } from "../../shared/dialogs";
 import { openWorkbench, toggleWorkbenchMaximized, workbenchOpen } from "../../shared/panes";
 import { shortcuts } from "../../shared/shortcuts";
 import { currentThread, currentThreadId, isComposingNew, newThreadProject, preferredGroupProject, startNewThread, startNewThreadHere } from "../../store/selection";
-import { LOCAL, agentsIn, environmentOf, environments, gitWorktreeOf, isLive, projectGroups, projectOf, source, threadKey, threads } from "../../store/session";
+import { LOCAL, agentsIn, environmentOf, environments, gitWorktreeOf, isLive, isScratch, projectGroups, projectOf, source, threadKey, threads } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { CommandPalette, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
@@ -24,15 +24,14 @@ import { canOpenPullRequestThread, openPullRequestThread } from "../newthread/Pu
 import { draftGitTarget } from "../newthread/git";
 import { annotateCurrent, openRecentBrowser } from "../workbench/browser/state";
 import { activeWorkbenchPane } from "../../shared/panes";
-import { openSourceControlSettings } from "../settings/SettingsView";
 import { openProviderSettings } from "../settings/providers/selection";
 import { browserSettingsPage, browserSettingsRows } from "../settings/pages/Browser";
 import { diffSettingsPage, diffSettingsRows } from "../settings/pages/Diffs";
-import { sourceControlRows } from "../settings/pages/SourceControl";
-import { submodulesEntry } from "../settings/pages/Workspaces";
-import { branchNamingEntry } from "../settings/pages/BranchNaming";
+import { gitRows, gitSettingsPage } from "../settings/pages/Git";
+import { accountName } from "../settings/providers/accounts";
+import { worktreeGitRows } from "../settings/pages/Worktrees";
 import { openForgePage } from "../shell/navigation";
-import { openSetting, openSettingEntry } from "../settings/navigation";
+import { openGitSettings, openProjectSettings, openSetting, openSettingEntry } from "../settings/navigation";
 import type { SettingsPage } from "../../shared/dialogs";
 import type { SettingEntry } from "../settings/rows";
 import { failureText } from "../../shared/failures";
@@ -110,10 +109,10 @@ function workspaceCommands(): PaletteCommand[] {
 function providerCommands(): PaletteCommand[] {
   return environments().flatMap((env) => agentsIn(env.envId).map((agent) => ({
     id: `provider:${env.envId}/${agent.agentId}`,
-    label: env.envId === LOCAL ? agent.name : t("search.providerOn", { name: agent.name, env: environmentName(env) }),
-    keywords: [agent.agentId, agent.kind, t("settings.page.providers")],
-    group: t("settings.page.providers"),
-    icon: "settings",
+    label: env.envId === LOCAL ? accountName(agent) : t("search.providerOn", { name: accountName(agent), env: environmentName(env) }),
+    keywords: [agent.name, agent.agentId, agent.kind, t("settings.page.agents")],
+    group: t("settings.page.agents"),
+    icon: "agent",
     run: () => openProviderSettings({ envId: env.envId, agentId: agent.agentId }),
   })));
 }
@@ -158,6 +157,15 @@ function worktreeCommands(active: ThreadView | undefined): PaletteCommand[] {
   ];
 }
 
+function projectSettings(group: string): PaletteCommand[] {
+  const project = currentThread() ? projectOf(currentThread()) : newThreadProject();
+  if (!project || isScratch(project)) return [];
+  return [{
+    id: "action:project-settings", label: t("settings.project.settings"), group, icon: "folder",
+    run: () => openProjectSettings(project.envId, project.projectId),
+  }];
+}
+
 function appCommands(): PaletteCommand[] {
   const group = t("search.actions");
   return [
@@ -172,7 +180,7 @@ function appCommands(): PaletteCommand[] {
       group,
       icon: "laptop" as const,
       run: () => {
-        openSettingEntry("environment", localEnvironmentEntry);
+        openSettingEntry("machines", localEnvironmentEntry);
         setSettingsOpen(true);
       },
     }] : []),
@@ -191,7 +199,10 @@ function appCommands(): PaletteCommand[] {
     },
     { id: "action:settings", label: t("nav.settings"), group, icon: "settings", run: () => setSettingsOpen(true) },
     { id: "action:usage", label: t("usage.open"), group, icon: "usage", run: () => openUsageSettings("tokens") },
-    { id: "action:providers", label: t("settings.page.providers"), group, icon: "settings", run: () => openProviderSettings() },
+    { id: "action:appearance", label: t("settings.page.appearance"), group, icon: "appearance", run: () => openSettings("appearance") },
+    { id: "action:shortcuts", label: t("settings.page.shortcuts"), group, icon: "keyboard", run: () => openSettings("shortcuts") },
+    { id: "action:agents", label: t("settings.page.agents"), group, icon: "agent", run: () => openProviderSettings() },
+    ...projectSettings(group),
   ];
 }
 
@@ -275,11 +286,10 @@ function gitSettings(): PaletteCommand[] {
     },
   });
   return [
-    { id: "action:source-control", label: t("settings.page.sourceControl"), group, icon: "branch", run: openSourceControlSettings },
+    { id: "action:source-control", label: t("settings.page.git"), keywords: gitSettingsPage.terms("en"), group, icon: "branch", run: openGitSettings },
     ...(hasQuery() ? [
-      ...sourceControlRows().map((entry) => setting("source-control", entry)),
-      setting("workspaces", branchNamingEntry),
-      setting("workspaces", submodulesEntry),
+      ...gitRows().map((entry) => setting("git", entry)),
+      ...worktreeGitRows().map((entry) => setting("worktrees", entry)),
     ] : []),
     { id: "action:worktrees", label: t("settings.worktree.manage"), group, icon: "settings", run: () => openWorktreeSettings() },
   ];

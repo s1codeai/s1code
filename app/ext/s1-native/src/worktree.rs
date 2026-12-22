@@ -23,6 +23,7 @@ use crate::rpc::{self, project_ref};
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct WorktreeCleanupRulesView {
+    pub auto: bool,
     pub keep_when: WorktreeKeepWhen,
     pub after_days: Option<u32>,
     pub settled_after_days: Option<u32>,
@@ -37,6 +38,7 @@ pub struct WorktreeCleanupRulesView {
 impl From<&WorktreeCleanupRules> for WorktreeCleanupRulesView {
     fn from(rules: &WorktreeCleanupRules) -> Self {
         Self {
+            auto: rules.auto,
             keep_when: rules.worktree_keep_when.into(),
             after_days: rules.worktree_after_days,
             settled_after_days: rules.worktree_settled_after_days,
@@ -53,6 +55,7 @@ impl From<&WorktreeCleanupRules> for WorktreeCleanupRulesView {
 impl From<WorktreeCleanupRulesView> for WorktreeCleanupRules {
     fn from(rules: WorktreeCleanupRulesView) -> Self {
         Self {
+            auto: rules.auto,
             worktree_keep_when: rules.keep_when.into(),
             worktree_after_days: rules.after_days,
             worktree_settled_after_days: rules.settled_after_days,

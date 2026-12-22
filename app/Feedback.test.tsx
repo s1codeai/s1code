@@ -59,29 +59,34 @@ test("icon-only buttons and menu triggers show their label as a tooltip", async 
 
 test("a rejected setting value turns its field red and replaces the hint with the reason", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: {} });
-  await app.waitFor("id:nav-search");
-  await app.keyboard.press("mod+k");
-  await app.waitFor("id:search-dialog");
-  await app.type("id:search-command", "Git fetch interval");
-  await app.press("id:search-dialog >> text:Git fetch interval");
-  const field = "id:setting-git-fetch-interval";
-  await app.waitUntil(() => app.value(field) === "30");
+  await app.waitFor("id:nav-settings");
+  await app.press("id:nav-settings");
+  await app.type("id:settings-search", "too much space");
+  await app.press("id:settings-result-settings.worktree.limit");
+  const toggle = "id:worktree-budget";
+  await app.waitFor(toggle);
+  if (app.accessibility(toggle)?.checked !== "true") await app.press(toggle);
+  const field = "id:worktree-budget-days";
+  await app.waitFor(field);
   await app.clear(field);
   await app.type(field, "45\n");
   await app.press("id:settings-nav-general");
   await app.waitFor("id:settings-page-general");
-  await app.press("id:settings-nav-source-control");
+  await app.press("id:settings-nav-worktrees");
   await app.waitUntil(() => app.value(field) === "45");
-  const row = "id:settings-row-settings.gitFetchInterval";
-  expect(app.shows(`${row} >> text:That value isn't valid`)).toBe(false);
+  const row = "id:settings-row-settings.worktree.limit";
+  const reason = "Enter a whole number of GB from 1 to 1,000,000.";
+  expect(app.shows(`${row} >> text:${reason}`)).toBe(false);
   await app.clear(field);
   await app.type(field, "soon\n");
-  await app.waitFor(`${row} >> text:That value isn't valid`);
-  expect(app.accessibility(field)?.description).toBe("That value isn't valid");
+  await app.waitFor(`${row} >> text:${reason}`);
+  expect(app.accessibility(field)?.description).toBe(reason);
   expect(app.value(field)).toBe("45");
   await app.clear(field);
   await app.type(field, "60\n");
-  await app.waitFor(`${row} >> text:That value isn't valid`, { state: "gone" });
+  await app.waitFor(`${row} >> text:${reason}`, { state: "gone" });
+  await app.press(toggle);
+  await app.waitFor(field, { state: "gone" });
 });
 
 for (const locale of ["en", "zh-CN"]) {
@@ -93,7 +98,7 @@ for (const locale of ["en", "zh-CN"]) {
     });
     await app.waitFor("id:nav-settings", { timeout: 10000 });
     await app.press("id:nav-settings");
-    await app.press("id:settings-nav-source-control");
+    await app.press("id:settings-nav-git");
     const toggle = "id:settings-auto-pull";
     await app.waitFor(toggle);
     const value = app.accessibility(toggle)?.checked;

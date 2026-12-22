@@ -2,7 +2,7 @@ import { type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { classes, focusRing, linkCursor, pressScale, referenceHover } from "./styles";
 
-type PressableShape = "media" | "line" | "link" | "branch" | "row" | "band" | "inline" | "reference" | "fill" | "option" | "tile" | "dock" | "reel" | "round" | "float" | "knob" | "emote" | "chip" | "context" | "mark" | "rowMark" | "header" | "buttonPrimary" | "buttonArrow" | "rowPrimary" | "rowArrow" | "nextPrimary" | "nextArrow" | "softPrimary" | "softArrow" | "solidPrimary" | "solidArrow";
+type PressableShape = "media" | "line" | "link" | "branch" | "row" | "band" | "inline" | "reference" | "fill" | "option" | "card" | "tile" | "dock" | "reel" | "round" | "float" | "knob" | "emote" | "chip" | "context" | "mark" | "rowMark" | "header" | "buttonPrimary" | "buttonArrow" | "rowPrimary" | "rowArrow" | "nextPrimary" | "nextArrow" | "softPrimary" | "softArrow" | "solidPrimary" | "solidArrow";
 
 export type PressableProps = {
   label: string;
@@ -35,6 +35,7 @@ const shapes: Record<PressableShape, string> = {
   row: "w-full rounded-(--radius-row) hover:bg-surface-2",
   band: "w-full hover:bg-surface-2",
   option: "h-8 w-full shrink-0 flex-row items-center gap-2 rounded-(--radius-row) px-2.5 hover:bg-surface-2",
+  card: "rounded-(--radius-row)",
   tile: `size-8 items-center justify-center rounded-(--radius-row) hover:bg-surface-2 selected:bg-surface-3 ${pressScale}`,
   dock: "relative h-full min-w-0 flex-1 flex-row items-center justify-center gap-1.5 rounded-(--radius-card)",
   round: `size-6 shrink-0 items-center justify-center rounded-full ${pressScale}`,

@@ -606,7 +606,7 @@ fn continue_in_worktree(cx: &Context<'_>, caller: &ThreadSummary, prompt: &str) 
 }
 
 fn retention(cx: &Context<'_>) -> (HandoffRetention, &'static str) {
-    if cx.engine.settings().worktree_cleanup.worktree_on_delete {
+    if cx.engine.settings().worktree_cleanup.deletes_with_thread() {
         (
             HandoffRetention::DeleteWithThread,
             "Delete-with-thread is enabled. Cleanup may remove this worktree when the last thread is deleted and the safety checks pass.",

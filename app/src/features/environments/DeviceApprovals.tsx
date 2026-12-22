@@ -11,7 +11,7 @@ import { raised } from "../../ui/styles";
 import { pressedSlot } from "../../ui/failure";
 import { report } from "../../shared/feedback";
 import { Txt } from "../../ui/Txt";
-import { openSharing } from "../settings/navigation";
+import { openMachine } from "../settings/navigation";
 
 type Request = { envId: string; device: ConnectDeviceView };
 
@@ -66,7 +66,7 @@ export function DeviceApprovalHost() {
   };
   const review = (request: Request) => {
     dismissed.update((current) => new Set([...current, `${request.envId}:${request.device.key}`]));
-    openSharing(request.envId);
+    openMachine(request.envId);
   };
   return (
     <If when={first()}>

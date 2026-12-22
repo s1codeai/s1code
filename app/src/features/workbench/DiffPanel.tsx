@@ -19,14 +19,15 @@ import { shortcuts } from "../../shared/shortcuts";
 import { DiffCounts } from "../../shared/DiffCounts";
 import { stageTexts, worktreeMessages } from "../thread/WorktreeSetup";
 import {
-  baseFor, baseHint, commit, diffEnvironment, diffError, diffOffline, diffRequest, diffSettings, displayedDiffKey,
+  baseFor, baseHint, commit, diffError, diffOffline, diffRequest, displayedDiffKey,
   emptyText, firstLoadFinished, fromHunks, hasCheckpoints, history, largeFiles, load, loadLargeHere,
   loaded, loadedAt, loading, loadMenus, panelTurns, refs, requestDiffScope, retainDisplayedDiff, scope, scopeLabel, selectDiffBase,
-  selectionFallback, totals, tree, turnId, validateDiffSelection, wrapLines,
+  selectionFallback, totals, tree, turnId, validateDiffSelection,
 } from "./diff";
 import { availableCheckout, summaryOf } from "./git";
 import { GitActions } from "./GitActions";
 import { DiffFileList, DiffSkeleton, fileSelectionRecord, patchFiles, useDiffFiles, type FileSelection, type PaneFile } from "./DiffFiles";
+import { diffPrefs } from "../../shared/diffPrefs";
 import { bindDiffCommands, diffLayout, diffOptions, DiffOptionsMenu, widePane } from "./DiffOptions";
 import { diffChunkPath, patchChunks } from "./patch";
 import { SelectionMenu } from "./SelectionMenu";
@@ -220,7 +221,7 @@ export function DiffPanel(props: { width: number }) {
   };
   const isCollapsed = (file: PaneFile, index: number) => {
     const choices = collapsed().get(displayedDiffKey() ?? "");
-    return choices?.paths.get(file.path) ?? choices?.all ?? (diffSettings().filesCollapsed && !file.tooLarge && files().length > 3 && index > 0);
+    return choices?.paths.get(file.path) ?? choices?.all ?? (diffPrefs().filesCollapsed && !file.tooLarge && files().length > 3 && index > 0);
   };
   const changeCollapsed = (change: (current: Collapsed) => Collapsed) => {
     const key = displayedDiffKey();
@@ -245,9 +246,9 @@ export function DiffPanel(props: { width: number }) {
     if (key && path) view.reveal(path);
   });
 
-  const { mode: layoutMode, commands: layout } = diffLayout(diffEnvironment, minimumWidth, diffOffline);
+  const { mode: layoutMode, commands: layout } = diffLayout(minimumWidth, diffOffline);
   const { items: options, tree: treeCommand } = diffOptions({
-    envId: diffEnvironment, empty: () => !files().length, allClosed: view.allClosed, whitespaceLocked: fromHunks,
+    empty: () => !files().length, allClosed: view.allClosed, whitespaceLocked: fromHunks,
     closeAll: (all) => changeCollapsed(() => ({ all, paths: new Map() })),
   });
   const showTree = () => tree().tree && files().length > 0;
@@ -314,7 +315,7 @@ export function DiffPanel(props: { width: number }) {
           </PanelNote>
         }>
           <If when={loaded()?.truncated}><PanelNote text={t("diff.truncated")} /></If>
-          <DiffFileList testID="workbench-diff" state={view} split={layoutMode() === "split"} wrap={wrapLines()} colorScheme={diffSettings().colorScheme}
+          <DiffFileList testID="workbench-diff" state={view} split={layoutMode() === "split"} wrap={diffPrefs().wrapLines} colorScheme={diffPrefs().colorScheme}
             tree={{ shown: showTree(), overlay: minimumWidth(), toggle: treeCommand.run }} selection={range()} onSelection={select}
             onOpen={(path) => openFileInWorkbench(path)} large={(file) => <LargeFileRow file={file} />} />
         </If>

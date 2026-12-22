@@ -1,14 +1,13 @@
 import { keymap } from "nsh";
 import { t } from "nsh/i18n";
 import { searchOpen } from "../../shared/dialogs";
+import { diffPrefs, setDiffPrefs } from "../../shared/diffPrefs";
 import { persist } from "../../shared/feedback";
 import { shortcuts } from "../../shared/shortcuts";
-import { settingsIn } from "../../store/session";
-import { saveDiffSettings } from "../../store/settings";
 import type { DiffLayout } from "../../store/types";
 import { Kbd } from "../../ui/Kbd";
 import { Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
-import { ignoreWhitespace, tree, whitespaceOverride, wrapLines, wrapOverride } from "./diff";
+import { tree } from "./diff";
 
 export type DiffCommand = {
   id: string;
@@ -32,8 +31,8 @@ const layoutKeys: Record<DiffLayout, string> = {
   split: shortcuts.diffSplit,
 };
 
-export function diffLayout(envId: () => string, narrow: () => boolean, offline: () => boolean) {
-  const saved = () => settingsIn(envId()).diff.layout;
+export function diffLayout(narrow: () => boolean, offline: () => boolean) {
+  const saved = () => diffPrefs().layout;
   const mode = (): DiffLayout => narrow() ? "stacked" : saved();
   const commands = layoutModes.map((value): DiffCommand => ({
     id: `diff-layout-${value}`,
@@ -42,20 +41,19 @@ export function diffLayout(envId: () => string, narrow: () => boolean, offline: 
     shortcut: layoutKeys[value],
     selected: () => mode() === value,
     disabled: () => offline() || (value === "split" && narrow()),
-    run: () => { if (saved() !== value) persist(saveDiffSettings(envId(), { layout: value })); },
+    run: () => { if (saved() !== value) persist(setDiffPrefs({ layout: value })); },
   }));
   return { mode, commands };
 }
 
 export function diffOptions(source: {
-  envId: () => string;
   empty: () => boolean;
   allClosed: () => boolean;
   closeAll: (closed: boolean) => void;
   whitespaceLocked?: () => boolean;
 }): { items: DiffCommand[]; tree: DiffCommand } {
-  const wrap = () => wrapLines(source.envId());
-  const whitespace = () => ignoreWhitespace(source.envId());
+  const wrap = () => diffPrefs().wrapLines;
+  const whitespace = () => diffPrefs().ignoreWhitespace;
   const locked = () => source.whitespaceLocked?.() === true;
   const treeCommand: DiffCommand = {
     id: "diff-tree-toggle",
@@ -70,9 +68,9 @@ export function diffOptions(source: {
     tree: treeCommand,
     items: [
       { id: "diff-wrap", label: () => t("diff.wrap"), shortcut: shortcuts.diffWrap, selected: wrap,
-        run: () => wrapOverride.set(!wrap()) },
+        run: () => persist(setDiffPrefs({ wrapLines: !wrap() })) },
       { id: "diff-whitespace", label: () => t("diff.ignoreWhitespace"), shortcut: shortcuts.diffWhitespace,
-        selected: () => !locked() && whitespace(), disabled: locked, run: () => whitespaceOverride.set(!whitespace()) },
+        selected: () => !locked() && whitespace(), disabled: locked, run: () => persist(setDiffPrefs({ ignoreWhitespace: !whitespace() })) },
       { id: "diff-collapse-all", label: () => source.allClosed() ? t("diff.expandAll") : t("diff.collapseAll"),
         shortcut: shortcuts.diffCollapse, disabled: source.empty, run: () => source.closeAll(!source.allClosed()) },
       treeCommand,

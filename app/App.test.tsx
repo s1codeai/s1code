@@ -210,7 +210,6 @@ test("Review switches lists and returns to the chat from either segment", async 
   await app.keyboard.press("escape");
   await app.waitFor("id:thread-title");
   await app.press("id:nav-settings");
-  await app.press("id:setting-navigation-entries");
   await app.press("id:setting-navigation-review");
   await app.press("id:settings-back");
   await app.waitFor("id:thread-title");
@@ -269,7 +268,7 @@ test("search opens from the sidebar and the shortcut, and jumps to a chat", asyn
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.press("id:nav-search");
   await app.waitFor("id:search-dialog");
-  for (const expected of ["Actions", "Add environment", "Open workspace"]) {
+  for (const expected of ["Actions", "Add machine", "Open workspace"]) {
     expect(app.texts()).toContain(expected);
   }
   await app.type("id:search-command", "sandbox");
@@ -320,15 +319,15 @@ test("settings switch the language at run time", async () => {
   expect(app.shows("id:sidebar")).toBe(false);
   await app.press("id:setting-locale");
   await app.press("id:setting-locale-zh-CN");
-  await app.waitFor("text:界面语言");
+  await app.waitFor("text:语言");
   expect(app.storage().locale).toBe("zh-CN");
-  await app.press("id:settings-nav-environment");
-  await app.waitFor("id:settings-page-environment");
+  await app.press("id:settings-nav-machines");
+  await app.waitFor("id:settings-page-machines");
   await app.waitFor("text:智能体运行时保持唤醒");
   await app.press("id:settings-nav-general");
   await app.press("id:setting-locale");
   await app.press("id:setting-locale-en");
-  await app.waitFor("text:Interface language");
+  await app.waitFor("text:Language");
   await app.press("id:settings-back");
   await app.waitFor("text:Worked for");
   expect(app.shows("id:settings")).toBe(false);

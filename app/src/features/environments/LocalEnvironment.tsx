@@ -7,16 +7,14 @@ import { localEnvironment } from "../../store/session";
 import { localEnvironmentEnabled, setLocalEnvironmentEnabled } from "../../store/environments";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
-import { SettingGroup } from "../../ui/Setting";
-import { Switch } from "../../ui/Switch";
 import { Txt } from "../../ui/Txt";
 import { currentDaemonInfo } from "../settings/daemon";
 import { setSettingsOpen } from "../../shared/dialogs";
 import { openSetting } from "../settings/navigation";
-import { Row, settingText } from "../settings/rows";
+import { settingText, SwitchRow } from "../settings/rows";
 import { canRetry, openPairDialog, retry } from "./actions";
 
-export const localEnvironmentEntry = settingText("settings.env.local", { keywords: ["local", "remote", "this computer", "daemon"] });
+export const localEnvironmentEntry = settingText("machines.runHere", { keywords: ["local environment", "本地环境", "local", "remote", "this computer", "daemon"] });
 
 export const localEnvironmentAvailable = () => platform.os !== "web";
 
@@ -57,28 +55,25 @@ async function change(next: boolean) {
   });
 }
 
-export function LocalEnvironmentGroup() {
+export function LocalEnvironmentRow() {
   const enabled = localEnvironmentEnabled();
   return (
     <If when={localEnvironmentAvailable()}>
-      <SettingGroup label={t("env.map.thisApp")} testID="env-this-app">
-        <Row entry={localEnvironmentEntry} description={enabled ? t("settings.env.local.onHint") : t("settings.env.local.offHint")}>
-          <Switch
-            testID="env-local-switch"
-            label={localEnvironmentEntry.label()}
-            checked={enabled}
-            disabled={changing()}
-            onChange={(checked) => void change(checked)}
-          />
-        </Row>
-      </SettingGroup>
+      <SwitchRow
+        entry={localEnvironmentEntry}
+        description={enabled ? t("settings.env.local.onHint") : t("settings.env.local.offHint")}
+        testID="env-local-switch"
+        checked={enabled}
+        disabled={changing()}
+        save={change}
+      />
     </If>
   );
 }
 
 export function ComputerOff() {
   const openEnvironments = () => {
-    openSetting("environment", localEnvironmentEntry.id);
+    openSetting("machines", localEnvironmentEntry.id);
     setSettingsOpen(true);
   };
   return (

@@ -6,7 +6,8 @@ import { report } from "../../shared/feedback";
 import type { ThreadView } from "../../store/types";
 import { openRecentBrowser, browserBlocked } from "../workbench/browser/state";
 import { currentThread, forgePage, openThread } from "../../store/selection";
-import { LOCAL, rootOf, settingsIn } from "../../store/session";
+import { diffPrefs } from "../../shared/diffPrefs";
+import { LOCAL, rootOf } from "../../store/session";
 import { openFile } from "./openFile";
 import type { ResultHost } from "../../ui/Result";
 import { openIssue, openPullRequest } from "../../shared/panes";
@@ -71,7 +72,7 @@ export function openWebLink(href: string, modifiers?: Modifiers, source?: Thread
     openIssue(thread, issue);
     return;
   }
-  if (thread && settingsIn(thread.envId).diff.pullRequestLinksOpenInApp) {
+  if (thread && diffPrefs().pullRequestLinksOpenInApp) {
     const linked = thread.pullRequests.find((pr) => sameTarget(pr.url, external));
     if (linked) {
       openPullRequest(thread, linked);

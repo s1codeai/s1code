@@ -1,13 +1,11 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { currentEnvId } from "../store/selection";
-import { LOCAL, settingsIn } from "../store/session";
 import { clamp } from "../lib/collections";
-import { diffColors } from "../ui/PatchView";
+import { diffTones } from "./diffPrefs";
 import { Txt } from "../ui/Txt";
 
-export function DiffCounts(props: { added: number; removed: number; showZero?: boolean; compact?: boolean; small?: boolean; columnWidth?: number; envId?: string }) {
-  const colors = () => diffColors[settingsIn(props.envId ?? currentEnvId() ?? LOCAL).diff.colorScheme];
+export function DiffCounts(props: { added: number; removed: number; showZero?: boolean; compact?: boolean; small?: boolean; columnWidth?: number }) {
+  const colors = diffTones;
   const width = () => clamp(Math.round(20 * props.added / (props.added + props.removed)), 2, 18);
   const aligned = () => props.columnWidth !== undefined;
   const font = () => props.compact || props.small || aligned() ? "small" : "ui";

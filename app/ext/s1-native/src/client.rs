@@ -910,10 +910,6 @@ impl Client {
         actions::perform::<ProviderRefresh>(&env_id, &params).await
     }
 
-    pub async fn provider_login(env_id: String, instance_id: String) -> TerminalView {
-        terminal::provider_login(&env_id, instance_id).await
-    }
-
     pub async fn daemon_info(env_id: String) -> Option<DaemonInfoView> {
         actions::daemon_info(&env_id).await
     }
@@ -2813,6 +2809,10 @@ impl Client {
         actions::capabilities(&env_id).queue_restore
     }
 
+    pub fn supports_automatic_cleanup(env_id: String) -> bool {
+        actions::capabilities(&env_id).automatic_cleanup
+    }
+
     pub fn supports_browser(env_id: String) -> bool {
         actions::capabilities(&env_id).agent_browser
     }
@@ -3074,8 +3074,6 @@ mod tests {
 
     #[test]
     fn the_irregular_fallbacks_stay_irregular() {
-        let login = wait(Client::provider_login(FOREIGN.into(), id()));
-        assert_eq!(login.error, Some(FailureCode::Disconnected));
         let open = wait(Client::terminal_open(FOREIGN.into(), id(), 80.0, 24.0));
         assert_eq!(open.error, Some(FailureCode::UnknownEnvironment));
         let detach = wait(Client::terminal_detach(FOREIGN.into(), id()));

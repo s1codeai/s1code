@@ -1,4 +1,4 @@
-import { openUrl, resource, signal, untracked, View } from "nsh";
+import { cleanup, openUrl, resource, signal, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge, formatDuration, tn } from "../../i18n/format";
 import { confirmAndRun } from "../../shared/confirm";
@@ -12,9 +12,8 @@ import type { ActionResult, ConnectEnvironmentView, ConnectHostRequestView, Conn
 import { Avatar } from "../../ui/Avatar";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
-import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
-import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
+import { Menu, MenuItem, MenuSeparator, MenuTrigger } from "../../ui/Menu";
 import { SettingCard, SettingRow } from "../../ui/Setting";
 import { Txt } from "../../ui/Txt";
 import { errorStatus, StatusLine } from "../../ui/Status";
@@ -24,12 +23,14 @@ import { TunnelUsage } from "./TunnelUsage";
 import { CopyButton } from "../../shared/CopyButton";
 
 const accountOpen = signal(false);
+const awaitingMachine = signal(false);
 const listRevision = signal(0);
 const followUntil = signal(0);
 const POLL_MS = 10_000;
 const FOLLOW_MS = 120_000;
 
 export const openAccount = () => accountOpen.set(true);
+const following = () => accountOpen() || awaitingMachine();
 
 const refreshList = () => {
   listRevision.update((value) => value + 1);
@@ -39,60 +40,42 @@ const refreshList = () => {
 const followNewMachine = () => followUntil.set(Date.now() + FOLLOW_MS);
 
 function pollAccount() {
-  if (accountOpen()) refreshList();
+  if (following()) refreshList();
   else if (Date.now() < followUntil()) void listConnectEnvironments().then(refreshCloudEnvironments).catch(() => {});
   else followUntil.set(0);
 }
 
 function useAccountPolling() {
   const poll = pending();
-  watch(() => signedIn() && (accountOpen() || followUntil() > 0), (active) => {
+  watch(() => signedIn() && (following() || followUntil() > 0), (active) => {
     if (active) poll.every(POLL_MS, () => untracked(pollAccount));
     else poll.cancel();
   });
 }
 
-export function ConnectCard(props: { list?: ConnectListView }) {
+export function ConnectButton(props: { list?: ConnectListView }) {
+  const problem = () => signInError() ?? (account()?.error ? failureText(account()?.error) : undefined);
   const summary = () => {
     const list = props.list;
-    const named = account()?.identity ? t("connect.title") : null;
-    if (list?.error) return failureText(list.error);
-    if (!list) return named ?? undefined;
+    if (!list) return undefined;
+    if (list.error) return failureText(list.error);
     const full = list.tunnelLimit > 0 && list.tunnelsInUse >= list.tunnelLimit;
-    return [
-      named,
-      tn("connect.machines", list.environments.length),
-      full ? t("connect.tunnels.usage", { used: list.tunnelsInUse, limit: list.tunnelLimit }) : null,
-    ].filter((part) => part !== null).join(" · ");
+    return full ? t("connect.tunnels.usage", { used: list.tunnelsInUse, limit: list.tunnelLimit }) : tn("connect.machines", list.environments.length);
   };
   return (
     <If when={connectConfigured()}>
-      <View class="pt-5" testID="connect-card">
-        <SettingCard>
-          <If
-            when={signedIn()}
-            else={
-              <SettingRow
-                title={t("connect.title")}
-                description={signInError() ?? (account()?.error ? failureText(account()?.error) : t("connect.pitch"))}
-                leading={<View class="size-7 shrink-0 items-center justify-center rounded-full bg-surface-3"><Icon name="cloud" size={16} tone="2" /></View>}
-              >
-                <Button variant="solid" label={t("connect.signIn")} busy={signIn.busy()} disabled={signIn.busy()} onPress={() => void signIn()} testID="connect-account-sign-in" />
-              </SettingRow>
-            }
-          >
-            <SettingRow title={accountName()} description={summary()} leading={<Avatar name={accountName()} size={28} />} testID="connect-account">
-              <Button variant="outline" label={t("connect.accountPage")} onPress={openAccount} testID="connect-account-open" />
-              <Menu label={t("connect.account")} align="end"
-                trigger={<MenuIconTrigger icon="more" size={26} iconSize={14} label={t("connect.account")} testID="connect-account-trigger" />}>
-                <MenuItem icon="refresh" label={t("connect.refresh")} onSelect={refreshCloudEnvironments} testID="connect-card-refresh" />
-                <MenuSeparator />
-                <MenuItem label={t("connect.signOut")} onSelect={signOut} testID="connect-sign-out" />
-              </Menu>
-            </SettingRow>
-          </If>
-        </SettingCard>
-      </View>
+      <If when={signedIn()} else={
+        <Button variant="outline" label={t("machines.signIn")} busy={signIn.busy()} disabled={signIn.busy()} failed={problem()}
+          onPress={() => void signIn()} testID="connect-account-sign-in" />
+      }>
+        <Menu label={t("connect.account")} align="end"
+          trigger={<MenuTrigger variant="picker" label={accountName()} leading={<Avatar name={accountName()} size={16} />} testID="connect-account" />}>
+          <MenuItem icon="cloud" label={t("connect.account")} description={summary()} onSelect={openAccount} testID="connect-account-open" />
+          <MenuItem icon="refresh" label={t("connect.refresh")} onSelect={refreshCloudEnvironments} testID="connect-card-refresh" />
+          <MenuSeparator />
+          <MenuItem label={t("connect.signOut")} onSelect={signOut} testID="connect-sign-out" />
+        </Menu>
+      </If>
     </If>
   );
 }
@@ -212,8 +195,13 @@ function HostRequestRow(props: { request: ConnectHostRequestView; busy: boolean;
   );
 }
 
-function HostRequests() {
-  const requests = resource(() => (accountOpen() && signedIn() ? listRevision() : null), (revision) =>
+export function awaitMachine() {
+  awaitingMachine.set(true);
+  cleanup(() => awaitingMachine.set(false));
+}
+
+export function HostRequests() {
+  const requests = resource(() => (following() && signedIn() ? listRevision() : null), (revision) =>
     revision === null ? Promise.resolve(null) : listConnectHostRequests());
   const busy = signal(false);
   const loaded = () => requests() ?? undefined;

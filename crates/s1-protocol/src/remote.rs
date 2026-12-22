@@ -207,6 +207,8 @@ pub struct Capabilities {
     #[serde(default)]
     pub queue_restore: bool,
     pub access_token_renewal: bool,
+    #[serde(default)]
+    pub automatic_cleanup: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

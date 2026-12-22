@@ -86,9 +86,9 @@ test("diff options default to an expanded small diff and gate split on pane widt
   try {
     await apply({ layout: "stacked", files_collapsed: true });
     await id("nav-settings").click();
-    await id("settings-search").getByRole("textbox").fill("default diff file state");
-    await id("settings-result-settings.diffs.filesCollapsed").click();
-    await expect(id("setting-diff-file-state")).toHaveText("Automatic");
+    await id("settings-search").getByRole("textbox").fill("files");
+    await id("settings-result-settings.diffs.files").click();
+    await expect(id("setting-diff-file-state-automatic")).toHaveAttribute("aria-selected", "true");
     await id("settings-back").click();
     await id("toggle-workbench").click();
     await id("launch-changes").click();
@@ -115,8 +115,8 @@ test("diff options default to an expanded small diff and gate split on pane widt
     await expect(id("diff-layout-split")).toHaveAttribute("aria-checked", "true");
     await id("diff-layout-stacked").click();
     await expect(id("diff-layout-stacked")).toHaveAttribute("aria-checked", "true");
-    const saved = await call<{ diff?: { layout: string; files_collapsed: boolean } }>(origin, "settings.get");
-    expect(saved.result?.diff).toMatchObject({ layout: "stacked", files_collapsed: false });
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("nsh:dev.s1code.app:prefs") ?? "{}").diff);
+    expect(saved).toMatchObject({ layout: "stacked", filesCollapsed: false });
   } finally {
     await apply({ layout: "stacked", files_collapsed: true });
     await unlink(path);

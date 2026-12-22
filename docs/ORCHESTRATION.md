@@ -365,7 +365,7 @@ sequenceDiagram
 | 能力 | 做法 |
 | :--- | :--- |
 | 开关 | T3 已把关联环境移出 Labs、始终开启，只有托管策略能关闭；s1code 在 M3 落地前隐藏环境工具，`environmentId` 参数仍在 |
-| 链接 | 本机以 OAuth MCP 客户端（`s1code-peer-link`）身份登录对方的 `/mcp`，用对方给的配对码完成授权，不需要浏览器。对方的会话 token 存进本机的密钥库。对方在「Sharing & access」里把它当作一个普通会话列出和吊销，并负责到期与续期 |
+| 链接 | 本机以 OAuth MCP 客户端（`s1code-peer-link`）身份登录对方的 `/mcp`，用对方给的配对码完成授权，不需要浏览器。对方的会话 token 存进本机的密钥库。对方在设置的 Machines 页把它当作一个普通会话列出和吊销，并负责到期与续期 |
 | 地址 | 对方的基础地址规范为 origin。配对码与 token 会发过去，所以只接受 `https`；明文 `http` 只允许本机与 Tailscale 地址。路由只是提示，发送凭证前先确认对方确实是预期的环境 |
 | 转发 | 带别的 `environmentId` 的工具调用，经 `PeerMcpClient` 以外部 Agent 身份调用对方的同名工具，并带上 `S1-Mode-Limit` 头；对方取它与链接授权中更窄的一方 |
 | 远程子任务 | `delegate_task` 带 `target.environmentId` 时，对方开一个普通线程（带 `delegatedFrom`），本机保留任务行与 `remoteChild` 并跟随到结束，再照常唤醒父线程；`clientRequestId` 保证重试幂等（`RemoteDelegation.ts`） |

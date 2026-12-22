@@ -8,7 +8,8 @@ import { EnvIndicator } from "../../shared/EnvIndicator";
 import { report } from "../../shared/feedback";
 import { threadTitle } from "../../shared/names";
 import { Button } from "../../ui/Button";
-import { columnWidth, readingGutter } from "../../ui/layout";
+import { chatColumn } from "../../ui/appearance";
+import { readingGutter } from "../../ui/layout";
 import { MessageText } from "../../ui/MessageText";
 import { Spinner } from "../../ui/motion";
 import { TitleLabel } from "../../ui/TitleBar";
@@ -111,7 +112,7 @@ export function LaunchPage(props: { launch: Launch; inset?: number }) {
   );
   return (
     <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 flex-1" contentStyle={{ paddingRight: props.inset ?? 0 }} testID="launch-preview">
-      <View class={`w-full self-center gap-4 pt-4 ${readingGutter}`} style={{ maxWidth: columnWidth }}>
+      <View class={`w-full self-center gap-4 pt-4 ${readingGutter}`} style={{ maxWidth: chatColumn() }}>
         <LaunchBubble value={props.launch} envId={choice().envId} prefix="launch" />
         <Each of={props.launch.queued}>
           {(message) => <LaunchBubble value={message()} envId={choice().envId} prefix="launch-followup" />}

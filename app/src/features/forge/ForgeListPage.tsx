@@ -21,7 +21,7 @@ import { VirtualRows } from "../../ui/VirtualRows";
 import { LineMark, Txt } from "../../ui/Txt";
 import { formatAge, tn } from "../../i18n/format";
 import { openAddProject } from "../newthread/actions";
-import { openSourceControlSettings } from "../settings/SettingsView";
+import { openGitSettings } from "../settings/navigation";
 import { pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 import { reviewDecisionLabels } from "../workbench/pullRequestStatus";
 import { issueStateName } from "../workbench/IssuePanel";
@@ -88,7 +88,7 @@ const emptyDetail: Record<EmptyKind, (kind: ForgeListKind, query: string) => str
 };
 
 function showSignIn() {
-  openSourceControlSettings();
+  openGitSettings();
 }
 
 function EmptyList(props: {

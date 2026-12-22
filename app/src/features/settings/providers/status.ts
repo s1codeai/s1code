@@ -1,5 +1,6 @@
 import { t } from "nsh/i18n";
 import type { AgentStatus, AgentView } from "../../../store/types";
+import { busyStatus, errorStatus, warningStatus, type Status } from "../../../ui/Status";
 
 export function providerChecking(agent: AgentView): boolean {
   return agent.enabled && (agent.status === "checking" || agent.probePending);
@@ -26,7 +27,6 @@ export function providerPlan(agent: AgentView, compact = false): string {
   }
   if (label) return label;
   if (agent.limits?.plan && agent.kind !== "fake") return t("usage.planName", { plan: agent.limits.plan });
-  if (health?.authStatus === "authenticated" && agent.kind !== "fake") return t("settings.provider.unreported");
   return "";
 }
 
@@ -51,7 +51,8 @@ export function providerSummary(agent: AgentView, detail: boolean): string {
   if (health.state === "error") return t("settings.provider.unavailable");
   if (health.authStatus === "authenticated") {
     if (["pi", "opencode"].includes(agent.kind) && !health.authLabel) {
-      return t("settings.provider.statusWithLabel", { account: t("settings.provider.available"), label });
+      const account = t("settings.provider.available");
+      return label ? t("settings.provider.statusWithLabel", { account, label }) : account;
     }
     if (!detail && accountIdentity(agent)) return accountIdentity(agent);
     if (["apiKey", "gemini-api-key", "customEndpoint"].includes(health.authType)) return label;
@@ -85,16 +86,19 @@ function statusText(agent: AgentView): string {
   return statusTexts[agent.status]();
 }
 
-type StatusGlyph = "success" | "warning" | "destructive" | "idle" | "spin";
+export const missing = (agent: AgentView) => agent.enabled && !providerChecking(agent)
+  && (agent.health ? !agent.health.installed : agent.status === "notInstalled");
 
-const statusGlyphs: Record<AgentStatus, StatusGlyph> = {
-  ready: "success",
-  unauthenticated: "warning",
-  notInstalled: "destructive",
-  checking: "spin",
-  disabled: "idle",
-};
+export const signedOut = (agent: AgentView) => agent.enabled && !!agent.health?.installed && agent.health.authStatus === "unauthenticated";
 
-export function statusGlyph(agent: AgentView): StatusGlyph {
-  return statusGlyphs[agent.status];
+export function accountProblem(agent: AgentView): Status | null {
+  const health = agent.health;
+  if (!agent.enabled) return null;
+  if (providerChecking(agent)) return busyStatus(t("settings.provider.checkingInstall"));
+  if (missing(agent) || signedOut(agent)) return warningStatus(providerSummary(agent, false));
+  if (health?.message === "signInUnchecked") return null;
+  if (health?.state === "error") return errorStatus(providerSummary(agent, false));
+  return health?.state === "warning" ? warningStatus(providerSummary(agent, false)) : null;
 }
+
+export const accountTitle = (agent: AgentView) => providerPlan(agent) || t("settings.provider.account");

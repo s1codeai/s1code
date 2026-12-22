@@ -304,6 +304,11 @@ meaning = "通用偏好"
 family = "object"
 
 [[icon]]
+name = "appearance"
+meaning = "外观"
+family = "object"
+
+[[icon]]
 name = "keyboard"
 meaning = "快捷键"
 family = "object"

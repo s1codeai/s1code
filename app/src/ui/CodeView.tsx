@@ -1,4 +1,5 @@
 import { Editor as BaseEditor, type EditorSelection } from "nsh/base";
+import { codeMetrics } from "./appearance";
 
 export type CodeViewProps = {
   text: string;
@@ -14,8 +15,10 @@ export type CodeViewProps = {
 };
 
 export function CodeView(props: CodeViewProps) {
-  const fontSize = () => props.inline === "body" ? 13 : 12;
-  const lineHeight = () => props.inline === "small" ? 18 : 20;
+  const metrics = () => {
+    if (props.enlarged) return codeMetrics(16, 24);
+    return codeMetrics(props.inline === "body" ? 13 : 12, props.inline === "small" ? 18 : 20);
+  };
   return (
     <BaseEditor
       testID={props.testID}
@@ -29,8 +32,8 @@ export function CodeView(props: CodeViewProps) {
       readOnly
       lineNumbers={props.lineNumbers !== false}
       softWrap={props.wrap}
-      fontSize={props.enlarged ? 16 : fontSize()}
-      lineHeight={props.enlarged ? 24 : lineHeight()}
+      fontSize={metrics().fontSize}
+      lineHeight={metrics().lineHeight}
       minRows={props.inline ? 1 : undefined}
       folding={!props.inline}
       activeLine={!props.inline}

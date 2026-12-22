@@ -1,0 +1,82 @@
+import { computed, signal, View, type JSX, type ViewRef } from "nsh";
+import { t } from "nsh/i18n";
+import { watch } from "../../lib/reactive";
+import { pending } from "../../lib/timers";
+import type { ConnectEnvironmentView, EnvironmentView } from "../../store/types";
+import { SettingGroup } from "../../ui/Setting";
+import { targetRow } from "../settings/navigation";
+import { AddMachine } from "./AddMachine";
+import { CloudRow } from "./CloudRow";
+import { MachineDetail, machineEntry } from "./MachineDetail";
+import { MachineMap } from "./map/MachineMap";
+import type { RelayAvailability } from "./map/relayAvailability";
+
+export function MachinesSection(props: {
+  machines: EnvironmentView[];
+  cloud: ConnectEnvironmentView[];
+  relayAvailability: ReadonlyMap<string, RelayAvailability>;
+  selected: string;
+  onSelect: (envId: string) => void;
+  children?: JSX.Element;
+}) {
+  const width = signal(0);
+  const adding = signal(false);
+  let below: ViewRef | undefined;
+  const frame = pending();
+  const show = () => frame.frame(() => below?.reveal({ vertical: "nearest", animated: false }));
+  const ordered = computed(() => {
+    const rank = (env: EnvironmentView) => env.kind === "local" ? 0 : Number(!env.pinned) + 1;
+    return [...props.machines].sort((a, b) => rank(a) - rank(b));
+  });
+  const current = computed(() => {
+    const env = ordered().find((entry) => entry.envId === props.selected) ?? ordered()[0];
+    return env ? [env] : [];
+  });
+  let known = new Set(props.machines.map((env) => env.envId));
+  watch(() => props.machines.map((env) => env.envId), (ids) => {
+    const arrived = ids.find((id) => !known.has(id));
+    known = new Set(ids);
+    if (!adding() || !arrived) return;
+    adding.set(false);
+    props.onSelect(arrived);
+  });
+  watch(targetRow, (target) => {
+    const found = props.machines.find((env) => machineEntry(env).id === target);
+    if (target) adding.set(false);
+    if (found) props.onSelect(found.envId);
+  });
+  return (
+    <View onLayout={({ bounds }) => width.set(bounds.size.width)} class="pt-5">
+      <MachineMap
+        machines={ordered()}
+        width={width()}
+        selected={current()[0]?.envId ?? null}
+        adding={adding() || !ordered().length}
+        onSelect={(envId) => {
+          adding.set(false);
+          props.onSelect(envId);
+          show();
+        }}
+        onAdd={() => {
+          adding.set(true);
+          show();
+        }}
+      />
+      <If when={props.cloud.length > 0}>
+        <SettingGroup label={t("machines.inAccount")} testID="env-account-group">
+          <Each of={props.cloud} key={(env) => env.envId}>
+            {(env) => <CloudRow env={env()} availability={props.relayAvailability.get(env().envId)} />}
+          </Each>
+        </SettingGroup>
+      </If>
+      <View ref={(view) => { below = view; }}>
+        <If when={adding() || !ordered().length} else={
+          <Each of={current()} key={(env) => env.envId}>{(env) => <MachineDetail env={env()} />}</Each>
+        }>
+          <AddMachine />
+        </If>
+      </View>
+      {props.children}
+    </View>
+  );
+}

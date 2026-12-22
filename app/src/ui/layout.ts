@@ -1,5 +1,6 @@
 import { horizontalSizeClass, signal, windowSize, type Bounds, type Signal } from "nsh";
 import { titleBar } from "nsh/desktop";
+import { chatColumn } from "./appearance";
 
 export const popupMargin = () => titleBar().height;
 export const hoverMargin = () => Math.max(8, popupMargin());
@@ -16,7 +17,6 @@ export const isNarrow = () => horizontalSizeClass() === "compact";
 export const isWide = () => windowSize().width >= 900;
 export const isCompact = () => !isNarrow() && !isWide();
 
-export const columnWidth = 760;
 export const settingsColumnWidth = 760;
 export const composerInset = 8;
 export const composerOverhang = 13;
@@ -26,7 +26,7 @@ export const readingPane = "@container";
 export const readingGutter = "px-[21px] @[359px]:px-[25px] @[639px]:px-8";
 export function readingMargin(width: number): number {
   const gutter = width >= 359 ? 25 : 21;
-  return Math.max(0, (width - columnWidth) / 2) + (width >= 639 ? 32 : gutter);
+  return Math.max(0, (width - chatColumn()) / 2) + (width >= 639 ? 32 : gutter);
 }
 export const composerGutter = "px-2 @[359px]:px-3 @[639px]:px-[19px]";
 

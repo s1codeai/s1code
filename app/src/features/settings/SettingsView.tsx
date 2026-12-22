@@ -14,28 +14,29 @@ import { TitleBar } from "../../ui/TitleBar";
 import { scrollEdges } from "../../ui/scrollEdges";
 import { VirtualRows } from "../../ui/VirtualRows";
 import { Txt } from "../../ui/Txt";
-import { settingsTarget, setSettingsTarget } from "../environments/target";
 import { shortcuts } from "../../shared/shortcuts";
-import { setSettingsOpen, settingsPage, showWorktreeSettingsFirst, usageSettingsFocus, type SettingsPage } from "../../shared/dialogs";
+import { settingsPage, settingsSubpage, usageSettingsFocus, type SettingsPage } from "../../shared/dialogs";
 import { AboutPage, aboutRows } from "./pages/About";
+import { AgentsPage, agentsRows } from "./pages/Agents";
+import { AppearancePage, appearanceRows } from "./pages/Appearance";
 import { BrowserPage, browserSettingsPage, browserSettingsRows } from "./pages/Browser";
 import { ChatPage, chatRows } from "./pages/Chat";
 import { DiffsPage, diffSettingsPage, diffSettingsRows } from "./pages/Diffs";
-import { EnvironmentPage, environmentRows } from "./pages/Environment";
-import { SharingPage, sharingRows } from "./pages/Sharing";
 import { GeneralPage, generalRows } from "./pages/General";
-import { ProvidersPage, providersRows } from "./pages/Providers";
+import { GitPage, gitRows, gitSettingsPage } from "./pages/Git";
+import { MachinesPage, machinesRows } from "./pages/Machines";
+import { PermissionsPage, permissionRows } from "./pages/Permissions";
+import { ProjectsPage, projectsRows } from "./pages/Projects";
 import { ShortcutsPage, shortcutsRows } from "./pages/Shortcuts";
-import { SourceControlPage, sourceControlRows } from "./pages/SourceControl";
 import { UsagePage, usageRows } from "./pages/Usage";
-import { WorkspacesPage, workspacesRows } from "./pages/Workspaces";
-import { providerPage, showProviders } from "./providers/selection";
+import { WorktreesPage, worktreeRows } from "./pages/Worktrees";
 import { providerUpdateCount } from "../updates/SettingsUpdates";
 import {
   backToSettingsNav,
   closeSettings,
   focusOnRequest,
   initialFocusIndex,
+  leaveSubpage,
   narrowNav,
   openSetting,
   openSettingEntry,
@@ -69,16 +70,18 @@ const groupLabels: Record<Group, (() => string) | null> = {
 
 const sections: Section[] = [
   { page: "general", group: "app", icon: "preferences", label: settingText("settings.page.general").label, rows: generalRows, view: () => <GeneralPage /> },
+  { page: "appearance", group: "app", icon: "appearance", label: settingText("settings.page.appearance").label, rows: appearanceRows, view: () => <AppearancePage /> },
+  { page: "chat", group: "app", icon: "chat", label: settingText("settings.page.chat").label, rows: chatRows, view: () => <ChatPage /> },
   { page: "shortcuts", group: "app", icon: "keyboard", label: settingText("settings.page.shortcuts").label, rows: shortcutsRows, view: () => <ShortcutsPage /> },
-  { page: "providers", group: "agents", icon: "agent", label: settingText("settings.page.providers").label, rows: providersRows, view: () => <ProvidersPage /> },
-  { page: "usage", group: "agents", icon: "usage", label: settingText("settings.page.usage").label, rows: usageRows, view: () => <UsagePage /> },
-  { page: "chat", group: "agents", icon: "chat", label: settingText("settings.page.chat").label, rows: chatRows, view: () => <ChatPage /> },
+  { page: "agents", group: "agents", icon: "agent", label: settingText("settings.page.agents").label, rows: agentsRows, view: () => <AgentsPage /> },
+  { page: "permissions", group: "agents", icon: "shield", label: settingText("settings.page.permissions").label, rows: permissionRows, view: () => <PermissionsPage /> },
   { page: "browser", group: "agents", icon: "web", label: browserSettingsPage.label, rows: browserSettingsRows, view: () => <BrowserPage /> },
-  { page: "workspaces", group: "code", icon: "folder", label: settingText("settings.page.workspaces").label, rows: workspacesRows, view: () => <WorkspacesPage /> },
-  { page: "source-control", group: "code", icon: "branch", label: settingText("settings.page.sourceControl").label, rows: sourceControlRows, view: () => <SourceControlPage /> },
+  { page: "usage", group: "agents", icon: "usage", label: settingText("settings.page.usage").label, rows: usageRows, view: () => <UsagePage /> },
+  { page: "projects", group: "code", icon: "folder", label: settingText("settings.page.projects").label, rows: projectsRows, view: () => <ProjectsPage /> },
+  { page: "git", group: "code", icon: "branch", label: gitSettingsPage.label, rows: gitRows, view: () => <GitPage /> },
   { page: "diffs", group: "code", icon: "diff", label: diffSettingsPage.label, rows: diffSettingsRows, view: () => <DiffsPage /> },
-  { page: "environment", group: "connections", icon: "laptop", label: settingText("settings.page.environment").label, rows: environmentRows, view: () => <EnvironmentPage /> },
-  { page: "sharing", group: "connections", icon: "shield", label: settingText("settings.page.sharing").label, rows: sharingRows, view: () => <SharingPage /> },
+  { page: "worktrees", group: "code", icon: "worktree", label: settingText("settings.page.worktrees").label, rows: worktreeRows, view: () => <WorktreesPage /> },
+  { page: "machines", group: "connections", icon: "laptop", label: settingText("settings.page.machines").label, rows: machinesRows, view: () => <MachinesPage /> },
   { page: "about", group: "more", icon: "info", label: settingText("settings.page.about").label, rows: aboutRows, view: () => <AboutPage /> },
 ];
 
@@ -89,12 +92,6 @@ const groupStarts = new Map(sections.flatMap((section, index) => (
 const searching = () => query().trim().length > 0;
 const resultID = (row: SettingEntry) => `settings-result-${row.id}`;
 const normalize = (text: string) => text.normalize("NFKC").toLowerCase().trim();
-
-export function openSourceControlSettings() {
-  setSettingsTarget(settingsTarget());
-  openSetting("source-control");
-  setSettingsOpen(true);
-}
 
 function rankOf(titles: string[], needle: string): number {
   if (titles.includes(needle)) return 0;
@@ -172,13 +169,10 @@ function Nav(props: { compact?: boolean }) {
                             label={entry().label()}
                             tone="2"
                             selected={settingsPage() === entry().page && !props.compact && !searching()}
-                            trailingLabel={entry().page === "providers" && providerUpdateCount() > 0
+                            trailingLabel={entry().page === "agents" && providerUpdateCount() > 0
                               ? <Txt size="small" tone="4" lines={1} tabular>{String(providerUpdateCount())}</Txt>
                               : undefined}
-                            onPress={() => {
-                              if (entry().page === "providers") showProviders();
-                              openSetting(entry().page, undefined, id());
-                            }}
+                            onPress={() => openSetting(entry().page, undefined, id())}
                           />
                         </View>
                       </>
@@ -250,7 +244,7 @@ function Content() {
   let scroll: ScrollRef | undefined;
   const section = () => sections.find((entry) => entry.page === settingsPage());
   effect(() => {
-    if (section()?.page === "providers") providerPage();
+    settingsSubpage();
     searching();
     if (!targetRow()) scroll?.scrollTo({ y: 0, animated: false });
   });
@@ -280,12 +274,12 @@ function Content() {
 }
 
 export function SettingsView() {
-  watch(() => showWorktreeSettingsFirst() || usageSettingsFocus(), (focused) => {
+  watch(() => settingsSubpage() || usageSettingsFocus(), (focused) => {
     if (focused) narrowNav.set(false);
   });
   keymap.bind(shortcuts.close, () => {
     if (query()) updateSearch("");
-    else closeSettings();
+    else if (!leaveSubpage()) closeSettings();
   }, { when: "notEditing" });
   return (
     <View testID="settings" class="h-full flex-1 flex-row bg-background">

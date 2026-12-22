@@ -29,7 +29,8 @@ import { watch } from "../../lib/reactive";
 import type { AgentView, BranchEntryView, ModelSelectionView, PermissionMode, ProjectView, WorkspaceRequest, WorktreeOptionsView } from "../../store/types";
 import type { IconName } from "../../ui/icons";
 import { Icon } from "../../ui/Icon";
-import { columnWidth, composerGutter, composerInset } from "../../ui/layout";
+import { chatColumn } from "../../ui/appearance";
+import { composerGutter, composerInset } from "../../ui/layout";
 import { contextTriggerFrame, Menu, MenuItem, MenuTrigger } from "../../ui/Menu";
 import { CapsuleControls } from "../../ui/styles";
 import { Button } from "../../ui/Button";
@@ -422,7 +423,7 @@ function Compose() {
 export function NewThread() {
   return (
     <View class={`flex-1 justify-center pb-16 ${composerGutter}`}>
-      <View class="w-full self-center" style={{ maxWidth: columnWidth }}>
+      <View class="w-full self-center" style={{ maxWidth: chatColumn() }}>
         <Compose />
       </View>
     </View>

@@ -1,23 +1,23 @@
 import { View, type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
-import { t } from "nsh/i18n";
 import { isNarrow } from "./layout";
 import { StatusLine, type Status } from "./Status";
 import { focusRing, panel, targetFocus } from "./styles";
 import { Txt } from "./Txt";
 
-export function TitleSeparator() {
-  return <Txt tone="4">{t("settings.scope.separator")}</Txt>;
-}
-
-export function SettingsHeader(props: { title?: string; description?: string; titleTrailing?: JSX.Element; trailing?: JSX.Element }) {
+export function SettingsHeader(props: { title?: string; description?: string; lead?: JSX.Element; editor?: JSX.Element; titleTrailing?: JSX.Element; trailing?: JSX.Element }) {
   return (
     <View class="flex-row flex-wrap items-start gap-x-3 gap-y-2">
-      <View class="flex-1" classList={{ "min-w-[180px]": !!(props.title || props.titleTrailing || props.description) }}>
-        <If when={props.title || props.titleTrailing}>
+      <View class="flex-1" classList={{ "min-w-[180px]": !!(props.title || props.editor || props.titleTrailing || props.description) }}>
+        <If when={props.title || props.editor || props.titleTrailing}>
           <View class="h-7 min-w-0 flex-row items-center gap-2">
-            <If when={props.title}>
-              {(title) => <Txt size="heading" weight="medium" lines={1}>{title()}</Txt>}
+            {props.lead}
+            <If when={props.editor} else={
+              <If when={props.title}>
+                {(title) => <Txt size="heading" weight="medium" shrink lines={1}>{title()}</Txt>}
+              </If>
+            }>
+              {(editor) => editor()}
             </If>
             {props.titleTrailing}
           </View>

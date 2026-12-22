@@ -1,4 +1,4 @@
-import { computed, signal, View } from "nsh";
+import { computed, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { updateBusy, updateMachine, updates } from "../../store/updates";
 import type { AgentMaintenanceView, UpdateMachineView } from "../../store/types";
@@ -118,24 +118,39 @@ export function AgentUpdateRow(props: { machine: UpdateMachineView; agent: Agent
   );
 }
 
-export function AgentMaintenanceRows(props: { envId: string; agentId?: string }) {
+const waitingAgents = (machine: UpdateMachineView) => machine.agents.filter((agent) => agent.latest || agentStep(agent.status));
+
+export function agentUpdate(envId: string, agentId: string): AgentMaintenanceView | undefined {
+  const machine = updateMachine(envId);
+  return machine && waitingAgents(machine).find((agent) => agent.agentId === agentId);
+}
+
+export function AgentUpdateButton(props: { envId: string; agent: AgentMaintenanceView; open: () => void }) {
+  const failed = () => props.agent.failure ? updateFailure(props.agent.failure) : undefined;
+  return (
+    <Button variant="outline" label={props.agent.oneClick ? t("updates.confirm") : t("updates.view")} busy={updating(props.agent)} failed={failed()}
+      disabled={updating(props.agent) || (props.agent.oneClick && updateBusy())} testID={`agent-update-${props.agent.agentId}`}
+      onPress={() => { if (props.agent.oneClick) updateProviders(props.envId, props.agent.agentId); else props.open(); }} />
+  );
+}
+
+export function AgentMaintenanceRows(props: { envId: string; agentId?: string; children?: JSX.Element }) {
   const machines = () => {
-    const all = updates().machines;
-    const current = all.filter((machine) => machine.envId === props.envId);
-    return props.agentId ? current : [...current, ...all.filter((machine) => machine.envId !== props.envId)];
+    return updates().machines.filter((machine) => (machine.envId === props.envId) === !!props.agentId);
   };
   const rows = () => machines().flatMap((machine) => {
     const agentId = props.agentId;
-    return machine.agents
-      .filter((agent) => (!agentId || agent.agentId === agentId) && (agent.latest || agentStep(agent.status)))
+    return waitingAgents(machine)
+      .filter((agent) => !agentId || agent.agentId === agentId)
       .map((agent) => ({ machine, agent }));
   });
   return (
-    <If when={rows().length > 0}>
-      <SettingGroup label={t("updates.group")} testID="settings-agent-updates-group">
+    <If when={rows().length > 0 || props.children}>
+      <SettingGroup label={t("updates.group")} testID="settings-agent-updates-group" trailing={props.agentId ? undefined : <ProviderUpdateButton />}>
         <Each of={rows()} key={({ machine, agent }) => `${machine.envId}/${agent.agentId}`}>{(row) => (
           <AgentUpdateRow machine={row().machine} agent={row().agent} showMachine={!props.agentId} />
         )}</Each>
+        {props.children}
       </SettingGroup>
     </If>
   );

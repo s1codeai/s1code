@@ -26,7 +26,7 @@ import { ReviewInput } from "../forge/ReviewFields";
 import { reviewDraft, submitReviewDraft, updateReviewDraft } from "../forge/reviewDrafts";
 import { runReviewWrite } from "../forge/writes";
 import { removeCheckout } from "../settings/worktreeProtection";
-import { markDoneWithConfirm } from "../shell/done";
+import { markDoneWithUndo } from "../shell/done";
 import { checkLooks } from "../sidebar/LinkLines";
 import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
 import { SplitRow, SummaryDivider, SummaryIcon, SummaryItem, SummaryLine } from "./DetailsParts";
@@ -98,7 +98,7 @@ function PullHead(props: Props & { step: PullStep }) {
           <View class="relative shrink-0 flex-row items-center justify-end">
             <View class="group-hover:opacity-0">
               <If when={typeof added() === "number" && typeof removed() === "number"}>
-                <DiffCounts added={added() ?? 0} removed={removed() ?? 0} small envId={props.thread.envId} />
+                <DiffCounts added={added() ?? 0} removed={removed() ?? 0} small />
               </If>
             </View>
             <View class="pointer-events-none absolute right-0 flex-row items-center gap-1 opacity-0 group-hover:opacity-100">
@@ -459,7 +459,7 @@ function PullFooter(props: Props & { step: PullStep; review: Review }) {
       cancel={decisions.confirm.clear} press={() => decisions.merge("primary")} />,
     handed: () => plain(t("pull.handed"), { success: true }),
     merged: () => plain(isDone(props.thread) ? t("pull.done") : t("thread.markDone"), {
-      success: isDone(props.thread), testID: "details-pr-done", press: isDone(props.thread) ? undefined : () => void markDoneWithConfirm(props.thread),
+      success: isDone(props.thread), testID: "details-pr-done", press: isDone(props.thread) ? undefined : () => markDoneWithUndo(props.thread),
     }),
     recheck: () => plain(decisions.action.state() === "changed" ? t("pr.loadNewCommits") : t("pr.refresh"), {
       busy: decisions.refreshing(), testID: "details-pr-recheck", press: () => decisions.refresh(),
