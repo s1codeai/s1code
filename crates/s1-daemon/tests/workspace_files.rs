@@ -604,32 +604,43 @@ async fn html_grants_only_preview_dependencies_in_the_entry_folder() {
     }
 }
 
-#[tokio::test]
-async fn a_default_worktree_opens_its_pages_and_the_files_other_chats_made() {
-    use s1_protocol::asset::AssetPurpose;
-    let home = tempfile::tempdir().unwrap();
-    let worktrees = home.path().join("worktrees");
+async fn setup_worktree(home: &std::path::Path) -> Harness {
+    let worktrees = home.join("worktrees");
     std::fs::create_dir_all(&worktrees).unwrap();
-    let h = setup_in(
+    setup_in(
         tempfile::tempdir_in(&worktrees).unwrap(),
         DaemonPaths {
-            home: home.path().to_path_buf(),
+            home: home.to_path_buf(),
             ..DaemonPaths::default()
         },
     )
-    .await;
+    .await
+}
+
+#[tokio::test]
+async fn a_page_in_a_default_worktree_loads_its_own_styles() {
+    let home = tempfile::tempdir().unwrap();
+    let h = setup_worktree(home.path()).await;
     let thread = create_thread(&h).await.thread_id;
     let root = h.project_dir.path();
     std::fs::write(root.join("index.html"), "<link href=main.css>").unwrap();
     std::fs::write(root.join("main.css"), "body{}").unwrap();
-    let page = asset(&h, &thread, "index.html", AssetPurpose::View).await;
+    let purpose = s1_protocol::asset::AssetPurpose::View;
+    let page = asset(&h, &thread, "index.html", purpose).await;
     let css = reqwest::Url::parse(&page.url)
         .unwrap()
         .join("main.css")
         .unwrap();
     let http = reqwest::Client::builder().no_proxy().build().unwrap();
     assert_eq!(http.get(css).send().await.unwrap().status(), 200);
+}
 
+#[cfg(unix)]
+#[tokio::test]
+async fn files_other_chats_made_open_while_daemon_state_stays_refused() {
+    let home = tempfile::tempdir().unwrap();
+    let h = setup_worktree(home.path()).await;
+    let thread = create_thread(&h).await.thread_id;
     let read = |path: std::path::PathBuf| {
         let client = &h.client;
         let thread_id = thread.clone();

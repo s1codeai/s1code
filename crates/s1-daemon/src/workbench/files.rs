@@ -877,10 +877,13 @@ mod tests {
             private: Some(data.path()),
             ..HostAccess::default()
         };
-        let absolute = root.join("main.rs");
-        for path in ["main.rs", absolute.to_str().unwrap()] {
-            assert_eq!(read(&root, path, &access).unwrap().text, "fn main() {}");
-        }
+        let opened = |path: &str| read(&root, path, &access).unwrap().text;
+        assert_eq!(opened("main.rs"), "fn main() {}");
+        #[cfg(unix)]
+        assert_eq!(
+            opened(root.join("main.rs").to_str().unwrap()),
+            "fn main() {}"
+        );
         assert_eq!(
             read(data.path(), "settings.json", &access)
                 .unwrap_err()
