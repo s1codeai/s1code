@@ -997,6 +997,126 @@ fn question_replay(fixture: &str) -> Vec<Value> {
         .collect()
 }
 
+fn context_of(events: &[DriverEvent]) -> Vec<(u64, u64)> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            DriverEvent::Context(report) => Some((report.used, report.window)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn compactions(events: &[DriverEvent]) -> Vec<ItemStatus> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            DriverEvent::Tool { body, status, .. } if body.is_compaction() => Some(*status),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn recorded_steps_report_context_and_speed_and_compact_reports_its_progress() {
+    use s1_provider::testing::ready;
+    let recorded = question_replay(include_str!("fixtures/opencode-2.5.1-compact.jsonl"));
+    let split = recorded
+        .iter()
+        .position(|event| event["type"] == "session.execution.succeeded")
+        .unwrap()
+        + 1;
+    let seen = Arc::new(Mutex::new(Vec::<(String, Value)>::new()));
+    let (sse, rx) = mpsc::unbounded_channel();
+    let rx = Arc::new(Mutex::new(Some(rx)));
+    let (port, server_task) = serve({
+        let seen = seen.clone();
+        move |req: Request<Incoming>| {
+            let (rx, seen, sse, recorded) =
+                (rx.clone(), seen.clone(), sse.clone(), recorded.clone());
+            async move {
+                let method = req.method().to_string();
+                let path = req.uri().path().to_owned();
+                if path == "/api/event" {
+                    let stream = futures_sse(rx.lock().unwrap().take());
+                    return Response::new(StreamBody::new(stream).boxed());
+                }
+                let raw = req.into_body().collect().await.unwrap().to_bytes();
+                let body = serde_json::from_slice(&raw).unwrap_or(Value::Null);
+                if method == "POST" {
+                    seen.lock().unwrap().push((path.clone(), body));
+                }
+                let reply = match (method.as_str(), path.as_str()) {
+                    ("POST", "/api/session") => json!({"data": {"id": "root"}}),
+                    ("GET", "/api/model") => json!({"data": [{
+                        "providerID": "opencode",
+                        "id": "deepseek-v4.1-flash-free",
+                        "limit": {"context": 200_000}
+                    }]}),
+                    ("POST", "/api/session/root/prompt") => {
+                        recorded[..split]
+                            .iter()
+                            .for_each(|event| push_sse(&sse, event));
+                        json!({"data": {"id": "prompt"}})
+                    }
+                    ("POST", "/api/session/root/compact") => {
+                        recorded[split..]
+                            .iter()
+                            .for_each(|event| push_sse(&sse, event));
+                        json!({"data": {"id": "compact"}})
+                    }
+                    ("GET", "/api/experimental/session/root/context/usage") => json!({
+                        "data": {"estimatedTotal": 5_509, "window": {"limit": 200_000}}
+                    }),
+                    _ => json!({}),
+                };
+                full_json(StatusCode::OK, reply)
+            }
+        }
+    })
+    .await;
+    let server = ManagedServer::from_existing(Client::new(port, String::new()), "2.5.1".into());
+    let mut handle = session::start_with_server(server.clone(), base_config())
+        .await
+        .unwrap();
+    ready(&mut handle).await;
+
+    handle.send(DriverCommand::prompt("Write two sentences"));
+    let events = until(&mut handle, turn_ended).await;
+    assert_eq!(context_of(&events), [(5_152, 200_000)]);
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            DriverEvent::Generated(generated)
+                if generated.tokens == 65
+                    && generated.ms == 618
+                    && generated.model.as_deref() == Some("opencode/deepseek-v4.1-flash-free")
+        )),
+        "{events:?}"
+    );
+
+    handle.send(DriverCommand::prompt("/compact"));
+    let events = until(&mut handle, turn_ended).await;
+    assert_eq!(
+        compactions(&events),
+        [ItemStatus::Running, ItemStatus::Completed]
+    );
+    assert_eq!(context_of(&events), [(5_509, 200_000)]);
+    let sent: Vec<_> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(path, _)| path.clone())
+        .filter(|path| path.ends_with("/prompt") || path.ends_with("/compact"))
+        .collect();
+    assert_eq!(
+        sent,
+        ["/api/session/root/prompt", "/api/session/root/compact"]
+    );
+    server.shutdown().await;
+    server_task.abort();
+}
+
 #[tokio::test]
 async fn questions_round_trip_through_recorded_forms() {
     use s1_provider::testing::{ready, turn_ended, until};

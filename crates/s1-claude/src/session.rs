@@ -93,6 +93,7 @@ struct Process {
     closing: bool,
     interrupt_id: Option<String>,
     context_id: Option<String>,
+    context_stale: bool,
 }
 
 impl Process {
@@ -130,6 +131,15 @@ fn owned(owner: Option<&str>, event: DriverEvent) -> DriverEvent {
         Some(key) => DriverEvent::subagent(key, event),
         None => event,
     }
+}
+
+fn changes_context(kind: &str, subtype: &str, frame: &Value) -> bool {
+    let changed = match kind {
+        "stream_event" => frame["event"]["type"] == "message_delta",
+        "system" => subtype == "compact_boundary",
+        _ => false,
+    };
+    changed && crate::normalize::is_top_level(frame)
 }
 
 #[derive(PartialEq, Eq)]
@@ -364,6 +374,7 @@ impl Session {
             closing: false,
             interrupt_id: None,
             context_id: None,
+            context_stale: false,
         });
         Ok(())
     }
@@ -770,6 +781,7 @@ impl Session {
             return;
         }
         turn.interrupted = true;
+        self.request_context();
         let Some(process) = self.process.as_mut().filter(|p| !p.closing) else {
             self.finish_turn(StopReason::Cancelled, None, Usage::default());
             return;
@@ -817,10 +829,14 @@ impl Session {
         let Some(process) = self
             .process
             .as_mut()
-            .filter(|p| p.initialized && !p.closing && p.context_id.is_none())
+            .filter(|p| p.initialized && !p.closing)
         else {
             return;
         };
+        if process.context_id.is_some() {
+            process.context_stale = true;
+            return;
+        }
         let id = control_request_id();
         process.context_id = Some(id.clone());
         self.write(context_usage_frame(&id));
@@ -1020,12 +1036,16 @@ impl Session {
             self.close_after_interrupt();
         } else if process.context_id.as_deref() == Some(id) {
             process.context_id = None;
+            let stale = std::mem::take(&mut process.context_stale);
             if let Some(report) = response
                 .get("response")
                 .filter(|_| success)
                 .and_then(crate::context::report)
             {
                 self.events.emit(DriverEvent::Context(report));
+            }
+            if stale {
+                self.request_context();
             }
         }
     }
@@ -1151,6 +1171,7 @@ impl Session {
         match kind {
             "system" if subtype == "task_started" => tail = turn.tail_target(frame),
             "system" if subtype == "compact_boundary" => turn.on_compact_boundary(frame, &mut out),
+            "system" if subtype == "status" => turn.on_status(frame, &mut out),
             "rate_limit_event" => turn.on_rate_limit(frame),
             "stream_event" => turn.on_stream_event(frame, &mut out),
             "assistant" => turn.on_assistant(frame, &mut ctx, &mut out),
@@ -1171,6 +1192,9 @@ impl Session {
             self.start_tail(request);
         }
         self.emit_all(out);
+        if changes_context(kind, subtype, frame) {
+            self.request_context();
+        }
     }
 
     fn sync_background(&mut self, frame: &Value) {

@@ -4,7 +4,7 @@ import { configuredModel, displayModelName, modelOf } from "../../store/models";
 import { currentThread, currentTurns } from "../../store/selection";
 import type { ThreadView, TurnView } from "../../store/types";
 import { formatSpeed, modelLimitRows, modelSpeed, type LimitRow, type ModelRef, type Speed } from "../usage/usage";
-import { contextOf } from "./context";
+import { contextReport } from "./context";
 
 export function selectedModel(thread: ThreadView): ModelRef | undefined {
   const agent = agentOf(thread.agentId, thread.envId);
@@ -24,8 +24,8 @@ function threadTurns(thread: ThreadView): TurnView[] {
 }
 
 export function contextShare(thread: ThreadView): number | null {
-  const gauge = contextOf(thread);
-  return gauge && gauge.window > 0 ? Math.min(1, gauge.used / gauge.window) : null;
+  const report = contextReport(thread);
+  return report && report.window > 0 ? Math.min(1, report.used / report.window) : null;
 }
 
 export function meterLimits(thread: ThreadView, now = Date.now()): LimitRow[] {

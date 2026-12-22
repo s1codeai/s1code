@@ -107,7 +107,11 @@ async fn live_turns_record_speed_and_plan_limits() {
             usage.stream_ms.unwrap_or_default() > 0,
             "{agent}: {usage:?}"
         );
-        let rate = usage.output_tokens.unwrap() as f64 / (usage.stream_ms.unwrap() as f64 / 1000.0);
+        assert!(
+            usage.stream_tokens.unwrap_or_default() > 0,
+            "{agent}: {usage:?}"
+        );
+        let rate = usage.stream_tokens.unwrap() as f64 / (usage.stream_ms.unwrap() as f64 / 1000.0);
         println!("{agent}: {rate:.0} tok/s");
         let items = engine.store().timeline(&thread).unwrap();
         let turns = engine.store().turns_for(&thread, &items).unwrap();

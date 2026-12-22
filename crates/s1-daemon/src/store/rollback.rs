@@ -140,11 +140,12 @@ impl Store {
         let tx = conn.transaction()?;
         match cursor {
             Some(cursor) => tx.execute(
-                "UPDATE threads SET resume_at = ?2 WHERE thread_id = ?1",
+                "UPDATE threads SET resume_at = ?2, context_report = NULL WHERE thread_id = ?1",
                 params![thread.as_str(), cursor],
             )?,
             None => tx.execute(
-                "UPDATE threads SET resume_at = NULL, agent_session_id = NULL WHERE thread_id = ?1",
+                "UPDATE threads SET resume_at = NULL, agent_session_id = NULL, context_report = NULL
+                 WHERE thread_id = ?1",
                 [thread.as_str()],
             )?,
         };

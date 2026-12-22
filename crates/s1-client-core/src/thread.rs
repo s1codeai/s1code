@@ -27,6 +27,7 @@ pub struct TurnState {
     pub context_window: Option<u64>,
     pub output_tokens: Option<u64>,
     pub stream_ms: Option<u64>,
+    pub stream_tokens: Option<u64>,
     pub model_id: Option<String>,
     pub checkpoint_files: Option<Vec<CheckpointFile>>,
 }
@@ -43,6 +44,7 @@ impl TurnState {
             context_window: self.context_window,
             output_tokens: self.output_tokens,
             stream_ms: self.stream_ms,
+            stream_tokens: self.stream_tokens,
             model_id: self.model_id.clone(),
             checkpoint_files: self.checkpoint_files.clone(),
         }
@@ -61,6 +63,7 @@ impl From<TurnSummary> for TurnState {
             context_window: t.context_window,
             output_tokens: t.output_tokens,
             stream_ms: t.stream_ms,
+            stream_tokens: t.stream_tokens,
             model_id: t.model_id,
             checkpoint_files: t.checkpoint_files,
         }
@@ -471,6 +474,12 @@ impl ThreadState {
                 at,
                 usage,
             } => self.end_turn(&turn_id, stop_reason, at, &usage),
+            ThreadEvent::TurnProgress {
+                turn_id,
+                model_id,
+                stream_ms,
+                stream_tokens,
+            } => self.pace_turn(&turn_id, model_id, stream_ms, stream_tokens),
             ThreadEvent::AgentDelta {
                 item_id,
                 turn_id,
@@ -521,6 +530,7 @@ impl ThreadState {
                 context_window: None,
                 output_tokens: None,
                 stream_ms: None,
+                stream_tokens: None,
                 model_id: None,
                 checkpoint_files: None,
             });
@@ -546,10 +556,31 @@ impl ThreadState {
             turn.context_window = usage.context_window;
             turn.output_tokens = usage.output_tokens;
             turn.stream_ms = usage.stream_ms;
+            turn.stream_tokens = usage.stream_tokens;
             turn.model_id.clone_from(&usage.model_id);
         }
         ThreadChange {
             turns_from: Some(position.unwrap_or_default()),
+            ..ThreadChange::default()
+        }
+    }
+
+    fn pace_turn(
+        &mut self,
+        turn_id: &TurnId,
+        model_id: Option<String>,
+        stream_ms: u64,
+        stream_tokens: u64,
+    ) -> ThreadChange {
+        let position = self.turns.iter().rposition(|t| &t.turn_id == turn_id);
+        let Some(turn) = position.and_then(|i| self.turns.get_mut(i)) else {
+            return ThreadChange::default();
+        };
+        turn.stream_ms = Some(stream_ms);
+        turn.stream_tokens = Some(stream_tokens);
+        turn.model_id = model_id.or(turn.model_id.take());
+        ThreadChange {
+            turns_from: position,
             ..ThreadChange::default()
         }
     }
@@ -1279,6 +1310,7 @@ mod tests {
             checkpoint_files: None,
             output_tokens: None,
             stream_ms: None,
+            stream_tokens: None,
             model_id: None,
         };
         state.apply_subscription(ThreadSubscription::Snapshot {
@@ -1344,6 +1376,36 @@ mod tests {
     }
 
     #[test]
+    fn a_running_turn_updates_its_speed_before_it_ends() {
+        let mut state = ThreadState::default();
+        let turn_id = TurnId::from_raw("trn_1");
+        state.apply(
+            1,
+            ThreadEvent::TurnStarted {
+                turn_id: turn_id.clone(),
+                trigger: TurnTrigger::User,
+                at: 1,
+            },
+        );
+        let progress = |turn_id: &TurnId, stream_ms, stream_tokens| ThreadEvent::TurnProgress {
+            turn_id: turn_id.clone(),
+            model_id: Some("m".into()),
+            stream_ms,
+            stream_tokens,
+        };
+        let change = state.apply(2, progress(&turn_id, 1_500, 300));
+        assert_eq!(change.turns_from, Some(0));
+        let turn = &state.turns()[0];
+        assert_eq!(
+            (turn.stream_ms, turn.stream_tokens, turn.model_id.as_deref()),
+            (Some(1_500), Some(300), Some("m"))
+        );
+        assert_eq!(turn.ended_at, None);
+        let unknown = state.apply(3, progress(&TurnId::from_raw("trn_x"), 1, 1));
+        assert_eq!(unknown.turns_from, None);
+    }
+
+    #[test]
     fn context_usage_comes_from_snapshot_and_turn_end() {
         let mut state = ThreadState::default();
         let old = TurnId::from_raw("trn_1");
@@ -1361,6 +1423,7 @@ mod tests {
                 checkpoint_files: None,
                 output_tokens: None,
                 stream_ms: None,
+                stream_tokens: None,
                 model_id: None,
             }],
             has_more: false,
@@ -1481,6 +1544,7 @@ mod tests {
                     checkpoint_files: None,
                     output_tokens: None,
                     stream_ms: None,
+                    stream_tokens: None,
                     model_id: None,
                 })
                 .collect(),

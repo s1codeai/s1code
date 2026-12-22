@@ -525,7 +525,25 @@ test("a compact command and its receipt occupy one position even after folding",
     ids: ["0", "1"], item: id => (id === "1" ? running : items[0]),
     turns: [{ turnId: "t", startedAt: 0, endedAt: null } as TurnView], isToggled: () => false,
   });
-  expect(live.map(row => row.kind)).toEqual(["step"]);
+  expect(live.map(row => [row.kind, row.key])).toEqual([["compacting", "bubble:0"]]);
+  const failed = { ...items[1], status: "failed" } as ItemView;
+  const ended = buildRows({
+    ids: ["0", "1"], item: id => (id === "1" ? failed : items[0]),
+    turns: [{ turnId: "t", startedAt: 0, endedAt: 100 } as TurnView], isToggled: () => false,
+  });
+  expect(ended.map(row => [row.kind, row.key])).toEqual([["step", "bubble:0"]]);
+});
+
+test("a compaction the agent starts on its own shows its progress inside the turn", () => {
+  const items = [
+    { itemId: "0", kind: "userMsg", text: "Fix the parser", turnId: "t" } as ItemView,
+    { itemId: "1", kind: "generic", tool: "context_compaction", text: "", turnId: "t", status: "running" } as ItemView,
+  ];
+  const rows = buildRows({
+    ids: ["0", "1"], item: id => items[Number(id)],
+    turns: [{ turnId: "t", startedAt: 0, endedAt: null } as TurnView], isToggled: () => false,
+  });
+  expect(rows.map(row => row.kind)).toEqual(["bubble", "working", "step"]);
 });
 
 test("manual compression has one progress line before the provider reports it", () => {

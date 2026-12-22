@@ -44,6 +44,8 @@ pub struct Usage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache_read_tokens: Option<u64>,
@@ -79,6 +81,13 @@ pub enum ThreadEvent {
         at: Timestamp,
         #[serde(default)]
         usage: Usage,
+    },
+    TurnProgress {
+        turn_id: TurnId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model_id: Option<String>,
+        stream_ms: u64,
+        stream_tokens: u64,
     },
     UserMsg {
         item: Item,
@@ -131,6 +140,7 @@ impl ThreadEvent {
         match self {
             Self::TurnStarted { .. } => "turn_started",
             Self::TurnEnded { .. } => "turn_ended",
+            Self::TurnProgress { .. } => "turn_progress",
             Self::UserMsg { .. } => "user_msg",
             Self::QueuedMessageRemoved { .. } => "queued_message_removed",
             Self::AgentDelta { .. } => "agent_delta",
@@ -278,6 +288,12 @@ mod tests {
                 stop_reason: StopReason::EndTurn,
                 at: 2,
                 usage: Usage::default(),
+            },
+            ThreadEvent::TurnProgress {
+                turn_id: turn_id.clone(),
+                model_id: None,
+                stream_ms: 1_500,
+                stream_tokens: 300,
             },
             ThreadEvent::UserMsg {
                 item: wrapped(&item),

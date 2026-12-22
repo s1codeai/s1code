@@ -160,6 +160,8 @@ pub struct TurnSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checkpoint_files: Option<Vec<crate::checkpoint::CheckpointFile>>,

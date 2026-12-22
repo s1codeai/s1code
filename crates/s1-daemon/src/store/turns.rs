@@ -5,7 +5,7 @@ const RUN_SELECT: &str =
             output_json FROM turns";
 const SUMMARY_COLUMNS: &str =
     "t.turn_id, t.trigger, t.started_at, t.ended_at, t.context_tokens, t.context_window,
-     t.output_tokens, t.stream_ms, t.model_id, t.stop_reason";
+     t.output_tokens, t.stream_ms, t.model_id, t.stop_reason, t.stream_tokens";
 const BATCH_CHECKPOINT_TURNS: usize = 8;
 
 fn run_from_row(r: &Row<'_>) -> rusqlite::Result<RunRow> {
@@ -52,7 +52,8 @@ impl Store {
         let mut stmt = conn.prepare(
             "SELECT t.started_at, COALESCE(t.agent_id, th.agent_id), t.model_id,
                 t.input_tokens, t.output_tokens, t.cache_read_tokens, t.cache_write_tokens,
-                t.cache_write_1h_tokens, t.stream_ms, t.cost_nanos, t.thread_id
+                t.cache_write_1h_tokens, t.stream_ms, t.cost_nanos, t.thread_id,
+                t.stream_tokens
              FROM turns t JOIN threads th ON th.thread_id = t.thread_id
              WHERE t.started_at >= ?1 AND t.ended_at IS NOT NULL
                AND (t.input_tokens IS NOT NULL OR t.output_tokens IS NOT NULL OR t.cost_nanos IS NOT NULL)",
@@ -76,6 +77,7 @@ impl Store {
                     cache_write_tokens: number(6)?,
                     cache_write_1h_tokens: number(7)?,
                     stream_ms: number(8)?,
+                    stream_tokens: number(11)?,
                     reported_cost_nanos: number(9)?,
                     ..Usage::default()
                 },
@@ -163,7 +165,7 @@ impl Store {
             "UPDATE turns SET stop_reason = ?2, input_tokens = ?3, output_tokens = ?4, ended_at = ?5,
                 context_tokens = ?6, context_window = ?7, stream_ms = ?8, model_id = ?9,
                 cache_read_tokens = ?10, cache_write_tokens = ?11, cache_write_1h_tokens = ?12,
-                cost_nanos = ?13
+                cost_nanos = ?13, stream_tokens = ?14
              WHERE turn_id = ?1",
             params![
                 turn.as_str(),
@@ -179,9 +181,30 @@ impl Store {
                 usage.cache_write_tokens.map(|v| v as i64),
                 usage.cache_write_1h_tokens.map(|v| v as i64),
                 cost.and_then(|v| i64::try_from(v).ok()),
+                usage.stream_tokens.map(|v| v as i64),
             ],
         )?;
         Ok(model)
+    }
+
+    pub(crate) fn record_turn_pace(
+        &self,
+        turn: &TurnId,
+        model: Option<&str>,
+        ms: u64,
+        tokens: u64,
+    ) -> StoreResult<Option<String>> {
+        Ok(self
+            .conn
+            .locked()
+            .query_row(
+                "UPDATE turns SET stream_ms = ?2, stream_tokens = ?3, model_id = COALESCE(?4, model_id)
+                 WHERE turn_id = ?1 RETURNING model_id",
+                params![turn.as_str(), row::to_db(ms), row::to_db(tokens), model],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten())
     }
 
     pub fn last_run(&self, thread: &ThreadId) -> StoreResult<Option<TurnId>> {
@@ -312,8 +335,9 @@ fn turn_summary_from_row(r: &Row<'_>) -> rusqlite::Result<TurnSummary> {
         context_window: count(5)?,
         output_tokens: count(6)?,
         stream_ms: count(7)?,
+        stream_tokens: count(10)?,
         model_id: r.get(8)?,
         stop_reason: r.parsed_opt(9, StopReason::parse)?,
-        checkpoint_files: r.json_opt(10)?,
+        checkpoint_files: r.json_opt(11)?,
     })
 }

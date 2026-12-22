@@ -3,6 +3,7 @@ use s1_protocol::item::{ItemBody, ItemStatus};
 use tokio::sync::mpsc;
 
 use crate::driver::{ApprovalRequest, DriverEvent, Prompt};
+use crate::output_pace::Generated;
 
 #[derive(Clone, Debug)]
 pub struct EventSink(mpsc::UnboundedSender<DriverEvent>);
@@ -73,6 +74,12 @@ impl EventSink {
 
     pub fn steer_rejected(&self, prompt: Prompt) {
         self.emit(DriverEvent::SteerRejected(prompt));
+    }
+
+    pub fn generated(&self, generated: Option<Generated>) {
+        if let Some(generated) = generated {
+            self.emit(DriverEvent::Generated(generated));
+        }
     }
 
     pub fn turn_ended(&self, stop: StopReason, failure: Option<String>, usage: Usage) {

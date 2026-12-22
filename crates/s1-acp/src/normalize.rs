@@ -1,7 +1,9 @@
+use std::time::Instant;
+
 use s1_protocol::context::ContextReport;
 use s1_protocol::event::Usage;
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, PlanEntry, PlanEntryStatus};
-use s1_provider::DriverEvent;
+use s1_provider::{DriverEvent, Generated, OutputPace};
 use serde_json::{Map, Value};
 
 pub fn compaction_row(session: &str, request: u64) -> DriverEvent {
@@ -27,9 +29,43 @@ pub fn item_status(update: &Value) -> ItemStatus {
 pub struct Meter {
     gauge: Option<(u64, u64)>,
     breakdown: Option<[u64; 4]>,
+    pace: OutputPace,
+    thought: bool,
+    called_tools: bool,
 }
 
 impl Meter {
+    pub fn begin_turn(&mut self) {
+        self.pace.reset();
+        self.thought = false;
+        self.called_tools = false;
+    }
+
+    pub fn observe(&mut self, update: &Value, at: Instant) {
+        match update["sessionUpdate"].as_str() {
+            Some("agent_message_chunk") => self.pace.touch(at),
+            Some("agent_thought_chunk") => {
+                self.thought = true;
+                self.pace.touch(at);
+            }
+            Some("tool_call") => self.called_tools = true,
+            _ => {}
+        }
+    }
+
+    pub fn generated(&mut self, model: Option<String>, usage: &Value) -> Option<Generated> {
+        if self.called_tools {
+            return None;
+        }
+        let output = usage["outputTokens"].as_u64()?;
+        let hidden = if self.thought {
+            0
+        } else {
+            usage["thoughtTokens"].as_u64().unwrap_or(0)
+        };
+        self.pace.finish(model, output.saturating_sub(hidden))
+    }
+
     pub fn gauge(&mut self, update: &Value) -> Option<ContextReport> {
         let used = update["used"].as_u64()?;
         let size = update["size"].as_u64()?;
@@ -277,6 +313,33 @@ mod tests {
                 expected.then_some(path)
             );
         }
+    }
+
+    #[test]
+    fn only_a_turn_without_tools_has_a_measurable_output_pace() {
+        let start = Instant::now();
+        let later = start + std::time::Duration::from_secs(2);
+        let usage = json!({"outputTokens": 300, "thoughtTokens": 100});
+        let pace = |kinds: [&str; 2], extra: Option<&str>| {
+            let mut meter = Meter::default();
+            meter.observe(&json!({"sessionUpdate": "tool_call"}), start);
+            meter.begin_turn();
+            meter.observe(&json!({"sessionUpdate": kinds[0]}), start);
+            if let Some(kind) = extra {
+                meter.observe(&json!({"sessionUpdate": kind}), start);
+            }
+            meter.observe(&json!({"sessionUpdate": kinds[1]}), later);
+            meter
+                .generated(None, &usage)
+                .map(|generated| (generated.tokens, generated.ms))
+        };
+        let message = "agent_message_chunk";
+        assert_eq!(pace([message, message], None), Some((200, 2_000)));
+        assert_eq!(
+            pace(["agent_thought_chunk", message], None),
+            Some((300, 2_000))
+        );
+        assert_eq!(pace([message, message], Some("tool_call")), None);
     }
 
     #[test]

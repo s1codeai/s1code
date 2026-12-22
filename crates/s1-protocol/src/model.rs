@@ -540,11 +540,11 @@ impl Capabilities {
                 permission_modes: vec![ApprovalRequired, AutoAcceptEdits, FullAccess],
                 steer: true,
                 attachments: native.attachments,
+                compact: true,
                 ..Self::default()
             },
             AgentKind::Opencode => Self {
                 rollback: false,
-                compact: false,
                 auto_compact: false,
                 ..native
             },
@@ -883,6 +883,7 @@ mod tests {
                 Capabilities {
                     permission_modes: vec![ApprovalRequired, AutoAcceptEdits, FullAccess],
                     steer: true,
+                    compact: true,
                     ..acp
                 },
             ),
@@ -896,7 +897,7 @@ mod tests {
                     attachments: vec![File, Image],
                     reports_usage: true,
                     rollback: false,
-                    compact: false,
+                    compact: true,
                     auto_compact: false,
                 },
             ),

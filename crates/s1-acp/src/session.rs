@@ -614,6 +614,7 @@ where
             )
             .await?;
         self.opened.has_history = true;
+        self.meter.begin_turn();
         self.turn = Some(Turn {
             request,
             model,
@@ -928,6 +929,8 @@ where
             }
         };
         self.subagents.finish(stop, &self.tools, self.events);
+        self.events
+            .generated(self.meter.generated(turn.model.clone(), &result["usage"]));
         let usage = Usage {
             model_id: turn.model,
             ..self.meter.turn(&result["usage"])

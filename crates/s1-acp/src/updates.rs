@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use s1_protocol::event::DeltaChannel;
 use s1_protocol::item::ItemStatus;
 use s1_provider::{ApprovalRequest, DriverEvent, EventSink};
@@ -15,6 +17,7 @@ pub(crate) fn project_update(
     subagents: &mut Subagents,
     events: &EventSink,
 ) {
+    meter.observe(update, Instant::now());
     match update["sessionUpdate"].as_str() {
         Some("usage_update") => {
             if let Some(report) = meter.gauge(update) {

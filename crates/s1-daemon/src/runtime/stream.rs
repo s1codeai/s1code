@@ -26,6 +26,7 @@ impl Runtime {
                 self.shared.mcp.notices.status_changed();
             }
             DriverEvent::Context(report) => self.on_context(report),
+            DriverEvent::Generated(generated) => self.on_generated(generated),
             DriverEvent::Limits(limits) => self.on_limits(limits),
             DriverEvent::GitStatus(status) => self.on_git_status(status.as_ref()),
             DriverEvent::Ready { native_id } => self.on_ready(&native_id),
@@ -158,11 +159,41 @@ impl Runtime {
 
     pub(super) fn on_context(&self, mut report: s1_protocol::context::ContextReport) {
         report.updated_at = now_ms();
-        match self.store().set_context_report(&self.thread_id, &report) {
+        self.record_context(Some(&report));
+    }
+
+    fn record_context(&self, report: Option<&s1_protocol::context::ContextReport>) {
+        match self.store().set_context_report(&self.thread_id, report) {
             Ok(thread) => {
                 self.shared.hub.thread_upserted(&thread);
             }
             Err(error) => tracing::warn!(%error, "failed to record context usage"),
+        }
+    }
+
+    pub(super) fn on_generated(&mut self, generated: s1_provider::Generated) {
+        let Some(turn_id) = self.turn_id() else {
+            return;
+        };
+        let (ms, tokens) = self.generated.unwrap_or_default();
+        let ms = ms.saturating_add(generated.ms);
+        let tokens = tokens.saturating_add(generated.tokens);
+        self.generated = Some((ms, tokens));
+        match self
+            .store()
+            .record_turn_pace(&turn_id, generated.model.as_deref(), ms, tokens)
+        {
+            Ok(model_id) => {
+                self.emit(ThreadEvent::TurnProgress {
+                    turn_id,
+                    model_id,
+                    stream_ms: ms,
+                    stream_tokens: tokens,
+                });
+            }
+            Err(error) => {
+                tracing::warn!(thread = %self.thread_id, %error, "failed to record the output speed");
+            }
         }
     }
 
@@ -223,6 +254,7 @@ impl Runtime {
             now_ms(),
         );
         self.emit(ThreadEvent::ContextReset { item });
+        self.record_context(None);
     }
 
     pub(super) fn clear_resume_point(&self) {
@@ -234,11 +266,6 @@ impl Runtime {
     pub(super) fn on_text(&mut self, key: String, channel: DeltaChannel, delta: String) {
         if self.turn.is_none() {
             return;
-        }
-        if !delta.is_empty() {
-            let now = Instant::now();
-            let first = self.output_window.map_or(now, |(first, _)| first);
-            self.output_window = Some((first, now));
         }
         self.stream_text(channel, delta, Some(key));
     }

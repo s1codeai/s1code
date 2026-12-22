@@ -394,6 +394,7 @@ mod tests {
             context_window: None,
             output_tokens: None,
             stream_ms: None,
+            stream_tokens: None,
             model_id: None,
             checkpoint_files: None,
         }

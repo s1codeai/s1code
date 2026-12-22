@@ -13,6 +13,7 @@ use tokio::sync::mpsc;
 
 use crate::attachment::SavedAttachment;
 use crate::events::EventSink;
+use crate::output_pace::Generated;
 use crate::shell_env::Env;
 use crate::text::{TextError, TextRequest};
 
@@ -163,6 +164,7 @@ pub enum DriverEvent {
     BackgroundTasks(Vec<BackgroundTask>),
     GitStatus(Option<GitStatus>),
     Context(ContextReport),
+    Generated(Generated),
     Limits(UsageLimits),
     Question {
         request_key: String,

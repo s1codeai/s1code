@@ -129,6 +129,12 @@ function outcomeText(item: ItemView): string | undefined {
   return item.status === "cancelled" ? t("step.stopped") : undefined;
 }
 
+function compactionVerb(status: ItemView["status"], live: boolean): string {
+  if (live) return t("step.compacting");
+  if (status === "failed") return t("step.compactFailed");
+  return status === "cancelled" ? t("step.compactStopped") : t("step.compacted");
+}
+
 function readTrailer(item: ItemView): string | undefined {
   return item.lines != null ? tn("step.lines", item.lines) : undefined;
 }
@@ -261,7 +267,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
         };
       }
       if (item.tool === "context_compaction") {
-        return { verb: live ? t("step.compacting") : t("step.compacted"), trailer: outcome, trailerTone: outcomeTone, live, expandable: false };
+        return { verb: compactionVerb(item.status, live), object: item.status === "failed" ? item.preview || undefined : undefined, live, expandable: false };
       }
       const call = (item.action ?? "call") === "call" && item.tool.length > 0;
       const target = item.target && item.target !== item.tool ? workspacePath(item.target) : undefined;
