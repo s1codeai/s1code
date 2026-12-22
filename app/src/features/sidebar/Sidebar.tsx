@@ -57,7 +57,6 @@ function Pinned() {
 }
 
 const LIST_FADE = 40;
-const LIST_PADDING = 24;
 
 export function Sidebar() {
   const edges = scrollEdges("vertical", LIST_FADE);
@@ -102,9 +101,9 @@ export function Sidebar() {
               selected={forgePage() !== null} onPress={() => openForgePage(forgePage() ?? "pullRequests")} />
           </If>
         </View>
-        <Scroll testID="sidebar-scroll" scrollbar={scrollbarTheme} smoothWheel class="-mx-2 min-h-0 flex-1" contentClass="px-2 pt-4 pb-2"
+        <Scroll testID="sidebar-scroll" scrollbar={scrollbarTheme} smoothWheel bounces={edges.limit() > 0} class="-mx-2 min-h-0 flex-1"
           fadingEdgeLength={edges.fade()} onLayout={edges.view} onWheel={noteInput} onScrollDragStart={noteInput} onScrollDragEnd={noteInput}>
-          <View ref={setListOrigin} class="w-full justify-between gap-4" style={{ minHeight: Math.max(0, Math.floor(edges.size()) - LIST_PADDING) }}>
+          <View ref={setListOrigin} onLayout={edges.content} class="w-full justify-between gap-4 px-2 pt-4 pb-2" style={{ minHeight: Math.floor(edges.size()) }}>
             <View class="w-full gap-4">
               <If when={strayUnsent().length > 0}>
                 <View class="w-full gap-0.5">

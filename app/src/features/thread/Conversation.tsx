@@ -14,7 +14,7 @@ import { errorStatus, StatusLine } from "../../ui/Status";
 import { rememberRecent } from "../../lib/collections";
 import { latest, watch } from "../../lib/reactive";
 import { rootOf, threadKey } from "../../store/session";
-import { distanceToEnd, endSlack, estimatedRow, openingRowSize, followsEnd, jumpToEnd, jumpToMessage, readingOffset, shiftWithinRow } from "./reading";
+import { distanceToEnd, endSlack, estimatedRow, openingRowSize, followsEnd, jumpToEnd, jumpToMessage, readingOffset, restAtEnd, shiftWithinRow } from "./reading";
 import { expandedKeys, lastToggled } from "./expanded";
 import { glance } from "./glance";
 import { AgentText } from "./AgentText";
@@ -498,7 +498,10 @@ export function Conversation(props: { inset?: number }) {
             below.set(remaining > 1);
             track(true);
           }}
-          onScrollEnd={() => track()}
+          onScrollEnd={({ offset }) => {
+            if (list && !settling && !restore) restAtEnd(list, lastScroll?.event, offset);
+            track();
+          }}
           contentStyle={{ paddingTop: 16, paddingBottom: 56, paddingRight: inset() }}
           class="flex-1"
         >
