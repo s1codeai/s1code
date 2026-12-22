@@ -283,8 +283,16 @@ fn effective_state(
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Actor {
     login: String,
+    avatar_url: Option<String>,
+}
+
+impl Actor {
+    fn avatar(&self) -> Option<(String, String)> {
+        Some((self.login.clone(), self.avatar_url.clone()?))
+    }
 }
 
 #[derive(Deserialize)]
@@ -405,6 +413,7 @@ struct VerifiedIssue {
 
 #[derive(Deserialize)]
 struct SearchAnswer {
+    viewer: Option<Actor>,
     search: Connection<SearchNode>,
 }
 
@@ -420,12 +429,12 @@ struct StatusChange {
     result: Option<serde_json::Map<String, Value>>,
 }
 
-const ISSUE_ROW: &str = "number title url state stateReason updatedAt author { login }";
+const ISSUE_ROW: &str = "number title url state stateReason updatedAt author { login avatarUrl }";
 const STATUS_FIELDS: &str = "id name category { key state stateReason }";
 const DETAIL_FIELDS: &str = "body createdAt closedAt viewerCanClose viewerCanReopen
-    assignees(first: 100) { nodes { login } pageInfo { hasNextPage endCursor } }
+    assignees(first: 100) { nodes { login avatarUrl } pageInfo { hasNextPage endCursor } }
     labels(first: 100) { nodes { name color } pageInfo { hasNextPage endCursor } }
-    comments(last: 100) { totalCount pageInfo { hasPreviousPage startCursor } nodes { id author { login } body createdAt ...ReviewReactions } }
+    comments(last: 100) { totalCount pageInfo { hasPreviousPage startCursor } nodes { id author { login avatarUrl } body createdAt ...ReviewReactions } }
     closedByPullRequestsReferences(first: 20, includeClosedPrs: true) {
         pageInfo { hasNextPage endCursor } nodes { url title state }
     }
@@ -441,7 +450,7 @@ const COLLECTIONS_QUERY: &str = "query IssueCollections(
             nodes { name color } pageInfo { hasNextPage endCursor }
         }
         assignees(first: 100, after: $assignees) @include(if: $withAssignees) {
-            nodes { login } pageInfo { hasNextPage endCursor }
+            nodes { login avatarUrl } pageInfo { hasNextPage endCursor }
         }
         closedByPullRequestsReferences(first: 20, after: $closing, includeClosedPrs: true) @include(if: $withClosing) {
             nodes { url title state } pageInfo { hasNextPage endCursor }
@@ -553,7 +562,7 @@ impl Forge {
                 query: reaction_document!("query IssueComments($owner: String!, $name: String!, $number: Int!, $before: String!) {
                     repository(owner: $owner, name: $name) { issue(number: $number) {
                         comments(last: 100, before: $before) {
-                            pageInfo { hasPreviousPage startCursor } nodes { id author { login } body createdAt ...ReviewReactions }
+                            pageInfo { hasPreviousPage startCursor } nodes { id author { login avatarUrl } body createdAt ...ReviewReactions }
                         }
                     } }
                 }"),
@@ -659,7 +668,7 @@ impl Forge {
         cursor: Option<&str>,
     ) -> Result<(Vec<(IssueMetadata, IssueSummary)>, Option<String>), Error> {
         let query = search_query(repo, state, query);
-        let search = self.issue_search(repo, &query, limit, cursor).await?;
+        let search = self.issue_search(repo, &query, limit, cursor).await?.search;
         let next = search.next()?;
         let rows = search
             .nodes()
@@ -681,8 +690,8 @@ impl Forge {
         query: &str,
         limit: u32,
         cursor: Option<&str>,
-    ) -> Result<super::listing::ListRows, Error> {
-        let search = self.issue_search(repo, query, limit, cursor).await?;
+    ) -> Result<(super::listing::ListRows, Option<String>), Error> {
+        let SearchAnswer { viewer, search } = self.issue_search(repo, query, limit, cursor).await?;
         let next = search.next()?;
         let items = search
             .nodes()
@@ -703,7 +712,7 @@ impl Forge {
                 })))
             })
             .collect::<Result<Vec<_>, Error>>()?;
-        Ok((items, next))
+        Ok(((items, next), viewer.map(|actor| actor.login)))
     }
 
     async fn issue_search(
@@ -712,7 +721,7 @@ impl Forge {
         query: &str,
         limit: u32,
         cursor: Option<&str>,
-    ) -> Result<Connection<SearchNode>, Error> {
+    ) -> Result<SearchAnswer, Error> {
         let variables = json!({"q": query, "cursor": cursor, "rows": limit});
         if repo.host.cloud() {
             match self.issue_search_query(repo, &variables, true).await {
@@ -731,7 +740,7 @@ impl Forge {
         repo: &Repository,
         variables: &Value,
         statuses: bool,
-    ) -> Result<Connection<SearchNode>, Error> {
+    ) -> Result<SearchAnswer, Error> {
         let (operation_name, status) = if statuses {
             (
                 "IssueSearchWithStatus",
@@ -742,6 +751,7 @@ impl Forge {
         };
         let query = format!(
             "query {operation_name}($q: String!, $rows: Int!, $cursor: String) {{
+            viewer {{ login }}
             search(type: ISSUE, query: $q, first: $rows, after: $cursor) {{
                 pageInfo {{ hasNextPage endCursor }}
                 nodes {{ __typename ... on Issue {{
@@ -764,7 +774,7 @@ impl Forge {
                 },
             )
             .await?;
-        Ok(answer.search)
+        Ok(answer)
     }
 
     pub(crate) async fn create_issue(
@@ -945,6 +955,14 @@ impl RawDetail {
             self.viewer_can_set_status.unwrap_or(legacy_can_set)
         };
         let connection = self.row.comments.take();
+        let avatars = self
+            .row
+            .author
+            .iter()
+            .chain(shown(self.row.assignees.as_ref()))
+            .chain(shown(connection.as_ref()).filter_map(|comment| comment.author.as_ref()))
+            .filter_map(Actor::avatar)
+            .collect();
         let comments_cursor = connection
             .as_ref()
             .map(Connection::previous)
@@ -1007,9 +1025,16 @@ impl RawDetail {
                 comments_truncated,
                 comments_cursor,
                 linked_pull_requests,
+                avatars,
             },
         ))
     }
+}
+
+fn shown<T>(connection: Option<&Connection<T>>) -> impl Iterator<Item = &T> {
+    connection
+        .into_iter()
+        .flat_map(|page| page.nodes.iter().flatten().flatten())
 }
 
 fn next_page<T>(connection: &Option<Connection<T>>) -> Result<Option<String>, Error> {

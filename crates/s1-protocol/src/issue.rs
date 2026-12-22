@@ -122,6 +122,8 @@ pub struct IssueDetail {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub comments_cursor: Option<String>,
     pub linked_pull_requests: Vec<IssuePullRequest>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub avatars: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

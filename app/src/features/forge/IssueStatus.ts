@@ -1,3 +1,4 @@
+import { t } from "nsh/i18n";
 import type { IssueStateView } from "../../store/types";
 
 export function issueStatus(state?: IssueStateView | null) {
@@ -8,3 +9,13 @@ export function issueStatus(state?: IssueStateView | null) {
   }
   return { icon: "stop", tone: "2" } as const;
 }
+
+const stateLabels: Partial<Record<string, () => string>> = {
+  Open: () => t("pr.open"),
+  Closed: () => t("pr.closed"),
+  Completed: () => t("issue.completed"),
+  "Not planned": () => t("issue.notPlanned"),
+  Duplicate: () => t("issue.duplicate"),
+};
+
+export const issueStateName = (state: IssueStateView) => stateLabels[state.name]?.() ?? state.name;

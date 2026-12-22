@@ -122,11 +122,11 @@ for (const [kind, command, field] of [
 }
 
 for (const [locale, colorScheme] of [["en", "light"], ["zh-CN", "dark"]] as const) {
-  test(`the Review header fits both tabs on a narrow ${locale} screen in ${colorScheme} mode`, async () => {
+  test(`the Review header fits every tab on a narrow ${locale} screen in ${colorScheme} mode`, async () => {
     const app = await open("./App.tsx", { ...wide, reducedMotion: true, platform: "web", colorScheme, storage: { locale } });
     await app.waitFor("id:nav-review", { timeout: 10000 });
     await app.press("id:nav-review");
-    await app.waitFor("id:forge-page-pullRequests");
+    await app.waitFor("id:forge-page-all");
     await app.setViewport(270, 820);
     await app.waitFor("id:review-issues");
     expect(app.layout("id:review-issues")?.clipped).toBe(false);

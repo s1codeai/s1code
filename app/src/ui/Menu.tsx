@@ -257,6 +257,7 @@ export function ContextMenu(props: ContextMenuProps) {
 }
 
 export const menuTriggerOpen = () => TriggerContext().open();
+export const claimMenuFailure = () => TriggerContext().claim();
 export const fitMenuToTrigger = () => TriggerContext().fit;
 
 type MenuTriggerVariant = "picker" | "control" | "inline" | "toolbar" | "context";

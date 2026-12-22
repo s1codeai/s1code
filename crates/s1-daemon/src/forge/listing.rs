@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::num::NonZeroU32;
 use std::path::Path;
 use std::sync::{Arc, LazyLock};
@@ -53,8 +53,22 @@ impl Engine {
                 .await;
             return Ok(page);
         }
+        let mut roles = vec![filters.involvement];
+        if filters.kind == ForgeListKind::Issues && filters.grouped() {
+            roles.push(ForgeListInvolvement::Assigned);
+        }
+        let slices = selected.into_iter().flat_map(|(key, view)| {
+            roles.iter().map(move |role| {
+                let key = if *role == ForgeListInvolvement::Assigned {
+                    format!("{key} {role}")
+                } else {
+                    key.clone()
+                };
+                (key, *role, view.clone())
+            })
+        });
         let mut reads = JoinSet::new();
-        for (key, (repository, repo)) in selected {
+        for (key, involvement, (repository, repo)) in slices {
             let cursor = match &input.cursors {
                 Some(cursors) => match cursors.get(&key) {
                     Some(cursor) => Some(cursor.clone()),
@@ -64,7 +78,10 @@ impl Engine {
             };
             let engine = self.clone();
             let slots = slots.clone();
-            let filters = filters.clone();
+            let filters = ForgeListFilters {
+                involvement,
+                ..filters.as_ref().clone()
+            };
             reads.spawn(async move {
                 let _slot = slots.acquire().await.map_err(RpcError::internal)?;
                 let result = engine
@@ -104,6 +121,12 @@ impl Engine {
         }
         page.failures
             .sort_by(|a, b| a.repository.name.cmp(&b.repository.name));
+        page.failures.dedup_by(|a, b| a.repository == b.repository);
+        let mut seen = HashSet::new();
+        page.entries.retain(|entry| match &entry.item {
+            ForgeListItem::Issue(issue) => seen.insert(issue.url.clone()),
+            ForgeListItem::PullRequest(pr) => seen.insert(pr.identity.url.clone()),
+        });
         Ok(page)
     }
 
@@ -282,7 +305,6 @@ impl Forge {
         let query = search_query(std::iter::once(repo), filters);
         self.list_issues(repo, &query, ISSUE_PAGE_SIZE, cursor)
             .await
-            .map(|page| (page, None))
     }
 }
 

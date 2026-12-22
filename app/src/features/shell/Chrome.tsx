@@ -61,11 +61,14 @@ export function SidebarHeader(props: { settings?: boolean }) {
   );
 }
 
-export function MainTitleBar(props: { children?: JSX.Element; besideWorkbench?: boolean; right?: boolean; height?: number }) {
+export function MainTitleBar(props: { children?: JSX.Element; besideWorkbench?: boolean; left?: boolean; right?: boolean; height?: number }) {
+  const leads = () => props.left ?? true;
   return (
-    <TitleBar height={props.height} left={isNarrow() || sidebarCollapsed()} right={props.right ?? !(props.besideWorkbench && isWide() && workbenchOpen())}>
-      <If when={isNarrow()} else={<If when={sidebarCollapsed()}><WindowControls /></If>}>
-        <SidebarToggle testID="open-drawer" />
+    <TitleBar height={props.height} left={leads() && (isNarrow() || sidebarCollapsed())} right={props.right ?? !(props.besideWorkbench && isWide() && workbenchOpen())}>
+      <If when={leads()}>
+        <If when={isNarrow()} else={<If when={sidebarCollapsed()}><WindowControls /></If>}>
+          <SidebarToggle testID="open-drawer" />
+        </If>
       </If>
       {props.children}
     </TitleBar>

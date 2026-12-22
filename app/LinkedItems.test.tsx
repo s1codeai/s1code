@@ -78,10 +78,10 @@ test("one PR goes to detail, a mixed pair goes to the linked list and retains th
   expect(app.shows("id:tab-pr")).toBe(true);
   await app.waitFor("id:issue-state-menu");
   await app.press("id:issue-state-menu");
-  await app.press("text:Completed");
+  await app.press("id:issue-state-Completed");
   await app.waitFor("id:issue-current-state >> text:Completed");
   await app.press("id:issue-state-menu");
-  await app.press("text:Open");
+  await app.press("id:issue-state-Open");
   await app.waitFor("id:issue-current-state >> text:Open");
   expect(missingKeys(app.texts())).toEqual([]);
 }, 45000);

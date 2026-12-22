@@ -94,6 +94,8 @@ pub struct IssueDetailView {
     pub comment_count: u32,
     pub comments_cursor: Option<String>,
     pub linked_pull_requests: Vec<IssuePullRequestView>,
+    pub created_at: String,
+    pub avatars: Vec<crate::review::AvatarView>,
 }
 
 impl From<IssueDetail> for IssueDetailView {
@@ -114,6 +116,8 @@ impl From<IssueDetail> for IssueDetailView {
             comment_count: detail.summary.comment_count,
             comments_cursor: detail.comments_cursor,
             linked_pull_requests: detail.linked_pull_requests.bridge(),
+            created_at: detail.created_at,
+            avatars: detail.avatars.bridge(),
         }
     }
 }

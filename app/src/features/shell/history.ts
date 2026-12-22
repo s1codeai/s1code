@@ -1,6 +1,7 @@
-import type { ForgeListKind } from "../../store/types";
+import type { ReviewScope } from "../../store/types";
+import { reviewEntryKey, type ReviewEntry } from "../forge/targets";
 
-export type Place = { kind: "thread"; envId: string; threadId: string } | { kind: "new"; session: string | null } | { kind: "forge"; page: ForgeListKind };
+export type Place = { kind: "thread"; envId: string; threadId: string } | { kind: "new"; session: string | null } | { kind: "forge"; page: ReviewScope; opened?: { entry: ReviewEntry; followed: boolean } | null };
 
 export type History = { entries: Place[]; index: number };
 
@@ -8,9 +9,11 @@ const limit = 100;
 
 export const emptyHistory: History = { entries: [], index: -1 };
 
+const openedKey = (place: Extract<Place, { kind: "forge" }>) => place.opened ? reviewEntryKey(place.opened.entry) : null;
+
 function samePlace(a: Place, b: Place): boolean {
   if (a.kind === "new") return b.kind === "new" && a.session === b.session;
-  if (a.kind === "forge") return b.kind === "forge" && a.page === b.page;
+  if (a.kind === "forge") return b.kind === "forge" && a.page === b.page && openedKey(a) === openedKey(b);
   return b.kind === "thread" && a.envId === b.envId && a.threadId === b.threadId;
 }
 
@@ -21,7 +24,7 @@ export function current(history: History): Place | null {
 export function push(history: History, place: Place): History {
   const now = current(history);
   if (now && samePlace(now, place)) return history;
-  if (now?.kind === "forge" && place.kind === "forge") {
+  if (now?.kind === "forge" && place.kind === "forge" && (!place.opened?.followed || openedKey(now) === openedKey(place))) {
     const entries = [...history.entries];
     entries[history.index] = place;
     return { ...history, entries };

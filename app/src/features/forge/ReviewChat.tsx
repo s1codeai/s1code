@@ -29,9 +29,9 @@ import { Conversation } from "../thread/Conversation";
 import { ThreadResults } from "../thread/ThreadResults";
 import { sideScope, ThreadScopeContext } from "../thread/scope";
 import { bringToMainChat, isSideChat, sideChatAnswer } from "../workbench/actions";
-import { usePullRequestChat, type PullRequestChatState } from "./pullRequestChats";
+import { useReviewChat, type ReviewChatState } from "./reviewChats";
 
-export { usePullRequestChat };
+export { useReviewChat };
 
 const edge = 12;
 const widest = 420;
@@ -42,7 +42,7 @@ const marked: Record<RowState, boolean> = {
   attention: true, error: true, working: true, waiting: true, unread: true, draft: false, done: false,
 };
 
-export function PullRequestChat(props: { chat: PullRequestChatState }) {
+export function ReviewChat(props: { chat: ReviewChatState }) {
   const { chat } = props;
   const area = signal({ width: 0, height: 0 });
   const label = () => t("pr.chat", { number: chat.number() });
@@ -72,7 +72,7 @@ export function PullRequestChat(props: { chat: PullRequestChatState }) {
   );
 }
 
-function ChatPanel(props: { chat: PullRequestChatState; width: number; room: number; label: string }) {
+function ChatPanel(props: { chat: ReviewChatState; width: number; room: number; label: string }) {
   const { chat } = props;
   const thread = chat.thread;
   watch(computed(() => chat.identity()), () => {
@@ -123,7 +123,7 @@ function ChatPanel(props: { chat: PullRequestChatState; width: number; room: num
                     <Button size="small" variant="outline" label={t("forge.retry")} onPress={() => void chat.start()} />
                   </View>
                 </If>
-                <Composer opening={opening()} floating={{ placeholder: () => t("pr.chatPlaceholder"), compose: chat.compose }} />
+                <Composer opening={opening()} floating={{ placeholder: chat.placeholder, compose: chat.compose }} />
               </View>
             </ThreadResults>
           </If>
@@ -138,7 +138,7 @@ function ChatPanel(props: { chat: PullRequestChatState; width: number; room: num
   );
 }
 
-function ChatMenu(props: { chat: PullRequestChatState; thread: ThreadView; title: string }) {
+function ChatMenu(props: { chat: ReviewChatState; thread: ThreadView; title: string }) {
   const side = () => isSideChat(props.thread);
   const openFull = () => batch(() => {
     const { envId, threadId, parentThreadId } = props.thread;
@@ -157,7 +157,7 @@ function ChatMenu(props: { chat: PullRequestChatState; thread: ThreadView; title
   );
 }
 
-function ChatStart(props: { chat: PullRequestChatState }) {
+function ChatStart(props: { chat: ReviewChatState }) {
   const { chat } = props;
   const draft = () => draftOf(chat.draftKey());
   const ready = () => canSend(chat.envId()) && chat.agent() !== undefined && (draft().trim().length > 0 || draftAttachments(chat.draftKey()).length > 0);
@@ -165,7 +165,7 @@ function ChatStart(props: { chat: PullRequestChatState }) {
     <View class={`w-full shrink-0 pb-2.5 pt-2.5 ${composerGutter}`}>
       <ComposerBar envId={chat.envId()} project={chat.project()} agentId={chat.agent()?.agentId} inputID="pr-chat-input" barID="pr-chat-bar"
         plusID="pr-chat-plus" sendID="pr-chat-send" attachments={chat.agent()?.capabilities.attachments === true} attachKey={chat.draftKey()} draftKey={chat.draftKey()}
-        draft={draft()} placeholder={t("pr.chatPlaceholder")} autoFocus controlsBelow controlsTestID="pr-chat-controls" disabled={!ready()}
+        draft={draft()} placeholder={chat.placeholder()} autoFocus controlsBelow controlsTestID="pr-chat-controls" disabled={!ready()}
         onChange={(text, edit) => setDraft(chat.draftKey(), text, edit)} onSend={(text) => { if (ready()) chat.send(text); }}
         picker={(panel) => <ModelPicker panel={panel} envId={chat.envId()} catalog={agentsIn(chat.envId())} testID="pr-chat-agent-menu" agentTestID="pr-chat-agent"
           selection={chat.model()} permission={chat.permission()} onChoose={chat.choose} onPermission={chat.permit} />} />

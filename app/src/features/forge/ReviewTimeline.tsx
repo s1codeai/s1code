@@ -9,42 +9,26 @@ import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { Input } from "../../ui/Input";
-import { ContextMenu, Menu, MenuIconTrigger, MenuItem } from "../../ui/Menu";
-import { Chevron, Reveal, Spinner } from "../../ui/motion";
+import { ContextMenu, MenuItem } from "../../ui/Menu";
+import { Chevron, Reveal } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
 import { fieldFocus } from "../../ui/styles";
 import { Tip } from "../../ui/Tip";
-import { Markdown } from "../../ui/Markdown";
 import { Txt } from "../../ui/Txt";
 import { VirtualRows } from "../../ui/VirtualRows";
-import { openWebLink } from "../thread/open";
 import { discussionContext } from "./handoff";
 import { ageOf, CheckMark, checksState, checksSummary, reviewStatus } from "./PullRequestContent";
 import { sendingComment, type PullRequestReview } from "./PullRequestReview";
-import { ReviewReactions } from "./ReviewFields";
+import { CommentBody, EventLine, TimelineRow, useActivityFilter } from "./Timeline";
 
 const meaningful = (item: ReviewCommentView) =>
   Boolean(item.body.trim() || item.reactions.length || (item.reviewState && item.reviewState !== "COMMENTED"));
 
-function CommentBody(props: { item: ReviewCommentView; review: PullRequestReview; avatar?: boolean }) {
-  const author = () => props.item.author ?? t("pr.unknownAuthor");
+function ReviewComment(props: { item: ReviewCommentView; review: PullRequestReview; avatar?: boolean }) {
   const verdict = () => props.item.reviewState && props.item.reviewState !== "COMMENTED" ? reviewStatus(props.item.reviewState) : undefined;
-  const sending = () => props.item.id === sendingComment;
-  return <View class="group relative min-w-0 gap-0.5" classList={{ "opacity-60": sending() }} testID="pr-review-comment">
-    <View class="h-5 min-w-0 flex-row items-center gap-1.5">
-      <If when={props.avatar}><Avatar size={16} name={author()} src={props.item.avatarUrl} /></If>
-      <Txt size="small" weight="medium" lines={1} shrink>{author()}</Txt>
-      <If when={verdict()}>{(text) => <Txt size="small" tone="3" lines={1} shrink>{text()}</Txt>}</If>
-      <If when={!sending()} else={<Spinner size={14} label={t("forge.posting")} />}>
-        <Txt size="small" tone="3" tabular>{ageOf(props.item.createdAt, "ago")}</Txt>
-      </If>
-    </View>
-    <If when={props.item.body}><Markdown text={props.item.body} size="small" onLinkPress={openWebLink} /></If>
-    <If when={!sending()}>
-      <ReviewReactions values={props.item.reactions} allowed={props.review.writable()}
-        save={(content, reacted) => props.review.react({ subjectId: props.item.id, content, reacted })} />
-    </If>
-  </View>;
+  return <CommentBody testID="pr-review-comment" author={props.item.author} avatarUrl={props.item.avatarUrl} avatar={props.avatar} verdict={verdict()}
+    body={props.item.body} createdAt={props.item.createdAt} sending={props.item.id === sendingComment} reactions={props.item.reactions} writable={props.review.writable()}
+    react={(content, reacted) => props.review.react({ subjectId: props.item.id, content, reacted })} />;
 }
 
 export function ReviewThread(props: { thread: ReviewThreadView; review: PullRequestReview; canResolve: boolean; inline?: boolean }) {
@@ -77,7 +61,7 @@ export function ReviewThread(props: { thread: ReviewThreadView; review: PullRequ
     <Reveal open={open()} animate content={
       <View class="gap-2.5 px-2.5 pb-2">
         <Each of={props.thread.comments} key={(item) => item.id}>
-          {(item) => <CommentBody item={item()} review={props.review} avatar />}
+          {(item) => <ReviewComment item={item()} review={props.review} avatar />}
         </Each>
         <View class="min-h-7 flex-row items-end gap-1">
           <If when={props.review.permission() || reply() !== null} else={<View class="flex-1" />}>
@@ -121,7 +105,6 @@ type Filter = "all" | "comments" | "commits";
 const filterLabels: Record<Filter, () => string> = {
   all: () => t("pr.activityAll"), comments: () => t("pr.activityComments"), commits: () => t("pr.activityCommits"),
 };
-const filters = Object.keys(filterLabels) as Filter[];
 const filterKinds: Record<Filter, readonly Row["kind"][]> = {
   all: ["checks", "commits", "comment", "thread", "request"], comments: ["comment", "thread"], commits: ["commits"],
 };
@@ -151,13 +134,6 @@ function requestLabel(item: ReviewRequestEventView) {
   const actor = item.actor ?? t("pr.unknownAuthor");
   const reviewer = item.reviewer ?? t("review.unknownReviewer");
   return item.requested ? t("review.requestedFrom", { actor, reviewer }) : t("review.requestRemoved", { actor, reviewer });
-}
-
-function EventLine(props: { label: string; time: string; testID?: string }) {
-  return <View class="min-h-8 min-w-0 flex-row items-center gap-2" testID={props.testID}>
-    <Txt size="small" shrink lines={2} tone="2">{props.label}</Txt>
-    <Txt size="small" tone="3" tabular>{ageOf(props.time, "ago")}</Txt>
-  </View>;
 }
 
 function Commits(props: { items: ReviewCommitView[]; time: string; open: boolean; toggle: () => void }) {
@@ -192,21 +168,10 @@ function Commits(props: { items: ReviewCommitView[]; time: string; open: boolean
   </If>;
 }
 
-export function useActivityFilter() {
-  const filter = signal<Filter>("all");
-  return {
-    shows: (kind: Row["kind"]) => filterKinds[filter()].includes(kind),
-    menu: () => <Menu label={t("pr.filterActivity")} align="end"
-      trigger={<MenuIconTrigger icon="filter" size={24} iconSize={14} label={t("pr.filterActivity")} testID="pr-activity-filter" />}>
-      <Each of={filters} key={(value) => value}>
-        {(value) => <MenuItem label={filterLabels[value()]()} checkable checked={filter() === value()} onSelect={() => filter.set(value())} />}
-      </Each>
-    </Menu>,
-  };
-}
+export const usePullRequestActivityFilter = () => useActivityFilter<Filter, Row["kind"]>(filterLabels, filterKinds);
 
 export function ReviewTimeline(props: {
-  review: PullRequestReview; panel?: PullRequestPanelView; canResolve?: boolean; shows: ReturnType<typeof useActivityFilter>["shows"];
+  review: PullRequestReview; panel?: PullRequestPanelView; canResolve?: boolean; shows: ReturnType<typeof usePullRequestActivityFilter>["shows"];
 }) {
   const open = signal<ReadonlySet<string>>(new Set());
   const toggle = (id: string) => open.update((ids) => {
@@ -238,7 +203,7 @@ export function ReviewTimeline(props: {
   const bodies: Table = {
     checks: (row) => <EventLine label={row().label} time={row().time} testID="pr-check-run" />,
     commits: (row) => <Commits items={row().items} time={row().time} open={open().has(row().id)} toggle={() => toggle(row().id)} />,
-    comment: (row) => <View class="py-1.5"><CommentBody item={row().item} review={props.review} /></View>,
+    comment: (row) => <View class="py-1.5"><ReviewComment item={row().item} review={props.review} /></View>,
     thread: (row) => <View class="py-1"><ReviewThread thread={row().item} review={props.review} canResolve={props.canResolve === true} /></View>,
     request: (row) => <EventLine label={requestLabel(row().item)} time={row().time} />,
   };
@@ -254,13 +219,7 @@ export function ReviewTimeline(props: {
     <VirtualRows each={rows()} keyExtractor={(row) => row.id} estimatedItemSize={40}>
       {(row) => {
         const { kind } = row();
-        return <View class="min-w-0 flex-row gap-2.5 pl-2.5">
-        <View class="relative w-5 shrink-0 items-center">
-          <View class="absolute left-[9.5px] top-0 w-px bg-line-1" classList={{ "bottom-0": row().id !== last(), "h-4": row().id === last() }} />
-          <View class="h-8 items-center justify-center"><View class="h-6 items-center justify-center bg-background">{draw(marks, kind, row)}</View></View>
-        </View>
-        <View class="min-w-0 flex-1">{draw(bodies, kind, row)}</View>
-        </View>;
+        return <TimelineRow last={row().id === last()} mark={draw(marks, kind, row)}>{draw(bodies, kind, row)}</TimelineRow>;
       }}
     </VirtualRows>
     <If when={props.review.activityValue()?.eventsTruncated}>

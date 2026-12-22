@@ -21,8 +21,8 @@ import { unlinkIssueWithUndo, unlinkPullWithUndo } from "../thread/unlink";
 import { PullRequestWatchItem } from "../forge/PullRequestActions";
 import { hidesPanel } from "../forge/pullRequestReads";
 import { failureMessage, pausedUntil } from "../forge/failures";
-import { issueStatus } from "../forge/IssueStatus";
-import { issueReadKey, issueStateName } from "./IssuePanel";
+import { issueStateName, issueStatus } from "../forge/IssueStatus";
+import { issueReadKey } from "./IssuePanel";
 import { LinkRow, PullRequestRest, pullRequestLook } from "./LinkRow";
 import { pullRequestReadKey } from "./PullRequestPanel";
 

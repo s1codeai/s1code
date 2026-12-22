@@ -5,26 +5,24 @@ import { loadForgePullRequest, recentPullRequest } from "../../store/forge";
 import { isOnline } from "../../store/session";
 import type { ForgeEntryView, PullRequestChecksState } from "../../store/types";
 import { Button } from "../../ui/Button";
-import { Icon } from "../../ui/Icon";
 import { InteractiveHoverCard } from "../../ui/InteractiveHoverCard";
+import { markHover, type Tone } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 import { failureMessage } from "./failures";
 import { repairPullRequest } from "./handoff";
 import { CheckRows, checksSummary } from "./PullRequestContent";
 
-export const checksAppearance = {
-  passing: { icon: "check-circle", tone: "success", label: () => t("forge.checksPassed") },
-  failing: { icon: "alert-circle", tone: "destructive", label: () => t("forge.checksFailed") },
-  pending: { icon: "pending", tone: "warning", label: () => t("forge.checksPending") },
-} as const;
+const checksLabel: Record<PullRequestChecksState, () => string> = {
+  passing: () => t("forge.checksPassed"), failing: () => t("forge.checksFailed"), pending: () => t("forge.checksPending"),
+};
 
-export function ForgeChecks(props: { row: ForgeEntryView; status: PullRequestChecksState }) {
-  const style = () => checksAppearance[props.status];
-  return <InteractiveHoverCard label={style().label()} size="large" testID="forge-row-checks" cardID="forge-checks-popover"
-    placement="bottom" align="start" offset={2} delay={180} maxHeight={190} hoverCorridor trigger={
-      <View class="size-4 items-center justify-center"><Icon name={style().icon} size={14} tone={style().tone} /></View>
+export function ForgeChecks(props: { row: ForgeEntryView; status: PullRequestChecksState; text: string; tone: Tone; onPress: () => void }) {
+  const label = () => checksLabel[props.status]();
+  return <InteractiveHoverCard label={label()} size="large" testID="forge-row-checks" cardID="forge-checks-popover"
+    placement="bottom" align="start" offset={2} delay={180} maxHeight={190} hoverCorridor onPointerPress={props.onPress} triggerClass={`min-w-0 max-w-full shrink self-start p-0.5 ${markHover}`} trigger={
+      <Txt size="small" tone={props.tone} lines={1} shrink>{props.text}</Txt>
     }>
-    {(_, first) => <RowChecks row={props.row} label={style().label()} first={first} />}
+    {(_, first) => <RowChecks row={props.row} label={label()} first={first} />}
   </InteractiveHoverCard>;
 }
 

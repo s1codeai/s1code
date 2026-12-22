@@ -36,6 +36,20 @@ impl Bridge<Vec<LabelColorView>> for std::collections::BTreeMap<String, String> 
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct AvatarView {
+    pub login: String,
+    pub url: String,
+}
+
+impl Bridge<Vec<AvatarView>> for std::collections::BTreeMap<String, String> {
+    fn bridge(self) -> Vec<AvatarView> {
+        self.into_iter()
+            .map(|(login, url)| AvatarView { login, url })
+            .collect()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ForgeLabelView {
     pub name: String,
     pub color: Option<String>,
@@ -213,9 +227,10 @@ pub struct IssueTimelineView {
     pub can_label: bool,
     pub can_assign: bool,
     pub can_comment: bool,
+    pub avatars: Vec<AvatarView>,
 }
 
-view_from!(r::IssueTimeline => IssueTimelineView { events, reactions, viewer, can_edit, can_label, can_assign, can_comment });
+view_from!(r::IssueTimeline => IssueTimelineView { events, reactions, viewer, can_edit, can_label, can_assign, can_comment, avatars });
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ForgeLinkedThreadView {

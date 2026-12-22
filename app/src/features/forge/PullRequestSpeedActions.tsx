@@ -4,13 +4,14 @@ import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { windowFocused } from "../../lib/windowFocus";
 import { loadForgeStack, loadForgePullRequest, pullRequestRunAction } from "../../store/forge";
-import type { ForgeEntryView, ForgeListOptions, RunActionView } from "../../store/types";
+import type { ForgeEntryView, RunActionView } from "../../store/types";
 import { Tip } from "../../ui/Tip";
 import { Button } from "../../ui/Button";
 import { pressedSlot } from "../../ui/failure";
 import { report } from "../../shared/feedback";
-import { dropRowOverride, forgeRowIdentity, overlayRow, rowOverrides, setRowOverride } from "./listState";
+import { dropRowOverride, forgeRowIdentity, matchesState, overlayRow, overrideSettled, rowOverrides, setRowOverride } from "./listState";
 import { reviewMergeMethod } from "./PullRequestActions";
+import type { ReviewFilter } from "./preferences";
 import { forgeWritable, reviewWrite } from "./writes";
 import { logShownFailure } from "../../lib/problems";
 
@@ -74,7 +75,7 @@ async function perform(row: ForgeEntryView, action: Action) {
 }
 
 export function usePullRequestSpeedActions(
-  groups: () => { key: string; rows: ForgeEntryView[] }[], options: () => ForgeListOptions, refresh: () => void,
+  groups: () => { key: string; rows: ForgeEntryView[] }[], options: () => ReviewFilter, held: (row: ForgeEntryView) => boolean, refresh: () => void,
 ) {
   const shift = signal(false);
   const sweep = signal<Sweep | null>(null);
@@ -100,18 +101,14 @@ export function usePullRequestSpeedActions(
   const visible = (rows: ForgeEntryView[]) => !rowOverrides().size ? rows : rows.flatMap((row) => {
     const displayed = overlayRow(row, now());
     if (displayed === row) return [row];
-    const filter = options();
-    if (filter.state !== "all" && filter.state !== displayed.pullRequestState) return [];
-    if (typeof filter.draft === "boolean" && filter.draft !== displayed.draft) return [];
-    return [displayed];
+    return held(row) || matchesState(displayed, options()) ? [displayed] : [];
   });
   const reconcile = (rows: ForgeEntryView[]) => {
     if (!rowOverrides().size) return;
     for (const row of rows) {
       const key = keyOf(row);
       const patch = rowOverrides().get(key);
-      if (patch && !working().has(key) && (!patch.pullRequestState || row.pullRequestState === patch.pullRequestState)
-        && (patch.draft === undefined || row.draft === patch.draft)) dropRowOverride(key);
+      if (patch && !working().has(key) && overrideSettled(row, patch)) dropRowOverride(key);
     }
   };
   const range = computed(() => {
@@ -158,7 +155,7 @@ type Speed = ReturnType<typeof usePullRequestSpeedActions>;
 export function PullRequestSpeedActions(props: { row: ForgeEntryView; speed: Speed; group: string }) {
   const key = () => keyOf(props.row);
   const busy = computed(() => working().has(key()));
-  return <If when={props.speed.shift() || busy() || props.speed.sweep()?.keys.size}>
+  return <If when={props.row.pullRequestState && (props.speed.shift() || busy() || props.speed.sweep()?.keys.size)}>
     <Each of={speedActions(props.row)} key={(action) => action}>
       {(action) => <View tooltip={action() === "merge" && mergeBlocker(props.row) ? <Tip label={mergeBlocker(props.row) ?? ""} /> : undefined} onTouchStart={(event) => {
         if (action() !== "close" || !canClose(props.row)) return;
