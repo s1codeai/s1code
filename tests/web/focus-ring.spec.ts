@@ -1,4 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { openSeededThread } from "./checkout";
+import { scenarioTest } from "./scenarios";
 
 const FOCUS = ["47, 111, 228", "125, 166, 255"];
 
@@ -73,4 +75,84 @@ test("Tab types a tab in the composer and Shift+Tab still leaves it", async ({ p
   await expect.poll(() => editor.evaluate((node) => node.textContent ?? "")).toContain("a\tb");
   await page.keyboard.press("Shift+Tab");
   await expect(editor.locator("textarea")).not.toBeFocused();
+});
+
+const ring = (control: Locator) => control.evaluate((node) => getComputedStyle(node).boxShadow);
+
+async function sendImages(page: Page, names: string[]) {
+  const input = page.getByTestId("composer-input");
+  await input.click();
+  await input.locator("textarea").evaluate((field, files) => {
+    const bytes = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="), (char) => char.charCodeAt(0));
+    const data = new DataTransfer();
+    for (const name of files) data.items.add(new File([bytes], name, { type: "image/png" }));
+    field.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, clipboardData: data }));
+  }, names);
+  for (const name of names) await expect(input).toContainText(name);
+  await page.getByTestId("send").click();
+}
+
+scenarioTest("images opened with the pointer page and close without a focus ring", async ({ page, startChat }) => {
+  await startChat("markdown", "Show images without a ring");
+  await expect(page.getByTestId("copy-answer")).toBeVisible();
+  await sendImages(page, ["one.png", "two.png", "three.png"]);
+  const thumb = page.getByRole("button", { name: "Preview one.png" });
+  const close = page.getByTestId("dialog-close");
+  const count = page.getByTestId("result-page");
+
+  await thumb.click();
+  await expect(count).toHaveText("1 / 3");
+  await page.keyboard.press("ArrowRight");
+  await expect(count).toHaveText("2 / 3");
+  await expect(close).not.toBeFocused();
+  expect(await ring(close)).toBe("none");
+
+  const next = page.getByTestId("result-next");
+  await next.click();
+  await expect(count).toHaveText("3 / 3");
+  await page.keyboard.press("ArrowLeft");
+  await expect(count).toHaveText("2 / 3");
+  expect(await ring(next)).toBe("none");
+
+  await page.keyboard.press("Escape");
+  await expect(close).toHaveCount(0);
+  await expect(thumb).not.toBeFocused();
+  expect(await ring(thumb)).toBe("none");
+});
+
+scenarioTest("images opened with the keyboard keep the focus in view and give it back", async ({ page, startChat }) => {
+  await startChat("markdown", "Show images from the keyboard");
+  await expect(page.getByTestId("copy-answer")).toBeVisible();
+  await sendImages(page, ["one.png", "two.png"]);
+  const thumb = page.getByRole("button", { name: "Preview one.png" });
+  await thumb.press("Enter");
+  const close = page.getByTestId("dialog-close");
+  await expect(close).toBeFocused();
+  await expect.poll(() => ring(close)).toContain("inset");
+  await page.keyboard.press("Escape");
+  await expect(thumb).toBeFocused();
+});
+
+test("closing summoned tools with Escape leaves the focus in the composer", async ({ page }) => {
+  await openSeededThread(page);
+  await page.getByTestId("toggle-workbench").click();
+  await expect(page.getByTestId("close-workbench")).toBeVisible();
+  const summon = page.getByTestId("toggle-details");
+  const field = page.getByTestId("composer-input").locator("textarea");
+  await field.focus();
+  await page.keyboard.press("ControlOrMeta+Shift+b");
+  await expect(page.getByTestId("details-card")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("details-card")).toHaveCount(0);
+  await expect(field).toBeFocused();
+  expect(await ring(summon)).toBe("none");
+
+  await summon.click();
+  await page.getByTestId("details-context").press("Enter");
+  await expect(page.getByTestId("context-summary")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("context-summary")).toHaveCount(0);
+  await expect(page.getByTestId("details-context")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(summon).toBeFocused();
 });
