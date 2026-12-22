@@ -47,7 +47,7 @@ function DevicePrompt(props: { prompt: AppDevicePromptView }) {
         </View>
         <CopyButton label={t("settings.githubApp.copyCode")} text={() => props.prompt.userCode} />
         <Button icon="external" label={t("settings.githubApp.openGitHub")} onPress={() => {
-          copyText(props.prompt.userCode);
+          copyText(props.prompt.userCode, null);
           void openUrl(props.prompt.verificationUri);
         }} />
       </View>

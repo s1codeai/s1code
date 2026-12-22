@@ -1,0 +1,41 @@
+import { t } from "nsh/i18n";
+import { showNotice } from "../ui/TopNotice";
+import type { IconName } from "../ui/icons";
+
+export type CopiedThing =
+  | "address" | "branch" | "command" | "contents" | "details" | "diagnostics" | "link" | "number" | "output" | "path" | "relativePath" | "title";
+
+const copied: Record<CopiedThing, () => string> = {
+  address: () => t("notice.copied.address"),
+  branch: () => t("notice.copied.branch"),
+  command: () => t("notice.copied.command"),
+  contents: () => t("notice.copied.contents"),
+  details: () => t("notice.copied.details"),
+  diagnostics: () => t("notice.copied.diagnostics"),
+  link: () => t("notice.copied.link"),
+  number: () => t("notice.copied.number"),
+  output: () => t("notice.copied.output"),
+  path: () => t("notice.copied.path"),
+  relativePath: () => t("notice.copied.relativePath"),
+  title: () => t("notice.copied.title"),
+};
+
+export function noticeCopied(what: CopiedThing) {
+  showNotice({ kind: "copied", key: "copied", icon: "check", text: copied[what], parts: [{}] });
+}
+
+export function noticeFailed(text: () => string) {
+  showNotice({ kind: "failed", key: "failed", icon: "alert-circle", text, parts: [{}] });
+}
+
+export type Undoable = {
+  key: "done" | "draft" | "queue" | "unlink";
+  icon: IconName;
+  text: (count: number) => string;
+  undo: () => void;
+  gone?: () => void;
+};
+
+export function offerUndo({ key, icon, text, undo, gone }: Undoable) {
+  showNotice({ kind: "undo", key, icon, text, action: () => t("notice.undo"), parts: [{ act: undo, gone }] });
+}

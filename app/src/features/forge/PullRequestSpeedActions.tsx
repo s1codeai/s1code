@@ -12,6 +12,7 @@ import { report } from "../../shared/feedback";
 import { dropRowOverride, forgeRowIdentity, overlayRow, rowOverrides, setRowOverride } from "./listState";
 import { reviewMergeMethod } from "./PullRequestActions";
 import { forgeWritable, reviewWrite } from "./writes";
+import { logShownFailure } from "../../lib/problems";
 
 type Action = Extract<RunActionView["action"], "close" | "merge" | "ready" | "reopen">;
 type Sweep = { origin: string; group: string; point: Point; keys: Set<string>; active: boolean };
@@ -64,7 +65,7 @@ async function perform(row: ForgeEntryView, action: Action) {
     if (!ok) dropRowOverride(key);
     return ok;
   } catch (error) {
-    console.error("Pull request action failed", row.url, error);
+    logShownFailure("Pull request action failed", row.url, error);
     report({ ok: false }, () => t("pr.loadFailed"), slot);
     return false;
   } finally {

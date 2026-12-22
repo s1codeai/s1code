@@ -775,6 +775,7 @@ mirror!(
     QueueAction = ops::QueueAction {
         Edit,
         Remove,
+        Restore,
         Send,
         Steer
     }

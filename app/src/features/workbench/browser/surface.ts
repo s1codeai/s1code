@@ -9,6 +9,7 @@ import type { BrowserMapping, BrowserPoint, BrowserRect, FailureCode } from "../
 import { externalWebLink } from "../../thread/open";
 import { loopbackLink, mappedAddress, portOf } from "./forward";
 import type { BrowserMark } from "./state";
+import { logShownFailure } from "../../../lib/problems";
 
 export type Size = { width: number; height: number };
 export function fit(space: Size, viewport: Size, inset: number): BrowserRect {
@@ -204,7 +205,7 @@ export function browserFeed(pane: BrowserPane) {
         if (valid() && data?.length) return data;
       }
     } catch (error) {
-      if (valid()) console.error("Browser snapshot failed", error);
+      if (valid()) logShownFailure("Browser snapshot failed", error);
     } finally {
       if (valid()) inject("capture", false);
     }

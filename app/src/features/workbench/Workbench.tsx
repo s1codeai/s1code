@@ -172,8 +172,8 @@ function TabMenu(props: { pane: WorkbenchPane }) {
               <MenuItem label={t("workbench.keepOpen")} onSelect={() => pinPane(pane().id)} />
             </If>
             <If when={pane().asset} else={<>
-              <MenuItem label={t("files.copyPath")} onSelect={() => copyText(absolutePath(currentThread(), pane().path))} />
-              <MenuItem label={t("files.copyRelativePath")} onSelect={() => copyText(pane().path)} />
+              <MenuItem label={t("files.copyPath")} onSelect={() => copyText(absolutePath(currentThread(), pane().path), "path")} />
+              <MenuItem label={t("files.copyRelativePath")} onSelect={() => copyText(pane().path, "relativePath")} />
             </>}>
               {(file) => <MenuItem label={t("files.download")} onSelect={() => void downloadFile(file())} />}
             </If>

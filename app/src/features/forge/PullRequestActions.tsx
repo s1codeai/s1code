@@ -9,7 +9,8 @@ import { addToComposer, repairPullRequest } from "./handoff";
 import { openPullRequest } from "../../shared/panes";
 import { openThread } from "../../store/selection";
 import { canManageLinks, canWriteSourceControl, environmentOf, isOnline } from "../../store/session";
-import { markPullRequestReady, mergePullRequest, preferredMergeMethod, unlinkPullRequest, watchPullRequest } from "../../store/threads";
+import { markPullRequestReady, mergePullRequest, preferredMergeMethod, watchPullRequest } from "../../store/threads";
+import { unlinkPullWithUndo } from "../thread/unlink";
 import type { ForgeTargetView, PullRequestActionOutcome, PullRequestMergeMethod, PullRequestPanelStackView, PullRequestPanelView, PullRequestView, StackPinView, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { IconButton } from "../../ui/IconButton";
@@ -256,7 +257,7 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
     addToComposer(props.thread, props.pr.url, props.pr.number, message);
   };
   const unlink = task(async () => {
-    if (linked() && canManageLinks(props.thread)) await reportAsync(unlinkPullRequest(props.thread, props.pr));
+    if (linked() && canManageLinks(props.thread)) await unlinkPullWithUndo(props.thread, props.pr);
   });
 
   return {

@@ -2,22 +2,22 @@ import { computed, openUrl, Scroll, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { progressiveResource } from "../../lib/snapshot";
 import { task } from "../../lib/reactive";
-import { copyText, report, reportAsync } from "../../shared/feedback";
+import { copyText } from "../../shared/feedback";
 import { openIssue, openPullRequest } from "../../shared/panes";
 import { canManageLinks, isOnline, threadKey } from "../../store/session";
 import { recentIssue, recentPullRequest } from "../../store/forge";
-import { loadIssue, loadPullRequestPanel, unlinkIssue, unlinkPullRequest } from "../../store/threads";
+import { loadIssue, loadPullRequestPanel } from "../../store/threads";
 import type { IssueLoad, PullRequestPanelLoad, PullRequestPanelView, PullRequestView, ThreadIssueView, ThreadView } from "../../store/types";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
 import { RefreshButton } from "../../ui/RefreshButton";
-import { pressedSlot } from "../../ui/failure";
 import { scrollbarTheme } from "../../ui/scrollbar";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { issueError, showIssues } from "../thread/Issues";
 import { showPullRequests } from "../thread/PullRequests";
+import { unlinkIssueWithUndo, unlinkPullWithUndo } from "../thread/unlink";
 import { PullRequestWatchItem } from "../forge/PullRequestActions";
 import { hidesPanel } from "../forge/pullRequestReads";
 import { failureMessage, pausedUntil } from "../forge/failures";
@@ -64,14 +64,8 @@ function linkMenu(props: { thread: ThreadView; link: Link; closed?: boolean }) {
   const pr = "number" in props.link ? props.link : null;
   const unlink = task(async () => {
     if (!canManageLinks(props.thread)) return;
-    if (issue) {
-      const slot = pressedSlot();
-      const result = await unlinkIssue(props.thread, issue).catch(() => ({ error: "failed" as const }));
-      const error = result.error;
-      if (error) report({ ok: false }, () => issueError(error), slot);
-    } else if (pr) {
-      await reportAsync(unlinkPullRequest(props.thread, pr));
-    }
+    if (issue) await unlinkIssueWithUndo(props.thread, issue);
+    else if (pr) await unlinkPullWithUndo(props.thread, pr);
   });
   const unlinkLabel = () => {
     if (issue) return t("issue.unlink");
@@ -85,7 +79,7 @@ function linkMenu(props: { thread: ThreadView; link: Link; closed?: boolean }) {
       <>
         <If when={sourceOf(props.link)}>{(source) => <MenuNote text={source()} />}</If>
         <MenuItem label={t("pr.openOnGitHub")} icon="external" onSelect={() => void openUrl(props.link.url)} />
-        <MenuItem label={issue ? t("issue.copyLink") : t("pr.copyLink")} icon="copy" onSelect={() => copyText(props.link.url)} />
+        <MenuItem label={issue ? t("issue.copyLink") : t("pr.copyLink")} icon="copy" onSelect={() => copyText(props.link.url, "link")} />
         <If when={pr}>
           {(link) => <PullRequestWatchItem thread={props.thread} pr={link()} closed={props.closed === true} />}
         </If>

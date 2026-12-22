@@ -2759,6 +2759,10 @@ impl Client {
         actions::done(result)
     }
 
+    pub fn supports_queue_restore(env_id: String) -> bool {
+        actions::capabilities(&env_id).queue_restore
+    }
+
     pub fn supports_browser(env_id: String) -> bool {
         actions::capabilities(&env_id).agent_browser
     }

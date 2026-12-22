@@ -10,7 +10,8 @@ import { Button } from "../../ui/Button";
 import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
 import { Terminal } from "../../ui/Terminal";
 import { Txt } from "../../ui/Txt";
-import { copyFailed, copyText } from "../../shared/feedback";
+import { copyText } from "../../shared/feedback";
+import { noticeFailed } from "../../shared/notices";
 import { SelectionMenu, selectionActions } from "./SelectionMenu";
 import { terminalRecord, type SelectionRecord } from "./selection";
 import { trackSelection } from "./selectionState";
@@ -123,7 +124,7 @@ export function TerminalPanel(props: { envId: string; threadId: string; pane: Te
   };
 
   const copyAll = () => {
-    feed.view()?.text().then(copyText).catch(copyFailed);
+    feed.view()?.text().then((text) => copyText(text, "output")).catch(() => noticeFailed(() => t("notice.copyFailed")));
   };
 
   const paste = () => {
@@ -131,7 +132,7 @@ export function TerminalPanel(props: { envId: string; threadId: string; pane: Te
       .then((text) => {
         if (text) send(text);
       })
-      .catch((error: unknown) => console.error("Could not paste into the terminal", terminalId(), error));
+      .catch(() => noticeFailed(() => t("notice.pasteFailed")));
   };
 
   const clear = () => {

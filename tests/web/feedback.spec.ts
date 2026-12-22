@@ -91,6 +91,24 @@ test("editing after a truncated draft snapshot leaves the original storage intac
   expect(await page.evaluate((key) => localStorage.getItem(key), draftsKey)).toBe("{");
 });
 
+test("a failure nobody asked about shows once and hands over its details", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByTestId("conversation")).toBeVisible();
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => { throw new DOMException("Storage full", "QuotaExceededError"); };
+  });
+  const toggle = page.getByTestId("toggle-sidebar").filter({ visible: true });
+  await toggle.click();
+  const notice = page.getByTestId("notice");
+  await expect(notice).toContainText("Something went wrong in the background");
+  await page.getByTestId("notice-action").click();
+  await expect(notice).toContainText("Details copied");
+  await expect(notice).toHaveCount(0);
+  await toggle.click();
+  await expect(page.getByTestId("sidebar")).toBeVisible();
+  await expect(notice).toHaveCount(0);
+});
+
 test("About copies diagnostics in place without a runtime error", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));

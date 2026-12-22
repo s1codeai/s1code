@@ -7,6 +7,7 @@ import { trackSettling } from "./settling";
 import { trackDone } from "./done";
 import { shortcuts } from "../../shared/shortcuts";
 import { columnWidth, composerGutter, isNarrow, isWide, readingPane } from "../../ui/layout";
+import { NoticeHost } from "../../ui/TopNotice";
 import { Sheet } from "../../ui/Sheet";
 import { LeadingSplit, Split } from "../../ui/Split";
 import { dismissReviewConfirmationOnPointer } from "../forge/confirmation";
@@ -85,6 +86,7 @@ function Main(props: { covered?: boolean }) {
       class={`relative h-full min-w-0 flex-1 flex-col bg-background ${readingPane}`}
       onLayout={({ bounds }) => width.set(bounds.size.width)}
     >
+      <NoticeHost />
       <ThreadResults>
         <If when={hasThread() || !computerOff()} else={<ComputerOff />}>
           <MainTitleBar besideWorkbench>
@@ -312,6 +314,7 @@ function Content() {
           </If>
         }
       />
+      <If when={maximized() || overlay() === "full"}><NoticeHost /></If>
       <If when={!isNarrow() ? floatingPane() : null}>{(pane) => <FloatingBrowser pane={pane()} />}</If>
     </View>
   );

@@ -58,10 +58,13 @@ async function onlyThreeChats(page: Page) {
     const row = rows.get(params.thread_id)!;
     send({ id, ok: true, result: { ...row, organization: { settled_override: "settled", settled_at: Date.now() } } });
   };
+  const acceptOpen = ({ id, params }: Held) => {
+    send({ id, ok: true, result: { ...rows.get(params.thread_id)!, organization: {} } });
+  };
   const refuse = ({ id, params }: Held) => {
     send({ id, ok: false, error: { code: "settle_blocked", params: { thread_id: params.thread_id, reason: "queued_message" } } });
   };
-  return { next, accept, refuse };
+  return { next, accept, acceptOpen, refuse };
 }
 
 test("done moves on before the daemon answers and comes back when refused", async ({ page }) => {
@@ -107,4 +110,31 @@ test("done moves on before the daemon answers and comes back when refused", asyn
   daemon.accept(await daemon.next());
   await expect(page.getByTestId("new-thread")).toBeVisible();
   await expect(page.getByTestId("done-toggle-count")).toHaveText("3");
+});
+
+test("undo puts every chat just marked done back and returns to the one that was open", async ({ page }) => {
+  const daemon = await onlyThreeChats(page);
+  await page.goto("/");
+  const row = (id: string) => page.getByTestId("sidebar").getByTestId(`thread-${id}`).filter({ visible: true });
+  const title = page.getByTestId("thread-title");
+  const notice = page.getByTestId("notice");
+  const markDone = async (id: string) => {
+    await row(id).hover();
+    await page.getByTestId(`thread-archive-${id}`).click();
+    daemon.accept(await daemon.next());
+  };
+  await row("thr_done_c").click();
+  await expect(title).toHaveAccessibleName("Newest open chat");
+  await markDone("thr_done_a");
+  await expect(notice).toContainText("Marked “Oldest open chat” as done");
+  await markDone("thr_done_c");
+  await expect(notice).toHaveCount(1);
+  await expect(notice).toContainText("Marked 2 chats as done");
+  await expect(title).toHaveAccessibleName("Middle open chat");
+  await page.getByTestId("notice-action").click();
+  await expect(notice).toHaveCount(0);
+  for (let count = 0; count < 2; count++) daemon.acceptOpen(await daemon.next());
+  await expect(row("thr_done_a")).toBeVisible();
+  await expect(row("thr_done_c")).toHaveAttribute("aria-selected", "true");
+  await expect(title).toHaveAccessibleName("Newest open chat");
 });

@@ -1,4 +1,4 @@
-import { signal, View } from "nsh";
+import { cleanup, signal, View } from "nsh";
 import { Icon } from "./Icon";
 import { Tip } from "./Tip";
 
@@ -6,16 +6,20 @@ export type FailureSlot = {
   text: () => string | undefined;
   show: (text: () => string) => void;
   clear: () => void;
+  live: () => boolean;
 };
 
 let pressed: FailureSlot | null = null;
 
 export function failureSlot(): FailureSlot {
   const shown = signal<{ text: () => string } | null>(null);
+  let live = true;
+  cleanup(() => (live = false));
   return {
     text: () => shown()?.text(),
     show: (text) => shown.set({ text }),
     clear: () => shown.set(null),
+    live: () => live,
   };
 }
 

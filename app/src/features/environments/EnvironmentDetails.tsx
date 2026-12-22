@@ -72,7 +72,7 @@ function RouteLine(props: { env: EnvironmentView; route: RouteView; index: numbe
         trigger={<MenuIconTrigger icon="more" size={24} iconSize={14} label={t("remote.route.menu")} testID={`env-route-menu-${props.route.id}`} />}>
         <MenuItem label={t("remote.route.moveUp")} disabled={props.index === 0} onSelect={() => moveRoute(props.env, props.route, -1)} />
         <MenuItem label={t("remote.route.moveDown")} disabled={props.index === props.env.routes.length - 1} onSelect={() => moveRoute(props.env, props.route, 1)} />
-        <MenuItem label={t("remote.route.copy")} icon="copy" onSelect={() => copyText(props.route.origin)} testID={`env-route-copy-${props.route.id}`} />
+        <MenuItem label={t("remote.route.copy")} icon="copy" onSelect={() => copyText(props.route.origin, "address")} testID={`env-route-copy-${props.route.id}`} />
         <MenuSeparator />
         <MenuItem
           label={t("remote.route.remove")}

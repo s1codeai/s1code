@@ -39,7 +39,7 @@ import { ComposerBar } from "../composer/ComposerBar";
 import { draftsChip } from "../composer/noticeChips";
 import { supportedMode } from "../composer/permission";
 import { ModelPicker } from "../composer/ModelPicker";
-import { reportAsync } from "../../shared/feedback";
+import { inBackground, reportAsync } from "../../shared/feedback";
 import { ContextToggle } from "../../ui/ContextToggle";
 import { addProjectIn } from "./actions";
 import { initializeGit, type GitInitTarget } from "../workbench/git";
@@ -297,7 +297,7 @@ function Compose() {
     const optionsOnly = previous?.agentId === selection.agentId && previous.modelId === selection.modelId;
     modelChoice.set({ target: draftTarget(), revision: newDraftRevision(), selection });
     clearDraftAgent();
-    reportAsync(rememberModel(selection, optionsOnly, chosenEnv()));
+    inBackground("Could not remember the chosen model", rememberModel(selection, optionsOnly, chosenEnv()));
   };
   const notices = (): NoticeChip[] => {
     const project = chosenProject();

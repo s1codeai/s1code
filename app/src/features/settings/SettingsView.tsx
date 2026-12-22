@@ -45,6 +45,7 @@ import {
 } from "./navigation";
 import { settingText, type SettingEntry, type SettingsLocale } from "./rows";
 import { scrollbarTheme } from "../../ui/scrollbar";
+import { NoticeHost } from "../../ui/TopNotice";
 
 type Group = "app" | "agents" | "code" | "connections" | "more";
 
@@ -250,7 +251,8 @@ function Content() {
     if (!targetRow()) scroll?.scrollTo({ y: 0, animated: false });
   });
   return (
-    <View class="h-full min-w-0 flex-1 flex-col bg-background">
+    <View class="relative h-full min-w-0 flex-1 flex-col bg-background">
+      <NoticeHost />
       <TitleBar left={isNarrow()} right>
         <If when={isNarrow()}>
           <IconButton icon="arrow-left" label={t("settings.back")} onPress={backToSettingsNav} testID="settings-narrow-back" />

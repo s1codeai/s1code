@@ -6,10 +6,11 @@ import { t } from "nsh/i18n";
 import { openThread } from "../../store/selection";
 import { DraftImageThread } from "../../store/images";
 import { modelName } from "../../store/models";
-import { composerDrafts, plainContextText, updateQueued } from "../../store/threads";
+import { canRestoreQueued, composerDrafts, plainContextText, updateQueued } from "../../store/threads";
 import { agentOf, isOnline } from "../../store/session";
 import { failureText } from "../../shared/failures";
-import { report } from "../../shared/feedback";
+import { report, reportAsync } from "../../shared/feedback";
+import { offerUndo } from "../../shared/notices";
 import { pressedSlot } from "../../ui/failure";
 import { TextField } from "../../ui/TextField";
 import { RichEditor } from "../../ui/RichEditor";
@@ -329,8 +330,14 @@ export function QueuedBubble(props: { itemId: string }) {
     if (!target || !online()) return;
     const slot = pressedSlot();
     const result = await updateQueued(target, itemId, action, action === "edit" ? edit() : undefined).catch(() => ({ ok: false }));
-    if (!result.ok) report(result, failureText, slot);
-    else if (props.itemId === itemId) edit.set(undefined);
+    if (!result.ok) return report(result, failureText, slot);
+    if (props.itemId === itemId) edit.set(undefined);
+    if (action === "remove" && canRestoreQueued(target.envId)) offerUndo({
+      key: "queue",
+      icon: "trash",
+      text: (count) => count > 1 ? t("notice.queue.many", { count }) : t("notice.queue.one"),
+      undo: () => void reportAsync(updateQueued(target, itemId, "restore")),
+    });
   });
   const invalid = () => {
     const text = edit()?.trim() ?? "";

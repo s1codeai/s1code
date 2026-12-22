@@ -186,8 +186,16 @@ test("editing, removing and inserting queued bubbles leaves the next draft alone
     await expect(queue.filter({ hasText: text })).toHaveCount(1);
   }
   await editor.fill("Unrelated draft");
-  await queue.last().hover();
-  await queue.last().getByTestId("queue-remove").click();
+  const bubble = (text: string) => queue.filter({ hasText: text });
+  const top = async (text: string) => (await bubble(text).boundingBox())!.y;
+  await bubble("Keep this").hover();
+  await bubble("Keep this").getByTestId("queue-remove").click();
+  await expect(bubble("Keep this")).toHaveCount(0);
+  await id("notice-action").click();
+  await expect(bubble("Keep this")).toHaveCount(1);
+  await expect.poll(async () => await top("Keep this") < await top("Remove this")).toBe(true);
+  await bubble("Remove this").hover();
+  await bubble("Remove this").getByTestId("queue-remove").click();
   await expect(queue).toHaveCount(1);
   await queue.hover();
   await queue.getByTestId("queue-edit").click();

@@ -6,6 +6,7 @@ import type { ThreadView, GitSummaryView } from "../../store/types";
 import { gitSummary, refreshGitStatus, vcsInit } from "../../store/workbench";
 import { canWriteSourceControl, isOnline, isScratchThread, rootOf, threadKey } from "../../store/session";
 import { windowFocused } from "../../lib/windowFocus";
+import { logProblem } from "../../lib/problems";
 
 const summaries = signal<Map<string, { checkout: string; view: GitSummaryView }>>(new Map());
 const revisions = signal(0);
@@ -72,7 +73,7 @@ export function refreshGit(thread: ThreadView | undefined = currentThread()) {
       summaries.update((current) => new Map(current).set(threadKey(thread), { checkout, view }));
       revisions.update((value) => value + 1);
     })
-    .catch((error: unknown) => console.error("Failed to refresh Git summary", threadKey(thread), error));
+    .catch((error: unknown) => logProblem("Failed to refresh Git summary", threadKey(thread), error));
 }
 
 export function refreshGitState(thread: ThreadView | undefined = currentThread()) {

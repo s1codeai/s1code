@@ -2,7 +2,7 @@ import { Image, resource, Scroll, signal, Video, View, type JSX, type ViewRef } 
 import { t } from "nsh/i18n";
 import { desktopText } from "../../i18n/locale";
 import { task } from "../../lib/reactive";
-import { copyText, reportAsync } from "../../shared/feedback";
+import { copyFeedback, reportAsync } from "../../shared/feedback";
 import { browserPane, openAssetPanel, openFileInWorkbench, putBrowserPane, workbenchPanes } from "../../shared/panes";
 import { assetResource, fileAction, fileKey, fileKind, type FileSubject } from "../../store/assets";
 import { nativeBrowser } from "../../store/browser";
@@ -184,7 +184,7 @@ export function AssetPanel(props: { subject: FileSubject; source?: boolean }) {
         <DownloadButton subject={props.subject} testID="file-download" />
       </PanelBar>
       <View class="relative min-h-0 flex-1" testID="file-viewer">
-        <ResultPane scope={fileKey(props.subject)} copy={copyText}>
+        <ResultPane scope={fileKey(props.subject)} copier={copyFeedback}>
           <FilePreview subject={props.subject} source={props.source} />
         </ResultPane>
       </View>

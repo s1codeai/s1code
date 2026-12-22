@@ -81,9 +81,23 @@ test("back returns to the unsent chat that was left", async ({ page }) => {
   await expect(rows(page)).toHaveAttribute("aria-selected", "true");
 });
 
-test("a discarded draft leaves for good from its row and from its menu", async ({ page }) => {
+test("a discarded draft comes back with undo, and leaves for good once the notice is gone", async ({ page }) => {
   await write(page, "Maybe not");
   await selectSeededThread(page);
+  await rows(page).hover();
+  await page.getByTestId("draft-discard").click();
+  await expect(rows(page)).toHaveCount(0);
+  await expect(page.getByTestId("notice")).toContainText("Discarded “Maybe not”");
+  await page.getByTestId("notice-action").click();
+  await expect(page.getByTestId("notice")).toHaveCount(0);
+  await expect(rows(page)).toContainText("Maybe not");
+  await rows(page).click();
+  await expect(input(page)).toContainText("Maybe not");
+  await rows(page).hover();
+  await page.getByTestId("draft-discard").click();
+  await expect(input(page)).toContainText("Describe a task for the agent");
+  await page.getByTestId("notice-action").click();
+  await expect(input(page)).toContainText("Maybe not");
   await rows(page).hover();
   await page.getByTestId("draft-discard").click();
   await expect(rows(page)).toHaveCount(0);

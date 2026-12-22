@@ -4,6 +4,7 @@ import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { floating, focusRing, pressScale } from "./styles";
 import { Txt } from "./Txt";
+import { DialogNotices } from "./TopNotice";
 
 export type { CommandEntry, CommandGroup, CommandItem };
 
@@ -101,6 +102,7 @@ export function CommandPalette(props: CommandPaletteProps) {
         backdropClass="bg-scrim"
       >
         {body}
+        <If when={props.open}><DialogNotices /></If>
       </BaseDialog>
     }>
       <View testID={props.testID}>{body}</View>

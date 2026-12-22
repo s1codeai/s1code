@@ -1361,7 +1361,29 @@ const HOMES: &[Home] = &[
         extensions: TSX,
         code: Code::All,
         homes: &[],
-        fix: "the app has no toasts: `report` puts the failure on the pressed control, `confirmAndRun` keeps it in the dialog, a row or chip shows lasting state",
+        fix: "use `copyText`, `report` or `offerUndo`; app/src/ui/TopNotice.tsx draws the one notice they share",
+    },
+    Home {
+        name: "top-notice",
+        pattern: r"\bshowNotice\(",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &[
+            "app/src/ui/TopNotice.tsx",
+            "app/src/shared/notices.ts",
+            "app/src/shared/feedback.ts",
+        ],
+        fix: "a notice is only for something the user just did that left no trace: use `copyText`, `report` or `offerUndo`",
+    },
+    Home {
+        name: "failure-log",
+        pattern: r"\bconsole\.error\(",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/lib/problems.ts"],
+        fix: "use `logProblem` for a background failure nobody sees, or `logShownFailure` when the screen already shows it",
     },
     Home {
         name: "failure-slot",
@@ -1809,6 +1831,16 @@ mod tests {
                 "no-toast",
                 "import { Toast, ToastManager } from \"nsh/base\";",
                 "import { Button as BaseButton } from \"nsh/base\";",
+            ),
+            (
+                "top-notice",
+                "showNotice({ kind: \"copied\" })",
+                "offerUndo({ key: \"done\" })",
+            ),
+            (
+                "failure-log",
+                "console.error(\"Could not save\", error)",
+                "logProblem(\"Could not save\", error)",
             ),
             (
                 "failure-slot",

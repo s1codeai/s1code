@@ -129,7 +129,7 @@ export function Toolbar(props: Props) {
           {(asset) => <MenuItem icon="code" label={t("files.showSource")} onSelect={() => openAssetPanel(asset(), true)} />}
         </If>
         <MenuItem label={t("browser.externalOpen")} icon="external" disabled={!external()} testID="browser-external" onSelect={() => void openExternal(url(), feed.pane)} />
-        <MenuItem label={t("browser.copy")} icon="copy" disabled={empty()} testID="browser-copy-url" onSelect={() => copyText(url())} />
+        <MenuItem label={t("browser.copy")} icon="copy" disabled={empty()} testID="browser-copy-url" onSelect={() => copyText(url(), "link")} />
         <MenuSeparator />
         <If when={nativeSnapshots}>
           <MenuItem label={t("browser.hardReload")} icon="refresh" disabled={editing() || empty()}

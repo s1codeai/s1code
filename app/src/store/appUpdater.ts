@@ -19,6 +19,7 @@ import {
   type UpdateRunView,
 } from "s1-native";
 import { json, readStored, writeStored, writeStoredInBackground } from "../lib/persisted";
+import { logProblem } from "../lib/problems";
 
 const REPOSITORY = "s1codeai/s1code";
 const UPGRADE_MARKER_KEY = "app-upgrade-target";
@@ -306,7 +307,7 @@ export async function initAppUpdater(savedChannel: UpdateChannel | null, upgrade
     }
     if (desktopNotApplied !== (blocked || undefined)) {
       await writeStored(DESKTOP_NOT_APPLIED_KEY, desktopNotApplied ?? "").catch((error: unknown) => {
-        console.error("Could not persist the remote desktop update outcome", error);
+        logProblem("Could not persist the remote desktop update outcome", error);
       });
     }
     writeStoredInBackground(UPGRADE_MARKER_KEY, "");

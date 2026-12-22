@@ -15,6 +15,7 @@ import { TitleBar } from "../../ui/TitleBar";
 import { Sheet } from "../../ui/Sheet";
 
 import { MainTitleBar } from "../shell/Chrome";
+import { NoticeHost } from "../../ui/TopNotice";
 import { openExternal } from "../workbench/browser/forward";
 import { leaveForgePage, openForgePage } from "../shell/navigation";
 import { pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
@@ -240,6 +241,7 @@ export function ReviewPage(props: { kind: ForgeListKind }) {
   </View>;
 
   return <View class="relative h-full min-w-0 flex-1 bg-background" testID="review-page">
+    <NoticeHost />
     <If when={isWide() || expanded()} else={
       <>
         {list()}

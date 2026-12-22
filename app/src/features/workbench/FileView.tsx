@@ -16,7 +16,7 @@ import { PanelNote } from "../../ui/PanelBar";
 import { SkeletonBar } from "../../ui/Skeleton";
 import { Txt } from "../../ui/Txt";
 import { threadImageResolver } from "../thread/images";
-import { copyText } from "../../shared/feedback";
+import { copyFeedback, copyText } from "../../shared/feedback";
 import { fileLineTarget } from "../../shared/panes";
 import { canOpenEditor, openInEditor, hasFileManager } from "./editors";
 import { fileWrap, isMarkdown, markdownRendered, type FileDoc } from "./files";
@@ -85,10 +85,10 @@ export function FileActions(props: { path: string; doc: FileDoc }) {
         </If>
         <MenuItem label={t("files.wrap")} checkable checked={fileWrap()} testID="file-wrap" onSelect={() => fileWrap.set(!fileWrap())} />
         <MenuSeparator />
-        <MenuItem label={t("files.copyContents")} disabled={!readable()} testID="file-copy" onSelect={() => copyText(props.doc.view()?.text ?? "")} />
-        <MenuItem label={t("files.copyPath")} onSelect={() => copyText(absolutePath(currentThread(), props.path))} />
+        <MenuItem label={t("files.copyContents")} disabled={!readable()} testID="file-copy" onSelect={() => copyText(props.doc.view()?.text ?? "", "contents")} />
+        <MenuItem label={t("files.copyPath")} onSelect={() => copyText(absolutePath(currentThread(), props.path), "path")} />
         <If when={!isHostPath(props.path)}>
-          <MenuItem label={t("files.copyRelativePath")} onSelect={() => copyText(props.path)} />
+          <MenuItem label={t("files.copyRelativePath")} onSelect={() => copyText(props.path, "relativePath")} />
         </If>
         <MenuSeparator />
         <SelectionMenu record={() => props.doc.selection() ?? mentionRecord(props.path)} testID="file" />
@@ -157,7 +157,7 @@ export function FileBody(props: { path: string; doc: FileDoc }) {
   return (
     <View testID="file-viewer" class="relative min-h-0 flex-1 flex-col">
       <If when={preview()} else={<TextFileBody path={props.path} doc={props.doc} />}>
-        <ResultPane scope={JSON.stringify(subject())} copy={copyText}>
+        <ResultPane scope={JSON.stringify(subject())} copier={copyFeedback}>
           <FilePreview subject={subject()} binary={props.doc.view()?.binary} />
         </ResultPane>
       </If>
@@ -212,7 +212,7 @@ function TextFileBody(props: { path: string; doc: FileDoc }) {
                 />
               }
             >
-              <ResultPane scope={JSON.stringify([currentEnvId(), currentThreadId(), props.path])} copy={copyText}>
+              <ResultPane scope={JSON.stringify([currentEnvId(), currentThreadId(), props.path])} copier={copyFeedback}>
                 <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 flex-1" contentClass="px-5 py-4" testID="file-markdown">
                   <Markdown windowed text={value().text} resolveImage={threadImageResolver(currentEnvId(), currentThreadId(), props.path.split("/").slice(0, -1).join("/"))} />
                 </Scroll>

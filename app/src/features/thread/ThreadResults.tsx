@@ -1,7 +1,7 @@
 import { signal, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { appendDraftContext, requestDraftFocus } from "../../shared/drafts";
-import { copyText, report } from "../../shared/feedback";
+import { copyFeedback, report } from "../../shared/feedback";
 import { isOnline, projectOf, threadKey } from "../../store/session";
 import type { ThreadRef } from "../../store/types";
 import { composerDrafts } from "../../store/threads";
@@ -76,7 +76,7 @@ export function ThreadResults(props: { children: JSX.Element }) {
     appendQuote(target, { itemId, title, value, format });
   };
   return (
-    <ResultPane scope={key()} copy={copyText} quote={quotable() ? quote : undefined}>
+    <ResultPane scope={key()} copier={copyFeedback} quote={quotable() ? quote : undefined}>
       <ResultJump.Provider value={destination}>
         <ThreadCatalog.Provider value={catalog}>{props.children}</ThreadCatalog.Provider>
       </ResultJump.Provider>

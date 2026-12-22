@@ -1,5 +1,6 @@
 import { signal, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
+import { logShownFailure } from "../lib/problems";
 import type { ActionResult } from "../store/types";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
@@ -43,7 +44,7 @@ export async function confirmAndRunIf(enabled: boolean, request: ConfirmRequest,
   if (enabled) return confirmAndRun(request, run, wording);
   const slot = pressedSlot();
   const result = await run("accept").catch((error: unknown): ActionResult => {
-    console.error("Action failed", error);
+    logShownFailure("Action failed", error);
     return { ok: false };
   });
   report(result, wording, slot);
@@ -82,11 +83,11 @@ async function decide(choice: Decision) {
   refusal.set(null);
   running.set(choice);
   const result = await current.run(choice).catch((error: unknown): ActionResult => {
-    console.error("Confirmed action failed", error);
+    logShownFailure("Confirmed action failed", error);
     return { ok: false };
   });
   if (pending() !== current) {
-    if (!result.ok) console.error("Confirmed action failed after its dialog closed", result.code ?? "unknown", result.detail ?? "");
+    report(result, current.wording, null);
     return;
   }
   if (result.ok) return settle(choice);

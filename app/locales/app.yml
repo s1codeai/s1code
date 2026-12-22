@@ -1045,6 +1045,114 @@ toast.copied:
   en: "Copied"
   zh-CN: "已复制"
 
+notice.undo:
+  en: "Undo"
+  zh-CN: "撤销"
+
+notice.copyDetails:
+  en: "Copy details"
+  zh-CN: "复制详情"
+
+notice.copyFailed:
+  en: "Couldn't copy. Try again."
+  zh-CN: "没能复制，请再试一次"
+
+notice.pasteFailed:
+  en: "Couldn't paste. Try again."
+  zh-CN: "没能粘贴，请再试一次"
+
+notice.revealFailed:
+  en: "Couldn't show this file. It may have moved."
+  zh-CN: "无法显示这个文件，它可能已被移走"
+
+notice.problem.one:
+  en: "Something went wrong in the background"
+  zh-CN: "后台有 1 项操作没有成功"
+
+notice.problem.other:
+  en: "%{count} things went wrong in the background"
+  zh-CN: "后台有 %{count} 项操作没有成功"
+
+notice.done.one:
+  en: "Marked “%{title}” as done"
+  zh-CN: "已完成「%{title}」"
+
+notice.done.many:
+  en: "Marked %{count} chats as done"
+  zh-CN: "已完成 %{count} 个对话"
+
+notice.draft.one:
+  en: "Discarded “%{title}”"
+  zh-CN: "已丢弃草稿「%{title}」"
+
+notice.draft.many:
+  en: "Discarded %{count} drafts"
+  zh-CN: "已丢弃 %{count} 份草稿"
+
+notice.queue.one:
+  en: "Queued message removed"
+  zh-CN: "已移除待发消息"
+
+notice.queue.many:
+  en: "%{count} queued messages removed"
+  zh-CN: "已移除 %{count} 条待发消息"
+
+notice.unlinked.one:
+  en: "Unlinked %{item}"
+  zh-CN: "已取消关联 %{item}"
+
+notice.unlinked.many:
+  en: "Unlinked %{count} items"
+  zh-CN: "已取消关联 %{count} 项"
+
+notice.copied.address:
+  en: "Address copied"
+  zh-CN: "已复制地址"
+
+notice.copied.branch:
+  en: "Branch name copied"
+  zh-CN: "已复制分支名"
+
+notice.copied.command:
+  en: "Command copied"
+  zh-CN: "已复制命令"
+
+notice.copied.contents:
+  en: "File contents copied"
+  zh-CN: "已复制文件内容"
+
+notice.copied.details:
+  en: "Details copied"
+  zh-CN: "已复制详情"
+
+notice.copied.diagnostics:
+  en: "Diagnostics copied"
+  zh-CN: "已复制诊断信息"
+
+notice.copied.link:
+  en: "Link copied"
+  zh-CN: "已复制链接"
+
+notice.copied.number:
+  en: "Number copied"
+  zh-CN: "已复制编号"
+
+notice.copied.output:
+  en: "Terminal output copied"
+  zh-CN: "已复制终端输出"
+
+notice.copied.path:
+  en: "Path copied"
+  zh-CN: "已复制路径"
+
+notice.copied.relativePath:
+  en: "Relative path copied"
+  zh-CN: "已复制相对路径"
+
+notice.copied.title:
+  en: "Title copied"
+  zh-CN: "已复制标题"
+
 failure.permissionNotPending:
   en: "This approval was already answered"
   zh-CN: "这条审批已经处理过了"

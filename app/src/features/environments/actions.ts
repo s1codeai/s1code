@@ -105,7 +105,7 @@ export function copyDiagnostics(env: EnvironmentView) {
       signInRefused: route.signInRefused,
       lastOutcome: route.lastOutcome ?? null,
     })),
-  }, null, 2));
+  }, null, 2), "diagnostics");
 }
 
 export function togglePinned(env: EnvironmentView) {

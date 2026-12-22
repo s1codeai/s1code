@@ -9,7 +9,7 @@ import { openTerminal, pendingTerminalInput, terminalClose, terminalList } from 
 import { forkThread } from "../../store/workbench";
 import { askChoice, askConfirm } from "../../shared/confirm";
 import { failureText } from "../../shared/failures";
-import { report, reportAsync } from "../../shared/feedback";
+import { inBackground, report, reportAsync } from "../../shared/feedback";
 import { pressedSlot } from "../../ui/failure";
 import {
   activeWorkbenchPane,
@@ -94,6 +94,7 @@ export function launcherBlocked(kind: LauncherKind): string | null {
   return null;
 }
 
+const unusedSide = "Could not remove an unused side chat";
 const closingTerminals = new Set<string>();
 
 async function launchTerminal(thread: ThreadView, mode: "recent" | "new" | Extract<WorkbenchPane, { kind: "terminal" }>) {
@@ -110,7 +111,7 @@ async function launchTerminal(thread: ThreadView, mode: "recent" | "new" | Extra
   const attach = (id: string) => {
     if (!opening.finish(terminalPane(id))) return false;
     const sent = input.flush(id);
-    if (sent) void reportAsync(sent);
+    if (sent) inBackground("Could not send the terminal its first input", sent);
     return true;
   };
   if (mode === "recent") {
@@ -131,7 +132,7 @@ async function launchTerminal(thread: ThreadView, mode: "recent" | "new" | Extra
     if (opening.finish(previous)) report({ ok: false, code: summary.error ?? "internal" }, failureText, slot);
     return;
   }
-  if (!attach(summary.terminalId)) void reportAsync(terminalClose(summary.terminalId, thread.envId));
+  if (!attach(summary.terminalId)) inBackground("Could not close an unused terminal", terminalClose(summary.terminalId, thread.envId));
 }
 
 export const openRecentTerminal = (thread: ThreadView) => launchTerminal(thread, "recent");
@@ -205,7 +206,7 @@ async function startSideChat(thread: ThreadView, intent: "draft" | "question" = 
   if (!opening.present() && intent === "draft") {
     setDraft(draftKey, "");
     const side = threadOf(threadId, envId);
-    if (side && emptySideChat(side) && threadKey(side) !== workbenchOwner()) void reportAsync(discardUnusedSide(side));
+    if (side && emptySideChat(side) && threadKey(side) !== workbenchOwner()) inBackground(unusedSide, discardUnusedSide(side));
     return;
   }
   batch(() => {
@@ -289,7 +290,7 @@ function emptySideChat(thread: ThreadView) {
 export function discardEmptySideChat(thread: ThreadView): boolean {
   if (!emptySideChat(thread) || draftOf(thread).trim() || draftAttachments(threadDraftKey(thread)).length) return false;
   setDraft(thread, "");
-  void reportAsync(discardUnusedSide(thread));
+  inBackground(unusedSide, discardUnusedSide(thread));
   return true;
 }
 
@@ -364,7 +365,7 @@ async function closePanes(targets: WorkbenchPane[]) {
     if (!side || !emptySideChat(side)) continue;
     forgetPane(pane.id);
     setDraft(side, "");
-    void reportAsync(discardUnusedSide(side));
+    inBackground(unusedSide, discardUnusedSide(side));
   }
   if (thread) await releaseTerminals(thread, targets.flatMap((pane) => pane.kind === "terminal" ? [pane] : []), restore);
 }

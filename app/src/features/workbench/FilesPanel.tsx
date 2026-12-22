@@ -51,8 +51,8 @@ function FileMenu(props: { thread: ThreadView; path: string; dir: boolean }) {
       <If when={canOpenEditor(props.thread)}>
         <MenuSeparator />
       </If>
-      <MenuItem label={t("files.copyPath")} onSelect={() => copyText(absolutePath(props.thread, props.path))} />
-      <MenuItem label={t("files.copyRelativePath")} onSelect={() => copyText(props.path)} />
+      <MenuItem label={t("files.copyPath")} onSelect={() => copyText(absolutePath(props.thread, props.path), "path")} />
+      <MenuItem label={t("files.copyRelativePath")} onSelect={() => copyText(props.path, "relativePath")} />
       <MenuSeparator />
       <SelectionMenu record={() => mentionRecord(props.path)} testID="file-tree" />
     </>

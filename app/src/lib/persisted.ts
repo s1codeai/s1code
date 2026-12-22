@@ -1,4 +1,5 @@
 import { signal, Storage, untracked, type Signal } from "nsh";
+import { logProblem } from "./problems";
 
 export type Codec<T> = { parse(raw: string): T | undefined; format(value: T): string };
 
@@ -38,13 +39,13 @@ export const strings: Codec<string[]> = json((data) =>
 
 export const loadStored = (key: string): Promise<string | null> => Storage.getItem(key);
 export const readStored = (key: string): Promise<string | null> => loadStored(key).catch((error: unknown) => {
-  console.error("Could not read storage key", key, error);
+  logProblem("Could not read storage key", key, error);
   return null;
 });
 export const writeStored = (key: string, value: string): Promise<void> => Storage.setItem(key, value);
 
 export function writeStoredInBackground(key: string, value: string) {
-  writeStored(key, value).catch((error: unknown) => console.error("Could not write storage key", key, error));
+  writeStored(key, value).catch((error: unknown) => logProblem("Could not write storage key", key, error));
 }
 
 export function latestWrite(failed: (error: unknown) => void) {
@@ -77,7 +78,7 @@ const restorers: { key: string; restore(raw: string): void }[] = [];
 export function persisted<T>(key: string, initial: T, codec: Codec<T>): Persisted<T> {
   const state = signal(initial);
   let changed = false;
-  const save = latestWrite((error) => console.error("Could not save storage key", key, error));
+  const save = latestWrite((error) => logProblem("Could not save storage key", key, error));
   const write = (value: T) => {
     changed = true;
     state.set(value);
@@ -89,7 +90,7 @@ export function persisted<T>(key: string, initial: T, codec: Codec<T>): Persiste
       if (changed) return;
       const saved = codec.parse(raw);
       if (saved !== undefined) state.set(saved);
-      else console.error("Invalid value for storage key", key);
+      else logProblem("Invalid value for storage key", key);
     },
   });
   return Object.assign(() => state(), {

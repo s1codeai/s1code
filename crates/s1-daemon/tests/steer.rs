@@ -948,6 +948,50 @@ async fn a_user_can_edit_and_deliver_a_paused_follow_up_without_resending_it() {
 }
 
 #[tokio::test]
+async fn a_removed_follow_up_comes_back_in_place_and_never_sends_itself_once_idle() {
+    let mut h = harness(true).await;
+    h.send("first").await;
+    let mut driver = h.driver().await;
+    driver.prompted("first").await;
+    h.turn_started().await;
+    h.send_with("second", Some(FollowUp::Queue)).await;
+    h.send_with("third", Some(FollowUp::Queue)).await;
+    let queued = |h: &Harness| -> Vec<String> {
+        let entries = h.engine.store().queued(&h.thread).unwrap();
+        entries.into_iter().map(|entry| entry.text).collect()
+    };
+    let entries = h.engine.store().queued(&h.thread).unwrap();
+    let thread_id = h.thread.clone();
+    let change = |entry: usize, action: &str| Request {
+        op: "message.queue.update".into(),
+        id: action.into(),
+        params: serde_json::json!({"thread_id":thread_id,"item_id":entries[entry].item_id,"action":action}),
+    };
+    h.engine.handle(&change(0, "remove")).await.unwrap();
+    assert_eq!(queued(&h), ["third"]);
+    h.engine.handle(&change(0, "restore")).await.unwrap();
+    assert_eq!(queued(&h), ["second", "third"]);
+    assert_eq!(
+        h.engine
+            .handle(&change(0, "restore"))
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::AlreadyResolved
+    );
+    h.engine.handle(&change(0, "remove")).await.unwrap();
+    h.engine.handle(&change(1, "remove")).await.unwrap();
+    driver.end_turn(StopReason::EndTurn);
+    h.event(|event| matches!(event, ThreadEvent::TurnEnded { .. }))
+        .await;
+    h.engine.handle(&change(0, "restore")).await.unwrap();
+    assert_eq!(queued(&h), ["second"]);
+    assert!(h.engine.store().next_queued(&h.thread).unwrap().is_none());
+    h.engine.handle(&change(0, "send")).await.unwrap();
+    driver.prompted("second").await;
+}
+
+#[tokio::test]
 async fn changing_agent_carries_history_only_after_the_last_explicit_clear() {
     let mut h = harness(false).await;
     h.send("before clear").await;

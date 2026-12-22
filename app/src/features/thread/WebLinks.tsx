@@ -88,7 +88,7 @@ export function WebLink(props: { thread: ThreadRef; url: string; title?: string;
       </If>
       <MenuItem icon="external" label={t("browser.externalOpen")} disabled={!externalAllowed(props.thread, props.url)}
         onSelect={() => void openExternal(props.url, props.thread)} />
-      <MenuItem icon="copy" label={t("browser.copy")} onSelect={() => copyText(props.url)} />
+      <MenuItem icon="copy" label={t("browser.copy")} onSelect={() => copyText(props.url, "link")} />
     </ContextMenu>
   );
 }

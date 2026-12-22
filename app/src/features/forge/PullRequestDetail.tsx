@@ -326,8 +326,8 @@ export function PullRequestDetail(props: DetailProps) {
   const added = () => panel()?.additions ?? props.additions;
   const removed = () => panel()?.deletions ?? props.deletions;
   const number = () => t("pr.number", { number: props.target.number });
-  keymap.bind("mod+shift+c", () => copyText(props.url));
-  keymap.bind("mod+shift+k", () => copyText(number()));
+  keymap.bind("mod+shift+c", () => copyText(props.url, "link"));
+  keymap.bind("mod+shift+k", () => copyText(number(), "number"));
 
   const primary = () => (
     <If when={review.draft().lines.length && review.permission() && panel()?.state === "open"} else={
@@ -405,9 +405,9 @@ export function PullRequestDetail(props: DetailProps) {
           onOpenChange={(open) => { if (!open) { actions?.onMenuClose?.(); review.menuClosed(); } }}
           trigger={<MenuIconTrigger icon="more" label={t("pr.options")} iconSize={14} size={24} testID="pr-panel-options" />}>
           <MenuItem label={t("pr.openOnGitHub")} onSelect={() => void openUrl(props.url)} />
-          <MenuItem label={t("pr.copyLink")} testID="pr-copy-link" trailing={<Kbd keys="mod+shift+c" />} onSelect={() => copyText(props.url)} />
-          <MenuItem label={t("forge.copyPrNumber")} testID="pr-copy-number" trailing={<Kbd keys="mod+shift+k" />} onSelect={() => copyText(number())} />
-          <MenuItem label={t("forge.copyCheckout")} testID="pr-copy-checkout" onSelect={() => copyText(`gh pr checkout ${props.target.number}`)} />
+          <MenuItem label={t("pr.copyLink")} testID="pr-copy-link" trailing={<Kbd keys="mod+shift+c" />} onSelect={() => copyText(props.url, "link")} />
+          <MenuItem label={t("forge.copyPrNumber")} testID="pr-copy-number" trailing={<Kbd keys="mod+shift+k" />} onSelect={() => copyText(number(), "number")} />
+          <MenuItem label={t("forge.copyCheckout")} testID="pr-copy-checkout" onSelect={() => copyText(`gh pr checkout ${props.target.number}`, "command")} />
           <MenuSeparator />
           <ReviewHandoff canRepair={review.canRepair()} onRepair={() => review.fix("findings")} ask={review.ask} />
           <GuideMenuItem writer={writer} onWrite={() => reveal("guide")} />

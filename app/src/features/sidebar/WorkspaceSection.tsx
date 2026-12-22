@@ -124,7 +124,7 @@ function WorkspaceMenu(props: { project: ProjectView; inGroup?: boolean }) {
       <If when={props.project.envId === LOCAL}>
         <MenuItem icon="external" label={desktopText("settings.workspace.reveal")} onSelect={() => reveal(props.project.workspaceRoot)} testID="workspace-menu-reveal" />
       </If>
-      <MenuItem icon="copy" label={t("workspace.copyPath")} onSelect={() => copyText(props.project.workspaceRoot)} testID="workspace-menu-copy" />
+      <MenuItem icon="copy" label={t("workspace.copyPath")} onSelect={() => copyText(props.project.workspaceRoot, "path")} testID="workspace-menu-copy" />
       <MenuItem icon="rename" label={t("settings.workspace.rename")} disabled={!online()} onSelect={() => startRename(projectKey(props.project), "row")} testID="workspace-menu-rename" />
       <SubMenu
         icon="agent"
@@ -293,7 +293,7 @@ function GroupMenu(props: { group: ProjectGroupView }) {
   return (
     <If when={props.group.members.length > 1} else={<WorkspaceMenu project={props.group.representative} />}>
       <NewChatItem project={preferredGroupProject(props.group)} />
-      <MenuItem icon="copy" label={t("workspace.copyPath")} onSelect={() => copyText(props.group.representative.workspaceRoot)} testID="workspace-menu-copy" />
+      <MenuItem icon="copy" label={t("workspace.copyPath")} onSelect={() => copyText(props.group.representative.workspaceRoot, "path")} testID="workspace-menu-copy" />
       <MenuSeparator />
       <Each of={props.group.members} key={projectKey}>
         {(project) => (

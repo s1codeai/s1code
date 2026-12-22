@@ -94,7 +94,7 @@ function BranchRow(props: { entry: BranchEntryView; selected: boolean; pending: 
         <If when={props.selected}><Icon name="check" size={14} tone="2" /></If>
       </View>}
     >
-      <MenuItem testID="branch-picker-copy" icon="copy" label={t("details.copyBranch")} onSelect={() => copyText(props.entry.name)} />
+      <MenuItem testID="branch-picker-copy" icon="copy" label={t("details.copyBranch")} onSelect={() => copyText(props.entry.name, "branch")} />
     </ContextMenu>
   );
 }

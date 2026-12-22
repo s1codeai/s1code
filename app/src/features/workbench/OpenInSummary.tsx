@@ -3,13 +3,12 @@ import { t } from "nsh/i18n";
 import { desktopText } from "../../i18n/locale";
 import { connectionDetail } from "../../shared/connection";
 import { EnvIndicator } from "../../shared/EnvIndicator";
-import { copyText } from "../../shared/feedback";
+import { CopyIconButton } from "../../shared/CopyButton";
 import { detailsRowVisible } from "../../shared/layout";
 import { environmentName, shortPath, workspaceName } from "../../shared/names";
 import { environmentOf, isOnline, isScratchThread, LOCAL, projectOf, rootOf } from "../../store/session";
 import type { ThreadView } from "../../store/types";
 import { Icon } from "../../ui/Icon";
-import { IconButton } from "../../ui/IconButton";
 import { Txt } from "../../ui/Txt";
 import { SummaryBody, SummaryDivider, SummaryIcon, SummaryItem, SummaryLine } from "./DetailsParts";
 import { canOpenEditor, editorChoicesFor, editorLabel, editorsLoading, hasFileManager, openInEditor, opensLocally, preferredEditorFor } from "./editors";
@@ -80,8 +79,7 @@ export function OpenInSummary(props: { thread: ThreadView }) {
             <SummaryIcon><Icon name="folder-open" size={14} tone="3" /></SummaryIcon>
             <View class="min-w-0 flex-1"><Txt size="small" tone="2" lines={1} middle>{shortPath(path())}</Txt></View>
             <If when={checkout()}>
-              {(target) => <IconButton icon="copy" size={24} iconSize={14} label={t("workspace.copyPath")} testID="details-path-copy"
-                onPress={() => copyText(target())} />}
+              {(target) => <CopyIconButton size={24} iconSize={14} label={t("workspace.copyPath")} testID="details-path-copy" text={target} />}
             </If>
           </SummaryLine>
         )}
@@ -93,8 +91,7 @@ export function OpenInSummary(props: { thread: ThreadView }) {
             <View class="min-w-0 flex-1"><Txt size="small" tone="2" lines={1} middle>{name()}</Txt></View>
             <If when={syncText(props.thread)}>{(text) => <Txt size="small" tone="3" tabular>{text()}</Txt>}</If>
             <If when={props.thread.gitStatus?.branch}>
-              {(branch) => <IconButton icon="copy" size={24} iconSize={14} label={t("details.copyBranch")} testID="details-copy-branch"
-                onPress={() => copyText(branch())} />}
+              {(branch) => <CopyIconButton size={24} iconSize={14} label={t("details.copyBranch")} testID="details-copy-branch" text={branch} />}
             </If>
           </SummaryLine>
         )}
