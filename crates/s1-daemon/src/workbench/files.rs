@@ -59,12 +59,17 @@ fn is_likely_binary(path: &Path) -> bool {
         .any(|candidate| ext.eq_ignore_ascii_case(candidate))
 }
 
-pub async fn entries(root: &Path, dir: &str, git: &Git) -> Result<WorkspaceEntries, RpcError> {
+pub async fn entries(
+    root: &Path,
+    dir: &str,
+    git: &Git,
+    access: &HostAccess<'_>,
+) -> Result<WorkspaceEntries, RpcError> {
     let dir = dir.trim_end_matches('/');
     let path = if dir.is_empty() {
         root.to_path_buf()
     } else {
-        resolve(root, dir)?
+        follow(root, dir, access)?
     };
     if !path.is_dir() {
         return Err(not_found(dir));
@@ -354,6 +359,21 @@ fn fuzzy_score(query: &str, path: &str) -> Option<i64> {
 pub struct HostAccess<'a> {
     pub home: Option<&'a Path>,
     pub private: Option<&'a Path>,
+    pub shared: Vec<PathBuf>,
+}
+
+impl HostAccess<'_> {
+    pub(crate) fn refuses(&self, root: &Path, path: &Path) -> bool {
+        let Some(private) = self.private.and_then(|dir| canonicalize(dir).ok()) else {
+            return false;
+        };
+        let opens = |dir: &Path| {
+            canonicalize(dir).is_ok_and(|dir| {
+                dir != private && dir.starts_with(&private) && path.starts_with(dir)
+            })
+        };
+        path.starts_with(&private) && !opens(root) && !self.shared.iter().any(|dir| opens(dir))
+    }
 }
 
 pub fn read(
@@ -483,7 +503,7 @@ pub fn resolve_readable(
     access: &HostAccess<'_>,
 ) -> Result<PathBuf, RpcError> {
     if !requested.starts_with('/') && !requested.starts_with("~/") {
-        return resolve(root, requested);
+        return follow(root, requested, access);
     }
     let invalid = || RpcError::new(ErrorCode::InvalidParams).with("path", requested);
     if is_network_path(requested) {
@@ -494,17 +514,33 @@ pub fn resolve_readable(
         None => PathBuf::from(requested),
     };
     let canonical = canonicalize(&path).map_err(|_| not_found(requested))?;
-    if access
-        .private
-        .and_then(|private| canonicalize(private).ok())
-        .is_some_and(|private| canonical.starts_with(private))
-    {
+    if access.refuses(root, &canonical) {
         return Err(invalid());
     }
     Ok(canonical)
 }
 
+fn follow(root: &Path, requested: &str, access: &HostAccess<'_>) -> Result<PathBuf, RpcError> {
+    let canonical = locate(root, requested)?;
+    let inside = canonicalize(root).is_ok_and(|root| canonical.starts_with(root));
+    if access.refuses(root, &canonical)
+        || (!inside && is_network_path(&canonical.to_string_lossy()))
+    {
+        return Err(RpcError::new(ErrorCode::InvalidParams).with("path", requested));
+    }
+    Ok(canonical)
+}
+
 pub fn resolve(root: &Path, requested: &str) -> Result<PathBuf, RpcError> {
+    let canonical = locate(root, requested)?;
+    let root = canonicalize(root).map_err(|_| not_found(requested))?;
+    if !canonical.starts_with(&root) {
+        return Err(RpcError::new(ErrorCode::InvalidParams).with("path", requested));
+    }
+    Ok(canonical)
+}
+
+fn locate(root: &Path, requested: &str) -> Result<PathBuf, RpcError> {
     let relative = Path::new(requested);
     if requested.is_empty()
         || relative.is_absolute()
@@ -524,13 +560,7 @@ pub fn resolve(root: &Path, requested: &str) -> Result<PathBuf, RpcError> {
     {
         return Err(RpcError::new(ErrorCode::InvalidParams).with("path", requested));
     }
-    let joined = root.join(relative);
-    let canonical = canonicalize(&joined).map_err(|_| not_found(requested))?;
-    let root = canonicalize(root).map_err(|_| not_found(requested))?;
-    if !canonical.starts_with(&root) {
-        return Err(RpcError::new(ErrorCode::InvalidParams).with("path", requested));
-    }
-    Ok(canonical)
+    canonicalize(root.join(relative)).map_err(|_| not_found(requested))
 }
 
 fn not_found(path: &str) -> RpcError {
@@ -715,9 +745,19 @@ mod tests {
         let data = host.path().join(".s1code");
         std::fs::create_dir_all(&data).unwrap();
         std::fs::write(data.join("s1.db"), "state").unwrap();
+        for path in [
+            "worktrees/app/report.md",
+            "attachments/notes.md",
+            "secrets/key",
+        ] {
+            let path = data.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "shared").unwrap();
+        }
         let access = HostAccess {
             home: Some(host.path()),
             private: Some(&data),
+            shared: vec![data.join("worktrees"), data.join("attachments")],
         };
         let requested = report.to_str().unwrap();
         let content = read(&root, requested, &access).unwrap();
@@ -729,9 +769,17 @@ mod tests {
             read(&root, "~/work/report.md", &access).unwrap().text,
             "# Report\n"
         );
+        for shared in [
+            data.join("worktrees/app/report.md").to_str().unwrap(),
+            "~/.s1code/attachments/notes.md",
+        ] {
+            assert_eq!(read(&root, shared, &access).unwrap().text, "shared");
+        }
         for refused in [
             data.join("s1.db").to_str().unwrap(),
             "~/.s1code/s1.db",
+            "~/.s1code/secrets/key",
+            "~/.s1code/worktrees/../secrets/key",
             "//nas.test/share/a.md",
         ] {
             assert_eq!(
@@ -744,10 +792,7 @@ mod tests {
             read(&root, "/missing/report.md", &access).unwrap_err().code,
             ErrorCode::NotFound
         );
-        let no_home = HostAccess {
-            home: None,
-            private: None,
-        };
+        let no_home = HostAccess::default();
         assert_eq!(
             read(&root, "~/work/report.md", &no_home).unwrap_err().code,
             ErrorCode::InvalidParams
@@ -793,14 +838,57 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn refuses_symlink_escaping_workspace_root() {
+    fn a_link_reads_what_its_target_path_would_and_never_daemon_data() {
+        use std::os::unix::fs::symlink;
         let (_dir, root) = sandbox();
         let outside = tempfile::tempdir().unwrap();
-        let secret = outside.path().join("secret.txt");
-        std::fs::write(&secret, "top-secret").unwrap();
-        std::os::unix::fs::symlink(&secret, root.join("escape.txt")).unwrap();
+        let data = outside.path().join(".s1code");
+        std::fs::create_dir_all(data.join("secrets")).unwrap();
+        std::fs::write(data.join("secrets/key"), "top-secret").unwrap();
+        std::fs::write(outside.path().join("notes.txt"), "notes").unwrap();
+        symlink(outside.path(), root.join("linked")).unwrap();
+        symlink(data.join("secrets/key"), root.join("escape.txt")).unwrap();
+        let access = HostAccess {
+            private: Some(&data),
+            ..HostAccess::default()
+        };
+        assert_eq!(
+            read(&root, "linked/notes.txt", &access).unwrap().text,
+            "notes"
+        );
+        for refused in ["escape.txt", "linked/.s1code/secrets/key"] {
+            let err = read(&root, refused, &access).unwrap_err();
+            assert_eq!(err.code, ErrorCode::InvalidParams, "{refused}");
+        }
+        assert_eq!(
+            resolve(&root, "linked/notes.txt").unwrap_err().code,
+            ErrorCode::InvalidParams
+        );
+    }
 
-        let err = workspace_read(&root, "escape.txt").unwrap_err();
-        assert_eq!(err.code, ErrorCode::InvalidParams);
+    #[test]
+    fn a_workspace_kept_in_the_data_directory_opens_its_own_files_only() {
+        let data = tempfile::tempdir().unwrap();
+        let root = data.path().join("custom/app");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("main.rs"), "fn main() {}").unwrap();
+        std::fs::write(data.path().join("settings.json"), "{}").unwrap();
+        let access = HostAccess {
+            private: Some(data.path()),
+            ..HostAccess::default()
+        };
+        let opened = |path: &str| read(&root, path, &access).unwrap().text;
+        assert_eq!(opened("main.rs"), "fn main() {}");
+        #[cfg(unix)]
+        assert_eq!(
+            opened(root.join("main.rs").to_str().unwrap()),
+            "fn main() {}"
+        );
+        assert_eq!(
+            read(data.path(), "settings.json", &access)
+                .unwrap_err()
+                .code,
+            ErrorCode::InvalidParams
+        );
     }
 }

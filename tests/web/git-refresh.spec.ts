@@ -327,7 +327,7 @@ test("a reopened file stays readable during revalidation and picks up external e
   await id("file-tree-warm.txt").click();
   await expect(id("file-text")).toContainText("original text");
   await id("files-back").click();
-  await expect(id("files-home")).toBeVisible();
+  await expect(id("file-text")).toHaveCount(0);
   await id("files-forward").click();
   const finish = await refresh.promise;
   await expect(id("file-text")).toContainText("original text");

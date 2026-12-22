@@ -3382,6 +3382,10 @@ files.readFailed:
   en: "Couldn't read this file"
   zh-CN: "无法读取这个文件"
 
+files.missing:
+  en: "File not found"
+  zh-CN: "找不到这个文件"
+
 detail.image:
   en: "Image"
   zh-CN: "图片"
@@ -4626,14 +4630,6 @@ files.selectedLine:
 files.selectedLines:
   en: "Lines %{start}–%{end} selected"
   zh-CN: "已选中第 %{start}–%{end} 行"
-
-files.searchHome:
-  en: "Files, folders…"
-  zh-CN: "文件、文件夹…"
-
-files.browse:
-  en: "Browse files"
-  zh-CN: "浏览文件"
 
 files.recents:
   en: "Recent"

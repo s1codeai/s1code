@@ -3,6 +3,7 @@ import { t } from "nsh/i18n";
 import { desktopText } from "../../i18n/locale";
 import { task } from "../../lib/reactive";
 import { copyFeedback, reportAsync } from "../../shared/feedback";
+import { failureText } from "../../shared/failures";
 import { browserPane, openAssetPanel, openFileInWorkbench, putBrowserPane, workbenchPanes } from "../../shared/panes";
 import { assetResource, fileAction, fileKey, fileKind, type FileSubject } from "../../store/assets";
 import { nativeBrowser } from "../../store/browser";
@@ -157,6 +158,10 @@ export function FilePreview(props: { subject: FileSubject; area?: Area; source?:
     failure.set("");
     asset.retry();
   };
+  const problem = () => {
+    if (asset.offline()) return t("files.offline");
+    return asset.denied() ? failureText("insufficientScope") : t("files.readFailed");
+  };
   return (
     <View testID="file-preview" class="h-full w-full min-h-0 min-w-0 items-center justify-center overflow-hidden" style={{ pointerEvents: "box-none" }}
       onLayout={({ bounds }) => measured.set(bounds.size)}>
@@ -168,8 +173,8 @@ export function FilePreview(props: { subject: FileSubject; area?: Area; source?:
           </Each>}
         </If>
       }>
-        <PanelNote centered testID="asset-unavailable" text={asset.offline() ? t("files.offline") : t("files.readFailed")}>
-          <If when={!asset.offline()}><Button variant="outline" size="small" label={t("files.retry")} onPress={retry} /></If>
+        <PanelNote centered testID="asset-unavailable" text={problem()}>
+          <If when={!asset.offline() && !asset.denied()}><Button variant="outline" size="small" label={t("files.retry")} onPress={retry} /></If>
         </PanelNote>
       </If>
     </View>

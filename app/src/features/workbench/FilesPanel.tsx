@@ -1,15 +1,14 @@
-import { computed, Scroll, View, type InputRef } from "nsh";
+import { computed, Scroll, signal, View, type InputRef } from "nsh";
 import { t } from "nsh/i18n";
 import { Chevron } from "../../ui/motion";
 import { desktopText } from "../../i18n/locale";
 import { watch } from "../../lib/reactive";
 import { currentThread } from "../../store/selection";
-import { absolutePath, rootOf } from "../../store/session";
+import { absolutePath, projectOf } from "../../store/session";
 import type { ThreadView, WorkspaceEntryView } from "../../store/types";
 import { FileIcon } from "../../ui/FileIcon";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
-import type { IconName } from "../../ui/icons";
 import { ContextMenu, MenuItem, MenuSeparator } from "../../ui/Menu";
 import { PanelBar, PanelNote } from "../../ui/PanelBar";
 import { Pressable } from "../../ui/Pressable";
@@ -18,15 +17,15 @@ import { SearchField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
 import { VirtualRows } from "../../ui/VirtualRows";
 import { copyText } from "../../shared/feedback";
-import { fileTreeOpen, setFileTreeOpen, workbenchMinWidth } from "../../shared/layout";
-import { canFileBack, canFileForward, fileGoBack, fileGoForward, openAssetPanel, openFileInWorkbench, recentFiles } from "../../shared/panes";
+import { fileTreeOpen, setFileTreeOpen } from "../../shared/layout";
+import { canFileBack, canFileForward, fileGoBack, fileGoForward, openAssetPanel, openFileInWorkbench } from "../../shared/panes";
 import { baseName } from "../thread/paths";
 import { canOpenEditor, openInEditor, hasFileManager } from "./editors";
 import { flattenTree, gitLetter } from "./fileTree";
-import { collapseAll, dirs, fileCheckout, homeSearch, loadFile, openSet, refreshFiles, revealFile, toggleDir, treeSearch, treeSearchOpen, type Search } from "./files";
+import { collapseAll, dirs, fileCheckout, loadFile, openSet, refreshFiles, revealFile, toggleDir, treeSearch } from "./files";
 import { fileKind } from "../../store/assets";
 import { downloadFile, openFile } from "../thread/openFile";
-import { FileActions, FileBody, FileCrumbs, workspaceFile } from "./FileView";
+import { FileActions, FileBody, FileCrumbs, FileMoreMenu, workspaceFile } from "./FileView";
 import { availableCheckout, gitRevision, refreshGitState } from "./git";
 import { SelectionMenu } from "./SelectionMenu";
 import { mentionRecord } from "./selection";
@@ -64,14 +63,9 @@ function letterTone(letter: string): Tone {
   return letter === "D" ? "destructive" : "warning";
 }
 
-function EntryRow(props: { thread: ThreadView; entry: WorkspaceEntryView; depth: number; open: boolean; active: string | null }) {
-  const indent = () => 6 + props.depth * 12;
+function EntryRow(props: { thread: ThreadView; entry: WorkspaceEntryView; depth: number; open: boolean; active: string | null; onOpen: (path: string) => void }) {
   const isDir = () => props.entry.kind === "dir";
   const letter = () => gitLetter(props.entry.git ?? null);
-  const entryIcon = (): IconName => {
-    if (!isDir()) return "file";
-    return props.open ? "folder-open" : "folder";
-  };
   return (
     <ContextMenu
       trigger={
@@ -82,33 +76,31 @@ function EntryRow(props: { thread: ThreadView; entry: WorkspaceEntryView; depth:
           expanded={isDir() ? props.open : undefined}
           selected={!isDir() && props.active === props.entry.path}
           onPress={() => {
-            if (!isDir()) {
-              openFile({ host: null, subject: workspaceFile(props.entry.path), testID: "file-tree" });
-              return;
-            }
-            toggleDir(props.thread, props.entry.path);
+            if (isDir()) toggleDir(props.thread, props.entry.path);
+            else props.onOpen(props.entry.path);
           }}
         >
-          <View class="h-[26px] w-full flex-row items-center gap-1.5 pr-2" classList={{ "opacity-45": props.entry.ignored }} style={{ paddingLeft: indent() }}>
-            <If when={isDir()} else={<View class="w-3" />}>
-              <Chevron open={props.open} size={12} tone="4" />
-            </If>
+          <View class="h-7 w-full flex-row items-center gap-2 pr-1.5" classList={{ "opacity-45": props.entry.ignored }} style={{ paddingLeft: 4 + props.depth * 12 }}>
+            <View class="w-3.5 shrink-0 items-center">
+              <If when={isDir()}>
+                <Chevron open={props.open} size={12} tone="4" />
+              </If>
+            </View>
             <If when={isDir()} else={<FileIcon path={props.entry.name} size={14} />}>
-              <Icon name={entryIcon()} size={14} tone="3" />
+              <Icon name={props.open ? "folder-open" : "folder"} size={14} tone="3" />
             </If>
             <Txt size="small" tone="2" hoverTone="1" lines={1} grow>
               {props.entry.name}
             </Txt>
-            <If when={letter()}>
-              {(mark) => (
-                <Txt size="small" tone={letterTone(mark())} tabular>
-                  {mark()}
-                </Txt>
-              )}
-            </If>
-            <If when={isDir() && props.entry.changedInside}>
-              <View class="size-1.5 rounded-full bg-warning" />
-            </If>
+            <View class="w-3 shrink-0 items-center">
+              <If when={letter()} else={
+                <If when={isDir() && props.entry.changedInside}>
+                  <View class="size-1.5 rounded-full bg-warning" />
+                </If>
+              }>
+                {(mark) => <Txt size="small" tone={letterTone(mark())} tabular>{mark()}</Txt>}
+              </If>
+            </View>
           </View>
         </Pressable>
       }
@@ -118,19 +110,19 @@ function EntryRow(props: { thread: ThreadView; entry: WorkspaceEntryView; depth:
   );
 }
 
-function Tree(props: { thread: ThreadView; active: string | null }) {
+function Tree(props: { thread: ThreadView; active: string | null; onOpen: (path: string) => void }) {
   const expanded = computed(() => openSet(props.thread));
   const rows = computed(() => flattenTree(dirs(), expanded()));
   const root = () => dirs().get("");
   return (
-    <If when={!root()?.error} else={<PanelNote text={t("files.unavailable")} testID="files-error" />}>
-      <If when={root()?.entries} else={<PanelNote text={t("files.loading")} />}>
-        <If when={rows().length > 0} else={<PanelNote text={t("files.empty")} testID="files-empty" />}>
-          <VirtualRows each={rows()} keyExtractor={(row) => row.entry.path} estimatedItemSize={26}>
-            {(row) => <EntryRow thread={props.thread} entry={row().entry} depth={row().depth} open={row().open} active={props.active} />}
+    <If when={!root()?.error} else={<PanelNote centered text={t("files.unavailable")} testID="files-error" />}>
+      <If when={root()?.entries} else={<PanelNote centered text={t("files.loading")} />}>
+        <If when={rows().length > 0} else={<PanelNote centered text={t("files.empty")} testID="files-empty" />}>
+          <VirtualRows each={rows()} keyExtractor={(row) => row.entry.path} estimatedItemSize={28}>
+            {(row) => <EntryRow thread={props.thread} entry={row().entry} depth={row().depth} open={row().open} active={props.active} onOpen={props.onOpen} />}
           </VirtualRows>
           <If when={root()?.truncated}>
-            <View class="px-2 py-1.5">
+            <View class="px-1 py-1.5">
               <Txt size="small" tone="4">
                 {t("files.truncated")}
               </Txt>
@@ -142,11 +134,11 @@ function Tree(props: { thread: ThreadView; active: string | null }) {
   );
 }
 
-function FileHits(props: { thread: ThreadView; search: Search }) {
+function FileHits(props: { thread: ThreadView; onOpen: (path: string) => void }) {
   return (
-    <If when={props.search.hits() !== null && !props.search.searching()} else={<PanelNote text={t("files.searching")} />}>
-      <If when={(props.search.hits() ?? []).length > 0} else={<PanelNote text={t("files.noMatch")} testID="files-no-match" />}>
-        <VirtualRows each={props.search.hits() ?? []} keyExtractor={(hit) => hit.path} estimatedItemSize={26}>
+    <If when={treeSearch.hits() !== null && !treeSearch.searching()} else={<PanelNote centered text={t("files.searching")} />}>
+      <If when={(treeSearch.hits() ?? []).length > 0} else={<PanelNote centered text={t("files.noMatch")} testID="files-no-match" />}>
+        <VirtualRows each={treeSearch.hits() ?? []} keyExtractor={(hit) => hit.path} estimatedItemSize={28}>
           {(hit) => (
             <ContextMenu
               trigger={
@@ -156,14 +148,12 @@ function FileHits(props: { thread: ThreadView; search: Search }) {
                   testID={`file-hit-${hit().path}`}
                   onPress={() => {
                     if (hit().kind === "dir") {
-                      toggleDir(props.thread, hit().path, true);
-                      setFileTreeOpen(true);
-                      treeSearchOpen.set(false);
-                      props.search.run(props.thread, "");
-                    } else openFile({ host: null, subject: workspaceFile(hit().path), testID: "file-hit" });
+                      revealFile(props.thread, `${hit().path}/`);
+                      treeSearch.run(props.thread, "");
+                    } else props.onOpen(hit().path);
                   }}
                 >
-                  <View class="h-[26px] w-full flex-row items-center gap-1.5 px-2">
+                  <View class="h-7 w-full flex-row items-center gap-2 px-1">
                     <If when={hit().kind === "dir"} else={<FileIcon path={hit().path} size={14} />}>
                       <Icon name="folder" size={14} tone="3" />
                     </If>
@@ -171,7 +161,7 @@ function FileHits(props: { thread: ThreadView; search: Search }) {
                       {baseName(hit().path)}
                     </Txt>
                     <Txt size="small" tone="4" lines={1} grow>
-                      {hit().path}
+                      {hit().path.split("/").slice(0, -1).join("/")}
                     </Txt>
                   </View>
                 </Pressable>
@@ -186,159 +176,54 @@ function FileHits(props: { thread: ThreadView; search: Search }) {
   );
 }
 
-function treeTitle(thread: ThreadView): string {
-  const root = rootOf(thread) ?? "";
-  return root.split("/").filter(Boolean).pop() ?? t("workbench.files");
-}
-
 const treeWidth = 232;
+const splitMinWidth = 512;
 
-function FileSearchField(props: {
-  thread: ThreadView;
-  search: Search;
-  home?: boolean;
-  autoFocus?: boolean;
-  inputRef?: (ref: InputRef) => void;
-}) {
-  const run = (value: string) => props.search.run(props.thread, value);
+function TreePane(props: { thread: ThreadView; active: string | null; fills: boolean; refresh: () => void; onOpen: (path: string) => void }) {
+  const run = (value: string) => treeSearch.run(props.thread, value);
+  const searching = () => treeSearch.query().trim().length > 0;
   let input: InputRef | undefined;
   return (
-    <SearchField
-      inputRef={(ref) => {
-        input = ref;
-        props.inputRef?.(ref);
-      }}
-      variant={props.home ? "box" : "plain"}
-      autoFocus={props.autoFocus}
-      value={props.search.query()}
-      placeholder={props.home ? t("files.searchHome") : t("files.search")}
-      testID={props.home ? "files-home-search" : "files-filter"}
-      onChange={run}
-      trailing={<If when={!!props.search.query()}>
-        <IconButton icon="close" size={24} iconSize={14} label={t("files.clearSearch")} testID="files-clear-search" onPress={() => {
-          run("");
-          input?.focus();
-        }} />
-      </If>}
-    />
-  );
-}
-
-function TreePane(props: { thread: ThreadView; active: string | null; stacked: boolean; inlineSearch: boolean; refresh: () => void }) {
-  return (
-    <View testID="files-tree" class="shrink-0 flex-col border-line-1"
-      classList={{
-        "h-full border-l": !props.stacked,
-        "w-full border-b": props.stacked,
-        "h-36 max-h-[40%]": props.stacked && !!props.active,
-        "h-[60%]": props.stacked && !props.active,
-      }}
-      style={props.stacked ? undefined : { width: treeWidth }}>
-      <If
-        when={props.inlineSearch}
-        else={
-          <View class="h-8 shrink-0 flex-row items-center gap-0.5 pl-3 pr-1">
-            <Txt size="small" tone="3" lines={1} grow>
-              {treeTitle(props.thread)}
-            </Txt>
-            <IconButton
-              icon="refresh"
-              size={24}
-              iconSize={14}
-              label={t("files.refresh")}
-              tip
-              testID="files-refresh"
-              onPress={props.refresh}
-            />
-            <IconButton
-              icon="collapse-all"
-              size={24}
-              iconSize={14}
-              label={t("files.collapseAll")}
-              tip
-              testID="files-collapse"
-              onPress={() => collapseAll(props.thread)}
-            />
-          </View>
-        }
-      >
-        <View class="shrink-0 px-2 pt-1.5">
-          <FileSearchField thread={props.thread} search={treeSearch} autoFocus />
-        </View>
-      </If>
-      <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 flex-1" contentClass="px-1.5 pb-1.5">
-        <If when={props.inlineSearch && treeSearch.query().trim()} else={<Tree thread={props.thread} active={props.active} />}>
-          <FileHits thread={props.thread} search={treeSearch} />
+    <View testID="files-tree" class="h-full min-h-0 flex-col"
+      classList={{ "min-w-0 flex-1": props.fills, "shrink-0 border-l border-line-1": !props.fills }}
+      style={props.fills ? undefined : { width: treeWidth }}>
+      <View class="h-10 shrink-0 flex-row items-center gap-1 px-2">
+        <SearchField
+          inputRef={(ref) => { input = ref; }}
+          variant="plain"
+          value={treeSearch.query()}
+          placeholder={t("files.search")}
+          testID="files-filter"
+          onChange={run}
+        />
+        <If when={treeSearch.query()} else={
+          <>
+            <IconButton icon="refresh" size={24} iconSize={14} label={t("files.refresh")} tip testID="files-refresh" onPress={props.refresh} />
+            <IconButton icon="collapse-all" size={24} iconSize={14} label={t("files.collapseAll")} tip testID="files-collapse"
+              disabled={openSet(props.thread).size === 0} onPress={() => collapseAll(props.thread)} />
+          </>
+        }>
+          <IconButton icon="close" size={24} iconSize={14} label={t("files.clearSearch")} testID="files-clear-search" onPress={() => {
+            run("");
+            input?.focus();
+          }} />
+        </If>
+      </View>
+      <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 flex-1" contentClass="px-2 pb-2">
+        <If when={searching()} else={<Tree thread={props.thread} active={props.active} onOpen={props.onOpen} />}>
+          <FileHits thread={props.thread} onOpen={props.onOpen} />
         </If>
       </Scroll>
     </View>
   );
 }
 
-function FilesHome(props: { thread: ThreadView; inlineSearch: boolean }) {
-  const recents = () => recentFiles();
-  return (
-    <Scroll scrollbar={scrollbarTheme} smoothWheel testID="files-home" class="min-h-0 flex-1" contentClass="items-center px-6 pt-12 pb-6">
-      <View class="w-full max-w-[420px] gap-4">
-        <If when={props.inlineSearch}>
-          <FileSearchField thread={props.thread} search={homeSearch} home />
-        </If>
-        <If
-          when={props.inlineSearch && homeSearch.query().trim()}
-          else={
-            <View class="gap-0.5">
-              <If when={!fileTreeOpen()}>
-                <Pressable shape="row" label={t("files.browse")} testID="files-browse" onPress={() => setFileTreeOpen(true)}>
-                  <View class="h-7 w-full flex-row items-center gap-2 px-2">
-                    <Icon name="folder" size={14} tone="3" />
-                    <Txt size="small" tone="2" hoverTone="1">
-                      {t("files.browse")}
-                    </Txt>
-                  </View>
-                </Pressable>
-              </If>
-              <If when={recents().length > 0}>
-                <View class="px-2 pb-1 pt-3">
-                  <Txt size="small" tone="4">
-                    {t("files.recents")}
-                  </Txt>
-                </View>
-                <Each of={recents()}>
-                  {(path) => (
-                    <Pressable shape="row" label={path()} testID={`files-recent-${path()}`} onPress={() => openFile({ host: null, subject: workspaceFile(path()), testID: "file-recent" })}>
-                      <View class="h-7 w-full flex-row items-center gap-2 px-2">
-                        <FileIcon path={path()} size={14} />
-                        <Txt size="small" tone="2" hoverTone="1" lines={1}>
-                          {baseName(path())}
-                        </Txt>
-                        <Txt size="small" tone="4" lines={1} grow>
-                          {path().split("/").slice(0, -1).join("/")}
-                        </Txt>
-                      </View>
-                    </Pressable>
-                  )}
-                </Each>
-              </If>
-            </View>
-          }
-        >
-          <View>
-            <FileHits thread={props.thread} search={homeSearch} />
-          </View>
-        </If>
-      </View>
-    </Scroll>
-  );
-}
-
 export function FilesPanel(props: { path: string | null; width: number }) {
   const doc = loadFile(() => props.path && fileKind(workspaceFile(props.path)) === "text" ? props.path : null);
-  const compact = () => props.width < treeWidth + workbenchMinWidth;
-  const stacked = () => props.width < 512;
-  const fullSearch = () => fileTreeOpen() && compact() && (props.path === null || treeSearchOpen());
-  const search = () => treeSearchOpen() ? treeSearch : homeSearch;
-  const fullResults = () => fullSearch() && search().query().trim().length > 0;
-  let fullSearchInput: InputRef | undefined;
+  const narrow = () => props.width < splitMinWidth;
+  const treeOverFile = signal(false);
+  const treeShown = () => props.path === null || (narrow() ? treeOverFile() : fileTreeOpen());
+  const treeFills = () => props.path === null || narrow();
   watch(fileCheckout, () => refreshFiles());
   const initialRevision = gitRevision();
   watch(gitRevision, (revision) => {
@@ -348,14 +233,14 @@ export function FilesPanel(props: { path: string | null; width: number }) {
     const thread = currentThread();
     if (checkout && thread && path) revealFile(thread, path);
   });
-  const toggleSearch = () => {
-    if (fullSearch() && props.path === null) {
-      fullSearchInput?.focus();
-      return;
-    }
-    const next = !treeSearchOpen();
-    treeSearchOpen.set(next);
-    if (next) setFileTreeOpen(true);
+  watch(() => props.path, () => treeOverFile.set(false));
+  const open = (path: string) => {
+    treeOverFile.set(false);
+    openFile({ host: null, subject: workspaceFile(path), testID: "file-tree" });
+  };
+  const toggleTree = () => {
+    if (narrow()) treeOverFile.set(!treeOverFile());
+    else setFileTreeOpen(!fileTreeOpen());
   };
   return (
     <If when={currentThread()}>
@@ -382,50 +267,36 @@ export function FilesPanel(props: { path: string | null; width: number }) {
               onPress={fileGoForward}
               testID="files-forward"
             />
-            <If when={props.path} else={<View class="flex-1" />}>
-              {(path) => (
-                <>
-                  <View class="min-w-0 flex-1 flex-row pl-1">
-                    <FileCrumbs path={path()} />
-                  </View>
-                  <FileActions path={path()} doc={doc} />
-                </>
-              )}
-            </If>
-            <IconButton
-              icon="search"
-              size={24}
-              iconSize={14}
-              selected={treeSearchOpen() && fileTreeOpen()}
-              label={t("files.search")}
-              tip
-              onPress={toggleSearch}
-              testID="files-search"
-            />
-            <IconButton
-              icon="file-tree"
-              size={24}
-              iconSize={14}
-              selected={fileTreeOpen()}
-              label={fileTreeOpen() ? t("files.hideTree") : t("files.showTree")}
-              tip
-              onPress={() => setFileTreeOpen(!fileTreeOpen())}
-              testID="files-tree-toggle"
-            />
-          </PanelBar>
-          <If when={fullSearch()}>
-            <View class="shrink-0 px-3 pt-2 pb-1">
-              <FileSearchField thread={thread()} search={search()} home={search() === homeSearch} autoFocus={treeSearchOpen()} inputRef={(ref) => { fullSearchInput = ref; }} />
-            </View>
-          </If>
-          <View class="min-h-0 flex-1" classList={{ hidden: fullResults(), "flex-col-reverse": stacked(), "flex-row": !stacked() }}>
-            <View class="min-h-0 min-w-0 flex-1 flex-col">
-              <If when={props.path} else={<FilesHome thread={thread()} inlineSearch={!fullSearch()} />}>
-                {(path) => <FileBody path={path()} doc={doc} />}
+            <View class="min-w-0 flex-1 flex-row pl-1">
+              <If when={props.path} else={<Txt size="small" lines={1}>{projectOf(thread())?.name ?? t("workbench.files")}</Txt>}>
+                {(path) => <FileCrumbs path={path()} />}
               </If>
             </View>
-            <If when={fileTreeOpen()}>
-              <TreePane thread={thread()} active={props.path} stacked={stacked()} inlineSearch={!fullSearch() && treeSearchOpen()}
+            <If when={props.path}>{(path) => <FileActions path={path()} doc={doc} />}</If>
+            <FileMoreMenu thread={thread()} path={props.path} doc={doc} onOpen={open} />
+            <If when={props.path}>
+              <IconButton
+                icon="file-tree"
+                size={24}
+                iconSize={14}
+                selected={treeShown()}
+                label={treeShown() ? t("files.hideTree") : t("files.showTree")}
+                tip
+                onPress={toggleTree}
+                testID="files-tree-toggle"
+              />
+            </If>
+          </PanelBar>
+          <View class="min-h-0 flex-1 flex-row">
+            <If when={props.path}>
+              {(path) => (
+                <View class="min-h-0 min-w-0 flex-1 flex-col" classList={{ hidden: treeShown() && treeFills() }}>
+                  <FileBody path={path()} doc={doc} />
+                </View>
+              )}
+            </If>
+            <If when={treeShown()}>
+              <TreePane thread={thread()} active={props.path} fills={treeFills()} onOpen={open}
                 refresh={() => {
                   refreshGitState();
                   if (!availableCheckout(thread())) refreshFiles(true);
@@ -433,11 +304,6 @@ export function FilesPanel(props: { path: string | null; width: number }) {
                 }} />
             </If>
           </View>
-          <If when={fullResults()}>
-            <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 flex-1" contentClass="px-3 pb-2">
-              <FileHits thread={thread()} search={search()} />
-            </Scroll>
-          </If>
         </View>
       )}
     </If>
