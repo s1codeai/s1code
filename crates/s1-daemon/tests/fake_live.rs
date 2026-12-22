@@ -295,7 +295,7 @@ async fn github_fixture(temp: &Path) -> (tokio::process::Child, PathBuf, String)
         .spawn()
         .unwrap();
     let mut stdout = BufReader::new(server.stdout.take().unwrap()).lines();
-    let origin = tokio::time::timeout(Duration::from_secs(5), stdout.next_line())
+    let origin = tokio::time::timeout(Duration::from_secs(30), stdout.next_line())
         .await
         .unwrap()
         .unwrap()

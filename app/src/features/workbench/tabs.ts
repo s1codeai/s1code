@@ -43,7 +43,7 @@ export function describePane(pane: WorkbenchPane): PaneLook {
     case "render":
       return { icon: "web", label: pane.title, testID: `tab-render-${pane.attachmentId}` };
     case "browser":
-      return { icon: "web", label: browserLabel(pane), testID: `tab-browser-${pane.tabId}` };
+      return { icon: pane.location().file ? "file" : "web", label: browserLabel(pane), testID: `tab-browser-${pane.tabId}` };
     case "terminal":
       return { icon: "terminal", label: t("terminal.numbered", { n: terminalNumber(pane.id) }), testID: `tab-terminal-${pane.terminalId ?? pane.id}` };
     case "chat":

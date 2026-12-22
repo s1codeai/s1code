@@ -11642,6 +11642,14 @@ browser.snapshotFailed:
   en: "Could not capture the page."
   zh-CN: "无法截取当前网页。"
 
+browser.machine:
+  en: "Machine to open on"
+  zh-CN: "在哪台机器上打开"
+
+browser.copyMapped:
+  en: "Copy local address"
+  zh-CN: "复制本机地址"
+
 browser.forwarded:
   en: "Forwarded to %{address}"
   zh-CN: "已转发到 %{address}"

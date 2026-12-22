@@ -20,7 +20,7 @@ declare const parent: { navigator: { serviceWorker: Workers } };
 declare const MessageChannel: new () => { port1: Port; port2: Port };
 
 const grants = new Map<string, { envId: string; base: string; expiresAt: number }>();
-const allowed = new Set(["content-length", "content-range", "accept-ranges", "etag", "last-modified", "content-disposition", "content-type"]);
+const allowed = new Set(["content-length", "content-range", "accept-ranges", "etag", "last-modified", "content-disposition", "content-type", "content-security-policy"]);
 let client: Promise<string> | undefined;
 
 async function read(id: number) {

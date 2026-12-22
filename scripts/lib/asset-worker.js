@@ -34,8 +34,8 @@ async function forward(path, request) {
   headers.set("cache-control", "private, no-store");
   headers.set("x-content-type-options", "nosniff");
   headers.set("referrer-policy", "no-referrer");
-  if (headers.get("content-type") !== "application/pdf") {
-    headers.set("content-security-policy", "sandbox allow-scripts; default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:");
+  if (headers.get("content-type") !== "application/pdf" && !headers.has("content-security-policy")) {
+    headers.set("content-security-policy", "sandbox");
   }
   return new Response(response.body, { status: response.status, headers });
 }
