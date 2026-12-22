@@ -16,7 +16,7 @@ async function unmarkedStops(page: Page) {
         const style = getComputedStyle(node);
         return focus.some((color) => style.boxShadow.includes(color));
       };
-      if (element.tagName === "TEXTAREA") return { name, shown: true };
+      if (element.matches("input, textarea")) return { name, shown: true };
       if (element.getAttribute("role") === "slider") {
         return { name, shown: [...element.querySelectorAll("*")].some((node) => focus.some((color) => getComputedStyle(node).backgroundColor === `rgb(${color})`)) };
       }
@@ -47,6 +47,23 @@ test("every Tab stop on the main, new chat and settings pages shows its focus", 
   await page.getByTestId("nav-settings").click();
   await expect(page.getByTestId("settings-back")).toBeVisible();
   expect(await unmarkedStops(page)).toEqual([]);
+});
+
+test("a focused text field shows a neutral border and no coloured frame", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("nav-settings").click();
+  const input = page.getByTestId("settings-search");
+  await input.click();
+  await expect(input.getByRole("textbox")).toBeFocused();
+  const frames = await input.getByRole("textbox").evaluate((node) => {
+    const seen: string[] = [];
+    for (let at: Element | null = node, depth = 0; at && depth < 4; at = at.parentElement, depth += 1) {
+      const { boxShadow, borderTopColor, outlineStyle, outlineColor } = getComputedStyle(at);
+      seen.push(boxShadow, borderTopColor, outlineStyle === "none" ? "none" : outlineColor);
+    }
+    return seen;
+  });
+  for (const color of FOCUS) expect(frames.filter((frame) => frame.includes(color))).toEqual([]);
 });
 
 test("a pressed control shows no focus ring and the keyboard brings it back", async ({ page }) => {

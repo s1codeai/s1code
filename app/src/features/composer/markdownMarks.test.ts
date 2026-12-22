@@ -4,18 +4,19 @@ import { createMarkdownDecorations, documentLines, markdownSpans, OBJECT, type M
 test("plain edits and caret moves within the same markup avoid extra editor transactions", () => {
   const decorate = createMarkdownDecorations();
   const doc = (text: string) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
+  const written = (text: string) => documentLines(doc(text));
   const at = (position: number) => ({ from: position, to: position });
   expect(decorate(at(1))).toBeUndefined();
-  expect(decorate(at(1), doc("a plain message"))).toBeUndefined();
+  expect(decorate(at(1), written("a plain message"))).toBeUndefined();
   expect(decorate(at(5))).toBeUndefined();
-  const bold = doc("**bold** word");
+  const bold = written("**bold** word");
   expect(decorate(at(4), bold)?.length).toBe(3);
   expect(decorate(at(5))).toBeUndefined();
   const concealed = decorate(at(12));
   expect(concealed?.length).toBe(3);
   expect(decorate(at(13))).toBeUndefined();
   expect(decorate(at(13), bold)).toEqual(concealed);
-  expect(decorate(at(1), doc("plain"))).toEqual([]);
+  expect(decorate(at(1), written("plain"))).toEqual([]);
   expect(decorate(at(2))).toBeUndefined();
 });
 
@@ -39,7 +40,7 @@ test("curly quotes, ellipses and dashes next to CJK text take a CJK font", () =>
 });
 
 test("block markdown styles headings, quotes, list markers and fences", () => {
-  expect(styled("## 标题，带标点")).toEqual(["syntax:## ", "heading:标题，带标点"]);
+  expect(styled("## 标题，带标点")).toEqual(["syntax:## ", "heading2:标题，带标点"]);
   expect(styled("> quoted")).toEqual(["syntax:> ", "quote:quoted"]);
   expect(styled("  - [x] done")).toEqual(["listIndent:  ", "marker:-", "marker:[x]"]);
   expect(styled("12. step")).toEqual(["marker:12.", "markerGap: "]);
@@ -51,9 +52,9 @@ test("block markdown styles headings, quotes, list markers and fences", () => {
   const lines = ["```ts", "const a = **1**;", "```", "after"];
   const offsets = [0, 6, 23, 27];
   expect(markdownSpans(lines, offsets)).toEqual([
-    { from: 0, to: 5, style: "syntax" },
-    { from: 6, to: 22, style: "fence" },
-    { from: 23, to: 26, style: "syntax" },
+    { from: 0, to: 5, style: "syntax", block: "fenceTop" },
+    { from: 6, to: 22, style: "fence", block: "fence" },
+    { from: 23, to: 26, style: "syntax", block: "fenceBottom" },
   ]);
 });
 

@@ -1,4 +1,4 @@
-import { computed, effect, resource, Scroll, signal, untracked, View, type JSX, type Modifiers, type Point, type ViewRef } from "nsh";
+import { computed, effect, resource, Scroll, signal, untracked, View, type JSX, type Modifiers, type Point, type Size, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { nextFrame, pending, wait } from "../../lib/timers";
@@ -10,6 +10,7 @@ import { composerSearch } from "../../store/workbench";
 import { Chip } from "../../ui/Chip";
 import { Frame } from "./Frame";
 import { IconButton } from "../../ui/IconButton";
+import type { IconName } from "../../ui/icons";
 import { Menu, MenuIconTrigger, MenuItem } from "../../ui/Menu";
 import { CapsuleControls } from "../../ui/styles";
 import { Popover } from "../../ui/Popover";
@@ -52,6 +53,8 @@ function PlusButton(props: { testID: string; onReference: () => void; onPickImag
   );
 }
 
+export type SendAction = { icon: IconName; label: string };
+export type DraftReferences = { offsets: ReadonlySet<number>; render: (token: string) => JSX.Element | undefined };
 export type FollowUpAction = { mode: FollowUp; canSteer: boolean };
 
 const alternateMode: Record<FollowUp, FollowUp> = { queue: "steer", steer: "queue" };
@@ -63,6 +66,7 @@ const sendLabels: Record<FollowUp | "send", () => string> = {
 
 function SendButton(props: {
   stop: boolean;
+  action?: SendAction;
   mode?: FollowUp;
   alternate: boolean;
   canSteer: boolean;
@@ -73,7 +77,7 @@ function SendButton(props: {
   onSend: () => void;
   onStop?: () => void;
 }) {
-  const label = () => sendLabels[props.mode ?? "send"]();
+  const label = () => props.action?.label ?? sendLabels[props.mode ?? "send"]();
   const shortcut = () => (props.alternate ? alternateSendShortcuts : sendShortcuts)[prefs().sendKey];
   const detail = () => {
     if (!props.canSteer || props.alternate) return undefined;
@@ -84,7 +88,7 @@ function SendButton(props: {
     <View>
       <If when={props.stop} else={
         <IconButton
-          icon={props.mode ?? "arrow-up"}
+          icon={props.action?.icon ?? props.mode ?? "arrow-up"}
           variant="solid"
           size={28}
           label={label()}
@@ -136,6 +140,9 @@ export function ComposerBar(props: {
   controlsBelow?: boolean;
   controlsTestID?: string;
   roomy?: boolean;
+  stacked?: boolean;
+  sendAction?: SendAction;
+  references?: DraftReferences;
   actions?: () => JSX.Element;
   insertion?: { id: number; text: string };
   onChange: (text: string, edit?: AttachmentEdit) => void;
@@ -145,6 +152,7 @@ export function ComposerBar(props: {
 }) {
   const draftTarget = () => (props.threadId && props.envId ? { envId: props.envId, threadId: props.threadId } : null);
   const wrapInset = signal<number>();
+  const content = signal<Size>();
   const highlighted = signal(0);
   const bar = signal<ViewRef | null>(null);
   const width = signal(0);
@@ -163,7 +171,7 @@ export function ComposerBar(props: {
     return action && swap && action.canSteer ? alternateMode[action.mode] : action?.mode;
   };
   const dragging = signal(false);
-  const needsRows = () => props.roomy === true || (props.actions !== undefined && width() < ANSWER_ROW_MIN) || hasAttachments() || props.draft.includes("\n");
+  const needsRows = () => props.roomy === true || props.stacked === true || (props.actions !== undefined && width() < ANSWER_ROW_MIN) || hasAttachments() || props.draft.includes("\n");
   const tall = () => needsRows() || wrapInset() !== undefined;
   const attachTarget = (): AttachTarget | null => {
     const key = attachKey();
@@ -208,7 +216,8 @@ export function ComposerBar(props: {
   const editor = createComposerEditor({
     envId: () => props.envId,
     modelLabel: (id, model) => modelName(agentOf(id, props.envId), model),
-    contextOffsets: (text) => draftReferenceOffsets(props.draftKey ?? draftTarget(), text),
+    contextOffsets: (text) => props.references?.offsets ?? draftReferenceOffsets(props.draftKey ?? draftTarget(), text),
+    renderReference: (token) => props.references?.render(token),
     media,
     onChange: (text, edit) => {
       refusedSend.clear();
@@ -219,6 +228,9 @@ export function ComposerBar(props: {
   });
   effect(() => editor.load(props.draft, source().invocations()));
   const resetWrap = () => wrapInset.set(undefined);
+  watch(() => props.draft ? content() : undefined, (size) => {
+    if (size && size.height > 32 && !tall()) wrapInset.set(width() - size.width);
+  });
   watch(computed(() => props.plan?.active), resetWrap);
   watch(computed(() => props.attachments), resetWrap);
   const reflow = pending();
@@ -390,11 +402,7 @@ export function ComposerBar(props: {
               onPasteFiles={attachKey() ? pasteFiles : undefined}
               stacked={tall()}
               roomy={props.roomy}
-              onContentSizeChange={({ contentSize }) => {
-                if (contentSize.height > 32 && !tall() && props.draft) {
-                  wrapInset.set(width() - contentSize.width);
-                }
-              }}
+              onContentSizeChange={({ contentSize }) => content.set(contentSize)}
             />
           </Scroll>
           <If when={props.attachments}>
@@ -448,6 +456,7 @@ export function ComposerBar(props: {
             <If when={props.actions} else={
               <SendButton
                 stop={props.showStop === true}
+                action={props.sendAction}
                 mode={mode(alternate())}
                 canSteer={canSteer()}
                 alternate={alternate()}

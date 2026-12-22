@@ -1181,7 +1181,7 @@ const HOMES: &[Home] = &[
         extensions: TSX,
         code: Code::All,
         homes: &["app/src/ui/motion.tsx"],
-        fix: "use `Reveal`, `FoldCount`, `Presence`, `glide`, `animatedValue` or `Shimmer` from `ui/motion` for shared motion behavior",
+        fix: "use `Reveal`, `FoldCount`, `Presence`, `Morph`, `glide`, `animatedValue` or `Shimmer` from `ui/motion` for shared motion behavior",
     },
     Home {
         name: "material-shader",

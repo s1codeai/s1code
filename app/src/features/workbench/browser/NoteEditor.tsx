@@ -8,7 +8,7 @@ import { IconButton } from "../../../ui/IconButton";
 import { Tip } from "../../../ui/Tip";
 import { motionEnabled } from "../../../ui/motion";
 import {
-  createRichEditor, defineExtension, Document, HardBreak, History, insertContentAt, Paragraph, RichEditor, RichEditorPlugin, richExtension,
+  createRichEditor, defineExtension, Document, HardBreak, History, insertContentAt, LineBreak, Paragraph, RichEditor, RichEditorPlugin, richExtension,
 } from "../../../ui/RichEditor";
 import { Switch } from "../../../ui/Switch";
 import { Txt } from "../../../ui/Txt";
@@ -41,7 +41,7 @@ function createNoteEditor(notes: Notes, original: BrowserNote, submit: () => voi
   });
   const session = createRichEditor({
     doc: inlineDocument(original.text, original.marks),
-    extensions: [Document, Paragraph, richExtension("text"), HardBreak, History, attachment, keys],
+    extensions: [Document, Paragraph, richExtension("text"), HardBreak, LineBreak, History, attachment, keys],
   });
   onEnter.capturing = true;
   const sync = () => {

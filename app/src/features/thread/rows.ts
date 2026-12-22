@@ -148,10 +148,11 @@ function endsWithFooter(row: Row): boolean {
 function rowGap(previous: Row | undefined, row: RowInit, newTurn: boolean): Gap {
   const { kind } = row;
   if (!previous || kind === "renderGap") return 0;
+  if (previous.kind === "bubble") return newTurn ? 8 : 0;
   if (kind === "rule") return 24;
   if (previous.kind === "rule") return 16;
   if (newTurn) return endsWithFooter(previous) ? 4 : 32;
-  if (previous.kind === "bubble" || previous.kind === "renderGap") return kind === "bubble" ? 8 : 24;
+  if (previous.kind === "renderGap") return kind === "bubble" ? 8 : 24;
   const activity = kind === "step" || kind === "explored" || kind === "thinking" || kind === "compacting";
   if (row.kind === "text" && row.footer) return 16;
   if (kind === "plan" || kind === "render" || previous.kind === "render") return 16;
