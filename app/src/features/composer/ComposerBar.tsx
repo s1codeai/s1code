@@ -473,7 +473,7 @@ export function ComposerBar(props: {
           </View>
         </Frame>
         <If when={props.controlsBelow}>
-          <View testID={props.controlsTestID} class="mt-1 h-6 w-full flex-row items-center justify-end gap-1" style={{ paddingHorizontal: composerInset }}>
+          <View testID={props.controlsTestID} class="mt-1 h-6 w-full flex-row items-center justify-end gap-1" style={{ paddingLeft: composerInset + 1, paddingRight: composerInset }}>
             <View class="min-w-0 flex-1 flex-row items-center gap-1">
               {props.statusLeading}
             </View>

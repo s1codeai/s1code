@@ -1,6 +1,7 @@
 import { mount, signal, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
+import { tn } from "./src/i18n/format";
 import { sustained } from "./src/lib/reactive";
 import { pending } from "./src/lib/timers";
 import { Button } from "./src/ui/Button";
@@ -16,6 +17,8 @@ const waiting = signal(false);
 const began = signal(0);
 const chipShown = signal(false);
 const chipPresses = signal(0);
+const rooms = [445, 330, 240];
+const room = signal<number | undefined>(undefined);
 
 function ChipHarness() {
   const tick = signal(0);
@@ -32,6 +35,12 @@ function ChipHarness() {
     </View>
   );
 }
+
+const crowd = (): NoticeChip[] => [
+  { id: "background", state: "busy", label: tn("background.count", 3), short: "3", testID: "crowd-background" },
+  { id: "question", state: "reply", label: t("question.reply"), note: "2", testID: "crowd-reply" },
+  { id: "worktree", state: "warning", icon: "worktree", label: t("thread.restoreWorktree"), testID: "crowd-worktree" },
+];
 
 function Waiting(props: { since: number }) {
   const shown = sustained(() => true, 800, () => props.since);
@@ -52,6 +61,10 @@ mount(() => (
       <Button label={t("delivery.retry")} testID="toggle-waiting" onPress={toggleWaiting} />
       <Button label={t("background.waitingOnYou")} testID="toggle-chip" onPress={() => chipShown.set(!chipShown())} />
       <If when={chipShown()}><ChipHarness /></If>
+      <Each of={rooms} key={(width) => width}>
+        {(width) => <Button label={String(width())} testID={`room-${width()}`} onPress={() => room.set(width())} />}
+      </Each>
+      <If when={room()}>{(width) => <View style={{ maxWidth: width() }}><NoticeChips chips={crowd()} room={width()} testID="crowd" /></View>}</If>
       <If when={waiting()}><Waiting since={began()} /></If>
       <NoticeSlot when={notice()}>{(text) => <Notice icon="branch" title={text()} testID="notice" />}</NoticeSlot>
       <Reveal open={details.open()} animate content={<Txt testID="details">{t("detail.noOutput")}</Txt>} />

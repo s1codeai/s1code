@@ -68,3 +68,22 @@ test("a notice chip handed an equal chip again keeps its button and its press", 
   await app.press("id:harness-chip");
   await app.waitFor("id:chip-presses >> text:1");
 });
+
+test("chips that no longer fit fold the background count first and never the one waiting for an answer", async () => {
+  const app = await open("./MotionHarness.tsx", { reducedMotion: true, platform: "macos", width: 480, height: 640 });
+  const width = (id: string) => app.layout(`id:${id}`)!.width;
+  await app.press("id:room-445");
+  await app.waitFor("id:crowd-background >> text:3 background tasks");
+  const [reply, worktree] = [width("crowd-reply"), width("crowd-worktree")];
+  await app.press("id:room-330");
+  await app.waitFor("id:crowd-background >> text:3");
+  expect(width("crowd-reply")).toBe(reply);
+  expect(width("crowd-worktree")).toBe(worktree);
+  await app.press("id:room-240");
+  await app.waitUntil(() => width("crowd-worktree") < worktree);
+  expect(width("crowd-reply")).toBe(reply);
+  expect(width("crowd")).toBeLessThanOrEqual(240);
+  await app.press("id:room-445");
+  await app.waitFor("id:crowd-background >> text:3 background tasks");
+  expect(width("crowd-worktree")).toBe(worktree);
+});

@@ -312,7 +312,7 @@ function Compose() {
       </View>
       <If when={chosenProject()}>{(project) => <CloneProgress project={project()} />}</If>
       <If when={notices().length > 0}>
-        <View class="-mb-2"><NoticeChips chips={notices()} identity={draftKey()} testID="new-notice-chips" /></View>
+        <View class="-mb-2" style={{ paddingHorizontal: composerInset }}><NoticeChips chips={notices()} identity={draftKey()} testID="new-notice-chips" /></View>
       </If>
       <If when={workspace().pullRequestCheckout}>
         {(checkout) => (

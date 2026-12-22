@@ -102,7 +102,7 @@ export function IconButton(props: IconButtonProps) {
 export function FloatingIconButton(props: Omit<IconButtonLook, "variant">) {
   return (
     <View class={`overflow-hidden rounded-full ${floating} shadow-md`}>
-      <IconButton {...props} variant="plain" />
+      <IconButton {...props} size={26} variant="plain" />
     </View>
   );
 }

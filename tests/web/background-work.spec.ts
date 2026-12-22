@@ -156,18 +156,22 @@ test("the jump to the latest message shares the row with background work and ste
   const row = () => page.evaluate(() => {
     const at = (id: string) => document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect();
     const [chip, button, bar] = [at("background-work"), at("scroll-bottom"), at("composer-bar")];
+    const middle = (box: DOMRect) => box.x + box.width / 2;
+    const send = document.querySelector('[data-testid="send"], [data-testid="stop"]')!.getBoundingClientRect();
+    const icons = ["background-work", "plus-menu", "composer-place"].map((id) => middle(document.querySelector(`[data-testid="${id}"] img`)!.getBoundingClientRect()));
     return {
       level: Math.abs(chip.y + chip.height / 2 - (button.y + button.height / 2)) <= 1,
-      centred: Math.abs(button.x + button.width / 2 - (bar.x + bar.width / 2)) <= 1,
-      atEnd: Math.abs(button.right - bar.right) <= 1,
-      apart: button.x - chip.right >= 8,
+      centred: Math.abs(middle(button) - middle(bar)) <= 1,
+      overSend: Math.abs(middle(button) - middle(send)) <= 0.5,
+      apart: button.x - chip.right >= 7,
+      iconsInLine: Math.max(...icons) - Math.min(...icons) <= 0.5,
     };
   });
-  await expect.poll(row).toEqual({ level: true, centred: true, atEnd: false, apart: true });
+  await expect.poll(row).toEqual({ level: true, centred: true, overSend: false, apart: true, iconsInLine: true });
   await page.setViewportSize({ width: 300, height: 800 });
-  await expect.poll(row).toEqual({ level: true, centred: false, atEnd: true, apart: true });
+  await expect.poll(row).toEqual({ level: true, centred: false, overSend: true, apart: true, iconsInLine: true });
   await page.setViewportSize({ width: 1200, height: 800 });
-  await expect.poll(row).toEqual({ level: true, centred: true, atEnd: false, apart: true });
+  await expect.poll(row).toEqual({ level: true, centred: true, overSend: false, apart: true, iconsInLine: true });
   await jump.click();
   await expect(jump).toHaveCount(0);
   await work.click();

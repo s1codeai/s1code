@@ -83,7 +83,7 @@ function EntryRow(props: { entry: BackgroundEntry; agent: string; live: boolean;
           <Txt tone="2" hoverTone="1" lines={1}>{props.entry.name}</Txt>
           <If when={props.entry.detail}>{(detail) => <Txt size="small" tone="3" lines={1}>{detail()}</Txt>}</If>
         </View>
-        <If when={props.entry.asking} else={<If when={props.live ? props.entry.since : undefined}>{(since) => <Elapsed since={since()} />}</If>}>
+        <If when={props.entry.asking} else={<If when={props.live ? props.entry.since : undefined}>{(since) => <Elapsed since={since()} testID="background-elapsed" />}</If>}>
           <Txt size="small" tone="3">{t("background.asking", { agent: props.agent })}</Txt>
         </If>
       </View>
@@ -189,6 +189,7 @@ export function createBackgroundWork(askedFor: () => string | undefined) {
       state: state(),
       icon: "background-waiting",
       label: label(),
+      short: !done && !stopping() && entries().length > 1 ? String(entries().length) : undefined,
       note: entry?.asking ? t("background.asking", { agent: agent() }) : undefined,
       since: entry?.asking || isNarrow() ? undefined : entry?.since,
       testID: "background-work",
