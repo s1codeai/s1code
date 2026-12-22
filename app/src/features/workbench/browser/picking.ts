@@ -3,8 +3,10 @@ import { t } from "nsh/i18n";
 import { task } from "../../../lib/reactive";
 import { report } from "../../../shared/feedback";
 import { browserInspect, nativeSnapshots, sendBrowserNotes } from "../../../store/browser";
-import { agentOf, threadOf } from "../../../store/session";
+import { environmentName } from "../../../shared/names";
+import { agentOf, environmentOf, threadOf } from "../../../store/session";
 import type { BrowserHit, BrowserPoint } from "../../../store/types";
+import { loopbackLink } from "./forward";
 import { changeDraft, noteDraft, type BrowserMark, type BrowserNote } from "./state";
 import { crop, type BrowserFeed, type Size } from "./surface";
 
@@ -26,7 +28,7 @@ function feedback(feed: BrowserFeed) {
     return !!(nativeSnapshots && thread && agentOf(thread.agentId, feed.pane.envId)?.capabilities.attachments);
   };
   const send = (notes: BrowserNote[]) => {
-    const target = feed.target();
+    const target = feed.chat();
     if (!target || !notes.length || !feed.allow()) return;
     const images = supportsImages();
     const result = sendBrowserNotes(target, notes.map(({ marks, text }) => ({
@@ -88,7 +90,10 @@ export function annotations(feed: BrowserFeed) {
   cleanup(() => { pending.length = 0; });
   const select = (point: BrowserPoint, width: number, height: number, data: string) => {
     if (!active() || bypass() || !feed.ready() || pending.length >= 16) return;
-    const hit = browserInspect(feed.page().url, width, height, data);
+    const { url, file } = feed.page();
+    const machine = feed.machine() === feed.pane.envId || !loopbackLink(url) ? undefined
+      : environmentName(environmentOf(feed.machine()), feed.machine());
+    const hit = browserInspect({ url, file, machine }, width, height, data);
     if (!hit?.rect) return;
     feed.patch({ width, height });
     if (hit.scroll) feed.scroll.set(hit.scroll);

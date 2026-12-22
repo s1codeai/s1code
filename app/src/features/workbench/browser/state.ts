@@ -15,7 +15,8 @@ import { environmentOf, hasPermission, isOnline, LOCAL, threadKey } from "../../
 import type { BrowserHit, BrowserPoint, ThreadRef } from "../../../store/types";
 import { setSettingsTarget } from "../../environments/target";
 import { openSetting } from "../../settings/navigation";
-import { releaseExternalPorts } from "./forward";
+import { baseName } from "../../thread/paths";
+import { loopbackLink, releaseExternalPorts } from "./forward";
 
 export type BrowserMark = {
   id: string;
@@ -43,7 +44,10 @@ function discardDraft(id: string) {
 const hiddenPreview = signal<string | null>(null);
 const floating = signal<BrowserPane | null>(null);
 export const browserPage = (pane: BrowserPane) => pane.location();
-export const browserLabel = (pane: BrowserPane) => pane.location().title || pane.location().url || t("browser.title");
+export function browserLabel(pane: BrowserPane) {
+  const { title, file, url } = pane.location();
+  return title || (file ? baseName(file) : url) || t("browser.title");
+}
 
 export function paneFor(pane: WorkbenchPane | null): BrowserPane | null {
   return pane?.kind === "browser" ? pane : null;
@@ -103,7 +107,8 @@ export function floatingPane() {
   const selected = workbenchPanes().find((pane) => pane.id === workbenchActiveId());
   const pane = floating() ?? paneFor(selected ?? null);
   if (!pane || hiddenPreview() === pane.id || !personalBrowser().floatingPreview) return null;
-  return browserPage(pane).url ? pane : null;
+  const page = browserPage(pane);
+  return page.url || page.file ? pane : null;
 }
 
 export const dismissPreview = (id: string) => hiddenPreview.set(id);
@@ -120,7 +125,8 @@ function launch(ref: ThreadRef, address: string, reuse: boolean, incognito = fal
     const existing = workbenchPanes().flatMap((pane) =>
       pane.kind === "browser" && threadKey(pane) === threadKey(ref) ? [pane] : []);
     const latest = recentPaneIds().map((id) => existing.find((pane) => pane.id === id)).find(Boolean);
-    const found = url ? existing.find((pane) => pane.location().url === url) : latest ?? existing[0];
+    const same = ({ location }: BrowserPane) => location().url === url && (location().envId === ref.envId || !loopbackLink(url));
+    const found = url ? existing.find(same) : latest ?? existing[0];
     if (found) return showBrowser(found);
   }
   const pane = browserPane(ref, url, incognito);

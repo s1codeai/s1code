@@ -30,7 +30,7 @@ use crate::workbench::files;
 const PREFIX: &str = "/api/assets/";
 const SIGNING_DOMAIN: &[u8] = b"s1-asset-v1\0";
 const TTL_MS: Timestamp = 3_600_000;
-const HTML_POLICY: &str = "sandbox allow-scripts; default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob: data:";
+const HTML_POLICY: &str = "sandbox allow-scripts; default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https: blob:; style-src 'self' 'unsafe-inline' https:; img-src 'self' https: data: blob:; font-src 'self' https: data:; media-src 'self' https: data: blob:; connect-src https: wss: data: blob:; frame-src https:; worker-src blob:";
 type Body = BoxBody<Bytes, io::Error>;
 
 #[derive(Default)]

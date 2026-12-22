@@ -2846,12 +2846,12 @@ impl Client {
     }
 
     pub fn browser_inspect(
-        address: String,
+        place: browser::BrowserPlace,
         width: f64,
         height: f64,
         selection: String,
     ) -> Option<BrowserHit> {
-        browser::inspect(&address, width as u32, height as u32, &selection)
+        browser::inspect(&place, width as u32, height as u32, &selection)
     }
 
     pub fn on_browser(

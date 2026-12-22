@@ -3,13 +3,14 @@ import { latest, watch } from "../../../lib/reactive";
 import type { BrowserPane } from "../../../shared/panes";
 import { report } from "../../../shared/feedback";
 import { browserAddress, browserOptions, browserSnapshot, nativeSnapshots, personalBrowser, forwardPorts } from "../../../store/browser";
-import { assetResource } from "../../../store/assets";
+import { assetResource, filePath } from "../../../store/assets";
 import { hasPermission, isOnline, LOCAL } from "../../../store/session";
 import type { BrowserMapping, BrowserPoint, BrowserRect, FailureCode } from "../../../store/types";
 import { externalWebLink } from "../../thread/open";
 import { loopbackLink, mappedAddress, portOf } from "./forward";
 import type { BrowserMark } from "./state";
 import { logShownFailure } from "../../../lib/problems";
+import { safeDecode } from "../../thread/paths";
 
 export type Size = { width: number; height: number };
 export function fit(space: Size, viewport: Size, inset: number): BrowserRect {
@@ -42,6 +43,7 @@ export type BrowserPage = WebViewNavigation & Size & {
   appearance: import("../../../store/types").BrowserAppearance;
   viewport: import("../../../store/types").BrowserViewport;
   zoom: number;
+  file?: string;
 };
 
 export function sameDocument(address: string | undefined, current: WebViewNavigation, message: object): WebViewNavigation | undefined {
@@ -68,6 +70,15 @@ export function pageSource(address: string, mappings: BrowserMapping[] | null, p
   return { url, routes: mappings ? changedPorts(mappings) : null };
 }
 
+export function pageFile(url: string, bases: ReadonlySet<string>, main: string) {
+  const { origin, pathname } = new URL(url);
+  const base = [...bases].find((candidate) => (origin + pathname).startsWith(candidate));
+  if (!base) return;
+  const name = (origin + pathname).slice(base.length);
+  const slash = Math.max(main.lastIndexOf("/"), main.lastIndexOf("\\"));
+  return { path: main.slice(0, slash + 1) + safeDecode(name), rest: url.slice(base.length) };
+}
+
 export function crop(rect: BrowserRect, viewport: Size): BrowserRect {
   const left = Math.max(0, rect.x - 6);
   const top = Math.max(0, rect.y - 6);
@@ -76,11 +87,20 @@ export function crop(rect: BrowserRect, viewport: Size): BrowserRect {
   return { x: left / viewport.width, y: top / viewport.height, width: width / viewport.width, height: height / viewport.height };
 }
 
+type Target = { envId: string; url: string };
+type Route = { envId: string; port: number } | "disconnected" | "insufficientScope" | null;
+
+function sameRoute(a: Route, b: Route) {
+  if (!a || !b || typeof a === "string" || typeof b === "string") return a === b;
+  return a.envId === b.envId && a.port === b.port;
+}
+
 export function browserFeed(pane: BrowserPane) {
   const { envId } = pane;
   const settings = untracked(personalBrowser);
+  const opened = untracked(pane.location);
   const page = signal<BrowserPage>({
-    ...untracked(pane.location), document: 0, loading: false, width: 0, height: 0, canGoBack: false, canGoForward: false,
+    ...opened, document: 0, loading: false, width: 0, height: 0, canGoBack: false, canGoForward: false,
     appearance: settings.appearance, viewport: settings.viewport, zoom: settings.zoom,
   });
   const patch = (value: Partial<BrowserPage>) => page.update((old) => ({ ...old, ...value }));
@@ -89,18 +109,24 @@ export function browserFeed(pane: BrowserPane) {
   const scroll = signal<BrowserPoint>();
   const logs = signal<BrowserLog[]>([]);
   const issue = signal<FailureCode>();
-  const remote = (address: string) => envId !== LOCAL && !!address && loopbackLink(address);
-  const online = () => !remote(page().url) || isOnline(envId);
-  const address = signal(untracked(pane.location).url);
-  const route = computed(() => {
-    if (!remote(address())) return 0;
+  const target = signal<Target>({ envId: opened.envId, url: opened.file ? "" : opened.url });
+  const machine = computed(() => target().envId);
+  const mainFile = pane.asset ? filePath(pane.asset) : "";
+  const fileBases = new Set<string>();
+  const fileAt = (url: string) => url ? pageFile(url, fileBases, mainFile) : undefined;
+  let wanted = pane.asset && (opened.file || !opened.url) ? "" : undefined;
+  const remote = (url: string) => machine() !== LOCAL && !!url && loopbackLink(url) && !fileAt(url);
+  const online = () => !remote(page().url) || isOnline(machine());
+  const route = computed<Route>(() => {
+    const { envId, url } = target();
+    if (!remote(url)) return null;
     if (!isOnline(envId)) return "disconnected";
-    return hasPermission(envId, "previewForward") ? portOf(new URL(address())) : "insufficientScope";
-  });
-  const forwarded = signal<{ port: number; mappings: BrowserMapping[] }>();
+    return hasPermission(envId, "previewForward") ? { envId, port: portOf(new URL(url)) } : "insufficientScope";
+  }, { equals: sameRoute });
+  const forwarded = signal<{ route: Route; mappings: BrowserMapping[] }>();
   const mappings = computed(() => {
     const active = forwarded();
-    return active?.port === route() ? active.mappings : [];
+    return active && sameRoute(active.route, route()) ? active.mappings : [];
   });
   const routes = computed(() => remote(page().url) ? changedPorts(mappings()) : null);
   const physical = () => remote(page().url) ? mappedAddress(page().url, mappings()) : page().url;
@@ -121,57 +147,78 @@ export function browserFeed(pane: BrowserPane) {
       forwarded.set(undefined);
       return;
     }
-    if (forwarded()?.port !== requested) forwarded.set(undefined);
-    return forwardPorts(envId, requested, (ports) => {
-      if (route() !== requested) return;
+    if (!sameRoute(forwarded()?.route ?? null, requested)) forwarded.set(undefined);
+    return forwardPorts(requested.envId, requested.port, (ports) => {
+      if (!sameRoute(route(), requested)) return;
       if (ports.error) {
         issue.set(ports.error);
         return;
       }
       const before = physical();
-      forwarded.set({ port: requested, mappings: ports.mappings });
+      forwarded.set({ route: requested, mappings: ports.mappings });
       const next = physical();
       if (!next) return issue.set("browserFailed");
       if (issue() === "disconnected" || issue() === "insufficientScope") issue.set(undefined);
       if (!source() || before !== next) load(page().url);
     });
   });
-  watch(address, (url) => {
+  watch(target, ({ url }) => {
+    if (!url) return;
     if (remote(url) && !mappedAddress(url, mappings())) source.set(undefined);
     else load(url);
+  });
+  const visit = (next: Target) => batch(() => {
+    wanted = undefined;
+    if (issue() === "browserFailed" || issue() === "browserBlocked") issue.set(undefined);
+    pane.location.set({ ...next, title: "" });
+    patch({ url: next.url, title: "", file: undefined, loading: !!next.url });
+    target.set(next);
   });
   const navigate = (text: string) => {
     const url = browserAddress(text);
     if (!url) return report({ ok: false, code: "browserBlocked" });
-    if (address() === url) return load(url, true);
-    batch(() => {
-      pane.location.set({ url, title: "" });
-      patch({ url, title: "", loading: true });
-      address.set(url);
-    });
+    if (target().url === url) return load(url, true);
+    visit({ envId: machine(), url });
+  };
+  const switchMachine = (next: string) => {
+    if (next === machine() || page().file) return;
+    source.set(undefined);
+    visit({ envId: next, url: page().url });
   };
   const asset = pane.asset ? assetResource(() => pane.asset ?? null) : undefined;
+  const openFile = (base: string, name: string) => {
+    const url = base + name;
+    const replace = !!source() && !issue();
+    issue.set(undefined);
+    fileBases.add(base);
+    if (replace) view()?.injectJavaScript("location.replace(" + JSON.stringify(url) + ")");
+    else {
+      patch({ url, loading: true });
+      source.set({ url, routes: null });
+    }
+  };
   if (asset) {
-    let entry = untracked(pane.location).url;
     watch(asset.value, (value) => {
-      if (page().url !== entry) return;
-      if (value === null) return issue.set("browserFailed");
-      if (!value || value.hostUrl === entry) return;
-      entry = value.hostUrl;
-      navigate(entry);
+      if (value === undefined || (wanted === undefined && !(page().file && issue()))) return;
+      if (value === null) return issue.set(asset.denied() ? "insufficientScope" : "browserFailed");
+      const base = new URL(".", value.url).href;
+      openFile(base, wanted || value.url.slice(base.length));
+      wanted = undefined;
     });
   }
-  const activeAsset = () => asset?.value()?.hostUrl === page().url ? pane.asset : undefined;
+  const file = () => asset && page().file ? asset : undefined;
+  const activeAsset = () => page().file && page().file === mainFile ? pane.asset : undefined;
   const update = (nav: WebViewNavigation) => {
     const url = externalWebLink(nav.url);
     if (!url) return;
     const logical = remote(url) ? mappedAddress(url, mappings(), true) : url;
     if (!logical) return issue.set("browserBlocked");
     const title = nav.title.slice(0, 256);
+    const place = { url: logical, title, file: fileAt(url)?.path };
     batch(() => {
       if (!nav.loading && online() && issue() !== "insufficientScope") issue.set(undefined);
-      pane.location.set({ url: logical, title });
-      patch({ ...nav, url: logical, title });
+      pane.location.set({ ...place, envId: machine() });
+      patch({ ...nav, ...place });
     });
   };
   const start = (nav: WebViewNavigation) => {
@@ -181,13 +228,20 @@ export function browserFeed(pane: BrowserPane) {
     update(nav);
   };
   const ready = () => !!source() && !page().loading && !issue();
-  const target = () => ({ envId, threadId: pane.threadId, tabId: pane.tabId });
+  const problem = () => {
+    if (!source() && (!online() || file()?.offline())) return "disconnected";
+    return online() ? issue() : undefined;
+  };
+  const chat = () => ({ envId, threadId: pane.threadId, tabId: pane.tabId });
   const inject = (method: "update" | "style" | "logs" | "capture", ...args: unknown[]) =>
     view()?.injectJavaScript("window.__s1Panel?." + method + "(..." + JSON.stringify(args) + ")");
   const refresh = () => {
-    if (asset && !asset.value()) asset.retry();
-    else if (page().loading && !issue()) view()?.stopLoading();
-    else if (issue()) load(page().url, true);
+    const shown = file();
+    if (page().loading && !issue()) view()?.stopLoading();
+    else if (shown) {
+      wanted = fileAt(page().url)?.rest ?? "";
+      shown.retry();
+    } else if (issue()) load(page().url, true);
     else view()?.reload();
   };
   const lifetime = latest();
@@ -218,8 +272,9 @@ export function browserFeed(pane: BrowserPane) {
     if (hardReload) web.reload();
     else inject("style", zoom, appearance);
   };
-  return { pane, page, patch, source, activeAsset, view, routes, physical, inject, logs, scroll, issue, ready, target, configure, capture,
-    navigate, refresh, start, update, online, allow: () => isOnline(envId) };
+  const external = () => page().file ? asset?.value()?.url : physical();
+  return { pane, page, patch, source, activeAsset, view, routes, physical, external, inject, logs, scroll, issue, problem, ready, chat, configure, capture,
+    machine, switchMachine, navigate, refresh, start, update, online, allow: () => isOnline(envId) };
 }
 
 export type BrowserFeed = ReturnType<typeof browserFeed>;

@@ -105,6 +105,13 @@ pub struct BrowserHit {
     pub error: Option<FailureCode>,
 }
 
+#[derive(Debug, Default, Clone, PartialEq, JsObject)]
+pub struct BrowserPlace {
+    pub url: String,
+    pub file: Option<String>,
+    pub machine: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct BrowserTarget {
     pub env_id: String,
@@ -141,8 +148,8 @@ pub fn address(env: &str, input: &str) -> Option<String> {
         .map(Into::into)
 }
 
-pub fn inspect(address: &str, width: u32, height: u32, data: &str) -> Option<BrowserHit> {
-    if data.len() > 8192 || s1_protocol::browser::web_url(address).is_none() {
+pub fn inspect(place: &BrowserPlace, width: u32, height: u32, data: &str) -> Option<BrowserHit> {
+    if data.len() > 8192 || s1_protocol::browser::web_url(&place.url).is_none() {
         return None;
     }
     let hit: Inspection = serde_json::from_str(data).ok()?;
@@ -163,7 +170,16 @@ pub fn inspect(address: &str, width: u32, height: u32, data: &str) -> Option<Bro
         return None;
     }
     Some(BrowserHit {
-        context: s1_client_core::browser::context(address, width, height, &hit),
+        context: s1_client_core::browser::context(
+            s1_client_core::browser::Place {
+                url: &place.url,
+                file: place.file.as_deref(),
+                machine: place.machine.as_deref(),
+            },
+            width,
+            height,
+            &hit,
+        ),
         rect: Some(hit.rect.into()),
         tag: hit.tag,
         name: hit.name,
@@ -440,11 +456,18 @@ pub async fn options(
 
 #[cfg(test)]
 mod tests {
-    use super::inspect;
+    use super::BrowserPlace;
     use serde_json::json;
 
     #[test]
     fn page_messages_cannot_attach_images_or_select_outside_the_webview() {
+        let inspect = |url: &str, width, height, data: &str| {
+            let place = BrowserPlace {
+                url: url.into(),
+                ..Default::default()
+            };
+            super::inspect(&place, width, height, data)
+        };
         let url = "https://example.org/docs?q=private#private";
         let mut data = json!({
             "rect": {"x":5,"y":10,"width":40,"height":20}, "tag":"button", "name":"Save",

@@ -4,7 +4,7 @@ import { failureText } from "../../../shared/failures";
 import { environmentName } from "../../../shared/names";
 import type { BrowserPane } from "../../../shared/panes";
 import { mainFeed, sideFeed, type ThreadFeed } from "../../../store/feed";
-import type { ItemView } from "../../../store/types";
+import type { FailureCode, ItemView } from "../../../store/types";
 import { outputLinks } from "../../thread/WebLinks";
 import { loopbackLink } from "./forward";
 import { environmentOf, threadKey } from "../../../store/session";
@@ -101,40 +101,32 @@ export function BrowserPanel(props: { pane: BrowserPane; width: number; active: 
   const notes = annotations(feed);
   const tools = signal(false);
   const focused = signal(false);
-  const machine = () => environmentName(environmentOf(props.pane.envId), props.pane.envId);
-  const remapped = () => {
-    const url = feed.physical();
-    return url && url !== feed.page().url ? new URL(url).host : "";
+  const machine = () => environmentName(environmentOf(feed.machine()), feed.machine());
+  const reason = (code: FailureCode) => {
+    if (code === "disconnected") return feed.page().file ? t("files.offline") : t("browser.offline");
+    if (code === "insufficientScope") return t("browser.forwardDenied");
+    if (code !== "browserFailed") return failureText(code);
+    return feed.page().file ? t("files.readFailed") : t("browser.loadHint", { machine: machine() });
   };
   return (
     <View class="relative min-h-0 min-w-0 flex-1 overflow-hidden" classList={{ hidden: !props.active }} testID="browser-panel"
       onFocusIn={() => focused.set(true)} onFocusOut={() => focused.set(false)}>
       <Toolbar feed={feed} focused={props.active && focused()} width={props.width} notes={notes} page={feed.page()} debug={tools()} toggleDebug={() => tools.update((value) => !value)} />
-      <If when={!feed.online() || remapped()}>
-        <View testID="browser-status" class="min-h-8 shrink-0 flex-row items-center gap-2 border-b border-line-1 bg-surface-1 px-3 py-1">
-          <Icon name="cloud" tone="3" size={14} />
-          <Txt grow lines={1} tone={feed.online() ? "2" : "warning"} size="small">
-            {feed.online() ? t("browser.forwarded", { address: remapped() }) : t("browser.offline")}
-          </Txt>
-        </View>
-      </If>
       <View class="relative min-h-0 min-w-0 flex-1 overflow-hidden">
         <Page feed={feed} notes={notes} />
-        <If when={props.active && !feed.page().url}>
+        <If when={props.active && !feed.page().url && !feed.page().file && feed.machine() === props.pane.envId}>
           <View class="absolute inset-0 items-center justify-center bg-background px-6">
             <ServerLinks feed={feed} />
           </View>
         </If>
-        <If when={feed.issue() && feed.online() ? feed.issue() : null}>
+        <If when={feed.problem()}>
           {(error) => (
             <View class="absolute inset-0 items-center justify-center gap-2 bg-background px-6" testID="browser-message">
               <Icon name="alert-circle" size={18} tone="3" />
               <Txt weight="medium">{t("browser.loadFailed")}</Txt>
-              <If when={error() === "insufficientScope"} else={<>
-                <Txt tone="3" size="small">{error() === "browserFailed" ? t("browser.loadHint", { machine: machine() }) : failureText(error())}</Txt>
+              <Txt tone="3" size="small">{reason(error())}</Txt>
+              <If when={error() !== "insufficientScope" && error() !== "disconnected"}>
                 <Button label={t("browser.refresh")} icon="refresh" variant="outline" onPress={feed.refresh} />
-              </>}>
-                <Txt tone="3" size="small">{t("browser.forwardDenied")}</Txt>
               </If>
             </View>
           )}

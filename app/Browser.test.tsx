@@ -60,3 +60,26 @@ test("hiding a browser shows a floating WebView and closing the tab removes both
   expect(app.count("id:browser-surface")).toBe(0);
   expect(app.count("id:browser-mini")).toBe(0);
 });
+
+for (const locale of ["en", "zh-CN"]) {
+  test(`the machine menu opens localhost elsewhere and keeps the mapped port in its menu in ${locale}`, async () => {
+    const app = await open("./BrowserHarness.tsx", { platform: "macos", reducedMotion: true, ...wide, storage: { locale } });
+    await app.waitFor("id:browser-machine");
+    expect(app.count("id:browser-mapped")).toBe(0);
+    await app.press("id:browser-machine");
+    await app.waitFor("id:browser-machine-studio");
+    expect(app.enabled("id:browser-machine-studio")).toBe(true);
+    expect(app.enabled("id:browser-machine-build")).toBe(false);
+    expect(app.enabled("id:browser-machine-viewer")).toBe(false);
+    expect(app.count("id:browser-copy-mapped")).toBe(0);
+    await app.press("id:browser-machine-studio");
+    await app.waitFor("id:chosen >> text:studio");
+    await app.waitFor("id:browser-machine-studio", { state: "gone" });
+    await app.waitFor("id:browser-mapped");
+    await app.press("id:browser-machine");
+    await app.waitFor("id:browser-copy-mapped");
+    await app.press("id:browser-copy-mapped");
+    await app.waitUntil(() => app.clipboard() === "127.0.0.1:52000");
+    expect(missingKeys(app.texts())).toEqual([]);
+  });
+}

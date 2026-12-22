@@ -557,12 +557,30 @@ async fn html_grants_only_preview_dependencies_in_the_entry_folder() {
     let http = reqwest::Client::builder().no_proxy().build().unwrap();
     let response = http.get(&page.url).send().await.unwrap();
     assert_eq!(response.headers()["content-type"], "text/html");
-    assert!(
-        response.headers()["content-security-policy"]
-            .to_str()
+    let policy = response.headers()["content-security-policy"]
+        .to_str()
+        .unwrap();
+    let sources = |name: &str| {
+        policy
+            .split("; ")
+            .find_map(|directive| directive.strip_prefix(name))
             .unwrap()
-            .contains("sandbox allow-scripts")
-    );
+            .split_whitespace()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(sources("sandbox"), ["allow-scripts"]);
+    for name in [
+        "script-src",
+        "style-src",
+        "font-src",
+        "img-src",
+        "media-src",
+    ] {
+        assert!(sources(name).contains(&"https:"), "{name}");
+    }
+    let connect = sources("connect-src");
+    assert!(connect.contains(&"https:") && connect.contains(&"wss:"));
+    assert!(!connect.contains(&"'self'") && !connect.contains(&"http:"));
     let base = reqwest::Url::parse(&page.url).unwrap();
     let css = http
         .get(base.join("assets/main.css").unwrap())

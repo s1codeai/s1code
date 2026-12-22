@@ -801,6 +801,9 @@ for (const platform of ["macos", "web"] as const) {
     await app.press("id:file-tree-docs/report.html");
     if (platform === "macos") {
       await app.waitFor("id:browser-panel >> id:browser-surface");
+      await app.waitFor("id:browser-location >> text:report.html");
+      await app.waitFor("id:browser-location >> text:docs");
+      expect(app.texts().some((text) => text.includes("/api/assets/"))).toBe(false);
     } else {
       await app.waitFor("id:file-html");
       await app.waitFor("id:file-download");

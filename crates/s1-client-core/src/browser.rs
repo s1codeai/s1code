@@ -1,8 +1,18 @@
 use s1_protocol::ErrorCode;
 use s1_protocol::browser::{Inspection, Rect, web_url};
 
-pub fn context(url: &str, width: u32, height: u32, hit: &Inspection) -> String {
-    let mut address = web_url(url);
+#[derive(Clone, Copy, Default)]
+pub struct Place<'a> {
+    pub url: &'a str,
+    pub file: Option<&'a str>,
+    pub machine: Option<&'a str>,
+}
+
+pub fn context(place: Place<'_>, width: u32, height: u32, hit: &Inspection) -> String {
+    let mut address = match place.file {
+        Some(_) => None,
+        None => web_url(place.url),
+    };
     if let Some(address) = &mut address {
         address.set_query(None);
         address.set_fragment(None);
@@ -13,13 +23,21 @@ pub fn context(url: &str, width: u32, height: u32, hit: &Inspection) -> String {
         width: w,
         height: h,
     } = hit.rect;
-    let evidence = serde_json::json!({
-        "url":address.as_ref().map(url::Url::as_str),
+    let mut evidence = serde_json::json!({
         "viewport":[width,height],
         "bounds":[x.round(),y.round(),w.round(),h.round()],
         "scroll":[hit.scroll_x,hit.scroll_y],
         "tag":hit.tag,"selector":hit.selector,"name":hit.name,"styles":hit.styles,
     });
+    for (key, value) in [
+        ("url", address.as_ref().map(url::Url::as_str)),
+        ("file", place.file),
+        ("machine", place.machine),
+    ] {
+        if let Some(value) = value {
+            evidence[key] = value.into();
+        }
+    }
     evidence.to_string()
 }
 
@@ -89,7 +107,10 @@ pub fn note_preview(text: &str) -> (String, String) {
     let Ok(data) = serde_json::from_str::<serde_json::Value>(text) else {
         return (String::new(), text.to_owned());
     };
-    let url = data["url"].as_str().unwrap_or_default();
+    let place = ["file", "url"]
+        .iter()
+        .find_map(|key| data[key].as_str())
+        .unwrap_or_default();
     let mut lines = Vec::new();
     if let (Some(width), Some(height)) = (data["bounds"][2].as_f64(), data["bounds"][3].as_f64()) {
         lines.push(format!("{width} × {height}"));
@@ -99,7 +120,7 @@ pub fn note_preview(text: &str) -> (String, String) {
             lines.push(line.replace("; ", "\n"));
         }
     }
-    (url.to_owned(), lines.join("\n"))
+    (place.to_owned(), lines.join("\n"))
 }
 
 #[cfg(test)]
@@ -148,7 +169,7 @@ mod tests {
     }
 
     #[test]
-    fn annotations_do_not_carry_url_tokens() {
+    fn annotations_name_the_page_without_url_tokens() {
         let hit = Inspection {
             rect: Rect {
                 x: 1.,
@@ -166,8 +187,21 @@ mod tests {
             ancestor: 0,
             png: None,
         };
-        let evidence = context("https://example.org/docs?q=token#secret", 640, 480, &hit);
+        let page = Place {
+            url: "https://example.org/docs?q=token#secret",
+            ..Default::default()
+        };
+        let evidence = context(page, 640, 480, &hit);
         assert!(evidence.contains("https://example.org/docs"));
         assert!(!evidence.contains("token") && !evidence.contains("secret"));
+
+        let file = Place {
+            url: "http://127.0.0.1:52000/api/assets/signed-token/report.html",
+            file: Some("docs/report.html"),
+            machine: Some("Studio"),
+        };
+        let evidence = context(file, 640, 480, &hit);
+        assert!(evidence.contains("Studio") && !evidence.contains("signed-token"));
+        assert_eq!(note_preview(&evidence).0, "docs/report.html");
     }
 }

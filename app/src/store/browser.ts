@@ -3,7 +3,7 @@ import { Client } from "s1-native";
 import { defaultEnvId, environmentOf, settingsIn } from "./session";
 import { updateSettingsIn } from "./settings";
 import type {
-  BrowserAppearance, BrowserLinkTarget, BrowserNotice, BrowserPorts, BrowserSearch,
+  BrowserAppearance, BrowserLinkTarget, BrowserNotice, BrowserPlace, BrowserPorts, BrowserSearch,
   BrowserRect, BrowserSource, BrowserTarget, BrowserViewport, ThreadRef,
 } from "./types";
 
@@ -39,8 +39,8 @@ export const personalBrowser = () => settingsIn(defaultEnvId()).browser;
 export const browserAddress = (address: string) => Client.browserAddress(defaultEnvId(), address);
 type RuntimeAction = { action: "status" | "install" | "remove" } | { action: "test"; endpoint: string };
 export const browserRuntime = (env: string, action: RuntimeAction) => Client.browserRuntime(env, JSON.stringify(action));
-export const browserInspect = (address: string, width: number, height: number, data: string) =>
-  Client.browserInspect(address, width, height, data);
+export const browserInspect = (place: BrowserPlace, width: number, height: number, data: string) =>
+  Client.browserInspect(place, width, height, data);
 export const listenBrowser = (ref: ThreadRef, receive: (notice: BrowserNotice) => void) =>
   Client.onBrowser(ref.envId, ref.threadId, receive);
 export const forwardPorts = (env: string, port: number, receive: (ports: BrowserPorts) => void) =>

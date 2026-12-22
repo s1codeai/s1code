@@ -19,6 +19,8 @@ export function fileKind(subject: FileSubject): PreviewKind {
   return subject.kind === "attachment" ? attachmentKind(subject.attachment) : Client.previewKind(subject.path, null);
 }
 
+export const filePath = (subject: FileSubject) => subject.kind === "attachment" ? subject.attachment.name : subject.path;
+
 export function fileKey(subject: FileSubject) {
   const { envId, threadId, kind } = subject;
   if (kind === "attachment") return JSON.stringify([envId, threadId, kind, subject.attachment.id]);
