@@ -1,16 +1,15 @@
 import { cleanup, computed, List, signal, untracked, View, type ListRef, type ScrollEvent, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
-import { moving, Pop } from "../../ui/motion";
+import { moving } from "../../ui/motion";
 import { scrollbarTheme } from "../../ui/scrollbar";
 import { ResultLocator, ResultSource, type ResultPosition } from "../../ui/Result";
 import { resultNavigation } from "./resultNavigation";
 import { resultExcerpt } from "./ThreadResults";
 import { EdgeFade } from "./EdgeFade";
-import { FloatingIconButton, IconButton } from "../../ui/IconButton";
+import { IconButton } from "../../ui/IconButton";
 import { pending } from "../../lib/timers";
 import { columnWidth, isNarrow, readingGutter } from "../../ui/layout";
 import { menuSheetShown } from "../../ui/Menu";
-import { Tip } from "../../ui/Tip";
 import { errorStatus, StatusLine } from "../../ui/Status";
 import { rememberRecent } from "../../lib/collections";
 import { latest, watch } from "../../lib/reactive";
@@ -386,6 +385,19 @@ export function Conversation(props: { inset?: number }) {
     list.scrollToOffset({ offset, animated: false });
     prefetch();
   };
+  const toLatest = () => {
+    if (!list) return;
+    move();
+    settling = false;
+    restore = undefined;
+    followLatest();
+    jumpToEnd(list, lastScroll?.event, moving());
+  };
+  watch(away, (shown) => {
+    if (!shown) return;
+    scope.toLatest.set(toLatest);
+    return () => scope.toLatest.set(undefined);
+  });
   cleanup(() => { move(); measure(); });
   const inset = () => props.inset ?? 0;
   return (
@@ -479,26 +491,6 @@ export function Conversation(props: { inset?: number }) {
         <EdgeFade edge="bottom" visible={below()} testID={scopedTestId(scope, "fade-bottom")} />
         <If when={scope.role === "main" && !isNarrow()}>
           <NavRail anchors={anchors()} active={active()} onJump={jump} />
-        </If>
-        <If when={away()}>
-          <View class="absolute inset-x-0 z-20 items-center" style={{ pointerEvents: "box-none", bottom: 8 + scope.noticeRoom(), right: inset() }}>
-            <Pop>
-            <FloatingIconButton
-              icon="arrow-down"
-              label={t("thread.scrollToBottom")}
-              tooltip={<Tip label={t("thread.scrollToBottom")} placement="top" />}
-              onPress={() => {
-                if (!list) return;
-                move();
-                settling = false;
-                restore = undefined;
-                followLatest();
-                jumpToEnd(list, lastScroll?.event, moving());
-              }}
-              testID={scopedTestId(scope, "scroll-bottom")}
-            />
-            </Pop>
-          </View>
         </If>
       </View>
     </ScrollChain.Provider>

@@ -8,8 +8,8 @@ import { SidebarUpdate } from "../src/features/updates/SidebarUpdate";
 import { UpdatedStrip } from "../src/features/updates/Updated";
 import { watchUpdateResults } from "../src/features/updates/results";
 import { AgentUpdateRow, FleetUpdateButton, UpdateSubtitle } from "../src/features/updates/SettingsUpdates";
-import { machineChip } from "../src/features/composer/noticeChips";
-import { NoticeChips } from "../src/ui/NoticeChips";
+import { PlaceLabel } from "../src/features/composer/PlaceLabel";
+import { placeStatus } from "../src/features/composer/placeStatus";
 import { restoreLocale } from "../src/i18n/locale";
 import { readStored } from "../src/lib/persisted";
 import { LOCAL } from "../src/store/session";
@@ -40,9 +40,9 @@ const restart: UpdateMachineView = {
   ...agentOnly, envId: LOCAL, label: "Fixture", agents: [], running: 2, current: "0.0.9", target: "0.2.0", action: "update", updateAvailable: true,
 };
 
-function MachineChip() {
-  const chip = machineChip(() => LOCAL, () => LOCAL, "web-machine-chip");
-  return <NoticeChips testID="web-composer-update" chips={[chip()].filter((entry) => entry !== undefined)} />;
+function Place() {
+  const status = placeStatus(() => LOCAL, () => LOCAL);
+  return <View class="w-[400px]"><PlaceLabel testID="web-composer-place" envId={LOCAL} name="parser" scratch={false} status={status()} /></View>;
 }
 
 function VisualFixture() {
@@ -192,7 +192,7 @@ function WebFixture() {
       </View>
       <UpdateSubtitle envId={LOCAL} version />
       <FleetUpdateButton />
-      <MachineChip />
+      <Place />
       <ConfirmHost />
     </View>
   );

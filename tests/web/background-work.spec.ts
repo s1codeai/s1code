@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { call } from "./daemon";
-import { markDone, pickScenario } from "./scenarios";
+import { markDone, pickScenario, startScenario } from "./scenarios";
 
 type Locale = "en" | "zh-CN";
 
@@ -137,3 +137,41 @@ for (const locale of ["en", "zh-CN"] as const) {
     await markDone(page, `Review the parser in the background (${locale})`);
   });
 }
+
+test("the jump to the latest message shares the row with background work and steps aside when they would meet", async ({ page }) => {
+  const title = "Read a long answer while CI runs";
+  await startScenario(page, "markdown", title);
+  await expect(page.getByTestId("copy-answer")).toBeVisible();
+  await page.getByTestId("agent-menu").click();
+  await pickScenario(page, "background", "agent-menu");
+  await page.getByTestId("composer-input").locator("textarea").fill("Watch CI");
+  await page.getByTestId("send").click();
+  const work = page.getByTestId("background-work");
+  await expect(work).toContainText(copy.en.several, { timeout: 15000 });
+  const jump = page.getByTestId("scroll-bottom");
+  await expect(jump).toHaveCount(0);
+  await page.getByTestId("conversation").hover();
+  await page.mouse.wheel(0, -900);
+  await expect(jump).toBeVisible();
+  const row = () => page.evaluate(() => {
+    const at = (id: string) => document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect();
+    const [chip, button, bar] = [at("background-work"), at("scroll-bottom"), at("composer-bar")];
+    return {
+      level: Math.abs(chip.y + chip.height / 2 - (button.y + button.height / 2)) <= 1,
+      centred: Math.abs(button.x + button.width / 2 - (bar.x + bar.width / 2)) <= 1,
+      atEnd: Math.abs(button.right - bar.right) <= 1,
+      apart: button.x - chip.right >= 8,
+    };
+  });
+  await expect.poll(row).toEqual({ level: true, centred: true, atEnd: false, apart: true });
+  await page.setViewportSize({ width: 300, height: 800 });
+  await expect.poll(row).toEqual({ level: true, centred: false, atEnd: true, apart: true });
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await expect.poll(row).toEqual({ level: true, centred: true, atEnd: false, apart: true });
+  await jump.click();
+  await expect(jump).toHaveCount(0);
+  await work.click();
+  await page.getByTestId("background-work-stop").click();
+  await expect(work).toHaveCount(0);
+  await markDone(page, title);
+});
