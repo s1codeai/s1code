@@ -1,29 +1,28 @@
-import { computed, resource, Scroll, signal, View, type KeyEvent, type JSX, type ViewRef } from "nsh";
+import { computed, resource, signal, View, type JSX, type KeyEvent, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
 import { nextFrame } from "../../lib/timers";
 import { loadPullRequestDiff, loadPullRequestFilesViewed, pullRequestSetFilesViewed } from "../../store/forge";
 import { settingsIn } from "../../store/session";
 import type { FileViewedState, PullRequestFileView } from "../../store/types";
-import { DiffCounts } from "../../shared/DiffCounts";
+import { Button } from "../../ui/Button";
 import { Checkbox } from "../../ui/Checkbox";
 import { IconButton } from "../../ui/IconButton";
-import { ResizeSplit } from "../../ui/ResizeSplit";
-import { Button } from "../../ui/Button";
 import { Markdown } from "../../ui/Markdown";
 import { Menu, MenuItem, MenuTrigger } from "../../ui/Menu";
-import { PatchView, type DiffAnnotation, type DiffFile, type DiffLineRange, type DiffViewRef } from "../../ui/PatchView";
-import { Pressable } from "../../ui/Pressable";
+import { PanelBar, PanelNote } from "../../ui/PanelBar";
+import { fieldFocus } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
-import { DiffFileTree } from "../workbench/DiffFileTree";
 import { openWebLink } from "../thread/open";
-import { diffChunkPath, diffLines, isTestPath, patchChunks } from "./diffLines";
+import { tree, wrapLines, ignoreWhitespace } from "../workbench/diff";
+import { DiffFileList, fileSelectionRecord, patchFiles, useDiffFiles, type DiffNote, type FileSelection } from "../workbench/DiffFiles";
+import { bindDiffCommands, diffLayout, diffOptions, DiffOptionsMenu, widePane } from "../workbench/DiffOptions";
+import { isTestPath } from "./diffLines";
 import type { PullRequestReview } from "./PullRequestReview";
 import { ReviewThread } from "./ReviewTimeline";
 import { ReviewInput } from "./ReviewFields";
 import { reviewEditorDraft, updateReviewDraft } from "./reviewDrafts";
 import { locateGuide, type GuideJump } from "./guide/position";
-import { scrollbarTheme } from "../../ui/scrollbar";
 
 function commitPatch(file: PullRequestFileView) {
   const name = (prefix: string, path: string) => /["\\\n\t]/.test(path) ? JSON.stringify(`${prefix}/${path}`) : `${prefix}/${path}`;
@@ -36,11 +35,12 @@ function commitPatch(file: PullRequestFileView) {
   return headers.join("\n") + "\n";
 }
 
-type CodeProps = { patch: string; envId: string; review: PullRequestReview; head?: string; canResolve?: boolean; jump?: GuideJump };
-type Address = NonNullable<ReturnType<ReturnType<typeof diffLines>["range"]>> & { path: string; side: DiffLineRange["side"] };
-type Anchor = { range: DiffLineRange; address: Address };
+type CodeProps = {
+  patch: string; envId: string; review: PullRequestReview; active: boolean; width: number; bottomInset?: number;
+  head?: string; canResolve?: boolean; jump?: GuideJump;
+};
 
-function useViewed(props: CodeProps, files: () => DiffFile[], view: () => DiffViewRef | null, scope: () => string | null) {
+function useViewed(props: CodeProps, paths: () => string[]) {
   const target = computed(() => {
     const key = props.review.activityKey();
     const target = props.review.target();
@@ -51,54 +51,25 @@ function useViewed(props: CodeProps, files: () => DiffFile[], view: () => DiffVi
   const last = signal<string | null>(null);
   const server = computed(() => new Map(data()?.value?.files.map((file) => [file.path, file.state])));
   const state = (path: string) => local().get(path) ?? server().get(path);
-  const revealed = new Set<string>();
-  watch(() => props.head, () => { local.set(new Map()); last.set(null); revealed.clear(); });
-  watch(scope, () => { last.set(null); revealed.clear(); });
-  const reveal = (path: string, range?: DiffLineRange) => {
-    const reader = view();
-    if (!reader) return;
-    revealed.add(path);
-    reader.expandFile(path);
-    if (range) reader.setSelectedLines(range);
-    else reader.scrollToFile(path);
-  };
-  const foldViewed = (path: string) => !revealed.has(path) && state(path) === "viewed";
-  watch(computed(() => ({ server: server(), files: files(), reader: view() })), ({ files, reader }) => {
-    if (!reader) return;
-    for (const { path } of files) if (foldViewed(path)) reader.collapseFile(path);
-  });
+  watch(() => props.head, () => { local.set(new Map()); last.set(null); });
   const change = task(async (path: string, shift: boolean) => {
     if (!props.review.writable()) return;
-    const order = files().map((file) => file.path);
+    const order = paths();
     const index = order.indexOf(path);
     const anchor = order.indexOf(last() ?? "");
     const viewing = state(path) !== "viewed";
-    const paths = shift && anchor >= 0 && index >= 0 ? order.slice(Math.min(anchor, index), Math.max(anchor, index) + 1) : [path];
+    const chosen = shift && anchor >= 0 && index >= 0 ? order.slice(Math.min(anchor, index), Math.max(anchor, index) + 1) : [path];
     last.set(path);
     const previous = local();
-    const opened = paths.filter((name) => revealed.has(name));
-    local.set(new Map([...previous, ...paths.map((name) => [name, viewing ? "viewed" : "unviewed"] as const)]));
-    for (const name of paths) {
-      revealed.delete(name);
-      if (viewing) view()?.collapseFile(name);
-      else view()?.expandFile(name);
-    }
+    local.set(new Map([...previous, ...chosen.map((name) => [name, viewing ? "viewed" : "unviewed"] as const)]));
     const ok = await props.review.write((target, head) => pullRequestSetFilesViewed(target, head,
-      { files: paths.map((path) => ({ path, viewed: viewing })) }));
+      { files: chosen.map((path) => ({ path, viewed: viewing })) }), "none");
     if (!ok) {
       local.set(previous);
-      for (const name of opened) revealed.add(name);
-      for (const name of paths) {
-        if (foldViewed(name)) view()?.collapseFile(name);
-        else view()?.expandFile(name);
-      }
+      data.refetch();
     }
-    if (!ok) data.refetch();
   });
-  watch(server, (states) => {
-    if (local().size && !change.busy()) local.update((saved) => new Map([...saved].filter(([path, state]) => states.get(path) !== state)));
-  });
-  return { data, state, change, reveal };
+  return { data, state, change };
 }
 
 function GuideAnchor(props: { pending: boolean }) {
@@ -108,17 +79,10 @@ function GuideAnchor(props: { pending: boolean }) {
 }
 
 export function PullRequestCode(props: CodeProps) {
-  const split = signal(false);
-  const whitespace = signal(false);
   const hideTests = signal(false);
-  const showFiles = signal(false);
-  const treeWidth = signal(156);
-  const wrap = signal(false);
-  const folded = signal(false);
   const scope = signal<string | null>(null);
   const commits = computed(() => (props.review.activityValue()?.commits ?? []).slice()
     .sort((a, b) => Date.parse(b.committedAt) - Date.parse(a.committedAt)));
-  const view = signal<DiffViewRef | null>(null);
   const scoped = resource(computed(() => {
     const target = props.review.target();
     const commit = scope();
@@ -143,136 +107,137 @@ export function PullRequestCode(props: CodeProps) {
     return value && value.commit === scope() && !scoped.error() ? value.files.map(commitPatch).join("") : "";
   };
   const jump = () => scope() ? undefined : props.jump;
-  const allChunks = computed(() => patchChunks(scope() ? scopedPatch() : props.patch));
-  const chunks = computed(() => {
-    if (!hideTests()) return allChunks();
+  const allFiles = computed(() => patchFiles(scope() ? scopedPatch() : props.patch));
+  const files = computed(() => {
+    if (!hideTests()) return allFiles();
     const target = jump()?.path;
-    return allChunks().filter(chunk => {
-      const path = diffChunkPath(chunk);
-      return path === target || !isTestPath(path);
-    });
+    return allFiles().filter(({ path }) => path === target || !isTestPath(path));
   });
-  const patch = computed(() => chunks().join(""));
-  const files = resource(computed(() => {
-    const reader = view();
-    const current = patch();
-    return reader && current.startsWith("diff --git ") ? { reader, current } : null;
-  }), ({ reader }) => reader.files());
-  const list = computed(() => patch() && !files.loading() && !files.error() ? files() ?? [] : []);
-  const fileByPath = computed(() => {
-    const positions = new Map<string, number>();
-    list().forEach((file, index) => { if (!positions.has(file.path)) positions.set(file.path, index); });
-    return positions;
+  const viewed = useViewed(props, () => files().map((file) => file.path));
+  type Folds = { all?: boolean; paths: Map<string, boolean> };
+  const folds = signal<Folds>({ paths: new Map() });
+  watch(() => [props.head, scope()], () => folds.set({ paths: new Map() }));
+  const setFold = (path: string, closed: boolean) => folds.update((current) => ({ ...current, paths: new Map(current.paths).set(path, closed) }));
+  const view = useDiffFiles(files, {
+    closed: (file) => folds().paths.get(file.path) ?? folds().all ?? viewed.state(file.path) === "viewed",
+    set: setFold,
   });
-  const discussions = computed(() => new Map(props.review.activityValue()?.threads.map(thread => [thread.id, thread])));
-  const index = computed(() => diffLines(chunks()));
   const located = computed(() => {
     const target = jump();
-    return target ? locateGuide(list(), index(), target) : undefined;
+    return target ? locateGuide(files(), target) : undefined;
   });
-  const viewed = useViewed(props, list, view, scope);
-  const pending = computed(() => viewed.data.state() === "pending" || props.review.activity.state() === "pending");
+  const loading = computed(() => viewed.data.state() === "pending" || props.review.activity.state() === "pending");
   watch(computed(() => {
     const target = located();
-    return target?.range || !pending() ? target : undefined;
-  }), (target) => {
-    if (target) viewed.reveal(target.path, target.range);
-  });
+    return view.list() && (target?.range || !loading()) ? target : undefined;
+  }), (target) => { if (target) view.reveal(target.path); });
   const shift = signal(false);
   const modifiers = (event: KeyEvent) => shift.set(event.modifiers.shift);
-  const anchor = signal<Anchor | null>(null);
-  const draft = reviewEditorDraft(props.review.scope, () => JSON.stringify([
-    "line", props.head, anchor()?.address.path, anchor()?.address.side, anchor()?.address.line, anchor()?.address.startLine,
-  ]));
+  const anchor = signal<FileSelection | null>(null);
+  const sourceLine = (selection: FileSelection) => ({
+    line: selection.end, startLine: selection.start === selection.end ? undefined : selection.start,
+  });
+  const draft = reviewEditorDraft(props.review.scope, () => {
+    const current = anchor();
+    const { line, startLine } = current ? sourceLine(current) : {};
+    return JSON.stringify(["line", props.head, current?.path, current?.side, line, startLine]);
+  });
   const body = () => draft() ?? "";
-  const select = (range: DiffLineRange | null) => {
-    const location = range ? index().range(range) : undefined;
-    const file = location ? list()[location.file] : undefined;
-    if (!range || !location || !file) return;
-    const address = { ...location, path: file.path, side: range.side };
-    anchor.set({ range, address });
-  };
-  watch(patch, () => anchor.set(null));
-  const selection = () => anchor();
+  watch(() => [props.patch, scope()], () => anchor.set(null));
+  const discussions = computed(() => new Map(props.review.activityValue()?.threads.map(thread => [thread.id, thread])));
   const notes = computed(() => {
-    const rows: { annotation: DiffAnnotation; content: () => JSX.Element }[] = [];
-    const append = (path: string, side: DiffLineRange["side"], source: number, id: string, content: () => JSX.Element) => {
-      const file = fileByPath().get(path);
-      if (file === undefined) return;
-      const line = index().index(file, side, source);
-      if (line !== undefined) rows.push({ annotation: { id, side, line }, content });
+    const byPath = new Map<string, DiffNote[]>();
+    const append = (path: string, note: DiffNote) => {
+      const list = byPath.get(path);
+      if (list) list.push(note);
+      else byPath.set(path, [note]);
     };
-    const range = located()?.range;
-    if (range) rows.push({
-      annotation: { id: "guide-location", side: range.side, line: range.start },
-      content: () => <GuideAnchor pending={pending()} />,
+    const place = located();
+    if (place?.range) append(place.path, {
+      id: "guide-location", side: place.range.side, line: place.range.start, content: () => <GuideAnchor pending={loading()} />,
     });
     if (!scope()) {
       for (const thread of props.review.activityValue()?.threads ?? []) {
-        if (thread.line != null && !thread.outdated) append(thread.path, thread.side === "left" ? "old" : "new", thread.line,
-          thread.id, () => <ReviewThread thread={discussions().get(thread.id) ?? thread}
-            review={props.review} canResolve={props.canResolve === true} />);
+        if (thread.line == null || thread.outdated) continue;
+        append(thread.path, { id: thread.id, side: thread.side === "left" ? "old" : "new", line: thread.line,
+          content: () => <View class="px-3 py-1.5"><ReviewThread thread={discussions().get(thread.id) ?? thread}
+            review={props.review} canResolve={props.canResolve === true} inline /></View> });
       }
       for (const note of props.review.draft().lines) {
         if (note.head !== props.head) continue;
-        append(note.path, note.side ?? "new", note.line, note.id, () => <View class="gap-1 rounded-(--radius-box) border border-line-1 bg-raised p-2">
-          <Txt tone="3" size="small">{t("review.pendingComment")}</Txt>
-          <Markdown text={note.body} size="small" onLinkPress={openWebLink} />
-        </View>);
+        append(note.path, { id: note.id, side: note.side ?? "new", line: note.line, content: () => <PendingNote body={note.body}
+          remove={() => updateReviewDraft(props.review.scope(), (value) => ({ ...value, lines: value.lines.filter(({ id }) => id !== note.id) }))} /> });
       }
     }
-    if (selection()) {
-      const current = selection();
-      if (current) rows.push({ annotation: { id: "review-editor", side: current.range.side, line: current.range.end }, content: editor });
-    }
-    return rows;
+    const current = anchor();
+    if (current) append(current.path, { id: "review-editor", side: current.side, line: current.end, content: editor });
+    return byPath;
   });
-  const annotations = computed(() => notes().map(({ annotation }) => annotation));
-  const clear = () => { draft.set(null); anchor.set(null); view()?.setSelectedLines(null); };
+  const clear = () => { draft.set(null); anchor.set(null); };
   const add = () => {
-    const current = selection()?.address;
+    const current = anchor();
     const head = props.head;
     const text = body().trim();
     if (!current || !head || !text || scope() || !props.review.writable()) return;
-    const { path, line, startLine, side } = current;
+    const { path, side } = current;
+    const { line, startLine } = sourceLine(current);
     const id = JSON.stringify([path, side, line, startLine, Date.now(), props.review.draft().lines.length]);
-    updateReviewDraft(props.review.scope(), (draft) => ({ ...draft, lines: [...draft.lines, { id, head, path, line, startLine, side, body: text }] }));
+    updateReviewDraft(props.review.scope(), (value) => ({ ...value, lines: [...value.lines, { id, head, path, line, startLine, side, body: text }] }));
     clear();
   };
-  const addToAgent = async () => {
-    const current = selection()?.address;
-    const handoff = props.review.handoff;
-    if (!current || !handoff) return;
-    const snippet = await view()?.selectedText();
-    const lines = current.startLine ? `${current.startLine}–${current.line}` : String(current.line);
-    handoff([`${current.path}:${lines}`, snippet?.trim(), body().trim()].filter(Boolean).join("\n\n"));
+  const ask = () => {
+    const current = anchor();
+    const send = props.review.ask;
+    const file = files().find((entry) => entry.path === current?.path);
+    const record = fileSelectionRecord(file, current);
+    if (!current || !send || !record) return;
+    send(body().trim(), record);
     clear();
   };
   function editor() {
-    return <View class="gap-1 rounded-(--radius-box) border border-line-1 bg-raised p-2" testID="pr-line-editor">
-      <ReviewInput value={body()} label={t("review.leaveComment")} testID="pr-line-comment" onEdit={draft.set} />
-      <View class="flex-row flex-wrap gap-1">
-        <Button size="small" label={t("common.cancel")} onPress={clear} />
-        <If when={props.review.handoff}><Button size="small" label={t("review.addToAgent")} onPress={() => void addToAgent()} /></If>
-        <If when={!scope() && props.review.permission()}><Button size="small" variant="solid" label={t("review.addToReview")}
-          disabled={!props.review.writable() || !body().trim()} testID="pr-add-review-line" onPress={add} /></If>
+    return <View class="px-3 py-1.5">
+      <View class={`gap-1.5 rounded-(--radius-box) border border-line-2 bg-raised p-2 ${fieldFocus}`} testID="pr-line-editor">
+        <ReviewInput bare autoFocus value={body()} label={t("review.leaveComment")} testID="pr-line-comment" onEdit={draft.set} submit={add} />
+        <View class="flex-row flex-wrap items-center gap-1">
+          <If when={props.review.ask}><Button size="small" icon="chat" label={t("review.askAboutLines")} testID="pr-ask-lines" onPress={ask} /></If>
+          <View class="flex-1" />
+          <Button size="small" label={t("common.cancel")} onPress={clear} />
+          <If when={!scope() && props.review.permission()}><Button size="small" variant="solid" label={t("review.addToReview")}
+            disabled={!props.review.writable() || !body().trim()} testID="pr-add-review-line" onPress={add} /></If>
+        </View>
       </View>
     </View>;
   }
-  const toggleViewed = (path: string) => void viewed.change(path, shift());
-  const checkbox = (path: string) => <If when={viewed.data()?.value}>
-    <View onMouseMove={(event) => shift.set(event.modifiers.shift)}
+  const changeViewed = (path: string) => {
+    const paths = new Map(folds().paths);
+    paths.delete(path);
+    folds.update((current) => ({ ...current, paths }));
+    void viewed.change(path, shift());
+  };
+  const checkbox = (path: string): JSX.Element => <If when={viewed.data()?.value}>
+    <View class="shrink-0 pl-1" onMouseMove={(event) => shift.set(event.modifiers.shift)}
       onTouchStart={(event) => { if (event.modifiers) shift.set(event.modifiers.shift); }}>
       <Checkbox checked={viewed.state(path) === "viewed"} disabled={viewed.change.busy() || !props.review.writable()}
         label={viewed.state(path) === "dismissed" ? t("review.fileChanged") : t("review.viewed")}
-        testID="pr-file-viewed" onChange={() => toggleViewed(path)} />
-
+        testID="pr-file-viewed" onChange={() => changeViewed(path)} />
     </View>
   </If>;
-  return <View class="@container min-h-0 min-w-0 flex-1" onKeyDown={modifiers} onKeyUp={modifiers}>
-    <View class="shrink-0 flex-row flex-wrap items-center gap-1 border-b border-line-1 px-3 py-1">
-      <If when={commits().length}>
-        <Menu label={t("review.commitScope")} trigger={<MenuTrigger variant="control"
+  const narrow = () => props.width < widePane;
+  const envId = () => props.envId;
+  const { mode, commands: layout } = diffLayout(envId, narrow, () => false);
+  const { items, tree: treeCommand } = diffOptions({
+    envId, empty: () => !files().length, allClosed: view.allClosed, closeAll: (all) => folds.set({ all, paths: new Map() }),
+  });
+  const options = [...items, {
+    id: "pr-hide-tests", label: () => t("review.hideTests"), selected: () => hideTests(), run: () => hideTests.update((value) => !value),
+  }];
+  bindDiffCommands([...layout, ...options], () => props.active);
+  const canComment = () => props.review.permission() || props.review.ask !== undefined;
+  const viewedTotal = () => files().filter(({ path }) => viewed.state(path) === "viewed").length;
+  return <View class="min-h-0 min-w-0 flex-1" onKeyDown={modifiers} onKeyUp={modifiers}>
+    <PanelBar>
+      <If when={commits().length} else={<View class="pl-1"><Txt size="small" tone="3">{t("review.allCommits")}</Txt></View>}>
+        <Menu label={t("review.commitScope")} trigger={<MenuTrigger variant="toolbar"
           label={scope()?.slice(0, 7) ?? t("review.allCommits")} testID="pr-commit-scope" />}>
           <MenuItem label={t("review.allCommits")} checkable checked={!scope()} onSelect={() => scope.set(null)} />
           <Each of={commits()} key={(commit) => commit.sha}>
@@ -282,68 +247,44 @@ export function PullRequestCode(props: CodeProps) {
         </Menu>
       </If>
       <View class="min-w-0 flex-1" />
-      <IconButton size={24} iconSize={14} icon="ignore-whitespace" label={t("diff.ignoreWhitespace")}
-        checked={whitespace()} onPress={() => whitespace.update((value) => !value)} />
-      <IconButton size={24} iconSize={14} icon={split() ? "diff-split" : "diff-stacked"} label={split() ? t("diff.stacked") : t("diff.split")}
-        checked={split()} onPress={() => split.update((value) => !value)} />
-      <IconButton size={24} iconSize={14} icon="wrap-lines" label={t("diff.wrap")} checked={wrap()} onPress={() => wrap.update((value) => !value)} />
-      <IconButton size={24} iconSize={14} icon={folded() ? "expand-all" : "collapse-all"} label={folded() ? t("diff.expandAll") : t("diff.collapseAll")}
-        onPress={() => {
-          const collapse = !folded();
-          folded.set(collapse);
-          for (const { path } of list()) {
-            if (collapse) view()?.collapseFile(path);
-            else view()?.expandFile(path);
-          }
-        }} />
-      <IconButton size={24} iconSize={14} icon="filter" label={t("review.hideTests")}
-        checked={hideTests()} onPress={() => hideTests.update((value) => !value)} />
-      <IconButton size={24} iconSize={14} icon="file-tree" label={t("workbench.files")} checked={showFiles()}
-        testID="pr-code-files" onPress={() => showFiles.update((value) => !value)} />
-      <If when={viewed.data()?.value}>
-        <Txt tone="3" size="small" tabular>{t("review.viewedCount", {
-          count: list().filter(({ path }) => viewed.state(path) === "viewed").length, total: list().length,
-        })}</Txt>
+      <If when={viewed.data()?.value && files().length}>
+        <View class="pr-1"><Txt tone="3" size="small" tabular>{t("review.viewedCount", { count: viewedTotal(), total: files().length })}</Txt></View>
       </If>
-    </View>
-    <If when={files.error() && (showFiles() || jump())}>
-      <View class="shrink-0 flex-row items-center gap-1 px-3">
-        <Txt size="small" tone="3">{t("pr.loadFailed")}</Txt>
-        <Button size="small" label={t("forge.retry")} onPress={() => files.refetch()} />
-      </View>
-    </If>
-    <If when={files.loading() || files.error() ? undefined : jump()}>
-      {(jump) => <View class="shrink-0 px-4 py-1">
-        <Txt size="small" lines={1} tone={located() ? "2" : "warning"} testID="pr-guide-location">
-          {located() ? [jump().path, jump().range?.start].filter(Boolean).join(":") : t("guide.missing")}
+      <DiffOptionsMenu layout={layout} items={options} />
+      <IconButton size={24} iconSize={14} icon="file-tree" label={treeCommand.label()} selected={tree().tree && files().length > 0}
+        disabled={!files().length} testID="pr-code-files" onPress={treeCommand.run} />
+    </PanelBar>
+    <If when={jump()}>
+      {(place) => <View class="shrink-0 border-b border-line-1 px-3 py-1">
+        <Txt size="small" lines={1} tone={located() ? "3" : "warning"} testID="pr-guide-location">
+          {located() ? [place().path, place().range?.start].filter(Boolean).join(":") : t("guide.missing")}
         </Txt>
       </View>}
     </If>
-    <ResizeSplit label={t("forge.resizeFileTree")}
-      first={{ min: 145, body: () => <If when={patch().startsWith("diff --git ")} else={
-        <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 flex-1" contentClass="px-4 py-3">
-          <If when={scoped.error()} else={<Txt tone="3" size={patch() ? "code" : "small"}>
-            {scoped.loading() ? t("pr.loading") : patch() || t("pr.noChanges")}
-          </Txt>}>
-            <Button size="small" label={t("forge.retry")} onPress={() => scoped.refetch()} />
-          </If>
-        </Scroll>
-      }>
-        <PatchView patch={patch()} layout={split() ? "split" : "unified"} colorScheme={settingsIn(props.envId).diff.colorScheme}
-          softWrap={wrap()} ignoreWhitespace={whitespace()} viewRef={view.set} testID="pr-changes"
-          onSelectionChange={(range) => { if (range && (props.review.permission() || props.review.handoff)) select(range); }}
-          renderAddAnnotation={props.review.permission() || props.review.handoff ? (range) =>
-            <Button size="small" icon="plus" label="" accessibilityLabel={t("review.pendingComment")} onPress={() => { view()?.setSelectedLines(range); select(range); }} /> : undefined}
-          annotations={annotations()} renderAnnotation={(annotation) => notes().find((row) => row.annotation.id === annotation.id)?.content() ?? <></>}
-          renderFileHeader={(file) => <View class="min-w-0 flex-row items-center gap-1 px-2">
-            {checkbox(file.path)}
-            <Pressable shape="fill" label={t("review.toggleFile", { path: file.path })} onPress={() => view()?.toggleFile(file.path)}>
-              <Txt size="code" lines={1} grow shrink middle>{file.path}</Txt>
-            </Pressable>
-            <DiffCounts added={file.added} removed={file.deleted} />
-          </View>} />
-      </If> }}
-      second={{ min: 110, size: treeWidth, visible: showFiles, onResize: treeWidth.set,
-        body: () => <DiffFileTree files={list()} fill onPick={viewed.reveal} accessory={(file) => checkbox(file.path)} /> }} />
+    <If when={files().length} else={<PanelNote centered text={scoped.loading() ? t("pr.loading") : t("pr.noChanges")}>
+      <If when={scope() && scoped.error()}>
+        <View class="pt-2"><Button size="small" variant="outline" label={t("forge.retry")} onPress={() => scoped.refetch()} /></View>
+      </If>
+    </PanelNote>}>
+      <DiffFileList testID="pr-changes" state={view} split={mode() === "split"} wrap={wrapLines(props.envId)} ignoreWhitespace={ignoreWhitespace(props.envId)}
+        colorScheme={settingsIn(props.envId).diff.colorScheme} selection={anchor()} bottomInset={props.bottomInset}
+        onSelection={(range) => { if (canComment()) anchor.set(range); }} addLabel={canComment() ? t("review.addLineComment") : undefined}
+        notes={(path) => notes().get(path) ?? []} trailing={(file) => checkbox(file.path)}
+        tree={{ shown: tree().tree, overlay: narrow(), toggle: treeCommand.run }} />
+    </If>
+  </View>;
+}
+
+function PendingNote(props: { body: string; remove: () => void }) {
+  return <View class="px-3 py-1.5" testID="pr-pending-comment">
+    <View class="group gap-0.5 rounded-(--radius-box) border border-line-1 bg-raised px-2.5 py-1.5">
+      <View class="h-6 flex-row items-center">
+        <Txt tone="3" size="small" grow>{t("review.pendingComment")}</Txt>
+        <View class="opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+          <IconButton size={20} iconSize={14} icon="trash" label={t("review.removeDraft")} onPress={props.remove} />
+        </View>
+      </View>
+      <Markdown text={props.body} size="small" onLinkPress={openWebLink} />
+    </View>
   </View>;
 }

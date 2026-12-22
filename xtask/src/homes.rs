@@ -41,6 +41,24 @@ const PLATFORM_RUST: &[&str] = &["crates", "app/ext/s1-native/src"];
 
 const HOMES: &[Home] = &[
     Home {
+        name: "diff-files",
+        pattern: r"\bfunction (?:DiffFileList|useDiffFiles|patchFiles)\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/features/workbench/DiffFiles.tsx"],
+        fix: "show file changes with DiffFileList from app/src/features/workbench/DiffFiles.tsx",
+    },
+    Home {
+        name: "avatar",
+        pattern: r"\bfunction \w*Avatar\b",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/ui/Avatar.tsx"],
+        fix: "show people with Avatar from app/src/ui/Avatar.tsx",
+    },
+    Home {
         name: "project-tracked-folder-validation",
         pattern: r"\bfn validate_tracked_folders\b",
         scan: &["crates"],

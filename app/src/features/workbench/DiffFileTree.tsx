@@ -17,7 +17,9 @@ export const fileMarks: Record<DiffFile["status"], { letter: string; tone: Tone 
   copied: { letter: "C", tone: "success" },
 };
 
-export function WorkbenchDiffFileTree(props: { files: Pick<DiffFile, "path" | "status">[]; onPick: (path: string) => void }) {
+type TreeFile = Pick<DiffFile, "path" | "status">;
+
+export function DiffFileTree<T extends TreeFile>(props: { files: T[]; onPick: (path: string) => void; accessory?: (file: T) => JSX.Element }) {
   const rows = computed(() => groupDiffFiles(props.files));
   return (
     <Scroll scrollbar={scrollbarTheme} smoothWheel testID="diff-tree" class="min-h-0 flex-1">
@@ -33,48 +35,21 @@ export function WorkbenchDiffFileTree(props: { files: Pick<DiffFile, "path" | "s
               </View>}
             </If>
             <If when={item()}>
-              {(entry) => <Pressable shape="row" label={entry().file.path} tooltip={<Tip label={entry().file.path} />}
-                testID={`diff-tree-${entry().file.path}`} onPress={() => props.onPick(entry().file.path)}>
-                <View class="h-7 min-w-0 flex-row items-center gap-2 pl-[34px] pr-3">
-                  <Txt size="small" lines={1} middle grow>{entry().name}</Txt>
-                  <Txt size="small" tone={fileMarks[entry().file.status].tone}>{fileMarks[entry().file.status].letter}</Txt>
+              {(entry) => <View class="min-w-0 flex-row items-center" classList={{ "pr-3": props.accessory !== undefined }}>
+                <View class="min-w-0 flex-1">
+                  <Pressable shape="row" label={entry().file.path} tooltip={<Tip label={entry().file.path} />}
+                    testID={`diff-tree-${entry().file.path}`} onPress={() => props.onPick(entry().file.path)}>
+                    <View class="h-7 min-w-0 flex-row items-center gap-2 pl-[34px]" classList={{ "pr-3": !props.accessory, "pr-2": props.accessory !== undefined }}>
+                      <Txt size="small" lines={1} middle grow>{entry().name}</Txt>
+                      <Txt size="small" tone={fileMarks[entry().file.status].tone}>{fileMarks[entry().file.status].letter}</Txt>
+                    </View>
+                  </Pressable>
                 </View>
-              </Pressable>}
+                {props.accessory?.(entry().file)}
+              </View>}
             </If>
           </>;
         }}
-      </VirtualRows>
-    </Scroll>
-  );
-}
-
-export function DiffFileTree(props: {
-  files: DiffFile[]; onPick: (path: string) => void; narrow?: boolean; leading?: boolean; fill?: boolean; accessory?: (file: DiffFile) => JSX.Element;
-}) {
-  return (
-    <Scroll scrollbar={scrollbarTheme} smoothWheel testID="diff-tree" class="shrink-0" classList={{
-      "h-full w-[180px] border-l border-line-1": !props.narrow && !props.leading && !props.fill,
-      "max-h-36 border-b border-line-1 @[480px]:h-full @[480px]:max-h-none @[480px]:w-[180px] @[480px]:border-b-0 @[480px]:border-r": props.leading === true,
-      "max-h-36 border-b border-line-1": props.narrow === true && !props.leading,
-      "min-h-0 min-w-0 flex-1": props.fill === true,
-    }} contentClass="p-1.5">
-      <VirtualRows each={props.files} keyExtractor={(file) => file.path} estimatedItemSize={28} contentClass="gap-0.5">
-        {(file) => (
-          <View class="min-w-0 flex-row items-center">
-            <Pressable shape={props.accessory ? "fill" : "row"} label={file().path}
-              testID={`diff-tree-${file().path}`} onPress={() => props.onPick(file().path)}>
-              <View class="h-7 min-w-0 flex-1 flex-row items-center gap-1.5 px-2">
-                <Txt size="small" tone="2" hoverTone="1" lines={1} grow>
-                  {file().path}
-                </Txt>
-                <Txt size="small" tone={fileMarks[file().status].tone}>
-                  {fileMarks[file().status].letter}
-                </Txt>
-              </View>
-            </Pressable>
-            {props.accessory?.(file())}
-          </View>
-        )}
       </VirtualRows>
     </Scroll>
   );

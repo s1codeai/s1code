@@ -75,7 +75,7 @@ function workspaceBlocked(thread: ThreadView) {
 const startingSideChats = signal(new Set<string>());
 const startingSideChat = (thread: ThreadView) => startingSideChats().has(threadKey(thread));
 
-function sideChatBlocked(thread: ThreadView) {
+export function sideChatBlocked(thread: ThreadView) {
   if (startingSideChat(thread)) return t("new.worktree.creatingThread");
   if (isSideChat(thread)) return t("workbench.launcher.sideInSide");
   if (!thread.hasActivity) return t("workbench.launcher.sideNeedsMessage");
@@ -170,7 +170,7 @@ export async function openRecentSideChat(thread: ThreadView) {
   else await newSideChat();
 }
 
-async function createSideChat(thread: ThreadView): Promise<string | undefined> {
+export async function createSideChat(thread: ThreadView): Promise<string | undefined> {
   const key = threadKey(thread);
   if (startingSideChat(thread)) return;
   startingSideChats.update((current) => new Set(current).add(key));
@@ -284,6 +284,13 @@ export function paneThread(pane: Extract<WorkbenchPane, { kind: "chat" }>) {
 
 function emptySideChat(thread: ThreadView) {
   return isSideChat(thread) && !thread.hasActivity && !thread.busy && !isDelivering(thread);
+}
+
+export function discardEmptySideChat(thread: ThreadView): boolean {
+  if (!emptySideChat(thread) || draftOf(thread).trim() || draftAttachments(threadDraftKey(thread)).length) return false;
+  setDraft(thread, "");
+  void reportAsync(discardUnusedSide(thread));
+  return true;
 }
 
 const terminalKey = (envId: string, id: string) => `${envId}/${id}`;

@@ -4,7 +4,8 @@ import { loadPullRequestPanel } from "../../store/threads";
 import type { PullRequestPanelTab, PullRequestView, ThreadView } from "../../store/types";
 import { LinkedThreadsButton, useLinkedForgeThreads } from "../forge/LinkedThreads";
 import { useThreadPullRequestActions } from "../forge/PullRequestActions";
-import { PullRequestDetail, usePullRequestRead } from "../forge/PullRequestDetail";
+import { PullRequestDetail } from "../forge/PullRequestDetail";
+import { usePullRequestRead } from "../forge/pullRequestReads";
 import { pullRequestKey } from "./pullRequestStatus";
 
 export { checksStateLabel, openPullRequestAt, pullRequestFocus, pullRequestStatus } from "./pullRequestStatus";
@@ -13,7 +14,7 @@ type Target = { thread: ThreadView; pr: PullRequestView };
 
 function readKey(props: Target) {
   const { pr } = props;
-  return JSON.stringify([pullRequestKey(props.thread, pr), pr.state, pr.isDraft, pr.watching, pr.watchedHeadSha, pr.checksState, pr.reviewDecision, pr.syncedAt]);
+  return JSON.stringify([pullRequestKey(props.thread, pr), pr.state, pr.isDraft, pr.watching, pr.watchedHeadSha, pr.checksState, pr.reviewDecision, pr.updatedAt, pr.commentCount]);
 }
 
 export function loadPanel(props: Target, tab: () => PullRequestPanelTab, cursor: () => string | null) {
@@ -34,7 +35,7 @@ export function PullRequestPanel(props: Target) {
   });
   const linked = useLinkedForgeThreads(() => "pullRequests", target);
   return (
-    <PullRequestDetail watchedHead={props.pr.watchedHeadSha} target={target()} allowWrite={!props.thread.archived} stackMerge={Boolean(props.pr.stackKind)}
+    <PullRequestDetail chatParent={props.thread} watchedHead={props.pr.watchedHeadSha} target={target()} allowWrite={!props.thread.archived} stackMerge={Boolean(props.pr.stackKind)}
       url={props.pr.url} title={props.pr.title ?? undefined} scopeKey={pullRequestKey(props.thread, props.pr)}
       readKey={() => readKey(props)} read={(section, cursor, key) => loadPullRequestPanel(props.thread, props.pr, section, cursor ?? null, key)}
       slots={{ actions: () => <LinkedThreadsButton count={linked().length} url={props.pr.url} /> }}

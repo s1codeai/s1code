@@ -40,6 +40,7 @@ export type Launch = LaunchMessage & {
   threadId?: string;
   waiting?: boolean;
   problem?: LaunchProblem;
+  claimed?: (thread: ThreadRef) => void;
 };
 
 const list = signal<Launch[]>([]);
@@ -64,6 +65,7 @@ export function claimThread(id: string, projectId: string, threadId: string) {
   const launch = launchOf(id);
   if (launch) origins.set(threadKey({ envId: launch.choice.envId, threadId }), id);
   updateLaunch(id, { projectId, threadId });
+  if (launch) launch.claimed?.({ envId: launch.choice.envId, threadId });
 }
 
 export const unlistedLaunches = computed(() =>

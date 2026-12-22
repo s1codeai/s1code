@@ -137,6 +137,26 @@ export function Reveal(props: { open: boolean; animate?: boolean; content: JSX.E
   );
 }
 
+export function Grow(props: { open: boolean; origin: string; class?: string; children: JSX.Element }) {
+  const { mounted, visible } = revealState(() => props.open, motionEnabled, 140);
+  const duration = () => visible() ? 200 : 140;
+  return (
+    <If when={mounted()}>
+      <View class={props.class} accessibilityElementsHidden={!props.open} style={{
+        opacity: visible() ? 1 : 0,
+        transform: [{ scale: visible() ? 1 : 0.9 }],
+        transformOrigin: props.origin,
+        pointerEvents: props.open ? "auto" : "none",
+        transitionProperty: "opacity, transform",
+        transitionDuration: motionEnabled() ? duration() : 0,
+        transitionTimingFunction: "cubic-bezier(0.165, 0.84, 0.44, 1)",
+      }}>
+        {props.children}
+      </View>
+    </If>
+  );
+}
+
 const foldMs = 260;
 const foldCurve = [0.18, 0.74, 0.23, 1] as const;
 

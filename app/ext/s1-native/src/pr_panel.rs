@@ -80,6 +80,7 @@ view_from!(PullRequestPanelReview => PanelReviewView { id, author, body, created
 pub struct PullRequestPanelView {
     pub permissions: Option<crate::review::ReviewPermissionsView>,
     pub author: Option<String>,
+    pub avatar_url: Option<String>,
     pub updated_at: Option<String>,
     pub additions: Option<u32>,
     pub deletions: Option<u32>,
@@ -114,15 +115,22 @@ pub struct PullRequestPanelView {
 impl From<PullRequestPanel> for PullRequestPanelView {
     fn from(panel: PullRequestPanel) -> Self {
         let reasons = s1_client_core::pull_requests::panel_reasons(&panel);
+        let can_merge = s1_client_core::pull_requests::can_merge(&panel);
+        let (author, avatar_url) = panel
+            .snapshot
+            .author
+            .map(|actor| (actor.login, actor.avatar_url))
+            .unzip();
         Self {
-            can_merge: Some(s1_client_core::pull_requests::can_merge(&panel)),
+            can_merge: Some(can_merge),
             focus: reasons.first().copied().bridge(),
             reasons: reasons.bridge(),
             version: panel.version,
             checks_complete: panel.checks_complete,
             in_merge_queue: panel.in_merge_queue,
             permissions: panel.permissions.bridge(),
-            author: panel.snapshot.author.map(|a| a.login),
+            author,
+            avatar_url: avatar_url.flatten(),
             updated_at: panel.snapshot.updated_at,
             additions: panel.snapshot.additions,
             deletions: panel.snapshot.deletions,

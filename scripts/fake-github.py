@@ -29,7 +29,7 @@ def now():
 
 
 def actor(login=LOGIN):
-    return {"login": login, "name": None, "avatarUrl": None}
+    return {"login": login, "name": None, "avatarUrl": f"https://avatars.invalid/{login}.png"}
 
 
 def connection(nodes=(), *, last=None):

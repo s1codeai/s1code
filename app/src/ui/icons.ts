@@ -24,10 +24,7 @@ import commit from "../../assets/icons/commit.svg";
 import copy from "../../assets/icons/copy.svg";
 import details from "../../assets/icons/details.svg";
 import diff from "../../assets/icons/diff.svg";
-import diffSplit from "../../assets/icons/diff-split.svg";
-import diffStacked from "../../assets/icons/diff-stacked.svg";
 import download from "../../assets/icons/download.svg";
-import expandAll from "../../assets/icons/expand-all.svg";
 import external from "../../assets/icons/external.svg";
 import favorite from "../../assets/icons/favorite.svg";
 import favorited from "../../assets/icons/favorited.svg";
@@ -38,7 +35,6 @@ import folder from "../../assets/icons/folder.svg";
 import folderOpen from "../../assets/icons/folder-open.svg";
 import fullAccess from "../../assets/icons/full-access.svg";
 import history from "../../assets/icons/history.svg";
-import ignoreWhitespace from "../../assets/icons/ignore-whitespace.svg";
 import info from "../../assets/icons/info.svg";
 import keyboard from "../../assets/icons/keyboard.svg";
 import laptop from "../../assets/icons/laptop.svg";
@@ -85,7 +81,6 @@ import workbench from "../../assets/icons/workbench.svg";
 import workbenchOn from "../../assets/icons/workbench-on.svg";
 import workspaceAdd from "../../assets/icons/workspace-add.svg";
 import worktree from "../../assets/icons/worktree.svg";
-import wrapLines from "../../assets/icons/wrap-lines.svg";
 import zap from "../../assets/icons/zap.svg";
 import microCheck from "../../assets/icons/micro/check.svg";
 import microChevronDown from "../../assets/icons/micro/chevron-down.svg";
@@ -120,10 +115,7 @@ export const icons = {
   copy,
   details,
   diff,
-  "diff-split": diffSplit,
-  "diff-stacked": diffStacked,
   download,
-  "expand-all": expandAll,
   external,
   favorite,
   favorited,
@@ -134,7 +126,6 @@ export const icons = {
   "folder-open": folderOpen,
   "full-access": fullAccess,
   history,
-  "ignore-whitespace": ignoreWhitespace,
   info,
   keyboard,
   laptop,
@@ -181,7 +172,6 @@ export const icons = {
   "workbench-on": workbenchOn,
   "workspace-add": workspaceAdd,
   worktree,
-  "wrap-lines": wrapLines,
   zap,
 };
 

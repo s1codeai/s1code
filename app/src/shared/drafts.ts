@@ -95,8 +95,8 @@ export function setDraft(target: DraftTarget | string, text: string, edit?: Atta
   draftsChanged(!text || edit !== undefined);
 }
 
-export function appendDraftContext(target: ThreadRef, record: object) {
-  const link = composerDrafts.addContext(composerDrafts.key(target.envId, target.threadId), record);
+export function appendDraftContext(target: ThreadRef | string, record: object) {
+  const link = composerDrafts.addContext(typeof target === "string" ? target : composerDrafts.key(target.envId, target.threadId), record);
   if (link == null) return false;
   draftsChanged();
   return true;

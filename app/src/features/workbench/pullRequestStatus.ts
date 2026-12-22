@@ -64,6 +64,15 @@ export function pullRequestPaneFocus(pr: Pick<PullRequestView, "focus" | "checks
   return { ...reason, label: (pr.focus ? paneLabels[pr.focus]?.() : undefined) ?? reason.label };
 }
 
+export function mergeReasons(panel: PullRequestPanelView): string[] {
+  if (panel.state === "open" && panel.inMergeQueue) return [labels.queued().label];
+  const vague = panel.focus === "noChecks" || panel.focus === "noReview" || panel.focus === "unverifiedChecks" || panel.focus === "verifyMerge";
+  if (vague && !panel.mergeMethods.length) return [labels.noMethod().label];
+  if (vague && (!panel.mergeability || panel.mergeability === "unknown")) return [t("pr.checkingMerge")];
+  const reasons = panel.isDraft ? ["draft" as const, ...panel.reasons.filter((reason) => reason !== "draft")] : panel.reasons;
+  return reasons.map((focus) => pullRequestPaneFocus({ focus, checksState: panel.checksState }).label);
+}
+
 export function pullRequestStatus(pr: PullRequestView | PullRequestPanelView) {
   if (pr.state === "merged" || pr.state === "closed") return pullRequestFocus(pr).label;
   const snapshot = pr.focus ? [pr.focus] : [];
