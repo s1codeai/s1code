@@ -1,6 +1,6 @@
 import { computed, signal, untracked, View, type JSX, type ViewRef } from "nsh";
 import { IconGroup } from "../../ui/IconGroup";
-import { Chevron, FoldCount, glide, moving, Reveal } from "../../ui/motion";
+import { Chevron, FoldCount, glide, HoverFade, moving, Reveal } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import { recentInput, rowsMayMove } from "./shiftGuard";
@@ -20,12 +20,12 @@ export function SectionHeader(props: { label: string; open: boolean; count: numb
         <Txt size="nav" tone="3" hoverTone="2" lines={1}>
           {props.label}
         </Txt>
-        <FoldCount open={props.open}>
+        <FoldCount open={props.open} class="pl-1">
           <Txt testID={`${props.testID}-count`} size="nav" tone="4" lines={1} tabular>{String(props.count)}</Txt>
         </FoldCount>
-        <If when={hovered() || focused()}>
+        <HoverFade testID={`${props.testID}-chevron`} shown={hovered() || focused()} class="pl-1">
           <Chevron open={props.open} size={18} tone="4" hoverTone="2" />
-        </If>
+        </HoverFade>
       </Pressable>
       <If when={props.trailing}>
         <IconGroup>{props.trailing}</IconGroup>
