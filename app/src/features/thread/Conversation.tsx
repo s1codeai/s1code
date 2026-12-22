@@ -187,11 +187,23 @@ export function Conversation(props: { inset?: number }) {
     return last?.key === key && last.itemId === untracked(scope.itemIds).at(-1);
   };
   const visible = signal<{ first: number; last: number }>({ first: 0, last: 0 });
-  const active = computed(() => activeAnchor(anchors(), visible().first, visible().last));
   const away = signal(false);
   const above = signal(false);
   const below = signal(false);
   const atMessageStart = signal(false);
+  const picked = signal<{ itemId: string; reached: boolean } | null>(null);
+  const active = computed(() => {
+    const target = picked();
+    const index = target ? anchors().findIndex((anchor) => anchor.itemId === target.itemId) : -1;
+    return index < 0 ? activeAnchor(anchors(), visible().first, visible().last, !below()) : index;
+  });
+  watch(visible, ({ first, last }) => {
+    const target = untracked(picked);
+    if (!target) return;
+    const index = untracked(anchors).find((anchor) => anchor.itemId === target.itemId)?.index ?? -1;
+    if (index >= first && index <= last) target.reached = true;
+    else if (target.reached) picked.set(null);
+  });
   const views: RowViews = new Map();
   let list: ListRef | null = null;
   let viewport = 0;
@@ -211,6 +223,7 @@ export function Conversation(props: { inset?: number }) {
   };
   const followLatest = () => {
     scrollingBack = false;
+    picked.set(null);
     pin(true);
   };
   const fill = pending();
@@ -297,6 +310,7 @@ export function Conversation(props: { inset?: number }) {
       below.set(false);
       atMessageStart.set(false);
       away.set(false);
+      picked.set(null);
       pin(!restore);
     }
     if (changed || !lastCount) rowSize.set(openingRowSize(items, (key) => scope.item(key)?.text));
@@ -360,6 +374,7 @@ export function Conversation(props: { inset?: number }) {
     restore = undefined;
     settling = false;
     scrollingBack = false;
+    picked.set(null);
     pin(false);
   };
   const navigation = resultNavigation(scope, rows, () => list, beginJump);
@@ -368,6 +383,7 @@ export function Conversation(props: { inset?: number }) {
     navigation.cancel();
     restore = undefined;
     beginJump();
+    picked.set({ itemId: anchor.itemId, reached: false });
     jumpToMessage(list, anchor.index, visible(), viewport, moving(), reading);
   };
   let chained: { offset: number; at: number } | undefined;
@@ -376,6 +392,7 @@ export function Conversation(props: { inset?: number }) {
     if (!list || !event) return;
     navigation.cancel();
     restore = undefined;
+    picked.set(null);
     scrollingBack = delta < 0;
     if (scrollingBack) pin(false);
     const now = Date.now();
@@ -441,11 +458,12 @@ export function Conversation(props: { inset?: number }) {
             if (delta.y === 0) return;
             navigation.cancel();
             restore = undefined;
+            picked.set(null);
             scrollingBack = delta.y < 0;
             if (scrollingBack && above()) pin(false);
             prefetch();
           }}
-          onScrollDragStart={() => { restore = undefined; if (above()) { scrollingBack = true; pin(false); } }}
+          onScrollDragStart={() => { restore = undefined; picked.set(null); if (above()) { scrollingBack = true; pin(false); } }}
           onViewableItemsChange={({ viewableItems }) => {
             if (viewableItems.length === 0) return;
             let first = Infinity;

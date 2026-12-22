@@ -34,10 +34,9 @@ export function anchorsOf(rows: Row[], previous?: Anchor[]): Anchor[] {
   return unchanged ? previous : anchors;
 }
 
-export function activeAnchor(anchors: Anchor[], firstVisible: number, lastVisible: number): number {
-  const start = partitionPoint(anchors, anchor => anchor.index < firstVisible);
-  const next = anchors[start];
-  return next && next.index <= lastVisible ? start : Math.max(0, start - 1);
+export function activeAnchor(anchors: Anchor[], firstVisible: number, lastVisible: number, atEnd: boolean): number {
+  const shown = atEnd ? lastVisible : Math.max(firstVisible, lastVisible - 1);
+  return Math.max(0, partitionPoint(anchors, anchor => anchor.index <= shown) - 1);
 }
 
 function plain(text: string, limit: number): string {
@@ -65,6 +64,7 @@ function Bar(props: { anchor: Anchor; active: boolean; distance: number; onJump:
       testID={`nav-mark-${props.anchor.itemId}`}
       label={t("thread.jumpTo", { text: plain(user(), 60) })}
       shape="mark"
+      selected={props.active}
       tooltip={<HoverCardTip compact testID="nav-preview" open={open()} onOpenChange={(next) => open.set(next)}
         content={() => <HintText small label={plain(user(), 120)} detail={reply()} />} />}
       onPress={() => {

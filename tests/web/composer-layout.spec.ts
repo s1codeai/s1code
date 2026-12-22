@@ -72,6 +72,35 @@ test("the navigation preview aligns with the hovered message tick", async ({ pag
   }
 });
 
+test("the navigation marks the newest message on screen and keeps a chosen one until the reader scrolls", async ({ page }) => {
+  const title = "Open a thread with two short messages";
+  await startScenario(page, "tools", title);
+  try {
+    const transcript = page.getByTestId("conversation");
+    await expect(transcript.getByTestId("worked")).toBeVisible();
+    const prompt = "Ask a second short question";
+    await page.getByTestId("composer-input").locator("textarea").fill(prompt);
+    await page.getByTestId("send").click();
+    await expect(transcript.getByTestId("worked")).toHaveCount(2);
+    await expect(transcript.getByTestId("working")).toHaveCount(0);
+    const bubbles = transcript.getByTestId(/^bubble-itm_/).filter({ visible: true });
+    await expect(bubbles).toHaveCount(2);
+    await expect(bubbles.first()).toBeInViewport();
+    const older = page.getByTestId("nav-rail").getByRole("button", { name: `Jump to “${title}”` });
+    const newer = page.getByTestId("nav-rail").getByRole("button", { name: `Jump to “${prompt}”` });
+    await expect(newer).toHaveAttribute("aria-selected", "true");
+    await expect(older).not.toHaveAttribute("aria-selected", "true");
+    await older.click();
+    await expect(older).toHaveAttribute("aria-selected", "true");
+    await expect(newer).not.toHaveAttribute("aria-selected", "true");
+    await transcript.hover();
+    await page.mouse.wheel(0, 200);
+    await expect(newer).toHaveAttribute("aria-selected", "true");
+  } finally {
+    await markDone(page, title);
+  }
+});
+
 for (const width of [1180, 420]) {
   test(`the transcript and composer share their column width and inner axes at ${width}px`, async ({ page }) => {
     const warnings: string[] = [];

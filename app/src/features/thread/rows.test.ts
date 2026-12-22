@@ -81,15 +81,16 @@ test("navigation preserves unchanged targets and rebinds the active reply and sh
   expect(older[0]?.index).toBe(1);
 });
 
-test("navigation prefers the first visible prompt and otherwise keeps the preceding one", () => {
+test("navigation marks the newest prompt on screen and otherwise keeps the one being read", () => {
   const anchors = [2, 5, 8, 14].map((index) => ({ index, itemId: String(index), replyId: null }));
-  expect(activeAnchor([], 0, 1)).toBe(0);
-  expect(activeAnchor(anchors, 0, 1)).toBe(0);
-  expect(activeAnchor(anchors, 4, 8)).toBe(1);
-  expect(activeAnchor(anchors, 8, 14)).toBe(2);
-  expect(activeAnchor(anchors, 10, 13)).toBe(2);
-  expect(activeAnchor(anchors, 10, 14)).toBe(3);
-  expect(activeAnchor(anchors, 18, 20)).toBe(3);
+  expect(activeAnchor([], 0, 1, false)).toBe(0);
+  expect(activeAnchor(anchors, 0, 1, false)).toBe(0);
+  expect(activeAnchor(anchors, 4, 10, false)).toBe(2);
+  expect(activeAnchor(anchors, 4, 8, false)).toBe(1);
+  expect(activeAnchor(anchors, 4, 8, true)).toBe(2);
+  expect(activeAnchor(anchors, 8, 8, false)).toBe(2);
+  expect(activeAnchor(anchors, 10, 13, false)).toBe(2);
+  expect(activeAnchor(anchors, 18, 20, true)).toBe(3);
 });
 
 test("a local bubble keeps its row when the host assigns an item and turn", () => {
