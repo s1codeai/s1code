@@ -331,21 +331,19 @@ export function QueuedBubble(props: { itemId: string }) {
               </View>
             </If>
           </View>
-          <View class="flex-row items-center justify-end">
-            <BubbleActions hidden={busy()}>
-              <If when={!busy() || canSteer()}>
-                <IconButton testID={scopedTestId(scope, "queue-send")} icon={busy() ? "steer" : "arrow-up"} iconSize={14} size={24} tip={{ placement: "bottom" }}
-                  label={busy() ? t("composer.steerMessage") : t("composer.send")} disabled={disabled()} onPress={() => void act(busy() ? "steer" : "send")} />
-              </If>
-              <If when={value()?.text && value()?.text.trim().toLowerCase() !== "/compact"}>
-                <IconButton testID={scopedTestId(scope, "queue-edit")} icon="rename" iconSize={14} size={24} tip={{ placement: "bottom" }}
-                  label={t("queue.edit")} disabled={disabled()} onPress={() => edit.set(value()?.text)} />
-              </If>
-              <IconButton testID={scopedTestId(scope, "queue-remove")} icon="trash" iconSize={14} size={24} tip={{ placement: "bottom" }}
-                label={t("queue.remove")} disabled={disabled()} onPress={() => void act("remove")} />
-            </BubbleActions>
-            <View class="pr-3"><Txt size="small" tone="4">{busy() ? t("delegation.queued") : t("queue.pending")}</Txt></View>
-          </View>
+          <BubbleActions testID={scopedTestId(scope, `queue-actions-${props.itemId}`)}>
+            <View class="pr-1"><Txt size="small" tone="4">{busy() ? t("delegation.queued") : t("queue.pending")}</Txt></View>
+            <If when={!busy() || canSteer()}>
+              <IconButton testID={scopedTestId(scope, "queue-send")} icon={busy() ? "steer" : "arrow-up"} iconSize={14} size={24} tip={{ placement: "bottom" }}
+                label={busy() ? t("composer.steerMessage") : t("composer.send")} disabled={disabled()} onPress={() => void act(busy() ? "steer" : "send")} />
+            </If>
+            <If when={value()?.text && value()?.text.trim().toLowerCase() !== "/compact"}>
+              <IconButton testID={scopedTestId(scope, "queue-edit")} icon="rename" iconSize={14} size={24} tip={{ placement: "bottom" }}
+                label={t("queue.edit")} disabled={disabled()} onPress={() => edit.set(value()?.text)} />
+            </If>
+            <IconButton testID={scopedTestId(scope, "queue-remove")} icon="trash" iconSize={14} size={24} tip={{ placement: "bottom" }}
+              label={t("queue.remove")} disabled={disabled()} onPress={() => void act("remove")} />
+          </BubbleActions>
         </View>
       )}>
         {() => (
