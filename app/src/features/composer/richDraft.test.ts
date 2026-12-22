@@ -57,6 +57,29 @@ test("selection chips are atomic and round-trip without changing their links", (
   expect(messageSegments(`${chip} ${chip}`, new Set([chip.length + 1]))[0]).toEqual({ kind: "text", text: `${chip} ` });
 });
 
+test("only bound attachment links consume the image prefix and the label is separate from the id", () => {
+  const image = "![shot.png](s1-context://v1/image/image_1)";
+  const file = "[notes.md](s1-context://v1/file/file_2)";
+  const text = `🎨 ${image} ${file} and \`${image}\``;
+  const offsets = new Set([text.indexOf(image), text.indexOf(file)]);
+  expect(messageSegments(text, offsets)).toEqual([
+    { kind: "text", text: "🎨 " },
+    { kind: "attachment", text: image, contextId: "image_1", label: "shot.png" },
+    { kind: "text", text: " " },
+    { kind: "attachment", text: file, contextId: "file_2", label: "notes.md" },
+    { kind: "text", text: ` and \`${image}\`` },
+  ]);
+});
+
+test("legacy attachment names match complete inline code spans only in the owning message", () => {
+  const text = "See `notes.md` and ``shot 1.png`` but `NOTES.md` or `a/notes.md`\n~~~\n`notes.md`\n~~~";
+  const files = new Set(["notes.md", "shot 1.png"]);
+  const restored = messageSegments(text, new Set(), 0, undefined, files);
+  expect(restored.filter(part => part.kind === "attachment").map(part => part.text)).toEqual(["`notes.md`", "``shot 1.png``"]);
+  expect(restored.map(part => part.text).join("")).toBe(text);
+  expect(messageSegments(text, new Set())).toEqual([{ kind: "text", text }]);
+});
+
 test("a PR handoff is a removable mention carrying the exact GitHub link", () => {
   const token = "[#9](https://github.com/example/repo/pull/9)";
   const doc = draftToDoc(token, label);

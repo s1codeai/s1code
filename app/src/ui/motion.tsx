@@ -370,9 +370,30 @@ export function loopedValue(active: () => boolean, end: number, duration: number
 }
 
 const band = 72;
-const cycle = 2200;
+const sweepSpeed = 0.13;
 const bandMask = () =>
   `linear-gradient(to right, transparent 0%, ${token("shine-soft")} 15%, ${token("shine-mid")} 35%, ${token("ink")} 50%, ${token("shine-mid")} 65%, ${token("shine-soft")} 85%, transparent 100%)`;
+
+function sweepPhase(width: () => number): AnimatedValue {
+  const phase = createAnimatedValue(0);
+  watch(computed(() => width() > 0), (measured) => {
+    if (!measured) return;
+    let running = true;
+    const pass = () => {
+      phase.set(0);
+      const duration = (untracked(width) + band * 2) / sweepSpeed;
+      void phase.keyframes([0, 1], { duration, easing: "linear", frameRate: 60 }).then(({ finished }) => {
+        if (running && finished) pass();
+      });
+    };
+    pass();
+    return () => {
+      running = false;
+      void phase.stop();
+    };
+  });
+  return phase;
+}
 
 function sharedLoop(duration: number, frameRate: number): () => AnimatedValue {
   let node: AnimatedValue | undefined;
@@ -387,12 +408,11 @@ function sharedLoop(duration: number, frameRate: number): () => AnimatedValue {
   };
 }
 
-const sweepPhase = sharedLoop(cycle, 60);
 export const haloPhase = sharedLoop(2400, 30);
 
 function Sweep(props: { class?: string; glow: JSX.Element; children: JSX.Element }) {
   const width = signal(0);
-  const phase = sweepPhase();
+  const phase = sweepPhase(width);
   const offset = computed(() => phase.interpolate({ inputRange: [0, 1], outputRange: [-band, width() + band] }));
   return (
     <View class={props.class}>

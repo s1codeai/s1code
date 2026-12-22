@@ -297,6 +297,7 @@ test("the right panel opens tabs from the launcher, previews files, and remember
   await app.waitFor("id:tab-file-src/parser.rs");
   expect(app.shows("id:tab-files")).toBe(false);
   await app.waitFor("id:file-viewer");
+  await app.waitFor("id:file-download");
   await app.waitFor("id:file-text");
   expect(app.shows("id:files-tree")).toBe(true);
   await app.press("id:files-back");
@@ -688,6 +689,9 @@ test("plan stays opt-in, usage limits live in the context meter, and older hidde
 
 test("the expanded panel leads with one next step, opens rows in the workbench and condenses in a short window", async () => {
   const tall = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 1800, height: 900, storage: { "tools-expanded": "1" } });
+  await tall.waitFor("id:sidebar >> text:fix parser", { timeout: 10000 });
+  await tall.press("id:sidebar >> text:fix parser");
+  await tall.waitFor("id:thread-title >> text:fix parser");
   await tall.waitFor("id:tools-density-full", { timeout: 10000 });
   await tall.waitFor("id:tools-next >> id:tools-git-action-initialize");
   expect(tall.shows("id:changes-summary")).toBe(false);
@@ -695,6 +699,9 @@ test("the expanded panel leads with one next step, opens rows in the workbench a
   await tall.waitFor("id:tools-open-context >> id:context-summary");
   expect(tall.shows("id:tools-direct")).toBe(false);
   const short = await open("./App.tsx", { reducedMotion: true, platform: "macos", width: 1800, height: 330, storage: { "tools-expanded": "1" } });
+  await short.waitFor("id:sidebar >> text:fix parser", { timeout: 10000 });
+  await short.press("id:sidebar >> text:fix parser");
+  await short.waitFor("id:thread-title >> text:fix parser");
   await short.waitFor("id:tools-density-compact", { timeout: 10000 });
   expect(short.shows("id:tools-direct")).toBe(true);
   await short.waitFor("id:tools-next >> id:tools-git-action-initialize");
@@ -737,5 +744,31 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:usage-period-1");
     await app.waitFor("id:usage-total-cost");
     expect(missingKeys(app.texts())).toEqual([]);
+  });
+}
+
+for (const platform of ["macos", "web"] as const) {
+  test(`opening an HTML file uses the ${platform} preview surface`, async () => {
+    const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform, storage: {} });
+    await app.waitFor("id:sidebar >> text:fix parser", { timeout: 10000 });
+    await app.press("id:sidebar >> text:fix parser");
+    await app.waitFor("id:thread-title >> text:fix parser");
+    await app.keyboard.press("mod+shift+f");
+    await app.waitFor("id:file-dir-docs");
+    await app.press("id:file-dir-docs");
+    await app.waitFor("id:file-tree-docs/part.glb");
+    await app.press("id:file-tree-docs/part.glb");
+    await app.waitFor("id:file-info");
+    await app.waitFor("id:file-download");
+    expect(app.shows("id:file-info-download")).toBe(true);
+    expect(app.shows("id:file-reveal")).toBe(platform === "macos");
+    await app.press("id:file-tree-docs/report.html");
+    if (platform === "macos") {
+      await app.waitFor("id:browser-panel >> id:browser-surface");
+    } else {
+      await app.waitFor("id:file-html");
+      await app.waitFor("id:file-download");
+      expect(app.shows("id:browser-panel")).toBe(false);
+    }
   });
 }

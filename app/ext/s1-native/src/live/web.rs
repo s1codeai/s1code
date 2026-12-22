@@ -199,6 +199,7 @@ fn on_response(session: &DevSession, response: Response) -> Result<(), RpcError>
 }
 
 pub fn closed() {
+    crate::assets::disconnect(LOCAL);
     let detached = with_live(LOCAL, |live| {
         if let Some(Session::Dev(session)) = live.session.take() {
             session.0.pending.borrow_mut().clear();

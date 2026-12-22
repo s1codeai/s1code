@@ -29,7 +29,7 @@ export function EditComposer(props: { draftKey: string; onClose: () => void }) {
   };
   const followUp = computed(() => followUpFor(thread(), false));
   const close = () => {
-    setDraft(props.draftKey, "");
+    setDraft(props.draftKey, "", { positions: [], removed: draftAttachments(props.draftKey).map(file => file.id) });
     props.onClose();
   };
   const deliver = task(async (text: string, mode?: FollowUp) => {

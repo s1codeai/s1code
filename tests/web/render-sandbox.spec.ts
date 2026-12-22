@@ -17,12 +17,19 @@ async function startProbe(): Promise<Probe> {
   return { origin: `http://127.0.0.1:${port}`, hits, server };
 }
 
+function ownAsset(page: Page, request: Request): boolean {
+  if (request.serviceWorker()) return false;
+  const url = new URL(request.url());
+  return request.frame() === page.mainFrame() && url.hostname === "127.0.0.1" && url.pathname.startsWith("/api/assets/");
+}
+
 function foreignRequests(page: Page): Request[] {
   const app = new URL(page.url() || "http://127.0.0.1").origin;
   const seen: Request[] = [];
   page.context().on("request", (request) => {
     const url = request.url();
     if (url.startsWith("data:") || url.startsWith("about:") || url.startsWith("blob:")) return;
+    if (ownAsset(page, request)) return;
     if (new URL(url).origin !== app) seen.push(request);
   });
   return seen;

@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::acp_registry::{AcpRegistryCatalog, AcpRegistryPrepareParams, AcpRegistryResult};
+use crate::asset::{AssetLocation, AssetUrlParams};
 use crate::checkpoint::{CheckpointRollbackParams, CheckpointRollbackResult};
 use crate::context::ThreadContext;
 use crate::event::TurnTrigger;
@@ -422,6 +423,15 @@ pub struct MessageSendParams {
     pub context: Option<crate::context::MessageContext>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<crate::attachment::Attachment>,
+}
+
+impl MessageSendParams {
+    pub fn replace_attachments(&mut self, files: Vec<crate::attachment::Attachment>) {
+        if let Some(context) = &mut self.context {
+            context.remap_attachments(&self.attachments, &files);
+        }
+        self.attachments = files;
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -942,6 +952,7 @@ op_table! {
     AttachmentPrepare = "attachment.prepare": AttachmentPrepareParams => crate::attachment::UploadGrant;
     AttachmentStore = "attachment.store": AttachmentStoreParams => crate::attachment::Attachment;
     AttachmentDiscard = "attachment.discard": AttachmentDiscardParams => Empty;
+    AssetUrl = "asset.url": AssetUrlParams => AssetLocation;
     AttachmentImageRead = "attachment.image.read": AttachmentImageParams => WorkspaceImageContent;
     HtmlRenderRead = "html_render.read": HtmlRenderParams => HtmlRenderContent;
     CancelTurn = "turn.cancel": CancelTurnParams => Empty;

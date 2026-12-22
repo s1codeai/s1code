@@ -1,6 +1,6 @@
 import { computed, signal, type Signal } from "nsh";
 import { allThreads, isScratchThread, threadKey } from "./session";
-import type { AttachmentView, ModelSelectionView, PermissionMode, ThreadRef, ThreadView, WorkspaceRequest } from "./types";
+import type { AttachmentView, DraftMessageView, ModelSelectionView, PermissionMode, ThreadRef, ThreadView, WorkspaceRequest } from "./types";
 
 export type LaunchChoice = {
   envId: string;
@@ -23,7 +23,7 @@ export type LaunchProblem = {
   interrupted?: boolean;
 };
 
-export type LaunchMessage = { message: string; files: AttachmentView[] };
+export type LaunchMessage = DraftMessageView & { files: AttachmentView[] };
 
 export type Launch = LaunchMessage & {
   id: string;

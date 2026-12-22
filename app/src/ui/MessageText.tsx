@@ -7,6 +7,7 @@ import { Mention, type MentionHint, type MentionKind } from "./Mention";
 
 export type MessagePart =
   | { kind: "custom"; copyText: string; render: () => JSX.Element }
+  | { kind: "attachment"; attachmentId: string; token: string; copyText: string; render: () => JSX.Element }
   | { kind: "text"; text: string }
   | { kind: "mention"; mention: MentionKind; label: string; copyText: string; agentKind?: string; hint?: MentionHint; onPress?: () => void };
 
@@ -61,7 +62,7 @@ export function MessageText(props: { parts: MessagePart[]; testID?: string; host
         <If when={mention(node.attributes?.index)}>
           {(part) => {
             const value = part();
-            return value.kind === "custom" ? value.render() : (
+            return value.kind !== "mention" ? value.render() : (
               <Mention
                 kind={value.mention}
                 agentKind={value.agentKind}

@@ -68,7 +68,9 @@ impl Submission {
     }
 
     fn again(&mut self) -> ThreadChange {
-        self.request.message.attachments = self.attachments().to_vec();
+        self.request
+            .message
+            .replace_attachments(self.attachments().to_vec());
         self.stage = Stage::Waiting;
         self.failure = None;
         changed(&self.preview)
@@ -273,7 +275,7 @@ impl Outbox {
                 Held::Moving | Held::Failed(_) => None,
             })
             .collect::<Option<Vec<_>>>()?;
-        entry.request.message.attachments = stored;
+        entry.request.message.replace_attachments(stored);
         entry.stage = Stage::Sending;
         self.active = Some(entry.request.message.client_msg_id.clone());
         Some((entry.request.clone(), changed(&entry.preview)))
@@ -446,11 +448,12 @@ pub fn draft_message(
     draft: &Draft,
     text: String,
 ) -> MessageSendParams {
+    let (text, context) = draft.message(text);
     MessageSendParams {
         thread_id,
         client_msg_id,
-        context: draft.context_for(&text),
-        text: draft.message_text(text),
+        context,
+        text,
         attachments: draft.attachments().to_vec(),
         follow_up: None,
         title_seed: None,
@@ -664,8 +667,26 @@ mod tests {
         let copy = RefCell::new("pending-old");
         let held = |_: &Attachment| Held::Ready(image(&copy.borrow()));
         let mut outbox = Outbox::default();
-        stage_with(&mut outbox, "1", &["local-a"]);
+        let mut drafts = crate::draft::DraftStore::default();
+        drafts.edit("t".into(), |draft| {
+            draft.set_text("See".into());
+            draft.add_attachment(image("local-a")).unwrap();
+        });
+        drafts.edit_attachments("t".into(), &[("local-a".into(), 3)], &[]);
+        let draft = drafts.get("t").unwrap().clone();
+        let message = draft_message("t".into(), "1".into(), &draft, draft.text().into());
+        assert_eq!(
+            message.context.as_ref().unwrap().records[0].attachment_id(),
+            Some("local-a")
+        );
+        outbox
+            .stage(message, Basis::default(), None, draft, 0)
+            .unwrap();
         let (first, _) = outbox.begin(held).unwrap();
+        assert_eq!(
+            first.message.context.as_ref().unwrap().records[0].attachment_id(),
+            Some("pending-old")
+        );
         let key = &first.message.client_msg_id;
         assert!(outbox.requeue(key).is_empty());
         let gone = fail(ErrorCode::AttachmentRejected);
@@ -678,6 +699,11 @@ mod tests {
         let (second, _) = outbox.begin(held).unwrap();
         assert_eq!(second.message.client_msg_id, *key);
         assert_eq!(second.message.attachments[0].id, "pending-new");
+        assert_eq!(
+            second.message.context.unwrap().records[0].attachment_id(),
+            Some("pending-new")
+        );
+        assert_eq!(first.message.text, second.message.text);
     }
 
     #[test]

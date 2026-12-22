@@ -17,6 +17,7 @@ export const composerDrafts = {
   snapshot: () => Client.draftsSnapshot(),
   text: (threadId: string) => Client.draftText(threadId),
   message: (key: string) => Client.draftMessage(key),
+  editMessage: (key: string, target: ThreadRef, itemId: string) => Client.draftEditMessage(key, target.envId, target.threadId, itemId),
   setText: (threadId: string, text: string) => Client.draftSetText(threadId, text),
   addContext: (threadId: string, record: object) => Client.draftAddContext(threadId, JSON.stringify(record)),
   contexts: (key: string) => Client.draftContexts(key),

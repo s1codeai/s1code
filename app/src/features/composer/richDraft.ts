@@ -22,7 +22,7 @@ const THREAD_ID = "thread:";
 const CONTEXT_HREF = "s1-context://v1/thread/";
 export type SelectionKind = "review-comment" | "terminal" | "mention" | "result" | "browser";
 
-const TOKENS = /model:([^\s/]+)\/(\S+)|\[([^[\]\n]{0,512})\]\(s1-context:\/\/v1\/(thread|review-comment|terminal|mention|result|browser)\/([A-Za-z0-9_-]{1,128})\)|\[([^[\]\n]{1,512})\]\(\.\/([^)\s]{1,1024})\)|(?<!\S)([/$][\p{L}\p{N}_.:-]+)(?=$|[\s,，。!?！？;；])/gu;
+const TOKENS = /model:([^\s/]+)\/(\S+)|!?\[([^[\]\n]{0,512})\]\(s1-context:\/\/v1\/(thread|review-comment|terminal|mention|result|browser|image|file)\/([A-Za-z0-9_-]{1,128})\)|\[([^[\]\n]{1,512})\]\(\.\/([^)\s]{1,1024})\)|(?<!\S)([/$][\p{L}\p{N}_.:-]+)(?=$|[\s,，。!?！？;；])/gu;
 
 export function mentionId(token: string): string {
   const thread = /^\[[^[\]\n]*\]\(s1-context:\/\/v1\/thread\/([A-Za-z0-9_-]+)\)$/.exec(token);
@@ -67,11 +67,12 @@ export type MessageSegment =
   | { kind: "skill"; text: string }
   | { kind: "model"; text: string; agentId: string; modelId: string }
   | { kind: "thread"; text: string; threadId: string; title: string }
+  | { kind: "attachment"; text: string; contextId?: string; label: string }
   | { kind: "context"; text: string; contextKind: SelectionKind; contextId: string; label: string }
   | { kind: "file"; text: string; path: string; label: string };
 
-function protectedRanges(text: string, tokens?: Invocations) {
-  if (!tokens || (!text.includes("`") && !text.includes("~~~") && !text.includes("]("))) return [];
+function protectedRanges(text: string, active: boolean) {
+  if (!active || (!text.includes("`") && !text.includes("~~~") && !text.includes("]("))) return [];
   const lines = text.split("\n");
   let next = 0;
   const offsets = lines.map(line => {
@@ -82,8 +83,24 @@ function protectedRanges(text: string, tokens?: Invocations) {
   return markdownSpans(lines, offsets).filter(s => s.style === "code" || s.style === "fence" || s.style === "link");
 }
 
-export function messageSegments(text: string, contextOffsets?: ReadonlySet<number>, textOffset = 0, tokens?: Invocations) {
-  return segments(text, contextOffsets, textOffset, tokens, protectedRanges(text, tokens));
+export function messageSegments(text: string, contextOffsets?: ReadonlySet<number>, textOffset = 0, tokens?: Invocations, attachmentNames?: ReadonlySet<string>) {
+  const ranges = protectedRanges(text, !!tokens || !!attachmentNames?.size);
+  const out: MessageSegment[] = [];
+  let cursor = 0;
+  if (attachmentNames?.size) {
+    for (const span of ranges) {
+      if (span.style !== "code") continue;
+      const label = text.slice(span.from, span.to);
+      if (!attachmentNames.has(label)) continue;
+      let start = span.from - 1;
+      while (text[start - 1] === "`") start--;
+      const end = span.to + span.from - start;
+      out.push(...segments(text.slice(cursor, start), contextOffsets, textOffset + cursor, tokens, ranges));
+      out.push({ kind: "attachment", text: text.slice(start, end), label });
+      cursor = end;
+    }
+  }
+  return out.concat(segments(text.slice(cursor), contextOffsets, textOffset + cursor, tokens, ranges));
 }
 
 function segments(text: string, contextOffsets: ReadonlySet<number> | undefined, textOffset: number,
@@ -91,8 +108,10 @@ function segments(text: string, contextOffsets: ReadonlySet<number> | undefined,
   const out: MessageSegment[] = [];
   let cursor = 0;
   for (const match of text.matchAll(TOKENS)) {
-    const start = match.index;
-    const [source, agentId, modelId = "", title = "", kind, contextId = "", label = "", path, token] = match;
+    const [matched, agentId, modelId = "", title = "", kind, contextId = "", label = "", path, token] = match;
+    const literalBang = matched.startsWith("!") && kind !== "image";
+    const start = match.index + Number(literalBang);
+    const source = literalBang ? matched.slice(1) : matched;
     const at = textOffset + start;
     const action = token && tokens?.get(token);
     if (token && (!action || (action === "command" && at !== 0) || ranges.some(r => at >= r.from && at < r.to))) continue;
@@ -106,6 +125,8 @@ function segments(text: string, contextOffsets: ReadonlySet<number> | undefined,
       out.push({ kind: "file", text: source, path: safeDecode(path), label });
     } else if (kind === "thread") {
       out.push({ kind: "thread", text: source, threadId: contextId, title });
+    } else if (kind === "image" || kind === "file") {
+      out.push({ kind: "attachment", text: source, contextId, label: title });
     } else if (kind === "review-comment" || kind === "terminal" || kind === "mention" || kind === "result" || kind === "browser") {
       out.push({ kind: "context", text: source, contextKind: kind, contextId, label: title });
     }
@@ -133,7 +154,9 @@ function lineNodes(segments: MessageSegment[], modelLabel: (instanceId: string, 
     if (segment.kind === "command" || segment.kind === "skill") {
       return { type: "mention", attrs: { id: invocationId(segment.kind, segment.text), label: segment.text } };
     }
-    if (segment.kind === "file" || segment.kind === "context") return { type: "mention", attrs: { id: segment.text, label: segment.label } };
+    if (segment.kind === "file" || segment.kind === "context" || segment.kind === "attachment") {
+      return { type: "mention", attrs: { id: segment.text, label: segment.label } };
+    }
     const attrs: MentionAttrs =
       segment.kind === "model"
         ? { id: segment.text, label: modelLabel(segment.agentId, segment.modelId) }
@@ -153,7 +176,7 @@ export function draftToDoc(
   positions: AttachmentPosition[] = [],
   tokens?: Invocations,
 ): RichNodeJSON {
-  const ranges = protectedRanges(text, tokens);
+  const ranges = protectedRanges(text, !!tokens);
   return inlineDocument(text, positions, (slice, offset) =>
     lineNodes(segments(slice, contextOffsets, offset, tokens, ranges), modelLabel));
 }

@@ -2,9 +2,11 @@ import { mount, signal, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { sustained } from "./src/lib/reactive";
+import { pending } from "./src/lib/timers";
 import { Button } from "./src/ui/Button";
 import { disclosure, Reveal, Swap } from "./src/ui/motion";
 import { Notice, NoticeSlot } from "./src/ui/Notice";
+import { NoticeChips, type NoticeChip } from "./src/ui/NoticeChips";
 import { Txt } from "./src/ui/Txt";
 
 const notice = signal<string | undefined>(undefined);
@@ -12,6 +14,24 @@ const count = signal(0);
 const details = disclosure(false);
 const waiting = signal(false);
 const began = signal(0);
+const chipShown = signal(false);
+const chipPresses = signal(0);
+
+function ChipHarness() {
+  const tick = signal(0);
+  const ticker = pending();
+  ticker.every(1000, () => tick.set(tick() + 1));
+  const chips = (): NoticeChip[] => {
+    tick();
+    return [{ id: "harness", state: "reply", label: t("background.waitingOnYou"), testID: "harness-chip", onPress: () => chipPresses.set(chipPresses() + 1) }];
+  };
+  return (
+    <View class="w-full gap-2">
+      <NoticeChips chips={chips()} />
+      <View testID="chip-presses"><Txt>{String(chipPresses())}</Txt></View>
+    </View>
+  );
+}
 
 function Waiting(props: { since: number }) {
   const shown = sustained(() => true, 800, () => props.since);
@@ -30,6 +50,8 @@ mount(() => (
       <Button label={t("sidebar.more")} testID="toggle-details" onPress={details.toggle} />
       <Button label={t("common.done")} testID="bump" onPress={() => count.set(count() + 1)} />
       <Button label={t("delivery.retry")} testID="toggle-waiting" onPress={toggleWaiting} />
+      <Button label={t("background.waitingOnYou")} testID="toggle-chip" onPress={() => chipShown.set(!chipShown())} />
+      <If when={chipShown()}><ChipHarness /></If>
       <If when={waiting()}><Waiting since={began()} /></If>
       <NoticeSlot when={notice()}>{(text) => <Notice icon="branch" title={text()} testID="notice" />}</NoticeSlot>
       <Reveal open={details.open()} animate content={<Txt testID="details">{t("detail.noOutput")}</Txt>} />

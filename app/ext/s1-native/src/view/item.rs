@@ -127,6 +127,7 @@ view_from!(WebResult => WebResultView { title, url, snippet });
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct SelectionContextView {
     pub context_id: String,
+    pub attachment_id: Option<String>,
     pub result_format: Option<ResultFormat>,
     pub source_item_id: Option<String>,
     pub browser_tab_id: Option<String>,
@@ -144,6 +145,9 @@ impl From<&ContextRecord> for SelectionContextView {
         let mut source_item_id = None;
         let mut browser_tab_id = None;
         let (title, range, excerpt, line_start, line_end) = match record {
+            ContextRecord::Image(file) | ContextRecord::File(file) => {
+                (file.name.clone(), String::new(), String::new(), None, None)
+            }
             ContextRecord::Result {
                 label,
                 format,
@@ -196,6 +200,7 @@ impl From<&ContextRecord> for SelectionContextView {
         };
         Self {
             context_id: record.context_id().to_owned(),
+            attachment_id: record.attachment_id().map(str::to_owned),
             result_format,
             source_item_id,
             browser_tab_id,
@@ -576,7 +581,10 @@ pub fn attachment(attachment: &Attachment) -> AttachmentView {
         id: attachment.id.clone(),
         kind: attachment.kind.as_str().to_owned(),
         name: attachment.name.clone(),
-        mime_type: attachment.mime_type.clone(),
+        mime_type: s1_client_core::attachment::attachment_mime(
+            &attachment.name,
+            &attachment.mime_type,
+        ),
         size_bytes: attachment.size_bytes as f64,
     }
 }

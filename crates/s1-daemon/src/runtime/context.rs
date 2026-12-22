@@ -82,6 +82,10 @@ fn indent(text: &str) -> String {
 
 fn payload(record: &ContextRecord) -> String {
     match record {
+        ContextRecord::Image(file) | ContextRecord::File(file) => format!(
+            "name: {}\nmimeType: {}\nsizeBytes: {}\nattachmentId: {}",
+            file.name, file.mime_type, file.size_bytes, file.attachment_id
+        ),
         ContextRecord::Result {
             item_id,
             format,
@@ -201,6 +205,52 @@ pub fn project(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inline_files_keep_their_names_and_saved_paths_in_the_shared_prompt() {
+        use s1_protocol::attachment::{Attachment, AttachmentKind};
+        use s1_provider::attachment::{SavedAttachment, prompt_text};
+
+        let saved = [
+            (AttachmentKind::Image, "shot.png", "image/png"),
+            (AttachmentKind::File, "demo.mov", "video/quicktime"),
+        ]
+        .map(|(kind, name, mime)| SavedAttachment {
+            attachment: Attachment {
+                kind,
+                id: format!("thr_1-{kind}"),
+                name: name.into(),
+                mime_type: mime.into(),
+                size_bytes: 42,
+                source: None,
+            },
+            path: Some(format!("/a/{name}").into()),
+            text: None,
+        });
+        let context = MessageContext::new(
+            saved
+                .iter()
+                .map(|file| {
+                    ContextRecord::for_attachment(
+                        format!("ref_{}", file.attachment.kind),
+                        &file.attachment,
+                    )
+                })
+                .collect(),
+        );
+        let text = "Compare ![shot.png](s1-context://v1/image/ref_image) with [demo.mov](s1-context://v1/file/ref_file)";
+        assert_eq!(
+            prompt_text(&project(text, Some(&context), lookup), &saved),
+            concat!(
+                "Compare [Image: shot.png; ref=ref_image] with [File: demo.mov; ref=ref_file]\n\n",
+                "<s1_context version=\"1\">\n",
+                "<context kind=\"image\" id=\"ref_image\">\nname: shot.png\nmimeType: image/png\nsizeBytes: 42\nattachmentId: thr_1-image\n</context>\n",
+                "<context kind=\"file\" id=\"ref_file\">\nname: demo.mov\nmimeType: video/quicktime\nsizeBytes: 42\nattachmentId: thr_1-file\n</context>\n",
+                "</s1_context>\n\n[Attached image \"shot.png\" is saved at: /a/shot.png]",
+                "\n\n[Attached file \"demo.mov\" is saved at: /a/demo.mov]"
+            )
+        );
+    }
 
     #[test]
     fn result_is_quoted_once_and_cannot_open_a_second_envelope() {

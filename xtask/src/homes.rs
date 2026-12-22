@@ -113,6 +113,15 @@ const HOMES: &[Home] = &[
         fix: "draw loading placeholders with SkeletonBar, SkeletonIcon or SkeletonTxt from app/src/ui/Skeleton.tsx",
     },
     Home {
+        name: "asset-url",
+        pattern: r"\bClient\.(?:assetUrl|assetAction|previewKind|onAssetReset)\(",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/store/assets.ts"],
+        fix: "use file subjects and capability URLs from app/src/store/assets.ts",
+    },
+    Home {
         name: "chat-image",
         pattern: r"\bClient\.(?:workspaceImageRead|viewedImageRead|toolOutputImageRead|attachmentImageRead|recentImage)\(",
         scan: APP,
@@ -1867,6 +1876,11 @@ mod tests {
                 "browser-client",
                 "Client.browserOpen(env, id, url)",
                 "Client.browserHostResult(id, value)",
+            ),
+            (
+                "asset-url",
+                "Client.assetUrl(subject, purpose, false)",
+                "assetResource(subject)",
             ),
             (
                 "chat-image",

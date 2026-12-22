@@ -48,6 +48,7 @@ import { HistoryPanel } from "./HistoryPanel";
 import { HtmlRenderPanel } from "../thread/HtmlRenderBlock";
 import { BrowserPanel } from "./browser/BrowserPanel";
 import { browserEscape, browserPage } from "./browser/state";
+import { AssetPanel, downloadFile } from "../thread/openFile";
 import { FilesPanel } from "./FilesPanel";
 import { TerminalPanel } from "./TerminalPanel";
 import { pullRequestTone } from "../thread/PullRequests";
@@ -170,8 +171,12 @@ function TabMenu(props: { pane: WorkbenchPane }) {
             <If when={pane().preview}>
               <MenuItem label={t("workbench.keepOpen")} onSelect={() => pinPane(pane().id)} />
             </If>
-            <MenuItem label={t("files.copyPath")} onSelect={() => copyText(absolutePath(currentThread(), pane().path))} />
-            <MenuItem label={t("files.copyRelativePath")} onSelect={() => copyText(pane().path)} />
+            <If when={pane().asset} else={<>
+              <MenuItem label={t("files.copyPath")} onSelect={() => copyText(absolutePath(currentThread(), pane().path))} />
+              <MenuItem label={t("files.copyRelativePath")} onSelect={() => copyText(pane().path)} />
+            </>}>
+              {(file) => <MenuItem label={t("files.download")} onSelect={() => void downloadFile(file())} />}
+            </If>
           </>
         )}
       </If>
@@ -406,7 +411,9 @@ export function Workbench(props: { overlay?: boolean }) {
               <HistoryPanel active={pane().kind === "history"} />
             </If>
             <If when={pane().kind === "files" || pane().kind === "file"}>
-              <FilesPanel path={filePane(pane())?.path ?? null} width={width()} />
+              <If when={filePane(pane())?.asset} else={<FilesPanel path={filePane(pane())?.path ?? null} width={width()} />}>
+                {(asset) => <AssetPanel subject={asset()} source={filePane(pane())?.source} />}
+              </If>
             </If>
             <If when={currentThread()}>
               {(thread) => (

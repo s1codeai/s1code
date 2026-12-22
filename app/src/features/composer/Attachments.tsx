@@ -1,10 +1,17 @@
-import { computed, Image, signal, View, type JSX, type Signal } from "nsh";
+import { computed, Image, signal, Video, View, type JSX, type Signal, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
+import { assetResource, fileKind, type AttachmentSubject } from "../../store/assets";
 import { chatImage } from "../../store/images";
 import type { AttachmentView, UploadView } from "../../store/types";
 import { isUploading, retryUpload, uploadPercent, watchUploads } from "../../store/uploads";
 import { draftAttachments, uploadFailure, type AttachmentRefusal } from "../../shared/drafts";
 import { sustained, watch } from "../../lib/reactive";
+import { AudioPreview, mediaTime } from "../../ui/AudioPreview";
+import { failureSlot } from "../../ui/failure";
+import { Pressable } from "../../ui/Pressable";
+import { ResultContext } from "../../ui/Result";
+import { SkeletonBar } from "../../ui/Skeleton";
+import { DownloadButton, FileMenu, downloadFile, fileGallery, openFile, typeSize } from "../thread/openFile";
 import { ImagePreview } from "../../ui/ImagePreview";
 import { Mention } from "../../ui/Mention";
 import { FileIcon } from "../../ui/FileIcon";
@@ -35,12 +42,13 @@ function PreviewableImage(props: {
   threadId: string | null;
   attachment: AttachmentView;
   thumbnail?: DraftItem["thumbnail"];
+  sent?: { url: string; subject: AttachmentSubject; gallery: AttachmentSubject[]; onError: () => void };
   class: string;
   fit: "cover" | "contain";
   testID: string;
   children?: JSX.Element;
 }) {
-  const { src: image } = chatImage(() => ({
+  const { src: image } = chatImage(() => props.sent?.url ?? ({
     kind: "attachment", envId: props.envId, threadId: props.threadId, id: props.attachment.id,
   }));
   const src = () => {
@@ -50,11 +58,14 @@ function PreviewableImage(props: {
   watch(image, (url) => { if (url !== undefined) props.thumbnail?.set(url); });
   return (
     <View class={`items-center justify-center overflow-hidden bg-surface-1 ${props.class}`}>
-      <ImagePreview name={props.attachment.name} src={src()} testID={props.testID} triggerID={props.testID} fill>
+      <ImagePreview name={props.attachment.name} src={src()} testID={props.testID} triggerID={props.testID} fill
+        download={props.sent ? () => { if (props.sent) void downloadFile(props.sent.subject); } : undefined}
+        gallery={() => props.sent && fileGallery(props.sent.subject, props.sent.gallery)}>
         {(found) => (
           <Image
             testID={`${props.testID}-image`}
             src={found()}
+            onError={props.sent?.onError}
             role="image"
             accessibilityLabel={props.attachment.name}
             class="h-full w-full"
@@ -217,44 +228,136 @@ export function DraftAttachments(props: {
   );
 }
 
-export function MessageAttachments(props: { envId: string; threadId: string; attachments: AttachmentView[]; selections?: boolean; testID: string }) {
-  const images = () => props.attachments.filter((item) => item.kind === "image");
-  const files = () => props.attachments.filter((item) => item.kind !== "image");
-  const single = () => images().length === 1;
-  const preview = () => {
-    if (props.selections) return single() ? "aspect-[2/1] w-full rounded-(--radius-box)" : "h-14 w-[84px] rounded-(--radius-row)";
-    return single() ? "aspect-[4/3] w-full rounded-(--radius-box)" : "h-[90px] w-[120px] rounded-(--radius-box)";
+function FileCard(props: { file: AttachmentView }) {
+  return (
+    <View class="h-full w-full items-center justify-center gap-1 px-2">
+      <FileIcon path={props.file.name} size={24} />
+      <View class="w-full flex-row justify-center">
+        <Txt size="small" shrink lines={1} middle>{props.file.name}</Txt>
+      </View>
+      <Txt size="kbd" tone="4" tabular lines={1}>{typeSize(props.file.name, props.file.sizeBytes, props.file.mimeType)}</Txt>
+    </View>
+  );
+}
+
+function VideoTile(props: { url: string; onError: () => void }) {
+  const duration = signal<number>();
+  return (
+    <View class="relative h-full w-full items-center justify-center pointer-events-none">
+      <Video testID="asset-poster" class="absolute inset-0 object-cover" src={props.url} paused muted controls={false}
+        onLoad={(event) => duration.set(event.duration)} onError={props.onError} />
+      <View class="size-[34px] items-center justify-center rounded-full bg-black/50 pl-0.5">
+        <Icon name="play" size={14} tone="on-material" />
+      </View>
+      <If when={duration() !== undefined}>
+        <View class="absolute bottom-1.5 right-1.5 rounded-(--radius-glyph) bg-black/55 px-1">
+          <Txt size="kbd" tone="on-material" tabular>{mediaTime(duration() ?? 0)}</Txt>
+        </View>
+      </If>
+    </View>
+  );
+}
+
+function MessageTile(props: { subject: AttachmentSubject; gallery: AttachmentSubject[]; single: boolean; selections?: boolean; testID: string }) {
+  const host = ResultContext();
+  const file = () => props.subject.attachment;
+  const kind = computed(() => fileKind(props.subject));
+  const asset = assetResource(() => props.subject);
+  const pending = chatImage(() => asset.local() && file().kind === "image" && !asset.value()
+    ? { kind: "attachment", envId: props.subject.envId, threadId: props.subject.threadId, id: file().id }
+    : null);
+  const shown = () => asset.value()?.url ?? pending.src();
+  const broken = signal<string>();
+  const failure = failureSlot();
+  const failed = () => (!shown() && asset.value() === null) || (!!broken() && broken() === shown());
+  const mark = () => failed() || (asset.offline() && !shown());
+  const detail = () => asset.offline() ? t("files.offline") : t("files.readFailed");
+  const hovered = signal(false);
+  const label = () => t("files.preview", { name: file().name });
+  const size = () => {
+    if (kind() === "audio") return "h-[90px] w-[272px] max-w-full";
+    if (props.single) return props.selections ? "aspect-[2/1] w-full" : "aspect-[4/3] w-full";
+    return props.selections ? "h-14 w-[84px]" : "h-[90px] w-[120px]";
+  };
+  let trigger: ViewRef | undefined;
+  const open = () => {
+    if (asset.offline()) return;
+    if (failed()) {
+      broken.set(undefined);
+      asset.retry();
+      return;
+    }
+    openFile({ host, subject: props.subject, gallery: props.gallery, testID: props.testID, trigger });
+  };
+  const card = (url?: string) => (
+    <Pressable shape="media" testID={props.testID} label={label()} onPress={open} buttonRef={(button) => { trigger = button; }}>
+      <If when={url && kind() === "video" ? url : null} else={<FileCard file={file()} />}>
+        {(src) => <VideoTile url={src()} onError={() => broken.set(src())} />}
+      </If>
+    </Pressable>
+  );
+  const content = (url: string) => {
+    const onError = () => broken.set(url);
+    switch (kind()) {
+      case "image":
+        return <PreviewableImage envId={props.subject.envId} threadId={props.subject.threadId} attachment={file()} class="h-full w-full"
+          testID={props.testID} fit={props.single || props.selections ? "contain" : "cover"}
+          sent={{ url, subject: props.subject, gallery: props.gallery, onError }} />;
+      case "audio":
+        return <AudioPreview testID={props.testID} url={url} name={file().name} onOpen={open} onError={onError} />;
+      case "video":
+      case "pdf":
+      case "html":
+      case "mermaid":
+      case "model":
+      case "text":
+      case "file":
+        return card(url);
+    }
   };
   return (
-    <View class="max-w-full items-end gap-1.5" classList={{
-      "w-[256px]": single() && !props.selections && files().length === 0,
-      "w-48": single() && props.selections && files().length === 0,
+    <FileMenu subject={props.subject} failure={failure} open={open} trigger={
+      <View testID={`${props.testID}-tile`} class={`group relative shrink-0 items-center justify-center overflow-hidden rounded-(--radius-box) bg-surface-2 shadow-sm ${size()}`}
+        onMouseEnter={() => hovered.set(true)} onMouseLeave={() => hovered.set(false)}
+        tooltip={<Tip label={file().name} detail={mark() ? detail() : undefined} />}>
+        <If when={!mark()} else={card()}>
+          <If when={shown()} else={<SkeletonBar class="h-3 w-3/5" />}>
+            {(value) => <Each of={[value()]} key={(url) => url}>{(url) => content(url())}</Each>}
+          </If>
+        </If>
+        <If when={hovered() || failure.text() || mark()}>
+          <View class="absolute right-[5px] top-[5px] size-5 items-center justify-center rounded-(--radius-compact) bg-raised shadow-sm">
+            <If when={hovered() || failure.text()} else={
+              <Icon name={asset.offline() ? "cloud" : "alert-circle"} size={14} tone={asset.offline() ? "3" : "warning"}
+                testID={`${props.testID}-${asset.offline() ? "offline" : "failed"}`} />
+            }>
+              <DownloadButton corner testID={`${props.testID}-download`} subject={props.subject} failure={failure} />
+            </If>
+          </View>
+        </If>
+      </View>
+    } />
+  );
+}
+
+export function MessageAttachments(props: { envId: string; threadId: string; attachments: AttachmentView[]; selections?: boolean; testID: string }) {
+  const subjects = computed(() => props.attachments.map((attachment): AttachmentSubject => ({
+    kind: "attachment", envId: props.envId, threadId: props.threadId, attachment,
+  })));
+  const single = () => {
+    const [only] = subjects();
+    return subjects().length === 1 && !!only && fileKind(only) === "image";
+  };
+  return (
+    <View class="max-w-full items-end" classList={{
+      "w-[256px]": single() && !props.selections, "w-48": single() && !!props.selections,
     }} testID={props.testID}>
-      <If when={images().length > 0}>
-        <View classList={{ "w-[256px] max-w-full": single(), "max-w-[320px] flex-row flex-wrap justify-end gap-1.5": !single() }}>
-          <Each of={images()} key={(item) => item.id}>
-            {(item) => (
-              <PreviewableImage
-                envId={props.envId}
-                threadId={props.threadId}
-                attachment={item()}
-                class={preview()}
-                fit={single() || props.selections ? "contain" : "cover"}
-                testID={`${props.testID}-${item().id}`}
-              />
-            )}
-          </Each>
-        </View>
-      </If>
-      <If when={files().length > 0}>
-        <View class="max-w-full flex-row flex-wrap justify-end gap-1">
-          <Each of={files()} key={(item) => item.id}>
-            {(item) => (
-              <Mention kind="file" label={item().name} place="message" hint={{ label: item().name }} />
-            )}
-          </Each>
-        </View>
-      </If>
+      <View classList={{ "w-full": single(), "max-w-full flex-row flex-wrap justify-end gap-1.5": !single() }}>
+        <Each of={subjects()} key={(subject) => subject.attachment.id}>
+          {(subject) => <MessageTile subject={subject()} gallery={subjects()} single={single()} selections={props.selections}
+            testID={`${props.testID}-${subject().attachment.id}`} />}
+        </Each>
+      </View>
     </View>
   );
 }

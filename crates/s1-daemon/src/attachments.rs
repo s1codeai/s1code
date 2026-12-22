@@ -478,6 +478,23 @@ impl Attachments {
         HmacSha256::new_from_slice(key).expect("hmac accepts any key length")
     }
 
+    pub(crate) fn sign(&self, usage: &[u8], payload: &str) -> String {
+        let mut mac = self.mac();
+        mac.update(usage);
+        mac.update(payload.as_bytes());
+        URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
+    }
+
+    pub(crate) fn verified_payload(&self, usage: &[u8], token: &str) -> Option<Vec<u8>> {
+        let (payload, signature) = token.split_once('.')?;
+        let mut mac = self.mac();
+        mac.update(usage);
+        mac.update(payload.as_bytes());
+        mac.verify_slice(&URL_SAFE_NO_PAD.decode(signature).ok()?)
+            .ok()?;
+        URL_SAFE_NO_PAD.decode(payload).ok()
+    }
+
     pub fn prepare(&self, owner: &str, upload: Upload) -> Prepared {
         let now = self.clock.now_ms();
         let dir = self.dir();
@@ -499,9 +516,7 @@ impl Attachments {
             expires_at,
         };
         let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).unwrap_or_default());
-        let mut mac = self.mac();
-        mac.update(payload.as_bytes());
-        let signature = URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes());
+        let signature = self.sign(b"", &payload);
         let mut state = self.state.locked();
         state
             .owners
@@ -521,15 +536,7 @@ impl Attachments {
     }
 
     pub fn verify(&self, token: &str) -> Option<Claims> {
-        let (payload, signature) = token.split_once('.')?;
-        if payload.is_empty() || signature.contains('.') {
-            return None;
-        }
-        let mut mac = self.mac();
-        mac.update(payload.as_bytes());
-        mac.verify_slice(&URL_SAFE_NO_PAD.decode(signature).ok()?)
-            .ok()?;
-        let claims: Claims = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).ok()?).ok()?;
+        let claims: Claims = serde_json::from_slice(&self.verified_payload(b"", token)?).ok()?;
         (claims.version == 1
             && claims.kind == "attachment-upload"
             && claims.expires_at > self.clock.now_ms())
@@ -619,10 +626,63 @@ pub fn same_file(path: &Path, size: u64, digest: &[u8]) -> bool {
     })
 }
 
+pub(crate) fn resolve(
+    store: &crate::store::Store,
+    thread: &ThreadId,
+    requested: &[Attachment],
+) -> crate::store::StoreResult<Option<Vec<Attachment>>> {
+    if requested.iter().all(|file| is_pending(&file.id)) {
+        return Ok(Some(requested.to_vec()));
+    }
+    let mut stored = HashMap::new();
+    for item in store.attachment_items(thread)? {
+        if let s1_protocol::item::ItemBody::UserMsg { attachments, .. } = item.body {
+            for file in attachments {
+                stored.insert(file.id.clone(), file);
+            }
+        }
+    }
+    Ok(requested
+        .iter()
+        .map(|file| {
+            if is_pending(&file.id) {
+                Some(file.clone())
+            } else {
+                stored.get(&file.id).cloned()
+            }
+        })
+        .collect())
+}
+
+pub(crate) fn claim_new(
+    dir: &Path,
+    thread: &ThreadId,
+    resolved: &mut [Attachment],
+) -> Result<Vec<Attachment>, ClaimError> {
+    let claimed = claim_selected(dir, thread, resolved, |file| is_pending(&file.id))?;
+    for (file, stored) in resolved
+        .iter_mut()
+        .filter(|file| is_pending(&file.id))
+        .zip(&claimed)
+    {
+        file.clone_from(stored);
+    }
+    Ok(claimed)
+}
+
 pub fn claim(
     dir: &Path,
     thread: &ThreadId,
     attachments: &[Attachment],
+) -> Result<Vec<Attachment>, ClaimError> {
+    claim_selected(dir, thread, attachments, |_| true)
+}
+
+fn claim_selected(
+    dir: &Path,
+    thread: &ThreadId,
+    attachments: &[Attachment],
+    select: impl Fn(&Attachment) -> bool,
 ) -> Result<Vec<Attachment>, ClaimError> {
     let mut seen = std::collections::HashSet::new();
     if !attachments
@@ -634,6 +694,7 @@ pub fn claim(
     let mut copied: Vec<PathBuf> = Vec::new();
     let result = attachments
         .iter()
+        .filter(|file| select(file))
         .map(|attachment| claim_one(dir, thread, attachment, &mut copied))
         .collect::<Result<Vec<_>, _>>();
     if result.is_err() {

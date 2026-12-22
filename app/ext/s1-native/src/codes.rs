@@ -2,8 +2,8 @@ use nsh_core::prelude::*;
 use s1_client_core::{git_actions, git_history as history_layout, pull_requests};
 use s1_protocol::git_history;
 use s1_protocol::{
-    acp_registry, attachment, checkpoint, context, git_action, host, item, model, permission,
-    project_clone, pull_request, settings, source_control, task, workbench, worktree,
+    acp_registry, asset, attachment, checkpoint, context, git_action, host, item, model,
+    permission, project_clone, pull_request, settings, source_control, task, workbench, worktree,
 };
 use s1_protocol::{forge_list, issue, pull_request::panel};
 
@@ -48,6 +48,21 @@ macro_rules! mirror {
         }
     };
 }
+
+mirror!(
+    PreviewKind = asset::PreviewKind {
+        Image,
+        Video,
+        Audio,
+        Pdf,
+        Html,
+        Mermaid,
+        Model,
+        Text,
+        File
+    }
+);
+mirror!(AssetPurpose = asset::AssetPurpose { View, Download });
 
 mirror!(
     AccessLevel = remote::AccessLevel {

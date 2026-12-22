@@ -17,7 +17,7 @@ import { MessageAttachments } from "../composer/Attachments";
 import { ComposerBar } from "../composer/ComposerBar";
 import { ModelPicker } from "../composer/ModelPicker";
 import { PlaceLabel } from "../composer/PlaceLabel";
-import { messageParts } from "../thread/Bubble";
+import { messageParts, rowAttachments } from "../thread/Bubble";
 import { ROUTINE_DELAY_MS } from "../thread/DeliveryLine";
 import { openLink } from "../thread/open";
 import { advanceLaunch, isReturnable, launchStage, queueLaunch, reopenLaunch, typingElsewhere } from "./launch";
@@ -81,11 +81,12 @@ export function LaunchComposer(props: { launch: Launch }) {
 }
 
 function LaunchBubble(props: { value: LaunchMessage; envId: string; prefix: string }) {
-  const parts = computed(() => messageParts(props.value.message, props.envId));
+  const parts = computed(() => messageParts(props.value.message, props.envId, props.value.selectionContext, undefined, props.value.files));
+  const media = computed(() => rowAttachments(parts(), props.value.files));
   return (
     <View class="max-w-[86%] items-end gap-1 self-end">
-      <If when={props.value.files.length > 0}>
-        <MessageAttachments envId={props.envId} threadId="" attachments={props.value.files} testID={`${props.prefix}-attachments`} />
+      <If when={media().length > 0}>
+        <MessageAttachments envId={props.envId} threadId="" attachments={media()} testID={`${props.prefix}-attachments`} />
       </If>
       <If when={props.value.message.trim().length > 0}>
         <View class="max-w-full rounded-(--radius-bubble) bg-bubble px-3 py-2" testID={`${props.prefix}-bubble`}>

@@ -2,11 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-use base64::{Engine as _, engine::general_purpose::STANDARD};
-use s1_protocol::browser::{FORWARD_CHUNK, FORWARD_LIMIT, ForwardData, ForwardPort, ForwardStream};
-use s1_protocol::ops::{ForwardClose, ForwardOpen, ForwardRead, ForwardWrite};
+use s1_protocol::browser::{FORWARD_CHUNK, FORWARD_LIMIT};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
@@ -14,7 +11,6 @@ use tokio::task::{JoinHandle, JoinSet};
 
 use super::SessionHandle;
 
-static NEXT: AtomicU64 = AtomicU64::new(1);
 const MAX_PORTS: usize = 128;
 
 pub struct Forwarding {
@@ -156,41 +152,15 @@ async fn accept(
     }
 }
 
-struct Stream<'a> {
-    session: &'a SessionHandle,
-    key: ForwardStream,
-}
-
-impl Drop for Stream<'_> {
-    fn drop(&mut self) {
-        if let Err(error) = self.session.ask::<ForwardClose>(&self.key) {
-            self.session
-                .note(format_args!("preview close failed: {}", error.code));
-        }
-    }
-}
-
 async fn relay(socket: TcpStream, session: &SessionHandle, port: u16) -> io::Result<()> {
-    let stream = NEXT.fetch_add(1, Ordering::Relaxed);
-    let guard = Stream {
-        session,
-        key: ForwardStream { stream },
-    };
-    session
-        .request::<ForwardOpen>(&ForwardPort { port, stream })
-        .await
-        .map_err(io::Error::other)?;
+    let pipe = super::pipe::Pipe::open(session, port).await?;
     socket.set_nodelay(true)?;
     let (mut reader, mut writer) = socket.into_split();
     let upload = async {
         let mut buffer = vec![0; FORWARD_CHUNK];
         loop {
             let n = reader.read(&mut buffer).await?;
-            let data = STANDARD.encode(&buffer[..n]);
-            session
-                .request::<ForwardWrite>(&ForwardData { stream, data })
-                .await
-                .map_err(io::Error::other)?;
+            pipe.write(&buffer[..n]).await?;
             if n == 0 {
                 return Ok::<(), io::Error>(());
             }
@@ -198,19 +168,11 @@ async fn relay(socket: TcpStream, session: &SessionHandle, port: u16) -> io::Res
     };
     let download = async {
         loop {
-            let bytes = session
-                .request::<ForwardRead>(&guard.key)
-                .await
-                .map_err(io::Error::other)?;
+            let bytes = pipe.read().await?;
             if bytes.is_empty() {
                 return writer.shutdown().await;
             }
-            if bytes.len() > FORWARD_CHUNK.div_ceil(3) * 4 {
-                return Err(io::ErrorKind::InvalidData.into());
-            }
-            writer
-                .write_all(&STANDARD.decode(bytes).map_err(io::Error::other)?)
-                .await?;
+            writer.write_all(&bytes).await?;
         }
     };
     tokio::try_join!(upload, download)?;

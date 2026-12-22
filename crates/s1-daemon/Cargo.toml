@@ -37,6 +37,7 @@ serde_json.workspace = true
 semver = "1"
 thiserror.workspace = true
 tokio.workspace = true
+tokio-util = { workspace = true, features = ["io"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
 rmcp.workspace = true

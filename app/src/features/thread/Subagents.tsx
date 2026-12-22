@@ -7,6 +7,7 @@ import { approvals } from "../../store/session";
 import type { ItemLayout, ItemView, ThreadView } from "../../store/types";
 import { AgentLogo } from "../../ui/AgentLogo";
 import { isNarrow } from "../../ui/layout";
+import { ResultContext } from "../../ui/Result";
 import { Markdown } from "../../ui/Markdown";
 import { Txt } from "../../ui/Txt";
 import { prefs } from "../settings/prefs";
@@ -71,6 +72,7 @@ function SubagentHint(props: { title: string; status: string; tone: "warning" | 
 
 export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowKey?: string; onNavigate?: () => void }) {
   const scope = ThreadScopeContext();
+  const host = ResultContext();
   const child = computed(() => props.thread ?? (props.value && childFor(props.value)));
   const threadId = () => child()?.threadId;
   const agentId = () => providerId(scope.thread()?.agentId ?? "", props.value, child());
@@ -134,7 +136,7 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
     >
       <View class="w-full pb-1 pt-1">
         <Markdown testID="subagent-result" size="small" text={result()} hostLinks={remoteLinks(child() ?? scope.selection())}
-          onLinkPress={(url, modifiers) => openLink(url, modifiers, child() ?? scope.thread())} resolveImage={threadImageResolver(envId(), threadId() ?? scope.threadId())} />
+          onLinkPress={(url, modifiers) => openLink(url, modifiers, child() ?? scope.thread(), host)} resolveImage={threadImageResolver(envId(), threadId() ?? scope.threadId())} />
       </View>
     </ObjectRow>
   );

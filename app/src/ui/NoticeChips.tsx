@@ -80,9 +80,9 @@ function Chip(props: { chip: NoticeChip }) {
       </If>
     </Swap>
   );
-  const body = (area: string) => (
+  const body = (area: () => string) => (
     <If when={props.chip.onPress} else={
-      <View testID={props.chip.testID} accessibilityLabel={label()} tooltip={tooltip()} class={area}>{content()}</View>
+      <View testID={props.chip.testID} accessibilityLabel={label()} tooltip={tooltip()} class={area()}>{content()}</View>
     }>
       {(press) => (
         <BaseButton
@@ -93,7 +93,7 @@ function Chip(props: { chip: NoticeChip }) {
           disabled={props.chip.disabled}
           hitSlop={isNarrow() ? 8 : 0}
           onPress={() => pressing(failure, press())}
-          class={classes("group disabled:opacity-40", focusRing, pressScale, area, look().press)}
+          class={classes("group disabled:opacity-40", focusRing, pressScale, area(), look().press)}
         >
           {content()}
         </BaseButton>
@@ -101,10 +101,10 @@ function Chip(props: { chip: NoticeChip }) {
     </If>
   );
   return (
-    <If when={props.chip.dismiss} else={body(frame())}>
+    <If when={props.chip.dismiss} else={body(frame)}>
       {(dismiss) => (
         <View class={classes(shell("pr-0.5"), "flex-row items-center gap-0.5")}>
-          {body("h-full min-w-0 shrink justify-center rounded-full pl-2 pr-1")}
+          {body(() => "h-full min-w-0 shrink justify-center rounded-full pl-2 pr-1")}
           <IconButton icon="close" size={20} iconSize={14} label={dismiss().label} onPress={dismiss().onPress}
             testID={props.chip.testID ? `${props.chip.testID}-dismiss` : undefined} />
         </View>

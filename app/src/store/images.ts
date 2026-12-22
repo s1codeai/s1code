@@ -1,4 +1,4 @@
-import { computed } from "nsh";
+import { computed, context } from "nsh";
 import { Client } from "s1-native";
 import { snapshotResource } from "../lib/snapshot";
 import { isHostPath, isOnline, rootOf, threadOf } from "./session";
@@ -6,6 +6,8 @@ import type { ThreadRef } from "./types";
 import { watchUploads } from "./uploads";
 
 type Shown = { key: string; url: string | null | undefined };
+
+export const DraftImageThread = context<() => string | null>(() => null);
 
 export type ImageTarget =
   | (ThreadRef & { kind: "workspace"; path: string; revision?: string })
@@ -46,10 +48,13 @@ function sharedRead(target: ImageTarget, key: string) {
 }
 
 export function chatImage(source: () => ImageTarget | string | null) {
+  const draftThread = DraftImageThread();
   const input = computed(source);
   const target = computed(() => {
     const value = input();
-    return typeof value === "string" ? null : value;
+    if (typeof value === "string") return null;
+    if (value?.kind === "attachment" && value.threadId === null) return { ...value, threadId: draftThread() };
+    return value;
   });
   const key = computed(() => {
     const value = target();

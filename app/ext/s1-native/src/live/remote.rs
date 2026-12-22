@@ -538,6 +538,7 @@ pub async fn forget(id: String) -> ActionResult {
 }
 
 fn uninstall(id: &str) {
+    crate::assets::disconnect(id);
     crate::browser::forget(id);
     crate::terminal::forget(id);
     crate::drafts::forget(id);
@@ -707,6 +708,7 @@ pub(super) async fn pump(id: String, generation: u64, mut rx: mpsc::Receiver<Upd
         };
         if links {
             if !super::with_live(&id, |live| live.link == Link::Online).unwrap_or(false) {
+                crate::assets::disconnect(&id);
                 crate::browser::forget(&id);
             }
             topics::post_environments()

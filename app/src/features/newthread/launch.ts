@@ -35,7 +35,7 @@ export function startLaunch(draft: Pick<Launch, "choice" | "target" | "text" | "
     draftKey: signal<string | null>(id),
     queued: [],
     title: titleFrom(text, envId) || (files[0]?.name ?? ""),
-    message: composerDrafts.message(key),
+    ...composerDrafts.message(key),
     startedAt: Date.now(),
     known: new Set(allThreads().map(threadKey)),
   };
@@ -134,7 +134,7 @@ async function attempt(id: string): Promise<LaunchProblem | null> {
 export function queueLaunch(id: string) {
   const launch = launchOf(id);
   if (!launch) return;
-  const next = { message: composerDrafts.message(id), files: draftAttachments(id) };
+  const next = { ...composerDrafts.message(id), files: draftAttachments(id) };
   const result = composerDrafts.queueLaunch(launch.choice.envId, id);
   if (!result.ok) return report(result);
   batch(() => {

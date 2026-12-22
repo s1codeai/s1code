@@ -87,10 +87,10 @@ impl Engine {
             .await
     }
 
-    pub(crate) fn read_attachment_image(
+    pub(crate) fn attachment_path(
         &self,
         params: &AttachmentImageParams,
-    ) -> Result<WorkspaceImageContent, RpcError> {
+    ) -> Result<std::path::PathBuf, RpcError> {
         if let Some(thread_id) = &params.thread_id {
             self.store().thread(thread_id)?;
         }
@@ -98,9 +98,16 @@ impl Engine {
         if !crate::attachments::readable_by(&params.attachment_id, params.thread_id.as_ref()) {
             return Err(missing());
         }
-        let path =
-            crate::attachments::path_by_id(&self.mcp().attachments.dir(), &params.attachment_id)
-                .ok_or_else(missing)?;
+        crate::attachments::path_by_id(&self.mcp().attachments.dir(), &params.attachment_id)
+            .ok_or_else(missing)
+    }
+
+    pub(crate) fn read_attachment_image(
+        &self,
+        params: &AttachmentImageParams,
+    ) -> Result<WorkspaceImageContent, RpcError> {
+        let missing = || RpcError::not_found("attachment", &params.attachment_id);
+        let path = self.attachment_path(params)?;
         let mime_type = s1_protocol::attachment::workspace_image_mime(&path.to_string_lossy())
             .filter(|mime| s1_protocol::attachment::is_native_image_mime(mime))
             .ok_or_else(missing)?;
@@ -118,11 +125,13 @@ impl Engine {
         &self,
         thread_id: &ThreadId,
         attachments: &[Attachment],
-    ) -> Result<Vec<Attachment>, RpcError> {
+    ) -> Result<(Vec<Attachment>, Vec<Attachment>), RpcError> {
         if attachments.is_empty() {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), Vec::new()));
         }
-        if limit_error(attachments).is_some() {
+        let mut resolved = crate::attachments::resolve(self.store(), thread_id, attachments)?
+            .ok_or_else(|| rejected_attachment(AttachmentRejection::Unavailable))?;
+        if limit_error(&resolved).is_some() {
             return Err(rejected_attachment(AttachmentRejection::Limit));
         }
         let thread = self.store().thread(thread_id)?;
@@ -130,7 +139,7 @@ impl Engine {
             .launcher()
             .capabilities(&thread.agent_id)
             .is_some_and(|caps| {
-                attachments
+                resolved
                     .iter()
                     .all(|item| caps.attachments.contains(&item.kind))
             });
@@ -138,7 +147,10 @@ impl Engine {
             return Err(rejected_attachment(AttachmentRejection::UnsupportedByAgent));
         }
         let caller = self.caller()?;
-        for attachment in attachments {
+        for attachment in resolved
+            .iter()
+            .filter(|file| crate::attachments::is_pending(&file.id))
+        {
             if !self
                 .store()
                 .may_claim(&attachment.id, caller.session.as_deref())?
@@ -146,8 +158,10 @@ impl Engine {
                 return Err(rejected_attachment(AttachmentRejection::Unavailable));
             }
         }
-        crate::attachments::claim(&self.mcp().attachments.dir(), thread_id, attachments)
-            .map_err(|_| rejected_attachment(AttachmentRejection::Unavailable))
+        let claimed =
+            crate::attachments::claim_new(&self.mcp().attachments.dir(), thread_id, &mut resolved)
+                .map_err(|_| rejected_attachment(AttachmentRejection::Unavailable))?;
+        Ok((resolved, claimed))
     }
 
     pub(super) fn forget_claimed(&self, attachments: &[Attachment]) {

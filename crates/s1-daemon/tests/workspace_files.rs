@@ -433,3 +433,160 @@ async fn viewed_image_without_snapshot_uses_the_current_file_only_for_a_successf
         ErrorCode::NotFound
     );
 }
+
+async fn asset(
+    h: &Harness,
+    thread: &ThreadId,
+    path: &str,
+    purpose: s1_protocol::asset::AssetPurpose,
+) -> s1_protocol::asset::AssetLocation {
+    h.client
+        .request::<s1_protocol::ops::AssetUrl>(&s1_protocol::asset::AssetUrlParams {
+            subject: s1_protocol::asset::AssetSubject::Workspace {
+                thread_id: thread.clone(),
+                path: path.to_owned(),
+            },
+            purpose,
+        })
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn asset_capabilities_pin_the_granted_file_support_ranges_and_force_downloads() {
+    use s1_protocol::asset::{AssetPurpose, PreviewKind};
+    let h = setup().await;
+    let thread = create_thread(&h).await.thread_id;
+    let path = h.project_dir.path().join("a clip.mp4");
+    std::fs::write(&path, b"0123456789").unwrap();
+    let at = s1_protocol::now_ms();
+    let video = asset(&h, &thread, "a clip.mp4", AssetPurpose::View).await;
+    assert_eq!(video.kind, PreviewKind::Video);
+    assert_eq!(video.size_bytes, 10);
+    assert!((at + 3_600_000..=s1_protocol::now_ms() + 3_600_000).contains(&video.expires_at));
+    assert!(video.url.starts_with("http://127.0.0.1:"));
+    let http = reqwest::Client::builder().no_proxy().build().unwrap();
+    let head = http.head(&video.url).send().await.unwrap();
+    assert_eq!(head.status(), 200);
+    assert_eq!(head.headers()["content-length"], "10");
+    assert_eq!(head.headers()["content-type"], "video/mp4");
+    assert_eq!(head.headers()["x-content-type-options"], "nosniff");
+    assert_eq!(head.headers()["accept-ranges"], "bytes");
+    assert!(!head.headers().contains_key("content-disposition"));
+    let part = http
+        .get(&video.url)
+        .header("Range", "bytes=2-5")
+        .header("If-Range", &head.headers()["etag"])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(part.status(), 206);
+    assert_eq!(part.headers()["content-range"], "bytes 2-5/10");
+    assert_eq!(part.bytes().await.unwrap(), "2345");
+    let last = http
+        .get(&video.url)
+        .header("Range", "bytes=-2")
+        .header("If-Range", &head.headers()["last-modified"])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(last.bytes().await.unwrap(), "89");
+    let stale = http
+        .get(&video.url)
+        .header("Range", "bytes=9-")
+        .header("If-Range", "\"old\"")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stale.status(), 200);
+    assert_eq!(stale.bytes().await.unwrap(), "0123456789");
+    let invalid = http
+        .get(&video.url)
+        .header("Range", "bytes=10-")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(invalid.status(), 416);
+    assert_eq!(invalid.headers()["content-range"], "bytes */10");
+    let download = asset(&h, &thread, "a clip.mp4", AssetPurpose::Download).await;
+    let saved = http.get(&download.url).send().await.unwrap();
+    assert_eq!(
+        saved.headers()["content-disposition"],
+        "attachment; filename*=UTF-8''a%20clip.mp4"
+    );
+    let changed = video.url.replace("/api/assets/", "/api/assets/x");
+    assert_eq!(http.get(changed).send().await.unwrap().status(), 404);
+    std::fs::rename(&path, h.project_dir.path().join("old.mp4")).unwrap();
+    std::fs::write(&path, b"replacement").unwrap();
+    assert_eq!(http.get(&video.url).send().await.unwrap().status(), 404);
+}
+
+#[tokio::test]
+async fn html_grants_only_preview_dependencies_in_the_entry_folder() {
+    use s1_protocol::asset::{AssetPurpose, AssetSubject, AssetUrlParams};
+    use s1_protocol::ops::AssetUrl;
+    let h = setup().await;
+    let thread = create_thread(&h).await.thread_id;
+    let root = h.project_dir.path();
+    std::fs::create_dir_all(root.join("pages/assets")).unwrap();
+    for path in [
+        "pages/index.html",
+        "pages/assets/main.css",
+        "pages/.secret.js",
+        "pages/notes.txt",
+        "shared.png",
+    ] {
+        std::fs::write(root.join(path), path).unwrap();
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(root.join("shared.png"), root.join("pages/link.png")).unwrap();
+    let page = asset(&h, &thread, "pages/index.html", AssetPurpose::View).await;
+    let http = reqwest::Client::builder().no_proxy().build().unwrap();
+    let response = http.get(&page.url).send().await.unwrap();
+    assert_eq!(response.headers()["content-type"], "text/html");
+    assert!(
+        response.headers()["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .contains("sandbox allow-scripts")
+    );
+    let base = reqwest::Url::parse(&page.url).unwrap();
+    let css = http
+        .get(base.join("assets/main.css").unwrap())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(css.headers()["content-type"], "text/css");
+    assert_eq!(css.text().await.unwrap(), "pages/assets/main.css");
+    for path in ["..%2Fshared.png", "%2Esecret.js", "notes.txt", "link.png"] {
+        assert_eq!(
+            http.get(base.join(path).unwrap())
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            404,
+            "{path}"
+        );
+    }
+    let download = asset(&h, &thread, "pages/index.html", AssetPurpose::Download).await;
+    let css = reqwest::Url::parse(&download.url)
+        .unwrap()
+        .join("assets/main.css")
+        .unwrap();
+    assert_eq!(http.get(css).send().await.unwrap().status(), 404);
+    for path in ["../shared.png", "//share/public.png"] {
+        let denied = h
+            .client
+            .request::<AssetUrl>(&AssetUrlParams {
+                subject: AssetSubject::Workspace {
+                    thread_id: thread.clone(),
+                    path: path.into(),
+                },
+                purpose: AssetPurpose::View,
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(denied.code, ErrorCode::InvalidParams);
+    }
+}

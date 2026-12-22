@@ -433,6 +433,42 @@ pub fn html(key: &str) -> Option<String> {
     PAGES.with_borrow_mut(|reads| reads.get(key, 0)?.0)
 }
 
+type Location = Result<s1_protocol::asset::AssetLocation, FailureCode>;
+
+thread_local! {
+    static ASSETS: RefCell<Reads<Location>> = RefCell::new(Reads::new(512, 2 * MIB));
+}
+
+pub async fn asset(
+    env: &str,
+    params: s1_protocol::asset::AssetUrlParams,
+    refresh: bool,
+) -> Location {
+    use s1_client_core::net::asset::{cache_key, refresh_at};
+    let key = cache_key(env, &params)?;
+    if !refresh
+        && let Some((Ok(value), true)) = ASSETS.with_borrow_mut(|reads| reads.get(&key, u64::MAX))
+        && refresh_at(&value) > nsh_core::time::unix_ms() as i64
+    {
+        return Ok(value);
+    }
+    let env = env.to_owned();
+    load(
+        &ASSETS,
+        Some(env.clone()),
+        Some(key),
+        async move {
+            let location = rpc::call::<s1_protocol::ops::AssetUrl>(&env, &params)
+                .await
+                .map_err(|failure| failure.code)?;
+            s1_client_core::net::asset::address(&location)?;
+            Ok(location)
+        },
+        |result| result.as_ref().ok().map(|location| location.url.len()),
+    )
+    .await
+}
+
 pub fn file(key: String) -> Option<FileTextView> {
     FILES.with_borrow_mut(|reads| Some(reads.get(&key, 0)?.0))
 }
@@ -463,8 +499,13 @@ fn clear_forge(kind: ForgeListKind, env: Option<&str>) {
     }
 }
 
+pub fn forget_assets(env: &str) {
+    clear(&ASSETS, Some(env));
+}
+
 pub fn reset(env: &str) {
     forget_catalogs(env);
+    forget_assets(env);
     clear(&PAGES, Some(env));
     clear(&OUTPUTS, Some(env));
     clear(&IMAGES, Some(env));

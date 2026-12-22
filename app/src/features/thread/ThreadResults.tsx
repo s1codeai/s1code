@@ -5,6 +5,7 @@ import { copyText, report } from "../../shared/feedback";
 import { isOnline, projectOf, threadKey } from "../../store/session";
 import type { ThreadRef } from "../../store/types";
 import { composerDrafts } from "../../store/threads";
+import { pressedSlot } from "../../ui/failure";
 import { ResultPane, type ResultQuote } from "../../ui/Result";
 import { composerCatalog, ThreadCatalog } from "../composer/catalog";
 import { quoteImage } from "./quoteImage";
@@ -58,12 +59,20 @@ export function ThreadResults(props: { children: JSX.Element }) {
     const thread = scope.thread();
     return thread !== undefined && !thread.archived && thread.pendingRequest !== "question";
   };
-  const quote = ({ itemId, title, value, format }: ResultQuote) => {
+  const quote = ({ itemId, title, value, format, materialize }: ResultQuote) => {
     const target = scope.selection();
     if (!target || !value.trim()) return report({ ok: false, code: "invalidParams" });
     if (itemId && !scope.item(itemId)) return report({ ok: false, code: "unknownThread" });
     if (!quotable()) return;
-    if (format === "image") return quoteImage(target, title, value);
+    if (format === "image") {
+      if (!materialize) return quoteImage(target, title, value);
+      const slot = pressedSlot();
+      void materialize().then(
+        (src) => quoteImage(target, title, src),
+        () => slot?.show(() => t("files.readFailed")),
+      );
+      return;
+    }
     appendQuote(target, { itemId, title, value, format });
   };
   return (

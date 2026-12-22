@@ -48,6 +48,7 @@ pub(crate) fn configured_home(home: &Path) -> Option<&Path> {
 }
 
 pub struct Engine {
+    pub(crate) assets: crate::asset::Assets,
     pub remote: std::sync::OnceLock<crate::remote::Origin>,
     shared: Shared,
     clock: Clock,
@@ -116,6 +117,7 @@ impl Engine {
             launcher.settings().get().git.automatic_git_fetch_interval,
         ));
         Arc::new_cyclic(|engine| Self {
+            assets: Default::default(),
             remote: Default::default(),
             shared: Shared {
                 engine: engine.clone(),

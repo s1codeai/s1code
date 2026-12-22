@@ -1,0 +1,248 @@
+import { Image, resource, Scroll, signal, Video, View, type JSX, type ViewRef } from "nsh";
+import { t } from "nsh/i18n";
+import { desktopText } from "../../i18n/locale";
+import { task } from "../../lib/reactive";
+import { copyText, reportAsync } from "../../shared/feedback";
+import { browserPane, openAssetPanel, openFileInWorkbench, putBrowserPane, workbenchPanes } from "../../shared/panes";
+import { assetResource, fileAction, fileKey, fileKind, type FileSubject } from "../../store/assets";
+import { nativeBrowser } from "../../store/browser";
+import { currentEnvId, currentThreadId } from "../../store/selection";
+import type { AssetView, PreviewKind } from "../../store/types";
+import { AudioPreview } from "../../ui/AudioPreview";
+import { Button } from "../../ui/Button";
+import { CodeView } from "../../ui/CodeView";
+import { FileIcon } from "../../ui/FileIcon";
+import { IconButton } from "../../ui/IconButton";
+import { LargeImage } from "../../ui/ImagePreview";
+import { ContextMenu, MenuItem } from "../../ui/Menu";
+import { MermaidBlock } from "../../ui/Mermaid";
+import { PanelBar, PanelNote } from "../../ui/PanelBar";
+import { AssetFrame } from "../../ui/RenderFrame";
+import { ResultPane, type ReaderPage, type ResultHost } from "../../ui/Result";
+import { SkeletonBar } from "../../ui/Skeleton";
+import { Txt } from "../../ui/Txt";
+import { type FailureSlot } from "../../ui/failure";
+import { scrollbarTheme } from "../../ui/scrollbar";
+import { formatBytes } from "../workbench/fileTree";
+import { baseName } from "./paths";
+
+export type { AttachmentSubject, FileSubject, WorkspaceSubject } from "../../store/assets";
+
+type Area = { width: number; height: number };
+
+export type OpenFileRequest = {
+  host: ResultHost | null;
+  subject: FileSubject;
+  testID: string;
+  trigger?: ViewRef;
+  gallery?: FileSubject[];
+};
+
+export function fileName(subject: FileSubject) {
+  return subject.kind === "workspace" ? baseName(subject.path) : subject.attachment.name;
+}
+
+export function typeSize(name: string, size: number, mime: string) {
+  const dot = name.lastIndexOf(".");
+  const type = dot > 0 && dot + 1 < name.length ? name.slice(dot + 1).toUpperCase() : mime;
+  return t("files.typeSize", { type, size: formatBytes(size) });
+}
+
+export function downloadFile(subject: FileSubject) {
+  return reportAsync(fileAction(subject, "download"), () => t("files.downloadFailed"));
+}
+
+export function DownloadButton(props: { subject: FileSubject; testID: string; corner?: boolean; failure?: FailureSlot }) {
+  const save = task(() => downloadFile(props.subject));
+  return (
+    <IconButton icon="download" size={props.corner ? 20 : 24} iconSize={14} testID={props.testID}
+      label={t("files.download")} busy={save.busy()} failure={props.failure} onPress={() => void save()} />
+  );
+}
+
+export function FileMenu(props: { subject: FileSubject; trigger: JSX.Element; failure: FailureSlot; open: () => void }) {
+  return (
+    <ContextMenu trigger={props.trigger} failure={props.failure}>
+      <MenuItem icon="external" label={t("files.open")} testID="asset-open" onSelect={props.open} />
+      <If when={fileKind(props.subject) === "html"}>
+        <MenuItem icon="code" testID="asset-source" label={t("files.showSource")} onSelect={() => openAssetPanel(props.subject, true)} />
+      </If>
+      <MenuItem icon="download" label={t("files.download")} testID="asset-download" onSelect={() => void downloadFile(props.subject)} />
+    </ContextMenu>
+  );
+}
+
+function InfoCard(props: { subject: FileSubject; asset: AssetView }) {
+  const name = () => fileName(props.subject);
+  const save = task(() => downloadFile(props.subject));
+  return (
+    <View testID="file-info" class="max-w-full items-center justify-center gap-2 px-4">
+      <FileIcon path={name()} size={48} />
+      <Txt weight="medium" lines={1} middle>{name()}</Txt>
+      <Txt tone="3" size="small" tabular>{typeSize(name(), props.asset.sizeBytes, props.asset.mimeType)}</Txt>
+      <View class="mt-2 max-w-full flex-row flex-wrap justify-center gap-2">
+        <If when={nativeBrowser}>
+          <Button variant="outline" size="small" testID="file-open-default" label={t("files.defaultApp")}
+            onPress={() => void reportAsync(fileAction(props.subject, "open"))} />
+          <Button variant="outline" size="small" testID="file-reveal" label={desktopText("files.revealInFinder")}
+            onPress={() => void reportAsync(fileAction(props.subject, "reveal"))} />
+        </If>
+        <Button icon="download" label={t("files.download")} size="small" testID="file-info-download" busy={save.busy()} onPress={() => void save()} />
+      </View>
+    </View>
+  );
+}
+
+const TEXT_LIMIT = 256 * 1024;
+
+function AssetText(props: { asset: AssetView; name: string; mermaid: boolean; line?: number }) {
+  const text = resource(() => props.asset.url, async (url, { signal }) => {
+    if (!props.asset.sizeBytes) return "";
+    const reply = await fetch(url, { headers: { Range: `bytes=0-${TEXT_LIMIT - 1}` }, signal });
+    if (!reply.ok) throw new Error("File preview unavailable");
+    return reply.text();
+  });
+  const code = (content: string) => <CodeView path={props.name} testID="file-text" line={props.line} text={content} wrap={false} />;
+  return (
+    <View class="h-full w-full min-h-0">
+      <If when={text.error()} else={
+        <If when={text() !== undefined} else={<SkeletonBar class="m-3 h-3 w-32" />}>
+          <If when={props.mermaid} else={code(text() ?? "")}>
+            <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 flex-1" contentClass="p-3">
+              <MermaidBlock code={text() ?? ""} streaming={false}
+                codeView={(value) => <CodeView path={props.name} text={value} wrap inline="body" />} />
+            </Scroll>
+          </If>
+          <If when={props.asset.sizeBytes > TEXT_LIMIT}><PanelNote text={t("files.truncated")} /></If>
+        </If>
+      }>
+        <PanelNote centered text={t("files.readFailed")}><Button label={t("files.retry")} onPress={text.refetch} /></PanelNote>
+      </If>
+    </View>
+  );
+}
+
+function AssetBody(props: { subject: FileSubject; asset: AssetView; area: Area; source?: boolean; binary?: boolean; failed: () => void }) {
+  const name = fileName(props.subject);
+  const kind = props.source ? "text" : props.asset.kind;
+  switch (kind) {
+    case "image":
+      return <LargeImage src={props.asset.url} name={name} area={props.area} onError={props.failed} />;
+    case "video":
+      return <Video testID="result-video" src={props.asset.url} controls paused={false} accessibilityLabel={name}
+        class="h-full w-full object-contain" onError={props.failed} />;
+    case "audio":
+      return <AudioPreview url={props.asset.url} name={name} onError={props.failed} />;
+    case "pdf":
+    case "html":
+      return <AssetFrame url={props.asset.url} name={name} html={kind === "html"} onError={props.failed} />;
+    case "mermaid":
+    case "text":
+      if (props.binary) return <InfoCard subject={props.subject} asset={props.asset} />;
+      return <AssetText asset={props.asset} name={name} mermaid={kind === "mermaid"}
+        line={props.subject.kind === "workspace" ? props.subject.line : undefined} />;
+    case "model":
+    case "file":
+      return <InfoCard subject={props.subject} asset={props.asset} />;
+  }
+}
+
+export function FilePreview(props: { subject: FileSubject; area?: Area; source?: boolean; binary?: boolean }) {
+  const measured = signal<Area>({ width: 0, height: 0 });
+  const area = () => props.area ?? measured();
+  const asset = assetResource(() => props.subject);
+  const failure = signal("");
+  const failed = () => asset.value() === null || asset.value()?.url === failure();
+  const retry = () => {
+    failure.set("");
+    asset.retry();
+  };
+  return (
+    <View testID="file-preview" class="h-full w-full min-h-0 min-w-0 items-center justify-center overflow-hidden" style={{ pointerEvents: "box-none" }}
+      onLayout={({ bounds }) => measured.set(bounds.size)}>
+      <If when={failed() || asset.offline()} else={
+        <If when={asset.value()} else={<SkeletonBar class="h-3 w-24" />}>
+          {(value) => <Each of={[{ asset: value(), source: props.source, binary: props.binary }]} key={(item) => JSON.stringify([item.asset.url, item.source, item.binary])}>
+            {(item) => <AssetBody subject={props.subject} asset={item().asset} area={area()} source={item().source} binary={item().binary}
+              failed={() => failure.set(item().asset.url)} />}
+          </Each>}
+        </If>
+      }>
+        <PanelNote centered testID="asset-unavailable" text={asset.offline() ? t("files.offline") : t("files.readFailed")}>
+          <If when={!asset.offline()}><Button variant="outline" size="small" label={t("files.retry")} onPress={retry} /></If>
+        </PanelNote>
+      </If>
+    </View>
+  );
+}
+
+export function AssetPanel(props: { subject: FileSubject; source?: boolean }) {
+  return (
+    <View class="min-h-0 flex-1" testID="files-panel">
+      <PanelBar testID="files-bar">
+        <View class="min-w-0 flex-1"><Txt lines={1} middle>{fileName(props.subject)}</Txt></View>
+        <DownloadButton subject={props.subject} testID="file-download" />
+      </PanelBar>
+      <View class="relative min-h-0 flex-1" testID="file-viewer">
+        <ResultPane scope={fileKey(props.subject)} copy={copyText}>
+          <FilePreview subject={props.subject} source={props.source} />
+        </ResultPane>
+      </View>
+    </View>
+  );
+}
+
+function Thumb(props: { subject: FileSubject }) {
+  const image = assetResource(() => fileKind(props.subject) === "image" ? props.subject : null);
+  return (
+    <View class="h-full w-full items-center justify-center bg-surface-2">
+      <If when={image.value()} else={<FileIcon path={fileName(props.subject)} size={24} />}>
+        {(file) => <Image src={file().url} class="h-full w-full object-cover" />}
+      </If>
+    </View>
+  );
+}
+
+function page(subject: FileSubject): ReaderPage {
+  return {
+    key: fileKey(subject), title: fileName(subject),
+    render: (area) => <FilePreview subject={subject} area={area()} />,
+    thumb: () => <Thumb subject={subject} />,
+    download: () => void downloadFile(subject),
+  };
+}
+
+export function fileGallery(subject: FileSubject, gallery?: FileSubject[]) {
+  if (!gallery?.length) return;
+  const list = gallery.map(page);
+  const start = list.findIndex((item) => item.key === fileKey(subject));
+  return start < 0 ? undefined : { start, list };
+}
+
+function openHtml(subject: FileSubject) {
+  if (!nativeBrowser || !subject.threadId) return openAssetPanel(subject);
+  const key = fileKey(subject);
+  const existing = workbenchPanes().find((pane) => pane.kind === "browser" && pane.asset && fileKey(pane.asset) === key);
+  if (existing?.kind === "browser") return putBrowserPane(existing, true);
+  const pane = browserPane({ envId: subject.envId, threadId: subject.threadId }, "", true);
+  pane.location.set({ url: "", title: fileName(subject) });
+  putBrowserPane({ ...pane, asset: subject }, true);
+}
+
+export function openFile(request: OpenFileRequest) {
+  const { subject, host } = request;
+  const panel = () => {
+    if (subject.kind === "workspace" && subject.envId === currentEnvId() && subject.threadId === currentThreadId()) {
+      openFileInWorkbench(subject.path, subject.line);
+    } else openAssetPanel(subject);
+  };
+  const viewer = () => {
+    if (!host) return panel();
+    host.open({ ...page(subject), trigger: request.trigger, image: true, testID: `${request.testID}-preview`, pages: fileGallery(subject, request.gallery) });
+  };
+  const open: Record<PreviewKind, () => void> = {
+    image: viewer, audio: viewer, video: viewer, pdf: panel, html: () => openHtml(subject),
+    mermaid: panel, model: panel, text: panel, file: panel,
+  };
+  open[fileKind(subject)]();
+}

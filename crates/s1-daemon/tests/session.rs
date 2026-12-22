@@ -1069,6 +1069,49 @@ async fn assert_forwarding_route(handle: &SessionHandle) {
 }
 
 #[cfg(unix)]
+async fn assert_remote_asset(handle: &SessionHandle, thread: &ThreadId, workspace: &Path) {
+    use s1_client_core::net::{asset, forward::Forwarding};
+    use s1_protocol::asset::{AssetPurpose, AssetSubject, AssetUrlParams};
+    let bytes = vec![37; 512 * 1024];
+    std::fs::write(workspace.join("clip.mp4"), &bytes).unwrap();
+    let mut location = handle
+        .request::<s1_protocol::ops::AssetUrl>(&AssetUrlParams {
+            subject: AssetSubject::Workspace {
+                thread_id: thread.clone(),
+                path: "clip.mp4".into(),
+            },
+            purpose: AssetPurpose::Download,
+        })
+        .await
+        .unwrap();
+    assert!(location.local_path.is_none());
+    let stream = asset::request_stream(handle, &location.url, Some("bytes=-3"), None, false)
+        .await
+        .unwrap();
+    let mut reply = Vec::new();
+    loop {
+        let chunk = stream.read().await.unwrap();
+        if chunk.is_empty() {
+            break;
+        }
+        reply.extend(chunk);
+    }
+    assert!(reply.starts_with(b"HTTP/1.1 206"));
+    assert!(reply.ends_with(b"\r\n\r\n%%%"));
+    let table = std::sync::Arc::new(tokio::sync::Mutex::new(Forwarding::new(handle.clone())));
+    let local = asset::forwarded(&location, table.clone()).await.unwrap();
+    assert_ne!(local, location.url);
+    location.url = local;
+    let saved = tempfile::tempdir().unwrap();
+    let target = saved.path().join("movie.mp4");
+    asset::save(&location, &target).await.unwrap();
+    assert_eq!(std::fs::read(&target).unwrap(), bytes);
+    location.size_bytes += 1;
+    assert!(asset::save(&location, &target).await.is_err());
+    assert_eq!(std::fs::read(&target).unwrap(), bytes);
+}
+
+#[cfg(unix)]
 #[tokio::test]
 async fn isolated_daemons_keep_running_across_a_loopback_cut() {
     if std::env::var_os("S1_TEST_REMOTE_CHILD").is_none() {
@@ -1526,6 +1569,7 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         .await
         .unwrap();
     let id = thread.thread_id;
+    assert_remote_asset(&remote.handle, &id, workspace.path()).await;
     remote.handle.watch(id.clone(), None);
     remote
         .until("initial peer thread", |c| c.store.thread(&id).is_some())
@@ -2047,6 +2091,31 @@ async fn an_upload_resumes_after_a_lost_connection_and_reaches_the_chat_unchange
     let pending = read(None, &stored.id);
     let pending = client.handle.request::<AttachmentImageRead>(&pending).await;
     assert_eq!(pending.unwrap_err().code, ErrorCode::NotFound);
+    let existing = Attachment {
+        id: image.clone(),
+        ..stored
+    };
+    assert_eq!(
+        send_image(&mut client, &thread, existing.clone()).await,
+        image
+    );
+    let elsewhere = tempfile::tempdir().unwrap();
+    let other = chat(&client, elsewhere.path()).await;
+    let refused = client
+        .handle
+        .request::<MessageSend>(&MessageSendParams {
+            thread_id: other,
+            client_msg_id: ClientMsgId::new(),
+            text: "Reuse".into(),
+            attachments: vec![existing],
+            follow_up: None,
+            title_seed: None,
+            fresh_context: false,
+            context: None,
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::AttachmentRejected);
     let sent = read(Some(&thread), &image);
     let sent = client.handle.request::<AttachmentImageRead>(&sent).await;
     assert!(
@@ -2143,7 +2212,9 @@ async fn chat(client: &Client, workspace: &Path) -> ThreadId {
 
 #[cfg(unix)]
 async fn send_image(client: &mut Client, thread: &ThreadId, image: Attachment) -> String {
+    use s1_protocol::context::{ContextRecord, MessageContext};
     client.handle.watch(thread.clone(), None);
+    let record = ContextRecord::for_attachment("inline".into(), &image);
     let accepted = client
         .handle
         .request::<MessageSend>(&MessageSendParams {
@@ -2151,17 +2222,33 @@ async fn send_image(client: &mut Client, thread: &ThreadId, image: Attachment) -
             title_seed: None,
             thread_id: thread.clone(),
             client_msg_id: ClientMsgId::new(),
-            text: "What is this?".into(),
+            text: format!("What is this? {}", record.reference()),
             fresh_context: false,
-            context: None,
+            context: Some(MessageContext::new(vec![record])),
             attachments: vec![image],
         })
         .await
         .unwrap();
     let sent = |c: &Client| {
-        let item = c.store.thread(thread)?.item(&accepted.item_id)?;
+        let state = c.store.thread(thread)?;
+        let item = state.item(&accepted.item_id).or_else(|| {
+            state
+                .queued_messages()
+                .iter()
+                .find(|item| accepted.queued && item.item_id == accepted.item_id)
+        })?;
         match &item.body {
-            ItemBody::UserMsg { attachments, .. } => attachments.first().map(|f| f.id.clone()),
+            ItemBody::UserMsg {
+                attachments,
+                context,
+                ..
+            } => {
+                let file = attachments.first()?;
+                let record = &context.as_ref().unwrap().records[0];
+                assert_eq!(record.context_id(), "inline");
+                assert_eq!(record.attachment_id(), Some(file.id.as_str()));
+                Some(file.id.clone())
+            }
             _other => None,
         }
     };

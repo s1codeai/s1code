@@ -1,8 +1,6 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use s1_protocol::attachment::{
-    AttachmentKind, AttachmentRejection, MAX_IMAGE_BYTES, check_upload, workspace_image_mime,
-};
+use s1_protocol::attachment::{AttachmentKind, AttachmentRejection, MAX_IMAGE_BYTES, check_upload};
 use s1_protocol::ops::AttachmentUploadParams;
 
 pub fn check_single_message(size_bytes: u64) -> Result<(), AttachmentRejection> {
@@ -30,17 +28,18 @@ pub fn upload_params(
 }
 
 pub fn attachment_mime(name: &str, reported: &str) -> String {
-    if reported.is_empty() || reported == "application/octet-stream" {
-        let mime = workspace_image_mime(name).unwrap_or_else(|| {
-            if name.to_ascii_lowercase().ends_with(".pdf") {
-                "application/pdf"
-            } else {
-                "application/octet-stream"
-            }
-        });
-        mime.to_owned()
+    let reported = reported.to_ascii_lowercase();
+    if matches!(
+        reported.split(';').next().unwrap_or_default().trim(),
+        "" | "application/octet-stream"
+            | "binary/octet-stream"
+            | "application/unknown"
+            | "video/mp2t"
+            | "video/vnd.dlna.mpeg-tts"
+    ) {
+        s1_protocol::asset::preview_type(name, "").1
     } else {
-        reported.to_ascii_lowercase()
+        reported
     }
 }
 
@@ -99,6 +98,13 @@ mod tests {
             "image/png"
         );
         assert_eq!(attachment_mime("a.bin", ""), "application/octet-stream");
+        assert_eq!(attachment_mime("a.MOV", ""), "video/quicktime");
+        assert_eq!(attachment_mime("a.ts", "video/mp2t"), "text/plain");
+        assert_eq!(attachment_mime("a.m2ts", "video/mp2t"), "video/mp2t");
+        assert_eq!(
+            attachment_mime("a.m4v", "application/octet-stream"),
+            "video/mp4"
+        );
         assert_eq!(file_name("/Users/me/Shot 1.png"), "Shot 1.png");
     }
 
