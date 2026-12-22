@@ -5,6 +5,7 @@ import { windowFocused } from "../../lib/windowFocus";
 import { githubAppAccess } from "../../store/settings";
 import type { NoticeChip } from "../../ui/NoticeChips";
 import { githubAppInstallUrl } from "../settings/pages/GitHubAppSignIn";
+import { logProblem } from "../../lib/problems";
 
 export type AccessCheck = { envId: string; owner: string; repository: string };
 
@@ -19,7 +20,7 @@ export async function checkAppAccess(project: string, target: AccessCheck) {
     const status = await githubAppAccess(target.envId, target.repository);
     settle(project, status === "notCovered" ? target : null);
   } catch (error) {
-    console.error("Could not check GitHub App access", target.repository, error);
+    logProblem("Could not check GitHub App access", target.repository, error);
   }
 }
 

@@ -317,7 +317,7 @@ export function IssueDetail(props: {
             offline={!online()} refreshing={online() && refreshing()} staleSince={data.staleSince()} onPress={refresh} />
           <Menu label={t("issue.options")} align="end"
             trigger={<MenuIconTrigger icon="more" label={t("issue.options")} testID="issue-panel-options" />}>
-            <MenuItem label={t("issue.copyLink")} icon="copy" onSelect={() => copyText(props.url)} />
+            <MenuItem label={t("issue.copyLink")} icon="copy" onSelect={() => copyText(props.url, "link")} />
             {props.slots?.menu?.(state)}
           </Menu>
         </View>

@@ -52,6 +52,7 @@ pub(crate) const CAPABILITIES: Capabilities = Capabilities {
     preview_forward: true,
     agent_browser: true,
     attachment_handoff: false,
+    queue_restore: true,
 };
 
 const CALLS: [&str; 4] = [TOKEN, RPC_TICKET, DESCRIPTOR, UPLOAD];

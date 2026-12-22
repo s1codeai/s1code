@@ -1,5 +1,6 @@
 import { signal } from "nsh";
 import { t } from "nsh/i18n";
+import { logProblem, logShownFailure } from "../../lib/problems";
 import { later } from "../../lib/timers";
 import { tn } from "../../i18n/format";
 import { dismissUpdates, onUpdateRunFinished, onUpdateRunStarted, updates, type AppUpgrade } from "../../store/updates";
@@ -52,11 +53,11 @@ function installedLabel(run: UpdateRunView): string {
 
 export function announceUpgrade(upgrade: AppUpgrade) {
   if (!upgrade.verified) {
-    console.error("The app restarted without the expected version", upgrade.version);
+    logProblem("The app restarted without the expected version", upgrade.version);
     return;
   }
   announceUpdated({ label: () => t("updates.updatedTo", { version: upgrade.version }), version: upgrade.version, notes: upgrade.notes });
-  if (upgrade.failed) console.error("The update finished with failures", upgrade.failures);
+  if (upgrade.failed) logShownFailure("The update finished with failures", upgrade.failures);
 }
 
 export function watchUpdateResults() {

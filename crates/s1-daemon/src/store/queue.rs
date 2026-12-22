@@ -37,7 +37,14 @@ pub(crate) enum QueueMutation<'a> {
     Remove(&'a str),
     Resume(&'a str),
     Move(&'a str, Option<&'a str>),
+    Restore(&'a RemovedMessage),
     Clear,
+}
+
+pub(crate) struct RemovedMessage {
+    pub entry: QueuedMessage,
+    pub held: bool,
+    pub before: Option<String>,
 }
 
 impl QueuedMessage {
@@ -321,6 +328,27 @@ fn move_in(
         )?;
     }
     Ok(1)
+}
+
+fn restore_in(
+    tx: &rusqlite::Transaction<'_>,
+    thread: &ThreadId,
+    removed: &RemovedMessage,
+) -> StoreResult<usize> {
+    let entry = &removed.entry;
+    tx.execute(
+        "INSERT INTO thread_queue (queue_id, thread_id, kind, client_msg_id, payload_json, created_at, position)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
+        params![
+            entry.queue_id,
+            thread.as_str(),
+            if removed.held { "held" } else { "follow_up" },
+            entry.client_msg_id.as_ref().map(ClientMsgId::as_str),
+            serde_json::to_string(&payload_of(entry))?,
+            entry.created_at,
+        ],
+    )?;
+    move_in(tx, thread, &entry.queue_id, removed.before.as_deref())
 }
 
 impl Store {
@@ -698,7 +726,10 @@ impl Store {
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
         let before = pending_messages(&tx, thread)?;
-        let reorder = matches!(mutation, QueueMutation::Move(..));
+        let reorder = matches!(
+            mutation,
+            QueueMutation::Move(..) | QueueMutation::Restore(..)
+        );
         let count = match mutation {
             QueueMutation::Edit(entry, text) => {
                 let mut payload = payload_of(entry);
@@ -721,13 +752,14 @@ impl Store {
                 params![thread.as_str(), id],
             )?,
             QueueMutation::Move(id, before) => move_in(&tx, thread, id, before)?,
+            QueueMutation::Restore(removed) => restore_in(&tx, thread, removed)?,
             QueueMutation::Clear => tx.execute(
                 "DELETE FROM thread_queue WHERE thread_id=?1",
                 [thread.as_str()],
             )?,
         };
         let mut updates = Vec::new();
-        if count != 0 && !before.is_empty() {
+        if count != 0 {
             let after = pending_messages(&tx, thread)?;
             let at = s1_protocol::model::now_ms();
             let mut publish = |event| -> StoreResult<()> {
@@ -775,6 +807,23 @@ impl Store {
             .mutate_queue(&thread, QueueMutation::Remove(queue_id))?
             .0
             != 0)
+    }
+
+    pub(crate) fn removable(&self, entry: QueuedMessage) -> StoreResult<RemovedMessage> {
+        let rows: Vec<(String, String)> = row::list(
+            &self.conn.locked(),
+            "SELECT queue_id, kind FROM thread_queue WHERE thread_id=?1 ORDER BY position, rowid",
+            [entry.thread_id.as_str()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let place = rows.iter().position(|(id, _)| *id == entry.queue_id);
+        Ok(RemovedMessage {
+            held: place.is_some_and(|index| rows[index].1 == "held"),
+            before: place
+                .and_then(|index| rows.get(index + 1))
+                .map(|(id, _)| id.clone()),
+            entry,
+        })
     }
 
     pub fn move_queued(
@@ -1228,7 +1277,33 @@ mod tests {
         assert!(
             matches!(&live.queued_messages()[0].body, ItemBody::UserMsg { text, .. } if text == "edited")
         );
+        let edited = store.next_queued(&id).unwrap().unwrap();
+        let removed = store.removable(edited.clone()).unwrap();
         store.remove_queued(&b.queue_id).unwrap();
+        replay(&mut live);
+        assert_eq!(live.queued_messages(), &[a.pending_item()]);
+        store
+            .mutate_queue(&id, QueueMutation::Restore(&removed))
+            .unwrap();
+        replay(&mut live);
+        assert_eq!(
+            live.queued_messages(),
+            &[edited.pending_item(), a.pending_item()]
+        );
+        store.remove_queued(&b.queue_id).unwrap();
+        store.remove_queued(&a.queue_id).unwrap();
+        replay(&mut live);
+        assert!(live.queued_messages().is_empty());
+        store
+            .mutate_queue(
+                &id,
+                QueueMutation::Restore(&RemovedMessage {
+                    entry: (*a).clone(),
+                    held: false,
+                    before: Some(b.queue_id.clone()),
+                }),
+            )
+            .unwrap();
         replay(&mut live);
         assert_eq!(live.queued_messages(), &[a.pending_item()]);
         store.deliver_queued(&a, &a.turn_id, 4).unwrap();

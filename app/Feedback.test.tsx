@@ -31,6 +31,20 @@ test("copies confirm in place", async () => {
   await app.rightClick("id:sidebar >> text:fix parser");
   await app.press("id:thread-menu-copy");
   await app.waitUntil(() => app.clipboard() === "fix parser");
+  await app.waitFor("id:notice >> text:Title copied");
+  await app.waitFor("id:notice", { state: "gone", timeout: 4000 });
+});
+
+test("a refused menu action with no control left on screen says why at the top", async () => {
+  const app = await open("./App.tsx", {
+    reducedMotion: true, ...wide, platform: "macos", storage: { locale: "en" },
+    modules: { "s1-native": { "Client.revealPath": async () => false } },
+  });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  await app.rightClick("id:sidebar >> text:sandbox");
+  await app.press("id:workspace-menu-reveal");
+  await app.waitFor("id:notice >> text:Couldn't show this file. It may have moved.");
+  expect(app.accessibility("id:notice")?.role).toBe("alert");
 });
 
 test("icon-only buttons and menu triggers show their label as a tooltip", async () => {

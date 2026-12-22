@@ -2,11 +2,13 @@ import { signal, untracked } from "nsh";
 import { t } from "nsh/i18n";
 import { watch } from "../../lib/reactive";
 import { isDone, threadOf } from "../../store/session";
-import { markDone } from "../../store/threads";
+import { markDone, putBack, setPinned, watchPullRequest } from "../../store/threads";
 import { currentEnvId, currentThread, currentThreadId, draftSession, isComposingNew, startNewThread } from "../../store/selection";
 import type { ActionResult, ThreadRef, ThreadView } from "../../store/types";
 import { prefs } from "../settings/prefs";
 import { confirmAndRunIf } from "../../shared/confirm";
+import { reportAsync } from "../../shared/feedback";
+import { offerUndo } from "../../shared/notices";
 import { threadTitle } from "../../shared/names";
 import { openFolderOf, threadsAfter } from "../sidebar/order";
 import { letLeave } from "../sidebar/view";
@@ -43,15 +45,41 @@ export function trackDone() {
   });
 }
 
-async function markDoneAndLeave(thread: ThreadView): Promise<ActionResult> {
+async function putBackAsBefore(thread: ThreadView): Promise<ActionResult> {
+  const results = [await (thread.pinned ? setPinned(thread, true) : putBack(thread))];
+  for (const pr of thread.pullRequests.filter((link) => link.watching)) results.push(await watchPullRequest(thread, pr, true));
+  return results.find((result) => !result.ok) ?? { ok: true };
+}
+
+function offerPutBack(thread: ThreadView, landed?: string) {
+  offerUndo({
+    key: "done",
+    icon: "check",
+    text: (count) => count > 1 ? t("notice.done.many", { count }) : t("notice.done.one", { title: threadTitle(thread) }),
+    undo: () => {
+      const back = landed !== undefined && landed === place();
+      void reportAsync(putBackAsBefore(thread));
+      if (back) revealThread(thread);
+    },
+  });
+}
+
+async function markDoneAndLeave(live: ThreadView): Promise<ActionResult> {
+  const thread = { ...live };
+  const undoable = !prefs().confirmArchive;
   letLeave(thread);
-  if (!viewing(thread)) return markDone(thread);
+  if (!viewing(thread)) {
+    const marked = await markDone(thread);
+    if (marked.ok && undoable) offerPutBack(thread);
+    return marked;
+  }
   const departure: Departure = { from: thread, after: threadsAfter(thread) };
   departing.set(departure);
   const result = await markDone(thread);
   if (untracked(departing) === departure) departing.set(null);
   if (result.ok && !departure.landed && viewing(thread)) leave(departure);
   if (!result.ok && departure.landed === place()) revealThread(thread);
+  if (result.ok && undoable) offerPutBack(thread, departure.landed);
   return result;
 }
 

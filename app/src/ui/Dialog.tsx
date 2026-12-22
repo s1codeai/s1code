@@ -8,6 +8,7 @@ import { Txt } from "./Txt";
 import { floating } from "./styles";
 import { ownInput } from "../lib/input";
 import { scrollbarTheme } from "./scrollbar";
+import { DialogNotices } from "./TopNotice";
 
 export type DialogSize = "small" | "default" | "wide" | "canvas";
 
@@ -138,6 +139,7 @@ export function Dialog(props: DialogProps) {
           backdropClass="bg-scrim"
         >
           <Content {...props} onOpenChange={change} />
+          <If when={props.open}><DialogNotices /></If>
         </BaseDialog>
       }
     >

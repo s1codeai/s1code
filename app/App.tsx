@@ -12,6 +12,7 @@ import { Shell } from "./src/features/shell/Shell";
 import { installTray } from "./src/features/shell/lifecycle";
 import { watchDaemonInfo } from "./src/features/settings/daemon";
 import { cancelPendingConfirmation } from "./src/shared/confirm";
+import { watchProblems } from "./src/shared/feedback";
 import { restoreDrafts } from "./src/shared/drafts";
 import { restoreLocale } from "./src/i18n/locale";
 import { restorePersisted } from "./src/lib/persisted";
@@ -30,6 +31,7 @@ void Promise.all([restorePersisted(), restoreDrafts()]).then(boot);
 
 watchGuideNotifications(() => windowOpen.set(true), isAvailable);
 watchDeliveryFailures();
+watchProblems();
 
 if (isAvailable) {
   Application.setQuitMode("explicit");

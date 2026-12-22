@@ -61,6 +61,13 @@ test("one PR goes to detail, a mixed pair goes to the linked list and retains th
   await app.waitFor("text:Linked by you");
   await app.keyboard.press("escape");
   await app.waitFor("text:Linked by you", { state: "gone" });
+  await app.hover("id:linked-issue-3");
+  await app.press("id:linked-options-issue-s1-test/demo-3");
+  await app.press("id:linked-unlink");
+  await app.waitFor("id:linked-issue-3", { state: "gone" });
+  await app.waitFor("id:notice >> text:Unlinked #3");
+  await app.press("id:notice-action");
+  await app.waitFor("id:linked-items >> text:Reject empty keys");
   await app.press("id:linked-items >> text:Repair parser");
   await app.waitFor("id:pr-changes");
   expect(app.count("id:tab-pr")).toBe(1);

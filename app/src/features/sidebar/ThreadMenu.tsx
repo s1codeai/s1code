@@ -64,7 +64,7 @@ export function ThreadMenu(props: { thread: ThreadView; renameIn: RenamePlace; f
         {(path) => <MenuItem testID="thread-menu-worktree-settings" icon="branch" label={t("worktree.openManagement")}
           onSelect={() => openWorktreeSettings(props.thread.envId, path())} />}
       </If>
-      <MenuItem testID="thread-menu-copy" icon="copy" label={t("thread.copyTitle")} onSelect={() => copyText(props.thread.title)} />
+      <MenuItem testID="thread-menu-copy" icon="copy" label={t("thread.copyTitle")} onSelect={() => copyText(props.thread.title, "title")} />
       <If when={props.foldable === true}>
         <MenuItem
           testID="thread-menu-fold"

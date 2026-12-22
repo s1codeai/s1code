@@ -27,6 +27,7 @@ fn session_extra_roots(project: &ProjectSummary, worktree_path: Option<&str>) ->
         .collect()
 }
 
+const KEPT_REMOVALS: usize = 8;
 const CONTINUE_PROMPT: &str = "Continue where you left off. Your last turn was cut short, so a command or other action it started may have finished or may still be running. Before you repeat one that changes state, confirm it did not take effect and is not still running; if you cannot tell, say so instead of repeating it.";
 
 impl Runtime {
@@ -527,6 +528,9 @@ impl Runtime {
     ) -> Result<(), RpcError> {
         use crate::store::QueueMutation;
         use s1_protocol::ops::QueueAction;
+        if matches!(update.action, QueueAction::Restore) {
+            return self.restore_queued(&update.item_id);
+        }
         let entry = self
             .store()
             .queued(&self.thread_id)?
@@ -539,11 +543,6 @@ impl Runtime {
                         != Some(&s1_protocol::ids::ClientMsgId::initial(&self.thread_id))
             })
             .ok_or_else(|| RpcError::new(ErrorCode::AlreadyResolved))?;
-        let engine = self
-            .shared
-            .engine
-            .upgrade()
-            .ok_or_else(|| RpcError::new(ErrorCode::Internal))?;
         let mutation = match update.action {
             QueueAction::Edit => {
                 let text = update
@@ -557,7 +556,8 @@ impl Runtime {
                     .ok_or_else(|| RpcError::new(ErrorCode::InvalidParams))?;
                 QueueMutation::Edit(&entry, text)
             }
-            QueueAction::Remove => QueueMutation::Remove(&entry.queue_id),
+            QueueAction::Restore => return Err(ErrorCode::AlreadyResolved.into()),
+            QueueAction::Remove => return self.remove_queued(entry),
             QueueAction::Send => {
                 if self.turn.is_some() {
                     return Err(ErrorCode::ThreadBusy.into());
@@ -584,6 +584,41 @@ impl Runtime {
                 return Ok(());
             }
         };
+        self.change_queue(mutation)
+    }
+
+    fn remove_queued(&mut self, entry: QueuedMessage) -> Result<(), RpcError> {
+        let removed = self.store().removable(entry)?;
+        self.change_queue(crate::store::QueueMutation::Remove(&removed.entry.queue_id))?;
+        self.removed.truncate(KEPT_REMOVALS - 1);
+        self.removed.push_front(removed);
+        Ok(())
+    }
+
+    fn restore_queued(&mut self, item: &ItemId) -> Result<(), RpcError> {
+        let kept = self
+            .removed
+            .iter()
+            .position(|removed| removed.entry.item_id == *item)
+            .and_then(|index| self.removed.remove(index))
+            .ok_or_else(|| RpcError::new(ErrorCode::AlreadyResolved))?;
+        let removed = crate::store::RemovedMessage {
+            held: kept.held || self.turn.is_none(),
+            ..kept
+        };
+        let restored = self.change_queue(crate::store::QueueMutation::Restore(&removed));
+        if restored.is_err() {
+            self.removed.push_front(removed);
+        }
+        restored
+    }
+
+    fn change_queue(&self, mutation: crate::store::QueueMutation<'_>) -> Result<(), RpcError> {
+        let engine = self
+            .shared
+            .engine
+            .upgrade()
+            .ok_or_else(|| RpcError::new(ErrorCode::Internal))?;
         if engine.mutate_queue(&self.thread_id, mutation)? == 0 {
             return Err(ErrorCode::AlreadyResolved.into());
         }

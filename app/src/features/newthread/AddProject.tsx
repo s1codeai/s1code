@@ -30,6 +30,7 @@ import { checkAppAccess, watchAppAccess, type AccessCheck } from "./appAccess";
 import { folderChooser, listPath, trackFolder, TrackedFolderLine, trimSlash, type FolderChoice } from "./FolderChooser";
 import { PickerRow } from "./ProjectPicker";
 import { classifyProjectQuery, cloneLocation, folderOf, leafOf, projectBase, remotePath, workspaceLookup } from "./projectQuery";
+import { logProblem } from "../../lib/problems";
 
 const SEARCH_DELAY = 200;
 const PATH_SEPARATOR = "/";
@@ -310,7 +311,7 @@ function AddProject(props: { envId: string; source: ProjectSource }) {
       error.set(createFailure(result.reason, result.error));
       return;
     }
-    if (result.commitError) console.error("Project created without its first commit", result.projectId, result.commitReason ?? result.commitError);
+    if (result.commitError) logProblem("Project created without its first commit", result.projectId, result.commitReason ?? result.commitError);
     finish(result.projectId);
   };
   const clone = async () => {

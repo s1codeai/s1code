@@ -4,6 +4,7 @@ import { isLive, localOnline, onLocalConnectionChanged } from "../../store/sessi
 import type { DaemonInfoView } from "../../store/types";
 import { persist } from "../../shared/feedback";
 import { latest, watch } from "../../lib/reactive";
+import { logProblem } from "../../lib/problems";
 
 const info = signal<DaemonInfoView | null>(null);
 const restarting = signal(false);
@@ -19,7 +20,7 @@ export function watchDaemonInfo() {
     if (!online) return;
     void daemonInfo().then((next) => {
       if (current()) info.set(next);
-    }).catch((error: unknown) => console.error("Could not read local daemon information", error));
+    }).catch((error: unknown) => logProblem("Could not read local daemon information", error));
   });
 }
 

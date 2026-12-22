@@ -733,6 +733,7 @@ pub struct ModelTransition {
 pub enum QueueAction {
     Edit,
     Remove,
+    Restore,
     Send,
     Steer,
 }

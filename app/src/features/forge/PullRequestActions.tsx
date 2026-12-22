@@ -9,10 +9,11 @@ import { addToComposer, repairPullRequest } from "./handoff";
 import { openPullRequest } from "../../shared/panes";
 import { openThread } from "../../store/selection";
 import { canManageLinks, canWriteSourceControl, environmentOf, isOnline } from "../../store/session";
+import { unlinkPullWithUndo } from "../thread/unlink";
 import { pullRequestRunAction } from "../../store/forge";
 import {
   cancelPullRequestMergeWait, markPullRequestReady, mergePullRequest, mergePullRequestWhenReady, preferredMergeMethod, rerunPullRequestChecks,
-  unlinkPullRequest, updatePullRequestBranch, watchPullRequest,
+  updatePullRequestBranch, watchPullRequest,
 } from "../../store/threads";
 import type {
   ForgeTargetView, PullRequestActionOutcome, PullRequestMergeMethod, PullRequestMergeStop, PullRequestPanelStackView, PullRequestPanelView,
@@ -367,7 +368,7 @@ export function useThreadPullRequestActions(props: Target & { context: "thread" 
     addToComposer(props.thread, props.pr.url, props.pr.number, message);
   };
   const unlink = task(async () => {
-    if (linked() && canManageLinks(props.thread)) await reportAsync(unlinkPullRequest(props.thread, props.pr));
+    if (linked() && canManageLinks(props.thread)) await unlinkPullWithUndo(props.thread, props.pr);
   });
   const daemonWaits = () => canWait() && panel()?.permissions?.canEnableAutoMerge !== true;
   type Held = { kind: WriteKind; label: string; testID: string; press: () => void };

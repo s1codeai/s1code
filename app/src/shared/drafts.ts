@@ -6,6 +6,7 @@ import type { AttachmentPosition, AttachmentReason, AttachmentView, AttachOutcom
 import { pressedSlot } from "../ui/failure";
 import { failureText } from "./failures";
 import { report } from "./feedback";
+import { logShownFailure } from "../lib/problems";
 
 const draftRevision = signal(0);
 const attachmentRevision = signal(0);
@@ -44,7 +45,7 @@ export async function restoreDrafts() {
 }
 
 function saveFailed(error?: unknown) {
-  console.error("Could not save composer drafts", error ?? "");
+  logShownFailure("Could not save composer drafts", error ?? "");
   problem.set("saveFailed");
 }
 

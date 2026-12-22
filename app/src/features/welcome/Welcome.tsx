@@ -28,6 +28,8 @@ import { errorStatus, StatusLine } from "../../ui/Status";
 import { AgentSetupRow, FIRST_CLASS } from "./AgentSetup";
 import { MainTitleBar } from "../shell/Chrome";
 import { scrollbarTheme } from "../../ui/scrollbar";
+import { logProblem } from "../../lib/problems";
+import { NoticeHost } from "../../ui/TopNotice";
 
 const reopened = signal(false);
 const dismissed = signal(false);
@@ -75,7 +77,7 @@ function Projects(props: { selection: () => Set<string>; setSelection: (next: Se
       return;
     }
     const saved = await readImportSelection(LOCAL).catch((error: unknown) => {
-      console.error("Could not read import selection", error);
+      logProblem("Could not read import selection", error);
       return undefined;
     });
     if (saved === undefined) {
@@ -152,10 +154,10 @@ export function WelcomePage() {
       failure.set(t("welcome.finishFailed"));
       return;
     }
-    await saveImportSelection(LOCAL, null).catch((error: unknown) => console.error("Could not clear import selection", error));
+    await saveImportSelection(LOCAL, null).catch((error: unknown) => logProblem("Could not clear import selection", error));
     dismissed.set(true);
     reopened.set(false);
-    if (skipped > 0) console.error("Some conversations could not be imported", skipped);
+    if (skipped > 0) logProblem("Some conversations could not be imported", skipped);
   });
   const startLabel = () => {
     if (finish.busy()) return selection().size > 0 ? t("welcome.importing") : t("welcome.starting");
@@ -163,7 +165,8 @@ export function WelcomePage() {
     return selection().size > 0 ? tn("welcome.importAndStart", selection().size) : t("welcome.start");
   };
   return (
-    <View testID="welcome" class="h-full flex-1 flex-col bg-background">
+    <View testID="welcome" class="relative h-full flex-1 flex-col bg-background">
+      <NoticeHost />
       <MainTitleBar />
       <Scroll scrollbar={scrollbarTheme} smoothWheel class="flex-1" contentClass="items-center px-6 pb-14 pt-8">
         <View class="w-full max-w-[640px] gap-6">

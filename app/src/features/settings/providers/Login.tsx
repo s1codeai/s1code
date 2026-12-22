@@ -9,7 +9,7 @@ import { Button } from "../../../ui/Button";
 import { Terminal } from "../../../ui/Terminal";
 import { Txt } from "../../../ui/Txt";
 import { failureText } from "../../../shared/failures";
-import { reportAsync } from "../../../shared/feedback";
+import { inBackground } from "../../../shared/feedback";
 
 export const supportsLogin = (kind: AgentKind) => kind !== "acp" && kind !== "dsh" && kind !== "fake";
 
@@ -52,7 +52,7 @@ export function ProviderLogin(props: { id: string; kind: AgentKind; label?: stri
                 }} onExit={(code) => {
                   exit.set(code ?? -1);
                   props.onRunning?.(false);
-                  void reportAsync(refreshProvider(props.id, envId()));
+                  inBackground("Could not refresh the agent after sign-in", refreshProvider(props.id, envId()));
                 }} />
               <If when={exit() !== null}>
                 <Txt size="small" tone="3">{t("terminal.exited", { code: String(exit()) })}</Txt>
@@ -78,7 +78,7 @@ export function LoginTerminal(props: {
   const input = pendingTerminalInput(envId);
   const session = resource(() => envId, async (_, { signal }) => {
     const opened = await props.open();
-    if (signal.aborted && opened.terminalId) void reportAsync(terminalClose(opened.terminalId, envId));
+    if (signal.aborted && opened.terminalId) inBackground("Could not close the sign-in terminal", terminalClose(opened.terminalId, envId));
     return opened;
   });
   watch(() => session.error() ? "internal" as const : session()?.error, (error) => {
@@ -92,7 +92,7 @@ export function LoginTerminal(props: {
     onAttach(terminalId) {
       if (size) void terminalResize(terminalId, size.cols, size.rows, envId);
       const sent = input.flush(terminalId);
-      if (sent) void reportAsync(sent);
+      if (sent) inBackground("Could not send the sign-in terminal its first input", sent);
     },
   }, envId);
   watch(feed.view, (view) => view?.focus());

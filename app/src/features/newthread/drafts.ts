@@ -1,5 +1,6 @@
 import { batch, computed, signal } from "nsh";
 import { t } from "nsh/i18n";
+import { offerUndo } from "../../shared/notices";
 import { draftAttachments, draftOf, draftsChanged } from "../../shared/drafts";
 import type { LaunchChoice } from "../../store/launches";
 import { newDrafts, saveNewDrafts, type NewDraft } from "../../store/newDrafts";
@@ -64,10 +65,27 @@ export function returnToNewChat(session: string | null) {
 export function discardDraft(draft: NewDraft) {
   const { key, envId } = draft.choice;
   const id = composerDrafts.key(envId, `discarded-${++discards}`);
+  const title = draftTitle(draft);
+  const open = composedKey() === key;
   batch(() => {
     composerDrafts.setAside(key, id);
-    if (composedKey() === key) startNewThread();
-    composerDrafts.finishLaunch(id);
+    if (open) startNewThread();
     draftsChanged();
+  });
+  const landed = open ? composedKey() : null;
+  offerUndo({
+    key: "draft",
+    icon: "trash",
+    text: (count) => count > 1 ? t("notice.draft.many", { count }) : t("notice.draft.one", { title }),
+    undo: () => batch(() => {
+      if (!composerDrafts.returnLaunch(id)) composerDrafts.rejoinLaunch(id);
+      draftsChanged();
+      put(draft);
+      if (landed !== null && landed === composedKey() && (landed === key || !hasContent(landed))) openDraft(draft);
+    }),
+    gone: () => {
+      composerDrafts.finishLaunch(id);
+      draftsChanged();
+    },
   });
 }

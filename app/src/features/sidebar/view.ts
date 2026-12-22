@@ -13,6 +13,7 @@ import { currentEnvId, currentThreadId } from "../../store/selection";
 import type { ThreadRef, ThreadStatus, ThreadView } from "../../store/types";
 import { draftOf } from "../../shared/drafts";
 import { renamingId } from "../../shared/rename";
+import { logProblem } from "../../lib/problems";
 
 export type Grouping = "workspace" | "none";
 export type Ordering = "updated" | "created";
@@ -93,7 +94,7 @@ export function toggleFolded(thread: ThreadView) {
   expandedState.update((current) => (current.includes(key) ? current.filter((id) => id !== key) : [...current, key]));
 }
 
-const writeSeen = latestWrite((error) => console.error("Could not save read markers", error));
+const writeSeen = latestWrite((error) => logProblem("Could not save read markers", error));
 
 function saveSeen() {
   if (!seenLoaded) return;
@@ -157,7 +158,7 @@ function parseSeen(raw: string | null): Seen {
 
 export async function restoreSeen() {
   const saved = await loadStored(seenKey).catch((error: unknown) => {
-    console.error("Could not read sidebar history", error);
+    logProblem("Could not read sidebar history", error);
     return undefined;
   });
   if (saved === undefined) return;
@@ -192,6 +193,7 @@ export function threadFailure(thread: ThreadRef): FailureSlot {
     text: () => refusalOf(thread),
     show: (reason) => refuse(thread, { reason, untilSeen: false }),
     clear: () => clearRefusal(thread, false),
+    live: () => true,
   };
 }
 

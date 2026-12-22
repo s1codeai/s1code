@@ -1,5 +1,5 @@
 import { t } from "nsh/i18n";
-import { Button, type ButtonVariant } from "../ui/Button";
+import { Button, type ButtonSize, type ButtonVariant } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
 import type { IconFit } from "../ui/styles";
 import type { TipProps } from "../ui/Tip";
@@ -30,6 +30,7 @@ type CopyButtonProps = {
   label: string;
   text: () => string;
   variant?: ButtonVariant;
+  size?: ButtonSize;
   testID?: string;
 };
 
@@ -40,6 +41,7 @@ export function CopyButton(props: CopyButtonProps) {
       icon={copy.copied() ? "check" : "copy"}
       label={copy.copied() ? t("toast.copied") : props.label}
       variant={props.variant}
+      size={props.size}
       testID={props.testID}
       onPress={() => copy.copy(props.text())}
     />

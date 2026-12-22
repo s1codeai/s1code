@@ -3,7 +3,8 @@ import { t } from "nsh/i18n";
 import { task } from "../../../lib/reactive";
 import { confirmAndRun } from "../../../shared/confirm";
 import { failureText } from "../../../shared/failures";
-import { copyText, report } from "../../../shared/feedback";
+import { CopyButton } from "../../../shared/CopyButton";
+import { report } from "../../../shared/feedback";
 import { browserRuntime, saveBrowserSettings } from "../../../store/browser";
 import type { ActionResult, BrowserIssue, BrowserRuntimeView, BrowserSource } from "../../../store/types";
 import { pressedSlot } from "../../../ui/failure";
@@ -149,8 +150,8 @@ function Engine(props: { disabled: boolean; env: string }) {
           <If when={status()?.missing.length ? status() : null}>
             {(state) => <View class="items-start gap-1">
               <Txt tone="warning" size="small">{t("browser.missingLibraries")} {state().missing.join(", ")}</Txt>
-              <Button label={t("browser.copyInstall")} icon="copy" size="small" testID="browser-library-command"
-                onPress={() => copyText("sudo apt-get install libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2")} />
+              <CopyButton label={t("browser.copyInstall")} size="small" testID="browser-library-command"
+                text={() => "sudo apt-get install libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2"} />
             </View>}
           </If>
         }>

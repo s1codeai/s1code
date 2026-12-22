@@ -1,8 +1,8 @@
 import { computed, List, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
-import { moment, sustained, watch } from "../../lib/reactive";
-import { copyText } from "../../shared/feedback";
+import { sustained, watch } from "../../lib/reactive";
+import { copyFeedback } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
 import { openWorkbench } from "../../shared/panes";
 import { currentThread } from "../../store/selection";
@@ -74,13 +74,13 @@ function FailureLine(props: { code: FailureCode; testID: string; onRetry: () => 
 }
 
 function Sha(props: { sha: string; short: string }) {
-  const copied = moment<true>(1500);
+  const feedback = copyFeedback();
   return (
     <Pressable shape="inline" label={t("history.copySha")} tooltip={<Tip label={t("history.copySha")} />} testID="history-copy-sha"
-      onPress={() => { copyText(props.sha); copied.show(true); }}>
+      onPress={() => feedback.copy(props.sha)}>
       <View class="-ml-1 h-5 flex-row items-center gap-1 px-1">
         <Txt size="code" tone="2">{props.short}</Txt>
-        <Icon name={copied.value() ? "check" : "copy"} size={14} tone="4" />
+        <Icon name={feedback.copied() ? "check" : "copy"} size={14} tone="4" />
       </View>
     </Pressable>
   );

@@ -29,6 +29,7 @@ import { appUpdateLabel, appVersions, checkFailure, progressText, skipText, upda
 import { formatAge } from "../../../i18n/format";
 import { openWelcome } from "../../welcome/Welcome";
 import { CopyButton } from "../../../shared/CopyButton";
+import { problemText, recentProblems } from "../../../lib/problems";
 
 function diagnostics(): string {
   const build = appBuildInfo();
@@ -54,6 +55,8 @@ function diagnostics(): string {
       lines.push(`  ${agent.agentId} ${agent.status} ${agent.version ?? "-"} ${agent.command}`);
     }
   }
+  const problems = recentProblems();
+  if (problems.length > 0) lines.push("problems", problemText(problems));
   return lines.join("\n");
 }
 

@@ -165,6 +165,7 @@ export const stageText = ({ envId, threadId }: ThreadRef, text: string) =>
 export const isDelivering = (thread: ThreadRef) => Client.delivering(thread.envId, thread.threadId);
 export const updateQueued = (thread: ThreadRef, itemId: string, action: QueueAction, text?: string) =>
   Client.updateQueued(thread.envId, thread.threadId, itemId, action, text);
+export const canRestoreQueued = (envId: string) => Client.supportsQueueRestore(envId);
 export const retryMessage = (thread: ThreadRef, itemId: string) => Client.retryMessage(thread.envId, thread.threadId, itemId);
 export const withdrawMessage = (thread: ThreadRef, itemId: string) => Client.withdrawMessage(thread.envId, thread.threadId, itemId);
 export const onDeliveryFailure = (listener: (failure: DeliveryFailure) => void) => Client.onDeliveryFailure(listener);

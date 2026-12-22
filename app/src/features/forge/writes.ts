@@ -4,6 +4,7 @@ import { environmentOf, isOnline } from "../../store/session";
 import type { ForgeTargetView, ReviewWriteResult } from "../../store/types";
 import { writeFailure } from "./failures";
 import { pressedSlot, type FailureSlot } from "../../ui/failure";
+import { logShownFailure } from "../../lib/problems";
 
 export const forgeWritable = (envId: string) => isOnline(envId) && environmentOf(envId)?.sourceControlWrite === true;
 
@@ -17,7 +18,7 @@ export async function runReviewWrite(write: () => Promise<ReviewWriteResult>, ta
     if (result.error === "disconnected" || result.error === "requestTimeout") return { kind: "unknown" };
     return { kind: "rejected", message: writeFailure(result, target) };
   } catch (error) {
-    console.error("Review write outcome unknown", error);
+    logShownFailure("Review write outcome unknown", error);
     return { kind: "unknown" };
   }
 }

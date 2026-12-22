@@ -204,6 +204,8 @@ pub struct Capabilities {
     pub attachment_transfer: bool,
     #[serde(default)]
     pub attachment_handoff: bool,
+    #[serde(default)]
+    pub queue_restore: bool,
     pub access_token_renewal: bool,
 }
 

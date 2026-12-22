@@ -21,11 +21,12 @@ export const ResultSource = context<() => string>(() => "");
 export type ResultPosition = (format: ResultFormat, text: () => string, view: ViewRef) => Promise<boolean>;
 export const ResultLocator = context<() => ResultPosition | undefined>(() => undefined);
 
+export type ResultCopier = { copied: () => boolean; copy: (text: string) => void };
 export type ResultHost = {
   reading: () => boolean;
   quote?: (quote: ResultQuote) => void;
   open: (reader: Opening) => void;
-  copy: (text: string) => void;
+  copier: () => ResultCopier;
 };
 
 export const ResultContext = context<ResultHost | null>(null);
@@ -134,7 +135,7 @@ function ReaderView(props: { reader: Reader; close: () => void }) {
   );
 }
 
-export function ResultPane(props: { scope: string; quote?: ResultHost["quote"]; copy: (text: string) => void; children: JSX.Element }) {
+export function ResultPane(props: { scope: string; quote?: ResultHost["quote"]; copier: ResultHost["copier"]; children: JSX.Element }) {
   const reader = signal<Reader | null>(null);
   const clear = () => {
     if (dismiss === clear) dismiss = undefined;
@@ -158,7 +159,7 @@ export function ResultPane(props: { scope: string; quote?: ResultHost["quote"]; 
   watch(() => props.scope, clear);
   cleanup(clear);
   return (
-    <ResultContext.Provider value={{ open, reading: () => !!reader(), get quote() { return props.quote; }, copy: props.copy }}>
+    <ResultContext.Provider value={{ open, reading: () => !!reader(), get quote() { return props.quote; }, copier: props.copier }}>
       {props.children}
       <If when={reader()}>
         {(current) => (
@@ -185,6 +186,7 @@ type ActionProps = {
 
 export function ResultActions(props: ActionProps) {
   const host = ResultContext();
+  const copier = host?.copier();
   const source = ResultSource();
   const quote = () => props.quoteText ?? props.text;
   const focus = framePointer();
@@ -236,8 +238,8 @@ export function ResultActions(props: ActionProps) {
         </If>
         <If when={props.text}>
           {(text) => (
-            <IconButton icon="copy" label={t("thread.copy")} size={24} iconSize={14}
-              testID={`${props.testID}-copy`} onPress={() => host?.copy(text()())} />
+            <IconButton icon={copier?.copied() ? "check" : "copy"} label={copier?.copied() ? t("toast.copied") : t("thread.copy")} size={24} iconSize={14}
+              testID={`${props.testID}-copy`} onPress={() => copier?.copy(text()())} />
           )}
         </If>
         <If when={props.download}>
