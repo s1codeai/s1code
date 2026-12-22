@@ -42,9 +42,6 @@ test("polished chat ui against an isolated daemon", async () => {
   await app.screenshot(`${shots}-08-two-turns.png`);
   await app.hover("id:worked >> nth=0");
   await app.screenshot(`${shots}-08b-worked-hover.png`);
-  await app.hover("id:nav-rail >> role:button >> nth=0");
-  await app.waitFor("id:nav-preview");
-  await app.screenshot(`${shots}-09-nav-rail-hover.png`);
   await app.press("id:agent-menu");
   await app.press("id:picker-open-search");
   await app.screenshot(`${shots}-10-model-picker.png`);

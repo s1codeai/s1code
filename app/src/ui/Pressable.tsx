@@ -2,7 +2,7 @@ import { type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { classes, focusRing, linkCursor, pressScale, referenceHover } from "./styles";
 
-type PressableShape = "media" | "line" | "link" | "branch" | "row" | "band" | "inline" | "reference" | "fill" | "option" | "tile" | "dock" | "reel" | "round" | "float" | "knob" | "emote" | "chip" | "mark" | "rowMark" | "header" | "buttonPrimary" | "buttonArrow" | "rowPrimary" | "rowArrow" | "nextPrimary" | "nextArrow" | "softPrimary" | "softArrow" | "solidPrimary" | "solidArrow";
+type PressableShape = "media" | "line" | "link" | "branch" | "row" | "band" | "inline" | "reference" | "fill" | "option" | "tile" | "dock" | "reel" | "round" | "float" | "knob" | "emote" | "chip" | "context" | "mark" | "rowMark" | "header" | "buttonPrimary" | "buttonArrow" | "rowPrimary" | "rowArrow" | "nextPrimary" | "nextArrow" | "softPrimary" | "softArrow" | "solidPrimary" | "solidArrow";
 
 export type PressableProps = {
   label: string;
@@ -43,6 +43,7 @@ const shapes: Record<PressableShape, string> = {
   reel: "h-full shrink-0 flex-row items-center gap-[7px] px-[13px]",
   emote: `size-7 items-center justify-center rounded-(--radius-row) hover:bg-surface-2 selected:bg-surface-3 ${pressScale}`,
   chip: `h-7 flex-row items-center rounded-(--radius-row) px-2 hover:bg-surface-2 selected:bg-surface-3 ${pressScale}`,
+  context: `min-w-0 shrink rounded-full hover:bg-surface-2 ${pressScale}`,
   mark: "h-3 w-6 justify-center pl-1",
   rowMark: `-mx-[5px] size-6 shrink-0 items-center justify-center rounded-(--radius-compact) hover:bg-surface-2 ${pressScale}`,
   header: "h-full min-w-0 flex-1 flex-row items-center rounded-(--radius-glyph) px-1",

@@ -3,6 +3,7 @@ import {
   cleanup,
   computed,
   createAnimatedValue,
+  context,
   createMotion,
   lifecycle,
   reduceMotion,
@@ -23,7 +24,7 @@ import { clamp } from "../lib/collections";
 import { latest, watch } from "../lib/reactive";
 import { later, pending } from "../lib/timers";
 import { Icon } from "./Icon";
-import type { Tone } from "./styles";
+import { classes, type Tone } from "./styles";
 
 export const springs = {
   snap: { stiffness: 1219, damping: 70, mass: 1 },
@@ -158,13 +159,24 @@ export function Grow(props: { open: boolean; origin: string; class?: string; chi
   );
 }
 
-const foldMs = 260;
+export const foldMs = 260;
 const foldCurve = [0.18, 0.74, 0.23, 1] as const;
+const foldLayout: LayoutAnimationAnimation = { type: "bezier", duration: foldMs, bezier: [...foldCurve] };
+
+const foldStyle = (visible: boolean, duration: number, delay = 0): ViewStyle => ({
+  opacity: visible ? 1 : 0,
+  transform: [{ translateX: visible ? 0 : -7 }],
+  filter: visible ? "none" : "blur(1.5px)",
+  transitionProperty: "opacity, transform, filter",
+  transitionDuration: motionEnabled() ? duration : 0,
+  transitionDelay: motionEnabled() ? delay : 0,
+  transitionTimingFunction: `cubic-bezier(${foldCurve.join(", ")})`,
+});
 
 export function FoldCount(props: { open: boolean; class: string; children: JSX.Element }) {
   let box: ViewRef | undefined;
   const { mounted, visible } = revealState(() => !props.open, motionEnabled, foldMs, () =>
-    box?.animateLayout({ type: "bezier", duration: foldMs, bezier: [...foldCurve] }));
+    box?.animateLayout(foldLayout));
   return (
     <If when={mounted()}>
       <View
@@ -173,19 +185,112 @@ export function FoldCount(props: { open: boolean; class: string; children: JSX.E
         classList={{ "w-0": !visible() }}
         accessibilityElementsHidden={props.open}
       >
-        <View class={`shrink-0 ${props.class}`} style={{
-          opacity: visible() ? 1 : 0,
-          transform: [{ translateX: visible() ? 0 : -7 }],
-          filter: visible() ? "none" : "blur(1.5px)",
-          transitionProperty: "opacity, transform, filter",
-          transitionDuration: motionEnabled() ? foldMs : 0,
-          transitionTimingFunction: `cubic-bezier(${foldCurve.join(", ")})`,
-        }}>
+        <View class={`shrink-0 ${props.class}`} style={foldStyle(visible(), foldMs)}>
           {props.children}
         </View>
       </View>
     </If>
   );
+}
+
+export function FoldSwap(props: { value: unknown; identity?: unknown; class?: string; children: JSX.Element }) {
+  const visible = signal(true);
+  const step = pending();
+  const animate = changeGate(() => props.identity, () => props.value);
+  changes(() => props.value, () => {
+    step.cancel();
+    const play = untracked(animate);
+    visible.set(!play);
+    if (play) step.frame(() => visible.set(true));
+  });
+  return <View class={props.class} style={foldStyle(visible(), visible() ? foldMs : 0)}>{props.children}</View>;
+}
+
+export type FoldEntry<T> = { value: T; arriving: boolean; leaving: boolean };
+
+export function foldEntries<T extends { id: string }>(held: FoldEntry<T>[], next: T[], animate: boolean): FoldEntry<T>[] {
+  const known = new Set(held.map(({ value }) => value.id));
+  const merged = next.map((value): FoldEntry<T> => ({ value, arriving: animate && !known.has(value.id), leaving: false }));
+  if (!animate) return merged;
+  held.forEach((entry, index) => {
+    if (merged.some(({ value }) => value.id === entry.value.id)) return;
+    const previous = held[index - 1]?.value.id;
+    const at = merged.findIndex(({ value }) => value.id === previous) + 1;
+    merged.splice(at, 0, { ...entry, leaving: true });
+  });
+  return merged;
+}
+
+export function createFoldList<T extends { id: string }>(source: () => T[], identity: () => unknown): () => FoldEntry<T>[] {
+  const entries = signal(foldEntries<T>([], untracked(source), false));
+  const animate = changeGate(identity, source);
+  const sweep = pending();
+  changes(source, (next) => {
+    const merged = foldEntries(untracked(entries), next, untracked(animate));
+    entries.set(merged);
+    if (merged.some((entry) => entry.leaving)) sweep.after(foldMs, () => entries.update((list) => list.filter((entry) => !entry.leaving)));
+  });
+  return () => entries();
+}
+
+const seedMs = 70;
+
+export type FoldPhase = "seed" | "circle" | "open" | "gone";
+
+const seedStyles: Record<FoldPhase, ViewStyle> = {
+  seed: { opacity: 0, transform: [{ scale: 0.5 }], transitionDuration: 0, transitionDelay: 0 },
+  circle: { opacity: 1, transform: [{ scale: 1 }], transitionDuration: 110, transitionDelay: 0, transitionTimingFunction: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
+  open: { opacity: 1, transform: [{ scale: 1 }], transitionDuration: 110, transitionDelay: 0, transitionTimingFunction: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
+  gone: { opacity: 0, transform: [{ scale: 0.6 }], transitionDuration: 145, transitionDelay: 115, transitionTimingFunction: "ease-in" },
+};
+
+export const FoldShape = context<{ phase: () => FoldPhase; closed: () => boolean; width: () => number }>({ phase: () => "open", closed: () => false, width: () => 0 });
+
+export function FoldSlot(props: {
+  arriving: boolean;
+  leaving: boolean;
+  flow: unknown;
+  identity: unknown;
+  settled: () => boolean;
+  class: string;
+  children: JSX.Element;
+}) {
+  const phase = signal<FoldPhase>(untracked(() => props.arriving) ? "seed" : "open");
+  const width = signal(0);
+  const step = pending();
+  const closed = () => phase() === "circle" || phase() === "gone";
+  changes(() => props.leaving, (leaving) => {
+    step.cancel();
+    phase.set(leaving ? "gone" : "open");
+  });
+  const flow = glide(() => `${props.flow}\n${phase()}`, () => props.identity, () => phase() === "circle" || props.settled() ? false : "fold");
+  const measure = (next: number) => {
+    if (untracked(closed)) return;
+    width.set(next);
+    if (untracked(phase) === "seed" && !step.waiting()) step.frame(() => {
+      phase.set("circle");
+      step.after(seedMs, () => phase.set("open"));
+    });
+  };
+  return (
+    <View
+      ref={flow}
+      class={classes("flex-row", props.leaving ? "w-0 shrink-0" : props.class)}
+      style={{ pointerEvents: props.leaving ? "none" : "box-none", width: phase() === "circle" ? width() : undefined }}
+      accessibilityElementsHidden={props.leaving}
+      onLayout={({ bounds }) => measure(bounds.size.width)}
+    >
+      <View class={closed() ? "shrink-0" : "min-w-0 shrink"} style={{ ...seedStyles[phase()], transitionProperty: "opacity, transform", transformOrigin: "14px 50%" }}>
+        <FoldShape.Provider value={{ phase, closed, width }}>{props.children}</FoldShape.Provider>
+      </View>
+    </View>
+  );
+}
+
+export function FoldText(props: { class?: string; children: JSX.Element }) {
+  const shape = FoldShape();
+  const visible = () => shape.phase() === "open";
+  return <View class={props.class} style={foldStyle(visible(), visible() ? 240 : 180, visible() ? 20 : 0)}>{props.children}</View>;
 }
 
 export function HoverFade(props: { shown: boolean; class?: string; testID?: string; children: JSX.Element }) {
@@ -264,6 +369,8 @@ export function ProgressRing(props: {
 }
 
 const fade: MotionSpec = { duration: 90, easing: "easeOut", keyframes: { opacity: [0.8, 1] } };
+
+export const landed: MotionSpec = { duration: 700, easing: "easeOut", keyframes: { opacity: [1, 0.35, 1] } };
 
 export function Swap(props: { value: unknown; identity?: unknown; class?: string; children: JSX.Element }) {
   const motion = createMotion();
@@ -357,13 +464,20 @@ export function Presence<T>(props: {
 
 const layoutSpring = (spring: SpringName) => ({ type: "spring" as const, ...springs[spring] });
 
-export function glide(change: () => unknown, identity?: () => unknown, motion: SpringName | number | (() => number | false) = 140): (view: ViewRef) => void {
+type GlideSpec = SpringName | number | "fold";
+
+function layoutMotion(spec: GlideSpec): LayoutAnimationAnimation {
+  if (spec === "fold") return foldLayout;
+  return typeof spec === "number" ? easeOut(spec) : layoutSpring(spec);
+}
+
+export function glide(change: () => unknown, identity?: () => unknown, motion: GlideSpec | (() => GlideSpec | false) = 140): (view: ViewRef) => void {
   let target: ViewRef | undefined;
   const animate = changeGate(identity ?? (() => true), change);
   changes(change, () => {
     if (!untracked(animate)) return;
     const spec = typeof motion === "function" ? motion() : motion;
-    if (spec) target?.animateLayout(typeof spec === "number" ? easeOut(spec) : layoutSpring(spec));
+    if (spec) target?.animateLayout(layoutMotion(spec));
   });
   return (view) => {
     target = view;

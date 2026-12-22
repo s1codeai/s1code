@@ -7169,9 +7169,17 @@ settings.workspace.onEnvironment:
   en: "%{env} · %{path}"
   zh-CN: "%{env} · %{path}"
 
-env.offline:
-  en: "%{name} is offline"
-  zh-CN: "%{name} 离线"
+place.updating:
+  en: "Updating"
+  zh-CN: "更新中"
+
+place.restarting:
+  en: "Restarting"
+  zh-CN: "重启中"
+
+place.offline:
+  en: "Offline"
+  zh-CN: "离线"
 
 env.back:
   en: "Reconnected"
@@ -10056,14 +10064,6 @@ updates.progress.failed:
 updates.versionSkew:
   en: "%{machine} runs %{server}. This app runs %{client}."
   zh-CN: "%{machine} 运行 %{server}，此应用运行 %{client}。"
-
-updates.composer:
-  en: "%{machine} · %{status}"
-  zh-CN: "%{machine} · %{status}"
-
-updates.composerDone:
-  en: "%{machine} updated"
-  zh-CN: "%{machine} 已更新"
 
 updates.lastFailed:
   en: "Last update failed: %{reason}."

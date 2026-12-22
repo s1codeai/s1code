@@ -1,7 +1,7 @@
 import { expect, test } from "nsh/test";
 import type { ItemView, TurnView } from "../../store/types";
 import { buildRows, createRowProjector, queuedRows } from "./rows";
-import { activeAnchor, anchorsOf } from "./NavRail";
+import { activeAnchor, anchorsOf, markOf, messageAt, railMarks } from "./NavRail";
 
 test("updating the live turn retains settled rows and recomputes their boundary gaps only when needed", () => {
   const items = new Map<string, ItemView>();
@@ -81,15 +81,30 @@ test("navigation preserves unchanged targets and rebinds the active reply and sh
   expect(older[0]?.index).toBe(1);
 });
 
-test("navigation prefers the first visible prompt and otherwise keeps the preceding one", () => {
+test("navigation marks the newest prompt on screen and otherwise keeps the one being read", () => {
   const anchors = [2, 5, 8, 14].map((index) => ({ index, itemId: String(index), replyId: null }));
-  expect(activeAnchor([], 0, 1)).toBe(0);
-  expect(activeAnchor(anchors, 0, 1)).toBe(0);
-  expect(activeAnchor(anchors, 4, 8)).toBe(1);
-  expect(activeAnchor(anchors, 8, 14)).toBe(2);
-  expect(activeAnchor(anchors, 10, 13)).toBe(2);
-  expect(activeAnchor(anchors, 10, 14)).toBe(3);
-  expect(activeAnchor(anchors, 18, 20)).toBe(3);
+  expect(activeAnchor([], 0, 1, false)).toBe(0);
+  expect(activeAnchor(anchors, 0, 1, false)).toBe(0);
+  expect(activeAnchor(anchors, 4, 10, false)).toBe(2);
+  expect(activeAnchor(anchors, 4, 8, false)).toBe(1);
+  expect(activeAnchor(anchors, 4, 8, true)).toBe(2);
+  expect(activeAnchor(anchors, 8, 8, false)).toBe(2);
+  expect(activeAnchor(anchors, 10, 13, false)).toBe(2);
+  expect(activeAnchor(anchors, 18, 20, true)).toBe(3);
+});
+
+test("the navigation rail keeps every loaded message reachable when it runs out of room", () => {
+  expect(railMarks(4, 400)).toEqual({ height: 27, marks: 4 });
+  const packed = railMarks(200, 300);
+  expect(packed).toEqual({ height: 300, marks: 61 });
+  expect(markOf(3, 4, 4)).toBe(3);
+  expect(markOf(0, 200, packed.marks)).toBe(0);
+  expect(markOf(199, 200, packed.marks)).toBe(60);
+  const marks = Array.from({ length: 200 }, (_, index) => markOf(index, 200, packed.marks));
+  expect(new Set(marks).size).toBe(61);
+  expect(messageAt(-5, 300, 200)).toBe(0);
+  expect(messageAt(150, 300, 200)).toBe(100);
+  expect(messageAt(900, 300, 200)).toBe(199);
 });
 
 test("a local bubble keeps its row when the host assigns an item and turn", () => {

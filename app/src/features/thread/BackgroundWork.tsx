@@ -1,6 +1,5 @@
 import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { formatElapsed } from "../../i18n/format";
 import { moment, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { agentName } from "../../shared/names";
@@ -13,11 +12,10 @@ import type { BackgroundWorkView, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Icon } from "../../ui/Icon";
+import { Elapsed } from "../../ui/Elapsed";
 import { isNarrow } from "../../ui/layout";
-import { contextTriggerFrame } from "../../ui/Menu";
-import { Spinner, Swap } from "../../ui/motion";
-import { DONE_MS, type NoticeChip } from "../../ui/NoticeChips";
-import { Popover, popoverMargin } from "../../ui/Popover";
+import { Spinner } from "../../ui/motion";
+import { DONE_MS, type ChipState, type NoticeChip } from "../../ui/NoticeChips";
 import { Pressable } from "../../ui/Pressable";
 import { ResultContext, ResultSource } from "../../ui/Result";
 import { Txt } from "../../ui/Txt";
@@ -27,14 +25,6 @@ import { StepDetail } from "./Steps";
 import { ShellCommand } from "./ToolDetail";
 
 const STOP_RETRY_MS = 10_000;
-const TICK_MS = 1_000;
-
-function Elapsed(props: { since: number }) {
-  const now = signal(Date.now());
-  const ticker = pending();
-  ticker.every(TICK_MS, () => now.set(Date.now()));
-  return <Txt size="small" tone="3" tabular testID="background-elapsed">{formatElapsed(now() - props.since)}</Txt>;
-}
 
 function commandOutput(work: BackgroundWorkView) {
   if (!work.itemId) return undefined;
@@ -93,7 +83,7 @@ function EntryRow(props: { entry: BackgroundEntry; agent: string; live: boolean;
           <Txt tone="2" hoverTone="1" lines={1}>{props.entry.name}</Txt>
           <If when={props.entry.detail}>{(detail) => <Txt size="small" tone="3" lines={1}>{detail()}</Txt>}</If>
         </View>
-        <If when={props.entry.asking} else={<If when={props.live ? props.entry.since : undefined}>{(since) => <Elapsed since={since()} />}</If>}>
+        <If when={props.entry.asking} else={<If when={props.live ? props.entry.since : undefined}>{(since) => <Elapsed since={since()} testID="background-elapsed" />}</If>}>
           <Txt size="small" tone="3">{t("background.asking", { agent: props.agent })}</Txt>
         </If>
       </View>
@@ -101,7 +91,7 @@ function EntryRow(props: { entry: BackgroundEntry; agent: string; live: boolean;
   );
 }
 
-export function BackgroundStatus(props: { askedFor?: string }) {
+export function createBackgroundWork(askedFor: () => string | undefined) {
   const thread = () => currentThread();
   const live = () => isOnline(thread()?.envId ?? "");
   const work = () => thread()?.background ?? [];
@@ -112,7 +102,7 @@ export function BackgroundStatus(props: { askedFor?: string }) {
       .filter((child) => child.pendingRequest === "question" && !child.archived && !isSideChat(child))
       .map((child) => ({ threadId: child.threadId, title: child.title || t("chip.subagent") }));
   });
-  const entries = computed(() => backgroundEntries(splitWork(work()).rest, asking()).filter((entry) => !props.askedFor || entry.childThreadId !== props.askedFor));
+  const entries = computed(() => backgroundEntries(splitWork(work()).rest, asking()).filter((entry) => !askedFor() || entry.childThreadId !== askedFor()));
   const only = () => entries().length === 1 ? entries()[0] : undefined;
   const agent = () => agentName(thread()?.agentId ?? "", thread()?.envId ?? "");
   const listed = signal(false);
@@ -174,67 +164,66 @@ export function BackgroundStatus(props: { askedFor?: string }) {
     if (owner && entry.childThreadId) openSideChat(entry.childThreadId, owner.envId, owner.threadId);
     else backgroundDetails.set(true);
   };
-  const mark = () => {
-    if (stopped.value()) return "done";
-    return live() ? "running" : "offline";
-  };
-  return (
-    <>
-      <If when={entries().length > 0 || stopped.value()}>
-        <View class="min-w-0 max-w-[240px] shrink flex-row">
-          <Popover open={listed()} placement="top" size="medium" margin={popoverMargin()} onOpenChange={(next) => listed.set(next && entries().length > 0)} trigger={
-            <View testID="background-work" accessibilityLabel={t("background.dialogTitle")} accessibilityHint={label()}
-              class={`hover:bg-surface-2 ${contextTriggerFrame(true)}`}>
-              <Swap value={`${mark()}\n${label()}`} identity={thread()?.threadId} class="min-w-0 shrink flex-row items-center gap-1.5">
-                <If when={mark() !== "running"} else={<Spinner />}>
-                  <Icon name={mark() === "done" ? "check" : "background-waiting"} size={14} tone={mark() === "done" ? "success" : "3"} />
-                </If>
-                <Txt size="small" shrink tone="3" lines={1}>{label()}</Txt>
-              </Swap>
-              <If when={!stopping() && live() ? only() : undefined}>
-                {(entry) => (
-                  <If when={entry().asking} else={<If when={isNarrow() ? undefined : entry().since}>{(since) => <Elapsed since={since()} />}</If>}>
-                    <Txt size="small" tone="4" lines={1}>{t("background.asking", { agent: agent() })}</Txt>
-                  </If>
-                )}
-              </If>
-            </View>
-          }>
-            <View testID="background-work-list">
-              <View class="gap-px p-1">
-                <Each of={entries()} key={(entry) => entry.id}>
-                  {(entry) => <EntryRow entry={entry()} agent={agent()} live={live()} onPress={() => open(entry())} />}
-                </Each>
-              </View>
-              <If when={work().length > 0}>
-                <View class="flex-row items-center justify-end border-t border-line-1 p-1">{stopButton("background-work-stop")}</View>
-              </If>
-            </View>
-          </Popover>
-        </View>
+  const list = () => (
+    <View testID="background-work-list">
+      <View class="gap-px p-1">
+        <Each of={entries()} key={(entry) => entry.id}>
+          {(entry) => <EntryRow entry={entry()} agent={agent()} live={live()} onPress={() => open(entry())} />}
+        </Each>
+      </View>
+      <If when={work().length > 0}>
+        <View class="flex-row items-center justify-end border-t border-line-1 p-1">{stopButton("background-work-stop")}</View>
       </If>
-      <Dialog
-        open={backgroundDetails() && !results?.reading()}
-        title={t("background.dialogTitle")}
-        dismissLabel={t("common.close")}
-        testID="background-work-dialog"
-        onOpenChange={(next) => backgroundDetails.set(next)}
-        actions={stopButton("background-work-dialog-stop")}
-      >
-        <If when={thread()}>
-          {(owner) => (
-            <Each of={work()} key={(item) => item.taskId}>
-              {(item) => (
-                <ResultSource.Provider value={() => item().itemId ?? ""}>
-                  <Section work={item()} thread={owner()} onOpen={() => backgroundDetails.set(false)} />
-                </ResultSource.Provider>
-              )}
-            </Each>
-          )}
-        </If>
-      </Dialog>
-    </>
+    </View>
   );
+  const state = (): ChipState => {
+    if (stopped.value()) return "done";
+    return live() ? "busy" : "action";
+  };
+  const chip = (): NoticeChip | undefined => {
+    const done = stopped.value() === true;
+    if (!done && entries().length === 0) return undefined;
+    const entry = !done && !stopping() && live() ? only() : undefined;
+    return {
+      id: "background",
+      state: state(),
+      icon: "background-waiting",
+      label: label(),
+      short: !done && !stopping() && entries().length > 1 ? String(entries().length) : undefined,
+      note: entry?.asking ? t("background.asking", { agent: agent() }) : undefined,
+      since: entry?.asking || isNarrow() ? undefined : entry?.since,
+      testID: "background-work",
+      panel: {
+        label: t("background.dialogTitle"),
+        open: listed(),
+        onOpenChange: (next) => listed.set(next && entries().length > 0),
+        content: list,
+      },
+    };
+  };
+  const details = () => (
+    <Dialog
+      open={backgroundDetails() && !results?.reading()}
+      title={t("background.dialogTitle")}
+      dismissLabel={t("common.close")}
+      testID="background-work-dialog"
+      onOpenChange={(next) => backgroundDetails.set(next)}
+      actions={stopButton("background-work-dialog-stop")}
+    >
+      <If when={thread()}>
+        {(owner) => (
+          <Each of={work()} key={(item) => item.taskId}>
+            {(item) => (
+              <ResultSource.Provider value={() => item().itemId ?? ""}>
+                <Section work={item()} thread={owner()} onOpen={() => backgroundDetails.set(false)} />
+              </ResultSource.Provider>
+            )}
+          </Each>
+        )}
+      </If>
+    </Dialog>
+  );
+  return { chip, details };
 }
 
 export function userActionChip(): NoticeChip | undefined {

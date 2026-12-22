@@ -10,7 +10,8 @@ import { openPairDialog } from "../environments/actions";
 import { CommandPalette, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
-import { placeSlot } from "../composer/PlaceLabel";
+import { placeSlot, StatusMark, StatusText } from "../composer/PlaceLabel";
+import { placeStatus } from "../composer/placeStatus";
 import { contextTriggerFrame } from "../../ui/Menu";
 import { Popover, popoverMargin, popoverRoom } from "../../ui/Popover";
 import { CapsuleControls, focusRing, pressScale } from "../../ui/styles";
@@ -222,8 +223,13 @@ export function ProjectPicker(props: {
     return (views[row.kind] as (value: Row) => JSX.Element)(row);
   };
   const clearable = () => !props.scratch && props.project !== undefined;
+  const status = placeStatus(() => props.envId, () => props.envId);
+  const update = () => {
+    const current = status();
+    return current?.state === "updating" || current?.state === "done" ? current : undefined;
+  };
   return (
-    <View class={`group relative ${placeSlot}`}>
+    <View class={`group relative ${placeSlot(update() !== undefined)}`}>
       <Popover open={open()} placement={fit().placement} align="start" size="large" margin={popoverMargin()} onOpenChange={(value) => (value ? open.set(true) : close())}
         onClose={() => {
           const run = afterClose;
@@ -233,13 +239,19 @@ export function ProjectPicker(props: {
         <View ref={room.ref} testID="new-project-menu" accessibilityLabel={t("new.project")}
           class={`${contextTriggerFrame(capsule)} group-hover:bg-surface-2 aria-expanded:bg-surface-3`}>
           <View class="shrink-0" classList={{ "group-hover:opacity-0 group-focus-within:opacity-0": clearable() }}>
-            <EnvIndicator envId={props.envId} />
+            <If when={update()} else={<EnvIndicator envId={props.envId} />}>
+              {(current) => <StatusMark envId={props.envId} status={current()} />}
+            </If>
           </View>
           <Txt size="small" tone="3" lines={1} shrink middle>
             {clearable() ? props.project?.name ?? "" : t("new.chooseWorkspace")}
           </Txt>
-          <If when={reachable(props.envId) || !isLive() ? undefined : environmentOf(props.envId)}>
-            {(env) => <Txt size="small" tone="warning" lines={1} shrink>{connectionDetail(env())}</Txt>}
+          <If when={update()} else={
+            <If when={reachable(props.envId) || !isLive() ? undefined : environmentOf(props.envId)}>
+              {(env) => <Txt size="small" tone="warning" lines={1} shrink>{connectionDetail(env())}</Txt>}
+            </If>
+          }>
+            {(current) => <StatusText status={current()} />}
           </If>
         </View>
       }>

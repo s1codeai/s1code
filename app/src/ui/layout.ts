@@ -24,8 +24,11 @@ export const composerLineHeight = 24;
 
 export const readingPane = "@container";
 export const readingGutter = "px-[21px] @[359px]:px-[25px] @[639px]:px-8";
+export function readingMargin(width: number): number {
+  const gutter = width >= 359 ? 25 : 21;
+  return Math.max(0, (width - columnWidth) / 2) + (width >= 639 ? 32 : gutter);
+}
 export const composerGutter = "px-2 @[359px]:px-3 @[639px]:px-[19px]";
-export const readingRail = "hidden flex-col @[360px]:flex";
 
 export function composerTextMaxHeight(): number {
   const lines = Math.floor(windowSize().height / 3 / composerLineHeight);

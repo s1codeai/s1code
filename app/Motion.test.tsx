@@ -68,3 +68,59 @@ test("a notice chip handed an equal chip again keeps its button and its press", 
   await app.press("id:harness-chip");
   await app.waitFor("id:chip-presses >> text:1");
 });
+
+test("chips that no longer fit fold the background count first and never the one waiting for an answer", async () => {
+  const app = await open("./MotionHarness.tsx", { reducedMotion: true, platform: "macos", width: 480, height: 640 });
+  const width = (id: string) => app.layout(`id:${id}`)!.width;
+  await app.press("id:room-445");
+  await app.waitFor("id:crowd-background");
+  await app.waitUntil(() => width("crowd-background") > 100);
+  const [reply, worktree] = [width("crowd-reply"), width("crowd-worktree")];
+  await app.press("id:room-330");
+  await app.waitUntil(() => width("crowd-background") < 60);
+  expect(width("crowd-reply")).toBe(reply);
+  expect(width("crowd-worktree")).toBe(worktree);
+  await app.press("id:room-240");
+  await app.waitUntil(() => width("crowd-worktree") < worktree);
+  expect(width("crowd-reply")).toBe(reply);
+  await app.press("id:room-445");
+  await app.waitUntil(() => width("crowd-background") > 100);
+  expect(width("crowd-worktree")).toBe(worktree);
+});
+
+test("a chip something else just pushed aside ignores a press for a moment", async () => {
+  const app = await open("./MotionHarness.tsx", { reducedMotion: true, platform: "macos", clock: {}, width: 480, height: 640 });
+  await app.press("id:toggle-tasks");
+  await app.press("id:room-445");
+  await app.waitFor("id:crowd-reply");
+  await app.press("id:crowd-reply");
+  await app.waitFor("id:crowd-presses >> text:1");
+  await app.press("id:toggle-tasks");
+  await app.waitFor("id:crowd-background");
+  await app.press("id:crowd-reply");
+  await app.clock!.runFor(400);
+  expect(app.shows("id:crowd-presses >> text:1")).toBe(true);
+  await app.clock!.runFor(200);
+  await app.press("id:crowd-reply");
+  await app.waitFor("id:crowd-presses >> text:2");
+});
+
+test("an arriving chip starts as a circle, opens to its text and folds away when it leaves", async () => {
+  const app = await open("./MotionHarness.tsx", { reducedMotion: false, platform: "macos", clock: {}, width: 480, height: 640 });
+  const width = () => app.layout("id:crowd-background")!.width;
+  await app.press("id:toggle-tasks");
+  await app.press("id:room-445");
+  await app.waitFor("id:crowd-reply");
+  await app.clock!.runFor(600);
+  await app.press("id:toggle-tasks");
+  await app.waitFor("id:crowd-background");
+  await app.clock!.runFor(40);
+  expect(width()).toBe(28);
+  await app.clock!.runFor(400);
+  expect(width()).toBeGreaterThan(100);
+  await app.press("id:toggle-tasks");
+  await app.clock!.runFor(100);
+  expect(width()).toBe(28);
+  await app.clock!.runFor(300);
+  expect(app.count("id:crowd-background")).toBe(0);
+});

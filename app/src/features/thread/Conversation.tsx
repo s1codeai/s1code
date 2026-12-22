@@ -1,22 +1,22 @@
-import { cleanup, computed, List, signal, untracked, View, type ListRef, type ScrollEvent, type ViewRef } from "nsh";
+import { cleanup, computed, List, signal, untracked, View, type ListRef, type ScrollEvent, type Size, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
-import { moving, Pop } from "../../ui/motion";
+import { moving } from "../../ui/motion";
 import { scrollbarTheme } from "../../ui/scrollbar";
 import { ResultLocator, ResultSource, type ResultPosition } from "../../ui/Result";
 import { resultNavigation } from "./resultNavigation";
 import { resultExcerpt } from "./ThreadResults";
 import { EdgeFade } from "./EdgeFade";
-import { FloatingIconButton, IconButton } from "../../ui/IconButton";
+import { IconButton } from "../../ui/IconButton";
 import { pending } from "../../lib/timers";
-import { columnWidth, isNarrow, readingGutter } from "../../ui/layout";
+import { columnWidth, isNarrow, readingGutter, readingMargin } from "../../ui/layout";
 import { menuSheetShown } from "../../ui/Menu";
-import { Tip } from "../../ui/Tip";
 import { errorStatus, StatusLine } from "../../ui/Status";
 import { rememberRecent } from "../../lib/collections";
 import { latest, watch } from "../../lib/reactive";
 import { rootOf, threadKey } from "../../store/session";
 import { distanceToEnd, endSlack, estimatedRow, openingRowSize, followsEnd, jumpToEnd, jumpToMessage, readingOffset, shiftWithinRow } from "./reading";
 import { expandedKeys, lastToggled } from "./expanded";
+import { glance } from "./glance";
 import { AgentText } from "./AgentText";
 import { Bubble, QueuedBubble } from "./Bubble";
 import { WorktreeSetup } from "./WorktreeSetup";
@@ -188,14 +188,26 @@ export function Conversation(props: { inset?: number }) {
     return last?.key === key && last.itemId === untracked(scope.itemIds).at(-1);
   };
   const visible = signal<{ first: number; last: number }>({ first: 0, last: 0 });
-  const active = computed(() => activeAnchor(anchors(), visible().first, visible().last));
   const away = signal(false);
   const above = signal(false);
   const below = signal(false);
   const atMessageStart = signal(false);
+  const picked = signal<{ itemId: string; reached: boolean } | null>(null);
+  const active = computed(() => {
+    const target = picked();
+    const index = target ? anchors().findIndex((anchor) => anchor.itemId === target.itemId) : -1;
+    return index < 0 ? activeAnchor(anchors(), visible().first, visible().last, !below()) : index;
+  });
+  watch(visible, ({ first, last }) => {
+    const target = untracked(picked);
+    if (!target) return;
+    const index = untracked(anchors).find((anchor) => anchor.itemId === target.itemId)?.index ?? -1;
+    if (index >= first && index <= last) target.reached = true;
+    else if (target.reached) picked.set(null);
+  });
   const views: RowViews = new Map();
   let list: ListRef | null = null;
-  let viewport = 0;
+  const pane = signal<Size>({ width: 0, height: 0 }, { equals: (a, b) => a.width === b.width && a.height === b.height });
   let lastScroll: ScrollSample | undefined;
   let reading: Reading | undefined;
   let restore: Reading | undefined;
@@ -212,6 +224,7 @@ export function Conversation(props: { inset?: number }) {
   };
   const followLatest = () => {
     scrollingBack = false;
+    picked.set(null);
     pin(true);
   };
   const fill = pending();
@@ -298,6 +311,7 @@ export function Conversation(props: { inset?: number }) {
       below.set(false);
       atMessageStart.set(false);
       away.set(false);
+      picked.set(null);
       pin(!restore);
     }
     if (changed || !lastCount) rowSize.set(openingRowSize(items, (key) => scope.item(key)?.text));
@@ -361,6 +375,7 @@ export function Conversation(props: { inset?: number }) {
     restore = undefined;
     settling = false;
     scrollingBack = false;
+    picked.set(null);
     pin(false);
   };
   const navigation = resultNavigation(scope, rows, () => list, beginJump);
@@ -369,7 +384,9 @@ export function Conversation(props: { inset?: number }) {
     navigation.cancel();
     restore = undefined;
     beginJump();
-    jumpToMessage(list, anchor.index, visible(), viewport, moving(), reading);
+    picked.set({ itemId: anchor.itemId, reached: false });
+    jumpToMessage(list, anchor.index, visible(), pane().height, moving(), reading);
+    glance(anchor.itemId);
   };
   let chained: { offset: number; at: number } | undefined;
   const chainWheel = (delta: number) => {
@@ -377,6 +394,7 @@ export function Conversation(props: { inset?: number }) {
     if (!list || !event) return;
     navigation.cancel();
     restore = undefined;
+    picked.set(null);
     scrollingBack = delta < 0;
     if (scrollingBack) pin(false);
     const now = Date.now();
@@ -386,6 +404,19 @@ export function Conversation(props: { inset?: number }) {
     list.scrollToOffset({ offset, animated: false });
     prefetch();
   };
+  const toLatest = () => {
+    if (!list) return;
+    move();
+    settling = false;
+    restore = undefined;
+    followLatest();
+    jumpToEnd(list, lastScroll?.event, moving());
+  };
+  watch(away, (shown) => {
+    if (!shown) return;
+    scope.toLatest.set(toLatest);
+    return () => scope.toLatest.set(undefined);
+  });
   cleanup(() => { move(); measure(); });
   const inset = () => props.inset ?? 0;
   return (
@@ -406,7 +437,7 @@ export function Conversation(props: { inset?: number }) {
           scrollbar={menuSheetShown() ? false : scrollbarTheme}
           smoothWheel
           initialScrollAtEnd
-          onLayout={({ bounds }) => { viewport = bounds.size.height; fillWindow(); }}
+          onLayout={({ bounds }) => { pane.set(bounds.size); fillWindow(); }}
           maintainVisibleContentPosition={follow() ? { autoscrollToBottomThreshold: endSlack } : undefined}
           estimatedItemSize={rowSize()}
           header={
@@ -429,11 +460,12 @@ export function Conversation(props: { inset?: number }) {
             if (delta.y === 0) return;
             navigation.cancel();
             restore = undefined;
+            picked.set(null);
             scrollingBack = delta.y < 0;
             if (scrollingBack && above()) pin(false);
             prefetch();
           }}
-          onScrollDragStart={() => { restore = undefined; if (above()) { scrollingBack = true; pin(false); } }}
+          onScrollDragStart={() => { restore = undefined; picked.set(null); if (above()) { scrollingBack = true; pin(false); } }}
           onViewableItemsChange={({ viewableItems }) => {
             if (viewableItems.length === 0) return;
             let first = Infinity;
@@ -478,27 +510,8 @@ export function Conversation(props: { inset?: number }) {
         <EdgeFade edge="top" visible={above() && !atMessageStart()} testID={scopedTestId(scope, "fade-top")} />
         <EdgeFade edge="bottom" visible={below()} testID={scopedTestId(scope, "fade-bottom")} />
         <If when={scope.role === "main" && !isNarrow()}>
-          <NavRail anchors={anchors()} active={active()} onJump={jump} />
-        </If>
-        <If when={away()}>
-          <View class="absolute inset-x-0 z-20 items-center" style={{ pointerEvents: "box-none", bottom: 8 + scope.noticeRoom(), right: inset() }}>
-            <Pop>
-            <FloatingIconButton
-              icon="arrow-down"
-              label={t("thread.scrollToBottom")}
-              tooltip={<Tip label={t("thread.scrollToBottom")} placement="top" />}
-              onPress={() => {
-                if (!list) return;
-                move();
-                settling = false;
-                restore = undefined;
-                followLatest();
-                jumpToEnd(list, lastScroll?.event, moving());
-              }}
-              testID={scopedTestId(scope, "scroll-bottom")}
-            />
-            </Pop>
-          </View>
+          <NavRail anchors={anchors()} active={active()} visible={visible()} overflowing={above() || below()}
+            margin={readingMargin(pane().width - inset())} height={pane().height} onJump={jump} />
         </If>
       </View>
     </ScrollChain.Provider>

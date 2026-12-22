@@ -41,6 +41,18 @@ export async function startScenario(page: Page, model: string, prompt: string) {
   await expect(page.getByTestId("conversation")).toBeVisible({ timeout: 15000 });
 }
 
+export async function say(page: Page, text: string) {
+  await page.getByTestId("composer-input").locator("textarea").fill(text);
+  await page.getByTestId("send").click();
+  const transcript = page.getByTestId("conversation");
+  const bottom = async (found: Locator) => Math.max(-Infinity, ...await found.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().bottom)));
+  await expect.poll(async () => {
+    const asked = await bottom(transcript.getByTestId(/^bubble-text-/).filter({ hasText: text, visible: true }));
+    const answered = await bottom(transcript.getByTestId(/^(copy-answer|worked)$/).filter({ visible: true }));
+    return answered > (Number.isFinite(asked) ? asked : 0);
+  }).toBe(true);
+}
+
 export const pendingChats = (page: Page) => page.getByTestId("pending-chat").filter({ visible: true });
 
 const threadRow = (page: Page, title: string) => page.getByTestId("sidebar").getByRole("button", { name: title, exact: true });

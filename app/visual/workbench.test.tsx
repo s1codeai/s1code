@@ -103,11 +103,6 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:approval-once");
     await app.waitFor("id:worked >> nth=1");
     await app.waitFor("id:selection-context-chip");
-    const marks = "id:nav-rail >> role:button";
-    await app.waitFor(`${marks} >> nth=1`);
-    await app.hover(`${marks} >> nth=${app.count(marks) - 1}`);
-    await app.waitUntil(() => app.count("text:parser.rs L1 to L2") >= (locale === "en" ? 2 : 1));
-    await app.screenshot(`${shots}-m12-${locale}-outline.png`);
   }, 60000);
 
   test(`M12 diff selection in ${locale}`, async () => {

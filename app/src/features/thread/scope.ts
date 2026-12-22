@@ -27,7 +27,7 @@ export type ThreadScope = {
   answerSecret: (itemId: string, values: SecretValueView[]) => Promise<ActionResult>;
   declineSecret: (itemId: string) => Promise<ActionResult>;
   history: ThreadFeed["history"];
-  noticeRoom: Signal<number>;
+  toLatest: Signal<(() => void) | undefined>;
 };
 
 const missing = (): Promise<ActionResult> => Promise.resolve({ ok: false, code: "unknownThread" });
@@ -75,7 +75,7 @@ function scopeOf(role: ThreadScope["role"], feed: ThreadFeed): ThreadScope {
     answerSecret: withThread(({ envId, threadId }, itemId: string, values: SecretValueView[]) => answerSecret(envId, threadId, itemId, values)),
     declineSecret: withThread(({ envId, threadId }, itemId: string) => declineSecret(envId, threadId, itemId)),
     history: feed.history,
-    noticeRoom: signal(0),
+    toLatest: signal<(() => void) | undefined>(undefined),
   };
 }
 

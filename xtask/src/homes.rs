@@ -1194,12 +1194,12 @@ const HOMES: &[Home] = &[
     },
     Home {
         name: "motion-primitives",
-        pattern: r"\b(Collapsible|LayoutAnimation|ShaderEffect|animateLayout|createAnimatedValue|function (?:FoldCount|revealState))\b",
+        pattern: r"\b(Collapsible|LayoutAnimation|ShaderEffect|animateLayout|createAnimatedValue|function (?:FoldCount|FoldSlot|FoldSwap|FoldText|createFoldList|revealState))\b",
         scan: APP,
         extensions: TSX,
         code: Code::All,
         homes: &["app/src/ui/motion.tsx"],
-        fix: "use `Reveal`, `FoldCount`, `Presence`, `Morph`, `glide`, `animatedValue` or `Shimmer` from `ui/motion` for shared motion behavior",
+        fix: "use `Reveal`, `FoldCount`, `FoldSlot`, `FoldSwap`, `Presence`, `Morph`, `glide`, `animatedValue` or `Shimmer` from `ui/motion` for shared motion behavior",
     },
     Home {
         name: "material-shader",

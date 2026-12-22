@@ -1,8 +1,8 @@
 import { threadModel } from "../../store/models";
 import type { ActionResult, FollowUp, ModelSelectionView, ThreadView } from "../../store/types";
 import { NoticeSlot } from "../../ui/Notice";
-import { NoticeChips, type NoticeChip } from "../../ui/NoticeChips";
-import { cleanup, computed, signal, View } from "nsh";
+import type { NoticeChip } from "../../ui/NoticeChips";
+import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
@@ -19,7 +19,7 @@ import { pressedSlot } from "../../ui/failure";
 import { agentName, workspaceName } from "../../shared/names";
 import { hideWorkbench } from "../../shared/panes";
 import { draftAttachments, draftOf, draftsChanged, setDraft, threadDraftKey } from "../../shared/drafts";
-import { BackgroundStatus, userActionChip } from "../thread/BackgroundWork";
+import { createBackgroundWork, userActionChip } from "../thread/BackgroundWork";
 import { mainScope, scopedTestId, ThreadScopeContext } from "../thread/scope";
 import { sideQuestion } from "./mentions";
 import { askInSideChat, launcherBlocked } from "../workbench/actions";
@@ -28,7 +28,9 @@ import { pendingSecret, SecretDock } from "./SecretDock";
 import { pendingModel, selectNextModel } from "./pickerState";
 import { ComposerBar, type FollowUpAction } from "./ComposerBar";
 import { armFresh, disarmFresh, freshArm, isClearCommand } from "./fresh";
-import { branchChip, draftsChip, machineChip, waitingChip, worktreeChip } from "./noticeChips";
+import { ComposerShelf } from "./ComposerShelf";
+import { branchChip, draftsChip, waitingChip, worktreeChip } from "./noticeChips";
+import { placeStatus } from "./placeStatus";
 import { ModelPicker, type PickerPanel } from "./ModelPicker";
 import { BranchStatus } from "../workbench/BranchPicker";
 import { PlaceLabel } from "./PlaceLabel";
@@ -336,9 +338,10 @@ export function Composer(props: { opening?: { draftKey: string; focus: boolean; 
   const identity = scope.threadId;
   const worktree = worktreeChip(scope.thread, identity, id("worktree-restore"));
   const drift = branchChip(scope.thread, identity, draft, id("branch-drift"));
-  const machine = machineChip(() => scope.thread()?.envId, identity, id("env-notice"));
+  const status = placeStatus(() => scope.thread()?.envId, identity);
   const docked = () => requests.mainApproval() !== undefined || requests.open() || requests.secret() !== undefined;
   const waiting = waitingChip(scope.thread, docked);
+  const background = scope === mainScope ? createBackgroundWork(waiting.threadId) : undefined;
   const questionChip = (): NoticeChip | undefined => {
     const base = { id: "question", testID: id("question-chip") };
     if (!requests.question() || requests.open()) return undefined;
@@ -349,22 +352,14 @@ export function Composer(props: { opening?: { draftKey: string; focus: boolean; 
     : undefined;
   const chips = computed((): NoticeChip[] => {
     const main = scope === mainScope;
-    const environment = machine();
-    const down = isInterrupted(scope.envId() ?? "");
-    if (environment && (environment.state === "warning" || down)) return [environment];
-    if (down) return [];
     const asks = docked() ? [] : [questionChip(), sideApprovalChip(), main ? waiting.chip() : undefined, main ? userActionChip() : undefined];
-    return [environment, ...asks, worktree(), docked() ? undefined : drift(), draftsChip(id("drafts-notice"))].filter((chip) => chip !== undefined);
+    const online = [...asks, worktree(), docked() ? undefined : drift(), draftsChip(id("drafts-notice"))];
+    return [background?.chip(), ...(isInterrupted(scope.envId() ?? "") ? [] : online)].filter((chip) => chip !== undefined);
   });
   const fresh = () => !requests.currentId() && freshArm(scope.threadId()) !== undefined;
-  cleanup(() => scope.noticeRoom.set(0));
   return (
     <View testID={id("composer")} class="w-full self-center">
-      <View class="relative z-20 h-0 w-full">
-        <View class="pointer-events-none absolute inset-x-0 bottom-0" onLayout={({ bounds }) => scope.noticeRoom.set(bounds.size.height)}>
-          <NoticeChips chips={chips()} identity={scope.threadId()} testID={id("notice-chips")} />
-        </View>
-      </View>
+      <ComposerShelf chips={chips()} />
       <Dock requests={requests} />
       <View class="w-full">
         <ComposerBar
@@ -431,13 +426,14 @@ export function Composer(props: { opening?: { draftKey: string; focus: boolean; 
             <>
               <If when={scope.thread()}>
                 {(thread) => <>
-                  <If when={scope === mainScope}>
-                    <PlaceLabel testID={id("composer-place")} envId={thread().envId} name={workspaceName(projectOf(thread()))} scratch={isScratchThread(thread())} />
+                  <If when={scope === mainScope || status()}>
+                    <PlaceLabel testID={id("composer-place")} envId={thread().envId} name={workspaceName(projectOf(thread()))} scratch={isScratchThread(thread())}
+                      status={status()} identity={identity()} />
                   </If>
-                  <BranchStatus thread={thread()} testID={id("composer-branch-picker")} slotted={scope === mainScope} />
+                  <BranchStatus thread={thread()} testID={id("composer-branch-picker")} slotted={scope === mainScope || status() !== undefined} />
                 </>}
               </If>
-              <If when={scope === mainScope}><BackgroundStatus askedFor={waiting.threadId()} /></If>
+              {background?.details()}
             </>
           }
           controlsBelow

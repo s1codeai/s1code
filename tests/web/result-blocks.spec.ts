@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import { scenarioTest as test } from "./scenarios";
+import { say, scenarioTest as test } from "./scenarios";
 
 test("Markdown blocks keep their own display settings, clipboard format and preview", async ({ page, startChat }) => {
   await page.addInitScript(() => {
@@ -106,9 +106,18 @@ test("quoted results survive drafting, selection, deletion and replay", async ({
   await expect(chips).toHaveCount(0);
   const reply = id("answer-row").filter({ hasNot: source }).getByTestId("copy-answer");
   await expect(reply).toBeInViewport();
+  await say(page, "Anything else?");
   await page.reload();
-  await expect(reply).toBeInViewport({ timeout: 15000 });
-  await page.getByRole("button", { name: /Jump to.*Code.*Diagram/ }).click();
+  const rail = id("nav-strip");
+  await expect(rail).toHaveAccessibleName("Jump to “Anything else?”", { timeout: 15000 });
+  const jumpToQuoted = async () => {
+    await rail.focus();
+    await rail.press("Home");
+    await rail.press("ArrowDown");
+    await expect(rail).toHaveAccessibleName(/Jump to.*Code.*Diagram/);
+    await rail.press("Enter");
+  };
+  await jumpToQuoted();
   await expect(sent).toHaveCount(2);
   await expect(sent.first()).toBeInViewport();
   await expect(sent.first().getByTestId("reference-icon-code")).toBeVisible();
@@ -126,7 +135,7 @@ test("quoted results survive drafting, selection, deletion and replay", async ({
     await expect(diagram).toHaveCSS("height", `${next}px`);
   };
   await resize(height + 120);
-  await page.getByRole("button", { name: /Jump to.*Code.*Diagram/ }).click();
+  await jumpToQuoted();
   await expect(sent.first()).toBeInViewport({ ratio: 1 });
   const target = await sent.first().boundingBox();
   await resize(height);
