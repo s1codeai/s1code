@@ -1,4 +1,4 @@
-import { type JSX } from "nsh";
+import { type JSX, type Point, type Size } from "nsh";
 import { DiffView as BaseDiffView, type DiffAnnotation, type DiffFile, type DiffLineRange, type DiffSeparator, type DiffViewRef } from "nsh/base";
 import type { DiffColorScheme } from "../store/types";
 import { textTone, type Tone } from "./styles";
@@ -33,7 +33,7 @@ export type PatchViewProps = {
   renderAddAnnotation?: (range: DiffLineRange) => JSX.Element;
   renderSeparator?: (separator: DiffSeparator) => JSX.Element;
   workbench?: boolean;
-  onContentHeight?: (height: number) => void;
+  onScroll?: (event: { offset: Point; contentSize: Size }) => void;
 };
 
 export function PatchView(props: PatchViewProps) {
@@ -48,7 +48,7 @@ export function PatchView(props: PatchViewProps) {
       softWrap={props.softWrap}
       ignoreWhitespace={props.ignoreWhitespace}
       indicators={props.workbench ? "classic" : "bars"}
-      onScroll={props.onContentHeight ? ({ contentSize }) => props.onContentHeight?.(contentSize.height) : undefined}
+      onScroll={props.onScroll}
       inline="word"
       fontSize={12}
       lineHeight={20}

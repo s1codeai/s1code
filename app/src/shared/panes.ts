@@ -100,7 +100,18 @@ export function recentlyFocusedChats(): Extract<WorkbenchPane, { kind: "chat" }>
 }
 
 export const selectedFile = () => workbenchFile();
+export const clearSelectedFile = () => workbenchFile.set(null);
 export const fileLineTarget = (path: string) => fileTargets().get(path);
+export const clearFileLine = (path: string) => setFileLine(path, undefined);
+
+function setFileLine(path: string, line: number | undefined) {
+  fileTargets.update((current) => {
+    const next = new Map(current);
+    if (line === undefined) next.delete(path);
+    else next.set(path, line);
+    return next;
+  });
+}
 export const canFileBack = () => fileBack().length > 0;
 export const canFileForward = () => fileForward().length > 0;
 export const recentFiles = () => fileRecent();
@@ -320,12 +331,7 @@ function showStop(stop: FileStop) {
 
 export function openFileInWorkbench(path: string, line?: number, pinned = false) {
   if (!workbenchOwner()) return;
-  fileTargets.update((current) => {
-    const next = new Map(current);
-    if (line === undefined) next.delete(path);
-    else next.set(path, line);
-    return next;
-  });
+  setFileLine(path, line);
   recordStop(path);
   showFile(path, pinned);
 }

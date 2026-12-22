@@ -119,6 +119,7 @@ export function PullRequestCode(props: CodeProps) {
   watch(() => [props.head, scope()], () => folds.set({ paths: new Map() }));
   const setFold = (path: string, closed: boolean) => folds.update((current) => ({ ...current, paths: new Map(current.paths).set(path, closed) }));
   const view = useDiffFiles(files, {
+    place: () => JSON.stringify(["pr", props.review.scope(), scope()]),
     closed: (file) => folds().paths.get(file.path) ?? folds().all ?? viewed.state(file.path) === "viewed",
     set: setFold,
   });

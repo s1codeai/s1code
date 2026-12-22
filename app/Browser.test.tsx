@@ -80,6 +80,28 @@ test("a hidden panel and another chat keep the page alive, and closing its tab r
   expect(app.shows("id:browser-diagnostics")).toBe(false);
 });
 
+test("Settings and the Review page keep the page alive underneath", async () => {
+  const app = await open("./App.tsx", { platform: "macos", reducedMotion: true, ...wide });
+  await app.waitFor("id:worked", { timeout: 10000 });
+  await app.press("id:toggle-workbench");
+  await app.waitFor("id:launch-browser");
+  await app.press("id:launch-browser");
+  await openPage(app, "localhost:3000/review");
+  await app.press("id:browser-devtools");
+  await app.waitFor("id:browser-diagnostics");
+  await app.press("id:nav-settings");
+  await app.waitFor("id:settings");
+  expect(app.shows("id:browser-surface")).toBe(false);
+  await app.press("id:settings-back");
+  await app.waitFor("id:browser-diagnostics");
+  await app.press("id:nav-review");
+  await app.waitFor("id:forge-page-all");
+  expect(app.shows("id:browser-surface")).toBe(false);
+  await app.press("id:sidebar >> text:fix parser");
+  await app.waitFor("id:browser-diagnostics");
+  expect(app.shows("id:browser-surface")).toBe(true);
+});
+
 test("the page viewed longest ago reloads once more than five are open", async () => {
   const app = await open("./App.tsx", { platform: "macos", reducedMotion: true, ...wide });
   await app.waitFor("id:worked", { timeout: 10000 });

@@ -280,3 +280,35 @@ test("selected answers reach the chat and a side chat, and a side answer comes b
   await returned.click();
   await expect(side).toBeVisible();
 });
+
+test("the selection bar stays with its text while the conversation scrolls", async ({ page, startChat }) => {
+  await page.setViewportSize({ width: 1200, height: 520 });
+  await startChat("markdown", "Scroll a selection");
+  const id = (name: string) => page.getByTestId(name).filter({ visible: true });
+  await expect(id("copy-answer")).toBeVisible();
+  const conversation = id("conversation");
+  const bar = page.getByTestId("selection-bar");
+  await conversation.hover();
+  await page.mouse.wheel(0, -4000);
+  const words = page.getByTestId(/^answer-itm_/).filter({ visible: true }).first().locator("p, span").filter({ hasText: /\w{4,}/ }).first();
+  await expect(words).toBeInViewport();
+  await words.dblclick();
+  await expect(bar).toBeVisible();
+  const gap = () => page.evaluate(() => {
+    const text = getSelection()!.getRangeAt(0).getBoundingClientRect();
+    const box = document.querySelector('[data-testid="selection-bar"]')!.getBoundingClientRect();
+    return { gap: Math.round(text.top - box.bottom), top: Math.round(text.top) };
+  });
+  const before = await gap();
+  await conversation.hover({ position: { x: 20, y: 200 } });
+  await page.mouse.wheel(0, 40);
+  await expect.poll(async () => (await gap()).top).toBeLessThan(before.top);
+  await expect.poll(async () => (await gap()).gap).toBe(before.gap);
+  await page.mouse.wheel(0, 4000);
+  await expect(bar).toBeHidden();
+  await page.mouse.wheel(0, -4000);
+  await expect(bar).toBeVisible();
+  await expect.poll(async () => (await gap()).gap).toBe(before.gap);
+  await id("selection-add-to-chat").click();
+  await expect(page.getByTestId("main").getByTestId("draft-result")).toHaveCount(1);
+});

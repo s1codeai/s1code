@@ -1,4 +1,4 @@
-import { computed, signal, View } from "nsh";
+import { cleanup, computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
 import { sustained, watch } from "../../lib/reactive";
@@ -14,12 +14,12 @@ import { RefreshButton } from "../../ui/RefreshButton";
 import { errorStatus, StatusLine } from "../../ui/Status";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
-import { openFileInWorkbench, selectedFile } from "../../shared/panes";
+import { clearSelectedFile, openFileInWorkbench, selectedFile } from "../../shared/panes";
 import { shortcuts } from "../../shared/shortcuts";
 import { DiffCounts } from "../../shared/DiffCounts";
 import { stageTexts, worktreeMessages } from "../thread/WorktreeSetup";
 import {
-  baseFor, baseHint, commit, diffEnvironment, diffError, diffOffline, diffRequest, diffSettings, displayedDiffKey,
+  baseFor, baseHint, commit, diffEnvironment, diffError, diffOffline, diffRequest, diffSettings, displayedDiffKey, displayedPlace,
   emptyText, firstLoadFinished, fromHunks, hasCheckpoints, history, largeFiles, load, loadLargeHere,
   loaded, loadedAt, loading, loadMenus, panelTurns, refs, requestDiffScope, retainDisplayedDiff, scope, scopeLabel, selectDiffBase,
   selectionFallback, totals, tree, turnId, validateDiffSelection, wrapLines,
@@ -227,6 +227,7 @@ export function DiffPanel(props: { width: number }) {
     if (key) collapsed.update((map) => new Map(map).set(key, change(map.get(key) ?? { paths: new Map() })));
   };
   const view = useDiffFiles(files, {
+    place: displayedPlace,
     closed: isCollapsed,
     set: (path, closed) => changeCollapsed((current) => ({ ...current, paths: new Map(current.paths).set(path, closed) })),
   });
@@ -244,6 +245,7 @@ export function DiffPanel(props: { width: number }) {
     const path = target();
     if (key && path) view.reveal(path);
   });
+  cleanup(clearSelectedFile);
 
   const { mode: layoutMode, commands: layout } = diffLayout(diffEnvironment, minimumWidth, diffOffline);
   const { items: options, tree: treeCommand } = diffOptions({

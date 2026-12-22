@@ -1,6 +1,7 @@
 import { computed, Scroll, View } from "nsh";
 import { t } from "nsh/i18n";
 import { desktopText } from "../../i18n/locale";
+import { keptScroll } from "../../lib/scroll";
 import { currentEnvId, currentThreadId } from "../../store/selection";
 import { fileKind, type WorkspaceSubject } from "../../store/assets";
 import { DownloadButton, FilePreview } from "../thread/openFile";
@@ -20,7 +21,7 @@ import { Txt } from "../../ui/Txt";
 import { threadImageResolver } from "../thread/images";
 import { copyFeedback, copyText } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
-import { fileLineTarget, recentFiles } from "../../shared/panes";
+import { clearFileLine, fileLineTarget, recentFiles } from "../../shared/panes";
 import { compactPaths } from "../thread/paths";
 import { canOpenEditor, openInEditor, hasFileManager } from "./editors";
 import { fileLineNumbers, fileWrap, isMarkdown, markdownRendered, type FileDoc } from "./files";
@@ -204,6 +205,7 @@ export function FileBody(props: { path: string; doc: FileDoc }) {
 }
 
 function TextFileBody(props: { path: string; doc: FileDoc }) {
+  const place = () => JSON.stringify([currentEnvId(), currentThreadId(), props.path]);
   const ready = () => {
     const current = props.doc.view();
     return current?.error ? null : current;
@@ -228,35 +230,41 @@ function TextFileBody(props: { path: string; doc: FileDoc }) {
       >
         {(value) => (
           <>
-            <If
-              when={isMarkdown(props.path) && markdownRendered()}
-              else={
-                <CodeView
-                  testID="file-text"
-                  text={value().text}
-                  path={props.path}
-                  wrap={fileWrap()}
-                  lineNumbers={fileLineNumbers()}
-                  line={fileLineTarget(props.path)}
-                  onLinePress={(line) => props.doc.select(line, line)}
-                  onSelectionChange={(selection) => {
-                    if (!selection) return props.doc.clearSelection();
-                    const { anchor, head } = selection;
-                    if (anchor.line === head.line && anchor.column === head.column) return props.doc.clearSelection();
-                    const first = anchor.line <= head.line ? anchor : head;
-                    const last = anchor.line <= head.line ? head : anchor;
-                    const end = last.line > first.line && last.column === 0 ? last.line - 1 : last.line;
-                    props.doc.select(first.line, end);
-                  }}
-                />
-              }
-            >
-              <ResultPane scope={JSON.stringify([currentEnvId(), currentThreadId(), props.path])} copier={copyFeedback}>
-                <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 flex-1" contentClass="px-5 py-4" testID="file-markdown">
-                  <Markdown windowed text={value().text} resolveImage={threadImageResolver(currentEnvId(), currentThreadId(), props.path.split("/").slice(0, -1).join("/"))} />
-                </Scroll>
-              </ResultPane>
-            </If>
+            <Each of={[place()]} key={(key) => key}>
+              {(key) => (
+                <If
+                  when={isMarkdown(props.path) && markdownRendered()}
+                  else={
+                    <CodeView
+                      testID="file-text"
+                      text={value().text}
+                      path={props.path}
+                      place={key()}
+                      wrap={fileWrap()}
+                      lineNumbers={fileLineNumbers()}
+                      line={fileLineTarget(props.path)}
+                      onLineShown={() => clearFileLine(props.path)}
+                      onLinePress={(line) => props.doc.select(line, line)}
+                      onSelectionChange={(selection) => {
+                        if (!selection) return props.doc.clearSelection();
+                        const { anchor, head } = selection;
+                        if (anchor.line === head.line && anchor.column === head.column) return props.doc.clearSelection();
+                        const first = anchor.line <= head.line ? anchor : head;
+                        const last = anchor.line <= head.line ? head : anchor;
+                        const end = last.line > first.line && last.column === 0 ? last.line - 1 : last.line;
+                        props.doc.select(first.line, end);
+                      }}
+                    />
+                  }
+                >
+                  <ResultPane scope={key()} copier={copyFeedback}>
+                    <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 flex-1" contentClass="px-5 py-4" testID="file-markdown" {...keptScroll(() => `preview:${key()}`)}>
+                      <Markdown windowed text={value().text} resolveImage={threadImageResolver(currentEnvId(), currentThreadId(), props.path.split("/").slice(0, -1).join("/"))} />
+                    </Scroll>
+                  </ResultPane>
+                </If>
+              )}
+            </Each>
             <If when={value().truncated}>
               <View class="shrink-0 border-t border-line-1 px-3 py-2">
                 <Txt size="small" tone="4">

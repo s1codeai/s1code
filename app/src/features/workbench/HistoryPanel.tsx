@@ -1,7 +1,8 @@
-import { computed, List, signal, View } from "nsh";
+import { computed, List, signal, View, type ListRef } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
 import { sustained, watch } from "../../lib/reactive";
+import { keptList } from "../../lib/scroll";
 import { copyFeedback } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
 import { openWorkbench } from "../../shared/panes";
@@ -343,6 +344,8 @@ export function HistoryPanel(props: { active: boolean }) {
     return page?.head ? page.commits.findIndex((item) => item.commit.sha === page.head) : -1;
   });
   const staleSince = () => failure() && loaded() ? loaded()?.at ?? null : null;
+  const list = signal<ListRef | null>(null);
+  const scrolled = keptList(list, () => view() ? `history:${owner()}` : null, () => view()?.commits.map((item) => item.commit.sha) ?? []);
   const chipsOf = (item: GitHistoryCommitView) => historyChips(item, view()?.branch ?? branch());
 
   return (
@@ -386,7 +389,9 @@ export function HistoryPanel(props: { active: boolean }) {
               estimatedItemSize={28}
               each={page().commits}
               keyExtractor={(item) => item.commit.sha}
+              ref={list.set}
               onScroll={(event) => {
+                if (props.active) scrolled();
                 const remaining = event.contentSize.height - event.offset.y - event.size.height;
                 if (props.active && remaining < 120 && more()?.key !== owner()) loadMore();
               }}

@@ -97,9 +97,9 @@ function ServerLinks(props: { feed: BrowserFeed }) {
   );
 }
 
-export function BrowserPages(props: { pages: BrowserPane[] }) {
+export function BrowserPages(props: { pages: BrowserPane[]; covered: boolean }) {
   const width = signal(540);
-  const shown = () => paneFor(activeWorkbenchPane())?.id;
+  const shown = () => props.covered ? undefined : paneFor(activeWorkbenchPane())?.id;
   return (
     <View class="min-h-0 w-full flex-1" classList={{ hidden: !shown() }} onLayout={({ bounds }) => { if (shown()) width.set(bounds.size.width); }}>
       <Each of={props.pages} key={paneViewKey}>

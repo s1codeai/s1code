@@ -192,11 +192,9 @@ export function Shell() {
         paddingRight: "env(safe-area-inset-right)",
       }}
     >
-      <If when={!settingsOpen()} else={<SettingsView />}>
-        <If when={welcomeVisible()} else={<Workspace />}>
-          <WelcomePage />
-        </If>
-      </If>
+      <If when={settingsOpen()}><SettingsView /></If>
+      <If when={!settingsOpen() && welcomeVisible()}><WelcomePage /></If>
+      <Workspace covered={settingsOpen() || welcomeVisible()} />
       <SearchPalette />
       <FloatingUpdate shown={floatingUpdates()} sidebarHidden={sidebarHidden()} />
       <WhatsNewHost />
@@ -216,20 +214,24 @@ export function Shell() {
   );
 }
 
-function Workspace() {
+function Workspace(props: { covered: boolean }) {
   const picker = createPickerPanel();
   const pointer = signal<((point: Point) => void) | null>(null);
   const modifier = signal(false);
   watch(currentThreadId, () => picker.set(null));
   watch(forgePage, () => picker.set(null));
+  watch(() => props.covered, () => {
+    picker.set(null);
+    modifier.set(false);
+  });
   return <MainPickerPanel.Provider value={picker}>
     <HoverPointer.Provider value={pointer}>
-      <ShortcutModifier.Provider value={modifier}><WorkspaceLayout /></ShortcutModifier.Provider>
+      <ShortcutModifier.Provider value={modifier}><WorkspaceLayout covered={props.covered} /></ShortcutModifier.Provider>
     </HoverPointer.Provider>
   </MainPickerPanel.Provider>;
 }
 
-function WorkspaceLayout() {
+function WorkspaceLayout(props: { covered: boolean }) {
   const pointer = HoverPointer();
   const modifier = ShortcutModifier();
   const tracking = () => trackingResultPointer() || pointer?.() || mainFeed.thread()?.busy || sideFeed.thread()?.busy;
@@ -241,7 +243,7 @@ function WorkspaceLayout() {
     pointer?.()?.(event.pagePosition);
   };
   return (
-    <View testID="shell" class="flex-1 flex-row bg-background" {...ownInput}
+    <View testID="shell" class="flex-1 flex-row bg-background" classList={{ hidden: props.covered }} {...ownInput}
       onTouchStart={() => { ownInput.onTouchStart(); dismissReviewConfirmationOnPointer(); dismissResult(); }}
       onMouseMove={tracking() ? move : undefined}
       onMouseLeave={(event) => { clearResultPointer(); reset(); pointer?.()?.(event.pagePosition); }}
@@ -255,15 +257,15 @@ function WorkspaceLayout() {
         visible={!isNarrow() && !sidebarCollapsed()}
         onResize={setSidebarWidth}
         lead={
-          <If when={!isNarrow()}>
+          <If when={!isNarrow() && !props.covered}>
             <View class="h-full w-full">
               <Sidebar />
             </View>
           </If>
         }
-        rest={<WorkspaceContent />}
+        rest={<WorkspaceContent covered={props.covered} />}
       />
-      <If when={isNarrow()}>
+      <If when={isNarrow() && !props.covered}>
         <Sheet open={drawerOpen()} side="left" label={t("top.openSidebar")} testID="drawer" onOpenChange={setDrawerOpen}>
           <Sidebar />
         </Sheet>
@@ -272,13 +274,14 @@ function WorkspaceLayout() {
   );
 }
 
-function WorkspaceContent() {
-  return <If when={forgePage()} else={<Content />}>
-    {(page) => <ReviewPage scope={page()} />}
-  </If>;
+function WorkspaceContent(props: { covered: boolean }) {
+  return <>
+    <If when={props.covered ? null : forgePage()}>{(page) => <ReviewPage scope={page()} />}</If>
+    <Content covered={props.covered || !!forgePage()} />
+  </>;
 }
 
-function Content() {
+function Content(props: { covered: boolean }) {
   const width = signal(0);
   const wide = () => isWide() && (!width() || width() >= workbenchMinWidth + 361);
   const overlay = computed(() => {
@@ -295,7 +298,8 @@ function Content() {
     return { owner, browser: kind === "browser" || kind === "render" };
   });
   return (
-    <View testID="split-area" class="relative h-full min-w-0 flex-1 flex-row" onLayout={({ bounds }) => width.set(bounds.size.width)}>
+    <View testID="split-area" class="relative h-full min-w-0 flex-1 flex-row" classList={{ hidden: props.covered }}
+      onLayout={({ bounds }) => { if (!props.covered) width.set(bounds.size.width); }}>
       <Split
         size={workbenchWidthValue(opening()?.browser)}
         minSize={workbenchMinWidth}
@@ -305,18 +309,18 @@ function Content() {
         secondVisible={workbenchOpen()}
         overlaySecond={overlay()}
         maximizeSecond={maximized()}
-        first={<Main covered={!!overlay()} />}
+        first={<If when={!props.covered}><Main covered={!!overlay()} /></If>}
         onResize={setWorkbenchWidth}
         second={
           <If when={workbenchOpen() || pages().length > 0}>
             <View class="h-full w-full flex-col" classList={{ "border-l border-line-1": overlay() === "edge" }} testID="workbench-pane">
-              <If when={workbenchOpen()}><Workbench overlay={!!overlay()} /></If>
-              <BrowserPages pages={pages()} />
+              <If when={workbenchOpen() && !props.covered}><Workbench overlay={!!overlay()} /></If>
+              <BrowserPages pages={pages()} covered={props.covered} />
             </View>
           </If>
         }
       />
-      <If when={maximized() || overlay() === "full"}><NoticeHost /></If>
+      <If when={!props.covered && (maximized() || overlay() === "full")}><NoticeHost /></If>
     </View>
   );
 }
