@@ -1,77 +1,116 @@
-import { computed, View } from "nsh";
-import { t } from "nsh/i18n";
+import { computed } from "nsh";
 import { snapshotResource } from "../../lib/snapshot";
-import { task } from "../../lib/reactive";
-import { issueComment, issueSetReaction, issueUpdate, loadIssueCandidates, loadIssueTimeline, recentTimeline } from "../../store/forge";
-import type { ForgeTargetView, IssueUpdateView } from "../../store/types";
-import { Kbd } from "../../ui/Kbd";
-import { IconButton } from "../../ui/IconButton";
-import { Txt } from "../../ui/Txt";
-import { Spinner } from "../../ui/motion";
-import { forgeWritable, reviewWrite } from "./writes";
+import { task, watch } from "../../lib/reactive";
+import { issueComment, issueSetReaction, issueSetState, issueUpdate, loadIssueCandidates, loadIssueTimeline, previewPullRequestReactions, recentTimeline } from "../../store/forge";
+import type { ForgeReactionView, ForgeTargetView, IssueCommentView, IssueDetailView, IssueStateView, IssueUpdateView, SetReactionView } from "../../store/types";
+import { pressedSlot } from "../../ui/failure";
+import { dropRowOverride, forgeRowIdentity, setIssueOverride } from "./listState";
+import { useOptimistic } from "./optimistic";
+import { sendingComment } from "./PullRequestReview";
 import { issueDraft, setIssueDraft } from "./reviewDrafts";
-import { labelCandidate, ReviewInput } from "./ReviewFields";
-import { fieldFocus } from "../../ui/styles";
+import { labelCandidate } from "./ReviewFields";
+import { forgeWritable, reviewWrite } from "./writes";
 
-export function useIssueWrites(target: () => ForgeTargetView | undefined, readKey: () => string | null, allow: () => boolean, refresh: () => void) {
-  const timeline = snapshotResource(computed(() => target() ? readKey() : null), recentTimeline, (key) => {
-    const value = target();
-    if (!value) throw new Error("Missing issue target");
-    return loadIssueTimeline(value, key);
-  });
-  const allowed = () => {
-    const value = target();
-    return Boolean(value && readKey() && allow() && forgeWritable(value.envId));
+type Change =
+  | { kind: "update"; change: IssueUpdateView }
+  | { kind: "state"; state: IssueStateView }
+  | { kind: "reaction"; change: SetReactionView }
+  | { kind: "comment"; body: string; at: string; known: ReadonlySet<string> };
+
+type Reading = { detail: () => IssueDetailView | undefined; loading: () => boolean; failed: () => boolean; refetch: () => void };
+
+export function useIssueWrites(options: {
+  target: () => ForgeTargetView; url: () => string; scope: () => string; readKey: () => string | null; allow: () => boolean;
+  reading: Reading; onChanged: () => void;
+}) {
+  const { reading } = options;
+  const timeline = snapshotResource(options.readKey, recentTimeline, (key) => loadIssueTimeline(options.target(), key));
+  const abilities = () => timeline()?.value;
+  const viewer = () => abilities()?.viewer ?? undefined;
+  const allowed = () => Boolean(options.readKey() && options.allow() && forgeWritable(options.target().envId));
+  const refresh = () => {
+    reading.refetch();
+    timeline.refetch();
   };
-  const write = async (run: (target: ForgeTargetView) => ReturnType<typeof issueUpdate>) => {
-    const value = target();
-    if (!value || !allowed()) return false;
-    const ok = await reviewWrite(() => run(value));
-    if (ok) refresh();
+  const local = useOptimistic<Change>();
+  watch(() => [reading.loading(), timeline.loading(), reading.failed(), timeline.error()] as const,
+    ([loading, timelineLoading, failed, timelineError]) => local.settle(() => !loading && !timelineLoading && !failed && !timelineError));
+  const write = async (run: (target: ForgeTargetView) => ReturnType<typeof issueUpdate>, slot = pressedSlot()) => {
+    if (!allowed()) return false;
+    const ok = await reviewWrite(() => run(options.target()), undefined, slot);
+    if (ok) {
+      refresh();
+      options.onChanged();
+    }
     return ok;
   };
+  const reactionsOf = (reactions: ForgeReactionView[], id?: string) => local.changes().reduce((found, change) =>
+    change.kind === "reaction" && (change.change.subjectId ?? undefined) === id ? previewPullRequestReactions(found, change.change, viewer()) : found, reactions);
+  const detail = computed((): IssueDetailView | undefined => {
+    const read = reading.detail();
+    if (!read) return undefined;
+    const shown = { ...read };
+    for (const change of local.changes()) {
+      if (change.kind === "state") shown.state = change.state;
+      if (change.kind !== "update") continue;
+      const { title, body, labels, assignees } = change.change;
+      Object.assign(shown, { title: title ?? shown.title, body: body ?? shown.body, labels: labels ?? shown.labels, assignees: assignees ?? shown.assignees });
+    }
+    return shown;
+  });
+  const avatars = computed(() => new Map([...reading.detail()?.avatars ?? [], ...abilities()?.avatars ?? []].map(({ login, url }) => [login.toLowerCase(), url])));
+  const comments = (read: IssueCommentView[]): IssueCommentView[] => {
+    const sending = local.changes().flatMap((change): IssueCommentView[] => {
+      if (change.kind !== "comment") return [];
+      const arrived = read.some((comment) => !change.known.has(comment.id) && comment.author === viewer() && comment.body === change.body);
+      return arrived ? [] : [{ id: sendingComment, author: viewer() ?? null, body: change.body, createdAt: change.at, reactions: [] }];
+    });
+    return [...read.map((comment) => ({ ...comment, reactions: reactionsOf(comment.reactions, comment.id) })), ...sending];
+  };
+  const setState = async (state: IssueStateView, after?: Promise<boolean>) => {
+    const url = options.url();
+    const slot = pressedSlot();
+    setIssueOverride(url, state);
+    const ok = await local.run({ kind: "state", state }, async () => (!after || await after) && write((target) => issueSetState(target, { state: state.name }), slot));
+    if (!ok) dropRowOverride(forgeRowIdentity(url));
+  };
+  const canSetState = () => allowed() && reading.detail()?.canSetState === true;
+  const nextState = () => {
+    const value = detail();
+    if (!value || !canSetState()) return undefined;
+    const states = value.states.filter((state) => state.category !== value.state.category);
+    return states.find((state) => state.name === "Completed") ?? states[0];
+  };
+  const sendComment = task(async (move: boolean) => {
+    const scope = options.scope();
+    const original = issueDraft(scope);
+    const body = original.trim();
+    if (!body || !allowed()) return;
+    setIssueDraft(scope, "");
+    const slot = pressedSlot();
+    const state = move ? nextState() : undefined;
+    const known = new Set(reading.detail()?.comments.map(({ id }) => id));
+    const posting = local.run({ kind: "comment", body, at: new Date().toISOString(), known }, () => write((target) => issueComment(target, { body }), slot));
+    if (state) void setState(state, posting);
+    if (!await posting && !issueDraft(scope)) setIssueDraft(scope, original);
+  });
+  const candidates = async (query: string) => loadIssueCandidates(options.target(), query);
   return {
-    allowed,
-    timeline,
-    update: (change: IssueUpdateView) => write((value) => issueUpdate(value, change)),
-    comment: (body: string) => write((value) => issueComment(value, { body })),
-    react: (change: Parameters<typeof issueSetReaction>[1]) => write((value) => issueSetReaction(value, change)),
+    allowed, viewer, detail, comments, reactionsOf, setState, canSetState, nextState, refresh, sendComment,
+    timeline: abilities, timelineLoading: timeline.loading, timelineFailed: () => Boolean(timeline.error()),
+    avatarOf: (login?: string | null) => login ? avatars().get(login.toLowerCase()) : undefined,
+    can: (ability: "canEdit" | "canLabel" | "canAssign" | "canComment") => allowed() && abilities()?.[ability] === true,
+    update: (change: IssueUpdateView) => local.run({ kind: "update", change }, () => write((target) => issueUpdate(target, change))),
+    react: (change: SetReactionView) => local.run({ kind: "reaction", change }, () => write((target) => issueSetReaction(target, change))),
     labels: async (query: string) => {
-      const value = target();
-      if (!value) return { values: [] };
-      const reply = await loadIssueCandidates(value, query);
+      const reply = await candidates(query);
       return { error: reply.error, values: reply.value?.labels.map(labelCandidate) ?? [] };
     },
     people: async (query: string) => {
-      const value = target();
-      if (!value) return { values: [] };
-      const reply = await loadIssueCandidates(value, query);
+      const reply = await candidates(query);
       return { error: reply.error, values: reply.value?.people.map((person) => ({ value: person.login, detail: person.name ?? undefined })) ?? [] };
     },
   };
 }
 
 export type IssueWrites = ReturnType<typeof useIssueWrites>;
-
-export function IssueComposer(props: { scope: string; writes: IssueWrites }) {
-  const body = () => issueDraft(props.scope);
-  const submit = task(async () => {
-    const key = props.scope;
-    const original = body();
-    if (!original.trim() || !await props.writes.comment(original.trim())) return;
-    if (issueDraft(key) === original) setIssueDraft(key, "");
-  });
-  return <View class="shrink-0 px-4 pb-3 pt-1" testID="issue-comment-composer">
-    <View class={`min-w-0 gap-1 rounded-(--radius-box) border border-line-2 bg-raised p-1.5 ${fieldFocus}`}>
-      <ReviewInput label={t("review.leaveComment")} value={body()} testID="issue-comment-input" bare
-        disabled={submit.busy()} onEdit={(text) => setIssueDraft(props.scope, text)} submit={() => void submit()} />
-      <View class="flex-row items-center justify-end gap-1">
-        <If when={submit.busy()} else={<Kbd keys="mod+enter" />}>
-          <Spinner /><Txt size="small" tone="3">{t("forge.postingIssue")}</Txt>
-        </If>
-        <IconButton variant="solid" size={24} icon="arrow-up" label={submit.busy() ? t("forge.postingIssue") : t("review.postComment")}
-          disabled={submit.busy() || !body().trim()} testID="issue-comment-submit" onPress={() => void submit()} />
-      </View>
-    </View>
-  </View>;
-}

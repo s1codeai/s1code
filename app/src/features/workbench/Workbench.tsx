@@ -146,7 +146,7 @@ function tabTone(pane: WorkbenchPane) {
 }
 
 function tabTip(pane: WorkbenchPane) {
-  if (pane.kind === "browser") return browserPage(pane)?.url || t("browser.title");
+  if (pane.kind === "browser") return browserPage(pane).file || browserPage(pane).url || t("browser.title");
   if (pane.kind === "pr" || pane.kind === "issue") return pane.url;
   return filePane(pane)?.path ?? (chatPane(pane) ? describePane(pane).label : undefined);
 }

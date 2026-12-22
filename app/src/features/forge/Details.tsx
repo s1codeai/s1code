@@ -4,15 +4,15 @@ import { loadForgeIssue, loadForgeIssueComments, loadForgePullRequest } from "..
 import { currentThread, openThread, startNewThreadFromIssue } from "../../store/selection";
 import { allThreadsOf, canManageLinks, threadOf, workspacesIn } from "../../store/session";
 import { linkPullRequest } from "../../store/threads";
-import type { ForgeTargetView, PullRequestCheckoutMode } from "../../store/types";
+import type { ForgeTargetView, IssueStateView, PullRequestCheckoutMode } from "../../store/types";
 import { task } from "../../lib/reactive";
 import { addToComposer, openReviewDraft } from "./handoff";
 import { reportAsync } from "../../shared/feedback";
 import { Button } from "../../ui/Button";
-import { Menu, MenuItem, MenuTrigger, SubMenu } from "../../ui/Menu";
+import { Menu, MenuItem, MenuSeparator, MenuTrigger, SubMenu } from "../../ui/Menu";
 import { canOpenPullRequestThread, openPullRequestThread } from "../newthread/PullRequestThreadDialog";
 import { IssueDetail } from "./IssueDetail";
-import { IssueLinkButton, IssueLinkMenu, LinkedThreadsButton, useLinkedForgeThreads } from "./LinkedThreads";
+import { IssueLinkMenu, LinkedThreadsButton, OpenLinkedChat, useLinkedForgeThreads } from "./LinkedThreads";
 import { useThreadPullRequestActions } from "./PullRequestActions";
 import { PullRequestDetail } from "./PullRequestDetail";
 import { reviewEntryKey, type ReviewEntry } from "./targets";
@@ -42,16 +42,11 @@ export function ForgeDetail(props: {
     const pr = thread?.pullRequests.find((item) => item.url === match?.link.url);
     return thread && pr ? { thread, pr } : undefined;
   };
-  const linkTarget = () => {
-    const thread = currentThread();
-    return thread && sameRepository(thread, props.entry.target) && canManageLinks(thread) && !editablePR() ? thread : undefined;
-  };
   const candidates = computed(() => allThreadsOf(props.entry.target).filter(canManageLinks));
   const linkable = computed(() => {
     const url = props.entry.url.toLowerCase();
     return candidates().filter((thread) => !thread.pullRequests.some((pr) => pr.url.toLowerCase() === url));
   });
-  const itemThread = () => counterpart()?.thread ?? linkTarget();
   const link = task(async (thread: NonNullable<ReturnType<typeof currentThread>>) => {
     if (canManageLinks(thread)) await reportAsync(linkPullRequest(thread, props.entry.url));
   });
@@ -69,15 +64,21 @@ export function ForgeDetail(props: {
       status: status.dirtyFiles ? t("forge.checkoutDirty") : t("forge.checkoutClean"),
     }) : t("forge.checkoutLocalDetail");
   };
-  const checkout = () => (
-    <If when={canOpenPullRequestThread(project())}>
+  const checkoutChoices = () => <>
+    <MenuItem compact label={t("forge.checkoutWorktree")} description={t("forge.checkoutWorktreeDetail")} icon="branch" testID="forge-checkout-worktree" onSelect={() => openCheckout("worktree")} />
+    <MenuItem compact label={t("forge.checkoutLocal")} description={localCheckout()} icon="folder" testID="forge-checkout-local" onSelect={() => openCheckout("local")} />
+  </>;
+  const checkout = {
+    button: () => <If when={canOpenPullRequestThread(project())}>
       <Menu label={t("forge.checkout")} align="end" wide
         trigger={<MenuTrigger variant="control" icon="branch" label={t("forge.checkout")} testID="forge-start-thread" />}>
-        <MenuItem compact label={t("forge.checkoutWorktree")} description={t("forge.checkoutWorktreeDetail")} icon="branch" testID="forge-checkout-worktree" onSelect={() => openCheckout("worktree")} />
-        <MenuItem compact label={t("forge.checkoutLocal")} description={localCheckout()} icon="folder" testID="forge-checkout-local" onSelect={() => openCheckout("local")} />
+        {checkoutChoices()}
       </Menu>
-    </If>
-  );
+    </If>,
+    menu: () => <If when={canOpenPullRequestThread(project())}>
+      <SubMenu label={t("forge.checkout")} testID="forge-start-thread">{checkoutChoices()}</SubMenu>
+    </If>,
+  };
 
   const handoff = (message: string) => {
     const thread = currentThread();
@@ -105,7 +106,7 @@ export function ForgeDetail(props: {
         onChanged: props.onChanged,
       }, state))}
       slots={{
-        actions: threadCount, afterPrimary: checkout,
+        actions: threadCount, checkout,
         linkMenu: () => <If when={!editablePR() && linkable().length}>
           <SubMenu label={t("review.linkToThread")} icon="pull-request" testID="pr-link-thread">
             <Each of={linkable()} key={(thread) => thread.threadId}>
@@ -116,30 +117,41 @@ export function ForgeDetail(props: {
       }} />
   );
 
+  const startWork = () => {
+    const workspace = project();
+    if (workspace) startNewThreadFromIssue(workspace, props.entry.url);
+  };
+  const issue = () => {
+    const chats = computed(() => linked().filter((link) => threadOf(link.id, link.envId)?.archived === false));
+    const open = (state?: IssueStateView | null) => state?.category !== "closed";
+    const canStart = () => canOpenPullRequestThread(project());
+    return <IssueDetail target={props.entry.target} url={props.entry.url} title={props.entry.title} author={props.entry.row?.author ?? undefined}
+      createdAt={props.entry.row?.createdAt ?? undefined} state={props.entry.row?.issueState ?? undefined}
+      readKey={() => JSON.stringify([props.entry.target, props.entry.row?.updatedAt])} read={(key) => loadForgeIssue(props.entry.target, key)}
+      loadOlder={(cursor) => loadForgeIssueComments(props.entry.target, cursor)} writable={forgeWritable(props.entry.target.envId)}
+      onChanged={props.onChanged} onPullRequest={(pr) => props.onPullRequestLink(pr.url, pr.title, props.entry.target)}
+      slots={{
+        primary: (detail) => <View class="shrink-0 pl-1">
+          <If when={chats().length} else={<If when={canStart() && open(detail?.state ?? props.entry.row?.issueState)}>
+            <Button size="small" variant="solid" icon="new-chat" label={t("review.startWork")} testID="forge-start-thread" onPress={startWork} />
+          </If>}>
+            <OpenLinkedChat linked={chats()} url={props.entry.url} quiet={!open(detail?.state ?? props.entry.row?.issueState)} />
+          </If>
+        </View>,
+        menu: () => <>
+          <If when={canStart() && chats().length || candidates().length}><MenuSeparator /></If>
+          <If when={canStart() && chats().length}>
+            <MenuItem label={t("review.startAnother")} testID="forge-start-another" onSelect={startWork} />
+          </If>
+          <IssueLinkMenu url={props.entry.url} candidates={candidates()} />
+        </>,
+      }} />;
+  };
+
   return (
     <View class="min-h-0 min-w-0 flex-1" testID="forge-detail">
       <If when={props.entry.kind === "pullRequests"} else={
-        <IssueDetail target={props.entry.target} envId={props.entry.target.envId} reference={t("forge.crumb", { repository: props.entry.target.repository, key: t("pr.number", { number: props.entry.target.number }) })}
-          title={props.entry.title} url={props.entry.url} updatedAt={props.entry.row?.updatedAt ?? undefined}
-          readKey={() => JSON.stringify([props.entry.target, props.entry.row?.updatedAt])} read={(key) => loadForgeIssue(props.entry.target, key)}
-          loadOlder={(cursor) => loadForgeIssueComments(props.entry.target, cursor)} writable={forgeWritable(props.entry.target.envId)}
-          onStateChanged={props.onChanged}
-          onPullRequest={(pr) => props.onPullRequestLink(pr.url, pr.title, props.entry.target)}
-          slots={{ actions: () =>
-            <>
-              {threadCount()}
-              <If when={itemThread()} else={<IssueLinkMenu url={props.entry.url}
-                candidates={candidates()} />}>
-                {(thread) => <IssueLinkButton thread={thread()} url={props.entry.url} />}
-              </If>
-              <If when={canOpenPullRequestThread(project())}>
-                <Button label={t("forge.startThread")} icon="new-chat" size="small" testID="forge-start-thread" onPress={() => {
-                  const target = project();
-                  if (target) startNewThreadFromIssue(target, props.entry.url);
-                }} />
-              </If>
-            </>,
-          }} />
+        issue()
       }>
         <If when={editablePR()} else={pullRequest()}>
           {(target) => pullRequest(target())}

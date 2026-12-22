@@ -3,7 +3,7 @@ use crate::forge::issues::Connection;
 use serde::Deserialize;
 
 const QUERY:&str=reaction_document!("query IssueTimeline($owner:String!,$name:String!,$number:Int!){
- viewer { login }
+ viewer { login avatarUrl }
  repository(owner:$owner,name:$name) {
    viewerPermission
    issue(number:$number) {
@@ -11,14 +11,14 @@ const QUERY:&str=reaction_document!("query IssueTimeline($owner:String!,$name:St
      ...ReviewReactions
      timelineItems(last:100,itemTypes:[CLOSED_EVENT REOPENED_EVENT LABELED_EVENT UNLABELED_EVENT ASSIGNED_EVENT UNASSIGNED_EVENT RENAMED_TITLE_EVENT CROSS_REFERENCED_EVENT]){
        nodes { __typename
-         ... on ClosedEvent { id createdAt actor{login} }
-         ... on ReopenedEvent { id createdAt actor{login} }
-         ... on LabeledEvent { id createdAt actor{login} label{name} }
-         ... on UnlabeledEvent { id createdAt actor{login} label{name} }
-         ... on AssignedEvent { id createdAt actor{login} assignee{ ... on User{login} ... on Bot{login} } }
-         ... on UnassignedEvent { id createdAt actor{login} assignee{ ... on User{login} ... on Bot{login} } }
-         ... on RenamedTitleEvent { id createdAt actor{login} currentTitle }
-         ... on CrossReferencedEvent { id createdAt actor{login} source { ... on PullRequest {title url} ... on Issue {title url} } }
+         ... on ClosedEvent { id createdAt actor{login avatarUrl} }
+         ... on ReopenedEvent { id createdAt actor{login avatarUrl} }
+         ... on LabeledEvent { id createdAt actor{login avatarUrl} label{name} }
+         ... on UnlabeledEvent { id createdAt actor{login avatarUrl} label{name} }
+         ... on AssignedEvent { id createdAt actor{login avatarUrl} assignee{ ... on User{login} ... on Bot{login} } }
+         ... on UnassignedEvent { id createdAt actor{login avatarUrl} assignee{ ... on User{login} ... on Bot{login} } }
+         ... on RenamedTitleEvent { id createdAt actor{login avatarUrl} currentTitle }
+         ... on CrossReferencedEvent { id createdAt actor{login avatarUrl} source { ... on PullRequest {title url} ... on Issue {title url} } }
        }
      }
    }
@@ -46,8 +46,16 @@ struct Timeline {
     timeline_items: Connection<Event>,
 }
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Actor {
     login: String,
+    avatar_url: Option<String>,
+}
+
+impl Actor {
+    fn avatar(&self) -> Option<(String, String)> {
+        Some((self.login.clone(), self.avatar_url.clone()?))
+    }
 }
 #[derive(Deserialize)]
 struct Label {
@@ -118,9 +126,15 @@ impl Engine {
             data.viewer_permission.as_deref(),
             Some("ADMIN" | "MAINTAIN" | "WRITE" | "TRIAGE")
         );
-        let events = issue
-            .timeline_items
-            .nodes()
+        let items: Vec<_> = issue.timeline_items.nodes().collect();
+        let avatars = answer
+            .viewer
+            .iter()
+            .chain(items.iter().filter_map(|event| event.actor.as_ref()))
+            .filter_map(Actor::avatar)
+            .collect();
+        let events = items
+            .into_iter()
             .map(Event::decode)
             .collect::<Result<_, _>>()
             .map_err(failure)?;
@@ -132,6 +146,7 @@ impl Engine {
             can_label: triage,
             can_assign: triage,
             can_comment: !issue.locked || triage,
+            avatars,
         })
     }
 }

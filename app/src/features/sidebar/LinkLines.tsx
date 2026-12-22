@@ -10,7 +10,8 @@ import type { Tone } from "../../ui/styles";
 import { Txt } from "../../ui/Txt";
 import { issueStatus } from "../forge/IssueStatus";
 import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequests";
-import { issueStateName, useIssueDetail } from "../workbench/IssuePanel";
+import { issueStateName } from "../forge/IssueStatus";
+import { useIssueDetail } from "../workbench/IssuePanel";
 import { checksStateLabel, pullRequestFocus, reviewDecisionLabels } from "../workbench/pullRequestStatus";
 import { threadPullRequests } from "./gitHint";
 

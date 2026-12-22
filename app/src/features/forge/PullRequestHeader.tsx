@@ -1,10 +1,10 @@
-import { openUrl, View } from "nsh";
+import { View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { copyFeedback } from "../../shared/feedback";
 import type { ForgeTargetView, PullRequestPanelView } from "../../store/types";
 import { Avatar } from "../../ui/Avatar";
 import { Icon } from "../../ui/Icon";
-import { Pop, Swap } from "../../ui/motion";
+import { Pop } from "../../ui/motion";
 import { Pressable } from "../../ui/Pressable";
 import { SkeletonBar } from "../../ui/Skeleton";
 import { Tip } from "../../ui/Tip";
@@ -13,26 +13,8 @@ import { prState, pullRequestIcon, pullRequestTone } from "../thread/PullRequest
 import { ageOf } from "./PullRequestContent";
 import type { DetailProps } from "./PullRequestDetail";
 import type { PullRequestReview } from "./PullRequestReview";
+import { ForgeReference, StatusPill } from "./StatusPill";
 import { ReviewEdit } from "./ReviewFields";
-
-const pillLook: Record<ReturnType<typeof pullRequestTone>, string> = {
-  success: "bg-success/12",
-  destructive: "bg-destructive/12",
-  merged: "bg-merged/12",
-  "3": "bg-surface-3",
-};
-
-function StatePill(props: { state: NonNullable<DetailProps["snapshot"]> | PullRequestPanelView }) {
-  const tone = () => pullRequestTone(props.state);
-  return (
-    <Swap value={prState(props.state)}>
-      <View testID="pr-state" class={`h-[22px] flex-row items-center gap-1 rounded-full pl-1.5 pr-2 ${pillLook[tone()]}`}>
-        <Icon name={pullRequestIcon(props.state)} size={14} tone={tone()} />
-        <Txt size="small" weight="medium" tone={tone() === "3" ? "2" : tone()}>{prState(props.state)}</Txt>
-      </View>
-    </Swap>
-  );
-}
 
 function BranchName(props: { name: string; testID: string }) {
   const feedback = copyFeedback();
@@ -57,7 +39,7 @@ function BranchName(props: { name: string; testID: string }) {
 
 export function PullRequestHeader(props: {
   target: ForgeTargetView; url: string; title: string; author?: string; updatedAt?: string; loading: boolean;
-  panel?: PullRequestPanelView; snapshot?: DetailProps["snapshot"]; review: PullRequestReview;
+  panel?: PullRequestPanelView; snapshot?: DetailProps["snapshot"]; review: PullRequestReview; action?: JSX.Element;
 }) {
   const state = () => props.panel ?? props.snapshot;
   const author = () => props.panel?.author ?? props.author;
@@ -65,14 +47,11 @@ export function PullRequestHeader(props: {
   return (
     <View class="gap-2.5">
       <View class="h-[22px] min-w-0 flex-row items-center gap-2">
-        <If when={state()?.state ? state() : undefined}>{(value) => <StatePill state={value()} />}</If>
-        <Pressable shape="link" opensUrl label={t("pr.openOnGitHub")} testID="pr-open-web"
-          tooltip={<Tip label={t("pr.openOnGitHub")} detail={props.target.repository} />} onPress={() => void openUrl(props.url)}>
-          <View class="min-w-0 shrink flex-row items-center gap-1.5">
-            <Txt size="small" tone="3" hoverTone="2" lines={1} shrink>{props.target.repository}</Txt>
-            <Txt size="small" weight="medium" tone="2" tabular>{t("pr.number", { number: props.target.number })}</Txt>
-          </View>
-        </Pressable>
+        <If when={state()?.state ? state() : undefined}>
+          {(value) => <StatusPill testID="pr-state" icon={pullRequestIcon(value())} tone={pullRequestTone(value())} label={prState(value())} />}
+        </If>
+        <ForgeReference url={props.url} repository={props.target.repository} number={t("pr.number", { number: props.target.number })} testID="pr-open-web" />
+        <If when={props.action}><View class="min-w-0 flex-1" /><View class="shrink-0">{props.action}</View></If>
       </View>
       <ReviewEdit label={t("review.editTitle")} value={props.title} testID="pr-title-input" scope={review.scope()} hoverEdit
         allowed={review.writable() && props.panel?.permissions?.canEdit === true} save={(value) => review.update({ title: value.trim() })}>

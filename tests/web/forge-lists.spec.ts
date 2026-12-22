@@ -3,7 +3,7 @@ import { openSeededThread, seededThread, selectSeededThread } from "./checkout";
 import { call } from "./daemon";
 import { clickAndWaitForHistory } from "./scenarios";
 
-test("Review shows checks, opens peer tabs, and renders a paged PR diff", async ({ page, baseURL }) => {
+test("Review shows checks, follows links between items, and renders a paged PR diff", async ({ page, baseURL }) => {
   const env = await call<{ projects: { project_id: string; name: string }[] }>(baseURL ?? "", "env.subscribe");
   const project = env.result?.projects.find(({ name }) => name === "repo");
   if (!project) throw new Error("missing workspace");
@@ -11,7 +11,7 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   const repository = { project_id: project.project_id, project_name: project.name, host: "github.com", name: "example/repo" };
   const snapshots = ["Short checks list", "Long checks list", "Requested review", "Second other pull request"].map((title, index) => ({
     title, state: "open", is_draft: false, base_branch: "main", head_branch: "feature", updated_at: timestamp,
-    synced_at: timestamp, checks_state: "passing", head_sha: "a".repeat(40),
+    synced_at: timestamp, checks_state: index < 2 ? "failing" : "passing", head_sha: "a".repeat(40),
     author: { login: index === 0 ? "viewer" : "contributor" },
   }));
   const longTitle = `Long checks list: ${"verification across the detail panel ".repeat(4)}`.slice(0, 120);
@@ -185,15 +185,16 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   const palette = page.getByTestId("search-dialog");
   await palette.getByPlaceholder("Search chats, workspaces and actions…").fill("Pull requests");
   await palette.getByText("Pull requests", { exact: true }).click();
-  await expect(page.getByTestId("forge-group-authored")).toHaveText(/Authored\s*1/);
-  await expect(page.getByTestId("forge-group-reviewRequested")).toHaveText(/Review requested\s*1/);
+  await expect(page.getByTestId("forge-group-needsMe")).toHaveText(/Needs me\s*2/);
+  await expect(page.getByTestId("forge-group-needsMe").getByTestId("forge-row-status")).toHaveText("Review requested");
   await expect(page.getByTestId("forge-group-others")).toHaveText(/Others\s*2/);
   await page.keyboard.press("ControlOrMeta+f");
   const search = page.getByTestId("forge-search").getByRole("textbox");
   await expect(search).toBeFocused();
   await search.fill("https://github.com/example/repo/pull/1");
   await search.press("Enter");
-  await expect(page.getByTestId("review-tab-pullRequests-1")).toBeVisible();
+  const detail = page.getByTestId("forge-detail");
+  await expect(detail.getByTestId("pr-title")).toHaveText("Short checks list");
   await expect(search).toHaveValue("");
   const popover = page.getByTestId("forge-checks-popover");
   const checkTrigger = (title: string) => page.getByTestId("forge-row")
@@ -206,7 +207,7 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   await expect(popover).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(popover).toHaveCount(0);
-  await checkTrigger("Long checks list").click();
+  await checkTrigger("Long checks list").hover();
   const last = popover.getByText("Check 8", { exact: true });
   await expect(last).toBeAttached();
   expect((await popover.boundingBox())!.height).toBeCloseTo(190, 0);
@@ -217,10 +218,11 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   await expect(popover).toHaveCount(0);
 
   await page.getByRole("button", { name: "Short checks list", exact: true }).click();
-  const detail = page.getByTestId("forge-detail");
   await detail.getByText("pull request", { exact: true }).click();
-  await expect(page.getByTestId("review-tab-pullRequests-1")).toBeVisible();
-  await expect(page.getByTestId("review-tab-pullRequests-2")).toBeVisible();
+  await expect(detail.getByTestId("pr-title")).toHaveAttribute("aria-label", longTitle);
+  await page.getByTestId("nav-back").click();
+  await expect(detail.getByTestId("pr-title")).toHaveText("Short checks list");
+  await page.getByTestId("nav-forward").click();
   await expect(detail.getByTestId("pr-title")).toHaveAttribute("aria-label", longTitle);
   const edit = detail.getByTestId("pr-title-input-edit");
   await expect(edit).toBeVisible();
@@ -233,10 +235,12 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   await expect(detail.getByText("Check 6", { exact: true })).toHaveCount(0);
   await detail.getByTestId("pr-checks-more").click();
   await expect(detail.getByText("Check 8", { exact: true })).toBeVisible();
-  await page.getByTestId("forge-toggle-detail").click();
-  await expect(detail).toHaveCount(0);
-  await page.getByTestId("forge-toggle-detail").click();
+  await detail.getByTestId("pr-panel-options").click();
+  await page.getByTestId("review-hide-list").click();
+  await expect(page.getByTestId("forge-search")).not.toBeVisible();
   await expect(detail.getByTestId("pr-title")).toHaveAttribute("aria-label", longTitle);
+  await page.getByTestId("review-back").click();
+  await expect(page.getByTestId("forge-search")).toBeVisible();
   await expect(detail.getByTestId("pr-review-activity")).toContainText(
     /viewer removed the review request for org\/team.*CI failed, then passed on rerun.*Update boundary test.*viewer requested review from org\/team/s,
   );
@@ -284,24 +288,16 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
     { expected_head_sha: "b".repeat(40), verdict: "comment", body: "Please clarify the parser change." },
   ]);
 
-  await page.getByTestId("review-tab-pullRequests-2").click({ button: "right" });
-  await page.getByText("Close others", { exact: true }).click();
-  await expect(page.getByTestId("review-tab-pullRequests-1")).toHaveCount(0);
-  await expect(detail.getByTestId("pr-tab-changes")).toBeVisible();
   await page.getByTestId("review-issues").click();
-  await expect(page.getByTestId("forge-page-issues").getByTestId("forge-host")).toBeVisible();
-  const issueRow = page.getByTestId("forge-row").filter({ hasText: issue.title });
-  await expect(issueRow.getByTestId("forge-label-color")).toHaveCSS("background-color", "rgb(204, 0, 0)");
-  await expect(issueRow.getByTestId("forge-comment-count")).toHaveText("1");
-  await issueRow.getByTestId("forge-assignees").hover();
-  await expect(page.getByTestId("hint-text")).toContainText("maintainer");
-  await page.getByRole("button", { name: issue.title, exact: true }).click();
+  const issueRow = page.getByTestId("forge-row").filter({ hasText: issue.title, visible: true });
+  await issueRow.getByText(issue.title, { exact: true }).hover();
+  await expect(page.getByText(/maintainer · 1 comment · bug/)).toBeVisible();
   await expect(detail.getByTestId("issue-description")).toHaveText("An issue to review.");
   await expect(detail.getByText("One observation", { exact: true })).toBeVisible();
   const initialReads = [...issueReads];
-  await page.getByTestId("forge-toggle-detail").click();
-  await expect(detail).toHaveCount(0);
-  await page.getByTestId("forge-toggle-detail").click();
+  await page.getByTestId("review-all").click();
+  await expect(page.getByTestId("forge-page-all").getByTestId("forge-row").filter({ visible: true })).toHaveCount(5);
+  await page.getByTestId("review-issues").click();
   await expect(detail.getByTestId("issue-description")).toHaveText("An issue to review.");
   await expect(detail.getByText("One observation", { exact: true })).toBeVisible();
   expect(issueReads).toEqual(initialReads);
@@ -309,7 +305,10 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   await page.getByRole("menuitem", { name: "Completed", exact: true }).click();
   await expect(detail.getByTestId("issue-current-state")).toHaveText("Completed");
   expect(issueWrites).toMatchObject([{ target: { project_id: project.project_id, host: repository.host, repository: repository.name, number: 3 }, state: "Completed" }]);
-  await expect(detail.getByText(/viewer · closed this issue/)).toBeVisible();
+  await expect(detail.getByText("viewer closed this issue", { exact: true })).toBeVisible();
+  await expect(issueRow.getByTestId("forge-row-status")).toHaveText("Completed");
+  await detail.getByTestId("issue-labels-row-toggle").click();
+  await expect(detail.getByTestId("forge-label-color")).toHaveCSS("background-color", "rgb(204, 0, 0)");
   const labels = detail.getByTestId("issue-labels");
   await labels.click();
   await page.getByRole("button", { name: "triage", exact: true }).click();
@@ -321,14 +320,11 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   await page.keyboard.press("ControlOrMeta+Enter");
   await expect(detail.getByText("Posted from Review.", { exact: true })).toBeVisible();
   await expect(detail.getByTestId("issue-comment-input").getByRole("textbox")).toHaveValue("");
-  await detail.getByRole("button", { name: "Short checks list", exact: true }).click();
-  await expect(page.getByTestId("review-tab-issues-3")).toBeVisible();
-  await expect(page.getByTestId("review-tab-pullRequests-1")).toBeVisible();
+  await detail.getByTestId("issue-pull-requests-toggle").click();
   await expect(detail.getByTestId("pr-title")).toHaveText("Short checks list");
   afterReconnect = true;
   await connection?.close({ code: 1001 });
   await expect(detail.getByTestId("pr-title")).toHaveText("Reloaded pull request", { timeout: 15000 });
-  await expect(page.getByTestId("review-tab-issues-3")).toBeVisible();
   const enableGuides = async (enabled: boolean) => {
     expect((await call(baseURL ?? "", "settings.update", { review_guides_enabled: enabled })).ok).toBe(true);
   };
@@ -368,7 +364,7 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   await expect(detail.getByTestId("pr-description")).toBeVisible();
   await expect(page.getByTestId("forge-page-issues")).toBeVisible();
   await page.getByTestId("review-pull-requests").click();
-  const rows = page.getByTestId("forge-group-others").getByTestId("forge-row");
+  const rows = page.getByTestId("forge-group-others").getByTestId("forge-row").filter({ visible: true });
   await expect(rows).toHaveCount(2);
   await page.keyboard.down("Shift");
   try {
@@ -387,7 +383,9 @@ test("Review shows checks, opens peer tabs, and renders a paged PR diff", async 
   } finally {
     await page.keyboard.up("Shift");
   }
-  await page.getByTestId("review-tab-pullRequests-2").click();
+  await search.fill("https://github.com/example/repo/pull/2");
+  await search.press("Enter");
+  await expect(detail.getByTestId("pr-state")).toHaveText("Closed");
   await detail.getByTestId("pr-panel-options").click();
   await page.getByTestId("pr-action-deleteBranch").click();
   const confirmation = page.getByTestId("confirm-dialog");
@@ -401,7 +399,7 @@ test("GitHub pages read daemon workspaces in the browser", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByTestId("thread-title")).toBeVisible();
   await page.getByTestId("nav-review").click();
-  await expect(page.getByTestId("forge-page-pullRequests")).toBeVisible();
+  await expect(page.getByTestId("forge-page-all")).toBeVisible();
   await page.getByTestId("review-issues").click();
   await expect(page.getByTestId("forge-empty-trackers")).toHaveText(/No trackers to read/);
   await page.keyboard.press("Escape");
@@ -496,7 +494,8 @@ test("PR filters include hosted authors and colored labels beyond the loaded row
   await page.goto("/");
   await expect(id("thread-title")).toBeVisible();
   await id("nav-review").click();
-  await expect(id("forge-row").getByTestId("forge-label-color")).toHaveCSS("background-color", "rgb(0, 117, 202)");
+  await id("review-pull-requests").click();
+  await expect(id("forge-row").filter({ visible: true })).toHaveCount(1);
   await id("forge-filters").click();
   await id("forge-author").hover();
   await expect(page.getByRole("menuitemradio", { name: "outside", exact: true })).toBeVisible();

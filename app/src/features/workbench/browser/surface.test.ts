@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { crop, displayRect, fit, pageSource, relativeMark, sameDocument } from "./surface";
+import { crop, displayRect, fit, pageFile, pageSource, relativeMark, sameDocument } from "./surface";
 import { externalPorts, mappedAddress } from "./forward";
 import type { BrowserPorts, ItemView } from "../../../store/types";
 import { recentServerLinks } from "./BrowserPanel";
@@ -54,6 +54,16 @@ test("discovery keeps the WebView source and startup script stable until the pag
   expect(pageSource(url, [{ remote: 3000, local: 52100 }], original)?.url).toBe("http://localhost:52100/edit");
   expect(pageSource(url, [], original)).toBe(undefined);
   expect(pageSource(url, null)).toEqual({ url, routes: null });
+});
+
+test("pages served for a file show its path and web pages never do", () => {
+  const bases = new Set(["http://127.0.0.1:52000/api/assets/old/", "http://127.0.0.1:52000/api/assets/new/"]);
+  const at = (name: string) => pageFile("http://127.0.0.1:52000/api/assets/" + name, bases, "docs/report.html");
+  expect(at("new/report.html#costs")).toEqual({ path: "docs/report.html", rest: "report.html#costs" });
+  expect(at("old/charts/%E5%9B%BE.html")?.path).toBe("docs/charts/图.html");
+  expect(at("other/report.html")).toBe(undefined);
+  expect(pageFile("http://localhost:3000/report.html", bases, "docs/report.html")).toBe(undefined);
+  expect(pageFile("http://127.0.0.1:52000/api/assets/new/a.html", bases, "a.html")?.path).toBe("a.html");
 });
 
 test("document pins scroll with the page and fixed elements stay in place", () => {

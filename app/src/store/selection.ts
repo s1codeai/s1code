@@ -5,9 +5,9 @@ import { launchHolding, launchOf } from "./launches";
 import { newDrafts } from "./newDrafts";
 import { threadModel } from "./models";
 import { agentsIn, allThreads, connect, defaultEnvId, environmentOf, isDone, LOCAL, NO_WORKSPACE, onThreadsArrived, scratchProjectIn, settingsIn, workspacesIn } from "./session";
-import type { ForgeListKind, ModelSelectionView, PermissionMode, ProjectGroupView, ProjectView, PullRequestCheckoutView, ThreadView, WorkspaceRequest } from "./types";
+import type { ModelSelectionView, PermissionMode, ProjectGroupView, ProjectView, PullRequestCheckoutView, ReviewScope, ThreadView, WorkspaceRequest } from "./types";
 
-export const forgePage = signal<ForgeListKind | null>(null);
+export const forgePage = signal<ReviewScope | null>(null);
 
 const composingNew = signal(false);
 const viewedLaunch = signal<string | null>(null);

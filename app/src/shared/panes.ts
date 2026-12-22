@@ -10,6 +10,8 @@ type Opening =
   | { kind: "terminal"; terminalId: null; write: (text: string) => void }
   | { kind: "chat"; threadId: null; envId: string; draftKey: string; focus: boolean };
 
+export type BrowserLocation = { envId: string; url: string; title: string; file?: string };
+
 export type WorkbenchPane =
   | (Opening & { id: `pending:${number}` })
   | { id: "changes"; kind: "changes" }
@@ -21,7 +23,7 @@ export type WorkbenchPane =
   | { id: `issue:${string}`; kind: "issue"; url: string; displayKey: string }
   | { id: `file:${string}`; kind: "file"; path: string; preview: boolean; asset?: FileSubject; source?: boolean }
   | { id: `render:${string}`; kind: "render"; envId: string; threadId: string; attachmentId: string; title: string }
-  | { id: `web:${string}`; kind: "browser"; envId: string; threadId: string; tabId: string; incognito: boolean; asset?: FileSubject; location: Signal<{ url: string; title: string }> }
+  | { id: `web:${string}`; kind: "browser"; envId: string; threadId: string; tabId: string; incognito: boolean; asset?: FileSubject; location: Signal<BrowserLocation> }
   | { id: `term:${string}`; kind: "terminal"; terminalId: string; viewKey?: string }
   | { id: `chat:${string}`; kind: "chat"; envId: string; threadId: string };
 
@@ -373,7 +375,7 @@ let nextTab = 0;
 export function browserPane(ref: ThreadRef, url: string, incognito: boolean): BrowserPane {
   const tabId = `web_local_${Date.now()}_${++nextTab}`;
   return { id: `web:${ref.envId}:${tabId}`, kind: "browser", tabId, envId: ref.envId, threadId: ref.threadId,
-    incognito, location: signal({ url, title: "" }) };
+    incognito, location: signal<BrowserLocation>({ envId: ref.envId, url, title: "" }) };
 }
 
 export function putBrowserPane(pane: BrowserPane, focus: boolean) {

@@ -4,4 +4,5 @@ export type ConnectSignInKind = NonNullable<import("s1-native").ConnectSignInVie
 export type EnvironmentRenameBlocked = NonNullable<import("s1-native").EnvironmentView["renameBlocked"]>;
 export type WelcomeImportSelection = { knownKeys: string[]; keys: string[]; optedOut: boolean };
 
+export type ReviewScope = "all" | import("s1-native").ForgeListKind;
 export type ThreadRef = { envId: string; threadId: string };

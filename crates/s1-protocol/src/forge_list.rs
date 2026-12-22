@@ -70,9 +70,7 @@ pub struct ForgeListFilters {
 
 impl ForgeListFilters {
     pub fn grouped(&self) -> bool {
-        self.kind == ForgeListKind::PullRequests
-            && self.involvement == ForgeListInvolvement::All
-            && self.query.trim().is_empty()
+        self.involvement == ForgeListInvolvement::All && self.query.trim().is_empty()
     }
 }
 

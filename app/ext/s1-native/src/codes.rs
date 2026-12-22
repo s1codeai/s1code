@@ -86,10 +86,19 @@ mirror!(
 );
 use s1_client_core::forge_list as listing;
 mirror!(
-    PullRequestGroup = listing::PullRequestGroup {
-        Authored,
-        ReviewRequested,
+    ForgeGroup = listing::ForgeGroup {
+        NeedsMe,
+        Mine,
         Others
+    }
+);
+mirror!(
+    ForgeAttention = listing::ForgeAttention {
+        ReviewRequested,
+        Conflicts,
+        ChangesRequested,
+        ChecksFailed,
+        ReadyToMerge
     }
 );
 

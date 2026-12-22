@@ -226,11 +226,15 @@ pub fn merge_environments(
     }
     merged.entries.sort_by(|(env_a, a), (env_b, b)| {
         let group = |env: &str, entry: &ForgeListEntry| {
-            pull_request_group(entry, merged.viewers.get(env), filters)
+            forge_group(entry, merged.viewers.get(env), filters)
         };
-        let left = group(env_a, a);
-        left.cmp(&group(env_b, b))
-            .then_with(|| order(a, b, filters, left))
+        group(env_a, a).cmp(&group(env_b, b)).then_with(|| {
+            order(
+                (a, merged.viewers.get(env_a)),
+                (b, merged.viewers.get(env_b)),
+                filters,
+            )
+        })
     });
     if filters.kind == ForgeListKind::PullRequests && merged.entries.len() >= PULL_REQUEST_LIMIT {
         merged.entries.truncate(PULL_REQUEST_LIMIT);
@@ -287,48 +291,104 @@ fn entry_url(entry: &ForgeListEntry) -> &str {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum PullRequestGroup {
-    Authored,
-    ReviewRequested,
+pub enum ForgeGroup {
+    NeedsMe,
+    Mine,
     Others,
 }
 
-pub fn pull_request_group(
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ForgeAttention {
+    ReviewRequested,
+    Conflicts,
+    ChangesRequested,
+    ChecksFailed,
+    ReadyToMerge,
+}
+
+fn signed_in(login: Option<&String>, name: &str) -> bool {
+    login.is_some_and(|login| login.eq_ignore_ascii_case(name))
+}
+
+fn authored(pr: &ListedPullRequest, login: Option<&String>) -> bool {
+    pr.snapshot
+        .author
+        .as_ref()
+        .is_some_and(|author| signed_in(login, &author.login))
+}
+
+fn login<'a>(
+    entry: &ForgeListEntry,
+    viewers: Option<&'a BTreeMap<String, String>>,
+) -> Option<&'a String> {
+    viewers.and_then(|viewers| viewers.get(&entry.repository.host))
+}
+
+pub fn attention(
     entry: &ForgeListEntry,
     viewers: Option<&BTreeMap<String, String>>,
-    filters: &ForgeListFilters,
-) -> Option<PullRequestGroup> {
+) -> Option<ForgeAttention> {
     let ForgeListItem::PullRequest(pr) = &entry.item else {
         return None;
     };
+    let snapshot = &pr.snapshot;
+    if snapshot.state != PullRequestState::Open || snapshot.is_draft {
+        return None;
+    }
+    if !authored(pr, login(entry, viewers)) {
+        return pr
+            .requested_viewer
+            .then_some(ForgeAttention::ReviewRequested);
+    }
+    if snapshot.mergeability == Some(PullRequestMergeability::Conflicting) {
+        return Some(ForgeAttention::Conflicts);
+    }
+    if snapshot.review_decision == Some(PullRequestReviewDecision::ChangesRequested) {
+        return Some(ForgeAttention::ChangesRequested);
+    }
+    if snapshot.checks_state == Some(PullRequestChecksState::Failing) {
+        return Some(ForgeAttention::ChecksFailed);
+    }
+    let settled = snapshot.checks_state != Some(PullRequestChecksState::Pending);
+    let reviewed = snapshot.review_decision != Some(PullRequestReviewDecision::ReviewRequired);
+    let mergeable = snapshot.mergeability == Some(PullRequestMergeability::Mergeable);
+    (settled && reviewed && mergeable).then_some(ForgeAttention::ReadyToMerge)
+}
+
+pub fn forge_group(
+    entry: &ForgeListEntry,
+    viewers: Option<&BTreeMap<String, String>>,
+    filters: &ForgeListFilters,
+) -> Option<ForgeGroup> {
     if !filters.grouped() {
         return None;
     }
-    let login = viewers.and_then(|v| v.get(&entry.repository.host));
-    if pr
-        .snapshot
-        .author
-        .as_ref()
-        .zip(login)
-        .is_some_and(|(author, login)| author.login.eq_ignore_ascii_case(login))
-    {
-        Some(PullRequestGroup::Authored)
-    } else if pr.requested_viewer {
-        Some(PullRequestGroup::ReviewRequested)
-    } else {
-        Some(PullRequestGroup::Others)
+    if attention(entry, viewers).is_some() {
+        return Some(ForgeGroup::NeedsMe);
     }
+    let login = login(entry, viewers);
+    let mine = match &entry.item {
+        ForgeListItem::PullRequest(pr) => authored(pr, login) || pr.requested_viewer,
+        ForgeListItem::Issue(issue) => issue
+            .summary
+            .assignees
+            .iter()
+            .any(|assignee| signed_in(login, assignee)),
+    };
+    Some(if mine {
+        ForgeGroup::Mine
+    } else {
+        ForgeGroup::Others
+    })
 }
 
-fn order(
-    a: &ForgeListEntry,
-    b: &ForgeListEntry,
-    filters: &ForgeListFilters,
-    group: Option<PullRequestGroup>,
-) -> Ordering {
-    compare(a, b, filters, group)
-        .then_with(|| b.repository.host.cmp(&a.repository.host))
-        .then_with(|| a.repository.name.cmp(&b.repository.name))
+type Viewed<'a> = (&'a ForgeListEntry, Option<&'a BTreeMap<String, String>>);
+
+fn order(a: Viewed, b: Viewed, filters: &ForgeListFilters) -> Ordering {
+    let (left, right) = (&a.0.repository, &b.0.repository);
+    compare(a, b, filters)
+        .then_with(|| right.host.cmp(&left.host))
+        .then_with(|| left.name.cmp(&right.name))
 }
 
 fn merge_pages(
@@ -368,7 +428,9 @@ fn merge_pages(
                     repository.host,
                     repository.name.to_ascii_lowercase()
                 );
+                let assigned = format!("{key} {}", ForgeListInvolvement::Assigned);
                 !previous.next_cursors.contains_key(&key)
+                    && !previous.next_cursors.contains_key(&assigned)
                     && !previous.next_cursors.keys().any(|k| {
                         k.split_once(' ').is_some_and(|(host, _)| {
                             filters.kind == ForgeListKind::PullRequests && host == repository.host
@@ -387,10 +449,10 @@ fn merge_pages(
         ))
     });
     page.entries.sort_by(|a, b| {
-        let group = |entry| pull_request_group(entry, Some(&page.viewers), filters);
+        let group = |entry| forge_group(entry, Some(&page.viewers), filters);
         group(a)
             .cmp(&group(b))
-            .then_with(|| order(a, b, filters, group(a)))
+            .then_with(|| order((a, Some(&page.viewers)), (b, Some(&page.viewers)), filters))
     });
     page
 }
@@ -438,12 +500,22 @@ fn blocked_on_author(pr: &ListedPullRequest) -> u8 {
     4
 }
 
-fn compare(
-    a: &ForgeListEntry,
-    b: &ForgeListEntry,
-    filters: &ForgeListFilters,
-    group: Option<PullRequestGroup>,
-) -> Ordering {
+fn blocked_rank(
+    pr: &ListedPullRequest,
+    login: Option<&String>,
+    involvement: ForgeListInvolvement,
+) -> u8 {
+    if involvement == ForgeListInvolvement::Authored || authored(pr, login) {
+        return blocked_on_author(pr);
+    }
+    if involvement == ForgeListInvolvement::Reviewing || pr.requested_viewer {
+        return 10 + u8::from(pr.snapshot.state != PullRequestState::Open);
+    }
+    20
+}
+
+fn compare((a, a_viewers): Viewed, (b, b_viewers): Viewed, filters: &ForgeListFilters) -> Ordering {
+    let (a_login, b_login) = (login(a, a_viewers), login(b, b_viewers));
     match (&a.item, &b.item) {
         (ForgeListItem::PullRequest(a), ForgeListItem::PullRequest(b)) => {
             let smallest = || (size(a).is_none(), size(a)).cmp(&(size(b).is_none(), size(b)));
@@ -451,20 +523,12 @@ fn compare(
                 ForgeListSort::Ready if filters.query.trim().is_empty() => merge_readiness(a)
                     .cmp(&merge_readiness(b))
                     .then_with(smallest),
-                ForgeListSort::Blocked if filters.query.trim().is_empty() => {
-                    if group == Some(PullRequestGroup::Authored)
-                        || filters.involvement == ForgeListInvolvement::Authored
-                    {
-                        blocked_on_author(a).cmp(&blocked_on_author(b))
-                    } else if group == Some(PullRequestGroup::ReviewRequested)
-                        || filters.involvement == ForgeListInvolvement::Reviewing
-                    {
-                        (a.snapshot.state != PullRequestState::Open)
-                            .cmp(&(b.snapshot.state != PullRequestState::Open))
-                    } else {
-                        Ordering::Equal
-                    }
-                }
+                ForgeListSort::Blocked if filters.query.trim().is_empty() => blocked_rank(
+                    a,
+                    a_login,
+                    filters.involvement,
+                )
+                .cmp(&blocked_rank(b, b_login, filters.involvement)),
                 ForgeListSort::Updated | ForgeListSort::Ready | ForgeListSort::Blocked => {
                     Ordering::Equal
                 }
@@ -873,7 +937,7 @@ mod tests {
     }
 
     #[test]
-    fn pins_each_accounts_own_rows_then_review_requests_and_sorts_within_groups() {
+    fn puts_rows_that_wait_on_the_signed_in_account_first_and_sorts_within_groups() {
         let mut filters = filters("");
         filters.kind = ForgeListKind::PullRequests;
         filters.sort = ForgeListSort::Blocked;
@@ -911,5 +975,85 @@ mod tests {
         assert_eq!(numbers(&filters), [1, 2, 3, 4]);
         filters.query = "some".into();
         assert_eq!(numbers(&filters), [4, 3, 2, 1]);
+    }
+
+    #[test]
+    fn groups_follow_who_has_the_next_step() {
+        let me: BTreeMap<String, String> = [("github.com".into(), "me".into())].into();
+        let mut all = filters("");
+        all.kind = ForgeListKind::PullRequests;
+        let place = |change: serde_json::Value| {
+            let mut entry =
+                serde_json::to_value(pull(1, change["by"].as_str().unwrap_or("me"), false, false))
+                    .unwrap();
+            let value = &mut entry["item"]["value"];
+            value["requested_viewer"] = (change["asked"] == true).into();
+            for (key, field) in change["snapshot"].as_object().into_iter().flatten() {
+                value["snapshot"][key] = field.clone();
+            }
+            let entry: ForgeListEntry = serde_json::from_value(entry).unwrap();
+            (
+                forge_group(&entry, Some(&me), &all).unwrap(),
+                attention(&entry, Some(&me)),
+            )
+        };
+        let needs = |reason| (ForgeGroup::NeedsMe, Some(reason));
+        let cases = [
+            (serde_json::json!({}), needs(ForgeAttention::ReadyToMerge)),
+            (
+                serde_json::json!({"snapshot": {"mergeability": "conflicting", "checks_state": "failing"}}),
+                needs(ForgeAttention::Conflicts),
+            ),
+            (
+                serde_json::json!({"snapshot": {"review_decision": "changes-requested", "checks_state": "failing"}}),
+                needs(ForgeAttention::ChangesRequested),
+            ),
+            (
+                serde_json::json!({"snapshot": {"checks_state": "failing"}}),
+                needs(ForgeAttention::ChecksFailed),
+            ),
+            (
+                serde_json::json!({"by": "you", "asked": true}),
+                needs(ForgeAttention::ReviewRequested),
+            ),
+            (
+                serde_json::json!({"snapshot": {"checks_state": "pending"}}),
+                (ForgeGroup::Mine, None),
+            ),
+            (
+                serde_json::json!({"snapshot": {"review_decision": "review-required"}}),
+                (ForgeGroup::Mine, None),
+            ),
+            (
+                serde_json::json!({"snapshot": {"mergeability": "unknown"}}),
+                (ForgeGroup::Mine, None),
+            ),
+            (
+                serde_json::json!({"snapshot": {"is_draft": true, "checks_state": "failing"}}),
+                (ForgeGroup::Mine, None),
+            ),
+            (
+                serde_json::json!({"by": "you", "snapshot": {"checks_state": "failing"}}),
+                (ForgeGroup::Others, None),
+            ),
+        ];
+        for (change, expected) in cases {
+            assert_eq!(place(change.clone()), expected, "{change}");
+        }
+
+        let mut assigned = issue("a", 1, "now");
+        let ForgeListItem::Issue(row) = &mut assigned.item else {
+            unreachable!()
+        };
+        row.summary.assignees = vec!["ME".into()];
+        assert_eq!(
+            forge_group(&assigned, Some(&me), &filters("")),
+            Some(ForgeGroup::Mine)
+        );
+        assert_eq!(
+            forge_group(&issue("a", 2, "now"), Some(&me), &filters("")),
+            Some(ForgeGroup::Others)
+        );
+        assert_eq!(forge_group(&assigned, Some(&me), &filters("text")), None);
     }
 }

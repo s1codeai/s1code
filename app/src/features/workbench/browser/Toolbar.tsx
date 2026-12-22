@@ -1,13 +1,12 @@
-import { keymap, View } from "nsh";
+import { keymap, openUrl, View } from "nsh";
 import { t } from "nsh/i18n";
 import { task, watch } from "../../../lib/reactive";
 import { appearanceOptions, viewportOptions, zoomLevels } from "../../../shared/browser";
 import { attachToDraft, requestDraftFocus, threadDraftKey } from "../../../shared/drafts";
 import { copyText, report } from "../../../shared/feedback";
-import { environmentName } from "../../../shared/names";
 import { nativeSnapshots } from "../../../store/browser";
 import { composerDrafts } from "../../../store/threads";
-import { environmentOf, LOCAL } from "../../../store/session";
+import { environments, LOCAL } from "../../../store/session";
 import type { BrowserViewport } from "../../../store/types";
 import { AnnotationHint } from "../../../ui/Annotation";
 import { BrowserAddress } from "../../../ui/BrowserControls";
@@ -19,7 +18,8 @@ import { PanelBar } from "../../../ui/PanelBar";
 import { DownloadButton } from "../../thread/openFile";
 import { openAssetPanel } from "../../../shared/panes";
 import { BatchEdits } from "./BatchEdits";
-import { openExternal } from "./forward";
+import { loopbackLink, openExternal } from "./forward";
+import { MachineLabel, MachineMenu } from "./MachineMenu";
 import type { Notes } from "./picking";
 import { browserSettings, newBrowser } from "./state";
 import type { BrowserFeed, BrowserPage } from "./surface";
@@ -42,8 +42,32 @@ export function Toolbar(props: Props) {
   const level = () => page().zoom;
   const viewport = () => page().viewport;
   const editing = () => !!props.notes.draft().edit;
-  const empty = () => !url();
-  const external = () => feed.online() && !!feed.physical();
+  const file = () => page().file;
+  const empty = () => !url() && !file();
+  const mapped = () => {
+    const address = feed.physical();
+    return address && !file() && address !== url() ? new URL(address).host : undefined;
+  };
+  const note = () => {
+    if (!feed.online()) return t("browser.offline");
+    const address = mapped();
+    return address ? t("browser.forwarded", { address }) : undefined;
+  };
+  const place = () => ({ machine: feed.machine(), note: note(), compact: compact() });
+  const local = () => !file() && (!url() || loopbackLink(url()));
+  const machine = () => {
+    if (local() && (environments().length > 1 || feed.machine() !== LOCAL)) return "choice";
+    return file() && feed.machine() !== LOCAL ? "label" : undefined;
+  };
+  const openOutside = () => {
+    const address = feed.external();
+    if (!file()) void openExternal(url(), { envId: feed.machine(), threadId: feed.pane.threadId });
+    else if (address) void openUrl(address);
+  };
+  const copyPlace = () => {
+    const path = file();
+    copyText(path || url(), path ? "path" : "link");
+  };
   const compact = () => props.width < 450 || isNarrow();
   const tiny = () => props.width < 410 || isNarrow();
   const pending = () => props.notes.draft().pending.length > 0;
@@ -94,9 +118,13 @@ export function Toolbar(props: Props) {
         </If>
         <IconButton label={page().loading ? t("browser.stop") : t("browser.refresh")} icon={page().loading ? "close" : "refresh"}
           testID="browser-refresh" disabled={editing() || empty()} onPress={refresh} />
-        <BrowserAddress url={url()} disabled={editing()} focus={(activate) => { location = activate; }}
-          remote={envId !== LOCAL ? environmentName(environmentOf(envId), envId) : undefined}
-          navigate={feed.navigate} />
+        <BrowserAddress url={url()} file={file()} disabled={editing()} focus={(activate) => { location = activate; }}
+          navigate={feed.navigate} machine={<>
+            <If when={machine() === "choice"}>
+              <MachineMenu {...place()} machines={environments()} mapped={mapped()} choose={feed.switchMachine} />
+            </If>
+            <If when={machine() === "label"}><MachineLabel {...place()} /></If>
+          </>} />
         <If when={feed.activeAsset()}>
           {(asset) => <DownloadButton subject={asset()} testID="browser-download" />}
         </If>
@@ -128,12 +156,12 @@ export function Toolbar(props: Props) {
         <If when={feed.activeAsset()}>
           {(asset) => <MenuItem icon="code" label={t("files.showSource")} onSelect={() => openAssetPanel(asset(), true)} />}
         </If>
-        <MenuItem label={t("browser.externalOpen")} icon="external" disabled={!external()} testID="browser-external" onSelect={() => void openExternal(url(), feed.pane)} />
-        <MenuItem label={t("browser.copy")} icon="copy" disabled={empty()} testID="browser-copy-url" onSelect={() => copyText(url(), "link")} />
+        <MenuItem label={t("browser.externalOpen")} icon="external" disabled={!feed.online() || !feed.external()} testID="browser-external" onSelect={openOutside} />
+        <MenuItem label={file() ? t("files.copyPath") : t("browser.copy")} icon="copy" disabled={empty()} testID="browser-copy-url" onSelect={copyPlace} />
         <MenuSeparator />
         <If when={nativeSnapshots}>
           <MenuItem label={t("browser.hardReload")} icon="refresh" disabled={editing() || empty()}
-            onSelect={() => void feed.configure(level(), page().appearance, true)} />
+            onSelect={() => file() ? feed.refresh() : void feed.configure(level(), page().appearance, true)} />
           <MenuItem label={t("browser.capture")} disabled={!feed.ready() || !props.notes.supportsImages() || capture.busy() || props.notes.busy()}
             testID="browser-screenshot" onSelect={() => void capture()} />
         </If>

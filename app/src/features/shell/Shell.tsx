@@ -273,7 +273,7 @@ function WorkspaceLayout() {
 
 function WorkspaceContent() {
   return <If when={forgePage()} else={<Content />}>
-    {(page) => <ReviewPage kind={page()} />}
+    {(page) => <ReviewPage scope={page()} />}
   </If>;
 }
 

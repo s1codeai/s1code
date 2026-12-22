@@ -2,58 +2,27 @@ import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
 import { baseName } from "../thread/paths";
-import { Avatar } from "../../ui/Avatar";
 import { Button } from "../../ui/Button";
 import { IconButton } from "../../ui/IconButton";
-import { Input } from "../../ui/Input";
 import { isNarrow } from "../../ui/layout";
-import { glide } from "../../ui/motion";
 import { Popover } from "../../ui/Popover";
 import { Segmented } from "../../ui/Segmented";
 import { Sheet } from "../../ui/Sheet";
-import { fieldFocus } from "../../ui/styles";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import type { PullRequestReview, Verdict } from "./PullRequestReview";
+import { CommentField } from "./CommentField";
 import { ReviewInput } from "./ReviewFields";
 import { updateReviewDraft } from "./reviewDrafts";
 
 export function CommentBox(props: { review: PullRequestReview }) {
   const { review } = props;
-  const focused = signal(false);
   const text = () => review.draft().comment;
-  const ready = () => text().trim().length > 0 && review.writable();
-  const roomy = () => focused() || text().length > 0;
-  const flow = glide(roomy, review.scope, 160);
-  const send = (state?: "open" | "closed") => { if (ready()) void review.sendComment(state); };
-  return (
-    <If when={review.allowed()}>
-      <View ref={flow} testID="pr-comment-box" class={`gap-1.5 rounded-(--radius-card) border border-line-2 bg-raised py-2 pl-2.5 pr-2 ${fieldFocus}`}
-        tooltip={review.offline() ? <Tip label={t("refresh.offline")} /> : undefined}>
-        <View class="min-w-0 flex-row items-start gap-2.5">
-          <View class="h-6 justify-center"><Avatar size={20} name={review.viewer() ?? ""} src={review.avatarOf(review.viewer())} /></View>
-          <View class="min-w-0 flex-1 flex-row pt-0.5" classList={{ "min-h-[62px]": roomy(), "min-h-[22px]": !roomy() }}>
-            <Input small variant="line" value={text()} placeholder={t("review.leaveComment")} disabled={review.offline()} testID="pr-comment-input"
-              onFocusChange={focused.set} onShortcutSubmit={() => send()}
-              onChange={(comment) => updateReviewDraft(review.scope(), (value) => ({ ...value, comment }))} />
-          </View>
-          <If when={!roomy()}>
-            <IconButton variant="soft" size={24} iconSize={14} icon="arrow-up" label={t("review.comment")} disabled />
-          </If>
-        </View>
-        <If when={roomy()}>
-          <View class="flex-row items-center justify-end gap-1.5">
-            <If when={text().trim() ? review.commentState() : undefined}>
-              {(state) => <Button size="small" label={state() === "closed" ? t("review.closeWithComment") : t("review.reopenWithComment")}
-                disabled={!ready()} testID="pr-comment-state" onPress={() => send(state())} />}
-            </If>
-            <IconButton variant={ready() ? "solid" : "soft"} size={24} iconSize={14} icon="arrow-up" label={t("review.comment")}
-              tip={{ shortcut: "mod+enter" }} disabled={!ready()} testID="pr-comment-send" onPress={() => send()} />
-          </View>
-        </If>
-      </View>
-    </If>
-  );
+  return <If when={review.allowed()}>
+    <CommentField testID="pr-comment" scope={review.scope()} value={text()} viewer={review.viewer()} avatarUrl={review.avatarOf(review.viewer())}
+      offline={review.offline()} ready={text().trim().length > 0 && review.writable()} changesTo={review.commentState()}
+      onEdit={(comment) => updateReviewDraft(review.scope(), (value) => ({ ...value, comment }))} send={(state) => void review.sendComment(state)} />
+  </If>;
 }
 
 const verdictLabels: Record<Verdict, () => string> = {

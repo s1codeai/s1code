@@ -299,6 +299,8 @@ pub struct IssueTimeline {
     pub can_label: bool,
     pub can_assign: bool,
     pub can_comment: bool,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub avatars: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

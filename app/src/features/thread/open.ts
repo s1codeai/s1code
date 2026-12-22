@@ -13,7 +13,7 @@ import type { ResultHost } from "../../ui/Result";
 import { openIssue, openPullRequest } from "../../shared/panes";
 import { fileTarget, localAddress, threadTarget } from "./links";
 import { openForgePage } from "../shell/navigation";
-import { pullRequestFromUrl, pullRequestTarget, requestedPullRequest } from "../forge/targets";
+import { requestedReview, reviewReference, reviewTarget } from "../forge/targets";
 
 export function externalWebLink(href: string | null | undefined): string | undefined {
   if (!href) return undefined;
@@ -61,10 +61,10 @@ export function openWebLink(href: string, modifiers?: Modifiers, source?: Thread
     void openExternal(external, thread);
     return;
   }
-  const pr = pullRequestFromUrl(external);
-  if (!thread && pr && (pr.host.toLowerCase() === "github.com" || pullRequestTarget(external))) {
-    requestedPullRequest.set({ url: external });
-    openForgePage("pullRequests");
+  const review = thread ? undefined : reviewReference(external);
+  if (review && (review.reference.host.toLowerCase() === "github.com" || reviewTarget(external))) {
+    requestedReview.set({ url: external });
+    openForgePage(forgePage() ?? "all");
     return;
   }
   const issue = thread?.issues.find((entry) => sameTarget(entry.url, external));

@@ -11,7 +11,7 @@ import { agentName } from "../../shared/names";
 import { failureText } from "../../shared/failures";
 import { watchReviewGuides } from "../../store/reviewGuides";
 import { guideKey } from "../forge/guide/writer";
-import { requestedPullRequest } from "../forge/targets";
+import { requestedReview } from "../forge/targets";
 import { selectSection } from "../workbench/pullRequestStatus";
 import { markUndelivered } from "../sidebar/view";
 import { openForgePage } from "./navigation";
@@ -128,7 +128,7 @@ export function watchGuideNotifications(reveal: () => void, desktop: boolean) {
     const open = () => {
       reveal();
       if (enabled()) selectSection(key, "guide");
-      requestedPullRequest.set({ url: `https://${target.host}/${target.repository}/pull/${target.number}`, guideTarget: target });
+      requestedReview.set({ url: `https://${target.host}/${target.repository}/pull/${target.number}`, guideTarget: target });
       openForgePage("pullRequests");
     };
     if (!desktop || windowFocused() || !prefs().notifyDone) return;

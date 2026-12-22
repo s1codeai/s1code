@@ -46,8 +46,8 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:issue-description");
     await app.waitFor(`id:issue-panel >> text:${title}`);
     await app.waitFor("id:issue-load-older");
-    await app.waitUntil(() => app.texts().some((line) => line.includes(locale === "en" ? "Closes this issue" : "合并后关闭议题")));
-    await app.waitUntil(() => app.texts().some((line) => line.includes(locale === "en" ? "Mentions this issue" : "提及此议题")));
+    await app.waitUntil(() => app.texts().some((line) => line.includes(locale === "en" ? "closes this" : "合并后关闭")));
+    await app.waitUntil(() => app.texts().some((line) => line.includes(locale === "en" ? "mentions this" : "提及")));
     await app.press("id:issue-load-older");
     await app.waitFor("text:Original report");
     await app.waitFor("id:issue-load-older", { state: "gone" });
@@ -114,7 +114,7 @@ for (const locale of ["en", "zh-CN"]) {
     const openState = locale === "en" ? "Open" : "打开";
     const alternateState = `text:${locale === "en" ? "Not planned" : "不计划处理"}`;
     await app.press("id:issue-state-menu");
-    await app.press(`text:${completed}`);
+    await app.press("id:issue-state-Completed");
     await app.waitFor(alternateState, { state: "gone" });
     await app.waitUntil(() => app.texts().includes(completed));
     await app.press("id:tab-linked");
@@ -122,7 +122,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press(`id:linked-items >> text:${title}`);
     await app.waitFor("id:issue-state-menu");
     await app.press("id:issue-state-menu");
-    await app.press(`text:${openState}`);
+    await app.press("id:issue-state-Open");
     await app.waitFor(alternateState, { state: "gone" });
     await app.waitUntil(() => app.texts().includes(openState));
     await manageIssues();

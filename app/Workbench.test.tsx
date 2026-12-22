@@ -122,11 +122,11 @@ for (const [kind, command, field] of [
 }
 
 for (const [locale, colorScheme] of [["en", "light"], ["zh-CN", "dark"]] as const) {
-  test(`the Review header fits both tabs on a narrow ${locale} screen in ${colorScheme} mode`, async () => {
+  test(`the Review header fits every tab on a narrow ${locale} screen in ${colorScheme} mode`, async () => {
     const app = await open("./App.tsx", { ...wide, reducedMotion: true, platform: "web", colorScheme, storage: { locale } });
     await app.waitFor("id:nav-review", { timeout: 10000 });
     await app.press("id:nav-review");
-    await app.waitFor("id:forge-page-pullRequests");
+    await app.waitFor("id:forge-page-all");
     await app.setViewport(270, 820);
     await app.waitFor("id:review-issues");
     expect(app.layout("id:review-issues")?.clipped).toBe(false);
@@ -801,6 +801,9 @@ for (const platform of ["macos", "web"] as const) {
     await app.press("id:file-tree-docs/report.html");
     if (platform === "macos") {
       await app.waitFor("id:browser-panel >> id:browser-surface");
+      await app.waitFor("id:browser-location >> text:report.html");
+      await app.waitFor("id:browser-location >> text:docs");
+      expect(app.texts().some((text) => text.includes("/api/assets/"))).toBe(false);
     } else {
       await app.waitFor("id:file-html");
       await app.waitFor("id:file-download");

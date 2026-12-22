@@ -136,6 +136,41 @@ async fn forge_listing_reads_registered_github_workspaces_and_retries_partial_er
     let retry = list(&engine, input.clone(), None).await;
     assert_eq!(retry.entries.len(), 2);
     assert!(retry.failures.is_empty());
+    assert_eq!(retry.viewers["github.com"], "s1-test");
+
+    let older: Vec<_> = (100..=150)
+        .map(|n| {
+            json!({
+                "__typename": "Issue", "number": n, "title": "Newer issue", "state": "OPEN",
+                "url": format!("https://github.com/s1-test/second/issues/{n}"),
+                "listCreatedAt": "2026-11-08T00:00:00Z", "updatedAt": "2026-11-08T00:00:00Z",
+                "labels": {"nodes": []}, "assignees": {"nodes": []}, "comments": {"totalCount": 0}
+            })
+        })
+        .chain([json!({
+            "__typename": "Issue", "number": 5, "title": "Old but mine", "state": "OPEN",
+            "url": "https://github.com/s1-test/second/issues/5",
+            "listCreatedAt": "2024-01-01T00:00:00Z", "updatedAt": "2024-01-01T00:00:00Z",
+            "labels": {"nodes": []}, "assignees": {"nodes": [{"login": "s1-test"}]}, "comments": {"totalCount": 0}
+        })])
+        .collect();
+    let documented = stored["values"]["catalog_rows"].clone();
+    stored["values"]["catalog_rows"] = json!({"s1-test/second": older});
+    fs::write(&state, serde_json::to_vec(&stored).unwrap()).unwrap();
+    let first = list(&engine, input.clone(), None).await;
+    let has = |page: &ForgeListPage, number: u32| {
+        page.entries
+            .iter()
+            .filter(|entry| matches!(&entry.item, ForgeListItem::Issue(issue) if issue.number.get() == number))
+            .count()
+    };
+    assert_eq!(has(&first, 5), 1);
+    assert_eq!(first.next_cursors.len(), 1);
+    let rest = list(&engine, input.clone(), Some(first.next_cursors)).await;
+    assert_eq!(has(&rest, 5), 1);
+    assert!(rest.next_cursors.is_empty());
+    stored["values"]["catalog_rows"] = documented;
+    fs::write(&state, serde_json::to_vec(&stored).unwrap()).unwrap();
 
     let match_label = list(
         &engine,
@@ -165,6 +200,11 @@ async fn forge_listing_reads_registered_github_workspaces_and_retries_partial_er
         .await
         .unwrap();
     assert_eq!(issue["title"], "Investigate the parser regression");
+    let author = issue["author"].as_str().unwrap();
+    assert_eq!(
+        issue["avatars"][author],
+        format!("https://avatars.invalid/{author}.png")
+    );
     let invalid = Request::new::<ForgeIssueGet>(
         "wrong-repository",
         &ForgeListTarget {

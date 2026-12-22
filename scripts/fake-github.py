@@ -300,7 +300,7 @@ class Repository:
             parent = self.values.get("issue_parent")
             return {"repository": {"parent": {"nameWithOwner": parent} if parent else None}}
         if operation in {"IssueSearch", "IssueSearchWithStatus"}:
-            return {"search": self.search_issues(variables)}
+            return {"viewer": actor(), "search": self.search_issues(variables)}
         if operation in {"IssueLinkMetadata", "IssueNodeId", "IssueDetail", "IssueDetailWithStatus", "IssueStatuses", "IssueCollections"}:
             value = self.get_issue(variables.get("number", 2))
             repository = {"issue": value}

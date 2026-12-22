@@ -33,10 +33,10 @@ for (const scenario of [
     await app.press("id:forge-open-row");
     await app.waitFor("id:forge-detail >> id:pr-description");
     if (scenario.width > 1000) {
-      await app.keyboard.press("mod+alt+b");
-      await app.waitFor("id:forge-detail", { state: "gone" });
-      await app.keyboard.press("mod+alt+b");
-      await app.waitFor("id:forge-detail >> id:pr-description");
+      await app.keyboard.press("mod+alt+e");
+      await app.waitFor("id:review-back");
+      await app.press("id:review-back");
+      await app.waitFor("id:forge-open-row");
     }
     await app.press("id:forge-open-thread");
     await app.waitFor("id:search-dialog >> text:fix parser");
@@ -49,8 +49,6 @@ for (const scenario of [
     await app.waitFor("id:forge-open-row");
     await app.press("id:forge-open-row");
     await app.waitFor("id:forge-detail >> id:pr-description");
-    await app.press("id:forge-toggle-detail");
-    await app.waitFor("id:forge-detail", { state: "gone" });
 
     await app.keyboard.press("mod+k");
     await app.waitFor("id:search-dialog");
@@ -79,6 +77,7 @@ test("save a view and retry a failed GitHub search", async () => {
   await app.screenshot(`${shots}-command-en.png`);
   await app.press("id:search-dialog >> text:Pull requests");
   await app.waitFor(`id:forge-row >> text:${pr}`);
+  await app.press("id:forge-filters");
   await app.press("id:forge-views");
   await app.press("text:Save current view");
   await app.waitFor("id:forge-view-dialog");
@@ -92,6 +91,7 @@ test("save a view and retry a failed GitHub search", async () => {
   await app.press("id:forge-retry");
   await app.waitFor("id:forge-empty-results");
   await app.screenshot(`${shots}-empty-en.png`);
+  await app.press("id:forge-filters");
   await app.press("id:forge-views");
   await app.press("id:forge-saved-view >> text:Parser work");
   await app.waitFor(`id:forge-row >> text:${pr}`);
@@ -108,7 +108,6 @@ test("save a view and retry a failed GitHub search", async () => {
   await app.type("id:search-command", "Issues");
   await app.press("id:search-dialog >> text:Issues");
   await app.waitFor(`id:forge-row >> text:${issue}`);
-  await app.press("id:forge-toggle-detail");
   await app.press("id:forge-open-row");
   await app.waitFor("id:forge-detail >> id:issue-description");
   await app.press("id:issue-load-older");

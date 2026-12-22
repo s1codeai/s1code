@@ -6,7 +6,7 @@ import { launchOf } from "../../store/launches";
 import { newThreadPermission, newThreadSelection } from "../../store/selection";
 import { agentOf, canSend, projectOf, threadKey, threadOf, workspacesIn } from "../../store/session";
 import { composerDrafts } from "../../store/threads";
-import type { ForgeTargetView, ModelSelectionView, PermissionMode, ThreadRef, ThreadView } from "../../store/types";
+import type { ForgeListKind, ForgeTargetView, ModelSelectionView, PermissionMode, ThreadRef, ThreadView } from "../../store/types";
 import { startLaunch, typingElsewhere } from "../newthread/launch";
 import type { SelectionRecord } from "../workbench/selection";
 import type { Ask } from "./PullRequestReview";
@@ -15,6 +15,10 @@ import { createSideChat, discardEmptySideChat, sideChatBlocked } from "../workbe
 const isRef = (value: unknown): value is ThreadRef => {
   const ref = value as Partial<ThreadRef> | null;
   return typeof ref?.envId === "string" && typeof ref.threadId === "string";
+};
+
+const placeholders: Record<ForgeListKind, () => string> = {
+  pullRequests: () => t("pr.chatPlaceholder"), issues: () => t("issue.chatPlaceholder"),
 };
 
 const savedChats = 100;
@@ -41,7 +45,7 @@ function appendDraft(key: string, text: string, selection?: SelectionRecord) {
   setDraft(key, selection ? `${current.trimEnd()} ${text.trim()}` : [current.trimEnd(), text.trim()].filter(Boolean).join("\n\n"));
 }
 
-export function usePullRequestChat(props: { target: ForgeTargetView; url: string; chatParent?: ThreadView }) {
+export function useReviewChat(props: { target: ForgeTargetView; url: string; chatParent?: ThreadView }, kind: ForgeListKind = "pullRequests") {
   const key = computed(() => JSON.stringify([props.target.envId, props.chatParent?.threadId ?? props.target.projectId, props.url.toLowerCase()]));
   const state = (): Progress => progress()[key()] ?? {};
   const thread = computed(() => {
@@ -133,7 +137,7 @@ export function usePullRequestChat(props: { target: ForgeTargetView; url: string
   const ask: Ask = (message, selection) => show((target) => appendDraft(target, message, selection));
   return {
     key, thread, launch, open, show: () => show(), hide, closed, ask, send, renew, start, compose, blocked, draftKey, forks, project,
-    number: () => props.target.number, envId: () => props.target.envId,
+    placeholder: placeholders[kind], number: () => props.target.number, envId: () => props.target.envId,
     available: () => blocked() === null, starting: () => state().starting === true, failed: () => state().failed === true,
     agent: () => agentOf(chosenModel()?.agentId, props.target.envId), model: chosenModel, permission: chosenPermission,
     choose: selection.set, permit: permission.set,
@@ -142,4 +146,4 @@ export function usePullRequestChat(props: { target: ForgeTargetView; url: string
   };
 }
 
-export type PullRequestChatState = ReturnType<typeof usePullRequestChat>;
+export type ReviewChatState = ReturnType<typeof useReviewChat>;
