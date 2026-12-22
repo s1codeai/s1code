@@ -12,13 +12,14 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:details-pr-open");
     await app.waitFor("id:pr-description");
     await app.screenshot(`app/shots/pr-panel-after-${locale}.png`);
-    await app.press("id:pr-tab-code");
-    await app.waitFor("id:pr-changes");
-    await app.press("id:pr-tab-timeline");
     await app.waitFor("text:Update parser");
-    await app.waitFor(locale === "en" ? "text:build passed" : "text:build 已通过");
-    await app.screenshot(`app/shots/pr-panel-checks-${locale}.png`);
     await app.waitFor("text:The parser handles empty keys.");
+    await app.press("id:pr-checks-toggle");
+    await app.waitFor("id:pr-checks >> text:build");
+    await app.screenshot(`app/shots/pr-panel-checks-${locale}.png`);
+    await app.press("id:pr-tab-changes");
+    await app.waitFor("id:pr-changes");
+    await app.screenshot(`app/shots/pr-panel-changes-${locale}.png`);
   }, 40000);
 }
 

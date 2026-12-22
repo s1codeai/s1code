@@ -9,6 +9,7 @@ import { watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { openConnectBrowser, approveConnectHostRequest, listConnectEnvironments, listConnectHostRequests, rejectConnectHostRequest, unlinkDiscoveredEnvironment } from "../../store/connect";
 import type { ActionResult, ConnectEnvironmentView, ConnectHostRequestView, ConnectListView } from "../../store/types";
+import { Avatar } from "../../ui/Avatar";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Icon } from "../../ui/Icon";
@@ -51,15 +52,6 @@ function useAccountPolling() {
   });
 }
 
-function Avatar() {
-  const initial = () => accountName().trim().charAt(0).toUpperCase() || "S";
-  return (
-    <View class="size-7 shrink-0 items-center justify-center rounded-full bg-surface-3">
-      <Txt weight="medium" tone="2">{initial()}</Txt>
-    </View>
-  );
-}
-
 export function ConnectCard(props: { list?: ConnectListView }) {
   const summary = () => {
     const list = props.list;
@@ -89,7 +81,7 @@ export function ConnectCard(props: { list?: ConnectListView }) {
               </SettingRow>
             }
           >
-            <SettingRow title={accountName()} description={summary()} leading={<Avatar />} testID="connect-account">
+            <SettingRow title={accountName()} description={summary()} leading={<Avatar name={accountName()} size={28} />} testID="connect-account">
               <Button variant="outline" label={t("connect.accountPage")} onPress={openAccount} testID="connect-account-open" />
               <Menu label={t("connect.account")} align="end"
                 trigger={<MenuIconTrigger icon="more" size={26} iconSize={14} label={t("connect.account")} testID="connect-account-trigger" />}>

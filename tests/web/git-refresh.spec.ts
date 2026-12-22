@@ -516,6 +516,12 @@ test("Diff reuses cached scopes and keeps large files and collapse state during 
   const large = page.getByText("Manually loaded body", { exact: true });
   const baseToggle = id("diff-file-toggle-src/base.txt");
   await expect(baseToggle).toHaveAccessibleName("Collapse file");
+  const baseName = id("diff-file-src/base.txt").getByText("base.txt", { exact: true });
+  await baseName.click();
+  await expect(baseToggle).toHaveAccessibleName("Expand file");
+  await baseName.click();
+  await expect(baseToggle).toHaveAccessibleName("Collapse file");
+  await expect(id("tab-changes")).toBeVisible();
   await baseToggle.click();
   await expect(baseToggle).toHaveAccessibleName("Expand file");
   await id("diff-large-src/large.txt").getByRole("button", { name: "Load diff" }).click();

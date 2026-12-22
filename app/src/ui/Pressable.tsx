@@ -2,7 +2,7 @@ import { type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { classes, focusRing, linkCursor, pressScale, referenceHover } from "./styles";
 
-type PressableShape = "media" | "line" | "link" | "row" | "band" | "inline" | "reference" | "fill" | "option" | "tile" | "dock" | "reel" | "round" | "knob" | "emote" | "chip" | "mark" | "rowMark" | "header" | "buttonPrimary" | "buttonArrow" | "rowPrimary" | "rowArrow" | "nextPrimary" | "nextArrow";
+type PressableShape = "media" | "line" | "link" | "branch" | "row" | "band" | "inline" | "reference" | "fill" | "option" | "tile" | "dock" | "reel" | "round" | "float" | "knob" | "emote" | "chip" | "mark" | "rowMark" | "header" | "buttonPrimary" | "buttonArrow" | "rowPrimary" | "rowArrow" | "nextPrimary" | "nextArrow";
 
 export type PressableProps = {
   label: string;
@@ -28,6 +28,7 @@ const shapes: Record<PressableShape, string> = {
   media: "h-full w-full rounded-(--radius-glyph)",
   line: "self-start max-w-full rounded-(--radius-glyph)",
   link: "min-w-0 max-w-full shrink flex-row items-center rounded-(--radius-glyph)",
+  branch: "min-w-0 max-w-full shrink flex-row items-center rounded-(--radius-compact) px-1 hover:bg-surface-2",
   inline: "rounded-(--radius-glyph)",
   reference: `rounded-(--radius-glyph) ${linkCursor} ${referenceHover}`,
   fill: "h-full min-w-0 flex-1 flex-row items-center gap-1 rounded-(--radius-glyph)",
@@ -37,6 +38,7 @@ const shapes: Record<PressableShape, string> = {
   tile: `size-8 items-center justify-center rounded-(--radius-row) hover:bg-surface-2 selected:bg-surface-3 ${pressScale}`,
   dock: "relative h-full min-w-0 flex-1 flex-row items-center justify-center gap-1.5 rounded-(--radius-card)",
   round: `size-6 shrink-0 items-center justify-center rounded-full ${pressScale}`,
+  float: `size-9 shrink-0 items-center justify-center rounded-full hover:bg-surface-2 ${pressScale}`,
   knob: `size-7 shrink-0 items-center justify-center rounded-full bg-surface-3 hover:bg-surface-4 selected:bg-knob ${pressScale}`,
   reel: "h-full shrink-0 flex-row items-center gap-[7px] px-[13px]",
   emote: `size-7 items-center justify-center rounded-(--radius-row) hover:bg-surface-2 selected:bg-surface-3 ${pressScale}`,

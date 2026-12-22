@@ -8,6 +8,12 @@ const title = "Validate the marker";
 const sha = "a".repeat(40);
 const job = "https://github.com/example/repo/actions/runs/21/job/42";
 
+const fixJob = async (page: Page) => {
+  await page.getByTestId("pr-checks-toggle").click();
+  await page.getByTestId("pr-checks").getByText("marker", { exact: true }).hover();
+  await page.getByTestId("pr-fix-check").first().click();
+};
+
 async function fixture(page: Page, baseURL: string, mode: "ready" | "draft" | "conflict" | "stack" | "missing" | "watch" | "hold" | "skip" | "slow" | "opening" | "offHead" | "reuse" | "reading" | "grouping" | "validate" = "ready") {
   const env = await call<{ projects: { project_id: string; name: string }[] }>(baseURL, "env.subscribe");
   const project = env.result?.projects.find(({ name }) => name === "repo")!;
@@ -228,7 +234,7 @@ test("the checkout command is available before PR details arrive", async ({ page
   await page.keyboard.press("Escape");
   await expect(id("pr-merge")).toHaveCount(0);
   release();
-  await expect(id("pr-status-summary")).toBeVisible();
+  await expect(id("pr-card")).toBeVisible();
 });
 
 test("ready and draft update the same primary button, menu and list", async ({ page, baseURL }) => {
@@ -267,31 +273,38 @@ for (const mode of ["conflict", "ready"] as const) {
   });
 }
 
-test("Add to chat appends to the visible new draft and keeps one PR chip", async ({ page, baseURL }) => {
+test("asking from the page fills the floating chat, survives minimizing and starts one chat about the PR", async ({ page, baseURL }) => {
   const { open, id, state } = await fixture(page, baseURL!);
-  await id("nav-new").click();
-  await id("new-input").click();
-  await page.keyboard.insertText("Keep my question.");
   await open();
-  await id("pr-tab-timeline").click();
-  await id("pr-review-thread").click({ button: "right" });
+  await expect(id("pr-chat")).toHaveCount(0);
+  await id("pr-review-thread").getByText("a.txt:1", { exact: true }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Add to chat" }).click();
-  await expect(id("new-input")).toContainText(/Keep my question.*a.txt:1.*Check the boundary/s);
-  await open();
+  const input = id("pr-chat-input");
+  await expect(input).toContainText(/a.txt:1.*Check the boundary/s);
+  await id("pr-chat-hide").click();
+  await expect(id("pr-chat")).toHaveCount(0);
   await id("pr-panel-options").click();
   await id("pr-ask-in-chat").click();
   await id("pr-add-to-chat").click();
-  await expect(id("new-input")).toContainText("Keep my question.");
-  await expect(id("new-input").getByText("#9", { exact: true })).toHaveCount(1);
+  await expect(input).toContainText(/a.txt:1.*Check the boundary/s);
   expect(state.sent).toBe(0);
+  await id("pr-chat-send").click();
+  const chat = id("pr-chat");
+  await expect(chat.getByTestId("side-send").or(chat.getByTestId("side-stop"))).toBeVisible();
+  await expect(chat).toContainText(/Check the boundary.*#9/s);
+  await expect(id("review-page")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(chat).toHaveCount(0);
+  await id("pr-chat-open").click();
+  await expect(chat).toContainText("Check the boundary");
 });
 
-test("inline replies and resolution refresh in place on the code tab", async ({ page, baseURL }) => {
+test("inline replies and resolution refresh in place among the changes", async ({ page, baseURL }) => {
   const { open, id, state } = await fixture(page, baseURL!);
   await open();
-  await id("pr-tab-code").click();
-  const thread = id("pr-review-thread");
-  await id("pr-thread-reply").getByRole("textbox").fill("Kept in view.");
+  await id("pr-tab-changes").click();
+  const thread = id("pr-changes").getByTestId("pr-review-thread");
+  await thread.getByTestId("pr-thread-reply").getByRole("textbox").fill("Kept in view.");
   await thread.getByText("Reply", { exact: true }).last().click();
   await expect(thread).toContainText("Kept in view.");
   await thread.getByText("Resolve", { exact: true }).click();
@@ -310,17 +323,16 @@ test("a lost comment receipt preserves the draft and requires a refresh before a
   const { open, id, state } = await fixture(page, baseURL!);
   await open();
   state.loseCommentReceipt = true;
-  await id("pr-review-compose").click();
-  const editor = id("pr-review-input").getByRole("textbox");
+  const editor = id("pr-comment-input").getByRole("textbox");
   await editor.fill("Keep this reply.");
-  await id("pr-review-submit").click();
+  await id("pr-comment-send").click();
   await expect(id("pr-write-feedback")).toHaveText("Result unknown");
   await expect(editor).toHaveValue("Keep this reply.");
-  await expect(id("pr-review-submit")).toBeDisabled();
+  await expect(id("pr-comment-send")).toBeDisabled();
   expect(state.commentWrites).toBe(1);
   await id("pr-verify-write").click();
   await expect(id("pr-verify-write")).toHaveCount(0);
-  await expect(id("pr-review-submit")).toBeEnabled();
+  await expect(id("pr-comment-send")).toBeEnabled();
   expect(state.commentWrites).toBe(1);
 });
 
@@ -336,13 +348,11 @@ test("revalidating a PR keeps its description on an unchanged receipt and replac
   await open();
   const description = id("pr-description");
   await expect(description).toContainText("Check the marker.");
-  await id("pr-tab-timeline").click();
   await expect(id("pr-panel")).toContainText("Latest note 1");
   await id("pr-refresh").click();
   await expect(id("pr-panel")).toContainText("Latest note 2");
   await expect(id("pr-panel")).toContainText("Initial note");
   expect(state.validators).toEqual(["", "original"]);
-  await id("pr-tab-summary").click();
   await expect(description).toContainText("Check the marker.");
   await id("pr-refresh").click();
   await expect(description).toContainText("New review instructions.");
@@ -412,7 +422,6 @@ test("chat scroll and input stay independent of a pending review and a long disc
   await id("details-pr-open").click();
   await expect(id("pr-panel")).toBeVisible();
   await started;
-  await id("pr-tab-timeline").click();
   const chat = id("conversation");
   const editor = id("composer-input").locator("textarea");
   const older = chat.getByText("Read message 0", { exact: true });
@@ -429,7 +438,7 @@ test("chat scroll and input stay independent of a pending review and a long disc
   expect(await comments.count()).toBeLessThan(60);
   await expect(older).toBeInViewport();
   await expect(id("composer-input")).toContainText("Keep this draft");
-  await comments.first().hover();
+  await id("pr-summary").hover();
   await page.mouse.wheel(0, 100000);
   await expect(id("pr-panel")).toContainText("Review note 299");
   await expect(older).toBeInViewport();
@@ -440,11 +449,11 @@ test("chat scroll and input stay independent of a pending review and a long disc
 test("a watched head change keeps the displayed patch pinned until accepted", async ({ page, baseURL }) => {
   const { open, id, push, state } = await fixture(page, baseURL!, "watch");
   await open();
-  await id("pr-tab-code").click();
+  await id("pr-tab-changes").click();
   await expect(id("pr-changes")).toContainText("hello");
   await id("pr-tab-summary").click();
-  await expect(id("pr-changes")).toHaveCount(0);
-  await id("pr-tab-code").click();
+  await expect(id("pr-changes")).not.toBeVisible();
+  await id("pr-tab-changes").click();
   await expect(id("pr-changes")).toContainText("hello");
   expect(state.readCount).toBe(1);
   push();
@@ -459,9 +468,8 @@ test("a watched head change keeps the displayed patch pinned until accepted", as
 test("job repair only includes the selected failure", async ({ page, baseURL }) => {
   const { open, id, state } = await fixture(page, baseURL!);
   await open();
-  await expect(id("pr-panel")).toContainText(/marker.*lint.*test/s);
-  await id("pr-panel").getByText("marker", { exact: true }).hover();
-  await id("pr-fix-check").first().click();
+  await expect(id("pr-checks")).toContainText("2 of 3 checks failed");
+  await fixJob(page);
   await expect(id("new-input")).toContainText("no marker found");
   await expect(id("new-input")).not.toContainText("lint");
   expect(state.logs).toMatchObject([{ name: "marker", url: job, expected_head_sha: sha }]);
@@ -474,7 +482,7 @@ test("the list checks card repairs just the selected job", async ({ page, baseUR
   await id("nav-review").click();
   await id("forge-row-checks").hover();
   const card = id("forge-checks-popover");
-  await expect(card).toContainText("2 of 3 failed");
+  await expect(card).toContainText("2 of 3 checks failed");
   await card.getByTestId("pr-fix-check").first().click();
   await expect(id("new-input")).toContainText("no marker found");
   await expect(id("new-input")).not.toContainText("lint");
@@ -535,14 +543,12 @@ test("the thread summary repairs all failures and unresolved discussions on the 
 test("cancelling worktree preparation does not redirect a late result", async ({ page, baseURL }) => {
   const { open, id, release, started, state } = await fixture(page, baseURL!, "hold");
   await open();
-  await id("pr-panel").getByText("marker", { exact: true }).hover();
-  await id("pr-fix-check").first().click();
+  await fixJob(page);
   await started;
   await expect(id("pr-preparing")).toBeVisible();
   await id("dialog-close").click();
   await expect(id("pr-preparing")).toHaveCount(0);
   release();
-  await id("pr-tab-timeline").click();
   await expect(id("pr-review-thread")).toBeVisible();
   expect(state.sent).toBe(0);
   await expect(id("pr-thread-draft")).toHaveCount(0);
@@ -551,8 +557,9 @@ test("cancelling worktree preparation does not redirect a late result", async ({
 test("skipped jobs remain visible in Checks", async ({ page, baseURL }) => {
   const { open, id } = await fixture(page, baseURL!, "skip");
   await open();
-  await id("pr-open-checks").click();
-  await expect(id("pr-checks-section")).toContainText("Skipped");
+  await expect(id("pr-checks")).toContainText("1 skipped");
+  await id("pr-checks-toggle").click();
+  await expect(id("pr-checks")).toContainText("Skipped");
 });
 
 test("ready stays busy until the server snapshot confirms the action", async ({ page, baseURL }) => {
@@ -576,7 +583,7 @@ test("close, reopen and merge update the open tab and the available actions", as
   await id("pr-action-close").click();
   await expect(id("pr-action-close")).toContainText("Confirm close?");
   await id("pr-action-close").click();
-  await expect(id("pr-status-summary")).toContainText("Closed");
+  await expect(id("pr-state")).toHaveText("Closed");
   await expect(id("pr-merge")).toHaveCount(0);
   await id("pr-action-reopen").click();
   await expect(id("pr-merge")).toBeEnabled();
@@ -587,7 +594,7 @@ test("close, reopen and merge update the open tab and the available actions", as
   await id("pr-merge").click();
   await expect(id("pr-merge-target")).toContainText("main");
   await id("pr-merge").click();
-  await expect(id("pr-status-summary")).toContainText("Merged");
+  await expect(id("pr-state")).toHaveText("Merged");
   await expect(id("pr-merge")).toHaveCount(0);
   await id("pr-panel-options").click();
   await expect(id("pr-refresh")).toBeVisible();
@@ -598,8 +605,7 @@ test("close, reopen and merge update the open tab and the available actions", as
 test("off-head preparation never writes a repair task", async ({ page, baseURL }) => {
   const { id, open, state } = await fixture(page, baseURL!, "offHead");
   await open();
-  await id("pr-panel").getByText("marker", { exact: true }).hover();
-  await id("pr-fix-check").first().click();
+  await fixJob(page);
   await expect(id("pr-preparing")).toContainText("Could not prepare");
   await expect(id("pr-preparing-failure")).toContainText("different commit");
   await id("dialog-close").click();
@@ -614,32 +620,27 @@ test("a verified existing checkout is reused without a second worktree", async (
   await id("composer-input").click();
   await page.keyboard.insertText("Keep this text.");
   await open();
-  await id("pr-panel").getByText("marker", { exact: true }).hover();
-  await id("pr-fix-check").first().click();
+  await fixJob(page);
   await expect(id("thread-title")).toHaveAccessibleName(seededThread);
   await expect(id("composer-input")).toContainText(/Keep this text.*no marker found/s);
   expect(state.prepared).toBe(0);
   expect(state.sent).toBe(0);
 });
 
-test("a guide question after a prepared worktree binds the plain new draft", async ({ page, baseURL }) => {
+test("a guide question goes to the floating chat and leaves a prepared worktree draft alone", async ({ page, baseURL }) => {
   const { id, open, state } = await fixture(page, baseURL!);
   const guides = async (enabled: boolean) =>
     expect((await call(baseURL!, "settings.update", { review_guides_enabled: enabled })).ok).toBe(true);
   await guides(true);
   try {
     await open();
-    await id("pr-panel").getByText("marker", { exact: true }).hover();
-  await id("pr-fix-check").first().click();
+    await fixJob(page);
     await expect(id("pr-thread-draft")).toBeVisible();
     await expect(id("new-input")).toContainText("no marker found");
     await open();
-    await id("pr-tab-guide").click();
     await id("pr-guide-stop").getByText("Ask about this stop").click();
-    await expect(id("new-input")).toContainText("Help me review “Look at the marker”");
-    await expect(id("new-input")).not.toContainText("no marker found");
-    await expect(id("new-input").getByText("#9", { exact: true })).toHaveCount(1);
-    await expect(id("pr-thread-draft")).toHaveCount(0);
+    await expect(id("pr-chat-input")).toContainText("Help me review “Look at the marker”");
+    await expect(id("pr-chat-input")).not.toContainText("no marker found");
     expect(state.sent).toBe(0);
   } finally {
     await guides(false);

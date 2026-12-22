@@ -71,17 +71,17 @@ const CORE_QUERY: &str = reaction_document!("query PullRequestCore($owner: Strin
           id path line diffSide isResolved isOutdated
           comments(first: 20) @include(if: $threads) {
             pageInfo { hasNextPage endCursor }
-            nodes { id body createdAt lastEditedAt author { login } ...ReviewReactions }
+            nodes { id body createdAt lastEditedAt author { login avatarUrl } ...ReviewReactions }
           }
         }
       }
       comments(first: 100, after: $afterComments) @include(if: $comments) {
         pageInfo { hasNextPage endCursor }
-        nodes { id body createdAt lastEditedAt author { login } ...ReviewReactions }
+        nodes { id body createdAt lastEditedAt author { login avatarUrl } ...ReviewReactions }
       }
       reviews(first: 100, after: $afterReviews) @include(if: $reviews) {
         pageInfo { hasNextPage endCursor }
-        nodes { id body submittedAt lastEditedAt state author { login } commit {oid} ...ReviewReactions }
+        nodes { id body submittedAt lastEditedAt state author { login avatarUrl } commit {oid} ...ReviewReactions }
       }
       commits(last: 1) {
         nodes { commit { oid statusCheckRollup { contexts(first: 100) {

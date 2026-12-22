@@ -24,7 +24,6 @@ function sameRepository(thread: NonNullable<ReturnType<typeof currentThread>>, t
 
 export function ForgeDetail(props: {
   entry: ReviewEntry;
-  onMaximize: () => void;
   revision: number;
   onPullRequestLink: (url: string, title: string, context: ForgeTargetView) => void;
   onChanged: () => void;
@@ -92,12 +91,12 @@ export function ForgeDetail(props: {
     <PullRequestDetail snapshot={target?.pr ?? (props.entry.row?.pullRequestState ? {
       state: props.entry.row.pullRequestState, isDraft: props.entry.row.draft === true,
       checksState: props.entry.row.checks,
-    } : undefined)} onOpenLayer={props.onPullRequestLink} watchedHead={editablePR()?.pr.watchedHeadSha} target={props.entry.target} onMaximize={props.onMaximize} allowWrite handoff={handoff} onChanged={props.onChanged}
+    } : undefined)} onOpenLayer={props.onPullRequestLink} watchedHead={editablePR()?.pr.watchedHeadSha} target={props.entry.target} allowWrite handoff={handoff} onChanged={props.onChanged}
       stackMerge={Boolean(target?.pr.stackKind || props.entry.row?.stackNumber)}
       url={props.entry.url} title={props.entry.title} author={props.entry.row?.author ?? undefined}
       updatedAt={props.entry.row?.updatedAt ?? undefined} additions={props.entry.row?.additions ?? undefined}
       deletions={props.entry.row?.deletions ?? undefined} labels={props.entry.row?.labels} scopeKey={reviewEntryKey(props.entry)}
-      readKey={() => JSON.stringify([props.entry.target, props.revision, props.entry.row?.headSha, props.entry.row?.pullRequestState, editablePR()?.pr.syncedAt, editablePR()?.pr.state, editablePR()?.pr.isDraft, editablePR()?.pr.watchedHeadSha])}
+      readKey={() => JSON.stringify([props.entry.target, props.revision, props.entry.row?.headSha, props.entry.row?.pullRequestState, editablePR()?.pr.updatedAt, editablePR()?.pr.commentCount, editablePR()?.pr.state, editablePR()?.pr.isDraft, editablePR()?.pr.watchedHeadSha])}
       read={(section, cursor, key) => loadForgePullRequest(props.entry.target, section, cursor, key)}
       useActions={target && ((state) => useThreadPullRequestActions({
         get thread() { return editablePR()?.thread ?? target.thread; },

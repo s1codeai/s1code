@@ -1,4 +1,4 @@
-import { computed, keymap, Scroll, signal, View, type ScrollRef } from "nsh";
+import { computed, keymap, signal, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../../i18n/format";
 import { searchOpen } from "../../../shared/dialogs";
@@ -6,16 +6,16 @@ import { settingsIn } from "../../../store/session";
 import type { ForgeTargetView, GuideAttentionKind, GuideExcerptView, GuideStopView, ReviewGuideView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
-import { isWide } from "../../../ui/layout";
 import { Markdown } from "../../../ui/Markdown";
-import { MenuItem } from "../../../ui/Menu";
+import { Menu, MenuItem, MenuTrigger } from "../../../ui/Menu";
 import { diffColors } from "../../../ui/PatchView";
 import { Pressable } from "../../../ui/Pressable";
 import { Txt } from "../../../ui/Txt";
 import { openWebLink } from "../../thread/open";
 import type { GuideJump } from "./position";
 import { guideKey, type GuideWriter } from "./writer";
-import { scrollbarTheme } from "../../../ui/scrollbar";
+import { ReadFailure } from "../ReadStates";
+import { ReviewSection } from "../ReviewSection";
 
 type TourProps = {
   target: ForgeTargetView;
@@ -29,12 +29,12 @@ function writeLabel(writer: GuideWriter) {
   return writer.guide() ? t("guide.rewrite") : t("guide.write");
 }
 
-export function GuideMenuItem(props: { writer: GuideWriter }) {
+export function GuideMenuItem(props: { writer: GuideWriter; onWrite: () => void }) {
   const writer = props.writer;
   return (
     <If when={writer.allowed()}>
       <MenuItem label={writer.running() ? t("guide.writing") : writeLabel(writer)}
-        disabled={writer.disabled()} testID="pr-guide-menu" onSelect={() => void writer.write()} />
+        disabled={writer.disabled()} testID="pr-guide-menu" onSelect={() => { props.onWrite(); void writer.write(); }} />
     </If>
   );
 }
@@ -54,28 +54,27 @@ function WriteButton(props: { writer: GuideWriter }) {
   );
 }
 
-export function GuideTab(props: TourProps) {
+export function GuideSection(props: TourProps & { open: boolean; toggle: () => void; sectionRef: (view: ViewRef) => void; active: boolean }) {
   const writer = props.writer;
-  const heading = () => {
+  const state = () => {
     if (writer.running()) return t("guide.writing");
-    return writer.failure() ? t("guide.failed") : t("guide.empty");
+    if (writer.guide()) return undefined;
+    return writer.failure() ? t("guide.failed") : undefined;
   };
+  const steps = () => writer.guide()?.stops.length ?? 0;
+  const note = () => state() ?? (steps() ? tn("guide.stopCount", steps()) : undefined);
   return (
-    <If when={writer.guide()} else={
-      <Scroll scrollbar={scrollbarTheme} smoothWheel class="min-h-0 flex-1" contentClass="items-center gap-2 px-4 py-10">
-        <If when={writer.error()} else={
-          <If when={!writer.loading() || writer.running()} else={<Txt tone="3">{t("pr.loading")}</Txt>}>
-            <Txt weight="medium">{heading()}</Txt>
-            <Txt tone="3" size="small">{writer.running() ? t("guide.writingHint") : writer.failure() ?? t("guide.description")}</Txt>
-            <WriteButton writer={writer} />
+    <If when={writer.guide() || writer.allowed()}>
+      <ReviewSection label={t("pr.guide")} note={note()} open={props.open} toggle={props.toggle} testID="pr-guide" sectionRef={props.sectionRef}
+        actions={<WriteButton writer={writer} />}>
+        <If when={writer.guide()} else={
+          <If when={writer.error()} else={<Txt tone="3" size="small">{writer.running() ? t("guide.writingHint") : writer.failure() ?? t("guide.description")}</Txt>}>
+            <ReadFailure message={t("pr.loadFailed")} canRetry retry={() => writer.retry()} />
           </If>
         }>
-          <Txt tone="3" size="small">{t("pr.loadFailed")}</Txt>
-          <Button label={t("forge.retry")} onPress={() => writer.retry()} />
+          {(guide) => <Tour {...props} guide={guide()} active={props.active && props.open} />}
         </If>
-      </Scroll>
-    }>
-      {(guide) => <Tour {...props} guide={guide()} />}
+      </ReviewSection>
     </If>
   );
 }
@@ -89,13 +88,12 @@ function fileCount(stop: GuideStopView) {
   return tn("tools.files", paths.size + stop.files.length);
 }
 
-function Tour(props: TourProps & { guide: ReviewGuideView }) {
+function Tour(props: TourProps & { guide: ReviewGuideView; active: boolean }) {
   const key = computed(() => JSON.stringify([guideKey(props.target), props.guide.headSha]));
   const steps = () => props.guide.stops;
   const current = () => progress().get(key());
   const position = () => Math.max(0, Math.min(current()?.index ?? 0, steps().length - 1));
-  const expanded = signal(false);
-  let scroll: ScrollRef | undefined;
+  let top: ViewRef | undefined;
   const go = (index: number) => {
     if (index < 0 || index >= steps().length) return;
     const seen = new Set(current()?.seen);
@@ -106,59 +104,38 @@ function Tour(props: TourProps & { guide: ReviewGuideView }) {
       next.set(key(), { index, seen });
       return new Map([...next].slice(-100));
     });
-    expanded.set(false);
-    scroll?.scrollTo({ y: 0, animated: false });
+    top?.reveal({ vertical: "nearest", animated: false });
   };
-  const step = (delta: number) => { if (!searchOpen()) go(position() + delta); };
+  const step = (delta: number) => { if (props.active && !searchOpen()) go(position() + delta); };
   keymap.bind({ j: () => step(1), k: () => step(-1) }, { when: "notEditing" });
-  const rail = () => (
-    <View class="gap-1">
-      <Txt tone="3" size="small">{t("guide.read", { read: steps().filter((_, i) => current()?.seen.has(i)).length, total: steps().length })}</Txt>
-      <Each of={steps()} key="index">
-        {(stop, index) => <Pressable shape="row" selected={position() === index()} label={stopTitle(stop())} onPress={() => go(index())}>
-          <View class="flex-row items-start gap-2 px-2 py-2">
-            <Txt tone={stop().attention ? "warning" : "3"}>{current()?.seen.has(index()) ? "✓" : index() + 1}</Txt>
-            <View class="min-w-0 flex-1">
-              <Txt size="small" weight={position() === index() ? "medium" : "normal"}>{stopTitle(stop())}</Txt>
-              <Txt size="small" tone={stop().attention ? "warning" : "3"}>
-                {[stop().attention && t("guide.lookClosely"), fileCount(stop())].filter(Boolean).join(" · ")}
-              </Txt>
-            </View>
-          </View>
-        </Pressable>}
-      </Each>
-    </View>
-  );
   const writer = props.writer;
   return (
-    <View class="min-h-0 min-w-0 flex-1 flex-row">
-      <If when={isWide() && steps().length > 0}>
-        <Scroll scrollbar={scrollbarTheme} smoothWheel class="w-[216px] shrink-0 border-r border-line-1" contentClass="px-3 py-4">{rail()}</Scroll>
+    <View class="min-w-0 gap-3" ref={(view) => { top = view; }}>
+      <If when={writer.running() || writer.failure() || writer.stale()}>
+        <Txt size="small" tone={writer.running() ? "3" : "warning"}>{writer.running() ? t("guide.rewriting") : writer.failure() ?? t("guide.stale")}</Txt>
       </If>
-      <Scroll scrollbar={scrollbarTheme} smoothWheel ref={(ref) => { scroll = ref; }} class="min-h-0 min-w-0 flex-1" contentClass="gap-4 px-4 py-3">
-        <View class="flex-row flex-wrap items-center gap-1">
-          <If when={steps().length > 0}>
-            <Button size="small" label={t("guide.stop", { current: position() + 1, total: steps().length })}
-              icon={isWide() ? undefined : "chevron-down"} disabled={isWide()} onPress={() => expanded.update((value) => !value)} />
-            <IconButton icon="arrow-up" label={t("guide.previous")} disabled={!position()} onPress={() => step(-1)} />
-            <IconButton icon="arrow-down" label={t("guide.next")} disabled={position() + 1 >= steps().length} onPress={() => step(1)} />
-          </If>
-          <View class="flex-1" />
-          <WriteButton writer={writer} />
+      <If when={steps().length > 0} else={<Txt size="small" tone="3">{t("guide.noFiles")}</Txt>}>
+        <View class="flex-row items-center gap-1">
+          <Menu label={t("guide.stop", { current: position() + 1, total: steps().length })}
+            trigger={<MenuTrigger variant="control" label={t("guide.stop", { current: position() + 1, total: steps().length })} testID="pr-guide-stops" />}>
+            <Each of={steps()} key="index">
+              {(stop, index) => <MenuItem label={stopTitle(stop())} checkable checked={position() === index()}
+                description={[stop().attention && t("guide.lookClosely"), fileCount(stop())].filter(Boolean).join(" · ")} onSelect={() => go(index())} />}
+            </Each>
+          </Menu>
+          <Txt tone="3" size="small" grow>{t("guide.read", { read: steps().filter((_, i) => current()?.seen.has(i)).length, total: steps().length })}</Txt>
+          <IconButton icon="arrow-up" size={24} iconSize={14} label={t("guide.previous")} disabled={!position()} onPress={() => step(-1)} />
+          <IconButton icon="arrow-down" size={24} iconSize={14} label={t("guide.next")} disabled={position() + 1 >= steps().length} onPress={() => step(1)} />
         </View>
-        <If when={!isWide() && expanded()}>{rail()}</If>
-        <If when={writer.running() || writer.failure() || writer.stale()}>
-          <Txt tone={writer.running() ? "3" : "warning"}>{writer.running() ? t("guide.rewriting") : writer.failure() ?? t("guide.stale")}</Txt>
-        </If>
-        <If when={steps()[position()]} else={<Txt tone="3">{t("guide.noFiles")}</Txt>}>
-          {(stop) => <Stop {...props} stop={stop()} />}
-        </If>
-        <If when={steps()[position() + 1]}>
-          {(next) => <View class="items-end">
-            <Button variant="solid" wrap icon="arrow-right" label={stopTitle(next())} onPress={() => step(1)} />
-          </View>}
-        </If>
-      </Scroll>
+      </If>
+      <If when={steps()[position()]}>
+        {(stop) => <Stop {...props} stop={stop()} />}
+      </If>
+      <If when={steps()[position() + 1]}>
+        {(next) => <View class="items-end">
+          <Button variant="outline" size="small" icon="arrow-right" label={stopTitle(next())} onPress={() => step(1)} />
+        </View>}
+      </If>
     </View>
   );
 }
@@ -179,12 +156,12 @@ function Stop(props: StopProps) {
   const ask = (question: string) => props.onAsk?.(t("guide.askPrompt", { title: stopTitle(props.stop), question }));
   return (
     <View class="min-w-0 gap-3" testID="pr-guide-stop">
-      <Txt size="heading" weight="semibold">{stopTitle(props.stop)}</Txt>
-      <If when={props.stop.summary}>{(text) => <Markdown text={text()} onLinkPress={openWebLink} />}</If>
+      <Txt size="level" weight="semibold">{stopTitle(props.stop)}</Txt>
+      <If when={props.stop.summary}>{(text) => <Markdown size="small" text={text()} onLinkPress={openWebLink} />}</If>
       <If when={props.stop.attention}>{(value) => (
         <View class="gap-1 rounded-(--radius-box) border border-line-1 bg-surface-1 px-3 py-2">
           <Txt weight="medium" tone="warning">{attention[value().kind]()}</Txt>
-          <Markdown text={value().note} onLinkPress={openWebLink} />
+          <Markdown size="small" text={value().note} onLinkPress={openWebLink} />
         </View>
       )}</If>
       <Each of={props.stop.excerpts} key="index">

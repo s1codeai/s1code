@@ -26,7 +26,7 @@ export function launchStage({ choice }: Launch): string {
   return choice.workspace.mode === "worktree" ? t("new.worktree.creating") : t("new.worktree.creatingThread");
 }
 
-export function startLaunch(draft: Pick<Launch, "choice" | "target" | "text" | "files">) {
+export function startLaunch(draft: Pick<Launch, "choice" | "target" | "text" | "files" | "claimed">): string | undefined {
   const { choice: { envId, key }, text, files } = draft;
   const id = composerDrafts.key(envId, `launch-${++sequence}`);
   const launch: Launch = {
@@ -40,14 +40,20 @@ export function startLaunch(draft: Pick<Launch, "choice" | "target" | "text" | "
     known: new Set(allThreads().map(threadKey)),
   };
   const held = composerDrafts.launch(envId, key, launch.id);
-  if (!held.ok) return report(held);
+  if (!held.ok) {
+    report(held);
+    return undefined;
+  }
   batch(() => {
     addLaunch(launch);
-    showLaunch(launch.id);
-    clearChoices();
+    if (!launch.claimed) {
+      showLaunch(launch.id);
+      clearChoices();
+    }
     draftsChanged();
   });
   void advanceLaunch(launch.id);
+  return launch.id;
 }
 
 export async function advanceLaunch(id: string, change?: Partial<LaunchChoice>) {
@@ -167,6 +173,13 @@ export function reopenLaunch(id: string): boolean {
   const launch = launchOf(id);
   if (!launch || !isReturnable(launch) || !composerDrafts.returnLaunch(id)) return false;
   const { problem, choice } = launch;
+  if (launch.claimed) {
+    batch(() => {
+      removeLaunch(id, choice.key);
+      draftsChanged();
+    });
+    return true;
+  }
   batch(() => {
     removeLaunch(id, choice.key);
     restoreChoices(choice);

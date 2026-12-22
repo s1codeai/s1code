@@ -78,7 +78,12 @@ export const activeWorkbenchPane = (): WorkbenchPane | null => {
   return panesSignal().find((pane) => pane.id === id) ?? null;
 };
 
+const floatingChat = signal<ThreadRef | null>(null);
+export const showFloatingChat = (thread: ThreadRef | null) => floatingChat.set(thread);
+
 export const activeSideChat = (): ThreadRef | null => {
+  const floating = floatingChat();
+  if (floating) return floating;
   const pane = activeWorkbenchPane();
   return pane?.kind === "chat" && pane.threadId ? { envId: pane.envId, threadId: pane.threadId } : null;
 };

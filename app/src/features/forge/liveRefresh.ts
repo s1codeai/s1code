@@ -5,7 +5,7 @@ import { pending } from "../../lib/timers";
 import { windowFocused } from "../../lib/windowFocus";
 import { onThreadsChanged, threadKey } from "../../store/session";
 
-const idle = 360_000;
+export const idleAfter = 360_000;
 const lastRead = new Map<string, number>();
 
 export function useForgeLiveRefresh(key: string, enabled: () => boolean, ready: () => boolean, refresh: () => void) {
@@ -23,15 +23,15 @@ export function useForgeLiveRefresh(key: string, enabled: () => boolean, ready: 
     refresh();
   };
   const interacted = () => {
-    const wasIdle = inputAge() >= idle;
+    const wasIdle = inputAge() >= idleAfter;
     noteInput();
     if (wasIdle) read();
   };
   if (!lastRead.has(key)) lastRead.set(key, Date.now());
   watch(visible, (active) => {
     if (!active) return;
-    if (inputAge() < idle) read();
-    timer.every(300_000, () => { if (inputAge() < idle) read(); });
+    if (inputAge() < idleAfter) read();
+    timer.every(300_000, () => { if (inputAge() < idleAfter) read(); });
     return timer.cancel;
   });
   watch(ready, (available) => { if (available && turnPending) read(true); });

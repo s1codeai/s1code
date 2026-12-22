@@ -10,7 +10,7 @@ import { InteractiveHoverCard } from "../../ui/InteractiveHoverCard";
 import { Txt } from "../../ui/Txt";
 import { failureMessage } from "./failures";
 import { repairPullRequest } from "./handoff";
-import { checksSummary, PullRequestRows } from "./PullRequestContent";
+import { CheckRows, checksSummary } from "./PullRequestContent";
 
 export const checksAppearance = {
   passing: { icon: "check-circle", tone: "success", label: () => t("forge.checksPassed") },
@@ -52,7 +52,7 @@ function RowChecks(props: { row: ForgeEntryView; label: string; first: Parameter
         <If when={online() && !data.loading()}><Button buttonRef={props.first} label={t("forge.retry")} onPress={() => data.refetch()} /></If>
       </View>
     }>
-      {(panel) => <PullRequestRows section="checks" panel={panel()}
+      {(panel) => <CheckRows panel={panel()}
         onFixCheck={panel().headSha && online() ? (check) => repairPullRequest(props.row.target, props.row.url, panel(), { check }) : undefined} />}
     </If>
   </View>;

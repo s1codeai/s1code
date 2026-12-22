@@ -19,7 +19,7 @@ import { Txt } from "../../ui/Txt";
 import { issueError, showIssues } from "../thread/Issues";
 import { showPullRequests } from "../thread/PullRequests";
 import { PullRequestWatchItem } from "../forge/PullRequestActions";
-import { hidesPanel } from "../forge/PullRequestDetail";
+import { hidesPanel } from "../forge/pullRequestReads";
 import { failureMessage, pausedUntil } from "../forge/failures";
 import { issueStatus } from "../forge/IssueStatus";
 import { issueReadKey, issueStateName } from "./IssuePanel";
