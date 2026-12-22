@@ -1,18 +1,23 @@
-import { signal, View, type JSX } from "nsh";
+import { computed, signal, untracked, View, type JSX } from "nsh";
 import { Button as BaseButton } from "nsh/base";
+import { watch } from "../lib/reactive";
 import { Elapsed } from "./Elapsed";
 import { failureSlot, pressing, type FailureSlot } from "./failure";
 import { Icon } from "./Icon";
 import { IconButton } from "./IconButton";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
-import { motionEnabled, Presence, Spinner, Swap } from "./motion";
+import { createFoldList, FoldShape, FoldSlot, FoldSwap, FoldText, foldMs, motionEnabled, Spinner, Swap } from "./motion";
 import { Popover, popoverMargin } from "./Popover";
 import { classes, focusRing, pressScale, type Tone } from "./styles";
 import { Tip } from "./Tip";
 import { breath, Txt } from "./Txt";
 
 export const DONE_MS = 1_400;
+export const chipGap = 6;
+const MOVED_CHIP_PRESS_DELAY_MS = 500;
+const DISMISS_WIDTH = 22;
+const BORDERS = 2;
 
 export type ChipState = "reply" | "action" | "warning" | "busy" | "failed" | "done";
 
@@ -62,12 +67,24 @@ function Lead(props: { chip: NoticeChip; state: ChipState }) {
 
 const widest = "max-w-[260px]";
 
-function ChipText(props: { chip: NoticeChip; state: ChipState; tight?: boolean; elapsedID?: string }) {
+function ChipWords(props: { state: ChipState; text: string; tabular?: boolean }) {
+  return <Txt tone={looks[props.state].text} weight={props.state === "reply" ? "medium" : "normal"} lines={1} shrink tabular={props.tabular}>{props.text}</Txt>;
+}
+
+function ChipText(props: { chip: NoticeChip; state: ChipState; tight?: boolean; elapsedID?: string; identity?: unknown }) {
   const reply = () => props.state === "reply";
-  const short = () => props.tight ? props.chip.short : undefined;
+  const count = () => props.chip.short && props.chip.label.startsWith(props.chip.short) ? props.chip.short : undefined;
+  const rest = () => props.tight ? "" : props.chip.label.slice(count()?.length ?? 0);
   return (
-    <>
-      <Txt tone={looks[props.state].text} weight={reply() ? "medium" : "normal"} lines={1} shrink tabular={short() !== undefined}>{short() ?? props.chip.label}</Txt>
+    <FoldSwap value={count() === undefined ? props.chip.label : "count"} identity={props.identity} class="min-w-0 shrink flex-row items-center gap-1.5">
+      <If when={count()} else={<ChipWords state={props.state} text={props.tight && props.chip.short ? props.chip.short : props.chip.label} />}>
+        {(value) => (
+          <View class="min-w-0 shrink flex-row">
+            <FoldSwap value={value()} identity={props.identity} class="shrink-0"><ChipWords state={props.state} text={value()} tabular /></FoldSwap>
+            <If when={rest()}>{(words) => <ChipWords state={props.state} text={words()} />}</If>
+          </View>
+        )}
+      </If>
       <If when={props.chip.note}>
         {(note) => (
           <View class="min-w-0 shrink" classList={{ "opacity-65": reply() }}>
@@ -76,7 +93,7 @@ function ChipText(props: { chip: NoticeChip; state: ChipState; tight?: boolean; 
         )}
       </If>
       <If when={props.tight ? undefined : props.chip.since}>{(since) => <Elapsed since={since()} testID={props.elapsedID} />}</If>
-    </>
+    </FoldSwap>
   );
 }
 
@@ -97,35 +114,39 @@ function ChipGauge(props: { chips: NoticeChip[]; onWidth: (width: number) => voi
   );
 }
 
-function Chip(props: { chip: NoticeChip; identity?: unknown; tight: boolean }) {
+function Chip(props: { chip: NoticeChip; identity?: unknown; tight: boolean; moved: () => boolean }) {
   const failure: FailureSlot = failureSlot();
+  const shape = FoldShape();
+  let dropped = false;
   const state = (): ChipState => failure.text() ? "failed" : props.chip.state;
   const look = () => looks[state()];
   const tip = () => failure.text() ?? props.chip.tip;
-  const give = () => {
-    if (!props.tight) return "min-w-0 shrink";
-    if (props.chip.short) return "shrink-0";
-    return state() === "reply" ? "min-w-0 shrink" : "min-w-14 shrink-[100]";
+  const shell = () => classes("h-7 overflow-hidden rounded-full border", shape.closed() ? "w-7 shrink-0" : `min-w-0 shrink ${widest}`, look().frame);
+  const held = () => shape.closed() ? shape.width() - chipGap - BORDERS - (props.chip.dismiss ? DISMISS_WIDTH : 0) : undefined;
+  const press = (run: () => void) => {
+    if (!dropped) pressing(failure, run);
+    dropped = false;
   };
-  const shell = () => classes("h-7 rounded-full border", widest, give(), look().frame);
   const tooltip = () => {
     const text = tip();
     return text ? <Tip label={text} placement="top" /> : undefined;
   };
   const label = () => [props.chip.label, props.chip.note].filter(Boolean).join(" ");
   const content = () => (
-    <View class="h-full min-w-0 justify-center rounded-full pl-1.5" classList={{ "group-hover:bg-surface-2": look().wash === true, "pr-1": props.chip.dismiss !== undefined, "pr-3": props.chip.dismiss === undefined }}>
-      <Swap value={`${state()}\n${props.chip.label}`} identity={props.identity} class="min-w-0 flex-row items-center gap-1.5">
-        <Lead chip={props.chip} state={state()} />
-        <ChipText chip={props.chip} state={state()} tight={props.tight} elapsedID="background-elapsed" />
-      </Swap>
+    <View class="h-full min-w-0 justify-center rounded-full pl-1.5" style={{ width: held() }} classList={{ "group-hover:bg-surface-2": look().wash === true, "pr-1": props.chip.dismiss !== undefined, "pr-3": props.chip.dismiss === undefined }}>
+      <View class="min-w-0 flex-row items-center gap-1.5">
+        <Swap value={state()} identity={props.identity} class="shrink-0"><Lead chip={props.chip} state={state()} /></Swap>
+        <FoldText class="min-w-0 shrink">
+          <ChipText chip={props.chip} state={state()} tight={props.tight} elapsedID="background-elapsed" identity={props.identity} />
+        </FoldText>
+      </View>
     </View>
   );
   const pressable = (area: () => string) => (
     <If when={props.chip.onPress} else={
       <View testID={props.chip.testID} accessibilityLabel={label()} tooltip={tooltip()} class={area()}>{content()}</View>
     }>
-      {(press) => (
+      {(run) => (
         <BaseButton
           testID={props.chip.testID}
           accessibilityLabel={label()}
@@ -133,7 +154,8 @@ function Chip(props: { chip: NoticeChip; identity?: unknown; tight: boolean }) {
           tooltip={tooltip()}
           disabled={props.chip.disabled}
           hitSlop={isNarrow() ? 8 : 0}
-          onPress={() => pressing(failure, press())}
+          onPressDown={() => { dropped = props.moved(); }}
+          onPress={() => press(run())}
           class={classes("group disabled:opacity-40", focusRing, pressScale, area(), look().press)}
         >
           {content()}
@@ -168,19 +190,61 @@ function Chip(props: { chip: NoticeChip; identity?: unknown; tight: boolean }) {
   );
 }
 
+type ChipPlace = Pick<NoticeChip, "id" | "label">;
+
+const placeOf = (list: ChipPlace[], index: number) => JSON.stringify(list.slice(0, index).map(({ id, label }) => [id, label]));
+
+export function displacedChips(before: ChipPlace[], after: ChipPlace[]): string[] {
+  const places = new Map(before.map(({ id }, index) => [id, placeOf(before, index)]));
+  return after
+    .filter(({ id }, index) => places.has(id) ? places.get(id) !== placeOf(after, index) : after.slice(index + 1).some((next) => places.has(next.id)))
+    .map(({ id }) => id);
+}
+
+function shiftGuard(chips: () => NoticeChip[], identity: () => unknown) {
+  const movedAt = new Map<string, number>();
+  let owner = untracked(identity);
+  let places = untracked(chips);
+  watch(chips, (next) => {
+    const current = identity();
+    if (owner !== current) movedAt.clear();
+    else for (const id of displacedChips(places, next)) movedAt.set(id, Date.now());
+    owner = current;
+    places = next;
+  });
+  return (id: string) => Date.now() - (movedAt.get(id) ?? -Infinity) < MOVED_CHIP_PRESS_DELAY_MS;
+}
+
+function slotFit(chip: NoticeChip, tight: boolean): string {
+  if (!tight || (chip.state === "reply" && !chip.short)) return "min-w-0 shrink";
+  return chip.short ? "shrink-0" : "min-w-[62px] shrink-[100]";
+}
+
 export function NoticeChips(props: { chips: NoticeChip[]; identity?: unknown; testID?: string; room?: number; onWidth?: (width: number) => void }): JSX.Element {
   const natural = signal(0);
   const tight = () => props.room !== undefined && natural() > props.room;
+  const entries = createFoldList(() => props.chips, () => props.identity);
+  const moved = shiftGuard(() => props.chips, () => props.identity);
+  const flow = computed(() => JSON.stringify(entries().map(({ value, leaving }) => [value.id, leaving, value.label, value.note])));
+  let changedAt = 0;
+  watch(flow, () => { changedAt = Date.now(); });
   return (
-    <Presence when={props.chips.length ? props.chips : undefined} identity={props.identity} class="w-full">
-      {(chips) => (
-        <View class="relative w-full flex-row pb-2">
-          <If when={props.room !== undefined}><ChipGauge chips={chips()} onWidth={(width) => natural.set(width)} /></If>
-          <View testID={props.testID} class="min-w-0 shrink flex-row items-center gap-1.5" onLayout={({ bounds }) => props.onWidth?.(bounds.size.width)}>
-            <Each of={chips()} key={(chip) => chip.id}>{(chip) => <Chip chip={chip()} identity={props.identity} tight={tight()} />}</Each>
-          </View>
+    <If when={entries().length > 0}>
+      <View class="relative w-full flex-row pb-2">
+        <If when={props.room !== undefined}><ChipGauge chips={props.chips} onWidth={(width) => natural.set(width)} /></If>
+        <View testID={props.testID} class="min-w-0 shrink flex-row items-center" onLayout={({ bounds }) => props.onWidth?.(bounds.size.width - chipGap)}>
+          <Each of={entries()} key={({ value }) => value.id}>
+            {(entry) => (
+              <FoldSlot arriving={entry().arriving} leaving={entry().leaving} flow={`${flow()}${tight()}`} identity={props.identity}
+                settled={() => Date.now() - changedAt > foldMs} class={slotFit(entry().value, tight())}>
+                <View class="min-w-0 shrink flex-row pr-1.5">
+                  <Chip chip={entry().value} identity={props.identity} tight={tight()} moved={() => moved(entry().value.id)} />
+                </View>
+              </FoldSlot>
+            )}
+          </Each>
         </View>
-      )}
-    </Presence>
+      </View>
+    </If>
   );
 }

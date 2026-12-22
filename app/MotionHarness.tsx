@@ -7,7 +7,7 @@ import { pending } from "./src/lib/timers";
 import { Button } from "./src/ui/Button";
 import { disclosure, Reveal, Swap } from "./src/ui/motion";
 import { Notice, NoticeSlot } from "./src/ui/Notice";
-import { NoticeChips, type NoticeChip } from "./src/ui/NoticeChips";
+import { chipGap, NoticeChips, type NoticeChip } from "./src/ui/NoticeChips";
 import { Txt } from "./src/ui/Txt";
 
 const notice = signal<string | undefined>(undefined);
@@ -36,9 +36,11 @@ function ChipHarness() {
   );
 }
 
+const tasks = signal(3);
+const background = (): NoticeChip => ({ id: "background", state: "busy", label: tn("background.count", tasks()), short: String(tasks()), testID: "crowd-background" });
 const crowd = (): NoticeChip[] => [
-  { id: "background", state: "busy", label: tn("background.count", 3), short: "3", testID: "crowd-background" },
-  { id: "question", state: "reply", label: t("question.reply"), note: "2", testID: "crowd-reply" },
+  ...(tasks() > 0 ? [background()] : []),
+  { id: "question", state: "reply", label: t("question.reply"), note: "2", testID: "crowd-reply", onPress: () => chipPresses.set(chipPresses() + 1) },
   { id: "worktree", state: "warning", icon: "worktree", label: t("thread.restoreWorktree"), testID: "crowd-worktree" },
 ];
 
@@ -64,7 +66,9 @@ mount(() => (
       <Each of={rooms} key={(width) => width}>
         {(width) => <Button label={String(width())} testID={`room-${width()}`} onPress={() => room.set(width())} />}
       </Each>
-      <If when={room()}>{(width) => <View style={{ maxWidth: width() }}><NoticeChips chips={crowd()} room={width()} testID="crowd" /></View>}</If>
+      <Button label={t("background.stop")} testID="toggle-tasks" onPress={() => tasks.set(tasks() > 0 ? 0 : 3)} />
+      <View testID="crowd-presses"><Txt>{String(chipPresses())}</Txt></View>
+      <If when={room()}>{(width) => <View style={{ maxWidth: width() + chipGap }}><NoticeChips chips={crowd()} room={width()} testID="crowd" /></View>}</If>
       <If when={waiting()}><Waiting since={began()} /></If>
       <NoticeSlot when={notice()}>{(text) => <Notice icon="branch" title={text()} testID="notice" />}</NoticeSlot>
       <Reveal open={details.open()} animate content={<Txt testID="details">{t("detail.noOutput")}</Txt>} />

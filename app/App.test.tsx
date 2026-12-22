@@ -651,7 +651,8 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:new-send");
     await app.waitFor("id:conversation >> text:Sandbox approvals", { timeout: 15000 });
     await app.waitFor("id:conversation >> id:copy-answer", { timeout: 15000 });
-    await app.waitFor(`id:background-work >> text:${zh ? "2 个后台任务" : "2 background tasks"}`);
+    await app.waitFor("id:background-work >> text:2");
+    expect(app.texts().join("")).toContain(zh ? "2 个后台任务" : "2 background tasks");
     const row = `id:sidebar >> label:${prompt}`;
     await app.waitFor(row);
     await app.rightClick(`${row} >> text:${prompt}`);
