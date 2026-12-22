@@ -16,10 +16,17 @@ export function keptScroll(place: () => string) {
 }
 
 export function keptView(place: () => string | undefined, view: () => { setScrollOffset: (offset: Point) => void } | null | undefined) {
+  const current = computed(place);
+  const frame = pending();
   let opened = false;
+  watch(current, (key) => {
+    if (!opened || key === undefined) return;
+    const start = offsets.get(key) ?? { x: 0, y: 0 };
+    frame.frame(() => view()?.setScrollOffset(start));
+  });
   return ({ offset }: Scrolled) => {
-    const key = place();
-    if (key === undefined) return;
+    const key = current();
+    if (key === undefined || frame.waiting()) return;
     const start = opened ? undefined : offsets.get(key);
     opened = true;
     if (start) view()?.setScrollOffset(start);

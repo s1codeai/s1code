@@ -279,7 +279,7 @@ export function DiffFileList(props: CodeLook & CodeMarks & {
         onLayout={({ bounds }) => state.viewportHeight.set(Math.max(20, bounds.size.height - headerHeight))}>
         {(entry) => <If when={entry().kind === "header"} else={
           <If when={entry().file.patch} else={props.large?.(entry().file)}>
-            <Each of={[entry().file]} key={(file) => state.filePlace(file.path)}>
+            <Each of={[entry().file]} key={(file) => file.path}>
               {(file) => <DiffCode file={file()} place={state.filePlace(file().path)} split={props.split} wrap={props.wrap} ignoreWhitespace={props.ignoreWhitespace} colorScheme={props.colorScheme}
                 viewportHeight={state.viewportHeight()} selection={props.selection} onSelection={props.onSelection} notes={props.notes} addLabel={props.addLabel} />}
             </Each>

@@ -152,3 +152,36 @@ test("a link to a line wins over the place the file was left at", async ({ page 
   await link("early").click();
   await expect(line(40)).toBeInViewport();
 });
+
+test("each diff scope keeps its own place without rebuilding the file", async ({ page, baseURL }) => {
+  await openSeededThread(page);
+  const root = await activeCheckout(page, baseURL ?? "");
+  const fixture = await mkdtemp(join(root, "a-scope-place-"));
+  const id = (name: string) => page.getByTestId(name).filter({ visible: true });
+  const pick = async (scope: string) => {
+    await id("diff-scope-trigger").click();
+    await id(`diff-scope-${scope}`).click();
+    await expect(page.getByTestId(`diff-scope-${scope}`)).toHaveCount(0);
+  };
+  try {
+    await writeFile(join(fixture, "code.txt"), numbered("scope", 200));
+    await id("toggle-workbench").click();
+    await id("launch-changes").click();
+    const diff = id("workbench-diff");
+    const line = (n: number) => diff.getByText(`scope line ${n}`, { exact: true }).filter({ visible: true });
+    await expect(line(1)).toBeVisible();
+    const first = await line(1).elementHandle();
+    await pick("uncommitted");
+    await expect(id("diff-totals")).toBeVisible();
+    await expect(line(1)).toBeInViewport();
+    expect(await first!.evaluate((node) => node.isConnected)).toBe(true);
+    await pick("base");
+    const left = await wheelTo(page, diff, line(100));
+    await pick("uncommitted");
+    await expect(line(1)).toBeInViewport();
+    await pick("base");
+    await expect.poll(async () => (await line(100).boundingBox())?.y).toBeCloseTo(left, 0);
+  } finally {
+    await rm(fixture, { recursive: true });
+  }
+});
