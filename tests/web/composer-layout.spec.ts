@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { openSeededThread, seededThread } from "./checkout";
-import { markDone, openSegments, pickScenario, startScenario, topmostWorked } from "./scenarios";
+import { markDone, openSegments, pickScenario, say, startScenario, topmostWorked } from "./scenarios";
 
 async function horizontalBounds(element: Locator) {
   const box = await element.boundingBox();
@@ -35,18 +35,6 @@ test("the reading inset and composer overhang stay aligned across the wide break
   }
   expect(new Set(insets).size).toBe(1);
 });
-
-async function say(page: Page, text: string) {
-  await page.getByTestId("composer-input").locator("textarea").fill(text);
-  await page.getByTestId("send").click();
-  const transcript = page.getByTestId("conversation");
-  const bottom = async (found: Locator) => Math.max(-Infinity, ...await found.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().bottom)));
-  await expect.poll(async () => {
-    const asked = await bottom(transcript.getByTestId(/^bubble-text-/).filter({ hasText: text, visible: true }));
-    const answered = await bottom(transcript.getByTestId(/^(copy-answer|worked)$/).filter({ visible: true }));
-    return answered > (Number.isFinite(asked) ? asked : 0);
-  }).toBe(true);
-}
 
 test("the message rail waits for a long chat, previews the message under the pointer and tucks away in a narrow pane", async ({ page }) => {
   const title = "Open a thread for message navigation";

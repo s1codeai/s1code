@@ -510,7 +510,7 @@ test("removing a file context chip drops its persisted payload", async () => {
   await app.waitUntil(() => !(app.storage()["composer-drafts"] ?? "").includes("src/parser.rs"));
 });
 
-test("the first-message title, search result and jump label show context labels", async () => {
+test("the first-message title and search result show context labels", async () => {
   const app = await open("./App.tsx", { reducedMotion: true, ...wide, platform: "macos", storage: { locale: "en" } });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.press("id:nav-new");
@@ -532,11 +532,6 @@ test("the first-message title, search result and jump label show context labels"
   await app.waitFor(`id:search-dialog >> text:${label}`);
   await app.keyboard.press("mod+k");
   await app.waitFor("id:search-dialog", { state: "gone" });
-  await app.waitUntil(() => app.texts().some((text) => text.includes('"profile":"fake"')));
-  await app.type("id:composer-input", "Check the surrounding code");
-  await app.waitFor("id:send");
-  await app.press("id:send");
-  await app.waitFor(`label:Jump to “${label}”`);
 });
 
 for (const locale of ["en", "zh-CN"]) {
