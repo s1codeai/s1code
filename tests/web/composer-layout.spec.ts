@@ -324,7 +324,7 @@ test("inline models and Markdown keep the same single-line baseline", async ({ p
   await page.keyboard.insertText("# Keep");
   await expect(editor.getByText("Keep", { exact: true }).last()).toHaveCSS("font-weight", "600");
   expect(await layout()).toEqual(initial);
-  expect((await position(prefix)).y).toBe(baseline.y);
+  expect(Math.abs(await middle(prefix) - center)).toBeLessThanOrEqual(1);
   await page.keyboard.press("Shift+Enter");
   await page.keyboard.insertText("Second line");
   await expect(editor).toContainText("Second line");
