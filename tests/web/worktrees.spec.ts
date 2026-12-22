@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { git, type Snapshot } from "./checkout";
@@ -50,7 +50,7 @@ test("Worktrees is reachable from search and a retention switch saves the days i
   await expect(page.getByText("Delete worktrees of done chats", { exact: true })).toBeVisible();
 });
 
-test("cancelling worktree removal after deleting its thread preserves the checkout", async ({ page }, testInfo) => {
+test("cancelling worktree removal after deleting its thread preserves the checkout", async ({ page, baseURL }, testInfo) => {
   await page.goto("/");
   const title = "Preserve this worktree after deletion";
   await page.getByTestId("nav-new").click();
@@ -78,9 +78,9 @@ test("cancelling worktree removal after deleting its thread preserves the checko
   const path = (await dialog.getByTestId("confirm-target").innerText()).replaceAll("\n", "");
   await dialog.getByTestId("confirm-cancel").click();
   await expect(row).toHaveCount(0);
-  await page.getByTestId("nav-settings").click();
-  await page.getByTestId("settings-nav-workspaces").click();
-  await expect(page.getByTestId(`managed-worktree-${path}`)).toBeVisible();
+  const managed = await call<{ worktrees: { path: string }[] }>(baseURL ?? "", "worktree.list");
+  expect(managed.result?.worktrees.map((entry) => entry.path)).toContain(path);
+  expect(existsSync(path)).toBe(true);
 });
 
 test("the new chat strip switches the checkout branch and the Worktree toggle picks a base from searchable refs", async ({ page }) => {
